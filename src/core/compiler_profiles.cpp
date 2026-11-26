@@ -799,6 +799,25 @@ bool compilerProfileForId(const QString& id, CompilerProfileDescriptor* out)
 	return false;
 }
 
+bool addQuake2BspTarget(CompilerCommandRequest* request)
+{
+	if (!request || normalizedId(request->profileId) != QStringLiteral("slopmap2-bsp")) {
+		return false;
+	}
+	// qbsp's target switches (external/compilers/slopmap2/src/qbsp/qbsp.cc,
+	// game_target_group, and -q2rtx, which implies -q2bsp). One the user gave
+	// stands: a second target would contradict it.
+	static const QStringList targets {QStringLiteral("-q2bsp"), QStringLiteral("-qbism"), QStringLiteral("-q2rtx"), QStringLiteral("-hlbsp"),
+		QStringLiteral("-hexen2"), QStringLiteral("-bsp2"), QStringLiteral("-2psb")};
+	for (const QString& argument : std::as_const(request->extraArguments)) {
+		if (targets.contains(argument.trimmed(), Qt::CaseInsensitive)) {
+			return false;
+		}
+	}
+	request->extraArguments.prepend(QStringLiteral("-q2bsp"));
+	return true;
+}
+
 CompilerCommandPlan buildCompilerCommandPlan(const CompilerCommandRequest& request)
 {
 	CompilerCommandPlan plan;

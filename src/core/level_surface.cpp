@@ -1,5 +1,6 @@
 #include "core/level_surface.h"
 #include "core/level_camera_texture.h"
+#include "core/level_clipper.h"
 #include "core/level_patch.h"
 #include "core/level_patch_tools.h"
 #include "core/level_scene.h"
@@ -1233,9 +1234,12 @@ bool prepareLevelTextureReset(const LevelMapDocument &document, const LevelTextu
 	}
 	const QString name = request.renameTo.trimmed();
 	for (const QChar ch : name) {
-		if (ch.isSpace() || !ch.isPrint() || QStringLiteral("\"{}()[]\\").contains(ch)) {
-			return fail(error, SurfaceText::tr("A texture name cannot contain spaces, quotes, braces, brackets, parentheses or backslashes."));
+		if (ch.isSpace() || !ch.isPrint() || ch == QLatin1Char('"') || ch == QLatin1Char('\\')) {
+			return fail(error, SurfaceText::tr("A texture name cannot contain spaces, quotes or backslashes."));
 		}
+	}
+	if (const QString problem = levelTextureNameBracketProblem(name); !problem.isEmpty()) {
+		return fail(error, problem);
 	}
 	if (name.contains(QStringLiteral("//"))) {
 		return fail(error, SurfaceText::tr("A texture name cannot contain //, which starts a comment."));

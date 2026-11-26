@@ -188,8 +188,16 @@ void checkPreferences()
 		"an unknown field changes nothing", error);
 	expect(!updateLevelRoomPreferences({{QStringLiteral("caulk"), QStringLiteral("yes")}}, &preferences, &error) && preferences == before,
 		"caulk takes a boolean", error);
-	expect(!updateLevelRoomPreferences({{QStringLiteral("caulkTexture"), QStringLiteral("a{b")}}, &preferences, &error) && preferences == before,
-		"a material name with a brace is refused", error);
+	for (const char* unreadable : {"a b", "a\"b", "{", "}x", "(1"}) {
+		expect(!updateLevelRoomPreferences({{QStringLiteral("caulkTexture"), QString::fromLatin1(unreadable)}}, &preferences, &error)
+				&& preferences == before,
+			"a material name a map could not read back as one name is refused", error);
+	}
+	// A brace is part of a name: Quake's fence textures open with one.
+	expect(updateLevelRoomPreferences({{QStringLiteral("caulkTexture"), QStringLiteral("{fence01")}}, &preferences, &error)
+			&& preferences.caulkTexture == QLatin1String("{fence01")
+			&& updateLevelRoomPreferences({{QStringLiteral("caulkTexture"), before.caulkTexture}}, &preferences, &error) && preferences == before,
+		"a material name with a brace in it is accepted", error);
 	// Settings refuse such a name, and a hand-edited one falls back to the
 	// game's caulk instead of failing every Make Room.
 	QTemporaryDir temp;

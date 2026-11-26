@@ -1,4 +1,5 @@
 #include "core/level_shapes.h"
+#include "core/level_clipper.h"
 
 #include "core/level_patch.h"
 #include "core/level_primitive.h"
@@ -147,10 +148,7 @@ void appendUnique(QVector<LevelMapVec3>* points, const LevelMapVec3& point)
 bool validMaterial(const QString& texture)
 {
 	const QString name = texture.trimmed();
-	return !name.isEmpty() && name.size() <= 1024 && !name.contains(QStringLiteral("//")) && !name.contains(QStringLiteral("/*"))
-		&& !name.contains(QStringLiteral("*/")) && std::none_of(name.cbegin(), name.cend(), [](QChar c) {
-			   return c.isSpace() || c.isNull() || c.category() == QChar::Other_Control || QStringLiteral("\"{}()[]\\").contains(c);
-		   });
+	return validLevelClipTexture(name);
 }
 
 bool arcHulls(const LevelShapeRequest& request, QVector<QVector<LevelMapVec3>>* hulls, QString* error)

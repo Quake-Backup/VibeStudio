@@ -520,6 +520,40 @@ bool checkGameForMap()
 	ok &= expect(builtinEntityGameForMap(header) == BuiltinEntityGame::Quake, "only the first line carries the header");
 
 	ok &= expect(builtinEntityGameForMap(quakeMap({})) == BuiltinEntityGame::Quake, "an empty Quake-format map is Quake");
+
+	// The compiler target reads the same evidence more strictly: it must never
+	// take a Quake map for a Quake II one.
+	LevelMapBrush flagged = folderBrush;
+	for (LevelMapBrushFace& face : flagged.faces) {
+		face.flagsWritten = true;
+	}
+	LevelMapBrush flaggedFlat = flatBrush;
+	flaggedFlat.faces.first().flagsWritten = true;
+	LevelMapDocument declared = quakeMap({flatWorld, entity(1, "weapon_nailgun")}, {flatBrush});
+	declared.originalText = QString::fromLatin1(kQuake2MapTargetHeader) + QStringLiteral("{\n}\n");
+	ok &= expect(levelMapTargetsQuake2(declared), "SlopStudio's target header makes a map a Quake II build, whatever else it holds");
+	declared.originalText = QStringLiteral("// Game: Quake 2\r\n// Format: Quake2\r\n{\r\n}\r\n");
+	ok &= expect(levelMapTargetsQuake2(declared), "TrenchBroom's Quake 2 header makes a map a Quake II build");
+	declared = quakeMap({bareWorld, entity(1, "monster_soldier")}, {flagged});
+	declared.originalText = QStringLiteral("// Game: Quake\n// Format: Valve\n{\n}\n");
+	ok &= expect(!levelMapTargetsQuake2(declared), "a map TrenchBroom wrote for Quake is never a Quake II build");
+	declared.originalText = QStringLiteral("// entity 0\n{\n}\n");
+	ok &= expect(levelMapTargetsQuake2(declared), "with no header, a Quake II class decides");
+	ok &= expect(levelMapTargetsQuake2(quakeMap({bareWorld, entity(1, "func_areaportal")}, {flatBrush})), "a class only Quake II has is enough");
+	ok &= expect(!levelMapTargetsQuake2(quakeMap({flatWorld, entity(1, "func_areaportal")}, {flatBrush})), "a wad key rules Quake II out for the compiler");
+	ok &= expect(!levelMapTargetsQuake2(quakeMap({bareWorld, entity(1, "weapon_nailgun"), entity(2, "monster_soldier")}, {flatBrush})),
+		"a class only Quake has rules Quake II out for the compiler");
+	ok &= expect(!levelMapTargetsQuake2(quakeMap({entity(0, "worldspawn", {{"worldtype", "2"}}), entity(1, "monster_soldier")}, {flagged})),
+		"Quake's worldtype key rules Quake II out for the compiler");
+	ok &= expect(levelMapTargetsQuake2(quakeMap({bareWorld, entity(1, "info_player_start")}, {flagged})),
+		"Quake II face fields with folder texture names are enough");
+	ok &= expect(!levelMapTargetsQuake2(quakeMap({bareWorld, entity(1, "info_player_start")}, {folderBrush})),
+		"folder texture names alone do not choose the compiler target, though they choose the catalogue");
+	ok &= expect(!levelMapTargetsQuake2(quakeMap({bareWorld, entity(1, "info_player_start")}, {flaggedFlat})),
+		"face fields without folder texture names do not choose the compiler target");
+	ok &= expect(!levelMapTargetsQuake2(quakeMap({flatWorld, entity(1, "info_player_start")}, {flatBrush})) && !levelMapTargetsQuake2(quakeMap({})),
+		"a plain Quake map and an empty one are Quake builds");
+	ok &= expect(!levelMapTargetsQuake2(quake3), "a Quake III map is not a Quake II build");
 	LevelMapDocument doom;
 	doom.format = LevelMapFormat::DoomWad;
 	doom.entities.append(entity(0, "func_areaportal"));

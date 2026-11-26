@@ -30,7 +30,9 @@ from a package is a temporary copy, so its first save asks where to keep it.
 
 To start a new map, choose **New Map** (<kbd>Ctrl</kbd>+<kbd>N</kbd> while the page has focus). Pick a **Game format**
 (**Quake**, **Quake II**, **Quake III Arena**, **Doom (binary)** or **Hexen (binary)**), then **Room with player start**
-or **Empty map**. Texture names refer to your own assets.
+or **Empty map**. Texture names refer to your own assets. A Doom or Hexen room left without names uses ones from the
+game's own IWAD: `STARTAN3`, `FLOOR4_8` and `CEIL3_5`, or `FOREST01`, `F_009` and `F_082` for Hexen. Heretic and Strife
+use Doom's map format with other textures, so name theirs yourself.
 
 | Format | What you can do |
 | --- | --- |
@@ -326,7 +328,7 @@ the tools the open map can use are shown, and the material strip below holds the
   feed **Player Clip**, **Monster Clip**, **Bot Clip** and **Nodraw**. Faces the package knows nothing about keep
   the name rules, and without a package **Translucent** finds nothing on a Quake III map. Quake II maps read each
   face's own flags instead (the 33% and 66% translucency flags, nodraw and the clip contents), and Quake maps the
-  texture names, so `clip` counts as player and monster clip and a quoted `{` fence texture as translucent.
+  texture names, so `clip` counts as player and monster clip and a `{` fence texture as translucent.
 
   **Clip** still hides every kind of clip; **Player Clip**, **Monster Clip** and **Weapon Clip** (weapclip and
   fullclip, which stop shots too) hide one at a time, and all four take clip-shaded patches as well as brushes made

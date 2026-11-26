@@ -324,6 +324,69 @@ int main(int argc, char** argv)
 		return fail("Expected conservative clean map to pass without warnings.");
 	}
 
+	// A brace that opens a texture name ("{fence01") is part of the name, and a
+	// quote escaped inside a value does not end it: neither may throw the
+	// entity count off or hide the entities that follow.
+	const slopstudio::QuakeMapPreflightResult fenceResult = slopstudio::validateQuakeMapPreflightText(QStringLiteral(R"MAP(
+{
+"classname" "worldspawn"
+"wad" "base.wad"
+"message" "say \"hi\" {now}"
+{
+( 0 0 0 ) ( 64 0 0 ) ( 0 64 0 ) {fence01 0 0 0 1 1
+( 0 0 0 ) ( 64 0 0 ) ( 0 64 0 ) wa}ll(1) 0 0 0 1 1
+( 0 0 0 ) ( 64 0 0 ) ( 0 64 0 ) {grate [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+}
+}
+{
+"classname" "func_wall"
+{
+brushDef
+{
+( 0 0 0 ) ( 64 0 0 ) ( 0 64 0 ) ( ( 0.03125 0 0 ) ( 0 0.03125 0 ) ) {fence01 0 0 0
+}
+}
+}
+{
+"classname" "light"
+"origin" "not a vector"
+}
+)MAP"));
+	if (!fenceResult.parseComplete || fenceResult.entityCount != 3 || fenceResult.brushEntityCount != 1) {
+		return fail("Expected braces in texture names and escaped quotes to leave the entity structure intact.");
+	}
+	if (!hasCode(fenceResult, QStringLiteral("invalid-numeric-key-value")) || !hasCode(fenceResult, QStringLiteral("escape-backslash"))
+		|| hasCode(fenceResult, QStringLiteral("empty-texture-name")) || hasCode(fenceResult, QStringLiteral("empty-brush-entity"))) {
+		return fail("Expected the entity after a fence brush to be checked, the escaped quote to be flagged, and no false brush warnings.");
+	}
+	int escapeLine = 0;
+	for (const slopstudio::QuakeMapPreflightWarning& warning : fenceResult.warnings) {
+		if (warning.code == QStringLiteral("escape-backslash")) {
+			escapeLine = warning.line;
+			if (warning.key != QStringLiteral("message")) {
+				return fail("Expected the escape warning to name the key whose value holds the escaped quote.");
+			}
+		}
+	}
+	if (escapeLine != 5) {
+		return fail("Expected the escape warning on the value's own line.");
+	}
+	if (slopstudio::quakeMapStringEnd(u"\"say \\\"hi\\\" now\" \"x\"", 0) != 15 || slopstudio::quakeMapStringEnd(u"\"c:\\gfx\\\"", 0) != 8
+		|| slopstudio::quakeMapStringEnd(u"\"c:\\gfx\\\" // note", 0) != 8 || slopstudio::quakeMapStringEnd(u"\"tail\\\\\" \"x\"", 0) != 7
+		|| slopstudio::quakeMapStringEnd(u"\"open\nnext\"", 0) != 5 || slopstudio::quakeMapStringEnd(u"\"open", 0) != 5) {
+		return fail("Expected quoted strings to end where the compilers end them.");
+	}
+	for (const char16_t* name : {u"{fence01", u"wall(1)", u"+0[a]", u"wa{ll", u"(grate", u"[vent]", u"{1", u"0", u"textures/a/b"}) {
+		if (!slopstudio::quakeMapWordIsTextureName(name)) {
+			return fail("Expected a name with punctuation in it to be a texture name.");
+		}
+	}
+	for (const char16_t* name : {u"", u"{", u"(", u"[", u"}", u")", u"]", u"}x", u")x", u"]x", u"(1", u"((1", u"[0.5", u"(-1e3"}) {
+		if (slopstudio::quakeMapWordIsTextureName(name)) {
+			return fail("Expected map punctuation not to be taken for a texture name.");
+		}
+	}
+
 	if (slopstudio::quakeMapPreflightSeverityId(slopstudio::QuakeMapPreflightSeverity::Warning) != QStringLiteral("warning")) {
 		return fail("Expected severity id helper.");
 	}

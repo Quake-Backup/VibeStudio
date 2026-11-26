@@ -1,4 +1,5 @@
 #include "core/level_dependencies.h"
+#include "core/entity_builtin_catalogue.h"
 #include "core/level_quake_assets.h"
 #include "core/level_document.h"
 #include "core/idtech_image.h"
@@ -235,7 +236,8 @@ static LevelDependencyReport inspectDependencies(const LevelMapDocument& documen
 	LevelDependencyProgress progress, const QString& buildTarget, const ModelMesh* materialMesh, const GameAssetRegister* stock,
 	bool quakeTexturesEmbedded = false)
 {
-	const auto target = buildTarget.isEmpty() && document.originalText.section('\n', 0, 0).trimmed() == QString::fromLatin1(kQuake2MapTargetHeader).trimmed() ? QStringLiteral("quake2") : buildTarget;
+	// With no target given, the map's own evidence decides, as it does for the compile.
+	const auto target = buildTarget.isEmpty() && levelMapTargetsQuake2(document) ? QStringLiteral("quake2") : buildTarget;
 	LevelDependencyReport report;
 	report.mapPath = document.sourcePath;
 	report.mapName = document.mapName;

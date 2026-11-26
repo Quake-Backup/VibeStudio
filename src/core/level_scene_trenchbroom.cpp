@@ -2,6 +2,7 @@
 #include "core/legacy_names.h"
 #include "core/level_linked_groups.h"
 #include "core/level_scene.h"
+#include "core/quake_map_preflight.h"
 
 #include <QCoreApplication>
 #include <QRegularExpression>
@@ -103,12 +104,13 @@ QString canonicalLink(const QString& raw)
 // A line before any `//` comment that is not inside quotes.
 QString code(const QString& line)
 {
-	bool quoted = false;
 	for (qsizetype index = 0; index < line.size(); ++index) {
 		const QChar ch = line.at(index);
 		if (ch == QLatin1Char('"')) {
-			quoted = !quoted;
-		} else if (!quoted && ch == QLatin1Char('/') && index + 1 < line.size() && line.at(index + 1) == QLatin1Char('/')) {
+			// To the string's closing quote, as the map reader finds it: a
+			// value may hold `\"`. An unclosed string runs to the line's end.
+			index = quakeMapStringEnd(line, index);
+		} else if (ch == QLatin1Char('/') && index + 1 < line.size() && line.at(index + 1) == QLatin1Char('/')) {
 			return line.left(index);
 		}
 	}
@@ -124,8 +126,8 @@ QVector<std::pair<qsizetype, qsizetype>> quotedSpans(const QString& line)
 		if (text.at(index) != QLatin1Char('"')) {
 			continue;
 		}
-		const qsizetype close = text.indexOf(QLatin1Char('"'), index + 1);
-		if (close < 0) {
+		const qsizetype close = quakeMapStringEnd(text, index);
+		if (close >= text.size() || text.at(close) != QLatin1Char('"')) {
 			break;
 		}
 		spans.push_back({index, close});
@@ -280,9 +282,31 @@ QString sceneName(const QString& name, LevelSceneNodeKind kind)
 											 : QCoreApplication::translate("LevelTrenchBroom", "Group");
 }
 
+// A name as a map string can hold it: a quotation mark stays where it is
+// escaped (`\"`, as TrenchBroom writes one and the map reader reads it), and a
+// bare one, which would end the string, becomes an apostrophe. The name is
+// written last on its own line, where a backslash before the closing quote
+// still closes the string (quakeMapStringEnd).
+QString writableName(const QString& name)
+{
+	QString written;
+	written.reserve(name.size());
+	for (qsizetype index = 0; index < name.size(); ++index) {
+		const QChar ch = name.at(index);
+		if (ch == QLatin1Char('\\')) {
+			written += ch;
+			if (index + 1 < name.size() && (name.at(index + 1) == QLatin1Char('\\') || name.at(index + 1) == QLatin1Char('"'))) {
+				written += name.at(++index);
+			}
+		} else {
+			written += ch == QLatin1Char('"') ? QLatin1Char('\'') : ch;
+		}
+	}
+	return written;
+}
+
 // The name to write for a node: the name TrenchBroom gave it while SlopStudio
-// only numbered it to tell siblings apart, else its own. Map strings cannot
-// hold double quotes.
+// only numbered it to tell siblings apart, else its own.
 QString writtenName(const LevelSceneNode& node)
 {
 	const QString original = kept(node.trenchBroomProperties, kName);
@@ -296,7 +320,7 @@ QString writtenName(const LevelSceneNode& node)
 			name = original;
 		}
 	}
-	return name.replace(QLatin1Char('"'), QLatin1Char('\''));
+	return writableName(name);
 }
 
 QString pairLine(const QString& key, const QString& value)

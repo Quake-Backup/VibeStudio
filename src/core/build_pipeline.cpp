@@ -1,4 +1,5 @@
 #include "core/build_pipeline.h"
+#include "core/level_document.h"
 #include "core/level_doom_nodes.h"
 #include "core/project_manifest.h"
 
@@ -13,6 +14,8 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QThread>
+
+#include <optional>
 
 namespace slopstudio {
 
@@ -450,6 +453,18 @@ BuildPipelineResult planPipelineInternal(const BuildPipelineRequest& request, QV
 		appendUnique(&result.warnings, QCoreApplication::translate("SlopStudioBuildPipeline", "No stage in this pipeline accepts an explicit output path; the requested output path is ignored."));
 	}
 
+	// Whether the input map is a Quake II map: what the caller says, or else
+	// what the map's first line declares. Read once, and only when a stage asks.
+	std::optional<bool> quake2Input;
+	const auto inputTargetsQuake2 = [&request, &result, &quake2Input] {
+		if (!quake2Input.has_value()) {
+			const QString target = request.mapTarget.trimmed().toLower();
+			quake2Input = target.isEmpty() ? quakeMapFileDeclaredGame(result.inputPath) == QuakeMapDeclaredGame::Quake2
+										   : target == QStringLiteral("quake2");
+		}
+		return *quake2Input;
+	};
+
 	QMap<QString, QString> stageOutputs;
 	QString latestOutputPath = result.inputPath;
 	const QMap<QString, QString> variables
@@ -506,6 +521,12 @@ BuildPipelineResult planPipelineInternal(const BuildPipelineRequest& request, QV
 			}
 		}
 		command.extraArguments += stageArgumentsFor(request.stageExtraArguments, stage.id);
+		// Quake and Quake II maps share the SlopMap2 pipelines, and qbsp writes
+		// a Quake BSP unless told otherwise. Only a stage that reads the map
+		// is told: later stages keep the format of the BSP they are given.
+		if (chainedFrom.isEmpty() && inputTargetsQuake2()) {
+			addQuake2BspTarget(&command);
+		}
 		command.extraSearchPaths = request.extraSearchPaths;
 		command.executableOverrides = request.executableOverrides;
 
@@ -1508,6 +1529,17 @@ QString defaultGameLaunchProfileId(GameEngineFamily family)
 	return QStringLiteral("custom");
 }
 
+QString defaultGameLaunchProfileId(const GameInstallationProfile& installation)
+{
+	// Quake and Quake II are both idTech2, but their engines take the game
+	// folder differently: -basedir and -game against +set basedir and +set game.
+	if (installation.engineFamily == GameEngineFamily::IdTech2
+		&& installation.gameKey.trimmed().compare(QStringLiteral("quake2"), Qt::CaseInsensitive) == 0) {
+		return QStringLiteral("quake2-source-port");
+	}
+	return defaultGameLaunchProfileId(installation.engineFamily);
+}
+
 // User launch profiles. Workflow reference: TrenchBroom GameEngineProfile and
 // LaunchGameEngineDialog at 4c756be1 (GPL-3.0-or-later): a named engine with
 // a parameter line of variables. Original Qt implementation with SlopStudio's
@@ -1700,7 +1732,7 @@ GameLaunchPlan buildGameLaunchPlan(const GameLaunchRequest& request, const GameI
 {
 	GameLaunchPlan plan;
 	const QString requestedProfileId = request.launchProfileId.trimmed().isEmpty()
-		? defaultGameLaunchProfileId(installation.engineFamily)
+		? defaultGameLaunchProfileId(installation)
 		: request.launchProfileId;
 	plan.profileFound = gameLaunchProfileForId(requestedProfileId, request.userProfiles, &plan.profile);
 	if (!plan.profileFound) {
