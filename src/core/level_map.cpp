@@ -490,6 +490,9 @@ QVector<WadLump> readWadLumps(const QString& path, QString* magicOut, QString* e
 constexpr int kLinedefTwoSided = 0x0004;
 constexpr int kDoomCoordinateMin = -32768;
 constexpr int kDoomCoordinateMax = 32767;
+// The most vertices, linedefs, sidedefs or sectors a binary Doom or Hexen map
+// can number: see validateDoomWriteRanges.
+constexpr qsizetype kDoomMaxIndexedRecords = 65535;
 
 bool isEmptyTextureName(const QString& value)
 {
@@ -914,8 +917,15 @@ bool parseDoomWadGroup(const LevelMapLoadRequest& request, const QVector<WadLump
 	}
 	warnTrailingBytes(document, QStringLiteral("SECTORS"), sectorBytes.size(), 26, QStringLiteral("trailing-sector-bytes"));
 
-	for (const LevelMapDoomSidedef& sidedef : document->doomSidedefs) {
+	for (LevelMapDoomSidedef& sidedef : document->doomSidedefs) {
 		if ((sidedef.id & 255) == 0) { loadCancellationCheckpoint(&request); }
+		// The sector number is unsigned on disk. It is read signed, so that a
+		// stray 0xffff stays -1, and a number past 32767 is taken as unsigned
+		// only when the map has that many sectors: it is then a real reference
+		// and writes back as the same two bytes.
+		if (sidedef.sector < 0 && sidedef.sector + 65536 < document->doomSectors.size()) {
+			sidedef.sector += 65536;
+		}
 		if (sidedef.sector < 0 || sidedef.sector >= document->doomSectors.size()) {
 			addIssue(document, LevelMapIssueSeverity::Error, QStringLiteral("sidedef-invalid-sector"), QCoreApplication::translate("SlopStudioLevelMap", "Sidedef references a sector outside SECTORS."), sidedefObjectId(sidedef.id));
 		}
@@ -2003,6 +2013,42 @@ QByteArray doomSectorBytes(const QVector<LevelMapDoomSector>& sectors)
 bool validateDoomWriteRanges(const LevelMapDocument& document, QStringList* errors)
 {
 	bool ok = true;
+	// A binary map numbers its records in 16 bits, and 65535 (0xffff) is taken:
+	// on a linedef it means "no sidedef", and ports read it as "none" for a
+	// sidedef's sector and as the end of a blockmap list too. The last usable
+	// number is therefore 65534, so a lump holds at most 65,535 records that
+	// others refer to. Past that the numbers wrap when they are narrowed to 16
+	// bits and the WAD is written with its references crossed, so the save is
+	// refused instead. Things are referred to by nothing; UDMF has no such limit.
+	if (document.doomVertices.size() > kDoomMaxIndexedRecords) {
+		errors->push_back(QCoreApplication::translate("SlopStudioLevelMap",
+			"The map has %1 vertices, but a binary Doom or Hexen map can number at most %2. Nothing was written: saving would corrupt the map.")
+			.arg(document.doomVertices.size()).arg(kDoomMaxIndexedRecords));
+		ok = false;
+	}
+	if (document.doomLinedefs.size() > kDoomMaxIndexedRecords) {
+		errors->push_back(QCoreApplication::translate("SlopStudioLevelMap",
+			"The map has %1 linedefs, but a binary Doom or Hexen map can number at most %2. Nothing was written: saving would corrupt the map.")
+			.arg(document.doomLinedefs.size()).arg(kDoomMaxIndexedRecords));
+		ok = false;
+	}
+	if (document.doomSidedefs.size() > kDoomMaxIndexedRecords) {
+		errors->push_back(QCoreApplication::translate("SlopStudioLevelMap",
+			"The map has %1 sidedefs, but a binary Doom or Hexen map can number at most %2 (number 65535 marks a missing side). Nothing was written: saving would corrupt the map.")
+			.arg(document.doomSidedefs.size()).arg(kDoomMaxIndexedRecords));
+		ok = false;
+	}
+	if (document.doomSectors.size() > kDoomMaxIndexedRecords) {
+		errors->push_back(QCoreApplication::translate("SlopStudioLevelMap",
+			"The map has %1 sectors, but a binary Doom or Hexen map can number at most %2. Nothing was written: saving would corrupt the map.")
+			.arg(document.doomSectors.size()).arg(kDoomMaxIndexedRecords));
+		ok = false;
+	}
+	if (!ok) {
+		// One line for each lump over its limit is enough: the checks below
+		// would add a line for every record of a map this large.
+		return false;
+	}
 	const auto nativeInteger = [](double value) { return fitsDoomCoordinate(value) && value == std::trunc(value); };
 	for (const LevelMapDoomVertex& vertex : document.doomVertices) {
 		if (!fitsDoomCoordinate(vertex.x) || !fitsDoomCoordinate(vertex.y)) {

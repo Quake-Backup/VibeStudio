@@ -4039,6 +4039,113 @@ bool runMultiMoveSmoke(const QDir& root)
 	return ok;
 }
 
+// A binary map numbers its vertices, linedefs, sidedefs and sectors in 16
+// bits, with 65535 kept for "none": a save past the limit is refused rather
+// than written with wrapped references.
+bool runDoomWriteLimitsSmoke(const QDir& root)
+{
+	bool ok = true;
+	QString error;
+	const QString sourcePath = root.filePath(QStringLiteral("limits.wad"));
+	LevelMapDocument base;
+	ok &= expect(writeFile(sourcePath, wadFixture()) && loadLevelMap({sourcePath, QStringLiteral("MAP01"), QStringLiteral("idtech1")}, &base, &error),
+		"The Doom fixture should load for the limit checks.");
+	ok &= expect(serializeLevelMap(base).succeeded(), "The untouched Doom fixture should serialize.");
+	if (!ok || base.doomSidedefs.isEmpty() || base.doomSectors.isEmpty() || base.doomLinedefs.isEmpty() || base.doomVertices.isEmpty()) {
+		return false;
+	}
+	constexpr int kLimit = 65535;
+	const auto refusal = [](const LevelMapDocument& document, const char* word) {
+		const LevelMapSerialized serialized = serializeLevelMap(document);
+		return !serialized.succeeded() && serialized.bytes.isEmpty() && serialized.errors.size() == 1
+			&& serialized.errors.first().contains(QString::fromLatin1(word)) && serialized.errors.first().contains(QStringLiteral("65535"));
+	};
+
+	LevelMapDocument vertices = base;
+	while (vertices.doomVertices.size() < kLimit) {
+		LevelMapDoomVertex vertex;
+		vertex.id = static_cast<int>(vertices.doomVertices.size());
+		vertex.x = vertex.id % 1024;
+		vertex.y = vertex.id / 1024;
+		vertices.doomVertices.push_back(vertex);
+	}
+	ok &= expect(serializeLevelMap(vertices).succeeded(), "65,535 vertices should still save: the last is numbered 65534.");
+	vertices.doomVertices.push_back({kLimit, 0.0, 0.0, false});
+	ok &= expect(refusal(vertices, "65536 vertices"), "65,536 vertices should be refused, naming the count and the limit.");
+
+	LevelMapDocument sidedefs = base;
+	while (sidedefs.doomSidedefs.size() < kLimit) {
+		LevelMapDoomSidedef side = base.doomSidedefs.first();
+		side.id = static_cast<int>(sidedefs.doomSidedefs.size());
+		sidedefs.doomSidedefs.push_back(side);
+	}
+	// The last sidedef is 65534; a linedef naming it must not read back as "no side".
+	sidedefs.doomLinedefs[0].frontSidedef = kLimit - 1;
+	const LevelMapSerialized sidedefBytes = serializeLevelMap(sidedefs);
+	ok &= expect(sidedefBytes.succeeded(), "65,535 sidedefs should still save.");
+	LevelMapDocument sidedefsBack;
+	ok &= expect(loadLevelMapBytes({root.filePath(QStringLiteral("limits.wad")), QStringLiteral("MAP01"), QStringLiteral("idtech1")}, sidedefBytes.bytes,
+				&sidedefsBack, &error)
+			&& sidedefsBack.doomSidedefs.size() == kLimit && !sidedefsBack.doomLinedefs.isEmpty()
+			&& sidedefsBack.doomLinedefs.at(0).frontSidedef == kLimit - 1,
+		"Sidedef 65534 should read back as itself.");
+	LevelMapDoomSidedef extraSide = base.doomSidedefs.first();
+	extraSide.id = kLimit;
+	sidedefs.doomSidedefs.push_back(extraSide);
+	ok &= expect(refusal(sidedefs, "65536 sidedefs"), "65,536 sidedefs should be refused: number 65535 means no side.");
+
+	LevelMapDocument sectors = base;
+	while (sectors.doomSectors.size() < kLimit) {
+		LevelMapDoomSector sector = base.doomSectors.first();
+		sector.id = static_cast<int>(sectors.doomSectors.size());
+		sectors.doomSectors.push_back(sector);
+	}
+	// A sector number past 32767 is unsigned on disk and must come back as written.
+	sectors.doomSidedefs[0].sector = 40000;
+	const LevelMapSerialized sectorBytes = serializeLevelMap(sectors);
+	ok &= expect(sectorBytes.succeeded(), "65,535 sectors should still save.");
+	LevelMapDocument sectorsBack;
+	ok &= expect(loadLevelMapBytes({root.filePath(QStringLiteral("limits.wad")), QStringLiteral("MAP01"), QStringLiteral("idtech1")}, sectorBytes.bytes,
+				&sectorsBack, &error)
+			&& sectorsBack.doomSectors.size() == kLimit && !sectorsBack.doomSidedefs.isEmpty() && sectorsBack.doomSidedefs.at(0).sector == 40000
+			&& !hasIssueCode(sectorsBack, QStringLiteral("sidedef-invalid-sector")),
+		"A sector number above 32767 should read back unsigned.");
+	LevelMapDoomSector extraSector = base.doomSectors.first();
+	extraSector.id = kLimit;
+	sectors.doomSectors.push_back(extraSector);
+	ok &= expect(refusal(sectors, "65536 sectors"), "65,536 sectors should be refused.");
+
+	LevelMapDocument linedefs = base;
+	while (linedefs.doomLinedefs.size() < kLimit) {
+		LevelMapDoomLinedef line = base.doomLinedefs.first();
+		line.id = static_cast<int>(linedefs.doomLinedefs.size());
+		linedefs.doomLinedefs.push_back(line);
+	}
+	ok &= expect(serializeLevelMap(linedefs).succeeded(), "65,535 linedefs should still save.");
+	LevelMapDoomLinedef extraLine = base.doomLinedefs.first();
+	extraLine.id = kLimit;
+	linedefs.doomLinedefs.push_back(extraLine);
+	ok &= expect(refusal(linedefs, "65536 linedefs"), "65,536 linedefs should be refused.");
+
+	// A stray 0xffff sector number, in a map without that many sectors, stays what it was.
+	LevelMapDocument stray = base;
+	stray.doomSidedefs[0].sector = -1;
+	LevelMapDocument strayBack;
+	ok &= expect(loadLevelMapBytes({root.filePath(QStringLiteral("limits.wad")), QStringLiteral("MAP01"), QStringLiteral("idtech1")},
+				serializeLevelMap(stray).bytes, &strayBack, &error)
+			&& !strayBack.doomSidedefs.isEmpty() && strayBack.doomSidedefs.at(0).sector == -1
+			&& hasIssueCode(strayBack, QStringLiteral("sidedef-invalid-sector")),
+		"A sidedef with no valid sector should still be reported, not taken for sector 65535.");
+
+	// Coordinates outside the signed 16-bit range were refused already, and still are.
+	LevelMapDocument far = base;
+	far.doomVertices[0].x = 40000;
+	const LevelMapSerialized farBytes = serializeLevelMap(far);
+	ok &= expect(!farBytes.succeeded() && farBytes.errors.join(QLatin1Char('\n')).contains(QStringLiteral("16-bit coordinate range")),
+		"A vertex outside the 16-bit coordinate range should be refused.");
+	return ok;
+}
+
 } // namespace
 
 int main()
@@ -4102,6 +4209,7 @@ int main()
 	run("runHexenSmoke", [&]() { return runHexenSmoke(root); });
 	run("runUdmfSmoke", [&]() { return runUdmfSmoke(root); });
 	run("runDoomValidationSmoke", [&]() { return runDoomValidationSmoke(root); });
+	run("runDoomWriteLimitsSmoke", [&]() { return runDoomWriteLimitsSmoke(root); });
 	run("runQuerySmoke", [&]() { return runQuerySmoke(root); });
 	return ok ? EXIT_SUCCESS : EXIT_FAILURE;
 }
