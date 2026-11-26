@@ -1448,6 +1448,14 @@ code that depends on it without guessing.
   recipe in `kPaletteRecipes`; every display name ends in "(generated)", each
   describes itself as "Procedurally generated ramp palette (not a game
   palette)", and a decode that falls back to one raises an explicit warning.
+- A new Doom or Hexen map's starter room names textures by the lump names the
+  games' own IWADs use, held in `levelMapDoomDefaultTextures()`
+  (`src/core/level_document.cpp`): `STARTAN3`, `FLOOR4_8` and `CEIL3_5` for
+  Doom, `FOREST01`, `F_009` and `F_082` for Hexen. The Hexen names were checked
+  against the Hexen game definition of
+  [Eureka](https://github.com/ioan-chera/eureka-editor) (`games/hexen.ugh`,
+  default branch as read on 2026-11-25; GPL-2.0-or-later). Only the names were
+  taken as facts; no file, texture or definition text was copied.
   They intentionally do not reproduce any commercial palette.
 - Specifications are consulted for layout and algorithm only. Where SlopStudio
   follows a released tool's convention - for example the `PlaneFromPoints`

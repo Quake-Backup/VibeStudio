@@ -126,6 +126,7 @@
 #include "core/level_patch_tools.h"
 #include "core/level_selection_tools.h"
 #include "core/level_brush.h"
+#include "core/level_build_workspace.h"
 #include "core/level_document.h"
 #include "core/level_dependencies.h"
 #include "core/level_materials.h"
@@ -13955,6 +13956,21 @@ BuildPipelineRequest buildPipelineRequestFromArgs(const QString& pipelineId, con
 		}
 		request.variables.insert(value.left(equals).trimmed(), value.mid(equals + 1));
 	}
+	// A pipeline tells a Quake II map from a Quake one by the file's first
+	// line. A map that declares nothing there is read whole, as the Levels
+	// page reads it, so `build plan` and `build run` choose the same BSP
+	// target for it as Run Profile does. A map that cannot be read is left to
+	// the pipeline, which reports it.
+	const QString mapPath = request.inputPath.trimmed();
+	if (mapPath.endsWith(QStringLiteral(".map"), Qt::CaseInsensitive) && QFileInfo(mapPath).isFile()
+		&& quakeMapFileDeclaredGame(mapPath) == QuakeMapDeclaredGame::None) {
+		LevelMapLoadRequest load;
+		load.path = mapPath;
+		LevelMapDocument document;
+		if (loadLevelMap(load, &document)) {
+			request.mapTarget = levelBuildTargetForDocument(document);
+		}
+	}
 	return request;
 }
 
@@ -14138,7 +14154,7 @@ int runLaunchCommand(const QString& commandName, const QStringList& args, bool e
 	GameLaunchRequest request;
 	request.launchProfileId = optionValue(args, QStringLiteral("--launch-profile"));
 	if (request.launchProfileId.trimmed().isEmpty()) {
-		request.launchProfileId = defaultGameLaunchProfileId(installation.engineFamily);
+		request.launchProfileId = defaultGameLaunchProfileId(installation);
 	}
 	request.executablePath = optionValue(args, QStringLiteral("--executable"));
 	request.mapName = hasOption(args, QStringLiteral("--map")) ? optionValue(args, QStringLiteral("--map")) : optionValue(args, QStringLiteral("--map-name"));

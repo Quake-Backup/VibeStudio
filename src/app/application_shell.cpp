@@ -26817,6 +26817,14 @@ BuildPipelineRequest ApplicationShell::currentBuildPipelineRequest(bool dryRun) 
 		request.variables.insert(QStringLiteral("MOD"), m_launchGameDirectory->text().trimmed());
 	}
 	if (preparedLevelBuildWorkspaceActive()) { configureLevelBuildPipeline(*m_levelBuildWorkspace, &request); }
+	// The open map says which game it builds for. A pipeline reading the file
+	// can only go by its first line, so a Quake II map that declares nothing
+	// there (one written by an editor other than SlopStudio or TrenchBroom)
+	// would otherwise be compiled as a Quake map.
+	if (request.mapTarget.isEmpty() && m_levelMapDocument.format != LevelMapFormat::Unknown
+		&& sameFilePath(request.inputPath, openLevelMapBuildPath())) {
+		request.mapTarget = levelBuildTargetForDocument(m_levelMapDocument);
+	}
 	return request;
 }
 

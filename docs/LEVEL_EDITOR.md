@@ -4496,8 +4496,10 @@ it shows nothing only Quake has (a `wad` or `worldtype` key, a Quake-only
 class) and either a class only Quake II has or Quake II face fields with
 folder texture names. The Quake build pipelines add `-q2bsp` from the map
 file's first line, or from `BuildPipelineRequest::mapTarget` when the caller
-passes the open document's target; the shell and `build plan` do not pass it
-yet.
+passes a target. The Build page passes the open document's target when the
+pipeline's input is that map, and `build plan` and `build run` read a map
+whose first line declares nothing whole to decide, so every route chooses the
+same BSP target as **Run Profile**.
 
 **Save** (`Ctrl+S` while Levels has focus) chooses a path for an untitled map and
 then saves that document in place. **Save As** chooses another destination and

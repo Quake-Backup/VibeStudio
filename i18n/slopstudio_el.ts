@@ -2672,7 +2672,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="+637"/>
+        <location filename="../src/cli/cli.cpp" line="+638"/>
         <source>Add or change one of the project&apos;s own build pipelines, kept in its manifest, as Build Pipelines… does: &lt;id&gt; --workspace-root DIR with --name, --description, --from PIPELINE (start from a built-in or project pipeline), --stage ID=PROFILE in order (replaces the stages; each later stage reads the previous output unless --map-input ID), --stage-args ID=ARGUMENTS (quotes keep spaces; ${MAP}, ${MAP_DIR}, ${MAP_NAME}, ${OUTPUT}, ${PROJECT_DIR}, ${GAME_DIR}, ${MOD}, ${CPU_COUNT} and the pipeline&apos;s variables), --disable-stage ID, --enable-stage ID and --variable NAME=VALUE, each repeatable. Exits 4 naming the problems of a pipeline that cannot be saved. Supports --dry-run.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -4452,7 +4452,7 @@ The owning studio is still running. Close that document there before discarding 
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/core/level_map.cpp" line="+12013"/>
+        <location filename="../src/core/level_map.cpp" line="+12187"/>
         <source>Choose faces of 1 to 128 Quake-family brushes and a finite extrusion from −32768 to 32768 units.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5608,7 +5608,7 @@ SHA-256: %2</source>
 <context>
     <name>LevelBuildWorkspace</name>
     <message>
-        <location filename="../src/core/level_build_workspace.cpp" line="+44"/>
+        <location filename="../src/core/level_build_workspace.cpp" line="+45"/>
         <source>Build workspace paths must not traverse links: %1</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5658,7 +5658,7 @@ SHA-256: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+86"/>
+        <location line="+85"/>
         <source>Choose Quake or Quake II for a classic MAP, or Quake III for a Quake III MAP.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -6635,7 +6635,7 @@ Assets: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/core/level_clipper.cpp" line="+25"/>
+        <location filename="../src/core/level_clipper.cpp" line="+32"/>
         <source>Invalid clipper preference: %1.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -7130,7 +7130,7 @@ Assets: %2</source>
         </translation>
     </message>
     <message>
-        <location filename="../src/core/level_map.cpp" line="-3791"/>
+        <location filename="../src/core/level_map.cpp" line="-3796"/>
         <source>A component batch requires an open map.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -8728,7 +8728,7 @@ Assets: %2</source>
     </message>
     <message>
         <location line="+5"/>
-        <source>--caulk-texture needs a material name without spaces, quotes, braces, brackets, parentheses, backslashes or comments.</source>
+        <source>--caulk-texture needs a material name without spaces, quotes, backslashes or comments, and not one that is only brackets.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -9976,7 +9976,7 @@ Format: %7, %8</source>
 <context>
     <name>LevelMaterialPaint</name>
     <message>
-        <location filename="../src/core/level_map.cpp" line="+5725"/>
+        <location filename="../src/core/level_map.cpp" line="+5730"/>
         <source>Open an editable Quake, Doom or Hexen map to paint materials.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -13148,7 +13148,7 @@ Format: %7, %8</source>
 <context>
     <name>LevelPrimitive</name>
     <message>
-        <location filename="../src/core/level_primitive.cpp" line="+97"/>
+        <location filename="../src/core/level_primitive.cpp" line="+98"/>
         <source>Box</source>
         <translation type="unfinished"></translation>
     </message>
@@ -13198,12 +13198,12 @@ Format: %7, %8</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+12"/>
-        <source>Use a material path without spaces, control characters, quotes, brackets, backslashes or comment markers.</source>
+        <location line="+8"/>
+        <source>Use a material name without spaces, control characters, quotes, backslashes or comment markers, and not one that is only brackets.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-88"/>
+        <location line="-84"/>
         <source>A sphere needs 2 to 16 latitude bands and at most 128 faces (sides × bands).</source>
         <translation type="unfinished"></translation>
     </message>
@@ -13933,17 +13933,17 @@ Format: %7, %8</source>
 <context>
     <name>LevelScene</name>
     <message>
-        <location filename="../src/core/level_map.cpp" line="-10112"/>
+        <location filename="../src/core/level_map.cpp" line="-10162"/>
         <source>The selected map has duplicate VS_SCENE records; saving would be ambiguous.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+5897"/>
+        <location line="+5942"/>
         <source>Clipboard group metadata requires a complete map with a final scene trailer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+8517"/>
+        <location line="+8524"/>
         <source>Restore scene organization</source>
         <translation type="unfinished"></translation>
     </message>
@@ -14656,7 +14656,7 @@ Format: %7, %8</source>
 <context>
     <name>LevelSurface</name>
     <message>
-        <location filename="../src/core/level_map.cpp" line="-6081"/>
+        <location filename="../src/core/level_map.cpp" line="-6083"/>
         <source>The map changed after the surface preview. Prepare the edit again.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -14777,7 +14777,7 @@ Format: %7, %8</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/core/level_surface.cpp" line="+274"/>
+        <location filename="../src/core/level_surface.cpp" line="+275"/>
         <source>The face has no valid winding or texture projection.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -14938,13 +14938,13 @@ Format: %7, %8</source>
     </message>
     <message>
         <location line="-127"/>
-        <location line="+216"/>
+        <location line="+219"/>
         <location line="+3"/>
         <source>Brush %1, face %2: %3</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-184"/>
+        <location line="-187"/>
         <source>Patch %1: %2</source>
         <translation type="unfinished"></translation>
     </message>
@@ -14996,11 +14996,11 @@ Format: %7, %8</source>
     </message>
     <message>
         <location line="+5"/>
-        <source>A texture name cannot contain spaces, quotes, braces, brackets, parentheses or backslashes.</source>
+        <source>A texture name cannot contain spaces, quotes or backslashes.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+4"/>
+        <location line="+7"/>
         <source>A texture name cannot contain //, which starts a comment.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -15087,7 +15087,7 @@ Format: %7, %8</source>
 <context>
     <name>LevelSurfaceClipboard</name>
     <message>
-        <location filename="../src/core/level_surface_clipboard.cpp" line="+40"/>
+        <location filename="../src/core/level_surface_clipboard.cpp" line="+41"/>
         <source>Surface transfer needs the actual image dimensions of %1.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -15098,11 +15098,12 @@ Format: %7, %8</source>
     </message>
     <message>
         <location line="+4"/>
+        <location line="+4"/>
         <source>The copied material name contains a character that cannot be written to a map.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+5"/>
+        <location line="+4"/>
         <location line="+4"/>
         <location line="+4"/>
         <source>Copied mapping values must be finite and within a million.</source>
@@ -17012,7 +17013,7 @@ Format: %7, %8</source>
 <context>
     <name>LevelTrenchBroom</name>
     <message>
-        <location filename="../src/core/level_scene_trenchbroom.cpp" line="+279"/>
+        <location filename="../src/core/level_scene_trenchbroom.cpp" line="+281"/>
         <source>Layer</source>
         <translation type="unfinished"></translation>
     </message>
@@ -17022,7 +17023,7 @@ Format: %7, %8</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+86"/>
+        <location line="+108"/>
         <source>TrenchBroom&apos;s layers and groups could not be read: %1 The map opens with them as func_group entities.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -17136,7 +17137,7 @@ Format: %7, %8</source>
 <context>
     <name>LevelUdmf</name>
     <message>
-        <location filename="../src/core/level_map.cpp" line="-9808"/>
+        <location filename="../src/core/level_map.cpp" line="-9978"/>
         <source>The UDMF map contains ambiguous duplicate records: %1.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -17146,7 +17147,7 @@ Format: %7, %8</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+5491"/>
+        <location line="+5656"/>
         <location filename="../src/core/level_udmf.cpp" line="+23"/>
         <source>UDMF operation cancelled.</source>
         <translation type="unfinished"></translation>
@@ -17184,7 +17185,7 @@ Format: %7, %8</source>
     </message>
     <message>
         <location line="+617"/>
-        <location line="+3867"/>
+        <location line="+3872"/>
         <source>Reload the UDMF map before transforming its geometry.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -19716,7 +19717,7 @@ Format: %7, %8</source>
 <context>
     <name>ModelAnimationCli</name>
     <message>
-        <location filename="../src/cli/cli.cpp" line="+15237"/>
+        <location filename="../src/cli/cli.cpp" line="+15252"/>
         <source>  Saved FPS: %1; configure native game timing separately.
 </source>
         <translation type="unfinished"></translation>
@@ -20281,7 +20282,7 @@ Format: %7, %8</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="-15409"/>
+        <location filename="../src/cli/cli.cpp" line="-15424"/>
         <source>Inspect or edit stored joint curves with --clip N --joint NAME. Use --operation capture|set-key|remove-key|move-key|replace|bake. Keys use --channel tx/ty/tz/rx/ry/rz/sx/sy/sz --frame N; set-key requires --value N and accepts --interpolation step|linear|cubic|step-next --tangent auto|clamped|free|flat with --in-slope and --out-slope for free tangents. move-key requires --new-frame N; replace reads --curves group.json. Quaternion rotation: convert-rotation --to quaternion|euler [--every-sample] switches the joint between Euler channels and quaternion keys (slerp, or squad for cubic keys) and reports the largest change; set-rotation-key --frame N with --rotate x,y,z (degrees) or --quat x,y,z,w and optional --interpolation, and remove-rotation-key --frame N, edit quaternion keys. Writes require --output .mesh.json; --dry-run validates and --overwrite permits replacement. Bake removes curves while retaining sampled motion.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -22740,7 +22741,7 @@ Original source files remain unchanged.</source>
 <context>
     <name>ModelBoundaryBridge</name>
     <message>
-        <location filename="../src/cli/cli.cpp" line="+15410"/>
+        <location filename="../src/cli/cli.cpp" line="+15425"/>
         <source>bridge-faces requires --faces naming two face regions and covers every frame.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -22858,7 +22859,7 @@ Original source files remain unchanged.</source>
 <context>
     <name>ModelCancellationCli</name>
     <message>
-        <location filename="../src/cli/cli.cpp" line="-14255"/>
+        <location filename="../src/cli/cli.cpp" line="-14270"/>
         <source>Cancelled; nothing was written.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -26896,7 +26897,7 @@ Original source files remain unchanged.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+15238"/>
+        <location line="+15253"/>
         <location filename="../src/cli/model_frames.cpp" line="+400"/>
         <source>--obj-up takes z or y.</source>
         <translation type="unfinished"></translation>
@@ -27311,7 +27312,7 @@ Original source files remain unchanged.</source>
 <context>
     <name>ModelGameSkinCli</name>
     <message>
-        <location filename="../src/cli/cli.cpp" line="-15261"/>
+        <location filename="../src/cli/cli.cpp" line="-15276"/>
         <source>Write the Game preview of one surface at a moment as PNG: what the engine puts on the model, as the Mesh Editor&apos;s Shading &gt; Game draws it. Quake MDL skins: the skin group member at --time, player colours --top and --bottom (rows 0-13; indices 16-31 and 96-111), --quake-renderer glquake|modern|software (fullbright indices 224-255 go to the unlit layer except in GLQuake; software samples point-wise) and GLQuake&apos;s flood fill (--no-flood-fill turns it off). Quake III: the surface&apos;s shader from --package composed stage by stage in texture space with blends, alphaFunc, rgbGen/alphaGen and tcMod at --time. --output writes the lit layer, --glow-output the unlit layer; JSON gives sizes, the frame shown, image hashes and what was approximated.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -28329,7 +28330,7 @@ Original source files remain unchanged.</source>
 <context>
     <name>ModelImportCli</name>
     <message>
-        <location filename="../src/cli/cli.cpp" line="+15238"/>
+        <location filename="../src/cli/cli.cpp" line="+15253"/>
         <source>Unknown palette family: %1. Choose %2.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -28342,7 +28343,7 @@ Original source files remain unchanged.</source>
 <context>
     <name>ModelImportRepairCli</name>
     <message>
-        <location line="-17542"/>
+        <location line="-17557"/>
         <source>Review a repair for .mesh.json, MDL, MD2 or MD3. Remove unusable faces across all poses, rebuild unusable normals and remove orphaned seams while retaining other data. Without --output this is read-only. --output requires a new .mesh.json; --dry-run validates without writing. Existing files and changed inputs are protected.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -31569,7 +31570,7 @@ Original source files remain unchanged.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+15262"/>
+        <location line="+15277"/>
         <source>--clips requires clip names or indexes separated by commas, or - for the bind pose alone.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -32816,7 +32817,7 @@ Original source files remain unchanged.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="-14941"/>
+        <location filename="../src/cli/cli.cpp" line="-14956"/>
         <source>Inspect or author joints and weights in an editable source. --operation list (default), add (--name, optional --parent and --origin x,y,z), rename (--joint --name), reparent (--joint --parent), remove (--joint), weight (--joint --surface N --vertices all|N,N --weight 0..1), or limits (--joint --min x,y,z --max x,y,z in degrees, or --clear; --swing-twist x|y|z bounds the twist about that bone axis and the swing inside the ellipse of the other two axes&apos; angles) to set the rotation limits chain IK honours. Parent - means no parent. Listing accepts --surface and --vertices together to inspect weights. Edits require --output .mesh.json; --dry-run validates and --overwrite permits replacement. Reparenting preserves poses; deleting requires an unused leaf. Weight edits protect independent frame edits.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -35414,7 +35415,7 @@ Original source files remain unchanged.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+210"/>
+        <location line="+212"/>
         <source>Unable to allocate the transferred skin. Choose a smaller size.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -36639,7 +36640,7 @@ Target materials: %2
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+15332"/>
+        <location line="+15347"/>
         <source>--surfaces applies only to transform and cannot be mixed with --surface or component selectors.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -36861,7 +36862,7 @@ Target materials: %2
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="-15540"/>
+        <location filename="../src/cli/cli.cpp" line="-15555"/>
         <source>List or edit model surfaces across every animation pose. Use --operation rename|separate|move|duplicate|delete|join, --surface N for a source, --name for a new name, --faces all or comma-separated indices for separate/move, and --surfaces indices with --target-surface N for join. Move also requires --target-surface. Different material slots require --adopt-target-materials. Edits require --output .mesh.json; --dry-run validates and --overwrite permits replacing an existing output. On skeletal models every vertex keeps its own weights, JSON reports skinProvenance, JSON and text mark each surface skinned or not skinned, and a surface cannot mix skinned and unskinned vertices.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -37214,7 +37215,7 @@ Target materials: %2
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="+15978"/>
+        <location line="+15993"/>
         <source>The source stores %n detail level(s); model build writes the base model only. Write the set with model lod, which uses the stored levels.</source>
         <translation type="unfinished">
             <numerusform></numerusform>
@@ -38283,7 +38284,7 @@ Target materials: %2
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="-15627"/>
+        <location filename="../src/cli/cli.cpp" line="-15642"/>
         <source>Inspect texture pixels per model unit for UV islands. Require --texture-size N or WIDTHxHEIGHT using original image dimensions. --surface N and --reference-frame N default to zero; --faces all or unique indices expand to complete islands. Add --target N --mode individual|group (default individual) and --output .mesh.json to set density; group preserves relative island scales. --surfaces all|N,N measures or matches several surfaces together (the first, or --surface, takes --faces; the others count whole), with --texture-size-for SURFACE=WIDTHxHEIGHT once per surface whose skin differs; group mode then keeps their relative density. --dry-run validates and --overwrite permits replacing a separate output.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -39482,7 +39483,7 @@ Target materials: %2
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="+15665"/>
+        <location filename="../src/cli/cli.cpp" line="+15680"/>
         <source>--uv-pack-scale requires uv-pack-around and one value: fit or preserve.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -40547,7 +40548,7 @@ SHA-256: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="-15734"/>
+        <location filename="../src/cli/cli.cpp" line="-15749"/>
         <source>Paint skeletal weights with --surface N --joint NAME --vertices all|N,N, --mode replace|add|subtract|smooth, --value 0..1 (except smooth), --strength above zero and up to one, and --opacity 0..1. Preserve --locked-joints NAME,NAME; --remainder-joint NAME handles reducing a sole influence. Alternatively replay --stroke-file recipe.json. Require --output .mesh.json; --dry-run validates and --overwrite permits replacement. Strokes normalise unlocked weights, preserve bind geometry and update retained skeletal poses atomically.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -41503,7 +41504,7 @@ After: %3</source>
 <context>
     <name>ModelWholeTransform</name>
     <message>
-        <location filename="../src/cli/cli.cpp" line="+15473"/>
+        <location filename="../src/cli/cli.cpp" line="+15488"/>
         <source>transform-model moves the whole model in every frame. Omit component selectors and use --frame all (the default).</source>
         <translation type="unfinished"></translation>
     </message>
@@ -41689,21 +41690,21 @@ After: %3</source>
     </message>
     <message>
         <location line="+1"/>
-        <source>Empty uses the wall texture for brush maps, or FLOOR for Doom maps.</source>
+        <source>Empty uses the wall texture for brush maps, or the game&apos;s own flat for Doom and Hexen maps (FLOOR4_8 or F_009).</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1"/>
+        <location line="+2"/>
+        <source>Empty uses the wall texture for brush maps, or the game&apos;s own flat for Doom and Hexen maps (CEIL3_5 or F_082).</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="-1"/>
         <source>Ceiling texture</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1"/>
-        <source>Empty uses the wall texture for brush maps, or CEILING for Doom maps.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location line="+20"/>
+        <location line="+22"/>
         <source>New map validation</source>
         <translation type="unfinished"></translation>
     </message>
@@ -41859,7 +41860,7 @@ Batches: %4 · In progress: %5</source>
 <context>
     <name>PackageCopyLimitsCli</name>
     <message>
-        <location filename="../src/cli/cli.cpp" line="-15859"/>
+        <location filename="../src/cli/cli.cpp" line="-15874"/>
         <source>Inspect or propose per-window temporary-copy limits with --max-mib, --max-files, --max-entries and --max-batches. Default read-only/dry run; --write saves limits. Live reservations are available in the GUI.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -51678,7 +51679,7 @@ Select a WAV asset, or the audio could not be decoded.</source>
 <context>
     <name>SlopStudioAssistant</name>
     <message>
-        <location filename="../src/app/application_shell.cpp" line="+16980"/>
+        <location filename="../src/app/application_shell.cpp" line="+17013"/>
         <source>Show the raw JSON</source>
         <translation type="unfinished"></translation>
     </message>
@@ -52778,13 +52779,13 @@ Select a WAV asset, or the audio could not be decoded.</source>
 <context>
     <name>SlopStudioBuildPipeline</name>
     <message>
-        <location filename="../src/core/build_pipeline.cpp" line="+47"/>
-        <location line="+2057"/>
+        <location filename="../src/core/build_pipeline.cpp" line="+50"/>
+        <location line="+2086"/>
         <source>(not resolved)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1855"/>
+        <location line="-1884"/>
         <location line="+9"/>
         <source>Stage &quot;%1&quot;: %2</source>
         <translation type="unfinished"></translation>
@@ -52840,12 +52841,12 @@ Select a WAV asset, or the audio could not be decoded.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+34"/>
+        <location line="+46"/>
         <source>Stage &quot;%1&quot; now consumes %2 because stage &quot;%3&quot; is not part of this run.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+58"/>
+        <location line="+64"/>
         <source>No stage of this pipeline is enabled; nothing would be compiled.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -52934,13 +52935,13 @@ Select a WAV asset, or the audio could not be decoded.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-221"/>
-        <location line="+608"/>
+        <location line="-239"/>
+        <location line="+626"/>
         <source>Stage &quot;%1&quot; uses ${%2}, which is not a variable of this pipeline.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-594"/>
+        <location line="-612"/>
         <source>Stage &quot;%1&quot; leaves out &quot;%2&quot; because %3 is empty.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -52950,7 +52951,7 @@ Select a WAV asset, or the audio could not be decoded.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+233"/>
+        <location line="+251"/>
         <source>Runs the complete Quake III-family loop: BSP, visibility, and lighting through SlopMap3.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -53110,35 +53111,35 @@ Select a WAV asset, or the audio could not be decoded.</source>
     </message>
     <message>
         <location line="+0"/>
-        <location line="+619"/>
+        <location line="+630"/>
         <source>(unknown)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-617"/>
-        <location line="+619"/>
+        <location line="-628"/>
+        <location line="+630"/>
         <source>Name: %1</source>
         <translation type="unfinished">Όνομα: %1</translation>
     </message>
     <message>
-        <location line="-616"/>
-        <location line="+617"/>
+        <location line="-627"/>
+        <location line="+628"/>
         <source>Engine: %1</source>
         <translation type="unfinished">Μηχανή: %1</translation>
     </message>
     <message>
-        <location line="-614"/>
+        <location line="-625"/>
         <source>Source: the project&apos;s own pipeline</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+2"/>
-        <location line="+614"/>
+        <location line="+625"/>
         <source>State: %1</source>
         <translation type="unfinished">Κατάσταση: %1</translation>
     </message>
     <message>
-        <location line="-613"/>
+        <location line="-624"/>
         <source>Succeeded: %1</source>
         <translation type="unfinished"></translation>
     </message>
@@ -53146,21 +53147,21 @@ Select a WAV asset, or the audio could not be decoded.</source>
         <location line="+0"/>
         <location line="+1"/>
         <location line="+1"/>
-        <location line="+612"/>
+        <location line="+623"/>
         <location line="+212"/>
         <source>yes</source>
         <translation type="unfinished">ναι</translation>
     </message>
     <message>
-        <location line="-826"/>
+        <location line="-837"/>
         <location line="+1"/>
         <location line="+1"/>
-        <location line="+612"/>
+        <location line="+623"/>
         <source>no</source>
         <translation type="unfinished">όχι</translation>
     </message>
     <message>
-        <location line="-613"/>
+        <location line="-624"/>
         <source>Dry run: %1</source>
         <translation type="unfinished"></translation>
     </message>
@@ -53246,20 +53247,20 @@ Select a WAV asset, or the audio could not be decoded.</source>
     </message>
     <message>
         <location line="+7"/>
-        <location line="+583"/>
+        <location line="+594"/>
         <location line="+210"/>
         <source>Warnings</source>
         <translation type="unfinished">Προειδοποιήσεις</translation>
     </message>
     <message>
-        <location line="-786"/>
-        <location line="+582"/>
+        <location line="-797"/>
+        <location line="+593"/>
         <location line="+210"/>
         <source>Errors</source>
         <translation type="unfinished">Σφάλματα</translation>
     </message>
     <message>
-        <location line="-708"/>
+        <location line="-719"/>
         <source>Quake source port</source>
         <translation type="unfinished"></translation>
     </message>
@@ -53309,7 +53310,7 @@ Select a WAV asset, or the audio could not be decoded.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+116"/>
+        <location line="+127"/>
         <source>A launch profile id uses lower-case letters, digits and hyphens.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -53598,7 +53599,7 @@ Select a WAV asset, or the audio could not be decoded.</source>
 <context>
     <name>SlopStudioCLI</name>
     <message>
-        <location filename="../src/cli/cli.cpp" line="+14825"/>
+        <location filename="../src/cli/cli.cpp" line="+14840"/>
         <source>Preview: %1 triangles, %2 walls, %3 floors, %4 ceilings.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -55854,13 +55855,13 @@ Select a WAV asset, or the audio could not be decoded.</source>
 <context>
     <name>SlopStudioCompilerProfiles</name>
     <message>
-        <location filename="../src/core/build_pipeline.cpp" line="-2081"/>
-        <location filename="../src/core/compiler_profiles.cpp" line="+846"/>
+        <location filename="../src/core/build_pipeline.cpp" line="-2110"/>
+        <location filename="../src/core/compiler_profiles.cpp" line="+865"/>
         <source>Input file does not exist.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/core/compiler_profiles.cpp" line="-768"/>
+        <location filename="../src/core/compiler_profiles.cpp" line="-787"/>
         <source>Target BSP2</source>
         <translation type="unfinished"></translation>
     </message>
@@ -56174,7 +56175,7 @@ Select a WAV asset, or the audio could not be decoded.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+70"/>
+        <location line="+89"/>
         <source>Compiler profile is not known.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -56224,7 +56225,7 @@ Select a WAV asset, or the audio could not be decoded.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-829"/>
+        <location line="-848"/>
         <source>Points SlopMap3 at the game&apos;s base installation directory.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -56319,7 +56320,7 @@ Select a WAV asset, or the audio could not be decoded.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+77"/>
+        <location line="+96"/>
         <source>Compiler profile %1 was renamed %2 when SlopStudio moved to SlopMap2 and SlopMap3.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -66134,7 +66135,7 @@ Select a WAV asset, or the audio could not be decoded.</source>
 <context>
     <name>SlopStudioLevelDependencies</name>
     <message>
-        <location filename="../src/core/level_dependencies.cpp" line="+148"/>
+        <location filename="../src/core/level_dependencies.cpp" line="+149"/>
         <source>Reviews Doom wall textures, flats, patches, texture definitions and palette inputs in the selected package. Thing sprites, sounds, scripts and engine-selected resources require a separate review.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -66160,7 +66161,7 @@ Select a WAV asset, or the audio could not be decoded.</source>
     </message>
     <message>
         <location line="+5"/>
-        <location line="+147"/>
+        <location line="+148"/>
         <source>Dependency limit exceeded; the report is incomplete.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -66582,7 +66583,7 @@ Searched: %3
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+54"/>
+        <location line="+106"/>
         <source>Choose Quake, Quake II, Quake III, Doom, or Hexen for the new map.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -66602,7 +66603,7 @@ Searched: %3
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+208"/>
+        <location line="+214"/>
         <location line="+28"/>
         <source>Choose an output file for the map.</source>
         <translation type="unfinished"></translation>
@@ -69022,49 +69023,49 @@ Searched: %3
 <context>
     <name>SlopStudioLevelMap</name>
     <message>
-        <location filename="../src/core/level_map.cpp" line="-11398"/>
-        <location line="+5075"/>
+        <location filename="../src/core/level_map.cpp" line="-11571"/>
+        <location line="+5243"/>
         <location line="+1"/>
         <source>unknown</source>
         <translation type="unfinished">άγνωστο</translation>
     </message>
     <message>
-        <location line="-4971"/>
+        <location line="-5139"/>
         <source>Unable to open WAD file.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+7"/>
-        <location line="+227"/>
+        <location line="+230"/>
         <source>WAD header is incomplete.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-220"/>
-        <location line="+224"/>
+        <location line="-223"/>
+        <location line="+227"/>
         <source>WAD file must start with IWAD or PWAD.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-213"/>
-        <location line="+218"/>
+        <location line="-216"/>
+        <location line="+221"/>
         <source>WAD directory is invalid.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-209"/>
-        <location line="+213"/>
+        <location line="-212"/>
+        <location line="+216"/>
         <source>WAD directory is empty; this file holds no lumps.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-200"/>
-        <location line="+217"/>
+        <location line="-203"/>
+        <location line="+220"/>
         <source>Expanded WAD lump data exceeds the 512 MiB document limit.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-210"/>
+        <location line="-213"/>
         <source>Unable to seek to WAD directory.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -69075,28 +69076,28 @@ Searched: %3
     </message>
     <message>
         <location line="+10"/>
-        <location line="+187"/>
+        <location line="+190"/>
         <source>WAD lump has invalid offset or size.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-181"/>
+        <location line="-184"/>
         <source>Unable to seek to WAD lump.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+13"/>
-        <location line="+138"/>
+        <location line="+141"/>
         <source>Unable to read the WAD, or it exceeds the 512 MiB document limit.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-133"/>
+        <location line="-136"/>
         <source>The WAD could not be read completely.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+48"/>
+        <location line="+51"/>
         <source>Linedef has zero length.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -69171,7 +69172,7 @@ Searched: %3
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+81"/>
+        <location line="+88"/>
         <source>Sidedef references a sector outside SECTORS.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -69191,7 +69192,7 @@ Searched: %3
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+364"/>
+        <location line="+441"/>
         <source>Brush face could not be parsed.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -69282,12 +69283,12 @@ Searched: %3
     </message>
     <message>
         <location line="+3"/>
-        <location line="+3654"/>
+        <location line="+3735"/>
         <source>entity</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3653"/>
+        <location line="-3734"/>
         <source>Entity is missing a classname.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -69317,7 +69318,27 @@ Searched: %3
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+135"/>
+        <location line="+140"/>
+        <source>The map has %1 vertices, but a binary Doom or Hexen map can number at most %2. Nothing was written: saving would corrupt the map.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>The map has %1 linedefs, but a binary Doom or Hexen map can number at most %2. Nothing was written: saving would corrupt the map.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>The map has %1 sidedefs, but a binary Doom or Hexen map can number at most %2 (number 65535 marks a missing side). Nothing was written: saving would corrupt the map.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>The map has %1 sectors, but a binary Doom or Hexen map can number at most %2. Nothing was written: saving would corrupt the map.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+13"/>
         <source>Vertex %1 is outside the Doom 16-bit coordinate range.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -69362,18 +69383,18 @@ Searched: %3
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1008"/>
+        <location line="+1025"/>
         <source>A Doom thing stands on whole map units.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+3"/>
-        <location line="+4451"/>
+        <location line="+4479"/>
         <source>A thing must lie within -32768 to 32767 on each axis.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4448"/>
+        <location line="-4476"/>
         <source>A Hexen thing&apos;s height is within -32768 to 32767.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -69388,7 +69409,12 @@ Searched: %3
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1427"/>
+        <location line="+484"/>
+        <source>Map keys and values cannot contain line breaks or bare double quotes (write \&quot; for a quotation mark), and cannot end with a single backslash.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+971"/>
         <location line="+16"/>
         <location line="+1182"/>
         <source>Unknown selection kind.</source>
@@ -69546,12 +69572,12 @@ Searched: %3
     <message>
         <location line="+162"/>
         <location line="+382"/>
-        <location line="+11050"/>
+        <location line="+11057"/>
         <source>Format: %1</source>
         <translation type="unfinished">Μορφή: %1</translation>
     </message>
     <message>
-        <location line="-11430"/>
+        <location line="-11437"/>
         <source>Map format: %1</source>
         <translation type="unfinished"></translation>
     </message>
@@ -69568,12 +69594,12 @@ Searched: %3
     <message>
         <location line="+1"/>
         <location line="+380"/>
-        <location line="+11045"/>
+        <location line="+11052"/>
         <source>Map: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-11424"/>
+        <location line="-11431"/>
         <source>Entities: %1</source>
         <translation type="unfinished"></translation>
     </message>
@@ -69735,18 +69761,18 @@ Searched: %3
     </message>
     <message>
         <location line="+9"/>
-        <location line="+11217"/>
+        <location line="+11224"/>
         <source>yes</source>
         <translation type="unfinished">ναι</translation>
     </message>
     <message>
-        <location line="-11217"/>
-        <location line="+11217"/>
+        <location line="-11224"/>
+        <location line="+11224"/>
         <source>no</source>
         <translation type="unfinished">όχι</translation>
     </message>
     <message>
-        <location line="-11214"/>
+        <location line="-11221"/>
         <source>brushes</source>
         <translation type="unfinished"></translation>
     </message>
@@ -69954,12 +69980,12 @@ Searched: %3
     </message>
     <message>
         <location line="+6"/>
-        <location line="+11071"/>
+        <location line="+11078"/>
         <source>Edit state: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-11070"/>
+        <location line="-11077"/>
         <source>Undo commands: %1</source>
         <translation type="unfinished"></translation>
     </message>
@@ -69990,12 +70016,12 @@ Searched: %3
     </message>
     <message>
         <location line="+1"/>
-        <location line="+11045"/>
+        <location line="+11052"/>
         <source>Source: %1</source>
         <translation type="unfinished">Πηγή: %1</translation>
     </message>
     <message>
-        <location line="-11042"/>
+        <location line="-11049"/>
         <source>Doom map format: %1</source>
         <translation type="unfinished"></translation>
     </message>
@@ -70073,13 +70099,13 @@ Searched: %3
         <location line="+1721"/>
         <location line="+252"/>
         <location line="+21"/>
-        <location line="+1058"/>
+        <location line="+1063"/>
         <location line="+674"/>
         <location line="+36"/>
         <location line="+2520"/>
         <location line="+130"/>
-        <location line="+771"/>
-        <location line="+417"/>
+        <location line="+772"/>
+        <location line="+418"/>
         <location line="+234"/>
         <location line="+83"/>
         <location line="+73"/>
@@ -70087,12 +70113,12 @@ Searched: %3
         <location line="+507"/>
         <location line="+89"/>
         <location line="+270"/>
-        <location line="+2768"/>
+        <location line="+2769"/>
         <source>Missing map document.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-13350"/>
+        <location line="-13358"/>
         <source>Selection must be formatted as kind:id.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -70178,13 +70204,7 @@ Searched: %3
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+3"/>
-        <location line="+956"/>
-        <source>Map keys and values cannot contain double quotes or line breaks.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location line="-950"/>
+        <location line="+9"/>
         <source>A thing&apos;s origin is three numbers, x y z.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -70366,9 +70386,9 @@ Searched: %3
         <location line="+141"/>
         <location line="+300"/>
         <location line="+1594"/>
-        <location line="+1897"/>
+        <location line="+1902"/>
         <location line="+119"/>
-        <location line="+5013"/>
+        <location line="+5015"/>
         <location line="+89"/>
         <location line="+117"/>
         <location line="+72"/>
@@ -70377,7 +70397,7 @@ Searched: %3
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-9393"/>
+        <location line="-9400"/>
         <source>The snapped move is zero, so nothing changed.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -70418,23 +70438,23 @@ Searched: %3
     </message>
     <message>
         <location line="+14"/>
-        <location line="+10405"/>
+        <location line="+10413"/>
         <source>The worldspawn entity holds the world and cannot be deleted. Delete its brushes instead.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-10387"/>
+        <location line="-10395"/>
         <source>Only entities, brushes, and patches can be deleted.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+44"/>
-        <location line="+10346"/>
+        <location line="+10354"/>
         <source>Entity %1 shares a source line with other map text, so deleting it would damage the file.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-10326"/>
+        <location line="-10334"/>
         <source>Brush %1 shares a source line with other map text, so deleting it would damage the file.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -70446,53 +70466,53 @@ Searched: %3
     <message>
         <location line="+25"/>
         <location line="+112"/>
-        <location line="+8399"/>
+        <location line="+8406"/>
         <source>Delete %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-8511"/>
+        <location line="-8518"/>
         <location line="+112"/>
-        <location line="+8399"/>
+        <location line="+8406"/>
         <source>Delete %1 objects</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-8510"/>
+        <location line="-8517"/>
         <location line="+112"/>
-        <location line="+8399"/>
+        <location line="+8406"/>
         <source>Restore %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-8511"/>
+        <location line="-8518"/>
         <location line="+112"/>
-        <location line="+8399"/>
+        <location line="+8406"/>
         <source>Restore %1 deleted objects</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-8509"/>
+        <location line="-8516"/>
         <location line="+113"/>
-        <location line="+8397"/>
+        <location line="+8404"/>
         <source>The objects to delete are no longer in the map.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-8459"/>
+        <location line="-8466"/>
         <source>Only things can be copied in a Doom map; its vertices, linedefs, and sectors are drawn instead.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+11"/>
         <location line="+312"/>
-        <location line="+2544"/>
+        <location line="+2549"/>
         <location line="+80"/>
         <location line="+747"/>
         <location line="+36"/>
         <location line="+2477"/>
-        <location line="+947"/>
-        <location line="+417"/>
+        <location line="+948"/>
+        <location line="+418"/>
         <location line="+234"/>
         <location line="+83"/>
         <location line="+75"/>
@@ -70502,7 +70522,7 @@ Searched: %3
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-8167"/>
+        <location line="-8174"/>
         <source>A copy of %1 would land outside the range a Doom map can store.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -70627,7 +70647,12 @@ Searched: %3
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1671"/>
+        <location line="+742"/>
+        <source>A texture name cannot contain spaces or quotes.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+934"/>
         <source>Textures are applied to Quake-family brushes and patches; a Doom map&apos;s walls and flats take Find and Replace Textures.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -70722,7 +70747,7 @@ Searched: %3
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1705"/>
+        <location line="+1707"/>
         <source>Choose a point inside a closed shape of lines.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -70865,7 +70890,7 @@ Searched: %3
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+45"/>
+        <location line="+46"/>
         <source>A class name needs letters and no spaces or quotes.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -71476,7 +71501,7 @@ Searched: %3
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-11924"/>
+        <location line="-11932"/>
         <location line="+50"/>
         <location line="+1706"/>
         <source>Duplicate %1 objects</source>
@@ -71498,13 +71523,13 @@ Searched: %3
     <message>
         <location line="-1702"/>
         <location line="+1712"/>
-        <location line="+8557"/>
+        <location line="+8565"/>
         <location line="+417"/>
         <source>The copies could not be added.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-10673"/>
+        <location line="-10681"/>
         <source>Starts</source>
         <translation type="unfinished"></translation>
     </message>
@@ -72298,12 +72323,7 @@ Searched: %3
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+582"/>
-        <source>A texture name cannot contain spaces, quotes, braces, brackets, or parentheses.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location line="+4"/>
+        <location line="+591"/>
         <source>A texture name cannot contain //, which starts a comment.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -72589,28 +72609,28 @@ Searched: %3
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4474"/>
-        <location line="+4483"/>
-        <location line="+5193"/>
+        <location line="-4479"/>
+        <location line="+4488"/>
+        <location line="+5195"/>
         <source>The selected object %1 no longer exists.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5183"/>
+        <location line="-5185"/>
         <source>Nothing selected can be transformed.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+7"/>
-        <location line="+4960"/>
+        <location line="+4962"/>
         <location filename="../src/core/level_quick_transform.cpp" line="+66"/>
         <location line="+207"/>
         <source>Nothing selected has a position to transform about.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-7133"/>
-        <location line="+2260"/>
+        <location line="-7140"/>
+        <location line="+2265"/>
         <source>Entity %1 would leave the supported world bounds of -32768 to 32768.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -72660,8 +72680,8 @@ Searched: %3
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4746"/>
-        <location line="+4774"/>
+        <location line="-4751"/>
+        <location line="+4779"/>
         <source>Vertex %1 would leave the WAD coordinate range.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -72904,12 +72924,12 @@ Searched: %3
     </message>
     <message>
         <location line="+55"/>
-        <location line="+5603"/>
+        <location line="+5606"/>
         <source>Linedef %1 refers to a vertex the map does not have.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5594"/>
+        <location line="-5597"/>
         <source>Linedef %1 is too short to split.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -72964,15 +72984,15 @@ Searched: %3
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+745"/>
-        <location line="+417"/>
+        <location line="+746"/>
+        <location line="+418"/>
         <location line="+317"/>
         <location line="+74"/>
         <source>Sectors belong to Doom and Hexen maps.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-788"/>
+        <location line="-789"/>
         <source>A corner has no position.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -73027,7 +73047,7 @@ Searched: %3
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+157"/>
+        <location line="+158"/>
         <source>Draw sector:%1 with 1 new linedef</source>
         <translation type="unfinished"></translation>
     </message>
@@ -73240,8 +73260,8 @@ Searched: %3
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-9156"/>
-        <location line="+9159"/>
+        <location line="-9163"/>
+        <location line="+9166"/>
         <source>The move needs a finite, nonzero delta.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -73521,7 +73541,7 @@ Searched: %3
     </message>
     <message>
         <location line="+3"/>
-        <source>A material name cannot contain spaces, quotes, braces, brackets, parentheses, backslashes or comments.</source>
+        <source>A material name cannot contain spaces, quotes, backslashes or comments, or be only brackets.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -73562,7 +73582,7 @@ Searched: %3
     </message>
     <message>
         <location line="-59"/>
-        <location filename="../src/core/level_map.cpp" line="-3785"/>
+        <location filename="../src/core/level_map.cpp" line="-3787"/>
         <source>Brush %1 is hidden, so it was left as it was.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -73605,6 +73625,11 @@ Searched: %3
     <message>
         <location line="+16"/>
         <source>The CSG Tool&apos;s thickness must be from 0.001 to 4096 units.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/core/level_clipper.cpp" line="-14"/>
+        <source>A texture name cannot be a bracket by itself, start with ), ] or }, or open with ( or [ and hold only numbers: it would read back as map punctuation.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -74538,7 +74563,7 @@ Searched: %3
 <context>
     <name>SlopStudioLevelPatch</name>
     <message>
-        <location filename="../src/core/level_patch.cpp" line="+82"/>
+        <location filename="../src/core/level_patch.cpp" line="+83"/>
         <source>A patch needs an odd, rectangular control grid of 3 to 31 points on each axis.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -74559,11 +74584,16 @@ Searched: %3
     </message>
     <message>
         <location line="+4"/>
-        <source>A patch texture name cannot contain whitespace, quotes, delimiters or backslashes.</source>
+        <source>A patch texture name cannot contain whitespace, quotes or backslashes.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+6"/>
+        <location line="+5"/>
+        <source>A patch texture name cannot be only brackets or numbers in brackets.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+4"/>
         <source>Fixed patch subdivision counts must be between 1 and 64.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -75027,7 +75057,7 @@ Searched: %3
 <context>
     <name>SlopStudioLevelShapes</name>
     <message>
-        <location filename="../src/core/level_shapes.cpp" line="+29"/>
+        <location filename="../src/core/level_shapes.cpp" line="+30"/>
         <source>Box</source>
         <translation type="unfinished"></translation>
     </message>
@@ -75192,7 +75222,7 @@ Searched: %3
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+90"/>
+        <location line="+87"/>
         <source>A ring needs 3 to 64 segments.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -75347,12 +75377,12 @@ Searched: %3
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-363"/>
+        <location line="-360"/>
         <source>A flat patch of the chosen columns and rows across the box&apos;s top, square to the depth axis, to bend into shape.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+295"/>
+        <location line="+292"/>
         <location line="+71"/>
         <source>The shape&apos;s axis must be X, Y or Z.</source>
         <translation type="unfinished"></translation>
@@ -78099,7 +78129,7 @@ Searched: %3
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+5073"/>
+        <location line="+5171"/>
         <location line="+6"/>
         <source>Top (X/Y)</source>
         <translation type="unfinished">Πάνω (X/Y)</translation>
@@ -107194,7 +107224,7 @@ The owning studio is still running; discarding this copy is disabled.</source>
 <context>
     <name>SlopStudioModelViewport</name>
     <message>
-        <location filename="../src/app/model_viewport.cpp" line="+3883"/>
+        <location filename="../src/app/model_viewport.cpp" line="+3967"/>
         <source>Wireframe</source>
         <translation type="unfinished">Σκελετός</translation>
     </message>
@@ -110306,7 +110336,7 @@ Output: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="-12132"/>
+        <location filename="../src/cli/cli.cpp" line="-12147"/>
         <source>Stage command</source>
         <translation type="unfinished"></translation>
     </message>
@@ -111995,7 +112025,7 @@ Output: %2</source>
 <context>
     <name>SlopStudioQuakeMapPreflight</name>
     <message>
-        <location filename="../src/core/quake_map_preflight.cpp" line="+322"/>
+        <location filename="../src/core/quake_map_preflight.cpp" line="+471"/>
         <source> Entity origin: %1.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -112005,7 +112035,7 @@ Output: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+193"/>
+        <location line="+178"/>
         <source>Entity contains keys that differ only by case; normalize the key spelling before compiling so editor and compiler behavior agree.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -114915,7 +114945,7 @@ Output: %2</source>
 <context>
     <name>SlopStudioRendering</name>
     <message>
-        <location filename="../src/app/model_viewport.cpp" line="-1920"/>
+        <location filename="../src/app/model_viewport.cpp" line="-1943"/>
         <location filename="../src/core/render_device.cpp" line="+388"/>
         <source>There was not enough memory to render this view.</source>
         <translation type="unfinished"></translation>
@@ -128456,7 +128486,7 @@ Replace what is there with this variant?</source>
         <location line="+3"/>
         <location line="+3"/>
         <location line="+3"/>
-        <location filename="../src/app/application_shell.cpp" line="-14396"/>
+        <location filename="../src/app/application_shell.cpp" line="-14407"/>
         <location line="+2627"/>
         <location line="+603"/>
         <source>Generate</source>
@@ -128505,7 +128535,7 @@ Replace what is there with this variant?</source>
     </message>
     <message>
         <location line="+97"/>
-        <location filename="../src/app/application_shell.cpp" line="+11779"/>
+        <location filename="../src/app/application_shell.cpp" line="+11790"/>
         <source>Send to %1?</source>
         <translation type="unfinished">Αποστολή στο %1;</translation>
     </message>
@@ -128575,24 +128605,24 @@ Replace what is there with this variant?</source>
     </message>
     <message>
         <location line="+9"/>
-        <location filename="../src/app/application_shell.cpp" line="-7309"/>
+        <location filename="../src/app/application_shell.cpp" line="-7312"/>
         <source>Level map texture applied</source>
         <translation type="unfinished">Η υφή εφαρμόστηκε στον χάρτη επιπέδου</translation>
     </message>
     <message>
         <location line="+0"/>
         <location line="+56"/>
-        <location filename="../src/app/application_shell.cpp" line="-1122"/>
+        <location filename="../src/app/application_shell.cpp" line="-1130"/>
         <location line="+9"/>
         <location line="+46"/>
-        <location line="+93"/>
+        <location line="+101"/>
         <location line="+55"/>
         <location line="+919"/>
         <location line="+161"/>
         <location line="+172"/>
         <location line="+28"/>
         <location line="+573"/>
-        <location line="+458"/>
+        <location line="+461"/>
         <location line="+146"/>
         <location line="+41"/>
         <location line="+167"/>
@@ -128600,7 +128630,7 @@ Replace what is there with this variant?</source>
         <location line="+13216"/>
         <location line="+681"/>
         <location line="+54"/>
-        <location line="+463"/>
+        <location line="+473"/>
         <location filename="../src/app/brush_editor_actions.cpp" line="+18"/>
         <location filename="../src/app/level_asset_browsers.cpp" line="+961"/>
         <location line="+23"/>
@@ -128768,7 +128798,7 @@ Replace what is there with this variant?</source>
     <message>
         <location line="+6"/>
         <location line="+106"/>
-        <location filename="../src/app/application_shell.cpp" line="-21018"/>
+        <location filename="../src/app/application_shell.cpp" line="-21039"/>
         <source>Connector</source>
         <translation type="unfinished">Σύνδεσμος</translation>
     </message>
@@ -128785,11 +128815,11 @@ Replace what is there with this variant?</source>
     <message>
         <location line="+1"/>
         <location line="+106"/>
-        <location filename="../src/app/application_shell.cpp" line="-4444"/>
+        <location filename="../src/app/application_shell.cpp" line="-4466"/>
         <location line="+1163"/>
         <location line="+25"/>
-        <location line="+3276"/>
-        <location line="+20134"/>
+        <location line="+3298"/>
+        <location line="+20145"/>
         <source>Model</source>
         <translation type="unfinished">Μοντέλο</translation>
     </message>
@@ -128806,8 +128836,8 @@ Replace what is there with this variant?</source>
     <message>
         <location line="+1"/>
         <location line="+106"/>
-        <location filename="../src/app/application_shell.cpp" line="-20122"/>
-        <location line="+12421"/>
+        <location filename="../src/app/application_shell.cpp" line="-20133"/>
+        <location line="+12432"/>
         <source>Endpoint</source>
         <translation type="unfinished">Τελικό σημείο</translation>
     </message>
@@ -128819,7 +128849,7 @@ Replace what is there with this variant?</source>
     <message>
         <location line="+1"/>
         <location line="+106"/>
-        <location filename="../src/app/application_shell.cpp" line="-13129"/>
+        <location filename="../src/app/application_shell.cpp" line="-13140"/>
         <location line="+564"/>
         <location line="+161"/>
         <source>Status</source>
@@ -128832,7 +128862,7 @@ Replace what is there with this variant?</source>
     </message>
     <message>
         <location line="+1"/>
-        <location filename="../src/app/application_shell.cpp" line="+12390"/>
+        <location filename="../src/app/application_shell.cpp" line="+12401"/>
         <source>The model name your provider lists</source>
         <translation type="unfinished">Το όνομα μοντέλου που αναφέρει ο πάροχός σας</translation>
     </message>
@@ -128919,15 +128949,15 @@ Replace what is there with this variant?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/application_shell.cpp" line="-17047"/>
-        <location line="+14398"/>
+        <location filename="../src/app/application_shell.cpp" line="-17080"/>
+        <location line="+14431"/>
         <location line="+55"/>
         <location line="+418"/>
         <source>ready</source>
         <translation type="unfinished">έτοιμο</translation>
     </message>
     <message>
-        <location line="-14869"/>
+        <location line="-14902"/>
         <source>access error</source>
         <translation type="unfinished">σφάλμα πρόσβασης</translation>
     </message>
@@ -128942,20 +128972,20 @@ Replace what is there with this variant?</source>
         <location line="+3"/>
         <location line="+1"/>
         <location line="+25"/>
-        <location line="+11602"/>
+        <location line="+11635"/>
         <location line="+2119"/>
         <source>unknown</source>
         <translation type="unfinished">άγνωστο</translation>
     </message>
     <message>
-        <location line="-14046"/>
-        <location line="+22360"/>
-        <location line="+3537"/>
+        <location line="-14079"/>
+        <location line="+22395"/>
+        <location line="+3545"/>
         <source>%1 — %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-25890"/>
+        <location line="-25933"/>
         <source>System</source>
         <translation type="unfinished">Σύστημα</translation>
     </message>
@@ -129019,7 +129049,7 @@ Replace what is there with this variant?</source>
     <message>
         <location line="+18"/>
         <location line="+16"/>
-        <location line="+6247"/>
+        <location line="+6269"/>
         <location line="+627"/>
         <location line="+452"/>
         <location line="+534"/>
@@ -129027,46 +129057,46 @@ Replace what is there with this variant?</source>
         <translation type="unfinished">Αδράνεια</translation>
     </message>
     <message>
-        <location line="-7874"/>
+        <location line="-7896"/>
         <source>Queued</source>
         <translation type="unfinished">Στην ουρά</translation>
     </message>
     <message>
         <location line="+2"/>
-        <location line="+6804"/>
+        <location line="+6826"/>
         <location filename="../src/app/audio_browser_actions.cpp" line="+157"/>
         <source>Loading</source>
         <translation type="unfinished">Φόρτωση</translation>
     </message>
     <message>
-        <location line="-6802"/>
-        <location line="+12716"/>
+        <location line="-6824"/>
+        <location line="+12749"/>
         <location line="+377"/>
-        <location line="+12979"/>
+        <location line="+12989"/>
         <source>Running</source>
         <translation type="unfinished">Σε εκτέλεση</translation>
     </message>
     <message>
-        <location line="-26070"/>
-        <location line="+26633"/>
+        <location line="-26113"/>
+        <location line="+26684"/>
         <location filename="../src/app/code_language_actions.cpp" line="+112"/>
         <source>Warning</source>
         <translation type="unfinished">Προειδοποίηση</translation>
     </message>
     <message>
-        <location line="-26631"/>
+        <location line="-26682"/>
         <source>Failed</source>
         <translation type="unfinished">Απέτυχε</translation>
     </message>
     <message>
         <location line="+2"/>
-        <location line="+7395"/>
-        <location line="+4590"/>
+        <location line="+7417"/>
+        <location line="+4601"/>
         <source>Cancelled</source>
         <translation type="unfinished">Ακυρώθηκε</translation>
     </message>
     <message>
-        <location line="-11983"/>
+        <location line="-12016"/>
         <source>Completed</source>
         <translation type="unfinished">Ολοκληρώθηκε</translation>
     </message>
@@ -129100,12 +129130,12 @@ Replace what is there with this variant?</source>
     <message>
         <location line="+4"/>
         <location line="+26"/>
-        <location line="+25865"/>
+        <location line="+25908"/>
         <source>Unknown</source>
         <translation type="unfinished">Άγνωστο</translation>
     </message>
     <message>
-        <location line="-25884"/>
+        <location line="-25927"/>
         <location line="+4"/>
         <source>File</source>
         <translation type="unfinished">Αρχείο</translation>
@@ -129134,32 +129164,32 @@ Replace what is there with this variant?</source>
     <message>
         <location line="+11"/>
         <location line="+14"/>
-        <location line="+6827"/>
+        <location line="+6849"/>
         <location line="+5"/>
-        <location line="+14601"/>
+        <location line="+14614"/>
         <location filename="../src/app/package_context_actions.cpp" line="+22"/>
         <source>Unavailable</source>
         <translation type="unfinished">Μη διαθέσιμο</translation>
     </message>
     <message>
-        <location line="-21443"/>
+        <location line="-21478"/>
         <source>Text</source>
         <translation type="unfinished">Κείμενο</translation>
     </message>
     <message>
         <location line="+2"/>
-        <location line="+4415"/>
+        <location line="+4437"/>
         <source>Image</source>
         <translation type="unfinished">Εικόνα</translation>
     </message>
     <message>
-        <location line="-4411"/>
+        <location line="-4433"/>
         <location line="+290"/>
-        <location line="+4123"/>
+        <location line="+4145"/>
         <location line="+960"/>
         <location line="+37"/>
-        <location line="+3122"/>
-        <location line="+6324"/>
+        <location line="+3130"/>
+        <location line="+6327"/>
         <location filename="../src/app/asset_workbench_actions.cpp" line="+94"/>
         <location line="+2"/>
         <location line="+2"/>
@@ -129169,7 +129199,7 @@ Replace what is there with this variant?</source>
         <translation type="unfinished">Ήχος</translation>
     </message>
     <message>
-        <location line="-14854"/>
+        <location line="-14887"/>
         <source>Binary</source>
         <translation type="unfinished">Δυαδικό</translation>
     </message>
@@ -129180,12 +129210,12 @@ Replace what is there with this variant?</source>
     </message>
     <message>
         <location line="+1"/>
-        <location line="+11480"/>
+        <location line="+11513"/>
         <source>Size exceeds the supported range</source>
         <translation type="unfinished">Το μέγεθος υπερβαίνει το υποστηριζόμενο εύρος</translation>
     </message>
     <message>
-        <location line="-11479"/>
+        <location line="-11512"/>
         <location line="+10"/>
         <source>%1 B</source>
         <translation type="unfinished">%1 B</translation>
@@ -129253,14 +129283,14 @@ Replace what is there with this variant?</source>
     <message>
         <location line="+1"/>
         <location line="+29"/>
-        <location line="+11750"/>
+        <location line="+11783"/>
         <location line="+1151"/>
         <location filename="../src/app/package_context_actions.cpp" line="+7"/>
         <source>Format: %1</source>
         <translation type="unfinished">Μορφή: %1</translation>
     </message>
     <message>
-        <location line="-12929"/>
+        <location line="-12962"/>
         <source>Dimensions: %1</source>
         <translation type="unfinished">Διαστάσεις: %1</translation>
     </message>
@@ -129289,9 +129319,9 @@ Replace what is there with this variant?</source>
         <location line="+61"/>
         <location line="+1"/>
         <location line="+1"/>
-        <location line="+6017"/>
+        <location line="+6039"/>
         <location line="+6"/>
-        <location line="+5541"/>
+        <location line="+5552"/>
         <location line="+1"/>
         <location line="+917"/>
         <location line="+384"/>
@@ -129301,13 +129331,13 @@ Replace what is there with this variant?</source>
         <translation type="unfinished">ναι</translation>
     </message>
     <message>
-        <location line="-14157"/>
+        <location line="-14190"/>
         <location line="+61"/>
         <location line="+1"/>
         <location line="+1"/>
-        <location line="+6017"/>
+        <location line="+6039"/>
         <location line="+6"/>
-        <location line="+5541"/>
+        <location line="+5552"/>
         <location line="+1"/>
         <location line="+917"/>
         <location line="+384"/>
@@ -129317,7 +129347,7 @@ Replace what is there with this variant?</source>
         <translation type="unfinished">όχι</translation>
     </message>
     <message>
-        <location line="-14155"/>
+        <location line="-14188"/>
         <source>Palette sample:</source>
         <translation type="unfinished">Δείγμα παλέτας:</translation>
     </message>
@@ -129363,13 +129393,13 @@ Replace what is there with this variant?</source>
     </message>
     <message>
         <location line="+18"/>
-        <location line="+14076"/>
+        <location line="+14109"/>
         <location line="+418"/>
         <source>Name: %1</source>
         <translation type="unfinished">Όνομα: %1</translation>
     </message>
     <message>
-        <location line="-14493"/>
+        <location line="-14526"/>
         <source>Profile ID: %1</source>
         <translation type="unfinished">Αναγνωριστικό προφίλ: %1</translation>
     </message>
@@ -129380,12 +129410,12 @@ Replace what is there with this variant?</source>
     </message>
     <message>
         <location line="+1"/>
-        <location line="+12007"/>
+        <location line="+12040"/>
         <source>Engine: %1</source>
         <translation type="unfinished">Μηχανή: %1</translation>
     </message>
     <message>
-        <location line="-12006"/>
+        <location line="-12039"/>
         <location line="+29"/>
         <source>Root: %1</source>
         <translation type="unfinished">Ρίζα: %1</translation>
@@ -129408,11 +129438,11 @@ Replace what is there with this variant?</source>
     <message>
         <location line="+0"/>
         <location line="+1"/>
-        <location line="+6007"/>
+        <location line="+6029"/>
         <location line="+19"/>
         <location line="+1"/>
         <location line="+152"/>
-        <location line="+6066"/>
+        <location line="+6077"/>
         <location line="+1444"/>
         <location line="+206"/>
         <location line="+3"/>
@@ -129423,7 +129453,7 @@ Replace what is there with this variant?</source>
         <translation type="unfinished">καμία</translation>
     </message>
     <message>
-        <location line="-14454"/>
+        <location line="-14487"/>
         <source>Mod package paths: %1</source>
         <translation type="unfinished">Διαδρομές πακέτων mod: %1</translation>
     </message>
@@ -129470,42 +129500,42 @@ Replace what is there with this variant?</source>
     </message>
     <message>
         <location line="+0"/>
-        <location line="+12885"/>
+        <location line="+12918"/>
         <source>blocked</source>
         <translation type="unfinished">αποκλεισμένο</translation>
     </message>
     <message>
-        <location line="-12883"/>
+        <location line="-12916"/>
         <source>Errors:</source>
         <translation type="unfinished">Σφάλματα:</translation>
     </message>
     <message>
         <location line="+6"/>
-        <location line="+13924"/>
+        <location line="+13957"/>
         <source>Warnings:</source>
         <translation type="unfinished">Προειδοποιήσεις:</translation>
     </message>
     <message>
-        <location line="-13913"/>
-        <location line="+6733"/>
-        <location line="+20110"/>
+        <location line="-13946"/>
+        <location line="+6755"/>
+        <location line="+20139"/>
         <source>Project: %1</source>
         <translation type="unfinished">Έργο: %1</translation>
     </message>
     <message>
-        <location line="-26841"/>
+        <location line="-26892"/>
         <source>Ready checks: %1</source>
         <translation type="unfinished">Έλεγχοι σε ετοιμότητα: %1</translation>
     </message>
     <message>
         <location line="+1"/>
-        <location line="+13683"/>
+        <location line="+13716"/>
         <location filename="../src/app/package_context_actions.cpp" line="+2"/>
         <source>Warnings: %1</source>
         <translation type="unfinished">Προειδοποιήσεις: %1</translation>
     </message>
     <message>
-        <location line="-13682"/>
+        <location line="-13715"/>
         <source>Failures: %1</source>
         <translation type="unfinished">Αποτυχίες: %1</translation>
     </message>
@@ -129521,20 +129551,20 @@ Replace what is there with this variant?</source>
     </message>
     <message>
         <location line="+3"/>
-        <location line="+4791"/>
+        <location line="+4813"/>
         <source>Images</source>
         <translation type="unfinished">Εικόνες</translation>
     </message>
     <message>
-        <location line="-4788"/>
+        <location line="-4810"/>
         <source>Text And Maps</source>
         <translation type="unfinished">Κείμενο και χάρτες</translation>
     </message>
     <message>
         <location line="+6"/>
-        <location line="+4817"/>
+        <location line="+4839"/>
         <location line="+41"/>
-        <location line="+8111"/>
+        <location line="+8122"/>
         <location line="+1588"/>
         <location filename="../src/app/asset_workbench_actions.cpp" line="-18"/>
         <location line="+2"/>
@@ -129547,7 +129577,7 @@ Replace what is there with this variant?</source>
         <translation type="unfinished">Μοντέλα</translation>
     </message>
     <message>
-        <location line="-14554"/>
+        <location line="-14587"/>
         <source>Compiled Maps</source>
         <translation type="unfinished">Μεταγλωττισμένοι χάρτες</translation>
     </message>
@@ -129595,7 +129625,7 @@ Replace what is there with this variant?</source>
     </message>
     <message>
         <location line="+0"/>
-        <location line="+1827"/>
+        <location line="+1849"/>
         <location line="+5423"/>
         <location line="+6"/>
         <location filename="../src/app/level_sidebar_panels.cpp" line="-875"/>
@@ -129605,21 +129635,21 @@ Replace what is there with this variant?</source>
         <translation type="unfinished">Τιμή</translation>
     </message>
     <message>
-        <location line="-6996"/>
+        <location line="-7018"/>
         <location line="+25"/>
-        <location line="+4314"/>
+        <location line="+4336"/>
         <source>Format</source>
         <translation type="unfinished">Μορφή</translation>
     </message>
     <message>
-        <location line="-4338"/>
-        <location line="+25400"/>
+        <location line="-4360"/>
+        <location line="+25451"/>
         <location filename="../src/app/code_language_actions.cpp" line="+0"/>
         <source>Error</source>
         <translation type="unfinished">Σφάλμα</translation>
     </message>
     <message>
-        <location line="-25396"/>
+        <location line="-25447"/>
         <source>No model metadata could be read from this entry.</source>
         <translation type="unfinished">Δεν ήταν δυνατή η ανάγνωση μεταδεδομένων μοντέλου από αυτήν την καταχώριση.</translation>
     </message>
@@ -129645,24 +129675,24 @@ Replace what is there with this variant?</source>
     </message>
     <message>
         <location line="+2"/>
-        <location line="+3860"/>
+        <location line="+3882"/>
         <source>Frames</source>
         <translation type="unfinished">Καρέ</translation>
     </message>
     <message>
-        <location line="-3859"/>
+        <location line="-3881"/>
         <location filename="../src/app/level_view_actions.cpp" line="+172"/>
         <source>Surfaces</source>
         <translation type="unfinished">Επιφάνειες</translation>
     </message>
     <message>
         <location line="+2"/>
-        <location line="+1285"/>
+        <location line="+1307"/>
         <source>Vertices</source>
         <translation type="unfinished">Κορυφές</translation>
     </message>
     <message>
-        <location line="-1284"/>
+        <location line="-1306"/>
         <source>Triangles</source>
         <translation type="unfinished">Τρίγωνα</translation>
     </message>
@@ -129673,19 +129703,19 @@ Replace what is there with this variant?</source>
     </message>
     <message>
         <location line="+0"/>
-        <location line="+25101"/>
+        <location line="+25144"/>
         <location filename="../src/app/level_find_replace_actions.cpp" line="-1"/>
         <source>%1 to %2</source>
         <translation type="unfinished">%1 έως %2</translation>
     </message>
     <message>
-        <location line="-25100"/>
+        <location line="-25143"/>
         <source>Radius</source>
         <translation type="unfinished">Ακτίνα</translation>
     </message>
     <message>
         <location line="+2"/>
-        <location line="+20276"/>
+        <location line="+20311"/>
         <location filename="../src/app/level_geometry_actions.cpp" line="-1260"/>
         <location line="+3"/>
         <location filename="../src/app/level_view_actions.cpp" line="-20"/>
@@ -129693,7 +129723,7 @@ Replace what is there with this variant?</source>
         <translation type="unfinished">Γεωμετρία</translation>
     </message>
     <message>
-        <location line="-20276"/>
+        <location line="-20311"/>
         <source>Header only; this format&apos;s geometry is not decoded yet.</source>
         <translation type="unfinished">Μόνο κεφαλίδα· η γεωμετρία αυτής της μορφής δεν έχει αποκωδικοποιηθεί ακόμη.</translation>
     </message>
@@ -129793,17 +129823,17 @@ Double-click or press Enter to show it on the Textures surface.</source>
     </message>
     <message>
         <location line="+47"/>
-        <location line="+15979"/>
+        <location line="+16012"/>
         <source>SlopStudio</source>
         <translation type="unfinished">SlopStudio</translation>
     </message>
     <message>
-        <location line="-15954"/>
-        <location line="+7827"/>
-        <location line="+7805"/>
+        <location line="-15987"/>
+        <location line="+7857"/>
+        <location line="+7808"/>
         <location line="+1850"/>
-        <location line="+3744"/>
-        <location line="+3066"/>
+        <location line="+3746"/>
+        <location line="+3074"/>
         <location filename="../src/app/level_filter_tag_actions.cpp" line="+369"/>
         <location line="+295"/>
         <location line="+15"/>
@@ -129813,7 +129843,7 @@ Double-click or press Enter to show it on the Textures surface.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-24279"/>
+        <location line="-24322"/>
         <source>Studio work surface</source>
         <translation type="unfinished">Επιφάνεια εργασίας του studio</translation>
     </message>
@@ -129824,13 +129854,13 @@ Double-click or press Enter to show it on the Textures surface.</source>
     </message>
     <message>
         <location line="+156"/>
-        <location line="+12985"/>
+        <location line="+13018"/>
         <location line="+184"/>
         <source>Workspace</source>
         <translation type="unfinished">Χώρος εργασίας</translation>
     </message>
     <message>
-        <location line="-13168"/>
+        <location line="-13201"/>
         <source>Workspace header</source>
         <translation type="unfinished">Κεφαλίδα χώρου εργασίας</translation>
     </message>
@@ -129866,13 +129896,13 @@ Double-click or press Enter to show it on the Textures surface.</source>
     </message>
     <message>
         <location line="+6"/>
-        <location line="+4217"/>
-        <location line="+7266"/>
+        <location line="+4239"/>
+        <location line="+7277"/>
         <source>Open Project</source>
         <translation type="unfinished">Άνοιγμα έργου</translation>
     </message>
     <message>
-        <location line="-11482"/>
+        <location line="-11515"/>
         <source>Open project folder</source>
         <translation type="unfinished">Άνοιγμα φακέλου έργου</translation>
     </message>
@@ -129888,13 +129918,13 @@ Double-click or press Enter to show it on the Textures surface.</source>
     </message>
     <message>
         <location line="+2"/>
-        <location line="+5193"/>
-        <location line="+5298"/>
+        <location line="+5215"/>
+        <location line="+5309"/>
         <source>Project manifest</source>
         <translation type="unfinished">Μανιφέστο έργου</translation>
     </message>
     <message>
-        <location line="-10490"/>
+        <location line="-10523"/>
         <source>Project health</source>
         <translation type="unfinished">Υγεία έργου</translation>
     </message>
@@ -129910,12 +129940,12 @@ Double-click or press Enter to show it on the Textures surface.</source>
     </message>
     <message>
         <location line="+26"/>
-        <location line="+12569"/>
+        <location line="+12602"/>
         <source>Project Health</source>
         <translation type="unfinished">Υγεία έργου</translation>
     </message>
     <message>
-        <location line="-12568"/>
+        <location line="-12601"/>
         <source>Workspace context panels</source>
         <translation type="unfinished">Πλαίσια περιβάλλοντος του χώρου εργασίας</translation>
     </message>
@@ -129936,17 +129966,17 @@ Double-click or press Enter to show it on the Textures surface.</source>
     </message>
     <message>
         <location line="+3"/>
-        <location line="+1965"/>
+        <location line="+1987"/>
         <location line="+2094"/>
-        <location line="+15218"/>
-        <location line="+4858"/>
-        <location line="+677"/>
+        <location line="+15231"/>
+        <location line="+4866"/>
+        <location line="+685"/>
         <location filename="../src/app/level_sidebar_actions.cpp" line="+281"/>
         <source>Problems</source>
         <translation type="unfinished">Προβλήματα</translation>
     </message>
     <message>
-        <location line="-24803"/>
+        <location line="-24854"/>
         <source>Workspace search</source>
         <translation type="unfinished">Αναζήτηση στον χώρο εργασίας</translation>
     </message>
@@ -129987,12 +130017,12 @@ Double-click or press Enter to show it on the Textures surface.</source>
     </message>
     <message>
         <location line="+5"/>
-        <location line="+17331"/>
+        <location line="+17364"/>
         <source>Copy Path</source>
         <translation type="unfinished">Αντιγραφή διαδρομής</translation>
     </message>
     <message>
-        <location line="-17330"/>
+        <location line="-17363"/>
         <source>Copy selected virtual path</source>
         <translation type="unfinished">Αντιγραφή επιλεγμένης εικονικής διαδρομής</translation>
     </message>
@@ -130053,13 +130083,13 @@ Double-click or press Enter to show it on the Textures surface.</source>
     </message>
     <message>
         <location line="+1"/>
-        <location line="+4344"/>
+        <location line="+4366"/>
         <location line="+80"/>
         <source>Workspace Details</source>
         <translation type="unfinished">Λεπτομέρειες χώρου εργασίας</translation>
     </message>
     <message>
-        <location line="-4423"/>
+        <location line="-4445"/>
         <source>Open a project folder to inspect manifest and health details.</source>
         <translation type="unfinished">Ανοίξτε έναν φάκελο έργου για να εξετάσετε τις λεπτομέρειες μανιφέστου και υγείας.</translation>
     </message>
@@ -130096,12 +130126,12 @@ Double-click or press Enter to show it on the Textures surface.</source>
     </message>
     <message>
         <location line="+5"/>
-        <location line="+11425"/>
+        <location line="+11458"/>
         <source>Clear</source>
         <translation type="unfinished">Εκκαθάριση</translation>
     </message>
     <message>
-        <location line="-11424"/>
+        <location line="-11457"/>
         <source>Clear recent projects</source>
         <translation type="unfinished">Εκκαθάριση πρόσφατων έργων</translation>
     </message>
@@ -130112,12 +130142,12 @@ Double-click or press Enter to show it on the Textures surface.</source>
     </message>
     <message>
         <location line="+8"/>
-        <location line="+12352"/>
+        <location line="+12385"/>
         <source>Game Installations</source>
         <translation type="unfinished">Εγκαταστάσεις παιχνιδιών</translation>
     </message>
     <message>
-        <location line="-12350"/>
+        <location line="-12383"/>
         <source>Game installation summary</source>
         <translation type="unfinished">Σύνοψη εγκαταστάσεων παιχνιδιών</translation>
     </message>
@@ -130133,12 +130163,12 @@ Double-click or press Enter to show it on the Textures surface.</source>
     </message>
     <message>
         <location line="+19"/>
-        <location line="+1288"/>
+        <location line="+1310"/>
         <source>Add</source>
         <translation type="unfinished">Προσθήκη</translation>
     </message>
     <message>
-        <location line="-1287"/>
+        <location line="-1309"/>
         <source>Add game installation</source>
         <translation type="unfinished">Προσθήκη εγκατάστασης παιχνιδιού</translation>
     </message>
@@ -130240,21 +130270,21 @@ Double-click or press Enter to show it on the Textures surface.</source>
     </message>
     <message>
         <location line="+1"/>
-        <location line="+2669"/>
-        <location line="+6684"/>
+        <location line="+2691"/>
+        <location line="+6695"/>
         <source>Shader</source>
         <translation type="unfinished">Shader</translation>
     </message>
     <message>
-        <location line="-9352"/>
-        <location line="+22272"/>
+        <location line="-9385"/>
+        <location line="+22305"/>
         <location line="+279"/>
         <location filename="../src/app/level_geometry_actions.cpp" line="+1149"/>
         <source>Entity</source>
         <translation type="unfinished">Οντότητα</translation>
     </message>
     <message>
-        <location line="-22550"/>
+        <location line="-22583"/>
         <source>Package Plan</source>
         <translation type="unfinished">Σχέδιο πακέτου</translation>
     </message>
@@ -130314,14 +130344,14 @@ Double-click or press Enter to show it on the Textures surface.</source>
         <translation type="unfinished">Περιοχή κύλισης χώρου εργασίας</translation>
     </message>
     <message>
-        <location line="+5"/>
-        <location line="+6463"/>
-        <location line="+6319"/>
+        <location line="+27"/>
+        <location line="+6471"/>
+        <location line="+6322"/>
         <source>Levels</source>
         <translation type="unfinished">Επίπεδα</translation>
     </message>
     <message>
-        <location line="-12781"/>
+        <location line="-12792"/>
         <source>Level editor header</source>
         <translation type="unfinished">Κεφαλίδα προγράμματος επεξεργασίας επιπέδων</translation>
     </message>
@@ -130353,12 +130383,12 @@ Double-click or press Enter to show it on the Textures surface.</source>
     <message>
         <location line="+23"/>
         <location line="+3449"/>
-        <location line="+5468"/>
+        <location line="+5479"/>
         <source>Save</source>
         <translation type="unfinished">Αποθήκευση</translation>
     </message>
     <message>
-        <location line="-8915"/>
+        <location line="-8926"/>
         <source>Save level map</source>
         <translation type="unfinished">Αποθήκευση χάρτη επιπέδου</translation>
     </message>
@@ -131358,7 +131388,7 @@ Double-click or press Enter to show it on the Textures surface.</source>
         <location line="+2368"/>
         <location line="+147"/>
         <location line="+3081"/>
-        <location line="+6853"/>
+        <location line="+6864"/>
         <location filename="../src/app/asset_workbench_actions.cpp" line="-24"/>
         <location line="+2"/>
         <location line="+2"/>
@@ -131368,7 +131398,7 @@ Double-click or press Enter to show it on the Textures surface.</source>
         <translation type="unfinished">Υφές</translation>
     </message>
     <message>
-        <location line="-6854"/>
+        <location line="-6865"/>
         <location filename="../src/app/level_map_inspector_actions.cpp" line="-78"/>
         <source>Statistics</source>
         <translation type="unfinished">Στατιστικά</translation>
@@ -131387,24 +131417,24 @@ Double-click or press Enter to show it on the Textures surface.</source>
     </message>
     <message>
         <location line="-5588"/>
-        <location line="+12655"/>
+        <location line="+12666"/>
         <source>Undo the last map edit.</source>
         <translation type="unfinished">Αναιρεί την τελευταία επεξεργασία του χάρτη.</translation>
     </message>
     <message>
-        <location line="-12650"/>
+        <location line="-12661"/>
         <location line="+802"/>
         <source>Redo</source>
         <translation type="unfinished">Επανάληψη</translation>
     </message>
     <message>
         <location line="-802"/>
-        <location line="+12653"/>
+        <location line="+12664"/>
         <source>Redo the last undone map edit.</source>
         <translation type="unfinished">Επαναλαμβάνει την τελευταία αναιρεμένη επεξεργασία του χάρτη.</translation>
     </message>
     <message>
-        <location line="-12644"/>
+        <location line="-12655"/>
         <source>Map projection</source>
         <translation type="unfinished">Επίπεδο προβολής χάρτη</translation>
     </message>
@@ -131436,12 +131466,12 @@ Double-click or press Enter to show it on the Textures surface.</source>
     </message>
     <message>
         <location line="+2"/>
-        <location line="+13040"/>
+        <location line="+13051"/>
         <source>Grid %1</source>
         <translation type="unfinished">Πλέγμα %1</translation>
     </message>
     <message>
-        <location line="-13035"/>
+        <location line="-13046"/>
         <source>Snap</source>
         <translation type="unfinished">Προσκόλληση</translation>
     </message>
@@ -131463,18 +131493,18 @@ Double-click or press Enter to show it on the Textures surface.</source>
     </message>
     <message>
         <location line="-15"/>
-        <location line="+21245"/>
+        <location line="+21256"/>
         <source>Things</source>
         <translation type="unfinished">Αντικείμενα</translation>
     </message>
     <message>
-        <location line="-21245"/>
-        <location line="+21246"/>
+        <location line="-21256"/>
+        <location line="+21257"/>
         <source>Draw Doom things.</source>
         <translation type="unfinished">Σχεδιάζει τα αντικείμενα του Doom.</translation>
     </message>
     <message>
-        <location line="-21245"/>
+        <location line="-21256"/>
         <source>Sector Fill</source>
         <translation type="unfinished">Γέμισμα τομέων</translation>
     </message>
@@ -131529,13 +131559,13 @@ Double-click or press Enter to show it on the Textures surface.</source>
     <message>
         <location line="+6"/>
         <location line="+2488"/>
-        <location line="+20261"/>
+        <location line="+20272"/>
         <location filename="../src/app/level_geometry_actions.cpp" line="-973"/>
         <source>Zoom to Fit</source>
         <translation type="unfinished">Προσαρμογή μεγέθυνσης</translation>
     </message>
     <message>
-        <location line="-22749"/>
+        <location line="-22760"/>
         <source>Frame the whole map in the viewport.</source>
         <translation type="unfinished">Προσαρμόζει ολόκληρο τον χάρτη στη θύρα προβολής.</translation>
     </message>
@@ -131546,12 +131576,12 @@ Double-click or press Enter to show it on the Textures surface.</source>
     </message>
     <message>
         <location line="+11"/>
-        <location line="+22734"/>
+        <location line="+22745"/>
         <source>Zoom to Selection</source>
         <translation type="unfinished">Μεγέθυνση στην επιλογή</translation>
     </message>
     <message>
-        <location line="-22734"/>
+        <location line="-22745"/>
         <source>Frame the selected objects in the viewport (F).</source>
         <translation type="unfinished">Προσαρμόζει τα επιλεγμένα αντικείμενα στη θύρα προβολής (F).</translation>
     </message>
@@ -131603,12 +131633,12 @@ Double-click or press Enter to show it on the Textures surface.</source>
     </message>
     <message>
         <location line="+2"/>
-        <location line="+7872"/>
+        <location line="+7880"/>
         <source>Level editor controls</source>
         <translation type="unfinished">Χειριστήρια προγράμματος επεξεργασίας επιπέδων</translation>
     </message>
     <message>
-        <location line="-7865"/>
+        <location line="-7873"/>
         <source>Browse Editor Profiles…</source>
         <translation type="unfinished"></translation>
     </message>
@@ -132378,7 +132408,7 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/application_shell.cpp" line="+12395"/>
+        <location filename="../src/app/application_shell.cpp" line="+12406"/>
         <location filename="../src/app/level_sidebar_actions.cpp" line="-822"/>
         <source>Change a key on the selected map object.</source>
         <translation type="unfinished">Αλλάζει ένα κλειδί στο επιλεγμένο αντικείμενο χάρτη.</translation>
@@ -132395,7 +132425,7 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <translation type="unfinished">Μετατοπίζει το επιλεγμένο αντικείμενο χάρτη κατά ένα δέλτα.</translation>
     </message>
     <message>
-        <location line="-12353"/>
+        <location line="-12364"/>
         <source>Entity inspector</source>
         <translation type="unfinished">Επιθεωρητής οντοτήτων</translation>
     </message>
@@ -132403,7 +132433,7 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <location line="+3"/>
         <location line="+1757"/>
         <location line="+3648"/>
-        <location line="+8764"/>
+        <location line="+8775"/>
         <location filename="../src/app/level_editing_actions.cpp" line="-615"/>
         <location line="+32"/>
         <location filename="../src/app/level_sidebar_panels.cpp" line="-426"/>
@@ -132413,7 +132443,7 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <translation type="unfinished">Κλειδί</translation>
     </message>
     <message>
-        <location line="-14148"/>
+        <location line="-14159"/>
         <source>Colour for %1</source>
         <translation type="unfinished">Χρώμα για %1</translation>
     </message>
@@ -132544,12 +132574,12 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     <message>
         <location line="+3134"/>
         <location line="+28"/>
-        <location line="+11136"/>
+        <location line="+11147"/>
         <source>Inspector</source>
         <translation type="unfinished">Επιθεωρητής</translation>
     </message>
     <message>
-        <location line="-9170"/>
+        <location line="-9181"/>
         <source>Health</source>
         <translation type="unfinished">Υγεία</translation>
     </message>
@@ -132557,13 +132587,13 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <location line="-4579"/>
         <location line="+1274"/>
         <location line="+374"/>
-        <location line="+17088"/>
+        <location line="+17101"/>
         <location filename="../src/app/level_preview_actions.cpp" line="+48"/>
         <source>Details</source>
         <translation type="unfinished">Λεπτομέρειες</translation>
     </message>
     <message>
-        <location line="-16258"/>
+        <location line="-16271"/>
         <source>Outline</source>
         <translation type="unfinished">Διάρθρωση</translation>
     </message>
@@ -132574,19 +132604,19 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+20"/>
-        <location line="+14829"/>
+        <location line="+14840"/>
         <location line="+11"/>
         <source>No map open</source>
         <translation type="unfinished">Δεν υπάρχει ανοιχτός χάρτης</translation>
     </message>
     <message>
-        <location line="-14839"/>
-        <location line="+14840"/>
+        <location line="-14850"/>
+        <location line="+14851"/>
         <source>Open a Quake, Quake II, or Quake III .map, or a Doom WAD, to inspect its entities, brushes, and health in the viewport.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-14828"/>
+        <location line="-14839"/>
         <location line="+6"/>
         <source>Recent maps</source>
         <translation type="unfinished">Πρόσφατοι χάρτες</translation>
@@ -132598,14 +132628,14 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+129"/>
-        <location line="+5457"/>
-        <location line="+4733"/>
+        <location line="+5465"/>
+        <location line="+4736"/>
         <location line="+1600"/>
         <source>Packages</source>
         <translation type="unfinished">Πακέτα</translation>
     </message>
     <message>
-        <location line="-11789"/>
+        <location line="-11800"/>
         <source>Package manager header</source>
         <translation type="unfinished">Κεφαλίδα διαχείρισης πακέτων</translation>
     </message>
@@ -132751,9 +132781,9 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <location line="+17"/>
         <location line="+401"/>
         <location line="+2390"/>
-        <location line="+10316"/>
+        <location line="+10327"/>
         <location line="+3019"/>
-        <location line="+1013"/>
+        <location line="+1015"/>
         <location filename="../src/app/code_formatting.cpp" line="+58"/>
         <location filename="../src/app/code_index_actions.cpp" line="+69"/>
         <location filename="../src/app/level_preview_actions.cpp" line="+3"/>
@@ -132763,7 +132793,7 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <translation type="unfinished">Ακύρωση</translation>
     </message>
     <message>
-        <location line="-17138"/>
+        <location line="-17151"/>
         <source>Cancel package entry listing</source>
         <translation type="unfinished">Ακύρωση απαρίθμησης καταχωρίσεων πακέτου</translation>
     </message>
@@ -132835,12 +132865,12 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+2"/>
-        <location line="+10843"/>
+        <location line="+10854"/>
         <source>Package extraction cancellation requested</source>
         <translation type="unfinished">Ζητήθηκε ακύρωση της αποσυμπίεσης πακέτου</translation>
     </message>
     <message>
-        <location line="-10838"/>
+        <location line="-10849"/>
         <source>New Folder</source>
         <translation type="unfinished">Νέος φάκελος</translation>
     </message>
@@ -132913,18 +132943,18 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+1"/>
-        <location line="+12492"/>
+        <location line="+12503"/>
         <source>Stage a rename for the selected package entry.</source>
         <translation type="unfinished">Σταδιοποιεί μετονομασία για την επιλεγμένη καταχώριση πακέτου.</translation>
     </message>
     <message>
-        <location line="-12491"/>
-        <location line="+21837"/>
+        <location line="-12502"/>
+        <location line="+21848"/>
         <source>Delete</source>
         <translation type="unfinished">Διαγραφή</translation>
     </message>
     <message>
-        <location line="-21837"/>
+        <location line="-21848"/>
         <source>Stage package delete</source>
         <translation type="unfinished">Σταδιοποίηση διαγραφής στο πακέτο</translation>
     </message>
@@ -132945,12 +132975,12 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+1"/>
-        <location line="+12503"/>
+        <location line="+12514"/>
         <source>Compare the source package with the staged result before saving.</source>
         <translation type="unfinished">Συγκρίνει το πακέτο προέλευσης με το σταδιοποιημένο αποτέλεσμα πριν από την αποθήκευση.</translation>
     </message>
     <message>
-        <location line="-12501"/>
+        <location line="-12512"/>
         <source>Undo package edit</source>
         <translation type="unfinished">Αναίρεση επεξεργασίας πακέτου</translation>
     </message>
@@ -132966,12 +132996,12 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+1"/>
-        <location line="+11844"/>
+        <location line="+11855"/>
         <source>Redo the last undone package edit.</source>
         <translation type="unfinished">Επαναλαμβάνει την τελευταία αναιρεμένη επεξεργασία πακέτου.</translation>
     </message>
     <message>
-        <location line="-11842"/>
+        <location line="-11853"/>
         <source>Save Draft</source>
         <translation type="unfinished">Αποθήκευση προσχεδίου</translation>
     </message>
@@ -133109,12 +133139,12 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+17"/>
-        <location line="+8809"/>
+        <location line="+8820"/>
         <source>Preparing…</source>
         <translation type="unfinished">Προετοιμασία…</translation>
     </message>
     <message numerus="yes">
-        <location line="-8804"/>
+        <location line="-8815"/>
         <source>%n matching entr(y)(ies) selected.</source>
         <translation type="unfinished">
             <numerusform></numerusform>
@@ -133144,13 +133174,13 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     <message>
         <location line="+1"/>
         <location line="+3483"/>
-        <location line="+4954"/>
+        <location line="+4965"/>
         <location line="+203"/>
         <source>Package Entry Details</source>
         <translation type="unfinished">Λεπτομέρειες καταχώρισης πακέτου</translation>
     </message>
     <message>
-        <location line="-8639"/>
+        <location line="-8650"/>
         <location line="+3483"/>
         <source>Open a package to inspect entry metadata.</source>
         <translation type="unfinished">Ανοίξτε ένα πακέτο για να εξετάσετε τα μεταδεδομένα των καταχωρίσεων.</translation>
@@ -133192,12 +133222,12 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+1"/>
-        <location line="+8221"/>
+        <location line="+8232"/>
         <source>Open a package to see how its content divides by type and size.</source>
         <translation type="unfinished">Ανοίξτε ένα πακέτο για να δείτε πώς κατανέμεται το περιεχόμενό του ανά τύπο και μέγεθος.</translation>
     </message>
     <message>
-        <location line="-8209"/>
+        <location line="-8220"/>
         <source>Package composition summary</source>
         <translation type="unfinished">Σύνοψη σύνθεσης πακέτου</translation>
     </message>
@@ -133213,27 +133243,27 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+8"/>
-        <location line="+8367"/>
+        <location line="+8378"/>
         <source>Select an image or text entry to preview it.</source>
         <translation type="unfinished">Επιλέξτε μια καταχώριση εικόνας ή κειμένου για προεπισκόπηση.</translation>
     </message>
     <message>
-        <location line="-8355"/>
+        <location line="-8366"/>
         <source>Package entry inspector</source>
         <translation type="unfinished">Επιθεωρητής καταχωρίσεων πακέτου</translation>
     </message>
     <message>
         <location line="+3"/>
         <location line="+4579"/>
-        <location line="+1837"/>
-        <location line="+2137"/>
+        <location line="+1845"/>
+        <location line="+2140"/>
         <location line="+4260"/>
         <location filename="../src/app/level_asset_browsers.cpp" line="-209"/>
         <source>Preview</source>
         <translation type="unfinished">Προεπισκόπηση</translation>
     </message>
     <message>
-        <location line="-12812"/>
+        <location line="-12823"/>
         <source>Staging</source>
         <translation type="unfinished">Σταδιοποίηση</translation>
     </message>
@@ -133306,12 +133336,12 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <location line="+2"/>
         <location line="+1408"/>
         <location line="+248"/>
-        <location line="+6742"/>
+        <location line="+6753"/>
         <source>Cancel Preview</source>
         <translation type="unfinished">Ακύρωση προεπισκόπησης</translation>
     </message>
     <message>
-        <location line="-8396"/>
+        <location line="-8407"/>
         <source>Cancel or retry package preview</source>
         <translation type="unfinished">Ακύρωση ή επανάληψη προεπισκόπησης πακέτου</translation>
     </message>
@@ -133322,41 +133352,41 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+30"/>
-        <location line="+14264"/>
+        <location line="+14275"/>
         <location line="+8"/>
         <location line="+47"/>
-        <location line="+2575"/>
+        <location line="+2577"/>
         <location line="+687"/>
         <location line="+528"/>
         <source>No package open</source>
         <translation type="unfinished">Δεν υπάρχει ανοιχτό πακέτο</translation>
     </message>
     <message>
-        <location line="-18108"/>
-        <location line="+14272"/>
+        <location line="-18121"/>
+        <location line="+14283"/>
         <source>Open a PAK, WAD, ZIP, or PK3 archive, or a folder, to browse its entries, preview content, and stage changes for a new package.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-14250"/>
-        <location line="+11328"/>
+        <location line="-14261"/>
+        <location line="+11339"/>
         <location filename="../src/app/level_view_actions.cpp" line="-145"/>
         <source>Build</source>
         <translation type="unfinished">Δόμηση</translation>
     </message>
     <message>
-        <location line="-11327"/>
+        <location line="-11338"/>
         <source>Build header</source>
         <translation type="unfinished">Κεφαλίδα δόμησης</translation>
     </message>
     <message>
         <location line="+3"/>
-        <location line="+22691"/>
+        <location line="+22712"/>
         <source>Inspect Artifacts</source>
         <translation type="unfinished">Επιθεώρηση παραγόμενων αρχείων</translation>
     </message>
     <message>
-        <location line="-22690"/>
+        <location line="-22711"/>
         <source>Inspect compiled artifacts</source>
         <translation type="unfinished">Επιθεώρηση μεταγλωττισμένων παραγόμενων αρχείων</translation>
     </message>
@@ -133503,12 +133533,12 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+5"/>
-        <location line="+22949"/>
+        <location line="+22978"/>
         <source>Show Output</source>
         <translation type="unfinished">Εμφάνιση εξόδου</translation>
     </message>
     <message>
-        <location line="-22949"/>
+        <location line="-22978"/>
         <source>Open the folder that holds the compiled map.</source>
         <translation type="unfinished">Ανοίγει τον φάκελο που περιέχει τον μεταγλωττισμένο χάρτη.</translation>
     </message>
@@ -133524,12 +133554,12 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+0"/>
-        <location line="+12126"/>
+        <location line="+12137"/>
         <source>Stage the built map into the open package under maps/, for Save As to write.</source>
         <translation type="unfinished">Σταδιοποιεί τον χάρτη που δομήθηκε στο ανοιχτό πακέτο κάτω από το maps/, ώστε να τον γράψει η «Αποθήκευση ως».</translation>
     </message>
     <message>
-        <location line="-12124"/>
+        <location line="-12135"/>
         <source>Add the built map to the open package</source>
         <translation type="unfinished">Προσθήκη του χάρτη που δομήθηκε στο ανοιχτό πακέτο</translation>
     </message>
@@ -133540,12 +133570,12 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+0"/>
-        <location line="+12228"/>
+        <location line="+12239"/>
         <source>Ask the Assistant about the last build&apos;s problems. You see what is sent before it goes.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-12226"/>
+        <location line="-12237"/>
         <source>Explain the build problems with the Assistant</source>
         <translation type="unfinished">Επεξήγηση των προβλημάτων δόμησης με τον βοηθό</translation>
     </message>
@@ -133556,12 +133586,12 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+1"/>
-        <location line="+22314"/>
+        <location line="+22335"/>
         <source>Build Pipeline</source>
         <translation type="unfinished">Pipeline δόμησης</translation>
     </message>
     <message>
-        <location line="-22313"/>
+        <location line="-22334"/>
         <source>Chained compile stages with per-stage logs, diagnostics, and output paths.</source>
         <translation type="unfinished">Αλυσιδωτά στάδια μεταγλώττισης με αρχεία καταγραφής, διαγνωστικά και διαδρομές εξόδου ανά στάδιο.</translation>
     </message>
@@ -133795,12 +133825,12 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+1"/>
-        <location line="+21939"/>
+        <location line="+21960"/>
         <source>Map name to load, for example start</source>
         <translation type="unfinished">Όνομα χάρτη προς φόρτωση, για παράδειγμα start</translation>
     </message>
     <message>
-        <location line="-21937"/>
+        <location line="-21958"/>
         <source>Map</source>
         <translation type="unfinished">Χάρτης</translation>
     </message>
@@ -133828,14 +133858,14 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+5"/>
-        <location line="+22408"/>
+        <location line="+22429"/>
         <location line="+19"/>
         <location line="+3"/>
         <source>Launch Game</source>
         <translation type="unfinished">Εκκίνηση παιχνιδιού</translation>
     </message>
     <message>
-        <location line="-22428"/>
+        <location line="-22449"/>
         <source>Launch configured game</source>
         <translation type="unfinished">Εκκίνηση του ρυθμισμένου παιχνιδιού</translation>
     </message>
@@ -133892,14 +133922,14 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+81"/>
-        <location line="+10635"/>
+        <location line="+10646"/>
         <location line="+215"/>
         <location filename="../src/app/level_shapes_panel.cpp" line="+127"/>
         <source>Settings</source>
         <translation type="unfinished">Ρυθμίσεις</translation>
     </message>
     <message>
-        <location line="-10849"/>
+        <location line="-10860"/>
         <source>Settings header</source>
         <translation type="unfinished">Κεφαλίδα ρυθμίσεων</translation>
     </message>
@@ -133931,12 +133961,12 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     <message>
         <location line="+7"/>
         <location line="+1932"/>
-        <location line="+8105"/>
+        <location line="+8116"/>
         <source>Setup status</source>
         <translation type="unfinished">Κατάσταση ρύθμισης</translation>
     </message>
     <message>
-        <location line="-10034"/>
+        <location line="-10045"/>
         <source>Current setup step</source>
         <translation type="unfinished">Τρέχον βήμα ρύθμισης</translation>
     </message>
@@ -133962,24 +133992,24 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+7"/>
-        <location line="+4528"/>
+        <location line="+4536"/>
         <location filename="../src/app/model_browser_appearance.cpp" line="+66"/>
         <source>Reset</source>
         <translation type="unfinished">Επαναφορά</translation>
     </message>
     <message>
-        <location line="-4527"/>
+        <location line="-4535"/>
         <source>Reset setup progress</source>
         <translation type="unfinished">Επαναφορά προόδου ρύθμισης</translation>
     </message>
     <message>
         <location line="+8"/>
-        <location line="+9299"/>
+        <location line="+9310"/>
         <source>Open Step Settings</source>
         <translation type="unfinished">Άνοιγμα ρυθμίσεων βήματος</translation>
     </message>
     <message>
-        <location line="-9293"/>
+        <location line="-9304"/>
         <source>Skip</source>
         <translation type="unfinished">Παράλειψη</translation>
     </message>
@@ -134014,13 +134044,13 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+5"/>
-        <location line="+9253"/>
+        <location line="+9264"/>
         <location filename="../src/app/level_shapes_panel.cpp" line="-22"/>
         <source>Start</source>
         <translation type="unfinished">Έναρξη</translation>
     </message>
     <message>
-        <location line="-9252"/>
+        <location line="-9263"/>
         <source>Start or resume setup</source>
         <translation type="unfinished">Έναρξη ή συνέχιση ρύθμισης</translation>
     </message>
@@ -134063,13 +134093,13 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="-3"/>
-        <location line="+9732"/>
-        <location line="+8900"/>
+        <location line="+9743"/>
+        <location line="+8902"/>
         <source>%1%</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-18626"/>
+        <location line="-18639"/>
         <source>UI density</source>
         <translation type="unfinished">Πυκνότητα διεπαφής</translation>
     </message>
@@ -134315,13 +134345,13 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+14334"/>
+        <location line="+14345"/>
         <location line="+3"/>
         <source>Voice</source>
         <translation type="unfinished">Φωνή</translation>
     </message>
     <message>
-        <location line="-14333"/>
+        <location line="-14344"/>
         <location filename="../src/app/level_protected_property_actions.cpp" line="+164"/>
         <source>Local</source>
         <translation type="unfinished">Τοπικό</translation>
@@ -134338,23 +134368,23 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+25"/>
-        <location line="+12451"/>
+        <location line="+12462"/>
         <source>Model name</source>
         <translation type="unfinished">Όνομα μοντέλου</translation>
     </message>
     <message>
-        <location line="-12450"/>
+        <location line="-12461"/>
         <source>The model&apos;s name as the provider or runtime lists it.</source>
         <translation type="unfinished">Το όνομα του μοντέλου όπως το αναφέρει ο πάροχος ή το περιβάλλον εκτέλεσης.</translation>
     </message>
     <message>
         <location line="+11"/>
-        <location line="+12438"/>
+        <location line="+12449"/>
         <source>Endpoint address</source>
         <translation type="unfinished">Διεύθυνση τελικού σημείου</translation>
     </message>
     <message>
-        <location line="-12437"/>
+        <location line="-12448"/>
         <source>Leave empty for the provider&apos;s own address. A local runtime is usually http://localhost with its port.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -134578,7 +134608,7 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <translation type="unfinished">Γράφημα σταδίων</translation>
     </message>
     <message>
-        <location line="+4949"/>
+        <location line="+4957"/>
         <source>Clip: place or move points in any view; Tab chooses sides; Enter applies the checked preview.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -134684,7 +134714,7 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="+776"/>
+        <location line="+779"/>
         <source>Copied %n face attribute record(s). Paste uses the last face and retains target contents.</source>
         <translation type="unfinished">
             <numerusform></numerusform>
@@ -134702,7 +134732,7 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <translation type="unfinished">Δεν έχει φορτωθεί σενάριο shader</translation>
     </message>
     <message>
-        <location line="-6602"/>
+        <location line="-6613"/>
         <source>Texture workbench header</source>
         <translation type="unfinished">Κεφαλίδα πάγκου εργασίας υφών</translation>
     </message>
@@ -134799,12 +134829,12 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <location line="+3"/>
         <location line="+93"/>
         <location line="+147"/>
-        <location line="+15966"/>
+        <location line="+15979"/>
         <source>Palette</source>
         <translation type="unfinished">Παλέτα</translation>
     </message>
     <message>
-        <location line="-16205"/>
+        <location line="-16218"/>
         <source>Palette used to decode indexed idTech art. Real palettes are read from the open package when it has one.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -134940,12 +134970,12 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+3"/>
-        <location line="+15476"/>
+        <location line="+15489"/>
         <source>No palette resolved yet.</source>
         <translation type="unfinished">Δεν έχει προσδιοριστεί ακόμη παλέτα.</translation>
     </message>
     <message>
-        <location line="-15474"/>
+        <location line="-15487"/>
         <source>Palette source</source>
         <translation type="unfinished">Πηγή παλέτας</translation>
     </message>
@@ -135152,18 +135182,18 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+17"/>
-        <location line="+12720"/>
+        <location line="+12731"/>
         <source>No textures to show</source>
         <translation type="unfinished">Δεν υπάρχουν υφές για εμφάνιση</translation>
     </message>
     <message>
-        <location line="-12719"/>
-        <location line="+12720"/>
+        <location line="-12730"/>
+        <location line="+12731"/>
         <source>Create a texture or browse images from a package.</source>
         <translation type="unfinished">Δημιουργήστε μια υφή ή περιηγηθείτε σε εικόνες από ένα πακέτο.</translation>
     </message>
     <message>
-        <location line="-12701"/>
+        <location line="-12712"/>
         <source>Model workbench header</source>
         <translation type="unfinished">Κεφαλίδα πάγκου εργασίας μοντέλων</translation>
     </message>
@@ -135306,7 +135336,7 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+9"/>
-        <location line="+16330"/>
+        <location line="+16343"/>
         <location filename="../src/app/level_asset_browsers.cpp" line="+62"/>
         <location line="+100"/>
         <location line="+316"/>
@@ -135314,13 +135344,13 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <translation type="unfinished">Αναπαραγωγή</translation>
     </message>
     <message>
-        <location line="-16330"/>
-        <location line="+16338"/>
+        <location line="-16343"/>
+        <location line="+16351"/>
         <source>Play or pause the model animation (Space).</source>
         <translation type="unfinished">Αναπαράγει ή θέτει σε παύση το animation του μοντέλου (Space).</translation>
     </message>
     <message>
-        <location line="-16336"/>
+        <location line="-16349"/>
         <source>Play or pause the model animation</source>
         <translation type="unfinished">Αναπαραγωγή ή παύση του animation του μοντέλου</translation>
     </message>
@@ -135562,11 +135592,11 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/application_shell.cpp" line="+6648"/>
+        <location filename="../src/app/application_shell.cpp" line="+6659"/>
         <location line="+773"/>
         <location line="+360"/>
         <location line="+826"/>
-        <location line="+7091"/>
+        <location line="+7093"/>
         <location line="+834"/>
         <location filename="../src/app/model_page.cpp" line="-96"/>
         <source>Summary</source>
@@ -135578,7 +135608,7 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <translation type="unfinished">Skin</translation>
     </message>
     <message>
-        <location filename="../src/app/application_shell.cpp" line="-16359"/>
+        <location filename="../src/app/application_shell.cpp" line="-16372"/>
         <location filename="../src/app/model_page.cpp" line="+1"/>
         <source>Metadata</source>
         <translation type="unfinished">Μεταδεδομένα</translation>
@@ -135711,12 +135741,12 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+9"/>
-        <location line="+13105"/>
+        <location line="+13116"/>
         <source>No materials yet</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-13104"/>
+        <location line="-13115"/>
         <source>Open a package, folder or WAD to browse its textures, shaders and materials with a live preview, or open a .shader or .mtr script.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -135744,18 +135774,18 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+19"/>
-        <location line="+12463"/>
+        <location line="+12474"/>
         <source>No models to show</source>
         <translation type="unfinished">Δεν υπάρχουν μοντέλα για εμφάνιση</translation>
     </message>
     <message>
-        <location line="-12462"/>
-        <location line="+12463"/>
+        <location line="-12473"/>
+        <location line="+12474"/>
         <source>Create a mesh or browse models from a package.</source>
         <translation type="unfinished">Δημιουργήστε ένα πολυγωνικό πλέγμα ή περιηγηθείτε σε μοντέλα από ένα πακέτο.</translation>
     </message>
     <message>
-        <location line="-12444"/>
+        <location line="-12455"/>
         <source>Audio workbench header</source>
         <translation type="unfinished">Κεφαλίδα πάγκου εργασίας ήχου</translation>
     </message>
@@ -135838,12 +135868,12 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+1"/>
-        <location line="+16455"/>
+        <location line="+16468"/>
         <source>Waveform</source>
         <translation type="unfinished">Κυματομορφή</translation>
     </message>
     <message>
-        <location line="-16454"/>
+        <location line="-16467"/>
         <source>Format details</source>
         <translation type="unfinished">Λεπτομέρειες μορφής</translation>
     </message>
@@ -135884,13 +135914,13 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+6"/>
-        <location line="+13302"/>
+        <location line="+13313"/>
         <location line="+1"/>
         <source>Volume</source>
         <translation type="unfinished">Ένταση</translation>
     </message>
     <message>
-        <location line="-13295"/>
+        <location line="-13306"/>
         <source>Playback volume</source>
         <translation type="unfinished">Ένταση αναπαραγωγής</translation>
     </message>
@@ -135991,25 +136021,25 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+20"/>
-        <location line="+12269"/>
+        <location line="+12280"/>
         <source>No sounds to show</source>
         <translation type="unfinished">Δεν υπάρχουν ήχοι για εμφάνιση</translation>
     </message>
     <message>
-        <location line="-12268"/>
-        <location line="+12269"/>
+        <location line="-12279"/>
+        <location line="+12280"/>
         <source>Open a sound or browse audio from a package.</source>
         <translation type="unfinished">Ανοίξτε έναν ήχο ή περιηγηθείτε σε ήχους από ένα πακέτο.</translation>
     </message>
     <message>
-        <location line="-12250"/>
-        <location line="+2956"/>
-        <location line="+6332"/>
+        <location line="-12261"/>
+        <location line="+2964"/>
+        <location line="+6335"/>
         <source>Code</source>
         <translation type="unfinished">Κώδικας</translation>
     </message>
     <message>
-        <location line="-9287"/>
+        <location line="-9298"/>
         <source>Code workbench header</source>
         <translation type="unfinished">Κεφαλίδα πάγκου εργασίας κώδικα</translation>
     </message>
@@ -136027,12 +136057,12 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+1"/>
-        <location line="+10263"/>
+        <location line="+10274"/>
         <source>Scan the project for languages, symbols, build tasks, and launch profiles.</source>
         <translation type="unfinished">Σαρώνει το έργο για γλώσσες, σύμβολα, εργασίες δόμησης και προφίλ εκκίνησης.</translation>
     </message>
     <message>
-        <location line="-10257"/>
+        <location line="-10268"/>
         <source>Code tools</source>
         <translation type="unfinished">Εργαλεία κώδικα</translation>
     </message>
@@ -136099,23 +136129,23 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+12"/>
-        <location line="+17024"/>
+        <location line="+17037"/>
         <source>No file open.</source>
         <translation type="unfinished">Δεν υπάρχει ανοιχτό αρχείο.</translation>
     </message>
     <message>
-        <location line="-17022"/>
+        <location line="-17035"/>
         <source>Editor encoding, line endings, and save state</source>
         <translation type="unfinished">Κωδικοποίηση προγράμματος επεξεργασίας, τέλη γραμμών και κατάσταση αποθήκευσης</translation>
     </message>
     <message>
         <location line="+6"/>
-        <location line="+2952"/>
+        <location line="+2960"/>
         <source>Code editor</source>
         <translation type="unfinished">Πρόγραμμα επεξεργασίας κώδικα</translation>
     </message>
     <message>
-        <location line="-2951"/>
+        <location line="-2959"/>
         <source>Edits project scripts, configs, shaders, and QuakeC with syntax highlighting and compiler diagnostics.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -136146,12 +136176,12 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+4"/>
-        <location line="+16976"/>
+        <location line="+16989"/>
         <source>Choose a file under Project files to edit it here.</source>
         <translation type="unfinished">Επιλέξτε ένα αρχείο στα «Αρχεία έργου» για να το επεξεργαστείτε εδώ.</translation>
     </message>
     <message>
-        <location line="-16963"/>
+        <location line="-16976"/>
         <source>Open files</source>
         <translation type="unfinished">Ανοιχτά αρχεία</translation>
     </message>
@@ -136212,12 +136242,12 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+1"/>
-        <location line="+18751"/>
+        <location line="+18762"/>
         <source>Index</source>
         <translation type="unfinished">Ευρετήριο</translation>
     </message>
     <message>
-        <location line="-18750"/>
+        <location line="-18761"/>
         <source>Quick Info</source>
         <translation type="unfinished">Γρήγορες πληροφορίες</translation>
     </message>
@@ -136302,13 +136332,13 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     <message>
         <location line="+9"/>
         <location line="+984"/>
-        <location line="+10959"/>
+        <location line="+10970"/>
         <location filename="../src/app/release_actions.cpp" line="+482"/>
         <source>No project open</source>
         <translation type="unfinished">Δεν υπάρχει ανοιχτό έργο</translation>
     </message>
     <message>
-        <location line="-11942"/>
+        <location line="-11953"/>
         <source>Open a project folder to browse and edit its scripts, configs, shaders, and QuakeC with highlighting and diagnostics.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -136369,13 +136399,13 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+1"/>
-        <location line="+7883"/>
+        <location line="+7894"/>
         <location line="+67"/>
         <source>Task Details</source>
         <translation type="unfinished">Λεπτομέρειες εργασίας</translation>
     </message>
     <message>
-        <location line="-7949"/>
+        <location line="-7960"/>
         <source>Select an activity to inspect logs, warnings, timing, and raw task metadata.</source>
         <translation type="unfinished">Επιλέξτε μια δραστηριότητα για να εξετάσετε αρχεία καταγραφής, προειδοποιήσεις, χρονισμό και ακατέργαστα μεταδεδομένα εργασίας.</translation>
     </message>
@@ -136386,19 +136416,19 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+2"/>
-        <location line="+8105"/>
+        <location line="+8116"/>
         <source>Settings metadata</source>
         <translation type="unfinished">Μεταδεδομένα ρυθμίσεων</translation>
     </message>
     <message>
-        <location line="-8103"/>
-        <location line="+8105"/>
+        <location line="-8114"/>
+        <location line="+8116"/>
         <location line="+178"/>
         <source>Raw diagnostics</source>
         <translation type="unfinished">Ακατέργαστα διαγνωστικά</translation>
     </message>
     <message>
-        <location line="-8276"/>
+        <location line="-8287"/>
         <source>Shows settings, recent project, compiler, and project diagnostics.</source>
         <translation type="unfinished">Εμφανίζει ρυθμίσεις, πρόσφατο έργο, μεταγλωττιστή και διαγνωστικά έργου.</translation>
     </message>
@@ -136409,24 +136439,24 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+1"/>
-        <location line="+8223"/>
+        <location line="+8234"/>
         <source>Inspector Details</source>
         <translation type="unfinished">Λεπτομέρειες επιθεωρητή</translation>
     </message>
     <message>
-        <location line="-8222"/>
+        <location line="-8233"/>
         <source>Settings, setup, and raw diagnostics.</source>
         <translation type="unfinished">Ρυθμίσεις, ρύθμιση και ακατέργαστα διαγνωστικά.</translation>
     </message>
     <message>
         <location line="+4"/>
-        <location line="+7692"/>
+        <location line="+7703"/>
         <location line="+3456"/>
         <source>Activity</source>
         <translation type="unfinished">Δραστηριότητα</translation>
     </message>
     <message>
-        <location line="-11146"/>
+        <location line="-11157"/>
         <source>Activity panel</source>
         <translation type="unfinished">Πλαίσιο δραστηριότητας</translation>
     </message>
@@ -136467,12 +136497,12 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+4"/>
-        <location line="+7011"/>
+        <location line="+7022"/>
         <source>No project is open.</source>
         <translation type="unfinished">Δεν υπάρχει ανοιχτό έργο.</translation>
     </message>
     <message>
-        <location line="-6986"/>
+        <location line="-6997"/>
         <source>Every project check passes</source>
         <translation type="unfinished"></translation>
     </message>
@@ -136514,12 +136544,12 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+7"/>
-        <location line="+8071"/>
+        <location line="+8082"/>
         <source>Manifest status: %1</source>
         <translation type="unfinished">Κατάσταση μανιφέστου: %1</translation>
     </message>
     <message>
-        <location line="-8067"/>
+        <location line="-8078"/>
         <source>Current project path: %1</source>
         <translation type="unfinished">Διαδρομή τρέχοντος έργου: %1</translation>
     </message>
@@ -136585,12 +136615,12 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+1"/>
-        <location line="+8056"/>
+        <location line="+8067"/>
         <source>Project Manifest</source>
         <translation type="unfinished">Μανιφέστο έργου</translation>
     </message>
     <message>
-        <location line="-8055"/>
+        <location line="-8066"/>
         <source>Install Validation</source>
         <translation type="unfinished">Επικύρωση εγκατάστασης</translation>
     </message>
@@ -136611,12 +136641,12 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+0"/>
-        <location line="+7973"/>
+        <location line="+7984"/>
         <source>%1 of %2 executables</source>
         <translation type="unfinished">%1 από %2 εκτελέσιμα</translation>
     </message>
     <message>
-        <location line="-7972"/>
+        <location line="-7983"/>
         <source>Raw Workspace</source>
         <translation type="unfinished">Ακατέργαστος χώρος εργασίας</translation>
     </message>
@@ -136633,7 +136663,7 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     <message>
         <location line="+0"/>
         <location line="+6"/>
-        <location line="+6825"/>
+        <location line="+6836"/>
         <location line="+38"/>
         <location line="+30"/>
         <location line="+85"/>
@@ -136642,7 +136672,7 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <translation type="unfinished">έργο</translation>
     </message>
     <message>
-        <location line="-7004"/>
+        <location line="-7015"/>
         <source>Project manifest failed: %1</source>
         <translation type="unfinished"></translation>
     </message>
@@ -136674,32 +136704,32 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <location line="+81"/>
         <location line="+438"/>
         <location line="+967"/>
-        <location line="+4330"/>
+        <location line="+4341"/>
         <location line="+64"/>
         <location line="+2068"/>
         <location line="+46"/>
-        <location line="+7112"/>
-        <location line="+4416"/>
+        <location line="+7114"/>
+        <location line="+4424"/>
         <source>Ready</source>
         <translation type="unfinished">Έτοιμο</translation>
     </message>
     <message>
-        <location line="-19522"/>
-        <location line="+7948"/>
+        <location line="-19543"/>
+        <location line="+7959"/>
         <location line="+46"/>
         <source>Missing</source>
         <translation type="unfinished">Λείπει</translation>
     </message>
     <message>
-        <location line="-7990"/>
-        <location line="+7870"/>
+        <location line="-8001"/>
+        <location line="+7881"/>
         <location line="+85"/>
         <location line="+418"/>
         <source>missing</source>
         <translation type="unfinished">λείπει</translation>
     </message>
     <message>
-        <location line="-8371"/>
+        <location line="-8382"/>
         <source>open</source>
         <translation type="unfinished">ανοιχτό</translation>
     </message>
@@ -136713,9 +136743,9 @@ Last opened %3. Double-click to open.</source>
     <message>
         <location line="+1"/>
         <location line="+1877"/>
-        <location line="+343"/>
+        <location line="+351"/>
         <location line="+43"/>
-        <location line="+16850"/>
+        <location line="+16863"/>
         <location filename="../src/app/level_duplicate_move_actions.cpp" line="-107"/>
         <location line="+66"/>
         <location filename="../src/app/level_nudge_actions.cpp" line="+369"/>
@@ -136726,7 +136756,7 @@ Last opened %3. Double-click to open.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-19105"/>
+        <location line="-19126"/>
         <source>No recent projects</source>
         <translation type="unfinished">Δεν υπάρχουν πρόσφατα έργα</translation>
     </message>
@@ -136800,28 +136830,28 @@ Last opened %3. Double-click to open.</source>
     </message>
     <message>
         <location line="+44"/>
-        <location line="+20520"/>
+        <location line="+20549"/>
         <source>Test maps allowed</source>
         <translation type="unfinished">Επιτρέπονται δοκιμαστικοί χάρτες</translation>
     </message>
     <message>
-        <location line="-20520"/>
+        <location line="-20549"/>
         <source>Installation made read-only</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+0"/>
-        <location line="+19821"/>
+        <location line="+19842"/>
         <location line="+3"/>
         <location line="+8"/>
         <location line="+3"/>
-        <location line="+685"/>
-        <location filename="../src/app/build_rerun_actions.cpp" line="+409"/>
+        <location line="+693"/>
+        <location filename="../src/app/build_rerun_actions.cpp" line="+411"/>
         <source>game</source>
         <translation type="unfinished">παιχνίδι</translation>
     </message>
     <message>
-        <location line="-20519"/>
+        <location line="-20548"/>
         <source>Built maps may be copied into its maps folder before launching.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -136908,16 +136938,16 @@ Last opened %3. Double-click to open.</source>
     </message>
     <message>
         <location line="+5"/>
-        <location line="+3465"/>
+        <location line="+3473"/>
         <location line="+439"/>
-        <location line="+2170"/>
+        <location line="+2173"/>
         <location line="+6203"/>
         <location line="+38"/>
         <source>%1: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-12312"/>
+        <location line="-12323"/>
         <source>Found %n confirmable installation candidates.</source>
         <translation type="unfinished">
             <numerusform></numerusform>
@@ -137035,7 +137065,7 @@ Last opened %3. Double-click to open.</source>
     </message>
     <message>
         <location line="+0"/>
-        <location line="+5217"/>
+        <location line="+5228"/>
         <location line="+687"/>
         <location line="+92"/>
         <location line="+107"/>
@@ -137045,7 +137075,7 @@ Last opened %3. Double-click to open.</source>
         <location line="+23"/>
         <location line="+79"/>
         <location line="+5320"/>
-        <location line="+1817"/>
+        <location line="+1819"/>
         <location line="+1001"/>
         <location line="+112"/>
         <location line="+25"/>
@@ -137053,7 +137083,7 @@ Last opened %3. Double-click to open.</source>
         <location line="+9"/>
         <location line="+19"/>
         <location line="+402"/>
-        <location line="+5237"/>
+        <location line="+5253"/>
         <location line="+221"/>
         <location filename="../src/app/package_document_actions.cpp" line="-224"/>
         <location line="+71"/>
@@ -137064,7 +137094,7 @@ Last opened %3. Double-click to open.</source>
         <translation type="unfinished">πακέτο</translation>
     </message>
     <message>
-        <location line="-20459"/>
+        <location line="-20488"/>
         <source>Opening package.</source>
         <translation type="unfinished">Άνοιγμα πακέτου.</translation>
     </message>
@@ -137103,13 +137133,13 @@ Last opened %3. Double-click to open.</source>
         <location line="+18"/>
         <location line="+5"/>
         <location line="+1"/>
-        <location line="+4747"/>
+        <location line="+4758"/>
         <location line="+434"/>
         <source>No package loaded</source>
         <translation type="unfinished">Δεν έχει φορτωθεί πακέτο</translation>
     </message>
     <message>
-        <location line="-5186"/>
+        <location line="-5197"/>
         <source>No Package Loaded</source>
         <translation type="unfinished">Δεν έχει φορτωθεί πακέτο</translation>
     </message>
@@ -137120,7 +137150,7 @@ Last opened %3. Double-click to open.</source>
     </message>
     <message>
         <location line="+23"/>
-        <location line="+4728"/>
+        <location line="+4739"/>
         <location line="+39"/>
         <location line="+171"/>
         <location line="+224"/>
@@ -137134,7 +137164,7 @@ Last opened %3. Double-click to open.</source>
         <translation type="unfinished">Η προβολή πακέτου δεν είναι διαθέσιμη</translation>
     </message>
     <message numerus="yes">
-        <location line="-10993"/>
+        <location line="-11004"/>
         <source>%1 / %n entries</source>
         <translation type="unfinished">
             <numerusform></numerusform>
@@ -137161,7 +137191,7 @@ Last opened %3. Double-click to open.</source>
     <message>
         <location line="+4"/>
         <location line="+967"/>
-        <location line="+4165"/>
+        <location line="+4176"/>
         <location line="+770"/>
         <location line="+360"/>
         <location line="+826"/>
@@ -137169,7 +137199,7 @@ Last opened %3. Double-click to open.</source>
         <translation type="unfinished">Προειδοποιήσεις</translation>
     </message>
     <message>
-        <location line="-7046"/>
+        <location line="-7057"/>
         <source>Open a project folder to activate project health, package roots, and next actions.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -137240,12 +137270,12 @@ Last opened %3. Double-click to open.</source>
     </message>
     <message>
         <location line="+40"/>
-        <location line="+20097"/>
+        <location line="+20126"/>
         <source>Package: %1</source>
         <translation type="unfinished">Πακέτο: %1</translation>
     </message>
     <message>
-        <location line="-20097"/>
+        <location line="-20126"/>
         <source>%1 / %2 / %3</source>
         <translation type="unfinished"></translation>
     </message>
@@ -137286,12 +137316,12 @@ Last opened %3. Double-click to open.</source>
     </message>
     <message>
         <location line="+6"/>
-        <location line="+10788"/>
+        <location line="+10799"/>
         <source>modified</source>
         <translation type="unfinished">τροποποιημένο</translation>
     </message>
     <message>
-        <location line="-10752"/>
+        <location line="-10763"/>
         <source>No project open. Dependency graph will connect project roots, installs, packages, and compilers.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -137545,8 +137575,8 @@ Last opened %3. Double-click to open.</source>
     </message>
     <message numerus="yes">
         <location line="+2"/>
-        <location line="+1456"/>
-        <location line="+1798"/>
+        <location line="+1464"/>
+        <location line="+1801"/>
         <location line="+49"/>
         <source>%n hidden one(s) left out; Show All Hidden brings them back.</source>
         <translation type="unfinished">
@@ -137555,7 +137585,7 @@ Last opened %3. Double-click to open.</source>
         </translation>
     </message>
     <message>
-        <location line="-3211"/>
+        <location line="-3222"/>
         <source>Open a Doom WAD map or Quake-family .map source to inspect entities, textures, health, and safe edits.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -137642,12 +137672,12 @@ All %n entit(y)(ies) match the loaded definitions.</source>
     </message>
     <message>
         <location line="+109"/>
-        <location line="+3970"/>
+        <location line="+3981"/>
         <source>%1 / %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3968"/>
+        <location line="-3979"/>
         <location filename="../src/app/level_sidebar_actions.cpp" line="-53"/>
         <source>Properties</source>
         <translation type="unfinished">Ιδιότητες</translation>
@@ -137701,7 +137731,7 @@ All %n entit(y)(ies) match the loaded definitions.</source>
     <message>
         <location line="+8"/>
         <location line="+9"/>
-        <location line="+2858"/>
+        <location line="+2869"/>
         <location line="+10"/>
         <location line="+13213"/>
         <location line="+681"/>
@@ -137710,19 +137740,19 @@ All %n entit(y)(ies) match the loaded definitions.</source>
         <translation type="unfinished">Η επεξεργασία του χάρτη απέτυχε: %1</translation>
     </message>
     <message>
-        <location line="-16822"/>
-        <location line="+16774"/>
+        <location line="-16833"/>
+        <location line="+16785"/>
         <source>Level map entities edited</source>
         <translation type="unfinished">Οι οντότητες του χάρτη επιπέδου επεξεργάστηκαν</translation>
     </message>
     <message>
-        <location line="-16765"/>
-        <location line="+16819"/>
+        <location line="-16776"/>
+        <location line="+16830"/>
         <source>Level map entity edited</source>
         <translation type="unfinished">Η οντότητα του χάρτη επιπέδου επεξεργάστηκε</translation>
     </message>
     <message>
-        <location line="-16811"/>
+        <location line="-16822"/>
         <source>Select map objects before moving them.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -137756,13 +137786,13 @@ All %n entit(y)(ies) match the loaded definitions.</source>
     </message>
     <message>
         <location line="+3"/>
-        <location line="+17235"/>
+        <location line="+17256"/>
         <location filename="../src/app/level_sidebar_panels.cpp" line="+769"/>
         <source>Level map selection moved</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-17188"/>
+        <location line="-17209"/>
         <location line="+30"/>
         <source>Open a Quake-family .map to add entities.</source>
         <translation type="unfinished"></translation>
@@ -137778,7 +137808,7 @@ All %n entit(y)(ies) match the loaded definitions.</source>
         <translation type="unfinished">Όνομα κλάσης</translation>
     </message>
     <message>
-        <location line="+20"/>
+        <location line="+28"/>
         <source>Could not add the entity: %1</source>
         <translation type="unfinished"></translation>
     </message>
@@ -138132,8 +138162,8 @@ All %n entit(y)(ies) match the loaded definitions.</source>
         <location line="+31"/>
         <location line="+314"/>
         <location line="+1"/>
-        <location line="+4623"/>
-        <location line="+6149"/>
+        <location line="+4626"/>
+        <location line="+6151"/>
         <location filename="../src/app/level_plan_pane_actions.cpp" line="+142"/>
         <location line="+1"/>
         <source>, </source>
@@ -138141,7 +138171,7 @@ All %n entit(y)(ies) match the loaded definitions.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-11080"/>
+        <location line="-11085"/>
         <source>Keys for %1</source>
         <translation type="unfinished">Πλήκτρα για το %1</translation>
     </message>
@@ -138274,15 +138304,15 @@ Wall</source>
     </message>
     <message>
         <location line="+3"/>
-        <location line="+3114"/>
-        <location line="+10927"/>
-        <location line="+2433"/>
+        <location line="+3117"/>
+        <location line="+10929"/>
+        <location line="+2441"/>
         <location filename="../src/app/level_object_model.cpp" line="+66"/>
         <source>%1, %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-16471"/>
+        <location line="-16484"/>
         <source>This map names no textures.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -138312,20 +138342,20 @@ Wall</source>
         <translation type="unfinished">Εμφάνιση στο πακέτο</translation>
     </message>
     <message>
-        <location line="-3781"/>
-        <location line="+3781"/>
+        <location line="-3789"/>
+        <location line="+3789"/>
         <source>Show in Textures</source>
         <translation type="unfinished">Εμφάνιση στις «Υφές»</translation>
     </message>
     <message>
         <location line="+2"/>
-        <location line="+10051"/>
+        <location line="+10054"/>
         <location filename="../src/app/model_browser_appearance.cpp" line="+5"/>
         <source>Show in Materials</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-10050"/>
+        <location line="-10053"/>
         <source>Preview this texture or shader the way the game draws it, and edit it.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -138336,18 +138366,18 @@ Wall</source>
     </message>
     <message>
         <location line="+51"/>
-        <location line="+1798"/>
+        <location line="+1801"/>
         <source>Only hidden objects use %1; Show All Hidden brings them back.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1797"/>
-        <location line="+1798"/>
+        <location line="-1800"/>
+        <location line="+1801"/>
         <source>Nothing in the map uses %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-1793"/>
+        <location line="-1796"/>
         <location filename="../src/app/level_find_replace_actions.cpp" line="-30"/>
         <source>Selected the %n object(s) that use %1.</source>
         <translation type="unfinished">
@@ -138745,12 +138775,12 @@ Wall</source>
     </message>
     <message>
         <location line="+1"/>
-        <location line="+14522"/>
+        <location line="+14525"/>
         <source>Ceiling flat</source>
         <translation type="unfinished">Υφή οροφής (flat)</translation>
     </message>
     <message>
-        <location line="-14520"/>
+        <location line="-14523"/>
         <source>Left empty, each door keeps its own ceiling flat.</source>
         <translation type="unfinished">Αν μείνει κενό, κάθε πόρτα διατηρεί τη δική της υφή οροφής (flat).</translation>
     </message>
@@ -139139,14 +139169,14 @@ Wall</source>
     </message>
     <message>
         <location line="+6"/>
-        <location line="+975"/>
+        <location line="+978"/>
         <location filename="../src/app/level_camera_render_actions.cpp" line="+380"/>
         <location filename="../src/app/level_patch_convert_deform_actions.cpp" line="-28"/>
         <source> units</source>
         <translation type="unfinished"> μονάδες</translation>
     </message>
     <message>
-        <location line="-974"/>
+        <location line="-977"/>
         <location line="+12"/>
         <source>Position</source>
         <translation type="unfinished">Θέση</translation>
@@ -139450,7 +139480,7 @@ Wall</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/application_shell.cpp" line="+153"/>
+        <location filename="../src/app/application_shell.cpp" line="+156"/>
         <source>Select entities, brushes, or patches of a Quake-family map to copy them.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -139898,7 +139928,7 @@ Wall</source>
     <message>
         <location line="+17"/>
         <location line="+1269"/>
-        <location filename="../src/app/build_rerun_actions.cpp" line="-161"/>
+        <location filename="../src/app/build_rerun_actions.cpp" line="-163"/>
         <location filename="../src/app/level_sidebar_panels.cpp" line="-123"/>
         <source>A compiler task is already running</source>
         <translation type="unfinished">Μια εργασία μεταγλωττιστή εκτελείται ήδη</translation>
@@ -139962,8 +139992,8 @@ Wall</source>
     </message>
     <message>
         <location line="+0"/>
-        <location line="+10599"/>
-        <location line="+2127"/>
+        <location line="+10601"/>
+        <location line="+2125"/>
         <location filename="../src/app/build_rerun_actions.cpp" line="+34"/>
         <source>level-map</source>
         <translation type="unfinished">level-map</translation>
@@ -140011,7 +140041,7 @@ Wall</source>
     </message>
     <message numerus="yes">
         <location line="+36"/>
-        <location line="+14462"/>
+        <location line="+14472"/>
         <source>%n stage(s)</source>
         <translation type="unfinished">
             <numerusform></numerusform>
@@ -140019,7 +140049,7 @@ Wall</source>
         </translation>
     </message>
     <message numerus="yes">
-        <location line="-14461"/>
+        <location line="-14471"/>
         <source>%n texture(s)</source>
         <translation type="unfinished">
             <numerusform></numerusform>
@@ -140446,18 +140476,18 @@ Use Stage Add, Replace, Rename, or Delete to build a save-as plan.</source>
     <message>
         <location line="+1"/>
         <location line="+68"/>
-        <location line="+8812"/>
+        <location line="+8814"/>
         <source>Loading texture preview…</source>
         <translation type="unfinished">Φόρτωση προεπισκόπησης υφής…</translation>
     </message>
     <message>
-        <location line="-8875"/>
-        <location line="+9197"/>
+        <location line="-8877"/>
+        <location line="+9199"/>
         <source>%1, %2 x %3</source>
         <translation type="unfinished">%1, %2 x %3</translation>
     </message>
     <message>
-        <location line="-9176"/>
+        <location line="-9178"/>
         <source>Inspecting preview…</source>
         <translation type="unfinished">Εξέταση προεπισκόπησης…</translation>
     </message>
@@ -140615,18 +140645,18 @@ Use Stage Add, Replace, Rename, or Delete to build a save-as plan.</source>
     </message>
     <message>
         <location line="+1"/>
-        <location line="+9500"/>
+        <location line="+9502"/>
         <source>Raw Metadata</source>
         <translation type="unfinished">Ακατέργαστα μεταδεδομένα</translation>
     </message>
     <message>
-        <location line="-9391"/>
-        <location line="+11431"/>
+        <location line="-9393"/>
+        <location line="+11433"/>
         <source>Folder %1</source>
         <translation type="unfinished">Φάκελος %1</translation>
     </message>
     <message>
-        <location line="-11430"/>
+        <location line="-11432"/>
         <source>Package root</source>
         <translation type="unfinished">Ρίζα πακέτου</translation>
     </message>
@@ -140656,12 +140686,12 @@ Use Stage Add, Replace, Rename, or Delete to build a save-as plan.</source>
     <message>
         <location line="-3"/>
         <location line="+4"/>
-        <location line="+14957"/>
+        <location line="+14975"/>
         <source>not found</source>
         <translation type="unfinished">δεν βρέθηκε</translation>
     </message>
     <message>
-        <location line="-14958"/>
+        <location line="-14976"/>
         <source>Source only, not built</source>
         <translation type="unfinished">Μόνο πηγαίος κώδικας, δεν έχει γίνει δόμηση</translation>
     </message>
@@ -140679,12 +140709,12 @@ Executable: %2</source>
     </message>
     <message>
         <location line="+43"/>
-        <location line="+8200"/>
+        <location line="+8202"/>
         <source>Automatic</source>
         <translation type="unfinished">Αυτόματο</translation>
     </message>
     <message>
-        <location line="-8197"/>
+        <location line="-8199"/>
         <source>Project manifest (missing)</source>
         <translation type="unfinished"></translation>
     </message>
@@ -140973,12 +141003,12 @@ Executable: %2</source>
     </message>
     <message>
         <location line="+1"/>
-        <location line="+12980"/>
+        <location line="+12990"/>
         <source>Skipped: %1</source>
         <translation type="unfinished">Παραλείφθηκαν: %1</translation>
     </message>
     <message>
-        <location line="-12979"/>
+        <location line="-12989"/>
         <source>Errors: %1</source>
         <translation type="unfinished">Σφάλματα: %1</translation>
     </message>
@@ -141168,12 +141198,12 @@ Executable: %2</source>
     </message>
     <message>
         <location line="+3"/>
-        <location line="+7317"/>
+        <location line="+7319"/>
         <source>Package Stage Add</source>
         <translation type="unfinished">Σταδιοποίηση προσθήκης στο πακέτο</translation>
     </message>
     <message>
-        <location line="-7317"/>
+        <location line="-7319"/>
         <source>File staged for save-as.</source>
         <translation type="unfinished">Το αρχείο σταδιοποιήθηκε για αποθήκευση ως.</translation>
     </message>
@@ -141381,12 +141411,12 @@ The new archive is written beside it and verified first; only then does the orig
     </message>
     <message>
         <location line="+6"/>
-        <location line="+12616"/>
+        <location line="+12626"/>
         <source>Output: %1</source>
         <translation type="unfinished">Έξοδος: %1</translation>
     </message>
     <message>
-        <location line="-12613"/>
+        <location line="-12623"/>
         <location filename="../src/app/package_context_actions.cpp" line="+2"/>
         <source>Entries: %1</source>
         <translation type="unfinished">Καταχωρίσεις: %1</translation>
@@ -142074,12 +142104,12 @@ The new archive is written beside it and verified first; only then does the orig
     </message>
     <message>
         <location line="+2"/>
-        <location line="+12057"/>
+        <location line="+12067"/>
         <source>Cancellation requested. The current stage is being stopped.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-12052"/>
+        <location line="-12062"/>
         <source>Compiler cancellation requested.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -142225,20 +142255,20 @@ The new archive is written beside it and verified first; only then does the orig
     <message>
         <location line="+3"/>
         <location line="+538"/>
-        <location line="+12413"/>
+        <location line="+12431"/>
         <source>Locale: %1</source>
         <translation type="unfinished">Τοπικές ρυθμίσεις: %1</translation>
     </message>
     <message>
-        <location line="-12950"/>
+        <location line="-12968"/>
         <location line="+538"/>
         <location line="+4390"/>
-        <location line="+8023"/>
+        <location line="+8041"/>
         <source>Theme: %1</source>
         <translation type="unfinished">Θέμα: %1</translation>
     </message>
     <message>
-        <location line="-12950"/>
+        <location line="-12968"/>
         <location line="+538"/>
         <location line="+4367"/>
         <location line="+8"/>
@@ -143120,12 +143150,12 @@ The new archive is written beside it and verified first; only then does the orig
     </message>
     <message>
         <location line="+2"/>
-        <location line="+7759"/>
+        <location line="+7761"/>
         <source>Save File &amp;As…</source>
         <translation type="unfinished">Αποθήκευση αρχείου &amp;ως…</translation>
     </message>
     <message>
-        <location line="-7758"/>
+        <location line="-7760"/>
         <source>Save this document to a chosen path, preserving its text format and undo history.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -146207,13 +146237,13 @@ The new archive is written beside it and verified first; only then does the orig
     </message>
     <message>
         <location line="+1"/>
-        <location line="+1629"/>
+        <location line="+1631"/>
         <location line="+12"/>
         <source>%1 in %2</source>
         <translation type="unfinished">%1 στο %2</translation>
     </message>
     <message>
-        <location line="-1636"/>
+        <location line="-1638"/>
         <source>Opened a temporary copy of %1 from %2.</source>
         <translation type="unfinished">Άνοιξε προσωρινό αντίγραφο του %1 από το %2.</translation>
     </message>
@@ -146225,12 +146255,12 @@ The new archive is written beside it and verified first; only then does the orig
     </message>
     <message>
         <location line="+5"/>
-        <location line="+2640"/>
+        <location line="+2642"/>
         <source>%1 is not in %2.</source>
         <translation type="unfinished">Το %1 δεν υπάρχει στο %2.</translation>
     </message>
     <message>
-        <location line="-2615"/>
+        <location line="-2617"/>
         <source>%1 is not in the open map.</source>
         <translation type="unfinished">Το %1 δεν υπάρχει στον ανοιχτό χάρτη.</translation>
     </message>
@@ -146247,14 +146277,14 @@ The new archive is written beside it and verified first; only then does the orig
     <message>
         <location line="+14"/>
         <location line="+980"/>
-        <location line="+1758"/>
+        <location line="+1760"/>
         <location line="+517"/>
         <source>asset</source>
         <translation type="unfinished">στοιχείο</translation>
     </message>
     <message>
-        <location line="-3253"/>
-        <location line="+7653"/>
+        <location line="-3255"/>
+        <location line="+7663"/>
         <location line="+240"/>
         <location filename="../src/app/build_pipeline_actions.cpp" line="+144"/>
         <location line="+41"/>
@@ -146263,14 +146293,14 @@ The new archive is written beside it and verified first; only then does the orig
         <translation type="unfinished">δόμηση</translation>
     </message>
     <message>
-        <location line="-7889"/>
-        <location line="+4959"/>
+        <location line="-7899"/>
+        <location line="+4961"/>
         <location line="+27"/>
         <source>code</source>
         <translation type="unfinished">κώδικας</translation>
     </message>
     <message>
-        <location line="-4913"/>
+        <location line="-4915"/>
         <source>3D renderer saved: %1. SLOPSTUDIO_RENDER_BACKEND chooses for this session.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -146559,7 +146589,7 @@ The new archive is written beside it and verified first; only then does the orig
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+523"/>
+        <location line="+525"/>
         <source>Stop the Build</source>
         <translation type="unfinished"></translation>
     </message>
@@ -146655,7 +146685,7 @@ The new archive is written beside it and verified first; only then does the orig
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+625"/>
+        <location line="+623"/>
         <source>%1. Use Save Map to update the file after a change check and backup.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -146683,13 +146713,13 @@ The new archive is written beside it and verified first; only then does the orig
         <translation type="unfinished">Ανάγνωση αλλαγών κατάστασης φωναχτά</translation>
     </message>
     <message>
-        <location line="-16296"/>
+        <location line="-16307"/>
         <source>Side (Y/Z)</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
         <location line="+5738"/>
-        <location line="+16776"/>
+        <location line="+16787"/>
         <source>%1 set to %2 on %n entit(y)(ies). Use Save Map to update the file after a change check and backup.</source>
         <translation type="unfinished">
             <numerusform></numerusform>
@@ -146697,7 +146727,7 @@ The new archive is written beside it and verified first; only then does the orig
         </translation>
     </message>
     <message>
-        <location line="-16767"/>
+        <location line="-16778"/>
         <source>Entity key edited; use Save Map to update the file after a change check and backup.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -146710,7 +146740,7 @@ The new archive is written beside it and verified first; only then does the orig
         </translation>
     </message>
     <message>
-        <location line="+93"/>
+        <location line="+101"/>
         <source>Added %1 as entity:%2 at %3 %4 %5. Use Save Map to update the file after a change check and backup.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -146725,7 +146755,7 @@ The new archive is written beside it and verified first; only then does the orig
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/application_shell.cpp" line="+10357"/>
+        <location filename="../src/app/application_shell.cpp" line="+10360"/>
         <source>Text to speech</source>
         <translation type="unfinished">Μετατροπή κειμένου σε ομιλία</translation>
     </message>
@@ -146808,12 +146838,12 @@ The new archive is written beside it and verified first; only then does the orig
     </message>
     <message>
         <location line="+88"/>
-        <location line="+6533"/>
+        <location line="+6543"/>
         <source>%1. %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-6524"/>
+        <location line="-6534"/>
         <source>Nothing to read aloud: select text, or move focus to what should be read.</source>
         <translation type="unfinished">Δεν υπάρχει τίποτα για ανάγνωση φωναχτά: επιλέξτε κείμενο ή μετακινήστε την εστίαση σε αυτό που πρέπει να διαβαστεί.</translation>
     </message>
@@ -146986,12 +147016,12 @@ The new archive is written beside it and verified first; only then does the orig
     </message>
     <message>
         <location line="+4"/>
-        <location line="+6298"/>
+        <location line="+6308"/>
         <source>Export Failed</source>
         <translation type="unfinished">Η εξαγωγή απέτυχε</translation>
     </message>
     <message>
-        <location line="-6298"/>
+        <location line="-6308"/>
         <source>%1 could not be exported.</source>
         <translation type="unfinished">Δεν ήταν δυνατή η εξαγωγή του %1.</translation>
     </message>
@@ -147031,7 +147061,7 @@ The new archive is written beside it and verified first; only then does the orig
         <translation type="unfinished">Επανάληψη: %1</translation>
     </message>
     <message>
-        <location line="+274"/>
+        <location line="+276"/>
         <source>Stopping the package extraction. Close again once it has finished.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -147536,15 +147566,15 @@ Used %n time(s) in the open map</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-16830"/>
+        <location line="-16843"/>
         <location line="+110"/>
-        <location line="+10117"/>
-        <location line="+6612"/>
+        <location line="+10128"/>
+        <location line="+6614"/>
         <source>Materials</source>
         <translation type="unfinished">Υλικά</translation>
     </message>
     <message>
-        <location line="-20939"/>
+        <location line="-20974"/>
         <source>Checking for unsaved work</source>
         <translation type="unfinished"></translation>
     </message>
@@ -147721,7 +147751,7 @@ Used %n time(s) in the open map</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+77"/>
+        <location line="+99"/>
         <source>Open a map before checking its dependencies.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -147773,12 +147803,12 @@ Used %n time(s) in the open map</source>
     </message>
     <message>
         <location line="+26"/>
-        <location line="+22056"/>
+        <location line="+22077"/>
         <source>Run the pipeline, then launch the game with the built map once it succeeds.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-22029"/>
+        <location line="-22050"/>
         <source>Pipelines…</source>
         <translation type="unfinished"></translation>
     </message>
@@ -147820,12 +147850,12 @@ Used %n time(s) in the open map</source>
     </message>
     <message>
         <location line="+1"/>
-        <location line="+11892"/>
+        <location line="+11903"/>
         <source>Make your own launch profiles: a name and the engine arguments, with {map}, {mod}, {basedir} and {bsp} filled in at launch.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-11845"/>
+        <location line="-11856"/>
         <source>The extra arguments have an unclosed quote, so they are not kept or used until it is closed.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -147956,12 +147986,12 @@ Used %n time(s) in the open map</source>
     </message>
     <message>
         <location line="+1"/>
-        <location line="+12458"/>
+        <location line="+12469"/>
         <source>Make this the connector the Assistant, Generate Level, and Edit Map with AI ask.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-11803"/>
+        <location line="-11814"/>
         <source>Every model format the studio reads, with skin and material dependencies.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -148006,18 +148036,18 @@ Used %n time(s) in the open map</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+2114"/>
+        <location line="+2122"/>
         <source>from the game&apos;s base packages</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+56"/>
-        <location line="+10047"/>
+        <location line="+10050"/>
         <source>Edit in Texture Editor</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-10042"/>
+        <location line="-10045"/>
         <source>This wall texture is composed from patches in TEXTURE1. Edit one of its patches in Textures.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -148027,7 +148057,7 @@ Used %n time(s) in the open map</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1736"/>
+        <location line="+1739"/>
         <location filename="../src/app/level_duplicate_move_actions.cpp" line="-22"/>
         <source>Select duplicable map objects and use the selection mode required by your profile.</source>
         <translation type="unfinished"></translation>
@@ -148275,7 +148305,7 @@ Used %n time(s) in the open map</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1714"/>
+        <location line="+1716"/>
         <source>Wait for the package operation to finish before staging files.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -148874,12 +148904,12 @@ Reloading discards them. Reload?</source>
     </message>
     <message>
         <location line="+15"/>
-        <location line="+3706"/>
+        <location line="+3722"/>
         <source>line %1</source>
         <translation type="unfinished">γραμμή %1</translation>
     </message>
     <message>
-        <location line="-3634"/>
+        <location line="-3650"/>
         <source>Put the caret on a name to go to where it is defined.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -148940,12 +148970,12 @@ Reloading discards them. Reload?</source>
     </message>
     <message>
         <location line="+72"/>
-        <location line="+3466"/>
+        <location line="+3482"/>
         <source>%1, line %2</source>
         <translation type="unfinished">%1, γραμμή %2</translation>
     </message>
     <message>
-        <location line="-3449"/>
+        <location line="-3465"/>
         <source>Nowhere to go back to yet</source>
         <translation type="unfinished"></translation>
     </message>
@@ -149153,7 +149183,7 @@ Cancel keeps both the disk file and your unsaved edits.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+36"/>
+        <location line="+34"/>
         <source>No diagnostics for this file.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -149602,12 +149632,12 @@ Cancel keeps both the disk file and your unsaved edits.</source>
     </message>
     <message>
         <location line="+0"/>
-        <location line="+1704"/>
+        <location line="+1714"/>
         <source>None</source>
         <translation type="unfinished">Καμία</translation>
     </message>
     <message>
-        <location line="-1704"/>
+        <location line="-1714"/>
         <source>None: the line is one-sided</source>
         <translation type="unfinished"></translation>
     </message>
@@ -150402,7 +150432,7 @@ A value set here is set on all %n entit(y)(ies).</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+86"/>
+        <location line="+96"/>
         <source>Selector copied: %1</source>
         <translation type="unfinished">Ο επιλογέας αντιγράφηκε: %1</translation>
     </message>
@@ -150611,7 +150641,7 @@ A value set here is set on all %n entit(y)(ies).</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+42"/>
+        <location line="+44"/>
         <source>Launch profiles saved</source>
         <translation type="unfinished"></translation>
     </message>
@@ -150648,23 +150678,23 @@ A value set here is set on all %n entit(y)(ies).</source>
     </message>
     <message>
         <location line="+11"/>
-        <location line="+1273"/>
+        <location line="+1281"/>
         <source>Use Build &gt; Open Prepared Assets to publish the captured assets and compiled map together.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1271"/>
+        <location line="-1279"/>
         <source>Stage the built map into %1 under maps/, for Save As to write.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+1"/>
-        <location line="+1274"/>
+        <location line="+1282"/>
         <source>Open a package to add the built map to it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1249"/>
+        <location line="-1257"/>
         <location line="+65"/>
         <source>Waiting for an input map</source>
         <translation type="unfinished">Αναμονή για χάρτη εισόδου</translation>
@@ -150686,13 +150716,13 @@ A value set here is set on all %n entit(y)(ies).</source>
     </message>
     <message>
         <location line="+0"/>
-        <location line="+1388"/>
+        <location line="+1396"/>
         <location line="+1"/>
         <source>(none)</source>
         <translation type="unfinished">(καμία)</translation>
     </message>
     <message>
-        <location line="-1388"/>
+        <location line="-1396"/>
         <location line="+38"/>
         <location line="+6"/>
         <source>(tool default)</source>
@@ -150830,18 +150860,18 @@ A value set here is set on all %n entit(y)(ies).</source>
         <translation type="unfinished">Προφίλ</translation>
     </message>
     <message>
-        <location line="-8953"/>
-        <location line="+8954"/>
+        <location line="-8963"/>
+        <location line="+8964"/>
         <source>Program</source>
         <translation type="unfinished">Πρόγραμμα</translation>
     </message>
     <message>
-        <location line="-618"/>
+        <location line="-628"/>
         <source>Find and Replace Textures…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+618"/>
+        <location line="+628"/>
         <source>Not configured</source>
         <translation type="unfinished">Δεν έχει ρυθμιστεί</translation>
     </message>
@@ -150918,12 +150948,12 @@ A value set here is set on all %n entit(y)(ies).</source>
     </message>
     <message>
         <location line="+62"/>
-        <location line="+1040"/>
+        <location line="+1048"/>
         <source>A build pipeline is already running.</source>
         <translation type="unfinished">Ένα pipeline δόμησης εκτελείται ήδη.</translation>
     </message>
     <message>
-        <location line="-1031"/>
+        <location line="-1039"/>
         <source>Choose a source map before running the pipeline.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -151146,7 +151176,7 @@ Working directory: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+185"/>
+        <location line="+193"/>
         <source>The map leaks.</source>
         <translation type="unfinished">Ο χάρτης παρουσιάζει διαρροή.</translation>
     </message>
@@ -151482,12 +151512,12 @@ Working directory: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1072"/>
+        <location line="-1080"/>
         <source>Stage finished: %1 (%2)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1078"/>
+        <location line="+1086"/>
         <source>Shortcut conflicts:</source>
         <translation type="unfinished">Συγκρούσεις συντομεύσεων:</translation>
     </message>
@@ -153320,7 +153350,7 @@ Edited, not saved:
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/application_shell.cpp" line="-2226"/>
+        <location filename="../src/app/application_shell.cpp" line="-2244"/>
         <location filename="../src/app/level_geometry_actions.cpp" line="+1"/>
         <source>Groups</source>
         <translation type="unfinished"></translation>
@@ -155281,12 +155311,12 @@ Edited, not saved:
     </message>
     <message>
         <location filename="../src/app/level_preview_actions.cpp" line="-62"/>
-        <location line="+204"/>
+        <location line="+206"/>
         <source>Open a package or asset folder for material previews.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-202"/>
+        <location line="-204"/>
         <source>Level material preview status</source>
         <translation type="unfinished"></translation>
     </message>
@@ -155547,7 +155577,7 @@ Edited, not saved:
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+45"/>
+        <location line="+47"/>
         <source>Loading level materials and geometry…</source>
         <translation type="unfinished"></translation>
     </message>
@@ -156437,7 +156467,7 @@ Edited, not saved:
         <translation type="unfinished">Η σχεδίαση τομέα είναι απενεργοποιημένη.</translation>
     </message>
     <message>
-        <location filename="../src/app/application_shell.cpp" line="-15480"/>
+        <location filename="../src/app/application_shell.cpp" line="-15483"/>
         <source>Clip tool off.</source>
         <translation type="unfinished">Το εργαλείο περικοπής είναι απενεργοποιημένο.</translation>
     </message>
@@ -157909,7 +157939,7 @@ All %n referenced name(s) resolve against %2.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/application_shell.cpp" line="-7204"/>
+        <location filename="../src/app/application_shell.cpp" line="-7212"/>
         <location filename="../src/app/level_editing_actions.cpp" line="+7"/>
         <source>Linked Groups</source>
         <translation type="unfinished"></translation>
@@ -173809,18 +173839,18 @@ Direct members: %3</source>
 <context>
     <name>slopstudio::MapViewport</name>
     <message>
-        <location filename="../src/app/map_viewport.cpp" line="-4844"/>
+        <location filename="../src/app/map_viewport.cpp" line="-4942"/>
         <source>Map viewport</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+1238"/>
-        <location line="+3594"/>
+        <location line="+3692"/>
         <source>No map loaded.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3575"/>
+        <location line="-3673"/>
         <source>Selecting inside %1 to %2 (%3 objects)</source>
         <translation type="unfinished"></translation>
     </message>
@@ -174067,12 +174097,12 @@ Direct members: %3</source>
     </message>
     <message>
         <location line="+2"/>
-        <location line="+1840"/>
+        <location line="+1901"/>
         <source>Updating view…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1837"/>
+        <location line="-1898"/>
         <source>Map viewport showing %1 in the %2 projection at %3 percent zoom, with %4 linedefs, %5 sectors and %6 things; %7.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -174082,7 +174112,7 @@ Direct members: %3</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+570"/>
+        <location line="+579"/>
         <source>Things go onto a Doom map in the Top view.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -174092,7 +174122,7 @@ Direct members: %3</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="+128"/>
+        <location line="+180"/>
         <source>Shearing %n object(s): the side slides %1 along %2</source>
         <translation type="unfinished">
             <numerusform></numerusform>
@@ -174316,7 +174346,7 @@ Direct members: %3</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1043"/>
+        <location line="+1080"/>
         <source>Pointer left the map viewport.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -177300,19 +177330,19 @@ Direct members: %3</source>
 <context>
     <name>slopstudio::ModelViewport</name>
     <message>
-        <location filename="../src/app/model_viewport.cpp" line="-1665"/>
+        <location filename="../src/app/model_viewport.cpp" line="-1726"/>
         <source>Model viewport</source>
         <translation type="unfinished">Θύρα προβολής μοντέλου</translation>
     </message>
     <message>
-        <location line="+677"/>
+        <location line="+737"/>
         <location line="+14"/>
-        <location line="+1996"/>
+        <location line="+2005"/>
         <source>No model loaded.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2007"/>
+        <location line="-2016"/>
         <source>Pointer is over empty space.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -177487,12 +177517,12 @@ Direct members: %3</source>
     <message>
         <location line="+1"/>
         <location line="+61"/>
-        <location line="+893"/>
+        <location line="+897"/>
         <source>Rendering model…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-953"/>
+        <location line="-957"/>
         <source>Renderer: %1</source>
         <translation type="unfinished"></translation>
     </message>
@@ -177634,12 +177664,12 @@ Direct members: %3</source>
     </message>
     <message>
         <location line="+3"/>
-        <location line="+1180"/>
+        <location line="+1184"/>
         <source>Editing group: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-1176"/>
+        <location line="-1180"/>
         <source>%n independent textured face(s) selected.</source>
         <translation type="unfinished">
             <numerusform></numerusform>
@@ -177753,7 +177783,7 @@ Direct members: %3</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+434"/>
+        <location line="+435"/>
         <source>No model is loaded</source>
         <translation type="unfinished"></translation>
     </message>
@@ -177773,7 +177803,7 @@ Direct members: %3</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+493"/>
+        <location line="+496"/>
         <source>The 3D renderer could not draw this view.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -177869,12 +177899,12 @@ Direct members: %3</source>
         </translation>
     </message>
     <message>
-        <location line="+640"/>
+        <location line="+645"/>
         <source>Pointer left the model viewport.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+731"/>
+        <location line="+745"/>
         <source>Moving the selection by %1</source>
         <translation type="unfinished"></translation>
     </message>
