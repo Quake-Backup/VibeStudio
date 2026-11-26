@@ -202,6 +202,50 @@ int main(int argc, char** argv)
 				"the replacement preview must show the captured groups filled in");
 			regex->setChecked(false);
 		}
+		// The built-in references and rename tag each hit as code, comment or
+		// string and list the definition first; a rename leaves comment and
+		// string hits alone until Include comments and strings is on.
+		{
+			const QString tagged = temp.filePath(QStringLiteral("tagged.qc"));
+			const QByteArray taggedSource = "// player runs\nvoid() player = {\n\tbprint(\"player\");\n};\nvoid() other = { player(); };\n";
+			ok &= expect(writeFile(tagged, taggedSource), "write the tagged reference fixture");
+			CodeTextReferenceRequest references;
+			references.search.rootPath = temp.path();
+			references.search.findText = QStringLiteral("player");
+			references.search.wholeWords = true;
+			references.search.caseSensitive = true;
+			references.search.extensions = {QStringLiteral("qc")};
+			references.definitions = {{tagged, 2, 8}};
+			references.includeCommentsAndStrings = true;
+			panel.startCodeReferences(references);
+			auto* include = panel.findChild<QCheckBox*>(QStringLiteral("projectSearchIncludeCommentsStrings"));
+			const QStringList listed {QStringLiteral("definition"), QStringLiteral("comment"), QStringLiteral("string"), QStringLiteral("code")};
+			ok &= expect(waitForSearch(panel) && include && !include->isVisible() && panel.resultContexts() == listed && results->count() == 4
+					&& panel.report().matches.first().line == 2 && results->item(0)->text().contains(QStringLiteral("[definition]"))
+					&& results->item(1)->text().contains(QStringLiteral("[comment]")) && results->item(2)->text().contains(QStringLiteral("[string]"))
+					&& results->item(3)->text().contains(QStringLiteral("[code]")) && results->item(1)->data(Qt::AccessibleTextRole).toString().contains(QStringLiteral("comment: ")),
+				"built-in references tag each hit, list the definition first and show no rename toggle");
+			references.search.replace = true;
+			references.search.replaceText = QStringLiteral("hero");
+			references.includeCommentsAndStrings = false;
+			panel.startCodeReferences(references);
+			const QByteArray codeOnly = "// player runs\nvoid() hero = {\n\tbprint(\"player\");\n};\nvoid() other = { hero(); };\n";
+			ok &= expect(waitForSearch(panel) && include && include->isVisible() && !include->isChecked() && !include->accessibleName().isEmpty() && include->focusPolicy() != Qt::NoFocus
+					&& panel.report().matchCount == 2 && panel.resultContexts() == QStringList({QStringLiteral("definition"), QStringLiteral("code")}) && panel.report().canApply()
+					&& panel.report().changes.size() == 1 && panel.report().changes.first().replacementBytes == codeOnly
+					&& panel.findChild<QLabel*>(QStringLiteral("projectSearchStatus"))->text().contains(QStringLiteral("left unchanged")),
+				"a built-in rename leaves comment and string hits out by default and says so");
+			if (include) { include->setChecked(true); }
+			ok &= expect(waitForSearch(panel) && panel.report().matchCount == 4 && panel.report().changes.size() == 1
+					&& panel.report().changes.first().replacementBytes == QByteArray("// hero runs\nvoid() hero = {\n\tbprint(\"hero\");\n};\nvoid() other = { hero(); };\n"),
+				"Include comments and strings prepares the rename again with every hit");
+			if (include) { include->setChecked(false); }
+			ok &= expect(waitForSearch(panel) && panel.report().matchCount == 2 && applyWithConfirmation(panel) && readFile(tagged) == codeOnly,
+				"turning the toggle off again renames the code alone");
+			panel.startSearch(request);
+			ok &= expect(waitForSearch(panel) && panel.resultContexts().isEmpty() && include && !include->isVisible(), "an ordinary search drops the tags and the toggle");
+			ok &= expect(QFile::remove(tagged), "remove the tagged reference fixture");
+		}
 		if (scale == 200) { app.removeTranslator(&translator); }
 	}
 	// Real shell integration: open snapshots, undo, save and mixed disk/buffer

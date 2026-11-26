@@ -12,6 +12,8 @@
 #include <QFileInfo>
 #include <QFont>
 #include <QImage>
+#include <QKeyEvent>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -279,6 +281,86 @@ int main(int argc, char** argv)
 		shell.findChild<QAction*>(QStringLiteral("code.closeFile"))->trigger();
 		answer.stop();
 		ok &= expect(!askedOnClose && editor->document() != preview, "closing a deleted read-only preview asks nothing");
+	}
+	// DOS (CP437) text: chosen with Reopen with Encoding, saved byte for byte,
+	// refused with its line and column, and kept across a session.
+	const QString dosPath = temp.filePath(QStringLiteral("patch.deh"));
+	ok &= expect(writeFile(dosPath, QByteArray("\xc9\xcd\xcd\xbb\r\n\xba Hi \xba\r\n\xc8\xcd\xcd\xbc\r\n")), "write the CP437 fixture");
+	const auto readout = [](ApplicationShell& shell) {
+		for (auto* widget : shell.findChildren<QWidget*>()) {
+			if (widget->accessibleName() == QStringLiteral("Editor encoding, line endings, and save state")) { return widget->accessibleDescription(); }
+		}
+		return QString();
+	};
+	{
+		ApplicationShell shell;
+		shell.resize(1440, 1000);
+		shell.show();
+		shell.beginSession(false);
+		auto* editor = shell.findChild<QPlainTextEdit*>(QStringLiteral("codeEditor"));
+		auto* save = shell.findChild<QAction*>(QStringLiteral("code.save"));
+		auto* saveAs = shell.findChild<QAction*>(QStringLiteral("code.saveAs"));
+		auto* reopen = shell.findChild<QAction*>(QStringLiteral("code.reopenWithEncoding"));
+		if (!editor || !save || !saveAs || !reopen) { return 1; }
+		shell.openPathFromCommandLine(dosPath);
+		ok &= expect(readout(shell).contains(QStringLiteral("ISO-8859-1")) && !readout(shell).contains(QStringLiteral("CP437")), "a DOS file is never detected as CP437");
+		QTimer answer;
+		bool listed = false;
+		QString failure;
+		QString offer;
+		QObject::connect(&answer, &QTimer::timeout, &shell, [&]() {
+			if (auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget()); menu && menu->objectName() == QStringLiteral("codeEncodingMenu")) {
+				const QList<QAction*> choices = menu->actions();
+				listed = choices.size() == 3 && choices.at(0)->text() == QStringLiteral("UTF-8") && choices.at(1)->isChecked()
+					&& choices.at(2)->objectName() == QStringLiteral("codeEncodingCP437") && choices.at(2)->text() == QStringLiteral("DOS (CP437)")
+					&& !choices.at(2)->isChecked() && !choices.at(2)->toolTip().isEmpty();
+				menu->setActiveAction(choices.value(2));
+				QKeyEvent press(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+				QApplication::sendEvent(menu, &press);
+			} else if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+				if (box->objectName() == QStringLiteral("codeSaveAsUtf8")) {
+					offer = box->text();
+					box->button(QMessageBox::Cancel)->click();
+				} else {
+					failure = box->text();
+					box->accept();
+				}
+			}
+		});
+		answer.start(5);
+		reopen->trigger();
+		ok &= expect(listed && editor->toPlainText() == QStringLiteral("╔══╗\n║ Hi ║\n╚══╝\n") && readout(shell).contains(QStringLiteral("DOS (CP437)"))
+			&& !editor->document()->isModified() && !editor->isReadOnly(), "Reopen with Encoding offers DOS (CP437) beside UTF-8 and ISO-8859-1 and reads the box drawing");
+		replaceWord(editor, QStringLiteral("Hi"), QStringLiteral("Ñé"));
+		save->trigger();
+		ok &= expect(readFile(dosPath) == QByteArray("\xc9\xcd\xcd\xbb\r\n\xba \xa5\x82 \xba\r\n\xc8\xcd\xcd\xbc\r\n") && !editor->document()->isModified()
+			&& readout(shell).contains(QStringLiteral("DOS (CP437)")), "a CP437 Save writes one byte per character and stays CP437");
+		editor->moveCursor(QTextCursor::Start);
+		editor->insertPlainText(QStringLiteral("€"));
+		save->trigger();
+		ok &= expect(failure.contains(QStringLiteral("Line 1, column 1")) && failure.contains(QStringLiteral("U+20AC")) && failure.contains(QStringLiteral("DOS (CP437)"))
+			&& editor->document()->isModified() && readFile(dosPath).startsWith("\xc9"), "Save refuses a character CP437 cannot store with its line and column");
+		saveAs->trigger();
+		ok &= expect(offer.contains(QStringLiteral("Line 1, column 1")) && offer.contains(QStringLiteral("box drawing")), "Save As offers UTF-8 in DOS terms");
+		answer.stop();
+		editor->undo();
+		ok &= expect(!editor->document()->isModified(), "undo returns to the saved CP437 text");
+		ok &= expect(shell.close(), "the studio closes with nothing unsaved");
+		bool recorded = false;
+		for (const StudioSession::CodeView& view : StudioSettings().lastSession().codeViews) {
+			if (QFileInfo(view.path) == QFileInfo(dosPath)) { recorded = view.encoding == QStringLiteral("CP437"); }
+		}
+		ok &= expect(recorded, "the session records the chosen encoding");
+	}
+	{
+		ApplicationShell restored;
+		restored.resize(1440, 1000);
+		restored.show();
+		restored.beginSession(true);
+		auto* editor = restored.findChild<QPlainTextEdit*>(QStringLiteral("codeEditor"));
+		ok &= expect(editor && editor->toPlainText() == QStringLiteral("╔══╗\n║ Ñé ║\n╚══╝\n") && readout(restored).contains(QStringLiteral("DOS (CP437)"))
+			&& !editor->document()->isModified(), "the next session reopens the file as CP437");
+		restored.close();
 	}
 	StudioSettings::setOverrideFilePath({});
 	return ok ? 0 : 1;

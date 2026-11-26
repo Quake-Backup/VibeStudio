@@ -14,6 +14,9 @@
 
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QDir>
+#include <QFileDialog>
+#include <QFileInfo>
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
@@ -101,6 +104,10 @@ BuildPipelinesDialog::BuildPipelinesDialog(const QVector<BuildPipelineDescriptor
 		m_stageProfile->addItem(tr("%1 (%2)").arg(profile.displayName, profile.engineFamily), profile.id);
 		m_stageProfile->setItemData(m_stageProfile->count() - 1, profile.description, Qt::ToolTipRole);
 	}
+	// A program of the user's own, for any game: make, cmake --build, a game.bat, acc.
+	const CompilerProfileDescriptor custom = customProgramCompilerProfile();
+	m_stageProfile->addItem(tr("%1 (any game)").arg(custom.displayName), custom.id);
+	m_stageProfile->setItemData(m_stageProfile->count() - 1, custom.description, Qt::ToolTipRole);
 	m_stageInput = new QComboBox;
 	m_stageInput->setObjectName(QStringLiteral("buildPipelineStageInput"));
 	m_stageInput->setAccessibleName(tr("Stage input"));
@@ -114,6 +121,48 @@ BuildPipelinesDialog::BuildPipelinesDialog(const QVector<BuildPipelineDescriptor
 	m_stageArguments->setPlaceholderText(QStringLiteral("-threads ${CPU_COUNT}"));
 	// Arguments are typed left to right in every language.
 	m_stageArguments->setLayoutDirection(Qt::LeftToRight);
+
+	// A custom program's own fields; paths and patterns are typed left to right too.
+	m_stageProgram = new QLineEdit;
+	m_stageProgram->setObjectName(QStringLiteral("buildPipelineStageProgram"));
+	m_stageProgram->setAccessibleName(tr("Program"));
+	m_stageProgram->setAccessibleDescription(tr("The program the stage runs: a path, from the working folder or absolute, or a name found on PATH, such as make, cmake, game.bat or acc. A program that is not one of your configured compilers asks before its first run."));
+	m_stageProgram->setToolTip(m_stageProgram->accessibleDescription());
+	m_stageProgram->setPlaceholderText(QStringLiteral("make"));
+	m_stageProgram->setLayoutDirection(Qt::LeftToRight);
+	m_stageProgramBrowse = listButton(QStringLiteral("folder"), tr("Browse…"), QStringLiteral("buildPipelineStageProgramBrowse"), tr("Choose the program"));
+	m_stageProgramRow = new QWidget;
+	auto* programLayout = new QHBoxLayout(m_stageProgramRow);
+	programLayout->setContentsMargins(0, 0, 0, 0);
+	programLayout->addWidget(m_stageProgram, 1);
+	programLayout->addWidget(m_stageProgramBrowse);
+	m_stageFolder = new QLineEdit;
+	m_stageFolder->setObjectName(QStringLiteral("buildPipelineStageFolder"));
+	m_stageFolder->setAccessibleName(tr("Working folder"));
+	m_stageFolder->setAccessibleDescription(tr("The folder the program runs in, from the project's folder or absolute. Empty: the input's folder, or the project's when there is no input."));
+	m_stageFolder->setToolTip(m_stageFolder->accessibleDescription());
+	m_stageFolder->setPlaceholderText(QStringLiteral("${PROJECT_DIR}/src"));
+	m_stageFolder->setLayoutDirection(Qt::LeftToRight);
+	m_stageOutputs = new QPlainTextEdit;
+	m_stageOutputs->setObjectName(QStringLiteral("buildPipelineStageOutputs"));
+	m_stageOutputs->setAccessibleName(tr("Files it writes"));
+	m_stageOutputs->setAccessibleDescription(tr("One file a line, from the working folder or absolute. After the run each must exist and not be empty, and it is registered as a build output; the first feeds a stage that reads the previous output."));
+	m_stageOutputs->setToolTip(m_stageOutputs->accessibleDescription());
+	m_stageOutputs->setPlaceholderText(QStringLiteral("../baseq2/gamex86_64.so"));
+	m_stageOutputs->setTabChangesFocus(true);
+	m_stageOutputs->setLineWrapMode(QPlainTextEdit::NoWrap);
+	m_stageOutputs->setFixedHeight(m_stageOutputs->fontMetrics().lineSpacing() * 3 + 12);
+	m_stageOutputs->setLayoutDirection(Qt::LeftToRight);
+	m_stagePatterns = new QPlainTextEdit;
+	m_stagePatterns->setObjectName(QStringLiteral("buildPipelineStagePatterns"));
+	m_stagePatterns->setAccessibleName(tr("Problem patterns"));
+	m_stagePatterns->setAccessibleDescription(tr("Optional: one regular expression a line for the program's problem lines, with the named groups file, line, column, level and message; tried before the usual gcc, clang and MSVC forms, which need none."));
+	m_stagePatterns->setToolTip(m_stagePatterns->accessibleDescription());
+	m_stagePatterns->setPlaceholderText(QStringLiteral(R"re(^(?<file>[^:]+\.c):(?<line>\d+): (?<message>.+)$)re"));
+	m_stagePatterns->setTabChangesFocus(true);
+	m_stagePatterns->setLineWrapMode(QPlainTextEdit::NoWrap);
+	m_stagePatterns->setFixedHeight(m_stagePatterns->fontMetrics().lineSpacing() * 3 + 12);
+	m_stagePatterns->setLayoutDirection(Qt::LeftToRight);
 
 	m_variables = new QTableWidget(0, 2);
 	m_variables->setObjectName(QStringLiteral("buildPipelineVariables"));
@@ -151,11 +200,19 @@ BuildPipelinesDialog::BuildPipelinesDialog(const QVector<BuildPipelineDescriptor
 	}
 	stageButtons->addStretch(1);
 	auto* stageForm = new QFormLayout;
+	m_stageForm = stageForm;
 	stageForm->setRowWrapPolicy(QFormLayout::WrapLongRows);
 	stageForm->addRow(tr("Stage na&me"), m_stageName);
 	stageForm->addRow(tr("&Compiler"), m_stageProfile);
+	stageForm->addRow(tr("&Program"), m_stageProgramRow);
+	stageForm->addRow(tr("&Working folder"), m_stageFolder);
 	stageForm->addRow(tr("&Input"), m_stageInput);
 	stageForm->addRow(tr("&Arguments"), m_stageArguments);
+	stageForm->addRow(tr("&Files it writes"), m_stageOutputs);
+	stageForm->addRow(tr("Problem pa&tterns"), m_stagePatterns);
+	if (auto* label = qobject_cast<QLabel*>(stageForm->labelForField(m_stageProgramRow))) {
+		label->setBuddy(m_stageProgram);
+	}
 	auto* stagesBox = new QGroupBox(tr("Stages"));
 	auto* stagesLayout = new QVBoxLayout(stagesBox);
 	stagesLayout->addWidget(m_stages, 1);
@@ -261,6 +318,11 @@ BuildPipelinesDialog::BuildPipelinesDialog(const QVector<BuildPipelineDescriptor
 	connect(m_stageDown, &QPushButton::clicked, this, [this]() { moveStage(1); });
 	connect(m_stageName, &QLineEdit::textEdited, this, [this]() { storeStage(); });
 	connect(m_stageArguments, &QLineEdit::textEdited, this, [this]() { storeStage(); });
+	connect(m_stageProgram, &QLineEdit::textEdited, this, [this]() { storeStage(); });
+	connect(m_stageFolder, &QLineEdit::textEdited, this, [this]() { storeStage(); });
+	connect(m_stageOutputs, &QPlainTextEdit::textChanged, this, [this]() { storeStage(); });
+	connect(m_stagePatterns, &QPlainTextEdit::textChanged, this, [this]() { storeStage(); });
+	connect(m_stageProgramBrowse, &QPushButton::clicked, this, [this]() { browseStageProgram(); });
 	connect(m_stageProfile, &QComboBox::currentIndexChanged, this, [this]() {
 		BuildPipelineDescriptor* pipeline = current();
 		if (m_updating || !pipeline || m_stageRow < 0 || m_stageRow >= pipeline->stages.size()) {
@@ -481,10 +543,16 @@ void BuildPipelinesDialog::showStage(int row)
 		m_stageProfile->setCurrentIndex(profile);
 		m_stageInput->setCurrentIndex(stage && stage->inputFromPrevious ? 1 : 0);
 		m_stageArguments->setText(stage ? stage->argumentLine : QString());
+		m_stageProgram->setText(stage ? stage->program : QString());
+		m_stageFolder->setText(stage ? stage->workingDirectory : QString());
+		m_stageOutputs->setPlainText(stage ? stage->outputs.join(QLatin1Char('\n')) : QString());
+		m_stagePatterns->setPlainText(stage ? stage->diagnosticPatterns.join(QLatin1Char('\n')) : QString());
 	}
-	for (QWidget* field : std::initializer_list<QWidget*> {m_stageName, m_stageProfile, m_stageArguments, m_stageRemove}) {
+	for (QWidget* field : std::initializer_list<QWidget*> {m_stageName, m_stageProfile, m_stageArguments, m_stageRemove, m_stageProgram, m_stageProgramBrowse,
+			 m_stageFolder, m_stageOutputs, m_stagePatterns}) {
 		field->setEnabled(stage != nullptr);
 	}
+	showCustomProgramRows(stage && compilerProfileRunsUserProgram(stage->profileId));
 	// The first stage always reads the map.
 	m_stageInput->setEnabled(stage != nullptr && m_stageRow > 0);
 	m_stageUp->setEnabled(stage != nullptr && m_stageRow > 0);
@@ -502,12 +570,64 @@ void BuildPipelinesDialog::storeStage()
 	stage.profileId = m_stageProfile->currentData().toString();
 	stage.inputFromPrevious = m_stageRow > 0 && m_stageInput->currentData().toString() == QLatin1String("previous");
 	stage.argumentLine = m_stageArguments->text();
+	const bool custom = compilerProfileRunsUserProgram(stage.profileId);
+	if (custom) {
+		// One output or pattern a line; blank lines are left out.
+		const auto lines = [](const QString& text) {
+			QStringList result;
+			for (const QString& line : text.split(QLatin1Char('\n'))) {
+				if (!line.trimmed().isEmpty()) {
+					result << line;
+				}
+			}
+			return result;
+		};
+		stage.program = m_stageProgram->text().trimmed();
+		stage.workingDirectory = m_stageFolder->text().trimmed();
+		stage.outputs.clear();
+		for (const QString& output : lines(m_stageOutputs->toPlainText())) {
+			stage.outputs << output.trimmed();
+		}
+		stage.diagnosticPatterns = lines(m_stagePatterns->toPlainText());
+	}
+	showCustomProgramRows(custom);
 	normalizeProjectBuildPipeline(pipeline);
 	if (QListWidgetItem* item = m_stages->item(m_stageRow)) {
 		const QSignalBlocker blocker(m_stages);
 		item->setText(stage.displayName.trimmed().isEmpty() ? stage.id : stage.displayName);
 	}
 	refreshState();
+}
+
+void BuildPipelinesDialog::browseStageProgram()
+{
+	const BuildPipelineDescriptor* pipeline = current();
+	if (!pipeline || m_stageRow < 0) {
+		return;
+	}
+	QString start = m_stageProgram->text().trimmed();
+	if (start.isEmpty() || QFileInfo(start).isRelative()) {
+		start = m_previewRequest.workspaceRootPath;
+	}
+	const QString chosen = QFileDialog::getOpenFileName(this, tr("Choose the Program"), start);
+	if (chosen.isEmpty()) {
+		return;
+	}
+	m_stageProgram->setText(QDir::toNativeSeparators(chosen));
+	storeStage();
+	m_stageProgram->setFocus(Qt::OtherFocusReason);
+}
+
+void BuildPipelinesDialog::showCustomProgramRows(bool visible)
+{
+	if (!m_stageForm) {
+		return;
+	}
+	// A compiler's program comes from the Toolchain settings, so only a custom program's
+	// stage has these rows.
+	for (QWidget* field : std::initializer_list<QWidget*> {m_stageProgramRow, m_stageFolder, m_stageOutputs, m_stagePatterns}) {
+		m_stageForm->setRowVisible(field, visible);
+	}
 }
 
 void BuildPipelinesDialog::addVariable()
@@ -648,7 +768,7 @@ void BuildPipelinesDialog::refreshPreview()
 	request.skipPreflight = true;
 	const BuildPipelineResult plan = planBuildPipeline(request);
 	QStringList lines;
-	if (request.inputPath.trimmed().isEmpty()) {
+	if (request.inputPath.trimmed().isEmpty() && buildPipelineNeedsInput(m_pipelines.at(m_row))) {
 		lines << tr("No input map: choose one on the Build page to see the full command lines.");
 	}
 	for (const BuildPipelineStageResult& stage : plan.stages) {

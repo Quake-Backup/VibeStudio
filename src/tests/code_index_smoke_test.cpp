@@ -2,6 +2,7 @@
 #include "core/text_document.h"
 
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDir>
 #include <QEventLoop>
 #include <QFile>
@@ -174,6 +175,60 @@ int main(int argc, char** argv)
 	ok &= expect(!braceProblem && taskMarker, "a brace in a string should not be a problem, and a TODO comment should be a task");
 	ok &= expect(contains(index, QStringLiteral("FireImp")), "an extensionless DECORATE lump should be indexed");
 	ok &= expect(QFile::remove(strings) && QFile::remove(decorate), "remove check fixtures");
+	// Incremental refresh: saved files unchanged since the last scan (same size
+	// and time) are reused unread; a changed or touched file is read again, a
+	// deleted one drops out, a new one joins, and an open buffer still wins.
+	{
+		const QString tree = temp.filePath(QStringLiteral("incremental"));
+		const QString alpha = QDir(tree).filePath(QStringLiteral("alpha.qc"));
+		const QString beta = QDir(tree).filePath(QStringLiteral("progs/beta.qc"));
+		const auto age = [](const QString& path, int seconds) {
+			QFile file(path);
+			return file.open(QIODevice::ReadWrite) && file.setFileTime(QDateTime::currentDateTimeUtc().addSecs(-seconds), QFileDevice::FileModificationTime);
+		};
+		ok &= expect(write(alpha, "void() alpha = {\n};\n") && write(beta, "void() beta = {\n};\n// TODO beta\n") && age(alpha, 60) && age(beta, 60), "write incremental fixtures");
+		CodeWorkspaceIndexRequest scan;
+		scan.rootPath = tree;
+		const CodeWorkspaceIndex first = indexCodeWorkspace(scan);
+		ok &= expect(first.complete && first.filesReused == 0 && first.bytesReadFromDisk == first.bytesRead && first.bytesRead > 0 && first.cache.files.size() == 2,
+			"a first scan reads every file and keeps their results");
+		scan.previous = first.cache;
+		const CodeWorkspaceIndex unchanged = indexCodeWorkspace(scan);
+		ok &= expect(unchanged.complete && unchanged.bytesReadFromDisk == 0 && unchanged.filesReused == 2 && unchanged.bytesRead == first.bytesRead
+				&& sameCodeSymbols(unchanged.symbols, first.symbols) && unchanged.diagnostics.size() == first.diagnostics.size() && unchanged.files.size() == 2,
+			"a second scan of an unchanged tree reads nothing from disk and gives the same symbols");
+		ok &= expect(write(beta, "void() gamma = {\n};\n") && age(beta, 30), "change one incremental fixture");
+		scan.previous = unchanged.cache;
+		const CodeWorkspaceIndex changed = indexCodeWorkspace(scan);
+		ok &= expect(changed.filesReused == 1 && changed.bytesReadFromDisk == QFileInfo(beta).size() && contains(changed, QStringLiteral("gamma"))
+				&& !contains(changed, QStringLiteral("beta")) && contains(changed, QStringLiteral("alpha")),
+			"a changed file is read again and the unchanged one is not");
+		ok &= expect(age(alpha, 20), "touch an incremental fixture");
+		scan.previous = changed.cache;
+		const CodeWorkspaceIndex touched = indexCodeWorkspace(scan);
+		ok &= expect(touched.filesReused == 1 && touched.bytesReadFromDisk == QFileInfo(alpha).size() && contains(touched, QStringLiteral("alpha")),
+			"a touched file of the same size is read again");
+		ok &= expect(QFile::remove(alpha), "delete an incremental fixture");
+		scan.previous = touched.cache;
+		const CodeWorkspaceIndex deleted = indexCodeWorkspace(scan);
+		ok &= expect(deleted.complete && !contains(deleted, QStringLiteral("alpha")) && deleted.files.size() == 1 && deleted.cache.files.size() == 1 && deleted.bytesReadFromDisk == 0,
+			"a deleted file drops out of the index");
+		const QString fresh = QDir(tree).filePath(QStringLiteral("fresh.qc"));
+		ok &= expect(write(fresh, "void() delta = {\n};\n"), "add an incremental fixture");
+		scan.previous = deleted.cache;
+		const CodeWorkspaceIndex added = indexCodeWorkspace(scan);
+		ok &= expect(contains(added, QStringLiteral("delta")) && contains(added, QStringLiteral("gamma")) && added.filesReused == 1 && added.cache.files.size() == 1,
+			"a new file is read, and one changed just now is not kept for reuse");
+		scan.previous = added.cache;
+		scan.buffers = {{beta, QStringLiteral("void() live_gamma = {\n};\n"), {}}};
+		const CodeWorkspaceIndex buffered = indexCodeWorkspace(scan);
+		ok &= expect(contains(buffered, QStringLiteral("live_gamma")) && !contains(buffered, QStringLiteral("gamma")), "an open buffer still takes precedence over a reused file");
+		scan.buffers.clear();
+		scan.symbolQuery = QStringLiteral("gam");
+		const CodeWorkspaceIndex queried = indexCodeWorkspace(scan);
+		ok &= expect(queried.filesReused == 0 && contains(queried, QStringLiteral("gamma")) && !contains(queried, QStringLiteral("delta")),
+			"results read with another symbol query are not reused");
+	}
 	const QString secondRoot = temp.filePath(QStringLiteral("second"));
 	ok &= expect(write(QDir(secondRoot).filePath(QStringLiteral("fresh.qc")), "void() fresh_project = {\n};\n"), "write second project");
 	CodeIndexWorker worker;

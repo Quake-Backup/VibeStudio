@@ -974,9 +974,10 @@ The SlopStudio CLI is a first-class interface, not a debugging afterthought.
 Every workflow that can reasonably run headless should have a stable command
 surface using the same core services as the GUI.
 
-`code text-info <file>` reports encoding (`UTF-8`, `UTF-16 LE`/`BE` or the
-editable 8-bit `ISO-8859-1`), `encodingSource` (`detected` or `forced`), the
-8-bit `highBytes` count, BOM, end-of-file marker, line-ending counts,
+`code text-info <file>` reports encoding (`UTF-8`, `UTF-16 LE`/`BE`, the
+editable 8-bit `ISO-8859-1`, or `CP437` when `--encoding cp437` names it),
+`encodingSource` (`detected` or `forced`), the 8-bit `highBytes` count, BOM,
+end-of-file marker, line-ending counts,
 editability, and SHA-256. `code text-save <file> --input <edited-file>` previews
 a save using the target's format; the input is read in the target's encoding by
 default. Writing requires `--write --expected-sha256 <source-hash>`; `--dry-run`
@@ -986,14 +987,18 @@ the Code editor's bounded text-document service. See [Code Editor](CODE_EDITOR.m
 
 Encoding options for the code text commands:
 
-- `--encoding auto|utf-8|latin-1` (`text-info`, `text-save`, `text-save-as`,
-  `text-create`): how the file is read; `auto`, the default, detects it.
-- `--input-encoding source|auto|utf-8|latin-1` (`text-save`, `text-save-as`,
-  `text-create`): how `--input` is read; `source`, the default, uses the
-  target's encoding (UTF-16 input is recognised by its BOM).
-- `--output-encoding source|utf-8|latin-1` (`text-save-as`, `text-recover`,
-  `text-create`): the copy's encoding; `source`, the default, keeps the
-  source's. Line endings are kept.
+- `--encoding auto|utf-8|latin-1|cp437` (`text-info`, `text-save`,
+  `text-save-as`, `text-create`): how the file is read; `auto`, the default,
+  detects it. DOS code page 437 (`cp437`, also `ibm437` or `437`) is never
+  detected, since every byte sequence is valid in it, so a DEHACKED patch or
+  DOS readme is read as CP437 only by name.
+- `--input-encoding source|auto|utf-8|latin-1|cp437` (`text-save`,
+  `text-save-as`, `text-create`): how `--input` is read; `source`, the
+  default, uses the target's encoding (UTF-16 input is recognised by its BOM).
+- `--output-encoding source|utf-8|latin-1|cp437` (`text-save-as`,
+  `text-recover`, `text-create`): the copy's encoding; `source`, the default,
+  keeps the source's. Line endings are kept. A character the 8-bit or CP437
+  output cannot store fails with its line and column (exit 4).
 
 `code text-create <file>` previews an empty UTF-8 file or imports `--input`.
 `code text-save-as <source> --output <file>` previews a format-preserving copy,
@@ -3104,9 +3109,19 @@ package, and level CLI example and the editable JSON schema.
   `--name`, `--description`, `--from <pipeline>`, ordered `--stage ID=PROFILE`
   (replaces the stages), `--stage-args ID=ARGUMENTS`, `--disable-stage ID`,
   `--enable-stage ID`, `--map-input ID` and `--variable NAME=VALUE`, with
-  `--dry-run`. Exit codes: 2 usage, 3 no project manifest or no `--from`
-  pipeline, 4 a pipeline with problems (built-in id, unknown compiler or
-  variable, another game's compiler, unclosed quote, name or id used twice).
+  `--dry-run`. A stage of profile `custom-program` runs a program of the user's
+  own (make, cmake --build, a game.bat, acc): `--stage-program ID=PROGRAM`,
+  `--stage-dir ID=FOLDER` (from the project) and the repeatable
+  `--stage-output ID=PATH` and `--stage-pattern ID=REGEX` (named groups `file`,
+  `line`, `column`, `level`, `message`); the first `--stage-output` or
+  `--stage-pattern` for a stage replaces its list and an empty value clears it.
+  `build plan` and `build run` need no `--input` when every stage that would
+  run is a custom program, and its program asks for trust (exit 4 without
+  `--trust-programs`) before its first run. Exit codes: 2 usage, 3 no project
+  manifest or no `--from` pipeline, 4 a pipeline with problems (built-in id,
+  unknown compiler or variable, another game's compiler, unclosed quote, name or
+  id used twice, a custom program with no program or a pattern that is not a
+  regular expression, a custom-program option on a compiler stage).
 - [x] `build pipeline-remove <id> --workspace-root <project>` removes one, with
   `--dry-run`; a built-in or missing pipeline exits with code 3.
 - [x] `build deploy-plan <directory>` verifies a prepared build and reviews its
@@ -3454,6 +3469,15 @@ platform, only Vulkan can draw.
   `problemCount`, `filesChecked`, `skipped` and `complete`. Exit 0 means no
   problems, 4 a problem or an incomplete listing, 1 an unreadable path and 2
   invalid arguments.
+- [x] `code editorconfig <file>` prints the `.editorconfig` properties that
+  apply to a file, as the Code page uses them (`core/editor_config`, following
+  the EditorConfig specification): each with the file, line and section that
+  set it, what they mean, and the `.editorconfig` files read up to the root
+  one. The file need not exist; its folder must. JSON reports
+  `editorconfig.properties`, `resolved` (`indentStyle`, `indentSize`,
+  `tabWidth`, `endOfLine`, `charset`, `trimTrailingWhitespace`,
+  `insertFinalNewline`), `files`, `sources` and `warnings`. Exit 0 means
+  resolved, 1 a missing folder and 2 no file (or a folder) named.
   The bounded scanner accepts strict UTF-8 and BOM-marked UTF-16, prunes generated
   subtrees, skips links, and reports partial scans. `--max-files` accepts 1–20,000
   (default 4,096). JSON adds `complete`, `cancelled`, `filesSkipped`, `entriesVisited`
@@ -3693,7 +3717,22 @@ format or engine support. See [Editor Profiles](EDITOR_PROFILES.md).
   the file on the Code page at that line and column (`splitTextLocation` in
   `src/app/studio_actions.h`, shared with **Go to File**). A path that exists
   as given is never split, so a file whose name ends in `:12` still opens.
-  Forwarding to a studio that is already running is not done yet.
+- [x] `--open` forwards to a studio that is already running with the same
+  settings store (`src/app/single_instance.*`, used by `main()`): the places
+  are resolved against the second process's working folder, sent over a
+  QLocalServer/QLocalSocket named from the user and the settings path (a
+  named pipe on Windows, a socket file readable by the user alone elsewhere),
+  opened through `openPathFromCommandLineAt`, and the studio is raised; the
+  second process exits 0 at once. The exchange is request, `ready`, `go`,
+  `opened`, served on the GUI thread, so a studio busy or hung for more than
+  3 seconds is reported unresponsive and a new studio starts, while the
+  request it never confirmed is dropped. A crashed studio's leftover socket
+  file is removed when nothing answers on it; a name another studio still
+  answers on is never taken. `--new-window` opts out. `--cli`, `--self-test`,
+  `--ui-snapshot` and headless (offscreen or minimal platform) runs neither
+  forward nor listen. `single-instance-smoke` covers parsing, names,
+  delivery, a kept name, a crashed studio, hung and busy studios, a client
+  that hangs up before `go`, and refused requests.
 
 ### Exit Codes
 
@@ -3768,6 +3807,7 @@ slopstudio --cli model inspect './id1/pak0.pak' progs/player.mdl --json
 slopstudio --cli shader inspect './scripts/common.shader' --package './baseq3' --json
 slopstudio --cli code index './mymod' --find monster --json
 slopstudio --cli code check './mymod/progs' --json
+slopstudio --cli code editorconfig './mymod/progs/client.qc' --json
 slopstudio --cli compiler plan slopmap2-bsp --input './maps/start.map' --dry-run
 slopstudio --cli ui semantics
 slopstudio --cli localization targets

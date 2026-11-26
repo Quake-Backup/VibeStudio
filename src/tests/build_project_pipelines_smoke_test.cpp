@@ -61,6 +61,33 @@ int fakeCompiler(const QStringList& arguments)
 	return !output.isEmpty() && writeFile(output, bytes) ? 0 : 1;
 }
 
+// A stand-in for a custom-program stage's program (make, cmake --build, a game.bat): writes the
+// files after --write, prints an MSVC warning on stdout, and with --fail a gcc error and a line
+// only the stage's own pattern reads on stderr, exiting 2.
+int fakeProgram(const QStringList& arguments)
+{
+	for (qsizetype index = 0; index + 1 < arguments.size(); ++index) {
+		if (arguments.at(index) == QLatin1String("--write")) {
+			writeFile(QDir::current().absoluteFilePath(arguments.at(index + 1)), QByteArrayLiteral("built game code"));
+		}
+	}
+	std::cout << "g_save.cpp(40,3): warning C4996: 'strcpy': This function may be unsafe." << std::endl;
+	if (arguments.contains(QStringLiteral("--fail"))) {
+		std::cerr << "g_main.c:12:5: error: 'level' undeclared (first use in this function)" << std::endl;
+		std::cerr << "g_cmds.c:88: syntax error; found `}' expecting `;'" << std::endl;
+		std::cerr << "make: *** [Makefile:20: game] Error 1" << std::endl;
+		return 2;
+	}
+	std::cout << "fake program done in " << qPrintable(QDir::currentPath()) << std::endl;
+	return 0;
+}
+
+// A pattern for the lcc-style line, which carries no level word.
+QString lccPattern()
+{
+	return QStringLiteral(R"re(^(?<file>[^:\s]+\.c):(?<line>\d+): (?<message>syntax error.*)$)re");
+}
+
 QByteArray mapText()
 {
 	return QByteArrayLiteral("{\n\"classname\" \"worldspawn\"\n{\n( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) base/floor 0 0 0 1 1\n"
@@ -191,6 +218,59 @@ void pipelineTests(const QString& folder)
 	expect(buildPipelineForId(QStringLiteral("fast-light"), usable, &found) && found.projectDefined && buildPipelineForId(QStringLiteral("quake-full"), usable, &found)
 			&& !found.projectDefined && !buildPipelineForId(QStringLiteral("fast-light")),
 		"project pipelines are found first, built-in ones still");
+
+	// A custom-program stage: any game's, with its own program, folder, outputs and patterns.
+	BuildPipelineDescriptor custom;
+	custom.id = QStringLiteral("game-code");
+	custom.displayName = QStringLiteral("Game code");
+	BuildPipelineStage make;
+	make.id = QStringLiteral("make");
+	make.profileId = customProgramCompilerProfileId();
+	make.program = QStringLiteral("make");
+	make.workingDirectory = QStringLiteral("${PROJECT_DIR}/src");
+	make.argumentLine = QStringLiteral("-j${CPU_COUNT}");
+	make.outputs = {QStringLiteral("../baseq2/game.dll")};
+	make.diagnosticPatterns = {lccPattern()};
+	custom.stages = {make};
+	normalizeProjectBuildPipeline(&custom);
+	expect(projectBuildPipelineProblems(custom, {custom}).isEmpty() && custom.engineFamily.isEmpty() && custom.stages[0].displayName == QStringLiteral("Custom program")
+			&& projectBuildPipelineStageId(customProgramCompilerProfileId(), custom) == QStringLiteral("program") && !buildPipelineNeedsInput(custom),
+		"a pipeline of a custom program alone needs no input", projectBuildPipelineProblems(custom, {custom}).join('\n'));
+	BuildPipelineDescriptor mixed = custom;
+	BuildPipelineStage bspStage;
+	bspStage.id = QStringLiteral("bsp");
+	bspStage.profileId = QStringLiteral("slopmap2-bsp");
+	BuildPipelineStage lightStage = bspStage;
+	lightStage.id = QStringLiteral("light");
+	lightStage.profileId = QStringLiteral("slopmap2-light");
+	mixed.stages << bspStage << lightStage;
+	normalizeProjectBuildPipeline(&mixed);
+	expect(projectBuildPipelineProblems(mixed, {mixed}).isEmpty() && mixed.engineFamily == QStringLiteral("idTech2") && mixed.inputExtensions == QStringList {QStringLiteral("map")}
+			&& buildPipelineNeedsInput(mixed) && !buildPipelineNeedsInput(mixed, {QStringLiteral("bsp"), QStringLiteral("light")}),
+		"the first compiler after a custom program names the game, and a compiler needs the input", projectBuildPipelineProblems(mixed, {mixed}).join('\n'));
+	broken = custom;
+	broken.stages[0].program.clear();
+	expect(problemOf(broken).contains(QStringLiteral("program")), "a custom program stage needs a program", problemOf(broken));
+	broken = custom;
+	broken.stages[0].diagnosticPatterns = {QStringLiteral("(unclosed")};
+	expect(problemOf(broken).contains(QStringLiteral("regular expression")), "a pattern that is not a regular expression is named", problemOf(broken));
+	broken = custom;
+	broken.stages[0].outputs = {QStringLiteral("${NOPE}/game.dll")};
+	broken.stages[0].workingDirectory = QStringLiteral("${NOWHERE}");
+	expect(problemOf(broken).contains(QStringLiteral("${NOPE}")) && problemOf(broken).contains(QStringLiteral("${NOWHERE}")), "unknown variables in an output and the folder",
+		problemOf(broken));
+	BuildPipelineDescriptor customLoaded;
+	expect(projectBuildPipelineFromJson(projectBuildPipelineJson(custom), &customLoaded) && customLoaded.stages.size() == 1
+			&& customLoaded.stages[0].program == make.program && customLoaded.stages[0].workingDirectory == make.workingDirectory
+			&& customLoaded.stages[0].outputs == make.outputs && customLoaded.stages[0].diagnosticPatterns == make.diagnosticPatterns,
+		"a custom program's fields survive the manifest");
+	const QJsonObject compilerStageJson = projectBuildPipelineJson(pipeline).value(QStringLiteral("stages")).toArray().at(0).toObject();
+	const QJsonObject customStageJson = buildPipelineDescriptorJson(custom).value(QStringLiteral("stages")).toArray().at(0).toObject();
+	expect(!compilerStageJson.contains(QStringLiteral("program")) && customStageJson.value(QStringLiteral("program")).toString() == QStringLiteral("make")
+			&& jsonStrings(customStageJson.value(QStringLiteral("outputs"))) == make.outputs,
+		"only a custom program's stage carries a program, and build list shows it");
+	const BuildPipelineDescriptor copied = projectBuildPipelineFrom(custom, QStringLiteral("Game code copy"), {custom});
+	expect(copied.stages.value(0).program == make.program && copied.stages.value(0).diagnosticPatterns == make.diagnosticPatterns, "a copy keeps the program");
 }
 
 void planTests(const QString& folder)
@@ -245,6 +325,96 @@ void planTests(const QString& folder)
 	const BuildPipelineResult run = runBuildPipeline(request);
 	expect(run.succeeded() && run.completedStageCount == 1 && QFileInfo::exists(QDir(project).filePath(QStringLiteral("maps/start.bsp"))), "the project pipeline runs",
 		buildPipelineResultText(run));
+
+	// A custom program: no input, the project's folders, its outputs checked and registered, its
+	// problems read with the gcc and MSVC rules and its own pattern, kept for a rerun.
+	const QString self = QCoreApplication::applicationFilePath();
+	const QString source = QDir::cleanPath(QDir(project).filePath(QStringLiteral("src")));
+	QDir().mkpath(source);
+	BuildPipelineDescriptor game;
+	game.id = QStringLiteral("game");
+	game.displayName = QStringLiteral("Game");
+	BuildPipelineStage make;
+	make.id = QStringLiteral("make");
+	make.profileId = customProgramCompilerProfileId();
+	make.program = self;
+	make.workingDirectory = QStringLiteral("src");
+	make.argumentLine = QStringLiteral("--fake-program --write ${PROJECT_DIR}/out/game.dll --write game.pdb");
+	make.outputs = {QStringLiteral("${PROJECT_DIR}/out/game.dll"), QStringLiteral("game.pdb")};
+	make.diagnosticPatterns = {lccPattern()};
+	game.stages = {make};
+	normalizeProjectBuildPipeline(&game);
+	BuildPipelineRequest gameRequest;
+	gameRequest.pipelineId = QStringLiteral("game");
+	gameRequest.projectPipelines = {game};
+	gameRequest.workspaceRootPath = project;
+	gameRequest.manifestDirectory = QDir(project).filePath(QStringLiteral("runs"));
+	gameRequest.registerOutputs = true;
+	gameRequest.stageTimeoutMs = 60000;
+	const QString dll = QDir::cleanPath(QDir(project).filePath(QStringLiteral("out/game.dll")));
+	const QString pdb = QDir(source).filePath(QStringLiteral("game.pdb"));
+	const BuildPipelineResult gamePlan = planBuildPipeline(gameRequest);
+	const CompilerCommandPlan makePlan = gamePlan.stages.value(0).plan;
+	expect(gamePlan.errors.isEmpty() && makePlan.isRunnable() && QFileInfo(makePlan.program) == QFileInfo(self) && makePlan.workingDirectory == source
+			&& makePlan.arguments.contains(QStringLiteral("--fake-program")) && makePlan.arguments.contains(dll) && makePlan.expectedOutputPath == dll
+			&& makePlan.additionalExpectedOutputPaths == QStringList {pdb} && gamePlan.finalOutputPath == dll,
+		"a custom program plans with no input, in its folder, with its outputs", buildPipelineResultText(gamePlan));
+	const BuildProgramReview gameReview = reviewBuildPrograms(buildPipelineProgramUses(gamePlan), project, knownCompilerPrograms(userCompilerRegistryOptions({})), {});
+	expect(gameReview.trust == QVector<BuildProgramTrust> {BuildProgramTrust::Untrusted} && buildProgramReviewText(gameReview).contains(QStringLiteral("--fake-program")),
+		"a custom program asks before its first run, showing its command line", buildProgramReviewText(gameReview));
+
+	const BuildPipelineResult made = runBuildPipeline(gameRequest);
+	const BuildPipelineStageResult madeStage = made.stages.value(0);
+	const CompilerDiagnostic msvc = madeStage.run.diagnostics.value(0);
+	expect(made.succeeded() && madeStage.run.exitCode == 0 && QFileInfo::exists(dll) && QFileInfo::exists(pdb) && made.registeredOutputPaths.contains(dll)
+			&& made.registeredOutputPaths.contains(pdb) && made.finalOutputPath == dll && QFileInfo::exists(madeStage.manifestPath),
+		"a custom program runs in its folder, and the files it writes are checked and registered", buildPipelineResultText(made));
+	expect(madeStage.run.diagnostics.size() == 1 && msvc.filePath == QStringLiteral("g_save.cpp") && msvc.line == 40 && msvc.column == 3
+			&& msvc.level == QStringLiteral("warning") && made.state == OperationState::Warning
+			&& buildStageDiagnosticPath(madeStage, msvc) == QDir(source).filePath(QStringLiteral("g_save.cpp")),
+		"an MSVC warning gives its file, from the program's folder, line and column", buildPipelineResultText(made));
+
+	gameRequest.projectPipelines[0].stages[0].argumentLine = QStringLiteral("--fake-program --fail");
+	QFile::remove(dll);
+	QFile::remove(pdb);
+	const BuildPipelineResult failed = runBuildPipeline(gameRequest);
+	const BuildPipelineStageResult failedStage = failed.stages.value(0);
+	CompilerDiagnostic gcc;
+	CompilerDiagnostic lcc;
+	for (const CompilerDiagnostic& diagnostic : failedStage.run.diagnostics) {
+		gcc = diagnostic.filePath == QStringLiteral("g_main.c") ? diagnostic : gcc;
+		lcc = diagnostic.filePath == QStringLiteral("g_cmds.c") ? diagnostic : lcc;
+	}
+	expect(!failed.succeeded() && failed.failedStageCount == 1 && failedStage.run.exitCode == 2 && failedStage.run.diagnostics.size() == 3,
+		"a custom program that exits non-zero fails its stage; make's own Error line is not a problem", buildPipelineResultText(failed));
+	expect(gcc.line == 12 && gcc.column == 5 && gcc.level == QStringLiteral("error") && gcc.channel == QStringLiteral("stderr"), "a gcc error gives its file, line and column");
+	expect(lcc.line == 88 && lcc.level == QStringLiteral("error") && lcc.message.startsWith(QStringLiteral("syntax error; found")),
+		"the stage's own pattern reads a line with no level word", lcc.message);
+	CompilerCommandManifest savedRun;
+	expect(loadCompilerCommandManifest(failedStage.manifestPath, &savedRun) && savedRun.diagnosticPatterns == QStringList {lccPattern()}
+			&& savedRun.profileId == customProgramCompilerProfileId() && savedRun.exitCode == 2,
+		"the stage's manifest keeps its patterns", failedStage.manifestPath);
+	CompilerManifestRerunRequest rerun;
+	rerun.registerOutputs = false;
+	rerun.timeoutMs = 60000;
+	const CompilerRunResult replayed = rerunCompilerCommandManifest(savedRun, rerun);
+	bool replayedLcc = false;
+	for (const CompilerDiagnostic& diagnostic : replayed.diagnostics) {
+		replayedLcc = replayedLcc || (diagnostic.filePath == QStringLiteral("g_cmds.c") && diagnostic.line == 88);
+	}
+	expect(replayed.exitCode == 2 && replayedLcc, "a rerun of the saved stage reads its output with the stage's own pattern", compilerRunResultText(replayed));
+
+	gameRequest.projectPipelines[0].stages[0].argumentLine = QStringLiteral("--fake-program");
+	const BuildPipelineResult unwritten = runBuildPipeline(gameRequest);
+	expect(!unwritten.succeeded() && unwritten.errors.join(' ').contains(QStringLiteral("game.dll")), "a declared output the program did not write fails the stage",
+		buildPipelineResultText(unwritten));
+
+	BuildPipelineDescriptor emptyProgram = game;
+	emptyProgram.stages[0].program = QStringLiteral("${GAME_DIR}/tools/acc");
+	gameRequest.projectPipelines = {emptyProgram};
+	const BuildPipelineResult noProgram = runBuildPipeline(gameRequest);
+	expect(noProgram.state == OperationState::Failed && !noProgram.stages.value(0).run.started && noProgram.errors.join(' ').contains(QStringLiteral("${GAME_DIR}")),
+		"a program that uses an empty variable runs nothing", buildPipelineResultText(noProgram));
 }
 
 void trustTests(const QString& folder)
@@ -442,6 +612,39 @@ void cliTests(const QString& executable, const QString& folder)
 	run({"build", "pipeline-remove", "fast", "--workspace-root", project, "--name", "x"}, 2);
 	expect(loadProjectManifest(project, &reread) && projectBuildPipelines(reread).size() == 1, "one pipeline left");
 	run({"build", "plan", "mine", "--workspace-root", project, "--input", map}, 3);
+
+	// A custom program through the CLI: pipeline-set's stage options, plan and run with no --input,
+	// and the trust question before its first run. Its own project, so no earlier trust applies.
+	const QString self = QCoreApplication::applicationFilePath();
+	const QString gameProject = QDir(folder).filePath(QStringLiteral("cli-game"));
+	QDir().mkpath(QDir(gameProject).filePath(QStringLiteral("src")));
+	expect(saveProjectManifest(defaultProjectManifest(gameProject, QStringLiteral("CLI game code"))), "CLI game project");
+	result = run({"build", "pipeline-set", "game", "--workspace-root", gameProject, "--name", "Game code", "--stage", "make=custom-program", "--stage-program",
+		QStringLiteral("make=") + self, "--stage-dir", "make=src", "--stage-args", "make=--fake-program --write out/game.dll", "--stage-output", "make=out/game.dll",
+		"--stage-output", "make=out/game.pdb", "--stage-pattern", QStringLiteral("make=") + lccPattern()});
+	QJsonObject storedStage = result["stored"].toObject()["stages"].toArray().at(0).toObject();
+	expect(result["saved"].toBool() && storedStage["program"].toString() == self && storedStage["workingDirectory"].toString() == QStringLiteral("src")
+			&& jsonStrings(storedStage["outputs"]) == QStringList({QStringLiteral("out/game.dll"), QStringLiteral("out/game.pdb")})
+			&& jsonStrings(storedStage["diagnosticPatterns"]) == QStringList {lccPattern()},
+		"pipeline-set keeps a custom program's program, folder, outputs and patterns", QString::fromUtf8(QJsonDocument(result).toJson()));
+	result = run({"build", "pipeline-set", "game", "--workspace-root", gameProject, "--stage-output", "make=out/game.dll", "--stage-pattern", "make="});
+	storedStage = result["stored"].toObject()["stages"].toArray().at(0).toObject();
+	expect(jsonStrings(storedStage["outputs"]) == QStringList {QStringLiteral("out/game.dll")} && !storedStage.contains(QStringLiteral("diagnosticPatterns")),
+		"the first --stage-output replaces the list, and an empty --stage-pattern clears it", QString::fromUtf8(QJsonDocument(storedStage).toJson()));
+	run({"build", "pipeline-set", "other", "--workspace-root", gameProject, "--name", "Other", "--from", "quake-bsp-only", "--stage-program", "qbsp=make"}, 4);
+	run({"build", "pipeline-set", "game", "--workspace-root", gameProject, "--stage-dir", "make"}, 2);
+	result = run({"build", "plan", "game", "--workspace-root", gameProject});
+	const QJsonObject gameStage = result["pipeline"].toObject()["stages"].toArray().at(0).toObject();
+	expect(result["ok"].toBool() && QFileInfo(gameStage["program"].toString()) == QFileInfo(self) && result["programTrust"].toObject()["needsConfirmation"].toBool(),
+		"build plan needs no --input when every stage is a custom program, and says it needs trusting", QString::fromUtf8(QJsonDocument(result).toJson()));
+	run({"build", "plan", "quake-full", "--workspace-root", gameProject}, 2);
+	const QString built = QDir(gameProject).filePath(QStringLiteral("src/out/game.dll"));
+	result = run({"build", "run", "game", "--workspace-root", gameProject}, 4);
+	expect(result["message"].toString().contains(QStringLiteral("--fake-program")) && !QFileInfo::exists(built), "an untrusted custom program is refused with its command line",
+		result["message"].toString());
+	result = run({"build", "run", "game", "--workspace-root", gameProject, "--trust-programs"});
+	expect(result["pipeline"].toObject()["succeeded"].toBool() && QFileInfo::exists(built), "trusted, the custom program runs and writes its output",
+		QString::fromUtf8(QJsonDocument(result).toJson()));
 }
 
 } // namespace
@@ -451,6 +654,9 @@ int main(int argc, char** argv)
 	QCoreApplication app(argc, argv);
 	if (app.arguments().contains(QStringLiteral("--fake-compiler"))) {
 		return fakeCompiler(app.arguments());
+	}
+	if (app.arguments().contains(QStringLiteral("--fake-program"))) {
+		return fakeProgram(app.arguments());
 	}
 	QTemporaryDir temp;
 	if (!expect(temp.isValid(), "temporary folder")) {

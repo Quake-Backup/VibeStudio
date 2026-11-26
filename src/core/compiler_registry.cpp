@@ -5,6 +5,7 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QHash>
 #include <QProcess>
@@ -73,6 +74,25 @@ QString findExecutableOverride(const CompilerToolDescriptor& descriptor, const Q
 	return {};
 }
 
+// The names a QuakeC compiler may also have on Windows: a batch file wrapping it, such as a
+// fteqcc.cmd that runs a Linux FTEQCC through WSL (verified 2026-11-26). The real program
+// comes first; a wrapper is looked for only when there is none.
+QStringList scriptWrapperNames(const CompilerToolDescriptor& descriptor)
+{
+	QStringList names;
+#if defined(Q_OS_WIN)
+	if (descriptor.integrationId == QLatin1String("quakec")) {
+		for (const QString& executable : descriptor.executableNames) {
+			const QString base = QFileInfo(executable).completeBaseName();
+			names << QStringLiteral("%1.cmd").arg(base) << QStringLiteral("%1.bat").arg(base);
+		}
+	}
+#else
+	Q_UNUSED(descriptor);
+#endif
+	return names;
+}
+
 QString findExecutableCandidate(const CompilerToolDescriptor& descriptor, const QString& rootPath, const QStringList& extraSearchPaths)
 {
 	for (const QString& relativePath : descriptor.candidateRelativePaths) {
@@ -82,24 +102,42 @@ QString findExecutableCandidate(const CompilerToolDescriptor& descriptor, const 
 		}
 	}
 
-	for (const QString& searchPath : extraSearchPaths) {
-		for (const QString& executable : descriptor.executableNames) {
-			const QString candidate = QDir(searchPath).absoluteFilePath(executable);
-			if (QFileInfo(candidate).isFile()) {
-				return QDir::cleanPath(candidate);
+	const QStringList wrappers = scriptWrapperNames(descriptor);
+	for (const QStringList& names : {descriptor.executableNames, wrappers}) {
+		for (const QString& searchPath : extraSearchPaths) {
+			for (const QString& executable : names) {
+				const QString candidate = QDir(searchPath).absoluteFilePath(executable);
+				if (QFileInfo(candidate).isFile()) {
+					return QDir::cleanPath(candidate);
+				}
 			}
 		}
-	}
 
-	for (const QString& executable : descriptor.executableNames) {
-		const QString found = QStandardPaths::findExecutable(executable);
-		if (!found.isEmpty()) {
-			return QDir::cleanPath(found);
+		for (const QString& executable : names) {
+			const QString found = QStandardPaths::findExecutable(executable);
+			if (!found.isEmpty()) {
+				return QDir::cleanPath(found);
+			}
 		}
 	}
 
 	return {};
 }
+
+// A wrapper script rather than a program: a Windows batch file, or a file that starts with "#!".
+// It may start an interpreter or a virtual machine first (WSL took 6.6 s from cold on
+// 2026-11-26), so its probe is given longer to answer.
+bool isScriptWrapper(const QString& path)
+{
+	const QString suffix = QFileInfo(path).suffix().toLower();
+	if (suffix == QLatin1String("cmd") || suffix == QLatin1String("bat")) {
+		return true;
+	}
+	QFile file(path);
+	return file.open(QIODevice::ReadOnly) && file.read(2) == QByteArrayLiteral("#!");
+}
+
+constexpr int kScriptWrapperProbeTimeoutMs = 10000;
 
 QString quoteCommandPart(const QString& part)
 {
@@ -267,7 +305,8 @@ void probeCompilerVersion(CompilerToolDiscovery* discovery, int startTimeoutMs, 
 		discovery->warnings << QCoreApplication::translate("SlopStudioCompilerRegistry", "Version probe could not start.");
 		return;
 	}
-	if (!process.waitForFinished(std::max(250, finishTimeoutMs))) {
+	const int finishWindowMs = isScriptWrapper(discovery->executablePath) ? std::max(finishTimeoutMs, kScriptWrapperProbeTimeoutMs) : finishTimeoutMs;
+	if (!process.waitForFinished(std::max(250, finishWindowMs))) {
 		process.kill();
 		process.waitForFinished(500);
 		discovery->versionProbeOutcome = CompilerVersionProbeOutcome::Failed;
@@ -402,7 +441,8 @@ QVector<CompilerToolDescriptor> compilerToolDescriptors()
 		// QuakeC compilers the user installs: no bundled source and no build paths, only PATH, the
 		// configured search paths and a chosen program (`compiler set-path`, the Toolchain tab).
 		// FTEQCC prints its version for --version and exits before compiling
-		// (engine/qclib/qccmain.c, QCC_PR_CommandLinePrecompilerOptions). FrikQCC's switches are not
+		// (engine/qclib/qccmain.c, QCC_PR_CommandLinePrecompilerOptions); a Linux build of
+		// 2026-10-05 run through WSL answered "FTEQCC: Oct  5 2026" (2026-11-26). FrikQCC's switches are not
 		// confirmed, and it can wait for a key press, so it is never launched by a probe.
 		tool(QStringLiteral("fteqcc"), QStringLiteral("quakec"), QCoreApplication::translate("SlopStudioCompilerRegistry", "FTEQCC"), QStringLiteral("idTech2"), QCoreApplication::translate("SlopStudioCompilerRegistry", "QuakeC compiler (user-installed)"), QString(), {QStringLiteral("fteqcc64"), QStringLiteral("fteqcc")}, {}, {QStringLiteral("--version")}, {QStringLiteral("quakec"), QStringLiteral("progs-src"), QStringLiteral("user-installed")}),
 		tool(QStringLiteral("gmqcc"), QStringLiteral("quakec"), QCoreApplication::translate("SlopStudioCompilerRegistry", "GMQCC"), QStringLiteral("idTech2"), QCoreApplication::translate("SlopStudioCompilerRegistry", "QuakeC compiler (user-installed)"), QString(), {QStringLiteral("gmqcc")}, {}, {QStringLiteral("--version")}, {QStringLiteral("quakec"), QStringLiteral("progs-src"), QStringLiteral("user-installed")}),

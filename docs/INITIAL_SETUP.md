@@ -760,8 +760,11 @@ and recovery. Regex transforms and stacked snippet sessions remain unsupported.
 Code's optional **Language Server** panel can connect a user-installed local
 stdio tool for formatting, reviewed symbol rename and code actions, Quick Info, semantic completion,
 definitions, references and diagnostics. Its executable, literal
-arguments, language and extensions are remembered, but every connection needs
-an explicit **Connect**. Project changes disconnect. Matching named buffers,
+arguments, language and extensions are remembered per project, as one profile
+per language family, but every connection needs an explicit **Connect** unless
+the user ticks **Connect automatically for this project**, which approves that
+program's path and SHA-256 and refuses a changed or moved one. Project changes
+disconnect. Matching named buffers,
 including unsaved text, are shared with the selected executable; choose a trusted
 tool. No server is installed or started by first-run setup. See
 [Local Language Services](LANGUAGE_SERVICES.md).

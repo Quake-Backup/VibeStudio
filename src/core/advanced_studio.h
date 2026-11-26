@@ -185,10 +185,46 @@ struct CodeSourceBuffer {
 	QString error;
 };
 
+// What one saved file gave a scan, kept so the next scan of the same root can
+// reuse it without reading the file again while its size and modification
+// time are unchanged. Files read from an editor snapshot, files that could not
+// be read and files cut short by a limit are not kept.
+struct CodeIndexedFile {
+	QString filePath;
+	// On disk when it was read: bytes, and milliseconds since the epoch (UTC).
+	qint64 size = -1;
+	qint64 modifiedMs = 0;
+	CodeSourceFile file;
+	// The file's symbols (the scan's own query applied) and every finding,
+	// before the scan's overall limits.
+	QVector<CodeSymbol> symbols;
+	QVector<CodeDiagnostic> diagnostics;
+	// Its symbols were cut short (a line past the scanner's length limit, or
+	// more than the scan's symbol limit): the index is partial.
+	bool partial = false;
+};
+
+// The per-file results of one scan. A later scan reuses them only for the same
+// root read with the same extensions, symbol query and file and symbol limits
+// (`settingsKey`).
+struct CodeWorkspaceIndexCache {
+	QString rootPath;
+	QString settingsKey;
+	QVector<CodeIndexedFile> files;
+};
+
 struct CodeWorkspaceIndexRequest {
 	QString rootPath;
 	QStringList extensions;
 	QString symbolQuery;
+	// The previous scan's results (CodeWorkspaceIndex::cache). A saved file
+	// whose size and modification time match its entry is not read again; a
+	// changed or new file is, a deleted one drops out, and an editor snapshot
+	// still takes precedence over both. A file modified within two seconds of
+	// the scan that read it is never kept for reuse, so an edit in the same
+	// clock tick as that read (or on a FAT drive's two-second clock) is never
+	// missed.
+	CodeWorkspaceIndexCache previous;
 	int maxFiles = 4096;
 	int maxEntries = 100000;
 	qint64 maxFileBytes = 4ll * 1024 * 1024;
@@ -211,7 +247,16 @@ struct CodeWorkspaceIndex {
 	bool cancelled = false;
 	int filesSkipped = 0;
 	int entriesVisited = 0;
+	// The source the index holds, in bytes: files read, files reused from the
+	// previous scan and editor snapshots (counted against maxTotalBytes alike,
+	// so an incremental scan indexes exactly what a full one would).
 	qint64 bytesRead = 0;
+	// Of those, what this scan actually read from disk, and how many saved
+	// files it took from the previous scan unread.
+	qint64 bytesReadFromDisk = 0;
+	int filesReused = 0;
+	// What this scan gives the next scan of the same root to reuse.
+	CodeWorkspaceIndexCache cache;
 	QVector<CodeSourceFile> files;
 	QVector<CodeSymbol> symbols;
 	QVector<LanguageServiceHook> languageHooks;
@@ -338,6 +383,16 @@ QVector<CodeSymbol> rankedCodeDefinitions(QVector<CodeSymbol> symbols, int* best
 // directives, malformed key/value pairs; comments and literals skipped), with
 // TODO, FIXME and XXX in comments added as "task" findings when asked.
 QVector<CodeDiagnostic> codeTextDiagnostics(const QString& rootPath, const QString& filePath, const QString& text, bool taskMarkers = false);
+// A build entry point's kind (CodeBuildEntryPoint::kind) in words, translated.
+QString codeBuildEntryPointLabel(const QString& kind);
+// What a place in a source file's text is, as the script tokenizer reads the
+// file's language (its path's suffix or lump name): code, a comment, or a
+// string (a quoted literal, a QuakeC vector or C character, an #include path).
+// Text of no language the scanner knows is all code. For reference lists and
+// rename, which leave comments and strings alone unless asked.
+enum class CodeTextRegion { Code, Comment, String };
+// The region of each offset into `text`, in the order the offsets are given.
+QVector<CodeTextRegion> codeTextRegions(const QString& filePath, const QString& text, const QVector<qsizetype>& offsets);
 QString codeWorkspaceIndexText(const CodeWorkspaceIndex& index);
 
 QStringList extensionTrustModelLines();

@@ -53,6 +53,8 @@ constexpr auto kSessionMapNameKey = "session/mapName";
 constexpr auto kSessionCodeFilesKey = "session/codeFiles";
 constexpr auto kSessionCurrentCodeFileKey = "session/currentCodeFile";
 constexpr auto kSessionCodeViewsKey = "session/codeViews";
+constexpr auto kSessionCurrentSecondCodeFileKey = "session/currentSecondCodeFile";
+constexpr auto kSessionActiveCodeGroupKey = "session/activeCodeGroup";
 constexpr auto kSessionOwnerKey = "session/owner";
 constexpr auto kSessionOwnerStartedKey = "session/ownerStartedMs";
 constexpr auto kRecentFilesPrefix = "recentFiles/";
@@ -1693,6 +1695,68 @@ void StudioSettings::setLanguageServerPreferences(const QJsonObject& preferences
 	writeValue(QStringLiteral("code/languageServer"), QJsonDocument(preferences).toJson(QJsonDocument::Compact));
 }
 
+namespace {
+
+// A project's key in code/languageServerProjects: its normalized root, in one
+// case on Windows, where paths ignore it.
+QString languageServerProjectKey(const QString& projectPath)
+{
+	const QString path = normalizedProjectPath(projectPath);
+#ifdef Q_OS_WIN
+	return path.toCaseFolded();
+#else
+	return path;
+#endif
+}
+
+} // namespace
+
+QJsonObject StudioSettings::projectLanguageServers(const QString& projectPath) const
+{
+	const QString key = languageServerProjectKey(projectPath);
+	if (key.isEmpty()) {
+		return {};
+	}
+	QJsonObject servers = QJsonDocument::fromJson(m_settings->value(QStringLiteral("code/languageServerProjects")).toByteArray()).object().value(key).toObject();
+	servers.remove(QStringLiteral("written"));
+	return servers;
+}
+
+void StudioSettings::setProjectLanguageServers(const QString& projectPath, const QJsonObject& servers)
+{
+	const QString key = languageServerProjectKey(projectPath);
+	if (key.isEmpty()) {
+		return;
+	}
+	QJsonObject projects = QJsonDocument::fromJson(m_settings->value(QStringLiteral("code/languageServerProjects")).toByteArray()).object();
+	if (servers.value(QStringLiteral("profiles")).toArray().isEmpty()) {
+		projects.remove(key);
+	} else {
+		// Written order, so the project written longest ago goes first past the bound.
+		double written = 0;
+		for (auto it = projects.constBegin(); it != projects.constEnd(); ++it) {
+			written = std::max(written, it.value().toObject().value(QStringLiteral("written")).toDouble());
+		}
+		QJsonObject stored = servers;
+		stored.insert(QStringLiteral("written"), written + 1);
+		projects.insert(key, stored);
+		while (projects.size() > 64) {
+			auto oldest = projects.begin();
+			for (auto it = projects.begin(); it != projects.end(); ++it) {
+				if (it.value().toObject().value(QStringLiteral("written")).toDouble() < oldest.value().toObject().value(QStringLiteral("written")).toDouble()) {
+					oldest = it;
+				}
+			}
+			projects.erase(oldest);
+		}
+	}
+	if (projects.isEmpty()) {
+		removeKey(QStringLiteral("code/languageServerProjects"));
+	} else {
+		writeValue(QStringLiteral("code/languageServerProjects"), QJsonDocument(projects).toJson(QJsonDocument::Compact));
+	}
+}
+
 bool StudioSettings::audioRecoveryEnabled() const
 {
 	return m_settings->value(QStringLiteral("audio/recoveryEnabled"), true).toBool();
@@ -2040,8 +2104,13 @@ StudioSession StudioSettings::lastSession() const
 		view.scroll = std::max(0, object.value(QStringLiteral("scroll")).toInt());
 		view.horizontalScroll = std::max(0, object.value(QStringLiteral("horizontalScroll")).toInt());
 		view.language = object.value(QStringLiteral("language")).toString();
+		view.encoding = object.value(QStringLiteral("encoding")).toString();
+		view.group = object.value(QStringLiteral("group")).toInt() == 1 ? 1 : 0;
 		session.codeViews.push_back(view);
 	}
+	// A split Code page: the second group's file in front, and the group in use.
+	session.currentSecondCodeFile = m_settings->value(kSessionCurrentSecondCodeFileKey).toString();
+	session.activeCodeGroup = session.codeSplit() && m_settings->value(kSessionActiveCodeGroupKey, 0).toInt() == 1 ? 1 : 0;
 	session.ownerProcessId = m_settings->value(kSessionOwnerKey, 0).toLongLong();
 	session.ownerProcessStartedMs = m_settings->value(kSessionOwnerStartedKey, 0).toLongLong();
 	return session;
@@ -2062,9 +2131,17 @@ void StudioSettings::setLastSession(const StudioSession& session)
 		if (!view.language.isEmpty()) {
 			object.insert(QStringLiteral("language"), view.language);
 		}
+		if (!view.encoding.isEmpty()) {
+			object.insert(QStringLiteral("encoding"), view.encoding);
+		}
+		if (view.group != 0) {
+			object.insert(QStringLiteral("group"), view.group);
+		}
 		views.push_back(object);
 	}
 	writeValue(kSessionCodeViewsKey, QString::fromUtf8(QJsonDocument(views).toJson(QJsonDocument::Compact)));
+	writeValue(kSessionCurrentSecondCodeFileKey, session.currentSecondCodeFile);
+	writeValue(kSessionActiveCodeGroupKey, session.activeCodeGroup);
 	writeValue(kSessionOwnerKey, session.ownerProcessId);
 	writeValue(kSessionOwnerStartedKey, session.ownerProcessStartedMs);
 }

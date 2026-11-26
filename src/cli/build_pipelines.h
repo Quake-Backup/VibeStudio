@@ -21,7 +21,11 @@ struct BuildPipelinesCliResult {
 //   [--map-input ID]... [--variable NAME=VALUE]... adds or changes one. A new
 //   pipeline starts from --from (built in or the project's) or is empty;
 //   --stage, given in order, replaces the stage list, and each later stage
-//   reads the previous one's output unless --map-input names it.
+//   reads the previous one's output unless --map-input names it. A stage of
+//   profile custom-program runs a program of the user's own:
+//   --stage-program ID=PROGRAM, --stage-dir ID=FOLDER, and the repeatable
+//   --stage-output ID=PATH and --stage-pattern ID=REGEX (the first for a stage
+//   replaces its list; an empty value clears it).
 // - build pipeline-remove <id> --workspace-root DIR removes one.
 // Both support --dry-run, which reports without saving. Exit codes: 2 usage,
 // 3 no project or pipeline, 4 a pipeline with problems.

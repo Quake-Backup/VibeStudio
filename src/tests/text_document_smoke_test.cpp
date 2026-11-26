@@ -7,6 +7,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
+#include <QSet>
 #include <QTemporaryDir>
 
 #include <iostream>
@@ -107,6 +108,54 @@ int main(int argc, char** argv)
 		"a forced encoding decodes without detection and honours only its own BOM");
 	ok &= expect(textEncodingFromName(QStringLiteral("latin-1")) == TextEncoding::Latin1 && textEncodingFromName(QStringLiteral("UTF-8")) == TextEncoding::Utf8
 		&& !textEncodingFromName(QStringLiteral("auto")).has_value(), "encoding names parse for the CLI");
+	// DOS code page 437: only ever chosen, and lossless both ways.
+	{
+		ok &= expect(textEncodingFromName(QStringLiteral("cp437")) == TextEncoding::Cp437 && textEncodingFromName(QStringLiteral("IBM437")) == TextEncoding::Cp437
+			&& textEncodingFromName(QStringLiteral("437")) == TextEncoding::Cp437 && textEncodingName(TextEncoding::Cp437) == QStringLiteral("CP437")
+			&& textEncodingFromName(textEncodingName(TextEncoding::Cp437)) == TextEncoding::Cp437
+			&& textEncodingIsEightBit(TextEncoding::Cp437) && textEncodingIsEightBit(TextEncoding::Latin1) && !textEncodingIsEightBit(TextEncoding::Utf8),
+			"CP437 has CLI names, a stable technical name and counts as an 8-bit mode");
+		// Every byte but NUL in one document (NUL keeps any file a read-only
+		// preview), saved back byte for byte, unedited and edited.
+		const auto dosBytes = decodeTextFileAs(everyByte, TextEncoding::Cp437);
+		ok &= expect(dosBytes.editable() && dosBytes.encoding == TextEncoding::Cp437 && !dosBytes.byteOrderMark
+			&& encodeTextFile(dosBytes, dosBytes.text, &encoded) && encoded == everyByte
+			&& encodeTextFile(dosBytes, dosBytes.text + QStringLiteral("é!"), &encoded, &error) && encoded == everyByte + "\x82!"
+			&& decodeTextFileAs(encoded, TextEncoding::Cp437).text == dosBytes.text + QStringLiteral("é!"), "bytes 0x01-0xFF round trip through CP437 exactly");
+		const QStringView high = QStringView(dosBytes.text).last(128);
+		QSet<char16_t> distinct;
+		for (const QChar character : high) { if (character.unicode() >= 0x80) { distinct.insert(character.unicode()); } }
+		ok &= expect(distinct.size() == 128 && high[0x80 - 0x80] == QChar(0x00c7) && high[0xc9 - 0x80] == QChar(0x2554) && high[0xcd - 0x80] == QChar(0x2550)
+			&& high[0xb0 - 0x80] == QChar(0x2591) && high[0xdb - 0x80] == QChar(0x2588) && high[0xe1 - 0x80] == QChar(0x00df) && high[0xe3 - 0x80] == QChar(0x03c0)
+			&& high[0x9e - 0x80] == QChar(0x20a7) && high[0xff - 0x80] == QChar(0x00a0) && textHighByteCount(dosBytes) == 128,
+			"bytes 0x80-0xFF are 128 distinct characters from the Unicode CP437 table");
+		const auto nul = decodeTextFileAs(QByteArray("a\0b", 3), TextEncoding::Cp437);
+		ok &= expect(!nul.editable() && nul.text == QStringLiteral("a") + QChar(0) + QStringLiteral("b"), "byte 0x00 decodes as U+0000 in a read-only preview");
+		// A DEHACKED-style box: detection reads it as ISO-8859-1, never CP437.
+		const QByteArray box("\xc9\xcd\xcd\xbb\r\n\xba Hi \xba\r\n\xc8\xcd\xcd\xbc\r\n");
+		ok &= expect(decodeTextFile(box).encoding == TextEncoding::Latin1 && decodeTextFile("plain ascii").encoding == TextEncoding::Utf8,
+			"CP437 is never detected");
+		const auto dos = decodeTextFileAs(box, TextEncoding::Cp437);
+		ok &= expect(dos.editable() && dos.text == QStringLiteral("╔══╗\n║ Hi ║\n╚══╝\n") && dos.preferredLineEnding == TextLineEnding::CrLf
+			&& textHighByteCount(dos) == 10 && textFileFormatLabel(dos).contains(QStringLiteral("DOS (CP437)")) && textEncodingLabel(TextEncoding::Cp437) == QStringLiteral("DOS (CP437)"),
+			"box drawing reads as its Unicode characters with the DOS label");
+		ok &= expect(encodeTextFile(dos, QStringLiteral("╔══╗\n║ Ñé ║\n╚══╝\n"), &encoded, &error) && encoded == QByteArray("\xc9\xcd\xcd\xbb\r\n\xba \xa5\x82 \xba\r\n\xc8\xcd\xcd\xbc\r\n"),
+			"edited CP437 text is written one byte per character with its line endings");
+		ok &= expect(!encodeTextFile(dos, QStringLiteral("╔══╗\n║ € ║\n╚══╝\n"), &encoded, &error)
+			&& error.contains(QStringLiteral("Line 2, column 3")) && error.contains(QStringLiteral("U+20AC")) && error.contains(QStringLiteral("DOS (CP437)"))
+			&& error.contains(QStringLiteral("UTF-8")), "saving refuses a character outside the CP437 table with its line and column");
+		ok &= expect(!encodeTextFileEdits(dos, {{7, 2, QStringLiteral("Ã")}}, &encoded, nullptr, &error) && error.contains(QStringLiteral("Line 2, column 3"))
+			&& error.contains(QStringLiteral("U+00C3")), "exact-range edits refuse a Latin-1 letter CP437 has no byte for");
+		ok &= expect(firstUnencodableCharacter(TextEncoding::Cp437, QStringLiteral("a╔Ã")) == 2 && firstUnencodableCharacter(TextEncoding::Cp437, QStringLiteral("é╬π ")) == -1
+			&& firstUnencodableCharacter(TextEncoding::Latin1, QStringLiteral("a╔")) == 1, "each 8-bit mode refuses only what it cannot store");
+		auto dosToUtf8 = dos;
+		convertTextEncoding(&dosToUtf8, TextEncoding::Utf8);
+		ok &= expect(encodeTextFile(dosToUtf8, dosToUtf8.text, &encoded) && encoded == QStringLiteral("╔══╗\r\n║ Hi ║\r\n╚══╝\r\n").toUtf8(),
+			"converting a CP437 document to UTF-8 keeps its characters and separators");
+		auto latinToDos = decodeTextFile(QByteArray("caf\xe9\r\n"));
+		convertTextEncoding(&latinToDos, TextEncoding::Cp437);
+		ok &= expect(encodeTextFile(latinToDos, latinToDos.text, &encoded) && encoded == QByteArray("caf\x82\r\n"), "an 8-bit document converts to CP437 bytes");
+	}
 	// A trailing DOS end-of-file byte is allowed and kept.
 	for (const QByteArray& bytes : {QByteArray("copy\r\n\x1a"), QByteArray("caf\xe9\r\n\x1a")}) {
 		const auto marked = decodeTextFile(bytes);
@@ -255,11 +304,39 @@ int main(int argc, char** argv)
 			QStringLiteral("--input"), euro, QStringLiteral("--input-encoding"), QStringLiteral("utf-8")}, 4, ok).value(QStringLiteral("save")).toObject();
 		ok &= expect(!refused.value(QStringLiteral("succeeded")).toBool() && refused.value(QStringLiteral("error")).toString().contains(QStringLiteral("Line 2, column 3")),
 			"a character the 8-bit file cannot store fails with its line and column");
-		cli(binary, {QStringLiteral("code"), QStringLiteral("text-info"), gold, QStringLiteral("--encoding"), QStringLiteral("cp437")}, 2, ok);
+		// cp437 is a known encoding now; an unknown name is still refused.
+		cli(binary, {QStringLiteral("code"), QStringLiteral("text-info"), gold, QStringLiteral("--encoding"), QStringLiteral("koi8-r")}, 2, ok);
 		const QString goldUtf8 = temp.filePath(QStringLiteral("gold-utf8.qc"));
 		cli(binary, {QStringLiteral("code"), QStringLiteral("text-save-as"), gold, QStringLiteral("--encoding"), QStringLiteral("latin-1"), QStringLiteral("--output"), goldUtf8,
 			QStringLiteral("--output-encoding"), QStringLiteral("utf-8"), QStringLiteral("--write")}, 0, ok);
 		ok &= expect(readFile(goldUtf8) == QStringLiteral("centerprint(\"Ã©\");\r\n").toUtf8(), "text-save-as --output-encoding utf-8 converts an 8-bit file and keeps its line endings");
+		// DOS code page 437 by name: read, save, refuse and convert.
+		const QString patch = temp.filePath(QStringLiteral("patch.deh"));
+		const QByteArray boxBytes("\xc9\xcd\xcd\xbb\r\n\xba Hi \xba\r\n\xc8\xcd\xcd\xbc\r\n");
+		ok &= expect(writeFile(patch, boxBytes), "write CP437 CLI fixture");
+		ok &= expect(cli(binary, {QStringLiteral("code"), QStringLiteral("text-info"), patch}, 0, ok).value(QStringLiteral("encoding")).toString() == QStringLiteral("ISO-8859-1"),
+			"text-info never detects CP437");
+		const auto dosInfo = cli(binary, {QStringLiteral("code"), QStringLiteral("text-info"), patch, QStringLiteral("--encoding"), QStringLiteral("cp437")}, 0, ok);
+		ok &= expect(dosInfo.value(QStringLiteral("encoding")).toString() == QStringLiteral("CP437") && dosInfo.value(QStringLiteral("encodingSource")).toString() == QStringLiteral("forced")
+			&& dosInfo.value(QStringLiteral("highBytes")).toInt() == 10 && dosInfo.value(QStringLiteral("editable")).toBool(), "--encoding cp437 reads a DOS file and counts its high bytes");
+		const QString dosInput = temp.filePath(QStringLiteral("patch-edited.txt"));
+		ok &= expect(writeFile(dosInput, QStringLiteral("╔══╗\n║ Ñé ║\n╚══╝\n").toUtf8()), "write CP437 CLI input");
+		cli(binary, {QStringLiteral("code"), QStringLiteral("text-save"), patch, QStringLiteral("--encoding"), QStringLiteral("cp437"), QStringLiteral("--input"), dosInput,
+			QStringLiteral("--input-encoding"), QStringLiteral("utf-8"), QStringLiteral("--write"), QStringLiteral("--expected-sha256"), dosInfo.value(QStringLiteral("sha256")).toString()}, 0, ok);
+		ok &= expect(readFile(patch) == QByteArray("\xc9\xcd\xcd\xbb\r\n\xba \xa5\x82 \xba\r\n\xc8\xcd\xcd\xbc\r\n"), "text-save writes CP437 bytes and keeps CRLF");
+		const QString dosEuro = temp.filePath(QStringLiteral("patch-euro.txt"));
+		ok &= expect(writeFile(dosEuro, QStringLiteral("╔══╗\n║ € ║\n").toUtf8()), "write unencodable CP437 input");
+		const auto dosRefused = cli(binary, {QStringLiteral("code"), QStringLiteral("text-save"), patch, QStringLiteral("--encoding"), QStringLiteral("cp437"),
+			QStringLiteral("--input"), dosEuro, QStringLiteral("--input-encoding"), QStringLiteral("utf-8")}, 4, ok).value(QStringLiteral("save")).toObject();
+		ok &= expect(dosRefused.value(QStringLiteral("error")).toString().contains(QStringLiteral("Line 2, column 3")), "a character outside CP437 fails with its line and column");
+		const QString patchUtf8 = temp.filePath(QStringLiteral("patch-utf8.txt"));
+		cli(binary, {QStringLiteral("code"), QStringLiteral("text-save-as"), patch, QStringLiteral("--encoding"), QStringLiteral("cp437"), QStringLiteral("--output"), patchUtf8,
+			QStringLiteral("--output-encoding"), QStringLiteral("utf-8"), QStringLiteral("--write")}, 0, ok);
+		ok &= expect(readFile(patchUtf8) == QStringLiteral("╔══╗\r\n║ Ñé ║\r\n╚══╝\r\n").toUtf8(), "text-save-as converts CP437 to UTF-8");
+		const QString backToDos = temp.filePath(QStringLiteral("patch-dos.deh"));
+		cli(binary, {QStringLiteral("code"), QStringLiteral("text-save-as"), patchUtf8, QStringLiteral("--output"), backToDos,
+			QStringLiteral("--output-encoding"), QStringLiteral("cp437"), QStringLiteral("--write")}, 0, ok);
+		ok &= expect(readFile(backToDos) == readFile(patch), "text-save-as --output-encoding cp437 writes the DOS bytes back");
 	}
 	const QString destination = temp.filePath(QStringLiteral("copy.cfg"));
 	const auto target = inspectTextWriteTarget(destination);

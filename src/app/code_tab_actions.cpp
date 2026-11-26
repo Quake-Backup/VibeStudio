@@ -35,6 +35,7 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QScopedValueRollback>
 #include <QScrollBar>
 #include <QStatusBar>
@@ -182,7 +183,16 @@ void ApplicationShell::refreshCodeTabCommands()
 	m_commands->setEnabled(QStringLiteral("code.saveAll"), unsaved);
 	m_commands->setEnabled(QStringLiteral("code.closeAll"), !m_codeTabs.isEmpty());
 	m_commands->setEnabled(QStringLiteral("code.closeSaved"), saved);
-	m_commands->setEnabled(QStringLiteral("code.closeToRight"), current && m_codeTab + 1 < m_codeTabs.size());
+	// Tabs and groups as the active group shows them (code_split_actions.cpp).
+	const int tabsInGroup = m_codeTabBar ? m_codeTabBar->count() : 0;
+	m_commands->setEnabled(QStringLiteral("code.closeToRight"), current && m_codeTabBar && m_codeTabBar->currentIndex() + 1 < tabsInGroup);
+	m_commands->setEnabled(QStringLiteral("code.splitRight"), current);
+	m_commands->setEnabled(QStringLiteral("code.moveToOtherGroup"), current && (codeEditorSplit() || tabsInGroup > 1));
+	m_commands->setEnabled(QStringLiteral("code.focusOtherGroup"), codeEditorSplit());
+	m_commands->setEnabled(QStringLiteral("code.joinGroups"), codeEditorSplit());
+	// The tabs changed: the other group's editor follows its file's read-only
+	// state, and the row of tabs what shows.
+	refreshCodeGroups();
 	m_commands->setEnabled(QStringLiteral("code.reopenClosed"), !m_closedCodeTabs.isEmpty());
 	m_commands->setEnabled(QStringLiteral("code.revert"), current && m_codeTabs.at(m_codeTab).document->isModified()
 		&& (!m_codeTabs.at(m_codeTab).path.isEmpty()));
@@ -237,8 +247,9 @@ bool ApplicationShell::saveCodeTab(int index)
 		return false;
 	}
 	if (m_codeTabs.at(index).path.isEmpty()) {
-		// An untitled document has nowhere to go until the user says where.
-		activateCodeTab(index);
+		// An untitled document has nowhere to go until the user says where; it
+		// comes forward where a group shows it.
+		revealCodeTab(index);
 		return saveCodeFileAsFromUi();
 	}
 	const CodeTab& tab = m_codeTabs.at(index);
@@ -262,6 +273,7 @@ bool ApplicationShell::saveCodeTab(int index)
 		return false;
 	}
 	const QScopedValueRollback<bool> saving(m_codeSaveRunning, true);
+	prepareCodeDocumentSave(tab.document, tab.path, &m_codeTabs[index].source); // .editorconfig save-time fixes (code_editor.cpp)
 	const TextFileDocument source = tab.source;
 	QTextDocument* document = tab.document;
 	// toPlainText() converts non-breaking spaces and Unicode soft line breaks.
@@ -386,12 +398,17 @@ bool ApplicationShell::saveAllCodeTabs()
 	// The tab in front stays in front, unless an untitled document comes
 	// forward to be named.
 	const QTextDocument* front = hasCodeDocument() ? m_codeTabs.at(m_codeTab).document : nullptr;
+	const int frontGroup = activeCodeGroup();
 	int saved = 0;
 	for (const QTextDocument* document : std::as_const(unsaved)) {
 		const int index = codeTabIndexOf(document);
 		if (index >= 0 && codeTabNeedsSaving(index) && saveCodeTab(index)) {
 			++saved;
 		}
+	}
+	// Back in the group the user was in, too.
+	if (codeEditorSplit() && activeCodeGroup() != frontGroup) {
+		setActiveCodeGroup(frontGroup);
 	}
 	if (const int back = codeTabIndexOf(front); back >= 0 && back != m_codeTab) {
 		activateCodeTab(back);
@@ -659,9 +676,10 @@ bool ApplicationShell::confirmCodeTabsHandled(const QString& question, const QVe
 		if (index < 0 || !codeTabNeedsSaving(index)) {
 			continue;
 		}
-		// Shown for its question, not a move of the user's.
+		// Shown for its question, not a move of the user's, where a group
+		// shows it.
 		const QScopedValueRollback<bool> quiet(m_restoringPlace, true);
-		activateCodeTab(index);
+		revealCodeTab(index);
 		const CodeTab& tab = m_codeTabs.at(index);
 		const QMessageBox::StandardButton answer = QMessageBox::question(this, tr("Unsaved File"),
 			tr("%1 has unsaved changes. %2").arg(tab.packageCopy ? tab.packageVirtualPath : (tab.path.isEmpty() ? codeTabName(index) : nativeCodePath(tab.path)), question),
@@ -792,11 +810,18 @@ void ApplicationShell::closeCodeTabsToRight(int index)
 	if (index < 0 || index >= m_codeTabs.size()) {
 		return;
 	}
+	// To the right in the active group's tabs; a file the other group shows
+	// stays open there (code_split_actions.cpp).
+	const int group = activeCodeGroup();
+	QTabBar* const bar = codeGroupTabBar(group);
+	const int from = codeGroupTabOf(group, m_codeTabs.at(index).document);
 	QVector<const QTextDocument*> documents;
-	for (int candidate = index + 1; candidate < m_codeTabs.size(); ++candidate) {
-		documents << m_codeTabs.at(candidate).document;
+	for (int candidate = from + 1; bar && from >= 0 && candidate < bar->count(); ++candidate) {
+		if (const int other = codeTabAt(group, candidate); other >= 0) {
+			documents << m_codeTabs.at(other).document;
+		}
 	}
-	closeCodeTabs(documents);
+	closeCodeGroupTabs(group, documents);
 }
 
 void ApplicationShell::rememberClosedCodeTab(int index)
@@ -815,10 +840,22 @@ void ApplicationShell::rememberClosedCodeTab(int index)
 	ClosedCodeTab closed;
 	closed.path = tab.path;
 	closed.languageOverride = tab.languageOverride;
+	closed.encoding = tab.source.encodingForced && tab.source.readable ? textEncodingName(tab.source.encoding) : QString();
 	closed.anchor = m_codeTabs.at(index).anchor;
 	closed.position = m_codeTabs.at(index).position;
 	closed.scroll = m_codeTabs.at(index).scroll;
 	closed.horizontalScroll = m_codeTabs.at(index).horizontalScroll;
+	// A file only the other group shows comes back at the view it had there.
+	if (codeEditorSplit() && codeGroupTabOf(activeCodeGroup(), tab.document) < 0) {
+		const int other = 1 - activeCodeGroup();
+		if (const int barIndex = codeGroupTabOf(other, tab.document); barIndex >= 0) {
+			const StudioSession::CodeView view = codeGroupView(other, barIndex);
+			closed.anchor = view.anchor;
+			closed.position = view.position;
+			closed.scroll = view.scroll;
+			closed.horizontalScroll = view.horizontalScroll;
+		}
+	}
 	m_closedCodeTabs.removeIf([&closed](const ClosedCodeTab& earlier) { return sameCodePath(earlier.path, closed.path); });
 	m_closedCodeTabs.push_back(closed);
 	while (m_closedCodeTabs.size() > kClosedCodeTabLimit) {
@@ -856,6 +893,7 @@ void ApplicationShell::reopenClosedCodeTab()
 		view.scroll = closed.scroll;
 		view.horizontalScroll = closed.horizontalScroll;
 		view.language = closed.languageOverride;
+		view.encoding = closed.encoding;
 		applyCodeSessionView(index, view);
 		setMode(StudioMode::Code);
 		activateCodeTab(index);
@@ -898,6 +936,8 @@ void ApplicationShell::revertCodeTab(int index)
 		if (index == m_codeTab) {
 			storeCodeTabView(index);
 		}
+		// The other group's view of it comes back after the text too.
+		const auto keepOtherView = qScopeGuard(keepOtherCodeGroupView(tab.document));
 		{
 			const QSignalBlocker blocker(tab.document);
 			tab.document->setPlainText(tab.source.text);
@@ -1130,6 +1170,8 @@ void ApplicationShell::applyCodeSessionView(int index, const StudioSession::Code
 	if (index < 0 || index >= m_codeTabs.size()) {
 		return;
 	}
+	// Before the view, which a re-read would otherwise reset.
+	applyCodeSessionEncoding(index, view.encoding);
 	CodeTab& tab = m_codeTabs[index];
 	tab.anchor = view.anchor;
 	tab.position = view.position;

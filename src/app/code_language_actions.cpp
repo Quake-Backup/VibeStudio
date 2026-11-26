@@ -15,10 +15,30 @@
 
 namespace slopstudio {
 
+// Where a name is defined, the best-ranked definitions only, for the built-in
+// reference list and rename to put first (also code_rename.cpp).
+QVector<CodeTextReferenceLocation> codeDefinitionLocations(const QVector<CodeSymbol>& definitions);
+
 QWidget* ApplicationShell::buildCodeLanguagePanel()
 {
 	m_codeLanguagePanel = new CodeLanguagePanel;
-	m_codeLanguagePanel->setPreferences(m_settings.languageServerPreferences());
+	// The connection for the open file follows m_codeFilePath, whichever
+	// editor group has the focus.
+	m_codeLanguagePanel->activeDocument = [this]() { return m_codeFilePath; };
+	m_codeLanguagePanel->openDocuments = [this]() {
+		QStringList paths;
+		for (const auto& tab : std::as_const(m_codeTabs)) {
+			if (!tab.path.isEmpty() && !tab.packageCopy) { paths << tab.path; }
+		}
+		return paths;
+	};
+	// Each project's profiles live in the user's settings, keyed by its root.
+	m_codeLanguagePanel->loadProjectProfiles = [this](const QString& root) { return m_settings.projectLanguageServers(root); };
+	m_codeLanguagePanel->saveProjectProfiles = [this](const QString& root, const QJsonObject& profiles) {
+		m_settings.setProjectLanguageServers(root, profiles);
+		m_settings.sync();
+	};
+	m_codeLanguagePanel->setFallbackPreferences(m_settings.languageServerPreferences());
 	m_codeLanguagePanel->setRootPath(m_settings.currentProjectPath());
 	m_codeEditor->languageCompletionsRequested = [this](int kind, const QString& trigger) { return requestCodeLanguageCompletions(kind, trigger); };
 	m_codeEditor->languageCompletionTrigger = [this](const QString& trigger) { return m_codeLanguagePanel->client()->ready() && m_codeLanguagePanel->client()->completionTriggers().contains(trigger); };
@@ -48,30 +68,49 @@ QWidget* ApplicationShell::buildCodeLanguagePanel()
 		}
 		return documents;
 	};
-	m_codeLanguagePanel->connectionChanged = [this]() {
-		const auto* client = m_codeLanguagePanel->client();
+	// Several profiles' connections can run at once; each change names its own,
+	// and each connection has its own Activity task.
+	m_codeLanguagePanel->connectionChanged = [this](LanguageServerClient* client) {
+		if (!client) { return; }
 		const QString state = client->state();
 		if (!client->ready() && m_codeEditor) { m_codeEditor->dismissCompletions(); }
 		if (!client->ready()) { retireCodeQuickInfo(tr("The language connection ended. Request Quick Info after reconnecting."), true); }
 		if (!client->ready()) { retireCodeSignatureHelp(); }
 		if (!client->ready()) { retireCodeFormatting(tr("The language connection ended. Request formatting after reconnecting.")); }
 		if (!client->ready() && m_codeSearchPanel) { m_codeSearchPanel->invalidateReferences(tr("The language connection ended. Reconnect and request the language operation again.")); }
+		QString task = m_codeLanguageActivityIds.value(client);
 		if (state == QStringLiteral("starting")) {
-			const int attempt = m_codeLanguagePanel->autoRestartAttempt();
-			m_codeLanguageActivityId = m_activity.createTask(attempt > 0 ? tr("Restart Language Server") : tr("Language Server"), client->rootPath(), QStringLiteral("code"), OperationState::Running, false);
+			const int attempt = m_codeLanguagePanel->autoRestartAttempt(client);
+			const bool automatic = m_codeLanguagePanel->startedAutomatically(client);
+			task = m_activity.createTask(attempt > 0 ? tr("Restart Language Server") : automatic ? tr("Connect Language Server Automatically") : tr("Language Server"),
+				client->rootPath(), QStringLiteral("code"), OperationState::Running, false);
+			m_codeLanguageActivityIds.insert(client, task);
 			if (attempt > 0) {
-				m_activity.appendWarning(m_codeLanguageActivityId, tr("The language server exited unexpectedly; restarting it automatically (attempt %1 of %2).").arg(attempt).arg(CodeLanguagePanel::autoRestartLimit));
+				m_activity.appendWarning(task, tr("The language server exited unexpectedly; restarting it automatically (attempt %1 of %2).").arg(attempt).arg(CodeLanguagePanel::autoRestartLimit));
+			} else if (automatic) {
+				m_activity.appendLog(task, OperationState::Running, tr("Connect automatically for this project is on, and the program's SHA-256 matches the one you approved."));
 			}
-		} else if (state == QStringLiteral("ready") && !m_codeLanguageActivityId.isEmpty()) {
-			m_activity.completeTask(m_codeLanguageActivityId, tr("Connected to %1. Matching open documents are shared with the local server.").arg(client->serverName()));
-		} else if (state == QStringLiteral("failed") && !m_codeLanguageActivityId.isEmpty()) { m_activity.failTask(m_codeLanguageActivityId, client->error()); }
-		else if (state == QStringLiteral("stopped") && !m_codeLanguageActivityId.isEmpty()) { m_activity.completeTask(m_codeLanguageActivityId, tr("Language server disconnected.")); }
-		if (!m_codeLanguageActivityId.isEmpty()) { persistActivityTask(m_codeLanguageActivityId); refreshActivityCenter(m_codeLanguageActivityId); }
+		} else if (state == QStringLiteral("ready") && !task.isEmpty()) {
+			m_activity.completeTask(task, tr("Connected to %1. Matching open documents are shared with the local server.").arg(client->serverName()));
+		} else if (state == QStringLiteral("failed") && !task.isEmpty()) { m_activity.failTask(task, client->error()); }
+		else if (state == QStringLiteral("stopped") && !task.isEmpty()) { m_activity.completeTask(task, tr("Language server disconnected.")); }
+		if (!task.isEmpty()) { persistActivityTask(task); refreshActivityCenter(task); }
+		// The task is over once the connection has stopped or failed.
+		if (state == QStringLiteral("stopped") || state == QStringLiteral("failed")) { m_codeLanguageActivityIds.remove(client); }
 		refreshCodeDiagnostics();
+	};
+	// A changed, moved or missing program is never started automatically.
+	m_codeLanguagePanel->automaticConnectionRefused = [this](const QString& message) {
+		const QString task = m_activity.createTask(tr("Connect Language Server Automatically"), QDir::toNativeSeparators(m_settings.currentProjectPath()),
+			QStringLiteral("code"), OperationState::Running, false);
+		m_activity.failTask(task, message);
+		persistActivityTask(task);
+		refreshActivityCenter(task);
+		statusBar()->showMessage(message, 15000);
 	};
 	// Only reports on the open file change Problems, and a burst of them (one
 	// per shared document after each sync) rebuilds it once.
-	m_codeLanguagePanel->client()->diagnosticsChanged = [this](const LanguageDiagnostics& report) {
+	m_codeLanguagePanel->diagnosticsChanged = [this](const LanguageDiagnostics& report) {
 		if (!hasCodeDocument() || m_codeFilePath.isEmpty() || report.filePath.isEmpty()
 			|| normalizeDocumentWatchPath(report.filePath) != normalizeDocumentWatchPath(m_codeFilePath)) { return; }
 		scheduleCodeLanguageDiagnosticsRefresh();
@@ -265,10 +304,28 @@ void ApplicationShell::findCodeTextReferences(const QString& word)
 	const StudioLanguage language = currentCodeLanguage();
 	request.caseSensitive = !(language == StudioLanguage::Config || language == StudioLanguage::ShaderScript || language == StudioLanguage::EntityDef
 		|| language == StudioLanguage::MapSource || language == StudioLanguage::Ini);
-	m_codeSearchPanel->startSearch(request);
+	// Each hit is read as code, comment or string, and the definition the
+	// index knows is listed first; all are listed.
+	CodeTextReferenceRequest references;
+	references.search = request;
+	references.includeCommentsAndStrings = true;
+	references.definitions = codeDefinitionLocations(codeDefinitionsOf(word));
+	m_codeSearchPanel->startCodeReferences(references);
 	if (!request.extensions.isEmpty()) {
 		statusBar()->showMessage(tr("Searching %1 in .%2 files. Find In Project Files searches every text file.").arg(word, request.extensions.join(QStringLiteral(", ."))), 6000);
 	}
+}
+
+QVector<CodeTextReferenceLocation> codeDefinitionLocations(const QVector<CodeSymbol>& definitions)
+{
+	int best = 0;
+	const QVector<CodeSymbol> ranked = rankedCodeDefinitions(definitions, &best);
+	QVector<CodeTextReferenceLocation> locations;
+	for (int index = 0; index < best && index < ranked.size(); ++index) {
+		const CodeSymbol& symbol = ranked.at(index);
+		if (!symbol.filePath.isEmpty() && symbol.line > 0) { locations.push_back({symbol.filePath, symbol.line, symbol.column}); }
+	}
+	return locations;
 }
 
 bool ApplicationShell::requestCodeLanguageReferences(const QString& word)

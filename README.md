@@ -218,6 +218,9 @@ answer through your own login, and builds with `-Dggml=enabled` link [llama.cpp]
 and [ggml](https://github.com/ggml-org/ggml) (MIT, `c1d0e7a`) for local GGUF models.
 The release flow follows the pattern of [FnQL](https://github.com/themuffinator/FnQL)'s
 versioning and changelog tooling (pattern only; the scripts are original).
+The Code page reads `.editorconfig` files as the
+[EditorConfig specification](https://spec.editorconfig.org/) (version 0.17.2) describes, in original
+code; see [EditorConfig Settings](docs/CREDITS.md#editorconfig-settings-2026-11-26).
 
 <details>
 <summary><b>Full attribution</b>: every reference, specification and pattern, with licences and review dates</summary>
@@ -819,6 +822,12 @@ Material gesture defaults also credit the pinned GPL-2.0-or-later Q3Radiant,
 GtkRadiant, NetRadiant and NetRadiant Custom sources documented in
 [Level material gesture references](docs/CREDITS.md#level-material-gesture-references),
 audited on 2026-10-06; behavior was independently implemented.
+
+The Code page's **DOS (CP437)** text encoding takes its byte table from the
+Unicode Consortium's [CP437 mapping](https://www.unicode.org/Public/MAPPINGS/VENDORS/MICSFT/PC/CP437.TXT)
+(table version 2.00, 1996-04-24, free use of its information under the
+file's notice, reviewed 2026-11-26); the conversion is original. See
+[DOS code page 437 text](docs/CREDITS.md#dos-code-page-437-text-2026-11-26).
 
 - Branding, documentation and releases: the [Manrope](https://github.com/sharanda/manrope) 4.504 typeface (OFL-1.1, The Manrope Project Authors) for the wordmark and documentation headings; the release flow follows the pattern of [FnQL](https://github.com/themuffinator/FnQL)'s changelog and release scripts (GPL-2.0, revision `e24b4df`, pattern only), [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html). Release builds use [Inno Setup](https://jrsoftware.org/isinfo.php), [linuxdeploy](https://github.com/linuxdeploy/linuxdeploy) (MIT; the AppImage embeds the MIT [type 2 runtime](https://github.com/AppImage/type2-runtime)) and [create-dmg](https://github.com/create-dmg/create-dmg) (MIT); the HTML documentation is rendered with [Python-Markdown](https://github.com/Python-Markdown/markdown) (BSD-3-Clause) and [Pygments](https://github.com/pygments/pygments) (BSD-2-Clause). See [Credits](docs/CREDITS.md#branding-documentation-and-release-tooling-2026-10-07).
 

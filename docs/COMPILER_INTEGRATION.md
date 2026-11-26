@@ -294,9 +294,19 @@ no source compiles the `progs.src` in its working folder, and `compiler list`
 probes by default from wherever it is run, so a probe in the caller's folder
 could build, and overwrite, the user's `progs.dat`. FTEQCC answers `--version`
 before compiling (`engine/qclib/qccmain.c`, `QCC_PR_CommandLinePrecompilerOptions`)
-with `FTEQCC: <revision> (<date>)`, which has no dotted number and is still read as
+with `FTEQCC: <revision> (<date>)` or `FTEQCC: <date>` (a real Linux build answered
+`FTEQCC: Oct  5 2026`), which has no dotted number and is still read as
 its banner; GMQCC is probed with `--version` too, and FrikQCC, whose switches
 are not confirmed and which can wait for a key press, is never probed.
+
+On Windows a QuakeC compiler may be a batch-file wrapper, such as a `fteqcc.cmd`
+that runs a Linux FTEQCC through WSL (`wsl.exe <path> %*`; WSL maps the Windows
+working folder to `/mnt/<drive>/...`, so the `progs.src` there is the one
+compiled, but it does not translate Windows paths in arguments). Discovery
+looks for `<name>.cmd` and `<name>.bat` in the search paths and on PATH after
+the real program names, and a configured path may name one. A wrapper script
+(`.cmd`, `.bat`, or a file starting with `#!`) gets at least 10 s for its probe
+instead of the usual 1.5 s, since WSL took 6.6 s to answer from cold.
 
 ### Renamed Ids
 
@@ -513,9 +523,39 @@ hashing and output registration work as they do for a BSP.
 The presets are `o0` to `o3` (`-O0` to `-O3`), `wall` (`-Wall`) and `define`
 (`-D`, whose value is joined to it as `-DNAME=VALUE`:
 `CompilerArgumentPreset::valueJoined`). Release integration (shipping the last
-built progs), `csprogs` and `menu` presets, and a parity test against a real
-FTEQCC build are later work; only the opt-in engine acceptance workflow runs a
-real FTEQCC today.
+built progs) and `csprogs` and `menu` presets are later work.
+
+FTEQCC writes a `<progs>.lno` line-number file beside the progs (after
+"Compile finished", `engine/qclib/qccmain.c`), which `quakec-fteqcc` registers
+as a related output. Its messages are read by three profile patterns
+(`diagnosticPatterns`), from `QCC_PR_PrintWarning` and `QCC_PR_ParseError` in
+`engine/qclib/qcc_pr_lex.c`: `file:line: <level>[ <id>]: message`, the
+`-msvcstyle` form `file(line) : <level>[ <id>]: message`, and
+`:: <level>[ <id>]: message` for a problem with no file, where the generic rules
+took a word of the message (`(sys)defs.qc`) for the file. The level is `error`,
+`werror` (an error) or `warning`, the id a letter and digits; FTEQCC prints no
+column. The fatal banner (`************ ERROR ************`) and its reason, such
+as `compilation errors`, are one further error.
+
+**Verified against a real FTEQCC on 2026-11-26.** A Linux FTEQCC built from
+fte-team/fteqw on 2026-10-05 (`.agents/tmp/modeller-rc/engine-tools`, outside
+the source tree) ran through a Windows `fteqcc.cmd` wrapper and WSL, configured
+with `compiler set-path fteqcc --executable` and an isolated `--settings-file`,
+for `build plan` and `build run quakec-progs` on a fixture `progs.src`
+(`../build/progs.dat`, `defs.qc`, `main.qc`). Checked: discovery through the
+configured `.cmd`, the `--version` probe in its empty folder with the banner read
+as **Probed** and nothing compiled; `progs.dat` (and `progs.lno`) written where
+`progs.src` names it and registered; `-srcfile game.src` for another source and a
+new-style source with `#pragma PROGS_DAT`; `-O2 -DTEST_DEFINE=1 -Wall` passed
+through; the error and warning lines with file, line, level and message on
+stderr; exit code 1 with a failed stage and manifest for the error, exit code 0
+with a Warning stage for the warnings. The exact lines are pinned in
+`compiler_profiles_smoke_test.cpp`. The first run, before the patterns, found
+the `(sys)defs.qc` file mix-up and the unregistered `.lno`. Not verified: a native
+Windows or macOS FTEQCC, `-o` through the WSL wrapper (an absolute Windows path
+is not translated), GMQCC and FrikQCC, whose message formats and switches still
+come from their documentation; the opt-in engine acceptance workflow also runs a
+real FTEQCC.
 
 ### SlopMap3 Stage Dispatch
 SlopMap3 keeps q3map2's dispatch: it parses its general options first, then
@@ -613,7 +653,8 @@ state, which is what makes the two-line error form work:
 - **Generic fallback.** Otherwise a `path[:line[:column]]` or `path(line[,column])`
   pattern is tried, restricted to a fixed extension list so ordinary prose is not
   mistaken for a path: map sources and artifacts, and the game code and scripts a
-  compiler reports on (`.qc`, `.qh`, `.src`, `.c`, `.h`, `.acs`, `.zs`, `.zsc`,
+  compiler reports on (`.qc`, `.qh`, `.src`, `.c`, `.cpp`, `.cc`, `.cxx`, `.h`,
+  `.hpp`, `.hh`, `.hxx`, `.inl`, `.acs`, `.zs`, `.zsc`,
   `.dec`, `.mtr`, `.fgd`, `.def`, `.shader` and more). The extension has to end the
   name, so `C:/Users/john.clark/maps/e1m1.map:120`, `mathlib.cpp:44` and
   `textures/base.wall/metal.tga` are read whole instead of stopping at `.c` or `.wal`.
@@ -627,8 +668,10 @@ state, which is what makes the two-line error form work:
 - **A profile's own patterns.** `CompilerProfileDescriptor::diagnosticPatterns`
   holds regular expressions with the named groups `file`, `line`, `column`,
   `level` and `message`, tried before the generic rules, for a tool whose format
-  they miss. No built-in profile needs one yet; lcc's and acc's formats are to be
-  confirmed against real runs before patterns are written for them.
+  they miss. `quakec-fteqcc` has three (see [QuakeC Sources](#quakec-sources)),
+  and a custom-program stage brings its own. lcc's and acc's formats are not
+  confirmed against real runs, so there is no preset for them; a custom-program
+  stage that runs them can name a pattern.
 - **Status lines are not diagnostics.** `0 errors`, `no warnings`, and
   `Error count: 0` are recognised as summaries and ignored, so a clean compile
   does not report itself as failing.
@@ -746,8 +789,8 @@ switch and an input (`map` or `previous`):
 }]
 ```
 
-The pipeline's engine, input and output types come from its first stage, and
-every stage must be a compiler of that engine. Argument lines are split as a
+The pipeline's engine, input and output types come from its first compiler
+stage, and every compiler stage must be one of that engine's. Argument lines are split as a
 shell would and grouped from switch to switch; `${MAP}`, `${MAP_DIR}`,
 `${MAP_NAME}`, `${OUTPUT}`, `${PROJECT_DIR}`, `${GAME_DIR}`, `${MOD}`,
 `${CPU_COUNT}` and the pipeline's own variables are filled in per word, a group
@@ -756,6 +799,53 @@ fails the plan so a run starts nothing. `BuildPipelineRequest::projectPipelines`
 puts them before the built-in ones and `BuildPipelineRequest::variables` sets
 values for one run. The key is optional within manifest schema 2, so an older
 reader keeps it as an unknown key.
+
+Custom-program stages: a project stage of profile `custom-program`
+(`customProgramCompilerProfile()`, `CompilerProgramSource::UserProgram`; found
+by `compilerProfileForId()` but not listed among `compilerProfileDescriptors()`)
+runs a program of the user's own, such as `make`, `cmake --build`, a Quake III
+`game.bat` running q3lcc and q3asm, or ZDoom's `acc`. The stage keeps `program`,
+`workingDirectory`, `outputs` and `diagnosticPatterns`:
+
+```json
+{"id": "make", "name": "Game code", "profile": "custom-program", "arguments": "-j${CPU_COUNT}",
+ "enabled": true, "input": "map", "program": "make", "workingDirectory": "src",
+ "outputs": ["../baseq2/gamex86_64.so"], "diagnosticPatterns": ["^(?<file>[^:]+\\.c):(?<line>\\d+): (?<message>syntax error.*)$"]}
+```
+
+The pipeline fills `${...}` variables into each (an empty or unknown one fails
+the plan, so nothing starts) and passes them as `CompilerCommandRequest::userProgram`,
+`userOutputPaths` and `userDiagnosticPatterns`. `buildCompilerCommandPlan()`
+then makes a normal command plan: the program is an absolute path, a path with a
+folder from the working folder, a bare name in the working folder, or a name
+found on PATH (missing: a warning, and the plan cannot run); the working folder
+is the stage's, from the project root, else the input's folder, else the
+project root; the arguments are the stage's alone; the first output is the
+expected output (what a following `previous` stage reads) and the rest are
+further required outputs, from the working folder; the patterns become the
+plan's profile patterns, and one that is not a regular expression is an error.
+So the run goes through `compiler_runner` like any stage: streamed log lines,
+cancellation, the stage timeout, the isolated temporary folder, diagnostics with
+the generic gcc, clang and MSVC rules after its own patterns, artifact
+validation and registration of the declared outputs, and a command manifest,
+which keeps the patterns (`diagnosticPatterns`, written only when there are
+any) so `compiler rerun` reads the output alike. A custom program is any game's:
+it sets no engine family, the pipeline's comes from its first compiler stage,
+and `buildPipelineNeedsInput()` is false when every stage that would run is a
+custom program, so `build plan`, `build run` and **Run Pipeline** need no input.
+Its program is never a known compiler unless the user configured it as one, so
+`reviewBuildPrograms()` asks before its first run with its full command line, as
+for any program a project names. `build pipeline-set` takes
+`--stage-program ID=PROGRAM`, `--stage-dir ID=FOLDER`, `--stage-output ID=PATH`
+and `--stage-pattern ID=REGEX` (the last two repeatable; the first for a stage
+replaces its list, an empty value clears it); a custom option on a compiler stage
+exits 4. There is no `acc` or lcc preset: their message formats are not yet
+confirmed against real runs. Workflow reference: TrenchBroom's compilation
+profiles run a tool task's program in the profile's working folder
+(`CompilationRunToolTaskRunner` in `lib/TbUiLib/src/CompilationRunner.cpp`,
+v2026.2, 4c756be1, GPL-3.0-or-later), and NetRadiant Custom's build menu runs
+any command line (`radiant/build.cpp`, 449778b3, GPL-2.0-or-later); original
+implementation, credited in [CREDITS](CREDITS.md#project-build-pipelines).
 
 Program trust (`src/core/build_program_trust.*`): a project folder or a saved
 run can come from someone else, and both can name a program (a project's

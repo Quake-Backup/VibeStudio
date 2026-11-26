@@ -6,6 +6,7 @@
 // do not hold the keystroke, the shared work tracker).
 
 #include "app/studio_progress.h"
+#include "app/studio_theme.h"
 #include "app/syntax_highlight.h"
 #include "core/code_files.h"
 
@@ -21,6 +22,8 @@
 #include <QTextLayout>
 #include <QThread>
 
+#include <algorithm>
+#include <cmath>
 #include <functional>
 #include <iostream>
 #include <memory>
@@ -398,6 +401,86 @@ void checkDiagnostics()
 	expect(!underlined(5, 7) && !underlined(5000, 7), QStringLiteral("clearing the problems takes the marks away"));
 }
 
+double contrastRatio(const QColor& first, const QColor& second)
+{
+	const auto luminance = [](const QColor& colour) {
+		const auto channel = [](double value) { return value <= 0.03928 ? value / 12.92 : std::pow((value + 0.055) / 1.055, 2.4); };
+		return 0.2126 * channel(colour.redF()) + 0.7152 * channel(colour.greenF()) + 0.0722 * channel(colour.blueF());
+	};
+	const double a = luminance(first);
+	const double b = luminance(second);
+	return (std::max(a, b) + 0.05) / (std::min(a, b) + 0.05);
+}
+
+// Code IDE round 2 (editor lane): Quake's gold characters in 8-bit text take
+// the theme's gold format, which meets contrast in every theme; control
+// characters, invisible in fonts, are left room and no ink for the editor's
+// box, in any document.
+void checkGoldText()
+{
+	const struct {
+		StudioTheme studio;
+		bool light;
+		bool contrast;
+	} themes[] = {
+		{StudioTheme::Dark, false, false},
+		{StudioTheme::Light, true, false},
+		{StudioTheme::HighContrastDark, false, true},
+		{StudioTheme::HighContrastLight, true, true},
+	};
+	for (const auto& entry : themes) {
+		const StudioSyntaxTheme theme = studioSyntaxTheme(entry.light, entry.contrast);
+		const QColor background = studioThemeTokens(entry.studio, UiDensity::Standard, 100).colors.input;
+		const double needed = entry.contrast ? 7.0 : 4.5;
+		expect(theme.goldText.isValid() && contrastRatio(theme.goldText, background) >= needed && contrastRatio(theme.goldText, theme.goldBackground) >= needed,
+			QStringLiteral("gold text meets %1:1 on the editor (%2) and on its tint (%3) in theme %4")
+				.arg(needed).arg(contrastRatio(theme.goldText, background), 0, 'f', 2).arg(contrastRatio(theme.goldText, theme.goldBackground), 0, 'f', 2)
+				.arg(static_cast<int>(entry.studio)));
+		for (const QColor& other : {theme.text, theme.comment, theme.keyword, theme.secondaryKeyword, theme.stringLiteral, theme.number, theme.directive, theme.identifier}) {
+			expect(theme.goldText != other, QStringLiteral("gold text has a colour of its own in theme %1").arg(static_cast<int>(entry.studio)));
+		}
+		expect(theme.goldBackground != background, QStringLiteral("gold text has a tint in theme %1").arg(static_cast<int>(entry.studio)));
+	}
+
+	const QString line = QStringLiteral("centerprint(\"Á\u0085!\"); // é\n");
+	Highlighted gold = highlight(StudioLanguage::QuakeC, line);
+	expect(!gold.highlighter->eightBitText() && formatAt(*gold.document, 0, 13).foreground().color() == kTheme.stringLiteral,
+		QStringLiteral("outside 8-bit text an Á is a letter in its string"));
+	expect(formatAt(*gold.document, 0, 14).fontLetterSpacingType() == QFont::PercentageSpacing && formatAt(*gold.document, 0, 14).fontLetterSpacing() == 200.0
+			&& formatAt(*gold.document, 0, 14).foreground().color().alpha() == 0,
+		QStringLiteral("a C1 character has room for its box and no ink in any document"));
+	gold.highlighter->setEightBitText(true);
+	gold.highlighter->finishPendingHighlight();
+	const QTextCharFormat letter = formatAt(*gold.document, 0, 13);
+	expect(gold.highlighter->eightBitText() && letter.foreground().color() == kTheme.goldText && letter.background().color() == kTheme.goldBackground,
+		QStringLiteral("in 8-bit text 0xC1 is gold"));
+	const QTextCharFormat comment = formatAt(*gold.document, 0, 23);
+	expect(comment.foreground().color() == kTheme.goldText && comment.fontItalic(), QStringLiteral("gold in a comment keeps the comment's italics"));
+	const QTextCharFormat control = formatAt(*gold.document, 0, 14);
+	expect(control.fontLetterSpacingType() == QFont::PercentageSpacing && control.foreground().color().alpha() == 0 && control.background().color() == kTheme.goldBackground,
+		QStringLiteral("a C1 character in 8-bit text is a gold control character"));
+	expect(formatAt(*gold.document, 0, 15).foreground().color() == kTheme.stringLiteral && formatAt(*gold.document, 0, 12).foreground().color() == kTheme.stringLiteral,
+		QStringLiteral("the characters either side keep their string colour"));
+	QPlainTextEdit editor;
+	editor.setDocument(gold.document.get());
+	editor.resize(600, 200);
+	editor.show();
+	QCoreApplication::processEvents();
+	const QTextLayout* layout = gold.document->firstBlock().layout();
+	const QTextLine first = layout->lineForTextPosition(14);
+	const qreal place = first.cursorToX(15) - first.cursorToX(14);
+	const qreal letterWidth = first.cursorToX(14) - first.cursorToX(13);
+	expect(first.isValid() && place >= 1.8 * letterWidth && letterWidth > 0,
+		QStringLiteral("the C1 character's place is twice a character wide (%1 against %2)").arg(place).arg(letterWidth));
+	editor.setDocument(nullptr);
+	gold.highlighter->setEightBitText(false);
+	gold.highlighter->finishPendingHighlight();
+	expect(formatAt(*gold.document, 0, 13).foreground().color() == kTheme.stringLiteral, QStringLiteral("turning 8-bit off takes the gold away again"));
+	Highlighted plain = highlight(StudioLanguage::PlainText, QStringLiteral("a\u0001b\tc"));
+	expect(formatAt(*plain.document, 0, 1).fontLetterSpacingType() == QFont::PercentageSpacing && formatAt(*plain.document, 0, 3).fontLetterSpacing() != 200.0,
+		QStringLiteral("a C0 control character has room for its box; a tab does not"));
+}
+
 QString largeMapText(int targetCharacters)
 {
 	QString text;
@@ -554,6 +637,7 @@ int main(int argc, char** argv)
 	checkQuakeC();
 	checkIdTechFormats();
 	checkDiagnostics();
+	checkGoldText();
 	checkProgressiveHighlighting();
 	if (g_ok) {
 		std::cout << "syntax-highlight-smoke passed\n";

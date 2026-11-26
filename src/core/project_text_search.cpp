@@ -434,18 +434,19 @@ AssetTextSearchReport findReplaceProjectText(const AssetTextSearchRequest& reque
 					change.replacementCount = int(edits.size());
 					change.textSha256 = textHash;
 					if (buffer) {
-						// An open 8-bit (ISO-8859-1) document stores nothing above
-						// U+00FF; refused here, file by file, as an unopened file is,
-						// rather than at its next save.
-						if (textEncodingFromName(buffer->encoding) == TextEncoding::Latin1) {
+						// An open 8-bit document (ISO-8859-1 or DOS CP437) stores only
+						// its own 256 characters; refused here, file by file, as an
+						// unopened file is, rather than at its next save.
+						const std::optional<TextEncoding> bufferEncoding = textEncodingFromName(buffer->encoding);
+						if (bufferEncoding && textEncodingIsEightBit(*bufferEncoding)) {
 							QString replaced = text;
 							for (auto edit = edits.crbegin(); edit != edits.crend(); ++edit) {
 								replaced.replace(edit->offset, edit->length, edit->replacement);
 							}
-							const qsizetype unencodable = firstUnencodableCharacter(TextEncoding::Latin1, replaced);
+							const qsizetype unencodable = firstUnencodableCharacter(*bufferEncoding, replaced);
 							if (unencodable >= 0) {
 								warn(QCoreApplication::translate("SlopStudioProjectText", "Unable to prepare replacements for %1: %2")
-										.arg(path, unencodableCharacterMessage(TextEncoding::Latin1, replaced, unencodable)));
+										.arg(path, unencodableCharacterMessage(*bufferEncoding, replaced, unencodable)));
 								return;
 							}
 						}

@@ -2,8 +2,10 @@
 
 // The project's own build pipelines (Build > Build Pipelines…): each a name,
 // an ordered list of compiler profile stages with arguments, an on/off switch
-// and an input, and variables. The preview plans the pipeline against the
-// Build page's input, so the command lines are the ones a run would use.
+// and an input, and variables. A Custom program stage runs a program of the
+// user's own, with its folder, the files it writes and patterns for its
+// problem lines. The preview plans the pipeline against the Build page's
+// input, so the command lines are the ones a run would use.
 
 #include "core/build_pipeline.h"
 
@@ -12,6 +14,7 @@
 
 class QComboBox;
 class QDialogButtonBox;
+class QFormLayout;
 class QLabel;
 class QLineEdit;
 class QListWidget;
@@ -47,6 +50,8 @@ private:
 	void moveStage(int offset);
 	void showStage(int row);
 	void storeStage();
+	void browseStageProgram();
+	void showCustomProgramRows(bool visible);
 	void addVariable();
 	void removeVariable();
 	void storeVariables();
@@ -81,6 +86,14 @@ private:
 	QComboBox* m_stageProfile = nullptr;
 	QComboBox* m_stageInput = nullptr;
 	QLineEdit* m_stageArguments = nullptr;
+	// A custom-program stage's rows, shown only for one.
+	QFormLayout* m_stageForm = nullptr;
+	QWidget* m_stageProgramRow = nullptr;
+	QLineEdit* m_stageProgram = nullptr;
+	QPushButton* m_stageProgramBrowse = nullptr;
+	QLineEdit* m_stageFolder = nullptr;
+	QPlainTextEdit* m_stageOutputs = nullptr;
+	QPlainTextEdit* m_stagePatterns = nullptr;
 	QTableWidget* m_variables = nullptr;
 	QPushButton* m_variableAdd = nullptr;
 	QPushButton* m_variableRemove = nullptr;

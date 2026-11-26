@@ -33,10 +33,56 @@ outside-project files and linked source paths are excluded or rejected. The
 server can independently read project files and write its own indexes or caches;
 the protocol connection does not sandbox the executable.
 
-The executable and arguments are remembered as inert preferences. Opening a
-project, restoring a session or starting SlopStudio never starts a server.
-Changing projects stops the connection; choose Connect again for the new root.
-There is one connection with one language/extension configuration at a time.
+### Profiles per project
+
+A project keeps several profiles, one per language family (clangd for C and
+C++, a QuakeC server for `.qc` and `.qh`, ...). **Profile** chooses the one the
+panel shows; **Add Profile** offers **C and C++ (clangd)**, **QuakeC** and
+**Another Language** as starting points; **Remove Profile** forgets the shown
+one while it is disconnected. Each profile has its own connection, restart
+budget, progress, shared-document set and log, so several servers run at once.
+Requests for the current document go to the running server whose profile lists
+its extension (`CodeLanguagePanel::client()`), and otherwise to the shown
+profile. The palette's **Connect**, **Disconnect** and **Restart Language
+Server** first show the profile for the open file's extension. The status names
+the other running connections, and each profile's state shows in words beside
+its name.
+
+A project without profiles of its own shows the **Studio default** profile
+(`code/languageServer`, the setup last connected anywhere). Connecting, adding,
+removing or opting in to automatic connection makes the list the project's own.
+The list is stored in the user's settings keyed by the project root
+(`StudioSettings::projectLanguageServers`, `code/languageServerProjects`, at
+most 64 projects, least recently written dropped), not in the project
+manifest: program paths are this machine's, and an approval to start a program
+automatically is this user's trust in that exact file, which must never travel
+with a shared or downloaded project. Removing the last profile returns the
+project to the studio default.
+
+### Connect automatically
+
+Nothing starts a server by itself unless the user opted in for that project.
+Opening a project, restoring a session or starting SlopStudio otherwise never
+starts one, and changing projects stops every connection of the old one without
+restarting it.
+
+**Connect automatically for this project** is per profile and per project.
+Ticking it reads the program's SHA-256 off the GUI thread and records the
+program's path and digest with the profile (`automatic: {program, sha256}`).
+When the project opens, or a document opens, the panel looks a moment later for
+profiles that may connect automatically and have a matching document of the
+project open. For each it checks that the profile's program is still the
+approved path, that the file is there, and, reading it again in the background,
+that its SHA-256 is unchanged. Only then does it start the server, as an
+Activity task titled **Connect Language Server Automatically**. A changed,
+moved or missing program is not started: the panel, the status bar and a failed
+Activity task say why, and the profile is not tried again this session.
+**Connect** (or **Restart**) approves the program as it is then and records the
+new digest; clearing the box forgets the approval. A manual **Disconnect**, or
+an automatic start that fails, also holds the profile until the project is
+opened again.
+
+### Restarts, progress and limits
 
 A server that exits on its own after it was ready (a crash, not a refused start
 or a protocol error) is restarted with the same settings after 0.5, 1 and 2
@@ -222,8 +268,12 @@ action; they do not constrain the provider's rename. When no server shares the
 file, F2 asks for the new name (letters, digits and underscores) and prepares a
 textual replace preview instead: whole words, matching case, in the open file's
 language family (`.qc` and `.qh` for QuakeC, the C and header suffixes for C),
-including open tabs' unsaved text. It is labelled as textual, and comments and
-strings are not yet told apart, so review the rows before **Apply**.
+including open tabs' unsaved text. Each hit is read with the script tokenizer
+for its file's language: hits in comments and strings are left out, each file's
+change is prepared again from its code hits, the status says how many were left,
+and the definition the index knows is listed first. **Include comments and
+strings**, shown under Search Results for this preview, prepares it again with
+every hit. Review the rows before **Apply**.
 
 Matching open documents synchronize first, including inactive unsaved tabs.
 Every open target must have a captured synchronized snapshot; versioned edits
@@ -302,8 +352,11 @@ snapshot. Editing source, changing document/project context or disconnecting
 cancels pending lookup. Moving the caret alone does not cancel this search.
 
 Disconnected or unsupported documents use the existing case-sensitive,
-whole-word project text search, which can include comments, strings and unrelated
-bindings. Connected semantic searches display empty results or errors explicitly.
+whole-word project text search, which can include unrelated bindings. Each of
+its rows is tagged **code**, **comment** or **string** by the script tokenizer
+for the file's language (`codeTextRegions`), and the hit at the best-ranked
+definition the index knows comes first, tagged **definition**; the status counts
+each kind. Connected semantic searches display empty results or errors explicitly.
 Reference results are for navigation and cannot be used as replacement previews.
 **Search Text** starts a separate textual query using the panel's fields and
 filters; those filters do not change a server reference query. Neither lookup
@@ -606,8 +659,14 @@ source hashes and limits. `language-completion-ui-smoke` checks popup metadata,
 local fallback, related edits, undo/redo, unsaved bytes and stale replies, with
 100%/200% popup renders. `language-server-ui-smoke`
 checks explicit connection, inactive/unsaved buffers, Problems, definition
-navigation, caret guards, project switching and direct QWidget renders at
-100%/200% scale with high contrast, RTL and expanded translations. Physical
+navigation, caret guards, project switching, per-project profiles (the studio
+default for a project without its own, Add, switch, Remove, the set coming back
+with its project, named focusable controls), Connect automatically (the
+recorded path and SHA-256, a changed or missing program refused and not tried
+again, an approved server connecting when a matching file opens, listed in
+Activity) and direct QWidget renders at 100%/200% scale with high contrast, RTL
+and expanded translations. `settings-smoke` checks the per-project store by any
+spelling of the root, forgetting, and the 64-project bound. Physical
 keyboard, screen-reader and macOS/Linux acceptance remain separate gates.
 `language-completion-resolve-smoke` checks effective defaults and opaque data,
 identity protection, related-edit validation, cancellation, stale versions and
@@ -626,7 +685,9 @@ The field bar also fits a 600-pixel pane with labeled navigation controls.
 range/hash validation, cancellation and read/display limits.
 `language-references-ui-smoke` covers provider status, exact-range navigation,
 inactive unsaved buffers, stale results, cancellation, disconnect, local fallback
-and direct 100%/200% widget renders with high contrast and expanded RTL labels.
+(its rows tagged code, comment and string, the definition first, no rename
+toggle) and direct 100%/200% widget renders with high contrast and expanded RTL
+labels.
 `language-hover-smoke` checks content types, ranges, source hashes, Unicode and
 limits. `language-hover-ui-smoke` covers Markdown/resource isolation, selectable
 documentation, unsaved sources, pointer hints, cancellation and stale replies,
@@ -648,7 +709,9 @@ normal Save and direct 100%/200% progress renders with expanded RTL labels.
 `language-rename-smoke` covers preparation, both WorkspaceEdit representations,
 versions, live snapshots, path/range rejection, cancellation, mixed line endings,
 whole-plan hashes and CLI guarded writes. `language-rename-ui-smoke` covers the
-name/review dialogs, mixed unsaved/disk edits, Undo, stale previews, cancellation,
+name/review dialogs, the offline rename leaving comment and string uses alone
+until **Include comments and strings** is on (definition first), mixed
+unsaved/disk edits, Undo, stale previews, cancellation,
 unsupported operations and 100%/200% review renders with high contrast and
 expanded RTL labels. These tests call Qt/service methods directly.
 

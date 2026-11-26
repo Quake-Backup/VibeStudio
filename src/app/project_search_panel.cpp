@@ -56,6 +56,10 @@ struct ProjectSearchPanel::Work {
 	bool references = false;
 	QString cancellationReason;
 	AssetTextSearchReport result;
+	// A built-in reference list or rename: each match's context.
+	QStringList contexts;
+	int commentsLeftOut = 0;
+	int stringsLeftOut = 0;
 };
 
 ProjectSearchPanel::ProjectSearchPanel(QWidget* parent) : QWidget(parent)
@@ -119,6 +123,13 @@ ProjectSearchPanel::ProjectSearchPanel(QWidget* parent) : QWidget(parent)
 	options->addWidget(m_wholeWords);
 	options->addWidget(m_regularExpression);
 	options->addWidget(filterToggle);
+	// Shown for a rename without a language server only.
+	m_includeCommentsStrings = new QCheckBox(tr("Include c&omments and strings"));
+	m_includeCommentsStrings->setObjectName(QStringLiteral("projectSearchIncludeCommentsStrings"));
+	m_includeCommentsStrings->setAccessibleName(tr("Rename in comments and strings too"));
+	m_includeCommentsStrings->setToolTip(tr("Off, the rename changes the name only where it is code; uses in comments and strings stay as they are. On, they are renamed too. The preview is prepared again when this changes."));
+	m_includeCommentsStrings->hide();
+	options->addWidget(m_includeCommentsStrings);
 	options->addStretch();
 	m_cancel = new QPushButton(tr("Cancel"));
 	m_cancel->setObjectName(QStringLiteral("projectSearchCancel"));
@@ -202,6 +213,12 @@ ProjectSearchPanel::ProjectSearchPanel(QWidget* parent) : QWidget(parent)
 		connect(option, &QCheckBox::toggled, this, [this]() { invalidatePreview(); });
 	}
 	connect(m_replaceEnabled, &QCheckBox::toggled, m_replace, &QWidget::setEnabled);
+	connect(m_includeCommentsStrings, &QCheckBox::toggled, this, [this](bool include) {
+		if (!m_codeReferences || busy() || m_codeReferences->includeCommentsAndStrings == include) { return; }
+		CodeTextReferenceRequest request = *m_codeReferences;
+		request.includeCommentsAndStrings = include;
+		launch({}, false, {}, {}, std::move(request));
+	});
 	m_progressTimer = new QTimer(this);
 	m_progressTimer->setInterval(100);
 	connect(m_progressTimer, &QTimer::timeout, this, [this]() {
@@ -263,6 +280,7 @@ void ProjectSearchPanel::updateButtons()
 	m_search->setEnabled(!busy() && !m_root.isEmpty() && !m_find->text().isEmpty() && patternError().isEmpty());
 	m_cancel->setEnabled(m_waitingReferences || (m_work && !m_work->cancel));
 	m_apply->setEnabled(!busy() && m_previewCurrent && m_report.canApply());
+	m_includeCommentsStrings->setEnabled(!busy());
 }
 
 void ProjectSearchPanel::startSearch()
@@ -286,9 +304,8 @@ void ProjectSearchPanel::startSearch()
 	launch(request, false);
 }
 
-void ProjectSearchPanel::startSearch(const AssetTextSearchRequest& request)
+void ProjectSearchPanel::showRequest(const AssetTextSearchRequest& request)
 {
-	if (busy()) { return; }
 	setRootPath(request.rootPath);
 	m_find->setText(request.findText);
 	m_replaceEnabled->setChecked(request.replace);
@@ -298,7 +315,25 @@ void ProjectSearchPanel::startSearch(const AssetTextSearchRequest& request)
 	m_regularExpression->setChecked(request.regularExpression);
 	m_include->setText(request.includeGlobs.join(QStringLiteral("; ")));
 	m_exclude->setText(request.excludeGlobs.join(QStringLiteral("; ")));
+}
+
+void ProjectSearchPanel::startSearch(const AssetTextSearchRequest& request)
+{
+	if (busy()) { return; }
+	showRequest(request);
 	launch(request, false);
+}
+
+void ProjectSearchPanel::startCodeReferences(const CodeTextReferenceRequest& request)
+{
+	if (busy()) { return; }
+	showRequest(request.search);
+	launch({}, false, {}, {}, request);
+}
+
+QStringList ProjectSearchPanel::resultContexts() const
+{
+	return m_contexts;
 }
 
 void ProjectSearchPanel::cancel()
@@ -332,6 +367,8 @@ quint64 ProjectSearchPanel::beginLanguageRequest(const QString& root, const QStr
 	setRootPath(root); ++m_generation;
 	m_report = {}; m_report.rootPath = m_root; m_report.findText = symbol.left(256); m_report.referenceProvider = provider.isEmpty() ? tr("Language server") : provider;
 	m_report.semanticRename = rename; m_report.codeActionTitle = actionTitle;
+	// A language server's result is never a built-in one: no tags, no toggle.
+	m_codeReferences.reset(); m_contexts.clear(); m_commentsLeftOut = 0; m_stringsLeftOut = 0; m_includeCommentsStrings->hide();
 	m_previewCurrent = false; m_find->setText(m_report.findText); m_replaceEnabled->setChecked(false); m_search->setText(tr("Search Text"));
 	m_waitingReferences = true; m_cancelReferences = std::move(cancel);
 	m_results->clear(); m_details->clear(); setSearchControlsEnabled(false); updateButtons();
@@ -414,7 +451,8 @@ void ProjectSearchPanel::applyPreview()
 	launch({}, true);
 }
 
-void ProjectSearchPanel::launch(AssetTextSearchRequest request, bool applying, std::optional<LanguageReferenceRequest> references, std::optional<LanguageWorkspaceEditRequest> languageEdits)
+void ProjectSearchPanel::launch(AssetTextSearchRequest request, bool applying, std::optional<LanguageReferenceRequest> references, std::optional<LanguageWorkspaceEditRequest> languageEdits,
+	std::optional<CodeTextReferenceRequest> codeReferences)
 {
 	if (busy()) { return; }
 	if (!references && !languageEdits && !applying) { m_search->setText(tr("Search")); }
@@ -426,12 +464,29 @@ void ProjectSearchPanel::launch(AssetTextSearchRequest request, bool applying, s
 	const quint64 generation = m_generation;
 	const AssetTextSearchReport preview = m_report;
 	if (!applying && !references && !languageEdits) { m_report = {}; }
+	// A built-in reference list or rename keeps its request, for Include
+	// comments and strings; any other search or language result ends it.
+	// Applying keeps the rows' contexts, since the rows stay.
+	if (codeReferences) {
+		request = codeReferences->search;
+		m_codeReferences = codeReferences;
+	} else if (!applying) {
+		m_codeReferences.reset();
+	}
+	if (applying) { state->contexts = m_contexts; }
+	else { m_contexts.clear(); m_commentsLeftOut = 0; m_stringsLeftOut = 0; }
+	{
+		const QSignalBlocker blocker(m_includeCommentsStrings);
+		m_includeCommentsStrings->setChecked(m_codeReferences && m_codeReferences->includeCommentsAndStrings);
+	}
+	m_includeCommentsStrings->setVisible(m_codeReferences && m_codeReferences->search.replace);
 	request.dryRun = true;
 	if (!applying && !references && !languageEdits && captureBuffers) { request.buffers = captureBuffers(); }
 	request.isCancelled = [state]() { return state->cancel.load(); };
 	request.progress = [state](int files, int matches) { state->files = files; state->matches = matches; };
 	if (references) { references->isCancelled = request.isCancelled; references->progress = request.progress; }
 	if (languageEdits) { languageEdits->isCancelled = request.isCancelled; languageEdits->progress = request.progress; }
+	if (codeReferences) { codeReferences->search = request; }
 	// Search controls are frozen during the scan, so the visible controls
 	// always describe the preview returned by this worker.
 	setSearchControlsEnabled(false);
@@ -468,7 +523,18 @@ void ProjectSearchPanel::launch(AssetTextSearchRequest request, bool applying, s
 	}
 	if (!references && !languageEdits && operationStarted) { operationStarted(applying); }
 	const bool deferBuffers = bool(applyBuffers);
-	auto* worker = QThread::create([state, request, preview, applying, deferBuffers, references = std::move(references), languageEdits = std::move(languageEdits)]() {
+	auto* worker = QThread::create([state, request, preview, applying, deferBuffers, references = std::move(references), languageEdits = std::move(languageEdits),
+		codeReferences = std::move(codeReferences)]() {
+		if (codeReferences) {
+			CodeTextReferenceReport tagged = prepareCodeTextReferences(*codeReferences);
+			for (qsizetype i = 0; i < tagged.contexts.size(); ++i) {
+				state->contexts << (tagged.definitions.value(i) ? QStringLiteral("definition") : tagged.contexts.at(i));
+			}
+			state->commentsLeftOut = tagged.commentsLeftOut;
+			state->stringsLeftOut = tagged.stringsLeftOut;
+			state->result = std::move(tagged.report);
+			return;
+		}
 		state->result = languageEdits ? prepareLanguageWorkspaceEdit(*languageEdits) : references ? prepareLanguageReferences(*references) : applying ? applyProjectTextReplacements(preview, [state]() { return state->cancel.load(); }, {}, deferBuffers)
 			: findReplaceProjectText(request);
 	});
@@ -495,6 +561,10 @@ void ProjectSearchPanel::launch(AssetTextSearchRequest request, bool applying, s
 		if (writeDialog) { writeDialog->accept(); writeDialog->deleteLater(); }
 		if (generation == m_generation) {
 			m_report = state->result;
+			// Contexts are kept only while they still name each row.
+			m_contexts = state->contexts.size() == m_report.matches.size() ? state->contexts : QStringList();
+			m_commentsLeftOut = state->commentsLeftOut;
+			m_stringsLeftOut = state->stringsLeftOut;
 			m_previewCurrent = !state->applying && (!state->references || m_report.hasLanguageEdits());
 			presentReport();
 		} else {
@@ -512,14 +582,23 @@ void ProjectSearchPanel::launch(AssetTextSearchRequest request, bool applying, s
 void ProjectSearchPanel::presentReport()
 {
 	m_results->clear();
-	for (const auto& match : m_report.matches) {
-		auto* item = new QListWidgetItem(QStringLiteral("%1:%2:%3  %4").arg(QDir(m_report.rootPath).relativeFilePath(match.filePath))
-			.arg(match.line).arg(match.column).arg(match.lineText.left(400))
+	const bool tagged = !m_contexts.isEmpty() && m_contexts.size() == m_report.matches.size();
+	for (qsizetype row = 0; row < m_report.matches.size(); ++row) {
+		const auto& match = m_report.matches.at(row);
+		const QString relative = QDir(m_report.rootPath).relativeFilePath(match.filePath);
+		const QString context = tagged ? codeTextReferenceContextLabel(m_contexts.at(row)) : QString();
+		auto* item = new QListWidgetItem((tagged ? QStringLiteral("%1:%2:%3  [%4]  %5").arg(relative).arg(match.line).arg(match.column).arg(context, match.lineText.left(400))
+				: QStringLiteral("%1:%2:%3  %4").arg(relative).arg(match.line).arg(match.column).arg(match.lineText.left(400)))
 			+ (match.bufferId.isEmpty() ? QString() : tr(" [open document]")), m_results);
 		item->setData(Qt::UserRole, match.line);
 		item->setData(Qt::UserRole + 3, match.filePath);
 		item->setData(Qt::UserRole + 4, match.column);
 		item->setToolTip(QDir::toNativeSeparators(match.filePath));
+		if (tagged) {
+			// The context first, so a screen reader says what the hit is.
+			item->setData(Qt::UserRole + 5, m_contexts.at(row));
+			item->setData(Qt::AccessibleTextRole, tr("%1: %2, line %3, column %4: %5").arg(context, relative).arg(match.line).arg(match.column).arg(match.lineText.left(400)));
+		}
 	}
 	QString status;
 	if (!m_report.codeActionTitle.isEmpty() && m_report.dryRun) {
@@ -545,6 +624,21 @@ void ProjectSearchPanel::presentReport()
 		else if (m_report.canApply()) { status += QLatin1Char(' ') + tr("Review the before and after text, then apply the preview."); }
 		else if (m_report.replace && m_report.matchCount > 0) { status += QLatin1Char(' ') + tr("The replacement would leave these files unchanged."); }
 	}
+	// A built-in reference list or rename says what its hits are.
+	if (tagged && m_report.dryRun) {
+		const auto count = [this](const QString& context) { return int(std::count(m_contexts.cbegin(), m_contexts.cend(), context)); };
+		const int code = count(QStringLiteral("code")) + count(QStringLiteral("definition"));
+		status += QLatin1Char(' ') + tr("In code: %1 · In comments: %2 · In strings: %3.").arg(code).arg(count(QStringLiteral("comment"))).arg(count(QStringLiteral("string")));
+		if (count(QStringLiteral("definition")) > 0) { status += QLatin1Char(' ') + tr("The definition is listed first."); }
+	}
+	if (m_codeReferences && m_codeReferences->search.replace && m_report.dryRun) {
+		const int leftOut = m_commentsLeftOut + m_stringsLeftOut;
+		if (leftOut > 0) {
+			status += QLatin1Char(' ') + tr("%n use(s) in comments and strings left unchanged; turn on Include comments and strings to rename them too.", nullptr, leftOut);
+		} else if (m_codeReferences->includeCommentsAndStrings) {
+			status += QLatin1Char(' ') + tr("Uses in comments and strings are renamed too.");
+		}
+	}
 	m_status->setText(status);
 	if (!m_report.warnings.isEmpty() || !m_report.dryRun) {
 		m_details->setPlainText(m_report.warnings.join(QLatin1Char('\n')) + QLatin1Char('\n')
@@ -567,6 +661,7 @@ void ProjectSearchPanel::showMatchDetails()
 	QString details = (m_report.referenceProvider.isEmpty() || m_report.hasLanguageEdits() ? tr("%1\nLine %2, column %3\n\nBefore:\n%4") : tr("%1\nLine %2, column %3\n\nSource:\n%4"))
 		.arg(QDir::toNativeSeparators(match.filePath)).arg(match.line).arg(match.column).arg(match.rawLine.left(8192));
 	details += tr("\n\nSource: %1 · Encoding: %2").arg(match.bufferId.isEmpty() ? tr("Saved file") : tr("Open document snapshot"), match.encoding);
+	if (row < m_contexts.size() && m_contexts.size() == m_report.matches.size()) { details += tr("\n\nRead as: %1").arg(codeTextReferenceContextLabel(m_contexts.at(row))); }
 	if (m_report.replace) { details += tr("\n\nAfter:\n%1").arg(match.replacementLine.left(8192)); }
 	if (match.rawLine.size() > 8192 || match.replacementLine.size() > 8192) { details += m_report.referenceProvider.isEmpty() ? tr("\n\nPreview shortened. Replacements use the complete line.") : tr("\n\nSource preview shortened."); }
 	if (!m_report.referenceProvider.isEmpty()) { details += (m_report.hasLanguageEdits() ? tr("\n\nEdit provider: %1. Each edit uses the reviewed source snapshot.") : tr("\n\nReference provider: %1. Locations are checked against this source snapshot.")).arg(m_report.referenceProvider); }

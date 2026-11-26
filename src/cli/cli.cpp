@@ -43,6 +43,7 @@
 #include "cli/level_map_script.h"
 #include "cli/launch_profiles.h"
 #include "cli/code_check.h"
+#include "cli/code_editorconfig.h"
 #include "cli/build_pipelines.h"
 #include "cli/level_region_selection.h"
 #include "cli/level_object_selection.h"
@@ -509,13 +510,14 @@ QVector<CliCommandDescriptor> cliCommandDescriptors()
 		{QStringLiteral("code"), QStringLiteral("language-server"), QStringLiteral("Run a local stdio server for diagnostics, --line/--column definitions, --hover, --signature-help, --completion (with optional --resolve-completion <index>) or --references. Preview --rename <name>, or list --code-actions and preview --action-index <n>; their --write requires --expected-plan-sha256. Preview --format-document or --format-range with --end-line/--end-column, --tab-size and --insert-spaces; formatting --write requires --expected-sha256. Code actions accept optional range endpoints. --server is absolute."), {QStringLiteral("slopstudio --cli code language-server ./main.cpp --server /absolute/path/clangd --root . --language cpp --json")}},
 		{QStringLiteral("code"), QStringLiteral("index"), QStringLiteral("Index a project source tree with language hooks, diagnostics, symbols, and the build entry points found (progs.src, Makefile, CMakeLists.txt, meson.build, ACS, .q3asm)."), {QStringLiteral("slopstudio --cli code index ./mymod --find monster --json")}},
 		{QStringLiteral("code"), QStringLiteral("check"), QStringLiteral("Run the Code page's Problems checks (unterminated strings, unbalanced braces, unknown shader directives, malformed key/value pairs) on a file or every code file under a folder; exit 4 when a problem is found. --max-files bounds a folder."), {QStringLiteral("slopstudio --cli code check ./mymod/progs --json")}},
+		{QStringLiteral("code"), QStringLiteral("editorconfig"), QStringLiteral("Print the .editorconfig properties that apply to a file, as the Code page uses them (indentation, tab width, line endings, charset, trailing whitespace, final newline), each with the file, line and section that set it, and the .editorconfig files read up to the root one. The file need not exist yet."), {QStringLiteral("slopstudio --cli code editorconfig ./mymod/progs/client.qc --json")}},
 		{QStringLiteral("code"), QStringLiteral("files"), QStringLiteral("List project source files and cached metadata using the same bounded catalog and property queries as the Code Files panel."), {QStringLiteral("slopstudio --cli code files ./mymod --where \"ext=qc size>1kb\" --json")}},
-		{QStringLiteral("code"), QStringLiteral("text-info"), QStringLiteral("Inspect a text file's encoding (detected, or --encoding auto|utf-8|latin-1), BOM, line endings, high-byte count, editability, and source SHA-256. Files that are not valid UTF-8 read as editable 8-bit ISO-8859-1."), {QStringLiteral("slopstudio --cli code text-info ./scripts/game.qc --json"), QStringLiteral("slopstudio --cli code text-info ./progs/client.qc --encoding latin-1 --json")}},
-		{QStringLiteral("code"), QStringLiteral("text-save"), QStringLiteral("Preview a format-preserving save from --input, read in the source's encoding (--input-encoding source|auto|utf-8|latin-1); --encoding reads the source; --write requires --expected-sha256 from text-info. A character the encoding cannot store fails with its line and column."), {QStringLiteral("slopstudio --cli code text-save ./scripts/game.qc --input ./edited.qc --dry-run --json")}, true, true, true},
+		{QStringLiteral("code"), QStringLiteral("text-info"), QStringLiteral("Inspect a text file's encoding (detected, or --encoding auto|utf-8|latin-1|cp437), BOM, line endings, high-byte count, editability, and source SHA-256. Files that are not valid UTF-8 read as editable 8-bit ISO-8859-1; DOS code page 437 is read only with --encoding cp437."), {QStringLiteral("slopstudio --cli code text-info ./scripts/game.qc --json"), QStringLiteral("slopstudio --cli code text-info ./progs/client.qc --encoding latin-1 --json"), QStringLiteral("slopstudio --cli code text-info ./doom/patch.deh --encoding cp437 --json")}},
+		{QStringLiteral("code"), QStringLiteral("text-save"), QStringLiteral("Preview a format-preserving save from --input, read in the source's encoding (--input-encoding source|auto|utf-8|latin-1|cp437); --encoding reads the source; --write requires --expected-sha256 from text-info. A character the encoding cannot store fails with its line and column."), {QStringLiteral("slopstudio --cli code text-save ./scripts/game.qc --input ./edited.qc --dry-run --json")}, true, true, true},
 		{QStringLiteral("code"), QStringLiteral("text-create"), QStringLiteral("Preview creating an empty text file or importing --input; --write commits and existing destinations require --expected-sha256."), {QStringLiteral("slopstudio --cli code text-create ./scripts/new.qc --dry-run --json")}, true, true, true},
 		{QStringLiteral("code"), QStringLiteral("recoveries"), QStringLiteral("Inspect local text recovery copies; --directory selects a recovery folder."), {QStringLiteral("slopstudio --cli code recoveries --json")}},
-		{QStringLiteral("code"), QStringLiteral("text-recover"), QStringLiteral("Preview exporting a verified recovery copy to --output in its recorded encoding, or --output-encoding utf-8|latin-1; --write commits and existing destinations require --expected-sha256."), {QStringLiteral("slopstudio --cli code text-recover ./copy.vstextrecovery --output ./restored.qc --dry-run --json")}, true, true, true},
-		{QStringLiteral("code"), QStringLiteral("text-save-as"), QStringLiteral("Preview a format-preserving copy to --output, optionally using edited --input; --encoding reads the source, --input-encoding the input, and --output-encoding utf-8|latin-1 converts the copy; writing over an existing destination requires its --expected-sha256."), {QStringLiteral("slopstudio --cli code text-save-as ./scripts/game.qc --output ./scripts/copy.qc --dry-run --json")}, true, true, true},
+		{QStringLiteral("code"), QStringLiteral("text-recover"), QStringLiteral("Preview exporting a verified recovery copy to --output in its recorded encoding, or --output-encoding utf-8|latin-1|cp437; --write commits and existing destinations require --expected-sha256."), {QStringLiteral("slopstudio --cli code text-recover ./copy.vstextrecovery --output ./restored.qc --dry-run --json")}, true, true, true},
+		{QStringLiteral("code"), QStringLiteral("text-save-as"), QStringLiteral("Preview a format-preserving copy to --output, optionally using edited --input; --encoding reads the source, --input-encoding the input, and --output-encoding utf-8|latin-1|cp437 converts the copy; writing over an existing destination requires its --expected-sha256."), {QStringLiteral("slopstudio --cli code text-save-as ./scripts/game.qc --output ./scripts/copy.qc --dry-run --json")}, true, true, true},
 		{QStringLiteral("localization"), QStringLiteral("report"), QStringLiteral("Print localization targets, pseudo-localization, RTL smoke coverage, locale formatting, and catalog status."), {QStringLiteral("slopstudio --cli localization report --locale ar --json")}},
 		{QStringLiteral("localization"), QStringLiteral("targets"), QStringLiteral("List the documented localization target set."), {QStringLiteral("slopstudio --cli localization targets")}},
 		{QStringLiteral("accessibility"), QStringLiteral("report"), QStringLiteral("Print every accessibility preference, the speech engine and how many voices it has, and the languages the system asks for."), {QStringLiteral("slopstudio --cli accessibility report --json")}},
@@ -643,7 +645,7 @@ QVector<CliCommandDescriptor> cliCommandDescriptors()
 		{QStringLiteral("map"), QStringLiteral("place-model"), QStringLiteral("Place a package model in a map with the shared placement service: a Quake III map bakes MD3, ASE, MDC, MD2, OBJ, LWO or FM as misc_model; a Quake or Quake II map places MDL or MD2 (other formats warn that only source ports read them) as --class, else misc_model or misc_gamemodel from --definitions. Optional --angles pitch,yaw,roll and --modelscale S. Requires --package, --entry, --origin x,y,z and --output; supports --dry-run and --overwrite."), {QStringLiteral("slopstudio --cli map place-model ./maps/arena.map --engine idTech3 --package ./assets --entry models/props/pillar.md3 --origin 64,0,0 --output ./out/arena.map"), QStringLiteral("slopstudio --cli map place-model ./maps/start.map --engine idTech2 --package ./id1/pak0.pak --entry progs/armor.mdl --origin 0,0,24 --angles 0,90,0 --definitions ./quake.fgd --output ./out/start.map --dry-run --json")}, true, true, true},
 		{QStringLiteral("bsp"), QStringLiteral("inspect"), QStringLiteral("Inspect a compiled BSP plus any leak and portal files beside it."), {QStringLiteral("slopstudio --cli bsp inspect ./out/start.bsp --json")}},
 		{QStringLiteral("build"), QStringLiteral("list"), QStringLiteral("List chained build pipelines and their stages; with --workspace-root, the project's own pipelines too (source project), with their stage arguments, on/off switches and variables."), {QStringLiteral("slopstudio --cli build list --json"), QStringLiteral("slopstudio --cli build list --workspace-root ./mymod --json")}},
-		{QStringLiteral("build"), QStringLiteral("pipeline-set"), QCoreApplication::translate("BuildPipelinesCli", "Add or change one of the project's own build pipelines, kept in its manifest, as Build Pipelines… does: <id> --workspace-root DIR with --name, --description, --from PIPELINE (start from a built-in or project pipeline), --stage ID=PROFILE in order (replaces the stages; each later stage reads the previous output unless --map-input ID), --stage-args ID=ARGUMENTS (quotes keep spaces; ${MAP}, ${MAP_DIR}, ${MAP_NAME}, ${OUTPUT}, ${PROJECT_DIR}, ${GAME_DIR}, ${MOD}, ${CPU_COUNT} and the pipeline's variables), --disable-stage ID, --enable-stage ID and --variable NAME=VALUE, each repeatable. Exits 4 naming the problems of a pipeline that cannot be saved. Supports --dry-run."), {QStringLiteral("slopstudio --cli build pipeline-set fast-light --workspace-root ./mymod --name \"Fast light\" --from quake-full --disable-stage vis --stage-args 'light=-extra -threads ${CPU_COUNT}' --json")}, true, true, true},
+		{QStringLiteral("build"), QStringLiteral("pipeline-set"), QCoreApplication::translate("BuildPipelinesCli", "Add or change one of the project's own build pipelines, kept in its manifest, as Build Pipelines… does: <id> --workspace-root DIR with --name, --description, --from PIPELINE (start from a built-in or project pipeline), --stage ID=PROFILE in order (replaces the stages; each later stage reads the previous output unless --map-input ID), --stage-args ID=ARGUMENTS (quotes keep spaces; ${MAP}, ${MAP_DIR}, ${MAP_NAME}, ${OUTPUT}, ${PROJECT_DIR}, ${GAME_DIR}, ${MOD}, ${CPU_COUNT} and the pipeline's variables), --disable-stage ID, --enable-stage ID and --variable NAME=VALUE, each repeatable. A stage of profile custom-program runs a program of your own (make, cmake --build, a game.bat, acc): --stage-program ID=PROGRAM, --stage-dir ID=FOLDER (from the project), and the repeatable --stage-output ID=PATH and --stage-pattern ID=REGEX (named groups file, line, column, level and message); the first of these for a stage replaces its list and an empty value clears it. Exits 4 naming the problems of a pipeline that cannot be saved. Supports --dry-run."), {QStringLiteral("slopstudio --cli build pipeline-set fast-light --workspace-root ./mymod --name \"Fast light\" --from quake-full --disable-stage vis --stage-args 'light=-extra -threads ${CPU_COUNT}' --json"), QStringLiteral("slopstudio --cli build pipeline-set game --workspace-root ./mymod --name \"Game code\" --stage make=custom-program --stage-program make=make --stage-dir make=src --stage-args 'make=-j${CPU_COUNT}' --stage-output make=../baseq2/gamex86_64.so")}, true, true, true},
 		{QStringLiteral("build"), QStringLiteral("pipeline-remove"), QCoreApplication::translate("BuildPipelinesCli", "Remove one of the project's own build pipelines from its manifest: <id> --workspace-root DIR. Built-in pipelines cannot be removed. Supports --dry-run."), {QStringLiteral("slopstudio --cli build pipeline-remove fast-light --workspace-root ./mymod --dry-run --json")}, true, true, true},
 		{QStringLiteral("build"), QStringLiteral("artifacts"), QStringLiteral("Verify the captured inputs and last successful compiler output inventory."), {QStringLiteral("slopstudio --cli build artifacts ./builds/arena --json")}},
 		{QStringLiteral("build"), QStringLiteral("deploy-plan"), QStringLiteral("Review a verified prepared build, installation, package destination and windowed launch command."), {QStringLiteral("slopstudio --cli build deploy-plan ./builds/arena --installation quake3 --mod studio --json")}},
@@ -651,7 +653,7 @@ QVector<CliCommandDescriptor> cliCommandDescriptors()
 		{QStringLiteral("build"), QStringLiteral("publish-prepared"), QStringLiteral("Publish captured assets, BSP and engine runtime lighting (or a Doom 3 map with its dmap outputs) as a verified PAK, PK3 or PK4; optionally include build sources."), {QStringLiteral("slopstudio --cli build publish-prepared ./builds/arena --output ./arena.pk3 --dry-run --json")}, true, true, true},
 		{QStringLiteral("build"), QStringLiteral("prepare"), QStringLiteral("Capture a Quake, Quake II, Quake III or Doom 3 (idTech4) map and package draft as a new compiler workspace with verified input hashes."), {QStringLiteral("slopstudio --cli build prepare ./maps/arena.map --package ./assets.sloppackage --output ./builds/arena --json")}, true, true, true},
 		{QStringLiteral("build"), QStringLiteral("run-prepared"), QStringLiteral("Verify a prepared workspace and run its compiler pipeline with captured assets; a Doom 3 workspace runs dmap in the game named by --installation."), {QStringLiteral("slopstudio --cli build run-prepared ./builds/arena --pipeline quake3-full --dry-run --json")}, true, true, true},
-		{QStringLiteral("build"), QStringLiteral("plan"), QStringLiteral("Plan a chained build pipeline without running anything: a built-in one, or with --workspace-root one of the project's own. --variable NAME=VALUE (repeatable) sets a pipeline variable such as MOD; GAME_DIR defaults to the selected installation. JSON programTrust tells whether a run would need --trust-programs."), {QStringLiteral("slopstudio --cli build plan quake-full --input ./maps/start.map --json"), QStringLiteral("slopstudio --cli build plan fast-light --workspace-root ./mymod --input ./mymod/maps/start.map --variable MOD=mymod --json")}, true, true, true},
+		{QStringLiteral("build"), QStringLiteral("plan"), QStringLiteral("Plan a chained build pipeline without running anything: a built-in one, or with --workspace-root one of the project's own. --variable NAME=VALUE (repeatable) sets a pipeline variable such as MOD; GAME_DIR defaults to the selected installation. --input may be left out when every stage is a custom program. JSON programTrust tells whether a run would need --trust-programs."), {QStringLiteral("slopstudio --cli build plan quake-full --input ./maps/start.map --json"), QStringLiteral("slopstudio --cli build plan fast-light --workspace-root ./mymod --input ./mymod/maps/start.map --variable MOD=mymod --json")}, true, true, true},
 		{QStringLiteral("build"), QStringLiteral("run"), QStringLiteral("Run a chained build pipeline stage by stage with logs, diagnostics, and manifests: a built-in one, or with --workspace-root one of the project's own, with --variable as for build plan. A stage whose program is not a compiler from your own configuration (a project's compiler path, say) exits 4 showing the command lines unless trusted before for that project; --trust-programs trusts them in your settings and runs."), {QStringLiteral("slopstudio --cli build run quake-full --input ./maps/start.map --watch"), QStringLiteral("slopstudio --cli build run fast-light --workspace-root ./mymod --input ./mymod/maps/start.map --json")}, true, true, true, true},
 		{QStringLiteral("launch"), QStringLiteral("plan"), QStringLiteral("Build a reviewable game launch command line without starting anything; --deploy also shows where the built map would be copied."), {QStringLiteral("slopstudio --cli launch plan --map start --json"), QStringLiteral("slopstudio --cli launch plan --bsp maps/start.bsp --deploy")}, true, true, true},
 		{QStringLiteral("launch"), QStringLiteral("run"), QStringLiteral("Start the configured game installation with the planned command line; --deploy first copies the built map into the game folder."), {QStringLiteral("slopstudio --cli launch run --map start"), QStringLiteral("slopstudio --cli launch run --bsp maps/start.bsp --deploy --allow-test-maps")}, true, true, false},
@@ -1261,6 +1263,7 @@ const QSet<QString>& cliValueFlags()
 			QStringLiteral("--arguments"),
 			// build plan/run and build pipeline-set (cli/build_pipelines.cpp)
 			QStringLiteral("--variable"), QStringLiteral("--enable-stage"), QStringLiteral("--map-input"),
+			QStringLiteral("--stage-program"), QStringLiteral("--stage-dir"), QStringLiteral("--stage-output"), QStringLiteral("--stage-pattern"),
 			// map deform-patch (cli/level_patch_convert_deform.cpp)
 			QStringLiteral("--max"),
 			// map detail, align, align-walls, curve-linedefs, repeat and materials
@@ -12674,7 +12677,8 @@ int runSpritePlanCommand(const QString& commandName, const QStringList& args, Cl
 // --encoding (how the file is read), --input-encoding (how --input is read)
 // and --output-encoding (how text-save-as and text-recover write) for the
 // code text commands: auto detects, source follows the source document, or
-// a name (utf-8, latin-1) forces one encoding.
+// a name (utf-8, latin-1, cp437) forces one encoding. CP437 is never
+// detected, so a DOS file is read as one only by name.
 struct CodeTextEncodingOption {
 	enum class Mode { Detect, Source, Named } mode = Mode::Detect;
 	TextEncoding encoding = TextEncoding::Utf8;
@@ -12695,13 +12699,14 @@ CodeTextEncodingOption codeTextEncodingOption(const QStringList& args, const QSt
 }
 
 // An input read in the source's encoding cannot be re-read as different
-// characters (8-bit bytes that happen to be valid UTF-8). UTF-16 input is
-// recognised by its BOM, so a UTF-16 source's input is detected.
+// characters (8-bit bytes that happen to be valid UTF-8, or CP437 bytes read
+// as ISO-8859-1). UTF-16 input is recognised by its BOM, so a UTF-16
+// source's input is detected.
 TextFileDocument readCodeTextFile(const QString& path, const CodeTextEncodingOption& option, const TextFileDocument* source = nullptr)
 {
 	if (option.mode == CodeTextEncodingOption::Mode::Named) { return readTextFileAs(path, option.encoding); }
 	if (option.mode == CodeTextEncodingOption::Mode::Source && source && source->readable
-		&& (source->encoding == TextEncoding::Utf8 || source->encoding == TextEncoding::Latin1)) {
+		&& (source->encoding == TextEncoding::Utf8 || textEncodingIsEightBit(source->encoding))) {
 		return readTextFileAs(path, source->encoding);
 	}
 	return readTextFile(path);
@@ -12724,7 +12729,7 @@ int runCodeTextCommand(const QString& action, const QString& path, const QString
 	const auto inputEncoding = codeTextEncodingOption(args, QStringLiteral("--input-encoding"), true);
 	if (!encodingOption.valid || !inputEncoding.valid || (!saving && hasOption(args, QStringLiteral("--input-encoding")))) {
 		return printCliError(commandName, CliExitCode::Usage,
-			QStringLiteral("--encoding takes auto, utf-8 or latin-1; --input-encoding (text-save only) takes source, auto, utf-8 or latin-1."), format);
+			QStringLiteral("--encoding takes auto, utf-8, latin-1 or cp437; --input-encoding (text-save only) takes source, auto, utf-8, latin-1 or cp437."), format);
 	}
 	const TextFileDocument document = readCodeTextFile(path, encodingOption);
 	CliExitCode code = document.editable() ? CliExitCode::Success
@@ -12776,7 +12781,7 @@ int runCodeTextCommand(const QString& action, const QString& path, const QString
 		std::cout << "Text document: " << text(document.path) << "\n"
 			<< "Format: " << text(textFileFormatLabel(document)) << "\n"
 			<< "Encoding: " << text(textEncodingName(document.encoding)) << (document.encodingForced ? " (forced)" : " (detected)");
-		if (document.encoding == TextEncoding::Latin1) { std::cout << ", " << textHighByteCount(document) << " high bytes"; }
+		if (textEncodingIsEightBit(document.encoding)) { std::cout << ", " << textHighByteCount(document) << " high bytes"; }
 		std::cout << "\n"
 			<< "Editable: " << (document.editable() ? "yes" : "no") << "\n"
 			<< "SHA-256: " << text(details.value(QStringLiteral("sha256")).toString()) << "\n";
@@ -12809,7 +12814,7 @@ int runCodeTextWriteCommand(const QString& action, const QString& path, const QS
 	if (!encodingOption.valid || !inputEncoding.valid || !outputEncoding.valid || outputEncoding.mode == CodeTextEncodingOption::Mode::Detect
 		|| (recovering && hasOption(args, QStringLiteral("--encoding")))) {
 		return printCliError(commandName, CliExitCode::Usage,
-			QStringLiteral("--encoding takes auto, utf-8 or latin-1 (not for text-recover); --input-encoding takes source, auto, utf-8 or latin-1; --output-encoding takes source, utf-8 or latin-1."), format);
+			QStringLiteral("--encoding takes auto, utf-8, latin-1 or cp437 (not for text-recover); --input-encoding takes source, auto, utf-8, latin-1 or cp437; --output-encoding takes source, utf-8, latin-1 or cp437."), format);
 	}
 	TextFileDocument source;
 	if (recovering) {
@@ -14181,6 +14186,14 @@ int runBuildListCommand(const QString& commandName, const QStringList& args, Cli
 	return exitCodeValue(CliExitCode::Success);
 }
 
+// --input is required unless every stage that would run is a custom program
+// (a project pipeline that runs make on its game code reads no input file).
+bool buildRequestNeedsInput(const BuildPipelineRequest& request)
+{
+	BuildPipelineDescriptor pipeline;
+	return !buildPipelineForId(request.pipelineId, request.projectPipelines, &pipeline) || buildPipelineNeedsInput(pipeline, request.disabledStageIds);
+}
+
 int runBuildPlanCommand(const QString& commandName, const QString& pipelineId, const QStringList& args, CliOutputFormat format)
 {
 	if (pipelineId.trimmed().isEmpty()) {
@@ -14192,7 +14205,7 @@ int runBuildPlanCommand(const QString& commandName, const QString& pipelineId, c
 	if (!usageError.isEmpty()) {
 		return printCliError(commandName, CliExitCode::Usage, usageError, format);
 	}
-	if (request.inputPath.trimmed().isEmpty()) {
+	if (request.inputPath.trimmed().isEmpty() && buildRequestNeedsInput(request)) {
 		return printCliError(commandName, CliExitCode::Usage, QStringLiteral("%1 requires --input <map path>.").arg(commandName), format);
 	}
 	const BuildPipelineResult result = planBuildPipeline(request);
@@ -14236,7 +14249,7 @@ int runBuildRunCommand(const QString& commandName, const QString& pipelineId, co
 	if (!usageError.isEmpty()) {
 		return printCliError(commandName, CliExitCode::Usage, usageError, format);
 	}
-	if (request.inputPath.trimmed().isEmpty()) {
+	if (request.inputPath.trimmed().isEmpty() && buildRequestNeedsInput(request)) {
 		return printCliError(commandName, CliExitCode::Usage, QStringLiteral("%1 requires --input <map path>.").arg(commandName), format);
 	}
 	if (!request.dryRun) {
@@ -18556,6 +18569,18 @@ int runSubcommand(const QStringList& args)
 			if (!result.error.isEmpty()) { return printCliError(command, static_cast<CliExitCode>(result.exitCode), result.error, format); }
 			if (format == CliOutputFormat::Json) {
 				auto output = cliResultJson(command, static_cast<CliExitCode>(result.exitCode));
+				for (auto it = result.payload.begin(); it != result.payload.end(); ++it) { output.insert(it.key(), it.value()); }
+				printJson(output);
+			} else { std::cout << text(result.lines.join(QLatin1Char('\n'))) << '\n'; }
+			return result.exitCode;
+		}
+		if (action == QStringLiteral("editorconfig")) {
+			// The .editorconfig settings that apply to a file (cli/code_editorconfig.cpp).
+			const auto result = cli::runCodeEditorConfig(tokens.value(2), args);
+			const auto command = QStringLiteral("code editorconfig");
+			if (!result.error.isEmpty()) { return printCliError(command, static_cast<CliExitCode>(result.exitCode), result.error, format); }
+			if (format == CliOutputFormat::Json) {
+				auto output = cliResultJson(command);
 				for (auto it = result.payload.begin(); it != result.payload.end(); ++it) { output.insert(it.key(), it.value()); }
 				printJson(output);
 			} else { std::cout << text(result.lines.join(QLatin1Char('\n'))) << '\n'; }

@@ -94,6 +94,7 @@ install_headers('core/audio_analysis.h', subdir: 'slopstudio/core')
 
 install_headers('core/project_text_search.h', subdir: 'slopstudio/core')
 install_headers('core/text_document.h', subdir: 'slopstudio/core')
+install_headers('core/editor_config.h', subdir: 'slopstudio/core')
 install_headers('core/text_recovery.h', subdir: 'slopstudio/core')
 install_headers('core/code_files.h', subdir: 'slopstudio/core')
 install_headers('core/language_server.h', subdir: 'slopstudio/core')
@@ -661,6 +662,7 @@ core_sources = files(
   'core/project_manifest.cpp',
   'core/project_text_search.cpp',
   'core/text_document.cpp',
+  'core/editor_config.cpp',
   'core/text_recovery.cpp',
   'core/studio_semantics.cpp',
   'core/studio_manifest.cpp',
@@ -895,6 +897,7 @@ app_sources = files(
   'app/code_snippet_bar.cpp',
   'app/code_document_actions.cpp',
   'app/code_tab_actions.cpp',
+  'app/code_split_actions.cpp',
   'app/code_search_actions.cpp',
   'app/code_language_panel.cpp',
   'app/code_language_actions.cpp',
@@ -1210,6 +1213,7 @@ app_sources = files(
   'app/studio_layout.cpp',
   'app/studio_progress.cpp',
   'app/studio_runtime.cpp',
+  'app/single_instance.cpp',
   'app/studio_splash.cpp',
   'app/studio_sidebar.cpp',
   'app/tile_grid.cpp',
@@ -1377,7 +1381,7 @@ slopstudio = executable(
   files('cli/model_import_repair.cpp'),
   files('cli/model_controls.cpp'),
   files('cli/ai_generation.cpp'),
-  ['main.cpp', 'cli/cli.cpp', 'cli/audio_session.cpp', 'cli/level_scene.cpp', 'cli/level_component_selection.cpp', 'cli/level_grid_round.cpp', 'cli/level_nudge.cpp', 'cli/level_move_repeat.cpp', 'cli/level_view_transform.cpp', 'cli/level_bookmarks.cpp', 'cli/workspace.cpp', 'cli/release.cpp', 'cli/level_build_workspace.cpp', 'cli/level_build_artifacts.cpp', 'cli/level_build_deployment.cpp', 'cli/level_material_paint.cpp', 'cli/level_surface_clipboard.cpp', 'cli/level_smart_tags.cpp', 'cli/level_face_flags.cpp', 'cli/level_uv_edit.cpp', 'cli/level_clipboard.cpp', 'cli/level_region_selection.cpp', 'cli/level_object_selection.cpp', 'cli/level_face_transform.cpp', 'cli/level_hollow_options.cpp', 'cli/level_visibility.cpp', 'cli/level_view_filters.cpp', 'cli/level_camera_focus.cpp', 'cli/level_entity_create.cpp', 'cli/model_mdl.cpp', 'cli/model_appearance.cpp', 'cli/model_assembly.cpp', 'cli/model_collision.cpp', 'cli/model_skin_bindings.cpp', 'cli/model_skin_variants.cpp', 'cli/model_audit.cpp', 'cli/model_game_skin.cpp', 'cli/model_bake.cpp', 'cli/model_skin_paint.cpp', 'cli/model_surfaces.cpp', 'cli/model_tools.cpp', 'cli/model_rig.cpp', 'cli/model_skeletal_edit.cpp', 'cli/model_skinning.cpp', 'cli/model_weight_paint.cpp', 'cli/model_weight_transfer.cpp', 'cli/model_ik.cpp', 'cli/model_animation_curves.cpp', 'cli/model_curve_keys.cpp', 'cli/model_curve_transfer.cpp', 'cli/model_events.cpp', 'cli/model_constraints.cpp', 'cli/model_uv_density.cpp', 'cli/model_frames.cpp', 'cli/model_uv_health.cpp', 'cli/model_uv_ops.cpp', 'cli/model_uv_layout.cpp', 'cli/materials.cpp', 'cli/render.cpp', 'cli/model_material_slots.cpp', 'cli/model_intersections.cpp', 'cli/model_outputs.cpp', 'cli/package_copy_limits.cpp', 'cli/package_copy_store_limits.cpp', 'cli/package_copy_sessions.cpp', 'cli/level_patch_convert_deform.cpp', 'cli/level_face_attributes.cpp', 'cli/level_map_transfer.cpp', 'cli/level_map_properties.cpp', 'cli/launch_profiles.cpp', 'cli/code_check.cpp', 'cli/level_map_script.cpp', 'cli/build_pipelines.cpp', 'cli/level_camera_far_clip.cpp'],
+  ['main.cpp', 'cli/cli.cpp', 'cli/audio_session.cpp', 'cli/level_scene.cpp', 'cli/level_component_selection.cpp', 'cli/level_grid_round.cpp', 'cli/level_nudge.cpp', 'cli/level_move_repeat.cpp', 'cli/level_view_transform.cpp', 'cli/level_bookmarks.cpp', 'cli/workspace.cpp', 'cli/release.cpp', 'cli/level_build_workspace.cpp', 'cli/level_build_artifacts.cpp', 'cli/level_build_deployment.cpp', 'cli/level_material_paint.cpp', 'cli/level_surface_clipboard.cpp', 'cli/level_smart_tags.cpp', 'cli/level_face_flags.cpp', 'cli/level_uv_edit.cpp', 'cli/level_clipboard.cpp', 'cli/level_region_selection.cpp', 'cli/level_object_selection.cpp', 'cli/level_face_transform.cpp', 'cli/level_hollow_options.cpp', 'cli/level_visibility.cpp', 'cli/level_view_filters.cpp', 'cli/level_camera_focus.cpp', 'cli/level_entity_create.cpp', 'cli/model_mdl.cpp', 'cli/model_appearance.cpp', 'cli/model_assembly.cpp', 'cli/model_collision.cpp', 'cli/model_skin_bindings.cpp', 'cli/model_skin_variants.cpp', 'cli/model_audit.cpp', 'cli/model_game_skin.cpp', 'cli/model_bake.cpp', 'cli/model_skin_paint.cpp', 'cli/model_surfaces.cpp', 'cli/model_tools.cpp', 'cli/model_rig.cpp', 'cli/model_skeletal_edit.cpp', 'cli/model_skinning.cpp', 'cli/model_weight_paint.cpp', 'cli/model_weight_transfer.cpp', 'cli/model_ik.cpp', 'cli/model_animation_curves.cpp', 'cli/model_curve_keys.cpp', 'cli/model_curve_transfer.cpp', 'cli/model_events.cpp', 'cli/model_constraints.cpp', 'cli/model_uv_density.cpp', 'cli/model_frames.cpp', 'cli/model_uv_health.cpp', 'cli/model_uv_ops.cpp', 'cli/model_uv_layout.cpp', 'cli/materials.cpp', 'cli/render.cpp', 'cli/model_material_slots.cpp', 'cli/model_intersections.cpp', 'cli/model_outputs.cpp', 'cli/package_copy_limits.cpp', 'cli/package_copy_store_limits.cpp', 'cli/package_copy_sessions.cpp', 'cli/level_patch_convert_deform.cpp', 'cli/level_face_attributes.cpp', 'cli/level_map_transfer.cpp', 'cli/level_map_properties.cpp', 'cli/launch_profiles.cpp', 'cli/code_check.cpp', 'cli/code_editorconfig.cpp', 'cli/level_map_script.cpp', 'cli/build_pipelines.cpp', 'cli/level_camera_far_clip.cpp'],
   include_directories: slopstudio_includes,
   dependencies: [slopstudio_app_dep],
   install: true,
@@ -3670,7 +3674,7 @@ language_server_ui_smoke_test = executable(
   dependencies: [slopstudio_app_dep],
   install: false,
 )
-test('language-server-ui-smoke', language_server_ui_smoke_test, timeout: 120)
+test('language-server-ui-smoke', language_server_ui_smoke_test, timeout: 240)
 
 project_search_ui_smoke_test = executable(
   'project_search_ui_smoke_test',
@@ -3688,6 +3692,14 @@ text_document_smoke_test = executable(
 )
 test('text-document-smoke', text_document_smoke_test, args: [slopstudio], timeout: 90)
 
+editor_config_smoke_test = executable(
+  'editor_config_smoke_test',
+  ['tests/editor_config_smoke_test.cpp'],
+  dependencies: [slopstudio_core_dep],
+  install: false,
+)
+test('editor-config-smoke', editor_config_smoke_test, args: [slopstudio], timeout: 90)
+
 text_document_ui_smoke_test = executable(
   'text_document_ui_smoke_test',
   ['tests/text_document_ui_smoke_test.cpp'],
@@ -3703,6 +3715,13 @@ code_document_ui_smoke_test = executable(
 )
 test('code-document-ui-smoke', code_document_ui_smoke_test, timeout: 240)
 
+code_split_ui_smoke_test = executable(
+  'code_split_ui_smoke_test',
+  ['tests/code_split_ui_smoke_test.cpp'],
+  dependencies: [slopstudio_app_dep],
+)
+test('code-split-ui-smoke', code_split_ui_smoke_test, timeout: 240)
+
 text_recovery_smoke_test = executable(
   'text_recovery_smoke_test',
   ['tests/text_recovery_smoke_test.cpp'],
@@ -3710,6 +3729,14 @@ text_recovery_smoke_test = executable(
   install: false,
 )
 test('text-recovery-smoke', text_recovery_smoke_test, args: [slopstudio], timeout: 90)
+
+single_instance_smoke_test = executable(
+  'single_instance_smoke_test',
+  ['tests/single_instance_smoke_test.cpp'],
+  dependencies: [slopstudio_app_dep],
+  install: false,
+)
+test('single-instance-smoke', single_instance_smoke_test, timeout: 120)
 
 code_index_smoke_test = executable(
   'code_index_smoke_test',

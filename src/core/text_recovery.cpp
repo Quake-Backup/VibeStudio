@@ -45,7 +45,7 @@ QByteArray sha256(const QByteArray& bytes)
 
 std::optional<TextEncoding> recordedEncoding(const QString& name)
 {
-	for (const auto encoding : {TextEncoding::Utf8, TextEncoding::Utf16LittleEndian, TextEncoding::Utf16BigEndian, TextEncoding::Latin1}) {
+	for (const auto encoding : {TextEncoding::Utf8, TextEncoding::Utf16LittleEndian, TextEncoding::Utf16BigEndian, TextEncoding::Latin1, TextEncoding::Cp437}) {
 		if (textEncodingName(encoding) == name) { return encoding; }
 	}
 	return std::nullopt;
@@ -73,7 +73,8 @@ QString writeTextRecovery(const TextRecoverySnapshot& snapshot, const QString& d
 	// with U+FEFF survives) whatever the source's encoding: an 8-bit document
 	// holding a character it cannot store is still kept. The source's
 	// encoding, BOM and end-of-file marker are recorded beside it. Text that
-	// only the 8-bit mode accepts (Quake's low glyphs) keeps that payload.
+	// only the 8-bit modes accept (Quake's low glyphs, DOS control codes)
+	// keeps a payload in the source's own 8-bit encoding.
 	QByteArray bytes;
 	QString encodingError;
 	TextFileDocument payloadFormat = snapshot.source;
@@ -82,11 +83,11 @@ QString writeTextRecovery(const TextRecoverySnapshot& snapshot, const QString& d
 	payloadFormat.endOfFileMarker = false;
 	TextEncoding payloadEncoding = TextEncoding::Utf8;
 	if (!encodeTextFile(payloadFormat, snapshot.text, &bytes, &encodingError)) {
-		if (snapshot.source.encoding != TextEncoding::Latin1) { return fail(encodingError); }
+		if (!textEncodingIsEightBit(snapshot.source.encoding)) { return fail(encodingError); }
 		payloadFormat = snapshot.source;
-		convertTextEncoding(&payloadFormat, TextEncoding::Latin1);
+		convertTextEncoding(&payloadFormat, snapshot.source.encoding);
 		payloadFormat.endOfFileMarker = false;
-		payloadEncoding = TextEncoding::Latin1;
+		payloadEncoding = snapshot.source.encoding;
 		if (!encodeTextFile(payloadFormat, snapshot.text, &bytes, &encodingError)) { return fail(encodingError); }
 	}
 	const QFileInfo before(directory);

@@ -3530,6 +3530,9 @@ private:
 	QVector<CodeSymbol> m_projectSymbolMatches;
 	QTimer* m_projectSymbolQueryTimer = nullptr;
 	int m_projectSymbolRequest = -1;
+	// Each language-server connection's running Activity task (several
+	// profiles can connect at once), keyed by its LanguageServerClient.
+	QHash<const QObject*, QString> m_codeLanguageActivityIds;
 	// end intelligence lane
 	// Code IDE round: documents lane
 	// Encodings, line endings, gold text and text recovery
@@ -3554,6 +3557,10 @@ private:
 	void chooseCodeTabLineEnding();
 	// Puts a freshly read source into a tab, as a reload does.
 	bool applyCodeTabSource(int index, const TextFileDocument& source);
+	// Reads a just-reopened session tab again in the encoding the session
+	// recorded for it (StudioSession::CodeView::encoding), when it was chosen
+	// rather than detected; CP437 is never detected.
+	void applyCodeSessionEncoding(int index, const QString& encodingName);
 	// Save As, optionally converting to another encoding (Save As UTF-8 for
 	// an 8-bit file holding characters it cannot store).
 	bool saveCodeDocumentAsIn(const TextFileWriteTarget& target, std::optional<TextEncoding> encoding, QString* error);
@@ -3624,6 +3631,9 @@ private:
 	struct ClosedCodeTab {
 		QString path;
 		QString languageOverride;
+		// An encoding chosen with Reopen with Encoding (textEncodingName), empty
+		// when the file's own was detected.
+		QString encoding;
 		int anchor = 0;
 		int position = 0;
 		int scroll = 0;
@@ -3641,6 +3651,87 @@ private:
 	bool m_handlingExternalChanges = false;
 	bool m_collectingExternalCodeChanges = false;
 	QVector<DocumentChangeEvent> m_externalCodeChanges;
+	// Split view (app/code_split_actions.cpp). The Code page shows its open
+	// files (m_codeTabs) in one editor group, or two side by side, each with
+	// its own tabs, editor, find bar, caret and scroll. A file can be open in
+	// both: the two views share its document, so its text, undo history,
+	// unsaved state and saving are one. The active group is the one last
+	// focused or clicked: m_codeEditor, m_codeTabBar, m_codeFindBar and
+	// m_codeTab are its editor, tabs, find bar and file in front, and the
+	// CodeTab views (anchor, position, scroll) are its views. The other group
+	// keeps its own views until it is active again.
+	void registerCodeSplitCommands();
+	// The editor area: the row of tab bars over the groups, `strip` (the
+	// readouts, parameter hints and snippet fields), then the groups.
+	QWidget* buildCodeEditorArea(const QList<QWidget*>& strip);
+	void ensureCodeSecondGroup();
+	void wireCodeGroupTabBar(int group);
+	void wireCodeSecondEditor();
+	// The callbacks the Code page gave the first editor answer for the
+	// active one; a view that is not active asks for nothing on hover.
+	void guardCodeEditorCallbacks();
+	[[nodiscard]] bool codeEditorSplit() const;
+	[[nodiscard]] int activeCodeGroup() const;
+	[[nodiscard]] QTabBar* codeGroupTabBar(int group) const;
+	// The group whose tabs, find bar or editor hold `widget`, or -1.
+	[[nodiscard]] int codeGroupOf(const QWidget* widget) const;
+	// Where a group's tabs show `document`, or -1.
+	[[nodiscard]] int codeGroupTabOf(int group, const QTextDocument* document) const;
+	// The open file (an m_codeTabs index) on a group's tab, or -1.
+	[[nodiscard]] int codeTabAt(int group, int barIndex) const;
+	// Every editor of the Code page, the active group's first.
+	[[nodiscard]] QVector<StudioCodeEditor*> codeEditorViews() const;
+	// A tab for `document` in a group, after the tab `after` or at the end;
+	// its index (the one it had, when the group shows it already).
+	int addCodeGroupTab(int group, QTextDocument* document, int after = -1);
+	// Takes a tab out of a group and nothing more; true when it was in front.
+	bool takeCodeGroupTab(int group, int barIndex);
+	// Takes a tab out of a group: the next one comes forward, and a group left
+	// with none closes.
+	void removeCodeGroupTab(int group, int barIndex);
+	// The group that is not active shows its tab `barIndex`.
+	void showInactiveCodeGroupTab(int group, int barIndex);
+	// Closes one group's view of a file; the file itself closes only with its
+	// last view, asking first about unsaved edits.
+	bool closeCodeGroupTab(int group, int barIndex);
+	// Closes those files' tabs in a group, asking once about the files no
+	// other group shows.
+	void closeCodeGroupTabs(int group, const QVector<const QTextDocument*>& documents);
+	// The group that is not active lets go of a file being closed.
+	void dropCodeDocumentFromOtherGroup(const QTextDocument* document);
+	// Makes `group` the active one; with `focus`, its editor takes the focus.
+	void setActiveCodeGroup(int group, bool focus = false);
+	void splitCodeEditor();
+	void moveCodeTabToOtherGroup();
+	void focusOtherCodeGroup();
+	// One group again: the second group's tabs join the first's.
+	void joinCodeGroups();
+	void hideCodeSecondGroup();
+	// Brings an open file forward where a group shows it, the active group
+	// first, rather than opening another view of it.
+	void revealCodeTab(int index);
+	// A group's tab's caret, selection and scroll, as the session keeps them.
+	[[nodiscard]] StudioSession::CodeView codeGroupView(int group, int barIndex) const;
+	void setCodeGroupView(int group, int barIndex, const StudioSession::CodeView& view);
+	// Called before a file's text is replaced (a reload): the returned call
+	// puts the other group's view of it back afterwards.
+	[[nodiscard]] std::function<void()> keepOtherCodeGroupView(QTextDocument* document);
+	// An editor stopped showing `document`: its highlighter follows the other
+	// group's view of it, so highlighting skipped while hidden is not lost.
+	void followCodeHighlighter(QTextDocument* document);
+	// The accent and accessible descriptions that mark the active group, the
+	// tab row, the other editor's read-only state, and the group commands.
+	void refreshCodeGroups();
+	// The second group of a split session, after the first group's files
+	// came back; how many files it opened that the first group did not.
+	int restoreCodeSplitSession(const StudioSession& session, int* failed);
+	void showCodeEditorMenu(StudioCodeEditor* editor, const QPoint& position);
+	// Sticky headers, word wrap, whitespace marks, bracket closing and zoom
+	// are the same in both groups (their views share the text's layout).
+	void applyCodeViewSettings();
+	void retireCodeSplitCallbacks();
+	struct CodeSplitState;
+	std::shared_ptr<CodeSplitState> m_codeSplitState;
 	// end tabs lane
 	// Code IDE round: navigation lane
 	// (code_navigation_actions.cpp unless noted)
@@ -3723,6 +3814,12 @@ private:
 	void noteCompilerRunAsLastBuild(const CompilerRunResult& result);
 	bool m_lastBuildIsSingleRun = false;
 	bool m_compilerInputSearchRunning = false;
+	// Set by Build and Launch just before its launch, whose build already asked
+	// about unsaved Code files; launchConfiguredGame() asks on its own otherwise.
+	bool m_launchCodeTabsAsked = false;
+	// The profiles Levels' Run Profile list offers: those that take the open
+	// map, its Doom WAD or its compiled BSP (not QuakeC's progs.src).
+	[[nodiscard]] static bool compilerProfileTakesLevelMap(const CompilerProfileDescriptor& profile);
 	// end build lane
 };
 

@@ -3,7 +3,9 @@
 #include "app/code_recovery.h"
 #include "app/studio_layout.h"
 #include "app/studio_theme.h"
+#include "app/syntax_highlight.h"
 #include "app/ui_primitives.h"
+#include "core/editor_config.h"
 
 #include <QAction>
 #include <QApplication>
@@ -15,7 +17,10 @@
 #include <QLineEdit>
 #include <QToolButton>
 #include <QFont>
+#include <QFontMetricsF>
 #include <QImage>
+#include <QSet>
+#include <QTextLayout>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QListWidget>
@@ -32,6 +37,7 @@
 #include <QTranslator>
 #include <QUuid>
 
+#include <cmath>
 #include <iostream>
 
 using namespace slopstudio;
@@ -329,6 +335,138 @@ bool checkTabsAsASet(const QTemporaryDir& temp)
 		ok &= expect(editor->textCursor().position() == 3, "a reopened tab comes back at its caret");
 		restored.close();
 	}
+	return ok;
+}
+
+// Code IDE round 2 (editor lane): a file's .editorconfig on the Code page (the
+// indentation and tab width, the status tooltip, the save-time fixes as one
+// undo step, end_of_line and charset for a draft and a new empty file, and a
+// saved .editorconfig reaching the open files), and Quake gold text in an
+// 8-bit file (the gold format, a box over a C1 character, the hover note).
+bool checkEditorConfigAndGoldText(const QTemporaryDir& temp)
+{
+	bool ok = true;
+	const QDir folder(temp.filePath(QStringLiteral("editorconfig")));
+	QDir().mkpath(folder.path());
+	const QString config = folder.filePath(QStringLiteral(".editorconfig"));
+	ok &= expect(writeFile(config, "root = true\n[*.qc]\nindent_style = space\nindent_size = 3\ntab_width = 6\ntrim_trailing_whitespace = true\n"
+		"insert_final_newline = true\n[*.cfg]\nend_of_line = crlf\ncharset = utf-8-bom\n"), "write the .editorconfig fixture");
+	const QString script = folder.filePath(QStringLiteral("trim.qc"));
+	const QString gold = folder.filePath(QStringLiteral("gold.qc"));
+	const QString utf8 = folder.filePath(QStringLiteral("utf8.qc"));
+	const QString empty = folder.filePath(QStringLiteral("empty.cfg"));
+	ok &= expect(writeFile(script, "void() a =\n{\n\tx;\n};") && writeFile(gold, "centerprint(\"\xc1\x85!\");\n") && writeFile(utf8, "// \xc3\x81\n")
+		&& writeFile(empty, QByteArray()), "write the Code fixtures");
+	ApplicationShell shell;
+	shell.findChild<QTimer*>(QStringLiteral("codeRecoveryTimer"))->stop();
+	shell.resize(1440, 1000);
+	shell.show();
+	auto* editor = dynamic_cast<StudioCodeEditor*>(shell.findChild<QPlainTextEdit*>(QStringLiteral("codeEditor")));
+	auto* save = shell.findChild<QAction*>(QStringLiteral("code.save"));
+	auto* create = shell.findChild<QAction*>(QStringLiteral("code.new"));
+	if (!editor || !save || !create) { return expect(false, "the Code page has its editor and Save"); }
+	QTimer answer;
+	QObject::connect(&answer, &QTimer::timeout, &shell, [&]() { rejectModal(); });
+	answer.start(20);
+
+	// The indentation, the tab width and the status tooltip follow the file.
+	shell.openPathFromCommandLine(script);
+	QTextDocument* scriptDocument = editor->document();
+	const qreal space = QFontMetricsF(editor->font()).horizontalAdvance(QLatin1Char(' '));
+	ok &= expect(editor->indentUnit() == QStringLiteral("   ") && editor->tabWidth() == 6 && std::abs(editor->tabStopDistance() - 6 * space) < 0.5,
+		"the .editorconfig's indent_size and tab_width set the indentation and the tab stops");
+	ok &= expect(readoutDescription(shell).contains(QStringLiteral("EditorConfig")) && readoutDescription(shell).contains(QDir::toNativeSeparators(config))
+		&& readoutDescription(shell).contains(QStringLiteral("tab width 6")), "the status tooltip says which .editorconfig applies and what it sets");
+
+	// Save trims trailing whitespace and adds the final newline, as one undo step.
+	QTextCursor end(editor->document()->firstBlock());
+	end.movePosition(QTextCursor::EndOfBlock);
+	editor->setTextCursor(end);
+	editor->insertPlainText(QStringLiteral("   "));
+	save->trigger();
+	ok &= expect(readFile(script) == "void() a =\n{\n\tx;\n};\n" && !editor->document()->isModified(), "Save trims trailing whitespace and adds the final newline");
+	editor->undo();
+	ok &= expect(editor->toPlainText() == QStringLiteral("void() a =   \n{\n\tx;\n};") && editor->document()->isModified(), "the save-time fixes undo in one step");
+	editor->redo();
+	ok &= expect(!editor->document()->isModified(), "redo returns to the saved text");
+
+	// A draft saved as a .cfg, and a new empty .cfg, take end_of_line and charset.
+	create->trigger();
+	editor->insertPlainText(QStringLiteral("seta a 1\nseta b 2"));
+	QString error;
+	ok &= expect(shell.saveCodeDocumentAs(inspectTextWriteTarget(folder.filePath(QStringLiteral("new.cfg"))), &error)
+		&& readFile(folder.filePath(QStringLiteral("new.cfg"))) == QByteArray("\xEF\xBB\xBF" "seta a 1\r\nseta b 2"), "a draft's Save As takes end_of_line and charset");
+	shell.openPathFromCommandLine(empty);
+	editor->insertPlainText(QStringLiteral("a\nb"));
+	save->trigger();
+	ok &= expect(readFile(empty) == QByteArray("\xEF\xBB\xBF" "a\r\nb"), "a new empty file's first save takes end_of_line and charset");
+
+	// Saving the .editorconfig reaches the files open in other tabs.
+	shell.openPathFromCommandLine(config);
+	const QTextCursor size = editor->document()->find(QStringLiteral("indent_size = 3"));
+	if (!size.isNull()) {
+		QTextCursor change(size);
+		change.insertText(QStringLiteral("indent_size = 5"));
+	}
+	save->trigger();
+	ok &= expect(waitFor([&]() { return codeDocumentEditorConfig(scriptDocument).indentSize == 5; }), "a saved .editorconfig is read again for the open files");
+
+	// Quake gold text in an 8-bit file.
+	shell.openPathFromCommandLine(gold);
+	QTextDocument* goldDocument = editor->document();
+	const int line = goldDocument->firstBlock().position();
+	ok &= expect(codeDocumentIsEightBit(goldDocument) && editor->toPlainText().startsWith(QStringLiteral("centerprint(\"Á\u0085!\");")),
+		"the gold-text file opens as 8-bit text");
+	const auto formatAt = [goldDocument](int column) {
+		for (const QTextLayout::FormatRange& range : goldDocument->firstBlock().layout()->formats()) {
+			if (column >= range.start && column < range.start + range.length) { return range.format; }
+		}
+		return QTextCharFormat();
+	};
+	bool goldColour = false;
+	for (const bool light : {false, true}) {
+		for (const bool contrast : {false, true}) {
+			goldColour = goldColour || formatAt(13).foreground().color() == studioSyntaxTheme(light, contrast).goldText;
+		}
+	}
+	ok &= expect(goldColour && formatAt(13).background().style() != Qt::NoBrush && formatAt(12).foreground().color() != formatAt(13).foreground().color(),
+		"a gold character has the theme's gold format");
+	ok &= expect(formatAt(14).fontLetterSpacingType() == QFont::PercentageSpacing && formatAt(14).fontLetterSpacing() > 100.0,
+		"a C1 character is given room for its box");
+	QCoreApplication::processEvents();
+	const auto marks = editor->controlCharacterMarks();
+	const bool marked = marks.size() == 1 && marks.first().second == line + 14 && marks.first().first.width() >= qRound(1.6 * QFontMetricsF(editor->font()).horizontalAdvance(QLatin1Char(' ')));
+	ok &= expect(marked, "the C1 character 0x85 has a box in view, twice a character wide");
+	if (marked) {
+		const QImage view = editor->viewport()->grab().toImage();
+		QSet<QRgb> colours;
+		const QRect box = marks.first().first.intersected(view.rect());
+		for (int y = box.top(); y <= box.bottom(); ++y) {
+			for (int x = box.left(); x <= box.right(); ++x) { colours.insert(view.pixel(x, y)); }
+		}
+		ok &= expect(colours.size() > 2, "the box over the C1 character is drawn, with its code");
+	}
+	ok &= expect(editor->characterNote(line + 13) == QStringLiteral("Gold 'A' (0xC1)") && editor->characterNote(line + 14).contains(QStringLiteral("0x85"))
+		&& editor->characterNote(line + 15).isEmpty(), "the gold and C1 characters say what they are");
+	QTextCursor goldCaret(goldDocument);
+	goldCaret.setPosition(line + 13);
+	const QPoint over = editor->cursorRect(goldCaret).center() + QPoint(2, 0);
+	editor->requestQuickInfoAt(over, editor->viewport()->mapToGlobal(over));
+	ok &= expect(editor->hoverProblem().contains(QStringLiteral("Gold 'A' (0xC1)")), "hovering a gold character says what it is");
+	editor->dismissQuickInfoHint();
+	shell.openPathFromCommandLine(utf8);
+	ok &= expect(!codeDocumentIsEightBit(editor->document()) && editor->characterNote(editor->document()->firstBlock().position() + 3).isEmpty(),
+		"a UTF-8 file's A with an acute accent is a letter, not gold");
+	answer.stop();
+	QObject::disconnect(&answer, nullptr, &shell, nullptr);
+	QObject::connect(&answer, &QTimer::timeout, &shell, [&]() {
+		if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()); box && box->button(QMessageBox::Discard)) {
+			box->button(QMessageBox::Discard)->click();
+		} else { rejectModal(); }
+	});
+	answer.start(5);
+	ok &= expect(shell.close(), "the studio closes after the .editorconfig checks");
+	answer.stop();
 	return ok;
 }
 } // namespace
@@ -644,6 +782,7 @@ int main(int argc, char** argv)
 			"a recovered draft's Save As starts beside its source");
 	}
 	ok &= checkTabsAsASet(temp);
+	ok &= checkEditorConfigAndGoldText(temp);
 	StudioSettings::setOverrideFilePath({});
 	return ok ? 0 : 1;
 }

@@ -1,4 +1,5 @@
 #include "app/application_shell.h"
+#include "app/single_instance.h"
 #include "app/studio_actions.h"
 #include "app/studio_progress.h"
 #include "app/studio_runtime.h"
@@ -26,7 +27,9 @@
 #include <QTimer>
 #include <QScopeGuard>
 #include <QSessionManager>
+#include <QStatusBar>
 #include <QThreadPool>
+#include <QVector>
 
 #include <cstdio>
 #include <iostream>
@@ -163,21 +166,43 @@ QString misspelledSettingsFileOption(const QStringList& args)
 	return {};
 }
 
-// Every `--open <path>` in order. Each is handled exactly like a drop onto the
-// window, so a map opens in Levels, an archive in Packages, and so on.
-QStringList pathsToOpen(const QStringList& args)
+// Every `--open` place (slopstudio::studioOpenRequests), each handled exactly
+// like a drop onto the window, so a map opens in Levels, an archive in
+// Packages, and so on. "progs/client.qc:120" or "client.qc:120:8", as
+// compilers print a place, opens Code there.
+void openRequestsIn(slopstudio::ApplicationShell& shell, const QVector<slopstudio::StudioOpenRequest>& requests)
 {
-	const QString flag = QStringLiteral("--open");
-	QStringList paths;
-	for (int index = 0; index < args.size(); ++index) {
-		const QString& argument = args.at(index);
-		if (argument == flag && index + 1 < args.size()) {
-			paths.push_back(args.at(++index));
-		} else if (argument.startsWith(flag + QLatin1Char('='))) {
-			paths.push_back(argument.mid(flag.size() + 1));
+	for (const slopstudio::StudioOpenRequest& request : requests) {
+		if (request.line > 0) {
+			shell.openPathFromCommandLineAt(request.path, request.line, request.column);
+		} else {
+			shell.openPathFromCommandLine(request.path);
 		}
 	}
-	return paths;
+}
+
+// Places another `slopstudio --open` forwarded to this studio. They open once
+// no dialog or menu is waiting for an answer, so nothing opens behind a
+// question or changes what the question is about.
+void openForwardedRequests(slopstudio::ApplicationShell& shell, const QVector<slopstudio::StudioOpenRequest>& requests)
+{
+	if (QApplication::activeModalWidget() || QApplication::activePopupWidget()) {
+		QTimer::singleShot(250, &shell, [&shell, requests]() {
+			openForwardedRequests(shell, requests);
+		});
+		return;
+	}
+	openRequestsIn(shell, requests);
+}
+
+// Brings the studio forward for a forwarded request. A system that refuses a
+// background program the focus flashes its taskbar entry instead.
+void bringStudioForward(slopstudio::ApplicationShell& shell)
+{
+	shell.setWindowState(shell.windowState() & ~Qt::WindowMinimized);
+	shell.show();
+	shell.raise();
+	shell.activateWindow();
 }
 
 // Whether a command-line run that draws in 3D can have a GUI application,
@@ -289,6 +314,32 @@ int main(int argc, char** argv)
 		slopstudio::waitForPackageCopyCleanup();
 	});
 	configureApplicationMetadata(app);
+
+	// A self-test or a snapshot run is not a working session: it starts clean,
+	// records nothing, and neither arms crash capture nor consumes the marker a
+	// real session that crashed left behind.
+	const bool interactive = !args.contains(QStringLiteral("--self-test")) && flagValue(args, QStringLiteral("--ui-snapshot")).isEmpty();
+
+	// `--open` while a studio with the same settings runs opens the places in
+	// it and ends this process at once, before any window or log exists
+	// (app/single_instance.h). `--new-window` starts a separate studio. Self-
+	// tests, snapshots and headless runs (tests) neither forward nor take
+	// forwarded files.
+	const QString platform = QGuiApplication::platformName();
+	const bool singleInstance = interactive && platform != QStringLiteral("offscreen") && platform != QStringLiteral("minimal");
+	const QVector<slopstudio::StudioOpenRequest> openRequests = slopstudio::studioOpenRequests(args, QDir::currentPath());
+	const QString instanceName = singleInstance ? slopstudio::studioInstanceServerName(slopstudio::studioInstanceSettingsLocation()) : QString();
+	bool forwardingUnanswered = false;
+	if (singleInstance && !openRequests.isEmpty() && !args.contains(QStringLiteral("--new-window"))) {
+		const slopstudio::StudioForwardResult forwarded = slopstudio::forwardToRunningStudio(instanceName, openRequests);
+		if (forwarded == slopstudio::StudioForwardResult::Forwarded) {
+			// Plain English: no translator is installed yet.
+			std::fputs("Opened in the SlopStudio that is already running.\n", stdout);
+			return 0;
+		}
+		forwardingUnanswered = forwarded == slopstudio::StudioForwardResult::Unresponsive || forwarded == slopstudio::StudioForwardResult::Refused;
+	}
+
 	// Matches packaging/linux/*.desktop, so Wayland and freedesktop launchers
 	// pair the window with the installed icon.
 	QGuiApplication::setDesktopFileName(QStringLiteral("io.github.themuffinator.SlopStudio"));
@@ -318,11 +369,6 @@ int main(int argc, char** argv)
 			}
 		}
 	}
-
-	// A self-test or a snapshot run is not a working session: it starts clean,
-	// records nothing, and neither arms crash capture nor consumes the marker a
-	// real session that crashed left behind.
-	const bool interactive = !args.contains(QStringLiteral("--self-test")) && flagValue(args, QStringLiteral("--ui-snapshot")).isEmpty();
 
 	// The start-up screen is up before the window is built, and names each
 	// stage of start-up as it comes (docs/UX_DESIGN.md, "Visible Work"). A
@@ -398,19 +444,23 @@ int main(int argc, char** argv)
 	}, Qt::DirectConnection);
 #endif
 
-	const QStringList paths = pathsToOpen(args);
-	if (!paths.isEmpty()) {
+	if (!openRequests.isEmpty()) {
 		slopstudio::reportStartupStage(QCoreApplication::translate("SlopStudioMain", "Opening the files from the command line"));
 	}
-	for (const QString& path : paths) {
-		// "progs/client.qc:120" or "client.qc:120:8", as compilers print a
-		// place, opens Code there. A file whose name really ends that way
-		// opens as it is.
-		slopstudio::TextLocation location;
-		if (!QFileInfo::exists(path) && slopstudio::splitTextLocation(path, &location) && QFileInfo::exists(location.path)) {
-			shell.openPathFromCommandLineAt(location.path, location.line, location.column);
-		} else {
-			shell.openPathFromCommandLine(path);
+	openRequestsIn(shell, openRequests);
+	// Later `slopstudio --open` runs with these settings open their files
+	// here. When an earlier studio already takes them, or the system refuses
+	// the name, this one opens only its own.
+	std::unique_ptr<slopstudio::StudioInstanceServer> instanceServer;
+	if (singleInstance) {
+		instanceServer = std::make_unique<slopstudio::StudioInstanceServer>();
+		instanceServer->openRequested = [&shell](const QVector<slopstudio::StudioOpenRequest>& requests) {
+			bringStudioForward(shell);
+			openForwardedRequests(shell, requests);
+		};
+		QString listenError;
+		if (!instanceServer->listen(instanceName, &listenError)) {
+			qInfo("Files opened with --open stay with another studio: %s", qPrintable(listenError));
 		}
 	}
 	// Once the window is up the session begins: a crash last time is offered
@@ -418,14 +468,18 @@ int main(int argc, char** argv)
 	// command line already says what the user wants. The start-up screen
 	// stays over the window until that is done, naming it.
 	if (interactive) {
-		const bool reopenLast = paths.isEmpty();
-		QTimer::singleShot(0, &shell, [&shell, splash, reopenLast]() {
+		const bool reopenLast = openRequests.isEmpty();
+		QTimer::singleShot(0, &shell, [&shell, splash, reopenLast, forwardingUnanswered]() {
 			if (reopenLast) {
 				slopstudio::reportStartupStage(QCoreApplication::translate("SlopStudioMain", "Restoring your session"));
 			}
 			shell.beginSession(reopenLast);
 			if (splash) {
 				splash->finish(&shell);
+			}
+			if (forwardingUnanswered) {
+				shell.statusBar()->showMessage(QCoreApplication::translate("SlopStudioMain",
+					"A studio with these settings is running but did not answer in time, so the files opened in this new window."), 15000);
 			}
 		});
 	} else if (splash) {

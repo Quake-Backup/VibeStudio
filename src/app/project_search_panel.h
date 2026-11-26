@@ -28,6 +28,15 @@ public:
 	void setRootPath(const QString& path);
 	void startSearch();
 	void startSearch(const AssetTextSearchRequest& request);
+	// The built-in Find All References and rename: a whole-word search whose
+	// rows each say code, comment or string, with the definition first. A
+	// rename (request.search.replace) shows Include comments and strings,
+	// which starts out as the request has it and prepares the preview again
+	// when toggled.
+	void startCodeReferences(const CodeTextReferenceRequest& request);
+	// What each result row is ("definition", "code", "comment", "string"), or
+	// empty for an ordinary search.
+	[[nodiscard]] QStringList resultContexts() const;
 	void cancel();
 	// Protocol phase followed by background preparation of source previews.
 	// The token prevents an obsolete reply from replacing a newer search.
@@ -62,7 +71,10 @@ public:
 private:
 	struct Work;
 	quint64 beginLanguageRequest(const QString& root, const QString& symbol, const QString& provider, std::function<void()> cancel, bool rename, const QString& actionTitle);
-	void launch(AssetTextSearchRequest request, bool applying, std::optional<LanguageReferenceRequest> references = {}, std::optional<LanguageWorkspaceEditRequest> edits = {});
+	void launch(AssetTextSearchRequest request, bool applying, std::optional<LanguageReferenceRequest> references = {}, std::optional<LanguageWorkspaceEditRequest> edits = {},
+		std::optional<CodeTextReferenceRequest> codeReferences = {});
+	// Sets the search fields to describe `request`, as the results will.
+	void showRequest(const AssetTextSearchRequest& request);
 	void setSearchControlsEnabled(bool enabled);
 	void invalidatePreview();
 	// Why the find text cannot be searched as typed (an expression that does
@@ -74,6 +86,13 @@ private:
 
 	QString m_root;
 	AssetTextSearchReport m_report;
+	// For a built-in reference list or rename: the request (prepared again
+	// when Include comments and strings changes) and each row's context.
+	std::optional<CodeTextReferenceRequest> m_codeReferences;
+	QStringList m_contexts;
+	int m_commentsLeftOut = 0;
+	int m_stringsLeftOut = 0;
+	QCheckBox* m_includeCommentsStrings = nullptr;
 	std::shared_ptr<Work> m_work;
 	quint64 m_generation = 0;
 	bool m_previewCurrent = false;

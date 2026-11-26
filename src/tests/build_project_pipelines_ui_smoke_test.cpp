@@ -371,6 +371,48 @@ int main(int argc, char** argv)
 				expect(!buttons->button(QDialogButtonBox::Ok)->isEnabled() && problem->text().contains(QStringLiteral("quote")), "an unclosed quote blocks OK", problem->text());
 				arguments->setText(QStringLiteral("-extra ${QUALITY}"));
 				Q_EMIT arguments->textEdited(arguments->text());
+
+				// A Custom program stage shows its own rows, needs a program, checks its
+				// patterns and keeps what was typed; removed again, the pipeline is as before.
+				auto* program = dialog->findChild<QLineEdit*>(QStringLiteral("buildPipelineStageProgram"));
+				auto* folder = dialog->findChild<QLineEdit*>(QStringLiteral("buildPipelineStageFolder"));
+				auto* outputs = dialog->findChild<QPlainTextEdit*>(QStringLiteral("buildPipelineStageOutputs"));
+				auto* patterns = dialog->findChild<QPlainTextEdit*>(QStringLiteral("buildPipelineStagePatterns"));
+				auto* addStage = dialog->findChild<QPushButton*>(QStringLiteral("buildPipelineStageAdd"));
+				auto* removeStage = dialog->findChild<QPushButton*>(QStringLiteral("buildPipelineStageRemove"));
+				if (expect(program && folder && outputs && patterns && addStage && removeStage, "custom program controls")) {
+					expect(!program->isVisibleTo(dialog) && !outputs->isVisibleTo(dialog), "a compiler stage has no program rows");
+					addStage->click();
+					const int customIndex = profile->findData(customProgramCompilerProfileId());
+					expect(customIndex >= 0 && stages->count() == 4, "Custom program is offered for a new stage");
+					profile->setCurrentIndex(customIndex);
+					expect(program->isVisibleTo(dialog) && folder->isVisibleTo(dialog) && outputs->isVisibleTo(dialog) && patterns->isVisibleTo(dialog),
+						"a custom program's rows show");
+					for (QWidget* widget : std::initializer_list<QWidget*> {program, folder, outputs, patterns}) {
+						expect(accessible(widget) && widget->layoutDirection() == Qt::LeftToRight && !widget->toolTip().isEmpty(),
+							"a custom program field is accessible, typed left to right, with help", widget->objectName());
+					}
+					expect(!buttons->button(QDialogButtonBox::Ok)->isEnabled() && problem->text().contains(QStringLiteral("program")), "a custom program needs a program",
+						problem->text());
+					program->setText(QStringLiteral("make"));
+					Q_EMIT program->textEdited(program->text());
+					folder->setText(QStringLiteral("src"));
+					Q_EMIT folder->textEdited(folder->text());
+					outputs->setPlainText(QStringLiteral("out/game.dll\n\nout/game.pdb"));
+					patterns->setPlainText(QStringLiteral("(unclosed"));
+					expect(!buttons->button(QDialogButtonBox::Ok)->isEnabled() && problem->text().contains(QStringLiteral("regular expression")),
+						"a pattern that is not a regular expression blocks OK", problem->text());
+					patterns->setPlainText(QStringLiteral(R"re(^(?<file>[^:]+\.c):(?<line>\d+): (?<message>.+)$)re"));
+					expect(buttons->button(QDialogButtonBox::Ok)->isEnabled(), "a named program and a good pattern clear the problem", problem->text());
+					stages->setCurrentRow(0);
+					expect(!program->isVisibleTo(dialog), "back on a compiler stage, the program rows hide");
+					stages->setCurrentRow(3);
+					expect(program->text() == QStringLiteral("make") && folder->text() == QStringLiteral("src")
+							&& outputs->toPlainText() == QStringLiteral("out/game.dll\nout/game.pdb"),
+						"the stage keeps its program, folder and outputs", outputs->toPlainText());
+					removeStage->click();
+					expect(stages->count() == 3, "the custom stage is removed again");
+				}
 				stages->setCurrentRow(0);
 				expect(!input->isEnabled(), "the first stage always reads the map");
 				expect(until([&] { return preview->toPlainText().contains(QStringLiteral("start.map")) && preview->toPlainText().contains(QStringLiteral("turned off")); }, 5000),

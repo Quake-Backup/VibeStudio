@@ -8,6 +8,8 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QTimeZone>
@@ -284,6 +286,28 @@ bool runPreferenceAndHistorySmoke(const QDir& root)
 		ok &= expect(restored.codeViews.size() == 2 && restored.codeViews.first() == session.codeViews.first()
 				&& restored.codeViews.last() == session.codeViews.last(),
 			"Expected each code tab's caret, selection, scroll and chosen language to persist with the session.");
+		ok &= expect(!restored.codeSplit() && restored.activeCodeGroup == 0 && restored.currentSecondCodeFile.isEmpty(),
+			"Expected a session of one editor group to read back unsplit.");
+	}
+	{
+		// A split Code page: each view names its group, and the second group's
+		// file in front and the active group come back with them.
+		slopstudio::StudioSession split = session;
+		slopstudio::StudioSession::CodeView second {QStringLiteral("C:/src/a.qc"), 2, 5, 1, 0, QString()};
+		second.group = 1;
+		split.codeViews << second;
+		split.currentSecondCodeFile = QStringLiteral("C:/src/a.qc");
+		split.activeCodeGroup = 1;
+		ok &= expect(split.codeSplit() && !(split == session), "Expected a split session to differ from the same files in one group.");
+		slopstudio::StudioSession moved = split;
+		moved.codeViews.last().path = QStringLiteral("C:/src/b.cfg");
+		ok &= expect(!(moved == split), "Expected sessions differing in which files the second group holds to differ.");
+		reloaded.setLastSession(split);
+		const slopstudio::StudioSession back = reloaded.lastSession();
+		ok &= expect(back.codeSplit() && back.codeViews == split.codeViews && back.currentSecondCodeFile == split.currentSecondCodeFile
+				&& back.activeCodeGroup == 1 && back == split,
+			"Expected both editor groups' tabs, the second group's file in front and the active group to persist.");
+		reloaded.setLastSession(session);
 	}
 	ok &= expect(reloaded.shellLayoutState(QStringLiteral("levelsWorkbench")) == QByteArray("splitter-bytes"),
 		"Expected a named work-surface layout to persist.");
@@ -875,6 +899,38 @@ bool runProjectAiPolicySmoke(const QDir& root)
 
 } // namespace
 
+// Language-server profiles per project, keyed by the project's root.
+bool runProjectLanguageServersSmoke(const QDir& root)
+{
+	bool ok = true;
+	const QString settingsPath = root.filePath(QStringLiteral("language-servers.ini"));
+	const QString project = root.filePath(QStringLiteral("Language Project"));
+	slopstudio::StudioSettings settings(settingsPath);
+	ok &= expect(settings.projectLanguageServers(project).isEmpty(), "Expected no language-server profiles for a new project.");
+	const QJsonObject servers {
+		{QStringLiteral("profiles"), QJsonArray {
+			QJsonObject {{QStringLiteral("program"), QStringLiteral("/opt/llvm/bin/clangd")}, {QStringLiteral("language"), QStringLiteral("cpp")}, {QStringLiteral("extensions"), QStringLiteral("c;h")},
+				{QStringLiteral("automatic"), QJsonObject {{QStringLiteral("program"), QStringLiteral("/opt/llvm/bin/clangd")}, {QStringLiteral("sha256"), QStringLiteral("ab12")}}}},
+			QJsonObject {{QStringLiteral("program"), QStringLiteral("/opt/qc/qcls")}, {QStringLiteral("language"), QStringLiteral("quakec")}, {QStringLiteral("extensions"), QStringLiteral("qc;qh")}}}},
+		{QStringLiteral("current"), 1}};
+	settings.setProjectLanguageServers(project, servers);
+	settings.sync();
+	ok &= expect(slopstudio::StudioSettings(settingsPath).projectLanguageServers(project + QStringLiteral("/progs/..")) == servers,
+		"Expected a project's language-server profiles to persist and be found by any spelling of its root.");
+	ok &= expect(settings.projectLanguageServers(root.filePath(QStringLiteral("Other Project"))).isEmpty() && settings.languageServerPreferences().isEmpty(),
+		"Expected other projects and the studio default to be untouched.");
+	settings.setProjectLanguageServers(project, {});
+	ok &= expect(settings.projectLanguageServers(project).isEmpty(), "Expected an empty profile set to forget the project.");
+	for (int index = 0; index < 70; ++index) {
+		settings.setProjectLanguageServers(root.filePath(QStringLiteral("project-%1").arg(index)), servers);
+	}
+	ok &= expect(settings.projectLanguageServers(root.filePath(QStringLiteral("project-5"))).isEmpty()
+			&& settings.projectLanguageServers(root.filePath(QStringLiteral("project-6"))) == servers
+			&& settings.projectLanguageServers(root.filePath(QStringLiteral("project-69"))) == servers,
+		"Expected only the 64 most recently written projects to keep their profiles.");
+	return ok;
+}
+
 int main(int argc, char** argv)
 {
 	QCoreApplication app(argc, argv);
@@ -894,6 +950,7 @@ int main(int argc, char** argv)
 	ok &= runActivityBatchSmoke(root);
 	ok &= runReadOnlyInspectionSmoke(root);
 	ok &= runProjectAiPolicySmoke(root);
+	ok &= runProjectLanguageServersSmoke(root);
 	if (!ok) {
 		return fail("studio_settings smoke test failed.");
 	}

@@ -380,6 +380,50 @@ QStringList projectStageArguments(const BuildPipelineStage& stage, const QMap<QS
 	return arguments;
 }
 
+// One field of a custom-program stage (its program, folder or an output) with each ${NAME}
+// filled in. `what` names the field in a message. An unknown variable is an error, as in the
+// arguments; so is an empty one, which would leave a path that points somewhere else.
+QString projectStageField(const BuildPipelineStage& stage, const QString& text, const QString& what, const QMap<QString, QString>& variables, QStringList* errors)
+{
+	QString value = text.trimmed();
+	for (const QString& name : variablesInWord(value)) {
+		if (!variables.contains(name)) {
+			if (errors) {
+				errors->push_back(QCoreApplication::translate("SlopStudioBuildPipeline", "Stage \"%1\" uses ${%2}, which is not a variable of this pipeline.").arg(stage.id, name));
+			}
+			continue;
+		}
+		if (variables.value(name).isEmpty()) {
+			if (errors) {
+				errors->push_back(QCoreApplication::translate("SlopStudioBuildPipeline", "Stage \"%1\": %2 uses ${%3}, which is empty for this run.").arg(stage.id, what, name));
+			}
+			continue;
+		}
+		value.replace(QStringLiteral("${%1}").arg(name), variables.value(name));
+	}
+	return value;
+}
+
+// A custom-program stage's program, folder, outputs and patterns in its command request.
+void applyCustomProgramStage(const BuildPipelineStage& stage, bool projectDefined, const QMap<QString, QString>& variables, CompilerCommandRequest* command,
+	QStringList* errors)
+{
+	const auto field = [&](const QString& text, const QString& what) {
+		return projectDefined ? projectStageField(stage, text, what, variables, errors) : text.trimmed();
+	};
+	command->userProgram = field(stage.program, QCoreApplication::translate("SlopStudioBuildPipeline", "its program"));
+	if (!stage.workingDirectory.trimmed().isEmpty()) {
+		command->workingDirectory = field(stage.workingDirectory, QCoreApplication::translate("SlopStudioBuildPipeline", "its working folder"));
+	}
+	command->userOutputPaths.clear();
+	for (const QString& output : stage.outputs) {
+		if (!output.trimmed().isEmpty()) {
+			command->userOutputPaths << field(output, QCoreApplication::translate("SlopStudioBuildPipeline", "the output %1").arg(output.trimmed()));
+		}
+	}
+	command->userDiagnosticPatterns = stage.diagnosticPatterns;
+}
+
 // Resolves stages, inputs, and outputs. `stageRequestsOut` receives one entry
 // per stage result (a default-constructed request for skipped stages) so the
 // run phase can reuse the resolved commands without re-deriving them.
@@ -409,7 +453,10 @@ BuildPipelineResult planPipelineInternal(
 	}
 
 	if (result.inputPath.isEmpty()) {
-		result.errors << QCoreApplication::translate("SlopStudioBuildPipeline", "Pipeline input path is required.");
+		// Custom programs alone (a make build of game code) read no input file.
+		if (buildPipelineNeedsInput(result.pipeline, request.disabledStageIds)) {
+			result.errors << QCoreApplication::translate("SlopStudioBuildPipeline", "Pipeline input path is required.");
+		}
 	} else {
 		if (!QFileInfo(result.inputPath).isFile()) {
 			result.errors << QCoreApplication::translate("SlopStudioBuildPipeline", "Pipeline input file does not exist: %1").arg(nativePath(result.inputPath));
@@ -528,6 +575,16 @@ BuildPipelineResult planPipelineInternal(
 			}
 		}
 		command.extraArguments += stageArgumentsFor(request.stageExtraArguments, stage.id);
+		if (compilerProfileRunsUserProgram(stage.profileId)) {
+			QStringList fieldErrors;
+			applyCustomProgramStage(stage, result.pipeline.projectDefined, variables, &command, &fieldErrors);
+			for (const QString& error : std::as_const(fieldErrors)) {
+				appendUnique(&result.errors, error);
+			}
+			if (!fieldErrors.isEmpty() && argumentsInvalidOut) {
+				*argumentsInvalidOut = true;
+			}
+		}
 		// Quake and Quake II maps share the SlopMap2 pipelines, and qbsp writes
 		// a Quake BSP unless told otherwise. Only a stage that reads the map
 		// is told: later stages keep the format of the BSP they are given.
@@ -892,6 +949,22 @@ QStringList buildPipelineIdsForInput(const QString& inputPath)
 	return ids;
 }
 
+bool buildPipelineNeedsInput(const BuildPipelineDescriptor& pipeline, const QStringList& disabledStageIds)
+{
+	bool runs = false;
+	for (const BuildPipelineStage& stage : pipeline.stages) {
+		if (containsNormalizedId(disabledStageIds, stage.id) || (stage.optional && !stage.enabledByDefault)) {
+			continue;
+		}
+		if (!compilerProfileRunsUserProgram(stage.profileId)) {
+			return true;
+		}
+		runs = true;
+	}
+	// A pipeline that would run nothing says so with its input, as before.
+	return !runs;
+}
+
 // Project build pipelines. Workflow reference: NetRadiant Custom's build menu
 // (DoBuildMenu and build_commands_parse/write with [RadiantPath]-style
 // variables in radiant/build.cpp at 449778b3, GPL-2.0-or-later) and
@@ -965,11 +1038,15 @@ void normalizeProjectBuildPipeline(BuildPipelineDescriptor* pipeline)
 		return;
 	}
 	pipeline->projectDefined = true;
+	// The first compiler's game and files; a custom program is any game's.
 	CompilerProfileDescriptor first;
-	if (!pipeline->stages.isEmpty() && compilerProfileForId(pipeline->stages.constFirst().profileId, &first)) {
-		pipeline->engineFamily = first.engineFamily;
-		pipeline->inputExtensions = first.inputExtensions;
-		pipeline->outputExtension = first.defaultOutputExtension;
+	for (const BuildPipelineStage& stage : std::as_const(pipeline->stages)) {
+		if (!compilerProfileRunsUserProgram(stage.profileId) && compilerProfileForId(stage.profileId, &first)) {
+			pipeline->engineFamily = first.engineFamily;
+			pipeline->inputExtensions = first.inputExtensions;
+			pipeline->outputExtension = first.defaultOutputExtension;
+			break;
+		}
 	}
 	for (qsizetype index = 0; index < pipeline->stages.size(); ++index) {
 		BuildPipelineStage& stage = pipeline->stages[index];
@@ -984,6 +1061,39 @@ void normalizeProjectBuildPipeline(BuildPipelineDescriptor* pipeline)
 		}
 	}
 }
+
+namespace {
+
+// A custom-program stage's fields as `build list`, the manifest and the dialog keep them.
+void insertCustomProgramStageJson(const BuildPipelineStage& stage, QJsonObject* object)
+{
+	if (!compilerProfileRunsUserProgram(stage.profileId)) {
+		return;
+	}
+	object->insert(QStringLiteral("program"), stage.program);
+	if (!stage.workingDirectory.trimmed().isEmpty()) {
+		object->insert(QStringLiteral("workingDirectory"), stage.workingDirectory);
+	}
+	if (!stage.outputs.isEmpty()) {
+		object->insert(QStringLiteral("outputs"), QJsonArray::fromStringList(stage.outputs));
+	}
+	if (!stage.diagnosticPatterns.isEmpty()) {
+		object->insert(QStringLiteral("diagnosticPatterns"), QJsonArray::fromStringList(stage.diagnosticPatterns));
+	}
+}
+
+QStringList nonEmptyStrings(const QJsonValue& value)
+{
+	QStringList strings;
+	for (const QJsonValue& item : value.toArray()) {
+		if (!item.toString().trimmed().isEmpty()) {
+			strings << item.toString();
+		}
+	}
+	return strings;
+}
+
+} // namespace
 
 BuildPipelineDescriptor projectBuildPipelineFrom(const BuildPipelineDescriptor& source, const QString& name, const QVector<BuildPipelineDescriptor>& existing)
 {
@@ -1002,6 +1112,10 @@ BuildPipelineDescriptor projectBuildPipelineFrom(const BuildPipelineDescriptor& 
 		// A built-in stage's fixed arguments become its typed line.
 		stage.argumentLine = from.argumentLine.isEmpty() ? compilerCommandLineText(QString(), from.extraArguments).trimmed() : from.argumentLine;
 		stage.inputFromPrevious = from.inputFromPrevious || !from.inputFromStageId.trimmed().isEmpty();
+		stage.program = from.program;
+		stage.workingDirectory = from.workingDirectory;
+		stage.outputs = from.outputs;
+		stage.diagnosticPatterns = from.diagnosticPatterns;
 		pipeline.stages.push_back(stage);
 	}
 	normalizeProjectBuildPipeline(&pipeline);
@@ -1055,12 +1169,34 @@ QStringList projectBuildPipelineProblems(const BuildPipelineDescriptor& pipeline
 		}
 		stageIds << stage.id;
 		CompilerProfileDescriptor profile;
+		const bool customProgram = compilerProfileRunsUserProgram(stage.profileId);
 		if (!compilerProfileForId(stage.profileId, &profile)) {
 			problems << QCoreApplication::translate("SlopStudioBuildPipeline", "Stage \"%1\": compiler profile \"%2\" is not known.").arg(label, stage.profileId);
+		} else if (customProgram) {
+			// Any game's: a custom program sets no family and matches every one.
 		} else if (family.isEmpty()) {
 			family = profile.engineFamily;
 		} else if (profile.engineFamily.compare(family, Qt::CaseInsensitive) != 0) {
 			problems << QCoreApplication::translate("SlopStudioBuildPipeline", "Stage \"%1\" is a %2 compiler, but the pipeline starts with a %3 one.").arg(label, profile.engineFamily, family);
+		}
+		if (customProgram) {
+			if (stage.program.trimmed().isEmpty()) {
+				problems << QCoreApplication::translate("SlopStudioBuildPipeline", "Stage \"%1\": name the program it runs.").arg(label);
+			}
+			for (const QString& pattern : stage.diagnosticPatterns) {
+				const QRegularExpression expression(pattern);
+				if (!pattern.trimmed().isEmpty() && !expression.isValid()) {
+					problems << QCoreApplication::translate("SlopStudioBuildPipeline", "Stage \"%1\": the diagnostic pattern %2 is not a regular expression: %3")
+						.arg(label, pattern, expression.errorString());
+				}
+			}
+			for (const QString& text : QStringList {stage.program, stage.workingDirectory} + stage.outputs) {
+				for (const QString& name : variablesInWord(text)) {
+					if (!builtInVariables.contains(name) && !pipeline.variables.contains(name)) {
+						problems << QCoreApplication::translate("SlopStudioBuildPipeline", "Stage \"%1\" uses ${%2}, which is not a variable of this pipeline.").arg(label, name);
+					}
+				}
+			}
 		}
 		if (stage.argumentLine.count(QLatin1Char('"')) % 2 != 0) {
 			problems << QCoreApplication::translate("SlopStudioBuildPipeline", "Stage \"%1\": the arguments have an unclosed quote.").arg(label);
@@ -1102,6 +1238,7 @@ QJsonObject projectBuildPipelineJson(const BuildPipelineDescriptor& pipeline)
 		stageObject.insert(QStringLiteral("arguments"), stage.argumentLine);
 		stageObject.insert(QStringLiteral("enabled"), stage.enabledByDefault);
 		stageObject.insert(QStringLiteral("input"), index > 0 && stage.inputFromPrevious ? QStringLiteral("previous") : QStringLiteral("map"));
+		insertCustomProgramStageJson(stage, &stageObject);
 		stages.append(stageObject);
 	}
 	object.insert(QStringLiteral("stages"), stages);
@@ -1127,6 +1264,10 @@ bool projectBuildPipelineFromJson(const QJsonObject& object, BuildPipelineDescri
 		stage.argumentLine = stageObject.value(QStringLiteral("arguments")).toString().trimmed();
 		stage.enabledByDefault = stageObject.value(QStringLiteral("enabled")).toBool(true);
 		stage.inputFromPrevious = stageObject.value(QStringLiteral("input")).toString() == QLatin1String("previous");
+		stage.program = stageObject.value(QStringLiteral("program")).toString().trimmed();
+		stage.workingDirectory = stageObject.value(QStringLiteral("workingDirectory")).toString().trimmed();
+		stage.outputs = nonEmptyStrings(stageObject.value(QStringLiteral("outputs")));
+		stage.diagnosticPatterns = nonEmptyStrings(stageObject.value(QStringLiteral("diagnosticPatterns")));
 		pipeline.stages.push_back(stage);
 	}
 	normalizeProjectBuildPipeline(&pipeline);
@@ -1201,6 +1342,7 @@ QJsonObject buildPipelineDescriptorJson(const BuildPipelineDescriptor& pipeline)
 		stageObject.insert(QStringLiteral("inputFromStageId"), stage.inputFromStageId);
 		if (pipeline.projectDefined) {
 			stageObject.insert(QStringLiteral("arguments"), stage.argumentLine);
+			insertCustomProgramStageJson(stage, &stageObject);
 		}
 		stages.append(stageObject);
 	}

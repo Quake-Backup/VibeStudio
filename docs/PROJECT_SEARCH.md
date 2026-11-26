@@ -42,7 +42,12 @@ Results identify saved files and open-document snapshots and show the encoding
 in their details. **Find All References** uses a connected, supported local
 language server for semantic locations and presents them in the same panel.
 Disconnected or unsupported documents use this worker's case-sensitive,
-whole-word matching, including comments and strings. Reference results show their
+whole-word matching, including comments and strings: each row then says, in
+brackets after its location, whether the hit is `code`, a `comment` or a
+`string` (read by the script tokenizer for the file's language), and the
+definition comes first as `definition`. A rename without a server leaves the
+comment and string hits out unless **Include comments and strings** (shown for
+it only) is on. Reference results show their
 provider and exact ranges, validate source snapshots before navigation, and
 cannot be applied as replacements. **Search Text** starts a new textual query.
 See [Local Language Services](LANGUAGE_SERVICES.md#references) for scope and limits.
@@ -175,7 +180,9 @@ editor-host-only buffer application, and the CLI. Link fixtures run when the hos
 allows creating symlinks.
 
 `project-search-ui-smoke` checks asynchronous state, previews, navigation,
-confirmation, invalidation, project changes, live and inactive document edits,
+confirmation, invalidation, project changes, built-in reference rows tagged
+code, comment and string with the definition first, the rename toggle that
+leaves or includes comment and string hits, live and inactive document edits,
 undo/redo, explicit save, deleted sources, mixed disk/buffer reports, stale
 navigation, and changes during confirmation through the real shell.
 `text-document-ui-smoke` also checks shared Levels protection. The search UI

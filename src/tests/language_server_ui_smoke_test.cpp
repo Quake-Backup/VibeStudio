@@ -9,12 +9,16 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QCryptographicHash>
 #include <QDialog>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
 #include <QFont>
+#include <QHash>
 #include <QImage>
 #include <QLabel>
 #include <QLineEdit>
@@ -83,6 +87,95 @@ int main(int argc, char** argv)
 		if (scale == 200) { app.removeTranslator(&translator); }
 	}
 	applyStudioTheme(app, studioThemeTokens(StudioTheme::Dark, UiDensity::Standard, 100));
+	// Profiles per project: several, remembered with the project, and the
+	// studio default where a project has none of its own.
+	{
+		QHash<QString, QJsonObject> stored;
+		CodeLanguagePanel panel;
+		panel.loadProjectProfiles = [&](const QString& root) { return stored.value(root); };
+		panel.saveProjectProfiles = [&](const QString& root, const QJsonObject& profiles) { if (profiles.isEmpty()) { stored.remove(root); } else { stored.insert(root, profiles); } };
+		panel.setFallbackPreferences(preferences(app.applicationFilePath()));
+		const QString first = temp.filePath(QStringLiteral("profiles-first")), second = temp.filePath(QStringLiteral("profiles-second"));
+		QDir().mkpath(first); QDir().mkpath(second);
+		panel.setRootPath(first); panel.show(); app.processEvents();
+		auto* profileBox = panel.findChild<QComboBox*>(QStringLiteral("languageServerProfile"));
+		auto* language = panel.findChild<QLineEdit*>(QStringLiteral("languageServerLanguage"));
+		auto* extensions = panel.findChild<QLineEdit*>(QStringLiteral("languageServerExtensions"));
+		if (!profileBox || !language || !extensions) { return 1; }
+		ok &= expect(panel.profileCount() == 1 && profileBox->count() == 1 && profileBox->currentText().contains(QStringLiteral("Studio default"))
+				&& panel.preferences().value(QStringLiteral("program")).toString() == app.applicationFilePath() && stored.isEmpty(),
+			"a project without profiles shows the studio default and stores nothing");
+		for (const auto& name : {QStringLiteral("languageServerProfile"), QStringLiteral("languageServerAddProfile"), QStringLiteral("languageServerRemoveProfile"), QStringLiteral("languageServerAutomatic")}) {
+			auto* control = panel.findChild<QWidget*>(name);
+			ok &= expect(control && !control->accessibleName().isEmpty() && control->focusPolicy() != Qt::NoFocus, "profile controls are named and keyboard focusable");
+		}
+		ok &= expect(panel.addProfile(QStringLiteral("quakec")) == 1 && panel.profileCount() == 2 && panel.currentProfile() == 1 && profileBox->currentIndex() == 1
+				&& language->text() == QStringLiteral("quakec") && extensions->text() == QStringLiteral("qc;qh")
+				&& stored.size() == 1 && stored.value(QDir::cleanPath(first)).value(QStringLiteral("profiles")).toArray().size() == 2,
+			"Add Profile adds a QuakeC profile beside the studio default and remembers both for the project");
+		QJsonObject quakec = preferences(app.applicationFilePath());
+		quakec.insert(QStringLiteral("language"), QStringLiteral("quakec")); quakec.insert(QStringLiteral("extensions"), QStringLiteral("qc;qh"));
+		panel.setPreferences(quakec);
+		profileBox->setCurrentIndex(0);
+		const QJsonObject remembered = stored.value(QDir::cleanPath(first));
+		ok &= expect(panel.currentProfile() == 0 && language->text() == QStringLiteral("cpp") && remembered.value(QStringLiteral("current")).toInt() == 0
+				&& remembered.value(QStringLiteral("profiles")).toArray().at(1).toObject().value(QStringLiteral("program")).toString() == app.applicationFilePath(),
+			"switching profiles keeps each one's setup and remembers which is shown");
+		panel.setRootPath(second);
+		ok &= expect(panel.profileCount() == 1 && language->text() == QStringLiteral("cpp"), "another project without profiles shows the studio default");
+		panel.setRootPath(first);
+		ok &= expect(panel.profileCount() == 2 && panel.currentProfile() == 0 && profileBox->itemText(1).contains(QStringLiteral("quakec")), "a project's profiles come back with it");
+		panel.setCurrentProfile(1);
+		ok &= expect(panel.removeProfile() && panel.profileCount() == 1 && stored.value(QDir::cleanPath(first)).value(QStringLiteral("profiles")).toArray().size() == 1,
+			"Remove Profile forgets the shown profile for the project");
+		ok &= expect(panel.removeProfile() && panel.profileCount() == 1 && stored.isEmpty() && profileBox->currentText().contains(QStringLiteral("Studio default")),
+			"removing the project's last profile returns it to the studio default");
+	}
+	// Connect automatically: an explicit opt-in that records the program's
+	// path and SHA-256; a changed or moved program is refused, never started.
+	{
+		QHash<QString, QJsonObject> stored;
+		QStringList open, refusals;
+		CodeLanguagePanel panel;
+		panel.loadProjectProfiles = [&](const QString& root) { return stored.value(root); };
+		panel.saveProjectProfiles = [&](const QString& root, const QJsonObject& profiles) { if (profiles.isEmpty()) { stored.remove(root); } else { stored.insert(root, profiles); } };
+		panel.openDocuments = [&]() { return open; };
+		panel.automaticConnectionRefused = [&](const QString& message) { refusals << message; };
+		const QString project = temp.filePath(QStringLiteral("automatic")), elsewhere = temp.filePath(QStringLiteral("automatic-other"));
+		QDir().mkpath(project); QDir().mkpath(elsewhere);
+		// A stand-in program: it is approved and checked, never started here.
+		const QString program = QDir(project).filePath(QStringLiteral("server.cmd"));
+		ok &= expect(write(program, "@echo approved\r\n"), "write the stand-in server program");
+		panel.setRootPath(project);
+		QJsonObject setup = preferences(program); setup.insert(QStringLiteral("program"), QDir::fromNativeSeparators(program));
+		panel.setPreferences(setup);
+		auto* automatic = panel.findChild<QCheckBox*>(QStringLiteral("languageServerAutomatic"));
+		auto* approval = panel.findChild<QLabel*>(QStringLiteral("languageServerApproval"));
+		auto* status = panel.findChild<QLabel*>(QStringLiteral("languageServerStatus"));
+		if (!automatic || !approval || !status) { return 1; }
+		const QString digest = QString::fromLatin1(QCryptographicHash::hash(read(program), QCryptographicHash::Sha256).toHex());
+		automatic->setChecked(true);
+		ok &= expect(wait([&]() { return panel.approvedSha256() == digest; }) && panel.approvedProgram() == QDir::fromNativeSeparators(program)
+				&& stored.value(QDir::cleanPath(project)).value(QStringLiteral("profiles")).toArray().at(0).toObject().value(QStringLiteral("automatic")).toObject().value(QStringLiteral("sha256")).toString() == digest
+				&& approval->text().contains(digest.left(16)) && panel.shownClient()->state() == QStringLiteral("stopped"),
+			"Connect automatically records the program's path and SHA-256 and starts nothing");
+		ok &= expect(write(program, "@echo changed\r\n"), "change the approved program");
+		open = {QDir(project).filePath(QStringLiteral("game.cpp"))};
+		panel.connectAutomatically();
+		ok &= expect(wait([&]() { return refusals.size() == 1; }) && refusals.first().contains(QStringLiteral("changed")) && panel.shownClient()->state() == QStringLiteral("stopped")
+				&& status->text().contains(QStringLiteral("changed")), "a changed program is refused and needs approval again");
+		panel.connectAutomatically();
+		wait([] { return false; }, 300);
+		ok &= expect(refusals.size() == 1, "a refused profile is not tried again this session");
+		ok &= expect(QFile::remove(program), "move the approved program away");
+		panel.setRootPath(elsewhere); panel.setRootPath(project);
+		ok &= expect(wait([&]() { return refusals.size() == 2; }) && refusals.last().contains(QStringLiteral("missing")) && panel.shownClient()->state() == QStringLiteral("stopped"),
+			"reopening the project refuses a missing program too");
+		automatic->setChecked(false);
+		ok &= expect(!panel.automaticConnection() && panel.approvedSha256().isEmpty()
+				&& !stored.value(QDir::cleanPath(project)).value(QStringLiteral("profiles")).toArray().at(0).toObject().contains(QStringLiteral("automatic")),
+			"clearing Connect automatically forgets the approval");
+	}
 	StudioSettings::setOverrideFilePath(temp.filePath(QStringLiteral("settings.ini")));
 	{ StudioSettings settings; settings.setCurrentProjectPath(temp.path()); settings.setLanguageServerPreferences(preferences(app.applicationFilePath())); settings.sync(); }
 	const QString path = temp.filePath(QStringLiteral("source.cpp")), second = temp.filePath(QStringLiteral("second.cpp"));
@@ -229,6 +322,36 @@ int main(int argc, char** argv)
 		ok &= expect(saveProjectManifest(defaultProjectManifest(other, QStringLiteral("Other project"))), "create a recognized project fixture");
 		shell.openPathFromCommandLine(other);
 		ok &= expect(wait([&]() { return panel->client()->state() == QStringLiteral("stopped"); }) && panel->client()->synchronizedDocuments() == 0, "switching projects stops the old connection without auto-restarting");
+	}
+	// In the studio: an approved server connects by itself once the project
+	// opens a file it reads, as an Activity task; nothing starts before that.
+	{
+		const QString project = temp.filePath(QStringLiteral("automatic-project"));
+		QDir().mkpath(project);
+		ok &= expect(saveProjectManifest(defaultProjectManifest(project, QStringLiteral("Automatic project"))), "create the automatic connection project");
+		const QString source = QDir(project).filePath(QStringLiteral("automatic.cpp"));
+		ok &= expect(write(source, "bad automatic\n  definition\n"), "write the automatic connection source");
+		QJsonObject profile = preferences(app.applicationFilePath());
+		profile.insert(QStringLiteral("automatic"), QJsonObject {{QStringLiteral("program"), app.applicationFilePath()},
+			{QStringLiteral("sha256"), QString::fromLatin1(QCryptographicHash::hash(read(app.applicationFilePath()), QCryptographicHash::Sha256).toHex())}});
+		{
+			StudioSettings settings; settings.setCurrentProjectPath(project); settings.setRestoreSession(false);
+			settings.setProjectLanguageServers(project, {{QStringLiteral("profiles"), QJsonArray {profile}}, {QStringLiteral("current"), 0}}); settings.sync();
+		}
+		ApplicationShell shell;
+		auto* panel = shell.findChild<CodeLanguagePanel*>();
+		auto* activity = shell.findChild<QListWidget*>(QStringLiteral("activityTasks"));
+		if (!panel || !activity) { return 1; }
+		const auto automaticTasks = [activity]() {
+			int count = 0;
+			for (int row = 0; row < activity->count(); ++row) { count += activity->item(row)->text().contains(QStringLiteral("Connect Language Server Automatically")) ? 1 : 0; }
+			return count;
+		};
+		wait([] { return false; }, 800);
+		ok &= expect(panel->shownClient()->state() == QStringLiteral("stopped") && automaticTasks() == 0, "an approved server does not start while none of its files is open");
+		shell.openPathFromCommandLine(source);
+		ok &= expect(wait([&]() { return panel->client()->ready() && panel->client()->diagnostics(source).received; }, 30000) && automaticTasks() == 1 && panel->startedAutomatically(panel->client()),
+			"opening a matching file connects the approved server automatically, listed in Activity");
 	}
 	modalGuard.stop(); StudioSettings::setOverrideFilePath({});
 	return ok ? 0 : 1;

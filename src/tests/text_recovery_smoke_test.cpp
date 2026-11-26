@@ -6,6 +6,7 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
@@ -107,6 +108,26 @@ int main(int argc, char** argv)
 		ok &= expect(inspectTextRecovery(glyphPath, &eightRestored).isValid() && eightRestored.text == glyphs.text
 			&& QJsonDocument::fromJson(readFile(glyphPath)).object().value(QStringLiteral("payloadEncoding")).toString() == QStringLiteral("ISO-8859-1"),
 			"text only the 8-bit mode accepts keeps an 8-bit payload");
+		// A DOS (CP437) draft is read back in CP437, which is never detected.
+		const QString dosPath = temp.filePath(QStringLiteral("patch.deh"));
+		ok &= expect(writeFile(dosPath, QByteArray("\xc9\xcd\xbb\r\n")), "write CP437 recovery fixture");
+		const TextFileDocument dosSource = readTextFileAs(dosPath, TextEncoding::Cp437);
+		TextRecoverySnapshot dos {dosSource, QStringLiteral("╔═╗\n║ € ║\n"), QStringLiteral("patch.deh")};
+		const QString dosCopy = writeTextRecovery(dos, directory, newId(), &error);
+		const auto dosRecord = inspectTextRecovery(dosCopy, &eightRestored);
+		ok &= expect(dosRecord.isValid() && dosRecord.encoding == TextEncoding::Cp437 && eightRestored.encoding == TextEncoding::Cp437 && eightRestored.text == dos.text
+			&& QJsonDocument::fromJson(readFile(dosCopy)).object().value(QStringLiteral("encoding")).toString() == QStringLiteral("CP437")
+			&& !encodeTextFile(eightRestored, eightRestored.text, &eightBytes, &error) && error.contains(QStringLiteral("Line 2, column 3")),
+			"a CP437 draft holding '€' is kept, comes back as CP437 and still refuses to save as CP437");
+		TextRecoverySnapshot dosFits {dosSource, QStringLiteral("╔═╗\n║é║\n"), QStringLiteral("patch.deh")};
+		ok &= expect(inspectTextRecovery(writeTextRecovery(dosFits, directory, newId(), &error), &eightRestored).isValid()
+			&& eightRestored.originalBytes == QByteArray("\xc9\xcd\xbb\r\n\xba\x82\xba\r\n"), "a restored CP437 draft writes its own DOS bytes and line endings");
+		// DOS control codes are 8-bit text only: that payload stays CP437.
+		TextRecoverySnapshot dosControls {dosSource, QChar(0x1b) + QStringLiteral("[1m╔═╗\n"), QStringLiteral("patch.deh")};
+		const QString controlCopy = writeTextRecovery(dosControls, directory, newId(), &error);
+		ok &= expect(inspectTextRecovery(controlCopy, &eightRestored).isValid() && eightRestored.text == dosControls.text && eightRestored.encoding == TextEncoding::Cp437
+			&& QJsonDocument::fromJson(readFile(controlCopy)).object().value(QStringLiteral("payloadEncoding")).toString() == QStringLiteral("CP437"),
+			"text only an 8-bit mode accepts keeps a payload in the source's own encoding");
 		// Version 1 records, whose payload is in the source's encoding, still read.
 		auto old = QJsonDocument::fromJson(readFile(glyphPath)).object();
 		const QByteArray oldPayload = QByteArray::fromHex("fffe41000d000a006200");
@@ -140,6 +161,19 @@ int main(int argc, char** argv)
 			"--output-encoding converts an exported recovery and keeps its line endings");
 		cli(binary, {QStringLiteral("code"), QStringLiteral("text-recover"), checkpoint, QStringLiteral("--output"), converted,
 			QStringLiteral("--output-encoding"), QStringLiteral("ebcdic")}, 2, ok);
+		// A CP437 copy exports in CP437; a character CP437 has no byte for is refused.
+		const QString dosSource = temp.filePath(QStringLiteral("cli-patch.deh"));
+		ok &= expect(writeFile(dosSource, QByteArray("\xc9\xcd\xbb\r\n")), "write CP437 CLI recovery fixture");
+		const QString dosCopy = writeTextRecovery(TextRecoverySnapshot {readTextFileAs(dosSource, TextEncoding::Cp437), QStringLiteral("╔═╗\n║é║\n"), QStringLiteral("cli-patch.deh")},
+			directory, newId(), &error);
+		const QString dosOutput = temp.filePath(QStringLiteral("restored.deh"));
+		const auto dosExport = cli(binary, {QStringLiteral("code"), QStringLiteral("text-recover"), dosCopy, QStringLiteral("--output"), dosOutput, QStringLiteral("--write")}, 0, ok);
+		ok &= expect(readFile(dosOutput) == QByteArray("\xc9\xcd\xbb\r\n\xba\x82\xba\r\n")
+			&& dosExport.value(QStringLiteral("textDocument")).toObject().value(QStringLiteral("encoding")).toString() == QStringLiteral("CP437"),
+			"text-recover exports a CP437 copy in its recorded encoding");
+		cli(binary, {QStringLiteral("code"), QStringLiteral("text-recover"), checkpoint, QStringLiteral("--output"), temp.filePath(QStringLiteral("restored-dos.cfg")),
+			QStringLiteral("--output-encoding"), QStringLiteral("cp437")}, 4, ok);
+		removeTextRecovery(directory, QFileInfo(dosCopy).completeBaseName());
 	}
 	const QString deletedText = writeTextRecovery(TextRecoverySnapshot {snapshot.source, {}, QStringLiteral("deletion.cfg")}, directory, newId(), &error);
 	ok &= expect(inspectTextRecovery(deletedText, &restored).isValid() && restored.text.isEmpty()

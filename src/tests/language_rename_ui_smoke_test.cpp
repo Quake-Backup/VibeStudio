@@ -7,6 +7,8 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QCheckBox>
+#include <QFileInfo>
 #include <QImage>
 #include <QInputDialog>
 #include <QMessageBox>
@@ -74,6 +76,26 @@ int main(int argc, char** argv)
 		action->trigger();
 		ok &= expect(wait([&]() { return !panel->busy(); }) && prompts == 1 && !panel->report().semanticRename && panel->report().dryRun && panel->report().matchCount == 3
 			&& panel->report().canApply() && read(path) == original && read(other) == QByteArray("value++;\r\n"), "offline rename opens a dry-run preview of whole-word matches in the language's files");
+		// Uses in comments and strings stay as they are unless included, and
+		// the definition is listed first.
+		const QString notes = temp.filePath(QStringLiteral("notes.cpp"));
+		ok &= expect(write(notes, "// value counts\nconst char* label = \"value\";\nint total = value;\n"), "write the comment and string fixture");
+		const auto notesChange = [&]() {
+			for (const auto& change : panel->report().changes) { if (QFileInfo(change.filePath).fileName() == QStringLiteral("notes.cpp")) { return change.replacementBytes; } }
+			return QByteArray();
+		};
+		{ QTextCursor cursor(editor->document()); cursor.setPosition(5); editor->setTextCursor(cursor); }
+		action->trigger();
+		auto* include = panel->findChild<QCheckBox*>(QStringLiteral("projectSearchIncludeCommentsStrings"));
+		ok &= expect(wait([&]() { return !panel->busy(); }) && include && include->isVisibleTo(panel) && !include->isChecked() && panel->report().matchCount == 4
+				&& panel->resultContexts().value(0) == QStringLiteral("definition") && QFileInfo(panel->report().matches.first().filePath).fileName() == QStringLiteral("source.cpp")
+				&& panel->report().matches.first().line == 1 && notesChange() == QByteArray("// value counts\nconst char* label = \"value\";\nint total = renamed;\n"),
+			"offline rename lists the definition first and leaves uses in comments and strings unchanged");
+		if (include) { include->setChecked(true); }
+		ok &= expect(wait([&]() { return !panel->busy(); }) && panel->report().matchCount == 6 && panel->report().canApply()
+				&& notesChange() == QByteArray("// renamed counts\nconst char* label = \"renamed\";\nint total = renamed;\n"),
+			"Include comments and strings renames those uses too");
+		ok &= expect(QFile::remove(notes), "remove the comment and string fixture");
 		ok &= expect(action->toolTip().contains(QStringLiteral("F2")) && connect(QStringLiteral("incremental")), "F2 is scoped and remappable; provider connects");
 		editor->moveCursor(QTextCursor::End); editor->insertPlainText(QStringLiteral("// unsaved\n")); const QString unsaved = editor->toPlainText();
 		ok &= expect(rename() && prompts > 0 && panel->report().semanticRename && panel->report().canApply() && panel->report().buffersScanned == 1 && panel->report().changes.size() == 2 && read(path) == original, "rename prepares a review of unsaved and disk sources before applying");

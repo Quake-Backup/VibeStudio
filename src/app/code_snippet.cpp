@@ -12,15 +12,17 @@ namespace {
 QString documentText(const QTextDocument* document) { return document->toRawText().replace(QChar(0x2029), QLatin1Char('\n')); }
 }
 
-StudioCodeEditor::~StudioCodeEditor() { snippetChanged = {}; finishSnippet(); }
+// The destructor is in code_editor.cpp, beside the list of live editors.
 void StudioCodeEditor::setDocument(QTextDocument* value)
 {
 	finishSnippet(); forgetAutoClosers(); m_expansions.clear(); m_searchScope = QTextCursor();
-	m_extraCarets.clear(); m_columnAnchorLine = -1; m_columnDragging = false;
+	m_extraCarets.clear(); m_columnAnchorLine = -1; m_columnDragging = false; m_caretRun = CaretRun::None;
 	QPlainTextEdit::setDocument(value);
 	// Each document carries its own text options; the whitespace marks follow
-	// the editor from tab to tab.
+	// the editor from tab to tab, and the tab width comes with the document's
+	// file (its .editorconfig).
 	setShowWhitespace(m_showWhitespace);
+	applyDocumentFile();
 	disconnect(m_contentsConnection);
 	m_contentsConnection = connect(document(), &QTextDocument::contentsChange, this, &StudioCodeEditor::documentContentsChanged);
 	m_lastBlockCount = document()->blockCount();

@@ -1016,6 +1016,29 @@ QVector<ShortcutDescriptor> shortcutDescriptors()
 			QStringLiteral("code"),
 			QStringLiteral("Ctrl+PgUp"),
 			QCoreApplication::translate("SlopStudioSemantics", "Move to the code editor's previous tab.")),
+		// The Code page's two editor groups.
+		surfaceShortcut(
+			QStringLiteral("code-split-right"),
+			QStringLiteral("code.split-right"),
+			QCoreApplication::translate("SlopStudioSemantics", "Split Editor Right"),
+			QStringLiteral("code"),
+			QStringLiteral("Ctrl+\\"),
+			QCoreApplication::translate("SlopStudioSemantics", "Show the current file in a second editor group beside this one; both views share its text and undo history.")),
+		surfaceShortcut(
+			QStringLiteral("code-move-to-other-group"),
+			QStringLiteral("code.move-to-other-group"),
+			QCoreApplication::translate("SlopStudioSemantics", "Move to Other Group"),
+			QStringLiteral("code"),
+			QStringLiteral("Ctrl+Alt+Right"),
+			QCoreApplication::translate("SlopStudioSemantics", "Move the current file's tab into the other editor group; Ctrl+Alt+Left does the same."),
+			{QStringLiteral("Ctrl+Alt+Left")}),
+		surfaceShortcut(
+			QStringLiteral("code-focus-other-group"),
+			QStringLiteral("code.focus-other-group"),
+			QCoreApplication::translate("SlopStudioSemantics", "Focus Other Group"),
+			QStringLiteral("code"),
+			QStringLiteral("F6"),
+			QCoreApplication::translate("SlopStudioSemantics", "Move the keyboard focus to the other editor group, which commands then act on.")),
 		surfaceShortcut(
 			QStringLiteral("code-zoom-in"),
 			QStringLiteral("code.zoom-in"),

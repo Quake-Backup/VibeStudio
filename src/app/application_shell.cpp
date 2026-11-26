@@ -1022,6 +1022,8 @@ ApplicationShell::~ApplicationShell()
 		m_codeEditor->snippetChanged = {};
 		m_codeEditor->languageCompletionsRequested = {}; m_codeEditor->languageCompletionTrigger = {}; m_codeEditor->languageCompletionCancelled = {};
 	}
+	// Both editor groups' editors, and the split view's event hook.
+	retireCodeSplitCallbacks();
 	if (m_codeLanguagePanel) {
 		m_codeLanguagePanel->connectionChanged = {}; m_codeLanguagePanel->preferencesChanged = {}; m_codeLanguagePanel->snapshots = {};
 		m_codeLanguagePanel->client()->diagnosticsChanged = {}; m_codeLanguagePanel->client()->stop();
@@ -2689,8 +2691,11 @@ QWidget* ApplicationShell::buildLevelsPage()
 	m_levelMapCompilerProfile->setAccessibleName(tr("Level compiler profile"));
 	m_levelMapCompilerProfile->setAccessibleDescription(tr("Compiler profile used for map compile-plan review."));
 	m_levelMapCompilerProfile->setToolTip(tr("Compiler profile used by Run Profile."));
+	// Only the profiles that can take the open map: QuakeC's take a progs.src.
 	for (const CompilerProfileDescriptor& profile : compilerProfileDescriptors()) {
-		m_levelMapCompilerProfile->addItem(profile.displayName, profile.id);
+		if (compilerProfileTakesLevelMap(profile)) {
+			m_levelMapCompilerProfile->addItem(profile.displayName, profile.id);
+		}
 	}
 	m_levelMapCompilerProfile->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
 	m_levelMapCompilerProfile->setMinimumContentsLength(14);
@@ -6179,21 +6184,9 @@ QWidget* ApplicationShell::buildCodePage()
 	m_codeEditor->setBaseFont(studioMonospaceFont());
 	m_codeEditor->setZoomPercent(m_settings.codeZoomPercent());
 	m_codeEditor->setContextMenuPolicy(Qt::CustomContextMenu);
-	connect(m_codeEditor, &QWidget::customContextMenuRequested, this, [this](const QPoint& position) {
-		// Without a selection the entries act on what was clicked, so the
-		// caret goes there first.
-		if (!m_codeEditor->textCursor().hasSelection()) { m_codeEditor->setTextCursor(m_codeEditor->cursorForPosition(position)); }
-		std::unique_ptr<QMenu> menu(m_codeEditor->createStandardContextMenu(position));
-		menu->setObjectName(QStringLiteral("codeEditorMenu"));
-		// Go to Definition, references, maps using a class, Materials, Levels.
-		addCodeEditorMenuEntries(menu.get());
-		menu->addSeparator();
-		QAction* ask = menu->addAction(studioIcon(QStringLiteral("sparkle")),
-			m_codeEditor->textCursor().hasSelection() ? tr("Ask Assistant About Selection") : tr("Ask Assistant About This File"));
-		ask->setEnabled(hasCodeDocument());
-		if (menu->exec(m_codeEditor->viewport()->mapToGlobal(position)) == ask) {
-			askAssistantAboutCode();
-		}
+	// The menu acts in the group it was opened in (code_split_actions.cpp).
+	connect(m_codeEditor, &QWidget::customContextMenuRequested, this, [this, editor = m_codeEditor](const QPoint& position) {
+		showCodeEditorMenu(editor, position);
 	});
 	m_codeEditor->definitionRequested = [this]() {
 		goToCodeDefinition();
@@ -6224,58 +6217,24 @@ QWidget* ApplicationShell::buildCodePage()
 	m_codeHighlighter = m_codeEmptyHighlighter;
 
 	// Open files, one tab each, in the order they were opened; drag to reorder.
+	// The bar is set up with the editor groups (buildCodeEditorArea).
 	m_codeTabBar = new QTabBar;
-	m_codeTabBar->setObjectName(QStringLiteral("codeTabs"));
-	m_codeTabBar->setAccessibleName(tr("Open files"));
-	m_codeTabBar->setAccessibleDescription(tr("One tab per open file; a dot marks unsaved changes. Ctrl+Page Down and Ctrl+Page Up move between them, and Ctrl+F4 closes one."));
-	m_codeTabBar->setDocumentMode(true);
-	// Each tab gets the studio's own close button (see openCodeFile), not the
-	// style's, so it matches the rest of the shell's icons.
-	m_codeTabBar->setTabsClosable(false);
-	m_codeTabBar->setMovable(true);
-	m_codeTabBar->setExpanding(false);
-	m_codeTabBar->setUsesScrollButtons(true);
-	m_codeTabBar->setElideMode(Qt::ElideMiddle);
-	m_codeTabBar->setFocusPolicy(Qt::TabFocus);
-	m_codeTabBar->setContextMenuPolicy(Qt::CustomContextMenu);
-	m_codeTabBar->setVisible(false);
-	m_codeTabBar->installEventFilter(this);
-	connect(m_codeTabBar, &QTabBar::currentChanged, this, [this](int index) {
-		if (index >= 0 && index != m_codeTab) {
-			activateCodeTab(index);
-		}
-	});
-	connect(m_codeTabBar, &QTabBar::tabMoved, this, [this](int from, int to) {
-		if (from < 0 || to < 0 || from >= m_codeTabs.size() || to >= m_codeTabs.size()) {
-			return;
-		}
-		m_codeTabs.move(from, to);
-		if (m_codeTab == from) {
-			m_codeTab = to;
-		} else if (from < m_codeTab && to >= m_codeTab) {
-			--m_codeTab;
-		} else if (from > m_codeTab && to <= m_codeTab) {
-			++m_codeTab;
-		}
-	});
-	connect(m_codeTabBar, &QTabBar::customContextMenuRequested, this, [this](const QPoint& position) {
-		showCodeTabMenu(position);
-	});
 
 	m_codeFindBar = new CodeFindBar(m_codeEditor);
 	configureCodeEditing();
 	// The match count reads the document from its start. While the user
-	// types it follows a moment after the last key, not every key.
+	// types it follows a moment after the last key, not every key. Each
+	// group's bar counts its own editor's file.
 	auto* findCountTimer = new QTimer(m_codeFindBar);
 	findCountTimer->setSingleShot(true);
 	findCountTimer->setInterval(200);
-	connect(findCountTimer, &QTimer::timeout, m_codeFindBar, [this]() {
-		if (m_codeFindBar->isVisible()) {
-			m_codeFindBar->refreshCount();
+	connect(findCountTimer, &QTimer::timeout, m_codeFindBar, [findBar = m_codeFindBar]() {
+		if (findBar->isVisible()) {
+			findBar->refreshCount();
 		}
 	});
-	connect(m_codeEditor, &QPlainTextEdit::textChanged, findCountTimer, [this, findCountTimer]() {
-		if (m_codeFindBar->isVisible()) {
+	connect(m_codeEditor, &QPlainTextEdit::textChanged, findCountTimer, [findBar = m_codeFindBar, findCountTimer]() {
+		if (findBar->isVisible()) {
 			findCountTimer->start();
 		}
 	});
@@ -6324,16 +6283,9 @@ QWidget* ApplicationShell::buildCodePage()
 	statusLayout->addWidget(m_codeZoomReadout);
 	refreshCodeZoomReadout();
 
-	auto* editorPane = new QWidget;
-	auto* editorLayout = new QVBoxLayout(editorPane);
-	editorLayout->setContentsMargins(0, 0, 0, 0);
-	editorLayout->setSpacing(0);
-	editorLayout->addWidget(m_codeTabBar);
-	editorLayout->addWidget(statusRow);
-	editorLayout->addWidget(m_codeFindBar);
-	editorLayout->addWidget(buildCodeSignaturePanel());
-	editorLayout->addWidget(buildCodeSnippetBar());
-	editorLayout->addWidget(m_codeEditor, 1);
+	// The tabs, then the readouts, parameter hints and snippet fields, then the
+	// editor: one group, or two side by side (code_split_actions.cpp).
+	QWidget* editorPane = buildCodeEditorArea({statusRow, buildCodeSignaturePanel(), buildCodeSnippetBar()});
 
 	// The Problems list and its This File / Project scope (code_problems_actions.cpp).
 	QWidget* problemsPanel = buildCodeProblemsPanel();
@@ -15757,8 +15709,9 @@ void ApplicationShell::buildCommands()
 		[this]() { saveCodeFile(); });
 	add(QStringLiteral("code.closeFile"), StudioCommandGroup::File, tr("C&lose File"),
 		tr("Close the code editor's current tab, asking first if it has unsaved changes."), QStringLiteral("close"), false, false, false,
-		[this]() { closeCodeTab(m_codeTab); });
+		[this]() { closeCodeGroupTab(activeCodeGroup(), m_codeTabBar ? m_codeTabBar->currentIndex() : -1); });
 	registerCodeTabCommands();
+	registerCodeSplitCommands();
 	add(QStringLiteral("code.nextFile"), StudioCommandGroup::View, tr("Next Open File"),
 		tr("Move to the code editor's next tab."), QStringLiteral("chevron-right"), false, false, false,
 		[this]() { cycleCodeTab(1); });
@@ -20626,12 +20579,28 @@ void ApplicationShell::reopenSession(const StudioSession& session, const std::fu
 		}
 	}
 	int files = 0;
+	// A split Code page comes back as the first group's tabs, then the second
+	// group's (restoreCodeSplitSession); a file only the second held waits
+	// for it.
+	const auto secondGroupOnly = [&session](const QString& path) {
+		bool first = false;
+		bool second = false;
+		for (const StudioSession::CodeView& view : session.codeViews) {
+			if (sameFilePath(view.path, path)) {
+				(view.group == 1 ? second : first) = true;
+			}
+		}
+		return second && !first;
+	};
+	if (codeEditorSplit()) {
+		setActiveCodeGroup(0);
+	}
 	{
 		// Each file comes back at its caret and view without being brought
 		// forward, so one tab is shown and analysed rather than every one.
 		const QScopedValueRollback<bool> quietly(m_addingCodeTabsQuietly, true);
 		for (const QString& path : session.codeFiles) {
-			if (!present(path)) {
+			if (!present(path) || secondGroupOnly(path)) {
 				continue;
 			}
 			if (codeTabIndexOf(path) >= 0) {
@@ -20640,7 +20609,7 @@ void ApplicationShell::reopenSession(const StudioSession& session, const std::fu
 				++files;
 				const int added = codeTabIndexOf(path);
 				for (const StudioSession::CodeView& view : session.codeViews) {
-					if (sameFilePath(view.path, path)) {
+					if (sameFilePath(view.path, path) && view.group == 0) {
 						applyCodeSessionView(added, view);
 						break;
 					}
@@ -20657,6 +20626,7 @@ void ApplicationShell::reopenSession(const StudioSession& session, const std::fu
 	if (current >= 0 && (current != m_codeTab || (m_codeEditor && m_codeEditor->document() != m_codeTabs.at(current).document))) {
 		activateCodeTab(current);
 	}
+	files += restoreCodeSplitSession(session, &failed);
 	if (files > 0) {
 		reopened << tr("%n code file(s)", nullptr, files);
 	}
@@ -20722,14 +20692,6 @@ bool ApplicationShell::eventFilter(QObject* watched, QEvent* event)
 					cancelAssistantQuestion();
 				}
 			}
-			return true;
-		}
-	}
-	if (watched == m_codeTabBar && event->type() == QEvent::MouseButtonRelease) {
-		const auto* mouse = static_cast<QMouseEvent*>(event);
-		const int index = mouse->button() == Qt::MiddleButton ? m_codeTabBar->tabAt(mouse->position().toPoint()) : -1;
-		if (index >= 0) {
-			closeCodeTab(index);
 			return true;
 		}
 	}
@@ -23150,33 +23112,36 @@ StudioSession ApplicationShell::currentSession() const
 		session.mapPath = m_levelMapDocument.sourcePath;
 		session.mapName = m_levelMapDocument.format == LevelMapFormat::DoomWad ? m_levelMapDocument.mapName : QString();
 	}
-	for (int index = 0; index < m_codeTabs.size(); ++index) {
-		const CodeTab& tab = m_codeTabs.at(index);
-		if (tab.path.isEmpty() || tab.packageCopy || temporary(tab.path)) {
-			continue;
+	// Each editor group's tabs in order, the first group's first: every file
+	// once in codeFiles, and a view for each tab (code_split_actions.cpp).
+	for (int group = 0; group < (codeEditorSplit() ? 2 : 1); ++group) {
+		const QTabBar* bar = codeGroupTabBar(group);
+		for (int barIndex = 0; bar && barIndex < bar->count(); ++barIndex) {
+			const int index = codeTabAt(group, barIndex);
+			if (index < 0) {
+				continue;
+			}
+			const CodeTab& tab = m_codeTabs.at(index);
+			if (tab.path.isEmpty() || tab.packageCopy || temporary(tab.path)) {
+				continue;
+			}
+			if (!session.codeFiles.contains(tab.path)) {
+				session.codeFiles << tab.path;
+			}
+			// Each tab's caret, selection and view, read from its editor for the
+			// tab in front, where it may have moved; the language chosen for it.
+			StudioSession::CodeView view = codeGroupView(group, barIndex);
+			view.language = tab.languageOverride;
+			view.encoding = tab.source.encodingForced && tab.source.readable ? textEncodingName(tab.source.encoding) : QString();
+			session.codeViews << view;
 		}
-		session.codeFiles << tab.path;
-		// Each tab's caret, selection and view, and the language chosen for it;
-		// the tab in front is read from the editor, where it may have moved.
-		StudioSession::CodeView view;
-		view.path = tab.path;
-		view.anchor = tab.anchor;
-		view.position = tab.position;
-		view.scroll = tab.scroll;
-		view.horizontalScroll = tab.horizontalScroll;
-		view.language = tab.languageOverride;
-		if (index == m_codeTab && m_codeEditor && m_codeEditor->document() == tab.document) {
-			const QTextCursor cursor = m_codeEditor->textCursor();
-			view.anchor = cursor.anchor();
-			view.position = cursor.position();
-			view.scroll = m_codeEditor->verticalScrollBar()->value();
-			view.horizontalScroll = m_codeEditor->horizontalScrollBar()->value();
+		const int front = bar ? codeTabAt(group, bar->currentIndex()) : -1;
+		const QString current = front >= 0 ? m_codeTabs.at(front).path : QString();
+		if (!current.isEmpty() && session.codeFiles.contains(current)) {
+			(group == 0 ? session.currentCodeFile : session.currentSecondCodeFile) = current;
 		}
-		session.codeViews << view;
 	}
-	if (m_codeTab >= 0 && m_codeTab < m_codeTabs.size() && session.codeFiles.contains(m_codeTabs.at(m_codeTab).path)) {
-		session.currentCodeFile = m_codeTabs.at(m_codeTab).path;
-	}
+	session.activeCodeGroup = session.codeSplit() ? activeCodeGroup() : 0;
 	return session;
 }
 
@@ -23262,27 +23227,8 @@ bool ApplicationShell::addCodeTab(const QString& path, const QString& draftName)
 		document->deleteLater();
 		return false;
 	}
-	{
-		const QSignalBlocker blocker(m_codeTabBar);
-		const int added = m_codeTabBar->addTab(QString());
-		auto* close = new QToolButton;
-		close->setObjectName(QStringLiteral("codeTabClose"));
-		close->setIcon(studioIcon(QStringLiteral("close"), StudioIconTone::Muted));
-		close->setIconSize(QSize(12, 12));
-		close->setAutoRaise(true);
-		// The tab, Ctrl+F4, and the tab's menu close it from the keyboard.
-		close->setFocusPolicy(Qt::NoFocus);
-		connect(close, &QToolButton::clicked, this, [this, close]() {
-			for (int tab = 0; tab < m_codeTabBar->count(); ++tab) {
-				if (m_codeTabBar->tabButton(tab, QTabBar::RightSide) == close) {
-					closeCodeTab(tab);
-					return;
-				}
-			}
-		});
-		m_codeTabBar->setTabButton(added, QTabBar::RightSide, close);
-	}
-	m_codeTabBar->setVisible(true);
+	// Its tab, with the studio's own close button, in the active group.
+	addCodeGroupTab(activeCodeGroup(), document);
 	refreshCodeTabLabels();
 	// A tab added quietly (the session coming back) is neither a recent file
 	// nor brought forward: the caller shows the one that was in front, once.
@@ -23341,6 +23287,8 @@ bool ApplicationShell::reloadCodeTab(int index)
 	if (index == m_codeTab) {
 		storeCodeTabView(index);
 	}
+	// The other group's view of it comes back after the new text too.
+	const auto keepOtherView = qScopeGuard(keepOtherCodeGroupView(tab.document));
 	{
 		const QSignalBlocker documentBlocker(tab.document);
 		tab.document->setPlainText(source.text);
@@ -23392,13 +23340,21 @@ void ApplicationShell::activateCodeTab(int index)
 		storeCodeTabView(m_codeTab);
 	}
 	CodeTab& tab = m_codeTabs[index];
-	if (m_codeEditor->document() != tab.document) {
+	// The active group shows it, in a tab of its own: one is added when the
+	// file is open only in the other group (code_split_actions.cpp).
+	int barIndex = codeGroupTabOf(activeCodeGroup(), tab.document);
+	if (barIndex < 0) {
+		barIndex = addCodeGroupTab(activeCodeGroup(), tab.document);
+	}
+	QTextDocument* const previous = m_codeEditor->document();
+	if (previous != tab.document) {
 		tab.document->setDefaultFont(m_codeEditor->font());
 		m_codeEditor->setDocument(tab.document);
 		// Tab stops live in the document's text option, so each document
 		// takes the editor's.
 		m_codeEditor->setTabStopDistance(QFontMetricsF(m_codeEditor->font()).horizontalAdvance(QLatin1Char(' ')) * 4.0);
 	}
+	setCodeDocumentFile(tab.document, tab.path, tab.source.encoding == TextEncoding::Latin1); // .editorconfig and gold text (code_editor.cpp)
 	const int last = std::max(0, tab.document->characterCount() - 1);
 	QTextCursor cursor(tab.document);
 	cursor.setPosition(std::clamp(tab.anchor, 0, last));
@@ -23407,6 +23363,10 @@ void ApplicationShell::activateCodeTab(int index)
 	m_codeEditor->verticalScrollBar()->setValue(tab.scroll);
 	m_codeEditor->horizontalScrollBar()->setValue(tab.horizontalScroll);
 	tab.highlighter->showIn(m_codeEditor); // highlighting skipped while hidden, visible lines first
+	// The file this editor let go of may still show in the other group.
+	if (previous != tab.document) {
+		followCodeHighlighter(previous);
+	}
 	m_codeTab = index;
 	m_codeHighlighter = tab.highlighter;
 	m_codeFilePath = tab.path;
@@ -23419,7 +23379,7 @@ void ApplicationShell::activateCodeTab(int index)
 	m_codeEditor->setPlaceholderText({});
 	{
 		const QSignalBlocker blocker(m_codeTabBar);
-		m_codeTabBar->setCurrentIndex(index);
+		m_codeTabBar->setCurrentIndex(barIndex);
 	}
 	if (m_codeStatus) {
 		refreshCodeFileStatus(m_codeDirty ? tr("Modified") : QString());
@@ -23481,7 +23441,7 @@ void ApplicationShell::refreshCodeTabLabels()
 	for (const CodeTab& tab : m_codeTabs) {
 		if (!tab.path.isEmpty()) { ++names[QFileInfo(tab.path).fileName().toCaseFolded()]; }
 	}
-	for (int index = 0; index < m_codeTabs.size() && index < m_codeTabBar->count(); ++index) {
+	const auto label = [&](QTabBar* bar, int barIndex, int index) {
 		const CodeTab& tab = m_codeTabs.at(index);
 		const QFileInfo info(tab.path);
 		QString name = codeTabName(index);
@@ -23496,8 +23456,8 @@ void ApplicationShell::refreshCodeTabLabels()
 		// Each setter relays the bar out or tells a screen reader, so only a
 		// change is set (the recovery timer calls this every few seconds).
 		const QString text = dirty ? QStringLiteral("%1 %2").arg(shown, QChar(0x2022)) : shown;
-		if (m_codeTabBar->tabText(index) != text) {
-			m_codeTabBar->setTabText(index, text);
+		if (bar->tabText(barIndex) != text) {
+			bar->setTabText(barIndex, text);
 		}
 		QStringList tip {tab.path.isEmpty() ? tr("Not yet saved to a file") : nativePath(tab.path)};
 		if (tab.packageCopy && !tab.packageNote.isEmpty()) {
@@ -23512,16 +23472,26 @@ void ApplicationShell::refreshCodeTabLabels()
 		tip << (tab.source.editable() ? textFileFormatLabel(tab.source) : tab.source.error);
 		if (!tab.recoveryStatus.isEmpty()) { tip << tab.recoveryStatus; }
 		const QString toolTip = tip.join(QLatin1Char('\n'));
-		if (m_codeTabBar->tabToolTip(index) != toolTip) {
-			m_codeTabBar->setTabToolTip(index, toolTip);
+		if (bar->tabToolTip(barIndex) != toolTip) {
+			bar->setTabToolTip(barIndex, toolTip);
 		}
 		const QString accessible = dirty ? tr("%1, unsaved changes").arg(name) : (readOnly ? tr("%1, read-only").arg(name) : name);
-		if (m_codeTabBar->accessibleTabName(index) != accessible) {
-			m_codeTabBar->setAccessibleTabName(index, accessible);
+		if (bar->accessibleTabName(barIndex) != accessible) {
+			bar->setAccessibleTabName(barIndex, accessible);
 		}
-		if (auto* close = m_codeTabBar->tabButton(index, QTabBar::RightSide); close && close->accessibleName() != tr("Close %1").arg(name)) {
+		if (auto* close = bar->tabButton(barIndex, QTabBar::RightSide); close && close->accessibleName() != tr("Close %1").arg(name)) {
 			close->setToolTip(tr("Close %1").arg(name));
 			close->setAccessibleName(tr("Close %1").arg(name));
+		}
+	};
+	// Each group's tabs (code_split_actions.cpp); a file open in both groups
+	// reads the same in each.
+	for (int group = 0; group < 2; ++group) {
+		QTabBar* const bar = codeGroupTabBar(group);
+		for (int barIndex = 0; bar && barIndex < bar->count(); ++barIndex) {
+			if (const int index = codeTabAt(group, barIndex); index >= 0) {
+				label(bar, barIndex, index);
+			}
 		}
 	}
 	refreshCodeTabCommands();
@@ -23533,16 +23503,20 @@ bool ApplicationShell::closeCodeTab(int index)
 		return false;
 	}
 	// The tab the user was on: a changed tab comes forward for its question,
-	// and closing it goes back there rather than to its neighbour.
+	// and closing it goes back there rather than to its neighbour. This
+	// closes the file, so every group's view of it (code_split_actions.cpp;
+	// a tab's close button closes one view).
 	const QTextDocument* beforeDocument = hasCodeDocument() ? m_codeTabs.at(m_codeTab).document : nullptr;
+	const int beforeGroup = activeCodeGroup();
 	const QTextDocument* closingDocument = m_codeTabs.at(index).document;
 	// A read-only preview (deleted outside the studio, say) has nothing Save
 	// could write, so it closes without asking; so does a tab whose edits a
 	// question for several tabs has already settled.
 	if (!m_codeTabsCloseConfirmed && codeTabNeedsSaving(index)) {
-		// Shown for its question, not a move of the user's.
+		// Shown for its question, not a move of the user's, where a group
+		// shows it.
 		const QScopedValueRollback<bool> quiet(m_restoringPlace, true);
-		activateCodeTab(index);
+		revealCodeTab(index);
 		const CodeTab& asked = m_codeTabs.at(index);
 		const QMessageBox::StandardButton answer = QMessageBox::question(
 			this,
@@ -23557,13 +23531,26 @@ bool ApplicationShell::closeCodeTab(int index)
 	// Save As can merge a clean destination tab, changing vector indices.
 	index = codeTabIndexOf(closingDocument);
 	if (index < 0) { return true; }
-	const int before = codeTabIndexOf(beforeDocument);
+	// The question may have brought it forward in the other group: what comes
+	// forward afterwards is in the group the user was in.
+	if (codeEditorSplit() && activeCodeGroup() != beforeGroup && beforeDocument != closingDocument) {
+		setActiveCodeGroup(beforeGroup);
+	}
 	const QString closingName = codeTabName(index);
 	// Reopen Closed File brings it back where it was.
 	rememberClosedCodeTab(index);
 	retireCodeRecovery(index);
+	// The other group lets go of it first; a group with no other tab closes.
+	dropCodeDocumentFromOtherGroup(closingDocument);
+	index = codeTabIndexOf(closingDocument);
 	const CodeTab closing = m_codeTabs.at(index);
 	const bool current = index == m_codeTab;
+	// Its tab in the active group goes; the next one comes forward below.
+	const int group = activeCodeGroup();
+	const int closingBar = codeGroupTabOf(group, closingDocument);
+	if (closingBar >= 0) {
+		takeCodeGroupTab(group, closingBar);
+	}
 	m_codeTabs.removeAt(index);
 	invalidateDefinitionIndex();
 	// The same file can still be open as the map, the package, or the
@@ -23573,16 +23560,17 @@ bool ApplicationShell::closeCodeTab(int index)
 		m_documentWatcher.unregisterPath(watched);
 		m_ignoredExternalChanges.remove(watched);
 	}
-	{
-		const QSignalBlocker blocker(m_codeTabBar);
-		m_codeTabBar->removeTab(index);
-	}
 	if (m_codeTab > index) {
 		--m_codeTab;
 	}
 	if (current) {
 		m_codeTab = -1;
-		if (m_codeTabs.isEmpty()) {
+		QTabBar* const bar = codeGroupTabBar(group);
+		const int before = codeGroupTabOf(group, beforeDocument);
+		if (codeEditorSplit() && (!bar || bar->count() == 0)) {
+			// The active group had no other tab: the other group's fill the page.
+			joinCodeGroups();
+		} else if (m_codeTabs.isEmpty() || !bar || bar->count() == 0) {
 			// Nothing can be typed until a file is open, so nothing typed with
 			// none open can come back later.
 			m_codeEmptyDocument->clear();
@@ -23602,16 +23590,16 @@ bool ApplicationShell::closeCodeTab(int index)
 			followCodeFileInTree(QString());
 			refreshCodeDiagnostics();
 			refreshCommandEnablement();
-		} else if (before >= 0 && before != index) {
-			activateCodeTab(before > index ? before - 1 : before);
+		} else if (before >= 0) {
+			activateCodeTab(codeTabAt(group, before));
 		} else {
-			activateCodeTab(std::min(index, static_cast<int>(m_codeTabs.size()) - 1));
+			activateCodeTab(codeTabAt(group, std::clamp(closingBar, 0, bar->count() - 1)));
 		}
 	}
-	m_codeTabBar->setVisible(!m_codeTabs.isEmpty());
+	refreshCodeGroups();
 	refreshCodeTabLabels();
 	scheduleCodeSessionViews();
-	// The editor has let go of it by now; its highlighter goes with it.
+	// The editors have let go of it by now; its highlighter goes with it.
 	closing.document->deleteLater();
 	statusBar()->showMessage(tr("Closed %1.").arg(closingName), 3000);
 	return true;
@@ -23622,20 +23610,29 @@ void ApplicationShell::closeOtherCodeTabs(int index)
 	if (index < 0 || index >= m_codeTabs.size()) {
 		return;
 	}
-	// One question for all the others' unsaved edits, not one per tab.
+	// The active group's other tabs, with one question for their unsaved
+	// edits, not one per tab; a file the other group shows stays open there.
 	const QTextDocument* keep = m_codeTabs.at(index).document;
+	const int group = activeCodeGroup();
 	QVector<const QTextDocument*> others;
-	for (const auto& tab : m_codeTabs) { if (tab.document != keep) { others.push_back(tab.document); } }
-	closeCodeTabs(others);
+	QTabBar* const bar = codeGroupTabBar(group);
+	for (int barIndex = 0; bar && barIndex < bar->count(); ++barIndex) {
+		if (const int other = codeTabAt(group, barIndex); other >= 0 && m_codeTabs.at(other).document != keep) {
+			others.push_back(m_codeTabs.at(other).document);
+		}
+	}
+	closeCodeGroupTabs(group, others);
 }
 
 void ApplicationShell::cycleCodeTab(int step)
 {
-	if (m_codeTabs.size() < 2) {
+	// Through the active group's tabs, in the order they show.
+	QTabBar* const bar = codeGroupTabBar(activeCodeGroup());
+	if (!bar || bar->count() < 2) {
 		return;
 	}
-	const int count = static_cast<int>(m_codeTabs.size());
-	activateCodeTab(((std::max(0, m_codeTab) + step) % count + count) % count);
+	const int count = bar->count();
+	activateCodeTab(codeTabAt(activeCodeGroup(), ((std::max(0, bar->currentIndex()) + step) % count + count) % count));
 }
 
 bool ApplicationShell::confirmCodeTabsHandled(const QString& question)
@@ -23648,10 +23645,14 @@ bool ApplicationShell::confirmCodeTabsHandled(const QString& question)
 
 void ApplicationShell::showCodeTabMenu(const QPoint& position)
 {
-	const int index = m_codeTabBar ? m_codeTabBar->tabAt(position) : -1;
+	// The bar of the active group, which the tab clicked is in
+	// (wireCodeGroupTabBar makes its group active first).
+	const int barIndex = m_codeTabBar ? m_codeTabBar->tabAt(position) : -1;
+	const int index = codeTabAt(activeCodeGroup(), barIndex);
 	if (index < 0) {
 		return;
 	}
+	const int group = activeCodeGroup();
 	const QString path = m_codeTabs.at(index).path;
 	const QTextDocument* document = m_codeTabs.at(index).document;
 	const bool packageCopy = m_codeTabs.at(index).packageCopy;
@@ -23660,9 +23661,9 @@ void ApplicationShell::showCodeTabMenu(const QPoint& position)
 	menu.setAccessibleName(tr("Open file actions"));
 	QAction* close = menu.addAction(studioIcon(QStringLiteral("close")), tr("&Close"));
 	QAction* others = menu.addAction(tr("Close &Others"));
-	others->setEnabled(m_codeTabs.size() > 1);
+	others->setEnabled(m_codeTabBar->count() > 1);
 	QAction* right = menu.addAction(tr("Close to the &Right"));
-	right->setEnabled(index + 1 < m_codeTabs.size());
+	right->setEnabled(barIndex + 1 < m_codeTabBar->count());
 	QAction* saved = menu.addAction(tr("Close Sa&ved"));
 	QAction* all = menu.addAction(tr("Close A&ll"));
 	menu.addSeparator();
@@ -23695,6 +23696,13 @@ void ApplicationShell::showCodeTabMenu(const QPoint& position)
 	addCommand(QStringLiteral("code.revealInFiles"));
 	addCommand(QStringLiteral("code.previewMaterial"));
 	QAction* reveal = packageCopy && !entryPath.isEmpty() ? menu.addAction(studioIcon(QStringLiteral("package")), tr("Reveal in Pac&kages")) : nullptr;
+	// The editor groups (code_split_actions.cpp): a second view beside this
+	// one, or this tab moved there.
+	menu.addSeparator();
+	QAction* split = menu.addAction(studioIcon(trailingPanelGlyph(layoutDirection())), tr("Spli&t Right"));
+	QAction* move = menu.addAction(studioIcon(QStringLiteral("move")), tr("Move to Other &Group"));
+	move->setEnabled(codeEditorSplit() || m_codeTabBar->count() > 1);
+	QAction* join = codeEditorSplit() ? menu.addAction(studioIcon(QStringLiteral("merge")), tr("&Join Groups")) : nullptr;
 	menu.addSeparator();
 	QAction* reopen = menu.addAction(studioIcon(QStringLiteral("history")), tr("Reopen Closed &File"));
 	reopen->setEnabled(!m_closedCodeTabs.isEmpty());
@@ -23709,10 +23717,23 @@ void ApplicationShell::showCodeTabMenu(const QPoint& position)
 		closeSavedCodeTabs();
 	} else if (chosen == all) {
 		closeAllCodeTabs();
+	} else if (join && chosen == join) {
+		joinCodeGroups();
 	} else if (target < 0) {
 		return;
 	} else if (chosen == close) {
-		closeCodeTab(target);
+		// This view; the file closes with its last one.
+		closeCodeGroupTab(group, codeGroupTabOf(group, document));
+	} else if (chosen == split || chosen == move) {
+		if (activeCodeGroup() != group) {
+			setActiveCodeGroup(group);
+		}
+		activateCodeTab(target);
+		if (chosen == split) {
+			splitCodeEditor();
+		} else {
+			moveCodeTabToOtherGroup();
+		}
 	} else if (chosen == others) {
 		closeOtherCodeTabs(target);
 	} else if (chosen == right) {
@@ -24245,6 +24266,7 @@ void ApplicationShell::refreshCodeFileStatus(const QString& state)
 	m_codeStatus->setText(details.join(QStringLiteral("  %1  ").arg(QChar(0x00b7))));
 	QStringList tooltip {tab.path.isEmpty() ? codeTabName(m_codeTab) : nativePath(tab.path), codeDocumentLabel(currentCodeLanguage(), details.join(QStringLiteral(" · ")))};
 	if (!tab.source.error.isEmpty()) { tooltip << tab.source.error; }
+	if (const QString config = codeDocumentEditorConfigNote(tab.document); !config.isEmpty()) { tooltip << config; } // code_editor.cpp
 	if (tab.packageCopy && !tab.packageTooltip.isEmpty()) { tooltip << tab.packageTooltip; }
 	m_codeStatus->setToolTip(tooltip.join(QLatin1Char('\n')));
 	m_codeStatus->setAccessibleDescription(tooltip.join(QLatin1Char('\n')));
@@ -26628,8 +26650,13 @@ void ApplicationShell::refreshBuildSurface()
 	}
 	// Without an input map the plan cannot resolve paths, which the planner
 	// reports as failures. Nothing has failed yet, so the surface shows the
-	// stages as waiting instead.
-	const bool awaitingInput = request.inputPath.isEmpty();
+	// stages as waiting instead. A pipeline of custom programs alone reads no
+	// input, so it is never waiting for one.
+	BuildPipelineDescriptor shownPipeline;
+	const bool pipelineNeedsInput = !m_buildPipelineChoice
+		|| !buildPipelineDescriptorForId(m_buildPipelineChoice->currentData().toString(), &shownPipeline)
+		|| buildPipelineNeedsInput(shownPipeline);
+	const bool awaitingInput = request.inputPath.isEmpty() && pipelineNeedsInput;
 	auto displayState = [awaitingInput](OperationState state) {
 		return awaitingInput ? OperationState::Idle : state;
 	};
@@ -26907,7 +26934,11 @@ void ApplicationShell::runSelectedBuildPipeline()
 	}
 	followOpenMapInBuild();
 	QString inputPath = m_buildPipelineInput->text().trimmed();
-	if (inputPath.isEmpty()) {
+	// A pipeline of custom programs alone (make on the game code) reads no input file.
+	BuildPipelineDescriptor chosenPipeline;
+	const bool needsInput = !buildPipelineDescriptorForId(m_buildPipelineChoice->currentData().toString(), &chosenPipeline)
+		|| buildPipelineNeedsInput(chosenPipeline);
+	if (inputPath.isEmpty() && needsInput) {
 		statusBar()->showMessage(tr("Choose the pipeline's input, a map or a QuakeC progs.src, before running it."));
 		return;
 	}
@@ -26958,7 +26989,8 @@ void ApplicationShell::runSelectedBuildPipeline()
 	if (!confirmBuildProgramsTrusted(buildPipelineProgramUses(plan), buildProgramScopeFor(inputPath))) {
 		return;
 	}
-	const QString taskId = m_activity.createTask(tr("Build Pipeline"), nativePath(inputPath), tr("build"), OperationState::Queued, true);
+	const QString taskId = m_activity.createTask(tr("Build Pipeline"), inputPath.isEmpty() ? chosenPipeline.displayName : nativePath(inputPath), tr("build"),
+		OperationState::Queued, true);
 	m_buildPipelineActivityId = taskId;
 	m_activity.transitionTask(taskId, OperationState::Running, tr("Running build pipeline."));
 	refreshActivityCenter(taskId);
@@ -27017,6 +27049,8 @@ void ApplicationShell::runSelectedBuildPipeline()
 				// After the stack unwinds, so the launch prompt is not raised from
 				// inside the thread's finished handler.
 				QTimer::singleShot(0, this, [this]() {
+					// The build asked about unsaved Code files before it started.
+					m_launchCodeTabsAsked = true;
 					launchConfiguredGame();
 				});
 			} else {
@@ -27206,6 +27240,12 @@ void ApplicationShell::inspectCompiledArtifacts()
 
 void ApplicationShell::launchConfiguredGame()
 {
+	// The game reads the project's files from disk: a launch on its own (Launch
+	// Game, Ctrl+G) asks about unsaved Code files as a build does. Build and
+	// Launch asked before its build.
+	if (!std::exchange(m_launchCodeTabsAsked, false) && !confirmCodeTabsSavedForBuild()) {
+		return;
+	}
 	if (preparedLevelBuildWorkspaceActive()) {
 		deployLevelBuildWorkspace(true);
 		return;
@@ -28351,9 +28391,9 @@ void ApplicationShell::applyPreferencesToWidgets()
 	for (const CodeTab& tab : m_codeTabs) {
 		tab.highlighter->setTheme(studioSyntaxTheme(light, highContrast));
 	}
-	if (m_codeEditor) {
-		// The zoom level is kept; only the font it scales changes.
-		m_codeEditor->setBaseFont(studioMonospaceFont());
+	// The zoom level is kept; only the font it scales changes, in both editor groups.
+	for (StudioCodeEditor* editor : codeEditorViews()) {
+		editor->setBaseFont(studioMonospaceFont());
 	}
 }
 

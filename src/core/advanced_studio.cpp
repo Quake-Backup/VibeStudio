@@ -21,9 +21,11 @@
 #include <QSaveFile>
 #include <QSet>
 #include <QStringDecoder>
+#include <QTimeZone>
 #include <QUuid>
 
 #include <algorithm>
+#include <numeric>
 
 namespace slopstudio {
 
@@ -1927,6 +1929,57 @@ QVector<CodeDiagnostic> codeTextDiagnostics(const QString& rootPath, const QStri
 	return diagnostics;
 }
 
+QString codeBuildEntryPointLabel(const QString& kind)
+{
+	return buildEntryPointLabel(kind);
+}
+
+QVector<CodeTextRegion> codeTextRegions(const QString& filePath, const QString& text, const QVector<qsizetype>& offsets)
+{
+	QVector<CodeTextRegion> regions(offsets.size(), CodeTextRegion::Code);
+	const SymbolLanguage language = symbolLanguageForPath(filePath);
+	if (offsets.isEmpty() || language == SymbolLanguage::None) { return regions; }
+	// One pass over the tokens, the offsets taken in text order.
+	QVector<qsizetype> order(offsets.size());
+	std::iota(order.begin(), order.end(), qsizetype(0));
+	std::stable_sort(order.begin(), order.end(), [&](qsizetype left, qsizetype right) { return offsets[left] < offsets[right]; });
+	ScriptTokenOptions options;
+	const bool cLike = readsCLiterals(language);
+	options.singleQuotes = cLike;
+	options.preprocessor = cLike;
+	// Quake III's menu parser reads backslashes literally.
+	options.escapes = language != SymbolLanguage::Menu;
+	options.comments = true;
+	// SNDINFO and old MAPINFO also comment out the rest of a line with ';'.
+	const bool semicolonComments = language == SymbolLanguage::SndInfo || language == SymbolLanguage::MapInfo;
+	ScriptLexer lexer(text, options);
+	ScriptLexeme lexeme;
+	bool more = lexer.next(&lexeme);
+	qsizetype commentEnd = -1;
+	for (const qsizetype slot : std::as_const(order)) {
+		const qsizetype at = offsets[slot];
+		while (more && lexeme.offset + lexeme.length <= at) {
+			if (semicolonComments && lexeme.kind == ScriptToken::Punct && lexeme.length == 1 && text.at(lexeme.offset) == QLatin1Char(';')) {
+				const qsizetype end = text.indexOf(QLatin1Char('\n'), lexeme.offset);
+				commentEnd = end < 0 ? text.size() : end;
+			}
+			more = lexer.next(&lexeme);
+		}
+		if (at < commentEnd) {
+			regions[slot] = CodeTextRegion::Comment;
+		} else if (more && lexeme.offset <= at) {
+			if (lexeme.kind == ScriptToken::Comment) {
+				regions[slot] = CodeTextRegion::Comment;
+			} else if (lexeme.kind == ScriptToken::String || lexeme.kind == ScriptToken::Name) {
+				regions[slot] = CodeTextRegion::String;
+			} else if (lexeme.kind == ScriptToken::Include && at >= lexeme.valueOffset && at < lexeme.valueOffset + lexeme.valueLength) {
+				regions[slot] = CodeTextRegion::String;
+			}
+		}
+	}
+	return regions;
+}
+
 bool ShaderSaveReport::succeeded() const
 {
 	return errors.isEmpty() && (dryRun || written);
@@ -2620,8 +2673,42 @@ CodeWorkspaceIndex indexCodeWorkspace(const CodeWorkspaceIndexRequest& request)
 	QSet<QString> seen;
 	int candidates = 0;
 	bool stopped = false;
-	const auto addFile = [&](const QString& path) {
-		const QFileInfo info(path);
+	// The previous scan's per-file results, when it read this root the same
+	// way: a saved file whose size and time still match is not read again.
+	QStringList keyParts = extensions;
+	keyParts.sort();
+	const QString settingsKey = QStringLiteral("%1|%2|%3|%4|%5").arg(defaultExtensions ? QStringLiteral("default") : keyParts.join(QLatin1Char(';')),
+		request.symbolQuery.trimmed()).arg(maxFileBytes).arg(maxSymbols).arg(maxDiagnostics);
+	index.cache.rootPath = index.rootPath;
+	index.cache.settingsKey = settingsKey;
+	QHash<QString, const CodeIndexedFile*> previous;
+	if (!request.previous.files.isEmpty() && request.previous.settingsKey == settingsKey && pathKey(request.previous.rootPath) == pathKey(index.rootPath)) {
+		previous.reserve(request.previous.files.size());
+		for (const CodeIndexedFile& file : request.previous.files) { previous.insert(pathKey(file.filePath), &file); }
+	}
+	const qint64 scanStarted = QDateTime::currentMSecsSinceEpoch();
+	// A file's results join the index within its overall limits.
+	const auto addResults = [&](const CodeIndexedFile& entry) {
+		index.files.push_back(entry.file);
+		bool limited = entry.partial;
+		const qsizetype symbolRoom = std::max<qsizetype>(0, maxSymbols - index.symbols.size());
+		if (entry.symbols.size() > symbolRoom) {
+			index.symbols += entry.symbols.mid(0, symbolRoom);
+			limited = true;
+		} else {
+			index.symbols += entry.symbols;
+		}
+		const qsizetype diagnosticRoom = std::max<qsizetype>(0, maxDiagnostics - index.diagnostics.size());
+		if (entry.diagnostics.size() > diagnosticRoom) {
+			index.diagnostics += entry.diagnostics.mid(0, diagnosticRoom);
+			limited = true;
+		} else {
+			index.diagnostics += entry.diagnostics;
+		}
+		if (limited) { markIncomplete(QCoreApplication::translate("SlopStudioAdvancedStudio", "Symbol or diagnostic limits were reached, or a line exceeded 8192 characters.")); }
+		if (request.progress) { request.progress(int(index.files.size()), int(index.symbols.size())); }
+	};
+	const auto addFile = [&](const QString& path, const QFileInfo& info) {
 		const QString key = pathKey(path);
 		if (seen.contains(key)) { return; }
 		seen.insert(key);
@@ -2637,6 +2724,21 @@ CodeWorkspaceIndex indexCodeWorkspace(const CodeWorkspaceIndexRequest& request)
 		QString sourceText;
 		qint64 sourceBytes = 0;
 		const bool fromBuffer = buffers.contains(key);
+		// Stat only: the listing already holds the size and time.
+		const qint64 diskSize = fromBuffer || !info.isFile() ? -1 : info.size();
+		const qint64 diskModified = diskSize < 0 ? 0 : info.lastModified(QTimeZone::UTC).toMSecsSinceEpoch();
+		if (const CodeIndexedFile* earlier = diskSize < 0 ? nullptr : previous.value(key, nullptr);
+			earlier && earlier->filePath == path && earlier->size == diskSize && earlier->modifiedMs == diskModified) {
+			if (earlier->file.bytes > maxTotalBytes - index.bytesRead) {
+				markIncomplete(QCoreApplication::translate("SlopStudioAdvancedStudio", "Source index reached its total input size limit."));
+				stopped = true; return;
+			}
+			index.bytesRead += earlier->file.bytes;
+			++index.filesReused;
+			index.cache.files.push_back(*earlier);
+			addResults(*earlier);
+			return;
+		}
 		QString error;
 		if (fromBuffer) {
 			sourceText = buffers.value(key);
@@ -2654,6 +2756,7 @@ CodeWorkspaceIndex indexCodeWorkspace(const CodeWorkspaceIndexRequest& request)
 			} else {
 				const QByteArray bytes = file.read(std::min(maxFileBytes, maxTotalBytes - index.bytesRead) + 1);
 				sourceBytes = bytes.size();
+				index.bytesReadFromDisk += sourceBytes;
 				if (file.error() != QFileDevice::NoError || !file.atEnd() || sourceBytes > maxFileBytes) {
 					error = QCoreApplication::translate("SlopStudioAdvancedStudio", "Source file could not be read completely within the index limit.");
 				} else {
@@ -2675,19 +2778,20 @@ CodeWorkspaceIndex indexCodeWorkspace(const CodeWorkspaceIndexRequest& request)
 			return;
 		}
 		if (cancelled()) { return; }
-		index.files.push_back({path, relativeToRoot(index.rootPath, path), languageId, sourceBytes, int(sourceText.count('\n') + 1), fromBuffer});
-		bool limited = false;
-		index.symbols += symbolsFromText(index.rootPath, path, sourceText, request.symbolQuery, request.isCancelled, maxSymbols - int(index.symbols.size()), &limited);
+		CodeIndexedFile entry;
+		entry.filePath = path;
+		entry.size = diskSize;
+		entry.modifiedMs = diskModified;
+		entry.file = {path, relativeToRoot(index.rootPath, path), languageId, sourceBytes, int(sourceText.count('\n') + 1), fromBuffer};
+		entry.symbols = symbolsFromText(index.rootPath, path, sourceText, request.symbolQuery, request.isCancelled, maxSymbols, &entry.partial);
 		// The same checks as the Code page's Problems list and `code check`, and
 		// the task markers in comments.
-		QVector<CodeDiagnostic> found = codeTextDiagnostics(index.rootPath, path, sourceText, true);
-		if (found.size() > maxDiagnostics - index.diagnostics.size()) {
-			found.resize(std::max<qsizetype>(0, maxDiagnostics - index.diagnostics.size()));
-			limited = true;
-		}
-		index.diagnostics += found;
-		if (limited) { markIncomplete(QCoreApplication::translate("SlopStudioAdvancedStudio", "Symbol or diagnostic limits were reached, or a line exceeded 8192 characters.")); }
-		if (request.progress) { request.progress(int(index.files.size()), int(index.symbols.size())); }
+		entry.diagnostics = codeTextDiagnostics(index.rootPath, path, sourceText, true);
+		if (cancelled()) { return; }
+		// Kept for the next scan: a saved file read whole, not changed in the
+		// last two seconds (its time may not yet show a change made just now).
+		if (!fromBuffer && diskSize >= 0 && !entry.partial && diskModified + 2000 <= scanStarted) { index.cache.files.push_back(entry); }
+		addResults(entry);
 	};
 	// Folders still to read, each with its depth below the root.
 	QVector<QPair<QString, int>> pending {{index.rootPath, 0}};
@@ -2711,14 +2815,17 @@ CodeWorkspaceIndex indexCodeWorkspace(const CodeWorkspaceIndexRequest& request)
 				if (const QString kind = buildEntryPointKind(info); !kind.isEmpty() && index.buildEntryPoints.size() < kMaximumEntryPoints) {
 					index.buildEntryPoints.push_back({info.absoluteFilePath(), relativeToRoot(index.rootPath, info.absoluteFilePath()), kind});
 				}
-				addFile(path);
+				addFile(path, info);
 			}
 		}
 	}
 	// An open file deleted on disk still has a navigable editor snapshot.
 	for (const auto& buffer : request.buffers) {
 		if (stopped || cancelled()) { break; }
-		if (buffers.contains(pathKey(buffer.filePath))) { addFile(QFileInfo(buffer.filePath).absoluteFilePath()); }
+		if (buffers.contains(pathKey(buffer.filePath))) {
+			const QString path = QFileInfo(buffer.filePath).absoluteFilePath();
+			addFile(path, QFileInfo(path));
+		}
 	}
 	cancelled();
 	std::sort(index.files.begin(), index.files.end(), [](const CodeSourceFile& left, const CodeSourceFile& right) { return left.relativePath < right.relativePath; });

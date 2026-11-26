@@ -15,6 +15,7 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
+#include <QStandardPaths>
 #include <QStringDecoder>
 #include <QUuid>
 
@@ -854,9 +855,27 @@ QVector<CompilerProfileDescriptor> compilerProfileDescriptors()
 		fteqcc.outputArgumentFlag = QStringLiteral("-o");
 		fteqcc.defaultOutputMode = CompilerDefaultOutputMode::DeclaredBySource;
 		fteqcc.argumentPresets = quakecPresets();
+		// FTEQCC writes the line numbers for a debugger beside the progs, "<progs>.lno"
+		// (engine/qclib/qccmain.c, after "Compile finished"); seen from a real build, 2026-11-26.
+		fteqcc.relatedOutputExtensions = {QStringLiteral("lno")};
+		// FTEQCC's message forms (engine/qclib/qcc_pr_lex.c, QCC_PR_PrintWarning and
+		// QCC_PR_ParseError): "file:line: level[ id]: message", "file(line) : level[ id]: message"
+		// with -msvcstyle, and ":: level[ id]: message" for a problem with no file, where the
+		// generic rules would take a word of the message for the file. The level is error, werror
+		// (a warning made an error) or warning; the id is a letter and digits (" Q302", " F307").
+		// Checked against a Linux FTEQCC run through WSL on 2026-11-26; the lines it printed are
+		// pinned in compiler_profiles_smoke_test.cpp. It prints no column.
+		fteqcc.diagnosticPatterns = {
+			QStringLiteral(R"re(^(?<file>(?:[A-Za-z]:)?[^:()\r\n]+?):(?<line>\d+): (?<level>error|werror|warning)(?: [A-Z]+\d+)?: (?<message>.+)$)re"),
+			QStringLiteral(R"re(^(?<file>(?:[A-Za-z]:)?[^:()\r\n]+?)\((?<line>\d+)\) : (?<level>error|werror|warning)(?: [A-Z]+\d+)?: (?<message>.+)$)re"),
+			QStringLiteral(R"re(^:: (?<level>error|werror|warning)(?: [A-Z]+\d+)?: (?<message>.+)$)re"),
+		};
 		profiles.push_back(fteqcc);
 
 		CompilerProfileDescriptor gmqcc = fteqcc;
+		// GMQCC's own message forms and side files are not confirmed: the generic rules read them.
+		gmqcc.relatedOutputExtensions.clear();
+		gmqcc.diagnosticPatterns.clear();
 		gmqcc.id = QStringLiteral("quakec-gmqcc");
 		gmqcc.toolId = QStringLiteral("gmqcc");
 		gmqcc.displayName = QCoreApplication::translate("SlopStudioCompilerProfiles", "GMQCC progs");
@@ -957,7 +976,44 @@ bool compilerProfileForId(const QString& id, CompilerProfileDescriptor* out)
 			return true;
 		}
 	}
+	if (normalized == customProgramCompilerProfileId()) {
+		if (out) {
+			*out = customProgramCompilerProfile();
+		}
+		return true;
+	}
 	return false;
+}
+
+QString customProgramCompilerProfileId()
+{
+	return QStringLiteral("custom-program");
+}
+
+CompilerProfileDescriptor customProgramCompilerProfile()
+{
+	// Any game's: the program, its arguments, its folder and what it writes come from the stage
+	// (CompilerCommandRequest::userProgram and the fields after it).
+	CompilerProfileDescriptor profile = compilerProfile(
+		customProgramCompilerProfileId(),
+		customProgramCompilerProfileId(),
+		QCoreApplication::translate("SlopStudioCompilerProfiles", "Custom program"),
+		QString(),
+		QStringLiteral("program"),
+		QCoreApplication::translate("SlopStudioCompilerProfiles", "Any file, or none"),
+		{},
+		QString(),
+		QCoreApplication::translate("SlopStudioCompilerProfiles", "Runs a program of your own with your arguments in your folder: make, cmake --build, a Quake III game.bat that runs q3lcc and q3asm, or ZDoom's acc. Its output is read for problems like a compiler's, and the files you name are checked and registered."),
+		{},
+		false);
+	profile.programSource = CompilerProgramSource::UserProgram;
+	profile.defaultOutputMode = CompilerDefaultOutputMode::NoArtifact;
+	return profile;
+}
+
+bool compilerProfileRunsUserProgram(const QString& profileId)
+{
+	return normalizedId(profileId) == customProgramCompilerProfileId();
 }
 
 bool compilerProfileRunsGame(const QString& profileId)
@@ -1093,6 +1149,105 @@ void planGameInstallationCommand(const CompilerCommandRequest& request, Compiler
 
 } // namespace
 
+namespace {
+
+// A custom-program stage's program: an absolute path; a path with a folder in it, from the
+// working folder; a bare name, the file of that name in the working folder (a game.bat beside
+// the game code), else the program PATH finds (make, cmake, acc). Empty when there is none.
+QString resolveUserProgram(const QString& typed, const QString& workingDirectory)
+{
+	const QString program = typed.trimmed();
+	if (program.isEmpty()) {
+		return {};
+	}
+	const QFileInfo info(program);
+	if (info.isAbsolute()) {
+		return info.isFile() ? QDir::cleanPath(info.absoluteFilePath()) : QString();
+	}
+	const QString local = QDir::cleanPath(QDir(workingDirectory).absoluteFilePath(program));
+	if (program.contains(QLatin1Char('/')) || program.contains(QLatin1Char('\\'))) {
+		return QFileInfo(local).isFile() ? local : QString();
+	}
+	if (QFileInfo(local).isFile()) {
+		return local;
+	}
+	const QString found = QStandardPaths::findExecutable(program);
+	return found.isEmpty() ? QString() : QDir::cleanPath(found);
+}
+
+// The plan of a stage that runs the user's own program (CompilerProgramSource::UserProgram):
+// the program and arguments exactly as given, in the folder given, with the outputs given.
+// Workflow reference: TrenchBroom's compilation profiles run a tool task's program with its
+// parameters in the profile's working directory (CompilationRunToolTaskRunner in
+// lib/TbUiLib/src/CompilationRunner.cpp, v2026.2 at 4c756be1, GPL-3.0-or-later), and NetRadiant
+// Custom's build menu runs any command line (radiant/build.cpp at 449778b3, GPL-2.0-or-later).
+// Original implementation over SlopStudio's compiler runner; see docs/CREDITS.md.
+void planUserProgramCommand(const CompilerCommandRequest& request, CompilerCommandPlan* plan)
+{
+	plan->inputPath = absoluteCleanPath(request.inputPath);
+	const QString root = request.workspaceRootPath.trimmed();
+	QString folder = request.workingDirectory.trimmed();
+	if (folder.isEmpty()) {
+		folder = !plan->inputPath.isEmpty() ? QFileInfo(plan->inputPath).absolutePath() : (!root.isEmpty() ? root : QDir::currentPath());
+	} else if (QFileInfo(folder).isRelative() && !root.isEmpty()) {
+		folder = QDir(root).absoluteFilePath(folder);
+	}
+	plan->workingDirectory = absoluteCleanPath(folder);
+	if (!QFileInfo(plan->workingDirectory).isDir()) {
+		plan->warnings << QCoreApplication::translate("SlopStudioCompilerProfiles", "The working folder %1 does not exist yet; the stage cannot start until it does.")
+			.arg(QDir::toNativeSeparators(plan->workingDirectory));
+	}
+
+	const QString typed = request.userProgram.trimmed();
+	const QString program = resolveUserProgram(typed, plan->workingDirectory);
+	plan->toolFound = true;
+	plan->tool.descriptor.id = customProgramCompilerProfileId();
+	plan->tool.descriptor.integrationId = customProgramCompilerProfileId();
+	plan->tool.descriptor.displayName = typed.isEmpty() ? plan->profile.displayName : QFileInfo(typed).fileName();
+	plan->tool.descriptor.role = plan->profile.displayName;
+	plan->tool.descriptor.versionProbeSupported = false;
+	plan->tool.executableAvailable = !program.isEmpty();
+	plan->tool.executablePath = program;
+	plan->executableAvailable = !program.isEmpty();
+	plan->program = program.isEmpty() ? typed : program;
+	if (typed.isEmpty()) {
+		plan->errors << QCoreApplication::translate("SlopStudioCompilerProfiles", "Name the program this stage runs.");
+	} else if (program.isEmpty()) {
+		plan->warnings << QCoreApplication::translate("SlopStudioCompilerProfiles", "The program %1 was not found in the working folder or on PATH, so the stage can be reviewed but not run.").arg(typed);
+	}
+	plan->arguments = request.extraArguments;
+
+	for (const QString& pattern : request.userDiagnosticPatterns) {
+		if (pattern.trimmed().isEmpty()) {
+			continue;
+		}
+		const QRegularExpression expression(pattern);
+		if (!expression.isValid()) {
+			plan->errors << QCoreApplication::translate("SlopStudioCompilerProfiles", "The diagnostic pattern %1 is not a regular expression: %2").arg(pattern, expression.errorString());
+			continue;
+		}
+		plan->profile.diagnosticPatterns << pattern;
+	}
+
+	for (const QString& output : request.userOutputPaths) {
+		if (output.trimmed().isEmpty()) {
+			continue;
+		}
+		const QString path = QDir::cleanPath(QDir(plan->workingDirectory).absoluteFilePath(output.trimmed()));
+		if (plan->expectedOutputPath.isEmpty()) {
+			plan->expectedOutputPath = path;
+		} else if (path != plan->expectedOutputPath && !plan->additionalExpectedOutputPaths.contains(path)) {
+			plan->additionalExpectedOutputPaths << path;
+		}
+	}
+	plan->expectedOutputKnown = !plan->expectedOutputPath.isEmpty();
+	if (!request.outputPath.trimmed().isEmpty()) {
+		plan->warnings << QCoreApplication::translate("SlopStudioCompilerProfiles", "A custom program is told where to write by its own arguments; the requested output path is not passed to it.");
+	}
+}
+
+} // namespace
+
 bool addQuake2BspTarget(CompilerCommandRequest* request)
 {
 	if (!request || normalizedId(request->profileId) != QStringLiteral("slopmap2-bsp")) {
@@ -1122,6 +1277,11 @@ CompilerCommandPlan buildCompilerCommandPlan(const CompilerCommandRequest& reque
 		plan.errors << (renamed.isEmpty()
 			? QCoreApplication::translate("SlopStudioCompilerProfiles", "Compiler profile is not known.")
 			: QCoreApplication::translate("SlopStudioCompilerProfiles", "Compiler profile %1 was renamed %2 when SlopStudio moved to SlopMap2 and SlopMap3.").arg(requestedProfileId, renamed));
+		plan.commandLine = compilerCommandLineText(plan.program, plan.arguments);
+		return plan;
+	}
+	if (plan.profile.programSource == CompilerProgramSource::UserProgram) {
+		planUserProgramCommand(request, &plan);
 		plan.commandLine = compilerCommandLineText(plan.program, plan.arguments);
 		return plan;
 	}
@@ -1595,6 +1755,9 @@ CompilerCommandManifest compilerCommandManifestFromPlan(const CompilerCommandPla
 	manifest.preflightWarnings = plan.preflightWarnings;
 	manifest.expectedOutputKnown = plan.expectedOutputKnown;
 	manifest.gameStaging = plan.gameStaging;
+	if (plan.profile.programSource == CompilerProgramSource::UserProgram) {
+		manifest.diagnosticPatterns = plan.profile.diagnosticPatterns;
+	}
 	if (!plan.inputPath.isEmpty()) {
 		manifest.inputPaths << plan.inputPath;
 		manifest.inputHashes.push_back(compilerFileHash(plan.inputPath));
@@ -1681,6 +1844,9 @@ QJsonObject compilerCommandManifestJson(const CompilerCommandManifest& manifest)
 	object.insert(QStringLiteral("registeredOutputPaths"), stringArrayJson(manifest.registeredOutputPaths));
 	if (manifest.gameStaging.isActive()) {
 		object.insert(QStringLiteral("gameStaging"), gameStagingJson(manifest.gameStaging));
+	}
+	if (!manifest.diagnosticPatterns.isEmpty()) {
+		object.insert(QStringLiteral("diagnosticPatterns"), stringArrayJson(manifest.diagnosticPatterns));
 	}
 	object.insert(QStringLiteral("inputHashes"), fileHashesJson(manifest.inputHashes));
 	object.insert(QStringLiteral("outputHashes"), fileHashesJson(manifest.outputHashes));
@@ -1910,6 +2076,7 @@ bool loadCompilerCommandManifest(const QString& path, CompilerCommandManifest* m
 	loaded.optionalOutputPaths = stringArrayFromJson(object.value(QStringLiteral("optionalOutputPaths")));
 	loaded.registeredOutputPaths = stringArrayFromJson(object.value(QStringLiteral("registeredOutputPaths")));
 	loaded.gameStaging = gameStagingFromJson(object.value(QStringLiteral("gameStaging")));
+	loaded.diagnosticPatterns = stringArrayFromJson(object.value(QStringLiteral("diagnosticPatterns")));
 	loaded.inputHashes = fileHashesFromJson(object.value(QStringLiteral("inputHashes")));
 	loaded.outputHashes = fileHashesFromJson(object.value(QStringLiteral("outputHashes")));
 	loaded.diagnostics = diagnosticsFromJson(object.value(QStringLiteral("diagnostics")));

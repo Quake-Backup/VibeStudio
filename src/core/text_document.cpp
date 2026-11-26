@@ -32,12 +32,15 @@ QString endingText(TextLineEnding ending)
 	return QStringLiteral("\n");
 }
 
+// Only the Unicode encodings go through Qt's converters; the 8-bit modes
+// convert themselves (QString::fromLatin1 and the CP437 table below).
 QStringConverter::Encoding converterEncoding(TextEncoding encoding)
 {
 	switch (encoding) {
 	case TextEncoding::Utf16LittleEndian: return QStringConverter::Utf16LE;
 	case TextEncoding::Utf16BigEndian: return QStringConverter::Utf16BE;
-	case TextEncoding::Latin1: return QStringConverter::Latin1;
+	case TextEncoding::Latin1:
+	case TextEncoding::Cp437: return QStringConverter::Latin1;
 	case TextEncoding::Utf8: return QStringConverter::Utf8;
 	}
 	return QStringConverter::Utf8;
@@ -49,20 +52,84 @@ QByteArray byteOrderMarkBytes(TextEncoding encoding)
 	case TextEncoding::Utf8: return QByteArray::fromHex("efbbbf");
 	case TextEncoding::Utf16LittleEndian: return QByteArray::fromHex("fffe");
 	case TextEncoding::Utf16BigEndian: return QByteArray::fromHex("feff");
-	case TextEncoding::Latin1: return {};
+	case TextEncoding::Latin1:
+	case TextEncoding::Cp437: return {};
 	}
 	return {};
+}
+
+// IBM PC code page 437, bytes 0x80-0xFF; bytes 0x00-0x7F are ASCII, controls
+// included. The values are the Unicode Consortium's mapping table
+// https://www.unicode.org/Public/MAPPINGS/VENDORS/MICSFT/PC/CP437.TXT
+// (table version 2.00, 1996-04-24), in which the 256 bytes map to 256
+// distinct characters, so CP437 text converts both ways without loss.
+constexpr std::array<char16_t, 128> cp437High {
+	0x00c7, 0x00fc, 0x00e9, 0x00e2, 0x00e4, 0x00e0, 0x00e5, 0x00e7,
+	0x00ea, 0x00eb, 0x00e8, 0x00ef, 0x00ee, 0x00ec, 0x00c4, 0x00c5,
+	0x00c9, 0x00e6, 0x00c6, 0x00f4, 0x00f6, 0x00f2, 0x00fb, 0x00f9,
+	0x00ff, 0x00d6, 0x00dc, 0x00a2, 0x00a3, 0x00a5, 0x20a7, 0x0192,
+	0x00e1, 0x00ed, 0x00f3, 0x00fa, 0x00f1, 0x00d1, 0x00aa, 0x00ba,
+	0x00bf, 0x2310, 0x00ac, 0x00bd, 0x00bc, 0x00a1, 0x00ab, 0x00bb,
+	0x2591, 0x2592, 0x2593, 0x2502, 0x2524, 0x2561, 0x2562, 0x2556,
+	0x2555, 0x2563, 0x2551, 0x2557, 0x255d, 0x255c, 0x255b, 0x2510,
+	0x2514, 0x2534, 0x252c, 0x251c, 0x2500, 0x253c, 0x255e, 0x255f,
+	0x255a, 0x2554, 0x2569, 0x2566, 0x2560, 0x2550, 0x256c, 0x2567,
+	0x2568, 0x2564, 0x2565, 0x2559, 0x2558, 0x2552, 0x2553, 0x256b,
+	0x256a, 0x2518, 0x250c, 0x2588, 0x2584, 0x258c, 0x2590, 0x2580,
+	0x03b1, 0x00df, 0x0393, 0x03c0, 0x03a3, 0x03c3, 0x00b5, 0x03c4,
+	0x03a6, 0x0398, 0x03a9, 0x03b4, 0x221e, 0x03c6, 0x03b5, 0x2229,
+	0x2261, 0x00b1, 0x2265, 0x2264, 0x2320, 0x2321, 0x00f7, 0x2248,
+	0x00b0, 0x2219, 0x00b7, 0x221a, 0x207f, 0x00b2, 0x25a0, 0x00a0,
+};
+
+QString decodeCp437(QByteArrayView bytes)
+{
+	QString text(bytes.size(), Qt::Uninitialized);
+	QChar* out = text.data();
+	for (const char byte : bytes) {
+		const auto value = static_cast<unsigned char>(byte);
+		*out++ = QChar(value < 0x80 ? static_cast<char16_t>(value) : cp437High[value - 0x80]);
+	}
+	return text;
+}
+
+// The CP437 byte that stores character, or -1 when the table has none.
+int cp437Byte(char16_t character)
+{
+	if (character < 0x80) { return character; }
+	static const auto reverse = [] {
+		std::array<std::pair<char16_t, unsigned char>, 128> sorted {};
+		for (std::size_t index = 0; index < cp437High.size(); ++index) {
+			sorted[index] = {cp437High[index], static_cast<unsigned char>(0x80 + index)};
+		}
+		std::sort(sorted.begin(), sorted.end());
+		return sorted;
+	}();
+	const auto found = std::lower_bound(reverse.cbegin(), reverse.cend(), character,
+		[](const std::pair<char16_t, unsigned char>& entry, char16_t value) { return entry.first < value; });
+	return found != reverse.cend() && found->first == character ? found->second : -1;
+}
+
+// Every character must be in the table (firstUnencodableCharacter).
+QByteArray encodeCp437(QStringView text)
+{
+	QByteArray bytes(text.size(), Qt::Uninitialized);
+	for (qsizetype index = 0; index < text.size(); ++index) {
+		bytes[index] = static_cast<char>(cp437Byte(text[index].unicode()));
+	}
+	return bytes;
 }
 
 constexpr char16_t endOfFileByte = 0x1a;
 
 // Decodes payload in exactly one encoding. Unicode decoders must round-trip
 // to the same bytes: some UTF-16 decoder paths retain an unpaired surrogate or
-// omit a final odd byte without setting hasError(). ISO-8859-1 maps each byte
-// to one character, so it always succeeds.
+// omit a final odd byte without setting hasError(). The 8-bit modes map each
+// byte to one character, so they always succeed.
 bool decodeExactly(QByteArrayView payload, TextEncoding encoding, QString* decoded)
 {
 	if (encoding == TextEncoding::Latin1) { *decoded = QString::fromLatin1(payload); return true; }
+	if (encoding == TextEncoding::Cp437) { *decoded = decodeCp437(payload); return true; }
 	QStringDecoder decoder(converterEncoding(encoding), QStringConverter::Flag::Stateless | QStringConverter::Flag::ConvertInitialBom);
 	*decoded = decoder(payload);
 	QStringEncoder verifier(converterEncoding(encoding), QStringConverter::Flag::Stateless);
@@ -74,10 +141,11 @@ bool decodeExactly(QByteArrayView payload, TextEncoding encoding, QString* decod
 // A final 0x1A is the DOS end-of-file marker. NUL always makes the document a
 // read-only preview; so does any other control character except tab and form
 // feed, unless the text is 8-bit, where bytes 0x01-0x1F are Quake's low
-// console glyphs (gold brackets and digits) and are kept as they are.
+// console glyphs (gold brackets and digits) or DOS control codes and are kept
+// as they are.
 void splitParagraphs(const QString& decoded, TextFileDocument* document)
 {
-	const bool eightBit = document->encoding == TextEncoding::Latin1;
+	const bool eightBit = textEncodingIsEightBit(document->encoding);
 	document->text.clear();
 	document->text.reserve(decoded.size());
 	std::array<int, 4> counts {};
@@ -113,6 +181,7 @@ void splitParagraphs(const QString& decoded, TextFileDocument* document)
 
 QString previewText(QByteArrayView bytes, TextEncoding encoding)
 {
+	if (encoding == TextEncoding::Cp437) { return decodeCp437(bytes); }
 	return encoding == TextEncoding::Latin1 ? QString::fromLatin1(bytes) : QString::fromUtf8(bytes);
 }
 
@@ -148,7 +217,7 @@ TextFileDocument decodeIn(const QByteArray& bytes, TextEncoding encoding, const 
 	return document;
 }
 
-// Restores the source's end-of-file marker and encodes. The 8-bit mode is
+// Restores the source's end-of-file marker and encodes. The 8-bit modes are
 // checked character by character first: Qt's Latin-1 encoder substitutes '?'
 // and, stateless, may not report it through hasError().
 bool encodeRestored(const TextFileDocument& source, QString restored, QStringView normalized, QByteArray* encoded, QString* error)
@@ -162,6 +231,8 @@ bool encodeRestored(const TextFileDocument& source, QString restored, QStringVie
 	}
 	if (source.encoding == TextEncoding::Latin1) {
 		*encoded = restored.toLatin1();
+	} else if (source.encoding == TextEncoding::Cp437) {
+		*encoded = encodeCp437(restored);
 	} else {
 		QStringEncoder encoder(converterEncoding(source.encoding), QStringConverter::Flag::Stateless);
 		*encoded = encoder(restored);
@@ -301,9 +372,14 @@ TextFileDocument readTextFileAs(const QString& path, TextEncoding encoding)
 
 qsizetype firstUnencodableCharacter(TextEncoding encoding, QStringView text)
 {
-	if (encoding != TextEncoding::Latin1) { return -1; }
-	for (qsizetype index = 0; index < text.size(); ++index) {
-		if (text[index].unicode() > 0xff) { return index; }
+	if (encoding == TextEncoding::Latin1) {
+		for (qsizetype index = 0; index < text.size(); ++index) {
+			if (text[index].unicode() > 0xff) { return index; }
+		}
+	} else if (encoding == TextEncoding::Cp437) {
+		for (qsizetype index = 0; index < text.size(); ++index) {
+			if (cp437Byte(text[index].unicode()) < 0) { return index; }
+		}
 	}
 	return -1;
 }
@@ -327,6 +403,9 @@ QString unencodableCharacterMessage(TextEncoding encoding, QStringView text, qsi
 
 qsizetype textHighByteCount(const TextFileDocument& document)
 {
+	if (document.encoding == TextEncoding::Cp437) {
+		return std::count_if(document.text.cbegin(), document.text.cend(), [](QChar character) { return cp437Byte(character.unicode()) >= 0x80; });
+	}
 	if (document.encoding != TextEncoding::Latin1) { return 0; }
 	return std::count_if(document.text.cbegin(), document.text.cend(), [](QChar character) { return character.unicode() >= 0x80 && character.unicode() <= 0xff; });
 }
@@ -367,6 +446,10 @@ std::optional<TextEncoding> textEncodingFromName(const QString& name)
 	const QString key = name.trimmed().toLower();
 	if (key == QStringLiteral("utf-8") || key == QStringLiteral("utf8")) { return TextEncoding::Utf8; }
 	if (key == QStringLiteral("latin-1") || key == QStringLiteral("latin1") || key == QStringLiteral("iso-8859-1")) { return TextEncoding::Latin1; }
+	if (key == QStringLiteral("cp437") || key == QStringLiteral("cp-437") || key == QStringLiteral("ibm437") || key == QStringLiteral("ibm-437")
+		|| key == QStringLiteral("437")) {
+		return TextEncoding::Cp437;
+	}
 	return std::nullopt;
 }
 
@@ -607,6 +690,7 @@ QString textEncodingName(TextEncoding encoding)
 	case TextEncoding::Utf16LittleEndian: return QStringLiteral("UTF-16 LE");
 	case TextEncoding::Utf16BigEndian: return QStringLiteral("UTF-16 BE");
 	case TextEncoding::Latin1: return QStringLiteral("ISO-8859-1");
+	case TextEncoding::Cp437: return QStringLiteral("CP437");
 	case TextEncoding::Utf8: return QStringLiteral("UTF-8");
 	}
 	return QStringLiteral("UTF-8");
@@ -615,6 +699,7 @@ QString textEncodingName(TextEncoding encoding)
 QString textEncodingLabel(TextEncoding encoding)
 {
 	if (encoding == TextEncoding::Latin1) { return QCoreApplication::translate("TextDocument", "8-bit (ISO-8859-1)"); }
+	if (encoding == TextEncoding::Cp437) { return QCoreApplication::translate("TextDocument", "DOS (CP437)"); }
 	return textEncodingName(encoding);
 }
 

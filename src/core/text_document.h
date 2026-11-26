@@ -12,7 +12,18 @@ namespace slopstudio {
 // Latin1 is the lossless 8-bit mode (ISO-8859-1): each byte is one character
 // and saves back byte for byte. Detection picks it for files that are not
 // valid UTF-8 and have no BOM, such as QuakeC "gold text" or cp1252 comments.
-enum class TextEncoding { Utf8, Utf16LittleEndian, Utf16BigEndian, Latin1 };
+// Cp437 is the DOS code page of Doom-era DEHACKED patches, readmes and
+// configs (box drawing, accented letters, Greek and maths signs): also one
+// byte per character and lossless both ways, but only ever chosen (Reopen
+// with Encoding, --encoding cp437), never detected, since every byte
+// sequence is valid CP437.
+enum class TextEncoding { Utf8, Utf16LittleEndian, Utf16BigEndian, Latin1, Cp437 };
+// The 8-bit modes (ISO-8859-1 and CP437): one byte per character, no BOM,
+// and some characters they cannot store.
+[[nodiscard]] constexpr bool textEncodingIsEightBit(TextEncoding encoding)
+{
+	return encoding == TextEncoding::Latin1 || encoding == TextEncoding::Cp437;
+}
 enum class TextLineEnding { Lf, CrLf, Cr, ParagraphSeparator };
 
 inline constexpr qint64 textDocumentByteLimit = 4ll * 1024 * 1024;
@@ -90,11 +101,13 @@ TextFileDocument readTextFile(const QString& path);
 // As readTextFile, in the given encoding; sets encodingForced.
 TextFileDocument readTextFileAs(const QString& path, TextEncoding encoding);
 // The offset of the first character the encoding cannot store, or -1. Only
-// the 8-bit mode has such characters (anything above U+00FF).
+// the 8-bit modes have such characters: anything above U+00FF in
+// ISO-8859-1, anything outside its 256-character table in CP437.
 qsizetype firstUnencodableCharacter(TextEncoding encoding, QStringView text);
 // "Line 12, column 8: ..." for the character at offset (LF-normalised text).
 QString unencodableCharacterMessage(TextEncoding encoding, QStringView text, qsizetype offset);
-// Characters U+0080-U+00FF in an 8-bit document: its bytes 0x80-0xFF.
+// The characters an 8-bit document stores as bytes 0x80-0xFF (U+0080-U+00FF
+// in ISO-8859-1; the accented letters, box drawing and signs of CP437).
 qsizetype textHighByteCount(const TextFileDocument& document);
 // The next save writes every paragraph boundary with ending. The disk
 // snapshot (bytes and hash) stays the conflict baseline.
@@ -107,8 +120,8 @@ void convertTextEncoding(TextFileDocument* document, TextEncoding encoding);
 // (line breaks, controls, U+0080-U+009F glyphs and anything above U+00FF)
 // stay as they are. *changed receives the number of characters flipped.
 QString toggleQuakeGoldText(QStringView text, qsizetype* changed = nullptr);
-// "utf-8"/"utf8" and "latin-1"/"latin1"/"iso-8859-1" (any case); nullopt for
-// anything else, including "auto".
+// "utf-8"/"utf8", "latin-1"/"latin1"/"iso-8859-1" and "cp437"/"ibm437"/"437"
+// (any case); nullopt for anything else, including "auto".
 std::optional<TextEncoding> textEncodingFromName(const QString& name);
 // Matched lines keep their separators. Changed runs reuse their corresponding
 // separators; additional lines use the most common source ending (first on ties).
@@ -132,9 +145,11 @@ TextFileWriteTarget inspectTextWriteTarget(const QString& path);
 // A missing destination must remain missing; a changed target is never adopted.
 TextFileSaveResult saveTextFileAs(const TextFileDocument& source, const QString& text,
 	const TextFileWriteTarget& target, bool dryRun = true);
-// The stable technical name ("UTF-8", "ISO-8859-1"), used in JSON reports.
+// The stable technical name ("UTF-8", "ISO-8859-1", "CP437"), used in JSON
+// reports, recovery records and the session.
 QString textEncodingName(TextEncoding encoding);
-// The translated label for menus and the readout ("8-bit (ISO-8859-1)").
+// The translated label for menus and the readout ("8-bit (ISO-8859-1)",
+// "DOS (CP437)").
 QString textEncodingLabel(TextEncoding encoding);
 QString textLineEndingName(TextLineEnding ending);
 QString textFileFormatLabel(const TextFileDocument& document);

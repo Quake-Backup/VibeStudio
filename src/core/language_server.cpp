@@ -15,12 +15,23 @@
 #include <QUrl>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <limits>
 
 namespace slopstudio {
 namespace {
 constexpr qsizetype frameLimit = 16 * 1024 * 1024;
+
+// Request ids are unique across every connection in the process, so an id
+// cancelled through another profile's client is never one of its own.
+int nextRequestId()
+{
+	static std::atomic_int last {0};
+	int id = ++last;
+	if (id <= 0) { last = 1; id = 1; }
+	return id;
+}
 
 QString pathKey(const QString& path)
 {
@@ -372,7 +383,7 @@ void LanguageServerClient::notify(const QString& method, const QJsonObject& para
 int LanguageServerClient::request(const QString& method, const QJsonObject& params, JsonReply reply)
 {
 	if (m_pending.size() >= 32) { return -1; }
-	const int id = ++m_nextId;
+	const int id = m_nextId = nextRequestId();
 	m_pending.insert(id, {method, m_clock.elapsed() + m_config.timeoutMs, std::move(reply)});
 	if (!send({{QStringLiteral("jsonrpc"), QStringLiteral("2.0")}, {QStringLiteral("id"), id}, {QStringLiteral("method"), method}, {QStringLiteral("params"), params}})) { return -1; }
 	return id;
@@ -722,7 +733,7 @@ int LanguageServerClient::codeActions(const QString& path, int offset, int lengt
 {
 	const auto found = m_documents.constFind(pathKey(path));
 	if (!ready() || !m_codeActions || m_pending.size() >= 32 || found == m_documents.cend() || !validLanguageCodeActionRange(found->source.text, offset, length)) { return -1; }
-	const auto document = *found; const int id = ++m_nextId;
+	const auto document = *found; const int id = m_nextId = nextRequestId();
 	m_pending.insert(id, {QStringLiteral("textDocument/codeAction"), m_clock.elapsed() + m_config.timeoutMs,
 		[this, document, offset, length, reply = std::move(reply)](const QJsonValue& value, const QString& error) {
 			if (documentVersion(document.source.filePath) != document.version) { return; }

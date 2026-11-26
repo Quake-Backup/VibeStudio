@@ -42,6 +42,15 @@ struct BuildPipelineStage {
 	// (inputFromStageId follows the order, see normalizeProjectBuildPipeline).
 	QString argumentLine;
 	bool inputFromPrevious = false;
+	// A custom-program stage's (profile custom-program, see
+	// customProgramCompilerProfile()): the program as typed, its working
+	// folder (empty: the input's folder, else the project's; relative: from
+	// the project), the files it writes (from the working folder) and
+	// patterns for its diagnostic lines. ${NAME} variables are filled in each.
+	QString program;
+	QString workingDirectory;
+	QStringList outputs;
+	QStringList diagnosticPatterns;
 };
 
 struct BuildPipelineDescriptor {
@@ -146,6 +155,10 @@ bool buildPipelineForId(const QString& id, BuildPipelineDescriptor* out = nullpt
 // The project's pipelines first, then the built-in ones.
 bool buildPipelineForId(const QString& id, const QVector<BuildPipelineDescriptor>& projectPipelines, BuildPipelineDescriptor* out);
 QStringList buildPipelineIdsForInput(const QString& inputPath);
+// False when every stage a run would start is a custom program, which needs
+// no input file (a make or cmake build of game code); planning then accepts
+// an empty input.
+bool buildPipelineNeedsInput(const BuildPipelineDescriptor& pipeline, const QStringList& disabledStageIds = {});
 
 // ---------------------------------------------------------------------------
 // Project build pipelines
@@ -157,9 +170,12 @@ QStringList buildPipelineIdsForInput(const QString& inputPath);
 // and variables. Arguments may use ${MAP}, ${MAP_DIR}, ${MAP_NAME},
 // ${OUTPUT}, ${PROJECT_DIR}, ${GAME_DIR}, ${MOD}, ${CPU_COUNT} and the
 // pipeline's own variables; a switch whose variable is empty is left out
-// with its value. Every stage still runs a compiler profile, so its program
-// comes from the compiler configuration (see core/build_program_trust.h for
-// programs a project's compiler paths name).
+// with its value. Every stage runs a compiler profile, so its program comes
+// from the compiler configuration, except a custom-program stage, which runs
+// the program it names with its own arguments, folder, outputs and
+// diagnostic patterns through the same runner (logs, manifests,
+// cancellation, Problems). A program the user has not configured as a
+// compiler asks before it first runs (see core/build_program_trust.h).
 
 // The built-in variable names, without ${}.
 QStringList buildPipelineVariableNames();

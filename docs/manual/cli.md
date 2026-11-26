@@ -897,6 +897,24 @@ command with an example. Each command there lists the options it supports in bra
 slopstudio --cli package validate "C:\Games\Quake\id1\pak0.pak" --json
 ```
 
+## Start the studio with files
+
+Without `--cli`, `slopstudio` starts the studio. These options choose what it opens:
+
+| Option | What it does |
+| --- | --- |
+| `--open <path>` | Opens the file or folder as dropping it on the window does. Repeat it for several. A place as compilers print one, such as `progs/client.qc:120`, `client.qc:120:8` or `client.qc(120,8)`, opens Code at that line and column. When a studio with the same settings is already running, the files open there and the command ends at once. |
+| `--new-window` | Starts a separate studio even when one is running, instead of handing `--open` to it. |
+| `--settings-file <path>` | Uses this INI file for settings; only a studio with the same file receives forwarded files. |
+| `--no-splash` | Leaves out the start-up screen. |
+
+A running studio that does not answer within about three seconds is left alone and a new window opens
+the files. See [Open files from other tools](code.md#open-files-from-other-tools).
+
+```powershell
+slopstudio --open progs/client.qc:120 --open progs/world.qc
+```
+
 ## Options every command shares
 
 Options can go anywhere after `--cli`.
@@ -1022,10 +1040,15 @@ file's own encoding, and a character the encoding cannot store (such as € in a
 with its line and column (exit code 4). `--output-encoding utf-8` on `text-save-as` and
 `text-recover` writes the copy as UTF-8 with the same line endings.
 
+Doom-era DOS text (DEHACKED patches, readmes, configs with box drawing) is code page 437. Every byte
+sequence is valid in it, so it is never detected: name it with `--encoding cp437` (reported as
+`"encoding": "CP437"`), and `--input-encoding cp437` or `--output-encoding cp437` where you need it.
+
 ```sh
 slopstudio --cli code text-info ./progs/client.qc --json
 slopstudio --cli code text-save ./progs/client.qc --input ./client-edited.qc --expected-sha256 <sha256-from-text-info> --write
 slopstudio --cli code text-save-as ./progs/client.qc --encoding latin-1 --output ./client-utf8.qc --output-encoding utf-8 --write
+slopstudio --cli code text-save-as ./doom/patch.deh --encoding cp437 --output ./patch-utf8.txt --output-encoding utf-8 --write
 ```
 
 Run the checks the Code page's **Problems** tab runs, on one file or on every code file under a
@@ -1037,6 +1060,16 @@ comments and strings do not count, and a folder's plain-text files (`readme.txt`
 ```sh
 slopstudio --cli code check ./progs
 slopstudio --cli code check ./progs/client.qc --json
+```
+
+See which `.editorconfig` settings the Code page uses for a file: `code editorconfig` lists each
+property in effect with the `.editorconfig` file, line and section that set it, what they mean
+together, and the files it read on the way up to the root one. The file need not exist yet, so you
+can check a file before you create it.
+
+```sh
+slopstudio --cli code editorconfig ./progs/client.qc
+slopstudio --cli code editorconfig ./progs/new.qc --json
 ```
 
 Index a game's own files once, then review and publish a map release with only your own files:

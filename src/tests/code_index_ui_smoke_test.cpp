@@ -6,6 +6,7 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QDateTime>
 #include <QDir>
 #include <QDialog>
 #include <QElapsedTimer>
@@ -259,6 +260,44 @@ int main(int argc, char** argv)
 		ok &= expect(waitFor([&]() { return symbolList->currentItem() && symbolList->currentItem()->text() == QStringLiteral("use_spawn"); }), "the picker finds a symbol in another file");
 		Q_EMIT symbolList->itemActivated(symbolList->currentItem());
 		ok &= expect(editor->toPlainText().contains(QStringLiteral("QUAKED monster_test")) && editor->textCursor().blockNumber() == 7, "choosing a project symbol opens its file at its line");
+		// A refresh reads only what changed: saved files untouched since the last
+		// scan are reused. (Open tabs are read from their text, not from disk.)
+		const QString progs = temp.filePath(QStringLiteral("progs.src"));
+		const QString cmake = temp.filePath(QStringLiteral("CMakeLists.txt"));
+		const QString unopened = temp.filePath(QStringLiteral("unopened.qc"));
+		ok &= expect(write(progs, "progs.dat\nfirst.qc\n") && write(cmake, "project(test)\n") && write(unopened, "void() unopened_definition = {\n};\n"), "write build entry point fixtures");
+		for (const QString& fixture : {progs, cmake, unopened}) {
+			QFile file(fixture);
+			ok &= expect(file.open(QIODevice::ReadWrite) && file.setFileTime(QDateTime::currentDateTimeUtc().addSecs(-60), QFileDevice::FileModificationTime), "age a saved fixture");
+		}
+		refresh->click();
+		ok &= expect(waitFor([&]() { return !worker->busy(); }) && status->text().contains(QStringLiteral("ready")), "the first refresh reads the new files");
+		refresh->click();
+		ok &= expect(waitFor([&]() { return !worker->busy(); }) && status->text().contains(QStringLiteral("unchanged and not read again")), "a second refresh reuses the unchanged saved files");
+		// Build entry points are rows: progs.src builds with Code > Build, others open.
+		QListWidgetItem* progsRow = nullptr;
+		QListWidgetItem* cmakeRow = nullptr;
+		bool heading = false;
+		for (int row = 0; row < list->count(); ++row) {
+			const QString text = list->item(row)->text();
+			heading |= text == QStringLiteral("Build entry points");
+			if (text.startsWith(QStringLiteral("progs.src")) && text.contains(QStringLiteral("activate to build"))) { progsRow = list->item(row); }
+			if (text.startsWith(QStringLiteral("CMakeLists.txt"))) { cmakeRow = list->item(row); }
+		}
+		if (!expect(heading && progsRow && cmakeRow && !progsRow->data(Qt::AccessibleTextRole).toString().isEmpty(), "the Index lists the build entry points as rows")) { return 1; }
+		auto* build = shell.findChild<QAction*>(QStringLiteral("code.build"));
+		if (!expect(build != nullptr, "Code > Build is registered")) { return 1; }
+		// Counted, not run: no compiler is set up here.
+		QObject::disconnect(build, &QAction::triggered, nullptr, nullptr);
+		int builds = 0;
+		QObject::connect(build, &QAction::triggered, &app, [&]() { ++builds; });
+		Q_EMIT list->itemActivated(cmakeRow);
+		ok &= expect(editor->toPlainText() == QStringLiteral("project(test)\n") && builds == 0, "activating a CMakeLists.txt row opens it");
+		for (int row = 0; row < list->count(); ++row) {
+			if (list->item(row)->text().startsWith(QStringLiteral("progs.src")) && list->item(row)->text().contains(QStringLiteral("activate to build"))) { progsRow = list->item(row); }
+		}
+		Q_EMIT list->itemActivated(progsRow);
+		ok &= expect(editor->toPlainText() == QStringLiteral("progs.dat\nfirst.qc\n") && builds == 1, "activating a progs.src row opens it and runs Code > Build for it");
 		for (QWidget* control : QVector<QWidget*> {cancel, refresh, list, filter}) {
 			ok &= expect(!control->accessibleName().isEmpty() && control->focusPolicy() != Qt::NoFocus, "index controls expose accessible names and keyboard focus");
 		}

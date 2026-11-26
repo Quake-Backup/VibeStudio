@@ -126,6 +126,12 @@ struct StudioSyntaxTheme {
 	QColor errorUnderline;
 	QColor warningUnderline;
 	QColor currentLine;
+	// Quake's gold characters (bytes 0x80-0xFF of an 8-bit file): the text,
+	// and the tint behind it that sets it apart from every other colour. The
+	// text meets 4.5:1 against the tint and the editor's background (7:1 in
+	// the high-visibility themes).
+	QColor goldText;
+	QColor goldBackground;
 	bool highContrast = false;
 };
 
@@ -165,6 +171,15 @@ public:
 	void setDiagnostics(const QVector<StudioDiagnosticMarker>& diagnostics);
 	void clearDiagnostics();
 	[[nodiscard]] QVector<StudioDiagnosticMarker> diagnostics() const;
+	// 8-bit (ISO-8859-1) text, as a QuakeC file with gold text opens: its
+	// characters U+0080-U+00FF are the bytes 0x80-0xFF, Quake's gold
+	// characters, and take the theme's gold format over their syntax colour.
+	// Highlights the document again when it changes. Off by default.
+	void setEightBitText(bool eightBit);
+	[[nodiscard]] bool eightBitText() const;
+	// In every document, control characters (C0 codes but tab, DEL and the
+	// C1 codes 0x80-0x9F), which fonts draw as nothing, are left a place twice
+	// their width with no ink, for the box the code editor draws there.
 
 	// Highlights the whole document again, after its text was replaced with
 	// the document's signals blocked. A small document is done at once; a
@@ -207,11 +222,18 @@ private:
 	void markStringPairs(const QString& text);
 	[[nodiscard]] Role wordRole(const QString& text, int from, int length) const;
 	void markDiagnostics(int lineNumber, int length);
+	// Marks the line's gold characters (1, in 8-bit text) and control
+	// characters (2) in m_characters.
+	void markCharacters(const QString& text);
 	// Hands the scanned roles to QSyntaxHighlighter (setFormat) or straight to
 	// a block's layout.
 	void applyRoles(int length);
 	[[nodiscard]] QVector<QTextLayout::FormatRange> roleRanges(int length) const;
 	[[nodiscard]] QTextCharFormat markedFormat(Role role, quint8 mark) const;
+	// The format for a run of one role, problem mark and character mark.
+	[[nodiscard]] QTextCharFormat runFormat(Role role, quint8 mark, quint8 character) const;
+	// The end of the run of characters sharing what decides their format.
+	[[nodiscard]] int runEnd(int index, int length) const;
 	void keepCurrentBlock();
 
 	// Progressive highlighting.
@@ -246,6 +268,10 @@ private:
 	QVector<quint8> m_roles;
 	QVector<quint8> m_marks;
 	bool m_lineMarked = false;
+	// Gold (1) and control (2) characters of the line, while it has any.
+	QVector<quint8> m_characters;
+	bool m_lineCharacters = false;
+	bool m_eightBit = false;
 	struct StringSpan {
 		int start = 0;
 		int end = 0;   // one past the closing quote

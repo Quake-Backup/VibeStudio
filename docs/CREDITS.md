@@ -423,6 +423,21 @@ whose GPL-3.0/LGPL-3.0 alternatives are compatible with this GPL-3.0 repository.
 Reviewed 2026-10-04. No source or documentation prose was copied; no bundled
 dependency was added. Native macOS/Linux execution remains a release gate.
 
+## DOS Code Page 437 Text (2026-11-26)
+
+The **DOS (CP437)** encoding of the Code page and the `code text-*` commands
+(`cp437High` in `src/core/text_document.cpp`) uses the byte-to-character values
+of the Unicode Consortium's
+[CP437 mapping table](https://www.unicode.org/Public/MAPPINGS/VENDORS/MICSFT/PC/CP437.TXT)
+for Microsoft's IBM PC code page 437, table version 2.00 dated 1996-04-24,
+reviewed 2026-11-26. The file's notice from Unicode, Inc. grants free use of
+its information in products that support the Unicode Standard. Only the 128
+values for bytes 0x80-0xFF are used, as facts (bytes 0x00-0x7F are ASCII);
+they were cross-checked against Python's `cp437` codec, which is generated
+from the same file. The table comment cites the source. The conversion, its
+reverse lookup, the refusal of characters outside the table and the tests are
+original SlopStudio code; no library was added.
+
 ## Core Technology
 - Prepared deployment launch flags follow id Software's Quake III [`FS_Startup` in files.c](https://github.com/id-Software/Quake-III-Arena/blob/master/code/qcommon/files.c), [`Com_StartupVariable` in common.c](https://github.com/id-Software/Quake-III-Arena/blob/master/code/qcommon/common.c), and [`r_fullscreen` in tr_init.c](https://github.com/id-Software/Quake-III-Arena/blob/master/code/renderer/tr_init.c). Local `master` source reviewed 2026-10-05; GPL-2.0-or-later is compatible with this GPL-3.0 repository. Only interface behavior informed the existing profile adapter; no implementation or game content was copied. Package review/deployment and the recorder fixtures are original SlopStudio code.
 - Prepared build filesystem flags follow q3map2's [path initialization](https://github.com/Garux/netradiant-custom/blob/68ecbed64b7be78741878c730279b5471d978c7c/tools/quake3/q3map2/path_init.cpp) and shader-list behavior in its [shader loader](https://github.com/Garux/netradiant-custom/blob/68ecbed64b7be78741878c730279b5471d978c7c/tools/quake3/q3map2/shaders.cpp), NetRadiant Custom revision `68ecbed64b7be78741878c730279b5471d978c7c`. GPL-2.0-or-later was reviewed for this GPL-3.0 repository on 2026-10-05. The independent-copy inventory and Qt orchestration are original SlopStudio code; no upstream code or proprietary assets were copied.
@@ -1484,6 +1499,17 @@ section with a link, the module that relies on it, and a revision or date where
 the source carries one. The tables mirror the citation comments kept at the top
 of each header and implementation, so a reader can move from a credit to the
 code that depends on it without guessing.
+
+## EditorConfig Settings (2026-11-26)
+
+The Code page and `code editorconfig` read `.editorconfig` files as the
+EditorConfig specification describes. The parser, glob matcher and property
+resolution in `src/core/editor_config.cpp` are original SlopStudio code; no
+specification text or code from the EditorConfig cores was copied.
+
+| Reference | Used for | SlopStudio modules | Licence | Revision / date |
+| --- | --- | --- | --- | --- |
+| [EditorConfig specification](https://spec.editorconfig.org/) by the EditorConfig Team | File format (full-line comments, sections, pairs, `root`), the search from a file's folder up to the root file, glob syntax (`*`, `**`, `?`, `[...]`, `{a,b}`, `{n..m}`, escapes, `/`-anchored globs), precedence, `unset`, and the meaning of `indent_style`, `indent_size`, `tab_width`, `end_of_line`, `charset`, `trim_trailing_whitespace` and `insert_final_newline` | `src/core/editor_config.*`, `src/app/code_editor.cpp`, `src/cli/code_editorconfig.cpp` | Specification only; facts, no text copied (© 2019-2024 EditorConfig Team) | Version 0.17.2, read 2026-11-26 |
 
 ## Specification And Format References
 
@@ -3738,6 +3764,12 @@ variables of `CompilationVariables` in `lib/TbUiLib/src` of TrenchBroom v2026.2,
 pipelines are lists of its own compiler profiles kept in the project manifest,
 with variable names, switch-group dropping and the program trust check of its
 own. Only behavioural facts were used; no source was copied.
+A **Custom program** stage (reviewed on 2026-11-26), which runs a program of
+the user's own with its arguments in a working folder, follows TrenchBroom's
+"Run Tool" compilation task (`CompilationRunToolTaskRunner` in
+`lib/TbUiLib/src/CompilationRunner.cpp` of the same revision) and NetRadiant
+Custom's build menu commands; its declared outputs, problem patterns and trust
+check are SlopStudio's own.
 `src/app/build_pipelines_dialog.*`, `src/app/build_pipeline_actions.cpp`,
 `src/core/build_program_trust.*`, the project-pipeline functions in
 `src/core/build_pipeline.cpp`, `src/cli/build_pipelines.*` and the

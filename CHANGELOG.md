@@ -249,6 +249,19 @@ release is cut; [docs/RELEASING.md](docs/RELEASING.md) explains how.
 - **Code:** After a crash, a notice says how many unsaved text documents can be recovered, with **Review**; Recover puts the edits back into the original file's tab, as one undoable change, when the file is unchanged since.
 - **Code:** `code text-info` reports `encodingSource` and `highBytes`; `--encoding`, `--input-encoding` and `--output-encoding` choose how the text commands read and write files, and `code text-save` reads `--input` in the file's own encoding by default.
 - **Code:** Assistant code context names the file, its language and lines, numbers every line, sends the lines around the caret in a long file, works for untitled tabs, and can include the Problems tab.
+- **Code:** Split Editor Right (Ctrl+\) shows a file in a second editor group beside the first. Both views share its text, undo history and unsaved changes, and each group keeps its own tabs, caret, scroll and find bar. Move to Other Group (Ctrl+Alt+Right or Left), Focus Other Group (F6) and Join Groups are in View > Editor Groups and on a tab's menu.
+- **Code:** Commands act on the group last clicked or typed in, marked by a line over its tabs, and the session reopens both groups with their tabs and the active group.
+- **Code:** The editor follows a file's `.editorconfig`: indentation and tab width, trimming trailing whitespace and the final newline on save (one undo step), and line endings and charset for new files. The status tooltip shows which `.editorconfig` applies.
+- **Code:** `code editorconfig <file>` prints the `.editorconfig` properties that apply to a file and where each was set.
+- **Code:** **Reopen with Encoding** offers **DOS (CP437)** for Doom-era DEHACKED patches, readmes and configs: box drawing and accented letters show as in DOS and save back byte for byte. The choice is kept by Save, Save As, recovery and the session, and a character CP437 cannot store is refused with its line and column.
+- **Code:** `code text-info`, `text-save`, `text-save-as`, `text-create` and `text-recover` take `cp437` for `--encoding`, `--input-encoding` and `--output-encoding`.
+- **Code:** `slopstudio --open file.qc:120` opens the place in a studio that is already running with the same settings and brings it forward, instead of starting a second studio. `--new-window` starts a separate one, and a studio that does not answer within about three seconds is left alone.
+- **Code:** The **Index** tab lists the project's build entry points; activating a `progs.src` row opens it and builds it with **Build**, and any other entry point opens.
+- **Code:** Each project remembers its own language servers, one profile per language (such as clangd for C and a QuakeC server), and several can be connected at once; a project without its own uses the studio default.
+- **Code:** **Connect automatically for this project** starts a language server when the project opens one of its files, after checking the program's path and SHA-256 against the ones you approved; a changed, moved or missing program is never started, and the Activity Center says why.
+- **Build:** A build pipeline stage can run a program of your own, such as `make`, `cmake --build`, a Quake III `game.bat` or ZDoom's `acc`. Choose **Custom program** in **Build Pipelines…** and give its program, working folder, the files it writes and optional problem patterns. Its output, problems, manifest and **Cancel** work as for a compiler, and it asks before its first run. `build pipeline-set` takes `--stage-program`, `--stage-dir`, `--stage-output` and `--stage-pattern`.
+- **Build:** A pipeline made only of custom programs runs without an **Input**, on the Build page and with `build plan` and `build run`.
+- **Build:** A `fteqcc.cmd` or `fteqcc.bat` wrapper, such as one that runs a Linux FTEQCC through WSL, is found on your PATH and in the compiler search folders. A wrapper script gets up to 10 seconds to report its version.
 - **Command line:** `compiler rerun` accepts `--timeout-ms`; 0, the default, means no limit.
 - **Command line:** `model targets` and `model prepare` take `--accept-omissions` and exit 4 with that hint when only omissions block the import.
 - **Materials:** Reading a library can be cancelled, with **Read Again**.
@@ -326,6 +339,11 @@ release is cut; [docs/RELEASING.md](docs/RELEASING.md) explains how.
 - **Build:** Run Profile and Re-run Last Compile become the latest build result (their problems are listed, F4 steps through them and a leak draws its trail), and Run Profile, Copy CLI and Copy Manifest use the Build input, then the open map, then a background search of the project, naming the file they used.
 - **Build:** Compiled QuakeC is copied into the game folder for a test launch and staged at the package root by Add to Package; the Build input follows the open map only while the pipeline compiles maps, and its file picker offers `progs.src` files.
 - **Build:** Problems show a compiler's message without the place and level it starts with, keeping a warning id.
+- **Code:** Closing a tab closes that view; only a file's last view asks about unsaved changes, and a group left with no tabs closes. Editor zoom is one level for both groups.
+- **Code:** In 8-bit files, Quake's gold characters show in gold on a tint in every theme. Control characters that fonts draw as nothing show as a small box with their code. Hovering either says what it is.
+- **Code:** Refreshing the code index reads only the files that changed since the last scan, and the Index status says how many were unchanged.
+- **Code:** Without a language server, **Find All References** and **Rename Symbol** mark each hit under **Search Results** as code, comment or string and list the definition first; the rename leaves uses in comments and strings alone unless **Include comments and strings** is on.
+- **Build:** Compiler problems in `.cc`, `.cxx`, `.hh`, `.hxx` and `.inl` files are found with their file and line.
 - **Models:** Move, rotate, scale, knife, bevel, spin, rip and Transform Model previews no longer re-validate the open model on every pointer move.
 - **Models:** Select Similar on faces compares normals faster on large selections.
 - **Workspace:** Detect Game Installations runs in the background as an Activity task you can cancel.
@@ -534,6 +552,11 @@ release is cut; [docs/RELEASING.md](docs/RELEASING.md) explains how.
 - **Levels:** A new Doom or Hexen map's starter room uses textures the game's IWAD holds (`STARTAN3`, `FLOOR4_8`, `CEIL3_5`; `FOREST01`, `F_009`, `F_082` for Hexen) instead of `WALL`, `FLOOR` and `CEILING`, which no IWAD has.
 - **Levels:** Saving a binary Doom or Hexen map with more than 65,535 vertices, linedefs, sidedefs or sectors is refused with the count and the limit instead of writing crossed references; sector numbers above 32,767 read back correctly.
 - **Build:** A Quake II map is compiled as Quake II by Run Profile, the Build page's pipelines, `build plan`, `build run` and prepared builds alike. A map TrenchBroom wrote for Quake II counts, a map that declares no game is read to decide, and a Quake map never gets `-q2bsp`. A Quake II installation defaults to the Quake II launch profile.
+- **Code:** Typing, Backspace or Delete at several carets now undoes a whole run at once, as with one caret, instead of one character at a time.
+- **Build:** An FTEQCC problem with no file, such as `:: warning Q208`, no longer takes a word of its message as the file, and FTEQCC messages are recorded without the location and level printed before them.
+- **Build:** FTEQCC's `.lno` line-number file is registered with the build's outputs.
+- **Build:** The Levels page's compiler profile list no longer offers QuakeC profiles, which cannot compile a map.
+- **Build:** **Launch Game** (Ctrl+G) asks about unsaved Code files first, as a build does. **Build and Launch** still asks only once.
 
 ### Security
 

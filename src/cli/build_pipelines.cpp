@@ -50,7 +50,8 @@ BuildPipelinesCliResult runBuildPipelines(const QStringList& arguments)
 	};
 	const QSet<QString> flags {"--cli", "--json", "--quiet", "--verbose", "--dry-run"};
 	const QSet<QString> single {"--workspace-root", "--name", "--description", "--from", "--settings-file", "--locale", "--catalog-root"};
-	const QSet<QString> repeated {"--stage", "--stage-args", "--disable-stage", "--enable-stage", "--map-input", "--variable"};
+	const QSet<QString> repeated {"--stage", "--stage-args", "--disable-stage", "--enable-stage", "--map-input", "--variable", "--stage-program", "--stage-dir",
+		"--stage-output", "--stage-pattern"};
 	QSet<QString> seen;
 	QHash<QString, QString> values;
 	QVector<QPair<QString, QString>> ordered;
@@ -180,6 +181,9 @@ BuildPipelinesCliResult runBuildPipelines(const QStringList& arguments)
 	if (!stages.isEmpty()) {
 		pipeline.stages = stages;
 	}
+	// A custom-program stage's outputs and patterns: the first --stage-output or --stage-pattern
+	// naming a stage replaces its list, and an empty value leaves it empty.
+	QSet<QString> replacedLists;
 	for (const auto& [option, value] : std::as_const(ordered)) {
 		if (option == QLatin1String("--stage")) {
 			continue;
@@ -193,16 +197,40 @@ BuildPipelinesCliResult runBuildPipelines(const QStringList& arguments)
 			pipeline.variables.insert(name, text);
 			continue;
 		}
+		const bool assigned = option == QLatin1String("--stage-args") || option == QLatin1String("--stage-program") || option == QLatin1String("--stage-dir")
+			|| option == QLatin1String("--stage-output") || option == QLatin1String("--stage-pattern");
 		QString stageId = value.trimmed();
 		QString argumentLine;
-		if (option == QLatin1String("--stage-args") && !splitAssignment(value, &stageId, &argumentLine)) {
-			return fail(2, Text::tr("--stage-args takes ID=ARGUMENTS: %1").arg(value));
+		if (assigned && !splitAssignment(value, &stageId, &argumentLine)) {
+			return fail(2, option == QLatin1String("--stage-args") ? Text::tr("--stage-args takes ID=ARGUMENTS: %1").arg(value)
+																	: Text::tr("%1 takes ID=VALUE: %2").arg(option, value));
 		}
 		BuildPipelineStage* stage = stageWithId(&pipeline, stageId);
 		if (!stage) {
 			return fail(4, Text::tr("%1 names stage %2, which the pipeline does not have.").arg(option, stageId));
 		}
-		if (option == QLatin1String("--stage-args")) {
+		const bool customOption = option == QLatin1String("--stage-program") || option == QLatin1String("--stage-dir")
+			|| option == QLatin1String("--stage-output") || option == QLatin1String("--stage-pattern");
+		if (customOption && !compilerProfileRunsUserProgram(stage->profileId)) {
+			return fail(4, Text::tr("%1 is for a stage that runs a program of your own (--stage %2=%3), and stage %2 runs %4.")
+				.arg(option, stageId, customProgramCompilerProfileId(), stage->profileId));
+		}
+		if (option == QLatin1String("--stage-program")) {
+			stage->program = argumentLine.trimmed();
+		} else if (option == QLatin1String("--stage-dir")) {
+			stage->workingDirectory = argumentLine.trimmed();
+		} else if (option == QLatin1String("--stage-output") || option == QLatin1String("--stage-pattern")) {
+			QStringList& list = option == QLatin1String("--stage-output") ? stage->outputs : stage->diagnosticPatterns;
+			if (!replacedLists.contains(option + QLatin1Char('|') + stageId)) {
+				replacedLists.insert(option + QLatin1Char('|') + stageId);
+				list.clear();
+			}
+			// A pattern keeps its spaces; a path is trimmed.
+			const QString item = option == QLatin1String("--stage-output") ? argumentLine.trimmed() : argumentLine;
+			if (!item.trimmed().isEmpty()) {
+				list << item;
+			}
+		} else if (option == QLatin1String("--stage-args")) {
 			stage->argumentLine = argumentLine.trimmed();
 		} else if (option == QLatin1String("--disable-stage")) {
 			stage->enabledByDefault = false;
@@ -238,6 +266,16 @@ BuildPipelinesCliResult runBuildPipelines(const QStringList& arguments)
 							: Text::tr("Saved pipeline %1, %2.").arg(id, pipeline.displayName));
 	for (const BuildPipelineStage& stage : std::as_const(pipeline.stages)) {
 		result.lines << Text::tr("  %1 -> %2%3 %4").arg(stage.id, stage.profileId, stage.enabledByDefault ? QString() : Text::tr(" (off)"), stage.argumentLine);
+		if (compilerProfileRunsUserProgram(stage.profileId)) {
+			result.lines << Text::tr("    program %1 in %2").arg(stage.program.isEmpty() ? Text::tr("(none)") : stage.program,
+				stage.workingDirectory.isEmpty() ? Text::tr("the input's folder") : stage.workingDirectory);
+			for (const QString& output : stage.outputs) {
+				result.lines << Text::tr("    writes %1").arg(output);
+			}
+			for (const QString& pattern : stage.diagnosticPatterns) {
+				result.lines << Text::tr("    problems matching %1").arg(pattern);
+			}
+		}
 	}
 	return result;
 }

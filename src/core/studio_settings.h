@@ -183,8 +183,10 @@ struct StudioSession {
 	QString mapName;
 	QStringList codeFiles;
 	QString currentCodeFile;
-	// Where each code tab's caret, selection and view were, and the language
-	// chosen for it (a studioLanguageId, empty to follow the file name).
+	// Where each code tab's caret, selection and view were, the language
+	// chosen for it (a studioLanguageId, empty to follow the file name) and
+	// the encoding chosen with Reopen with Encoding (a textEncodingName such
+	// as "CP437", empty when the encoding was detected).
 	struct CodeView {
 		QString path;
 		int anchor = 0;
@@ -192,9 +194,29 @@ struct StudioSession {
 		int scroll = 0;
 		int horizontalScroll = 0;
 		QString language;
+		QString encoding;
+		// The editor group the tab is in: 0 the first, 1 the second of a split
+		// Code page. A file open in both groups has a view in each.
+		int group = 0;
 		friend bool operator==(const CodeView&, const CodeView&) = default;
 	};
+	// Each group's tabs in order, as views. codeFiles lists every open file
+	// (the first group's, then those only the second holds), so a build that
+	// knows one group still reopens them all.
 	QVector<CodeView> codeViews;
+	// A split Code page: the second group's file in front, and the group that
+	// had the focus (0 or 1). currentCodeFile is the first group's.
+	QString currentSecondCodeFile;
+	int activeCodeGroup = 0;
+	[[nodiscard]] bool codeSplit() const
+	{
+		for (const CodeView& view : codeViews) {
+			if (view.group == 1) {
+				return true;
+			}
+		}
+		return false;
+	}
 	// The process of the studio that recorded it, so a second studio started
 	// while the first runs can tell the session is not its own.
 	qint64 ownerProcessId = 0;
@@ -208,9 +230,20 @@ struct StudioSession {
 	// reason to write the record again.
 	friend bool operator==(const StudioSession& left, const StudioSession& right)
 	{
+		// Which group each file is in counts; where its caret is does not.
+		const auto groups = [](const StudioSession& session) {
+			QStringList second;
+			for (const CodeView& view : session.codeViews) {
+				if (view.group != 0) {
+					second << view.path;
+				}
+			}
+			return second;
+		};
 		return left.packagePath == right.packagePath && left.mapPath == right.mapPath && left.mapName == right.mapName
 			&& left.codeFiles == right.codeFiles && left.currentCodeFile == right.currentCodeFile
-			&& left.ownerProcessId == right.ownerProcessId && left.ownerProcessStartedMs == right.ownerProcessStartedMs;
+			&& left.currentSecondCodeFile == right.currentSecondCodeFile && left.activeCodeGroup == right.activeCodeGroup
+			&& groups(left) == groups(right) && left.ownerProcessId == right.ownerProcessId && left.ownerProcessStartedMs == right.ownerProcessStartedMs;
 	}
 };
 
@@ -447,6 +480,17 @@ public:
 	// Inert local-tool preferences; opening a project never launches a server.
 	QJsonObject languageServerPreferences() const;
 	void setLanguageServerPreferences(const QJsonObject& preferences);
+	// The language-server profiles one project keeps (code/languageServerProjects,
+	// one JSON object keyed by the project's normalized root): {"profiles": [...],
+	// "current": n}, each profile as languageServerPreferences() holds one, plus
+	// "automatic": {program, sha256} once Connect automatically is approved. Empty
+	// for a project with none, which shows languageServerPreferences(). Kept in
+	// the user's settings rather than the project manifest: program paths belong
+	// to this machine, and an approval to start a program is this user's trust in
+	// that exact file, never something a shared project may carry. An object
+	// without profiles forgets the project; the 64 most recently written are kept.
+	QJsonObject projectLanguageServers(const QString& projectPath) const;
+	void setProjectLanguageServers(const QString& projectPath, const QJsonObject& servers);
 	bool audioRecoveryEnabled() const;
 	void setAudioRecoveryEnabled(bool enabled);
 	bool audioRecoveryNotifyAtStartup() const;

@@ -89,6 +89,37 @@ QString fakeOutputPath(const QStringList& appArgs)
 	return last;
 }
 
+// What a real FTEQCC printed, all of it on stderr: a Linux build of 2026-10-05
+// (fte-team/fteqw, engine/qclib) run through WSL by a Windows .cmd wrapper on
+// 2026-11-26, compiling a fixture progs.src ("../build/progs.dat", defs.qc,
+// main.qc). The failing main.qc assigned to an unknown name; the fixed one kept
+// an unused local, and its defs.qc was not Quake's system defs. Pinned so the
+// FTEQCC patterns keep reading these exact lines.
+const char* const kRealFteqccFailure =
+	"FTEQCC: Oct  5 2026\n"
+	"Source file: progs.src\n"
+	"outputfile: ../build/progs.dat\n"
+	"compiling defs.qc\n"
+	"compiling main.qc\n"
+	"in function main (line 9),\n"
+	"main.qc:11: error: Unknown value \"missing_value\".\n"
+	"\n"
+	"************ ERROR ************\n"
+	"compilation errors\n";
+const char* const kRealFteqccWarnings =
+	"FTEQCC: Oct  5 2026\n"
+	"Source file: progs.src\n"
+	"outputfile: ../build/progs.dat\n"
+	"compiling defs.qc\n"
+	"compiling main.qc\n"
+	"in function main (line 9),\n"
+	":: warning Q208: system defs not recognised from quake nor clones, probably buggy (sys)defs.qc\n"
+	"in function helper (line 3),\n"
+	"main.qc:4: warning Q302: float unused  no references.\n"
+	"Writing ../build/progs.dat\n"
+	"Compile finished: ../build/progs.dat (id format)\n"
+	"Done. 2 warnings\n";
+
 // Stands in for a QuakeC compiler: like FTEQCC run with no source argument it reads progs.src in
 // its working folder (or the file after -srcfile), writes the progs file the source names first, or
 // the -o file, and reports in FTEQCC's two location styles and MSVC's
@@ -110,6 +141,11 @@ int runFakeQuakeC(const QStringList& appArgs)
 	const QString destination = outputFlag >= 0 && outputFlag + 1 < appArgs.size() ? appArgs.at(outputFlag + 1)
 		: QDir::cleanPath(QFileInfo(source).absoluteDir().filePath(output));
 	std::cout << "Source file: " << source.toStdString() << "\n";
+	if (appArgs.contains(QStringLiteral("--fake-qcc-real"))) {
+		// What a real FTEQCC printed for a fixture with an unknown name (see kRealFteqccFailure).
+		std::cerr << kRealFteqccFailure << std::flush;
+		return 1;
+	}
 	if (appArgs.contains(QStringLiteral("--fake-qcc-errors"))) {
 		std::cout << "defs.qc:12: error: Unknown value \"foo\".\n";
 		std::cout << "progs/w.qc(40) : warning F307: type mismatch for =\n";
@@ -1102,6 +1138,124 @@ int main(int argc, char** argv)
 	const QVector<slopstudio::CompilerDiagnostic> werror = slopstudio::compilerOutputDiagnostics(QStringLiteral("w.qc:3: werror F302: unreferenced local\n"));
 	if (werror.size() != 1 || werror.at(0).level != QStringLiteral("error") || werror.at(0).filePath != QStringLiteral("w.qc") || werror.at(0).line != 3) {
 		return fail("Expected FTEQCC's werror to be read as an error.");
+	}
+
+	// A real FTEQCC's lines, read with the FTEQCC profile's own patterns: the file, line, level and
+	// message (FTEQCC prints no column), the no-file "::" form without a file taken from its message,
+	// and the fatal banner with its reason.
+	slopstudio::CompilerProfileDescriptor fteqccProfile;
+	slopstudio::compilerProfileForId(QStringLiteral("quakec-fteqcc"), &fteqccProfile);
+	if (fteqccProfile.diagnosticPatterns.size() != 3 || fteqccProfile.relatedOutputExtensions != QStringList {QStringLiteral("lno")}) {
+		return fail("Expected FTEQCC's three message forms as patterns and its .lno line-number file as a related output.");
+	}
+	const QVector<slopstudio::CompilerDiagnostic> realFailure = slopstudio::compilerOutputDiagnostics(QString::fromLatin1(kRealFteqccFailure),
+		QStringLiteral("stderr"), fteqccProfile.diagnosticPatterns);
+	if (realFailure.size() != 2 || realFailure.at(0).filePath != QStringLiteral("main.qc") || realFailure.at(0).line != 11 || realFailure.at(0).column != 0
+		|| realFailure.at(0).level != QStringLiteral("error") || realFailure.at(0).message != QStringLiteral("Unknown value \"missing_value\".")
+		|| realFailure.at(0).channel != QStringLiteral("stderr") || realFailure.at(1).message != QStringLiteral("compilation errors")
+		|| realFailure.at(1).level != QStringLiteral("error") || !realFailure.at(1).filePath.isEmpty()) {
+		return fail("Expected a real FTEQCC error to give main.qc line 11, the error level and the message after it, then the fatal banner's reason.");
+	}
+	const QVector<slopstudio::CompilerDiagnostic> realWarnings = slopstudio::compilerOutputDiagnostics(QString::fromLatin1(kRealFteqccWarnings),
+		QStringLiteral("stderr"), fteqccProfile.diagnosticPatterns);
+	if (realWarnings.size() != 2 || !realWarnings.at(0).filePath.isEmpty() || realWarnings.at(0).line != 0 || realWarnings.at(0).level != QStringLiteral("warning")
+		|| realWarnings.at(0).message != QStringLiteral("system defs not recognised from quake nor clones, probably buggy (sys)defs.qc")
+		|| realWarnings.at(1).filePath != QStringLiteral("main.qc") || realWarnings.at(1).line != 4 || realWarnings.at(1).level != QStringLiteral("warning")
+		|| realWarnings.at(1).message != QStringLiteral("float unused  no references.")) {
+		return fail("Expected FTEQCC's no-file :: warning to name no file, and its located warning to give main.qc line 4 and the message.");
+	}
+	// The -msvcstyle form, from the same printer (engine/qclib/qcc_pr_lex.c).
+	const QVector<slopstudio::CompilerDiagnostic> msvcStyle = slopstudio::compilerOutputDiagnostics(QStringLiteral("progs/w.qc(40) : warning F307: type mismatch for =\n"),
+		QStringLiteral("stderr"), fteqccProfile.diagnosticPatterns);
+	if (msvcStyle.size() != 1 || msvcStyle.at(0).filePath != QStringLiteral("progs/w.qc") || msvcStyle.at(0).line != 40
+		|| msvcStyle.at(0).message != QStringLiteral("type mismatch for =")) {
+		return fail("Expected FTEQCC's -msvcstyle warning to give the file, line and message.");
+	}
+	if (!qccPlan.relatedOutputPaths.contains(QDir::cleanPath(root.filePath(QStringLiteral("mod/progs.lno"))))) {
+		return fail("Expected the FTEQCC plan to register the progs's .lno beside it when it appears.");
+	}
+	slopstudio::CompilerRunRequest realRun = qccRun;
+	realRun.command.extraArguments = {QStringLiteral("--fake-compiler"), QStringLiteral("--fake-qcc"), QStringLiteral("--fake-qcc-real")};
+	const slopstudio::CompilerRunResult realRunResult = slopstudio::runCompilerCommand(realRun);
+	if (realRunResult.state != slopstudio::OperationState::Failed || realRunResult.exitCode != 1 || realRunResult.diagnostics.size() != 2
+		|| realRunResult.diagnostics.at(0).message != QStringLiteral("Unknown value \"missing_value\".") || realRunResult.diagnostics.at(0).channel != QStringLiteral("stderr")
+		|| realRunResult.manifest.exitCode != 1 || realRunResult.manifest.state != slopstudio::OperationState::Failed) {
+		std::cerr << slopstudio::compilerRunResultText(realRunResult).toStdString() << "\n";
+		return fail("Expected a run that prints a real FTEQCC failure on stderr to fail with exit code 1 and its two diagnostics.");
+	}
+
+	// A custom-program stage's plan: the user's own program with its arguments, folder, outputs and
+	// patterns, and nothing added; any game's, needing no input, and not one of the registry's.
+	slopstudio::CompilerProfileDescriptor customProfile;
+	if (!slopstudio::compilerProfileForId(QStringLiteral("custom-program"), &customProfile)
+		|| customProfile.programSource != slopstudio::CompilerProgramSource::UserProgram || !customProfile.engineFamily.isEmpty() || customProfile.inputRequired
+		|| slopstudio::compilerProfileIds().contains(QStringLiteral("custom-program")) || !slopstudio::compilerProfileRunsUserProgram(QStringLiteral("Custom_Program"))) {
+		return fail("Expected the custom-program profile to be found by id, for any game, with no input, and not listed among the compilers.");
+	}
+	if (!root.mkpath(QStringLiteral("custom/src/tools")) || !writeTextFile(root.filePath(QStringLiteral("custom/src/build.cmd")), "@echo off\n")
+		|| !writeTextFile(root.filePath(QStringLiteral("custom/src/tools/gen.cmd")), "@echo off\n")) {
+		return fail("Expected custom program fixtures.");
+	}
+	const QString customFolder = QDir::cleanPath(root.filePath(QStringLiteral("custom/src")));
+	slopstudio::CompilerCommandRequest customRequest;
+	customRequest.profileId = QStringLiteral("custom-program");
+	customRequest.workspaceRootPath = root.filePath(QStringLiteral("custom"));
+	customRequest.workingDirectory = QStringLiteral("src");
+	customRequest.userProgram = QStringLiteral("build.cmd");
+	customRequest.extraArguments = {QStringLiteral("-j4"), QStringLiteral("two words")};
+	customRequest.userOutputPaths = {QStringLiteral("out/game.dll"), root.filePath(QStringLiteral("custom/game.pdb")), QStringLiteral("out/game.dll")};
+	customRequest.userDiagnosticPatterns = {QStringLiteral(R"re(^(?<file>[^:\s]+\.c):(?<line>\d+): (?<message>syntax error.*)$)re")};
+	const slopstudio::CompilerCommandPlan customPlan = slopstudio::buildCompilerCommandPlan(customRequest);
+	if (!customPlan.isRunnable() || customPlan.program != QDir(customFolder).filePath(QStringLiteral("build.cmd")) || customPlan.workingDirectory != customFolder
+		|| customPlan.arguments != customRequest.extraArguments || customPlan.expectedOutputPath != QDir(customFolder).filePath(QStringLiteral("out/game.dll"))
+		|| customPlan.additionalExpectedOutputPaths != QStringList {QDir::cleanPath(root.filePath(QStringLiteral("custom/game.pdb")))}
+		|| customPlan.profile.diagnosticPatterns != customRequest.userDiagnosticPatterns || !customPlan.commandLine.contains(QStringLiteral("\"two words\""))) {
+		std::cerr << slopstudio::compilerCommandPlanText(customPlan).toStdString() << "\n";
+		return fail("Expected a custom program found in its working folder (from the project), its arguments as given and its outputs from that folder.");
+	}
+	const slopstudio::CompilerCommandManifest customManifest = slopstudio::compilerCommandManifestFromPlan(customPlan);
+	slopstudio::CompilerCommandManifest customLoaded;
+	const QString customManifestPath = root.filePath(QStringLiteral("custom/run.json"));
+	if (customManifest.diagnosticPatterns != customRequest.userDiagnosticPatterns || customManifest.toolId != QStringLiteral("custom-program")
+		|| !slopstudio::saveCompilerCommandManifest(customManifest, customManifestPath)
+		|| !slopstudio::loadCompilerCommandManifest(customManifestPath, &customLoaded) || customLoaded.diagnosticPatterns != customRequest.userDiagnosticPatterns
+		|| !slopstudio::compilerCommandManifestFromPlan(qccPlan).diagnosticPatterns.isEmpty()) {
+		return fail("Expected a custom program's patterns kept in its manifest, so a rerun reads its output alike, and a compiler's left to its profile.");
+	}
+	slopstudio::CompilerCommandRequest customVariant = customRequest;
+	customVariant.userProgram = QStringLiteral("tools/gen.cmd");
+	if (slopstudio::buildCompilerCommandPlan(customVariant).program != QDir(customFolder).filePath(QStringLiteral("tools/gen.cmd"))) {
+		return fail("Expected a custom program path with a folder in it to be the working folder's.");
+	}
+#if defined(Q_OS_WIN)
+	customVariant.userProgram = QStringLiteral("cmd");
+#else
+	customVariant.userProgram = QStringLiteral("sh");
+#endif
+	const slopstudio::CompilerCommandPlan pathPlan = slopstudio::buildCompilerCommandPlan(customVariant);
+	if (!pathPlan.isRunnable() || !QFileInfo(pathPlan.program).isAbsolute() || QFileInfo(pathPlan.program).completeBaseName() != customVariant.userProgram) {
+		return fail("Expected a bare custom program name that is not in the working folder to be found on PATH.");
+	}
+	customVariant.userProgram = QStringLiteral("slopstudio-no-such-program-for-the-test");
+	const slopstudio::CompilerCommandPlan missingPlan = slopstudio::buildCompilerCommandPlan(customVariant);
+	if (missingPlan.isRunnable() || !missingPlan.errors.isEmpty() || !joinContains(missingPlan.warnings, customVariant.userProgram)) {
+		return fail("Expected a custom program nothing finds to leave a reviewable plan that cannot run, naming it.");
+	}
+	customVariant.userProgram.clear();
+	if (slopstudio::buildCompilerCommandPlan(customVariant).errors.isEmpty()) {
+		return fail("Expected a custom-program stage with no program to be an error.");
+	}
+	customVariant = customRequest;
+	customVariant.userDiagnosticPatterns = {QStringLiteral("(unclosed")};
+	if (slopstudio::buildCompilerCommandPlan(customVariant).errors.isEmpty()) {
+		return fail("Expected a diagnostic pattern that is not a regular expression to be an error.");
+	}
+	customVariant = customRequest;
+	customVariant.userOutputPaths.clear();
+	customVariant.workingDirectory = QStringLiteral("not-made-yet");
+	const slopstudio::CompilerCommandPlan noOutputPlan = slopstudio::buildCompilerCommandPlan(customVariant);
+	if (noOutputPlan.expectedOutputKnown || !noOutputPlan.expectedOutputPath.isEmpty() || !joinContains(noOutputPlan.warnings, QStringLiteral("not-made-yet"))) {
+		return fail("Expected a custom program with no outputs to declare no artifact, and a missing working folder to be named.");
 	}
 
 	// A bounded search finds the shallowest input, skipping build and VCS folders.

@@ -2477,6 +2477,7 @@ The current scaffold contains:
   rendering with Quick Info. GUI hints and CLI inspection never modify sources
   or bypass normal Undo, recovery, save, compilation or package staging.
 - `src/core/text_document.*`: bounded strict UTF-8/BOM-marked UTF-16 decoding,
+  the lossless 8-bit modes (detected ISO-8859-1, and DOS CP437 by choice only),
   per-line separator preservation, immutable source snapshots, and hash/path
   checks before atomic saves. Code tabs and `code text-info` / `code text-save`
   share this service; editor serialization uses raw document text to retain
@@ -2489,7 +2490,9 @@ The current scaffold contains:
   retires writes after save/discard. Recovery source paths are provenance only.
   New/copy/recovery CLI commands use the same core destination checks.
 - `src/main.cpp` also accepts `--open <path>` (routed like a drop onto the
-  window; `--open file.qc:120[:8]` opens Code at that place) and `--ui-snapshot <dir>` with an optional `--ui-snapshot-size WxH`,
+  window; `--open file.qc:120[:8]` opens Code at that place, and a studio
+  already running with the same settings receives the places through
+  `src/app/single_instance.*` unless `--new-window` is given) and `--ui-snapshot <dir>` with an optional `--ui-snapshot-size WxH`,
   which renders every work surface to PNG and exits, followed by the Activity
   panel, the Build page's Toolchain tab, the navigation rail opened over the
   Workspace, and the command palette floating over it.

@@ -163,6 +163,8 @@ bool themesEqual(const StudioSyntaxTheme& lhs, const StudioSyntaxTheme& rhs)
 		&& lhs.errorUnderline == rhs.errorUnderline
 		&& lhs.warningUnderline == rhs.warningUnderline
 		&& lhs.currentLine == rhs.currentLine
+		&& lhs.goldText == rhs.goldText
+		&& lhs.goldBackground == rhs.goldBackground
 		&& lhs.highContrast == rhs.highContrast;
 }
 
@@ -660,6 +662,8 @@ StudioSyntaxTheme studioSyntaxTheme(bool lightTheme, bool highContrast)
 		theme.errorUnderline = QColor(QStringLiteral("#a00000"));
 		theme.warningUnderline = QColor(QStringLiteral("#7a3d00"));
 		theme.currentLine = QColor(QStringLiteral("#dfe6ff"));
+		theme.goldText = QColor(QStringLiteral("#5a3a00"));
+		theme.goldBackground = QColor(QStringLiteral("#ffe8a3"));
 		return theme;
 	}
 
@@ -676,6 +680,8 @@ StudioSyntaxTheme studioSyntaxTheme(bool lightTheme, bool highContrast)
 		theme.errorUnderline = QColor(QStringLiteral("#ff6b6b"));
 		theme.warningUnderline = QColor(QStringLiteral("#ffd800"));
 		theme.currentLine = QColor(QStringLiteral("#303030"));
+		theme.goldText = QColor(QStringLiteral("#ffc933"));
+		theme.goldBackground = QColor(QStringLiteral("#2e2300"));
 		return theme;
 	}
 
@@ -691,6 +697,8 @@ StudioSyntaxTheme studioSyntaxTheme(bool lightTheme, bool highContrast)
 		theme.errorUnderline = QColor(QStringLiteral("#a00000"));
 		theme.warningUnderline = QColor(QStringLiteral("#b35c00"));
 		theme.currentLine = QColor(QStringLiteral("#eef3fa"));
+		theme.goldText = QColor(QStringLiteral("#7a4f00"));
+		theme.goldBackground = QColor(QStringLiteral("#fbefcc"));
 		return theme;
 	}
 
@@ -705,6 +713,8 @@ StudioSyntaxTheme studioSyntaxTheme(bool lightTheme, bool highContrast)
 	theme.errorUnderline = QColor(QStringLiteral("#ff7a7a"));
 	theme.warningUnderline = QColor(QStringLiteral("#ffcf70"));
 	theme.currentLine = QColor(QStringLiteral("#1f2732"));
+	theme.goldText = QColor(QStringLiteral("#f2c14e"));
+	theme.goldBackground = QColor(QStringLiteral("#3a3120"));
 	return theme;
 }
 
@@ -802,6 +812,20 @@ void StudioSyntaxHighlighter::clearDiagnostics()
 QVector<StudioDiagnosticMarker> StudioSyntaxHighlighter::diagnostics() const
 {
 	return m_diagnostics;
+}
+
+void StudioSyntaxHighlighter::setEightBitText(bool eightBit)
+{
+	if (m_eightBit == eightBit) {
+		return;
+	}
+	m_eightBit = eightBit;
+	highlightDocument();
+}
+
+bool StudioSyntaxHighlighter::eightBitText() const
+{
+	return m_eightBit;
 }
 
 void StudioSyntaxHighlighter::rehighlightMarkedLines()
@@ -1551,17 +1575,67 @@ QTextCharFormat StudioSyntaxHighlighter::markedFormat(Role role, quint8 mark) co
 	return format;
 }
 
+void StudioSyntaxHighlighter::markCharacters(const QString& text)
+{
+	// Most lines hold neither, and cost one look at each character.
+	m_lineCharacters = false;
+	const qsizetype length = text.size();
+	const QChar* data = text.constData();
+	for (qsizetype index = 0; index < length; ++index) {
+		const char16_t code = data[index].unicode();
+		const bool control = (code < 0x20 && code != u'\t') || (code >= 0x7f && code <= 0x9f);
+		const bool gold = m_eightBit && code >= 0x80 && code <= 0xff;
+		if (!control && !gold) {
+			continue;
+		}
+		if (!m_lineCharacters) {
+			m_characters.fill(0, length);
+			m_lineCharacters = true;
+		}
+		m_characters[index] = static_cast<quint8>((gold ? 1 : 0) | (control ? 2 : 0));
+	}
+}
+
+int StudioSyntaxHighlighter::runEnd(int index, int length) const
+{
+	const quint8 role = m_roles.at(index);
+	const quint8 mark = m_lineMarked ? m_marks.at(index) : 0;
+	const quint8 character = m_lineCharacters ? m_characters.at(index) : 0;
+	int end = index + 1;
+	while (end < length && m_roles.at(end) == role && (!m_lineMarked || m_marks.at(end) == mark)
+		&& (!m_lineCharacters || m_characters.at(end) == character)) {
+		++end;
+	}
+	return end;
+}
+
+QTextCharFormat StudioSyntaxHighlighter::runFormat(Role role, quint8 mark, quint8 character) const
+{
+	QTextCharFormat format = mark != 0 ? markedFormat(role, mark) : m_formats[role];
+	if (character & 1) {
+		// Gold text keeps its syntax role's weight and underline; its colour
+		// and tint say it is gold, in comments and strings alike.
+		format.setForeground(m_theme.goldText);
+		format.setBackground(m_theme.goldBackground);
+		if (m_theme.highContrast) {
+			format.setFontWeight(QFont::Bold);
+		}
+	}
+	if (character & 2) {
+		// No ink (a font's empty box), and room for the code the editor draws.
+		format.setForeground(QColor(Qt::transparent));
+		format.setFontLetterSpacingType(QFont::PercentageSpacing);
+		format.setFontLetterSpacing(200.0);
+	}
+	return format;
+}
+
 void StudioSyntaxHighlighter::applyRoles(int length)
 {
 	int index = 0;
 	while (index < length) {
-		const quint8 role = m_roles.at(index);
-		const quint8 mark = m_lineMarked ? m_marks.at(index) : 0;
-		int end = index + 1;
-		while (end < length && m_roles.at(end) == role && (!m_lineMarked || m_marks.at(end) == mark)) {
-			++end;
-		}
-		setFormat(index, end - index, mark != 0 ? markedFormat(Role(role), mark) : m_formats[role]);
+		const int end = runEnd(index, length);
+		setFormat(index, end - index, runFormat(Role(m_roles.at(index)), m_lineMarked ? m_marks.at(index) : 0, m_lineCharacters ? m_characters.at(index) : 0));
 		index = end;
 	}
 }
@@ -1573,16 +1647,11 @@ QVector<QTextLayout::FormatRange> StudioSyntaxHighlighter::roleRanges(int length
 	const QTextCharFormat none;
 	int index = 0;
 	while (index < length) {
-		const quint8 role = m_roles.at(index);
-		const quint8 mark = m_lineMarked ? m_marks.at(index) : 0;
-		int end = index + 1;
-		while (end < length && m_roles.at(end) == role && (!m_lineMarked || m_marks.at(end) == mark)) {
-			++end;
-		}
+		const int end = runEnd(index, length);
 		QTextLayout::FormatRange range;
 		range.start = index;
 		range.length = end - index;
-		range.format = mark != 0 ? markedFormat(Role(role), mark) : m_formats[role];
+		range.format = runFormat(Role(m_roles.at(index)), m_lineMarked ? m_marks.at(index) : 0, m_lineCharacters ? m_characters.at(index) : 0);
 		if (range.format != none) {
 			ranges << range;
 		}
@@ -1626,6 +1695,7 @@ void StudioSyntaxHighlighter::highlightBlock(const QString& text)
 	if (!m_diagnosticsByLine.isEmpty()) {
 		markDiagnostics(currentBlock().blockNumber() + 1, static_cast<int>(text.size()));
 	}
+	markCharacters(text);
 	applyRoles(static_cast<int>(text.size()));
 	setCurrentBlockState(state);
 }
@@ -1797,6 +1867,7 @@ int StudioSyntaxHighlighter::highlightDirectly(QTextBlock block, int previousSta
 	if (!m_diagnosticsByLine.isEmpty()) {
 		markDiagnostics(block.blockNumber() + 1, static_cast<int>(text.size()));
 	}
+	markCharacters(text);
 	layout->setFormats(roleRanges(static_cast<int>(text.size())));
 	block.setUserState(state);
 	return state;

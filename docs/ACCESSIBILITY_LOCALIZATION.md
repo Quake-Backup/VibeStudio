@@ -1262,8 +1262,12 @@ translation context. See [Code Editor](CODE_EDITOR.md).
 
 Code's Language Server panel uses named standard Qt controls with focus order,
 label buddies, wrapped status text, visible Connect/Disconnect and an expandable
-arguments/log section. Text states and Activity describe startup, connection,
-failure and shutdown. Diagnostic rows identify unversioned reports in text and
+arguments/log section. The **Profile** combo box (with a label buddy) names each
+profile with its state in words, **Add Profile** is a focusable menu button and
+**Remove Profile** a plain button; **Connect automatically for this project** is
+a named check box whose approval (program path and SHA-256) and any refusal are
+selectable wrapped text, also repeated in the status bar and Activity. Text
+states and Activity describe startup, connection, failure and shutdown. Diagnostic rows identify unversioned reports in text and
 disable unverified locations. Definitions reuse the existing picker/navigation.
 Completion uses the named Qt list with signature text, accessible descriptions,
 plain-text documentation and textual deprecated/related-edit indicators.
@@ -2393,6 +2397,21 @@ The UI functionality round makes the keyboard reach further:
   accessible name is its file name, with "unsaved changes" or "read-only" when
   that applies, and the dot that marks unsaved changes on screen is never the
   only sign.
+- A split Code page has two editor groups. F6 moves the focus to the other
+  group, Ctrl+Alt+Right or Left moves a tab there, and Ctrl+\ splits; the
+  second group's tabs follow the first group's editor in the tab order. The
+  active group, which commands act on, is marked by a line over its tabs (a
+  shape as well as the theme's selection colour), its tab bar's accessible
+  description says it is active, and F6 announces the group and file in the
+  status bar. The divider between the groups has an accessible name. The groups
+  trade sides in a right-to-left layout while the text in each still reads left
+  to right, and the tabs stay over their editors at any text scale.
+- Quake's gold text in an 8-bit file is told apart by a tint behind it as well
+  as its colour (and bold in the high-visibility themes); the gold meets 4.5:1
+  against its tint and the editor's background, 7:1 in the high-visibility
+  themes. Control characters that fonts draw as nothing show as a box with
+  their code, so they never disappear, and hovering one or a gold character
+  says what it is in the tooltip a screen reader reads.
 - The code editor zooms on its own, from 50% to 300%, with Ctrl+= and Ctrl+-
   or Ctrl and the mouse wheel, on top of the app's text scale, so code can be
   read larger without enlarging the whole studio. The level is kept, and the

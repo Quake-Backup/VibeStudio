@@ -68,8 +68,9 @@ CompilerFileHash hashFile(const QString& path)
 
 // Extensions SlopStudio is willing to treat as a diagnostic's source file: map sources and
 // artifacts, and the game code and scripts a compiler reports on (QuakeC .qc/.qh and its progs.src,
-// Quake II/III C, ACS, ZScript, DECORATE, Doom 3 materials and entity definitions).
-const char* kDiagnosticPathExtensions = "map|bsp|wad|shader|cfg|script|txt|c|cpp|h|hpp|pts|prt|lin|lit|pk3|mdl|md3|wal|tga|jpg|def|ent|qc|qh|src|acs|zs|zsc|dec|mtr|fgd";
+// Quake II/III C and C++ (cc, cxx, hh, hxx and inl too, for game code a custom-program stage
+// builds with make or cmake), ACS, ZScript, DECORATE, Doom 3 materials and entity definitions).
+const char* kDiagnosticPathExtensions = "map|bsp|wad|shader|cfg|script|txt|c|cpp|h|hpp|cc|cxx|hh|hxx|inl|pts|prt|lin|lit|pk3|mdl|md3|wal|tga|jpg|def|ent|qc|qh|src|acs|zs|zsc|dec|mtr|fgd";
 
 // Compiler output is decoded once, from a complete byte buffer. SlopMap2 formats its log through
 // fmt and emits UTF-8, while SlopMap3 echoes the narrow argv it was handed, which on Windows is the
@@ -1210,6 +1211,10 @@ CompilerRunResult rerunCompilerCommandManifest(const CompilerCommandManifest& ma
 	result.manifest.registeredOutputPaths.clear();
 	result.manifest.outputHashes.clear();
 	result.plan.profileFound = compilerProfileForId(manifest.profileId, &result.plan.profile);
+	// A custom-program stage's patterns are its own, kept in the manifest.
+	if (!manifest.diagnosticPatterns.isEmpty()) {
+		result.plan.profile.diagnosticPatterns = manifest.diagnosticPatterns;
+	}
 	result.plan.toolFound = !manifest.toolId.trimmed().isEmpty();
 	result.plan.executableAvailable = QFileInfo(manifest.program).isFile();
 	result.plan.program = manifest.program;

@@ -3,9 +3,15 @@
 #include "app/studio_layout.h"
 #include "app/studio_theme.h"
 #include "app/syntax_highlight.h"
+#include "core/editor_config.h"
 #include "core/project_text_search.h"
+#include "core/text_document.h"
 
 #include <QCoreApplication>
+#include <QDir>
+#include <QFileInfo>
+#include <QLocale>
+#include <QSet>
 #include <QHideEvent>
 #include <QShowEvent>
 #include <QTextLayout>
@@ -54,6 +60,32 @@ public:
 	}
 	int marks = 0;
 	bool hidden = false;
+};
+
+// The file a document holds, as setCodeDocumentFile() last said: its path,
+// whether it is 8-bit text, and the .editorconfig settings read for it. It
+// belongs to the document, as the fold state does; every one alive is
+// listed, so a saved .editorconfig can be read again for each.
+class CodeDocumentFile final : public QObject {
+public:
+	explicit CodeDocumentFile(QTextDocument* document)
+		: QObject(document)
+	{
+		setObjectName(QStringLiteral("studioCodeDocumentFile"));
+		all().insert(this);
+	}
+	~CodeDocumentFile() override
+	{
+		all().remove(this);
+	}
+	static QSet<CodeDocumentFile*>& all()
+	{
+		static QSet<CodeDocumentFile*> files;
+		return files;
+	}
+	QString path;
+	bool eightBit = false;
+	EditorConfigSettings settings;
 };
 
 // What a language makes a comment or a string. Brackets and pairs inside
@@ -267,6 +299,62 @@ bool isOpeningBracket(QChar ch)
 bool isClosingBracket(QChar ch)
 {
 	return ch == QLatin1Char(')') || ch == QLatin1Char(']') || ch == QLatin1Char('}');
+}
+
+// The C0 codes but tab, DEL, and the C1 codes: characters fonts draw as
+// nothing, which get a box with their code instead.
+bool isControlCharacter(QChar ch)
+{
+	const char16_t code = ch.unicode();
+	return (code < 0x20 && code != u'\t') || (code >= 0x7f && code <= 0x9f);
+}
+
+// Every code editor alive, so a document's file settings reach each editor
+// showing it.
+QSet<StudioCodeEditor*>& liveCodeEditors()
+{
+	static QSet<StudioCodeEditor*> editors;
+	return editors;
+}
+
+CodeDocumentFile* documentFileOf(const QTextDocument* document, bool create)
+{
+	if (!document) {
+		return nullptr;
+	}
+	for (QObject* child : document->children()) {
+		if (auto* file = dynamic_cast<CodeDocumentFile*>(child)) {
+			return file;
+		}
+	}
+	return create ? new CodeDocumentFile(const_cast<QTextDocument*>(document)) : nullptr;
+}
+
+// Each editor showing `document` takes its file settings again.
+void documentFileChanged(const QTextDocument* document)
+{
+	for (StudioCodeEditor* editor : std::as_const(liveCodeEditors())) {
+		if (editor->document() == document) {
+			editor->applyDocumentFile();
+		}
+	}
+}
+
+void applyDocumentFileSettings(CodeDocumentFile* file, QTextDocument* document)
+{
+	file->settings = file->path.isEmpty() ? EditorConfigSettings {} : resolveEditorConfig(file->path);
+	for (QObject* child : document->children()) {
+		if (auto* highlighter = qobject_cast<StudioSyntaxHighlighter*>(child)) {
+			highlighter->setEightBitText(file->eightBit);
+		}
+	}
+	documentFileChanged(document);
+}
+
+// "0xC1": a byte as Quake mods write it.
+QString byteName(char16_t code)
+{
+	return QStringLiteral("0x") + QString::number(code, 16).rightJustified(2, QLatin1Char('0')).toUpper();
 }
 
 // Zoom levels, as a browser steps them.
@@ -534,9 +622,100 @@ void drawFoldChevron(QPainter& painter, const QRectF& cell, bool folded, const Q
 
 } // namespace
 
+void setCodeDocumentFile(QTextDocument* document, const QString& path, bool eightBit)
+{
+	if (!document) {
+		return;
+	}
+	CodeDocumentFile* file = documentFileOf(document, true);
+	file->path = path;
+	file->eightBit = eightBit;
+	applyDocumentFileSettings(file, document);
+}
+
+EditorConfigSettings codeDocumentEditorConfig(const QTextDocument* document)
+{
+	const CodeDocumentFile* file = documentFileOf(document, false);
+	return file ? file->settings : EditorConfigSettings {};
+}
+
+bool codeDocumentIsEightBit(const QTextDocument* document)
+{
+	const CodeDocumentFile* file = documentFileOf(document, false);
+	return file && file->eightBit;
+}
+
+QString codeDocumentEditorConfigNote(const QTextDocument* document)
+{
+	const CodeDocumentFile* file = documentFileOf(document, false);
+	if (!file || !file->settings.applies()) {
+		return {};
+	}
+	QStringList sources;
+	for (const QString& source : file->settings.sources()) {
+		sources << QDir::toNativeSeparators(source);
+	}
+	QStringList lines {QCoreApplication::translate("SlopStudioCodeEditor", "EditorConfig: %1, from %2")
+			.arg(editorConfigSummary(file->settings), QLocale().createSeparatedList(sources))};
+	lines += file->settings.warnings;
+	return lines.join(QLatin1Char('\n'));
+}
+
+bool prepareCodeDocumentSave(QTextDocument* document, const QString& path, TextFileDocument* format)
+{
+	if (!document || path.isEmpty()) {
+		return false;
+	}
+	// Read now: the .editorconfig may have changed since the file was shown.
+	const EditorConfigSettings settings = resolveEditorConfig(path);
+	bool changed = false;
+	if (settings.applies()) {
+		const QString text = document->toRawText().replace(QChar(0x2029), QLatin1Char('\n'));
+		const QVector<TextFileEdit> edits = editorConfigSaveEdits(text, settings);
+		if (!edits.isEmpty()) {
+			// One undo step, from the last edit back, so the offsets hold.
+			QTextCursor cursor(document);
+			cursor.beginEditBlock();
+			for (auto edit = edits.crbegin(); edit != edits.crend(); ++edit) {
+				cursor.setPosition(static_cast<int>(edit->offset));
+				cursor.setPosition(static_cast<int>(edit->offset + edit->length), QTextCursor::KeepAnchor);
+				if (edit->replacement.isEmpty()) {
+					cursor.removeSelectedText();
+				} else {
+					cursor.insertText(edit->replacement);
+				}
+			}
+			cursor.endEditBlock();
+			changed = true;
+		}
+		const QString saved = changed ? document->toRawText().replace(QChar(0x2029), QLatin1Char('\n')) : text;
+		if (format && applyEditorConfigToNewFile(format, settings, saved)) {
+			// A new file saved as 8-bit text shows its gold characters.
+			if (CodeDocumentFile* file = documentFileOf(document, false); file && file->eightBit != (format->encoding == TextEncoding::Latin1)) {
+				file->eightBit = format->encoding == TextEncoding::Latin1;
+				applyDocumentFileSettings(file, document);
+			}
+		}
+	}
+	// A saved .editorconfig changes what applies to the open files: each reads
+	// its settings again once the save has written it.
+	if (QFileInfo(path).fileName() == QStringLiteral(".editorconfig")) {
+		QTimer::singleShot(0, QCoreApplication::instance(), []() {
+			const QSet<CodeDocumentFile*> files = CodeDocumentFile::all();
+			for (CodeDocumentFile* file : files) {
+				if (CodeDocumentFile::all().contains(file)) {
+					applyDocumentFileSettings(file, static_cast<QTextDocument*>(file->parent()));
+				}
+			}
+		});
+	}
+	return changed;
+}
+
 StudioCodeEditor::StudioCodeEditor(QWidget* parent)
 	: QPlainTextEdit(parent)
 {
+	liveCodeEditors().insert(this);
 	// Code reads left to right in every locale; the bars around it follow the
 	// interface direction. In a right-to-left interface the gutter would
 	// otherwise sit over the text with an empty margin on the other side.
@@ -611,6 +790,102 @@ StudioCodeEditor::StudioCodeEditor(QWidget* parent)
 	viewport()->setMouseTracking(true);
 	updateLineNumberAreaWidth();
 	highlightCurrentLine();
+}
+
+StudioCodeEditor::~StudioCodeEditor()
+{
+	liveCodeEditors().remove(this);
+	snippetChanged = {};
+	finishSnippet();
+}
+
+int StudioCodeEditor::tabWidth() const
+{
+	const CodeDocumentFile* file = documentFileOf(document(), false);
+	return file && file->settings.tabWidth > 0 ? file->settings.tabWidth : 4;
+}
+
+void StudioCodeEditor::applyDocumentFile()
+{
+	// Tab stops are measured in the font, so they follow zoom too (applyZoom).
+	setTabStopDistance(QFontMetricsF(font()).horizontalAdvance(QLatin1Char(' ')) * tabWidth());
+	m_lineNumberArea->update();
+	viewport()->update();
+}
+
+QString StudioCodeEditor::characterNote(int position) const
+{
+	if (position < 0 || position >= document()->characterCount() - 1) {
+		return {};
+	}
+	const char16_t code = document()->characterAt(position).unicode();
+	if (codeDocumentIsEightBit(document())) {
+		// Quake's console font: 0x80-0xFF are gold copies of 0x00-0x7F, and
+		// 0x10-0x1B are its gold brackets and digits (FTEQCC's \[ \] \0-\9).
+		if (code >= 0xa1 && code <= 0xfe) {
+			return QCoreApplication::translate("SlopStudioCodeEditor", "Gold '%1' (%2)").arg(QString(QChar(static_cast<char16_t>(code ^ 0x80))), byteName(code));
+		}
+		if (code == 0xa0) {
+			return QCoreApplication::translate("SlopStudioCodeEditor", "Gold space (%1)").arg(byteName(code));
+		}
+		if (code >= 0x80) {
+			if (code > 0xff) {
+				return {};
+			}
+			return QCoreApplication::translate("SlopStudioCodeEditor", "Quake character %1, %2 with the high bit set").arg(byteName(code), byteName(code ^ 0x80));
+		}
+		if (code == 0x10 || code == 0x11) {
+			return QCoreApplication::translate("SlopStudioCodeEditor", "Quake gold bracket '%1' (%2)").arg(code == 0x10 ? QStringLiteral("[") : QStringLiteral("]"), byteName(code));
+		}
+		if (code >= 0x12 && code <= 0x1b) {
+			return QCoreApplication::translate("SlopStudioCodeEditor", "Quake gold digit %1 (%2)").arg(code - 0x12).arg(byteName(code));
+		}
+		if (isControlCharacter(QChar(code))) {
+			return QCoreApplication::translate("SlopStudioCodeEditor", "Quake character %1").arg(byteName(code));
+		}
+		return {};
+	}
+	if (isControlCharacter(QChar(code))) {
+		return QCoreApplication::translate("SlopStudioCodeEditor", "Control character U+%1").arg(QString::number(code, 16).rightJustified(4, QLatin1Char('0')).toUpper());
+	}
+	return {};
+}
+
+QVector<QPair<QRect, int>> StudioCodeEditor::controlCharacterMarks() const
+{
+	QVector<QPair<QRect, int>> marks;
+	constexpr int kMarkLimit = 4000;
+	const int bottom = viewport()->height();
+	for (QTextBlock block = firstVisibleBlock(); block.isValid() && marks.size() < kMarkLimit; block = block.next()) {
+		if (!block.isVisible()) {
+			continue;
+		}
+		const QRectF geometry = blockBoundingGeometry(block).translated(contentOffset());
+		if (geometry.top() > bottom) {
+			break;
+		}
+		const QTextLayout* layout = block.layout();
+		if (!layout || layout->lineCount() == 0) {
+			continue;
+		}
+		const QString text = block.text();
+		for (qsizetype index = 0; index < text.size() && marks.size() < kMarkLimit; ++index) {
+			if (!isControlCharacter(text.at(index))) {
+				continue;
+			}
+			const int column = static_cast<int>(index);
+			const QTextLine line = layout->lineForTextPosition(column);
+			if (!line.isValid()) {
+				continue;
+			}
+			const qreal from = line.cursorToX(column);
+			const qreal to = line.cursorToX(column + 1);
+			const QRectF place(geometry.left() + layout->position().x() + std::min(from, to), geometry.top() + layout->position().y() + line.y(),
+				std::abs(to - from), line.height());
+			marks.append({place.toAlignedRect(), block.position() + column});
+		}
+	}
+	return marks;
 }
 
 void StudioCodeEditor::scheduleHighlight()
@@ -888,7 +1163,7 @@ void StudioCodeEditor::applyZoom()
 	}
 	setFont(zoomed);
 	// Tab stops are measured in the font, so they grow with it.
-	setTabStopDistance(QFontMetricsF(zoomed).horizontalAdvance(QLatin1Char(' ')) * 4.0);
+	setTabStopDistance(QFontMetricsF(zoomed).horizontalAdvance(QLatin1Char(' ')) * tabWidth());
 }
 
 void StudioCodeEditor::wheelEvent(QWheelEvent* event)
@@ -969,7 +1244,7 @@ bool StudioCodeEditor::requestQuickInfoAt(const QPoint& point, const QPoint& glo
 {
 	dismissQuickInfoHint();
 	m_hoverProblem.clear();
-	if ((!quickInfoRequested && !problemAt) || !viewport()->rect().contains(point) || point.y() < stickyHeaderHeight()) { return false; }
+	if (!viewport()->rect().contains(point) || point.y() < stickyHeaderHeight()) { return false; }
 	for (const auto& badge : foldBadges()) { if (badge.first.contains(point)) { return false; } }
 	auto at = cursorForPosition(point); const auto rect = cursorRect(at);
 	if (point.y() < rect.top() || point.y() > rect.bottom()) { return false; }
@@ -979,6 +1254,10 @@ bool StudioCodeEditor::requestQuickInfoAt(const QPoint& point, const QPoint& glo
 	// An underlined problem says what it is with or without a language
 	// server; a marked range may cover spaces too.
 	if (problemAt && at.positionInBlock() <= line.size()) { m_hoverProblem = problemAt(at.position()).trimmed(); }
+	// A gold or control character says what it is, after any problem there.
+	if (const QString note = at.positionInBlock() < line.size() ? characterNote(at.position()) : QString(); !note.isEmpty()) {
+		m_hoverProblem = m_hoverProblem.isEmpty() ? note : m_hoverProblem + QLatin1Char('\n') + note;
+	}
 	bool requested = false;
 	if (quickInfoRequested && onText) { requested = quickInfoRequested(at.position(), global); }
 	if (!m_hoverProblem.isEmpty()) {
@@ -1069,6 +1348,39 @@ void StudioCodeEditor::paintEvent(QPaintEvent* event)
 		painter.drawRoundedRect(QRectF(badge).adjusted(0.5, 0.5, -0.5, -0.5), 3, 3);
 		painter.setPen(theme.highContrast ? theme.colors.text : theme.colors.textMuted);
 		painter.drawText(badge, Qt::AlignCenter, label);
+	}
+	// Control characters, which fonts draw as nothing, as a box holding their
+	// code in hex in the room the highlighter leaves; gold in 8-bit text,
+	// where they are Quake's characters. The text itself is untouched.
+	const QVector<QPair<QRect, int>> controls = controlCharacterMarks();
+	if (!controls.isEmpty()) {
+		const StudioSyntaxTheme syntax = studioSyntaxTheme(theme.light, theme.highContrast);
+		const QColor ink = codeDocumentIsEightBit(document()) ? syntax.goldText : (theme.highContrast ? theme.colors.text : theme.colors.textMuted);
+		QFont small = font();
+		if (small.pointSizeF() > 0) {
+			small.setPointSizeF(std::max(5.0, small.pointSizeF() * 0.62));
+		} else if (small.pixelSize() > 0) {
+			small.setPixelSize(std::max(6, qRound(small.pixelSize() * 0.62)));
+		}
+		const QFontMetrics smallMetrics(small);
+		painter.save();
+		painter.setFont(small);
+		painter.setRenderHint(QPainter::Antialiasing);
+		for (const auto& [place, position] : controls) {
+			if (!place.intersects(event->rect())) {
+				continue;
+			}
+			const QRect box = place.adjusted(1, 2, -1, -2);
+			painter.setPen(QPen(ink, theme.highContrast ? 1.5 : 1.0));
+			painter.setBrush(blend(theme.colors.input, ink, theme.highContrast ? 0.25 : 0.14));
+			painter.drawRoundedRect(QRectF(box).adjusted(0.5, 0.5, -0.5, -0.5), 2, 2);
+			const QString label = QString::number(document()->characterAt(position).unicode(), 16).rightJustified(2, QLatin1Char('0')).toUpper();
+			if (smallMetrics.horizontalAdvance(label) <= box.width() - 2) {
+				painter.setPen(ink);
+				painter.drawText(box, Qt::AlignCenter, label);
+			}
+		}
+		painter.restore();
 	}
 	// The carets besides the editor's own, drawn as its caret is.
 	for (const QTextCursor& caret : std::as_const(m_extraCarets)) {
@@ -1592,12 +1904,11 @@ bool StudioCodeEditor::moveLines(int direction)
 	return true;
 }
 
-QString StudioCodeEditor::indentUnit() const
+namespace {
+
+// The unit the file's own indentation shows.
+QString detectIndentUnit(const QTextDocument* text)
 {
-	const QTextDocument* text = document();
-	if (m_indentDocument == text && m_indentRevision == text->revision()) {
-		return m_indentUnit;
-	}
 	// Tabs or spaces by how most indented lines begin; with spaces, the step
 	// most often seen between the indentation of neighbouring lines, so a
 	// doc comment's " *" or a continuation line does not decide it.
@@ -1642,10 +1953,36 @@ QString StudioCodeEditor::indentUnit() const
 		}
 		unit = QString(best > 0 ? best : std::clamp(narrowest, 2, 8), QLatin1Char(' '));
 	}
-	m_indentUnit = unit;
-	m_indentDocument = text;
-	m_indentRevision = text->revision();
 	return unit;
+}
+
+} // namespace
+
+QString StudioCodeEditor::indentUnit() const
+{
+	const QTextDocument* text = document();
+	if (m_indentDocument != text || m_indentRevision != text->revision()) {
+		m_indentUnit = detectIndentUnit(text);
+		m_indentDocument = text;
+		m_indentRevision = text->revision();
+	}
+	// The file's .editorconfig decides where it says: indent_style first,
+	// then indent_size for how many spaces a step is.
+	const CodeDocumentFile* file = documentFileOf(text, false);
+	if (!file) {
+		return m_indentUnit;
+	}
+	const EditorConfigSettings& settings = file->settings;
+	const bool tabs = settings.indentWithTabs.value_or(m_indentUnit == QStringLiteral("\t"));
+	if (tabs) {
+		return QStringLiteral("\t");
+	}
+	if (settings.indentSize > 0) {
+		return QString(settings.indentSize, QLatin1Char(' '));
+	}
+	// indent_style = space with no size: the file's own step of spaces, or a
+	// tab's width where it has none.
+	return m_indentUnit != QStringLiteral("\t") ? m_indentUnit : QString(tabWidth(), QLatin1Char(' '));
 }
 
 bool StudioCodeEditor::deleteLines()
@@ -2158,10 +2495,11 @@ void StudioCodeEditor::insertIndent()
 		// Spaces up to the next multiple of the unit, counting a tab before
 		// the caret as reaching the next tab stop.
 		const int width = static_cast<int>(unit.size());
+		const int tab = tabWidth();
 		const QString before = cursor.block().text().left(cursor.positionInBlock());
 		int column = 0;
 		for (const QChar ch : before) {
-			column = ch == QLatin1Char('\t') ? (column / 4 + 1) * 4 : column + 1;
+			column = ch == QLatin1Char('\t') ? (column / tab + 1) * tab : column + 1;
 		}
 		cursor.insertText(QString(width - column % width, QLatin1Char(' ')));
 	}
@@ -2181,10 +2519,10 @@ bool StudioCodeEditor::backspaceIndent()
 	if (std::any_of(before.cbegin(), before.cend(), [](QChar ch) { return ch != QLatin1Char(' '); })) {
 		return false;
 	}
-	// In leading spaces, back to the previous multiple of the unit (four
-	// spaces, a tab's width, where the unit is a tab).
+	// In leading spaces, back to the previous multiple of the unit (a tab's
+	// width, where the unit is a tab).
 	const QString unit = indentUnit();
-	const int width = unit == QStringLiteral("\t") ? 4 : static_cast<int>(unit.size());
+	const int width = unit == QStringLiteral("\t") ? tabWidth() : static_cast<int>(unit.size());
 	const int remove = column % width == 0 ? width : column % width;
 	if (remove <= 1) {
 		return false;
@@ -2926,6 +3264,7 @@ void StudioCodeEditor::clearExtraCarets()
 {
 	m_columnAnchorLine = -1;
 	m_columnRevision = -1;
+	m_caretRun = CaretRun::None;
 	if (m_extraCarets.isEmpty()) {
 		return;
 	}
@@ -2936,6 +3275,9 @@ void StudioCodeEditor::clearExtraCarets()
 
 void StudioCodeEditor::setCarets(QVector<QTextCursor> list)
 {
+	// Carets put anywhere end a run of typing; an edit at them starts the
+	// next one (editAtCarets).
+	m_caretRun = CaretRun::None;
 	// One caret per place: carets that edits ran together, or whose
 	// selections overlap, become one, so nothing is typed or pasted twice.
 	QVector<QTextCursor> valid;
@@ -2990,9 +3332,10 @@ void StudioCodeEditor::setCarets(QVector<QTextCursor> list)
 int StudioCodeEditor::visualColumn(const QTextCursor& cursor) const
 {
 	const QString before = cursor.block().text().left(cursor.positionInBlock());
+	const int tab = tabWidth();
 	int column = 0;
 	for (const QChar ch : before) {
-		column = ch == QLatin1Char('\t') ? (column / 4 + 1) * 4 : column + 1;
+		column = ch == QLatin1Char('\t') ? (column / tab + 1) * tab : column + 1;
 	}
 	return column;
 }
@@ -3000,10 +3343,11 @@ int StudioCodeEditor::visualColumn(const QTextCursor& cursor) const
 int StudioCodeEditor::positionAtColumn(const QTextBlock& block, int column) const
 {
 	const QString text = block.text();
+	const int tab = tabWidth();
 	int at = 0;
 	int index = 0;
 	while (index < text.size()) {
-		const int next = text.at(index) == QLatin1Char('\t') ? (at / 4 + 1) * 4 : at + 1;
+		const int next = text.at(index) == QLatin1Char('\t') ? (at / tab + 1) * tab : at + 1;
 		if (next > column) {
 			break;
 		}
@@ -3136,11 +3480,33 @@ int StudioCodeEditor::selectAllOccurrences()
 	return caretCount();
 }
 
-void StudioCodeEditor::editAtCarets(const std::function<void(QTextCursor&)>& edit)
+bool StudioCodeEditor::caretRunContinues(CaretRun run) const
+{
+	// The same kind of edit, at the carets the last one left, with nothing
+	// done to the document since (an undo, another edit, a save) and no caret
+	// moved: as QTextDocument merges typing at one caret.
+	const QTextDocument* text = document();
+	if (run == CaretRun::None || run != m_caretRun || m_caretRunDocument != text || !text->isModified()
+		|| text->availableUndoSteps() != m_caretRunUndoSteps || text->characterCount() != m_caretRunCharacters) {
+		return false;
+	}
+	QVector<int> positions;
+	for (const QTextCursor& caret : carets()) {
+		if (caret.hasSelection()) {
+			return false;
+		}
+		positions << caret.position();
+	}
+	std::sort(positions.begin(), positions.end());
+	return positions == m_caretRunPositions;
+}
+
+void StudioCodeEditor::editAtCarets(const std::function<void(QTextCursor&)>& edit, CaretRun run, bool joinsRun)
 {
 	finishSnippet();
 	dismissCompletions();
 	forgetAutoClosers();
+	const bool join = joinsRun && caretRunContinues(run);
 	const QScopedValueRollback<bool> moving(m_movingCarets, true);
 	QVector<QTextCursor> all = carets();
 	// From the last back, so each edit leaves the places before it alone; the
@@ -3151,12 +3517,34 @@ void StudioCodeEditor::editAtCarets(const std::function<void(QTextCursor&)>& edi
 		return all.at(left).selectionStart() > all.at(right).selectionStart();
 	});
 	QTextCursor group(document());
-	group.beginEditBlock();
+	if (join) {
+		group.joinPreviousEditBlock();
+	} else {
+		group.beginEditBlock();
+	}
 	for (const int index : std::as_const(order)) {
 		edit(all[index]);
 	}
 	group.endEditBlock();
 	setCarets(all);
+	// The run this edit leaves for the next key to join, while every caret
+	// stands without a selection.
+	if (run == CaretRun::None || m_extraCarets.isEmpty()) {
+		return;
+	}
+	QVector<int> positions;
+	for (const QTextCursor& caret : carets()) {
+		if (caret.hasSelection()) {
+			return;
+		}
+		positions << caret.position();
+	}
+	std::sort(positions.begin(), positions.end());
+	m_caretRun = run;
+	m_caretRunPositions = positions;
+	m_caretRunDocument = document();
+	m_caretRunUndoSteps = document()->availableUndoSteps();
+	m_caretRunCharacters = document()->characterCount();
 }
 
 bool StudioCodeEditor::multiCaretKey(QKeyEvent* event)
@@ -3221,6 +3609,8 @@ bool StudioCodeEditor::multiCaretKey(QKeyEvent* event)
 		clearExtraCarets();
 		return false;
 	}
+	// A run of Backspace, of Delete, or of typing is one undo step, as at one
+	// caret; Enter and Tab start a run of typing of their own.
 	if (key == Qt::Key_Backspace && (modifiers == Qt::NoModifier || modifiers == Qt::ShiftModifier)) {
 		editAtCarets([](QTextCursor& caret) {
 			if (caret.hasSelection()) {
@@ -3228,7 +3618,7 @@ bool StudioCodeEditor::multiCaretKey(QKeyEvent* event)
 			} else {
 				caret.deletePreviousChar();
 			}
-		});
+		}, CaretRun::Backspace, true);
 		return true;
 	}
 	if (key == Qt::Key_Delete && modifiers == Qt::NoModifier) {
@@ -3238,14 +3628,14 @@ bool StudioCodeEditor::multiCaretKey(QKeyEvent* event)
 			} else {
 				caret.deleteChar();
 			}
-		});
+		}, CaretRun::Delete, true);
 		return true;
 	}
 	if ((key == Qt::Key_Return || key == Qt::Key_Enter) && (modifiers == Qt::NoModifier || modifiers == Qt::ShiftModifier)) {
 		editAtCarets([](QTextCursor& caret) {
 			const QString line = caret.block().text();
 			caret.insertText(QLatin1Char('\n') + line.left(std::min(leadingWhitespace(line), caret.positionInBlock())));
-		});
+		}, CaretRun::Typing, false);
 		return true;
 	}
 	if (key == Qt::Key_Tab && modifiers == Qt::NoModifier) {
@@ -3254,7 +3644,7 @@ bool StudioCodeEditor::multiCaretKey(QKeyEvent* event)
 		if (std::none_of(all.cbegin(), all.cend(), [](const QTextCursor& caret) { return caret.hasSelection(); })) {
 			editAtCarets([&unit](QTextCursor& caret) {
 				caret.insertText(unit);
-			});
+			}, CaretRun::Typing, false);
 			return true;
 		}
 		// As with one caret, Tab over selected text indents its lines, each
@@ -3310,7 +3700,7 @@ bool StudioCodeEditor::multiCaretKey(QKeyEvent* event)
 				return;
 			}
 			caret.insertText(text);
-		});
+		}, CaretRun::Typing, true);
 		return true;
 	}
 	if (event->matches(QKeySequence::Paste)) {

@@ -31,6 +31,32 @@ namespace slopstudio {
 
 class CodeFoldState;
 struct CodeEditSyntax;
+struct EditorConfigSettings;
+struct TextFileDocument;
+
+// What the editors know of the file a document holds, kept with the document
+// so every editor showing it (either half of a split, a tab shown again)
+// follows: its path, for the .editorconfig settings that apply to it
+// (core/editor_config.h), and whether it is 8-bit (ISO-8859-1) text, whose
+// bytes 0x80-0xFF are Quake's gold characters. The .editorconfig files are
+// read again each time; the editors showing the document take its tab width
+// and indentation at once, and its highlighter the 8-bit flag.
+void setCodeDocumentFile(QTextDocument* document, const QString& path, bool eightBit);
+// The settings last read for the document's file; none apply to a document
+// without a file.
+[[nodiscard]] EditorConfigSettings codeDocumentEditorConfig(const QTextDocument* document);
+// Whether the document holds 8-bit text, as setCodeDocumentFile last said.
+[[nodiscard]] bool codeDocumentIsEightBit(const QTextDocument* document);
+// A line for the file's status tooltip naming the .editorconfig files that
+// apply and what they set; empty when none applies.
+[[nodiscard]] QString codeDocumentEditorConfigNote(const QTextDocument* document);
+// Just before the document is saved to `path`: the fixes its .editorconfig
+// asks for at save time (trailing spaces and tabs trimmed, the final newline
+// added or taken away) as one undoable edit, and, for a file not yet written
+// in any format (`format` with no bytes and no format chosen), its
+// end_of_line and charset. Returns whether the text changed. Saving an
+// .editorconfig makes every open document read its settings again.
+bool prepareCodeDocumentSave(QTextDocument* document, const QString& path, TextFileDocument* format = nullptr);
 
 class StudioCodeEditor final : public QPlainTextEdit {
 public:
@@ -65,11 +91,19 @@ public:
 	// Indents the selected lines by one unit, or outdents them (direction < 0)
 	// by up to one unit, as one undo step, keeping the lines selected.
 	bool indentLines(int direction);
-	// The file's indentation unit: a tab when most indented lines start with
-	// one, otherwise as many spaces as the commonest step between the
-	// indentation of neighbouring lines (2 to 8) over the first 2,000 lines;
-	// a tab when nothing is indented yet. Worked out once per revision.
+	// The file's indentation unit. Its .editorconfig decides first: a tab for
+	// indent_style = tab, indent_size spaces for space. Otherwise, a tab when
+	// most indented lines start with one, otherwise as many spaces as the
+	// commonest step between the indentation of neighbouring lines (2 to 8,
+	// or the .editorconfig's indent_size) over the first 2,000 lines; a tab
+	// when nothing is indented yet. Worked out once per revision.
 	[[nodiscard]] QString indentUnit() const;
+	// The width of a tab, in spaces: the file's .editorconfig tab_width (or
+	// indent_size), otherwise 4. Tab stops, columns and indentation use it.
+	[[nodiscard]] int tabWidth() const;
+	// Takes the document's file settings (setCodeDocumentFile) again: the tab
+	// width and indentation. Showing a document does it too.
+	void applyDocumentFile();
 	// Deletes the lines, leaving the caret at its column in the line after.
 	bool deleteLines();
 	// Opens an empty line below (direction > 0) or above the caret's line, at
@@ -108,8 +142,11 @@ public:
 	// grows a column (box) selection by a line, one caret per line, as Alt
 	// with a drag does; selectAllOccurrences puts a caret on every use of the
 	// selection, or of the word at the caret. Typing, Backspace, Delete, Tab,
-	// Enter, paste and the arrow keys then act at every caret, each edit one
-	// undo step; Escape, a click or any other key goes back to one caret.
+	// Enter, paste and the arrow keys then act at every caret. As with one
+	// caret, a run of typing (Enter and Tab start one) is one undo step, and
+	// so is a run of Backspace or of Delete, until a caret moves or another
+	// key or command comes between; every other edit is a step of its own.
+	// Escape, a click or any other key goes back to one caret.
 	[[nodiscard]] int caretCount() const;
 	// The carets, the editor's own first, as document cursors.
 	[[nodiscard]] QVector<QTextCursor> carets() const;
@@ -144,9 +181,22 @@ public:
 	// The problem the shell reports at a document position, shown as the
 	// tooltip over an underlined range; empty where there is none.
 	std::function<QString(int offset)> problemAt;
-	// The problem the last hover showed, so a language server's hover text
-	// arriving after it can follow it; empty when there was none.
+	// What the last hover showed of its own, so a language server's hover
+	// text arriving after it can follow it: the problem underlined there, and
+	// what the character under the pointer is when characterNote() names it.
+	// Empty when there was neither.
 	[[nodiscard]] QString hoverProblem() const;
+	// What the character at `position` is, for the hover: in an 8-bit
+	// document, Quake's gold and special characters ("Gold 'A' (0xC1)",
+	// "Quake character 0x85, 0x05 with the high bit set"); in any document, a
+	// control character's code. Empty for any other character.
+	[[nodiscard]] QString characterNote(int position) const;
+	// Control characters (C0 codes but tab, DEL and the C1 codes 0x80-0x9F),
+	// which fonts draw as nothing, each get a small box holding their code in
+	// hex, drawn over the place the highlighter leaves for it; gold in an
+	// 8-bit document. These are the boxes in view, in viewport coordinates,
+	// each with its character's document position.
+	[[nodiscard]] QVector<QPair<QRect, int>> controlCharacterMarks() const;
 
 	// Zoom scales the studio's monospace font for this editor alone, in the
 	// steps a browser uses (50% to 300%); the gutter and tab stops follow.
@@ -284,9 +334,13 @@ private:
 	void documentContentsChanged(int position, int removed, int added);
 	// Multiple carets: the keys they take, an edit at each of them as one
 	// undo step, and the column selection between two corners (visual
-	// columns, tabs counted to their stops).
+	// columns, tabs counted to their stops). An edit that can join a run of
+	// its kind joins the last one's undo step while the carets stand where
+	// it left them and nothing else has changed the document since.
+	enum class CaretRun { None, Typing, Backspace, Delete };
 	bool multiCaretKey(QKeyEvent* event);
-	void editAtCarets(const std::function<void(QTextCursor&)>& edit);
+	void editAtCarets(const std::function<void(QTextCursor&)>& edit, CaretRun run = CaretRun::None, bool joinsRun = false);
+	[[nodiscard]] bool caretRunContinues(CaretRun run) const;
 	void setCarets(QVector<QTextCursor> carets);
 	void setColumnSelection(int anchorLine, int anchorColumn, int line, int column);
 	[[nodiscard]] int visualColumn(const QTextCursor& cursor) const;
@@ -417,6 +471,14 @@ private:
 	// Set while the carets themselves move the editor's caret; any other move
 	// of it goes back to one caret.
 	bool m_movingCarets = false;
+	// The run the last edit at several carets left: its kind, where the
+	// carets stood (sorted positions), and the document's undo commands and
+	// length then. Any caret move, other edit or command ends it.
+	CaretRun m_caretRun = CaretRun::None;
+	QVector<int> m_caretRunPositions;
+	int m_caretRunUndoSteps = -1;
+	int m_caretRunCharacters = -1;
+	QPointer<QTextDocument> m_caretRunDocument;
 };
 
 // In-file find bar for the code editor. It opens with Ctrl+F on the Code

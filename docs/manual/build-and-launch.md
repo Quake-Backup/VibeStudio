@@ -8,8 +8,10 @@ build, fixing problems and leaks, and launching a test.
 > [!NOTE]
 > **Status: Partial.** Build pipelines for Quake, Quake III and Doom maps run SlopMap2, SlopMap3,
 > ZDBSP and ZokumBSP and report problems, leaks and outputs. QuakeC progs build with FTEQCC or GMQCC,
-> which you install yourself; SlopStudio's tests drive that loop with a stand-in compiler, not yet
-> with a real FTEQCC or GMQCC. SlopStudio does not include the
+> which you install yourself. On 2026-11-26 the FTEQCC loop was checked by hand against a real FTEQCC
+> (a Linux build run through WSL from Windows): its version, the progs file its `progs.src` names, and
+> its error and warning lines with file, line and message. A native Windows FTEQCC, GMQCC and FrikQCC
+> have only been tried with a stand-in compiler. SlopStudio does not include the
 > compiler programs yet, and only a few compiler and game combinations have been tested end to end.
 > On 2026-10-08 SlopMap2 and SlopMap3 passed SlopStudio's Quake, Quake II and Quake III prepared-build
 > tests on Windows; other platforms, games and the older stock-compiler tests are still to be repeated.
@@ -47,6 +49,13 @@ install [FTEQCC](https://fteqcc.org) (`fteqcc64` or `fteqcc`) or
 **Locate…**. FrikQCC (`frikqcc`) is listed too; it compiles only a file named `progs.src`, and
 SlopStudio never starts it just to read its version.
 
+On Windows a batch file that runs a QuakeC compiler works as the compiler: for example a `fteqcc.cmd`
+that runs a Linux FTEQCC through WSL with `wsl.exe /path/to/fteqcc %*`. Choose it with **Locate…**, or
+put it on your PATH as `fteqcc.cmd` when there is no `fteqcc.exe`. SlopStudio gives such a script up to
+10 seconds to print its version, because WSL can take several seconds to start. WSL runs the compiler in
+the same folder, but it does not translate Windows paths in arguments, so let the `progs.src` name the
+output rather than giving the pipeline an **Output** path.
+
 ## Point SlopStudio at your compilers
 
 Open the Build page (<kbd>Ctrl</kbd>+<kbd>9</kbd>) and choose the **Toolchain** tab. On macOS, press
@@ -73,7 +82,9 @@ command, and **Copy Manifest** copies the step's command manifest. All three use
 **Input** when the step can take it, else the map open in Levels (for a QuakeC step, the `progs.src`
 above the file open in Code), else the first suitable file in the project's source folders, found in the
 background without searching version-control, build or `external` folders. A profile's tooltip names the
-input it would use, and the Activity task names the one it took.
+input it would use, and the Activity task names the one it took. The compiler profile list on the Levels
+page's document bar offers only the steps that take the open map, its Doom WAD or its compiled BSP; QuakeC
+steps run from this page and from Code.
 
 ## Build a map
 
@@ -171,13 +182,39 @@ Arguments can use these variables, and a switch whose variable is empty is left 
 
 **Preview** shows each stage's command line for the Build page's input, and the stages turned off. An
 unknown variable, an unclosed quote, a compiler for another game or a name used twice is named under
-the fields and keeps **OK** unavailable. Each stage still runs a compiler profile, so its program comes
-from the Toolchain settings.
+the fields and keeps **OK** unavailable. A compiler stage's program comes from the Toolchain settings.
+
+### Run a program of your own in a pipeline
+
+A stage can run a program of your own instead of a compiler: `make` or `cmake --build` for Quake II or
+Quake III game code, a game's `game.bat` that runs q3lcc and q3asm, or ZDoom's `acc`. In **Build Pipelines…**,
+choose **Custom program (any game)** as the stage's **Compiler**, then fill in:
+
+- **Program**: a path, from the working folder or absolute, or a name found on your PATH, such as `make`.
+  **Browse…** picks a file.
+- **Working folder**: where it runs, from the project folder or absolute, such as `src`. Leave it empty
+  to run in the input's folder, or the project folder when there is no input.
+- **Arguments**: its whole command line after the program; nothing is added to it.
+- **Files it writes**: one a line, from the working folder. After the run each must exist and not be
+  empty; they are registered as build outputs, and the first is what a following stage reads as the
+  previous output. Leave it empty when the program writes nothing you want checked.
+- **Problem patterns**: optional, one regular expression a line with the named groups `file`, `line`,
+  `column`, `level` and `message`, for problem lines the usual gcc, clang and MSVC forms miss, such as
+  lcc's `g_cmds.c:88: syntax error; found ...`. A line a pattern matches is an error unless its `level`
+  starts with `warn`.
+
+The program, working folder and files take the same `${...}` variables as the arguments, and a
+variable that is empty for the run stops it before anything starts. A pipeline whose stages are all
+custom programs needs no **Input**. The program runs like a compiler stage: its output streams to the
+Activity Center, **Cancel** stops it, its problems go to **Problems** with their files found from its
+working folder, and its run is kept as a command manifest. A program that is not one of your configured
+compilers asks before its first run, as described below.
 
 ### When a build asks before running a program
 
 A project folder, or the saved runs beside a map, can come from someone else, and both can name a
-program: a project's own compiler paths, a pipeline's compiler, or the program a saved run replays.
+program: a project's own compiler paths, a pipeline's compiler or custom program, or the program a saved
+run replays.
 SlopStudio starts such a program without asking only when it is one of your configured compilers for
 that game: one set on the **Toolchain** tab or with `compiler set-path`, or one found in SlopStudio's
 compiler folders or on your PATH. Otherwise **Run Pipeline**, **Run Profile** and
@@ -249,8 +286,9 @@ installation marked **in use**, or the first one when none is. Then open the **L
    is neither kept nor used until the quote is closed.
 5. Keep **Copy build to game** ticked to copy the built map into the game first.
 6. Choose **Launch Game** (<kbd>Ctrl</kbd>+<kbd>G</kbd>).
-   SlopStudio shows the exact command line, working folder and any file copies, and starts the game
-   only when you choose **Launch**. From the Levels page, **Launch Game** shows this review over the map without
+   If a file open on the Code page has unsaved changes, SlopStudio first asks whether to save them, as a
+   build does, because the game reads its files from disk. It then shows the exact command line, working
+   folder and any file copies, and starts the game only when you choose **Launch**. From the Levels page, **Launch Game** shows this review over the map without
    switching pages.
 
 **Launch plan** shows the program, arguments and working folder, the copy into the game, and anything
@@ -359,6 +397,7 @@ details.
 | Plan a build without running it | `slopstudio --cli build plan <pipeline> --input <map>` |
 | Run a build | `slopstudio --cli build run <pipeline> --input <map> --watch` |
 | Add, change or remove a project pipeline | `slopstudio --cli build pipeline-set <id> --workspace-root <project> --name <name> --from <pipeline>`, `build pipeline-remove <id> --workspace-root <project>` |
+| Add a stage that runs your own program | `slopstudio --cli build pipeline-set <id> --workspace-root <project> --stage make=custom-program --stage-program make=make --stage-dir make=src --stage-output make=<file>` |
 | Show compiler discovery | `slopstudio --cli compiler list` |
 | Choose or forget a compiler | `slopstudio --cli compiler set-path <tool> --executable <path>`, `compiler clear-path <tool>` |
 | Run one compiler step | `slopstudio --cli compiler run <profile> --input <map>` |
@@ -389,6 +428,10 @@ profiles are `quakec-fteqcc`, `quakec-gmqcc` and `quakec-frikqcc`. `idtech4-dmap
 `--installation <id>` names (else the project's, else the one in use), with `--mod <folder>` as its
 game folder; with `--workspace-root`, the project's own
 pipelines can be named too, and `--variable NAME=VALUE` sets a variable such as `MOD` for one run.
+A custom-program stage takes `--stage-program ID=PROGRAM`, `--stage-dir ID=FOLDER`, and the repeatable
+`--stage-output ID=PATH` and `--stage-pattern ID=REGEX`; the first of these two for a stage replaces its
+list, and an empty value clears it. `build plan` and `build run` need no `--input` when every stage is a
+custom program.
 `build plan` and `build run` use your compiler paths, look for compilers on your PATH and in the
 folders given with `--compiler-search-paths`, and use the manifest of a project given with
 `--workspace-root`. When a run would start a program that needs trusting, `build run` and

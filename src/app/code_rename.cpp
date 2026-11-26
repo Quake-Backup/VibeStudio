@@ -15,6 +15,9 @@
 
 namespace slopstudio {
 
+// The best-ranked definitions' places (code_language_actions.cpp).
+QVector<CodeTextReferenceLocation> codeDefinitionLocations(const QVector<CodeSymbol>& definitions);
+
 void ApplicationShell::renameCodeSymbol()
 {
 	if (!m_codeEditor || !hasCodeDocument() || m_codeEditor->isReadOnly() || m_codeSaveRunning || m_codeProjectReplaceRunning || !m_codeSearchPanel) {
@@ -83,7 +86,7 @@ void ApplicationShell::renameCodeSymbolFromIndex()
 	const QPointer<QTextDocument> document = m_codeEditor->document(); const int revision = document->revision();
 	QInputDialog dialog(this); dialog.setObjectName(QStringLiteral("codeRenameName"));
 	dialog.setWindowTitle(tr("Rename Symbol")); dialog.setAccessibleName(tr("New symbol name"));
-	dialog.setLabelText(tr("New name for %1. Without a language server every whole-word use in the language's project files is replaced; review the preview before applying:").arg(word));
+	dialog.setLabelText(tr("New name for %1. Without a language server every whole-word use in code in the language's project files is replaced (uses in comments and strings only when you include them); review the preview before applying:").arg(word));
 	dialog.setInputMode(QInputDialog::TextInput); dialog.setTextValue(word); dialog.setOkButtonText(tr("Preview Rename"));
 	if (auto* label = dialog.findChild<QLabel*>()) { label->setTextFormat(Qt::PlainText); label->setWordWrap(true); }
 	if (auto* field = dialog.findChild<QLineEdit*>()) { field->setMaxLength(1024); field->setAccessibleName(tr("New symbol name")); }
@@ -103,8 +106,14 @@ void ApplicationShell::renameCodeSymbolFromIndex()
 	request.replace = true; request.dryRun = true; request.wholeWords = true; request.caseSensitive = true;
 	request.extensions = codeLanguageFamilySuffixes();
 	if (m_codeOutputTabs) { m_codeOutputTabs->setCurrentWidget(m_codeSearchPanel); }
-	m_codeSearchPanel->startSearch(request);
-	statusBar()->showMessage(tr("Preview of renaming %1 to %2 under Search Results: no language server shares this file, so whole-word text matches are listed, comments and strings included. Review them, then Apply.").arg(word, name), 15000);
+	// Uses in comments and strings stay as they are unless Include comments
+	// and strings is turned on under Search Results; the definition is first.
+	CodeTextReferenceRequest rename;
+	rename.search = request;
+	rename.includeCommentsAndStrings = false;
+	rename.definitions = codeDefinitionLocations(codeDefinitionsOf(word));
+	m_codeSearchPanel->startCodeReferences(rename);
+	statusBar()->showMessage(tr("Preview of renaming %1 to %2 under Search Results: no language server shares this file, so whole-word uses in code are listed; uses in comments and strings are left out unless you include them. Review them, then Apply.").arg(word, name), 15000);
 }
 
 } // namespace slopstudio

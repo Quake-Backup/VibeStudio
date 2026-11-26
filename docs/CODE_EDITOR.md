@@ -54,13 +54,48 @@ the file's own encoding, never by detection, so new 8-bit bytes that happen to
 be valid UTF-8 (gold "C" then gold ")" is UTF-8 for "é") stay 8-bit.
 
 **Reopen with Encoding** (File menu or palette, `code.reopenWithEncoding`)
-reads the file again as UTF-8 or as 8-bit text. Use it for an 8-bit file whose
-bytes all happen to be valid UTF-8, which detection opens as UTF-8. A tab with
-unsaved edits asks before discarding them, and an encoding the file is not
-valid in is refused, leaving the tab as it was. **Toggle Gold Text**
+reads the file again as UTF-8, as 8-bit ISO-8859-1 text or as **DOS
+(CP437)**. Use the 8-bit choice for an 8-bit file whose bytes all happen to be
+valid UTF-8, which detection opens as UTF-8. A tab with unsaved edits asks
+before discarding them, and an encoding the file is not valid in is refused,
+leaving the tab as it was.
+
+CP437 is the IBM PC / MS-DOS code page of Doom-era text: DEHACKED patches,
+readmes and DOS configs with box drawing, accented letters, Greek and maths
+signs. It is a second 8-bit mode with its own lossless 256-entry table both
+ways, taken from the Unicode Consortium's
+[CP437 mapping](https://www.unicode.org/Public/MAPPINGS/VENDORS/MICSFT/PC/CP437.TXT)
+(`TextEncoding::Cp437` in `core/text_document`): bytes 0x00-0x7F are ASCII,
+controls included, and 0x80-0xFF are 128 distinct characters such as `╔`
+(0xC9), `═` (0xCD), `é` (0x82) and a no-break space (0xFF). Every byte sequence
+is valid CP437, so detection never picks it; it is only ever chosen, here or
+with `--encoding cp437` on the command line. As in ISO-8859-1, bytes 0x01-0x1F
+are kept, a DOS end-of-file byte is kept, there is no BOM, and Save refuses a
+character outside the table with its line and column ("... cannot be stored in
+this DOS (CP437) file"); **Save File As** then offers UTF-8, saying that box
+drawing and accented letters become several bytes each. The chosen encoding is
+kept by Save and Save As, by reloads after changes on disk, by text recovery
+(`"encoding": "CP437"`), and by the session: each reopened tab is read again
+in the encoding recorded for it (`StudioSession::CodeView::encoding`, empty
+when the encoding was detected). **Reopen Closed File** does not keep it yet. **Toggle Gold Text**
 (`code.toggleGoldText`) flips the selected characters between Quake's white and
 gold console text (XOR 0x80) as one undoable edit, in 8-bit tabs only; line
 breaks and the 0x80-0x9F glyphs are left alone.
+
+In an 8-bit (ISO-8859-1) tab, bytes 0x80-0xFF are Quake's gold characters and
+show in the theme's gold over a gold tint, bold in the high-visibility themes,
+whatever comment or string they sit in (`StudioSyntaxHighlighter::setEightBitText`,
+which the tab sets as it is shown). The gold meets 4.5:1 against its tint and
+the editor's background, and 7:1 in the high-visibility themes. Control
+characters (the C0 codes other than tab, DEL and the C1 codes 0x80-0x9F),
+which fonts draw as nothing, are given twice a character's width and no ink,
+and the editor draws a small box holding the code in hex there (gold in an
+8-bit tab), so none is ever invisible; the text is untouched. Hovering a
+character says what it is: "Gold 'A' (0xC1)", "Gold space (0xA0)", "Quake
+character 0x85, 0x05 with the high bit set", "Quake gold bracket '[' (0x10)",
+"Quake gold digit 0 (0x12)", or, outside 8-bit text, "Control character
+U+0085"; a language server's hover follows it. In a UTF-8 or CP437 tab, U+00C1
+is a letter like any other.
 
 A trailing DOS end-of-file byte (0x1A) is kept out of the editor text and
 written back on save; the readout says "DOS end-of-file marker".
@@ -83,6 +118,40 @@ makes the next save write every line break as LF or CRLF, including lines
 added later. It is one undoable change: the tab becomes modified, the readout
 shows the new ending, and Undo puts the old separators back (after a save in
 between, it converts back to the old prevailing ending).
+
+## EditorConfig
+
+A file's `.editorconfig` settings apply as the
+[EditorConfig specification](https://spec.editorconfig.org/) describes
+(`core/editor_config`). The files are read from the file's folder up to one
+with `root = true` in its preamble, or to the top of the drive. Sections match
+by glob: `*` within a folder name, `**` across folders, `?`, `[abc]`,
+`[!abc]`, `[a-c]`, `{a,b}` (nested too), `{1..3}`, and a backslash for a
+literal character; a glob with a `/` is a path from its own file's folder, and
+on Windows file names match in any case. Later sections and nearer files win,
+and `unset` takes a property back out. Each tab reads its settings again when
+it is shown and on every save, and saving an `.editorconfig` makes every open
+file read its settings again. The status readout's tooltip names the files
+that apply, what they set, and any value the studio cannot use.
+
+- `indent_style` and `indent_size` set the indentation that Tab, Enter and the
+  line commands use, ahead of the indentation detected from the file;
+  `tab_width` (or `indent_size` alone) sets the tab stops, the caret
+  readout's columns and column selections (4 otherwise).
+- `trim_trailing_whitespace = true` takes spaces and tabs off the ends of
+  lines, and `insert_final_newline` adds a final line break (`true`; never to
+  an empty file) or takes every trailing one away (`false`). Both happen on
+  Save and Save As, before the text is encoded, as one undo step; package
+  entries staged with Save are left as they are.
+- `end_of_line` (`lf`, `crlf`, `cr`) and `charset` (`utf-8`, `utf-8-bom`,
+  `latin1`, `utf-16le`, `utf-16be`) set the format of a file not yet written
+  in any: a draft's first Save As, and the first save of an empty file such as
+  one **New File Here…** made. A file with content keeps its own format
+  (**Convert Line Endings** and **Reopen with Encoding** change it), a format
+  chosen for a draft wins, and `latin1` is used only when the text fits in it.
+  An 8-bit file saved this way shows its gold text at once.
+- Other properties, such as `max_line_length`, are listed by
+  `code editorconfig` but not used.
 
 ## Save Conflicts And Other Workspaces
 
@@ -161,6 +230,68 @@ are written a moment after a tab change or close and when the studio closes.
 Restoring adds the tabs without bringing each forward, applies their views, and
 shows the one that was in front once, so start-up analyses one file rather
 than every one.
+
+## Split View
+
+**Split Editor Right** (Ctrl+\\ on Code) shows the page as two editor groups
+side by side (`app/code_split_actions.cpp`). `m_codeTabs` stays the list of open
+documents, one per file whatever shows it; each group has its own tab bar,
+`StudioCodeEditor`, find bar and list of tabs naming those documents in bar
+order. A file open in both groups is one `QTextDocument` with two views, as Qt
+supports, so text, undo history, the modified state, recovery, language-server
+synchronization and saving are shared, and each view has its own caret,
+selection and scroll.
+
+The active group is the one last focused or clicked (a click on its tabs or
+text, `QApplication::focusChanged`, **Focus Other Group** on F6), and the one a
+right-click or a tab chosen in it makes active. While a group is active,
+`m_codeEditor`, `m_codeTabBar`, `m_codeFindBar` and `m_codeTab` are its editor,
+tabs, find bar and file in front, and the `CodeTab` views (anchor, position,
+scroll) are its views, so every other part of the page (readouts, Problems,
+outline, breadcrumb, find, completion, parameter hints, Quick Info, Go to
+Definition, navigation history, Save, Save All, recovery) acts on it unchanged.
+Switching stores the leaving group's views with its tabs as `QTextCursor`s,
+which the document moves with edits made in the other group, and loads the
+arriving group's. Focus held in the other group moves with the switch, so keys
+go to the active editor. The callbacks the page gives the first editor are
+wrapped for both: a click (Ctrl+click for a definition) makes a view active
+first, and a hover over a view that is not active asks for nothing. A file
+opened, or brought forward with `activateCodeTab()`, shows in the active group,
+gaining a tab there when only the other group had one; questions about unsaved
+files bring a file forward where it is already shown (`revealCodeTab()`).
+
+Closing a tab closes that view (`closeCodeGroupTab()`); only a file's last view
+asks about unsaved edits and closes the document (`closeCodeTab()`, which also
+serves Close All, Close Saved, quitting and a deleted file). Close Others and
+Close to the Right work in the active group's tabs and ask once about the files
+no other group shows. A group left without tabs closes; the first group never
+goes, so when it empties the second group's tabs move into it, and **Join
+Groups** does the same on request. **Move to Other Group** (Ctrl+Alt+Right or
+Left) takes the tab and its view across, opening the second group when there is
+none.
+
+A reload from disk, Revert, Reopen with Encoding and a package copy's revert
+replace a document's text, which collapses every cursor in it: the other
+group's view is read as numbers first and put back afterwards
+(`keepOtherCodeGroupView()`). A highlighter tracks one editor for its
+visible-first slices and defers work while that editor shows another file, so
+when an editor lets go of a document the highlighter follows the other view of
+it (`followCodeHighlighter()`). Folds are marks on the document's blocks and
+show in both views. Zoom is one level for both groups, and word wrap,
+whitespace marks, sticky headers and bracket closing are applied to both,
+because two views of a document share its layout and font; with word wrap on,
+Qt wraps a document shown at two widths to the wider view.
+
+The tab bars sit in a row over the groups (`CodeTabRow`), each placed over its
+group's pane from the pane's geometry, so they stay above their editors however
+the splitter divides the width, in a right-to-left layout (the splitter mirrors
+the panes; each editor stays left to right) and at any text scale. The active
+group carries a line in the theme's selection colour over its tabs and says so
+in its tab bar's accessible description; the divider has an accessible name.
+The session records each group's tabs as `CodeView`s with a `group` (0 or 1),
+the second group's file in front (`currentSecondCodeFile`) and the active
+group; `codeFiles` lists every file once, the first group's first, so a build
+without split view reopens them all in one group.
 
 Outside changes are read once per watcher poll, and a question open from one
 poll (a map or package reload) holds back the next rather than stacking
@@ -432,13 +563,32 @@ do not become project source paths. With no project, the root is the file's own
 folder and only its files are read (`CodeWorkspaceIndexRequest::maxDepth` 0); the
 Index status says so. A cancelled refresh keeps the previous index for the root.
 
+A refresh is incremental. Each scan returns its per-file results
+(`CodeWorkspaceIndex::cache`: path, size, modification time, symbols and
+diagnostics of every saved file it read), and the next scan of the same root
+passes them back as `CodeWorkspaceIndexRequest::previous`. The directory walk
+stats every candidate from the listing it already has; a file whose size and
+modification time match its entry is taken from it unread and unscanned, a
+changed or new file is read, and a deleted one drops out because the walk no
+longer finds it. Open tabs' snapshots still take precedence and are never cached.
+Results are reused only for the same root read the same way (extensions, symbol
+query, file and symbol limits: the cache's `settingsKey`), and reused bytes count
+against the 64 MiB input bound like read ones, so an incremental scan indexes
+exactly what a full one would. A file modified within two seconds of the scan
+that read it is not kept for reuse, so an edit in the same clock tick (or on a
+FAT drive's two-second clock) is always read; neither is a file whose symbols
+were cut short. `bytesReadFromDisk` and `filesReused` report what a scan read,
+and the Index status says how many files were unchanged and not read again.
+`code index` on the command line has no previous scan and always reads
+everything; its output and exit codes are unchanged.
+
 The outline and the completion word list are cached the same way: the outline is
 rebuilt only when the open file's symbols differ (keeping its scroll), and the
 file's own completion words are collected once per edit, skipping comments by the
 language's tokens (and double-quoted strings in C-like languages). Config's cvar
 prefixes (`cg_`, `r_`) are not offered as names. The Index panel keeps its
-current row across refreshes and lists only project facts: symbols, files,
-warnings and diagnostics.
+current row across refreshes and lists only project facts: symbols, build entry
+points, files, warnings and diagnostics.
 
 **Go to Definition** waits for a needed index only when there is none yet for the
 root, without blocking editing. It resumes navigation only while the same document
@@ -455,7 +605,17 @@ and builtin number; parameter hints find the innermost open call before the care
 **Rename Symbol** prepares a whole-word, case-sensitive replace preview in the
 language family's files under Search Results, and **Find All References** runs the
 same whole-word search (case-insensitive for configs, shaders, entity and map
-files). These built-in answers are textual. A tool explicitly connected in the **Language Server** output panel
+files). Both run `prepareCodeTextReferences` (`core/language_references.h`): each
+hit's file is read again as searched (the open snapshot, or the saved file checked
+against the search's hash) and tokenized as its language by `codeTextRegions`
+(`core/advanced_studio.h`, over the shared script tokenizer), so each row says
+**code**, **comment** or **string**, and the hit at the best-ranked definition is
+listed first as **definition**. A reference list keeps every hit; a rename leaves
+comment and string hits out, and prepares each file's change again from its code
+hits alone, until **Include comments and strings** (shown under Search Results
+for a rename only) is turned on, which prepares the preview again. A file that
+changed between the search and the tagging makes the result partial, so it cannot
+be applied. A tool explicitly connected in the **Language Server** output panel
 takes precedence for matching documents that support semantic definitions or
 completion. Ctrl+Space and server trigger characters request suggestions;
 selecting one applies its replacement and related edits to the unsaved document
@@ -533,8 +693,12 @@ the open file's own folder (`maxDepth` 0), not the folders below it.
 
 The index also lists the files that build the project's code, as found:
 `progs.src` (and `csprogs.src`, `menu.src`), `Makefile`, `CMakeLists.txt`,
-`meson.build`, ACS scripts and `.q3asm` lists. They are listed only; the Build
-page does not yet run them.
+`meson.build`, ACS scripts and `.q3asm` lists. The **Index** tab shows them under
+**Build entry points**, filtered with the rest. Activating a QuakeC progs list
+opens it and runs the `code.build` command (looked up by id, so Code > Build owns
+the build), which builds the `progs.src` the open file is; any other entry point
+opens. Entry points come from file names in the walk, so they need no read and no
+cache.
 
 Default bounds are 4,096 candidate files, 100,000 visited entries, 4 MiB per saved
 file, 64 MiB of total source input, 20,000 symbols, and 10,000 diagnostics. Editor
@@ -613,7 +777,8 @@ recovery status changed.
 Copies use schema version 2: the payload is stored as UTF-8, with the source's
 `encoding`, BOM and end-of-file marker recorded beside it, so an 8-bit document
 holding a character it cannot store is still kept (8-bit text with Quake's low
-glyphs keeps an 8-bit payload, recorded as `payloadEncoding`). Version 1 copies,
+glyphs or DOS control codes keeps a payload in the source's own ISO-8859-1 or
+CP437 encoding, recorded as `payloadEncoding`). Version 1 copies,
 whose payload is in the source's encoding, are still read.
 
 Edits since the last completed checkpoint can still be lost. Recovery does not
@@ -630,14 +795,16 @@ slopstudio --cli code text-info ./scripts/game.qc --json
 slopstudio --cli code text-save ./scripts/game.qc --input ./edited.qc --dry-run --json
 slopstudio --cli code text-save ./scripts/game.qc --input ./edited.qc --expected-sha256 <sha256-from-text-info> --write --json
 slopstudio --cli code text-info ./progs/client.qc --encoding latin-1 --json
+slopstudio --cli code text-info ./doom/patch.deh --encoding cp437 --json
 ```
 
 The input file supplies edited text. It is read in the target's encoding
-(`--input-encoding source`, the default), so a byte-edited copy of an 8-bit
-file is never re-read as different characters; `--input-encoding auto`
-detects it instead, and `utf-8` or `latin-1` forces one. A UTF-16 target's
-input is recognised by its BOM. `--encoding auto|utf-8|latin-1` chooses how
-the target itself is read, on `text-info`, `text-save` and `text-save-as`. The
+(`--input-encoding source`, the default), so a byte-edited copy of an 8-bit or
+CP437 file is never re-read as different characters; `--input-encoding auto`
+detects it instead, and `utf-8`, `latin-1` or `cp437` forces one. A UTF-16
+target's input is recognised by its BOM. `--encoding auto|utf-8|latin-1|cp437`
+chooses how the target itself is read, on `text-info`, `text-save` and
+`text-save-as`; a DOS file is read as CP437 only when you name it. The
 target supplies output encoding and existing line endings. A character the
 encoding cannot store fails with its line and column in `save.error` and
 returns 4. Save defaults to a preview;
@@ -660,9 +827,9 @@ slopstudio --cli code text-save-as ./progs/client.qc --output ./progs/client-utf
 `text-create` creates an empty UTF-8 file unless `--input` supplies initial text
 and format. `text-save-as` uses the source format with optional edited `--input`.
 `text-recover` exports a verified checkpoint to explicit `--output` in its
-recorded encoding. `--output-encoding utf-8|latin-1` on `text-save-as` and
+recorded encoding. `--output-encoding utf-8|latin-1|cp437` on `text-save-as` and
 `text-recover` writes the copy in another encoding, keeping its line endings
-(for example an 8-bit file as UTF-8). All default to preview and retain the
+(for example an 8-bit or DOS file as UTF-8, or a UTF-8 file back as CP437). All default to preview and retain the
 source. Their `textDocument` JSON contains `path`, `destinationExists`,
 `destinationSha256`, `format`, `encoding` and `save`. A new destination
 needs `--write`; replacing an existing destination also requires its
@@ -671,14 +838,29 @@ needs `--write`; replacing an existing destination also requires its
 records or a limited scan return 4. Without `--directory` it uses the selected
 settings profile's recovery folder.
 
+`code editorconfig <file>` prints the `.editorconfig` properties that apply to
+a file, which need not exist yet (its folder must), each with the file, line
+and section that set it, what they mean, and the `.editorconfig` files read on
+the way up, the root one marked. JSON reports `editorconfig.path`, `applies`,
+`files` (`path`, `root`, `error`), `sources`, `properties` (`name`, `value`,
+`file`, `line`, `section`), `resolved` (`indentStyle`, `indentSize`,
+`tabWidth`, `endOfLine`, `charset`, `trimTrailingWhitespace`,
+`insertFinalNewline`, null where unset) and `warnings`. Exit 0 means resolved,
+whether or not anything applies; 1 a missing folder; 2 no file named, or a
+folder:
+
+```sh
+slopstudio --cli code editorconfig ./progs/client.qc --json
+```
+
 An original remains untouched unless it is explicitly chosen as the destination
 and its replacement is approved. These checks protect against ordinary concurrent
 edits; they do not provide a filesystem transaction against hostile path swaps.
 
 JSON uses the normal result envelope with a `textDocument` object. It contains
-`path`, `encoding` (`UTF-8`, `UTF-16 LE`, `UTF-16 BE` or `ISO-8859-1`),
+`path`, `encoding` (`UTF-8`, `UTF-16 LE`, `UTF-16 BE`, `ISO-8859-1` or `CP437`),
 `encodingSource` (`detected`, or `forced` by `--encoding`), `highBytes` (the
-bytes 0x80-0xFF of an 8-bit file), `endOfFileMarker`, `byteOrderMark`,
+bytes 0x80-0xFF of an 8-bit or CP437 file), `endOfFileMarker`, `byteOrderMark`,
 `sha256`, `byteCount`, `editable`, `truncated`, `preferredLineEnding`,
 `lineEndings` counts, `finalNewline`, and `error`. A QuakeC file with gold text
 reports `"encoding": "ISO-8859-1"`, `"editable": true` and exits 0. Format
@@ -692,12 +874,18 @@ failures 4.
 
 `text-document-smoke` verifies exact round trips, Unicode, mixed separators,
 the 8-bit mode (every byte value, gold text, the UTF-8 coincidence, refusal of
-characters above U+00FF with their line and column), the end-of-file marker,
-line-ending and encoding conversion, input/output bounds, conflict hashes, and
-CLI behavior including `--encoding`, `--input-encoding` and `--output-encoding`.
+characters above U+00FF with their line and column), CP437 (bytes 0x01-0xFF
+round trip, the 128 distinct high characters, box drawing, never detected,
+refusal of characters outside the table, conversion to and from UTF-8), the
+end-of-file marker, line-ending and encoding conversion, input/output bounds,
+conflict hashes, and CLI behavior including `--encoding`, `--input-encoding`
+and `--output-encoding` with `cp437`.
 `text-document-ui-smoke` uses direct offscreen widget calls to verify tab
 metadata, editing, undo/save, conflict cancellation/overwrite, 8-bit editing,
-and read-only previews, plus shared-map reload and unsaved Levels protection. It renders the
+and read-only previews, plus shared-map reload and unsaved Levels protection,
+and the CP437 round: **Reopen with Encoding** offering DOS (CP437), a
+byte-exact save, the refusal with its line and column, the Save As offer, and
+a new studio reopening the session's tab as CP437. It renders the
 readout and conflict dialog at 100% and 200% scale, high contrast, RTL, and
 expanded translations. No OS input injection is used; real keyboard and
 screen-reader use still requires manual acceptance testing.
@@ -714,16 +902,23 @@ carets written after a tab change but not on caret moves, then restored by a
 new studio. `package-copy-ui-smoke` checks that package scripts, `progs.src`
 and a WAD's `DECORATE` lump open editable and that Save stages them into the
 package. `text-recovery-smoke` checks format-preserving
-restoration, schema 2 and schema 1 records, 8-bit drafts, corruption
-rejection, limits, CLI export, queued revisions and retirement of writes
-already in flight.
+restoration, schema 2 and schema 1 records, 8-bit and CP437 drafts (a CP437
+payload for DOS control codes), corruption rejection, limits, CLI export
+(CP437 in its recorded encoding, and a refused `--output-encoding cp437`),
+queued revisions and retirement of writes already in flight.
 
 `code-index-smoke` verifies traversal pruning, Unicode, live-buffer precedence,
 deleted open sources, partial-result bounds, cancellation, worker replacement,
-and CLI exit/JSON contracts. Link fixtures run when the host permits symlink
-creation. `code-index-ui-smoke` checks deferred navigation, caret guards, inactive
-tab edits, cancellation, explicit refresh, filtering, project switching and
-offscreen scaled/RTL rendering through the real shell.
+incremental refresh (an unchanged tree read again reads 0 bytes from disk and
+gives the same symbols; a changed or touched file is read again, a deleted one
+drops out, a file changed just now is not kept, a buffer still wins, and results
+read with another query are not reused) and CLI exit/JSON contracts. Link
+fixtures run when the host permits symlink creation. `code-index-ui-smoke`
+checks deferred navigation, caret guards, inactive tab edits, cancellation,
+explicit refresh, a second refresh reusing unchanged files, the build entry
+point rows (a progs.src row opens it and runs `code.build`, a CMakeLists.txt row
+opens it), filtering, project switching and offscreen scaled/RTL rendering
+through the real shell.
 
 `code-files-smoke` covers filename classification, metadata queries, subtree
 pruning, traversal bounds, worker cancellation/replacement, and CLI reporting.

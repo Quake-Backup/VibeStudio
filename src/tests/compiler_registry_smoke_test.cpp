@@ -6,8 +6,12 @@
 #include <QFileInfo>
 #include <QTemporaryDir>
 
+#include <QStandardPaths>
+
+#include <chrono>
 #include <cstdlib>
 #include <iostream>
+#include <thread>
 
 namespace {
 
@@ -73,6 +77,15 @@ int main(int argc, char** argv)
 		// working folder; this stand-in does, so a probe run in the caller's folder shows.
 		if (QFileInfo::exists(QStringLiteral("progs.src"))) {
 			touchFile(QStringLiteral("progs.dat"));
+		}
+		if (qEnvironmentVariableIsSet("SLOPSTUDIO_FAKE_QCC_DELAY_MS")) {
+			// A wrapper that starts a virtual machine first (WSL) answers late.
+			std::this_thread::sleep_for(std::chrono::milliseconds(qEnvironmentVariableIntValue("SLOPSTUDIO_FAKE_QCC_DELAY_MS")));
+		}
+		if (qEnvironmentVariable("SLOPSTUDIO_FAKE_QCC_BANNER") == QLatin1String("real")) {
+			// What a real FTEQCC answered (a Linux build of 2026-10-05 run through WSL, 2026-11-26).
+			std::cout << "FTEQCC: Oct  5 2026\n";
+			return EXIT_SUCCESS;
 		}
 		if (qEnvironmentVariableIsSet("SLOPSTUDIO_FAKE_QCC_BANNER")) {
 			// FTEQCC's --version (engine/qclib/qccmain.c, QCC_VersionString): no dotted number.
@@ -337,6 +350,55 @@ int main(int argc, char** argv)
 	if (fteqccProbe->versionProbeOutcome != slopstudio::CompilerVersionProbeOutcome::Probed || !fteqccProbe->versionText.startsWith(QStringLiteral("FTEQCC: 6363"))) {
 		return fail("Expected FTEQCC's version line, which has no dotted number, to be read as its banner.");
 	}
+
+	// The banner a real FTEQCC printed: a build date only.
+	qputenv("SLOPSTUDIO_FAKE_QCC_BANNER", "real");
+	const slopstudio::CompilerRegistrySummary realBannerProbe = slopstudio::discoverCompilerTools(qccProbeOptions);
+	const slopstudio::CompilerToolDiscovery* realBanner = discoveryById(realBannerProbe.tools, QStringLiteral("fteqcc"));
+	if (!realBanner || realBanner->versionProbeOutcome != slopstudio::CompilerVersionProbeOutcome::Probed || realBanner->versionText != QStringLiteral("FTEQCC: Oct  5 2026")) {
+		qunsetenv("SLOPSTUDIO_FAKE_QCC_BANNER");
+		return fail("Expected a real FTEQCC's date-only banner to be read as its version.");
+	}
+
+#if defined(Q_OS_WIN)
+	// A fteqcc.cmd wrapper (one that runs a Linux FTEQCC through WSL, say) is found in a search
+	// folder when there is no fteqcc.exe, and its probe may take longer than a program's: here it
+	// answers after 1.5 s, past the 1 s a program is given.
+	if (QStandardPaths::findExecutable(QStringLiteral("fteqcc.exe")).isEmpty() && QStandardPaths::findExecutable(QStringLiteral("fteqcc64.exe")).isEmpty()) {
+		QTemporaryDir wrapperFolder;
+		const QString wrapper = QDir(wrapperFolder.path()).filePath(QStringLiteral("fteqcc.cmd"));
+		QFile script(wrapper);
+		if (!wrapperFolder.isValid() || !script.open(QIODevice::WriteOnly)) {
+			qunsetenv("SLOPSTUDIO_FAKE_QCC_BANNER");
+			return fail("Expected a wrapper script fixture.");
+		}
+		script.write(QStringLiteral("@\"%1\" %*\r\n").arg(QDir::toNativeSeparators(QCoreApplication::applicationFilePath())).toLocal8Bit());
+		script.close();
+		qputenv("SLOPSTUDIO_FAKE_QCC_DELAY_MS", "1500");
+		slopstudio::CompilerRegistryOptions wrapperOptions;
+		wrapperOptions.workspaceRootPath = tempDir.path();
+		wrapperOptions.probeVersions = true;
+		wrapperOptions.versionProbeTimeoutMs = 1000;
+		wrapperOptions.extraSearchPaths = {wrapperFolder.path()};
+		const slopstudio::CompilerRegistrySummary wrapperProbe = slopstudio::discoverCompilerTools(wrapperOptions);
+		wrapperOptions.extraSearchPaths.clear();
+		wrapperOptions.executableOverrides.push_back({QStringLiteral("fteqcc"), QCoreApplication::applicationFilePath()});
+		const slopstudio::CompilerRegistrySummary slowProgramProbe = slopstudio::discoverCompilerTools(wrapperOptions);
+		qunsetenv("SLOPSTUDIO_FAKE_QCC_DELAY_MS");
+		const slopstudio::CompilerToolDiscovery* wrapped = discoveryById(wrapperProbe.tools, QStringLiteral("fteqcc"));
+		if (!wrapped || !wrapped->executableAvailable || QFileInfo(wrapped->executablePath) != QFileInfo(wrapper)
+			|| wrapped->versionProbeOutcome != slopstudio::CompilerVersionProbeOutcome::Probed || wrapped->versionText != QStringLiteral("FTEQCC: Oct  5 2026")) {
+			qunsetenv("SLOPSTUDIO_FAKE_QCC_BANNER");
+			return fail("Expected a fteqcc.cmd wrapper in a search folder to be found and probed, with longer to answer than a program.");
+		}
+		const slopstudio::CompilerToolDiscovery* slowProgram = discoveryById(slowProgramProbe.tools, QStringLiteral("fteqcc"));
+		if (!slowProgram || slowProgram->versionProbeOutcome != slopstudio::CompilerVersionProbeOutcome::Failed) {
+			qunsetenv("SLOPSTUDIO_FAKE_QCC_BANNER");
+			return fail("Expected a program that answers its probe late to time out where a wrapper script would not.");
+		}
+	}
+#endif
+	qunsetenv("SLOPSTUDIO_FAKE_QCC_BANNER");
 
 	return EXIT_SUCCESS;
 }

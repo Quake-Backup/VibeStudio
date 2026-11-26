@@ -106,9 +106,11 @@ bool ApplicationShell::saveCodeFileAsFromUi()
 		const QString text = document->toRawText().replace(QChar(0x2029), QLatin1Char('\n'));
 		const qsizetype unencodable = firstUnencodableCharacter(tab.source.encoding, text);
 		if (unencodable >= 0) {
+			const QString message = unencodableCharacterMessage(tab.source.encoding, text, unencodable);
 			QMessageBox question(QMessageBox::Question, tr("Save As UTF-8"),
-				tr("%1\n\nSave the document as UTF-8 instead? Every character is kept, but bytes 0x80-0xFF such as Quake's gold text become two-byte UTF-8 sequences.")
-					.arg(unencodableCharacterMessage(tab.source.encoding, text, unencodable)),
+				tab.source.encoding == TextEncoding::Cp437
+					? tr("%1\n\nSave the document as UTF-8 instead? Every character is kept, but box drawing and accented letters become several bytes each, which DOS programs show differently.").arg(message)
+					: tr("%1\n\nSave the document as UTF-8 instead? Every character is kept, but bytes 0x80-0xFF such as Quake's gold text become two-byte UTF-8 sequences.").arg(message),
 				QMessageBox::Cancel, this);
 			question.setObjectName(QStringLiteral("codeSaveAsUtf8"));
 			question.setTextFormat(Qt::PlainText);
@@ -209,6 +211,7 @@ bool ApplicationShell::saveCodeDocumentAsIn(const TextFileWriteTarget& target, s
 	const QString oldPath = m_codeTabs.at(m_codeTab).path;
 	TextFileDocument format = m_codeTabs.at(m_codeTab).source;
 	if (encoding && *encoding != format.encoding) { convertTextEncoding(&format, *encoding); }
+	prepareCodeDocumentSave(document, target.path, &format); // the destination's .editorconfig; a draft takes its end_of_line and charset (code_editor.cpp)
 	const auto result = saveTextFileAs(format, document->toRawText().replace(QChar(0x2029), QLatin1Char('\n')), target, false);
 	if (!result.succeeded) {
 		recordActivity(tr("Save File As"), target.path, QStringLiteral("code"), OperationState::Failed, result.error);
@@ -408,9 +411,9 @@ bool ApplicationShell::recoverCodeDocument(const QString& path, QString* error)
 			&& (index >= 0 || openCodeFile(record.sourcePath))) {
 			index = codeTabIndexOf(record.sourcePath);
 			// The edits were made in the recorded encoding; a file reopened as
-			// 8-bit text may detect as UTF-8.
+			// 8-bit text may detect as UTF-8, and CP437 is never detected.
 			if (index >= 0 && m_codeTabs.at(index).source.encoding != record.encoding
-				&& (record.encoding == TextEncoding::Utf8 || record.encoding == TextEncoding::Latin1)) {
+				&& (record.encoding == TextEncoding::Utf8 || textEncodingIsEightBit(record.encoding))) {
 				const TextFileDocument forced = readTextFileAs(record.sourcePath, record.encoding);
 				if (forced.editable()) { applyCodeTabSource(index, forced); }
 			}
@@ -557,7 +560,7 @@ void ApplicationShell::registerCodeDocumentCommands()
 		m_commands->registerCommand(registration);
 	};
 	add(QStringLiteral("code.reopenWithEncoding"), StudioCommandGroup::File, tr("Reopen with Encoding…"),
-		tr("Read the open file again as UTF-8 or as 8-bit ISO-8859-1 text, such as Quake gold text or cp1252 comments."),
+		tr("Read the open file again as UTF-8, as 8-bit ISO-8859-1 text such as Quake gold text, or as DOS code page 437 text such as a DEHACKED patch or an old readme."),
 		QStringLiteral("refresh"), [this]() { chooseCodeTabEncoding(); });
 	add(QStringLiteral("code.convertLineEndings"), StudioCommandGroup::Edit, tr("Convert Line Endings…"),
 		tr("Write every line break of the open file as LF or CRLF when it is next saved. Undo reverses the conversion."),
@@ -575,13 +578,16 @@ void ApplicationShell::chooseCodeTabEncoding()
 	menu.setObjectName(QStringLiteral("codeEncodingMenu"));
 	menu.setAccessibleName(tr("Reopen with encoding"));
 	menu.setToolTipsVisible(true);
-	for (const auto encoding : {TextEncoding::Utf8, TextEncoding::Latin1}) {
+	for (const auto encoding : {TextEncoding::Utf8, TextEncoding::Latin1, TextEncoding::Cp437}) {
 		QAction* action = menu.addAction(textEncodingLabel(encoding));
+		action->setObjectName(QStringLiteral("codeEncoding") + textEncodingName(encoding).remove(QLatin1Char('-')));
 		action->setCheckable(true);
 		action->setChecked(encoding == current);
 		action->setData(static_cast<int>(encoding));
 		action->setToolTip(encoding == TextEncoding::Latin1
 			? tr("Each byte is one character and is saved back exactly: Quake gold text, cp1252 and other 8-bit text.")
+			: encoding == TextEncoding::Cp437
+			? tr("The MS-DOS character set, saved back byte for byte: box drawing, accented letters and signs in DEHACKED patches, readmes and DOS configs.")
 			: tr("Unicode text. Bytes that are not valid UTF-8 cannot be opened this way."));
 	}
 	QAction* chosen = menu.exec(codeMenuPosition(m_codeEditor));
@@ -620,6 +626,8 @@ bool ApplicationShell::applyCodeTabSource(int index, const TextFileDocument& sou
 		m_documentWatcher.registerPath(tab.path, DocumentWatchRole::CodeEditor);
 	}
 	if (index == m_codeTab) { storeCodeTabView(index); }
+	// The other editor group's view of it comes back after the new text.
+	const std::function<void()> restoreOtherView = keepOtherCodeGroupView(tab.document);
 	{
 		const QSignalBlocker documentBlocker(tab.document);
 		tab.document->setPlainText(source.text);
@@ -635,6 +643,7 @@ bool ApplicationShell::applyCodeTabSource(int index, const TextFileDocument& sou
 		m_codeTab = -1;
 		activateCodeTab(index);
 	}
+	restoreOtherView();
 	refreshCodeTabLabels();
 	return true;
 }
@@ -676,7 +685,23 @@ bool ApplicationShell::reopenCodeTabWithEncoding(int index, TextEncoding encodin
 	}
 	if (!applyCodeTabSource(index, source)) { return false; }
 	statusBar()->showMessage(tr("Reopened %1 as %2.").arg(name, label), 4000);
+	// The session keeps the chosen encoding, so the tab comes back in it.
+	scheduleCodeSessionViews();
 	return true;
+}
+
+void ApplicationShell::applyCodeSessionEncoding(int index, const QString& encodingName)
+{
+	if (index < 0 || index >= m_codeTabs.size() || encodingName.isEmpty()) { return; }
+	const auto encoding = textEncodingFromName(encodingName);
+	CodeTab& tab = m_codeTabs[index];
+	// Only a clean tab of a file on disk, as it has just been opened.
+	if (!encoding || tab.path.isEmpty() || tab.packageCopy || tab.truncated || !tab.source.readable || tab.document->isModified()) { return; }
+	// Detection read it the same way: the choice only has to be remembered.
+	if (tab.source.encoding == *encoding) { tab.source.encodingForced = true; return; }
+	// A file that is no longer valid in that encoding stays as detected.
+	const TextFileDocument source = readTextFileAs(tab.path, *encoding);
+	if (source.editable()) { applyCodeTabSource(index, source); }
 }
 
 bool ApplicationShell::convertCodeTabLineEndings(int index, TextLineEnding ending)

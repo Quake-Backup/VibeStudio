@@ -281,6 +281,20 @@ void ApplicationShell::noteCodeFileSavedForStudio(const QString& path)
 	}
 }
 
+bool ApplicationShell::compilerProfileTakesLevelMap(const CompilerProfileDescriptor& profile)
+{
+	// Levels runs a profile on the open map (compilerRequestForLevelMap): a .map source, a Doom
+	// WAD, or for the BSP stages the map's compiled BSP. A progs.src profile, or one that takes
+	// no input at all, cannot run on it.
+	for (const QString& extension : profile.inputExtensions) {
+		const QString suffix = extension.startsWith(QLatin1Char('.')) ? extension.mid(1).toLower() : extension.toLower();
+		if (suffix == QLatin1String("map") || suffix == QLatin1String("wad") || suffix == QLatin1String("bsp")) {
+			return true;
+		}
+	}
+	return false;
+}
+
 QString ApplicationShell::compilerProfileInputCandidate(const CompilerProfileDescriptor& profile, QString* origin) const
 {
 	if (!profile.inputRequired) {

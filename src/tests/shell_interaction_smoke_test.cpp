@@ -3891,6 +3891,27 @@ void checkCodeTypingAids()
 	editor->undo();
 	check(editor->toPlainText() == QStringLiteral("axaa\nbxbb\ncxcc\nddd"), "Each edit at several carets should undo in one step.");
 	editor->undo();
+	// A run of typing at several carets is one undo step, as at one caret,
+	// Shift going down on its own before a capital included; a run of
+	// Backspace is a step of its own, and a caret move ends a run.
+	editor->setPlainText(QStringLiteral("aaa\nbbb\nccc"));
+	caret(1);
+	check(editor->extendColumnSelection(1) && editor->extendColumnSelection(1) && editor->caretCount() == 3,
+		"Column Select Down twice should put a caret on three lines.");
+	type(QStringLiteral("xy"));
+	QTest::keyClick(editor, 'Z', Qt::ShiftModifier);
+	check(editor->toPlainText() == QStringLiteral("axyZaa\nbxyZbb\ncxyZcc") && editor->caretCount() == 3, "Typing, Shift included, should edit at every caret.");
+	key(Qt::Key_Backspace);
+	key(Qt::Key_Backspace);
+	key(Qt::Key_Right);
+	type(QStringLiteral("q"));
+	check(editor->toPlainText() == QStringLiteral("axaqa\nbxbqb\ncxcqc"), "Backspace and an arrow should act at every caret.");
+	editor->undo();
+	check(editor->toPlainText() == QStringLiteral("axaa\nbxbb\ncxcc"), "A key typed after a caret move should undo on its own.");
+	editor->undo();
+	check(editor->toPlainText() == QStringLiteral("axyZaa\nbxyZbb\ncxyZcc"), "A run of Backspace at several carets should undo in one step.");
+	editor->undo();
+	check(editor->toPlainText() == QStringLiteral("aaa\nbbb\nccc"), "A run of typing at several carets should undo in one step, as at one caret.");
 	caret(0);
 	check(editor->addCaret(1) && editor->caretCount() == 2, "Add Caret Below should add a caret on the next line.");
 	key(Qt::Key_Escape);
@@ -9834,6 +9855,67 @@ void checkBuildLoop(ApplicationShell& shell, const Fixtures& fixtures)
 	}
 	qunsetenv("SLOPSTUDIO_STANDIN_QCC");
 	QFile::remove(progsSource);
+
+	// Levels' Run Profile list offers only the profiles that take the open map: not QuakeC's.
+	QComboBox* levelsProfile = nullptr;
+	for (auto* combo : shell.findChildren<QComboBox*>()) {
+		levelsProfile = combo->accessibleName() == QStringLiteral("Level compiler profile") ? combo : levelsProfile;
+	}
+	check(levelsProfile && levelsProfile->findData(QStringLiteral("slopmap2-bsp")) >= 0 && levelsProfile->findData(QStringLiteral("zdbsp-nodes")) >= 0
+			&& levelsProfile->findData(QStringLiteral("quakec-fteqcc")) < 0 && levelsProfile->findData(QStringLiteral("slopmap3-probe")) < 0,
+		"Levels' Run Profile list should offer the map compilers and leave out QuakeC and the no-input probe.");
+
+	// Launch Game on its own asks about unsaved Code files first; Build and Launch asks once,
+	// before its build, and not again before its launch.
+	const QString launchNote = QDir(fixtures.project).filePath(QStringLiteral("scripts/launch-note.cfg"));
+	writeFile(launchNote, QByteArrayLiteral("// read by the game\n"));
+	shell.openPathFromCommandLine(launchNote);
+	settle();
+	if (codeEditor && currentPage(shell) == Code) {
+		ensureActive(shell, "checkBuildLoop: launch with unsaved Code");
+		codeEditor->moveCursor(QTextCursor::End);
+		codeEditor->insertPlainText(QStringLiteral("// unsaved\n"));
+		trigger(shell, "shell.mode.build");
+		pipeline->setCurrentIndex(bspOnly);
+		settle();
+		auto askedAlone = std::make_shared<int>(0);
+		whenTitledDialogShows(QStringLiteral("Unsaved Files"), [askedAlone](QWidget* dialog) {
+			++*askedAlone;
+			clickButton(dialog, QStringLiteral("Cancel"));
+		});
+		trigger(shell, "game.launch");
+		settle();
+		check(*askedAlone == 1, "Launch Game on its own should ask about unsaved Code files first, and Cancel should launch nothing.");
+		ensureActive(shell, "checkBuildLoop: build and launch with unsaved Code");
+		// Code > Build set the input to the progs.src; clearing it follows the open map again.
+		input->clear();
+		Q_EMIT input->textEdited(QString());
+		settle();
+		auto askedBuild = std::make_shared<int>(0);
+		auto offered = std::make_shared<bool>(false);
+		whenTitledDialogShows(QStringLiteral("Unsaved Files"), [askedBuild, offered](QWidget* dialog) {
+			++*askedBuild;
+			whenTitledDialogShows(QStringLiteral("Launch Game"), [offered](QWidget* next) {
+				*offered = true;
+				clickButton(next, QStringLiteral("Cancel"));
+			}, 3000);
+			clickButton(dialog, QStringLiteral("Build Saved Files"));
+		});
+		trigger(shell, "build.runAndLaunch");
+		QElapsedTimer offerClock;
+		offerClock.start();
+		while (offerClock.elapsed() < 30000 && !*offered) {
+			wait(50);
+		}
+		settle();
+		check(*askedBuild == 1, "Build and Launch should ask about unsaved Code files once, before its build.");
+		check(*offered, qPrintable(QStringLiteral("Build and Launch should offer the launch after its build without asking again: %1")
+			.arg(shell.statusBar()->currentMessage())));
+		codeEditor->undo();
+		settle();
+	} else {
+		check(false, "The project's .cfg file should open in Code for the unsaved-file launch check.");
+	}
 }
 
 } // namespace

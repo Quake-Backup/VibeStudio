@@ -9,6 +9,7 @@
 #include <QCheckBox>
 #include <QDialog>
 #include <QFile>
+#include <QFileInfo>
 #include <QFont>
 #include <QImage>
 #include <QLabel>
@@ -133,6 +134,14 @@ int main(int argc, char** argv)
 		references->trigger();
 		const bool localFinished = wait([&]() { return !results->busy(); });
 		ok &= expect(localFinished && results->report().referenceProvider.isEmpty() && results->report().matchCount == 5 && results->report().filesWithMatches == 2, "disconnected reference lookup keeps the existing whole-word project search");
+		// Each built-in hit says whether it is code, a comment or a string, and
+		// the definition comes first; a reference list shows no rename toggle.
+		const QStringList contexts = results->resultContexts();
+		auto* include = results->findChild<QCheckBox*>(QStringLiteral("projectSearchIncludeCommentsStrings"));
+		ok &= expect(contexts.size() == 5 && contexts.first() == QStringLiteral("definition") && results->report().matches.first().line == 1
+				&& QFileInfo(results->report().matches.first().filePath).fileName() == QStringLiteral("source.cpp") && contexts.count(QStringLiteral("comment")) == 1
+				&& contexts.count(QStringLiteral("code")) == 3 && results->resultsList()->item(0)->text().contains(QStringLiteral("[definition]"))
+				&& include && !include->isVisibleTo(results), "built-in references tag code, comment and string hits and list the definition first");
 		language->setPreferences(preferences(app.applicationFilePath(), QStringLiteral("slow"))); language->connectServer();
 		ok &= expect(wait([&]() { return language->client()->diagnostics(path).received; }), "reconnect for shutdown validation");
 		references->trigger(); ok &= expect(results->referencesActive(), "shutdown begins with a pending semantic request");

@@ -9851,7 +9851,9 @@ Choose **Code** on the rail, or press <kbd>Ctrl</kbd>+<kbd>7</kbd>
 - **File** > **Open File…** opens any text file, in the project or not.
   **File** > **Open Recent** > **Code Files** reopens a file here.
 - Starting SlopStudio with `--open progs/client.qc:120` (or `:120:8`) opens
-  the file on the Code page at that line, as a compiler prints it.
+  the file on the Code page at that line, as a compiler prints it. When
+  SlopStudio is already running, the file opens there instead; see
+  [Open files from other tools](manual/code.md#open-files-from-other-tools).
 - **New Text File** (<kbd>Ctrl</kbd>+<kbd>N</kbd> on this page) starts an
   untitled tab.
 
@@ -9877,6 +9879,61 @@ the file in the session.
 
 When SlopStudio starts again it reopens the files that were open, each at its
 caret, selection and scroll position, with the one that was in front in front.
+
+#### Split the editor
+
+**View** > **Editor Groups** > **Split Editor Right**
+(<kbd>Ctrl</kbd>+<kbd>\\</kbd>) shows the current file in a second editor
+group beside the first, at the same place. Both views are the same document:
+an edit, **Undo** and the unsaved mark show in both, and saving either saves
+it. Each group has its own tabs, caret, scroll and find bar, and a file can be
+open in one group or both. Right-click a tab for **Split Right** and **Move to
+Other Group**.
+
+The group you last clicked or typed in is the active one, marked by a line over
+its tabs: the readouts, **Problems**, the outline, find, Save, Go to Definition
+and every other command act on its file, and a file you open goes into it.
+
+| Action | Keys |
+| --- | --- |
+| Split Editor Right | <kbd>Ctrl</kbd>+<kbd>\\</kbd> |
+| Focus Other Group | <kbd>F6</kbd> |
+| Move to Other Group | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Right</kbd> or <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Left</kbd> |
+| Next or previous tab in the group | <kbd>Ctrl</kbd>+<kbd>Page Down</kbd>, <kbd>Ctrl</kbd>+<kbd>Page Up</kbd> |
+
+Closing a tab closes that view; only a file's last view asks about unsaved
+changes. A group left with no tabs closes, and **Join Groups** brings the
+second group's tabs into the first without closing anything. Zoom, word wrap,
+whitespace marks and sticky headers are the same in both groups, and folding
+belongs to the file, so a fold shows in both views; with word wrap on, a file
+shown in both groups of different widths wraps to the wider one. In a
+right-to-left layout the second group opens on the left. The session keeps
+both groups, their tabs and the active group.
+
+#### Open files from other tools
+
+`slopstudio --open <file>` opens a file from a terminal, a compiler's error
+list or another editor. Give a place as compilers print one, such as
+`progs/client.qc:120`, `client.qc:120:8` or `client.qc(120,8)`, and the file
+opens on the Code page at that line and column. Repeat `--open` for several
+files; a relative path is read from the folder the command runs in.
+
+When SlopStudio is already running with the same settings, the files open in
+that window, which comes to the front, and the new command ends at once. If a
+question is waiting there, they open once you have answered it. A studio that
+is busy and does not answer within about three seconds is left alone: a new
+window opens the files instead and says why in its status bar. `--new-window`
+always starts a separate studio. Studios of other users, and studios started
+with another `--settings-file`, never receive each other's files. Windows may
+only flash the studio's taskbar button instead of bringing it to the front.
+
+Set up another tool to run the SlopStudio program with arguments like these:
+
+| Tool | Arguments |
+| --- | --- |
+| A terminal, after a compiler names a place | `--open progs/client.qc:120` |
+| Visual Studio Code task | `--open "${file}:${lineNumber}"` |
+| Notepad++ **Run** | `--open "$(FULL_CURRENT_PATH):$(CURRENT_LINE)"` |
 
 #### Scripts inside a package
 
@@ -9935,10 +9992,20 @@ cp1252 comment, opens editable in the 8-bit mode and saves back byte for byte;
 the readout names the encoding. An 8-bit file cannot hold a character above
 U+00FF (such as €): **Save** says which line and column, and **Save File As…**
 offers UTF-8 instead. **File** > **Reopen with Encoding…** reads the file again
-as UTF-8 or 8-bit text, for 8-bit bytes that happen to read as UTF-8.
+as UTF-8, as 8-bit text (for 8-bit bytes that happen to read as UTF-8), or as
+**DOS (CP437)**: the MS-DOS character set of Doom-era DEHACKED patches, readmes
+and configs, whose box drawing, accented letters and signs then show as they
+did in DOS. Every byte sequence is valid CP437, so it is never detected; you
+choose it, and the tab keeps it when you save, reopen the session or recover
+unsaved text. A DOS file holds only the 256 characters of its table, and
+**Save** names the line and column of any other, as for 8-bit files.
 **Edit** > **Convert Line Endings…** makes the next save use LF or CRLF (one
 undoable change), and **Edit** > **Toggle Gold Text** switches the selection
-between Quake's white and gold text in an 8-bit file. UTF-32, files with NUL
+between Quake's white and gold text in an 8-bit file. In an 8-bit file, gold
+characters (bytes 0x80-0xFF) show in gold on a gold tint, readable in every
+theme, and control characters that fonts draw as nothing, such as 0x85, show as
+a small box holding their code; hover over one to read what it is, for example
+"Gold 'A' (0xC1)". UTF-32, files with NUL
 bytes and files over 4 MiB open read-only, with an explanation. Maps opened with **Go to File** or by dropping
 them on the window go to **Levels**; the **Files** tab opens them here as text.
 Entity definitions (`.def`, `.fgd`, `.ent`) opened from elsewhere become what
@@ -9960,6 +10027,12 @@ no invisible line separator ever reaches the saved file; a pasted one becomes a
 line break too. Because Tab indents, <kbd>Ctrl</kbd>+<kbd>Tab</kbd> and
 <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Tab</kbd> move the keyboard focus out of
 the editor.
+
+When the file's folder, or one above it, has an `.editorconfig`, its settings
+come first: `indent_style` and `indent_size` set what Tab types, and
+`tab_width` how wide a tab is (4 otherwise). Hover over the readout at the
+bottom of the editor to see which `.editorconfig` applies and what it sets.
+Saving follows it too (see [Save your work](manual/code.md#save-your-work)).
 
 Brackets and quotes close themselves: type `(` and you get `()` with the caret
 inside, type `)` and the caret steps over it, and <kbd>Backspace</kbd> right
@@ -10002,8 +10075,9 @@ file.
 With several carets (added with the keys above, a column dragged with
 <kbd>Alt</kbd> held, or one on every use of a name), typing, <kbd>Backspace</kbd>,
 <kbd>Delete</kbd>, <kbd>Tab</kbd>, <kbd>Enter</kbd> and the arrow keys act at
-each caret, and each edit undoes in one step. Pasting as many lines as there
-are carets gives one line to each. <kbd>Esc</kbd>, a click or any other key
+each caret. As with one caret, a run of typing undoes in one step, and so does a
+run of <kbd>Backspace</kbd> or <kbd>Delete</kbd>; moving the carets starts a new
+step. Pasting as many lines as there are carets gives one line to each. <kbd>Esc</kbd>, a click or any other key
 goes back to one caret.
 
 Besides `{ }` blocks, comments over several lines (QuakeED entity descriptions
@@ -10079,8 +10153,16 @@ open files' current text stands in for their saved copies, so completion and
 **Go to Definition** know a name the moment you have typed it. It is read again
 from disk only after a save, a change outside the studio, **Refresh Tree** or
 **Refresh Index**, or a switch of project, and only a scan you ask for is listed
-in the Activity Center. With no project open, a file's own folder is indexed,
+in the Activity Center. A refresh reads only what changed: a saved file whose
+size and modification time are the same as at the last scan is not read again,
+a new or changed file is, and a deleted one drops out. The Index status says how
+many files were unchanged. With no project open, a file's own folder is indexed,
 not the folders below it; open a project to index all of it.
+
+The **Index** tab also lists the project's **Build entry points**: `progs.src`
+files, `Makefile`, `CMakeLists.txt`, `meson.build`, ACS scripts and `.q3asm`
+lists. Activate a `progs.src` row to open it and build it with **Build**
+(<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>); any other row opens the file.
 
 **Go to Definition** opens the best definition straight away (a function body
 before its prototype, a class before a comment naming it), and the status bar
@@ -10092,9 +10174,13 @@ hints show a name's declaration and the comment above it (with a QuakeC
 builtin's number); **Parameter Hints** show the call's declaration with the
 argument at the caret marked. **Find All References** searches the name as a
 whole word in the files of the open file's language (matching any case in
-configs, shaders and entity files), and **Rename Symbol** prepares the same
-search as a replace preview under **Search Results**, which you review before
-**Apply**: it matches text, so check comments and strings in the list.
+configs, shaders and entity files). Each row under **Search Results** says
+whether the use is **code**, a **comment** or a **string**, and the definition
+comes first, marked **definition**. **Rename Symbol** prepares the same search
+as a replace preview, which you review before **Apply**. It renames the uses in
+code only: uses in comments and strings stay as they are, and the status says
+how many were left. Turn on **Include comments and strings** under **Search
+Results** to rename those too; the preview is prepared again.
 Completion offers the language's keywords, the project's names, and the open
 file's own names outside its comments (and, in QuakeC, strings).
 
@@ -10155,6 +10241,14 @@ Files** (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>S</kbd> on this page) saves every
 open file with unsaved changes, such as the files a project replace edited,
 without leaving the tab you are on; an untitled document asks where to go.
 
+- When an `.editorconfig` applies, **Save** and **Save File As…** also do what
+  it asks, as one step that **Undo** takes back: `trim_trailing_whitespace`
+  removes spaces and tabs at the ends of lines, and `insert_final_newline`
+  adds a final line break or removes it. An untitled document's first
+  **Save File As…**, and the first save of an empty file such as one **New
+  File Here…** made, also take its `end_of_line` (LF, CRLF or CR) and `charset`
+  (UTF-8, UTF-8 with a byte-order mark, 8-bit or UTF-16). Files that already
+  have content keep their own line endings and encoding.
 - If the file changed on disk since you opened it, SlopStudio asks before
   writing; **Cancel** is the default and keeps both versions.
 - When another program changes an open file, a tab without unsaved edits
@@ -10220,11 +10314,38 @@ renaming. SlopStudio does not include or install one.
    folder that has no compile database).
 4. Choose **Connect**. **Disconnect** stops the server. The command palette has
    **Connect Language Server**, **Disconnect Language Server** and **Restart
-   Language Server** too.
+   Language Server** too; they act on the server for the open file's language.
+
+Each project remembers its own servers, one **Profile** for each language,
+such as clangd for the C game code and a QuakeC server for the progs. Choose
+**Add Profile** and pick **C and C++ (clangd)**, **QuakeC** or **Another
+Language**, then set it up as above; **Profile** switches between them and
+**Remove Profile** forgets one (disconnect it first). Each profile connects on
+its own, so several can run at once, and each file is served by the profile
+whose extensions match it. A project with no profiles of its own shows the
+**Studio default**, the setup you last connected; connecting, adding or
+removing a profile, or turning on automatic connection, makes the set the
+project's own. Profiles are kept in your settings on this computer, not in the
+project, because program paths and the trust you give a program belong to you
+and this machine.
 
 The server runs with your account's permissions and sees the matching files in
 your project, including unsaved text, so choose one you trust. It never starts
-by itself, and a new project stops it. If it exits unexpectedly it is restarted
+by itself unless you ask it to:
+
+- Tick **Connect automatically for this project** to start this profile's
+  server when the project opens one of its files, such as a restored tab or a
+  file you open. Ticking it records the program's path and its SHA-256, shown
+  beside the box.
+- Before each automatic start the program is read again. If it has changed
+  (an update, say), moved or gone, nothing is started: the tab, the status bar
+  and the Activity Center say why. Choose **Connect** to approve the program
+  as it is now, or clear the box.
+- An automatic start is listed in the Activity Center as **Connect Language
+  Server Automatically**. **Disconnect** keeps it from reconnecting until the
+  project is opened again.
+
+A new project stops the old project's servers. If a server exits unexpectedly it is restarted
 automatically, at most three times in three minutes, each restart listed in the
 Activity Center; after that the tab says so and waits for you. Work the server
 reports, such as indexing a large tree, shows in the tab with its progress and
@@ -10287,6 +10408,7 @@ slopstudio --cli shader inspect ./scripts/common.shader --package ./baseq3 --jso
 | --- | --- |
 | Index symbols and diagnostics | `code index` |
 | Run the Problems checks on a file or folder | `code check` |
+| Show the `.editorconfig` settings that apply to a file | `code editorconfig` |
 | List project source files | `code files` |
 | Check a file's encoding and hash | `code text-info` |
 | Create, save or copy a file safely | `code text-create`, `code text-save`, `code text-save-as` |
@@ -10319,8 +10441,10 @@ build, fixing problems and leaks, and launching a test.
 > [!NOTE]
 > **Status: Partial.** Build pipelines for Quake, Quake III and Doom maps run SlopMap2, SlopMap3,
 > ZDBSP and ZokumBSP and report problems, leaks and outputs. QuakeC progs build with FTEQCC or GMQCC,
-> which you install yourself; SlopStudio's tests drive that loop with a stand-in compiler, not yet
-> with a real FTEQCC or GMQCC. SlopStudio does not include the
+> which you install yourself. On 2026-11-26 the FTEQCC loop was checked by hand against a real FTEQCC
+> (a Linux build run through WSL from Windows): its version, the progs file its `progs.src` names, and
+> its error and warning lines with file, line and message. A native Windows FTEQCC, GMQCC and FrikQCC
+> have only been tried with a stand-in compiler. SlopStudio does not include the
 > compiler programs yet, and only a few compiler and game combinations have been tested end to end.
 > On 2026-10-08 SlopMap2 and SlopMap3 passed SlopStudio's Quake, Quake II and Quake III prepared-build
 > tests on Windows; other platforms, games and the older stock-compiler tests are still to be repeated.
@@ -10358,6 +10482,13 @@ install [FTEQCC](https://fteqcc.org) (`fteqcc64` or `fteqcc`) or
 **Locate…**. FrikQCC (`frikqcc`) is listed too; it compiles only a file named `progs.src`, and
 SlopStudio never starts it just to read its version.
 
+On Windows a batch file that runs a QuakeC compiler works as the compiler: for example a `fteqcc.cmd`
+that runs a Linux FTEQCC through WSL with `wsl.exe /path/to/fteqcc %*`. Choose it with **Locate…**, or
+put it on your PATH as `fteqcc.cmd` when there is no `fteqcc.exe`. SlopStudio gives such a script up to
+10 seconds to print its version, because WSL can take several seconds to start. WSL runs the compiler in
+the same folder, but it does not translate Windows paths in arguments, so let the `progs.src` name the
+output rather than giving the pipeline an **Output** path.
+
 ### Point SlopStudio at your compilers
 
 Open the Build page (<kbd>Ctrl</kbd>+<kbd>9</kbd>) and choose the **Toolchain** tab. On macOS, press
@@ -10384,7 +10515,9 @@ command, and **Copy Manifest** copies the step's command manifest. All three use
 **Input** when the step can take it, else the map open in Levels (for a QuakeC step, the `progs.src`
 above the file open in Code), else the first suitable file in the project's source folders, found in the
 background without searching version-control, build or `external` folders. A profile's tooltip names the
-input it would use, and the Activity task names the one it took.
+input it would use, and the Activity task names the one it took. The compiler profile list on the Levels
+page's document bar offers only the steps that take the open map, its Doom WAD or its compiled BSP; QuakeC
+steps run from this page and from Code.
 
 ### Build a map
 
@@ -10482,13 +10615,39 @@ Arguments can use these variables, and a switch whose variable is empty is left 
 
 **Preview** shows each stage's command line for the Build page's input, and the stages turned off. An
 unknown variable, an unclosed quote, a compiler for another game or a name used twice is named under
-the fields and keeps **OK** unavailable. Each stage still runs a compiler profile, so its program comes
-from the Toolchain settings.
+the fields and keeps **OK** unavailable. A compiler stage's program comes from the Toolchain settings.
+
+#### Run a program of your own in a pipeline
+
+A stage can run a program of your own instead of a compiler: `make` or `cmake --build` for Quake II or
+Quake III game code, a game's `game.bat` that runs q3lcc and q3asm, or ZDoom's `acc`. In **Build Pipelines…**,
+choose **Custom program (any game)** as the stage's **Compiler**, then fill in:
+
+- **Program**: a path, from the working folder or absolute, or a name found on your PATH, such as `make`.
+  **Browse…** picks a file.
+- **Working folder**: where it runs, from the project folder or absolute, such as `src`. Leave it empty
+  to run in the input's folder, or the project folder when there is no input.
+- **Arguments**: its whole command line after the program; nothing is added to it.
+- **Files it writes**: one a line, from the working folder. After the run each must exist and not be
+  empty; they are registered as build outputs, and the first is what a following stage reads as the
+  previous output. Leave it empty when the program writes nothing you want checked.
+- **Problem patterns**: optional, one regular expression a line with the named groups `file`, `line`,
+  `column`, `level` and `message`, for problem lines the usual gcc, clang and MSVC forms miss, such as
+  lcc's `g_cmds.c:88: syntax error; found ...`. A line a pattern matches is an error unless its `level`
+  starts with `warn`.
+
+The program, working folder and files take the same `${...}` variables as the arguments, and a
+variable that is empty for the run stops it before anything starts. A pipeline whose stages are all
+custom programs needs no **Input**. The program runs like a compiler stage: its output streams to the
+Activity Center, **Cancel** stops it, its problems go to **Problems** with their files found from its
+working folder, and its run is kept as a command manifest. A program that is not one of your configured
+compilers asks before its first run, as described below.
 
 #### When a build asks before running a program
 
 A project folder, or the saved runs beside a map, can come from someone else, and both can name a
-program: a project's own compiler paths, a pipeline's compiler, or the program a saved run replays.
+program: a project's own compiler paths, a pipeline's compiler or custom program, or the program a saved
+run replays.
 SlopStudio starts such a program without asking only when it is one of your configured compilers for
 that game: one set on the **Toolchain** tab or with `compiler set-path`, or one found in SlopStudio's
 compiler folders or on your PATH. Otherwise **Run Pipeline**, **Run Profile** and
@@ -10560,8 +10719,9 @@ installation marked **in use**, or the first one when none is. Then open the **L
    is neither kept nor used until the quote is closed.
 5. Keep **Copy build to game** ticked to copy the built map into the game first.
 6. Choose **Launch Game** (<kbd>Ctrl</kbd>+<kbd>G</kbd>).
-   SlopStudio shows the exact command line, working folder and any file copies, and starts the game
-   only when you choose **Launch**. From the Levels page, **Launch Game** shows this review over the map without
+   If a file open on the Code page has unsaved changes, SlopStudio first asks whether to save them, as a
+   build does, because the game reads its files from disk. It then shows the exact command line, working
+   folder and any file copies, and starts the game only when you choose **Launch**. From the Levels page, **Launch Game** shows this review over the map without
    switching pages.
 
 **Launch plan** shows the program, arguments and working folder, the copy into the game, and anything
@@ -10670,6 +10830,7 @@ details.
 | Plan a build without running it | `slopstudio --cli build plan <pipeline> --input <map>` |
 | Run a build | `slopstudio --cli build run <pipeline> --input <map> --watch` |
 | Add, change or remove a project pipeline | `slopstudio --cli build pipeline-set <id> --workspace-root <project> --name <name> --from <pipeline>`, `build pipeline-remove <id> --workspace-root <project>` |
+| Add a stage that runs your own program | `slopstudio --cli build pipeline-set <id> --workspace-root <project> --stage make=custom-program --stage-program make=make --stage-dir make=src --stage-output make=<file>` |
 | Show compiler discovery | `slopstudio --cli compiler list` |
 | Choose or forget a compiler | `slopstudio --cli compiler set-path <tool> --executable <path>`, `compiler clear-path <tool>` |
 | Run one compiler step | `slopstudio --cli compiler run <profile> --input <map>` |
@@ -10700,6 +10861,10 @@ profiles are `quakec-fteqcc`, `quakec-gmqcc` and `quakec-frikqcc`. `idtech4-dmap
 `--installation <id>` names (else the project's, else the one in use), with `--mod <folder>` as its
 game folder; with `--workspace-root`, the project's own
 pipelines can be named too, and `--variable NAME=VALUE` sets a variable such as `MOD` for one run.
+A custom-program stage takes `--stage-program ID=PROGRAM`, `--stage-dir ID=FOLDER`, and the repeatable
+`--stage-output ID=PATH` and `--stage-pattern ID=REGEX`; the first of these two for a stage replaces its
+list, and an empty value clears it. `build plan` and `build run` need no `--input` when every stage is a
+custom program.
 `build plan` and `build run` use your compiler paths, look for compilers on your PATH and in the
 folders given with `--compiler-search-paths`, and use the manifest of a project given with
 `--workspace-root`. When a run would start a program that needs trusting, `build run` and
@@ -12324,6 +12489,24 @@ command with an example. Each command there lists the options it supports in bra
 slopstudio --cli package validate "C:\Games\Quake\id1\pak0.pak" --json
 ```
 
+### Start the studio with files
+
+Without `--cli`, `slopstudio` starts the studio. These options choose what it opens:
+
+| Option | What it does |
+| --- | --- |
+| `--open <path>` | Opens the file or folder as dropping it on the window does. Repeat it for several. A place as compilers print one, such as `progs/client.qc:120`, `client.qc:120:8` or `client.qc(120,8)`, opens Code at that line and column. When a studio with the same settings is already running, the files open there and the command ends at once. |
+| `--new-window` | Starts a separate studio even when one is running, instead of handing `--open` to it. |
+| `--settings-file <path>` | Uses this INI file for settings; only a studio with the same file receives forwarded files. |
+| `--no-splash` | Leaves out the start-up screen. |
+
+A running studio that does not answer within about three seconds is left alone and a new window opens
+the files. See [Open files from other tools](manual/code.md#open-files-from-other-tools).
+
+```powershell
+slopstudio --open progs/client.qc:120 --open progs/world.qc
+```
+
 ### Options every command shares
 
 Options can go anywhere after `--cli`.
@@ -12449,10 +12632,15 @@ file's own encoding, and a character the encoding cannot store (such as € in a
 with its line and column (exit code 4). `--output-encoding utf-8` on `text-save-as` and
 `text-recover` writes the copy as UTF-8 with the same line endings.
 
+Doom-era DOS text (DEHACKED patches, readmes, configs with box drawing) is code page 437. Every byte
+sequence is valid in it, so it is never detected: name it with `--encoding cp437` (reported as
+`"encoding": "CP437"`), and `--input-encoding cp437` or `--output-encoding cp437` where you need it.
+
 ```sh
 slopstudio --cli code text-info ./progs/client.qc --json
 slopstudio --cli code text-save ./progs/client.qc --input ./client-edited.qc --expected-sha256 <sha256-from-text-info> --write
 slopstudio --cli code text-save-as ./progs/client.qc --encoding latin-1 --output ./client-utf8.qc --output-encoding utf-8 --write
+slopstudio --cli code text-save-as ./doom/patch.deh --encoding cp437 --output ./patch-utf8.txt --output-encoding utf-8 --write
 ```
 
 Run the checks the Code page's **Problems** tab runs, on one file or on every code file under a
@@ -12464,6 +12652,16 @@ comments and strings do not count, and a folder's plain-text files (`readme.txt`
 ```sh
 slopstudio --cli code check ./progs
 slopstudio --cli code check ./progs/client.qc --json
+```
+
+See which `.editorconfig` settings the Code page uses for a file: `code editorconfig` lists each
+property in effect with the `.editorconfig` file, line and section that set it, what they mean
+together, and the files it read on the way up to the root one. The file need not exist yet, so you
+can check a file before you create it.
+
+```sh
+slopstudio --cli code editorconfig ./progs/client.qc
+slopstudio --cli code editorconfig ./progs/new.qc --json
 ```
 
 Index a game's own files once, then review and publish a map release with only your own files:

@@ -2556,7 +2556,7 @@
 <context>
     <name>BuildPipelinesCli</name>
     <message>
-        <location filename="../src/cli/build_pipelines.cpp" line="+71"/>
+        <location filename="../src/cli/build_pipelines.cpp" line="+72"/>
         <source>Unexpected option: %1.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -2602,12 +2602,12 @@
     </message>
     <message>
         <location line="+6"/>
-        <location line="+99"/>
+        <location line="+126"/>
         <source>The project manifest could not be saved: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-92"/>
+        <location line="-119"/>
         <source>Would remove pipeline %1 (dry run).</source>
         <translation type="unfinished"></translation>
     </message>
@@ -2632,13 +2632,18 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+19"/>
+        <location line="+22"/>
         <source>--variable takes NAME=VALUE: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+8"/>
+        <location line="+10"/>
         <source>--stage-args takes ID=ARGUMENTS: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>%1 takes ID=VALUE: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -2647,7 +2652,12 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+21"/>
+        <location line="+5"/>
+        <source>%1 is for a stage that runs a program of your own (--stage %2=%3), and stage %2 runs %4.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+37"/>
         <source>Pipeline %1 cannot be saved: %2</source>
         <translation type="unfinished"></translation>
     </message>
@@ -2672,8 +2682,33 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="+646"/>
-        <source>Add or change one of the project&apos;s own build pipelines, kept in its manifest, as Build Pipelines… does: &lt;id&gt; --workspace-root DIR with --name, --description, --from PIPELINE (start from a built-in or project pipeline), --stage ID=PROFILE in order (replaces the stages; each later stage reads the previous output unless --map-input ID), --stage-args ID=ARGUMENTS (quotes keep spaces; ${MAP}, ${MAP_DIR}, ${MAP_NAME}, ${OUTPUT}, ${PROJECT_DIR}, ${GAME_DIR}, ${MOD}, ${CPU_COUNT} and the pipeline&apos;s variables), --disable-stage ID, --enable-stage ID and --variable NAME=VALUE, each repeatable. Exits 4 naming the problems of a pipeline that cannot be saved. Supports --dry-run.</source>
+        <location line="+2"/>
+        <source>    program %1 in %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>(none)</source>
+        <translation type="unfinished">(žádný)</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>the input&apos;s folder</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>    writes %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>    problems matching %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/cli/cli.cpp" line="+648"/>
+        <source>Add or change one of the project&apos;s own build pipelines, kept in its manifest, as Build Pipelines… does: &lt;id&gt; --workspace-root DIR with --name, --description, --from PIPELINE (start from a built-in or project pipeline), --stage ID=PROFILE in order (replaces the stages; each later stage reads the previous output unless --map-input ID), --stage-args ID=ARGUMENTS (quotes keep spaces; ${MAP}, ${MAP_DIR}, ${MAP_NAME}, ${OUTPUT}, ${PROJECT_DIR}, ${GAME_DIR}, ${MOD}, ${CPU_COUNT} and the pipeline&apos;s variables), --disable-stage ID, --enable-stage ID and --variable NAME=VALUE, each repeatable. A stage of profile custom-program runs a program of your own (make, cmake --build, a game.bat, acc): --stage-program ID=PROGRAM, --stage-dir ID=FOLDER (from the project), and the repeatable --stage-output ID=PATH and --stage-pattern ID=REGEX (named groups file, line, column, level and message); the first of these for a stage replaces its list and an empty value clears it. Exits 4 naming the problems of a pipeline that cannot be saved. Supports --dry-run.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -2790,6 +2825,64 @@ Kind: %1</source>
             <numerusform></numerusform>
             <numerusform></numerusform>
         </translation>
+    </message>
+</context>
+<context>
+    <name>CodeEditorConfigCli</name>
+    <message>
+        <location filename="../src/cli/code_editorconfig.cpp" line="+24"/>
+        <source>code editorconfig requires a file path.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>%1 is a folder. Name a file in it; the file need not exist yet.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>There is no folder at %1.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>No .editorconfig property applies to %1.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>EditorConfig for %1:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>In effect: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>%1 (root)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>%1 (not read: %2)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>No .editorconfig file was found above it.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Read: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Warning: %1</source>
+        <translation type="unfinished">Upozornění: %1</translation>
     </message>
 </context>
 <context>
@@ -3276,7 +3369,7 @@ The owning studio is still running. Close that document there before discarding 
 <context>
     <name>LanguageReferences</name>
     <message>
-        <location filename="../src/core/language_references.cpp" line="+31"/>
+        <location filename="../src/core/language_references.cpp" line="+35"/>
         <source>Language server</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3335,6 +3428,41 @@ The owning studio is still running. Close that document there before discarding 
         <source>Reference previews exceed the 4 MiB display limit.</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <location line="+17"/>
+        <source>definition</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>comment</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>string</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>code</source>
+        <translation type="unfinished">kód</translation>
+    </message>
+    <message>
+        <location line="+48"/>
+        <source>%1 changed while it was searched, so its comments and strings could not be told apart. Search again.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+60"/>
+        <source>Unable to prepare the rename of %1: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>the file changed while it was searched.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>LanguageRename</name>
@@ -3377,7 +3505,7 @@ The owning studio is still running. Close that document there before discarding 
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/core/language_server.cpp" line="+101"/>
+        <location filename="../src/core/language_server.cpp" line="+112"/>
         <source>Starting language server…</source>
         <translation type="unfinished"></translation>
     </message>
@@ -4436,7 +4564,7 @@ The owning studio is still running. Close that document there before discarding 
 <context>
     <name>LevelBrushCli</name>
     <message>
-        <location filename="../src/cli/cli.cpp" line="-253"/>
+        <location filename="../src/cli/cli.cpp" line="-254"/>
         <source>Add a box, wedge, cylinder, cone or sphere brush in the map&apos;s face format; --axis, --sides and --bands control radial detail, and --fit circle builds radial shapes round on the box&apos;s larger extent, as NetRadiant Custom does. --points &quot;x,y,z x,y,z ...&quot; instead adds the convex brush enclosing four or more points, as TrenchBroom&apos;s Create Brush does, and --extrude dx,dy,dz adds a copy of every point moved by that offset, so a flat outline becomes a prism, as the Assemble Brush tool&apos;s Shift-drag does.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -4451,7 +4579,7 @@ The owning studio is still running. Close that document there before discarding 
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+8198"/>
+        <location line="+8200"/>
         <source>--points replaces --shape, --axis, --sides, --bands, --fit, --mins and --maxs.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -6335,7 +6463,7 @@ Assets: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="-10582"/>
+        <location filename="../src/cli/cli.cpp" line="-10584"/>
         <source>Report where the Levels View &gt; Camera commands would put the 3D camera, through the same service. Focus on repeated --object selectors (optional --context group): the camera keeps --camera-yaw and --camera-pitch (degrees, default 0) and backs off along its view until the objects&apos; box fits a --fov vertical field of view (default 90) at --aspect width to height (default 4:3), at least 64 units from the box centre; --offset N applies N free-focus wheel notches (8 halve the distance). --level first levels the camera as Level Camera does: no pitch, heading to the nearest 22.5 degrees, at --camera-position x,y,z when nothing is focused. Hidden objects are refused. --floor up|down then steps the camera as Camera Floor Up or Down does: to the nearest height 32 units above the top of a visible brush, patch or point entity under it or named with --object or with --selected, which counts as selected without moving the camera (sized by --definitions or the game&apos;s built-in classes), first rising to 16 units under the lowest of them when below them all, or on a Doom map to the nearest sector floor plus the 41-unit eye height. No map is written.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -7241,7 +7369,7 @@ Assets: %2</source>
 <context>
     <name>LevelConnectionCli</name>
     <message>
-        <location filename="../src/cli/cli.cpp" line="+9872"/>
+        <location filename="../src/cli/cli.cpp" line="+9874"/>
         <source>Unknown or repeated option: %1</source>
         <translation type="unfinished"></translation>
     </message>
@@ -7474,7 +7602,7 @@ Assets: %2</source>
 <context>
     <name>LevelEntityCreateCli</name>
     <message>
-        <location filename="../src/cli/cli.cpp" line="-9915"/>
+        <location filename="../src/cli/cli.cpp" line="-9917"/>
         <source>Create an entity of a point or brush class of the entity definitions (--definitions, or the map&apos;s game&apos;s built-in ones), as TrenchBroom&apos;s Create &lt;class&gt; commands do. A point class goes at --origin x,y,z exactly, or is placed against the map like a cursor paste: --camera x,y,z, --plane-point with --plane-normal and --ray-direction, or --ray-origin with --ray-direction and --view-direction (optional --orthographic), each with optional --grid. A brush class takes the --object brushes and patches. Repeat --key key=value for more keys; --context chooses the layer or group. Refuses locked, hidden or out-of-group objects. One undo step; requires --output.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -7906,7 +8034,7 @@ Assets: %2</source>
 <context>
     <name>LevelFaceTransformCli</name>
     <message>
-        <location filename="../src/cli/cli.cpp" line="+8477"/>
+        <location filename="../src/cli/cli.cpp" line="+8479"/>
         <source>Vertex snapping uses --set vertices; --face does not apply to snap.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -8744,12 +8872,12 @@ Assets: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="-8415"/>
+        <location filename="../src/cli/cli.cpp" line="-8417"/>
         <source>Round each brush vertex, patch control point and point-entity origin of the --object selection onto --grid, as Radiant&apos;s Snap To Grid does, or only repeated --set brush:ID/vertex|edge|face/IDs or patch:ID/vertex/IDs components (with optional --allow-collapse). Brush entities round their primitives; a brush the grid would collapse is left as it was, with its reason. Optional --uv-lock off|on|fit, --allow-valve220 and --context GROUP. One undo step; requires --output.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+8405"/>
+        <location line="+8407"/>
         <location filename="../src/cli/level_grid_round.cpp" line="+4"/>
         <source>--uv-lock requires off, on or fit.</source>
         <translation type="unfinished"></translation>
@@ -9724,7 +9852,7 @@ Format: %7, %8</source>
 <context>
     <name>LevelMapPropertiesCli</name>
     <message>
-        <location filename="../src/cli/cli.cpp" line="-8498"/>
+        <location filename="../src/cli/cli.cpp" line="-8500"/>
         <source>Map Properties, as on the Levels Map tab: report the soft bounds (the game&apos;s, the map&apos;s own or none, and how many objects lie outside), the enabled mods and the layer summary; --game-root DIR lists the mod folders of an installation (leaving out the base game folders, or --game KEY&apos;s). --soft-bounds game|none|&quot;minX minY minZ maxX maxY maxZ&quot; and --mods &quot;a;b&quot;, --no-mods, repeatable --enable-mod NAME and --disable-mod NAME set TrenchBroom&apos;s worldspawn keys _tb_soft_map_bounds and _tb_mod, one undo step each, and write the map to --output. Quake-family maps only for changes. Supports --dry-run and --overwrite.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -11904,7 +12032,7 @@ Format: %7, %8</source>
 <context>
     <name>LevelPatchCap</name>
     <message>
-        <location filename="../src/cli/cli.cpp" line="+8878"/>
+        <location filename="../src/cli/cli.cpp" line="+8880"/>
         <source>Added %1 patch caps.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -12110,7 +12238,7 @@ Format: %7, %8</source>
 <context>
     <name>LevelPatchCapCli</name>
     <message>
-        <location filename="../src/cli/cli.cpp" line="-8916"/>
+        <location filename="../src/cli/cli.cpp" line="-8918"/>
         <source>Cap the boundaries of repeatable --patch ids as one map edit, selecting the caps: --style radial (the default, planar radial caps that close loops as discs and arcs on their chord) or NetRadiant Custom&apos;s bevel, endcap, inverted-bevel, inverted-endcap and cylinder seams; the bevels need boundaries of 3 or 5 control points, the end caps 5 and cylinder 9. Repeatable --boundary first-row|last-row|first-column|last-column, optional --texture, --uv planar|boundary, --units-per-tile N, --center X,Y,Z (radial, one boundary) and --invert. Patches a style cannot cap are skipped and listed.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -12118,7 +12246,7 @@ Format: %7, %8</source>
 <context>
     <name>LevelPatchStitch</name>
     <message>
-        <location line="+8963"/>
+        <location line="+8965"/>
         <source>%1 paired controls; maximum gap %2, movement %3.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -12182,7 +12310,7 @@ Format: %7, %8</source>
 <context>
     <name>LevelPatchToolsCli</name>
     <message>
-        <location filename="../src/cli/cli.cpp" line="-8962"/>
+        <location filename="../src/cli/cli.cpp" line="-8964"/>
         <source>Convert brush faces of a Quake III map to flat patches in their materials, keeping their texture mapping, as TrenchBroom&apos;s Convert Selection to Patches does: every face of repeatable --object brush:ID or entity:ID brushes (removed unless --keep-brushes) and repeatable --face face:brushId:faceNumber faces (one-based; their brushes stay). A face of more than four corners becomes several patches. --columns and --rows set each patch&apos;s odd grid, 3 to 31 (3 by 3 by default); --texture-size W,H or --package gives classic and Valve 220 faces their image sizes (64 by 64 otherwise). One undo step; requires --output.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -15348,7 +15476,7 @@ Format: %7, %8</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+9448"/>
+        <location line="+9450"/>
         <source>Choose exactly one surface operation: --shift, --scale, --scale-step, --degrees, --clockwise, --fit, --align, --natural, --face-aligned, --reset-alignment, --radiant-reset, --project, --project-direction, --flip, --camera-shift or --camera-flip, or Reset Textures values (--set-* and --rename).</source>
         <translation type="unfinished"></translation>
     </message>
@@ -17213,7 +17341,7 @@ Format: %7, %8</source>
 <context>
     <name>LevelTransformCli</name>
     <message>
-        <location filename="../src/cli/cli.cpp" line="-11127"/>
+        <location filename="../src/cli/cli.cpp" line="-11129"/>
         <source>Rotate map objects by --degrees or --turns about --axis, or by --euler x,y,z degrees about X, then Y, then Z as one step (NetRadiant Custom&apos;s Arbitrary Rotation), with --texture-lock on|off (default on), an optional --pivot or grid-rounded --pivot-grid centre, and explicit --allow-valve220 conversion. --around x,y,z, --angle-step N or --context GROUP turns the whole selection by --degrees about any direction through its centre or --pivot, as the Levels Rotate tool does.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -20078,7 +20206,7 @@ Format: %7, %8</source>
 <context>
     <name>ModelAnimationCli</name>
     <message>
-        <location filename="../src/cli/cli.cpp" line="+15406"/>
+        <location filename="../src/cli/cli.cpp" line="+15418"/>
         <source>  Saved FPS: %1; configure native game timing separately.
 </source>
         <translation type="unfinished"></translation>
@@ -20644,7 +20772,7 @@ Format: %7, %8</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="-15577"/>
+        <location filename="../src/cli/cli.cpp" line="-15588"/>
         <source>Inspect or edit stored joint curves with --clip N --joint NAME. Use --operation capture|set-key|remove-key|move-key|replace|bake. Keys use --channel tx/ty/tz/rx/ry/rz/sx/sy/sz --frame N; set-key requires --value N and accepts --interpolation step|linear|cubic|step-next --tangent auto|clamped|free|flat with --in-slope and --out-slope for free tangents. move-key requires --new-frame N; replace reads --curves group.json. Quaternion rotation: convert-rotation --to quaternion|euler [--every-sample] switches the joint between Euler channels and quaternion keys (slerp, or squad for cubic keys) and reports the largest change; set-rotation-key --frame N with --rotate x,y,z (degrees) or --quat x,y,z,w and optional --interpolation, and remove-rotation-key --frame N, edit quaternion keys. Writes require --output .mesh.json; --dry-run validates and --overwrite permits replacement. Bake removes curves while retaining sampled motion.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -23116,7 +23244,7 @@ Original source files remain unchanged.</source>
 <context>
     <name>ModelBoundaryBridge</name>
     <message>
-        <location filename="../src/cli/cli.cpp" line="+15578"/>
+        <location filename="../src/cli/cli.cpp" line="+15589"/>
         <source>bridge-faces requires --faces naming two face regions and covers every frame.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -23234,7 +23362,7 @@ Original source files remain unchanged.</source>
 <context>
     <name>ModelCancellationCli</name>
     <message>
-        <location filename="../src/cli/cli.cpp" line="-14387"/>
+        <location filename="../src/cli/cli.cpp" line="-14397"/>
         <source>Cancelled; nothing was written.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -23953,7 +24081,7 @@ Original source files remain unchanged.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="-1213"/>
+        <location filename="../src/cli/cli.cpp" line="-1214"/>
         <source>Author static or animated collision boxes with --operation inspect|add|fit|fit-animated|fit-hull|fit-animated-hull|animate|freeze|update|transform|duplicate|delete|export-map|place|placed|refresh|export-ase|export-clipmodel|export-cm. export-ase --target doom3 writes the render surfaces plus one collision surface per volume (--material, default textures/common/collision; --package PATH checks that the package&apos;s material scripts give it the collision keyword); export-clipmodel --target doom3 --box NAME writes one volume within Doom 3&apos;s trace model budget for a clipmodel key. export-cm --target doom3 --model-path models/X.ase writes a Doom 3 collision model file (.cm) that the game reads instead of converting that static model&apos;s surfaces. fit-hull fits a convex hull within --profile quake|quake2|quake3|doom3-trace (default quake3) and optional --max-faces K, conservatively simplified to the budget; hulls take every box operation; fit-animated-hull fits a separate shape in every stored frame, and between frames the nearer frame&apos;s shape holds. Use --name, --box, --centre X,Y,Z, --size X,Y,Z and --rotation X,Y,Z. Transform uses --box with --offset/--rotate X,Y,Z in --transform-space world|selection|custom (default world), custom --axis-rotation X,Y,Z, and intrinsic local --scale X,Y,Z, --pivot-mode selection|origin|custom, custom --pivot X,Y,Z and --snap-grid/--snap-angle/--snap-scale. The default pivot is selection centre. Static fitting accepts --frame all|N; fit-animated fits every pose. Both accept optional --surface with --vertices, --faces or --edges. Animate copies a static --box into every frame; freeze keeps --frame N. Animated update/transform require explicit --frame all|N; omitted update fields retain their per-pose values. Inspect accepts --frame N. Export/placement of animated boxes require --frame N and produce static brushes. Export/placement require --target quake|quake2|quake3; Quake III also requires --material for a project clip shader. Use --origin X,Y,Z and --map for placement into a separate output map. All mutations require --output; --dry-run validates without writing. Existing derivatives require --overwrite. Placement writes one func_group that records the mesh source, collision revision, frame and transform; --instance entity:N places through that model entity&apos;s origin, angles and modelscale instead of --origin. placed --map lists those records as current, stale or other-source; refresh --map replaces every stale record from this mesh, or the one named by --group entity:N, as one undo step, optionally following --instance entity:N.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -27306,7 +27434,7 @@ Original source files remain unchanged.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+15406"/>
+        <location line="+15417"/>
         <location filename="../src/cli/model_frames.cpp" line="+400"/>
         <source>--obj-up takes z or y.</source>
         <translation type="unfinished"></translation>
@@ -27724,7 +27852,7 @@ Original source files remain unchanged.</source>
 <context>
     <name>ModelGameSkinCli</name>
     <message>
-        <location filename="../src/cli/cli.cpp" line="-15429"/>
+        <location filename="../src/cli/cli.cpp" line="-15440"/>
         <source>Write the Game preview of one surface at a moment as PNG: what the engine puts on the model, as the Mesh Editor&apos;s Shading &gt; Game draws it. Quake MDL skins: the skin group member at --time, player colours --top and --bottom (rows 0-13; indices 16-31 and 96-111), --quake-renderer glquake|modern|software (fullbright indices 224-255 go to the unlit layer except in GLQuake; software samples point-wise) and GLQuake&apos;s flood fill (--no-flood-fill turns it off). Quake III: the surface&apos;s shader from --package composed stage by stage in texture space with blends, alphaFunc, rgbGen/alphaGen and tcMod at --time. --output writes the lit layer, --glow-output the unlit layer; JSON gives sizes, the frame shown, image hashes and what was approximated.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -28749,7 +28877,7 @@ Original source files remain unchanged.</source>
 <context>
     <name>ModelImportCli</name>
     <message>
-        <location filename="../src/cli/cli.cpp" line="+15406"/>
+        <location filename="../src/cli/cli.cpp" line="+15417"/>
         <source>Unknown palette family: %1. Choose %2.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -28762,7 +28890,7 @@ Original source files remain unchanged.</source>
 <context>
     <name>ModelImportRepairCli</name>
     <message>
-        <location line="-17727"/>
+        <location line="-17738"/>
         <source>Review a repair for .mesh.json, MDL, MD2 or MD3. Remove unusable faces across all poses, rebuild unusable normals and remove orphaned seams while retaining other data. Without --output this is read-only. --output requires a new .mesh.json; --dry-run validates without writing. Existing files and changed inputs are protected.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -32020,7 +32148,7 @@ Original source files remain unchanged.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+15430"/>
+        <location line="+15441"/>
         <source>--clips requires clip names or indexes separated by commas, or - for the bind pose alone.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -33273,7 +33401,7 @@ Original source files remain unchanged.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="-15109"/>
+        <location filename="../src/cli/cli.cpp" line="-15120"/>
         <source>Inspect or author joints and weights in an editable source. --operation list (default), add (--name, optional --parent and --origin x,y,z), rename (--joint --name), reparent (--joint --parent), remove (--joint), weight (--joint --surface N --vertices all|N,N --weight 0..1), or limits (--joint --min x,y,z --max x,y,z in degrees, or --clear; --swing-twist x|y|z bounds the twist about that bone axis and the swing inside the ellipse of the other two axes&apos; angles) to set the rotation limits chain IK honours. Parent - means no parent. Listing accepts --surface and --vertices together to inspect weights. Edits require --output .mesh.json; --dry-run validates and --overwrite permits replacement. Reparenting preserves poses; deleting requires an unused leaf. Weight edits protect independent frame edits.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -37113,7 +37241,7 @@ Target materials: %2
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+15500"/>
+        <location line="+15511"/>
         <source>--surfaces applies only to transform and cannot be mixed with --surface or component selectors.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -37335,7 +37463,7 @@ Target materials: %2
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="-15708"/>
+        <location filename="../src/cli/cli.cpp" line="-15719"/>
         <source>List or edit model surfaces across every animation pose. Use --operation rename|separate|move|duplicate|delete|join, --surface N for a source, --name for a new name, --faces all or comma-separated indices for separate/move, and --surfaces indices with --target-surface N for join. Move also requires --target-surface. Different material slots require --adopt-target-materials. Edits require --output .mesh.json; --dry-run validates and --overwrite permits replacing an existing output. On skeletal models every vertex keeps its own weights, JSON reports skinProvenance, JSON and text mark each surface skinned or not skinned, and a surface cannot mix skinned and unskinned vertices.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -37691,7 +37819,7 @@ Target materials: %2
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="+16146"/>
+        <location line="+16157"/>
         <source>The source stores %n detail level(s); model build writes the base model only. Write the set with model lod, which uses the stored levels.</source>
         <translation type="unfinished">
             <numerusform></numerusform>
@@ -38769,7 +38897,7 @@ Target materials: %2
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="-15795"/>
+        <location filename="../src/cli/cli.cpp" line="-15806"/>
         <source>Inspect texture pixels per model unit for UV islands. Require --texture-size N or WIDTHxHEIGHT using original image dimensions. --surface N and --reference-frame N default to zero; --faces all or unique indices expand to complete islands. Add --target N --mode individual|group (default individual) and --output .mesh.json to set density; group preserves relative island scales. --surfaces all|N,N measures or matches several surfaces together (the first, or --surface, takes --faces; the others count whole), with --texture-size-for SURFACE=WIDTHxHEIGHT once per surface whose skin differs; group mode then keeps their relative density. --dry-run validates and --overwrite permits replacing a separate output.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -39976,7 +40104,7 @@ Target materials: %2
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="+15833"/>
+        <location filename="../src/cli/cli.cpp" line="+15844"/>
         <source>--uv-pack-scale requires uv-pack-around and one value: fit or preserve.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -41048,7 +41176,7 @@ SHA-256: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="-15902"/>
+        <location filename="../src/cli/cli.cpp" line="-15913"/>
         <source>Paint skeletal weights with --surface N --joint NAME --vertices all|N,N, --mode replace|add|subtract|smooth, --value 0..1 (except smooth), --strength above zero and up to one, and --opacity 0..1. Preserve --locked-joints NAME,NAME; --remainder-joint NAME handles reducing a sole influence. Alternatively replay --stroke-file recipe.json. Require --output .mesh.json; --dry-run validates and --overwrite permits replacement. Strokes normalise unlocked weights, preserve bind geometry and update retained skeletal poses atomically.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -42004,7 +42132,7 @@ After: %3</source>
 <context>
     <name>ModelWholeTransform</name>
     <message>
-        <location filename="../src/cli/cli.cpp" line="+15641"/>
+        <location filename="../src/cli/cli.cpp" line="+15652"/>
         <source>transform-model moves the whole model in every frame. Omit component selectors and use --frame all (the default).</source>
         <translation type="unfinished"></translation>
     </message>
@@ -42380,7 +42508,7 @@ Batches: %4 · In progress: %5</source>
 <context>
     <name>PackageCopyLimitsCli</name>
     <message>
-        <location filename="../src/cli/cli.cpp" line="-16031"/>
+        <location filename="../src/cli/cli.cpp" line="-16043"/>
         <source>Inspect or propose per-window temporary-copy limits with --max-mib, --max-files, --max-entries and --max-batches. Default read-only/dry run; --write saves limits. Live reservations are available in the GUI.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -46361,6 +46489,34 @@ Grids: %5 × %6 and %7 × %8</source>
     </message>
 </context>
 <context>
+    <name>SingleInstance</name>
+    <message>
+        <location filename="../src/app/single_instance.cpp" line="+147"/>
+        <source>A request names between 1 and %1 files.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>The running studio did not answer within %1 ms.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>No studio is running with these settings.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+31"/>
+        <source>The running studio refused the request (%1).</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+37"/>
+        <source>Another studio already opens the files started with these settings.</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
     <name>SlopStudioAbout</name>
     <message>
         <location filename="../src/core/studio_manifest.cpp" line="+116"/>
@@ -46502,7 +46658,7 @@ Grids: %5 × %6 and %7 × %8</source>
 <context>
     <name>SlopStudioAdvancedStudio</name>
     <message>
-        <location filename="../src/core/advanced_studio.cpp" line="+85"/>
+        <location filename="../src/core/advanced_studio.cpp" line="+87"/>
         <source> (line %1)</source>
         <translation type="unfinished"></translation>
     </message>
@@ -46522,7 +46678,7 @@ Grids: %5 × %6 and %7 × %8</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+15"/>
+        <location line="+66"/>
         <source>Shader graph: parse idTech3 shader scripts, list stages, preview directives, edit blend/map directives, round-trip to text, and validate texture references against mounted packages.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -46532,7 +46688,7 @@ Grids: %5 × %6 and %7 × %8</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-180"/>
+        <location line="-231"/>
         <source>Function</source>
         <translation type="unfinished"></translation>
     </message>
@@ -46702,7 +46858,7 @@ Grids: %5 × %6 and %7 × %8</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+87"/>
+        <location line="+138"/>
         <source>Code IDE: index source trees, expose language-service hook descriptors, run the editor&apos;s text checks, search symbols, and list the project&apos;s build entry points.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -46812,12 +46968,12 @@ Grids: %5 × %6 and %7 × %8</source>
         <location line="+19"/>
         <location line="+6"/>
         <location line="+4"/>
-        <location line="+730"/>
+        <location line="+784"/>
         <source>none</source>
         <translation type="unfinished">žádné</translation>
     </message>
     <message>
-        <location line="-758"/>
+        <location line="-812"/>
         <location line="+25"/>
         <location line="+2"/>
         <source>default</source>
@@ -46908,7 +47064,7 @@ Grids: %5 × %6 and %7 × %8</source>
         <location line="+4"/>
         <location line="+87"/>
         <location line="+87"/>
-        <location line="+239"/>
+        <location line="+293"/>
         <location line="+238"/>
         <location line="+15"/>
         <location line="+21"/>
@@ -46916,7 +47072,7 @@ Grids: %5 × %6 and %7 × %8</source>
         <translation type="unfinished">Upozornění: %1</translation>
     </message>
     <message>
-        <location line="-684"/>
+        <location line="-738"/>
         <source>No shader texture references.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -47039,22 +47195,22 @@ Grids: %5 × %6 and %7 × %8</source>
     </message>
     <message>
         <location line="+0"/>
-        <location line="+598"/>
+        <location line="+652"/>
         <location line="+1"/>
         <location line="+13"/>
         <source>yes</source>
         <translation type="unfinished">ano</translation>
     </message>
     <message>
-        <location line="-612"/>
-        <location line="+598"/>
+        <location line="-666"/>
+        <location line="+652"/>
         <location line="+1"/>
         <location line="+13"/>
         <source>no</source>
         <translation type="unfinished">ne</translation>
     </message>
     <message>
-        <location line="-606"/>
+        <location line="-660"/>
         <source>Error: %1</source>
         <translation type="unfinished"></translation>
     </message>
@@ -47216,7 +47372,7 @@ Grids: %5 × %6 and %7 × %8</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+218"/>
+        <location line="+272"/>
         <source>Build entry points:</source>
         <translation type="unfinished"></translation>
     </message>
@@ -47226,7 +47382,7 @@ Grids: %5 × %6 and %7 × %8</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-225"/>
+        <location line="-279"/>
         <source>Descriptor active; external language server not configured.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -47337,12 +47493,12 @@ Grids: %5 × %6 and %7 × %8</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+20"/>
+        <location line="+54"/>
         <source>File scan stopped at %1 candidate files.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+14"/>
+        <location line="+29"/>
         <source>Unable to read source file.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -47352,8 +47508,9 @@ Grids: %5 × %6 and %7 × %8</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+2"/>
-        <location line="+15"/>
+        <location line="-19"/>
+        <location line="+21"/>
+        <location line="+16"/>
         <source>Source index reached its total input size limit.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -47368,17 +47525,17 @@ Grids: %5 × %6 and %7 × %8</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+16"/>
+        <location line="-68"/>
         <source>Symbol or diagnostic limits were reached, or a line exceeded 8192 characters.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+14"/>
+        <location line="+99"/>
         <source>Source index reached its directory entry limit.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+28"/>
+        <location line="+31"/>
         <source>%1: %2</source>
         <translation type="unfinished"></translation>
     </message>
@@ -52518,7 +52675,7 @@ Select a WAV asset, or the audio could not be decoded.</source>
 <context>
     <name>SlopStudioAssistant</name>
     <message>
-        <location filename="../src/app/application_shell.cpp" line="+17331"/>
+        <location filename="../src/app/application_shell.cpp" line="+17284"/>
         <source>Show the raw JSON</source>
         <translation type="unfinished"></translation>
     </message>
@@ -53619,34 +53776,34 @@ Select a WAV asset, or the audio could not be decoded.</source>
     <name>SlopStudioBuildPipeline</name>
     <message>
         <location filename="../src/core/build_pipeline.cpp" line="+50"/>
-        <location line="+2313"/>
+        <location line="+2455"/>
         <source>(not resolved)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2111"/>
+        <location line="-2253"/>
         <location line="+9"/>
-        <location line="+1164"/>
+        <location line="+1306"/>
         <source>Stage &quot;%1&quot;: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1167"/>
+        <location line="-1309"/>
         <source>Stage &quot;%1&quot; input %2 does not exist yet; it is produced by an earlier stage of this pipeline.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+148"/>
+        <location line="+192"/>
         <source>Build pipeline &quot;%1&quot; is not known.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+6"/>
+        <location line="+8"/>
         <source>Pipeline input path is required.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+3"/>
+        <location line="+4"/>
         <source>Pipeline input file does not exist: %1</source>
         <translation type="unfinished"></translation>
     </message>
@@ -53686,7 +53843,7 @@ Select a WAV asset, or the audio could not be decoded.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+74"/>
+        <location line="+84"/>
         <source>No stage of this pipeline is enabled; nothing would be compiled.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -53775,23 +53932,45 @@ Select a WAV asset, or the audio could not be decoded.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-256"/>
-        <location line="+712"/>
+        <location line="-313"/>
+        <location line="+33"/>
+        <location line="+804"/>
+        <location line="+11"/>
         <source>Stage &quot;%1&quot; uses ${%2}, which is not a variable of this pipeline.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-698"/>
+        <location line="-834"/>
         <source>Stage &quot;%1&quot; leaves out &quot;%2&quot; because %3 is empty.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+64"/>
+        <location line="+25"/>
+        <source>Stage &quot;%1&quot;: %2 uses ${%3}, which is empty for this run.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+16"/>
+        <source>its program</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>its working folder</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>the output %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+63"/>
         <source>Stage is turned off in this project pipeline.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+261"/>
+        <location line="+271"/>
         <source>Runs the complete Quake III-family loop: BSP, visibility, and lighting through SlopMap3.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -53907,7 +54086,7 @@ Select a WAV asset, or the audio could not be decoded.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+192"/>
+        <location line="+249"/>
         <source>A pipeline id uses lower-case letters, digits and hyphens.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -53957,27 +54136,37 @@ Select a WAV asset, or the audio could not be decoded.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+5"/>
+        <location line="+6"/>
         <source>Stage &quot;%1&quot;: compiler profile &quot;%2&quot; is not known.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+4"/>
+        <location line="+6"/>
         <source>Stage &quot;%1&quot; is a %2 compiler, but the pipeline starts with a %3 one.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+3"/>
+        <location line="+4"/>
+        <source>Stage &quot;%1&quot;: name the program it runs.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Stage &quot;%1&quot;: the diagnostic pattern %2 is not a regular expression: %3</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+13"/>
         <source>Stage &quot;%1&quot;: the arguments have an unclosed quote.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+91"/>
+        <location line="+96"/>
         <source>Project pipeline &quot;%1&quot; is left out: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+78"/>
+        <location line="+79"/>
         <source>Could not create the manifest directory %1; stage manifests will not be written.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -54501,7 +54690,7 @@ Select a WAV asset, or the audio could not be decoded.</source>
 <context>
     <name>SlopStudioCLI</name>
     <message>
-        <location filename="../src/cli/cli.cpp" line="+14997"/>
+        <location filename="../src/cli/cli.cpp" line="+15009"/>
         <source>Preview: %1 triangles, %2 walls, %3 floors, %4 ceilings.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -54660,7 +54849,7 @@ Select a WAV asset, or the audio could not be decoded.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/code_editor.cpp" line="+291"/>
+        <location filename="../src/app/code_editor.cpp" line="+379"/>
         <source>Line numbers</source>
         <translation type="unfinished"></translation>
     </message>
@@ -54669,8 +54858,48 @@ Select a WAV asset, or the audio could not be decoded.</source>
         <source>Enclosing blocks</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <location line="+209"/>
+        <source>EditorConfig: %1, from %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+168"/>
+        <source>Gold &apos;%1&apos; (%2)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Gold space (%1)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Quake character %1, %2 with the high bit set</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Quake gold bracket &apos;%1&apos; (%2)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Quake gold digit %1 (%2)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Quake character %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Control character U+%1</source>
+        <translation type="unfinished"></translation>
+    </message>
     <message numerus="yes">
-        <location line="+658"/>
+        <location line="+449"/>
         <source>%n line(s)</source>
         <translation type="unfinished">
             <numerusform></numerusform>
@@ -54679,7 +54908,7 @@ Select a WAV asset, or the audio could not be decoded.</source>
         </translation>
     </message>
     <message>
-        <location line="+372"/>
+        <location line="+405"/>
         <source>Unfold lines %1 to %2</source>
         <translation type="unfinished"></translation>
     </message>
@@ -54689,7 +54918,7 @@ Select a WAV asset, or the audio could not be decoded.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1946"/>
+        <location line="+2024"/>
         <location line="+12"/>
         <location line="+1"/>
         <source>Find in file</source>
@@ -54855,7 +55084,7 @@ Select a WAV asset, or the audio could not be decoded.</source>
         </translation>
     </message>
     <message>
-        <location filename="../src/app/code_snippet.cpp" line="+42"/>
+        <location filename="../src/app/code_snippet.cpp" line="+44"/>
         <source>Snippet field %1 of %2</source>
         <translation type="unfinished"></translation>
     </message>
@@ -56796,13 +57025,13 @@ Select a WAV asset, or the audio could not be decoded.</source>
 <context>
     <name>SlopStudioCompilerProfiles</name>
     <message>
-        <location filename="../src/core/build_pipeline.cpp" line="-2337"/>
-        <location filename="../src/core/compiler_profiles.cpp" line="+1165"/>
+        <location filename="../src/core/build_pipeline.cpp" line="-2479"/>
+        <location filename="../src/core/compiler_profiles.cpp" line="+1325"/>
         <source>Input file does not exist.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/core/compiler_profiles.cpp" line="-1083"/>
+        <location filename="../src/core/compiler_profiles.cpp" line="-1242"/>
         <source>Target BSP2</source>
         <translation type="unfinished"></translation>
     </message>
@@ -57242,7 +57471,7 @@ Select a WAV asset, or the audio could not be decoded.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+15"/>
+        <location line="+33"/>
         <source>GMQCC progs</source>
         <translation type="unfinished"></translation>
     </message>
@@ -57277,7 +57506,22 @@ Select a WAV asset, or the audio could not be decoded.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+109"/>
+        <location line="+84"/>
+        <source>Custom program</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Any file, or none</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Runs a program of your own with your arguments in your folder: make, cmake --build, a Quake III game.bat that runs q3lcc and q3asm, or ZDoom&apos;s acc. Its output is read for problems like a compiler&apos;s, and the files you name are checked and registered.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+56"/>
         <source>Choose a Doom 3, Quake 4, Prey or The Dark Mod installation: dmap runs inside the game.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -57322,12 +57566,37 @@ Select a WAV asset, or the audio could not be decoded.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <location line="+51"/>
+        <source>The working folder %1 does not exist yet; the stage cannot start until it does.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+17"/>
+        <source>Name the program this stage runs.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The program %1 was not found in the working folder or on PATH, so the stage can be reviewed but not run.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+10"/>
+        <source>The diagnostic pattern %1 is not a regular expression: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+19"/>
+        <source>A custom program is told where to write by its own arguments; the requested output path is not passed to it.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <location line="+33"/>
         <source>Compiler profile is not known.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+23"/>
+        <location line="+28"/>
         <source>Compiler executable was not found; command can be reviewed but not run yet.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -57392,7 +57661,7 @@ Select a WAV asset, or the audio could not be decoded.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1214"/>
+        <location line="-1373"/>
         <source>Points SlopMap3 at the game&apos;s base installation directory.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -57487,12 +57756,12 @@ Select a WAV asset, or the audio could not be decoded.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+309"/>
+        <location line="+463"/>
         <source>Compiler profile %1 was renamed %2 when SlopStudio moved to SlopMap2 and SlopMap3.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+223"/>
+        <location line="+228"/>
         <source>SlopMap2 known-issue checks active: %1 high-value issues inherited from ericw-tools are tracked for this profile.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -57503,27 +57772,27 @@ Select a WAV asset, or the audio could not be decoded.</source>
     </message>
     <message>
         <location line="+1"/>
-        <location line="+117"/>
-        <location line="+80"/>
+        <location line="+120"/>
+        <location line="+83"/>
         <source>Profile: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-197"/>
+        <location line="-203"/>
         <location line="+11"/>
-        <location line="+186"/>
+        <location line="+192"/>
         <location line="+1"/>
         <source>(unknown)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-196"/>
-        <location line="+196"/>
+        <location line="-202"/>
+        <location line="+202"/>
         <source>Tool: %1</source>
         <translation type="unfinished">Nástroj: %1</translation>
     </message>
     <message>
-        <location line="-195"/>
+        <location line="-201"/>
         <source>Stage: %1</source>
         <translation type="unfinished"></translation>
     </message>
@@ -57534,111 +57803,111 @@ Select a WAV asset, or the audio could not be decoded.</source>
     </message>
     <message>
         <location line="+2"/>
-        <location line="+193"/>
+        <location line="+199"/>
         <source>State: %1</source>
         <translation type="unfinished">Stav: %1</translation>
     </message>
     <message>
-        <location line="-192"/>
-        <location line="+193"/>
+        <location line="-198"/>
+        <location line="+199"/>
         <source>Runnable: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-193"/>
-        <location line="+193"/>
+        <location line="-199"/>
+        <location line="+199"/>
         <source>yes</source>
         <translation type="unfinished">ano</translation>
     </message>
     <message>
-        <location line="-193"/>
-        <location line="+193"/>
+        <location line="-199"/>
+        <location line="+199"/>
         <source>no</source>
         <translation type="unfinished">ne</translation>
     </message>
     <message>
-        <location line="-192"/>
-        <location line="+112"/>
+        <location line="-198"/>
+        <location line="+115"/>
         <source>Program: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-112"/>
+        <location line="-115"/>
         <source>(not resolved)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+1"/>
-        <location line="+195"/>
+        <location line="+201"/>
         <source>Working directory: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-194"/>
-        <location line="+113"/>
+        <location line="-200"/>
+        <location line="+116"/>
         <source>Input: %1</source>
         <translation type="unfinished">Vstup: %1</translation>
     </message>
     <message>
-        <location line="-112"/>
+        <location line="-115"/>
         <location line="+2"/>
-        <location line="+113"/>
+        <location line="+116"/>
         <source>Expected output: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-110"/>
+        <location line="-113"/>
         <source>Related output (optional): %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+2"/>
-        <location line="+185"/>
+        <location line="+191"/>
         <source>Command line: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-183"/>
-        <location line="+186"/>
+        <location line="-189"/>
+        <location line="+192"/>
         <source>Game folder staging: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-184"/>
+        <location line="-190"/>
         <source>Staged before the run: %1 -&gt; %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+3"/>
-        <location line="+183"/>
+        <location line="+189"/>
         <source>Outputs copied back to: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-179"/>
+        <location line="-185"/>
         <source>Argument presets</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+7"/>
-        <location line="+236"/>
+        <location line="+242"/>
         <source>Known issue notes</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-230"/>
-        <location line="+236"/>
+        <location line="-236"/>
+        <location line="+242"/>
         <source>Known issue checks</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-230"/>
-        <location line="+236"/>
+        <location line="-236"/>
+        <location line="+242"/>
         <source>Preflight warnings</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-230"/>
+        <location line="-236"/>
         <source>Warnings</source>
         <translation type="unfinished">Upozornění</translation>
     </message>
@@ -57648,7 +57917,7 @@ Select a WAV asset, or the audio could not be decoded.</source>
         <translation type="unfinished">Chyby</translation>
     </message>
     <message>
-        <location line="+52"/>
+        <location line="+55"/>
         <source>Compiler command plan created.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -57663,7 +57932,7 @@ Select a WAV asset, or the audio could not be decoded.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+59"/>
+        <location line="+62"/>
         <source>Compiler command manifest</source>
         <translation type="unfinished"></translation>
     </message>
@@ -57791,17 +58060,17 @@ Select a WAV asset, or the audio could not be decoded.</source>
 <context>
     <name>SlopStudioCompilerRegistry</name>
     <message>
-        <location filename="../src/core/compiler_registry.cpp" line="+69"/>
+        <location filename="../src/core/compiler_registry.cpp" line="+70"/>
         <source>Configured compiler executable does not exist: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+198"/>
+        <location line="+235"/>
         <source>Version probe could not start.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+7"/>
+        <location line="+8"/>
         <source>Version probe timed out.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -57916,12 +58185,12 @@ Select a WAV asset, or the audio could not be decoded.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-141"/>
+        <location line="-142"/>
         <source>Version probe could not create its temporary folder.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+142"/>
+        <location line="+143"/>
         <source>Helper discovery currently verifies executable presence only for the hub; SlopStudio does not launch GUI helpers during registry probes.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -57961,7 +58230,7 @@ Select a WAV asset, or the audio could not be decoded.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+6"/>
+        <location line="+7"/>
         <source>FTEQCC</source>
         <translation type="unfinished"></translation>
     </message>
@@ -58126,7 +58395,7 @@ Select a WAV asset, or the audio could not be decoded.</source>
 <context>
     <name>SlopStudioCompilerRunner</name>
     <message>
-        <location filename="../src/core/compiler_runner.cpp" line="+413"/>
+        <location filename="../src/core/compiler_runner.cpp" line="+414"/>
         <source>Known issue note: %1</source>
         <translation type="unfinished"></translation>
     </message>
@@ -58373,7 +58642,7 @@ Select a WAV asset, or the audio could not be decoded.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+125"/>
+        <location line="+129"/>
         <source>Manifest program no longer exists.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -59014,6 +59283,82 @@ Select a WAV asset, or the audio could not be decoded.</source>
         <location line="+5"/>
         <source>Defining the wall texture would create package conflicts.</source>
         <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>SlopStudioEditorConfig</name>
+    <message>
+        <location filename="../src/core/editor_config.cpp" line="+443"/>
+        <source>It is not a file.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>It is larger than 1 MiB, so it was not read.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+52"/>
+        <source>%1, line %2: %3 = %4 is not a value SlopStudio can use, so it is ignored.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+147"/>
+        <source>tab indentation</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <location line="+2"/>
+        <source>indented by %n space(s)</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>space indentation</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>indent size %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>tab width %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>%1 with a byte-order mark</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>trims trailing whitespace</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>ends with a newline</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>no final newline</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <location line="+3"/>
+        <source>%n other setting(s)</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
     </message>
 </context>
 <context>
@@ -80359,23 +80704,28 @@ Searched: %3
 <context>
     <name>SlopStudioMain</name>
     <message>
-        <location filename="../src/main.cpp" line="+230"/>
+        <location filename="../src/main.cpp" line="+255"/>
         <source>Unknown option %1; did you mean --settings-file?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+123"/>
+        <location line="+144"/>
         <source>Starting the 3D renderer</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+50"/>
+        <location line="+49"/>
         <source>Opening the files from the command line</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+21"/>
+        <location line="+26"/>
         <source>Restoring your session</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>A studio with these settings is running but did not answer in time, so the files opened in this new window.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -113689,7 +114039,7 @@ Output: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="-12225"/>
+        <location filename="../src/cli/cli.cpp" line="-12235"/>
         <source>Stage command</source>
         <translation type="unfinished"></translation>
     </message>
@@ -115236,7 +115586,7 @@ Output: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+89"/>
+        <location line="+90"/>
         <location line="+15"/>
         <source>Unable to prepare replacements for %1: %2</source>
         <translation type="unfinished"></translation>
@@ -118988,23 +119338,23 @@ Output: %2</source>
     </message>
     <message>
         <location line="+4"/>
-        <location line="+946"/>
+        <location line="+969"/>
         <source>Find</source>
         <translation type="unfinished">Najít</translation>
     </message>
     <message>
-        <location line="-943"/>
+        <location line="-966"/>
         <source>Move focus to the search or filter field of the current work surface without changing the active mode.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+4"/>
-        <location line="+951"/>
+        <location line="+974"/>
         <source>Preferences</source>
         <translation type="unfinished">Předvolby</translation>
     </message>
     <message>
-        <location line="-948"/>
+        <location line="-971"/>
         <source>Open language, accessibility, theme, density, editor profile, and automation preferences.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -119020,18 +119370,18 @@ Output: %2</source>
     </message>
     <message>
         <location line="+4"/>
-        <location line="+943"/>
+        <location line="+966"/>
         <source>About SlopStudio</source>
         <translation type="unfinished">O aplikaci SlopStudio</translation>
     </message>
     <message>
-        <location line="-940"/>
-        <location line="+942"/>
+        <location line="-963"/>
+        <location line="+965"/>
         <source>Show version, platform, module, and credits information.</source>
         <translation type="unfinished">Zobrazit informace o verzi, platformě, modulech a poděkování.</translation>
     </message>
     <message>
-        <location line="-938"/>
+        <location line="-961"/>
         <source>Quit</source>
         <translation type="unfinished">Ukončit</translation>
     </message>
@@ -119042,67 +119392,67 @@ Output: %2</source>
     </message>
     <message>
         <location line="+6"/>
-        <location line="+882"/>
+        <location line="+905"/>
         <source>Open Project</source>
         <translation type="unfinished">Otevřít projekt</translation>
     </message>
     <message>
-        <location line="-879"/>
+        <location line="-902"/>
         <source>Open or remember a project folder without changing project files.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+4"/>
-        <location line="+881"/>
+        <location line="+904"/>
         <source>Initialize Project Manifest</source>
         <translation type="unfinished">Inicializovat manifest projektu</translation>
     </message>
     <message>
-        <location line="-878"/>
+        <location line="-901"/>
         <source>Write a new studio manifest into the selected project folder.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+4"/>
-        <location line="+881"/>
+        <location line="+904"/>
         <source>Copy Project Manifest</source>
         <translation type="unfinished">Kopírovat manifest projektu</translation>
     </message>
     <message>
-        <location line="-878"/>
+        <location line="-901"/>
         <source>Copy the resolved project manifest to the clipboard for review or support.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+6"/>
-        <location line="+916"/>
+        <location line="+939"/>
         <source>Open Package</source>
         <translation type="unfinished">Otevřít balíček</translation>
     </message>
     <message>
-        <location line="-913"/>
+        <location line="-936"/>
         <source>Open a PAK, WAD, ZIP, or PK3 package for browsing.</source>
         <translation type="unfinished">Otevřít balíček PAK, WAD, ZIP nebo PK3 k procházení.</translation>
     </message>
     <message>
         <location line="+4"/>
-        <location line="+915"/>
+        <location line="+938"/>
         <source>Open Folder As Package</source>
         <translation type="unfinished">Otevřít složku jako balíček</translation>
     </message>
     <message>
-        <location line="-912"/>
+        <location line="-935"/>
         <source>Mount a plain folder with the same read-only package semantics as an archive.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+6"/>
-        <location line="+912"/>
+        <location line="+935"/>
         <source>Close Package</source>
         <translation type="unfinished">Zavřít balíček</translation>
     </message>
     <message>
-        <location line="-905"/>
+        <location line="-928"/>
         <source>Save Package As</source>
         <translation type="unfinished">Uložit balíček jako</translation>
     </message>
@@ -119113,74 +119463,74 @@ Output: %2</source>
     </message>
     <message>
         <location line="+4"/>
-        <location line="+913"/>
+        <location line="+936"/>
         <source>Extract Selected Entries</source>
         <translation type="unfinished">Extrahovat vybrané položky</translation>
     </message>
     <message>
-        <location line="-910"/>
+        <location line="-933"/>
         <source>Extract the selected package entries into a chosen output folder.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+4"/>
-        <location line="+912"/>
+        <location line="+935"/>
         <source>Extract All Entries</source>
         <translation type="unfinished">Extrahovat všechny položky</translation>
     </message>
     <message>
-        <location line="-909"/>
+        <location line="-932"/>
         <source>Extract every package entry into a chosen output folder.</source>
         <translation type="unfinished">Extrahovat všechny položky balíčku do zvolené výstupní složky.</translation>
     </message>
     <message>
         <location line="+4"/>
-        <location line="+911"/>
+        <location line="+934"/>
         <source>Stage Add</source>
         <translation type="unfinished">Připravit přidání</translation>
     </message>
     <message>
-        <location line="-908"/>
+        <location line="-931"/>
         <source>Stage new files for the next package save-as without touching the open package.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+4"/>
-        <location line="+913"/>
+        <location line="+936"/>
         <source>Stage Replace</source>
         <translation type="unfinished">Připravit nahrazení</translation>
     </message>
     <message>
-        <location line="-910"/>
+        <location line="-933"/>
         <source>Stage a replacement for the selected entry without touching the open package.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+4"/>
-        <location line="+915"/>
+        <location line="+938"/>
         <source>Stage Rename</source>
         <translation type="unfinished">Připravit přejmenování</translation>
     </message>
     <message>
-        <location line="-912"/>
-        <location line="+914"/>
+        <location line="-935"/>
+        <location line="+937"/>
         <source>Stage a new archive path for the selected entry.</source>
         <translation type="unfinished">Připravit novou cestu v archivu pro vybranou položku.</translation>
     </message>
     <message>
-        <location line="-910"/>
-        <location line="+917"/>
+        <location line="-933"/>
+        <location line="+940"/>
         <source>Stage Delete</source>
         <translation type="unfinished">Připravit odstranění</translation>
     </message>
     <message>
-        <location line="-914"/>
-        <location line="+916"/>
+        <location line="-937"/>
+        <location line="+939"/>
         <source>Stage the selected entry for removal from the next saved package.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-912"/>
+        <location line="-935"/>
         <source>Undo Package Edit</source>
         <translation type="unfinished">Vrátit zpět úpravu balíčku</translation>
     </message>
@@ -119231,23 +119581,23 @@ Output: %2</source>
     </message>
     <message>
         <location line="+4"/>
-        <location line="+898"/>
+        <location line="+921"/>
         <source>Open Map</source>
         <translation type="unfinished">Otevřít mapu</translation>
     </message>
     <message>
-        <location line="-895"/>
+        <location line="-918"/>
         <source>Open a Quake/Quake III .map or a Doom map lump for inspection and editing.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+6"/>
-        <location line="+895"/>
+        <location line="+918"/>
         <source>Save Map As</source>
         <translation type="unfinished">Uložit mapu jako</translation>
     </message>
     <message>
-        <location line="-888"/>
+        <location line="-911"/>
         <source>Undo Map Edit</source>
         <translation type="unfinished">Vrátit zpět úpravu mapy</translation>
     </message>
@@ -119418,46 +119768,46 @@ Output: %2</source>
     </message>
     <message>
         <location line="+2"/>
-        <location line="+1104"/>
+        <location line="+1127"/>
         <source>Paste at Original Position</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1103"/>
-        <location line="+1104"/>
+        <location line="-1126"/>
+        <location line="+1127"/>
         <source>Paste clipboard objects at their saved coordinates.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1102"/>
-        <location line="+1105"/>
+        <location line="-1125"/>
+        <location line="+1128"/>
         <source>Paste to Camera</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1104"/>
-        <location line="+1105"/>
+        <location line="-1127"/>
+        <location line="+1128"/>
         <source>Centre the pasted assembly on the camera or orbit focus using a snapped translation.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1101"/>
+        <location line="-1124"/>
         <source>Duplicate Selection</source>
         <translation type="unfinished">Duplikovat výběr</translation>
     </message>
     <message>
         <location line="+8"/>
-        <location line="+1086"/>
+        <location line="+1109"/>
         <source>Repeat Last Commands</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1085"/>
+        <location line="-1108"/>
         <source>Replay recorded object transforms and duplications on the current selection.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1001"/>
+        <location line="+1024"/>
         <source>Select Siblings</source>
         <translation type="unfinished"></translation>
     </message>
@@ -119467,13 +119817,13 @@ Output: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1001"/>
-        <location line="+1091"/>
+        <location line="-1024"/>
+        <location line="+1114"/>
         <source>Clear Repeatable Commands</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1223"/>
+        <location line="-1246"/>
         <source>Clear temporary hiding while the Levels surface has focus. Saved scene visibility and view filters remain in effect.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -119828,7 +120178,7 @@ Output: %2</source>
         <translation type="unfinished">Přejít na předchozí kartu editoru kódu.</translation>
     </message>
     <message>
-        <location line="+4"/>
+        <location line="+27"/>
         <source>Zoom In Editor</source>
         <translation type="unfinished">Přiblížit editor</translation>
     </message>
@@ -122059,7 +122409,7 @@ Output: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1268"/>
+        <location line="-1291"/>
         <source>Close the open package while the Packages surface has focus, and report any staged edits that would be discarded.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -122284,7 +122634,37 @@ Output: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+604"/>
+        <location line="+22"/>
+        <source>Split Editor Right</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Show the current file in a second editor group beside this one; both views share its text and undo history.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Move to Other Group</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Move the current file&apos;s tab into the other editor group; Ctrl+Alt+Left does the same.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Focus Other Group</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Move the keyboard focus to the other editor group, which commands then act on.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+587"/>
         <source>Frame the selection in the 2D view and turn the 3D camera to it; with Radiant framing (the NetRadiant Custom and NetRadiant profiles) only the 2D views move.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -125565,7 +125945,7 @@ Output: %2</source>
 <context>
     <name>SlopStudioSetup</name>
     <message>
-        <location filename="../src/core/studio_settings.cpp" line="+1294"/>
+        <location filename="../src/core/studio_settings.cpp" line="+1296"/>
         <source>Open the workspace dashboard and continue normal project work.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -125610,7 +125990,7 @@ Output: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1339"/>
+        <location line="+1414"/>
         <location line="+16"/>
         <source>Welcome and Access</source>
         <translation type="unfinished">Uvítání a usnadnění přístupu</translation>
@@ -126558,7 +126938,7 @@ Output: %2</source>
 <context>
     <name>SlopStudioSyntaxHighlight</name>
     <message>
-        <location filename="../src/app/syntax_highlight.cpp" line="+228"/>
+        <location filename="../src/app/syntax_highlight.cpp" line="+230"/>
         <source>Console Config</source>
         <translation type="unfinished"></translation>
     </message>
@@ -131987,12 +132367,12 @@ Replace what is there with this variant?</source>
 <context>
     <name>TextDocument</name>
     <message>
-        <location filename="../src/core/text_document.cpp" line="+131"/>
+        <location filename="../src/core/text_document.cpp" line="+200"/>
         <source>Text files larger than 4 MiB are read-only.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+106"/>
+        <location line="+108"/>
         <source>UTF-32 is not supported. This preview is read-only.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -132002,12 +132382,12 @@ Replace what is there with this variant?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-139"/>
+        <location line="-142"/>
         <source>Binary control characters were found. This preview is read-only.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+169"/>
+        <location line="+172"/>
         <source>The text file could not be opened: %1</source>
         <translation type="unfinished"></translation>
     </message>
@@ -132017,7 +132397,7 @@ Replace what is there with this variant?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+102"/>
+        <location line="+114"/>
         <location line="+42"/>
         <source>No output buffer was supplied.</source>
         <translation type="unfinished"></translation>
@@ -132040,8 +132420,8 @@ Replace what is there with this variant?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-223"/>
-        <location line="+9"/>
+        <location line="-237"/>
+        <location line="+11"/>
         <source>The edited text contains invalid Unicode and cannot be saved.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -132051,12 +132431,12 @@ Replace what is there with this variant?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+66"/>
+        <location line="+71"/>
         <source>Line %1, column %2: &apos;%3&apos; (U+%4) cannot be stored in this %5 file. Remove it, or use Save As to save the file as UTF-8.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+78"/>
+        <location line="+85"/>
         <source>The encoded file exceeds the 4 MiB limit.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -132129,8 +132509,13 @@ Replace what is there with this variant?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+39"/>
+        <location line="+40"/>
         <source>8-bit (ISO-8859-1)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>DOS (CP437)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -132172,7 +132557,7 @@ Replace what is there with this variant?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+23"/>
+        <location line="+24"/>
         <source>The recovery folder is unavailable or is a link.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -132298,8 +132683,8 @@ Replace what is there with this variant?</source>
         <location line="+3"/>
         <location line="+3"/>
         <location line="+3"/>
-        <location filename="../src/app/application_shell.cpp" line="-14733"/>
-        <location line="+2724"/>
+        <location filename="../src/app/application_shell.cpp" line="-14684"/>
+        <location line="+2727"/>
         <location line="+603"/>
         <source>Generate</source>
         <translation type="unfinished">Generovat</translation>
@@ -132347,7 +132732,7 @@ Replace what is there with this variant?</source>
     </message>
     <message>
         <location line="+97"/>
-        <location filename="../src/app/application_shell.cpp" line="+12019"/>
+        <location filename="../src/app/application_shell.cpp" line="+11967"/>
         <source>Send to %1?</source>
         <translation type="unfinished">Odeslat na %1?</translation>
     </message>
@@ -132417,7 +132802,7 @@ Replace what is there with this variant?</source>
     </message>
     <message>
         <location line="+9"/>
-        <location filename="../src/app/application_shell.cpp" line="-7447"/>
+        <location filename="../src/app/application_shell.cpp" line="-7448"/>
         <source>Level map texture applied</source>
         <translation type="unfinished">Textura použita v mapě úrovně</translation>
     </message>
@@ -132439,7 +132824,7 @@ Replace what is there with this variant?</source>
         <location line="+41"/>
         <location line="+167"/>
         <location line="+9"/>
-        <location line="+13494"/>
+        <location line="+13564"/>
         <location line="+715"/>
         <location line="+54"/>
         <location line="+473"/>
@@ -132612,7 +132997,7 @@ Replace what is there with this variant?</source>
     <message>
         <location line="+6"/>
         <location line="+106"/>
-        <location filename="../src/app/application_shell.cpp" line="-21445"/>
+        <location filename="../src/app/application_shell.cpp" line="-21462"/>
         <source>Connector</source>
         <translation type="unfinished">Konektor</translation>
     </message>
@@ -132629,11 +133014,11 @@ Replace what is there with this variant?</source>
     <message>
         <location line="+1"/>
         <location line="+106"/>
-        <location filename="../src/app/application_shell.cpp" line="-4542"/>
-        <location line="+1140"/>
+        <location filename="../src/app/application_shell.cpp" line="-4547"/>
+        <location line="+1142"/>
         <location line="+25"/>
-        <location line="+3397"/>
-        <location line="+20517"/>
+        <location line="+3400"/>
+        <location line="+20534"/>
         <location filename="../src/app/code_navigation_actions.cpp" line="+243"/>
         <source>Model</source>
         <translation type="unfinished">Model</translation>
@@ -132651,8 +133036,8 @@ Replace what is there with this variant?</source>
     <message>
         <location line="+1"/>
         <location line="+106"/>
-        <location filename="../src/app/application_shell.cpp" line="-20505"/>
-        <location line="+12661"/>
+        <location filename="../src/app/application_shell.cpp" line="-20522"/>
+        <location line="+12609"/>
         <source>Endpoint</source>
         <translation type="unfinished">Koncový bod</translation>
     </message>
@@ -132664,7 +133049,7 @@ Replace what is there with this variant?</source>
     <message>
         <location line="+1"/>
         <location line="+106"/>
-        <location filename="../src/app/application_shell.cpp" line="-13369"/>
+        <location filename="../src/app/application_shell.cpp" line="-13317"/>
         <location line="+564"/>
         <location line="+161"/>
         <source>Status</source>
@@ -132677,7 +133062,7 @@ Replace what is there with this variant?</source>
     </message>
     <message>
         <location line="+1"/>
-        <location filename="../src/app/application_shell.cpp" line="+12630"/>
+        <location filename="../src/app/application_shell.cpp" line="+12578"/>
         <source>The model name your provider lists</source>
         <translation type="unfinished">Název modelu uvedený vaším poskytovatelem</translation>
     </message>
@@ -132764,15 +133149,15 @@ Replace what is there with this variant?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/application_shell.cpp" line="-17387"/>
-        <location line="+14730"/>
+        <location filename="../src/app/application_shell.cpp" line="-17340"/>
+        <location line="+14682"/>
         <location line="+56"/>
         <location line="+420"/>
         <source>ready</source>
         <translation type="unfinished">připraveno</translation>
     </message>
     <message>
-        <location line="-15204"/>
+        <location line="-15156"/>
         <source>access error</source>
         <translation type="unfinished">chyba přístupu</translation>
     </message>
@@ -132787,20 +133172,20 @@ Replace what is there with this variant?</source>
         <location line="+3"/>
         <location line="+1"/>
         <location line="+25"/>
-        <location line="+11806"/>
+        <location line="+11758"/>
         <location line="+2193"/>
         <source>unknown</source>
         <translation type="unfinished">neznámé</translation>
     </message>
     <message>
-        <location line="-14326"/>
-        <location line="+22809"/>
-        <location line="+3615"/>
+        <location line="-14278"/>
+        <location line="+22771"/>
+        <location line="+3680"/>
         <source>%1 — %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-26417"/>
+        <location line="-26444"/>
         <source>System</source>
         <translation type="unfinished">Systém</translation>
     </message>
@@ -132864,7 +133249,7 @@ Replace what is there with this variant?</source>
     <message>
         <location line="+18"/>
         <location line="+16"/>
-        <location line="+6341"/>
+        <location line="+6293"/>
         <location line="+693"/>
         <location line="+452"/>
         <location line="+534"/>
@@ -132872,47 +133257,47 @@ Replace what is there with this variant?</source>
         <translation type="unfinished">Nečinné</translation>
     </message>
     <message>
-        <location line="-8034"/>
+        <location line="-7986"/>
         <source>Queued</source>
         <translation type="unfinished">Ve frontě</translation>
     </message>
     <message>
         <location line="+2"/>
-        <location line="+6964"/>
+        <location line="+6916"/>
         <location filename="../src/app/audio_browser_actions.cpp" line="+157"/>
         <source>Loading</source>
         <translation type="unfinished">Načítání</translation>
     </message>
     <message>
-        <location line="-6962"/>
-        <location line="+12980"/>
+        <location line="-6914"/>
+        <location line="+12932"/>
         <location line="+377"/>
-        <location line="+13248"/>
+        <location line="+13328"/>
         <source>Running</source>
         <translation type="unfinished">Běží</translation>
     </message>
     <message>
-        <location line="-26603"/>
-        <location line="+27205"/>
-        <location filename="../src/app/code_language_actions.cpp" line="+138"/>
+        <location line="-26635"/>
+        <location line="+27245"/>
+        <location filename="../src/app/code_language_actions.cpp" line="+177"/>
         <location filename="../src/app/code_problems_actions.cpp" line="+43"/>
         <source>Warning</source>
         <translation type="unfinished">Upozornění</translation>
     </message>
     <message>
-        <location line="-27203"/>
+        <location line="-27243"/>
         <source>Failed</source>
         <translation type="unfinished">Selhalo</translation>
     </message>
     <message>
         <location line="+2"/>
-        <location line="+7555"/>
+        <location line="+7507"/>
         <location line="+4636"/>
         <source>Cancelled</source>
         <translation type="unfinished">Zrušeno</translation>
     </message>
     <message>
-        <location line="-12189"/>
+        <location line="-12141"/>
         <source>Completed</source>
         <translation type="unfinished">Dokončeno</translation>
     </message>
@@ -132946,12 +133331,12 @@ Replace what is there with this variant?</source>
     <message>
         <location line="+4"/>
         <location line="+28"/>
-        <location line="+26390"/>
+        <location line="+26417"/>
         <source>Unknown</source>
         <translation type="unfinished">Neznámé</translation>
     </message>
     <message>
-        <location line="-26411"/>
+        <location line="-26438"/>
         <location line="+4"/>
         <location filename="../src/app/code_navigation_actions.cpp" line="+7"/>
         <source>File</source>
@@ -132981,33 +133366,33 @@ Replace what is there with this variant?</source>
     <message>
         <location line="+13"/>
         <location line="+14"/>
-        <location line="+6985"/>
+        <location line="+6937"/>
         <location line="+5"/>
-        <location line="+14863"/>
+        <location line="+14873"/>
         <location filename="../src/app/package_context_actions.cpp" line="+22"/>
         <source>Unavailable</source>
         <translation type="unfinished">Nedostupné</translation>
     </message>
     <message>
-        <location line="-21863"/>
+        <location line="-21825"/>
         <location filename="../src/app/code_edit_commands.cpp" line="+55"/>
         <source>Text</source>
         <translation type="unfinished">Text</translation>
     </message>
     <message>
         <location line="+2"/>
-        <location line="+4513"/>
+        <location line="+4518"/>
         <location filename="../src/app/code_navigation_actions.cpp" line="-2"/>
         <source>Image</source>
         <translation type="unfinished">Obrázek</translation>
     </message>
     <message>
-        <location line="-4509"/>
+        <location line="-4514"/>
         <location line="+290"/>
-        <location line="+4221"/>
+        <location line="+4226"/>
         <location line="+960"/>
         <location line="+37"/>
-        <location line="+3217"/>
+        <location line="+3164"/>
         <location line="+6464"/>
         <location filename="../src/app/asset_workbench_actions.cpp" line="+94"/>
         <location line="+2"/>
@@ -133019,7 +133404,7 @@ Replace what is there with this variant?</source>
         <translation type="unfinished">Audio</translation>
     </message>
     <message>
-        <location line="-15187"/>
+        <location line="-15139"/>
         <source>Binary</source>
         <translation type="unfinished">Binární</translation>
     </message>
@@ -133030,12 +133415,12 @@ Replace what is there with this variant?</source>
     </message>
     <message>
         <location line="+1"/>
-        <location line="+11684"/>
+        <location line="+11636"/>
         <source>Size exceeds the supported range</source>
         <translation type="unfinished">Velikost překračuje podporovaný rozsah</translation>
     </message>
     <message>
-        <location line="-11683"/>
+        <location line="-11635"/>
         <location line="+10"/>
         <source>%1 B</source>
         <translation type="unfinished">%1 B</translation>
@@ -133103,14 +133488,14 @@ Replace what is there with this variant?</source>
     <message>
         <location line="+1"/>
         <location line="+29"/>
-        <location line="+11954"/>
+        <location line="+11906"/>
         <location line="+1209"/>
         <location filename="../src/app/package_context_actions.cpp" line="+7"/>
         <source>Format: %1</source>
         <translation type="unfinished">Formát: %1</translation>
     </message>
     <message>
-        <location line="-13191"/>
+        <location line="-13143"/>
         <source>Dimensions: %1</source>
         <translation type="unfinished">Rozměry: %1</translation>
     </message>
@@ -133139,7 +133524,7 @@ Replace what is there with this variant?</source>
         <location line="+61"/>
         <location line="+1"/>
         <location line="+1"/>
-        <location line="+6109"/>
+        <location line="+6061"/>
         <location line="+6"/>
         <location line="+5653"/>
         <location line="+1"/>
@@ -133151,11 +133536,11 @@ Replace what is there with this variant?</source>
         <translation type="unfinished">ano</translation>
     </message>
     <message>
-        <location line="-14488"/>
+        <location line="-14440"/>
         <location line="+61"/>
         <location line="+1"/>
         <location line="+1"/>
-        <location line="+6109"/>
+        <location line="+6061"/>
         <location line="+6"/>
         <location line="+5653"/>
         <location line="+1"/>
@@ -133167,7 +133552,7 @@ Replace what is there with this variant?</source>
         <translation type="unfinished">ne</translation>
     </message>
     <message>
-        <location line="-14486"/>
+        <location line="-14438"/>
         <source>Palette sample:</source>
         <translation type="unfinished">Ukázka palety:</translation>
     </message>
@@ -133213,13 +133598,13 @@ Replace what is there with this variant?</source>
     </message>
     <message>
         <location line="+18"/>
-        <location line="+14407"/>
+        <location line="+14359"/>
         <location line="+420"/>
         <source>Name: %1</source>
         <translation type="unfinished">Název: %1</translation>
     </message>
     <message>
-        <location line="-14826"/>
+        <location line="-14778"/>
         <source>Profile ID: %1</source>
         <translation type="unfinished">ID profilu: %1</translation>
     </message>
@@ -133230,12 +133615,12 @@ Replace what is there with this variant?</source>
     </message>
     <message>
         <location line="+1"/>
-        <location line="+12217"/>
+        <location line="+12169"/>
         <source>Engine: %1</source>
         <translation type="unfinished">Engine: %1</translation>
     </message>
     <message>
-        <location line="-12216"/>
+        <location line="-12168"/>
         <location line="+29"/>
         <source>Root: %1</source>
         <translation type="unfinished">Kořen: %1</translation>
@@ -133258,7 +133643,7 @@ Replace what is there with this variant?</source>
     <message>
         <location line="+0"/>
         <location line="+1"/>
-        <location line="+6099"/>
+        <location line="+6051"/>
         <location line="+19"/>
         <location line="+1"/>
         <location line="+152"/>
@@ -133273,7 +133658,7 @@ Replace what is there with this variant?</source>
         <translation type="unfinished">žádné</translation>
     </message>
     <message>
-        <location line="-14786"/>
+        <location line="-14738"/>
         <source>Mod package paths: %1</source>
         <translation type="unfinished">Cesty k balíčkům modů: %1</translation>
     </message>
@@ -133320,42 +133705,42 @@ Replace what is there with this variant?</source>
     </message>
     <message>
         <location line="+0"/>
-        <location line="+13147"/>
+        <location line="+13099"/>
         <source>blocked</source>
         <translation type="unfinished">zablokováno</translation>
     </message>
     <message>
-        <location line="-13145"/>
+        <location line="-13097"/>
         <source>Errors:</source>
         <translation type="unfinished">Chyby:</translation>
     </message>
     <message>
         <location line="+6"/>
-        <location line="+14254"/>
+        <location line="+14206"/>
         <source>Warnings:</source>
         <translation type="unfinished">Upozornění:</translation>
     </message>
     <message>
-        <location line="-14243"/>
-        <location line="+6891"/>
-        <location line="+20526"/>
+        <location line="-14195"/>
+        <location line="+6843"/>
+        <location line="+20614"/>
         <source>Project: %1</source>
         <translation type="unfinished">Projekt: %1</translation>
     </message>
     <message>
-        <location line="-27415"/>
+        <location line="-27455"/>
         <source>Ready checks: %1</source>
         <translation type="unfinished">Kontroly v pořádku: %1</translation>
     </message>
     <message>
         <location line="+1"/>
-        <location line="+13961"/>
+        <location line="+13913"/>
         <location filename="../src/app/package_context_actions.cpp" line="+2"/>
         <source>Warnings: %1</source>
         <translation type="unfinished">Upozornění: %1</translation>
     </message>
     <message>
-        <location line="-13960"/>
+        <location line="-13912"/>
         <source>Failures: %1</source>
         <translation type="unfinished">Selhání: %1</translation>
     </message>
@@ -133371,20 +133756,20 @@ Replace what is there with this variant?</source>
     </message>
     <message>
         <location line="+3"/>
-        <location line="+4889"/>
+        <location line="+4894"/>
         <source>Images</source>
         <translation type="unfinished">Obrázky</translation>
     </message>
     <message>
-        <location line="-4886"/>
+        <location line="-4891"/>
         <source>Text And Maps</source>
         <translation type="unfinished">Text a mapy</translation>
     </message>
     <message>
         <location line="+6"/>
-        <location line="+4915"/>
+        <location line="+4920"/>
         <location line="+41"/>
-        <location line="+8279"/>
+        <location line="+8226"/>
         <location line="+1655"/>
         <location filename="../src/app/asset_workbench_actions.cpp" line="-18"/>
         <location line="+2"/>
@@ -133398,7 +133783,7 @@ Replace what is there with this variant?</source>
         <translation type="unfinished">Modely</translation>
     </message>
     <message>
-        <location line="-14887"/>
+        <location line="-14839"/>
         <source>Compiled Maps</source>
         <translation type="unfinished">Zkompilované mapy</translation>
     </message>
@@ -133435,7 +133820,7 @@ Replace what is there with this variant?</source>
         <translation type="unfinished">Studio se zavírá.</translation>
     </message>
     <message>
-        <location line="+254"/>
+        <location line="+256"/>
         <source>Suggestions: %1</source>
         <translation type="unfinished">Návrhy: %1</translation>
     </message>
@@ -133446,8 +133831,8 @@ Replace what is there with this variant?</source>
     </message>
     <message>
         <location line="+0"/>
-        <location line="+1852"/>
-        <location line="+5606"/>
+        <location line="+1855"/>
+        <location line="+5553"/>
         <location line="+6"/>
         <location filename="../src/app/level_sidebar_panels.cpp" line="-877"/>
         <location line="+105"/>
@@ -133456,22 +133841,22 @@ Replace what is there with this variant?</source>
         <translation type="unfinished">Hodnota</translation>
     </message>
     <message>
-        <location line="-7204"/>
+        <location line="-7154"/>
         <location line="+25"/>
-        <location line="+4435"/>
+        <location line="+4438"/>
         <source>Format</source>
         <translation type="unfinished">Formát</translation>
     </message>
     <message>
-        <location line="-4459"/>
-        <location line="+25993"/>
+        <location line="-4462"/>
+        <location line="+26031"/>
         <location filename="../src/app/code_language_actions.cpp" line="+0"/>
         <location filename="../src/app/code_problems_actions.cpp" line="+0"/>
         <source>Error</source>
         <translation type="unfinished">Chyba</translation>
     </message>
     <message>
-        <location line="-25989"/>
+        <location line="-26027"/>
         <source>No model metadata could be read from this entry.</source>
         <translation type="unfinished">Z této položky nelze přečíst žádná metadata modelu.</translation>
     </message>
@@ -133497,24 +133882,24 @@ Replace what is there with this variant?</source>
     </message>
     <message>
         <location line="+2"/>
-        <location line="+3981"/>
+        <location line="+3984"/>
         <source>Frames</source>
         <translation type="unfinished">Snímky</translation>
     </message>
     <message>
-        <location line="-3980"/>
+        <location line="-3983"/>
         <location filename="../src/app/level_view_actions.cpp" line="+172"/>
         <source>Surfaces</source>
         <translation type="unfinished">Povrchy</translation>
     </message>
     <message>
         <location line="+2"/>
-        <location line="+1310"/>
+        <location line="+1313"/>
         <source>Vertices</source>
         <translation type="unfinished">Vrcholy</translation>
     </message>
     <message>
-        <location line="-1309"/>
+        <location line="-1312"/>
         <source>Triangles</source>
         <translation type="unfinished">Trojúhelníky</translation>
     </message>
@@ -133525,19 +133910,19 @@ Replace what is there with this variant?</source>
     </message>
     <message>
         <location line="+0"/>
-        <location line="+25654"/>
+        <location line="+25692"/>
         <location filename="../src/app/level_find_replace_actions.cpp" line="-1"/>
         <source>%1 to %2</source>
         <translation type="unfinished">%1 až %2</translation>
     </message>
     <message>
-        <location line="-25653"/>
+        <location line="-25691"/>
         <source>Radius</source>
         <translation type="unfinished">Poloměr</translation>
     </message>
     <message>
         <location line="+2"/>
-        <location line="+20719"/>
+        <location line="+20679"/>
         <location filename="../src/app/level_geometry_actions.cpp" line="-1260"/>
         <location line="+3"/>
         <location filename="../src/app/level_view_actions.cpp" line="-20"/>
@@ -133545,7 +133930,7 @@ Replace what is there with this variant?</source>
         <translation type="unfinished">Geometrie</translation>
     </message>
     <message>
-        <location line="-20719"/>
+        <location line="-20679"/>
         <source>Header only; this format&apos;s geometry is not decoded yet.</source>
         <translation type="unfinished">Pouze záhlaví; geometrie tohoto formátu zatím není dekódována.</translation>
     </message>
@@ -133647,18 +134032,18 @@ Dvojitým kliknutím nebo stisknutím Enter ji zobrazíte v oblasti Textury.</tr
     </message>
     <message>
         <location line="+47"/>
-        <location line="+16340"/>
+        <location line="+16291"/>
         <source>SlopStudio</source>
         <translation type="unfinished">SlopStudio</translation>
     </message>
     <message>
-        <location line="-16315"/>
-        <location line="+8050"/>
+        <location line="-16266"/>
+        <location line="+8000"/>
         <location line="+2992"/>
-        <location line="+4951"/>
+        <location line="+4952"/>
         <location line="+1900"/>
-        <location line="+3838"/>
-        <location line="+3109"/>
+        <location line="+3845"/>
+        <location line="+3171"/>
         <location filename="../src/app/level_filter_tag_actions.cpp" line="+369"/>
         <location line="+295"/>
         <location line="+15"/>
@@ -133668,7 +134053,7 @@ Dvojitým kliknutím nebo stisknutím Enter ji zobrazíte v oblasti Textury.</tr
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-24827"/>
+        <location line="-24847"/>
         <source>Studio work surface</source>
         <translation type="unfinished">Pracovní oblast studia</translation>
     </message>
@@ -133679,13 +134064,13 @@ Dvojitým kliknutím nebo stisknutím Enter ji zobrazíte v oblasti Textury.</tr
     </message>
     <message>
         <location line="+156"/>
-        <location line="+13340"/>
+        <location line="+13290"/>
         <location line="+185"/>
         <source>Workspace</source>
         <translation type="unfinished">Pracovní prostor</translation>
     </message>
     <message>
-        <location line="-13524"/>
+        <location line="-13474"/>
         <source>Workspace header</source>
         <translation type="unfinished">Záhlaví pracovního prostoru</translation>
     </message>
@@ -133721,13 +134106,13 @@ Dvojitým kliknutím nebo stisknutím Enter ji zobrazíte v oblasti Textury.</tr
     </message>
     <message>
         <location line="+6"/>
-        <location line="+4330"/>
+        <location line="+4280"/>
         <location line="+7436"/>
         <source>Open Project</source>
         <translation type="unfinished">Otevřít projekt</translation>
     </message>
     <message>
-        <location line="-11765"/>
+        <location line="-11715"/>
         <source>Open project folder</source>
         <translation type="unfinished">Otevřít složku projektu</translation>
     </message>
@@ -133743,13 +134128,13 @@ Dvojitým kliknutím nebo stisknutím Enter ji zobrazíte v oblasti Textury.</tr
     </message>
     <message>
         <location line="+2"/>
-        <location line="+5372"/>
+        <location line="+5322"/>
         <location line="+5350"/>
         <source>Project manifest</source>
         <translation type="unfinished">Manifest projektu</translation>
     </message>
     <message>
-        <location line="-10721"/>
+        <location line="-10671"/>
         <source>Project health</source>
         <translation type="unfinished">Stav projektu</translation>
     </message>
@@ -133765,12 +134150,12 @@ Dvojitým kliknutím nebo stisknutím Enter ji zobrazíte v oblasti Textury.</tr
     </message>
     <message>
         <location line="+26"/>
-        <location line="+12921"/>
+        <location line="+12871"/>
         <source>Project Health</source>
         <translation type="unfinished">Stav projektu</translation>
     </message>
     <message>
-        <location line="-12920"/>
+        <location line="-12870"/>
         <source>Workspace context panels</source>
         <translation type="unfinished">Kontextové panely pracovního prostoru</translation>
     </message>
@@ -133791,18 +134176,18 @@ Dvojitým kliknutím nebo stisknutím Enter ji zobrazíte v oblasti Textury.</tr
     </message>
     <message>
         <location line="+3"/>
-        <location line="+2084"/>
-        <location line="+2088"/>
-        <location line="+15546"/>
-        <location line="+4963"/>
-        <location line="+722"/>
+        <location line="+2087"/>
+        <location line="+2035"/>
+        <location line="+15556"/>
+        <location line="+5028"/>
+        <location line="+735"/>
         <location filename="../src/app/code_problems_actions.cpp" line="-221"/>
         <location filename="../src/app/level_sidebar_actions.cpp" line="+284"/>
         <source>Problems</source>
         <translation type="unfinished">Problémy</translation>
     </message>
     <message>
-        <location line="-25394"/>
+        <location line="-25432"/>
         <source>Workspace search</source>
         <translation type="unfinished">Hledání v pracovním prostoru</translation>
     </message>
@@ -133843,13 +134228,13 @@ Dvojitým kliknutím nebo stisknutím Enter ji zobrazíte v oblasti Textury.</tr
     </message>
     <message>
         <location line="+5"/>
-        <location line="+17740"/>
+        <location line="+17691"/>
         <location filename="../src/app/code_navigation_actions.cpp" line="+186"/>
         <source>Copy Path</source>
         <translation type="unfinished">Kopírovat cestu</translation>
     </message>
     <message>
-        <location line="-17739"/>
+        <location line="-17690"/>
         <source>Copy selected virtual path</source>
         <translation type="unfinished">Kopírovat vybranou virtuální cestu</translation>
     </message>
@@ -133910,13 +134295,13 @@ Dvojitým kliknutím nebo stisknutím Enter ji zobrazíte v oblasti Textury.</tr
     </message>
     <message>
         <location line="+1"/>
-        <location line="+4457"/>
+        <location line="+4407"/>
         <location line="+80"/>
         <source>Workspace Details</source>
         <translation type="unfinished">Podrobnosti pracovního prostoru</translation>
     </message>
     <message>
-        <location line="-4536"/>
+        <location line="-4486"/>
         <source>Open a project folder to inspect manifest and health details.</source>
         <translation type="unfinished">Otevřete složku projektu a prohlédněte si podrobnosti manifestu a stavu.</translation>
     </message>
@@ -133953,12 +134338,12 @@ Dvojitým kliknutím nebo stisknutím Enter ji zobrazíte v oblasti Textury.</tr
     </message>
     <message>
         <location line="+5"/>
-        <location line="+11712"/>
+        <location line="+11662"/>
         <source>Clear</source>
         <translation type="unfinished">Vymazat</translation>
     </message>
     <message>
-        <location line="-11711"/>
+        <location line="-11661"/>
         <source>Clear recent projects</source>
         <translation type="unfinished">Vymazat nedávné projekty</translation>
     </message>
@@ -133969,12 +134354,12 @@ Dvojitým kliknutím nebo stisknutím Enter ji zobrazíte v oblasti Textury.</tr
     </message>
     <message>
         <location line="+8"/>
-        <location line="+12703"/>
+        <location line="+12653"/>
         <source>Game Installations</source>
         <translation type="unfinished">Instalace her</translation>
     </message>
     <message>
-        <location line="-12701"/>
+        <location line="-12651"/>
         <source>Game installation summary</source>
         <translation type="unfinished">Souhrn instalací her</translation>
     </message>
@@ -133990,12 +134375,12 @@ Dvojitým kliknutím nebo stisknutím Enter ji zobrazíte v oblasti Textury.</tr
     </message>
     <message>
         <location line="+19"/>
-        <location line="+1383"/>
+        <location line="+1386"/>
         <source>Add</source>
         <translation type="unfinished">Přidat</translation>
     </message>
     <message>
-        <location line="-1382"/>
+        <location line="-1385"/>
         <source>Add game installation</source>
         <translation type="unfinished">Přidat instalaci hry</translation>
     </message>
@@ -134097,21 +134482,21 @@ Dvojitým kliknutím nebo stisknutím Enter ji zobrazíte v oblasti Textury.</tr
     </message>
     <message>
         <location line="+1"/>
-        <location line="+2788"/>
-        <location line="+6790"/>
+        <location line="+2791"/>
+        <location line="+6737"/>
         <source>Shader</source>
         <translation type="unfinished">Shader</translation>
     </message>
     <message>
-        <location line="-9577"/>
-        <location line="+22774"/>
+        <location line="-9527"/>
+        <location line="+22794"/>
         <location line="+279"/>
         <location filename="../src/app/level_geometry_actions.cpp" line="+1149"/>
         <source>Entity</source>
         <translation type="unfinished">Entita</translation>
     </message>
     <message>
-        <location line="-23052"/>
+        <location line="-23072"/>
         <source>Package Plan</source>
         <translation type="unfinished">Plán balíčku</translation>
     </message>
@@ -134172,7 +134557,7 @@ Dvojitým kliknutím nebo stisknutím Enter ji zobrazíte v oblasti Textury.</tr
     </message>
     <message>
         <location line="+27"/>
-        <location line="+6655"/>
+        <location line="+6605"/>
         <location line="+6459"/>
         <location filename="../src/app/code_navigation_actions.cpp" line="-190"/>
         <location line="+134"/>
@@ -134180,7 +134565,7 @@ Dvojitým kliknutím nebo stisknutím Enter ji zobrazíte v oblasti Textury.</tr
         <translation type="unfinished">Úrovně</translation>
     </message>
     <message>
-        <location line="-13113"/>
+        <location line="-13063"/>
         <source>Level editor header</source>
         <translation type="unfinished">Záhlaví editoru úrovní</translation>
     </message>
@@ -134211,13 +134596,13 @@ Dvojitým kliknutím nebo stisknutím Enter ji zobrazíte v oblasti Textury.</tr
     </message>
     <message>
         <location line="+23"/>
-        <location line="+3548"/>
-        <location line="+5571"/>
+        <location line="+3551"/>
+        <location line="+5518"/>
         <source>Save</source>
         <translation type="unfinished">Uložit</translation>
     </message>
     <message>
-        <location line="-9117"/>
+        <location line="-9067"/>
         <source>Save level map</source>
         <translation type="unfinished">Uložit mapu úrovně</translation>
     </message>
@@ -134228,12 +134613,12 @@ Dvojitým kliknutím nebo stisknutím Enter ji zobrazíte v oblasti Textury.</tr
     </message>
     <message>
         <location line="+5"/>
-        <location line="+838"/>
+        <location line="+841"/>
         <source>New Map</source>
         <translation type="unfinished">Nová mapa</translation>
     </message>
     <message>
-        <location line="-837"/>
+        <location line="-840"/>
         <source>New level map</source>
         <translation type="unfinished">Nová mapa úrovně</translation>
     </message>
@@ -134264,12 +134649,12 @@ Dvojitým kliknutím nebo stisknutím Enter ji zobrazíte v oblasti Textury.</tr
     </message>
     <message>
         <location line="+4"/>
-        <location line="+820"/>
+        <location line="+823"/>
         <source>Open Map</source>
         <translation type="unfinished">Otevřít mapu</translation>
     </message>
     <message>
-        <location line="-819"/>
+        <location line="-822"/>
         <source>Open level map</source>
         <translation type="unfinished">Otevřít mapu úrovně</translation>
     </message>
@@ -134325,12 +134710,12 @@ Dvojitým kliknutím nebo stisknutím Enter ji zobrazíte v oblasti Textury.</tr
     </message>
     <message>
         <location line="+10"/>
-        <location line="+5171"/>
+        <location line="+5121"/>
         <source>Save before opening another map?</source>
         <translation type="unfinished">Uložit před otevřením jiné mapy?</translation>
     </message>
     <message>
-        <location line="-5156"/>
+        <location line="-5106"/>
         <source>Level map engine hint</source>
         <translation type="unfinished">Nápověda enginu pro mapu úrovně</translation>
     </message>
@@ -134361,7 +134746,7 @@ Dvojitým kliknutím nebo stisknutím Enter ji zobrazíte v oblasti Textury.</tr
     </message>
     <message>
         <location line="+4"/>
-        <location filename="../src/app/code_tab_actions.cpp" line="+1201"/>
+        <location filename="../src/app/code_tab_actions.cpp" line="+1243"/>
         <location filename="../src/app/level_preview_actions.cpp" line="+85"/>
         <source>Reload</source>
         <translation type="unfinished">Znovu načíst</translation>
@@ -134397,7 +134782,7 @@ Dvojitým kliknutím nebo stisknutím Enter ji zobrazíte v oblasti Textury.</tr
         <translation type="unfinished">Profil kompilátoru používaný příkazem Spustit profil.</translation>
     </message>
     <message>
-        <location line="+8"/>
+        <location line="+11"/>
         <location line="+1650"/>
         <source>Run Profile</source>
         <translation type="unfinished">Spustit profil</translation>
@@ -134435,13 +134820,13 @@ Dvojitým kliknutím nebo stisknutím Enter ji zobrazíte v oblasti Textury.</tr
     </message>
     <message>
         <location line="+1"/>
-        <location line="+5672"/>
+        <location line="+5619"/>
         <location line="+16"/>
         <source>Level Map</source>
         <translation type="unfinished">Mapa úrovně</translation>
     </message>
     <message>
-        <location line="-5687"/>
+        <location line="-5634"/>
         <source>Open a Doom WAD map or Quake-family .map source to inspect and edit.</source>
         <translation type="unfinished">Otevřete mapu z Doom WAD nebo zdrojový soubor .map z rodiny Quake, abyste ji mohli prozkoumat a upravovat.</translation>
     </message>
@@ -134517,12 +134902,12 @@ Dvojitým kliknutím nebo stisknutím Enter ji zobrazíte v oblasti Textury.</tr
     </message>
     <message>
         <location line="+1972"/>
-        <location line="+10505"/>
+        <location line="+10453"/>
         <source>Scan the project for languages, symbols, problems and build entry points.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-10268"/>
+        <location line="-10269"/>
         <source>Project source index, language hooks, symbol search, diagnostics, and build entry points.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -134533,7 +134918,7 @@ Dvojitým kliknutím nebo stisknutím Enter ji zobrazíte v oblasti Textury.</tr
         <translation type="unfinished">Objekty</translation>
     </message>
     <message>
-        <location line="-5220"/>
+        <location line="-5167"/>
         <source>Map palette</source>
         <translation type="unfinished">Paleta mapy</translation>
     </message>
@@ -135254,7 +135639,7 @@ Dvojitým kliknutím nebo stisknutím Enter ji zobrazíte v oblasti Textury.</tr
     <message>
         <location line="+2464"/>
         <location line="+147"/>
-        <location line="+3146"/>
+        <location line="+3093"/>
         <location line="+7023"/>
         <location filename="../src/app/asset_workbench_actions.cpp" line="-24"/>
         <location line="+2"/>
@@ -135272,37 +135657,37 @@ Dvojitým kliknutím nebo stisknutím Enter ji zobrazíte v oblasti Textury.</tr
         <translation type="unfinished">Statistika</translation>
     </message>
     <message>
-        <location line="-5747"/>
+        <location line="-5694"/>
         <source>Map viewport controls</source>
         <translation type="unfinished">Ovládání pohledu mapy</translation>
     </message>
     <message>
         <location line="+2"/>
         <location line="+876"/>
-        <location line="+4873"/>
+        <location line="+4820"/>
         <source>Undo</source>
         <translation type="unfinished">Zpět</translation>
     </message>
     <message>
-        <location line="-5749"/>
-        <location line="+12988"/>
+        <location line="-5696"/>
+        <location line="+12936"/>
         <source>Undo the last map edit.</source>
         <translation type="unfinished">Vrátit zpět poslední úpravu mapy.</translation>
     </message>
     <message>
-        <location line="-12983"/>
+        <location line="-12931"/>
         <location line="+874"/>
         <source>Redo</source>
         <translation type="unfinished">Znovu</translation>
     </message>
     <message>
         <location line="-874"/>
-        <location line="+12986"/>
+        <location line="+12934"/>
         <source>Redo the last undone map edit.</source>
         <translation type="unfinished">Znovu provést poslední vrácenou úpravu mapy.</translation>
     </message>
     <message>
-        <location line="-12977"/>
+        <location line="-12925"/>
         <source>Map projection</source>
         <translation type="unfinished">Projekce mapy</translation>
     </message>
@@ -135334,12 +135719,12 @@ Dvojitým kliknutím nebo stisknutím Enter ji zobrazíte v oblasti Textury.</tr
     </message>
     <message>
         <location line="+2"/>
-        <location line="+13373"/>
+        <location line="+13321"/>
         <source>Grid %1</source>
         <translation type="unfinished">Mřížka %1</translation>
     </message>
     <message>
-        <location line="-13368"/>
+        <location line="-13316"/>
         <source>Snap</source>
         <translation type="unfinished">Přichytávání</translation>
     </message>
@@ -135361,18 +135746,18 @@ Dvojitým kliknutím nebo stisknutím Enter ji zobrazíte v oblasti Textury.</tr
     </message>
     <message>
         <location line="-15"/>
-        <location line="+21645"/>
+        <location line="+21662"/>
         <source>Things</source>
         <translation type="unfinished">Thingy</translation>
     </message>
     <message>
-        <location line="-21645"/>
-        <location line="+21646"/>
+        <location line="-21662"/>
+        <location line="+21663"/>
         <source>Draw Doom things.</source>
         <translation type="unfinished">Kreslit thingy Doomu.</translation>
     </message>
     <message>
-        <location line="-21645"/>
+        <location line="-21662"/>
         <source>Sector Fill</source>
         <translation type="unfinished">Výplň sektorů</translation>
     </message>
@@ -135427,13 +135812,13 @@ Dvojitým kliknutím nebo stisknutím Enter ji zobrazíte v oblasti Textury.</tr
     <message>
         <location line="+6"/>
         <location line="+2584"/>
-        <location line="+20678"/>
+        <location line="+20695"/>
         <location filename="../src/app/level_geometry_actions.cpp" line="-973"/>
         <source>Zoom to Fit</source>
         <translation type="unfinished">Přiblížit na celek</translation>
     </message>
     <message>
-        <location line="-23262"/>
+        <location line="-23279"/>
         <source>Frame the whole map in the viewport.</source>
         <translation type="unfinished">Přiblížit celou mapu v pohledu.</translation>
     </message>
@@ -135444,12 +135829,12 @@ Dvojitým kliknutím nebo stisknutím Enter ji zobrazíte v oblasti Textury.</tr
     </message>
     <message>
         <location line="+11"/>
-        <location line="+23247"/>
+        <location line="+23264"/>
         <source>Zoom to Selection</source>
         <translation type="unfinished">Přiblížit na výběr</translation>
     </message>
     <message>
-        <location line="-23247"/>
+        <location line="-23264"/>
         <source>Frame the selected objects in the viewport (F).</source>
         <translation type="unfinished">Přiblížit vybrané objekty v pohledu (F).</translation>
     </message>
@@ -135501,12 +135886,12 @@ Dvojitým kliknutím nebo stisknutím Enter ji zobrazíte v oblasti Textury.</tr
     </message>
     <message>
         <location line="+2"/>
-        <location line="+8070"/>
+        <location line="+8017"/>
         <source>Level editor controls</source>
         <translation type="unfinished">Ovládání editoru úrovní</translation>
     </message>
     <message>
-        <location line="-8063"/>
+        <location line="-8010"/>
         <source>Browse Editor Profiles…</source>
         <translation type="unfinished"></translation>
     </message>
@@ -136292,7 +136677,7 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/application_shell.cpp" line="+12728"/>
+        <location filename="../src/app/application_shell.cpp" line="+12676"/>
         <location filename="../src/app/level_sidebar_actions.cpp" line="-845"/>
         <source>Change a key on the selected map object.</source>
         <translation type="unfinished">Změnit klíč vybraného objektu mapy.</translation>
@@ -136309,15 +136694,15 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <translation type="unfinished">Posunout vybraný objekt mapy o zadaný rozdíl.</translation>
     </message>
     <message>
-        <location line="-12686"/>
+        <location line="-12634"/>
         <source>Entity inspector</source>
         <translation type="unfinished">Inspektor entit</translation>
     </message>
     <message>
         <location line="+3"/>
         <location line="+1853"/>
-        <location line="+3735"/>
-        <location line="+8917"/>
+        <location line="+3682"/>
+        <location line="+8918"/>
         <location filename="../src/app/level_editing_actions.cpp" line="-659"/>
         <location line="+32"/>
         <location filename="../src/app/level_sidebar_panels.cpp" line="-428"/>
@@ -136327,7 +136712,7 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <translation type="unfinished">Klíč</translation>
     </message>
     <message>
-        <location line="-14484"/>
+        <location line="-14432"/>
         <source>Colour for %1</source>
         <translation type="unfinished">Barva pro %1</translation>
     </message>
@@ -136425,13 +136810,13 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+1"/>
-        <location line="+5024"/>
+        <location line="+4971"/>
         <location line="+194"/>
         <source>Level Map Details</source>
         <translation type="unfinished">Podrobnosti mapy úrovně</translation>
     </message>
     <message>
-        <location line="-5217"/>
+        <location line="-5164"/>
         <source>Inspect map statistics, properties, textures, validation, and undo history.</source>
         <translation type="unfinished">Prozkoumat statistiku mapy, vlastnosti, textury, ověření a historii vrácení změn.</translation>
     </message>
@@ -136446,51 +136831,51 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+3152"/>
+        <location line="+3099"/>
         <location line="+28"/>
-        <location line="+11382"/>
+        <location line="+11383"/>
         <source>Inspector</source>
         <translation type="unfinished">Inspektor</translation>
     </message>
     <message>
-        <location line="-9345"/>
+        <location line="-9346"/>
         <source>Health</source>
         <translation type="unfinished">Stav</translation>
     </message>
     <message>
-        <location line="-4668"/>
+        <location line="-4615"/>
         <location line="+1298"/>
         <location line="+374"/>
-        <location line="+17437"/>
+        <location line="+17394"/>
         <location filename="../src/app/level_preview_actions.cpp" line="+48"/>
         <source>Details</source>
         <translation type="unfinished">Podrobnosti</translation>
     </message>
     <message>
-        <location line="-16613"/>
+        <location line="-16623"/>
         <source>Outline</source>
         <translation type="unfinished">Osnova</translation>
     </message>
     <message>
-        <location line="-3018"/>
+        <location line="-2965"/>
         <source>Level map workbench</source>
         <translation type="unfinished">Pracovní oblast mapy úrovně</translation>
     </message>
     <message>
         <location line="+20"/>
-        <location line="+15093"/>
+        <location line="+15041"/>
         <location line="+11"/>
         <source>No map open</source>
         <translation type="unfinished">Není otevřena žádná mapa</translation>
     </message>
     <message>
-        <location line="-15103"/>
-        <location line="+15104"/>
+        <location line="-15051"/>
+        <location line="+15052"/>
         <source>Open a Quake, Quake II, or Quake III .map, or a Doom WAD, to inspect its entities, brushes, and health in the viewport.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-15092"/>
+        <location line="-15040"/>
         <location line="+6"/>
         <source>Recent maps</source>
         <translation type="unfinished">Nedávné mapy</translation>
@@ -136502,7 +136887,7 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+129"/>
-        <location line="+5576"/>
+        <location line="+5523"/>
         <location line="+4806"/>
         <location line="+1667"/>
         <location filename="../src/app/code_navigation_actions.cpp" line="+5"/>
@@ -136510,7 +136895,7 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <translation type="unfinished">Balíčky</translation>
     </message>
     <message>
-        <location line="-12048"/>
+        <location line="-11995"/>
         <source>Package manager header</source>
         <translation type="unfinished">Záhlaví správce balíčků</translation>
     </message>
@@ -136613,12 +136998,12 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <location line="+1601"/>
         <location line="+263"/>
         <location line="+200"/>
-        <location line="+1165"/>
+        <location line="+1112"/>
         <source>Open Package</source>
         <translation type="unfinished">Otevřít balíček</translation>
     </message>
     <message>
-        <location line="-3612"/>
+        <location line="-3559"/>
         <source>Open package file</source>
         <translation type="unfinished">Otevřít soubor balíčku</translation>
     </message>
@@ -136655,20 +137040,20 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     <message>
         <location line="+17"/>
         <location line="+401"/>
-        <location line="+2408"/>
-        <location line="+10566"/>
+        <location line="+2355"/>
+        <location line="+10567"/>
         <location line="+3065"/>
-        <location line="+1045"/>
+        <location line="+1054"/>
         <location filename="../src/app/code_formatting.cpp" line="+58"/>
-        <location filename="../src/app/code_index_actions.cpp" line="+90"/>
+        <location filename="../src/app/code_index_actions.cpp" line="+97"/>
         <location filename="../src/app/level_preview_actions.cpp" line="+3"/>
-        <location filename="../src/tests/code_index_ui_smoke_test.cpp" line="+278"/>
+        <location filename="../src/tests/code_index_ui_smoke_test.cpp" line="+317"/>
         <location filename="../src/tests/package_browser_ui_smoke_test.cpp" line="+154"/>
         <source>Cancel</source>
         <translation type="unfinished">Zrušit</translation>
     </message>
     <message>
-        <location line="-17484"/>
+        <location line="-17441"/>
         <source>Cancel package entry listing</source>
         <translation type="unfinished">Zrušit výpis položek balíčku</translation>
     </message>
@@ -136740,12 +137125,12 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+2"/>
-        <location line="+11090"/>
+        <location line="+11037"/>
         <source>Package extraction cancellation requested</source>
         <translation type="unfinished">Zrušení extrakce balíčku bylo vyžádáno</translation>
     </message>
     <message>
-        <location line="-11085"/>
+        <location line="-11032"/>
         <location filename="../src/app/code_navigation_actions.cpp" line="+235"/>
         <source>New Folder</source>
         <translation type="unfinished">Nová složka</translation>
@@ -136792,8 +137177,8 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+1"/>
-        <location filename="../src/app/code_document_actions.cpp" line="+158"/>
-        <location filename="../src/app/code_tab_actions.cpp" line="-756"/>
+        <location filename="../src/app/code_document_actions.cpp" line="+160"/>
+        <location filename="../src/app/code_tab_actions.cpp" line="-781"/>
         <location filename="../src/app/level_editing_actions.cpp" line="+7"/>
         <source>Replace</source>
         <translation type="unfinished">Nahradit</translation>
@@ -136820,18 +137205,18 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+1"/>
-        <location line="+12758"/>
+        <location line="+12706"/>
         <source>Stage a rename for the selected package entry.</source>
         <translation type="unfinished">Připravit přejmenování vybrané položky balíčku.</translation>
     </message>
     <message>
-        <location line="-12757"/>
-        <location line="+22278"/>
+        <location line="-12705"/>
+        <location line="+22295"/>
         <source>Delete</source>
         <translation type="unfinished">Odstranit</translation>
     </message>
     <message>
-        <location line="-22278"/>
+        <location line="-22295"/>
         <source>Stage package delete</source>
         <translation type="unfinished">Připravit odstranění z balíčku</translation>
     </message>
@@ -136852,12 +137237,12 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+1"/>
-        <location line="+12769"/>
+        <location line="+12717"/>
         <source>Compare the source package with the staged result before saving.</source>
         <translation type="unfinished">Před uložením porovnat zdrojový balíček s připraveným výsledkem.</translation>
     </message>
     <message>
-        <location line="-12767"/>
+        <location line="-12715"/>
         <source>Undo package edit</source>
         <translation type="unfinished">Vrátit zpět úpravu balíčku</translation>
     </message>
@@ -136873,12 +137258,12 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+1"/>
-        <location line="+12105"/>
+        <location line="+12053"/>
         <source>Redo the last undone package edit.</source>
         <translation type="unfinished">Znovu provést poslední vrácenou úpravu balíčku.</translation>
     </message>
     <message>
-        <location line="-12103"/>
+        <location line="-12051"/>
         <source>Save Draft</source>
         <translation type="unfinished">Uložit koncept</translation>
     </message>
@@ -137016,12 +137401,12 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+17"/>
-        <location line="+8939"/>
+        <location line="+8886"/>
         <source>Preparing…</source>
         <translation type="unfinished">Příprava…</translation>
     </message>
     <message numerus="yes">
-        <location line="-8934"/>
+        <location line="-8881"/>
         <source>%n matching entr(y)(ies) selected.</source>
         <translation type="unfinished">
             <numerusform></numerusform>
@@ -137051,20 +137436,20 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+1"/>
-        <location line="+3567"/>
+        <location line="+3514"/>
         <location line="+5000"/>
         <location line="+203"/>
         <source>Package Entry Details</source>
         <translation type="unfinished">Podrobnosti položky balíčku</translation>
     </message>
     <message>
-        <location line="-8769"/>
-        <location line="+3567"/>
+        <location line="-8716"/>
+        <location line="+3514"/>
         <source>Open a package to inspect entry metadata.</source>
         <translation type="unfinished">Otevřete balíček a prohlédněte si metadata položek.</translation>
     </message>
     <message>
-        <location line="-3562"/>
+        <location line="-3509"/>
         <source>Package staging summary</source>
         <translation type="unfinished">Souhrn připravených změn balíčku</translation>
     </message>
@@ -137100,12 +137485,12 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+1"/>
-        <location line="+8351"/>
+        <location line="+8298"/>
         <source>Open a package to see how its content divides by type and size.</source>
         <translation type="unfinished">Otevřete balíček a uvidíte, jak se jeho obsah dělí podle typu a velikosti.</translation>
     </message>
     <message>
-        <location line="-8339"/>
+        <location line="-8286"/>
         <source>Package composition summary</source>
         <translation type="unfinished">Souhrn složení balíčku</translation>
     </message>
@@ -137121,27 +137506,27 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+8"/>
-        <location line="+8497"/>
+        <location line="+8444"/>
         <source>Select an image or text entry to preview it.</source>
         <translation type="unfinished">Vyberte obrázek nebo textovou položku, abyste ji zobrazili v náhledu.</translation>
     </message>
     <message>
-        <location line="-8485"/>
+        <location line="-8432"/>
         <source>Package entry inspector</source>
         <translation type="unfinished">Inspektor položek balíčku</translation>
     </message>
     <message>
         <location line="+3"/>
-        <location line="+4668"/>
+        <location line="+4615"/>
         <location line="+1874"/>
         <location line="+2141"/>
-        <location line="+4398"/>
+        <location line="+4399"/>
         <location filename="../src/app/level_asset_browsers.cpp" line="-209"/>
         <source>Preview</source>
         <translation type="unfinished">Náhled</translation>
     </message>
     <message>
-        <location line="-13080"/>
+        <location line="-13028"/>
         <source>Staging</source>
         <translation type="unfinished">Příprava změn</translation>
     </message>
@@ -137214,12 +137599,12 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <location line="+2"/>
         <location line="+1432"/>
         <location line="+248"/>
-        <location line="+6848"/>
+        <location line="+6795"/>
         <source>Cancel Preview</source>
         <translation type="unfinished">Zrušit náhled</translation>
     </message>
     <message>
-        <location line="-8526"/>
+        <location line="-8473"/>
         <source>Cancel or retry package preview</source>
         <translation type="unfinished">Zrušit nebo zopakovat náhled balíčku</translation>
     </message>
@@ -137230,42 +137615,42 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+30"/>
-        <location line="+14528"/>
+        <location line="+14476"/>
         <location line="+8"/>
         <location line="+47"/>
-        <location line="+2657"/>
+        <location line="+2666"/>
         <location line="+687"/>
         <location line="+528"/>
         <source>No package open</source>
         <translation type="unfinished">Není otevřen žádný balíček</translation>
     </message>
     <message>
-        <location line="-18454"/>
-        <location line="+14536"/>
+        <location line="-18411"/>
+        <location line="+14484"/>
         <source>Open a PAK, WAD, ZIP, or PK3 archive, or a folder, to browse its entries, preview content, and stage changes for a new package.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-14514"/>
-        <location line="+11587"/>
+        <location line="-14462"/>
+        <location line="+11534"/>
         <location filename="../src/app/code_build_actions.cpp" line="+108"/>
         <location filename="../src/app/level_view_actions.cpp" line="-145"/>
         <source>Build</source>
         <translation type="unfinished">Sestavení</translation>
     </message>
     <message>
-        <location line="-11586"/>
+        <location line="-11533"/>
         <source>Build header</source>
         <translation type="unfinished">Záhlaví sestavení</translation>
     </message>
     <message>
         <location line="+3"/>
-        <location line="+23147"/>
+        <location line="+23176"/>
         <source>Inspect Artifacts</source>
         <translation type="unfinished">Prozkoumat artefakty</translation>
     </message>
     <message>
-        <location line="-23146"/>
+        <location line="-23175"/>
         <source>Inspect compiled artifacts</source>
         <translation type="unfinished">Prozkoumat zkompilované artefakty</translation>
     </message>
@@ -137397,12 +137782,12 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+5"/>
-        <location line="+23421"/>
+        <location line="+23456"/>
         <source>Show Output</source>
         <translation type="unfinished">Zobrazit výstup</translation>
     </message>
     <message>
-        <location line="-23421"/>
+        <location line="-23456"/>
         <source>Open the folder that holds the compiled map.</source>
         <translation type="unfinished">Otevřít složku obsahující zkompilovanou mapu.</translation>
     </message>
@@ -137418,12 +137803,12 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+0"/>
-        <location line="+12368"/>
+        <location line="+12316"/>
         <source>Stage the built map into the open package under maps/, for Save As to write.</source>
         <translation type="unfinished">Připravit sestavenou mapu do otevřeného balíčku pod maps/, aby ji zapsal příkaz Uložit jako.</translation>
     </message>
     <message>
-        <location line="-12366"/>
+        <location line="-12314"/>
         <source>Add the built map to the open package</source>
         <translation type="unfinished">Přidat sestavenou mapu do otevřeného balíčku</translation>
     </message>
@@ -137434,12 +137819,12 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+0"/>
-        <location line="+12472"/>
+        <location line="+12420"/>
         <source>Ask the Assistant about the last build&apos;s problems. You see what is sent before it goes.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-12470"/>
+        <location line="-12418"/>
         <source>Explain the build problems with the Assistant</source>
         <translation type="unfinished">Vysvětlit problémy sestavení pomocí asistenta</translation>
     </message>
@@ -137450,12 +137835,12 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+1"/>
-        <location line="+22747"/>
+        <location line="+22773"/>
         <source>Build Pipeline</source>
         <translation type="unfinished">Kanál sestavení</translation>
     </message>
     <message>
-        <location line="-22746"/>
+        <location line="-22772"/>
         <source>Chained compile stages with per-stage logs, diagnostics, and output paths.</source>
         <translation type="unfinished">Zřetězené fáze kompilace s protokoly, diagnostikou a výstupními cestami pro každou fázi.</translation>
     </message>
@@ -137689,12 +138074,12 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+1"/>
-        <location line="+22366"/>
+        <location line="+22388"/>
         <source>Map name to load, for example start</source>
         <translation type="unfinished">Název mapy k načtení, například start</translation>
     </message>
     <message>
-        <location line="-22364"/>
+        <location line="-22386"/>
         <location filename="../src/app/code_navigation_actions.cpp" line="-254"/>
         <source>Map</source>
         <translation type="unfinished">Mapa</translation>
@@ -137723,14 +138108,14 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+5"/>
-        <location line="+22841"/>
+        <location line="+22876"/>
         <location line="+19"/>
         <location line="+3"/>
         <source>Launch Game</source>
         <translation type="unfinished">Spustit hru</translation>
     </message>
     <message>
-        <location line="-22861"/>
+        <location line="-22896"/>
         <source>Launch configured game</source>
         <translation type="unfinished">Spustit nakonfigurovanou hru</translation>
     </message>
@@ -137787,14 +138172,14 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+81"/>
-        <location line="+10869"/>
+        <location line="+10816"/>
         <location line="+216"/>
         <location filename="../src/app/level_shapes_panel.cpp" line="+127"/>
         <source>Settings</source>
         <translation type="unfinished">Nastavení</translation>
     </message>
     <message>
-        <location line="-11084"/>
+        <location line="-11031"/>
         <source>Settings header</source>
         <translation type="unfinished">Záhlaví nastavení</translation>
     </message>
@@ -137825,13 +138210,13 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+7"/>
-        <location line="+1926"/>
+        <location line="+1873"/>
         <location line="+8343"/>
         <source>Setup status</source>
         <translation type="unfinished">Stav úvodního nastavení</translation>
     </message>
     <message>
-        <location line="-10266"/>
+        <location line="-10213"/>
         <source>Current setup step</source>
         <translation type="unfinished">Aktuální krok úvodního nastavení</translation>
     </message>
@@ -137857,24 +138242,24 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+7"/>
-        <location line="+4623"/>
+        <location line="+4570"/>
         <location filename="../src/app/model_browser_appearance.cpp" line="+66"/>
         <source>Reset</source>
         <translation type="unfinished">Resetovat</translation>
     </message>
     <message>
-        <location line="-4622"/>
+        <location line="-4569"/>
         <source>Reset setup progress</source>
         <translation type="unfinished">Resetovat průběh úvodního nastavení</translation>
     </message>
     <message>
         <location line="+8"/>
-        <location line="+9467"/>
+        <location line="+9414"/>
         <source>Open Step Settings</source>
         <translation type="unfinished">Otevřít nastavení kroku</translation>
     </message>
     <message>
-        <location line="-9461"/>
+        <location line="-9408"/>
         <source>Skip</source>
         <translation type="unfinished">Přeskočit</translation>
     </message>
@@ -137909,13 +138294,13 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+5"/>
-        <location line="+9421"/>
+        <location line="+9368"/>
         <location filename="../src/app/level_shapes_panel.cpp" line="-22"/>
         <source>Start</source>
         <translation type="unfinished">Začít</translation>
     </message>
     <message>
-        <location line="-9420"/>
+        <location line="-9367"/>
         <source>Start or resume setup</source>
         <translation type="unfinished">Začít nebo obnovit úvodní nastavení</translation>
     </message>
@@ -137958,13 +138343,13 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="-3"/>
-        <location line="+9912"/>
-        <location line="+9168"/>
+        <location line="+9859"/>
+        <location line="+9237"/>
         <source>%1%</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-19074"/>
+        <location line="-19090"/>
         <source>UI density</source>
         <translation type="unfinished">Hustota rozhraní</translation>
     </message>
@@ -138210,7 +138595,7 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+2153"/>
+        <location line="+2100"/>
         <source>Game installations are already being detected</source>
         <translation type="unfinished"></translation>
     </message>
@@ -138230,7 +138615,7 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+11665"/>
+        <location line="+11666"/>
         <source>%1, %2, %3.</source>
         <extracomment>Validate Project&apos;s result: the counts of ready checks, warnings and failures, in that order.</extracomment>
         <translation type="unfinished"></translation>
@@ -138260,7 +138645,7 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <translation type="unfinished">Hlas</translation>
     </message>
     <message>
-        <location line="-14623"/>
+        <location line="-14571"/>
         <location filename="../src/app/level_protected_property_actions.cpp" line="+164"/>
         <source>Local</source>
         <translation type="unfinished">Místní</translation>
@@ -138277,23 +138662,23 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+25"/>
-        <location line="+12691"/>
+        <location line="+12639"/>
         <source>Model name</source>
         <translation type="unfinished">Název modelu</translation>
     </message>
     <message>
-        <location line="-12690"/>
+        <location line="-12638"/>
         <source>The model&apos;s name as the provider or runtime lists it.</source>
         <translation type="unfinished">Název modelu tak, jak ho uvádí poskytovatel nebo běhové prostředí.</translation>
     </message>
     <message>
         <location line="+11"/>
-        <location line="+12678"/>
+        <location line="+12626"/>
         <source>Endpoint address</source>
         <translation type="unfinished">Adresa koncového bodu</translation>
     </message>
     <message>
-        <location line="-12677"/>
+        <location line="-12625"/>
         <source>Leave empty for the provider&apos;s own address. A local runtime is usually http://localhost with its port.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -138517,7 +138902,7 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <translation type="unfinished">Graf fází</translation>
     </message>
     <message>
-        <location line="+5051"/>
+        <location line="+4998"/>
         <source>Clip: place or move points in any view; Tab chooses sides; Enter applies the checked preview.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -138642,7 +139027,7 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <translation type="unfinished">Není načten žádný skript shaderu</translation>
     </message>
     <message>
-        <location line="-6708"/>
+        <location line="-6655"/>
         <source>Texture workbench header</source>
         <translation type="unfinished">Záhlaví pracovní oblasti textur</translation>
     </message>
@@ -138739,12 +139124,12 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <location line="+3"/>
         <location line="+93"/>
         <location line="+147"/>
-        <location line="+16288"/>
+        <location line="+16245"/>
         <source>Palette</source>
         <translation type="unfinished">Paleta</translation>
     </message>
     <message>
-        <location line="-16527"/>
+        <location line="-16484"/>
         <source>Palette used to decode indexed idTech art. Real palettes are read from the open package when it has one.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -138880,12 +139265,12 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+3"/>
-        <location line="+15798"/>
+        <location line="+15755"/>
         <source>No palette resolved yet.</source>
         <translation type="unfinished">Zatím nebyla určena žádná paleta.</translation>
     </message>
     <message>
-        <location line="-15796"/>
+        <location line="-15753"/>
         <source>Palette source</source>
         <translation type="unfinished">Zdroj palety</translation>
     </message>
@@ -139031,12 +139416,12 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+1"/>
-        <location line="+1495"/>
+        <location line="+1442"/>
         <source>Name</source>
         <translation type="unfinished">Název</translation>
     </message>
     <message>
-        <location line="-1493"/>
+        <location line="-1440"/>
         <source>Sprite frame count</source>
         <translation type="unfinished">Počet snímků spritu</translation>
     </message>
@@ -139092,18 +139477,18 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+17"/>
-        <location line="+12960"/>
+        <location line="+12908"/>
         <source>No textures to show</source>
         <translation type="unfinished">Žádné textury k zobrazení</translation>
     </message>
     <message>
-        <location line="-12959"/>
-        <location line="+12960"/>
+        <location line="-12907"/>
+        <location line="+12908"/>
         <source>Create a texture or browse images from a package.</source>
         <translation type="unfinished">Vytvořte texturu nebo procházejte obrázky z balíčku.</translation>
     </message>
     <message>
-        <location line="-12941"/>
+        <location line="-12889"/>
         <source>Model workbench header</source>
         <translation type="unfinished">Záhlaví pracovní oblasti modelů</translation>
     </message>
@@ -139246,7 +139631,7 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+9"/>
-        <location line="+16652"/>
+        <location line="+16609"/>
         <location filename="../src/app/level_asset_browsers.cpp" line="+62"/>
         <location line="+100"/>
         <location line="+316"/>
@@ -139254,13 +139639,13 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <translation type="unfinished">Přehrát</translation>
     </message>
     <message>
-        <location line="-16652"/>
-        <location line="+16660"/>
+        <location line="-16609"/>
+        <location line="+16617"/>
         <source>Play or pause the model animation (Space).</source>
         <translation type="unfinished">Přehrát nebo pozastavit animaci modelu (Mezerník).</translation>
     </message>
     <message>
-        <location line="-16658"/>
+        <location line="-16615"/>
         <source>Play or pause the model animation</source>
         <translation type="unfinished">Přehrát nebo pozastavit animaci modelu</translation>
     </message>
@@ -139504,11 +139889,11 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/application_shell.cpp" line="+6754"/>
+        <location filename="../src/app/application_shell.cpp" line="+6701"/>
         <location line="+831"/>
         <location line="+360"/>
         <location line="+842"/>
-        <location line="+7233"/>
+        <location line="+7243"/>
         <location line="+834"/>
         <location filename="../src/app/model_page.cpp" line="-96"/>
         <source>Summary</source>
@@ -139520,7 +139905,7 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <translation type="unfinished">Skin</translation>
     </message>
     <message>
-        <location filename="../src/app/application_shell.cpp" line="-16681"/>
+        <location filename="../src/app/application_shell.cpp" line="-16638"/>
         <location filename="../src/app/model_page.cpp" line="+1"/>
         <source>Metadata</source>
         <translation type="unfinished">Metadata</translation>
@@ -139531,24 +139916,24 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <translation type="unfinished">Rozložení prohlížeče modelů</translation>
     </message>
     <message>
-        <location line="-5451"/>
+        <location line="-5456"/>
         <source>idTech4 / Doom 3-family</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+2255"/>
+        <location line="+2257"/>
         <source>Optional parser hint for Doom, Quake, Quake III, or Doom 3 map sources.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+6"/>
-        <location line="+5777"/>
+        <location line="+5727"/>
         <location filename="../src/app/level_sidebar_panels.cpp" line="+114"/>
         <source>idTech4</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5541"/>
+        <location line="-5488"/>
         <source>Grid Coordinates</source>
         <translation type="unfinished"></translation>
     </message>
@@ -139705,12 +140090,12 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+9"/>
-        <location line="+13345"/>
+        <location line="+13293"/>
         <source>No materials yet</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-13344"/>
+        <location line="-13292"/>
         <source>Open a package, folder or WAD to browse its textures, shaders and materials with a live preview, or open a .shader or .mtr script.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -139738,18 +140123,18 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+19"/>
-        <location line="+12703"/>
+        <location line="+12651"/>
         <source>No models to show</source>
         <translation type="unfinished">Žádné modely k zobrazení</translation>
     </message>
     <message>
-        <location line="-12702"/>
-        <location line="+12703"/>
+        <location line="-12650"/>
+        <location line="+12651"/>
         <source>Create a mesh or browse models from a package.</source>
         <translation type="unfinished">Vytvořte mesh nebo procházejte modely z balíčku.</translation>
     </message>
     <message>
-        <location line="-12684"/>
+        <location line="-12632"/>
         <source>Audio workbench header</source>
         <translation type="unfinished">Záhlaví pracovní oblasti audia</translation>
     </message>
@@ -139832,12 +140217,12 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+1"/>
-        <location line="+16777"/>
+        <location line="+16734"/>
         <source>Waveform</source>
         <translation type="unfinished">Průběh vlny</translation>
     </message>
     <message>
-        <location line="-16776"/>
+        <location line="-16733"/>
         <source>Format details</source>
         <translation type="unfinished">Podrobnosti formátu</translation>
     </message>
@@ -139878,13 +140263,13 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+6"/>
-        <location line="+13592"/>
+        <location line="+13540"/>
         <location line="+1"/>
         <source>Volume</source>
         <translation type="unfinished">Hlasitost</translation>
     </message>
     <message>
-        <location line="-13585"/>
+        <location line="-13533"/>
         <source>Playback volume</source>
         <translation type="unfinished">Hlasitost přehrávání</translation>
     </message>
@@ -139985,35 +140370,35 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+20"/>
-        <location line="+12509"/>
+        <location line="+12457"/>
         <source>No sounds to show</source>
         <translation type="unfinished">Žádné zvuky k zobrazení</translation>
     </message>
     <message>
-        <location line="-12508"/>
-        <location line="+12509"/>
+        <location line="-12456"/>
+        <location line="+12457"/>
         <source>Open a sound or browse audio from a package.</source>
         <translation type="unfinished">Otevřete zvuk nebo procházejte audio z balíčku.</translation>
     </message>
     <message>
-        <location line="-12490"/>
-        <location line="+3051"/>
+        <location line="-12438"/>
+        <location line="+2998"/>
         <location line="+6472"/>
-        <location filename="../src/app/code_index_actions.cpp" line="+634"/>
-        <location line="+12"/>
-        <location line="+3"/>
+        <location filename="../src/app/code_index_actions.cpp" line="+678"/>
+        <location line="+13"/>
+        <location line="+8"/>
         <location filename="../src/app/code_navigation_actions.cpp" line="+19"/>
         <source>Code</source>
         <translation type="unfinished">Kód</translation>
     </message>
     <message>
-        <location line="-9522"/>
+        <location line="-9469"/>
         <source>Code workbench header</source>
         <translation type="unfinished">Záhlaví pracovní oblasti kódu</translation>
     </message>
     <message>
         <location line="+3"/>
-        <location filename="../src/app/code_index_actions.cpp" line="-618"/>
+        <location filename="../src/app/code_index_actions.cpp" line="-648"/>
         <location line="+7"/>
         <source>Index Code</source>
         <translation type="unfinished">Indexovat kód</translation>
@@ -140030,12 +140415,12 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+1"/>
-        <location line="+317"/>
+        <location line="+264"/>
         <source>New Text File</source>
         <translation type="unfinished">Nový textový soubor</translation>
     </message>
     <message>
-        <location line="-317"/>
+        <location line="-264"/>
         <source>Start an untitled text document.</source>
         <translation type="unfinished">Vytvořit nepojmenovaný textový dokument.</translation>
     </message>
@@ -140091,28 +140476,165 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+12"/>
-        <location line="+17429"/>
+        <location line="+17412"/>
+        <location filename="../src/app/code_split_actions.cpp" line="+1032"/>
         <source>No file open.</source>
         <translation type="unfinished">Není otevřen žádný soubor.</translation>
     </message>
     <message>
-        <location line="-17427"/>
+        <location line="-17410"/>
         <source>Editor encoding, line endings, and save state</source>
         <translation type="unfinished">Kódování editoru, konce řádků a stav uložení</translation>
     </message>
     <message>
         <location line="+6"/>
-        <location line="+3044"/>
+        <location line="+2991"/>
         <source>Code editor</source>
         <translation type="unfinished">Editor kódu</translation>
     </message>
     <message>
-        <location line="-3043"/>
+        <location line="-2990"/>
+        <location filename="../src/app/code_split_actions.cpp" line="-626"/>
         <source>Edits project scripts, configs, shaders, and QuakeC with syntax highlighting and compiler diagnostics.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <location filename="../src/app/code_split_actions.cpp" line="-108"/>
+        <source>Editor groups</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+48"/>
+        <source>Open files in the second group</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+59"/>
+        <source>Code editor, second group</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+29"/>
+        <source>Editor group divider</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Drag to share the width between the two editor groups.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+486"/>
+        <source>Closed one view of %1; the other group still shows it.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+310"/>
+        <source>The first editor group&apos;s open files. It is the active group, which commands act on. A dot marks unsaved changes; Ctrl+Page Down and Ctrl+Page Up move between the tabs, Ctrl+F4 closes one, and F6 goes to the other group.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>The second editor group&apos;s open files. It is the active group, which commands act on. A dot marks unsaved changes; Ctrl+Page Down and Ctrl+Page Up move between the tabs, Ctrl+F4 closes one, and F6 goes to the other group.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The first editor group&apos;s open files. F6 or a click makes it the active group.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>The second editor group&apos;s open files. F6 or a click makes it the active group.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+35"/>
+        <source>Editor Groups</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>Split Editor &amp;Right</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Show the current file in a second editor group beside this one. Both views share its text, undo history and unsaved changes; each keeps its own caret and scroll.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>&amp;Move to Other Group</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Move the current file&apos;s tab into the other editor group, opening a second group beside this one if there is none.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>&amp;Focus Other Group</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Move the keyboard focus to the other editor group, which commands then act on.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Go back to one editor group: the second group&apos;s tabs join the first&apos;s, and no file is closed.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+42"/>
+        <source>%1 is open in both groups; the second group is active.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>%1 is open in both groups; the first group is active.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <location line="+15"/>
+        <source>%1 is the only open file. Split Editor Right shows it in a second group as well.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+36"/>
+        <source>Moved %1 to the other group.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Moved %1; its group had no other file, so the groups joined.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>There is one editor group. Split Editor Right opens a second.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Second group: %1.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>First group: %1.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>There is one editor group already.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+146"/>
         <source>Ask Assistant About Selection</source>
         <translation type="unfinished">Zeptat se asistenta na výběr</translation>
     </message>
@@ -140122,7 +140644,7 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <translation type="unfinished">Zeptat se asistenta na tento soubor</translation>
     </message>
     <message>
-        <location line="+15"/>
+        <location filename="../src/app/application_shell.cpp" line="+18"/>
         <source>Editor zoom %1%.</source>
         <translation type="unfinished">Přiblížení editoru: %1 %.</translation>
     </message>
@@ -140138,22 +140660,24 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+4"/>
-        <location line="+17375"/>
+        <location line="+17370"/>
+        <location filename="../src/app/code_split_actions.cpp" line="-1133"/>
+        <location line="+1088"/>
         <source>Choose a file under Project files to edit it here.</source>
         <translation type="unfinished">Soubor k úpravě zde vyberte v části Soubory projektu.</translation>
     </message>
     <message>
-        <location line="-17362"/>
+        <location filename="../src/app/code_split_actions.cpp" line="-1154"/>
         <source>Open files</source>
         <translation type="unfinished">Otevřené soubory</translation>
     </message>
     <message>
-        <location line="+1"/>
+        <location line="+882"/>
         <source>One tab per open file; a dot marks unsaved changes. Ctrl+Page Down and Ctrl+Page Up move between them, and Ctrl+F4 closes one.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+55"/>
+        <location filename="../src/app/application_shell.cpp" line="-17335"/>
         <source>Reset the editor zoom to 100%. Ctrl+= and Ctrl+- zoom, as does Ctrl with the mouse wheel.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -140179,7 +140703,7 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <translation type="unfinished">Diagnostika kódu</translation>
     </message>
     <message>
-        <location filename="../src/app/application_shell.cpp" line="+39"/>
+        <location filename="../src/app/application_shell.cpp" line="+32"/>
         <source>Code source index</source>
         <translation type="unfinished">Index zdrojů kódu</translation>
     </message>
@@ -140195,18 +140719,18 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+1"/>
-        <location line="+19140"/>
+        <location line="+19210"/>
         <source>Index</source>
         <translation type="unfinished">Index</translation>
     </message>
     <message>
-        <location line="-19139"/>
+        <location line="-19209"/>
         <source>Quick Info</source>
         <translation type="unfinished">Rychlé informace</translation>
     </message>
     <message>
         <location line="+1"/>
-        <location filename="../src/app/code_language_actions.cpp" line="-77"/>
+        <location filename="../src/app/code_language_actions.cpp" line="-92"/>
         <source>Language Server</source>
         <translation type="unfinished">Jazykový server</translation>
     </message>
@@ -140278,20 +140802,20 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+6"/>
-        <location filename="../src/app/code_index_actions.cpp" line="+125"/>
+        <location filename="../src/app/code_index_actions.cpp" line="+144"/>
         <source>Files</source>
         <translation type="unfinished">Soubory</translation>
     </message>
     <message>
         <location line="+9"/>
         <location line="+1050"/>
-        <location line="+11139"/>
+        <location line="+11140"/>
         <location filename="../src/app/release_actions.cpp" line="+483"/>
         <source>No project open</source>
         <translation type="unfinished">Není otevřen žádný projekt</translation>
     </message>
     <message>
-        <location line="-12188"/>
+        <location line="-12189"/>
         <source>Open a project folder to browse and edit its scripts, configs, shaders, and QuakeC with highlighting and diagnostics.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -140404,12 +140928,12 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     <message>
         <location line="+4"/>
         <location line="+7868"/>
-        <location line="+3526"/>
+        <location line="+3527"/>
         <source>Activity</source>
         <translation type="unfinished">Aktivita</translation>
     </message>
     <message>
-        <location line="-11392"/>
+        <location line="-11393"/>
         <source>Activity panel</source>
         <translation type="unfinished">Panel aktivit</translation>
     </message>
@@ -140664,13 +141188,13 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <location line="+70"/>
         <location line="+2189"/>
         <location line="+46"/>
-        <location line="+7201"/>
-        <location line="+4521"/>
+        <location line="+7211"/>
+        <location line="+4586"/>
         <source>Ready</source>
         <translation type="unfinished">Připraveno</translation>
     </message>
     <message>
-        <location line="-19955"/>
+        <location line="-20030"/>
         <location line="+8187"/>
         <location line="+46"/>
         <source>Missing</source>
@@ -140701,7 +141225,7 @@ Last opened %3. Double-click to open.</source>
         <location line="+1970"/>
         <location line="+351"/>
         <location line="+43"/>
-        <location line="+17182"/>
+        <location line="+17252"/>
         <location filename="../src/app/level_duplicate_move_actions.cpp" line="-107"/>
         <location line="+66"/>
         <location filename="../src/app/level_nudge_actions.cpp" line="+369"/>
@@ -140712,7 +141236,7 @@ Last opened %3. Double-click to open.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-19538"/>
+        <location line="-19608"/>
         <source>No recent projects</source>
         <translation type="unfinished">Žádné nedávné projekty</translation>
     </message>
@@ -140787,18 +141311,18 @@ Last opened %3. Double-click to open.</source>
     </message>
     <message>
         <location line="+44"/>
-        <location line="+21002"/>
+        <location line="+21090"/>
         <source>Test maps allowed</source>
         <translation type="unfinished">Testovací mapy povoleny</translation>
     </message>
     <message>
-        <location line="-21002"/>
+        <location line="-21090"/>
         <source>Installation made read-only</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+0"/>
-        <location line="+20260"/>
+        <location line="+20348"/>
         <location line="+3"/>
         <location line="+8"/>
         <location line="+3"/>
@@ -140808,7 +141332,7 @@ Last opened %3. Double-click to open.</source>
         <translation type="unfinished">hra</translation>
     </message>
     <message>
-        <location line="-21001"/>
+        <location line="-21089"/>
         <source>Built maps may be copied into its maps folder before launching.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -140895,14 +141419,14 @@ Last opened %3. Double-click to open.</source>
         <location line="+3511"/>
         <location line="+439"/>
         <location line="+2232"/>
-        <location line="+6329"/>
+        <location line="+6330"/>
         <location line="+38"/>
         <location filename="../src/app/code_problems_actions.cpp" line="+256"/>
         <source>%1: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-12545"/>
+        <location line="-12546"/>
         <source>Found %n confirmable installation candidates.</source>
         <translation type="unfinished">
             <numerusform></numerusform>
@@ -141031,8 +141555,8 @@ Last opened %3. Double-click to open.</source>
         <location line="+29"/>
         <location line="+23"/>
         <location line="+79"/>
-        <location line="+5446"/>
-        <location line="+1844"/>
+        <location line="+5447"/>
+        <location line="+1853"/>
         <location line="+1006"/>
         <location line="+112"/>
         <location line="+25"/>
@@ -141040,7 +141564,7 @@ Last opened %3. Double-click to open.</source>
         <location line="+9"/>
         <location line="+19"/>
         <location line="+402"/>
-        <location line="+5391"/>
+        <location line="+5469"/>
         <location line="+221"/>
         <location filename="../src/app/package_document_actions.cpp" line="-242"/>
         <location line="+71"/>
@@ -141051,7 +141575,7 @@ Last opened %3. Double-click to open.</source>
         <translation type="unfinished">balíček</translation>
     </message>
     <message>
-        <location line="-20875"/>
+        <location line="-20963"/>
         <source>Opening package.</source>
         <translation type="unfinished">Otevírání balíčku.</translation>
     </message>
@@ -141115,7 +141639,7 @@ Last opened %3. Double-click to open.</source>
         <location line="+224"/>
         <location line="+1121"/>
         <location line="+1"/>
-        <location line="+4784"/>
+        <location line="+4785"/>
         <location line="+64"/>
         <location line="+4"/>
         <location filename="../src/app/package_context_actions.cpp" line="-8"/>
@@ -141123,7 +141647,7 @@ Last opened %3. Double-click to open.</source>
         <translation type="unfinished">Pohled na balíček není k dispozici</translation>
     </message>
     <message numerus="yes">
-        <location line="-11173"/>
+        <location line="-11174"/>
         <source>%1 / %n entries</source>
         <translation type="unfinished">
             <numerusform></numerusform>
@@ -141230,12 +141754,12 @@ Last opened %3. Double-click to open.</source>
     </message>
     <message>
         <location line="+40"/>
-        <location line="+20513"/>
+        <location line="+20601"/>
         <source>Package: %1</source>
         <translation type="unfinished">Balíček: %1</translation>
     </message>
     <message>
-        <location line="-20513"/>
+        <location line="-20601"/>
         <source>%1 / %2 / %3</source>
         <translation type="unfinished"></translation>
     </message>
@@ -141276,12 +141800,12 @@ Last opened %3. Double-click to open.</source>
     </message>
     <message>
         <location line="+6"/>
-        <location line="+10968"/>
+        <location line="+10969"/>
         <source>modified</source>
         <translation type="unfinished">změněno</translation>
     </message>
     <message>
-        <location line="-10932"/>
+        <location line="-10933"/>
         <source>No project open. Dependency graph will connect project roots, installs, packages, and compilers.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -141701,26 +142225,26 @@ All %n entit(y)(ies) match the loaded definitions.</source>
         <location line="+9"/>
         <location line="+2876"/>
         <location line="+10"/>
-        <location line="+13491"/>
+        <location line="+13561"/>
         <location line="+715"/>
         <location line="+54"/>
         <source>Map edit failed: %1</source>
         <translation type="unfinished">Úprava mapy selhala: %1</translation>
     </message>
     <message>
-        <location line="-17152"/>
-        <location line="+17104"/>
+        <location line="-17222"/>
+        <location line="+17174"/>
         <source>Level map entities edited</source>
         <translation type="unfinished">Entity mapy úrovně upraveny</translation>
     </message>
     <message>
-        <location line="-17095"/>
-        <location line="+17149"/>
+        <location line="-17165"/>
+        <location line="+17219"/>
         <source>Level map entity edited</source>
         <translation type="unfinished">Entita mapy úrovně upravena</translation>
     </message>
     <message>
-        <location line="-17141"/>
+        <location line="-17211"/>
         <source>Select map objects before moving them.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -141755,13 +142279,13 @@ All %n entit(y)(ies) match the loaded definitions.</source>
     </message>
     <message>
         <location line="+3"/>
-        <location line="+17575"/>
+        <location line="+17645"/>
         <location filename="../src/app/level_sidebar_panels.cpp" line="+657"/>
         <source>Level map selection moved</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-17528"/>
+        <location line="-17598"/>
         <location line="+30"/>
         <source>Open a Quake-family .map to add entities.</source>
         <translation type="unfinished"></translation>
@@ -142135,7 +142659,7 @@ All %n entit(y)(ies) match the loaded definitions.</source>
         <location line="+321"/>
         <location line="+1"/>
         <location line="+4688"/>
-        <location line="+6299"/>
+        <location line="+6317"/>
         <location filename="../src/app/level_plan_pane_actions.cpp" line="+142"/>
         <location line="+1"/>
         <source>, </source>
@@ -142143,7 +142667,7 @@ All %n entit(y)(ies) match the loaded definitions.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-11302"/>
+        <location line="-11320"/>
         <source>Keys for %1</source>
         <translation type="unfinished">Klávesy pro %1</translation>
     </message>
@@ -142278,14 +142802,15 @@ Stěna</translation>
     <message>
         <location line="+3"/>
         <location line="+3124"/>
-        <location line="+11260"/>
-        <location line="+2415"/>
+        <location line="+11329"/>
+        <location line="+2416"/>
+        <location filename="../src/app/code_index_actions.cpp" line="-3"/>
         <location filename="../src/app/level_object_model.cpp" line="+79"/>
         <source>%1, %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-16796"/>
+        <location line="-16866"/>
         <source>This map names no textures.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -142315,20 +142840,20 @@ Stěna</translation>
         <translation type="unfinished">Zobrazit v balíčku</translation>
     </message>
     <message>
-        <location line="-3883"/>
-        <location line="+3883"/>
+        <location line="-3830"/>
+        <location line="+3830"/>
         <source>Show in Textures</source>
         <translation type="unfinished">Zobrazit v Texturách</translation>
     </message>
     <message>
         <location line="+2"/>
-        <location line="+10239"/>
+        <location line="+10240"/>
         <location filename="../src/app/model_browser_appearance.cpp" line="+5"/>
         <source>Show in Materials</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-10238"/>
+        <location line="-10239"/>
         <source>Preview this texture or shader the way the game draws it, and edit it.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -142761,12 +143286,12 @@ Stěna</translation>
     </message>
     <message>
         <location line="+1"/>
-        <location line="+14803"/>
+        <location line="+14873"/>
         <source>Ceiling flat</source>
         <translation type="unfinished">Flat stropu</translation>
     </message>
     <message>
-        <location line="-14801"/>
+        <location line="-14871"/>
         <source>Left empty, each door keeps its own ceiling flat.</source>
         <translation type="unfinished">Pokud zůstane prázdné, každé dveře si ponechají vlastní flat stropu.</translation>
     </message>
@@ -143852,12 +144377,12 @@ Stěna</translation>
     </message>
     <message>
         <location line="+0"/>
-        <location line="+13695"/>
+        <location line="+13765"/>
         <source>Texture</source>
         <translation type="unfinished">Textura</translation>
     </message>
     <message numerus="yes">
-        <location line="-13679"/>
+        <location line="-13749"/>
         <source>Selected %n object(s) using %1.</source>
         <translation type="unfinished">
             <numerusform></numerusform>
@@ -144008,14 +144533,14 @@ Stěna</translation>
     </message>
     <message>
         <location line="+0"/>
-        <location line="+10814"/>
-        <location line="+2138"/>
+        <location line="+10824"/>
+        <location line="+2198"/>
         <location filename="../src/app/build_rerun_actions.cpp" line="+34"/>
         <source>level-map</source>
         <translation type="unfinished">level-map</translation>
     </message>
     <message>
-        <location line="-12951"/>
+        <location line="-13021"/>
         <location line="+1268"/>
         <source>Planning compiler command.</source>
         <translation type="unfinished">Plánování příkazu kompilátoru.</translation>
@@ -144057,7 +144582,7 @@ Stěna</translation>
     </message>
     <message numerus="yes">
         <location line="+36"/>
-        <location line="+14783"/>
+        <location line="+14858"/>
         <source>%n stage(s)</source>
         <translation type="unfinished">
             <numerusform></numerusform>
@@ -144066,7 +144591,7 @@ Stěna</translation>
         </translation>
     </message>
     <message numerus="yes">
-        <location line="-14782"/>
+        <location line="-14857"/>
         <source>%n texture(s)</source>
         <translation type="unfinished">
             <numerusform></numerusform>
@@ -144290,7 +144815,7 @@ Hledáno: %2</translation>
     </message>
     <message>
         <location line="-41"/>
-        <location filename="../src/app/code_document_actions.cpp" line="-68"/>
+        <location filename="../src/app/code_document_actions.cpp" line="-70"/>
         <source>Untitled %1</source>
         <translation type="unfinished">Bez názvu %1</translation>
     </message>
@@ -144317,7 +144842,7 @@ Open a folder, PAK, WAD, ZIP, or PK3 to see type and size distribution.</source>
         <location line="+23"/>
         <location line="+313"/>
         <location line="+2045"/>
-        <location line="+3896"/>
+        <location line="+3897"/>
         <source>%n entries</source>
         <translation type="unfinished">
             <numerusform></numerusform>
@@ -144326,7 +144851,7 @@ Open a folder, PAK, WAD, ZIP, or PK3 to see type and size distribution.</source>
         </translation>
     </message>
     <message>
-        <location line="-6269"/>
+        <location line="-6270"/>
         <source>Package is empty</source>
         <translation type="unfinished">Balíček je prázdný</translation>
     </message>
@@ -144498,18 +145023,18 @@ Use Stage Add, Replace, Rename, or Delete to build a save-as plan.</source>
     <message>
         <location line="+1"/>
         <location line="+68"/>
-        <location line="+9028"/>
+        <location line="+9038"/>
         <source>Loading texture preview…</source>
         <translation type="unfinished">Načítání náhledu textury…</translation>
     </message>
     <message>
-        <location line="-9091"/>
-        <location line="+9413"/>
+        <location line="-9101"/>
+        <location line="+9423"/>
         <source>%1, %2 x %3</source>
         <translation type="unfinished">%1, %2 x %3</translation>
     </message>
     <message>
-        <location line="-9392"/>
+        <location line="-9402"/>
         <source>Inspecting preview…</source>
         <translation type="unfinished">Zkoumání náhledu…</translation>
     </message>
@@ -144669,18 +145194,18 @@ Use Stage Add, Replace, Rename, or Delete to build a save-as plan.</source>
     </message>
     <message>
         <location line="+1"/>
-        <location line="+9716"/>
+        <location line="+9726"/>
         <source>Raw Metadata</source>
         <translation type="unfinished">Nezpracovaná metadata</translation>
     </message>
     <message>
-        <location line="-9607"/>
-        <location line="+11689"/>
+        <location line="-9617"/>
+        <location line="+11759"/>
         <source>Folder %1</source>
         <translation type="unfinished">Složka %1</translation>
     </message>
     <message>
-        <location line="-11688"/>
+        <location line="-11758"/>
         <source>Package root</source>
         <translation type="unfinished">Kořen balíčku</translation>
     </message>
@@ -144710,12 +145235,12 @@ Use Stage Add, Replace, Rename, or Delete to build a save-as plan.</source>
     <message>
         <location line="-3"/>
         <location line="+4"/>
-        <location line="+15327"/>
+        <location line="+15415"/>
         <source>not found</source>
         <translation type="unfinished">nenalezeno</translation>
     </message>
     <message>
-        <location line="-15328"/>
+        <location line="-15416"/>
         <source>Source only, not built</source>
         <translation type="unfinished">Pouze zdroj, nesestaveno</translation>
     </message>
@@ -144726,12 +145251,12 @@ Use Stage Add, Replace, Rename, or Delete to build a save-as plan.</source>
     </message>
     <message>
         <location line="+53"/>
-        <location line="+8410"/>
+        <location line="+8420"/>
         <source>Automatic</source>
         <translation type="unfinished">Automaticky</translation>
     </message>
     <message>
-        <location line="-8407"/>
+        <location line="-8417"/>
         <source>Project manifest (missing)</source>
         <translation type="unfinished"></translation>
     </message>
@@ -144779,7 +145304,7 @@ Use Stage Add, Replace, Rename, or Delete to build a save-as plan.</source>
     </message>
     <message>
         <location line="+2"/>
-        <location filename="../src/app/code_document_actions.cpp" line="+53"/>
+        <location filename="../src/app/code_document_actions.cpp" line="+55"/>
         <source>All files (*)</source>
         <translation type="unfinished">Všechny soubory (*)</translation>
     </message>
@@ -144798,13 +145323,13 @@ Use Stage Add, Replace, Rename, or Delete to build a save-as plan.</source>
         <location line="+24"/>
         <location line="+89"/>
         <location line="+15"/>
-        <location line="+6110"/>
-        <location filename="../src/app/code_build_actions.cpp" line="+237"/>
+        <location line="+6111"/>
+        <location filename="../src/app/code_build_actions.cpp" line="+251"/>
         <source>compiler</source>
         <translation type="unfinished">kompilátor</translation>
     </message>
     <message>
-        <location line="-6236"/>
+        <location line="-6237"/>
         <source>%1 now runs %2.</source>
         <translation type="unfinished">%1 nyní spouští %2.</translation>
     </message>
@@ -145050,12 +145575,12 @@ Use Stage Add, Replace, Rename, or Delete to build a save-as plan.</source>
     </message>
     <message>
         <location line="+1"/>
-        <location line="+13243"/>
+        <location line="+13318"/>
         <source>Skipped: %1</source>
         <translation type="unfinished">Přeskočeno: %1</translation>
     </message>
     <message>
-        <location line="-13242"/>
+        <location line="-13317"/>
         <source>Errors: %1</source>
         <translation type="unfinished">Chyby: %1</translation>
     </message>
@@ -145247,12 +145772,12 @@ Use Stage Add, Replace, Rename, or Delete to build a save-as plan.</source>
     </message>
     <message>
         <location line="+3"/>
-        <location line="+7470"/>
+        <location line="+7480"/>
         <source>Package Stage Add</source>
         <translation type="unfinished">Příprava přidání do balíčku</translation>
     </message>
     <message>
-        <location line="-7470"/>
+        <location line="-7480"/>
         <source>File staged for save-as.</source>
         <translation type="unfinished">Soubor je připraven pro uložení pod novým názvem.</translation>
     </message>
@@ -145462,12 +145987,12 @@ The new archive is written beside it and verified first; only then does the orig
     </message>
     <message>
         <location line="+6"/>
-        <location line="+12879"/>
+        <location line="+12954"/>
         <source>Output: %1</source>
         <translation type="unfinished">Výstup: %1</translation>
     </message>
     <message>
-        <location line="-12876"/>
+        <location line="-12951"/>
         <location filename="../src/app/package_context_actions.cpp" line="+2"/>
         <source>Entries: %1</source>
         <translation type="unfinished">Položky: %1</translation>
@@ -145747,7 +146272,7 @@ The new archive is written beside it and verified first; only then does the orig
     </message>
     <message>
         <location line="-551"/>
-        <location filename="../src/app/code_document_actions.cpp" line="+183"/>
+        <location filename="../src/app/code_document_actions.cpp" line="+184"/>
         <source>Review</source>
         <translation type="unfinished">Zkontrolovat</translation>
     </message>
@@ -145804,12 +146329,12 @@ The new archive is written beside it and verified first; only then does the orig
         <location line="+10"/>
         <location line="+10"/>
         <location line="+26"/>
-        <location line="+4982"/>
+        <location line="+4983"/>
         <source>setup</source>
         <translation type="unfinished">úvodní nastavení</translation>
     </message>
     <message>
-        <location line="-5049"/>
+        <location line="-5050"/>
         <source>Setup resumed.</source>
         <translation type="unfinished">Úvodní nastavení bylo obnoveno.</translation>
     </message>
@@ -145883,12 +146408,12 @@ The new archive is written beside it and verified first; only then does the orig
     <message>
         <location line="+0"/>
         <location line="+1097"/>
-        <location line="+3901"/>
+        <location line="+3902"/>
         <source>settings</source>
         <translation type="unfinished">nastavení</translation>
     </message>
     <message>
-        <location line="-4996"/>
+        <location line="-4997"/>
         <source>Settings loaded successfully.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -146176,12 +146701,12 @@ The new archive is written beside it and verified first; only then does the orig
     </message>
     <message>
         <location line="+2"/>
-        <location line="+12259"/>
+        <location line="+12341"/>
         <source>Cancellation requested. The current stage is being stopped.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-12253"/>
+        <location line="-12335"/>
         <source>Detection cancellation requested.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -146337,28 +146862,28 @@ The new archive is written beside it and verified first; only then does the orig
     <message>
         <location line="+3"/>
         <location line="+540"/>
-        <location line="+12655"/>
+        <location line="+12743"/>
         <source>Locale: %1</source>
         <translation type="unfinished">Národní prostředí: %1</translation>
     </message>
     <message>
-        <location line="-13194"/>
+        <location line="-13282"/>
         <location line="+540"/>
-        <location line="+4446"/>
-        <location line="+8209"/>
+        <location line="+4447"/>
+        <location line="+8296"/>
         <source>Theme: %1</source>
         <translation type="unfinished">Motiv: %1</translation>
     </message>
     <message>
-        <location line="-13194"/>
+        <location line="-13282"/>
         <location line="+540"/>
-        <location line="+4423"/>
+        <location line="+4424"/>
         <location line="+8"/>
         <source>Text scale: %1%</source>
         <translation type="unfinished">Velikost textu: %1 %</translation>
     </message>
     <message>
-        <location line="-4970"/>
+        <location line="-4971"/>
         <location line="+540"/>
         <source>Density: %1</source>
         <translation type="unfinished">Hustota: %1</translation>
@@ -146688,12 +147213,12 @@ The new archive is written beside it and verified first; only then does the orig
     </message>
     <message>
         <location line="+0"/>
-        <location line="+3030"/>
+        <location line="+3031"/>
         <source>AI-free</source>
         <translation type="unfinished">Bez AI</translation>
     </message>
     <message>
-        <location line="-3030"/>
+        <location line="-3031"/>
         <source>Experimental opt-in</source>
         <translation type="unfinished">Experimentální, na výslovný souhlas</translation>
     </message>
@@ -147235,12 +147760,12 @@ The new archive is written beside it and verified first; only then does the orig
     </message>
     <message>
         <location line="+3"/>
-        <location line="+7919"/>
+        <location line="+7968"/>
         <source>Save File &amp;As…</source>
         <translation type="unfinished">Uložit soubor &amp;jako…</translation>
     </message>
     <message>
-        <location line="-7918"/>
+        <location line="-7967"/>
         <source>Save this document to a chosen path, preserving its text format and undo history.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -147265,7 +147790,7 @@ The new archive is written beside it and verified first; only then does the orig
         <translation type="unfinished">Zavřít aktuální kartu editoru kódu; pokud má neuložené změny, nejprve se zeptá.</translation>
     </message>
     <message>
-        <location line="+3"/>
+        <location line="+4"/>
         <source>Next Open File</source>
         <translation type="unfinished">Další otevřený soubor</translation>
     </message>
@@ -147555,12 +148080,12 @@ The new archive is written beside it and verified first; only then does the orig
     </message>
     <message>
         <location line="+5"/>
-        <location line="+10141"/>
+        <location line="+10210"/>
         <source>Edit Brush Components…</source>
         <translation type="unfinished">Upravit součásti brushe…</translation>
     </message>
     <message>
-        <location line="-10140"/>
+        <location line="-10209"/>
         <source>Reshape the selected brush&apos;s vertices, edges and faces.</source>
         <translation type="unfinished">Přetvořit vrcholy, hrany a stěny vybraného brushe.</translation>
     </message>
@@ -147576,12 +148101,12 @@ The new archive is written beside it and verified first; only then does the orig
     </message>
     <message>
         <location line="+7"/>
-        <location line="+10138"/>
+        <location line="+10207"/>
         <source>Edit Patch Control Points…</source>
         <translation type="unfinished">Upravit řídicí body patche…</translation>
     </message>
     <message>
-        <location line="-10137"/>
+        <location line="-10206"/>
         <source>Reshape, subdivide and texture the selected patch.</source>
         <translation type="unfinished">Přetvořit, rozdělit a otexturovat vybraný patch.</translation>
     </message>
@@ -147652,12 +148177,12 @@ The new archive is written beside it and verified first; only then does the orig
     </message>
     <message>
         <location line="+2"/>
-        <location line="+10246"/>
+        <location line="+10315"/>
         <source>Rotate Selection…</source>
         <translation type="unfinished">Otočit výběr…</translation>
     </message>
     <message>
-        <location line="-10243"/>
+        <location line="-10312"/>
         <source>Rotate 90° R&amp;ight</source>
         <translation type="unfinished">Otočit o 90° dop&amp;rava</translation>
     </message>
@@ -148418,12 +148943,12 @@ The new archive is written beside it and verified first; only then does the orig
     </message>
     <message>
         <location line="+26"/>
-        <location line="+9697"/>
+        <location line="+9766"/>
         <source>Paste with Offset…</source>
         <translation type="unfinished">Vložit s posunem…</translation>
     </message>
     <message>
-        <location line="-9696"/>
+        <location line="-9765"/>
         <source>Preview clipboard objects at an explicit offset, with package materials and one undo step.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -148454,12 +148979,12 @@ The new archive is written beside it and verified first; only then does the orig
     </message>
     <message>
         <location line="+2"/>
-        <location line="+9692"/>
+        <location line="+9761"/>
         <source>Duplicate with Offset…</source>
         <translation type="unfinished">Duplikovat s posunem…</translation>
     </message>
     <message>
-        <location line="-9691"/>
+        <location line="-9760"/>
         <source>Preview copies at an explicit offset, preserving texture alignment and entity ownership.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -149476,13 +150001,13 @@ The new archive is written beside it and verified first; only then does the orig
     <message>
         <location line="+5"/>
         <location line="+407"/>
-        <location line="+8556"/>
+        <location line="+8625"/>
         <location filename="../src/app/code_problems_actions.cpp" line="+53"/>
         <source>Copy</source>
         <translation type="unfinished">Kopírovat</translation>
     </message>
     <message>
-        <location line="-8961"/>
+        <location line="-9030"/>
         <source>Copy the last answer</source>
         <translation type="unfinished">Kopírovat poslední odpověď</translation>
     </message>
@@ -150873,12 +151398,12 @@ The new archive is written beside it and verified first; only then does the orig
     </message>
     <message>
         <location line="+5"/>
-        <location line="+2672"/>
+        <location line="+2681"/>
         <source>%1 is not in %2.</source>
         <translation type="unfinished">%1 není v %2.</translation>
     </message>
     <message>
-        <location line="-2647"/>
+        <location line="-2656"/>
         <source>%1 is not in the open map.</source>
         <translation type="unfinished">%1 není v otevřené mapě.</translation>
     </message>
@@ -150895,15 +151420,15 @@ The new archive is written beside it and verified first; only then does the orig
     <message>
         <location line="+14"/>
         <location line="+980"/>
-        <location line="+1790"/>
+        <location line="+1799"/>
         <location line="+517"/>
         <source>asset</source>
         <translation type="unfinished">asset</translation>
     </message>
     <message>
-        <location line="-3285"/>
-        <location line="+7796"/>
-        <location line="+239"/>
+        <location line="-3294"/>
+        <location line="+7874"/>
+        <location line="+242"/>
         <location filename="../src/app/build_pipeline_actions.cpp" line="+144"/>
         <location line="+41"/>
         <location line="+7"/>
@@ -150911,7 +151436,7 @@ The new archive is written beside it and verified first; only then does the orig
         <translation type="unfinished">sestavení</translation>
     </message>
     <message>
-        <location line="-8031"/>
+        <location line="-8112"/>
         <source>code</source>
         <translation type="unfinished">kód</translation>
     </message>
@@ -151227,7 +151752,7 @@ The new archive is written beside it and verified first; only then does the orig
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1444"/>
+        <location line="+1453"/>
         <source>Open a package to list its models: every format the studio reads, from MDL, MD2 and MD3 to MD5, IQM, ASE and OBJ.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -151297,7 +151822,7 @@ The new archive is written beside it and verified first; only then does the orig
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1454"/>
+        <location line="+1493"/>
         <source>Close to the &amp;Right</source>
         <translation type="unfinished"></translation>
     </message>
@@ -151323,7 +151848,7 @@ The new archive is written beside it and verified first; only then does the orig
     </message>
     <message>
         <location line="+4"/>
-        <location filename="../src/app/code_tab_actions.cpp" line="-448"/>
+        <location filename="../src/app/code_tab_actions.cpp" line="-464"/>
         <source>Re&amp;vert File</source>
         <translation type="unfinished"></translation>
     </message>
@@ -151338,12 +151863,12 @@ The new archive is written beside it and verified first; only then does the orig
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+2"/>
+        <location line="+9"/>
         <source>Reopen Closed &amp;File</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+518"/>
+        <location line="+531"/>
         <source>Line number (1 to %1), or line:column:</source>
         <translation type="unfinished"></translation>
     </message>
@@ -151353,7 +151878,7 @@ The new archive is written beside it and verified first; only then does the orig
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+55"/>
+        <location line="+56"/>
         <source>Save the document with a file extension, or choose its language, to show its outline.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -151427,18 +151952,18 @@ The new archive is written beside it and verified first; only then does the orig
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-6396"/>
+        <location line="-6465"/>
         <source>Read status changes aloud</source>
         <translation type="unfinished">Předčítat změny stavu nahlas</translation>
     </message>
     <message>
-        <location line="-16682"/>
+        <location line="-16630"/>
         <source>Side (Y/Z)</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="+5921"/>
-        <location line="+17106"/>
+        <location line="+5868"/>
+        <location line="+17176"/>
         <source>%1 set to %2 on %n entit(y)(ies). Use Save Map to update the file after a change check and backup.</source>
         <translation type="unfinished">
             <numerusform></numerusform>
@@ -151447,7 +151972,7 @@ The new archive is written beside it and verified first; only then does the orig
         </translation>
     </message>
     <message>
-        <location line="-17097"/>
+        <location line="-17167"/>
         <source>Entity key edited; use Save Map to update the file after a change check and backup.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -151476,7 +152001,7 @@ The new archive is written beside it and verified first; only then does the orig
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/application_shell.cpp" line="+10552"/>
+        <location filename="../src/app/application_shell.cpp" line="+10553"/>
         <source>Text to speech</source>
         <translation type="unfinished">Převod textu na řeč</translation>
     </message>
@@ -151559,12 +152084,12 @@ The new archive is written beside it and verified first; only then does the orig
     </message>
     <message>
         <location line="+88"/>
-        <location line="+6670"/>
+        <location line="+6739"/>
         <source>%1. %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-6661"/>
+        <location line="-6730"/>
         <source>Nothing to read aloud: select text, or move focus to what should be read.</source>
         <translation type="unfinished">Není co předčítat: vyberte text nebo přesuňte fokus na to, co se má číst.</translation>
     </message>
@@ -151737,12 +152262,12 @@ The new archive is written beside it and verified first; only then does the orig
     </message>
     <message>
         <location line="+4"/>
-        <location line="+6435"/>
+        <location line="+6504"/>
         <source>Export Failed</source>
         <translation type="unfinished">Export selhal</translation>
     </message>
     <message>
-        <location line="-6435"/>
+        <location line="-6504"/>
         <source>%1 could not be exported.</source>
         <translation type="unfinished">%1 se nepodařilo exportovat.</translation>
     </message>
@@ -151789,7 +152314,8 @@ The new archive is written beside it and verified first; only then does the orig
     <message>
         <location line="+31"/>
         <location line="+4"/>
-        <location filename="../src/app/code_tab_actions.cpp" line="+604"/>
+        <location filename="../src/app/code_split_actions.cpp" line="-291"/>
+        <location filename="../src/app/code_tab_actions.cpp" line="+621"/>
         <source>Save before closing?</source>
         <translation type="unfinished">Uložit před zavřením?</translation>
     </message>
@@ -151799,7 +152325,7 @@ The new archive is written beside it and verified first; only then does the orig
         <translation type="unfinished">Uložit před opětovným otevřením mapy z poslední relace?</translation>
     </message>
     <message numerus="yes">
-        <location line="+53"/>
+        <location line="+70"/>
         <source>%n code file(s)</source>
         <translation type="unfinished">
             <numerusform></numerusform>
@@ -151840,15 +152366,15 @@ The new archive is written beside it and verified first; only then does the orig
         </translation>
     </message>
     <message>
-        <location line="+83"/>
-        <location line="+2971"/>
+        <location line="+75"/>
+        <location line="+3030"/>
         <location filename="../src/app/code_navigation_actions.cpp" line="-788"/>
         <location line="+7"/>
         <source>Copied %1.</source>
         <translation type="unfinished">Zkopírováno: %1.</translation>
     </message>
     <message>
-        <location line="-2967"/>
+        <location line="-3026"/>
         <location filename="../src/app/level_view_actions.cpp" line="-144"/>
         <source>on</source>
         <translation type="unfinished">zapnuto</translation>
@@ -152138,8 +152664,8 @@ Used %n time(s) in the open map</source>
         <translation type="unfinished">Vygenerovaná náhrada</translation>
     </message>
     <message numerus="yes">
-        <location line="-3070"/>
-        <location line="+3079"/>
+        <location line="-3079"/>
+        <location line="+3088"/>
         <source>%n warning(s)</source>
         <translation type="unfinished">
             <numerusform></numerusform>
@@ -152308,10 +152834,10 @@ Used %n time(s) in the open map</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-17152"/>
+        <location line="-17109"/>
         <location line="+110"/>
-        <location line="+10352"/>
-        <location line="+6699"/>
+        <location line="+10299"/>
+        <location line="+6709"/>
         <location filename="../src/app/code_navigation_actions.cpp" line="-134"/>
         <location line="+140"/>
         <location line="+488"/>
@@ -152319,12 +152845,12 @@ Used %n time(s) in the open map</source>
         <translation type="unfinished">Materiály</translation>
     </message>
     <message>
-        <location line="-21390"/>
+        <location line="-21352"/>
         <source>Checking for unsaved work</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+799"/>
+        <location line="+801"/>
         <source>Preparing commands and menus</source>
         <translation type="unfinished"></translation>
     </message>
@@ -152502,12 +153028,12 @@ Used %n time(s) in the open map</source>
     </message>
     <message>
         <location line="+69"/>
-        <location line="+1482"/>
+        <location line="+1485"/>
         <source>Package Map</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1480"/>
+        <location line="-1483"/>
         <source>Package and release this map</source>
         <translation type="unfinished"></translation>
     </message>
@@ -152517,7 +153043,7 @@ Used %n time(s) in the open map</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+338"/>
+        <location line="+341"/>
         <source>Draw a box around every linked group. The link sets of the selected or open groups are drawn either way, with arrows.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -152548,12 +153074,12 @@ Used %n time(s) in the open map</source>
     </message>
     <message>
         <location line="+26"/>
-        <location line="+22507"/>
+        <location line="+22524"/>
         <source>Run the pipeline, then launch the game with the built map once it succeeds.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-22480"/>
+        <location line="-22497"/>
         <source>Pipelines…</source>
         <translation type="unfinished"></translation>
     </message>
@@ -152595,12 +153121,12 @@ Used %n time(s) in the open map</source>
     </message>
     <message>
         <location line="+1"/>
-        <location line="+12134"/>
+        <location line="+12082"/>
         <source>Make your own launch profiles: a name and the engine arguments, with {map}, {mod}, {basedir} and {bsp} filled in at launch.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-12087"/>
+        <location line="-12035"/>
         <source>The extra arguments have an unclosed quote, so they are not kept or used until it is closed.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -152731,12 +153257,12 @@ Used %n time(s) in the open map</source>
     </message>
     <message>
         <location line="+1"/>
-        <location line="+12698"/>
+        <location line="+12646"/>
         <source>Make this the connector the Assistant, Generate Level, and Edit Map with AI ask.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-12043"/>
+        <location line="-11991"/>
         <source>Every model format the studio reads, with skin and material dependencies.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -152756,7 +153282,7 @@ Used %n time(s) in the open map</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1435"/>
+        <location line="+1382"/>
         <source>Save them before continuing?</source>
         <translation type="unfinished"></translation>
     </message>
@@ -152787,12 +153313,12 @@ Used %n time(s) in the open map</source>
     </message>
     <message>
         <location line="+56"/>
-        <location line="+10235"/>
+        <location line="+10236"/>
         <source>Edit in Texture Editor</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-10230"/>
+        <location line="-10231"/>
         <source>This wall texture is composed from patches in TEXTURE1. Edit one of its patches in Textures.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -152835,7 +153361,7 @@ Input: %3</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+240"/>
+        <location line="+241"/>
         <source>Create a Quake III patch of any Radiant shape fitted to the selection&apos;s bounds, mapped as Radiant maps a new patch, with editable control points and UV coordinates; it can replace the selected brushes and patches.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -153073,14 +153599,14 @@ Input: %3</source>
     </message>
     <message>
         <location line="+350"/>
-        <location line="+6341"/>
+        <location line="+6409"/>
         <location line="+145"/>
-        <location filename="../src/app/code_index_actions.cpp" line="+423"/>
+        <location filename="../src/app/code_index_actions.cpp" line="+429"/>
         <source>%1 · %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-6286"/>
+        <location line="-6354"/>
         <source>Command line, for example: gemini -m {model}</source>
         <translation type="unfinished"></translation>
     </message>
@@ -153105,7 +153631,7 @@ Input: %3</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1746"/>
+        <location line="+1755"/>
         <source>Wait for the package operation to finish before staging files.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -153440,7 +153966,7 @@ Reopen it?</source>
     </message>
     <message>
         <location line="+8"/>
-        <location filename="../src/app/code_tab_actions.cpp" line="-481"/>
+        <location filename="../src/app/code_tab_actions.cpp" line="-487"/>
         <source>File Changed On Disk</source>
         <translation type="unfinished">Soubor se změnil na disku</translation>
     </message>
@@ -153567,26 +154093,26 @@ Reloading discards them. Reload?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+201"/>
-        <location filename="../src/app/code_document_actions.cpp" line="+347"/>
+        <location line="+185"/>
+        <location filename="../src/app/code_document_actions.cpp" line="+353"/>
         <source>File could not be opened: %1 — %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+24"/>
-        <location filename="../src/app/code_document_actions.cpp" line="-46"/>
+        <location line="+26"/>
+        <location filename="../src/app/code_document_actions.cpp" line="-47"/>
         <source>This file contains characters the editor cannot preserve. This preview is read-only.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+77"/>
+        <location line="+89"/>
         <location line="+42"/>
-        <location filename="../src/app/code_document_actions.cpp" line="-350"/>
+        <location filename="../src/app/code_document_actions.cpp" line="-355"/>
         <location line="+105"/>
-        <location line="+328"/>
+        <location line="+350"/>
         <location line="+12"/>
         <location filename="../src/app/code_navigation_actions.cpp" line="-282"/>
-        <location filename="../src/app/code_tab_actions.cpp" line="+664"/>
+        <location filename="../src/app/code_tab_actions.cpp" line="+692"/>
         <source>Modified</source>
         <translation type="unfinished">Změněno</translation>
     </message>
@@ -153623,8 +154149,8 @@ Reloading discards them. Reload?</source>
         <translation type="unfinished">Zavřít %1</translation>
     </message>
     <message>
-        <location line="+25"/>
-        <location filename="../src/app/code_tab_actions.cpp" line="-271"/>
+        <location line="+39"/>
+        <location filename="../src/app/code_tab_actions.cpp" line="-293"/>
         <source>Unsaved File</source>
         <translation type="unfinished">Neuložený soubor</translation>
     </message>
@@ -153634,7 +154160,7 @@ Reloading discards them. Reload?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+66"/>
+        <location line="+80"/>
         <source>Closed %1.</source>
         <translation type="unfinished">Zavřeno: %1.</translation>
     </message>
@@ -153644,7 +154170,7 @@ Reloading discards them. Reload?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/application_shell.cpp" line="+44"/>
+        <location filename="../src/app/application_shell.cpp" line="+57"/>
         <source>Open file actions</source>
         <translation type="unfinished">Akce otevřeného souboru</translation>
     </message>
@@ -153664,7 +154190,7 @@ Reloading discards them. Reload?</source>
         <translation type="unfinished">Kopírovat &amp;cestu</translation>
     </message>
     <message>
-        <location line="+84"/>
+        <location line="+104"/>
         <source>The editor is already at its largest zoom, %1%.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -153687,8 +154213,10 @@ Reloading discards them. Reload?</source>
         <location line="+48"/>
         <location filename="../src/app/code_navigation_actions.cpp" line="+392"/>
         <location filename="../src/app/code_problems_actions.cpp" line="+238"/>
-        <location filename="../src/app/code_tab_actions.cpp" line="+209"/>
-        <location line="+73"/>
+        <location filename="../src/app/code_split_actions.cpp" line="+357"/>
+        <location line="+42"/>
+        <location filename="../src/app/code_tab_actions.cpp" line="+229"/>
+        <location line="+75"/>
         <source>Open a file in the code editor first.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -153725,7 +154253,7 @@ Reloading discards them. Reload?</source>
     </message>
     <message>
         <location line="+19"/>
-        <location line="+3725"/>
+        <location line="+3744"/>
         <source>line %1</source>
         <translation type="unfinished">řádek %1</translation>
     </message>
@@ -153750,7 +154278,7 @@ Reloading discards them. Reload?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/application_shell.cpp" line="-3614"/>
+        <location filename="../src/app/application_shell.cpp" line="-3633"/>
         <location filename="../src/app/code_index_actions.cpp" line="+13"/>
         <source>%1, %2 in %3; Alt+Left goes back.</source>
         <translation type="unfinished"></translation>
@@ -153792,12 +154320,12 @@ Reloading discards them. Reload?</source>
     </message>
     <message>
         <location line="+65"/>
-        <location line="+3492"/>
+        <location line="+3511"/>
         <source>%1, line %2</source>
         <translation type="unfinished">%1, řádek %2</translation>
     </message>
     <message>
-        <location line="-3475"/>
+        <location line="-3494"/>
         <source>Nowhere to go back to yet</source>
         <translation type="unfinished"></translation>
     </message>
@@ -153852,14 +154380,14 @@ Reloading discards them. Reload?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+19"/>
-        <location filename="../src/app/code_document_actions.cpp" line="-536"/>
-        <location filename="../src/app/code_tab_actions.cpp" line="-713"/>
+        <location line="+20"/>
+        <location filename="../src/app/code_document_actions.cpp" line="-559"/>
+        <location filename="../src/app/code_tab_actions.cpp" line="-743"/>
         <source>No file is open in the editor.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/code_tab_actions.cpp" line="-89"/>
+        <location filename="../src/app/code_tab_actions.cpp" line="-98"/>
         <source>Save A&amp;ll Files</source>
         <translation type="unfinished"></translation>
     </message>
@@ -153924,7 +154452,7 @@ Reloading discards them. Reload?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+81"/>
+        <location line="+91"/>
         <source>Only the start of this file is shown, so it cannot be saved.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -153944,7 +154472,7 @@ Reloading discards them. Reload?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+14"/>
+        <location line="+15"/>
         <source>%1 was deleted after it was opened. Recreate it from this tab?
 
 Cancel keeps your unsaved edits in the editor.</source>
@@ -153973,7 +154501,7 @@ Cancel keeps both the disk file and your unsaved edits.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="+19"/>
+        <location line="+24"/>
         <source>Saved %n file(s).</source>
         <translation type="unfinished">
             <numerusform></numerusform>
@@ -154075,12 +154603,12 @@ Cancel keeps both the package and your unsaved edits.</source>
     </message>
     <message>
         <location line="+28"/>
-        <location line="+88"/>
+        <location line="+89"/>
         <source>Unsaved Files</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-87"/>
+        <location line="-88"/>
         <source>%n open file(s) have unsaved changes. %1</source>
         <translation type="unfinished">
             <numerusform></numerusform>
@@ -154090,7 +154618,7 @@ Cancel keeps both the package and your unsaved edits.</source>
     </message>
     <message numerus="yes">
         <location line="+6"/>
-        <location line="+89"/>
+        <location line="+90"/>
         <source>and %n more</source>
         <translation type="unfinished">
             <numerusform></numerusform>
@@ -154099,7 +154627,7 @@ Cancel keeps both the package and your unsaved edits.</source>
         </translation>
     </message>
     <message>
-        <location line="-86"/>
+        <location line="-87"/>
         <source>Discard All</source>
         <translation type="unfinished"></translation>
     </message>
@@ -154109,7 +154637,7 @@ Cancel keeps both the package and your unsaved edits.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="+78"/>
+        <location line="+79"/>
         <source>%n open file(s) have unsaved changes. The build reads files from disk, so it would not include them.</source>
         <translation type="unfinished">
             <numerusform></numerusform>
@@ -154152,7 +154680,7 @@ Cancel keeps both the package and your unsaved edits.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+82"/>
+        <location line="+102"/>
         <source>Reopened %1.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -154173,12 +154701,12 @@ Cancel keeps both the package and your unsaved edits.</source>
     </message>
     <message>
         <location line="+6"/>
-        <location line="+30"/>
+        <location line="+32"/>
         <source>Revert File</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-30"/>
+        <location line="-32"/>
         <source>Discard the unsaved changes to %1 and show it as last saved? Undo cannot bring them back.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -154188,7 +154716,7 @@ Cancel keeps both the package and your unsaved edits.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+29"/>
+        <location line="+31"/>
         <source>Discarded the unsaved changes.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -154296,7 +154824,7 @@ Cancel keeps both the package and your unsaved edits.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="+89"/>
+        <location line="+91"/>
         <source>%n open file(s) with unsaved changes changed on disk; Save asks before writing over them.</source>
         <translation type="unfinished">
             <numerusform></numerusform>
@@ -154358,14 +154886,14 @@ Cancel keeps both the package and your unsaved edits.</source>
     </message>
     <message>
         <location filename="../src/app/code_document_actions.cpp" line="-17"/>
-        <location filename="../src/app/code_tab_actions.cpp" line="-934"/>
-        <location line="+141"/>
+        <location filename="../src/app/code_tab_actions.cpp" line="-964"/>
+        <location line="+146"/>
         <location line="+34"/>
         <source>Save Failed</source>
         <translation type="unfinished">Uložení selhalo</translation>
     </message>
     <message>
-        <location filename="../src/app/code_tab_actions.cpp" line="-175"/>
+        <location filename="../src/app/code_tab_actions.cpp" line="-180"/>
         <source>%1 could not be written: %2</source>
         <translation type="unfinished"></translation>
     </message>
@@ -154376,7 +154904,7 @@ Cancel keeps both the package and your unsaved edits.</source>
         <translation type="unfinished">Uložit soubor</translation>
     </message>
     <message>
-        <location filename="../src/app/code_document_actions.cpp" line="+81"/>
+        <location filename="../src/app/code_document_actions.cpp" line="+82"/>
         <location filename="../src/app/code_tab_actions.cpp" line="-2"/>
         <source>Saved</source>
         <translation type="unfinished">Uloženo</translation>
@@ -155025,12 +155553,12 @@ Cancel keeps both the package and your unsaved edits.</source>
     </message>
     <message>
         <location line="+0"/>
-        <location line="+1748"/>
+        <location line="+1753"/>
         <source>None</source>
         <translation type="unfinished">Žádná</translation>
     </message>
     <message>
-        <location line="-1748"/>
+        <location line="-1753"/>
         <source>None: the line is one-sided</source>
         <translation type="unfinished"></translation>
     </message>
@@ -156109,23 +156637,23 @@ A value set here is set on all %n entit(y)(ies).</source>
     </message>
     <message>
         <location line="+11"/>
-        <location line="+1319"/>
+        <location line="+1337"/>
         <source>Use Build &gt; Open Prepared Assets to publish the captured assets and compiled map together.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1317"/>
+        <location line="-1335"/>
         <source>Stage the built map into %1 under maps/, for Save As to write.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+1"/>
-        <location line="+1320"/>
+        <location line="+1338"/>
         <source>Open a package to add the built map to it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1295"/>
+        <location line="-1308"/>
         <location line="+65"/>
         <source>Waiting for an input map</source>
         <translation type="unfinished">Čekání na vstupní mapu</translation>
@@ -156147,13 +156675,13 @@ A value set here is set on all %n entit(y)(ies).</source>
     </message>
     <message>
         <location line="+0"/>
-        <location line="+1437"/>
+        <location line="+1450"/>
         <location line="+1"/>
         <source>(none)</source>
         <translation type="unfinished">(žádný)</translation>
     </message>
     <message>
-        <location line="-1437"/>
+        <location line="-1450"/>
         <location line="+38"/>
         <location line="+6"/>
         <source>(tool default)</source>
@@ -156266,12 +156794,12 @@ A value set here is set on all %n entit(y)(ies).</source>
     </message>
     <message>
         <location line="+4"/>
-        <location line="+468"/>
+        <location line="+481"/>
         <source>Launch</source>
         <translation type="unfinished">Spuštění</translation>
     </message>
     <message>
-        <location line="-467"/>
+        <location line="-480"/>
         <source>Assets</source>
         <translation type="unfinished">Assety</translation>
     </message>
@@ -156292,18 +156820,34 @@ A value set here is set on all %n entit(y)(ies).</source>
         <translation type="unfinished">Profil</translation>
     </message>
     <message>
-        <location line="-9140"/>
-        <location line="+9141"/>
+        <location line="-9214"/>
+        <location line="+9215"/>
         <source>Program</source>
         <translation type="unfinished">Program</translation>
     </message>
     <message>
-        <location line="-628"/>
+        <location line="-3134"/>
+        <source>Spli&amp;t Right</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Move to Other &amp;Group</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <location filename="../src/app/code_split_actions.cpp" line="-51"/>
+        <source>&amp;Join Groups</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2498"/>
         <source>Find and Replace Textures…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+628"/>
+        <location line="+633"/>
         <source>Not configured</source>
         <translation type="unfinished">Nenakonfigurováno</translation>
     </message>
@@ -156380,12 +156924,12 @@ A value set here is set on all %n entit(y)(ies).</source>
     </message>
     <message>
         <location line="+62"/>
-        <location line="+1089"/>
+        <location line="+1102"/>
         <source>A build pipeline is already running.</source>
         <translation type="unfinished">Kanál sestavení již běží.</translation>
     </message>
     <message>
-        <location line="-1072"/>
+        <location line="-1081"/>
         <source>The build reads the saved file, so it would not include them. Save them to a new map file and build that?</source>
         <translation type="unfinished"></translation>
     </message>
@@ -156395,7 +156939,7 @@ A value set here is set on all %n entit(y)(ies).</source>
         <translation type="unfinished">Sestavit uložený soubor</translation>
     </message>
     <message>
-        <location line="+43"/>
+        <location line="+44"/>
         <source>Running build pipeline.</source>
         <translation type="unfinished">Spouštění kanálu sestavení.</translation>
     </message>
@@ -156405,7 +156949,7 @@ A value set here is set on all %n entit(y)(ies).</source>
         <translation type="unfinished">Fáze zahájena: %1</translation>
     </message>
     <message>
-        <location line="+38"/>
+        <location line="+40"/>
         <source>The build did not finish, so the game was not launched.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -156526,7 +157070,7 @@ A value set here is set on all %n entit(y)(ies).</source>
         <translation type="unfinished">Artefakt prozkoumán: %1</translation>
     </message>
     <message>
-        <location line="+11"/>
+        <location line="+17"/>
         <source>No Game Installation</source>
         <translation type="unfinished">Žádná instalace hry</translation>
     </message>
@@ -156930,17 +157474,17 @@ Working directory: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1202"/>
+        <location line="-1211"/>
         <source>Choose the pipeline&apos;s input, a map or a QuakeC progs.src, before running it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+81"/>
+        <location line="+82"/>
         <source>Stage finished: %1 (%2)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+256"/>
+        <location line="+264"/>
         <source>Cannot Copy the Build</source>
         <translation type="unfinished"></translation>
     </message>
@@ -157101,8 +157645,8 @@ Working directory: %2</source>
         <translation type="unfinished">Akce s položkami balíčku</translation>
     </message>
     <message>
-        <location line="-9516"/>
-        <location line="+9519"/>
+        <location line="-9603"/>
+        <location line="+9606"/>
         <location filename="../src/app/code_navigation_actions.cpp" line="-613"/>
         <source>Open</source>
         <translation type="unfinished">Otevřít</translation>
@@ -157614,13 +158158,20 @@ Working directory: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/code_document_actions.cpp" line="-157"/>
+        <location filename="../src/app/code_document_actions.cpp" line="-160"/>
         <source>New text document. Save to choose its name and location.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+16"/>
+        <location line="+17"/>
         <source>Save As UTF-8</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>%1
+
+Save the document as UTF-8 instead? Every character is kept, but box drawing and accented letters become several bytes each, which DOS programs show differently.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -157631,19 +158182,19 @@ Save the document as UTF-8 instead? Every character is kept, but bytes 0x80-0xFF
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+5"/>
+        <location line="+4"/>
         <source>Save as UTF-8</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+28"/>
-        <location line="+71"/>
+        <location line="+72"/>
         <location line="+42"/>
         <source>Save File As</source>
         <translation type="unfinished">Uložit soubor jako</translation>
     </message>
     <message>
-        <location line="-103"/>
+        <location line="-104"/>
         <source>Replace File</source>
         <translation type="unfinished">Nahradit soubor</translation>
     </message>
@@ -157684,7 +158235,7 @@ Cancel keeps both files unchanged.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+51"/>
+        <location line="+52"/>
         <location line="+1"/>
         <source>Saved %1.</source>
         <translation type="unfinished">Uloženo: %1.</translation>
@@ -157752,7 +158303,7 @@ Cancel keeps both files unchanged.</source>
     </message>
     <message>
         <location line="+1"/>
-        <source>Read the open file again as UTF-8 or as 8-bit ISO-8859-1 text, such as Quake gold text or cp1252 comments.</source>
+        <source>Read the open file again as UTF-8, as 8-bit ISO-8859-1 text such as Quake gold text, or as DOS code page 437 text such as a DEHACKED patch or an old readme.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -157786,8 +158337,13 @@ Cancel keeps both files unchanged.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+8"/>
+        <location line="+9"/>
         <source>Each byte is one character and is saved back exactly: Quake gold text, cp1252 and other 8-bit text.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The MS-DOS character set, saved back byte for byte: box drawing, accented letters and signs in DEHACKED patches, readmes and DOS configs.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -157816,7 +158372,7 @@ Cancel keeps both files unchanged.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+48"/>
+        <location line="+51"/>
         <source>%1 is not saved to a file yet, so there is nothing to reopen. Save it first.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -157858,7 +158414,7 @@ Cancel keeps the edits.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+10"/>
+        <location line="+26"/>
         <source>%1 is read-only, so its line endings cannot be converted.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -157907,7 +158463,7 @@ Cancel keeps the edits.</source>
         </translation>
     </message>
     <message>
-        <location line="-390"/>
+        <location line="-412"/>
         <source>Recovery is unavailable for text larger than 4 MiB.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -158028,7 +158584,7 @@ Cancel keeps the edits.</source>
     </message>
     <message>
         <location line="+10"/>
-        <location filename="../src/app/code_language_actions.cpp" line="+34"/>
+        <location filename="../src/app/code_language_actions.cpp" line="+49"/>
         <source>The source context changed. Request formatting again.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -158048,7 +158604,7 @@ Cancel keeps the edits.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/code_index_actions.cpp" line="-510"/>
+        <location filename="../src/app/code_index_actions.cpp" line="-552"/>
         <source>Project source index</source>
         <translation type="unfinished">Index zdrojů projektu</translation>
     </message>
@@ -158100,12 +158656,7 @@ Cancel keeps the edits.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1"/>
-        <source>Activate a symbol to open its source location. The status reports cancelled or incomplete scans.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location line="+31"/>
+        <location line="+52"/>
         <source>Indexing %1…</source>
         <translation type="unfinished">Indexování: %1…</translation>
     </message>
@@ -158116,14 +158667,23 @@ Cancel keeps the edits.</source>
     </message>
     <message>
         <location line="+20"/>
-        <location line="+220"/>
+        <location line="+242"/>
         <source>Source context changed; this result was discarded.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-215"/>
+        <location line="-237"/>
         <source>%1 file(s), %2 symbol(s), %3 skipped</source>
         <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <location line="+1"/>
+        <source>, %n unchanged and not read again</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
     </message>
     <message>
         <location line="+12"/>
@@ -158179,6 +158739,38 @@ Activate to open line %2.</source>
     </message>
     <message>
         <location line="+6"/>
+        <source>Build entry points</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>%1  %2 · activate to build</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>%1  %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>%1
+Activate to build it with Code &gt; Build.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>%1
+Activate to open it.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>%1, %2, activate to build</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+8"/>
         <source>%1 (open buffer)</source>
         <translation type="unfinished">%1 (otevřený dokument)</translation>
     </message>
@@ -158198,7 +158790,7 @@ Activate to open line %2.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="+315"/>
+        <location line="+318"/>
         <source>%n other definition(s): Show All Definitions (Ctrl+F12).</source>
         <translation type="unfinished">
             <numerusform></numerusform>
@@ -158272,23 +158864,33 @@ Activate to open line %2.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+2"/>
+        <location line="+4"/>
         <source>Connect Language Server</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+1"/>
-        <source>Start the language server configured on the Code page&apos;s Language Server tab for this project.</source>
+        <source>Start this project&apos;s language server for the open file&apos;s language, as set on the Code page&apos;s Language Server tab.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+5"/>
         <location line="+13"/>
+        <source>Stop the language server for the open file&apos;s language and cancel its requests; the built-in index stays available.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>Stop the language server for the open file&apos;s language and start it again with the current settings, such as after it stopped responding.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="-16"/>
+        <location line="+19"/>
         <source>Open a project to connect a language server.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-10"/>
+        <location line="-15"/>
         <source>The language server is already running.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -158298,33 +158900,33 @@ Activate to open line %2.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1"/>
-        <source>Stop the language server and cancel its requests; the built-in index stays available.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location line="+2"/>
-        <location filename="../src/app/code_language_actions.cpp" line="-34"/>
+        <location line="+8"/>
+        <location filename="../src/app/code_language_actions.cpp" line="-49"/>
         <source>Restart Language Server</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1"/>
-        <source>Stop the language server and start it again with the current settings, such as after it stopped responding.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location line="+6"/>
+        <location line="+8"/>
         <source>Restarting the language server…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-469"/>
+        <location line="-481"/>
         <source>Cancelling source indexing…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+29"/>
+        <location line="-210"/>
+        <source>Activate a symbol to open its source location, or a build entry point to build a progs.src or open the file. The status reports cancelled or incomplete scans.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+20"/>
+        <source>Code &gt; Build is not available now; %1 is open instead.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+219"/>
         <source>Source context changed; the index will be refreshed.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -158344,12 +158946,12 @@ Activate to open line %2.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+19"/>
+        <location line="+22"/>
         <source>The open buffer exceeds the source index snapshot limit.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/code_language_actions.cpp" line="-6"/>
+        <location filename="../src/app/code_language_actions.cpp" line="-8"/>
         <source>The language connection ended. Request Quick Info after reconnecting.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -158365,7 +158967,18 @@ Activate to open line %2.</source>
     </message>
     <message>
         <location line="+5"/>
+        <location line="+19"/>
+        <source>Connect Language Server Automatically</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="-15"/>
         <source>The language server exited unexpectedly; restarting it automatically (attempt %1 of %2).</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Connect automatically for this project is on, and the program&apos;s SHA-256 matches the one you approved.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -158374,13 +158987,13 @@ Activate to open line %2.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/code_index_actions.cpp" line="+370"/>
+        <location filename="../src/app/code_index_actions.cpp" line="+377"/>
         <location filename="../src/app/code_language_actions.cpp" line="+2"/>
         <source>Language server disconnected.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/code_language_actions.cpp" line="+28"/>
+        <location filename="../src/app/code_language_actions.cpp" line="+39"/>
         <location filename="../src/app/code_quick_info.cpp" line="+90"/>
         <source>The source context changed. Request Quick Info again.</source>
         <translation type="unfinished"></translation>
@@ -158431,8 +159044,8 @@ Activate to open line %2.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/application_shell.cpp" line="-4463"/>
-        <location filename="../src/app/code_index_actions.cpp" line="-91"/>
+        <location filename="../src/app/application_shell.cpp" line="-4482"/>
+        <location filename="../src/app/code_index_actions.cpp" line="-98"/>
         <source>language server</source>
         <translation type="unfinished">jazykový server</translation>
     </message>
@@ -158508,17 +159121,17 @@ Activate to open line %2.</source>
     </message>
     <message>
         <location line="+6"/>
-        <location line="+24"/>
+        <location line="+42"/>
         <source>Wait for the current search, or cancel it before finding references.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-8"/>
+        <location line="-20"/>
         <source>Searching %1 in .%2 files. Find In Project Files searches every text file.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+15"/>
+        <location line="+27"/>
         <source>Symbol at caret</source>
         <translation type="unfinished">Symbol na pozici kurzoru</translation>
     </message>
@@ -158544,6 +159157,7 @@ Activate to open line %2.</source>
     </message>
     <message>
         <location line="+3"/>
+        <location filename="../src/app/code_split_actions.cpp" line="-786"/>
         <source>The caret moved. Request Quick Info again.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -158609,7 +159223,7 @@ Activate to open line %2.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/code_rename.cpp" line="+21"/>
+        <location filename="../src/app/code_rename.cpp" line="+24"/>
         <source>Open an editable Code document and finish any pending save before renaming.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -158686,17 +159300,17 @@ Activate to open line %2.</source>
     </message>
     <message>
         <location line="+4"/>
-        <source>New name for %1. Without a language server every whole-word use in the language&apos;s project files is replaced; review the preview before applying:</source>
+        <source>New name for %1. Without a language server every whole-word use in code in the language&apos;s project files is replaced (uses in comments and strings only when you include them); review the preview before applying:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+11"/>
+        <location line="+27"/>
+        <source>Preview of renaming %1 to %2 under Search Results: no language server shares this file, so whole-word uses in code are listed; uses in comments and strings are left out unless you include them. Review them, then Apply.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="-16"/>
         <source>Enter a different name of letters, digits and underscores, not starting with a digit.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location line="+10"/>
-        <source>Preview of renaming %1 to %2 under Search Results: no language server shares this file, so whole-word text matches are listed, comments and strings included. Review them, then Apply.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -159259,7 +159873,7 @@ Upraveno, neuloženo:
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/application_shell.cpp" line="+2178"/>
+        <location filename="../src/app/application_shell.cpp" line="+2179"/>
         <location filename="../src/app/level_geometry_actions.cpp" line="+1"/>
         <source>Groups</source>
         <translation type="unfinished"></translation>
@@ -161220,7 +161834,7 @@ Upraveno, neuloženo:
         <translation type="unfinished">Prefab připraven</translation>
     </message>
     <message>
-        <location filename="../src/app/code_tab_actions.cpp" line="+167"/>
+        <location filename="../src/app/code_tab_actions.cpp" line="+172"/>
         <location filename="../src/app/level_prefab_actions.cpp" line="+0"/>
         <location filename="../src/app/material_actions.cpp" line="-440"/>
         <location line="+18"/>
@@ -162428,7 +163042,7 @@ Upraveno, neuloženo:
         <translation type="unfinished">Kreslení sektorů vypnuto.</translation>
     </message>
     <message>
-        <location filename="../src/app/application_shell.cpp" line="-15795"/>
+        <location filename="../src/app/application_shell.cpp" line="-15865"/>
         <source>Clip tool off.</source>
         <translation type="unfinished">Nástroj oříznutí vypnut.</translation>
     </message>
@@ -163916,7 +164530,7 @@ All %n referenced name(s) resolve against %2.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/application_shell.cpp" line="-7402"/>
+        <location filename="../src/app/application_shell.cpp" line="-7349"/>
         <location filename="../src/app/level_editing_actions.cpp" line="+7"/>
         <source>Linked Groups</source>
         <translation type="unfinished"></translation>
@@ -170003,7 +170617,7 @@ No %2 beside the map. Open Map Script creates one.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/code_build_actions.cpp" line="-251"/>
+        <location filename="../src/app/code_build_actions.cpp" line="-265"/>
         <source>Build &amp;QuakeC Progs</source>
         <translation type="unfinished"></translation>
     </message>
@@ -170073,7 +170687,7 @@ No %2 beside the map. Open Map Script creates one.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+25"/>
+        <location line="+39"/>
         <source>the Build page&apos;s input</source>
         <translation type="unfinished"></translation>
     </message>
@@ -177288,7 +177902,7 @@ Verified bytes: %3 of %4</source>
 <context>
     <name>slopstudio::BuildPipelinesDialog</name>
     <message>
-        <location filename="../src/app/build_pipelines_dialog.cpp" line="+53"/>
+        <location filename="../src/app/build_pipelines_dialog.cpp" line="+56"/>
         <source>Build Pipelines</source>
         <translation type="unfinished"></translation>
     </message>
@@ -177364,12 +177978,12 @@ Verified bytes: %3 of %4</source>
     </message>
     <message>
         <location line="+4"/>
-        <location line="+74"/>
+        <location line="+128"/>
         <source>Stages</source>
         <translation type="unfinished">Fáze</translation>
     </message>
     <message>
-        <location line="-73"/>
+        <location line="-127"/>
         <source>The stages in the order they run. Clear a stage&apos;s check box to turn it off; Space toggles it.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -177435,6 +178049,11 @@ Verified bytes: %3 of %4</source>
     </message>
     <message>
         <location line="+5"/>
+        <source>%1 (any game)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+4"/>
         <source>Stage input</source>
         <translation type="unfinished"></translation>
     </message>
@@ -177459,7 +178078,57 @@ Verified bytes: %3 of %4</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <location line="+9"/>
+        <source>Program</source>
+        <translation type="unfinished">Program</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>The program the stage runs: a path, from the working folder or absolute, or a name found on PATH, such as make, cmake, game.bat or acc. A program that is not one of your configured compilers asks before its first run.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Browse…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Choose the program</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <location line="+8"/>
+        <source>Working folder</source>
+        <translation type="unfinished">Pracovní složka</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>The folder the program runs in, from the project&apos;s folder or absolute. Empty: the input&apos;s folder, or the project&apos;s when there is no input.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Files it writes</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>One file a line, from the working folder or absolute. After the run each must exist and not be empty, and it is registered as a build output; the first feeds a stage that reads the previous output.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>Problem patterns</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Optional: one regular expression a line for the program&apos;s problem lines, with the named groups file, line, column, level and message; tried before the usual gcc, clang and MSVC forms, which need none.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+10"/>
         <source>Pipeline variables</source>
         <translation type="unfinished"></translation>
     </message>
@@ -177524,13 +178193,23 @@ Verified bytes: %3 of %4</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+9"/>
+        <location line="+10"/>
         <source>Stage na&amp;me</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+1"/>
         <source>&amp;Compiler</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>&amp;Program</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>&amp;Working folder</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -177544,7 +178223,17 @@ Verified bytes: %3 of %4</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+11"/>
+        <location line="+1"/>
+        <source>&amp;Files it writes</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Problem pa&amp;tterns</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+14"/>
         <source>Variables</source>
         <translation type="unfinished"></translation>
     </message>
@@ -177554,7 +178243,7 @@ Verified bytes: %3 of %4</source>
         <translation type="unfinished">Náhled</translation>
     </message>
     <message>
-        <location line="+166"/>
+        <location line="+171"/>
         <source>My pipeline</source>
         <translation type="unfinished"></translation>
     </message>
@@ -177569,7 +178258,12 @@ Verified bytes: %3 of %4</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+205"/>
+        <location line="+187"/>
+        <source>Choose the Program</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+76"/>
         <source>(no name)</source>
         <translation type="unfinished"></translation>
     </message>
@@ -177774,7 +178468,7 @@ Verified bytes: %3 of %4</source>
 <context>
     <name>slopstudio::CodeLanguagePanel</name>
     <message>
-        <location filename="../src/app/code_language_panel.cpp" line="+45"/>
+        <location filename="../src/app/code_language_panel.cpp" line="+110"/>
         <source>Local language server</source>
         <translation type="unfinished"></translation>
     </message>
@@ -177789,7 +178483,67 @@ Verified bytes: %3 of %4</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+7"/>
+        <location line="+8"/>
+        <source>Language server profile</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>This project&apos;s language servers, one for each language family. Choose one to see its setup and connection; each connects on its own.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Add Profile</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Add a language server profile for another language</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Add a server for another language family, such as clangd for C and a QuakeC server, each remembered for this project.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>C and C++ (clangd)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>QuakeC</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Another Language</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Remove Profile</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Remove the shown language server profile</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Forget this profile for the project. Disconnect it first. With none left, the project uses the studio default again.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>&amp;Profile</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+4"/>
         <source>Language server executable</source>
         <translation type="unfinished"></translation>
     </message>
@@ -177844,7 +178598,27 @@ Verified bytes: %3 of %4</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+6"/>
+        <location line="+3"/>
+        <source>Connect a&amp;utomatically for this project</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Connect this language server automatically for this project</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Start this profile&apos;s server when the project opens a file it reads, after checking that the program is still the one you approved: the same path and SHA-256. A changed, moved or missing program is not started; Connect approves it again.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Automatic connection approval</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+9"/>
         <source>Server arguments, one per line</source>
         <translation type="unfinished"></translation>
     </message>
@@ -177944,7 +178718,7 @@ Verified bytes: %3 of %4</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+6"/>
+        <location line="+9"/>
         <source>Language server log</source>
         <translation type="unfinished"></translation>
     </message>
@@ -177959,22 +178733,67 @@ Verified bytes: %3 of %4</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+76"/>
-        <source>Enter a language identifier and semicolon-separated file extensions.</source>
+        <location line="+324"/>
+        <source>Choose the server&apos;s program before connecting it automatically.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+54"/>
+        <source>%1 could not be read, so it is not connected automatically.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+32"/>
+        <source>%1 was not connected automatically: its program is now %2, not %3, which you approved. Choose Connect to approve it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+5"/>
+        <source>%1 was not connected automatically: %2 is missing or has moved. Choose its program again and Connect to approve it.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+17"/>
+        <source>%1 was not connected automatically: %2 has changed since you approved it. Choose Connect to approve this version, or clear Connect automatically.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+36"/>
+        <source>Enter a language identifier and semicolon-separated file extensions.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+228"/>
+        <source>%1: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Also connected: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+10"/>
+        <source>Reading the program&apos;s SHA-256…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Approved for automatic connection: %1 (SHA-256 %2…). It starts when this project opens a file it reads.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="-489"/>
         <source>Initialization options must be a JSON object, or empty.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+3"/>
+        <location line="+1"/>
         <source>Settings must be a JSON object, or empty.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="+29"/>
+        <location line="+298"/>
         <source>The server exited unexpectedly %n time(s) in three minutes and was not restarted again. Choose Restart Language Server to try again.</source>
         <translation type="unfinished">
             <numerusform></numerusform>
@@ -177988,12 +178807,42 @@ Verified bytes: %3 of %4</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+37"/>
+        <location line="+77"/>
         <source>Language server</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+34"/>
+        <location line="+30"/>
+        <source>Studio default</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>New profile</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>%1, no program chosen</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>%1 · %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>any language</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+12"/>
+        <source>%1 (%2)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+23"/>
         <source> · Shared documents: %1</source>
         <translation type="unfinished"></translation>
     </message>
@@ -185458,7 +186307,7 @@ Overwrite replaces that version with this text; Reload shows the file as it is n
 <context>
     <name>slopstudio::ProjectSearchPanel</name>
     <message>
-        <location filename="../src/app/project_search_panel.cpp" line="+64"/>
+        <location filename="../src/app/project_search_panel.cpp" line="+68"/>
         <source>Project search and replacement preview</source>
         <translation type="unfinished"></translation>
     </message>
@@ -185479,12 +186328,12 @@ Overwrite replaces that version with this text; Reload shows the file as it is n
     </message>
     <message>
         <location line="+2"/>
-        <location line="+345"/>
+        <location line="+379"/>
         <source>Search</source>
         <translation type="unfinished">Hledat</translation>
     </message>
     <message>
-        <location line="-343"/>
+        <location line="-377"/>
         <source>Search project files and open documents</source>
         <translation type="unfinished"></translation>
     </message>
@@ -185575,12 +186424,27 @@ Overwrite replaces that version with this text; Reload shows the file as it is n
     </message>
     <message>
         <location line="+8"/>
-        <location line="+335"/>
+        <source>Include c&amp;omments and strings</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Rename in comments and strings too</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Off, the rename changes the name only where it is code; uses in comments and strings stay as they are. On, they are renamed too. The preview is prepared again when this changes.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <location line="+379"/>
         <source>Cancel</source>
         <translation type="unfinished">Zrušit</translation>
     </message>
     <message>
-        <location line="-333"/>
+        <location line="-377"/>
         <source>Cancel project search</source>
         <translation type="unfinished"></translation>
     </message>
@@ -185660,18 +186524,18 @@ Overwrite replaces that version with this text; Reload shows the file as it is n
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+27"/>
+        <location line="+33"/>
         <source>Preparing language result previews… %1 files, %2 locations.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+1"/>
-        <location line="+231"/>
+        <location line="+269"/>
         <source>Applying reviewed replacements…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-230"/>
+        <location line="-268"/>
         <source>Searching files and open documents… %1 scanned, %2 matches.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -185682,17 +186546,17 @@ Overwrite replaces that version with this text; Reload shows the file as it is n
     </message>
     <message>
         <location line="+1"/>
-        <location line="+261"/>
+        <location line="+314"/>
         <source>Project changed. Search to refresh the results.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-252"/>
+        <location line="-305"/>
         <source>Search options changed. Search again to refresh the preview.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+57"/>
+        <location line="+75"/>
         <source>Language request cancelled.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -185712,7 +186576,7 @@ Overwrite replaces that version with this text; Reload shows the file as it is n
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+2"/>
+        <location line="+4"/>
         <source>Search Text</source>
         <translation type="unfinished"></translation>
     </message>
@@ -185748,12 +186612,12 @@ Overwrite replaces that version with this text; Reload shows the file as it is n
     </message>
     <message>
         <location line="+0"/>
-        <location line="+49"/>
+        <location line="+67"/>
         <source>Apply Project Replacements</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-49"/>
+        <location line="-67"/>
         <source>Apply the reviewed replacements?</source>
         <translation type="unfinished"></translation>
     </message>
@@ -185773,7 +186637,7 @@ Overwrite replaces that version with this text; Reload shows the file as it is n
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+36"/>
+        <location line="+54"/>
         <source>Validating language edits and preparing the review…</source>
         <translation type="unfinished"></translation>
     </message>
@@ -185813,17 +186677,22 @@ Overwrite replaces that version with this text; Reload shows the file as it is n
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+29"/>
+        <location line="+40"/>
         <source>The editor context changed or replacement was cancelled. Pending open-document edits were not applied.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+26"/>
+        <location line="+34"/>
         <source> [open document]</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+8"/>
+        <source>%1: %2, line %3, column %4: %5</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+5"/>
         <source>%1 · Edits: %2 · Files: %3 · Provider: %4.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -185915,7 +186784,31 @@ Overwrite replaces that version with this text; Reload shows the file as it is n
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <location line="+6"/>
+        <source>In code: %1 · In comments: %2 · In strings: %3.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>The definition is listed first.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
         <location line="+5"/>
+        <source>%n use(s) in comments and strings left unchanged; turn on Include comments and strings to rename them too.</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Uses in comments and strings are renamed too.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+6"/>
         <source>No files were written.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -185979,6 +186872,13 @@ Source: %1 · Encoding: %2</source>
     <message>
         <location line="+0"/>
         <source>Open document snapshot</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>
+
+Read as: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -186294,7 +187194,7 @@ lines</source>
 <context>
     <name>slopstudio::StudioSyntaxHighlighter</name>
     <message>
-        <location filename="../src/app/syntax_highlight.cpp" line="+1686"/>
+        <location filename="../src/app/syntax_highlight.cpp" line="+1755"/>
         <source>Highlighting code</source>
         <translation type="unfinished"></translation>
     </message>

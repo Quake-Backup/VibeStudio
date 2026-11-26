@@ -8,6 +8,7 @@
 #include "app/studio_runtime.h"
 #include "app/syntax_highlight.h"
 
+#include <QAction>
 #include <QDir>
 #include <QFileInfo>
 #include <QHBoxLayout>
@@ -48,6 +49,12 @@ QString indexRowKey(const QString& path, int line, const QString& name)
 {
 	return normalizeDocumentWatchPath(path) + QChar(0) + QString::number(line) + QChar(0) + name;
 }
+
+// A build entry point row's file and kind (CodeBuildEntryPoint). Such rows
+// carry no Qt::UserRole + 3 path, so the list's open-at-line handler leaves
+// them to the Index panel's own.
+constexpr int kIndexEntryPointRole = Qt::UserRole + 11;
+constexpr int kIndexEntryPointKindRole = Qt::UserRole + 12;
 
 } // namespace
 
@@ -103,10 +110,30 @@ QWidget* ApplicationShell::buildCodeIndexPanel()
 	layout->addWidget(m_codeIndexFilter);
 	layout->addWidget(m_advancedCodeTree, 1);
 	m_advancedCodeTree->setAccessibleName(tr("Indexed symbols and source files"));
-	m_advancedCodeTree->setAccessibleDescription(tr("Activate a symbol to open its source location. The status reports cancelled or incomplete scans."));
+	m_advancedCodeTree->setAccessibleDescription(tr("Activate a symbol to open its source location, or a build entry point to build a progs.src or open the file. The status reports cancelled or incomplete scans."));
 	// The row the user is on is found again after each refresh.
 	connect(m_advancedCodeTree, &QListWidget::currentItemChanged, this, [this](QListWidgetItem* current) {
 		if (current && current->data(Qt::UserRole + 7).isValid()) { m_codeIndexSelectionKey = current->data(Qt::UserRole + 7).toString(); }
+	});
+	// A build entry point: a QuakeC progs list is opened and built with
+	// Code > Build (which builds the progs.src the open file is, or lies under);
+	// a Makefile, CMakeLists.txt, meson.build, ACS script or .q3asm list opens.
+	connect(m_advancedCodeTree, &QListWidget::itemActivated, this, [this](QListWidgetItem* item) {
+		const QString path = item ? item->data(kIndexEntryPointRole).toString() : QString();
+		if (path.isEmpty()) { return; }
+		// Opening the file can refresh this list, which deletes the row.
+		const bool builds = item->data(kIndexEntryPointKindRole).toString() == QStringLiteral("progs-src");
+		if (!openCodeFileAt(path, 1, 1)) { return; }
+		if (!builds) {
+			if (m_codeEditor) { m_codeEditor->setFocus(Qt::OtherFocusReason); }
+			return;
+		}
+		QAction* build = m_commands ? m_commands->action(QStringLiteral("code.build")) : nullptr;
+		if (!build || !build->isEnabled()) {
+			statusBar()->showMessage(tr("Code > Build is not available now; %1 is open instead.").arg(QFileInfo(path).fileName()), 6000);
+			return;
+		}
+		build->trigger();
 	});
 	m_codeIndexRefreshTimer = new QTimer(this);
 	m_codeIndexRefreshTimer->setSingleShot(true);
@@ -167,7 +194,8 @@ QWidget* ApplicationShell::buildCodeIndexPanel()
 			if (m_codeIndexRequested && !codeIndexRoot().isEmpty()) { m_codeIndexRefreshTimer->start(); }
 			return;
 		}
-		const QString counts = tr("%1 file(s), %2 symbol(s), %3 skipped").arg(index.files.size()).arg(index.symbols.size()).arg(index.filesSkipped);
+		QString counts = tr("%1 file(s), %2 symbol(s), %3 skipped").arg(index.files.size()).arg(index.symbols.size()).arg(index.filesSkipped);
+		if (index.filesReused > 0) { counts += tr(", %n unchanged and not read again", nullptr, index.filesReused); }
 		// A cancelled scan keeps the previous complete index for this root, if
 		// there is one, rather than replacing it with a partial list. Either way
 		// the result is kept, so completion cannot restart the same scan on every
@@ -250,6 +278,24 @@ void ApplicationShell::refreshCodeIndexResults()
 	}
 	if (matches == 0) { note(tr("No matching symbols in the available index.")); }
 	else if (matches > 1000) { note(tr("Showing 1000 of %1 matching symbols. Narrow the filter to see others.").arg(matches)); }
+	// The files that build the project's code: a QuakeC progs list builds with
+	// Code > Build when activated, the others open.
+	bool entryHeading = false;
+	for (const CodeBuildEntryPoint& entry : std::as_const(m_advancedCodeIndex.buildEntryPoints)) {
+		if (!query.isEmpty() && !entry.relativePath.contains(query, Qt::CaseInsensitive)) { continue; }
+		if (!entryHeading) { note(tr("Build entry points")); entryHeading = true; }
+		const QString kind = codeBuildEntryPointLabel(entry.kind);
+		const bool builds = entry.kind == QStringLiteral("progs-src");
+		auto* item = new QListWidgetItem(builds ? tr("%1  %2 · activate to build").arg(entry.relativePath, kind) : tr("%1  %2").arg(entry.relativePath, kind), m_advancedCodeTree);
+		item->setData(kIndexEntryPointRole, entry.filePath);
+		item->setData(kIndexEntryPointKindRole, entry.kind);
+		const QString key = indexRowKey(entry.filePath, 0, entry.kind);
+		item->setData(Qt::UserRole + 7, key);
+		item->setToolTip(builds ? tr("%1\nActivate to build it with Code > Build.").arg(QDir::toNativeSeparators(entry.filePath))
+			: tr("%1\nActivate to open it.").arg(QDir::toNativeSeparators(entry.filePath)));
+		item->setData(Qt::AccessibleTextRole, builds ? tr("%1, %2, activate to build").arg(entry.relativePath, kind) : tr("%1, %2").arg(entry.relativePath, kind));
+		if (!current && !selected.isEmpty() && key == selected) { current = item; }
+	}
 	note(tr("Files"));
 	int files = 0;
 	for (const auto& file : m_advancedCodeIndex.files) {
@@ -354,6 +400,9 @@ void ApplicationShell::startCodeIndex()
 	// A loose file with no project indexes its own folder's files only: its
 	// folder may be the Desktop, Downloads or a game's whole install.
 	if (m_settings.currentProjectPath().isEmpty()) { request.maxDepth = 0; }
+	// Saved files unchanged since the last scan of this root (same size and
+	// time) are taken from it rather than read and scanned again.
+	if (m_definitionIndexValid && sameIndexPath(m_definitionIndex.rootPath, root)) { request.previous = m_definitionIndex.cache; }
 	qint64 snapshotBytes = 0;
 	for (const auto& tab : m_codeTabs) {
 		if (tab.path.isEmpty() || tab.packageCopy || !tab.source.editable()) { continue; }
@@ -721,27 +770,36 @@ void ApplicationShell::registerCodeIntelligenceCommands()
 	add(QStringLiteral("code.allDefinitions"), StudioCommandGroup::Edit, QString(), tr("Show &All Definitions"),
 		tr("List every definition of the name at the caret, best first: this file's, then the project's."), QStringLiteral("find"),
 		[this]() { showAllCodeDefinitions(); });
+	// Each acts on the project's profile for the open file's language (the
+	// Language Server tab shows it), or on the profile shown there.
 	add(QStringLiteral("code.languageServer.connect"), StudioCommandGroup::Tools, tr("Code"), tr("Connect Language Server"),
-		tr("Start the language server configured on the Code page's Language Server tab for this project."), QStringLiteral("code"),
+		tr("Start this project's language server for the open file's language, as set on the Code page's Language Server tab."), QStringLiteral("code"),
 		[this]() {
 			if (!m_codeLanguagePanel) { return; }
 			setMode(StudioMode::Code);
 			if (m_codeOutputTabs) { m_codeOutputTabs->setCurrentWidget(m_codeLanguagePanel); }
 			if (m_settings.currentProjectPath().isEmpty()) { statusBar()->showMessage(tr("Open a project to connect a language server.")); return; }
 			m_codeLanguagePanel->setRootPath(m_settings.currentProjectPath());
-			const QString state = m_codeLanguagePanel->client()->state();
+			m_codeLanguagePanel->showProfileFor(m_codeFilePath);
+			const QString state = m_codeLanguagePanel->shownClient()->state();
 			if (state != QStringLiteral("stopped") && state != QStringLiteral("failed")) { statusBar()->showMessage(tr("The language server is already running.")); return; }
 			m_codeLanguagePanel->connectServer();
 		});
 	add(QStringLiteral("code.languageServer.disconnect"), StudioCommandGroup::Tools, tr("Code"), tr("Disconnect Language Server"),
-		tr("Stop the language server and cancel its requests; the built-in index stays available."), QStringLiteral("code"),
-		[this]() { if (m_codeLanguagePanel) { m_codeLanguagePanel->disconnectServer(); statusBar()->showMessage(tr("Language server disconnected."), 4000); } });
+		tr("Stop the language server for the open file's language and cancel its requests; the built-in index stays available."), QStringLiteral("code"),
+		[this]() {
+			if (!m_codeLanguagePanel) { return; }
+			m_codeLanguagePanel->showProfileFor(m_codeFilePath);
+			m_codeLanguagePanel->disconnectServer();
+			statusBar()->showMessage(tr("Language server disconnected."), 4000);
+		});
 	add(QStringLiteral("code.languageServer.restart"), StudioCommandGroup::Tools, tr("Code"), tr("Restart Language Server"),
-		tr("Stop the language server and start it again with the current settings, such as after it stopped responding."), QStringLiteral("refresh"),
+		tr("Stop the language server for the open file's language and start it again with the current settings, such as after it stopped responding."), QStringLiteral("refresh"),
 		[this]() {
 			if (!m_codeLanguagePanel) { return; }
 			if (m_settings.currentProjectPath().isEmpty()) { statusBar()->showMessage(tr("Open a project to connect a language server.")); return; }
 			m_codeLanguagePanel->setRootPath(m_settings.currentProjectPath());
+			m_codeLanguagePanel->showProfileFor(m_codeFilePath);
 			m_codeLanguagePanel->restartServer();
 			statusBar()->showMessage(tr("Restarting the language server…"), 4000);
 		});

@@ -66,6 +66,10 @@ enum class CompilerProgramSource {
 	// The selected game installation's own executable: idTech4 maps are built
 	// by the game's dmap console command, so the game itself is the compiler.
 	GameInstallation,
+	// The user's own program, named by the request (CompilerCommandRequest::
+	// userProgram): a project pipeline's custom-program stage, such as make,
+	// cmake --build, a Quake III game.bat running q3lcc and q3asm, or ZDoom's acc.
+	UserProgram,
 };
 
 struct CompilerArgumentPreset {
@@ -153,6 +157,16 @@ struct CompilerCommandRequest {
 	GameInstallationProfile gameInstallation;
 	QString gameModDirectory;
 	QString gameStagingRootPath;
+	// For a profile whose program is the user's own (CompilerProgramSource::
+	// UserProgram, the custom-program stage): the program as typed, a path
+	// (absolute, or from the working folder) or a name looked up on PATH; the
+	// files it writes, absolute or from the working folder (none: it declares
+	// no artifact); and patterns for its diagnostic lines, as
+	// CompilerProfileDescriptor::diagnosticPatterns. Its arguments are
+	// extraArguments, and nothing else is added to them.
+	QString userProgram;
+	QStringList userOutputPaths;
+	QStringList userDiagnosticPatterns;
 	// For a preview plan drawn while the user types: leave out the map
 	// preflight (a full read and parse of the .map), so the plan costs no file
 	// reads beyond discovery. A run always inspects the map.
@@ -272,6 +286,9 @@ struct CompilerCommandManifest {
 	QStringList registeredOutputPaths;
 	// Written only when active, so a rerun stages and collects as the run did.
 	CompilerGameStaging gameStaging;
+	// The plan's own diagnostic patterns (a custom-program stage's), written
+	// only when there are any, so a rerun reads the output as the run did.
+	QStringList diagnosticPatterns;
 	QVector<CompilerFileHash> inputHashes;
 	QVector<CompilerFileHash> outputHashes;
 	QVector<CompilerDiagnostic> diagnostics;
@@ -291,6 +308,13 @@ bool compilerProfileForId(const QString& id, CompilerProfileDescriptor* out = nu
 // Whether the profile's program is the game installation's own executable
 // (idtech4-dmap): such a request needs CompilerCommandRequest::gameInstallation.
 bool compilerProfileRunsGame(const QString& profileId);
+// The profile of a project pipeline's stage that runs the user's own program,
+// "custom-program" (CompilerProgramSource::UserProgram). It is not one of
+// compilerProfileDescriptors(), the registry's compilers, but
+// compilerProfileForId() finds it.
+QString customProgramCompilerProfileId();
+CompilerProfileDescriptor customProgramCompilerProfile();
+bool compilerProfileRunsUserProgram(const QString& profileId);
 // The default staging root of an idTech4 dmap run for `inputPath`:
 // <map folder>/.slopstudio/dmap.
 QString idTech4DmapStagingRoot(const QString& inputPath);
