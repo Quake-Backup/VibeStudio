@@ -119,7 +119,7 @@ void shellChecks(QApplication& app,const QString& evidence) {
 	trigger("shell.mode.levels"); trigger("map.selectAll"); trigger("map.vertexTool");
 	auto* view = shell.findChild<MapViewport*>("mapViewport"); auto* camera = shell.findChild<ModelViewport*>("mapPreview3D");
 	if (!expect(view && camera,"shared plan and camera")) { return; }
-	if (!expect(until([&] { return camera->hasMesh() && camera->isEnabled(); }),"camera preview mesh ready")) { return; }
+	if (!expect(until([&] { return camera->hasMesh() && camera->acceptsSceneInput(); }),"camera preview mesh ready")) { return; }
 	view->resize(960,720); camera->resize(960,720);
 	QVector<QPair<LevelMapSelectionRef,LevelMapVec3>> picks; const int brush = shell.levelDocument().brushes[0].id;
 	for (const auto& handle : view->componentHandles()) { if (handle.object.objectId == brush) { picks.append({handle.object,handle.position}); } }
@@ -165,12 +165,12 @@ void shellChecks(QApplication& app,const QString& evidence) {
 	trigger("map.componentResetPivot"); expect(near(gizmo->pivot().x,beforePivot.x),"reset pivot to picked bounds");
 	trigger("map.componentScaleTool"); expect(tests::settleModelViewport(*camera),"settle camera");
 	camera->setCameraView({-185,-220,160},50,-30);
-	expect(until([&] { return camera->isEnabled(); }) && tests::settleModelViewport(*camera),"camera ready for gesture");
+	expect(until([&] { return camera->acceptsSceneInput(); }) && tests::settleModelViewport(*camera),"camera ready for gesture");
 	const auto cameraFrame = camera->componentGizmoFrame(); auto* cameraGizmo = camera->componentGizmo();
 	press = label(*cameraGizmo,cameraFrame,3);
 	const bool cameraBegan = camera->beginComponentTransform(press);
 	if (expect(cameraBegan,"camera uniform scale begin",QStringLiteral("point=%1,%2 hit=%3 enabled=%4 rendering=%5 mode=%6 looking=%7 tool=%8")
-		.arg(press.x()).arg(press.y()).arg(cameraGizmo->hitTest(press,cameraFrame,camera->font())).arg(camera->isEnabled()).arg(camera->isRendering())
+		.arg(press.x()).arg(press.y()).arg(cameraGizmo->hitTest(press,cameraFrame,camera->font())).arg(camera->acceptsSceneInput()).arg(camera->isRendering())
 		.arg(camera->componentMode()).arg(camera->isLooking()).arg(int(cameraGizmo->tool())))
 		&& expect(camera->updateComponentTransform(press+QPointF(96,0)),"camera uniform scale update")) {
 		camera->finishComponentTransform(true); expect(until([&] { return !cameraGizmo->active(); }),"camera release finishes");

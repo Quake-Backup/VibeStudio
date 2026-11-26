@@ -188,7 +188,7 @@ int main(int argc, char** argv)
 				action("shell.mode.levels")->trigger();
 				action("map.layout.four-views")->trigger();
 				auto* camera = shell.findChild<ModelViewport*>(QStringLiteral("mapPreview3D"));
-				if (!expect(camera && until([&] { return shell.levelDocument().sourcePath == path && camera->isEnabled() && camera->hasMesh(); }),
+				if (!expect(camera && until([&] { return shell.levelDocument().sourcePath == path && camera->acceptsSceneInput() && camera->hasMesh(); }),
 						"map and camera ready")) {
 					return 1;
 				}
@@ -347,7 +347,7 @@ int main(int argc, char** argv)
 		auto* raise = action("map.raiseFloor");
 		auto* top = shell.findChild<MapViewport*>(QStringLiteral("mapViewport"));
 		if (expect(camera && up && raise && top
-					&& until([&] { return shell.levelDocument().format == LevelMapFormat::DoomWad && camera->isEnabled() && camera->hasMesh() && up->isEnabled(); }),
+					&& until([&] { return shell.levelDocument().format == LevelMapFormat::DoomWad && camera->acceptsSceneInput() && camera->hasMesh() && up->isEnabled(); }),
 				"Doom map and camera ready")) {
 			const LevelMapDocument& map = shell.levelDocument();
 			double x = 0;
@@ -372,7 +372,7 @@ int main(int argc, char** argv)
 					&& nearly(camera->cameraPosition().z, eye),
 				"Raise Floor keeps Page Up in the plan view while it can act", shell.statusBar()->currentMessage());
 			// The edit rebuilds the camera's picture; the floor keys wait for it.
-			expect(until([&] { return camera->isEnabled() && camera->hasMesh() && up->isEnabled(); }), "the camera is ready again after the edit");
+			expect(until([&] { return camera->acceptsSceneInput() && camera->hasMesh() && up->isEnabled(); }), "the camera is ready again after the edit");
 			pressKey(camera, Qt::Key_PageUp);
 			expect(nearly(camera->cameraPosition().z, std::max(floor + 8, std::min(floor + 8 + 41.0, ceiling - 4.0))),
 				"Page Up in the camera still steps to the raised floor's eye height",

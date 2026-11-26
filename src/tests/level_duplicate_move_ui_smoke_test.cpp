@@ -177,7 +177,7 @@ int main(int argc, char** argv)
 					shell.activateWindow();
 					expect(until([&] { return QApplication::activeWindow() == &shell; }), "owned offscreen window is active");
 					view->setFocus(Qt::OtherFocusReason);
-					if (view == camera && !camera->isEnabled()) {
+					if (view == camera && !camera->acceptsSceneInput()) {
 						// A camera rebuilding its preview cannot hold focus; tell the
 						// shell it was entered.
 						QFocusEvent entered(QEvent::FocusIn, Qt::OtherFocusReason);
@@ -336,7 +336,7 @@ int main(int argc, char** argv)
 				undoBack(baseline, "undo the recording nudge");
 
 				// Move to Camera: the shell's camera anchor and grid, one undo step.
-				if (expect(until([&] { return camera->isEnabled(); }), "camera ready")) {
+				if (expect(until([&] { return camera->acceptsSceneInput(); }), "camera ready")) {
 					if (camera->isPerspective()) {
 						camera->setCameraView({200, 300, 100}, 0, 0);
 					} else {

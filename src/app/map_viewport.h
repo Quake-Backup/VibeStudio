@@ -736,6 +736,11 @@ private:
 	[[nodiscard]] int sectorAt(const QPointF& viewPoint) const;
 	// hitTest(), or else the sector under the point: what the pointer rests on.
 	[[nodiscard]] MapViewportHit hitOrSectorAt(const QPointF& viewPoint) const;
+	// The topmost brush or patch whose body holds the point (Quake-family
+	// maps), for a click or hover with no marker or outline within reach; and
+	// whether any selected one's body holds it, which a drag then moves.
+	[[nodiscard]] MapViewportHit bodyHitAt(const QPointF& viewPoint) const;
+	[[nodiscard]] bool selectionBodyAt(const QPointF& viewPoint) const;
 	// A point in the drawing plane under `viewPoint`, on the grid while
 	// snapping is on.
 	[[nodiscard]] QPointF snappedPlanePoint(const QPointF& viewPoint) const;
@@ -867,6 +872,8 @@ private:
 	// A left press on a selected object arms a drag; the drag only starts once
 	// the pointer has actually moved, so a plain click still selects.
 	bool m_pressArmed = false;
+	// That press was inside a selected body rather than on an outline.
+	bool m_pressOnBody = false;
 	QPointF m_pressViewPoint;
 	bool m_dragging = false;
 	QPointF m_dragAnchorPlane;

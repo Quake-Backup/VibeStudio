@@ -77,7 +77,7 @@ bool settle(ModelViewport* view)
 	return until([&] {
 		QImage image(view->size(), QImage::Format_ARGB32_Premultiplied);
 		view->render(&image);
-		return view->isEnabled() && !view->isRendering();
+		return view->acceptsSceneInput() && !view->isRendering();
 	});
 }
 

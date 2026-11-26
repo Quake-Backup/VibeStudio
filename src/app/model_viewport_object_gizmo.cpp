@@ -24,7 +24,7 @@ bool ModelViewport::objectGizmoShown() const
 
 bool ModelViewport::beginObjectTransform(const QPointF& point)
 {
-	if (!isEnabled() || !objectGizmoShown() || m_pressButton != Qt::NoButton || isResizingSelection() || isMovingSelection()) { return false; }
+	if (!acceptsSceneInput() || !objectGizmoShown() || m_pressButton != Qt::NoButton || isResizingSelection() || isMovingSelection()) { return false; }
 	ensureProjection();
 	if (isRendering()) { return false; }
 	// The Scale tool keeps the resize box; its handles, aimed at, win.

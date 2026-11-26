@@ -71,7 +71,7 @@ int main(int argc, char** argv)
 	auto* front = shell.findChild<MapViewport*>("mapViewport1");
 	auto* side = shell.findChild<MapViewport*>("mapViewport2");
 	if (!camera || !top || !front || !side) { return 1; }
-	bool ok = expect(until([&] { return shell.levelDocument().brushes.size() == 2 && camera->hasMesh() && camera->isEnabled(); }),"map and camera load");
+	bool ok = expect(until([&] { return shell.levelDocument().brushes.size() == 2 && camera->hasMesh() && camera->acceptsSceneInput(); }),"map and camera load");
 	// The TrenchBroom profile records selection changes in map history, so
 	// count content edits rather than every undo entry.
 	const auto contentEdits = [&] {
@@ -88,7 +88,7 @@ int main(int argc, char** argv)
 	// gesture starts; either change legitimately invalidates its camera plane.
 	QEventLoop initialLayout; QTimer::singleShot(100,&initialLayout,&QEventLoop::quit); initialLayout.exec(QEventLoop::ExcludeUserInputEvents);
 	QImage image(camera->size(),QImage::Format_ARGB32_Premultiplied);
-	ok &= until([&] { camera->render(&image); return camera->isEnabled() && !camera->isRendering(); });
+	ok &= until([&] { camera->render(&image); return camera->acceptsSceneInput() && !camera->isRendering(); });
 	const ResizeBox from{{-16,-16,-16},{16,16,16}},to{{-16,-16,-16},{48,16,16}};
 	ok &= expect(camera->selectionResizeBox() == from && !noHandles(*camera),"shell installs source selection bounds in camera");
 	ok &= expect(shell.findChild<QAction*>("map.resizeSelection")->isEnabled(),"numeric resize remains available for keyboard editing");
@@ -107,7 +107,7 @@ int main(int argc, char** argv)
 		QStringLiteral("active=%1 size=%2x%3->%4x%5 viewSame=%6 enabled=%7")
 		.arg(camera->isResizingSelection()).arg(gestureSize.width()).arg(gestureSize.height()).arg(camera->width()).arg(camera->height())
 		.arg(camera->navigationState().position == gestureView.position && camera->navigationState().yaw == gestureView.yaw
-			&& camera->navigationState().pitch == gestureView.pitch).arg(camera->isEnabled()))) { return 1; }
+			&& camera->navigationState().pitch == gestureView.pitch).arg(camera->acceptsSceneInput()))) { return 1; }
 	const auto output = qEnvironmentVariable("SLOPSTUDIO_TEST_CAPTURE_DIR");
 	if (!output.isEmpty()) {
 		QDir().mkpath(output); auto* views = shell.findChild<QSplitter*>("levelMapViews");
@@ -120,7 +120,7 @@ int main(int argc, char** argv)
 	for (auto* view : {top,front,side}) {
 		ok &= expect(serializeLevelMap(view->displayDocument()).bytes == expectedBytes,"camera commit refreshes each plan pane");
 	}
-	ok &= expect(until([&] { return camera->isEnabled() && camera->selectionResizeBox() == to; }),"rebuilt camera uses committed bounds");
+	ok &= expect(until([&] { return camera->acceptsSceneInput() && camera->selectionResizeBox() == to; }),"rebuilt camera uses committed bounds");
 	shell.findChild<QAction*>("map.undo")->trigger();
 	ok &= expect(serializeLevelMap(shell.levelDocument()).bytes == original,"camera resize supports exact undo");
 	shell.findChild<QAction*>("map.redo")->trigger();
@@ -129,7 +129,7 @@ int main(int argc, char** argv)
 	ok &= expect(shell.saveLevelDocument(savedPath,false,&error),"resized map saves",error);
 	LevelMapDocument saved;
 	ok &= expect(loadLevelMap({savedPath,{},{}},&saved,&error) && serializeLevelMap(saved).bytes == expectedBytes,"saved resize reloads exactly",error);
-	ok &= until([&] { return camera->isEnabled() && camera->selectionResizeBox() == to; });
+	ok &= until([&] { return camera->acceptsSceneInput() && camera->selectionResizeBox() == to; });
 	ok &= camera->beginSelectionResize(camera->selectionResizeHandles()[1]); choose(1); camera->finishSelectionResize(true);
 	ok &= expect(!camera->isResizingSelection() && serializeLevelMap(shell.levelDocument()).bytes == expectedBytes,
 		"changing selection cancels the old camera gesture without editing the replacement");
@@ -138,14 +138,14 @@ int main(int argc, char** argv)
 	ok &= expect(!camera->isResizingSelection() && shell.levelDocument().undoStack.size() == depth+1,
 		"a concurrent plan edit cancels camera resize and creates only its own undo step");
 	ok &= shell.saveLevelDocument(savedPath,true,&error);
-	ok &= until([&] { return camera->isEnabled() && !noHandles(*camera); });
+	ok &= until([&] { return camera->acceptsSceneInput() && !noHandles(*camera); });
 	ok &= camera->beginSelectionResize(camera->selectionResizeHandles()[1]);
 	QString layer;
 	ok &= createLevelSceneNode(&fixture,LevelSceneNodeKind::Layer,QStringLiteral("Locked geometry"),{},&layer,&error);
 	ok &= assignLevelSceneObjects(&fixture,layer,{QStringLiteral("brush:0")},&error);
 	ok &= setLevelSceneLocked(&fixture,layer,true,&error);
 	const auto lockedPath = temp.filePath("locked.map"); ok &= writeMap(lockedPath,fixture); shell.openPathFromCommandLine(lockedPath);
-	ok &= expect(until([&] { return shell.levelDocument().sourcePath == lockedPath && camera->isEnabled(); }) && !camera->isResizingSelection(),
+	ok &= expect(until([&] { return shell.levelDocument().sourcePath == lockedPath && camera->acceptsSceneInput(); }) && !camera->isResizingSelection(),
 		"document replacement cancels the old camera gesture");
 	choose(0);
 	ok &= expect(noHandles(*camera) && contentEdits() == 0,"locked geometry has no resize affordance or accidental edit");
@@ -156,7 +156,7 @@ int main(int argc, char** argv)
 		ok &= file.open(QIODevice::WriteOnly) && file.write(wad) == wad.size();
 	}
 	shell.openPathFromCommandLine(doomPath);
-	ok &= expect(until([&] { return shell.levelDocument().doomUdmf && camera->isEnabled() && camera->hasMesh(); }),"UDMF document and camera load");
+	ok &= expect(until([&] { return shell.levelDocument().doomUdmf && camera->acceptsSceneInput() && camera->hasMesh(); }),"UDMF document and camera load");
 	const QVector<LevelMapSelectionRef> sector{{LevelMapSelectionKind::DoomSector,0}};
 	top->setSelectionSet(sector); top->selectionSetChanged(sector);
 	ok &= expect(noHandles(*camera) && shell.findChild<QAction*>("map.resizeSelection")->isEnabled(),

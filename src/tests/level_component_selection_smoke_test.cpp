@@ -118,7 +118,7 @@ void shellChecks(const LevelMapDocument& map,const QString& path) {
 	const auto trigger = [&](const char* id) { auto* action = shell.findChild<QAction*>(id); if (expect(action && action->isEnabled(),id)) { action->trigger(); } };
 	trigger("shell.mode.levels");
 	auto* plan = shell.findChild<MapViewport*>("mapViewport"); auto* camera = shell.findChild<ModelViewport*>("mapPreview3D");
-	if (!expect(plan && camera && until([&] { return shell.levelDocument().brushes.size() == 2 && camera->hasMesh() && camera->isEnabled(); }),"shell map ready")) { return; }
+	if (!expect(plan && camera && until([&] { return shell.levelDocument().brushes.size() == 2 && camera->hasMesh() && camera->acceptsSceneInput(); }),"shell map ready")) { return; }
 	trigger("map.selectAll"); trigger("map.vertexTool"); const auto objects = shell.levelDocument().selection;
 	trigger("map.selectAll"); expect(plan->pickedComponentCount() == 16 && camera->pickedComponents().size() == 16,"Select All shared components");
 	trigger("map.invertSelection"); expect(plan->pickedComponentCount() == 0 && camera->pickedComponents().isEmpty(),"Invert all component picks");

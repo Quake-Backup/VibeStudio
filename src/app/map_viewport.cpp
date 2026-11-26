@@ -2124,8 +2124,15 @@ MapViewportHit MapViewport::hitTest(const QPointF& viewPoint) const
 		hit.worldY = worldPoint.y();
 	};
 
-	// Tier 1: things and point entities.
+	// Tier 1: things and point entities. Show > Things takes the things off
+	// the view, and a thing that is not drawn is not picked: an unseen one
+	// must not win a click meant for the line beneath it. (Vertices stay
+	// pickable undrawn: they are off by default, and a line's corner is held
+	// by its vertex.)
 	for (const LevelMapDoomThing& thing : m_document.doomThings) {
+		if (!m_showThings) {
+			break;
+		}
 		const QPointF point = mapViewportProjectPoint(m_projection, makeVec(thing.x, thing.y, 0.0));
 		if (!pickRect.contains(point)) {
 			continue;
@@ -2280,7 +2287,9 @@ QVector<LevelMapSelectionRef> MapViewport::objectsInWorldRect(const QRectF& rect
 	for (const LevelMapSelectionKind kind : selectionTiers(m_document)) {
 		switch (kind) {
 		case LevelMapSelectionKind::DoomThing:
+			// As in hitTest(): things taken off the view are not selected.
 			for (const LevelMapDoomThing& thing : m_document.doomThings) {
+				if (!m_showThings) { break; }
 				keep(kind, thing.id, pointRect(mapViewportProjectPoint(m_projection, makeVec(thing.x, thing.y, 0.0))));
 			}
 			break;
@@ -2564,6 +2573,58 @@ MapViewportHit MapViewport::hitOrSectorAt(const QPointF& viewPoint) const
 		}
 	}
 	return hit;
+}
+
+MapViewportHit MapViewport::bodyHitAt(const QPointF& viewPoint) const
+{
+	// The brush or patch whose body holds the point, the topmost first, as
+	// objectsAt() orders them: what a click there selects when no marker or
+	// outline is within reach. Doom maps answer with their sectors instead
+	// (hitOrSectorAt()).
+	MapViewportHit hit;
+	const QPointF world = viewToWorld(viewPoint);
+	hit.worldX = world.x();
+	hit.worldY = world.y();
+	if (!m_hasDocument || documentIsDoom(m_document)) {
+		return hit;
+	}
+	const QVector<LevelMapSelectionRef> stack = objectsAt(viewPoint);
+	if (stack.isEmpty()) {
+		return hit;
+	}
+	const LevelMapSelectionRef top = stack.first();
+	hit.kind = top.kind;
+	hit.objectId = top.objectId;
+	hit.label = objectLabelText(m_document, top.kind, top.objectId);
+	// The hover marker sits where an outline hit puts it: the middle of the object.
+	if (top.kind == LevelMapSelectionKind::QuakeBrush) {
+		for (const MapBrushGeometry& brush : m_brushGeometry) {
+			if (brush.brushId == top.objectId && brush.solved) {
+				const QPointF centre = mapViewportBounds(m_projection, brush.mins, brush.maxs).center();
+				hit.worldX = centre.x();
+				hit.worldY = centre.y();
+				break;
+			}
+		}
+	} else if (top.kind == LevelMapSelectionKind::QuakePatch) {
+		if (const LevelMapPatch* patch = findById(m_document.patches, top.objectId); patch && patch->mins.valid && patch->maxs.valid) {
+			const QPointF centre = mapViewportBounds(m_projection, patch->mins, patch->maxs).center();
+			hit.worldX = centre.x();
+			hit.worldY = centre.y();
+		}
+	}
+	return hit;
+}
+
+bool MapViewport::selectionBodyAt(const QPointF& viewPoint) const
+{
+	if (!m_hasDocument || m_selection.isEmpty() || documentIsDoom(m_document)) {
+		return false;
+	}
+	const QVector<LevelMapSelectionRef> stack = objectsAt(viewPoint);
+	return std::any_of(stack.cbegin(), stack.cend(), [this](const LevelMapSelectionRef& ref) {
+		return selectionContains(ref.kind, ref.objectId);
+	});
 }
 
 void MapViewport::setMakeSectorMode(bool enabled)
@@ -4406,7 +4467,12 @@ void MapViewport::mousePressEvent(QMouseEvent* event)
 
 	const MapViewportHit hit = hitTest(event->position());
 	m_pressViewPoint = event->position();
-	const bool onSelection = hit.kind != LevelMapSelectionKind::None && selectionContains(hit.kind, hit.objectId);
+	m_pressOnBody = false;
+	// A selected brush or patch is held by its body as well as by its outline:
+	// a drag from inside it moves the selection, as it does in Radiant and
+	// TrenchBroom, instead of starting a band, a resize or a new brush.
+	const bool onSelectionBody = hit.kind == LevelMapSelectionKind::None && selectionBodyAt(event->position());
+	const bool onSelection = onSelectionBody || (hit.kind != LevelMapSelectionKind::None && selectionContains(hit.kind, hit.objectId));
 	const PlanEmptyDrag emptyDrag = m_selection.isEmpty() ? m_controls.emptyDrag : m_controls.emptyDragWithSelection;
 	// Make Sector mode: a click makes a sector of the lines around it.
 	if (m_makeSectorMode && keys == Qt::NoModifier && m_projection == MapViewportProjection::TopXY) {
@@ -4465,6 +4531,15 @@ void MapViewport::mousePressEvent(QMouseEvent* event)
 		} else {
 			armEmptyDrag(emptyDrag, event->position());
 		}
+		event->accept();
+		return;
+	}
+
+	if (onSelectionBody && keys == Qt::NoModifier) {
+		// Arm a move. A click that never travels picks the topmost object
+		// there instead when that one is not selected (mouseReleaseEvent()).
+		m_pressArmed = true;
+		m_pressOnBody = true;
 		event->accept();
 		return;
 	}
@@ -4688,7 +4763,11 @@ void MapViewport::mouseMoveEvent(QMouseEvent* event)
 	const int handle = resizeHandleAt(position);
 	const bool handleChanged = handle != m_hoverHandle;
 	updateResizeCursor(handle);
-	const MapViewportHit hit = hitOrSectorAt(position);
+	MapViewportHit hit = hitOrSectorAt(position);
+	if (hit.kind == LevelMapSelectionKind::None) {
+		// Inside a brush or patch: the one a click here picks.
+		hit = bodyHitAt(position);
+	}
 	const bool sameObject = hit.kind == m_hover.kind && hit.objectId == m_hover.objectId;
 	m_hover = hit;
 	Q_EMIT hoverChanged(handle != 0 ? resizeHandleSummary(handle) : hoverSummary());
@@ -4810,8 +4889,20 @@ void MapViewport::mouseReleaseEvent(QMouseEvent* event)
 	}
 	if (m_pressArmed) {
 		// A click on an already-selected object: the selection was settled on
-		// press, so there is nothing left to do.
+		// press, so there is nothing left to do, unless the press was inside
+		// a selected body with something unselected lying over it (a crate on
+		// a selected floor): the click picks that, as a click on it would with
+		// nothing selected.
 		m_pressArmed = false;
+		if (m_pressOnBody) {
+			m_pressOnBody = false;
+			const MapViewportHit body = bodyHitAt(event->position());
+			if (body.kind != LevelMapSelectionKind::None && !selectionContains(body.kind, body.objectId)) {
+				replaceSelection(body.kind, body.objectId);
+				announceSelection();
+				Q_EMIT hoverChanged(hoverSummary());
+			}
+		}
 		event->accept();
 		return;
 	}
@@ -4826,6 +4917,13 @@ void MapViewport::mouseReleaseEvent(QMouseEvent* event)
 		const QPointF travel = m_bandCurrentView - m_bandAnchorView;
 		if (m_bandSector >= 0 && std::hypot(travel.x(), travel.y()) < kDragThresholdPixels) {
 			inside = {LevelMapSelectionRef {LevelMapSelectionKind::DoomSector, m_bandSector}};
+		} else if (std::hypot(travel.x(), travel.y()) < kDragThresholdPixels) {
+			// Likewise a click inside a brush or patch picks it, the topmost
+			// there first, rather than clearing the selection as a click on
+			// empty space does; a drag from there still boxes objects.
+			if (const MapViewportHit body = bodyHitAt(m_bandAnchorView); body.kind != LevelMapSelectionKind::None) {
+				inside = {LevelMapSelectionRef {body.kind, body.objectId}};
+			}
 		}
 		m_bandSector = -1;
 		const Qt::KeyboardModifiers keys = m_bandModifiers & (Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);

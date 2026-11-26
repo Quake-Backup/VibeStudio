@@ -77,7 +77,7 @@ int main(int argc, char** argv)
 	ApplicationShell shell; shell.resize(1700,1100); shell.show(); shell.openPathFromCommandLine(filePath);
 	shell.findChild<QAction*>("shell.mode.levels")->trigger();
 	auto* plan = shell.findChild<MapViewport*>("mapViewport"); auto* camera = shell.findChild<ModelViewport*>("mapPreview3D");
-	if (!plan || !camera || !until([&] { return shell.levelDocument().brushes.size() == 3 && camera->isEnabled() && camera->hasMesh(); })) { return 1; }
+	if (!plan || !camera || !until([&] { return shell.levelDocument().brushes.size() == 3 && camera->acceptsSceneInput() && camera->hasMesh(); })) { return 1; }
 	const auto baseline = serializeLevelMap(shell.levelDocument()).bytes;
 	const LevelMapSelectionRef first{LevelMapSelectionKind::QuakeBrush,0},second{LevelMapSelectionKind::QuakeBrush,1},outside{LevelMapSelectionKind::QuakeBrush,2};
 	auto* objects = shell.findChild<LevelObjectList*>("levelMapObjects");
@@ -144,7 +144,7 @@ int main(int argc, char** argv)
 	// Triangle zero belongs to brush zero in this original fixture. Exercise
 	// camera selection semantically without mouse/key events or desktop capture.
 	camera->setCameraView({-96,-120,88},50,-30);
-	const auto settleCamera = [&] { return until([&] { QImage image(camera->size(),QImage::Format_ARGB32_Premultiplied); camera->render(&image); return camera->isEnabled() && !camera->isRendering(); }); };
+	const auto settleCamera = [&] { return until([&] { QImage image(camera->size(),QImage::Format_ARGB32_Premultiplied); camera->render(&image); return camera->acceptsSceneInput() && !camera->isRendering(); }); };
 	ok &= settleCamera();
 	plan->selectSceneObjects({},LevelScenePick::Replace);
 	camera->triangleClicked(0,0);

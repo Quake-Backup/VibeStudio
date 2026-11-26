@@ -103,7 +103,7 @@ int main(int argc, char** argv)
 		auto* front = shell.findChild<MapViewport*>(QStringLiteral("mapViewport1"));
 		auto* side = shell.findChild<MapViewport*>(QStringLiteral("mapViewport2"));
 		if (!camera || !top || !front || !side) { return EXIT_FAILURE; }
-		ok &= expect(until([&] { return camera->isEnabled() && camera->hasMesh() && camera->hasSkin(); }), "current asset-backed camera ready");
+		ok &= expect(until([&] { return camera->acceptsSceneInput() && camera->hasMesh() && camera->hasSkin(); }), "current asset-backed camera ready");
 		LevelViewState initial;
 		ok &= expect(shell.captureLevelViewState(&initial, &error), "capture initial state", error);
 		initial.layout = LevelViewLayout::FourViews;
@@ -225,7 +225,7 @@ int main(int argc, char** argv)
 		ok &= expect(near(camera->cameraPosition().x, 144) && near(camera->fieldOfView(), 72), "queued restore also updates camera immediately");
 		camera->moveCamera(16, 0, 0);
 		const auto laterPose = camera->cameraPosition();
-		ok &= expect(until([&] { return camera->isEnabled() && camera->hasMesh(); }) && near(camera->cameraPosition().x, laterPose.x) &&
+		ok &= expect(until([&] { return camera->acceptsSceneInput() && camera->hasMesh(); }) && near(camera->cameraPosition().x, laterPose.x) &&
 			near(camera->cameraPosition().y, laterPose.y) && near(camera->fieldOfView(), 72), "first preview retains newer navigation after queued restore");
 		ok &= expect(shell.restoreLevelBookmark(saved[0].id, &error) && near(camera->cameraPosition().x, 144), "stored pose remains unchanged by navigation");
 		LevelViewState orbit;

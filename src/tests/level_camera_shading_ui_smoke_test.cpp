@@ -227,7 +227,7 @@ int main(int argc, char** argv)
 				action("shell.mode.levels")->trigger();
 				action("map.layout.four-views")->trigger();
 				auto* camera = shell.findChild<ModelViewport*>(QStringLiteral("mapPreview3D"));
-				if (!expect(camera && until([&] { return shell.levelDocument().sourcePath == path && camera->isEnabled() && camera->hasMesh(); }),
+				if (!expect(camera && until([&] { return shell.levelDocument().sourcePath == path && camera->acceptsSceneInput() && camera->hasMesh(); }),
 						"map and camera ready")) {
 					return 1;
 				}
@@ -405,7 +405,7 @@ int main(int argc, char** argv)
 				toggle("map.previewFaceGrid", &LevelCameraShadingState::faceGrid);
 				toggle("map.previewFaceGrid", &LevelCameraShadingState::faceGrid);
 				action("map.layout.four-views")->trigger();
-				expect(until([&] { return camera->isVisible() && camera->isEnabled(); }) && showing(current), "the camera comes back as it was", actual());
+				expect(until([&] { return camera->isVisible() && camera->acceptsSceneInput(); }) && showing(current), "the camera comes back as it was", actual());
 
 				// The camera's pixels, on every renderer that starts here.
 				if (renderer && run == 0) {

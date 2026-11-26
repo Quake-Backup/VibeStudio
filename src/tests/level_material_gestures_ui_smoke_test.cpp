@@ -42,7 +42,7 @@ bool settle(ModelViewport& view)
 {
 	return until([&] {
 		QImage image(view.size(), QImage::Format_ARGB32_Premultiplied); view.render(&image);
-		return view.isEnabled() && !view.isRendering();
+		return view.acceptsSceneInput() && !view.isRendering();
 	});
 }
 struct Targets {
@@ -172,7 +172,7 @@ int main(int argc, char** argv)
 			auto* profiles = shell.findChild<QComboBox*>("editorProfileCombo");
 			auto* status = shell.findChild<QLabel*>("levelMaterialPaintStatus");
 			if (!expect(view && mode && profiles && status, "live material controls")) { return 1; }
-			if (!expect(until([&] { return view->isEnabled() && view->hasMesh() && view->hasSkin() && shell.levelDocument().scene.nodes.size() == 1; }), "map and assets loaded")) { return 1; }
+			if (!expect(until([&] { return view->acceptsSceneInput() && view->hasMesh() && view->hasSkin() && shell.levelDocument().scene.nodes.size() == 1; }), "map and assets loaded")) { return 1; }
 			shell.findChild<QAction*>("map.selectAll")->trigger();
 			const auto mesh = buildLevelMapPreviewMesh(shell.levelDocument(), {.modelMeshes = assets.models, .textureSizes = levelPreviewTextureSizes(assets)});
 			for (const auto& profile : {"q3radiant", "gtkradiant-1-6", "netradiant", "netradiant-custom"}) {
@@ -233,18 +233,18 @@ int main(int argc, char** argv)
 					&& serializeLevelMap(shell.levelDocument()).bytes == serializeLevelMap(expected).bytes
 					&& shell.levelDocument().undoStack.size() == before.undoStack.size() + 1 && shell.levelDocument().selection == before.selection
 					&& mode->currentIndex() == 0, "one exact source face, one undo, unchanged UVs and tool", status->text());
-				ok &= expect(until([&] { return view->isEnabled(); }) && settle(*view), "paint preview updates");
+				ok &= expect(until([&] { return view->acceptsSceneInput(); }) && settle(*view), "paint preview updates");
 				const auto revision = shell.levelDocument().revision;
 				ok &= expect(view->materialGestureAt(point, Qt::MiddleButton, Qt::ShiftModifier) && shell.levelDocument().revision == revision, "repeated instant paint creates no empty undo");
 				shell.findChild<QAction*>("map.undo")->trigger();
 				ok &= expect(serializeLevelMap(shell.levelDocument()).bytes == bytes, "instant paint undo exact");
-				ok &= expect(until([&] { return view->isEnabled(); }) && settle(*view), "undo preview updates");
+				ok &= expect(until([&] { return view->acceptsSceneInput(); }) && settle(*view), "undo preview updates");
 				ok &= expect(view->materialGestureAt(targets.surfaces.value(patch), Qt::MiddleButton, Qt::ShiftModifier), "patch provenance is one paint target");
 				QString patchMaterial; sampleLevelMaterial(shell.levelDocument(), patch, &patchMaterial);
 				ok &= expect(patchMaterial == "studio/editor" && shell.levelDocument().selection == before.selection, "patch paint preserves scene selection");
 				shell.findChild<QAction*>("map.undo")->trigger();
 				ok &= expect(serializeLevelMap(shell.levelDocument()).bytes == bytes, "patch undo exact");
-				ok &= expect(until([&] { return view->isEnabled(); }) && settle(*view), "patch undo preview updates");
+				ok &= expect(until([&] { return view->acceptsSceneInput(); }) && settle(*view), "patch undo preview updates");
 				ok &= expect(status->textFormat() == Qt::PlainText && !status->accessibleDescription().isEmpty(), "material status is accessible plain text");
 			}
 			profiles->setCurrentIndex(profiles->findData(QStringLiteral("trenchbroom")));

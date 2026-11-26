@@ -43,7 +43,7 @@ bool until(const std::function<bool()>& ready)
 }
 bool settle(ModelViewport& view)
 {
-	return until([&] { QImage image(view.size(),QImage::Format_ARGB32_Premultiplied); view.render(&image); return view.isEnabled() && !view.isRendering(); });
+	return until([&] { QImage image(view.size(),QImage::Format_ARGB32_Premultiplied); view.render(&image); return view.acceptsSceneInput() && !view.isRendering(); });
 }
 bool writeMap(const QString& path, const LevelMapDocument& document)
 {
@@ -218,7 +218,7 @@ int main(int argc, char** argv)
 	auto* camera = shell.findChild<ModelViewport*>("mapPreview3D");
 	auto* top = shell.findChild<MapViewport*>("mapViewport");
 	auto* front = shell.findChild<MapViewport*>("mapViewport1"); auto* side = shell.findChild<MapViewport*>("mapViewport2");
-	if (!camera || !top || !front || !side || !until([&] { return shell.levelDocument().brushes.size() == 2 && camera->hasMesh() && camera->isEnabled(); })) { return 1; }
+	if (!camera || !top || !front || !side || !until([&] { return shell.levelDocument().brushes.size() == 2 && camera->hasMesh() && camera->acceptsSceneInput(); })) { return 1; }
 	const auto choose = [&](QVector<LevelMapSelectionRef> selected) { top->setSelectionSet(selected); top->selectionSetChanged(selected); };
 	shell.findChild<QAction*>("map.grid16")->trigger(); shell.findChild<QCheckBox*>("levelMapSnap")->setChecked(true);
 	// Splitting uses the same checked transaction in a plan view and camera.
@@ -335,7 +335,7 @@ int main(int argc, char** argv)
 			auto* apply = dialog->findChild<QPushButton*>("extrudeApply");
 			ok &= expect(distance && separate && apply && !distance->accessibleName().isEmpty(),"precise extrusion exposes accessible controls");
 			if (!distance || !separate || !apply) { dialog->reject(); return; }
-			ok &= expect(camera->isEnabled() && !camera->pickedComponents().isEmpty() && camera->componentExtrusion() == 2,"numeric source selection is ready before acceptance");
+			ok &= expect(camera->acceptsSceneInput() && !camera->pickedComponents().isEmpty() && camera->componentExtrusion() == 2,"numeric source selection is ready before acceptance");
 			distance->setValue(-7.125); separate->setChecked(true);
 			ok &= expect(apply->text().contains(QStringLiteral("expanded")) && apply->width() >= apply->fontMetrics().horizontalAdvance(apply->text()),"expanded action label fits at 200 percent");
 			if (!output.isEmpty()) { QImage image(dialog->size(),QImage::Format_ARGB32_Premultiplied); dialog->render(&image); ok &= image.save(QDir(output).filePath("extrusion-precise-200-rtl.png")); }
@@ -387,14 +387,14 @@ int main(int argc, char** argv)
 	ok &= expect(serializeLevelMap(shell.levelDocument()).bytes == committed && shell.levelDocument().undoStack.size() == originalUndoDepth+1,
 		"camera commits byte-identical shared-service geometry in one undo step",shell.statusBar()->currentMessage());
 	for (auto* plan : {top,front,side}) { ok &= expect(serializeLevelMap(plan->displayDocument()).bytes == committed && plan->pickedComponentCount() == 1,"committed corner remains picked in all plan panes"); }
-	ok &= until([&] { return camera->isEnabled(); }); ok &= settle(*camera);
+	ok &= until([&] { return camera->acceptsSceneInput(); }); ok &= settle(*camera);
 	ok &= expect(camera->pickedComponents().size() == 1,"rebuilt camera retains the moved corner pick");
 	const auto planStart = front->componentHandlePosition(*front->pickedComponentHandles().cbegin());
 	ok &= expect(front->beginComponentMove(planStart) && front->updateComponentMove(planStart+QPointF(0,-36)),"front plan move follows the semantic preview path");
 	front->finishComponentMove(true);
 	ok &= until([&] { return !front->isMovingComponents(); });
 	for (auto* plan : {top,front,side}) { ok &= expect(plan->pickedComponentCount() == 1,"plan component move keeps the moved pick in every pane"); }
-	ok &= until([&] { return camera->isEnabled(); }); ok &= settle(*camera);
+	ok &= until([&] { return camera->acceptsSceneInput(); }); ok &= settle(*camera);
 	ok &= expect(camera->pickedComponents().size() == 1,"plan component move shares its new pick with the camera");
 	shell.findChild<QAction*>("map.undo")->trigger();
 	ok &= expect(serializeLevelMap(shell.levelDocument()).bytes == committed,"plan component undo restores the camera edit");
@@ -405,7 +405,7 @@ int main(int argc, char** argv)
 	// Multi-brush edge and face moves use the same native component IDs.
 	for (const char* tool : {"map.edgeTool","map.faceTool"}) {
 		shell.findChild<QAction*>(tool)->trigger(); choose({{LevelMapSelectionKind::QuakeBrush,0},{LevelMapSelectionKind::QuakeBrush,1}});
-		ok &= until([&] { return camera->isEnabled(); }); ok &= settle(*camera); camera->selectAllComponents();
+		ok &= until([&] { return camera->acceptsSceneInput(); }); ok &= settle(*camera); camera->selectAllComponents();
 		ok &= expect(top->pickedComponents().size() == 2,"camera selects components across both brushes");
 		auto moved = shell.levelDocument(); const auto count = moved.undoStack.size();
 		if (!startMove(*camera,2)) { return 1; }
@@ -414,7 +414,7 @@ int main(int argc, char** argv)
 		camera->finishComponentMove(true); ok &= until([&] { return !camera->isMovingComponents(); });
 		ok &= expect(serializeLevelMap(shell.levelDocument()).bytes == serializeLevelMap(moved).bytes && shell.levelDocument().undoStack.size() == count+1,"multi-brush component move is one atomic edit");
 	}
-	ok &= until([&] { return camera->isEnabled(); }); ok &= settle(*camera);
+	ok &= until([&] { return camera->acceptsSceneInput(); }); ok &= settle(*camera);
 	camera->selectAllComponents(); const auto beforeCancel = serializeLevelMap(shell.levelDocument()).bytes;
 	ok &= startMove(*camera); choose({{LevelMapSelectionKind::QuakeBrush,1}}); camera->finishComponentMove(true);
 	ok &= expect(!camera->isMovingComponents() && serializeLevelMap(shell.levelDocument()).bytes == beforeCancel,"selection change cancels an in-flight worker draft");
@@ -422,7 +422,7 @@ int main(int argc, char** argv)
 	top->moveRequested(0,16,0); camera->finishComponentMove(true);
 	ok &= expect(!camera->isMovingComponents() && shell.levelDocument().undoStack.size() == undoDepth+1,"a concurrent plan edit owns its single undo step and cancels the camera draft");
 	ok &= shell.saveLevelDocument(temp.filePath("saved.map"),true,&error);
-	ok &= until([&] { return camera->isEnabled(); }); ok &= settle(*camera); camera->selectAllComponents();
+	ok &= until([&] { return camera->acceptsSceneInput(); }); ok &= settle(*camera); camera->selectAllComponents();
 	const auto beforeSave = serializeLevelMap(shell.levelDocument()).bytes; const auto saveDepth = shell.levelDocument().undoStack.size();
 	ok &= startMove(*camera); ok &= shell.saveLevelDocument(temp.filePath("saved-copy.map"),false,&error); camera->finishComponentMove(true);
 	ok &= expect(!camera->isMovingComponents() && shell.levelDocument().sourcePath == temp.filePath("saved-copy.map")
@@ -432,7 +432,7 @@ int main(int argc, char** argv)
 	QString layer; ok &= createLevelSceneNode(&fixture,LevelSceneNodeKind::Layer,QStringLiteral("Locked"),{},&layer,&error);
 	ok &= assignLevelSceneObjects(&fixture,layer,{QStringLiteral("brush:0")},&error); ok &= setLevelSceneLocked(&fixture,layer,true,&error);
 	ok &= writeMap(temp.filePath("locked.map"),fixture); shell.openPathFromCommandLine(temp.filePath("locked.map"));
-	ok &= until([&] { return shell.levelDocument().sourcePath == temp.filePath("locked.map") && camera->isEnabled(); });
+	ok &= until([&] { return shell.levelDocument().sourcePath == temp.filePath("locked.map") && camera->acceptsSceneInput(); });
 	choose({{LevelMapSelectionKind::QuakeBrush,0}}); if (!camera->componentMode()) { shell.findChild<QAction*>("map.vertexTool")->trigger(); }
 	ok &= settle(*camera); camera->selectAllComponents();
 	const auto locked = serializeLevelMap(shell.levelDocument()).bytes;
@@ -451,7 +451,7 @@ int main(int argc, char** argv)
 	LevelMapPatch patch; LevelPatchCreateRequest patchRequest; patchRequest.size = {64,64,64,true};
 	ok &= createLevelMap(create,&patchMap,&error) && createLevelPatch(patchRequest,&patch,&error) && addLevelMapPatch(&patchMap,patch,nullptr,&error);
 	patchMap.undoStack.clear(); ok &= writeMap(temp.filePath("patch.map"),patchMap); shell.openPathFromCommandLine(temp.filePath("patch.map"));
-	ok &= until([&] { return shell.levelDocument().patches.size() == 1 && camera->isEnabled(); });
+	ok &= until([&] { return shell.levelDocument().patches.size() == 1 && camera->acceptsSceneInput(); });
 	shell.findChild<QAction*>("map.layout.single-3d")->trigger();
 	choose({{LevelMapSelectionKind::QuakePatch,shell.levelDocument().patches[0].id}});
 	if (camera->componentMode()) { camera->escapeComponents(); camera->escapeComponents(); }

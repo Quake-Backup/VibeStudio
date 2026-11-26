@@ -158,7 +158,7 @@ int main(int argc, char** argv)
 			const bool cameraLive = until([&] {
 				QImage image(camera->size(), QImage::Format_ARGB32_Premultiplied);
 				camera->render(&image);
-				return camera->isEnabled() && !camera->isRendering();
+				return camera->acceptsSceneInput() && !camera->isRendering();
 			});
 			grid->setCurrentIndex(grid->findData(16));
 			camera->setCameraView({32, -320, 24}, 90, -10);
@@ -323,7 +323,7 @@ int main(int argc, char** argv)
 					expect(until([&] { return QApplication::activeWindow() == &shell; }), "owned offscreen window is active");
 					// An edit re-renders the camera, which is disabled until it can
 					// draw again.
-					until([&] { return camera->isEnabled(); });
+					until([&] { return camera->acceptsSceneInput(); });
 					camera->setFocus(Qt::OtherFocusReason);
 					return expect(until([&] { return camera->hasFocus(); }), "camera focus");
 				};

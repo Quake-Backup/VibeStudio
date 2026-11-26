@@ -59,7 +59,7 @@ void ApplicationShell::connectLevelCameraPlacement()
 		{
 			paintLevelCameraPortals(painter);
 			paintLevelCameraUvTool(painter);
-			if (!m_levelCameraPlace || !m_levelCameraPlace->isEnabled() || m_levelMap3D->isRendering() || !m_levelMap3D->isEnabled() ||
+			if (!m_levelCameraPlace || !m_levelCameraPlace->isEnabled() || m_levelMap3D->isRendering() || !m_levelMap3D->acceptsSceneInput() ||
 				m_levelMap3D->brushDrawTool() || m_levelMap3D->isLooking() || m_levelMap3D->isMovingSelection() ||
 				m_levelMap3D->isResizingSelection() || m_levelMap3D->editingMove() || m_levelMap3D->surfaceStrokeActive() ||
 				m_levelMap3D->materialStrokeActive())
@@ -91,7 +91,7 @@ void ApplicationShell::refreshLevelCameraPlacementTools()
 	const QString payload = item ? item->data(0, Qt::UserRole).toString() : QString();
 	const bool quake = m_levelMapDocument.format == LevelMapFormat::QuakeMap || m_levelMapDocument.format == LevelMapFormat::Quake3Map;
 	const bool doom = m_levelMapDocument.format == LevelMapFormat::DoomWad && m_levelMapDocument.doomFormat != LevelMapDoomFormat::Udmf;
-	const bool ready = m_levelMap3D && m_levelMap3D->isEnabled() && levelMap3DShowing();
+	const bool ready = m_levelMap3D && m_levelMap3D->acceptsSceneInput() && levelMap3DShowing();
 	const bool enabled =
 		ready && ((quake && payload.startsWith(QStringLiteral("entity:"))) || (doom && payload.startsWith(QStringLiteral("thing:"))));
 	m_levelCameraPlace->setEnabled(enabled);
@@ -117,7 +117,7 @@ void ApplicationShell::placeLevelMapPaletteAtCamera()
 {
 	const auto *item = m_levelMapPalette ? m_levelMapPalette->currentItem() : nullptr;
 	const QString payload = item ? item->data(0, Qt::UserRole).toString() : QString();
-	if (!m_levelMap3D || !m_levelMapViewport || !levelMap3DShowing() || !m_levelMap3D->isEnabled() || payload.isEmpty())
+	if (!m_levelMap3D || !m_levelMapViewport || !levelMap3DShowing() || !m_levelMap3D->acceptsSceneInput() || payload.isEmpty())
 	{
 		statusBar()->showMessage(tr("Show the camera and select a class in Create before placing it."));
 		return;

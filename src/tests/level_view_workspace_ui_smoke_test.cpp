@@ -131,7 +131,7 @@ int main(int argc, char** argv)
 			auto* lower = shell.findChild<QSplitter*>(QStringLiteral("levelMapLowerViews"));
 			auto* layoutButton = shell.findChild<QToolButton*>(QStringLiteral("levelViewLayoutButton"));
 			if (!expect(top && front && side && camera && root && upper && lower && layoutButton, "workspace widgets exist")) { return EXIT_FAILURE; }
-			ok &= expect(until([&] { return camera->isEnabled() && camera->hasMesh() && camera->hasSkin(); }), "package-backed camera ready");
+			ok &= expect(until([&] { return camera->acceptsSceneInput() && camera->hasMesh() && camera->hasSkin(); }), "package-backed camera ready");
 			ok &= expect(layoutButton->menu()->actions().contains(maximize) && layoutButton->menu()->actions().contains(equalize), "layout menu shares commands");
 			ok &= expect(maximize->shortcuts().contains(QKeySequence(QStringLiteral("Shift+Z")))
 				&& equalize->shortcuts().contains(QKeySequence(QStringLiteral("Ctrl+A"))), "Hammer workspace bindings installed");

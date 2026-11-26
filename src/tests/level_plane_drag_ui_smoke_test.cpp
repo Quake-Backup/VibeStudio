@@ -296,7 +296,7 @@ int main(int argc, char** argv)
 
 					// The camera's Alt drag of the plane under the pointer.
 					camera->setCameraView({16, -120, 140}, 90, -38);
-					if (expect(until([&] { return camera->isEnabled(); }) && tests::settleModelViewport(*camera), "camera ready")) {
+					if (expect(until([&] { return camera->acceptsSceneInput(); }) && tests::settleModelViewport(*camera), "camera ready")) {
 						const QPointF onTop = camera->componentGizmoFrame({16, 16, 32, true}).project({16, 16, 32, true});
 						expect(std::isfinite(onTop.x()) && QRectF(camera->rect()).contains(onTop), "brush 0's top is in view",
 							QStringLiteral("%1,%2").arg(onTop.x()).arg(onTop.y()));

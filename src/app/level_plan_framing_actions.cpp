@@ -64,7 +64,7 @@ bool ApplicationShell::levelPlanCameraPoint(std::array<double, 3>* point) const
 {
 	// The camera of this map load only, as Centre Plan Views on Camera uses it:
 	// the first-person camera's eye, or the orbit camera's target.
-	if (!point || !m_levelMap3D || !m_levelMap3D->isEnabled() || !m_levelMap3D->hasMesh()
+	if (!point || !m_levelMap3D || !m_levelMap3D->acceptsSceneInput() || !m_levelMap3D->hasMesh()
 		|| m_levelMap3DSource != QString::number(m_levelMapLoadSerial)) {
 		return false;
 	}

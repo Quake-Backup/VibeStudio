@@ -32,7 +32,7 @@ bool until(const std::function<bool()>& ready)
 }
 bool settle(ModelViewport& view)
 {
-	return until([&] { QImage image(view.size(), QImage::Format_ARGB32_Premultiplied); view.render(&image); return view.isEnabled() && !view.isRendering(); });
+	return until([&] { QImage image(view.size(), QImage::Format_ARGB32_Premultiplied); view.render(&image); return view.acceptsSceneInput() && !view.isRendering(); });
 }
 QByteArray appearance(const ModelMesh& mesh)
 {
@@ -136,7 +136,7 @@ int main(int argc, char** argv)
 			shell.findChild<QAction*>("shell.mode.levels")->trigger();
 			auto* view = shell.findChild<ModelViewport*>("mapPreview3D"); auto* status = shell.findChild<QLabel*>("levelMaterialPaintStatus");
 			auto* cancel = shell.findChild<QToolButton*>("levelCancelMaterialStroke");
-			if (!expect(view && status && cancel && until([&] { return view->isEnabled() && view->hasMesh() && view->hasSkin(); }), "stroke shell loaded")) { return 1; }
+			if (!expect(view && status && cancel && until([&] { return view->acceptsSceneInput() && view->hasMesh() && view->hasSkin(); }), "stroke shell loaded")) { return 1; }
 			ViewEvents events; events.pending = [&] { return shell.levelSurfaceEditsPending(); }; view->installEventFilter(&events);
 			shell.findChild<QAction*>("map.selectNone")->trigger(); view->setCameraView({-180, -230, 180}, 52, -28);
 			if (!settle(*view)) { return 1; }

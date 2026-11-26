@@ -34,7 +34,7 @@ bool until(const std::function<bool()>& ready)
 }
 bool settle(ModelViewport* camera)
 {
-	return until([&] { QImage image(camera->size(), QImage::Format_ARGB32_Premultiplied); camera->render(&image); return camera->isEnabled() && !camera->isRendering(); });
+	return until([&] { QImage image(camera->size(), QImage::Format_ARGB32_Premultiplied); camera->render(&image); return camera->acceptsSceneInput() && !camera->isRendering(); });
 }
 }
 int main(int argc, char** argv)
@@ -62,7 +62,7 @@ int main(int argc, char** argv)
 		const auto action = [&](const char* id) { return shell.findChild<QAction*>(QLatin1String(id)); };
 		action("shell.mode.levels")->trigger(); action("map.layout.four-views")->trigger();
 		auto* top = shell.findChild<MapViewport*>("mapViewport"); auto* camera = shell.findChild<ModelViewport*>("mapPreview3D");
-		if (!expect(top && camera && until([&] { return shell.levelDocument().sourcePath == path && camera->isEnabled(); }) && settle(camera), "map and view ready")) { return 1; }
+		if (!expect(top && camera && until([&] { return shell.levelDocument().sourcePath == path && camera->acceptsSceneInput(); }) && settle(camera), "map and view ready")) { return 1; }
 		const auto bytes = [&] { return serializeLevelMap(shell.levelDocument()).bytes; };
 		const auto original = bytes();
 		const auto select = [&](bool selected) {

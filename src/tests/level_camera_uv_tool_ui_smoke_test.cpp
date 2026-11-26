@@ -238,7 +238,7 @@ int main(int argc, char** argv)
 			if (!expect(camera && until([&] { return shell.levelDocument().sourcePath == path && !shell.levelDocument().patches.isEmpty(); }), "map ready")) {
 				return 1;
 			}
-			const auto ready = [&] { return until([&] { return camera->isEnabled() && tests::settleModelViewport(*camera); }); };
+			const auto ready = [&] { return until([&] { return camera->acceptsSceneInput() && tests::settleModelViewport(*camera); }); };
 			expect(ready() && until([&] { return camera->hasSkin(); }), "the camera draws the map with its material");
 			QAction* tool = action(QStringLiteral("map.uvTool"));
 			QAction* undo = action(QStringLiteral("map.undo"));

@@ -549,7 +549,7 @@ int main(int argc, char** argv)
 	auto* surfaces = static_cast<LevelSurfaceTools*>(shell.findChild<QScrollArea*>(QStringLiteral("levelSurfaceTools")));
 	auto* target = surfaces ? surfaces->findChild<QComboBox*>(QStringLiteral("surfaceQuickTarget")) : nullptr;
 	if (expect(camera && surfaces && target, "camera and Surfaces tab")
-		&& expect(until([&] { return camera->isEnabled() && camera->hasMesh(); }), "camera preview ready")) {
+		&& expect(until([&] { return camera->acceptsSceneInput() && camera->hasMesh(); }), "camera preview ready")) {
 		const LevelMapPreviewMesh preview = buildLevelMapPreviewMesh(document());
 		const auto triangleOf = [&](int brush, int face) {
 			for (int t = 0; t < preview.owners.size(); ++t) {

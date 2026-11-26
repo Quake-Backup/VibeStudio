@@ -201,7 +201,7 @@ int main(int argc, char** argv)
 				action("shell.mode.levels")->trigger();
 				action("map.layout.camera-and-plan")->trigger();
 				auto* camera = shell.findChild<ModelViewport*>(QStringLiteral("mapPreview3D"));
-				if (!expect(camera && until([&] { return shell.levelDocument().sourcePath == path && camera->isEnabled() && camera->hasMesh(); }),
+				if (!expect(camera && until([&] { return shell.levelDocument().sourcePath == path && camera->acceptsSceneInput() && camera->hasMesh(); }),
 						"map and camera ready")) {
 					return 1;
 				}
@@ -472,7 +472,7 @@ int main(int argc, char** argv)
 		auto* front = shell.findChild<MapViewport*>(QStringLiteral("mapViewport1"));
 		auto* side = shell.findChild<MapViewport*>(QStringLiteral("mapViewport2"));
 		if (expect(combo && readAloud && reset && camera && top && front && side
-					&& until([&] { return shell.levelDocument().sourcePath == path && camera->isEnabled() && camera->hasMesh(); }),
+					&& until([&] { return shell.levelDocument().sourcePath == path && camera->acceptsSceneInput() && camera->hasMesh(); }),
 				"map, views and profile list ready")) {
 			int readCount = 0;
 			int resetCount = 0;
@@ -535,7 +535,7 @@ int main(int argc, char** argv)
 		auto* top = shell.findChild<MapViewport*>(QStringLiteral("mapViewport"));
 		auto* front = shell.findChild<MapViewport*>(QStringLiteral("mapViewport1"));
 		if (expect(readAloud && camera && top && front
-					&& until([&] { return shell.levelDocument().sourcePath == path && camera->isEnabled() && top->isVisible() && action("map.resetPlanViews")->isEnabled(); }),
+					&& until([&] { return shell.levelDocument().sourcePath == path && camera->acceptsSceneInput() && top->isVisible() && action("map.resetPlanViews")->isEnabled(); }),
 				"opt-in shell ready")) {
 			expect(action("map.resetPlanViews")->shortcuts().contains(readAloudKey) && readAloud->shortcuts().contains(readAloudKey),
 				"the user's key and Read Aloud share Ctrl+Shift+U");

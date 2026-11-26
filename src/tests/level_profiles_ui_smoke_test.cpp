@@ -212,7 +212,7 @@ int main(int argc, char** argv)
 			command(shell, QStringLiteral("map.layout.profile"))->trigger();
 			ok &= expect(camera->isVisible() && !plan->isVisible(), "follow-profile restores scene layout");
 			combo->setCurrentIndex(combo->findData(QStringLiteral("q3radiant")));
-			ok &= expect(until([&] { return camera->isVisible() && camera->isEnabled() && camera->hasMesh(); }), "classic camera is ready");
+			ok &= expect(until([&] { return camera->isVisible() && camera->acceptsSceneInput() && camera->hasMesh(); }), "classic camera is ready");
 			camera->setCameraView({0, 0, 64}, 0, 60);
 			const auto classicStep = planCameraStep(plan->controls(), Qt::Key_Up, Qt::NoModifier, plan->gridSize());
 			plan->cameraDriveRequested(classicStep.x(), classicStep.y());

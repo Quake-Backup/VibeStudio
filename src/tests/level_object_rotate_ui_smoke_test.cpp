@@ -409,7 +409,7 @@ int main(int argc, char** argv)
 				// The camera: a free turn inside the rings, with Texture Lock off
 				// so any axis applies without Valve 220 conversion.
 				camera->setCameraView({-160, -200, 140}, 50, -25);
-				if (freeTurn && expect(until([&] { return camera->isEnabled(); }) && tests::settleModelViewport(*camera), "camera ready")) {
+				if (freeTurn && expect(until([&] { return camera->acceptsSceneInput(); }) && tests::settleModelViewport(*camera), "camera ready")) {
 					auto* cameraGizmo = camera->objectGizmo();
 					const auto cameraFrame = camera->componentGizmoFrame(cameraGizmo->pivot());
 					const auto cameraHandles = cameraGizmo->handles(cameraFrame);

@@ -25,7 +25,7 @@ bool MapViewport::beginVertexInsertion(const QPointF& point,Qt::KeyboardModifier
 }
 bool ModelViewport::hoverVertexInsertion(const QPointF& point,Qt::KeyboardModifiers modifiers)
 {
-	if (!isEnabled() || m_componentMode != 1 || isMovingComponents() || m_componentBanding || m_looking || m_pressButton != Qt::NoButton
+	if (!acceptsSceneInput() || m_componentMode != 1 || isMovingComponents() || m_componentBanding || m_looking || m_pressButton != Qt::NoButton
 		|| !gesture(m_vertexInsertion->tool(),modifiers,m_controls.componentInsertModifiers,m_controls.componentAxisDrag)) { m_vertexInsertion->clearHover(); return false; }
 	ensureProjection(); if (isRendering()) { m_vertexInsertion->clearHover(); return false; }
 	return m_vertexInsertion->hover(point,componentGizmoFrame(),componentAt(point) < 0);

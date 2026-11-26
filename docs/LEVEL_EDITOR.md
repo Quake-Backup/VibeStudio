@@ -1829,6 +1829,45 @@ large material sets, realistic projects, memory peaks and native platforms
 still need separate measurement and improvement. Timings are machine/build
 evidence, not portable pass/fail limits.
 
+## The Camera During an Edit
+
+Every edit has the camera's mesh built again off the GUI thread
+(`LevelPreviewWorker`). Until the new mesh arrives the camera's triangles
+name objects of the map as it was, so nothing may be picked or edited through
+them. The camera used to be disabled for that time, which also let go of held
+fly keys, ended mouse look and moved the keyboard focus out of the view on
+every edit. It now stays enabled and is marked stale instead
+(`ModelViewport::setSceneStale`, `acceptsSceneInput()`):
+
+- Looking, flying, orbiting, panning and the focus carry on; the last frame of
+  the old mesh keeps being drawn from the moving camera.
+- Whatever reads the scene under the pointer waits, through the same test it
+  uses while a frame renders (`isRendering()`): picks, the selection move,
+  handles, clip points, plane drags, strokes and surface placement. Gestures
+  that were editing the old scene end, as they did when the view lost focus.
+- A click that arrives while the scene is stale, or before a frame of the
+  current camera has been drawn, is kept and answered when that frame is
+  shown, provided the camera has not moved and no other press has begun. A
+  click on a frame that is only due again for a highlight or a material tick
+  is answered at once from the frame on screen, since it shows the same
+  triangles.
+
+`level-camera-drive-keys-ui-smoke` holds a fly key across an edit and checks
+that the camera stays enabled, focused and moving. The mesh is still rebuilt
+whole; patching only the changed brushes remains open.
+
+### Picking brushes in the 2D views
+
+A brush or patch is picked by its body as well as by its outline. With no
+marker or outline within reach, a click selects the topmost brush or patch
+whose projection holds the point (`MapViewport::bodyHitAt`, the order
+`objectsAt()` gives Radiant's tunnel selection), the hover line names it, and
+a drag that starts inside a selected one moves the selection in every
+profile. A drag from inside an unselected body is still the profile's empty
+drag. Doom maps keep their sector rule, and a thing taken off the views with
+**Show** > **Things** is neither picked nor banded; vertices, which are not
+drawn by default, still hold their corners.
+
 ## Edit Operation Scaling
 
 Edits to the level document cost what the edit touches, not what the map
