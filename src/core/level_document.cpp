@@ -158,6 +158,46 @@ bool readRecoveryMetadata(QFile* file, LevelMapRecovery* record)
 
 } // namespace
 
+QuakeMapDeclaredGame quakeMapDeclaredGame(QStringView text)
+{
+	const qsizetype newline = text.indexOf(QLatin1Char('\n'));
+	const QStringView line = text.first(newline < 0 ? text.size() : newline).trimmed();
+	if (line.compare(QLatin1StringView(kQuake2MapTargetHeader).trimmed()) == 0) {
+		return QuakeMapDeclaredGame::Quake2;
+	}
+	if (!line.startsWith(QLatin1StringView("//"))) {
+		return QuakeMapDeclaredGame::None;
+	}
+	// TrenchBroom opens every map with "// Game: <name>", the name being its
+	// game configuration's: "Quake 2" for the stock Quake II configuration.
+	const QStringView comment = line.sliced(2).trimmed();
+	if (!comment.startsWith(QLatin1StringView("Game:"), Qt::CaseInsensitive)) {
+		return QuakeMapDeclaredGame::None;
+	}
+	const QStringView game = comment.sliced(5).trimmed();
+	for (const QLatin1StringView name : {QLatin1StringView("Quake 2"), QLatin1StringView("Quake II"), QLatin1StringView("Quake2")}) {
+		if (game.startsWith(name, Qt::CaseInsensitive) && (game.size() == name.size() || game.at(name.size()).isSpace())) {
+			return QuakeMapDeclaredGame::Quake2;
+		}
+	}
+	return QuakeMapDeclaredGame::Other;
+}
+
+QuakeMapDeclaredGame quakeMapFileDeclaredGame(const QString& path)
+{
+	QFile file(path);
+	if (!file.open(QIODevice::ReadOnly)) {
+		return QuakeMapDeclaredGame::None;
+	}
+	// A header line is short; a first line longer than this is not one. A
+	// UTF-8 byte order mark ahead of it is not part of the comment.
+	QByteArray head = file.read(512);
+	if (head.startsWith("\xEF\xBB\xBF")) {
+		head.remove(0, 3);
+	}
+	return quakeMapDeclaredGame(QString::fromLatin1(head));
+}
+
 LevelMapDoomDefaultTextures levelMapDoomDefaultTextures(LevelMapDoomFormat format)
 {
 	// Lump names, checked against the games' own lists: STARTAN3, FLOOR4_8 and

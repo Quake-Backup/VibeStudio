@@ -18,6 +18,7 @@
 #include "core/level_patch.h"
 #include "core/level_brush.h"
 #include "core/level_document.h"
+#include "core/entity_builtin_catalogue.h"
 #include "core/level_texture_mapping.h"
 #include "core/level_surface.h"
 #include "core/level_face_flags.h"
@@ -16857,8 +16858,9 @@ CompilerCommandRequest compilerRequestForLevelMap(const LevelMapDocument& docume
 		? (document.format == LevelMapFormat::DoomWad ? QStringLiteral("zdbsp-nodes") : (document.format == LevelMapFormat::Quake3Map ? QStringLiteral("slopmap3-bsp") : QStringLiteral("slopmap2-bsp")))
 		: profileId.trimmed();
 	request.inputPath = document.outputPath.trimmed().isEmpty() ? document.sourcePath : document.outputPath;
-	if (request.profileId == QStringLiteral("slopmap2-bsp") && document.originalText.section(QLatin1Char('\n'), 0, 0).trimmed() == QString::fromLatin1(kQuake2MapTargetHeader).trimmed()) {
-		request.extraArguments << QStringLiteral("-q2bsp");
+	// Quake and Quake II maps share the profile; the map says which BSP to write.
+	if (levelMapTargetsQuake2(document)) {
+		addQuake2BspTarget(&request);
 	}
 	request.outputPath = outputPath;
 	request.workingDirectory = QFileInfo(request.inputPath).absolutePath();

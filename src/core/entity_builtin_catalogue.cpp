@@ -2024,6 +2024,31 @@ BuiltinEntityGame builtinEntityGameForMap(const LevelMapDocument& document)
 	return mostTexturesUseFolders(document) ? BuiltinEntityGame::Quake2 : BuiltinEntityGame::Quake;
 }
 
+bool levelMapTargetsQuake2(const LevelMapDocument& document)
+{
+	if (document.format != LevelMapFormat::QuakeMap) {
+		return false;
+	}
+	switch (quakeMapDeclaredGame(document.originalText)) {
+	case QuakeMapDeclaredGame::Quake2:
+		return true;
+	case QuakeMapDeclaredGame::Other:
+		return false;
+	case QuakeMapDeclaredGame::None:
+		break;
+	}
+	if (usesQuakeOnlyClass(document) || worldspawnNamesWad(document) || worldspawnHasQuakeKey(document)) {
+		return false;
+	}
+	if (usesQuake2OnlyClass(document)) {
+		return true;
+	}
+	const bool faceFields = std::any_of(document.brushes.cbegin(), document.brushes.cend(), [](const LevelMapBrush& brush) {
+		return std::any_of(brush.faces.cbegin(), brush.faces.cend(), [](const LevelMapBrushFace& face) { return face.flagsWritten; });
+	});
+	return faceFields && mostTexturesUseFolders(document);
+}
+
 EntityDefinitionCatalogue builtinEntityDefinitions(BuiltinEntityGame game)
 {
 	return buildCatalogue(game);

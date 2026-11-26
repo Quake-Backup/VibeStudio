@@ -1,4 +1,5 @@
 #include "core/level_build_workspace.h"
+#include "core/entity_builtin_catalogue.h"
 #include "core/legacy_names.h"
 #include "core/level_build_artifacts.h"
 #include "core/level_document.h"
@@ -152,9 +153,8 @@ QString levelBuildTargetForDocument(const LevelMapDocument& document) {
 	if (document.format != LevelMapFormat::QuakeMap) {
 		return {};
 	}
-	return document.originalText.section('\n', 0, 0).trimmed() == QString::fromLatin1(kQuake2MapTargetHeader).trimmed()
-			   ? QStringLiteral("quake2")
-			   : QStringLiteral("quake");
+	// One reading of the map for every compile path: see levelMapTargetsQuake2.
+	return levelMapTargetsQuake2(document) ? QStringLiteral("quake2") : QStringLiteral("quake");
 }
 
 QString LevelBuildWorkspace::inputPath() const { return QDir(directory).filePath(mapRelativePath(*this)); }

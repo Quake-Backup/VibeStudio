@@ -4448,8 +4448,16 @@ holds: `STARTAN3`, `FLOOR4_8` and `CEIL3_5`, or `FOREST01`, `F_009` and `F_082`
 for Hexen (`levelMapDoomDefaultTextures`). Heretic and Strife share Doom's map
 format, so give those rooms their own names.
 New Quake II documents carry a harmless target comment so Levels Compile and
-CLI `map compile-plan` retain `-q2bsp` after reopening or recovery. Existing
-unmarked maps keep their existing compiler/profile behavior.
+CLI `map compile-plan` retain `-q2bsp` after reopening or recovery. One
+function, `levelMapTargetsQuake2`, decides for every compile path: that
+comment or TrenchBroom's `// Game: Quake 2` first line is Quake II, and
+TrenchBroom naming another game is not; an unmarked map is Quake II only when
+it shows nothing only Quake has (a `wad` or `worldtype` key, a Quake-only
+class) and either a class only Quake II has or Quake II face fields with
+folder texture names. The Quake build pipelines add `-q2bsp` from the map
+file's first line, or from `BuildPipelineRequest::mapTarget` when the caller
+passes the open document's target; the shell and `build plan` do not pass it
+yet.
 
 **Save** (`Ctrl+S` while Levels has focus) chooses a path for an untitled map and
 then saves that document in place. **Save As** chooses another destination and

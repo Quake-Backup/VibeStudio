@@ -190,6 +190,14 @@ bool compilerProfileForId(const QString& id, CompilerProfileDescriptor* out = nu
 QVector<CompilerArgumentPreset> compilerArgumentPresetsForProfile(const QString& profileId);
 bool compilerArgumentPresetForId(const QString& profileId, const QString& presetId, CompilerArgumentPreset* out = nullptr);
 
+// Tells a SlopMap2 BSP command to write a Quake II BSP: qbsp writes Quake's
+// unless a target switch says otherwise, and Quake and Quake II maps share one
+// compiler profile. Puts "-q2bsp" ahead of the request's extra arguments and
+// returns true. Nothing changes, and false comes back, for any other profile
+// or when the arguments already choose a BSP target (-q2bsp, -qbism, -q2rtx,
+// -hlbsp, -hexen2, -bsp2 or -2psb). Call it for a map levelMapTargetsQuake2()
+// or quakeMapDeclaredGame() says is Quake II, and for no other.
+bool addQuake2BspTarget(CompilerCommandRequest* request);
 CompilerCommandPlan buildCompilerCommandPlan(const CompilerCommandRequest& request);
 QString compilerCommandLineText(const QString& program, const QStringList& arguments);
 QString compilerCommandPlanText(const CompilerCommandPlan& plan);
