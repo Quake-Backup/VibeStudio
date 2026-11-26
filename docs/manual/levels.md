@@ -2457,17 +2457,34 @@ its `rotation`. SlopStudio shows them where the game draws them and converts the
 
 ### Lights
 
-Select an idTech4 light to see what it lights in the 2D views: a dashed box of its `light_radius`, with a cross where its
-shadows are cast from (`light_center`), or the dashed pyramid of a projected light from its `light_target`,
-`light_right` and `light_up` keys, clipped by `light_start` and `light_end`. The camera does not draw light volumes yet.
+Select an idTech4 light to see what it lights in the 2D views and the camera: a dashed box of its `light_radius`, with
+a cross in the 2D views where its shadows are cast from (`light_center`), or the dashed pyramid of a projected light from
+its `light_target`, `light_right` and `light_up` keys, clipped by `light_start` and `light_end`. A selected entity with a
+`curve_` key, such as a `func_splinemover`, shows the path it follows, with a square at each control point in the 2D
+views.
+
+To change a light, select it and choose **Edit Light…** (command palette, or the entity commands of the **Edit** menu):
+
+| Setting | What it writes |
+| --- | --- |
+| **Kind** | **Point light** (`light_radius`, `light_center`) or **Projected light** (`light_target`, `light_right`, `light_up`, and with **Start** and **End** ticked, `light_start` and `light_end`); switching takes the other kind's keys off |
+| **Radius**, **Shadow centre** | Half the size of the lit box on each axis, and where shadows are cast from, relative to the light |
+| **Parallel rays** | `parallel`, light from one direction, as from the sun |
+| **Colour** | `_color`, red, green and blue from 0 to 1; **Choose…** picks one |
+| **Material** | `texture`, the light material that shapes the light |
+| **Casts shadows**, **Lights specular highlights**, **Lights diffuse surfaces** | `noshadows`, `nospecular` and `nodiffuse` when cleared |
+
+**OK** writes only the keys that change, as one step you can undo.
 
 ### What idTech4 maps cannot do yet
 
-- **Prefabs** and TrenchBroom layer and group storage are not offered for idTech4 maps; layers and groups are kept in
-  SlopStudio's own note.
+- TrenchBroom layer and group storage is not offered for idTech4 maps; layers and groups are kept in SlopStudio's own
+  note. Prefabs work: a prefab made from an idTech4 map is an idTech4 map itself, and placing one gives its entities free
+  names.
 - Faces written with three points (an older form some converted maps use) are read in world coordinates, as id's loader
   reads them.
-- The camera has no Doom 3 lighting mode, and curves (`curve_` keys) are not drawn.
+- The camera has no Doom 3 lighting mode. Curves are shown but not edited by handles; change their keys in the
+  **Inspector**. Light radii and projections are edited in **Edit Light…** or as keys, not by dragging.
 
 ## Undo, redo and recover
 

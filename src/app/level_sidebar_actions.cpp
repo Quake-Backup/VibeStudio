@@ -8,6 +8,7 @@
 #include "app/model_viewport.h"
 #include "app/studio_actions.h"
 #include "app/studio_icons.h"
+#include "app/studio_progress.h"
 #include "app/tile_grid.h"
 #include "app/studio_layout.h"
 #include "app/studio_sidebar.h"
@@ -23,7 +24,10 @@
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QCoreApplication>
 #include <QFileInfo>
+#include <QPointer>
+#include <QThreadPool>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QJsonDocument>
@@ -1028,27 +1032,49 @@ QStringList ApplicationShell::levelPackageTextureNames()
 	if (key == m_levelPackageTextureKey) {
 		return m_levelPackageTextureNames;
 	}
+	if (idTech4 && archive.isOpen()) {
+		// Doom 3 material names as maps write them, from the package's and the
+		// game's base packages' material decls, then images no decl defines
+		// (companion maps left out). The decls are read on a worker, with the
+		// Activity ring turning, and the list fills in when they are; a newer
+		// package or base set supersedes the read. Bounded: the read stops at
+		// its budget, and the result is kept until the package changes.
+		if (key == m_levelPackageTextureLoadingKey) {
+			return {};
+		}
+		m_levelPackageTextureLoadingKey = key;
+		const std::shared_ptr<const PackageArchiveReader> reader = levelMaterialReader(std::make_shared<PackageArchive>(archive));
+		const int token = studioWorkTracker().begin(tr("Reading Doom 3 materials"));
+		QPointer<ApplicationShell> self(this);
+		QThreadPool::globalInstance()->start([self, reader, key, token]() {
+			IdTech4DeclScanOptions options;
+			options.maximumTotalBytes = 32LL * 1024 * 1024;
+			const QVector<IdTech4PackageMaterial> materials = idTech4PackageMaterials(*reader, options);
+			QMetaObject::invokeMethod(QCoreApplication::instance(), [self, key, token, materials]() {
+				studioWorkTracker().end(token);
+				if (!self || self->m_levelPackageTextureLoadingKey != key) {
+					return;
+				}
+				self->m_levelPackageTextureLoadingKey.clear();
+				self->m_levelPackageTextureKey = key;
+				self->m_levelPackageTextureNames.clear();
+				self->m_levelPackageTextureImages.clear();
+				for (const IdTech4PackageMaterial& material : materials) {
+					self->m_levelPackageTextureNames << material.name;
+					if (!material.base && !material.image.isEmpty()) {
+						self->m_levelPackageTextureImages.insert(material.name.toCaseFolded(), material.image);
+					}
+				}
+				self->refreshLevelMapTextures();
+			}, Qt::QueuedConnection);
+		});
+		return {};
+	}
+	m_levelPackageTextureLoadingKey.clear();
 	m_levelPackageTextureKey = key;
 	m_levelPackageTextureNames.clear();
 	m_levelPackageTextureImages.clear();
 	if (!archive.isOpen()) {
-		return m_levelPackageTextureNames;
-	}
-	if (idTech4) {
-		// Doom 3 material names as maps write them, from the package's and the
-		// game's base packages' material decls, then images no decl defines
-		// (companion maps left out). Bounded: the decl read stops at its
-		// budget, and the result is kept until the package or its base
-		// packages change.
-		const std::shared_ptr<const PackageArchiveReader> reader = levelMaterialReader(std::make_shared<PackageArchive>(archive));
-		IdTech4DeclScanOptions options;
-		options.maximumTotalBytes = 32LL * 1024 * 1024;
-		for (const IdTech4PackageMaterial& material : idTech4PackageMaterials(*reader, options)) {
-			m_levelPackageTextureNames << material.name;
-			if (!material.base && !material.image.isEmpty()) {
-				m_levelPackageTextureImages.insert(material.name.toCaseFolded(), material.image);
-			}
-		}
 		return m_levelPackageTextureNames;
 	}
 	m_levelPackageTextureNames = levelSmartTagPackageMaterials(archive);

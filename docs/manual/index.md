@@ -1,8 +1,8 @@
 # Welcome to SlopStudio
 
 SlopStudio is a free, open-source (GPLv3) studio for making content for idTech1
-(Doom family), idTech2 (Quake and Quake II) and idTech3 (Quake III family)
-games. It brings level editing, models, textures, audio, packages, code and
+(Doom family), idTech2 (Quake and Quake II), idTech3 (Quake III family) and
+idTech4 (Doom 3 family, early support) games. It brings level editing, models, textures, audio, packages, code and
 shaders, compiling and game launching together in one window on Windows, macOS
 and Linux, with an optional AI assistant and a command line that uses the same
 services as the studio.

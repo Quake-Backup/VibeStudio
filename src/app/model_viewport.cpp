@@ -2352,6 +2352,7 @@ void ModelViewport::paintEvent(QPaintEvent*)
 		paintEditOverlays(painter);
 		// Beneath the resize box, whose handles are controls.
 		paintLinkedGroups(painter, palette);
+		paintGuideLines(painter, palette);
 		paintSelectionResize(painter);
 		paintComponents(painter);
 		paintObjectGizmo(painter);

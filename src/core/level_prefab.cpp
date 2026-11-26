@@ -1,3 +1,4 @@
+#include "core/level_idtech4.h"
 #include "core/level_prefab.h"
 #include "core/level_document.h"
 #include "core/level_patch.h"
@@ -54,6 +55,21 @@ bool world(const LevelMapEntity &entity)
 	return property(entity, QStringLiteral("classname")).compare(QStringLiteral("worldspawn"), Qt::CaseInsensitive) == 0;
 }
 bool targetKey(const QString &key) { return levelMapTargetPropertyKeys().contains(key.toLower()); }
+// The key that names an entity, and the keys that point at a name: Quake's
+// targetname and target keys, or idTech4's name and target<N>/bind keys
+// (core/level_idtech4.h).
+bool nameKey(const LevelMapDocument &map, const QString &key)
+{
+	return key.compare(levelMapIsIdTech4(map) ? QLatin1String(kLevelMapIdTech4NameKey) : QLatin1String("targetname"), Qt::CaseInsensitive) == 0;
+}
+bool linkKey(const LevelMapDocument &map, const QString &key)
+{
+	return levelMapIsIdTech4(map) ? !levelMapIdTech4LinkKind(key).isEmpty() : targetKey(key);
+}
+QString entityName(const LevelMapDocument &map, const LevelMapEntity &entity)
+{
+	return levelMapIsIdTech4(map) ? levelMapIdTech4EntityName(entity) : property(entity, QStringLiteral("targetname"));
+}
 QVector<LevelMapSelectionRef> contentSelection(const LevelMapDocument &map)
 {
 	QVector<LevelMapSelectionRef> selection;
@@ -157,17 +173,17 @@ void reportLinks(const LevelMapDocument &map, LevelPrefabReport *report)
 {
 	QSet<QString> names, external;
 	for (const auto &entity : map.entities) {
-		const auto name = property(entity, QStringLiteral("targetname"));
+		const auto name = entityName(map, entity);
 		if (!name.isEmpty()) {
 			names.insert(name);
 		}
 	}
 	for (const auto &entity : map.entities) {
 		for (const auto &p : entity.properties) {
-			if (targetKey(p.key) && !p.value.isEmpty() && !names.contains(p.value)) {
+			if (linkKey(map, p.key) && !p.value.isEmpty() && !names.contains(p.value)) {
 				external.insert(p.value);
 			}
-			if (p.key.contains(QStringLiteral("target"), Qt::CaseInsensitive) && !targetKey(p.key) &&
+			if (p.key.contains(QStringLiteral("target"), Qt::CaseInsensitive) && !linkKey(map, p.key) &&
 				p.key.compare(QStringLiteral("targetname"), Qt::CaseInsensitive) != 0) {
 				report->warnings << QCoreApplication::translate("LevelPrefab",
 																"Custom target property %1 on entity %2 is preserved without remapping.")
@@ -198,9 +214,10 @@ bool inspectLevelPrefab(const LevelPrefab &prefab, LevelMapDocument *definition,
 							   "the map bounds."));
 	}
 	if (prefab.engineFamily.compare(QStringLiteral("idTech2"), Qt::CaseInsensitive) != 0 &&
-		prefab.engineFamily.compare(QStringLiteral("idTech3"), Qt::CaseInsensitive) != 0) {
+		prefab.engineFamily.compare(QStringLiteral("idTech3"), Qt::CaseInsensitive) != 0 &&
+		prefab.engineFamily.compare(QLatin1String(kLevelMapIdTech4Family), Qt::CaseInsensitive) != 0) {
 		return fail(
-			error, QCoreApplication::translate("LevelPrefab", "Prefabs currently support Quake-family idTech2 and idTech3 map documents."));
+			error, QCoreApplication::translate("LevelPrefab", "Prefabs support Quake-family idTech2 and idTech3 maps and idTech4 maps."));
 	}
 	if (!boundedText(prefab.mapText, error, cancelled)) {
 		return false;
@@ -365,8 +382,11 @@ bool createLevelPrefab(const LevelMapDocument &source, const LevelPrefabCreateRe
 	LevelMapDocument definition;
 	LevelMapCreateRequest create;
 	create.starterRoom = false;
-	create.game = source.engineFamily.compare(QStringLiteral("idTech3"), Qt::CaseInsensitive) == 0 ? QStringLiteral("quake3")
-																								   : QStringLiteral("quake2");
+	// An idTech4 prefab is an idTech4 map, written with the header and entity
+	// frames the game reads (core/level_idtech4.h).
+	create.game = levelMapIsIdTech4(source) ? (levelMapIdTech4Version(source) >= kLevelMapQuake4MapVersion ? QStringLiteral("quake4") : QStringLiteral("doom3"))
+		: source.engineFamily.compare(QStringLiteral("idTech3"), Qt::CaseInsensitive) == 0 ? QStringLiteral("quake3")
+																						   : QStringLiteral("quake2");
 	if (!createLevelMap(create, &definition, error) || !pasteLevelMapText(&definition, text, error)) {
 		return false;
 	}
@@ -573,13 +593,13 @@ bool insertLevelPrefab(LevelMapDocument *destination, const LevelPrefab &prefab,
 	QSet<QString> reserved, names;
 	for (const auto &entity : destination->entities) {
 		for (const auto &p : entity.properties) {
-			if (p.key.compare(QStringLiteral("targetname"), Qt::CaseInsensitive) == 0 || targetKey(p.key)) {
+			if (nameKey(*destination, p.key) || linkKey(*destination, p.key)) {
 				reserved.insert(p.value);
 			}
 		}
 	}
 	for (const auto &entity : definition.entities) {
-		const auto name = property(entity, QStringLiteral("targetname"));
+		const auto name = entityName(definition, entity);
 		if (!name.isEmpty()) {
 			names.insert(name);
 		}
@@ -655,8 +675,10 @@ bool insertLevelPrefab(LevelMapDocument *destination, const LevelPrefab &prefab,
 	const auto entities = definition.entities;
 	for (const auto &entity : entities) {
 		for (const auto &p : entity.properties) {
-			if ((p.key.compare(QStringLiteral("targetname"), Qt::CaseInsensitive) == 0 || targetKey(p.key)) &&
-				summary.renamedTargets.contains(p.value)) {
+			// An idTech4 brush entity's model is its own name, so it follows too.
+			const bool ownModel = levelMapIsIdTech4(definition) && p.key.compare(QStringLiteral("model"), Qt::CaseInsensitive) == 0
+				&& p.value == entityName(definition, entity);
+			if ((nameKey(definition, p.key) || linkKey(definition, p.key) || ownModel) && summary.renamedTargets.contains(p.value)) {
 				if (!setLevelMapEntityProperty(&definition, entity.id, p.key, summary.renamedTargets.value(p.value), error)) {
 					return false;
 				}

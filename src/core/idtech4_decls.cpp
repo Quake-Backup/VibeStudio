@@ -1,4 +1,5 @@
 #include "core/idtech4_decls.h"
+#include "core/idtech4_decl.h"
 
 #include "core/material_lookup.h"
 #include "core/material_script.h"
@@ -47,10 +48,8 @@ const QHash<QString, QString>& declTypeSpellings()
 	return types;
 }
 
-// A small tokenizer for decl files, after idLexer with the decl manager's
-// flags: whitespace separates words, `{` and `}` stand alone, quoted strings
-// are one token without escapes, and // and /* */ are comments. Path names
-// keep their slashes, dots and colons.
+// Decl tokens come from the shared idLexer reading (core/idtech4_decl.h);
+// this cursor walks them the way the index reads a file.
 struct Token {
 	QString text;
 	qsizetype start = 0;
@@ -63,55 +62,20 @@ struct Token {
 
 class Scanner {
 public:
-	explicit Scanner(const QString& text, qsizetype from = 0, qsizetype to = -1)
-		: m_text(text), m_position(from), m_end(to < 0 ? text.size() : std::min(to, text.size()))
+	explicit Scanner(const QString& text)
+		: m_tokens(tokenizeIdTech4Decls(text).tokens), m_textSize(text.size())
 	{
-		for (qsizetype index = 0; index < from && index < text.size(); ++index) {
-			m_line += text.at(index) == QLatin1Char('\n') ? 1 : 0;
-		}
 	}
 
 	std::optional<Token> next()
 	{
-		skipSpace();
-		if (m_position >= m_end) {
+		if (m_index >= m_tokens.size()) {
+			m_position = m_textSize;
 			return std::nullopt;
 		}
-		Token token;
-		token.start = m_position;
-		token.line = m_line;
-		const QChar c = m_text.at(m_position);
-		if (c == QLatin1Char('{') || c == QLatin1Char('}')) {
-			token.text = c;
-			token.end = ++m_position;
-			return token;
-		}
-		if (c == QLatin1Char('"') || c == QLatin1Char('\'')) {
-			const QChar quote = c;
-			++m_position;
-			const qsizetype begin = m_position;
-			while (m_position < m_end && m_text.at(m_position) != quote) {
-				m_line += m_text.at(m_position) == QLatin1Char('\n') ? 1 : 0;
-				++m_position;
-			}
-			token.text = m_text.mid(begin, m_position - begin);
-			token.quoted = true;
-			if (m_position < m_end) {
-				++m_position;
-			}
-			token.end = m_position;
-			return token;
-		}
-		while (m_position < m_end) {
-			const QChar w = m_text.at(m_position);
-			if (w.unicode() <= ' ' || w == QLatin1Char('{') || w == QLatin1Char('}') || w == QLatin1Char('"') || startsComment(m_position)) {
-				break;
-			}
-			++m_position;
-		}
-		token.text = m_text.mid(token.start, m_position - token.start);
-		token.end = m_position;
-		return token;
+		const IdTech4DeclToken& token = m_tokens.at(m_index++);
+		m_position = token.end;
+		return Token {token.text, token.offset, token.end, token.line, token.quoted};
 	}
 
 	// Past the section whose opening brace was just read; false when the file
@@ -132,46 +96,12 @@ public:
 	[[nodiscard]] qsizetype position() const { return m_position; }
 
 private:
-	bool startsComment(qsizetype at) const
-	{
-		return m_text.at(at) == QLatin1Char('/') && at + 1 < m_end
-			&& (m_text.at(at + 1) == QLatin1Char('/') || m_text.at(at + 1) == QLatin1Char('*'));
-	}
-
-	void skipSpace()
-	{
-		while (m_position < m_end) {
-			const QChar c = m_text.at(m_position);
-			if (c == QLatin1Char('\n')) {
-				++m_line;
-				++m_position;
-			} else if (c.unicode() <= ' ') {
-				++m_position;
-			} else if (startsComment(m_position)) {
-				if (m_text.at(m_position + 1) == QLatin1Char('/')) {
-					while (m_position < m_end && m_text.at(m_position) != QLatin1Char('\n')) {
-						++m_position;
-					}
-				} else {
-					m_position += 2;
-					while (m_position < m_end
-						&& !(m_text.at(m_position) == QLatin1Char('*') && m_position + 1 < m_end && m_text.at(m_position + 1) == QLatin1Char('/'))) {
-						m_line += m_text.at(m_position) == QLatin1Char('\n') ? 1 : 0;
-						++m_position;
-					}
-					m_position = std::min(m_end, m_position + 2);
-				}
-			} else {
-				break;
-			}
-		}
-	}
-
-	const QString& m_text;
+	QVector<IdTech4DeclToken> m_tokens;
+	qsizetype m_index = 0;
+	qsizetype m_textSize = 0;
 	qsizetype m_position = 0;
-	qsizetype m_end = 0;
-	int m_line = 1;
 };
+
 
 QString winnerKey(const QString& type, const QString& key)
 {

@@ -206,4 +206,42 @@ LevelMapIdTech4Curve levelMapIdTech4EntityCurve(const LevelMapEntity& entity);
 bool levelMapIdTech4EntityIsLight(const LevelMapEntity& entity);
 LevelMapIdTech4LightVolume levelMapIdTech4LightVolume(const LevelMapEntity& entity);
 
+// A light's settings as the Light editor edits them, read from and written to
+// the keys above: `light_radius`, `light_center`; `light_target`,
+// `light_right`, `light_up`, `light_start`, `light_end`; `_color`; `texture`
+// (the light's material); `noshadows`, `nospecular`, `nodiffuse` and
+// `parallel` (rays from one direction, as for a sun), each "1" when set.
+struct LevelMapIdTech4LightSettings {
+	bool projected = false;
+	LevelMapVec3 radius {300.0, 300.0, 300.0, true};
+	LevelMapVec3 center {0.0, 0.0, 0.0, true};
+	LevelMapVec3 target {0.0, 0.0, -256.0, true};
+	LevelMapVec3 right {128.0, 0.0, 0.0, true};
+	LevelMapVec3 up {0.0, 128.0, 0.0, true};
+	bool hasStart = false;
+	LevelMapVec3 start {0.0, 0.0, 0.0, true};
+	bool hasEnd = false;
+	LevelMapVec3 end {0.0, 0.0, -256.0, true};
+	// Three numbers from 0 to 1 as `_color` holds them; empty for none (white).
+	QString colour;
+	QString material;
+	bool noShadows = false;
+	bool noSpecular = false;
+	bool noDiffuse = false;
+	bool parallel = false;
+};
+
+LevelMapIdTech4LightSettings levelMapIdTech4LightSettings(const LevelMapEntity& entity);
+
+// The keys that give `entity` these settings: pairs to set (only those whose
+// value changes, numbers compared as numbers) and keys to take off (the other
+// kind's keys, and switches turned off).
+void levelMapIdTech4LightKeyChanges(const LevelMapEntity& entity, const LevelMapIdTech4LightSettings& settings, QVector<LevelMapProperty>* set,
+	QStringList* remove);
+
+// Gives entity `entityId` these settings as one undo step (core/level_map.cpp).
+// False with `error` when the entity is missing or a key cannot be written;
+// true and no step when nothing changes.
+bool applyLevelMapIdTech4Light(LevelMapDocument* document, int entityId, const LevelMapIdTech4LightSettings& settings, QString* error = nullptr);
+
 } // namespace slopstudio

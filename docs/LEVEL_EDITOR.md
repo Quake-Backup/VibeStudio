@@ -2010,8 +2010,11 @@ The document holds world coordinates throughout:
   `Version` header.
 
 TrenchBroom scene storage is not offered for idTech4 maps (its writer works on
-world coordinates and TrenchBroom has no idTech4 form), and prefabs refuse
-them, as before.
+world coordinates and TrenchBroom has no idTech4 form). Prefabs take idTech4
+maps: the prefab's definition is made as a Doom 3 or Quake 4 map, so its text
+is the file form, and placement goes through the clipboard's world
+coordinates; its name prefixing reads `name`, `target<N>` and `bind`, with a
+brush entity's own `model` following its renamed name (`core/level_prefab.cpp`).
 
 ### Authoring
 
@@ -2050,6 +2053,14 @@ kinds along their control polygon. The inspector suggests entity names for
 link keys and offers **Find Entity Named** and, for `gui` keys, **Open GUI in
 Code** when the file is under the map's game folder or the project.
 
+The camera draws the same light volumes and splines through
+`ModelViewport::setGuideLines` (`app/model_viewport_guides.cpp`), clipped to
+the near plane like the linked group boxes. **Edit Light…** (`map.editLight`,
+`app/level_light_dialog.*`) edits `LevelMapIdTech4LightSettings`:
+`levelMapIdTech4LightKeyChanges` writes only the keys that change and takes off
+the other kind's, and `applyLevelMapIdTech4Light` applies them as one undo
+step.
+
 ### Tests
 
 `level-idtech4-smoke` covers recognition, hints, byte-exact save-back, frames
@@ -2059,9 +2070,9 @@ Connect, rotation keys, light volumes, curves and the material-name rule.
 
 ### Still open
 
-The camera draws no light volumes and has no Doom 3 lighting mode; curves are
-shown, not edited; light radii and projections are edited as keys, without
-handles; visportal and area checks are not made.
+The camera has no Doom 3 lighting mode; curves are shown, not edited by
+handles; light radii and projections are edited in the Light editor or as
+keys, without handles; visportal and area checks are not made.
 
 ## Doom Camera Editing
 

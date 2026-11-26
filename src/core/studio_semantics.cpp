@@ -1757,6 +1757,8 @@ QVector<CommandPaletteEntry> commandPaletteEntries()
 			QT_TRANSLATE_NOOP("SlopStudioSemantics", "Clear selected linked entities' protection and restore available unprotected values.")},
 		{"map-extract-linked-groups", "map.extract-linked-groups", QT_TRANSLATE_NOOP("SlopStudioSemantics", "Extract Linked Groups"),
 			QT_TRANSLATE_NOOP("SlopStudioSemantics", "Move selected contents of the open linked group and their counterparts into a new set of linked groups.")},
+		{"map-edit-light", "map.edit-light", QT_TRANSLATE_NOOP("SlopStudioSemantics", "Edit Light"),
+			QT_TRANSLATE_NOOP("SlopStudioSemantics", "Edit the selected idTech4 light's radius or projection, colour, material and switches.")},
 		{"map-open-map-script", "map.open-map-script", QT_TRANSLATE_NOOP("SlopStudioSemantics", "Open Map Script"),
 			QT_TRANSLATE_NOOP("SlopStudioSemantics", "Open the idTech4 map's script in Code, or create it beside the map.")},
 		{"map-tie-to-entity", "map.tie-to-entity", QT_TRANSLATE_NOOP("SlopStudioSemantics", "Make Brush Entity"),

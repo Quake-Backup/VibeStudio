@@ -4,6 +4,8 @@
 // file only puts it in front of the user.
 
 #include "app/application_shell.h"
+#include "app/level_light_dialog.h"
+#include "app/model_viewport.h"
 
 #include "core/level_idtech4.h"
 #include "core/level_map_script.h"
@@ -16,6 +18,7 @@
 #include <QListWidgetItem>
 #include <QMessageBox>
 #include <QSaveFile>
+#include <QSet>
 #include <QStatusBar>
 
 namespace slopstudio {
@@ -49,6 +52,97 @@ bool writeScriptFile(const QString& path, const QString& text, QString* error)
 }
 
 } // namespace
+
+int ApplicationShell::selectedLevelIdTech4Light() const
+{
+	if (!levelMapIsIdTech4(m_levelMapDocument) || m_levelMapDocument.selectionKind != LevelMapSelectionKind::Entity) {
+		return -1;
+	}
+	for (const LevelMapEntity& entity : m_levelMapDocument.entities) {
+		if (entity.id == m_levelMapDocument.selectedObjectId) {
+			return levelMapIdTech4EntityIsLight(entity) ? entity.id : -1;
+		}
+	}
+	return -1;
+}
+
+void ApplicationShell::editLevelMapLightFromUi()
+{
+	const int lightId = selectedLevelIdTech4Light();
+	const LevelMapEntity* light = nullptr;
+	for (const LevelMapEntity& entity : m_levelMapDocument.entities) {
+		if (entity.id == lightId) {
+			light = &entity;
+		}
+	}
+	if (!light) {
+		statusBar()->showMessage(tr("Select one idTech4 light to edit it."), 6000);
+		return;
+	}
+	const QString name = levelMapIdTech4EntityName(*light).isEmpty() ? QStringLiteral("entity:%1").arg(lightId) : levelMapIdTech4EntityName(*light);
+	LevelLightDialog dialog(levelMapIdTech4LightSettings(*light), name, this);
+	if (dialog.exec() != QDialog::Accepted) {
+		return;
+	}
+	QString error;
+	const quint64 before = m_levelMapDocument.revision;
+	if (!applyLevelMapIdTech4Light(&m_levelMapDocument, lightId, dialog.settings(), &error)) {
+		statusBar()->showMessage(tr("The light could not be changed: %1").arg(error), 8000);
+		return;
+	}
+	if (m_levelMapDocument.revision == before) {
+		statusBar()->showMessage(tr("The light already has those settings."), 4000);
+		return;
+	}
+	recordActivity(tr("Level map light edited"), name, QStringLiteral("level-map"), OperationState::Completed, tr("Unsaved map edit"));
+	refreshLevelMapWorkbench();
+	statusBar()->showMessage(tr("Light %1 edited; Undo puts it back.").arg(name), 6000);
+}
+
+void ApplicationShell::refreshLevelCameraGuides()
+{
+	if (!m_levelMap3D) {
+		return;
+	}
+	QVector<ModelViewport::GuideLines> guides;
+	if (levelMapIsIdTech4(m_levelMapDocument)) {
+		QSet<int> selected;
+		for (const LevelMapSelectionRef& ref : m_levelMapDocument.selection) {
+			if (ref.kind == LevelMapSelectionKind::Entity) {
+				selected.insert(ref.objectId);
+			}
+		}
+		const auto vec = [](const LevelMapVec3& point) {
+			return ModelVec3 {static_cast<float>(point.x), static_cast<float>(point.y), static_cast<float>(point.z)};
+		};
+		for (const LevelMapEntity& entity : m_levelMapDocument.entities) {
+			if (!selected.contains(entity.id)) {
+				continue;
+			}
+			// As the 2D views draw them: a light's volume dashed, a spline solid.
+			if (levelMapIdTech4EntityIsLight(entity)) {
+				const LevelMapIdTech4LightVolume volume = levelMapIdTech4LightVolume(entity);
+				if (volume.valid) {
+					ModelViewport::GuideLines lines;
+					lines.dashed = true;
+					for (const auto& edge : volume.edges) {
+						lines.segments.push_back({vec(edge[0]), vec(edge[1])});
+					}
+					guides.push_back(lines);
+				}
+			}
+			const LevelMapIdTech4Curve curve = levelMapIdTech4EntityCurve(entity);
+			if (curve.valid && curve.samples.size() >= 2) {
+				ModelViewport::GuideLines lines;
+				for (qsizetype index = 1; index < curve.samples.size(); ++index) {
+					lines.segments.push_back({vec(curve.samples.at(index - 1)), vec(curve.samples.at(index))});
+				}
+				guides.push_back(lines);
+			}
+		}
+	}
+	m_levelMap3D->setGuideLines(guides);
+}
 
 const LevelMapScriptReport* ApplicationShell::levelMapScriptReportNow()
 {

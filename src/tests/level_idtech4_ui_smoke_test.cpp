@@ -2,10 +2,15 @@
 // SCRIPT section and Open Map Script. Offscreen only; no native input.
 
 #include "app/application_shell.h"
+#include "app/level_light_dialog.h"
 #include "core/level_idtech4.h"
 #include "core/studio_settings.h"
 
 #include <QAction>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDoubleSpinBox>
+#include <QGroupBox>
 #include <QApplication>
 #include <QDir>
 #include <QElapsedTimer>
@@ -126,6 +131,28 @@ int main(int argc, char** argv)
 		auto* editor = shell.findChild<QPlainTextEdit*>(QStringLiteral("codeEditor"));
 		expect(editor && until([&] { return editor->toPlainText().contains(QStringLiteral("namespace map_test")); }),
 			"Open Map Script shows the script on the Code page", editor ? editor->toPlainText().left(80) : QString());
+	}
+
+	// The Light editor maps its controls to the light's settings.
+	{
+		LevelMapIdTech4LightSettings settings;
+		settings.radius = {100.0, 200.0, 300.0, true};
+		settings.noShadows = true;
+		LevelLightDialog dialog(settings, QStringLiteral("light_1"));
+		auto* kind = dialog.findChild<QComboBox*>(QStringLiteral("lightKind"));
+		auto* radiusY = dialog.findChild<QDoubleSpinBox*>(QStringLiteral("lightRadiusY"));
+		auto* shadows = dialog.findChild<QCheckBox*>(QStringLiteral("lightShadows"));
+		auto* projectedGroup = dialog.findChild<QGroupBox*>(QStringLiteral("lightProjectedGroup"));
+		if (expect(kind && radiusY && shadows && projectedGroup, "the Light editor has its controls")) {
+			expect(radiusY->value() == 200.0 && !shadows->isChecked(), "the Light editor shows the light's radius and switches");
+			expect(!kind->accessibleName().isEmpty() && !radiusY->accessibleName().isEmpty(), "Light editor controls have accessible names");
+			radiusY->setValue(256.0);
+			shadows->setChecked(true);
+			kind->setCurrentIndex(1);
+			const LevelMapIdTech4LightSettings edited = dialog.settings();
+			expect(edited.projected && edited.radius.y == 256.0 && !edited.noShadows, "the Light editor returns the edited settings");
+			expect(!projectedGroup->isHidden(), "a projected light shows the projection controls");
+		}
 	}
 
 	if (!ok) {

@@ -147,7 +147,7 @@ IdTech4DeclTokens tokenizeIdTech4Decls(const QString& text, qsizetype maxTokens)
 		if (c == u'"') {
 			// An empty "" value is a value, not a missing one, so the text
 			// starts out empty rather than null.
-			IdTech4DeclToken token {QLatin1String(""), line, i, true};
+			IdTech4DeclToken token {QLatin1String(""), line, i, true, i};
 			bool newlineReported = false;
 			while (true) {
 				++i; // the opening quote
@@ -183,20 +183,22 @@ IdTech4DeclTokens tokenizeIdTech4Decls(const QString& text, qsizetype maxTokens)
 				i = ahead;
 				line = aheadLine;
 			}
+			token.end = i;
 			result.tokens.append(token);
 			continue;
 		}
 		if (c == u'{' || c == u'}') {
-			result.tokens.append({QString(c), line, i, false});
+			result.tokens.append({QString(c), line, i, false, i + 1});
 			++i;
 			continue;
 		}
-		IdTech4DeclToken token {QString(), line, i, false};
+		IdTech4DeclToken token {QString(), line, i, false, i};
 		const qsizetype begin = i;
 		while (i < text.size() && !text.at(i).isSpace() && text.at(i) != u'{' && text.at(i) != u'}' && text.at(i) != u'"' && !startsComment(text, i)) {
 			++i;
 		}
 		token.text = text.mid(begin, i - begin);
+		token.end = i;
 		result.tokens.append(token);
 	}
 	if (unterminatedComment) {

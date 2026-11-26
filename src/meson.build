@@ -1096,6 +1096,7 @@ app_sources = files(
   # Linked-group boxes shared by the plan views and the 3D camera.
   'app/level_linked_group_boxes.cpp',
   'app/model_viewport_linked_groups.cpp',
+  'app/model_viewport_guides.cpp',
   'app/map_plan_wires.cpp',
   'app/map_plan_renderer.cpp',
   'app/map_plan_render_worker.cpp',
@@ -1225,6 +1226,7 @@ app_sources = files(
   'app/level_tools_page.cpp',
   'app/level_editing_actions.cpp',
   'app/level_idtech4_actions.cpp',
+  'app/level_light_dialog.cpp',
   'app/level_protected_property_actions.cpp',
   'app/level_geometry_actions.cpp',
   'app/level_csg_tool_actions.cpp',

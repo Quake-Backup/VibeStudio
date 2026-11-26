@@ -11149,6 +11149,7 @@ void ApplicationShell::refreshLevelMap3DHighlight()
 
 void ApplicationShell::refreshLevelCameraLinkedGroups()
 {
+	refreshLevelCameraGuides();
 	if (!m_levelMap3D || !m_levelMapViewport) {
 		return;
 	}

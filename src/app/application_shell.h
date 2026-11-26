@@ -1448,6 +1448,11 @@ private:
 	void openLevelMapScript();
 	void openLevelMapScriptCall(int entityId, const QString& key);
 	void createLevelMapScriptFunction(int entityId, const QString& key);
+	// The selected idTech4 lights' volumes and splines through the camera.
+	void refreshLevelCameraGuides();
+	// The selected idTech4 light, or -1; and the Light editor for it.
+	int selectedLevelIdTech4Light() const;
+	void editLevelMapLightFromUi();
 	// Make Door: asks for the door, track, and ceiling textures, keeping the
 	// last answers for the next door.
 	void makeLevelMapDoorsFromUi();
@@ -2420,6 +2425,8 @@ private:
 	// idTech4: each listed material's editor image in the open package, by
 	// case-folded name, for its thumbnail.
 	QHash<QString, QString> m_levelPackageTextureImages;
+	// The idTech4 material list being read on a worker, by its cache key.
+	QString m_levelPackageTextureLoadingKey;
 	// Map tab.
 	QTreeWidget* m_levelWorldspawn = nullptr;
 	QListWidget* m_levelChecklist = nullptr;

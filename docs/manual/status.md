@@ -156,7 +156,7 @@ exact limits.
 | Area | Main limitations |
 | --- | --- |
 | Everywhere | 3D views and material previews need OpenGL 3.3 or Vulkan 1.0; without either they stay empty and say why. Performance on large maps and packages has not been measured. |
-| Level editing | The 3D view shows textures, but not Quake III shader effects such as blending, animation and deformation, nor Doom sector lighting and skies. Doom maps need an external node builder after geometry edits. idTech4 maps have no Doom 3 lighting mode, no light volumes in the camera and no curve editing; prefabs and TrenchBroom layers are not offered for them. |
+| Level editing | The 3D view shows textures, but not Quake III shader effects such as blending, animation and deformation, nor Doom sector lighting and skies. Doom maps need an external node builder after geometry edits. idTech4 maps have no Doom 3 lighting mode and no handles for curves or light volumes; TrenchBroom layers are not offered for them. |
 | Editor profiles | Profiles reproduce keys, mouse gestures, camera and layout, not every behaviour of the original editors, and they do not add other engines' formats. |
 | Models | Formats from Doom source ports to the Doom 3 family are read, but only tested against files the tests build, not real game files. Skeletal models are posed into frames; joints and weights cannot be edited yet. MD5, IQM and ASE exports have not been loaded in the original games. |
 | Textures | Sprites, WAD3 textures and wall definitions have not been loaded in the games. A canvas holds at most 4,194,304 pixels (2048 × 2048) and 32 layers or frames. |

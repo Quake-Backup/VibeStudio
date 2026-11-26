@@ -19992,4 +19992,37 @@ bool replaceLevelMapEntityValues(LevelMapDocument* document, const QString& key,
 	return true;
 }
 
+
+bool applyLevelMapIdTech4Light(LevelMapDocument* document, int entityId, const LevelMapIdTech4LightSettings& settings, QString* error)
+{
+	if (error) {
+		error->clear();
+	}
+	const LevelMapEntity* entity = document ? entityById(document, entityId) : nullptr;
+	if (!entity) {
+		if (error) {
+			*error = QCoreApplication::translate("SlopStudioLevelMap", "The light is no longer in the map.");
+		}
+		return false;
+	}
+	QVector<LevelMapProperty> set;
+	QStringList remove;
+	levelMapIdTech4LightKeyChanges(*entity, settings, &set, &remove);
+	if (set.isEmpty() && remove.isEmpty()) {
+		return true;
+	}
+	QVector<std::function<bool(QString*)>> steps;
+	for (const LevelMapProperty& property : set) {
+		steps.push_back([document, entityId, property](QString* stepError) {
+			return setLevelMapEntityProperty(document, entityId, property.key, property.value, stepError);
+		});
+	}
+	for (const QString& key : remove) {
+		steps.push_back([document, entityId, key](QString* stepError) { return removeLevelMapEntityProperty(document, entityId, key, stepError); });
+	}
+	const QString name = levelMapIdTech4EntityName(*entity).isEmpty() ? entityObjectId(entityId) : levelMapIdTech4EntityName(*entity);
+	return runAsOneStep(document, QCoreApplication::translate("SlopStudioLevelMap", "Edit light %1").arg(name),
+		QCoreApplication::translate("SlopStudioLevelMap", "Put light %1 back").arg(name), steps, error);
+}
+
 } // namespace slopstudio

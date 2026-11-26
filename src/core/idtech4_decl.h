@@ -38,8 +38,11 @@ namespace slopstudio {
 struct IdTech4DeclToken {
 	QString text;
 	int line = 0;
+	// Where the token starts in the text (its opening quote for a string) and
+	// where it ends (past its closing quote, or the last string it joins).
 	qsizetype offset = 0;
 	bool quoted = false;
+	qsizetype end = 0;
 };
 
 enum class IdTech4DeclProblemKind {

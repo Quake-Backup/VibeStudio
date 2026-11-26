@@ -6,8 +6,10 @@
 #include "core/level_entity_connections.h"
 #include "core/level_idtech4.h"
 #include "core/level_map.h"
+#include "core/level_prefab.h"
 
 #include <QCoreApplication>
+#include <QSet>
 #include <QString>
 
 #include <algorithm>
@@ -482,6 +484,83 @@ void checkLightsAndCurves()
 	document.engineFamily = QStringLiteral("idTech3");
 	expect(levelMapAuthoredMaterialName(document, QStringLiteral("common/caulk")) == QStringLiteral("common/caulk"), "other maps keep the name");
 }
+
+void checkLightEditing()
+{
+	QByteArray map("Version 2\n{\n\"classname\" \"worldspawn\"\n}\n"
+		"{\n\"classname\" \"light\"\n\"name\" \"light_1\"\n\"origin\" \"0 0 64\"\n\"light_radius\" \"200 200 200\"\n\"noshadows\" \"1\"\n}\n");
+	LevelMapDocument document;
+	if (!load(map, &document)) {
+		return;
+	}
+	const LevelMapIdTech4LightSettings read = levelMapIdTech4LightSettings(document.entities.at(1));
+	expect(!read.projected && near(read.radius.x, 200) && read.noShadows && !read.noSpecular, "a point light's settings are read from its keys");
+
+	LevelMapIdTech4LightSettings same = read;
+	QVector<LevelMapProperty> set;
+	QStringList remove;
+	levelMapIdTech4LightKeyChanges(document.entities.at(1), same, &set, &remove);
+	expect(set.isEmpty() && remove.isEmpty(), "unchanged settings change no key");
+
+	LevelMapIdTech4LightSettings projected = read;
+	projected.projected = true;
+	projected.noShadows = false;
+	projected.colour = QStringLiteral("1 0.5 0.25");
+	levelMapIdTech4LightKeyChanges(document.entities.at(1), projected, &set, &remove);
+	const auto sets = [&set](const QString& key) {
+		return std::any_of(set.cbegin(), set.cend(), [&key](const LevelMapProperty& property) { return property.key == key; });
+	};
+	expect(sets(QStringLiteral("light_target")) && sets(QStringLiteral("light_right")) && sets(QStringLiteral("light_up")) && sets(QStringLiteral("_color")),
+		"a projected light gets its target, right, up and colour");
+	expect(remove.contains(QStringLiteral("light_radius")) && remove.contains(QStringLiteral("noshadows")),
+		"the point light's radius and a switch turned off are taken off", remove.join(QStringLiteral(", ")));
+
+	const int depth = document.undoStack.size();
+	QString error;
+	if (expect(applyLevelMapIdTech4Light(&document, 1, projected, &error), "the light settings apply", error)) {
+		expect(document.undoStack.size() == depth + 1, "a light edit is one undo step", QString::number(document.undoStack.size() - depth));
+		const LevelMapIdTech4LightVolume volume = levelMapIdTech4LightVolume(document.entities.at(1));
+		expect(volume.valid && volume.projected, "the edited light is projected");
+		expect(undoLevelMapEdit(&document, &error) && !levelMapIdTech4LightSettings(document.entities.at(1)).projected
+				&& levelMapIdTech4LightSettings(document.entities.at(1)).noShadows,
+			"one undo puts the point light back");
+	}
+}
+
+void checkPrefabs()
+{
+	LevelMapDocument source;
+	if (!load(framedMap(), &source) || !setLevelMapSelection(&source, {{LevelMapSelectionKind::Entity, 1}})) {
+		return;
+	}
+	LevelPrefabCreateRequest request;
+	request.name = QStringLiteral("crate");
+	LevelPrefab prefab;
+	QString error;
+	if (!expect(createLevelPrefab(source, request, &prefab, nullptr, &error), "an idTech4 selection makes a prefab", error)) {
+		return;
+	}
+	expect(prefab.engineFamily == QStringLiteral("idTech4") && prefab.mapText.startsWith(QStringLiteral("Version 2")),
+		"the prefab is an idTech4 map", prefab.mapText.left(40));
+	expect(prefab.mapText.contains(QStringLiteral("( 1 0 0 -32 )")), "the prefab keeps the brush in its entity's frame");
+	LevelMapDocument destination = source;
+	LevelPrefabPlacement placement;
+	placement.position = {prefab.anchor.x + 256, prefab.anchor.y, prefab.anchor.z, true};
+	if (expect(insertLevelPrefab(&destination, prefab, placement, nullptr, &error), "the prefab places in an idTech4 map", error)
+		&& destination.brushes.size() == 2) {
+		expect(boundsAre(destination.brushes.last(), 736, -8, 48, 800, 8, 80), "the placed brush lands 256 units over",
+			boundsText(destination.brushes.last()));
+		QSet<QString> names;
+		for (const LevelMapEntity& entity : destination.entities) {
+			const QString name = levelMapIdTech4EntityName(entity);
+			expect(name.isEmpty() || !names.contains(name.toLower()), "placed prefab entities keep names unique", name);
+			names.insert(name.toLower());
+		}
+		const LevelMapEntity* placed = entityOfClass(destination, QStringLiteral("func_static"), 1);
+		expect(placed && propertyOf(*placed, QStringLiteral("model")) == propertyOf(*placed, QStringLiteral("name")),
+			"a placed brush entity's model follows its new name");
+	}
+}
 } // namespace
 
 int main(int argc, char** argv)
@@ -495,6 +574,8 @@ int main(int argc, char** argv)
 	checkNewMaps();
 	checkNamesAndLinks();
 	checkLightsAndCurves();
+	checkLightEditing();
+	checkPrefabs();
 	if (failures > 0) {
 		std::cerr << failures << " idTech4 check(s) failed\n";
 		return 1;

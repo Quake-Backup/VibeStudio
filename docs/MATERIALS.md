@@ -503,8 +503,9 @@ arrow keys mirror. All text is translatable.
   material library, which also reads `.mtr` files outside `materials/`; skins
   are not applied to placed models in the camera; cube-map and video stages
   are not listed as dependencies; what GUI files, entityDefs and scripts name
-  in turn is not reviewed; and the texture browser reads the decls on the
-  interface thread, within a 32 MiB budget, once per package and base set.
+  in turn is not reviewed; and the texture browser reads the decls on a
+  worker, within a 32 MiB budget, once per package and base set, filling in
+  when the read finishes.
 - Dependency review, build and packaging read the package alone by design:
   they list and ship what the package itself must carry, and the game
   supplies its base packages. `map preview` and the other CLI commands read

@@ -424,6 +424,17 @@ public:
 		int arrows = 0;
 	};
 	[[nodiscard]] LinkedGroupPaint linkedGroupPaint() const { return m_linkedGroupPaint; }
+	// Guide lines a page draws through the camera, in mesh coordinates: the
+	// Levels page's idTech4 light volumes (dashed) and splines (solid), as its
+	// 2D views draw them (model_viewport_guides.cpp). Clipped to the near
+	// plane, haloed for contrast; an empty set costs nothing to paint.
+	struct GuideLines {
+		QVector<std::array<ModelVec3, 2>> segments;
+		bool dashed = false;
+	};
+	void setGuideLines(const QVector<GuideLines>& guides);
+	// Segments the last paint drew, for tests and automation.
+	[[nodiscard]] int guideSegmentsPainted() const { return m_guideSegmentsPainted; }
 	void setTexturedSurfaceCount(int count);
 	[[nodiscard]] int texturedSurfaceCount() const { return m_texturedSurfaceCount; }
 	bool activateGroupAt(const QPointF& point);
@@ -1030,6 +1041,7 @@ private:
 	void paintEditOverlays(QPainter& painter);
 	void paintSelectionResize(QPainter& painter);
 	void paintLinkedGroups(QPainter& painter, const Palette& palette);
+	void paintGuideLines(QPainter& painter, const Palette& palette);
 	[[nodiscard]] BoxResizeRay selectionResizeRay(const QPointF& point) const;
 	[[nodiscard]] QString selectionResizeSummary(bool describeControls = true) const;
 	[[nodiscard]] QVector<TagOverlay> projectTagOverlays() const;
@@ -1282,6 +1294,8 @@ private:
 	quint64 m_texCoordTouchedMesh = 0;
 	quint64 m_texCoordRevision = 0;
 	LevelLinkedGroupDisplay m_linkedGroups;
+	QVector<GuideLines> m_guideLines;
+	int m_guideSegmentsPainted = 0;
 	LinkedGroupPaint m_linkedGroupPaint;
 	// The hovered triangle's outline over a shaded or textured frame, drawn
 	// from the presented frame's own projection and masked by its triangle

@@ -279,6 +279,10 @@ void ApplicationShell::registerLevelEditingCommands()
 		tr("Type a class of the loaded entity definitions and create it as TrenchBroom's Create commands do: a point class at the pointer or "
 		   "the middle of the view, a brush class from the selected brushes."),
 		QStringLiteral("entity"), entities, [this]() { showLevelEntityCreatePicker(); });
+	// idTech4 lights, as DoomEdit's light dialog edits them (app/level_light_dialog.h).
+	add(QStringLiteral("map.editLight"), tr("Edit Light…"),
+		tr("Edit the selected idTech4 light: point or projected, radius, shadow centre, projection, colour, material and switches, as one undo step."),
+		QStringLiteral("entity"), entities, [this]() { editLevelMapLightFromUi(); });
 	// idTech4: the script of the same name beside the map (core/level_map_script.h).
 	add(QStringLiteral("map.openMapScript"), tr("Open Map Script"),
 		tr("Open the idTech4 map's script in Code, or create it beside the map with a main function the map starts."),
@@ -1312,6 +1316,7 @@ void ApplicationShell::refreshLevelEditingCommands()
 	const bool hasSelection = !document.selection.isEmpty();
 	m_commands->setEnabled(QStringLiteral("map.tieToEntity"), textMap && brushes);
 	m_commands->setEnabled(QStringLiteral("map.openMapScript"), levelMapIsIdTech4(document));
+	m_commands->setEnabled(QStringLiteral("map.editLight"), selectedLevelIdTech4Light() >= 0);
 	m_commands->setEnabled(QStringLiteral("map.moveToWorld"), textMap && ownedGeometry);
 	m_commands->setEnabled(QStringLiteral("map.moveSelectedToWorld"), textMap && ownedGeometry);
 	m_commands->setEnabled(QStringLiteral("map.movePrimitivesToEntity"), levelMapSelectionMovableToEntity(document, LevelPrimitiveTarget::LastSelected));

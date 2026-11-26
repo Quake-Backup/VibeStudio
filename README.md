@@ -21,9 +21,9 @@
   <b><a href="CHANGELOG.md">Changelog</a></b>
 </p>
 
-**SlopStudio** is an open-source development studio for **idTech 1, 2 and 3**
+**SlopStudio** is an open-source development studio for **idTech 1, 2, 3 and 4**
 games: Doom, Quake, Quake II, Quake III Arena and their families, with early
-support for Doom 3, Quake 4, Prey and The Dark Mod (idTech 4) maps. Level
+idTech 4 support for Doom 3, Quake 4, Prey and The Dark Mod maps. Level
 editing, models, textures, audio, packages, code, compilers and game launching
 share one window on Windows, macOS and Linux, and a command line drives the
 same services for scripts and automation. An AI assistant is available, but

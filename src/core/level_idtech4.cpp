@@ -588,6 +588,146 @@ bool levelMapIdTech4IsGuiKey(const QString& key)
 		|| key.compare(QStringLiteral("gui3"), Qt::CaseInsensitive) == 0;
 }
 
+namespace {
+
+bool switchKey(const LevelMapEntity& entity, const QString& key)
+{
+	const LevelMapProperty* property = propertyNamed(entity, key);
+	if (!property) {
+		return false;
+	}
+	bool ok = false;
+	const int value = property->value.trimmed().toInt(&ok);
+	return ok && value != 0;
+}
+
+QString vectorText(const LevelMapVec3& value)
+{
+	const auto number = [](double v) { return QString::number(std::abs(v) < 1e-9 ? 0.0 : v, 'g', 9); };
+	return QStringLiteral("%1 %2 %3").arg(number(value.x), number(value.y), number(value.z));
+}
+
+bool sameVector(const LevelMapEntity& entity, const QString& key, const LevelMapVec3& value)
+{
+	LevelMapVec3 current;
+	if (!vectorKey(entity, key, &current)) {
+		return false;
+	}
+	return std::abs(current.x - value.x) < 1e-6 && std::abs(current.y - value.y) < 1e-6 && std::abs(current.z - value.z) < 1e-6;
+}
+
+} // namespace
+
+LevelMapIdTech4LightSettings levelMapIdTech4LightSettings(const LevelMapEntity& entity)
+{
+	LevelMapIdTech4LightSettings settings;
+	settings.projected = propertyNamed(entity, QStringLiteral("light_target")) || propertyNamed(entity, QStringLiteral("light_right"))
+		|| propertyNamed(entity, QStringLiteral("light_up"));
+	if (!vectorKey(entity, QStringLiteral("light_radius"), &settings.radius)) {
+		if (const LevelMapProperty* light = propertyNamed(entity, QStringLiteral("light"))) {
+			bool ok = false;
+			const double value = light->value.trimmed().toDouble(&ok);
+			if (ok && std::isfinite(value)) {
+				settings.radius = {value, value, value, true};
+			}
+		}
+	}
+	vectorKey(entity, QStringLiteral("light_center"), &settings.center);
+	vectorKey(entity, QStringLiteral("light_target"), &settings.target);
+	vectorKey(entity, QStringLiteral("light_right"), &settings.right);
+	vectorKey(entity, QStringLiteral("light_up"), &settings.up);
+	settings.hasStart = vectorKey(entity, QStringLiteral("light_start"), &settings.start);
+	settings.hasEnd = vectorKey(entity, QStringLiteral("light_end"), &settings.end);
+	if (const LevelMapProperty* colour = propertyNamed(entity, QStringLiteral("_color"))) {
+		settings.colour = colour->value.trimmed();
+	}
+	if (const LevelMapProperty* material = propertyNamed(entity, QStringLiteral("texture"))) {
+		settings.material = material->value.trimmed();
+	}
+	settings.noShadows = switchKey(entity, QStringLiteral("noshadows"));
+	settings.noSpecular = switchKey(entity, QStringLiteral("nospecular"));
+	settings.noDiffuse = switchKey(entity, QStringLiteral("nodiffuse"));
+	settings.parallel = switchKey(entity, QStringLiteral("parallel"));
+	return settings;
+}
+
+void levelMapIdTech4LightKeyChanges(const LevelMapEntity& entity, const LevelMapIdTech4LightSettings& settings, QVector<LevelMapProperty>* set,
+	QStringList* remove)
+{
+	QVector<LevelMapProperty> sets;
+	QStringList removes;
+	const auto setVector = [&](const QString& key, const LevelMapVec3& value) {
+		if (!sameVector(entity, key, value)) {
+			sets.push_back({key, vectorText(value), 0});
+		}
+	};
+	const auto drop = [&](const QString& key) {
+		if (propertyNamed(entity, key)) {
+			removes << key;
+		}
+	};
+	const auto setText = [&](const QString& key, const QString& value) {
+		const LevelMapProperty* current = propertyNamed(entity, key);
+		if (value.isEmpty()) {
+			drop(key);
+		} else if (!current || current->value.trimmed() != value) {
+			sets.push_back({key, value, 0});
+		}
+	};
+	const auto setSwitch = [&](const QString& key, bool on) {
+		if (on) {
+			if (!switchKey(entity, key)) {
+				sets.push_back({key, QStringLiteral("1"), 0});
+			}
+		} else {
+			drop(key);
+		}
+	};
+	if (settings.projected) {
+		setVector(QStringLiteral("light_target"), settings.target);
+		setVector(QStringLiteral("light_right"), settings.right);
+		setVector(QStringLiteral("light_up"), settings.up);
+		if (settings.hasStart) {
+			setVector(QStringLiteral("light_start"), settings.start);
+		} else {
+			drop(QStringLiteral("light_start"));
+		}
+		if (settings.hasEnd) {
+			setVector(QStringLiteral("light_end"), settings.end);
+		} else {
+			drop(QStringLiteral("light_end"));
+		}
+		drop(QStringLiteral("light_radius"));
+		drop(QStringLiteral("light_center"));
+		drop(QStringLiteral("light"));
+	} else {
+		setVector(QStringLiteral("light_radius"), settings.radius);
+		// No centre is the light's own origin; the key is written only when moved.
+		if (std::abs(settings.center.x) > 1e-9 || std::abs(settings.center.y) > 1e-9 || std::abs(settings.center.z) > 1e-9) {
+			setVector(QStringLiteral("light_center"), settings.center);
+		} else {
+			drop(QStringLiteral("light_center"));
+		}
+		drop(QStringLiteral("light"));
+		for (const QString& key : {QStringLiteral("light_target"), QStringLiteral("light_right"), QStringLiteral("light_up"),
+				 QStringLiteral("light_start"), QStringLiteral("light_end")}) {
+			drop(key);
+		}
+	}
+	setText(QStringLiteral("_color"), settings.colour.trimmed());
+	setText(QStringLiteral("texture"), settings.material.trimmed());
+	setSwitch(QStringLiteral("noshadows"), settings.noShadows);
+	setSwitch(QStringLiteral("nospecular"), settings.noSpecular);
+	setSwitch(QStringLiteral("nodiffuse"), settings.noDiffuse);
+	setSwitch(QStringLiteral("parallel"), settings.parallel);
+	if (set) {
+		*set = sets;
+	}
+	if (remove) {
+		*remove = removes;
+	}
+}
+
 bool levelMapIdTech4EntityIsLight(const LevelMapEntity& entity)
 {
 	if (entity.className.compare(QStringLiteral("light"), Qt::CaseInsensitive) == 0) {
