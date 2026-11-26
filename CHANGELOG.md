@@ -522,6 +522,18 @@ release is cut; [docs/RELEASING.md](docs/RELEASING.md) explains how.
 - **Materials:** Preview and sheet exports write through a temporary file, so a failed write leaves no partial PNG.
 - **Materials:** A typed value holding a brace, comment, line break or unclosed quote is refused instead of changing the script around it.
 - **Materials:** With a loose script and no package, base package images are found in the game's priority order.
+- **Levels:** The 3D camera stays live while it redraws the map after an edit. Held fly keys keep flying, mouse look stays on and the keyboard focus stays in the camera; before, every edit switched the camera off for a moment and dropped all three.
+- **Levels:** A click in the 3D camera made while a frame was being drawn, or while the map was being redrawn after an edit, is no longer lost: it is answered as soon as the picture is ready, provided the camera has not moved.
+- **Levels:** In the 2D views a click inside a brush or patch selects it (the topmost one there first), and a drag that starts inside a selected one moves the selection in every editor profile. Before, only a click within a few pixels of the outline counted, so a click on a brush's body cleared the selection and a drag from it drew a rubber band or a new brush.
+- **Levels:** The line under the 2D views names the brush or patch the pointer is inside, not only one whose outline it is near.
+- **Levels:** A Doom thing taken off the 2D views with **Show** > **Things** is no longer picked by a click or taken by a rubber band.
+- **Levels:** **Add Entity Here…** and **Add Brush Here…** in the 3D camera's right-click menu, and Enter on a class in the Create palette while the camera is the view in use, place at the surface under the camera's pointer. They used to read the camera's point as a point in a 2D view.
+- **Levels:** The four-view layouts fit a 1080-line window. The lower views were cut off and the whole page scrolled.
+- **Levels:** Quake fence textures and other names with braces, brackets or parentheses (`{fence01`, `wall(1)`) load, save and can be applied. Before, the first such face broke its brush and every entity after it was lost from the map as opened.
+- **Levels:** A quotation mark escaped inside a key or value (`"message" "say \"hi\" now"`, as TrenchBroom writes one) is read as part of the value and saved unchanged; a bare quote typed into a value is refused with a hint.
+- **Levels:** A new Doom or Hexen map's starter room uses textures the game's IWAD holds (`STARTAN3`, `FLOOR4_8`, `CEIL3_5`; `FOREST01`, `F_009`, `F_082` for Hexen) instead of `WALL`, `FLOOR` and `CEILING`, which no IWAD has.
+- **Levels:** Saving a binary Doom or Hexen map with more than 65,535 vertices, linedefs, sidedefs or sectors is refused with the count and the limit instead of writing crossed references; sector numbers above 32,767 read back correctly.
+- **Build:** A Quake II map is compiled as Quake II by Run Profile, the Build page's pipelines, `build plan`, `build run` and prepared builds alike. A map TrenchBroom wrote for Quake II counts, a map that declares no game is read to decide, and a Quake map never gets `-q2bsp`. A Quake II installation defaults to the Quake II launch profile.
 
 ### Security
 

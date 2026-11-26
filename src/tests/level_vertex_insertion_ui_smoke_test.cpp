@@ -93,14 +93,14 @@ void shellChecks(QApplication& app,const QString& directory,const QString& evide
 	const auto trigger = [&](const char* name) { auto* action = shell.findChild<QAction*>(QString::fromLatin1(name)); if (expect(action && action->isEnabled(),name)) { action->trigger(); } };
 	trigger("shell.mode.levels");
 	auto* top = shell.findChild<MapViewport*>("mapViewport"); auto* front = shell.findChild<MapViewport*>("mapViewport1"); auto* side = shell.findChild<MapViewport*>("mapViewport2"); auto* camera = shell.findChild<ModelViewport*>("mapPreview3D");
-	if (!expect(top && front && side && camera && until([&] { return shell.levelDocument().brushes.size() == 1 && camera->hasMesh() && camera->isEnabled(); }),"views ready")) { return; }
+	if (!expect(top && front && side && camera && until([&] { return shell.levelDocument().brushes.size() == 1 && camera->hasMesh() && camera->acceptsSceneInput(); }),"views ready")) { return; }
 	trigger("map.selectAll"); trigger("map.grid4"); trigger("map.insertVertexTool");
 	const auto original = bytes(shell.levelDocument());
 	const auto ready = [&] {
 		QElapsedTimer stable; stable.start();
 		return until([&] {
 			QImage image(camera->size(),QImage::Format_ARGB32_Premultiplied); camera->render(&image);
-			const bool settled = top->isEnabled() && front->isEnabled() && side->isEnabled() && camera->isEnabled() && !camera->isRendering();
+			const bool settled = top->isEnabled() && front->isEnabled() && side->isEnabled() && camera->acceptsSceneInput() && !camera->isRendering();
 			if (!settled) { stable.restart(); }
 			return settled && stable.elapsed() >= 50;
 		});
@@ -163,7 +163,7 @@ void shellChecks(QApplication& app,const QString& directory,const QString& evide
 		frame = camera->componentGizmoFrame(); press = frame.project({-16,4,4,true}); end = press+QPointF(-30,0);
 		const bool started = camera->beginVertexInsertion(press);
 		expect(started && insertion->updateDrag(end),"camera pending cancel",QStringLiteral("mode %1 tool %2 enabled %3 rendering %4 point %5,%6 candidate %7 %8")
-			.arg(camera->componentMode()).arg(insertion->tool()).arg(camera->isEnabled()).arg(camera->isRendering()).arg(press.x()).arg(press.y()).arg(insertion->candidate().position.valid).arg(insertion->summary()));
+			.arg(camera->componentMode()).arg(insertion->tool()).arg(camera->acceptsSceneInput()).arg(camera->isRendering()).arg(press.x()).arg(press.y()).arg(insertion->candidate().position.valid).arg(insertion->summary()));
 		insertion->finish(true); camera->escapeComponents();
 		expect(!insertion->active() && bytes(shell.levelDocument()) == original,"camera Escape cancels pending insertion");
 	}

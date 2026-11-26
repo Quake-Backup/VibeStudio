@@ -43,7 +43,7 @@ bool ApplicationShell::levelCursorPlacement(LevelPastePlacement* placement, QStr
 	// The camera when it was the view used last, or the only one showing.
 	const bool camera = levelMap3DShowing() && (m_levelLastFocusedView == m_levelMap3D || !levelMap2DShowing());
 	if (camera) {
-		if (!m_levelMap3D || !m_levelMap3D->isEnabled()) {
+		if (!m_levelMap3D || !m_levelMap3D->acceptsSceneInput()) {
 			return fail(tr("Wait for the map camera before placing at its pointer."));
 		}
 		if (m_levelMap3D->isRendering()) {

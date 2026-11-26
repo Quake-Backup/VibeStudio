@@ -85,7 +85,7 @@ void ModelViewport::setComponentExtrusion(int mode, const LevelMapVec3& normal, 
 
 bool ModelViewport::requestComponentExtrusion(double distance)
 {
-	if (!isEnabled() || !m_componentExtrusion || !m_componentExtrusionNormal.valid || m_componentPicks.isEmpty() || !std::isfinite(distance)) { return false; }
+	if (!acceptsSceneInput() || !m_componentExtrusion || !m_componentExtrusionNormal.valid || m_componentPicks.isEmpty() || !std::isfinite(distance)) { return false; }
 	finishComponentMove(false);
 	m_componentMoving = m_componentNumeric = true; m_componentPending = false; m_componentReleasePending = false; m_componentValid = true;
 	m_componentWorldDrag = false;
@@ -128,7 +128,7 @@ bool ModelViewport::componentVisible(int index)
 
 int ModelViewport::componentAt(const QPointF& point)
 {
-	if (!m_componentMode || !isEnabled() || !finite(point) || isMovingComponents() || m_looking) { return -1; }
+	if (!m_componentMode || !acceptsSceneInput() || !finite(point) || isMovingComponents() || m_looking) { return -1; }
 	ensureProjection(); if (isRendering()) { return -1; }
 	int result = -1; double nearest = 81, nearestDepth = -std::numeric_limits<double>::infinity();
 	for (int i = 0; i < m_componentPositions.size(); ++i) {
@@ -170,7 +170,7 @@ bool ModelViewport::pickComponentBand(const QRectF& band, bool toggle)
 }
 bool ModelViewport::pickComponentBand(const QRectF& band,LevelComponentPick operation)
 {
-	if (!m_componentMode || !isEnabled() || isMovingComponents() || m_looking || !finite(band.topLeft()) || !finite(band.bottomRight())) { return false; }
+	if (!m_componentMode || !acceptsSceneInput() || isMovingComponents() || m_looking || !finite(band.topLeft()) || !finite(band.bottomRight())) { return false; }
 	ensureProjection(); if (isRendering()) { return false; }
 	const QRectF area = band.normalized();
 	m_componentCycle.reset();
@@ -185,7 +185,7 @@ bool ModelViewport::pickComponentBand(const QRectF& band,LevelComponentPick oper
 
 void ModelViewport::selectAllComponents()
 {
-	if (!m_componentMode || !isEnabled() || isMovingComponents()) { return; }
+	if (!m_componentMode || !acceptsSceneInput() || isMovingComponents()) { return; }
 	m_componentCycle.reset();
 	for (int i = 0; i < m_componentPositions.size(); ++i) { m_componentPicks.insert(i); }
 	announceComponentPicks();
@@ -210,7 +210,7 @@ void ModelViewport::setTexturedSurfaceCount(int count)
 
 bool ModelViewport::cycleComponentAt(const QPointF& point,int steps)
 {
-	if (!m_componentMode || !isEnabled() || m_componentHandlesLimited || !finite(point) || !steps || isMovingComponents()
+	if (!m_componentMode || !acceptsSceneInput() || m_componentHandlesLimited || !finite(point) || !steps || isMovingComponents()
 		|| m_componentBanding || m_componentNativeArmed || m_looking || m_panning || m_orbiting || m_pointerDriving || m_pressButton != Qt::NoButton) { return false; }
 	ensureProjection(); if (isRendering()) { return false; }
 	m_componentCycle.aim(point);
@@ -242,7 +242,7 @@ bool ModelViewport::cycleComponentSelection(int steps)
 
 bool ModelViewport::componentCycleWheel(const QPointF& point,int delta,Qt::KeyboardModifiers modifiers)
 {
-	if (!m_componentMode || !isEnabled() || m_controls.componentCycleWheelModifiers == Qt::NoModifier
+	if (!m_componentMode || !acceptsSceneInput() || m_controls.componentCycleWheelModifiers == Qt::NoModifier
 		|| modifiers != m_controls.componentCycleWheelModifiers || !finite(point)) {
 		m_componentCycle.remainder = 0; return false;
 	}
@@ -267,7 +267,7 @@ std::array<QPointF,4> ModelViewport::componentMoveHandles()
 	std::array<QPointF,4> points; points.fill(absent()); ModelVec3 pivot;
 	if (m_componentMoving && m_componentWorldDrag) { return points; }
 	if (m_componentGizmo->tool() != LevelComponentTool::Move || m_vertexInsertion->tool() || m_vertexInsertion->active()) { return points; }
-	if (!m_componentMode || !isEnabled() || !m_hasMesh || m_looking || !componentPivot(&pivot)) { return points; }
+	if (!m_componentMode || !acceptsSceneInput() || !m_hasMesh || m_looking || !componentPivot(&pivot)) { return points; }
 	ensureProjection();
 	double depth = 0; points[3] = projectPoint(m_camera,pivot,&depth);
 	if (!finite(points[3])) { return points; }
@@ -313,7 +313,7 @@ int ModelViewport::componentMoveHandleAt(const QPointF& point)
 bool ModelViewport::beginComponentMove(const QPointF& point,Qt::KeyboardModifiers modifiers)
 {
 	if (m_componentGizmo->active() || m_vertexInsertion->active() || m_componentGizmo->tool() != LevelComponentTool::Move) { return false; }
-	if (!isEnabled() || m_looking || m_componentMoving || m_componentBanding || m_pressButton != Qt::NoButton) { return false; }
+	if (!acceptsSceneInput() || m_looking || m_componentMoving || m_componentBanding || m_pressButton != Qt::NoButton) { return false; }
 	ensureProjection(); if (isRendering()) { return false; }
 	const int nativeHit = m_controls.componentAxisDrag && !m_componentExtrusion ? componentAt(point) : -1;
 	int axis = nativeHit >= 0 ? -1 : componentMoveHandleAt(point);
@@ -456,7 +456,7 @@ QString ModelViewport::componentSummary() const
 
 void ModelViewport::paintComponents(QPainter& painter)
 {
-	if (!m_componentMode || !isEnabled() || m_looking) { return; }
+	if (!m_componentMode || !acceptsSceneInput() || m_looking) { return; }
 	painter.save();
 	const QColor chosen = m_highContrast ? QColor(Qt::yellow) : QColor(255,190,65);
 	m_componentGizmo->paint(painter,componentGizmoFrame(),m_highContrast);

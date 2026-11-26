@@ -88,7 +88,7 @@ int main(int argc,char** argv)
 				auto* view = shell.findChild<MapViewport*>("mapViewport"); auto* camera = shell.findChild<ModelViewport*>("mapPreview3D");
 				if (!expect(view && camera && until([&] { return shell.levelDocument().sourcePath == QString::fromUtf8(path) && camera->hasMesh(); }),"map ready")) { return 1; }
 				shell.openPathFromCommandLine(assets); action("shell.mode.levels")->trigger();
-				expect(until([&] { return camera->isEnabled() && !camera->isRendering(); }),"package-backed camera ready");
+				expect(until([&] { return camera->acceptsSceneInput() && !camera->isRendering(); }),"package-backed camera ready");
 				auto* query = action("map.selectTextured"); auto* tool = shell.findChild<QPushButton*>("levelToolsRow-map.selectTextured");
 				auto* material = shell.findChild<QComboBox*>("levelPaintMaterial"); auto* target = shell.findChild<QComboBox*>("surfaceQuickTarget");
 				auto* summary = shell.findChild<QLabel*>("surfaceQuickSummary");
@@ -103,7 +103,7 @@ int main(int argc,char** argv)
 				pick({}); const auto baseline = bytes(); const auto revision = shell.levelDocument().revision;
 				material->setEditText("METAL"); tool->click();
 				camera->setCameraView({-96,-120,88},50,-30);
-				expect(until([&] { return camera->isEnabled() && !camera->isRendering(); }),"independent selection camera ready");
+				expect(until([&] { return camera->acceptsSceneInput() && !camera->isRendering(); }),"independent selection camera ready");
 				expect(view->texturedSurfaceFaces() == QVector<LevelSurfaceFace>{{0,0}} && shell.levelDocument().selection.isEmpty()
 					&& view->componentMode() == MapViewport::ComponentMode::Off && view->pickedComponentCount() == 0,"independent face without parent object or handles",shell.statusBar()->currentMessage());
 				expect(camera->texturedSurfaceCount() == 1 && camera->highlightedTriangleCount() == 2,"camera independent face highlight");
@@ -156,7 +156,7 @@ int main(int argc,char** argv)
 						&& shell.levelDocument().patches[0].controlU != mapping.patches[0].controlU
 						&& componentIds(view->pickedComponents()) == componentIds(components),"query faces and whole patches are editable without changing component picks",shell.statusBar()->currentMessage());
 					action("map.undo")->trigger(); expect(bytes() == baseline && view->texturedSurfaceFaces().size() == 11,"patch and face surface undo preserves query selection");
-					expect(until([&] { return camera->isEnabled() && !camera->isRendering(); }),"camera ready after mapping undo");
+					expect(until([&] { return camera->acceptsSceneInput() && !camera->isRendering(); }),"camera ready after mapping undo");
 					QKeyEvent cameraClear(QEvent::KeyPress,Qt::Key_Escape,Qt::NoModifier); QApplication::sendEvent(camera,&cameraClear);
 					expect(view->texturedSurfaceFaces().isEmpty() && view->pickedComponentCount() == 0 && view->componentMode() == componentMode
 						&& shell.levelDocument().selection == objects,"camera Escape clears face and handle picks before objects");
@@ -182,7 +182,7 @@ int main(int argc,char** argv)
 				material->setEditText("metal"); query->trigger();
 				if (native && scale == 200) {
 					const auto capture = qEnvironmentVariable("SLOPSTUDIO_TEXTURED_SELECTION_CAPTURE");
-					expect(until([&] { return camera->isEnabled() && !camera->isRendering(); }),"expanded selection camera ready");
+					expect(until([&] { return camera->acceptsSceneInput() && !camera->isRendering(); }),"expanded selection camera ready");
 					if (!capture.isEmpty()) { QImage image(shell.size(),QImage::Format_ARGB32_Premultiplied); shell.render(&image); expect(image.save(capture),"owned Qt capture"); }
 				}
 			}

@@ -327,7 +327,7 @@ bool cameraLinkedGroups(ApplicationShell& shell, int box, const QString& suffix)
 	// in. (level-geometry-cache-ui-smoke covers a camera repainting all along.)
 	preview->update();
 	const auto settled = [preview] {
-		return preview->isEnabled() && preview->hasMesh() && preview->mesh().triangleCount >= 36 && !preview->isRendering();
+		return preview->acceptsSceneInput() && preview->hasMesh() && preview->mesh().triangleCount >= 36 && !preview->isRendering();
 	};
 	bool ok = expect(until(settled, 120000), "the camera builds and draws the map with both crates",
 		QStringLiteral("%1: %2 triangles").arg(label).arg(preview->mesh().triangleCount));
@@ -622,7 +622,7 @@ int main(int argc, char** argv)
 			if (!toggle->isChecked()) {
 				toggle->trigger();
 			}
-			ok &= expect(until([&] { return preview->isEnabled() && preview->hasMesh() && preview->highlightedTriangleCount() > 0; })
+			ok &= expect(until([&] { return preview->acceptsSceneInput() && preview->hasMesh() && preview->highlightedTriangleCount() > 0; })
 					&& preview->highlightedTriangleCount() == 12,
 				"the selected box is lit in the 3D preview", QString::number(preview->highlightedTriangleCount()));
 			toggle->trigger();

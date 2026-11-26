@@ -204,7 +204,7 @@ int main(int argc, char** argv)
 				// Caulk off: the brush caulked all over leaves every view and the
 				// camera, and the camera drops the caulk faces of mixed brushes.
 				const QString caulkTexture = QStringLiteral("common/caulk");
-				expect(until([&] { return camera->isEnabled() && camera->hasMesh()
+				expect(until([&] { return camera->acceptsSceneInput() && camera->hasMesh()
 										  && cameraTriangles(camera, caulkTexture) == mixedCaulkTriangles + wholeCaulkTriangles; }),
 					"the camera draws every caulk face", QString::number(cameraTriangles(camera, caulkTexture)));
 				command(QStringLiteral("caulk"))->trigger();
@@ -212,12 +212,12 @@ int main(int argc, char** argv)
 					"Caulk hides the brush caulked all over in the plan views", QString::number(view->filteredCount()));
 				expect(shell.statusBar()->currentMessage().contains(QString::number(10)), "the status bar counts the hidden faces",
 					shell.statusBar()->currentMessage());
-				expect(until([&] { return camera->isEnabled() && camera->hasMesh() && cameraTriangles(camera, caulkTexture) == 0
+				expect(until([&] { return camera->acceptsSceneInput() && camera->hasMesh() && cameraTriangles(camera, caulkTexture) == 0
 										  && cameraTriangles(camera, QStringLiteral("base/wall")) > 0; }),
 					"the camera leaves out every caulk face and keeps the rest", QString::number(cameraTriangles(camera, caulkTexture)));
 				command(QStringLiteral("caulk"))->trigger();
 				expect(view->filteredCount() == 0
-						&& until([&] { return camera->isEnabled() && cameraTriangles(camera, caulkTexture) == mixedCaulkTriangles + wholeCaulkTriangles; }),
+						&& until([&] { return camera->acceptsSceneInput() && cameraTriangles(camera, caulkTexture) == mixedCaulkTriangles + wholeCaulkTriangles; }),
 					"Caulk on brings the faces back", QString::number(cameraTriangles(camera, caulkTexture)));
 
 				// Structural and Detail split the brushes between them.

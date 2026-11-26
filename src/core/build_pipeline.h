@@ -80,6 +80,13 @@ struct BuildPipelineRequest {
 	GameInstallationProfile gameInstallation;
 	QString gameModDirectory;
 	QString gameStagingRootPath;
+	// The game the input map builds for, when the caller knows it: pass
+	// levelBuildTargetForDocument() for an open document. "quake2" makes a
+	// SlopMap2 BSP stage that reads the map write a Quake II BSP
+	// (addQuake2BspTarget); any other value says the map is not Quake II.
+	// Empty reads the map file's own first line (quakeMapFileDeclaredGame),
+	// which is all a pipeline can tell without loading the map.
+	QString mapTarget;
 	bool dryRun = false;
 	bool stopOnFailure = true;
 	bool registerOutputs = false;
@@ -257,6 +264,12 @@ bool gameLaunchProfileForId(const QString& id, GameLaunchProfile* out = nullptr)
 // The user's profiles first, then the built-in ones.
 bool gameLaunchProfileForId(const QString& id, const QVector<GameLaunchProfile>& userProfiles, GameLaunchProfile* out);
 QString defaultGameLaunchProfileId(GameEngineFamily family);
+// The default for an installation: its engine family's, except that a Quake II
+// installation (game key "quake2") takes the Quake II profile, whose engines
+// want "+set basedir" and "+set game" where Quake's want "-basedir" and
+// "-game". Prefer this to the family overload wherever the installation is
+// known; a launch planned without a profile id uses it.
+QString defaultGameLaunchProfileId(const GameInstallationProfile& installation);
 
 // User launch profiles (after TrenchBroom's game engine profiles): a name and
 // a line of arguments with the tokens {map}, {mod}, {basedir}, {bsp}, {iwad}

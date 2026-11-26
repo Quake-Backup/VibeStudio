@@ -304,8 +304,8 @@ void quake()
 			+ face(point(x0, 0, 0), point(x0, 0, 1), point(x0, 1, 0)) + face(point(x1, 0, 0), point(x1, 1, 0), point(x1, 0, 1)) + QStringLiteral("}\n");
 	};
 	QString text = QStringLiteral("{\n\"classname\" \"worldspawn\"\n\"wad\" \"gfx/base.wad\"\n");
-	// The map tokenizer reads a bare { as a brace, so the fence texture is quoted.
-	text += box(0, QStringLiteral("\"{grate1\""));
+	// A fence texture's brace is part of its name, as Quake maps write it.
+	text += box(0, QStringLiteral("{grate1"));
 	text += box(64, QStringLiteral("clip"));
 	text += box(128, QStringLiteral("*water1"));
 	text += box(192, QStringLiteral("ground1_6"));

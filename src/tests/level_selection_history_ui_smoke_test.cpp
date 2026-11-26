@@ -78,7 +78,7 @@ int main(int argc, char** argv)
 				shell.findChild<QAction*>("shell.mode.levels")->trigger();
 				auto* plan = shell.findChild<MapViewport*>("mapViewport"); auto* camera = shell.findChild<ModelViewport*>("mapPreview3D");
 				auto* history = shell.findChild<QListWidget*>("levelMapHistory"); auto* objects = shell.findChild<LevelObjectList*>("levelMapObjects");
-				if (!plan || !camera || !history || !objects || !until([&] { return shell.levelDocument().brushes.size() == 3 && camera->isEnabled() && camera->hasMesh(); })) { return 1; }
+				if (!plan || !camera || !history || !objects || !until([&] { return shell.levelDocument().brushes.size() == 3 && camera->acceptsSceneInput() && camera->hasMesh(); })) { return 1; }
 				const auto bytes = serializeLevelMap(shell.levelDocument()).bytes;
 				const auto revision = shell.levelDocument().revision;
 				const bool tb = profile == QStringLiteral("trenchbroom");

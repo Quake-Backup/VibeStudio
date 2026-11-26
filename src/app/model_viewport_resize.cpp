@@ -126,7 +126,7 @@ BoxResizeRay ModelViewport::selectionResizeRay(const QPointF& point) const
 std::array<QPointF,kBoxResizeHandles> ModelViewport::selectionResizeHandles()
 {
 	std::array<QPointF,kBoxResizeHandles> points; points.fill(absent());
-	if (!m_selectionResizeEnabled || !isEnabled() || !m_hasMesh || m_looking || m_brushDrawTool || m_surfaceTool != ModelViewportSurfaceTool::None) { return points; }
+	if (!m_selectionResizeEnabled || !acceptsSceneInput() || !m_hasMesh || m_looking || m_brushDrawTool || m_surfaceTool != ModelViewportSurfaceTool::None) { return points; }
 	ensureProjection();
 	const auto box = selectionResizeBox();
 	const auto direction = coordinates(m_perspective ? m_camera.forward : ModelVec3{-m_camera.eye.x,-m_camera.eye.y,-m_camera.eye.z});
@@ -334,7 +334,7 @@ QString ModelViewport::selectionResizeSummary(bool describeControls) const
 
 void ModelViewport::paintSelectionResize(QPainter& painter)
 {
-	if (!m_selectionResizeEnabled || !isEnabled() || m_looking || m_brushDrawTool || m_surfaceTool != ModelViewportSurfaceTool::None) { return; }
+	if (!m_selectionResizeEnabled || !acceptsSceneInput() || m_looking || m_brushDrawTool || m_surfaceTool != ModelViewportSurfaceTool::None) { return; }
 	const auto box = selectionResizeBox();
 	const QColor color = m_highContrast ? QColor(Qt::yellow) : QColor(255,205,70);
 	painter.save(); painter.setBrush(Qt::NoBrush);

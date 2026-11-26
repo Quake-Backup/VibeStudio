@@ -13,6 +13,21 @@ namespace slopstudio
 // from Quake's identical text grammar after reopening in GUI/CLI or recovery.
 inline constexpr auto kQuake2MapTargetHeader = "// SlopStudio target: quake2\n";
 
+// What the first line of a Quake-family .map says about its game. Quake and
+// Quake II share one text grammar, so editors say which in a leading comment:
+// SlopStudio writes kQuake2MapTargetHeader, TrenchBroom "// Game: Quake 2".
+//   Quake2: either of those (TrenchBroom's name may read "Quake II", or carry
+//           a suffix such as "Quake 2 RTX").
+//   Other:  TrenchBroom's "// Game:" naming any other game. The map says it is
+//           not a Quake II map, whatever else it holds.
+//   None:   the first line says nothing about the game.
+// Only that line is read, so the head of a file is enough.
+enum class QuakeMapDeclaredGame { None, Quake2, Other };
+QuakeMapDeclaredGame quakeMapDeclaredGame(QStringView text);
+// The same for a map file, of which only the first line is read; None when
+// the file cannot be read.
+QuakeMapDeclaredGame quakeMapFileDeclaredGame(const QString& path);
+
 struct LevelMapCreateRequest {
 	// quake, quake2, quake3, doom3, quake4, prey, darkmod, doom, or hexen.
 	// Stable CLI/profile identifiers; the idTech4 games write a Version header.
@@ -25,6 +40,21 @@ struct LevelMapCreateRequest {
 	QString ceilingTexture;
 };
 
+// The stock wall texture and the floor and ceiling flats of a binary
+// Doom-family map format: names the format's own IWAD holds. A new map's
+// starter room uses them, and so does an edit that has to make up a wall or a
+// sector in a map with none to copy. Heretic and Strife keep Doom's map format
+// with other texture sets, which the format cannot tell apart: give such a
+// map its own names (LevelMapCreateRequest's textures).
+struct LevelMapDoomDefaultTextures {
+	QString wall;
+	QString floor;
+	QString ceiling;
+};
+LevelMapDoomDefaultTextures levelMapDoomDefaultTextures(LevelMapDoomFormat format);
+
+// A Doom or Hexen starter room takes levelMapDoomDefaultTextures() for each
+// texture the request leaves empty.
 bool createLevelMap(const LevelMapCreateRequest& request, LevelMapDocument* document, QString* error = nullptr);
 
 struct LevelDocumentSaveRequest {

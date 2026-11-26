@@ -113,7 +113,7 @@ int main(int argc, char** argv)
 			shell.findChild<QAction*>("shell.mode.levels")->trigger();
 			auto* plan = shell.findChild<MapViewport*>("mapViewport");
 			auto* camera = shell.findChild<ModelViewport*>("mapPreview3D");
-			if (!plan || !camera || !until([&] { return shell.levelDocument().brushes.size() == 2 && camera->isEnabled(); })) {
+			if (!plan || !camera || !until([&] { return shell.levelDocument().brushes.size() == 2 && camera->acceptsSceneInput(); })) {
 				return 1;
 			}
 			auto* repeat = shell.findChild<QAction*>("map.repeat");

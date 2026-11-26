@@ -50,7 +50,7 @@ bool MapViewport::armComponentMove(const QPointF& point,Qt::KeyboardModifiers mo
 bool ModelViewport::armComponentMove(const QPointF& point,Qt::KeyboardModifiers modifiers)
 {
 	const bool quickSnap = m_componentMode == 1 && m_controls.componentQuickSnapModifiers != Qt::NoModifier && modifiers == m_controls.componentQuickSnapModifiers;
-	if (!std::isfinite(point.x()) || !std::isfinite(point.y()) || !isEnabled() || (!m_controls.componentAxisDrag && !quickSnap) || isMovingComponents() || m_componentBanding || m_looking
+	if (!std::isfinite(point.x()) || !std::isfinite(point.y()) || !acceptsSceneInput() || (!m_controls.componentAxisDrag && !quickSnap) || isMovingComponents() || m_componentBanding || m_looking
 		|| m_pressButton != Qt::NoButton || m_componentExtrusion || m_componentGizmo->tool() != LevelComponentTool::Move
 		|| (!quickSnap && !levelComponentDragChord(m_componentMode,modifiers)) || componentAt(point) < 0) { return false; }
 	m_componentNativeArmed = true; m_componentNativePress = point; m_componentNativeModifiers = modifiers;

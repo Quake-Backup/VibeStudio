@@ -148,7 +148,7 @@ int main(int argc, char** argv)
 	LevelMapCreateRequest create; create.starterRoom = false;
 	expect(shell.createLevelDocument(create, &error), "shell map", error);
 	shell.findChild<QAction*>("shell.mode.levels")->trigger();
-	expect(until([&] { return camera->isEnabled() && camera->hasMesh(); }), "empty shell camera");
+	expect(until([&] { return camera->acceptsSceneInput() && camera->hasMesh(); }), "empty shell camera");
 	expect(shell.saveLevelDocument(temp.filePath("empty.map"), false, &error), "save before source replacement", error);
 	if (app.arguments().contains(QStringLiteral("--latency"))) {
 		for (const int count : {1000, 10000}) {
@@ -156,7 +156,7 @@ int main(int argc, char** argv)
 			expect(tests::createGeometryFixture(count, &source, &error), "shell scale fixture", error);
 			const auto path = temp.filePath(QStringLiteral("scale-%1.map").arg(count));
 			expect(write(path, source), "write scale fixture"); shell.openPathFromCommandLine(path);
-			expect(until([&] { return shell.levelDocument().sourcePath == path && camera->isEnabled() && !camera->isRendering(); }),
+			expect(until([&] { return shell.levelDocument().sourcePath == path && camera->acceptsSceneInput() && !camera->isRendering(); }),
 				"shell scale load"); drain(500);
 			Heartbeat heartbeat; QElapsedTimer elapsed; elapsed.start();
 			expect(shell.applyLevelBrushPrimitive(request.primitive, &error), "shell scale add", error);
@@ -196,7 +196,7 @@ int main(int argc, char** argv)
 		expect(createLevelSceneNode(&source, LevelSceneNodeKind::Layer, "Destination", {}, &layer, &error), "draft destination", error);
 		const auto path = temp.filePath("destination.map"); expect(write(path, source), "write destination map");
 		shell.openPathFromCommandLine(path);
-		expect(until([&] { return shell.levelDocument().sourcePath == path && camera->isEnabled(); }), "load destination map");
+		expect(until([&] { return shell.levelDocument().sourcePath == path && camera->acceptsSceneInput(); }), "load destination map");
 		for (const int change : {0, 1, 2}) {
 			const auto before = serializeLevelMap(shell.levelDocument()).bytes;
 			QByteArray preview; bool handled = false, accepted = false;

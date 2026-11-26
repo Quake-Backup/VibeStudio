@@ -13,6 +13,8 @@
 #include <QJsonDocument>
 #include <QListWidget>
 #include <QProcess>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QSettings>
 #include <QSplitter>
 #include <QStatusBar>
@@ -157,7 +159,7 @@ int main(int argc, char **argv)
 	auto captureWorkspace = [&](ApplicationShell &shell, int scale) {
 		auto *views = shell.findChild<QSplitter *>(QStringLiteral("levelMapViews"));
 		auto *camera = shell.findChild<ModelViewport *>(QStringLiteral("mapPreview3D"));
-		ok &= expect(until([&] { return camera->isEnabled() && camera->hasMesh() && camera->hasSkin(); }),
+		ok &= expect(until([&] { return camera->acceptsSceneInput() && camera->hasMesh() && camera->hasSkin(); }),
 					 "current document material preview ready");
 		ok &= expect(camera->isVisible(), "four-view camera remains visible after queued refreshes");
 		ok &= expect(camera->reducedMotion(), "level camera follows shared accessibility preferences");
@@ -167,6 +169,39 @@ int main(int argc, char **argv)
 		for (auto *view : views->findChildren<MapViewport *>()) {
 			ok &= expect(view->isVisible() && view->width() >= 240 && view->height() >= 180,
 						 "each expanded pane remains visible with usable extent");
+		}
+		if (scale == 100) {
+			// The four views share the room the window has. The page's scroll
+			// surface once gave them the height they would like (two rows of
+			// 480), which put the lower row below the fold of a 1080-line
+			// window and made the whole page scroll.
+			QScrollArea *page = nullptr;
+			for (QWidget *parent = views->parentWidget(); parent && !page; parent = parent->parentWidget()) {
+				page = qobject_cast<QScrollArea *>(parent);
+			}
+			ok &= expect(page && page->verticalScrollBar()->maximum() == 0, "the four views fit the page without scrolling",
+						 page ? QStringLiteral("scroll range %1, page %2, views %3")
+									.arg(page->verticalScrollBar()->maximum())
+									.arg(page->viewport()->height())
+									.arg(views->height())
+							  : QStringLiteral("no scroll surface"));
+			for (auto *pane : views->findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly)) {
+				for (auto *view : pane->findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly)) {
+					if (!view->isVisible() || (!qobject_cast<MapViewport *>(view) && !qobject_cast<ModelViewport *>(view))) {
+						continue;
+					}
+					const QRect inWindow(view->mapTo(&shell, QPoint(0, 0)), view->size());
+					ok &= expect(shell.rect().contains(inWindow), "each of the four views lies inside the window",
+								 QStringLiteral("%1 at %2,%3 %4x%5 in %6x%7")
+									 .arg(view->objectName())
+									 .arg(inWindow.x())
+									 .arg(inWindow.y())
+									 .arg(inWindow.width())
+									 .arg(inWindow.height())
+									 .arg(shell.width())
+									 .arg(shell.height()));
+				}
+			}
 		}
 		const auto captures = qEnvironmentVariable("SLOPSTUDIO_TEST_CAPTURE_DIR");
 		if (!captures.isEmpty()) {

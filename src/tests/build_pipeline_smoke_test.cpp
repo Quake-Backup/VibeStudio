@@ -2,6 +2,7 @@
 #include "tests/level_doom_nodes_test_helpers.h"
 #include "core/compiler_profiles.h"
 #include "core/game_installation.h"
+#include "core/level_document.h"
 
 #include <QByteArray>
 #include <QCoreApplication>
@@ -280,6 +281,61 @@ bool runPlanSmoke(const QDir& root)
 	ok &= expect(explicitLight->inputPath == explicitQbsp->outputPath, "Later in-place stages should follow the explicit output path.");
 	ok &= expect(samePath(explicitPlan.finalOutputPath, explicitOutput.outputPath), "The final output path should be the requested output path.");
 
+	// Quake and Quake II maps share these pipelines: the BSP stage is told to
+	// write a Quake II BSP when the map's first line, or the caller, says the
+	// map is one, and never otherwise.
+	ok &= expect(!qbsp->plan.arguments.contains(QStringLiteral("-q2bsp")), "A Quake map must not be compiled as Quake II.");
+	const auto q2Flags = [&](const QByteArray& header, const QString& mapTarget, const QStringList& qbspArguments, const QString& stageId) {
+		const QString path = root.filePath(QStringLiteral("pipeline-target.map"));
+		if (!writeFile(path, header + minimalQuakeMap())) {
+			return -1;
+		}
+		BuildPipelineRequest targeted;
+		targeted.pipelineId = QStringLiteral("quake-full");
+		targeted.inputPath = path;
+		targeted.workspaceRootPath = root.path();
+		targeted.mapTarget = mapTarget;
+		if (!qbspArguments.isEmpty()) {
+			targeted.stageExtraArguments.insert(QStringLiteral("qbsp"), qbspArguments);
+		}
+		const BuildPipelineResult plan = planBuildPipeline(targeted);
+		const BuildPipelineStageResult* stage = stageById(plan, stageId);
+		return stage ? static_cast<int>(stage->plan.arguments.count(QStringLiteral("-q2bsp"))) : -1;
+	};
+	const QString qbspStage = QStringLiteral("qbsp");
+	ok &= expect(q2Flags("// SlopStudio target: quake2\n", {}, {}, qbspStage) == 1, "SlopStudio's Quake II header should make the BSP stage write a Quake II BSP.");
+	ok &= expect(q2Flags("// SlopStudio target: quake2\r\n", {}, {}, qbspStage) == 1, "The header should be recognised with CRLF line endings.");
+	ok &= expect(q2Flags("// Game: Quake 2\n// Format: Quake2\n", {}, {}, qbspStage) == 1, "TrenchBroom's Quake 2 header should do the same.");
+	ok &= expect(q2Flags("// Game: Quake\n// Format: Standard\n", {}, {}, qbspStage) == 0, "TrenchBroom's Quake header must not add the switch.");
+	ok &= expect(q2Flags("// entity 0\n", {}, {}, qbspStage) == 0, "A map that does not say stays a Quake build.");
+	ok &= expect(q2Flags("// entity 0\n", QStringLiteral("quake2"), {}, qbspStage) == 1, "A caller that knows the map is Quake II should be believed.");
+	ok &= expect(q2Flags("// SlopStudio target: quake2\n", QStringLiteral("quake"), {}, qbspStage) == 0, "A caller that says Quake should be believed too.");
+	ok &= expect(q2Flags("// SlopStudio target: quake2\n", {}, {QStringLiteral("-q2bsp")}, qbspStage) == 1, "A switch already given must not be doubled.");
+	ok &= expect(q2Flags("// SlopStudio target: quake2\n", {}, {QStringLiteral("-qbism")}, qbspStage) == 0, "Another BSP target the user chose should stand.");
+	ok &= expect(q2Flags("// SlopStudio target: quake2\n", {}, {}, QStringLiteral("vis")) == 0
+			&& q2Flags("// SlopStudio target: quake2\n", {}, {}, QStringLiteral("light")) == 0,
+		"Only the stage that reads the map is told the target.");
+	ok &= expect(quakeMapDeclaredGame(u"// Game: Quake 2\n{") == QuakeMapDeclaredGame::Quake2
+			&& quakeMapDeclaredGame(u"// game:  quake ii\r\n{") == QuakeMapDeclaredGame::Quake2
+			&& quakeMapDeclaredGame(u"// Game: Quake 2 RTX") == QuakeMapDeclaredGame::Quake2
+			&& quakeMapDeclaredGame(u"// SlopStudio target: quake2\n") == QuakeMapDeclaredGame::Quake2
+			&& quakeMapDeclaredGame(u"// Game: Quake\n") == QuakeMapDeclaredGame::Other
+			&& quakeMapDeclaredGame(u"// Game: Quake 20\n") == QuakeMapDeclaredGame::Other
+			&& quakeMapDeclaredGame(u"// Game: Hexen 2\n") == QuakeMapDeclaredGame::Other
+			&& quakeMapDeclaredGame(u"// entity 0\n// Game: Quake 2\n") == QuakeMapDeclaredGame::None
+			&& quakeMapDeclaredGame(u"{\n// SlopStudio target: quake2\n}") == QuakeMapDeclaredGame::None
+			&& quakeMapDeclaredGame(u"") == QuakeMapDeclaredGame::None,
+		"Only a map's first line declares its game.");
+	CompilerCommandRequest lightCommand;
+	lightCommand.profileId = QStringLiteral("slopmap2-light");
+	CompilerCommandRequest bspCommand;
+	bspCommand.profileId = QStringLiteral("slopmap2-bsp");
+	bspCommand.extraArguments = {QStringLiteral("-leaktest")};
+	ok &= expect(!addQuake2BspTarget(&lightCommand) && lightCommand.extraArguments.isEmpty() && addQuake2BspTarget(&bspCommand)
+			&& bspCommand.extraArguments == QStringList({QStringLiteral("-q2bsp"), QStringLiteral("-leaktest")}) && !addQuake2BspTarget(&bspCommand)
+			&& bspCommand.extraArguments.size() == 2,
+		"Only the SlopMap2 BSP profile takes the Quake II switch, once.");
+
 	BuildPipelineRequest unknown;
 	unknown.pipelineId = QStringLiteral("not-a-pipeline");
 	unknown.inputPath = mapPath;
@@ -486,6 +542,21 @@ bool runLaunchSmoke(const QDir& root)
 	ok &= expect(defaultGameLaunchProfileId(GameEngineFamily::IdTech2) == QStringLiteral("quake-source-port"), "idTech2 should default to the Quake launch profile.");
 	ok &= expect(defaultGameLaunchProfileId(GameEngineFamily::IdTech3) == QStringLiteral("quake3-source-port"), "idTech3 should default to the Quake III launch profile.");
 	ok &= expect(defaultGameLaunchProfileId(GameEngineFamily::Unknown) == QStringLiteral("custom"), "An unknown engine family should default to the custom profile.");
+	// Quake II is idTech2 as well, but its engines take "+set basedir" and
+	// "+set game": an installation's own game picks the profile.
+	GameInstallationProfile quake2Install;
+	quake2Install.engineFamily = GameEngineFamily::IdTech2;
+	quake2Install.gameKey = QStringLiteral("quake2");
+	GameInstallationProfile quakeInstall = quake2Install;
+	quakeInstall.gameKey = QStringLiteral("quake");
+	GameInstallationProfile doomInstall;
+	doomInstall.engineFamily = GameEngineFamily::IdTech1;
+	doomInstall.gameKey = QStringLiteral("doom2");
+	ok &= expect(defaultGameLaunchProfileId(quake2Install) == QStringLiteral("quake2-source-port")
+			&& defaultGameLaunchProfileId(quakeInstall) == QStringLiteral("quake-source-port")
+			&& defaultGameLaunchProfileId(doomInstall) == QStringLiteral("doom-source-port")
+			&& defaultGameLaunchProfileId(GameInstallationProfile()) == QStringLiteral("custom"),
+		"A Quake II installation should default to the Quake II launch profile, and the others to their family's.");
 	for (const QString& id : gameLaunchProfileIds()) {
 		GameLaunchProfile profile;
 		ok &= expect(gameLaunchProfileForId(id, &profile) && !profile.displayName.isEmpty(), "Every launch profile should resolve with a display name.");
@@ -529,6 +600,14 @@ bool runLaunchSmoke(const QDir& root)
 		"Quake II initializes the basedir cvar from an early +set command.");
 	ok &= expect(quake2Plan.arguments.indexOf(QStringLiteral("+set")) >= 0 && quake2Plan.arguments.contains(QStringLiteral("game")) && quake2Plan.arguments.contains(QStringLiteral("baseq2")), "Quake II should pass +set game <mod>.");
 	ok &= expect(quake2Plan.arguments.contains(QStringLiteral("+map")) && quake2Plan.arguments.contains(QStringLiteral("base1")), "Quake II should pass the map name.");
+	// With no profile named, a Quake II installation gets Quake II's switches.
+	GameInstallationProfile quake2Installation = installation;
+	quake2Installation.gameKey = QStringLiteral("quake2");
+	quake2Request.launchProfileId.clear();
+	const GameLaunchPlan quake2Default = buildGameLaunchPlan(quake2Request, quake2Installation);
+	ok &= expect(quake2Default.profileFound && quake2Default.profile.id == QStringLiteral("quake2-source-port") && quake2Default.runnable
+			&& !quake2Default.arguments.contains(QStringLiteral("-basedir")) && quake2Default.arguments.contains(QStringLiteral("+set")),
+		"An empty profile id should fall back to the Quake II profile for a Quake II installation.");
 
 	GameInstallationProfile quake3Installation = installation;
 	quake3Installation.engineFamily = GameEngineFamily::IdTech3;

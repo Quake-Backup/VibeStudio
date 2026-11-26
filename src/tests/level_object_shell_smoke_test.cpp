@@ -101,7 +101,7 @@ int main(int argc, char** argv)
 	}
 	if (!expect(list && filter && plan && camera && inspector && details && materials && textures, "shell components")) { return 1; }
 	shell.findChild<QAction*>("shell.mode.levels")->trigger();
-	expect(until([&] { return shell.levelDocument().sourcePath == quakePath && camera->isEnabled() && list->objectModel()->objectCount() == 6; }), "loaded object model");
+	expect(until([&] { return shell.levelDocument().sourcePath == quakePath && camera->acceptsSceneInput() && list->objectModel()->objectCount() == 6; }), "loaded object model");
 	const auto original = serializeLevelMap(shell.levelDocument()).bytes;
 	tests::setObjectCurrentRow(list, list->rowForSelector("brush:2"));
 	expect(shell.levelDocument().selectedObjectId == 2 && plan->selectedObjectId() == 2, "list selection reaches document and plan");

@@ -1404,7 +1404,9 @@ from a package is a temporary copy, so its first save asks where to keep it.
 
 To start a new map, choose **New Map** (<kbd>Ctrl</kbd>+<kbd>N</kbd> while the page has focus). Pick a **Game format**
 (**Quake**, **Quake II**, **Quake III Arena**, **Doom (binary)** or **Hexen (binary)**), then **Room with player start**
-or **Empty map**. Texture names refer to your own assets.
+or **Empty map**. Texture names refer to your own assets. A Doom or Hexen room left without names uses ones from the
+game's own IWAD: `STARTAN3`, `FLOOR4_8` and `CEIL3_5`, or `FOREST01`, `F_009` and `F_082` for Hexen. Heretic and Strife
+use Doom's map format with other textures, so name theirs yourself.
 
 | Format | What you can do |
 | --- | --- |
@@ -1613,6 +1615,10 @@ the tools the open map can use are shown, and the material strip below holds the
   again. Outside mouse look <kbd>Tab</kbd> still moves keyboard focus. Choose another key, or none, with **Hold during
   mouse look to keep the selection in view** on the **Camera Keys** tab of **Customize Gestures…**; any profile with
   a first-person camera can use it. `map camera-focus` reports the same camera position from the command line.
+- **Keep moving while the camera catches up.** After every change to the map the camera draws its picture of the map
+  again. It stays live meanwhile: held fly keys keep flying, mouse look stays on and the keyboard focus stays in the
+  camera. Only what reads the map under the pointer waits (a click that selects, a drag that moves or edits), and a
+  click made in that moment is taken up as soon as the new picture is there, as long as the camera has not moved.
 - **Layout.** The **Layout** menu shows one 2D view, one 3D view, the camera beside a 2D view, four views,
   **Camera Above Plans** (a wide camera above top, front and side), or **Camera Beside Plans**
   (a tall camera beside three stacked plans). Drag the dividers to size the panes;
@@ -1634,6 +1640,9 @@ the tools the open map can use are shown, and the material strip below holds the
 - **Show.** The **Show** menu chooses what the 2D views draw: **Things** (Doom) or **Entities** (Quake), **Sector Fill**
   (Doom), **Grid**, **Grid Coordinates**, **Block Grid** (Quake), **Vertices**, **Labels**, **Target Links** and **Linked
   Groups** (Quake). The **View** tab has the same options with the grid, snapping, texture locks, layouts and view links.
+  On a Doom map, things taken off the views this way are not picked by a click or a rubber band either, so a
+  hidden thing never takes a click meant for the line beneath it. Vertices still hold their corners when they are
+  not drawn, which is how they start.
 - **Read coordinates off the grid.** Turn on **Show** > **Grid Coordinates** to number the grid lines in every 2D view,
   as NetRadiant Custom's **Show Coordinates** does: values across along the bottom edge, values up along the left edge
   (the right edge in right-to-left languages). The numbers are spaced so they never crowd each other, show the
@@ -1693,7 +1702,7 @@ the tools the open map can use are shown, and the material strip below holds the
   feed **Player Clip**, **Monster Clip**, **Bot Clip** and **Nodraw**. Faces the package knows nothing about keep
   the name rules, and without a package **Translucent** finds nothing on a Quake III map. Quake II maps read each
   face's own flags instead (the 33% and 66% translucency flags, nodraw and the clip contents), and Quake maps the
-  texture names, so `clip` counts as player and monster clip and a quoted `{` fence texture as translucent.
+  texture names, so `clip` counts as player and monster clip and a `{` fence texture as translucent.
 
   **Clip** still hides every kind of clip; **Player Clip**, **Monster Clip** and **Weapon Clip** (weapclip and
   fullclip, which stop shots too) hide one at a time, and all four take clip-shaded patches as well as brushes made
@@ -1861,6 +1870,10 @@ clipping, hollowing, component editing and patch tools. Unsupported actions are 
   <kbd>Ctrl</kbd>+<kbd>Tab</kbd> and <kbd>Shift</kbd>+<kbd>Tab</kbd> add the next or previous one. A closed group
   is one stop, and while a group is open the keys stay among the objects inside it. In a Doom map, a
   click inside a room selects its sector.
+- In a 2D view a brush or patch answers anywhere on it, not only near its outline. A click inside one selects
+  it; where several lie over each other, the topmost in that view comes first. A drag that starts inside a
+  selected brush or patch moves the selection, and a drag from anywhere else still does what your editor profile
+  says (a rubber band, a new brush or a resize). The line under the views names the object the pointer is over.
 - Type in the **Objects** filter to narrow the list by name, or test properties with `key=value`, `key:text`,
   `key!=value`, `key<n` and `key>n`, such as `class=light`, `tag=3`, `texture:brick` or `light>200`. Every term must
   match. <kbd>Enter</kbd> selects everything the filter keeps, and <kbd>Down</kbd> lists recent queries.
@@ -1902,7 +1915,7 @@ Most actions are in the **Edit** menu, the right-click menu of the views and the
 
 | To | Do this |
 | --- | --- |
-| Add an entity | Choose **Add Entity…**, or drag a class from the **Entities** tab onto a 2D view (<kbd>Enter</kbd> or **Place in View** places it in the middle of the view). The new entity is selected, so its keys are on the **Inspector** at once. The classes come from your [entity definitions](manual/levels.md#check-maps-and-entities), or from the built-in classes of Quake, Quake II, Quake III Arena or the minimal idTech4 set, each marked with its editor colour. |
+| Add an entity | Choose **Add Entity…**, or drag a class from the **Entities** tab onto a 2D view (<kbd>Enter</kbd> or **Place in View** places it in the middle of the view). While the 3D camera is the view in use, <kbd>Enter</kbd> on a class and **Add Entity Here…** in the camera's right-click menu put the entity on the surface under the camera's pointer instead, and **Add Brush Here…** starts its box resting there. The new entity is selected, so its keys are on the **Inspector** at once. The classes come from your [entity definitions](manual/levels.md#check-maps-and-entities), or from the built-in classes of Quake, Quake II, Quake III Arena or the minimal idTech4 set, each marked with its editor colour. |
 | Add a brush | Choose a shape on the [**Shapes** tab](manual/levels.md#build-with-shapes) and drag over empty space in a 2D view (profiles such as TrenchBroom and the Radiant family), or in the 3D view with **Draw Brush** on, dragging a footprint and using the wheel for depth. **Add Brush…** previews a box, wedge, cylinder, cone or sphere first. |
 | Make a brush entity | Select brushes and choose a class under **Brush Entities** on the **Entities** tab, or **Brush Entity** > **Tie to Entity…** in the right-click menu, as in Hammer and Radiant. With no brushes selected, the class arrives as a new brush where you drop it. **Move to World** gives an entity's brushes back to the world; an entity left with none goes. |
 | Create an entity by class | Every point and brush class of your entity definitions has its own **Create** command, such as **Create light** or **Create func_door**, as in TrenchBroom: type the class in command search, or give it keys in **Help** > **Keyboard Shortcuts** (no profile gives them keys, as TrenchBroom does not). A point class goes in at the pointer in the view you used last, or in the middle of that view, its definition box standing on the brush surface or plane there and lined up with the grid, as **Paste at Cursor** places objects. A brush class makes the selected brushes and patches, with those of selected brush entities, into one, so it waits until brushes are selected; the **Brush Entity** menu uses the same commands and shows their keys. **Create Entity…** (**Edit** > **Brush Entities**, the **Create** menu above the views, or the **Tools** tab) lets you type a class instead. The commands follow the loaded definitions, and keys you give a class are kept while a map without it is open. Each is one undo step; a locked or hidden brush, one outside the open group, or a locked current layer refuses it with the reason. |

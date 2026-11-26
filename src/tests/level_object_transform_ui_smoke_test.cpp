@@ -451,7 +451,7 @@ int main(int argc, char** argv)
 
 				// The camera: the same manipulator on the box, Alt lifting a move.
 				camera->setCameraView({7, -36, 51}, 52, -28);
-				if (expect(until([&] { return camera->isEnabled(); }) && tests::settleModelViewport(*camera), "camera ready")) {
+				if (expect(until([&] { return camera->acceptsSceneInput(); }) && tests::settleModelViewport(*camera), "camera ready")) {
 					auto* lens = camera->objectGizmo();
 					const auto cameraFrame = camera->componentGizmoFrame(lens->pivot());
 					int skews = 0, corners = 0;
@@ -463,7 +463,7 @@ int main(int argc, char** argv)
 					expect(lens->tool() == LevelComponentTool::Transform && skews == 12 && corners == 12, "the camera shows every side line and corner",
 						QStringLiteral("%1 lines, %2 corners, tool %3, available %4, active %5, radius %6, perspective %7, corner at %8,%9, enabled %10")
 							.arg(skews).arg(corners).arg(int(lens->tool())).arg(lens->available()).arg(lens->active()).arg(cameraFrame.radius)
-							.arg(cameraFrame.perspective).arg(probe.x()).arg(probe.y()).arg(camera->isEnabled()));
+							.arg(cameraFrame.perspective).arg(probe.x()).arg(probe.y()).arg(camera->acceptsSceneInput()));
 					QPointF centre;
 					expect(camera->projectToView({48, 16, 16}, &centre), "box centre on screen");
 					// A point inside the box, clear of its lines and corners: the
@@ -518,7 +518,7 @@ int main(int argc, char** argv)
 				expect(shearTool->isChecked() && top->shearMode() && !transform->isChecked() && action(QStringLiteral("levelTool-select"))->isChecked()
 						&& camera->selectionShearMode() && !camera->selectionResizeBoxHandles(),
 					"the Shear Tool replaces the Transform tool and gives the camera shear handles");
-				if (expect(until([&] { return camera->isEnabled(); }) && tests::settleModelViewport(*camera), "camera ready for shear")) {
+				if (expect(until([&] { return camera->acceptsSceneInput(); }) && tests::settleModelViewport(*camera), "camera ready for shear")) {
 					const auto handles = camera->selectionResizeHandles();
 					int topFace = -1, sideFace = -1;
 					for (int id = 0; id < kBoxResizeHandles; ++id) {
@@ -551,7 +551,7 @@ int main(int argc, char** argv)
 							expect(bytes() == baseline, "the camera shear undoes");
 						}
 					}
-					expect(until([&] { return camera->isEnabled() && camera->selectionShearMode(); }) && tests::settleModelViewport(*camera), "camera ready again");
+					expect(until([&] { return camera->acceptsSceneInput() && camera->selectionShearMode(); }) && tests::settleModelViewport(*camera), "camera ready again");
 					const auto again = camera->selectionResizeHandles();
 					if (expect(sideFace >= 0 && finitePoint(again[static_cast<size_t>(sideFace)]) && camera->beginSelectionResize(again[static_cast<size_t>(sideFace)]),
 							"a side face's shear begins")) {

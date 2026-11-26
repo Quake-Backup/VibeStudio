@@ -62,7 +62,7 @@ void ApplicationShell::pasteLevelMapFromClipboard(LevelClipboardPlacement mode)
 
 bool ApplicationShell::levelCameraAnchor(LevelMapVec3* point, QString* error) const
 {
-	if (!m_levelMap3D || !m_levelMap3D->isEnabled()) {
+	if (!m_levelMap3D || !m_levelMap3D->acceptsSceneInput()) {
 		if (error) {
 			*error = tr("Wait for the map camera before placing objects there.");
 		}

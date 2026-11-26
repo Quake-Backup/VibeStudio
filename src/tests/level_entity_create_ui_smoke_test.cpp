@@ -45,6 +45,8 @@
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QTranslator>
+#include <QTreeWidget>
+#include <QTreeWidgetItemIterator>
 #ifdef SLOPSTUDIO_HAVE_QTEST
 #include <QTest>
 #endif
@@ -374,13 +376,40 @@ int main(int argc, char** argv)
 					QFocusEvent focus(QEvent::FocusIn, Qt::OtherFocusReason);
 					QApplication::sendEvent(camera, &focus);
 					// Each edit rebuilds the camera's picture; it takes no placement until then.
-					until([&] { return camera->isEnabled() && !camera->isRendering(); });
+					until([&] { return camera->acceptsSceneInput() && !camera->isRendering(); });
 					mark();
 					action(ids.first())->trigger();
 					expect(countOf(shell.levelDocument(), QStringLiteral("light")) == 2 && shell.levelDocument().undoStack.size() == depth + 1,
 						"Create light at the camera's pointer", shell.statusBar()->currentMessage());
+					const QString cameraOrigin = origin(newest(shell.levelDocument(), QStringLiteral("light")));
 					if (shell.levelDocument().undoStack.size() > depth) {
 						undoBack("undo the camera light");
+					}
+					// The Create palette and the camera menu's Add Entity Here place a
+					// class with no plan point. With the camera the view in use that
+					// is the same surface under its pointer, not the middle of a plan
+					// view (where it used to go, through the plan's coordinates).
+					if (auto* palette = shell.findChild<QTreeWidget*>(QStringLiteral("levelMapPalette"))) {
+						QTreeWidgetItem* lightRow = nullptr;
+						for (QTreeWidgetItemIterator it(palette); *it && !lightRow; ++it) {
+							if ((*it)->data(0, Qt::UserRole).toString() == QStringLiteral("entity:light")) {
+								lightRow = *it;
+							}
+						}
+						if (expect(lightRow, "the Create palette lists light")) {
+							QApplication::sendEvent(camera, &focus);
+							until([&] { return camera->acceptsSceneInput() && !camera->isRendering(); });
+							mark();
+							Q_EMIT palette->itemActivated(lightRow, 0);
+							const QString placed = origin(newest(shell.levelDocument(), QStringLiteral("light")));
+							expect(countOf(shell.levelDocument(), QStringLiteral("light")) == 2 && shell.levelDocument().undoStack.size() == depth + 1
+									&& placed == cameraOrigin,
+								"the Create palette places at the camera's pointer while the camera is the view in use",
+								QStringLiteral("%1, the camera command gave %2; %3").arg(placed, cameraOrigin, shell.statusBar()->currentMessage()));
+							if (shell.levelDocument().undoStack.size() > depth) {
+								undoBack("undo the palette's camera light");
+							}
+						}
 					}
 					focusPlan();
 					mark();

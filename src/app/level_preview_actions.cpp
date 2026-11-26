@@ -138,7 +138,7 @@ void ApplicationShell::refreshLevelMap3D()
 		m_levelMap3D->clearSkin();
 		m_levelMap3D->clearMesh();
 		m_levelMap3D->setFaceGridTriangles({});
-		m_levelMap3D->setEnabled(true);
+		m_levelMap3D->setSceneStale(false);
 		m_levelMap3DSource.clear();
 		m_levelPreviewRequestKey.clear();
 		m_levelPreviewAssets = {};
@@ -155,8 +155,10 @@ void ApplicationShell::refreshLevelMap3D()
 		m_levelPreviewWorker = new LevelPreviewWorker(this);
 		m_levelPreviewWorker->started = [this] {
 			// Picking old triangles against a changed document can edit the wrong
-			// object. Retain the picture and camera, but wait for current owners.
-			m_levelMap3D->setEnabled(false);
+			// object. The picture stays and the camera stays live (enabled, focused,
+			// flying or looking as it was); only picks and edits wait for the
+			// current owners.
+			m_levelMap3D->setSceneStale(true);
 			refreshCommandEnablement();
 			if (m_levelPreviewLabel) {
 				m_levelPreviewLabel->setText(tr("Loading level materials and geometry…"));
@@ -191,7 +193,7 @@ void ApplicationShell::refreshLevelMap3D()
 				m_levelMap3D->clearSkin();
 				m_levelMap3D->clearMesh();
 				refreshLevelMaterialAnimation(ModelMesh(), {});
-				m_levelMap3D->setEnabled(true);
+				m_levelMap3D->setSceneStale(false);
 				if (m_levelBookmarkCameraPending) { m_levelMap3D->restoreNavigationState(m_levelBookmarkCamera); }
 				m_levelPreviewLabel->setText(result.assets.cancelled ? tr("Level preview cancelled. Reload to try again.")
 																	 : tr("Level preview failed: %1").arg(result.error));
@@ -214,7 +216,7 @@ void ApplicationShell::refreshLevelMap3D()
 			m_levelMap3DOwners = result.preview.owners;
 			m_levelMap3DFaces = result.preview.ownerFaces;
 			rebuildLevelMaterialTargets(result.preview.materialTargets);
-			m_levelMap3D->setEnabled(true);
+			m_levelMap3D->setSceneStale(false);
 			refreshLevelMap3DHighlight();
 			applyPendingLevelBookmarkCamera();
 			refreshLevelCameraMarker();

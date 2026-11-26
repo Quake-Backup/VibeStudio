@@ -62,7 +62,7 @@ bool settle(ModelViewport &view)
 			QImage target(view.size(), QImage::Format_ARGB32_Premultiplied);
 			target.fill(Qt::transparent);
 			view.render(&target);
-			return view.isEnabled() && !view.isRendering();
+			return view.acceptsSceneInput() && !view.isRendering();
 		});
 }
 QTreeWidgetItem *select(QTreeWidget &palette, const QString &payload)
@@ -148,7 +148,7 @@ int main(int argc, char **argv)
 	{
 		return 1;
 	}
-	ok &= until([&] { return shell.levelDocument().sourcePath == sourcePath && camera->isEnabled() && camera->hasMesh(); });
+	ok &= until([&] { return shell.levelDocument().sourcePath == sourcePath && camera->acceptsSceneInput() && camera->hasMesh(); });
 	ok &= expect(select(*palette, QStringLiteral("entity:light")), "select point class in Create");
 	camera->setCameraView({-200, 0, 32}, 0, 0);
 	ok &= settle(*camera);
@@ -285,7 +285,7 @@ int main(int argc, char **argv)
 	auto *createPanel = shelf->parentWidget();
 	// The placement shelf is in the Entities tab's Place section.
 	ok &= expect(large.showLevelSidebarTab(QStringLiteral("entities")), "the Entities sidebar tab shows");
-	ok &= until([&] { return large.levelDocument().sourcePath == savedPath && largeCamera->isEnabled() && largeCamera->hasMesh(); });
+	ok &= until([&] { return large.levelDocument().sourcePath == savedPath && largeCamera->acceptsSceneInput() && largeCamera->hasMesh(); });
 	ok &= expect(select(*largePalette, QStringLiteral("entity:light")), "expanded Create palette selects a class");
 	largeCamera->setCameraView({-200, 32, 32}, 0, 0);
 	ok &= settle(*largeCamera);

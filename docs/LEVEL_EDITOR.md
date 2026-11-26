@@ -695,8 +695,9 @@ shader alone, so names stop deciding; Radiant's `textures/liquids/` prefix
 still counts), and unresolved faces keep the name rules. Translucent follows
 NRC's `g_filter_brush_translucent` (any face) and `g_filter_patch_translucent`,
 and adds Quake II's SURF_TRANS33/66 (0x10, 0x20) and Quake's `{` fence textures
-(the map tokenizer still reads an unquoted `{` as a brace, so only quoted
-fence names load today).
+(a texture name is read by its place on the face line and runs to the next
+white space, so `{fence01`, `wall(1)` and `+0[a]` load, save and apply as
+they are; see `quakeMapWordIsTextureName`).
 Clip keeps every clip kind; Player Clip (CONTENTS_PLAYERCLIP, playerclip, a
 `clip`, playerclip or fullclip texture), Monster Clip (CONTENTS_MONSTERCLIP,
 monsterclip, monsterclip textures, Quake's `clip`) and Weapon Clip (weapclip,
@@ -1828,6 +1829,45 @@ uncached solve. Parser throughput, complex brushes, patches, Doom sectors,
 large material sets, realistic projects, memory peaks and native platforms
 still need separate measurement and improvement. Timings are machine/build
 evidence, not portable pass/fail limits.
+
+## The Camera During an Edit
+
+Every edit has the camera's mesh built again off the GUI thread
+(`LevelPreviewWorker`). Until the new mesh arrives the camera's triangles
+name objects of the map as it was, so nothing may be picked or edited through
+them. The camera used to be disabled for that time, which also let go of held
+fly keys, ended mouse look and moved the keyboard focus out of the view on
+every edit. It now stays enabled and is marked stale instead
+(`ModelViewport::setSceneStale`, `acceptsSceneInput()`):
+
+- Looking, flying, orbiting, panning and the focus carry on; the last frame of
+  the old mesh keeps being drawn from the moving camera.
+- Whatever reads the scene under the pointer waits, through the same test it
+  uses while a frame renders (`isRendering()`): picks, the selection move,
+  handles, clip points, plane drags, strokes and surface placement. Gestures
+  that were editing the old scene end, as they did when the view lost focus.
+- A click that arrives while the scene is stale, or before a frame of the
+  current camera has been drawn, is kept and answered when that frame is
+  shown, provided the camera has not moved and no other press has begun. A
+  click on a frame that is only due again for a highlight or a material tick
+  is answered at once from the frame on screen, since it shows the same
+  triangles.
+
+`level-camera-drive-keys-ui-smoke` holds a fly key across an edit and checks
+that the camera stays enabled, focused and moving. The mesh is still rebuilt
+whole; patching only the changed brushes remains open.
+
+### Picking brushes in the 2D views
+
+A brush or patch is picked by its body as well as by its outline. With no
+marker or outline within reach, a click selects the topmost brush or patch
+whose projection holds the point (`MapViewport::bodyHitAt`, the order
+`objectsAt()` gives Radiant's tunnel selection), the hover line names it, and
+a drag that starts inside a selected one moves the selection in every
+profile. A drag from inside an unselected body is still the profile's empty
+drag. Doom maps keep their sector rule, and a thing taken off the views with
+**Show** > **Things** is neither picked nor banded; vertices, which are not
+drawn by default, still hold their corners.
 
 ## Edit Operation Scaling
 
@@ -4547,9 +4587,23 @@ Quake II, Quake III, binary Doom, or binary Hexen. Brush rooms contain six
 walls/floor/ceiling brushes, a player start, and a light; Doom rooms contain one
 sector and a player start. Texture names reference your own game/project assets.
 The editor includes no commercial textures; review Dependencies before building.
+A Doom or Hexen room left without texture names takes names its game's IWAD
+holds: `STARTAN3`, `FLOOR4_8` and `CEIL3_5`, or `FOREST01`, `F_009` and `F_082`
+for Hexen (`levelMapDoomDefaultTextures`). Heretic and Strife share Doom's map
+format, so give those rooms their own names.
 New Quake II documents carry a harmless target comment so Levels Compile and
-CLI `map compile-plan` retain `-q2bsp` after reopening or recovery. Existing
-unmarked maps keep their existing compiler/profile behavior.
+CLI `map compile-plan` retain `-q2bsp` after reopening or recovery. One
+function, `levelMapTargetsQuake2`, decides for every compile path: that
+comment or TrenchBroom's `// Game: Quake 2` first line is Quake II, and
+TrenchBroom naming another game is not; an unmarked map is Quake II only when
+it shows nothing only Quake has (a `wad` or `worldtype` key, a Quake-only
+class) and either a class only Quake II has or Quake II face fields with
+folder texture names. The Quake build pipelines add `-q2bsp` from the map
+file's first line, or from `BuildPipelineRequest::mapTarget` when the caller
+passes a target. The Build page passes the open document's target when the
+pipeline's input is that map, and `build plan` and `build run` read a map
+whose first line declares nothing whole to decide, so every route chooses the
+same BSP target as **Run Profile**.
 
 **Save** (`Ctrl+S` while Levels has focus) chooses a path for an untitled map and
 then saves that document in place. **Save As** chooses another destination and
@@ -4598,7 +4652,7 @@ The CLI uses these same services:
 
 ```sh
 slopstudio --cli map new --game quake3 --preset room --output ./maps/arena.map --dry-run --json
-slopstudio --cli map new --game doom --map MAP01 --texture WALL --floor-texture FLOOR --ceiling-texture CEILING --output ./maps/start.wad
+slopstudio --cli map new --game doom --map MAP01 --texture STARTAN3 --floor-texture FLOOR4_8 --ceiling-texture CEIL3_5 --output ./maps/start.wad
 slopstudio --cli map recoveries ./profile/map-recovery --json
 slopstudio --cli map recover ./profile/map-recovery/<uuid>.vsrecovery --output ./maps/recovered.map --dry-run --json
 ```

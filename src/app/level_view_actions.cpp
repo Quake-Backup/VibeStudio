@@ -669,7 +669,7 @@ void ApplicationShell::frameLevelPlanViews(bool selection)
 void ApplicationShell::followLevelCamera(bool force)
 {
 	if (m_applyingLevelViewNavigation || m_applyingLevelViewLayout || m_buildingUi || (!force && !m_levelViewLinks.followCamera)
-		|| m_levelPlanViews.size() != 3 || !m_levelMap3D || !m_levelMap3D->isEnabled() || !m_levelMap3D->hasMesh()
+		|| m_levelPlanViews.size() != 3 || !m_levelMap3D || !m_levelMap3D->acceptsSceneInput() || !m_levelMap3D->hasMesh()
 		|| m_levelMap3DSource != QString::number(m_levelMapLoadSerial) || m_levelMapDocument.format == LevelMapFormat::Unknown) { return; }
 	const auto camera = m_levelMap3D->navigationState();
 	if (!validateCameraViewState(camera)) { return; }

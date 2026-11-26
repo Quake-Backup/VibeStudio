@@ -19,6 +19,7 @@
 #include "core/level_patch.h"
 #include "core/level_brush.h"
 #include "core/level_document.h"
+#include "core/entity_builtin_catalogue.h"
 #include "core/level_texture_mapping.h"
 #include "core/level_surface.h"
 #include "core/level_face_flags.h"
@@ -491,6 +492,9 @@ QVector<WadLump> readWadLumps(const QString& path, QString* magicOut, QString* e
 constexpr int kLinedefTwoSided = 0x0004;
 constexpr int kDoomCoordinateMin = -32768;
 constexpr int kDoomCoordinateMax = 32767;
+// The most vertices, linedefs, sidedefs or sectors a binary Doom or Hexen map
+// can number: see validateDoomWriteRanges.
+constexpr qsizetype kDoomMaxIndexedRecords = 65535;
 
 bool isEmptyTextureName(const QString& value)
 {
@@ -915,8 +919,15 @@ bool parseDoomWadGroup(const LevelMapLoadRequest& request, const QVector<WadLump
 	}
 	warnTrailingBytes(document, QStringLiteral("SECTORS"), sectorBytes.size(), 26, QStringLiteral("trailing-sector-bytes"));
 
-	for (const LevelMapDoomSidedef& sidedef : document->doomSidedefs) {
+	for (LevelMapDoomSidedef& sidedef : document->doomSidedefs) {
 		if ((sidedef.id & 255) == 0) { loadCancellationCheckpoint(&request); }
+		// The sector number is unsigned on disk. It is read signed, so that a
+		// stray 0xffff stays -1, and a number past 32767 is taken as unsigned
+		// only when the map has that many sectors: it is then a real reference
+		// and writes back as the same two bytes.
+		if (sidedef.sector < 0 && sidedef.sector + 65536 < document->doomSectors.size()) {
+			sidedef.sector += 65536;
+		}
 		if (sidedef.sector < 0 || sidedef.sector >= document->doomSectors.size()) {
 			addIssue(document, LevelMapIssueSeverity::Error, QStringLiteral("sidedef-invalid-sector"), QCoreApplication::translate("SlopStudioLevelMap", "Sidedef references a sector outside SECTORS."), sidedefObjectId(sidedef.id));
 		}
@@ -970,6 +981,15 @@ bool isMapPunct(QChar ch)
 		|| ch == QLatin1Char(')') || ch == QLatin1Char('[') || ch == QLatin1Char(']');
 }
 
+// Braces, brackets and parentheses are punctuation everywhere except in a
+// texture name, which is read by its place and runs to the next white space,
+// as the compilers read it (quakeMapWordIsTextureName): Quake's fence textures
+// open with a brace ("{fence01"), and names such as "wall(1)" hold the others.
+// A face names its texture after its parenthesised groups (three points; for
+// brushDef a matrix as well; for brushDef3 a plane and a matrix), and a patch
+// names its shader first thing inside its block. A quoted string ends at its
+// closing quote, with `\"` and `\\` read as quakeMapStringEnd reads them, and
+// its text is kept as the file has it, escapes included.
 QVector<MapToken> tokenizeMapText(const QString& text, QStringList* comments, const LevelMapLoadRequest* request = nullptr)
 {
 	QVector<MapToken> tokens;
@@ -978,6 +998,25 @@ QVector<MapToken> tokenizeMapText(const QString& text, QStringList* comments, co
 	int lineStart = 0;
 	int index = 0;
 	int lastCheckpoint = -4096;
+	// Where the next texture name is expected. Among a face's groups: after
+	// at least one has closed and before the name has been read. In a patch:
+	// right after the brace that follows patchDef2 or patchDef3.
+	enum class NameContext { Faces, PatchKeyword, PatchName, PatchBody };
+	NameContext context = NameContext::Faces;
+	int parenDepth = 0;
+	int groups = 0;
+	bool nameRead = false;
+	const auto restartFace = [&] {
+		parenDepth = 0;
+		groups = 0;
+		nameRead = false;
+	};
+	const auto nameTaken = [&] {
+		nameRead = true;
+		if (context == NameContext::PatchName) {
+			context = NameContext::PatchBody;
+		}
+	};
 	const auto checkpoint = [&] {
 		if (index - lastCheckpoint >= 4096) {
 			loadCheckpoint(request, LevelMapLoadPhase::Tokenizing, index, size);
@@ -1025,23 +1064,66 @@ QVector<MapToken> tokenizeMapText(const QString& text, QStringList* comments, co
 			index = std::min(size, index + 2);
 			continue;
 		}
+		const bool nameHere = context == NameContext::PatchName
+			|| (context == NameContext::Faces && parenDepth == 0 && groups > 0 && !nameRead);
+		if (nameHere && ch != QLatin1Char('"')) {
+			int stop = index;
+			while (stop < size && !text.at(stop).isSpace()) {
+				++stop;
+			}
+			if (quakeMapWordIsTextureName(QStringView(text).mid(index, stop - index))) {
+				tokens.push_back({MapTokenType::Word, text.mid(index, stop - index), line, index - lineStart});
+				index = stop;
+				nameTaken();
+				continue;
+			}
+			// Punctuation where the name should stand. An opening parenthesis is
+			// one more group ahead of the name (a brushDef matrix) and a brace
+			// restarts the count below; anything else means the name is missing,
+			// and what follows it is not to be taken for one.
+			if (context == NameContext::PatchName || (ch != QLatin1Char('(') && ch != QLatin1Char('{') && ch != QLatin1Char('}'))) {
+				nameTaken();
+			}
+		}
 		if (ch == QLatin1Char('"')) {
 			const int column = index - lineStart;
-			++index;
-			const int start = index;
-			while (index < size && text.at(index) != QLatin1Char('"') && text.at(index) != QLatin1Char('\n')) {
-				checkpoint();
-				++index;
-			}
-			tokens.push_back({MapTokenType::String, text.mid(start, index - start), line, column});
-			if (index < size && text.at(index) == QLatin1Char('"')) {
-				++index;
+			const int end = static_cast<int>(quakeMapStringEnd(text, index));
+			checkpoint();
+			tokens.push_back({MapTokenType::String, text.mid(index + 1, end - index - 1), line, column});
+			index = end < size && text.at(end) == QLatin1Char('"') ? end + 1 : end;
+			if (nameHere) {
+				nameTaken();
+			} else if (context == NameContext::PatchKeyword) {
+				context = NameContext::Faces;
 			}
 			continue;
 		}
 		if (isMapPunct(ch)) {
 			tokens.push_back({MapTokenType::Punct, QString(ch), line, index - lineStart});
 			++index;
+			if (ch == QLatin1Char('{')) {
+				if (context == NameContext::PatchKeyword) {
+					context = NameContext::PatchName;
+				}
+				restartFace();
+			} else if (ch == QLatin1Char('}')) {
+				context = NameContext::Faces;
+				restartFace();
+			} else {
+				if (context == NameContext::PatchKeyword) {
+					context = NameContext::Faces;
+				}
+				if (ch == QLatin1Char('(')) {
+					// A group after the name opens the next face.
+					if (parenDepth == 0 && nameRead) {
+						groups = 0;
+						nameRead = false;
+					}
+					++parenDepth;
+				} else if (ch == QLatin1Char(')') && parenDepth > 0 && --parenDepth == 0) {
+					++groups;
+				}
+			}
 			continue;
 		}
 		const int start = index;
@@ -1062,6 +1144,12 @@ QVector<MapToken> tokenizeMapText(const QString& text, QStringList* comments, co
 			continue;
 		}
 		tokens.push_back({MapTokenType::Word, text.mid(start, index - start), line, start - lineStart});
+		const QString& word = tokens.constLast().text;
+		const bool patchKeyword = word.compare(QLatin1StringView("patchDef2"), Qt::CaseInsensitive) == 0
+			|| word.compare(QLatin1StringView("patchDef3"), Qt::CaseInsensitive) == 0;
+		if (context == NameContext::PatchKeyword || (context == NameContext::Faces && parenDepth == 0 && groups == 0)) {
+			context = patchKeyword ? NameContext::PatchKeyword : NameContext::Faces;
+		}
 	}
 	return tokens;
 }
@@ -2077,6 +2165,42 @@ QByteArray doomSectorBytes(const QVector<LevelMapDoomSector>& sectors)
 bool validateDoomWriteRanges(const LevelMapDocument& document, QStringList* errors)
 {
 	bool ok = true;
+	// A binary map numbers its records in 16 bits, and 65535 (0xffff) is taken:
+	// on a linedef it means "no sidedef", and ports read it as "none" for a
+	// sidedef's sector and as the end of a blockmap list too. The last usable
+	// number is therefore 65534, so a lump holds at most 65,535 records that
+	// others refer to. Past that the numbers wrap when they are narrowed to 16
+	// bits and the WAD is written with its references crossed, so the save is
+	// refused instead. Things are referred to by nothing; UDMF has no such limit.
+	if (document.doomVertices.size() > kDoomMaxIndexedRecords) {
+		errors->push_back(QCoreApplication::translate("SlopStudioLevelMap",
+			"The map has %1 vertices, but a binary Doom or Hexen map can number at most %2. Nothing was written: saving would corrupt the map.")
+			.arg(document.doomVertices.size()).arg(kDoomMaxIndexedRecords));
+		ok = false;
+	}
+	if (document.doomLinedefs.size() > kDoomMaxIndexedRecords) {
+		errors->push_back(QCoreApplication::translate("SlopStudioLevelMap",
+			"The map has %1 linedefs, but a binary Doom or Hexen map can number at most %2. Nothing was written: saving would corrupt the map.")
+			.arg(document.doomLinedefs.size()).arg(kDoomMaxIndexedRecords));
+		ok = false;
+	}
+	if (document.doomSidedefs.size() > kDoomMaxIndexedRecords) {
+		errors->push_back(QCoreApplication::translate("SlopStudioLevelMap",
+			"The map has %1 sidedefs, but a binary Doom or Hexen map can number at most %2 (number 65535 marks a missing side). Nothing was written: saving would corrupt the map.")
+			.arg(document.doomSidedefs.size()).arg(kDoomMaxIndexedRecords));
+		ok = false;
+	}
+	if (document.doomSectors.size() > kDoomMaxIndexedRecords) {
+		errors->push_back(QCoreApplication::translate("SlopStudioLevelMap",
+			"The map has %1 sectors, but a binary Doom or Hexen map can number at most %2. Nothing was written: saving would corrupt the map.")
+			.arg(document.doomSectors.size()).arg(kDoomMaxIndexedRecords));
+		ok = false;
+	}
+	if (!ok) {
+		// One line for each lump over its limit is enough: the checks below
+		// would add a line for every record of a map this large.
+		return false;
+	}
 	const auto nativeInteger = [](double value) { return fitsDoomCoordinate(value) && value == std::trunc(value); };
 	for (const LevelMapDoomVertex& vertex : document.doomVertices) {
 		if (!fitsDoomCoordinate(vertex.x) || !fitsDoomCoordinate(vertex.y)) {
@@ -2302,8 +2426,9 @@ QVector<QuotedSpan> quotedSpansOnLine(const QString& line)
 			break;
 		}
 		if (ch == QLatin1Char('"')) {
-			const qsizetype close = line.indexOf(QLatin1Char('"'), index + 1);
-			if (close < 0) {
+			// The same end the tokenizer finds, so a value holding `\"` is one span.
+			const qsizetype close = quakeMapStringEnd(line, index);
+			if (close >= line.size() || line.at(close) != QLatin1Char('"')) {
 				break;
 			}
 			spans.push_back({index, close});
@@ -2675,7 +2800,19 @@ bool faceTextureSpan(const QString& line, qsizetype* start, qsizetype* end)
 			++index;
 		}
 	};
+	const auto wordEnd = [&line](qsizetype from) {
+		while (from < line.size() && !line.at(from).isSpace()) {
+			++from;
+		}
+		return from;
+	};
+	int groups = 0;
 	while (index < line.size() && line.at(index) == QLatin1Char('(')) {
+		// A name may open with a parenthesis too ("(wall"): the tokenizer's
+		// rule tells it from one more group.
+		if (groups > 0 && quakeMapWordIsTextureName(QStringView(line).mid(index, wordEnd(index) - index))) {
+			break;
+		}
 		int depth = 0;
 		do {
 			if (line.at(index) == QLatin1Char('(')) {
@@ -2685,23 +2822,26 @@ bool faceTextureSpan(const QString& line, qsizetype* start, qsizetype* end)
 			}
 			++index;
 		} while (index < line.size() && depth > 0);
+		++groups;
 		skipSpace();
 	}
 	if (index >= line.size()) {
 		return false;
 	}
 	if (line.at(index) == QLatin1Char('"')) {
-		const qsizetype close = line.indexOf(QLatin1Char('"'), index + 1);
-		if (close < 0) {
+		const qsizetype close = quakeMapStringEnd(line, index);
+		if (close >= line.size() || line.at(close) != QLatin1Char('"')) {
 			return false;
 		}
 		*start = index + 1;
 		*end = close;
 		return true;
 	}
-	qsizetype stop = index;
-	while (stop < line.size() && !line.at(stop).isSpace()) {
-		++stop;
+	// As the tokenizer reads it: the word up to the next white space, unless it
+	// is punctuation standing where the name should be.
+	const qsizetype stop = wordEnd(index);
+	if (!quakeMapWordIsTextureName(QStringView(line).mid(index, stop - index))) {
+		return false;
 	}
 	*start = index;
 	*end = stop;
@@ -2730,19 +2870,20 @@ bool patchShaderSpan(const QString& line, int column, qsizetype* start, qsizetyp
 		return false;
 	}
 	if (line.at(column) == QLatin1Char('"')) {
-		const qsizetype close = line.indexOf(QLatin1Char('"'), column + 1);
-		if (close < 0) {
+		const qsizetype close = quakeMapStringEnd(line, column);
+		if (close >= line.size() || line.at(close) != QLatin1Char('"')) {
 			return false;
 		}
 		*start = column + 1;
 		*end = close;
 		return true;
 	}
+	// A bare name runs to the next white space, as the tokenizer reads it.
 	qsizetype stop = column;
-	while (stop < line.size() && !line.at(stop).isSpace() && !isMapPunct(line.at(stop)) && line.at(stop) != QLatin1Char('"')) {
+	while (stop < line.size() && !line.at(stop).isSpace()) {
 		++stop;
 	}
-	if (stop == column) {
+	if (!quakeMapWordIsTextureName(QStringView(line).mid(column, stop - column))) {
 		return false;
 	}
 	*start = column;
@@ -3881,11 +4022,39 @@ bool isWorldspawnEntity(const LevelMapEntity& entity)
 	return entity.className.compare(QStringLiteral("worldspawn"), Qt::CaseInsensitive) == 0;
 }
 
-// A double quote or a line break would end the quoted key or value early, and
-// every tool after it would misread the rest of the file.
+// Whether a key or value reads back as written when it is put between
+// quotes. Values are kept as the file has them, escapes included, so a double
+// quote has to arrive escaped (`\"`): a bare one would end the string early, as
+// a line break does, and every tool after it would misread the rest of the
+// file. A lone backslash at the end would escape the closing quote. `\\` is a
+// backslash that escapes nothing; any other backslash pair (`\n`, a path's
+// `\q`) is two ordinary characters, left for the game to read. This is the
+// rule quakeMapStringEnd reads by.
 bool isWritableMapString(const QString& value)
 {
-	return !value.contains(QLatin1Char('"')) && !value.contains(QLatin1Char('\n')) && !value.contains(QLatin1Char('\r'));
+	for (qsizetype index = 0; index < value.size(); ++index) {
+		const QChar ch = value.at(index);
+		if (ch == QLatin1Char('"') || ch == QLatin1Char('\n') || ch == QLatin1Char('\r')) {
+			return false;
+		}
+		if (ch == QLatin1Char('\\')) {
+			if (index + 1 == value.size()) {
+				return false;
+			}
+			const QChar next = value.at(index + 1);
+			if (next == QLatin1Char('\\') || next == QLatin1Char('"')) {
+				++index;
+			}
+		}
+	}
+	return true;
+}
+
+// What isWritableMapString() refuses, in words.
+QString unwritableMapStringText()
+{
+	return QCoreApplication::translate("SlopStudioLevelMap",
+		"Map keys and values cannot contain line breaks or bare double quotes (write \\\" for a quotation mark), and cannot end with a single backslash.");
 }
 
 template <typename Item>
@@ -6334,7 +6503,7 @@ QString entityPropertyProblem(LevelMapDocument* document, int entityId, const QS
 		return QCoreApplication::translate("SlopStudioLevelMap", "Entity property key is required.");
 	}
 	if (isTextMapFormat(document->format) && (!isWritableMapString(key) || !isWritableMapString(value))) {
-		return QCoreApplication::translate("SlopStudioLevelMap", "Map keys and values cannot contain double quotes or line breaks.");
+		return unwritableMapStringText();
 	}
 	if (document->format == LevelMapFormat::DoomWad && thingById(document, entityId)) {
 		QString problem = doomThingFieldProblem(key, value, document->doomFormat == LevelMapDoomFormat::Hexen);
@@ -7296,7 +7465,7 @@ bool addLevelMapEntity(LevelMapDocument* document, const QString& className, con
 	}
 	for (const LevelMapProperty& property : entity.properties) {
 		if (!isWritableMapString(property.key) || !isWritableMapString(property.value)) {
-			return fail(QCoreApplication::translate("SlopStudioLevelMap", "Map keys and values cannot contain double quotes or line breaks."));
+			return fail(unwritableMapStringText());
 		}
 	}
 
@@ -10248,14 +10417,19 @@ QVector<LevelMapTextureUse> levelMapTextureUsage(const LevelMapDocument& documen
 
 namespace {
 
-// Why `name` cannot be written as a texture, or empty when it can: anything
-// the map tokenizer would split on cannot be read back.
+// Why `name` cannot be written as a texture, or empty when it can: only what
+// the map reader would not read back as that one name. Braces, brackets and
+// parentheses are part of a name ("{fence01", "wall(1)"), as they are to the
+// compilers; white space and quotes end one.
 QString textureNameProblem(const LevelMapDocument& document, const QString& name)
 {
 	for (const QChar ch : name) {
-		if (ch.isSpace() || QStringLiteral("\"{}()[]").contains(ch)) {
-			return QCoreApplication::translate("SlopStudioLevelMap", "A texture name cannot contain spaces, quotes, braces, brackets, or parentheses.");
+		if (ch.isSpace() || ch == QLatin1Char('"')) {
+			return QCoreApplication::translate("SlopStudioLevelMap", "A texture name cannot contain spaces or quotes.");
 		}
+	}
+	if (const QString problem = levelTextureNameBracketProblem(name); !problem.isEmpty()) {
+		return problem;
 	}
 	if (name.contains(QStringLiteral("//"))) {
 		return QCoreApplication::translate("SlopStudioLevelMap", "A texture name cannot contain //, which starts a comment.");
@@ -14535,19 +14709,20 @@ QString defaultDoomWallTexture(const QVector<LevelMapDoomSidedef>& sidedefs, Lev
 	if (!best.isEmpty()) {
 		return best;
 	}
-	return format == LevelMapDoomFormat::Hexen ? QStringLiteral("FOREST01") : QStringLiteral("STARTAN3");
+	return levelMapDoomDefaultTextures(format).wall;
 }
 
 // A sector for a map that has none to copy: the floor and ceiling flats it
-// uses most, 128 units high.
-LevelMapDoomSector defaultDoomSector(const QVector<LevelMapDoomSector>& sectors)
+// uses most, or the stock ones of the map's format, 128 units high.
+LevelMapDoomSector defaultDoomSector(const QVector<LevelMapDoomSector>& sectors, LevelMapDoomFormat format)
 {
 	LevelMapDoomSector sector;
 	sector.floorHeight = 0;
 	sector.ceilingHeight = 128;
 	sector.lightLevel = 160;
-	sector.floorTexture = QStringLiteral("FLOOR4_8");
-	sector.ceilingTexture = QStringLiteral("CEIL3_5");
+	const LevelMapDoomDefaultTextures stock = levelMapDoomDefaultTextures(format);
+	sector.floorTexture = stock.floor;
+	sector.ceilingTexture = stock.ceiling;
 	QHash<QString, int> floors;
 	QHash<QString, int> ceilings;
 	for (const LevelMapDoomSector& other : sectors) {
@@ -15060,7 +15235,8 @@ bool drawLevelMapDoomSector(LevelMapDocument* document, const QVector<LevelMapVe
 				}
 			}
 		}
-		sector = neighbour >= 0 && neighbour < topology.sectors.size() ? topology.sectors.at(neighbour) : defaultDoomSector(topology.sectors);
+		sector = neighbour >= 0 && neighbour < topology.sectors.size() ? topology.sectors.at(neighbour)
+			: defaultDoomSector(topology.sectors, document->doomFormat);
 	}
 	sector.special = 0;
 	sector.tag = 0;
@@ -15375,7 +15551,7 @@ bool makeLevelMapDoomSectorAt(LevelMapDocument* document, double x, double y, in
 	const int replaced = most(before);
 	const int neighbour = most(beside);
 	LevelMapDoomSector sector = replaced >= 0 ? topology.sectors.at(replaced)
-		: (neighbour >= 0 ? topology.sectors.at(neighbour) : defaultDoomSector(topology.sectors));
+		: (neighbour >= 0 ? topology.sectors.at(neighbour) : defaultDoomSector(topology.sectors, document->doomFormat));
 	sector.special = 0;
 	sector.tag = 0;
 	const int newSector = topology.addSector(sector);
@@ -17171,8 +17347,9 @@ CompilerCommandRequest compilerRequestForLevelMap(const LevelMapDocument& docume
 			: (document.format == LevelMapFormat::Quake3Map ? QStringLiteral("slopmap3-bsp") : QStringLiteral("slopmap2-bsp")))
 		: profileId.trimmed();
 	request.inputPath = document.outputPath.trimmed().isEmpty() ? document.sourcePath : document.outputPath;
-	if (request.profileId == QStringLiteral("slopmap2-bsp") && document.originalText.section(QLatin1Char('\n'), 0, 0).trimmed() == QString::fromLatin1(kQuake2MapTargetHeader).trimmed()) {
-		request.extraArguments << QStringLiteral("-q2bsp");
+	// Quake and Quake II maps share the profile; the map says which BSP to write.
+	if (levelMapTargetsQuake2(document)) {
+		addQuake2BspTarget(&request);
 	}
 	request.outputPath = outputPath;
 	request.workingDirectory = QFileInfo(request.inputPath).absolutePath();

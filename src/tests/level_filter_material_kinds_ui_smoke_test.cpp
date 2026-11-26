@@ -245,7 +245,7 @@ int main(int argc, char** argv)
 
 				// Translucent off: the see-through shaders leave every view.
 				const QString glass = QStringLiteral("base_wall/glass");
-				expect(until([&] { return camera->isEnabled() && camera->hasMesh() && cameraTriangles(camera, glass) > 0; }), "the camera draws the glass");
+				expect(until([&] { return camera->acceptsSceneInput() && camera->hasMesh() && cameraTriangles(camera, glass) > 0; }), "the camera draws the glass");
 				command(QStringLiteral("translucent"))->trigger();
 				expect(view->filteredCount() == 6 && view->isHidden(LevelMapSelectionKind::QuakeBrush, 0) && view->isHidden(LevelMapSelectionKind::QuakeBrush, 9)
 						&& view->isHidden(LevelMapSelectionKind::QuakePatch, 0) && !view->isHidden(LevelMapSelectionKind::QuakeBrush, 15)
@@ -254,7 +254,7 @@ int main(int argc, char** argv)
 				expect(!command(QStringLiteral("translucent"))->isChecked()
 						&& !shell.findChild<QCheckBox*>(QStringLiteral("levelFilter-translucent"))->isChecked(),
 					"the command and the check box agree");
-				expect(until([&] { return camera->isEnabled() && camera->hasMesh() && cameraTriangles(camera, glass) == 0
+				expect(until([&] { return camera->acceptsSceneInput() && camera->hasMesh() && cameraTriangles(camera, glass) == 0
 										  && cameraTriangles(camera, QStringLiteral("base_wall/wall")) > 0; }),
 					"the camera leaves the glass out", QString::number(cameraTriangles(camera, glass)));
 				command(QStringLiteral("translucent"))->trigger();

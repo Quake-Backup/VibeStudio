@@ -46,9 +46,20 @@ void ApplicationShell::addLevelMapBrushFromUi(const QPointF &viewPoint)
 	const double hidden =
 		statistics.mins.valid && statistics.maxs.valid ? (component(statistics.mins) + component(statistics.maxs)) / 2 : 0;
 	const auto point = viewPoint.x() < 0 ? QPointF(m_levelMapViewport->rect().center()) : viewPoint;
-	const auto center = m_levelMapViewport->worldPositionAt(point, hidden);
+	auto center = m_levelMapViewport->worldPositionAt(point, hidden);
 	const double grid = m_levelMapViewport->gridSize();
 	const double size = std::max(64.0, grid * 2);
+	// No plan point, and the camera is the view in use: the box starts resting
+	// on the surface under the camera's pointer rather than in the middle of
+	// a plan view. Without a surface there the plan's middle still serves.
+	if (viewPoint.x() < 0 && m_levelMap3D && levelMap3DShowing() && (m_levelLastFocusedView == m_levelMap3D || !levelMap2DShowing())) {
+		CameraSurfacePoint surface;
+		if (m_levelMap3D->acceptsSceneInput() && !m_levelMap3D->isRendering()
+			&& m_levelMap3D->surfacePointAt(m_levelMap3D->commandPosition(), &surface)) {
+			center = {surface.position[0] + surface.normal[0] * size / 2, surface.position[1] + surface.normal[1] * size / 2,
+					  surface.position[2] + surface.normal[2] * size / 2, true};
+		}
+	}
 	request.mins = {snapLevelMapCoordinate(center.x - size / 2, grid), snapLevelMapCoordinate(center.y - size / 2, grid),
 					snapLevelMapCoordinate(center.z - size / 2, grid), true};
 	request.maxs = {request.mins.x + size, request.mins.y + size, request.mins.z + size, true};

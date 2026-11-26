@@ -2474,6 +2474,28 @@ QWidget* ApplicationShell::buildWorkspacePage()
 	return assembleStudioPage(header, nullptr, createScrollSurface(content, tr("Workspace scroll area")));
 }
 
+namespace {
+
+// The Levels page's own column: its status strip above its workbench.
+//
+// The page sits in a scroll surface (assembleStudioPage()), and QScrollArea
+// gives a body whose layout is height-for-width the height that layout would
+// *like* at the surface's width, however little room there is. The status
+// strip's wrapping text makes this column height-for-width, and the
+// workbench's liking is two rows of 640x480 views in the four-view layouts,
+// so on a 1080-line display the lower views fell below the fold and the
+// whole page scrolled, although every view can go down to 180 lines. Saying
+// no here has the scroll surface fit the column to the room there is and
+// scroll only when its minimum does not fit; the strip's text still wraps,
+// since the box layout arranges its own items by their height-for-width.
+class LevelsPageColumn final : public QVBoxLayout {
+public:
+	using QVBoxLayout::QVBoxLayout;
+	[[nodiscard]] bool hasHeightForWidth() const override { return false; }
+};
+
+} // namespace
+
 QWidget* ApplicationShell::buildLevelsPage()
 {
 	auto* header = new PageHeader(QStringLiteral("map"), tr("Levels"));
@@ -3398,7 +3420,7 @@ QWidget* ApplicationShell::buildLevelsPage()
 	m_layoutSplitters.insert(workbench->objectName(), workbench);
 
 	auto* body = new QWidget;
-	auto* bodyLayout = new QVBoxLayout(body);
+	auto* bodyLayout = new LevelsPageColumn(body);
 	bodyLayout->setContentsMargins(0, 0, 0, 0);
 	bodyLayout->setSpacing(0);
 	bodyLayout->addWidget(statusStripHost(m_levelMapState));
@@ -8896,6 +8918,14 @@ void ApplicationShell::placeLevelMapEntity(const QString& className, const QPoin
 {
 	if (!m_levelMapViewport || (m_levelMapDocument.format != LevelMapFormat::QuakeMap && m_levelMapDocument.format != LevelMapFormat::Quake3Map)) {
 		statusBar()->showMessage(tr("Open a Quake-family .map to add entities."));
+		return;
+	}
+	// No plan point, and the camera is the view in use (its menu, or the
+	// Create palette while working there): the class goes on the surface
+	// under the camera's pointer, through the service Create <class> uses,
+	// instead of into the middle of a plan view that may not even be showing.
+	if (viewPoint.x() < 0.0 && levelMap3DShowing() && (m_levelLastFocusedView == m_levelMap3D || !levelMap2DShowing())) {
+		createLevelEntityFromUi(className);
 		return;
 	}
 	const QPointF point = viewPoint.x() < 0.0 ? QPointF(m_levelMapViewport->rect().center()) : viewPoint;
@@ -20267,7 +20297,7 @@ void ApplicationShell::refreshCommandEnablement()
 	for (const auto& id : {QStringLiteral("map.linkPlanCenters"), QStringLiteral("map.linkPlanZoom"), QStringLiteral("map.followCamera")}) {
 		m_commands->setEnabled(id, hasMap && !m_settings.isReadOnly());
 	}
-	m_commands->setEnabled(QStringLiteral("map.centerPlansOnCamera"), hasMap && m_levelMap3D && m_levelMap3D->isEnabled() && m_levelMap3D->hasMesh()
+	m_commands->setEnabled(QStringLiteral("map.centerPlansOnCamera"), hasMap && m_levelMap3D && m_levelMap3D->acceptsSceneInput() && m_levelMap3D->hasMesh()
 		&& m_levelMap3DSource == QString::number(m_levelMapLoadSerial));
 	m_commands->setEnabled(QStringLiteral("map.manageViews"), hasMap);
 	m_commands->setEnabled(QStringLiteral("map.nextSavedView"), hasMap && !m_levelBookmarks.isEmpty());
@@ -26198,8 +26228,18 @@ void ApplicationShell::showLevelMapContextMenu(const QPoint& globalPosition, boo
 		openModelSourcePath(editableSourceForModelEntry(entityModel));
 		return;
 	}
+	// A menu opened in the 3D camera names a point in that view, which means
+	// nothing in a plan view's coordinates: "here" is then the surface under
+	// the camera's pointer, which the placing routines find themselves once
+	// the camera is the view in use.
+	const bool fromCamera = fromViewport && m_levelMap3D && m_levelMap3D->isVisible()
+		&& m_levelMap3D->rect().contains(m_levelMap3D->mapFromGlobal(globalPosition));
+	if (fromCamera) {
+		m_levelLastFocusedView = m_levelMap3D;
+	}
+	const QPointF planPoint = fromViewport && !fromCamera ? QPointF(m_levelMapViewport->mapFromGlobal(globalPosition)) : QPointF(-1.0, -1.0);
 	if (chosen == addEntity) {
-		const QPointF point = fromViewport ? QPointF(m_levelMapViewport->mapFromGlobal(globalPosition)) : QPointF(-1.0, -1.0);
+		const QPointF point = planPoint;
 		if (doomMap) {
 			addLevelMapThingFromUi(point);
 		} else {
@@ -26210,7 +26250,7 @@ void ApplicationShell::showLevelMapContextMenu(const QPoint& globalPosition, boo
 	} else if (chosen == showAll) {
 		showAllLevelMapObjects();
 	} else if (chosen && chosen == addBrush) {
-		addLevelMapBrushFromUi(fromViewport ? QPointF(m_levelMapViewport->mapFromGlobal(globalPosition)) : QPointF(-1.0, -1.0));
+		addLevelMapBrushFromUi(planPoint);
 	} else if (chosen && chosen == editBrushComponents) {
 		editLevelMapBrushComponentsFromUi();
 	} else if (chosen && chosen == addPatch) {
@@ -27284,6 +27324,14 @@ BuildPipelineRequest ApplicationShell::currentBuildPipelineRequest(bool dryRun) 
 		request.gameModDirectory = m_launchGameDirectory->text().trimmed();
 	}
 	if (preparedLevelBuildWorkspaceActive()) { configureLevelBuildPipeline(*m_levelBuildWorkspace, &request); }
+	// The open map says which game it builds for. A pipeline reading the file
+	// can only go by its first line, so a Quake II map that declares nothing
+	// there (one written by an editor other than SlopStudio or TrenchBroom)
+	// would otherwise be compiled as a Quake map.
+	if (request.mapTarget.isEmpty() && m_levelMapDocument.format != LevelMapFormat::Unknown
+		&& sameFilePath(request.inputPath, openLevelMapBuildPath())) {
+		request.mapTarget = levelBuildTargetForDocument(m_levelMapDocument);
+	}
 	return request;
 }
 

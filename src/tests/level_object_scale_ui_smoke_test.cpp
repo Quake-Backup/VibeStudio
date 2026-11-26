@@ -380,7 +380,7 @@ int main(int argc, char** argv)
 				// centre, and release resizes the selection in one undo step.
 				// Close enough that the box's 26 handles stand apart.
 				camera->setCameraView({7, -36, 51}, 52, -28);
-				if (expect(until([&] { return camera->isEnabled(); }) && tests::settleModelViewport(*camera), "camera ready")) {
+				if (expect(until([&] { return camera->acceptsSceneInput(); }) && tests::settleModelViewport(*camera), "camera ready")) {
 					const auto cameraHandles = camera->selectionResizeHandles();
 					int corner = -1, shown = 0;
 					for (int id = kBoxResizeFaceHandles; id < kBoxResizeHandles; ++id) {
@@ -392,7 +392,7 @@ int main(int argc, char** argv)
 					for (int id = 0; id < kBoxResizeFaceHandles; ++id) { faces += finitePoint(cameraHandles[static_cast<size_t>(id)]) ? 1 : 0; }
 					expect(camera->selectionResizeBoxHandles() && shown > 0 && corner >= 0, "edge and corner handles show with the Scale tool",
 						QStringLiteral("%1 shown, %2 faces, all %3, enabled %4, size %5x%6").arg(shown).arg(faces).arg(camera->selectionResizeBoxHandles())
-							.arg(camera->isEnabled()).arg(camera->width()).arg(camera->height()));
+							.arg(camera->acceptsSceneInput()).arg(camera->width()).arg(camera->height()));
 					QPointF middle;
 					if (corner >= 0 && expect(camera->projectToView({48, 16, 16}, &middle), "centre on screen")) {
 						const QPointF point = cameraHandles[static_cast<size_t>(corner)];

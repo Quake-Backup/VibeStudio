@@ -1,4 +1,5 @@
 #include "core/level_clipper.h"
+#include "core/quake_map_preflight.h"
 #include <QCoreApplication>
 #include <algorithm>
 
@@ -8,8 +9,14 @@ bool validLevelClipTexture(const QString& texture)
 	return !texture.isEmpty() && texture.size() <= 1024 && !texture.contains(QStringLiteral("//"))
 		&& !texture.contains(QStringLiteral("/*")) && !texture.contains(QStringLiteral("*/"))
 		&& std::none_of(texture.cbegin(),texture.cend(),[](QChar c) {
-			return c.isSpace() || c.isNull() || c.category() == QChar::Other_Control || QStringLiteral("\"{}()[]\\").contains(c);
-		});
+			return c.isSpace() || c.isNull() || c.category() == QChar::Other_Control || c == QLatin1Char('"') || c == QLatin1Char('\\');
+		}) && quakeMapWordIsTextureName(texture);
+}
+QString levelTextureNameBracketProblem(const QString& name)
+{
+	if (name.isEmpty() || quakeMapWordIsTextureName(name)) { return {}; }
+	return QCoreApplication::translate("SlopStudioLevelMap",
+		"A texture name cannot be a bracket by itself, start with ), ] or }, or open with ( or [ and hold only numbers: it would read back as map punctuation.");
 }
 QJsonObject levelClipperPreferencesJson(const LevelClipperPreferences& p)
 {

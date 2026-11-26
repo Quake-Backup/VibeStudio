@@ -69,14 +69,14 @@ void shellChecks(QApplication& app,const QString& directory,const QString& evide
 	const auto trigger = [&](const char* name) { auto* action = shell.findChild<QAction*>(QString::fromLatin1(name)); if (expect(action && action->isEnabled(),name)) { action->trigger(); } };
 	trigger("shell.mode.levels"); auto* top = shell.findChild<MapViewport*>("mapViewport"); auto* front = shell.findChild<MapViewport*>("mapViewport1");
 	auto* side = shell.findChild<MapViewport*>("mapViewport2"); auto* camera = shell.findChild<ModelViewport*>("mapPreview3D");
-	if (!expect(top && front && side && camera && until([&] { return shell.levelDocument().brushes.size() == 1 && camera->hasMesh() && camera->isEnabled(); }),"views ready")) { return; }
+	if (!expect(top && front && side && camera && until([&] { return shell.levelDocument().brushes.size() == 1 && camera->hasMesh() && camera->acceptsSceneInput(); }),"views ready")) { return; }
 	trigger("map.selectAll"); trigger("map.vertexTool"); trigger("map.grid64");
 	const auto original = bytes(shell.levelDocument()); LevelBrushTopology topology; levelBrushTopology(shell.levelDocument().brushes[0],&topology); const auto edge = topology.edges[0];
 	const auto source = edge[0],target = edge[1]; const auto targetPoint = topology.vertices[target];
 	const auto ready = [&] {
 		QElapsedTimer stable; stable.start(); return until([&] {
 			QImage image(camera->size(),QImage::Format_ARGB32_Premultiplied); camera->render(&image);
-			const bool settled = top->isEnabled() && front->isEnabled() && side->isEnabled() && camera->isEnabled() && !camera->isRendering();
+			const bool settled = top->isEnabled() && front->isEnabled() && side->isEnabled() && camera->acceptsSceneInput() && !camera->isRendering();
 			if (!settled) { stable.restart(); } return settled && stable.elapsed() >= 50;
 		});
 	};

@@ -351,7 +351,7 @@ int main(int argc, char** argv)
 
 				// The camera's Z arrow lifts the selection.
 				camera->setCameraView({-160, -200, 140}, 50, -25);
-				if (expect(until([&] { return camera->isEnabled(); }) && tests::settleModelViewport(*camera), "camera ready")) {
+				if (expect(until([&] { return camera->acceptsSceneInput(); }) && tests::settleModelViewport(*camera), "camera ready")) {
 					auto* cameraGizmo = camera->objectGizmo();
 					const auto cameraFrame = camera->componentGizmoFrame(cameraGizmo->pivot());
 					const QPointF zHandle = handlePoint(cameraGizmo, cameraFrame, 2, false);

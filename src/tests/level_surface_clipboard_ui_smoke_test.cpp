@@ -46,7 +46,7 @@ bool until(const std::function<bool()>& ready)
 }
 bool settled(ModelViewport& view)
 {
-	return until([&] { QImage image(view.size(), QImage::Format_ARGB32_Premultiplied); view.render(&image); return view.isEnabled() && !view.isRendering(); });
+	return until([&] { QImage image(view.size(), QImage::Format_ARGB32_Premultiplied); view.render(&image); return view.acceptsSceneInput() && !view.isRendering(); });
 }
 bool inspect(ApplicationShell& shell, int brush, int face)
 {
@@ -241,7 +241,7 @@ int main(int argc, char** argv)
 			const auto action = [&](const char* id) { return shell.findChild<QAction*>(QString::fromLatin1(id)); };
 			action("shell.mode.levels")->trigger(); auto* view = shell.findChild<ModelViewport*>("mapPreview3D");
 			auto* panel = static_cast<LevelSurfaceTools*>(shell.findChild<QScrollArea*>("levelSurfaceTools"));
-			if (!expect(view && panel && until([&] { return shell.levelDocument().sourcePath == path && view->isEnabled() && view->hasMesh(); }), "loaded shell")) { return 1; }
+			if (!expect(view && panel && until([&] { return shell.levelDocument().sourcePath == path && view->acceptsSceneInput() && view->hasMesh(); }), "loaded shell")) { return 1; }
 			const auto original = serializeLevelMap(shell.levelDocument()).bytes;
 			ok &= expect(inspect(shell, 0, 0), "source inspector");
 			ok &= until([&] { return action("map.copySurface")->isEnabled(); }); action("map.copySurface")->trigger();
@@ -343,7 +343,7 @@ int main(int argc, char** argv)
 			}
 			ok &= shell.copyLevelSurfaceSettings({0, 0}, &error);
 			shell.openPathFromCommandLine(matrixPath);
-			ok &= expect(until([&] { return shell.levelDocument().sourcePath == matrixPath && view->isEnabled(); }) && shell.levelSurfaceClipboard().ready(), "clipboard survives document handoff");
+			ok &= expect(until([&] { return shell.levelDocument().sourcePath == matrixPath && view->acceptsSceneInput(); }) && shell.levelSurfaceClipboard().ready(), "clipboard survives document handoff");
 			ok &= inspect(shell, 0, 0); panel->findChild<QComboBox*>("surfaceQuickTarget")->setCurrentIndex(1);
 			panel->findChild<QComboBox*>("surfacePasteMode")->setCurrentIndex(1);
 			ok &= until([&] { return action("map.pasteSurface")->isEnabled(); }); action("map.pasteSurface")->trigger();
@@ -352,7 +352,7 @@ int main(int argc, char** argv)
 			ok &= shell.copyLevelSurfaceSettings({0, 1}, &error);
 			action("map.undo")->trigger(); // Leave the matrix map clean before testing another document.
 			shell.openPathFromCommandLine(classicPath);
-			ok &= until([&] { return shell.levelDocument().sourcePath == classicPath && view->isEnabled(); });
+			ok &= until([&] { return shell.levelDocument().sourcePath == classicPath && view->acceptsSceneInput(); });
 			ok &= expect(shell.levelDocument().engineFamily.compare("idTech3", Qt::CaseInsensitive) == 0, "classic Q3 source retains explicit engine asset rules");
 			ok &= inspect(shell, 0, 1); const auto classicBytes = serializeLevelMap(shell.levelDocument()).bytes;
 			ok &= until([&] { return action("map.pasteSurface")->isEnabled(); }); action("map.pasteSurface")->trigger();

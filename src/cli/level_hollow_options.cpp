@@ -23,7 +23,7 @@ bool levelHollowOptionsFromArgs(const LevelMapDocument& document, bool caulk, bo
 	if (caulkTextureGiven) {
 		result.caulkTexture = caulkTexture.trimmed();
 		if (!validLevelClipTexture(result.caulkTexture)) {
-			return fail(Text::tr("--caulk-texture needs a material name without spaces, quotes, braces, brackets, parentheses, backslashes or comments."));
+			return fail(Text::tr("--caulk-texture needs a material name without spaces, quotes, backslashes or comments, and not one that is only brackets."));
 		}
 	} else if (caulk) {
 		result.caulkTexture = levelMapCaulkTexture(document);

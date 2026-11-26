@@ -1,4 +1,5 @@
 #include "core/level_primitive.h"
+#include "core/level_clipper.h"
 
 #include <QCoreApplication>
 #include <algorithm>
@@ -254,12 +255,9 @@ bool createLevelBrushPrimitive(const LevelBrushPrimitiveRequest &request, LevelM
 		return false;
 	}
 	const auto name = request.texture.trimmed();
-	if (name.isEmpty() || name.size() > 1024 || name.contains(QStringLiteral("//")) || name.contains(QStringLiteral("/*")) ||
-		name.contains(QStringLiteral("*/")) || std::any_of(name.cbegin(), name.cend(), [](QChar c) {
-			return c.isSpace() || c.isNull() || c.category() == QChar::Other_Control || QStringLiteral("\"{}()[]\\").contains(c);
-		})) {
-		return fail(
-			PrimitiveText::tr("Use a material path without spaces, control characters, quotes, brackets, backslashes or comment markers."));
+	if (!validLevelClipTexture(name)) {
+		return fail(PrimitiveText::tr(
+			"Use a material name without spaces, control characters, quotes, backslashes or comment markers, and not one that is only brackets."));
 	}
 	return createLevelBrushHull(points, name, brush, error);
 }

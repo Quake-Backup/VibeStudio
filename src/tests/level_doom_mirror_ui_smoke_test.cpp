@@ -130,7 +130,7 @@ int main(int argc, char** argv) {
 		if (!toggle3D->isChecked()) {
 			trigger(toggle3D);
 		}
-		expect(until([&] { return camera->isEnabled() && camera->hasMesh() && camera->hasSkin(); }) && tests::settleModelViewport(*camera),
+		expect(until([&] { return camera->acceptsSceneInput() && camera->hasMesh() && camera->hasSkin(); }) && tests::settleModelViewport(*camera),
 			   "camera rebuild resolves package materials after reflection");
 		camera->setCameraView({216, 40, 64}, 135, -15);
 		expect(tests::settleModelViewport(*camera), "reflected room camera render");

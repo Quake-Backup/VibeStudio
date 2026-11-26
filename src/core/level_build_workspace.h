@@ -4,12 +4,16 @@
 #include "core/level_dependencies.h"
 
 namespace slopstudio {
+// The game a map builds for: "quake3" for a Quake III map, "quake2" for a
+// Quake-format map that levelMapTargetsQuake2() says is Quake II, "quake" for
+// any other Quake-format map, and empty for other formats. Pass it as
+// BuildPipelineRequest::mapTarget when a pipeline builds the open document.
 QString levelBuildTargetForDocument(const LevelMapDocument& document);
 
 struct LevelBuildWorkspaceRequest {
 	QString directory;
 	QString mapName = QStringLiteral("studio_build");
-	QString target; // Empty chooses quake for QuakeMap, quake3 for Quake3Map, doom3 for an idTech4 map.
+	QString target; // Empty takes levelBuildTargetForDocument(): quake, quake2, quake3, or doom3 for an idTech4 map.
 	bool dryRun = false;
 	quint64 maximumBytes = 4ULL * 1024 * 1024 * 1024;
 };
