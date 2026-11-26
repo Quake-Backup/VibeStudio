@@ -19,6 +19,7 @@
 #include "app/material_workbench.h"
 #include "app/studio_progress.h"
 #include "app/studio_theme.h"
+#include "app/ui_primitives.h"
 #include "core/material_usage.h"
 #include "core/package_archive.h"
 #include "tests/render_test_support.h"
@@ -444,6 +445,31 @@ int main(int argc, char** argv)
 	expect(workbench.hasContent(), "a scanning workbench has content to show");
 	expect(idle(), "the Quake III package scans");
 	expect(workbench.libraryModel()->rowCount() >= 3, "the library lists the shaders", QString::number(workbench.libraryModel()->rowCount()));
+	// Reading a library can be cancelled; the library read before stays, and
+	// Read Again reads it.
+	{
+		const int rows = workbench.libraryModel()->rowCount();
+		auto* scanControl = workbench.findChild<QPushButton*>(QStringLiteral("materialScanControl"));
+		workbench.setPackage(archive, q3, QStringLiteral("q3-cancelled"));
+		expect(workbench.busyReason() == QStringLiteral("scanning") && scanControl && scanControl->isVisible() && !scanControl->accessibleName().isEmpty(),
+			"a library being read offers Cancel");
+		if (scanControl) {
+			scanControl->click();
+		}
+		// LoadingPane has no Q_OBJECT: found as a QFrame and cast.
+		auto* state = static_cast<LoadingPane*>(workbench.findChild<QFrame*>(QStringLiteral("materialLibraryState")));
+		expect(workbench.busyReason() != QStringLiteral("scanning") && state && state->state() == OperationState::Cancelled && state->isVisible(),
+			"Cancel stops the read and says it was cancelled", workbench.busyReason());
+		QCoreApplication::processEvents();
+		expect(idle() && workbench.libraryModel()->rowCount() == rows && scanControl && scanControl->isVisible(),
+			"the cancelled read changes nothing, and Read Again stays offered", QString::number(workbench.libraryModel()->rowCount()));
+		if (scanControl) {
+			scanControl->click();
+		}
+		expect(idle() && workbench.libraryModel()->rowCount() == rows && scanControl && !scanControl->isVisible() && state
+				&& state->state() != OperationState::Cancelled,
+			"Read Again reads the library");
+	}
 	expect(workbench.selectMaterial(QStringLiteral("textures/test/glow")), "a shader can be chosen by name");
 	expect(rendered(), "the preview draws the shader");
 	expect(workbench.currentTextKind() == MaterialTextKind::Quake3Shader && workbench.currentText().contains(QStringLiteral("textures/test/glow")),
@@ -679,6 +705,63 @@ int main(int argc, char** argv)
 		"Save and Open writes the edits first, then opens the file in Code", openedInCode.join(QLatin1Char(' ')) + QLatin1Char('\n') + QString::fromUtf8(readFile(loose)));
 	expect(idle(), "the saved script is read again");
 
+	// A CRLF script in Latin-1 (and one in UTF-8 with a byte order mark)
+	// opens unmodified, is browsed without parsing it again, and saves with
+	// its own line endings and encoding; Revert leaves it unmodified.
+	{
+		// Names of their own, so the library shows these scripts' definitions
+		// rather than the package's of the same name.
+		const auto crlf = [](const QByteArray& folder, QByteArray bytes) {
+			return bytes.replace("textures/test/glow\n", "textures/" + folder + "/glow\n").replace("textures/test/anim\n", "textures/" + folder + "/anim\n")
+				.replace("textures/test/bad\n", "textures/" + folder + "/bad\n").replace("\n", "\r\n");
+		};
+		const auto onlyCrlf = [](const QByteArray& bytes) { return bytes.count("\r\n") > 0 && bytes.count("\r\n") == bytes.count('\n'); };
+		const QString latin1 = root.filePath(QStringLiteral("loose/scripts/latin1.shader"));
+		const QString crlfGlow = QStringLiteral("textures/crlf/glow");
+		writeFile(latin1, crlf("crlf", QByteArray("// caf\xe9 au lait\n") + kShaders));
+		expect(workbench.openScript(latin1, &error) && idle(), "a CRLF Latin-1 script opens", error);
+		workbench.selectMaterial(crlfGlow);
+		idle();
+		expect(!workbench.hasUnsavedChanges() && workbench.currentDocumentTitle().contains(QStringLiteral("latin1.shader"))
+				&& workbench.currentText().contains(QStringLiteral("café")) && !workbench.currentText().contains(QLatin1Char('\r')),
+			"a CRLF Latin-1 script opens unmodified, decoded as Latin-1", workbench.currentDocumentTitle() + QLatin1Char('|') + workbench.currentText().left(80));
+		const int parses = workbench.scriptParseCount();
+		workbench.selectMaterial(QStringLiteral("textures/crlf/anim"));
+		idle();
+		workbench.selectMaterial(crlfGlow);
+		idle();
+		expect(workbench.scriptParseCount() == parses && !workbench.hasUnsavedChanges() && workbench.currentDocumentTitle().contains(QStringLiteral("latin1.shader")),
+			"browsing an unchanged CRLF script does not parse it again", QString::number(workbench.scriptParseCount() - parses));
+		expect(workbench.applyGraphEdit(blend, &error) && workbench.hasUnsavedChanges(), "a CRLF script can be edited", error);
+		workbench.revert();
+		QCoreApplication::processEvents();
+		expect(!workbench.hasUnsavedChanges(), "Revert leaves a CRLF script unmodified");
+		expect(workbench.applyGraphEdit(blend, &error) && workbench.hasUnsavedChanges(), "a CRLF script can be edited again",
+			error + QLatin1Char('|') + workbench.currentMaterial() + QLatin1Char('|') + workbench.currentText().left(300));
+		const QString edited = workbench.currentText();
+		expect(workbench.save(&error) && !workbench.hasUnsavedChanges(), "a CRLF Latin-1 script saves", error);
+		const QByteArray saved = readFile(latin1);
+		expect(QString::fromLatin1(saved).replace(QStringLiteral("\r\n"), QStringLiteral("\n")) == edited, "the saved script is the edited text",
+			workbench.currentDocumentTitle() + QLatin1Char('|') + edited);
+		expect(onlyCrlf(saved) && saved.contains("// caf\xe9 au lait\r\n") && (saved.contains("blendFunc GL_ONE GL_ONE") || saved.contains("blendFunc add")),
+			"the saved script keeps CRLF line endings and Latin-1",
+			QStringLiteral("%1 CRLF, %2 LF: ").arg(saved.count("\r\n")).arg(saved.count('\n')) + QString::fromLatin1(saved.toPercentEncoding(" /{}\t")));
+		expect(idle() && !workbench.hasUnsavedChanges(), "the saved CRLF script is read again unmodified");
+
+		const QString bom = root.filePath(QStringLiteral("loose/scripts/bom.shader"));
+		writeFile(bom, QByteArray("\xEF\xBB\xBF") + crlf("bom", QByteArray(kShaders)));
+		expect(workbench.openScript(bom, &error) && idle(), "a CRLF UTF-8 script with a byte order mark opens", error);
+		workbench.selectMaterial(QStringLiteral("textures/bom/glow"));
+		idle();
+		expect(!workbench.hasUnsavedChanges() && workbench.currentDocumentTitle().contains(QStringLiteral("bom.shader")), "a script with a byte order mark opens unmodified",
+			workbench.currentDocumentTitle());
+		expect(workbench.applyGraphEdit(blend, &error) && workbench.save(&error), "a script with a byte order mark saves", error);
+		const QByteArray savedBom = readFile(bom);
+		expect(savedBom.startsWith("\xEF\xBB\xBF") && !savedBom.mid(3).contains("\xEF\xBB\xBF") && onlyCrlf(savedBom),
+			"the saved script keeps its byte order mark and CRLF line endings", QString::fromUtf8(savedBom.left(80)));
+		expect(idle(), "the saved script with a byte order mark is read again");
+	}
+
 	// Doom 3: interactions, and expressions as nodes.
 	auto doom3 = openPackage(d3);
 	workbench.setPackage(doom3, d3, QStringLiteral("d3-1"));
@@ -776,6 +859,42 @@ int main(int argc, char** argv)
 	workbench.revert();
 	idle();
 
+	// Undoing a rename or a copy follows the definition back to the name the
+	// text has, so the next edit applies to it.
+	{
+		const QString glow = QStringLiteral("textures/test/glow");
+		workbench.selectMaterial(glow);
+		idle();
+		expect(workbench.renameCurrentMaterial(QStringLiteral("textures/test/glow_moved"), &error), "a material can be renamed", error);
+		workbench.editor()->undo();
+		expect(waitFor([&]() { return workbench.currentMaterial() == glow; }, 10000), "Undo of a rename follows the material back to its old name",
+			workbench.currentMaterial());
+		expect(workbench.applyGraphEdit(frequency, &error), "a property edit after undoing a rename applies", error);
+		workbench.editor()->undo();
+		workbench.editor()->redo();
+		expect(waitFor([&]() { return workbench.currentMaterial() == glow; }, 10000), "the material stays itself across Undo and Redo of an edit");
+		workbench.revert();
+		idle();
+		expect(workbench.duplicateCurrentMaterial(QStringLiteral("textures/test/glow_twin"), &error), "a material can be copied", error);
+		workbench.editor()->undo();
+		expect(waitFor([&]() { return workbench.currentMaterial() == glow; }, 10000), "Undo of a copy goes back to the original",
+			workbench.currentMaterial());
+		expect(workbench.applyGraphEdit(frequency, &error), "a property edit after undoing a copy applies", error);
+		workbench.revert();
+		idle();
+		// A graph edit reuses the last parse of the text: one parse each (the
+		// one that reads the edited text), not two.
+		const int parses = workbench.scriptParseCount();
+		MaterialGraphEdit step = frequency;
+		step.value = QStringLiteral("3");
+		expect(workbench.applyGraphEdit(step, &error), "a first property edit", error);
+		step.value = QStringLiteral("4");
+		expect(workbench.applyGraphEdit(step, &error), "a second property edit", error);
+		expect(workbench.scriptParseCount() - parses == 2, "each graph edit parses the script once", QString::number(workbench.scriptParseCount() - parses));
+		workbench.revert();
+		idle();
+	}
+
 	// Save All: two texts with unsaved changes, both staged.
 	workbench.selectMaterial(QStringLiteral("textures/test/glow"));
 	idle();
@@ -867,6 +986,11 @@ int main(int argc, char** argv)
 		const QString exported = root.filePath(QStringLiteral("export.png"));
 		expect(workbench.exportPreview(exported, 1, QSize(64, 64), &error) && QImage(exported).size() == QSize(64, 64), "the preview exports to PNG",
 			error);
+		// Written through a temporary file: a write that fails leaves nothing.
+		const QString nowhere = root.filePath(QStringLiteral("missing-folder/export.png"));
+		error.clear();
+		expect(!workbench.exportPreview(nowhere, 1, QSize(64, 64), &error) && error.contains(QStringLiteral("export.png")) && !QFileInfo::exists(nowhere),
+			"an export that cannot be written says why and leaves no file", error);
 		// A sheet of 16 frames of 64 pixels is a 4 x 4 grid.
 		const QString sheet = root.filePath(QStringLiteral("sheet.png"));
 		expect(workbench.exportPreview(sheet, 16, QSize(64, 64), &error) && QImage(sheet).size() == QSize(256, 256), "an animation sheet exports as a grid",
@@ -887,6 +1011,33 @@ int main(int argc, char** argv)
 		writeFile(q3 + QStringLiteral("/textures/test/glow.tga"), tga(qRgb(255, 200, 80), qRgb(30, 20, 10)));
 	}
 	workbench.setBasePackages({});
+
+	// A loose script with no package reads base package images in the game's
+	// order: the last base package (the highest) first.
+	{
+		const QString low = root.filePath(QStringLiteral("base-low"));
+		const QString high = root.filePath(QStringLiteral("base-high"));
+		writeFile(low + QStringLiteral("/textures/order/prio.tga"), tga(qRgb(255, 0, 0), qRgb(255, 0, 0), 16));
+		writeFile(high + QStringLiteral("/textures/order/prio.tga"), tga(qRgb(0, 255, 0), qRgb(0, 255, 0), 32));
+		const QString orderScript = root.filePath(QStringLiteral("order/scripts/order.shader"));
+		writeFile(orderScript, "textures/order/prio\n{\n\t{\n\t\tmap textures/order/prio.tga\n\t}\n}\n");
+		MaterialWorkbench ordered;
+		ordered.resize(900, 700);
+		ordered.show();
+		ordered.setBasePackages({low, high});
+		expect(ordered.openScript(orderScript, &error), "a loose script opens over two base packages", error);
+		const auto orderedIdle = [&]() { return waitFor([&]() { return !ordered.isBusy(); }); };
+		expect(orderedIdle() && ordered.selectMaterial(QStringLiteral("textures/order/prio")) && orderedIdle(), "the loose script's material is chosen");
+		ordered.editorTabs()->setCurrentIndex(2);
+		QCoreApplication::processEvents();
+		QString size;
+		for (int row = 0; row < ordered.imagesList()->topLevelItemCount(); ++row) {
+			if (ordered.imagesList()->topLevelItem(row)->text(0).contains(QStringLiteral("textures/order/prio"))) {
+				size = ordered.imagesList()->topLevelItem(row)->text(2);
+			}
+		}
+		expect(size == QStringLiteral("32 x 32"), "the image comes from the highest base package", size);
+	}
 
 	// The find bar on the Text tab.
 	workbench.editorTabs()->setCurrentIndex(1);

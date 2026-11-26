@@ -192,6 +192,14 @@ int main(int argc, char **argv)
 			   "keyboard-selected row exposes full weights independently of table width");
 		dialog.findChild<QDoubleSpinBox *>("skinFalloff")->setValue(4);
 		expect(!dialog.ready() && !apply->isEnabled() && table->model()->rowCount() == 0, "parameter changes retire previous result");
+		{
+			// Further steps leave the source preview as it is.
+			const int loads = dialog.property("previewMeshLoads").toInt();
+			dialog.findChild<QDoubleSpinBox *>("skinFalloff")->setValue(3);
+			dialog.findChild<QDoubleSpinBox *>("skinFalloff")->setValue(4);
+			expect(loads > 0 && dialog.property("previewMeshLoads").toInt() == loads && table->model()->rowCount() == 0,
+				   "setting steps after a retired review do not reload the preview");
+		}
 		method->setCurrentIndex(method->findData(int(ModelSkinBindingMethod::Rigid)));
 		review->click();
 		expect(dialog.ready() && dialog.edit().skin.joints == QStringList{"tip"} && dialog.edit().skin.falloff == 2,

@@ -3,6 +3,7 @@
 #include "core/level_document.h"
 #include "core/level_map.h"
 
+#include "qmg/pipeline.hpp"
 #include "qmg/prompt.hpp"
 #include "qmg/semantic_plan.hpp"
 
@@ -14,6 +15,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 
+#include <atomic>
 #include <cstdlib>
 #include <iostream>
 #include <string>
@@ -257,6 +259,50 @@ void checkAiPlanning()
 	expect(!stopped.ok && cancelled.requests == 0 && stopped.error.contains(QStringLiteral("Cancelled")), "A cancelled model sends nothing and builds nothing.");
 }
 
+// Cancel stops Quake-MapGen itself, not only the wait for a model; an unset flag changes nothing.
+void checkCancellation()
+{
+	const LevelGenerationSpec spec = promptSpec(QStringLiteral("Quake 1 single-player, 6 rooms, industrial loop, seed 42"));
+	std::atomic_bool cancel {true};
+	const LevelGenerationResult stopped = generateMapgenLevel(spec, nullptr, &cancel);
+	expect(!stopped.ok && stopped.mapBytes.isEmpty() && stopped.generatorReport.isEmpty() && stopped.error.contains(QStringLiteral("Cancelled")),
+		"A cancelled rules generation builds nothing and says it was cancelled.");
+
+	bool threw = false;
+	qmg::PipelineOptions options;
+	options.cancel = &cancel;
+	try {
+		static_cast<void>(qmg::GenerationPipeline {}.run("Quake 1 single-player, 6 rooms, seed 42", {}, options));
+	} catch (const qmg::GenerationCancelled&) {
+		threw = true;
+	}
+	expect(threw, "The pipeline throws GenerationCancelled when its flag is set.");
+
+	cancel.store(false);
+	const LevelGenerationResult flagged = generateMapgenLevel(spec, nullptr, &cancel);
+	expect(flagged.ok && sha256(flagged.mapBytes) == QStringLiteral("8a5ec441715b2bfbb02390e8da650783858a9d43afe439603da352d54667f242"),
+		"An unset cancel flag leaves the map byte for byte as upstream writes it.");
+}
+
+// map plan --generator quake-mapgen plans without building: no layout, no map, no validation.
+void checkPlanOnly()
+{
+	LevelGenerationSpec spec = promptSpec(QStringLiteral("Quake 1 single-player castle, 6 rooms, seed 5"));
+	const LevelGenerationResult planned = planMapgenLevel(spec);
+	const QJsonObject semantic = reportOf(planned).value(QStringLiteral("semantic_plan")).toObject();
+	expect(planned.ok && planned.mapBytes.isEmpty() && planned.layout.rooms.isEmpty() && planned.plan.rooms.size() == 6
+			&& planned.plan.planner == QStringLiteral("quake-mapgen:rules/v1") && semantic.value(QStringLiteral("room_roles")).toArray().size() == 6,
+		"A plan-only run returns the semantic plan and builds nothing.");
+	expect(planned.spec.game == QStringLiteral("quake") && planned.spec.rooms == 6 && planned.spec.seed == 5 && planned.spec.format == QStringLiteral("q1-valve220"),
+		"A plan-only run reports the spec as Quake-MapGen reads it.");
+	const LevelGenerationResult built = generateMapgenLevel(spec);
+	expect(built.ok && reportOf(built).value(QStringLiteral("semantic_plan")).toObject() == semantic && built.plan.summary == planned.plan.summary,
+		"The plan is the one a full generation builds.");
+	LevelGenerationSpec doom = promptSpec(QStringLiteral("a techbase"));
+	doom.game = QStringLiteral("doom");
+	expect(!planMapgenLevel(doom).ok, "Planning refuses what the spec check refuses.");
+}
+
 } // namespace
 
 int main(int argc, char** argv)
@@ -266,6 +312,8 @@ int main(int argc, char** argv)
 	checkParity();
 	checkGeneration();
 	checkAiPlanning();
+	checkCancellation();
+	checkPlanOnly();
 	if (failures > 0) {
 		std::cerr << failures << " Quake-MapGen check(s) failed.\n";
 		return EXIT_FAILURE;

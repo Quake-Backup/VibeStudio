@@ -1839,6 +1839,29 @@ const QStringList& doom3ImageFunctions()
 	return functions;
 }
 
+// ParseExpressionPriority's operators: priority and operation; null for any
+// other text.
+const std::pair<int, MaterialExpressionOp>* doom3ExpressionOperator(const QString& text)
+{
+	static const QHash<QString, std::pair<int, MaterialExpressionOp>> operators {
+		{QStringLiteral("*"), {1, MaterialExpressionOp::Multiply}},
+		{QStringLiteral("/"), {1, MaterialExpressionOp::Divide}},
+		{QStringLiteral("%"), {1, MaterialExpressionOp::Modulo}},
+		{QStringLiteral("+"), {2, MaterialExpressionOp::Add}},
+		{QStringLiteral("-"), {2, MaterialExpressionOp::Subtract}},
+		{QStringLiteral(">"), {3, MaterialExpressionOp::Greater}},
+		{QStringLiteral(">="), {3, MaterialExpressionOp::GreaterEqual}},
+		{QStringLiteral("<"), {3, MaterialExpressionOp::Less}},
+		{QStringLiteral("<="), {3, MaterialExpressionOp::LessEqual}},
+		{QStringLiteral("=="), {3, MaterialExpressionOp::Equal}},
+		{QStringLiteral("!="), {3, MaterialExpressionOp::NotEqual}},
+		{QStringLiteral("&&"), {4, MaterialExpressionOp::And}},
+		{QStringLiteral("||"), {4, MaterialExpressionOp::Or}},
+	};
+	const auto found = operators.constFind(text);
+	return found == operators.constEnd() ? nullptr : &found.value();
+}
+
 class Doom3Parser final : public ParserBase {
 public:
 	using ParserBase::ParserBase;
@@ -1917,6 +1940,60 @@ private:
 			m_lastReason = reason;
 		}
 		reject(definition, Text::tr("%1 Doom 3 marks the material as defaulted.").arg(reason), at, stage);
+	}
+
+	// Expressions and image programs are read by recursion: brackets, table
+	// indexes and image program arguments each go one level deeper, and so
+	// does each operator of a run of one priority (which groups to the
+	// right). Past these, far beyond anything a material writes, the
+	// material is defaulted rather than the stack running out (a debug
+	// build spends a few KiB of stack on each bracket). Together they keep a
+	// tree within what evaluation (material_eval.cpp, 512 levels) and the
+	// writers (kMaximumTextDepth) handle.
+	static constexpr int kMaximumNesting = 64;
+	static constexpr int kMaximumChain = 256;
+	int m_nesting = 0;
+	int m_chain = 0;
+
+	class Nesting {
+	public:
+		explicit Nesting(int* depth)
+			: m_depth(depth)
+		{
+			++*m_depth;
+		}
+		~Nesting() { --*m_depth; }
+		Nesting(const Nesting&) = delete;
+		Nesting& operator=(const Nesting&) = delete;
+
+	private:
+		int* m_depth;
+	};
+
+	// True (and the material defaulted) when the level just entered is one
+	// too many.
+	bool nestedTooDeeply(MaterialDefinition* definition, const Token* near, int stage, bool image)
+	{
+		if (m_nesting <= kMaximumNesting) {
+			return false;
+		}
+		const Token* at = peek() ? peek() : near;
+		if (image) {
+			defaulted(definition, Text::tr("The image program is nested too deeply (more than %1 levels).").arg(kMaximumNesting), at, stage);
+		} else {
+			defaulted(definition, Text::tr("The expression is nested too deeply (more than %1 levels).").arg(kMaximumNesting), at, stage);
+		}
+		return true;
+	}
+
+	bool chainedTooLong(MaterialDefinition* definition, const Token* near, int stage)
+	{
+		if (m_chain <= kMaximumChain) {
+			return false;
+		}
+		defaulted(definition, Text::tr("The expression is nested too deeply (more than %1 operators in a row).").arg(kMaximumChain),
+			peek() ? peek() : near, stage);
+		return true;
 	}
 
 public:
@@ -2210,6 +2287,10 @@ private:
 	// R_ParsePastImageProgram: an image name or a function call.
 	int parseImageProgram(MaterialDefinition* definition, const Token* near, int stage)
 	{
+		const Nesting nesting(&m_nesting);
+		if (nestedTooDeeply(definition, near, stage, true)) {
+			return -1;
+		}
 		const Token* token = take();
 		if (!token) {
 			defaulted(definition, Text::tr("An image program is missing."), near, stage);
@@ -2264,6 +2345,10 @@ private:
 	// ParseExpressionPriority / ParseTerm.
 	int parseExpression(MaterialDefinition* definition, const Token* near, int stage)
 	{
+		const Nesting nesting(&m_nesting);
+		if (nestedTooDeeply(definition, near, stage, false)) {
+			return -1;
+		}
 		return parsePriority(definition, 4, near, stage);
 	}
 
@@ -2285,34 +2370,34 @@ private:
 		if (!token || token->type == TokenType::String) {
 			return a;
 		}
-		static const QHash<QString, std::pair<int, MaterialExpressionOp>> operators {
-			{QStringLiteral("*"), {1, MaterialExpressionOp::Multiply}},
-			{QStringLiteral("/"), {1, MaterialExpressionOp::Divide}},
-			{QStringLiteral("%"), {1, MaterialExpressionOp::Modulo}},
-			{QStringLiteral("+"), {2, MaterialExpressionOp::Add}},
-			{QStringLiteral("-"), {2, MaterialExpressionOp::Subtract}},
-			{QStringLiteral(">"), {3, MaterialExpressionOp::Greater}},
-			{QStringLiteral(">="), {3, MaterialExpressionOp::GreaterEqual}},
-			{QStringLiteral("<"), {3, MaterialExpressionOp::Less}},
-			{QStringLiteral("<="), {3, MaterialExpressionOp::LessEqual}},
-			{QStringLiteral("=="), {3, MaterialExpressionOp::Equal}},
-			{QStringLiteral("!="), {3, MaterialExpressionOp::NotEqual}},
-			{QStringLiteral("&&"), {4, MaterialExpressionOp::And}},
-			{QStringLiteral("||"), {4, MaterialExpressionOp::Or}},
-		};
-		const auto found = operators.constFind(token->text);
-		if (found == operators.constEnd() || found->first != priority) {
+		const std::pair<int, MaterialExpressionOp>* found = doom3ExpressionOperator(token->text);
+		if (!found || found->first != priority) {
 			return a;
 		}
+		const MaterialExpressionOp op = found->second;
 		take();
 		// The right operand is parsed at the same priority, so equal
 		// priorities group to the right: a - b - c is a - (b - c).
-		const int b = parsePriority(definition, priority, token, stage);
+		int b = -1;
+		{
+			const Nesting chain(&m_chain);
+			if (chainedTooLong(definition, token, stage)) {
+				return -1;
+			}
+			b = parsePriority(definition, priority, token, stage);
+		}
 		if (b < 0) {
 			return -1;
 		}
+		return pushBinary(definition, op, a, b);
+	}
+
+	// Out of parsePriority(), whose stack frame each level of an expression
+	// costs.
+	Q_NEVER_INLINE int pushBinary(MaterialDefinition* definition, MaterialExpressionOp op, int a, int b)
+	{
 		MaterialExpressionNode node;
-		node.op = found->second;
+		node.op = op;
 		node.a = a;
 		node.b = b;
 		const MaterialSourceSpan left = definition->expressions.at(a).span;
@@ -3142,70 +3227,105 @@ private:
 // Expression printing
 // ---------------------------------------------------------------------------
 
-QString expressionText(const QVector<MaterialExpressionNode>& nodes, int root, bool forceParentheses)
+// Deeper than a parse makes (a run of operators stops at 256, brackets at 64
+// levels of a few nodes each): a tree past it, built by edits or with a
+// cycle, is written as 0 rather than the stack running out.
+constexpr int kMaximumTextDepth = 640;
+
+// The parts of expressionText() that need no recursion, out of its stack
+// frame (each level of a tree costs one frame).
+Q_NEVER_INLINE QString leafExpressionText(const MaterialExpressionNode& node)
 {
-	if (root < 0 || root >= nodes.size()) {
+	switch (node.op) {
+	case MaterialExpressionOp::Constant:
+		return numberText(node.value);
+	case MaterialExpressionOp::Time:
+		return QStringLiteral("time");
+	case MaterialExpressionOp::Parm:
+		return QStringLiteral("parm%1").arg(node.index);
+	case MaterialExpressionOp::Global:
+		return QStringLiteral("global%1").arg(node.index);
+	case MaterialExpressionOp::Sound:
+		return QStringLiteral("sound");
+	case MaterialExpressionOp::FragmentPrograms:
+		return QStringLiteral("fragmentPrograms");
+	default:
+		return QString();
+	}
+}
+
+Q_NEVER_INLINE QString wrappedExpressionText(const char* format, const QString& first)
+{
+	return QString::fromLatin1(format).arg(first);
+}
+
+Q_NEVER_INLINE QString wrappedExpressionText(const char* format, const QString& first, const QString& second)
+{
+	return QString::fromLatin1(format).arg(first, second);
+}
+
+Q_NEVER_INLINE QString binaryExpressionText(const QString& left, MaterialExpressionOp op, const QString& right)
+{
+	return QStringLiteral("%1 %2 %3").arg(left, materialExpressionOpToken(op), right);
+}
+
+// Whether operand `child` of an operator of `priority` is written in
+// brackets.
+Q_NEVER_INLINE bool expressionChildNeedsParentheses(const QVector<MaterialExpressionNode>& nodes, int child, int priority, bool left)
+{
+	if (child < 0 || child >= nodes.size()) {
+		return false;
+	}
+	const MaterialExpressionNode& operand = nodes.at(child);
+	if (operand.parenthesised) {
+		return true;
+	}
+	const int childPriority = materialExpressionOpPriority(operand.op);
+	if (childPriority == 0) {
+		return false;
+	}
+	// Equal priorities group to the right, so only a left operand of equal
+	// priority needs parentheses.
+	return left ? childPriority >= priority : childPriority > priority;
+}
+
+QString expressionText(const QVector<MaterialExpressionNode>& nodes, int root, bool forceParentheses, int depth = 0)
+{
+	if (root < 0 || root >= nodes.size() || depth > kMaximumTextDepth) {
 		return QStringLiteral("0");
 	}
 	const MaterialExpressionNode& node = nodes.at(root);
 	QString text;
 	switch (node.op) {
 	case MaterialExpressionOp::Constant:
-		text = numberText(node.value);
-		break;
 	case MaterialExpressionOp::Time:
-		text = QStringLiteral("time");
-		break;
 	case MaterialExpressionOp::Parm:
-		text = QStringLiteral("parm%1").arg(node.index);
-		break;
 	case MaterialExpressionOp::Global:
-		text = QStringLiteral("global%1").arg(node.index);
-		break;
 	case MaterialExpressionOp::Sound:
-		text = QStringLiteral("sound");
-		break;
 	case MaterialExpressionOp::FragmentPrograms:
-		text = QStringLiteral("fragmentPrograms");
+		text = leafExpressionText(node);
 		break;
 	case MaterialExpressionOp::Table:
-		text = QStringLiteral("%1[ %2 ]").arg(node.name, expressionText(nodes, node.a, false));
+		text = wrappedExpressionText("%1[ %2 ]", node.name, expressionText(nodes, node.a, false, depth + 1));
 		break;
 	case MaterialExpressionOp::Negate: {
 		const MaterialExpressionNode* operand = node.a >= 0 && node.a < nodes.size() ? &nodes.at(node.a) : nullptr;
 		if (operand && operand->op == MaterialExpressionOp::Constant) {
 			text = numberText(-operand->value);
 		} else {
-			text = QStringLiteral("( 0 - %1 )").arg(expressionText(nodes, node.a, true));
+			text = wrappedExpressionText("( 0 - %1 )", expressionText(nodes, node.a, true, depth + 1));
 		}
 		break;
 	}
 	default: {
 		const int priority = materialExpressionOpPriority(node.op);
-		const auto childNeedsParentheses = [&](int child, bool left) {
-			if (child < 0 || child >= nodes.size()) {
-				return false;
-			}
-			const MaterialExpressionNode& operand = nodes.at(child);
-			if (operand.parenthesised) {
-				return true;
-			}
-			const int childPriority = materialExpressionOpPriority(operand.op);
-			if (childPriority == 0) {
-				return false;
-			}
-			// Equal priorities group to the right, so only a left operand of
-			// equal priority needs parentheses.
-			return left ? childPriority >= priority : childPriority > priority;
-		};
-		const QString left = expressionText(nodes, node.a, childNeedsParentheses(node.a, true));
-		const QString right = expressionText(nodes, node.b, childNeedsParentheses(node.b, false));
-		text = QStringLiteral("%1 %2 %3").arg(left, materialExpressionOpToken(node.op), right);
+		text = expressionText(nodes, node.a, expressionChildNeedsParentheses(nodes, node.a, priority, true), depth + 1);
+		text = binaryExpressionText(text, node.op, expressionText(nodes, node.b, expressionChildNeedsParentheses(nodes, node.b, priority, false), depth + 1));
 		break;
 	}
 	}
 	if (forceParentheses && materialExpressionOpPriority(node.op) > 0) {
-		return QStringLiteral("( %1 )").arg(text);
+		return wrappedExpressionText("( %1 )", text);
 	}
 	return text;
 }
@@ -3344,6 +3464,43 @@ QString directiveText(const QString& keyword, const QString& arguments)
 {
 	const QString trimmed = arguments.trimmed();
 	return trimmed.isEmpty() ? keyword : keyword + QLatin1Char(' ') + trimmed;
+}
+
+// A directive written into a script must stay one line of tokens of its own
+// block: a brace, a comment, a line break or an unclosed quote in a typed
+// value would change the script's structure around it. Read as the engine's
+// lexer reads it; empty when the line is safe, else why it is not.
+QString directiveLineProblem(MaterialEngine engine, const QString& line)
+{
+	for (const QChar c : line) {
+		if (c == QLatin1Char('\n') || c == QLatin1Char('\r') || c == QChar::LineSeparator || c == QChar::ParagraphSeparator) {
+			return Text::tr("A directive's value cannot hold a line break.");
+		}
+		if (c == QLatin1Char('{') || c == QLatin1Char('}')) {
+			return Text::tr("A directive's value cannot hold '{' or '}': it would open or close a block.");
+		}
+	}
+	const QVector<Token> tokens = engine == MaterialEngine::Doom3 ? lexDoom3(line) : lexQuake3(line);
+	QVector<bool> covered(line.size(), false);
+	for (const Token& token : tokens) {
+		if (token.type == TokenType::String) {
+			const int quoted = token.end - token.start;
+			if (quoted < 2 || quoted != token.text.size() + 2) {
+				return Text::tr("A directive's value has a quote that is not closed.");
+			}
+		}
+		for (int index = std::max(0, token.start); index < std::min(static_cast<int>(line.size()), token.end); ++index) {
+			covered[index] = true;
+		}
+	}
+	// What the lexer read past without a token, other than spaces, was a
+	// comment.
+	for (int index = 0; index < line.size(); ++index) {
+		if (!covered.at(index) && line.at(index).unicode() > 32 && !line.at(index).isSpace()) {
+			return Text::tr("A directive's value cannot hold a comment ('//' or '/*').");
+		}
+	}
+	return QString();
 }
 
 struct Patch {
@@ -3635,9 +3792,12 @@ QString materialExpressionText(const QVector<MaterialExpressionNode>& nodes, int
 	return expressionText(nodes, root, false);
 }
 
-QString materialImageProgramText(const QVector<MaterialImageProgramNode>& nodes, int root)
+namespace {
+
+// Image programs, depth-limited as expressions are (expressionText()).
+QString imageProgramText(const QVector<MaterialImageProgramNode>& nodes, int root, int depth)
 {
-	if (root < 0 || root >= nodes.size()) {
+	if (root < 0 || root >= nodes.size() || depth > kMaximumTextDepth) {
 		return QString();
 	}
 	const MaterialImageProgramNode& node = nodes.at(root);
@@ -3646,7 +3806,7 @@ QString materialImageProgramText(const QVector<MaterialImageProgramNode>& nodes,
 	}
 	QStringList arguments;
 	for (int child : node.children) {
-		arguments << materialImageProgramText(nodes, child);
+		arguments << imageProgramText(nodes, child, depth + 1);
 	}
 	for (double number : node.numbers) {
 		arguments << numberText(number);
@@ -3654,20 +3814,32 @@ QString materialImageProgramText(const QVector<MaterialImageProgramNode>& nodes,
 	return QStringLiteral("%1( %2 )").arg(node.function, arguments.join(QStringLiteral(", ")));
 }
 
-QStringList materialImageProgramImages(const QVector<MaterialImageProgramNode>& nodes, int root)
+void collectImageProgramImages(const QVector<MaterialImageProgramNode>& nodes, int root, int depth, QStringList* images)
 {
-	QStringList images;
-	if (root < 0 || root >= nodes.size()) {
-		return images;
+	if (root < 0 || root >= nodes.size() || depth > kMaximumTextDepth) {
+		return;
 	}
 	const MaterialImageProgramNode& node = nodes.at(root);
 	if (node.function.isEmpty()) {
-		images << node.path;
-		return images;
+		*images << node.path;
+		return;
 	}
 	for (int child : node.children) {
-		images += materialImageProgramImages(nodes, child);
+		collectImageProgramImages(nodes, child, depth + 1, images);
 	}
+}
+
+} // namespace
+
+QString materialImageProgramText(const QVector<MaterialImageProgramNode>& nodes, int root)
+{
+	return imageProgramText(nodes, root, 0);
+}
+
+QStringList materialImageProgramImages(const QVector<MaterialImageProgramNode>& nodes, int root)
+{
+	QStringList images;
+	collectImageProgramImages(nodes, root, 0, &images);
 	return images;
 }
 
@@ -4159,6 +4331,11 @@ MaterialEditResult applyMaterialEdit(const MaterialScript& script, const Materia
 			return failure(error.isEmpty() ? Text::tr("That block has no editable text.") : error);
 		}
 		const QVector<MaterialDirective>& directives = *block.directives;
+		if (edit.kind == MaterialEditKind::AddDirective || edit.kind == MaterialEditKind::SetDirective) {
+			if (const QString problem = directiveLineProblem(script.engine, directiveText(edit.keyword.trimmed(), edit.arguments)); !problem.isEmpty()) {
+				return failure(problem);
+			}
+		}
 		if (edit.kind == MaterialEditKind::AddDirective) {
 			if (edit.keyword.trimmed().isEmpty()) {
 				return failure(Text::tr("A directive needs a keyword."));

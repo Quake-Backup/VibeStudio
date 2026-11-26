@@ -641,6 +641,14 @@ QString sizeWord(const qmg::GridBounds& bounds)
 	return area < 512.0 * 512.0 ? QStringLiteral("small") : area > 832.0 * 832.0 ? QStringLiteral("large") : QStringLiteral("medium");
 }
 
+QString planSummary(const qmg::SemanticPlan& plan)
+{
+	return QCoreApplication::translate("SlopStudioLevelMapgen", "%1 route, %2 symmetry, %3 lighting; verticality %4, intensity %5 (of 100).")
+		.arg(fromStd(qmg::to_string(plan.route_style)), fromStd(qmg::to_string(plan.symmetry)), fromStd(qmg::to_string(plan.lighting_style)))
+		.arg(plan.verticality)
+		.arg(plan.intensity);
+}
+
 // The plan as the studio's plan structure: rooms in order with their roles, the passages, and what
 // each room holds (by classname).
 LevelSemanticPlan studioPlan(const qmg::PipelineResult& pipeline, const LevelGenerationResult& result)
@@ -649,11 +657,7 @@ LevelSemanticPlan studioPlan(const qmg::PipelineResult& pipeline, const LevelGen
 	LevelSemanticPlan plan;
 	plan.title = result.spec.title;
 	plan.theme = fromStd(level.spec.theme);
-	plan.summary = QCoreApplication::translate("SlopStudioLevelMapgen", "%1 route, %2 symmetry, %3 lighting; verticality %4, intensity %5 (of 100).")
-					   .arg(fromStd(qmg::to_string(pipeline.semantic_plan.route_style)), fromStd(qmg::to_string(pipeline.semantic_plan.symmetry)),
-						   fromStd(qmg::to_string(pipeline.semantic_plan.lighting_style)))
-					   .arg(pipeline.semantic_plan.verticality)
-					   .arg(pipeline.semantic_plan.intensity);
+	plan.summary = planSummary(pipeline.semantic_plan);
 	QHash<quint32, QString> roomNames;
 	for (const qmg::Room& room : level.rooms) {
 		LevelPlanRoom planned;
@@ -859,6 +863,41 @@ void retitle(qmg::MapDocument* document, const QString& title)
 	}
 }
 
+// The spec as Quake-MapGen read it from the prompt and the overrides.
+void applyParsedSpec(LevelGenerationResult* result, const LevelGenerationSpec& input, const qmg::PromptSpec& parsed, const QString& format)
+{
+	result->spec.prompt = input.prompt;
+	result->spec.game = studioGame(parsed.game);
+	result->spec.mode = studioMode(parsed.mode);
+	result->spec.theme = fromStd(parsed.theme);
+	result->spec.rooms = parsed.room_count;
+	result->spec.players = parsed.target_players;
+	result->spec.seed = parsed.seed > quint64(std::numeric_limits<qint64>::max()) ? -1 : qint64(parsed.seed);
+	result->spec.title = input.title.trimmed().isEmpty() ? fromStd(parsed.title) : input.title.trimmed();
+	result->spec.format = format;
+	result->dialect = result->spec.format;
+	result->format = formatFor(parsed.game);
+	result->suggestedFileName = QStringLiteral("qmg_%1_%2_%3.map")
+									.arg(result->spec.game, result->spec.mode == QStringLiteral("single-player") ? QStringLiteral("sp") : result->spec.mode,
+										QString::number(parsed.seed));
+}
+
+// The text model's limits, clamped as the planner takes them.
+void clampModel(LevelMapgenModel* model)
+{
+	if (model) {
+		model->maxOutputTokens = std::clamp(model->maxOutputTokens, 64, 4096);
+		model->maxRevisions = std::clamp(model->maxRevisions, 0, 8);
+	}
+}
+
+QString textModelFailureText(const qmg::TextModelUnavailable& error, const LevelMapgenModel* model)
+{
+	const bool cancelled = model && model->failure == AiChatFailure::Cancelled;
+	return cancelled ? QCoreApplication::translate("SlopStudioLevelMapgen", "Cancelled. Nothing was built.")
+					 : QCoreApplication::translate("SlopStudioLevelMapgen", "The text model did not plan the level: %1").arg(fromStd(error.what()));
+}
+
 } // namespace
 
 QString levelMapgenGeneratorId()
@@ -982,7 +1021,7 @@ bool levelMapgenPlanAiRequest(const LevelGenerationSpec& spec, const AiTextConne
 	}
 }
 
-LevelGenerationResult generateMapgenLevel(const LevelGenerationSpec& input, LevelMapgenModel* model)
+LevelGenerationResult planMapgenLevel(const LevelGenerationSpec& input, LevelMapgenModel* model)
 {
 	LevelGenerationResult result;
 	result.generator = levelMapgenGeneratorId();
@@ -992,11 +1031,82 @@ LevelGenerationResult generateMapgenLevel(const LevelGenerationSpec& input, Leve
 		result.error = problem;
 		return result;
 	}
+	clampModel(model);
 	std::optional<ConnectorTextModel> connector;
 	if (model) {
-		model->maxOutputTokens = std::clamp(model->maxOutputTokens, 64, 4096);
-		model->maxRevisions = std::clamp(model->maxRevisions, 0, 8);
 		connector.emplace(model);
+	}
+	// The steps GenerationPipeline::run takes before it lays anything out, with the same fallback
+	// to the rules when a model answers but its plans fail.
+	qmg::PromptSpec parsed;
+	qmg::PlanningResult planning;
+	std::string fallback;
+	try {
+		parsed = qmg::PromptParser {}.parse(toStd(promptFor(input)), overridesFor(input));
+		parsed.switches = switchesFor(input);
+		const qmg::PlannerOptions rules {nullptr, model ? size_t(model->maxRevisions) : 2, model ? size_t(model->maxOutputTokens) : 512};
+		qmg::PlannerOptions options = rules;
+		options.model = connector ? &*connector : nullptr;
+		try {
+			planning = qmg::SemanticPlanner {}.plan(parsed, options);
+		} catch (const qmg::TextModelUnavailable&) {
+			throw;
+		} catch (const std::exception& error) {
+			if (!connector) {
+				throw;
+			}
+			fallback = error.what();
+			planning = qmg::SemanticPlanner {}.plan(parsed, rules);
+		}
+	} catch (const qmg::TextModelUnavailable& error) {
+		result.error = textModelFailureText(error, model);
+		return result;
+	} catch (const std::exception& error) {
+		result.error = fromStd(error.what());
+		return result;
+	}
+
+	applyParsedSpec(&result, input, parsed, input.format.isEmpty() ? levelMapgenFormatIds(studioGame(parsed.game)).value(0) : input.format);
+	result.suggestedFileName.clear();
+	result.generatorReport = QByteArrayLiteral("{\"semantic_plan\": ") + QByteArray::fromStdString(qmg::render_semantic_plan(planning.plan, false)) + QByteArrayLiteral("}");
+	LevelSemanticPlan& plan = result.plan;
+	plan.title = result.spec.title;
+	plan.theme = fromStd(parsed.theme);
+	plan.summary = planSummary(planning.plan);
+	for (std::size_t index = 0; index < planning.plan.room_roles.size(); ++index) {
+		LevelPlanRoom room;
+		room.id = QStringLiteral("room_%1").arg(index + 1);
+		room.name = room.id;
+		room.role = fromStd(qmg::to_string(planning.plan.room_roles[index]));
+		room.lighting = lightingWord(planning.plan.lighting_style);
+		plan.rooms.push_back(room);
+	}
+	plan.planner = QStringLiteral("quake-mapgen:%1").arg(fromStd(planning.trace.used_backend));
+	if (!fallback.empty()) {
+		result.warnings << QCoreApplication::translate("SlopStudioLevelMapgen", "The text model's plan could not be used (%1); the rules planned the level instead.")
+							   .arg(fromStd(fallback));
+	}
+	result.ok = true;
+	return result;
+}
+
+LevelGenerationResult generateMapgenLevel(const LevelGenerationSpec& input, LevelMapgenModel* model, const std::atomic_bool* cancelled)
+{
+	LevelGenerationResult result;
+	result.generator = levelMapgenGeneratorId();
+	result.spec = input;
+	result.spec.generator = levelMapgenGeneratorId();
+	if (const QString problem = levelMapgenSpecProblem(input); !problem.isEmpty()) {
+		result.error = problem;
+		return result;
+	}
+	clampModel(model);
+	std::optional<ConnectorTextModel> connector;
+	if (model) {
+		connector.emplace(model);
+	}
+	if (!cancelled && model && model->cancelled) {
+		cancelled = model->cancelled.get();
 	}
 	qmg::PipelineOptions options;
 	options.candidate_count = size_t(input.candidates);
@@ -1009,15 +1119,17 @@ LevelGenerationResult generateMapgenLevel(const LevelGenerationSpec& input, Leve
 	}
 	options.rules_fallback = true;
 	options.ranker = input.ranker == QStringLiteral("ggml") ? qmg::RankerBackend::ggml : qmg::RankerBackend::scalar;
+	options.cancel = cancelled;
 
 	qmg::PipelineResult pipeline;
 	try {
 		options.switches = switchesFor(input);
 		pipeline = qmg::GenerationPipeline {}.run(toStd(promptFor(input)), overridesFor(input), options);
 	} catch (const qmg::TextModelUnavailable& error) {
-		const bool cancelled = model && model->failure == AiChatFailure::Cancelled;
-		result.error = cancelled ? QCoreApplication::translate("SlopStudioLevelMapgen", "Cancelled. Nothing was built.")
-								 : QCoreApplication::translate("SlopStudioLevelMapgen", "The text model did not plan the level: %1").arg(fromStd(error.what()));
+		result.error = textModelFailureText(error, model);
+		return result;
+	} catch (const qmg::GenerationCancelled&) {
+		result.error = QCoreApplication::translate("SlopStudioLevelMapgen", "Cancelled. Nothing was built.");
 		return result;
 	} catch (const std::exception& error) {
 		result.error = fromStd(error.what());
@@ -1025,19 +1137,7 @@ LevelGenerationResult generateMapgenLevel(const LevelGenerationSpec& input, Leve
 	}
 
 	const qmg::PromptSpec& parsed = pipeline.layout.spec;
-	result.spec.prompt = input.prompt;
-	result.spec.game = studioGame(parsed.game);
-	result.spec.mode = studioMode(parsed.mode);
-	result.spec.theme = fromStd(parsed.theme);
-	result.spec.rooms = parsed.room_count;
-	result.spec.players = parsed.target_players;
-	result.spec.seed = parsed.seed > quint64(std::numeric_limits<qint64>::max()) ? -1 : qint64(parsed.seed);
-	result.spec.title = input.title.trimmed().isEmpty() ? fromStd(parsed.title) : input.title.trimmed();
-	result.spec.format = formatId(pipeline.dialect);
-	result.dialect = result.spec.format;
-	result.format = formatFor(parsed.game);
-	result.suggestedFileName = QStringLiteral("qmg_%1_%2_%3.map").arg(result.spec.game, result.spec.mode == QStringLiteral("single-player") ? QStringLiteral("sp") : result.spec.mode,
-		QString::number(parsed.seed));
+	applyParsedSpec(&result, input, parsed, formatId(pipeline.dialect));
 
 	if (pipeline.map_build && !input.title.trimmed().isEmpty()) {
 		retitle(&pipeline.map_build->document, input.title.trimmed());

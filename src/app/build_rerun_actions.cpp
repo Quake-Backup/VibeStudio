@@ -313,16 +313,16 @@ void ApplicationShell::rerunLastCompile()
 	const QString taskId = m_compilerRunActivityId;
 	const QString projectPath = m_settings.currentProjectPath();
 	const CompilerCommandManifest manifest = match.manifest;
-	auto* thread = QThread::create([this, manifest, rerun, taskId, projectPath]() {
+	const std::shared_ptr<OperationLogBuffer> logBuffer = activityLogBuffer(taskId);
+	auto* thread = QThread::create([this, manifest, rerun, taskId, projectPath, logBuffer]() {
 		CompilerRunCallbacks callbacks;
 		callbacks.cancellationRequested = [this]() {
 			return m_compilerRunCancelRequested.load();
 		};
-		callbacks.logEntry = [this, taskId](const CompilerTaskLogEntry& entry) {
-			QMetaObject::invokeMethod(this, [this, taskId, entry]() {
-				m_activity.appendLog(taskId, OperationState::Running, entry.message);
-				scheduleActivityDetailsRefresh(taskId);
-			}, Qt::QueuedConnection);
+		// In batches (queueActivityLogLine()); finishCompilerRun() takes in
+		// the last of them.
+		callbacks.logEntry = [this, taskId, logBuffer](const CompilerTaskLogEntry& entry) {
+			queueActivityLogLine(logBuffer, taskId, {OperationState::Running, entry.message});
 		};
 		const CompilerRunResult result = rerunCompilerCommandManifest(manifest, rerun, callbacks);
 		QMetaObject::invokeMethod(this, [this, result, taskId, projectPath]() {

@@ -399,6 +399,22 @@ void checkCli(const QString &executable, const QString &directory)
 			   focused.value(QStringLiteral("warnings")).toArray().size() == 1 &&
 			   focused.value(QStringLiteral("warnings")).toArray().first().toString().contains(nativeFocusKey(true)),
 		   "model controls keeps Ctrl+Tab for focus, lists it and warns about the import");
+	// --check with a collision exits 4 and still reports the controls and the problems.
+	QFile clash(QDir(directory).filePath(QStringLiteral("clash.json")));
+	expect(clash.open(QIODevice::WriteOnly) &&
+			   clash.write(modelEditorControlsFile(QStringLiteral("blender"),
+												   QJsonObject{{QStringLiteral("keys"), QJsonObject{{QStringLiteral("meshInset"), QJsonArray{QStringLiteral("G")}}}}})) > 0,
+		   "a controls file with a clashing key is written");
+	clash.close();
+	run({QStringLiteral("model"), QStringLiteral("controls"), QStringLiteral("--import"), clash.fileName()}, &code);
+	expect(code == 0, "a clashing controls file imports");
+	const auto checked = run({QStringLiteral("model"), QStringLiteral("controls"), QStringLiteral("--profile"), QStringLiteral("blender"), QStringLiteral("--check"),
+							  QStringLiteral("--json")},
+							 &code);
+	expect(code == 4 && !checked.value(QStringLiteral("problems")).toArray().isEmpty() && !checked.value(QStringLiteral("rows")).toArray().isEmpty()
+			   && checked.value(QStringLiteral("profile")).toObject().value(QStringLiteral("id")).toString() == QStringLiteral("blender")
+			   && !checked.value(QStringLiteral("message")).toString().isEmpty(),
+		   "model controls --check keeps its report when it finds problems");
 	run({QStringLiteral("model"), QStringLiteral("controls"), QStringLiteral("--profile"), QStringLiteral("blender"), QStringLiteral("--reset")}, &code);
 	run({QStringLiteral("model"), QStringLiteral("controls"), QStringLiteral("--profile"), QStringLiteral("maya")}, &code);
 	expect(code == 2, "an unknown profile is a usage error");

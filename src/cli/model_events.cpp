@@ -411,12 +411,28 @@ ModelToolsCliResult runModelDeclarations(const QStringList &arguments)
 	}
 	if (!root.isEmpty() && !dry && !QDir().mkpath(root))
 		return fail(1, Text::tr("Cannot create the folder %1.").arg(root));
+	QStringList written;
 	for (int i = 0; i < files.size() && !dry; ++i)
 	{
 		QDir().mkpath(QFileInfo(targets[i].path).absolutePath());
+		// Inspected again now that its folder exists; a file that appeared or
+		// changed since the check above is not replaced.
 		auto write = inspectModelWriteTarget(targets[i].path);
-		if (!write.isValid() || !writeModelFile(write, files[i].bytes, &error))
-			return fail(1, write.isValid() ? error : write.error);
+		QString problem;
+		if (!write.isValid())
+			problem = write.error;
+		else if (write.existed != targets[i].existed || write.sha256 != targets[i].sha256)
+			problem = Text::tr("%1 changed after it was checked; nothing more was written.").arg(QDir::toNativeSeparators(targets[i].path));
+		else if (!writeModelFile(write, files[i].bytes, &error))
+			problem = error;
+		if (!problem.isEmpty())
+		{
+			// Files written before this one stay written: name them.
+			if (!written.isEmpty())
+				problem += QLatin1Char('\n') + Text::tr("Already written: %1").arg(written.join(QStringLiteral(", ")));
+			return fail(1, problem);
+		}
+		written << QDir::toNativeSeparators(targets[i].path);
 	}
 	ModelToolsCliResult result;
 	if (toStdout)

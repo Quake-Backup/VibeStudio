@@ -424,8 +424,38 @@ int main()
 			++csgWarningCount;
 		}
 	}
-	if (noTextureWarningCount != 1 || csgWarningCount != 1) {
-		return fail("Expected useful deduplicated qbsp known-issue plan warnings.");
+	if (noTextureWarningCount != 1 || csgWarningCount != 0) {
+		return fail("Expected one deduplicated -notex plan warning and no warning from the map name or free text.");
+	}
+
+	// Plan warnings come from exact switches only: presets, folder names and file names that
+	// share a word with a catalogue keyword are not evidence of a compiler bug.
+	const QStringList cleanPlanArguments[] = {
+		{QStringLiteral("-bsp2")},
+		{QStringLiteral("-hexen2")},
+		{QStringLiteral("-hexen2"), QStringLiteral("-bsp2"), QStringLiteral("-leaktest")},
+	};
+	for (const QStringList& arguments : cleanPlanArguments) {
+		if (!slopstudio::slopmap2KnownIssuePlanWarnings(QStringLiteral("slopmap2-bsp"), QStringLiteral("maps/start.map"), arguments).isEmpty()) {
+			return fail(qPrintable(QStringLiteral("Expected the %1 preset not to raise known-issue plan warnings.").arg(arguments.join(QLatin1Char(' ')))));
+		}
+	}
+	const QString cleanPlanPaths[] = {
+		QStringLiteral("maps/water.map"),
+		QStringLiteral("floor/x.map"),
+		QStringLiteral("grid/skip/palette.map"),
+	};
+	for (const QString& path : cleanPlanPaths) {
+		for (const QString& profile : {QStringLiteral("slopmap2-bsp"), QStringLiteral("slopmap2-vis"), QStringLiteral("slopmap2-light")}) {
+			if (!slopstudio::slopmap2KnownIssuePlanWarnings(profile, path, {}).isEmpty()) {
+				return fail(qPrintable(QStringLiteral("Expected the path %1 not to raise %2 known-issue plan warnings.").arg(path, profile)));
+			}
+		}
+	}
+	const QStringList goodTreeWarnings = slopstudio::slopmap2KnownIssuePlanWarnings(
+		QStringLiteral("slopmap2-bsp"), QStringLiteral("maps/start.map"), {QStringLiteral("-FORCEGOODTREE")});
+	if (goodTreeWarnings.size() != 1 || !goodTreeWarnings.first().contains(QStringLiteral("#254"))) {
+		return fail("Expected an exact high-value switch (case-insensitive) to keep its plan warning.");
 	}
 	if (!slopstudio::slopmap2KnownIssuePlanWarnings(QStringLiteral("slopmap3-bsp"), QString(), {}).isEmpty()) {
 		return fail("Expected SlopMap2 known-issue plan warnings to stay scoped to SlopMap2 profiles.");

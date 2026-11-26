@@ -387,6 +387,13 @@ Current implementation:
   (see [Status](#status)); retained reports are not proof of a reproduced fork defect.
   Warnings are scoped by profile/tool, include the issue IDs and suggested
   local actions, and are also kept in the manifest `knownIssueWarnings` field.
+  At plan time there is no output to read, so only an exact command-line switch
+  named by a high-value issue (`-notex`, `-outputdir`, `-waddir`,
+  `-forcegoodtree`, compared case-insensitively) and the explicit rules (#230
+  for a dotted light input, #484 for `-bspxhdr`/`-bspxlux`/`-wrnormals`, #450
+  for `-notex`) raise a plan warning. Input paths and free-text keywords are not
+  matched: a map in a `water` folder, or the `-bsp2` and `-hexen2` presets, is
+  not evidence of an upstream bug and must not turn a clean run into Warning.
   After a run the catalogue is matched against the run's diagnostic lines only,
   never the whole output: the tools print catalogue words on every healthy run
   (`clipnodes` and `marksurfaces` in qbsp's lump table, `skip faces` and
@@ -577,9 +584,10 @@ activity center, and the pipeline log all show progress while the compiler is
 still running rather than after it exits. Any trailing partial line is flushed
 once the process finishes. Cancellation and the timeout are checked on the same
 loop and kill the process. A timeout of zero or less (`CompilerRunRequest::timeoutMs`,
-`BuildPipelineRequest::stageTimeoutMs`) means no limit; runs started from the
-window use that, because they can be cancelled and a full vis or light pass can
-take hours.
+`BuildPipelineRequest::stageTimeoutMs`) means no limit, and no limit is the
+default for every caller, the window and the CLI alike, because a run can be
+cancelled and a full vis or light pass can take hours. Only a caller that asks
+for a limit (`--timeout-ms`) gets one.
 
 SlopMap2 redraws its progress with a carriage return and no line feed
 (`[ 42%]  est: 00:00:03\r`, `src/common/log.cc`), so a message printed
@@ -696,7 +704,19 @@ Behavior:
   are optional and off by default, or because their profile is not registered in
   this build. Skips are reported with a reason.
 - `planBuildPipeline()` resolves every stage, input, and output without running
-  anything; `runBuildPipeline()` reuses that resolution.
+  anything; `runBuildPipeline()` reuses that resolution. A run keeps the plan's
+  pipeline-level and argument messages but not its stage warnings: each stage
+  re-plans when it starts and reports its own then, so a fresh map's missing BSP
+  and portal file (which only the BSP stage writes) are not reported as a leak,
+  and a clean first build ends Completed. A stage that needs a companion file
+  (vis and the `.prt`) warns about it only once its input exists.
+- `BuildPipelineRequest::skipPreflight` (and `CompilerCommandRequest::skipPreflight`)
+  leaves the map preflight, a full read and parse of the `.map`, out of a preview
+  plan drawn while the user edits the Build page. A run always inspects the map.
+- `planGameMapDeploy()` reads no file's bytes: a copy in the game folder looks
+  current when it has the build's size and was written after it.
+  `deployGameMap()` compares the bytes (size, then SHA-256) and skips only a
+  copy that matches, so the preview stays quick and the copy stays exact.
 - With `stopOnFailure` (true by default, and not yet switchable from the CLI), a
   failed stage marks the remaining stages as skipped with the reason recorded;
   cancellation does the same.
@@ -771,7 +791,10 @@ dropped, silently for `{mod}`. `extraArguments` come last; the Build page and
 
 Repeating builds: Levels' **Run Profile** and the Toolchain's **Run Profile**
 keep each run's command manifest in `.slopstudio/compiler-runs`
-(`compilerRunManifestDirectory()`, `newCompilerRunManifestPath()`).
+(`compilerRunManifestDirectory()`, `newCompilerRunManifestPath()`). Each save
+into that folder trims it to the newest `kCompilerRunManifestScanLimit` (128)
+runs (`pruneCompilerRunManifests()`), the most the lookup reads, since every
+manifest holds the run's whole output; manifests saved anywhere else are kept.
 `findNewestCompilerRunManifest()` finds the newest run of a map there, which
 **Re-run Last Compile** and `compiler rerun --last` replay through
 `rerunCompilerCommandManifest()`, saving the replay beside it. **Run Last

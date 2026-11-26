@@ -58,6 +58,12 @@ Every change is marked `SlopStudio:` in a comment.
   `TextModelUnavailable` (no connection, a refusal, a cancel) still stops generation.
 - **Overrides.** `PromptOverrides` gains `verticality` and `intensity` for the Generate Level
   dialog's and CLI's choices.
+- **Cancellation.** `PipelineOptions::cancel`, a `const std::atomic_bool*` another thread sets, is
+  checked after planning, before each candidate (`LayoutGenerator::generate_candidates` takes it
+  as an optional last argument), before ranking, before each repair pass, and before the map build
+  and each analysis; `GenerationPipeline::run` then throws `GenerationCancelled`
+  (`qmg/generator.hpp`), which the studio reports as "Cancelled. Nothing was built.". Unset, the
+  default, nothing changes: the parity hashes in `level_mapgen_smoke_test.cpp` hold.
 - **Build.** Meson builds the library (`meson.build`). `generate_profile_tables.py` ports
   `cmake/GenerateGameProfileTables.cmake` and writes the same header apart from its first comment
   line. `QMG_VERSION` is `0.4.0+slopstudio`; `QMG_LLAMA_REVISION` is the pinned llama.cpp revision

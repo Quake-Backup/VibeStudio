@@ -201,6 +201,15 @@ int main(int argc, char **argv)
 		const auto projection = preview->editVertexProjection();
 		expect(projection && QLineF(projection->positions[2], p).length() < .05, "viewport renders the sampled cubic position");
 		expect(render(dialog, QString("preview-%1").arg(scenario)), "render deformed pose preview");
+		{
+			// Stepping through a working-set clip moves the frame, not the mesh.
+			const int loads = dialog.property("previewMeshLoads").toInt();
+			auto *sample = dialog.findChild<QSpinBox *>("curvesPreviewSample");
+			sample->setValue(2);
+			sample->setValue(1);
+			expect(loads > 0 && dialog.property("previewMeshLoads").toInt() == loads && preview->frame() >= 0,
+				   "stepping the preview sample keeps the loaded mesh");
+		}
 		dialog.findChild<QComboBox *>("curvesPreviewSource")->setCurrentIndex(1);
 		preview->setEditJoint({});
 		preview->setEditSelection(0, {});

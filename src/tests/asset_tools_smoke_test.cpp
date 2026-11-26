@@ -597,6 +597,49 @@ int main()
 	for (const AssetImageConversionEntryResult& entry : idTechReport.entries) {
 		ok &= expect(!entry.paletteId.isEmpty(), "converted idTech entry should name a palette");
 		ok &= expect(!entry.paletteFromPackage, "this package has no game palette, so the fallback must be reported");
+		// The batch decodes the bytes it read once, with its palette cache: the
+		// palette must be the one the single-entry decode picks.
+		IdTechPaletteResolution single;
+		const IdTechImageDecodeResult singleDecode = decodeIdTechImageFromArchive(archive, entry.virtualPath, QString(), &single);
+		ok &= expect(singleDecode.decoded && entry.paletteId == single.palette.id && entry.sourceFormatId == singleDecode.formatId,
+			"a batch conversion should use the palette and format of the single-entry decode");
+	}
+
+	// A WAD flat converts as a flat with Doom's palette, though its bare lump
+	// name alone would read as a Quake lump (8-byte header, 8 x 511).
+	{
+		QByteArray flat(4096, '\x05');
+		const char header[8] = {8, 0, 0, 0, static_cast<char>(0xff), 1, 0, 0};
+		std::memcpy(flat.data(), header, sizeof(header));
+		const QVector<QPair<QByteArray, QByteArray>> lumps {{"F_START", {}}, {"FLATA", flat}, {"F_END", {}}};
+		QByteArray body;
+		QByteArray directory;
+		for (const auto& lump : lumps) {
+			appendLe32(&directory, static_cast<quint32>(12 + body.size()));
+			appendLe32(&directory, static_cast<quint32>(lump.second.size()));
+			QByteArray name = lump.first.left(8);
+			name.append(QByteArray(8 - name.size(), '\0'));
+			directory.append(name);
+			body.append(lump.second);
+		}
+		QByteArray wad("PWAD");
+		appendLe32(&wad, static_cast<quint32>(lumps.size()));
+		appendLe32(&wad, static_cast<quint32>(12 + body.size()));
+		wad.append(body);
+		wad.append(directory);
+		const QString wadPath = root.filePath(QStringLiteral("flats.wad"));
+		PackageArchive flatArchive;
+		ok &= expect(writeFile(wadPath, wad) && flatArchive.load(wadPath, &error), "flat WAD fixture should load");
+		AssetImageConversionRequest flatRequest;
+		flatRequest.virtualPaths = {QStringLiteral("FLATA")};
+		flatRequest.outputDirectory = root.filePath(QStringLiteral("converted-flat"));
+		flatRequest.outputFormat = QStringLiteral("png");
+		flatRequest.dryRun = true;
+		const AssetImageConversionReport flatReport = convertPackageImages(flatArchive, flatRequest);
+		ok &= expect(flatReport.succeeded() && flatReport.entries.size() == 1
+				&& flatReport.entries.front().sourceFormatId == idTechImageFormatId(IdTechImageFormat::DoomFlat)
+				&& flatReport.entries.front().paletteId == QStringLiteral("doom") && flatReport.entries.front().afterSize == QSize(64, 64),
+			"a WAD flat should convert as a 64x64 flat with Doom's palette");
 	}
 
 	// Auto-selection must pick up the idTech formats too.
@@ -878,6 +921,18 @@ int main()
 	ok &= expect(linesContain(brokenShader.textDiagnosticLines, QStringLiteral("unknown shader directive")), "an unknown shader directive should be reported");
 	ok &= expect(linesContain(brokenShader.textDiagnosticLines, QStringLiteral("never closed")), "an unbalanced brace should name the line it opened on");
 	ok &= expect(linesContain(brokenShader.textDiagnosticLines, QStringLiteral("line 2")), "the unclosed block should be attributed to line 2");
+	// A sample cut at the read limit cannot know whether its blocks close, and
+	// its last line is incomplete: neither is reported as a problem.
+	const AssetAnalysis cutShader = analyzeAssetBytes(QStringLiteral("scripts/x.shader"), QByteArray("a\n{\n"), 4096);
+	ok &= expect(!linesContain(cutShader.textDiagnosticLines, QStringLiteral("never closed")) && !cutShader.textDiagnostics.isEmpty()
+			&& cutShader.textDiagnostics.last().severity == QStringLiteral("info"),
+		"a truncated sample should not report its open block as never closed");
+	const AssetAnalysis cutCfg = analyzeAssetBytes(QStringLiteral("baseq3/cut.cfg"), QByteArray("seta cg_fov \"90\"\nset name \"cut he"), 4096);
+	ok &= expect(!linesContain(cutCfg.textDiagnosticLines, QStringLiteral("unterminated quoted string")),
+		"a string cut by the sample limit on the last line should not be reported");
+	const AssetAnalysis wholeCfg = analyzeAssetBytes(QStringLiteral("baseq3/cut.cfg"), QByteArray("seta cg_fov \"90\"\nset name \"cut he"), -1);
+	ok &= expect(linesContain(wholeCfg.textDiagnosticLines, QStringLiteral("unterminated quoted string")),
+		"the same string at the real end of the file should still be reported");
 
 	const QByteArray cfgBytes =
 		"// autoexec\n"

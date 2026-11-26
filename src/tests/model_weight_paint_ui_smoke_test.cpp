@@ -15,6 +15,7 @@
 #include <QDoubleSpinBox>
 #include <QLabel>
 #include <QListWidget>
+#include <QMouseEvent>
 #include <QPushButton>
 #include <QScrollBar>
 #include <QSpinBox>
@@ -192,6 +193,21 @@ int main(int argc, char **argv)
 		dialog.findChild<QSpinBox *>("weightPaintRadius")->setValue(16);
 		expect(settleModelViewport(*preview), "initial paint projection completes");
 		const auto p = preview->vertexScreenPosition(0, 0);
+		{
+			// Hovering redraws the brush ring over the markers drawn once.
+			QImage frame(preview->size(), QImage::Format_ARGB32_Premultiplied);
+			preview->render(&frame);
+			const int drawn = dialog.property("weightMarkersDrawn").toInt();
+			for (int i = 0; i < 5; ++i)
+			{
+				const QPointF at = p + QPointF(i, i);
+				QMouseEvent move(QEvent::MouseMove, at, preview->mapToGlobal(at), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+				QApplication::sendEvent(preview, &move);
+				preview->render(&frame);
+			}
+			expect(drawn > 0 && dialog.property("weightMarkersDrawn").toInt() == drawn,
+				   "hovering the brush reuses the drawn weight markers");
+		}
 		expect(dialog.beginStroke(p), "brush begins from exact render projection");
 		for (int i = 0; i < 100; ++i)
 			dialog.extendStroke(p);

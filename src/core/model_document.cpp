@@ -31,6 +31,7 @@
 #include "core/model_whole_transform.h"
 #include "core/model_uv_unwrap.h"
 #include "core/model_uv_pins.h"
+#include "core/model_mesh_tools_p.h"
 
 #include "core/model_design.h"
 #include "core/package_staging.h"
@@ -173,6 +174,46 @@ QVector<int> sorted(const QSet<int> &set)
 {
 	auto result = set.values().toVector();
 	std::sort(result.begin(), result.end());
+	return result;
+}
+// The vertices and every corner of the faces that use one of them: the
+// vertices whose normals change when the vertices move.
+QSet<int> oneRing(const ModelSurface &surface, const QSet<int> &vertices)
+{
+	QSet<int> result = vertices;
+	for (const auto &t : surface.triangles)
+	{
+		if (vertices.contains(t.a) || vertices.contains(t.b) || vertices.contains(t.c))
+		{
+			result.insert(t.a);
+			result.insert(t.b);
+			result.insert(t.c);
+		}
+	}
+	return result;
+}
+// Every corner of the surface's faces, ascending: the indices compact() keeps.
+QVector<int> usedSorted(const ModelSurface &surface)
+{
+	QVector<int> used;
+	used.reserve(surface.triangles.size() * 3);
+	for (const auto &t : surface.triangles)
+		used << t.a << t.b << t.c;
+	std::sort(used.begin(), used.end());
+	used.erase(std::unique(used.begin(), used.end()), used.end());
+	return used;
+}
+// Translates pre-compact indices to the indices compact() gives them; indices
+// compact() dropped are left out.
+QSet<int> compactedIndices(const QSet<int> &vertices, const QVector<int> &kept)
+{
+	QSet<int> result;
+	for (int v : vertices)
+	{
+		const auto it = std::lower_bound(kept.cbegin(), kept.cend(), v);
+		if (it != kept.cend() && *it == v)
+			result.insert(int(it - kept.cbegin()));
+	}
 	return result;
 }
 QSet<int> selectedVertices(const ModelSurface &surface, const ModelSelection &selection)
@@ -1942,6 +1983,15 @@ class TrustedEditInput
 };
 }
 
+bool applyModelEdit(ModelMesh *mesh, const ModelEdit &edit, const ModelEditOptions &options, ModelSelection *resultingSelection,
+					QString *error, const ModelWorkControl &control, ModelEditReport *report)
+{
+	if (!options.trustedInput)
+		return applyModelEdit(mesh, edit, resultingSelection, error, control, report);
+	const TrustedEditInput trusted;
+	return applyModelEdit(mesh, edit, resultingSelection, error, control, report);
+}
+
 bool applyModelEdit(ModelMesh *mesh, const ModelEdit &edit, ModelSelection *resultingSelection, QString *error,
 					const ModelWorkControl &control, ModelEditReport *report)
 {
@@ -2408,13 +2458,13 @@ bool applyModelEditUnreconciled(ModelMesh *mesh, const ModelEdit &edit, ModelSel
 				frame.positions[i] = transformModelPoint(frame.positions[i], own);
 				frame.normals[i] = transformModelNormal(frame.normals[i], own);
 			}
-			if (vertices.size() != surface.vertexCount)
-			{
-				if (!recalculate(&surface, work, f))
-				{
-					return false;
-				}
-			}
+		}
+		// Part of a surface: only the moved vertices and their one-ring change
+		// shape, so only their normals are refreshed. Seam copies that shared a
+		// normal stay smooth and split (sharp) copies keep their hard edge.
+		if (vertices.size() != surface.vertexCount && !model_tools::refreshNormals(&surface, oneRing(surface, vertices), work, edit.frame))
+		{
+			return false;
 		}
 		if (mirrored)
 		{
@@ -2560,11 +2610,12 @@ bool applyModelEditUnreconciled(ModelMesh *mesh, const ModelEdit &edit, ModelSel
 		{
 			return false;
 		}
-		if (!compact(&surface, &selection, work))
-		{
-			return false;
-		}
-		if (!recalculate(&surface, work))
+		// Only the faces' vertices and their copies gain or lose faces.
+		QSet<int> touched = vertices;
+		for (int added : std::as_const(copies))
+			touched.insert(added);
+		const auto kept = usedSorted(surface);
+		if (!compact(&surface, &selection, work) || !model_tools::refreshNormals(&surface, compactedIndices(touched, kept), work))
 		{
 			return false;
 		}
@@ -2943,13 +2994,12 @@ bool applyModelEditUnreconciled(ModelMesh *mesh, const ModelEdit &edit, ModelSel
 				triangles << surface.triangles[f];
 			}
 		}
+		// Only the deleted faces' corners lose faces.
+		const auto touched = selectedVertices(surface, {selection.surface, {}, selection.faces});
 		surface.triangles = std::move(triangles);
 		selection.faces.clear();
-		if (!compact(&surface, &selection, work))
-		{
-			return false;
-		}
-		if (!recalculate(&surface, work))
+		const auto kept = usedSorted(surface);
+		if (!compact(&surface, &selection, work) || !model_tools::refreshNormals(&surface, compactedIndices(touched, kept), work))
 		{
 			return false;
 		}
@@ -2968,7 +3018,8 @@ bool applyModelEditUnreconciled(ModelMesh *mesh, const ModelEdit &edit, ModelSel
 			}
 			std::swap(surface.triangles[f].b, surface.triangles[f].c);
 		}
-		if (!recalculate(&surface, work))
+		// The flipped faces' corners and their seam copies; sharp copies stay split.
+		if (!model_tools::refreshNormals(&surface, selectedVertices(surface, {selection.surface, {}, selection.faces}), work))
 		{
 			return false;
 		}

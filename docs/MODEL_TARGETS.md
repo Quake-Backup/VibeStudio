@@ -314,6 +314,12 @@ IQM, `doom3` for both MD5 files): checking a model against such an id needs
 `--format`, and exits 2 without it, while listing the targets shows each
 format's.
 
+A source that is not an editable mesh is imported as `model import` imports
+it, from its absolute path, so loose companions beside a model named relative
+to the working folder (md5anim, GLA, an OBJ's material library) are read. When
+only decode omissions keep it from importing, `model targets` and `model
+prepare` exit 4 and suggest `--accept-omissions`, which both take.
+
 With `--project DIR`, `model targets` shows the target each format's exports
 use in that project instead of every target: JSON `delivery` lists each
 format's `target`, `targetOrigin` (`explicit`, `project`, `installation` or

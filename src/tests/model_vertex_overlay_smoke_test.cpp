@@ -75,6 +75,24 @@ int main()
 						 "indexed picking equals exhaustive continuous-coordinate search");
 		}
 	}
+	// Brush candidates: every vertex inside a rectangle, off-screen ones too.
+	for (int query = 0; query < 200; ++query)
+	{
+		const QRectF area = QRectF(QPointF(coordinate(), coordinate()), QPointF(coordinate(), coordinate())).normalized();
+		const auto candidates = modelVertexCandidates(projection, area);
+		const QSet<int> found(candidates.cbegin(), candidates.cend());
+		bool covered = found.size() == candidates.size();
+		for (int vertex = 0; vertex < projection.positions.size() && covered; ++vertex)
+		{
+			const auto p = projection.positions[vertex];
+			if (std::isfinite(p.x()) && std::isfinite(p.y()) && p.x() >= area.left() && p.x() <= area.right() && p.y() >= area.top() &&
+				p.y() <= area.bottom())
+				covered = found.contains(vertex);
+		}
+		ok &= expect(covered, "brush candidates hold every vertex inside the area once");
+	}
+	ok &= expect(modelVertexCandidates(projection, QRectF(QPointF(-1e301, -1e301), QPointF(1e301, 1e301))).size() == 65535,
+				 "an area past every edge holds every indexed vertex");
 	ok &= expect(pickModelVertex(projection, {50.25, 50.25}, 0, true) == 65530, "coincident vertices choose the lowest index");
 	ok &= expect(pickModelVertex(projection, {1e300, -1e300}, 0, true) == 65533,
 				 "distant finite coordinates do not overflow cell addressing");

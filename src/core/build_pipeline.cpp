@@ -382,7 +382,14 @@ QStringList projectStageArguments(const BuildPipelineStage& stage, const QMap<QS
 // run phase can reuse the resolved commands without re-deriving them.
 // `argumentsInvalidOut` is set when a project stage's arguments cannot be
 // resolved, which stops a run before any stage starts.
-BuildPipelineResult planPipelineInternal(const BuildPipelineRequest& request, QVector<CompilerCommandRequest>* stageRequestsOut, bool* argumentsInvalidOut = nullptr)
+// `keepStageWarnings` is false for a run: each stage re-plans when it starts and reports its own
+// warnings then, so plan-time stage warnings (an unbuilt BSP's missing portal file, say) must not
+// outlive the stages that resolve them. Pipeline-level and argument messages are always kept.
+BuildPipelineResult planPipelineInternal(
+	const BuildPipelineRequest& request,
+	QVector<CompilerCommandRequest>* stageRequestsOut,
+	bool* argumentsInvalidOut = nullptr,
+	bool keepStageWarnings = true)
 {
 	BuildPipelineResult result;
 	result.dryRun = request.dryRun;
@@ -511,12 +518,16 @@ BuildPipelineResult planPipelineInternal(const BuildPipelineRequest& request, QV
 		command.gameInstallation = request.gameInstallation;
 		command.gameModDirectory = request.gameModDirectory;
 		command.gameStagingRootPath = request.gameStagingRootPath;
+		// A run's stages re-plan, preflight included, when they start (runCompilerCommand), and
+		// its plan-time stage warnings are dropped, so its own plan skips the map read too.
+		command.skipPreflight = request.skipPreflight || !keepStageWarnings;
 
 		stageResult.plan = buildCompilerCommandPlan(command);
 		stageResult.inputPath = stageResult.plan.inputPath.isEmpty() ? stageInputPath : stageResult.plan.inputPath;
 		stageResult.outputPath = stageResult.plan.expectedOutputPath;
 
 		const bool chainedInput = !chainedFrom.isEmpty();
+		const QStringList warningsBeforeStage = result.warnings;
 		const bool hadRealError = appendStageDiagnostics(
 			&result,
 			stage,
@@ -524,6 +535,9 @@ BuildPipelineResult planPipelineInternal(const BuildPipelineRequest& request, QV
 			stageResult.plan.errors,
 			stageResult.inputPath,
 			chainedInput && !QFileInfo(stageResult.inputPath).isFile());
+		if (!keepStageWarnings) {
+			result.warnings = warningsBeforeStage;
+		}
 		stageResult.state = stageResult.plan.state();
 		if (stageResult.state == OperationState::Failed && !hadRealError) {
 			stageResult.state = OperationState::Warning;
@@ -1182,7 +1196,7 @@ BuildPipelineResult runBuildPipeline(const BuildPipelineRequest& request, const 
 {
 	QVector<CompilerCommandRequest> stageRequests;
 	bool argumentsInvalid = false;
-	BuildPipelineResult result = planPipelineInternal(request, &stageRequests, &argumentsInvalid);
+	BuildPipelineResult result = planPipelineInternal(request, &stageRequests, &argumentsInvalid, false);
 	if (result.pipeline.id.isEmpty()) {
 		return result;
 	}
@@ -2129,6 +2143,18 @@ bool sameFileBytes(const QString& left, const QString& right)
 	return !leftDigest.isEmpty() && leftDigest == digest(right);
 }
 
+// The plan's guess, which reads no file: the same size, and the copy is newer than the build (a
+// copy written after the build). Plans are drawn on the GUI thread as the Build page changes, and
+// hashing two multi-megabyte BSPs each time froze it; deployGameMap checks the bytes before it
+// skips a file. Equal times count as changed, so a doubtful guess leads to a check, never a skip.
+bool copyLooksCurrent(const QString& source, const QString& destination)
+{
+	const QFileInfo sourceInfo(source);
+	const QFileInfo destinationInfo(destination);
+	return sourceInfo.isFile() && destinationInfo.isFile() && sourceInfo.size() == destinationInfo.size()
+		&& destinationInfo.lastModified() > sourceInfo.lastModified();
+}
+
 } // namespace
 
 bool GameMapDeployPlan::upToDate() const
@@ -2238,7 +2264,7 @@ GameMapDeployPlan planGameMapDeploy(const GameInstallationProfile& installation,
 		file.sourcePath = source;
 		file.destinationPath = QDir(plan.targetDirectory).filePath(QFileInfo(source).fileName());
 		if (QFileInfo(file.destinationPath).exists()) {
-			file.upToDate = sameFileBytes(source, file.destinationPath);
+			file.upToDate = copyLooksCurrent(source, file.destinationPath);
 			file.replacesExisting = !file.upToDate;
 		}
 		plan.files.push_back(file);
@@ -2261,7 +2287,8 @@ bool deployGameMap(const GameMapDeployPlan& plan, QStringList* written, QString*
 		return fail(QCoreApplication::translate("SlopStudioBuildPipeline", "Unable to create %1.").arg(nativePath(plan.targetDirectory)));
 	}
 	for (const GameMapDeployFile& file : plan.files) {
-		if (file.upToDate) {
+		// The plan judged by size and time; only the bytes decide whether a copy can be skipped.
+		if (sameFileBytes(file.sourcePath, file.destinationPath)) {
 			continue;
 		}
 		QFile source(file.sourcePath);

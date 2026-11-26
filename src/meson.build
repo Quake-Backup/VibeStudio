@@ -6166,6 +6166,11 @@ workspace_ui_smoke_test = executable(
   include_directories: slopstudio_includes, dependencies: [slopstudio_app_dep], install: false,
 )
 test('workspace-ui-smoke', workspace_ui_smoke_test, env: ['QT_QPA_PLATFORM=offscreen'], timeout: 120)
+shell_activity_ui_smoke_test = executable(
+  'shell_activity_ui_smoke_test', ['tests/shell_activity_ui_smoke_test.cpp'],
+  include_directories: slopstudio_includes, dependencies: [slopstudio_app_dep], install: false,
+)
+test('shell-activity-ui-smoke', shell_activity_ui_smoke_test, env: ['QT_QPA_PLATFORM=offscreen'], timeout: 300)
 
 asset_workbench_ui_smoke_test = executable(
   'asset_workbench_ui_smoke_test', ['tests/asset_workbench_ui_smoke_test.cpp'],

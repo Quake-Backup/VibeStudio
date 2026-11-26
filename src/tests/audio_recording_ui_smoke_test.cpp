@@ -4,6 +4,7 @@
 #include "app/audio_recording_dialog.h"
 #include "app/audio_recording_meters.h"
 #include "app/audio_session_dialog.h"
+#include "app/audio_session_timeline.h"
 #include "app/studio_theme.h"
 #include "core/studio_settings.h"
 #include "tests/fake_audio_playback.h"
@@ -281,6 +282,26 @@ int main(int argc, char **argv)
 	             "one redo restores all takes");
 	ok &= expect(session.saveSession(path("recorded.vssession")) && wait([&] { return !session.isBusy(); }),
 	             "recorded session saves through native guarded writer");
+	{
+		// An open recording review disables the timeline, which moves the keyboard
+		// focus on; closing the review gives it back.
+		session.show();
+		auto *timeline = session.findChild<AudioSessionTimeline *>();
+		timeline->setFocus();
+		ok &= expect(session.focusWidget() == timeline, "the timeline takes the keyboard focus");
+		ok &= expect(session.openRecording(folder, recordingDeviceFactory(std::make_shared<RecordingFixture>())),
+		             "the session opens a recording review");
+		auto *closing = session.findChild<AudioRecordingDialog *>();
+		ok &= expect(closing && wait([&] { return !closing->busy(); }) && session.isBusy() &&
+		                 session.focusWidget() != timeline,
+		             "an open recording review disables the timeline and moves the focus on");
+		if (closing)
+			static_cast<QDialog *>(closing)->reject();
+		ok &= expect(wait([&] { return !session.recordingOpen() && !session.isBusy(); }) &&
+		                 session.focusWidget() == timeline,
+		             "the timeline has the keyboard focus again after the recording review closes");
+		session.hide();
+	}
 	const auto receiptPath = QDir(folder).filePath("result.json");
 	QFile receipt(receiptPath);
 	ok &= expect(receipt.open(QIODevice::ReadOnly), "read receipt for controlled interruption fixture");

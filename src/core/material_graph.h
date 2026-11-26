@@ -234,6 +234,9 @@ struct MaterialGraphEditResult {
 // the same in a large script as in a small one.
 MaterialGraphEditResult applyMaterialGraphEdit(const QString& text, MaterialTextKind kind, const QString& material,
 	const MaterialGraphEdit& edit, const QString& sourcePath = QString(), MaterialDialect dialect = MaterialDialect::Automatic);
+// The same for a Quake III or Doom 3 text already parsed (its text is
+// script.text), which saves parsing it again.
+MaterialGraphEditResult applyMaterialGraphEdit(const MaterialScript& script, MaterialTextKind kind, const QString& material, const MaterialGraphEdit& edit);
 
 QJsonObject materialGraphJson(const MaterialGraph& graph);
 // Reads graph edits for the CLI: [{"edit": "set", "node": "stage/1",

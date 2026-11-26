@@ -45,6 +45,9 @@ class ModelCurveKeysDialog final : public QDialog
 
   private:
 	ModelMesh m_source, m_result;
+	// The mesh last handed to the preview: a sample of the same mesh moves
+	// only its frame (showPreview).
+	ModelMesh m_shownPreview;
 	ModelEdit m_reviewed;
 	ModelCurveKeyReport m_report;
 	bool m_ready = false, m_busy = false, m_closing = false, m_updating = false;

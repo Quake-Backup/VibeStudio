@@ -1381,8 +1381,12 @@ dialog finishes reopening and reports the actual outcome.
 Archive writers use verified 64 KiB source chunks. The incremental DEFLATE
 encoder retains one 65,535-byte block and a 32 KiB dictionary. ZIP/PK3 first
 measure compression and CRC, then read again to write either compressed or
-stored content; the passes must agree on content and sizes. This costs a second
-read/compression pass but avoids a whole-entry buffer or temporary payload spool.
+stored content; the passes must agree on content and sizes. An entry of at most
+16 MiB keeps its deflated bytes from the measurement in memory, so the second
+pass reads and hashes the source again but writes the kept bytes instead of
+compressing again; a larger entry is compressed twice, which avoids a
+whole-entry buffer or temporary payload spool. The output bytes are the same
+either way, and a source that changed between the passes still aborts the save.
 PAK and WAD stream stored content directly. Dry runs execute the same writer
 without creating package, spool or manifest files. Directory/plan/manifest
 metadata and source chunk fingerprints still grow with entry/source counts;

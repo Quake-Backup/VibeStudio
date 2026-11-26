@@ -5,6 +5,7 @@
 
 #include <QByteArray>
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -41,6 +42,7 @@ bool expect(bool condition, const char* message)
 
 bool writeFile(const QString& path, const QByteArray& bytes)
 {
+	QDir().mkpath(QFileInfo(path).absolutePath());
 	QFile file(path);
 	if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
 		return false;
@@ -112,6 +114,41 @@ int runFakeStageCompiler(const QStringList& appArgs)
 		std::this_thread::sleep_for(std::chrono::milliseconds(1500));
 	}
 	return EXIT_SUCCESS;
+}
+
+// Stands in for a clean SlopMap2 stage: qbsp (a .map argument) writes the BSP and its portal file
+// beside the map, vis and light (a .bsp argument) rewrite the BSP in place; nothing is printed.
+int runFakeCleanCompiler(const QStringList& appArgs)
+{
+	for (const QString& argument : appArgs) {
+		const QFileInfo info(argument);
+		const QString base = info.absolutePath() + QStringLiteral("/") + info.completeBaseName();
+		if (info.suffix().compare(QStringLiteral("map"), Qt::CaseInsensitive) == 0) {
+			return writeFile(base + QStringLiteral(".bsp"), minimalQuakeBsp()) && writeFile(base + QStringLiteral(".prt"), QByteArrayLiteral("PRT1\n0\n0\n"))
+				? EXIT_SUCCESS
+				: EXIT_FAILURE;
+		}
+		if (info.suffix().compare(QStringLiteral("bsp"), Qt::CaseInsensitive) == 0) {
+			return writeFile(argument, minimalQuakeBsp()) ? EXIT_SUCCESS : EXIT_FAILURE;
+		}
+	}
+	return EXIT_FAILURE;
+}
+
+QByteArray cleanQuakeMap()
+{
+	QByteArray map = minimalQuakeMap();
+	map.replace("\"wad\" \"fixture.wad\"\n", "");
+	return map;
+}
+
+void useFakeCleanCompilers(BuildPipelineRequest* request)
+{
+	const QPair<const char*, const char*> stages[] = {{"slopmap2-bsp", "qbsp"}, {"slopmap2-vis", "vis"}, {"slopmap2-light", "light"}};
+	for (const auto& [profile, stage] : stages) {
+		request->executableOverrides.push_back({QString::fromLatin1(profile), QCoreApplication::applicationFilePath()});
+		request->stageExtraArguments.insert(QString::fromLatin1(stage), {QStringLiteral("--fake-clean-compiler")});
+	}
 }
 
 const BuildPipelineStageResult* stageById(const BuildPipelineResult& result, const QString& stageId)
@@ -603,6 +640,13 @@ bool runDeploySmoke(const QDir& root)
 	if (!writeFile(bsp, QByteArrayLiteral("BSP29 fixture")) || !writeFile(lit, QByteArrayLiteral("QLIT fixture"))) {
 		return expect(false, "Failed to write the deploy fixtures.");
 	}
+	// Built a minute ago, so a copy made now is plainly newer (the plan judges by size and time).
+	for (const QString& path : {bsp, lit}) {
+		QFile file(path);
+		if (!file.open(QIODevice::ReadWrite) || !file.setFileTime(QDateTime::currentDateTimeUtc().addSecs(-60), QFileDevice::FileModificationTime)) {
+			return expect(false, "Failed to date the deploy fixtures.");
+		}
+	}
 
 	GameInstallationProfile quake;
 	quake.id = QStringLiteral("deploy-fixture");
@@ -749,6 +793,119 @@ bool runQuakeCPipelineSmoke(const QDir& root)
 	return ok;
 }
 
+// The first build of a fresh map: before it runs there is no BSP and no portal file, which is not a
+// leak, and each stage reports its own warnings when it starts, so a clean run is Completed.
+bool runCleanFirstBuildSmoke(const QDir& root)
+{
+	bool ok = true;
+	const QString mapPath = root.filePath(QStringLiteral("fresh/fresh.map"));
+	if (!writeFile(mapPath, cleanQuakeMap())) {
+		return expect(false, "Failed to write the fresh .map fixture.");
+	}
+	// A workspace with SlopMap2's source folder, as a checkout has, so discovery adds no warning of
+	// its own about the test machine.
+	const QString workspace = root.filePath(QStringLiteral("fresh"));
+	ok &= expect(QDir().mkpath(QDir(workspace).filePath(QStringLiteral("external/compilers/slopmap2"))), "The fresh workspace's compiler source folder.");
+	BuildPipelineRequest request;
+	request.pipelineId = QStringLiteral("quake-full");
+	request.inputPath = mapPath;
+	request.workspaceRootPath = workspace;
+	useFakeCleanCompilers(&request);
+
+	const BuildPipelineResult planned = planBuildPipeline(request);
+	const QString plannedWarnings = planned.warnings.join('\n');
+	ok &= expect(!plannedWarnings.contains(QStringLiteral(".prt")) && !plannedWarnings.contains(QStringLiteral("leak")),
+		"A plan made before the BSP exists must not claim the map leaked.");
+	if (!plannedWarnings.isEmpty() && plannedWarnings.contains(QStringLiteral("leak"))) {
+		std::cerr << qPrintable(plannedWarnings) << std::endl;
+	}
+
+	const BuildPipelineResult result = runBuildPipeline(request);
+	ok &= expect(result.completedStageCount == 3 && result.failedStageCount == 0, "Every stage of the fresh build should complete.");
+	ok &= expect(result.warnings.isEmpty() && result.state == OperationState::Completed, "A clean first build should end Completed, without plan-time warnings.");
+	if (!result.warnings.isEmpty() || result.state != OperationState::Completed) {
+		std::cerr << qPrintable(buildPipelineResultText(result)) << std::endl;
+	}
+	for (const BuildPipelineStageResult& stage : result.stages) {
+		ok &= expect(stage.state == OperationState::Completed, "Every clean stage should read Completed.");
+	}
+
+	// The vis stage still warns, when it runs, about a portal file the BSP stage did not keep.
+	ok &= expect(QFile::remove(root.filePath(QStringLiteral("fresh/fresh.prt"))), "The fake BSP stage should have written a portal file.");
+	const BuildPipelineResult missingPortal = planBuildPipeline(request);
+	ok &= expect(missingPortal.warnings.join('\n').contains(QStringLiteral("fresh.prt")), "A built BSP without its portal file should still be reported.");
+	return ok;
+}
+
+// A preview plan can leave the map preflight out; a run of the same request still inspects the map.
+bool runPreviewPreflightSmoke(const QDir& root)
+{
+	bool ok = true;
+	QByteArray map = cleanQuakeMap();
+	map.replace("\"classname\" \"worldspawn\"\n", "\"classname\" \"worldspawn\"\n\"_sunlight2\" \"255 255 255\"\n");
+	const QString mapPath = root.filePath(QStringLiteral("preflight/preflight.map"));
+	if (!writeFile(mapPath, map)) {
+		return expect(false, "Failed to write the preflight .map fixture.");
+	}
+	BuildPipelineRequest request;
+	request.pipelineId = QStringLiteral("quake-bsp-only");
+	request.inputPath = mapPath;
+	request.workspaceRootPath = root.path();
+	useFakeCleanCompilers(&request);
+
+	const BuildPipelineResult inspected = planBuildPipeline(request);
+	const BuildPipelineStageResult* inspectedStage = stageById(inspected, QStringLiteral("qbsp"));
+	ok &= expect(inspectedStage && !inspectedStage->plan.preflightWarnings.isEmpty(), "A plan should inspect the map by default.");
+	request.skipPreflight = true;
+	const BuildPipelineResult preview = planBuildPipeline(request);
+	const BuildPipelineStageResult* previewStage = stageById(preview, QStringLiteral("qbsp"));
+	ok &= expect(previewStage && previewStage->plan.preflightWarnings.isEmpty() && !previewStage->plan.commandLine.isEmpty(),
+		"A preview plan should leave the map preflight out and still resolve the command.");
+	const BuildPipelineResult run = runBuildPipeline(request);
+	const BuildPipelineStageResult* runStage = stageById(run, QStringLiteral("qbsp"));
+	ok &= expect(runStage && !runStage->run.plan.preflightWarnings.isEmpty() && run.state == OperationState::Warning && run.succeeded(),
+		"A run should always inspect the map, whatever the preview skipped.");
+	return ok;
+}
+
+// The copy plan judges by size and time without reading either file; the copy itself compares bytes.
+bool runDeployCheckSmoke(const QDir& root)
+{
+	bool ok = true;
+	const QString gameRoot = root.filePath(QStringLiteral("check-game"));
+	QDir().mkpath(QDir(gameRoot).filePath(QStringLiteral("id1/maps")));
+	const QString bsp = root.filePath(QStringLiteral("check-build/arena.bsp"));
+	const QString deployed = QDir(gameRoot).filePath(QStringLiteral("id1/maps/arena.bsp"));
+	GameInstallationProfile quake;
+	quake.id = QStringLiteral("check-fixture");
+	quake.gameKey = QStringLiteral("quake");
+	quake.engineFamily = GameEngineFamily::IdTech2;
+	quake.rootPath = gameRoot;
+	quake.readOnly = false;
+	const auto setModified = [](const QString& path, int secondsAgo) {
+		QFile file(path);
+		return file.open(QIODevice::ReadWrite) && file.setFileTime(QDateTime::currentDateTimeUtc().addSecs(-secondsAgo), QFileDevice::FileModificationTime);
+	};
+
+	// The same bytes, but the copy is older than the build: the plan offers a copy, the copy writes nothing.
+	ok &= expect(writeFile(bsp, QByteArrayLiteral("BSP29 same")) && writeFile(deployed, QByteArrayLiteral("BSP29 same")), "Deploy check fixtures.");
+	ok &= expect(setModified(deployed, 120) && setModified(bsp, 60), "Deploy check times.");
+	const GameMapDeployPlan older = planGameMapDeploy(quake, QString(), bsp);
+	ok &= expect(older.files.size() == 1 && !older.files.first().upToDate && older.files.first().replacesExisting, "An older copy should not look current.");
+	QStringList written;
+	ok &= expect(deployGameMap(older, &written) && written.isEmpty(), "A copy that holds the same bytes should be left as it is.");
+
+	// Different bytes of the same size in a copy that is newer than the build: the plan's guess is
+	// wrong, and the copy still replaces it.
+	ok &= expect(writeFile(deployed, QByteArrayLiteral("BSP29 diff")) && setModified(bsp, 60), "Changed deployed fixture.");
+	const GameMapDeployPlan newer = planGameMapDeploy(quake, QString(), bsp);
+	ok &= expect(newer.files.size() == 1 && newer.files.first().upToDate, "A newer copy of the same size should look current without reading it.");
+	written.clear();
+	ok &= expect(deployGameMap(newer, &written) && written.size() == 1 && readAll(deployed) == QByteArrayLiteral("BSP29 same"),
+		"The copy should compare bytes and replace a copy that differs.");
+	return ok;
+}
+
 } // namespace
 
 int main(int argc, char** argv)
@@ -757,6 +914,9 @@ int main(int argc, char** argv)
 	const QStringList appArgs = QCoreApplication::arguments();
 	if (appArgs.contains(QStringLiteral("--fake-stage-compiler"))) {
 		return runFakeStageCompiler(appArgs);
+	}
+	if (appArgs.contains(QStringLiteral("--fake-clean-compiler"))) {
+		return runFakeCleanCompiler(appArgs);
 	}
 
 	QTemporaryDir tempDir;
@@ -773,5 +933,8 @@ int main(int argc, char** argv)
 	ok &= runLaunchSmoke(root);
 	ok &= runDeploySmoke(root);
 	ok &= runQuakeCPipelineSmoke(root);
+	ok &= runCleanFirstBuildSmoke(root);
+	ok &= runPreviewPreflightSmoke(root);
+	ok &= runDeployCheckSmoke(root);
 	return ok ? EXIT_SUCCESS : EXIT_FAILURE;
 }

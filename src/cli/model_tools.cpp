@@ -1335,10 +1335,39 @@ QJsonObject ModelCliDelivery::json(const QString &format, const ModelDeliveryCho
 	return object;
 }
 
+// An editable source, or a model imported as `model import` imports it: from
+// the absolute path, so loose companions (md5anim, GLA, .def) beside a model
+// named relative to the working folder load, and an import that only
+// unaccepted omissions refuse exits 4 with the --accept-omissions hint.
+static bool loadTargetSource(const QString &source, bool acceptOmissions, ModelDocument *document, ModelToolsCliResult *failure)
+{
+	QString error;
+	if (document->load(source, &error))
+		return true;
+	ModelMesh imported;
+	QByteArray bytes;
+	ModelImportOptions importOptions;
+	importOptions.acceptOmissions = acceptOmissions;
+	ModelImportReport report;
+	if (readModelFile(source, &bytes, &error) &&
+		importEditableModel(QFileInfo(source).absoluteFilePath(), bytes, &imported, importOptions, &report, &error) && document->setMesh(imported, &error))
+		return true;
+	if (report.omissionsPending)
+	{
+		error += QLatin1Char('\n') + QCoreApplication::translate("SlopStudioModelDecodeIssues",
+																 "Only omissions keep this model from importing. Run the import again with --accept-omissions to edit it without that data.");
+		*failure = fail(4, error);
+		return false;
+	}
+	*failure = fail(1, error);
+	return false;
+}
+
 ModelToolsCliResult runModelTargets(const QStringList &arguments)
 {
 	const QSet<QString> flags{QStringLiteral("--cli"),	QStringLiteral("--json"),  QStringLiteral("--quiet"),	  QStringLiteral("--verbose"),
-							  QStringLiteral("--save"), QStringLiteral("--clear"), QStringLiteral("--strict"), QStringLiteral("--no-strict")};
+							  QStringLiteral("--save"), QStringLiteral("--clear"), QStringLiteral("--strict"), QStringLiteral("--no-strict"),
+							  QStringLiteral("--accept-omissions")};
 	const QSet<QString> options{QStringLiteral("--input"),		   QStringLiteral("--format"), QStringLiteral("--target"),		 QStringLiteral("--project"),
 								QStringLiteral("--settings-file"), QStringLiteral("--locale"), QStringLiteral("--catalog-root")};
 	Arguments args;
@@ -1499,13 +1528,9 @@ ModelToolsCliResult runModelTargets(const QStringList &arguments)
 		return result;
 	}
 	ModelDocument document;
-	if (!document.load(source, &error))
-	{
-		ModelMesh imported;
-		QByteArray bytes;
-		if (!readModelFile(source, &bytes, &error) || !importEditableModel(QFileInfo(source).absoluteFilePath(), bytes, &imported, &error) || !document.setMesh(imported, &error))
-			return fail(1, error);
-	}
+	ModelToolsCliResult loadFailure;
+	if (!loadTargetSource(source, args.seen.contains(QStringLiteral("--accept-omissions")), &document, &loadFailure))
+		return loadFailure;
 	QJsonArray reports;
 	int blocked = 0, blockers = 0;
 	for (const auto &profile : std::as_const(profiles))
@@ -1545,7 +1570,7 @@ ModelToolsCliResult runModelTargets(const QStringList &arguments)
 ModelToolsCliResult runModelPrepare(const QStringList &arguments)
 {
 	const QSet<QString> flags{QStringLiteral("--cli"),	   QStringLiteral("--json"),	  QStringLiteral("--quiet"), QStringLiteral("--verbose"),
-							  QStringLiteral("--dry-run"), QStringLiteral("--overwrite")};
+							  QStringLiteral("--dry-run"), QStringLiteral("--overwrite"), QStringLiteral("--accept-omissions")};
 	const QSet<QString> options{QStringLiteral("--input"),	QStringLiteral("--output"),		   QStringLiteral("--format"), QStringLiteral("--target"),
 								QStringLiteral("--project"), QStringLiteral("--skip"),		   QStringLiteral("--settings-file"),
 								QStringLiteral("--locale"),	QStringLiteral("--catalog-root")};
@@ -1572,13 +1597,9 @@ ModelToolsCliResult runModelPrepare(const QStringList &arguments)
 	if (!findModelTargetProfile(format, choice.target, &profile))
 		return fail(2, Text::tr("There is no %1 delivery target called \"%2\". Choose one of: %3.").arg(format, choice.target, modelTargetChoices(format)));
 	ModelDocument document;
-	if (!document.load(source, &error))
-	{
-		ModelMesh imported;
-		QByteArray bytes;
-		if (!readModelFile(source, &bytes, &error) || !importEditableModel(source, bytes, &imported, &error) || !document.setMesh(imported, &error))
-			return fail(1, error);
-	}
+	ModelToolsCliResult loadFailure;
+	if (!loadTargetSource(source, args.seen.contains(QStringLiteral("--accept-omissions")), &document, &loadFailure))
+		return loadFailure;
 	ModelTargetPreparation preparation;
 	if (!prepareModelForTarget(document.mesh(), profile, prepareOptions, &preparation, &error))
 		return fail(1, error);

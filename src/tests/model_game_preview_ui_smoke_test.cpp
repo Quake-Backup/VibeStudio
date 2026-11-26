@@ -17,11 +17,13 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFont>
 #include <QLabel>
 #include <QSpinBox>
 #include <QTemporaryDir>
+#include <QTimer>
 
 #include <cstdlib>
 #include <iostream>
@@ -139,6 +141,45 @@ int main(int argc, char **argv)
 		renderer->setCurrentIndex(renderer->findData(int(MaterialQuakeRenderer::Software)));
 		top->setValue(4);
 		ok &= expect(tests::settleModelViewport(*viewport) && viewport->hasMesh(), "the software renderer and player colours render");
+		if (scenario == 0)
+		{
+			// The skin group runs the clock while the editor shows, and only
+			// a changed input composes a surface's skin again.
+			auto *clock = editor.findChild<QTimer *>("meshGameClock");
+			const auto composed = [row] { return row->property("gameSkinsComposed").toInt(); };
+			const auto pump = [&app](int milliseconds)
+			{
+				QElapsedTimer wait;
+				wait.start();
+				while (wait.elapsed() < milliseconds)
+					app.processEvents(QEventLoop::AllEvents, 20);
+			};
+			ok &= expect(clock && clock->isActive() && composed() > 0, "the skin group runs the Game clock");
+			editor.hide();
+			const int hidden = composed();
+			pump(350);
+			if (!expect(clock && !clock->isActive() && composed() == hidden, "a hidden editor stops the Game clock and composes nothing"))
+			{
+				ok = false;
+				std::cerr << "clock active " << (clock && clock->isActive()) << " composed " << hidden << " -> " << composed() << '\n';
+			}
+			viewport->setReducedMotion(true);
+			editor.show();
+			pump(50);
+			const int shown = composed();
+			ok &= expect(clock && !clock->isActive(), "reduced motion holds the Game clock");
+			editor.hide();
+			editor.show();
+			pump(250);
+			ok &= expect(composed() == shown, "showing again with nothing changed reuses every composed skin");
+			flood->toggle();
+			ok &= expect(composed() > shown, "a changed option composes again");
+			flood->toggle();
+			viewport->setReducedMotion(false);
+			editor.hide();
+			editor.show();
+			ok &= expect(clock && clock->isActive(), "showing the editor again resumes the Game clock");
+		}
 		mode->setCurrentIndex(3);
 		ok &= expect(!viewport->gameSkinsActive() && !row->isVisible(), "leaving Game restores the material images");
 		editor.close();

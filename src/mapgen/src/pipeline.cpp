@@ -82,8 +82,12 @@ PipelineResult GenerationPipeline::run(const std::string_view prompt, const Prom
                                                  options.planner_max_output_tokens});
         }
     }();
+    // SlopStudio: cancellation points (PipelineOptions::cancel); none of them changes the output.
+    const std::atomic_bool *const cancel = options.cancel;
+    throw_if_cancelled(cancel);
     std::vector<Layout> candidates =
-        LayoutGenerator{}.generate_candidates(spec, planning.plan, options.candidate_count);
+        LayoutGenerator{}.generate_candidates(spec, planning.plan, options.candidate_count, cancel);
+    throw_if_cancelled(cancel);
     const LayoutRanker::Ranking ranking = LayoutRanker{}.rank(spec, candidates, options.ranker);
 
     PipelineResult result;
@@ -103,6 +107,7 @@ PipelineResult GenerationPipeline::run(const std::string_view prompt, const Prom
     result.validation = validator.validate(result.layout);
     for (int iteration = 0; iteration < options.max_repair_iterations && !result.validation.issues.empty();
          ++iteration) {
+        throw_if_cancelled(cancel); // SlopStudio
         RepairPass pass;
         pass.iteration = iteration + 1;
         pass.before = result.validation.issues;
@@ -119,23 +124,30 @@ PipelineResult GenerationPipeline::run(const std::string_view prompt, const Prom
     }
 
     if (result.validation.ok()) {
+        throw_if_cancelled(cancel); // SlopStudio
         MapBuildOptions build_options;
         build_options.dialect = dialect;
         result.map_build = MapBuilder{}.build(result.layout, build_options);
 
         const NavigationAnalyzer navigation;
+        throw_if_cancelled(cancel); // SlopStudio
         result.player_navigation = navigation.analyze(result.layout);
         const bool native_single_player =
             result.layout.spec.mode == GameMode::single_player && result.layout.spec.game != Game::quake3;
         if (native_single_player) {
             NavigationOptions monster_options;
             monster_options.agent_kind = NavigationAgentKind::monster_small;
+            throw_if_cancelled(cancel); // SlopStudio
             result.monster_small_navigation = navigation.analyze(result.layout, monster_options);
             monster_options.agent_kind = NavigationAgentKind::monster_large;
+            throw_if_cancelled(cancel); // SlopStudio
             result.monster_large_navigation = navigation.analyze(result.layout, monster_options);
         }
+        throw_if_cancelled(cancel); // SlopStudio
         result.visibility = VisibilityAnalyzer{}.analyze(result.layout);
+        throw_if_cancelled(cancel); // SlopStudio
         result.lighting = LightingAnalyzer{}.analyze(result.layout);
+        throw_if_cancelled(cancel); // SlopStudio
         const QualityAnalysisInputs quality_inputs{
             *result.player_navigation, *result.visibility, *result.lighting,
             result.monster_small_navigation ? &*result.monster_small_navigation : nullptr,

@@ -1132,10 +1132,30 @@ QVector<CompilerKnownIssueMatch> compilerKnownIssuesForDiagnostics(const QVector
 	return matchCompilerKnownIssues(lines.join(QLatin1Char('\n')), toolId, profileId);
 }
 
+namespace {
+
+// A run saved into a project's `.slopstudio/compiler-runs` folder trims that folder to the runs
+// the lookup can still read. A manifest saved anywhere else (a pipeline's stage folder, a path the
+// user chose) is left alone.
+void pruneSavedRunFolderOf(const QString& manifestPath)
+{
+	const QFileInfo saved(manifestPath);
+	const QDir folder = saved.absoluteDir();
+	if (folder.dirName() != QLatin1String("compiler-runs") || QFileInfo(folder.absolutePath()).absoluteDir().dirName() != QLatin1String(".slopstudio")) {
+		return;
+	}
+	pruneCompilerRunManifests(folder.absolutePath(), kCompilerRunManifestScanLimit, saved.absoluteFilePath());
+}
+
+} // namespace
+
 CompilerRunResult runCompilerCommand(const CompilerRunRequest& request, const CompilerRunCallbacks& callbacks)
 {
 	CompilerRunResult result;
-	result.plan = buildCompilerCommandPlan(request.command);
+	// A run always inspects its map, whatever a preview plan of the same request skipped.
+	CompilerCommandRequest command = request.command;
+	command.skipPreflight = false;
+	result.plan = buildCompilerCommandPlan(command);
 	result.manifest = compilerCommandManifestFromPlan(result.plan);
 	result.manifestPath = request.manifestPath;
 	result = runResolvedCommand(result, request, callbacks);
@@ -1146,6 +1166,8 @@ CompilerRunResult runCompilerCommand(const CompilerRunRequest& request, const Co
 			result.state = OperationState::Failed;
 			result.manifest.state = OperationState::Failed;
 			result.manifest.errors.push_back(error);
+		} else {
+			pruneSavedRunFolderOf(request.manifestPath);
 		}
 	}
 	return result;
@@ -1216,6 +1238,8 @@ CompilerRunResult rerunCompilerCommandManifest(const CompilerCommandManifest& ma
 			result.state = OperationState::Failed;
 			result.manifest.state = OperationState::Failed;
 			result.manifest.errors.push_back(error);
+		} else {
+			pruneSavedRunFolderOf(manifestPath);
 		}
 	}
 	return result;
@@ -1406,6 +1430,36 @@ bool findNewestCompilerRunManifest(const QStringList& rootPaths, const QString& 
 		return true;
 	}
 	return false;
+}
+
+int pruneCompilerRunManifests(const QString& directory, int keep, const QString& protectedPath)
+{
+	if (directory.trimmed().isEmpty() || keep < 1) {
+		return 0;
+	}
+	QFileInfoList entries = QDir(directory).entryInfoList({QStringLiteral("*.json")}, QDir::Files, QDir::Time);
+	if (entries.size() <= keep) {
+		return 0;
+	}
+	// The order findNewestCompilerRunManifest reads them in: newest first, the file name breaking
+	// a tie in time, so the runs kept are exactly the runs it can find.
+	std::stable_sort(entries.begin(), entries.end(), [](const QFileInfo& left, const QFileInfo& right) {
+		const QDateTime leftTime = left.lastModified();
+		const QDateTime rightTime = right.lastModified();
+		return leftTime != rightTime ? leftTime > rightTime : left.fileName() > right.fileName();
+	});
+	const QString keptPath = protectedPath.trimmed().isEmpty() ? QString() : QDir::cleanPath(QFileInfo(protectedPath).absoluteFilePath());
+	int removed = 0;
+	for (qsizetype index = keep; index < entries.size(); ++index) {
+		const QString path = QDir::cleanPath(entries.at(index).absoluteFilePath());
+		if (!keptPath.isEmpty() && path.compare(keptPath, Qt::CaseInsensitive) == 0) {
+			continue;
+		}
+		if (QFile::remove(path)) {
+			++removed;
+		}
+	}
+	return removed;
 }
 
 QString compilerRunResultText(const CompilerRunResult& result)

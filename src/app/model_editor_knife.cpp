@@ -316,7 +316,7 @@ void ModelEditorTools::updateKnifePreview()
 		const bool ready = m_editor->performWork(
 			Text::tr("Previewing knife cuts…"),
 			[&copy, &selected, &report, edit](ModelDocument &, QString *failure, const ModelWorkControl &control)
-			{ return applyModelEdit(&copy, edit, &selected, failure, control, &report); }, &m.error, false,
+			{ return applyModelEdit(&copy, edit, ModelEditOptions{.trustedInput = true}, &selected, failure, control, &report); }, &m.error, false,
 			ModelEditorDialog::WorkKind::Preview);
 		if (ready)
 		{

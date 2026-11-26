@@ -1,5 +1,6 @@
 #pragma once
 
+#include "qmg/generator.hpp"
 #include "qmg/layout.hpp"
 #include "qmg/layout_ranker.hpp"
 #include "qmg/lighting.hpp"
@@ -36,6 +37,10 @@ struct PipelineOptions {
     bool rules_fallback{false};
     // SlopStudio: which ranker scores the candidates; RankerBackend::ggml needs a build with ggml.
     RankerBackend ranker{RankerBackend::scalar};
+    // SlopStudio: a flag another thread sets to stop generation. It is checked after planning,
+    // before each candidate, before ranking, before each repair pass and before each build and
+    // analysis step; run() then throws GenerationCancelled. Unset (the default), nothing changes.
+    const std::atomic_bool *cancel{};
 };
 
 struct PipelineResult {

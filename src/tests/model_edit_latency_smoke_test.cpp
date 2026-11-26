@@ -258,6 +258,53 @@ int main(int argc, char **argv)
 									{QStringLiteral("workingSetBytes"), workingSetBytes()}});
 	}
 
+	// A modal preview re-runs its edit on a copy of the document's mesh on every
+	// pointer move. The document validated that mesh when it adopted it, so a
+	// trusted preview skips validating its input and gives the same result.
+	{
+		ModelDocument document;
+		ok &= expect(document.setMesh(tests::maximumEditableGrid(), &error), "the preview fixture opens");
+		ModelEdit move;
+		move.kind = ModelEditKind::Transform;
+		move.selection.surface = 0;
+		move.selection.vertices = {1000, 1001, 1256};
+		move.translation = {0, 0, 2};
+		qint64 untrustedSteps = 0, trustedSteps = 0;
+		ModelWorkControl untrustedControl, trustedControl;
+		untrustedControl.progress = [&](ModelWorkPhase phase, qint64, qint64) { untrustedSteps += phase == ModelWorkPhase::Validating; };
+		trustedControl.progress = [&](ModelWorkPhase phase, qint64, qint64) { trustedSteps += phase == ModelWorkPhase::Validating; };
+		auto untrusted = document.mesh(), trusted = document.mesh();
+		QElapsedTimer clock;
+		clock.start();
+		const bool plain = applyModelEdit(&untrusted, move, nullptr, &error, untrustedControl);
+		const double untrustedMs = clock.nsecsElapsed() / 1e6;
+		clock.restart();
+		const bool fast = applyModelEdit(&trusted, move, ModelEditOptions{.trustedInput = true}, nullptr, &error, trustedControl);
+		const double trustedMs = clock.nsecsElapsed() / 1e6;
+		const auto sameVectors = [](const QVector<ModelVec3> &a, const QVector<ModelVec3> &b)
+		{
+			return std::equal(a.cbegin(), a.cend(), b.cbegin(), b.cend(),
+							  [](const ModelVec3 &p, const ModelVec3 &q) { return p.x == q.x && p.y == q.y && p.z == q.z; });
+		};
+		bool same = plain && fast && untrusted.surfaces.size() == trusted.surfaces.size();
+		for (int s = 0; same && s < untrusted.surfaces.size(); ++s)
+		{
+			const auto &a = untrusted.surfaces[s], &b = trusted.surfaces[s];
+			same = a.triangles.size() == b.triangles.size() && a.frames.size() == b.frames.size();
+			for (int f = 0; same && f < a.frames.size(); ++f)
+				same = sameVectors(a.frames[f].positions, b.frames[f].positions) && sameVectors(a.frames[f].normals, b.frames[f].normals);
+		}
+		ok &= expect(same, "a trusted preview edit gives the untrusted result");
+		ok &= expect(trustedSteps > 0 && trustedSteps < untrustedSteps, "a trusted preview edit skips validating its input");
+		ok &= expect(validateEditableModel(trusted).isEmpty(), "a trusted preview edit still yields a valid model");
+		evidence.append(QJsonObject{{QStringLiteral("fixture"), QStringLiteral("integer-grid")},
+									{QStringLiteral("operation"), QStringLiteral("preview-move-three-vertices")},
+									{QStringLiteral("untrustedMs"), untrustedMs},
+									{QStringLiteral("trustedMs"), trustedMs},
+									{QStringLiteral("untrustedValidationReports"), untrustedSteps},
+									{QStringLiteral("trustedValidationReports"), trustedSteps}});
+	}
+
 	// The editor's worker path: the largest event-loop gap while a maximum
 	// edit runs, and how quickly Cancel stops it.
 	if (slopstudio::test_support::exitCodeWithoutRenderer("model-edit-latency-smoke") < 0)

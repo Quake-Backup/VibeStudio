@@ -43,6 +43,10 @@
 #include "core/level_document.h"
 
 #include <QCoreApplication>
+#include <QHash>
+#include <QLocale>
+#include <QMutex>
+#include <QPair>
 #include <QSet>
 #include <QStringView>
 
@@ -2026,7 +2030,26 @@ BuiltinEntityGame builtinEntityGameForMap(const LevelMapDocument& document)
 
 EntityDefinitionCatalogue builtinEntityDefinitions(BuiltinEntityGame game)
 {
-	return buildCatalogue(game);
+	// Building a catalogue translates every description in it, and the Levels page asks for one on
+	// each entity action, so each game's catalogue is kept. It is rebuilt when the language changes:
+	// the key is the locale and the translation of the table's first description, which follows the
+	// installed translators. The copy returned shares the cached data (Qt's implicit sharing).
+	const std::span<const Row> table = tableFor(game);
+	const QString key = QLocale().name() + QLatin1Char('\n')
+		+ (table.empty() ? QString() : QCoreApplication::translate("SlopStudioEntityCatalogue", table.front().text));
+	static QMutex mutex;
+	static QHash<int, QPair<QString, EntityDefinitionCatalogue>> cache;
+	{
+		const QMutexLocker locker(&mutex);
+		const auto cached = cache.constFind(int(game));
+		if (cached != cache.cend() && cached->first == key) {
+			return cached->second;
+		}
+	}
+	const EntityDefinitionCatalogue catalogue = buildCatalogue(game);
+	const QMutexLocker locker(&mutex);
+	cache.insert(int(game), qMakePair(key, catalogue));
+	return catalogue;
 }
 
 } // namespace slopstudio

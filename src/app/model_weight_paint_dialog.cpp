@@ -510,7 +510,9 @@ bool ModelWeightPaintDialog::extendStroke(QPointF point)
 		return false;
 	const auto delta = point - m_last;
 	const double length = QPointF::dotProduct(delta, delta), radius = m_radius->value();
-	for (int v = 0; v < m_projection->positions.size(); ++v)
+	// Only the projection's cells the swept brush touches hold candidates.
+	const QRectF swept = QRectF(m_last, point).normalized().adjusted(-radius, -radius, radius, radius);
+	for (const int v : modelVertexCandidates(*m_projection, swept))
 	{
 		if ((!m_through->isChecked() && !m_projection->visible.testBit(v)) || (m_selectionOnly->isChecked() && !m_mask.contains(v)))
 			continue;
@@ -675,25 +677,56 @@ void ModelWeightPaintDialog::paintOverlay(QPainter &painter)
 	if (!projection || projection->surface != m_surface->currentIndex() || m_document.mesh().surfaces.isEmpty())
 		return;
 	const auto &surface = m_document.mesh().surfaces[projection->surface];
-	painter.save();
-	painter.setRenderHint(QPainter::Antialiasing);
-	for (int v = 0; v < projection->positions.size(); ++v)
+	const QRect area = m_preview->rect();
+	const qreal ratio = painter.device() ? painter.device()->devicePixelRatioF() : 1.0;
+	const QString key = QStringLiteral("%1|%2|%3|%4x%5|%6")
+							.arg(QString::fromLatin1(m_document.revisionFingerprint().toHex()))
+							.arg(m_joint->currentIndex())
+							.arg(m_through->isChecked() ? 1 : 0)
+							.arg(area.width())
+							.arg(area.height())
+							.arg(ratio);
+	if (m_markerProjection != projection || m_markerKey != key || m_markers.isNull())
 	{
-		const auto p = projection->positions[v];
-		if (!finite(p) || !m_preview->rect().adjusted(-5, -5, 5, 5).contains(p.toPoint()) ||
-			(!m_through->isChecked() && !projection->visible.testBit(v)))
-			continue;
-		const double weight = std::clamp(modelVertexJointWeight(surface, v, m_joint->currentIndex()), 0., 1.);
-		const QColor colour = QColor::fromHsvF((1 - weight) * .65, .85, .95);
-		painter.setBrush(Qt::black);
-		painter.setPen(QPen(Qt::white, 1));
-		painter.drawEllipse(p, 4, 4);
-		painter.setBrush(Qt::NoBrush);
-		painter.setPen(QPen(colour, 2.5));
-		painter.drawArc(QRectF(p - QPointF(3, 3), QSizeF(6, 6)), 90 * 16, -int(weight * 360 * 16));
-		if (m_coverage.contains(v))
+		m_markerProjection = projection;
+		m_markerKey = key;
+		// How often the markers were drawn, for the tests of this cache.
+		setProperty("weightMarkersDrawn", property("weightMarkersDrawn").toInt() + 1);
+		m_markers = QImage((QSizeF(area.size()) * ratio).toSize(), QImage::Format_ARGB32_Premultiplied);
+		m_markers.setDevicePixelRatio(ratio);
+		m_markers.fill(Qt::transparent);
+		QPainter markers(&m_markers);
+		markers.setRenderHint(QPainter::Antialiasing);
+		for (int v = 0; v < projection->positions.size(); ++v)
 		{
-			painter.setPen(QPen(palette().color(QPalette::Highlight), 2));
+			const auto p = projection->positions[v];
+			if (!finite(p) || !area.adjusted(-5, -5, 5, 5).contains(p.toPoint()) || (!m_through->isChecked() && !projection->visible.testBit(v)))
+				continue;
+			const double weight = std::clamp(modelVertexJointWeight(surface, v, m_joint->currentIndex()), 0., 1.);
+			const QColor colour = QColor::fromHsvF((1 - weight) * .65, .85, .95);
+			markers.setBrush(Qt::black);
+			markers.setPen(QPen(Qt::white, 1));
+			markers.drawEllipse(p, 4, 4);
+			markers.setBrush(Qt::NoBrush);
+			markers.setPen(QPen(colour, 2.5));
+			markers.drawArc(QRectF(p - QPointF(3, 3), QSizeF(6, 6)), 90 * 16, -int(weight * 360 * 16));
+		}
+	}
+	painter.save();
+	painter.drawImage(QPointF(0, 0), m_markers);
+	painter.setRenderHint(QPainter::Antialiasing);
+	if (!m_coverage.isEmpty())
+	{
+		painter.setBrush(Qt::NoBrush);
+		painter.setPen(QPen(palette().color(QPalette::Highlight), 2));
+		for (auto it = m_coverage.cbegin(); it != m_coverage.cend(); ++it)
+		{
+			const int v = it.key();
+			if (v < 0 || v >= projection->positions.size())
+				continue;
+			const auto p = projection->positions[v];
+			if (!finite(p) || !area.adjusted(-5, -5, 5, 5).contains(p.toPoint()) || (!m_through->isChecked() && !projection->visible.testBit(v)))
+				continue;
 			painter.drawRect(QRectF(p - QPointF(6, 6), QSizeF(12, 12)));
 		}
 	}

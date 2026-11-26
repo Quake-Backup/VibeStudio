@@ -516,6 +516,17 @@ void ModelEditorDialog::showEvent(QShowEvent *event)
 {
 	QDialog::showEvent(event);
 	queueViewsFit();
+	// The Game preview's clock ticks again (stopped by hideEvent).
+	m_gameHeldTime = -1;
+	if (m_gameTimer && m_renderMode && m_renderMode->currentIndex() == 4)
+		refreshGamePreview();
+}
+
+void ModelEditorDialog::hideEvent(QHideEvent *event)
+{
+	QDialog::hideEvent(event);
+	if (m_gameTimer)
+		m_gameTimer->stop();
 }
 
 void ModelEditorDialog::resizeEvent(QResizeEvent *event)

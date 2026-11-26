@@ -912,7 +912,7 @@ Options can go anywhere after `--cli`.
 | `--dry-run` | Shows what a command that writes files would do, without writing. |
 | `--overwrite` | Lets a command replace an existing output file. |
 | `--watch` | Streams progress lines from `build run`, `compiler run` and `compiler rerun` in text output. Nothing is streamed with `--json`. |
-| `--timeout-ms <n>` | Stops `compiler run`, or each stage of `build run`, after this many milliseconds; `0` means no limit. A value that is not a whole number is refused. |
+| `--timeout-ms <n>` | Stops `compiler run`, `compiler rerun`, or each stage of `build run`, after this many milliseconds; `0`, the default, means no limit. A value that is not a whole number is refused. |
 | `--task-state` | Adds task-state objects to JSON output where supported. |
 | `--exit-codes` | Prints the exit-code table below. |
 | `--renderer <automatic\|opengl\|vulkan>` | Chooses the 3D renderer for this run (`material render`, `render backends`, `render test`) without changing the setting. |
@@ -933,7 +933,9 @@ values as usual.
 
 A near miss of `--dry-run`, `--overwrite`, `--json`, `--quiet`, `--verbose` or `--settings-file`,
 such as `--dryrun` or `--dry_run`, stops any command with exit code 2 before anything runs, and the
-message names the spelling that was meant. An unknown option in place of a command, and an unknown
+message names the spelling that was meant. A near miss of `--settings-file`, such as
+`--settings_file`, also stops the studio itself, before any settings are read; like the missing-path
+message, it is plain text on standard error. An unknown option in place of a command, and an unknown
 command, are named in the error, the latter with the commands of its family. Many commands refuse
 other options they do not know as well, but not every command does yet, so check a new script with
 `--dry-run` first. A value that is given but cannot be used, such as `--timeout-ms soon` or

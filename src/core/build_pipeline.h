@@ -84,8 +84,13 @@ struct BuildPipelineRequest {
 	bool stopOnFailure = true;
 	bool registerOutputs = false;
 	// How long each stage may run (CompilerRunRequest::timeoutMs). Zero or less
-	// means no limit: a stage ends when its tool exits or the run is cancelled.
-	int stageTimeoutMs = 10 * 60 * 1000;
+	// means no limit (the default, as in the studio): a stage ends when its tool
+	// exits or the run is cancelled.
+	int stageTimeoutMs = 0;
+	// For a preview plan (planBuildPipeline while the user edits the Build
+	// page): skip each stage's map preflight (CompilerCommandRequest::
+	// skipPreflight). A run always inspects the map when its stage starts.
+	bool skipPreflight = false;
 };
 
 struct BuildPipelineStageResult {
@@ -306,9 +311,11 @@ QJsonObject gameLaunchPlanJson(const GameLaunchPlan& plan);
 struct GameMapDeployFile {
 	QString sourcePath;
 	QString destinationPath;
-	// A file of that name is already there with different bytes.
+	// A file of that name is already there and does not look current.
 	bool replacesExisting = false;
-	// The destination already holds these exact bytes.
+	// The destination looks current: the same size, written after the build.
+	// Planning reads no file's bytes; deployGameMap compares the bytes and
+	// skips only a file that matches.
 	bool upToDate = false;
 };
 
@@ -343,8 +350,9 @@ GameMapDeployPlan planGameMapDeploy(const GameInstallationProfile& installation,
 // for anything else.
 QString launchMapNameForBuiltMap(const QString& builtMapPath, GameEngineFamily family = GameEngineFamily::Unknown);
 // Copies every file of a runnable plan through a temporary file and a rename,
-// so a failed copy never leaves a half-written map. Nothing else in the
-// installation is touched. `written` receives the destinations written.
+// so a failed copy never leaves a half-written map; a destination that already
+// holds the same bytes is left as it is. Nothing else in the installation is
+// touched. `written` receives the destinations written.
 bool deployGameMap(const GameMapDeployPlan& plan, QStringList* written = nullptr, QString* error = nullptr);
 QString gameMapDeployPlanText(const GameMapDeployPlan& plan);
 QJsonObject gameMapDeployPlanJson(const GameMapDeployPlan& plan);

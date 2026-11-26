@@ -196,6 +196,12 @@ void invalidValues(const Cli& cli, const QString& map)
 		+ QStringList {QStringLiteral("--timeout-ms"), QStringLiteral("0")});
 	expect(unlimited.finished && unlimited.code != 2 && !unlimited.json().value(QStringLiteral("message")).toString().contains(QStringLiteral("--timeout-ms")),
 		"--timeout-ms 0 is accepted as no limit", unlimited.all());
+	// compiler rerun reads it too (no limit by default, as Re-run Last Compile).
+	const Outcome rerun = cli.run({QStringLiteral("compiler"), QStringLiteral("rerun"), cli.path(QStringLiteral("missing.run.json")), QStringLiteral("--timeout-ms"),
+		QStringLiteral("soon"), QStringLiteral("--json")}, 2, "compiler rerun refuses a --timeout-ms it cannot use");
+	expect(rerun.json().value(QStringLiteral("message")).toString().contains(QStringLiteral("--timeout-ms")), "compiler rerun names --timeout-ms", rerun.all());
+	cli.run({QStringLiteral("compiler"), QStringLiteral("rerun"), cli.path(QStringLiteral("missing.run.json")), QStringLiteral("--timeout-ms"), QStringLiteral("0"),
+		QStringLiteral("--json")}, 3, "compiler rerun accepts --timeout-ms 0 and goes on to the manifest");
 
 	const QString manifest = cli.path(QStringLiteral("extensions/sample/slopstudio.extension.json"));
 	expect(writeFile(manifest, QByteArrayLiteral("{\n  \"schemaVersion\": 1,\n  \"id\": \"sample-tools\",\n  \"displayName\": \"Sample Tools\",\n"
@@ -311,6 +317,30 @@ void optionValues(const Cli& cli, const QString& map, const QString& package)
 	expect(switched.json().value(QStringLiteral("materials")).toObject().value(QStringLiteral("requestedMaterials")).toInt() == 1
 			&& switched.json().contains(QStringLiteral("geometry")),
 		"map materials read the map and --geometry", switched.all());
+
+	// A value option before the map path keeps its value: map shear's --factor
+	// once left "0.5" to be read as the map.
+	const QString sheared = cli.path(QStringLiteral("sheared.map"));
+	const Outcome shear = cli.run({QStringLiteral("map"), QStringLiteral("shear"), QStringLiteral("--factor"), QStringLiteral("0.5"), map,
+		QStringLiteral("--object"), QStringLiteral("entity:1"), QStringLiteral("--axis"), QStringLiteral("x"), QStringLiteral("--along"), QStringLiteral("z"),
+		QStringLiteral("--output"), sheared, QStringLiteral("--json")}, 0, "a value option before the map path keeps the path");
+	expect(shear.json().value(QStringLiteral("factor")).toDouble() == 0.5 && QFileInfo::exists(sheared), "map shear read --factor and the map", shear.all());
+}
+
+void settingsFileNearMiss(const Cli& cli)
+{
+	// A near miss of --settings-file stops the run before the real store is read,
+	// in the studio (no --cli) as on the command line.
+	const QString settings = cli.path(QStringLiteral("near-miss.ini"));
+	for (const QStringList& args : QVector<QStringList> {
+			{QStringLiteral("--settings_file"), settings, QStringLiteral("--self-test")},
+			{QStringLiteral("--cli"), QStringLiteral("--settingsfile=") + settings, QStringLiteral("--version")},
+			{QStringLiteral("--cli"), QStringLiteral("--Settings-File"), settings, QStringLiteral("--json"), QStringLiteral("--version")}}) {
+		const Outcome outcome = cli.raw(args);
+		expect(outcome.code == 2 && outcome.err.contains("did you mean --settings-file?") && outcome.out.isEmpty(),
+			"a near miss of --settings-file stops the run", args.join(QLatin1Char('|')) + QStringLiteral(" -> ") + outcome.all());
+	}
+	expect(!QFileInfo::exists(settings), "no settings file is written for a near miss");
 }
 
 } // namespace
@@ -332,6 +362,7 @@ int main(int argc, char** argv)
 	expect(writeFile(map, mapText()) && writeFile(QDir(package).filePath(QStringLiteral("textures/wall.txt")), QByteArrayLiteral("wall")), "fixtures");
 
 	settingsFile(cli);
+	settingsFileNearMiss(cli);
 	quiet(cli, map);
 	invalidValues(cli, map);
 	previewExitCodes(cli, package);

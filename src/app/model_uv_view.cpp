@@ -90,6 +90,9 @@ struct ModelUvView::Work
 	QVector<ModelVec3> positions;
 	ModelUvHealthOptions healthOptions;
 	std::shared_ptr<ModelUvHealthReport> health;
+	// The view's report, when it measured this same source: nothing to measure.
+	std::shared_ptr<const ModelUvHealthReport> reusedHealth;
+	HealthSource healthSource;
 };
 ModelUvView::ModelUvView(QWidget *parent) : QLabel(parent)
 {
@@ -337,6 +340,12 @@ void ModelUvView::startRender()
 		// backgrounds; the pattern and the legend carry the meaning.
 		request.overlayColour = QColor(255, 128, 0);
 		request.showTile = m_overlay == ModelUvHealthOverlay::OutsideTile;
+		work->healthSource = {m_surface.triangles, m_surface.texCoords, m_surface.uvSeams, m_surface.vertexCount, m_healthPositions, m_healthOptions};
+		if (m_health && m_healthSource.sameAs(work->healthSource))
+		{
+			work->reusedHealth = m_health;
+			request.faceOverlay = m_health->faceFlags;
+		}
 	}
 	m_dirty = false;
 	m_work = work;
@@ -347,7 +356,7 @@ void ModelUvView::startRender()
 			{
 				ModelWorkControl control;
 				control.cancelled = [work] { return work->cancelled.load(); };
-				if (work->request.overlayMask)
+				if (work->request.overlayMask && !work->reusedHealth)
 				{
 					// Health runs beside the raster on this worker, measured
 					// against the reference pose the editor supplied.
@@ -392,7 +401,10 @@ void ModelUvView::startRender()
 					if (work->success)
 					{
 						m_topology = work->result.topology;
-						m_health = work->overlay == m_overlay ? std::shared_ptr<const ModelUvHealthReport>(work->health) : nullptr;
+						m_health = work->overlay != m_overlay ? nullptr
+								   : work->reusedHealth		  ? work->reusedHealth
+															  : std::shared_ptr<const ModelUvHealthReport>(work->health);
+						m_healthSource = m_health ? work->healthSource : HealthSource{};
 						setPixmap(QPixmap::fromImage(work->result.image));
 						if (work->revision == m_revision)
 						{
@@ -514,8 +526,11 @@ void ModelUvView::zoomAt(QPointF point, double factor)
 QPointF ModelUvView::uvToScreen(ModelTexCoord uv) const { return m_camera.map(QPointF(uv.u, uv.v)); }
 ModelUvHit ModelUvView::hitAt(QPointF point, double tolerance) const
 {
-	if (!finite(point) || !std::isfinite(tolerance) || tolerance < 0 || tolerance > 64 || !rect().contains(point.toPoint()) ||
-		isRendering() || m_moving || !m_topology)
+	// A render in flight (a pan, zoom or selection) keeps picking: setSurface
+	// drops m_topology whenever the source's topology changes, so a topology
+	// still held matches m_surface.
+	if (!finite(point) || !std::isfinite(tolerance) || tolerance < 0 || tolerance > 64 || !rect().contains(point.toPoint()) || m_moving ||
+		!m_topology)
 	{
 		return {};
 	}

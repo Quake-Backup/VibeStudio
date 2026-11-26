@@ -306,7 +306,7 @@ private:
 		for (int index = 0; index < buffers.size(); ++index) {
 			if (!m_work.step()) { return false; }
 			const QJsonObject buffer = buffers.at(index).toObject();
-			const qint64 length = qint64(buffer.value(QStringLiteral("byteLength")).toDouble(-1));
+			const qint64 length = jsonInteger(buffer.value(QStringLiteral("byteLength")), -1);
 			if (length < 0 || length > modelDocumentMaxSourceBytes * 4LL) {
 				return fail(QCoreApplication::translate("SlopStudioModelMesh", "glTF buffer %1 declares an unsupported length.").arg(index));
 			}
@@ -350,6 +350,15 @@ private:
 	}
 
 	// --- Accessors ------------------------------------------------------------
+
+	// A JSON count, offset or length; `fallback` when it is absent or not a
+	// number. A number outside what any buffer can hold reads as -1, which every
+	// caller refuses, so the conversion to an integer is always defined.
+	static qint64 jsonInteger(const QJsonValue& value, qint64 fallback)
+	{
+		const double number = value.toDouble(double(fallback));
+		return std::isfinite(number) && number > -2 && number < 9.0e15 ? qint64(number) : -1;
+	}
 
 	static int componentCount(const QString& type)
 	{
@@ -401,7 +410,9 @@ private:
 		}
 	}
 
-	// The bytes of a buffer view, checked against its buffer.
+	// The bytes of a buffer view, checked against its buffer. `data` reads the
+	// buffer in place (QByteArray::fromRawData): no accessor copies its view,
+	// and m_buffers outlives every accessor read.
 	bool viewBytes(int index, QByteArray* data, int* stride)
 	{
 		const QJsonArray views = m_root.value(QStringLiteral("bufferViews")).toArray();
@@ -410,13 +421,13 @@ private:
 		}
 		const QJsonObject view = views.at(index).toObject();
 		const int buffer = view.value(QStringLiteral("buffer")).toInt(-1);
-		const qint64 offset = qint64(view.value(QStringLiteral("byteOffset")).toDouble(0));
-		const qint64 length = qint64(view.value(QStringLiteral("byteLength")).toDouble(-1));
+		const qint64 offset = jsonInteger(view.value(QStringLiteral("byteOffset")), 0);
+		const qint64 length = jsonInteger(view.value(QStringLiteral("byteLength")), -1);
 		*stride = view.value(QStringLiteral("byteStride")).toInt(0);
 		if (buffer < 0 || buffer >= m_buffers.size() || length < 0 || offset < 0 || !rangeOk(m_buffers.at(buffer), offset, length) || *stride < 0 || *stride > 252) {
 			return fail(QCoreApplication::translate("SlopStudioModelMesh", "glTF buffer view %1 lies outside its buffer.").arg(index));
 		}
-		*data = m_buffers.at(buffer).mid(qsizetype(offset), qsizetype(length));
+		*data = QByteArray::fromRawData(m_buffers.at(buffer).constData() + qsizetype(offset), qsizetype(length));
 		return true;
 	}
 
@@ -432,9 +443,9 @@ private:
 		const int componentType = accessor.value(QStringLiteral("componentType")).toInt();
 		const int components = componentCount(accessor.value(QStringLiteral("type")).toString());
 		const int size = componentBytes(componentType);
-		const qint64 count = qint64(accessor.value(QStringLiteral("count")).toDouble(-1));
+		const qint64 count = jsonInteger(accessor.value(QStringLiteral("count")), -1);
 		const bool normalized = accessor.value(QStringLiteral("normalized")).toBool(false);
-		const qint64 accessorOffset = qint64(accessor.value(QStringLiteral("byteOffset")).toDouble(0));
+		const qint64 accessorOffset = jsonInteger(accessor.value(QStringLiteral("byteOffset")), 0);
 		if (size == 0 || components == 0 || count < 1 || count * components > kMaxAccessorValues || accessorOffset < 0
 			|| (normalized && (componentType == 5125 || componentType == 5126))) {
 			return fail(QCoreApplication::translate("SlopStudioModelMesh", "glTF accessor %1 has an unsupported type, count or normalisation.").arg(index));
@@ -469,7 +480,7 @@ private:
 		}
 		if (accessor.contains(QStringLiteral("sparse"))) {
 			const QJsonObject sparse = accessor.value(QStringLiteral("sparse")).toObject();
-			const qint64 sparseCount = qint64(sparse.value(QStringLiteral("count")).toDouble(-1));
+			const qint64 sparseCount = jsonInteger(sparse.value(QStringLiteral("count")), -1);
 			const QJsonObject indices = sparse.value(QStringLiteral("indices")).toObject();
 			const QJsonObject values = sparse.value(QStringLiteral("values")).toObject();
 			const int indexType = indices.value(QStringLiteral("componentType")).toInt();
@@ -481,8 +492,8 @@ private:
 				|| !viewBytes(values.value(QStringLiteral("bufferView")).toInt(-1), &valueData, &unusedStride)) {
 				return m_mesh->error.isEmpty() ? fail(QCoreApplication::translate("SlopStudioModelMesh", "glTF accessor %1 has malformed sparse storage.").arg(index)) : false;
 			}
-			const qint64 indexOffset = qint64(indices.value(QStringLiteral("byteOffset")).toDouble(0));
-			const qint64 valueOffset = qint64(values.value(QStringLiteral("byteOffset")).toDouble(0));
+			const qint64 indexOffset = jsonInteger(indices.value(QStringLiteral("byteOffset")), 0);
+			const qint64 valueOffset = jsonInteger(values.value(QStringLiteral("byteOffset")), 0);
 			if (!rangeOk(indexData, indexOffset, sparseCount * indexSize) || !rangeOk(valueData, valueOffset, sparseCount * element)) {
 				return fail(QCoreApplication::translate("SlopStudioModelMesh", "glTF accessor %1 has sparse storage past the end of its buffer views.").arg(index));
 			}

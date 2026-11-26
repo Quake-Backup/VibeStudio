@@ -361,6 +361,8 @@ class ModelEditorDialog final : public QDialog
 	// editor makes room for the views (model_editor_layout.cpp).
 	void changeEvent(QEvent *event) override;
 	void showEvent(QShowEvent *event) override;
+	// A hidden editor stops the Game preview's clock ticks; showing resumes them.
+	void hideEvent(QHideEvent *event) override;
 	void resizeEvent(QResizeEvent *event) override;
 
   private:
@@ -456,6 +458,11 @@ class ModelEditorDialog final : public QDialog
 	QTimer *m_gameTimer = nullptr;
 	QElapsedTimer m_gameClock;
 	std::shared_ptr<GameShaders> m_gameShaders;
+	struct GameSkinCache;
+	std::shared_ptr<GameSkinCache> m_gameSkinCache;
+	// The Game preview's time while the editor is hidden (-1 while shown), the
+	// time it last drew while shown, so a refresh then composes nothing new.
+	double m_gameHeldTime = -1, m_gameShownTime = 0;
 	void addGamePreviewControls(QBoxLayout *row);
 	void resolveGameShaders();
 	void refreshGamePreview();

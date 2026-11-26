@@ -718,9 +718,12 @@ of the same block selection with a 32 KiB dictionary and 65,535-byte block.
 Dictionary offsets are rebased per block, avoiding whole-input offset limits.
 Cancellation is checked during tokenization and between bounded reads/writes.
 ZIP uses a read-only measurement pass before a second pass writes the chosen
-method; content hashes, CRC and sizes must agree. This preserves reproducible
-headers, ZIP64 rules, stored fallback and no-write dry runs without payload
-spools or a new dependency. Whole-array codec APIs remain for existing consumers;
+method; content hashes, CRC and sizes must agree. The measurement keeps the
+deflated bytes of an entry up to 16 MiB (`PackageWriteRequest::
+maximumRetainedDeflateBytes`), so the second pass rereads and checks the source
+without deflating it again; larger entries deflate twice. This preserves
+reproducible headers, ZIP64 rules, stored fallback and no-write dry runs without
+payload spools or a new dependency. Whole-array codec APIs remain for existing consumers;
 their migration and metadata-scale acceptance remain separate work.
 
 ## Accessibility, Localization, And Setup Stack

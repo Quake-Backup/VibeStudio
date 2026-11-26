@@ -479,7 +479,11 @@ The cursor wraps; the DSP clock advances independently, so loops near the final
 legal authored frame keep playing. This does not extend the native timeline.
 
 Status reports the device-estimated frame position, output buffer, dropout count,
-and stereo master peaks/over-range samples before audition volume. Output samples
+and stereo master peaks/over-range samples before audition volume. While playback
+continues, the cursor and meters follow every position report (about twenty a
+second) and the status text about four times a second; screen readers hear the
+status, and the musical position's tempo and meter, when the state or the tempo
+and meter change rather than with every report. Output samples
 are clamped to full scale after audition volume; exports retain their selected
 precision. Dropout counts reflect observed device starvation, not a complete
 hardware xrun counter. A disconnected/error output stops with a message; it does
@@ -875,7 +879,8 @@ exports and audition preparation disable the waveform and most commands while
 they run; when the work ends, the control that had the keyboard focus has it
 again, so Space still pauses what it started and Ctrl+Z still undoes. A control
 you moved to meanwhile keeps the focus instead. The multitrack session does the
-same for its timeline, track list and **Play Range**. Playback
+same for its timeline, track list and **Play Range**, including while a take or
+recording review it opened is open. Playback
 volume does not change exported samples. Editing, export, and staging also work
 in builds with `-Daudio_playback=disabled` and in AI-free mode.
 

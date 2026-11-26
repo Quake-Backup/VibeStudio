@@ -9,6 +9,7 @@
 
 #include "app/studio_accessibility.h"
 #include "app/studio_icons.h"
+#include "app/studio_progress.h"
 #include "core/model_delivery.h"
 #include "core/model_outputs.h"
 #include "core/package_archive.h"
@@ -25,6 +26,7 @@
 
 #include <atomic>
 #include <memory>
+#include <optional>
 
 namespace slopstudio
 {
@@ -40,6 +42,8 @@ struct ModelOutputsState
 	QString projectRoot;
 	// The last receipt that could not be saved.
 	QString problem;
+	// The window's activity count while a check or refresh runs (0 for none).
+	int workToken = 0;
 };
 
 namespace
@@ -90,6 +94,9 @@ void ModelEditorDialog::cancelOutputsWork()
 		return;
 	m_outputs->cancel->store(true);
 	m_outputs->thread->wait();
+	// The finished handler may never run now: close the activity entry here.
+	studioWorkTracker().end(m_outputs->workToken);
+	m_outputs->workToken = 0;
 }
 
 void ModelEditorDialog::showOutputs()
@@ -107,6 +114,8 @@ void ModelEditorDialog::showOutputs()
 		state.list->addItem(QCoreApplication::translate("SlopStudioModelEditor", "Nothing has been exported or staged from this source yet."));
 	}
 	const auto staged = m_materialSource.archive;
+	// The package plan's entries, read once for every missing record.
+	std::optional<QVector<PackageEntry>> stagedEntries;
 	for (int index = 0; index < state.records.size(); ++index)
 	{
 		const auto &record = state.records.at(index);
@@ -116,7 +125,9 @@ void ModelEditorDialog::showOutputs()
 		// A staged entry is in the package plan before the package is saved.
 		if (status.state == ModelOutputState::Missing && staged && !record.outputs.isEmpty() && !record.outputs.first().package.isEmpty())
 		{
-			const auto entries = staged->entries();
+			if (!stagedEntries)
+				stagedEntries = staged->entries();
+			const auto &entries = *stagedEntries;
 			const auto entry = record.outputs.first().entry;
 			if (std::any_of(entries.cbegin(), entries.cend(), [&](const PackageEntry &e) { return e.virtualPath.compare(entry, Qt::CaseInsensitive) == 0; }))
 				words = QCoreApplication::translate("SlopStudioModelEditor", "Staged; save the package");
@@ -167,12 +178,15 @@ void ModelEditorDialog::refreshOutputs()
 										   result->append(modelOutputStatus(record, nullptr, [cancel] { return cancel->load(); }));
 								   });
 	state.thread->setParent(this);
+	state.workToken = studioWorkTracker().begin(QCoreApplication::translate("SlopStudioModelEditor", "Checking model outputs"));
 	connect(state.thread, &QThread::finished, this,
 			[this, result, records]()
 			{
 				auto &current = *m_outputs;
 				current.thread->deleteLater();
 				current.thread = nullptr;
+				studioWorkTracker().end(current.workToken);
+				current.workToken = 0;
 				if (!current.cancel->load() && result->size() == records.size())
 					current.states = *result;
 				showOutputs();
@@ -210,12 +224,15 @@ void ModelEditorDialog::refreshStaleOutputs()
 										   results->append(refreshModelOutput(record, false, control));
 								   });
 	state.thread->setParent(this);
+	state.workToken = studioWorkTracker().begin(QCoreApplication::translate("SlopStudioModelEditor", "Refreshing stale model outputs"));
 	connect(state.thread, &QThread::finished, this,
 			[this, results]()
 			{
 				auto &current = *m_outputs;
 				current.thread->deleteLater();
 				current.thread = nullptr;
+				studioWorkTracker().end(current.workToken);
+				current.workToken = 0;
 				int refreshed = 0;
 				QStringList problems;
 				for (const auto &refresh : std::as_const(*results))

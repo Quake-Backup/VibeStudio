@@ -3189,10 +3189,24 @@ IdTechImageDecodeResult decodeIdTechImageFromArchive(const PackageArchiveReader&
 			break;
 		}
 	}
+	return decodeIdTechImageBytesFromArchive(archive, decodePath, bytes, paletteId, resolutionOut);
+}
+
+IdTechImageDecodeResult decodeIdTechImageBytesFromArchive(const PackageArchiveReader& archive, const QString& decodePath, const QByteArray& bytes,
+	const QString& paletteId, IdTechPaletteResolution* resolutionOut, const IdTechPaletteResolver& resolver)
+{
+	if (bytes.size() > kMaxImagePayloadBytes) {
+		IdTechImageDecodeResult result;
+		result.format = IdTechImageFormat::Unknown;
+		applyFormatLabels(&result);
+		result.error = QCoreApplication::translate("SlopStudioIdTechImage", "Image entry is unreadable or exceeds the 64 MiB import limit.");
+		if (resolutionOut) { *resolutionOut = resolver ? resolver(paletteId) : resolveIdTechPalette(archive, paletteId); }
+		return result;
+	}
 	// With no palette asked for, the one the entry's format implies, read out
 	// of the package when it ships one: what the package preview shows.
 	const QString resolvedId = paletteId.trimmed().isEmpty() ? defaultIdTechPaletteIdForImage(detectIdTechImageFormat(decodePath, bytes), bytes.size()) : paletteId;
-	const IdTechPaletteResolution resolution = resolveIdTechPalette(archive, resolvedId);
+	const IdTechPaletteResolution resolution = resolver ? resolver(resolvedId) : resolveIdTechPalette(archive, resolvedId);
 	if (resolutionOut) {
 		*resolutionOut = resolution;
 	}

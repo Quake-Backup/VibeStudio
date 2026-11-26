@@ -487,7 +487,8 @@ PNGs beside the package path, named for DarkPlaces, FTE and QuakeSpasm ports
 `_glow`); **Export Companion Maps…** writes them as files instead. They use the
 Texture Generator's derivations (see `docs/AI_AUTOMATION.md`). Both run on the
 editor's cancellable worker with progress, like an export: deriving and encoding
-three maps takes seconds at the largest canvas. Staging rechecks the package
+three maps takes seconds at the largest canvas. **Cancel Operation** stops a
+derivation within a few dozen rows rather than at the end of the map. Staging rechecks the package
 when the maps are ready and stages nothing if it changed meanwhile.
 
 The Textures browser and thumbnails read the staged plan, so a new or replaced

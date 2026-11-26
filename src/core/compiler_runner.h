@@ -13,16 +13,18 @@ struct CompilerRunRequest {
 	bool dryRun = false;
 	bool registerOutputs = false;
 	// How long the process may run before it is stopped. Zero or less means no
-	// limit: the run ends when the tool exits or the caller cancels it.
-	int timeoutMs = 5 * 60 * 1000;
+	// limit: the run ends when the tool exits or the caller cancels it. No limit
+	// is the default, as in the studio: a full vis or light of a large map can
+	// take hours, and only a caller that asks for a limit gets one.
+	int timeoutMs = 0;
 };
 
 struct CompilerManifestRerunRequest {
 	QString manifestPath;
 	bool dryRun = false;
 	bool registerOutputs = true;
-	// As CompilerRunRequest::timeoutMs: zero or less means no limit.
-	int timeoutMs = 5 * 60 * 1000;
+	// As CompilerRunRequest::timeoutMs: zero or less (the default) means no limit.
+	int timeoutMs = 0;
 };
 
 struct CompilerRunCallbacks {
@@ -90,5 +92,11 @@ constexpr int kCompilerRunManifestScanLimit = 128;
 // `scanLimit` files are read per folder. False when there is none.
 bool findNewestCompilerRunManifest(const QStringList& rootPaths, const QString& inputPath, CompilerRunManifestMatch* out = nullptr,
 	int scanLimit = kCompilerRunManifestScanLimit);
+
+// Deletes the oldest saved runs (`*.json`) in a compiler-runs folder beyond the
+// newest `keep`, which are more than the lookup ever reads. `protectedPath`, the
+// run just saved, is never deleted. Returns how many files were removed. Runs
+// save into `.slopstudio/compiler-runs` call this after each successful save.
+int pruneCompilerRunManifests(const QString& directory, int keep = kCompilerRunManifestScanLimit, const QString& protectedPath = QString());
 
 } // namespace slopstudio

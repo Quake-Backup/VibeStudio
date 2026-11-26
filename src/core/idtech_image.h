@@ -216,6 +216,16 @@ IdTechImageDecodeResult decodeIdTechImage(const QString& virtualPath, const QByt
 // Convenience wrapper that resolves the palette from the archive first.
 IdTechImageDecodeResult decodeIdTechImageFromArchive(const PackageArchiveReader& archive, const QString& virtualPath, const QString& paletteId, IdTechPaletteResolution* resolutionOut = nullptr);
 
+// Supplies a palette for an id, for example from a caller's per-batch cache.
+using IdTechPaletteResolver = std::function<IdTechPaletteResolution(const QString& paletteId)>;
+
+// The decode step of decodeIdTechImageFromArchive, for bytes the caller has
+// already read from `archive`. `decodePath` is what the decoder sees: pass
+// `flats/<name>` for a WAD flat, whose format comes from its namespace marker.
+// An empty `resolver` resolves palettes from the archive.
+IdTechImageDecodeResult decodeIdTechImageBytesFromArchive(const PackageArchiveReader& archive, const QString& decodePath, const QByteArray& bytes,
+	const QString& paletteId, IdTechPaletteResolution* resolutionOut = nullptr, const IdTechPaletteResolver& resolver = {});
+
 // Maps an RGB image onto an indexed palette. Used by palette conversion and by
 // sprite/texture authoring previews.
 // Progress is reported between rows; false cancels without returning a partial image.

@@ -83,6 +83,10 @@ QIcon studioApplicationIcon();
 // or a failed compile leaves a diagnostic trail. Returns the log file path.
 QString installSessionLogging();
 QString sessionLogFilePath();
+// One log is written per day; installSessionLogging() keeps the newest
+// kKeptSessionLogs (today's among them) and removes the older ones.
+constexpr int kKeptSessionLogs = 20;
+void pruneSessionLogs(const QString& directory, const QString& currentPath);
 QStringList recentSessionLogLines(int maxLines = 200);
 
 // --- Crash capture -------------------------------------------------------
@@ -188,6 +192,15 @@ void markSessionEndedCleanly();
 bool previousSessionCrashed();
 // Whether a process of that id is running, as the session marker check asks.
 bool studioProcessIsRunning(qint64 processId);
+// When the process of that id started, in ms since the epoch (UTC); 0 when the
+// platform cannot tell or no such process runs. Windows, Linux and macOS.
+qint64 studioProcessStartedMs(qint64 processId);
+// The same for this process, measured once.
+qint64 studioCurrentProcessStartedMs();
+// Whether the process recorded with that id and start time still runs. A
+// process id is reused once its process ends, so the id alone can name an
+// unrelated program; a start time of 0 (unknown) checks the id alone.
+bool studioProcessIsRunning(qint64 processId, qint64 startedMs);
 // The report for that session. `path` is empty when the session died without
 // managing to write one (a kill, or a power loss).
 CrashReportInfo previousSessionCrashReport();

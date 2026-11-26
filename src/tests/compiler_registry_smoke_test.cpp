@@ -287,6 +287,29 @@ int main(int argc, char** argv)
 		return fail("Expected a user-installed compiler to report no source folder and to say it is not bundled.");
 	}
 
+	// An ordinary project holds no compiler sources. A bundled compiler whose program
+	// is found raises no warning about the source folder, or every run in such a
+	// project would end Warning; one with neither program nor source still says so.
+	QTemporaryDir plainProject;
+	if (!plainProject.isValid()) {
+		return fail("Expected a temporary project folder.");
+	}
+	slopstudio::CompilerRegistryOptions plainOptions;
+	plainOptions.workspaceRootPath = plainProject.path();
+	plainOptions.probeVersions = false;
+	plainOptions.executableOverrides.push_back({QStringLiteral("slopmap2-bsp"), QCoreApplication::applicationFilePath()});
+	const slopstudio::CompilerRegistrySummary plainSummary = slopstudio::discoverCompilerTools(plainOptions);
+	const slopstudio::CompilerToolDiscovery* plainBsp = discoveryById(plainSummary.tools, QStringLiteral("slopmap2-bsp"));
+	if (!plainBsp || plainBsp->sourceAvailable || !plainBsp->executableAvailable
+		|| plainBsp->warnings.join('\n').contains(QStringLiteral("source directory is missing"))) {
+		return fail("Expected a found compiler in a project without sources to raise no missing-source warning.");
+	}
+	const slopstudio::CompilerToolDiscovery* plainZdbsp = discoveryById(plainSummary.tools, QStringLiteral("zdbsp"));
+	if (plainZdbsp && !plainZdbsp->executableAvailable && !plainZdbsp->sourceAvailable
+		&& !plainZdbsp->warnings.join('\n').contains(QStringLiteral("source directory is missing"))) {
+		return fail("Expected a compiler with neither program nor source to say its source is missing.");
+	}
+
 	// `compiler list` probes from wherever it is run. A QuakeC compiler given no source compiles
 	// the progs.src in its working folder, so the probe must run somewhere else.
 	QTemporaryDir callerFolder;

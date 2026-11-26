@@ -44,6 +44,7 @@
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QImageWriter>
 #include <QInputDialog>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -230,6 +231,119 @@ PreviewSheetResult drawPreviewSheet(const MaterialDefinition& definition, const 
 	return sheet;
 }
 
+// Writes a PNG through a temporary file that replaces `path` only once it is
+// whole, as `material render` does, so a failed or cancelled write never
+// leaves half an image; on any thread. Empty when written, else why not.
+QString writePngAtomically(const QString& path, const QImage& image)
+{
+	const QString name = QDir::toNativeSeparators(path);
+	QSaveFile file(path);
+	if (!file.open(QIODevice::WriteOnly)) {
+		return MaterialWorkbench::tr("Could not write %1: %2").arg(name, file.errorString());
+	}
+	QImageWriter writer(&file, QByteArrayLiteral("png"));
+	if (!writer.write(image)) {
+		const QString why = writer.errorString();
+		file.cancelWriting();
+		return MaterialWorkbench::tr("Could not write %1: %2").arg(name, why);
+	}
+	if (!file.commit()) {
+		return MaterialWorkbench::tr("Could not write %1: %2").arg(name, file.errorString());
+	}
+	return QString();
+}
+
+// A text as the editor gives it back (QTextDocument::toPlainText()): lines
+// end in \n only, and a no-break space reads as a space. Texts read from
+// files are kept and compared in this form, or a CRLF script would never
+// match its own unedited text; saving puts the file's line endings back.
+QString editorPlainText(QString text)
+{
+	bool clean = true;
+	for (const QChar c : std::as_const(text)) {
+		const char16_t unit = c.unicode();
+		if (unit == u'\r' || unit == QChar::Nbsp || unit == QChar::LineSeparator || unit == QChar::ParagraphSeparator || unit == 0xfdd0
+			|| unit == 0xfdd1) {
+			clean = false;
+			break;
+		}
+	}
+	if (clean) {
+		return text;
+	}
+	text.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+	for (QChar& c : text) {
+		switch (c.unicode()) {
+		case u'\r':
+		case QChar::LineSeparator:
+		case QChar::ParagraphSeparator:
+		case 0xfdd0:
+		case 0xfdd1:
+			c = QLatin1Char('\n');
+			break;
+		case QChar::Nbsp:
+			c = QLatin1Char(' ');
+			break;
+		default:
+			break;
+		}
+	}
+	return text;
+}
+
+// Whether a parse of the text read from a file fits the text the editor
+// shows: the same text, or the same with CRLF line ends (which keep every
+// line and column where it was).
+bool sameEditorText(const QString& read, const QString& shown)
+{
+	if (read == shown) {
+		return true;
+	}
+	if (read.size() <= shown.size() || !read.contains(QLatin1Char('\r'))) {
+		return false;
+	}
+	return QString(read).replace(QStringLiteral("\r\n"), QStringLiteral("\n")) == shown;
+}
+
+// How a script file was written, so saving writes it back the same way.
+struct ScriptFileEncoding {
+	bool crlf = false;
+	// Not UTF-8: read (and written) as Latin-1, as the library reads it.
+	bool latin1 = false;
+	bool bom = false;
+};
+
+ScriptFileEncoding scriptFileEncoding(const QByteArray& bytes)
+{
+	ScriptFileEncoding encoding;
+	encoding.bom = bytes.startsWith("\xEF\xBB\xBF");
+	QStringDecoder decoder(QStringDecoder::Utf8, QStringDecoder::Flag::Stateless);
+	const QString decoded = decoder(bytes);
+	Q_UNUSED(decoded);
+	encoding.latin1 = decoder.hasError();
+	const qsizetype feed = bytes.indexOf('\n');
+	encoding.crlf = feed > 0 && bytes.at(feed - 1) == '\r';
+	return encoding;
+}
+
+// The editor's text (lines ending in \n) in a file's encoding. A Latin-1
+// file that gained characters Latin-1 cannot hold is written as UTF-8.
+QByteArray encodeScriptText(const QString& text, const ScriptFileEncoding& encoding)
+{
+	QString lines = text;
+	if (encoding.crlf) {
+		lines.replace(QLatin1Char('\n'), QStringLiteral("\r\n"));
+	}
+	if (encoding.latin1 && std::all_of(lines.cbegin(), lines.cend(), [](QChar c) { return c.unicode() <= 0xff; })) {
+		return lines.toLatin1();
+	}
+	QByteArray bytes = lines.toUtf8();
+	if (encoding.bom) {
+		bytes.prepend("\xEF\xBB\xBF");
+	}
+	return bytes;
+}
+
 } // namespace
 
 MaterialWorkbench::MaterialWorkbench(QWidget* parent)
@@ -313,7 +427,23 @@ void MaterialWorkbench::buildUi()
 	m_state = new LoadingPane(this);
 	m_state->setObjectName(QStringLiteral("materialLibraryState"));
 	m_state->setVisible(false);
-	root->addWidget(m_state);
+	// Beside the library state: Cancel while it is read, Read Again once a
+	// read was cancelled.
+	auto* stateRow = new QHBoxLayout;
+	stateRow->setContentsMargins(0, 0, 0, 0);
+	stateRow->addWidget(m_state, 1);
+	m_scanControl = new QPushButton(this);
+	m_scanControl->setObjectName(QStringLiteral("materialScanControl"));
+	m_scanControl->setVisible(false);
+	connect(m_scanControl, &QPushButton::clicked, this, [this]() {
+		if (m_scanning) {
+			cancelScan();
+		} else {
+			startScan();
+		}
+	});
+	stateRow->addWidget(m_scanControl, 0, Qt::AlignVCenter);
+	root->addLayout(stateRow);
 
 	m_mainSplitter = createSplitter(Qt::Horizontal, QStringLiteral("materialsSplitter"), tr("Materials layout"));
 	m_mainSplitter->addWidget(buildLibraryPanel());
@@ -883,6 +1013,7 @@ void MaterialWorkbench::retranslate()
 {
 	setAccessibleName(tr("Materials workbench"));
 	m_state->setAccessibleName(tr("Material library state"));
+	refreshScanControl();
 	m_filter->setPlaceholderText(tr("Filter materials"));
 	m_filter->setAccessibleName(tr("Material filter"));
 	m_filter->setToolTip(tr("Words search names. key=value, key:text, key<n and key>n test engine, kind, source, stages, images, frames, blend, "
@@ -1189,15 +1320,55 @@ void MaterialWorkbench::setReducedMotion(bool reduced)
 	m_mapsBusy->setReducedMotion(reduced);
 }
 
+void MaterialWorkbench::cancelScan()
+{
+	if (!m_scanning) {
+		return;
+	}
+	// The read stops where it is and its result is dropped; the library read
+	// before (if any) stays.
+	m_scanLane->cancel();
+	m_scanning = false;
+	m_scanCancelled = true;
+	m_state->setVisible(true);
+	m_state->setTitle(tr("Reading materials was cancelled"));
+	m_state->setDetail(m_library ? tr("The library shows the materials as they were last read. Read Again reads them now.")
+								 : tr("No materials were read. Read Again reads them."));
+	m_state->setState(OperationState::Cancelled, tr("Cancelled"));
+	m_state->setProgress({});
+	refreshScanControl();
+	notifyContentChanged();
+	Q_EMIT statusMessage(tr("Reading materials was cancelled."));
+}
+
+void MaterialWorkbench::refreshScanControl()
+{
+	if (!m_scanControl) {
+		return;
+	}
+	if (m_scanning) {
+		m_scanControl->setText(tr("Cancel"));
+		m_scanControl->setToolTip(tr("Stop reading the materials; the library keeps what it showed before."));
+		m_scanControl->setAccessibleName(tr("Cancel reading materials"));
+	} else {
+		m_scanControl->setText(tr("Read Again"));
+		m_scanControl->setToolTip(tr("Read the package's materials again."));
+		m_scanControl->setAccessibleName(tr("Read materials again"));
+	}
+	m_scanControl->setVisible(m_scanning || m_scanCancelled);
+}
+
 void MaterialWorkbench::startScan()
 {
 	m_scanPending = false;
 	m_scanning = true;
+	m_scanCancelled = false;
 	m_state->setVisible(true);
 	m_state->setTitle(tr("Reading materials"));
 	m_state->setDetail(!m_packagePath.isEmpty() ? QDir::toNativeSeparators(m_packagePath) : QDir::toNativeSeparators(m_looseFile));
 	m_state->setState(OperationState::Running, tr("Scanning"));
 	m_state->setProgress({});
+	refreshScanControl();
 	const std::shared_ptr<const PackageArchiveReader> reader = m_reader;
 	const QString looseFile = m_looseFile;
 	const QString select = m_materialName;
@@ -1321,8 +1492,10 @@ void MaterialWorkbench::startScan()
 			return {};
 		}
 		const MaterialLibraryRows rows = prepareMaterialLibraryRows(library);
-		return [this, library, rows, loose, select, bases]() {
+		const QVector<std::shared_ptr<const PackageArchiveReader>> baseOrder = options.baseReaders;
+		return [this, library, rows, loose, select, bases, baseOrder]() {
 			m_baseReaders = bases;
+			m_baseOrder = baseOrder;
 			applyLibrary(library, rows, loose, select);
 		};
 	});
@@ -1332,6 +1505,8 @@ void MaterialWorkbench::startScan()
 void MaterialWorkbench::applyLibrary(std::shared_ptr<MaterialLibrary> library, const MaterialLibraryRows& rows, int looseScript, const QString& select)
 {
 	m_scanning = false;
+	m_scanCancelled = false;
+	refreshScanControl();
 	m_library = std::move(library);
 	m_looseScript = looseScript;
 	// The tables every parse reads, made once per library rather than per step.
@@ -1577,8 +1752,10 @@ MaterialImageSource MaterialWorkbench::imageSource() const
 	// The package over its base packages when it has some.
 	source.archive = m_library && m_library->reader ? m_library->reader : m_reader;
 	if (!source.archive) {
-		for (const auto& base : m_baseReaders) {
-			source.fallbacks.push_back(base);
+		// Highest priority first (the game's search order): the base packages
+		// are listed lowest first.
+		for (auto it = m_baseOrder.crbegin(); it != m_baseOrder.crend(); ++it) {
+			source.fallbacks.push_back(*it);
 		}
 	}
 	source.revision = (m_revision.isEmpty() ? m_packagePath + QLatin1Char('|') + m_looseFile : m_revision) + QLatin1Char('|')
@@ -1898,7 +2075,7 @@ MaterialWorkbench::Document MaterialWorkbench::documentFor(int entry, const Mate
 		const MaterialScript& script = m_library->scripts.at(item.scriptIndex);
 		document.kind = script.engine == MaterialEngine::Doom3 ? MaterialTextKind::Doom3Material : MaterialTextKind::Quake3Shader;
 		document.engine = script.engine;
-		document.savedText = script.text;
+		document.savedText = editorPlainText(script.text);
 		document.scriptIndex = item.scriptIndex;
 		if (item.scriptIndex == m_looseScript && !m_looseFile.isEmpty()) {
 			document.filePath = m_looseFile;
@@ -1923,7 +2100,7 @@ MaterialWorkbench::Document MaterialWorkbench::documentFor(int entry, const Mate
 		const DoomMaterialCatalog& catalog = *m_library->doomCatalog;
 		if (catalog.hasAnimdefs) {
 			document.kind = MaterialTextKind::DoomAnimdefs;
-			document.savedText = catalog.animdefsText;
+			document.savedText = editorPlainText(catalog.animdefsText);
 			document.virtualPath = catalog.animdefsPath.isEmpty() ? QStringLiteral("ANIMDEFS") : catalog.animdefsPath;
 			document.title = document.virtualPath;
 			document.key = QStringLiteral("animdefs:") + package + QLatin1Char('|') + document.virtualPath.toLower();
@@ -1971,6 +2148,8 @@ void MaterialWorkbench::selectEntry(int entry)
 	const Document document = documentFor(entry, definition);
 	bool scrollToDefinition = true;
 	if (document.key != m_document.key) {
+		m_followFrom.clear();
+		m_followTo.clear();
 		// Back to a buffered text at the material last shown in it: the
 		// place it was left is where the user was.
 		const QString previous = m_bufferDocuments.value(document.key).material;
@@ -2189,6 +2368,56 @@ std::shared_ptr<const MaterialTableSet> MaterialWorkbench::tablesFor(const Mater
 	return tables;
 }
 
+const MaterialScript* MaterialWorkbench::lastParseOf(const QString& text) const
+{
+	if (!m_hasLastParse || m_lastParseKey != m_document.key
+		|| (m_document.kind != MaterialTextKind::Quake3Shader && m_document.kind != MaterialTextKind::Doom3Material)
+		|| m_lastParse.engine != m_document.engine
+		|| (m_document.engine == MaterialEngine::Quake3 && m_lastParseDialect != scriptDialect(m_document.engine)) || m_lastParse.text != text) {
+		return nullptr;
+	}
+	return &m_lastParse;
+}
+
+const MaterialDefinition* MaterialWorkbench::followDefinition(const MaterialScript& script)
+{
+	const QString shown = materialLookupKey(m_materialName);
+	const MaterialDefinition* found = nullptr;
+	bool renamed = true;
+	// A rename or copy made here, undone or redone: its other name.
+	if (!m_followFrom.isEmpty() && !m_followTo.isEmpty()) {
+		if (shown == materialLookupKey(m_followTo)) {
+			found = script.find(m_followFrom);
+			renamed = m_followRenames;
+		} else if (shown == materialLookupKey(m_followFrom) && m_followRenames) {
+			found = script.find(m_followTo);
+		}
+	}
+	// Renamed in the text: the definition whose name starts where the shown
+	// one's did, under a name the last parse of this text did not have
+	// (a definition that moved up into the place is not the same one).
+	const bool sameText = m_hasLastParse && m_lastParseKey == m_document.key;
+	if (!found && sameText && m_definition.nameSpan.isValid()) {
+		for (const MaterialDefinition& candidate : script.materials) {
+			if (candidate.nameSpan.start == m_definition.nameSpan.start && !m_lastParse.find(candidate.name)) {
+				found = &candidate;
+				break;
+			}
+		}
+	}
+	if (!found) {
+		return nullptr;
+	}
+	if (renamed) {
+		// The same material under another name: its layout follows it.
+		m_graph->renameLayoutKey(m_materialName, found->name);
+	} else {
+		m_materialChangePending = true;
+	}
+	m_materialName = found->name;
+	return found;
+}
+
 void MaterialWorkbench::reparse(bool scrollToDefinition)
 {
 	m_reparseTimer->stop();
@@ -2208,7 +2437,7 @@ void MaterialWorkbench::reparse(bool scrollToDefinition)
 		// it reuses that parse instead of reading the whole text again.
 		const int index = m_document.scriptIndex;
 		const bool unchanged = m_library && index >= 0 && index < m_library->scripts.size() && text == m_document.savedText
-			&& m_library->scripts.at(index).text == text;
+			&& sameEditorText(m_library->scripts.at(index).text, text);
 		MaterialScript parsed;
 		if (!unchanged) {
 			const QString path = m_document.virtualPath.isEmpty() ? m_document.filePath : m_document.virtualPath;
@@ -2228,8 +2457,19 @@ void MaterialWorkbench::reparse(bool scrollToDefinition)
 			}
 		}
 		const MaterialScript& script = unchanged ? m_library->scripts.at(index) : parsed;
+		const MaterialDefinition* found = script.find(m_materialName);
+		if (!found && !m_materialName.isEmpty()) {
+			// Renamed (or a rename or copy undone): follow the definition
+			// rather than strand the page on a name the text lost.
+			found = followDefinition(script);
+		}
+		// Kept for the next graph or property edit of this same text.
+		m_lastParse = script;
+		m_lastParseDialect = unchanged ? script.dialect : scriptDialect(m_document.engine);
+		m_lastParseKey = m_document.key;
+		m_hasLastParse = true;
 		diagnostics = script.allDiagnostics();
-		if (const MaterialDefinition* found = script.find(m_materialName)) {
+		if (found) {
 			definition = *found;
 		} else if (!m_materialName.isEmpty()) {
 			m_definitionProblem = tr("The text no longer defines %1; the preview shows the last version that did.").arg(m_materialName);
@@ -2923,7 +3163,17 @@ bool MaterialWorkbench::applyGraphEdit(const MaterialGraphEdit& requested, QStri
 	MaterialGraphEditResult result;
 	if (problem.isEmpty()) {
 		const QString path = m_document.virtualPath.isEmpty() ? m_document.filePath : m_document.virtualPath;
-		result = applyMaterialGraphEdit(m_editor->toPlainText(), m_document.kind, m_materialName, edit, path, scriptDialect(m_document.engine));
+		const QString text = m_editor->toPlainText();
+		// The last reparse read this very text: its parse is used rather than
+		// a second one.
+		if (const MaterialScript* parsed = lastParseOf(text)) {
+			result = applyMaterialGraphEdit(*parsed, m_document.kind, m_materialName, edit);
+		} else {
+			if (m_document.kind == MaterialTextKind::Quake3Shader || m_document.kind == MaterialTextKind::Doom3Material) {
+				++m_parseCount;
+			}
+			result = applyMaterialGraphEdit(text, m_document.kind, m_materialName, edit, path, scriptDialect(m_document.engine));
+		}
 		if (!result.ok) {
 			problem = result.error;
 		}
@@ -2940,6 +3190,9 @@ bool MaterialWorkbench::applyGraphEdit(const MaterialGraphEdit& requested, QStri
 	if (!result.renamedTo.isEmpty()) {
 		// The graph's layout follows the material to its new name.
 		m_graph->renameLayoutKey(m_materialName, result.renamedTo);
+		m_followFrom = m_materialName;
+		m_followTo = result.renamedTo;
+		m_followRenames = true;
 		m_materialName = result.renamedTo;
 	}
 	// Quick repeated changes of one property (a spin box stepped, a slider
@@ -2984,7 +3237,7 @@ bool MaterialWorkbench::addMaterialFromTemplate(const QString& templateId, const
 	const QString body = problem.isEmpty() ? instantiateMaterialTemplate(materialTemplate, trimmed, image) : QString();
 	if (problem.isEmpty() && m_document.kind == kind) {
 		const QString path = m_document.virtualPath.isEmpty() ? m_document.filePath : m_document.virtualPath;
-		const MaterialScript script = parseMaterialScript(m_editor->toPlainText(), materialTemplate.engine, path);
+		const MaterialScript script = parseMaterialScript(m_editor->toPlainText(), materialTemplate.engine, path, scriptDialect(materialTemplate.engine));
 		if (script.find(trimmed)) {
 			problem = tr("This script already defines %1.").arg(trimmed);
 		} else {
@@ -3145,7 +3398,23 @@ std::optional<QString> MaterialWorkbench::looseFileText(const QString& path)
 	if (decoder.hasError()) {
 		text = QString::fromLatin1(bytes);
 	}
-	return text;
+	return editorPlainText(text);
+}
+
+QByteArray MaterialWorkbench::encodedForSave(const Document& document, const QString& text) const
+{
+	// Written as the file it was read from was: its line endings, Latin-1 or
+	// UTF-8, and its byte order mark. A new text is UTF-8 with \n.
+	QByteArray source;
+	if (!document.filePath.isEmpty()) {
+		QFile file(document.filePath);
+		if (file.open(QIODevice::ReadOnly)) {
+			source = file.readAll();
+		}
+	} else if (!document.virtualPath.isEmpty() && !document.isNew && m_reader) {
+		readPackageFile(document.virtualPath, &source);
+	}
+	return encodeScriptText(text, scriptFileEncoding(source));
 }
 
 std::optional<QString> MaterialWorkbench::looseFileChangedOnDisk(const Document& document) const
@@ -3155,11 +3424,8 @@ std::optional<QString> MaterialWorkbench::looseFileChangedOnDisk(const Document&
 	if (!text) {
 		return std::nullopt;
 	}
-	// Compared without regard to line endings, which the editor does not keep.
-	const auto lineFeeds = [](QString value) {
-		return value.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
-	};
-	if (lineFeeds(*text) != lineFeeds(document.savedText)) {
+	// Both as the editor shows them, so line endings do not count.
+	if (*text != editorPlainText(document.savedText)) {
 		return text;
 	}
 	// A rescan already brought the newer file in under the edits made here
@@ -3308,9 +3574,9 @@ bool MaterialWorkbench::writeDocument(Document* document, const QString& text, Q
 					return false;
 				}
 			}
-			ok = writeLooseFile(document->filePath, text.toUtf8(), problem);
+			ok = writeLooseFile(document->filePath, encodedForSave(*document, text), problem);
 		} else if (!document->virtualPath.isEmpty() && m_reader && m_host.stageFile) {
-			ok = m_host.stageFile(text.toUtf8(), document->virtualPath, problem);
+			ok = m_host.stageFile(encodedForSave(*document, text), document->virtualPath, problem);
 		} else {
 			*problem = tr("There is no package to stage this script into; use Save As.");
 		}
@@ -3336,9 +3602,9 @@ bool MaterialWorkbench::writeDocument(Document* document, const QString& text, Q
 	}
 	case MaterialTextKind::DoomAnimdefs:
 		if (packageIsWad() && m_host.stageLump) {
-			ok = m_host.stageLump(text.toUtf8(), QStringLiteral("ANIMDEFS"), problem);
+			ok = m_host.stageLump(encodedForSave(*document, text), QStringLiteral("ANIMDEFS"), problem);
 		} else if (m_reader && m_host.stageFile) {
-			ok = m_host.stageFile(text.toUtf8(), document->virtualPath, problem);
+			ok = m_host.stageFile(encodedForSave(*document, text), document->virtualPath, problem);
 		} else {
 			*problem = tr("Open the WAD or package ANIMDEFS belongs to.");
 		}
@@ -3405,7 +3671,7 @@ bool MaterialWorkbench::saveAs(const QString& path, QString* error)
 		return false;
 	}
 	QString problem;
-	if (!writeLooseFile(path, m_editor->toPlainText().toUtf8(), &problem)) {
+	if (!writeLooseFile(path, encodedForSave(m_document, m_editor->toPlainText()), &problem)) {
 		if (error) {
 			*error = problem;
 		}
@@ -3603,7 +3869,9 @@ bool MaterialWorkbench::applyWholeDefinitionEdit(const MaterialEdit& requested, 
 		problem = why.isEmpty() ? tr("%1 cannot be a material name.").arg(requested.text) : why;
 	} else {
 		const QString path = m_document.virtualPath.isEmpty() ? m_document.filePath : m_document.virtualPath;
-		const MaterialScript script = parseMaterialScript(m_editor->toPlainText(), m_document.engine, path, scriptDialect(m_document.engine));
+		const QString text = m_editor->toPlainText();
+		const MaterialScript* last = lastParseOf(text);
+		const MaterialScript script = last ? *last : parseMaterialScript(text, m_document.engine, path, scriptDialect(m_document.engine));
 		MaterialEdit edit = requested;
 		edit.material = m_materialName;
 		if (!script.find(m_materialName)) {
@@ -3633,6 +3901,13 @@ bool MaterialWorkbench::applyWholeDefinitionEdit(const MaterialEdit& requested, 
 		m_materialChangePending = false;
 	} else {
 		m_materialChangePending = materialLookupKey(next) != materialLookupKey(m_materialName);
+	}
+	if (requested.kind == MaterialEditKind::RenameDefinition || requested.kind == MaterialEditKind::DuplicateDefinition) {
+		// Undo takes the text back to the old name (or without the copy):
+		// the page follows it there (followDefinition()).
+		m_followFrom = m_materialName;
+		m_followTo = next;
+		m_followRenames = requested.kind == MaterialEditKind::RenameDefinition;
 	}
 	m_materialName = next;
 	replaceEditorText(result.text);
@@ -3708,9 +3983,9 @@ bool MaterialWorkbench::addDefinitionText(MaterialEngine engine, const QString& 
 				document.virtualPath = script.path;
 				document.title = script.path;
 				document.key = scriptKey(package, script.path);
-				document.savedText = script.text;
+				document.savedText = editorPlainText(script.text);
 				document.scriptIndex = index;
-				text = script.text;
+				text = document.savedText;
 				exists = true;
 				break;
 			}
@@ -3818,8 +4093,8 @@ bool MaterialWorkbench::exportPreview(const QString& path, int frames, const QSi
 		problem = sheet.problem;
 		output = sheet.image;
 	}
-	if (problem.isEmpty() && !output.save(path, "PNG")) {
-		problem = tr("Could not write %1.").arg(QDir::toNativeSeparators(path));
+	if (problem.isEmpty()) {
+		problem = writePngAtomically(path, output);
 	}
 	if (!problem.isEmpty()) {
 		if (error) {
@@ -3882,8 +4157,8 @@ void MaterialWorkbench::exportPreviewInBackground(const QString& path, int frame
 			return {};
 		}
 		QString problem = sheet.problem;
-		if (problem.isEmpty() && !sheet.image.save(path, "PNG")) {
-			problem = MaterialWorkbench::tr("Could not write %1.").arg(QDir::toNativeSeparators(path));
+		if (problem.isEmpty()) {
+			problem = writePngAtomically(path, sheet.image);
 		}
 		return [self, path, plan, problem]() {
 			if (!self) {

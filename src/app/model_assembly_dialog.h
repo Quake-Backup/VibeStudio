@@ -12,6 +12,11 @@
 
 #include <QDialog>
 #include <QElapsedTimer>
+#include <QPointer>
+#include <QThread>
+
+#include <atomic>
+#include <memory>
 
 class QAction;
 class QCheckBox;
@@ -169,6 +174,16 @@ class ModelAssemblyDialog final : public QDialog
 	QTimer *m_timer = nullptr;
 	QElapsedTimer m_clock;
 	double m_seconds = 0, m_playStart = 0;
+	// Playback samples each pose on a worker, one at a time, without the
+	// blocking operation's disabled controls, so Pause and the tree stay live.
+	// A sample that arrives after playback stopped, restarted or the recipe
+	// changed (m_playbackGeneration) is dropped.
+	QPointer<QThread> m_playbackThread;
+	std::shared_ptr<std::atomic_bool> m_playbackCancel;
+	bool m_playbackPending = false;
+	quint64 m_playbackGeneration = 0;
+	void samplePlayback(double seconds);
+	void finishPlaybackSample(quint64 generation, double seconds, bool ok, ModelAssemblyPose pose, const QString &failure);
 	QString m_editingId, m_previewError;
 	void watchAssemblyFiles();
 	std::shared_ptr<struct ModelAssemblyWatchState> m_watch;

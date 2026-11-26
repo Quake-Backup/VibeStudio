@@ -922,7 +922,9 @@ start closed, so every page gets the full width.
 
 - **Activity** (the Activity Center) lists every task with its progress, log
   and result: opening packages, saves, builds and setup. Select a task to see
-  its details. **Cancel** stops a task that can be stopped (<kbd>Esc</kbd> also
+  its details; the task you select stays selected as new tasks are added. A
+  task keeps the newest 20,000 lines of its log and says how many earlier
+  lines it let go. **Cancel** stops a task that can be stopped (<kbd>Esc</kbd> also
   works while the panel has focus), and **Clear Finished** tidies the list.
   Open it with the **Activity** button in the status bar or **View** >
   **Activity Panel**.
@@ -1205,6 +1207,11 @@ permission.
    match percentage.
 2. Select a candidate and choose **Import Detected**.
    The candidate is saved as a read-only profile.
+
+The scan runs in the background as a **Detect Game Installations** task in **Activity**, and the
+studio stays usable while it reads the library folders. **Detect Installs** is unavailable until the
+scan ends. To stop it, select the task and choose **Cancel**, or use **Cancel Running Task**; a
+cancelled scan leaves the list of candidates as it was.
 
 Detection looks in common Steam library folders, including extra libraries listed by Steam, and in
 common GOG folders. It recognises a game by its folder name, its program and its data files, such as
@@ -7411,7 +7418,8 @@ the image; from **Levels** it selects the material the map uses (Quake III
 maps leave out the `textures/` folder, which is added for you).
 
 The page reads the package the first time you show it, with progress in the
-strip at the top. The library on the left shows each material as a swatch:
+strip at the top. **Cancel** beside the strip stops a long read and keeps the
+library as it was last read; **Read Again** reads it. The library on the left shows each material as a swatch:
 a triangle marks animated materials, and an exclamation mark ones the game
 would refuse to draw. **Show as List** switches to a compact list, and
 **Animate Swatches** plays animated swatches while they are on screen.
@@ -7623,7 +7631,17 @@ change, which you review and save with the package on the **Packages** page.
 **More** > **Save All** (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>S</kbd>) saves
 every text you changed, including ones you moved away from; **More** >
 **Unsaved Texts** lists those, to show or discard each one. **Revert** goes
-back to the saved text; Undo brings your edits back.
+back to the saved text; Undo brings your edits back. A script is saved as it
+was written: its line endings (CRLF or LF), Latin-1 or UTF-8, and a UTF-8
+byte order mark stay as they were.
+
+A value typed into a property or node (an image path, a sky box, a fog
+colour) goes into the script as one line of its directive. A value holding a
+brace, a comment (`//` or `/*`), a line break or an unclosed quote would
+change the script around it, so it is refused with the reason. A Doom 3
+expression or image program nested more than 64 levels deep, or with more
+than 256 operators in a row, is not read: the material is marked as
+defaulted, and **Problems** says why.
 
 Your edits belong to the package you made them in: they are never saved into
 another package, so open that package again to save them. If a script
@@ -10364,7 +10382,7 @@ input it would use, and the Activity task names the one it took.
 2. Choose a **Pipeline**.
 3. Choose **Run Pipeline** (<kbd>F7</kbd>).
    The stages run in order, each feeding the next. **Pipeline Stages** shows their progress, and the
-   Activity Center keeps the full log.
+   Activity Center keeps the log (its newest 20,000 lines for a very long build).
 
 If the map has unsaved edits, SlopStudio asks first, because the compilers read the file on disk:
 **Save** includes your edits, **Build Saved File** builds what is on disk, and **Cancel** stops.
@@ -12308,7 +12326,7 @@ Options can go anywhere after `--cli`.
 | `--dry-run` | Shows what a command that writes files would do, without writing. |
 | `--overwrite` | Lets a command replace an existing output file. |
 | `--watch` | Streams progress lines from `build run`, `compiler run` and `compiler rerun` in text output. Nothing is streamed with `--json`. |
-| `--timeout-ms <n>` | Stops `compiler run`, or each stage of `build run`, after this many milliseconds; `0` means no limit. A value that is not a whole number is refused. |
+| `--timeout-ms <n>` | Stops `compiler run`, `compiler rerun`, or each stage of `build run`, after this many milliseconds; `0`, the default, means no limit. A value that is not a whole number is refused. |
 | `--task-state` | Adds task-state objects to JSON output where supported. |
 | `--exit-codes` | Prints the exit-code table below. |
 | `--renderer <automatic\|opengl\|vulkan>` | Chooses the 3D renderer for this run (`material render`, `render backends`, `render test`) without changing the setting. |
@@ -12329,7 +12347,9 @@ values as usual.
 
 A near miss of `--dry-run`, `--overwrite`, `--json`, `--quiet`, `--verbose` or `--settings-file`,
 such as `--dryrun` or `--dry_run`, stops any command with exit code 2 before anything runs, and the
-message names the spelling that was meant. An unknown option in place of a command, and an unknown
+message names the spelling that was meant. A near miss of `--settings-file`, such as
+`--settings_file`, also stops the studio itself, before any settings are read; like the missing-path
+message, it is plain text on standard error. An unknown option in place of a command, and an unknown
 command, are named in the error, the latter with the commands of its family. Many commands refuse
 other options they do not know as well, but not every command does yet, so check a new script with
 `--dry-run` first. A value that is given but cannot be used, such as `--timeout-ms soon` or
@@ -13941,7 +13961,7 @@ turns on the Khronos validation layer, where it is installed, for reports to the
 
 Each day's sessions write to a log file named `slopstudio-<date>.log`, with the date as `YYYYMMDD` in
 UTC, in a `logs` folder in SlopStudio's per-user data folder. The log records the studio's messages,
-warnings and errors.
+warnings and errors. The newest 20 day logs are kept; older ones are removed when the studio starts.
 
 | System | Log folder |
 | --- | --- |

@@ -223,6 +223,52 @@ void manifestTests(const QString& folder)
 		match.path);
 }
 
+// A saved run trims its folder to the runs the lookup reads; the newest is
+// still found, and a folder that is not a compiler-runs folder is left alone.
+void pruneTests(const QString& folder)
+{
+	expect(CompilerRunRequest().timeoutMs == 0 && CompilerManifestRerunRequest().timeoutMs == 0 && BuildPipelineRequest().stageTimeoutMs == 0,
+		"no time limit unless one is asked for");
+
+	const QString root = QDir(folder).filePath(QStringLiteral("prune-project"));
+	const QString start = QDir(root).filePath(QStringLiteral("maps/start.map"));
+	expect(writeFile(start, mapText()), "prune map written");
+	const QString runs = compilerRunManifestDirectory(root);
+	const int older = kCompilerRunManifestScanLimit + 1;
+	for (int index = 0; index < older; ++index) {
+		const QString path = QDir(runs).filePath(QStringLiteral("old-%1.json").arg(index, 3, 10, QLatin1Char('0')));
+		writeFile(path, "{}");
+		setModified(path, 1000 + index);
+	}
+	const CompilerRunResult newest = compileOnce(root, start);
+	const QStringList kept = QDir(runs).entryList({QStringLiteral("*.json")}, QDir::Files);
+	expect(newest.started && kept.size() == kCompilerRunManifestScanLimit, "130 runs leave 128", QString::number(kept.size()));
+	expect(kept.contains(QFileInfo(newest.manifestPath).fileName()) && !kept.contains(QStringLiteral("old-128.json")) && !kept.contains(QStringLiteral("old-127.json"))
+			&& kept.contains(QStringLiteral("old-126.json")),
+		"the oldest runs go", kept.join(QLatin1Char(' ')));
+	CompilerRunManifestMatch match;
+	expect(findNewestCompilerRunManifest({root}, start, &match) && QFileInfo(match.path) == QFileInfo(newest.manifestPath), "the newest run is still found", match.path);
+
+	const QString elsewhere = QDir(folder).filePath(QStringLiteral("prune-elsewhere"));
+	for (int index = 0; index < 3; ++index) {
+		writeFile(QDir(elsewhere).filePath(QStringLiteral("stage-%1.json").arg(index)), "{}");
+	}
+	expect(pruneCompilerRunManifests(elsewhere, 1, QDir(elsewhere).filePath(QStringLiteral("stage-0.json"))) == 1
+			&& QFileInfo::exists(QDir(elsewhere).filePath(QStringLiteral("stage-0.json")))
+			&& QDir(elsewhere).entryList({QStringLiteral("*.json")}, QDir::Files).size() == 2,
+		"the run just saved is never deleted");
+	expect(pruneCompilerRunManifests(elsewhere, 0) == 0, "keeping none deletes nothing");
+	CompilerRunRequest stageRequest;
+	stageRequest.command.profileId = QStringLiteral("slopmap2-bsp");
+	stageRequest.command.inputPath = start;
+	stageRequest.command.extraArguments = {QStringLiteral("--fake-compiler")};
+	stageRequest.command.executableOverrides.push_back({QStringLiteral("slopmap2-bsp"), QCoreApplication::applicationFilePath()});
+	stageRequest.manifestPath = QDir(elsewhere).filePath(QStringLiteral("stage-9.json"));
+	const CompilerRunResult stageRun = runCompilerCommand(stageRequest);
+	expect(stageRun.started && QDir(elsewhere).entryList({QStringLiteral("*.json")}, QDir::Files).size() == 3, "a run saved outside compiler-runs prunes nothing",
+		compilerRunResultText(stageRun));
+}
+
 void profileTests(const QString& folder)
 {
 	const QVector<QStringList> groups = gameLaunchArgumentGroups(QStringLiteral("+set fs_game {mod} +set hostname \"My Server\" +set r_mode -1 +devmap {map}"));
@@ -515,6 +561,7 @@ int main(int argc, char** argv)
 		return 1;
 	}
 	manifestTests(temp.path());
+	pruneTests(temp.path());
 	profileTests(temp.path());
 	settingsTests(temp.path());
 	keyTests();

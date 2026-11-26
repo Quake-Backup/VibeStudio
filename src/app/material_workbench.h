@@ -40,6 +40,7 @@ class QListView;
 class QMenu;
 class QSlider;
 class QModelIndex;
+class QPushButton;
 class QSplitter;
 class QTabWidget;
 class QTextDocument;
@@ -126,6 +127,9 @@ public:
 	[[nodiscard]] MaterialDialect dialect() const;
 	// Lists base materials, or only the package's own.
 	void setShowBaseMaterials(bool show);
+	// Stops reading the library (the state pane's Cancel); the library read
+	// before stays, and Read Again reads it.
+	void cancelScan();
 
 	[[nodiscard]] bool hasContent() const;
 	// One line for the page header.
@@ -288,6 +292,8 @@ private:
 	void applyTheme();
 
 	void requestScan();
+	// The state pane's Cancel or Read Again button, for the scan's state.
+	void refreshScanControl();
 	void startScan();
 	void applyLibrary(std::shared_ptr<MaterialLibrary> library, const MaterialLibraryRows& rows, int looseScript, const QString& select);
 	void updateLibraryCount();
@@ -330,6 +336,13 @@ private:
 	void replaceEditorText(const QString& text, bool join = false);
 	void scheduleReparse();
 	void reparse(bool scrollToDefinition);
+	// The last reparse's script when it read exactly `text` of the open
+	// document with the dialect it would read it with now; else null.
+	[[nodiscard]] const MaterialScript* lastParseOf(const QString& text) const;
+	// The open material's definition in `script` when the shown name is no
+	// longer there because it was renamed, or a rename or copy was undone or
+	// redone; it becomes the shown material. Null when there is none.
+	const MaterialDefinition* followDefinition(const MaterialScript& script);
 	void updateViews(bool materialChanged, bool scrollToDefinition);
 	void resolveImages(bool materialChanged);
 	void pushPreview(bool materialChanged);
@@ -369,8 +382,12 @@ private:
 	// The text on disk at `document`'s file when it is no longer the text the
 	// document was read or saved with; nullopt when it is unchanged or gone.
 	[[nodiscard]] std::optional<QString> looseFileChangedOnDisk(const Document& document) const;
-	// A loose script's text as the library reads it; nullopt when unreadable.
+	// A loose script's text as the library reads it and the editor shows it
+	// (lines ending in \n); nullopt when unreadable.
 	[[nodiscard]] static std::optional<QString> looseFileText(const QString& path);
+	// `text` (the editor's) as bytes in the encoding and line endings of the
+	// file or package entry `document` was read from.
+	[[nodiscard]] QByteArray encodedForSave(const Document& document, const QString& text) const;
 	[[nodiscard]] std::shared_ptr<const MaterialTableSet> tablesFor(const MaterialScript& script) const;
 	[[nodiscard]] double cycleSeconds() const;
 	// Reads a package file by path, ignoring case.
@@ -390,11 +407,16 @@ private:
 	std::shared_ptr<MaterialImageCache> m_cache;
 	int m_looseScript = -1;
 	bool m_scanning = false;
+	// The last read was cancelled and nothing has been read since.
+	bool m_scanCancelled = false;
+	QPushButton* m_scanControl = nullptr;
 	bool m_scanPending = false;
 	bool m_reducedMotion = false;
 	QStringList m_basePaths;
 	// Base packages read before, by path and modification time.
 	QHash<QString, std::shared_ptr<const PackageArchiveReader>> m_baseReaders;
+	// The same readers in m_basePaths order (lowest first), the readable ones.
+	QVector<std::shared_ptr<const PackageArchiveReader>> m_baseOrder;
 	MaterialDialect m_dialectChoice = MaterialDialect::Automatic;
 	bool m_showBase = true;
 	std::shared_ptr<const MaterialUsageIndex> m_usage;
@@ -422,6 +444,17 @@ private:
 	QElapsedTimer m_lastPropertyEditClock;
 	bool m_applyingPropertyEdit = false;
 	QString m_materialName;
+	// The last rename (or copy) made here, from and to, so the page follows
+	// the definition when it is undone or redone.
+	QString m_followFrom;
+	QString m_followTo;
+	bool m_followRenames = false;
+	// The last reparse of the open text, for the next edit of the same text
+	// (lastParseOf()); the dialect asked for and the document it read.
+	MaterialScript m_lastParse;
+	MaterialDialect m_lastParseDialect = MaterialDialect::Automatic;
+	QString m_lastParseKey;
+	bool m_hasLastParse = false;
 	// A material asked for before the library was read.
 	QString m_requestedName;
 	QString m_requestedKind;

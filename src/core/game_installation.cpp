@@ -5,6 +5,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QRegularExpression>
 #include <QStringList>
 #include <QtGlobal>
@@ -244,14 +245,89 @@ QStringList uniqueNormalizedPaths(const QStringList& paths)
 	return result;
 }
 
-QStringList existingChildPaths(const QString& rootPath, const QStringList& relativePaths)
+// The entries of each folder a detection scan has read: a candidate folder is
+// tried against every game's hints and packages, and was listed again for
+// each of them, which on a large library or a slow disk held the scan for
+// seconds.
+class DirectoryListings final {
+public:
+	// The folder's folders and files, hidden ones too, in QDir's default
+	// order (by name, ignoring case).
+	QFileInfoList entries(const QString& path)
+	{
+		auto found = m_entries.constFind(path);
+		if (found == m_entries.cend()) {
+			found = m_entries.insert(path, QDir(path).entryInfoList(QDir::Dirs | QDir::Files | QDir::NoDotAndDotDot | QDir::Hidden));
+		}
+		return found.value();
+	}
+
+private:
+	QHash<QString, QFileInfoList> m_entries;
+};
+
+// QDir(path).entryInfoList(filters), from the scan's listings when there are
+// any. Understands the filters detection uses: Dirs, Files, Hidden,
+// NoSymLinks and NoDotAndDotDot.
+QFileInfoList listedEntries(const QString& path, QDir::Filters filters, DirectoryListings* listings, const QStringList& nameFilters = {})
+{
+	if (!listings) {
+		return nameFilters.isEmpty() ? QDir(path).entryInfoList(filters) : QDir(path).entryInfoList(nameFilters, filters);
+	}
+	QFileInfoList result;
+	for (const QFileInfo& entry : listings->entries(path)) {
+		const bool wanted = ((filters & QDir::Dirs) && entry.isDir()) || ((filters & QDir::Files) && entry.isFile());
+		if (!wanted || (!(filters & QDir::Hidden) && entry.isHidden()) || ((filters & QDir::NoSymLinks) && entry.isSymLink())) {
+			continue;
+		}
+		if (!nameFilters.isEmpty() && !QDir::match(nameFilters, entry.fileName())) {
+			continue;
+		}
+		result.push_back(entry);
+	}
+	return result;
+}
+
+QString findInstallationFileIn(const QString& rootPath, const QString& relativePath, DirectoryListings* listings)
+{
+	QString current = QDir::cleanPath(rootPath);
+	const QStringList parts = QDir::cleanPath(relativePath).split(QLatin1Char('/'), Qt::SkipEmptyParts);
+	if (current.isEmpty() || parts.isEmpty()) {
+		return {};
+	}
+	for (qsizetype i = 0; i < parts.size(); ++i) {
+		const QString& part = parts[i];
+		const bool last = i == parts.size() - 1;
+		const QString direct = QDir(current).filePath(part);
+		const QFileInfo directInfo(direct);
+		if (directInfo.exists() && (last ? directInfo.isFile() : directInfo.isDir())) {
+			current = direct;
+			continue;
+		}
+		const QDir::Filters filters = (last ? QDir::Files : QDir::Dirs) | QDir::NoDotAndDotDot | QDir::Hidden;
+		QString found;
+		for (const QFileInfo& child : listedEntries(current, filters, listings)) {
+			if (child.fileName().compare(part, Qt::CaseInsensitive) == 0) {
+				found = child.absoluteFilePath();
+				break;
+			}
+		}
+		if (found.isEmpty()) {
+			return {};
+		}
+		current = found;
+	}
+	return QFileInfo(current).absoluteFilePath();
+}
+
+QStringList existingChildPaths(const QString& rootPath, const QStringList& relativePaths, DirectoryListings* listings = nullptr)
 {
 	QStringList paths;
 	for (const QString& relativePath : relativePaths) {
 		// The definitions name packages in lower case ("id1/pak0.pak"); an
 		// install copied from DOS media keeps "ID1/PAK0.PAK", which a plain
 		// existence test misses on a case-sensitive filesystem.
-		const QString absolutePath = findInstallationFile(rootPath, relativePath);
+		const QString absolutePath = findInstallationFileIn(rootPath, relativePath, listings);
 		if (!absolutePath.isEmpty()) {
 			paths.push_back(absolutePath);
 		}
@@ -259,7 +335,7 @@ QStringList existingChildPaths(const QString& rootPath, const QStringList& relat
 	return paths;
 }
 
-QString findExecutablePath(const QString& rootPath, const QStringList& executableNames)
+QString findExecutablePath(const QString& rootPath, const QStringList& executableNames, DirectoryListings* listings = nullptr)
 {
 	const QDir root(rootPath);
 	for (const QString& executableName : executableNames) {
@@ -280,13 +356,12 @@ QString findExecutablePath(const QString& rootPath, const QStringList& executabl
 	for (int depth = 0; depth <= ExecutableSearchDepth && !folders.isEmpty(); ++depth) {
 		QStringList children;
 		for (const QString& folder : folders) {
-			const QDir directory(folder);
-			const QFileInfoList matches = directory.entryInfoList(executableNames, QDir::Files);
+			const QFileInfoList matches = listedEntries(folder, QDir::Files, listings, executableNames);
 			if (!matches.isEmpty()) {
 				return matches.front().absoluteFilePath();
 			}
 			if (depth < ExecutableSearchDepth) {
-				for (const QFileInfo& child : directory.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks)) {
+				for (const QFileInfo& child : listedEntries(folder, QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks, listings)) {
 					children.push_back(child.absoluteFilePath());
 				}
 			}
@@ -327,7 +402,7 @@ int folderNameMatchStrength(const QString& folderName, const GameDetectionHint& 
 
 // The child folder `name` of `rootPath`, matched without regard to case as
 // findInstallationFile matches files; empty when there is none.
-QString existingChildDirectory(const QString& rootPath, const QString& name)
+QString existingChildDirectory(const QString& rootPath, const QString& name, DirectoryListings* listings = nullptr)
 {
 	if (rootPath.isEmpty() || name.isEmpty()) {
 		return {};
@@ -337,7 +412,7 @@ QString existingChildDirectory(const QString& rootPath, const QString& name)
 	if (direct.isDir()) {
 		return direct.absoluteFilePath();
 	}
-	for (const QFileInfo& child : root.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::Hidden)) {
+	for (const QFileInfo& child : listedEntries(rootPath, QDir::Dirs | QDir::NoDotAndDotDot | QDir::Hidden, listings)) {
 		if (child.fileName().compare(name, Qt::CaseInsensitive) == 0) {
 			return child.absoluteFilePath();
 		}
@@ -345,7 +420,7 @@ QString existingChildDirectory(const QString& rootPath, const QString& name)
 	return {};
 }
 
-QVector<GameInstallationDetectionCandidate> candidatesForDirectory(const QString& rootPath, const QString& sourceId, const QString& sourceName)
+QVector<GameInstallationDetectionCandidate> candidatesForDirectory(const QString& rootPath, const QString& sourceId, const QString& sourceName, DirectoryListings* listings)
 {
 	QVector<GameInstallationDetectionCandidate> candidates;
 	const QFileInfo rootInfo(rootPath);
@@ -378,21 +453,21 @@ QVector<GameInstallationDetectionCandidate> candidatesForDirectory(const QString
 			const QString baseFolder = match.definition.baseGameDirectory;
 			// The Dark Mod runs from inside its game folder, "darkmod", whose
 			// parent is the engine's base path.
-			if (rootInfo.fileName().compare(baseFolder, Qt::CaseInsensitive) == 0 && !existingChildDirectory(rootInfo.absolutePath(), baseFolder).isEmpty()
-				&& existingChildDirectory(match.rootPath, baseFolder).isEmpty()) {
+			if (rootInfo.fileName().compare(baseFolder, Qt::CaseInsensitive) == 0 && !existingChildDirectory(rootInfo.absolutePath(), baseFolder, listings).isEmpty()
+				&& existingChildDirectory(match.rootPath, baseFolder, listings).isEmpty()) {
 				match.rootPath = QDir::cleanPath(rootInfo.absolutePath());
 			}
-			if (existingChildDirectory(match.rootPath, baseFolder).isEmpty()) {
+			if (existingChildDirectory(match.rootPath, baseFolder, listings).isEmpty()) {
 				continue;
 			}
-			match.packages = existingChildPaths(match.rootPath, match.definition.expectedBasePackages);
-			match.executablePath = findExecutablePath(match.rootPath, hint.executableNames);
+			match.packages = existingChildPaths(match.rootPath, match.definition.expectedBasePackages, listings);
+			match.executablePath = findExecutablePath(match.rootPath, hint.executableNames, listings);
 			match.executableSearched = true;
 			if (match.nameStrength == 0 && match.packages.isEmpty() && match.executablePath.isEmpty()) {
 				continue;
 			}
 		} else {
-			match.packages = existingChildPaths(match.rootPath, match.definition.expectedBasePackages);
+			match.packages = existingChildPaths(match.rootPath, match.definition.expectedBasePackages, listings);
 			if (match.nameStrength == 0 && match.packages.isEmpty()) {
 				continue;
 			}
@@ -439,7 +514,7 @@ QVector<GameInstallationDetectionCandidate> candidatesForDirectory(const QString
 		profile.gameKey = definition.gameKey;
 		profile.engineFamily = definition.engineFamily;
 		profile.displayName = QStringLiteral("%1 (%2)").arg(defaultGameInstallationDisplayName(profile.rootPath, profile.gameKey), sourceName);
-		profile.executablePath = match.executableSearched ? match.executablePath : findExecutablePath(profile.rootPath, hint.executableNames);
+		profile.executablePath = match.executableSearched ? match.executablePath : findExecutablePath(profile.rootPath, hint.executableNames, listings);
 		profile.basePackagePaths = packages;
 		profile.readOnly = true;
 		profile.manual = false;
@@ -795,34 +870,7 @@ QString normalizedInstallationPath(const QString& path, const QString& rootPath)
 
 QString findInstallationFile(const QString& rootPath, const QString& relativePath)
 {
-	QString current = QDir::cleanPath(rootPath);
-	const QStringList parts = QDir::cleanPath(relativePath).split(QLatin1Char('/'), Qt::SkipEmptyParts);
-	if (current.isEmpty() || parts.isEmpty()) {
-		return {};
-	}
-	for (qsizetype i = 0; i < parts.size(); ++i) {
-		const QString& part = parts[i];
-		const bool last = i == parts.size() - 1;
-		const QString direct = QDir(current).filePath(part);
-		const QFileInfo directInfo(direct);
-		if (directInfo.exists() && (last ? directInfo.isFile() : directInfo.isDir())) {
-			current = direct;
-			continue;
-		}
-		const QDir::Filters filters = (last ? QDir::Files : QDir::Dirs) | QDir::NoDotAndDotDot | QDir::Hidden;
-		QString found;
-		for (const QFileInfo& child : QDir(current).entryInfoList(filters)) {
-			if (child.fileName().compare(part, Qt::CaseInsensitive) == 0) {
-				found = child.absoluteFilePath();
-				break;
-			}
-		}
-		if (found.isEmpty()) {
-			return {};
-		}
-		current = found;
-	}
-	return QFileInfo(current).absoluteFilePath();
+	return findInstallationFileIn(rootPath, relativePath, nullptr);
 }
 
 QString defaultGameInstallationDisplayName(const QString& rootPath, const QString& gameKey, const QString& preferredName)
@@ -1009,7 +1057,9 @@ QStringList defaultGogLibraryRoots()
 	return uniqueNormalizedPaths(roots);
 }
 
-QVector<GameInstallationDetectionCandidate> detectSteamGameInstallations(const QStringList& additionalRoots)
+namespace {
+
+QVector<GameInstallationDetectionCandidate> detectSteam(const QStringList& additionalRoots, DirectoryListings* listings, const GameDetectionCancelled& isCancelled)
 {
 	QStringList roots = defaultSteamLibraryRoots();
 	for (const QString& root : additionalRoots) {
@@ -1019,27 +1069,50 @@ QVector<GameInstallationDetectionCandidate> detectSteamGameInstallations(const Q
 
 	QVector<GameInstallationDetectionCandidate> candidates;
 	for (const QString& directory : oneLevelCandidateDirectories(roots)) {
-		candidates += candidatesForDirectory(directory, QStringLiteral("steam"), QCoreApplication::translate("SlopStudioGameInstallation", "Steam"));
+		if (isCancelled && isCancelled()) {
+			break;
+		}
+		candidates += candidatesForDirectory(directory, QStringLiteral("steam"), QCoreApplication::translate("SlopStudioGameInstallation", "Steam"), listings);
 	}
 	return deduplicateCandidates(candidates);
 }
 
-QVector<GameInstallationDetectionCandidate> detectGogGameInstallations(const QStringList& additionalRoots)
+QVector<GameInstallationDetectionCandidate> detectGog(const QStringList& additionalRoots, DirectoryListings* listings, const GameDetectionCancelled& isCancelled)
 {
 	QStringList roots = defaultGogLibraryRoots();
 	roots += additionalRoots;
 
 	QVector<GameInstallationDetectionCandidate> candidates;
 	for (const QString& directory : oneLevelCandidateDirectories(roots)) {
-		candidates += candidatesForDirectory(directory, QStringLiteral("gog"), QCoreApplication::translate("SlopStudioGameInstallation", "GOG"));
+		if (isCancelled && isCancelled()) {
+			break;
+		}
+		candidates += candidatesForDirectory(directory, QStringLiteral("gog"), QCoreApplication::translate("SlopStudioGameInstallation", "GOG"), listings);
 	}
 	return deduplicateCandidates(candidates);
 }
 
-QVector<GameInstallationDetectionCandidate> detectGameInstallations(const QStringList& additionalSteamRoots, const QStringList& additionalGogRoots)
+} // namespace
+
+QVector<GameInstallationDetectionCandidate> detectSteamGameInstallations(const QStringList& additionalRoots, const GameDetectionCancelled& isCancelled)
 {
-	QVector<GameInstallationDetectionCandidate> candidates = detectSteamGameInstallations(additionalSteamRoots);
-	candidates += detectGogGameInstallations(additionalGogRoots);
+	DirectoryListings listings;
+	return detectSteam(additionalRoots, &listings, isCancelled);
+}
+
+QVector<GameInstallationDetectionCandidate> detectGogGameInstallations(const QStringList& additionalRoots, const GameDetectionCancelled& isCancelled)
+{
+	DirectoryListings listings;
+	return detectGog(additionalRoots, &listings, isCancelled);
+}
+
+QVector<GameInstallationDetectionCandidate> detectGameInstallations(const QStringList& additionalSteamRoots, const QStringList& additionalGogRoots, const GameDetectionCancelled& isCancelled)
+{
+	// One set of listings for both: a folder that is in a Steam library and
+	// a GOG root is read once.
+	DirectoryListings listings;
+	QVector<GameInstallationDetectionCandidate> candidates = detectSteam(additionalSteamRoots, &listings, isCancelled);
+	candidates += detectGog(additionalGogRoots, &listings, isCancelled);
 	return deduplicateCandidates(candidates);
 }
 

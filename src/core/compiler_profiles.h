@@ -153,6 +153,10 @@ struct CompilerCommandRequest {
 	GameInstallationProfile gameInstallation;
 	QString gameModDirectory;
 	QString gameStagingRootPath;
+	// For a preview plan drawn while the user types: leave out the map
+	// preflight (a full read and parse of the .map), so the plan costs no file
+	// reads beyond discovery. A run always inspects the map.
+	bool skipPreflight = false;
 };
 
 struct CompilerFileCopy {

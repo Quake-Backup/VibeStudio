@@ -1241,8 +1241,11 @@ namespace {
 // The normal, gloss and (when something glows) glow maps of a composite, PNG
 // encoded and named after `basePath`. Deriving and encoding three maps takes
 // seconds at the largest canvas, so the editor runs this on its job worker;
-// `progress` is asked between the six steps and during each encode, and an
-// empty result follows a cancellation as it does a canvas nothing derives from.
+// `progress` is asked between the six steps and during each derivation and
+// encode, and an empty result follows a cancellation as it does a canvas
+// nothing derives from. A cancelled derivation returns a null map; the next
+// proceed() then stops the chain, which tells it apart from a glow map that is
+// null because nothing glows.
 QVector<TextureExportCompanion> deriveCompanionMaps(const QImage& composite, const QString& basePath, bool ioquake3, const TextureProgress& progress = {})
 {
 	const QFileInfo info(basePath);
@@ -1259,9 +1262,11 @@ QVector<TextureExportCompanion> deriveCompanionMaps(const QImage& composite, con
 		if (!png.isEmpty()) { maps.push_back({stem + suffix + QStringLiteral(".png"), png}); }
 		return true;
 	};
-	const bool complete = proceed() && add(ioquake3 ? QStringLiteral("_n") : QStringLiteral("_norm"), deriveTextureNormalMap(image, 2.5, true)) &&
-		proceed() && add(ioquake3 ? QStringLiteral("_s") : QStringLiteral("_gloss"), deriveTextureGlossMap(image)) &&
-		proceed() && add(QStringLiteral("_glow"), deriveTextureGlowMap(image, 0.85));
+	// Asks without moving the progress bar off the current step.
+	const std::function<bool()> cancelled = [&]() { return progress && !progress(step, 6); };
+	const bool complete = proceed() && add(ioquake3 ? QStringLiteral("_n") : QStringLiteral("_norm"), deriveTextureNormalMap(image, 2.5, true, cancelled)) &&
+		proceed() && add(ioquake3 ? QStringLiteral("_s") : QStringLiteral("_gloss"), deriveTextureGlossMap(image, cancelled)) &&
+		proceed() && add(QStringLiteral("_glow"), deriveTextureGlowMap(image, 0.85, QImage(), -1, cancelled));
 	return complete ? maps : QVector<TextureExportCompanion>{};
 }
 }
@@ -1314,7 +1319,8 @@ void TextureEditorDialog::saveCompanionMapsToPath(const QString& basePngPath, bo
 		if (maps->isEmpty()) { *error = QCoreApplication::translate("SlopStudioTextureEditor", "No companion maps could be derived."); return false; }
 		for (const auto& map : *maps) {
 			TextureOutputTarget target;
-			if (!inspectTextureOutputTarget(map.path, overwrite, &target, error, [&] { return !progress(0, 1); })) { return false; }
+			// A zero total asks about cancellation without resetting the progress bar.
+			if (!inspectTextureOutputTarget(map.path, overwrite, &target, error, [&] { return !progress(0, 0); })) { return false; }
 			targets->push_back(target);
 		}
 		return true;

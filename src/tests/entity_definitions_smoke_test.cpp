@@ -1,3 +1,4 @@
+#include "core/entity_builtin_catalogue.h"
 #include "core/entity_definitions.h"
 #include "core/level_map.h"
 #include "core/operation_state.h"
@@ -583,6 +584,57 @@ bool runEmptyCatalogueSmoke()
 
 } // namespace
 
+// Two includes of one shared file are not a cycle; a QuakeC folder warns once, not per source; a
+// lookup finds a class in a sorted and in a hand-built catalogue; the built-in catalogue is kept.
+bool runIncludeDiamondAndQuakeCSmoke(const QString& directory)
+{
+	bool ok = true;
+	const QDir root(directory);
+	const bool written = writeTextFile(root.absoluteFilePath(QStringLiteral("diamond/top.fgd")), QStringLiteral("@include \"left.fgd\"\n@include \"right.fgd\"\n"))
+		&& writeTextFile(root.absoluteFilePath(QStringLiteral("diamond/left.fgd")), QStringLiteral("@include \"shared.fgd\"\n@PointClass = left_probe : \"Left.\" []\n"))
+		&& writeTextFile(root.absoluteFilePath(QStringLiteral("diamond/right.fgd")), QStringLiteral("@include \"shared.fgd\"\n@PointClass = right_probe : \"Right.\" []\n"))
+		&& writeTextFile(root.absoluteFilePath(QStringLiteral("diamond/shared.fgd")), QStringLiteral("@PointClass = shared_probe : \"Shared.\" []\n"))
+		&& writeTextFile(root.absoluteFilePath(QStringLiteral("qc/defs.qc")), QStringLiteral("float time;\n"))
+		&& writeTextFile(root.absoluteFilePath(QStringLiteral("qc/world.qc")), QStringLiteral("void() main = {};\n"))
+		&& writeTextFile(root.absoluteFilePath(QStringLiteral("qc/misc.qc")), QStringLiteral("void() misc = {};\n"))
+		&& writeTextFile(root.absoluteFilePath(QStringLiteral("qcdefs/defs.qc")), QStringLiteral("float time;\n"))
+		&& writeTextFile(root.absoluteFilePath(QStringLiteral("qcdefs/items.qc")),
+			QStringLiteral("/*QUAKED item_probe (0 .5 .8) (-16 -16 0) (16 16 32)\nA probe.\n*/\nvoid() item_probe = {};\n"));
+	if (!expect(written, "Unable to write the diamond and QuakeC fixtures.")) {
+		return false;
+	}
+	const EntityDefinitionCatalogue diamond = loadEntityDefinitions(QStringList {root.absoluteFilePath(QStringLiteral("diamond/top.fgd"))});
+	ok &= expect(diamond.classes.size() == 3 && diamond.classForName(QStringLiteral("shared_probe")), "A file included twice is read once.");
+	ok &= expect(!hasWarningContaining(diamond.warnings, "cycle"), "Two includes of one shared file are not reported as a cycle.");
+
+	const EntityDefinitionCatalogue quakeC = loadEntityDefinitions(QStringList {root.absoluteFilePath(QStringLiteral("qc"))});
+	int quakeCWarnings = 0;
+	for (const QString& warning : quakeC.warnings) {
+		quakeCWarnings += warning.contains(QStringLiteral("QUAKED")) ? 1 : 0;
+	}
+	ok &= expect(quakeCWarnings == 1 && hasWarningContaining(quakeC.warnings, "3 QuakeC"), "A QuakeC folder without /*QUAKED blocks warns once.");
+	const EntityDefinitionCatalogue mixed = loadEntityDefinitions(QStringList {root.absoluteFilePath(QStringLiteral("qcdefs"))});
+	ok &= expect(mixed.classForName(QStringLiteral("ITEM_PROBE")) && !hasWarningContaining(mixed.warnings, "QUAKED"),
+		"QuakeC sources without blocks beside one that has them do not warn.");
+
+	EntityDefinitionCatalogue handBuilt;
+	for (const char* name : {"zeta", "alpha", "Mid"}) {
+		EntityClassDefinition definition;
+		definition.className = QString::fromLatin1(name);
+		handBuilt.classes.push_back(definition);
+	}
+	EntityClassDefinition found;
+	ok &= expect(handBuilt.classForName(QStringLiteral("ALPHA"), &found) && found.className == QStringLiteral("alpha") && handBuilt.classForName(QStringLiteral("zeta"))
+			&& handBuilt.classForName(QStringLiteral("mid")) && !handBuilt.classForName(QStringLiteral("omega")),
+		"A lookup finds classes in a catalogue in any order.");
+
+	const EntityDefinitionCatalogue first = builtinEntityDefinitions(BuiltinEntityGame::Quake);
+	const EntityDefinitionCatalogue again = builtinEntityDefinitions(BuiltinEntityGame::Quake);
+	ok &= expect(!first.classes.isEmpty() && first.classNames() == again.classNames() && builtinEntityDefinitions(BuiltinEntityGame::Quake2).classNames() != first.classNames(),
+		"Each game's built-in catalogue is kept and returned whole.");
+	return ok;
+}
+
 int main()
 {
 	QTemporaryDir temporaryDir;
@@ -612,6 +664,7 @@ int main()
 	ok &= runDirectorySmoke(catalogueDir);
 	ok &= runEntSmoke();
 	ok &= runSearchPathSmoke();
+	ok &= runIncludeDiamondAndQuakeCSmoke(temporaryDir.path());
 
 	const EntityDefinitionCatalogue catalogue = loadEntityDefinitions(QStringList{catalogueDir});
 	ok &= runQuakeValidationSmoke(catalogue);

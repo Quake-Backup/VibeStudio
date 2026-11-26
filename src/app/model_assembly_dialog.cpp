@@ -465,16 +465,11 @@ ModelAssemblyDialog::ModelAssemblyDialog(QWidget *parent) : QDialog(parent)
 	connect(m_timer, &QTimer::timeout, this, [this] {
 		// Let a displayed pose finish rendering before replacing its mesh.
 		// The elapsed clock skips obsolete samples on slower machines.
-		if (m_working || m_preview->isRendering())
+		if (m_working || m_playbackPending || m_preview->isRendering())
 		{
 			return;
 		}
-		QString error;
-		const double time = std::min(1000000.0, m_playStart + m_clock.elapsed() / 1000.0);
-		if (!setTime(time, &error) || time == 1000000)
-		{
-			play(false);
-		}
+		samplePlayback(std::min(1000000.0, m_playStart + m_clock.elapsed() / 1000.0));
 	});
 	connect(m_time, &QDoubleSpinBox::valueChanged, this, [this](double time) {
 		if (m_refreshing)
@@ -536,6 +531,15 @@ ModelAssemblyDialog::ModelAssemblyDialog(QWidget *parent) : QDialog(parent)
 ModelAssemblyDialog::~ModelAssemblyDialog()
 {
 	m_recoveryTimer->stop();
+	// A playback sample reports to this dialog: let it end first.
+	if (m_playbackCancel)
+	{
+		*m_playbackCancel = true;
+	}
+	if (m_playbackThread)
+	{
+		m_playbackThread->wait();
+	}
 	if (!m_approvedClose)
 	{
 		checkpointRecovery();
@@ -802,6 +806,55 @@ bool ModelAssemblyDialog::setTime(double seconds, QString *error)
 	refresh(false);
 	applyMaterialImages();
 	return true;
+}
+void ModelAssemblyDialog::samplePlayback(double seconds)
+{
+	const auto assembly = m_document.assembly();
+	const auto resolved = m_resolved;
+	const quint64 generation = m_playbackGeneration;
+	auto cancel = std::make_shared<std::atomic_bool>(false);
+	m_playbackCancel = cancel;
+	m_playbackPending = true;
+	// The destructor waits for this thread, so `this` outlives it.
+	auto *thread = QThread::create([this, assembly, resolved, seconds, generation, cancel] {
+		ModelAssemblyPose pose;
+		QString failure;
+		ModelWorkControl control;
+		control.cancelled = [cancel] { return cancel->load(); };
+		const bool ok = sampleModelAssembly(assembly, resolved, seconds, &pose, &failure, control);
+		QMetaObject::invokeMethod(
+			this,
+			[this, generation, seconds, ok, pose = std::move(pose), failure]() mutable {
+				finishPlaybackSample(generation, seconds, ok, std::move(pose), failure);
+			},
+			Qt::QueuedConnection);
+	});
+	m_playbackThread = thread;
+	connect(thread, &QThread::finished, thread, &QObject::deleteLater);
+	thread->start();
+}
+void ModelAssemblyDialog::finishPlaybackSample(quint64 generation, double seconds, bool ok, ModelAssemblyPose pose, const QString &failure)
+{
+	m_playbackPending = false;
+	// Stopped, restarted or edited since the sample began: it is stale.
+	if (generation != m_playbackGeneration || !m_timer->isActive() || m_working)
+	{
+		return;
+	}
+	if (!ok)
+	{
+		play(false);
+		report(failure, LiveStatus::Problem);
+		return;
+	}
+	m_seconds = seconds;
+	m_pose = std::move(pose);
+	refresh(false);
+	applyMaterialImages();
+	if (seconds >= 1000000.0)
+	{
+		play(false);
+	}
 }
 bool ModelAssemblyDialog::exportPose(const QString &path, bool overwrite, QString *error)
 {
@@ -1310,6 +1363,12 @@ void ModelAssemblyDialog::setAccessibility(bool highContrast, bool reducedMotion
 void ModelAssemblyDialog::play(bool playing)
 {
 	const bool enabled = playing && previewReady() && !m_reducedMotion;
+	// A sample still running belongs to the playback before this call.
+	++m_playbackGeneration;
+	if (m_playbackCancel)
+	{
+		*m_playbackCancel = true;
+	}
 	const QSignalBlocker block(m_play);
 	m_play->setChecked(enabled);
 	m_play->setText(enabled ? QCoreApplication::translate("ModelAssemblyDialog", "Pause")

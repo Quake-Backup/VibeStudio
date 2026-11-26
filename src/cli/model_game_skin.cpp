@@ -11,6 +11,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
+#include <QSaveFile>
 #include <QSet>
 
 namespace slopstudio::cli
@@ -150,6 +151,9 @@ ModelGameSkinCliResult runModelGameSkin(const QStringList &arguments)
 	}
 	// Outputs are new files unless --overwrite; never the model or package.
 	const QStringList outputs{values.value("--output"), values.value("--glow-output")};
+	// The base and glow layers are two images: one file cannot hold both.
+	if (!outputs[1].isEmpty() && QFileInfo(outputs[0]).absoluteFilePath().compare(QFileInfo(outputs[1]).absoluteFilePath(), Qt::CaseInsensitive) == 0)
+		return fail(2, Text::tr("Write the glow layer to another file than --output."));
 	for (const QString &output : outputs)
 	{
 		if (output.isEmpty())
@@ -168,7 +172,13 @@ ModelGameSkinCliResult runModelGameSkin(const QStringList &arguments)
 		fallback = embedded->image;
 	if (!composeModelGameSkin(mesh, surface, haveShader ? &definition : nullptr, haveShader ? &images : nullptr, fallback, options, &skin, &error))
 		return fail(4, error.isEmpty() ? Text::tr("Surface %1 has nothing the Game preview can draw; give --package for its shader.").arg(surface) : error);
-	if (!skin.base.convertToFormat(QImage::Format_ARGB32).save(values.value("--output"), "PNG"))
+	// Each layer replaces its file whole or not at all, as model bake writes.
+	const auto writePng = [](const QImage &image, const QString &path)
+	{
+		QSaveFile file(path);
+		return file.open(QIODevice::WriteOnly) && image.convertToFormat(QImage::Format_ARGB32).save(&file, "PNG") && file.commit();
+	};
+	if (!writePng(skin.base, values.value("--output")))
 		return fail(1, Text::tr("The preview could not be written to %1.").arg(QDir::toNativeSeparators(values.value("--output"))));
 	if (!values.value("--glow-output").isEmpty())
 	{
@@ -178,7 +188,7 @@ ModelGameSkinCliResult runModelGameSkin(const QStringList &arguments)
 			glow = QImage(skin.base.size(), QImage::Format_ARGB32);
 			glow.fill(qRgba(0, 0, 0, 255));
 		}
-		if (!glow.convertToFormat(QImage::Format_ARGB32).save(values.value("--glow-output"), "PNG"))
+		if (!writePng(glow, values.value("--glow-output")))
 			return fail(1, Text::tr("The glow layer could not be written to %1.").arg(QDir::toNativeSeparators(values.value("--glow-output"))));
 	}
 	ModelGameSkinCliResult result;

@@ -578,13 +578,27 @@ AudioSessionDialog::AudioSessionDialog(QWidget *parent, AudioStreamDeviceFactory
 	m_transport->setAccessibleName(tr("Session transport state"));
 	layout->addWidget(m_transport);
 	connect(m_playback, &AudioSessionPlayback::changed, this, [this] {
-		refreshTransport();
 		const auto &snapshot = m_playback->snapshot();
 		using State = AudioSessionPlaybackSnapshot::State;
+		// Playback reports its position some twenty times a second. While it keeps
+		// playing only the meters and the cursor follow every report; the transport
+		// readout follows about four times a second and leaves its spoken
+		// description, the buttons and the musical position's description to the
+		// next change of state.
+		const bool steady = snapshot.state == State::Playing && m_transportState == State::Playing;
+		if (!steady) {
+			refreshTransport();
+		} else {
+			if (m_meters)
+				m_meters->setPlayback(snapshot);
+			if (!m_transportClock.isValid() || m_transportClock.elapsed() >= 250) {
+				m_transportClock.start();
+				m_transport->setText(transportText(snapshot));
+			}
+		}
 		if (snapshot.state == State::Playing || snapshot.state == State::Paused || snapshot.state == State::Ended) {
-			// Playback reports its position some twenty times a second. While it
-			// plays the timeline repaints only the cursor's strip and leaves its
-			// spoken description alone; a pause or the end describes the cursor.
+			// While it plays the timeline repaints only the cursor's strip and leaves
+			// its spoken description alone; a pause or the end describes the cursor.
 			if (snapshot.state == State::Playing) {
 				m_timeline->trackCursor(snapshot.position);
 			} else {
@@ -592,7 +606,7 @@ AudioSessionDialog::AudioSessionDialog(QWidget *parent, AudioStreamDeviceFactory
 			}
 			const QSignalBlocker guard(m_cursor);
 			m_cursor->setValue(double(snapshot.position));
-			refreshMusicalPosition();
+			refreshMusicalPosition(steady);
 		} else {
 			m_timeline->settleCursor();
 		}
@@ -881,11 +895,16 @@ void AudioSessionDialog::refreshSnap()
 		                           : choice == -4 ? AudioMusicalGrid::HalfBeat
 		                                          : AudioMusicalGrid::BeatTriplet);
 }
-void AudioSessionDialog::refreshMusicalPosition()
+void AudioSessionDialog::refreshMusicalPosition(bool playing)
 {
 	const auto frame = qint64(m_cursor->value());
-	if (!m_musicalPosition->hasFocus() || !m_musicalPosition->isModified()) {
-		m_musicalPosition->setText(audioMusicalPositionText(m_musicalTime.positionAtFrame(frame)));
+	const bool editing = m_musicalPosition->hasFocus() && m_musicalPosition->isModified();
+	const auto text = audioMusicalPositionText(m_musicalTime.positionAtFrame(frame));
+	// Within one tick of the position the tempo and meter cannot change either.
+	if (playing && (editing || text == m_musicalPosition->text()))
+		return;
+	if (!editing) {
+		m_musicalPosition->setText(text);
 		m_musicalPosition->setModified(false);
 	}
 	const auto meter = m_musicalTime.meterAtFrame(frame);
@@ -894,8 +913,11 @@ void AudioSessionDialog::refreshMusicalPosition()
 	        .arg(m_musicalTime.tempoAtFrame(frame))
 	        .arg(meter.beatsPerBar)
 	        .arg(meter.beatUnit);
-	m_musicalPosition->setToolTip(description);
-	m_musicalPosition->setAccessibleDescription(description);
+	// Announced only when the tempo or meter at the cursor changes.
+	if (m_musicalPosition->accessibleDescription() != description) {
+		m_musicalPosition->setToolTip(description);
+		m_musicalPosition->setAccessibleDescription(description);
+	}
 }
 void AudioSessionDialog::goToMusicalPosition()
 {
@@ -918,14 +940,10 @@ void AudioSessionDialog::goToMusicalPosition()
 		m_timeline->setVisibleRange(first, first + span);
 	}
 }
-void AudioSessionDialog::refreshTransport()
+QString AudioSessionDialog::transportText(const AudioSessionPlaybackSnapshot &snapshot) const
 {
 	using State = AudioSessionPlaybackSnapshot::State;
-	const auto &snapshot = m_playback->snapshot();
-	if (m_meters)
-		m_meters->setPlayback(snapshot);
 	const auto state = snapshot.state;
-	m_play->setText(state == State::Playing ? tr("Pause") : state == State::Paused ? tr("Resume") : tr("Play Range"));
 	QString text = state == State::Error       ? tr("Playback failed: %1").arg(snapshot.error)
 	               : state == State::Preparing ? tr("Preparing session playback…")
 	               : state == State::Playing   ? tr("Playing session")
@@ -945,6 +963,19 @@ void AudioSessionDialog::refreshTransport()
 		            .arg(db(snapshot.peak[0]), db(snapshot.peak[1]))
 		            .arg(snapshot.samplesAboveFullScale);
 	}
+	return text;
+}
+void AudioSessionDialog::refreshTransport()
+{
+	using State = AudioSessionPlaybackSnapshot::State;
+	const auto &snapshot = m_playback->snapshot();
+	if (m_meters)
+		m_meters->setPlayback(snapshot);
+	const auto state = snapshot.state;
+	m_transportState = state;
+	m_transportClock.start();
+	m_play->setText(state == State::Playing ? tr("Pause") : state == State::Paused ? tr("Resume") : tr("Play Range"));
+	const QString text = transportText(snapshot);
 	m_transport->setText(text);
 	m_transport->setAccessibleDescription(text);
 	m_transport->setToolTip(tr("Position estimates device-processed frames. Peaks are measured before audition volume; "
@@ -1672,13 +1703,18 @@ bool AudioSessionDialog::openRecording(const QString &directory, AudioDuplexDevi
 	dialog->setWindowModality(Qt::ApplicationModal);
 	connect(dialog, &QDialog::finished, this, [this, dialog, revision](int result) {
 		m_recording = nullptr;
+		refresh();
+		restoreDialogFocus();
+		// Adopting the takes is session work, which keeps that focus across it.
 		if (result == QDialog::Accepted)
 			adoptRecording(dialog->imported(), revision);
-		refresh();
 		scheduleRecovery();
 	});
 	if (!directory.isEmpty())
 		dialog->inspectRecording(directory);
+	// The open review disables the timeline and track list, which moves the focus
+	// on; it goes back when the review closes.
+	m_dialogFocus = focusWidget();
 	dialog->show();
 	refresh();
 	return true;
@@ -1731,16 +1767,32 @@ bool AudioSessionDialog::openTake(const QString &path)
 	const auto track = m_track;
 	connect(dialog, &QDialog::finished, this, [this, dialog, track](int result) {
 		m_take = nullptr;
+		refresh();
+		restoreDialogFocus();
+		// Importing the take is session work, which keeps that focus across it.
 		if (result == QDialog::Accepted)
 			importSource(dialog->importedAudio(), track, dialog->importPosition());
-		refresh();
 		scheduleRecovery();
 	});
 	if (!path.isEmpty())
 		dialog->inspectTake(path);
+	// The open take disables the timeline and track list, which moves the focus
+	// on; it goes back when the take closes.
+	m_dialogFocus = focusWidget();
 	dialog->open();
 	refresh();
 	return true;
+}
+void AudioSessionDialog::restoreDialogFocus()
+{
+	// The take and recording dialogs are modal, so nothing here can have taken
+	// the focus meanwhile: it goes back to where it was. (WorkFocus cannot tell
+	// that apart: while another window is active, disabling the focused control
+	// clears this window's focus and Qt picks a new one later.)
+	const QPointer<QWidget> focus = m_dialogFocus;
+	m_dialogFocus = nullptr;
+	if (focus && focus->isEnabled() && focus->isVisibleTo(this) && focus != focusWidget())
+		focus->setFocus(Qt::OtherFocusReason);
 }
 bool AudioSessionDialog::importSource(const AudioProject &source, const QString &track, qint64 position, bool resample)
 {

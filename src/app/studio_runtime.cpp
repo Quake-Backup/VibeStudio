@@ -47,6 +47,9 @@
 #include <signal.h>
 #include <sys/types.h>
 #include <unistd.h>
+#if defined(Q_OS_MACOS)
+#include <sys/sysctl.h>
+#endif
 #if __has_include(<execinfo.h>)
 #include <execinfo.h>
 #define SLOPSTUDIO_HAVE_EXECINFO 1
@@ -61,6 +64,7 @@
 #include <cstring>
 #include <ctime>
 #include <exception>
+#include <memory>
 #include <utility>
 
 namespace slopstudio {
@@ -152,6 +156,11 @@ UntranslatedMessageLog*& untranslatedMessageLog()
 struct SessionLogState {
 	QMutex mutex;
 	QString path;
+	// Opened on the first line and kept open: opening and closing the file
+	// for every message (and having it scanned on each close) cost more than
+	// the write.
+	std::unique_ptr<QFile> file;
+	bool fileFailed = false;
 	QStringList recent;
 	QtMessageHandler previousHandler = nullptr;
 	bool installed = false;
@@ -213,6 +222,24 @@ void appendCrashLogLine(const QString& line)
 	g_crashLogRing.written.store(index + 1, std::memory_order_release);
 }
 
+} // namespace
+
+// One log is written per day: the newest kKeptSessionLogs stay, so the folder
+// does not grow for as long as the studio is used. The names sort by date.
+void pruneSessionLogs(const QString& directory, const QString& currentPath)
+{
+	QFileInfoList logs = QDir(directory).entryInfoList({QStringLiteral("slopstudio-*.log")}, QDir::Files, QDir::Name | QDir::Reversed);
+	logs.removeIf([&currentPath](const QFileInfo& log) {
+		return QFileInfo(currentPath) == log;
+	});
+	// The current day's log counts as one of those kept.
+	for (qsizetype index = kKeptSessionLogs - 1; index < logs.size(); ++index) {
+		QFile::remove(logs.at(index).absoluteFilePath());
+	}
+}
+
+namespace {
+
 void sessionMessageHandler(QtMsgType type, const QMessageLogContext& context, const QString& message)
 {
 	SessionLogState& state = sessionLogState();
@@ -227,12 +254,21 @@ void sessionMessageHandler(QtMsgType type, const QMessageLogContext& context, co
 		while (state.recent.size() > state.maxRecent) {
 			state.recent.removeFirst();
 		}
-		if (!state.path.isEmpty() && type != QtDebugMsg) {
-			QFile file(state.path);
-			if (file.open(QIODevice::WriteOnly | QIODevice::Append)) {
-				QTextStream stream(&file);
-				stream.setEncoding(QStringConverter::Utf8);
-				stream << line << '\n';
+		if (!state.path.isEmpty() && type != QtDebugMsg && !state.fileFailed) {
+			if (!state.file) {
+				state.file = std::make_unique<QFile>(state.path);
+				if (!state.file->open(QIODevice::WriteOnly | QIODevice::Append)) {
+					state.file.reset();
+					state.fileFailed = true;
+				}
+			}
+			if (state.file) {
+				// Another studio started the same day writes to the same file:
+				// each line goes at its end as it is now, and is flushed at once
+				// so a crash loses nothing.
+				state.file->seek(state.file->size());
+				state.file->write((line + QLatin1Char('\n')).toUtf8());
+				state.file->flush();
 			}
 		}
 	}
@@ -648,6 +684,7 @@ QString installSessionLogging()
 			if (directory.mkpath(QStringLiteral("logs"))) {
 				const QString stamp = QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyyMMdd"));
 				state.path = directory.filePath(QStringLiteral("logs/slopstudio-%1.log").arg(stamp));
+				pruneSessionLogs(directory.filePath(QStringLiteral("logs")), state.path);
 			}
 		}
 		state.installed = true;
@@ -1213,6 +1250,82 @@ void warmUpBacktrace() noexcept
 #endif
 }
 
+// When the process of that id started, in ms since the epoch (UTC); 0 when the
+// platform cannot tell or the process is gone.
+qint64 processStartTimeMs(qint64 processId)
+{
+	if (processId <= 0) {
+		return 0;
+	}
+#if defined(Q_OS_WIN)
+	const HANDLE handle = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(processId));
+	if (!handle) {
+		return 0;
+	}
+	FILETIME created {};
+	FILETIME exited {};
+	FILETIME kernel {};
+	FILETIME user {};
+	const bool known = ::GetProcessTimes(handle, &created, &exited, &kernel, &user) != 0;
+	::CloseHandle(handle);
+	if (!known) {
+		return 0;
+	}
+	// A FILETIME counts 100 ns intervals from 1601-01-01.
+	constexpr quint64 kUnixEpochIn100Ns = 116444736000000000ULL;
+	const quint64 ticks = (static_cast<quint64>(created.dwHighDateTime) << 32) | created.dwLowDateTime;
+	return ticks > kUnixEpochIn100Ns ? static_cast<qint64>((ticks - kUnixEpochIn100Ns) / 10000) : 0;
+#elif defined(Q_OS_LINUX)
+	// Field 22 of /proc/<pid>/stat is the start in clock ticks after boot, and
+	// /proc/stat's btime is the boot in seconds since the epoch.
+	QFile stat(QStringLiteral("/proc/%1/stat").arg(processId));
+	if (!stat.open(QIODevice::ReadOnly)) {
+		return 0;
+	}
+	const QByteArray line = stat.readAll();
+	// The command name may hold spaces and brackets: the fields after it
+	// start past the last ')'.
+	const qsizetype close = line.lastIndexOf(')');
+	if (close < 0) {
+		return 0;
+	}
+	const QList<QByteArray> fields = line.mid(close + 2).split(' ');
+	// The list starts at field 3 (state), so field 22 is index 19.
+	bool parsed = false;
+	const qint64 startTicks = fields.size() > 19 ? fields.at(19).toLongLong(&parsed) : 0;
+	const long ticksPerSecond = ::sysconf(_SC_CLK_TCK);
+	if (!parsed || ticksPerSecond <= 0) {
+		return 0;
+	}
+	QFile system(QStringLiteral("/proc/stat"));
+	if (!system.open(QIODevice::ReadOnly)) {
+		return 0;
+	}
+	for (const QByteArray& entry : system.readAll().split('\n')) {
+		if (entry.startsWith("btime ")) {
+			const qint64 bootSeconds = entry.mid(6).trimmed().toLongLong(&parsed);
+			return parsed ? bootSeconds * 1000 + startTicks * 1000 / ticksPerSecond : 0;
+		}
+	}
+	return 0;
+#elif defined(Q_OS_MACOS)
+	int request[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, static_cast<int>(processId)};
+	struct kinfo_proc info {};
+	size_t size = sizeof(info);
+	if (::sysctl(request, 4, &info, &size, nullptr, 0) != 0 || size == 0) {
+		return 0;
+	}
+	const timeval started = info.kp_proc.p_starttime;
+	return static_cast<qint64>(started.tv_sec) * 1000 + started.tv_usec / 1000;
+#else
+	return 0;
+#endif
+}
+
+// A process id is reused once its process ends: a start time that differs by
+// more than this from the one recorded is another program's.
+constexpr qint64 kProcessStartToleranceMs = 2000;
+
 bool processIsRunning(qint64 processId) noexcept
 {
 	if (processId <= 0) {
@@ -1489,8 +1602,12 @@ CrashReportInfo consumeStaleSessionMarkers(const QString& directory, qint64 curr
 			// Not one of ours, or truncated. Leave it alone.
 			continue;
 		}
-		if (info.processId == currentProcessId || processIsRunning(info.processId)) {
-			// A live instance owns it.
+		// A live instance owns it, unless the process now holding that id
+		// started after the session did: the id was reused.
+		const qint64 startedMs = info.sessionStarted.isValid() ? info.sessionStarted.toMSecsSinceEpoch() : 0;
+		const qint64 ownerStartMs = processIsRunning(info.processId) ? processStartTimeMs(info.processId) : 0;
+		const bool reused = startedMs > 0 && ownerStartMs > 0 && ownerStartMs > startedMs + kProcessStartToleranceMs;
+		if (info.processId == currentProcessId || (processIsRunning(info.processId) && !reused)) {
 			continue;
 		}
 		doomed << marker.absoluteFilePath();
@@ -1658,6 +1775,29 @@ void markSessionEndedCleanly()
 bool studioProcessIsRunning(qint64 processId)
 {
 	return processIsRunning(processId);
+}
+
+qint64 studioProcessStartedMs(qint64 processId)
+{
+	return processStartTimeMs(processId);
+}
+
+qint64 studioCurrentProcessStartedMs()
+{
+	static const qint64 started = processStartTimeMs(QCoreApplication::applicationPid());
+	return started;
+}
+
+bool studioProcessIsRunning(qint64 processId, qint64 startedMs)
+{
+	if (!processIsRunning(processId)) {
+		return false;
+	}
+	if (startedMs <= 0) {
+		return true;
+	}
+	const qint64 actual = processStartTimeMs(processId);
+	return actual <= 0 || std::abs(actual - startedMs) <= kProcessStartToleranceMs;
 }
 
 bool previousSessionCrashed()

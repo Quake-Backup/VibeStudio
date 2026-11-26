@@ -155,6 +155,60 @@ int main(int argc, char **argv)
 	filling.floodFill = true;
 	filling.quakeRenderer = MaterialQuakeRenderer::Software;
 	expect(composeModelQuakeSkin(quakeMesh({background}), 0, filling, &skin, &error) && texel(skin.base, 0, 0) == 5, "the software renderer does not flood fill");
+	{
+		// The fill keeps only its frontier queued; it repaints exactly as the
+		// former queue of every filled texel did, in the same order.
+		const auto reference = [](QByteArray *indices, int width, int height, int black)
+		{
+			auto *pixels = reinterpret_cast<quint8 *>(indices->data());
+			const int fill = pixels[0];
+			if (fill == black || fill == 255)
+				return;
+			QVector<QPair<int, int>> queue{{0, 0}};
+			for (int next = 0; next < queue.size(); ++next)
+			{
+				const int x = queue.at(next).first, y = queue.at(next).second;
+				int colour = black;
+				const auto step = [&](int nx, int ny)
+				{
+					quint8 &value = pixels[qsizetype(ny) * width + nx];
+					if (value == fill)
+					{
+						value = 255;
+						queue.append({nx, ny});
+					}
+					else if (value != 255)
+						colour = value;
+				};
+				if (x > 0)
+					step(x - 1, y);
+				if (x < width - 1)
+					step(x + 1, y);
+				if (y > 0)
+					step(x, y - 1);
+				if (y < height - 1)
+					step(x, y + 1);
+				pixels[qsizetype(y) * width + x] = quint8(colour);
+			}
+		};
+		const int width = 61, height = 47;
+		QByteArray pattern(width * height, char(3));
+		quint32 seed = 12345;
+		for (auto &value : pattern)
+		{
+			seed = seed * 1664525u + 1013904223u;
+			const quint32 roll = seed >> 24;
+			value = char(roll < 40 ? 7 : roll < 48 ? 0 : roll < 52 ? 200 : 3);
+		}
+		pattern[0] = char(3);
+		auto expected = pattern, actual = pattern;
+		reference(&expected, width, height, 0);
+		modelQuakeFloodFill(&actual, width, height, 0);
+		expect(actual == expected && actual != pattern, "flood fill matches the full-queue fill on a mottled skin");
+		QByteArray uniform(512 * 512, char(4));
+		modelQuakeFloodFill(&uniform, 512, 512, 0);
+		expect(uniform == QByteArray(512 * 512, char(0)), "a uniform skin fills with black");
+	}
 
 	// Skin groups follow their cumulative end times.
 	const ModelMesh group = quakeMesh({filled(10), filled(20)}, {0.1f, 0.2f});
@@ -236,6 +290,9 @@ int main(int argc, char **argv)
 			   "model game-skin reports point sampling for the software renderer and writes the unlit layer");
 		QJsonObject refused;
 		expect(run({"--quake-renderer", "voodoo", "--output", temporary.filePath("d.png")}, &refused) == 2, "an unknown renderer is a usage error");
+		QJsonObject same;
+		expect(run({"--output", temporary.filePath("e.png"), "--glow-output", temporary.filePath("E.PNG")}, &same) == 2 && !QFileInfo::exists(temporary.filePath("e.png")),
+			   "the base and glow layers are refused one file");
 	}
 	std::cout << "model_game_preview_smoke_test: " << checks << " checks, " << failures << " failure(s)\n";
 	return failures == 0 ? 0 : 1;

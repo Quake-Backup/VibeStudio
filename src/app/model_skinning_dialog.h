@@ -44,6 +44,9 @@ class ModelSkinningDialog final : public QDialog
 	ModelSkinReport m_report;
 	ModelEdit m_reviewed;
 	bool m_ready = false, m_loading = false, m_choosingSelection = false, m_closeAfter = false;
+	// The table and preview show a reviewed result (or are not filled yet):
+	// changed() puts the source back once, not on every setting step.
+	bool m_showingReview = true;
 	std::function<void()> m_cancel;
 	QFormLayout *m_form = nullptr;
 	QWidget *m_content = nullptr;

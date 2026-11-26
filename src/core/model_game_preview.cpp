@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <deque>
 
 namespace slopstudio {
 
@@ -145,16 +146,20 @@ void modelQuakeFloodFill(QByteArray* indices, int width, int height, int black)
 	if (fill == black || fill == 255) {
 		return;
 	}
-	QVector<QPair<int, int>> queue;
-	queue.append({0, 0});
-	for (int next = 0; next < queue.size(); ++next) {
-		const int x = queue.at(next).first, y = queue.at(next).second;
+	// First in, first out, as GLQuake's ring: the queue holds the frontier
+	// only, never every texel filled (a uniform 4096 x 4096 skin is 16M).
+	std::deque<qsizetype> queue;
+	queue.push_back(0);
+	while (!queue.empty()) {
+		const qsizetype at = queue.front();
+		queue.pop_front();
+		const int x = int(at % width), y = int(at / width);
 		int colour = black;
 		const auto step = [&](int nx, int ny) {
 			quint8& texel = skin[qsizetype(ny) * width + nx];
 			if (texel == fill) {
 				texel = 255;
-				queue.append({nx, ny});
+				queue.push_back(qsizetype(ny) * width + nx);
 			} else if (texel != 255) {
 				colour = texel;
 			}

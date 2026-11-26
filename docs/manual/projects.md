@@ -189,6 +189,11 @@ permission.
 2. Select a candidate and choose **Import Detected**.
    The candidate is saved as a read-only profile.
 
+The scan runs in the background as a **Detect Game Installations** task in **Activity**, and the
+studio stays usable while it reads the library folders. **Detect Installs** is unavailable until the
+scan ends. To stop it, select the task and choose **Cancel**, or use **Cancel Running Task**; a
+cancelled scan leaves the list of candidates as it was.
+
 Detection looks in common Steam library folders, including extra libraries listed by Steam, and in
 common GOG folders. It recognises a game by its folder name, its program and its data files, such as
 `id1/pak0.pak` for Quake, whatever the case of their names. Doom 3 (with its BFG Edition, dhewm3

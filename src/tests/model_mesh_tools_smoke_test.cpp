@@ -19,6 +19,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
+#include <numbers>
 
 using namespace slopstudio;
 namespace
@@ -484,6 +485,74 @@ void checkShading()
 	expect(shared && fanCorners == 4, "seam copies in one smooth fan keep one blended normal");
 }
 
+bool sameNormal(const ModelVec3 &a, const ModelVec3 &b)
+{
+	return near(a.x, b.x) && near(a.y, b.y) && near(a.z, b.z);
+}
+// Moving, deleting or flipping part of a surface refreshes only the normals
+// around the change: seam copies stay smooth, sharp copies stay split and
+// imported normals elsewhere are kept.
+void checkLocalNormals()
+{
+	QString error;
+	// Two quads that meet along a UV seam at x = 8 (copies 1/4 and 2/7).
+	auto seamed = meshOf({{0, 0, 0}, {8, 0, 0}, {8, 8, 0}, {0, 8, 0}, {8, 0, 0}, {16, 0, 0}, {16, 8, 0}, {8, 8, 0}},
+						 {{0, 1, 2}, {0, 2, 3}, {4, 5, 6}, {4, 6, 7}},
+						 {{0, 0}, {0.5f, 0}, {0.5f, 0.5f}, {0, 0.5f}, {0.6f, 0}, {1, 0}, {1, 0.5f}, {0.6f, 0.5f}});
+	const ModelVec3 imported{0.6f, 0, 0.8f};
+	for (auto &frame : seamed.surfaces[0].frames)
+		frame.normals[0] = imported;
+	ModelDocument seam;
+	expect(seam.setMesh(seamed, &error), "seamed quads load");
+	ModelEdit move;
+	move.kind = ModelEditKind::Transform;
+	move.selection = {0, {6}, {}};
+	move.translation = {0, 0, 6};
+	expect(seam.edit(move, &error), "move one far corner of a seamed pair");
+	bool smoothSeam = true, kept = true, tilted = true;
+	for (const auto &frame : seam.mesh().surfaces[0].frames)
+	{
+		smoothSeam &= sameNormal(frame.normals[1], frame.normals[4]) && sameNormal(frame.normals[2], frame.normals[7]);
+		kept &= sameNormal(frame.normals[0], imported);
+		tilted &= frame.normals[5].y < -0.05f;
+	}
+	expect(smoothSeam, "seam copies keep one shared normal after a partial move");
+	expect(kept, "a normal away from the move is kept");
+	expect(tilted, "normals around the moved corner are refreshed");
+	expect(seam.undo(), "partial move undoes");
+	expect(seam.edit(toolEdit(ModelEditKind::DeleteFaces, {0, {}, {3}}), &error), "delete one face of the seamed pair");
+	expect(sameNormal(seam.mesh().surfaces[0].frames[0].normals[0], imported), "deleting a face keeps normals away from it");
+	expect(seam.undo(), "delete undoes");
+	expect(seam.edit(toolEdit(ModelEditKind::FlipFaces, {0, {}, {2, 3}}), &error), "flip the right quad");
+	const auto &flipped = seam.mesh().surfaces[0].frames[0].normals;
+	expect(sameNormal(flipped[0], imported) && flipped[5].z < -0.9f, "flipping faces refreshes only their corners");
+
+	// A sharp edge marked between coplanar quads stays split when one side moves.
+	ModelDocument sharp;
+	expect(sharp.setMesh(gridMesh(2, 1), &error), "sharp strip loads");
+	const auto &s0 = sharp.mesh().surfaces[0];
+	auto mark = toolEdit(ModelEditKind::MarkSharp, {0, {}, {}, {modelEdge(vertexAt(s0, 8, 0), vertexAt(s0, 8, 8))}});
+	expect(sharp.edit(mark, &error), "mark the middle edge sharp");
+	const int corner = vertexAt(sharp.mesh().surfaces[0], 16, 8);
+	ModelEdit lift;
+	lift.kind = ModelEditKind::Transform;
+	lift.selection = {0, {corner}, {}};
+	lift.translation = {0, 0, 6};
+	expect(corner >= 0 && sharp.edit(lift, &error), "lift a far corner beside the sharp edge");
+	const auto &s = sharp.mesh().surfaces[0];
+	int split = 0;
+	for (const float y : {0.0f, 8.0f})
+	{
+		QVector<int> copies;
+		for (int v = 0; v < s.vertexCount; ++v)
+			if (near(s.frames[0].positions[v].x, 8) && near(s.frames[0].positions[v].y, y) && near(s.frames[0].positions[v].z, 0))
+				copies << v;
+		if (copies.size() == 2 && !sameNormal(s.frames[0].normals[copies[0]], s.frames[0].normals[copies[1]]))
+			++split;
+	}
+	expect(split == 2, "a stored sharp edge stays split after a partial move");
+}
+
 void checkCuts()
 {
 	QString error;
@@ -723,6 +792,29 @@ void checkSelection()
 	expect(selectModelComponents(symmetric, rightSide, request, &result, &error) &&
 			   result.vertices == QSet<int>{vertexAt(symmetric.surfaces[0], -8, 0)},
 		   "mirror selection finds the counterpart");
+	// Similar normals against two flat seeds of different sizes: faces tilted
+	// 30 and 60 degrees fall either side of the threshold.
+	const float c30 = float(10 * std::cos(std::numbers::pi / 6)), s30 = float(10 * std::sin(std::numbers::pi / 6));
+	auto tilted = meshOf({{0, 0, 0}, {10, 0, 0}, {0, 10, 0}, {20, 0, 0}, {30, 0, 0}, {20, c30, s30}, {40, 0, 0}, {50, 0, 0}, {40, s30, c30},
+						  {60, 0, 0}, {80, 0, 0}, {60, 20, 0}},
+						 {{0, 1, 2}, {3, 4, 5}, {6, 7, 8}, {9, 10, 11}});
+	request = {};
+	request.operation = ModelSelectOperation::Similar;
+	request.mode = ModelSelectionMode::Faces;
+	request.similarity = ModelSimilarity::Normal;
+	const ModelSelection flatSeeds{0, {}, {0, 3}};
+	request.threshold = 30.5;
+	expect(selectModelComponents(tilted, flatSeeds, request, &result, &error) && result.faces == QSet<int>{0, 1, 3}, "similar normals take a face 30 degrees off");
+	request.threshold = 29.5;
+	expect(selectModelComponents(tilted, flatSeeds, request, &result, &error) && result.faces == QSet<int>{0, 3}, "similar normals leave a face 30 degrees off");
+	request.threshold = 0;
+	expect(selectModelComponents(tilted, flatSeeds, request, &result, &error) && result.faces == QSet<int>{0, 3}, "a zero threshold takes only parallel faces");
+	request.threshold = 180;
+	expect(selectModelComponents(tilted, flatSeeds, request, &result, &error) && result.faces.size() == 4, "a 180-degree threshold takes every face");
+	request.similarity = ModelSimilarity::Area;
+	request.threshold = 1;
+	expect(selectModelComponents(tilted, ModelSelection{0, {}, {3}}, request, &result, &error) && result.faces == QSet<int>{3},
+		   "similar area tells a large flat face from the small ones");
 }
 
 void checkBevelAndSolidify()
@@ -863,6 +955,7 @@ int main(int argc, char **argv)
 	checkInset();
 	checkShape();
 	checkShading();
+	checkLocalNormals();
 	checkCuts();
 	checkPrimitives();
 	checkDecimate();

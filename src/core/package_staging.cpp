@@ -385,6 +385,7 @@ struct PackageWriteOptions {
 	PackageIndexLimits indexLimits;
 	PackageIndexUsage indexUsage;
 	std::function<bool()> isCancelled;
+	qint64 maximumRetainedDeflateBytes = 0;
 };
 
 struct PackageWriteStats {
@@ -392,6 +393,7 @@ struct PackageWriteStats {
 	int directoryCount = 0;
 	int deflatedCount = 0;
 	int storedCount = 0;
+	int deflatePasses = 0;
 	quint64 uncompressedBytes = 0;
 	quint64 payloadBytes = 0;
 };
@@ -492,25 +494,45 @@ struct ZipStreamEntry {
 	quint64 uncompressedSize = 0;
 	quint64 payloadSize = 0;
 	QByteArray sha256;
+	// Deflated bytes kept from the measurement pass, valid when `payloadRetained`.
+	QByteArray retainedPayload;
+	bool payloadRetained = false;
 };
 
-// ZIP local headers need the CRC and sizes before the payload. A read-only
-// measurement pass retains the existing stored fallback without a payload spool
-// or data descriptors; dry runs therefore never create temporary output files.
+// ZIP local headers need the CRC and sizes before the payload, so every file
+// entry is measured first (CRC, SHA-256, size and deflated size) without a
+// payload spool or data descriptors; dry runs never create temporary output
+// files. With `retainLimit` > 0 the measurement keeps the deflated bytes in
+// memory while they stay within that limit, so the write pass can reread and
+// check the source and then write the kept bytes instead of deflating again.
 bool streamZipEntry(const PackageStagedEntry& entry, const EntryStreamProvider& provider,
 	DeflateLevel level, ByteSink* output, PackageWritePhase phase,
-	const std::function<bool()>& isCancelled, ZipStreamEntry* result, QString* error)
+	const std::function<bool()>& isCancelled, ZipStreamEntry* result, QString* error,
+	qint64 retainLimit = 0, int* deflatePasses = nullptr)
 {
 	QCryptographicHash hash(QCryptographicHash::Sha256);
+	result->payloadRetained = retainLimit > 0;
 	const auto emitPayload = [&](QByteArrayView bytes) {
 		if (output && !output->append(bytes.data(), bytes.size())) return false;
 		result->payloadSize += static_cast<quint64>(bytes.size());
+		if (result->payloadRetained) {
+			if (bytes.size() > retainLimit - result->retainedPayload.size()) {
+				result->payloadRetained = false;
+				result->retainedPayload = QByteArray();
+			} else {
+				result->retainedPayload.append(bytes.data(), bytes.size());
+			}
+		}
 		return true;
 	};
 	std::unique_ptr<DeflateStreamEncoder> encoder;
 	if (level != DeflateLevel::Store && entry.sizeBytes != 0) {
 		if (entry.sizeBytes > static_cast<quint64>(std::numeric_limits<qint64>::max())) return sinkError(error);
 		encoder = std::make_unique<DeflateStreamEncoder>(static_cast<qint64>(entry.sizeBytes), level, emitPayload, isCancelled);
+		if (deflatePasses) ++*deflatePasses;
+	}
+	if (!encoder) {
+		result->payloadRetained = false;
 	}
 	const bool read = provider(entry, phase, [&](QByteArrayView bytes) {
 		result->crc = crc32View(bytes, result->crc);
@@ -558,9 +580,17 @@ bool writeZipStream(const QVector<PackageStagedEntry>& inputEntries, const Entry
 		if (options.isCancelled && options.isCancelled()) return false;
 		ZipStreamEntry compressed;
 		if (!directoryEntry) {
-			if (!streamZipEntry(entry, provider, options.level, nullptr, PackageWritePhase::Measure, options.isCancelled, &compressed, error)) return false;
-			if (compressed.payloadSize < compressed.uncompressedSize) compressed.method = 8;
-			else compressed.payloadSize = compressed.uncompressedSize;
+			const qint64 retainLimit = entry.sizeBytes <= static_cast<quint64>(qMax<qint64>(0, options.maximumRetainedDeflateBytes))
+				? options.maximumRetainedDeflateBytes : 0;
+			if (!streamZipEntry(entry, provider, options.level, nullptr, PackageWritePhase::Measure, options.isCancelled, &compressed, error,
+				retainLimit, stats ? &stats->deflatePasses : nullptr)) return false;
+			if (compressed.payloadSize < compressed.uncompressedSize) {
+				compressed.method = 8;
+			} else {
+				compressed.payloadSize = compressed.uncompressedSize;
+				compressed.payloadRetained = false;
+				compressed.retainedPayload = QByteArray();
+			}
 		}
 
 		const quint64 localOffset = static_cast<quint64>(sink->size());
@@ -611,12 +641,26 @@ bool writeZipStream(const QVector<PackageStagedEntry>& inputEntries, const Entry
 		if (!sink->append(local)) return sinkError(error);
 		if (!directoryEntry) {
 			ZipStreamEntry written;
-			if (!streamZipEntry(entry, provider, compressed.method == 8 ? options.level : DeflateLevel::Store,
-				sink, PackageWritePhase::Write, options.isCancelled, &written, error)) return false;
+			// A kept measurement payload: reread the source to check it is still
+			// the measured content, then write the kept bytes instead of deflating.
+			const bool replay = compressed.method == 8 && compressed.payloadRetained
+				&& static_cast<quint64>(compressed.retainedPayload.size()) == payloadSize;
+			if (!streamZipEntry(entry, provider, (compressed.method == 8 && !replay) ? options.level : DeflateLevel::Store,
+				replay ? nullptr : sink, PackageWritePhase::Write, options.isCancelled, &written, error,
+				0, stats ? &stats->deflatePasses : nullptr)) return false;
+			if (replay) written.payloadSize = payloadSize;
 			if (written.crc != compressed.crc || written.sha256 != compressed.sha256
 				|| written.payloadSize != payloadSize || written.uncompressedSize != compressed.uncompressedSize) {
 				if (error) *error = QCoreApplication::translate("SlopStudioPackageStaging", "Entry changed between compression measurement and writing: %1").arg(entry.virtualPath);
 				return false;
+			}
+			if (replay) {
+				const QByteArray& kept = compressed.retainedPayload;
+				for (qsizetype offset = 0; offset < kept.size(); offset += 65536) {
+					if (options.isCancelled && options.isCancelled()) return false;
+					if (!sink->append(kept.constData() + offset, qMin<qsizetype>(65536, kept.size() - offset))) return sinkError(error);
+				}
+				compressed.retainedPayload = QByteArray();
 			}
 		}
 
@@ -2491,6 +2535,45 @@ bool PackageStagingModel::deleteDirectory(const QString& virtualPath, QString* e
 	return appendDirectoryOperation(operation, error, control);
 }
 
+bool PackageStagingModel::deleteDirectories(const QStringList& virtualPaths, QString* error, const PackageReadControl& control)
+{
+	if (error) { error->clear(); }
+	if (virtualPaths.isEmpty()) { return true; }
+	if (!m_loaded || m_sourceFormat == PackageArchiveFormat::Wad) {
+		if (error) { *error = QCoreApplication::translate("SlopStudioPackageStaging", "Open a folder, PAK, ZIP, or PK3 package to edit folders."); }
+		return false;
+	}
+	PackagePlanWork work(control, error, QCoreApplication::translate("SlopStudioPackageDirectory", "Preparing package folder edit"));
+	const auto nestedControl = work.nestedControl();
+	if (!admitHistoryEdit(true, error)) { return false; }
+	// Every append invalidates the plan, so resolve the whole batch against one
+	// local copy that each deletion leaves as the single call's replay would.
+	if (!preparePlan(error, nestedControl)) { return false; }
+	auto entries = plannedEntries();
+	QVector<PackageStageOperation> operations;
+	operations.reserve(virtualPaths.size());
+	for (const QString& virtualPath : virtualPaths) {
+		PackageStageOperation operation; operation.type = PackageStageOperationType::DeleteDirectory;
+		operation.virtualPath = normalizePackageVirtualPath(virtualPath, false).normalizedPath;
+		operation.sourceTreeIdentity = packageDirectoryIdentity(entries, operation.virtualPath, error, nestedControl, m_planLimits);
+		if (work.cancelled() || (error && !error->isEmpty())) { return false; }
+		if (!applyPackageDirectoryOperation(&entries, operation, error, nestedControl, m_planLimits)) { return false; }
+		operations.push_back(std::move(operation));
+	}
+	PackagePlanBudget budget(m_planLimits, work);
+	for (const auto& conflict : m_planConflicts) {
+		if (!work.checkpoint() || !budget.addRecord(PackagePlanBudget::conflictBytes(conflict))) { return false; }
+	}
+	for (const auto& entry : entries) {
+		if (!work.checkpoint() || !budget.addRecord(PackagePlanBudget::entryBytes(entry))) { return false; }
+	}
+	for (auto& operation : operations) {
+		operation.id = QStringLiteral("stage-%1").arg(m_operationSerial + 1);
+		if (!appendOperation(operation, error, nestedControl)) { return false; }
+	}
+	return true;
+}
+
 bool PackageStagingModel::appendDirectoryOperation(PackageStageOperation operation, QString* error, const PackageReadControl& control)
 {
 	if (error) { error->clear(); }
@@ -3203,6 +3286,7 @@ PackageWriteReport PackageStagingModel::writeArchive(const PackageWriteRequest& 
 	options.isCancelled = request.isCancelled;
 	options.level = zipFamily ? request.compression : DeflateLevel::Store;
 	options.timestampMode = request.timestampMode;
+	options.maximumRetainedDeflateBytes = qBound<qint64>(0, request.maximumRetainedDeflateBytes, PackageWriteRequest::retainedDeflateCeiling);
 	if (report.format == PackageArchiveFormat::Wad) {
 		QString magic = request.wadMagic.trimmed().toUpper();
 		if (magic.isEmpty()) {
@@ -3307,6 +3391,7 @@ PackageWriteReport PackageStagingModel::writeArchive(const PackageWriteRequest& 
 
 	report.entryCount = stats.fileCount;
 	report.directoryCount = stats.directoryCount;
+	report.deflatePasses = stats.deflatePasses;
 	report.bytesWritten = static_cast<quint64>(sink.size());
 	report.uncompressedBytes = stats.uncompressedBytes;
 	report.compressionRatio = stats.uncompressedBytes == 0
@@ -3330,6 +3415,7 @@ PackageWriteReport PackageStagingModel::writeArchive(const PackageWriteRequest& 
 			report.blockedMessages.push_back(verifyError.isEmpty() ? QCoreApplication::translate("SlopStudioPackageStaging", "Determinism verification pass failed.") : verifyError);
 		} else {
 			report.determinismVerified = true;
+			report.deflatePasses += verifyStats.deflatePasses;
 			report.deterministic = verifySink.digest() == report.sha256;
 			if (!report.deterministic) {
 				report.blockedMessages.push_back(QCoreApplication::translate("SlopStudioPackageStaging", "Determinism verification found different bytes on a repeat write."));

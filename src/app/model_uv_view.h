@@ -141,6 +141,26 @@ class ModelUvView final : public QLabel
 	QVector<ModelVec3> m_healthPositions;
 	ModelUvHealthOptions m_healthOptions;
 	std::shared_ptr<const ModelUvHealthReport> m_health;
+	// What m_health measured: the surface arrays and reference pose (held, so
+	// their storage is not reused) and the options. A render of the same
+	// source, such as a pan, zoom or selection, reuses the report.
+	struct HealthSource
+	{
+		decltype(ModelSurface::triangles) triangles;
+		decltype(ModelSurface::texCoords) texCoords;
+		decltype(ModelSurface::uvSeams) seams;
+		int vertexCount = -1;
+		QVector<ModelVec3> positions;
+		ModelUvHealthOptions options;
+		[[nodiscard]] bool sameAs(const HealthSource &other) const
+		{
+			return triangles.constData() == other.triangles.constData() && triangles.size() == other.triangles.size() &&
+				   texCoords.constData() == other.texCoords.constData() && texCoords.size() == other.texCoords.size() &&
+				   vertexCount == other.vertexCount && positions.constData() == other.positions.constData() &&
+				   positions.size() == other.positions.size() && options == other.options && seams == other.seams;
+		}
+	};
+	HealthSource m_healthSource;
 	void requestRender(bool retire = false);
 	void startRender();
 	void announce();

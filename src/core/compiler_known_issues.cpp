@@ -777,10 +777,22 @@ QStringList slopmap2KnownIssuePlanWarnings(const QString& profileId, const QStri
 		}
 	};
 
-	const QString context = QStringLiteral("%1\n%2").arg(inputPath, arguments.join(QLatin1Char('\n')));
-	for (const CompilerKnownIssueMatch& match : matchCompilerKnownIssues(context, QString(), profileId)) {
-		if (match.issue.highValue) {
-			appendIssue(match.issue.issueId);
+	// Plan time has no compiler output to read, only the input path and the argument list. Paths
+	// and free-text keywords are not evidence of anything (a map in a "water" folder or the
+	// -hexen2 preset is not a bug report), so only an exact switch named by a high-value issue
+	// counts here. Compiler output is matched against the full catalogue after the run.
+	for (const CompilerKnownIssueDescriptor& issue : compilerKnownIssueDescriptors()) {
+		if (!issue.highValue || !matchesScope(issue, QString(), profileId)) {
+			continue;
+		}
+		for (const QString& keyword : issue.matchKeywords) {
+			if (!keyword.startsWith(QLatin1Char('-')) || keyword.contains(QLatin1Char(' '))) {
+				continue;
+			}
+			if (arguments.contains(keyword, Qt::CaseInsensitive)) {
+				appendIssue(issue.issueId);
+				break;
+			}
 		}
 	}
 

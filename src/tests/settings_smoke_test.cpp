@@ -687,6 +687,119 @@ bool runActivityLogTruncationSmoke(const QDir& root)
 		"Expected the newest log lines to be the ones kept.");
 	ok &= expect(stored.transitions.size() == slopstudio::StudioSettings::kMaximumActivityTransitions, "Expected the transition timeline to be capped.");
 	ok &= expect(stored.durationMs == 30000, "Expected a missing duration to be derived from the task timestamps.");
+
+	// A log far over the byte bound (long lines) is cut to the bound in one
+	// pass, newest kept, and every line let go is counted.
+	slopstudio::RecentActivityTask wide = task;
+	wide.id = QStringLiteral("compiler-wide");
+	wide.log.clear();
+	const QString longLine(1024, QLatin1Char('x'));
+	for (int index = 0; index < slopstudio::StudioSettings::kMaximumActivityLogEntries; ++index) {
+		wide.log.push_back({task.createdUtc, slopstudio::OperationState::Running, QStringLiteral("%1 %2").arg(index).arg(longLine)});
+	}
+	settings.recordRecentActivityTask(wide);
+	settings.sync();
+	const QVector<slopstudio::RecentActivityTask> wideTasks = slopstudio::StudioSettings(path).recentActivityTasks();
+	ok &= expect(!wideTasks.isEmpty() && wideTasks.front().id == wide.id, "Expected the wide-lined task at the head of the history.");
+	if (!wideTasks.isEmpty()) {
+		const slopstudio::RecentActivityTask& kept = wideTasks.front();
+		qsizetype bytes = 0;
+		for (const slopstudio::OperationLogEntry& entry : kept.log) {
+			bytes += entry.message.toUtf8().size() + 48;
+		}
+		ok &= expect(!kept.log.isEmpty() && bytes <= slopstudio::StudioSettings::kMaximumActivityLogBytes
+				&& kept.droppedLogEntryCount + kept.log.size() == slopstudio::StudioSettings::kMaximumActivityLogEntries
+				&& kept.log.last().message.startsWith(QStringLiteral("%1 ").arg(slopstudio::StudioSettings::kMaximumActivityLogEntries - 1)),
+			"Expected a log over the byte bound cut to it, newest kept, the rest counted.");
+	}
+
+	// A live task's record without its log copies none of it and counts the
+	// lines the task already dropped as well as the ones it holds.
+	slopstudio::OperationTask live;
+	live.id = QStringLiteral("task-live");
+	live.title = QStringLiteral("Compile");
+	live.state = slopstudio::OperationState::Completed;
+	live.droppedLogEntries = 5000;
+	live.log.resize(300);
+	live.transitions.resize(3);
+	const slopstudio::RecentActivityTask record = slopstudio::recentActivityTaskFromOperationTask(live, false);
+	ok &= expect(record.log.isEmpty() && record.transitions.isEmpty() && record.droppedLogEntryCount == 5300 && record.logTruncated,
+		"Expected a record without its log to count every line as dropped.");
+	const slopstudio::RecentActivityTask withLog = slopstudio::recentActivityTaskFromOperationTask(live);
+	ok &= expect(withLog.log.size() == 300 && withLog.droppedLogEntryCount == 5000 && withLog.logTruncated,
+		"Expected a record with its log to count the lines the live task dropped.");
+	return ok;
+}
+
+// Several tasks are recorded with one read and one write, merged oldest first
+// into what the store holds, so a second studio's tasks are kept.
+bool runActivityBatchSmoke(const QDir& root)
+{
+	bool ok = true;
+	const QString path = root.filePath(QStringLiteral("activity-batch.ini"));
+	const auto make = [](const QString& id, int minute) {
+		slopstudio::RecentActivityTask task;
+		task.id = id;
+		task.title = QStringLiteral("Task %1").arg(id);
+		task.source = QStringLiteral("test");
+		task.state = slopstudio::OperationState::Completed;
+		task.createdUtc = QDateTime::fromString(QStringLiteral("2026-05-01T09:%1:00Z").arg(minute, 2, 10, QLatin1Char('0')), Qt::ISODate);
+		task.updatedUtc = task.createdUtc;
+		return task;
+	};
+	slopstudio::StudioSettings other(path);
+	other.recordRecentActivityTask(make(QStringLiteral("other"), 1));
+	other.recordRecentActivityTask(make(QStringLiteral("b"), 2));
+	other.sync();
+
+	slopstudio::StudioSettings settings(path);
+	slopstudio::RecentActivityTask untitled = make(QStringLiteral("untitled"), 3);
+	untitled.title.clear();
+	// "b" is replaced by its newer record; the untitled one is left out.
+	settings.recordRecentActivityTasks({make(QStringLiteral("a"), 3), untitled, make(QStringLiteral("b"), 4), make(QStringLiteral("c"), 5)});
+	settings.sync();
+	QStringList ids;
+	for (const slopstudio::RecentActivityTask& task : slopstudio::StudioSettings(path).recentActivityTasks()) {
+		ids << task.id;
+	}
+	ok &= expect(ids == QStringList({QStringLiteral("c"), QStringLiteral("b"), QStringLiteral("a"), QStringLiteral("other")}),
+		QStringLiteral("Expected the batch merged newest first over the stored tasks: %1").arg(ids.join(QLatin1Char(','))).toUtf8().constData());
+
+	// More than the history holds keeps the newest of the batch.
+	QVector<slopstudio::RecentActivityTask> many;
+	for (int index = 0; index < slopstudio::StudioSettings::kMaximumRecentActivityTasks + 6; ++index) {
+		many.push_back(make(QStringLiteral("many-%1").arg(index), 10 + index));
+	}
+	settings.recordRecentActivityTasks(many);
+	settings.sync();
+	const QVector<slopstudio::RecentActivityTask> bounded = slopstudio::StudioSettings(path).recentActivityTasks();
+	ok &= expect(bounded.size() == slopstudio::StudioSettings::kMaximumRecentActivityTasks
+			&& bounded.front().id == QStringLiteral("many-%1").arg(slopstudio::StudioSettings::kMaximumRecentActivityTasks + 5),
+		"Expected a batch larger than the history to keep its newest tasks.");
+
+	// The session's owner is recorded with its start time, so a reused
+	// process id can be told from the studio that wrote it.
+	slopstudio::StudioSession session;
+	session.mapPath = QStringLiteral("maps/start.map");
+	session.ownerProcessId = 4242;
+	session.ownerProcessStartedMs = 1779000000123;
+	settings.setLastSession(session);
+	settings.sync();
+	const slopstudio::StudioSession reread = slopstudio::StudioSettings(path).lastSession();
+	ok &= expect(reread == session && reread.ownerProcessStartedMs == 1779000000123, "Expected the session owner's start time to round-trip.");
+	slopstudio::StudioSession other2 = session;
+	other2.ownerProcessStartedMs += 5000;
+	ok &= expect(!(other2 == session), "Expected a different owner start to be a different session record.");
+
+	// Counting remembered projects does not check them on disk.
+	settings.recordRecentProject(root.filePath(QStringLiteral("missing-project")));
+	const QVector<slopstudio::RecentProject> unchecked = settings.recentProjectsUnchecked();
+	const QVector<slopstudio::RecentProject> checked = settings.recentProjects();
+	ok &= expect(unchecked.size() == 1 && checked.size() == 1 && unchecked.front().path == checked.front().path && !checked.front().exists,
+		"Expected the unchecked list to match the checked one.");
+	QDir(root).mkpath(QStringLiteral("missing-project"));
+	ok &= expect(settings.recentProjects().front().exists && !settings.recentProjectsUnchecked().front().exists,
+		"Expected only the checked list to look at the disk.");
 	return ok;
 }
 
@@ -778,6 +891,7 @@ int main(int argc, char** argv)
 	ok &= runSortThenTruncateSmoke(root);
 	ok &= runOverrideSmoke(root);
 	ok &= runActivityLogTruncationSmoke(root);
+	ok &= runActivityBatchSmoke(root);
 	ok &= runReadOnlyInspectionSmoke(root);
 	ok &= runProjectAiPolicySmoke(root);
 	if (!ok) {

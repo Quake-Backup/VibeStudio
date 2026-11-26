@@ -422,9 +422,15 @@ void ModelSkinningDialog::changed()
 			: Text::tr("Preserve the bind shape and update retained skeletal poses on the target surfaces. Independent geometry and normal "
 					   "edits block replacement. Attachments and collision keep their own tracks."));
 	m_status->setText(Text::tr("Choose Review to inspect the current scope and settings."));
-	m_model->setReport({}, m_mesh);
-	m_preview->setMesh(m_mesh, true);
-	m_preview->setFrame(m_frame->currentIndex());
+	if (m_showingReview)
+	{
+		m_model->setReport({}, m_mesh);
+		m_preview->setMesh(m_mesh, true);
+		m_preview->setFrame(m_frame->currentIndex());
+		m_showingReview = false;
+		// How often the source went back in, for the tests of this reuse.
+		setProperty("previewMeshLoads", property("previewMeshLoads").toInt() + 1);
+	}
 }
 void ModelSkinningDialog::review()
 {
@@ -485,6 +491,7 @@ void ModelSkinningDialog::review()
 	m_model->setReport(m_report, result);
 	m_preview->setMesh(result, true);
 	m_preview->setFrame(m_frame->currentIndex());
+	m_showingReview = true;
 	m_apply->setEnabled(!inspect);
 	m_select->setEnabled(inspect && m_scope->currentData().toInt() != 2);
 	m_status->setText(Text::tr("Reviewed %Ln vert(ex)(ices) · unbound %L1 · not normalised %L2 · over limit %L3 · distinct bind offsets %L4. %5", nullptr,

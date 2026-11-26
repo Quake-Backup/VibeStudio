@@ -30,7 +30,8 @@ the image; from **Levels** it selects the material the map uses (Quake III
 maps leave out the `textures/` folder, which is added for you).
 
 The page reads the package the first time you show it, with progress in the
-strip at the top. The library on the left shows each material as a swatch:
+strip at the top. **Cancel** beside the strip stops a long read and keeps the
+library as it was last read; **Read Again** reads it. The library on the left shows each material as a swatch:
 a triangle marks animated materials, and an exclamation mark ones the game
 would refuse to draw. **Show as List** switches to a compact list, and
 **Animate Swatches** plays animated swatches while they are on screen.
@@ -242,7 +243,17 @@ change, which you review and save with the package on the **Packages** page.
 **More** > **Save All** (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>S</kbd>) saves
 every text you changed, including ones you moved away from; **More** >
 **Unsaved Texts** lists those, to show or discard each one. **Revert** goes
-back to the saved text; Undo brings your edits back.
+back to the saved text; Undo brings your edits back. A script is saved as it
+was written: its line endings (CRLF or LF), Latin-1 or UTF-8, and a UTF-8
+byte order mark stay as they were.
+
+A value typed into a property or node (an image path, a sky box, a fog
+colour) goes into the script as one line of its directive. A value holding a
+brace, a comment (`//` or `/*`), a line break or an unclosed quote would
+change the script around it, so it is refused with the reason. A Doom 3
+expression or image program nested more than 64 levels deep, or with more
+than 256 operators in a row, is not read: the material is marked as
+defaulted, and **Problems** says why.
 
 Your edits belong to the package you made them in: they are never saved into
 another package, so open that package again to save them. If a script

@@ -1557,11 +1557,18 @@ bool textCheckReadsCLiterals(const QString& virtualPath)
 // their line in every format here. Each finding keeps the line and column it
 // names beside its display text, so a caller never has to read them back out
 // of a translated string.
-QVector<AssetTextDiagnostic> textDiagnostics(const QString& languageId, const QString& text, AssetTextDiagnosticScope scope, bool cLiterals)
+// `truncated` says the text is a sample cut at a read limit: its last line is
+// incomplete and whether a block or comment closes is unknown, so neither is
+// reported.
+QVector<AssetTextDiagnostic> textDiagnostics(const QString& languageId, const QString& text, AssetTextDiagnosticScope scope, bool cLiterals, bool truncated = false)
 {
 	QVector<AssetTextDiagnostic> diagnostics;
+	const int cutLine = truncated ? static_cast<int>(text.count(QLatin1Char('\n'))) + 1 : 0;
 	// A finding on a line (0 for one about the text as a whole), in words.
-	const auto report = [&diagnostics](int line, int column, const QString& message) {
+	const auto report = [&diagnostics, cutLine](int line, int column, const QString& message) {
+		if (cutLine > 0 && line == cutLine) {
+			return;
+		}
 		AssetTextDiagnostic finding;
 		finding.line = line;
 		finding.column = line > 0 ? column : 0;
@@ -1677,6 +1684,13 @@ QVector<AssetTextDiagnostic> textDiagnostics(const QString& languageId, const QS
 		}
 		return diagnostics;
 	}
+	if (truncated) {
+		if (braceBalance > 0 || openCommentLine > 0) {
+			report(0, 0, QCoreApplication::translate("SlopStudioAssetTools", "The sample ends inside an open block or comment; the rest of the file was not checked."));
+			diagnostics.last().severity = QStringLiteral("info");
+		}
+		return diagnostics;
+	}
 	if (braceBalance > 0) {
 		if (firstUnbalancedLine > 0) {
 			report(firstUnbalancedLine, firstUnbalancedColumn, QCoreApplication::translate("SlopStudioAssetTools", "block opened here is never closed (brace balance %1)").arg(braceBalance));
@@ -1723,7 +1737,9 @@ AssetAnalysis analyzeText(const QString& virtualPath, const QByteArray& bytes, q
 	analysis.textSyntaxEngine = QCoreApplication::translate("SlopStudioAssetTools", "SlopStudio local script analysis");
 	analysis.textSaveState = QCoreApplication::translate("SlopStudioAssetTools", "clean read-only preview");
 	analysis.textHighlightLines = syntaxHighlights(languageId, decoded);
-	analysis.textDiagnostics = textDiagnostics(languageId, decoded, AssetTextDiagnosticScope::Preview, textCheckReadsCLiterals(virtualPath));
+	// The preview reads a sample: one cut at the read limit can end mid-block.
+	const bool truncated = static_cast<quint64>(bytes.size()) < totalBytes;
+	analysis.textDiagnostics = textDiagnostics(languageId, decoded, AssetTextDiagnosticScope::Preview, textCheckReadsCLiterals(virtualPath), truncated);
 	analysis.textDiagnosticLines = textDiagnosticLines(analysis.textDiagnostics);
 	analysis.detailLines << QCoreApplication::translate("SlopStudioAssetTools", "Language: %1").arg(analysis.textLanguageName);
 	analysis.detailLines << QCoreApplication::translate("SlopStudioAssetTools", "Syntax engine: %1").arg(analysis.textSyntaxEngine);
@@ -2443,6 +2459,14 @@ AssetImageConversionReport convertPackageImages(const PackageArchive& archive, c
 		resolutionCache.insert(paletteId, resolution);
 		return resolution;
 	};
+	// A WAD flat is a flat because of its namespace marker, not its bytes, so
+	// it is detected and decoded as `flats/<name>`. One scan for the batch.
+	QSet<QString> wadFlats;
+	for (const PackageEntry& entry : archive.entries()) {
+		if (entry.typeHint == QStringLiteral("wad-flat")) {
+			wadFlats.insert(entry.virtualPath.toCaseFolded());
+		}
+	}
 
 	for (const QString& virtualPath : requestedPaths) {
 		AssetImageConversionEntryResult result;
@@ -2458,15 +2482,17 @@ AssetImageConversionReport convertPackageImages(const PackageArchive& archive, c
 		result.inputBytes = bytes.size();
 
 		QImage image;
+		const QString decodePath = wadFlats.contains(virtualPath.toCaseFolded()) ? QStringLiteral("flats/") + virtualPath : virtualPath;
 		if (result.error.isEmpty()) {
-			const IdTechImageFormat detected = detectIdTechImageFormat(virtualPath, bytes);
+			const IdTechImageFormat detected = detectIdTechImageFormat(decodePath, bytes);
 			result.sourceFormatId = idTechImageFormatId(detected);
 			if (detected != IdTechImageFormat::Unknown && detected != IdTechImageFormat::QtNative) {
 				const QString decodePaletteId = !request.paletteId.trimmed().isEmpty()
 					? request.paletteId.trimmed()
 					: defaultIdTechPaletteIdForImage(detected, bytes.size());
 				IdTechPaletteResolution resolution;
-				const IdTechImageDecodeResult decoded = decodeIdTechImageFromArchive(archive, virtualPath, decodePaletteId, &resolution);
+				// Decode the bytes read above with the batch's palette cache.
+				const IdTechImageDecodeResult decoded = decodeIdTechImageBytesFromArchive(archive, decodePath, bytes, decodePaletteId, &resolution, resolvePalette);
 				result.paletteId = resolution.palette.id.isEmpty() ? decodePaletteId : resolution.palette.id;
 				result.paletteFromPackage = resolution.fromPackage;
 				result.paletteGenerated = resolution.palette.generated || !resolution.fromPackage;
@@ -2505,7 +2531,7 @@ AssetImageConversionReport convertPackageImages(const PackageArchive& archive, c
 				if (targetPaletteId.isEmpty()) {
 					targetPaletteId = !request.paletteId.trimmed().isEmpty()
 						? request.paletteId.trimmed()
-						: (!result.paletteId.isEmpty() ? result.paletteId : defaultIdTechPaletteIdForImage(detectIdTechImageFormat(virtualPath, bytes), bytes.size()));
+						: (!result.paletteId.isEmpty() ? result.paletteId : defaultIdTechPaletteIdForImage(detectIdTechImageFormat(decodePath, bytes), bytes.size()));
 				}
 				const IdTechPaletteResolution resolution = resolvePalette(targetPaletteId);
 				if (!resolution.palette.isValid()) {

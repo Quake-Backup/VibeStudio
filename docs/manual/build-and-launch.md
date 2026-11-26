@@ -84,7 +84,7 @@ input it would use, and the Activity task names the one it took.
 2. Choose a **Pipeline**.
 3. Choose **Run Pipeline** (<kbd>F7</kbd>).
    The stages run in order, each feeding the next. **Pipeline Stages** shows their progress, and the
-   Activity Center keeps the full log.
+   Activity Center keeps the log (its newest 20,000 lines for a very long build).
 
 If the map has unsaved edits, SlopStudio asks first, because the compilers read the file on disk:
 **Save** includes your edits, **Build Saved File** builds what is on disk, and **Cancel** stops.

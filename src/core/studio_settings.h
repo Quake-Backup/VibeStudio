@@ -198,6 +198,10 @@ struct StudioSession {
 	// The process of the studio that recorded it, so a second studio started
 	// while the first runs can tell the session is not its own.
 	qint64 ownerProcessId = 0;
+	// When that process started (ms since the epoch, UTC; 0 when unknown):
+	// a process id is reused once its process ends, so the id alone can name
+	// an unrelated program.
+	qint64 ownerProcessStartedMs = 0;
 
 	[[nodiscard]] bool isEmpty() const;
 	// The same documents open, the views aside: a caret that moved is no
@@ -206,7 +210,7 @@ struct StudioSession {
 	{
 		return left.packagePath == right.packagePath && left.mapPath == right.mapPath && left.mapName == right.mapName
 			&& left.codeFiles == right.codeFiles && left.currentCodeFile == right.currentCodeFile
-			&& left.ownerProcessId == right.ownerProcessId;
+			&& left.ownerProcessId == right.ownerProcessId && left.ownerProcessStartedMs == right.ownerProcessStartedMs;
 	}
 };
 
@@ -270,7 +274,12 @@ public:
 	// Human-readable notes about what ensureSchema() did (or refused to do).
 	QStringList migrationNotes() const;
 
+	// The remembered projects, newest first, each checked on disk (`exists`).
 	QVector<RecentProject> recentProjects() const;
+	// The same list without touching the disk: `exists` is left false. For
+	// counts and summaries, which must not wait on a folder on an offline
+	// network share.
+	QVector<RecentProject> recentProjectsUnchecked() const;
 	QString currentProjectPath() const;
 	void setCurrentProjectPath(const QString& path);
 	void recordRecentProject(const QString& path, const QString& displayName = QString(), const QDateTime& openedUtc = QDateTime::currentDateTimeUtc());
@@ -286,6 +295,10 @@ public:
 	void clearRecentFiles();
 	QVector<RecentActivityTask> recentActivityTasks() const;
 	void recordRecentActivityTask(const RecentActivityTask& task);
+	// Records several tasks with one read and one write of the history. They
+	// are merged oldest first: the last one ends at the head of the list, and
+	// a task already stored under the same id is replaced.
+	void recordRecentActivityTasks(const QVector<RecentActivityTask>& tasks);
 	void clearRecentActivityTasks();
 
 	QVector<GameInstallationProfile> gameInstallations() const;
@@ -534,6 +547,7 @@ private:
 	void removeKey(const QString& key);
 	void writeRecentProjects(const QVector<RecentProject>& projects);
 	void writeRecentActivityTasks(const QVector<RecentActivityTask>& tasks);
+	static RecentActivityTask normalizedRecentActivityTask(const RecentActivityTask& task);
 	void writeGameInstallations(const QVector<GameInstallationProfile>& profiles);
 	void writeCompilerToolPathOverrides(const QVector<CompilerToolPathOverride>& overrides);
 
@@ -546,8 +560,10 @@ private:
 
 
 // Bridges the in-memory task model to the persisted history record, keeping the
-// log/transition tails inside the documented bounds.
-RecentActivityTask recentActivityTaskFromOperationTask(const OperationTask& task);
+// log/transition tails inside the documented bounds. Without `withLog` the
+// record leaves the log and transitions out (counting the log as dropped)
+// and copies none of it.
+RecentActivityTask recentActivityTaskFromOperationTask(const OperationTask& task, bool withLog = true);
 
 QString normalizedProjectPath(const QString& path);
 QString recentProjectDisplayName(const QString& path, const QString& preferredName = QString());

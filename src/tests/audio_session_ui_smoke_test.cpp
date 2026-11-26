@@ -20,6 +20,7 @@
 #include <QImage>
 #include <QJsonDocument>
 #include <QLabel>
+#include <QLineEdit>
 #include <QPaintEvent>
 #include <QProgressBar>
 #include <QPushButton>
@@ -62,6 +63,8 @@ class PaintLog final : public QObject {
 // For counting the description announcements of one widget.
 QObject *watchedDescription = nullptr;
 int descriptionEvents = 0;
+// For counting the description announcements of a window and its controls.
+QWidget *describedWindow = nullptr;
 bool finish(AudioSessionDialog &dialog)
 {
 	QElapsedTimer timer;
@@ -255,6 +258,62 @@ int main(int argc, char **argv)
 	             "session work disables the timeline and moves the focus on");
 	ok &= expect(finish(dialog) && !handoff.isEmpty(), "mixdown reaches existing editor handoff");
 	ok &= expect(dialog.focusWidget() == focusTimeline, "the timeline has the keyboard focus again after session work");
+	{
+		// While a session keeps playing, its twenty position reports a second move
+		// the cursor and (a few times a second) the transport readout, but announce
+		// nothing: no spoken description changes until the state does.
+		dialog.setSelection(edit.position, edit.position + 480000);
+		dialog.prepareMix(true);
+		ok &= expect(waitState(AudioSessionPlaybackSnapshot::State::Playing), "a longer range plays");
+		auto *transport = dialog.findChild<QLabel *>("sessionTransportStatus");
+		auto *cursor = dialog.findChild<QDoubleSpinBox *>("sessionCursor");
+		auto *musical = dialog.findChild<QLineEdit *>("sessionMusicalPosition");
+		const double startCursor = cursor->value();
+		const QString startMusical = musical->text();
+		describedWindow = &dialog;
+		descriptionEvents = 0;
+		const auto previousHandler = QAccessible::installUpdateHandler([](QAccessibleEvent *event) {
+			// Recovery checkpoints report on their own schedule, not playback's.
+			auto *widget = qobject_cast<QWidget *>(event->object());
+			if (event->type() == QAccessible::DescriptionChanged && widget &&
+			    widget->objectName() != QLatin1String("sessionRecoveryStatus") &&
+			    (widget == describedWindow || describedWindow->isAncestorOf(widget))) {
+				++descriptionEvents;
+			}
+		});
+		QString shown = transport->text();
+		int readouts = 0;
+		QElapsedTimer played;
+		played.start();
+		while (played.elapsed() < 1000 && playback->snapshot().state == AudioSessionPlaybackSnapshot::State::Playing) {
+			// The device consumes what playback wrote, so the position advances.
+			fake->locked([](auto &v) { v.processed = std::min<qint64>(v.processed + 240, v.bytes.size() / 8); });
+			QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+			QThread::msleep(5);
+			if (transport->text() != shown) {
+				shown = transport->text();
+				++readouts;
+			}
+		}
+		const qint64 elapsed = played.elapsed();
+		const int announced = descriptionEvents;
+		QAccessible::installUpdateHandler(previousHandler);
+		describedWindow = nullptr;
+		ok &= expect(playback->snapshot().state == AudioSessionPlaybackSnapshot::State::Playing &&
+		                 cursor->value() > startCursor && musical->text() != startMusical,
+		             "the cursor and musical position follow steady playback");
+		ok &= expect(readouts >= 1 && readouts <= elapsed / 200 + 1,
+		             "the transport readout follows steady playback a few times a second");
+		ok &= expect(announced == 0, "steady playback changes no spoken description");
+		if (announced != 0 || readouts < 1 || readouts > elapsed / 200 + 1) {
+			std::cerr << "readouts " << readouts << " in " << elapsed << " ms, descriptions " << announced << '\n';
+		}
+		dialog.stopPlayback();
+		ok &= expect(waitState(AudioSessionPlaybackSnapshot::State::Stopped) &&
+		                 transport->accessibleDescription() == transport->text(),
+		             "stopping describes the transport state again");
+		dialog.setSelection(edit.position, edit.position + 4);
+	}
 	{
 		// Playback moves the cursor some twenty times a second. That repaints the
 		// cursor's strip only, queries the waveform for that strip only, and

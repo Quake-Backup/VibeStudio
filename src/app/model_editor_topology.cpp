@@ -525,7 +525,7 @@ void ModelEditorTools::buildModelTransformActions()
 						  auto preview = m_editor->m_document.mesh();
 						  ModelSelection resulting;
 						  QString problem;
-						  if (applyModelEdit(&preview, edit, &resulting, &problem))
+						  if (applyModelEdit(&preview, edit, ModelEditOptions{.trustedInput = true}, &resulting, &problem))
 						  {
 							  showPreview(preview, resulting);
 							  dialog.setProblem({});

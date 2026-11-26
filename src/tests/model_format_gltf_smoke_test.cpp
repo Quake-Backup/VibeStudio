@@ -292,6 +292,81 @@ int main(int argc, char **argv)
 	const QByteArray escaping = QJsonDocument(document(quadBuilder, quadRoot, QStringLiteral("../../secret.bin"))).toJson();
 	expect(!decodeModelMesh(QStringLiteral("models/test/crate.gltf"), escaping, nullptr, {}, fakeFiles()).error.isEmpty(),
 		   "a buffer outside the model's folder is refused");
+	{
+		// The same quad from one interleaved vertex view (position, normal, UV
+		// per 32-byte vertex) and an index view, both at offsets inside the
+		// buffer: accessors read their views in place and decode the same mesh.
+		QByteArray bytes(16, '\0');
+		const auto put = [&bytes](float value) {
+			quint32 raw = 0;
+			std::memcpy(&raw, &value, 4);
+			for (int shift = 0; shift < 32; shift += 8)
+				bytes.append(char((raw >> shift) & 0xff));
+		};
+		const float vertices[4][8]{{0, 0, 0, 0, 0, 1, 0, 1}, {1, 0, 0, 0, 0, 1, 1, 1}, {1, 2, 0, 0, 0, 1, 1, 0}, {0, 2, 0, 0, 0, 1, 0, 0}};
+		for (const auto &vertex : vertices)
+			for (float value : vertex)
+				put(value);
+		const int indexOffset = int(bytes.size()) + 4;
+		bytes.append(QByteArray(4, '\0'));
+		for (int index : {0, 1, 2, 0, 2, 3})
+		{
+			bytes.append(char(index & 0xff));
+			bytes.append(char((index >> 8) & 0xff));
+		}
+		Builder unused;
+		QJsonObject root = quad(&unused);
+		root.insert("asset", QJsonObject{{"version", "2.0"}});
+		root.insert("buffers", QJsonArray{QJsonObject{{"byteLength", int(bytes.size())},
+			{"uri", QStringLiteral("data:application/octet-stream;base64,") + QString::fromLatin1(bytes.toBase64())}}});
+		root.insert("bufferViews", QJsonArray{QJsonObject{{"buffer", 0}, {"byteOffset", 16}, {"byteLength", 128}, {"byteStride", 32}, {"target", 34962}},
+			QJsonObject{{"buffer", 0}, {"byteOffset", indexOffset - 4}, {"byteLength", 16}}});
+		root.insert("accessors", QJsonArray{QJsonObject{{"bufferView", 0}, {"byteOffset", 0}, {"componentType", 5126}, {"count", 4}, {"type", "VEC3"}},
+			QJsonObject{{"bufferView", 0}, {"byteOffset", 12}, {"componentType", 5126}, {"count", 4}, {"type", "VEC3"}},
+			QJsonObject{{"bufferView", 0}, {"byteOffset", 24}, {"componentType", 5126}, {"count", 4}, {"type", "VEC2"}},
+			QJsonObject{{"bufferView", 1}, {"byteOffset", 4}, {"componentType", 5123}, {"count", 6}, {"type", "SCALAR"}}});
+		auto meshes = root.value("meshes").toArray();
+		auto first = meshes[0].toObject();
+		first.insert("primitives", QJsonArray{QJsonObject{{"attributes", QJsonObject{{"POSITION", 0}, {"NORMAL", 1}, {"TEXCOORD_0", 2}}}, {"indices", 3}, {"material", 0}}});
+		meshes[0] = first;
+		root.insert("meshes", meshes);
+		const ModelMesh interleaved = decodeModelMesh(QStringLiteral("models/test/crate.gltf"), QJsonDocument(root).toJson(QJsonDocument::Compact));
+		bool same = interleaved.error.isEmpty() && mesh.error.isEmpty() && interleaved.surfaces.size() == 1 && mesh.surfaces.size() == 1;
+		if (same)
+		{
+			const auto &a = interleaved.surfaces.constFirst(), &b = mesh.surfaces.constFirst();
+			same = a.vertexCount == b.vertexCount && a.triangles.size() == b.triangles.size();
+			for (int v = 0; same && v < a.vertexCount; ++v)
+			{
+				const auto p = b.frames[0].positions[v], n = b.frames[0].normals[v];
+				same = nearVec(a.frames[0].positions[v], p.x, p.y, p.z, 0) && nearVec(a.frames[0].normals[v], n.x, n.y, n.z, 0) &&
+					   a.texCoords[v].u == b.texCoords[v].u && a.texCoords[v].v == b.texCoords[v].v;
+			}
+			for (int t = 0; same && t < a.triangles.size(); ++t)
+				same = a.triangles[t].a == b.triangles[t].a && a.triangles[t].b == b.triangles[t].b && a.triangles[t].c == b.triangles[t].c;
+		}
+		expect(same, "an interleaved vertex view decodes the same quad as separate views");
+		// Counts and offsets far outside any buffer are refused, never converted.
+		for (const double huge : {1e300, -1e300, 9.3e18})
+		{
+			auto accessors = root.value("accessors").toArray();
+			auto position = accessors[0].toObject();
+			position.insert("count", huge);
+			accessors[0] = position;
+			auto broken = root;
+			broken.insert("accessors", accessors);
+			expect(!decodeModelMesh(QStringLiteral("models/test/huge.gltf"), QJsonDocument(broken).toJson()).error.isEmpty(),
+				   "an accessor count outside every buffer is refused");
+			auto views = root.value("bufferViews").toArray();
+			auto view = views[0].toObject();
+			view.insert("byteOffset", huge);
+			views[0] = view;
+			broken = root;
+			broken.insert("bufferViews", views);
+			expect(!decodeModelMesh(QStringLiteral("models/test/huge.gltf"), QJsonDocument(broken).toJson()).error.isEmpty(),
+				   "a buffer view offset outside every buffer is refused");
+		}
+	}
 	for (const int mode : {5, 6})
 	{
 		Builder strip;

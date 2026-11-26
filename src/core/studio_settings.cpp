@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <utility>
 
@@ -53,6 +54,7 @@ constexpr auto kSessionCodeFilesKey = "session/codeFiles";
 constexpr auto kSessionCurrentCodeFileKey = "session/currentCodeFile";
 constexpr auto kSessionCodeViewsKey = "session/codeViews";
 constexpr auto kSessionOwnerKey = "session/owner";
+constexpr auto kSessionOwnerStartedKey = "session/ownerStartedMs";
 constexpr auto kRecentFilesPrefix = "recentFiles/";
 constexpr auto kLaunchGameDirectoryPrefix = "launchGameDirectory/";
 constexpr auto kRecentCommandsKey = "recentCommands";
@@ -261,20 +263,30 @@ RecentActivityTask boundedActivityTask(RecentActivityTask task)
 	int dropped = task.droppedLogEntryCount;
 	const int entryOverflow = static_cast<int>(task.log.size()) - StudioSettings::kMaximumActivityLogEntries;
 	if (entryOverflow > 0) {
-		task.log.remove(0, entryOverflow);
+		// mid() copies only the tail kept; remove() on a log shared with the
+		// live task would copy all of it first.
+		task.log = task.log.mid(entryOverflow);
 		dropped += entryOverflow;
 	}
 
-	const auto encodedSize = [](const QVector<OperationLogEntry>& log) {
-		qsizetype bytes = 0;
-		for (const OperationLogEntry& entry : log) {
-			bytes += entry.message.toUtf8().size() + 48;
-		}
-		return bytes;
+	// The encoded size is summed once and the oldest entries' sizes taken off
+	// it, then they are removed in one go: measuring the whole log again for
+	// each entry dropped was quadratic in its length.
+	const auto entrySize = [](const OperationLogEntry& entry) {
+		return static_cast<qsizetype>(entry.message.toUtf8().size()) + 48;
 	};
-	while (!task.log.isEmpty() && encodedSize(task.log) > StudioSettings::kMaximumActivityLogBytes) {
-		task.log.remove(0, 1);
-		++dropped;
+	qsizetype bytes = 0;
+	for (const OperationLogEntry& entry : std::as_const(task.log)) {
+		bytes += entrySize(entry);
+	}
+	qsizetype oversized = 0;
+	while (oversized < task.log.size() && bytes > StudioSettings::kMaximumActivityLogBytes) {
+		bytes -= entrySize(task.log.at(oversized));
+		++oversized;
+	}
+	if (oversized > 0) {
+		task.log.remove(0, oversized);
+		dropped += static_cast<int>(oversized);
 	}
 
 	task.droppedLogEntryCount = dropped;
@@ -373,6 +385,15 @@ int StudioSettings::schemaVersion() const
 
 QVector<RecentProject> StudioSettings::recentProjects() const
 {
+	QVector<RecentProject> projects = recentProjectsUnchecked();
+	for (RecentProject& project : projects) {
+		project.exists = QFileInfo::exists(project.path);
+	}
+	return projects;
+}
+
+QVector<RecentProject> StudioSettings::recentProjectsUnchecked() const
+{
 	QVector<RecentProject> projects;
 
 	const int size = m_settings->beginReadArray(kRecentProjectsArray);
@@ -387,7 +408,6 @@ QVector<RecentProject> StudioSettings::recentProjects() const
 		project.path = path;
 		project.displayName = recentProjectDisplayName(path, m_settings->value(kRecentProjectDisplayNameKey).toString());
 		project.lastOpenedUtc = normalizedTimestamp(m_settings->value(kRecentProjectLastOpenedKey).toDateTime());
-		project.exists = QFileInfo::exists(path);
 		projects.push_back(project);
 	}
 	m_settings->endArray();
@@ -442,7 +462,7 @@ void StudioSettings::recordRecentProject(const QString& path, const QString& dis
 		return;
 	}
 
-	QVector<RecentProject> projects = recentProjects();
+	QVector<RecentProject> projects = recentProjectsUnchecked();
 	projects.erase(
 		std::remove_if(projects.begin(), projects.end(), [&normalizedPath](const RecentProject& project) {
 			return sameProjectPath(project.path, normalizedPath);
@@ -453,7 +473,6 @@ void StudioSettings::recordRecentProject(const QString& path, const QString& dis
 	project.path = normalizedPath;
 	project.displayName = recentProjectDisplayName(normalizedPath, displayName);
 	project.lastOpenedUtc = normalizedTimestamp(openedUtc);
-	project.exists = QFileInfo::exists(normalizedPath);
 	projects.prepend(project);
 
 	if (projects.size() > kMaximumRecentProjects) {
@@ -470,7 +489,7 @@ void StudioSettings::removeRecentProject(const QString& path)
 		return;
 	}
 
-	QVector<RecentProject> projects = recentProjects();
+	QVector<RecentProject> projects = recentProjectsUnchecked();
 	projects.erase(
 		std::remove_if(projects.begin(), projects.end(), [&normalizedPath](const RecentProject& project) {
 			return sameProjectPath(project.path, normalizedPath);
@@ -700,10 +719,40 @@ QVector<RecentActivityTask> StudioSettings::recentActivityTasks() const
 
 void StudioSettings::recordRecentActivityTask(const RecentActivityTask& task)
 {
-	if (task.title.trimmed().isEmpty()) {
+	recordRecentActivityTasks({task});
+}
+
+void StudioSettings::recordRecentActivityTasks(const QVector<RecentActivityTask>& tasks)
+{
+	// The stored history is read once and written once for the whole batch:
+	// on Windows the default store is the registry, where each task is a
+	// couple of dozen values.
+	QVector<RecentActivityTask> records;
+	records.reserve(tasks.size());
+	for (const RecentActivityTask& task : tasks) {
+		if (!task.title.trimmed().isEmpty()) {
+			records.push_back(normalizedRecentActivityTask(task));
+		}
+	}
+	if (records.isEmpty()) {
 		return;
 	}
 
+	QVector<RecentActivityTask> stored = recentActivityTasks();
+	for (const RecentActivityTask& record : std::as_const(records)) {
+		stored.removeIf([&record](const RecentActivityTask& existing) {
+			return existing.id == record.id;
+		});
+		stored.prepend(record);
+	}
+	if (stored.size() > kMaximumRecentActivityTasks) {
+		stored.resize(kMaximumRecentActivityTasks);
+	}
+	writeRecentActivityTasks(stored);
+}
+
+RecentActivityTask StudioSettings::normalizedRecentActivityTask(const RecentActivityTask& task)
+{
 	RecentActivityTask normalized = task;
 	normalized.id = normalized.id.trimmed();
 	normalized.title = normalized.title.trimmed();
@@ -723,19 +772,7 @@ void StudioSettings::recordRecentActivityTask(const RecentActivityTask& task)
 	if (normalized.durationMs <= 0 && normalized.createdUtc.isValid() && normalized.finishedUtc.isValid()) {
 		normalized.durationMs = std::max<qint64>(0, normalized.createdUtc.msecsTo(normalized.finishedUtc));
 	}
-	normalized = boundedActivityTask(normalized);
-
-	QVector<RecentActivityTask> tasks = recentActivityTasks();
-	tasks.erase(
-		std::remove_if(tasks.begin(), tasks.end(), [&normalized](const RecentActivityTask& existing) {
-			return existing.id == normalized.id;
-		}),
-		tasks.end());
-	tasks.prepend(normalized);
-	if (tasks.size() > kMaximumRecentActivityTasks) {
-		tasks.resize(kMaximumRecentActivityTasks);
-	}
-	writeRecentActivityTasks(tasks);
+	return boundedActivityTask(std::move(normalized));
 }
 
 void StudioSettings::clearRecentActivityTasks()
@@ -1238,7 +1275,9 @@ SetupSummary StudioSettings::setupSummary() const
 	const SetupProgress progress = setupProgress();
 	const AccessibilityPreferences preferences = accessibilityPreferences();
 	const AiAutomationPreferences aiPreferences = aiAutomationPreferences();
-	const QVector<RecentProject> projects = recentProjects();
+	// Only the count matters here: checking each remembered folder on disk
+	// would hold every summary on an offline network share.
+	const QVector<RecentProject> projects = recentProjectsUnchecked();
 	const QVector<GameInstallationProfile> installations = gameInstallations();
 	const QVector<SetupStep> steps = setupSteps();
 	const int currentIndex = setupStepIndex(progress.currentStep);
@@ -1248,18 +1287,20 @@ SetupSummary StudioSettings::setupSummary() const
 	summary.currentStepName = setupStepDisplayName(progress.currentStep);
 	summary.currentStepDescription = setupStepDescription(progress.currentStep);
 
+	// The status is a stable id; the next action and the warnings are shown
+	// in the interface and so are translated.
 	if (progress.completed) {
 		summary.status = QStringLiteral("complete");
-		summary.nextAction = QStringLiteral("Open the workspace dashboard and continue normal project work.");
+		summary.nextAction = QCoreApplication::translate("SlopStudioSetup", "Open the workspace dashboard and continue normal project work.");
 	} else if (progress.skipped) {
 		summary.status = QStringLiteral("skipped");
-		summary.nextAction = QStringLiteral("Resume setup when you want to finish tailoring SlopStudio.");
+		summary.nextAction = QCoreApplication::translate("SlopStudioSetup", "Resume setup when you want to finish tailoring SlopStudio.");
 	} else if (progress.started) {
 		summary.status = QStringLiteral("in-progress");
-		summary.nextAction = QStringLiteral("Continue the current setup step or skip setup for now.");
+		summary.nextAction = QCoreApplication::translate("SlopStudioSetup", "Continue the current setup step or skip setup for now.");
 	} else {
 		summary.status = QStringLiteral("not-started");
-		summary.nextAction = QStringLiteral("Start setup to review access, workspace, projects, game installations, toolchains, AI, and CLI choices.");
+		summary.nextAction = QCoreApplication::translate("SlopStudioSetup", "Start setup to review access, workspace, projects, game installations, toolchains, AI, and CLI choices.");
 	}
 
 	for (int index = 0; index < steps.size(); ++index) {
@@ -1277,7 +1318,7 @@ SetupSummary StudioSettings::setupSummary() const
 		const QStringList systemLanguages = systemLanguageTags();
 		const QString firstLanguage = systemLanguages.isEmpty() ? QString() : systemLanguages.first().section(QLatin1Char('-'), 0, 0).section(QLatin1Char('_'), 0, 0).toLower();
 		if (systemLocalizationTargetId() == QStringLiteral("en") && !firstLanguage.isEmpty() && firstLanguage != QStringLiteral("en")) {
-			summary.warnings.push_back(QStringLiteral("The system language (%1) has no SlopStudio translation, so the interface is in English.").arg(systemLanguages.first()));
+			summary.warnings.push_back(QCoreApplication::translate("SlopStudioSetup", "The system language (%1) has no SlopStudio translation, so the interface is in English.").arg(systemLanguages.first()));
 		}
 	}
 	const AccessibilityPreferences defaults;
@@ -1286,16 +1327,16 @@ SetupSummary StudioSettings::setupSummary() const
 		&& preferences.colorVision == defaults.colorVision && !preferences.reducedSaturation && !preferences.thickFocusIndicator
 		&& !preferences.thickTextCursor && !preferences.steadyTextCursor && preferences.uiFontFamily.isEmpty() && !preferences.wideTextSpacing
 		&& preferences.messageDuration == defaults.messageDuration && preferences.soundCues == defaults.soundCues) {
-		summary.warnings.push_back(QStringLiteral("Accessibility preferences are still at defaults."));
+		summary.warnings.push_back(QCoreApplication::translate("SlopStudioSetup", "Accessibility preferences are still at defaults."));
 	}
 	if (projects.isEmpty()) {
-		summary.warnings.push_back(QStringLiteral("No recent project folder has been selected yet."));
+		summary.warnings.push_back(QCoreApplication::translate("SlopStudioSetup", "No recent project folder has been selected yet."));
 	}
 	if (installations.isEmpty()) {
-		summary.warnings.push_back(QStringLiteral("No game installation profile has been added yet."));
+		summary.warnings.push_back(QCoreApplication::translate("SlopStudioSetup", "No game installation profile has been added yet."));
 	}
 	if (!aiPreferences.aiFreeMode && aiPreferences.cloudConnectorsEnabled) {
-		summary.warnings.push_back(QStringLiteral("Cloud AI connectors are allowed: AI features may send what you ask about to the provider you pick, after you confirm each request."));
+		summary.warnings.push_back(QCoreApplication::translate("SlopStudioSetup", "Cloud AI connectors are allowed: AI features may send what you ask about to the provider you pick, after you confirm each request."));
 	}
 
 	return summary;
@@ -2002,6 +2043,7 @@ StudioSession StudioSettings::lastSession() const
 		session.codeViews.push_back(view);
 	}
 	session.ownerProcessId = m_settings->value(kSessionOwnerKey, 0).toLongLong();
+	session.ownerProcessStartedMs = m_settings->value(kSessionOwnerStartedKey, 0).toLongLong();
 	return session;
 }
 
@@ -2024,6 +2066,7 @@ void StudioSettings::setLastSession(const StudioSession& session)
 	}
 	writeValue(kSessionCodeViewsKey, QString::fromUtf8(QJsonDocument(views).toJson(QJsonDocument::Compact)));
 	writeValue(kSessionOwnerKey, session.ownerProcessId);
+	writeValue(kSessionOwnerStartedKey, session.ownerProcessStartedMs);
 }
 
 QString StudioSettings::shellModeRailBehaviour() const
@@ -2311,7 +2354,7 @@ void StudioSettings::writeCompilerToolPathOverrides(const QVector<CompilerToolPa
 	m_settings->endArray();
 }
 
-RecentActivityTask recentActivityTaskFromOperationTask(const OperationTask& task)
+RecentActivityTask recentActivityTaskFromOperationTask(const OperationTask& task, bool withLog)
 {
 	RecentActivityTask record;
 	record.id = task.id;
@@ -2322,8 +2365,15 @@ RecentActivityTask recentActivityTaskFromOperationTask(const OperationTask& task
 	record.progress = task.progress;
 	record.resultSummary = task.resultSummary;
 	record.warnings = task.warnings;
-	record.log = task.log;
-	record.transitions = task.transitions;
+	// Lines the live task already let go count as dropped from the record.
+	record.droppedLogEntryCount = static_cast<int>(std::min<qint64>(task.droppedLogEntries, std::numeric_limits<int>::max()));
+	if (withLog) {
+		record.log = task.log;
+		record.transitions = task.transitions;
+	} else {
+		record.droppedLogEntryCount = static_cast<int>(std::min<qint64>(task.droppedLogEntries + task.log.size(), std::numeric_limits<int>::max()));
+	}
+	record.logTruncated = record.droppedLogEntryCount > 0;
 	record.cancellable = task.cancellable;
 	record.createdUtc = task.createdUtc;
 	record.updatedUtc = task.updatedUtc;

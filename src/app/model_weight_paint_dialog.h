@@ -3,6 +3,7 @@
 #include "app/live_status_label.h"
 #include "core/model_document.h"
 #include <QDialog>
+#include <QImage>
 #include <QMap>
 #include <QPointF>
 #include <algorithm>
@@ -78,6 +79,12 @@ class ModelWeightPaintDialog final : public QDialog
 	QMap<int, double> m_coverage;
 	QSet<int> m_mask;
 	std::shared_ptr<const ModelVertexProjection> m_projection;
+	// The weight markers drawn once for a projection (held, so its address is
+	// not reused), joint, X-ray setting and weights revision; a pointer move
+	// redraws only the brush ring and the pending stroke's coverage over it.
+	QImage m_markers;
+	std::shared_ptr<const ModelVertexProjection> m_markerProjection;
+	QString m_markerKey;
 	QPointF m_pointer, m_last;
 	bool m_hover = false, m_busy = false, m_closeAfter = false, m_refreshing = false;
 	std::function<void()> m_cancel;

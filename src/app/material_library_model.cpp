@@ -416,7 +416,8 @@ void MaterialLibraryModel::requestThumbnail(int row, double time) const
 			animated = entry.animated;
 			problem = entry.rejected || entry.errors > 0;
 			const MaterialDefinition definition = library->definition(row);
-			const MaterialImageSet set = resolveMaterialImages(definition, images);
+			// A stale swatch (a new library, or the model going) stops decoding.
+			const MaterialImageSet set = resolveMaterialImages(definition, images, [&stop]() { return stop->load(); });
 			image = renderMaterialSwatch(definition, set, library->tables, side, time, {}, stop.get()).image;
 		}
 		if (stop->load()) {

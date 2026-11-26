@@ -173,7 +173,7 @@ void ModelEditorDialog::refreshIntersections()
 	m_intersectionFirst->setEnabled(selected);
 	m_intersectionSecond->setEnabled(selected);
 	m_intersectionStatus->setText(current
-									  ? Text::tr("Face pairs: %1 · Poses scanned: %2\nAll surfaces, including contacts between surfaces.")
+									  ? Text::tr("Face pairs: %L1 · Poses scanned: %L2\nAll surfaces, including contacts between surfaces.")
 											.arg(m_intersections.findings.size())
 											.arg(m_intersections.framesScanned)
 									  : Text::tr("Inspect the mesh to update geometry intersections for the chosen poses."));

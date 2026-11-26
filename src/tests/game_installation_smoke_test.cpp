@@ -139,6 +139,26 @@ int main()
 	if (gameKeysAt(steamCandidates, steamQuakeRoot) != QStringList {QStringLiteral("quake")}) {
 		return fail("Expected a folder named Quake to be offered as Quake only, not as Quake II or Quake III too.");
 	}
+	// The scan can be cancelled: asked between folders, a cancelled scan stops
+	// and finds nothing more; one never cancelled finds the same as before.
+	{
+		int asked = 0;
+		const QVector<slopstudio::GameInstallationDetectionCandidate> cancelled = slopstudio::detectSteamGameInstallations({steamDir.path()}, [&asked]() {
+			++asked;
+			return true;
+		});
+		if (!cancelled.isEmpty() || asked != 1) {
+			return fail("Expected a cancelled scan to stop at the first folder.");
+		}
+		asked = 0;
+		const QVector<slopstudio::GameInstallationDetectionCandidate> uncancelled = slopstudio::detectGameInstallations({steamDir.path()}, {}, [&asked]() {
+			++asked;
+			return false;
+		});
+		if (asked < 2 || gameKeysAt(uncancelled, steamQuakeRoot) != QStringList {QStringLiteral("quake")}) {
+			return fail("Expected a scan that is asked but not cancelled to find the Steam Quake folder.");
+		}
+	}
 
 	QTemporaryDir gogDir;
 	if (!gogDir.isValid()) {

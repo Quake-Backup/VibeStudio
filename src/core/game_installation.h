@@ -5,6 +5,8 @@
 #include <QStringList>
 #include <QVector>
 
+#include <functional>
+
 namespace slopstudio {
 
 enum class GameEngineFamily {
@@ -96,8 +98,12 @@ GameInstallationValidation validateGameInstallationProfile(const GameInstallatio
 bool sameGameInstallationId(const QString& left, const QString& right);
 QStringList defaultSteamLibraryRoots();
 QStringList defaultGogLibraryRoots();
-QVector<GameInstallationDetectionCandidate> detectSteamGameInstallations(const QStringList& additionalRoots = {});
-QVector<GameInstallationDetectionCandidate> detectGogGameInstallations(const QStringList& additionalRoots = {});
-QVector<GameInstallationDetectionCandidate> detectGameInstallations(const QStringList& additionalSteamRoots = {}, const QStringList& additionalGogRoots = {});
+// Detection reads each candidate folder's listing once per scan, however many
+// games and packages are tried against it. `isCancelled`, asked between
+// folders, stops the scan early: it then returns what it found so far.
+using GameDetectionCancelled = std::function<bool()>;
+QVector<GameInstallationDetectionCandidate> detectSteamGameInstallations(const QStringList& additionalRoots = {}, const GameDetectionCancelled& isCancelled = {});
+QVector<GameInstallationDetectionCandidate> detectGogGameInstallations(const QStringList& additionalRoots = {}, const GameDetectionCancelled& isCancelled = {});
+QVector<GameInstallationDetectionCandidate> detectGameInstallations(const QStringList& additionalSteamRoots = {}, const QStringList& additionalGogRoots = {}, const GameDetectionCancelled& isCancelled = {});
 
 } // namespace slopstudio

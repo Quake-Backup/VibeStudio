@@ -22,6 +22,7 @@
 #include <QTimer>
 #include <QTimerEvent>
 #include <QVBoxLayout>
+#include <QWheelEvent>
 
 #include <algorithm>
 #include <cmath>
@@ -654,6 +655,26 @@ void BusyOverlay::keyPressEvent(QKeyEvent* event)
 void BusyOverlay::mousePressEvent(QMouseEvent* event)
 {
 	event->accept();
+}
+
+void BusyOverlay::wheelEvent(QWheelEvent* event)
+{
+	// An ignored wheel event goes on to the parent, the covered surface.
+	event->accept();
+}
+
+bool BusyOverlay::focusNextPrevChild(bool next)
+{
+	// Tab from the overlay or its Cancel button arrives here (a child passes
+	// it to its parent). Cancel is the card's only control: focus stays on it,
+	// or on the overlay when the work cannot be cancelled.
+	const Qt::FocusReason reason = next ? Qt::TabFocusReason : Qt::BacktabFocusReason;
+	if (m_cancellable && m_cancelButton->isVisible()) {
+		m_cancelButton->setFocus(reason);
+	} else {
+		setFocus(reason);
+	}
+	return true;
 }
 
 void BusyOverlay::showEvent(QShowEvent* event)

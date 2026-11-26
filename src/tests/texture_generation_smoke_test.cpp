@@ -13,6 +13,7 @@
 
 #include <cmath>
 #include <cstdlib>
+#include <functional>
 #include <iostream>
 
 using namespace slopstudio;
@@ -187,6 +188,28 @@ void checkImageSteps()
 	dark.setPixel(3, 3, qRgb(255, 230, 40));
 	const QImage glow = deriveTextureGlowMap(dark, 0.82);
 	expect(!glow.isNull() && glow.pixel(3, 3) == qRgb(255, 230, 40) && glow.pixel(0, 0) == qRgb(0, 0, 0), "A bright yellow light glows on black.");
+
+	// Cancelling reaches inside a derivation: it is asked every few dozen rows,
+	// and a derivation told to stop returns a null map at once.
+	QImage tall(8, 256, QImage::Format_ARGB32);
+	tall.fill(qRgb(255, 230, 40));
+	int asked = 0;
+	const std::function<bool()> carryOn = [&asked]() { ++asked; return false; };
+	const std::function<bool()> stop = [&asked]() { ++asked; return true; };
+	expect(deriveTextureNormalMap(tall, 2.5, true, carryOn) == deriveTextureNormalMap(tall, 2.5, true)
+			&& deriveTextureGlossMap(tall, carryOn) == deriveTextureGlossMap(tall)
+			&& deriveTextureGlowMap(tall, 0.82, QImage(), -1, carryOn) == deriveTextureGlowMap(tall, 0.82),
+		"A derivation that is not cancelled gives the same map as one without a cancel check.");
+	expect(asked >= 3 * 256 / 64, "Each derivation asks about cancelling while it works through the rows, not only at its end.");
+	asked = 0;
+	expect(deriveTextureNormalMap(tall, 2.5, true, stop).isNull() && asked == 1, "A cancelled normal map stops at the first check and is null.");
+	asked = 0;
+	expect(deriveTextureGlossMap(tall, stop).isNull() && asked == 1, "A cancelled gloss map stops at the first check and is null.");
+	asked = 0;
+	expect(deriveTextureGlowMap(tall, 0.82, QImage(), -1, stop).isNull() && asked == 1, "A cancelled glow map stops at the first check and is null.");
+	int rows = 0;
+	const std::function<bool()> stopLater = [&rows]() { return ++rows > 2; };
+	expect(deriveTextureGlossMap(tall, stopLater).isNull() && rows == 3, "A derivation cancelled part of the way through is null too.");
 }
 
 void checkProcessing()

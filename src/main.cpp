@@ -141,6 +141,28 @@ bool settingsFileValueMissing(const QStringList& args)
 	return false;
 }
 
+// A near miss of --settings-file (`--settings_file`, `--settingsfile`,
+// `-Settings-File`): left alone, the run would read and migrate the real
+// preference store, and a studio run would start on it. Returns the spelling.
+QString misspelledSettingsFileOption(const QStringList& args)
+{
+	for (int index = 1; index < args.size(); ++index) {
+		const QString& argument = args.at(index);
+		if (!argument.startsWith(QLatin1Char('-'))) {
+			continue;
+		}
+		const qsizetype equals = argument.indexOf(QLatin1Char('='));
+		const QString name = equals < 0 ? argument : argument.left(equals);
+		QString key = name.toLower();
+		key.remove(QLatin1Char('-'));
+		key.remove(QLatin1Char('_'));
+		if (key == QLatin1String("settingsfile") && name != QLatin1String("--settings-file")) {
+			return name;
+		}
+	}
+	return {};
+}
+
 // Every `--open <path>` in order. Each is handled exactly like a drop onto the
 // window, so a map opens in Levels, an archive in Packages, and so on.
 QStringList pathsToOpen(const QStringList& args)
@@ -203,6 +225,13 @@ int main(int argc, char** argv)
 
 	// Before anything reads settings, in the studio and on the command line
 	// alike. Plain English: no application, and so no translator, exists yet.
+	const QString misspelledSettingsFile = misspelledSettingsFileOption(args);
+	if (!misspelledSettingsFile.isEmpty()) {
+		const QString message = QCoreApplication::translate("SlopStudioMain", "Unknown option %1; did you mean --settings-file?").arg(misspelledSettingsFile);
+		std::fputs(message.toLocal8Bit().constData(), stderr);
+		std::fputs("\n", stderr);
+		return 2;
+	}
 	if (settingsFileValueMissing(args)) {
 		std::fputs("--settings-file requires a path.\n", stderr);
 		return 2;

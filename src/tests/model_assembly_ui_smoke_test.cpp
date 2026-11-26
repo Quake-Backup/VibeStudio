@@ -228,10 +228,27 @@ int main(int argc, char **argv)
 	// launch). Measure playback from a drawn view, not from renderer start-up.
 	ok &= expect(tests::settleModelViewport(*viewport), "the assembly view has drawn before playback");
 	play->setChecked(true);
+	// Sampling a pose never disables the controls, so Pause and the tree
+	// take clicks while playback runs.
+	bool controlsDisabled = false;
+	QTimer watch;
+	watch.setInterval(2);
+	QObject::connect(&watch, &QTimer::timeout, [&] {
+		controlsDisabled = controlsDisabled || !play->isEnabled() || !tree->isEnabled() || !time->isEnabled() || editor.operationBusy();
+	});
+	watch.start();
 	QEventLoop playback;
 	QTimer::singleShot(300, &playback, &QEventLoop::quit);
 	playback.exec();
-	play->setChecked(false);
+	watch.stop();
+	ok &= expect(!controlsDisabled && play->isEnabled() && play->isChecked(), "playback keeps the controls enabled");
+	// Pause, as a click on the toolbar button triggers it.
+	play->trigger();
+	const double paused = editor.timeSeconds();
+	QEventLoop afterPause;
+	QTimer::singleShot(200, &afterPause, &QEventLoop::quit);
+	afterPause.exec();
+	ok &= expect(!play->isChecked() && editor.timeSeconds() == paused, "Pause during playback is accepted and holds the pose");
 	ok &= expect(editor.timeSeconds() > startTime && modelAssemblyFingerprint(editor.document().assembly()) == beforePlayback &&
 					 !editor.operationBusy() && tests::settleModelViewport(*viewport),
 				 "elapsed playback advances rendered poses without editing the recipe");

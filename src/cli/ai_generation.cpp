@@ -161,6 +161,21 @@ bool writeFile(const QString& path, const QByteArray& bytes, bool overwrite, QSt
 	return true;
 }
 
+// Why `path` cannot be written by this run, checked before anything is generated so a refused
+// destination costs no generation and leaves no other file written; empty when it can.
+QString destinationProblem(const QString& path, bool overwrite)
+{
+	if (QFileInfo::exists(path) && !overwrite) {
+		return QCoreApplication::translate("SlopStudioAiGenerationCli", "%1 exists; pass --overwrite to replace it.").arg(QDir::toNativeSeparators(path));
+	}
+	return QString();
+}
+
+bool isFolderPath(const QString& path)
+{
+	return QFileInfo(path).isDir() || path.endsWith(QLatin1Char('/')) || path.endsWith(QLatin1Char('\\'));
+}
+
 QByteArray pngBytes(const QImage& image)
 {
 	QByteArray bytes;
@@ -644,12 +659,44 @@ AiGenerationCliResult runMapgen(const Options& options, const LevelGenerationSpe
 			return failure(2, error);
 		}
 	}
-	const LevelGenerationResult level = generateMapgenLevel(spec, model ? &*model : nullptr);
+	const bool overwrite = options.has(QStringLiteral("--overwrite"));
+	// Every destination is checked before anything is planned or built: a refused file costs no
+	// generation and leaves none of the others written.
+	if (options.has(QStringLiteral("--output"))) {
+		const QString path = options.value(QStringLiteral("--output"));
+		if (!planOnly && !isFolderPath(path) && QFileInfo(path).suffix().compare(QStringLiteral("map"), Qt::CaseInsensitive) != 0) {
+			return failure(2, QCoreApplication::translate("SlopStudioAiGenerationCli", "A %1 level is written as .%2.").arg(QStringLiteral("Quake-MapGen"), QStringLiteral("map")));
+		}
+		if (planOnly || !isFolderPath(path)) {
+			if (const QString problem = destinationProblem(path, overwrite); !problem.isEmpty()) {
+				return failure(1, problem);
+			}
+		}
+	}
+	if (!planOnly && options.has(QStringLiteral("--preview"))) {
+		const QString path = options.value(QStringLiteral("--preview"));
+		if (QFileInfo(path).suffix().compare(QStringLiteral("png"), Qt::CaseInsensitive) != 0) {
+			return failure(2, QCoreApplication::translate("SlopStudioAiGenerationCli", "--preview writes a PNG image, so its file name must end in .png."));
+		}
+		if (const QString problem = destinationProblem(path, overwrite); !problem.isEmpty()) {
+			return failure(1, problem);
+		}
+	}
+	if (!planOnly && options.has(QStringLiteral("--report"))) {
+		const QString path = options.value(QStringLiteral("--report"));
+		if (QFileInfo(path).suffix().compare(QStringLiteral("json"), Qt::CaseInsensitive) != 0) {
+			return failure(2, QCoreApplication::translate("SlopStudioAiGenerationCli", "--report writes JSON, so its file name must end in .json."));
+		}
+		if (const QString problem = destinationProblem(path, overwrite); !problem.isEmpty()) {
+			return failure(1, problem);
+		}
+	}
+	// A plan needs only the prompt parser and the planner: nothing is laid out, built, or validated.
+	const LevelGenerationResult level = planOnly ? planMapgenLevel(spec, model ? &*model : nullptr) : generateMapgenLevel(spec, model ? &*model : nullptr);
 	QJsonObject report = levelGenerationReportJson(level);
 	if (model) {
 		report.insert(QStringLiteral("ai"), levelMapgenUsageJson(*model));
 	}
-	const bool overwrite = options.has(QStringLiteral("--overwrite"));
 	QString error;
 	QStringList written;
 	const auto writeReport = [&]() {
@@ -695,11 +742,13 @@ AiGenerationCliResult runMapgen(const Options& options, const LevelGenerationSpe
 	result.lines = levelGenerationSummaryLines(level);
 	if (options.has(QStringLiteral("--output"))) {
 		QString path = options.value(QStringLiteral("--output"));
-		if (QFileInfo(path).isDir() || path.endsWith(QLatin1Char('/')) || path.endsWith(QLatin1Char('\\'))) {
+		if (isFolderPath(path)) {
+			// The file name names the game, mode, and seed the prompt chose, so only now is it known;
+			// it is still checked before anything is written.
 			path = QDir(path).filePath(level.suggestedFileName);
-		}
-		if (QFileInfo(path).suffix().compare(QStringLiteral("map"), Qt::CaseInsensitive) != 0) {
-			return failure(2, QCoreApplication::translate("SlopStudioAiGenerationCli", "A %1 level is written as .%2.").arg(level.spec.game, QStringLiteral("map")));
+			if (const QString problem = destinationProblem(path, overwrite); !problem.isEmpty()) {
+				return failure(1, problem);
+			}
 		}
 		if (!writeFile(path, level.mapBytes, overwrite, &error)) {
 			return failure(1, error);

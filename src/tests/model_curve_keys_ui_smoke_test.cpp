@@ -189,6 +189,13 @@ int main(int argc, char **argv)
 		expect(std::abs(retime.previewMesh().surfaces[0].frames[5].positions[2].y - 8) < .0001, "retiming accelerates the sampled pose");
 		retime.findChild<QTabWidget *>("curveKeysTabs")->setCurrentIndex(3);
 		retime.findChild<QSpinBox *>("curveKeysPreviewSample")->setValue(4);
+		{
+			// Stepping through a working-set clip moves the frame, not the mesh.
+			const int loads = retime.property("previewMeshLoads").toInt();
+			retime.findChild<QSpinBox *>("curveKeysPreviewSample")->setValue(3);
+			retime.findChild<QSpinBox *>("curveKeysPreviewSample")->setValue(4);
+			expect(loads > 0 && retime.property("previewMeshLoads").toInt() == loads, "stepping the preview sample keeps the loaded mesh");
+		}
 		auto *preview = retime.findChild<ModelViewport *>("curveKeysPreview");
 		preview->setBackfaceCulling(false);
 		preview->setEditJoint({});

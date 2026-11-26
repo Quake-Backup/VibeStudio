@@ -29,7 +29,7 @@ ModelToolsCliResult fail(int code, const QString &message)
 ModelToolsCliResult runModelOutputs(const QStringList &arguments)
 {
 	const QSet<QString> flags{QStringLiteral("--cli"), QStringLiteral("--json"), QStringLiteral("--quiet"), QStringLiteral("--verbose"),
-							  QStringLiteral("--dry-run"), QStringLiteral("--stale"), QStringLiteral("--progress")};
+							  QStringLiteral("--dry-run"), QStringLiteral("--progress")};
 	const QSet<QString> options{QStringLiteral("--input"),  QStringLiteral("--project"),	  QStringLiteral("--refresh"),
 								QStringLiteral("--forget"), QStringLiteral("--receipt"),	  QStringLiteral("--assembly"),
 								QStringLiteral("--locale"), QStringLiteral("--settings-file"), QStringLiteral("--catalog-root")};
@@ -164,13 +164,19 @@ ModelToolsCliResult runModelOutputs(const QStringList &arguments)
 				++refused;
 				result.lines << Text::tr("Not refreshed: %1: %2").arg(record.key(), refresh.error);
 			}
+			else if (!dryRun && !recordModelOutput(projectRoot, refresh.record, &error))
+			{
+				// The output was written but its receipt still describes the
+				// old one: the next check would call it changed elsewhere.
+				item.insert(QStringLiteral("receiptSaved"), false);
+				item.insert(QStringLiteral("error"), error);
+				++refused;
+				result.lines << Text::tr("Refreshed %1, but its receipt was not saved: %2").arg(record.key(), error);
+			}
 			else
 			{
 				++refreshed;
-				if (!dryRun && !recordModelOutput(projectRoot, refresh.record, &error))
-					result.lines << Text::tr("Refreshed %1, but its receipt was not saved: %2").arg(record.key(), error);
-				else
-					result.lines << (dryRun ? Text::tr("Would refresh %1.") : Text::tr("Refreshed %1.")).arg(record.key());
+				result.lines << (dryRun ? Text::tr("Would refresh %1.") : Text::tr("Refreshed %1.")).arg(record.key());
 			}
 			items.append(item);
 		}

@@ -651,6 +651,49 @@ bool streamingSaveSmoke(const QDir& root)
 	return ok;
 }
 
+// Entries within the retain limit write the deflated bytes kept from the
+// measurement pass; larger ones deflate again. Either way the bytes match.
+bool retainedDeflateSmoke(const QDir& root)
+{
+	bool ok = true;
+	QString error;
+	QByteArray small;
+	QByteArray large;
+	for (int index = 0; index < 4000; ++index) small += QByteArray::number(index % 97) + ' ';
+	for (int index = 0; index < 40000; ++index) large += QByteArray::number(index % 89) + '\n';
+	const QString smallPath = root.filePath(QStringLiteral("retain-small.txt"));
+	const QString largePath = root.filePath(QStringLiteral("retain-large.txt"));
+	ok &= expect(writeFile(smallPath, small) && writeFile(largePath, large), "create retained-deflate inputs");
+	PackageStagingModel plan;
+	ok &= expect(plan.createEmpty(PackageArchiveFormat::Pk3, {}, &error)
+		&& plan.addFile(smallPath, QStringLiteral("small.txt"), &error)
+		&& plan.addFile(largePath, QStringLiteral("large.txt"), &error), "stage entries under and over the retain limit");
+	PackageWriteRequest request;
+	request.format = PackageArchiveFormat::Pk3;
+	request.dryRun = true;
+	request.destinationPath = root.filePath(QStringLiteral("retain.pk3"));
+	request.maximumRetainedDeflateBytes = 0;
+	const auto twice = plan.writeArchive(request);
+	request.maximumRetainedDeflateBytes = small.size() + 1;
+	const auto mixed = plan.writeArchive(request);
+	request.maximumRetainedDeflateBytes = PackageWriteRequest().maximumRetainedDeflateBytes;
+	const auto kept = plan.writeArchive(request);
+	ok &= expect(twice.succeeded() && mixed.succeeded() && kept.succeeded(), "retained-deflate writes must succeed");
+	ok &= expect(twice.sha256 == mixed.sha256 && twice.sha256 == kept.sha256 && twice.bytesWritten == kept.bytesWritten,
+		"kept measurement bytes must give the same archive as deflating again");
+	ok &= expect(twice.deflatePasses == 4 && mixed.deflatePasses == 3 && kept.deflatePasses == 2,
+		"only entries over the retain limit may be deflated a second time");
+	request.dryRun = false;
+	const auto written = plan.writeArchive(request);
+	PackageArchive archive;
+	QByteArray smallBack;
+	QByteArray largeBack;
+	ok &= expect(written.succeeded() && written.sha256 == kept.sha256 && archive.load(request.destinationPath, &error)
+		&& archive.readEntryBytes(QStringLiteral("small.txt"), &smallBack, &error) && archive.readEntryBytes(QStringLiteral("large.txt"), &largeBack, &error)
+		&& smallBack == small && largeBack == large, "kept deflate bytes must round trip");
+	return ok;
+}
+
 } // namespace
 
 int main()
@@ -1174,6 +1217,56 @@ int main()
 			"once one occurrence is left, its path should read, and read the staged bytes");
 		ok &= expect(!repeated.readEntryBytes(QStringLiteral("THINGS"), &replacedBytes, &error) && error.contains(QStringLiteral("ambiguous")),
 			"an earlier snapshot should keep answering for its own plan");
+
+		// Folder deletions: one plan preparation for the batch, the same staged
+		// operations, plan and folder identities as the single calls.
+		QDir folderSource(root.filePath(QStringLiteral("batch-folders")));
+		ok &= expect(folderSource.mkpath(QStringLiteral("a")) && folderSource.mkpath(QStringLiteral("c/d")) && folderSource.mkpath(QStringLiteral("e"))
+				&& folderSource.mkpath(QStringLiteral("keep"))
+				&& writeFile(folderSource.filePath(QStringLiteral("a/one.txt")), QByteArray("one"))
+				&& writeFile(folderSource.filePath(QStringLiteral("c/d/two.txt")), QByteArray("two"))
+				&& writeFile(folderSource.filePath(QStringLiteral("c/three.txt")), QByteArray("three"))
+				&& writeFile(folderSource.filePath(QStringLiteral("e/four.txt")), QByteArray("four"))
+				&& writeFile(folderSource.filePath(QStringLiteral("keep/five.txt")), QByteArray("five")), "folder batch fixture should be written");
+		PackageArchive folderArchive;
+		ok &= expect(folderArchive.load(folderSource.absolutePath(), &error), "folder batch fixture should load");
+		const QStringList batchFolders {QStringLiteral("e"), QStringLiteral("a"), QStringLiteral("c")};
+		PackageStagingModel singleFolders;
+		PackageStagingModel batchFolderDelete;
+		ok &= expect(singleFolders.loadBaseArchive(folderArchive, &error) && batchFolderDelete.loadBaseArchive(folderArchive, &error), "folder batch fixtures should stage");
+		ok &= expect(singleFolders.beginOperationGroup(QStringLiteral("Delete folders"), &error), "single folder deletions should open a group");
+		for (const QString& folder : batchFolders) {
+			ok &= expect(singleFolders.deleteDirectory(folder, &error), "a single folder deletion should stage");
+		}
+		ok &= expect(singleFolders.endOperationGroup(true, &error), "single folder deletions should commit");
+		ok &= expect(batchFolderDelete.beginOperationGroup(QStringLiteral("Delete folders"), &error)
+				&& batchFolderDelete.deleteDirectories(batchFolders, &error) && error.isEmpty()
+				&& batchFolderDelete.endOperationGroup(true, &error),
+			"a batch folder deletion should stage and commit");
+		ok &= expect(samePlan(singleFolders, batchFolderDelete), "a batch folder deletion should stage the operations and plan of the single calls");
+		bool sameIdentities = singleFolders.operations().size() == 3 && batchFolderDelete.operations().size() == 3;
+		for (qsizetype at = 0; sameIdentities && at < 3; ++at) {
+			sameIdentities = !batchFolderDelete.operations().at(at).sourceTreeIdentity.isEmpty()
+				&& singleFolders.operations().at(at).sourceTreeIdentity == batchFolderDelete.operations().at(at).sourceTreeIdentity
+				&& batchFolderDelete.operations().at(at).type == PackageStageOperationType::DeleteDirectory;
+		}
+		ok &= expect(sameIdentities, "a batch folder deletion should record the folder identities of the single calls");
+		ok &= expect(plannedPaths(batchFolderDelete) == QStringList({QStringLiteral("keep"), QStringLiteral("keep/five.txt")})
+				|| plannedPaths(batchFolderDelete) == QStringList({QStringLiteral("keep/five.txt")}),
+			"a batch folder deletion should remove exactly the named folders");
+		const qsizetype folderPlanSize = singleFolders.plannedEntries().size();
+		ok &= expect(batchFolderDelete.undo() && !batchFolderDelete.canUndo() && batchFolderDelete.plannedEntries().size() > folderPlanSize,
+			"a grouped batch folder deletion should be one undo step");
+		PackageStagingModel refusedFolders;
+		ok &= expect(refusedFolders.loadBaseArchive(folderArchive, &error) && refusedFolders.beginOperationGroup(QStringLiteral("Refused"), &error), "folder refusal fixture should stage");
+		ok &= expect(!refusedFolders.deleteDirectories({QStringLiteral("a"), QStringLiteral("missing")}, &error) && !error.isEmpty() && refusedFolders.operations().isEmpty(),
+			"a missing folder should refuse the batch before anything is staged");
+		ok &= expect(!refusedFolders.deleteDirectories({QStringLiteral("c"), QStringLiteral("c/d")}, &error) && !error.isEmpty() && refusedFolders.operations().isEmpty(),
+			"a folder inside one deleted earlier in the batch should refuse it, as the single call does");
+		ok &= expect(!refusedFolders.deleteDirectories({QStringLiteral("a"), QStringLiteral("A")}, &error) && refusedFolders.operations().isEmpty(),
+			"a folder named twice should refuse the batch");
+		ok &= expect(refusedFolders.deleteDirectories({}, &error) && error.isEmpty() && refusedFolders.operations().isEmpty(), "an empty folder batch should change nothing");
+		ok &= expect(refusedFolders.endOperationGroup(false, &error) && !refusedFolders.isModified(), "a refused folder batch should leave the document unmodified");
 	}
 
 	// Two maps with no source order to read them in is genuinely ambiguous:
@@ -1411,6 +1504,7 @@ int main()
 
 	checkpoint("Staging, publication and ZIP64 boundary fixtures");
 	ok &= streamingSaveSmoke(root);
+	ok &= retainedDeflateSmoke(root);
 	checkpoint("Streaming save and cancellation across seven formats");
 	ok &= manifestStreamingSmoke();
 	checkpoint("Manifest streaming");

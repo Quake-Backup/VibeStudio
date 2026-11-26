@@ -533,7 +533,10 @@ private:
 	void refreshRecentProjects();
 	void openProjectFolder();
 	void addGameInstallationProfile();
+	// Scans the Steam and GOG libraries off the interface thread, as an
+	// Activity task that can be cancelled.
 	void detectGameInstallationProfiles();
+	void finishGameInstallationDetection(const QVector<GameInstallationDetectionCandidate>& candidates, const QString& taskId, bool cancelled);
 	void importSelectedDetectedInstallation();
 	void removeSelectedGameInstallation();
 	void selectCurrentGameInstallation();
@@ -2206,6 +2209,15 @@ private:
 	// one. Streamed output calls this for every line, and the lines that
 	// arrive within one beat cost a single refresh.
 	void scheduleActivityDetailsRefresh(const QString& taskId);
+	// The buffer a worker thread's lines for that task go through, made on
+	// the interface thread before the worker starts.
+	std::shared_ptr<OperationLogBuffer> activityLogBuffer(const QString& taskId);
+	// For worker threads: adds a line (and the progress a stage boundary
+	// reports) for the task; the interface thread takes them in batches.
+	void queueActivityLogLine(const std::shared_ptr<OperationLogBuffer>& buffer, const QString& taskId, OperationLogLine line);
+	// Takes the task's buffered lines in now. A finished run lets its buffer
+	// go: call it first thing when the run's result arrives.
+	void drainActivityLog(const QString& taskId, bool finished = false);
 	// Tool discovery for the open project, kept for a minute: it walks the
 	// search paths on disk, and most refreshes of the window ask for it.
 	// compilerToolPathsChanged() forgets it. `loadedManifest` spares reading
@@ -3303,12 +3315,18 @@ private:
 	// Streamed log lines waiting for one refresh of the task details.
 	QTimer* m_activityDetailsTimer = nullptr;
 	QSet<QString> m_activityDetailsPending;
+	// Each running task's lines from its worker thread, waiting for the next
+	// batch (queueActivityLogLine()).
+	QHash<QString, std::shared_ptr<OperationLogBuffer>> m_activityLogBuffers;
 	// The task and section the details last opened on: a refresh of the same
 	// task leaves the reader on the section they chose.
 	QString m_activityDetailsShown;
 	// The selected task's log as shown, so a longer log formats its new lines only.
 	QString m_activityLogTaskId;
-	qsizetype m_activityLogEntries = 0;
+	// Entries of the whole log already in the text, and how many of the
+	// oldest the task had let go when the text was started.
+	qint64 m_activityLogEntries = 0;
+	qint64 m_activityLogDropped = 0;
 	QString m_activityLogText;
 	// Visible work in the status bar (see refreshWorkIndicator()): a ring
 	// beside the Activity button, shown while anything is busy. Its own
@@ -3338,6 +3356,12 @@ private:
 	QThread* m_compilerRunThread = nullptr;
 	QThread* m_buildPipelineThread = nullptr;
 	QVector<GameInstallationDetectionCandidate> m_detectedInstallationCandidates;
+	// The Detect Game Installations scan while it runs: its worker, its
+	// Activity task, the flag its Cancel sets, and the button it disables.
+	QPointer<QThread> m_installationDetectThread;
+	QString m_installationDetectTaskId;
+	std::shared_ptr<std::atomic_bool> m_installationDetectCancel;
+	QPointer<QPushButton> m_detectInstallsButton;
 	IdTechPaletteResolution m_paletteResolution;
 	bool m_paletteResolutionValid = false;
 	std::atomic_bool m_packageExtractionCancelRequested {false};

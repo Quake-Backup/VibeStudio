@@ -47,6 +47,29 @@ bool indexModelVertices(ModelVertexProjection *projection, const std::atomic_boo
 	return !stopped(cancelled);
 }
 
+QVector<int> modelVertexCandidates(const ModelVertexProjection &projection, const QRectF &area)
+{
+	QVector<int> result;
+	if (projection.logicalSize.isEmpty() || !std::isfinite(area.left()) || !std::isfinite(area.top()) || !std::isfinite(area.right()) ||
+		!std::isfinite(area.bottom()))
+	{
+		return result;
+	}
+	const QRectF bounds = area.normalized();
+	const int left = cell(bounds.left(), projection.logicalSize.width());
+	const int right = cell(bounds.right(), projection.logicalSize.width());
+	const int top = cell(bounds.top(), projection.logicalSize.height());
+	const int bottom = cell(bounds.bottom(), projection.logicalSize.height());
+	for (int y = top; y <= bottom; ++y)
+	{
+		for (int x = left; x <= right; ++x)
+		{
+			result += projection.cells[y * ModelVertexProjection::cellCount + x];
+		}
+	}
+	return result;
+}
+
 int pickModelVertex(const ModelVertexProjection &projection, QPointF point, double tolerance, bool xray)
 {
 	if (!finite(point) || !std::isfinite(tolerance) || tolerance < 0 || tolerance > 64 || projection.logicalSize.isEmpty())

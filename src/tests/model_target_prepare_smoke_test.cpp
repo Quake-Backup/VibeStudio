@@ -14,6 +14,7 @@
 #include "core/model_targets.h"
 #include "core/project_manifest.h"
 #include "core/studio_settings.h"
+#include "tests/model_decode_issue_fixtures.h"
 #include "tests/model_targets_test_helpers.h"
 
 #include <QCoreApplication>
@@ -547,9 +548,11 @@ void checkDelivery(const QString &directory)
 		   "a target is the one named, else the project's, else the installation's, else the format's default");
 }
 
-int run(const QString &executable, const QString &settings, const QStringList &arguments, QJsonObject *json)
+int run(const QString &executable, const QString &settings, const QStringList &arguments, QJsonObject *json, const QString &workingDirectory = {})
 {
 	QProcess process;
+	if (!workingDirectory.isEmpty())
+		process.setWorkingDirectory(workingDirectory);
 	process.start(executable, QStringList{QStringLiteral("--cli"), QStringLiteral("--settings-file"), settings} + arguments + QStringList{QStringLiteral("--json")});
 	if (!process.waitForFinished(180000))
 	{
@@ -599,6 +602,48 @@ void checkCli(const QString &executable, const QString &directory)
 			   &json) == 4 &&
 			   !json.value(QStringLiteral("ready")).toBool() && !json.value(QStringLiteral("changed")).toBool(),
 		   "a preparation that leaves blockers exits 4");
+	// A model named relative to the working folder still reads its loose
+	// companions: the OBJ's material library binds the surface to its image.
+	const auto objFolder = QDir(directory).filePath(QStringLiteral("cli/objrel"));
+	QDir().mkpath(objFolder);
+	const auto writeText = [&](const QString &name, const QByteArray &text)
+	{
+		QFile file(QDir(objFolder).filePath(name));
+		expect(file.open(QIODevice::WriteOnly) && file.write(text) == text.size(), "write a CLI fixture");
+	};
+	writeText(QStringLiteral("crate.mtl"), "newmtl wall\nmap_Kd wall.tga\n");
+	writeText(QStringLiteral("crate.obj"), "mtllib crate.mtl\nv 0 0 0\nv 32 0 0\nv 32 32 0\nv 0 32 0\nvt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\n"
+										   "usemtl wall\nf 1/1 2/2 3/3\nf 1/1 3/3 4/4\n");
+	const auto objPrepared = QDir(objFolder).filePath(QStringLiteral("crate.prepared.mesh.json"));
+	run(executable, settings,
+		{QStringLiteral("model"), QStringLiteral("prepare"), QStringLiteral("crate.obj"), QStringLiteral("--format"), QStringLiteral("md3"), QStringLiteral("--output"),
+		 objPrepared},
+		&json, objFolder);
+	{
+		ModelDocument reread;
+		expect(json.value(QStringLiteral("written")).toBool() && reread.load(objPrepared, &error) && !reread.mesh().surfaces.isEmpty() &&
+				   reread.mesh().surfaces.first().skinPaths.value(0) == QStringLiteral("wall.tga"),
+			   "model prepare reads the companions of a model named by a relative path");
+	}
+	// An import that only omissions refuse exits 4 with the hint, as model
+	// import does, and --accept-omissions lets targets and prepare go ahead.
+	const auto lwo = QDir(directory).filePath(QStringLiteral("cli/layered.lwo"));
+	{
+		const auto layered = layeredLightWave(true);
+		QFile file(lwo);
+		expect(file.open(QIODevice::WriteOnly) && file.write(layered) == layered.size(), "write a layered LightWave object");
+	}
+	for (const auto &action : {QStringLiteral("targets"), QStringLiteral("prepare")})
+	{
+		const QStringList base{QStringLiteral("model"), action, lwo, QStringLiteral("--format"), QStringLiteral("md3")};
+		const auto extra = action == QStringLiteral("prepare") ? QStringList{QStringLiteral("--dry-run")} : QStringList{};
+		expect(run(executable, settings, base + extra, &json) == 4 &&
+				   json.value(QStringLiteral("message")).toString().contains(QStringLiteral("--accept-omissions")),
+			   "pending omissions exit 4 and name --accept-omissions");
+		const int accepted = run(executable, settings, base + extra + QStringList{QStringLiteral("--accept-omissions")}, &json);
+		expect(accepted == 0 && (json.contains(QStringLiteral("reports")) || json.contains(QStringLiteral("changed"))),
+			   "--accept-omissions checks or prepares the model");
+	}
 	// A project's saved target is what model build and model lod use there.
 	const auto project = QDir(directory).filePath(QStringLiteral("cliproject"));
 	QDir().mkpath(project);

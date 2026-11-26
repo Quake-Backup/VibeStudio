@@ -493,7 +493,10 @@ CompilerRegistrySummary discoverCompilerTools(const CompilerRegistryOptions& opt
 		if (options.probeVersions) {
 			probeCompilerVersion(&discovery, options.versionProbeStartTimeoutMs, options.versionProbeTimeoutMs);
 		}
-		if (!discovery.sourceAvailable && !userInstalled) {
+		// The source folder is resolved in the project, where an ordinary project
+		// has none: it matters only when there is no program to run, since then
+		// building the compiler from source is the way to get one.
+		if (!discovery.sourceAvailable && !userInstalled && !discovery.executableAvailable) {
 			discovery.warnings << QCoreApplication::translate("SlopStudioCompilerRegistry", "Compiler source directory is missing.");
 		}
 		if (!discovery.executableAvailable) {

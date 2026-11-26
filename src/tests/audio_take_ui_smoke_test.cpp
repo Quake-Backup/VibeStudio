@@ -1,5 +1,6 @@
 #include "app/application_shell.h"
 #include "app/audio_session_dialog.h"
+#include "app/audio_session_timeline.h"
 #include "app/audio_take_dialog.h"
 #include "app/studio_theme.h"
 #include "core/studio_settings.h"
@@ -125,6 +126,24 @@ int main(int argc, char **argv)
 	             "redo retains protected recording provenance");
 	ok &= expect(session.saveSession(path("voice.vssession")) && wait([&] { return !session.isBusy(); }),
 	             "recorded session saves through native services");
+	{
+		// An open take disables the timeline, which moves the keyboard focus on;
+		// closing the take gives it back.
+		session.show();
+		auto *timeline = session.findChild<AudioSessionTimeline *>();
+		timeline->setFocus();
+		ok &= expect(session.focusWidget() == timeline, "the timeline takes the keyboard focus");
+		ok &= expect(session.openTake(), "the session opens a take");
+		auto *take = session.findChild<AudioTakeDialog *>();
+		QCoreApplication::processEvents();
+		ok &= expect(take && session.isBusy() && session.focusWidget() != timeline,
+		             "an open take disables the timeline and moves the focus on");
+		if (take)
+			static_cast<QDialog *>(take)->reject();
+		ok &= expect(wait([&] { return !session.isBusy(); }) && session.focusWidget() == timeline,
+		             "the timeline has the keyboard focus again after the take closes");
+		session.hide();
+	}
 	{
 		ApplicationShell shell(nullptr, std::make_unique<FakeAudioPlaybackBackend>());
 		shell.openPathFromCommandLine(path("voice.vstake"));

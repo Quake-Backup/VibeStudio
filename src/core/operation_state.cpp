@@ -1,6 +1,10 @@
 #include "core/operation_state.h"
 
+#include <QMutexLocker>
+#include <QUuid>
+
 #include <algorithm>
+#include <utility>
 
 namespace slopstudio {
 
@@ -18,10 +22,22 @@ QString normalizedId(const QString& id)
 
 } // namespace
 
+OperationStateModel::OperationStateModel()
+	// Eight hex digits of a random id: enough that two sessions' tasks never
+	// meet in the stored history, short enough to read in a log.
+	: m_runToken(QUuid::createUuid().toString(QUuid::Id128).left(8))
+{
+}
+
+QString OperationStateModel::runToken() const
+{
+	return m_runToken;
+}
+
 QString OperationStateModel::createTask(const QString& title, const QString& detail, const QString& source, OperationState initialState, bool cancellable)
 {
 	OperationTask task;
-	task.id = QStringLiteral("task-%1").arg(m_nextId++);
+	task.id = QStringLiteral("task-%1-%2").arg(m_runToken).arg(m_nextId++);
 	task.title = title.trimmed().isEmpty() ? QStringLiteral("Untitled Operation") : title.trimmed();
 	task.detail = detail.trimmed();
 	task.source = source.trimmed();
@@ -67,7 +83,7 @@ bool OperationStateModel::transitionTask(const QString& taskId, OperationState s
 	touch(*task, state);
 	task->cancellable = task->cancellable && operationStateAllowsCancellation(state);
 	if (!message.trimmed().isEmpty()) {
-		task->log.push_back({task->updatedUtc, state, message.trimmed()});
+		appendLogEntry(*task, state, message.trimmed());
 	}
 	recordTransition(*task, state, message);
 	return true;
@@ -84,7 +100,7 @@ bool OperationStateModel::setProgress(const QString& taskId, int current, int to
 	task->progress.current = std::clamp(current, 0, task->progress.total);
 	touch(*task, task->state);
 	if (!message.trimmed().isEmpty()) {
-		task->log.push_back({task->updatedUtc, task->state, message.trimmed()});
+		appendLogEntry(*task, task->state, message.trimmed());
 	}
 	return true;
 }
@@ -96,9 +112,14 @@ bool OperationStateModel::appendLog(const QString& taskId, OperationState state,
 		return false;
 	}
 
+	// A streamed line is a transition only when it changes the task's state:
+	// a compiler's output is the log, not the timeline.
+	const OperationState previousState = task->state;
 	touch(*task, state);
-	task->log.push_back({task->updatedUtc, state, message.trimmed()});
-	recordTransition(*task, state, message);
+	appendLogEntry(*task, state, message.trimmed());
+	if (state != previousState) {
+		recordTransition(*task, state, message);
+	}
 	return true;
 }
 
@@ -111,7 +132,7 @@ bool OperationStateModel::appendWarning(const QString& taskId, const QString& wa
 
 	task->warnings.push_back(warning.trimmed());
 	touch(*task, OperationState::Warning);
-	task->log.push_back({task->updatedUtc, OperationState::Warning, warning.trimmed()});
+	appendLogEntry(*task, OperationState::Warning, warning.trimmed());
 	recordTransition(*task, OperationState::Warning, warning);
 	return true;
 }
@@ -130,7 +151,7 @@ bool OperationStateModel::completeTask(const QString& taskId, const QString& res
 	task->finishedUtc = task->updatedUtc;
 	task->cancellable = false;
 	if (!task->resultSummary.isEmpty()) {
-		task->log.push_back({task->updatedUtc, task->state, task->resultSummary});
+		appendLogEntry(*task, task->state, task->resultSummary);
 	}
 	recordTransition(*task, task->state, task->resultSummary);
 	return true;
@@ -148,7 +169,7 @@ bool OperationStateModel::failTask(const QString& taskId, const QString& resultS
 	task->finishedUtc = task->updatedUtc;
 	task->cancellable = false;
 	if (!task->resultSummary.isEmpty()) {
-		task->log.push_back({task->updatedUtc, OperationState::Failed, task->resultSummary});
+		appendLogEntry(*task, OperationState::Failed, task->resultSummary);
 	}
 	recordTransition(*task, OperationState::Failed, task->resultSummary);
 	return true;
@@ -165,7 +186,7 @@ bool OperationStateModel::cancelTask(const QString& taskId, const QString& resul
 	touch(*task, OperationState::Cancelled);
 	task->finishedUtc = task->updatedUtc;
 	task->cancellable = false;
-	task->log.push_back({task->updatedUtc, OperationState::Cancelled, task->resultSummary});
+	appendLogEntry(*task, OperationState::Cancelled, task->resultSummary);
 	recordTransition(*task, OperationState::Cancelled, task->resultSummary);
 	return true;
 }
@@ -266,6 +287,55 @@ void OperationStateModel::recordTransition(OperationTask& task, OperationState s
 		}
 	}
 	task.transitions.push_back({task.updatedUtc, state, task.durationMs, trimmed});
+}
+
+void OperationStateModel::appendLogEntry(OperationTask& task, OperationState state, const QString& message)
+{
+	task.log.push_back({task.updatedUtc, state, message});
+	if (task.log.size() > kMaximumTaskLogEntries) {
+		// A tenth at a time, so the move of what stays is paid once per few
+		// thousand lines rather than on every one.
+		const qsizetype excess = task.log.size() - kMaximumTaskLogEntries + kMaximumTaskLogEntries / 10;
+		task.log.remove(0, excess);
+		task.droppedLogEntries += excess;
+	}
+}
+
+bool OperationLogBuffer::push(OperationLogLine line)
+{
+	const QMutexLocker locker(&m_mutex);
+	const bool wasEmpty = m_lines.isEmpty();
+	m_lines.push_back(std::move(line));
+	return wasEmpty;
+}
+
+QVector<OperationLogLine> OperationLogBuffer::take()
+{
+	const QMutexLocker locker(&m_mutex);
+	return std::exchange(m_lines, {});
+}
+
+qsizetype OperationLogBuffer::pending() const
+{
+	const QMutexLocker locker(&m_mutex);
+	return m_lines.size();
+}
+
+int applyOperationLogLines(OperationStateModel& model, const QString& taskId, const QVector<OperationLogLine>& lines)
+{
+	if (!model.contains(taskId)) {
+		return 0;
+	}
+	int applied = 0;
+	for (const OperationLogLine& line : lines) {
+		if (line.progressTotal >= 0) {
+			model.setProgress(taskId, line.progressCurrent, line.progressTotal);
+		}
+		if (model.appendLog(taskId, line.state, line.message)) {
+			++applied;
+		}
+	}
+	return applied;
 }
 
 QString operationStateId(OperationState state)

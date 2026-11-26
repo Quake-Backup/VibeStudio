@@ -533,6 +533,16 @@ QString modelMebibytesText(qint64 bytes, const QLocale &locale = QLocale::c());
 bool parseEditableModel(const QByteArray &bytes, ModelMesh *mesh, QString *error = nullptr, const ModelWorkControl &control = {});
 bool applyModelEdit(ModelMesh *mesh, const ModelEdit &edit, ModelSelection *resultingSelection = nullptr, QString *error = nullptr,
 					const ModelWorkControl &control = {}, ModelEditReport *report = nullptr);
+struct ModelEditOptions
+{
+	// The input already passed validation, so the edit does not validate it
+	// again (its result is still validated). Set it only when `mesh` is an
+	// unchanged copy of ModelDocument::mesh(), which was validated when the
+	// document adopted it: previews that re-run an edit on every pointer move.
+	bool trustedInput = false;
+};
+bool applyModelEdit(ModelMesh *mesh, const ModelEdit &edit, const ModelEditOptions &options, ModelSelection *resultingSelection = nullptr,
+					QString *error = nullptr, const ModelWorkControl &control = {}, ModelEditReport *report = nullptr);
 // Native export with ModelExportOptions::frame set to `frame`.
 QByteArray exportEditableModel(const ModelMesh &mesh, const QString &format, int frame = 0, QString *error = nullptr,
 							   const ModelWorkControl &control = {}, ModelExportReport *report = nullptr);

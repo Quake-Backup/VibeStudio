@@ -483,7 +483,9 @@ void LevelGenerationDialog::generateWithMapgen()
 		if (m_hooks.beginTask) {
 			m_task = m_hooks.beginTask(tr("Generate Level"), tr("Quake-MapGen is planning \"%1\" by its rules.").arg(about));
 		}
-		runInBackground(tr("Planning, laying out, building, and analysing the level…"), [spec] { return generateMapgenLevel(spec); }, {});
+		// Cancel stops Quake-MapGen at its next step; closing the dialog then waits only for that.
+		runInBackground(tr("Planning, laying out, building, and analysing the level…"),
+			[spec, cancelled = m_work->cancelled] { return generateMapgenLevel(spec, nullptr, cancelled.get()); }, {});
 		return;
 	}
 	if (spec.prompt.isEmpty()) {
@@ -673,8 +675,9 @@ void LevelGenerationDialog::showResult(const LevelGenerationResult& result, cons
 	}
 	// A layout that failed validation still has its report to read.
 	m_saveReport->setEnabled(!result.generatorReport.isEmpty());
-	if (mapgen && m_seedFromPrompt->isChecked() && result.spec.seed >= 0) {
-		m_seed->setValue(int(std::clamp<qint64>(result.spec.seed, 0, 999999999)));
+	// A seed the box cannot hold is not shown capped: that number would build another map.
+	if (mapgen && m_seedFromPrompt->isChecked() && result.spec.seed >= 0 && result.spec.seed <= m_seed->maximum()) {
+		m_seed->setValue(int(result.spec.seed));
 	}
 	if (!result.ok) {
 		const QString message = tr("The level could not be built: %1").arg(result.error);
@@ -737,8 +740,9 @@ void LevelGenerationDialog::cancelGeneration()
 		m_client->cancel();
 		return;
 	}
-	// The build itself is quick; its result is dropped. A Quake-MapGen text
-	// model stops waiting for its answer.
+	// The studio's build is quick; its result is dropped. Quake-MapGen stops
+	// at its next step (between candidates, repair passes and analyses), and
+	// its text model stops waiting for an answer.
 	m_work->discard = true;
 	m_work->cancelled->store(true);
 	m_status->setText(tr("Cancelling…"));

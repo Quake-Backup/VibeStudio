@@ -94,6 +94,12 @@ int sourceIndex(int index, int length, bool wrap)
 	return wrap ? wrapIndex(index, length) : std::clamp(index, 0, length - 1);
 }
 
+// The companion-map derivations ask their caller every 32 rows whether to stop.
+bool derivationCancelled(const std::function<bool()>& cancelled, int row)
+{
+	return cancelled && (row & 31) == 0 && cancelled();
+}
+
 // One row or column, resampled. Shrinking averages the source pixels each
 // output pixel covers, weighted by how much of each it covers; enlarging
 // interpolates between the two nearest.
@@ -690,7 +696,7 @@ QImage cropTextureToAspect(const QImage& image, QSize aspect)
 	return image.copy(0, (image.height() - height) / 2, image.width(), height);
 }
 
-QImage deriveTextureNormalMap(const QImage& source, double strength, bool wrap)
+QImage deriveTextureNormalMap(const QImage& source, double strength, bool wrap, const std::function<bool()>& cancelled)
 {
 	if (source.isNull()) {
 		return {};
@@ -700,6 +706,9 @@ QImage deriveTextureNormalMap(const QImage& source, double strength, bool wrap)
 	const int height = image.height();
 	std::vector<double> heights(size_t(width) * size_t(height));
 	for (int y = 0; y < height; ++y) {
+		if (derivationCancelled(cancelled, y)) {
+			return {};
+		}
 		const auto* row = reinterpret_cast<const QRgb*>(image.constScanLine(y));
 		for (int x = 0; x < width; ++x) {
 			heights[size_t(y) * size_t(width) + size_t(x)] = luminance(row[x]);
@@ -710,6 +719,9 @@ QImage deriveTextureNormalMap(const QImage& source, double strength, bool wrap)
 	};
 	QImage out(width, height, QImage::Format_ARGB32);
 	for (int y = 0; y < height; ++y) {
+		if (derivationCancelled(cancelled, y)) {
+			return {};
+		}
 		auto* row = reinterpret_cast<QRgb*>(out.scanLine(y));
 		for (int x = 0; x < width; ++x) {
 			// Sobel: brightness rising to the right tilts the normal left, and
@@ -730,7 +742,7 @@ QImage deriveTextureNormalMap(const QImage& source, double strength, bool wrap)
 	return out;
 }
 
-QImage deriveTextureGlossMap(const QImage& source)
+QImage deriveTextureGlossMap(const QImage& source, const std::function<bool()>& cancelled)
 {
 	if (source.isNull()) {
 		return {};
@@ -738,6 +750,9 @@ QImage deriveTextureGlossMap(const QImage& source)
 	const QImage image = source.convertToFormat(QImage::Format_ARGB32);
 	QImage out(image.size(), QImage::Format_ARGB32);
 	for (int y = 0; y < image.height(); ++y) {
+		if (derivationCancelled(cancelled, y)) {
+			return {};
+		}
 		const auto* in = reinterpret_cast<const QRgb*>(image.constScanLine(y));
 		auto* row = reinterpret_cast<QRgb*>(out.scanLine(y));
 		for (int x = 0; x < image.width(); ++x) {
@@ -751,7 +766,7 @@ QImage deriveTextureGlossMap(const QImage& source)
 	return out;
 }
 
-QImage deriveTextureGlowMap(const QImage& source, double threshold, const QImage& indexed, int fullbrightStart)
+QImage deriveTextureGlowMap(const QImage& source, double threshold, const QImage& indexed, int fullbrightStart, const std::function<bool()>& cancelled)
 {
 	if (source.isNull()) {
 		return {};
@@ -762,6 +777,9 @@ QImage deriveTextureGlowMap(const QImage& source, double threshold, const QImage
 	bool any = false;
 	const bool fromPalette = !indexed.isNull() && indexed.format() == QImage::Format_Indexed8 && indexed.size() == image.size() && fullbrightStart > 0;
 	for (int y = 0; y < image.height(); ++y) {
+		if (derivationCancelled(cancelled, y)) {
+			return {};
+		}
 		const auto* in = reinterpret_cast<const QRgb*>(image.constScanLine(y));
 		auto* row = reinterpret_cast<QRgb*>(out.scanLine(y));
 		const uchar* indices = fromPalette ? indexed.constScanLine(y) : nullptr;

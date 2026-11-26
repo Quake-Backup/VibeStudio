@@ -681,7 +681,9 @@ void parseRadiantDefinitions(const QString& text, const QString& path, EntityDef
 		}
 		cursor = end + 2;
 	}
-	if (blockCount == 0) {
+	// Most of a QuakeC folder's sources define no entities; loadEntityDefinitions says once when
+	// none of them did.
+	if (blockCount == 0 && QFileInfo(path).suffix().compare(QStringLiteral("qc"), Qt::CaseInsensitive) != 0) {
 		catalogue.warnings << QCoreApplication::translate("SlopStudioEntityDefinitions", "%1: no /*QUAKED blocks were found.").arg(path);
 	}
 }
@@ -1190,6 +1192,9 @@ struct Doom3DeclTable {
 
 struct DefinitionLoadContext {
 	QSet<QString> visitedFiles;
+	// The files being read right now, outermost first: an @include of one of them is a cycle,
+	// while an @include of a file read earlier by another route (a diamond) is simply done.
+	QStringList includeStack;
 	int depth = 0;
 	int fileBudget = kMaxDefinitionFiles;
 	bool budgetWarned = false;
@@ -1220,7 +1225,9 @@ void handleFgdInclude(FgdLexer& lexer, EntityDefinitionCatalogue& catalogue, QHa
 	}
 	const QString canonical = info.canonicalFilePath().isEmpty() ? info.absoluteFilePath() : info.canonicalFilePath();
 	if (context.visitedFiles.contains(canonical)) {
-		catalogue.warnings << QCoreApplication::translate("SlopStudioEntityDefinitions", "%1: @include \"%2\" was already loaded; the cycle was broken.").arg(path, relative);
+		if (context.includeStack.contains(canonical)) {
+			catalogue.warnings << QCoreApplication::translate("SlopStudioEntityDefinitions", "%1: @include \"%2\" was already loaded; the cycle was broken.").arg(path, relative);
+		}
 		return;
 	}
 	if (context.fileBudget <= 0) {
@@ -1244,7 +1251,9 @@ void handleFgdInclude(FgdLexer& lexer, EntityDefinitionCatalogue& catalogue, QHa
 	context.visitedFiles.insert(canonical);
 	--context.fileBudget;
 	++context.depth;
+	context.includeStack.push_back(canonical);
 	parseFileInto(catalogue, index, info.absoluteFilePath(), includedBytes, EntityDefinitionFormat::Unknown, context);
+	context.includeStack.pop_back();
 	--context.depth;
 }
 
@@ -2315,6 +2324,18 @@ bool EntityDefinitionCatalogue::isEmpty() const
 
 bool EntityDefinitionCatalogue::classForName(const QString& className, EntityClassDefinition* out) const
 {
+	// Loaded catalogues are sorted by name, case first ignored (finalizeCatalogue), so a binary
+	// search finds the first match the scan below would; the scan stays for a catalogue a caller
+	// assembled by hand in another order.
+	const auto found = std::lower_bound(classes.cbegin(), classes.cend(), className, [](const EntityClassDefinition& definition, const QString& name) {
+		return QString::compare(definition.className, name, Qt::CaseInsensitive) < 0;
+	});
+	if (found != classes.cend() && found->className.compare(className, Qt::CaseInsensitive) == 0) {
+		if (out) {
+			*out = *found;
+		}
+		return true;
+	}
 	for (const EntityClassDefinition& definition : classes) {
 		if (definition.className.compare(className, Qt::CaseInsensitive) == 0) {
 			if (out) {
@@ -2889,6 +2910,8 @@ EntityDefinitionCatalogue loadEntityDefinitions(const QStringList& paths, bool r
 	}
 
 	int loaded = 0;
+	int quakeCSources = 0;
+	bool quakeCDefinedClasses = false;
 	for (const QString& file : files) {
 		if (context.fileBudget <= 0) {
 			if (!context.budgetWarned) {
@@ -2917,11 +2940,22 @@ EntityDefinitionCatalogue loadEntityDefinitions(const QStringList& paths, bool r
 		context.visitedFiles.insert(canonical);
 		--context.fileBudget;
 		++loaded;
+		const bool quakeC = info.suffix().compare(QStringLiteral("qc"), Qt::CaseInsensitive) == 0;
+		const qsizetype classesBefore = catalogue.classes.size();
+		context.includeStack.push_back(canonical);
 		parseFileInto(catalogue, index, file, bytes, EntityDefinitionFormat::Unknown, context);
+		context.includeStack.pop_back();
+		if (quakeC) {
+			++quakeCSources;
+			quakeCDefinedClasses = quakeCDefinedClasses || catalogue.classes.size() > classesBefore;
+		}
 		if (catalogue.classes.size() >= kMaxClasses) {
 			catalogue.warnings << QCoreApplication::translate("SlopStudioEntityDefinitions", "Stopped after %1 entity classes.").arg(kMaxClasses);
 			break;
 		}
+	}
+	if (quakeCSources > 0 && !quakeCDefinedClasses) {
+		catalogue.warnings << QCoreApplication::translate("SlopStudioEntityDefinitions", "No /*QUAKED blocks were found in %n QuakeC source(s).", nullptr, quakeCSources);
 	}
 
 	// Packages last, so a loose file's entityDef keeps the name it declares

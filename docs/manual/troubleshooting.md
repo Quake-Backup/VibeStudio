@@ -87,7 +87,7 @@ turns on the Khronos validation layer, where it is installed, for reports to the
 
 Each day's sessions write to a log file named `slopstudio-<date>.log`, with the date as `YYYYMMDD` in
 UTC, in a `logs` folder in SlopStudio's per-user data folder. The log records the studio's messages,
-warnings and errors.
+warnings and errors. The newest 20 day logs are kept; older ones are removed when the studio starts.
 
 | System | Log folder |
 | --- | --- |

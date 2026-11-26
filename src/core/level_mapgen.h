@@ -73,7 +73,17 @@ bool levelMapgenPlanAiRequest(const LevelGenerationSpec& spec, const AiTextConne
 
 // Plans (by the rules, or by `model`), lays out, validates, builds, and analyses the level.
 // Failure is ok == false with the reason; a failed validation still returns its report.
-[[nodiscard]] LevelGenerationResult generateMapgenLevel(const LevelGenerationSpec& spec, LevelMapgenModel* model = nullptr);
+// `cancelled` (or, when it is null, `model->cancelled`) is a flag another thread sets to stop:
+// generation then ends at its next step with "Cancelled. Nothing was built.".
+[[nodiscard]] LevelGenerationResult generateMapgenLevel(const LevelGenerationSpec& spec, LevelMapgenModel* model = nullptr,
+	const std::atomic_bool* cancelled = nullptr);
+
+// What `map plan --generator quake-mapgen` prints: the spec as the generator reads it and the
+// coordinate-free plan (by the rules, or by `model`), without laying out, building, or validating
+// anything. The result has `spec` and `plan` (the room roles in order, no passages yet) and no
+// map; its `generatorReport` holds only {"semantic_plan": ...}. ok is false with the reason when
+// the spec or the prompt cannot be planned.
+[[nodiscard]] LevelGenerationResult planMapgenLevel(const LevelGenerationSpec& spec, LevelMapgenModel* model = nullptr);
 
 // The usage `model` recorded, for reports: connector, model, host, tokens, and time.
 [[nodiscard]] QJsonObject levelMapgenUsageJson(const LevelMapgenModel& model);

@@ -136,7 +136,9 @@ start closed, so every page gets the full width.
 
 - **Activity** (the Activity Center) lists every task with its progress, log
   and result: opening packages, saves, builds and setup. Select a task to see
-  its details. **Cancel** stops a task that can be stopped (<kbd>Esc</kbd> also
+  its details; the task you select stays selected as new tasks are added. A
+  task keeps the newest 20,000 lines of its log and says how many earlier
+  lines it let go. **Cancel** stops a task that can be stopped (<kbd>Esc</kbd> also
   works while the panel has focus), and **Clear Finished** tidies the list.
   Open it with the **Activity** button in the status bar or **View** >
   **Activity Panel**.

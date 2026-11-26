@@ -221,6 +221,12 @@ struct PackageWriteRequest {
 	// that reads PK3/ZIP expects method 8; DeflateLevel::Store is the explicit
 	// "no compression" choice. Ignored by PAK and WAD output.
 	DeflateLevel compression = DeflateLevel::Default;
+	// ZIP/PK3: a file entry of at most this many bytes keeps its deflated bytes
+	// from the measurement pass, so the write pass rereads and checks the source
+	// but does not deflate it again. Larger entries are deflated twice. Memory
+	// use is bounded by one entry; 0 always deflates twice. Output is identical.
+	static constexpr qint64 retainedDeflateCeiling = 64ll * 1024 * 1024;
+	qint64 maximumRetainedDeflateBytes = 16ll * 1024 * 1024;
 	PackageTimestampMode timestampMode = PackageTimestampMode::Reproducible;
 	// Writes the archive a second time into a hash-only sink and compares, so
 	// the report can state determinism as an observation instead of a claim.
@@ -266,6 +272,9 @@ struct PackageWriteReport {
 	// Written payload bytes divided by uncompressed payload bytes: 1.0 means no
 	// saving, 0.25 means the payload shrank to a quarter. 1.0 when empty.
 	double compressionRatio = 1.0;
+	// Deflate runs over file entries across every pass, including measurement and
+	// determinism verification. Diagnostic only.
+	int deflatePasses = 0;
 	QString compressionId;
 	QString timestampModeId;
 	QString wadMagic;
@@ -391,6 +400,12 @@ public:
 	bool createDirectory(const QString& virtualPath, QString* error = nullptr, const PackageReadControl& control = {});
 	bool renameDirectory(const QString& virtualPath, const QString& targetVirtualPath, QString* error = nullptr, const PackageReadControl& control = {});
 	bool deleteDirectory(const QString& virtualPath, QString* error = nullptr, const PackageReadControl& control = {});
+	// Many folder deletions in the given order with one plan preparation instead
+	// of one per folder. Call it inside an operation group. Every folder is
+	// checked against the plan as the earlier ones leave it, so a missing,
+	// repeated or already-deleted nested folder refuses the whole batch before
+	// anything is staged. Stages the same operations as the single calls.
+	bool deleteDirectories(const QStringList& virtualPaths, QString* error = nullptr, const PackageReadControl& control = {});
 	bool replaceOccurrence(int sourceOrdinal, const QString& sourceFilePath, QString* error = nullptr, const PackageReadControl& control = {}, PackageFileImportMode mode = PackageFileImportMode::Snapshot);
 	bool renameOccurrence(int sourceOrdinal, const QString& targetVirtualPath, QString* error = nullptr, PackageStageConflictResolution resolution = PackageStageConflictResolution::Block, const PackageReadControl& control = {});
 	bool deleteOccurrence(int sourceOrdinal, QString* error = nullptr, PackageStageConflictResolution resolution = PackageStageConflictResolution::Block, const PackageReadControl& control = {});

@@ -3633,7 +3633,16 @@ MaterialGraphEditResult applyMaterialGraphEdit(const QString& text, MaterialText
 		break;
 	}
 	const MaterialEngine engine = kind == MaterialTextKind::Doom3Material ? MaterialEngine::Doom3 : MaterialEngine::Quake3;
-	const MaterialScript script = parseMaterialScript(text, engine, sourcePath, dialect);
+	return applyMaterialGraphEdit(parseMaterialScript(text, engine, sourcePath, dialect), kind, material, edit);
+}
+
+MaterialGraphEditResult applyMaterialGraphEdit(const MaterialScript& script, MaterialTextKind kind, const QString& material, const MaterialGraphEdit& edit)
+{
+	if (kind != MaterialTextKind::Quake3Shader && kind != MaterialTextKind::Doom3Material) {
+		return applyMaterialGraphEdit(script.text, kind, material, edit, script.path, script.dialect);
+	}
+	const QString& text = script.text;
+	const MaterialEngine engine = kind == MaterialTextKind::Doom3Material ? MaterialEngine::Doom3 : MaterialEngine::Quake3;
 	const MaterialDefinition* definition = script.find(material);
 	if (!definition && !(edit.kind == MaterialGraphEditKind::AddNode && edit.nodeTemplate == QStringLiteral("d3.table"))) {
 		return fail(Text::tr("No material named '%1' in this text.").arg(material));

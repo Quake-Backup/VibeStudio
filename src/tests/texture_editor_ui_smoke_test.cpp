@@ -8,6 +8,7 @@ using slopstudio::tests::setObjectSelected;
 #include "app/application_shell.h"
 #include "app/studio_theme.h"
 #include "core/level_patch.h"
+#include "core/texture_generation.h"
 
 #include <QAction>
 #include <QAbstractButton>
@@ -27,6 +28,7 @@ using slopstudio::tests::setObjectSelected;
 #include <QLineF>
 #include <QListWidget>
 #include <QMessageBox>
+#include <QProgressBar>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -418,6 +420,31 @@ int main(int argc, char** argv)
 				ok &= expect(sameMaps && staged.first().path == QStringLiteral("textures/extra_norm.png"), "the job stages the same maps, named beside the package path");
 				extra->stageCompanionMaps(); extra->cancelPending();
 				ok &= expect(settled(extra) && stagings == 1, "cancelling the companion job stages nothing");
+			}
+			{
+				// Cancel reaches inside a derivation: at the largest canvas the job stops
+				// within a few rows, not after the whole normal map.
+				QImage large(2048, 2048, QImage::Format_ARGB32);
+				for (int y = 0; y < large.height(); ++y) {
+					auto* line = reinterpret_cast<QRgb*>(large.scanLine(y));
+					for (int x = 0; x < large.width(); ++x) { line[x] = qRgb((x * 7 + y) & 255, (y * 3) & 255, (x ^ y) & 255); }
+				}
+				ok &= expect(extra->setImage(large, QStringLiteral("textures/large.png"), &error), "open the largest canvas");
+				QElapsedTimer clock; clock.start();
+				const bool derived = !deriveTextureNormalMap(extra->document().image(), 2.5, true).isNull();
+				const qint64 whole = clock.elapsed();
+				bool written = false;
+				extra->saveCompanionMapsToPath(root.filePath(QStringLiteral("companion-cancel.png")), false, [&]() { written = true; });
+				// The bar takes its first step once deriving the normal map has begun.
+				auto* bar = extra->findChild<QProgressBar*>(QStringLiteral("textureOperationProgress"));
+				clock.restart();
+				while (extra->isBusy() && bar->maximum() != 1000 && clock.elapsed() < 15000) { app.processEvents(QEventLoop::AllEvents, 5); }
+				ok &= expect(extra->isBusy() && bar->maximum() == 1000, "deriving companion maps reports its first step");
+				extra->cancelPending(); clock.restart();
+				ok &= expect(settled(extra) && !written && !QFileInfo::exists(root.filePath(QStringLiteral("companion-cancel_norm.png"))), "a cancelled companion export writes nothing");
+				const qint64 stopped = clock.elapsed();
+				ok &= expect(derived && stopped < std::max<qint64>(whole / 2, 50), "cancelling while a companion map is derived stops the derivation itself");
+				if (stopped >= std::max<qint64>(whole / 2, 50)) { std::cerr << "whole normal map " << whole << " ms, stopped after " << stopped << " ms\n"; }
 			}
 			delete extra;
 			// A sprite opens with each frame as a layer, aligned on its origin.

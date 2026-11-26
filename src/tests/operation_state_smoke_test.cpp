@@ -151,5 +151,77 @@ int main(int argc, char** argv)
 		return fail("Expected a limit of none to leave only the unfinished task.");
 	}
 
+	// Task ids carry a token for the run: a second model (the next session)
+	// never hands out an id the first one used, which would overwrite or hide
+	// that task in the stored history.
+	{
+		slopstudio::OperationStateModel first;
+		slopstudio::OperationStateModel second;
+		const QString firstId = first.createTask(QStringLiteral("One"), QString(), QStringLiteral("test"));
+		const QString secondId = second.createTask(QStringLiteral("One"), QString(), QStringLiteral("test"));
+		if (first.runToken().isEmpty() || first.runToken() == second.runToken() || firstId == secondId
+			|| !firstId.startsWith(QStringLiteral("task-%1-").arg(first.runToken()))
+			|| first.createTask(QStringLiteral("Two"), QString(), QStringLiteral("test")) == firstId) {
+			return fail("Expected task ids to be unique across models and within one.");
+		}
+	}
+
+	// A long run's log stays bounded: the oldest lines go in blocks and are
+	// counted, and a streamed line is a transition only when it changes the
+	// state.
+	{
+		slopstudio::OperationStateModel streaming;
+		const QString id = streaming.createTask(QStringLiteral("Compile"), QString(), QStringLiteral("compiler"), slopstudio::OperationState::Running, true);
+		const qsizetype transitionsBefore = streaming.task(id).transitions.size();
+		constexpr int lines = 100000;
+		for (int index = 0; index < lines; ++index) {
+			streaming.appendLog(id, slopstudio::OperationState::Running, QStringLiteral("line %1").arg(index));
+		}
+		const slopstudio::OperationTask task = streaming.task(id);
+		if (task.log.size() > slopstudio::OperationStateModel::kMaximumTaskLogEntries || task.log.isEmpty()) {
+			return fail("Expected the task log to stay within its bound.");
+		}
+		// The created entry and every line, kept or dropped.
+		if (task.droppedLogEntries + task.log.size() != lines + 1 || task.log.constLast().message != QStringLiteral("line %1").arg(lines - 1)) {
+			return fail("Expected the dropped lines to be counted and the newest kept.");
+		}
+		if (task.transitions.size() != transitionsBefore) {
+			return fail("Expected streamed lines in an unchanged state to add no transitions.");
+		}
+		streaming.appendLog(id, slopstudio::OperationState::Warning, QStringLiteral("a warning line"));
+		if (streaming.task(id).transitions.size() != transitionsBefore + 1) {
+			return fail("Expected a line that changes the state to add a transition.");
+		}
+	}
+
+	// Lines from a worker thread arrive in batches, in order, with the stage
+	// progress they carry.
+	{
+		slopstudio::OperationStateModel batched;
+		const QString id = batched.createTask(QStringLiteral("Build"), QString(), QStringLiteral("build"), slopstudio::OperationState::Running, true);
+		slopstudio::OperationLogBuffer buffer;
+		if (!buffer.push({slopstudio::OperationState::Running, QStringLiteral("Stage started: BSP"), 0, 3})) {
+			return fail("Expected the first line to ask for a drain.");
+		}
+		for (int index = 0; index < 50; ++index) {
+			if (buffer.push({slopstudio::OperationState::Running, QStringLiteral("bsp %1").arg(index)})) {
+				return fail("Expected later lines to join the pending batch.");
+			}
+		}
+		buffer.push({slopstudio::OperationState::Running, QStringLiteral("Stage finished: BSP"), 1, 3});
+		const QVector<slopstudio::OperationLogLine> taken = buffer.take();
+		if (taken.size() != 52 || buffer.pending() != 0 || slopstudio::applyOperationLogLines(batched, id, taken) != 52) {
+			return fail("Expected one batch to carry every line.");
+		}
+		const slopstudio::OperationTask task = batched.task(id);
+		if (task.log.at(1).message != QStringLiteral("Stage started: BSP") || task.log.constLast().message != QStringLiteral("Stage finished: BSP")
+			|| task.progress.current != 1 || task.progress.total != 3 || task.state != slopstudio::OperationState::Running) {
+			return fail("Expected the batch applied in order with its progress.");
+		}
+		if (!buffer.push({slopstudio::OperationState::Running, QStringLiteral("after")}) || slopstudio::applyOperationLogLines(batched, QStringLiteral("missing"), buffer.take()) != 0) {
+			return fail("Expected an emptied buffer to ask for a new drain, and a missing task to take nothing.");
+		}
+	}
+
 	return EXIT_SUCCESS;
 }

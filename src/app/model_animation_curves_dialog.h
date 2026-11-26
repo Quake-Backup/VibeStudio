@@ -59,6 +59,9 @@ class ModelAnimationCurvesDialog final : public QDialog
 		bool operator==(const Draft &) const = default;
 	};
 	ModelMesh m_source, m_result;
+	// The mesh last handed to the preview: a sample of the same mesh moves
+	// only its frame (showPreview).
+	ModelMesh m_shownPreview;
 	ModelEdit m_reviewed;
 	// Staged drafts for Undo and Redo, at most draftLimit; the oldest go
 	// first. m_initial is the clip's stored curve, which marks the draft dirty.

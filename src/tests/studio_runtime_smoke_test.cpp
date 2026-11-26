@@ -14,13 +14,16 @@
 #include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QProcess>
 #include <QString>
 #include <QStringList>
 #include <QTemporaryDir>
+#include <QThread>
 #include <QTimeZone>
 #include <QVector>
 
 #include <cstdlib>
+#include <cstring>
 #include <iostream>
 
 using namespace slopstudio;
@@ -206,6 +209,33 @@ bool runPreviousSessionSmoke(const QString& directory)
 		QStringLiteral("session-0-%1.marker").arg(staleSessionId));
 	ok &= expect(writeFile(markerPath, marker), "The seeded session marker should be written.");
 
+	// A marker whose process id now belongs to a program started after its
+	// session (the id was reused) is stale too: a running child stands in for
+	// that program. Its session is the older one, so the seeded crash above
+	// stays the one reported.
+	QProcess holder;
+	holder.start(QCoreApplication::applicationFilePath(), {QStringLiteral("--hold")});
+	const bool holding = holder.waitForStarted(10000);
+	ok &= expect(holding, "The stand-in process should start.");
+	const qint64 holderId = holding ? holder.processId() : 0;
+	const bool startKnown = studioProcessStartedMs(holderId) > 0;
+	QString reusedMarkerPath;
+	if (holding) {
+		QByteArray reused = QByteArrayLiteral("SlopStudio session marker\nformatVersion: 1\nversion: 0.9.9-test\nsessionId: eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\nprocessId: ");
+		reused.append(QByteArray::number(holderId));
+		reused.append("\nsessionStarted: 2025-12-31T00:00:00Z\n");
+		reusedMarkerPath = QDir(directory).filePath(QStringLiteral("session-%1-eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee.marker").arg(holderId));
+		ok &= expect(writeFile(reusedMarkerPath, reused), "The reused-id marker should be written.");
+		ok &= expect(studioProcessIsRunning(holderId) && studioProcessIsRunning(holderId, 0), "A running process reads as running by its id.");
+		if (startKnown) {
+			const qint64 started = studioProcessStartedMs(holderId);
+			ok &= expect(std::abs(started - QDateTime::currentMSecsSinceEpoch()) < 120000, "A process's start time is when it started.");
+			ok &= expect(studioProcessIsRunning(holderId, started), "The process recorded with its start time reads as running.");
+			ok &= expect(!studioProcessIsRunning(holderId, started - 3600 * 1000), "A process started an hour after the record is another program.");
+			ok &= expect(studioCurrentProcessStartedMs() > 0 && studioCurrentProcessStartedMs() <= QDateTime::currentMSecsSinceEpoch(), "This process's start time is known.");
+		}
+	}
+
 	CrashHandlerOptions options;
 	options.directory = directory;
 	// Nothing process-wide is installed: this test only exercises bookkeeping.
@@ -245,6 +275,13 @@ bool runPreviousSessionSmoke(const QString& directory)
 	ok &= expect(previous.reasonDetail == QStringLiteral("SIGSEGV"), "The report's reason should survive.");
 	ok &= expect(previous.logLines.size() == 2, "The report's log tail should survive.");
 	ok &= expect(!QFileInfo::exists(markerPath), "A consumed stale marker should be removed.");
+	if (holding && startKnown) {
+		ok &= expect(!QFileInfo::exists(reusedMarkerPath), "A marker whose process id was reused should be read as stale.");
+	}
+	if (holding) {
+		holder.kill();
+		holder.waitForFinished(10000);
+	}
 
 	// Installing again is a no-op that returns the same status.
 	CrashHandlerOptions second;
@@ -351,8 +388,31 @@ bool runPluralFallbackSmoke(QCoreApplication& app)
 
 int main(int argc, char** argv)
 {
+	// The stand-in for a program that took a dead studio's process id.
+	if (argc > 1 && std::strcmp(argv[1], "--hold") == 0) {
+		QThread::sleep(60);
+		return EXIT_SUCCESS;
+	}
 	QGuiApplication app(argc, argv);
 	bool ok = true;
+	{
+		// Only the newest day logs stay; today's is never removed.
+		QTemporaryDir logs;
+		ok &= expect(logs.isValid(), "The log pruning needs a temporary directory.");
+		const QDate first(2026, 1, 1);
+		for (int day = 0; day < kKeptSessionLogs + 5; ++day) {
+			writeFile(QDir(logs.path()).filePath(QStringLiteral("slopstudio-%1.log").arg(first.addDays(day).toString(QStringLiteral("yyyyMMdd")))), "line\n");
+		}
+		writeFile(QDir(logs.path()).filePath(QStringLiteral("other.log")), "kept\n");
+		const QString today = QDir(logs.path()).filePath(QStringLiteral("slopstudio-20250101.log"));
+		writeFile(today, "today\n");
+		pruneSessionLogs(logs.path(), today);
+		const QStringList left = QDir(logs.path()).entryList({QStringLiteral("slopstudio-*.log")}, QDir::Files, QDir::Name);
+		ok &= expect(left.size() == kKeptSessionLogs && left.contains(QFileInfo(today).fileName())
+				&& left.contains(QStringLiteral("slopstudio-%1.log").arg(first.addDays(kKeptSessionLogs + 4).toString(QStringLiteral("yyyyMMdd"))))
+				&& !left.contains(QStringLiteral("slopstudio-20260101.log")) && QFileInfo::exists(QDir(logs.path()).filePath(QStringLiteral("other.log"))),
+			"Pruning keeps the newest logs and today's, and nothing else is touched.");
+	}
 	ok &= runFormatRoundTripSmoke();
 	ok &= runParseRobustnessSmoke();
 	ok &= runSummarySmoke();

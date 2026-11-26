@@ -3673,7 +3673,16 @@ format or engine support. See [Editor Profiles](EDITOR_PROFILES.md).
   through the same JSON error object as every other failure. A value that is
   given but unusable (`--timeout-ms`, `map render --width`, `--height`,
   `--grid`, `--highlight`, the speech ranges) is a usage error, never a silent
-  default. `--timeout-ms 0` means no limit for `compiler run` and `build run`.
+  default. `--timeout-ms 0` means no limit for `compiler run`, `compiler rerun`
+  and `build run`, and no limit is the default for all three.
+- [x] Every option a command reads is in the option tables of `commandTokens()`,
+  so its value never becomes a positional (`map shear --factor 0.5 maps/start.map`
+  read the map path as `0.5`). An option that one family or command spells as a
+  switch while the others take a value (`model ... --fit`, `model select
+  --negative`, `map drag-planes --camera`, `material edit --remove`) is listed
+  in one exception table that the token reader and the near-miss check share.
+- [x] A near miss of `--settings-file` (`--settings_file`) stops `main()` with
+  exit 2 before any settings access, in the studio as on the command line.
 - [x] `--settings-file` without a usable path (nothing, an empty value, or
   another option) stops the studio and the command line with exit 2 before any
   settings access. On Windows `main()` reads the wide command line, so a

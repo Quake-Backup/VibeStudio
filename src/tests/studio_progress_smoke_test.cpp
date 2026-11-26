@@ -19,6 +19,7 @@
 #include <QPushButton>
 #include <QThread>
 #include <QTimer>
+#include <QWheelEvent>
 #include <QWidget>
 
 #include <algorithm>
@@ -237,6 +238,25 @@ bool checkBusyOverlay(QApplication& app)
 	QApplication::sendEvent(overlay, &escape);
 	cancel->click();
 	ok &= expect(cancels == 2, "Esc and the button both ask to cancel");
+	// Neither Tab nor the wheel gets past the overlay to the covered surface.
+	if (cancel) {
+		cancel->setFocus(Qt::OtherFocusReason);
+		for (const Qt::Key key : {Qt::Key_Tab, Qt::Key_Backtab, Qt::Key_Tab}) {
+			QKeyEvent tab(QEvent::KeyPress, key, key == Qt::Key_Backtab ? Qt::ShiftModifier : Qt::NoModifier);
+			QApplication::sendEvent(host.focusWidget() ? host.focusWidget() : cancel, &tab);
+		}
+		ok &= expect(host.focusWidget() == cancel, QStringLiteral("Tab and Shift+Tab keep focus on the overlay's Cancel, not %1")
+			.arg(host.focusWidget() ? host.focusWidget()->metaObject()->className() : "nothing"));
+	}
+	{
+		const QPointF at(30, 30);
+		QWheelEvent wheel(at, overlay->mapToGlobal(at), QPoint(), QPoint(0, -120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+		wheel.ignore();
+		// Sent to the overlay itself: a synthetic event is not passed from a
+		// child to its parent the way a real one is.
+		QApplication::sendEvent(overlay, &wheel);
+		ok &= expect(wheel.isAccepted(), "the overlay takes the wheel rather than passing it to the covered surface");
+	}
 	overlay->setReducedMotion(true);
 	overlay->setProgress({});
 	ok &= expect(!overlay->indicator()->isTurning(), "reduced motion keeps the overlay's ring still");

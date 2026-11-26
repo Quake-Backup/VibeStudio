@@ -233,6 +233,8 @@
 #include <numbers>
 #include <cmath>
 #include <functional>
+#include <limits>
+#include <memory>
 #include <utility>
 
 namespace slopstudio {
@@ -245,6 +247,10 @@ QString modeCommandId(StudioMode mode);
 // Finished tasks the Activity panel keeps; older ones leave a long session's
 // list (unfinished tasks always stay).
 constexpr int kMaximumActivityPanelTasks = 200;
+// How long a batch of a worker's log lines collects before the interface
+// thread takes it in: ten batches a second at most, however fast a compiler
+// prints.
+constexpr int kActivityLogBatchMs = 100;
 // On a Recent Projects row: the folder was missing when the list was built.
 constexpr int kRecentProjectMissingRole = Qt::UserRole + 20;
 // Above this many characters the Code page's live outline and diagnostics
@@ -1039,6 +1045,14 @@ ApplicationShell::~ApplicationShell()
 		m_gitStatusProcess->disconnect(this);
 		m_gitStatusProcess->kill();
 		m_gitStatusProcess->waitForFinished(1000);
+	}
+	// The installation scan holds nothing of the shell, but its thread must
+	// not be left running: it stops at the next folder.
+	if (m_installationDetectThread) {
+		if (m_installationDetectCancel) {
+			m_installationDetectCancel->store(true);
+		}
+		m_installationDetectThread->wait(10000);
 	}
 	// Tasks finished in the last moments are still waiting to be written.
 	flushRecentActivity();
@@ -2075,6 +2089,8 @@ QWidget* ApplicationShell::buildWorkspacePage()
 	m_pageHeaders.insert(static_cast<int>(StudioMode::Workspace), header);
 
 	auto* detectInstalls = createButton(tr("Detect Installs"), QStringLiteral("search"));
+	detectInstalls->setObjectName(QStringLiteral("detectInstallations"));
+	m_detectInstallsButton = detectInstalls;
 	detectInstalls->setAccessibleName(tr("Detect game installations"));
 	detectInstalls->setToolTip(tr("Scan common Steam and GOG library roots for confirmable game installation candidates."));
 	connect(detectInstalls, &QPushButton::clicked, this, [this]() {
@@ -7058,18 +7074,84 @@ void ApplicationShell::addGameInstallationProfile()
 
 void ApplicationShell::detectGameInstallationProfiles()
 {
-	m_detectedInstallationCandidates = detectGameInstallations();
+	if (m_installationDetectThread) {
+		statusBar()->showMessage(tr("Game installations are already being detected"));
+		return;
+	}
+	// The libraries can be large, on a slow disk or a network share: the scan
+	// runs off the interface thread, shown in Activity (where Cancel stops
+	// it) and by the work ring, with the Detect button off until it ends.
+	const QString taskId = m_activity.createTask(tr("Detect Game Installations"), tr("Steam and GOG library scan"), tr("installation"), OperationState::Running, true);
+	m_installationDetectTaskId = taskId;
+	m_installationDetectCancel = std::make_shared<std::atomic_bool>(false);
+	if (m_detectInstallsButton) {
+		m_detectInstallsButton->setEnabled(false);
+	}
+	refreshActivityCenter(taskId);
+	statusBar()->showMessage(tr("Detecting game installations..."));
+
+	const std::shared_ptr<std::atomic_bool> cancel = m_installationDetectCancel;
+	auto found = std::make_shared<QVector<GameInstallationDetectionCandidate>>();
+	// The worker holds nothing of the shell: what it finds is handed over
+	// when it has finished, and a shell closed meanwhile waits for it.
+	auto* worker = QThread::create([cancel, found]() {
+		*found = detectGameInstallations({}, {}, [cancel]() {
+			return cancel->load();
+		});
+	});
+	m_installationDetectThread = worker;
+	connect(worker, &QThread::finished, this, [this, worker, taskId, cancel, found]() {
+		if (m_installationDetectThread == worker) {
+			m_installationDetectThread = nullptr;
+		}
+		finishGameInstallationDetection(*found, taskId, cancel->load());
+		refreshCommandEnablement();
+	});
+	connect(worker, &QThread::finished, worker, &QObject::deleteLater);
+	connect(qApp, &QCoreApplication::aboutToQuit, worker, [worker, cancel]() {
+		cancel->store(true);
+		worker->wait();
+	});
+	worker->start();
+	// Detect waits for this scan, and Cancel Running Task (activity.cancel)
+	// can stop it.
+	refreshCommandEnablement();
+}
+
+void ApplicationShell::finishGameInstallationDetection(const QVector<GameInstallationDetectionCandidate>& candidates, const QString& taskId, bool cancelled)
+{
+	if (m_installationDetectTaskId == taskId) {
+		m_installationDetectTaskId.clear();
+		m_installationDetectCancel.reset();
+	}
+	if (m_detectInstallsButton) {
+		m_detectInstallsButton->setEnabled(true);
+	}
+	if (cancelled) {
+		// The candidates found so far are not offered: a part of the scan
+		// could miss the folder the user is looking for.
+		m_activity.cancelTask(taskId, tr("Detection cancelled. The installation list was not changed."));
+		persistActivityTask(taskId);
+		refreshActivityCenter(QString());
+		statusBar()->showMessage(tr("Game installation detection cancelled"));
+		return;
+	}
+	m_detectedInstallationCandidates = candidates;
 	if (m_detectedInstallationCandidates.isEmpty()) {
-		recordActivity(tr("Detect Game Installations"), tr("Steam and GOG library scan"), tr("installation"), OperationState::Warning, tr("No installation candidates found."), {tr("Use Add Install to create a manual profile or try CLI detection with an explicit root.")});
+		m_activity.appendWarning(taskId, tr("Use Add Install to create a manual profile or try CLI detection with an explicit root."));
+		m_activity.completeTask(taskId, tr("No installation candidates found."));
 	} else {
-		QStringList warnings;
 		for (const GameInstallationDetectionCandidate& candidate : m_detectedInstallationCandidates) {
 			for (const QString& warning : candidate.warnings) {
-				warnings << tr("%1: %2").arg(candidate.profile.displayName, warning);
+				m_activity.appendWarning(taskId, tr("%1: %2").arg(candidate.profile.displayName, warning));
 			}
 		}
-		recordActivity(tr("Detect Game Installations"), tr("Steam and GOG library scan"), tr("installation"), OperationState::Completed, tr("Found %n confirmable installation candidates.", nullptr, m_detectedInstallationCandidates.size()), warnings);
+		const int found = static_cast<int>(m_detectedInstallationCandidates.size());
+		m_activity.completeTask(taskId, tr("Found %n confirmable installation candidates.", nullptr, found));
 	}
+	persistActivityTask(taskId);
+	refreshActivityCenter(QString());
+	refreshRecentActivityTimeline();
 	refreshGameInstallations();
 	refreshWorkspaceDashboard();
 	refreshSetupPanel();
@@ -11681,18 +11763,17 @@ void ApplicationShell::runLevelMapCompile(const LevelMapDocument& document)
 
 	const QString taskId = m_compilerRunActivityId;
 	const QString projectPath = request.workspaceRootPath;
-	auto* thread = QThread::create([this, runRequest, taskId, projectPath]() {
+	const std::shared_ptr<OperationLogBuffer> logBuffer = activityLogBuffer(taskId);
+	auto* thread = QThread::create([this, runRequest, taskId, projectPath, logBuffer]() {
 		CompilerRunCallbacks callbacks;
 		callbacks.cancellationRequested = [this]() {
 			return m_compilerRunCancelRequested.load();
 		};
-		callbacks.logEntry = [this, taskId](const CompilerTaskLogEntry& entry) {
-			QMetaObject::invokeMethod(this, [this, taskId, entry]() {
-				m_activity.appendLog(taskId, OperationState::Running, entry.message);
-				// A streamed line updates the task's details only while the user
-				// is looking at that task; it never moves the selection.
-				scheduleActivityDetailsRefresh(taskId);
-			}, Qt::QueuedConnection);
+		// The lines reach the task in batches (queueActivityLogLine()), and
+		// update its details only while the user is looking at that task;
+		// they never move the selection.
+		callbacks.logEntry = [this, taskId, logBuffer](const CompilerTaskLogEntry& entry) {
+			queueActivityLogLine(logBuffer, taskId, {OperationState::Running, entry.message});
 		};
 		CompilerRunResult result = runCompilerCommand(runRequest, callbacks);
 		QMetaObject::invokeMethod(this, [this, result, taskId, projectPath]() {
@@ -12924,7 +13005,8 @@ void ApplicationShell::runSelectedCompilerProfile()
 		runRequest.registerOutputs = true;
 		// No time limit, as for a Levels compile: the run has Cancel.
 		runRequest.timeoutMs = 0;
-		runRequest.manifestPath = QDir(manifest.rootPath).filePath(QStringLiteral(".slopstudio/compiler-runs/%1-%2.json").arg(profile.id, QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyyMMddTHHmmssZ"))));
+		// The shared namer keeps two runs in the same second apart.
+		runRequest.manifestPath = newCompilerRunManifestPath(manifest.rootPath, profile.id);
 
 		if (profile.inputRequired && runRequest.command.inputPath.isEmpty()) {
 			const QString taskId = m_activity.createTask(tr("Compiler Run"), profile.id, tr("compiler"), OperationState::Warning, false);
@@ -12952,18 +13034,16 @@ void ApplicationShell::runSelectedCompilerProfile()
 			: tr("Compiler run started: %1 on %2 (%3)").arg(profile.displayName, nativePath(input), origin));
 
 		const QString taskId = m_compilerRunActivityId;
-		auto* thread = QThread::create([this, runRequest, taskId, projectPath]() {
+		const std::shared_ptr<OperationLogBuffer> logBuffer = activityLogBuffer(taskId);
+		auto* thread = QThread::create([this, runRequest, taskId, projectPath, logBuffer]() {
 			CompilerRunCallbacks callbacks;
 			callbacks.cancellationRequested = [this]() {
 				return m_compilerRunCancelRequested.load();
 			};
-			callbacks.logEntry = [this, taskId](const CompilerTaskLogEntry& entry) {
-				QMetaObject::invokeMethod(this, [this, taskId, entry]() {
-					m_activity.appendLog(taskId, OperationState::Running, entry.message);
-					// A streamed line updates the task's details only while the user
-					// is looking at that task; it never moves the selection.
-					scheduleActivityDetailsRefresh(taskId);
-				}, Qt::QueuedConnection);
+			// In batches; they update the task's details only while the user is
+			// looking at that task, and never move the selection.
+			callbacks.logEntry = [this, taskId, logBuffer](const CompilerTaskLogEntry& entry) {
+				queueActivityLogLine(logBuffer, taskId, {OperationState::Running, entry.message});
 			};
 			CompilerRunResult result = runCompilerCommand(runRequest, callbacks);
 			QMetaObject::invokeMethod(this, [this, result, taskId, projectPath]() {
@@ -12988,6 +13068,8 @@ void ApplicationShell::finishCompilerRun(const CompilerRunResult& result, const 
 	m_compilerRunCancelRequested.store(false);
 	// A new saved run may now be the open map's newest (Re-run Last Compile).
 	++m_compilerRunsFinished;
+	// The run's last lines, still waiting for their batch, come before its end.
+	drainActivityLog(taskId, true);
 
 	m_activity.setProgress(taskId, 4, 4, tr("Compiler run finished."));
 	for (const QString& warning : result.manifest.warnings) {
@@ -13841,7 +13923,7 @@ void ApplicationShell::rebuildRecentMenu()
 		}
 	};
 	QStringList projects;
-	for (const RecentProject& project : m_settings.recentProjects()) {
+	for (const RecentProject& project : m_settings.recentProjectsUnchecked()) {
 		projects << project.path;
 	}
 	addSection(tr("Projects"), projects, QStringLiteral("project"));
@@ -13890,7 +13972,7 @@ void ApplicationShell::removeSelectedRecentProject()
 
 void ApplicationShell::clearRecentProjects()
 {
-	if (m_settings.recentProjects().isEmpty()) {
+	if (m_settings.recentProjectsUnchecked().isEmpty()) {
 		return;
 	}
 	if (!confirmDestructiveAction(tr("Clear Recent Projects"),
@@ -14006,7 +14088,10 @@ void ApplicationShell::startOrResumeSetup()
 	const SetupProgress progress = m_settings.setupProgress();
 	m_settings.startOrResumeSetup(progress.currentStep);
 	m_settings.sync();
-	recordActivity(tr("First-Run Setup"), setupStepDisplayName(progress.currentStep), tr("setup"), OperationState::Running, tr("Setup resumed."));
+	// A note of the step taken, finished at once: the setup itself is the one
+	// task m_setupActivityId follows (updateSetupActivity()), and a Running
+	// record here would never finish and would keep the work ring turning.
+	recordActivity(tr("First-Run Setup"), setupStepDisplayName(progress.currentStep), tr("setup"), OperationState::Completed, tr("Setup resumed."));
 	refreshSetupPanel();
 	updateInspector();
 	statusBar()->showMessage(tr("Setup resumed: %1").arg(setupStepDisplayName(progress.currentStep)));
@@ -14019,7 +14104,7 @@ void ApplicationShell::advanceSetup()
 	refreshSetupPanel();
 	updateInspector();
 	const SetupProgress progress = m_settings.setupProgress();
-	recordActivity(tr("First-Run Setup"), setupStepDisplayName(progress.currentStep), tr("setup"), progress.completed ? OperationState::Completed : OperationState::Running, progress.completed ? tr("Setup completed.") : tr("Setup advanced."));
+	recordActivity(tr("First-Run Setup"), setupStepDisplayName(progress.currentStep), tr("setup"), OperationState::Completed, progress.completed ? tr("Setup completed.") : tr("Setup advanced."));
 	statusBar()->showMessage(tr("Setup step: %1").arg(setupStepDisplayName(progress.currentStep)));
 }
 
@@ -14119,7 +14204,10 @@ void ApplicationShell::recordActivity(const QString& title, const QString& detai
 	}
 
 	persistActivityTask(taskId);
-	refreshActivityCenter(taskId);
+	// The selection stays where the user put it: a map edit or any other
+	// record must not pull a reader away from a running build's log. The new
+	// task is selected only when nothing is.
+	refreshActivityCenter(selectedActivityTaskId().isEmpty() ? taskId : QString());
 	refreshRecentActivityTimeline();
 }
 
@@ -14135,11 +14223,7 @@ void ApplicationShell::persistActivityTask(const QString& taskId)
 	// every write of the history rewrites all of it, so a few compiler logs
 	// would make each recorded edit cost their size. The record says its log
 	// was left out, as a stored tail that did not fit would.
-	RecentActivityTask record = recentActivityTaskFromOperationTask(task);
-	record.droppedLogEntryCount += static_cast<int>(record.log.size());
-	record.logTruncated = record.droppedLogEntryCount > 0;
-	record.log.clear();
-	record.transitions.clear();
+	const RecentActivityTask record = recentActivityTaskFromOperationTask(task, false);
 	const auto sameTask = [&record](const RecentActivityTask& other) {
 		return other.id == record.id;
 	};
@@ -14188,13 +14272,10 @@ void ApplicationShell::flushRecentActivity()
 	if (m_recentActivityUnsaved.isEmpty()) {
 		return;
 	}
-	// Oldest first, so the newest ends at the head of the stored list. Each
-	// record merges into what the store holds now, which keeps the tasks a
-	// second studio wrote meanwhile.
-	const QVector<RecentActivityTask> unsaved = std::exchange(m_recentActivityUnsaved, {});
-	for (const RecentActivityTask& task : unsaved) {
-		m_settings.recordRecentActivityTask(task);
-	}
+	// Oldest first, so the newest ends at the head of the stored list. The
+	// batch merges into what the store holds now, which keeps the tasks a
+	// second studio wrote meanwhile, with one read and one write of it.
+	m_settings.recordRecentActivityTasks(std::exchange(m_recentActivityUnsaved, {}));
 }
 
 void ApplicationShell::pruneActivityTasks(const QString& keepTaskId)
@@ -14277,7 +14358,8 @@ void ApplicationShell::updateSetupActivity()
 		m_activity.transitionTask(m_setupActivityId, state, setup.nextAction);
 	}
 	persistActivityTask(m_setupActivityId);
-	refreshActivityCenter(m_setupActivityId);
+	// Refreshed with every setup panel refresh: the selection stays put.
+	refreshActivityCenter(QString());
 	refreshRecentActivityTimeline();
 }
 
@@ -14293,9 +14375,11 @@ void ApplicationShell::refreshActivityCenter(const QString& preferredTaskId)
 	const QString summary = activitySummaryText();
 	m_activitySummary->setText(summary);
 	if (m_activityToggle) {
+		// Counted as the work ring counts (syncActivityWork()): a setup in
+		// progress waits on the user and is not running work.
 		int busy = 0;
 		for (const OperationTask& task : tasks) {
-			if (!operationStateIsTerminal(task.state) && task.state != OperationState::Idle) {
+			if (!operationStateIsTerminal(task.state) && task.state != OperationState::Idle && task.id != m_setupActivityId && task.id != m_settingsActivityId) {
 				++busy;
 			}
 		}
@@ -14459,6 +14543,7 @@ void ApplicationShell::refreshActivityDetails(const QString& taskId)
 		m_activityDetailsShown.clear();
 		m_activityLogTaskId.clear();
 		m_activityLogEntries = 0;
+		m_activityLogDropped = 0;
 		m_activityLogText.clear();
 		return;
 	}
@@ -14473,21 +14558,30 @@ void ApplicationShell::refreshActivityDetails(const QString& taskId)
 	// A log only grows, so the text already built for this task is kept and
 	// the new entries are added to it: formatting every line again for each
 	// one a compiler prints is quadratic in the length of its output. The
-	// drawer in turn adds only the new text to what it shows.
-	if (m_activityLogTaskId != task.id || task.log.size() < m_activityLogEntries) {
+	// drawer in turn adds only the new text to what it shows. A long log lets
+	// its oldest lines go in blocks (OperationTask::droppedLogEntries): the
+	// text is then built again from what is kept, once per block. The count
+	// of entries shown is of the whole log, dropped ones included.
+	const qint64 logTotal = task.droppedLogEntries + task.log.size();
+	if (m_activityLogTaskId != task.id || task.droppedLogEntries != m_activityLogDropped || logTotal < m_activityLogEntries) {
 		m_activityLogTaskId = task.id;
-		m_activityLogEntries = 0;
+		m_activityLogDropped = task.droppedLogEntries;
+		m_activityLogEntries = task.droppedLogEntries;
 		m_activityLogText.clear();
+		if (task.droppedLogEntries > 0) {
+			const int dropped = static_cast<int>(std::min<qint64>(task.droppedLogEntries, std::numeric_limits<int>::max()));
+			m_activityLogText = tr("(%n earlier line(s) not kept)", nullptr, dropped);
+		}
 	}
-	for (qsizetype index = m_activityLogEntries; index < task.log.size(); ++index) {
-		const OperationLogEntry& entry = task.log.at(index);
-		if (index > 0) {
+	for (qint64 entryIndex = m_activityLogEntries; entryIndex < logTotal; ++entryIndex) {
+		const OperationLogEntry& entry = task.log.at(static_cast<qsizetype>(entryIndex - task.droppedLogEntries));
+		if (!m_activityLogText.isEmpty()) {
 			m_activityLogText += QLatin1Char('\n');
 		}
 		m_activityLogText += QStringLiteral("[%1] %2: %3")
 			.arg(QLocale().toString(entry.timestampUtc.toLocalTime(), QLocale::ShortFormat), localizedOperationStateName(entry.state), entry.message);
 	}
-	m_activityLogEntries = task.log.size();
+	m_activityLogEntries = logTotal;
 	const QString logText = task.log.isEmpty() ? tr("No log entries.") : m_activityLogText;
 
 	QStringList summaryLines;
@@ -14537,6 +14631,47 @@ void ApplicationShell::refreshActivityDetails(const QString& taskId)
 		m_activityDrawer->showSection(openingSection);
 	}
 	m_activityCancel->setEnabled(operationStateAllowsCancellation(task.state));
+}
+
+std::shared_ptr<OperationLogBuffer> ApplicationShell::activityLogBuffer(const QString& taskId)
+{
+	auto buffer = std::make_shared<OperationLogBuffer>();
+	m_activityLogBuffers.insert(taskId, buffer);
+	return buffer;
+}
+
+void ApplicationShell::queueActivityLogLine(const std::shared_ptr<OperationLogBuffer>& buffer, const QString& taskId, OperationLogLine line)
+{
+	// Runs on the worker thread: it touches the buffer and posts, nothing
+	// else of the shell. A compiler prints thousands of lines a second, and
+	// one queued call each kept the interface thread busy taking them in;
+	// the first line of a batch asks for one drain, which waits a moment so
+	// the rest of the batch can join it.
+	if (!buffer || !buffer->push(std::move(line))) {
+		return;
+	}
+	QMetaObject::invokeMethod(this, [this, taskId]() {
+		QTimer::singleShot(kActivityLogBatchMs, this, [this, taskId]() {
+			drainActivityLog(taskId);
+		});
+	}, Qt::QueuedConnection);
+}
+
+void ApplicationShell::drainActivityLog(const QString& taskId, bool finished)
+{
+	const auto found = m_activityLogBuffers.constFind(taskId);
+	if (found == m_activityLogBuffers.cend()) {
+		return;
+	}
+	const std::shared_ptr<OperationLogBuffer> buffer = found.value();
+	if (finished) {
+		// The run has ended: nothing more is pushed, and a drain still
+		// waiting finds no buffer.
+		m_activityLogBuffers.erase(found);
+	}
+	if (applyOperationLogLines(m_activity, taskId, buffer->take()) > 0) {
+		scheduleActivityDetailsRefresh(taskId);
+	}
 }
 
 void ApplicationShell::scheduleActivityDetailsRefresh(const QString& taskId)
@@ -14590,6 +14725,8 @@ void ApplicationShell::cancelSelectedActivityTask()
 			taskId = m_buildPipelineActivityId;
 		} else if (m_compilerRunThread && !m_compilerRunActivityId.isEmpty() && !m_buildPipelineThread) {
 			taskId = m_compilerRunActivityId;
+		} else if (m_installationDetectThread && !m_installationDetectTaskId.isEmpty()) {
+			taskId = m_installationDetectTaskId;
 		}
 	}
 	if (taskId.isEmpty()) {
@@ -14636,6 +14773,14 @@ void ApplicationShell::cancelSelectedActivityTask()
 		statusBar()->showMessage(tr("Cancellation requested. The current stage is being stopped."));
 		return;
 	}
+	if (!m_installationDetectTaskId.isEmpty() && taskId == m_installationDetectTaskId && m_installationDetectCancel) {
+		// The scan stops at the next folder and reports Cancelled then.
+		m_installationDetectCancel->store(true);
+		m_activity.appendLog(taskId, OperationState::Running, tr("Detection cancellation requested."));
+		refreshActivityCenter(QString());
+		statusBar()->showMessage(tr("Game installation detection cancellation requested"));
+		return;
+	}
 	if (!m_compilerRunActivityId.isEmpty() && taskId == m_compilerRunActivityId && m_compilerRunThread) {
 		m_compilerRunCancelRequested.store(true);
 		m_activity.appendLog(taskId, OperationState::Running, tr("Compiler cancellation requested."));
@@ -14673,7 +14818,8 @@ void ApplicationShell::refreshInspectorDrawerForSettings()
 		return;
 	}
 
-	const QVector<RecentProject> projects = m_settings.recentProjects();
+	// Counted only: no remembered folder is looked for on disk here.
+	const QVector<RecentProject> projects = m_settings.recentProjectsUnchecked();
 	const QVector<GameInstallationProfile> installations = m_settings.gameInstallations();
 	const QString selectedInstallationId = m_settings.selectedGameInstallationId();
 	const CompilerRegistrySummary compilerRegistry = projectCompilerRegistry();
@@ -14849,7 +14995,8 @@ void ApplicationShell::refreshInspectorDrawerForProject(const QString& path)
 
 	const QString normalizedPath = normalizedProjectPath(path);
 	RecentProject selectedProject;
-	for (const RecentProject& project : m_settings.recentProjects()) {
+	// Only the selected project is looked for on disk, not every remembered one.
+	for (const RecentProject& project : m_settings.recentProjectsUnchecked()) {
 		if (project.path == normalizedPath) {
 			selectedProject = project;
 			break;
@@ -14859,8 +15006,8 @@ void ApplicationShell::refreshInspectorDrawerForProject(const QString& path)
 	if (selectedProject.path.isEmpty()) {
 		selectedProject.path = normalizedPath;
 		selectedProject.displayName = recentProjectDisplayName(normalizedPath);
-		selectedProject.exists = QFileInfo::exists(normalizedPath);
 	}
+	selectedProject.exists = QFileInfo::exists(selectedProject.path);
 
 	const OperationState projectState = selectedProject.exists ? OperationState::Completed : OperationState::Warning;
 	m_inspectorState->setTitle(tr("Project Inspector"));
@@ -15236,7 +15383,8 @@ void ApplicationShell::applyStateColors()
 
 void ApplicationShell::updateInspector()
 {
-	const QVector<RecentProject> projects = m_settings.recentProjects();
+	// Counted only: no remembered folder is looked for on disk here.
+	const QVector<RecentProject> projects = m_settings.recentProjectsUnchecked();
 	const QVector<GameInstallationProfile> installations = m_settings.gameInstallations();
 	const CompilerRegistrySummary compilerRegistry = projectCompilerRegistry();
 	const AccessibilityPreferences preferences = m_settings.accessibilityPreferences();
@@ -15277,7 +15425,8 @@ void ApplicationShell::updateInspectorForProject(const QString& path)
 	}
 
 	RecentProject selectedProject;
-	for (const RecentProject& project : m_settings.recentProjects()) {
+	// Only the selected project is looked for on disk, not every remembered one.
+	for (const RecentProject& project : m_settings.recentProjectsUnchecked()) {
 		if (project.path == normalizedPath) {
 			selectedProject = project;
 			break;
@@ -15287,8 +15436,8 @@ void ApplicationShell::updateInspectorForProject(const QString& path)
 	if (selectedProject.path.isEmpty()) {
 		selectedProject.path = normalizedPath;
 		selectedProject.displayName = recentProjectDisplayName(normalizedPath);
-		selectedProject.exists = QFileInfo::exists(normalizedPath);
 	}
+	selectedProject.exists = QFileInfo::exists(selectedProject.path);
 
 	QStringList lines;
 	lines << tr("Recent Project");
@@ -18627,16 +18776,23 @@ void ApplicationShell::validateProject()
 	ProjectManifest manifest;
 	const bool loaded = loadProjectManifest(projectPath, &manifest);
 	const ProjectHealthSummary health = buildProjectHealthSummary(manifest, m_settings.selectedGameInstallationId());
-	const OperationState state = loaded ? health.overallState() : OperationState::Warning;
+	// A summary with no checks at all is Idle, which as a recorded task would
+	// never finish: the validation itself did.
+	const OperationState healthState = health.overallState();
+	const OperationState state = !loaded ? OperationState::Warning : (operationStateIsTerminal(healthState) ? healthState : OperationState::Completed);
 	QStringList warnings;
 	for (const ProjectHealthCheck& check : health.checks) {
 		if (check.state == OperationState::Warning || check.state == OperationState::Failed) {
 			warnings << QStringLiteral("%1: %2").arg(check.title, check.detail);
 		}
 	}
+	const int ready = health.readyCount;
+	const int warned = health.warningCount;
+	const int failed = health.failedCount;
+	//: Validate Project's result: the counts of ready checks, warnings and failures, in that order.
+	const QString counts = tr("%1, %2, %3.").arg(tr("%n ready", nullptr, ready), tr("%n warning(s)", nullptr, warned), tr("%n failure(s)", nullptr, failed));
 	recordActivity(tr("Validate Project"), nativePath(projectPath), QStringLiteral("project"), state,
-		loaded ? tr("%1 ready, %2 warning(s), %3 failure(s).").arg(health.readyCount).arg(health.warningCount).arg(health.failedCount)
-			   : tr("No project manifest yet."),
+		loaded ? counts : tr("No project manifest yet."),
 		warnings);
 	setMode(StudioMode::Workspace);
 	refreshWorkspaceContextPanels();
@@ -20226,8 +20382,9 @@ void ApplicationShell::refreshCommandEnablement()
 	m_commands->setEnabled(QStringLiteral("code.closeFile"), m_codeTab >= 0);
 	m_commands->setEnabled(QStringLiteral("code.nextFile"), m_codeTabs.size() > 1);
 	m_commands->setEnabled(QStringLiteral("code.previousFile"), m_codeTabs.size() > 1);
+	m_commands->setEnabled(QStringLiteral("game.detectInstallations"), !m_installationDetectThread);
 	m_commands->setEnabled(QStringLiteral("activity.cancel"), m_compilerRunThread != nullptr || m_buildPipelineThread != nullptr
-		|| m_packageReadRunning || m_packageExtractionRunning || m_packageSaveRunning || (m_packageCompareDialog && m_packageCompareDialog->property("operationRunning").toBool())
+		|| m_installationDetectThread || m_packageReadRunning || m_packageExtractionRunning || m_packageSaveRunning || (m_packageCompareDialog && m_packageCompareDialog->property("operationRunning").toBool())
 		|| (m_packageValidationDialog && m_packageValidationDialog->property("operationRunning").toBool()));
 	m_commands->setEnabled(QStringLiteral("ai.explainBuild"), !m_lastBuildResult.stages.isEmpty());
 	// Untitled drafts are sent as their text too.
@@ -20346,6 +20503,7 @@ void ApplicationShell::closeEvent(QCloseEvent* event)
 		// starts, which looks before this process has finished exiting.
 		if (m_restartPending) {
 			session.ownerProcessId = 0;
+			session.ownerProcessStartedMs = 0;
 		}
 		m_settings.setLastSession(session);
 	}
@@ -22811,7 +22969,7 @@ void ApplicationShell::beginSession(bool reopenLast)
 	m_recordedSession = last;
 	m_recordingSession = true;
 	m_secondaryInstance = last.ownerProcessId != 0 && last.ownerProcessId != QCoreApplication::applicationPid()
-		&& studioProcessIsRunning(last.ownerProcessId);
+		&& studioProcessIsRunning(last.ownerProcessId, last.ownerProcessStartedMs);
 	discoverAudioRecoveryAtStartup();
 	discoverModelRecoveryAtStartup();
 	if (previousSessionCrashed()) {
@@ -22951,6 +23109,9 @@ StudioSession ApplicationShell::currentSession() const
 	};
 	StudioSession session;
 	session.ownerProcessId = QCoreApplication::applicationPid();
+	// With its start time: once this studio has gone, its process id can be
+	// handed to an unrelated program.
+	session.ownerProcessStartedMs = studioCurrentProcessStartedMs();
 	if (m_packageArchive.isOpen() && !temporary(m_packageArchive.sourcePath())) {
 		session.packagePath = packageOpenPath();
 	}
@@ -22998,7 +23159,7 @@ void ApplicationShell::recordSessionIfChanged()
 		// The studio that owned the session has closed: this one takes it over.
 		m_settings.sync();
 		const StudioSession recorded = m_settings.lastSession();
-		if (studioProcessIsRunning(recorded.ownerProcessId)) {
+		if (studioProcessIsRunning(recorded.ownerProcessId, recorded.ownerProcessStartedMs)) {
 			return;
 		}
 		m_secondaryInstance = false;
@@ -26749,7 +26910,12 @@ void ApplicationShell::runSelectedBuildPipeline()
 	}
 	// Every stage's program: one the project's compiler paths or pipelines
 	// name runs only once trusted (build_pipeline_actions.cpp).
-	if (!confirmBuildProgramsTrusted(buildPipelineProgramUses(planBuildPipeline(request)), buildProgramScopeFor(inputPath))) {
+	// One plan for the trust check and the stage count; the run itself
+	// repeats the map preflight, so this one skips it.
+	BuildPipelineRequest planRequest = request;
+	planRequest.skipPreflight = true;
+	const BuildPipelineResult plan = planBuildPipeline(planRequest);
+	if (!confirmBuildProgramsTrusted(buildPipelineProgramUses(plan), buildProgramScopeFor(inputPath))) {
 		return;
 	}
 	const QString taskId = m_activity.createTask(tr("Build Pipeline"), nativePath(inputPath), tr("build"), OperationState::Queued, true);
@@ -26760,38 +26926,30 @@ void ApplicationShell::runSelectedBuildPipeline()
 		m_buildPipelineState->setState(OperationState::Running, tr("Running"));
 	}
 
-	const int stageCount = std::max(1, planBuildPipeline(request).plannedStageCount);
-	auto* thread = QThread::create([this, request, prepared, taskId, projectPath, stageCount]() {
+	const int stageCount = std::max(1, plan.plannedStageCount);
+	// The stages' lines and their starts and ends go through one buffer, in
+	// the order they happen, and reach the task in batches.
+	const std::shared_ptr<OperationLogBuffer> logBuffer = activityLogBuffer(taskId);
+	auto* thread = QThread::create([this, request, prepared, taskId, projectPath, stageCount, logBuffer]() {
 		BuildPipelineCallbacks callbacks;
 		callbacks.cancellationRequested = [this]() {
 			return m_buildPipelineCancelRequested.load();
 		};
-		callbacks.logEntry = [this, taskId](const CompilerTaskLogEntry& entry) {
-			QMetaObject::invokeMethod(this, [this, taskId, entry]() {
-				// A log line's level ("info", "warning", "error") is not a task
-				// state: the task goes on running whatever a stage prints, and
-				// appendLog() sets the task's state to the one it is given.
-				m_activity.appendLog(taskId, OperationState::Running, entry.message);
-				scheduleActivityDetailsRefresh(taskId);
-			}, Qt::QueuedConnection);
+		callbacks.logEntry = [this, taskId, logBuffer](const CompilerTaskLogEntry& entry) {
+			// A log line's level ("info", "warning", "error") is not a task
+			// state: the task goes on running whatever a stage prints, and
+			// appendLog() sets the task's state to the one it is given.
+			queueActivityLogLine(logBuffer, taskId, {OperationState::Running, entry.message});
 		};
-		callbacks.stageStarted = [this, taskId, stageCount](int stageIndex, const BuildPipelineStage& stage) {
-			QMetaObject::invokeMethod(this, [this, taskId, stageIndex, stageCount, stage]() {
-				m_activity.setProgress(taskId, stageIndex, stageCount);
-				m_activity.appendLog(taskId, OperationState::Running, tr("Stage started: %1").arg(stage.displayName));
-				scheduleActivityDetailsRefresh(taskId);
-			}, Qt::QueuedConnection);
+		callbacks.stageStarted = [this, taskId, stageCount, logBuffer](int stageIndex, const BuildPipelineStage& stage) {
+			queueActivityLogLine(logBuffer, taskId, {OperationState::Running, tr("Stage started: %1").arg(stage.displayName), stageIndex, stageCount});
 		};
-		callbacks.stageFinished = [this, taskId, stageCount](int stageIndex, const BuildPipelineStageResult& result) {
-			QMetaObject::invokeMethod(this, [this, taskId, stageIndex, stageCount, result]() {
-				m_activity.setProgress(taskId, stageIndex + 1, stageCount);
-				// One stage ending, however it ended, leaves the pipeline running:
-				// its result is said in words, and finishBuildPipeline() chooses
-				// the task's terminal state.
-				m_activity.appendLog(taskId, OperationState::Running,
-					tr("Stage finished: %1 (%2)").arg(result.stage.displayName, localizedOperationStateName(result.state)));
-				scheduleActivityDetailsRefresh(taskId);
-			}, Qt::QueuedConnection);
+		callbacks.stageFinished = [this, taskId, stageCount, logBuffer](int stageIndex, const BuildPipelineStageResult& result) {
+			// One stage ending, however it ended, leaves the pipeline running:
+			// its result is said in words, and finishBuildPipeline() chooses
+			// the task's terminal state.
+			queueActivityLogLine(logBuffer, taskId, {OperationState::Running,
+				tr("Stage finished: %1 (%2)").arg(result.stage.displayName, localizedOperationStateName(result.state)), stageIndex + 1, stageCount});
 		};
 
 		const BuildPipelineResult result = prepared ? runLevelBuildWorkspace(*prepared, request, callbacks) : runBuildPipeline(request, callbacks);
@@ -26866,6 +27024,8 @@ void ApplicationShell::cancelBuildPipeline()
 
 void ApplicationShell::finishBuildPipeline(const BuildPipelineResult& result, const QString& taskId, const QString& projectPath)
 {
+	// The pipeline's last lines, still waiting for their batch, come first.
+	drainActivityLog(taskId, true);
 	QStringList warnings = result.warnings;
 	for (const BuildPipelineStageResult& stage : result.stages) {
 		if (stage.run.leakDetected) {
@@ -27104,6 +27264,9 @@ BuildPipelineRequest ApplicationShell::currentBuildPipelineRequest(bool dryRun) 
 	request.inputPath = m_buildPipelineInput ? m_buildPipelineInput->text().trimmed() : QString();
 	request.workspaceRootPath = m_settings.currentProjectPath();
 	request.dryRun = dryRun;
+	// A preview plan (the Build page, output paths) skips the map preflight,
+	// which reads and parses the whole map; a run always does it.
+	request.skipPreflight = dryRun;
 	const CompilerRegistryOptions registryOptions = compilerRegistryOptionsForProject(request.workspaceRootPath, m_settings);
 	request.extraSearchPaths = registryOptions.extraSearchPaths;
 	request.executableOverrides = registryOptions.executableOverrides;

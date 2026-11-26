@@ -2,6 +2,7 @@
 
 #include <QDateTime>
 #include <QMap>
+#include <QMutex>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -46,7 +47,12 @@ struct OperationTask {
 	OperationProgress progress;
 	QString resultSummary;
 	QStringList warnings;
+	// The newest kMaximumTaskLogEntries lines at most; `droppedLogEntries`
+	// counts the older ones let go, so an entry's place in the whole log is
+	// droppedLogEntries + its index.
 	QVector<OperationLogEntry> log;
+	qint64 droppedLogEntries = 0;
+	// One entry per change of state, not per log line.
 	QVector<OperationStateTransition> transitions;
 	bool cancellable = false;
 	QDateTime createdUtc;
@@ -57,6 +63,17 @@ struct OperationTask {
 
 class OperationStateModel final {
 public:
+	// A compiler can print millions of lines: a task keeps the newest this
+	// many, and drops the oldest in blocks so a long run costs no more per
+	// line than a short one.
+	static constexpr int kMaximumTaskLogEntries = 20000;
+
+	// Task ids are "task-<run>-<n>": the run token differs between models
+	// (and so between sessions), so a stored history from an earlier session
+	// never shares an id with a task of this one.
+	OperationStateModel();
+
+	[[nodiscard]] QString runToken() const;
 	QString createTask(const QString& title, const QString& detail, const QString& source, OperationState initialState = OperationState::Queued, bool cancellable = false);
 	bool contains(const QString& taskId) const;
 	OperationTask task(const QString& taskId) const;
@@ -82,10 +99,42 @@ private:
 	OperationTask* findTask(const QString& taskId);
 	void touch(OperationTask& task, OperationState state);
 	void recordTransition(OperationTask& task, OperationState state, const QString& message);
+	static void appendLogEntry(OperationTask& task, OperationState state, const QString& message);
 
 	QVector<OperationTask> m_tasks;
+	QString m_runToken;
 	int m_nextId = 1;
 };
+
+// One line a worker thread produced for a task, with the progress it reports
+// when it is a stage boundary (current and total of -1 leave progress alone).
+struct OperationLogLine {
+	OperationState state = OperationState::Running;
+	QString message;
+	int progressCurrent = -1;
+	int progressTotal = -1;
+};
+
+// Lines a worker thread produces for one task, handed to the interface thread
+// in batches: one queued call per line of compiler output floods the event
+// queue. Thread-safe.
+class OperationLogBuffer final {
+public:
+	// Adds a line. True when the buffer was empty, so the caller schedules one
+	// drain for the whole batch.
+	bool push(OperationLogLine line);
+	// The lines pushed since the last take(), oldest first.
+	QVector<OperationLogLine> take();
+	[[nodiscard]] qsizetype pending() const;
+
+private:
+	mutable QMutex m_mutex;
+	QVector<OperationLogLine> m_lines;
+};
+
+// Applies lines taken from a buffer to the task, in order. Returns how many
+// were applied (none when the task is gone).
+int applyOperationLogLines(OperationStateModel& model, const QString& taskId, const QVector<OperationLogLine>& lines);
 
 QString operationStateId(OperationState state);
 QString operationStateDisplayName(OperationState state);

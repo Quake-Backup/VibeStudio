@@ -17,6 +17,7 @@
 #include <QInputDialog>
 #include <QLineEdit>
 #include <QMenu>
+#include <QSet>
 #include <QTreeWidget>
 
 #include <algorithm>
@@ -279,34 +280,52 @@ void ApplicationShell::stagePackageDeleteEntries(const QVector<PackageEntry>& se
 	const auto label = tr("Delete selected entries");
 	if (!applyPackageEdit(label, [selectedEntries, label](auto& plan, QString* error, const auto& control) {
 		const auto key = [](const QString& path) { return path.normalized(QString::NormalizationForm_C).toCaseFolded(); };
-		QStringList folders;
-		for (const auto& entry : selectedEntries) { if (entry.kind == PackageEntryKind::Directory) { folders << key(entry.virtualPath); } }
+		QSet<QString> folders;
+		for (const auto& entry : selectedEntries) { if (entry.kind == PackageEntryKind::Directory) { folders.insert(key(entry.virtualPath)); } }
+		// An entry inside a selected folder goes with that folder. Walking the
+		// entry's own parents keeps this linear in the selection.
+		const auto insideSelectedFolder = [&](const QString& pathKey) {
+			for (qsizetype slash = pathKey.lastIndexOf(QLatin1Char('/')); slash > 0; slash = pathKey.lastIndexOf(QLatin1Char('/'), slash - 1)) {
+				if (folders.contains(pathKey.left(slash))) { return true; }
+			}
+			return false;
+		};
 		if (!plan.beginOperationGroup(label, error, control)) { return false; }
-		// Consecutive source occurrences are staged as one batch, in selection
-		// order: staging them one by one recomputes the whole package plan for
-		// each, which makes deleting a large selection quadratic.
+		// Consecutive source occurrences, and consecutive folders, are staged as
+		// one batch each, in selection order: staging them one by one recomputes
+		// the whole package plan for each, which makes a large selection quadratic.
 		QVector<int> occurrences;
-		const auto stageOccurrences = [&] {
-			if (occurrences.isEmpty()) { return true; }
-			const bool staged = plan.deleteOccurrences(occurrences, error, PackageStageConflictResolution::Block, control);
-			occurrences.clear();
-			return staged;
+		QStringList folderPaths;
+		const auto stagePending = [&] {
+			if (!occurrences.isEmpty()) {
+				const bool staged = plan.deleteOccurrences(occurrences, error, PackageStageConflictResolution::Block, control);
+				occurrences.clear();
+				if (!staged) { return false; }
+			}
+			if (!folderPaths.isEmpty()) {
+				const bool staged = plan.deleteDirectories(folderPaths, error, control);
+				folderPaths.clear();
+				if (!staged) { return false; }
+			}
+			return true;
 		};
 		for (const auto& entry : selectedEntries) {
 			if (control.isCancelled && control.isCancelled()) { return false; }
-			const auto pathKey = key(entry.virtualPath);
-			const bool nested = std::any_of(folders.cbegin(), folders.cend(), [&](const QString& folder) { return pathKey.startsWith(folder + QLatin1Char('/')); });
-			if (nested) { continue; }
+			if (insideSelectedFolder(key(entry.virtualPath))) { continue; }
 			if (entry.kind != PackageEntryKind::Directory && entry.sourceOrdinal >= 0) {
+				if (!folderPaths.isEmpty() && !stagePending()) { return false; }
 				occurrences << static_cast<int>(entry.sourceOrdinal);
 				continue;
 			}
-			if (!stageOccurrences()) { return false; }
-			const bool staged = entry.kind == PackageEntryKind::Directory ? plan.deleteDirectory(entry.virtualPath, error, control)
-				: plan.deleteEntry(entry.virtualPath, error, PackageStageConflictResolution::Block, control);
-			if (!staged) { return false; }
+			if (entry.kind == PackageEntryKind::Directory) {
+				if (!occurrences.isEmpty() && !stagePending()) { return false; }
+				folderPaths << entry.virtualPath;
+				continue;
+			}
+			if (!stagePending()) { return false; }
+			if (!plan.deleteEntry(entry.virtualPath, error, PackageStageConflictResolution::Block, control)) { return false; }
 		}
-		if (!stageOccurrences()) { return false; }
+		if (!stagePending()) { return false; }
 		return plan.endOperationGroup(true, error, control);
 	})) { return; }
 	recordActivity(tr("Package Stage Delete"), paths.join(QStringLiteral("; ")), tr("package"), OperationState::Completed, tr("Delete staged for save-as."));

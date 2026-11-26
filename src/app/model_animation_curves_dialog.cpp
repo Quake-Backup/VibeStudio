@@ -64,6 +64,16 @@ QPushButton *button(const QString &name, const char *id, const QString &descript
 	accessible(b, name, description);
 	return b;
 }
+// Two meshes sharing every array the preview draws (copies of one source,
+// never modified) are the same mesh.
+bool sameModelPreviewMesh(const ModelMesh &a, const ModelMesh &b)
+{
+	return a.surfaces.constData() == b.surfaces.constData() && a.surfaces.size() == b.surfaces.size() &&
+		   a.frames.constData() == b.frames.constData() && a.frames.size() == b.frames.size() && a.tags.constData() == b.tags.constData() &&
+		   a.tags.size() == b.tags.size() && a.skeleton.joints.constData() == b.skeleton.joints.constData() &&
+		   a.skeleton.joints.size() == b.skeleton.joints.size() && a.skeleton.clips.constData() == b.skeleton.clips.constData() &&
+		   a.skeleton.clips.size() == b.skeleton.clips.size();
+}
 } // namespace
 class ModelCurveKeyTable final : public QAbstractTableModel
 {
@@ -821,7 +831,16 @@ void ModelAnimationCurvesDialog::showPreview()
 {
 	// Clips outside the working set preview one skinned sample at a time.
 	int frame = -1;
-	m_preview->setMesh(modelSkeletalSamplePreview(m_ready && m_view->currentIndex() == 0 ? m_result : m_source, clip(), m_sample->value(), &frame), true);
+	auto shown = modelSkeletalSamplePreview(m_ready && m_view->currentIndex() == 0 ? m_result : m_source, clip(), m_sample->value(), &frame);
+	// A working-set clip shows the mesh already in the view at another frame:
+	// only the frame moves. A sample skinned on its own is a new mesh.
+	if (!m_preview->hasMesh() || !sameModelPreviewMesh(shown, m_shownPreview))
+	{
+		m_preview->setMesh(shown, true);
+		m_shownPreview = std::move(shown);
+		// How many meshes the preview loaded, for the tests of this reuse.
+		setProperty("previewMeshLoads", property("previewMeshLoads").toInt() + 1);
+	}
 	m_preview->setFrame(std::max(0, frame));
 	m_preview->setEditJoint(m_joint->currentText());
 	m_graph->setCursor(m_sample->value());

@@ -644,6 +644,8 @@ void BuildPipelinesDialog::refreshPreview()
 	request.pipelineId = m_pipelines.at(m_row).id;
 	request.projectPipelines = pipelines();
 	request.dryRun = true;
+	// Redrawn as the user edits: the command lines need no read of the map.
+	request.skipPreflight = true;
 	const BuildPipelineResult plan = planBuildPipeline(request);
 	QStringList lines;
 	if (request.inputPath.trimmed().isEmpty()) {

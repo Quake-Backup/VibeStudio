@@ -295,6 +295,20 @@ int main(int argc, char **argv)
 						 readBytes(outputPath) != beforeCli &&
 						 run({QStringLiteral("model"), QStringLiteral("outputs"), sourcePath}, 0),
 					 "--refresh stale rewrites the output and its receipt");
+#ifdef Q_OS_WIN
+		// A receipt that cannot be saved is a refusal, not a success: Windows
+		// will not replace a read-only manifest.
+		ModelDocument third;
+		ok &= expect(third.setMesh(prop(5), &error) && third.save(sourcePath, true, &error), "change the source a third time");
+		const auto manifestPath = projectManifestPath(project.path());
+		const auto manifestPermissions = QFile::permissions(manifestPath);
+		QFile::setPermissions(manifestPath, QFileDevice::ReadOwner | QFileDevice::ReadUser);
+		ok &= expect(run({QStringLiteral("model"), QStringLiteral("outputs"), sourcePath, QStringLiteral("--refresh"), QStringLiteral("stale")}, 4) &&
+						 output.value(QStringLiteral("refused")).toInt() == 1 && output.value(QStringLiteral("refreshed")).toInt() == 0 &&
+						 output.value(QStringLiteral("records")).toArray().first().toObject().value(QStringLiteral("receiptSaved")) == QJsonValue(false),
+					 "a refresh whose receipt is not saved exits 4");
+		QFile::setPermissions(manifestPath, manifestPermissions);
+#endif
 		ok &= expect(run({QStringLiteral("model"), QStringLiteral("outputs"), QStringLiteral("--receipt"), pk3}, 4) &&
 						 output.value(QStringLiteral("state")).toString() == QStringLiteral("output-changed"),
 					 "--receipt checks a player package's embedded receipt");

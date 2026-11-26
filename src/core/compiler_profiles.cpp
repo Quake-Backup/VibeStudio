@@ -1298,9 +1298,13 @@ CompilerCommandPlan buildCompilerCommandPlan(const CompilerCommandRequest& reque
 		}
 	}
 
+	// A companion is written by the stage that writes the input, so while the input itself is not
+	// built yet (a pipeline planned before its first run) a missing companion says nothing about
+	// a leak; the stage re-plans after the BSP stage and reports it then.
+	const bool inputBuilt = !plan.inputPath.isEmpty() && QFileInfo(plan.inputPath).isFile();
 	for (const QString& extension : plan.profile.requiredCompanionInputExtensions) {
 		const QString companion = siblingPath(plan.inputPath, extension);
-		if (companion.isEmpty() || QFileInfo(companion).isFile()) {
+		if (!inputBuilt || companion.isEmpty() || QFileInfo(companion).isFile()) {
 			continue;
 		}
 		// Both BSP compilers skip or delete the portal file when the map leaks
@@ -1325,7 +1329,7 @@ CompilerCommandPlan buildCompilerCommandPlan(const CompilerCommandRequest& reque
 		}
 		plan.knownIssueWarnings += slopmap2KnownIssuePlanWarnings(plan.profile.id, plan.inputPath, plan.arguments);
 		plan.warnings += plan.knownIssueWarnings;
-		if (QFileInfo(plan.inputPath).suffix().compare(QStringLiteral("map"), Qt::CaseInsensitive) == 0) {
+		if (!request.skipPreflight && QFileInfo(plan.inputPath).suffix().compare(QStringLiteral("map"), Qt::CaseInsensitive) == 0) {
 			QString preflightError;
 			const QuakeMapPreflightReport preflight = inspectQuakeMapPreflightFile(plan.inputPath, &preflightError);
 			if (!preflightError.isEmpty()) {

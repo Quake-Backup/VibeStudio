@@ -249,6 +249,9 @@ release is cut; [docs/RELEASING.md](docs/RELEASING.md) explains how.
 - **Code:** After a crash, a notice says how many unsaved text documents can be recovered, with **Review**; Recover puts the edits back into the original file's tab, as one undoable change, when the file is unchanged since.
 - **Code:** `code text-info` reports `encodingSource` and `highBytes`; `--encoding`, `--input-encoding` and `--output-encoding` choose how the text commands read and write files, and `code text-save` reads `--input` in the file's own encoding by default.
 - **Code:** Assistant code context names the file, its language and lines, numbers every line, sends the lines around the caret in a long file, works for untitled tabs, and can include the Problems tab.
+- **Command line:** `compiler rerun` accepts `--timeout-ms`; 0, the default, means no limit.
+- **Command line:** `model targets` and `model prepare` take `--accept-omissions` and exit 4 with that hint when only omissions block the import.
+- **Materials:** Reading a library can be cancelled, with **Read Again**.
 
 ### Changed
 
@@ -323,6 +326,14 @@ release is cut; [docs/RELEASING.md](docs/RELEASING.md) explains how.
 - **Build:** Run Profile and Re-run Last Compile become the latest build result (their problems are listed, F4 steps through them and a leak draws its trail), and Run Profile, Copy CLI and Copy Manifest use the Build input, then the open map, then a background search of the project, naming the file they used.
 - **Build:** Compiled QuakeC is copied into the game folder for a test launch and staged at the package root by Add to Package; the Build input follows the open map only while the pipeline compiles maps, and its file picker offers `progs.src` files.
 - **Build:** Problems show a compiler's message without the place and level it starts with, keeping a warning id.
+- **Models:** Move, rotate, scale, knife, bevel, spin, rip and Transform Model previews no longer re-validate the open model on every pointer move.
+- **Models:** Select Similar on faces compares normals faster on large selections.
+- **Workspace:** Detect Game Installations runs in the background as an Activity task you can cancel.
+- **Diagnostics:** Only the newest 20 daily session logs are kept.
+- **Command line:** `compiler run`, `compiler rerun` and `build run` have no time limit unless `--timeout-ms` is given.
+- **Build:** The Build page preview no longer parses the map or hashes the BSPs; copying the build into the game still compares the bytes.
+- **Audio:** During session playback the transport status updates about four times a second, and screen readers are no longer sent a description change on every position report.
+- **Materials:** A graph or property edit parses the script once instead of twice.
 
 ### Removed
 
@@ -464,6 +475,53 @@ release is cut; [docs/RELEASING.md](docs/RELEASING.md) explains how.
 - **Code:** Open Recent > Code Files reopens shaders, definitions and maps in Code, and opening a `.def`, `.fgd` or `.ent` no longer replaces the entity definitions Levels already uses; a notice offers to, and a map's `maps/*.ent` lump opens as text.
 - **Build:** QuakeC, C, ACS, ZScript, DECORATE, Doom 3 material and FGD errors appear in Problems with their file, line and column, including FTEQCC warnings with ids and MSVC-style errors, and `compiler list` no longer risks compiling a `progs.src` in the folder it runs from.
 - **Materials:** Save no longer silently overwrites a script saved from Code; it asks to overwrite or reload, and Open Script in Code asks to save or discard unsaved edits first.
+- **Packages:** Saving a ZIP or PK3 no longer compresses each entry of up to 16 MiB twice; the output bytes are unchanged.
+- **Packages:** Deleting many folders at once in a package is staged in one pass instead of re-planning the package for each folder.
+- **Assets:** Batch image conversion reads each image once, reuses its palettes across the batch, and converts WAD flats as flats with the Doom palette.
+- **Assets:** A text preview cut at the read limit no longer reports its open block as never closed.
+- **Command line:** Options such as `map shear --factor` placed before the map path no longer have their value read as the path.
+- **Command line:** A near miss of `--settings-file`, such as `--settings_file`, stops the studio and the command line with exit code 2 before any settings are read.
+- **Command line:** `model controls --check` keeps the controls and problems in its report when it exits 4.
+- **Command line:** `asset convert --palette` accepts palette ids and `rgb`, as the conversion itself does.
+- **Models:** Move, Rotate and Scale on part of a surface, Extrude, Duplicate Faces, Delete Faces and Flip Faces refresh normals only around the change, so UV seams stay smooth, sharp edges stay hard and imported or shaded normals elsewhere are kept.
+- **Models:** Tools that refresh normals no longer copy the surface's triangles, so position edits keep reusing topology and hold less undo memory.
+- **Models:** glTF import reads accessors in place instead of copying each buffer view, and refuses counts and offsets too large for any buffer.
+- **Models:** The GLQuake flood fill in the Game preview keeps only its frontier in memory.
+- **Activity:** Recording a task no longer moves the selection off the task you are reading.
+- **Setup:** Start and Next in first-run setup no longer leave tasks running and the work ring turning.
+- **Activity:** Task history from earlier sessions is no longer overwritten or hidden by this session's tasks.
+- **Activity:** A long compile's log stays bounded (newest 20,000 lines) and its output no longer floods the interface.
+- **Activity:** Saving activity history reads and writes the stored history once rather than once per task.
+- **Workspace:** Remembered projects on an offline share no longer stall the inspector and setup summary.
+- **Recovery:** A reused process id no longer hides crash recovery or blocks session restore.
+- **Accessibility:** Tab and the mouse wheel no longer reach the surface behind a busy overlay.
+- **Localisation:** Setup reminders and the About text can be translated.
+- **Models:** The Game preview no longer recomposes unchanged skins on every tick and stops its clock while the editor is hidden.
+- **Models:** Model Assembly playback samples poses without disabling the controls, so Pause and the part tree respond during playback.
+- **Models:** Moving the Weight Paint brush redraws only the brush ring, and strokes test only the vertices near the brush.
+- **Models:** The UV view reuses measured health while panning or zooming and keeps picking during a redraw.
+- **Models:** Stepping a curve preview sample or a skinning setting no longer reloads the whole mesh into the preview.
+- **Models:** Pressing Enter or Space to finish a move, rotate or scale applies the last pointer move instead of the preview before it.
+- **Command line:** `model prepare` reads loose companions of a model named by a relative path.
+- **Command line:** `model game-skin` writes each layer atomically and refuses one file for both layers.
+- **Command line:** `model outputs --refresh` exits 4 when a receipt could not be saved; the unused `--stale` option is gone.
+- **Command line:** `model declarations --set` refuses a destination that changed after checking and names files already written on failure.
+- **Build:** SlopMap2 known-issue warnings no longer fire on map folder names or on presets such as `-bsp2` and `-hexen2`, so clean runs no longer read Warning.
+- **Build:** A clean first build of a new map ends Completed and no longer claims the map leaked.
+- **Build:** Saved compiler runs are trimmed to the newest 128 per project.
+- **Map Generator:** Cancel now stops Quake-MapGen itself, and closing the dialog no longer waits for the whole generation.
+- **Command line:** `map plan --generator quake-mapgen` plans without building the level.
+- **Command line:** `map generate --generator quake-mapgen` checks `--output`, `--preview` and `--report` before generating, and a refused one leaves nothing written.
+- **Entity definitions:** A QuakeC folder warns once, and a file included twice through FGD `@include` is no longer reported as a cycle.
+- **Build:** A bundled compiler whose program is found no longer warns that its source folder is missing, so compiles in an ordinary project no longer end Warning.
+- **Audio:** Closing a take or recording review gives the keyboard focus back to the session control that had it.
+- **Textures:** **Cancel Operation** stops deriving companion maps within a few dozen rows instead of at the end of each map, and checking the export targets no longer resets the progress bar.
+- **Materials:** Saving a script keeps its line endings, Latin-1 or UTF-8 encoding and byte order mark, and a CRLF script no longer shows as changed or reparses on every click.
+- **Materials:** Deeply nested Doom 3 expressions or image programs no longer crash the studio; the material is marked defaulted with the reason.
+- **Materials:** Undoing a rename or a copy follows the material back to the name the text has, so later edits apply.
+- **Materials:** Preview and sheet exports write through a temporary file, so a failed write leaves no partial PNG.
+- **Materials:** A typed value holding a brace, comment, line break or unclosed quote is refused instead of changing the script around it.
+- **Materials:** With a loose script and no package, base package images are found in the game's priority order.
 
 ### Security
 

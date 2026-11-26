@@ -382,9 +382,12 @@ Geometric choices such as convexity, cut positions and inset directions use the
 displayed pose. Move, Rotate, Scale, Shrink/Fatten, Smooth and Edge Slide honour the
 editor's All frames / Current frame scope.
 
-Shape-changing tools recompute angle-weighted normals for the vertices they change. A vertex
-whose seam copies already shared one normal stays smooth across the seam;
-copies with different normals keep their hard edge. Knife cuts interpolate the
+Shape-changing tools, including Move, Rotate and Scale on part of a surface,
+Extrude, Duplicate Faces, Delete Faces and Flip Faces, recompute angle-weighted
+normals only for the vertices they change; imported or shaded normals elsewhere
+are kept. A vertex whose seam copies already shared one normal stays smooth
+across the seam; copies with different normals, and copies at the ends of stored
+sharp edges (even between coplanar faces), keep their hard edge. Knife cuts interpolate the
 original authored normals along with UVs and pose positions.
 
 On skeletal models every tool keeps joint influences from where each vertex

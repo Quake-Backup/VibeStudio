@@ -1462,9 +1462,9 @@ void ModelEditorTools::updateModalPreview()
 		const bool ready = m.op == ModelModalOperator::BevelEdges || isSpin(m.op) || isRip(m.op)
 			? m_editor->performWork(isRip(m.op) ? Text::tr("Previewing rip…") : isSpin(m.op) ? Text::tr("Previewing spin…") : Text::tr("Previewing edge bevel…"),
 				[&copy, &resulting, &report, edit](ModelDocument &, QString *failure, const ModelWorkControl &control) {
-					return applyModelEdit(&copy, edit, &resulting, failure, control, &report);
+					return applyModelEdit(&copy, edit, ModelEditOptions{.trustedInput = true}, &resulting, failure, control, &report);
 				}, &error, false, ModelEditorDialog::WorkKind::Preview)
-			: applyModelEdit(&copy, previewEdit, &resulting, &error);
+			: applyModelEdit(&copy, previewEdit, ModelEditOptions{.trustedInput = true}, &resulting, &error);
 		if (ready)
 		{
 			m.valid = true;
@@ -1586,6 +1586,15 @@ bool ModelEditorTools::finishModal(bool commit, QString *error)
 			showBanner(Text::tr("Knife refused"), modalText(), LiveStatus::Problem);
 			return false;
 		}
+	}
+	// A pointer move queues its preview for the next event-loop turn; Enter or
+	// Space can arrive first, and must apply that move rather than the one before.
+	if (commit && m_modal->op != ModelModalOperator::Knife && m_modal->pending)
+	{
+		m_modal->pending = false;
+		updateModalPreview();
+		if (!m_modal)
+			return false;
 	}
 	auto modal = std::move(m_modal);
 	m_modal.reset();

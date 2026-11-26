@@ -191,11 +191,14 @@ bool refreshNormalsIn(ModelSurface *surface, const QSet<int> &vertices, ModelWor
 		for (int group : std::as_const(groups))
 			for (int copy : topology.copies[group])
 				markModelVertexOriginNormals(surface, copy);
-	for (int face = 0; face < surface->triangles.size(); ++face)
+	// Faces are only read: a non-const index would detach the shared triangle
+	// array, costing undo memory and the document's topology reuse.
+	const auto &triangles = std::as_const(surface->triangles);
+	for (int face = 0; face < triangles.size(); ++face)
 	{
 		if (!work.step())
 			return false;
-		const auto &t = surface->triangles[face];
+		const auto &t = triangles[face];
 		for (int corner : {t.a, t.b, t.c})
 		{
 			if (vertices.contains(corner))
@@ -204,6 +207,12 @@ bool refreshNormalsIn(ModelSurface *surface, const QSet<int> &vertices, ModelWor
 	}
 	QVector<int> ordered = groups.values().toVector();
 	std::sort(ordered.begin(), ordered.end());
+	// Ends of stored sharp edges never blend their copies, even when the faces
+	// happen to be coplanar now: each copy keeps its own fan's normal.
+	QSet<int> sharpIdentities;
+	if (!surface->topologyVertices.isEmpty())
+		for (const auto &pair : std::as_const(surface->sharpEdges))
+			sharpIdentities << pair.first << pair.second;
 	for (int frame = 0; frame < surface->frames.size(); ++frame)
 	{
 		if (onlyFrame >= 0 && frame != onlyFrame)
@@ -217,7 +226,7 @@ bool refreshNormalsIn(ModelSurface *surface, const QSet<int> &vertices, ModelWor
 			if (copies.isEmpty())
 				continue;
 			const P3 first = unit(point(normals[copies.first()]));
-			bool smooth = true;
+			bool smooth = copies.size() == 1 || !sharpIdentities.contains(surface->topologyVertices.value(copies.first(), -1));
 			for (int copy : copies)
 			{
 				if (dot(unit(point(normals[copy])), first) < 0.9999)
@@ -227,7 +236,7 @@ bool refreshNormalsIn(ModelSurface *surface, const QSet<int> &vertices, ModelWor
 			{
 				P3 sum{0, 0, 0};
 				for (int face : topology.groupFaces[group])
-					sum = sum + matchingCornerNormal(*surface, frame, surface->triangles[face],
+					sum = sum + matchingCornerNormal(*surface, frame, triangles[face],
 													 [&](int v) { return topology.group(v) == group; });
 				if (length(sum) > 1e-12)
 				{
@@ -243,7 +252,7 @@ bool refreshNormalsIn(ModelSurface *surface, const QSet<int> &vertices, ModelWor
 					continue;
 				P3 sum{0, 0, 0};
 				for (int face : indexFaces.value(copy))
-					sum = sum + matchingCornerNormal(*surface, frame, surface->triangles[face], [&](int v) { return v == copy; });
+					sum = sum + matchingCornerNormal(*surface, frame, triangles[face], [&](int v) { return v == copy; });
 				if (length(sum) > 1e-12)
 					normals[copy] = vec(unit(sum));
 			}

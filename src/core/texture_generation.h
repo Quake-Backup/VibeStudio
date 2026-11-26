@@ -32,6 +32,8 @@
 #include <QStringList>
 #include <QVector>
 
+#include <functional>
+
 namespace slopstudio {
 
 // What a generated texture becomes in one game.
@@ -119,16 +121,20 @@ struct TextureGenerationSpec {
 // The largest centred region with the shape of `aspect`.
 [[nodiscard]] QImage cropTextureToAspect(const QImage& image, QSize aspect);
 
+// Each derivation visits every pixel, which takes a while at the largest
+// canvas. `cancelled`, when given, is asked every few dozen rows; once it
+// returns true the derivation stops and returns a null image.
+//
 // A tangent-space normal map from the texture's brightness taken as height:
 // OpenGL convention (green up), height in alpha as DarkPlaces' offset
 // mapping reads it.
-[[nodiscard]] QImage deriveTextureNormalMap(const QImage& image, double strength, bool wrap = true);
+[[nodiscard]] QImage deriveTextureNormalMap(const QImage& image, double strength, bool wrap = true, const std::function<bool()>& cancelled = {});
 // Specular intensity: bright, unsaturated areas (bare metal) shine most.
-[[nodiscard]] QImage deriveTextureGlossMap(const QImage& image);
+[[nodiscard]] QImage deriveTextureGlossMap(const QImage& image, const std::function<bool()>& cancelled = {});
 // What should glow in the dark, on black. From the fullbright indices of a
 // paletted result when one is given, else bright saturated pixels. Null when
-// nothing glows.
-[[nodiscard]] QImage deriveTextureGlowMap(const QImage& image, double threshold, const QImage& indexed = QImage(), int fullbrightStart = -1);
+// nothing glows (or when cancelled: ask `cancelled` again to tell the two apart).
+[[nodiscard]] QImage deriveTextureGlowMap(const QImage& image, double threshold, const QImage& indexed = QImage(), int fullbrightStart = -1, const std::function<bool()>& cancelled = {});
 
 struct GeneratedTextureMap {
 	// "normal", "gloss" or "glow".

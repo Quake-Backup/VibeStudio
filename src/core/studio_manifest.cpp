@@ -2,6 +2,8 @@
 
 #include "slopstudio_config.h"
 
+#include <QCoreApplication>
+
 namespace slopstudio {
 
 QVector<StudioModule> plannedModules()
@@ -106,30 +108,32 @@ QVector<CompilerIntegration> compilerIntegrations()
 
 QVector<AboutDocument> aboutDocuments()
 {
+	// English here, as the command line reports them; aboutSurfaceText()
+	// shows them translated (the marks let lupdate find them).
 	return {
 		{
 			"license",
-			"Project License",
+			QT_TRANSLATE_NOOP("SlopStudioAbout", "Project License"),
 			"LICENSE",
-			"GPLv3 license text for SlopStudio-owned code.",
+			QT_TRANSLATE_NOOP("SlopStudioAbout", "GPLv3 license text for SlopStudio-owned code."),
 		},
 		{
 			"credits",
-			"Credits",
+			QT_TRANSLATE_NOOP("SlopStudioAbout", "Credits"),
 			"docs/CREDITS.md",
-			"Project, PakFu lineage, compiler toolchain, editor inspiration, AI reference, accessibility, and community credits.",
+			QT_TRANSLATE_NOOP("SlopStudioAbout", "Project, PakFu lineage, compiler toolchain, editor inspiration, AI reference, accessibility, and community credits."),
 		},
 		{
 			"dependencies",
-			"Dependencies",
+			QT_TRANSLATE_NOOP("SlopStudioAbout", "Dependencies"),
 			"docs/DEPENDENCIES.md",
-			"Required, planned, optional, imported, and service-integration dependency notes.",
+			QT_TRANSLATE_NOOP("SlopStudioAbout", "Required, planned, optional, imported, and service-integration dependency notes."),
 		},
 		{
 			"packaging",
-			"Packaging",
+			QT_TRANSLATE_NOOP("SlopStudioAbout", "Packaging"),
 			"docs/PACKAGING.md",
-			"Portable packaging skeleton, release packaging plan, and license bundle expectations.",
+			QT_TRANSLATE_NOOP("SlopStudioAbout", "Portable packaging skeleton, release packaging plan, and license bundle expectations."),
 		},
 	};
 }
@@ -151,23 +155,29 @@ QString updateChannel()
 
 QString projectLicenseSummary()
 {
-	return QStringLiteral("SlopStudio-owned code is distributed under GPLv3. r8brain-free-src (MIT), its Ooura FFT, external compiler submodules, and other third-party components retain their own licenses; see docs/CREDITS.md and the bundled license notices.");
+	return QStringLiteral(QT_TRANSLATE_NOOP("SlopStudioAbout", "SlopStudio-owned code is distributed under GPLv3. r8brain-free-src (MIT), its Ooura FFT, external compiler submodules, and other third-party components retain their own licenses; see docs/CREDITS.md and the bundled license notices."));
 }
 
 QString aboutSurfaceText()
 {
+	// Shown in the About panel, so translated; the command line prints it
+	// too, in English unless a catalogue is loaded.
+	const auto translated = [](const QString& english) {
+		return QCoreApplication::translate("SlopStudioAbout", english.toUtf8().constData());
+	};
 	QStringList lines;
-	lines << QStringLiteral("SlopStudio %1").arg(versionString());
-	lines << QStringLiteral("Repository: %1").arg(githubRepository());
-	lines << QStringLiteral("Update channel: %1").arg(updateChannel());
-	lines << QStringLiteral("License: %1").arg(projectLicenseSummary());
+	lines << QCoreApplication::translate("SlopStudioAbout", "SlopStudio %1").arg(versionString());
+	lines << QCoreApplication::translate("SlopStudioAbout", "Repository: %1").arg(githubRepository());
+	lines << QCoreApplication::translate("SlopStudioAbout", "Update channel: %1").arg(updateChannel());
+	lines << QCoreApplication::translate("SlopStudioAbout", "License: %1").arg(translated(projectLicenseSummary()));
 	lines << QString();
-	lines << QStringLiteral("Credits and license documents:");
+	lines << QCoreApplication::translate("SlopStudioAbout", "Credits and license documents:");
 	for (const AboutDocument& document : aboutDocuments()) {
-		lines << QStringLiteral("- %1 [%2]: %3").arg(document.title, document.path, document.description);
+		//: One About document: its title, its path in the repository, and what it holds.
+		lines << QCoreApplication::translate("SlopStudioAbout", "- %1 [%2]: %3").arg(translated(document.title), document.path, translated(document.description));
 	}
 	lines << QString();
-	lines << QStringLiteral("Imported compiler tools are separate submodules with their own upstream licenses; SlopStudio should invoke them as external tools until a documented source-level license review says otherwise.");
+	lines << QCoreApplication::translate("SlopStudioAbout", "Imported compiler tools are separate submodules with their own upstream licenses; SlopStudio should invoke them as external tools until a documented source-level license review says otherwise.");
 	return lines.join('\n');
 }
 

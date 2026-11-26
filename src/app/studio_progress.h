@@ -200,6 +200,11 @@ protected:
 	void paintEvent(QPaintEvent* event) override;
 	void keyPressEvent(QKeyEvent* event) override;
 	void mousePressEvent(QMouseEvent* event) override;
+	// The wheel does not scroll the covered surface.
+	void wheelEvent(QWheelEvent* event) override;
+	// Tab and Shift+Tab stay on the overlay's card: the covered surface is
+	// not reachable while the work runs.
+	bool focusNextPrevChild(bool next) override;
 	void showEvent(QShowEvent* event) override;
 	void hideEvent(QHideEvent* event) override;
 	void changeEvent(QEvent* event) override;

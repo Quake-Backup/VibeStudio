@@ -725,29 +725,52 @@ bool selectModelComponents(const ModelMesh &mesh, const ModelSelection &current,
 				std::set<std::array<quint64, 6>> distinct;
 				for (int seed : seeds)
 				{
-					const P3 sn = c.faceCross(seed), centre = c.centroid(seed);
-					const bool coplanar = similarity == ModelSimilarity::Coplanar;
-					if (distinctKey(&distinct, {sn.x, sn.y, sn.z, coplanar ? centre.x : 0, coplanar ? centre.y : 0, coplanar ? centre.z : 0}))
-						faceSeeds.append({sn, unitVector(sn), centre, length(sn)});
+					const P3 sn = c.faceCross(seed), centre = c.centroid(seed), su = unitVector(sn);
+					// Only what the similarity compares: the direction for Normal,
+					// the area for Area, the plane for Coplanar.
+					const std::array<double, 6> key =
+						similarity == ModelSimilarity::Normal ? std::array<double, 6>{su.x, su.y, su.z, 0, 0, 0}
+						: similarity == ModelSimilarity::Area ? std::array<double, 6>{length(sn), 0, 0, 0, 0, 0}
+															  : std::array<double, 6>{sn.x, sn.y, sn.z, centre.x, centre.y, centre.z};
+					if (distinctKey(&distinct, key))
+						faceSeeds.append({sn, su, centre, length(sn)});
 				}
 			}
+			// Dot products against the threshold's cosine settle every pair
+			// clearly inside or outside it; only pairs within a millionth of a
+			// degree of the threshold take the exact angle, so results match it.
+			const double radians = std::numbers::pi / 180;
+			const double cosInside = request.threshold > 1e-6 ? std::cos((request.threshold - 1e-6) * radians) : 2.0;
+			const double cosOutside = std::cos(std::min(180.0, request.threshold + 1e-6) * radians);
+			const auto withinAngle = [&](P3 n, P3 faceUnit, const FaceSeed &seed)
+			{
+				if (length(faceUnit) > 0 && length(seed.unit) > 0)
+				{
+					const double d = dot(faceUnit, seed.unit);
+					if (d > cosInside)
+						return true;
+					if (d < cosOutside)
+						return false;
+				}
+				return angleDegrees(n, seed.cross) <= request.threshold;
+			};
 			for (int face = 0; face < surface.triangles.size(); ++face)
 			{
 				if (!work.step())
 					return false;
 				const P3 n = c.faceCross(face);
 				const double area = length(n);
+				const P3 faceUnit = unitVector(n);
 				const P3 centre = similarity == ModelSimilarity::Coplanar ? c.centroid(face) : P3{0, 0, 0};
 				for (const auto &seed : std::as_const(faceSeeds))
 				{
-					const P3 sn = seed.cross;
 					bool match = false;
 					if (similarity == ModelSimilarity::Normal)
-						match = angleDegrees(n, sn) <= request.threshold;
+						match = withinAngle(n, faceUnit, seed);
 					else if (similarity == ModelSimilarity::Area)
 						match = std::abs(area - seed.area) <= seed.area * request.threshold / 100;
 					else
-						match = angleDegrees(n, sn) <= request.threshold && std::abs(dot(seed.unit, centre - seed.centroid)) <= tolerance;
+						match = withinAngle(n, faceUnit, seed) && std::abs(dot(seed.unit, centre - seed.centroid)) <= tolerance;
 					if (match)
 					{
 						selected.faces.insert(face);

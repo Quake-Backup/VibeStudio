@@ -180,6 +180,8 @@ int main(int argc, char **argv)
 						 "a horizontal wheel neither zooms nor redraws the UV view");
 		}
 		view.panView({-20, 15});
+		ok &= expect(view.isRendering() && view.hitAt(point + QPointF(-20, 15)).kind == 3,
+					 "picking keeps working while a pan of the same layout renders");
 		ok &= tests::settleModelUv(view);
 		ok &= expect(near(view.uvToScreen({0.75f, 0.25f}), point + QPointF(-20, 15)), "pan translates the UV camera");
 		const auto beforeResize = view.uvToScreen({0.75f, 0.25f});

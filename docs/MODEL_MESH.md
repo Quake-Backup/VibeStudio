@@ -159,7 +159,9 @@ Mirroring requires the entire surface and all frames so winding stays consistent
 Extrude and Duplicate Faces use the Offset controls. Subdivision splits touched
 edges in neighbouring triangles too, avoiding new T-junctions within indexed
 topology. Extrude, subdivide, duplicate, delete, and flip operate on every frame.
-Recalculate Normals uses area-weighted normals at shared indices; existing UV and
+A partial transform, extrude, duplicate, delete and flip refresh normals only
+around the vertices they change, keeping seams smooth and sharp edges hard
+(docs/MODEL_TOOLS.md). Recalculate Normals uses area-weighted normals at shared indices; existing UV and
 hard-normal seams remain separate indices. Collapsed triangles and invalid
 coordinates cause the whole edit to fail without changing the document.
 

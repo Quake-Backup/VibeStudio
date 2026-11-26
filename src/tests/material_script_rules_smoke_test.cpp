@@ -447,6 +447,138 @@ void checkLargeScript()
 	std::cout << "parsed " << text.size() / 1024 << " KiB, " << count << " shaders in " << elapsed << " ms\n";
 }
 
+// A typed directive value cannot change the script's structure: braces,
+// comments, line breaks and unclosed quotes are refused.
+void checkDirectiveValues()
+{
+	const MaterialScript q3 = quake3(QStringLiteral("m\n{\n\tqer_editorimage x.tga\n\t{ map x.tga }\n}\nn\n{\n\t{\n\t\tmap n.tga\n\t}\n}\n"));
+	const auto set = [](const MaterialScript& script, int stage, const QString& keyword, const QString& arguments, bool add = false) {
+		MaterialEdit edit;
+		edit.kind = add ? MaterialEditKind::AddDirective : MaterialEditKind::SetDirective;
+		edit.material = QStringLiteral("m");
+		edit.stage = stage;
+		edit.keyword = keyword;
+		edit.arguments = arguments;
+		return applyMaterialEdit(script, edit);
+	};
+	for (const QString& bad : {QStringLiteral("y.tga }"), QStringLiteral("y.tga {"), QStringLiteral("y.tga\n}\nz"), QStringLiteral("y.tga\rz"),
+			 QStringLiteral("y.tga // note"), QStringLiteral("y.tga /* note"), QStringLiteral("\"y.tga"), QStringLiteral("y.tga z")}) {
+		const MaterialEditResult global = set(q3, -1, QStringLiteral("qer_editorimage"), bad);
+		const MaterialEditResult stage = set(q3, 0, QStringLiteral("map"), bad);
+		const MaterialEditResult added = set(q3, -1, QStringLiteral("qer_trans"), bad, true);
+		expect(!global.ok && !global.error.isEmpty() && !stage.ok && !added.ok,
+			std::string("Quake III: a directive value that would change the script's structure is refused: ") + bad.toUtf8().toPercentEncoding().constData()
+				+ (global.ok ? " (global)" : "") + (stage.ok ? " (stage)" : "") + (added.ok ? " (added)" : ""));
+	}
+	expect(!set(q3, -1, QStringLiteral("qer_editorimage }"), QStringLiteral("y.tga")).ok, "Quake III: a keyword with a brace is refused");
+	for (const QString& good : {QStringLiteral("\"textures/with space.tga\""), QStringLiteral("textures/a//b.tga"), QStringLiteral("\"a // b\"")}) {
+		const MaterialEditResult result = set(q3, 0, QStringLiteral("map"), good);
+		const MaterialDefinition* m = result.ok ? result.script.find(QStringLiteral("m")) : nullptr;
+		expect(result.ok && m && m->stages.size() == 1 && result.script.find(QStringLiteral("n")), "Quake III: a plain or quoted value is written");
+	}
+
+	const MaterialScript d3 = doom3(QStringLiteral("m\n{\n\tqer_editorimage x\n\t{\n\t\tmap x\n\t}\n}\n"));
+	for (const QString& bad : {QStringLiteral("y }"), QStringLiteral("y // note"), QStringLiteral("y /* note */"), QStringLiteral("'y"), QStringLiteral("y\nz")}) {
+		expect(!set(d3, 0, QStringLiteral("map"), bad).ok && !set(d3, -1, QStringLiteral("sort"), bad, true).ok,
+			"Doom 3: a directive value that would change the script's structure is refused");
+	}
+	const MaterialEditResult quoted = set(d3, -1, QStringLiteral("qer_editorimage"), QStringLiteral("\"textures/a b\""));
+	expect(quoted.ok && quoted.script.find(QStringLiteral("m")) && quoted.script.find(QStringLiteral("m"))->editorImage == QStringLiteral("textures/a b"),
+		"Doom 3: a quoted value is written");
+}
+
+// Expressions and image programs nested past any real material default the
+// material with a reason instead of running the stack out.
+void checkDeepNesting()
+{
+	constexpr int deep = 100000;
+	const auto material = [](const QString& stageLine) {
+		return QStringLiteral("deep\n{\n\t{\n\t\tmap x\n\t\t%1\n\t}\n}\nafter\n{\n\t{\n\t\tmap y\n\t}\n}\n").arg(stageLine);
+	};
+	const auto deeplyNested = [](const MaterialDefinition* definition) {
+		return definition && definition->engineRejection.contains(QStringLiteral("nested too deeply"));
+	};
+	{
+		const MaterialScript script = doom3(material(QStringLiteral("rgb ") + QString(deep, QLatin1Char('(')) + QStringLiteral("1") + QString(deep, QLatin1Char(')'))));
+		expect(deeplyNested(script.find(QStringLiteral("deep"))), "Doom 3: 100,000 nested brackets default the material as nested too deeply");
+		const MaterialDefinition* after = script.find(QStringLiteral("after"));
+		expect(after && after->engineRejection.isEmpty(), "Doom 3: the material after a too-deep expression is still read");
+	}
+	{
+		QString sum = QStringLiteral("rgb 1");
+		for (int term = 1; term < deep; ++term) {
+			sum += QStringLiteral(" + 1");
+		}
+		const MaterialScript script = doom3(material(sum));
+		expect(deeplyNested(script.find(QStringLiteral("deep"))), "Doom 3: a 100,000-term sum defaults the material instead of overflowing the stack");
+	}
+	{
+		QString program = QStringLiteral("map ");
+		for (int level = 0; level < deep; ++level) {
+			program += QStringLiteral("invertColor( ");
+		}
+		program += QStringLiteral("x");
+		for (int level = 0; level < deep; ++level) {
+			program += QStringLiteral(" )");
+		}
+		const MaterialScript script = doom3(material(program).replace(QStringLiteral("\t\tmap x\n"), QString()));
+		expect(deeplyNested(script.find(QStringLiteral("deep"))), "Doom 3: a 100,000-level image program defaults the material");
+	}
+	{
+		// Nesting and runs inside the limits still read.
+		constexpr int levels = 60;
+		QString sum = QStringLiteral("rgb ") + QString(levels, QLatin1Char('(')) + QStringLiteral("0");
+		for (int term = 1; term < 200; ++term) {
+			sum += QStringLiteral(" + 0.001");
+		}
+		const MaterialScript script = doom3(material(sum + QString(levels, QLatin1Char(')'))));
+		const MaterialDefinition* definition = script.find(QStringLiteral("deep"));
+		expect(definition && definition->engineRejection.isEmpty() && !definition->stages.isEmpty(),
+			"Doom 3: 60 nested brackets around a 200-term sum are still an expression");
+		if (definition && !definition->stages.isEmpty()) {
+			const QString text = materialExpressionText(definition->expressions, definition->stages.first().colorExpressions[0]);
+			expect(text.count(QLatin1Char('+')) == 199, "the long sum is written back whole");
+		}
+	}
+	{
+		QVector<MaterialExpressionNode> nodes;
+		QString error;
+		const int root = parseMaterialExpression(QString(deep, QLatin1Char('(')) + QStringLiteral("1") + QString(deep, QLatin1Char(')')), &nodes, &error);
+		expect(root < 0 && error.contains(QStringLiteral("nested too deeply")), "a standalone expression nested too deeply is refused with the reason");
+	}
+	{
+		// A tree deeper than any parse (built by edits) is written without
+		// overflowing the stack.
+		QVector<MaterialExpressionNode> nodes;
+		MaterialExpressionNode leaf;
+		leaf.op = MaterialExpressionOp::Constant;
+		leaf.value = 1.0;
+		nodes.push_back(leaf);
+		for (int level = 0; level < deep; ++level) {
+			MaterialExpressionNode add;
+			add.op = MaterialExpressionOp::Add;
+			add.a = static_cast<int>(nodes.size()) - 1;
+			add.b = 0;
+			nodes.push_back(add);
+		}
+		const QString text = materialExpressionText(nodes, static_cast<int>(nodes.size()) - 1);
+		expect(!text.isEmpty(), "a very deep expression tree is written without running out of stack");
+		QVector<MaterialImageProgramNode> programs;
+		MaterialImageProgramNode image;
+		image.path = QStringLiteral("x");
+		programs.push_back(image);
+		for (int level = 0; level < deep; ++level) {
+			MaterialImageProgramNode invert;
+			invert.function = QStringLiteral("invertcolor");
+			invert.children << static_cast<int>(programs.size()) - 1;
+			programs.push_back(invert);
+		}
+		expect(!materialImageProgramText(programs, static_cast<int>(programs.size()) - 1).isEmpty()
+				&& materialImageProgramImages(programs, static_cast<int>(programs.size()) - 1).isEmpty(),
+			"a very deep image program is written without running out of stack");
+	}
+}
+
 } // namespace
 
 int main(int argc, char** argv)
@@ -461,6 +593,8 @@ int main(int argc, char** argv)
 	checkTables();
 	checkHelpAndTemplates();
 	checkLargeScript();
+	checkDeepNesting();
+	checkDirectiveValues();
 	if (failures > 0) {
 		std::cerr << failures << " material script rules check(s) failed\n";
 		return 1;

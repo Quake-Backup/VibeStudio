@@ -132,6 +132,9 @@ int main(int argc, char **argv)
 			   "the view's worker measures overlaps");
 		expect(view.healthLegend().contains(QStringLiteral("4")) && view.accessibleDescription().contains(view.healthLegend()),
 			   "the legend counts the faces and reaches screen readers");
+		const auto *measured = view.health();
+		view.panView({12, -8});
+		expect(settleModelUv(view) && view.health() == measured, "a pan draws the overlay from the health already measured");
 		view.setHealthOverlay(ModelUvHealthOverlay::Flipped, folded.surfaces[0].frames[0].positions, {30, 10});
 		expect(settleModelUv(view) && view.health() && view.health()->flipped.size() == 2 && view.healthLegend().contains(QStringLiteral("2")),
 			   "switching the overlay re-measures");

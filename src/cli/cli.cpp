@@ -607,8 +607,8 @@ QVector<CliCommandDescriptor> cliCommandDescriptors()
 		{QStringLiteral("model"), QStringLiteral("tool"), QCoreApplication::translate("ModelToolsCli", "Run one edit-mode mesh tool on an editable .mesh.json source through the shared document service: --tool rotate-edges|merge|dissolve-vertices|dissolve-faces|poke|beautify|make-face|extrude-edges|inset|shrink-fatten|smooth|transform|shade-flat|shade-smooth|auto-smooth|bisect|symmetrize|loop-cut|edge-slide|add|decimate|bevel-vertices|bevel-edges|knife|spin|array|extrude|mirror|add-face|intersect|rip|solidify|uv-cube|uv-view|uv-cylinder|uv-sphere|align|snap-grid|connect|connect-edges|delete|dissolve-edges|limited-dissolve|recalculate-outside|mark-sharp|clear-sharp|smoothing-group|place|uv-quake-frontback. Select components with --surface N and --faces, --vertices or --edges (all or comma lists; edges as a:b pairs). Topology tools cover every animation pose; --reference-frame N (default 0) chooses the pose for geometric decisions, and shrink-fatten, smooth, edge-slide and transform accept --frame all|N. Tool values: --merge centre|point|collapse with --point x,y,z; --thickness, --depth, --individual and --no-even for inset; --distance for shrink-fatten and poke; --factor, --iterations and --pin-boundary for smooth; --offset/--rotate/--scale with --pivot-mode origin|selection|custom|individual, --transform-space world|selection|custom|normal, --proportional-radius, --falloff, --connected and --mirror x|y|z for transform; --angle for beautify, loop-cut quad pairing and auto-smooth; --plane-point, --plane-normal and --keep both|front|back for bisect; --axis, --direction positive|negative, --threshold, and for skinned surfaces --joint-map detect|left=right,... (detect keeps the name pairs on opposite sides of the axis; joints on the plane keep their names) and --keep-joint-names for symmetrize; --cuts and --slide for loop-cut; exactly one of --slide (signed rail fraction) or --distance (signed reference-pose units) for edge-slide, with --angle for quad pairing; --primitive plane|cube|circle|grid|cylinder|cone|uv-sphere|ico-sphere|torus with --at, --size, --segments, --rings and --up for add, plus --new-surface NAME to add it as a new surface and, on skeletal models, --bind-joint NAME (rigid) or --bind nearest-bones for the new vertices (adding to a skinned surface needs one); --ratio, --target-triangles and --allow-boundary for decimate; --width for bevel-vertices; --width (neighbour-edge units), --segments 1..32, --roundness 0..1, --tile-size, --angle and --clamp (reduce a width that does not fit to the widest that does, reported in notes) for bevel-edges; --path u,v;u,v (| starts another path) or --path-file JSON, --view xy|xz|yz, --through, --opposite and optional --camera-origin/--camera-right/--camera-up/--camera-forward with --perspective for knife; --centre x,y,z, --axis x|y|z or --axis-vector x,y,z, --angle -360..360, --steps 1..256, --duplicate, --no-close, --tile-size and --axial-offset (a screw's climb along the axis) for spin (defaults: centre 0,0,0, axis z, angle 90, steps 8; selected faces or open border edges, duplicates require faces); --count 2..256, --offset x,y,z, --relative x,y,z (times the selection's size, default 1,0,0), --rotate x,y,z, --scale, --centre x,y,z (default the selection's centre) and --merge distance for array; --mode region|normals|individual, --distance, --tile-size (side-wall UV strips; omitted copies the border UVs) and --no-even for extrude; --axis x|y|z and --point x,y,z (the plane, default the origin) for mirror, which reflects a detached face selection; --vertices with --points 'x,y,z;…' or --point x,y,z (three corners in all) and --facing x,y,z (default 0,0,1) for add-face, with --bind-joint or --bind nearest-bones for new corners on a skinned surface; --faces, --mode cut|union|difference|intersection and --with-surface N for intersect, which cuts where the selected faces pass through the rest of the surface, or through surface N and cuts that too (union, difference and intersection keep the outer shell, the selection less the rest or the shared volume; they need closed, unskinned parts); --symmetry x|y|z|xy… on topology and shape tools mirrors what they change from the selection's side, with --joint-map/--keep-joint-names on skinned surfaces; --side-face N (incident face), --offset x,y,z, --opposite, --fill, --tile-size and --angle (quad pairing) for rip (zero offset preserves an open split; --fill requires movement); --thickness and --no-even for solidify; --fit for every UV projection, --tile-size (units per texture repeat, default 64) for uv-cube and uv-view, --u-axis/--v-axis for uv-view, and --axis for uv-cylinder and uv-sphere (default z); --axis x|y|z or a combination such as xz with exactly one of --value N (or x,y,z) or --to centroid|min|max, or --to median with --value (the selection moves, keeping its shape, until its median takes the value), for align, and --grid STEP with optional --axis (default xyz) for snap-grid (both move every seam copy, accept --frame all|N and --mirror x|y|z, where mirror counterparts follow and vertices on the mirror plane stay on it, and refuse an edit that would collapse a face); --vertices a,b[,c...] (a path in order, joined by straight cuts across the faces between consecutive vertices, or a turned diagonal for opposite quad corners) for connect; --edges with --cuts 1..64 and --slide for connect-edges (cuts between selected opposite sides of quads), and --angle for quad pairing in both; --mode vertices|edges|faces for delete (every face touching a selected vertex, using a selected edge, or the selected faces; default faces); --edges and --keep-vertices for dissolve-edges (merges the faces on each side of the selected edges; vertices left between two edges are dissolved unless kept); --faces (default all) and --angle (default 5 degrees) for limited-dissolve; --faces (default all) and --inside for recalculate-outside (consistent winding across UV seams, then each piece faces outward by signed volume or, when open, by an area vote; one-sided pieces are refused); --edges for mark-sharp and clear-sharp (split or weld vertex normals along the edges, as MD3, MD2 and MDL store one normal per vertex; the marks are saved in source version 16); --faces for smoothing-group (the faces become one smooth region, hard along its border); --merge target with --target-vertex N for merge (the selection welds onto that vertex, keeping its position, UVs and normal); --auto-merge D for transform (moved vertices that land within D of another weld onto it, all frames only); --vertices a,b with --positions x,y,z;x,y,z and --frame all|N for place (the reference pose takes each position and other poses keep their offsets). Tools that only check local collapse (bevel-vertices, bevel-edges, rip, spin, inset, extrude-edges, solidify, knife, loop-cut, shrink-fatten, connect, connect-edges, dissolve-edges, limited-dissolve) report faces they make cross other faces of the surface as introducedIntersections and faces of other surfaces as introducedCrossings in JSON; --refuse-intersections refuses such an edit with exit code 4; uv-quake-frontback lays out Quake MDL front and back skin halves facing --axis (default x) on the MDL or MD2 skin size, and JSON reports mdlLayout (stored and onseam vertices). Requires --output .mesh.json; --dry-run validates without writing and --overwrite replaces an existing output. JSON reports the surface counts and the resulting selection, and on skeletal models skinProvenance: how many vertices per skinned surface kept, interpolated, mirrored, rebound, merged or bound their weights, and how many blends gained more joints than the surface had (widened). Ctrl+C stops at the next checkpoint and writes nothing (exit 130); --progress reports phases on stderr."), {QStringLiteral("slopstudio --cli model tool ./models/prop.mesh.json --tool inset --faces 0,1 --thickness 2 --depth 1 --output ./models/inset.mesh.json --dry-run --json"), QStringLiteral("slopstudio --cli model tool ./models/prop.mesh.json --tool loop-cut --edges 4:5 --cuts 2 --output ./models/cut.mesh.json --json"), QStringLiteral("slopstudio --cli model tool ./models/prop.mesh.json --tool add --primitive cylinder --at 0,0,16 --size 16,16,32 --segments 12 --output ./models/added.mesh.json --json")}, true, true, true},
 		{QStringLiteral("model"), QStringLiteral("select"), QCoreApplication::translate("ModelToolsCli", "Run a read-only selection operator and print component indices for chaining into model tool or model edit: --select all|none|invert|linked|more|less|loop|ring|path|similar|non-manifold|loose|boundary|sharp|random|checker|side|facing|mirror with --mode faces|vertices|edges (default faces). Give the current selection with --faces, --vertices or --edges, a loop or ring seed with --edge a:b (without it, every edge in --edges, or else every edge between two --vertices, grows to its loop or ring and the results are joined; seeds without one are listed as refused, and --extend keeps the given selection as the editor does), path endpoints with --from and --to, similarity with --similar normal|area|coplanar|length|direction|face-angle|seam|valence and --threshold, random with --ratio and --seed, checker with --nth and --offset, and side, facing or mirror with --axis x|y|z and --negative. --delimit-seams keeps linked selection on one UV island, --delimit-sharp stops it at stored sharp edges and --delimit-angle DEGREES at edges whose faces differ by more than that; --extend adds to the given selection; --frame N chooses the pose."), {QStringLiteral("slopstudio --cli model select ./models/prop.mesh.json --select loop --mode edges --edge 4:5 --json"), QStringLiteral("slopstudio --cli model select ./models/prop.mesh.json --select similar --faces 3 --similar normal --threshold 5 --json")}, true, true, false},
 		{QStringLiteral("model"), QStringLiteral("lod"), QCoreApplication::translate("ModelToolsCli", "Write Quake III detail levels: the editable source (or an MDL, MD2, MD3 or OBJ) as --output name.md3 plus name_1.md3, name_2.md3 and so on, each a quadric decimation of the previous level that keeps UV seams and every animation pose, or a hand-made model. --target names the MD3 delivery target (default: the one saved with the project, else quake3), which sets how many levels the game loads; --levels (default 2) and --ratio 0.05-0.95 (default 0.5, the share of triangles each level keeps), or --target-triangles N,N per level, and --level-source LEVEL=PATH for hand-made levels. A source that stores detail levels builds them (--use-recipe insists), and --save-recipe stores the levels described in the source. Every file is prepared and checked, including that each level has the base model's frames and surface names, before any is written; --dry-run stops there, existing outputs need --overwrite, and --strict refuses a set whose files would leave data out. --inspect checks an existing set beside a base MD3, or in a package with --package P --entry models/name.md3, and exits 4 when the game would read it wrongly. JSON reports each file's commit state, notes and omissions. Ctrl+C stops at the next checkpoint and writes nothing (exit 130); --progress reports phases on stderr."), {QStringLiteral("slopstudio --cli model lod ./models/prop.mesh.json --output ./out/prop.md3 --levels 2 --ratio 0.5 --json"), QStringLiteral("slopstudio --cli model lod ./models/prop.mesh.json --target-triangles 900,300 --save-recipe --json"), QStringLiteral("slopstudio --cli model lod --inspect ./baseq3/models/mapobjects/lamp.md3 --json")}, true, true, true},
-		{QStringLiteral("model"), QStringLiteral("targets"), QCoreApplication::translate("ModelToolsCli", "List the delivery targets (the engines and source ports an export can be checked against, with their limits and sources), or check a model against them: every limit it exceeds, with the surface, faces or vertices concerned and a fix. --format and --target narrow the list; with --target, a model that is not ready exits 4, and an id several formats share (fte, ioquake3, q2pro, gzdoom, doom3) needs --format. --project DIR shows the target each format's exports use in that project and where it comes from (saved with the project, suggested by its installation, or the default); --save --format F --target ID (and --strict or --no-strict) saves a choice, and --clear removes them."), {QStringLiteral("slopstudio --cli model targets --format mdl --json"), QStringLiteral("slopstudio --cli model targets ./models/prop.mesh.json --format md3 --target ioquake3 --json"), QStringLiteral("slopstudio --cli model targets --project ./mymod --save --format md3 --target et --strict --json")}, true, true, false},
-		{QStringLiteral("model"), QStringLiteral("prepare"), QCoreApplication::translate("ModelToolsCli", "Prepare a model for a delivery target: apply the fixes its preflight suggests (split surfaces over their vertex or triangle budget, join surfaces for MDL and MD2, decimate, move or scale into MD3's range, reduce joint influences) through the editor's own edits, then report every change and what still blocks the target. --format names the export; --target the target (default: the project's, else the format's); --skip split,join,decimate,fit,influences leaves fixes out. The result is written as a new editable source with --output name.mesh.json (existing files need --overwrite), or only reviewed with --dry-run; it exits 4 when limits remain."), {QStringLiteral("slopstudio --cli model prepare ./models/prop.mesh.json --format md3 --target ioquake3 --output ./models/prop.prepared.mesh.json --json"), QStringLiteral("slopstudio --cli model prepare ./models/monster.mesh.json --format mdl --skip decimate --dry-run --json")}, true, true, true},
+		{QStringLiteral("model"), QStringLiteral("targets"), QCoreApplication::translate("ModelToolsCli", "List the delivery targets (the engines and source ports an export can be checked against, with their limits and sources), or check a model against them: every limit it exceeds, with the surface, faces or vertices concerned and a fix. --format and --target narrow the list; with --target, a model that is not ready exits 4, and an id several formats share (fte, ioquake3, q2pro, gzdoom, doom3) needs --format. --project DIR shows the target each format's exports use in that project and where it comes from (saved with the project, suggested by its installation, or the default); --save --format F --target ID (and --strict or --no-strict) saves a choice, and --clear removes them. --accept-omissions imports a model despite decode omissions (otherwise exit 4)."), {QStringLiteral("slopstudio --cli model targets --format mdl --json"), QStringLiteral("slopstudio --cli model targets ./models/prop.mesh.json --format md3 --target ioquake3 --json"), QStringLiteral("slopstudio --cli model targets --project ./mymod --save --format md3 --target et --strict --json")}, true, true, false},
+		{QStringLiteral("model"), QStringLiteral("prepare"), QCoreApplication::translate("ModelToolsCli", "Prepare a model for a delivery target: apply the fixes its preflight suggests (split surfaces over their vertex or triangle budget, join surfaces for MDL and MD2, decimate, move or scale into MD3's range, reduce joint influences) through the editor's own edits, then report every change and what still blocks the target. --format names the export; --target the target (default: the project's, else the format's); --skip split,join,decimate,fit,influences leaves fixes out. The result is written as a new editable source with --output name.mesh.json (existing files need --overwrite), or only reviewed with --dry-run; it exits 4 when limits remain. --accept-omissions imports a model despite decode omissions (otherwise exit 4)."), {QStringLiteral("slopstudio --cli model prepare ./models/prop.mesh.json --format md3 --target ioquake3 --output ./models/prop.prepared.mesh.json --json"), QStringLiteral("slopstudio --cli model prepare ./models/monster.mesh.json --format mdl --skip decimate --dry-run --json")}, true, true, true},
 		{QStringLiteral("model"), QStringLiteral("profiles"), QStringLiteral("List the modeller's controls profiles: the studio's Blender-style controls, Blender, 3ds Max and MilkShape 3D. Each lists its layout (one view or four), transform style (modal or tool), sidebar family and selection-mode names, what it changes and where it differs from the reference editor. The current profile is marked."), {QStringLiteral("slopstudio --cli model profiles"), QStringLiteral("slopstudio --cli model profiles --json")}, true, true, false},
 		{QStringLiteral("model"), QStringLiteral("controls"), QStringLiteral("Print every navigation gesture, selection gesture, transform rule, layout choice and key of a modeller profile (--profile studio|blender|3ds-max|milkshape-3d, default the current one), with your saved changes unless --defaults. --section navigation|selection|transform|layout|keys narrows the list; --check exits 4 when two gestures or keys collide. --export <file> writes a shareable controls file (existing files need --overwrite); --import <file> saves its changes for its profile; --select makes the profile current; --reset drops your changes. Use --settings-file to work on a separate settings store."), {QStringLiteral("slopstudio --cli model controls --profile 3ds-max --section keys"), QStringLiteral("slopstudio --cli model controls --profile blender --check --json"), QStringLiteral("slopstudio --cli model controls --profile milkshape-3d --export ./milkshape-controls.json")}, true, true, false},
 		{QStringLiteral("model"), QStringLiteral("audit"), QCoreApplication::translate("ModelAuditCli", "Audit every model in a package, a folder or a game installation (its loose files and every package inside it) without writing to it: per entry the format, whether it decodes and how long it takes, decode issues by severity, whether it imports for editing (and whether omissions must be accepted), and with --round-trip whether the model written back in its own format (MDL, MD2, MD3, MD5, IQM, ASE, OBJ) decodes to the same geometry within the format's quantisation, and with --targets whether each editable model is ready for every delivery target of its format (the limits the writer enforces). --formats a,b limits the formats; --max-entries and --max-mib bound the run; --report FILE writes the JSON report (outside the source; --overwrite replaces it); --timings adds decode times; --strict exits 4 when anything fails to decode, is damaged or round-trips outside its tolerance. The JSON is sorted so two runs can be compared."), {QStringLiteral("slopstudio --cli model audit ./baseq3/pak0.pk3 --json"), QStringLiteral("slopstudio --cli model audit ./quake --formats mdl,md2 --round-trip --report ./out/audit.json --strict")}, true, true, false},
@@ -887,6 +887,8 @@ const QSet<QString>& cliBooleanFlags()
 			QStringLiteral("--completion"), QStringLiteral("--hover"), QStringLiteral("--references"), QStringLiteral("--signature-help"),
 			QStringLiteral("--code-actions"), QStringLiteral("--format-document"), QStringLiteral("--format-range"),
 			QStringLiteral("--insert-spaces"), QStringLiteral("--exclude-declaration"),
+			// map paste (ray placement), map scale (equal drag) and editor keys
+			QStringLiteral("--orthographic"), QStringLiteral("--equal"), QStringLiteral("--reset"),
 	};
 	return booleanFlags;
 }
@@ -1272,8 +1274,40 @@ const QSet<QString>& cliValueFlags()
 			QStringLiteral("--wall-texture"), QStringLiteral("--map-output"),
 			// code language-server formatting and ranges
 			QStringLiteral("--tab-size"), QStringLiteral("--end-line"), QStringLiteral("--end-column"),
+			// map align-textures, add-shape, region, extrude-faces, transform-components,
+			// shear, clip and paste
+			QStringLiteral("--shift"), QStringLiteral("--scale-step"), QStringLiteral("--align"), QStringLiteral("--arc"), QStringLiteral("--start"),
+			QStringLiteral("--distance"), QStringLiteral("--factor"), QStringLiteral("--uv-lock"),
+			QStringLiteral("--camera-eye"), QStringLiteral("--camera-forward"), QStringLiteral("--camera"), QStringLiteral("--plane-point"),
+			QStringLiteral("--plane-normal"), QStringLiteral("--ray-direction"), QStringLiteral("--ray-origin"), QStringLiteral("--view-direction"),
+			// map move, rotate and scale (the Levels transform tools); map edit-udmf
+			QStringLiteral("--snap"), QStringLiteral("--around"), QStringLiteral("--angle-step"), QStringLiteral("--drag"), QStringLiteral("--view"),
+			QStringLiteral("--size-grid"), QStringLiteral("--remove"),
+			// editor layout and view-links; package draft storage
+			QStringLiteral("--panes"), QStringLiteral("--centers"), QStringLiteral("--follow-camera"), QStringLiteral("--expected-storage-sha256"),
 	};
 	return valueFlags;
+}
+
+// Value options that one command family, or one command, spells as a switch
+// with no value: map fits take a repeat count or shape fit mode while model UV
+// fitting is a switch, texture generation's --negative is a prompt while model
+// select's is a switch. `tokens` are the command words read so far.
+bool isCommandSwitch(const QStringList& tokens, const QString& token)
+{
+	static const QHash<QString, QSet<QString>> switches {
+		{QStringLiteral("model"), {QStringLiteral("--fit"), QStringLiteral("--negative")}},
+		{QStringLiteral("models"), {QStringLiteral("--fit"), QStringLiteral("--negative")}},
+		{QStringLiteral("mesh"), {QStringLiteral("--fit"), QStringLiteral("--negative")}},
+		{QStringLiteral("map drag-planes"), {QStringLiteral("--camera")}},
+		{QStringLiteral("material edit"), {QStringLiteral("--remove")}},
+		{QStringLiteral("materials edit"), {QStringLiteral("--remove")}},
+	};
+	const QString family = tokens.value(0);
+	if (switches.value(family).contains(token)) {
+		return true;
+	}
+	return tokens.size() > 1 && switches.value(family + QLatin1Char(' ') + tokens.value(1)).contains(token);
 }
 
 QStringList commandTokens(const QStringList& args)
@@ -1283,9 +1317,7 @@ QStringList commandTokens(const QStringList& args)
 	QStringList tokens;
 	for (int i = 1; i < args.size(); ++i) {
 		const QString token = args.at(i);
-		// Map fits take a repeat count or shape fit mode; model UV fitting
-		// uses the same spelling as a switch with no value.
-		if (token == QLatin1String("--fit") && tokens.value(0) == QLatin1String("model")) {
+		if (isCommandSwitch(tokens, token)) {
 			continue;
 		}
 		if (booleanFlags.contains(token)) {
@@ -1445,7 +1477,7 @@ void printHelp()
 	std::cout << "                      --expected-deployment-sha256 <hash> binds the complete deployment review; --pak-slot also applies.\n";
 	std::cout << "  --dry-run           Report package extraction/save-as writes or compiler command plans without touching the file system.\n";
 	std::cout << "  --watch             Stream compiler task log entries while a long-running command is active.\n";
-	std::cout << "  --timeout-ms <n>    Time limit in milliseconds for compiler run and for each stage of build run; 0 means no limit.\n";
+	std::cout << "  --timeout-ms <n>    Time limit in milliseconds for compiler run, compiler rerun and each stage of build run; 0, the default, means no limit.\n";
 	std::cout << "  --task-state        Include machine-readable task state objects in JSON output where supported.\n";
 	std::cout << "  --overwrite         Allow package extraction or save-as to replace existing output files.\n";
 	std::cout << "  --in-place          Replace an existing package only after the new archive is written and verified.\n";
@@ -4219,8 +4251,7 @@ bool applyPackageStageArgsImpl(PackageStagingModel* staging, const QStringList& 
 		int ordinal = -1;
 		if (!parsePackageIndex(value, &ordinal, error) || !staging->deleteOccurrence(ordinal, error, resolution)) { return false; }
 	}
-	for (const auto& path : optionValues(args, QStringLiteral("--delete-folder"))) { if (!staging->deleteDirectory(path, error)) { return false; } }
-	return true;
+	return staging->deleteDirectories(optionValues(args, QStringLiteral("--delete-folder")), error);
 }
 
 bool applyPackageStageArgs(PackageStagingModel* staging, const QStringList& args, QString* error, bool retainImports = true)
@@ -7039,8 +7070,11 @@ int runAssetConvertCommand(const QString& commandName, const QString& packagePat
 		return printCliError(commandName, CliExitCode::Usage, QStringLiteral("--resize must be WxH with positive dimensions."), format);
 	}
 	const QString paletteMode = optionValue(args, QStringLiteral("--palette")).trimmed().toLower();
-	if (!paletteMode.isEmpty() && paletteMode != QStringLiteral("grayscale") && paletteMode != QStringLiteral("indexed")) {
-		return printCliError(commandName, CliExitCode::Usage, QStringLiteral("--palette must be grayscale or indexed."), format);
+	// The modes convertPackageImages() takes: a palette id quantises onto that palette.
+	if (!paletteMode.isEmpty() && paletteMode != QStringLiteral("grayscale") && paletteMode != QStringLiteral("indexed")
+		&& paletteMode != QStringLiteral("rgb") && paletteMode != QStringLiteral("none") && !idTechPaletteDescriptorForId(paletteMode)) {
+		return printCliError(commandName, CliExitCode::Usage,
+			QStringLiteral("--palette must be grayscale, rgb, indexed or a palette id: %1.").arg(idTechPaletteIds().join(QStringLiteral(", "))), format);
 	}
 
 	PackageArchive archive;
@@ -13718,6 +13752,11 @@ int runCompilerRerunCommand(const QString& commandName, const QString& manifestI
 	}
 	CompilerCommandManifest manifest;
 	QString error;
+	// No limit unless --timeout-ms sets one, as Re-run Last Compile in the studio.
+	int timeoutMs = 0;
+	if (!compilerTimeoutFromArgs(args, &timeoutMs, &error)) {
+		return printCliError(commandName, CliExitCode::Usage, error, format);
+	}
 	QString outputManifestPath = optionValue(args, QStringLiteral("--manifest"));
 	QString replayedPath = last ? QString() : manifestInputPath;
 	if (last) {
@@ -13763,7 +13802,10 @@ int runCompilerRerunCommand(const QString& commandName, const QString& manifestI
 				<< text(entry.level) << " " << text(entry.message) << "\n";
 		};
 	}
-	CompilerRunResult result = rerunCompilerCommandManifest(manifest, callbacks, outputManifestPath);
+	CompilerManifestRerunRequest rerun;
+	rerun.manifestPath = outputManifestPath;
+	rerun.timeoutMs = timeoutMs;
+	CompilerRunResult result = rerunCompilerCommandManifest(manifest, rerun, callbacks);
 	const CliExitCode code = compilerRunExitCode(result);
 	if (format == CliOutputFormat::Json) {
 		QJsonObject object = cliResultJson(commandName, code);
@@ -18115,13 +18157,18 @@ int runSubcommand(const QStringList& args)
 		}
 		if (action == QStringLiteral("controls")) {
 			const auto result = runModelControls(args);
-			if (result.exitCode != 0) { return printCliError(QStringLiteral("model controls"), static_cast<CliExitCode>(result.exitCode), result.error, format); }
+			// --check with colliding controls still prints the controls and the problems.
+			if (result.exitCode != 0 && result.payload.isEmpty()) { return printCliError(QStringLiteral("model controls"), static_cast<CliExitCode>(result.exitCode), result.error, format); }
 			if (format == CliOutputFormat::Json) {
-				auto output = cliResultJson(QStringLiteral("model controls"));
+				auto output = cliResultJson(QStringLiteral("model controls"), static_cast<CliExitCode>(result.exitCode));
+				if (!result.error.isEmpty()) { output.insert(QStringLiteral("message"), result.error); }
 				for (auto it = result.payload.begin(); it != result.payload.end(); ++it) { output.insert(it.key(), it.value()); }
 				printJson(output);
-			} else { std::cout << text(result.lines.join(QLatin1Char('\n'))) << '\n'; }
-			return 0;
+			} else {
+				std::cout << text(result.lines.join(QLatin1Char('\n'))) << '\n';
+				if (!result.error.isEmpty()) { std::cerr << text(result.error) << '\n'; }
+			}
+			return exitCodeValue(static_cast<CliExitCode>(result.exitCode));
 		}
 		if (action == QStringLiteral("formats")) {
 			const auto result = runModelFormats(args);
@@ -18776,9 +18823,10 @@ QString sharedOptionForLooseSpelling(const QString& name)
 // Returns the token's option name and sets the spelling it should have had.
 QString misspelledSharedOption(const QStringList& args, QString* intended)
 {
+	const QStringList command = commandTokens(args);
 	for (int index = 1; index < args.size(); ++index) {
 		const QString& token = args.at(index);
-		if (cliValueFlags().contains(token)) {
+		if (cliValueFlags().contains(token) && !isCommandSwitch(command, token)) {
 			// Its value is a value, whatever it looks like.
 			if (index + 1 < args.size() && !isRegisteredOption(args.at(index + 1))) {
 				++index;

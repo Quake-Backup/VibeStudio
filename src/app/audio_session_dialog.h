@@ -9,6 +9,7 @@
 #include "core/audio_stems.h"
 #include "core/audio_waveform.h"
 #include <QDialog>
+#include <QElapsedTimer>
 #include <QPointer>
 #include <memory>
 
@@ -108,9 +109,12 @@ class AudioSessionDialog final : public QDialog {
 	void editMedia();
 	QStringList protectedMediaPaths() const;
 	void refreshSnap();
-	void refreshMusicalPosition();
+	// `playing`: playback moved the cursor, so only a changed position is shown.
+	void refreshMusicalPosition(bool playing = false);
 	void goToMusicalPosition();
+	QString transportText(const AudioSessionPlaybackSnapshot &snapshot) const;
 	void refreshTransport();
+	void restoreDialogFocus();
 	void refresh();
 	void status(const QString &message);
 	bool guardChanges(std::function<void()> continuation);
@@ -139,6 +143,8 @@ class AudioSessionDialog final : public QDialog {
 	// Work disables the timeline and track list, and preparing playback disables
 	// Play; these give the focus back when each ends.
 	WorkFocus m_workFocus{this}, m_playFocus{this};
+	// The focus when a take or recording review opened; see restoreDialogFocus().
+	QPointer<QWidget> m_dialogFocus;
 	QThread *m_thread = nullptr;
 	QPointer<AudioTakeDialog> m_take;
 	QPointer<AudioRecordingDialog> m_recording;
@@ -153,6 +159,10 @@ class AudioSessionDialog final : public QDialog {
 	QLabel *m_summary = nullptr;
 	QLabel *m_status = nullptr;
 	QLabel *m_transport = nullptr;
+	// The playback state refreshTransport() last showed, and when it or the
+	// readout's last steady-playback update ran.
+	AudioSessionPlaybackSnapshot::State m_transportState = AudioSessionPlaybackSnapshot::State::Stopped;
+	QElapsedTimer m_transportClock;
 	QProgressBar *m_progress = nullptr;
 	QPushButton *m_cancel = nullptr;
 	QDoubleSpinBox *m_first = nullptr;

@@ -100,6 +100,20 @@ int main(int argc, char** argv)
 		QStringLiteral("Quake 1 single-player castle, 6 rooms")});
 	expect(mapgenPlan.exitCode == 0 && mapgenPlan.json.value(QStringLiteral("plan")).toObject().value(QStringLiteral("room_roles")).toArray().size() == 6,
 		"map plan --generator quake-mapgen prints the semantic plan", mapgenPlan.output);
+	// Destinations are checked before anything is generated, and a refused one leaves none written.
+	const QString keptReport = temp.filePath(QStringLiteral("maps/kept.json"));
+	Run existing = run({QStringLiteral("map"), QStringLiteral("generate"), QStringLiteral("--generator"), QStringLiteral("quake-mapgen"), QStringLiteral("--prompt"),
+		QStringLiteral("Quake 1 deathmatch, 4 rooms"), QStringLiteral("--output"), ctf, QStringLiteral("--report"), keptReport});
+	expect(existing.exitCode == 1 && existing.output.contains(QStringLiteral("--overwrite")) && !QFileInfo::exists(keptReport),
+		"an existing --output is refused before generating, and the report is not written", existing.output);
+	Run wrongPreview = run({QStringLiteral("map"), QStringLiteral("generate"), QStringLiteral("--generator"), QStringLiteral("quake-mapgen"), QStringLiteral("--prompt"),
+		QStringLiteral("Quake 1 deathmatch, 4 rooms"), QStringLiteral("--output"), temp.filePath(QStringLiteral("maps/new.map")), QStringLiteral("--preview"),
+		temp.filePath(QStringLiteral("maps/new.jpg"))});
+	expect(wrongPreview.exitCode == 2 && !QFileInfo::exists(temp.filePath(QStringLiteral("maps/new.map"))), "a preview that is not .png is refused before the map is written",
+		wrongPreview.output);
+	Run wrongOutput = run({QStringLiteral("map"), QStringLiteral("generate"), QStringLiteral("--generator"), QStringLiteral("quake-mapgen"), QStringLiteral("--prompt"),
+		QStringLiteral("Quake 1 deathmatch, 4 rooms"), QStringLiteral("--output"), temp.filePath(QStringLiteral("maps/new.bsp"))});
+	expect(wrongOutput.exitCode == 2 && wrongOutput.output.contains(QStringLiteral(".map")), "an --output that is not .map is refused", wrongOutput.output);
 	Run studioOnly = run({QStringLiteral("map"), QStringLiteral("generate"), QStringLiteral("--generator"), QStringLiteral("quake-mapgen"), QStringLiteral("--prompt"),
 		QStringLiteral("Quake 2 deathmatch"), QStringLiteral("--theme"), QStringLiteral("hell"), QStringLiteral("--dry-run")});
 	expect(studioOnly.exitCode == 2 && studioOnly.output.contains(QStringLiteral("--theme")), "the studio generator's options are refused for Quake-MapGen", studioOnly.output);

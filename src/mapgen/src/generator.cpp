@@ -194,7 +194,8 @@ void add_vertical_features(Layout &level, std::mt19937_64 &random) {
 } // namespace
 
 std::vector<Layout> LayoutGenerator::generate_candidates(const PromptSpec &spec, const SemanticPlan &semantic_plan,
-                                                         const std::size_t count) const {
+                                                         const std::size_t count,
+                                                         const std::atomic_bool *cancel) const {
     const std::vector<PlanIssue> semantic_issues = validate_semantic_plan(semantic_plan, spec);
     if (!semantic_issues.empty())
         throw std::invalid_argument("layout generation requires a valid semantic plan: " +
@@ -205,6 +206,7 @@ std::vector<Layout> LayoutGenerator::generate_candidates(const PromptSpec &spec,
     std::vector<Layout> result;
     result.reserve(actual_count);
     for (std::size_t index = 0; index < actual_count; ++index) {
+        throw_if_cancelled(cancel); // SlopStudio
         const auto offset = static_cast<std::uint64_t>(index) * 0x9E3779B97F4A7C15ULL;
         result.push_back(generate_one(spec, semantic_plan, spec.seed + offset));
     }
