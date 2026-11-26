@@ -30,7 +30,9 @@ from a package is a temporary copy, so its first save asks where to keep it.
 
 To start a new map, choose **New Map** (<kbd>Ctrl</kbd>+<kbd>N</kbd> while the page has focus). Pick a **Game format**
 (**Quake**, **Quake II**, **Quake III Arena**, **Doom (binary)** or **Hexen (binary)**), then **Room with player start**
-or **Empty map**. Texture names refer to your own assets.
+or **Empty map**. Texture names refer to your own assets. A Doom or Hexen room left without names uses ones from the
+game's own IWAD: `STARTAN3`, `FLOOR4_8` and `CEIL3_5`, or `FOREST01`, `F_009` and `F_082` for Hexen. Heretic and Strife
+use Doom's map format with other textures, so name theirs yourself.
 
 | Format | What you can do |
 | --- | --- |

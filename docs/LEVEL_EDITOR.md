@@ -4443,6 +4443,10 @@ Quake II, Quake III, binary Doom, or binary Hexen. Brush rooms contain six
 walls/floor/ceiling brushes, a player start, and a light; Doom rooms contain one
 sector and a player start. Texture names reference your own game/project assets.
 The editor includes no commercial textures; review Dependencies before building.
+A Doom or Hexen room left without texture names takes names its game's IWAD
+holds: `STARTAN3`, `FLOOR4_8` and `CEIL3_5`, or `FOREST01`, `F_009` and `F_082`
+for Hexen (`levelMapDoomDefaultTextures`). Heretic and Strife share Doom's map
+format, so give those rooms their own names.
 New Quake II documents carry a harmless target comment so Levels Compile and
 CLI `map compile-plan` retain `-q2bsp` after reopening or recovery. Existing
 unmarked maps keep their existing compiler/profile behavior.
@@ -4494,7 +4498,7 @@ The CLI uses these same services:
 
 ```sh
 slopstudio --cli map new --game quake3 --preset room --output ./maps/arena.map --dry-run --json
-slopstudio --cli map new --game doom --map MAP01 --texture WALL --floor-texture FLOOR --ceiling-texture CEILING --output ./maps/start.wad
+slopstudio --cli map new --game doom --map MAP01 --texture STARTAN3 --floor-texture FLOOR4_8 --ceiling-texture CEIL3_5 --output ./maps/start.wad
 slopstudio --cli map recoveries ./profile/map-recovery --json
 slopstudio --cli map recover ./profile/map-recovery/<uuid>.vsrecovery --output ./maps/recovered.map --dry-run --json
 ```

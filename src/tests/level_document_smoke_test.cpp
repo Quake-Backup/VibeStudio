@@ -10,6 +10,7 @@
 #include <QTemporaryDir>
 #include <QUuid>
 
+#include <algorithm>
 #include <iostream>
 
 using namespace slopstudio;
@@ -80,6 +81,33 @@ int main(int argc, char** argv)
 							 reopened.brushes.size() == document.brushes.size() && reopened.entities.size() == document.entities.size() &&
 							 reopened.doomThings.size() == document.doomThings.size(),
 						 "format and object counts survive serialization");
+			if (doom && room) {
+				// A starter room left at its defaults names textures the game's
+				// IWAD holds, not placeholders that exist nowhere.
+				const bool hexen = game == QStringLiteral("hexen");
+				const LevelMapDoomDefaultTextures stock = levelMapDoomDefaultTextures(document.doomFormat);
+				ok &= expect(stock.wall == (hexen ? QStringLiteral("FOREST01") : QStringLiteral("STARTAN3")) &&
+								 stock.floor == (hexen ? QStringLiteral("F_009") : QStringLiteral("FLOOR4_8")) &&
+								 stock.ceiling == (hexen ? QStringLiteral("F_082") : QStringLiteral("CEIL3_5")),
+							 "stock Doom and Hexen texture names");
+				for (const LevelMapDocument* map : {&document, &reopened}) {
+					ok &= expect(map->doomSidedefs.size() == 4 && map->doomSectors.size() == 1 &&
+									 std::all_of(map->doomSidedefs.cbegin(), map->doomSidedefs.cend(),
+												 [&stock](const LevelMapDoomSidedef& side) { return side.middleTexture == stock.wall; }) &&
+									 map->doomSectors.first().floorTexture == stock.floor &&
+									 map->doomSectors.first().ceilingTexture == stock.ceiling,
+								 "a default starter room uses the stock textures of its format, before and after saving");
+				}
+				LevelMapCreateRequest named = request;
+				named.wallTexture = QStringLiteral("BRICK1");
+				named.ceilingTexture = QStringLiteral("FLAT5");
+				LevelMapDocument chosen;
+				ok &= expect(createLevelMap(named, &chosen, &error) && chosen.doomSidedefs.size() == 4 &&
+								 chosen.doomSidedefs.first().middleTexture == QStringLiteral("BRICK1") &&
+								 chosen.doomSectors.size() == 1 && chosen.doomSectors.first().ceilingTexture == QStringLiteral("FLAT5") &&
+								 chosen.doomSectors.first().floorTexture == stock.floor && chosen.undoStack.isEmpty(),
+							 "requested textures replace the stock ones, each on its own", error);
+			}
 			if (game == QStringLiteral("quake2")) {
 				LevelMapDocument autodetected;
 				auto crlf = serialized.bytes;

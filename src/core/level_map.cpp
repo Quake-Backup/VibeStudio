@@ -14180,19 +14180,20 @@ QString defaultDoomWallTexture(const QVector<LevelMapDoomSidedef>& sidedefs, Lev
 	if (!best.isEmpty()) {
 		return best;
 	}
-	return format == LevelMapDoomFormat::Hexen ? QStringLiteral("FOREST01") : QStringLiteral("STARTAN3");
+	return levelMapDoomDefaultTextures(format).wall;
 }
 
 // A sector for a map that has none to copy: the floor and ceiling flats it
-// uses most, 128 units high.
-LevelMapDoomSector defaultDoomSector(const QVector<LevelMapDoomSector>& sectors)
+// uses most, or the stock ones of the map's format, 128 units high.
+LevelMapDoomSector defaultDoomSector(const QVector<LevelMapDoomSector>& sectors, LevelMapDoomFormat format)
 {
 	LevelMapDoomSector sector;
 	sector.floorHeight = 0;
 	sector.ceilingHeight = 128;
 	sector.lightLevel = 160;
-	sector.floorTexture = QStringLiteral("FLOOR4_8");
-	sector.ceilingTexture = QStringLiteral("CEIL3_5");
+	const LevelMapDoomDefaultTextures stock = levelMapDoomDefaultTextures(format);
+	sector.floorTexture = stock.floor;
+	sector.ceilingTexture = stock.ceiling;
 	QHash<QString, int> floors;
 	QHash<QString, int> ceilings;
 	for (const LevelMapDoomSector& other : sectors) {
@@ -14705,7 +14706,8 @@ bool drawLevelMapDoomSector(LevelMapDocument* document, const QVector<LevelMapVe
 				}
 			}
 		}
-		sector = neighbour >= 0 && neighbour < topology.sectors.size() ? topology.sectors.at(neighbour) : defaultDoomSector(topology.sectors);
+		sector = neighbour >= 0 && neighbour < topology.sectors.size() ? topology.sectors.at(neighbour)
+			: defaultDoomSector(topology.sectors, document->doomFormat);
 	}
 	sector.special = 0;
 	sector.tag = 0;
@@ -15020,7 +15022,7 @@ bool makeLevelMapDoomSectorAt(LevelMapDocument* document, double x, double y, in
 	const int replaced = most(before);
 	const int neighbour = most(beside);
 	LevelMapDoomSector sector = replaced >= 0 ? topology.sectors.at(replaced)
-		: (neighbour >= 0 ? topology.sectors.at(neighbour) : defaultDoomSector(topology.sectors));
+		: (neighbour >= 0 ? topology.sectors.at(neighbour) : defaultDoomSector(topology.sectors, document->doomFormat));
 	sector.special = 0;
 	sector.tag = 0;
 	const int newSector = topology.addSector(sector);

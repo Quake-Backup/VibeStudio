@@ -24,6 +24,21 @@ struct LevelMapCreateRequest {
 	QString ceilingTexture;
 };
 
+// The stock wall texture and the floor and ceiling flats of a binary
+// Doom-family map format: names the format's own IWAD holds. A new map's
+// starter room uses them, and so does an edit that has to make up a wall or a
+// sector in a map with none to copy. Heretic and Strife keep Doom's map format
+// with other texture sets, which the format cannot tell apart: give such a
+// map its own names (LevelMapCreateRequest's textures).
+struct LevelMapDoomDefaultTextures {
+	QString wall;
+	QString floor;
+	QString ceiling;
+};
+LevelMapDoomDefaultTextures levelMapDoomDefaultTextures(LevelMapDoomFormat format);
+
+// A Doom or Hexen starter room takes levelMapDoomDefaultTextures() for each
+// texture the request leaves empty.
 bool createLevelMap(const LevelMapCreateRequest& request, LevelMapDocument* document, QString* error = nullptr);
 
 struct LevelDocumentSaveRequest {

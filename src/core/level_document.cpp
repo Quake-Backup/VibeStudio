@@ -158,6 +158,18 @@ bool readRecoveryMetadata(QFile* file, LevelMapRecovery* record)
 
 } // namespace
 
+LevelMapDoomDefaultTextures levelMapDoomDefaultTextures(LevelMapDoomFormat format)
+{
+	// Lump names, checked against the games' own lists: STARTAN3, FLOOR4_8 and
+	// CEIL3_5 are in every Doom and Doom II IWAD; FOREST01, F_009 and F_082 are
+	// in HEXEN.WAD (they are among the names Eureka's Hexen game definition
+	// lists, games/hexen.ugh, https://github.com/ioan-chera/eureka-editor).
+	if (format == LevelMapDoomFormat::Hexen) {
+		return {QStringLiteral("FOREST01"), QStringLiteral("F_009"), QStringLiteral("F_082")};
+	}
+	return {QStringLiteral("STARTAN3"), QStringLiteral("FLOOR4_8"), QStringLiteral("CEIL3_5")};
+}
+
 bool createLevelMap(const LevelMapCreateRequest& request, LevelMapDocument* document, QString* error)
 {
 	if (error) {
@@ -218,16 +230,22 @@ bool createLevelMap(const LevelMapCreateRequest& request, LevelMapDocument* docu
 				!addLevelMapDoomThing(&result, 1, 0, 0, 90, nullptr, error)) {
 				return false;
 			}
-			const QString wall = request.wallTexture.isEmpty() ? QStringLiteral("WALL") : request.wallTexture;
-			for (int side = 0; side < result.doomSidedefs.size(); ++side) {
-				if (!setLevelMapSidedefProperty(&result, result.doomSidedefs.at(side).id, QStringLiteral("middle"), wall, error)) {
-					return false;
+			// The room is drawn with the stock names of the map's format
+			// (levelMapDoomDefaultTextures), which its game's IWAD holds. Only a
+			// name the request gives replaces one: a made-up placeholder such as
+			// WALL is in no IWAD, and vanilla-style ports stop on a missing texture.
+			if (!request.wallTexture.isEmpty()) {
+				for (int side = 0; side < result.doomSidedefs.size(); ++side) {
+					if (!setLevelMapSidedefProperty(&result, result.doomSidedefs.at(side).id, QStringLiteral("middle"), request.wallTexture,
+													error)) {
+						return false;
+					}
 				}
 			}
-			if (!setLevelMapSectorProperty(&result, 0, QStringLiteral("floorTexture"),
-										   request.floorTexture.isEmpty() ? QStringLiteral("FLOOR") : request.floorTexture, error) ||
-				!setLevelMapSectorProperty(&result, 0, QStringLiteral("ceilingTexture"),
-										   request.ceilingTexture.isEmpty() ? QStringLiteral("CEILING") : request.ceilingTexture, error)) {
+			if ((!request.floorTexture.isEmpty() &&
+				 !setLevelMapSectorProperty(&result, 0, QStringLiteral("floorTexture"), request.floorTexture, error)) ||
+				(!request.ceilingTexture.isEmpty() &&
+				 !setLevelMapSectorProperty(&result, 0, QStringLiteral("ceilingTexture"), request.ceilingTexture, error))) {
 				return false;
 			}
 		}
