@@ -43,6 +43,14 @@ QByteArray sha256(const QByteArray& bytes)
 	return QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
 }
 
+std::optional<TextEncoding> recordedEncoding(const QString& name)
+{
+	for (const auto encoding : {TextEncoding::Utf8, TextEncoding::Utf16LittleEndian, TextEncoding::Utf16BigEndian, TextEncoding::Latin1}) {
+		if (textEncodingName(encoding) == name) { return encoding; }
+	}
+	return std::nullopt;
+}
+
 } // namespace
 
 QString textRecoveryDirectory()
@@ -61,9 +69,26 @@ QString writeTextRecovery(const TextRecoverySnapshot& snapshot, const QString& d
 	const auto interrupted = [&]() { return cancelled && cancelled(); };
 	if (!validId(id) || directory.isEmpty()) { return fail(QCoreApplication::translate("TextRecovery", "Invalid recovery destination.")); }
 	if (interrupted()) { return fail(QCoreApplication::translate("TextRecovery", "Recovery write cancelled.")); }
+	// Schema 2 keeps the payload in UTF-8 (with a BOM, so text that starts
+	// with U+FEFF survives) whatever the source's encoding: an 8-bit document
+	// holding a character it cannot store is still kept. The source's
+	// encoding, BOM and end-of-file marker are recorded beside it. Text that
+	// only the 8-bit mode accepts (Quake's low glyphs) keeps that payload.
 	QByteArray bytes;
 	QString encodingError;
-	if (!encodeTextFile(snapshot.source, snapshot.text, &bytes, &encodingError)) { return fail(encodingError); }
+	TextFileDocument payloadFormat = snapshot.source;
+	convertTextEncoding(&payloadFormat, TextEncoding::Utf8);
+	payloadFormat.byteOrderMark = true;
+	payloadFormat.endOfFileMarker = false;
+	TextEncoding payloadEncoding = TextEncoding::Utf8;
+	if (!encodeTextFile(payloadFormat, snapshot.text, &bytes, &encodingError)) {
+		if (snapshot.source.encoding != TextEncoding::Latin1) { return fail(encodingError); }
+		payloadFormat = snapshot.source;
+		convertTextEncoding(&payloadFormat, TextEncoding::Latin1);
+		payloadFormat.endOfFileMarker = false;
+		payloadEncoding = TextEncoding::Latin1;
+		if (!encodeTextFile(payloadFormat, snapshot.text, &bytes, &encodingError)) { return fail(encodingError); }
+	}
 	const QFileInfo before(directory);
 	if (before.isSymLink() || before.isJunction() || !QDir().mkpath(directory) || !safeDirectory(directory)) {
 		return fail(QCoreApplication::translate("TextRecovery", "The recovery folder is unavailable or is a link."));
@@ -77,7 +102,11 @@ QString writeTextRecovery(const TextRecoverySnapshot& snapshot, const QString& d
 	};
 	if (!safeTarget()) { return fail(QCoreApplication::translate("TextRecovery", "The recovery file is not a regular file.")); }
 	const QJsonObject object {
-		{QStringLiteral("schemaVersion"), 1}, {QStringLiteral("id"), id},
+		{QStringLiteral("schemaVersion"), 2}, {QStringLiteral("id"), id},
+		{QStringLiteral("encoding"), textEncodingName(snapshot.source.encoding)},
+		{QStringLiteral("payloadEncoding"), textEncodingName(payloadEncoding)},
+		{QStringLiteral("byteOrderMark"), snapshot.source.byteOrderMark},
+		{QStringLiteral("endOfFileMarker"), snapshot.source.endOfFileMarker},
 		{QStringLiteral("title"), snapshot.title.left(255)},
 		{QStringLiteral("sourcePath"), snapshot.source.path.left(4096)},
 		{QStringLiteral("sourceSha256"), QString::fromLatin1(snapshot.source.sha256.toHex())},
@@ -123,8 +152,12 @@ TextRecoveryRecord inspectTextRecovery(const QString& path, TextFileDocument* re
 	const auto document = QJsonDocument::fromJson(bytes, &parse);
 	const auto object = document.object();
 	record.id = object.value(QStringLiteral("id")).toString();
+	const int schema = object.value(QStringLiteral("schemaVersion")).toInt();
+	// Version 1 payloads are in the source's encoding and are detected.
+	const auto encoding = schema == 1 ? std::optional<TextEncoding>(TextEncoding::Utf8) : recordedEncoding(object.value(QStringLiteral("encoding")).toString());
+	const auto payloadEncoding = schema == 1 ? std::optional<TextEncoding>(TextEncoding::Utf8) : recordedEncoding(object.value(QStringLiteral("payloadEncoding")).toString());
 	if (parse.error != QJsonParseError::NoError || !document.isObject()
-		|| object.value(QStringLiteral("schemaVersion")).toInt() != 1 || !validId(record.id)) {
+		|| (schema != 1 && schema != 2) || !encoding || !payloadEncoding || !validId(record.id)) {
 		return fail(QCoreApplication::translate("TextRecovery", "The recovery record has an unsupported or damaged header."));
 	}
 	const QByteArray encoded = object.value(QStringLiteral("payload")).toString().toLatin1();
@@ -133,8 +166,27 @@ TextRecoveryRecord inspectTextRecovery(const QString& path, TextFileDocument* re
 		|| object.value(QStringLiteral("sha256")).toString().toLatin1() != sha256(decoded.decoded).toHex()) {
 		return fail(QCoreApplication::translate("TextRecovery", "The recovery contents failed their checksum or size check."));
 	}
-	auto text = decodeTextFile(decoded.decoded);
+	auto text = schema == 1 ? decodeTextFile(decoded.decoded) : decodeTextFileAs(decoded.decoded, *payloadEncoding);
 	if (!text.editable()) { return fail(text.error); }
+	if (schema == 2) {
+		// Back in the source's format. Its bytes stand for the snapshot when
+		// the text can be stored in it; otherwise (an 8-bit document holding
+		// "€") the payload stays and every save encodes afresh, reporting the
+		// character that does not fit.
+		text.encoding = *encoding;
+		text.byteOrderMark = object.value(QStringLiteral("byteOrderMark")).toBool()
+			&& (*encoding == TextEncoding::Utf8 || *encoding == TextEncoding::Utf16LittleEndian || *encoding == TextEncoding::Utf16BigEndian);
+		text.endOfFileMarker = object.value(QStringLiteral("endOfFileMarker")).toBool();
+		text.encodingForced = false;
+		text.formatConverted = true;
+		QByteArray sourceBytes;
+		if (encodeTextFile(text, text.text, &sourceBytes)) {
+			text.originalBytes = sourceBytes;
+			text.sha256 = sha256(sourceBytes);
+			text.formatConverted = false;
+		}
+	}
+	record.encoding = text.encoding;
 	record.title = object.value(QStringLiteral("title")).toString().left(255);
 	record.sourcePath = object.value(QStringLiteral("sourcePath")).toString().left(4096);
 	record.sourceSha256 = QByteArray::fromHex(object.value(QStringLiteral("sourceSha256")).toString().toLatin1());

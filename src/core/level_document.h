@@ -14,7 +14,8 @@ namespace slopstudio
 inline constexpr auto kQuake2MapTargetHeader = "// SlopStudio target: quake2\n";
 
 struct LevelMapCreateRequest {
-	// quake, quake2, quake3, doom, or hexen. Stable CLI/profile identifiers.
+	// quake, quake2, quake3, doom3, quake4, prey, darkmod, doom, or hexen.
+	// Stable CLI/profile identifiers; the idTech4 games write a Version header.
 	QString game = QStringLiteral("quake3");
 	QString name = QStringLiteral("Untitled");
 	QString mapName = QStringLiteral("MAP01");

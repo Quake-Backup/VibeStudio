@@ -1,5 +1,6 @@
 #include "core/model_doom3_entity_import.h"
 
+#include "core/idtech4_decl.h"
 #include "core/model_archive.h"
 #include "core/model_md5.h"
 #include "core/model_skeleton.h"
@@ -36,72 +37,6 @@ bool fail(QString *error, const QString &message)
 	return false;
 }
 constexpr qint64 defLimit = 8 * 1024 * 1024;
-
-// Tokens of a declaration file: quoted strings, braces and bare words, with
-// // and /* */ comments skipped.
-struct Token
-{
-	QString text;
-	int line = 0;
-	bool quoted = false;
-};
-QVector<Token> tokens(const QString &text)
-{
-	QVector<Token> result;
-	int line = 1;
-	for (qsizetype i = 0; i < text.size();)
-	{
-		const QChar c = text[i];
-		if (c == QLatin1Char('\n'))
-		{
-			++line;
-			++i;
-		}
-		else if (c.isSpace())
-			++i;
-		else if (c == QLatin1Char('/') && i + 1 < text.size() && text[i + 1] == QLatin1Char('/'))
-		{
-			while (i < text.size() && text[i] != QLatin1Char('\n'))
-				++i;
-		}
-		else if (c == QLatin1Char('/') && i + 1 < text.size() && text[i + 1] == QLatin1Char('*'))
-		{
-			i += 2;
-			while (i + 1 < text.size() && !(text[i] == QLatin1Char('*') && text[i + 1] == QLatin1Char('/')))
-				line += text[i++] == QLatin1Char('\n') ? 1 : 0;
-			i += 2;
-		}
-		else if (c == QLatin1Char('"'))
-		{
-			// An empty "" value is a value (not null), unlike a missing key.
-			Token token{QLatin1String(""), line, true};
-			++i;
-			while (i < text.size() && text[i] != QLatin1Char('"'))
-			{
-				if (text[i] == QLatin1Char('\n'))
-					++line;
-				token.text += text[i++];
-			}
-			++i;
-			result << token;
-		}
-		else if (c == QLatin1Char('{') || c == QLatin1Char('}'))
-		{
-			result << Token{QString(c), line, false};
-			++i;
-		}
-		else
-		{
-			Token token{{}, line, false};
-			while (i < text.size() && !text[i].isSpace() && text[i] != QLatin1Char('{') && text[i] != QLatin1Char('}') &&
-				   text[i] != QLatin1Char('"') && !(text[i] == QLatin1Char('/') && i + 1 < text.size() &&
-													(text[i + 1] == QLatin1Char('/') || text[i + 1] == QLatin1Char('*'))))
-				token.text += text[i++];
-			result << token;
-		}
-	}
-	return result;
-}
 
 QString modelPathFor(const QHash<QString, Doom3ModelDecl> &models, const QString &value, ModelVec3 *offset, QString *declared)
 {
@@ -254,65 +189,35 @@ QString ModelDoom3EntityDef::value(const QString &key) const
 
 QVector<ModelDoom3EntityDef> parseModelDoom3EntityDefs(const QString &text, const QString &sourcePath, QStringList *warnings)
 {
+	// The text and its declarations come from core/idtech4_decl, which the
+	// Levels editor's entity catalogue reads too. Only declarations typed
+	// `entityDef` count here, with every depth-one pair in file order.
 	QVector<ModelDoom3EntityDef> result;
-	const auto list = tokens(text);
-	for (qsizetype i = 0; i < list.size();)
+	const IdTech4ParsedDeclFile file = parseIdTech4DeclFile(text);
+	for (const IdTech4ParsedDecl &decl : file.decls)
 	{
-		const auto &head = list[i];
-		// A declaration: <type> <name> { ... }; anything else is skipped.
-		if (head.quoted || head.text == QStringLiteral("{") || head.text == QStringLiteral("}") || i + 2 >= list.size() ||
-			list[i + 2].text != QStringLiteral("{") || list[i + 2].quoted)
-		{
-			if (!head.quoted && head.text == QStringLiteral("{"))
-			{
-				// An unnamed block: skip it whole.
-				int depth = 0;
-				for (; i < list.size(); ++i)
-				{
-					if (!list[i].quoted && list[i].text == QStringLiteral("{"))
-						++depth;
-					else if (!list[i].quoted && list[i].text == QStringLiteral("}") && --depth == 0)
-					{
-						++i;
-						break;
-					}
-				}
-				continue;
-			}
-			++i;
+		// An untyped `name { ... }` block is skipped whole.
+		if (decl.type.isEmpty())
 			continue;
-		}
-		const bool entity = head.text.compare(QStringLiteral("entityDef"), Qt::CaseInsensitive) == 0;
-		ModelDoom3EntityDef def{list[i + 1].text, {}, sourcePath, head.line};
-		int depth = 0;
-		qsizetype j = i + 2;
-		for (; j < list.size(); ++j)
+		const bool entity = decl.isEntityDef();
+		ModelDoom3EntityDef def{decl.name, {}, sourcePath, decl.line};
+		if (entity)
 		{
-			const auto &token = list[j];
-			if (!token.quoted && token.text == QStringLiteral("{"))
-				++depth;
-			else if (!token.quoted && token.text == QStringLiteral("}"))
+			for (const IdTech4DeclPair &pair : decl.pairs)
 			{
-				if (--depth == 0)
-					break;
-			}
-			else if (entity && depth == 1)
-			{
-				if (j + 1 >= list.size() || (!list[j + 1].quoted && (list[j + 1].text == QStringLiteral("{") || list[j + 1].text == QStringLiteral("}"))))
+				if (!pair.hasValue)
 				{
 					if (warnings)
-						*warnings << Text::tr("%1:%2: key %3 in entityDef %4 has no value.").arg(sourcePath).arg(token.line).arg(token.text, def.name);
+						*warnings << Text::tr("%1:%2: key %3 in entityDef %4 has no value.").arg(sourcePath).arg(pair.key.line).arg(pair.key.text, def.name);
 					continue;
 				}
-				def.keys.append({token.text, list[j + 1].text});
-				++j;
+				def.keys.append({pair.key.text, pair.value.text});
 			}
 		}
-		if (depth != 0 && warnings)
-			*warnings << Text::tr("%1:%2: declaration %3 is not closed.").arg(sourcePath).arg(head.line).arg(def.name);
+		if (!decl.closed && warnings)
+			*warnings << Text::tr("%1:%2: declaration %3 is not closed.").arg(sourcePath).arg(decl.line).arg(def.name);
 		if (entity)
 			result << def;
-		i = j + 1;
 	}
 	return result;
 }

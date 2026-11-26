@@ -46,6 +46,12 @@ bool waitFor(const std::function<bool()>& ready)
 	while (!ready() && timer.elapsed() < 15000) { QCoreApplication::processEvents(); QThread::msleep(2); }
 	return ready();
 }
+void pause(int ms)
+{
+	QElapsedTimer timer;
+	timer.start();
+	while (timer.elapsed() < ms) { QCoreApplication::processEvents(); QThread::msleep(2); }
+}
 class ExpandedLabels final : public QTranslator {
 public:
 	bool isEmpty() const override { return false; }
@@ -85,6 +91,12 @@ int main(int argc, char** argv)
 	const QString second = temp.filePath(QStringLiteral("second.qc"));
 	ok &= expect(write(first, "void() saved_definition = {\n};\n"), "write first source");
 	ok &= expect(write(second, "live_definition();\n"), "write second source");
+	// A spawn function under its QUAKED comment, and a use of it.
+	const QString spawn = temp.filePath(QStringLiteral("spawn.qc"));
+	ok &= expect(write(spawn, "/*QUAKED monster_test (1 0 0) (-16 -16 -24) (16 16 40)\nA test monster.\n*/\nvoid() monster_test =\n{\n};\n\nvoid() use_spawn =\n{\n\tmonster_test();\n};\n"), "write spawn source");
+	// A Doom 3 script whose qualified calls name one of two same-named functions.
+	const QString script = temp.filePath(QStringLiteral("doors.script"));
+	ok &= expect(write(script, "namespace map_test {\n\tvoid open_door() {\n\t}\n}\nnamespace map_other {\n\tvoid open_door() {\n\t}\n}\nvoid main() {\n\tmap_other::open_door();\n}\n"), "write Doom 3 script source");
 	StudioSettings::setOverrideFilePath(temp.filePath(QStringLiteral("settings.ini")));
 	{
 		StudioSettings settings;
@@ -140,16 +152,17 @@ int main(int argc, char** argv)
 		const QStringList completions = editor->completionsFor(QStringLiteral("live"));
 		ok &= expect(starts == 1 && finishes == 1, "resuming navigation must reuse the completed index instead of starting another scan");
 		ok &= expect(completions.contains(QStringLiteral("live_definition")) && !completions.contains(QStringLiteral("saved_definition")), "project completion uses live symbols instead of stale disk definitions");
-		// A scan finishing after the caret moves must never steal navigation.
+		// With an index for this project, Go to Definition goes at once, even
+		// while a refresh of it runs.
 		shell.openPathFromCommandLine(second);
 		cursor = QTextCursor(editor->document());
 		cursor.setPosition(3);
 		editor->setTextCursor(cursor);
 		indexAction->trigger();
+		ok &= expect(worker->busy(), "Index Code refreshes the index");
 		definition->trigger();
-		cursor.setPosition(0);
-		editor->setTextCursor(cursor);
-		ok &= expect(waitFor([&]() { return !worker->busy(); }) && editor->document() == caller && editor->textCursor().position() == 0, "caret movement invalidates automatic definition navigation");
+		ok &= expect(editor->document() == unsaved && editor->textCursor().blockNumber() == 1, "Go to Definition uses the current index at once while a refresh runs");
+		ok &= expect(waitFor([&]() { return !worker->busy(); }) && editor->document() == unsaved, "the refresh finishing does not move the caret again");
 		indexAction->trigger();
 		cancel->click();
 		ok &= expect(waitFor([&]() { return !worker->busy(); }) && status->text().contains(QStringLiteral("cancelled")) && !cancel->isEnabled(), "cancel publishes an explicit terminal UI state");
@@ -166,21 +179,46 @@ int main(int argc, char** argv)
 		};
 		const auto selectedTask = [activity]() { return activity->currentItem() ? activity->currentItem()->data(Qt::UserRole).toString() : QString(); };
 		const int tasksBeforeRefresh = indexTasks();
+		// The Index panel keeps the user's row across a refresh, and lists
+		// project facts only (no fixed advice rows).
+		QListWidgetItem* chosen = nullptr;
+		for (int row = 0; row < list->count() && !chosen; ++row) {
+			if (list->item(row)->text().contains(QStringLiteral("use_spawn"))) { chosen = list->item(row); }
+		}
+		if (!expect(chosen != nullptr, "the Index panel lists another file's symbol")) { return 1; }
+		list->setCurrentItem(chosen);
 		refresh->click();
 		ok &= expect(waitFor([&]() { return !worker->busy(); }) && status->text().contains(QStringLiteral("ready")), "explicit refresh restarts indexing");
 		ok &= expect(indexTasks() == tasksBeforeRefresh + 1, "a scan the user asks for is an Activity task");
+		ok &= expect(list->currentItem() && list->currentItem()->text().contains(QStringLiteral("use_spawn")), "the Index panel keeps the selected symbol across a refresh");
+		ok &= expect(list->findItems(QStringLiteral("Launch profiles"), Qt::MatchContains).isEmpty() && list->findItems(QStringLiteral("Build tasks"), Qt::MatchExactly).isEmpty(),
+			"the Index panel carries no fixed advice rows");
 		const int tasksBeforeEdit = indexTasks();
 		const QString watchedTask = selectedTask();
+		// Typing keeps the index: another tab's unsaved symbols are offered at
+		// once from its text, and no scan follows an edit.
+		shell.openPathFromCommandLine(second);
+		if (!expect(editor->document() == caller, "back on the calling file")) { return 1; }
+		pause(600);
+		ok &= expect(waitFor([&]() { return !worker->busy(); }), "nothing is indexing before the edits");
 		const int startsBeforeEdit = starts;
-		// Changes in an inactive document retire its old snapshot and debounce a new scan.
+		const int rowsBeforeEdit = list->count();
 		QTextCursor edit(unsaved);
 		edit.select(QTextCursor::Document);
 		edit.insertText(QStringLiteral("void() renamed_live = {\n};\n"));
 		editor->selectAll();
 		editor->insertPlainText(QStringLiteral("// completion probe\n"));
-		ok &= expect(waitFor([&]() { return editor->completionsFor(QStringLiteral("renamed")).contains(QStringLiteral("renamed_live")); }), "inactive document edits refresh the shared symbol snapshot");
+		if (!expect(editor->completionsFor(QStringLiteral("renamed")).contains(QStringLiteral("renamed_live")), "completion straight after typing offers another tab's unsaved symbols")) {
+			ok = false;
+			std::cerr << "completions: " << editor->completionsFor(QStringLiteral("renamed")).join(QLatin1Char(',')).toStdString() << "\nunsaved text: " << unsaved->toPlainText().toStdString() << '\n';
+			for (int row = 0; row < list->count(); ++row) { std::cerr << "index row: " << list->item(row)->text().toStdString() << '\n'; }
+		}
+		ok &= expect(editor->completionsFor(QStringLiteral("save")).contains(QStringLiteral("saved_definition")) == false
+			&& editor->completionsFor(QStringLiteral("use")).contains(QStringLiteral("use_spawn")), "project symbols stay available after an edit");
 		ok &= expect(!editor->completionsFor(QStringLiteral("live")).contains(QStringLiteral("live_definition")), "removed live symbols do not linger in completion");
-		ok &= expect(waitFor([&]() { return !worker->busy(); }) && starts > startsBeforeEdit, "the edits were followed by a scan");
+		ok &= expect(list->count() == rowsBeforeEdit && rowsBeforeEdit > 3, "Index rows survive typing");
+		pause(900); // past any debounce
+		ok &= expect(!worker->busy() && starts == startsBeforeEdit, "typing starts no index scan");
 		if (!expect(indexTasks() == tasksBeforeEdit && !watchedTask.isEmpty() && selectedTask() == watchedTask,
 				"a refresh after an edit is not an Activity task and leaves the Activity selection alone")) {
 			std::cerr << "tasks before=" << tasksBeforeEdit << " after=" << indexTasks() << " starts=" << starts - startsBeforeEdit << '\n';
@@ -192,6 +230,35 @@ int main(int argc, char** argv)
 		filter->setText(QStringLiteral("renamed_live"));
 		ok &= expect(list->findItems(QStringLiteral("*renamed_live*"), Qt::MatchWildcard).size() == 1, "index filter finds current symbols without a new scan");
 		filter->clear();
+		// F12 on a spawn function goes straight to its definition: its QUAKED
+		// comment is not a second place to pick from.
+		shell.openPathFromCommandLine(spawn);
+		cursor = QTextCursor(editor->document());
+		cursor.setPosition(editor->toPlainText().indexOf(QStringLiteral("monster_test();")) + 3);
+		editor->setTextCursor(cursor);
+		definition->trigger();
+		auto* picker = shell.findChild<QDialog*>(QStringLiteral("definitionPicker"));
+		ok &= expect(editor->textCursor().blockNumber() == 3 && (!picker || !picker->isVisible()), "a spawn function's QUAKED comment does not turn Go to Definition into a picker");
+		// In a Doom 3 script, F12 on ns::fn keeps the name qualified.
+		shell.openPathFromCommandLine(script);
+		cursor = QTextCursor(editor->document());
+		cursor.setPosition(editor->toPlainText().indexOf(QStringLiteral("map_other::open_door();")) + 13);
+		editor->setTextCursor(cursor);
+		definition->trigger();
+		ok &= expect(editor->textCursor().blockNumber() == 5 && (!picker || !picker->isVisible()), "a qualified Doom 3 script name goes to the function in its own namespace");
+		// Go to Project Symbol lists other files' symbols and opens one.
+		shell.openPathFromCommandLine(second);
+		auto* projectSymbol = shell.findChild<QAction*>(QStringLiteral("code.goToProjectSymbol"));
+		if (!projectSymbol) { return 1; }
+		projectSymbol->trigger();
+		auto* symbols = shell.findChild<QDialog*>(QStringLiteral("projectSymbolPicker"));
+		auto* symbolList = symbols ? symbols->findChild<QListWidget*>() : nullptr;
+		auto* symbolFilter = symbols ? symbols->findChild<QLineEdit*>() : nullptr;
+		if (!expect(symbols && symbols->isVisible() && symbolList && symbolFilter, "Go to Project Symbol opens its picker")) { return 1; }
+		symbolFilter->setText(QStringLiteral("use_spawn"));
+		ok &= expect(waitFor([&]() { return symbolList->currentItem() && symbolList->currentItem()->text() == QStringLiteral("use_spawn"); }), "the picker finds a symbol in another file");
+		Q_EMIT symbolList->itemActivated(symbolList->currentItem());
+		ok &= expect(editor->toPlainText().contains(QStringLiteral("QUAKED monster_test")) && editor->textCursor().blockNumber() == 7, "choosing a project symbol opens its file at its line");
 		for (QWidget* control : QVector<QWidget*> {cancel, refresh, list, filter}) {
 			ok &= expect(!control->accessibleName().isEmpty() && control->focusPolicy() != Qt::NoFocus, "index controls expose accessible names and keyboard focus");
 		}
@@ -240,8 +307,52 @@ int main(int argc, char** argv)
 		refresh->click();
 		ok &= expect(waitFor([&]() { return !worker->busy(); }) && !editor->completionsFor(QStringLiteral("renamed")).contains(QStringLiteral("renamed_live")), "project changes cannot retain symbols from the retired project");
 		std::cerr << "Project-switch check finished" << std::endl;
+		// Until a new project's index exists, Go to Definition waits for it; a
+		// scan finishing after the caret moved must never steal navigation.
+		const QString elsewhereCaller = QDir(elsewhere).filePath(QStringLiteral("caller.qc"));
+		ok &= expect(write(elsewhereCaller, "void() calls = { unrelated_project(); };\n"), "write a caller in the new project");
+		const QString third = temp.filePath(QStringLiteral("third-project"));
+		QDir().mkpath(third);
+		ok &= expect(saveProjectManifest(defaultProjectManifest(third, QStringLiteral("Third project"))), "create another project");
+		shell.openPathFromCommandLine(third);
+		shell.openPathFromCommandLine(elsewhere);
+		shell.openPathFromCommandLine(elsewhereCaller);
+		QTextDocument* callerDocument = editor->document();
+		cursor = QTextCursor(callerDocument);
+		cursor.setPosition(editor->toPlainText().indexOf(QStringLiteral("unrelated_project")) + 2);
+		editor->setTextCursor(cursor);
+		definition->trigger();
+		const bool deferred = worker->busy();
+		cursor.setPosition(0);
+		editor->setTextCursor(cursor);
+		ok &= expect(deferred && waitFor([&]() { return !worker->busy(); }) && editor->document() == callerDocument && editor->textCursor().position() == 0, "caret movement invalidates automatic definition navigation");
 	}
 	std::cerr << "Code index UI shell destroyed" << std::endl;
+	{
+		// A loose file with no project indexes its own folder only: not the
+		// folders below it, which may be a whole game install or Downloads.
+		const QString loose = temp.filePath(QStringLiteral("loose"));
+		QDir().mkpath(QDir(loose).filePath(QStringLiteral("sub")));
+		const QString top = QDir(loose).filePath(QStringLiteral("top.qc"));
+		ok &= expect(write(top, "void() loose_top = {\n};\n") && write(QDir(loose).filePath(QStringLiteral("beside.qc")), "void() loose_beside = {\n};\n")
+			&& write(QDir(loose).filePath(QStringLiteral("sub/deep.qc")), "void() loose_deep = {\n};\n"), "write loose-file fixtures");
+		{
+			StudioSettings settings;
+			settings.setCurrentProjectPath(QString());
+			settings.sync();
+		}
+		ApplicationShell shell;
+		shell.openPathFromCommandLine(top);
+		auto* editor = static_cast<StudioCodeEditor*>(shell.findChild<QPlainTextEdit*>(QStringLiteral("codeEditor")));
+		auto* worker = static_cast<CodeIndexWorker*>(shell.findChild<QObject*>(QStringLiteral("codeIndexWorker")));
+		auto* status = shell.findChild<QLabel*>(QStringLiteral("codeIndexStatus"));
+		if (!editor || !worker || !status) { return 1; }
+		editor->completionsFor(QStringLiteral("loose"));
+		ok &= expect(waitFor([&]() { return !worker->busy(); }), "a loose file's folder is indexed");
+		const QStringList names = editor->completionsFor(QStringLiteral("loose"));
+		ok &= expect(names.contains(QStringLiteral("loose_beside")) && !names.contains(QStringLiteral("loose_deep")) && status->text().contains(QStringLiteral("open a project")),
+			"a loose file's index reads its folder's files only, and says how to index more");
+	}
 	StudioSettings::setOverrideFilePath({});
 	return ok ? 0 : 1;
 }

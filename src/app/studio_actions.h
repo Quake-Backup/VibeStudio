@@ -297,6 +297,22 @@ struct QuickOpenPurpose {
 	QString keyHelp;
 };
 
+// A place in a text file as compilers and other editors print it:
+// "progs/client.qc:120", "client.qc:120:8", "client.qc(120)" or
+// "client.qc(120,8)". Lines and columns count from 1, and 0 means none.
+struct TextLocation {
+	QString path;
+	int line = 0;
+	int column = 0;
+};
+
+// Splits a trailing line (and column) from `text`. False, leaving `location`
+// alone, when the text ends in no line number or nothing comes before it.
+// Only the text is read, never the disk: a caller that may be handed a file
+// whose name really ends in ":12" checks that the whole text names no file
+// first.
+bool splitTextLocation(const QString& text, TextLocation* location);
+
 // Type-to-find launcher for files, matched the way the command palette matches
 // commands: names that start with the text first, then names with a word that
 // does, then names whose folder and name hold its letters in order.
@@ -311,6 +327,20 @@ public:
 	// `note` is shown under the list, for example when the project had more
 	// files than were gathered.
 	void setEntries(const QVector<QuickOpenEntry>& entries, const QString& note = QString());
+	// Documents already open, listed before everything else: `entries` are
+	// keyed by the caller (an open tab, a draft), and `coveredKeys` are the
+	// keys of the other entries they stand for, which are not listed twice.
+	void setOpenEntries(const QVector<QuickOpenEntry>& entries, const QStringList& coveredKeys = {});
+	// The file picker's extras: a ":line" or ":line:column" after the name
+	// (kept apart from the filter), an absolute path typed or pasted in, and
+	// Shift+Enter for "open as text". Other pickers leave it off.
+	void setAcceptsLocations(bool accepts);
+	// What the last choice asked for, set just before entryChosen(): the
+	// line and column typed after the name (0 when none), and whether
+	// Shift+Enter or Shift+double-click chose it.
+	[[nodiscard]] int chosenLine() const { return m_chosenLine; }
+	[[nodiscard]] int chosenColumn() const { return m_chosenColumn; }
+	[[nodiscard]] bool chosenAsText() const { return m_chosenAsText; }
 	void setPurpose(const QuickOpenPurpose& purpose);
 	void focusFilter();
 	void startCatalog(QuickOpenRequest request);
@@ -336,9 +366,23 @@ private:
 	void filterBatch();
 	void finishFilter();
 	void finishCatalog(OperationState state, const QString& summary, const QStringList& warnings = {});
-	void activateCurrentRow();
+	void activateCurrentRow(bool asText = false);
+	void rebuildEntries();
 
+	// The open entries first (m_leadCount of them), then the catalogue's.
 	QVector<QuickOpenEntry> m_entries;
+	QVector<QuickOpenEntry> m_catalogEntries;
+	QVector<QuickOpenEntry> m_openEntries;
+	QSet<QString> m_coveredKeys;
+	int m_leadCount = 0;
+	// An existing file named by the absolute path typed, when no entry is it.
+	QuickOpenEntry m_pathEntry;
+	bool m_acceptsLocations = false;
+	int m_typedLine = 0;
+	int m_typedColumn = 0;
+	int m_chosenLine = 0;
+	int m_chosenColumn = 0;
+	bool m_chosenAsText = false;
 	QuickOpenPurpose m_purpose;
 	QString m_note;
 	QLineEdit* m_filter = nullptr;
@@ -353,7 +397,8 @@ private:
 	QTimer* m_filterTimer = nullptr;
 	QString m_filterNeedle;
 	QString m_retainedKey;
-	QVector<int> m_ranked[3];
+	// Open entries that match, then the others by rank.
+	QVector<int> m_ranked[4];
 	int m_filterCursor = 0;
 	int m_matchCount = 0;
 	bool m_filtering = false;

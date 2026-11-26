@@ -7,6 +7,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QFont>
@@ -15,7 +16,9 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QTemporaryDir>
+#include <QStatusBar>
 #include <QTextCursor>
+#include <QThread>
 #include <QTimer>
 #include <QTranslator>
 
@@ -236,8 +239,46 @@ int main(int argc, char** argv)
 		answer.stop();
 		ok &= expect(sawRecreate && readTextFile(second).text == QStringLiteral("restored\nb")
 			&& readFile(second).startsWith(QByteArray::fromHex("feff")) && !editor->document()->isModified(), "reviewed recreation restores a deleted file with its tab's encoding");
+		// legacy.cfg (61ff62) used to open as a read-only preview; bytes that
+		// are not UTF-8 are 8-bit text now and save back byte for byte.
 		shell.openPathFromCommandLine(invalid);
-		ok &= expect(editor->isReadOnly() && !save->isEnabled() && readFile(invalid) == QByteArray::fromHex("61ff62"), "invalid encoding previews must be read-only");
+		bool eightBit = false;
+		for (auto* widget : shell.findChildren<QWidget*>()) {
+			if (widget->accessibleName() == QStringLiteral("Editor encoding, line endings, and save state")) {
+				eightBit = widget->accessibleDescription().contains(QStringLiteral("ISO-8859-1"));
+			}
+		}
+		ok &= expect(!editor->isReadOnly() && eightBit && editor->toPlainText() == QStringLiteral("aÿb"),
+			"a file that is not valid UTF-8 opens editable as 8-bit ISO-8859-1 and says so");
+		replaceWord(editor, QStringLiteral("b"), QStringLiteral("Bé"));
+		ok &= expect(save->isEnabled(), "editing an 8-bit file enables Save");
+		save->trigger();
+		ok &= expect(readFile(invalid) == QByteArray::fromHex("61ff42e9") && !editor->document()->isModified(), "8-bit Save writes one byte per character");
+		const QString binary = temp.filePath(QStringLiteral("binary.cfg"));
+		ok &= expect(writeFile(binary, QByteArray("bin\0ary\xff", 8)), "write binary fixture");
+		shell.openPathFromCommandLine(binary);
+		ok &= expect(editor->isReadOnly() && !save->isEnabled() && readFile(binary) == QByteArray("bin\0ary\xff", 8), "NUL-containing previews stay read-only");
+		// A read-only preview deleted outside the studio has nothing Save could
+		// write, so it is not held as unsaved, and closing it asks nothing.
+		ok &= expect(QFile::remove(binary), "remove the open read-only preview");
+		QElapsedTimer noticed;
+		noticed.start();
+		while (noticed.elapsed() < 8000 && !shell.statusBar()->currentMessage().contains(QStringLiteral("read-only preview cannot be saved"))) {
+			app.processEvents();
+			QThread::msleep(5);
+		}
+		ok &= expect(shell.statusBar()->currentMessage().contains(QStringLiteral("read-only preview cannot be saved")) && !editor->document()->isModified(),
+			"a deleted read-only preview says it cannot be saved and is not marked unsaved");
+		QObject::disconnect(&answer, nullptr, &shell, nullptr);
+		bool askedOnClose = false;
+		QObject::connect(&answer, &QTimer::timeout, &shell, [&]() {
+			if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) { askedOnClose = true; box->reject(); }
+		});
+		const QTextDocument* preview = editor->document();
+		answer.start(5);
+		shell.findChild<QAction*>(QStringLiteral("code.closeFile"))->trigger();
+		answer.stop();
+		ok &= expect(!askedOnClose && editor->document() != preview, "closing a deleted read-only preview asks nothing");
 	}
 	StudioSettings::setOverrideFilePath({});
 	return ok ? 0 : 1;

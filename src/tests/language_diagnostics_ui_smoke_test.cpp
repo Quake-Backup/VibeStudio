@@ -48,7 +48,7 @@ int main(int argc, char** argv)
 		Expanded translator; if (scale == 200) { app.installTranslator(&translator); }
 		applyStudioTheme(app, studioThemeTokens(scale == 200 ? StudioTheme::HighContrastDark : StudioTheme::Dark, UiDensity::Standard, scale));
 		CodeLanguagePanel panel; panel.setRootPath(temp.path()); panel.setPreferences(preferences(QStringLiteral("pull-slow")));
-		panel.snapshots = [&](const QString&, const QStringList&, QString*) { return QVector<LanguageDocument> {{path, QStringLiteral("cpp"), QStringLiteral("bad value\n")}}; };
+		panel.snapshots = [&](const QString&, const QStringList&, QStringList*) { return QVector<LanguageDocument> {{path, QStringLiteral("cpp"), QStringLiteral("bad value\n")}}; };
 		panel.resize(scale == 200 ? 1300 : 900, scale == 200 ? 850 : 440); panel.setLayoutDirection(scale == 200 ? Qt::RightToLeft : Qt::LeftToRight); panel.show(); panel.connectServer();
 		if (!expect(wait([&]() { return panel.client()->diagnostics(path).received; }), "the panel automatically pulls shared document diagnostics")) { return 1; }
 		auto* refresh = panel.findChild<QPushButton*>(QStringLiteral("languageServerRefreshDiagnostics")); auto* status = panel.findChild<QLabel*>(QStringLiteral("languageServerStatus"));
@@ -68,10 +68,38 @@ int main(int argc, char** argv)
 		auto* panel = shell.findChild<CodeLanguagePanel*>(); auto* editor = shell.findChild<QPlainTextEdit*>(QStringLiteral("codeEditor")); auto* problems = shell.findChild<QListWidget*>(QStringLiteral("codeDiagnostics")); auto* save = shell.findChild<QAction*>(QStringLiteral("code.save"));
 		if (!panel || !editor || !problems || !save) { return 1; } panel->connectServer();
 		if (!expect(wait([&]() { return panel->client()->diagnostics(path).received; }), "pull provider connects through the studio shell")) { return 1; }
-		bool found = false; for (int i = 0; i < problems->count(); ++i) { found |= problems->item(i)->text().contains(QStringLiteral("Fixture diagnostic")) && problems->item(i)->data(Qt::UserRole + 8).toInt() > 0; }
+		// Problems follows a report on the next event-loop pass (reports are coalesced).
+		bool found = false;
+		wait([&]() { found = false; for (int i = 0; i < problems->count(); ++i) { found |= problems->item(i)->text().contains(QStringLiteral("Fixture diagnostic")) && problems->item(i)->data(Qt::UserRole + 8).toInt() > 0; } return found; });
 		ok &= expect(found, "pulled diagnostics merge into navigable Problems rows");
 		editor->setTextCursor(editor->document()->find(QStringLiteral("bad"))); editor->insertPlainText(QStringLiteral("good"));
 		ok &= expect(wait([&]() { const auto report = panel->client()->diagnostics(path); return panel->client()->matchesDocument(path, editor->toPlainText()) && report.received && report.items.isEmpty(); }) && read(path) == original && editor->document()->isModified(), "unsaved changes refresh diagnostics without changing disk bytes");
+		{
+			// Reports on other shared documents leave the open file's Problems and
+			// outline alone; its own report rebuilds Problems, the outline not at all.
+			const QString first = temp.filePath(QStringLiteral("other1.cpp")), second = temp.filePath(QStringLiteral("other2.cpp"));
+			ok &= expect(write(first, "bad other\n") && write(second, "bad other\n"), "write more shared documents");
+			shell.openPathFromCommandLine(first); QTextDocument* inactive = editor->document();
+			shell.openPathFromCommandLine(second); shell.openPathFromCommandLine(path);
+			ok &= expect(wait([&]() { return panel->client()->diagnostics(first).received && panel->client()->diagnostics(second).received && panel->client()->synchronizedDocuments() == 3; }), "three documents are shared");
+			auto* outline = shell.findChild<QListWidget*>(QStringLiteral("codeOutline"));
+			if (!outline) { return 1; }
+			wait([] { return false; }, 600);
+			int problemRebuilds = 0, outlineRebuilds = 0;
+			const auto countProblems = QObject::connect(problems->model(), &QAbstractItemModel::modelReset, &app, [&]() { ++problemRebuilds; });
+			const auto countOutline = QObject::connect(outline->model(), &QAbstractItemModel::modelReset, &app, [&]() { ++outlineRebuilds; });
+			const int before = panel->client()->documentVersion(first);
+			QTextCursor(inactive).insertText(QStringLiteral("x"));
+			ok &= expect(wait([&]() { const auto report = panel->client()->diagnostics(first); return report.received && report.version > before && report.version == panel->client()->documentVersion(first); }), "an inactive document's diagnostics refresh");
+			wait([] { return false; }, 150);
+			ok &= expect(problemRebuilds == 0 && outlineRebuilds == 0, "diagnostics for another document rebuild neither Problems nor the outline");
+			panel->findChild<QPushButton*>(QStringLiteral("languageServerRefreshDiagnostics"))->click();
+			ok &= expect(wait([&]() { return panel->client()->diagnostics(path).received && panel->client()->diagnostics(first).received && panel->client()->diagnostics(second).received; }), "refresh all shared documents");
+			wait([] { return false; }, 150);
+			ok &= expect(problemRebuilds >= 1 && problemRebuilds <= 2 && outlineRebuilds == 0, "a refresh of three documents rebuilds the open file's Problems only for its own reports, and its outline not at all");
+			QObject::disconnect(countProblems); QObject::disconnect(countOutline);
+			QTextCursor restore(inactive); restore.setPosition(1); restore.deletePreviousChar();
+		}
 		save->trigger(); ok &= expect(wait([&]() { return panel->client()->logLines().join(QLatin1Char('\n')).contains(QStringLiteral("saved:")); })
 			&& !editor->document()->isModified() && read(path).startsWith(QByteArray("\xff\xfe", 2)) && readTextFile(path).text == QStringLiteral("good value\n"), "normal Save notifies after successful encoded-byte persistence and synchronization");
 		const QString target = temp.filePath(QStringLiteral("renamed.cpp")); const auto stale = inspectTextWriteTarget(target); write(target, "external\n"); QString error;
@@ -82,7 +110,7 @@ int main(int argc, char** argv)
 			&& read(target).startsWith(QByteArray("\xff\xfe", 2)), "Save As retires the old URI and preserves encoding");
 		panel->client()->stop(); wait([&]() { return panel->client()->state() == QStringLiteral("stopped"); }); panel->setPreferences(preferences(QStringLiteral("pull-error"))); panel->connectServer();
 		ok &= expect(wait([&]() { return !panel->client()->diagnostics(target).error.isEmpty(); }), "failed pulls produce an explicit terminal diagnostic state");
-		found = false; for (int i = 0; i < problems->count(); ++i) { found |= problems->item(i)->text().contains(QStringLiteral("Language diagnostics failed:")) && !problems->item(i)->flags().testFlag(Qt::ItemIsSelectable); }
+		wait([&]() { found = false; for (int i = 0; i < problems->count(); ++i) { found |= problems->item(i)->text().contains(QStringLiteral("Language diagnostics failed:")) && !problems->item(i)->flags().testFlag(Qt::ItemIsSelectable); } return found; });
 		ok &= expect(found, "Problems shows diagnostic failures without offering invalid source navigation");
 		panel->findChild<QPushButton*>(QStringLiteral("languageServerRefreshDiagnostics"))->click();
 		ok &= expect(wait([&]() { return panel->client()->logLines().join(QLatin1Char('\n')).contains(QStringLiteral("count=2")) && !panel->client()->diagnostics(target).error.isEmpty(); }), "the user can retry diagnostic failures through the native control");

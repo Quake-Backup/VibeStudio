@@ -14,6 +14,13 @@
 // loaded definition declares it. "angles" (pitch yaw roll, or "angle" for a
 // yaw alone) and "modelscale" are written only when they differ from the
 // defaults.
+//
+// An idTech4 map places a func_static whose model key names the file: LWO,
+// ASE and MD5 meshes load in Doom 3 and its derivatives (MA and FLT too, but
+// SlopStudio cannot preview them). The map core names the new entity. A turn
+// is written as `angle` for a yaw alone and as `rotation` (the axis rows,
+// idAngles::ToMat3) otherwise; idTech4 has no model scale key, so a scale
+// other than 1 is refused.
 
 #include "core/entity_definitions.h"
 #include "core/level_map.h"
@@ -44,8 +51,12 @@ struct LevelModelPlacementResult
 
 // The class a model is placed as for these definitions.
 [[nodiscard]] QString chooseLevelModelEntityClass(const EntityDefinitionCatalogue *definitions);
+// The same for a map: func_static on an idTech4 map.
+[[nodiscard]] QString chooseLevelModelEntityClass(const LevelMapDocument &document, const EntityDefinitionCatalogue *definitions);
 // The model file suffixes a map of this format places, the engine's own first.
 [[nodiscard]] QStringList levelModelPlacementSuffixes(LevelMapFormat format);
+// The same for a map: lwo, ase and md5mesh on an idTech4 map.
+[[nodiscard]] QStringList levelModelPlacementSuffixes(const LevelMapDocument &document);
 // Checks a placement without changing the map: the map format, a safe package
 // path shorter than 64 bytes with a suffix the map loads, finite values and a
 // positive scale. Fills the class and warnings.

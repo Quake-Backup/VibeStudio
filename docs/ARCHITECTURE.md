@@ -859,10 +859,14 @@ documented in
   text, Quake III `.map` text, entity/brush/thing inspection, texture/material
   references, validation health, safe entity and movement edits, undo/redo, and
   non-destructive save-as.
-- Entity definition catalogues for Radiant `.def`/`.qc`, Valve `.fgd`, and
-  Quake III `.ent` sources, with base-class inheritance folding, conventional
-  project search paths, and map entity validation for classnames, key value
-  types, required keys, spawnflag bits, and target/targetname references.
+- Entity definition catalogues for Radiant `.def`/`.qc`, Valve `.fgd`,
+  Quake III `.ent` and Doom 3 `entityDef` sources, with base-class inheritance
+  folding, conventional project search paths, and map entity validation for
+  classnames, key value types, required keys, spawnflag bits, and
+  target/targetname references. Doom 3 `def/*.def` files load from folders and
+  `.pk4` packages with the game's precedence, and idTech4 maps are validated by
+  idTech4's rules (unique `name` keys, target and bind links, brush entities'
+  `model` keys, spawn classes).
 - Document watch service that fingerprints the files the studio holds open by
   role, coalesces the burst a single save produces, and reports whether a path
   was modified, touched, removed, replaced, or created. It is plain QtCore with
@@ -1572,7 +1576,8 @@ and full texture/patch/game-code dependency closure remain integration requireme
   `model-editor-latency-smoke` measures the real editor's preparation, selection,
   mode switches, exact vertex queries and pose updates at the same geometry limit.
 - Code/script IDE, with an active source index, language-hook descriptors,
-  diagnostics, symbol search, build task hints, and launch-profile summaries.
+  the editor's text checks as diagnostics (also `code check`), symbol search,
+  and a list of the build entry points found.
 - idTech3 shader graph with text round-tripping, stage previews, mounted
   package-reference validation, and safe stage directive edits.
 - Sprite creator workflows for Doom lump names, Quake sprite sequencing,
@@ -2256,9 +2261,18 @@ The current scaffold contains:
   A statistics-lines overload formats an already computed document summary.
   The shell passes that stack-owned result through one workbench refresh; it
   retains no persistent statistics cache that could outlive an edit.
-- `src/core/entity_definitions.*`: Radiant `.def`/`.qc`, Valve `.fgd`, and
-  Quake III `.ent` parsers, `@include` resolution, inheritance folding, project
-  definition search paths, map entity validation, and inspector/JSON reports.
+- `src/core/entity_definitions.*`: Radiant `.def`/`.qc`, Valve `.fgd`,
+  Quake III `.ent` and Doom 3 `entityDef` parsers, `@include` resolution,
+  inheritance folding, project definition search paths, idTech4 `def/*.def`
+  loading from folders and packages, map entity validation (Quake and idTech4
+  rules), and inspector/JSON reports.
+- `src/core/idtech4_decl.*`: the idTech4 declaration reader shared by the
+  entity catalogue and the Models page's Doom 3 actor import: idLexer-style
+  tokens, `<type> <name> { ... }` declarations and entityDef dictionaries with
+  `inherit` resolved.
+- `src/core/entity_builtin_idtech4.*`: the minimal built-in idTech4 entity
+  catalogue, written as synthetic entityDefs from the GPL DOOM-3 game code and
+  used only when no game or project definitions load.
 - `src/core/model_obj.*`: original bounded polygonal OBJ parser, seam expansion,
   smoothing and concave triangulation, plus verified immutable-package streaming.
   `model_mesh` dispatch, editable import and the CLI share it. Unsupported data
@@ -2475,7 +2489,7 @@ The current scaffold contains:
   retires writes after save/discard. Recovery source paths are provenance only.
   New/copy/recovery CLI commands use the same core destination checks.
 - `src/main.cpp` also accepts `--open <path>` (routed like a drop onto the
-  window) and `--ui-snapshot <dir>` with an optional `--ui-snapshot-size WxH`,
+  window; `--open file.qc:120[:8]` opens Code at that place) and `--ui-snapshot <dir>` with an optional `--ui-snapshot-size WxH`,
   which renders every work surface to PNG and exits, followed by the Activity
   panel, the Build page's Toolchain tab, the navigation rail opened over the
   Workspace, and the command palette floating over it.

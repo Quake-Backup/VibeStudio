@@ -861,7 +861,7 @@ void ApplicationShell::refreshLevelPrefabBrowser()
 QString ApplicationShell::levelModelEntityClass() const
 {
 	// The shared placement service's choice (core/level_model_placement.h).
-	return chooseLevelModelEntityClass(&m_entityDefinitions);
+	return chooseLevelModelEntityClass(m_levelMapDocument, &m_entityDefinitions);
 }
 
 QString ApplicationShell::levelSoundEntityClass() const

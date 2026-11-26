@@ -15,6 +15,7 @@
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QStringDecoder>
 #include <QTemporaryDir>
 #include <QUuid>
@@ -65,8 +66,10 @@ CompilerFileHash hashFile(const QString& path)
 	return hash;
 }
 
-// Extensions SlopStudio is willing to treat as a diagnostic's source file.
-const char* kDiagnosticPathExtensions = "map|bsp|wad|shader|cfg|script|txt|c|cpp|h|hpp|pts|prt|lin|lit|pk3|mdl|md3|wal|tga|jpg|def|ent";
+// Extensions SlopStudio is willing to treat as a diagnostic's source file: map sources and
+// artifacts, and the game code and scripts a compiler reports on (QuakeC .qc/.qh and its progs.src,
+// Quake II/III C, ACS, ZScript, DECORATE, Doom 3 materials and entity definitions).
+const char* kDiagnosticPathExtensions = "map|bsp|wad|shader|cfg|script|txt|c|cpp|h|hpp|pts|prt|lin|lit|pk3|mdl|md3|wal|tga|jpg|def|ent|qc|qh|src|acs|zs|zsc|dec|mtr|fgd";
 
 // Compiler output is decoded once, from a complete byte buffer. SlopMap2 formats its log through
 // fmt and emits UTF-8, while SlopMap3 echoes the narrow argv it was handed, which on Windows is the
@@ -149,18 +152,21 @@ QString diagnosticLevelForToken(const QString& token)
 }
 
 // A plausible diagnostic either starts with a level token or carries "<level>:" somewhere in the line.
-// Plain substring matching used to classify "0 errors", "--leaktest" and similar status text.
+// Plain substring matching used to classify "0 errors", "--leaktest" and similar status text. A
+// warning id may stand between the level and the colon: FTEQCC prints "file:line: warning F307: ..."
+// and "werror" for a warning made an error (engine/qclib/qcc_pr_lex.c, QCC_PR_PrintWarning), MSVC
+// "file(line): error C2065: ...".
 QString diagnosticLevelForLine(const QString& trimmedLine)
 {
 	if (trimmedLine.isEmpty() || isZeroCountSummary(trimmedLine)) {
 		return {};
 	}
-	static const QRegularExpression leadingToken(QStringLiteral(R"regex(^\s*(?:\[[^\]\r\n]*\]\s*)?(fatal error|fatal|error|warning|warn)\b)regex"), QRegularExpression::CaseInsensitiveOption);
+	static const QRegularExpression leadingToken(QStringLiteral(R"regex(^\s*(?:\[[^\]\r\n]*\]\s*)?(fatal error|fatal|werror|error|warning|warn)\b)regex"), QRegularExpression::CaseInsensitiveOption);
 	const QRegularExpressionMatch leading = leadingToken.match(trimmedLine);
 	if (leading.hasMatch()) {
 		return diagnosticLevelForToken(leading.captured(1));
 	}
-	static const QRegularExpression colonToken(QStringLiteral(R"regex(\b(fatal error|fatal|error|warning|warn)\s*:)regex"), QRegularExpression::CaseInsensitiveOption);
+	static const QRegularExpression colonToken(QStringLiteral(R"regex(\b(fatal error|fatal|werror|error|warning|warn)(?:\s+[A-Z]{1,3}\d{2,5})?\s*:)regex"), QRegularExpression::CaseInsensitiveOption);
 	const QRegularExpressionMatch colon = colonToken.match(trimmedLine);
 	if (colon.hasMatch()) {
 		return diagnosticLevelForToken(colon.captured(1));
@@ -189,7 +195,7 @@ void applyDiagnosticLocation(CompilerDiagnostic* diagnostic, const QString& text
 	}
 
 	// Many qbsp warnings are "WARNING: <line>: message" with no file name at all.
-	static const QRegularExpression bareLinePattern(QStringLiteral(R"regex(^\s*(?:fatal error|fatal|error|warning|warn)\s*:\s*(\d+)\s*:)regex"), QRegularExpression::CaseInsensitiveOption);
+	static const QRegularExpression bareLinePattern(QStringLiteral(R"regex(^\s*(?:fatal error|fatal|werror|error|warning|warn)(?:\s+[A-Z]{1,3}\d{2,5})?\s*:\s*(\d+)\s*:)regex"), QRegularExpression::CaseInsensitiveOption);
 	const QRegularExpressionMatch bareLine = bareLinePattern.match(text);
 	if (bareLine.hasMatch()) {
 		diagnostic->line = bareLine.captured(1).toInt();
@@ -215,11 +221,49 @@ void applyDiagnosticLocation(CompilerDiagnostic* diagnostic, const QString& text
 class CompilerDiagnosticParser
 {
 public:
+	CompilerDiagnosticParser() = default;
+	// A profile's own patterns (CompilerProfileDescriptor::diagnosticPatterns), tried before the
+	// generic rules; one that does not compile is left out.
+	explicit CompilerDiagnosticParser(const QStringList& patterns)
+	{
+		for (const QString& pattern : patterns) {
+			const QRegularExpression expression(pattern, QRegularExpression::CaseInsensitiveOption);
+			if (!pattern.trimmed().isEmpty() && expression.isValid()) {
+				m_patterns.push_back(expression);
+			}
+		}
+	}
+
 	bool consume(const QString& rawLine, const QString& channel, CompilerDiagnostic* out)
 	{
 		const QString text = stripTrailingCarriageReturn(rawLine).trimmed();
 		if (text.isEmpty()) {
 			return false;
+		}
+
+		for (const QRegularExpression& pattern : std::as_const(m_patterns)) {
+			const QRegularExpressionMatch match = pattern.match(text);
+			if (!match.hasMatch()) {
+				continue;
+			}
+			const auto group = [&match, &pattern](const QString& name) {
+				return pattern.namedCaptureGroups().contains(name) ? match.captured(name).trimmed() : QString();
+			};
+			CompilerDiagnostic diagnostic;
+			const QString level = group(QStringLiteral("level"));
+			diagnostic.level = level.isEmpty() ? QStringLiteral("error") : diagnosticLevelForToken(level);
+			diagnostic.channel = channel;
+			diagnostic.rawLine = text;
+			const QString message = group(QStringLiteral("message"));
+			diagnostic.message = message.isEmpty() ? text : message;
+			const QString file = group(QStringLiteral("file"));
+			diagnostic.filePath = file.isEmpty() ? QString() : QDir::cleanPath(file);
+			diagnostic.line = group(QStringLiteral("line")).toInt();
+			diagnostic.column = group(QStringLiteral("column")).toInt();
+			if (out) {
+				*out = diagnostic;
+			}
+			return true;
 		}
 
 		QString& pendingBanner = channel == QStringLiteral("stderr") ? m_pendingStderrBanner : m_pendingStdoutBanner;
@@ -280,6 +324,7 @@ public:
 	}
 
 private:
+	QVector<QRegularExpression> m_patterns;
 	QString m_pendingStdoutBanner;
 	QString m_pendingStderrBanner;
 };
@@ -416,6 +461,11 @@ bool profileWritesLeakFiles(const CompilerCommandManifest& manifest)
 {
 	if (manifest.stageId.compare(QStringLiteral("qbsp"), Qt::CaseInsensitive) == 0
 		|| manifest.toolId.compare(QStringLiteral("slopmap2-bsp"), Qt::CaseInsensitive) == 0) {
+		return true;
+	}
+	// dmap writes "<map>.lin" when the map leaks and then writes no .proc
+	// (DOOM-3 neo/tools/compilers/dmap/leakfile.cpp and dmap.cpp).
+	if (manifest.stageId.compare(QStringLiteral("dmap"), Qt::CaseInsensitive) == 0) {
 		return true;
 	}
 	// SlopMap3's BSPMain removes "<source>.lin" at startup and LeakFile() rewrites it when the map
@@ -665,6 +715,137 @@ CompilerArtifactValidationReport validateCompletedArtifacts(CompilerRunResult* r
 	return report;
 }
 
+// idTech4 games colour their console text with "^" and a digit (idStr's
+// colour escapes); the log and the Problems list show the words only.
+QString withoutIdTechColourCodes(const QString& line)
+{
+	if (!line.contains(QLatin1Char('^'))) {
+		return line;
+	}
+	static const QRegularExpression codes(QStringLiteral("\\^[0-9]"));
+	return QString(line).remove(codes);
+}
+
+bool copyReplacing(const QString& source, const QString& destination, QString* error)
+{
+	if (!QDir().mkpath(QFileInfo(destination).absolutePath())) {
+		*error = QCoreApplication::translate("SlopStudioCompilerRunner", "Unable to create %1.").arg(QDir::toNativeSeparators(QFileInfo(destination).absolutePath()));
+		return false;
+	}
+	QFile input(source);
+	if (!input.open(QIODevice::ReadOnly)) {
+		*error = QCoreApplication::translate("SlopStudioCompilerRunner", "Unable to read %1: %2").arg(QDir::toNativeSeparators(source), input.errorString());
+		return false;
+	}
+	QSaveFile output(destination);
+	if (!output.open(QIODevice::WriteOnly)) {
+		*error = QCoreApplication::translate("SlopStudioCompilerRunner", "Unable to write %1: %2").arg(QDir::toNativeSeparators(destination), output.errorString());
+		return false;
+	}
+	while (!input.atEnd()) {
+		const QByteArray chunk = input.read(1 << 20);
+		if ((chunk.isEmpty() && input.error() != QFileDevice::NoError) || output.write(chunk) != chunk.size()) {
+			output.cancelWriting();
+			*error = QCoreApplication::translate("SlopStudioCompilerRunner", "Unable to copy %1 to %2.").arg(QDir::toNativeSeparators(source), QDir::toNativeSeparators(destination));
+			return false;
+		}
+	}
+	if (!output.commit()) {
+		*error = QCoreApplication::translate("SlopStudioCompilerRunner", "Unable to write %1: %2").arg(QDir::toNativeSeparators(destination), output.errorString());
+		return false;
+	}
+	return true;
+}
+
+QStringList stagedInputNames(const CompilerGameStaging& staging)
+{
+	QStringList names;
+	for (const CompilerFileCopy& copy : staging.inputs) {
+		names << QFileInfo(copy.destinationPath).fileName();
+	}
+	return names;
+}
+
+// What the tool wrote for this map in the staging game folder: files named
+// "<map>.*" that are not its own inputs (the map, its .script, a region file).
+QFileInfoList stagedOutputFiles(const CompilerGameStaging& staging)
+{
+	QFileInfoList files;
+	const QStringList inputs = stagedInputNames(staging);
+	for (const QFileInfo& file : QDir(staging.outputDirectory).entryInfoList(QDir::Files)) {
+		const QString suffix = file.suffix().toLower();
+		if (!file.fileName().startsWith(staging.outputPrefix, Qt::CaseInsensitive) || inputs.contains(file.fileName(), Qt::CaseInsensitive)
+			|| suffix == QStringLiteral("map") || suffix == QStringLiteral("script") || suffix == QStringLiteral("reg")) {
+			continue;
+		}
+		files << file;
+	}
+	return files;
+}
+
+// Before the process starts: the staging game folder exists, what an earlier
+// run of this map left there is gone (it would be collected as this run's),
+// and the map is copied in for the game to read.
+bool prepareGameStaging(CompilerRunResult* result, const CompilerRunCallbacks& callbacks, QString* error)
+{
+	const CompilerGameStaging& staging = result->manifest.gameStaging;
+	if (!QDir().mkpath(staging.outputDirectory)) {
+		*error = QCoreApplication::translate("SlopStudioCompilerRunner", "Unable to create the game folder staging %1.").arg(QDir::toNativeSeparators(staging.outputDirectory));
+		return false;
+	}
+	if (!staging.collectDirectory.isEmpty()) {
+		for (const QFileInfo& file : stagedOutputFiles(staging)) {
+			QFile::remove(file.absoluteFilePath());
+		}
+	}
+	if (!staging.consoleLogPath.isEmpty()) {
+		QFile::remove(staging.consoleLogPath);
+	}
+	for (const CompilerFileCopy& copy : staging.inputs) {
+		if (!copyReplacing(copy.sourcePath, copy.destinationPath, error)) {
+			return false;
+		}
+		appendLog(&result->manifest, callbacks, QStringLiteral("info"), QCoreApplication::translate("SlopStudioCompilerRunner", "Staged %1 for the game: %2")
+			.arg(QDir::toNativeSeparators(copy.sourcePath), QDir::toNativeSeparators(copy.destinationPath)));
+	}
+	return true;
+}
+
+// After the process exits: what the tool wrote for the map, copied back
+// beside it when the map was staged, and registered as the run's outputs.
+void collectGameOutputs(CompilerRunResult* result, const CompilerRunCallbacks& callbacks)
+{
+	const CompilerGameStaging& staging = result->manifest.gameStaging;
+	for (const QFileInfo& file : stagedOutputFiles(staging)) {
+		QString finalPath = QDir::cleanPath(file.absoluteFilePath());
+		if (!staging.collectDirectory.isEmpty()) {
+			finalPath = QDir::cleanPath(QDir(staging.collectDirectory).filePath(file.fileName()));
+			QString error;
+			if (!copyReplacing(file.absoluteFilePath(), finalPath, &error)) {
+				appendError(result, callbacks, error);
+				continue;
+			}
+			appendLog(&result->manifest, callbacks, QStringLiteral("info"), QCoreApplication::translate("SlopStudioCompilerRunner", "Copied %1 back beside the map.").arg(file.fileName()));
+		}
+		if (!result->manifest.expectedOutputPaths.contains(finalPath) && !result->manifest.optionalOutputPaths.contains(finalPath)) {
+			result->manifest.optionalOutputPaths << finalPath;
+		}
+	}
+}
+
+// The output the tool must have written in this run; an older file of that
+// name is what an earlier run left.
+bool gameRequiredOutputWritten(const CompilerRunResult& result)
+{
+	const CompilerGameStaging& staging = result.manifest.gameStaging;
+	if (staging.requiredOutputName.isEmpty()) {
+		return true;
+	}
+	const QFileInfo output(QDir(staging.outputDirectory).filePath(staging.requiredOutputName));
+	return output.isFile() && output.size() > 0
+		&& (!result.manifest.startedUtc.isValid() || output.lastModified().toUTC() >= result.manifest.startedUtc.addSecs(-2));
+}
+
 CompilerRunResult runResolvedCommand(CompilerRunResult result, const CompilerRunRequest& request, const CompilerRunCallbacks& callbacks)
 {
 	result.manifest.startedUtc = QDateTime::currentDateTimeUtc();
@@ -715,6 +896,17 @@ CompilerRunResult runResolvedCommand(CompilerRunResult result, const CompilerRun
 		return result;
 	}
 
+	const bool gameStaged = result.manifest.gameStaging.isActive();
+	if (gameStaged) {
+		QString stagingError;
+		if (!prepareGameStaging(&result, callbacks, &stagingError)) {
+			result.durationMs = 0;
+			appendLog(&result.manifest, callbacks, QStringLiteral("error"), stagingError);
+			finishResult(&result, OperationState::Failed, stagingError);
+			return result;
+		}
+	}
+
 	QProcess process;
 	process.setProgram(result.plan.program);
 	process.setArguments(result.plan.arguments);
@@ -740,7 +932,7 @@ CompilerRunResult runResolvedCommand(CompilerRunResult result, const CompilerRun
 	process.closeWriteChannel();
 	appendLog(&result.manifest, callbacks, QStringLiteral("info"), QCoreApplication::translate("SlopStudioCompilerRunner", "Process started: %1").arg(result.plan.commandLine));
 
-	CompilerDiagnosticParser diagnosticParser;
+	CompilerDiagnosticParser diagnosticParser(result.plan.profile.diagnosticPatterns);
 	QByteArray stdoutBytes;
 	QByteArray stderrBytes;
 	QByteArray stdoutPending;
@@ -749,7 +941,7 @@ CompilerRunResult runResolvedCommand(CompilerRunResult result, const CompilerRun
 	// Emit one log entry per complete line as it arrives so watchers see progress live, and parse
 	// diagnostics incrementally instead of only after the process has exited.
 	const auto handleLine = [&](const QString& rawLine, const QString& channel) {
-		const QString line = outputLineText(rawLine);
+		const QString line = gameStaged ? withoutIdTechColourCodes(outputLineText(rawLine)) : outputLineText(rawLine);
 		if (line.trimmed().isEmpty()) {
 			return;
 		}
@@ -827,6 +1019,20 @@ CompilerRunResult runResolvedCommand(CompilerRunResult result, const CompilerRun
 	stderrPending.clear();
 	result.stdoutText = decodeToolOutput(stdoutBytes);
 	result.stderrText = decodeToolOutput(stderrBytes);
+	// The Windows builds of Doom 3 print nothing to their output channels; what
+	// they said is in the console log the plan asked the game to keep.
+	const QString consoleLogPath = result.manifest.gameStaging.consoleLogPath;
+	if (gameStaged && result.stdoutText.trimmed().isEmpty() && result.stderrText.trimmed().isEmpty() && !consoleLogPath.isEmpty() && QFileInfo(consoleLogPath).isFile()) {
+		QFile consoleLog(consoleLogPath);
+		if (consoleLog.open(QIODevice::ReadOnly)) {
+			const QByteArray bytes = consoleLog.read(16 * 1024 * 1024);
+			appendLog(&result.manifest, callbacks, QStringLiteral("info"), QCoreApplication::translate("SlopStudioCompilerRunner", "Read the game's console log: %1").arg(QDir::toNativeSeparators(consoleLogPath)));
+			for (const QByteArray& line : bytes.split('\n')) {
+				handleLine(decodeToolOutput(line), QStringLiteral("stdout"));
+			}
+			result.stdoutText = withoutIdTechColourCodes(decodeToolOutput(bytes));
+		}
+	}
 	for (const CompilerDiagnostic& diagnostic : diagnosticParser.flush()) {
 		result.diagnostics.push_back(diagnostic);
 		result.manifest.errors.push_back(diagnostic.message);
@@ -839,6 +1045,9 @@ CompilerRunResult runResolvedCommand(CompilerRunResult result, const CompilerRun
 		appendLog(&result.manifest, callbacks, QStringLiteral("info"), QCoreApplication::translate("SlopStudioCompilerRunner", "Captured stderr (%1 bytes).").arg(stderrBytes.size()));
 	}
 	enrichWithKnownIssues(&result, callbacks);
+	if (gameStaged && !result.cancelled && !result.timedOut) {
+		collectGameOutputs(&result, callbacks);
+	}
 
 	// Diagnose the leak before the exit-code branches. With -leaktest qbsp writes the leak files and
 	// then exits 1 on purpose (external/compilers/slopmap2/src/qbsp/outside.cc), so the one run the
@@ -856,6 +1065,18 @@ CompilerRunResult runResolvedCommand(CompilerRunResult result, const CompilerRun
 	if (process.exitStatus() != QProcess::NormalExit || result.exitCode != 0) {
 		appendLog(&result.manifest, callbacks, QStringLiteral("error"), QCoreApplication::translate("SlopStudioCompilerRunner", "Compiler process finished with exit code %1.").arg(result.exitCode));
 		finishResult(&result, OperationState::Failed);
+		return result;
+	}
+	// A game exits cleanly whatever dmap made of the map, so the run is judged
+	// by the .proc it wrote.
+	if (gameStaged && !gameRequiredOutputWritten(result)) {
+		const QString name = result.manifest.gameStaging.requiredOutputName;
+		const QString error = result.leakDetected
+			? QCoreApplication::translate("SlopStudioCompilerRunner", "dmap wrote no %1 because the map leaked.").arg(name)
+			: QCoreApplication::translate("SlopStudioCompilerRunner", "dmap wrote no %1. Read the game's console log, %2, for the reason; an executable without the dmap command also ends this way.")
+				.arg(name, QDir::toNativeSeparators(consoleLogPath));
+		appendError(&result, callbacks, error);
+		finishResult(&result, OperationState::Failed, error);
 		return result;
 	}
 
@@ -881,10 +1102,10 @@ CompilerRunResult runResolvedCommand(CompilerRunResult result, const CompilerRun
 
 } // namespace
 
-QVector<CompilerDiagnostic> compilerOutputDiagnostics(const QString& output, const QString& channel)
+QVector<CompilerDiagnostic> compilerOutputDiagnostics(const QString& output, const QString& channel, const QStringList& patterns)
 {
 	QVector<CompilerDiagnostic> diagnostics;
-	CompilerDiagnosticParser parser;
+	CompilerDiagnosticParser parser(patterns);
 	for (const QString& rawLine : output.split(QLatin1Char('\n'))) {
 		const QString line = outputLineText(rawLine);
 		CompilerDiagnostic diagnostic;
@@ -975,6 +1196,7 @@ CompilerRunResult rerunCompilerCommandManifest(const CompilerCommandManifest& ma
 	result.plan.workingDirectory = manifest.workingDirectory;
 	result.plan.inputPath = manifest.inputPaths.value(0);
 	result.plan.expectedOutputPath = manifest.expectedOutputPaths.value(0);
+	result.plan.gameStaging = manifest.gameStaging;
 	if (!result.plan.executableAvailable) {
 		result.plan.errors << QCoreApplication::translate("SlopStudioCompilerRunner", "Manifest program no longer exists.");
 	}

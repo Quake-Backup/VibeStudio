@@ -2901,7 +2901,7 @@
       "cli": [
         "map filters"
       ],
-      "limitation": "The kind is also offered on Quake maps, which have no area portals. Shaders that make a face an area portal under another name (surfaceparm areaportal) are not read. Objects that are already selected stay selected when the kind is hidden. Doom 3 visportals are reviewed under nrc:FilterVisportals. Native physical input and macOS/Linux acceptance remain open.",
+      "limitation": "The kind is also offered on Quake maps, which have no area portals. Shaders that make a face an area portal under another name (surfaceparm areaportal) are not read. Objects that are already selected stay selected when the kind is hidden. It is not offered on idTech4 maps, which use Visportals instead; Doom 3 visportals are reviewed under nrc:FilterVisportals. Native physical input and macOS/Linux acceptance remain open.",
       "evidence": [
         "src/core/level_view_filters.cpp",
         "src/app/level_view_filter_actions.cpp",
@@ -3323,15 +3323,21 @@
     },
     {
       "id": "nrc:FilterVisportals",
-      "status": "Not applicable",
-      "workflow": "No route, as no supported game uses visportal brushes. Quake II and Quake III areaportals are reviewed under nrc:FilterAreaportals.",
-      "gui": [],
-      "cli": [],
-      "limitation": "Visportals are an idTech4 (Doom 3) mechanism and NRC registers the toggle only for doom3. SlopStudio's level editor targets Doom WADs and Quake, Quake II and Quake III .map files (LevelMapFormat); brushDef3 faces parse only as a Quake III dialect, with no Doom 3 game target, and idTech1-3 compilers have no visportals. Out of scope while the level editor targets idTech1-3; it would need an idTech4 game target first.",
+      "status": "Partial",
+      "workflow": "On idTech4 (Doom 3-family) maps, toggle **Visportals** from its check box in the **Filters** section of the Levels **View** tab, **View** > **Filters** or command search. It has no default key. Switched off, it hides brushes and patches with a visportal face (textures/editor/visportal, or a material whose decl in the package's materials/*.mtr files has the areaportal surface parm) in every plan view and the camera, and the choice is saved. `map filters` reports its count and objects.",
+      "gui": [
+        "map.filter-visportals"
+      ],
+      "cli": [
+        "map filters"
+      ],
+      "limitation": "Offered only on idTech4 maps, as NRC registers the toggle only for doom3; Quake II and Quake III areaportals are reviewed under nrc:FilterAreaportals. The material filters read decls through the material library, which also reads .mtr files outside materials/. Not tested against real Doom 3 data. Objects that are already selected stay selected when the kind is hidden. Native physical input and macOS/Linux acceptance remain open.",
       "evidence": [
-        "src/core/level_map.h",
-        "src/core/level_map.cpp",
-        "src/core/level_view_filters.cpp"
+        "src/core/level_view_filters.cpp",
+        "src/app/level_view_filter_actions.cpp",
+        "src/cli/level_view_filters.cpp",
+        "src/tests/level_idtech4_assets_smoke_test.cpp",
+        "docs/manual/levels.md"
       ]
     },
     {

@@ -35,12 +35,35 @@ destination policy through the package service.
 
 ## Formats And Preservation
 
-Editable formats are valid UTF-8, with or without a BOM, and UTF-16 LE/BE with a
-BOM. The saved file keeps that encoding and BOM. UTF-32, invalid Unicode,
-legacy code pages that are not valid UTF-8, and binary control characters open
-as read-only previews with an explanation. Files above 4 MiB are also read-only
-and truncated. Convert unsupported files outside the editor before editing;
-opening a preview never authorizes a lossy conversion.
+Editable formats are valid UTF-8, with or without a BOM, UTF-16 LE/BE with a
+BOM, and **8-bit (ISO-8859-1)** text. A file with no BOM that is not valid
+UTF-8, such as QuakeC "gold text" (bytes 0x80-0xFF in `centerprint` strings) or
+a cp1252 comment, opens editable in the 8-bit mode: each byte is one character
+and Save writes it back byte for byte. Quake's low console glyphs (bytes
+0x01-0x1F, such as the gold brackets and digits) are kept in this mode too. The
+saved file keeps its encoding and BOM. UTF-32, an odd UTF-16 payload, NUL bytes
+and, in UTF-8, other control characters open as read-only previews with an
+explanation. Files above 4 MiB are also read-only and truncated. Opening a
+preview never authorizes a lossy conversion.
+
+An 8-bit file cannot store a character above U+00FF. Save refuses one with its
+line and column, for example "Line 12, column 8: '€' (U+20AC) cannot be stored
+in this 8-bit (ISO-8859-1) file", and **Save File As** offers to save the
+document as UTF-8 instead. Every check after encoding decodes the new bytes in
+the file's own encoding, never by detection, so new 8-bit bytes that happen to
+be valid UTF-8 (gold "C" then gold ")" is UTF-8 for "é") stay 8-bit.
+
+**Reopen with Encoding** (File menu or palette, `code.reopenWithEncoding`)
+reads the file again as UTF-8 or as 8-bit text. Use it for an 8-bit file whose
+bytes all happen to be valid UTF-8, which detection opens as UTF-8. A tab with
+unsaved edits asks before discarding them, and an encoding the file is not
+valid in is refused, leaving the tab as it was. **Toggle Gold Text**
+(`code.toggleGoldText`) flips the selected characters between Quake's white and
+gold console text (XOR 0x80) as one undoable edit, in 8-bit tabs only; line
+breaks and the 0x80-0x9F glyphs are left alone.
+
+A trailing DOS end-of-file byte (0x1A) is kept out of the editor text and
+written back on save; the readout says "DOS end-of-file marker".
 
 LF, CRLF, lone CR, and Unicode paragraph separators are recognized. A no-edit
 save retains the original bytes and does not rewrite the file. Mixed-ending
@@ -52,9 +75,14 @@ ambiguous mixed separators can be reassigned within an edited run.
 
 The editor preserves the presence or absence of a final newline, non-breaking
 spaces, Unicode soft line breaks, and non-ASCII text. Explicitly adding or
-removing a final paragraph changes that final-newline state. Encoding and line
-ending conversion controls are not yet provided. Undo changes editor text;
-Save serializes that text against the most recent saved snapshot.
+removing a final paragraph changes that final-newline state. Undo changes editor
+text; Save serializes that text against the most recent saved snapshot.
+
+**Convert Line Endings** (Edit menu or palette, `code.convertLineEndings`)
+makes the next save write every line break as LF or CRLF, including lines
+added later. It is one undoable change: the tab becomes modified, the readout
+shows the new ending, and Undo puts the old separators back (after a save in
+between, it converts back to the old prevailing ending).
 
 ## Save Conflicts And Other Workspaces
 
@@ -76,19 +104,81 @@ transaction against a hostile swap between the final check and rename.
 
 An affected map with unsaved Levels edits blocks Code Save. Saving a shared
 clean map reloads Levels. A successful save refreshes the file watcher baseline,
-invalidates the source symbol/size caches, updates the tab's format snapshot,
-and records the result in Activity. Build and packaging consume saved files
-through their existing services; package staging still needs explicit review.
-Archive entry copies remain read-only until extracted, including through Save As.
+invalidates the source symbol/size caches, updates the tab's format snapshot
+(read back in the tab's own encoding, never detected again), and records the
+result in Activity. Save, Save As, Save All, a package copy's staging save
+and the files a project replace writes all finish through one
+`codeFileSaved()` step: the watcher baseline, the index, the file's own Files
+row (no project rescan), a shared clean Levels map, the project manifest, and
+the entity definitions, Levels materials, Materials and Script Outline that
+read the file.
+
+`saveCodeTab()` saves any tab without bringing it forward; **Save All Files**
+(Ctrl+Alt+S on Code; Save Map As keeps Ctrl+Alt+S on Levels) uses it for every
+tab with unsaved changes and stays on the user's tab, naming untitled drafts
+through Save As. Quitting, **Close All**, **Close Others**, **Close Saved** and
+**Close to the Right** ask one question listing every unsaved file (Save All,
+Discard All, Cancel, or Review Each for the old per-file question). Closed tabs
+with a path go on a stack of 20 with their caret, selection, scroll and chosen
+language for **Reopen Closed File** (Ctrl+Shift+T on Code). **Revert File**
+confirms, then reads the file again. Ctrl+W closes the Code tab; Close Package
+keeps Ctrl+W only while Packages has focus.
+
+Build and packaging consume saved files through their existing services. Run
+Pipeline, Build and Launch (through Run Pipeline), Run Profile, Re-run Last
+Compile, the Levels compile, Prepare Build Workspace and Package and Release
+first call `confirmCodeTabsSavedForBuild()`: modified, editable tabs under the
+project root, the build input's folder or the open map's folder are listed with
+**Save All and Build**, **Build Saved Files** and **Cancel**. Untitled drafts
+and package copies are not files a build reads and are left out.
+
+A package entry opened in Code becomes a Code tab in one of two ways. In a
+folder opened as a package the entry is the file on disk, opened directly,
+unless the package has staged a change to that path. An archive entry (PK3,
+PAK, ZIP, WAD) opens as a temporary copy that records its virtual path and the
+open package; while that path is unique in the package, Save encodes the text
+with the tab's format and stages it with `addBytes` (or `addWadBytes` for a
+WAD lump) as a replacement, as the Materials page does. The tab is then clean,
+its format snapshot is the staged bytes, Activity records "Package save
+pending", and the package file is written by the package's own save. Saving
+into a package other than the one the copy came from is refused, and a staged
+replacement of the same entry by another surface since the copy was opened asks
+before it is replaced. A repeated path opens read-only. Packages opens every
+Code file type this way, `progs.src` and C sources included, and a WAD's
+script lumps (`DECORATE`, `ZSCRIPT`, `MAPINFO`, `SNDINFO`) with their language.
+
+The language a tab is read as is its path's unless chosen with **Change
+Language Mode…** (the language readout in the status row opens it). The choice
+is stored per tab (`CodeTab::languageOverride`), sets the highlighter and
+**Toggle Line Comment**, and is kept per path in the session. The status row
+also shows `Ln N, Col M` with tabs counted to the next stop and the selection
+size; it opens Go to Line and carries the position as its accessible name.
+
+The session (`StudioSession::codeViews`) keeps each tab's caret, selection,
+scroll and chosen language. Session equality ignores the views, so the
+once-a-second session check never rewrites settings for a caret move; the views
+are written a moment after a tab change or close and when the studio closes.
+Restoring adds the tabs without bringing each forward, applies their views, and
+shows the one that was in front once, so start-up analyses one file rather
+than every one.
+
+Outside changes are read once per watcher poll, and a question open from one
+poll (a map or package reload) holds back the next rather than stacking
+another. Unsaved Code tabs that changed are asked about in one non-modal notice
+(**Reload** / **Reload All** or **Keep Mine**) that later changes join, so
+nothing waits on an answer and the user stays on their own tab. Keep Mine
+adopts the new bytes as the watch baseline; closing the notice decides nothing,
+and Save still asks before writing over the changed file. A deleted read-only
+preview is not marked unsaved, so it never blocks closing its tab or quitting.
 
 [Project Search](PROJECT_SEARCH.md) snapshots all named project Code tabs,
-including inactive and unsaved documents, and shares the editor's UTF-8/UTF-16
-codec. Reviewed replacements in open documents are undoable and remain unsaved;
-unopened files are saved atomically. Changed snapshots and unsaved Levels maps
-block application. The source index also uses the editor's codec; other
-language-specific analysis and external compilers still
-have their own decoding assumptions.
-Legacy-encoding selection remains future work.
+including inactive and unsaved documents, and shares the editor's codec, so
+8-bit files are searched and indexed too. Reviewed replacements in open
+documents are undoable and remain unsaved; unopened files are saved atomically,
+and a replacement an 8-bit file cannot store fails for that file with its line
+and column. Changed snapshots and unsaved Levels maps block application. The
+source index also uses the editor's codec; other language-specific analysis and
+external compilers still have their own decoding assumptions.
 Optional [local language services](LANGUAGE_SERVICES.md) provide diagnostics,
 Quick Info, semantic completion, Go to Definition and Find All References for matching open
 documents without saving buffers. Reference results use current open snapshots
@@ -114,6 +204,46 @@ edits from the same connection. Each applies as one unsaved Undo step, preserves
 the normal save/recovery workflow, and cancels when its source context changes.
 A nonmodal progress dialog and Activity expose cancellation and the result.
 
+## Syntax Highlighting
+
+One language table, in `core/code_files` (`codeFileLanguageId`), decides each
+file's language for the catalog, Find in Project's default scope, the
+highlighter, Toggle Line Comment and keyword completion. A suffix decides
+first; an extensionless file, or one whose suffix does not decide (`.txt`,
+`.lmp`, `.enu`), is matched by its Doom lump name (`DECORATE`, `ZMAPINFO`,
+`SNDINFO`, `LANGUAGE`). The highlighter's descriptors
+(`app/syntax_highlight`, `studioLanguageDescriptors()`) carry a stable id, a
+translated display name, the file patterns from that table, comment and
+string syntax, and word lists; the shader and idTech4 material keywords are
+the Materials page's lists from `core/material_script`.
+
+Languages: QuakeC, console configs, idTech3 shaders, Quake III menus and
+arena/bot info blocks, map source and q3map2 entity lists, entity definitions
+(QuakeED blocks are content; Doom 3 `/* */` are comments), INI, JSON
+(including `.slopworkspace` and `.sloppackage`), C and C++, Python, Meson, Lua,
+ACS, DECORATE, ZScript, MAPINFO, SNDINFO, ANIMDEFS, DeHackEd/BEX, other ZDoom
+text lumps, and idTech4 materials, GUIs, scripts and declarations.
+
+Each line is read once, left to right: comments, strings (with or without
+backslash escapes, as the language has them), character or vector literals
+and preprocessor lines are found first, and keywords, numbers and names are
+looked up in word sets only inside the code between them. A line ends in a
+state (block comment, QuakeED description, Python or Meson triple-quoted
+string, Lua long bracket with its level) that the next line starts from.
+Problem marks are kept by line and join the syntax colour as an underline;
+their messages are shown by the editor, not stored in the text formats.
+
+Documents above 256 KiB are highlighted progressively: the first slice (about
+8 ms) runs at once, the lines in view before the rest, and later slices run on
+the event loop until the pass reaches the end, registered with the shared work
+tracker so the status bar's activity ring turns. An edit's own highlighting in
+such a document stops after the same budget, and the slices carry an opened or
+closed block comment on from there, so typing `/*` near the top never holds
+the keystroke. A theme change, reload or language change on a tab that is not
+shown waits until the tab is shown again. QSyntaxHighlighter's own queued pass
+over a large document attached at construction is absorbed rather than run in
+one go.
+
 ## Project Files
 
 The **Files** panel lists source and text filenames from a background catalog.
@@ -123,19 +253,58 @@ show scanning, success, cancellation, failure, and partial results. **Cancel** s
 the current scan; **Refresh Tree** starts another. Entering Code again reuses the
 current catalog, including a cancelled one.
 
-The catalog includes idTech scripts, maps and entity definitions, C/C++ sources
-and headers, QuakeC headers and `progs.src`, build/configuration text, and common
-text formats. A filename is only a discovery hint: opening still validates the
-file's encoding, size and editability through the document service. QuakeC `.qh`
-headers now use the same language classification as the file browser.
+The catalog includes idTech scripts, maps and entity definitions, idTech4
+materials, GUIs, scripts and declarations, Doom and ZDoom lumps (`.zs`, `.deh`,
+`.bex`, `DECORATE`, `SNDINFO.lmp`, ...), C/C++ sources and headers, QuakeC
+headers and `progs.src`, build/configuration text, and common text formats. A
+filename is only a discovery hint: opening still validates the file's encoding,
+size and editability through the document service. The catalog's `language`
+values are the same ids the highlighter uses (see Syntax Highlighting).
 
 Filters read the catalog snapshot without filesystem access. Words match relative
 paths; `path`, `name`, `ext`, `folder`, `size`, `language`, and `kind` support the shared
 property query syntax, such as `language=cpp size>10kb`. Unknown fields have an
 inline explanation. Refresh preserves the selected file, expanded folders and
 filter. Switching projects retires earlier work before any results can enter the
-new tree. Code Save, Save As and project replacements refresh disk metadata;
-opening a newly created source file also requests a refresh when needed.
+new tree.
+
+Only **Refresh Tree** is an Activity task. A scan the studio starts itself (a
+project opening, an outside change, a replacement across files) shows in the
+panel and turns the status bar's work ring, as the code index's quiet scans do,
+but adds nothing to the Activity history. A single file that changed, appeared or
+went is updated in place by `CodeFilesPanel::updateFile()`: its row and size
+follow without a rescan, so saving a file, or making one from the panel, never
+walks the project again. Opening a file the list did not have (one made outside
+the studio) adds its row at once and then rescans quietly, since others may
+have been made beside it. Empty folders made from the panel stay listed for the
+session.
+
+The tree has a context menu (the pointer, the **Menu** key or
+<kbd>Shift</kbd>+<kbd>F10</kbd>):
+
+- **Open**, and **Open With**: **Code, as Text**, **Levels** for a map,
+  **Materials** for a `.shader` or `.mtr`, and **Levels, as Entity Definitions**
+  for a `.def`, `.fgd` or a non-lump `.ent`.
+- **New File Here…** creates an empty UTF-8 file through the same checked write
+  as **Save File As** and opens it; **New Folder…** creates a folder. Both refuse
+  names that leave the folder.
+- **Rename…** renames the file or folder. Open tabs inside it keep their
+  document, undo history and caret and follow the new path, as do the watcher,
+  recent files, the Levels entity-definition path and a clean map open in
+  Levels. The project manifest, the open package and a map with unsaved edits
+  in Levels are refused.
+- **Move to Recycle Bin** (**Move to Trash** on macOS and Linux) asks first, then
+  uses the system bin only: when the bin is unavailable nothing is deleted. A
+  file with unsaved edits in Code, or open as the map or the package, is
+  refused; clean tabs of what was moved are closed.
+- **Find in Folder…** sets **Search Results**' **Include** pattern to the folder
+  and puts the cursor in **Find**.
+- **Reveal in File Manager**, **Copy Path** and **Copy Relative Path** (forward
+  slashes, below the project).
+
+**File** > **Open File…** (`code.openFile`) opens any text file, inside the
+project or not; **Reveal in Files** (`code.revealInFiles`) selects the open file's
+row, clearing a filter that hides it.
 
 The default list stops at 4,000 files or 100,000 directory entries and explicitly
 reports partial results. It excludes links and prunes `.git`, `.hg`, `.svn`,
@@ -167,6 +336,30 @@ models and audio, maps, package files, and `.vtexture` / `.vsaudio` documents.
 Opening uses the existing surface routing and document validation; finding a name
 does not assert that its contents are valid. Package payloads are not read during
 discovery, and opening a package entry still follows the normal preview/copy path.
+
+Routing has three exceptions for text. Chosen while the Code page is current, a
+script, shader, material or entity-definition file opens in Code rather than on
+Materials or Levels (maps still open in Levels). <kbd>Shift</kbd>+<kbd>Enter</kbd>
+(or <kbd>Shift</kbd>+double-click) opens the choice as text in Code wherever it
+would go. And a place typed after the name, `client.qc:120`, `client.qc:120:8`
+or `client.qc(120,8)` as compilers print it, filters on the name only and opens
+the file at that line and column. A full path typed or pasted in, with or
+without a line, lists that file even outside the project. The open Code tabs,
+untitled drafts included, lead the list as **Open** and are not listed again
+below; choosing one switches to its tab.
+
+Definitions (`.def`, `.fgd`, `.ent`) opened from Go to File, a drop, the command
+line or a recent entry replace the Levels entity-definition path only when that
+path is empty and the Code page is not current. Otherwise the file opens as text
+and a notice offers **Use as Entity Definitions**; an existing path or folder is
+never replaced unasked. A `.ent` file in a `maps` folder is a map's replacement
+entity lump (Quake engines and ericw-tools read `maps/<name>.ent` that way) and
+always opens as text. **File** > **Open Recent** > **Code Files** reopens a file
+in Code, whatever page a drop of it would choose.
+
+The studio's `--open <path>` takes the same place suffix: `--open
+progs/client.qc:120:8` opens Code there. A file whose name really ends in
+`:<number>` opens as it is.
 
 The picker and Activity show progress, cancellation, errors and partial results.
 **Cancel Scan** keeps the gathered subset; **Refresh** scans the current context
@@ -204,7 +397,9 @@ session context.
 
 `quick-open-ui-smoke` covers asynchronous discovery, replacement/cancellation,
 metadata bounds, rapid query changes, yielding during large lists, selection
-preservation, shell opening and project switching. Its render checks cover
+preservation, shell opening and project switching, place suffixes, open tabs
+leading the list, pasted full paths, Shift+Enter and the Code page's text
+routing. Its render checks cover
 normal and enlarged high-contrast RTL layouts. Physical keyboard, screen-reader,
 and non-Windows acceptance remain separate manual/platform gates.
 
@@ -222,17 +417,45 @@ list shows up to 1,000 matching symbols, 200 files and 200 diagnostics, with a
 message when more results exist; narrow the filter or inspect CLI output.
 
 Open, supported Code documents supply immutable snapshots to the worker, including
-unsaved changes and files deleted on disk. Their current definitions replace the
-saved versions. Edits invalidate the old index and schedule a refresh after a short
-pause; saving, reloading, closing tabs, and changing projects also invalidate it.
-Untitled documents and package previews do not become project source paths.
-Refresh explicitly after changing an unopened source file externally or adding files.
+unsaved changes and files deleted on disk. Edits do not discard the index: each
+open tab's symbols are read again from its current text, cached by a per-document
+edit serial (a document's `revision()` can repeat after Undo), and stand in for
+that file's indexed symbols wherever the index is read: completion, Go to
+Definition, the Index panel and Go to Project Symbol. Typing therefore never
+starts a scan or touches the language server's pending requests (those follow the
+text through `codeSourceChanged()`). The worker rereads the project from disk,
+quietly and without an Activity task, after a save, a reload, a closed tab, a
+change outside the studio or **Refresh Tree**; the previous index stays in use
+until the new one is ready, and only a different root (another project, or
+another loose file's folder) empties it. Untitled documents and package previews
+do not become project source paths. With no project, the root is the file's own
+folder and only its files are read (`CodeWorkspaceIndexRequest::maxDepth` 0); the
+Index status says so. A cancelled refresh keeps the previous index for the root.
 
-**Go to Definition** waits for a needed index without blocking editing. It resumes
-navigation only while the same document revision and caret position remain active.
-Changing projects or cancelling discards that pending jump. Multiple definitions
-still use the existing picker and navigation history. These built-in definitions
-are textual. A tool explicitly connected in the **Language Server** output panel
+The outline and the completion word list are cached the same way: the outline is
+rebuilt only when the open file's symbols differ (keeping its scroll), and the
+file's own completion words are collected once per edit, skipping comments by the
+language's tokens (and double-quoted strings in C-like languages). Config's cvar
+prefixes (`cg_`, `r_`) are not offered as names. The Index panel keeps its
+current row across refreshes and lists only project facts: symbols, files,
+warnings and diagnostics.
+
+**Go to Definition** waits for a needed index only when there is none yet for the
+root, without blocking editing. It resumes navigation only while the same document
+revision and caret position remain active. Changing projects or cancelling discards
+that pending jump. When one match outranks the others it opens directly, and the
+status bar names how many others **Show All Definitions** (**Ctrl+F12**) lists;
+otherwise the picker opens, with each match's kind and declaration. **Go to
+Project Symbol** (**Ctrl+Alt+T**) lists the index's symbols (open files' current
+ones included) with kind and path, and merges a connected server's
+`workspace/symbol` answers as you type. Built-in **Quick Info**, pointer hints and
+**Parameter Hints** read the best-ranked declaration's `signature`, `documentation`
+and builtin number; parameter hints find the innermost open call before the caret
+(skipping strings and comments) and count its top-level commas. Without a server,
+**Rename Symbol** prepares a whole-word, case-sensitive replace preview in the
+language family's files under Search Results, and **Find All References** runs the
+same whole-word search (case-insensitive for configs, shaders, entity and map
+files). These built-in answers are textual. A tool explicitly connected in the **Language Server** output panel
 takes precedence for matching documents that support semantic definitions or
 completion. Ctrl+Space and server trigger characters request suggestions;
 selecting one applies its replacement and related edits to the unsaved document
@@ -278,6 +501,41 @@ never scans the process working directory.
 The symbol worker covers completion and definitions. The Files panel has its own
 background metadata catalog, with shared source-directory exclusions.
 
+Symbols are read from tokens of the shared script tokenizer
+(`core/script_tokenizer.h`, also used by the release planner's script scan and
+the local text check), so comments, strings, function bodies and preprocessor
+conditions never yield one. Each symbol has a stable kind id (shown through
+`codeSymbolKindLabel`), its declaration as one line, the comment above it (or
+after it on its line) and, where there is one, what holds it:
+
+| Source | Symbols |
+| --- | --- |
+| QuakeC (`.qc`, `.qh`) | functions, builtins with their `#` numbers, prototypes, fields, globals, constants (initialised globals not declared `var`), `$frame` names, `#define` macros; a spawn function's `QUAKED` comment becomes its documentation |
+| C (`.c`, `.h`, `.cpp`, `.cxx`, `.hh`, `.hpp`, `.hxx`, `.inl`) | macros, struct, union and enum tags, typedefs, members, enum constants, globals, `extern` declarations, prototypes, functions with multi-line signatures |
+| Shaders (`.shader`, `.mtr`) | a name at file scope followed by `{` |
+| Entity definitions | `QUAKED` comments and Doom 3 `entityDef` in `.def`; FGD `@…Class` names, with `@BaseClass` as a base class |
+| ZDoom | DECORATE and ZScript classes (parent, replacement, editor number), SNDINFO sounds, MAPINFO maps and DoomEdNums, ACS scripts, functions and macros; `DECORATE`, `ZSCRIPT`, `SNDINFO`, `MAPINFO` and `ZMAPINFO` are read with or without an extension |
+| Quake III | `.menu` menus and items, `.arena` maps, `.bot` names, `.cfg` aliases and cvars |
+| Doom 3 | `.script` namespaces, objects, fields, methods (`void obj::method()`), script events, globals; `.gui` windows nested by parent |
+
+Go to Definition ranks the matches of a name: a definition (function body,
+shader, class, macro) first, then a builtin, a type, a field or global, an
+entity class, a base class, and a prototype or declaration last, so a QuakeC
+spawn function wins over its `.def` or `.fgd` entry.
+
+The index's diagnostics are the checks the **Problems** tab runs on an open
+document, the same ones `code check` runs, plus `TODO`, `FIXME` and `XXX` words
+in comments as task markers. Each diagnostic records its `source`: `check`,
+`task`, or `read` for a file that could not be indexed. The **Problems**
+tab's **Project** scope lists the `check` findings of files that are not open,
+and checks open tabs as they are now. Without a project the index reads only
+the open file's own folder (`maxDepth` 0), not the folders below it.
+
+The index also lists the files that build the project's code, as found:
+`progs.src` (and `csprogs.src`, `menu.src`), `Makefile`, `CMakeLists.txt`,
+`meson.build`, ACS scripts and `.q3asm` lists. They are listed only; the Build
+page does not yet run them.
+
 Default bounds are 4,096 candidate files, 100,000 visited entries, 4 MiB per saved
 file, 64 MiB of total source input, 20,000 symbols, and 10,000 diagnostics. Editor
 snapshots use UTF-16 memory accounting and allow up to 8 MiB per document within
@@ -293,10 +551,26 @@ slopstudio --cli code index ./mymod --find monster --max-files 4096 --json
 ```
 
 `--max-files` accepts 1–20,000. JSON reports `complete`, `cancelled`, `filesSkipped`,
-`entriesVisited`, `bytesRead`, and `fromBuffer` on source records. Exit 0 means a
-complete scan, 1 a failed root, 2 invalid arguments, and 4 an incomplete scan.
-Indexing never saves editor buffers or changes build inputs; save before compiling
-or staging packages. Source-port launch and compiler task hints remain available.
+`entriesVisited`, `bytesRead`, and `fromBuffer` on source records; symbols add
+`kindLabel`, `signature`, `documentation`, `container` and, for a QuakeC builtin,
+`builtinNumber`; diagnostics add `source`; `buildEntryPoints` lists the build
+files found (`buildTaskLines` holds the same as lines, and `launchProfileLines`
+is kept empty for older readers). Exit 0 means a complete scan, 1 a failed root,
+2 invalid arguments, and 4 an incomplete scan. Indexing never saves editor
+buffers or changes build inputs; save before compiling or staging packages.
+
+`code check <file|folder> [--max-files N]` runs the Problems checks on one file,
+or on every code file the Files panel lists under a folder (plain text such as
+`readme.txt` is left out unless named), and prints each finding
+as `file:line:column: severity: message`. JSON reports `check.problems` (file,
+relative path, line, column, severity, message), `problemCount`, `filesChecked`,
+files `skipped` as not text, and `complete`. Exit 0 means no problems, 4 a
+problem or an incomplete file list, 1 a path that cannot be read, and 2
+invalid arguments:
+
+```sh
+slopstudio --cli code check ./mymod/progs --json
+```
 
 ## Local Recovery
 
@@ -314,13 +588,33 @@ checkpoints and keeps existing copies. An asynchronous scan is bounded to 128
 records or 64 MiB and reports when more records may exist. Invalid records
 cannot be restored.
 
-Restoration verifies versioned JSON, SHA-256, size and Unicode, then opens an
-unsaved draft with its format, caret and selection. It never writes the stored
-source path or removes the imported copy. Save As chooses the destination.
-**Discard Copy** removes a checkpoint after confirmation; copies belonging to
-a running studio cannot be discarded from this browser. Saving or discarding
-an owned tab retires its checkpoint even when a write is still finishing.
-Cancelling a window-close prompt preserves other unsaved tabs' copies.
+At start-up the studio lists the copies on a worker. When copies that no
+running studio owns are found (a crash left them), a notice says "N unsaved
+text documents can be recovered" with **Review**, after any crash notice, and
+Activity records it.
+
+**Recover** verifies versioned JSON, SHA-256, size and Unicode. When the
+copy's source file still exists with the SHA-256 recorded in the copy, the
+edits go back into that file's own tab (opened if needed) as one undoable
+change: the tab is modified, the caret and selection come back, and Undo
+returns to the file on disk. Otherwise (the file changed or is missing, or its
+tab has unsaved edits) the copy opens as an unsaved draft with its format,
+caret and selection, and its **Save As** starts in the source's folder.
+Recovery never writes the source file. A recovered crash copy is adopted by
+its document: later checkpoints replace it, and saving or discarding the
+document removes it. A copy another running studio still writes is left as it
+is. **Discard Copy** removes a checkpoint after confirmation; copies belonging
+to a running studio cannot be discarded from this browser. Saving or
+discarding an owned tab retires its checkpoint even when a write is still
+finishing. Cancelling a window-close prompt preserves other unsaved tabs'
+copies. The five-second check relabels tabs and the readout only when a
+recovery status changed.
+
+Copies use schema version 2: the payload is stored as UTF-8, with the source's
+`encoding`, BOM and end-of-file marker recorded beside it, so an 8-bit document
+holding a character it cannot store is still kept (8-bit text with Quake's low
+glyphs keeps an 8-bit payload, recorded as `payloadEncoding`). Version 1 copies,
+whose payload is in the source's encoding, are still read.
 
 Edits since the last completed checkpoint can still be lost. Recovery does not
 preserve undo history, unsupported previews, package staging or edits in other
@@ -335,10 +629,18 @@ for a later guarded save:
 slopstudio --cli code text-info ./scripts/game.qc --json
 slopstudio --cli code text-save ./scripts/game.qc --input ./edited.qc --dry-run --json
 slopstudio --cli code text-save ./scripts/game.qc --input ./edited.qc --expected-sha256 <sha256-from-text-info> --write --json
+slopstudio --cli code text-info ./progs/client.qc --encoding latin-1 --json
 ```
 
-The input file supplies edited text in any supported encoding. The target
-supplies output encoding and existing line endings. Save defaults to a preview;
+The input file supplies edited text. It is read in the target's encoding
+(`--input-encoding source`, the default), so a byte-edited copy of an 8-bit
+file is never re-read as different characters; `--input-encoding auto`
+detects it instead, and `utf-8` or `latin-1` forces one. A UTF-16 target's
+input is recognised by its BOM. `--encoding auto|utf-8|latin-1` chooses how
+the target itself is read, on `text-info`, `text-save` and `text-save-as`. The
+target supplies output encoding and existing line endings. A character the
+encoding cannot store fails with its line and column in `save.error` and
+returns 4. Save defaults to a preview;
 `--write` requires a 64-digit hexadecimal `--expected-sha256`. `--dry-run`
 takes precedence. A stale hash fails without writing, including when size and
 modification time did not change. The CLI never prompts or silently creates a
@@ -352,13 +654,17 @@ slopstudio --cli code text-create ./scripts/new.qc --input ./template.qc --write
 slopstudio --cli code text-save-as ./scripts/game.qc --output ./scripts/copy.qc --input ./edited.qc --dry-run --json
 slopstudio --cli code recoveries --directory ./code-recovery --json
 slopstudio --cli code text-recover ./code-recovery/<id>.vstextrecovery --output ./restored.qc --dry-run --json
+slopstudio --cli code text-save-as ./progs/client.qc --output ./progs/client-utf8.qc --output-encoding utf-8 --dry-run --json
 ```
 
 `text-create` creates an empty UTF-8 file unless `--input` supplies initial text
 and format. `text-save-as` uses the source format with optional edited `--input`.
-`text-recover` exports a verified checkpoint to explicit `--output`. All default
-to preview and retain the source. Their `textDocument` JSON contains `path`,
-`destinationExists`, `destinationSha256`, `format` and `save`. A new destination
+`text-recover` exports a verified checkpoint to explicit `--output` in its
+recorded encoding. `--output-encoding utf-8|latin-1` on `text-save-as` and
+`text-recover` writes the copy in another encoding, keeping its line endings
+(for example an 8-bit file as UTF-8). All default to preview and retain the
+source. Their `textDocument` JSON contains `path`, `destinationExists`,
+`destinationSha256`, `format`, `encoding` and `save`. A new destination
 needs `--write`; replacing an existing destination also requires its
 `--expected-sha256` from the preview or `text-info`. Stale hashes return 4.
 `recoveries` reports `recoveries`, `directory`, `limited` and `error`; invalid
@@ -370,9 +676,13 @@ and its replacement is approved. These checks protect against ordinary concurren
 edits; they do not provide a filesystem transaction against hostile path swaps.
 
 JSON uses the normal result envelope with a `textDocument` object. It contains
-`path`, `encoding`, `byteOrderMark`, `sha256`, `byteCount`, `editable`,
-`truncated`, `preferredLineEnding`, `lineEndings` counts, `finalNewline`, and
-`error`. Format fields describe the source snapshot; `editable: false` means
+`path`, `encoding` (`UTF-8`, `UTF-16 LE`, `UTF-16 BE` or `ISO-8859-1`),
+`encodingSource` (`detected`, or `forced` by `--encoding`), `highBytes` (the
+bytes 0x80-0xFF of an 8-bit file), `endOfFileMarker`, `byteOrderMark`,
+`sha256`, `byteCount`, `editable`, `truncated`, `preferredLineEnding`,
+`lineEndings` counts, `finalNewline`, and `error`. A QuakeC file with gold text
+reports `"encoding": "ISO-8859-1"`, `"editable": true` and exits 0. Format
+fields describe the source snapshot; `editable: false` means
 decoding or size validation failed and preview metadata can be incomplete.
 For a truncated read, `byteCount` is the bounded read size and `sha256` is empty.
 An eligible save also reports `save.dryRun`, `succeeded`, `changed`, `conflict`,
@@ -381,18 +691,32 @@ zero bytes. Usage errors return 2, missing targets 3, and validation/conflict
 failures 4.
 
 `text-document-smoke` verifies exact round trips, Unicode, mixed separators,
-input/output bounds, conflict hashes, and CLI behavior.
+the 8-bit mode (every byte value, gold text, the UTF-8 coincidence, refusal of
+characters above U+00FF with their line and column), the end-of-file marker,
+line-ending and encoding conversion, input/output bounds, conflict hashes, and
+CLI behavior including `--encoding`, `--input-encoding` and `--output-encoding`.
 `text-document-ui-smoke` uses direct offscreen widget calls to verify tab
-metadata, editing, undo/save, conflict cancellation/overwrite, and read-only
-previews, plus shared-map reload and unsaved Levels protection. It renders the
+metadata, editing, undo/save, conflict cancellation/overwrite, 8-bit editing,
+and read-only previews, plus shared-map reload and unsaved Levels protection. It renders the
 readout and conflict dialog at 100% and 200% scale, high contrast, RTL, and
 expanded translations. No OS input injection is used; real keyboard and
 screen-reader use still requires manual acceptance testing.
 
 `code-document-ui-smoke` covers drafts, Save As, tab merging, cancellation,
-undo and recovery through direct widget/service calls. `text-recovery-smoke`
-checks format-preserving restoration, corruption rejection, limits, CLI export,
-queued revisions and retirement of writes already in flight.
+undo, Reopen with Encoding, Convert Line Endings, Toggle Gold Text, the
+start-up recovery notice and recovery into the source's tab through direct
+widget/service calls. It also checks the tab set: `&` in tab names, the caret
+and language readouts, Ctrl+W, Save All, Revert File, Close Saved, Close to the
+Right with one question, Reopen Closed File at the caret, Change Language Mode
+on a draft with Toggle Line Comment, the question before Run Pipeline (Cancel
+and Save All and Build), the one-question quit with Review Each, and session
+carets written after a tab change but not on caret moves, then restored by a
+new studio. `package-copy-ui-smoke` checks that package scripts, `progs.src`
+and a WAD's `DECORATE` lump open editable and that Save stages them into the
+package. `text-recovery-smoke` checks format-preserving
+restoration, schema 2 and schema 1 records, 8-bit drafts, corruption
+rejection, limits, CLI export, queued revisions and retirement of writes
+already in flight.
 
 `code-index-smoke` verifies traversal pruning, Unicode, live-buffer precedence,
 deleted open sources, partial-result bounds, cancellation, worker replacement,

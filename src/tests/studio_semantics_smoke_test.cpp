@@ -108,6 +108,26 @@ bool runShortcutSmoke()
 	if (!conflicts.isEmpty()) {
 		std::cerr << qPrintable(conflicts.join(QStringLiteral("; "))) << "\n";
 	}
+	// Ctrl+W closes the Code tab on Code and the package only on Packages;
+	// Ctrl+Alt+S saves every Code file on Code and saves the map as on Levels.
+	slopstudio::ShortcutDescriptor closeFile;
+	slopstudio::ShortcutDescriptor closePackage;
+	ok &= expect(slopstudio::shortcutForCommandId(QStringLiteral("code.closeFile"), &closeFile)
+			&& slopstudio::shortcutForCommandId(QStringLiteral("package.close"), &closePackage)
+			&& closeFile.alternateSequences.contains(QStringLiteral("Ctrl+W")) && closeFile.surfaceScoped && closeFile.context == QStringLiteral("code")
+			&& closePackage.defaultSequence == QStringLiteral("Ctrl+W") && closePackage.surfaceScoped && closePackage.context == QStringLiteral("package"),
+		"Expected Ctrl+W to close the Code tab on Code and the package only on Packages.");
+	slopstudio::ShortcutDescriptor saveAll;
+	slopstudio::ShortcutDescriptor saveMapAs;
+	ok &= expect(slopstudio::shortcutForCommandId(QStringLiteral("code.saveAll"), &saveAll)
+			&& slopstudio::shortcutForCommandId(QStringLiteral("map.saveAs"), &saveMapAs)
+			&& saveAll.defaultSequence == QStringLiteral("Ctrl+Alt+S") && saveAll.surfaceScoped && saveAll.context == QStringLiteral("code")
+			&& saveMapAs.defaultSequence == QStringLiteral("Ctrl+Alt+S") && saveMapAs.surfaceScoped && saveMapAs.context == QStringLiteral("map"),
+		"Expected Ctrl+Alt+S to be Save All on Code and Save Map As on Levels.");
+	slopstudio::ShortcutDescriptor reopenClosed;
+	ok &= expect(slopstudio::shortcutForCommandId(QStringLiteral("code.reopenClosed"), &reopenClosed)
+			&& reopenClosed.defaultSequence == QStringLiteral("Ctrl+Shift+T") && reopenClosed.surfaceScoped,
+		"Expected Ctrl+Shift+T to reopen the last closed Code file.");
 
 	// The palette shortcut is reconciled here and nowhere else: Ctrl+Shift+P is
 	// the default and Ctrl+K is the documented alternate.

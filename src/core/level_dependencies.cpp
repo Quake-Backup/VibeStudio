@@ -11,6 +11,8 @@
 #include "core/model_lod.h"
 #include "core/model_mesh.h"
 #include "core/level_model_appearance.h"
+#include "core/idtech4_decls.h"
+#include "core/level_idtech4.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -231,17 +233,86 @@ bool LevelDependencyReport::canExport() const
 	return exportSupported && complete && !cancelled && problemCount == 0 && !resolvedPaths.isEmpty();
 }
 
+namespace {
+
+// What an idTech4 entity key names, as the GPL DOOM-3 game code reads it:
+// skin and skin_* (DeclSkin), s_shader and snd_* (sound shaders), gui, gui2
+// and gui3 (GUI files), a light's texture (its material), mtr_* (materials),
+// def_* (entityDefs) and fx (func_fx). Empty for other keys.
+QString idTech4KeyKind(const QString& key, const QString& className)
+{
+	const QString lower = key.toLower();
+	if (lower == QLatin1String("skin") || lower.startsWith(QLatin1String("skin_"))) {
+		return QStringLiteral("skin");
+	}
+	if (lower == QLatin1String("s_shader") || lower.startsWith(QLatin1String("snd_"))) {
+		return QStringLiteral("sound-shader");
+	}
+	if (lower == QLatin1String("gui") || lower == QLatin1String("gui2") || lower == QLatin1String("gui3")) {
+		return QStringLiteral("gui");
+	}
+	if (lower == QLatin1String("texture") && className.startsWith(QLatin1String("light"), Qt::CaseInsensitive)) {
+		return QStringLiteral("light-material");
+	}
+	if (lower.startsWith(QLatin1String("mtr_"))) {
+		return QStringLiteral("material");
+	}
+	if (lower.startsWith(QLatin1String("def_"))) {
+		return QStringLiteral("entity-def");
+	}
+	if (lower == QLatin1String("fx")) {
+		return QStringLiteral("fx");
+	}
+	return {};
+}
+
+// The decl type a dependency kind is looked up as on an idTech4 map.
+QString idTech4DeclType(const QString& kind)
+{
+	if (kind == QLatin1String("texture") || kind == QLatin1String("model-material") || kind == QLatin1String("light-material")
+		|| kind == QLatin1String("material")) {
+		return QStringLiteral("material");
+	}
+	if (kind == QLatin1String("model-def")) {
+		return QStringLiteral("model");
+	}
+	if (kind == QLatin1String("skin")) {
+		return QStringLiteral("skin");
+	}
+	if (kind == QLatin1String("sound-shader")) {
+		return QStringLiteral("sound");
+	}
+	if (kind == QLatin1String("entity-def")) {
+		return QStringLiteral("entitydef");
+	}
+	if (kind == QLatin1String("fx")) {
+		return QStringLiteral("fx");
+	}
+	if (kind == QLatin1String("particle")) {
+		return QStringLiteral("particle");
+	}
+	return {};
+}
+
+} // namespace
+
 static LevelDependencyReport inspectDependencies(const LevelMapDocument& document, const PackageArchiveReader& archive,
 	LevelDependencyProgress progress, const QString& buildTarget, const ModelMesh* materialMesh, const GameAssetRegister* stock,
-	bool quakeTexturesEmbedded = false)
+	bool quakeTexturesEmbedded = false, const IdTech4DeclIndex* stockDecls = nullptr)
 {
+	const bool idTech4 = levelMapIsIdTech4(document) && !materialMesh;
 	const auto target = buildTarget.isEmpty() && document.originalText.section('\n', 0, 0).trimmed() == QString::fromLatin1(kQuake2MapTargetHeader).trimmed() ? QStringLiteral("quake2") : buildTarget;
 	LevelDependencyReport report;
 	report.mapPath = document.sourcePath;
 	report.mapName = document.mapName;
 	report.packagePath = archive.sourcePath();
-	report.limitations << QCoreApplication::translate("SlopStudioLevelDependencies", "Checks explicit map references, native model materials, MD3 detail levels beside their models, MD3 misc_model compiler skins and remaps, and images in referenced Quake III shaders. Compiler overrides on other model formats, secondary shader references, game-code assets, and dynamically selected files require a separate review.");
-	report.limitations << QCoreApplication::translate("SlopStudioLevelDependencies", "An asset subset contains resolved files and whole shader scripts. It does not include the map, compiled BSP, or game installation.");
+	if (idTech4) {
+		report.limitations << QCoreApplication::translate("SlopStudioLevelDependencies", "Checks idTech4 face materials through their materials/*.mtr decls and stage images, model keys (model decls with their meshes, animations and skins, and model files with their materials), skins, sound shaders and their sound files, GUI files, light materials, mtr_ materials, def_ entityDefs, fx and particles, and the map's script. What GUI files, entityDefs and scripts name in turn, game-code assets and dynamically selected files require a separate review.");
+		report.limitations << QCoreApplication::translate("SlopStudioLevelDependencies", "An asset subset contains resolved files and whole decl files. It does not include the map, the compiled .proc, .cm and .aas files, or the game installation.");
+	} else {
+		report.limitations << QCoreApplication::translate("SlopStudioLevelDependencies", "Checks explicit map references, native model materials, MD3 detail levels beside their models, MD3 misc_model compiler skins and remaps, and images in referenced Quake III shaders. Compiler overrides on other model formats, secondary shader references, game-code assets, and dynamically selected files require a separate review.");
+		report.limitations << QCoreApplication::translate("SlopStudioLevelDependencies", "An asset subset contains resolved files and whole shader scripts. It does not include the map, compiled BSP, or game installation.");
+	}
 	if (!archive.isOpen() || document.format == LevelMapFormat::Unknown) {
 		report.complete = false;
 		report.warnings << QCoreApplication::translate("SlopStudioLevelDependencies", "Open a supported map and package before checking dependencies.");
@@ -288,7 +359,7 @@ static LevelDependencyReport inspectDependencies(const LevelMapDocument& documen
 		}
 		files[keyFor(entry.virtualPath)].append(entry);
 	}
-	if (document.format == LevelMapFormat::Quake3Map) {
+	if (document.format == LevelMapFormat::Quake3Map && !idTech4) {
 		for (auto it = files.cbegin(); it != files.cend(); ++it) {
 			if (it.key().startsWith(QStringLiteral("scripts/")) && it.key().endsWith(QStringLiteral(".shader"))) {
 				scriptKeys << it.key();
@@ -338,6 +409,26 @@ static LevelDependencyReport inspectDependencies(const LevelMapDocument& documen
 				break;
 			}
 			shaders[keyFor(shader.name)].append({entry.virtualPath, shader});
+		}
+	}
+
+	// idTech4: the package's decls, read in the decl manager's order.
+	IdTech4DeclIndex decls;
+	if (idTech4) {
+		IdTech4DeclScanOptions declOptions;
+		declOptions.maximumFiles = maxScripts;
+		declOptions.maximumFileBytes = maxScriptBytes;
+		declOptions.maximumTotalBytes = static_cast<qint64>(maxAllScriptBytes);
+		declOptions.cancelled = [&] { return !tick(); };
+		decls = scanIdTech4Decls(archive, declOptions);
+		if (decls.cancelled) {
+			return report;
+		}
+		if (!decls.complete) {
+			report.complete = false;
+		}
+		for (const QString& warning : decls.warnings.mid(0, 64)) {
+			report.warnings << warning;
 		}
 	}
 
@@ -418,7 +509,52 @@ static LevelDependencyReport inspectDependencies(const LevelMapDocument& documen
 	struct AppearanceUse { LevelModelAppearance appearance; QStringList selectors; };
 	QHash<QString, QMap<QString, AppearanceUse>> modelAppearances;
 	QHash<QString, QStringList> nativeModelSelectors;
-	for (const LevelMapEntity& entity : document.entities) {
+	for (const LevelMapEntity& entity : idTech4 ? document.entities : QVector<LevelMapEntity>{}) {
+		if (!tick()) { return report; }
+		const QStringList selector {QStringLiteral("entity:%1").arg(entity.id)};
+		// The model key as ParseSpawnArgsToRenderEntity reads it: a model decl
+		// first, then a file; the entity's own name is its brushes.
+		const IdTech4ModelReference model = idTech4EntityModel(entity, &decls);
+		if (!model.fromClass) {
+			switch (model.kind) {
+			case IdTech4ModelKind::File:
+				enqueue(QStringLiteral("model"), model.value, selector, QStringLiteral("model"));
+				break;
+			case IdTech4ModelKind::Decl:
+			case IdTech4ModelKind::Unknown:
+				enqueue(QStringLiteral("model-def"), model.value, selector, QStringLiteral("model"));
+				break;
+			case IdTech4ModelKind::Particle:
+				enqueue(QStringLiteral("particle"), model.value, selector, QStringLiteral("model"));
+				break;
+			case IdTech4ModelKind::None:
+			case IdTech4ModelKind::BrushModel:
+			case IdTech4ModelKind::InlineModel:
+			case IdTech4ModelKind::Builtin:
+				break;
+			}
+		}
+		for (const LevelMapProperty& property : entity.properties) {
+			const QString kind = idTech4KeyKind(property.key, entity.className);
+			if (!kind.isEmpty() && !property.value.trimmed().isEmpty()) {
+				enqueue(kind, property.value, selector, property.key);
+			}
+		}
+	}
+	if (idTech4) {
+		// The map's script, which the game loads beside it (maps/<name>.script).
+		const QString base = QFileInfo(document.mapName.isEmpty() ? document.sourcePath : document.mapName).completeBaseName().toCaseFolded();
+		QStringList scripts;
+		for (auto it = files.cbegin(); it != files.cend() && !base.isEmpty(); ++it) {
+			if (it.key().startsWith(QStringLiteral("maps/")) && it.key().endsWith(QLatin1Char('/') + base + QStringLiteral(".script"))) {
+				scripts << it->first().virtualPath;
+			}
+		}
+		if (scripts.size() == 1) {
+			enqueue(QStringLiteral("map-script"), scripts.first(), {}, QStringLiteral("map"));
+		}
+	}
+	for (const LevelMapEntity& entity : idTech4 ? QVector<LevelMapEntity>{} : document.entities) {
 		if (!tick()) { return report; }
 		const auto appearance = levelModelAppearance(document, entity);
 		for (const LevelMapProperty& property : entity.properties) {
@@ -548,7 +684,112 @@ static LevelDependencyReport inspectDependencies(const LevelMapDocument& documen
 		// not a numeric sound ID. Player-relative '*' names remain dynamic.
 		const bool explicitSoundFile = dependency.kind == QStringLiteral("sound") &&
 			!dependency.candidates.isEmpty() && !nameKey.startsWith(QLatin1Char('*'));
-		if (!explicitSoundFile && builtin(dependency.reference, dependency.kind, document.format)) {
+		const QString declType = idTech4 ? idTech4DeclType(dependency.kind) : QString();
+		// A sound shader value that is itself a sound file plays that file.
+		const bool soundFile = dependency.kind == QStringLiteral("sound-shader") && !decls.find(QStringLiteral("sound"), dependency.reference)
+			&& (nameKey.endsWith(QStringLiteral(".wav")) || nameKey.endsWith(QStringLiteral(".ogg")));
+		if (idTech4 && !declType.isEmpty() && !isSafePackageVirtualPath(dependency.reference)) {
+			dependency.status = LevelDependencyStatus::Unsafe;
+		} else if (idTech4 && soundFile) {
+			resolveFile(&dependency, {dependency.reference});
+			if (dependency.status == LevelDependencyStatus::Missing) {
+				resolveStockFile(&dependency, {dependency.reference}, stock);
+			}
+		} else if (idTech4 && !declType.isEmpty()) {
+			// The decl the package declares; the game's own decls next; then,
+			// for a material, the image of its own name (SetDefaultText).
+			const bool material = declType == QLatin1String("material");
+			const QStringList names = dependency.kind == QStringLiteral("texture")
+				? mapTextureMaterialCandidates(dependency.reference, document.format, document.engineFamily) : QStringList {dependency.reference};
+			const IdTech4Decl* decl = nullptr;
+			const IdTech4Decl* stockDecl = nullptr;
+			for (const QString& name : names) {
+				decl = decl ? decl : decls.find(declType, name);
+				stockDecl = stockDecl || !stockDecls ? stockDecl : stockDecls->find(declType, name);
+			}
+			// Without the game's decls, the installation's asset index still
+			// knows the material names its materials/*.mtr files declare.
+			const GameAssetRegisterFile* stockScript = nullptr;
+			if (!decl && !stockDecl && material && stock) {
+				for (const QString& name : names) {
+					if ((stockScript = stock->shaderScript(name))) {
+						break;
+					}
+				}
+			}
+			if (decl) {
+				const IdTech4DeclFile* file = decls.fileOf(*decl);
+				resolveFile(&dependency, {file ? file->path : QString()});
+				const QString owner = (file ? file->path : QString()) + QLatin1Char(':') + decl->name;
+				if (material) {
+					bool parsed = false;
+					const MaterialDefinition definition = idTech4MaterialDefinition(decls, *decl, &parsed);
+					for (const QString& image : idTech4MaterialStageImages(definition)) {
+						enqueue(QStringLiteral("shader-image"), image, dependency.selectors, owner);
+					}
+				} else if (declType == QLatin1String("model")) {
+					QString skin;
+					QStringList anims;
+					const QString mesh = idTech4ModelDeclMesh(decls, decl->name, &skin, &anims);
+					if (mesh.isEmpty()) {
+						dependency.note = QCoreApplication::translate("SlopStudioLevelDependencies", "The model decl names no mesh.");
+					} else {
+						enqueue(QStringLiteral("model"), mesh, dependency.selectors, owner);
+					}
+					for (const QString& anim : std::as_const(anims)) {
+						enqueue(QStringLiteral("model-anim"), anim, dependency.selectors, owner);
+					}
+					if (!skin.isEmpty()) {
+						enqueue(QStringLiteral("skin"), skin, dependency.selectors, owner);
+					}
+				} else if (declType == QLatin1String("skin")) {
+					for (const auto& mapping : idTech4SkinMappings(decls, decl->name)) {
+						if (!mapping.second.startsWith(QLatin1Char('_')) && mapping.second != QStringLiteral("*")) {
+							enqueue(QStringLiteral("model-material"), mapping.second, dependency.selectors, owner);
+						}
+					}
+				} else if (declType == QLatin1String("sound")) {
+					for (const QString& sound : idTech4SoundShaderFiles(decls, decl->name)) {
+						enqueue(QStringLiteral("sound"), sound, dependency.selectors, owner, {sound});
+					}
+				}
+			} else if (stockDecl) {
+				const IdTech4DeclFile* file = stockDecls->fileOf(*stockDecl);
+				dependency.status = LevelDependencyStatus::Stock;
+				dependency.resolvedPath = file ? file->path : QString();
+				dependency.sourceLayer = QStringLiteral("stock");
+				dependency.stockSource = file ? file->path : QString();
+				dependency.note = QCoreApplication::translate("SlopStudioLevelDependencies", "Declared by the game in %1.").arg(dependency.resolvedPath);
+			} else if (stockScript) {
+				dependency.status = LevelDependencyStatus::Stock;
+				dependency.resolvedPath = stockScript->path;
+				dependency.sourceLayer = QStringLiteral("stock");
+				dependency.stockSource = stock->sourceLabel(stockScript->source);
+				dependency.note = QCoreApplication::translate("SlopStudioLevelDependencies", "Declared by the game in %1.").arg(stockScript->path);
+			} else if (material) {
+				const QStringList candidates = dependency.kind == QStringLiteral("texture")
+					? mapTextureCandidatePaths(dependency.reference, document.format, document.engineFamily) : idTech4ImageCandidates(dependency.reference);
+				resolveFile(&dependency, candidates);
+				if (dependency.status == LevelDependencyStatus::Missing) {
+					resolveStockFile(&dependency, candidates, stock);
+				}
+				// textures/common/*, textures/editor/* and _ names come with
+				// the game and its editor.
+				if (dependency.status == LevelDependencyStatus::Missing && !idTech4EngineHandledMaterialReason(dependency.reference).isEmpty()) {
+					dependency.status = LevelDependencyStatus::Builtin;
+				}
+			} else {
+				dependency.note = stockDecls
+					? QCoreApplication::translate("SlopStudioLevelDependencies", "Neither the package nor the game declares it.")
+					: QCoreApplication::translate("SlopStudioLevelDependencies", "No decl in the package declares it; the game's own decls were not read for this review.");
+			}
+		} else if (idTech4 && dependency.kind == QStringLiteral("shader-image")) {
+			const QStringList candidates = idTech4ImageCandidates(dependency.reference);
+			resolveFile(&dependency, candidates);
+			if (dependency.status == LevelDependencyStatus::Missing) {
+				resolveStockFile(&dependency, candidates, stock);
+			}
+		} else if (!explicitSoundFile && builtin(dependency.reference, dependency.kind, document.format)) {
 			dependency.status = LevelDependencyStatus::Builtin;
 		} else if (!isSafePackageVirtualPath(dependency.reference)) {
 			dependency.status = LevelDependencyStatus::Unsafe;
@@ -743,7 +984,8 @@ LevelDependencyReport inspectLevelDependencies(const LevelMapDocument& document,
 LevelDependencyReport inspectLevelDependencies(const LevelMapDocument& document, const PackageArchiveReader& archive,
 	LevelDependencyProgress progress, const LevelDependencyOptions& options)
 {
-	return inspectDependencies(document, archive, std::move(progress), options.buildTarget, nullptr, options.stock.get(), options.quakeTexturesEmbedded);
+	return inspectDependencies(document, archive, std::move(progress), options.buildTarget, nullptr, options.stock.get(), options.quakeTexturesEmbedded,
+		options.stockDecls.get());
 }
 
 LevelDependencyReport inspectModelMaterialDependencies(const ModelMesh& mesh, const PackageArchiveReader& archive,

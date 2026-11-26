@@ -3,6 +3,7 @@
 #include "app/map_viewport_p.h"
 #include "app/viewport_hud.h"
 #include "app/viewport_image.h"
+#include "core/level_idtech4.h"
 #include "core/level_scene.h"
 #include "core/level_visibility.h"
 #include "core/level_camera_keys.h"
@@ -3602,6 +3603,71 @@ void MapViewport::paintQuake(QPainter& painter, const Palette& palette)
 			++labelsDrawn;
 		}
 	}
+	if (levelMapIsIdTech4(m_document)) {
+		paintIdTech4LightVolumes(painter, palette);
+	}
+}
+
+// What a selected idTech4 light lights: the box of its radius, or the pyramid
+// of a projected light, dashed so it reads apart from brushes, and a cross
+// where its shadows are cast from; and the spline a selected mover follows
+// (core/level_idtech4.h).
+void MapViewport::paintIdTech4LightVolumes(QPainter& painter, const Palette& palette) const
+{
+	const QSet<QPair<int, int>> selected = selectedKeys();
+	if (selected.isEmpty()) {
+		return;
+	}
+	const QPointF dragDelta = m_dragging ? snappedPlaneDelta() : QPointF();
+	painter.save();
+	painter.setRenderHint(QPainter::Antialiasing, true);
+	painter.setBrush(Qt::NoBrush);
+	const QPen volumePen(palette.entity, m_highContrast ? 2.0 : 1.2, Qt::DashLine, Qt::RoundCap, Qt::RoundJoin);
+	const QPen centrePen(palette.entity, m_highContrast ? 2.5 : 1.6);
+	for (const LevelMapEntity& entity : m_document.entities) {
+		if (!selected.contains({static_cast<int>(LevelMapSelectionKind::Entity), entity.id})) {
+			continue;
+		}
+		const auto view = [this, &dragDelta](const LevelMapVec3& point) {
+			const QPointF world = projectPoint(point) + dragDelta;
+			return worldToView(world.x(), world.y());
+		};
+		// The path a spline mover follows, with a square at each control point.
+		if (const LevelMapIdTech4Curve curve = levelMapIdTech4EntityCurve(entity); curve.valid) {
+			painter.setPen(QPen(palette.link, m_highContrast ? 2.0 : 1.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+			QPolygonF path;
+			for (const LevelMapVec3& sample : curve.samples) {
+				path << view(sample);
+			}
+			painter.drawPolyline(path);
+			for (const LevelMapVec3& control : curve.controlPoints) {
+				const QPointF at = view(control);
+				painter.drawRect(QRectF(at.x() - 3.0, at.y() - 3.0, 6.0, 6.0));
+			}
+		}
+		if (!levelMapIdTech4EntityIsLight(entity)) {
+			continue;
+		}
+		const LevelMapIdTech4LightVolume volume = levelMapIdTech4LightVolume(entity);
+		if (!volume.valid) {
+			continue;
+		}
+		painter.setPen(volumePen);
+		for (const auto& edge : volume.edges) {
+			const QPointF from = view(edge[0]);
+			const QPointF to = view(edge[1]);
+			if (std::hypot(to.x() - from.x(), to.y() - from.y()) > 0.5) {
+				painter.drawLine(from, to);
+			}
+		}
+		if (!volume.projected) {
+			const QPointF centre = view(volume.center);
+			painter.setPen(centrePen);
+			painter.drawLine(centre + QPointF(-4.0, -4.0), centre + QPointF(4.0, 4.0));
+			painter.drawLine(centre + QPointF(-4.0, 4.0), centre + QPointF(4.0, -4.0));
+		}
+	}
+	painter.restore();
 }
 
 void MapViewport::paintEmptyState(QPainter& painter, const Palette& palette) const
@@ -4007,9 +4073,12 @@ void MapViewport::paintTargetLinks(QPainter& painter, const Palette& palette) co
 			colour.setAlpha(150);
 		}
 		// Shape carries the meaning as well as colour: a solid line fires the
-		// target, a dashed one removes it.
+		// target, a dashed one removes it, a dotted one is an idTech4 bind.
 		QPen pen(colour, touched ? (m_highContrast ? 3.0 : 2.2) : (m_highContrast ? 1.8 : 1.2),
-			link.key == QStringLiteral("killtarget") ? Qt::DashLine : Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+			link.key == QStringLiteral("killtarget") ? Qt::DashLine
+			: link.key.compare(QStringLiteral("bind"), Qt::CaseInsensitive) == 0 ? Qt::DotLine
+																				 : Qt::SolidLine,
+			Qt::RoundCap, Qt::RoundJoin);
 		// Stop short of the target's marker so the arrowhead stays visible.
 		const QPointF direction = span / length;
 		const QPointF tip = to - direction * 7.0;

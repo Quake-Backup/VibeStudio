@@ -508,6 +508,9 @@ BuildPipelineResult planPipelineInternal(const BuildPipelineRequest& request, QV
 		command.extraArguments += stageArgumentsFor(request.stageExtraArguments, stage.id);
 		command.extraSearchPaths = request.extraSearchPaths;
 		command.executableOverrides = request.executableOverrides;
+		command.gameInstallation = request.gameInstallation;
+		command.gameModDirectory = request.gameModDirectory;
+		command.gameStagingRootPath = request.gameStagingRootPath;
 
 		stageResult.plan = buildCompilerCommandPlan(command);
 		stageResult.inputPath = stageResult.plan.inputPath.isEmpty() ? stageInputPath : stageResult.plan.inputPath;
@@ -737,7 +740,76 @@ QVector<BuildPipelineDescriptor> buildPipelineDescriptors()
 					false,
 					true),
 			}),
+		// QuakeC game code: a progs.src in, the progs file it names out (compiler_profiles.cpp).
+		pipelineDescriptor(
+			QStringLiteral("quakec-progs"),
+			QCoreApplication::translate("SlopStudioBuildPipeline", "QuakeC progs (FTEQCC)"),
+			QStringLiteral("idTech2"),
+			QCoreApplication::translate("SlopStudioBuildPipeline", "Compiles QuakeC game code from a progs.src into the progs file it names, with FTEQCC."),
+			{QStringLiteral("src")},
+			QStringLiteral("dat"),
+			{
+				pipelineStage(
+					QStringLiteral("qcc"),
+					QStringLiteral("quakec-fteqcc"),
+					QCoreApplication::translate("SlopStudioBuildPipeline", "QuakeC"),
+					QCoreApplication::translate("SlopStudioBuildPipeline", "Compiles the progs.src and the .qc files it lists."),
+					QString(),
+					false,
+					true),
+			}),
+		pipelineDescriptor(
+			QStringLiteral("quakec-gmqcc"),
+			QCoreApplication::translate("SlopStudioBuildPipeline", "QuakeC progs (GMQCC)"),
+			QStringLiteral("idTech2"),
+			QCoreApplication::translate("SlopStudioBuildPipeline", "Compiles QuakeC game code from a progs.src into the progs file it names, with GMQCC."),
+			{QStringLiteral("src")},
+			QStringLiteral("dat"),
+			{
+				pipelineStage(
+					QStringLiteral("qcc"),
+					QStringLiteral("quakec-gmqcc"),
+					QCoreApplication::translate("SlopStudioBuildPipeline", "QuakeC"),
+					QCoreApplication::translate("SlopStudioBuildPipeline", "Compiles the progs.src and the .qc files it lists."),
+					QString(),
+					false,
+					true),
+			}),
+		pipelineDescriptor(
+			QStringLiteral("idtech4-dmap"),
+			QCoreApplication::translate("SlopStudioBuildPipeline", "idTech4 dmap"),
+			QStringLiteral("idTech4"),
+			QCoreApplication::translate("SlopStudioBuildPipeline", "Compiles a Doom 3, Quake 4, Prey or The Dark Mod map with the selected installation's own dmap command. The game opens its window while it compiles."),
+			{QStringLiteral("map")},
+			QStringLiteral("proc"),
+			{
+				pipelineStage(
+					QStringLiteral("dmap"),
+					QStringLiteral("idtech4-dmap"),
+					QCoreApplication::translate("SlopStudioBuildPipeline", "DMAP"),
+					QCoreApplication::translate("SlopStudioBuildPipeline", "Builds the render (.proc), collision (.cm) and navigation (.aas) data for the map in the game."),
+					QString(),
+					false,
+					true),
+			}),
 	};
+}
+
+QString launchMapNameForBuiltMap(const QString& builtMapPath, GameEngineFamily family)
+{
+	const QFileInfo info(builtMapPath.trimmed());
+	const QString suffix = info.suffix().toLower();
+	if (builtMapPath.trimmed().isEmpty() || info.completeBaseName().isEmpty()) {
+		return {};
+	}
+	// Quake-family engines load a compiled map by its file name, and idTech4's
+	// `map` command loads maps/<name>.map with the dmap outputs beside it
+	// (DOOM-3 neo/framework/Session.cpp Session_Map_f, a9c49da5).
+	if (suffix == QStringLiteral("bsp") || suffix == QStringLiteral("proc") || suffix == QStringLiteral("cm")
+		|| (suffix == QStringLiteral("map") && family == GameEngineFamily::IdTech4)) {
+		return info.completeBaseName();
+	}
+	return {};
 }
 
 QStringList buildPipelineIds()
@@ -1262,6 +1334,85 @@ BuildPipelineResult runBuildPipeline(const BuildPipelineRequest& request, const 
 	return result;
 }
 
+BuildPipelineResult buildPipelineResultFromCompilerRun(const CompilerRunResult& run)
+{
+	// The same reading of a run as runBuildPipeline gives one of its stages.
+	BuildPipelineResult result;
+	const CompilerProfileDescriptor& profile = run.plan.profile;
+	const QString profileId = profile.id.isEmpty() ? run.manifest.profileId : profile.id;
+	const QString name = profile.displayName.isEmpty() ? profileId : profile.displayName;
+	result.pipeline.id = profileId;
+	result.pipeline.displayName = name;
+	result.pipeline.engineFamily = profile.engineFamily.isEmpty() ? run.manifest.engineFamily : profile.engineFamily;
+	result.pipeline.description = profile.description;
+	result.pipeline.inputExtensions = profile.inputExtensions;
+	result.pipeline.outputExtension = profile.defaultOutputExtension;
+
+	BuildPipelineStage stage;
+	stage.id = !profile.stageId.isEmpty() ? profile.stageId : (!run.manifest.stageId.isEmpty() ? run.manifest.stageId : profileId);
+	stage.profileId = profileId;
+	stage.displayName = name;
+	stage.description = profile.description;
+	result.pipeline.stages = {stage};
+
+	BuildPipelineStageResult stageResult;
+	stageResult.stage = stage;
+	stageResult.plan = run.plan;
+	stageResult.run = run;
+	if (stageResult.plan.workingDirectory.isEmpty()) {
+		stageResult.plan.workingDirectory = run.manifest.workingDirectory;
+	}
+	stageResult.inputPath = run.plan.inputPath.isEmpty() ? run.manifest.inputPaths.value(0) : run.plan.inputPath;
+	stageResult.outputPath = run.plan.expectedOutputPath.isEmpty() ? run.manifest.expectedOutputPaths.value(0) : run.plan.expectedOutputPath;
+	stageResult.manifestPath = run.manifestPath;
+	stageResult.state = run.state;
+
+	result.inputPath = absoluteCleanPath(stageResult.inputPath);
+	result.finalOutputPath = stageResult.outputPath.isEmpty() ? result.inputPath : absoluteCleanPath(stageResult.outputPath);
+	result.cancelled = run.cancelled || run.state == OperationState::Cancelled;
+	result.durationMs = run.durationMs;
+	result.plannedStageCount = 1;
+	const bool failed = !result.cancelled
+		&& (run.state == OperationState::Failed || run.timedOut || (run.started && run.exitCode != 0) || !run.error.trimmed().isEmpty());
+	if (result.cancelled) {
+		stageResult.state = OperationState::Cancelled;
+	} else if (failed) {
+		stageResult.state = OperationState::Failed;
+		result.failedStageCount = 1;
+	} else {
+		result.completedStageCount = 1;
+	}
+	result.diagnostics = run.diagnostics;
+	result.registeredOutputPaths = run.registeredOutputPaths;
+	QStringList errors;
+	appendStageDiagnostics(&result, stage, run.manifest.warnings, run.manifest.errors, stageResult.inputPath, false, &errors);
+	if (!run.error.trimmed().isEmpty()) {
+		appendUnique(&errors, QCoreApplication::translate("SlopStudioBuildPipeline", "Stage \"%1\": %2").arg(stage.id, run.error.trimmed()));
+	}
+	// As for a pipeline stage, error lines of a run that exited 0 are reported, not fatal.
+	for (const QString& error : std::as_const(errors)) {
+		appendUnique(failed ? &result.errors : &result.warnings, error);
+	}
+	result.stages = {stageResult};
+	result.state = aggregatePipelineState(result);
+	return result;
+}
+
+QString buildStageDiagnosticPath(const BuildPipelineStageResult& stage, const CompilerDiagnostic& diagnostic)
+{
+	// Tools name files relative to where they ran. A line with no file is a line of the stage's
+	// input when that is a map source.
+	QString filePath = diagnostic.filePath;
+	if (!filePath.isEmpty() && QFileInfo(filePath).isRelative()) {
+		const QString base = stage.plan.workingDirectory.isEmpty() ? QFileInfo(stage.inputPath).absolutePath() : stage.plan.workingDirectory;
+		filePath = QDir::cleanPath(QDir(base).filePath(filePath));
+	}
+	if (filePath.isEmpty() && diagnostic.line > 0 && QFileInfo(stage.inputPath).suffix().compare(QStringLiteral("map"), Qt::CaseInsensitive) == 0) {
+		filePath = stage.inputPath;
+	}
+	return filePath;
+}
+
 QString buildPipelineResultText(const BuildPipelineResult& result)
 {
 	QStringList lines;
@@ -1452,6 +1603,22 @@ QVector<GameLaunchProfile> gameLaunchProfiles()
 				QStringLiteral("-warp {warp}"),
 			},
 			true),
+		// Doom 3-engine games read +set before their file system starts and
+		// then run +map, whose name is the map under maps/ without its
+		// extension (DOOM-3 neo/framework/Common.cpp StartupVariable and
+		// Session.cpp Session_Map_f, a9c49da5, GPL-3.0-or-later, read for
+		// behaviour). Quake 4, Prey and The Dark Mod keep the same switches.
+		launchProfile(
+			QStringLiteral("doom3-source-port"),
+			QCoreApplication::translate("SlopStudioBuildPipeline", "Doom 3 engine"),
+			QStringLiteral("idTech4"),
+			QCoreApplication::translate("SlopStudioBuildPipeline", "Doom 3, Quake 4, Prey and The Dark Mod, and Doom 3 source ports such as dhewm3 and RBDOOM-3-BFG. {mod} is an fs_game folder such as d3xp; leave it empty for the base game. {map} is the map's name under maps/, without .map."),
+			{
+				QStringLiteral("+set fs_basepath {basedir}"),
+				QStringLiteral("+set fs_game {mod}"),
+				QStringLiteral("+map {map}"),
+			},
+			true),
 		launchProfile(
 			QStringLiteral("custom"),
 			QCoreApplication::translate("SlopStudioBuildPipeline", "Custom launch"),
@@ -1502,6 +1669,8 @@ QString defaultGameLaunchProfileId(GameEngineFamily family)
 		return QStringLiteral("quake-source-port");
 	case GameEngineFamily::IdTech3:
 		return QStringLiteral("quake3-source-port");
+	case GameEngineFamily::IdTech4:
+		return QStringLiteral("doom3-source-port");
 	case GameEngineFamily::Unknown:
 		break;
 	}
@@ -1595,7 +1764,7 @@ QString userGameLaunchProfileProblem(const GameLaunchProfile& profile)
 	}
 	if (!profile.engineFamily.isEmpty() && profile.engineFamily != QStringLiteral("unknown")
 		&& gameEngineFamilyFromId(profile.engineFamily) == GameEngineFamily::Unknown) {
-		return QCoreApplication::translate("SlopStudioBuildPipeline", "Engine \"%1\" is not idTech1, idTech2 or idTech3.").arg(profile.engineFamily);
+		return QCoreApplication::translate("SlopStudioBuildPipeline", "Engine \"%1\" is not idTech1, idTech2, idTech3 or idTech4.").arg(profile.engineFamily);
 	}
 	return {};
 }
@@ -1984,7 +2153,8 @@ GameMapDeployPlan planGameMapDeploy(const GameInstallationProfile& installation,
 {
 	GameMapDeployPlan plan;
 	// Doom-family ports read the built PWAD in place with -file.
-	plan.required = installation.engineFamily == GameEngineFamily::IdTech2 || installation.engineFamily == GameEngineFamily::IdTech3;
+	plan.required = installation.engineFamily == GameEngineFamily::IdTech2 || installation.engineFamily == GameEngineFamily::IdTech3
+		|| installation.engineFamily == GameEngineFamily::IdTech4;
 	if (!plan.required) {
 		return plan;
 	}
@@ -2019,18 +2189,48 @@ GameMapDeployPlan planGameMapDeploy(const GameInstallationProfile& installation,
 		return plan;
 	}
 
-	plan.targetDirectory = QDir::cleanPath(QDir(root).filePath(plan.gameDirectory + QStringLiteral("/maps")));
+	// Compiled QuakeC (progs.dat, qwprogs.dat, csprogs.dat) is loaded from the game folder itself.
+	const QFileInfo mapInfo(builtMap);
+	const bool progs = mapInfo.suffix().compare(QStringLiteral("dat"), Qt::CaseInsensitive) == 0;
+	plan.targetDirectory = QDir::cleanPath(QDir(root).filePath(progs ? plan.gameDirectory : plan.gameDirectory + QStringLiteral("/maps")));
+	if (progs) {
+		const QString destination = QDir::cleanPath(QDir(plan.targetDirectory).filePath(mapInfo.fileName()));
+#if defined(Q_OS_WIN)
+		const bool inPlace = destination.compare(builtMap, Qt::CaseInsensitive) == 0;
+#else
+		const bool inPlace = destination == builtMap;
+#endif
+		if (inPlace) {
+			// The compiler wrote it where the engine loads it: nothing to copy, nothing to allow.
+			plan.required = false;
+			plan.errors.clear();
+			return plan;
+		}
+	}
 	if (!QFileInfo(QDir(root).filePath(plan.gameDirectory)).isDir()) {
 		plan.warnings << QCoreApplication::translate("SlopStudioBuildPipeline", "The game folder %1 does not exist yet and will be created.").arg(plan.gameDirectory);
 	}
 	// SlopMap2 writes coloured light to .lit and deluxemaps to .lux beside
 	// the BSP; engines look for them beside the copied map.
-	const QFileInfo mapInfo(builtMap);
 	QStringList sources {builtMap};
-	for (const QString& companion : {QStringLiteral("lit"), QStringLiteral("lux")}) {
-		const QString path = QDir(mapInfo.absolutePath()).filePath(QStringLiteral("%1.%2").arg(mapInfo.completeBaseName(), companion));
-		if (QFileInfo(path).isFile()) {
-			sources << QDir::cleanPath(path);
+	if (installation.engineFamily == GameEngineFamily::IdTech4) {
+		// idTech4 loads maps/<name>.map with dmap's .proc, .cm and .aas* files
+		// and the map's .script beside it, whichever of them was built.
+		for (const QFileInfo& sibling : QDir(mapInfo.absolutePath()).entryInfoList(QDir::Files, QDir::Name)) {
+			const QString suffix = sibling.suffix().toLower();
+			const bool companion = suffix == QStringLiteral("map") || suffix == QStringLiteral("script") || suffix == QStringLiteral("proc")
+				|| suffix == QStringLiteral("cm") || suffix.startsWith(QStringLiteral("aas"));
+			const QString path = QDir::cleanPath(sibling.absoluteFilePath());
+			if (companion && sibling.completeBaseName().compare(mapInfo.completeBaseName(), Qt::CaseInsensitive) == 0 && path != builtMap) {
+				sources << path;
+			}
+		}
+	} else {
+		for (const QString& companion : progs ? QStringList() : QStringList {QStringLiteral("lit"), QStringLiteral("lux")}) {
+			const QString path = QDir(mapInfo.absolutePath()).filePath(QStringLiteral("%1.%2").arg(mapInfo.completeBaseName(), companion));
+			if (QFileInfo(path).isFile()) {
+				sources << QDir::cleanPath(path);
+			}
 		}
 	}
 	for (const QString& source : sources) {

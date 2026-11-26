@@ -1,5 +1,9 @@
 #include "core/entity_definitions.h"
 
+#include "core/game_installation.h"
+#include "core/level_idtech4.h"
+#include "core/package_archive.h"
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QDirIterator>
@@ -13,6 +17,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
+#include <memory>
 
 namespace slopstudio {
 
@@ -39,6 +45,11 @@ constexpr int kMaxHelperTokens = 4096;
 constexpr int kMaxValidationIssues = 4000;
 constexpr int kMaxDirectoryEntries = 20000;
 constexpr int kSpawnflagBitCount = 32;
+// A Doom 3-family game reads a few hundred def/*.def files from dozens of
+// packages; the limits leave room for large mods.
+constexpr int kMaxIdTech4DefFiles = 4096;
+constexpr int kMaxIdTech4Packages = 512;
+constexpr qsizetype kMaxDeclTokens = 4000000;
 
 // Bits 8..11 of `spawnflags` are reserved by the Quake and Quake II game code
 // itself (NOT_EASY 0x100, NOT_MEDIUM 0x200, NOT_HARD 0x400, NOT_DEATHMATCH
@@ -630,6 +641,7 @@ void parseRadiantBlock(const QString& header, const QString& body, const QString
 	std::sort(definition.spawnflags.begin(), definition.spawnflags.end(), [](const EntitySpawnflagDefinition& a, const EntitySpawnflagDefinition& b) {
 		return a.bit < b.bit;
 	});
+	definition.sourceFormat = EntityDefinitionFormat::RadiantDef;
 	insertParsedClass(catalogue, index, definition, false);
 }
 
@@ -1167,11 +1179,21 @@ EntityClassKind fgdClassKind(const QString& token)
 	return EntityClassKind::Unknown;
 }
 
+// Doom 3 entityDefs gathered across every file of a load: a declaration can
+// inherit from one in any other file, so classes are only built once all of
+// them are read. The first declaration of a name wins, as Doom 3's
+// declaration manager keeps it.
+struct Doom3DeclTable {
+	QVector<IdTech4EntityDecl> decls;
+	QHash<QString, int> index;
+};
+
 struct DefinitionLoadContext {
 	QSet<QString> visitedFiles;
 	int depth = 0;
 	int fileBudget = kMaxDefinitionFiles;
 	bool budgetWarned = false;
+	Doom3DeclTable doom3;
 };
 
 void parseFileInto(EntityDefinitionCatalogue& catalogue, QHash<QString, int>& index, const QString& path, const QByteArray& bytes, EntityDefinitionFormat format, DefinitionLoadContext& context);
@@ -1310,6 +1332,7 @@ void parseFgdDefinitions(const QString& text, const QString& path, EntityDefinit
 		std::sort(definition.spawnflags.begin(), definition.spawnflags.end(), [](const EntitySpawnflagDefinition& a, const EntitySpawnflagDefinition& b) {
 			return a.bit < b.bit;
 		});
+		definition.sourceFormat = EntityDefinitionFormat::ValveFgd;
 		insertParsedClass(catalogue, index, definition, false);
 		++classCount;
 		if (classCount >= kMaxClasses) {
@@ -1458,6 +1481,7 @@ void parseEntDefinitions(const QString& text, const QString& path, EntityDefinit
 		// An inline `*N` model reference is what a brush entity looks like in a
 		// compiled entity lump.
 		definition.kind = modelValue.startsWith(u'*') ? EntityClassKind::Brush : EntityClassKind::Point;
+		definition.sourceFormat = EntityDefinitionFormat::Quake3Ent;
 		insertParsedClass(catalogue, index, definition, true);
 		++recovered;
 		if (blocks >= kMaxEntBlocks) {
@@ -1473,6 +1497,378 @@ void parseEntDefinitions(const QString& text, const QString& path, EntityDefinit
 	} else {
 		catalogue.warnings << QCoreApplication::translate("SlopStudioEntityDefinitions", "%1: .ent files list placed entities, so key types, defaults, descriptions and spawnflag names are unavailable.").arg(path);
 	}
+}
+
+// ---------------------------------------------------------------------------
+// Doom 3 entityDef declarations
+//
+// The text, the declarations and `inherit` follow core/idtech4_decl. A class
+// is then made from each resolved declaration the way DoomEdit makes one in
+// EClass_InitFromDict (neo/tools/radiant/ECLASS.CPP in id Software's GPL
+// DOOM-3 source at a9c49da5, GPL-3.0 or later with id's additional terms;
+// read for behaviour, original implementation):
+// - a declaration with no editor_ key is not offered in the editor (Base);
+// - editor_color is the class colour, 0..1, blue when missing;
+// - editor_mins of "?" makes a sizeable brush class, anything else a point
+//   class with editor_mins/editor_maxs as its box;
+// - editor_usage, editor_usage1 ... make the description, in key order;
+// - editor_var, editor_int, editor_float, editor_bool, editor_color,
+//   editor_mat, editor_model, editor_gui and editor_snd followed by a key
+//   document that key, typed by the prefix;
+// - editor_light, editor_rotatable, editor_showangle, editor_mover,
+//   editor_env, editor_combatnode and editor_ragdoll, and the classes light,
+//   path, target_null, worldspawn, speaker, func_emitter, func_splat and
+//   func_liquid set the editor flags.
+// Two keys DoomEdit does not read also hide a class: editor_ignore, which
+// some def files set on internal declarations, and `editor_visibility`
+// "hidden" on the declaration itself (not inherited), as DarkRadiant 3.9.0
+// reads it (radiantcore/eclass/EntityClass.cpp,
+// https://github.com/codereader/DarkRadiant, GPL-2.0 or later; behaviour
+// only).
+// Every other key of the declaration becomes a key of the class with the
+// declaration's value as its default.
+// ---------------------------------------------------------------------------
+
+// idDict::GetBool: the value read as a whole number (atoi), true when not 0.
+bool idTech4Bool(const QString& value)
+{
+	const QString trimmed = value.trimmed();
+	qsizetype at = 0;
+	if (at < trimmed.size() && (trimmed.at(at) == u'+' || trimmed.at(at) == u'-')) {
+		++at;
+	}
+	bool nonZero = false;
+	for (; at < trimmed.size() && trimmed.at(at).isDigit(); ++at) {
+		nonZero = nonZero || trimmed.at(at) != u'0';
+	}
+	return nonZero;
+}
+
+struct Doom3VarPrefix {
+	const char* prefix;
+	EntityKeyType type;
+	const char* typeId;
+};
+
+// DoomEdit's EvarPrefixes, in its order.
+constexpr Doom3VarPrefix kDoom3VarPrefixes[] = {
+	{"editor_var ", EntityKeyType::String, "var"},
+	{"editor_int ", EntityKeyType::Integer, "int"},
+	{"editor_float ", EntityKeyType::Real, "float"},
+	{"editor_bool ", EntityKeyType::Boolean, "bool"},
+	{"editor_color ", EntityKeyType::Color, "color"},
+	{"editor_mat ", EntityKeyType::Texture, "mat"},
+	{"editor_model ", EntityKeyType::Model, "model"},
+	{"editor_gui ", EntityKeyType::String, "gui"},
+	{"editor_snd ", EntityKeyType::Sound, "snd"},
+};
+
+// The type of a Doom 3 spawn key no editor_ key documents, from the naming
+// the game code follows: `name` is the entity's identity, target and bind
+// keys name other entities (level_idtech4.h), snd_ keys are sound shaders,
+// mtr_ keys materials, def_ keys other entityDefs, and so on.
+EntityKeyType inferIdTech4KeyType(const QString& key, QString* typeId)
+{
+	const QString lower = key.toLower();
+	const auto typed = [typeId](EntityKeyType type, const QString& id) {
+		if (typeId) {
+			*typeId = id.isEmpty() ? entityKeyTypeId(type) : id;
+		}
+		return type;
+	};
+	if (lower == QLatin1String(kLevelMapIdTech4NameKey)) {
+		return typed(EntityKeyType::TargetSource, QStringLiteral("name"));
+	}
+	if (const QString link = levelMapIdTech4LinkKind(key); !link.isEmpty()) {
+		return typed(EntityKeyType::TargetDestination, link);
+	}
+	if (lower == QStringLiteral("origin")) {
+		return typed(EntityKeyType::Vector, QString());
+	}
+	if (lower == QStringLiteral("angle")) {
+		return typed(EntityKeyType::Angle, QString());
+	}
+	if (lower == QStringLiteral("rotation")) {
+		return typed(EntityKeyType::String, QStringLiteral("matrix"));
+	}
+	if (lower == QStringLiteral("_color") || lower == QStringLiteral("color")) {
+		return typed(EntityKeyType::Color, QString());
+	}
+	if (lower == QStringLiteral("model") || lower.startsWith(QStringLiteral("model_"))) {
+		return typed(EntityKeyType::Model, QString());
+	}
+	if (lower.startsWith(QStringLiteral("snd_")) || lower == QStringLiteral("s_shader")) {
+		return typed(EntityKeyType::Sound, QString());
+	}
+	if (lower.startsWith(QStringLiteral("mtr_")) || lower == QStringLiteral("texture") || lower == QStringLiteral("shader")) {
+		return typed(EntityKeyType::Texture, QStringLiteral("material"));
+	}
+	if (lower == QStringLiteral("skin") || lower.startsWith(QStringLiteral("skin_"))) {
+		return typed(EntityKeyType::String, QStringLiteral("skin"));
+	}
+	if (lower.startsWith(QStringLiteral("def_"))) {
+		return typed(EntityKeyType::String, QStringLiteral("entitydef"));
+	}
+	if (lower == QStringLiteral("gui") || lower == QStringLiteral("gui2") || lower == QStringLiteral("gui3")) {
+		return typed(EntityKeyType::String, QStringLiteral("gui"));
+	}
+	return typed(EntityKeyType::String, QString());
+}
+
+// Keys the class records in its own fields rather than as keys to edit.
+bool isDoom3ClassFieldKey(const QString& key)
+{
+	return key.compare(QStringLiteral("classname"), Qt::CaseInsensitive) == 0 || key.compare(QStringLiteral("spawnclass"), Qt::CaseInsensitive) == 0
+		|| key.compare(QStringLiteral("scriptobject"), Qt::CaseInsensitive) == 0 || key.compare(QStringLiteral("spawnfunc"), Qt::CaseInsensitive) == 0
+		|| key.startsWith(QStringLiteral("editor_"), Qt::CaseInsensitive) || idTech4IsInheritKey(key);
+}
+
+QVector<double> threeNumbers(const QString& text)
+{
+	// idDict::GetVector's sscanf leaves the components it cannot read at 0.
+	QVector<double> numbers = numbersIn(text);
+	numbers.resize(3, 0.0);
+	return numbers;
+}
+
+EntityClassDefinition classFromIdTech4Decl(const IdTech4ResolvedEntityDecl& resolved)
+{
+	EntityClassDefinition definition;
+	const QString& name = resolved.decl.name;
+	definition.className = name;
+	definition.sourcePath = resolved.decl.sourcePath;
+	definition.sourceLine = resolved.decl.line;
+	definition.sourceFormat = EntityDefinitionFormat::Doom3EntityDef;
+	definition.baseClasses = resolved.parents;
+	definition.spawnClass = resolved.value(QStringLiteral("spawnclass"));
+	definition.scriptObject = resolved.value(QStringLiteral("scriptobject"));
+	definition.spawnFunction = resolved.value(QStringLiteral("spawnfunc"));
+	definition.defaultMaterial = resolved.value(QStringLiteral("editor_material"));
+	definition.modelHint = resolved.value(QStringLiteral("model"));
+
+	bool editorKeys = false;
+	for (const QPair<QString, QString>& pair : resolved.keys) {
+		if (pair.first.startsWith(QStringLiteral("editor_"), Qt::CaseInsensitive)) {
+			editorKeys = true;
+			break;
+		}
+	}
+	const QString mins = resolved.value(QStringLiteral("editor_mins")).trimmed();
+	const bool hidden = idTech4Bool(resolved.value(QStringLiteral("editor_ignore")))
+		|| resolved.decl.value(QStringLiteral("editor_visibility")).trimmed().compare(QStringLiteral("hidden"), Qt::CaseInsensitive) == 0;
+	if (!editorKeys || hidden) {
+		definition.kind = EntityClassKind::Base;
+	} else if (mins == QStringLiteral("?")) {
+		definition.kind = EntityClassKind::Brush;
+	} else {
+		definition.kind = EntityClassKind::Point;
+	}
+	// A box only when the declaration gives one: DoomEdit's zero box for a
+	// class with neither key would hide the entity in the views.
+	if (mins != QStringLiteral("?") && (resolved.contains(QStringLiteral("editor_mins")) || resolved.contains(QStringLiteral("editor_maxs")))) {
+		QVector<double> bounds = threeNumbers(resolved.value(QStringLiteral("editor_mins")));
+		bounds += threeNumbers(resolved.value(QStringLiteral("editor_maxs")));
+		setBounds(definition, bounds);
+	}
+	if (resolved.contains(QStringLiteral("editor_color"))) {
+		setColor(definition, threeNumbers(resolved.value(QStringLiteral("editor_color"))), true);
+	} else if (definition.kind != EntityClassKind::Base) {
+		setColor(definition, {0.0, 0.0, 1.0}, true);
+	}
+
+	QString usage;
+	for (const QPair<QString, QString>& pair : resolved.keys) {
+		if (!pair.first.startsWith(QStringLiteral("editor_usage"), Qt::CaseInsensitive)) {
+			continue;
+		}
+		usage += pair.second;
+		if (pair.second.isEmpty() || !usage.endsWith(u'\n')) {
+			usage += u'\n';
+		}
+	}
+	definition.description = usage.trimmed();
+
+	using Flag = EntityClassEditorFlag;
+	const auto setFlag = [&definition](Flag flag) {
+		definition.editorFlags |= static_cast<quint32>(flag);
+	};
+	const auto flagKey = [&resolved](const char* key) {
+		return idTech4Bool(resolved.value(QString::fromLatin1(key)));
+	};
+	if (flagKey("editor_rotatable")) {
+		setFlag(Flag::Rotatable);
+	}
+	if (flagKey("editor_showangle")) {
+		setFlag(Flag::ShowAngle);
+	}
+	if (flagKey("editor_mover")) {
+		setFlag(Flag::Mover);
+	}
+	if (flagKey("editor_env") || name.startsWith(QStringLiteral("env_"), Qt::CaseInsensitive)) {
+		setFlag(Flag::Environment);
+		setFlag(Flag::Rotatable);
+		if (flagKey("editor_ragdoll")) {
+			setFlag(Flag::Ragdoll);
+		}
+	}
+	if (flagKey("editor_combatnode")) {
+		setFlag(Flag::CombatNode);
+	}
+	if (flagKey("editor_light")) {
+		setFlag(Flag::Light);
+	}
+	const auto named = [&name](const char* className) {
+		return name.compare(QLatin1String(className), Qt::CaseInsensitive) == 0;
+	};
+	if (named("light")) {
+		setFlag(Flag::Light);
+	} else if (named("path")) {
+		setFlag(Flag::Path);
+	} else if (named("target_null")) {
+		setFlag(Flag::CameraView);
+	} else if (named("worldspawn")) {
+		setFlag(Flag::Worldspawn);
+	} else if (named("speaker")) {
+		setFlag(Flag::Speaker);
+	} else if (named("func_emitter") || named("func_splat")) {
+		setFlag(Flag::Particle);
+	} else if (named("func_liquid")) {
+		setFlag(Flag::Liquid);
+	}
+
+	// The keys the editor_ prefixes document first, in DoomEdit's order, then
+	// the declaration's other keys in its own order.
+	QSet<QString> declared;
+	for (const Doom3VarPrefix& prefix : kDoom3VarPrefixes) {
+		const QString marker = QString::fromLatin1(prefix.prefix);
+		for (const QPair<QString, QString>& pair : resolved.keys) {
+			if (!pair.first.startsWith(marker, Qt::CaseInsensitive)) {
+				continue;
+			}
+			const QString key = pair.first.mid(marker.size()).trimmed();
+			if (key.isEmpty() || declared.contains(key.toLower()) || definition.keys.size() >= kMaxKeysPerClass) {
+				continue;
+			}
+			declared.insert(key.toLower());
+			EntityKeyDefinition entry;
+			entry.key = key;
+			entry.type = prefix.type;
+			entry.typeId = QString::fromLatin1(prefix.typeId);
+			entry.displayName = key;
+			entry.description = pair.second.trimmed();
+			applyRequiredMarker(entry);
+			// An entity's name and the keys that name other entities keep their
+			// link meaning whatever prefix documents them.
+			const EntityKeyType inferred = inferIdTech4KeyType(key, nullptr);
+			if (inferred == EntityKeyType::TargetSource || inferred == EntityKeyType::TargetDestination) {
+				entry.type = inferred;
+			}
+			entry.defaultValue = resolved.value(key);
+			definition.keys.append(entry);
+		}
+	}
+	for (const QPair<QString, QString>& pair : resolved.keys) {
+		if (isDoom3ClassFieldKey(pair.first) || declared.contains(pair.first.toLower()) || definition.keys.size() >= kMaxKeysPerClass) {
+			continue;
+		}
+		declared.insert(pair.first.toLower());
+		EntityKeyDefinition entry;
+		entry.key = pair.first;
+		entry.type = inferIdTech4KeyType(pair.first, &entry.typeId);
+		entry.displayName = pair.first;
+		entry.defaultValue = pair.second;
+		definition.keys.append(entry);
+	}
+	return definition;
+}
+
+QString declProblemText(const IdTech4DeclProblem& problem, const QString& path)
+{
+	switch (problem.kind) {
+	case IdTech4DeclProblemKind::UnterminatedString:
+		return QCoreApplication::translate("SlopStudioEntityDefinitions", "%1:%2: a quoted string is never closed.").arg(path).arg(problem.line);
+	case IdTech4DeclProblemKind::NewlineInString:
+		return QCoreApplication::translate("SlopStudioEntityDefinitions", "%1:%2: a quoted string runs over a line break, which Doom 3 refuses.").arg(path).arg(problem.line);
+	case IdTech4DeclProblemKind::UnterminatedComment:
+		return QCoreApplication::translate("SlopStudioEntityDefinitions", "%1: a /* comment is never closed.").arg(path);
+	case IdTech4DeclProblemKind::BrokenConcatenation:
+		return QCoreApplication::translate("SlopStudioEntityDefinitions", "%1:%2: a backslash between strings is not followed by another string.").arg(path).arg(problem.line);
+	case IdTech4DeclProblemKind::TokenLimit:
+		return QCoreApplication::translate("SlopStudioEntityDefinitions", "%1: stopped after %2 tokens.").arg(path).arg(kMaxDeclTokens);
+	}
+	return QString();
+}
+
+// Adds one file's entityDefs to the load's table, with Doom 3's warnings.
+void addDoom3Decls(EntityDefinitionCatalogue& catalogue, Doom3DeclTable& table, const QString& path, const QString& text)
+{
+	const IdTech4ParsedDeclFile file = parseIdTech4DeclFile(text, kMaxDeclTokens);
+	for (const IdTech4DeclProblem& problem : file.problems) {
+		catalogue.warnings << declProblemText(problem, path);
+	}
+	if (file.strayTokenLine > 0) {
+		catalogue.warnings << QCoreApplication::translate("SlopStudioEntityDefinitions", "%1:%2: text outside any declaration was skipped.").arg(path).arg(file.strayTokenLine);
+	}
+	for (const int line : file.unnamedBlockLines) {
+		catalogue.warnings << QCoreApplication::translate("SlopStudioEntityDefinitions", "%1:%2: a block with no declaration name was skipped.").arg(path).arg(line);
+	}
+	for (const IdTech4ParsedDecl& decl : file.decls) {
+		if (!decl.closed) {
+			catalogue.warnings << QCoreApplication::translate("SlopStudioEntityDefinitions", "%1:%2: declaration \"%3\" is not closed.").arg(path).arg(decl.line).arg(decl.name);
+		}
+	}
+	if (file.decls.isEmpty()) {
+		catalogue.warnings << QCoreApplication::translate("SlopStudioEntityDefinitions", "%1: no declarations were found.").arg(path);
+	}
+	for (IdTech4EntityDecl& decl : idTech4EntityDecls(file, path)) {
+		if (decl.defaulted) {
+			catalogue.warnings << QCoreApplication::translate("SlopStudioEntityDefinitions", "%1:%2: entityDef \"%3\" expects a quoted key but found \"%4\"; Doom 3 rejects the declaration and keeps an empty default in its place.")
+									  .arg(path)
+									  .arg(decl.problemLine)
+									  .arg(decl.name, decl.problemToken);
+		}
+		for (const QString& key : std::as_const(decl.repeatedKeys)) {
+			catalogue.warnings << QCoreApplication::translate("SlopStudioEntityDefinitions", "%1:%2: entityDef \"%3\" sets \"%4\" more than once; the last value is used.")
+									  .arg(path)
+									  .arg(decl.line)
+									  .arg(decl.name, key);
+		}
+		for (const QString& key : std::as_const(decl.keysWithoutValue)) {
+			catalogue.warnings << QCoreApplication::translate("SlopStudioEntityDefinitions", "%1:%2: key \"%3\" in entityDef \"%4\" has no value.")
+									  .arg(path)
+									  .arg(decl.line)
+									  .arg(key, decl.name);
+		}
+		const QString lower = decl.name.toLower();
+		if (const auto existing = table.index.constFind(lower); existing != table.index.cend()) {
+			const IdTech4EntityDecl& first = table.decls.at(existing.value());
+			catalogue.warnings << QCoreApplication::translate("SlopStudioEntityDefinitions", "%1:%2: entityDef \"%3\" was already defined at %4:%5; Doom 3 keeps the first declaration and ignores this one.")
+									  .arg(path)
+									  .arg(decl.line)
+									  .arg(decl.name, first.sourcePath)
+									  .arg(first.line);
+			continue;
+		}
+		if (table.decls.size() >= kMaxClasses) {
+			catalogue.warnings << QCoreApplication::translate("SlopStudioEntityDefinitions", "Stopped after %1 entity classes.").arg(kMaxClasses);
+			break;
+		}
+		table.index.insert(lower, static_cast<int>(table.decls.size()));
+		table.decls.append(std::move(decl));
+	}
+}
+
+// Builds the classes of every gathered entityDef, once all files are read.
+void flushDoom3Decls(EntityDefinitionCatalogue& catalogue, QHash<QString, int>& index, Doom3DeclTable& table)
+{
+	if (table.decls.isEmpty()) {
+		return;
+	}
+	const QVector<IdTech4ResolvedEntityDecl> resolved = resolveIdTech4EntityDecls(table.decls);
+	for (const IdTech4ResolvedEntityDecl& decl : resolved) {
+		insertParsedClass(catalogue, index, classFromIdTech4Decl(decl), false);
+	}
+	table = {};
 }
 
 // ---------------------------------------------------------------------------
@@ -1506,6 +1902,10 @@ void parseFileInto(EntityDefinitionCatalogue& catalogue, QHash<QString, int>& in
 		break;
 	case EntityDefinitionFormat::Quake3Ent:
 		parseEntDefinitions(text, path, catalogue, index);
+		break;
+	case EntityDefinitionFormat::Doom3EntityDef:
+		// Classes are built by flushDoom3Decls once every file is read.
+		addDoom3Decls(catalogue, context.doom3, path, text);
 		break;
 	case EntityDefinitionFormat::Unknown:
 		break;
@@ -1890,6 +2290,24 @@ bool EntityClassDefinition::keyForName(const QString& key, EntityKeyDefinition* 
 	return false;
 }
 
+bool EntityClassDefinition::hasEditorFlag(EntityClassEditorFlag flag) const
+{
+	return (editorFlags & static_cast<quint32>(flag)) != 0;
+}
+
+bool EntityClassDefinition::isSpawnable() const
+{
+	if (sourceFormat != EntityDefinitionFormat::Doom3EntityDef) {
+		return true;
+	}
+	return !spawnClass.isEmpty() || !spawnFunction.isEmpty();
+}
+
+bool IdTech4EntityDefinitionSources::isEmpty() const
+{
+	return packagePaths.isEmpty() && folderPaths.isEmpty();
+}
+
 bool EntityDefinitionCatalogue::isEmpty() const
 {
 	return classes.isEmpty();
@@ -1936,6 +2354,8 @@ QString entityDefinitionFormatId(EntityDefinitionFormat format)
 		return QStringLiteral("valve-fgd");
 	case EntityDefinitionFormat::Quake3Ent:
 		return QStringLiteral("quake3-ent");
+	case EntityDefinitionFormat::Doom3EntityDef:
+		return QStringLiteral("doom3-entitydef");
 	case EntityDefinitionFormat::Unknown:
 		break;
 	}
@@ -1951,10 +2371,38 @@ QString entityDefinitionFormatDisplayName(EntityDefinitionFormat format)
 		return QCoreApplication::translate("SlopStudioEntityDefinitions", "Forge game data (.fgd)");
 	case EntityDefinitionFormat::Quake3Ent:
 		return QCoreApplication::translate("SlopStudioEntityDefinitions", "Quake III entity list (.ent)");
+	case EntityDefinitionFormat::Doom3EntityDef:
+		return QCoreApplication::translate("SlopStudioEntityDefinitions", "Doom 3 entityDef (.def)");
 	case EntityDefinitionFormat::Unknown:
 		break;
 	}
 	return QCoreApplication::translate("SlopStudioEntityDefinitions", "Unknown");
+}
+
+QStringList entityClassEditorFlagIds(quint32 flags)
+{
+	static const QPair<EntityClassEditorFlag, const char*> names[] = {
+		{EntityClassEditorFlag::Light, "light"},
+		{EntityClassEditorFlag::Rotatable, "rotatable"},
+		{EntityClassEditorFlag::ShowAngle, "show-angle"},
+		{EntityClassEditorFlag::Mover, "mover"},
+		{EntityClassEditorFlag::Environment, "environment"},
+		{EntityClassEditorFlag::CombatNode, "combat-node"},
+		{EntityClassEditorFlag::Path, "path"},
+		{EntityClassEditorFlag::CameraView, "camera-view"},
+		{EntityClassEditorFlag::Worldspawn, "worldspawn"},
+		{EntityClassEditorFlag::Speaker, "speaker"},
+		{EntityClassEditorFlag::Particle, "particle"},
+		{EntityClassEditorFlag::Liquid, "liquid"},
+		{EntityClassEditorFlag::Ragdoll, "ragdoll"},
+	};
+	QStringList ids;
+	for (const auto& [flag, id] : names) {
+		if ((flags & static_cast<quint32>(flag)) != 0) {
+			ids << QString::fromLatin1(id);
+		}
+	}
+	return ids;
 }
 
 QString entityClassKindId(EntityClassKind kind)
@@ -2074,11 +2522,26 @@ EntityDefinitionFormat detectEntityDefinitionFormat(const QString& path, const Q
 	if (fgdAt >= 0 && (radiantAt < 0 || fgdAt < radiantAt)) {
 		return EntityDefinitionFormat::ValveFgd;
 	}
+	const QString suffix = QFileInfo(path).suffix().toLower();
+
+	// Doom 3 declarations: a declaration keyword outside comments, or in a
+	// .def file with no QUAKED block, an untyped `name { "key" ...` body,
+	// which def/*.def reads as an entityDef. A QUAKED block that comes first
+	// still makes a Radiant file.
+	if (fgdAt < 0 && suffix != QStringLiteral("qc") && suffix != QStringLiteral("fgd") && suffix != QStringLiteral("ent")
+		&& (suffix == QStringLiteral("def") || bytes.contains("entityDef") || bytes.contains("entitydef"))) {
+		int declLine = 0;
+		if (idTech4DeclTextLooksLikeDecls(decodeDefinitionText(bytes), &declLine, radiantAt < 0)) {
+			const int radiantLine = radiantAt < 0 ? -1 : static_cast<int>(bytes.left(radiantAt).count('\n')) + 1;
+			if (radiantLine < 0 || declLine < radiantLine) {
+				return EntityDefinitionFormat::Doom3EntityDef;
+			}
+		}
+	}
 	if (radiantAt >= 0) {
 		return EntityDefinitionFormat::RadiantDef;
 	}
 
-	const QString suffix = QFileInfo(path).suffix().toLower();
 	if (suffix == QStringLiteral("fgd")) {
 		return EntityDefinitionFormat::ValveFgd;
 	}
@@ -2126,15 +2589,249 @@ EntityDefinitionCatalogue parseEntityDefinitions(const QString& path, const QByt
 	// Base classes are folded by loadEntityDefinitions, which can see every
 	// file: a single file may legitimately inherit from a sibling that has not
 	// been read yet, so parsing one file never reports a missing base class.
+	// Doom 3 entityDefs resolve the parents this file defines.
+	flushDoom3Decls(catalogue, index, context.doom3);
 	finalizeCatalogue(catalogue);
 	return catalogue;
 }
+
+namespace {
+
+// ---------------------------------------------------------------------------
+// def/*.def files of packages and folders
+//
+// Doom 3's file system (neo/framework/FileSystem.cpp, AddGameDirectory and
+// ListFiles in id's GPL DOOM-3 source) mounts a game folder's .pk4 packages in
+// name order, each later one shadowing the earlier ones, with the loose folder
+// above them all; the declaration manager (DeclManager.cpp) lists `def` for
+// `.def` without descending into subfolders and reads the surviving files in
+// name order.
+// ---------------------------------------------------------------------------
+
+bool isDefinitionPackagePath(const QFileInfo& info)
+{
+	const QString suffix = info.suffix().toLower();
+	return suffix == QStringLiteral("pk4") || suffix == QStringLiteral("pk3") || suffix == QStringLiteral("zip");
+}
+
+QString normalizedDefEntryPath(const QString& virtualPath)
+{
+	QString normalized = virtualPath;
+	normalized.replace(u'\\', u'/');
+	while (normalized.startsWith(u'/')) {
+		normalized.remove(0, 1);
+	}
+	return normalized;
+}
+
+// `def/<name>.def`, directly inside def/.
+bool isIdTech4DefEntryPath(const QString& normalized)
+{
+	return normalized.size() > 8 && normalized.startsWith(QStringLiteral("def/"), Qt::CaseInsensitive)
+		&& normalized.endsWith(QStringLiteral(".def"), Qt::CaseInsensitive) && normalized.indexOf(u'/', 4) < 0;
+}
+
+struct IdTech4DefFile {
+	QString relative;
+	QString displayPath;
+	QString filePath;
+	int package = -1;
+	qsizetype entry = -1;
+	quint64 sizeBytes = 0;
+};
+
+struct IdTech4DefCollection {
+	std::vector<std::unique_ptr<PackageArchive>> packages;
+	// By lower-case relative path; a later source replaces an earlier one.
+	QHash<QString, IdTech4DefFile> winners;
+};
+
+bool loadCancelled(const EntityDefinitionLoadControl& control)
+{
+	return control.isCancelled && control.isCancelled();
+}
+
+void reportLoadProgress(const EntityDefinitionLoadControl& control, int completed, int total, const QString& item)
+{
+	if (control.progress) {
+		control.progress(completed, total, item);
+	}
+}
+
+void collectPackageDefFiles(IdTech4DefCollection& collection, const QStringList& packagePaths, EntityDefinitionCatalogue& catalogue,
+	const EntityDefinitionLoadControl& control, int& step, int total)
+{
+	for (const QString& raw : packagePaths) {
+		if (loadCancelled(control)) {
+			return;
+		}
+		const QString trimmed = raw.trimmed();
+		if (trimmed.isEmpty()) {
+			continue;
+		}
+		if (collection.packages.size() >= static_cast<std::size_t>(kMaxIdTech4Packages)) {
+			catalogue.warnings << QCoreApplication::translate("SlopStudioEntityDefinitions", "Stopped after %1 packages.").arg(kMaxIdTech4Packages);
+			return;
+		}
+		const QString path = QFileInfo(trimmed).absoluteFilePath();
+		reportLoadProgress(control, step, total, path);
+		++step;
+		auto archive = std::make_unique<PackageArchive>();
+		PackageReadControl readControl;
+		readControl.isCancelled = control.isCancelled;
+		QString error;
+		if (!archive->load(path, &error, readControl)) {
+			if (loadCancelled(control)) {
+				return;
+			}
+			catalogue.warnings << QCoreApplication::translate("SlopStudioEntityDefinitions", "Unable to read package %1: %2").arg(QDir::toNativeSeparators(path), error);
+			continue;
+		}
+		const int packageIndex = static_cast<int>(collection.packages.size());
+		const QVector<PackageEntry> entries = archive->entries();
+		for (qsizetype at = 0; at < entries.size(); ++at) {
+			const PackageEntry& entry = entries.at(at);
+			if (entry.kind != PackageEntryKind::File) {
+				continue;
+			}
+			const QString relative = normalizedDefEntryPath(entry.virtualPath);
+			if (!isIdTech4DefEntryPath(relative)) {
+				continue;
+			}
+			IdTech4DefFile file;
+			file.relative = relative;
+			file.displayPath = path + u'!' + entry.virtualPath;
+			file.package = packageIndex;
+			file.entry = at;
+			file.sizeBytes = entry.sizeBytes;
+			collection.winners.insert(relative.toLower(), file);
+		}
+		collection.packages.push_back(std::move(archive));
+	}
+}
+
+void collectFolderDefFiles(IdTech4DefCollection& collection, const QStringList& folderPaths, EntityDefinitionCatalogue& catalogue,
+	const EntityDefinitionLoadControl& control, int& step, int total)
+{
+	for (const QString& raw : folderPaths) {
+		if (loadCancelled(control)) {
+			return;
+		}
+		const QString trimmed = raw.trimmed();
+		if (trimmed.isEmpty()) {
+			continue;
+		}
+		const QFileInfo info(trimmed);
+		reportLoadProgress(control, step, total, info.absoluteFilePath());
+		++step;
+		if (!info.exists() || !info.isDir()) {
+			catalogue.warnings << QCoreApplication::translate("SlopStudioEntityDefinitions", "Definition path not found: %1").arg(QDir::toNativeSeparators(trimmed));
+			continue;
+		}
+		const QDir folder(info.absoluteFilePath());
+		QString defPath;
+		for (const QFileInfo& child : folder.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+			if (child.fileName().compare(QStringLiteral("def"), Qt::CaseInsensitive) == 0) {
+				defPath = child.absoluteFilePath();
+				break;
+			}
+		}
+		if (defPath.isEmpty() && info.fileName().compare(QStringLiteral("def"), Qt::CaseInsensitive) == 0) {
+			defPath = info.absoluteFilePath();
+		}
+		if (defPath.isEmpty()) {
+			continue;
+		}
+		const QFileInfoList children = QDir(defPath).entryInfoList(QDir::Files | QDir::Readable, QDir::Name | QDir::IgnoreCase);
+		int seen = 0;
+		for (const QFileInfo& child : children) {
+			if (++seen > kMaxDirectoryEntries) {
+				catalogue.warnings << QCoreApplication::translate("SlopStudioEntityDefinitions", "Stopped after %1 files while scanning %2.")
+										  .arg(kMaxDirectoryEntries)
+										  .arg(QDir::toNativeSeparators(defPath));
+				break;
+			}
+			if (child.suffix().compare(QStringLiteral("def"), Qt::CaseInsensitive) != 0) {
+				continue;
+			}
+			IdTech4DefFile file;
+			file.relative = QStringLiteral("def/") + child.fileName();
+			file.displayPath = child.absoluteFilePath();
+			file.filePath = child.absoluteFilePath();
+			file.sizeBytes = static_cast<quint64>(std::max<qint64>(0, child.size()));
+			collection.winners.insert(file.relative.toLower(), file);
+		}
+	}
+}
+
+// Reads the surviving files in name order into the load's declarations.
+// Returns how many were read.
+int readIdTech4DefFiles(IdTech4DefCollection& collection, EntityDefinitionCatalogue& catalogue, DefinitionLoadContext& context,
+	const EntityDefinitionLoadControl& control, int& step, int total)
+{
+	QVector<IdTech4DefFile> files = collection.winners.values();
+	std::sort(files.begin(), files.end(), [](const IdTech4DefFile& left, const IdTech4DefFile& right) {
+		const int compared = QString::compare(left.relative, right.relative, Qt::CaseInsensitive);
+		return compared != 0 ? compared < 0 : left.relative < right.relative;
+	});
+	int read = 0;
+	for (const IdTech4DefFile& file : std::as_const(files)) {
+		if (loadCancelled(control)) {
+			return read;
+		}
+		if (read >= kMaxIdTech4DefFiles) {
+			catalogue.warnings << QCoreApplication::translate("SlopStudioEntityDefinitions", "Stopped after %1 definition files.").arg(kMaxIdTech4DefFiles);
+			break;
+		}
+		reportLoadProgress(control, step, total, file.displayPath);
+		++step;
+		if (file.sizeBytes > static_cast<quint64>(kMaxDefinitionFileBytes)) {
+			catalogue.warnings << QCoreApplication::translate("SlopStudioEntityDefinitions", "%1 is larger than the %2 byte limit and was skipped.")
+									  .arg(QDir::toNativeSeparators(file.displayPath))
+									  .arg(kMaxDefinitionFileBytes);
+			continue;
+		}
+		QByteArray bytes;
+		QString error;
+		bool ok = false;
+		if (file.package >= 0) {
+			ok = collection.packages.at(static_cast<std::size_t>(file.package))->readEntryAt(file.entry, &bytes, &error, kMaxDefinitionFileBytes);
+		} else {
+			QFile handle(file.filePath);
+			ok = handle.open(QIODevice::ReadOnly);
+			if (ok) {
+				bytes = handle.read(kMaxDefinitionFileBytes);
+			}
+		}
+		if (!ok) {
+			catalogue.warnings << QCoreApplication::translate("SlopStudioEntityDefinitions", "Unable to read %1.").arg(QDir::toNativeSeparators(file.displayPath));
+			continue;
+		}
+		++read;
+		--context.fileBudget;
+		catalogue.sourcePaths.append(file.displayPath);
+		catalogue.sourceFormats.append(EntityDefinitionFormat::Doom3EntityDef);
+		addDoom3Decls(catalogue, context.doom3, file.displayPath, decodeDefinitionText(bytes));
+	}
+	return read;
+}
+
+EntityDefinitionCatalogue cancelledCatalogue()
+{
+	EntityDefinitionCatalogue catalogue;
+	catalogue.cancelled = true;
+	catalogue.error = QCoreApplication::translate("SlopStudioEntityDefinitions", "Loading the entity definitions was cancelled.");
+	return catalogue;
+}
+
+} // namespace
 
 EntityDefinitionCatalogue loadEntityDefinitions(const QStringList& paths, bool recursive)
 {
 	EntityDefinitionCatalogue catalogue;
 	QHash<QString, int> index;
 	DefinitionLoadContext context;
+	QStringList packagePaths;
 
 	static const QStringList supportedSuffixes = {QStringLiteral("def"), QStringLiteral("fgd"), QStringLiteral("ent"), QStringLiteral("qc")};
 
@@ -2149,6 +2846,10 @@ EntityDefinitionCatalogue loadEntityDefinitions(const QStringList& paths, bool r
 		const QFileInfo info(trimmed);
 		if (!info.exists()) {
 			catalogue.warnings << QCoreApplication::translate("SlopStudioEntityDefinitions", "Definition path not found: %1").arg(QDir::toNativeSeparators(trimmed));
+			continue;
+		}
+		if (info.isFile() && isDefinitionPackagePath(info)) {
+			packagePaths.append(info.absoluteFilePath());
 			continue;
 		}
 		if (info.isFile()) {
@@ -2223,6 +2924,17 @@ EntityDefinitionCatalogue loadEntityDefinitions(const QStringList& paths, bool r
 		}
 	}
 
+	// Packages last, so a loose file's entityDef keeps the name it declares
+	// first (Doom 3's first declaration wins), as loose files shadow packages.
+	if (!packagePaths.isEmpty()) {
+		IdTech4DefCollection collection;
+		int step = 0;
+		const EntityDefinitionLoadControl control;
+		collectPackageDefFiles(collection, packagePaths, catalogue, control, step, static_cast<int>(packagePaths.size()));
+		loaded += readIdTech4DefFiles(collection, catalogue, context, control, step, step + static_cast<int>(collection.winners.size()));
+	}
+	flushDoom3Decls(catalogue, index, context.doom3);
+
 	if (loaded == 0 && catalogue.classes.isEmpty()) {
 		catalogue.error = QCoreApplication::translate("SlopStudioEntityDefinitions", "No entity definition files were found.");
 		return catalogue;
@@ -2236,6 +2948,174 @@ EntityDefinitionCatalogue loadEntityDefinitions(const QStringList& paths, bool r
 	resolveInheritance(catalogue, index);
 	finalizeCatalogue(catalogue);
 	return catalogue;
+}
+
+EntityDefinitionCatalogue loadIdTech4EntityDefinitions(const QStringList& packagePaths, const QStringList& folderPaths, const EntityDefinitionLoadControl& control)
+{
+	EntityDefinitionCatalogue catalogue;
+	if (packagePaths.isEmpty() && folderPaths.isEmpty()) {
+		catalogue.error = QCoreApplication::translate("SlopStudioEntityDefinitions", "No definition path was supplied.");
+		return catalogue;
+	}
+	QHash<QString, int> index;
+	DefinitionLoadContext context;
+	context.fileBudget = kMaxIdTech4DefFiles;
+	IdTech4DefCollection collection;
+	int step = 0;
+	int total = static_cast<int>(packagePaths.size() + folderPaths.size());
+	collectPackageDefFiles(collection, packagePaths, catalogue, control, step, total);
+	collectFolderDefFiles(collection, folderPaths, catalogue, control, step, total);
+	if (loadCancelled(control)) {
+		return cancelledCatalogue();
+	}
+	total = step + static_cast<int>(collection.winners.size());
+	const int read = readIdTech4DefFiles(collection, catalogue, context, control, step, total);
+	if (loadCancelled(control)) {
+		return cancelledCatalogue();
+	}
+	collection.packages.clear();
+	flushDoom3Decls(catalogue, index, context.doom3);
+	if (catalogue.classes.isEmpty()) {
+		catalogue.error = read == 0 ? QCoreApplication::translate("SlopStudioEntityDefinitions", "No def/*.def files were found in the packages or folders.")
+									: QCoreApplication::translate("SlopStudioEntityDefinitions", "The def/*.def files declare no entityDef.");
+	}
+	index.clear();
+	for (int classIndex = 0; classIndex < catalogue.classes.size(); ++classIndex) {
+		index.insert(catalogue.classes.at(classIndex).className.toLower(), classIndex);
+	}
+	resolveInheritance(catalogue, index);
+	finalizeCatalogue(catalogue);
+	reportLoadProgress(control, total, total, QString());
+	return catalogue;
+}
+
+IdTech4EntityDefinitionSources idTech4EntityDefinitionSources(const GameInstallationProfile* installation, const QString& projectRootPath)
+{
+	IdTech4EntityDefinitionSources sources;
+	QSet<QString> seen;
+	const auto keyFor = [](const QString& path) {
+		return QDir::cleanPath(path).toLower();
+	};
+	const auto addPackage = [&](const QString& path) {
+		const QFileInfo info(path);
+		if (info.isFile() && !seen.contains(keyFor(info.absoluteFilePath()))) {
+			seen.insert(keyFor(info.absoluteFilePath()));
+			sources.packagePaths << info.absoluteFilePath();
+		}
+	};
+	// Only a folder with a def/ folder (or the def folder itself) has
+	// anything to read, so an empty source list means nothing to load.
+	const auto holdsDefFolder = [](const QFileInfo& info) {
+		if (info.fileName().compare(QStringLiteral("def"), Qt::CaseInsensitive) == 0) {
+			return true;
+		}
+		const QStringList children = QDir(info.absoluteFilePath()).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+		return std::any_of(children.cbegin(), children.cend(), [](const QString& child) {
+			return child.compare(QStringLiteral("def"), Qt::CaseInsensitive) == 0;
+		});
+	};
+	const auto addFolder = [&](const QString& path) {
+		const QFileInfo info(path);
+		if (info.isDir() && holdsDefFolder(info) && !seen.contains(keyFor(info.absoluteFilePath()))) {
+			seen.insert(keyFor(info.absoluteFilePath()));
+			sources.folderPaths << info.absoluteFilePath();
+		}
+	};
+	// The .pk4 packages directly in a folder, in name order as Doom 3 mounts
+	// them.
+	const auto folderPackages = [](const QString& folder) {
+		QStringList found;
+		if (folder.isEmpty() || !QFileInfo(folder).isDir()) {
+			return found;
+		}
+		const QFileInfoList children = QDir(folder).entryInfoList(QDir::Files | QDir::Readable, QDir::Name | QDir::IgnoreCase);
+		for (const QFileInfo& child : children) {
+			if (child.suffix().compare(QStringLiteral("pk4"), Qt::CaseInsensitive) == 0) {
+				found << child.absoluteFilePath();
+			}
+		}
+		return found;
+	};
+
+	if (installation && installation->engineFamily == GameEngineFamily::IdTech4) {
+		const QDir root(installation->rootPath);
+		QStringList basePackages;
+		for (const QString& path : installation->basePackagePaths) {
+			if (!path.trimmed().isEmpty()) {
+				basePackages << QFileInfo(root.absoluteFilePath(path)).absoluteFilePath();
+			}
+		}
+		// The base game folder: the game's own, else the one the listed base
+		// packages sit in.
+		QString gameFolder;
+		const QString gameDirectory = defaultGameDirectory(*installation);
+		if (!gameDirectory.isEmpty() && !installation->rootPath.isEmpty()) {
+			gameFolder = QDir::cleanPath(root.absoluteFilePath(gameDirectory));
+		} else if (!basePackages.isEmpty()) {
+			gameFolder = QFileInfo(basePackages.constFirst()).absolutePath();
+		}
+		basePackages += folderPackages(gameFolder);
+		std::stable_sort(basePackages.begin(), basePackages.end(), [](const QString& left, const QString& right) {
+			return QString::compare(QFileInfo(left).fileName(), QFileInfo(right).fileName(), Qt::CaseInsensitive) < 0;
+		});
+		for (const QString& path : std::as_const(basePackages)) {
+			addPackage(path);
+		}
+		for (const QString& path : installation->modPackagePaths) {
+			if (!path.trimmed().isEmpty()) {
+				addPackage(root.absoluteFilePath(path));
+			}
+		}
+		addFolder(gameFolder);
+	}
+	const QString project = projectRootPath.trimmed();
+	if (!project.isEmpty() && QFileInfo(project).isDir()) {
+		for (const QString& path : folderPackages(project)) {
+			addPackage(path);
+		}
+		addFolder(project);
+	}
+	return sources;
+}
+
+EntityDefinitionCatalogue entityDefinitionsFromIdTech4Decls(const QVector<IdTech4EntityDecl>& decls)
+{
+	EntityDefinitionCatalogue catalogue;
+	QHash<QString, int> index;
+	Doom3DeclTable table;
+	for (const IdTech4EntityDecl& decl : decls) {
+		const QString lower = decl.name.toLower();
+		if (decl.name.isEmpty() || table.index.contains(lower)) {
+			continue;
+		}
+		table.index.insert(lower, static_cast<int>(table.decls.size()));
+		table.decls.append(decl);
+	}
+	flushDoom3Decls(catalogue, index, table);
+	finalizeCatalogue(catalogue);
+	return catalogue;
+}
+
+bool entityDefinitionSourceInPackage(const QString& sourcePath, QString* packagePath, QString* entryPath)
+{
+	// `<package>!<entry>`: the package path ends in a package suffix before
+	// the mark, which a plain file path never has.
+	static const QStringList suffixes = {QStringLiteral(".pk4!"), QStringLiteral(".pk3!"), QStringLiteral(".zip!")};
+	for (const QString& suffix : suffixes) {
+		const qsizetype at = sourcePath.indexOf(suffix, 0, Qt::CaseInsensitive);
+		if (at < 0) {
+			continue;
+		}
+		const qsizetype mark = at + suffix.size() - 1;
+		if (packagePath) {
+			*packagePath = sourcePath.left(mark);
+		}
+		if (entryPath) {
+			*entryPath = sourcePath.mid(mark + 1);
+		}
+		return true;
+	}
+	return false;
 }
 
 QStringList entityDefinitionSearchPaths(const QString& projectRootPath)
@@ -2267,8 +3147,362 @@ QStringList entityDefinitionSearchPaths(const QString& projectRootPath)
 // Map validation
 // ---------------------------------------------------------------------------
 
+namespace {
+
+// Keys idEntity reads for every entity (neo/game/Entity.cpp: idEntity::Spawn,
+// InitDefaultPhysics, the bind and target lookups, ParseSpawnArgsToRenderEntity
+// and ParseSpawnArgsToRefSound), the skill and multiplayer keys
+// idGameLocal::InhibitEntitySpawn reads, and the editor and compiler keys
+// (editor_, and `_` as q3map2 and dmap use it). They are never reported as
+// undeclared on an idTech4 map.
+bool isIdTech4UniversalEntityKey(const QString& key)
+{
+	static const QSet<QString> exact = {
+		QStringLiteral("classname"), QStringLiteral("name"), QStringLiteral("origin"), QStringLiteral("rotation"), QStringLiteral("angle"),
+		QStringLiteral("model"), QStringLiteral("skin"), QStringLiteral("shader"), QStringLiteral("spawnclass"), QStringLiteral("scriptobject"),
+		QStringLiteral("spawnfunc"), QStringLiteral("health"), QStringLiteral("hide"), QStringLiteral("cinematic"), QStringLiteral("neverdormant"),
+		QStringLiteral("solidforteam"), QStringLiteral("networksync"), QStringLiteral("noclipmodel"), QStringLiteral("clipmodel"), QStringLiteral("mins"),
+		QStringLiteral("maxs"), QStringLiteral("size"), QStringLiteral("cylinder"), QStringLiteral("cone"), QStringLiteral("noshadows"),
+		QStringLiteral("noselfshadows"), QStringLiteral("nodynamicinteractions"), QStringLiteral("gui"), QStringLiteral("gui2"), QStringLiteral("gui3"),
+		QStringLiteral("gui_noninteractive"), QStringLiteral("bind"), QStringLiteral("bindorientated"), QStringLiteral("bindtojoint"),
+		QStringLiteral("bindtobody"), QStringLiteral("bindanim"), QStringLiteral("cameratarget"), QStringLiteral("not_easy"), QStringLiteral("not_medium"),
+		QStringLiteral("not_hard"), QStringLiteral("not_multiplayer"), QStringLiteral("call"),
+	};
+	const QString lower = key.toLower();
+	if (exact.contains(lower)) {
+		return true;
+	}
+	static const QStringList prefixes = {
+		QStringLiteral("target"), QStringLiteral("guitarget"), QStringLiteral("gui_parm"), QStringLiteral("shaderparm"), QStringLiteral("s_"),
+		QStringLiteral("editor_"), QStringLiteral("_"),
+	};
+	for (const QString& prefix : prefixes) {
+		if (lower.startsWith(prefix)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// The last value of a key, as idDict keeps it (and as level_idtech4.h reads
+// `name`).
+QString idTech4PropertyValue(const LevelMapEntity& entity, const QString& key, bool* present = nullptr)
+{
+	const LevelMapProperty* found = nullptr;
+	for (const LevelMapProperty& property : entity.properties) {
+		if (property.key.compare(key, Qt::CaseInsensitive) == 0) {
+			found = &property;
+		}
+	}
+	if (present) {
+		*present = found != nullptr;
+	}
+	return found ? found->value : QString();
+}
+
+void finalizeValidationReport(EntityValidationReport& report, int knownClassCount)
+{
+	std::sort(report.unknownClassNames.begin(), report.unknownClassNames.end());
+	std::sort(report.danglingTargets.begin(), report.danglingTargets.end());
+	std::sort(report.unreachableTargetNames.begin(), report.unreachableTargetNames.end());
+	std::sort(report.danglingBindTargets.begin(), report.danglingBindTargets.end());
+	report.knownClassCount = knownClassCount;
+	report.unknownClassCount = static_cast<int>(report.unknownClassNames.size());
+	report.issueCount = static_cast<int>(report.issues.size());
+	report.warningCount = 0;
+	report.errorCount = 0;
+	for (const EntityValidationIssue& issue : report.issues) {
+		if (issue.severity == EntityIssueSeverity::Warning) {
+			++report.warningCount;
+		} else if (issue.severity == EntityIssueSeverity::Error) {
+			++report.errorCount;
+		}
+	}
+}
+
+// idTech4's rules, from id Software's GPL DOOM-3 source at a9c49da5 (read for
+// behaviour): idGameLocal::AddEntityToHash refuses a second entity of one
+// name ("Multiple entities named"); idEntity::Spawn names an unnamed entity
+// after its spawn class, class and entity number; idEntity::FindTargets stops
+// on an entity that targets itself, and idEntity::InitBind on one bound to
+// itself; idEntity::SpawnBind leaves a bind to a missing entity unbound;
+// dmap's WriteOutputEntity (tools/compilers/dmap/output.cpp) stops on an
+// entity with surfaces but no name and names its compiled model after the
+// entity, which the game only shows through the entity's `model` key
+// (idGameEdit::ParseSpawnArgsToRenderEntity); dmap's CreateMapLight
+// (tools/compilers/dmap/map.cpp) stops on a light with no name; a worldspawn
+// `forceEntityNames` key makes idMapFile::Parse name every unnamed entity;
+// idGameLocal::SpawnEntityDef spawns nothing for a class with neither a
+// spawnclass nor a spawnfunc.
+EntityValidationReport validateIdTech4LevelMapEntities(const LevelMapDocument& document, const EntityDefinitionCatalogue& catalogue)
+{
+	EntityValidationReport report;
+	report.mapName = document.mapName;
+	report.entityCount = static_cast<int>(document.entities.size());
+
+	QHash<QString, int> classIndex;
+	for (int index = 0; index < catalogue.classes.size(); ++index) {
+		classIndex.insert(catalogue.classes.at(index).className.toLower(), index);
+	}
+	QSet<int> entitiesWithGeometry;
+	for (const LevelMapBrush& brush : document.brushes) {
+		entitiesWithGeometry.insert(brush.entityId);
+	}
+	for (const LevelMapPatch& patch : document.patches) {
+		entitiesWithGeometry.insert(patch.entityId);
+	}
+
+	bool truncated = false;
+	auto addIssue = [&](EntityIssueSeverity severity, const QString& code, const QString& message, int entityId, const QString& className, const QString& key, int line) {
+		if (report.issues.size() >= kMaxValidationIssues) {
+			if (!truncated) {
+				truncated = true;
+				report.warnings << QCoreApplication::translate("SlopStudioEntityDefinitions", "Stopped after %1 entity issues.").arg(kMaxValidationIssues);
+			}
+			return;
+		}
+		EntityValidationIssue issue;
+		issue.severity = severity;
+		issue.code = code;
+		issue.message = message;
+		issue.entityId = entityId;
+		issue.className = className;
+		issue.key = key;
+		issue.line = line;
+		report.issues.append(issue);
+	};
+	const auto classNameOf = [](const LevelMapEntity& entity) {
+		return idTech4PropertyValue(entity, QStringLiteral("classname")).trimmed();
+	};
+
+	// The game looks names up through a case-sensitive hash, so names match
+	// exactly; a name that differs only in case is pointed out.
+	bool forceNames = false;
+	QHash<QString, QVector<int>> entitiesByName;
+	QHash<QString, QString> nameByLowerCase;
+	QSet<QString> linkedNames;
+	for (int entityIndex = 0; entityIndex < document.entities.size(); ++entityIndex) {
+		const LevelMapEntity& entity = document.entities.at(entityIndex);
+		if (classNameOf(entity).compare(QStringLiteral("worldspawn"), Qt::CaseInsensitive) == 0) {
+			forceNames = forceNames || idTech4Bool(idTech4PropertyValue(entity, QStringLiteral("forceEntityNames")));
+		}
+		const QString name = levelMapIdTech4EntityName(entity);
+		if (!name.isEmpty()) {
+			entitiesByName[name].append(entityIndex);
+			if (!nameByLowerCase.contains(name.toLower())) {
+				nameByLowerCase.insert(name.toLower(), name);
+			}
+		}
+		for (const LevelMapProperty& property : entity.properties) {
+			if (!levelMapIdTech4LinkKind(property.key).isEmpty() && !property.value.isEmpty()) {
+				linkedNames.insert(property.value);
+			}
+		}
+	}
+
+	QStringList knownClassNames;
+	QSet<QString> knownSeen;
+	QSet<QString> unknownSeen;
+	for (int entityIndex = 0; entityIndex < document.entities.size(); ++entityIndex) {
+		const LevelMapEntity& entity = document.entities.at(entityIndex);
+		const QString className = classNameOf(entity);
+		const bool world = className.compare(QStringLiteral("worldspawn"), Qt::CaseInsensitive) == 0;
+		const int index = className.isEmpty() ? -1 : classIndex.value(className.toLower(), -1);
+		const bool ownsGeometry = entitiesWithGeometry.contains(entity.id);
+
+		if (className.isEmpty()) {
+			addIssue(EntityIssueSeverity::Error, QStringLiteral("entity-missing-classname"),
+				QCoreApplication::translate("SlopStudioEntityDefinitions", "Entity %1 has no classname.").arg(entity.id), entity.id, QString(), QStringLiteral("classname"), entity.startLine);
+		} else if (index < 0) {
+			if (!catalogue.isEmpty()) {
+				if (!unknownSeen.contains(className.toLower())) {
+					unknownSeen.insert(className.toLower());
+					report.unknownClassNames.append(className);
+				}
+				addIssue(EntityIssueSeverity::Warning, QStringLiteral("entity-unknown-class"),
+					QCoreApplication::translate("SlopStudioEntityDefinitions", "Entity %1 uses classname \"%2\", which no loaded definition declares; the game will not spawn it.").arg(entity.id).arg(className),
+					entity.id, className, QStringLiteral("classname"), entity.startLine);
+			}
+		} else if (!knownSeen.contains(className.toLower())) {
+			knownSeen.insert(className.toLower());
+			knownClassNames.append(className);
+		}
+
+		bool light = className.compare(QStringLiteral("light"), Qt::CaseInsensitive) == 0;
+		if (index >= 0) {
+			const EntityClassDefinition& definition = catalogue.classes.at(index);
+			light = light || definition.hasEditorFlag(EntityClassEditorFlag::Light);
+			bool ownSpawn = false;
+			bool ownFunction = false;
+			idTech4PropertyValue(entity, QStringLiteral("spawnclass"), &ownSpawn);
+			idTech4PropertyValue(entity, QStringLiteral("spawnfunc"), &ownFunction);
+			if (!definition.isSpawnable() && !ownSpawn && !ownFunction) {
+				addIssue(EntityIssueSeverity::Warning, QStringLiteral("entity-idtech4-not-spawnable"),
+					QCoreApplication::translate("SlopStudioEntityDefinitions", "Entity %1 uses \"%2\", which has no spawnclass or spawnfunc, so the game will not spawn it.").arg(entity.id).arg(className),
+					entity.id, className, QStringLiteral("classname"), entity.startLine);
+			}
+			if (definition.kind == EntityClassKind::Point && ownsGeometry) {
+				addIssue(EntityIssueSeverity::Warning, QStringLiteral("entity-class-kind-mismatch"),
+					QCoreApplication::translate("SlopStudioEntityDefinitions", "Entity %1 is a point class (\"%2\") but owns brushes.").arg(entity.id).arg(className),
+					entity.id, className, QString(), entity.startLine);
+			}
+			for (const LevelMapProperty& property : entity.properties) {
+				if (property.key.compare(QStringLiteral("classname"), Qt::CaseInsensitive) == 0) {
+					continue;
+				}
+				EntityKeyDefinition definitionKey;
+				if (!definition.keyForName(property.key, &definitionKey)) {
+					if (!isIdTech4UniversalEntityKey(property.key) && !(world && levelMapIdTech4IsScriptCallKey(property.key, true))) {
+						addIssue(EntityIssueSeverity::Warning, QStringLiteral("entity-undeclared-key"),
+							QCoreApplication::translate("SlopStudioEntityDefinitions", "Entity %1 (\"%2\") sets \"%3\", which the class does not declare. Maps legitimately carry extra keys, so this is informational.")
+								.arg(entity.id)
+								.arg(className, property.key),
+							entity.id, className, property.key, property.line);
+					}
+					continue;
+				}
+				const QString problem = describeValueProblem(definitionKey, property.value);
+				if (!problem.isEmpty()) {
+					addIssue(EntityIssueSeverity::Error, QStringLiteral("entity-key-value-invalid"),
+						QCoreApplication::translate("SlopStudioEntityDefinitions", "Entity %1 (\"%2\") sets \"%3\" to \"%4\": %5 for type %6.")
+							.arg(entity.id)
+							.arg(className, property.key, property.value.trimmed(), problem, entityKeyTypeId(definitionKey.type)),
+						entity.id, className, property.key, property.line);
+				}
+			}
+			for (const EntityKeyDefinition& definitionKey : definition.keys) {
+				if (!definitionKey.required || !idTech4PropertyValue(entity, definitionKey.key).trimmed().isEmpty()) {
+					continue;
+				}
+				addIssue(EntityIssueSeverity::Error, QStringLiteral("entity-required-key-missing"),
+					QCoreApplication::translate("SlopStudioEntityDefinitions", "Entity %1 (\"%2\") is missing required key \"%3\".").arg(entity.id).arg(className, definitionKey.key),
+					entity.id, className, definitionKey.key, entity.startLine);
+			}
+		}
+
+		const QString name = levelMapIdTech4EntityName(entity);
+		if (!world) {
+			if (name.isEmpty() && !forceNames) {
+				if (ownsGeometry) {
+					addIssue(EntityIssueSeverity::Error, QStringLiteral("entity-idtech4-missing-name"),
+						QCoreApplication::translate("SlopStudioEntityDefinitions", "Entity %1 (\"%2\") owns brushes or patches but has no \"name\"; dmap stops with \"Entity has surfaces, but no name key\".").arg(entity.id).arg(className),
+						entity.id, className, QLatin1String(kLevelMapIdTech4NameKey), entity.startLine);
+				} else if (light) {
+					addIssue(EntityIssueSeverity::Error, QStringLiteral("entity-idtech4-missing-name"),
+						QCoreApplication::translate("SlopStudioEntityDefinitions", "Light entity %1 has no \"name\"; dmap stops because every light needs one to name its shadows.").arg(entity.id),
+						entity.id, className, QLatin1String(kLevelMapIdTech4NameKey), entity.startLine);
+				} else {
+					addIssue(EntityIssueSeverity::Warning, QStringLiteral("entity-idtech4-missing-name"),
+						QCoreApplication::translate("SlopStudioEntityDefinitions", "Entity %1 (\"%2\") has no \"name\". The game names it after its spawn class, class and entity number, which change as the map changes, so nothing can target or bind to it reliably.").arg(entity.id).arg(className),
+						entity.id, className, QLatin1String(kLevelMapIdTech4NameKey), entity.startLine);
+				}
+			}
+			if (!name.isEmpty()) {
+				const QVector<int> sameName = entitiesByName.value(name);
+				if (sameName.size() > 1 && sameName.constFirst() != entityIndex) {
+					addIssue(EntityIssueSeverity::Error, QStringLiteral("entity-idtech4-duplicate-name"),
+						QCoreApplication::translate("SlopStudioEntityDefinitions", "Entity %1 is named \"%2\", like entity %3; Doom 3 stops loading the map with \"Multiple entities named\".")
+							.arg(entity.id)
+							.arg(name)
+							.arg(document.entities.at(sameName.constFirst()).id),
+						entity.id, className, QLatin1String(kLevelMapIdTech4NameKey), entity.startLine);
+				}
+			}
+			if (ownsGeometry && !name.isEmpty()) {
+				bool hasModel = false;
+				const QString model = idTech4PropertyValue(entity, QStringLiteral("model"), &hasModel);
+				if (!hasModel || model.trimmed().isEmpty()) {
+					addIssue(EntityIssueSeverity::Warning, QStringLiteral("entity-idtech4-model-mismatch"),
+						QCoreApplication::translate("SlopStudioEntityDefinitions", "Entity %1 (\"%2\") owns brushes or patches but has no \"model\" key. dmap names their compiled model \"%3\" after the entity, and the game shows only the model \"model\" names, so they would be invisible and not solid; set \"model\" to \"%3\".")
+							.arg(entity.id)
+							.arg(className, name),
+						entity.id, className, QStringLiteral("model"), entity.startLine);
+				} else if (model.trimmed().compare(name, Qt::CaseInsensitive) != 0) {
+					addIssue(EntityIssueSeverity::Warning, QStringLiteral("entity-idtech4-model-mismatch"),
+						QCoreApplication::translate("SlopStudioEntityDefinitions", "Entity %1 (\"%2\") owns brushes or patches, but its \"model\" is \"%3\", not its name \"%4\". dmap names the compiled brushes \"%4\", so the game shows \"%3\" in their place.")
+							.arg(entity.id)
+							.arg(className, model.trimmed(), name),
+						entity.id, className, QStringLiteral("model"), entity.startLine);
+				}
+			}
+		}
+
+		for (const LevelMapProperty& property : entity.properties) {
+			const QString kind = levelMapIdTech4LinkKind(property.key);
+			const QString value = property.value;
+			if (kind.isEmpty() || value.isEmpty()) {
+				continue;
+			}
+			const QString caseOnly = entitiesByName.contains(value) ? QString() : nameByLowerCase.value(value.toLower());
+			if (kind == QStringLiteral("target")) {
+				if (!name.isEmpty() && value == name) {
+					addIssue(EntityIssueSeverity::Error, QStringLiteral("entity-idtech4-target-self"),
+						QCoreApplication::translate("SlopStudioEntityDefinitions", "Entity %1 (\"%2\") targets itself with \"%3\"; Doom 3 stops with \"is targeting itself\".").arg(entity.id).arg(name, property.key),
+						entity.id, className, property.key, property.line);
+				} else if (!entitiesByName.contains(value)) {
+					if (!report.danglingTargets.contains(value)) {
+						report.danglingTargets.append(value);
+					}
+					const QString message = caseOnly.isEmpty()
+						? QCoreApplication::translate("SlopStudioEntityDefinitions", "Entity %1 targets \"%2\" with \"%3\", but no entity in the map is named that.").arg(entity.id).arg(value, property.key)
+						: QCoreApplication::translate("SlopStudioEntityDefinitions", "Entity %1 targets \"%2\" with \"%3\", but only \"%4\" differs from it in case, and the game matches names exactly.").arg(entity.id).arg(value, property.key, caseOnly);
+					addIssue(EntityIssueSeverity::Warning, QStringLiteral("entity-dangling-target"), message, entity.id, className, property.key, property.line);
+				}
+			} else if (kind == QStringLiteral("bind")) {
+				// idEntity::SpawnBind binds to the world for "worldspawn"; the
+				// world entity itself is named "world".
+				if (value.compare(QStringLiteral("worldspawn"), Qt::CaseInsensitive) == 0 || value == QStringLiteral("world")) {
+					continue;
+				}
+				if (!name.isEmpty() && value == name) {
+					addIssue(EntityIssueSeverity::Error, QStringLiteral("entity-idtech4-bind-self"),
+						QCoreApplication::translate("SlopStudioEntityDefinitions", "Entity %1 (\"%2\") is bound to itself; Doom 3 stops with \"Tried to bind an object to itself\".").arg(entity.id).arg(name),
+						entity.id, className, property.key, property.line);
+				} else if (!entitiesByName.contains(value)) {
+					if (!report.danglingBindTargets.contains(value)) {
+						report.danglingBindTargets.append(value);
+					}
+					const QString message = caseOnly.isEmpty()
+						? QCoreApplication::translate("SlopStudioEntityDefinitions", "Entity %1 binds to \"%2\", but no entity in the map is named that, so the game leaves it unbound.").arg(entity.id).arg(value)
+						: QCoreApplication::translate("SlopStudioEntityDefinitions", "Entity %1 binds to \"%2\", but only \"%3\" differs from it in case, and the game matches names exactly, so it stays unbound.").arg(entity.id).arg(value, caseOnly);
+					addIssue(EntityIssueSeverity::Warning, QStringLiteral("entity-idtech4-dangling-bind"), message, entity.id, className, property.key, property.line);
+				}
+			}
+		}
+	}
+
+	// Every idTech4 entity has a name, so a name nothing links to is normal;
+	// only a target_ entity, which does nothing until something triggers it,
+	// is pointed out.
+	for (const LevelMapEntity& entity : document.entities) {
+		const QString name = levelMapIdTech4EntityName(entity);
+		const QString className = classNameOf(entity);
+		if (name.isEmpty() || !className.startsWith(QStringLiteral("target_"), Qt::CaseInsensitive) || linkedNames.contains(name)
+			|| report.unreachableTargetNames.contains(name)) {
+			continue;
+		}
+		report.unreachableTargetNames.append(name);
+		addIssue(EntityIssueSeverity::Info, QStringLiteral("entity-unreachable-targetname"),
+			QCoreApplication::translate("SlopStudioEntityDefinitions", "Entity %1 (\"%2\") is named \"%3\", but no target or bind key in the map names it; it does nothing until something triggers it, though a script can still use it by name.")
+				.arg(entity.id)
+				.arg(className, name),
+			entity.id, className, QLatin1String(kLevelMapIdTech4NameKey), entity.startLine);
+	}
+
+	if (catalogue.isEmpty()) {
+		report.warnings << QCoreApplication::translate("SlopStudioEntityDefinitions", "No entity definitions are loaded, so classnames and keys were not checked.");
+	}
+	finalizeValidationReport(report, static_cast<int>(knownClassNames.size()));
+	return report;
+}
+
+} // namespace
+
 EntityValidationReport validateLevelMapEntities(const LevelMapDocument& document, const EntityDefinitionCatalogue& catalogue)
 {
+	if (levelMapIsIdTech4(document)) {
+		return validateIdTech4LevelMapEntities(document, catalogue);
+	}
 	EntityValidationReport report;
 	report.mapName = document.mapName;
 	report.entityCount = static_cast<int>(document.entities.size());
@@ -2620,6 +3854,21 @@ QStringList entityClassSummaryLines(const EntityClassDefinition& definition)
 	if (!definition.modelHint.isEmpty()) {
 		lines << QCoreApplication::translate("SlopStudioEntityDefinitions", "Model: %1").arg(definition.modelHint);
 	}
+	if (!definition.spawnClass.isEmpty()) {
+		lines << QCoreApplication::translate("SlopStudioEntityDefinitions", "Spawn class: %1").arg(definition.spawnClass);
+	}
+	if (!definition.scriptObject.isEmpty()) {
+		lines << QCoreApplication::translate("SlopStudioEntityDefinitions", "Script object: %1").arg(definition.scriptObject);
+	}
+	if (!definition.spawnFunction.isEmpty()) {
+		lines << QCoreApplication::translate("SlopStudioEntityDefinitions", "Spawn function: %1").arg(definition.spawnFunction);
+	}
+	if (!definition.defaultMaterial.isEmpty()) {
+		lines << QCoreApplication::translate("SlopStudioEntityDefinitions", "Default material: %1").arg(definition.defaultMaterial);
+	}
+	if (definition.editorFlags != 0) {
+		lines << QCoreApplication::translate("SlopStudioEntityDefinitions", "Editor: %1").arg(entityClassEditorFlagIds(definition.editorFlags).join(QStringLiteral(", ")));
+	}
 	if (!definition.sourcePath.isEmpty()) {
 		lines << QCoreApplication::translate("SlopStudioEntityDefinitions", "Source: %1:%2").arg(definition.sourcePath).arg(definition.sourceLine);
 	}
@@ -2674,6 +3923,13 @@ QStringList entityValidationLines(const EntityValidationReport& report)
 		lines << QString();
 		lines << QCoreApplication::translate("SlopStudioEntityDefinitions", "Targetnames nothing targets");
 		for (const QString& name : report.unreachableTargetNames) {
+			lines << QStringLiteral("  ") + name;
+		}
+	}
+	if (!report.danglingBindTargets.isEmpty()) {
+		lines << QString();
+		lines << QCoreApplication::translate("SlopStudioEntityDefinitions", "Binds with no entity of that name");
+		for (const QString& name : report.danglingBindTargets) {
 			lines << QStringLiteral("  ") + name;
 		}
 	}
@@ -2747,6 +4003,14 @@ QJsonObject entityDefinitionCatalogueJson(const EntityDefinitionCatalogue& catal
 		if (!definition.modelHint.isEmpty()) {
 			entry.insert(QStringLiteral("model"), definition.modelHint);
 		}
+		entry.insert(QStringLiteral("format"), entityDefinitionFormatId(definition.sourceFormat));
+		if (definition.sourceFormat == EntityDefinitionFormat::Doom3EntityDef) {
+			entry.insert(QStringLiteral("spawnClass"), definition.spawnClass);
+			entry.insert(QStringLiteral("scriptObject"), definition.scriptObject);
+			entry.insert(QStringLiteral("spawnFunction"), definition.spawnFunction);
+			entry.insert(QStringLiteral("defaultMaterial"), definition.defaultMaterial);
+			entry.insert(QStringLiteral("editorFlags"), stringArray(entityClassEditorFlagIds(definition.editorFlags)));
+		}
 
 		QJsonArray keys;
 		for (const EntityKeyDefinition& key : definition.keys) {
@@ -2807,6 +4071,7 @@ QJsonObject entityValidationReportJson(const EntityValidationReport& report)
 	object.insert(QStringLiteral("unknownClassNames"), stringArray(report.unknownClassNames));
 	object.insert(QStringLiteral("danglingTargets"), stringArray(report.danglingTargets));
 	object.insert(QStringLiteral("unreachableTargetNames"), stringArray(report.unreachableTargetNames));
+	object.insert(QStringLiteral("danglingBindTargets"), stringArray(report.danglingBindTargets));
 
 	QJsonArray issues;
 	for (const EntityValidationIssue& issue : report.issues) {

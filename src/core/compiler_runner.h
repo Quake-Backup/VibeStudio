@@ -59,8 +59,10 @@ QString compilerRunResultText(const CompilerRunResult& result);
 
 // The diagnostics a run reads from one channel of a tool's output, parsed line
 // by line as a live run parses them: carriage-return progress, colour escapes,
-// fatal-error banners and source locations.
-QVector<CompilerDiagnostic> compilerOutputDiagnostics(const QString& output, const QString& channel = QStringLiteral("stdout"));
+// fatal-error banners and source locations. `patterns` are a profile's own
+// (CompilerProfileDescriptor::diagnosticPatterns), tried first.
+QVector<CompilerDiagnostic> compilerOutputDiagnostics(const QString& output, const QString& channel = QStringLiteral("stdout"),
+	const QStringList& patterns = {});
 // The upstream issues a run notes beside its diagnostics. The catalogue is
 // matched against the diagnostic lines only: the rest of a healthy run's
 // output (lump tables, face counts, palette notices) uses its keywords too.

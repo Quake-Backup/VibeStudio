@@ -45,7 +45,9 @@ QString materialKey(const LevelPreviewRequest &request)
 	QStringList models;
 	for (const auto &entity : request.document.entities) {
 		const auto appearance = levelModelAppearance(request.document, entity);
-		if (!appearance.modelPath.isEmpty()) {
+		// An idTech4 entity without a model key may draw its class's model,
+		// so its class key counts too.
+		if (!appearance.cacheKey.isEmpty()) {
 			models << QString::number(entity.id) + QLatin1Char(':') + appearance.cacheKey;
 		}
 	}

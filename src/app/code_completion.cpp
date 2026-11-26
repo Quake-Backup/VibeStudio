@@ -221,6 +221,9 @@ void StudioCodeEditor::narrowCompletions()
 }
 bool StudioCodeEditor::eventFilter(QObject* watched, QEvent* event)
 {
+	// Escape goes back to one caret before any surface shortcut takes it.
+	if (watched == this && event->type() == QEvent::ShortcutOverride && !m_extraCarets.isEmpty()
+		&& static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape) { event->accept(); return true; }
 	if (watched == this && event->type() == QEvent::Hide) { finishSnippet(); }
 	if (watched == this && event->type() == QEvent::Hide && signatureHelpDismissed) { signatureHelpDismissed(); }
 	if (watched == this && (event->type() == QEvent::Hide || event->type() == QEvent::FocusOut || event->type() == QEvent::KeyPress)) { dismissQuickInfoHint(); }

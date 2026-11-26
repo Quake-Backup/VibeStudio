@@ -23,6 +23,8 @@ struct TextRecoveryRecord {
 	QString title;
 	QString sourcePath;
 	QByteArray sourceSha256;
+	// The source's encoding: recorded since schema 2, detected before.
+	TextEncoding encoding = TextEncoding::Utf8;
 	QDateTime writtenUtc;
 	qint64 ownerProcessId = 0;
 	qint64 payloadBytes = 0;
@@ -43,7 +45,10 @@ struct TextRecoveryScan {
 QString textRecoveryDirectory();
 
 // Versioned, checksummed local copies. Source paths are provenance only: a
-// restored document always has an empty path and needs a reviewed Save As.
+// restored document always has an empty path and needs a reviewed Save As;
+// the studio may put its text into the source's tab when the source still
+// has the recorded SHA-256. Schema 2 stores the payload as UTF-8 with the
+// source's encoding beside it; schema 1 copies are still read.
 QString writeTextRecovery(const TextRecoverySnapshot& snapshot, const QString& directory, const QString& id,
 	QString* error = nullptr, const std::function<bool()>& cancelled = {});
 TextRecoveryRecord inspectTextRecovery(const QString& path, TextFileDocument* restored = nullptr);

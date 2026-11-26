@@ -80,9 +80,10 @@ bool ApplicationShell::preparedLevelBuildWorkspaceActive() const {
 void ApplicationShell::prepareLevelBuildWorkspaceFromUi() {
 	if (m_buildPipelineThread ||
 		(m_levelMapDocument.format != LevelMapFormat::Quake3Map && m_levelMapDocument.format != LevelMapFormat::QuakeMap)) {
-		statusBar()->showMessage(tr("Open a Quake-family map and wait for the current build to finish."));
+		statusBar()->showMessage(tr("Open a Quake-family or idTech4 map and wait for the current build to finish."));
 		return;
 	}
+	if (!confirmCodeTabsSavedForBuild()) { return; }
 	auto archive =
 		m_packageStaging.isLoaded() ? std::make_shared<PackageStagingArchive>(m_packageStaging) : m_packageArchive.snapshotReader();
 	if (!archive && m_packageArchive.isOpen()) {

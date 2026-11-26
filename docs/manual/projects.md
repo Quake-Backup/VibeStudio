@@ -191,7 +191,12 @@ permission.
 
 Detection looks in common Steam library folders, including extra libraries listed by Steam, and in
 common GOG folders. It recognises a game by its folder name, its program and its data files, such as
-`id1/pak0.pak` for Quake, whatever the case of their names. A folder is offered as one game: the
+`id1/pak0.pak` for Quake, whatever the case of their names. Doom 3 (with its BFG Edition, dhewm3
+and RBDOOM-3-BFG), Quake 4, Prey (2006) and The Dark Mod are recognised by their base game folder
+(`base`, `q4base` or `darkmod`) together with the folder name, Doom 3's `base/pak000.pk4` or the
+game's program. The Dark Mod's installation folder is the one that holds its `darkmod` folder. These
+games have been tested only with made-up folders, and SlopStudio does not read Doom 3 BFG Edition's
+`.resources` files. A folder is offered as one game: the
 game whose data files are in it or, when none are found, the game whose name fits the folder best,
 at a lower match percentage. It looks for the program in the game folder and up to two folders below
 it, such as `bin/x64`; for a program kept deeper, add the installation with
@@ -225,7 +230,9 @@ provides. The index is kept with SlopStudio's own data, never in the game folder
 Each row says **assets indexed**, **assets not indexed** or **asset index out of date**; an index
 goes out of date when the game's packages change, for example after a patch. Indexing knows the
 standard packages of Quake, Quake II, Quake III Arena, Doom, Heretic and Hexen and their official
-expansions, plus any base packages saved in the profile. See [Package and release](releases.md).
+expansions, every `.pk4` in the base folder of Doom 3 (and Resurrection of Evil), Quake 4, Prey and
+The Dark Mod, whose `.mtr` material names it also remembers, plus any base packages saved in the
+profile. See [Package and release](releases.md).
 
 ### Allow test maps
 
@@ -234,7 +241,9 @@ folder, so launching a build from the Build page needs to copy the map there. Th
 Build page asks whether to **Allow Test Maps** for that installation; if you allow it, the profile
 keeps that permission. The **Allow test maps** check box in **Game Installations** grants or
 withdraws the same permission for the selected profile, and rows with permission show
-**test maps allowed**. Only the built map and its lighting files are copied. See
+**test maps allowed**. Only the built map and its lighting files are copied, or for Doom 3, Quake 4,
+Prey and The Dark Mod the map with its `.script` and the `.proc`, `.cm` and `.aas` files `dmap`
+wrote. Building those maps runs the game but writes nothing into its folder. See
 [Build and launch](build-and-launch.md).
 
 ## Search and replace across the project

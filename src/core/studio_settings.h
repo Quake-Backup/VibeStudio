@@ -183,12 +183,31 @@ struct StudioSession {
 	QString mapName;
 	QStringList codeFiles;
 	QString currentCodeFile;
+	// Where each code tab's caret, selection and view were, and the language
+	// chosen for it (a studioLanguageId, empty to follow the file name).
+	struct CodeView {
+		QString path;
+		int anchor = 0;
+		int position = 0;
+		int scroll = 0;
+		int horizontalScroll = 0;
+		QString language;
+		friend bool operator==(const CodeView&, const CodeView&) = default;
+	};
+	QVector<CodeView> codeViews;
 	// The process of the studio that recorded it, so a second studio started
 	// while the first runs can tell the session is not its own.
 	qint64 ownerProcessId = 0;
 
 	[[nodiscard]] bool isEmpty() const;
-	friend bool operator==(const StudioSession&, const StudioSession&) = default;
+	// The same documents open, the views aside: a caret that moved is no
+	// reason to write the record again.
+	friend bool operator==(const StudioSession& left, const StudioSession& right)
+	{
+		return left.packagePath == right.packagePath && left.mapPath == right.mapPath && left.mapName == right.mapName
+			&& left.codeFiles == right.codeFiles && left.currentCodeFile == right.currentCodeFile
+			&& left.ownerProcessId == right.ownerProcessId;
+	}
 };
 
 class StudioSettings final {
@@ -469,6 +488,20 @@ public:
 	// its view is inside; on unless the user turns it off.
 	bool codeStickyHeaders() const;
 	void setCodeStickyHeaders(bool enabled);
+	// Code editor typing aids and view options, each kept as the user last
+	// left it: brackets and quotes close themselves (on by default), long
+	// lines wrap at the edge of the view (off), and spaces, tabs and line
+	// separators show as marks (off).
+	bool codeAutoClosePairs() const;
+	void setCodeAutoClosePairs(bool enabled);
+	bool codeWordWrap() const;
+	void setCodeWordWrap(bool enabled);
+	bool codeShowWhitespace() const;
+	void setCodeShowWhitespace(bool enabled);
+	// The in-file find bar's options as flags (1 match case, 2 whole word,
+	// 4 regular expression); none by default.
+	int codeFindOptions() const;
+	void setCodeFindOptions(int options);
 	// Keys the user gave commands in place of their defaults, by command id,
 	// in portable key-sequence text; an empty list is a command the user left
 	// without keys. Setting the map replaces every earlier one.

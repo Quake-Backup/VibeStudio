@@ -669,6 +669,10 @@ QString defaultReleasePackageFormat(const QString& gameKey)
 	if (key == QStringLiteral("quake3")) {
 		return QStringLiteral("pk3");
 	}
+	// Doom 3, Quake 4, Prey and The Dark Mod load .pk4 (ZIP) packages.
+	if (gameDefinitionForKey(key).engineFamily == GameEngineFamily::IdTech4) {
+		return QStringLiteral("pk4");
+	}
 	if (key == QStringLiteral("quake") || key == QStringLiteral("quake2")) {
 		return QStringLiteral("pak");
 	}

@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <array>
+#include <functional>
 
 namespace slopstudio {
 namespace {
@@ -36,9 +37,141 @@ QStringConverter::Encoding converterEncoding(TextEncoding encoding)
 	switch (encoding) {
 	case TextEncoding::Utf16LittleEndian: return QStringConverter::Utf16LE;
 	case TextEncoding::Utf16BigEndian: return QStringConverter::Utf16BE;
+	case TextEncoding::Latin1: return QStringConverter::Latin1;
 	case TextEncoding::Utf8: return QStringConverter::Utf8;
 	}
 	return QStringConverter::Utf8;
+}
+
+QByteArray byteOrderMarkBytes(TextEncoding encoding)
+{
+	switch (encoding) {
+	case TextEncoding::Utf8: return QByteArray::fromHex("efbbbf");
+	case TextEncoding::Utf16LittleEndian: return QByteArray::fromHex("fffe");
+	case TextEncoding::Utf16BigEndian: return QByteArray::fromHex("feff");
+	case TextEncoding::Latin1: return {};
+	}
+	return {};
+}
+
+constexpr char16_t endOfFileByte = 0x1a;
+
+// Decodes payload in exactly one encoding. Unicode decoders must round-trip
+// to the same bytes: some UTF-16 decoder paths retain an unpaired surrogate or
+// omit a final odd byte without setting hasError(). ISO-8859-1 maps each byte
+// to one character, so it always succeeds.
+bool decodeExactly(QByteArrayView payload, TextEncoding encoding, QString* decoded)
+{
+	if (encoding == TextEncoding::Latin1) { *decoded = QString::fromLatin1(payload); return true; }
+	QStringDecoder decoder(converterEncoding(encoding), QStringConverter::Flag::Stateless | QStringConverter::Flag::ConvertInitialBom);
+	*decoded = decoder(payload);
+	QStringEncoder verifier(converterEncoding(encoding), QStringConverter::Flag::Stateless);
+	const QByteArray verifiedBytes = verifier(*decoded);
+	return !decoder.hasError() && decoded->isValidUtf16() && !verifier.hasError() && QByteArrayView(verifiedBytes) == payload;
+}
+
+// Normalises paragraph boundaries to LF and records the original separators.
+// A final 0x1A is the DOS end-of-file marker. NUL always makes the document a
+// read-only preview; so does any other control character except tab and form
+// feed, unless the text is 8-bit, where bytes 0x01-0x1F are Quake's low
+// console glyphs (gold brackets and digits) and are kept as they are.
+void splitParagraphs(const QString& decoded, TextFileDocument* document)
+{
+	const bool eightBit = document->encoding == TextEncoding::Latin1;
+	document->text.clear();
+	document->text.reserve(decoded.size());
+	std::array<int, 4> counts {};
+	for (qsizetype index = 0; index < decoded.size(); ++index) {
+		const QChar character = decoded[index];
+		if (character == QLatin1Char('\r') || character == QLatin1Char('\n') || character == QChar(0x2029)) {
+			TextLineEnding ending = TextLineEnding::Lf;
+			if (character == QLatin1Char('\r')) {
+				ending = TextLineEnding::Cr;
+				if (index + 1 < decoded.size() && decoded[index + 1] == QLatin1Char('\n')) { ending = TextLineEnding::CrLf; ++index; }
+			} else if (character == QChar(0x2029)) { ending = TextLineEnding::ParagraphSeparator; }
+			document->lineEndings.push_back(ending);
+			++counts[static_cast<int>(ending)];
+			document->text += QLatin1Char('\n');
+		} else if (character.unicode() == endOfFileByte && index + 1 == decoded.size()) {
+			document->endOfFileMarker = true;
+		} else {
+			document->text += character;
+			if (character.unicode() < 0x20 && character != QLatin1Char('\t') && character != QLatin1Char('\f')
+				&& (!eightBit || character.unicode() == 0)) {
+				document->error = QCoreApplication::translate("TextDocument", "Binary control characters were found. This preview is read-only.");
+			}
+		}
+	}
+	int highest = 0;
+	for (const auto ending : document->lineEndings) {
+		if (counts[static_cast<int>(ending)] > highest) {
+			highest = counts[static_cast<int>(ending)];
+			document->preferredLineEnding = ending;
+		}
+	}
+}
+
+QString previewText(QByteArrayView bytes, TextEncoding encoding)
+{
+	return encoding == TextEncoding::Latin1 ? QString::fromLatin1(bytes) : QString::fromUtf8(bytes);
+}
+
+// The shared decoder. With detection, invalidError names what was tried;
+// *invalidBytes reports that the bytes are not text in this encoding at all.
+TextFileDocument decodeIn(const QByteArray& bytes, TextEncoding encoding, const QString& invalidError, bool* invalidBytes = nullptr)
+{
+	if (invalidBytes) { *invalidBytes = false; }
+	TextFileDocument document;
+	document.readable = true;
+	document.encoding = encoding;
+	if (bytes.size() > textDocumentByteLimit) {
+		document.originalBytes = bytes.first(textDocumentByteLimit + 1);
+		document.text = previewText(QByteArrayView(bytes).first(textDocumentByteLimit), encoding);
+		document.truncated = true;
+		document.error = QCoreApplication::translate("TextDocument", "Text files larger than 4 MiB are read-only.");
+		return document;
+	}
+	document.originalBytes = bytes;
+	document.sha256 = hash(bytes);
+	const QByteArray mark = byteOrderMarkBytes(encoding);
+	const qsizetype markBytes = !mark.isEmpty() && bytes.startsWith(mark) ? mark.size() : 0;
+	document.byteOrderMark = markBytes > 0;
+	QString decoded;
+	if (!decodeExactly(QByteArrayView(bytes).sliced(markBytes), encoding, &decoded)) {
+		// A lossy preview is read-only. Its error must be displayed by the caller.
+		document.text = previewText(bytes, encoding);
+		document.error = invalidError;
+		if (invalidBytes) { *invalidBytes = true; }
+		return document;
+	}
+	splitParagraphs(decoded, &document);
+	return document;
+}
+
+// Restores the source's end-of-file marker and encodes. The 8-bit mode is
+// checked character by character first: Qt's Latin-1 encoder substitutes '?'
+// and, stateless, may not report it through hasError().
+bool encodeRestored(const TextFileDocument& source, QString restored, QStringView normalized, QByteArray* encoded, QString* error)
+{
+	const qsizetype unencodable = firstUnencodableCharacter(source.encoding, normalized);
+	if (unencodable >= 0) { if (error) { *error = unencodableCharacterMessage(source.encoding, normalized, unencodable); } return false; }
+	if (source.endOfFileMarker) { restored += QChar(endOfFileByte); }
+	if (!restored.isValidUtf16()) {
+		if (error) { *error = QCoreApplication::translate("TextDocument", "The edited text contains invalid Unicode and cannot be saved."); }
+		return false;
+	}
+	if (source.encoding == TextEncoding::Latin1) {
+		*encoded = restored.toLatin1();
+	} else {
+		QStringEncoder encoder(converterEncoding(source.encoding), QStringConverter::Flag::Stateless);
+		*encoded = encoder(restored);
+		if (encoder.hasError()) {
+			if (error) { *error = QCoreApplication::translate("TextDocument", "The edited text contains invalid Unicode and cannot be saved."); }
+			return false;
+		}
+	}
+	if (source.byteOrderMark) { encoded->prepend(byteOrderMarkBytes(source.encoding)); }
+	return true;
 }
 
 // A bounded, monotonic line correspondence: keep common edges first, then
@@ -94,71 +227,40 @@ bool sameResolvedFile(const QString& first, const QString& second)
 
 TextFileDocument decodeTextFile(const QByteArray& bytes)
 {
-	TextFileDocument document;
-	document.readable = true;
-	if (bytes.size() > textDocumentByteLimit) {
-		document.originalBytes = bytes.first(textDocumentByteLimit + 1);
-		document.text = QString::fromUtf8(QByteArrayView(bytes).first(textDocumentByteLimit));
-		document.truncated = true;
-		document.error = QCoreApplication::translate("TextDocument", "Text files larger than 4 MiB are read-only.");
-		return document;
-	}
-	document.originalBytes = bytes;
-	document.sha256 = hash(bytes);
-	// A lossy preview is read-only. Its error must be displayed by the caller.
-	document.text = QString::fromUtf8(bytes);
-	if (bytes.startsWith(QByteArray::fromHex("fffe0000")) || bytes.startsWith(QByteArray::fromHex("0000feff"))) {
+	if (bytes.size() <= textDocumentByteLimit
+		&& (bytes.startsWith(QByteArray::fromHex("fffe0000")) || bytes.startsWith(QByteArray::fromHex("0000feff")))) {
+		TextFileDocument document;
+		document.readable = true;
+		document.originalBytes = bytes;
+		document.sha256 = hash(bytes);
+		document.text = QString::fromUtf8(bytes);
 		document.error = QCoreApplication::translate("TextDocument", "UTF-32 is not supported. This preview is read-only.");
 		return document;
 	}
-	qsizetype bomBytes = 0;
-	if (bytes.startsWith(QByteArray::fromHex("efbbbf"))) { bomBytes = 3; }
-	else if (bytes.startsWith(QByteArray::fromHex("fffe"))) { document.encoding = TextEncoding::Utf16LittleEndian; bomBytes = 2; }
-	else if (bytes.startsWith(QByteArray::fromHex("feff"))) { document.encoding = TextEncoding::Utf16BigEndian; bomBytes = 2; }
-	document.byteOrderMark = bomBytes > 0;
-	QStringDecoder decoder(converterEncoding(document.encoding), QStringConverter::Flag::Stateless | QStringConverter::Flag::ConvertInitialBom);
-	const QByteArrayView payload = QByteArrayView(bytes).sliced(bomBytes);
-	const QString decoded = decoder(payload);
-	QStringEncoder verifier(converterEncoding(document.encoding), QStringConverter::Flag::Stateless);
-	const QByteArray verifiedBytes = verifier(decoded);
-	// Some UTF-16 decoder paths retain an unpaired surrogate or omit a final
-	// odd byte without setting hasError(). Require an exact, valid round trip.
-	if (decoder.hasError() || !decoded.isValidUtf16() || verifier.hasError() || QByteArrayView(verifiedBytes) != payload) {
-		document.error = QCoreApplication::translate("TextDocument", "The file is not valid UTF-8 or BOM-marked UTF-16. This preview is read-only.");
-		return document;
+	const QString invalid = QCoreApplication::translate("TextDocument", "The file is not valid UTF-8 or BOM-marked UTF-16. This preview is read-only.");
+	for (const auto encoding : {TextEncoding::Utf8, TextEncoding::Utf16LittleEndian, TextEncoding::Utf16BigEndian}) {
+		if (bytes.startsWith(byteOrderMarkBytes(encoding))) { return decodeIn(bytes, encoding, invalid); }
 	}
-	document.text.clear();
-	document.text.reserve(decoded.size());
-	std::array<int, 4> counts {};
-	for (qsizetype index = 0; index < decoded.size(); ++index) {
-		const QChar character = decoded[index];
-		if (character == QLatin1Char('\r') || character == QLatin1Char('\n') || character == QChar(0x2029)) {
-			TextLineEnding ending = TextLineEnding::Lf;
-			if (character == QLatin1Char('\r')) {
-				ending = TextLineEnding::Cr;
-				if (index + 1 < decoded.size() && decoded[index + 1] == QLatin1Char('\n')) { ending = TextLineEnding::CrLf; ++index; }
-			} else if (character == QChar(0x2029)) { ending = TextLineEnding::ParagraphSeparator; }
-			document.lineEndings.push_back(ending);
-			++counts[static_cast<int>(ending)];
-			document.text += QLatin1Char('\n');
-		} else {
-			document.text += character;
-			if (character.unicode() < 0x20 && character != QLatin1Char('\t') && character != QLatin1Char('\f')) {
-				document.error = QCoreApplication::translate("TextDocument", "Binary control characters were found. This preview is read-only.");
-			}
-		}
-	}
-	int highest = 0;
-	for (const auto ending : document.lineEndings) {
-		if (counts[static_cast<int>(ending)] > highest) {
-			highest = counts[static_cast<int>(ending)];
-			document.preferredLineEnding = ending;
-		}
-	}
-	return document;
+	// Without a BOM, valid UTF-8 wins; anything else is 8-bit text, which
+	// decodes losslessly. So is plain ASCII carrying Quake's low glyphs
+	// (control bytes other than NUL), which reads the same either way.
+	// Truncated previews stay UTF-8.
+	bool invalidUtf8 = false;
+	auto document = decodeIn(bytes, TextEncoding::Utf8, invalid, &invalidUtf8);
+	if (document.truncated || document.error.isEmpty()) { return document; }
+	const bool asciiGlyphs = !invalidUtf8 && !bytes.contains('\0')
+		&& std::none_of(bytes.cbegin(), bytes.cend(), [](char byte) { return static_cast<unsigned char>(byte) >= 0x80; });
+	return invalidUtf8 || asciiGlyphs ? decodeIn(bytes, TextEncoding::Latin1, invalid) : document;
 }
 
-TextFileDocument readTextFile(const QString& path)
+TextFileDocument decodeTextFileAs(const QByteArray& bytes, TextEncoding encoding)
+{
+	return decodeIn(bytes, encoding, QCoreApplication::translate("TextDocument", "The file is not valid %1. This preview is read-only.").arg(textEncodingName(encoding)));
+}
+
+namespace {
+
+TextFileDocument readTextFileWith(const QString& path, const std::function<TextFileDocument(const QByteArray&)>& decode)
 {
 	TextFileDocument document;
 	document.path = QDir::cleanPath(QFileInfo(path).absoluteFilePath());
@@ -175,10 +277,97 @@ TextFileDocument readTextFile(const QString& path)
 	}
 	const QString resolved = document.resolvedPath;
 	const QString absolute = document.path;
-	document = decodeTextFile(bytes);
+	document = decode(bytes);
 	document.path = absolute;
 	document.resolvedPath = resolved;
 	return document;
+}
+
+} // namespace
+
+TextFileDocument readTextFile(const QString& path)
+{
+	return readTextFileWith(path, [](const QByteArray& bytes) { return decodeTextFile(bytes); });
+}
+
+TextFileDocument readTextFileAs(const QString& path, TextEncoding encoding)
+{
+	return readTextFileWith(path, [encoding](const QByteArray& bytes) {
+		auto document = decodeTextFileAs(bytes, encoding);
+		document.encodingForced = true;
+		return document;
+	});
+}
+
+qsizetype firstUnencodableCharacter(TextEncoding encoding, QStringView text)
+{
+	if (encoding != TextEncoding::Latin1) { return -1; }
+	for (qsizetype index = 0; index < text.size(); ++index) {
+		if (text[index].unicode() > 0xff) { return index; }
+	}
+	return -1;
+}
+
+QString unencodableCharacterMessage(TextEncoding encoding, QStringView text, qsizetype offset)
+{
+	offset = std::clamp<qsizetype>(offset, 0, std::max<qsizetype>(0, text.size() - 1));
+	const QStringView before = text.first(std::min(offset, text.size()));
+	const qsizetype line = before.count(QLatin1Char('\n')) + 1;
+	const qsizetype column = offset - (before.lastIndexOf(QLatin1Char('\n')) + 1) + 1;
+	char32_t codePoint = offset < text.size() ? text[offset].unicode() : 0;
+	QString shown = offset < text.size() ? QString(text[offset]) : QString();
+	if (offset + 1 < text.size() && text[offset].isHighSurrogate() && text[offset + 1].isLowSurrogate()) {
+		codePoint = QChar::surrogateToUcs4(text[offset], text[offset + 1]);
+		shown = text.sliced(offset, 2).toString();
+	}
+	const QString hex = QStringLiteral("%1").arg(static_cast<uint>(codePoint), 4, 16, QLatin1Char('0')).toUpper();
+	return QCoreApplication::translate("TextDocument", "Line %1, column %2: '%3' (U+%4) cannot be stored in this %5 file. Remove it, or use Save As to save the file as UTF-8.")
+		.arg(line).arg(column).arg(shown, hex, textEncodingLabel(encoding));
+}
+
+qsizetype textHighByteCount(const TextFileDocument& document)
+{
+	if (document.encoding != TextEncoding::Latin1) { return 0; }
+	return std::count_if(document.text.cbegin(), document.text.cend(), [](QChar character) { return character.unicode() >= 0x80 && character.unicode() <= 0xff; });
+}
+
+void convertTextLineEndings(TextFileDocument* document, TextLineEnding ending)
+{
+	if (!document) { return; }
+	document->lineEndings.fill(ending);
+	document->preferredLineEnding = ending;
+	document->formatConverted = true;
+}
+
+void convertTextEncoding(TextFileDocument* document, TextEncoding encoding)
+{
+	if (!document) { return; }
+	document->encoding = encoding;
+	document->byteOrderMark = false;
+	document->formatConverted = true;
+}
+
+QString toggleQuakeGoldText(QStringView text, qsizetype* changed)
+{
+	QString toggled = text.toString();
+	qsizetype count = 0;
+	for (auto& character : toggled) {
+		const char16_t unit = character.unicode();
+		if ((unit >= 0x20 && unit <= 0x7f) || (unit >= 0xa0 && unit <= 0xff)) {
+			character = QChar(static_cast<char16_t>(unit ^ 0x80));
+			++count;
+		}
+	}
+	if (changed) { *changed = count; }
+	return toggled;
+}
+
+std::optional<TextEncoding> textEncodingFromName(const QString& name)
+{
+	const QString key = name.trimmed().toLower();
+	if (key == QStringLiteral("utf-8") || key == QStringLiteral("utf8")) { return TextEncoding::Utf8; }
+	if (key == QStringLiteral("latin-1") || key == QStringLiteral("latin1") || key == QStringLiteral("iso-8859-1")) { return TextEncoding::Latin1; }
+	return std::nullopt;
 }
 
 bool encodeTextFile(const TextFileDocument& source, const QString& text, QByteArray* bytes, QString* error)
@@ -189,7 +378,7 @@ bool encodeTextFile(const TextFileDocument& source, const QString& text, QByteAr
 	bytes->clear();
 	if (!source.editable()) { return fail(source.error.isEmpty() ? QCoreApplication::translate("TextDocument", "This document cannot be saved.") : source.error); }
 	if (text.size() > textDocumentByteLimit) { return fail(QCoreApplication::translate("TextDocument", "The edited text exceeds the 4 MiB limit.")); }
-	if (text == source.text) { *bytes = source.originalBytes; return true; }
+	if (text == source.text && !source.formatConverted) { *bytes = source.originalBytes; return true; }
 	// Input is the normalized editor text, never a silent encoding conversion.
 	if (text.contains(QLatin1Char('\r')) || text.contains(QChar(0x2029))) { return fail(QCoreApplication::translate("TextDocument", "Editor text must use LF paragraph boundaries.")); }
 	const bool mixed = std::any_of(source.lineEndings.cbegin(), source.lineEndings.cend(),
@@ -207,18 +396,17 @@ bool encodeTextFile(const TextFileDocument& source, const QString& text, QByteAr
 				? source.lineEndings[original] : source.preferredLineEnding);
 		}
 	}
-	QStringEncoder encoder(converterEncoding(source.encoding), QStringConverter::Flag::Stateless);
-	QByteArray encoded = encoder(restored);
-	if (encoder.hasError() || !restored.isValidUtf16()) { return fail(QCoreApplication::translate("TextDocument", "The edited text contains invalid Unicode and cannot be saved.")); }
-	// This also rejects newly inserted binary controls and verifies the exact
-	// decoder/encoder pair. No replacement characters can enter a saved file.
-	if (source.byteOrderMark) {
-		encoded.prepend(QByteArray::fromHex(source.encoding == TextEncoding::Utf8 ? "efbbbf"
-			: source.encoding == TextEncoding::Utf16LittleEndian ? "fffe" : "feff"));
-	}
+	QByteArray encoded;
+	QString encodeError;
+	if (!encodeRestored(source, std::move(restored), text, &encoded, &encodeError)) { return fail(encodeError); }
 	if (encoded.size() > textDocumentByteLimit) { return fail(QCoreApplication::translate("TextDocument", "The encoded file exceeds the 4 MiB limit.")); }
-	const TextFileDocument verified = decodeTextFile(encoded);
-	if (!verified.editable() || verified.text != text) { return fail(QCoreApplication::translate("TextDocument", "The edited text cannot be saved without changing its characters.")); }
+	// This also rejects newly inserted binary controls and verifies the exact
+	// decoder/encoder pair, in the source's encoding and never by detection.
+	// No replacement characters can enter a saved file.
+	const TextFileDocument verified = decodeTextFileAs(encoded, source.encoding);
+	if (!verified.editable() || verified.text != text || verified.endOfFileMarker != source.endOfFileMarker) {
+		return fail(QCoreApplication::translate("TextDocument", "The edited text cannot be saved without changing its characters."));
+	}
 	*bytes = encoded;
 	return true;
 }
@@ -265,14 +453,16 @@ bool encodeTextFileEdits(const TextFileDocument& source, const QVector<TextFileE
 		}
 	}
 	sourceRange(source.text.size(), true);
-	QStringEncoder encoder(converterEncoding(source.encoding), QStringConverter::Flag::Stateless);
-	QByteArray encoded = encoder(restored);
-	if (source.byteOrderMark) { encoded.prepend(QByteArray::fromHex(source.encoding == TextEncoding::Utf8 ? "efbbbf" : source.encoding == TextEncoding::Utf16LittleEndian ? "fffe" : "feff")); }
-	if (encoder.hasError() || encoded.size() > textDocumentByteLimit || normalized.size() > textDocumentByteLimit) {
+	QByteArray encoded;
+	QString encodeError;
+	if (!encodeRestored(source, std::move(restored), normalized, &encoded, &encodeError)) { return fail(encodeError); }
+	if (encoded.size() > textDocumentByteLimit || normalized.size() > textDocumentByteLimit) {
 		return fail(QCoreApplication::translate("TextDocument", "The edited file exceeds its size limit or contains invalid Unicode."));
 	}
-	const auto verified = decodeTextFile(encoded);
-	if (!verified.editable() || verified.text != normalized) { return fail(QCoreApplication::translate("TextDocument", "The edited text cannot be saved without changing its characters.")); }
+	const auto verified = decodeTextFileAs(encoded, source.encoding);
+	if (!verified.editable() || verified.text != normalized || verified.endOfFileMarker != source.endOfFileMarker) {
+		return fail(QCoreApplication::translate("TextDocument", "The edited text cannot be saved without changing its characters."));
+	}
 	*bytes = std::move(encoded);
 	if (text) { *text = std::move(normalized); }
 	return true;
@@ -416,9 +606,16 @@ QString textEncodingName(TextEncoding encoding)
 	switch (encoding) {
 	case TextEncoding::Utf16LittleEndian: return QStringLiteral("UTF-16 LE");
 	case TextEncoding::Utf16BigEndian: return QStringLiteral("UTF-16 BE");
+	case TextEncoding::Latin1: return QStringLiteral("ISO-8859-1");
 	case TextEncoding::Utf8: return QStringLiteral("UTF-8");
 	}
 	return QStringLiteral("UTF-8");
+}
+
+QString textEncodingLabel(TextEncoding encoding)
+{
+	if (encoding == TextEncoding::Latin1) { return QCoreApplication::translate("TextDocument", "8-bit (ISO-8859-1)"); }
+	return textEncodingName(encoding);
 }
 
 QString textLineEndingName(TextLineEnding ending)
@@ -439,9 +636,13 @@ QString textFileFormatLabel(const TextFileDocument& document)
 		const QString label = textLineEndingName(ending);
 		if (!endings.contains(label)) { endings << label; }
 	}
-	const QString encoding = document.byteOrderMark ? QCoreApplication::translate("TextDocument", "%1 with BOM").arg(textEncodingName(document.encoding)) : textEncodingName(document.encoding);
-	const QString newline = endings.isEmpty() ? QCoreApplication::translate("TextDocument", "No line endings")
+	// A conversion applies to lines added later too, so name it even before
+	// the document has a line break.
+	if (endings.isEmpty() && document.formatConverted) { endings << textLineEndingName(document.preferredLineEnding); }
+	const QString encoding = document.byteOrderMark ? QCoreApplication::translate("TextDocument", "%1 with BOM").arg(textEncodingLabel(document.encoding)) : textEncodingLabel(document.encoding);
+	QString newline = endings.isEmpty() ? QCoreApplication::translate("TextDocument", "No line endings")
 		: endings.size() == 1 ? endings.first() : QCoreApplication::translate("TextDocument", "Mixed: %1").arg(endings.join(QStringLiteral("/")));
+	if (document.endOfFileMarker) { newline = QCoreApplication::translate("TextDocument", "%1 · DOS end-of-file marker").arg(newline); }
 	return QCoreApplication::translate("TextDocument", "%1 · %2").arg(encoding, newline);
 }
 

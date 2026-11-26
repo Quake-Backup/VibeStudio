@@ -22,6 +22,7 @@ Release packages also include the manual as HTML: open
 - **Use the studio**
   - [Projects and game installations](#projects-and-game-installations)
   - [Level editing](#level-editing)
+  - [Map scripts for idTech4](#map-scripts-for-idtech4)
   - [Editor profiles and controls](#editor-profiles-and-controls)
   - [Packages](#packages)
   - [Package and release](#package-and-release)
@@ -201,6 +202,10 @@ workflow on GitHub Actions). Those runs are failing at the moment (see
   has a finished, reviewed translation.
 - **The games themselves.** Tests check the files SlopStudio writes, but few of
   those files have been loaded in every game and source port they target.
+- **idTech4 games.** Doom 3, Quake 4, Prey and The Dark Mod support (maps,
+  entity definitions, map scripts, materials, builds with `dmap` and launching)
+  is tested only with small files the tests write and with stand-in programs.
+  No map has been opened from, built by or played in those games yet.
 - **Hard failures.** Safe package saving has not been verified after a power
   loss or on network drives.
 - **Graphics drivers.** The OpenGL and Vulkan renderers have been tried on a
@@ -258,7 +263,7 @@ exact limits.
 | Area | Main limitations |
 | --- | --- |
 | Everywhere | 3D views and material previews need OpenGL 3.3 or Vulkan 1.0; without either they stay empty and say why. Performance on large maps and packages has not been measured. |
-| Level editing | The 3D view shows textures, but not Quake III shader effects such as blending, animation and deformation, nor Doom sector lighting and skies. Doom maps need an external node builder after geometry edits. |
+| Level editing | The 3D view shows textures, but not Quake III shader effects such as blending, animation and deformation, nor Doom sector lighting and skies. Doom maps need an external node builder after geometry edits. idTech4 maps have no Doom 3 lighting mode, no light volumes in the camera and no curve editing; prefabs and TrenchBroom layers are not offered for them. |
 | Editor profiles | Profiles reproduce keys, mouse gestures, camera and layout, not every behaviour of the original editors, and they do not add other engines' formats. |
 | Models | Formats from Doom source ports to the Doom 3 family are read, but only tested against files the tests build, not real game files. Skeletal models are posed into frames; joints and weights cannot be edited yet. MD5, IQM and ASE exports have not been loaded in the original games. |
 | Textures | Sprites, WAD3 textures and wall definitions have not been loaded in the games. A canvas holds at most 4,194,304 pixels (2048 × 2048) and 32 layers or frames. |
@@ -267,7 +272,7 @@ exact limits.
 | Releases | A release finds what maps, models and shader scripts name, and what QuakeC, Quake III menus and configs, and DECORATE, ZScript, SNDINFO and MAPINFO name in full. Files that compiled game code loads, or whose names a script builds while the game runs, must be added with include patterns. Telling the game's files from yours needs the game indexed first. Not yet tried with real game installations. |
 | Code | Language-server support is an early client that some servers will not work with. |
 | Materials and shaders | The preview is an approximation on a single shape, without map lightmaps or Doom 3 fragment programs beyond the light interaction; videos show a placeholder. Return to Castle Wolfenstein, Enemy Territory and Jedi Knight shader keywords are read with a warning, but only Enemy Territory's implicit images are drawn. Not yet tried on real game packages. |
-| Build and launch | SlopStudio does not include the compiler programs; you point it at your own. Its own SlopMap2 and SlopMap3 compilers have not yet been tested end to end inside SlopStudio. |
+| Build and launch | SlopStudio does not include the compiler programs; you point it at your own. Its own SlopMap2 and SlopMap3 compilers have not yet been tested end to end inside SlopStudio. idTech4 maps are built by the game's own `dmap`, which some source ports leave out; the game opens its window while it compiles. Doom 3 BFG Edition's `.resources` files are not read. |
 | First-run setup | A checklist that opens the right settings; role presets, guided project creation and a toolchain check are not part of it yet. |
 | AI | Agentic workflows are not built. Cloud connectors need your own API keys. |
 | Languages and accessibility | No finished translations. Not yet tested with real screen readers. |
@@ -695,7 +700,8 @@ test map into a game only after you allow it. See
 **Open Build Toolchains** opens the **Build** page. Its **Toolchain** tab lists
 each compiler tool (SlopMap2 for Quake and Quake II, SlopMap3 for Quake III,
 ZDBSP and ZokumBSP for Doom), whether it was found, and where its path comes
-from. SlopStudio also looks on your `PATH`. SlopMap2 and SlopMap3 are
+from. Doom 3, Quake 4, Prey and The Dark Mod maps are built by the game itself,
+so for them the installation you add is the compiler. SlopStudio also looks on your `PATH`. SlopMap2 and SlopMap3 are
 SlopStudio's own compilers; stock ericw-tools and q3map2 programs can still be
 used, but you choose them with **Locate…**.
 
@@ -1202,7 +1208,12 @@ permission.
 
 Detection looks in common Steam library folders, including extra libraries listed by Steam, and in
 common GOG folders. It recognises a game by its folder name, its program and its data files, such as
-`id1/pak0.pak` for Quake, whatever the case of their names. A folder is offered as one game: the
+`id1/pak0.pak` for Quake, whatever the case of their names. Doom 3 (with its BFG Edition, dhewm3
+and RBDOOM-3-BFG), Quake 4, Prey (2006) and The Dark Mod are recognised by their base game folder
+(`base`, `q4base` or `darkmod`) together with the folder name, Doom 3's `base/pak000.pk4` or the
+game's program. The Dark Mod's installation folder is the one that holds its `darkmod` folder. These
+games have been tested only with made-up folders, and SlopStudio does not read Doom 3 BFG Edition's
+`.resources` files. A folder is offered as one game: the
 game whose data files are in it or, when none are found, the game whose name fits the folder best,
 at a lower match percentage. It looks for the program in the game folder and up to two folders below
 it, such as `bin/x64`; for a program kept deeper, add the installation with
@@ -1236,7 +1247,9 @@ provides. The index is kept with SlopStudio's own data, never in the game folder
 Each row says **assets indexed**, **assets not indexed** or **asset index out of date**; an index
 goes out of date when the game's packages change, for example after a patch. Indexing knows the
 standard packages of Quake, Quake II, Quake III Arena, Doom, Heretic and Hexen and their official
-expansions, plus any base packages saved in the profile. See [Package and release](manual/releases.md).
+expansions, every `.pk4` in the base folder of Doom 3 (and Resurrection of Evil), Quake 4, Prey and
+The Dark Mod, whose `.mtr` material names it also remembers, plus any base packages saved in the
+profile. See [Package and release](manual/releases.md).
 
 #### Allow test maps
 
@@ -1245,7 +1258,9 @@ folder, so launching a build from the Build page needs to copy the map there. Th
 Build page asks whether to **Allow Test Maps** for that installation; if you allow it, the profile
 keeps that permission. The **Allow test maps** check box in **Game Installations** grants or
 withdraws the same permission for the selected profile, and rows with permission show
-**test maps allowed**. Only the built map and its lighting files are copied. See
+**test maps allowed**. Only the built map and its lighting files are copied, or for Doom 3, Quake 4,
+Prey and The Dark Mod the map with its `.script` and the `.proc`, `.cm` and `.aas` files `dmap`
+wrote. Building those maps runs the game but writes nothing into its folder. See
 [Build and launch](manual/build-and-launch.md).
 
 ### Search and replace across the project
@@ -1352,7 +1367,8 @@ slopstudio --cli workspace create ./work.slopworkspace --project ./mymod --activ
 ## Level editing
 
 The **Levels** page opens, edits, checks and saves maps for Doom-family games (Doom and Hexen maps in WADs, including
-UDMF) and Quake-family games (Quake, Quake II and Quake III `.map` files), then hands them to the **Build** page.
+UDMF), Quake-family games (Quake, Quake II and Quake III `.map` files) and idTech4 games (Doom 3, Quake 4, Prey and
+The Dark Mod `.map` files), then hands them to the **Build** page.
 
 > [!NOTE]
 > **Status: Partial.** Opening, editing, undo, validation and saving work for every format below and are covered by
@@ -1375,7 +1391,7 @@ production readiness.
    document bar, or type a name such as `MAP07` or `E2M1` there.
 
 SlopStudio works out the game from the file. If it guesses wrong, change the engine list on the document bar from
-**Auto** to **idTech1**, **idTech2** or **idTech3** and choose **Reload**. The empty page lists **Recent maps**, and
+**Auto** to **idTech1**, **idTech2**, **idTech3** or **idTech4** and choose **Reload**. The empty page lists **Recent maps**, and
 **File** > **Go to File…** (<kbd>Ctrl</kbd>+<kbd>P</kbd>) finds a map in your project or the open package. A map opened
 from a package is a temporary copy, so its first save asks where to keep it.
 
@@ -1677,6 +1693,20 @@ the tools the open map can use are shown, and the material strip below holds the
   wholly of clip. **Nodraw** hides brushes that draw nothing in game, every face nodraw, so on Quake III maps it also
   takes caulked, clip and trigger brushes whose shaders are nodraw.
 
+  On an idTech4 map (Doom 3, Quake 4, Prey or The Dark Mod; Partial, and untested on real game data) the filters go
+  by Doom 3 material names and the material decls (`materials/*.mtr`) of the package you have open and the game's
+  base packages, as there are no face flags. **Visportals** hides brushes with a visportal face
+  (`textures/editor/visportal`, or a material with the areaportal surface parm), **AAS Solid** and **AAS Obstacle**
+  the monsters' navigation brushes (`textures/editor/aassolid` and `aasobstacle`), **Moveable Clip** brushes of
+  moveable clip, and **Shadow Casters** the shadow-only brushes (`textures/common/shadow` and its variants, or a
+  material that forces shadows and has no stages). **Clip**, **Player Clip** and **Monster Clip** read Doom 3's
+  underscore names (`player_clip`, `monster_clip`, `clip_plusmovables`, `collision`), **Nodraw** also takes
+  materials with no stages, **Triggers** also takes brushes made wholly of trigger materials such as
+  `textures/common/trigmulti`, and **Models** takes every entity whose `model` key names a model file or model decl,
+  such as a func_static, but not one whose `model` key is its own name, which is its brushes. Detail, Structural,
+  Weapon Clip, Bot Clip, Hint, Skip, Area Portals, Cluster Portals, Light Grid and Fog are not offered there, and
+  the five idTech4 kinds are not offered on other maps. None of the idTech4 kinds has a default key.
+
   **World Brushes** counts worldspawn, func_group and func_detail as the world, as Radiant does, and **Entities**
   is everything else, doors and triggers included. **Brushes** hides every brush whoever owns it but leaves patches
   to **Patches**, as TrenchBroom's **Show Brushes** does. **Point Entities** leaves lights and models to their own
@@ -1865,7 +1895,7 @@ Most actions are in the **Edit** menu, the right-click menu of the views and the
 
 | To | Do this |
 | --- | --- |
-| Add an entity | Choose **Add Entity…**, or drag a class from the **Entities** tab onto a 2D view (<kbd>Enter</kbd> or **Place in View** places it in the middle of the view). The new entity is selected, so its keys are on the **Inspector** at once. The classes come from your [entity definitions](manual/levels.md#check-maps-and-entities), or from the built-in classes of Quake, Quake II or Quake III Arena, each marked with its editor colour. |
+| Add an entity | Choose **Add Entity…**, or drag a class from the **Entities** tab onto a 2D view (<kbd>Enter</kbd> or **Place in View** places it in the middle of the view). The new entity is selected, so its keys are on the **Inspector** at once. The classes come from your [entity definitions](manual/levels.md#check-maps-and-entities), or from the built-in classes of Quake, Quake II, Quake III Arena or the minimal idTech4 set, each marked with its editor colour. |
 | Add a brush | Choose a shape on the [**Shapes** tab](manual/levels.md#build-with-shapes) and drag over empty space in a 2D view (profiles such as TrenchBroom and the Radiant family), or in the 3D view with **Draw Brush** on, dragging a footprint and using the wheel for depth. **Add Brush…** previews a box, wedge, cylinder, cone or sphere first. |
 | Make a brush entity | Select brushes and choose a class under **Brush Entities** on the **Entities** tab, or **Brush Entity** > **Tie to Entity…** in the right-click menu, as in Hammer and Radiant. With no brushes selected, the class arrives as a new brush where you drop it. **Move to World** gives an entity's brushes back to the world; an entity left with none goes. |
 | Create an entity by class | Every point and brush class of your entity definitions has its own **Create** command, such as **Create light** or **Create func_door**, as in TrenchBroom: type the class in command search, or give it keys in **Help** > **Keyboard Shortcuts** (no profile gives them keys, as TrenchBroom does not). A point class goes in at the pointer in the view you used last, or in the middle of that view, its definition box standing on the brush surface or plane there and lined up with the grid, as **Paste at Cursor** places objects. A brush class makes the selected brushes and patches, with those of selected brush entities, into one, so it waits until brushes are selected; the **Brush Entity** menu uses the same commands and shows their keys. **Create Entity…** (**Edit** > **Brush Entities**, the **Create** menu above the views, or the **Tools** tab) lets you type a class instead. The commands follow the loaded definitions, and keys you give a class are kept while a map without it is open. Each is one undo step; a locked or hidden brush, one outside the open group, or a locked current layer refuses it with the reason. |
@@ -3732,6 +3762,66 @@ arguments, so review these in **UDMF Properties…** when a copy needs independe
 nodes current; copying polyobject controls requires a node rebuild. Creating a new thing from a type, deleting things
 and creating or copying geometry are not available for UDMF yet.
 
+### Edit idTech4 maps
+
+Doom 3, Quake 4, Prey and The Dark Mod maps (idTech4) open on the **Levels** page with the same brush, patch and entity
+tools as Quake III maps, and follow idTech4's own rules where the games differ.
+
+> [!NOTE]
+> **Status: Partial.** idTech4 maps open, edit and save, and the tests cover them with small maps the tests write
+> themselves. Nothing here has been tried on maps from the games yet.
+
+#### Open and create idTech4 maps
+
+- A `.map` file that starts with a `Version` line (`Version 2` for Doom 3, Prey and The Dark Mod, `Version 3` for
+  Quake 4) opens as an idTech4 map; **Map Info** shows it as **idTech4 MAP (Version 2)**. To open a map without that
+  line as idTech4, choose **idTech4** in the engine list on the document bar and choose **Reload**.
+- **File** > **New Map…** offers **Doom 3**, **Quake 4**, **Prey** and **The Dark Mod**. The starter room is caulked
+  with `textures/common/caulk` and holds a named player start and a light with a `light_radius`. On the command line:
+  `slopstudio --cli map new --game doom3 --preset room --output ./maps/test.map`.
+- An unedited idTech4 map saves byte for byte, its `Version` line included.
+
+#### Brush entities and their origin
+
+idTech4 stores the brushes and patches of every entity except worldspawn relative to that entity's `origin`, turned by
+its `rotation`. SlopStudio shows them where the game draws them and converts them back when it saves:
+
+- Moving a brush entity moves its brushes and its `origin` together; the file keeps the brushes around the origin.
+- Typing a new `origin` or `rotation` in the **Inspector** leaves the brushes where they are in the world, and the next
+  save writes them around the new origin, so the game draws the entity where you see it.
+- Copied brushes hold world coordinates on the clipboard. **Export Selection as Map** writes an idTech4 file, with its
+  `Version` line and each entity's brushes around its origin.
+- New brushes are written as `brushDef3`, and the studio's own defaults such as `common/caulk` take idTech4's full
+  name, `textures/common/caulk`.
+
+#### Names, targets and binds
+
+- Every idTech4 entity has a unique `name`. New entities are named after their class (`light_1`), copies and pasted
+  entities get a free name, and a brush entity's `model` key follows its name. **Make Brush Entity** also gives the new
+  entity a `model` key and puts its `origin` at the middle of its brushes, as DoomEdit does.
+- Arrows run from `target`, `target1`, `target2`… and `bind` keys to the entity with that `name`; a dotted arrow is a
+  bind. **Select Connected Entities** follows the same keys.
+- **Connect Entities** gives each source the next free target key (`target`, then `target1`, `target2`…) and keeps the targets it
+  already had.
+- In the **Inspector**, a target or bind value suggests the names in the map, and the row's menu has **Find Entity Named
+  …**. A `gui`, `gui2` or `gui3` row has **Open GUI in Code** when the file is in the map's game folder or the project.
+- Turning a model, light or other point entity writes its `rotation` key. A turn about the vertical axis updates
+  `angle` instead when the entity has one and no `rotation`.
+
+#### Lights
+
+Select an idTech4 light to see what it lights in the 2D views: a dashed box of its `light_radius`, with a cross where its
+shadows are cast from (`light_center`), or the dashed pyramid of a projected light from its `light_target`,
+`light_right` and `light_up` keys, clipped by `light_start` and `light_end`. The camera does not draw light volumes yet.
+
+#### What idTech4 maps cannot do yet
+
+- **Prefabs** and TrenchBroom layer and group storage are not offered for idTech4 maps; layers and groups are kept in
+  SlopStudio's own note.
+- Faces written with three points (an older form some converted maps use) are read in world coordinates, as id's loader
+  reads them.
+- The camera has no Doom 3 lighting mode, and curves (`curve_` keys) are not drawn.
+
 ### Undo, redo and recover
 
 - **Undo** (<kbd>Ctrl</kbd>+<kbd>Z</kbd>) and **Redo** (<kbd>Ctrl</kbd>+<kbd>Y</kbd> or
@@ -3881,18 +3971,56 @@ added to worldspawn still shifts the numbers of brushes in later entities.
   looks in the project's `.slopstudio/definitions`, `definitions`, `defs`, `scripts`, `base/scripts` and `entities`
   folders. **Project** > **Load Entity Definitions…** does the same. The map is then checked for unknown classes,
   undeclared keys, invalid values, missing required keys, unknown spawnflags, and targets that name nothing. An `.ent`
-  file lists placed entities only, so it cannot check key types or spawnflag names.
+  file lists placed entities only, so it cannot check key types or spawnflag names. Opening a definition file from
+  **Go to File**, a drop or the command line sets this path only when it is empty; otherwise the file opens as text
+  in **Code** with a **Use as Entity Definitions** notice, and a `.ent` in a `maps` folder (a map's own entity lump)
+  always opens as text.
+- **Definitions and code.** With one entity selected, the inspector's **Defined in** row opens the class's
+  definition at its line, and a **Spawn function** row opens the project's code that spawns it in **Code**: the
+  QuakeC function named after the class, or `SP_<class>` in C game code, found in the open Code tabs and the
+  project's code index. Before the project's code has been read, the row says **Find in project code**; activate it
+  to read the code (listed in the Activity Center), and the row then names the function. In **Code**, **Find Maps
+  Using Class** lists the project maps that place a class.
+- **idTech4 entity definitions.** **Partial.** For a Doom 3-family map (one with a `Version` header), SlopStudio reads
+  the game's own `entityDef` declarations: the `def/*.def` files of the selected idTech4 game installation's `.pk4`
+  packages and base folder, then those of the project folder (its `def/` folder and its own `.pk4` packages). It
+  follows Doom 3's order: a later package replaces an earlier package's file of the same name, a loose file replaces
+  a packaged one, the files are read in name order, and the first declaration of a class wins. The reading runs in
+  the background, with the status bar's **Activity** ring turning, and starts by itself when such a map opens; it runs
+  again when the project or the installation changes. You can also give a `def` folder, a `.def` file or a `.pk4`
+  package under **Entity Definitions** and choose **Load**. Each class takes its kind, colour, size, description and
+  key types from the editor keys DoomEdit reads (`editor_color`, `editor_mins`/`editor_maxs`, `editor_usage`,
+  `editor_var`, `editor_bool`, `editor_snd`, `editor_mat` and the rest), its defaults from the declaration's own keys,
+  and everything it inherits through `inherit`. Declarations without editor keys, or with `editor_ignore` or
+  DarkRadiant's `editor_visibility` `hidden`, stay out of the class lists; the game can still spawn them. The
+  **Inspector**'s **Defined in** row names the `.def` file. SlopStudio is pre-alpha and this has only been tried on
+  small test files, not on a game's real data.
+- **idTech4 checks.** **Partial.** An idTech4 map is checked by idTech4's rules rather than Quake's: every entity
+  but worldspawn should have a `name`, and names must be unique (the game refuses to load a map with two entities of
+  one name); `target`, `target1` … and `bind` must name an entity, and an entity must not target or bind itself; an
+  entity that owns brushes or patches needs a `model` key equal to its name, because `dmap` names the compiled
+  brushes after the entity and the game shows only what `model` names; a light, or an entity with brushes, without a
+  name stops `dmap`; and a class needs a `spawnclass` or `spawnfunc` for the game to spawn it. A worldspawn
+  `forceEntityNames` key, which names every unnamed entity as the map loads, quiets the missing-name checks.
 - **Built-in classes.** With no definitions found, a Quake-family map is checked against the classes of the stock
   game it looks like: Quake, Quake II or Quake III Arena, taken from id Software's GPL game code, with the
   Quake compiler classes SlopMap2 inherits from ericw-tools, such as `func_detail`. A mod's own classes read as unknown until you load its
-  definitions, and **Health** and the **Checklist** say which classes were used.
+  definitions, and **Health** and the **Checklist** say which classes were used. An idTech4 map with no game or
+  project `entityDef` files gets a minimal built-in set of its core classes (worldspawn, player starts, `light`, the
+  common `func_`, `trigger_` and `target_` classes, `path_corner`, `speaker` and `info_location`), written from id
+  Software's GPL DOOM-3 game code; a game's own definitions carry far more and always replace it.
 - **Dependencies.** Choose **Dependencies** in the header. The scan reads the package or asset folder open on the
   **Packages** page or, with none open, the project's folders. It lists textures, shader images, models, model
   materials and sounds, marking missing and ambiguous ones; with the game's assets indexed (see
   [Package and release](manual/releases.md#before-you-start)), references the game provides show as **Provided by the
   game**. Tick **Problems only** to filter, **Select in Map** to find the objects that use an asset, and **Copy
   JSON** for the full report. **Export Assets…** writes the resolved files of a package to a new package; when the
-  scan read the project, **Package Map…** releases the map instead.
+  scan read the project, **Package Map…** releases the map instead. On an idTech4 map (Partial) it reads the
+  package's decl files instead of shader scripts and also lists model decls with their meshes, animations and
+  skins, `skin` and `skin_*` skins, `s_shader` and `snd_*` sound shaders with their sound files, `gui` files, a
+  light's `texture`, `mtr_*` materials, `def_*` entityDefs, `fx`, particles and the map's own `.script`. A decl only
+  the game declares shows as missing unless the review is given the game's decls; compiled `.proc`, `.cm` and
+  `.aas` files are build outputs and are not listed.
 - **Package Map.** Choose **Package Map** in the header to release the map with its build and every custom asset it
   uses, leaving the game's own files out. See [Package and release](manual/releases.md).
 - **Leaks.** **Build** > **Load Leak Trail…** draws a compiler `.pts` or `.lin` file over the map.
@@ -5038,6 +5166,169 @@ filtered, including a pick of a different, visible face on that brush.
 `map smart-tag` provides the same edit and choice query from the CLI. Native
 input and macOS/Linux acceptance testing remain open.
 
+## Map scripts for idTech4
+
+Doom 3, Quake 4, Prey and The Dark Mod run a script beside each map:
+`maps/test/lab.map` has `maps/test/lab.script`. SlopStudio reads that script
+with the map, shows which functions the map's entities call, checks the
+entities the script names, and adds a function when an entity calls one that
+does not exist yet.
+
+> [!NOTE]
+> **Status: Partial.** The map-script check and both edits work from the
+> command line and are the service the **Levels** page uses; automated tests
+> cover them with small scripts the tests write. SlopStudio is pre-alpha: none
+> of this has been tried on real Doom 3, Quake 4, Prey or The Dark Mod maps,
+> and Quake 4 and Prey are assumed to follow Doom 3's map-script rules without
+> having been checked against their games. Highlighting and the outline of
+> `.script` and `.gui` files come from the **Code** page itself; see
+> [Code, scripts and shaders](manual/code.md).
+
+### Open a map's script
+
+The game looks for the script at one place only: the map's path with `.map`
+replaced by `.script`, in the same folder. On the **Levels** page:
+
+1. Open the map and choose **Open Map Script** (command palette, or the brush
+   entity commands of the **Edit** menu). The script opens on the **Code** page
+   at its `main` function.
+2. The **Health** tab has a **MAP SCRIPT** section with every problem the
+   report finds. Press <kbd>Enter</kbd> on a row to select the entity it is
+   about, or to open the script at the line it is about.
+3. In the **Inspector**, open the menu of a `call` row (right-click, or the
+   <kbd>Menu</kbd> key) and choose **Open Function in Code** to go to the
+   function that key starts.
+
+The report is read again the next time the **Levels** page refreshes after
+the map or its script file changes, for example when you select something.
+
+From the command line, `map script` prints the same report:
+
+```sh
+slopstudio --cli map script base/maps/test/lab.map
+```
+
+It names the script it read, what runs when the map starts, each function in
+the script with the entities that call it and the entities it names, and
+every problem found.
+
+### Find what an entity calls
+
+idTech4 entities name script functions in keys:
+
+- On **worldspawn**, every key that starts with `call` (`call`, `call2`,
+  `call_lights` and so on). Each function starts when the map loads. A missing
+  one stops the map from loading, so SlopStudio reports it as an error.
+- On any other entity, the `call` key. Triggers start the function when they
+  fire; a missing one only draws a warning in the game, and the trigger then
+  does nothing.
+- On `target_callobjectfunction`, `call` names a method that each of the
+  entity's targets runs on its own script object. SlopStudio lists these but
+  can only find the method when a script it read declares it.
+
+A function name may be qualified with namespaces, such as `map_lab::open_door`.
+Names are looked up as the game does: from the outermost scope, and a name a
+namespace lacks is looked for in the namespaces around it.
+
+For one entity, the report lists each call key with the function it reaches
+and its line, or says that it is missing. `--json` adds the entity id
+(`entity:<id>`), the key's line in the map and the function's file and line,
+for scripts and the Levels page alike.
+
+### Create a missing function
+
+When a call key names a function no script defines, choose **Create Function
+in Map Script** from that `call` row's menu in the **Inspector**. SlopStudio
+adds an empty function to the map's script, creating the script first if the
+map has none, saves the file and opens it on the **Code** page inside the new
+function:
+
+- `map_lab::open_door` goes into the last `namespace map_lab { }` block of the
+  script, before its closing brace. A namespace the script does not have yet is
+  created, inside the nearest one it does have.
+- A name without `::` goes at the end of the file.
+
+Everything else in the script stays exactly as it was, line endings included;
+the new lines use the script's own line endings, indentation and brace style.
+The caret lands inside the new function's body.
+
+```sh
+slopstudio --cli map script-add-function base/maps/test/lab.map map_lab::open_door --output base/maps/test/lab.script --overwrite --dry-run
+```
+
+Remove `--dry-run` to write the file. Nothing changes when the program already
+has the function, whether in the map's script or in a script it is compiled
+with. SlopStudio refuses to add a method of an object the script declares, a
+name the script language does not accept, and a script whose braces or
+comments do not balance, since the right place for the function would be a
+guess: fix the script on the **Code** page first.
+
+### Start a script for a new map
+
+A map without a script can have one made for it. On the **Levels** page,
+**Open Map Script** offers to create it; the new script is saved beside the
+map, and worldspawn gets the `call` key that starts its `main`, as one step you
+can undo. From the command line:
+
+```sh
+slopstudio --cli map script-new base/maps/test/lab.map --output base/maps/test/lab.script
+```
+
+The new script holds an empty `main` inside namespace `map_lab`, the way id's
+own map scripts are laid out. A `main` inside a namespace only runs when
+worldspawn names it, so the command also says which key to add to worldspawn:
+`call` with the value `map_lab::main`, or the first free `call` key when
+worldspawn already has one. Until that key is there, the report warns that
+`map_lab::main` never runs.
+
+### Check script references
+
+Scripts name map entities by their `name` key, as `$door_1` or
+`sys.getEntity("door_1")`. The report checks each one against the map:
+
+- a name no entity in the map carries is a warning, at its line in the script;
+- names the game spawns itself, such as `$player1`, are not reported;
+- a name that differs from an entity's only in letter case is matched, as a
+  last resort.
+
+The report also lists the script's own problems: unbalanced braces, a string
+or comment that is never closed, and a function, object or variable defined
+twice in one scope.
+
+### Read the game's scripts too
+
+A map's script is compiled after the game's own scripts, so it can call their
+functions. Give the report those scripts so their functions count:
+
+- `--script-folder DIR` reads every `.script` file under a folder, such as
+  the game's or your mod's `script` folder (up to 4,000 files or 64 MiB);
+- `--include-script FILE` adds one file, and may be repeated;
+- `#include` lines in the map's script are read from the map's game folder,
+  the folder above `maps`, when the files are there.
+
+Problems and entity references inside those scripts are not reported against
+the map.
+
+### How the report names problems
+
+Each problem carries a stable code, a severity and, when it is about an
+entity, the entity's id:
+
+| Code | Severity | Meaning |
+| --- | --- | --- |
+| `script-missing` | Warning or note | The map has no script; a warning when its entities call functions |
+| `script-call-missing` | Error on worldspawn, warning elsewhere | A call key names a function no script defines |
+| `script-call-declared-only` | Warning | The function is declared but never given a body |
+| `script-call-empty` | Warning | A call key is empty |
+| `script-object-method-unknown` | Note | No script read declares the method `target_callobjectfunction` calls |
+| `script-entity-missing` | Warning | `$name` or `sys.getEntity("name")` names no entity in the map |
+| `script-main-not-called` | Warning | A `main` inside a namespace that nothing names |
+| `script-no-entry` | Note | Nothing in the script runs when the map starts |
+| `script-unclosed-brace` and other `script-` codes | Error | The script's own syntax problems |
+
+See [Command line](manual/cli.md#check-idtech4-map-scripts) for every option and the
+JSON fields.
+
 ## Editor profiles and controls
 
 An editor profile makes the **Levels** page answer the mouse and keyboard like a level editor you already know: which
@@ -5076,7 +5367,7 @@ profiles, then adjust its gestures and keys to suit you.
 ### What a profile does not change
 
 - **Your maps.** Every profile edits the same documents with the same undo, assets and build services. The Hammer
-  profile does not add VMF files, and the DarkRadiant profile does not add Doom 3 maps.
+  profile does not add VMF files, and Doom 3 maps open in every profile, not only DarkRadiant's.
 - **The rest of the studio.** Other pages, panels and docks stay as they are. The **Models** page and the Mesh Editor
   have their own profiles, modelled on Blender, 3ds Max and MilkShape 3D (see
   [Choose your controls](manual/models.md#choose-your-controls)); they follow the **Blender Style** level profile until
@@ -5661,7 +5952,7 @@ turn the far clip on and off and shorten or lengthen its draw distance.
 1.5 area selection adds members instead of toggling them, and surface paste uses the hit face.
 Native replacement-area selection, component manipulators,
 Z-checker and preference imports are not reproduced. The 1.4 preset keeps <kbd>Shift</kbd>+<kbd>L</kbd>
-for Load Leak Trail; 1.5 leaves it unassigned. Neither preset adds Doom 3 map support.
+for Load Leak Trail; 1.5 leaves it unassigned. Doom 3 maps open the same way in either preset.
 
 </details>
 
@@ -5779,7 +6070,7 @@ ID `darkradiant`, also `dark-radiant`. 3D camera beside a 2D view, 8-unit grid. 
 | Save Map As | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> |
 | Grid 1 to 256 | <kbd>1</kbd> to <kbd>9</kbd> |
 
-**3D Wireframe** has no key. Choosing it does not add Doom 3 or Quake 4 formats or a Dark Mod game connection.
+**3D Wireframe** has no key. Doom 3 and Quake 4 maps open in every profile; choosing it does not add a Dark Mod game connection.
 
 </details>
 
@@ -6252,7 +6543,9 @@ opened stays unchanged until you save, and saving writes a new file unless you c
 On macOS, press <kbd>Cmd</kbd> wherever this page says <kbd>Ctrl</kbd>. Opening runs in the
 background with progress and **Cancel**, and the Activity Center records the result. A package with
 more than 250,000 entries, including folders, is refused rather than half loaded. **File** >
-**Close Package** (<kbd>Ctrl</kbd>+<kbd>W</kbd>) closes it.
+**Close Package** (<kbd>Ctrl</kbd>+<kbd>W</kbd> while the Packages page has focus) closes it. On the
+Code page <kbd>Ctrl</kbd>+<kbd>W</kbd> closes the file's tab instead, so the package you are browsing
+stays open.
 
 **New Package** starts an empty document instead. Choose its format: **PK3 package**, **ZIP archive**,
 **Quake PAK**, **Doom PWAD**, **Doom IWAD**, **Quake WAD2** or **Half-Life WAD3**.
@@ -6270,9 +6563,12 @@ above it. The inspector on the right has four tabs:
   Select a slice to filter the list to that type.
 
 Double-click an entry, or press <kbd>Enter</kbd>, to open it where it belongs: images on Textures,
-models on Models and sounds on Audio. Maps, shader scripts, entity definitions and text files open
-from a temporary copy; text opens read-only on the Code page, because edits to a copy never reach the
-package. Right-click an entry for **Open**, **Extract Selected…**, **Stage Replace…**,
+models on Models and sounds on Audio. Maps, shader scripts, entity definitions, scripts, configs,
+source code such as `progs.src` and `.c` files, and a WAD's script lumps (`DECORATE`, `ZSCRIPT`,
+`MAPINFO`, `SNDINFO`) open from a temporary copy. On the Code page the copy is editable: its **Save**
+stages your text back into the open package as a replacement, listed on the **Staging** tab and
+recorded in the Activity Center as a package save pending, and the package file is written when you
+save the package. An entry of a folder opened as a package opens as the file itself. Right-click an entry for **Open**, **Extract Selected…**, **Stage Replace…**,
 **Stage Rename…**, **Stage Delete**, **Unstage** and **Copy Virtual Path**.
 
 Previews are prepared in the background. **Cancel Preview** stops one and **Retry Preview** reads it
@@ -6340,6 +6636,7 @@ written until you save.
 | --- | --- |
 | Add a file | **Project** > **Stage Add File…** (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>A</kbd>), then choose the file and its path in the package. |
 | Replace an entry | Select it, then **Project** > **Stage Replace…** (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>R</kbd>). |
+| Edit a script or config | Open it, edit it on the Code page and choose **Save**, which stages the edited text. |
 | Rename an entry | Select it, then **Project** > **Stage Rename…** (<kbd>F2</kbd>). |
 | Delete entries | Select them, then **Project** > **Stage Delete** (<kbd>Del</kbd>). |
 | Make or change folders | **Project** > **New Package Folder…**, or right-click a folder for **Rename Folder…** and **Delete Folder**. |
@@ -7201,6 +7498,20 @@ game installation's base packages and for the game chosen here, so change
 either and Levels reads its faces again. A shader that game throws away keeps
 its editor image in Levels, and the Levels **Details** button says why.
 
+On an idTech4 map (Doom 3, Quake 4, Prey or The Dark Mod; Partial, and
+untested on real game data) Levels reads the material decls in
+`materials/*.mtr` of the package and of an idTech4 installation's base
+packages, the way the game does: the files in sorted order, a file the package
+holds replacing the game's file of that name, and the first decl of a name
+winning. A face shows the material's `qer_editorimage`, else its diffuse map,
+else its first stage image, and a name no decl defines shows the image of its
+own name. `textures/common/` and `textures/editor/` materials count as the
+engine's when nothing defines them. With **Package Textures** on, the Levels
+texture list offers every material decl under `textures/` and every image no
+decl defines by the full name maps write, leaving out companion maps such as
+`_local`, `_h`, `_s` and `_d`. Placed models' materials, an MD5 mesh's shaders
+included, are read the same way.
+
 Videos on `videoMap` stages play from their RoQ files, looping in Quake III
 and, in Doom 3, unless the stage says `loop`, holding the last frame. Doom 3's
 heat haze stages ripple whatever is drawn behind them by their normal map, as
@@ -7317,7 +7628,14 @@ back to the saved text; Undo brings your edits back.
 Your edits belong to the package you made them in: they are never saved into
 another package, so open that package again to save them. If a script
 changes in the package while you edit it, your edits stay and **Problems**
-says that saving replaces the newer version. Closing the studio, opening or
+says that saving replaces the newer version. A loose script saved from the
+**Code** page, or by another program, after it was read here is read again
+when you have not edited it here; with edits of your own, **Save** asks
+first: **Overwrite** replaces the newer file, **Reload** shows the file as it
+is now (Undo brings your edits back), and **Cancel**, the default, keeps both.
+**More** > **Open Script in Code** with unsaved edits here asks to **Save and
+Open** or **Discard and Open** first, so Code never shows an older text than
+the one on screen. Closing the studio, opening or
 closing a package, or opening another script asks what to do with unsaved
 material edits: **Save All**, **Discard Edits** or **Cancel**.
 
@@ -8810,6 +9128,12 @@ The Levels page **Models** tab, the Mesh Editor's and **Design Prop**'s
   definitions use for models (`misc_model`, else `misc_gamemodel`). Other
   formats place with a warning that only source ports read them, and the studio
   says so when no loaded definition declares the class.
+- An idTech4 map (Doom 3, Quake 4, Prey or The Dark Mod; Partial) places LWO,
+  ASE and MD5 mesh models as a `func_static` with a `model` key, named
+  automatically. A turn is written as `angle` for a yaw and as `rotation` for a
+  pitch or roll; a scale other than 1 is refused, as these games have no model
+  scale key. In the views, a `model` key can also name a model decl from
+  `def/*.def`, and an entity with no `model` key shows its entityDef's model.
 - Doom maps have no model entities.
 
 **Stage and Place** uses the entity definitions loaded in the Levels workbench,
@@ -9467,8 +9791,8 @@ scripts and checks the textures they use.
 > **Status: Partial.** The editor, project search and built-in navigation work
 > and have automated tests, but have not been proven in real projects. Live
 > diagnostics and semantic completion need a language server you install
-> yourself, and C and C++ files have no built-in highlighting. The Shaders page
-> reads and checks scripts but cannot edit them graphically yet.
+> yourself. The Shaders page reads and checks scripts but cannot edit them
+> graphically yet.
 
 ### Open files
 
@@ -9477,79 +9801,222 @@ Choose **Code** on the rail, or press <kbd>Ctrl</kbd>+<kbd>7</kbd>
 
 - The **Files** tab lists the project's source and text files. The list fills
   in the background; **Refresh Tree** scans again after you add files outside
-  SlopStudio.
+  SlopStudio. Files you save or create here appear and update without a
+  rescan. Right-click a file or folder (or press the **Menu** key) for
+  **Open With**, **New File Here…**, **New Folder…**, **Rename…**, **Move to
+  Recycle Bin**, **Find in Folder…**, **Reveal in File Manager**, **Copy Path**
+  and **Copy Relative Path**. A renamed file stays open in its tab; Move to
+  Recycle Bin asks first and never deletes a file outright.
 - The **Outline** tab lists the functions, shaders or entity classes in the
   open file; select one to jump to it. In a file of more than about half a
   megabyte the outline and the built-in diagnostics stand down, as folding
   does, and say so; a language server's diagnostics still show.
 - **Go to File** (<kbd>Ctrl</kbd>+<kbd>P</kbd>) opens any project file from
-  anywhere in the studio.
+  anywhere in the studio. Your open tabs come first. Type a line after the
+  name, such as `client.qc:120` or `client.qc:120:8`, to open the file there,
+  or paste a full path to open a file from outside the project. On the Code
+  page, shaders and entity definitions open here as text;
+  <kbd>Shift</kbd>+<kbd>Enter</kbd> opens any choice as text, a map included.
+- **File** > **Open File…** opens any text file, in the project or not.
+  **File** > **Open Recent** > **Code Files** reopens a file here.
+- Starting SlopStudio with `--open progs/client.qc:120` (or `:120:8`) opens
+  the file on the Code page at that line, as a compiler prints it.
 - **New Text File** (<kbd>Ctrl</kbd>+<kbd>N</kbd> on this page) starts an
   untitled tab.
 
 Each file opens in its own tab, and a dot marks unsaved changes.
 <kbd>Ctrl</kbd>+<kbd>Page Down</kbd> and <kbd>Ctrl</kbd>+<kbd>Page Up</kbd>
-move between tabs, and <kbd>Ctrl</kbd>+<kbd>F4</kbd> closes one. The bar above
-the editor shows the file's folders; click a folder to open another file from
-it. Scripts opened from inside a package are read-only copies: extract them, or
-use **Save File As…**, to edit them.
+move between tabs, and <kbd>Ctrl</kbd>+<kbd>W</kbd> or
+<kbd>Ctrl</kbd>+<kbd>F4</kbd> closes one. Right-click a tab for **Close
+Others**, **Close to the Right**, **Close Saved**, **Close All**, **Revert
+File** and **Copy Path**; closing several files with unsaved changes asks once,
+listing them. **Reopen Closed File** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd>)
+brings back the last files you closed, about twenty of them, at the caret and
+scroll position they had. **Revert File** discards a tab's unsaved changes and
+shows the file as last saved.
+
+The bar above the editor shows the file's folders; click a folder to open
+another file from it. At its right end, **Ln** and **Col** give the caret's
+line and column (a tab counts to the next tab stop) and how much is selected;
+click them to go to a line. Beside them is the file's language: click it, or
+use **View** > **Change Language Mode…**, to read the file as another
+language, which sets its highlighting, comments and checks. This is how an
+untitled document becomes QuakeC before it is saved. The choice is kept for
+the file in the session.
+
+When SlopStudio starts again it reopens the files that were open, each at its
+caret, selection and scroll position, with the one that was in front in front.
+
+#### Scripts inside a package
+
+Activate a script, config, shader, source file or a WAD's script lump (such as
+`DECORATE`, `ZSCRIPT`, `MAPINFO` or `SNDINFO`) on the **Packages** page and it
+opens here. An entry of a folder opened as a package is the file itself. An
+entry of a PK3, PAK, ZIP or WAD opens as a copy whose **Save** stages your text
+back into the open package, as **Materials** does: the tab is marked saved, and
+the package file is written when you save the package. Right-click the tab for
+**Reveal in Packages**. **Save File As…** offers the entry's own path under the
+project. A path the package holds more than once opens read-only, since Save
+could not tell which one to replace.
 
 ### Supported files
 
 | Language | Files | Highlighting |
 | --- | --- | --- |
-| QuakeC | `.qc`, `.qh`, `progs.src` | Yes |
-| Console config | `.cfg`, `.rc`, `.scr`, `.skin` | Yes |
+| QuakeC | `.qc`, `.qh`, `progs.src`, `csprogs.src`, `menu.src` | Yes |
+| Console config | `.cfg`, `.rc`, `.scr`, `.skin`, `KEYCONF` | Yes |
 | idTech3 shader | `.shader` | Yes |
-| Entity definitions | `.def`, `.fgd`, `.ent` | Yes |
-| Key/value scripts | `.ini`, `.arena`, `.bot`, `.menu`, `.conf` | Yes |
-| JSON | `.json` | Yes |
-| Map source | `.map` | Yes |
-| C and C++, Python, Lua, ACS, ZScript, plain text and others | `.c`, `.cpp`, `.h`, `.py`, `.lua`, `.acs`, `.zsc`, `.txt`, … | No |
+| Quake III menu script | `.menu` | Yes |
+| Quake III arena and bot info | `.arena`, `.bot` | Yes |
+| Map source | `.map`, `.ent` | Yes |
+| Entity definitions (QuakeED, Doom 3, forge game data) | `.def`, `.fgd` | Yes |
+| idTech4 material, GUI and script | `.mtr`, `.gui`, `.script` | Yes |
+| idTech4 declarations | `.sndshd`, `.prt`, `.af`, `.fx`, `.pda`, `.lang`, `.guide` | Yes |
+| ACS | `.acs` | Yes |
+| DECORATE | `.dec`, `DECORATE` | Yes |
+| ZScript | `.zs`, `.zsc`, `ZSCRIPT` | Yes |
+| MAPINFO, SNDINFO and ANIMDEFS | `MAPINFO`, `ZMAPINFO`, `EMAPINFO`, `UMAPINFO`, `SNDINFO`, `ANIMDEFS` | Yes |
+| DeHackEd and BEX patches | `.deh`, `.bex`, `DEHACKED` | Yes |
+| Other ZDoom text lumps | `GLDEFS`, `MENUDEF`, `SBARINFO`, `TEXTURES`, `LANGUAGE`, … | Comments, strings and numbers |
+| C and C++ | `.c`, `.cpp`, `.h`, `.hpp`, … | Yes |
+| Python, Lua and Meson | `.py`, `.lua`, `meson.build` | Yes |
+| INI settings | `.ini`, `.conf` | Yes |
+| JSON | `.json`, `.slopworkspace`, `.sloppackage` | Yes |
+| Plain text and others | `.txt`, `.md`, `.xml`, `.yaml`, … | No |
 
-Files open in UTF-8 (with or without a byte-order mark) or UTF-16 with a
-byte-order mark. Other encodings, binary files and files over 4 MiB open
-read-only, with an explanation. Maps opened with **Go to File** or by dropping
+A Doom lump is recognised by its name with or without a suffix, so
+`DECORATE`, `zmapinfo.txt` and `SNDINFO.lmp` all open in their language.
+Comments, strings and code are read in one pass along each line: `//` inside a
+string, or `;` between console commands, is never taken for a comment.
+**Toggle Line Comment** uses each language's own comment, such as `//` in
+Quake III menus and `#` in DeHackEd patches.
+
+A file larger than 256 KiB is highlighted a slice at a time, the lines in view
+first, so it opens at once and you can keep reading and typing while the rest
+is coloured. The activity ring beside the status bar's **Activity** button
+turns until it is done. A theme change colours the open tab straight away and
+each other tab when you next show it.
+
+Files open in UTF-8 (with or without a byte-order mark), UTF-16 with a
+byte-order mark, or as **8-bit (ISO-8859-1)** text. A file that is not valid
+UTF-8, such as a QuakeC script with gold text in its `centerprint` strings or a
+cp1252 comment, opens editable in the 8-bit mode and saves back byte for byte;
+the readout names the encoding. An 8-bit file cannot hold a character above
+U+00FF (such as €): **Save** says which line and column, and **Save File As…**
+offers UTF-8 instead. **File** > **Reopen with Encoding…** reads the file again
+as UTF-8 or 8-bit text, for 8-bit bytes that happen to read as UTF-8.
+**Edit** > **Convert Line Endings…** makes the next save use LF or CRLF (one
+undoable change), and **Edit** > **Toggle Gold Text** switches the selection
+between Quake's white and gold text in an 8-bit file. UTF-32, files with NUL
+bytes and files over 4 MiB open read-only, with an explanation. Maps opened with **Go to File** or by dropping
 them on the window go to **Levels**; the **Files** tab opens them here as text.
+Entity definitions (`.def`, `.fgd`, `.ent`) opened from elsewhere become what
+**Levels** checks maps with only when it has no definition path of its own;
+otherwise they open here as text, and a notice offers **Use as Entity
+Definitions**. A `.ent` file in a `maps` folder is a map's own entity lump and
+always opens as text.
 
 ### Edit text
 
-The editor indents new lines to match, and <kbd>Tab</kbd> and
-<kbd>Shift</kbd>+<kbd>Tab</kbd> indent or outdent selected lines. Because Tab
-indents, <kbd>Ctrl</kbd>+<kbd>Tab</kbd> and
+The editor indents new lines to match, one step deeper after an opening brace.
+<kbd>Tab</kbd> types one step of the file's own indentation (a tab, or as many
+spaces as the file indents by), and with several lines selected indents them
+all; <kbd>Shift</kbd>+<kbd>Tab</kbd> outdents. In leading spaces,
+<kbd>Backspace</kbd> takes a whole step away. <kbd>Home</kbd> goes to the first
+character of the line's text, and pressed again to the very start.
+<kbd>Shift</kbd>+<kbd>Enter</kbd> starts a new line as <kbd>Enter</kbd> does, so
+no invisible line separator ever reaches the saved file; a pasted one becomes a
+line break too. Because Tab indents, <kbd>Ctrl</kbd>+<kbd>Tab</kbd> and
 <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Tab</kbd> move the keyboard focus out of
 the editor.
+
+Brackets and quotes close themselves: type `(` and you get `()` with the caret
+inside, type `)` and the caret steps over it, and <kbd>Backspace</kbd> right
+after `(` deletes both. <kbd>Enter</kbd> between `{` and `}` puts the brace on
+its own line with an indented line between. Typing a bracket or quote with text
+selected wraps the selection. Nothing closes itself inside a comment, and an
+apostrophe after a word stays an apostrophe. **Edit** > **Text** >
+**Auto-Close Brackets and Quotes** turns this off and on. Bracket highlighting
+and **Go to Bracket** pass over brackets inside strings and comments.
 
 | Action | Keys |
 | --- | --- |
 | Toggle line comment | <kbd>Ctrl</kbd>+<kbd>/</kbd> |
+| Toggle block comment | <kbd>Shift</kbd>+<kbd>Alt</kbd>+<kbd>A</kbd> |
 | Duplicate lines | <kbd>Ctrl</kbd>+<kbd>D</kbd> |
+| Delete lines | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd> |
+| Insert a line below or above | <kbd>Ctrl</kbd>+<kbd>Enter</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> |
+| Join lines | <kbd>Ctrl</kbd>+<kbd>J</kbd> |
 | Move lines up or down | <kbd>Alt</kbd>+<kbd>Up</kbd>, <kbd>Alt</kbd>+<kbd>Down</kbd> |
+| Expand or shrink the selection | <kbd>Shift</kbd>+<kbd>Alt</kbd>+<kbd>Right</kbd>, <kbd>Shift</kbd>+<kbd>Alt</kbd>+<kbd>Left</kbd> |
+| Go to the matching bracket | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>\\</kbd> |
+| Add a caret above or below | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Up</kbd>, <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Down</kbd> |
+| Select a column, up or down | <kbd>Shift</kbd>+<kbd>Alt</kbd>+<kbd>Up</kbd>, <kbd>Shift</kbd>+<kbd>Alt</kbd>+<kbd>Down</kbd>, or <kbd>Alt</kbd>+drag |
+| Put a caret on every occurrence | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> |
 | Fold or unfold a block | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>[</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>]</kbd> |
+| Word wrap | <kbd>Alt</kbd>+<kbd>Z</kbd> |
 | Go to line | <kbd>Ctrl</kbd>+<kbd>L</kbd> |
 | Go to symbol | <kbd>Ctrl</kbd>+<kbd>T</kbd> |
 | Zoom the editor | <kbd>Ctrl</kbd>+<kbd>=</kbd>, <kbd>Ctrl</kbd>+<kbd>-</kbd>, or <kbd>Ctrl</kbd>+wheel |
 
+**Edit** > **Lines** also has **Sort Lines** (the selected lines, ignoring case
+first) and **Trim Trailing Whitespace** (the selected lines, or the whole file);
+**Edit** > **Text** has **Upper Case** and **Lower Case** (the selection, or the
+word at the caret); **Edit** > **Selection** has **Select to Bracket**. Each
+edit is one undo step, and a read-only copy says why it cannot be changed.
+Expand Selection widens in steps: the word, the inside of the quotes or
+brackets around it, those quotes or brackets too, the line, the block, then the
+file.
+
+With several carets (added with the keys above, a column dragged with
+<kbd>Alt</kbd> held, or one on every use of a name), typing, <kbd>Backspace</kbd>,
+<kbd>Delete</kbd>, <kbd>Tab</kbd>, <kbd>Enter</kbd> and the arrow keys act at
+each caret, and each edit undoes in one step. Pasting as many lines as there
+are carets gives one line to each. <kbd>Esc</kbd>, a click or any other key
+goes back to one caret.
+
+Besides `{ }` blocks, comments over several lines (QuakeED entity descriptions
+among them) fold, and so do `#if` … `#endif` blocks in C, C++ and QuakeC.
 You can also fold a block by clicking its marker in the line-number margin, or
 use **View** > **Fold All** and **Unfold All**. **View** > **Sticky Headers**
 keeps the first lines of the blocks you are scrolling through pinned above the
-text.
+text. **View** > **Word Wrap** wraps long lines at the edge of the editor, and
+**View** > **Show Whitespace** marks spaces, tabs and line ends; SlopStudio
+remembers both, and auto-close, between sessions. Code always reads left to
+right, also when the studio's language is written right to left.
 
 ### Find and replace
 
 - <kbd>Ctrl</kbd>+<kbd>F</kbd> opens the find bar. <kbd>Enter</kbd> or
   <kbd>F3</kbd> finds the next match, <kbd>Shift</kbd>+<kbd>Enter</kbd> or
   <kbd>Shift</kbd>+<kbd>F3</kbd> the previous one, and <kbd>Esc</kbd> closes
-  the bar. **Match case** narrows the search.
+  the bar. Every match in view is shaded, and the bar counts them ("3 of 12").
+  A search that finds nothing, as while a word is half typed, leaves the caret
+  and the view where they were.
+- The buttons beside the field narrow the search, and SlopStudio remembers
+  them: **Match case** (Aa), **Whole word** (ab: `self` no longer matches inside
+  `self_health`), and **Regular expression** (.\*), matched within each line,
+  such as `item_\w+` or `^\s*void\(\)`.
+- **In selection** (≡) keeps the search, and Replace All, inside the selected
+  text. Select several lines before <kbd>Ctrl</kbd>+<kbd>F</kbd> or
+  <kbd>Ctrl</kbd>+<kbd>H</kbd> and it turns on by itself; the range is tinted
+  while the bar is open, and closing the bar turns it off.
 - <kbd>Ctrl</kbd>+<kbd>H</kbd> adds **Replace with**. **Replace**
   (<kbd>Enter</kbd>) replaces the current match and moves on; **Replace All**
-  (<kbd>Ctrl</kbd>+<kbd>Enter</kbd>) replaces every match as one undo step.
+  (<kbd>Ctrl</kbd>+<kbd>Enter</kbd>) replaces every match as one undo step. With
+  **Regular expression** on, the replacement can use `$1` or `\1` for a
+  captured group, `$0` for the whole match, `$$` for a dollar sign, and `\n` or
+  `\t` for a line break or a tab: find `seta (\w+)` and replace with `set \1`.
+  A pattern that does not compile says what is wrong in place of the count.
 
 To search the whole project:
 
 1. Choose **Find in Project** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>).
-2. Type in **Find** and, if you like, set **Match case**, **Whole words**, and
-   **Include** or **Exclude** file patterns such as `*.qc;*.qh`.
+   **Find** starts with the selection, or the name at the caret.
+2. Type in **Find** and, if you like, set **Match case**, **Whole words**,
+   **Regular expression** (with `$1` and `\1` in the replacement, as in the
+   find bar), and **Include** or **Exclude** file patterns such as
+   `*.qc;*.qh`.
 3. Choose **Search**. Results appear in **Search Results**; activate one to open
    its file at that line.
 4. To replace, tick **Replace with**, type the replacement (leave it empty to
@@ -9565,40 +10032,146 @@ original encoding and line endings. Searches include unsaved text in open tabs.
 | Action | Keys |
 | --- | --- |
 | Go to Definition | <kbd>F12</kbd>, or <kbd>Ctrl</kbd>+click |
+| Show All Definitions | <kbd>Ctrl</kbd>+<kbd>F12</kbd> |
+| Go to Project Symbol | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>T</kbd> |
 | Go back or forward | <kbd>Alt</kbd>+<kbd>Left</kbd>, <kbd>Alt</kbd>+<kbd>Right</kbd> |
 | Find All References | <kbd>Shift</kbd>+<kbd>F12</kbd> |
 | Complete Name | <kbd>Ctrl</kbd>+<kbd>Space</kbd> |
+| Quick Info, Parameter Hints | <kbd>Ctrl</kbd>+<kbd>I</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd> |
+| Rename Symbol | <kbd>F2</kbd> |
 | Next or previous problem | <kbd>F8</kbd>, <kbd>Shift</kbd>+<kbd>F8</kbd> |
 
-Without a language server, definitions come from a project index of names, so
-they are textual; **Index Code** on the page header rebuilds it, and the
-**Index** tab shows its results. After an edit the index refreshes by itself;
-only a scan you ask for is listed in the Activity Center. Find All References then uses a whole-word
-text search, and completion offers names from the file, the index and the
-language's keywords. The **Problems** tab lists what SlopStudio's checks find
-in the open file (unterminated strings, unbalanced braces, unknown shader
-directives, malformed key/value pairs); problem lines are underlined, and the
-problem count above the editor jumps to the next one.
+Without a language server, these come from a project index of declarations.
+**Index Code** on the page header builds it, and the **Index** tab shows its
+results and keeps your place in them. The index is kept while you type: the
+open files' current text stands in for their saved copies, so completion and
+**Go to Definition** know a name the moment you have typed it. It is read again
+from disk only after a save, a change outside the studio, **Refresh Tree** or
+**Refresh Index**, or a switch of project, and only a scan you ask for is listed
+in the Activity Center. With no project open, a file's own folder is indexed,
+not the folders below it; open a project to index all of it.
+
+**Go to Definition** opens the best definition straight away (a function body
+before its prototype, a class before a comment naming it), and the status bar
+says how many others there are; **Show All Definitions** lists them all. In Doom
+3 scripts a qualified name (`map_test::open_door`, `monster_imp::attack`) is
+looked up in its own namespace or object. **Go to Project Symbol** finds a name
+in any project file. **Quick Info** and pointer
+hints show a name's declaration and the comment above it (with a QuakeC
+builtin's number); **Parameter Hints** show the call's declaration with the
+argument at the caret marked. **Find All References** searches the name as a
+whole word in the files of the open file's language (matching any case in
+configs, shaders and entity files), and **Rename Symbol** prepares the same
+search as a replace preview under **Search Results**, which you review before
+**Apply**: it matches text, so check comments and strings in the list.
+Completion offers the language's keywords, the project's names, and the open
+file's own names outside its comments (and, in QuakeC, strings).
+
+**Go to Definition** on a path follows it to the asset. Put the caret inside
+the string of a `precache_sound`, `precache_model`, `setmodel`, `sound`, a
+Quake III menu's image or model, an `exec` in a config, a DECORATE or SNDINFO
+name, or on a stage's image in a shader (`map textures/base_wall/foo.tga`), and
+<kbd>F12</kbd> or <kbd>Ctrl</kbd>+click opens it on its page: a sound on
+**Audio**, a model on **Models**, an image on **Textures**, a shader on
+**Materials**, a map on **Levels** and a script here. SlopStudio looks in the
+project and the open package and, when neither has it, the game's own packages
+(once **Package and Release** has indexed the installation); a list appears
+when more than one place has it, and the status bar says when none does. A file in the game's own
+packages opens by opening that package on **Packages**, so it is always listed
+rather than opened straight away.
+
+Right-click in the editor for **Go to Definition**, **Find All References** and,
+in QuakeC, C and entity-definition files, **Find Maps Using Class**, which lists
+under **Search Results** the project maps that place the class named at the
+caret. In a `.shader` or `.mtr` file, **Preview in Materials** opens the script
+on the **Materials** page with the material at the caret selected (it offers to
+save your edits first, since Materials reads the saved file). In a `.map` file,
+**Open in Levels** opens the saved map there. **Reveal in Files** selects the
+open file in the **Files** tab. **Go To Line** (<kbd>Ctrl</kbd>+<kbd>L</kbd>)
+takes a line, or a line and column such as `120:8`.
+
+The index reads declarations, never comments, strings or function bodies:
+QuakeC functions, builtins (with their numbers), prototypes, fields, globals,
+constants and `$frame` names; C macros, types, struct members, enum values,
+globals, prototypes and functions; shader names; entity classes from `.def`
+and `.fgd` files (an FGD `@BaseClass` is listed as a base class); DECORATE and
+ZScript actors, SNDINFO sounds, MAPINFO maps and editor numbers; Quake III
+menus; config aliases and cvars; ACS scripts; Doom 3 script objects and GUI
+windows. A QuakeC spawn function carries its `QUAKED` comment as its
+description rather than appearing twice, and **Go to Definition** goes straight
+to a function body before a prototype or an entity class.
+
+The **Problems** tab lists what SlopStudio's checks find in the open file:
+unterminated strings, unbalanced braces, unknown shader directives and
+malformed key/value pairs. Braces and quotes inside comments, strings and (in
+C, QuakeC, ACS and ZScript) character literals, vectors and `#` lines are not
+counted. The last build's findings for the open file are listed too, each
+with the stage that reported it, and so are a connected language server's.
+Problems are underlined from the column where they start; hover over one to
+read it. <kbd>F8</kbd> and the problem count above the editor go to the next
+one, at its column. **This File** and **Project** at the top of the tab choose
+the scope: **Project** adds the problems of every indexed file, with open
+files checked as they are now rather than as saved. Right-click a problem to
+**Copy** it or **Ask Assistant About This Problem**, which sends the lines
+around it. `code check` runs the same checks from the command line.
 
 ### Save your work
 
 **Save** (<kbd>Ctrl</kbd>+<kbd>S</kbd>) keeps the file's encoding, byte-order
 mark, line endings and final newline, and **Save File As…**
-(<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>) writes a copy.
+(<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>) writes a copy. **Save All
+Files** (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>S</kbd> on this page) saves every
+open file with unsaved changes, such as the files a project replace edited,
+without leaving the tab you are on; an untitled document asks where to go.
 
 - If the file changed on disk since you opened it, SlopStudio asks before
   writing; **Cancel** is the default and keeps both versions.
 - When another program changes an open file, a tab without unsaved edits
-  reloads by itself, and a tab with unsaved edits asks first.
-- A deleted file can be written again from its tab with **Recreate**.
+  reloads by itself. For a tab with unsaved edits a notice above the page asks
+  first, without moving you to it or stopping your work: **Reload** discards
+  your edits, **Keep Mine** keeps them. When several such files change at
+  once, such as after a branch switch, the one notice names them all.
+- A deleted file can be written again from its tab with **Recreate**. A
+  read-only preview that is deleted is not counted as unsaved, so closing it
+  or quitting does not ask.
+- Quitting with unsaved files asks once, listing them: **Save All**,
+  **Discard All**, **Cancel**, or **Review Each…** to answer file by file.
 - If the file is a map with unsaved edits in **Levels**, save or discard those
   edits first.
-- Unsaved work is checkpointed every few seconds. **File** >
-  **Recover Text Documents…** lists the copies and restores one as an unsaved
-  draft.
+- Unsaved work is checkpointed every few seconds. After a crash, a notice says
+  how many unsaved text documents can be recovered; **Review** (or **File** >
+  **Recover Text Documents…**) lists the copies. **Recover** puts the edits back
+  into the file's own tab, unsaved, when the file is unchanged since, so one
+  Undo returns to the file on disk; otherwise it opens a draft whose
+  **Save File As…** starts beside the original.
 
-Builds and packages use the files on disk, so save before you compile or stage
-a script.
+Builds, launches and releases read the files on disk. Before **Run Pipeline**,
+**Build and Launch**, **Run Profile**, **Re-run Last Compile**, a Levels
+compile, **Prepare Build Workspace** or **Package and Release** starts, any open
+file with unsaved changes under the project, the build input's folder or the
+map's folder is listed: **Save All and Build** saves them first, **Build Saved
+Files** goes ahead with what is on disk, and **Cancel** starts nothing.
+
+Saving also brings the other pages that read the file up to date, without a
+**Load** or **Reload** by hand: an entity definition file (`.def`, `.fgd`,
+`.ent`, or a `.qc` with `QUAKED` comments) that Levels reads is loaded again;
+a `.shader` or `.mtr` refreshes the Levels camera's materials and its material
+filters, and Materials reads the script again (where it has unsaved edits of
+its own, its **Save** then asks before replacing your version); and the
+**Script Outline** reads the script again when it shows it.
+
+### Build QuakeC game code
+
+**Build** on the toolbar (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>) compiles
+the `progs.src` beside the open file, or in the nearest folder above it inside
+the project, with a QuakeC compiler you install (FTEQCC or GMQCC). The build
+runs in the background and the Code page stays in front; the status bar says
+when it finishes and how many problems it found. Press <kbd>F4</kbd> to step
+through them: each opens its file here at the line and column the compiler
+named. The build is the Build page's **QuakeC progs** pipeline, so its log,
+command manifest and **Problems** list are there too. See
+[Build QuakeC game code](manual/build-and-launch.md#build-quakec-game-code) for
+installing the compiler and where the progs file goes.
 
 ### Connect a language server (optional)
 
@@ -9609,12 +10182,28 @@ renaming. SlopStudio does not include or install one.
 1. Open the **Language Server** tab below the editor.
 2. Choose the server program by its full path, then enter the language
    identifier and the file extensions it handles.
-3. Add any arguments, one per line, under **Arguments and log**.
-4. Choose **Connect**. **Disconnect** stops the server.
+3. Add any arguments, one per line, under **Arguments and log**. The same
+   section takes **Initialization options** and **Settings** as JSON objects,
+   for servers configured that way (clangd's `fallbackFlags`, such as
+   `{"fallbackFlags": ["-Icode/game", "-DQAGAME"]}`, help a Quake III game
+   folder that has no compile database).
+4. Choose **Connect**. **Disconnect** stops the server. The command palette has
+   **Connect Language Server**, **Disconnect Language Server** and **Restart
+   Language Server** too.
 
 The server runs with your account's permissions and sees the matching files in
 your project, including unsaved text, so choose one you trust. It never starts
-by itself. When connected, these commands use it:
+by itself, and a new project stops it. If it exits unexpectedly it is restarted
+automatically, at most three times in three minutes, each restart listed in the
+Activity Center; after that the tab says so and waits for you. Work the server
+reports, such as indexing a large tree, shows in the tab with its progress and
+turns the status bar's activity ring. An open file the server cannot be given
+(a read-only preview, or one past the size limits) is named in the tab and
+left out, while the others stay shared; commands on it use the project index.
+The log under **Arguments and log** grows at its end and keeps your place.
+When the server finds no definition or no references (common without a
+compile database), the project index answers instead and the status bar says
+so. When connected, these commands use it:
 
 | Command | Keys |
 | --- | --- |
@@ -9655,6 +10244,7 @@ much more (see [Materials and shaders](manual/materials.md)).
 
 ```sh
 slopstudio --cli code index ./mymod --find monster --json
+slopstudio --cli code check ./mymod/progs
 slopstudio --cli asset find ./mymod --find player --whole-word --include "*.qc;*.qh" --json
 slopstudio --cli shader inspect ./scripts/common.shader --package ./baseq3 --json
 ```
@@ -9665,14 +10255,16 @@ slopstudio --cli shader inspect ./scripts/common.shader --package ./baseq3 --jso
 | Task | Command |
 | --- | --- |
 | Index symbols and diagnostics | `code index` |
+| Run the Problems checks on a file or folder | `code check` |
 | List project source files | `code files` |
 | Check a file's encoding and hash | `code text-info` |
 | Create, save or copy a file safely | `code text-create`, `code text-save`, `code text-save-as` |
 | List or restore recovery copies | `code recoveries`, `code text-recover` |
 | Use a language server without the GUI | `code language-server` |
-| Search or replace across the project | `asset find`, `asset replace` |
+| Search or replace across the project | `asset find`, `asset replace` (add `--regex` for a regular expression, with `$1` or `\1` in `--replace`) |
 | Read a shader script and check its textures | `shader inspect` |
 | Change one shader stage setting | `shader set-stage` |
+| Build QuakeC progs from a `progs.src` | `build run quakec-progs --input ./src/progs.src --watch` |
 | List entity classes, check a map's entities | `entity definitions`, `entity validate` |
 
 </details>
@@ -9689,15 +10281,20 @@ The `code text-…` commands and `asset replace` only preview until you add
 ## Build and launch
 
 The Build page compiles your map with SlopStudio's own SlopMap2 and SlopMap3 compilers or the Doom
-node builders, shows each problem where it happens, and starts the game with the result. This page
-covers setting up the compilers, running a build, fixing problems and leaks, and launching a test.
+node builders, and your QuakeC game code with a QuakeC compiler you install, shows each problem where
+it happens, and starts the game with the result. This page covers setting up the compilers, running a
+build, fixing problems and leaks, and launching a test.
 
 > [!NOTE]
 > **Status: Partial.** Build pipelines for Quake, Quake III and Doom maps run SlopMap2, SlopMap3,
-> ZDBSP and ZokumBSP and report problems, leaks and outputs. SlopStudio does not include the
+> ZDBSP and ZokumBSP and report problems, leaks and outputs. QuakeC progs build with FTEQCC or GMQCC,
+> which you install yourself; SlopStudio's tests drive that loop with a stand-in compiler, not yet
+> with a real FTEQCC or GMQCC. SlopStudio does not include the
 > compiler programs yet, and only a few compiler and game combinations have been tested end to end.
 > On 2026-10-08 SlopMap2 and SlopMap3 passed SlopStudio's Quake, Quake II and Quake III prepared-build
 > tests on Windows; other platforms, games and the older stock-compiler tests are still to be repeated.
+> Doom 3, Quake 4, Prey and The Dark Mod maps build with the game's own dmap; that path has only been
+> tested against a stand-in program, never a real game.
 
 ### Install the compilers
 
@@ -9713,6 +10310,7 @@ you need from their own projects.
 | [SlopMap3](https://github.com/themuffinator/q3mapx) | Quake III-family maps | `slopmap3` |
 | [ZDBSP](https://github.com/rheit/zdbsp) | Doom-family nodes | `zdbsp` |
 | [ZokumBSP](https://github.com/zokum-no/zokumbsp) | Doom-family nodes, blockmap and reject | `zokumbsp` |
+| The game itself | Doom 3, Quake 4, Prey and The Dark Mod maps | the installation's game program, which must include `dmap` |
 
 SlopMap2 releases come as `slopmap2-windows-<version>.zip`, `slopmap2-linux-<version>.tar.gz` and
 `slopmap2-macos-<version>.tar.gz`, with every program at the top of the archive. Add the extracted
@@ -9722,6 +10320,12 @@ SlopStudio also finds SlopMap2 and SlopMap3 under their earlier names (`vmt-bsp`
 `vmt-` programs, and `q3mapx`), and in their build folders when you build them from the copies in
 `external/compilers`. Stock ericw-tools (`qbsp`, `vis`, `light`) and q3map2 are not found
 automatically; to use one, choose its program with **Locate…** as described below.
+
+QuakeC game code needs a QuakeC compiler, which SlopStudio neither bundles nor keeps the source of:
+install [FTEQCC](https://fteqcc.org) (`fteqcc64` or `fteqcc`) or
+[GMQCC](https://github.com/graphitemaster/gmqcc) (`gmqcc`), then put it on your PATH or choose it with
+**Locate…**. FrikQCC (`frikqcc`) is listed too; it compiles only a file named `progs.src`, and
+SlopStudio never starts it just to read its version.
 
 ### Point SlopStudio at your compilers
 
@@ -9742,10 +10346,14 @@ they win over your choice, and **Path from** shows **Project manifest**; see
 [Projects and game installations](manual/projects.md#describe-the-project-with-a-manifest).
 
 **Compiler profiles**, below the tools, lists every single compiler step, such as
-**SlopMap2 bsp** or **SlopMap3 light**, and whether its tool is ready. **Run Profile**
+**SlopMap2 bsp**, **SlopMap3 light** or **FTEQCC progs**, and whether its tool is ready. **Run Profile**
 (<kbd>Ctrl</kbd>+<kbd>R</kbd>) runs the selected step, **Copy CLI**
 (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd>) copies a matching `slopstudio --cli compiler run`
-command, and **Copy Manifest** copies the step's command manifest.
+command, and **Copy Manifest** copies the step's command manifest. All three use the Build page's
+**Input** when the step can take it, else the map open in Levels (for a QuakeC step, the `progs.src`
+above the file open in Code), else the first suitable file in the project's source folders, found in the
+background without searching version-control, build or `external` folders. A profile's tooltip names the
+input it would use, and the Activity task names the one it took.
 
 ### Build a map
 
@@ -9775,6 +10383,48 @@ the run and closes the window once it has stopped; **Cancel** leaves both as the
 | **Quake III BSP only** | BSP | `.map` |
 | **Doom nodes (ZDBSP)** | Nodes | `.wad` |
 | **Doom nodes (ZokumBSP)** | Nodes | `.wad` |
+| **QuakeC progs (FTEQCC)** | QuakeC | `progs.src` |
+| **QuakeC progs (GMQCC)** | QuakeC | `progs.src` |
+| **idTech4 dmap** | DMAP, run by the game | `.map` |
+
+While the chosen pipeline compiles maps, **Input** follows the map open in Levels; a QuakeC pipeline
+keeps its `progs.src` whatever you open.
+
+#### Build QuakeC game code
+
+On the Code page, choose **Build** on the toolbar or press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>
+(**Build** > **Build QuakeC Progs**). SlopStudio finds the `progs.src` beside the open file, or in the
+nearest folder above it inside the project, and compiles it in the background with the QuakeC pipeline:
+the one chosen on the Build page when it takes a `.src` file, else FTEQCC, or GMQCC when only GMQCC is
+installed. The Code page stays in front; press <kbd>F4</kbd> to step through the problems, each opened at
+its line and column. On the Build page you can also choose the `progs.src` as the **Input** of a QuakeC
+pipeline yourself.
+
+The compiler runs in the `progs.src`'s folder, as it expects, and writes the progs file the `progs.src`
+names on its first line, such as `../progs.dat`; a newer `progs.src` that starts with a directive names it
+with `#output`. FTEQCC also compiles another `.src` file, such as `csprogs.src`, through its `-srcfile`
+switch; GMQCC and FrikQCC compile `progs.src` only. **Arguments** of a project pipeline stage take the
+compiler's switches, such as `-O2` or `-DDEBUG`.
+
+#### Build a Doom 3, Quake 4, Prey or The Dark Mod map
+
+These games have no separate compiler: their own program builds maps with its `dmap` command. The
+**idTech4 dmap** pipeline, and **Run Profile** in Levels for an idTech4 map, run the game installation
+in use, so choose one on the Workspace page first. Its program must include `dmap`: Doom 3, Quake 4,
+Prey, The Dark Mod, dhewm3 and RBDOOM-3-BFG do, but the original Doom 3 BFG Edition program does not.
+
+1. Open the map on the Levels page and choose the **idTech4 dmap** pipeline.
+2. Set **Game folder** on **Launch and Test** if the map belongs to a mod; leave it empty for the base game.
+3. Choose **Run Pipeline** (<kbd>F7</kbd>).
+   The game opens its window, compiles the map and closes again. Leave it to finish, or choose
+   **Cancel** on the Build header to stop it.
+
+SlopStudio copies the map, and its `.script` if there is one, into `.slopstudio/dmap` beside the map
+and points the game there, so nothing is written into your installation and your own game settings
+stay as they are. When the game closes, the `.proc`, `.cm` and `.aas` files it wrote are copied back
+beside the map. The game's console log is read into **Problems** and the Activity Center. A map that
+leaks writes no `.proc`: the build fails with the leak at the top of **Problems** and its `.lin` leak
+line beside the map. Map file names may contain only letters, digits, dots, hyphens and underscores.
 
 #### Make the project's own pipelines
 
@@ -9828,8 +10478,12 @@ After a run, the **Problems** tab lists every warning and error the compilers re
 file and line. Press <kbd>Enter</kbd> on a problem, or double-click it, to go to it:
 
 - A line inside a brush, patch or entity of the open map selects that object on the Levels page.
-- A line in another text file, such as a shader script, opens the file on the Code page at that line.
+- A line in another text file, such as a shader script or a QuakeC `.qc` file, opens the file on the
+  Code page at that line, and at the column when the compiler gave one.
 - Anything else shows the output of the stage that reported it.
+
+A problem lists the compiler's message without the file, line and level it printed first, which the row
+already shows; a warning's id, such as FTEQCC's `F307`, follows the message.
 
 Right-click a problem for **Copy Message**, which copies the line exactly as the compiler printed it,
 and **Copy All Problems**. Press <kbd>F4</kbd> and <kbd>Shift</kbd>+<kbd>F4</kbd> on any page to step
@@ -9915,8 +10569,9 @@ those made for **Any game**, and those made for the engine of the installation i
   profile instead. A saved run whose program is not one of your configured compilers asks first, as described in
   [When a build asks before running a program](manual/build-and-launch.md#when-a-build-asks-before-running-a-program).
 
-Both keep you on the page you are on; the Activity Center shows their progress and the **Problems** tab what the
-compiler reported.
+Both keep you on the page you are on, and so does **Run Profile**; the Activity Center shows their progress. Each
+run is then the latest build result, as a pipeline run is: the **Problems** tab lists what the compiler reported,
+whichever pipeline the Build page shows, <kbd>F4</kbd> steps through it, and a leak draws its trail over the open map.
 
 <details>
 <summary>What each launch profile passes to the game</summary>
@@ -9927,6 +10582,7 @@ compiler reported.
 | **Quake II source port** | `+set basedir <installation> +set game <game folder> +map <map>` |
 | **Quake III source port** | `+set fs_basepath <installation> +set fs_game <game folder> +devmap <map>` |
 | **Doom source port** | `-iwad <IWAD> -file <built WAD> -warp <map>`, where `MAP07` becomes `-warp 07` and `E2M3` becomes `-warp 2 3` |
+| **Doom 3 engine** | `+set fs_basepath <installation> +set fs_game <game folder> +map <map>`, for Doom 3, Quake 4, Prey, The Dark Mod and Doom 3 source ports |
 | **Custom launch** | Only your **Extra arguments** |
 
 </details>
@@ -9936,8 +10592,11 @@ compiler reported.
 Quake-family engines only load maps from a game folder's `maps` folder. With **Copy build to game**
 ticked, SlopStudio copies the built BSP, and any `.lit` or `.lux` lighting file beside it, into
 `<installation>/<game folder>/maps` before launching, using the base game's folder when
-**Game folder** is empty. Doom source ports read the built WAD where it is, so nothing is copied for
-Doom.
+**Game folder** is empty. For Doom 3, Quake 4, Prey and The Dark Mod it copies the `.map` with its
+`.script`, `.proc`, `.cm` and `.aas` files, and the map loads by its name without `.map`. Doom source ports read the built WAD where it is, so nothing is copied for
+Doom. Compiled QuakeC (`progs.dat`, `qwprogs.dat`, `csprogs.dat`) goes to the game folder itself,
+where engines load it, and nothing is copied when the compiler already wrote it there. A launch
+profile without `{map}`, such as `-game {mod} +map start`, launches without a built map.
 
 Installation profiles are read-only to start with. The first time a launch needs to copy a map,
 SlopStudio asks whether to **Allow Test Maps** for that installation. If you allow it, the profile
@@ -9958,16 +10617,18 @@ button's tooltip shows its key in the profile you use.
 - **Package Map** on the Build header releases the pipeline's map for players: its build, the files
   the engine loads beside it and every custom asset it uses, without the game's own files, with a
   readme and release notes. See [Package and release](manual/releases.md).
-- **Add to Package** stages the built map into the open package under `maps/`, ready for Save As; see
-  [Packages](manual/packages.md#save-a-new-package).
+- **Add to Package** stages the built map into the open package under `maps/`, or compiled QuakeC at
+  the package root, ready for Save As; see [Packages](manual/packages.md#save-a-new-package).
 - **Copy Commands** copies every stage's command line, so the same build can run from a shell or CI.
 
-For Quake-family maps, **Build** > **Prepare Build Workspace…** captures the current map, including
-unsaved edits, together with the open package or draft, as verified copies in a new folder. Choose
-**Use in Build** to build from that snapshot, so the build uses exactly the assets you staged.
-**Build** > **Publish Prepared Build…** then writes a PAK or PK3, and **Build** >
-**Deploy Prepared Build…** reviews and installs that package into a game folder, optionally
-launching it. See [prepared builds](LEVEL_EDITOR.md#prepared-builds-with-current-assets) for the
+For Quake-family and Doom 3 maps, **Build** > **Prepare Build Workspace…** captures the current map,
+including unsaved edits, together with the open package or draft, as verified copies in a new folder.
+Choose **Use in Build** to build from that snapshot, so the build uses exactly the assets you staged.
+**Build** > **Publish Prepared Build…** then writes a PAK, PK3 or, for Doom 3, a PK4 that holds the
+map with its dmap outputs, and **Build** > **Deploy Prepared Build…** reviews and installs that package
+into a game folder, optionally launching it. A Doom 3 package is installed as
+`zz_slopstudio_<map>.pk4`, so the game reads it before its own packages. Maps that use the game's own
+materials may not prepare yet, because their dependency check does not read `.mtr` materials. See [prepared builds](LEVEL_EDITOR.md#prepared-builds-with-current-assets) for the
 details.
 
 ### Command-line equivalents
@@ -9995,12 +10656,18 @@ For example:
 slopstudio --cli build plan quake-full --input ./maps/start.map
 slopstudio --cli build run quake-full --input ./maps/start.map --watch
 slopstudio --cli compiler set-path slopmap2-bsp --executable /opt/slopmap2/slopmap2-bsp
+slopstudio --cli compiler set-path fteqcc --executable /opt/fteqcc/fteqcc64
+slopstudio --cli build run quakec-progs --input ./src/progs.src --watch
 slopstudio --cli launch plan --bsp ./maps/start.bsp --deploy
 slopstudio --cli launch run --bsp ./maps/start.bsp --deploy --allow-test-maps
 ```
 
 The pipeline names are `quake-full`, `quake-fast`, `quake-bsp-only`, `quake3-full`,
-`quake3-bsp-only`, `doom-zdbsp` and `doom-zokumbsp`; with `--workspace-root`, the project's own
+`quake3-bsp-only`, `doom-zdbsp`, `doom-zokumbsp`, `quakec-progs`, `quakec-gmqcc` and `idtech4-dmap`, and the QuakeC
+profiles are `quakec-fteqcc`, `quakec-gmqcc` and `quakec-frikqcc`. `idtech4-dmap`, and
+`compiler plan` and `compiler run` with the `idtech4-dmap` profile, run the installation
+`--installation <id>` names (else the project's, else the one in use), with `--mod <folder>` as its
+game folder; with `--workspace-root`, the project's own
 pipelines can be named too, and `--variable NAME=VALUE` sets a variable such as `MOD` for one run.
 `build plan` and `build run` use your compiler paths, look for compilers on your PATH and in the
 folders given with `--compiler-search-paths`, and use the manifest of a project given with
@@ -10296,7 +10963,8 @@ own instructions to the model. The page you are on decides what starts ticked:
 
 | Item | What it contains | Ticked at first on |
 | --- | --- | --- |
-| Selected code, or the open file | The selection, or the file's text | **Code** |
+| Selected code, or the open file | The selection, or the file's text (in a long file, the few hundred lines around the caret), with the file's path, its language and numbered lines, so an answer can name a line; untitled files too | **Code** |
+| Code problems | What the **Problems** tab lists for the open file | Never |
 | The map | The open map's summary and health report | **Levels** |
 | Selected map objects | The properties of the selection | **Levels** |
 | Build log | The last build's problems and the last lines of each tool's output | **Build** |
@@ -11303,6 +11971,38 @@ lists the `changed` settings. Doom maps report but refuse changes with exit
 code 4, as does disabling a mod that is not enabled; option mistakes exit 2.
 See [Check maps and entities](manual/levels.md#check-maps-and-entities).
 
+### Check idTech4 map scripts
+
+```sh
+slopstudio --cli map script base/maps/test/lab.map --script-folder base/script --json
+slopstudio --cli map script-add-function base/maps/test/lab.map map_lab::open_door --output base/maps/test/lab.script --overwrite --dry-run
+slopstudio --cli map script-new base/maps/test/lab.map --output base/maps/test/lab.script
+```
+
+`map script <map>` reads the script beside an idTech4 map (`lab.script`
+beside `lab.map`, or `--script FILE`) and reports what the **Levels** page
+shows: the script's functions, what runs when the map starts, each entity's
+call keys resolved to a function or reported missing, and the entities the
+script names. `--include-script FILE` (repeatable) and `--script-folder DIR`
+add scripts the map's script is compiled with, such as the game's `script`
+folder; `#include` lines are read from the folder above `maps` when the files
+are there, and JSON lists the others in `missingIncludes`. JSON holds
+`functions` (with `callers`, `callees`, `calledByEntities`, `entityNames` and
+`entityIds`), `calls` (`objectId`, `key`, `value`, `mapLine`, `resolved`,
+`function`, `path`, `line`, `canCreateFunction`), `entityReferences`,
+`startFunctions` and `issues` (`code`, `severity`, `objectId`, `path`, `line`,
+`functionName`).
+
+`map script-add-function <map> <name>` adds an empty function so a call key
+resolves, leaving the rest of the script as it was, and writes the result to
+`--output`; JSON gives the caret `line` and `column`, `insertedText` and
+`createdNamespaces`, or `alreadyDefined` with `definedIn` when the program has
+the function. `map script-new <map>` writes a new script and reports the
+`worldspawnKey` and `mainFunction` to add to worldspawn. Both take `--dry-run`
+and need `--overwrite` to replace a file. Maps that are not idTech4 exit with
+code 4; option mistakes exit 2. See
+[Map scripts for idTech4](manual/idtech4-scripts.md).
+
 ### Export geometry as OBJ
 
 ```sh
@@ -11358,7 +12058,7 @@ prints the command line and JSON `programTrust`, and `--trust-programs` trusts
 it in your settings and replays it. `launch profiles` lists the built-in launch profiles
 and your own, with the tokens `{map}`, `{mod}`, `{basedir}`, `{bsp}`, `{iwad}`
 and `{warp}`. `launch profile-set <id> --name NAME --arguments "LINE"` adds or
-replaces one of your profiles (`--engine idTech1|idTech2|idTech3|any`); a
+replaces one of your profiles (`--engine idTech1|idTech2|idTech3|idTech4|any`); a
 built-in id, a repeated name, an unknown token or an unclosed quote exits with
 code 4. `launch profile-remove <id>` removes one. `launch extra-args` shows the
 extra arguments of the selected installation (or `--installation ID`), and
@@ -11708,6 +12408,31 @@ slopstudio --cli map render ./maps/start.map --projection front --leak ./maps/st
 slopstudio --cli map render ./maps/arena.map --block-grid --projection front --output ./arena-blocks.svg
 ```
 
+Check a script's encoding, save edited text into it, or copy it as UTF-8. A QuakeC file with gold
+text (bytes 0x80-0xFF) is not valid UTF-8 and reads as editable 8-bit text: `code text-info` reports
+`"encoding": "ISO-8859-1"`, `encodingSource` and a `highBytes` count. `--encoding latin-1` forces the
+8-bit reading for a file whose bytes also happen to be valid UTF-8. `text-save` reads `--input` in the
+file's own encoding, and a character the encoding cannot store (such as € in an 8-bit file) stops it
+with its line and column (exit code 4). `--output-encoding utf-8` on `text-save-as` and
+`text-recover` writes the copy as UTF-8 with the same line endings.
+
+```sh
+slopstudio --cli code text-info ./progs/client.qc --json
+slopstudio --cli code text-save ./progs/client.qc --input ./client-edited.qc --expected-sha256 <sha256-from-text-info> --write
+slopstudio --cli code text-save-as ./progs/client.qc --encoding latin-1 --output ./client-utf8.qc --output-encoding utf-8 --write
+```
+
+Run the checks the Code page's **Problems** tab runs, on one file or on every code file under a
+folder, for a script or a CI job. `code check` prints each finding as `file:line:column: severity:
+message` and exits with code 4 when it finds a problem (0 when there is none). Braces and quotes in
+comments and strings do not count, and a folder's plain-text files (`readme.txt`) are left out.
+`--max-files` bounds a folder (default 4,000).
+
+```sh
+slopstudio --cli code check ./progs
+slopstudio --cli code check ./progs/client.qc --json
+```
+
 Index a game's own files once, then review and publish a map release with only your own files:
 
 ```sh
@@ -11733,6 +12458,17 @@ repeatable and in either form (`--disable-stage vis` or `--disable-stage=vis`). 
 split at spaces, as `--extra-args` is; put double quotes round a part that contains spaces. A value
 without `=` is a usage error.
 
+QuakeC game code builds the same way, from its `progs.src`, with an FTEQCC or GMQCC you install. The
+compiler runs in the `progs.src`'s folder and writes the progs file the source names on its first
+line; `compiler list` shows whether `fteqcc`, `gmqcc` or `frikqcc` is found, and its version probe runs
+in a temporary folder, so it never compiles the `progs.src` of the folder you run it from:
+
+```sh
+slopstudio --cli compiler set-path fteqcc --executable /opt/fteqcc/fteqcc64
+slopstudio --cli build run quakec-progs --input ./src/progs.src --watch
+slopstudio --cli compiler run quakec-fteqcc --input ./src/csprogs.src --extra-args -O2
+```
+
 Keep pipelines of your own in a project, as **Build Pipelines…** does, and run them:
 
 ```sh
@@ -11752,6 +12488,23 @@ would start a program that is not one of your configured compilers, such as one
 named by the project's own compiler paths, and shows its command line; add
 `--trust-programs` to trust it for that project in your settings. See
 [Make the project's own pipelines](manual/build-and-launch.md#make-the-projects-own-pipelines).
+
+Doom 3, Quake 4, Prey and The Dark Mod maps are built by the game's own `dmap`, so the
+`idtech4-dmap` pipeline and compiler profile run a game installation: the one `--installation ID`
+names, else the open project's (with `compiler plan` and `compiler run`), else the one in use.
+`--mod FOLDER` sets the game folder of a mod. The game opens its window while it compiles:
+
+```sh
+slopstudio --cli compiler plan idtech4-dmap --input ./maps/test.map --installation doom3-0123456789
+slopstudio --cli build run idtech4-dmap --input ./maps/test.map --stage-args dmap=-noAAS --watch
+slopstudio --cli launch plan --bsp ./maps/test.proc --deploy
+```
+
+The map is staged in `.slopstudio/dmap` beside it and the `.proc`, `.cm` and `.aas` files come back
+beside the map; nothing is written into the installation until `launch run --deploy` copies the
+map there. `build prepare --target doom3` and `build run-prepared` (with `--installation ID`) make a
+prepared Doom 3 build whose `build publish-prepared` output is a `.pk4`. See
+[Build a Doom 3, Quake 4, Prey or The Dark Mod map](manual/build-and-launch.md#build-a-doom-3-quake-4-prey-or-the-dark-mod-map).
 
 Ask a model through your Claude Code login, or build a level with Quake-MapGen:
 

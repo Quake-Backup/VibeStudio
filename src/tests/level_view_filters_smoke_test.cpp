@@ -51,15 +51,27 @@ QStringList selectors(const QVector<LevelMapSelectionRef>& refs)
 	return ids;
 }
 
-QStringList kindIds()
+// Every kind in menu order, the idTech4 ones included.
+QStringList allKindIds()
 {
 	return {QStringLiteral("world"), QStringLiteral("entities"), QStringLiteral("brushes"), QStringLiteral("brush-entities"),
 		QStringLiteral("func-groups"), QStringLiteral("patches"), QStringLiteral("detail"), QStringLiteral("structural"), QStringLiteral("clip"),
-		QStringLiteral("player-clip"), QStringLiteral("monster-clip"), QStringLiteral("weapon-clip"), QStringLiteral("botclip"), QStringLiteral("hint"),
-		QStringLiteral("skip"), QStringLiteral("caulk"), QStringLiteral("nodraw"), QStringLiteral("areaportals"), QStringLiteral("clusterportals"), QStringLiteral("lightgrid"),
+		QStringLiteral("player-clip"), QStringLiteral("monster-clip"), QStringLiteral("weapon-clip"), QStringLiteral("moveable-clip"), QStringLiteral("botclip"),
+		QStringLiteral("hint"), QStringLiteral("skip"), QStringLiteral("caulk"), QStringLiteral("nodraw"), QStringLiteral("shadows"), QStringLiteral("areaportals"),
+		QStringLiteral("visportals"), QStringLiteral("aas-solid"), QStringLiteral("aas-obstacle"), QStringLiteral("clusterportals"), QStringLiteral("lightgrid"),
 		QStringLiteral("sky"), QStringLiteral("liquids"), QStringLiteral("fog"), QStringLiteral("translucent"), QStringLiteral("decals"), QStringLiteral("point-entities"),
 		QStringLiteral("lights"), QStringLiteral("triggers"), QStringLiteral("monsters"), QStringLiteral("items"), QStringLiteral("starts"),
 		QStringLiteral("paths"), QStringLiteral("models")};
+}
+
+// The kinds a Quake III map offers: every kind but the idTech4 ones.
+QStringList kindIds()
+{
+	QStringList ids = allKindIds();
+	for (const char* id : {"moveable-clip", "shadows", "visportals", "aas-solid", "aas-obstacle"}) {
+		ids.removeAll(QString::fromLatin1(id));
+	}
+	return ids;
 }
 
 // What each kind names in tests::viewFilterFixture().
@@ -116,7 +128,7 @@ void kinds()
 		ids << kind.id;
 		expect(!kind.title.isEmpty() && !kind.description.isEmpty(), "every kind has a title and a description", kind.id);
 	}
-	expect(ids == kindIds(), "kinds in menu order", ids.join(QLatin1Char(',')));
+	expect(ids == allKindIds(), "kinds in menu order", ids.join(QLatin1Char(',')));
 	expect(levelViewFilterCommandId(QStringLiteral("world")) == QLatin1String("map.filterWorld")
 			&& levelViewFilterCommandId(QStringLiteral("brush-entities")) == QLatin1String("map.filterBrushEntities")
 			&& levelViewFilterCommandId(QStringLiteral("func-groups")) == QLatin1String("map.filterFuncGroups")

@@ -15,7 +15,7 @@ LevelBuildCliResult runLevelBuildWorkspaceCommand(const QStringList& arguments) 
 	const QSet<QString> globals{"--settings-file", "--locale", "--catalog-root"};
 	const QSet<QString> flags{"--cli", "--json", "--quiet", "--verbose", "--dry-run"};
 	const QSet<QString> options{"--package",  "--output", "--name",		  "--engine",	  "--target",		"--max-bytes",
-								"--pipeline", "--tool",	  "--timeout-ms", "--stage-args", "--disable-stage"};
+								"--pipeline", "--tool",	  "--timeout-ms", "--stage-args", "--disable-stage", "--installation"};
 	QSet<QString> seen;
 	QHash<QString, QStringList> values;
 	QStringList positional;
@@ -55,7 +55,7 @@ LevelBuildCliResult runLevelBuildWorkspaceCommand(const QStringList& arguments) 
 	}
 	const bool prepare = positional[1] == "prepare";
 	const QSet<QString> allowed = prepare ? QSet<QString>{"--package", "--output", "--name", "--engine", "--target", "--max-bytes"}
-										  : QSet<QString>{"--pipeline", "--tool", "--timeout-ms", "--stage-args", "--disable-stage"};
+										  : QSet<QString>{"--pipeline", "--tool", "--timeout-ms", "--stage-args", "--disable-stage", "--installation"};
 	for (const auto& name : seen) {
 		if (!flags.contains(name) && !globals.contains(name) && !allowed.contains(name)) {
 			return fail(2, QCoreApplication::translate("LevelBuildCli", "Option %1 does not apply to this command.").arg(name));
@@ -85,7 +85,8 @@ LevelBuildCliResult runLevelBuildWorkspaceCommand(const QStringList& arguments) 
 		LevelMapDocument map;
 		QString error;
 		if (!loadLevelMap(
-				{positional[2], {}, value("--engine", (request.target == "quake" || request.target == "quake2") ? "idTech2" : "idTech3")},
+				{positional[2], {}, value("--engine", (request.target == "quake" || request.target == "quake2") ? "idTech2"
+														: request.target == "doom3" ? "idtech4" : "idTech3")},
 				&map, &error)) {
 			return fail(3, error);
 		}
@@ -125,8 +126,9 @@ LevelBuildCliResult runLevelBuildWorkspaceCommand(const QStringList& arguments) 
 	for (const auto& tool : values.value("--tool")) {
 		const auto equal = tool.indexOf('=');
 		const auto id = tool.left(equal), executable = tool.mid(equal + 1);
-		const auto allowedTools =
-			workspace.target == QStringLiteral("quake3") ? QStringList{"slopmap3"} : QStringList{"slopmap2-bsp", "slopmap2-vis", "slopmap2-light"};
+		const auto allowedTools = workspace.target == QStringLiteral("quake3") ? QStringList{"slopmap3"}
+								  : workspace.target == QStringLiteral("doom3") ? QStringList{"idtech4-game"}
+																				 : QStringList{"slopmap2-bsp", "slopmap2-vis", "slopmap2-light"};
 		if (equal >= 1 && allowedTools.contains(renamedCompilerId(id))) {
 			return fail(2, QCoreApplication::translate("LevelBuildCli", "--tool %1 was renamed %2 when SlopStudio moved to SlopMap2 and SlopMap3.").arg(id, renamedCompilerId(id)));
 		}
@@ -136,6 +138,23 @@ LevelBuildCliResult runLevelBuildWorkspaceCommand(const QStringList& arguments) 
 		}
 		seenTools.insert(id);
 		request.executableOverrides.append({id, executable});
+	}
+	// dmap runs in the game: the installation named, else the selected one.
+	if (workspace.target == QStringLiteral("doom3")) {
+		const StudioSettings settings;
+		const QString wanted = value("--installation", settings.selectedGameInstallationId());
+		bool found = false;
+		for (const GameInstallationProfile& installation : settings.gameInstallations()) {
+			if (!found && (wanted.isEmpty() || sameGameInstallationId(installation.id, wanted))) {
+				request.gameInstallation = installation;
+				found = true;
+			}
+		}
+		if (!found && seen.contains("--installation")) {
+			return fail(3, QCoreApplication::translate("LevelBuildCli", "Installation profile not found: %1").arg(wanted));
+		}
+	} else if (seen.contains("--installation")) {
+		return fail(2, QCoreApplication::translate("LevelBuildCli", "--installation applies only to Doom 3 prepared builds, whose dmap runs in the game."));
 	}
 	if (seen.contains("--timeout-ms")) {
 		bool valid = false;

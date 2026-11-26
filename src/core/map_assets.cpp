@@ -1,5 +1,6 @@
 #include "core/map_assets.h"
 
+#include "core/idtech4_decls.h"
 #include "core/idtech_image.h"
 #include "core/package_archive.h"
 
@@ -54,10 +55,18 @@ enum class TextureFamily {
 	Doom,
 	Quake,
 	Quake3,
+	// idTech4: full material paths, materials/*.mtr decls.
+	Doom3,
 };
 
 TextureFamily textureFamilyFor(LevelMapFormat format, const QString& engineFamily)
 {
+	// An idTech4 map loads as the Radiant text form Quake III shares; its
+	// engine family sets it apart (core/level_idtech4.h).
+	if ((format == LevelMapFormat::Quake3Map || format == LevelMapFormat::Unknown)
+		&& engineFamily.trimmed().compare(QStringLiteral("idtech4"), Qt::CaseInsensitive) == 0) {
+		return TextureFamily::Doom3;
+	}
 	switch (format) {
 	case LevelMapFormat::DoomWad:
 		return TextureFamily::Doom;
@@ -90,6 +99,7 @@ QString paletteIdForFamily(TextureFamily family)
 	case TextureFamily::Quake:
 		return QStringLiteral("quake");
 	case TextureFamily::Quake3:
+	case TextureFamily::Doom3:
 	case TextureFamily::Unknown:
 		break;
 	}
@@ -142,6 +152,10 @@ QString engineHandledReason(const QString& textureName, TextureFamily family)
 			return QStringLiteral("quake3-noshader");
 		}
 		return QString();
+	}
+
+	if (family == TextureFamily::Doom3) {
+		return idTech4EngineHandledMaterialReason(value);
 	}
 
 	return QString();
@@ -298,6 +312,8 @@ struct ArchiveIndex {
 	QHash<QString, QString> layerByKey;
 	QStringList shaderScriptPaths;
 	QHash<QString, qsizetype> positionByKey;
+	// materials/*.mtr, for idTech4 maps.
+	bool hasMaterialDecls = false;
 };
 
 ArchiveIndex buildArchiveIndex(const PackageArchiveReader& archive, const PackageReadControl& control)
@@ -318,6 +334,9 @@ ArchiveIndex buildArchiveIndex(const PackageArchiveReader& archive, const Packag
 		index.layerByKey.insert(key, entry.layerId.isEmpty() ? entry.sourceArchiveId : entry.layerId);
 		if (key.startsWith(QStringLiteral("scripts/")) && key.endsWith(QStringLiteral(".shader"))) {
 			index.shaderScriptPaths.append(entry.virtualPath);
+		}
+		if (key.startsWith(QStringLiteral("materials/")) && key.endsWith(QStringLiteral(".mtr"))) {
+			index.hasMaterialDecls = true;
 		}
 	}
 	std::sort(index.shaderScriptPaths.begin(), index.shaderScriptPaths.end());
@@ -475,6 +494,29 @@ MapTextureAudit runAudit(const LevelMapDocument& document, const PackageArchiveR
 	if (family == TextureFamily::Quake3 && archive.isOpen() && !index.shaderScriptPaths.isEmpty()) {
 		shaderOwners = collectShaderDeclarations(archive, index, &audit.warnings, control);
 	}
+	if (family == TextureFamily::Doom3 && archive.isOpen() && index.hasMaterialDecls) {
+		// Doom 3's material decls, in the decl manager's order: the first decl
+		// of a name parsed wins.
+		IdTech4DeclScanOptions options;
+		options.folders = {QStringLiteral("materials")};
+		options.maximumFiles = kMaxShaderScripts;
+		options.maximumFileBytes = kMaxShaderScriptBytes;
+		options.maximumTotalBytes = static_cast<qint64>(kMaxShaderAuditBytes);
+		options.cancelled = [&control] { return auditCancelled(control); };
+		const IdTech4DeclIndex decls = scanIdTech4Decls(archive, options);
+		for (const QString& warning : decls.warnings) {
+			appendAuditWarning(&audit.warnings, warning);
+		}
+		for (const IdTech4Decl* decl : decls.winners(QStringLiteral("material"))) {
+			if (shaderOwners.size() >= kMaxShaderNames) {
+				appendAuditWarning(&audit.warnings, QCoreApplication::translate("SlopStudioMapAssets", "The audit reached its shader-name limit."));
+				break;
+			}
+			if (const IdTech4DeclFile* file = decls.fileOf(*decl)) {
+				shaderOwners.insert(decl->key, file->path);
+			}
+		}
+	}
 	audit.shaderNameCount = static_cast<int>(shaderOwners.size());
 	if (!audit.warnings.isEmpty()) { audit.complete = false; }
 
@@ -502,10 +544,11 @@ MapTextureAudit runAudit(const LevelMapDocument& document, const PackageArchiveR
 
 		QString resolvedKey;
 		QString shaderKey;
-		if (family == TextureFamily::Quake3) {
+		if (family == TextureFamily::Quake3 || family == TextureFamily::Doom3) {
 			for (const QString& material : mapTextureMaterialCandidates(collected.textureName, document.format, document.engineFamily)) {
-				if (shaderOwners.contains(material.toLower())) {
-					shaderKey = material.toLower();
+				const QString key = family == TextureFamily::Doom3 ? idTech4CanonicalDeclName(material) : material.toLower();
+				if (shaderOwners.contains(key)) {
+					shaderKey = key;
 					break;
 				}
 			}
@@ -526,7 +569,9 @@ MapTextureAudit runAudit(const LevelMapDocument& document, const PackageArchiveR
 			reference.resolution = MapTextureResolution::ResolvedByShader;
 			reference.resolvedPath = shaderOwners.value(shaderKey);
 			reference.sourceLayer = index.layerByKey.value(reference.resolvedPath.toLower());
-			if (reference.noteId.isEmpty()) { reference.noteId = QStringLiteral("quake3-shader-script"); }
+			if (reference.noteId.isEmpty()) {
+				reference.noteId = family == TextureFamily::Doom3 ? QStringLiteral("idtech4-material-decl") : QStringLiteral("quake3-shader-script");
+			}
 		} else if (!resolvedKey.isEmpty()) {
 			const auto position = index.positionByKey.value(resolvedKey, -1);
 			if (position < 0 || position >= metadata.size() || !metadata.at(position).readable) {
@@ -817,11 +862,20 @@ QStringList mapTextureMaterialCandidates(const QString& textureName, LevelMapFor
 	// Verified against NetRadiant Custom q3map2 ParsePatch / ParseRawBrush,
 	// revision 68ecbed6 (GPL-2.0-or-later); source links are in docs/CREDITS.md.
 	// Preserve the raw map token and apply this only to package lookups.
-	if (textureFamilyFor(format, engineFamily) == TextureFamily::Quake3
+	const TextureFamily family = textureFamilyFor(format, engineFamily);
+	if (family == TextureFamily::Quake3
 		&& !cleaned.startsWith(QStringLiteral("textures/"), Qt::CaseInsensitive)) {
 		names << QStringLiteral("textures/") + cleaned;
 	}
 	addCandidate(&names, cleaned);
+	// Doom 3 maps write the whole material name; the decl manager drops an
+	// extension (MakeNameCanonical) and adds no folder.
+	if (family == TextureFamily::Doom3) {
+		const qsizetype dot = cleaned.lastIndexOf(QLatin1Char('.'));
+		if (dot > cleaned.lastIndexOf(QLatin1Char('/'))) {
+			addCandidate(&names, cleaned.left(dot));
+		}
+	}
 	return names;
 }
 
@@ -871,6 +925,16 @@ QStringList mapTextureCandidatePaths(const QString& textureName, LevelMapFormat 
 			addCandidate(&paths, lower + QStringLiteral(".jpg"));
 			addCandidate(&paths, lower + QStringLiteral(".jpeg"));
 			addCandidate(&paths, lower + QStringLiteral(".png"));
+		}
+		break;
+	}
+	case TextureFamily::Doom3: {
+		// A material no decl defines is the image of its own name
+		// (idMaterial::SetDefaultText): R_LoadImage tries TGA, then JPG.
+		for (const QString& material : mapTextureMaterialCandidates(cleaned, format, engineFamily)) {
+			for (const QString& candidate : idTech4ImageCandidates(material.toLower())) {
+				addCandidate(&paths, candidate);
+			}
 		}
 		break;
 	}

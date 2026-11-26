@@ -112,6 +112,8 @@ int main(int argc, char** argv)
 	QTemporaryDir temp, settingsRoot; if (!temp.isValid() || !settingsRoot.isValid()) { return 1; }
 	const QString path = temp.filePath(QStringLiteral("source.cpp")), other = temp.filePath(QStringLiteral("other.cpp")); const QByteArray original = "int value = sum(1, 2);\r\n";
 	ok &= expect(write(path, original) && write(other, "sum(3, 4)\n"), "write isolated parameter-hint fixtures");
+	const QString calls = temp.filePath(QStringLiteral("calls.qc"));
+	ok &= expect(write(calls, "// Deals damage to targ.\nvoid(entity targ, float damage) T_Damage;\nvoid() caller = { T_Damage(self, 10); };\n"), "write the QuakeC parameter-hint fixture");
 	StudioSettings::setOverrideFilePath(settingsRoot.filePath(QStringLiteral("settings.ini")));
 	{ StudioSettings settings; settings.setCurrentProjectPath(temp.path()); settings.setLanguageServerPreferences(preferences(app.applicationFilePath(), QStringLiteral("signature-slow"))); settings.sync(); }
 	QTimer modalGuard; QObject::connect(&modalGuard, &QTimer::timeout, &app, [&]() { if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget())) { ok &= expect(false, "unexpected modal during parameter hints"); dialog->reject(); } }); modalGuard.start(100);
@@ -123,6 +125,19 @@ int main(int argc, char** argv)
 		ok &= expect(action->shortcut() == QKeySequence(QStringLiteral("Ctrl+Shift+Space")), "parameter hints receive the remappable Code shortcut");
 		const auto connect = [&](const QString& mode) { language->client()->stop(); wait([&]() { return language->client()->state() == QStringLiteral("stopped"); }); language->setPreferences(preferences(app.applicationFilePath(), mode)); language->connectServer(); return wait([&]() { return language->client()->diagnostics(path).received; }); };
 		const auto query = [&]() { caret(editor, editor->toPlainText().indexOf(QStringLiteral("2)"))); action->trigger(); return wait([&]() { return !panel->busy() && panel->report().signatures.size() == 2; }); };
+		{
+			// Without a server sharing the file, the call's declaration comes
+			// from the project index, with the argument at the caret marked.
+			shell.openPathFromCommandLine(calls);
+			caret(editor, int(editor->toPlainText().indexOf(QStringLiteral("10)")))); action->trigger();
+			ok &= expect(panel->isVisible() && !panel->busy() && panel->report().signatures.size() == 1 && panel->report().signatures[0].label.contains(QStringLiteral("float damage"))
+				&& panel->report().signatures[0].parameters.size() == 2 && panel->report().signatures[0].activeParameter == 1, "offline parameter hints show the indexed declaration and the active argument");
+			caret(editor, int(editor->toPlainText().indexOf(QStringLiteral("self"))));
+			ok &= expect(panel->isVisible() && panel->report().signatures.value(0).activeParameter == 0, "moving within the call follows the argument");
+			caret(editor, 0);
+			ok &= expect(panel->isHidden(), "leaving the call closes offline hints");
+			shell.openPathFromCommandLine(path);
+		}
 		if (!expect(connect(QStringLiteral("signature-slow")) && query(), "explicit action shows synchronized call signatures")) { return 1; }
 		ok &= expect(panel->isVisible() && panel->report().signatures[0].activeParameter == 1 && read(path) == original && !editor->document()->isModified(), "hints identify the second argument without changing document or file");
 		panel->findChild<QComboBox*>(QStringLiteral("codeSignatureOverloads"))->setCurrentIndex(1); caret(editor, editor->textCursor().position() + 1);

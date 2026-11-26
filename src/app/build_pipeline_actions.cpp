@@ -158,7 +158,7 @@ QString ApplicationShell::buildProgramScopeFor(const QString& inputPath) const
 bool ApplicationShell::confirmBuildProgramsTrusted(const QVector<BuildProgramUse>& uses, const QString& scope)
 {
 	const BuildProgramReview review = reviewBuildPrograms(uses, scope,
-		knownCompilerPrograms(userCompilerRegistryOptions(m_settings.compilerToolPathOverrides())), m_settings.trustedBuildPrograms());
+		knownCompilerPrograms(userCompilerRegistryOptions(m_settings.compilerToolPathOverrides()), m_settings.gameInstallations()), m_settings.trustedBuildPrograms());
 	if (!review.needsConfirmation()) {
 		return true;
 	}

@@ -1,5 +1,6 @@
 #include "cli/level_smart_tags.h"
 #include "core/entity_builtin_catalogue.h"
+#include "core/entity_builtin_idtech4.h"
 #include "core/level_scene.h"
 #include "core/level_smart_tags.h"
 #include "core/package_archive.h"
@@ -72,10 +73,10 @@ LevelSmartTagsCliResult runLevelSmartTags(const QStringList& arguments)
 		PackageArchive package;
 		if (!package.load(QFileInfo(values.value("--package").first()).absoluteFilePath(), &error)) { return fail(4, error); }
 		request.shaders = scanLevelViewFilterMaterials(package);
-		materials += levelSmartTagPackageMaterials(package);
+		materials += levelSmartTagPackageMaterials(package, document);
 		materials += request.shaders.shaders.keys();
 	}
-	EntityDefinitionCatalogue definitions = builtinEntityDefinitions(builtinEntityGameForMap(document));
+	EntityDefinitionCatalogue definitions = builtinEntityDefinitionsForMap(document);
 	if (values.contains("--definitions")) { definitions = loadEntityDefinitions({values.value("--definitions").first()}); }
 	const QStringList choices = levelSmartTagChoices(*tag, materials, definitions, request.shaders);
 	result.payload.insert(QStringLiteral("tag"), id);

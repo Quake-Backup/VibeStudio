@@ -606,6 +606,7 @@ private:
 	void frameWorldArea(QRectF area);
 	void paintLeakTrail(QPainter& painter, const Palette& palette) const;
 	void paintTargetLinks(QPainter& painter, const Palette& palette) const;
+	void paintIdTech4LightVolumes(QPainter& painter, const Palette& palette) const;
 	void paintTagLinks(QPainter& painter, const Palette& palette) const;
 	// Linked groups (core/level_linked_groups.h): each one's box, found when
 	// the scene is rebuilt; the groups in use, open or holding the selection

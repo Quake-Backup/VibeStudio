@@ -13,6 +13,7 @@
 
 #include "cli/level_entity_create.h"
 #include "core/entity_builtin_catalogue.h"
+#include "core/entity_builtin_idtech4.h"
 #include "core/level_entity_create.h"
 #include "core/level_scene.h"
 
@@ -134,7 +135,7 @@ LevelEntityCreateCliResult runLevelEntityCreate(const QStringList& arguments)
 	}
 	// The project's definitions when named, else the map's game's built-in ones.
 	const QString definitionsPath = values.value(QStringLiteral("--definitions")).value(0);
-	const EntityDefinitionCatalogue catalogue = definitionsPath.isEmpty() ? builtinEntityDefinitions(builtinEntityGameForMap(document))
+	const EntityDefinitionCatalogue catalogue = definitionsPath.isEmpty() ? builtinEntityDefinitionsForMap(document)
 																		   : loadEntityDefinitions({definitionsPath});
 	if (!definitionsPath.isEmpty() && catalogue.isEmpty()) {
 		return fail(4, Text::tr("No entity definitions could be loaded from %1. %2").arg(definitionsPath, catalogue.error));

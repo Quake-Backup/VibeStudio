@@ -53,12 +53,13 @@ bool targetAllowed(const LevelBuildWorkspace& workspace, const GameInstallationP
 
 bool levelBuildDeploymentInstallationCompatible(const LevelBuildWorkspace& workspace, const GameInstallationProfile& installation) {
 	const bool classic = workspace.target == QStringLiteral("quake") || workspace.target == QStringLiteral("quake2");
-	if (!classic && workspace.target != QStringLiteral("quake3")) {
+	const bool doom3 = workspace.target == QStringLiteral("doom3");
+	if (!classic && !doom3 && workspace.target != QStringLiteral("quake3")) {
 		return false;
 	}
 	const auto key = normalizedGameKey(installation.gameKey);
-	return installation.engineFamily == (classic ? GameEngineFamily::IdTech2 : GameEngineFamily::IdTech3) &&
-		   (key == workspace.target || key == QStringLiteral("custom"));
+	const auto family = classic ? GameEngineFamily::IdTech2 : doom3 ? GameEngineFamily::IdTech4 : GameEngineFamily::IdTech3;
+	return installation.engineFamily == family && (key == workspace.target || key == QStringLiteral("custom"));
 }
 GameLaunchPlan levelBuildDeploymentLaunchPlan(const LevelBuildWorkspace& workspace, const GameInstallationProfile& installation,
 											  const QString& gameDirectory) {
@@ -80,6 +81,14 @@ GameLaunchPlan levelBuildDeploymentLaunchPlan(const LevelBuildWorkspace& workspa
 	// Pin home lookup to the reviewed installation and request a windowed devmap.
 	if (workspace.target == QStringLiteral("quake3")) {
 		launch.extraArguments = {"+set", "fs_homepath", installation.rootPath, "+set", "sv_pure", "0", "+set", "r_fullscreen", "0"};
+	} else if (workspace.target == QStringLiteral("doom3")) {
+		// Doom 3 reads +set before its renderer starts (DOOM-3 neo/framework/
+		// Common.cpp StartupVariable, a9c49da5, GPL-3.0-or-later): windowed.
+		// The base folder is the game itself, not an fs_game mod.
+		if (launch.modDirectory.compare(defaultGameDirectory(installation), Qt::CaseInsensitive) == 0) {
+			launch.modDirectory.clear();
+		}
+		launch.extraArguments = {"+set", "r_fullscreen", "0"};
 	} else if (workspace.target == QStringLiteral("quake2")) {
 		// Quake-2 win32/vid_dll.c: archived vid_fullscreen cvar; +set is applied
 		// before video startup. GPL-2.0-or-later interface, reviewed 2026-10-05.
@@ -106,7 +115,8 @@ LevelBuildDeploymentPlan planLevelBuildDeployment(const LevelBuildWorkspace& wor
 		return fail(text(QT_TRANSLATE_NOOP("LevelBuildDeployment", "Choose an installation matching this prepared build target: %1."))
 						.arg(workspace.target));
 	}
-	if (workspace.target == QStringLiteral("quake3") && pakSlot != -1) {
+	const bool zipTarget = workspace.target == QStringLiteral("quake3") || workspace.target == QStringLiteral("doom3");
+	if (zipTarget && pakSlot != -1) {
 		return fail(text(QT_TRANSLATE_NOOP("LevelBuildDeployment", "PAK slots apply only to Quake and Quake II builds.")));
 	}
 	if (!installation.active || installation.hidden || installation.rootPath.trimmed().isEmpty() ||
@@ -125,7 +135,12 @@ LevelBuildDeploymentPlan planLevelBuildDeployment(const LevelBuildWorkspace& wor
 		return fail(plan.artifacts.error);
 	}
 	const auto directory = QDir(plan.installation.rootPath).filePath(plan.gameDirectory);
-	if (workspace.target == QStringLiteral("quake3")) {
+	if (workspace.target == QStringLiteral("doom3")) {
+		// Doom 3 searches a folder's .pk4 files in reverse name order, so the
+		// last name wins over the stock pak000-pak008 and a mod's zpak files
+		// (DOOM-3 neo/framework/FileSystem.cpp AddGameDirectory, a9c49da5).
+		plan.packagePath = QDir(directory).filePath(QStringLiteral("zz_slopstudio_%1.pk4").arg(workspace.mapName));
+	} else if (workspace.target == QStringLiteral("quake3")) {
 		plan.packagePath = QDir(directory).filePath(QStringLiteral("slopstudio_%1.pk3").arg(workspace.mapName));
 		// VibeStudio, the studio's former name, deployed vibestudio_<map>.pk3. The
 		// game reads it after the new package, so its old map would win.
@@ -164,8 +179,11 @@ LevelBuildDeploymentPlan planLevelBuildDeployment(const LevelBuildWorkspace& wor
 		plan.existingPackageSha256 = QString::fromLatin1(identity->sha256.toHex());
 		plan.existingPackageBytes = quint64(identity->size);
 	}
-	if (QDir(directory).entryList({"*.pk3", "*.PK3"}, QDir::Files).size() > (plan.packageExists ? 1 : 0) ||
-		QFileInfo(QDir(directory).filePath(QStringLiteral("maps/%1.bsp").arg(workspace.mapName))).exists()) {
+	const bool doom3 = workspace.target == QStringLiteral("doom3");
+	const QStringList packageGlobs = doom3 ? QStringList{"zz_slopstudio_*.pk4", "zz_slopstudio_*.PK4"} : QStringList{"*.pk3", "*.PK3"};
+	const QString looseMap = (doom3 ? QStringLiteral("maps/%1.proc") : QStringLiteral("maps/%1.bsp")).arg(workspace.mapName);
+	if (QDir(directory).entryList(packageGlobs, QDir::Files).size() > (plan.packageExists ? 1 : 0) ||
+		QFileInfo(QDir(directory).filePath(looseMap)).exists()) {
 		plan.warnings << text(QT_TRANSLATE_NOOP("LevelBuildDeployment",
 												"This game folder also contains other packages or a loose copy of this map. Engine "
 												"search precedence can affect which assets load."));

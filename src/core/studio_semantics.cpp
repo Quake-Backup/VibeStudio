@@ -454,13 +454,15 @@ QVector<ShortcutDescriptor> shortcutDescriptors()
 			QStringLiteral("package"),
 			QStringLiteral("Ctrl+Shift+O"),
 			QCoreApplication::translate("SlopStudioSemantics", "Mount a plain folder with the same read-only package semantics as an archive.")),
-		shortcut(
+		// Ctrl+W closes a tab in most editors, so it closes the package only
+		// while Packages has focus; on Code it closes the file's tab.
+		surfaceShortcut(
 			QStringLiteral("package-close"),
 			QStringLiteral("package.close"),
 			QCoreApplication::translate("SlopStudioSemantics", "Close Package"),
 			QStringLiteral("package"),
 			QStringLiteral("Ctrl+W"),
-			QCoreApplication::translate("SlopStudioSemantics", "Close the open package and report any staged edits that would be discarded.")),
+			QCoreApplication::translate("SlopStudioSemantics", "Close the open package while the Packages surface has focus, and report any staged edits that would be discarded.")),
 		surfaceShortcut(
 			QStringLiteral("package-save-as"),
 			QStringLiteral("package.save-as"),
@@ -538,13 +540,15 @@ QVector<ShortcutDescriptor> shortcutDescriptors()
 			QStringLiteral("map"),
 			QStringLiteral("Ctrl+M"),
 			QCoreApplication::translate("SlopStudioSemantics", "Open a Quake/Quake III .map or a Doom map lump for inspection and editing.")),
-		shortcut(
+		// Levels' own key, as Save Map's Ctrl+S is: on Code, Ctrl+Alt+S saves
+		// every open file, as it saves every text on Materials.
+		surfaceShortcut(
 			QStringLiteral("map-save-as"),
 			QStringLiteral("map.save-as"),
 			QCoreApplication::translate("SlopStudioSemantics", "Save Map As"),
 			QStringLiteral("map"),
 			QStringLiteral("Ctrl+Alt+S"),
-			QCoreApplication::translate("SlopStudioSemantics", "Choose a destination for the edited map, with a backup before replacing an existing file.")),
+			QCoreApplication::translate("SlopStudioSemantics", "Choose a destination for the edited map while the Levels surface has focus, with a backup before replacing an existing file.")),
 		surfaceShortcut(
 			QStringLiteral("map-undo"),
 			QStringLiteral("map.undo"),
@@ -733,6 +737,23 @@ QVector<ShortcutDescriptor> shortcutDescriptors()
 			QStringLiteral("code"),
 			QStringLiteral("Ctrl+S"),
 			QCoreApplication::translate("SlopStudioSemantics", "Save the file open in the code editor while the Code surface has focus.")),
+		surfaceShortcut(
+			QStringLiteral("code-save-all"), QStringLiteral("code.save-all"),
+			QCoreApplication::translate("SlopStudioSemantics", "Save All Files"),
+			QStringLiteral("code"), QStringLiteral("Ctrl+Alt+S"),
+			QCoreApplication::translate("SlopStudioSemantics", "Save every open file with unsaved changes while the Code surface has focus.")),
+		surfaceShortcut(
+			QStringLiteral("code-reopen-closed"), QStringLiteral("code.reopen-closed"),
+			QCoreApplication::translate("SlopStudioSemantics", "Reopen Closed File"),
+			QStringLiteral("code"), QStringLiteral("Ctrl+Shift+T"),
+			QCoreApplication::translate("SlopStudioSemantics", "Open the file closed last again, at the caret and view it had, while the Code surface has focus.")),
+		surfaceShortcut(
+			QStringLiteral("code-build"),
+			QStringLiteral("code.build"),
+			QCoreApplication::translate("SlopStudioSemantics", "Build QuakeC Progs"),
+			QStringLiteral("code"),
+			QStringLiteral("Ctrl+Shift+B"),
+			QCoreApplication::translate("SlopStudioSemantics", "Compile the progs.src nearest above the open file in the background, staying on the Code page; F4 then steps through its problems.")),
 		shortcut(
 			QStringLiteral("code-find-in-files"),
 			QStringLiteral("code.find-replace"),
@@ -774,7 +795,7 @@ QVector<ShortcutDescriptor> shortcutDescriptors()
 			QCoreApplication::translate("SlopStudioSemantics", "Find All References"),
 			QStringLiteral("code"),
 			QStringLiteral("Shift+F12"),
-			QCoreApplication::translate("SlopStudioSemantics", "List every use of the name at the caret across the project, as whole words, under Search Results.")),
+			QCoreApplication::translate("SlopStudioSemantics", "List every use of the name at the caret across the project under Search Results: from the language server, else as whole words in the language's files.")),
 		surfaceShortcut(
 			QStringLiteral("code-format-document"), QStringLiteral("code.format-document"),
 			QCoreApplication::translate("SlopStudioSemantics", "Format Document"), QStringLiteral("code"), QStringLiteral("Alt+Shift+F"),
@@ -782,7 +803,7 @@ QVector<ShortcutDescriptor> shortcutDescriptors()
 		surfaceShortcut(
 			QStringLiteral("code-rename-symbol"), QStringLiteral("code.rename-symbol"),
 			QCoreApplication::translate("SlopStudioSemantics", "Rename Symbol"), QStringLiteral("code"), QStringLiteral("F2"),
-			QCoreApplication::translate("SlopStudioSemantics", "Preview a language server rename across project files and unsaved documents.")),
+			QCoreApplication::translate("SlopStudioSemantics", "Preview a rename across project files and unsaved documents: semantic with a language server, else whole-word.")),
 		surfaceShortcut(
 			QStringLiteral("code-code-actions"), QStringLiteral("code.code-actions"),
 			QCoreApplication::translate("SlopStudioSemantics", "Code Actions"), QStringLiteral("code"), QStringLiteral("Ctrl+."),
@@ -797,11 +818,19 @@ QVector<ShortcutDescriptor> shortcutDescriptors()
 			QCoreApplication::translate("SlopStudioSemantics", "Quick Info"),
 			QStringLiteral("code"),
 			QStringLiteral("Ctrl+I"),
-			QCoreApplication::translate("SlopStudioSemantics", "Show the symbol's type and documentation from the connected language server.")),
+			QCoreApplication::translate("SlopStudioSemantics", "Show the symbol's type and documentation from the connected language server, or its declaration from the project index.")),
 		surfaceShortcut(
 			QStringLiteral("code-parameter-hints"), QStringLiteral("code.parameter-hints"),
 			QCoreApplication::translate("SlopStudioSemantics", "Parameter Hints"), QStringLiteral("code"), QStringLiteral("Ctrl+Shift+Space"),
-			QCoreApplication::translate("SlopStudioSemantics", "Show call overloads and the active parameter from the connected language server.")),
+			QCoreApplication::translate("SlopStudioSemantics", "Show call overloads and the active parameter from the connected language server, or from the project index.")),
+		surfaceShortcut(
+			QStringLiteral("code-go-to-project-symbol"), QStringLiteral("code.go-to-project-symbol"),
+			QCoreApplication::translate("SlopStudioSemantics", "Go to Project Symbol"), QStringLiteral("code"), QStringLiteral("Ctrl+Alt+T"),
+			QCoreApplication::translate("SlopStudioSemantics", "Find a function, field, shader or class in any project file by name and open it.")),
+		surfaceShortcut(
+			QStringLiteral("code-all-definitions"), QStringLiteral("code.all-definitions"),
+			QCoreApplication::translate("SlopStudioSemantics", "Show All Definitions"), QStringLiteral("code"), QStringLiteral("Ctrl+F12"),
+			QCoreApplication::translate("SlopStudioSemantics", "List every definition of the name at the caret, best first, when Go to Definition opened only the best one.")),
 		shortcut(
 			QStringLiteral("shell-navigate-back"),
 			QStringLiteral("shell.navigate-back"),
@@ -908,12 +937,69 @@ QVector<ShortcutDescriptor> shortcutDescriptors()
 			QStringLiteral("Alt+Down"),
 			QCoreApplication::translate("SlopStudioSemantics", "Swap the selected lines with the line below.")),
 		surfaceShortcut(
+			QStringLiteral("code-delete-lines"), QStringLiteral("code.delete-lines"),
+			QCoreApplication::translate("SlopStudioSemantics", "Delete Lines"), QStringLiteral("code"), QStringLiteral("Ctrl+Shift+K"),
+			QCoreApplication::translate("SlopStudioSemantics", "Delete the selected lines, or the caret's line.")),
+		surfaceShortcut(
+			QStringLiteral("code-insert-line-below"), QStringLiteral("code.insert-line-below"),
+			QCoreApplication::translate("SlopStudioSemantics", "Insert Line Below"), QStringLiteral("code"), QStringLiteral("Ctrl+Return"),
+			QCoreApplication::translate("SlopStudioSemantics", "Open an empty, indented line below the caret's line, wherever the caret is in it.")),
+		surfaceShortcut(
+			QStringLiteral("code-insert-line-above"), QStringLiteral("code.insert-line-above"),
+			QCoreApplication::translate("SlopStudioSemantics", "Insert Line Above"), QStringLiteral("code"), QStringLiteral("Ctrl+Shift+Return"),
+			QCoreApplication::translate("SlopStudioSemantics", "Open an empty, indented line above the caret's line.")),
+		surfaceShortcut(
+			QStringLiteral("code-join-lines"), QStringLiteral("code.join-lines"),
+			QCoreApplication::translate("SlopStudioSemantics", "Join Lines"), QStringLiteral("code"), QStringLiteral("Ctrl+J"),
+			QCoreApplication::translate("SlopStudioSemantics", "Join the selected lines, or the caret's line and the next, with a space between.")),
+		surfaceShortcut(
+			QStringLiteral("code-toggle-block-comment"), QStringLiteral("code.toggle-block-comment"),
+			QCoreApplication::translate("SlopStudioSemantics", "Toggle Block Comment"), QStringLiteral("code"), QStringLiteral("Shift+Alt+A"),
+			QCoreApplication::translate("SlopStudioSemantics", "Wrap the selection, or the caret's line, in the file type's block comment, or take it away.")),
+		surfaceShortcut(
+			QStringLiteral("code-expand-selection"), QStringLiteral("code.expand-selection"),
+			QCoreApplication::translate("SlopStudioSemantics", "Expand Selection"), QStringLiteral("code"), QStringLiteral("Shift+Alt+Right"),
+			QCoreApplication::translate("SlopStudioSemantics", "Widen the selection: the word, the inside of quotes or brackets, the brackets too, the line, the block, the file.")),
+		surfaceShortcut(
+			QStringLiteral("code-shrink-selection"), QStringLiteral("code.shrink-selection"),
+			QCoreApplication::translate("SlopStudioSemantics", "Shrink Selection"), QStringLiteral("code"), QStringLiteral("Shift+Alt+Left"),
+			QCoreApplication::translate("SlopStudioSemantics", "Go back to the selection before the last Expand Selection.")),
+		surfaceShortcut(
+			QStringLiteral("code-go-to-bracket"), QStringLiteral("code.go-to-bracket"),
+			QCoreApplication::translate("SlopStudioSemantics", "Go to Bracket"), QStringLiteral("code"), QStringLiteral("Ctrl+Shift+\\"),
+			QCoreApplication::translate("SlopStudioSemantics", "Move the caret to the bracket that pairs with the one beside it, or to the end of the brackets around it.")),
+		surfaceShortcut(
+			QStringLiteral("code-add-caret-above"), QStringLiteral("code.add-caret-above"),
+			QCoreApplication::translate("SlopStudioSemantics", "Add Caret Above"), QStringLiteral("code"), QStringLiteral("Ctrl+Alt+Up"),
+			QCoreApplication::translate("SlopStudioSemantics", "Put another caret on the line above; typing then edits at every caret, and Escape goes back to one.")),
+		surfaceShortcut(
+			QStringLiteral("code-add-caret-below"), QStringLiteral("code.add-caret-below"),
+			QCoreApplication::translate("SlopStudioSemantics", "Add Caret Below"), QStringLiteral("code"), QStringLiteral("Ctrl+Alt+Down"),
+			QCoreApplication::translate("SlopStudioSemantics", "Put another caret on the line below; typing then edits at every caret, and Escape goes back to one.")),
+		surfaceShortcut(
+			QStringLiteral("code-column-select-up"), QStringLiteral("code.column-select-up"),
+			QCoreApplication::translate("SlopStudioSemantics", "Column Select Up"), QStringLiteral("code"), QStringLiteral("Shift+Alt+Up"),
+			QCoreApplication::translate("SlopStudioSemantics", "Grow a column selection up a line, a caret on each line; Alt with a drag does the same.")),
+		surfaceShortcut(
+			QStringLiteral("code-column-select-down"), QStringLiteral("code.column-select-down"),
+			QCoreApplication::translate("SlopStudioSemantics", "Column Select Down"), QStringLiteral("code"), QStringLiteral("Shift+Alt+Down"),
+			QCoreApplication::translate("SlopStudioSemantics", "Grow a column selection down a line, a caret on each line; Alt with a drag does the same.")),
+		surfaceShortcut(
+			QStringLiteral("code-select-all-occurrences"), QStringLiteral("code.select-all-occurrences"),
+			QCoreApplication::translate("SlopStudioSemantics", "Select All Occurrences"), QStringLiteral("code"), QStringLiteral("Ctrl+Shift+L"),
+			QCoreApplication::translate("SlopStudioSemantics", "Put a caret on every use of the selection, or of the word at the caret.")),
+		surfaceShortcut(
+			QStringLiteral("code-word-wrap"), QStringLiteral("code.word-wrap"),
+			QCoreApplication::translate("SlopStudioSemantics", "Word Wrap"), QStringLiteral("code"), QStringLiteral("Alt+Z"),
+			QCoreApplication::translate("SlopStudioSemantics", "Wrap long lines at the edge of the code editor, or scroll sideways again.")),
+		surfaceShortcut(
 			QStringLiteral("code-close-file"),
 			QStringLiteral("code.close-file"),
 			QCoreApplication::translate("SlopStudioSemantics", "Close File"),
 			QStringLiteral("code"),
 			QStringLiteral("Ctrl+F4"),
-			QCoreApplication::translate("SlopStudioSemantics", "Close the code editor's current tab, asking first if it has unsaved changes.")),
+			QCoreApplication::translate("SlopStudioSemantics", "Close the code editor's current tab, asking first if it has unsaved changes; Ctrl+W does the same."),
+			{QStringLiteral("Ctrl+W")}),
 		surfaceShortcut(
 			QStringLiteral("code-next-file"),
 			QStringLiteral("code.next-file"),
@@ -1648,6 +1734,8 @@ QVector<CommandPaletteEntry> commandPaletteEntries()
 			QT_TRANSLATE_NOOP("SlopStudioSemantics", "Clear selected linked entities' protection and restore available unprotected values.")},
 		{"map-extract-linked-groups", "map.extract-linked-groups", QT_TRANSLATE_NOOP("SlopStudioSemantics", "Extract Linked Groups"),
 			QT_TRANSLATE_NOOP("SlopStudioSemantics", "Move selected contents of the open linked group and their counterparts into a new set of linked groups.")},
+		{"map-open-map-script", "map.open-map-script", QT_TRANSLATE_NOOP("SlopStudioSemantics", "Open Map Script"),
+			QT_TRANSLATE_NOOP("SlopStudioSemantics", "Open the idTech4 map's script in Code, or create it beside the map.")},
 		{"map-tie-to-entity", "map.tie-to-entity", QT_TRANSLATE_NOOP("SlopStudioSemantics", "Make Brush Entity"),
 			QT_TRANSLATE_NOOP("SlopStudioSemantics", "Make the selected brushes and patches into a new brush entity of a class you choose.")},
 		{"map-create-entity", "map.create-entity", QT_TRANSLATE_NOOP("SlopStudioSemantics", "Create Entity"),
@@ -2381,6 +2469,8 @@ QVector<CommandPaletteEntry> commandPaletteEntries()
 			QT_TRANSLATE_NOOP("SlopStudioSemantics", "Show or hide brushes and patches made wholly of monster clip, by content flag, surfaceparm monsterclip or texture name.")},
 		{"map.filter-weapon-clip", QT_TRANSLATE_NOOP("SlopStudioSemantics", "Filter: Weapon Clip"),
 			QT_TRANSLATE_NOOP("SlopStudioSemantics", "Show or hide weapclip, fullclip and other weapon clip brushes and patches in the Levels views.")},
+		{"map.filter-moveable-clip", QT_TRANSLATE_NOOP("SlopStudioSemantics", "Filter: Moveable Clip"),
+			QT_TRANSLATE_NOOP("SlopStudioSemantics", "Show or hide idTech4 brushes and patches made wholly of moveable clip in the Levels views.")},
 		{"map.filter-botclip", QT_TRANSLATE_NOOP("SlopStudioSemantics", "Filter: Bot Clip"),
 			QT_TRANSLATE_NOOP("SlopStudioSemantics", "Show or hide Quake III botclip and donotenter brushes in the Levels views.")},
 		{"map.filter-hint", QT_TRANSLATE_NOOP("SlopStudioSemantics", "Filter: Hint"),
@@ -2391,6 +2481,14 @@ QVector<CommandPaletteEntry> commandPaletteEntries()
 			QT_TRANSLATE_NOOP("SlopStudioSemantics", "Show or hide brushes caulked on every face in the Levels views, and caulk faces on other brushes in the camera.")},
 		{"map.filter-nodraw", QT_TRANSLATE_NOOP("SlopStudioSemantics", "Filter: Nodraw"),
 			QT_TRANSLATE_NOOP("SlopStudioSemantics", "Show or hide brushes that draw nothing in game: every face nodraw by surface flag, surfaceparm nodraw or texture name.")},
+		{"map.filter-shadows", QT_TRANSLATE_NOOP("SlopStudioSemantics", "Filter: Shadow Casters"),
+			QT_TRANSLATE_NOOP("SlopStudioSemantics", "Show or hide idTech4 brushes of shadow-only material, which draw nothing but cast shadows, in the Levels views.")},
+		{"map.filter-visportals", QT_TRANSLATE_NOOP("SlopStudioSemantics", "Filter: Visportals"),
+			QT_TRANSLATE_NOOP("SlopStudioSemantics", "Show or hide idTech4 brushes with a visportal face in the Levels views.")},
+		{"map.filter-aas-solid", QT_TRANSLATE_NOOP("SlopStudioSemantics", "Filter: AAS Solid"),
+			QT_TRANSLATE_NOOP("SlopStudioSemantics", "Show or hide idTech4 aassolid brushes, solid only to monster navigation, in the Levels views.")},
+		{"map.filter-aas-obstacle", QT_TRANSLATE_NOOP("SlopStudioSemantics", "Filter: AAS Obstacle"),
+			QT_TRANSLATE_NOOP("SlopStudioSemantics", "Show or hide idTech4 aasobstacle brushes, obstacles to monster navigation, in the Levels views.")},
 		{"map.filter-areaportals", QT_TRANSLATE_NOOP("SlopStudioSemantics", "Filter: Area Portals"),
 			QT_TRANSLATE_NOOP("SlopStudioSemantics", "Show or hide areaportal brushes and Quake II func_areaportal entities in the Levels views.")},
 		{"map.filter-clusterportals", QT_TRANSLATE_NOOP("SlopStudioSemantics", "Filter: Cluster Portals"),

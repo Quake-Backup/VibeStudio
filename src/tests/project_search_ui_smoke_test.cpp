@@ -179,6 +179,29 @@ int main(int argc, char** argv)
 		ok &= expect(!panel.busy() && readFile(path) == QByteArray("enemy player_run\r\n  enemy\n")
 			&& panel.findChild<QLabel*>(QStringLiteral("projectSearchStatus"))->text().contains(QStringLiteral("editor host")),
 			"the panel cannot apply buffer previews without a GUI document handler");
+		// A regular expression fills its groups into the preview; one that does
+		// not compile says why and cannot be searched.
+		auto* regex = panel.findChild<QCheckBox*>(QStringLiteral("projectSearchRegex"));
+		ok &= expect(regex && !regex->accessibleName().isEmpty() && regex->focusPolicy() != Qt::NoFocus, "the regular expression option must be named and focusable");
+		if (regex) {
+			ok &= expect(writeFile(path, "seta r_mode \"-1\"\nseta com_hunkmegs \"128\"\n"), "write the regular expression fixture");
+			regex->setChecked(true);
+			panel.findField()->setText(QStringLiteral("seta ("));
+			ok &= expect(panel.findChild<QLabel*>(QStringLiteral("projectSearchStatus"))->text().contains(QStringLiteral("Invalid regular expression"))
+					&& !panel.findChild<QPushButton*>(QStringLiteral("projectSearchStart"))->isEnabled(),
+				"an expression that does not compile must say why and disable Search");
+			AssetTextSearchRequest regexRequest;
+			regexRequest.rootPath = temp.path();
+			regexRequest.findText = QStringLiteral("seta (\\w+)");
+			regexRequest.regularExpression = true;
+			regexRequest.replace = true;
+			regexRequest.replaceText = QStringLiteral("set $1");
+			regexRequest.includeGlobs = {QStringLiteral("source.cfg")};
+			panel.startSearch(regexRequest);
+			ok &= expect(waitForSearch(panel) && panel.report().matchCount == 2 && regex->isChecked() && details->toPlainText().contains(QStringLiteral("set r_mode \"-1\"")),
+				"the replacement preview must show the captured groups filled in");
+			regex->setChecked(false);
+		}
 		if (scale == 200) { app.removeTranslator(&translator); }
 	}
 	// Real shell integration: open snapshots, undo, save and mixed disk/buffer

@@ -33,7 +33,9 @@ opened stays unchanged until you save, and saving writes a new file unless you c
 On macOS, press <kbd>Cmd</kbd> wherever this page says <kbd>Ctrl</kbd>. Opening runs in the
 background with progress and **Cancel**, and the Activity Center records the result. A package with
 more than 250,000 entries, including folders, is refused rather than half loaded. **File** >
-**Close Package** (<kbd>Ctrl</kbd>+<kbd>W</kbd>) closes it.
+**Close Package** (<kbd>Ctrl</kbd>+<kbd>W</kbd> while the Packages page has focus) closes it. On the
+Code page <kbd>Ctrl</kbd>+<kbd>W</kbd> closes the file's tab instead, so the package you are browsing
+stays open.
 
 **New Package** starts an empty document instead. Choose its format: **PK3 package**, **ZIP archive**,
 **Quake PAK**, **Doom PWAD**, **Doom IWAD**, **Quake WAD2** or **Half-Life WAD3**.
@@ -51,9 +53,12 @@ above it. The inspector on the right has four tabs:
   Select a slice to filter the list to that type.
 
 Double-click an entry, or press <kbd>Enter</kbd>, to open it where it belongs: images on Textures,
-models on Models and sounds on Audio. Maps, shader scripts, entity definitions and text files open
-from a temporary copy; text opens read-only on the Code page, because edits to a copy never reach the
-package. Right-click an entry for **Open**, **Extract Selected…**, **Stage Replace…**,
+models on Models and sounds on Audio. Maps, shader scripts, entity definitions, scripts, configs,
+source code such as `progs.src` and `.c` files, and a WAD's script lumps (`DECORATE`, `ZSCRIPT`,
+`MAPINFO`, `SNDINFO`) open from a temporary copy. On the Code page the copy is editable: its **Save**
+stages your text back into the open package as a replacement, listed on the **Staging** tab and
+recorded in the Activity Center as a package save pending, and the package file is written when you
+save the package. An entry of a folder opened as a package opens as the file itself. Right-click an entry for **Open**, **Extract Selected…**, **Stage Replace…**,
 **Stage Rename…**, **Stage Delete**, **Unstage** and **Copy Virtual Path**.
 
 Previews are prepared in the background. **Cancel Preview** stops one and **Retry Preview** reads it
@@ -121,6 +126,7 @@ written until you save.
 | --- | --- |
 | Add a file | **Project** > **Stage Add File…** (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>A</kbd>), then choose the file and its path in the package. |
 | Replace an entry | Select it, then **Project** > **Stage Replace…** (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>R</kbd>). |
+| Edit a script or config | Open it, edit it on the Code page and choose **Save**, which stages the edited text. |
 | Rename an entry | Select it, then **Project** > **Stage Rename…** (<kbd>F2</kbd>). |
 | Delete entries | Select them, then **Project** > **Stage Delete** (<kbd>Del</kbd>). |
 | Make or change folders | **Project** > **New Package Folder…**, or right-click a folder for **Rename Folder…** and **Delete Folder**. |

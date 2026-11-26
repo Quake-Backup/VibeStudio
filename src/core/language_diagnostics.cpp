@@ -31,10 +31,15 @@ LanguageDiagnostics parseLanguageDiagnostics(const QJsonValue& items, const Lang
 	if (!items.isArray()) { result.error = QCoreApplication::translate("LanguageServer", "The language server returned an invalid diagnostic list."); return result; }
 	const auto entries = items.toArray(); result.limited = entries.size() > 2000; qint64 bytes = 0;
 	QVector<int> lines {0}; for (int i = 0; i < document.text.size(); ++i) { if (document.text[i] == QLatin1Char('\n')) { lines << i + 1; } }
-	const auto offset = [&](int line, int column) {
-		if (line < 0 || line >= lines.size() || column < 0) { return -1; }
+	// LSP 3.17 Position: a character past the line's length means the line's
+	// end. A line past the last (end-of-file errors) means the text's end.
+	// Both are clamped in place, so the row still navigates; a position
+	// inside a surrogate pair stays invalid.
+	const auto offset = [&](int& line, int& column) {
+		if (line < 0 || column < 0) { return -1; }
+		if (line >= lines.size()) { line = int(lines.size()) - 1; column = std::numeric_limits<int>::max(); }
 		const int end = line + 1 < lines.size() ? lines[line + 1] - 1 : document.text.size();
-		if (column > end - lines[line]) { return -1; }
+		column = std::min(column, end - lines[line]);
 		const int at = lines[line] + column;
 		return at > 0 && at < document.text.size() && document.text[at - 1].isHighSurrogate() && document.text[at].isLowSurrogate() ? -1 : at;
 	};

@@ -1045,6 +1045,28 @@ collect, move and extrude points too, an empty camera view uses the Draw Brush
 construction plane, Backspace removes the last point, and the hull is checked on
 a worker before Enter publishes it.
 
+## idTech4 Level Editing (2026-11-25)
+
+Doom 3, Quake 4, Prey and The Dark Mod support on the Levels page, in the
+build pipeline and on the command line (`src/core/level_idtech4.*`,
+`idtech4_decl.*`, `idtech4_decls.*`, `idtech4_script.*`,
+`level_map_script.*`, `entity_builtin_idtech4.*` and the idTech4 parts of the
+map, entity definition, material, filter, dependency, compiler, pipeline and
+release modules) reimplements how the games read their files. The behaviour
+was read in these sources between 2026-11-25 and 2026-11-26; no code, data,
+declaration or asset was copied, and the tests build their own fixtures.
+
+| Upstream | Files read | What SlopStudio follows | Licence |
+| --- | --- | --- | --- |
+| [Doom 3](https://github.com/id-Software/DOOM-3) (id Software) at `a9c49da5` | `neo/idlib/MapFile.cpp` (`idMapFile::Parse`, `idMapEntity::Parse`, `idMapBrush::Parse`, `idMapBrush::ParseQ3`, `idMapBrushSide::GetTextureVectors`, `ComputeAxisBase`) | The `Version` header, entity brushes and patches stored in the entity's frame, three-point faces in world coordinates, world-anchored texture offsets | GPL-3.0-or-later with id's additional terms |
+| Doom 3, as above | `neo/game/GameEdit.cpp` (`ParseSpawnArgsToRenderEntity`, `ParseSpawnArgsToRenderLight`), `neo/idlib/math/Angles.cpp`, `neo/game/Entity.cpp` (`idEntity::GetSpline`), `neo/game/Game_local.cpp` | `rotation` over `angle`; light origin, rotation, radius, centre and projection keys and the "bad target info" rule; `curve_` splines; unique entity names | GPL-3.0-or-later with id's additional terms |
+| Doom 3, as above | `neo/game/WorldSpawn.cpp`, `Trigger.cpp`, `Target.cpp` (`idTarget_CallObjectFunction`), `neo/game/script/Script_Compiler.cpp`, `Script_Program.cpp` (`FindFunction`, `GetDef`), `neo/ui/Window.cpp`, `GuiScript.cpp` | The companion map script, `main` and `call*` keys, function lookup through namespaces, the script and GUI grammar outlines | GPL-3.0-or-later with id's additional terms |
+| Doom 3, as above | `neo/idlib/Lexer.cpp`, `neo/framework/DeclManager.{h,cpp}`, `DeclEntityDef.cpp`, `DeclSkin.cpp`, `FileSystem.cpp`, `neo/renderer/Material.cpp`, `RenderModelManager.cpp`, `Image_files.cpp`, `neo/tools/radiant/ECLASS.CPP`, `QERTYPES.H` | Decl tokens and precedence, entityDef inheritance and DoomEdit's editor keys, material infoParms and editor images, model, skin and sound shader decls | GPL-3.0-or-later with id's additional terms |
+| Doom 3, as above | `neo/tools/compilers/dmap/dmap.cpp`, `map.cpp`, `output.cpp`, `leakfile.cpp`, `neo/cm/CollisionModel_files.cpp`, `CollisionModel_load.cpp`, `neo/framework/Common.cpp`, `Session.cpp` | `dmap`'s arguments and outputs, the leak file, the console log, the map command | GPL-3.0-or-later with id's additional terms |
+| [DarkRadiant](https://github.com/codereader/DarkRadiant) 3.9.0 / master, read 2026-11-25 | `install/games/doom3.game` filters, `radiantcore/eclass/EntityClass.cpp` | The idTech4 view filter names and material patterns; `editor_visibility "hidden"` | GPL-2.0-or-later |
+| [dhewm3](https://github.com/dhewm/dhewm3) and [RBDOOM-3-BFG](https://github.com/RobertBeckebans/RBDOOM-3-BFG) | Project documentation | Named as source ports; their executable names for detection, and which keep `dmap` | GPL-3.0 |
+| [modwiki.net](https://web.archive.org/web/2009/http://www.modwiki.net/) (Internet Archive, December 2009) and [iddevnet entityDefs](https://iddevnet.dhewm3.org/doom3/entitydefs.html) | Reference pages | A check of the built-in catalogue's class-to-spawnclass mapping; descriptions are SlopStudio's own | Reference only |
+
 ## Materials, Shaders And Textures (2026-10-08)
 
 The materials module (`src/core/material_*`, `src/cli/materials.*`,
@@ -1418,6 +1440,39 @@ credits still cite those revisions.
 | ericw-tools | Upstream of SlopMap2. Its `qbsp`, `vis`, `light`, `bspinfo`, `bsputil` and `lightpreview` were SlopStudio's Quake/idTech2 compilers before SlopMap2, and its issue tracker supplies the known-issue catalogue's issue numbers. | [ericwa/ericw-tools](https://github.com/ericwa/ericw-tools) | `f80b1e216a415581aea7475cb52b16b8c4859084` | GPL-2.0-or-later; upstream notes GPL-3.0+ compatibility for Embree-enabled builds (its `COPYING` and `gpl_v3.txt`). |
 | q3map2 from NetRadiant Custom | Upstream of SlopMap3, which starts from NetRadiant Custom revision `8216133`. q3map2 was SlopStudio's Quake III compiler before SlopMap3. | [Garux/netradiant-custom](https://github.com/Garux/netradiant-custom) | `68ecbed64b7be78741878c730279b5471d978c7c` | Mixed GPL/LGPL/BSD by file; upstream marks Quake III tools, including q3map2, as GPL (its `LICENSE`, `GPL`, and `LGPL`). |
 
+### User-installed QuakeC Compilers (2026-11-25)
+
+The QuakeC build (`quakec-fteqcc`, `quakec-gmqcc` and `quakec-frikqcc` in
+`src/core/compiler_profiles.cpp`, the `fteqcc`, `gmqcc` and `frikqcc`
+descriptors in `src/core/compiler_registry.cpp`, the `quakec-progs` and
+`quakec-gmqcc` pipelines in `src/core/build_pipeline.cpp`, and Code > Build in
+`src/app/code_build_actions.cpp`) runs compilers the user installs. SlopStudio
+neither bundles, builds, imports nor links them; they stay separate external
+programs under their own licences, as FTEQCC already does for the model engine
+acceptance workflow above.
+
+| Tool | Role | Upstream | Licence |
+| --- | --- | --- | --- |
+| FTEQCC | QuakeC compiler (`fteqcc64`, `fteqcc`) | [fte-team/fteqw](https://github.com/fte-team/fteqw), `engine/qclib` | GPL-2.0-or-later |
+| GMQCC | QuakeC compiler (`gmqcc`) | [graphitemaster/gmqcc](https://github.com/graphitemaster/gmqcc) | MIT |
+| FrikQCC | QuakeC compiler (`frikqcc`) | FrikaC's FrikQCC, from id Software's `qcc` | GPL (as id Software's `qcc`) |
+
+The command shapes and message formats SlopStudio relies on were read, as
+behaviour facts only, from FTEQCC's `engine/qclib/qccmain.c`
+(`QCC_PR_CommandLinePrecompilerOptions`, `QCC_main`: `--version` exiting before a
+compile, `-srcfile`, `-src`, `-o`, `-O0` to `-O3`, `-D<macro>=<value>`, `-Wall`,
+the progs.src's first token as the output resolved from its folder, and
+`QCC_VersionString`), `qcc_pr_lex.c` (the `#output` and `#pragma PROGS_DAT`
+directives, and `QCC_PR_PrintWarning`'s `file:line: warning F307:` and
+`file(line) :` forms) and `qcc_cmdlib.c` (the fatal-error banner), in the
+unmodified reference copy the engine acceptance workflow uses (no revision
+metadata; reviewed 2026-11-25). No compiler code is copied. GMQCC's and
+FrikQCC's switches are not confirmed against a real run: GMQCC is given `-o` only
+when a pipeline names an output, both compile `progs.src` only, and FrikQCC is
+never started for a version probe. MSVC's `file(line,column): error C2065:` message
+form is a public format fact. The parser and planner are original SlopStudio
+code; see [Compiler Integration](COMPILER_INTEGRATION.md#quakec-sources).
+
 ## Format And Engine Lineage
 SlopStudio targets public idTech-era formats and workflows from the Doom,
 Quake, Quake II, and Quake III ecosystems. Format behavior should be credited
@@ -1664,6 +1719,25 @@ and `entity validate` CLI commands.
 | Valve Forge Game Data (`.fgd`) | [Valve Developer Community FGD](https://developer.valvesoftware.com/wiki/FGD) | `parseFgdDefinitions()` - the `@PointClass`, `@SolidClass`, `@BaseClass` and related class statements, the `base()`, `size()`, `color()`, `model()`, `studio()`, `iconsprite()` and `sprite()` helpers, `key(type) : "display" : "default" : "description"` bodies, `choices` and `flags` row blocks, and `@include` resolution relative to the including file | Living wiki page |
 | Quake III Arena BSP entity lump (`.ent`) | The released q3map2 sources and the [Quake III Arena shader and entity manual](https://www.qeradiant.com/manual/Q3AShader_Manual/) | `parseEntDefinitions()` - the plain `{ "key" "value" }` blocks q3map2 writes back out. This is a list of placed entities rather than a definition file, so the reader recovers classnames and the union of keys each class was seen with, and warns that key types, defaults, descriptions and spawnflag names are unavailable | Living document |
 | Quake Specifications, "Entities" appendix | [Quake Documentation](https://www.gamers.org/dEngine/quake/spec/quake-spec34/) | The skill and deathmatch spawnflag bits 8..11 the game code owns (`NOT_EASY` `0x100`, `NOT_MEDIUM` `0x200`, `NOT_HARD` `0x400`, `NOT_DEATHMATCH` `0x800`). `validateLevelMapEntities()` skips those bits for `LevelMapFormat::QuakeMap` documents instead of reporting them as undeclared spawnflags | "Quake Documentation Version 3.4" |
+
+### Code Symbol Scanner (2026-11-25)
+The Code page's symbol scanner (`symbolsFromText()` in `src/core/advanced_studio.cpp`:
+outline, Go to Definition, completion and `code index`) and the shared script
+tokenizer (`src/core/script_tokenizer.cpp`, moved out of
+`src/core/release_script_refs.cpp`) are original code under this repository's
+GPL-3.0 licence. They read the declaration syntax these public references
+describe; no code was copied. DECORATE, ZScript, SNDINFO and MAPINFO symbols
+come from the release planner's scanner, credited under
+[Project Releases And The Game Asset Index](#project-releases-and-the-game-asset-index-2026-10-08);
+`QUAKED` and FGD classes follow the Entity Definition Formats references above.
+
+| Language | Reference | What it covers | Revision / date |
+|---|---|---|---|
+| QuakeC | [Quake Documentation](https://www.gamers.org/dEngine/quake/spec/quake-spec34/qc-menu.htm) QuakeC chapters, and the qcc grammar in id Software's [Quake tools release](https://github.com/id-Software/Quake-Tools) (`qutils/QCC`) | Fields (`.type name`), function types (`type(params) name`), builtins (`= #N`), prototypes, initialised globals as constants, `$frame` model-generation lines, old-style `= [frame, next] { }` bodies; FTEQCC's C-like `type name(params)` forms and `var`, `const`, `enum` | "Quake Documentation Version 3.4"; GPL release |
+| ACS | [ZDoom wiki: ACS](https://zdoom.org/wiki/ACS) | `script N` and `script "name"` blocks, `function` definitions, `#define` and `#libdefine`, `world`/`global` variables | Living wiki |
+| Doom 3 script | [Doom 3 GPL source](https://github.com/id-Software/DOOM-3) (`neo/game/script/Script_Compiler.cpp`) | `namespace`, `object name : base`, `scriptEvent`, methods defined as `type object::method()`, `'x y z'` vectors | GPL release; layout only |
+| Doom 3 GUI | [Doom 3 GPL source](https://github.com/id-Software/DOOM-3) (`neo/ui/Window.cpp`, `idWindow::Parse`) | `windowDef` and the `editDef`, `choiceDef`, `listDef`, `sliderDef`, `renderDef`, `markerDef`, `bindDef`, `fieldDef` and `htmlDef` window kinds, nested by parent; event blocks are not windows | GPL release; layout only |
+| Quake III menus | [Quake III Arena GPL source](https://github.com/id-Software/Quake-III-Arena) (`code/ui/ui_shared.c`, `Menu_Parse` and `Item_Parse`) | `menuDef` and `itemDef` blocks and their `name` keyword | GPL release; layout only |
 
 ### Audio Delivery Compatibility
 

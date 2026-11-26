@@ -4,6 +4,7 @@
 #include "app/application_shell.h"
 #include "app/code_editor.h"
 #include "app/code_language_panel.h"
+#include "app/syntax_highlight.h"
 #include "app/ui_primitives.h"
 
 #include <QCryptographicHash>
@@ -97,7 +98,9 @@ bool ApplicationShell::requestCodeQuickInfo(int offset, bool persistent, const Q
 	if (persistent) { m_codeOutputTabs->setCurrentWidget(m_codeQuickInfo); m_codeQuickInfo->view()->setFocus(Qt::ShortcutFocusReason); }
 	if (!m_codeLanguagePanel || !m_codeLanguagePanel->client()->ready() || !m_codeLanguagePanel->client()->supportsHover()
 		|| !m_codeLanguagePanel->synchronizeNow() || m_codeLanguagePanel->client()->documentVersion(m_codeFilePath) == 0) {
-		if (persistent) { m_codeQuickInfo->showUnavailable(tr("Connect a language server with Quick Info support for this document.")); } return false;
+		// No server shares this file: the project index's declaration and
+		// comment for the name, as far as it knows them.
+		return showBuiltInCodeQuickInfo(offset, persistent, global);
 	}
 	const QPointer<QTextDocument> document = m_codeEditor->document();
 	if (offset < 0 || offset >= document->characterCount()) { return false; }
@@ -124,11 +127,66 @@ bool ApplicationShell::requestCodeQuickInfo(int offset, bool persistent, const Q
 			if (persistent) { m_codeQuickInfo->finish(result, provider, location); }
 			else {
 				QString hint = result.error.isEmpty() ? CodeQuickInfoPanel::hintText(result) : result.error.left(1800);
+				// An underlined problem under the pointer leads the server's answer.
+				const QString problem = m_codeEditor->hoverProblem();
+				if (!problem.isEmpty()) { hint = hint.isEmpty() ? problem : problem + QLatin1String("\n\n") + hint; }
 				if (hint.isEmpty()) { QToolTip::hideText(); }
 				else { QToolTip::showText(global, QStringLiteral("<p style='white-space:pre-wrap'>") + hint.toHtmlEscaped() + QStringLiteral("</p>"), m_codeEditor); }
 			}
 		});
 	if (m_codeQuickInfoRequest < 0) { retireCodeQuickInfo(tr("The language server could not start Quick Info."), persistent); return false; }
+	return true;
+}
+
+bool ApplicationShell::showBuiltInCodeQuickInfo(int offset, bool persistent, const QPoint& global)
+{
+	QTextDocument* document = m_codeEditor->document();
+	if (offset < 0 || offset >= document->characterCount()) { return false; }
+	const QTextBlock block = document->findBlock(offset);
+	const QString line = block.text();
+	const int column = offset - block.position();
+	const auto nameChar = [](QChar ch) { return ch.isLetterOrNumber() || ch == QLatin1Char('_'); };
+	int start = std::min(column, int(line.size())), end = start;
+	while (start > 0 && nameChar(line.at(start - 1))) { --start; }
+	while (end < line.size() && nameChar(line.at(end))) { ++end; }
+	const QString word = start < end && !line.at(start).isDigit() ? line.mid(start, end - start) : QString();
+	if (word.isEmpty()) {
+		if (persistent) { m_codeQuickInfo->showUnavailable(tr("Put the caret on a name for its Quick Info.")); }
+		return false;
+	}
+	ensureDefinitionIndex();
+	const QVector<CodeSymbol> matches = codeDefinitionsOf(word);
+	if (matches.isEmpty()) {
+		if (persistent) {
+			m_codeQuickInfo->showUnavailable(tr("No declaration of %1 in this file or the project index. A connected language server can tell more.").arg(word));
+		}
+		return false;
+	}
+	// The best-ranked declaration as written, what it is and where, a
+	// builtin's number, and the comment above it (or its QUAKED block).
+	const CodeSymbol& symbol = matches.first();
+	LanguageHover report;
+	report.filePath = m_codeFilePath;
+	report.requestOffset = offset;
+	report.contents << LanguageHoverPart {QStringLiteral("code"), symbol.signature.isEmpty() ? symbol.name : symbol.signature, studioLanguageId(currentCodeLanguage())};
+	const QString where = QDir(codeIndexRoot()).relativeFilePath(symbol.filePath);
+	QString facts = tr("%1 in %2, line %3").arg(codeSymbolKindLabel(symbol.kind), QDir::toNativeSeparators(where)).arg(symbol.line);
+	if (!symbol.container.isEmpty()) { facts += tr(" · in %1").arg(symbol.container); }
+	if (symbol.builtinNumber > 0) { facts += tr(" · builtin #%1").arg(symbol.builtinNumber); }
+	report.contents << LanguageHoverPart {QStringLiteral("plaintext"), facts, {}};
+	if (!symbol.documentation.isEmpty()) { report.contents << LanguageHoverPart {QStringLiteral("plaintext"), symbol.documentation.left(8192), {}}; }
+	if (matches.size() > 1) {
+		report.contents << LanguageHoverPart {QStringLiteral("plaintext"), tr("%n other declaration(s); Show All Definitions (Ctrl+F12) lists them.", nullptr, int(matches.size()) - 1), {}};
+	}
+	const QString provider = tr("Project index");
+	const QString location = tr("%1:%2:%3").arg(QDir(codeIndexRoot()).relativeFilePath(m_codeFilePath)).arg(block.blockNumber() + 1).arg(column + 1);
+	if (persistent) { m_codeQuickInfo->finish(report, provider, location); }
+	else {
+		// An underlined problem under the pointer leads the declaration.
+		const QString problem = m_codeEditor->hoverProblem();
+		const QString hint = problem.isEmpty() ? CodeQuickInfoPanel::hintText(report) : problem + QLatin1String("\n\n") + CodeQuickInfoPanel::hintText(report);
+		QToolTip::showText(global, QStringLiteral("<p style='white-space:pre-wrap'>") + hint.toHtmlEscaped() + QStringLiteral("</p>"), m_codeEditor);
+	}
 	return true;
 }
 

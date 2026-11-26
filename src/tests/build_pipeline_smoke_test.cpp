@@ -128,7 +128,7 @@ bool runDescriptorSmoke()
 {
 	bool ok = true;
 	const QStringList ids = buildPipelineIds();
-	for (const char* expected : {"quake-full", "quake-fast", "quake-bsp-only", "quake3-full", "quake3-bsp-only", "doom-zdbsp", "doom-zokumbsp"}) {
+	for (const char* expected : {"quake-full", "quake-fast", "quake-bsp-only", "quake3-full", "quake3-bsp-only", "doom-zdbsp", "doom-zokumbsp", "quakec-progs", "quakec-gmqcc"}) {
 		ok &= expect(ids.contains(QString::fromLatin1(expected)), "Expected build pipeline id to be registered.");
 	}
 
@@ -666,6 +666,86 @@ bool runDeploySmoke(const QDir& root)
 	ok &= expect(json.value(QStringLiteral("files")).toArray().size() == 2 && json.value(QStringLiteral("gameDirectory")).toString() == QStringLiteral("id1"),
 		"The copy plan JSON should carry the files and the game folder.");
 	ok &= expect(gameMapDeployPlanText(plan).contains(QStringLiteral("arena.bsp")), "The copy plan text should name the map.");
+
+	// Compiled QuakeC goes to the game folder itself, where engines load it, without lighting
+	// companions; a progs the compiler already wrote there needs no copy and no permission.
+	const QString progs = QDir(buildDir).filePath(QStringLiteral("progs.dat"));
+	ok &= expect(writeFile(progs, QByteArrayLiteral("progs fixture")) && writeFile(QDir(buildDir).filePath(QStringLiteral("progs.lit")), "x"), "QuakeC deploy fixtures.");
+	const GameMapDeployPlan progsPlan = planGameMapDeploy(quake, QStringLiteral("mymod"), progs);
+	ok &= expect(progsPlan.runnable() && progsPlan.files.size() == 1
+			&& progsPlan.targetDirectory == QDir::cleanPath(QDir(gameRoot).filePath(QStringLiteral("mymod")))
+			&& progsPlan.files.first().destinationPath.endsWith(QStringLiteral("/mymod/progs.dat")),
+		"A progs.dat should be copied into the mod folder itself, alone.");
+	ok &= expect(deployGameMap(progsPlan) && readAll(QDir(gameRoot).filePath(QStringLiteral("mymod/progs.dat"))) == QByteArrayLiteral("progs fixture"),
+		"The progs.dat should be written into the mod folder.");
+	GameInstallationProfile readOnlyQuake = quake;
+	readOnlyQuake.readOnly = true;
+	const GameMapDeployPlan inPlace = planGameMapDeploy(readOnlyQuake, QStringLiteral("mymod"), QDir(gameRoot).filePath(QStringLiteral("mymod/progs.dat")));
+	ok &= expect(!inPlace.required && inPlace.errors.isEmpty() && inPlace.files.isEmpty(),
+		"A progs.dat already in the mod folder should need no copy, even into a read-only installation.");
+	return ok;
+}
+
+// QuakeC: the built-in pipeline compiles a progs.src into the progs it declares.
+bool runQuakeCPipelineSmoke(const QDir& root)
+{
+	bool ok = true;
+	BuildPipelineDescriptor quakec;
+	ok &= expect(buildPipelineForId(QStringLiteral("quakec-progs"), &quakec) && quakec.inputExtensions == QStringList {QStringLiteral("src")}
+			&& quakec.stages.size() == 1 && quakec.stages.first().profileId == QStringLiteral("quakec-fteqcc") && quakec.outputExtension == QStringLiteral("dat"),
+		"quakec-progs should compile a progs.src with FTEQCC.");
+	BuildPipelineDescriptor gmqcc;
+	ok &= expect(buildPipelineForId(QStringLiteral("quakec-gmqcc"), &gmqcc) && gmqcc.stages.first().profileId == QStringLiteral("quakec-gmqcc"),
+		"quakec-gmqcc should compile a progs.src with GMQCC.");
+	QDir().mkpath(root.filePath(QStringLiteral("qc/src")));
+	const QString source = root.filePath(QStringLiteral("qc/src/progs.src"));
+	ok &= expect(writeFile(source, QByteArrayLiteral("../progs.dat\ndefs.qc\n")), "progs.src fixture.");
+	ok &= expect(buildPipelineIdsForInput(source).contains(QStringLiteral("quakec-progs")) && !buildPipelineIdsForInput(source).contains(QStringLiteral("quake-full")),
+		"A progs.src should suit the QuakeC pipelines and no map pipeline.");
+	BuildPipelineRequest request;
+	request.pipelineId = QStringLiteral("quakec-progs");
+	request.inputPath = source;
+	request.workspaceRootPath = root.path();
+	request.executableOverrides.push_back({QStringLiteral("fteqcc"), QCoreApplication::applicationFilePath()});
+	const BuildPipelineResult plan = planBuildPipeline(request);
+	ok &= expect(plan.stages.size() == 1 && plan.stages.first().plan.arguments.isEmpty()
+			&& samePath(plan.stages.first().plan.workingDirectory, root.filePath(QStringLiteral("qc/src")))
+			&& samePath(plan.finalOutputPath, root.filePath(QStringLiteral("qc/progs.dat"))),
+		"The QuakeC plan should run in the progs.src's folder and end at the progs it declares.");
+
+	// A single profile run reads as a one-stage pipeline result, and its diagnostics resolve
+	// from the folder the tool ran in.
+	CompilerRunResult run;
+	run.plan = plan.stages.first().plan;
+	run.manifest = compilerCommandManifestFromPlan(run.plan);
+	run.started = true;
+	run.exitCode = 1;
+	run.state = OperationState::Failed;
+	CompilerDiagnostic diagnostic;
+	diagnostic.level = QStringLiteral("error");
+	diagnostic.message = QStringLiteral("defs.qc:12: error: Unknown value");
+	diagnostic.filePath = QStringLiteral("defs.qc");
+	diagnostic.line = 12;
+	diagnostic.column = 3;
+	run.diagnostics << diagnostic;
+	run.manifest.errors << diagnostic.message;
+	const BuildPipelineResult single = buildPipelineResultFromCompilerRun(run);
+	ok &= expect(single.pipeline.id == QStringLiteral("quakec-fteqcc") && single.stages.size() == 1 && single.stages.first().stage.id == QStringLiteral("qcc")
+			&& single.failedStageCount == 1 && single.state == OperationState::Failed && !single.succeeded() && single.diagnostics.size() == 1
+			&& samePath(single.inputPath, source) && samePath(single.finalOutputPath, root.filePath(QStringLiteral("qc/progs.dat"))),
+		"A failed single run should be a failed one-stage result with its diagnostics.");
+	ok &= expect(samePath(buildStageDiagnosticPath(single.stages.first(), diagnostic), root.filePath(QStringLiteral("qc/src/defs.qc"))),
+		"A relative diagnostic path should resolve from the folder the stage ran in.");
+	CompilerDiagnostic bare;
+	bare.line = 6;
+	BuildPipelineStageResult mapStage;
+	mapStage.inputPath = root.filePath(QStringLiteral("maps/start.map"));
+	ok &= expect(samePath(buildStageDiagnosticPath(mapStage, bare), mapStage.inputPath) && buildStageDiagnosticPath(single.stages.first(), bare).isEmpty(),
+		"A line with no file should belong to a .map input only.");
+	run.state = OperationState::Completed;
+	run.exitCode = 0;
+	const BuildPipelineResult clean = buildPipelineResultFromCompilerRun(run);
+	ok &= expect(clean.succeeded() && clean.completedStageCount == 1 && clean.failedStageCount == 0, "A run that exited 0 should be a completed result.");
 	return ok;
 }
 
@@ -692,5 +772,6 @@ int main(int argc, char** argv)
 	ok &= runStageTimeoutSmoke(root);
 	ok &= runLaunchSmoke(root);
 	ok &= runDeploySmoke(root);
+	ok &= runQuakeCPipelineSmoke(root);
 	return ok ? EXIT_SUCCESS : EXIT_FAILURE;
 }

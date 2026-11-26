@@ -2,6 +2,7 @@
 #include "core/legacy_names.h"
 #include "core/level_build_artifacts.h"
 #include "core/level_document.h"
+#include "core/level_idtech4.h"
 #include "core/level_quake_assets.h"
 
 #include <QCoreApplication>
@@ -146,6 +147,10 @@ bool inspectInputPaths(const LevelBuildWorkspace& workspace, QString* error) {
 } // namespace
 
 QString levelBuildTargetForDocument(const LevelMapDocument& document) {
+	// An idTech4 map has the Quake III text form; its target is the game.
+	if (levelMapIsIdTech4(document)) {
+		return QStringLiteral("doom3");
+	}
 	if (document.format == LevelMapFormat::Quake3Map) {
 		return QStringLiteral("quake3");
 	}
@@ -165,22 +170,41 @@ QString LevelBuildWorkspace::assetPrefix() const {
 	if (target == QStringLiteral("quake2")) {
 		return QStringLiteral("game/baseq2/");
 	}
+	if (target == QStringLiteral("doom3")) {
+		return QStringLiteral("game/base/");
+	}
 	return target == QStringLiteral("quake3") ? QStringLiteral("game/baseq3/") : QString();
 }
 QString LevelBuildWorkspace::assetsPath() const { return QDir(directory).filePath(assetPrefix().chopped(1)); }
 QString LevelBuildWorkspace::defaultPipeline() const {
+	if (target == QStringLiteral("doom3")) {
+		return QStringLiteral("idtech4-dmap");
+	}
 	return target == QStringLiteral("quake3") ? QStringLiteral("quake3-full") : QStringLiteral("quake-full");
 }
 QString LevelBuildWorkspace::packageSuffix() const {
+	// Doom 3's .pk4 is a plain ZIP archive, as Quake III's .pk3 is.
+	if (target == QStringLiteral("doom3")) {
+		return QStringLiteral("pk4");
+	}
 	return target == QStringLiteral("quake3") ? QStringLiteral("pk3") : QStringLiteral("pak");
 }
 QString LevelBuildWorkspace::textureWadPath() const {
 	return target == QStringLiteral("quake") ? assetPrefix() + QStringLiteral("maps/%1.wad").arg(mapName) : QString();
 }
 bool LevelBuildWorkspace::supportsPipeline(const QString& pipeline) const {
+	if (target == QStringLiteral("doom3")) {
+		return pipeline == QStringLiteral("idtech4-dmap");
+	}
 	return !assetPrefix().isEmpty() && (target == QStringLiteral("quake3") ? QStringList{"quake3-full", "quake3-bsp-only"}
 																		   : QStringList{"quake-full", "quake-fast", "quake-bsp-only"})
 										   .contains(pipeline);
+}
+QString LevelBuildWorkspace::primaryStageId() const {
+	if (target == QStringLiteral("doom3")) {
+		return QStringLiteral("dmap");
+	}
+	return target == QStringLiteral("quake3") ? QStringLiteral("bsp") : QStringLiteral("qbsp");
 }
 QString LevelBuildWorkspace::manifestPath() const { return QDir(directory).filePath(QStringLiteral("build-inputs.json")); }
 
@@ -220,11 +244,13 @@ LevelBuildWorkspace prepareLevelBuildWorkspace(const LevelMapDocument& document,
 		result.cancelled = control.isCancelled && control.isCancelled();
 		return result;
 	};
-	if (result.assetPrefix().isEmpty() || (document.format == LevelMapFormat::Quake3Map ? result.target != QStringLiteral("quake3")
-																						: document.format != LevelMapFormat::QuakeMap ||
-																							  result.target == QStringLiteral("quake3"))) {
-		return fail(text(
-			QT_TRANSLATE_NOOP("LevelBuildWorkspace", "Choose Quake or Quake II for a classic MAP, or Quake III for a Quake III MAP.")));
+	const bool idTech4 = levelMapIsIdTech4(document);
+	const bool targetFits = idTech4 ? result.target == QStringLiteral("doom3")
+		: document.format == LevelMapFormat::Quake3Map ? result.target == QStringLiteral("quake3")
+		: document.format == LevelMapFormat::QuakeMap && result.target != QStringLiteral("quake3") && result.target != QStringLiteral("doom3");
+	if (result.assetPrefix().isEmpty() || !targetFits) {
+		return fail(text(QT_TRANSLATE_NOOP("LevelBuildWorkspace",
+			"Choose Quake or Quake II for a classic MAP, Quake III for a Quake III MAP, or Doom 3 for an idTech4 MAP.")));
 	}
 	if (request.directory.trimmed().isEmpty() || !validName(request.mapName) || request.maximumBytes == 0 ||
 		request.maximumBytes > hardByteLimit) {
@@ -268,7 +294,7 @@ LevelBuildWorkspace prepareLevelBuildWorkspace(const LevelMapDocument& document,
 	progress(control, text(QT_TRANSLATE_NOOP("LevelBuildWorkspace", "Serializing the current map…")), 0, 0);
 	auto captured = document;
 	QByteArray textureWad;
-	if (result.target != QStringLiteral("quake3")) {
+	if (result.target != QStringLiteral("quake3") && result.target != QStringLiteral("doom3")) {
 		for (const auto& entity : document.entities) {
 			for (const auto& property : entity.properties) {
 				if (property.key == QStringLiteral("_external_map") && !property.value.isEmpty()) {
@@ -523,7 +549,7 @@ LevelBuildWorkspace readLevelBuildWorkspace(const QString& directory, const Pack
 	if (parseError.error != QJsonParseError::NoError ||
 		(object.value("schemaVersion").toInt() != 1 && object.value("schemaVersion").toInt() != 2) ||
 		!isCurrentOrLegacyStudioName(object.value("kind").toString(), QStringLiteral("slopstudio-level-build")) ||
-		!QStringList{"quake", "quake2", "quake3"}.contains(object.value("target").toString()) ||
+		!QStringList{"quake", "quake2", "quake3", "doom3"}.contains(object.value("target").toString()) ||
 		(object.value("schemaVersion").toInt() == 1 && object.value("target").toString() != QStringLiteral("quake3")) ||
 		!validName(object.value("mapName").toString()) || !object.value("inputs").isArray()) {
 		result.error = text(QT_TRANSLATE_NOOP("LevelBuildWorkspace", "The build input manifest has an unsupported schema or target."));
@@ -655,6 +681,46 @@ bool configureLevelBuildPipeline(const LevelBuildWorkspace& workspace, BuildPipe
 	auto configured = *request;
 	BuildPipelineDescriptor pipeline;
 	buildPipelineForId(request->pipelineId, &pipeline);
+	if (workspace.target == QStringLiteral("doom3")) {
+		// dmap runs in the game, which reads the captured map and assets from
+		// the workspace's game folder (its save and dev path) on top of the
+		// installation's stock packages, and writes its outputs beside the
+		// map there. Only dmap's own switches are accepted after "+dmap"; a
+		// "+" word would start another console command. Switches from DOOM-3
+		// neo/tools/compilers/dmap/dmap.cpp (a9c49da5, GPL-3.0-or-later).
+		const QSet<QString> dmapFlags{"noaas", "nocm", "nocurves", "nomodels", "lightcarve", "nolightcarve", "noopt", "notjunc",
+									  "noclipsides", "nocarve", "noflood", "v", "verboseentities"};
+		for (auto it = configured.stageExtraArguments.cbegin(); it != configured.stageExtraArguments.cend(); ++it) {
+			const auto& arguments = it.value();
+			if (it.key() != QStringLiteral("dmap")) {
+				*error = text(QT_TRANSLATE_NOOP("LevelBuildWorkspace", "Unknown prepared build stage: %1")).arg(it.key());
+				return false;
+			}
+			for (qsizetype index = 0; index < arguments.size(); ++index) {
+				const auto& arg = arguments[index];
+				const auto flag = arg.mid(1).toLower();
+				bool conflict = !arg.startsWith('-') || !(dmapFlags.contains(flag) || flag == QStringLiteral("shadowopt"));
+				if (!conflict && flag == QStringLiteral("shadowopt")) {
+					conflict = !QRegularExpression(QStringLiteral("^[0-9]$")).match(arguments.value(index + 1)).hasMatch();
+					++index;
+				}
+				if (conflict) {
+					*error = text(QT_TRANSLATE_NOOP("LevelBuildWorkspace", "Prepared builds supply their own game, asset and output paths; "
+																		   "remove conflicting or unsupported stage argument: %1"))
+								 .arg(arg);
+					return false;
+				}
+			}
+		}
+		configured.inputPath = workspace.inputPath();
+		configured.outputPath.clear();
+		configured.workingDirectory.clear();
+		configured.gameStagingRootPath = QDir(workspace.directory).filePath(QStringLiteral("game"));
+		configured.gameModDirectory.clear();
+		configured.manifestDirectory = QDir(workspace.directory).filePath(QStringLiteral("manifests"));
+		*request = std::move(configured);
+		return true;
+	}
 	// Public ericw-tools common settings and qbsp's WAD/target flags, pinned
 	// f80b1e216a415581aea7475cb52b16b8c4859084; see docs/CREDITS.md.
 	// Restrict custom switches to scalar compiler settings. Input/output paths,

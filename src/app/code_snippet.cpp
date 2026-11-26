@@ -13,8 +13,19 @@ QString documentText(const QTextDocument* document) { return document->toRawText
 }
 
 StudioCodeEditor::~StudioCodeEditor() { snippetChanged = {}; finishSnippet(); }
-void StudioCodeEditor::setDocument(QTextDocument* value) { finishSnippet(); QPlainTextEdit::setDocument(value); }
-void StudioCodeEditor::setReadOnly(bool value) { if (value) { finishSnippet(); } QPlainTextEdit::setReadOnly(value); }
+void StudioCodeEditor::setDocument(QTextDocument* value)
+{
+	finishSnippet(); forgetAutoClosers(); m_expansions.clear(); m_searchScope = QTextCursor();
+	m_extraCarets.clear(); m_columnAnchorLine = -1; m_columnDragging = false;
+	QPlainTextEdit::setDocument(value);
+	// Each document carries its own text options; the whitespace marks follow
+	// the editor from tab to tab.
+	setShowWhitespace(m_showWhitespace);
+	disconnect(m_contentsConnection);
+	m_contentsConnection = connect(document(), &QTextDocument::contentsChange, this, &StudioCodeEditor::documentContentsChanged);
+	m_lastBlockCount = document()->blockCount();
+}
+void StudioCodeEditor::setReadOnly(bool value) { if (value) { finishSnippet(); clearExtraCarets(); } QPlainTextEdit::setReadOnly(value); }
 void StudioCodeEditor::initializeSnippet()
 {
 	connect(this, &QPlainTextEdit::cursorPositionChanged, this, &StudioCodeEditor::snippetContextChanged);
@@ -161,7 +172,31 @@ void StudioCodeEditor::runSnippetEdit(const std::function<void()>& operation)
 	setTextCursor(caret); publishSnippetState();
 }
 void StudioCodeEditor::replaceSnippetSelection(const QString& text) { if (!isReadOnly()) { runSnippetEdit([&]() { QPlainTextEdit::insertPlainText(text); }); } }
-void StudioCodeEditor::insertFromMimeData(const QMimeData* source) { runSnippetEdit([&]() { QPlainTextEdit::insertFromMimeData(source); }); }
+void StudioCodeEditor::insertFromMimeData(const QMimeData* source)
+{
+	// With several carets, as many pasted lines as carets go one to each;
+	// otherwise every caret gets the whole text. One undo step either way.
+	if (source && source->hasText() && !m_extraCarets.isEmpty() && !isReadOnly()) {
+		QString text = source->text().replace(QChar::LineSeparator, QLatin1Char('\n')).replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+		QStringList lines = text.split(QLatin1Char('\n'));
+		if (lines.size() > 1 && lines.last().isEmpty()) { lines.removeLast(); }
+		QVector<QTextCursor> all = carets();
+		std::sort(all.begin(), all.end(), [](const QTextCursor& left, const QTextCursor& right) { return left.selectionStart() < right.selectionStart(); });
+		QHash<int, QString> pieces;
+		for (int index = 0; index < all.size(); ++index) { pieces.insert(all[index].selectionStart(), lines.size() == all.size() ? lines[index] : text); }
+		editAtCarets([&pieces](QTextCursor& caret) { caret.insertText(pieces.value(caret.selectionStart())); });
+		return;
+	}
+	// A Unicode line separator (U+2028) shows as a line break but saves as
+	// three stray bytes inside one line, so pasted text gets real line breaks.
+	if (source && source->hasText() && source->text().contains(QChar::LineSeparator)) {
+		QMimeData plain;
+		plain.setText(source->text().replace(QChar::LineSeparator, QLatin1Char('\n')));
+		runSnippetEdit([&]() { QPlainTextEdit::insertFromMimeData(&plain); });
+		return;
+	}
+	runSnippetEdit([&]() { QPlainTextEdit::insertFromMimeData(source); });
+}
 bool StudioCodeEditor::chooseSnippetValue(int index)
 {
 	if (!snippetActive()) { return false; }

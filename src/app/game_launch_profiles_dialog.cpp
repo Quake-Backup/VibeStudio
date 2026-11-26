@@ -58,6 +58,7 @@ GameLaunchProfilesDialog::GameLaunchProfilesDialog(const QVector<GameLaunchProfi
 	m_engine->addItem(tr("Doom (idTech1)"), QStringLiteral("idTech1"));
 	m_engine->addItem(tr("Quake and Quake II (idTech2)"), QStringLiteral("idTech2"));
 	m_engine->addItem(tr("Quake III (idTech3)"), QStringLiteral("idTech3"));
+	m_engine->addItem(tr("Doom 3, Quake 4, Prey and The Dark Mod (idTech4)"), QStringLiteral("idTech4"));
 	m_arguments = new QLineEdit;
 	m_arguments->setObjectName(QStringLiteral("launchProfileArguments"));
 	m_arguments->setAccessibleName(tr("Engine arguments"));

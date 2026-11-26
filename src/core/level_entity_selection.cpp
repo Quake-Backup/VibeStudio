@@ -1,5 +1,6 @@
 #include "core/level_entity_selection_p.h"
 #include "core/level_history_p.h"
+#include "core/level_idtech4.h"
 #include "core/level_placement_control_p.h"
 #include "core/level_scene.h"
 #include "core/level_scene_locks.h"
@@ -21,6 +22,26 @@ QString property(const LevelMapEntity& entity, const char* name)
 {
 	for (const auto& p : entity.properties) { placementCancellationCheckpoint(); if (p.key == QLatin1String(name)) { return p.value; } }
 	return {};
+}
+// The names an entity points at: Quake's target, or idTech4's target, target<N>
+// and bind keys.
+QStringList outgoingNames(const LevelMapEntity& entity, bool idTech4)
+{
+	if (!idTech4) {
+		const auto target = property(entity,"target");
+		return target.isEmpty() ? QStringList{} : QStringList{target};
+	}
+	QStringList names;
+	for (const auto& p : entity.properties) {
+		placementCancellationCheckpoint();
+		if (!p.value.isEmpty() && !levelMapIdTech4LinkKind(p.key).isEmpty()) { names << p.value; }
+	}
+	return names;
+}
+// The name others point at: Quake's targetname, idTech4's name.
+QString ownName(const LevelMapEntity& entity, bool idTech4)
+{
+	return idTech4 ? levelMapIdTech4EntityName(entity) : property(entity,"targetname");
 }
 }
 bool selectLevelMapEntityQuery(LevelMapDocument* document, const LevelObjectSelectionRequest& request,
@@ -74,8 +95,9 @@ bool selectLevelMapEntityQuery(LevelMapDocument* document, const LevelObjectSele
 		if (world.contains(entity->id) || sourceOwners.contains(entity->id)) { continue; }
 		sourceOwners.insert(entity->id);
 		if (!byType) {
-			const auto target = property(*entity,"target"), name = property(*entity,"targetname");
-			if (!target.isEmpty()) { targetNames.insert(target); }
+			const bool idTech4 = levelMapIsIdTech4(*document);
+			for (const auto& target : outgoingNames(*entity,idTech4)) { targetNames.insert(target); }
+			const auto name = ownName(*entity,idTech4);
 			if (!name.isEmpty()) { sourceNames.insert(name); }
 		}
 	}
@@ -185,8 +207,10 @@ bool selectLevelMapEntityQuery(LevelMapDocument* document, const LevelObjectSele
 			for (const auto& entity : document->entities) {
 				placementCheckpoint(LevelPlacementPhase::SelectingObjects,completed++,document->entities.size()*2);
 				if (world.contains(entity.id) || visitedEntities.contains(entity.id) || excluded.contains(key(entityRef(entity.id)))) { continue; }
-				const auto name = property(entity,incoming ? "target" : "targetname");
-				if (name.isEmpty() || !(incoming ? sourceNames : targetNames).contains(name)) { continue; }
+				const bool idTech4 = levelMapIsIdTech4(*document);
+				const QStringList names = incoming ? outgoingNames(entity,idTech4) : QStringList{ownName(entity,idTech4)};
+				const auto& wanted = incoming ? sourceNames : targetNames;
+				if (std::none_of(names.cbegin(),names.cend(),[&](const QString& name) { return !name.isEmpty() && wanted.contains(name); })) { continue; }
 				visitedEntities.insert(entity.id); addEntity(entity);
 			}
 		}

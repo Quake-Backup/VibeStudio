@@ -157,6 +157,78 @@ QVector<GameDetectionHint> gameDetectionHints()
 				QStringLiteral("ioquake3"),
 			},
 		},
+		// idTech4 games. Store folder names as Steam and GOG install them; the
+		// executables are the games' own and the source ports that keep the
+		// engine's dmap command (dhewm3, RBDOOM-3-BFG). The original Doom 3 BFG
+		// Edition executable is listed last for its folder: it runs the game but
+		// has no dmap.
+		{
+			QStringLiteral("doom3"),
+			{
+				QStringLiteral("Doom 3"),
+				QStringLiteral("DOOM 3"),
+				QStringLiteral("Doom3"),
+				QStringLiteral("Doom 3 BFG Edition"),
+				QStringLiteral("DOOM 3 BFG Edition"),
+				QStringLiteral("Doom 3 BFG"),
+				QStringLiteral("dhewm3"),
+				QStringLiteral("RBDOOM-3-BFG"),
+			},
+			{
+				QStringLiteral("doom3.exe"),
+				QStringLiteral("Doom3.exe"),
+				QStringLiteral("dhewm3.exe"),
+				QStringLiteral("RBDoom3BFG.exe"),
+				QStringLiteral("DOOM3BFG.exe"),
+				QStringLiteral("doom.x86"),
+				QStringLiteral("doom.x86_64"),
+				QStringLiteral("doom3"),
+				QStringLiteral("dhewm3"),
+				QStringLiteral("RBDoom3BFG"),
+			},
+		},
+		{
+			QStringLiteral("quake4"),
+			{
+				QStringLiteral("Quake 4"),
+				QStringLiteral("QUAKE 4"),
+				QStringLiteral("Quake4"),
+			},
+			{
+				QStringLiteral("Quake4.exe"),
+				QStringLiteral("quake4.exe"),
+				QStringLiteral("quake4.x86"),
+				QStringLiteral("quake4-smp.x86"),
+				QStringLiteral("quake4"),
+			},
+		},
+		{
+			QStringLiteral("prey"),
+			{
+				QStringLiteral("Prey"),
+				QStringLiteral("Prey 2006"),
+			},
+			{
+				QStringLiteral("prey.exe"),
+				QStringLiteral("Prey.exe"),
+				QStringLiteral("prey.x86"),
+				QStringLiteral("prey"),
+			},
+		},
+		{
+			QStringLiteral("darkmod"),
+			{
+				QStringLiteral("The Dark Mod"),
+				QStringLiteral("TheDarkMod"),
+				QStringLiteral("darkmod"),
+			},
+			{
+				QStringLiteral("TheDarkModx64.exe"),
+				QStringLiteral("TheDarkMod.exe"),
+				QStringLiteral("thedarkmod.x64"),
+				QStringLiteral("thedarkmod.x86"),
+			},
+		},
 	};
 }
 
@@ -253,6 +325,26 @@ int folderNameMatchStrength(const QString& folderName, const GameDetectionHint& 
 	return strength;
 }
 
+// The child folder `name` of `rootPath`, matched without regard to case as
+// findInstallationFile matches files; empty when there is none.
+QString existingChildDirectory(const QString& rootPath, const QString& name)
+{
+	if (rootPath.isEmpty() || name.isEmpty()) {
+		return {};
+	}
+	const QDir root(rootPath);
+	const QFileInfo direct(root.filePath(name));
+	if (direct.isDir()) {
+		return direct.absoluteFilePath();
+	}
+	for (const QFileInfo& child : root.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::Hidden)) {
+		if (child.fileName().compare(name, Qt::CaseInsensitive) == 0) {
+			return child.absoluteFilePath();
+		}
+	}
+	return {};
+}
+
 QVector<GameInstallationDetectionCandidate> candidatesForDirectory(const QString& rootPath, const QString& sourceId, const QString& sourceName)
 {
 	QVector<GameInstallationDetectionCandidate> candidates;
@@ -264,27 +356,70 @@ QVector<GameInstallationDetectionCandidate> candidatesForDirectory(const QString
 	struct HintMatch {
 		GameDetectionHint hint;
 		GameDefinition definition;
+		QString rootPath;
 		int nameStrength = 0;
 		QStringList packages;
+		QString executablePath;
+		bool executableSearched = false;
 	};
 	QVector<HintMatch> matches;
-	bool anyPackages = false;
-	int strongestNameOnly = 0;
 	for (const GameDetectionHint& hint : gameDetectionHints()) {
 		HintMatch match;
-		match.definition = gameDefinitionForKey(hint.gameKey);
-		match.nameStrength = folderNameMatchStrength(rootInfo.fileName(), hint);
-		match.packages = existingChildPaths(rootInfo.absoluteFilePath(), match.definition.expectedBasePackages);
-		if (match.nameStrength == 0 && match.packages.isEmpty()) {
-			continue;
-		}
 		match.hint = hint;
+		match.definition = gameDefinitionForKey(hint.gameKey);
+		match.rootPath = rootInfo.absoluteFilePath();
+		match.nameStrength = folderNameMatchStrength(rootInfo.fileName(), hint);
+		if (match.definition.engineFamily == GameEngineFamily::IdTech4) {
+			// An idTech4 game is offered only when its base game folder (base,
+			// q4base, darkmod) is there and the folder name, a stock package or
+			// the game's own executable also points at it: "Prey" alone also
+			// names a later game on another engine, and Doom 3 and Prey share
+			// the name of their base folder.
+			const QString baseFolder = match.definition.baseGameDirectory;
+			// The Dark Mod runs from inside its game folder, "darkmod", whose
+			// parent is the engine's base path.
+			if (rootInfo.fileName().compare(baseFolder, Qt::CaseInsensitive) == 0 && !existingChildDirectory(rootInfo.absolutePath(), baseFolder).isEmpty()
+				&& existingChildDirectory(match.rootPath, baseFolder).isEmpty()) {
+				match.rootPath = QDir::cleanPath(rootInfo.absolutePath());
+			}
+			if (existingChildDirectory(match.rootPath, baseFolder).isEmpty()) {
+				continue;
+			}
+			match.packages = existingChildPaths(match.rootPath, match.definition.expectedBasePackages);
+			match.executablePath = findExecutablePath(match.rootPath, hint.executableNames);
+			match.executableSearched = true;
+			if (match.nameStrength == 0 && match.packages.isEmpty() && match.executablePath.isEmpty()) {
+				continue;
+			}
+		} else {
+			match.packages = existingChildPaths(match.rootPath, match.definition.expectedBasePackages);
+			if (match.nameStrength == 0 && match.packages.isEmpty()) {
+				continue;
+			}
+		}
+		matches.push_back(match);
+	}
+
+	// Within idTech4, a folder whose name or executable names one game is not
+	// offered as the others merely because their stock package names are there
+	// too (Doom 3 and Prey both ship base/pak000.pk4).
+	const auto namedIdTech4 = [](const HintMatch& match) {
+		return match.definition.engineFamily == GameEngineFamily::IdTech4 && (match.nameStrength > 0 || !match.executablePath.isEmpty());
+	};
+	if (std::any_of(matches.cbegin(), matches.cend(), namedIdTech4)) {
+		matches.erase(std::remove_if(matches.begin(), matches.end(), [&namedIdTech4](const HintMatch& match) {
+			return match.definition.engineFamily == GameEngineFamily::IdTech4 && !namedIdTech4(match);
+		}), matches.end());
+	}
+
+	bool anyPackages = false;
+	int strongestNameOnly = 0;
+	for (const HintMatch& match : std::as_const(matches)) {
 		if (match.packages.isEmpty()) {
 			strongestNameOnly = std::max(strongestNameOnly, match.nameStrength);
 		} else {
 			anyPackages = true;
 		}
-		matches.push_back(match);
 	}
 
 	for (const HintMatch& match : matches) {
@@ -300,11 +435,11 @@ QVector<GameInstallationDetectionCandidate> candidatesForDirectory(const QString
 		const QStringList& packages = match.packages;
 
 		GameInstallationProfile profile;
-		profile.rootPath = rootInfo.absoluteFilePath();
+		profile.rootPath = match.rootPath;
 		profile.gameKey = definition.gameKey;
 		profile.engineFamily = definition.engineFamily;
 		profile.displayName = QStringLiteral("%1 (%2)").arg(defaultGameInstallationDisplayName(profile.rootPath, profile.gameKey), sourceName);
-		profile.executablePath = findExecutablePath(profile.rootPath, hint.executableNames);
+		profile.executablePath = match.executableSearched ? match.executablePath : findExecutablePath(profile.rootPath, hint.executableNames);
 		profile.basePackagePaths = packages;
 		profile.readOnly = true;
 		profile.manual = false;
@@ -314,13 +449,18 @@ QVector<GameInstallationDetectionCandidate> candidatesForDirectory(const QString
 		candidate.sourceId = sourceId;
 		candidate.sourceName = sourceName;
 		candidate.profile = profile;
-		candidate.confidencePercent = packages.isEmpty() ? 62 : (folderMatch ? 96 : 84);
+		const bool idTech4 = definition.engineFamily == GameEngineFamily::IdTech4;
+		candidate.confidencePercent = !packages.isEmpty() ? (folderMatch ? 96 : 84) : (idTech4 && folderMatch && !profile.executablePath.isEmpty() ? 84 : 62);
 		candidate.matchedPaths = packages;
-		if (packages.isEmpty()) {
+		if (packages.isEmpty() && !definition.expectedBasePackages.isEmpty()) {
 			candidate.warnings << QCoreApplication::translate("SlopStudioGameInstallation", "Folder name matched, but no expected base package was found.");
+		} else if (packages.isEmpty()) {
+			candidate.warnings << QCoreApplication::translate("SlopStudioGameInstallation", "Matched by the folder name, the base game folder and the executable; this game's stock packages are not checked.");
 		}
 		if (profile.executablePath.isEmpty()) {
 			candidate.warnings << QCoreApplication::translate("SlopStudioGameInstallation", "Executable was not found in the detected folder.");
+		} else if (idTech4 && QFileInfo(profile.executablePath).fileName().compare(QStringLiteral("DOOM3BFG.exe"), Qt::CaseInsensitive) == 0) {
+			candidate.warnings << QCoreApplication::translate("SlopStudioGameInstallation", "Doom 3 BFG Edition's own executable has no dmap command, and SlopStudio does not read its .resources archives. Choose RBDOOM-3-BFG or another port that keeps dmap to compile maps.");
 		}
 		candidates.push_back(candidate);
 	}
@@ -426,6 +566,8 @@ QString gameEngineFamilyId(GameEngineFamily family)
 		return QStringLiteral("idtech2");
 	case GameEngineFamily::IdTech3:
 		return QStringLiteral("idtech3");
+	case GameEngineFamily::IdTech4:
+		return QStringLiteral("idtech4");
 	case GameEngineFamily::Unknown:
 		break;
 	}
@@ -441,6 +583,8 @@ QString gameEngineFamilyDisplayName(GameEngineFamily family)
 		return QCoreApplication::translate("SlopStudioGameInstallation", "idTech2 / Quake-family");
 	case GameEngineFamily::IdTech3:
 		return QCoreApplication::translate("SlopStudioGameInstallation", "idTech3 / Quake III-family");
+	case GameEngineFamily::IdTech4:
+		return QCoreApplication::translate("SlopStudioGameInstallation", "idTech4 / Doom 3-family");
 	case GameEngineFamily::Unknown:
 		break;
 	}
@@ -459,6 +603,10 @@ GameEngineFamily gameEngineFamilyFromId(const QString& id)
 	if (normalized == QStringLiteral("idtech3") || normalized == QStringLiteral("quake3")) {
 		return GameEngineFamily::IdTech3;
 	}
+	if (normalized == QStringLiteral("idtech4") || normalized == QStringLiteral("doom3") || normalized == QStringLiteral("quake4")
+		|| normalized == QStringLiteral("prey") || normalized == QStringLiteral("darkmod")) {
+		return GameEngineFamily::IdTech4;
+	}
 	return GameEngineFamily::Unknown;
 }
 
@@ -469,6 +617,7 @@ QStringList gameEngineFamilyIds()
 		gameEngineFamilyId(GameEngineFamily::IdTech1),
 		gameEngineFamilyId(GameEngineFamily::IdTech2),
 		gameEngineFamilyId(GameEngineFamily::IdTech3),
+		gameEngineFamilyId(GameEngineFamily::IdTech4),
 	};
 }
 
@@ -544,6 +693,49 @@ QVector<GameDefinition> knownGameDefinitions()
 			QStringLiteral("quake3"),
 			QStringLiteral("slopmap3"),
 			QStringLiteral("baseq3"),
+		},
+		// idTech4 games build their maps with the game's own dmap command
+		// (compiler profile idtech4-dmap) and use no palette. Only Doom 3's
+		// first stock package name is certain enough to be evidence; the other
+		// games are recognised by their folders and executables. Doom 3 BFG
+		// Edition ships .resources archives instead, which are not read.
+		{
+			QStringLiteral("doom3"),
+			QCoreApplication::translate("SlopStudioGameInstallation", "Doom 3"),
+			GameEngineFamily::IdTech4,
+			{
+				QStringLiteral("base/pak000.pk4"),
+			},
+			QString(),
+			QStringLiteral("idtech4-dmap"),
+			QStringLiteral("base"),
+		},
+		{
+			QStringLiteral("quake4"),
+			QCoreApplication::translate("SlopStudioGameInstallation", "Quake 4"),
+			GameEngineFamily::IdTech4,
+			{},
+			QString(),
+			QStringLiteral("idtech4-dmap"),
+			QStringLiteral("q4base"),
+		},
+		{
+			QStringLiteral("prey"),
+			QCoreApplication::translate("SlopStudioGameInstallation", "Prey (2006)"),
+			GameEngineFamily::IdTech4,
+			{},
+			QString(),
+			QStringLiteral("idtech4-dmap"),
+			QStringLiteral("base"),
+		},
+		{
+			QStringLiteral("darkmod"),
+			QCoreApplication::translate("SlopStudioGameInstallation", "The Dark Mod"),
+			GameEngineFamily::IdTech4,
+			{},
+			QString(),
+			QStringLiteral("idtech4-dmap"),
+			QStringLiteral("darkmod"),
 		},
 	};
 }
@@ -744,6 +936,14 @@ GameInstallationValidation validateGameInstallationProfile(const GameInstallatio
 		if (!foundExpectedPackage) {
 			validation.warnings << QCoreApplication::translate("SlopStudioGameInstallation", "No expected base package was found for %1.").arg(definition.displayName);
 		}
+	}
+
+	// idTech4 engines take the installation root as fs_basepath and load the
+	// game from a folder inside it; The Dark Mod's root is the folder that
+	// holds its "darkmod" folder, not that folder itself.
+	if (validation.rootExists && validation.rootIsDirectory && definition.engineFamily == GameEngineFamily::IdTech4
+		&& !definition.baseGameDirectory.isEmpty() && existingChildDirectory(normalized.rootPath, definition.baseGameDirectory).isEmpty()) {
+		validation.warnings << QCoreApplication::translate("SlopStudioGameInstallation", "The base game folder %1 is not in the installation root. Choose the folder that contains it.").arg(definition.baseGameDirectory);
 	}
 
 	if (normalized.engineFamily == GameEngineFamily::Unknown) {

@@ -1,5 +1,8 @@
 #include "core/level_model_appearance.h"
 
+#include "core/idtech4_decls.h"
+#include "core/level_idtech4.h"
+
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QJsonArray>
@@ -92,6 +95,25 @@ bool parseSkin(QByteArray bytes, QVector<LevelModelRemap>* mappings, QString* er
 LevelModelAppearance levelModelAppearance(const LevelMapDocument& document, const LevelMapEntity& entity)
 {
 	LevelModelAppearance result;
+	if (levelMapIsIdTech4(document)) {
+		// idTech4 models are drawn as the game spawns them, with no compiler
+		// remaps: a model key naming the entity itself is its own brushes,
+		// and an entity without one may draw its entityDef's model, which the
+		// resolver looks up by class (core/idtech4_decls.h).
+		const IdTech4ModelReference model = idTech4EntityModelValue(entity);
+		if (model.kind == IdTech4ModelKind::BrushModel) {
+			return result;
+		}
+		if (model.kind == IdTech4ModelKind::None) {
+			if (!entity.className.trimmed().isEmpty() && entity.className.compare(QStringLiteral("worldspawn"), Qt::CaseInsensitive) != 0) {
+				result.cacheKey = QStringLiteral("idtech4-class:") + entity.className.trimmed().toCaseFolded();
+			}
+			return result;
+		}
+		result.modelPath = model.value;
+		result.cacheKey = model.value.toCaseFolded();
+		return result;
+	}
 	const auto rawPath = property(entity, QStringLiteral("model"));
 	result.modelPath = clean(rawPath.trimmed());
 	result.cacheKey = result.modelPath.toCaseFolded();

@@ -95,6 +95,7 @@ class QTreeWidgetItem;
 namespace slopstudio {
 
 struct LevelMapComponentSet;
+struct LevelMapScriptReport;
 struct LevelSceneSelectionContext;
 struct LevelSurfaceFacePicks;
 struct LevelSurfaceFaceTransformReport;
@@ -209,6 +210,7 @@ class ProjectSearchPanel;
 class StudioCommandRegistry;
 class StudioCodeEditor;
 class StudioSyntaxHighlighter;
+enum class StudioLanguage;
 class WaveformView;
 struct CrashReportInfo;
 
@@ -1433,6 +1435,16 @@ private:
 	// Connect Entities: the selection's entities target the primary.
 	LevelEntityConnectionRequest levelEntityConnectionRequest(bool kill = false) const;
 	void connectLevelMapEntitiesFromUi(bool kill = false);
+	// idTech4 map scripts (level_idtech4_actions.cpp): the report for the open
+	// map, cached until the map or its script changes, and what the Levels
+	// page does with it.
+	const LevelMapScriptReport* levelMapScriptReportNow();
+	int levelMapScriptProblemCount();
+	void appendLevelMapScriptHealth();
+	bool openLevelMapScriptSelector(const QString& selector);
+	void openLevelMapScript();
+	void openLevelMapScriptCall(int entityId, const QString& key);
+	void createLevelMapScriptFunction(int entityId, const QString& key);
 	// Make Door: asks for the door, track, and ceiling textures, keeping the
 	// last answers for the next door.
 	void makeLevelMapDoorsFromUi();
@@ -2034,6 +2046,7 @@ private:
 	void finishCompilerRun(const CompilerRunResult& result, const QString& taskId, const QString& projectPath);
 	void copySelectedCompilerCliEquivalent();
 	void copySelectedCompilerManifest();
+	void fillGameRunningCompilerRequest(CompilerCommandRequest* request);
 	QString selectedPackageEntryPath() const;
 	QStringList selectedPackageEntryPaths() const;
 	qsizetype selectedPackageEntryIndex() const;
@@ -2392,6 +2405,9 @@ private:
 	SidebarSection* m_levelTexturesSection = nullptr;
 	QString m_levelPackageTextureKey;
 	QStringList m_levelPackageTextureNames;
+	// idTech4: each listed material's editor image in the open package, by
+	// case-folded name, for its thumbnail.
+	QHash<QString, QString> m_levelPackageTextureImages;
 	// Map tab.
 	QTreeWidget* m_levelWorldspawn = nullptr;
 	QListWidget* m_levelChecklist = nullptr;
@@ -2580,6 +2596,8 @@ private:
 	LevelMapModsEditor* m_levelMapModsEditor = nullptr;
 	QListWidget* m_levelMapView = nullptr;
 	QListWidget* m_levelMapValidation = nullptr;
+	std::shared_ptr<LevelMapScriptReport> m_levelMapScriptReport;
+	QString m_levelMapScriptReportKey;
 	LevelTextureAuditPanel* m_levelTextureAudit = nullptr;
 	DetailDrawer* m_levelMapDrawer = nullptr;
 	QAbstractButton* m_levelMapSaveAs = nullptr;
@@ -2760,6 +2778,13 @@ private:
 		bool packageCopy = false;
 		QString packageNote;
 		QString packageTooltip;
+		// The entry's path inside the package and the package it came from
+		// (packageViewKey()), for package copies; empty otherwise.
+		QString packageVirtualPath;
+		QString packageKey;
+		// A language chosen by the user (studioLanguageId), overriding the
+		// one the path implies; empty to follow the path.
+		QString languageOverride;
 		int anchor = 0;
 		int position = 0;
 		int scroll = 0;
@@ -3340,6 +3365,341 @@ private:
 	bool m_buildingUi = false;
 	std::atomic_bool m_compilerRunCancelRequested = false;
 	std::atomic_bool m_buildPipelineCancelRequested = false;
+
+	// Code IDE round (2026-11-25). Each lane adds its declarations inside its
+	// own block, so concurrent edits never share an anchor.
+	// Code IDE round: highlight lane
+	// end highlight lane
+	// Code IDE round: editor lane
+	// Line, text, bracket, selection and view commands for the code editor
+	// (app/code_edit_commands.cpp).
+	void registerCodeEditCommands();
+	// Gives the Code page's editor and find bar the saved typing aids, view
+	// options and find options, and saves them again as they change.
+	void configureCodeEditing();
+	// end editor lane
+	// Code IDE round: analysis lane
+	// The Problems tab (app/code_problems_actions.cpp): the open file's text
+	// checks, the last build's findings for it and a language server's; or,
+	// for the project, every indexed file's, with open tabs' current text in
+	// place of their saved files.
+	enum class CodeProblemsScope { File, Project };
+	QWidget* buildCodeProblemsPanel();
+	void setCodeProblemsScope(CodeProblemsScope scope);
+	// The editor's checks of an open tab's current text, read again only after
+	// it changes; empty for a draft or a tab too large for live analysis.
+	[[nodiscard]] QVector<CodeDiagnostic> codeLiveProblems(int tab);
+	// Rows and marks for the last build's findings in the open file.
+	void appendCodeBuildProblems(QVector<StudioDiagnosticMarker>* markers);
+	// Rows for the other files' problems, in the Project scope.
+	void appendCodeProjectProblems();
+	void activateCodeProblem(QListWidgetItem* item);
+	void showCodeProblemMenu(const QPoint& position);
+	void askAssistantAboutCodeProblem(QListWidgetItem* item);
+	// What the editor underlines at a document position, for its hover.
+	[[nodiscard]] QString codeProblemAt(int offset) const;
+	// The project index changed: a Project list follows it.
+	void codeIndexProblemsChanged();
+	struct CodeProblemCache {
+		QPointer<QTextDocument> document;
+		quint64 serial = 0;
+		int revision = -1;
+		QString path;
+		QVector<CodeDiagnostic> findings;
+	};
+	// By tab searchId.
+	QHash<QString, CodeProblemCache> m_codeProblemCache;
+	CodeProblemsScope m_codeProblemsScope = CodeProblemsScope::File;
+	QToolButton* m_codeProblemsFileScope = nullptr;
+	QToolButton* m_codeProblemsProjectScope = nullptr;
+	// Waits for an index the Project scope asked for.
+	QTimer* m_codeProblemsIndexWait = nullptr;
+	struct CodeProblemMark {
+		int line = 0;
+		int column = 0;
+		int length = 0;
+		QString message;
+	};
+	// The marks underlined in the open file, and the document they are for.
+	QVector<CodeProblemMark> m_codeProblemMarks;
+	QPointer<QTextDocument> m_codeProblemMarksDocument;
+	// end analysis lane
+	// Code IDE round: intelligence lane
+	// Go to Project Symbol, all definitions, and the language server's
+	// connect, disconnect and restart commands (code_index_actions.cpp).
+	void registerCodeIntelligenceCommands();
+	// A Code tab's text changed (typing, undo, reload): language requests are
+	// retired and the server synchronized after a pause. The project index is
+	// kept; the tab's own symbols are read again when next asked for.
+	void codeSourceChanged(QTextDocument* document, int position, int removed, int added);
+	// Bumped by every change to a tab's text; caches compare it, since a
+	// document's revision() can repeat after Undo.
+	[[nodiscard]] quint64 codeTextSerial(const QTextDocument* document) const;
+	// The symbols of an open tab's current text, read again only after it
+	// changes; empty for a tab too large for live analysis.
+	[[nodiscard]] QVector<CodeSymbol> codeLiveSymbols(int tab);
+	// The project index with each open tab's current symbols in place of
+	// those read from its saved file: what completion, Go to Definition, the
+	// Index panel and Go to Project Symbol read.
+	[[nodiscard]] QVector<CodeSymbol> codeProjectSymbols();
+	// Go to Definition from the built-in index; `note` opens the status
+	// message (a language server that found nothing, say). With `all`, every
+	// definition is listed in the picker instead of the best one opened.
+	void goToIndexedDefinition(const QString& word, const QString& note = {}, bool all = false);
+	void showAllCodeDefinitions();
+	void showProjectSymbolPicker();
+	// A refresh of the index from disk, without an Activity task (save,
+	// watcher, Refresh Tree); the current index stays usable meanwhile.
+	void refreshDefinitionIndexQuietly();
+	// Ends a running Index Code Activity task that will not finish.
+	void retireCodeIndexTask(const QString& reason);
+	// Empties the index for a new root, without telling the language server.
+	void clearDefinitionIndex();
+	// The built-in Find All References: a whole-word search of the language's
+	// files under Search Results.
+	void findCodeTextReferences(const QString& word);
+	// Parameter hints shown from the index rather than a server.
+	bool m_codeSignatureBuiltIn = false;
+	// Problems follows the current file's server diagnostics, at most once
+	// per event-loop pass, however many documents the server reports on.
+	void scheduleCodeLanguageDiagnosticsRefresh();
+	// Quick Info, parameter hints and rename from the built-in index, for
+	// files no language server shares.
+	bool showBuiltInCodeQuickInfo(int offset, bool persistent, const QPoint& globalPosition);
+	bool showBuiltInParameterHints(int triggerKind);
+	void renameCodeSymbolFromIndex();
+	// The definitions of `word` (this file's, then the project's), best first.
+	[[nodiscard]] QVector<CodeSymbol> codeDefinitionsOf(const QString& word);
+	// Suffixes of the open file's language family ("qc", "qh"), for built-in
+	// references and rename; empty for plain text.
+	[[nodiscard]] QStringList codeLanguageFamilySuffixes() const;
+	struct CodeLiveSymbolCache {
+		QPointer<QTextDocument> document;
+		quint64 serial = 0;
+		QString path;
+		QVector<CodeSymbol> symbols;
+	};
+	// By tab searchId.
+	QHash<QString, CodeLiveSymbolCache> m_codeLiveSymbols;
+	QHash<const QTextDocument*, quint64> m_codeTextSerials;
+	quint64 m_codeTextSerialCounter = 0;
+	// The open file's completion words (outside comments and strings), for
+	// the document and text serial they were read from.
+	QPointer<QTextDocument> m_codeCompletionWordsDocument;
+	quint64 m_codeCompletionWordsSerial = 0;
+	QStringList m_codeCompletionWords;
+	// The outline as last built: its tab, text serial and symbols, so a
+	// refresh that finds the same symbols leaves the list (and scroll) be.
+	QString m_codeOutlineTab;
+	quint64 m_codeOutlineSerial = 0;
+	QVector<CodeSymbol> m_codeOutlineSymbols;
+	bool m_codeOutlineBuilt = false;
+	// Set while codeSourceChanged() runs, so the sync need not compare text.
+	bool m_codeSourceKnownChanged = false;
+	bool m_codeDiagnosticsRefreshQueued = false;
+	// The Index panel's current row, kept across refreshes.
+	QString m_codeIndexSelectionKey;
+	// The name a waiting Go to Definition looks up, and whether it lists all.
+	QString m_pendingDefinitionWord, m_pendingDefinitionNote;
+	bool m_pendingDefinitionAll = false;
+	QuickOpenDialog* m_projectSymbolPicker = nullptr;
+	QVector<CodeSymbol> m_projectSymbolMatches;
+	QTimer* m_projectSymbolQueryTimer = nullptr;
+	int m_projectSymbolRequest = -1;
+	// end intelligence lane
+	// Code IDE round: documents lane
+	// Encodings, line endings, gold text and text recovery
+	// (app/code_document_actions.cpp).
+public:
+	// Re-reads a tab's file in encoding (UTF-8 or the 8-bit ISO-8859-1 mode),
+	// asking first when the tab has unsaved edits. Refuses an encoding the
+	// file is not valid in, leaving the tab as it was.
+	bool reopenCodeTabWithEncoding(int index, TextEncoding encoding);
+	// The tab's next save writes every line break as ending: one undoable
+	// change that marks the tab modified and shows in the readout.
+	bool convertCodeTabLineEndings(int index, TextLineEnding ending);
+	// Quake gold text: flips the selected characters by 0x80 as one undoable
+	// edit, in an 8-bit (ISO-8859-1) tab only.
+	bool toggleCodeGoldText();
+
+private:
+	void registerCodeDocumentCommands();
+	// The choices of code.reopenWithEncoding and code.convertLineEndings, as
+	// a menu at the caret.
+	void chooseCodeTabEncoding();
+	void chooseCodeTabLineEnding();
+	// Puts a freshly read source into a tab, as a reload does.
+	bool applyCodeTabSource(int index, const TextFileDocument& source);
+	// Save As, optionally converting to another encoding (Save As UTF-8 for
+	// an 8-bit file holding characters it cannot store).
+	bool saveCodeDocumentAsIn(const TextFileWriteTarget& target, std::optional<TextEncoding> encoding, QString* error);
+	// Replaces a tab's text with recovered text as one undoable edit.
+	bool applyRecoveredCodeText(int index, const QString& text);
+	void offerCodeRecoveryNotice();
+	class CodeRecoveryDiscovery* m_codeRecoveryDiscovery = nullptr;
+	// Recovery copies found at start-up and not yet reviewed or dismissed.
+	int m_codeRecoveryNoticeCount = 0;
+	bool m_codeRecoveryNoticeVisible = false;
+	// end documents lane
+	// Code IDE round: tabs lane
+	// Tabs, saving and closing several at once, the unsaved-files questions
+	// at quit and before a build, the caret and language readouts, the
+	// session's views, and package entries that save back into the package
+	// (app/code_tab_actions.cpp).
+	void registerCodeTabCommands();
+	// Saves one tab without bringing it to the front; Save As for a draft,
+	// staging for a copy of a package entry.
+	bool saveCodeTab(int index);
+	// What follows every successful write of a Code document to disk: Save,
+	// Save As, Save All and a project replace.
+	void codeFileSaved(const QString& path);
+	// The current tab's language: the one chosen for it, else its path's.
+	[[nodiscard]] StudioLanguage currentCodeLanguage() const;
+	[[nodiscard]] StudioLanguage codeTabLanguage(int index) const;
+	// Unsaved edits that Save can write somewhere: to its file, or into the
+	// open package for a copy of one of its entries.
+	[[nodiscard]] bool codeTabNeedsSaving(int index) const;
+	[[nodiscard]] bool codeTabStagesIntoPackage(int index) const;
+	// One question for every listed document with unsaved edits: Save All,
+	// Discard All, or Cancel, or each in turn.
+	bool confirmCodeTabsHandled(const QString& question, const QVector<const QTextDocument*>& documents);
+	// Before a build, launch or release reads files from disk: unsaved tabs
+	// under the project, the build input's folder or the map's folder.
+	bool confirmCodeTabsSavedForBuild();
+	bool saveAllCodeTabs();
+	void closeCodeTabs(const QVector<const QTextDocument*>& documents);
+	void closeAllCodeTabs();
+	void closeSavedCodeTabs();
+	void closeCodeTabsToRight(int index);
+	void rememberClosedCodeTab(int index);
+	void reopenClosedCodeTab();
+	void revertCodeTab(int index);
+	void chooseCodeLanguage();
+	void setCodeTabLanguage(int index, const QString& languageId);
+	void buildCodeStatusReadouts();
+	void refreshCodeTabCommands();
+	// The open package as a Code tab's copy records it, so a save into
+	// another package is refused.
+	[[nodiscard]] QString codePackageIdentity() const;
+	void refreshCodeCaretReadout();
+	void refreshCodeLanguageReadout();
+	// The session's carets and views are written a moment after a tab change
+	// rather than on every caret move.
+	void scheduleCodeSessionViews();
+	void writeCodeSessionViews();
+	void applyCodeSessionView(int index, const StudioSession::CodeView& view);
+	bool stageCodeTabIntoPackage(int index);
+	// Where Save As starts: the file itself, or for a package copy the
+	// entry's path under the project.
+	[[nodiscard]] QString codeSaveAsInitialPath(int index) const;
+	void revealCodeTabInPackages(int index);
+	// Opens a package entry as a Code tab; false when it is not text Code edits.
+	bool openPackageEntryInCode(const QString& virtualPath, qsizetype entryIndex);
+	// Dirty tabs changed on disk in one poll, asked about together.
+	void askAboutExternalCodeChanges();
+	struct ClosedCodeTab {
+		QString path;
+		QString languageOverride;
+		int anchor = 0;
+		int position = 0;
+		int scroll = 0;
+		int horizontalScroll = 0;
+	};
+	// Closed tabs, newest last, for Reopen Closed File.
+	QVector<ClosedCodeTab> m_closedCodeTabs;
+	QToolButton* m_codeCaretReadout = nullptr;
+	QToolButton* m_codeLanguageReadout = nullptr;
+	QTimer* m_codeSessionViewTimer = nullptr;
+	// Tabs added while set are not brought to the front (session restore).
+	bool m_addingCodeTabsQuietly = false;
+	// Closing tabs whose unsaved edits were already answered for.
+	bool m_codeTabsCloseConfirmed = false;
+	bool m_handlingExternalChanges = false;
+	bool m_collectingExternalCodeChanges = false;
+	QVector<DocumentChangeEvent> m_externalCodeChanges;
+	// end tabs lane
+	// Code IDE round: navigation lane
+	// (code_navigation_actions.cpp unless noted)
+public:
+	// Opens `path` as --open does, at `line` and `column` (from 1, 0 for
+	// none) when the path is a text file: "--open progs/client.qc:120:8".
+	void openPathFromCommandLineAt(const QString& path, int line, int column = 0);
+
+private:
+	void registerCodeNavigationCommands();
+	// Wires the Files tab's context menu; buildCodePage calls it once.
+	void installCodeNavigationUi();
+	// The studio entries the editor's context menu adds after its own.
+	void addCodeEditorMenuEntries(QMenu* menu);
+	void showCodeFilesMenu(const QString& path, bool folder, const QPoint& globalPosition);
+	void createCodeFileIn(const QString& folder);
+	void createCodeFolderIn(const QString& folder);
+	void renameCodeFilesPath(const QString& path, bool folder);
+	void trashCodeFilesPath(const QString& path, bool folder);
+	void findInCodeFolder(const QString& folder);
+	// code.openFile: any text file, inside the project or not.
+	void openCodeFileFromDisk();
+	// code.revealInFiles: the open file's row in the Files tab.
+	void revealCodeFileInFiles();
+	// F12 and Ctrl+click inside a string or shader path the script scanner
+	// knows as an asset: opens the asset on its page (through the project,
+	// the open package and the game's base packages), offers a choice when
+	// several match, and says so when none does. False when the caret is on
+	// no such reference, so Go to Definition carries on.
+	bool openCodeAssetReferenceAtCaret();
+	// code.previewMaterial: the .shader or .mtr on the Materials page, with
+	// the material at the caret selected.
+	void previewCodeMaterial();
+	// code.findMapsUsingClass: Search Results for the project maps that place
+	// the class named at the caret.
+	void findMapsUsingCodeClass();
+	// A .def, .fgd or .ent opened from Go to File, a drop, the command line
+	// or Recent: as definitions for Levels only when nothing else is set and
+	// it is not a map's entity lump; otherwise as text, with an offer.
+	void openEntityDefinitionFile(const QString& path);
+	void offerEntityDefinitionPath(const QString& path);
+	// The project's spawn function for an entity class (QuakeC `classname`,
+	// C `SP_classname`): from the open tabs' current text, then the code
+	// index. It never starts the index itself (an unasked scan would leave an
+	// index Go to Definition trusts); `indexReady` says whether one is there.
+	bool entitySpawnFunction(const QString& className, CodeSymbol* symbol, bool* indexReady = nullptr);
+	// The inspector's "Find in project code" link: reads the project's code
+	// as an Activity task, and the inspector names the function when done.
+	void findEntitySpawnFunction();
+	// The Assistant's code context, before redaction: "code-selection" and
+	// "code-file" (a window around the caret in a long file) with the path,
+	// language and numbered lines, and "code-problems" (the Problems tab).
+	[[nodiscard]] AiContextItem codeAssistantContextItem(const QString& id) const;
+	QTimer* m_spawnFunctionTimer = nullptr;
+	QuickOpenDialog* m_codeAssetPicker = nullptr;
+	// end navigation lane
+	// Code IDE round: build lane
+	// Code > Build and the Code page's Build button (code_build_actions.cpp):
+	// the QuakeC build of the progs.src nearest above the open file, run in the
+	// background through the Build page's pipeline while Code stays shown.
+	void registerCodeBuildCommands();
+	void addCodeBuildTools(QToolBar* toolBar);
+	void runCodeBuild();
+	// The progs.src (else another QuakeC .src) in the folder of `path`, or in
+	// the nearest folder above it, no higher than the project root.
+	[[nodiscard]] QString nearestQuakeCProgsSource(const QString& path) const;
+	// After a Code save of `path`: reloads the entity definitions, the Levels
+	// material preview and filters, Materials and the Script Outline that read it.
+	void noteCodeFileSavedForStudio(const QString& path);
+	// The input a single profile run takes: the Build page's input, the map
+	// open in Levels, or (QuakeC) the progs.src above the open Code file; empty
+	// when none suits. `origin` says which, in words.
+	[[nodiscard]] QString compilerProfileInputCandidate(const CompilerProfileDescriptor& profile, QString* origin = nullptr) const;
+	// Calls `then` with that input, or with the first one a bounded search of
+	// the project's source folders finds off the UI thread.
+	void withCompilerProfileInput(const CompilerProfileDescriptor& profile, const ProjectManifest& manifest,
+		const std::function<void(const QString& input, const QString& origin)>& then);
+	// A finished Run Profile or Re-run Last Compile becomes the latest build
+	// result: Problems, the leak trail and F4 read it.
+	void noteCompilerRunAsLastBuild(const CompilerRunResult& result);
+	bool m_lastBuildIsSingleRun = false;
+	bool m_compilerInputSearchRunning = false;
+	// end build lane
 };
 
 } // namespace slopstudio

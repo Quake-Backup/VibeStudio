@@ -26,12 +26,26 @@ project-aware game management.
   only the closest name is kept: an exact hint beats a contained one, and a
   longer contained hint beats a shorter one. Two games whose packages are both
   present are both offered.
+- idTech4 games (Doom 3, including the BFG Edition and source ports such as
+  dhewm3 and RBDOOM-3-BFG; Quake 4; Prey (2006); The Dark Mod) are offered only
+  when their base game folder (`base`, `q4base`, `darkmod`) is in the folder
+  and its name, a stock package (`base/pak000.pk4` for Doom 3; the other
+  games' package names are not used as evidence) or the game's executable
+  also points at it. So a later game named Prey on another engine is not
+  offered, and because Doom 3 and Prey share their base folder and package
+  name, a folder whose name or executable names one of them is not offered as
+  the other. "Quake 4" contains Quake's hint, and its exact hint wins. The Dark
+  Mod runs from inside its `darkmod` folder, so its installation root is the
+  folder that holds `darkmod`; validation warns when an idTech4 root has no
+  base game folder. A Doom 3 BFG Edition candidate warns that its own
+  executable has no `dmap` and that its `.resources` archives are not read.
+  idTech4 detection has been tested only with synthetic folders.
 - Profiles store a stable ID, game key, engine family, display name,
   installation root, optional executable, base/mod package paths, palette
   default, compiler-profile default, read-only state, hidden state, and
   timestamps.
 - Known game keys currently include `custom`, `doom`, `heretic-hexen`,
-  `quake`, `quake2`, and `quake3`.
+  `quake`, `quake2`, `quake3`, `doom3`, `quake4`, `prey` and `darkmod`.
 - Validation is read-only: it checks the root path, optional executable, saved
   package paths, expected base package hints, and whether the engine family is
   still generic.
@@ -95,8 +109,9 @@ Each profile should eventually include:
 - Palette and texture defaults. [palette default active; texture defaults
   planned]
 - Compiler profile defaults. [active: `slopmap2` for Quake and Quake II,
-  `slopmap3` for Quake III; profiles saved with the earlier `ericw-tools` and
-  `q3map2` labels migrate automatically]
+  `slopmap3` for Quake III, `idtech4-dmap` for the idTech4 games, whose own
+  executable builds their maps; profiles saved with the earlier `ericw-tools`
+  and `q3map2` labels migrate automatically]
 - Validation rules for required files. [active]
 - Project-local selected-install overrides. [active]
 

@@ -20,7 +20,10 @@ using slopstudio::tests::setObjectSelected;
 #include "app/code_editor.h"
 #include "app/studio_charts.h"
 #include "app/map_viewport.h"
+#include "app/code_files_panel.h"
+#include "app/material_workbench.h"
 #include "app/studio_layout.h"
+#include "app/ui_primitives.h"
 #include "app/studio_sidebar.h"
 #include "app/studio_icons.h"
 #include "app/syntax_highlight.h"
@@ -100,6 +103,8 @@ using slopstudio::tests::setObjectSelected;
 #include <QTextDocument>
 #include <QTextBrowser>
 #include <QTextEdit>
+#include <QHelpEvent>
+#include <QToolTip>
 #include <QTimer>
 #include <QTreeWidget>
 #include <QTreeWidgetItemIterator>
@@ -1314,19 +1319,48 @@ void checkCodeEditor(ApplicationShell& shell, const Fixtures& fixtures)
 		QTest::keyClick(findField, Qt::Key_Escape);
 		settle();
 		check(!findField->isVisible() && QApplication::focusWidget() == editor, "Escape should close the find bar and return to the editor.");
+
+		// A search that finds nothing, as a typo does, leaves the caret, the
+		// selection and the view where they were.
+		QTextCursor second(editor->document()->findBlockByNumber(1));
+		second.setPosition(second.position() + 3);
+		editor->setTextCursor(second);
+		settle();
+		const int scroll = editor->verticalScrollBar()->value();
+		press(shell, Qt::Key_F, Qt::ControlModifier);
+		findField->selectAll();
+		QTest::keyClicks(findField, QStringLiteral("qqq_none"));
+		wait(250);
+		check(editor->textCursor().position() == second.position() && !editor->textCursor().hasSelection()
+				&& editor->verticalScrollBar()->value() == scroll && findField->accessibleDescription() == QStringLiteral("No matches"),
+			"A find that matches nothing should leave the caret and the view in place.");
+		QTest::keyClick(findField, Qt::Key_Escape);
+		settle();
 	}
 
 	// Ctrl+L asks for a line and moves the caret there.
 	whenDialogShows([](QWidget* dialog) {
-		if (auto* spin = dialog->findChild<QSpinBox*>()) {
-			spin->setValue(3);
-		}
-		if (auto* input = qobject_cast<QDialog*>(dialog)) {
+		if (auto* input = qobject_cast<QInputDialog*>(dialog)) {
+			input->setTextValue(QStringLiteral("3"));
 			input->accept();
+		} else if (auto* other = qobject_cast<QDialog*>(dialog)) {
+			other->reject();
 		}
 	});
 	press(shell, Qt::Key_L, Qt::ControlModifier);
 	check(editor->textCursor().blockNumber() == 2, "Go To Line should put the caret on the chosen line.");
+	// A column after the line, as compilers print it ("2:4"), goes there too.
+	whenDialogShows([](QWidget* dialog) {
+		if (auto* input = qobject_cast<QInputDialog*>(dialog)) {
+			input->setTextValue(QStringLiteral("2:4"));
+			input->accept();
+		} else if (auto* other = qobject_cast<QDialog*>(dialog)) {
+			other->reject();
+		}
+	});
+	press(shell, Qt::Key_L, Qt::ControlModifier);
+	check(editor->textCursor().blockNumber() == 1 && editor->textCursor().positionInBlock() == 3,
+		"Go To Line should take line:column and put the caret at that column.");
 }
 
 void checkNavigation(ApplicationShell& shell, const Fixtures& fixtures)
@@ -1390,15 +1424,16 @@ void checkNavigation(ApplicationShell& shell, const Fixtures& fixtures)
 			"Opening a texture entry should select it on the Textures surface.");
 	}
 
-	// A script entry opens as a read-only copy in the code editor.
+	// A script entry opens as a copy in the code editor, whose Save stages
+	// the edit back into the package.
 	trigger(shell, "shell.mode.packages");
 	filter->setText(QStringLiteral("autoexec"));
 	settle();
 	if (entries->count() >= 1) {
 		activateRow(entries, 0);
 		auto* editor = child<QPlainTextEdit>(shell, "codeEditor");
-		check(currentPage(shell) == Code && editor && editor->isReadOnly() && editor->toPlainText().contains(QStringLiteral("seta r_mode")),
-			"Opening a script entry should show a read-only copy in the code editor.");
+		check(currentPage(shell) == Code && editor && !editor->isReadOnly() && editor->toPlainText().contains(QStringLiteral("seta r_mode")),
+			"Opening a script entry should show an editable copy in the code editor.");
 		snapshot(shell, "tour-code");
 	}
 	trigger(shell, "shell.mode.packages");
@@ -1598,7 +1633,9 @@ void checkLevelLinks(ApplicationShell& shell, const Fixtures& fixtures)
 {
 	ensureActive(shell, "checkLevelLinks");
 	// Loading definitions gives the inspector its "Defined in" row and the
-	// Health tab its entity issues.
+	// Health tab its entity issues. (Opened on the Code page they would open
+	// there as text.)
+	trigger(shell, "shell.mode.levels");
 	shell.openPathFromCommandLine(fixtures.definitions);
 	settle();
 	auto* objects = child<LevelObjectList>(shell, "levelMapObjects");
@@ -1618,9 +1655,10 @@ void checkLevelLinks(ApplicationShell& shell, const Fixtures& fixtures)
 	if (playerRow >= 0) {
 		setObjectCurrentRow(objects, playerRow);
 		settle();
+		// The "Defined in" row; a "Spawn function" row opens code the same way.
 		QTreeWidgetItem* defined = nullptr;
 		for (QTreeWidgetItemIterator it(inspector); *it; ++it) {
-			if (!(*it)->data(0, Qt::UserRole + 5).toString().isEmpty()) {
+			if (!(*it)->data(0, Qt::UserRole + 5).toString().isEmpty() && (*it)->text(0) == QStringLiteral("Defined in")) {
 				defined = *it;
 			}
 		}
@@ -3355,8 +3393,23 @@ void checkQuickOpen(ApplicationShell& shell, const Fixtures& fixtures)
 	filter->clear();
 	QTest::keyClicks(filter, QStringLiteral("autoexec"));
 	settle();
-	check(list->count() == 2 && list->item(0)->data(Qt::UserRole + 4).toString() == QDir::cleanPath(fixtures.script),
+	// Open tabs lead and stand for the files they hold: the script's tab for
+	// the script, and a tab holding a copy of the package's entry for that
+	// entry.
+	const auto fromPackage = [list](int row) {
+		return list->item(row)->data(Qt::UserRole + 4).toString().startsWith(QStringLiteral("package:"))
+			|| list->item(row)->data(Qt::UserRole + 1).toString().contains(QStringLiteral("assets.pk3"));
+	};
+	check(list->count() == 2 && (list->item(0)->data(Qt::UserRole + 4).toString() == QDir::cleanPath(fixtures.script)
+			|| list->item(0)->data(Qt::UserRole + 4).toString().startsWith(QStringLiteral("codetab:")))
+		&& !fromPackage(0) && fromPackage(1),
 		"A recent file should come before a package entry of the same name.");
+	if (list->count() != 2) {
+		for (int row = 0; row < list->count(); ++row) {
+			std::cerr << "  row " << row << ": " << list->item(row)->data(Qt::UserRole + 4).toString().toStdString() << " | "
+					  << list->item(row)->data(Qt::UserRole + 1).toString().toStdString() << "\n";
+		}
+	}
 	QTest::keyClick(filter, Qt::Key_Return);
 	settle();
 	auto* editor = child<QPlainTextEdit>(shell, "codeEditor");
@@ -3457,6 +3510,19 @@ void checkCodeTabs(ApplicationShell& shell, const Fixtures& fixtures)
 	check(tabs->currentIndex() == tabFor(QStringLiteral("player.qc")) && editor->toPlainText().contains(QStringLiteral("// tab edit"))
 			&& editor->textCursor().position() == caret && editor->document()->isUndoAvailable() && action(shell, "code.save")->isEnabled(),
 		"Coming back should find the edit, the caret where it was, and undo still there.");
+	// Show Whitespace follows the editor from tab to tab.
+	if (trigger(shell, "code.showWhitespace")) {
+		const auto marked = [editor]() {
+			return editor->document()->defaultTextOption().flags().testFlag(QTextOption::ShowTabsAndSpaces);
+		};
+		const bool here = marked();
+		editor->setFocus();
+		press(shell, Qt::Key_PageUp, Qt::ControlModifier);
+		const bool there = marked();
+		press(shell, Qt::Key_PageDown, Qt::ControlModifier);
+		trigger(shell, "code.showWhitespace");
+		check(here && there && !marked(), "Show Whitespace should mark each tab's text as it comes forward, and turn off again.");
+	}
 
 	// Closing the changed tab asks first; Cancel keeps it, Discard closes it.
 	const auto answer = [](QMessageBox::StandardButton which, const QString& text) {
@@ -3493,6 +3559,19 @@ void checkCodeTabs(ApplicationShell& shell, const Fixtures& fixtures)
 	}
 	check(target >= 0 && tabs->count() == open - 1 && tabFor(QStringLiteral("autoexec.cfg")) < 0, "A middle click should close a tab.");
 	snapshot(shell, "code-tabs");
+
+	// Ctrl+W closes the Code tab, as in other editors, and leaves the package
+	// open beside it alone.
+	openPackageFixture(shell, fixtures.package);
+	shell.openPathFromCommandLine(fixtures.script);
+	settle();
+	const int beforeKey = tabs->count();
+	ensureActive(shell, "checkCodeTabs: Ctrl+W");
+	editor->setFocus();
+	press(shell, Qt::Key_W, Qt::ControlModifier);
+	check(currentPage(shell) == Code && tabs->count() == beforeKey - 1 && tabFor(QStringLiteral("autoexec.cfg")) < 0
+			&& chipText(shell, QStringLiteral("Package status")).contains(QStringLiteral("assets.pk3")),
+		"Ctrl+W in the editor should close the tab and keep the package open.");
 }
 
 void checkCodeLineEditing(ApplicationShell& shell)
@@ -3640,6 +3719,505 @@ void checkCodeLineEditing(ApplicationShell& shell)
 	settle();
 	press(shell, Qt::Key_Tab, Qt::ControlModifier);
 	check(QApplication::focusWidget() != editor, "Ctrl+Tab should move focus out of the code editor.");
+}
+
+// The editor's typing aids, line and text commands, bracket moves and find
+// bar, on an editor of its own so each case starts from known text.
+void checkCodeTypingAids()
+{
+	std::cout << "-- checkCodeTypingAids\n" << std::flush;
+	QWidget host;
+	host.setLayoutDirection(Qt::RightToLeft);
+	host.resize(900, 640);
+	auto* editor = new StudioCodeEditor(&host);
+	editor->setGeometry(0, 0, 900, 560);
+	// The studio's monospace font, as on the Code page: columns line up.
+	editor->setBaseFont(studioMonospaceFont());
+	// A document the editor does not own, so another can be swapped in and out.
+	auto* own = new QTextDocument(&host);
+	own->setDocumentLayout(new QPlainTextDocumentLayout(own));
+	editor->setDocument(own);
+	auto* bar = new CodeFindBar(editor, &host);
+	bar->setGeometry(0, 560, 900, 80);
+	host.show();
+	settle();
+	editor->setFocus();
+	const auto line = [editor](int number) {
+		return editor->document()->findBlockByNumber(number).text();
+	};
+	const auto caret = [editor](int position) {
+		QTextCursor cursor(editor->document());
+		cursor.setPosition(position);
+		editor->setTextCursor(cursor);
+	};
+	const auto select = [editor](int from, int to) {
+		QTextCursor cursor(editor->document());
+		cursor.setPosition(from);
+		cursor.setPosition(to, QTextCursor::KeepAnchor);
+		editor->setTextCursor(cursor);
+	};
+	const auto key = [editor](Qt::Key which, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+		QTest::keyClick(editor, which, modifiers);
+	};
+	const auto type = [editor](const QString& text) {
+		QTest::keyClicks(editor, text);
+	};
+
+	// Code reads left to right in a right-to-left interface, the gutter at
+	// the text's left.
+	QWidget* gutter = nullptr;
+	for (QWidget* candidate : editor->findChildren<QWidget*>()) {
+		if (candidate->accessibleName() == QStringLiteral("Line numbers")) {
+			gutter = candidate;
+		}
+	}
+	check(editor->layoutDirection() == Qt::LeftToRight && bar->field()->layoutDirection() == Qt::LeftToRight && gutter
+			&& gutter->geometry().right() + 1 == editor->viewport()->geometry().left(),
+		"The code editor and its find field should stay left to right, gutter beside the text, in a right-to-left interface.");
+
+	// Shift+Enter starts a real line; a pasted line separator becomes one.
+	editor->setPlainText(QStringLiteral("one"));
+	caret(3);
+	key(Qt::Key_Return, Qt::ShiftModifier);
+	type(QStringLiteral("two"));
+	check(editor->blockCount() == 2 && line(1) == QStringLiteral("two") && !editor->document()->toRawText().contains(QChar::LineSeparator),
+		"Shift+Enter should start a new line, not type an invisible U+2028 line separator.");
+	editor->setPlainText(QString());
+	QApplication::clipboard()->setText(QStringLiteral("a b"));
+	editor->paste();
+	check(editor->blockCount() == 2 && line(0) == QStringLiteral("a") && line(1) == QStringLiteral("b"),
+		"A pasted U+2028 line separator should become a line break.");
+
+	// The indentation unit comes from the commonest step, not the first
+	// indented line; Tab types it and Backspace takes a unit of spaces away.
+	editor->setPlainText(QStringLiteral("x = f(a,\n       b);\nvoid g()\n{\n  a;\n  if (b) {\n    c;\n  }\n}\n"));
+	check(editor->indentUnit() == QStringLiteral("  "), "A continuation line should not decide the indentation unit; the commonest step should.");
+	editor->setPlainText(QStringLiteral("void f()\n{\n    a;\n\n}\n"));
+	check(editor->indentUnit() == QStringLiteral("    "), "A four-space file should indent by four spaces.");
+	caret(editor->document()->findBlockByNumber(3).position());
+	key(Qt::Key_Tab);
+	key(Qt::Key_Tab);
+	check(line(3) == QString(8, QLatin1Char(' ')), "Tab at the caret should insert the file's unit of four spaces, not a tab.");
+	key(Qt::Key_Backspace);
+	check(line(3) == QString(4, QLatin1Char(' ')), "Backspace in leading spaces should take away one unit.");
+	editor->setPlainText(QStringLiteral("a\n\tb\n"));
+	caret(1);
+	key(Qt::Key_Tab);
+	check(line(0) == QStringLiteral("a\t"), "Tab in a tab-indented file should type a tab.");
+
+	// Smart Home: the first non-blank character, then the line's start.
+	editor->setPlainText(QStringLiteral("    abc"));
+	caret(7);
+	key(Qt::Key_Home);
+	const int first = editor->textCursor().positionInBlock();
+	key(Qt::Key_Home);
+	const int start = editor->textCursor().positionInBlock();
+	key(Qt::Key_Home, Qt::ShiftModifier);
+	check(first == 4 && start == 0 && editor->textCursor().selectedText() == QStringLiteral("    "),
+		"Home should go to the first non-blank character, then the start of the line, and Shift+Home select the same way.");
+
+	// Brackets and quotes close themselves, step over and delete in pairs.
+	editor->setPlainText(QString());
+	type(QStringLiteral("f("));
+	check(editor->toPlainText() == QStringLiteral("f()") && editor->textCursor().position() == 2, "( should get its ) with the caret between.");
+	type(QStringLiteral("a)"));
+	check(editor->toPlainText() == QStringLiteral("f(a)") && editor->textCursor().position() == 4, "Typing ) over the one typed for you should step over it.");
+	type(QStringLiteral("["));
+	key(Qt::Key_Backspace);
+	check(editor->toPlainText() == QStringLiteral("f(a)"), "Backspace between an empty pair should delete both.");
+	editor->undo();
+	editor->undo();
+	editor->setPlainText(QStringLiteral("void f() "));
+	caret(9);
+	type(QStringLiteral("{"));
+	key(Qt::Key_Return);
+	check(line(0) == QStringLiteral("void f() {") && line(1) == QStringLiteral("\t") && line(2) == QStringLiteral("}")
+			&& editor->textCursor().blockNumber() == 1 && editor->textCursor().positionInBlock() == 1,
+		"Enter between { and } should open an indented line with the brace below it.");
+	editor->setPlainText(QStringLiteral("// "));
+	caret(3);
+	type(QStringLiteral("(\""));
+	check(editor->toPlainText() == QStringLiteral("// (\""), "Nothing should close itself inside a comment.");
+	editor->setPlainText(QString());
+	type(QStringLiteral("\"a\""));
+	check(editor->toPlainText() == QStringLiteral("\"a\"") && editor->textCursor().position() == 3, "A quote should close itself and step over its partner.");
+	editor->setPlainText(QStringLiteral("abc"));
+	select(0, 3);
+	type(QStringLiteral("("));
+	check(editor->toPlainText() == QStringLiteral("(abc)") && editor->textCursor().selectedText() == QStringLiteral("abc"),
+		"A bracket typed over a selection should go around it.");
+	editor->setAutoClosePairs(false);
+	editor->setPlainText(QString());
+	type(QStringLiteral("("));
+	check(editor->toPlainText() == QStringLiteral("("), "With auto-close off, ( should type alone.");
+	editor->setAutoClosePairs(true);
+	{
+		auto* quakeC = new StudioSyntaxHighlighter(editor->document());
+		quakeC->setLanguage(StudioLanguage::QuakeC);
+		editor->setPlainText(QStringLiteral("don"));
+		caret(3);
+		type(QStringLiteral("'"));
+		check(editor->toPlainText() == QStringLiteral("don'"), "An apostrophe after a word should type alone.");
+		// Comments over several lines and #if blocks fold, as braces do.
+		editor->setPlainText(QStringLiteral("/*QUAKED item_health (.3 .3 1)\nHealth box.\n*/\n#ifdef DEBUG\nfloat a;\nfloat b;\n#endif\nfloat c;\n"));
+		check(editor->foldAll() == 2 && editor->foldedLines() == QVector<int> {1, 4} && !editor->document()->findBlockByNumber(1).isVisible()
+				&& !editor->document()->findBlockByNumber(4).isVisible() && editor->document()->findBlockByNumber(7).isVisible(),
+			"A comment over three lines and an #ifdef ... #endif block should fold.");
+		editor->unfoldAll();
+		delete quakeC;
+	}
+
+	// Bracket matching passes over brackets in strings and comments.
+	editor->setPlainText(QStringLiteral("f(\"(\") x"));
+	caret(1);
+	check(editor->goToMatchingBracket() && editor->textCursor().position() == 5, "Go to Bracket should find the partner past a ( in a string.");
+	check(editor->goToMatchingBracket() && editor->textCursor().position() == 1, "Go to Bracket again should come back.");
+	caret(3);
+	settle();
+	check(editor->extraSelections().size() == 1, "A bracket inside a string should not be highlighted as a pair.");
+	check(editor->selectToMatchingBracket() && editor->textCursor().selectedText() == QStringLiteral("(\"(\")"),
+		"Select to Bracket should select the pair around the caret.");
+
+	// Several carets: a column over three lines takes each key at every caret
+	// as one undo step; Escape goes back to one caret.
+	editor->setPlainText(QStringLiteral("aaa\nbbb\nccc\nddd"));
+	caret(1);
+	check(editor->extendColumnSelection(1) && editor->extendColumnSelection(1) && editor->caretCount() == 3,
+		"Column Select Down should put a caret on each line it reaches.");
+	type(QStringLiteral("x"));
+	check(editor->toPlainText() == QStringLiteral("axaa\nbxbb\ncxcc\nddd") && editor->caretCount() == 3, "Typing should edit at every caret.");
+	key(Qt::Key_Backspace);
+	check(editor->toPlainText() == QStringLiteral("aaa\nbbb\nccc\nddd"), "Backspace should delete at every caret.");
+	editor->undo();
+	check(editor->toPlainText() == QStringLiteral("axaa\nbxbb\ncxcc\nddd"), "Each edit at several carets should undo in one step.");
+	editor->undo();
+	caret(0);
+	check(editor->addCaret(1) && editor->caretCount() == 2, "Add Caret Below should add a caret on the next line.");
+	key(Qt::Key_Escape);
+	check(editor->caretCount() == 1, "Escape should go back to one caret.");
+	editor->setPlainText(QStringLiteral("self.health = self.health - 1;\nother.health = 0;"));
+	caret(6);
+	check(editor->selectAllOccurrences() == 3, "Select All Occurrences should put a caret on each use of the word.");
+	type(QStringLiteral("hp"));
+	check(editor->toPlainText() == QStringLiteral("self.hp = self.hp - 1;\nother.hp = 0;"), "Typing over every occurrence should change them all.");
+	key(Qt::Key_Escape);
+	// Carets whose selections run into each other become one, so a key is
+	// typed once; Tab over selections indents their lines; an opener wraps.
+	editor->setPlainText(QStringLiteral("ab ab"));
+	caret(0);
+	check(editor->selectAllOccurrences() == 2, "Select All Occurrences should find both uses on one line.");
+	key(Qt::Key_End, Qt::ShiftModifier);
+	check(editor->caretCount() == 1, "Selections that overlap should merge into one caret.");
+	type(QStringLiteral("x"));
+	check(editor->toPlainText() == QStringLiteral("x"), "Typing over merged selections should type once.");
+	key(Qt::Key_Escape);
+	editor->setPlainText(QStringLiteral("a\nb\nc\nd"));
+	caret(0);
+	check(editor->addCaret(1) && editor->addCaret(1) && editor->caretCount() == 3, "Add Caret Below twice should give three carets.");
+	key(Qt::Key_End, Qt::ShiftModifier);
+	// Shift goes down on its own before Shift+End, as on a real keyboard.
+	check(editor->caretCount() == 3, "Shift+End should keep every caret, each selecting to its line's end.");
+	key(Qt::Key_Tab);
+	if (!editor->toPlainText().startsWith(editor->indentUnit() + QStringLiteral("a\n"))) {
+		std::cerr << "Tab at carets text: " << qPrintable(editor->toPlainText().replace(QLatin1Char('\n'), QLatin1Char('|')).replace(QLatin1Char('\t'), QStringLiteral("<tab>")))
+				  << " carets " << editor->caretCount() << "\n";
+	}
+	check(editor->toPlainText().startsWith(editor->indentUnit() + QStringLiteral("a\n") + editor->indentUnit() + QStringLiteral("b\n") + editor->indentUnit() + QStringLiteral("c\n")),
+		"Tab with a selection at each caret should indent each caret's line once.");
+	key(Qt::Key_Escape);
+	editor->setPlainText(QStringLiteral("hp hp"));
+	editor->setAutoClosePairs(true);
+	caret(0);
+	check(editor->selectAllOccurrences() == 2, "Select All Occurrences should find both words.");
+	type(QStringLiteral("("));
+	check(editor->toPlainText() == QStringLiteral("(hp) (hp)"), "An opening bracket typed at several selections should wrap each one.");
+	key(Qt::Key_Escape);
+	{
+		editor->setPlainText(QStringLiteral("one\ntwo\nthree"));
+		settle();
+		QTextCursor top(editor->document());
+		top.setPosition(1);
+		QTextCursor bottom(editor->document());
+		bottom.setPosition(editor->document()->findBlockByNumber(2).position() + 1);
+		const QPoint from = editor->cursorRect(top).center();
+		const QPoint to = editor->cursorRect(bottom).center();
+		QTest::mousePress(editor->viewport(), Qt::LeftButton, Qt::AltModifier, from);
+		QMouseEvent drag(QEvent::MouseMove, QPointF(to), QPointF(editor->viewport()->mapToGlobal(to)), Qt::NoButton, Qt::LeftButton, Qt::AltModifier);
+		QCoreApplication::sendEvent(editor->viewport(), &drag);
+		QTest::mouseRelease(editor->viewport(), Qt::LeftButton, Qt::AltModifier, to);
+		check(editor->caretCount() == 3, "Alt with a drag should make a column of carets across the lines.");
+		type(QStringLiteral("-"));
+		if (editor->toPlainText() != QStringLiteral("o-ne\nt-wo\nt-hree")) {
+			std::cerr << "Alt drag text: " << qPrintable(editor->toPlainText().replace(QLatin1Char('\n'), QLatin1Char('|'))) << "\n";
+		}
+		check(editor->toPlainText() == QStringLiteral("o-ne\nt-wo\nt-hree"), "A key typed after an Alt drag should go in at every caret.");
+		key(Qt::Key_Escape);
+	}
+
+	// Line and text commands, each one undo step.
+	const auto undoes = [editor](const QString& before) {
+		editor->undo();
+		return editor->toPlainText() == before;
+	};
+	editor->setPlainText(QStringLiteral("one\ntwo\nthree"));
+	caret(5);
+	check(editor->deleteLines() && editor->toPlainText() == QStringLiteral("one\nthree") && editor->textCursor().blockNumber() == 1
+			&& editor->textCursor().positionInBlock() == 1 && undoes(QStringLiteral("one\ntwo\nthree")),
+		"Delete Lines should remove the caret's line and keep its column on the next, in one undo step.");
+	caret(10);
+	check(editor->deleteLines() && editor->toPlainText() == QStringLiteral("one\ntwo"), "Delete Lines on the last line should remove it.");
+	editor->setPlainText(QStringLiteral("{\n\tx;\n}"));
+	caret(1);
+	check(editor->insertLine(1) && line(1) == QStringLiteral("\t") && editor->textCursor().blockNumber() == 1 && undoes(QStringLiteral("{\n\tx;\n}")),
+		"Insert Line Below after an opening brace should open an indented line.");
+	caret(4);
+	check(editor->insertLine(-1) && line(1) == QStringLiteral("\t") && line(2) == QStringLiteral("\tx;") && editor->textCursor().blockNumber() == 1,
+		"Insert Line Above should open a line above at the same indentation.");
+	editor->setPlainText(QStringLiteral("a\n    b\nc"));
+	caret(0);
+	check(editor->joinLines() && editor->toPlainText() == QStringLiteral("a b\nc") && undoes(QStringLiteral("a\n    b\nc")),
+		"Join Lines should put one space where the line break and indentation were.");
+	editor->setPlainText(QStringLiteral("b\nA\na\nc"));
+	select(0, 7);
+	check(editor->sortLines() && editor->toPlainText() == QStringLiteral("A\na\nb\nc") && undoes(QStringLiteral("b\nA\na\nc")),
+		"Sort Lines should sort ignoring case, then by case, in one undo step.");
+	caret(0);
+	check(!editor->sortLines(), "Sort Lines should need two or more lines.");
+	editor->setPlainText(QStringLiteral("self.health"));
+	caret(2);
+	check(editor->changeCase(true) && editor->toPlainText() == QStringLiteral("SELF.health") && editor->textCursor().selectedText() == QStringLiteral("SELF"),
+		"Upper Case with nothing selected should change the word at the caret.");
+	select(0, 11);
+	check(editor->changeCase(false) && editor->toPlainText() == QStringLiteral("self.health"), "Lower Case should change the selection.");
+	editor->setPlainText(QStringLiteral("a  \nb\t\nc"));
+	caret(0);
+	check(editor->trimTrailingWhitespace() == 2 && editor->toPlainText() == QStringLiteral("a\nb\nc") && undoes(QStringLiteral("a  \nb\t\nc")),
+		"Trim Trailing Whitespace should clean every line of the file in one undo step.");
+	editor->setPlainText(QStringLiteral("    x = 1;"));
+	caret(6);
+	check(editor->toggleBlockComment(QStringLiteral("/*"), QStringLiteral("*/")) && editor->toPlainText() == QStringLiteral("    /* x = 1; */"),
+		"Toggle Block Comment should wrap the line's text.");
+	check(editor->toggleBlockComment(QStringLiteral("/*"), QStringLiteral("*/")) && editor->toPlainText() == QStringLiteral("    x = 1;"),
+		"Toggle Block Comment again should take the comment away.");
+	editor->setPlainText(QStringLiteral("f(a, \"bc\")"));
+	caret(7);
+	QStringList steps;
+	for (int step = 0; step < 5 && editor->expandSelection(); ++step) {
+		steps << editor->textCursor().selectedText();
+	}
+	check(steps == QStringList {QStringLiteral("bc"), QStringLiteral("\"bc\""), QStringLiteral("a, \"bc\""), QStringLiteral("(a, \"bc\")"), QStringLiteral("f(a, \"bc\")")},
+		"Expand Selection should widen word, string, inside brackets, brackets, line.");
+	check(editor->shrinkSelection() && editor->textCursor().selectedText() == QStringLiteral("(a, \"bc\")"), "Shrink Selection should step back.");
+	editor->setReadOnly(true);
+	check(!editor->deleteLines() && !editor->joinLines() && !editor->sortLines() && editor->trimTrailingWhitespace() == 0
+			&& editor->toPlainText() == QStringLiteral("f(a, \"bc\")"),
+		"A read-only editor should refuse the line commands.");
+	editor->setReadOnly(false);
+
+	// Word wrap and whitespace marks; the marks follow a new document.
+	editor->setWordWrap(true);
+	check(editor->wordWrap() && editor->lineWrapMode() == QPlainTextEdit::WidgetWidth, "Word wrap should wrap at the view's edge.");
+	editor->setWordWrap(false);
+	editor->setShowWhitespace(true);
+	QTextDocument other;
+	other.setDocumentLayout(new QPlainTextDocumentLayout(&other));
+	editor->setDocument(&other);
+	check(other.defaultTextOption().flags().testFlag(QTextOption::ShowTabsAndSpaces), "Show Whitespace should follow the editor to another document.");
+	editor->setShowWhitespace(false);
+	check(!other.defaultTextOption().flags().testFlag(QTextOption::ShowTabsAndSpaces), "Show Whitespace off should take the marks away.");
+	editor->setDocument(own);
+
+	// A problem under the pointer says what it is, with no language server.
+	editor->setPlainText(QStringLiteral("seta r_mode 1"));
+	editor->problemAt = [](int offset) {
+		return offset >= 0 && offset < 4 ? QStringLiteral("Unknown command <seta>.") : QString();
+	};
+	settle();
+	QTextCursor word(editor->document());
+	word.setPosition(1);
+	const QPoint point = editor->cursorRect(word).center() + QPoint(2, 0);
+	QHelpEvent help(QEvent::ToolTip, point, editor->viewport()->mapToGlobal(point));
+	QCoreApplication::sendEvent(editor->viewport(), &help);
+	check(editor->hoverProblem() == QStringLiteral("Unknown command <seta>.") && QToolTip::text().contains(QStringLiteral("Unknown command &lt;seta&gt;.")),
+		"Hovering an underlined problem should show its message as the tooltip.");
+	QToolTip::hideText();
+	editor->problemAt = {};
+
+	// The find bar: whole word, regular expression with groups, in
+	// selection, shading, and a failed find that leaves the caret alone.
+	editor->setPlainText(QStringLiteral("seta r_mode \"-1\"\nseta com_hunkmegs \"128\"\nset sv_cheats 1\n"));
+	caret(0);
+	bar->activate();
+	bar->setOptions(CodeFindBar::WholeWord);
+	bar->field()->setText(QStringLiteral("set"));
+	bar->refreshCount();
+	check(bar->matchCount() == 1 && editor->textCursor().selectionStart() == editor->document()->findBlockByNumber(2).position(),
+		"Whole word should find set and pass over seta.");
+	settle();
+	check(editor->searchHighlights().size() == 1, "The match in view should be shaded.");
+	bar->setOptions(CodeFindBar::RegularExpression);
+	bar->field()->setText(QStringLiteral("seta (\\w+)"));
+	bar->replaceField()->setText(QStringLiteral("set \\1"));
+	check(bar->replaceAll() == 2 && line(0) == QStringLiteral("set r_mode \"-1\"") && line(1) == QStringLiteral("set com_hunkmegs \"128\""),
+		"A regular expression replacement should fill in its groups with \\1.");
+	editor->undo();
+	check(line(0).startsWith(QStringLiteral("seta r_mode")) && line(1).startsWith(QStringLiteral("seta com")), "Replace All should undo in one step.");
+	bar->replaceField()->setText(QStringLiteral("$1=$$"));
+	caret(0);
+	bar->findNext();
+	check(bar->replaceCurrent() && line(0) == QStringLiteral("r_mode=$ \"-1\""), "Replace should fill in $1 and keep $$ as a dollar sign.");
+	editor->undo();
+	bar->field()->setText(QStringLiteral("seta ("));
+	check(!bar->patternError().isEmpty() && bar->countText().contains(QStringLiteral("Invalid regular expression")) && !bar->findNext(),
+		"An expression that does not compile should say so and find nothing.");
+	bar->setOptions(0);
+	editor->setPlainText(QStringLiteral("a\na\na\na\n"));
+	select(2, 6);
+	bar->activate();
+	bar->field()->setText(QStringLiteral("a"));
+	bar->replaceField()->setText(QStringLiteral("b"));
+	check(bar->inSelection() && bar->replaceAll() == 2 && editor->toPlainText() == QStringLiteral("a\nb\nb\na\n"),
+		"Replace All in selection should leave the text outside the selection alone.");
+	// Once the selection searched in is gone, nothing is replaced: never the
+	// whole file behind a toggle that still reads In selection.
+	editor->setPlainText(QStringLiteral("a\na\n"));
+	bar->refreshCount();
+	check(bar->replaceAll() == 0 && editor->toPlainText() == QStringLiteral("a\na\n"),
+		"Replace All in selection should replace nothing once its selection is gone.");
+	bar->setInSelection(false);
+	QString many;
+	for (int index = 0; index < 400; ++index) {
+		many += QStringLiteral("seta cvar%1 \"%1\"\n").arg(index);
+	}
+	editor->setPlainText(many);
+	QTextCursor middle(editor->document()->findBlockByNumber(200));
+	middle.setPosition(middle.position() + 3);
+	editor->setTextCursor(middle);
+	editor->centerCursor();
+	settle();
+	const int position = editor->textCursor().position();
+	const int scroll = editor->verticalScrollBar()->value();
+	bar->field()->setFocus();
+	bar->field()->clear();
+	QTest::keyClicks(bar->field(), QStringLiteral("qqq"));
+	wait(200);
+	check(editor->textCursor().position() == position && !editor->textCursor().hasSelection() && editor->verticalScrollBar()->value() == scroll
+			&& bar->countText() == QStringLiteral("No matches"),
+		"A find with no match should leave the caret and the view where they were.");
+	// The count is one pass over the text, a moment after typing stops.
+	QString large;
+	for (int index = 0; index < 60000; ++index) {
+		large += QStringLiteral("seta cvar%1 1\n").arg(index);
+	}
+	editor->setPlainText(large);
+	bar->field()->setText(QStringLiteral("cvar5999"));
+	QElapsedTimer timer;
+	timer.start();
+	bar->refreshCount();
+	const qint64 counting = timer.elapsed();
+	check(bar->matchCount() == 11 && counting < 5000, "Counting matches in 60,000 lines should be one quick pass.");
+	bar->hide();
+	settle();
+	check(editor->searchHighlights().isEmpty(), "Closing the find bar should take the shading away.");
+	host.hide();
+	settle();
+}
+
+// The editing commands through their keys on the Code page, the toggles they
+// keep, and Find in Project starting from the name at the caret.
+void checkCodeEditCommands(ApplicationShell& shell)
+{
+	ensureActive(shell, "checkCodeEditCommands");
+	trigger(shell, "shell.mode.code");
+	auto* editor = dynamic_cast<StudioCodeEditor*>(child<QPlainTextEdit>(shell, "codeEditor"));
+	check(editor && !editor->isReadOnly(), "The script should be open for editing.");
+	if (!editor || editor->isReadOnly()) {
+		return;
+	}
+	const auto line = [editor](int number) {
+		return editor->document()->findBlockByNumber(number).text();
+	};
+	const QString original = editor->toPlainText();
+	const int lines = editor->blockCount();
+	editor->setFocus();
+	editor->setTextCursor(QTextCursor(editor->document()->findBlockByNumber(1)));
+	settle();
+	press(shell, Qt::Key_K, Qt::ControlModifier | Qt::ShiftModifier);
+	check(editor->blockCount() == lines - 1, "Ctrl+Shift+K should delete the caret's line.");
+	editor->undo();
+	editor->setTextCursor(QTextCursor(editor->document()->findBlockByNumber(1)));
+	press(shell, Qt::Key_Return, Qt::ControlModifier);
+	check(editor->blockCount() == lines + 1 && line(2).isEmpty() && editor->textCursor().blockNumber() == 2, "Ctrl+Enter should open a line below the caret's.");
+	editor->undo();
+	editor->setTextCursor(QTextCursor(editor->document()->findBlockByNumber(1)));
+	press(shell, Qt::Key_J, Qt::ControlModifier);
+	check(editor->blockCount() == lines - 1, "Ctrl+J should join the caret's line with the next.");
+	editor->undo();
+	check(editor->toPlainText() == original, "Each command should undo in one step.");
+	// Shift+Alt+A uses the file type's block comment, or says it has none.
+	press(shell, Qt::Key_A, Qt::ShiftModifier | Qt::AltModifier);
+	const bool commented = editor->toPlainText() != original;
+	check(commented ? line(1).contains(QStringLiteral("/*")) : shell.statusBar()->currentMessage().contains(QStringLiteral("no block comments")),
+		"Toggle Block Comment should use the file type's block comment, or say it has none.");
+	if (commented) {
+		editor->undo();
+	}
+	editor->setTextCursor(QTextCursor(editor->document()->findBlockByNumber(1)));
+	press(shell, Qt::Key_Right, Qt::ShiftModifier | Qt::AltModifier);
+	check(editor->textCursor().selectedText() == QStringLiteral("seta"), "Shift+Alt+Right should select the word at the caret.");
+	press(shell, Qt::Key_Left, Qt::ShiftModifier | Qt::AltModifier);
+	check(!editor->textCursor().hasSelection(), "Shift+Alt+Left should step the selection back.");
+
+	// A read-only copy refuses the edits and says why.
+	editor->setReadOnly(true);
+	press(shell, Qt::Key_K, Qt::ControlModifier | Qt::ShiftModifier);
+	check(editor->toPlainText() == original && shell.statusBar()->currentMessage().contains(QStringLiteral("read-only")),
+		"Delete Lines on a read-only copy should change nothing and say why.");
+	editor->setReadOnly(false);
+	editor->setFocus();
+	settle();
+
+	// The toggles are commands, checked as they are, and kept between sessions.
+	press(shell, Qt::Key_Z, Qt::AltModifier);
+	check(editor->wordWrap() && action(shell, "code.wordWrap")->isChecked() && StudioSettings().codeWordWrap(), "Alt+Z should turn word wrap on and keep it.");
+	press(shell, Qt::Key_Z, Qt::AltModifier);
+	check(!editor->wordWrap() && !StudioSettings().codeWordWrap(), "Alt+Z again should turn word wrap off.");
+	trigger(shell, "code.autoClosePairs");
+	check(!editor->autoClosePairs() && !StudioSettings().codeAutoClosePairs() && !action(shell, "code.autoClosePairs")->isChecked(),
+		"Auto-Close Brackets and Quotes should turn off and stay off.");
+	trigger(shell, "code.autoClosePairs");
+	check(editor->autoClosePairs() && StudioSettings().codeAutoClosePairs(), "Auto-close should turn on again.");
+
+	// Find options are kept; Ctrl+Enter in the find field does not reach the editor.
+	editor->setFocus();
+	press(shell, Qt::Key_F, Qt::ControlModifier);
+	auto* wholeWord = child<QToolButton>(shell, "codeFindWholeWord");
+	auto* findField = child<QLineEdit>(shell, "codeFindField");
+	if (wholeWord && findField) {
+		wholeWord->click();
+		check(StudioSettings().codeFindOptions() == CodeFindBar::WholeWord, "A find option should be kept in the settings.");
+		wholeWord->click();
+		check(StudioSettings().codeFindOptions() == 0, "Turning the option off should be kept too.");
+		findField->setFocus();
+		settle();
+		press(shell, Qt::Key_Return, Qt::ControlModifier);
+		check(editor->toPlainText() == original, "Ctrl+Enter in the find field should not open a line in the editor.");
+		press(shell, Qt::Key_Escape);
+	}
+
+	// Find in Project starts from the name at the caret.
+	QTextCursor name(editor->document()->findBlockByNumber(1));
+	name.setPosition(name.position() + 7);
+	editor->setTextCursor(name);
+	editor->setFocus();
+	settle();
+	// It needs a project; the check runs when one is open.
+	if (QAction* findInProject = action(shell, "code.findReplace"); findInProject && findInProject->isEnabled()) {
+		trigger(shell, "code.findReplace");
+		auto* projectFind = child<QLineEdit>(shell, "codeProjectFind");
+		check(projectFind && projectFind->text() == QStringLiteral("r_mode"), "Find in Project should start from the name at the caret.");
+	}
+	editor->document()->setModified(false);
 }
 
 // The Audio surface lists a resource WAD's Doom sounds, draws their waveform,
@@ -4851,6 +5429,13 @@ void checkAssistant(ApplicationShell& shell, const Fixtures& fixtures)
 		}
 	}
 	check(mapRow >= 0 && context->item(mapRow)->checkState() == Qt::Checked, "On the Levels page the map summary should be ticked to go.");
+	if (mapRow < 0 || context->item(mapRow)->checkState() != Qt::Checked) {
+		std::cerr << "  page " << currentPage(shell) << ", status: " << shell.statusBar()->currentMessage().toStdString() << "\n";
+		for (int row = 0; row < context->count(); ++row) {
+			std::cerr << "  context " << context->item(row)->data(Qt::UserRole).toString().toStdString() << " checked "
+					  << (context->item(row)->checkState() == Qt::Checked) << ": " << context->item(row)->text().toStdString() << "\n";
+		}
+	}
 	provider.answer(200, FakeAiProvider::openAiAnswer(QStringLiteral("Your map has **one brush**, `brush:0`.")));
 	ask(QStringLiteral("How many brushes are there?"));
 	check(waitFor([transcript]() { return transcript->toPlainText().contains(QStringLiteral("one brush")); }, 8000),
@@ -4984,6 +5569,31 @@ void checkAssistant(ApplicationShell& shell, const Fixtures& fixtures)
 		}
 		check(ticked == QStringList {QStringLiteral("code-selection")} && prompt->toPlainText().contains(QStringLiteral("this code")),
 			"Ask About This Code should tick the selection alone and propose the question.");
+		const auto contextTip = [context](const QString& id) {
+			for (int row = 0; row < context->count(); ++row) {
+				if (context->item(row)->data(Qt::UserRole).toString() == id) { return context->item(row)->toolTip(); }
+			}
+			return QString();
+		};
+		check(contextTip(QStringLiteral("code-selection")).contains(QStringLiteral("player.qc"))
+			&& contextTip(QStringLiteral("code-selection")).contains(QStringLiteral("1| // player movement")),
+			"The selection context should name the file and number its lines.");
+		// In a long file the file context is the code around the caret.
+		const QString longFile = QDir(QFileInfo(fixtures.quakeC).absolutePath()).filePath(QStringLiteral("assistant_long.qc"));
+		QByteArray longText;
+		for (int line = 1; line <= 1000; ++line) { longText += "// line " + QByteArray::number(line) + "\n"; }
+		writeFile(longFile, longText);
+		shell.openPathFromCommandLineAt(longFile, 900);
+		settle();
+		trigger(shell, "ai.askAboutCode");
+		check(contextTip(QStringLiteral("code-file")).contains(QStringLiteral("of 1001 around the caret, which is on line 900")),
+			"A long file's context should be the lines around the caret, with the caret's line named.");
+		if (auto* tabs = child<QTabBar>(shell, "codeTabs"); tabs && codeTabFor(tabs, longFile) >= 0) {
+			tabs->setCurrentIndex(codeTabFor(tabs, longFile));
+			trigger(shell, "code.closeFile");
+			settle();
+		}
+		QFile::remove(longFile);
 	}
 
 	// Settings' Test Connection asks for a one-word reply.
@@ -5683,15 +6293,11 @@ void checkRestoredDockWidths(const Fixtures& fixtures)
 		return;
 	}
 	const auto finishProjectScan = [](ApplicationShell& window) {
-		auto* rows = child<QListWidget>(window, "activityTasks");
-		check(waitFor([rows]() {
-			for (int row = 0; row < rows->count(); ++row) {
-				if (rows->item(row)->text().contains(QStringLiteral("Scan Project Files"))) {
-					return rows->item(row)->data(Qt::UserRole + 1) == QStringLiteral("completed");
-				}
-			}
-			return false;
-		}), "The project file scan should finish before measuring the panel.");
+		// The scan the studio starts by itself on opening a project is a quiet
+		// one (no Activity row), so this waits on the Files panel itself.
+		auto* panel = window.findChild<CodeFilesPanel*>(QStringLiteral("codeFilesPanel"));
+		check(panel && waitFor([panel]() { return panel->scansStarted() > 0 && !panel->busy(); }),
+			"The project file scan should finish before measuring the panel.");
 		settle();
 	};
 	for (const Qt::LayoutDirection direction : {Qt::LeftToRight, Qt::RightToLeft}) {
@@ -5898,9 +6504,10 @@ void checkCodeTabFixes(ApplicationShell& shell, const Fixtures& fixtures)
 
 // Files changed outside the studio (review fixes): a deleted file's tab keeps
 // the text as unsaved; after one change is declined and the file saved, the
-// next change outside is noticed; a read-only package copy stays read-only
-// when it reloads; and a map open in Levels and a code tab keeps its Levels
-// watch when the tab closes.
+// next change outside is noticed; a package copy still stages into the
+// package when it reloads; two unsaved tabs changed together are asked about
+// once, from the user's own tab; and a map open in Levels and a code tab
+// keeps its Levels watch when the tab closes.
 void checkExternalChanges(ApplicationShell& shell, const Fixtures& fixtures)
 {
 	ensureActive(shell, "checkExternalChanges");
@@ -5935,11 +6542,16 @@ void checkExternalChanges(ApplicationShell& shell, const Fixtures& fixtures)
 	settle();
 	editor->moveCursor(QTextCursor::End);
 	editor->insertPlainText(QStringLiteral("// typed\n"));
-	auto asked = std::make_shared<QString>();
-	answerNextQuestionNo(asked);
+	// The question is a notice: nothing waits on it, and Keep Mine keeps the
+	// editor's text.
+	auto* changeNotice = child<NoticeBar>(shell, "noticeBar");
+	const auto keepButton = [&shell]() { return child<QPushButton>(shell, "noticeKeepChangedCodeTabs"); };
 	writeFile(edited, QByteArrayLiteral("// changed outside\n"));
-	check(waitFor([asked]() { return !asked->isEmpty(); }), "A change outside to a tab with unsaved edits should ask first.");
+	check(waitFor([&]() { return changeNotice && !changeNotice->isHidden() && changeNotice->title() == QStringLiteral("edited.cfg changed on disk") && keepButton(); }),
+		"A change outside to a tab with unsaved edits should ask first, in a notice.");
+	if (QPushButton* keep = keepButton()) { keep->click(); }
 	settle();
+	check(changeNotice && changeNotice->isHidden() && editor->toPlainText().endsWith(QStringLiteral("// typed\n")), "Keep Mine should keep the editor's text.");
 	whenDialogShows([](QWidget* dialog) {
 		if (auto* overwrite = dialog->findChild<QPushButton*>(QStringLiteral("overwriteCodeFile"))) { overwrite->click(); }
 	});
@@ -5947,6 +6559,44 @@ void checkExternalChanges(ApplicationShell& shell, const Fixtures& fixtures)
 	writeFile(edited, QByteArrayLiteral("// changed again outside\n"));
 	check(waitFor([editor]() { return editor->toPlainText() == QStringLiteral("// changed again outside\n"); }),
 		"After a save, the next change outside should be noticed and reloaded.");
+
+	// Two tabs with unsaved edits changed outside together: one notice,
+	// leaving the user on their own tab; Keep Mine keeps both and is final.
+	{
+		const QString one = QDir(fixtures.project).filePath(QStringLiteral("together_one.cfg"));
+		const QString two = QDir(fixtures.project).filePath(QStringLiteral("together_two.cfg"));
+		writeFile(one, QByteArrayLiteral("// one\n"));
+		writeFile(two, QByteArrayLiteral("// two\n"));
+		for (const QString& path : {one, two}) {
+			shell.openPathFromCommandLine(path);
+			settle();
+			editor->moveCursor(QTextCursor::End);
+			editor->insertPlainText(QStringLiteral("// mine\n"));
+		}
+		shell.openPathFromCommandLine(edited);
+		settle();
+		const int own = tabs->currentIndex();
+		writeFile(one, QByteArrayLiteral("// one changed outside\n"));
+		writeFile(two, QByteArrayLiteral("// two changed outside\n"));
+		// One notice names both, however the two changes fall across polls.
+		check(waitFor([&]() { return changeNotice && !changeNotice->isHidden() && changeNotice->title().startsWith(QStringLiteral("2 open file")) && keepButton(); })
+				&& changeNotice->text().contains(QStringLiteral("together_one.cfg")) && changeNotice->text().contains(QStringLiteral("together_two.cfg"))
+				&& tabs->currentIndex() == own && !QApplication::activeModalWidget(),
+			"Two tabs with unsaved edits changed outside together should be asked about in one notice, leaving the user on their own tab.");
+		if (QPushButton* keep = keepButton()) { keep->click(); }
+		settle();
+		wait(2500);
+		bool kept = changeNotice && changeNotice->isHidden() && !QApplication::activeModalWidget();
+		for (const QString& path : {one, two}) {
+			const int tab = codeTabFor(tabs, path);
+			tabs->setCurrentIndex(tab);
+			settle();
+			kept = kept && tab >= 0 && editor->toPlainText().endsWith(QStringLiteral("// mine\n")) && editor->document()->isModified();
+			editor->document()->setModified(false);
+			trigger(shell, "code.closeFile");
+		}
+		check(kept, "Keep Mine should keep both tabs' edits and not ask about the same change again.");
+	}
 
 	// The package is still open from the drop check: open one of its text
 	// entries, which comes up as a read-only copy.
@@ -5961,11 +6611,11 @@ void checkExternalChanges(ApplicationShell& shell, const Fixtures& fixtures)
 		emit entries->itemActivated(entries->item(row));
 		settle();
 		const QString copy = QDir::fromNativeSeparators(tabs->tabToolTip(tabs->currentIndex()).section(QLatin1Char('\n'), 0, 0));
-		check(editor->isReadOnly() && QFileInfo::exists(copy), "A package entry should open as a read-only copy.");
+		check(!editor->isReadOnly() && QFileInfo::exists(copy), "A package entry should open as a copy whose Save stages it into the package.");
 		writeFile(copy, QByteArrayLiteral("// the copy changed\n"));
 		check(waitFor([editor]() { return editor->toPlainText() == QStringLiteral("// the copy changed\n"); }), "The copy should reload after a change outside.");
-		check(editor->isReadOnly() && tabs->tabToolTip(tabs->currentIndex()).contains(QStringLiteral("Read-only")),
-			"A reloaded package copy should stay read-only.");
+		check(!editor->isReadOnly() && tabs->tabToolTip(tabs->currentIndex()).contains(QStringLiteral("Save stages it into the package")),
+			"A reloaded package copy should still stage into the package.");
 	}
 
 	const QString sharedMap = QDir(fixtures.project).filePath(QStringLiteral("maps/shared.map"));
@@ -6399,7 +7049,7 @@ void checkPlaceHistory(ApplicationShell& shell, const Fixtures& fixtures)
 	trigger(shell, "shell.mode.code");
 	whenDialogShows([](QWidget* dialog) {
 		if (auto* input = qobject_cast<QInputDialog*>(dialog)) {
-			input->setIntValue(30);
+			input->setTextValue(QStringLiteral("30"));
 			input->accept();
 		} else {
 			static_cast<QDialog*>(dialog)->reject();
@@ -6428,7 +7078,7 @@ void checkPlaceHistory(ApplicationShell& shell, const Fixtures& fixtures)
 	trigger(shell, "shell.mode.code");
 	whenDialogShows([](QWidget* dialog) {
 		if (auto* input = qobject_cast<QInputDialog*>(dialog)) {
-			input->setIntValue(35);
+			input->setTextValue(QStringLiteral("35"));
 			input->accept();
 		} else {
 			static_cast<QDialog*>(dialog)->reject();
@@ -6874,6 +7524,307 @@ void checkLevelTextures(ApplicationShell& shell, const Fixtures& fixtures)
 	trigger(shell, "map.showAll");
 }
 
+// Code navigation: Recent > Code Files and definitions opened as text,
+// path:line from the command line, the Files tab's menu, asset paths in
+// scripts and shader stages, the maps that place a class, spawn functions in
+// the Levels inspector, and Preview in Materials.
+void checkCodeNavigation(ApplicationShell& shell, const Fixtures& fixtures)
+{
+	ensureActive(shell, "checkCodeNavigation");
+	shell.openPathFromCommandLine(fixtures.project);
+	settle();
+	openPackageFixture(shell, fixtures.package);
+	auto* editor = child<QPlainTextEdit>(shell, "codeEditor");
+	auto* tabs = child<QTabBar>(shell, "codeTabs");
+	auto* tree = child<QTreeWidget>(shell, "codeTree");
+	auto* panel = shell.findChild<CodeFilesPanel*>(QStringLiteral("codeFilesPanel"));
+	QLineEdit* definitionPath = nullptr;
+	for (QLineEdit* field : shell.findChildren<QLineEdit*>()) {
+		if (field->accessibleName() == QStringLiteral("Entity definition path")) { definitionPath = field; }
+	}
+	if (!editor || !tabs || !tree || !panel || !definitionPath) {
+		check(false, "The Code page and the Levels definition field should exist.");
+		return;
+	}
+	auto* notice = shell.findChild<NoticeBar*>();
+	if (notice && notice->isVisible()) { notice->dismiss(); }
+	const QString fixtureRoot = QFileInfo(fixtures.project).absolutePath();
+	const QString navSounds = QDir(fixtures.project).filePath(QStringLiteral("progs/nav_sounds.qc"));
+	const QString navSpawn = QDir(fixtures.project).filePath(QStringLiteral("progs/nav_spawn.qc"));
+	const QString navMap = QDir(fixtures.project).filePath(QStringLiteral("maps/nav_uses.map"));
+	const QString navTarget = QDir(fixtures.project).filePath(QStringLiteral("scripts/nav_target.qc"));
+	const QString otherDefinitions = QDir(fixtureRoot).filePath(QStringLiteral("defs/nav_other.def"));
+	const QString entityLump = QDir(fixtureRoot).filePath(QStringLiteral("maps/nav_lump.ent"));
+	writeFile(navSounds, QByteArrayLiteral("void() nav_sounds = {\n\tprecache_sound (\"ambience/hum.wav\");\n\tprecache_sound (\"nav/missing.wav\");\n};\n"));
+	writeFile(navSpawn, QByteArrayLiteral("// spawn functions\nvoid() info_player_start =\n{\n\tself.frame = 0;\n};\n"));
+	writeFile(navMap, QByteArrayLiteral("{\n\"classname\" \"worldspawn\"\n}\n{\n\"classname\" \"info_player_start\"\n\"origin\" \"0 0 0\"\n}\n"));
+	writeFile(navTarget, QByteArrayLiteral("// target\nvoid() nav_target = {};\n"));
+	QFile defs(fixtures.definitions);
+	writeFile(otherDefinitions, defs.open(QIODevice::ReadOnly) ? defs.readAll() : QByteArray());
+	writeFile(entityLump, QByteArrayLiteral("{\n\"classname\" \"worldspawn\"\n}\n"));
+
+	// Definitions opened while Levels has its own set open as text; the set
+	// changes only when the notice is answered, and a map's lump never does.
+	definitionPath->setText(fixtures.definitions);
+	trigger(shell, "shell.mode.levels");
+	shell.openPathFromCommandLine(otherDefinitions);
+	settle();
+	check(currentPage(shell) == Code && codeTabFor(tabs, otherDefinitions) == tabs->currentIndex() && definitionPath->text() == fixtures.definitions,
+		"Opening other definitions should show their text and keep the Levels definition path.");
+	auto* use = notice ? notice->findChild<QPushButton*>(QStringLiteral("noticeUseEntityDefinitions")) : nullptr;
+	check(notice && notice->isVisible() && use, "A notice should offer the opened definitions to Levels.");
+	if (use) {
+		use->click();
+		settle();
+		// Another notice (a recovery offer) may take the bar once this one goes.
+		check(definitionPath->text() == QFileInfo(otherDefinitions).absoluteFilePath() && (!notice->isVisible() || !notice->title().contains(QStringLiteral("nav_other.def"))),
+			"Use as Entity Definitions should switch Levels to the file.");
+		if (definitionPath->text() != QFileInfo(otherDefinitions).absoluteFilePath()) {
+			std::cerr << "  definition path is " << definitionPath->text().toStdString() << "\n";
+		}
+	}
+	definitionPath->setText(fixtures.definitions);
+	trigger(shell, "shell.mode.levels");
+	shell.openPathFromCommandLine(entityLump);
+	settle();
+	check(currentPage(shell) == Code && codeTabFor(tabs, entityLump) == tabs->currentIndex() && definitionPath->text() == fixtures.definitions
+		&& !(notice && notice->isVisible() && notice->title().contains(QStringLiteral("nav_lump.ent"))) && QFileInfo::exists(entityLump),
+		"A map's .ent lump should open as text and never as entity definitions.");
+
+	// On the Code page a shader script stays in the editor, and Recent > Code
+	// Files reopens it there from any page.
+	shell.openPathFromCommandLine(fixtures.shader);
+	settle();
+	check(currentPage(shell) == Code && codeTabFor(tabs, fixtures.shader) == tabs->currentIndex(), "A shader opened on the Code page should open as text.");
+	trigger(shell, "shell.mode.levels");
+	if (auto* recent = shell.findChild<QMenu*>(QStringLiteral("menu-recent"))) {
+		Q_EMIT recent->aboutToShow();
+		QAction* shaderEntry = nullptr;
+		for (QAction* entry : recent->actions()) {
+			if (entry->text() == QStringLiteral("test.shader")) { shaderEntry = entry; }
+		}
+		check(shaderEntry != nullptr, "Recent > Code Files should list the shader edited in Code.");
+		if (shaderEntry) {
+			shaderEntry->trigger();
+			settle();
+			check(currentPage(shell) == Code && codeTabFor(tabs, fixtures.shader) == tabs->currentIndex(), "Recent > Code Files should reopen the shader in Code.");
+		}
+		// Definitions edited in Code reopen there too, and Levels keeps its own.
+		trigger(shell, "shell.mode.levels");
+		Q_EMIT recent->aboutToShow();
+		QAction* definitionEntry = nullptr;
+		for (QAction* entry : recent->actions()) {
+			if (entry->text() == QStringLiteral("nav_other.def")) { definitionEntry = entry; }
+		}
+		check(definitionEntry != nullptr, "Recent > Code Files should list definitions edited in Code.");
+		if (definitionEntry) {
+			definitionEntry->trigger();
+			settle();
+			check(currentPage(shell) == Code && codeTabFor(tabs, otherDefinitions) == tabs->currentIndex() && definitionPath->text() == fixtures.definitions,
+				"Recent > Code Files should reopen definitions in Code and leave the Levels definition path alone.");
+		}
+	}
+
+	// --open path:line opens Code at the line and column.
+	shell.openPathFromCommandLineAt(navSpawn, 4, 3);
+	settle();
+	check(currentPage(shell) == Code && codeTabFor(tabs, navSpawn) == tabs->currentIndex() && editor->textCursor().blockNumber() == 3
+		&& editor->textCursor().positionInBlock() == 2, "--open file:line:column should open Code at that place.");
+
+	// F12 inside a sound path opens it on its page from the open package; a
+	// path nothing provides says so.
+	shell.openPathFromCommandLineAt(navSounds, 2, 20);
+	settle();
+	editor->setFocus();
+	press(shell, Qt::Key_F12);
+	auto* sounds = child<QListWidget>(shell, "audioEntries");
+	check(currentPage(shell) == Audio && currentPath(sounds) == QStringLiteral("sound/ambience/hum.wav"),
+		"F12 on a precache_sound path should show the sound on the Audio page.");
+	shell.openPathFromCommandLineAt(navSounds, 3, 20);
+	settle();
+	editor->setFocus();
+	press(shell, Qt::Key_F12);
+	check(currentPage(shell) == Code && shell.statusBar()->currentMessage().contains(QStringLiteral("nav/missing.wav")),
+		"F12 on a sound nothing provides should say it was not found.");
+	shell.openPathFromCommandLineAt(fixtures.shader, 5, 10);
+	settle();
+	editor->setFocus();
+	press(shell, Qt::Key_F12);
+	auto* textures = child<QListWidget>(shell, "textureEntries");
+	check(currentPage(shell) == Textures && currentPath(textures) == QStringLiteral("textures/base/brick_wall.tga"),
+		"F12 on a shader stage's image should show it on the Textures page.");
+
+	// Preview in Materials selects the material holding the caret.
+	shell.openPathFromCommandLineAt(fixtures.shader, 11, 3);
+	settle();
+	trigger(shell, "code.previewMaterial");
+	auto* workbench = shell.findChild<MaterialWorkbench*>();
+	check(currentPage(shell) == Shaders && workbench && waitFor([workbench]() { return workbench->currentMaterial() == QStringLiteral("textures/test/missing"); }),
+		"Preview in Materials should select the shader at the caret on the Materials page.");
+
+	// The maps that place a class, under Search Results.
+	shell.openPathFromCommandLineAt(navSpawn, 2, 10);
+	settle();
+	trigger(shell, "code.findMapsUsingClass");
+	auto* results = child<QListWidget>(shell, "codeSearchResults");
+	check(results && waitFor([results]() {
+		for (int row = 0; row < results->count(); ++row) {
+			if (results->item(row)->text().startsWith(QStringLiteral("maps/nav_uses.map:5:"))) { return true; }
+		}
+		return false;
+	}), "Find Maps Using Class should list the project map placing the class.");
+
+	// The Levels inspector names the class's spawn function and opens it.
+	openMapFixture(shell, fixtures.map);
+	auto* objects = child<LevelObjectList>(shell, "levelMapObjects");
+	auto* inspector = child<QTreeWidget>(shell, "entityInspector");
+	QTreeWidgetItem* spawnRow = nullptr;
+	if (objects && inspector) {
+		for (int row = 0; row < objects->model()->rowCount(); ++row) {
+			if (objectIndex(objects, row).data(Qt::UserRole).toString() == QStringLiteral("entity:1")) { setObjectCurrentRow(objects, row); }
+		}
+		// The open spawn script is read as it is; before the project's code
+		// has been read the row offers to read it, and then names the function.
+		bool askedToRead = false;
+		waitFor([&]() {
+			spawnRow = nullptr;
+			for (QTreeWidgetItemIterator it(inspector); *it; ++it) {
+				if ((*it)->text(0) != QStringLiteral("Spawn function")) { continue; }
+				if (!(*it)->data(0, Qt::UserRole + 5).toString().isEmpty()) { spawnRow = *it; }
+				else if (!askedToRead && (*it)->data(0, Qt::UserRole + 11).toBool()) {
+					askedToRead = true;
+					Q_EMIT inspector->itemDoubleClicked(*it, 1);
+					return false;
+				}
+			}
+			return spawnRow != nullptr;
+		}, 15000);
+	}
+	check(spawnRow != nullptr, "The inspector should name the project's spawn function for the class.");
+	if (spawnRow) {
+		Q_EMIT inspector->itemDoubleClicked(spawnRow, 1);
+		settle();
+		check(currentPage(shell) == Code && codeTabFor(tabs, navSpawn) == tabs->currentIndex() && editor->textCursor().blockNumber() == 1,
+			"Opening the spawn function should show it in Code at its line.");
+	}
+
+	// The Files tab's menu: entries, Copy Relative Path, Rename (open tabs
+	// follow), New File Here, and Delete asking first.
+	trigger(shell, "shell.mode.code");
+	if (QToolButton* refreshTree = shell.findChild<QToolButton*>(QStringLiteral("codeFilesRefresh"))) { refreshTree->click(); }
+	check(waitFor([panel]() { return !panel->busy(); }), "The Files tab should finish its rescan.");
+	const auto rowFor = [tree](const QString& path) -> QTreeWidgetItem* {
+		for (QTreeWidgetItemIterator it(tree); *it; ++it) {
+			if (QDir::cleanPath((*it)->data(0, Qt::UserRole).toString()).compare(QDir::cleanPath(path), Qt::CaseInsensitive) == 0) { return *it; }
+		}
+		return nullptr;
+	};
+	const auto openMenuOn = [tree](QTreeWidgetItem* row) {
+		for (QTreeWidgetItem* parent = row->parent(); parent; parent = parent->parent()) { parent->setExpanded(true); }
+		tree->scrollToItem(row);
+		settle();
+		const QPoint at = tree->visualItemRect(row).center();
+		QContextMenuEvent event(QContextMenuEvent::Mouse, at, tree->viewport()->mapToGlobal(at));
+		QCoreApplication::sendEvent(tree->viewport(), &event);
+		settle();
+	};
+	shell.openPathFromCommandLineAt(navTarget, 1);
+	settle();
+	trigger(shell, "code.revealInFiles");
+	settle();
+	QTreeWidgetItem* targetRow = rowFor(navTarget);
+	check(targetRow != nullptr && tree->currentItem() == targetRow && tree->isVisible() && tree->hasFocus(),
+		"Reveal in Files should show the Files tab with the open file's row selected.");
+	if (targetRow) {
+		QStringList names;
+		whenMenuShows([&names](QMenu* menu) {
+			for (QAction* entry : menuActions(menu)) { names << entry->objectName(); }
+			QAction* copy = nullptr;
+			for (QAction* entry : menuActions(menu)) {
+				if (entry->objectName() == QStringLiteral("codeFilesCopyRelativePath")) { copy = entry; }
+			}
+			if (copy) { chooseMenuAction(menu, copy); } else { menu->close(); }
+		});
+		openMenuOn(targetRow);
+		for (const char* name : {"codeFilesOpen", "codeFilesOpenText", "codeFilesNewFile", "codeFilesNewFolder", "codeFilesRename", "codeFilesDelete",
+				 "codeFilesFindInFolder", "codeFilesReveal", "codeFilesCopyPath", "codeFilesCopyRelativePath"}) {
+			check(names.contains(QString::fromLatin1(name)), "The Files menu should offer each file action.");
+		}
+		check(QGuiApplication::clipboard()->text() == QStringLiteral("scripts/nav_target.qc"), "Copy Relative Path should copy the path below the project.");
+	}
+	const QString renamed = QDir(fixtures.project).filePath(QStringLiteral("scripts/nav_renamed.qc"));
+	if ((targetRow = rowFor(navTarget))) {
+		whenMenuShows([](QMenu* menu) {
+			for (QAction* entry : menuActions(menu)) {
+				if (entry->objectName() == QStringLiteral("codeFilesRename")) { chooseMenuAction(menu, entry); return; }
+			}
+			menu->close();
+		});
+		whenDialogShows([](QWidget* dialog) {
+			if (auto* input = qobject_cast<QInputDialog*>(dialog)) {
+				input->setTextValue(QStringLiteral("nav_renamed.qc"));
+				input->accept();
+			} else if (auto* other = qobject_cast<QDialog*>(dialog)) {
+				other->reject();
+			}
+		});
+		openMenuOn(targetRow);
+		check(QFileInfo::exists(renamed) && !QFileInfo::exists(navTarget) && codeTabFor(tabs, renamed) >= 0 && codeTabFor(tabs, navTarget) < 0
+			&& rowFor(renamed) != nullptr, "Rename should rename the file, and its open tab and row should follow.");
+	}
+	const QString created = QDir(fixtures.project).filePath(QStringLiteral("scripts/nav_created.qc"));
+	if (QTreeWidgetItem* renamedRow = rowFor(renamed)) {
+		whenMenuShows([](QMenu* menu) {
+			for (QAction* entry : menuActions(menu)) {
+				if (entry->objectName() == QStringLiteral("codeFilesNewFile")) { chooseMenuAction(menu, entry); return; }
+			}
+			menu->close();
+		});
+		whenDialogShows([](QWidget* dialog) {
+			if (auto* input = qobject_cast<QInputDialog*>(dialog)) {
+				input->setTextValue(QStringLiteral("nav_created.qc"));
+				input->accept();
+			} else if (auto* other = qobject_cast<QDialog*>(dialog)) {
+				other->reject();
+			}
+		});
+		openMenuOn(renamedRow);
+		check(QFileInfo::exists(created) && codeTabFor(tabs, created) == tabs->currentIndex() && !editor->isReadOnly() && rowFor(created) != nullptr,
+			"New File Here should create the file beside the row, list it and open it.");
+	}
+	if (QTreeWidgetItem* createdRow = rowFor(created)) {
+		whenMenuShows([](QMenu* menu) {
+			for (QAction* entry : menuActions(menu)) {
+				if (entry->objectName() == QStringLiteral("codeFilesDelete")) { chooseMenuAction(menu, entry); return; }
+			}
+			menu->close();
+		});
+		bool asked = false;
+		whenNamedDialogShows(QStringLiteral("codeFilesTrashQuestion"), [&asked](QWidget* dialog) {
+			asked = true;
+			static_cast<QDialog*>(dialog)->reject();
+		});
+		openMenuOn(createdRow);
+		check(asked && QFileInfo::exists(created), "Delete should ask first, and Cancel should keep the file.");
+	}
+
+	// Tidy up for the checks that follow.
+	trigger(shell, "shell.mode.code");
+	for (const QString& path : {navSounds, navSpawn, navMap, renamed, created, otherDefinitions, entityLump}) {
+		if (const int index = codeTabFor(tabs, path); index >= 0) {
+			tabs->setCurrentIndex(index);
+			settle();
+			trigger(shell, "code.closeFile");
+			settle();
+		}
+		QFile::remove(path);
+	}
+	definitionPath->setText(fixtures.definitions);
+	trigger(shell, "shell.mode.code");
+	if (QToolButton* refreshTree = shell.findChild<QToolButton*>(QStringLiteral("codeFilesRefresh"))) { refreshTree->click(); }
+	waitFor([panel]() { return !panel->busy(); });
+}
+
 // F12 opens where the name at the caret is defined, in another project
 // file; Alt+Left comes back to where the caret was; Ctrl+click does as F12.
 void checkGoToDefinition(ApplicationShell& shell, const Fixtures& fixtures)
@@ -6901,6 +7852,11 @@ void checkGoToDefinition(ApplicationShell& shell, const Fixtures& fixtures)
 	press(shell, Qt::Key_F12);
 	check(tabs->currentIndex() == codeTabFor(tabs, defs) && editor->textCursor().blockNumber() == 1,
 		"F12 on a name should open the file that defines it, at the definition.");
+	if (tabs->currentIndex() != codeTabFor(tabs, defs)) {
+		auto* indexStatus = child<QLabel>(shell, "codeIndexStatus");
+		std::cerr << "  status: " << shell.statusBar()->currentMessage().toStdString() << "\n  index: "
+				  << (indexStatus ? indexStatus->text().toStdString() : std::string()) << "\n  page " << currentPage(shell) << ", tab " << tabs->tabText(tabs->currentIndex()).toStdString() << "\n";
+	}
 	press(shell, Qt::Key_Left, Qt::AltModifier);
 	check(tabs->currentIndex() == codeTabFor(tabs, uses) && editor->textCursor().blockNumber() == 2,
 		"Alt+Left should come back to where the caret was.");
@@ -7406,6 +8362,17 @@ void checkStickyHeaders(ApplicationShell& shell, const Fixtures& fixtures)
 		"Sticky Headers off should unpin them.");
 	trigger(shell, "code.stickyHeaders");
 	check(editor->stickyHeaderLines() == QVector<int> {1, 23} && action(shell, "code.stickyHeaders")->isChecked(), "Sticky Headers on should pin them again.");
+	// With word wrap on, each pinned line keeps one row of the strip.
+	if (trigger(shell, "code.wordWrap")) {
+		editor->verticalScrollBar()->setValue(39);
+		settle();
+		check(editor->wordWrap() && !editor->stickyHeaderLines().isEmpty()
+				&& strip->height() == static_cast<int>(editor->stickyHeaderLines().size()) * editor->fontMetrics().lineSpacing() + 1,
+			"With word wrap on, the strip should keep one row per pinned line.");
+		trigger(shell, "code.wordWrap");
+		editor->verticalScrollBar()->setValue(39);
+		settle();
+	}
 	// Coming back to a tab keeps its view. Its caret, left above the view,
 	// is not under the strip and is not brought out.
 	editor->setTextCursor(QTextCursor(editor->document()->findBlockByNumber(0)));
@@ -7672,6 +8639,7 @@ void checkNextProblem(ApplicationShell& shell, const Fixtures& fixtures)
 	check(caretLine() == 2 && shell.statusBar()->currentMessage().startsWith(QStringLiteral("Problem 1 of 2: line 2:"))
 			&& diagnostics->currentItem() && diagnostics->currentItem()->data(Qt::UserRole).toInt() == 2,
 		"F8 should go to the first problem after the caret, say which it is, and select its row.");
+	check(editor->textCursor().positionInBlock() == 18, "F8 should put the caret where the problem starts: the string's opening quote.");
 	press(shell, Qt::Key_F8);
 	check(caretLine() == 6, "F8 again should step through the problems in order.");
 	press(shell, Qt::Key_F8);
@@ -7680,6 +8648,60 @@ void checkNextProblem(ApplicationShell& shell, const Fixtures& fixtures)
 	check(caretLine() == 6 && shell.statusBar()->currentMessage().startsWith(QStringLiteral("Problem 2 of 2")), "Shift+F8 on the first problem should wrap to the last.");
 	press(shell, Qt::Key_F8, Qt::ShiftModifier);
 	check(caretLine() == 2, "Shift+F8 should step back.");
+	// An underlined problem says what it is under the pointer, with no
+	// language server: the editor asks the shell for the marks it made.
+	if (auto* studioEditor = dynamic_cast<StudioCodeEditor*>(editor)) {
+		QTextCursor inString(editor->document()->findBlockByNumber(1));
+		inString.movePosition(QTextCursor::NextCharacter, QTextCursor::MoveAnchor, 20);
+		const QPoint point = editor->cursorRect(inString).center() + QPoint(2, 0);
+		QHelpEvent help(QEvent::ToolTip, point, editor->viewport()->mapToGlobal(point));
+		QCoreApplication::sendEvent(editor->viewport(), &help);
+		check(studioEditor->hoverProblem().contains(QStringLiteral("unterminated quoted string")) && QToolTip::text().contains(QStringLiteral("unterminated quoted string")),
+			"Hovering an underlined problem should say what it is without a language server.");
+		QToolTip::hideText();
+	}
+	// A pause after an edit that changes nothing keeps the row the user is on.
+	diagnostics->setCurrentRow(1);
+	check(diagnostics->currentItem() && diagnostics->currentItem()->data(Qt::UserRole).toInt() == 6, "The second row should be the second problem.");
+	QTextCursor noOp(editor->document()->findBlockByNumber(6));
+	noOp.movePosition(QTextCursor::EndOfBlock);
+	noOp.insertText(QStringLiteral(" "));
+	noOp.deletePreviousChar();
+	QTest::qWait(700);
+	check(diagnostics->currentItem() && diagnostics->currentItem()->data(Qt::UserRole).toInt() == 6,
+		"Problems should keep the selected problem when the list is read again.");
+	// Project: the problems of files that are not open, from the index, with
+	// this file's checks first; one opens at its line on Enter.
+	const QString other = QDir(fixtures.project).filePath(QStringLiteral("progs/problem_other.qc"));
+	writeFile(other, QByteArrayLiteral("void() other = {\n\tbprint(\"}\");\n"));
+	auto* projectScope = child<QToolButton>(shell, "codeProblemsProjectScope");
+	auto* fileScope = child<QToolButton>(shell, "codeProblemsFileScope");
+	auto* tabs = child<QTabBar>(shell, "codeTabs");
+	check(projectScope && fileScope && tabs, "Problems should offer This File and Project scopes.");
+	if (projectScope && fileScope && tabs) {
+		projectScope->click();
+		QListWidgetItem* otherRow = nullptr;
+		check(waitFor([&]() {
+			otherRow = nullptr;
+			for (int row = 0; row < diagnostics->count() && !otherRow; ++row) {
+				if (diagnostics->item(row)->text().contains(QStringLiteral("problem_other.qc"))) { otherRow = diagnostics->item(row); }
+			}
+			return otherRow != nullptr;
+		}), "The Project scope should list a problem in a file that is not open.");
+		check(count && count->text() == QStringLiteral("2 problem(s)"), "The readout should still count the open file's problems.");
+		if (otherRow) {
+			check(otherRow->data(Qt::UserRole).toInt() == 1, "A brace in a string should not hide the block that is never closed.");
+			emit diagnostics->itemActivated(otherRow);
+			settle();
+			check(tabs->currentIndex() == codeTabFor(tabs, other) && editor->textCursor().blockNumber() == 0,
+				"Activating a project problem should open its file at the line.");
+		}
+		fileScope->click();
+		settle();
+		bool listsOther = false;
+		for (int row = 0; row < diagnostics->count(); ++row) { listsOther |= diagnostics->item(row)->text().contains(QStringLiteral("problem_other.qc")); }
+		check(!listsOther, "This File should list only the open file's problems.");
+	}
 	// A file without problems says so.
 	const QString clean = QDir(fixtures.project).filePath(QStringLiteral("progs/problem_free.qc"));
 	writeFile(clean, QByteArrayLiteral("void() fine = {\n};\n"));
@@ -7690,12 +8712,13 @@ void checkNextProblem(ApplicationShell& shell, const Fixtures& fixtures)
 	check(shell.statusBar()->currentMessage() == QStringLiteral("No problems in this file."), "F8 in a file without problems should say so.");
 	check(count && count->isHidden(), "A file without problems should show no count.");
 	// A problem typed in joins the list a moment after typing stops. The line
-	// added after the block holds two: an unterminated string and a closing
-	// brace with nothing open.
+	// added after the block holds two: a closing brace with nothing open and
+	// an unterminated string. (A brace inside the string would be part of the
+	// string, and not counted.)
 	QTextCursor typing(editor->document()->findBlockByNumber(1));
 	typing.movePosition(QTextCursor::EndOfBlock);
 	editor->setTextCursor(typing);
-	editor->insertPlainText(QStringLiteral("\n\tself.message = \"open; }"));
+	editor->insertPlainText(QStringLiteral("\n\t} self.message = \"open;"));
 	QTest::qWait(700);
 	editor->setTextCursor(QTextCursor(editor->document()->findBlockByNumber(0)));
 	settle();
@@ -7733,6 +8756,7 @@ void checkNextProblem(ApplicationShell& shell, const Fixtures& fixtures)
 	check(shell.statusBar()->currentMessage() == QStringLiteral("No problems in this file."), "F8 in a file too large to check should find no problems.");
 	closeAllCodeTabs(shell);
 	QFile::remove(large);
+	QFile::remove(other);
 }
 
 // The Shaders filter reads property terms as a query over each shader,
@@ -8312,6 +9336,20 @@ int runStandInCompiler(int argc, char** argv)
 	return writeFile(map.absoluteDir().filePath(map.completeBaseName() + QStringLiteral(".bsp")), header) ? 0 : 1;
 }
 
+// Stands in for FTEQCC when the build check points the studio at this program
+// and runs it in a folder holding progs.src: an error in FTEQCC's
+// "file:line: error:" form, a warning with its id in the MSVC-style
+// "file(line,column) : warning F307:" form, then FTEQCC's fatal banner
+// (engine/qclib/qcc_pr_lex.c and qcc_cmdlib.c), and a failed exit.
+int runStandInQuakeC()
+{
+	std::cout << "Source file: progs.src\n";
+	std::cout << "player.qc:3: error: Unknown value \"frame\".\n";
+	std::cout << "player.qc(7,2) : warning F307: type mismatch for =\n";
+	std::cout << "\n************ ERROR ************\ncompilation errors\n" << std::flush;
+	return 1;
+}
+
 // Activity rows reporting a file changed outside the studio, counted so a
 // check can tell whether a step added one.
 int outsideChangeRows(ApplicationShell& shell)
@@ -8696,6 +9734,106 @@ void checkBuildLoop(ApplicationShell& shell, const Fixtures& fixtures)
 		"F4 on a focused combo box should open its list rather than show a build problem.");
 	pipeline->hidePopup();
 	settle();
+
+	// Code > Build: the QuakeC progs.src above the open file is compiled in the
+	// background with this program standing in for FTEQCC, the Code page stays
+	// shown, and F4 lands on the compiler's lines and columns in Code.
+	ensureActive(shell, "checkBuildLoop: Code Build");
+	const QString progsSource = QDir(QFileInfo(fixtures.quakeC).absolutePath()).filePath(QStringLiteral("progs.src"));
+	writeFile(progsSource, QByteArrayLiteral("../qcprogs.dat\nplayer.qc\n"));
+	sections->setCurrentIndex(1);
+	settle();
+	QTreeWidgetItem* fteqcc = findTreeItem(tools, Qt::UserRole, QStringLiteral("fteqcc"));
+	check(fteqcc != nullptr, "The tool list should include FTEQCC, which SlopStudio does not bundle.");
+	if (!fteqcc) {
+		return;
+	}
+	tools->setCurrentItem(fteqcc);
+	settle();
+	whenDialogShows([standIn](QWidget* dialog) {
+		if (auto* files = qobject_cast<QFileDialog*>(dialog)) {
+			files->selectFile(standIn);
+			static_cast<QDialog*>(files)->accept();
+		} else if (auto* other = qobject_cast<QDialog*>(dialog)) {
+			other->reject();
+		}
+	});
+	locate->click();
+	settle();
+	sections->setCurrentIndex(0);
+	settle();
+	qputenv("SLOPSTUDIO_STANDIN_QCC", "1");
+	shell.openPathFromCommandLine(fixtures.quakeC);
+	settle();
+	auto* codeBuild = child<QToolButton>(shell, "codeBuild");
+	auto* codeEditor = child<QPlainTextEdit>(shell, "codeEditor");
+	check(currentPage(shell) == Code && codeBuild && !codeBuild->accessibleName().isEmpty() && codeEditor,
+		"The Code page should offer a named Build button with the QuakeC file open.");
+	const auto qccRows = [problems]() {
+		int rows = 0;
+		for (int row = 0; row < problems->count(); ++row) {
+			rows += problems->item(row)->data(Qt::UserRole + 4).toString() == QStringLiteral("qcc") ? 1 : 0;
+		}
+		return rows;
+	};
+	if (codeBuild && codeEditor) {
+		codeBuild->click();
+		QElapsedTimer qccClock;
+		qccClock.start();
+		while (qccClock.elapsed() < 30000 && (qccRows() == 0 || !run->isEnabled())) {
+			wait(50);
+		}
+		check(currentPage(shell) == Code, "Code > Build should leave the Code page shown.");
+		check(pipeline->currentData().toString() == QStringLiteral("quakec-progs") && sameFile(input->text(), progsSource),
+			"Code > Build should build the progs.src above the open file with the QuakeC pipeline.");
+		check(qccRows() == 3, "The Problems list should hold the stand-in FTEQCC's error, warning and fatal banner.");
+		const int errorRow = rowWithData(problems, Qt::UserRole + 3, 3);
+		check(errorRow == 0 && problems->item(0)->text().startsWith(QStringLiteral("Unknown value \"frame\".")),
+			"A QuakeC problem should be listed without the file and level the compiler printed first.");
+		problems->setCurrentRow(-1);
+		press(shell, Qt::Key_F4);
+		check(currentPage(shell) == Code && codeEditor->textCursor().blockNumber() == 2,
+			"F4 after Code > Build should open the first problem's line in Code.");
+		press(shell, Qt::Key_F4);
+		check(currentPage(shell) == Code && codeEditor->textCursor().blockNumber() == 6 && codeEditor->textCursor().positionInBlock() == 1
+				&& problems->item(1)->text().startsWith(QStringLiteral("type mismatch for = (F307)")),
+			"F4 should open the next problem at its line and column, its warning id kept after the message.");
+	}
+
+	// Run Profile on its own is the latest build result too: with another
+	// pipeline chosen, Problems lists the profile run's findings, and the run
+	// takes the Build page's input and names it.
+	pipeline->setCurrentIndex(pipeline->findData(QStringLiteral("quake-bsp-only")));
+	settle();
+	check(qccRows() == 0, "A pipeline other than the one built should not show that build's problems.");
+	auto* profiles = child<QListWidget>(shell, "compilerPipeline");
+	const int qccProfile = profiles ? rowWithData(profiles, Qt::UserRole, QStringLiteral("quakec-fteqcc")) : -1;
+	check(qccProfile >= 0 && profiles->item(qccProfile)->toolTip().contains(QStringLiteral("progs.src")),
+		"The FTEQCC profile's row should name the input Run Profile would use.");
+	if (qccProfile >= 0) {
+		profiles->setCurrentRow(qccProfile);
+		trigger(shell, "compiler.run");
+		QElapsedTimer profileClock;
+		profileClock.start();
+		while (profileClock.elapsed() < 30000 && qccRows() == 0) {
+			wait(50);
+		}
+		check(qccRows() == 3, "A single Run Profile should list its problems as the latest build result.");
+		bool named = false;
+		if (auto* activity = child<QListWidget>(shell, "activityTasks")) {
+			for (int row = 0; row < activity->count(); ++row) {
+				named = named || activity->item(row)->text().contains(QStringLiteral("FTEQCC progs on progs.src"));
+			}
+		}
+		check(named, "The Run Profile task should name the input it took.");
+		trigger(shell, "shell.mode.code");
+		problems->setCurrentRow(-1);
+		press(shell, Qt::Key_F4);
+		check(currentPage(shell) == Code && codeEditor && codeEditor->textCursor().blockNumber() == 2,
+			"F4 after Run Profile should step through that run's problems.");
+	}
+	qunsetenv("SLOPSTUDIO_STANDIN_QCC");
+	QFile::remove(progsSource);
 }
 
 } // namespace
@@ -9235,7 +10373,11 @@ int main(int argc, char** argv)
 {
 	// The build check runs this program as a stand-in compiler (given the map
 	// to compile) and as a stand-in game (given a map to load); a normal test
-	// run is given neither.
+	// run is given neither. As FTEQCC it is given nothing: it runs in the
+	// folder of the progs.src it compiles, while the check marks the run.
+	if (qEnvironmentVariableIsSet("SLOPSTUDIO_STANDIN_QCC") && QFileInfo::exists(QStringLiteral("progs.src"))) {
+		return runStandInQuakeC();
+	}
 	for (int index = 1; index < argc; ++index) {
 		const QByteArray argument(argv[index]);
 		if (argument.endsWith(".map")) {
@@ -9359,6 +10501,8 @@ int main(int argc, char** argv)
 	RUN_CHECK(checkWadMaps, shell, fixtures);
 	RUN_CHECK(checkQuickOpen, shell, fixtures);
 	RUN_CHECK(checkCodeLineEditing, shell);
+	RUN_CHECK(checkCodeTypingAids);
+	RUN_CHECK(checkCodeEditCommands, shell);
 	RUN_CHECK(checkCodeTabs, shell, fixtures);
 	RUN_CHECK(checkGoToSymbol, shell, fixtures);
 	RUN_CHECK(checkAudioBrowser, shell, fixtures);
@@ -9389,6 +10533,7 @@ int main(int argc, char** argv)
 	RUN_CHECK(checkExternalChanges, shell, fixtures);
 	RUN_CHECK(checkCodeZoom, shell, fixtures);
 	RUN_CHECK(checkGoToDefinition, shell, fixtures);
+	RUN_CHECK(checkCodeNavigation, shell, fixtures);
 	RUN_CHECK(checkCodeFolding, shell, fixtures);
 	RUN_CHECK(checkCodeBreadcrumb, shell, fixtures);
 	RUN_CHECK(checkNextProblem, shell, fixtures);

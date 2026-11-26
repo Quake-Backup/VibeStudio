@@ -1,6 +1,7 @@
 #include "core/compiler_profiles.h"
 #include "core/legacy_names.h"
 
+#include "core/code_files.h"
 #include "core/compiler_known_issues.h"
 #include "core/quake_map_preflight.h"
 
@@ -11,7 +12,10 @@
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QRegularExpression>
 #include <QSaveFile>
+#include <QSet>
+#include <QStringDecoder>
 #include <QUuid>
 
 namespace slopstudio {
@@ -116,6 +120,47 @@ QVector<CompilerArgumentPreset> slopmap3Presets()
 		argumentPreset(QStringLiteral("fs-game"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Set mod"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Selects the mod directory used for shaders and assets."), {QStringLiteral("-fs_game")}, true, QCoreApplication::translate("SlopStudioCompilerProfiles", "mod name")),
 		argumentPreset(QStringLiteral("threads"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Thread count"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Limits the number of worker threads."), {QStringLiteral("-threads")}, true, QCoreApplication::translate("SlopStudioCompilerProfiles", "count")),
 		argumentPreset(QStringLiteral("verbose"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Verbose output"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Prints verbose progress output."), {QStringLiteral("-v")}),
+	};
+}
+
+// QuakeC switches. FTEQCC's are its -help text and argument parser (engine/qclib/qccmain.c:
+// -O0 to -O3, -D<MACRO>=<VALUE>, -Wall); GMQCC takes the same -O levels, -D and -Wall.
+QVector<CompilerArgumentPreset> quakecPresets()
+{
+	CompilerArgumentPreset define = argumentPreset(QStringLiteral("define"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Define macro"),
+		QCoreApplication::translate("SlopStudioCompilerProfiles", "Defines a preprocessor macro for the compile, as NAME or NAME=VALUE."), {QStringLiteral("-D")}, true,
+		QCoreApplication::translate("SlopStudioCompilerProfiles", "NAME or NAME=VALUE"));
+	define.valueJoined = true;
+	return {
+		argumentPreset(QStringLiteral("o0"), QCoreApplication::translate("SlopStudioCompilerProfiles", "No optimisation"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Compiles without optimisations, the clearest code to debug."), {QStringLiteral("-O0")}),
+		argumentPreset(QStringLiteral("o1"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Optimise for size"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Applies the safe optimisations that make the progs smaller."), {QStringLiteral("-O1")}),
+		argumentPreset(QStringLiteral("o2"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Optimise more"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Optimises further; some behaviours may change."), {QStringLiteral("-O2")}),
+		argumentPreset(QStringLiteral("o3"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Optimise lots"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Adds experimental optimisations that may not suit every engine."), {QStringLiteral("-O3")}),
+		argumentPreset(QStringLiteral("wall"), QCoreApplication::translate("SlopStudioCompilerProfiles", "All warnings"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Reports every warning the compiler knows."), {QStringLiteral("-Wall")}),
+		define,
+	};
+}
+
+bool sameFileName(const QString& left, const QString& right)
+{
+#if defined(Q_OS_WIN)
+	return left.compare(right, Qt::CaseInsensitive) == 0;
+#else
+	return left == right;
+#endif
+}
+
+// dmap's switches, read from id Software's DOOM-3 GPL source,
+// neo/tools/compilers/dmap/dmap.cpp (Dmap, the option loop before the map
+// name) at a9c49da5, GPL-3.0-or-later; behaviour only, nothing copied.
+QVector<CompilerArgumentPreset> idTech4DmapPresets()
+{
+	return {
+		argumentPreset(QStringLiteral("noaas"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Skip AAS"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Leaves out the monster and bot navigation files (.aas) for a faster compile."), {QStringLiteral("-noAAS")}),
+		argumentPreset(QStringLiteral("nocm"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Skip collision model"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Leaves out the collision model (.cm); the game builds one when it loads the map."), {QStringLiteral("-noCM")}),
+		argumentPreset(QStringLiteral("nocurves"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Skip patches"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Leaves patch meshes out of the compile."), {QStringLiteral("-noCurves")}),
+		argumentPreset(QStringLiteral("lightcarve"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Carve by lights"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Splits surfaces by light volumes, as id's release builds did."), {QStringLiteral("-lightCarve")}),
+		argumentPreset(QStringLiteral("verbose"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Verbose output"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Prints dmap's verbose progress output."), {QStringLiteral("-v")}),
 	};
 }
 
@@ -397,6 +442,42 @@ QVector<CompilerDiagnostic> diagnosticsFromJson(const QJsonValue& value)
 CompilerTaskLogEntry taskLogEntry(const QString& level, const QString& message)
 {
 	return {QDateTime::currentDateTimeUtc(), level, message};
+}
+
+QJsonObject gameStagingJson(const CompilerGameStaging& staging)
+{
+	QJsonArray inputs;
+	for (const CompilerFileCopy& copy : staging.inputs) {
+		inputs.append(QJsonObject {{QStringLiteral("source"), copy.sourcePath}, {QStringLiteral("destination"), copy.destinationPath}});
+	}
+	return {
+		{QStringLiteral("rootPath"), staging.rootPath},
+		{QStringLiteral("gameDirectory"), staging.gameDirectory},
+		{QStringLiteral("inputs"), inputs},
+		{QStringLiteral("outputDirectory"), staging.outputDirectory},
+		{QStringLiteral("outputPrefix"), staging.outputPrefix},
+		{QStringLiteral("collectDirectory"), staging.collectDirectory},
+		{QStringLiteral("requiredOutputName"), staging.requiredOutputName},
+		{QStringLiteral("consoleLogPath"), staging.consoleLogPath},
+	};
+}
+
+CompilerGameStaging gameStagingFromJson(const QJsonValue& value)
+{
+	const QJsonObject object = value.toObject();
+	CompilerGameStaging staging;
+	staging.rootPath = object.value(QStringLiteral("rootPath")).toString();
+	staging.gameDirectory = object.value(QStringLiteral("gameDirectory")).toString();
+	for (const QJsonValue& item : object.value(QStringLiteral("inputs")).toArray()) {
+		const QJsonObject copy = item.toObject();
+		staging.inputs.push_back({copy.value(QStringLiteral("source")).toString(), copy.value(QStringLiteral("destination")).toString()});
+	}
+	staging.outputDirectory = object.value(QStringLiteral("outputDirectory")).toString();
+	staging.outputPrefix = object.value(QStringLiteral("outputPrefix")).toString();
+	staging.collectDirectory = object.value(QStringLiteral("collectDirectory")).toString();
+	staging.requiredOutputName = object.value(QStringLiteral("requiredOutputName")).toString();
+	staging.consoleLogPath = object.value(QStringLiteral("consoleLogPath")).toString();
+	return staging;
 }
 
 QJsonObject taskLogEntryJson(const CompilerTaskLogEntry& entry)
@@ -747,6 +828,86 @@ QVector<CompilerProfileDescriptor> compilerProfileDescriptors()
 		profiles.push_back(pk3);
 	}
 
+	{
+		// QuakeC game code. A QuakeC compiler run with no arguments compiles the progs.src in its
+		// working folder, and writes the progs file that progs.src names first; FTEQCC also takes
+		// "-srcfile <file>" for another source and "-o <file>" for another output
+		// (FTEQCC's engine/qclib/qccmain.c, QCC_PR_CommandLinePrecompilerOptions and QCC_main).
+		// GMQCC reads progs.src the same way and takes -o; whether it names another source is not
+		// confirmed, so it compiles progs.src only. FrikQCC's switches are not confirmed either.
+		CompilerProfileDescriptor fteqcc = compilerProfile(
+			QStringLiteral("quakec-fteqcc"),
+			QStringLiteral("fteqcc"),
+			QCoreApplication::translate("SlopStudioCompilerProfiles", "FTEQCC progs"),
+			QStringLiteral("idTech2"),
+			QStringLiteral("qcc"),
+			QCoreApplication::translate("SlopStudioCompilerProfiles", "QuakeC progs.src"),
+			{QStringLiteral("src")},
+			QStringLiteral("dat"),
+			QCoreApplication::translate("SlopStudioCompilerProfiles", "Compiles QuakeC game code, a progs.src and the .qc files it lists, into the progs file it names with FTEQCC."),
+			{},
+			true);
+		fteqcc.inputArgumentStyle = CompilerInputArgumentStyle::WorkingDirectoryOnly;
+		fteqcc.inputArgumentFlag = QStringLiteral("-srcfile");
+		fteqcc.defaultInputFileName = QStringLiteral("progs.src");
+		fteqcc.outputArgumentStyle = CompilerOutputArgumentStyle::Flag;
+		fteqcc.outputArgumentFlag = QStringLiteral("-o");
+		fteqcc.defaultOutputMode = CompilerDefaultOutputMode::DeclaredBySource;
+		fteqcc.argumentPresets = quakecPresets();
+		profiles.push_back(fteqcc);
+
+		CompilerProfileDescriptor gmqcc = fteqcc;
+		gmqcc.id = QStringLiteral("quakec-gmqcc");
+		gmqcc.toolId = QStringLiteral("gmqcc");
+		gmqcc.displayName = QCoreApplication::translate("SlopStudioCompilerProfiles", "GMQCC progs");
+		gmqcc.description = QCoreApplication::translate("SlopStudioCompilerProfiles", "Compiles QuakeC game code from the progs.src in its folder into the progs file it names with GMQCC.");
+		gmqcc.inputArgumentFlag.clear();
+		profiles.push_back(gmqcc);
+
+		CompilerProfileDescriptor frikqcc = gmqcc;
+		frikqcc.id = QStringLiteral("quakec-frikqcc");
+		frikqcc.toolId = QStringLiteral("frikqcc");
+		frikqcc.displayName = QCoreApplication::translate("SlopStudioCompilerProfiles", "FrikQCC progs");
+		frikqcc.description = QCoreApplication::translate("SlopStudioCompilerProfiles", "Compiles QuakeC game code from the progs.src in its folder into the progs file it names with FrikQCC.");
+		frikqcc.outputArgumentStyle = CompilerOutputArgumentStyle::None;
+		frikqcc.outputArgumentFlag.clear();
+		frikqcc.argumentPresets.clear();
+		profiles.push_back(frikqcc);
+	}
+
+	{
+		// dmap is a console command of the Doom 3 engine, not a separate tool:
+		// "dmap [options] mapfile" loads maps/<mapfile>.map through the game's
+		// file system and writes <map>.proc, then the collision model <map>.cm
+		// and the AAS navigation files <map>.aas* beside it in the game folder,
+		// or <map>.lin when the map leaks (DOOM-3 neo/tools/compilers/dmap/
+		// dmap.cpp Dmap, output.cpp WriteOutputFile, leakfile.cpp LeakFile,
+		// neo/cm/CollisionModel_files.cpp; a9c49da5, GPL-3.0-or-later, read for
+		// behaviour). So the program is the game, told on its command line where
+		// its files are, to run dmap on the staged map and to quit.
+		CompilerProfileDescriptor dmap = compilerProfile(
+			QStringLiteral("idtech4-dmap"),
+			QStringLiteral("idtech4-game"),
+			QCoreApplication::translate("SlopStudioCompilerProfiles", "idTech4 dmap (game executable)"),
+			QStringLiteral("idTech4"),
+			QStringLiteral("dmap"),
+			QCoreApplication::translate("SlopStudioCompilerProfiles", "idTech4 .map source"),
+			{QStringLiteral("map")},
+			QStringLiteral("proc"),
+			QCoreApplication::translate("SlopStudioCompilerProfiles", "Compiles a Doom 3, Quake 4, Prey or The Dark Mod map with the selected installation's own game executable, which must include the dmap command (Doom 3, dhewm3, RBDOOM-3-BFG, Quake 4, Prey and The Dark Mod do; the original Doom 3 BFG Edition does not). The game opens its window while it compiles and closes when dmap is done. Writes the .proc, the .cm collision model and the .aas navigation files beside the map."),
+			{},
+			true);
+		dmap.programSource = CompilerProgramSource::GameInstallation;
+		dmap.inputArgumentStyle = CompilerInputArgumentStyle::GameRelativePath;
+		dmap.leadingStageArgument = QStringLiteral("+dmap");
+		dmap.trailingArguments = {QStringLiteral("+quit")};
+		dmap.defaultOutputMode = CompilerDefaultOutputMode::DerivedFromInput;
+		dmap.relatedOutputExtensions = {QStringLiteral("cm"), QStringLiteral("lin")};
+		dmap.stagedCompanionInputExtensions = {QStringLiteral("script")};
+		dmap.argumentPresets = idTech4DmapPresets();
+		profiles.push_back(dmap);
+	}
+
 	for (CompilerProfileDescriptor& descriptor : profiles) {
 		descriptor.outputPathArgumentSupported = descriptor.outputArgumentStyle != CompilerOutputArgumentStyle::None;
 	}
@@ -799,6 +960,139 @@ bool compilerProfileForId(const QString& id, CompilerProfileDescriptor* out)
 	return false;
 }
 
+bool compilerProfileRunsGame(const QString& profileId)
+{
+	CompilerProfileDescriptor profile;
+	return compilerProfileForId(profileId, &profile) && profile.programSource == CompilerProgramSource::GameInstallation;
+}
+
+QString idTech4DmapStagingRoot(const QString& inputPath)
+{
+	if (inputPath.trimmed().isEmpty()) {
+		return {};
+	}
+	return QDir::cleanPath(QDir(QFileInfo(inputPath).absolutePath()).filePath(QStringLiteral(".slopstudio/dmap")));
+}
+
+namespace {
+
+bool sameCleanPath(const QString& left, const QString& right)
+{
+	if (left.isEmpty() || right.isEmpty()) {
+		return false;
+	}
+#if defined(Q_OS_WIN)
+	return QDir::cleanPath(left).compare(QDir::cleanPath(right), Qt::CaseInsensitive) == 0;
+#else
+	return QDir::cleanPath(left) == QDir::cleanPath(right);
+#endif
+}
+
+// The game's command line, the map staging and the outputs of a profile whose
+// program is the game itself (idTech4 dmap). Doom 3-engine games read +set on
+// their command line before the file system starts (idCommonLocal::
+// StartupVariable) and run the other + commands once started (DOOM-3
+// neo/framework/Common.cpp, a9c49da5, GPL-3.0-or-later, read for behaviour).
+// fs_savepath and fs_devpath both point at the staging root, because dmap
+// writes the .proc through the save path and the collision and AAS files
+// through the dev path (idFileSystemLocal::OpenFileWrite's base path
+// argument), and both are on the search path the map is read from. The
+// game's configuration and console log land there too, so the user's own
+// configuration and the installation are left alone.
+void planGameInstallationCommand(const CompilerCommandRequest& request, CompilerCommandPlan* plan, QStringList* setupArguments)
+{
+	const GameInstallationProfile& installation = request.gameInstallation;
+	if (installation.rootPath.trimmed().isEmpty()) {
+		plan->errors << QCoreApplication::translate("SlopStudioCompilerProfiles", "Choose a Doom 3, Quake 4, Prey or The Dark Mod installation: dmap runs inside the game.");
+		return;
+	}
+	if (installation.engineFamily != GameEngineFamily::IdTech4 && installation.engineFamily != GameEngineFamily::Unknown) {
+		plan->errors << QCoreApplication::translate("SlopStudioCompilerProfiles", "The installation %1 is %2; dmap needs an idTech4 installation.")
+			.arg(installation.displayName, gameEngineFamilyDisplayName(installation.engineFamily));
+		return;
+	}
+	const QString root = QDir::cleanPath(QFileInfo(installation.rootPath).absoluteFilePath());
+	if (!QFileInfo(root).isDir()) {
+		plan->errors << QCoreApplication::translate("SlopStudioCompilerProfiles", "The installation folder does not exist: %1").arg(QDir::toNativeSeparators(root));
+		return;
+	}
+	// The game the user chose, not another one found on PATH in its place.
+	const QString executable = normalizedInstallationPath(installation.executablePath, installation.rootPath);
+	if (!executable.isEmpty() && !QFileInfo(executable).isFile()) {
+		plan->errors << QCoreApplication::translate("SlopStudioCompilerProfiles", "The installation's game executable does not exist: %1").arg(QDir::toNativeSeparators(executable));
+		return;
+	}
+	if (executable.isEmpty() && plan->executableAvailable) {
+		plan->warnings << QCoreApplication::translate("SlopStudioCompilerProfiles", "The installation names no game executable, so dmap runs %1. Set the installation's executable to choose the game.").arg(QDir::toNativeSeparators(plan->program));
+	}
+
+	QString baseDirectory = defaultGameDirectory(installation);
+	if (baseDirectory.isEmpty()) {
+		baseDirectory = QStringLiteral("base");
+	}
+	const QString mod = request.gameModDirectory.trimmed();
+	const QString gameDirectory = mod.isEmpty() ? baseDirectory : mod;
+	static const QRegularExpression folderName(QStringLiteral("^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$"));
+	if (!folderName.match(gameDirectory).hasMatch() || gameDirectory.contains(QStringLiteral(".."))) {
+		plan->errors << QCoreApplication::translate("SlopStudioCompilerProfiles", "The game folder must be a single folder name: %1").arg(gameDirectory);
+		return;
+	}
+
+	const QFileInfo input(plan->inputPath);
+	// The game's console splits commands at spaces, so a map name with one
+	// would reach dmap as two words.
+	static const QRegularExpression mapFileName(QStringLiteral("^[A-Za-z0-9_][A-Za-z0-9_.-]*\\.map$"), QRegularExpression::CaseInsensitiveOption);
+	if (plan->inputPath.isEmpty()) {
+		return;
+	}
+	if (!mapFileName.match(input.fileName()).hasMatch()) {
+		plan->errors << QCoreApplication::translate("SlopStudioCompilerProfiles", "dmap needs a .map file whose name has only letters, digits, dots, hyphens and underscores: %1").arg(input.fileName());
+		return;
+	}
+
+	CompilerGameStaging& staging = plan->gameStaging;
+	staging.rootPath = request.gameStagingRootPath.trimmed().isEmpty()
+		? idTech4DmapStagingRoot(plan->inputPath)
+		: QDir::cleanPath(QFileInfo(request.gameStagingRootPath).absoluteFilePath());
+	staging.gameDirectory = gameDirectory;
+	staging.outputDirectory = QDir::cleanPath(QDir(staging.rootPath).filePath(gameDirectory + QStringLiteral("/maps")));
+	staging.outputPrefix = input.completeBaseName() + QLatin1Char('.');
+	staging.requiredOutputName = input.completeBaseName() + QStringLiteral(".proc");
+	staging.consoleLogPath = QDir::cleanPath(QDir(staging.rootPath).filePath(gameDirectory + QStringLiteral("/qconsole.log")));
+	const QString stagedMap = QDir(staging.outputDirectory).filePath(input.fileName());
+	if (!sameCleanPath(stagedMap, plan->inputPath)) {
+		// The map is copied in, and what dmap writes is copied back beside it.
+		staging.inputs.push_back({plan->inputPath, stagedMap});
+		for (const QString& extension : plan->profile.stagedCompanionInputExtensions) {
+			const QString companion = siblingPath(plan->inputPath, extension);
+			if (QFileInfo(companion).isFile()) {
+				staging.inputs.push_back({companion, QDir(staging.outputDirectory).filePath(QFileInfo(companion).fileName())});
+			}
+		}
+		staging.collectDirectory = QDir::cleanPath(input.absolutePath());
+	}
+
+	*setupArguments = {
+		QStringLiteral("+set"), QStringLiteral("fs_basepath"), QDir::toNativeSeparators(root),
+		QStringLiteral("+set"), QStringLiteral("fs_savepath"), QDir::toNativeSeparators(staging.rootPath),
+		QStringLiteral("+set"), QStringLiteral("fs_devpath"), QDir::toNativeSeparators(staging.rootPath),
+	};
+	if (!mod.isEmpty()) {
+		*setupArguments << QStringLiteral("+set") << QStringLiteral("fs_game") << mod;
+	}
+	// A window rather than the whole screen, and the console log flushed line
+	// by line into the staging folder, where the run reads it.
+	*setupArguments << QStringLiteral("+set") << QStringLiteral("r_fullscreen") << QStringLiteral("0")
+		<< QStringLiteral("+set") << QStringLiteral("logFile") << QStringLiteral("2");
+
+	plan->knownIssueNotes << QCoreApplication::translate("SlopStudioCompilerProfiles", "dmap runs inside the game: its window opens while the map compiles and closes when dmap is done. The executable must include the dmap command; the original Doom 3 BFG Edition's does not.");
+	if (!staging.collectDirectory.isEmpty()) {
+		plan->knownIssueNotes << QCoreApplication::translate("SlopStudioCompilerProfiles", "The map is staged in %1 for the game to read, and what dmap writes is copied back beside the map.").arg(QDir::toNativeSeparators(staging.outputDirectory));
+	}
+}
+
+} // namespace
+
 CompilerCommandPlan buildCompilerCommandPlan(const CompilerCommandRequest& request)
 {
 	CompilerCommandPlan plan;
@@ -818,6 +1112,11 @@ CompilerCommandPlan buildCompilerCommandPlan(const CompilerCommandRequest& reque
 	registryOptions.extraSearchPaths = request.extraSearchPaths;
 	registryOptions.executableOverrides = request.executableOverrides;
 	registryOptions.probeVersions = false;
+	const bool runsGame = plan.profile.programSource == CompilerProgramSource::GameInstallation;
+	if (runsGame && !request.gameInstallation.executablePath.trimmed().isEmpty()) {
+		// The installation's executable comes first: it is the game the user chose.
+		registryOptions.executableOverrides.prepend({plan.profile.toolId, normalizedInstallationPath(request.gameInstallation.executablePath, request.gameInstallation.rootPath)});
+	}
 	const CompilerRegistrySummary registry = discoverCompilerTools(registryOptions);
 	if (const CompilerToolDiscovery* tool = findTool(registry, plan.profile.toolId)) {
 		plan.tool = *tool;
@@ -835,6 +1134,7 @@ CompilerCommandPlan buildCompilerCommandPlan(const CompilerCommandRequest& reque
 		plan.program = plan.profile.toolId;
 	}
 
+	const bool workingDirectoryOnly = plan.profile.inputArgumentStyle == CompilerInputArgumentStyle::WorkingDirectoryOnly;
 	plan.inputPath = absoluteCleanPath(request.inputPath);
 	if (plan.inputPath.isEmpty()) {
 		if (plan.profile.inputRequired) {
@@ -846,11 +1146,36 @@ CompilerCommandPlan buildCompilerCommandPlan(const CompilerCommandRequest& reque
 			plan.errors << QCoreApplication::translate("SlopStudioCompilerProfiles", "Input file does not exist.");
 		}
 		if (!extensionMatches(plan.inputPath, plan.profile.inputExtensions)) {
-			plan.warnings << QCoreApplication::translate("SlopStudioCompilerProfiles", "Input extension does not match the profile's expected file type.");
+			// A compiler that reads its whole source from a list file would read a map or a .qc as
+			// that list, so for it a wrong file is an error rather than a warning.
+			if (workingDirectoryOnly) {
+				plan.errors << QCoreApplication::translate("SlopStudioCompilerProfiles", "This compiler reads a %1 file, and %2 is not one.")
+					.arg(plan.profile.inputDescription, inputInfo.fileName());
+			} else {
+				plan.warnings << QCoreApplication::translate("SlopStudioCompilerProfiles", "Input extension does not match the profile's expected file type.");
+			}
 		}
 	}
 
 	plan.workingDirectory = request.workingDirectory.trimmed().isEmpty() ? defaultWorkingDirectory(plan.inputPath) : absoluteCleanPath(request.workingDirectory);
+	if (workingDirectoryOnly && !plan.inputPath.isEmpty()) {
+		// The tool finds its source, and the files the source lists, from its working folder.
+		const QString inputFolder = QDir::cleanPath(QFileInfo(plan.inputPath).absolutePath());
+		if (!request.workingDirectory.trimmed().isEmpty() && !sameFileName(plan.workingDirectory, inputFolder)) {
+			plan.warnings << QCoreApplication::translate("SlopStudioCompilerProfiles", "This compiler reads its source from its working folder, so it runs in %1 rather than %2.")
+				.arg(QDir::toNativeSeparators(inputFolder), QDir::toNativeSeparators(plan.workingDirectory));
+		}
+		plan.workingDirectory = inputFolder;
+	}
+
+	QStringList gameSetupArguments;
+	if (runsGame) {
+		planGameInstallationCommand(request, &plan, &gameSetupArguments);
+		// The game starts in its own folder, where it finds its libraries.
+		if (request.workingDirectory.trimmed().isEmpty() && plan.executableAvailable) {
+			plan.workingDirectory = QDir::cleanPath(QFileInfo(plan.program).absolutePath());
+		}
+	}
 
 	const bool outputArgumentSupported = plan.profile.outputArgumentStyle != CompilerOutputArgumentStyle::None;
 	const QString requestedOutputPath = request.outputPath.trimmed().isEmpty() ? QString() : absoluteCleanPath(request.outputPath);
@@ -883,6 +1208,16 @@ CompilerCommandPlan buildCompilerCommandPlan(const CompilerCommandRequest& reque
 			plan.expectedOutputPath.clear();
 			plan.expectedOutputKnown = false;
 			break;
+		case CompilerDefaultOutputMode::DeclaredBySource:
+			plan.expectedOutputPath = compilerSourceDeclaredOutput(plan.inputPath);
+			if (plan.expectedOutputPath.isEmpty()) {
+				plan.expectedOutputKnown = false;
+				if (!plan.inputPath.isEmpty() && QFileInfo(plan.inputPath).isFile()) {
+					plan.warnings << QCoreApplication::translate("SlopStudioCompilerProfiles", "%1 names no output SlopStudio can read, so the compiled file cannot be predicted or checked.")
+						.arg(QFileInfo(plan.inputPath).fileName());
+				}
+			}
+			break;
 		}
 	}
 
@@ -897,6 +1232,7 @@ CompilerCommandPlan buildCompilerCommandPlan(const CompilerCommandRequest& reque
 	}
 
 	plan.arguments.clear();
+	plan.arguments += gameSetupArguments;
 	if (!plan.profile.leadingStageArgument.isEmpty()) {
 		plan.arguments << plan.profile.leadingStageArgument;
 	}
@@ -906,7 +1242,36 @@ CompilerCommandPlan buildCompilerCommandPlan(const CompilerCommandRequest& reque
 		plan.arguments << plan.profile.outputArgumentFlag << passedOutputPath;
 	}
 	if (!plan.inputPath.isEmpty()) {
-		plan.arguments << plan.inputPath;
+		switch (plan.profile.inputArgumentStyle) {
+		case CompilerInputArgumentStyle::Positional:
+			plan.arguments << plan.inputPath;
+			break;
+		case CompilerInputArgumentStyle::Flag:
+			if (!plan.profile.inputArgumentFlag.isEmpty()) {
+				plan.arguments << plan.profile.inputArgumentFlag;
+			}
+			plan.arguments << plan.inputPath;
+			break;
+		case CompilerInputArgumentStyle::WorkingDirectoryOnly: {
+			// The working folder is the input's, so the default file needs no argument at all, and
+			// another one is named as the tool would find it from there.
+			const QString fileName = QFileInfo(plan.inputPath).fileName();
+			if (!plan.profile.defaultInputFileName.isEmpty() && sameFileName(fileName, plan.profile.defaultInputFileName)) {
+				break;
+			}
+			if (plan.profile.inputArgumentFlag.isEmpty()) {
+				plan.errors << QCoreApplication::translate("SlopStudioCompilerProfiles", "%1 compiles the %2 in its folder and cannot be given another file. Rename %3, or use FTEQCC, which takes -srcfile.")
+					.arg(plan.tool.descriptor.displayName.isEmpty() ? plan.profile.toolId : plan.tool.descriptor.displayName, plan.profile.defaultInputFileName, fileName);
+			} else {
+				plan.arguments << plan.profile.inputArgumentFlag << fileName;
+			}
+			break;
+		}
+		case CompilerInputArgumentStyle::GameRelativePath:
+			// dmap opens maps/<file> through the game's file system.
+			plan.arguments << QStringLiteral("maps/%1").arg(QFileInfo(plan.inputPath).fileName());
+			break;
+		}
 	}
 	if (plan.profile.outputArgumentStyle == CompilerOutputArgumentStyle::Positional && !passedOutputPath.isEmpty()) {
 		plan.arguments << passedOutputPath;
@@ -914,6 +1279,7 @@ CompilerCommandPlan buildCompilerCommandPlan(const CompilerCommandRequest& reque
 	if (plan.profile.outputArgumentStyle == CompilerOutputArgumentStyle::Flag && plan.profile.outputArgumentAfterInput && !passedOutputPath.isEmpty()) {
 		plan.arguments << plan.profile.outputArgumentFlag << passedOutputPath;
 	}
+	plan.arguments += plan.profile.trailingArguments;
 
 	const QString artifactBasePath = plan.expectedOutputPath.isEmpty() ? plan.inputPath : plan.expectedOutputPath;
 	for (auto it = plan.profile.argumentTriggeredOutputExtensions.cbegin(); it != plan.profile.argumentTriggeredOutputExtensions.cend(); ++it) {
@@ -974,6 +1340,133 @@ CompilerCommandPlan buildCompilerCommandPlan(const CompilerCommandRequest& reque
 	return plan;
 }
 
+QString compilerSourceDeclaredOutput(const QString& sourcePath)
+{
+	// FTEQCC reads the first token of a classic progs.src as the output, resolved from the
+	// progs.src's folder, after an optional "#!" line; a source that starts with a directive is
+	// compiled as QuakeC ("new style"), naming its output with "#output" or "#pragma PROGS_DAT"
+	// (engine/qclib/qccmain.c, QCC_main; qcc_pr_lex.c, the output and PROGS_DAT directives).
+	QFile file(sourcePath);
+	if (sourcePath.trimmed().isEmpty() || !file.open(QIODevice::ReadOnly)) {
+		return {};
+	}
+	// A progs.src is a short list; the output always comes first.
+	const QByteArray bytes = file.read(1024 * 1024);
+	QStringDecoder decoder(QStringDecoder::Utf8, QStringDecoder::Flag::Stateless);
+	QString text = decoder(bytes);
+	if (decoder.hasError()) {
+		text = QString::fromLatin1(bytes);
+	}
+	const QDir folder = QFileInfo(sourcePath).absoluteDir();
+	const auto resolve = [&folder](QString name) -> QString {
+		name = name.trimmed();
+		return name.isEmpty() ? QString() : QDir::cleanPath(folder.absoluteFilePath(name));
+	};
+	qsizetype at = 0;
+	if (text.startsWith(QStringLiteral("#!"))) {
+		at = text.indexOf(QLatin1Char('\n'));
+		if (at < 0) {
+			return {};
+		}
+	}
+	const qsizetype size = text.size();
+	for (;;) {
+		while (at < size && text.at(at).isSpace()) {
+			++at;
+		}
+		if (text.mid(at, 2) == QStringLiteral("//")) {
+			const qsizetype end = text.indexOf(QLatin1Char('\n'), at);
+			at = end < 0 ? size : end + 1;
+		} else if (text.mid(at, 2) == QStringLiteral("/*")) {
+			const qsizetype end = text.indexOf(QStringLiteral("*/"), at + 2);
+			at = end < 0 ? size : end + 2;
+		} else {
+			break;
+		}
+	}
+	if (at >= size) {
+		return {};
+	}
+	if (text.at(at) == QLatin1Char('#')) {
+		static const QRegularExpression directive(QStringLiteral(R"re(^[ \t]*#[ \t]*(?:output|pragma[ \t]+PROGS_DAT)[ \t]+(?:"([^"\r\n]+)"|([^\s"]+)))re"),
+			QRegularExpression::MultilineOption | QRegularExpression::CaseInsensitiveOption);
+		// The last one wins, as each one replaces the destination when the compiler meets it.
+		QString name;
+		for (auto match = directive.globalMatch(text, at); match.hasNext();) {
+			const QRegularExpressionMatch found = match.next();
+			name = found.captured(1).isEmpty() ? found.captured(2) : found.captured(1);
+		}
+		return resolve(name);
+	}
+	if (text.at(at) == QLatin1Char('"')) {
+		const qsizetype end = text.indexOf(QLatin1Char('"'), at + 1);
+		return end < 0 ? QString() : resolve(text.mid(at + 1, end - at - 1));
+	}
+	qsizetype end = at;
+	while (end < size && !text.at(end).isSpace() && text.mid(end, 2) != QStringLiteral("//")) {
+		++end;
+	}
+	return resolve(text.mid(at, end - at));
+}
+
+QString findCompilerProfileInput(const CompilerProfileDescriptor& profile, const QStringList& rootPaths, int maxEntries, const std::function<bool()>& cancelled)
+{
+	if (!profile.inputRequired || maxEntries <= 0) {
+		return {};
+	}
+	int visited = 0;
+	QSet<QString> seen;
+	for (const QString& rootPath : rootPaths) {
+		if (rootPath.trimmed().isEmpty()) {
+			continue;
+		}
+		QStringList queue {QDir::cleanPath(QFileInfo(rootPath).absoluteFilePath())};
+		while (!queue.isEmpty() && visited < maxEntries) {
+			if (cancelled && cancelled()) {
+				return {};
+			}
+			const QString directory = queue.takeFirst();
+			const QString key = directory.toLower();
+			if (seen.contains(key)) {
+				continue;
+			}
+			seen.insert(key);
+			const QFileInfoList entries = QDir(directory).entryInfoList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot | QDir::Hidden,
+				QDir::Name | QDir::IgnoreCase);
+			QStringList folders;
+			QString match;
+			for (const QFileInfo& entry : entries) {
+				if (++visited > maxEntries) {
+					break;
+				}
+				if (entry.isDir()) {
+					// Links could lead out of the project or round in a circle.
+					if (!entry.isSymLink() && !isExcludedCodeDirectory(entry.filePath())) {
+						folders << entry.absoluteFilePath();
+					}
+					continue;
+				}
+				if (!extensionMatches(entry.fileName(), profile.inputExtensions)) {
+					continue;
+				}
+				// A folder's default source (progs.src) wins over its other sources.
+				if (!profile.defaultInputFileName.isEmpty() && sameFileName(entry.fileName(), profile.defaultInputFileName)) {
+					match = entry.absoluteFilePath();
+					break;
+				}
+				if (match.isEmpty()) {
+					match = entry.absoluteFilePath();
+				}
+			}
+			if (!match.isEmpty()) {
+				return QDir::cleanPath(match);
+			}
+			queue += folders;
+		}
+	}
+	return {};
+}
+
 QString compilerCommandLineText(const QString& program, const QStringList& arguments)
 {
 	QStringList parts;
@@ -1009,6 +1502,15 @@ QString compilerCommandPlanText(const CompilerCommandPlan& plan)
 		lines << QCoreApplication::translate("SlopStudioCompilerProfiles", "Related output (optional): %1").arg(QDir::toNativeSeparators(output));
 	}
 	lines << QCoreApplication::translate("SlopStudioCompilerProfiles", "Command line: %1").arg(plan.commandLine);
+	if (plan.gameStaging.isActive()) {
+		lines << QCoreApplication::translate("SlopStudioCompilerProfiles", "Game folder staging: %1").arg(QDir::toNativeSeparators(plan.gameStaging.outputDirectory));
+		for (const CompilerFileCopy& copy : plan.gameStaging.inputs) {
+			lines << QCoreApplication::translate("SlopStudioCompilerProfiles", "Staged before the run: %1 -> %2").arg(QDir::toNativeSeparators(copy.sourcePath), QDir::toNativeSeparators(copy.destinationPath));
+		}
+		if (!plan.gameStaging.collectDirectory.isEmpty()) {
+			lines << QCoreApplication::translate("SlopStudioCompilerProfiles", "Outputs copied back to: %1").arg(QDir::toNativeSeparators(plan.gameStaging.collectDirectory));
+		}
+	}
 	if (!plan.profile.argumentPresets.isEmpty()) {
 		lines << QCoreApplication::translate("SlopStudioCompilerProfiles", "Argument presets");
 		for (const CompilerArgumentPreset& preset : plan.profile.argumentPresets) {
@@ -1069,6 +1571,7 @@ CompilerCommandManifest compilerCommandManifestFromPlan(const CompilerCommandPla
 	manifest.knownIssueWarnings = plan.knownIssueWarnings;
 	manifest.preflightWarnings = plan.preflightWarnings;
 	manifest.expectedOutputKnown = plan.expectedOutputKnown;
+	manifest.gameStaging = plan.gameStaging;
 	if (!plan.inputPath.isEmpty()) {
 		manifest.inputPaths << plan.inputPath;
 		manifest.inputHashes.push_back(compilerFileHash(plan.inputPath));
@@ -1118,6 +1621,11 @@ CompilerCommandManifest compilerCommandManifestFromPlan(const CompilerCommandPla
 	return manifest;
 }
 
+QJsonObject compilerGameStagingJson(const CompilerGameStaging& staging)
+{
+	return gameStagingJson(staging);
+}
+
 QJsonObject compilerCommandManifestJson(const CompilerCommandManifest& manifest)
 {
 	QJsonObject object;
@@ -1148,6 +1656,9 @@ QJsonObject compilerCommandManifestJson(const CompilerCommandManifest& manifest)
 	object.insert(QStringLiteral("expectedOutputKnown"), manifest.expectedOutputKnown);
 	object.insert(QStringLiteral("optionalOutputPaths"), stringArrayJson(manifest.optionalOutputPaths));
 	object.insert(QStringLiteral("registeredOutputPaths"), stringArrayJson(manifest.registeredOutputPaths));
+	if (manifest.gameStaging.isActive()) {
+		object.insert(QStringLiteral("gameStaging"), gameStagingJson(manifest.gameStaging));
+	}
 	object.insert(QStringLiteral("inputHashes"), fileHashesJson(manifest.inputHashes));
 	object.insert(QStringLiteral("outputHashes"), fileHashesJson(manifest.outputHashes));
 	object.insert(QStringLiteral("diagnostics"), diagnosticsJson(manifest.diagnostics));
@@ -1177,6 +1688,12 @@ QString compilerCommandManifestText(const CompilerCommandManifest& manifest)
 	lines << QCoreApplication::translate("SlopStudioCompilerProfiles", "Duration: %1 ms").arg(manifest.durationMs >= 0 ? QString::number(manifest.durationMs) : QCoreApplication::translate("SlopStudioCompilerProfiles", "not run"));
 	lines << QCoreApplication::translate("SlopStudioCompilerProfiles", "Command line: %1").arg(manifest.commandLine);
 	lines << QCoreApplication::translate("SlopStudioCompilerProfiles", "Working directory: %1").arg(QDir::toNativeSeparators(manifest.workingDirectory));
+	if (manifest.gameStaging.isActive()) {
+		lines << QCoreApplication::translate("SlopStudioCompilerProfiles", "Game folder staging: %1").arg(QDir::toNativeSeparators(manifest.gameStaging.outputDirectory));
+		if (!manifest.gameStaging.collectDirectory.isEmpty()) {
+			lines << QCoreApplication::translate("SlopStudioCompilerProfiles", "Outputs copied back to: %1").arg(QDir::toNativeSeparators(manifest.gameStaging.collectDirectory));
+		}
+	}
 	if (!manifest.environmentSubset.isEmpty()) {
 		lines << QCoreApplication::translate("SlopStudioCompilerProfiles", "Environment subset");
 		for (auto it = manifest.environmentSubset.cbegin(); it != manifest.environmentSubset.cend(); ++it) {
@@ -1369,6 +1886,7 @@ bool loadCompilerCommandManifest(const QString& path, CompilerCommandManifest* m
 	loaded.expectedOutputKnown = object.value(QStringLiteral("expectedOutputKnown")).toBool(true);
 	loaded.optionalOutputPaths = stringArrayFromJson(object.value(QStringLiteral("optionalOutputPaths")));
 	loaded.registeredOutputPaths = stringArrayFromJson(object.value(QStringLiteral("registeredOutputPaths")));
+	loaded.gameStaging = gameStagingFromJson(object.value(QStringLiteral("gameStaging")));
 	loaded.inputHashes = fileHashesFromJson(object.value(QStringLiteral("inputHashes")));
 	loaded.outputHashes = fileHashesFromJson(object.value(QStringLiteral("outputHashes")));
 	loaded.diagnostics = diagnosticsFromJson(object.value(QStringLiteral("diagnostics")));

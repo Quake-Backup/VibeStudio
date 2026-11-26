@@ -113,6 +113,97 @@ determinism/backups and stale-input rejection. Final evidence is in
 all 24 q3map2 artifact-proof steps. The installed `qbsp -help` separately reports
 `number is too big` partway through option formatting; compile execution succeeds.
 
+## idTech4 Maps: dmap In The Game
+
+Doom 3, Quake 4, Prey and The Dark Mod have no separate map compiler: `dmap`
+is a console command of the Doom 3 engine (id Software's DOOM-3 source,
+`neo/tools/compilers/dmap/dmap.cpp`). SlopStudio therefore builds an idTech4
+map with the selected game installation's own executable. **Partial**: the
+command line, staging and collection are covered by tests against a stand-in
+program; no build has been run against a real game yet.
+
+The compile profile is `idtech4-dmap` (tool `idtech4-game`, stage `dmap`,
+pipeline `idtech4-dmap`). Its program is the installation's executable, which
+must include dmap: the Doom 3 and Quake 4 executables, Prey, The Dark Mod,
+dhewm3 and RBDOOM-3-BFG do; the original Doom 3 BFG Edition executable does
+not. The game opens its window while it compiles and closes when dmap is
+done. The registry never starts a game to probe it, and it has no source
+folder. For a stage like this the request carries the installation, its mod
+folder and a staging root (`CompilerCommandRequest::gameInstallation`,
+`gameModDirectory`, `gameStagingRootPath`, and the same fields on
+`BuildPipelineRequest`).
+
+The command line is:
+
+```text
+<game> +set fs_basepath <installation root> +set fs_savepath <staging root>
+       +set fs_devpath <staging root> [+set fs_game <mod>] +set r_fullscreen 0
+       +set logFile 2 +dmap [dmap switches] maps/<map>.map +quit
+```
+
+- dmap opens `maps/<map>` through the game's file system, so the map is
+  copied first into `<staging root>/<game folder>/maps/`, with its `.script`
+  when one sits beside it. The game folder is the mod, else the game's base
+  folder (`base`, `q4base`, `darkmod`).
+- dmap writes the `.proc` through the save path and the `.cm` collision model
+  and `.aas*` navigation files through the dev path, so both point at the
+  staging root; so does the game's own configuration and its console log.
+  Nothing is written into the installation, and the user's own configuration
+  is not rewritten (the game reads it but saves into the staging root).
+- The default staging root is `<map folder>/.slopstudio/dmap`. After the game
+  exits, every file it wrote for the map (`<map>.proc`, `.cm`, `.aas*`, or
+  `.lin` when the map leaks) is copied back beside the map. A map that already
+  sits in `<staging root>/<game folder>/maps/`, as a prepared build's does, is
+  compiled where it is.
+- The Windows builds of Doom 3 print nothing to their output channels, so the
+  run reads `qconsole.log` from the staging game folder when the program
+  printed nothing; idTech colour codes (`^1`) are removed from logged lines.
+- A game exits cleanly whatever dmap made of the map, so the run is judged by
+  the `.proc` it wrote: a missing or stale `.proc` fails the run, naming the
+  leak when dmap wrote a `.lin` (its `******* leaked *******` banner is
+  recognised too).
+- Map file names may hold only letters, digits, dots, hyphens and underscores,
+  because the game's console splits commands at spaces.
+- Presets: `-noAAS`, `-noCM`, `-noCurves`, `-lightCarve`, `-v`. User switches
+  come after `+dmap`, before the map.
+- The saved command manifest records the staging (`gameStaging`), so a replay
+  stages and collects again.
+- Program trust: `knownCompilerPrograms(options, installations)` counts the
+  executables of the user's own idTech4 installations as configured
+  compilers of the idTech4 family, so the game the user chose runs without
+  the trust question.
+
+Launching uses the `doom3-source-port` profile:
+`+set fs_basepath {basedir} +set fs_game {mod} +map {map}`, where `{map}` is the
+map's name under `maps/` without `.map` (`launchMapNameForBuiltMap()` takes it
+from a `.proc`, `.cm` or idTech4 `.map`). Quake 4, Prey and The Dark Mod are
+expected to take the same switches; that is unverified. `planGameMapDeploy()`
+copies the map, its `.script`, `.proc`, `.cm` and `.aas*` into
+`<root>/<game folder>/maps/`, under the same read-only rule as Quake maps.
+
+Prepared builds have a `doom3` target (`game/base/` in the workspace, pipeline
+`idtech4-dmap`, package `.pk4`). The workspace's `game` folder is the game's
+save and dev path during the build, so dmap reads the captured map and assets
+there on top of the installation's stock packages and writes its outputs
+beside the map. What the game writes at the top of that folder (its
+configuration, console log and the game library it unpacks) is recorded as
+engine state, never packaged; a source package's own top-level files are
+therefore not captured either. Only dmap's switches are accepted as stage
+arguments, never a `+` console command. The `.pk4` is a plain ZIP archive and
+carries the map itself, which idTech4 loads at run time, with the `.proc`,
+`.cm`, `.aas*` and captured assets. Deployment writes
+`zz_slopstudio_<map>.pk4` into the game folder, so it is searched before the
+stock `pak000`-`pak008` packages, and launches windowed. Dependency checks for
+idTech4 materials (`.mtr`) are not complete yet, so maps that use stock
+materials may not prepare.
+
+Release packages default to `pk4` for the idTech4 games, a `.proc` beside a
+map counts as its build, and a release ships the map, its `.script`, `.proc`,
+`.cm` and `.aas*` files. The game asset register finds every `*.pk4` in the
+base folder (and Doom 3's `d3xp`) in name order and indexes material names
+from `materials/*.mtr`. Doom 3 BFG Edition's `.resources` archives are not
+read.
+
 ## Imported Sources
 
 Numeric rotation verifies texture alignment through both the source service and
@@ -190,6 +281,22 @@ automatically. To use one, choose **Locate…** on the Build page's
 `compiler set-path slopmap2-bsp --executable /opt/ericw-tools/bin/qbsp`. The
 version probe still recognises the ericw-tools, q3map2, VibeyMapTools, q3mapx,
 VibeMap2 and VibeMap3 banners for executables configured this way.
+
+QuakeC compilers are the user's own (integration id `quakec`): `fteqcc`
+(`fteqcc64` or `fteqcc`), `gmqcc` and `frikqcc`. Their descriptors have no
+source folder and no build paths, so discovery reports no source and no
+"source directory is missing" warning, only PATH, the configured search paths
+and a chosen program; a missing one says that SlopStudio does not bundle it.
+They are not imported, credited as separate external tools, and never linked.
+
+Every version probe runs in an empty temporary folder. A QuakeC compiler given
+no source compiles the `progs.src` in its working folder, and `compiler list`
+probes by default from wherever it is run, so a probe in the caller's folder
+could build, and overwrite, the user's `progs.dat`. FTEQCC answers `--version`
+before compiling (`engine/qclib/qccmain.c`, `QCC_PR_CommandLinePrecompilerOptions`)
+with `FTEQCC: <revision> (<date>)`, which has no dotted number and is still read as
+its banner; GMQCC is probed with `--version` too, and FrikQCC, whose switches
+are not confirmed and which can wait for a key press, is never probed.
 
 ### Renamed Ids
 
@@ -372,6 +479,36 @@ argument presets.
 | `slopmap3-light` | SlopMap3 | `light` | `.bsp` | `-light`, in place |
 | `slopmap3-convert` | SlopMap3 | `convert` | `.bsp` or `.map` | `-convert`; destination depends on `-format`, so it is treated as unknown |
 | `slopmap3-pk3` | SlopMap3 | `package` | `.bsp` | `-pk3`; writes into the engine path, so the destination is treated as unknown |
+| `quakec-fteqcc` | FTEQCC | `qcc` | `.src` | Runs in the source's folder with no input argument for `progs.src`, `-srcfile <name>` for another; writes the output the source declares, or `-o <path>` |
+| `quakec-gmqcc` | GMQCC | `qcc` | `.src` | As FTEQCC, but compiles `progs.src` only (no confirmed source switch); `-o <path>` |
+| `quakec-frikqcc` | FrikQCC | `qcc` | `.src` | `progs.src` only; writes the output the source declares |
+
+### QuakeC Sources
+A QuakeC compiler reads a list file, `progs.src`, from its working folder and
+compiles the `.qc` files it lists, so its profiles use
+`CompilerInputArgumentStyle::WorkingDirectoryOnly`: the plan always runs in the
+input's folder (warning when the request named another), passes no input
+argument for `defaultInputFileName` (`progs.src`), and names another `.src`
+after `inputArgumentFlag` (FTEQCC's `-srcfile`) or refuses it when the tool has
+none. A file that is not a `.src` is an error for these profiles, never a
+warning, since the compiler would read a map or a `.qc` as its list.
+
+`CompilerDefaultOutputMode::DeclaredBySource` takes the output from the source
+(`compilerSourceDeclaredOutput()`): the first word of a classic `progs.src`,
+after `//` and `/* */` comments, a leading `#!` line and quotes, resolved from
+the source's folder (`../progs.dat`, `qwprogs.dat`, `csprogs.dat`); or, when the
+source starts with a directive, the last `#output` or `#pragma PROGS_DAT`. This
+is how FTEQCC reads it (`engine/qclib/qccmain.c`, `QCC_main`, and
+`qcc_pr_lex.c`). A source that names no readable output leaves the destination
+unknown with a plan warning. With the output known, artifact validation,
+hashing and output registration work as they do for a BSP.
+
+The presets are `o0` to `o3` (`-O0` to `-O3`), `wall` (`-Wall`) and `define`
+(`-D`, whose value is joined to it as `-DNAME=VALUE`:
+`CompilerArgumentPreset::valueJoined`). Release integration (shipping the last
+built progs), `csprogs` and `menu` presets, and a parity test against a real
+FTEQCC build are later work; only the opt-in engine acceptance workflow runs a
+real FTEQCC today.
 
 ### SlopMap3 Stage Dispatch
 SlopMap3 keeps q3map2's dispatch: it parses its general options first, then
@@ -465,11 +602,25 @@ state, which is what makes the two-line error form work:
   the file name is only taken when it carries a known content extension.
 - **Bare line numbers.** Many qbsp warnings are `WARNING: <line>: message` with
   no file name; the line number is still captured.
-- **Generic fallback.** Otherwise a `path[:line[:column]]` pattern is tried,
-  restricted to a fixed extension list so ordinary prose is not mistaken for a
-  path. The extension has to end the name, so `C:/Users/john.clark/maps/e1m1.map:120`,
-  `mathlib.cpp:44` and `textures/base.wall/metal.tga` are read whole instead of
-  stopping at `.c` or `.wal`.
+- **Generic fallback.** Otherwise a `path[:line[:column]]` or `path(line[,column])`
+  pattern is tried, restricted to a fixed extension list so ordinary prose is not
+  mistaken for a path: map sources and artifacts, and the game code and scripts a
+  compiler reports on (`.qc`, `.qh`, `.src`, `.c`, `.h`, `.acs`, `.zs`, `.zsc`,
+  `.dec`, `.mtr`, `.fgd`, `.def`, `.shader` and more). The extension has to end the
+  name, so `C:/Users/john.clark/maps/e1m1.map:120`, `mathlib.cpp:44` and
+  `textures/base.wall/metal.tga` are read whole instead of stopping at `.c` or `.wal`.
+- **Levels with an id.** A line counts as a diagnostic when it starts with a
+  level or holds `<level>:`, and a warning id may stand between the level and
+  the colon: FTEQCC prints `defs.qc:12: error: ...` and
+  `progs/w.qc(40) : warning F307: ...`, and `werror` for a warning made an error
+  (`engine/qclib/qcc_pr_lex.c`, `QCC_PR_PrintWarning`); MSVC prints
+  `g_main.c(123): error C2065: ...`. The Build page's **Problems** list shows the
+  message without that location and level, with the id after it.
+- **A profile's own patterns.** `CompilerProfileDescriptor::diagnosticPatterns`
+  holds regular expressions with the named groups `file`, `line`, `column`,
+  `level` and `message`, tried before the generic rules, for a tool whose format
+  they miss. No built-in profile needs one yet; lcc's and acc's formats are to be
+  confirmed against real runs before patterns are written for them.
 - **Status lines are not diagnostics.** `0 errors`, `no warnings`, and
   `Error count: 0` are recognised as summaries and ignored, so a clean compile
   does not report itself as failing.
@@ -518,6 +669,21 @@ hashes, and manifests are identical to a single-profile run.
 | `quake3-bsp-only` | idTech3 | `slopmap3-bsp` |
 | `doom-zdbsp` | idTech1 | `zdbsp-nodes` |
 | `doom-zokumbsp` | idTech1 | `zokumbsp-nodes` |
+| `quakec-progs` | idTech2 | `quakec-fteqcc` (input `progs.src`, output the declared progs) |
+| `quakec-gmqcc` | idTech2 | `quakec-gmqcc` |
+| `idtech4-dmap` | idTech4 | `idtech4-dmap` (the game's own dmap; see [idTech4 Maps](#idtech4-maps-dmap-in-the-game)) |
+
+A single profile run (**Run Profile** in Levels or on the Build page, and
+**Re-run Last Compile**) becomes the latest build result through
+`buildPipelineResultFromCompilerRun()`: a one-stage result named after the
+profile, so **Problems**, the leak trail and F4 read it as they read a pipeline's.
+`buildStageDiagnosticPath()` resolves a diagnostic's file the way **Problems**
+opens it (relative to the folder the stage ran in; a bare line belongs to a
+`.map` input), for the Build page and the Code page's Problems alike. Deploying a
+build for a launch (`planGameMapDeploy()`) copies a map to `<game folder>/maps`
+and compiled QuakeC (`.dat`) to the game folder itself, and needs no copy when
+the compiler wrote the progs there; **Add to Package** stages a progs at the
+package root.
 
 Behavior:
 - Each stage names the earlier stage whose expected output feeds it, so the BSP
@@ -590,8 +756,9 @@ SHA-256), never in the project, so a changed program is asked about again.
 
 `gameLaunchProfiles()` then turns a finished build into a launch command line
 from argument templates using `{map}`, `{mod}`, `{basedir}`, and `{bsp}`, with
-profiles for Quake, Quake II, Quake III, and Doom source ports plus a `custom`
-profile that adds nothing of its own. `buildGameLaunchPlan()` only produces a
+profiles for Quake, Quake II, Quake III, Doom source ports and the Doom 3
+engine (`doom3-source-port`) plus a `custom` profile that adds nothing of its
+own. `buildGameLaunchPlan()` only produces a
 reviewable plan; `startGameLaunch()` refuses to run one that is not marked
 runnable. `GameLaunchRequest::userProfiles` carries the user's own profiles
 (`StudioSettings::userGameLaunchProfiles()`, edited in **Launch Profiles…** and
@@ -631,6 +798,9 @@ slopstudio --cli launch plan --map start --json
 slopstudio --cli launch run --bsp maps/start.bsp --deploy --allow-test-maps
 slopstudio --cli launch profile-set user-dev --name "Developer" --arguments "+set fs_game {mod} +set developer 1 +devmap {map}"
 slopstudio --cli launch extra-args --arguments "+set developer 1"
+slopstudio --cli compiler plan idtech4-dmap --input maps/test.map --installation doom3-0123456789 --json
+slopstudio --cli build run idtech4-dmap --input maps/test.map --installation doom3-0123456789 --stage-args dmap=-noAAS --watch
+slopstudio --cli launch plan --bsp maps/test.proc --installation doom3-0123456789 --deploy
 ```
 
 ## License Boundary
@@ -649,6 +819,9 @@ Rules:
 - Credit SlopMap2, SlopMap3 and their upstreams (ericw-tools, NetRadiant
   Custom) in `README.md` and `docs/CREDITS.md`.
 - Prefer process execution over static linking for the first integration.
+- The QuakeC compilers (FTEQCC, GMQCC, FrikQCC) are user-installed external
+  programs: SlopStudio neither bundles nor links them, and their switches and
+  message formats were read from FTEQCC's source as behaviour references only.
 - Document every SlopStudio fork's URL, branch, revision, and reason here, as
   [SlopStudio Compilers](#slopstudio-compilers) does for SlopMap2 and SlopMap3.
 - If compiler code is copied or modified in-tree, preserve headers and add nearby comments for derived code.
@@ -675,6 +848,9 @@ Rules:
   continuation of q3map2 from NetRadiant Custom, including shader-aware light
   and packaging flows. The BSP, `-vis`, `-light`, `-convert`, and `-pk3` stages each
   have their own profile, and `quake3-full` / `quake3-bsp-only` chain them.
+- idTech4 Doom 3, Quake 4, Prey and The Dark Mod maps: `.map` to `.proc`, `.cm`
+  and `.aas*` through the game's own dmap (`idtech4-dmap`), run by the selected
+  installation's executable.
 
 ## Diagnostics Contract
 Compiler wrappers should emit:

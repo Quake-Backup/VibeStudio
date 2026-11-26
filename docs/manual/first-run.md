@@ -129,7 +129,8 @@ test map into a game only after you allow it. See
 **Open Build Toolchains** opens the **Build** page. Its **Toolchain** tab lists
 each compiler tool (SlopMap2 for Quake and Quake II, SlopMap3 for Quake III,
 ZDBSP and ZokumBSP for Doom), whether it was found, and where its path comes
-from. SlopStudio also looks on your `PATH`. SlopMap2 and SlopMap3 are
+from. Doom 3, Quake 4, Prey and The Dark Mod maps are built by the game itself,
+so for them the installation you add is the compiler. SlopStudio also looks on your `PATH`. SlopMap2 and SlopMap3 are
 SlopStudio's own compilers; stock ericw-tools and q3map2 programs can still be
 used, but you choose them with **Locate…**.
 

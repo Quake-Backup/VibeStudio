@@ -4,7 +4,11 @@
 #include "core/package_staging.h"
 
 namespace slopstudio {
-enum class LevelBuildArtifactKind { Unknown, CompiledMap, GeneratedShader, ExternalLightmap, Diagnostic, ExternalLighting };
+// CompiledCompanion: idTech4's .cm collision model and .aas navigation files,
+// packaged with the .proc. EngineState: what an idTech4 game writes at the top
+// of its game folder while dmap runs (its configuration, console log and the
+// game library it unpacks), neither an input nor packaged.
+enum class LevelBuildArtifactKind { Unknown, CompiledMap, GeneratedShader, ExternalLightmap, Diagnostic, ExternalLighting, CompiledCompanion, EngineState };
 LevelBuildArtifactKind levelBuildArtifactKind(const QString& workspaceRelativePath, const QString& mapName,
 											  const QString& target = QStringLiteral("quake3"));
 QString levelBuildArtifactKindId(LevelBuildArtifactKind kind);

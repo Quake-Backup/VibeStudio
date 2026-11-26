@@ -2,6 +2,7 @@
 #include "core/text_recovery.h"
 
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -80,6 +81,47 @@ int main(int argc, char** argv)
 		&& readFile(sourcePath) == original, "recovery preserves unsaved UTF-16, provenance and cursor while never writing the original");
 	const auto scan = listTextRecoveries(directory);
 	ok &= expect(scan.records.size() == 1 && scan.records.first().isValid() && !scan.limited, "recovery listing verifies saved records");
+	// Schema 2: the payload is UTF-8 and the source's format is recorded.
+	const auto header = QJsonDocument::fromJson(readFile(checkpoint)).object();
+	ok &= expect(header.value(QStringLiteral("schemaVersion")).toInt() == 2 && header.value(QStringLiteral("encoding")).toString() == QStringLiteral("UTF-16 LE")
+		&& header.value(QStringLiteral("payloadEncoding")).toString() == QStringLiteral("UTF-8") && header.value(QStringLiteral("byteOrderMark")).toBool()
+		&& record.encoding == TextEncoding::Utf16LittleEndian && restored.encoding == TextEncoding::Utf16LittleEndian && restored.text == snapshot.text,
+		"schema 2 records the source's encoding beside a UTF-8 payload");
+	{
+		// An 8-bit document holding a character it cannot store is still kept.
+		const QString eightPath = temp.filePath(QStringLiteral("gold.qc"));
+		ok &= expect(writeFile(eightPath, QByteArray("print(\"\xc7old\");\r\n\x1a")), "write 8-bit recovery fixture");
+		TextRecoverySnapshot eight {readTextFile(eightPath), QStringLiteral("print(\"Çold €\");\n"), QStringLiteral("gold.qc")};
+		TextFileDocument eightRestored;
+		QByteArray eightBytes;
+		const auto eightRecord = inspectTextRecovery(writeTextRecovery(eight, directory, newId(), &error), &eightRestored);
+		ok &= expect(eight.source.encoding == TextEncoding::Latin1 && eightRecord.isValid() && eightRestored.encoding == TextEncoding::Latin1
+			&& eightRestored.endOfFileMarker && eightRestored.text == eight.text && !encodeTextFile(eightRestored, eightRestored.text, &eightBytes, &error)
+			&& error.contains(QStringLiteral("Line 1")), "an 8-bit draft holding '€' is checkpointed and still refuses to save as 8-bit");
+		TextRecoverySnapshot fits {eight.source, QStringLiteral("print(\"Çold!\");\n"), QStringLiteral("gold.qc")};
+		ok &= expect(inspectTextRecovery(writeTextRecovery(fits, directory, newId(), &error), &eightRestored).isValid()
+			&& eightRestored.originalBytes == QByteArray("print(\"\xc7old!\");\r\n\x1a"), "a restored 8-bit draft writes its own bytes, separators and end-of-file marker");
+		// Quake's low glyphs are 8-bit text only: that payload stays 8-bit.
+		TextRecoverySnapshot glyphs {eight.source, QChar(0x10) + QStringLiteral("score") + QChar(0x11) + QStringLiteral(" é\n"), QStringLiteral("gold.qc")};
+		const QString glyphPath = writeTextRecovery(glyphs, directory, newId(), &error);
+		ok &= expect(inspectTextRecovery(glyphPath, &eightRestored).isValid() && eightRestored.text == glyphs.text
+			&& QJsonDocument::fromJson(readFile(glyphPath)).object().value(QStringLiteral("payloadEncoding")).toString() == QStringLiteral("ISO-8859-1"),
+			"text only the 8-bit mode accepts keeps an 8-bit payload");
+		// Version 1 records, whose payload is in the source's encoding, still read.
+		auto old = QJsonDocument::fromJson(readFile(glyphPath)).object();
+		const QByteArray oldPayload = QByteArray::fromHex("fffe41000d000a006200");
+		old.insert(QStringLiteral("schemaVersion"), 1);
+		old.remove(QStringLiteral("encoding"));
+		old.remove(QStringLiteral("payloadEncoding"));
+		old.insert(QStringLiteral("payload"), QString::fromLatin1(oldPayload.toBase64()));
+		old.insert(QStringLiteral("sha256"), QString::fromLatin1(QCryptographicHash::hash(oldPayload, QCryptographicHash::Sha256).toHex()));
+		ok &= expect(writeFile(glyphPath, QJsonDocument(old).toJson()) && inspectTextRecovery(glyphPath, &eightRestored).isValid()
+			&& eightRestored.text == QStringLiteral("A\nb") && eightRestored.encoding == TextEncoding::Utf16LittleEndian
+			&& eightRestored.originalBytes == oldPayload, "schema 1 records are still read and detected");
+		for (const auto& stale : listTextRecoveries(directory).records) {
+			if (stale.id != id) { removeTextRecovery(directory, stale.id); }
+		}
+	}
 	if (app.arguments().size() > 1) {
 		const auto binary = app.arguments()[1];
 		cli(binary, {QStringLiteral("code"), QStringLiteral("recoveries"), QStringLiteral("--directory"), directory}, 0, ok);
@@ -90,6 +132,14 @@ int main(int argc, char** argv)
 		cli(binary, recover + QStringList {QStringLiteral("--write")}, 0, ok);
 		ok &= expect(readFile(output) == expected && readFile(sourcePath) == original && QFile::exists(checkpoint), "CLI recovery exports exact edited bytes and keeps both originals");
 		cli(binary, recover + QStringList {QStringLiteral("--write")}, 2, ok);
+		const QString converted = temp.filePath(QStringLiteral("restored-utf8.cfg"));
+		const auto utf8 = cli(binary, {QStringLiteral("code"), QStringLiteral("text-recover"), checkpoint, QStringLiteral("--output"), converted,
+			QStringLiteral("--output-encoding"), QStringLiteral("utf-8"), QStringLiteral("--write")}, 0, ok);
+		ok &= expect(readFile(converted) == QStringLiteral("A\r\nb雪").toUtf8()
+			&& utf8.value(QStringLiteral("textDocument")).toObject().value(QStringLiteral("encoding")).toString() == QStringLiteral("UTF-8"),
+			"--output-encoding converts an exported recovery and keeps its line endings");
+		cli(binary, {QStringLiteral("code"), QStringLiteral("text-recover"), checkpoint, QStringLiteral("--output"), converted,
+			QStringLiteral("--output-encoding"), QStringLiteral("ebcdic")}, 2, ok);
 	}
 	const QString deletedText = writeTextRecovery(TextRecoverySnapshot {snapshot.source, {}, QStringLiteral("deletion.cfg")}, directory, newId(), &error);
 	ok &= expect(inspectTextRecovery(deletedText, &restored).isValid() && restored.text.isEmpty()

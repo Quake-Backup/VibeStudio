@@ -1,15 +1,20 @@
 # Build and launch
 
 The Build page compiles your map with SlopStudio's own SlopMap2 and SlopMap3 compilers or the Doom
-node builders, shows each problem where it happens, and starts the game with the result. This page
-covers setting up the compilers, running a build, fixing problems and leaks, and launching a test.
+node builders, and your QuakeC game code with a QuakeC compiler you install, shows each problem where
+it happens, and starts the game with the result. This page covers setting up the compilers, running a
+build, fixing problems and leaks, and launching a test.
 
 > [!NOTE]
 > **Status: Partial.** Build pipelines for Quake, Quake III and Doom maps run SlopMap2, SlopMap3,
-> ZDBSP and ZokumBSP and report problems, leaks and outputs. SlopStudio does not include the
+> ZDBSP and ZokumBSP and report problems, leaks and outputs. QuakeC progs build with FTEQCC or GMQCC,
+> which you install yourself; SlopStudio's tests drive that loop with a stand-in compiler, not yet
+> with a real FTEQCC or GMQCC. SlopStudio does not include the
 > compiler programs yet, and only a few compiler and game combinations have been tested end to end.
 > On 2026-10-08 SlopMap2 and SlopMap3 passed SlopStudio's Quake, Quake II and Quake III prepared-build
 > tests on Windows; other platforms, games and the older stock-compiler tests are still to be repeated.
+> Doom 3, Quake 4, Prey and The Dark Mod maps build with the game's own dmap; that path has only been
+> tested against a stand-in program, never a real game.
 
 ## Install the compilers
 
@@ -25,6 +30,7 @@ you need from their own projects.
 | [SlopMap3](https://github.com/themuffinator/q3mapx) | Quake III-family maps | `slopmap3` |
 | [ZDBSP](https://github.com/rheit/zdbsp) | Doom-family nodes | `zdbsp` |
 | [ZokumBSP](https://github.com/zokum-no/zokumbsp) | Doom-family nodes, blockmap and reject | `zokumbsp` |
+| The game itself | Doom 3, Quake 4, Prey and The Dark Mod maps | the installation's game program, which must include `dmap` |
 
 SlopMap2 releases come as `slopmap2-windows-<version>.zip`, `slopmap2-linux-<version>.tar.gz` and
 `slopmap2-macos-<version>.tar.gz`, with every program at the top of the archive. Add the extracted
@@ -34,6 +40,12 @@ SlopStudio also finds SlopMap2 and SlopMap3 under their earlier names (`vmt-bsp`
 `vmt-` programs, and `q3mapx`), and in their build folders when you build them from the copies in
 `external/compilers`. Stock ericw-tools (`qbsp`, `vis`, `light`) and q3map2 are not found
 automatically; to use one, choose its program with **Locate…** as described below.
+
+QuakeC game code needs a QuakeC compiler, which SlopStudio neither bundles nor keeps the source of:
+install [FTEQCC](https://fteqcc.org) (`fteqcc64` or `fteqcc`) or
+[GMQCC](https://github.com/graphitemaster/gmqcc) (`gmqcc`), then put it on your PATH or choose it with
+**Locate…**. FrikQCC (`frikqcc`) is listed too; it compiles only a file named `progs.src`, and
+SlopStudio never starts it just to read its version.
 
 ## Point SlopStudio at your compilers
 
@@ -54,10 +66,14 @@ they win over your choice, and **Path from** shows **Project manifest**; see
 [Projects and game installations](projects.md#describe-the-project-with-a-manifest).
 
 **Compiler profiles**, below the tools, lists every single compiler step, such as
-**SlopMap2 bsp** or **SlopMap3 light**, and whether its tool is ready. **Run Profile**
+**SlopMap2 bsp**, **SlopMap3 light** or **FTEQCC progs**, and whether its tool is ready. **Run Profile**
 (<kbd>Ctrl</kbd>+<kbd>R</kbd>) runs the selected step, **Copy CLI**
 (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd>) copies a matching `slopstudio --cli compiler run`
-command, and **Copy Manifest** copies the step's command manifest.
+command, and **Copy Manifest** copies the step's command manifest. All three use the Build page's
+**Input** when the step can take it, else the map open in Levels (for a QuakeC step, the `progs.src`
+above the file open in Code), else the first suitable file in the project's source folders, found in the
+background without searching version-control, build or `external` folders. A profile's tooltip names the
+input it would use, and the Activity task names the one it took.
 
 ## Build a map
 
@@ -87,6 +103,48 @@ the run and closes the window once it has stopped; **Cancel** leaves both as the
 | **Quake III BSP only** | BSP | `.map` |
 | **Doom nodes (ZDBSP)** | Nodes | `.wad` |
 | **Doom nodes (ZokumBSP)** | Nodes | `.wad` |
+| **QuakeC progs (FTEQCC)** | QuakeC | `progs.src` |
+| **QuakeC progs (GMQCC)** | QuakeC | `progs.src` |
+| **idTech4 dmap** | DMAP, run by the game | `.map` |
+
+While the chosen pipeline compiles maps, **Input** follows the map open in Levels; a QuakeC pipeline
+keeps its `progs.src` whatever you open.
+
+### Build QuakeC game code
+
+On the Code page, choose **Build** on the toolbar or press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>
+(**Build** > **Build QuakeC Progs**). SlopStudio finds the `progs.src` beside the open file, or in the
+nearest folder above it inside the project, and compiles it in the background with the QuakeC pipeline:
+the one chosen on the Build page when it takes a `.src` file, else FTEQCC, or GMQCC when only GMQCC is
+installed. The Code page stays in front; press <kbd>F4</kbd> to step through the problems, each opened at
+its line and column. On the Build page you can also choose the `progs.src` as the **Input** of a QuakeC
+pipeline yourself.
+
+The compiler runs in the `progs.src`'s folder, as it expects, and writes the progs file the `progs.src`
+names on its first line, such as `../progs.dat`; a newer `progs.src` that starts with a directive names it
+with `#output`. FTEQCC also compiles another `.src` file, such as `csprogs.src`, through its `-srcfile`
+switch; GMQCC and FrikQCC compile `progs.src` only. **Arguments** of a project pipeline stage take the
+compiler's switches, such as `-O2` or `-DDEBUG`.
+
+### Build a Doom 3, Quake 4, Prey or The Dark Mod map
+
+These games have no separate compiler: their own program builds maps with its `dmap` command. The
+**idTech4 dmap** pipeline, and **Run Profile** in Levels for an idTech4 map, run the game installation
+in use, so choose one on the Workspace page first. Its program must include `dmap`: Doom 3, Quake 4,
+Prey, The Dark Mod, dhewm3 and RBDOOM-3-BFG do, but the original Doom 3 BFG Edition program does not.
+
+1. Open the map on the Levels page and choose the **idTech4 dmap** pipeline.
+2. Set **Game folder** on **Launch and Test** if the map belongs to a mod; leave it empty for the base game.
+3. Choose **Run Pipeline** (<kbd>F7</kbd>).
+   The game opens its window, compiles the map and closes again. Leave it to finish, or choose
+   **Cancel** on the Build header to stop it.
+
+SlopStudio copies the map, and its `.script` if there is one, into `.slopstudio/dmap` beside the map
+and points the game there, so nothing is written into your installation and your own game settings
+stay as they are. When the game closes, the `.proc`, `.cm` and `.aas` files it wrote are copied back
+beside the map. The game's console log is read into **Problems** and the Activity Center. A map that
+leaks writes no `.proc`: the build fails with the leak at the top of **Problems** and its `.lin` leak
+line beside the map. Map file names may contain only letters, digits, dots, hyphens and underscores.
 
 ### Make the project's own pipelines
 
@@ -140,8 +198,12 @@ After a run, the **Problems** tab lists every warning and error the compilers re
 file and line. Press <kbd>Enter</kbd> on a problem, or double-click it, to go to it:
 
 - A line inside a brush, patch or entity of the open map selects that object on the Levels page.
-- A line in another text file, such as a shader script, opens the file on the Code page at that line.
+- A line in another text file, such as a shader script or a QuakeC `.qc` file, opens the file on the
+  Code page at that line, and at the column when the compiler gave one.
 - Anything else shows the output of the stage that reported it.
+
+A problem lists the compiler's message without the file, line and level it printed first, which the row
+already shows; a warning's id, such as FTEQCC's `F307`, follows the message.
 
 Right-click a problem for **Copy Message**, which copies the line exactly as the compiler printed it,
 and **Copy All Problems**. Press <kbd>F4</kbd> and <kbd>Shift</kbd>+<kbd>F4</kbd> on any page to step
@@ -227,8 +289,9 @@ those made for **Any game**, and those made for the engine of the installation i
   profile instead. A saved run whose program is not one of your configured compilers asks first, as described in
   [When a build asks before running a program](#when-a-build-asks-before-running-a-program).
 
-Both keep you on the page you are on; the Activity Center shows their progress and the **Problems** tab what the
-compiler reported.
+Both keep you on the page you are on, and so does **Run Profile**; the Activity Center shows their progress. Each
+run is then the latest build result, as a pipeline run is: the **Problems** tab lists what the compiler reported,
+whichever pipeline the Build page shows, <kbd>F4</kbd> steps through it, and a leak draws its trail over the open map.
 
 <details>
 <summary>What each launch profile passes to the game</summary>
@@ -239,6 +302,7 @@ compiler reported.
 | **Quake II source port** | `+set basedir <installation> +set game <game folder> +map <map>` |
 | **Quake III source port** | `+set fs_basepath <installation> +set fs_game <game folder> +devmap <map>` |
 | **Doom source port** | `-iwad <IWAD> -file <built WAD> -warp <map>`, where `MAP07` becomes `-warp 07` and `E2M3` becomes `-warp 2 3` |
+| **Doom 3 engine** | `+set fs_basepath <installation> +set fs_game <game folder> +map <map>`, for Doom 3, Quake 4, Prey, The Dark Mod and Doom 3 source ports |
 | **Custom launch** | Only your **Extra arguments** |
 
 </details>
@@ -248,8 +312,11 @@ compiler reported.
 Quake-family engines only load maps from a game folder's `maps` folder. With **Copy build to game**
 ticked, SlopStudio copies the built BSP, and any `.lit` or `.lux` lighting file beside it, into
 `<installation>/<game folder>/maps` before launching, using the base game's folder when
-**Game folder** is empty. Doom source ports read the built WAD where it is, so nothing is copied for
-Doom.
+**Game folder** is empty. For Doom 3, Quake 4, Prey and The Dark Mod it copies the `.map` with its
+`.script`, `.proc`, `.cm` and `.aas` files, and the map loads by its name without `.map`. Doom source ports read the built WAD where it is, so nothing is copied for
+Doom. Compiled QuakeC (`progs.dat`, `qwprogs.dat`, `csprogs.dat`) goes to the game folder itself,
+where engines load it, and nothing is copied when the compiler already wrote it there. A launch
+profile without `{map}`, such as `-game {mod} +map start`, launches without a built map.
 
 Installation profiles are read-only to start with. The first time a launch needs to copy a map,
 SlopStudio asks whether to **Allow Test Maps** for that installation. If you allow it, the profile
@@ -270,16 +337,18 @@ button's tooltip shows its key in the profile you use.
 - **Package Map** on the Build header releases the pipeline's map for players: its build, the files
   the engine loads beside it and every custom asset it uses, without the game's own files, with a
   readme and release notes. See [Package and release](releases.md).
-- **Add to Package** stages the built map into the open package under `maps/`, ready for Save As; see
-  [Packages](packages.md#save-a-new-package).
+- **Add to Package** stages the built map into the open package under `maps/`, or compiled QuakeC at
+  the package root, ready for Save As; see [Packages](packages.md#save-a-new-package).
 - **Copy Commands** copies every stage's command line, so the same build can run from a shell or CI.
 
-For Quake-family maps, **Build** > **Prepare Build Workspace…** captures the current map, including
-unsaved edits, together with the open package or draft, as verified copies in a new folder. Choose
-**Use in Build** to build from that snapshot, so the build uses exactly the assets you staged.
-**Build** > **Publish Prepared Build…** then writes a PAK or PK3, and **Build** >
-**Deploy Prepared Build…** reviews and installs that package into a game folder, optionally
-launching it. See [prepared builds](../LEVEL_EDITOR.md#prepared-builds-with-current-assets) for the
+For Quake-family and Doom 3 maps, **Build** > **Prepare Build Workspace…** captures the current map,
+including unsaved edits, together with the open package or draft, as verified copies in a new folder.
+Choose **Use in Build** to build from that snapshot, so the build uses exactly the assets you staged.
+**Build** > **Publish Prepared Build…** then writes a PAK, PK3 or, for Doom 3, a PK4 that holds the
+map with its dmap outputs, and **Build** > **Deploy Prepared Build…** reviews and installs that package
+into a game folder, optionally launching it. A Doom 3 package is installed as
+`zz_slopstudio_<map>.pk4`, so the game reads it before its own packages. Maps that use the game's own
+materials may not prepare yet, because their dependency check does not read `.mtr` materials. See [prepared builds](../LEVEL_EDITOR.md#prepared-builds-with-current-assets) for the
 details.
 
 ## Command-line equivalents
@@ -307,12 +376,18 @@ For example:
 slopstudio --cli build plan quake-full --input ./maps/start.map
 slopstudio --cli build run quake-full --input ./maps/start.map --watch
 slopstudio --cli compiler set-path slopmap2-bsp --executable /opt/slopmap2/slopmap2-bsp
+slopstudio --cli compiler set-path fteqcc --executable /opt/fteqcc/fteqcc64
+slopstudio --cli build run quakec-progs --input ./src/progs.src --watch
 slopstudio --cli launch plan --bsp ./maps/start.bsp --deploy
 slopstudio --cli launch run --bsp ./maps/start.bsp --deploy --allow-test-maps
 ```
 
 The pipeline names are `quake-full`, `quake-fast`, `quake-bsp-only`, `quake3-full`,
-`quake3-bsp-only`, `doom-zdbsp` and `doom-zokumbsp`; with `--workspace-root`, the project's own
+`quake3-bsp-only`, `doom-zdbsp`, `doom-zokumbsp`, `quakec-progs`, `quakec-gmqcc` and `idtech4-dmap`, and the QuakeC
+profiles are `quakec-fteqcc`, `quakec-gmqcc` and `quakec-frikqcc`. `idtech4-dmap`, and
+`compiler plan` and `compiler run` with the `idtech4-dmap` profile, run the installation
+`--installation <id>` names (else the project's, else the one in use), with `--mod <folder>` as its
+game folder; with `--workspace-root`, the project's own
 pipelines can be named too, and `--variable NAME=VALUE` sets a variable such as `MOD` for one run.
 `build plan` and `build run` use your compiler paths, look for compilers on your PATH and in the
 folders given with `--compiler-search-paths`, and use the manifest of a project given with

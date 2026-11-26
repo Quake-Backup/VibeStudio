@@ -25,6 +25,17 @@ int main(int argc, char** argv)
 	report = parseLanguageDiagnostics(QJsonArray {diagnostic, bad}, unicode, 2, true, QStringLiteral("pull"));
 	ok &= expect(report.items.size() == 1 && report.skipped == 1 && report.limited, "reject a range that splits a Unicode character with explicit partial status");
 	ok &= expect(!parseLanguageDiagnostics(QJsonObject {}, unicode, 2, true, QStringLiteral("pull")).error.isEmpty(), "a malformed list cannot be reported as clean diagnostics");
+	{
+		// LSP 3.17: a character past the line's end means the end of the line,
+		// and an end-of-file report one line past the last is the text's end.
+		auto pastLine = diagnostic; pastLine.insert(QStringLiteral("range"), range(3, 12));
+		auto pastEnd = diagnostic; pastEnd.insert(QStringLiteral("range"), QJsonObject {{QStringLiteral("start"), QJsonObject {{QStringLiteral("line"), 5}, {QStringLiteral("character"), 0}}},
+			{QStringLiteral("end"), QJsonObject {{QStringLiteral("line"), 5}, {QStringLiteral("character"), 4}}}});
+		report = parseLanguageDiagnostics(QJsonArray {pastLine, pastEnd}, unicode, 2, true, QStringLiteral("pull"));
+		ok &= expect(report.items.size() == 2 && report.skipped == 0 && !report.limited
+			&& report.items[0].location.character == 3 && report.items[0].location.endCharacter == 7
+			&& report.items[1].location.line == 1 && report.items[1].location.character == 0 && report.items[1].location.endLine == 1, "out-of-line diagnostic positions are clamped and kept");
+	}
 	QJsonArray excessive; for (int i = 0; i < 2001; ++i) { excessive << diagnostic; }
 	report = parseLanguageDiagnostics(excessive, unicode, 2, true, QStringLiteral("pull"));
 	ok &= expect(report.limited && report.items.size() == 2000, "diagnostic list retention is bounded");

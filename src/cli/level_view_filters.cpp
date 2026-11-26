@@ -1,5 +1,6 @@
 #include "cli/level_view_filters.h"
 #include "core/entity_builtin_catalogue.h"
+#include "core/entity_builtin_idtech4.h"
 #include "core/entity_definitions.h"
 #include "core/level_filter_tags.h"
 #include "core/level_material_paint.h"
@@ -71,7 +72,7 @@ LevelViewFiltersCliResult runLevelViewFilters(const QStringList& arguments)
 	const bool quakeFamily = levelFilterTagsApply(document);
 	// Without --definitions the map's game brings its built-in classes, as
 	// the View tab does without project definitions.
-	EntityDefinitionCatalogue catalogue = quakeFamily ? builtinEntityDefinitions(builtinEntityGameForMap(document)) : EntityDefinitionCatalogue();
+	EntityDefinitionCatalogue catalogue = quakeFamily ? builtinEntityDefinitionsForMap(document) : EntityDefinitionCatalogue();
 	if (values.contains("--definitions")) {
 		catalogue = loadEntityDefinitions({QFileInfo(values.value("--definitions").first()).absoluteFilePath()});
 		if (catalogue.isEmpty()) { return fail(4,Text::tr("No entity classes were read from %1.").arg(QDir::toNativeSeparators(values.value("--definitions").first()))); }
@@ -191,6 +192,7 @@ LevelViewFiltersCliResult runLevelViewFilters(const QStringList& arguments)
 	result.payload.insert("source",document.sourcePath); result.payload.insert("sourceSha256",QString::fromLatin1(document.sourceContentHash.toHex()));
 	QJsonObject shaderReport{{"package",materials.sourcePath},{"read",!packagePath.isEmpty() && document.format == LevelMapFormat::Quake3Map},
 		{"scripts",materials.scriptCount},{"shaders",materials.scriptedShaderCount},{"names",static_cast<int>(materials.shaders.size())},
+		{"doom3Materials",static_cast<int>(materials.doom3.size())},
 		{"complete",materials.complete},{"warnings",QJsonArray::fromStringList(materials.warnings)}};
 	result.payload.insert("shaders",shaderReport);
 	result.lines.append(Text::tr("View filters query: the map and the View tab's saved filters are unchanged."));

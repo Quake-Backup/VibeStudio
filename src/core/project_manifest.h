@@ -35,7 +35,7 @@ struct ProjectReleaseSettings {
 	QString license;
 	// Package file name without extension; defaults to a slug of the title.
 	QString packageName;
-	// pk3, pak, wad or zip; defaults to the game's usual format.
+	// pk3, pk4, pak, wad or zip; defaults to the game's usual format.
 	QString packageFormat;
 	// The folder players install into (baseq3, id1, or a mod folder).
 	QString gameFolder;
@@ -138,8 +138,9 @@ QString effectiveProjectGameKey(const ProjectManifest& manifest, const GameInsta
 // game folder, output folder and changelog file. The package format stays
 // empty unless the project chose one, so the planner can pick per scope.
 ProjectReleaseSettings effectiveProjectReleaseSettings(const ProjectManifest& manifest, const QString& gameKey);
-// The default package format id for a game: pk3 for Quake III, pak for Quake
-// and Quake II, wad for the Doom family, zip otherwise.
+// The default package format id for a game: pk3 for Quake III, pk4 for Doom 3,
+// Quake 4, Prey and The Dark Mod, pak for Quake and Quake II, wad for the Doom
+// family, zip otherwise.
 QString defaultReleasePackageFormat(const QString& gameKey);
 // A file-name-safe slug: lower case letters, digits, '-' and '_'.
 QString releaseSlug(const QString& text);

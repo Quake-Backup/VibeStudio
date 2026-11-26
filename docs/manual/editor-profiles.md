@@ -36,7 +36,7 @@ profiles, then adjust its gestures and keys to suit you.
 ## What a profile does not change
 
 - **Your maps.** Every profile edits the same documents with the same undo, assets and build services. The Hammer
-  profile does not add VMF files, and the DarkRadiant profile does not add Doom 3 maps.
+  profile does not add VMF files, and Doom 3 maps open in every profile, not only DarkRadiant's.
 - **The rest of the studio.** Other pages, panels and docks stay as they are. The **Models** page and the Mesh Editor
   have their own profiles, modelled on Blender, 3ds Max and MilkShape 3D (see
   [Choose your controls](models.md#choose-your-controls)); they follow the **Blender Style** level profile until
@@ -621,7 +621,7 @@ turn the far clip on and off and shorten or lengthen its draw distance.
 1.5 area selection adds members instead of toggling them, and surface paste uses the hit face.
 Native replacement-area selection, component manipulators,
 Z-checker and preference imports are not reproduced. The 1.4 preset keeps <kbd>Shift</kbd>+<kbd>L</kbd>
-for Load Leak Trail; 1.5 leaves it unassigned. Neither preset adds Doom 3 map support.
+for Load Leak Trail; 1.5 leaves it unassigned. Doom 3 maps open the same way in either preset.
 
 </details>
 
@@ -739,7 +739,7 @@ ID `darkradiant`, also `dark-radiant`. 3D camera beside a 2D view, 8-unit grid. 
 | Save Map As | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> |
 | Grid 1 to 256 | <kbd>1</kbd> to <kbd>9</kbd> |
 
-**3D Wireframe** has no key. Choosing it does not add Doom 3 or Quake 4 formats or a Dark Mod game connection.
+**3D Wireframe** has no key. Doom 3 and Quake 4 maps open in every profile; choosing it does not add a Dark Mod game connection.
 
 </details>
 

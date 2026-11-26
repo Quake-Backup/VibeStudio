@@ -62,6 +62,28 @@ int main(int argc, char** argv)
 	}
 	ok &= expect(cppMatches == 2, "catalog metadata supplies language and size queries without content reads");
 	ok &= expect(codeFileLanguageId(QStringLiteral("GAME.QH")) == QStringLiteral("quakec") && codeFileLanguageId(QStringLiteral("progs.src")) == QStringLiteral("quakec"), "QuakeC headers and source lists use the same language classification");
+	const auto language = [](const char* path) { return codeFileLanguageId(QString::fromLatin1(path)); };
+	const auto candidate = [](const char* path) { return isCodeFileCandidate(QString::fromLatin1(path)); };
+	ok &= expect(language("DECORATE") == QStringLiteral("decorate") && language("actors/zmapinfo.txt") == QStringLiteral("mapinfo")
+		&& language("actors/x.zs") == QStringLiteral("zscript") && language("d.deh") == QStringLiteral("dehacked") && language("p.bex") == QStringLiteral("dehacked")
+		&& language("SNDINFO.lmp") == QStringLiteral("sndinfo") && language("language.enu") == QStringLiteral("zdoom-lump")
+		&& language("DECORATE.weapons") == QStringLiteral("decorate") && language("textures.shader") == QStringLiteral("shader")
+		&& language("acs/doors.acs") == QStringLiteral("acs") && language("README") == QStringLiteral("plain-text"),
+		"Doom lumps resolve by name where the suffix does not decide");
+	ok &= expect(candidate("x.zs") && candidate("d.deh") && candidate("p.bex") && candidate("DECORATE.weapons") && candidate("base.mtr") && candidate("main.gui")
+		&& candidate("doom_main.script") && candidate("weapons.sndshd") && !candidate("gfx/palette.lmp") && !candidate("texture.tga"),
+		"Doom and idTech4 text files are Code candidates; binary lumps are not");
+	ok &= expect(language("x.slopworkspace") == QStringLiteral("json") && language("x.sloppackage") == QStringLiteral("json") && language("init.lua") == QStringLiteral("lua")
+		&& language("ui/main.menu") == QStringLiteral("q3-menu") && language("scripts/a.arena") == QStringLiteral("info-block") && language("bots/a.bot") == QStringLiteral("info-block")
+		&& language("def/monsters.def") == QStringLiteral("entity-def") && language("maps/q3dm1.ent") == QStringLiteral("map-source")
+		&& language("materials/base.mtr") == QStringLiteral("doom3-material") && language("guis/main.gui") == QStringLiteral("doom3-gui")
+		&& language("script/doom_main.script") == QStringLiteral("doom3-script") && language("particles/smoke.prt") == QStringLiteral("doom3-decl")
+		&& language("meson_options.txt") == QStringLiteral("meson") && language("settings.ini") == QStringLiteral("ini"),
+		"studio JSON documents and the Quake III, Lua and idTech4 formats have their own languages");
+	ok &= expect(codeFileLanguageIds().size() >= 26 && codeFileLanguageIds().last() == QStringLiteral("plain-text")
+		&& codeFileLanguagePatterns(QStringLiteral("quakec")).contains(QStringLiteral(".qh")) && codeFileLanguagePatterns(QStringLiteral("quakec")).contains(QStringLiteral("progs.src"))
+		&& codeFileLanguagePatterns(QStringLiteral("decorate")).contains(QStringLiteral("DECORATE")) && codeFileLanguagePatterns(QStringLiteral("no-such")).isEmpty(),
+		"the file table lists its ids and what selects each");
 	request.maxFiles = int(sources.size());
 	ok &= expect(listCodeFiles(request).complete, "an exact file limit is complete when no additional candidate exists");
 	request.maxFiles = 1;

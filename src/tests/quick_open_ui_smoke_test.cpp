@@ -10,6 +10,8 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QImage>
+#include <QKeyEvent>
+#include <QStackedWidget>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -71,6 +73,10 @@ int main(int argc, char** argv)
 		&& write(QDir(root).filePath(QStringLiteral(".agents/ignored.cfg"))) && write(QDir(other).filePath(QStringLiteral("other.qc"))), "create finder fixtures");
 	ok &= expect(saveProjectManifest(defaultProjectManifest(root, QStringLiteral("Finder project")))
 		&& saveProjectManifest(defaultProjectManifest(other, QStringLiteral("Other project"))), "create project context fixtures");
+	ok &= expect(write(QDir(root).filePath(QStringLiteral("scripts/nav.shader")), "// navigation fixture\ntextures/nav/wall\n{\n}\n")
+		&& write(QDir(root).filePath(QStringLiteral("defs/nav.def")), "// navigation fixture\n/*QUAKED nav_thing (1 0 0) (-8 -8 -8) (8 8 8)\n*/\n")
+		&& write(QDir(root).filePath(QStringLiteral("src/lines.cpp")), "// one\n// two\n// three\n// four\n// five\n")
+		&& write(QDir(root).filePath(QStringLiteral("maps/nav.map")), "// navigation fixture\n{\n\"classname\" \"worldspawn\"\n}\n"), "create routing fixtures");
 	QImage texture(4, 4, QImage::Format_RGB32);
 	texture.fill(QColor(80, 140, 200));
 	const QString imagePath = QDir(root).filePath(QStringLiteral("textures/preview.png"));
@@ -119,7 +125,55 @@ int main(int argc, char** argv)
 	ok &= expect(waitFor([&]() { return !worker.busy(); }) && result.state == OperationState::Warning && result.warnings.size() >= 2, "project and archive bounds produce explicit partial results");
 	request.maxProjectFiles = 20000;
 	request.maxPackageEntries = 100000;
+	// A place after a path, as compilers print it.
+	{
+		TextLocation location;
+		ok &= expect(splitTextLocation(QStringLiteral("progs/client.qc:120"), &location) && location.path == QStringLiteral("progs/client.qc")
+			&& location.line == 120 && location.column == 0, "path:line splits off the line");
+		ok &= expect(splitTextLocation(QStringLiteral("client.qc:120:8"), &location) && location.path == QStringLiteral("client.qc")
+			&& location.line == 120 && location.column == 8, "path:line:column splits off both");
+		ok &= expect(splitTextLocation(QStringLiteral("weapons.qc(12,3):"), &location) && location.path == QStringLiteral("weapons.qc")
+			&& location.line == 12 && location.column == 3, "path(line,column) as MSVC-style compilers print it");
+		ok &= expect(splitTextLocation(QStringLiteral("C:\\Games\\id1\\autoexec.cfg:7"), &location) && location.path == QStringLiteral("C:\\Games\\id1\\autoexec.cfg")
+			&& location.line == 7, "a Windows path keeps its drive");
+		ok &= expect(!splitTextLocation(QStringLiteral("C:12"), nullptr) && !splitTextLocation(QStringLiteral("client.qc"), nullptr)
+			&& !splitTextLocation(QStringLiteral("client.qc:0"), nullptr) && !splitTextLocation(QStringLiteral(":12"), nullptr), "text without a usable line is left alone");
+	}
 	applyStudioTheme(app, studioThemeTokens(StudioTheme::Dark, UiDensity::Standard, 100));
+	{
+		// Open documents lead, a typed place is kept apart from the filter,
+		// a full path opens a file that is not listed, and Shift+Enter asks
+		// for the text.
+		QuickOpenDialog picker;
+		picker.setAcceptsLocations(true);
+		picker.resize(700, 530);
+		picker.show();
+		auto* filter = picker.findChild<QLineEdit*>(QStringLiteral("quickOpenFilter"));
+		auto* list = picker.findChild<QListWidget*>(QStringLiteral("quickOpenList"));
+		picker.setEntries({{main, QStringLiteral("main.cpp"), QStringLiteral("src"), QStringLiteral("Project")},
+			{QStringLiteral("other"), QStringLiteral("alpha.qc"), QStringLiteral("progs"), QStringLiteral("Project")}});
+		picker.setOpenEntries({{QStringLiteral("codetab:draft"), QStringLiteral("Untitled 1"), {}, QStringLiteral("Open")},
+			{QStringLiteral("codetab:main"), QStringLiteral("main.cpp"), QStringLiteral("src"), QStringLiteral("Open")}}, {main});
+		ok &= expect(list->count() == 3 && list->item(0)->data(Qt::UserRole + 4).toString() == QStringLiteral("codetab:draft")
+			&& list->item(1)->data(Qt::UserRole + 4).toString() == QStringLiteral("codetab:main"), "open tabs, drafts included, lead and stand for their files");
+		QString chosen;
+		QObject::connect(&picker, &QuickOpenDialog::entryChosen, &picker, [&](const QString& key) { chosen = key; });
+		filter->setText(QStringLiteral("alpha.qc:12:3"));
+		ok &= expect(waitFor([&]() { return !picker.filtering(); }) && list->count() == 1 && list->item(0)->text() == QStringLiteral("alpha.qc"), "the line after a name does not filter");
+		if (list->count() == 1) { list->itemActivated(list->item(0)); }
+		ok &= expect(chosen == QStringLiteral("other") && picker.chosenLine() == 12 && picker.chosenColumn() == 3 && !picker.chosenAsText(), "the chosen entry carries the typed place");
+		picker.show();
+		filter->setText(QDir::toNativeSeparators(QDir(root).filePath(QStringLiteral("progs/alpha.qc"))));
+		ok &= expect(waitFor([&]() { return !picker.filtering(); }) && list->count() >= 1 && list->item(0)->text() == QStringLiteral("alpha.qc"), "a pasted path finds the file it ends with");
+		const QString unlisted = temp.filePath(QStringLiteral("outside/notes.txt"));
+		ok &= expect(write(unlisted, "notes\n"), "write a file outside the project");
+		filter->setText(QDir::toNativeSeparators(unlisted) + QStringLiteral(":1"));
+		ok &= expect(waitFor([&]() { return !picker.filtering(); }) && list->count() == 1 && list->item(0)->data(Qt::UserRole + 4).toString() == QDir::cleanPath(unlisted),
+			"a full path names a file outside the catalogue");
+		QKeyEvent shiftEnter(QEvent::KeyPress, Qt::Key_Return, Qt::ShiftModifier);
+		QCoreApplication::sendEvent(filter, &shiftEnter);
+		ok &= expect(chosen == QDir::cleanPath(unlisted) && picker.chosenAsText() && picker.chosenLine() == 1 && !picker.isVisible(), "Shift+Enter asks for the text");
+	}
 	{
 		QuickOpenDialog picker;
 		picker.resize(700, 530);
@@ -219,6 +273,40 @@ int main(int argc, char** argv)
 			if (list->count() == 1) { list->itemActivated(list->item(0)); }
 			auto* editor = shell.findChild<QPlainTextEdit*>(QStringLiteral("codeEditor"));
 			ok &= expect(editor && editor->toPlainText().contains(QStringLiteral("int main")) && !editor->isReadOnly() && !picker->isVisible(), "selection opens a discovered source through the editable Code document service");
+			auto* modes = shell.findChild<QStackedWidget*>(QStringLiteral("modeStack"));
+			constexpr int codePage = 6;
+			QLineEdit* definitionPath = nullptr;
+			for (QLineEdit* field : shell.findChildren<QLineEdit*>()) {
+				if (field->accessibleName() == QStringLiteral("Entity definition path")) { definitionPath = field; }
+			}
+			const QString keptDefinitions = definitionPath ? definitionPath->text() : QString();
+			// On the Code page, shaders and entity definitions open as text, and
+			// Levels keeps its definition path.
+			for (const QString& name : {QStringLiteral("nav.shader"), QStringLiteral("nav.def")}) {
+				action->trigger();
+				filter->setText(name);
+				const bool found = waitFor([&]() { return !picker->catalogBusy() && !picker->filtering(); }) && list->count() >= 1;
+				if (found) { list->itemActivated(list->item(0)); }
+				ok &= expect(found && editor && editor->toPlainText().contains(QStringLiteral("navigation fixture")) && modes && modes->currentIndex() == codePage
+					&& definitionPath && definitionPath->text() == keptDefinitions, "Go to File on the Code page opens shaders and definitions as text");
+			}
+			// A line after the name opens there; the open tabs lead the list.
+			action->trigger();
+			filter->setText(QStringLiteral("lines.cpp:4:2"));
+			if (waitFor([&]() { return !picker->catalogBusy() && !picker->filtering(); }) && list->count() == 1) { list->itemActivated(list->item(0)); }
+			ok &= expect(editor && editor->textCursor().blockNumber() == 3 && editor->textCursor().positionInBlock() == 1, "name:line:column opens the file at that place");
+			action->trigger();
+			filter->clear();
+			ok &= expect(waitFor([&]() { return !picker->catalogBusy() && !picker->filtering(); }) && list->count() > 0
+				&& list->item(0)->data(Qt::UserRole + 4).toString().startsWith(QStringLiteral("codetab:")), "open tabs lead Go to File");
+			// Shift+Enter opens a map as text instead of in Levels.
+			filter->setText(QStringLiteral("nav.map"));
+			if (waitFor([&]() { return !picker->catalogBusy() && !picker->filtering(); }) && list->count() >= 1) {
+				QKeyEvent shiftEnter(QEvent::KeyPress, Qt::Key_Return, Qt::ShiftModifier);
+				QCoreApplication::sendEvent(filter, &shiftEnter);
+			}
+			ok &= expect(editor && editor->toPlainText().contains(QStringLiteral("navigation fixture")) && editor->toPlainText().contains(QStringLiteral("worldspawn"))
+				&& modes && modes->currentIndex() == codePage, "Shift+Enter opens a map as text in Code");
 			action->trigger();
 			filter->setText(QStringLiteral("preview.png"));
 			ok &= expect(waitFor([&]() { return !picker->catalogBusy() && !picker->filtering(); }) && list->count() == 1, "loose media is discoverable alongside sources");

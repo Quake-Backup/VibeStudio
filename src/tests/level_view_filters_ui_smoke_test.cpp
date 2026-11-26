@@ -135,6 +135,14 @@ int main(int argc, char** argv)
 		}
 		return ids;
 	}();
+	// The kinds a Quake III map offers: every kind but the idTech4 ones.
+	const QStringList quake3Kinds = [&kinds] {
+		QStringList ids = kinds;
+		for (const char* id : {"moveable-clip", "shadows", "visportals", "aas-solid", "aas-obstacle"}) {
+			ids.removeAll(QString::fromLatin1(id));
+		}
+		return ids;
+	}();
 	const QHash<QString, QString> nrcKeys {{QStringLiteral("world"), QStringLiteral("Alt+1")}, {QStringLiteral("entities"), QStringLiteral("Alt+2")},
 		{QStringLiteral("liquids"), QStringLiteral("Alt+5")}, {QStringLiteral("caulk"), QStringLiteral("Alt+6")}, {QStringLiteral("clip"), QStringLiteral("Alt+7")},
 		{QStringLiteral("paths"), QStringLiteral("Alt+8")}, {QStringLiteral("lights"), QStringLiteral("Alt+0")}, {QStringLiteral("detail"), QStringLiteral("Ctrl+D")},
@@ -179,15 +187,22 @@ int main(int argc, char** argv)
 				}
 				const bool nrc = profileId == QLatin1String("netradiant-custom");
 
-				// Every kind is a checkable, described command, checked while shown.
+				// Every kind is a checkable, described command, checked while shown
+				// and enabled where the map offers it (the idTech4 kinds are not
+				// offered on this Quake III map).
+				QSet<QString> offered;
+				for (const LevelViewFilter& filter : levelViewFilters(shell.levelDocument())) {
+					offered.insert(filter.id);
+				}
 				for (const QString& kind : kinds) {
 					QAction* toggle = command(kind);
 					CommandPaletteEntry entry;
 					if (!expect(toggle, "kind command exists", kind)) {
 						continue;
 					}
-					expect(toggle->isCheckable() && toggle->isChecked() && toggle->isEnabled() && !toggle->text().isEmpty() && !toggle->statusTip().isEmpty(),
-						"kind command is checked, enabled and described", kind);
+					expect(toggle->isCheckable() && toggle->isChecked() && toggle->isEnabled() == offered.contains(kind) && !toggle->text().isEmpty()
+							&& !toggle->statusTip().isEmpty(),
+						"kind command is checked, enabled where offered and described", kind);
 					expect(commandPaletteEntryForCommandId(toggle->objectName(), &entry) && !entry.label.isEmpty() && !entry.summary.isEmpty(),
 						"kind command is in the shared registry", kind);
 					const QList<QKeySequence> wanted = nrc && nrcKeys.contains(kind) ? QList<QKeySequence> {QKeySequence(nrcKeys.value(kind))} : QList<QKeySequence> {};
@@ -269,7 +284,7 @@ int main(int argc, char** argv)
 
 				// Invert Filters from the command, then from the View tab's button.
 				action(QStringLiteral("map.invertFilters"))->trigger();
-				QStringList invertedOff = kinds;
+				QStringList invertedOff = quake3Kinds;
 				invertedOff.removeAll(QStringLiteral("world"));
 				invertedOff.removeAll(QStringLiteral("lights"));
 				const int invertedCount = static_cast<int>(levelViewFilteredObjects(shell.levelDocument(), invertedOff).size());
@@ -346,7 +361,7 @@ int main(int argc, char** argv)
 			"the saved list comes back", QString::number(view->filteredCount()));
 		action(QStringLiteral("map.invertFilters"))->trigger();
 		const QStringList off = levelViewFiltersFromSaved(savedFilters());
-		expect(off.value(0) == QLatin1String("things:1") && !off.contains(QStringLiteral("world")) && off.size() == kinds.size(),
+		expect(off.value(0) == QLatin1String("things:1") && !off.contains(QStringLiteral("world")) && off.size() == quake3Kinds.size(),
 			"Invert keeps kinds saved for other formats", off.join(QLatin1Char(',')));
 		action(QStringLiteral("map.resetFilters"))->trigger();
 

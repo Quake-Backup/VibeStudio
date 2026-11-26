@@ -362,9 +362,63 @@ QVector<GameStockPackage> gameStockPackageCandidates(const QString& gameKey)
 		add(QStringLiteral("heretic.wad"), QStringLiteral("base"), QCoreApplication::translate("SlopStudioAssetRegister", "Heretic"));
 		add(QStringLiteral("hexen.wad"), QStringLiteral("base"), QCoreApplication::translate("SlopStudioAssetRegister", "Hexen"));
 		add(QStringLiteral("hexdd.wad"), QStringLiteral("expansion"), QCoreApplication::translate("SlopStudioAssetRegister", "Deathkings of the Dark Citadel"));
+	} else if (key == QStringLiteral("doom3")) {
+		// idTech4 games load every .pk4 of a game folder, a later name over an
+		// earlier one (DOOM-3 neo/framework/FileSystem.cpp AddGameDirectory,
+		// a9c49da5), so their stock packages are globs in name order. Doom 3
+		// BFG Edition's .resources archives are not read.
+		add(QStringLiteral("base/*.pk4"), QStringLiteral("base"), QCoreApplication::translate("SlopStudioAssetRegister", "Doom 3"));
+		add(QStringLiteral("d3xp/*.pk4"), QStringLiteral("expansion"), QCoreApplication::translate("SlopStudioAssetRegister", "Resurrection of Evil"));
+	} else if (key == QStringLiteral("quake4")) {
+		add(QStringLiteral("q4base/*.pk4"), QStringLiteral("base"), QCoreApplication::translate("SlopStudioAssetRegister", "Quake 4"));
+	} else if (key == QStringLiteral("prey")) {
+		add(QStringLiteral("base/*.pk4"), QStringLiteral("base"), QCoreApplication::translate("SlopStudioAssetRegister", "Prey"));
+	} else if (key == QStringLiteral("darkmod")) {
+		add(QStringLiteral("darkmod/*.pk4"), QStringLiteral("base"), QCoreApplication::translate("SlopStudioAssetRegister", "The Dark Mod"));
 	}
 	return packages;
 }
+
+namespace {
+
+// The files a stock candidate names under `root`: the one file, or for a
+// glob such as "base/*.pk4" every match in its folder, in name order. Each
+// folder is matched without regard to case, as findInstallationFile matches.
+QStringList stockCandidateFiles(const QString& root, const QString& relativePath)
+{
+	if (!relativePath.contains(QLatin1Char('*'))) {
+		const QString found = findInstallationFile(root, relativePath);
+		return found.isEmpty() ? QStringList() : QStringList {found};
+	}
+	const qsizetype slash = relativePath.lastIndexOf(QLatin1Char('/'));
+	const QString folderPath = slash < 0 ? QString() : relativePath.left(slash);
+	const QString pattern = relativePath.mid(slash + 1);
+	QString folder = QDir::cleanPath(root);
+	for (const QString& part : folderPath.split(QLatin1Char('/'), Qt::SkipEmptyParts)) {
+		QString next;
+		for (const QFileInfo& child : QDir(folder).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+			if (child.fileName().compare(part, Qt::CaseInsensitive) == 0) {
+				next = child.absoluteFilePath();
+				break;
+			}
+		}
+		if (next.isEmpty()) {
+			return {};
+		}
+		folder = next;
+	}
+	QStringList files;
+	QDir directory(folder);
+	directory.setNameFilters({pattern});
+	directory.setFilter(QDir::Files);
+	directory.setSorting(QDir::Name | QDir::IgnoreCase);
+	for (const QFileInfo& file : directory.entryInfoList()) {
+		files << file.absoluteFilePath();
+	}
+	return files;
+}
+
+} // namespace
 
 QVector<GameAssetRegisterSource> discoverGameStockSources(const GameInstallationProfile& installation, QStringList* warnings)
 {
@@ -405,8 +459,7 @@ QVector<GameAssetRegisterSource> discoverGameStockSources(const GameInstallation
 	for (const GameStockPackage& candidate : gameStockPackageCandidates(installation.gameKey)) {
 		// findInstallationFile (core/game_installation.h) matches each path
 		// component without regard to case, as the engines do.
-		const QString found = findInstallationFile(root, candidate.relativePath);
-		if (!found.isEmpty()) {
+		for (const QString& found : stockCandidateFiles(root, candidate.relativePath)) {
 			append(found, candidate.role, candidate.label);
 		}
 	}
@@ -581,7 +634,11 @@ GameAssetRegisterBuildResult buildGameAssetRegister(const GameAssetRegisterBuild
 			++fileCount;
 
 			const QString lower = entry.virtualPath.toLower();
-			if (lower.startsWith(QStringLiteral("scripts/")) && lower.endsWith(QStringLiteral(".shader"))) {
+			// idTech4 materials are declared like Quake III shaders, a name and a
+			// braced body, in materials/*.mtr; their names share the index.
+			const bool shaderScript = lower.startsWith(QStringLiteral("scripts/")) && lower.endsWith(QStringLiteral(".shader"));
+			const bool materialScript = lower.startsWith(QStringLiteral("materials/")) && lower.endsWith(QStringLiteral(".mtr"));
+			if (shaderScript || materialScript) {
 				if (qint64(entry.sizeBytes) > kMaximumScriptBytes || scriptBytes + qint64(entry.sizeBytes) > kMaximumAllScriptBytes) {
 					result.warnings << QCoreApplication::translate("SlopStudioAssetRegister", "%1: shader script %2 is over the scan budget; its shaders were not indexed.").arg(source.relativePath, entry.virtualPath);
 				} else {

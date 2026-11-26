@@ -15,27 +15,87 @@
 namespace slopstudio {
 namespace {
 
-const QHash<QString, QString>& languageExtensions()
+// One row per language: its id, its suffixes, whole file names (lower case)
+// and Doom lump names (upper case, matched on the name before the first dot).
+// Lump names follow the ZDoom wiki's list of text lumps
+// (https://zdoom.org/wiki/Category:Special_lumps).
+struct LanguageRow {
+	const char* id;
+	const char* suffixes;
+	const char* fileNames;
+	const char* lumpNames;
+};
+
+constexpr LanguageRow kLanguageRows[] = {
+	{"config", "cfg rc scr skin", "", "KEYCONF"},
+	{"quakec", "qc qh", "progs.src csprogs.src menu.src", ""},
+	{"shader", "shader", "", ""},
+	// q3map2's exported entity lists (.ent) are "{ "key" "value" }" blocks.
+	{"map-source", "map ent", "", ""},
+	{"entity-def", "def fgd", "", ""},
+	{"ini", "ini conf", "", ""},
+	{"q3-menu", "menu", "", ""},
+	{"info-block", "arena bot", "", ""},
+	{"json", "json slopworkspace sloppackage vsproj vsmanifest", "", ""},
+	{"cpp", "c cc cpp cxx h hh hpp hxx inl", "", ""},
+	{"python", "py", "", ""},
+	{"meson", "meson", "meson.build meson.options meson_options.txt", ""},
+	{"lua", "lua", "", ""},
+	{"acs", "acs", "", ""},
+	{"decorate", "dec", "", "DECORATE"},
+	{"zscript", "zs zsc", "", "ZSCRIPT"},
+	{"mapinfo", "", "", "MAPINFO ZMAPINFO EMAPINFO UMAPINFO"},
+	{"sndinfo", "", "", "SNDINFO"},
+	{"animdefs", "", "", "ANIMDEFS"},
+	{"dehacked", "deh bex", "", "DEHACKED"},
+	{"zdoom-lump", "", "", "GLDEFS MENUDEF SBARINFO TEXTURES LOCKDEFS MODELDEF DECALDEF FONTDEFS TERRAIN CVARINFO LANGUAGE "
+		"VOXELDEF SNDSEQ REVERBS GAMEINFO TRNSLATE LOADACS ALTHUDCF"},
+	{"doom3-material", "mtr", "", ""},
+	{"doom3-gui", "gui", "", ""},
+	{"doom3-script", "script", "", ""},
+	{"doom3-decl", "sndshd prt af fx pda lang guide", "", ""},
+	{"plain-text", "txt md log csv tsv yaml yml toml xml cmake sh bat ps1 js ts", "cmakelists.txt .gitignore .editorconfig", ""},
+};
+
+struct LanguageTable {
+	QHash<QString, QString> bySuffix;
+	QHash<QString, QString> byFileName;
+	QHash<QString, QString> byLumpName;
+	QStringList ids;
+};
+
+QStringList splitWords(const char* words)
 {
-	static const QHash<QString, QString> values = []() {
-		QHash<QString, QString> map;
-		const auto add = [&](const char* language, const char* extensions) {
-			for (const auto& extension : QString::fromLatin1(extensions).split(QLatin1Char(' '))) { map.insert(extension, QString::fromLatin1(language)); }
-		};
-		add("config", "cfg rc scr skin");
-		add("quakec", "qc qh");
-		add("shader", "shader");
-		add("map-source", "map");
-		add("entity-def", "def ent fgd");
-		add("ini", "ini arena menu bot conf");
-		add("json", "json vsproj vsmanifest");
-		add("cpp", "c cc cpp cxx h hh hpp hxx inl");
-		add("python", "py");
-		add("meson", "meson");
-		add("plain-text", "txt md log csv tsv yaml yml toml xml cmake sh bat ps1 lua js ts acs dec zsc");
-		return map;
+	return QString::fromLatin1(words).split(QLatin1Char(' '), Qt::SkipEmptyParts);
+}
+
+const LanguageTable& languageTable()
+{
+	static const LanguageTable table = []() {
+		LanguageTable values;
+		for (const LanguageRow& row : kLanguageRows) {
+			const QString id = QString::fromLatin1(row.id);
+			values.ids << id;
+			for (const QString& suffix : splitWords(row.suffixes)) { values.bySuffix.insert(suffix, id); }
+			for (const QString& name : splitWords(row.fileNames)) { values.byFileName.insert(name, id); }
+			for (const QString& lump : splitWords(row.lumpNames)) { values.byLumpName.insert(lump, id); }
+		}
+		return values;
 	}();
-	return values;
+	return table;
+}
+
+// The language a Doom lump name gives a file whose suffix does not decide:
+// "DECORATE", "zmapinfo.txt", "SNDINFO.lmp", "language.enu".
+QString lumpLanguageId(const QFileInfo& info)
+{
+	const QString suffix = info.suffix().toLower();
+	const LanguageTable& table = languageTable();
+	const QString bySuffix = table.bySuffix.value(suffix);
+	if (!suffix.isEmpty() && !bySuffix.isEmpty() && bySuffix != QStringLiteral("plain-text")) {
+		return {};
+	}
+	return table.byLumpName.value(info.fileName().section(QLatin1Char('.'), 0, 0).toUpper());
 }
 
 } // namespace
@@ -43,19 +103,35 @@ const QHash<QString, QString>& languageExtensions()
 QString codeFileLanguageId(const QString& path)
 {
 	const QFileInfo info(path);
-	const QString name = info.fileName().toLower();
-	if (name == QStringLiteral("progs.src")) { return QStringLiteral("quakec"); }
-	if (name == QStringLiteral("meson.build") || name == QStringLiteral("meson.options")) { return QStringLiteral("meson"); }
-	return languageExtensions().value(info.suffix().toLower(), QStringLiteral("plain-text"));
+	const LanguageTable& table = languageTable();
+	if (const QString byName = table.byFileName.value(info.fileName().toLower()); !byName.isEmpty()) { return byName; }
+	if (const QString byLump = lumpLanguageId(info); !byLump.isEmpty()) { return byLump; }
+	return table.bySuffix.value(info.suffix().toLower(), QStringLiteral("plain-text"));
+}
+
+QStringList codeFileLanguageIds()
+{
+	return languageTable().ids;
+}
+
+QStringList codeFileLanguagePatterns(const QString& languageId)
+{
+	QStringList patterns;
+	for (const LanguageRow& row : kLanguageRows) {
+		if (languageId != QLatin1String(row.id)) { continue; }
+		for (const QString& suffix : splitWords(row.suffixes)) { patterns << QLatin1Char('.') + suffix; }
+		patterns << splitWords(row.fileNames) << splitWords(row.lumpNames);
+	}
+	return patterns;
 }
 
 bool isCodeFileCandidate(const QString& path)
 {
 	const QFileInfo info(path);
 	const QString name = info.fileName().toLower();
-	return !name.isEmpty() && (info.suffix().isEmpty() || languageExtensions().contains(info.suffix().toLower())
-		|| name == QStringLiteral("progs.src") || name == QStringLiteral("meson.build") || name == QStringLiteral("meson.options")
-		|| name == QStringLiteral("cmakelists.txt") || name == QStringLiteral(".gitignore") || name == QStringLiteral(".editorconfig"));
+	const LanguageTable& table = languageTable();
+	return !name.isEmpty() && (info.suffix().isEmpty() || table.bySuffix.contains(info.suffix().toLower())
+		|| table.byFileName.contains(name) || !lumpLanguageId(info).isEmpty());
 }
 
 QString projectFileKindId(const QString& path)

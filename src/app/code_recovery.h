@@ -5,6 +5,8 @@
 #include <QHash>
 #include <QObject>
 #include <QSet>
+#include <atomic>
+#include <functional>
 #include <memory>
 
 class QThread;
@@ -38,5 +40,29 @@ private:
 };
 
 QString chooseTextRecovery(QWidget* parent, const QString& directory);
+
+// Start-up discovery: lists the recovery copies on a worker and counts the
+// valid ones no running studio owns (crash leftovers). `finished` runs on
+// the owner's thread; destroying the discovery cancels and waits.
+struct CodeRecoveryInventory {
+	int copies = 0;
+	bool limited = false;
+	QString error;
+	bool cancelled = false;
+};
+
+class CodeRecoveryDiscovery final : public QObject {
+public:
+	explicit CodeRecoveryDiscovery(QObject* parent = nullptr);
+	~CodeRecoveryDiscovery() override;
+	void start(const QString& directory);
+	void cancel();
+	[[nodiscard]] bool busy() const { return m_thread != nullptr; }
+	std::function<void(const CodeRecoveryInventory&)> finished;
+
+private:
+	QThread* m_thread = nullptr;
+	std::shared_ptr<std::atomic_bool> m_cancel;
+};
 
 } // namespace slopstudio

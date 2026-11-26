@@ -40,6 +40,25 @@
 // read the face's own surface and content flags (SURF_TRANS33/66, SURF_NODRAW,
 // the clip contents) and Quake maps the texture names ({fence textures, *water).
 // Clip, its parts and Translucent take patches by their shader too.
+//
+// idTech4 maps (core/level_idtech4.h) name whole Doom 3 materials and carry
+// no content or surface flags, so they go by material name and the open
+// package's materials/*.mtr decls: Visportals (textures/editor/visportal or
+// the areaportal surface parm), AAS Solid and AAS Obstacle (the editor's
+// aassolid and aasobstacle), Moveable Clip with Doom 3's underscore clip
+// names (player_clip, monster_clip, moveable_clip, clip_plusmovables,
+// collision) and Shadow Casters (textures/common/shadow*, or a material that
+// draws nothing but forces shadows). A Doom 3 material with no stages draws
+// nothing, so it counts as Nodraw. Triggers also take brushes made wholly of
+// trigger materials (textures/common/trig*, surface parm trigger) and Models
+// takes every entity whose model key names a model file or decl, such as a
+// func_static. Kinds Doom 3 has no use for (Detail, Structural, Weapon Clip,
+// Bot Clip, Hint, Skip, Area Portals, Cluster Portals, Light Grid, Fog) are
+// not offered there, and Visportals, AAS Solid, AAS Obstacle, Moveable Clip
+// and Shadow Casters are offered only there. Filter names follow
+// DarkRadiant's doom3.game filters (GPL-2.0-or-later) and the material
+// keywords id Software's DOOM-3 GPL source reads (neo/renderer/Material.cpp
+// infoParms).
 // Workflow reference: NRC filters.cpp, brushmanip.cpp BrushFilters_construct,
 // patchmanip.cpp PatchFilters_construct, plugins/shaders/shaders.cpp and
 // plugins/entity/entity.cpp at 449778b3 (GPL-2.0-or-later) / TB ActionManager
@@ -86,6 +105,17 @@ struct LevelViewFilterShader {
 	bool nodraw = false;
 	// surfaceparm fog or fogParms.
 	bool fog = false;
+	// Doom 3 surface parms: moveableclip, areaportal (a visportal),
+	// aassolid, aasobstacle, trigger and collision.
+	bool moveableClip = false;
+	bool areaPortal = false;
+	bool aasSolid = false;
+	bool aasObstacle = false;
+	bool trigger = false;
+	bool collision = false;
+	// A Doom 3 material that draws nothing but casts shadows (forceShadows
+	// without stages).
+	bool shadowOnly = false;
 	// Every surfaceparm the shader declares, lower case, for the tags game or
 	// project data define by surfaceparm (core/level_filter_tags.h).
 	QStringList surfaceParms;
@@ -97,23 +127,31 @@ struct LevelViewFilterShader {
 struct LevelViewFilterMaterials {
 	QString sourcePath;
 	QHash<QString, LevelViewFilterShader> shaders;
+	// The Doom 3 materials (materials/*.mtr decls, and images no decl
+	// defines), keyed the same way, for idTech4 maps.
+	QHash<QString, LevelViewFilterShader> doom3;
 	int scriptCount = 0;
 	// Shaders a script defines, not counting images without one.
 	int scriptedShaderCount = 0;
 	bool complete = true;
 	bool cancelled = false;
 	QStringList warnings;
-	[[nodiscard]] bool isEmpty() const { return shaders.isEmpty(); }
+	[[nodiscard]] bool isEmpty() const { return shaders.isEmpty() && doom3.isEmpty(); }
 	// The shader a map face names: "base_wall/glass" is textures/base_wall/glass.
 	[[nodiscard]] const LevelViewFilterShader* find(const QString& textureName) const;
+	// The Doom 3 material an idTech4 face names: the whole name, without an
+	// extension.
+	[[nodiscard]] const LevelViewFilterShader* findDoom3(const QString& textureName) const;
 };
 
 [[nodiscard]] LevelViewFilterShader levelViewFilterShader(const MaterialDefinition& definition);
-// The winning Quake III definition of every name in a scanned library.
+// The winning Quake III and Doom 3 definition of every name in a scanned
+// library.
 [[nodiscard]] LevelViewFilterMaterials levelViewFilterMaterials(const MaterialLibrary& library);
-// Reads a package's Quake III shader scripts (scripts/*.shader) and the
-// images under textures/ through the material library. `cancelled` is polled
-// between scripts; a cancelled scan says so and holds nothing.
+// Reads a package's Quake III shader scripts (scripts/*.shader), its Doom 3
+// material decls (.mtr) and the images under textures/ through the material
+// library. `cancelled` is polled between scripts; a cancelled scan says so
+// and holds nothing.
 [[nodiscard]] LevelViewFilterMaterials scanLevelViewFilterMaterials(const PackageArchiveReader& reader,
 	const std::function<bool()>& cancelled = {});
 // Whether a kind reads shader scripts on Quake III maps.

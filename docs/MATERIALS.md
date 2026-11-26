@@ -292,6 +292,64 @@ or the selected installation reads the Levels camera again, still images and
 animations both. The Levels texture list shows the camera's images, and says
 in its tooltip when one comes from the game's base packages.
 
+## idTech4 Maps In Levels
+
+An idTech4 map (Doom 3, Quake 4, Prey, The Dark Mod; `levelMapIsIdTech4`)
+names whole Doom 3 materials, `textures/base_wall/lfwall13f3`, and Levels
+reads them the way the game's decl manager does (`src/core/idtech4_decls.*`):
+
+- **Decl files.** `scanIdTech4Decls` reads each registered folder
+  (`materials/*.mtr`, `skins/*.skin`, `sound/*.sndshd`, `def/*.def`,
+  `fx/*.fx`, `particles/*.prt`, `af/*.af`, `newpdas/*.pda`): the folder's own
+  files, not its subfolders, in case-insensitive sorted order, a path the
+  package holds hiding the base game's file of that path. A decl is
+  `[type] name { ... }`, the type defaulting to the folder's; Quake 4's
+  `guide` instances count as materials. Names are canonical (lower case,
+  forward slashes, the extension from the last dot dropped) and the first decl
+  of a type and name parsed wins, so a mod replaces a game material by
+  replacing its file, or by declaring it in a file that sorts first.
+- **Faces.** `resolveLevelPreviewAssets` reads the material decls through the
+  bounded reader and takes the image `materialDeclaredDisplayImage` gives:
+  `qer_editorimage`, else the diffuse map, else the first stage image. A name
+  no decl defines is the image of its own name (TGA, then JPG, PNG and JPEG).
+  `textures/common/*`, `textures/editor/*` and names starting with `_` are
+  engine-handled: drawn when the base packages define them, built in
+  otherwise. An MD5 mesh's shaders, and every placed model's materials, are
+  Doom 3 materials too. The camera, the animator (which looks names up as
+  `MaterialEngine::Doom3`) and the material view filters read the package over
+  the base packages of an idTech4 installation; a package with materials of
+  its own needs the selected installation to be idTech4, and one without
+  takes the installation of the open map's engine.
+- **Texture browser.** With **Package Textures** on, `idTech4PackageMaterials`
+  lists the winning material decls under `textures/` from the package and its
+  base packages, then images under `textures/` that no decl defines, without
+  companion maps (`_local`, `_h`, `_s`, `_d`, `_bmp`, `_norm`, `_spec`,
+  `_add`, `_glow`, `_fx`), by their full names. Each carries the image the
+  editor shows for it. Faces the map uses show the camera's images.
+- **Models.** A `model` key is, in the game's order, a model decl
+  (`def/*.def` `model name { mesh ... }`, through its `inherit` chain), else a
+  model file (`.lwo`, `.ase`, `.md5mesh` and `.md3` are previewed; `.ma` and
+  `.flt` are named but not read), a particle system (`.prt`, not drawn) or,
+  when it is the entity's own name, the brush model dmap builds from the
+  entity's brushes, which is not a file. An entity without a model key draws
+  the model its entityDef gives (`idtech4-class:<class>` in the preview
+  cache). Models turn by `rotation` (the axis rows) before `angle`.
+- **Placement.** Models are placed as `func_static` entities with a `model`
+  key (LWO, ASE and MD5 meshes); a yaw is written as `angle`, a pitch or roll
+  as `rotation`, and a scale other than 1 is refused, as idTech4 has no model
+  scale key.
+- **Audit and dependency review.** `map textures` resolves faces by decl
+  (`idtech4-material-decl`). Dependency review lists face materials with their
+  decl file and stage images (not the editor image), model decls with their
+  mesh, animations and skin, model files with their materials, `skin` and
+  `skin_*` skins with their materials, `s_shader` and `snd_*` sound shaders
+  with their sound files, `gui`, `gui2` and `gui3` files, a light's `texture`,
+  `mtr_*` materials, `def_*` entityDefs, `fx` and particles, and the map's
+  `maps/<name>.script`. `LevelDependencyOptions::stockDecls` (the game's own
+  decls) makes a decl only the game declares Stock; without it such
+  references are Missing. Compiled `.proc`, `.cm` and `.aas` files are build
+  outputs and are not listed.
+
 ## The Workbench
 
 The page lists every material of the open package (or loose script) as
@@ -440,6 +498,13 @@ arrow keys mirror. All text is translatable.
 - In the Levels camera, animated faces show the face-on frame of their
   material (no lightmaps or vertex deforms of the map), and Doom faces do
   not animate.
+- idTech4 support is Partial and untested on real Doom 3, Quake 4, Prey or
+  The Dark Mod data. The material view filters read decls through the
+  material library, which also reads `.mtr` files outside `materials/`; skins
+  are not applied to placed models in the camera; cube-map and video stages
+  are not listed as dependencies; what GUI files, entityDefs and scripts name
+  in turn is not reviewed; and the texture browser reads the decls on the
+  interface thread, within a 32 MiB budget, once per package and base set.
 - Dependency review, build and packaging read the package alone by design:
   they list and ship what the package itself must carry, and the game
   supplies its base packages. `map preview` and the other CLI commands read

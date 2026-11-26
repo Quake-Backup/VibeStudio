@@ -3,6 +3,7 @@
 #include "core/text_document.h"
 
 #include <QByteArray>
+#include <QRegularExpression>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -51,6 +52,10 @@ struct AssetTextSearchRequest {
 	bool dryRun = true;
 	bool caseSensitive = false;
 	bool wholeWords = false;
+	// findText is a regular expression matched within each line; the
+	// replacement may then use $1 or \1 for a captured group (see
+	// expandTextSearchReplacement). Matches of no characters are skipped.
+	bool regularExpression = false;
 	int maxMatches = 10000;
 	int maxFiles = 20000;
 	qint64 maxFileBytes = 4ll * 1024 * 1024;
@@ -82,6 +87,7 @@ struct AssetTextSearchReport {
 	QString replaceText;
 	bool replace = false;
 	bool dryRun = true;
+	bool regularExpression = false;
 	bool complete = true;
 	bool cancelled = false;
 	int filesScanned = 0;
@@ -107,6 +113,17 @@ struct AssetTextSearchReport {
 	[[nodiscard]] bool succeeded() const;
 	[[nodiscard]] bool canApply() const;
 };
+
+// The find text as a line-bounded pattern, shared by the editor's find bar
+// and project search: literal text unless `regularExpression`; whole words
+// count letters, digits, marks and '_' as word characters. An invalid
+// expression returns an invalid QRegularExpression and says why in `error`.
+QRegularExpression textSearchExpression(const QString& findText, bool caseSensitive, bool wholeWords, bool regularExpression, QString* error = nullptr);
+// A regular-expression replacement with its references filled in: $0 to $99
+// and \0 to \9 (or ${n}) for captured groups, $$ and \\ for themselves, and
+// \n and \t for a line break and a tab. A group that did not take part is
+// empty; any other text is kept as typed.
+QString expandTextSearchReplacement(const QString& replacement, const QRegularExpressionMatch& match);
 
 // Uses the editor's strict UTF-8 / BOM-marked UTF-16 codec. Open snapshots
 // override saved paths; unavailable snapshots never fall back to stale disk.

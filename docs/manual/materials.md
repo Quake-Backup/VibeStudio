@@ -117,6 +117,20 @@ game installation's base packages and for the game chosen here, so change
 either and Levels reads its faces again. A shader that game throws away keeps
 its editor image in Levels, and the Levels **Details** button says why.
 
+On an idTech4 map (Doom 3, Quake 4, Prey or The Dark Mod; Partial, and
+untested on real game data) Levels reads the material decls in
+`materials/*.mtr` of the package and of an idTech4 installation's base
+packages, the way the game does: the files in sorted order, a file the package
+holds replacing the game's file of that name, and the first decl of a name
+winning. A face shows the material's `qer_editorimage`, else its diffuse map,
+else its first stage image, and a name no decl defines shows the image of its
+own name. `textures/common/` and `textures/editor/` materials count as the
+engine's when nothing defines them. With **Package Textures** on, the Levels
+texture list offers every material decl under `textures/` and every image no
+decl defines by the full name maps write, leaving out companion maps such as
+`_local`, `_h`, `_s` and `_d`. Placed models' materials, an MD5 mesh's shaders
+included, are read the same way.
+
 Videos on `videoMap` stages play from their RoQ files, looping in Quake III
 and, in Doom 3, unless the stage says `loop`, holding the last frame. Doom 3's
 heat haze stages ripple whatever is drawn behind them by their normal map, as
@@ -233,7 +247,14 @@ back to the saved text; Undo brings your edits back.
 Your edits belong to the package you made them in: they are never saved into
 another package, so open that package again to save them. If a script
 changes in the package while you edit it, your edits stay and **Problems**
-says that saving replaces the newer version. Closing the studio, opening or
+says that saving replaces the newer version. A loose script saved from the
+**Code** page, or by another program, after it was read here is read again
+when you have not edited it here; with edits of your own, **Save** asks
+first: **Overwrite** replaces the newer file, **Reload** shows the file as it
+is now (Undo brings your edits back), and **Cancel**, the default, keeps both.
+**More** > **Open Script in Code** with unsaved edits here asks to **Save and
+Open** or **Discard and Open** first, so Code never shows an older text than
+the one on screen. Closing the studio, opening or
 closing a package, or opening another script asks what to do with unsaved
 material edits: **Save All**, **Discard Edits** or **Cancel**.
 

@@ -128,10 +128,24 @@ LaunchProfilesCliResult runLaunchProfiles(const QStringList& arguments)
 		if (!engine.isEmpty() && engine.compare(QStringLiteral("any"), Qt::CaseInsensitive) != 0) {
 			const GameEngineFamily family = gameEngineFamilyFromId(engine);
 			if (family == GameEngineFamily::Unknown) {
-				return fail(2, Text::tr("--engine takes idTech1, idTech2, idTech3 or any."));
+				return fail(2, Text::tr("--engine takes idTech1, idTech2, idTech3, idTech4 or any."));
 			}
-			profile.engineFamily = family == GameEngineFamily::IdTech1 ? QStringLiteral("idTech1")
-				: (family == GameEngineFamily::IdTech2 ? QStringLiteral("idTech2") : QStringLiteral("idTech3"));
+			switch (family) {
+			case GameEngineFamily::IdTech1:
+				profile.engineFamily = QStringLiteral("idTech1");
+				break;
+			case GameEngineFamily::IdTech2:
+				profile.engineFamily = QStringLiteral("idTech2");
+				break;
+			case GameEngineFamily::IdTech3:
+				profile.engineFamily = QStringLiteral("idTech3");
+				break;
+			case GameEngineFamily::IdTech4:
+				profile.engineFamily = QStringLiteral("idTech4");
+				break;
+			case GameEngineFamily::Unknown:
+				break;
+			}
 		}
 		if (const QString problem = userGameLaunchProfileProblem(profile); !problem.isEmpty()) {
 			return fail(4, problem);

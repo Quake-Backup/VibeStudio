@@ -1,4 +1,6 @@
 #include "core/level_smart_tags.h"
+#include "core/idtech4_decls.h"
+#include "core/level_idtech4.h"
 #include "core/level_entity_create.h"
 #include "core/level_face_flags.h"
 #include "core/level_history_p.h"
@@ -54,6 +56,18 @@ QStringList levelSmartTagPackageMaterials(const PackageArchiveReader& reader)
 		if (!name.isEmpty() && !seen.contains(name.toCaseFolded())) { names << name; seen.insert(name.toCaseFolded()); }
 	}
 	names.sort(Qt::CaseInsensitive);
+	return names;
+}
+
+QStringList levelSmartTagPackageMaterials(const PackageArchiveReader& reader, const LevelMapDocument& document)
+{
+	if (!levelMapIsIdTech4(document)) {
+		return levelSmartTagPackageMaterials(reader);
+	}
+	QStringList names;
+	for (const IdTech4PackageMaterial& material : idTech4PackageMaterials(reader)) {
+		names << material.name;
+	}
 	return names;
 }
 

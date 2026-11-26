@@ -65,11 +65,71 @@ int main(int argc, char** argv)
 		ok &= expect(encodeTextFile(source, source.text + QStringLiteral("!"), &encoded, &error)
 			&& decodeTextFile(encoded).text == source.text + QStringLiteral("!"), "edited Unicode text must round trip without loss");
 	}
-	for (const QByteArray& bytes : {QByteArray::fromHex("c080"), QByteArray::fromHex("e282"), QByteArray::fromHex("fffe4100ff"),
-		QByteArray::fromHex("feffd800"), QByteArray::fromHex("fffe0000"), QByteArray::fromHex("0000feff"), QByteArray("binary\0text", 11)}) {
+	// UTF-32, an odd UTF-16 payload and NUL stay read-only previews. Bytes that
+	// are not UTF-8 (c080, e282 used to be read-only) are 8-bit text now.
+	for (const QByteArray& bytes : {QByteArray::fromHex("fffe4100ff"),
+		QByteArray::fromHex("feffd800"), QByteArray::fromHex("fffe0000"), QByteArray::fromHex("0000feff"), QByteArray("binary\0text", 11),
+		QByteArray("gold\xff\0text", 10), QByteArray::fromHex("efbbbfff")}) {
 		const auto invalid = decodeTextFile(bytes);
 		ok &= expect(!invalid.editable() && !invalid.error.isEmpty() && !encodeTextFile(invalid, QStringLiteral("text"), &encoded), "invalid encoding and binary input must not be writable");
 	}
+	// The lossless 8-bit mode: each byte is one character and saves back byte
+	// for byte, including Quake's gold text and its low glyphs (0x01-0x1F).
+	QByteArray everyByte;
+	for (int byte = 1; byte < 256; ++byte) { everyByte += static_cast<char>(byte); }
+	for (const QByteArray& bytes : {QByteArray::fromHex("c080"), QByteArray::fromHex("e282"), QByteArray::fromHex("61ff62"),
+		QByteArray("centerprint(self, \"\xc7\xef\xec\xe4 \x10key\x11\");\r\n"), QByteArray("\x10score\x11\n"), everyByte}) {
+		const auto eight = decodeTextFile(bytes);
+		ok &= expect(eight.editable() && eight.encoding == TextEncoding::Latin1 && textEncodingName(eight.encoding) == QStringLiteral("ISO-8859-1")
+			&& !eight.byteOrderMark && !eight.encodingForced && encodeTextFile(eight, eight.text, &encoded) && encoded == bytes,
+			"bytes that are not UTF-8 open editable as ISO-8859-1 and round trip exactly");
+		ok &= expect(encodeTextFile(eight, eight.text + QStringLiteral("é!"), &encoded, &error) && encoded == bytes + "\xe9!"
+			&& decodeTextFileAs(encoded, TextEncoding::Latin1).text == eight.text + QStringLiteral("é!"), "edited 8-bit text is written one byte per character");
+	}
+	const auto eightBit = decodeTextFile(QByteArray("a\xff" "b\nline two"));
+	ok &= expect(textHighByteCount(eightBit) == 1 && textFileFormatLabel(eightBit).contains(QStringLiteral("ISO-8859-1")), "8-bit documents count their high bytes and name the encoding");
+	ok &= expect(!encodeTextFile(eightBit, QStringLiteral("aÿ" "b\nline €two"), &encoded, &error)
+		&& error.contains(QStringLiteral("Line 2, column 6")) && error.contains(QStringLiteral("U+20AC")) && error.contains(QStringLiteral("UTF-8")),
+		"saving refuses a character above U+00FF with its line and column and suggests UTF-8");
+	ok &= expect(!encodeTextFileEdits(eightBit, {{3, 0, QStringLiteral("€")}}, &encoded, nullptr, &error)
+		&& error.contains(QStringLiteral("Line 1, column 4")), "exact-range edits refuse characters the 8-bit file cannot store");
+	ok &= expect(firstUnencodableCharacter(TextEncoding::Latin1, QStringLiteral("abĀ")) == 2
+		&& firstUnencodableCharacter(TextEncoding::Utf8, QStringLiteral("abĀ")) == -1, "only the 8-bit mode has unencodable characters");
+	// New bytes that happen to be valid UTF-8 (gold "C" then gold ")" is c3a9,
+	// UTF-8 for "é") must not flip the file to UTF-8 or fail to save.
+	ok &= expect(encodeTextFile(eightBit, QStringLiteral("Ã©"), &encoded, &error) && encoded == QByteArray::fromHex("c3a9")
+		&& decodeTextFileAs(encoded, TextEncoding::Latin1).text == QStringLiteral("Ã©") && decodeTextFile(encoded).encoding == TextEncoding::Utf8,
+		"re-decoding after an 8-bit save keeps the source's encoding instead of detecting one");
+	const auto forced = decodeTextFileAs(QByteArray::fromHex("c3a9"), TextEncoding::Latin1);
+	ok &= expect(forced.editable() && !forced.encodingForced && forced.text == QStringLiteral("Ã©")
+		&& !decodeTextFileAs(QByteArray::fromHex("61ff62"), TextEncoding::Utf8).editable()
+		&& decodeTextFileAs(bom + "x", TextEncoding::Utf8).byteOrderMark && decodeTextFileAs(bom + "x", TextEncoding::Latin1).text.size() == 4,
+		"a forced encoding decodes without detection and honours only its own BOM");
+	ok &= expect(textEncodingFromName(QStringLiteral("latin-1")) == TextEncoding::Latin1 && textEncodingFromName(QStringLiteral("UTF-8")) == TextEncoding::Utf8
+		&& !textEncodingFromName(QStringLiteral("auto")).has_value(), "encoding names parse for the CLI");
+	// A trailing DOS end-of-file byte is allowed and kept.
+	for (const QByteArray& bytes : {QByteArray("copy\r\n\x1a"), QByteArray("caf\xe9\r\n\x1a")}) {
+		const auto marked = decodeTextFile(bytes);
+		ok &= expect(marked.editable() && marked.endOfFileMarker && !marked.text.contains(QChar(0x1a))
+			&& encodeTextFile(marked, marked.text + QStringLiteral("more\n"), &encoded) && encoded == bytes.chopped(1) + "more\r\n\x1a",
+			"a final 0x1A is kept out of the text and written back on save");
+	}
+	const auto midFile = decodeTextFile(QByteArray("copy\x1a\r\n"));
+	ok &= expect(midFile.editable() && midFile.encoding == TextEncoding::Latin1 && !midFile.endOfFileMarker && midFile.text.contains(QChar(0x1a))
+		&& !decodeTextFile(QStringLiteral("café\x1a\n").toUtf8()).editable(), "0x1A before the end is an 8-bit glyph in ASCII and a control character in UTF-8");
+	auto converted = decodeTextFile("a\nb\r\nc");
+	convertTextLineEndings(&converted, TextLineEnding::CrLf);
+	ok &= expect(encodeTextFile(converted, converted.text, &encoded) && encoded == "a\r\nb\r\nc"
+		&& encodeTextFile(converted, converted.text + QStringLiteral("\nd"), &encoded) && encoded == "a\r\nb\r\nc\r\nd"
+		&& textFileFormatLabel(converted).contains(QStringLiteral("CRLF")) && !textFileFormatLabel(converted).contains(QStringLiteral("LF/")),
+		"converting line endings rewrites every separator even when the text is unchanged");
+	auto toUtf8 = decodeTextFile(QByteArray("caf\xe9\r\n"));
+	convertTextEncoding(&toUtf8, TextEncoding::Utf8);
+	ok &= expect(encodeTextFile(toUtf8, toUtf8.text + QStringLiteral("€"), &encoded) && encoded == QStringLiteral("café\r\n€").toUtf8(),
+		"converting an 8-bit document to UTF-8 keeps its separators and accepts any character");
+	qsizetype flipped = 0;
+	ok &= expect(toggleQuakeGoldText(QStringLiteral("Hi\nÈ\u0090€"), &flipped) == QStringLiteral("Èé\nH\u0090€") && flipped == 3,
+		"Toggle Gold Text flips printable characters by 0x80 and leaves line breaks, glyphs and other characters alone");
 	const auto mixed = decodeTextFile(bom + "alpha\r\nbeta\ngamma\rlast");
 	const auto repeated = decodeTextFile(bom + "a\r\na\na\ra");
 	QString editedText;
@@ -113,6 +173,9 @@ int main(int argc, char** argv)
 	const QByteArray original = bom + "alpha\r\nbeta";
 	ok &= expect(writeFile(path, original), "write source fixture");
 	auto source = readTextFile(path);
+	const auto chosen = readTextFileAs(path, TextEncoding::Utf8);
+	ok &= expect(!source.encodingForced && chosen.encodingForced && chosen.byteOrderMark && chosen.text == source.text && chosen.sha256 == source.sha256,
+		"reading in a chosen encoding marks the document as forced; detection does not");
 	const auto preview = saveTextFile(source, QStringLiteral("new\nbeta"));
 	ok &= expect(preview.succeeded && preview.dryRun && preview.changed && preview.bytesWritten == 0
 		&& readFile(path) == original, "save defaults to a non-writing preview");
@@ -167,6 +230,36 @@ int main(int argc, char** argv)
 		cli(binary, copy + QStringList {QStringLiteral("--write"), QStringLiteral("--expected-sha256"), QString(64, QLatin1Char('0'))}, 4, ok);
 		cli(binary, copy + QStringList {QStringLiteral("--write"), QStringLiteral("--expected-sha256"), reviewed.value(QStringLiteral("destinationSha256")).toString()}, 0, ok);
 		ok &= expect(readFile(created) == readFile(path), "CLI Save As preserves source bytes and reviews the destination hash");
+		// 8-bit files are editable ISO-8859-1 and report their high bytes.
+		const QString gold = temp.filePath(QStringLiteral("gold.qc"));
+		ok &= expect(writeFile(gold, QByteArray("centerprint(\"\xc7old\");\r\n")), "write 8-bit CLI fixture");
+		const auto goldInfo = cli(binary, {QStringLiteral("code"), QStringLiteral("text-info"), gold}, 0, ok);
+		ok &= expect(goldInfo.value(QStringLiteral("encoding")).toString() == QStringLiteral("ISO-8859-1") && goldInfo.value(QStringLiteral("editable")).toBool()
+			&& goldInfo.value(QStringLiteral("error")).toString().isEmpty() && goldInfo.value(QStringLiteral("encodingSource")).toString() == QStringLiteral("detected")
+			&& goldInfo.value(QStringLiteral("highBytes")).toInt() == 1, "text-info reports a file that is not UTF-8 as editable ISO-8859-1");
+		// --input is read in the source's encoding, so new bytes that happen to
+		// be valid UTF-8 stay two 8-bit characters and are written back as is.
+		const QString goldInput = temp.filePath(QStringLiteral("gold-input.qc"));
+		ok &= expect(writeFile(goldInput, QByteArray("centerprint(\"\xc3\xa9\");\n")), "write 8-bit CLI input");
+		cli(binary, {QStringLiteral("code"), QStringLiteral("text-save"), gold, QStringLiteral("--input"), goldInput, QStringLiteral("--write"),
+			QStringLiteral("--expected-sha256"), goldInfo.value(QStringLiteral("sha256")).toString()}, 0, ok);
+		ok &= expect(readFile(gold) == QByteArray("centerprint(\"\xc3\xa9\");\r\n"), "text-save decodes --input in the 8-bit source's encoding and writes byte for byte");
+		const auto forcedInfo = cli(binary, {QStringLiteral("code"), QStringLiteral("text-info"), gold, QStringLiteral("--encoding"), QStringLiteral("latin-1")}, 0, ok);
+		ok &= expect(cli(binary, {QStringLiteral("code"), QStringLiteral("text-info"), gold}, 0, ok).value(QStringLiteral("encoding")).toString() == QStringLiteral("UTF-8")
+			&& forcedInfo.value(QStringLiteral("encoding")).toString() == QStringLiteral("ISO-8859-1")
+			&& forcedInfo.value(QStringLiteral("encodingSource")).toString() == QStringLiteral("forced") && forcedInfo.value(QStringLiteral("highBytes")).toInt() == 2,
+			"--encoding latin-1 reads a file as 8-bit text even when it is also valid UTF-8");
+		const QString euro = temp.filePath(QStringLiteral("euro.qc"));
+		ok &= expect(writeFile(euro, QStringLiteral("a\nb €\n").toUtf8()), "write unencodable CLI input");
+		const auto refused = cli(binary, {QStringLiteral("code"), QStringLiteral("text-save"), gold, QStringLiteral("--encoding"), QStringLiteral("latin-1"),
+			QStringLiteral("--input"), euro, QStringLiteral("--input-encoding"), QStringLiteral("utf-8")}, 4, ok).value(QStringLiteral("save")).toObject();
+		ok &= expect(!refused.value(QStringLiteral("succeeded")).toBool() && refused.value(QStringLiteral("error")).toString().contains(QStringLiteral("Line 2, column 3")),
+			"a character the 8-bit file cannot store fails with its line and column");
+		cli(binary, {QStringLiteral("code"), QStringLiteral("text-info"), gold, QStringLiteral("--encoding"), QStringLiteral("cp437")}, 2, ok);
+		const QString goldUtf8 = temp.filePath(QStringLiteral("gold-utf8.qc"));
+		cli(binary, {QStringLiteral("code"), QStringLiteral("text-save-as"), gold, QStringLiteral("--encoding"), QStringLiteral("latin-1"), QStringLiteral("--output"), goldUtf8,
+			QStringLiteral("--output-encoding"), QStringLiteral("utf-8"), QStringLiteral("--write")}, 0, ok);
+		ok &= expect(readFile(goldUtf8) == QStringLiteral("centerprint(\"Ã©\");\r\n").toUtf8(), "text-save-as --output-encoding utf-8 converts an 8-bit file and keeps its line endings");
 	}
 	const QString destination = temp.filePath(QStringLiteral("copy.cfg"));
 	const auto target = inspectTextWriteTarget(destination);

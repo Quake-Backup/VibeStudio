@@ -2,11 +2,17 @@
 
 #include <QByteArray>
 #include <QString>
+#include <QStringView>
 #include <QVector>
+
+#include <optional>
 
 namespace slopstudio {
 
-enum class TextEncoding { Utf8, Utf16LittleEndian, Utf16BigEndian };
+// Latin1 is the lossless 8-bit mode (ISO-8859-1): each byte is one character
+// and saves back byte for byte. Detection picks it for files that are not
+// valid UTF-8 and have no BOM, such as QuakeC "gold text" or cp1252 comments.
+enum class TextEncoding { Utf8, Utf16LittleEndian, Utf16BigEndian, Latin1 };
 enum class TextLineEnding { Lf, CrLf, Cr, ParagraphSeparator };
 
 inline constexpr qint64 textDocumentByteLimit = 4ll * 1024 * 1024;
@@ -23,6 +29,17 @@ struct TextFileDocument {
 	bool byteOrderMark = false;
 	QVector<TextLineEnding> lineEndings;
 	TextLineEnding preferredLineEnding = TextLineEnding::Lf;
+	// Read in an encoding the user chose (readTextFileAs: Reopen with
+	// Encoding, --encoding) rather than detected. A reload from disk should
+	// keep the encoding when this is set; a re-decode after a save carries it
+	// over, as decodeTextFileAs itself leaves it false.
+	bool encodingForced = false;
+	// A trailing DOS end-of-file byte (0x1A) is kept out of the text and is
+	// written back on save.
+	bool endOfFileMarker = false;
+	// Set by convertTextLineEndings and convertTextEncoding: the next save
+	// writes the new format even when the text is unchanged.
+	bool formatConverted = false;
 	bool readable = false;
 	bool truncated = false;
 	QString error;
@@ -60,8 +77,39 @@ struct TextFileEdit {
 	QString replacement;
 };
 
+// Detects the encoding: a UTF-8 or UTF-16 BOM, then valid UTF-8, then the
+// lossless 8-bit mode. UTF-32, an odd UTF-16 payload and control characters
+// (NUL included) give a read-only preview with an error.
 TextFileDocument decodeTextFile(const QByteArray& bytes);
+// Decodes in the given encoding without detection; a BOM that matches the
+// encoding is honoured (ISO-8859-1 never has one). Every re-decode of bytes
+// this module encoded must use this with the source's encoding, or a Latin-1
+// file whose new bytes happen to be valid UTF-8 would flip to UTF-8.
+TextFileDocument decodeTextFileAs(const QByteArray& bytes, TextEncoding encoding);
 TextFileDocument readTextFile(const QString& path);
+// As readTextFile, in the given encoding; sets encodingForced.
+TextFileDocument readTextFileAs(const QString& path, TextEncoding encoding);
+// The offset of the first character the encoding cannot store, or -1. Only
+// the 8-bit mode has such characters (anything above U+00FF).
+qsizetype firstUnencodableCharacter(TextEncoding encoding, QStringView text);
+// "Line 12, column 8: ..." for the character at offset (LF-normalised text).
+QString unencodableCharacterMessage(TextEncoding encoding, QStringView text, qsizetype offset);
+// Characters U+0080-U+00FF in an 8-bit document: its bytes 0x80-0xFF.
+qsizetype textHighByteCount(const TextFileDocument& document);
+// The next save writes every paragraph boundary with ending. The disk
+// snapshot (bytes and hash) stays the conflict baseline.
+void convertTextLineEndings(TextFileDocument* document, TextLineEnding ending);
+// The next save (or Save As) writes the text in encoding, without a BOM.
+// Line endings and the end-of-file marker are kept.
+void convertTextEncoding(TextFileDocument* document, TextEncoding encoding);
+// Quake's console font draws bytes 0x80-0xFF as the "gold" copies of
+// 0x00-0x7F. Flips U+0020-U+007F and U+00A0-U+00FF by 0x80; other characters
+// (line breaks, controls, U+0080-U+009F glyphs and anything above U+00FF)
+// stay as they are. *changed receives the number of characters flipped.
+QString toggleQuakeGoldText(QStringView text, qsizetype* changed = nullptr);
+// "utf-8"/"utf8" and "latin-1"/"latin1"/"iso-8859-1" (any case); nullopt for
+// anything else, including "auto".
+std::optional<TextEncoding> textEncodingFromName(const QString& name);
 // Matched lines keep their separators. Changed runs reuse their corresponding
 // separators; additional lines use the most common source ending (first on ties).
 // Normalized text controls whether there is a final newline.
@@ -84,7 +132,10 @@ TextFileWriteTarget inspectTextWriteTarget(const QString& path);
 // A missing destination must remain missing; a changed target is never adopted.
 TextFileSaveResult saveTextFileAs(const TextFileDocument& source, const QString& text,
 	const TextFileWriteTarget& target, bool dryRun = true);
+// The stable technical name ("UTF-8", "ISO-8859-1"), used in JSON reports.
 QString textEncodingName(TextEncoding encoding);
+// The translated label for menus and the readout ("8-bit (ISO-8859-1)").
+QString textEncodingLabel(TextEncoding encoding);
 QString textLineEndingName(TextLineEnding ending);
 QString textFileFormatLabel(const TextFileDocument& document);
 

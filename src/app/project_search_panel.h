@@ -65,6 +65,9 @@ private:
 	void launch(AssetTextSearchRequest request, bool applying, std::optional<LanguageReferenceRequest> references = {}, std::optional<LanguageWorkspaceEditRequest> edits = {});
 	void setSearchControlsEnabled(bool enabled);
 	void invalidatePreview();
+	// Why the find text cannot be searched as typed (an expression that does
+	// not compile), or an empty string.
+	[[nodiscard]] QString patternError() const;
 	void updateButtons();
 	void presentReport();
 	void showMatchDetails();
@@ -81,6 +84,7 @@ private:
 	QCheckBox* m_replaceEnabled = nullptr;
 	QCheckBox* m_caseSensitive = nullptr;
 	QCheckBox* m_wholeWords = nullptr;
+	QCheckBox* m_regularExpression = nullptr;
 	QLineEdit* m_include = nullptr;
 	QLineEdit* m_exclude = nullptr;
 	QLabel* m_context = nullptr;

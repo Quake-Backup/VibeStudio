@@ -185,7 +185,9 @@ the text model a question about the open work:
   Connectors entries the settings rule out are greyed with the reason, such
   as "(needs cloud connectors)" or "(not in this build)".
 - **What goes.** Only what is ticked under *Send with the question*: the
-  selected code or the open file, the map summary, the selected map objects,
+  selected code or the open file (a window around the caret in a long file,
+  headed by its path, language and line range, every line numbered), the
+  Problems tab's rows for the open file, the map summary, the selected map objects,
   the last build's problems and the end of each tool's output, or the project
   manifest. The page in front of the user decides what starts ticked. Paths in
   the project and home folders become `<project>` and `~`, and anything shaped

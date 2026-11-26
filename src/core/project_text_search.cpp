@@ -147,6 +147,75 @@ QByteArray assetTextSnapshotHash(const QString& text)
 	return QCryptographicHash::hash(text.toUtf8(), QCryptographicHash::Sha256);
 }
 
+QRegularExpression textSearchExpression(const QString& findText, bool caseSensitive, bool wholeWords, bool regularExpression, QString* error)
+{
+	if (error) { error->clear(); }
+	// The same word characters as identifierCharacter() above.
+	const QString wordStart = QStringLiteral("(?<![\\p{L}\\p{N}\\p{M}_])(?:");
+	QString pattern = regularExpression ? findText : QRegularExpression::escape(findText);
+	if (wholeWords) {
+		pattern = wordStart + pattern + QStringLiteral(")(?![\\p{L}\\p{N}\\p{M}_])");
+	}
+	QRegularExpression::PatternOptions options = QRegularExpression::UseUnicodePropertiesOption;
+	if (!caseSensitive) { options |= QRegularExpression::CaseInsensitiveOption; }
+	QRegularExpression expression(pattern, options);
+	if (!expression.isValid()) {
+		if (error) {
+			// The offset is into the user's own text, not the wrapped pattern.
+			const qsizetype offset = std::clamp<qsizetype>(expression.patternErrorOffset() - (wholeWords ? wordStart.size() : 0), 0, findText.size());
+			*error = QCoreApplication::translate("SlopStudioProjectText", "Invalid regular expression at character %1: %2.")
+				.arg(offset + 1).arg(expression.errorString());
+		}
+		return expression;
+	}
+	expression.optimize();
+	return expression;
+}
+
+QString expandTextSearchReplacement(const QString& replacement, const QRegularExpressionMatch& match)
+{
+	QString result;
+	result.reserve(replacement.size());
+	// Every group the pattern has; one that took no part captures nothing.
+	const int groups = match.regularExpression().captureCount();
+	const auto group = [&](int number, QString* out) {
+		if (number < 0 || number > groups) { return false; }
+		*out += match.captured(number);
+		return true;
+	};
+	for (qsizetype i = 0; i < replacement.size(); ++i) {
+		const QChar ch = replacement.at(i);
+		const QChar next = i + 1 < replacement.size() ? replacement.at(i + 1) : QChar();
+		if (ch == QLatin1Char('$')) {
+			if (next == QLatin1Char('$')) { result += QLatin1Char('$'); ++i; continue; }
+			if (next == QLatin1Char('{')) {
+				const qsizetype close = replacement.indexOf(QLatin1Char('}'), i + 2);
+				bool ok = false;
+				const int number = close > i + 2 ? replacement.mid(i + 2, close - i - 2).toInt(&ok) : -1;
+				if (ok && group(number, &result)) { i = close; continue; }
+				result += ch;
+				continue;
+			}
+			if (next.isDigit()) {
+				// Two digits when that group exists ($12), otherwise one ($1 then 2).
+				const QChar third = i + 2 < replacement.size() ? replacement.at(i + 2) : QChar();
+				if (third.isDigit() && group(next.digitValue() * 10 + third.digitValue(), &result)) { i += 2; continue; }
+				if (group(next.digitValue(), &result)) { ++i; continue; }
+			}
+			result += ch;
+			continue;
+		}
+		if (ch == QLatin1Char('\\') && !next.isNull()) {
+			if (next.isDigit() && group(next.digitValue(), &result)) { ++i; continue; }
+			if (next == QLatin1Char('\\')) { result += QLatin1Char('\\'); ++i; continue; }
+			if (next == QLatin1Char('n')) { result += QLatin1Char('\n'); ++i; continue; }
+			if (next == QLatin1Char('t')) { result += QLatin1Char('\t'); ++i; continue; }
+		}
+		result += ch;
+	}
+	return result;
+}
+
 AssetTextSearchReport findReplaceProjectText(const AssetTextSearchRequest& request)
 {
 	AssetTextSearchReport report;
@@ -156,6 +225,7 @@ AssetTextSearchReport findReplaceProjectText(const AssetTextSearchRequest& reque
 	report.replaceText = request.replaceText;
 	report.replace = request.replace;
 	report.dryRun = true;
+	report.regularExpression = request.regularExpression;
 	const auto warn = [&](const QString& message, bool incomplete = true) {
 		if (incomplete) { report.complete = false; }
 		if (report.warnings.size() < 128) { report.warnings << message; }
@@ -170,6 +240,16 @@ AssetTextSearchReport findReplaceProjectText(const AssetTextSearchRequest& reque
 		warn(QCoreApplication::translate("SlopStudioProjectText", "Find text must be a nonempty Unicode line."));
 		report.saveState = QStringLiteral("failed");
 		return report;
+	}
+	QRegularExpression pattern;
+	if (request.regularExpression) {
+		QString patternError;
+		pattern = textSearchExpression(request.findText, request.caseSensitive, request.wholeWords, true, &patternError);
+		if (!pattern.isValid()) {
+			warn(patternError);
+			report.saveState = QStringLiteral("failed");
+			return report;
+		}
 	}
 	if (request.maxMatches <= 0 || request.maxFiles <= 0 || request.maxFileBytes <= 0 || request.maxTotalBytes <= 0) {
 		warn(QCoreApplication::translate("SlopStudioProjectText", "Search limits must be positive."));
@@ -297,28 +377,44 @@ AssetTextSearchReport findReplaceProjectText(const AssetTextSearchRequest& reque
 			const qsizetype firstLineMatch = report.matches.size();
 			QString replacedLine;
 			qsizetype copied = 0;
-			qsizetype column = line.indexOf(request.findText, 0, sensitivity);
-			while (column >= 0) {
-				if (cancelRequested(report, request.isCancelled)) { break; }
-				const qsizetype after = column + request.findText.size();
-				if (!request.wholeWords || ((column == 0 || !identifierCharacter(line, column - 1))
-					&& (after == line.size() || !identifierCharacter(line, after)))) {
-					if (report.matchCount >= matchLimit) { limitReached = true; break; }
-					AssetTextMatch match {path, lineNumber, static_cast<int>(column + 1), linePreview, line, {}};
-					match.textSha256 = textHash;
-					match.encoding = encoding;
-					if (buffer) { match.bufferId = buffer->id; match.bufferRevision = buffer->revision; }
-					report.matches << match;
-					++report.matchCount;
-					if (request.replace) {
-						if (replacedLine.size() + column - copied + replacementText.size() > totalLimit / 4) { limitReached = true; break; }
-						replacedLine += QStringView(line).mid(copied, column - copied);
-						replacedLine += replacementText;
-						copied = after;
-						if (QStringView(line).mid(column, request.findText.size()) != replacementText) { edits.push_back({start + column, request.findText.size(), replacementText}); }
-					}
+			// One match: its span in the line and, when replacing, what it becomes.
+			const auto record = [&](qsizetype column, qsizetype after, const QString& replacement) {
+				if (report.matchCount >= matchLimit) { limitReached = true; return false; }
+				AssetTextMatch match {path, lineNumber, static_cast<int>(column + 1), linePreview, line, {}};
+				match.textSha256 = textHash;
+				match.encoding = encoding;
+				if (buffer) { match.bufferId = buffer->id; match.bufferRevision = buffer->revision; }
+				report.matches << match;
+				++report.matchCount;
+				if (request.replace) {
+					if (replacedLine.size() + column - copied + replacement.size() > totalLimit / 4) { limitReached = true; return false; }
+					replacedLine += QStringView(line).mid(copied, column - copied);
+					replacedLine += replacement;
+					copied = after;
+					if (QStringView(line).mid(column, after - column) != replacement) { edits.push_back({start + column, after - column, replacement}); }
 				}
-				column = line.indexOf(request.findText, after, sensitivity);
+				return true;
+			};
+			if (request.regularExpression) {
+				QRegularExpressionMatchIterator found = pattern.globalMatch(line);
+				while (found.hasNext()) {
+					if (cancelRequested(report, request.isCancelled)) { break; }
+					const QRegularExpressionMatch match = found.next();
+					// A pattern that matches no characters (^, \b, x*) finds nothing to show or replace.
+					if (match.capturedLength() == 0) { continue; }
+					if (!record(match.capturedStart(), match.capturedEnd(), request.replace ? expandTextSearchReplacement(replacementText, match) : QString())) { break; }
+				}
+			} else {
+				qsizetype column = line.indexOf(request.findText, 0, sensitivity);
+				while (column >= 0) {
+					if (cancelRequested(report, request.isCancelled)) { break; }
+					const qsizetype after = column + request.findText.size();
+					if (!request.wholeWords || ((column == 0 || !identifierCharacter(line, column - 1))
+						&& (after == line.size() || !identifierCharacter(line, after)))) {
+						if (!record(column, after, replacementText)) { break; }
+					}
+					column = line.indexOf(request.findText, after, sensitivity);
+				}
 			}
 			if (request.replace) {
 				replacedLine += QStringView(line).mid(copied);
@@ -338,6 +434,21 @@ AssetTextSearchReport findReplaceProjectText(const AssetTextSearchRequest& reque
 					change.replacementCount = int(edits.size());
 					change.textSha256 = textHash;
 					if (buffer) {
+						// An open 8-bit (ISO-8859-1) document stores nothing above
+						// U+00FF; refused here, file by file, as an unopened file is,
+						// rather than at its next save.
+						if (textEncodingFromName(buffer->encoding) == TextEncoding::Latin1) {
+							QString replaced = text;
+							for (auto edit = edits.crbegin(); edit != edits.crend(); ++edit) {
+								replaced.replace(edit->offset, edit->length, edit->replacement);
+							}
+							const qsizetype unencodable = firstUnencodableCharacter(TextEncoding::Latin1, replaced);
+							if (unencodable >= 0) {
+								warn(QCoreApplication::translate("SlopStudioProjectText", "Unable to prepare replacements for %1: %2")
+										.arg(path, unencodableCharacterMessage(TextEncoding::Latin1, replaced, unencodable)));
+								return;
+							}
+						}
 						change.bufferId = buffer->id;
 						change.bufferRevision = buffer->revision;
 						change.edits = edits;
@@ -502,6 +613,7 @@ QString assetTextSearchReportText(const AssetTextSearchReport& report)
 	lines << QCoreApplication::translate("SlopStudioProjectText", "Project text search");
 	lines << QCoreApplication::translate("SlopStudioProjectText", "Root: %1").arg(report.rootPath);
 	lines << QCoreApplication::translate("SlopStudioProjectText", "Find: %1").arg(report.findText);
+	if (report.regularExpression) { lines << QCoreApplication::translate("SlopStudioProjectText", "Pattern: regular expression"); }
 	lines << QCoreApplication::translate("SlopStudioProjectText", "Replace: %1").arg(report.replace ? report.replaceText : QCoreApplication::translate("SlopStudioProjectText", "disabled"));
 	// Preserve the original CLI labels for scripts consuming text output.
 	lines << QCoreApplication::translate("SlopStudioProjectText", "Mode: %1").arg(report.dryRun

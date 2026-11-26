@@ -1,6 +1,8 @@
 #include "app/application_shell.h"
 #include "app/code_editor.h"
+#include "app/code_index_worker.h"
 #include "app/code_language_panel.h"
+#include "app/studio_progress.h"
 #include "app/studio_theme.h"
 #include "core/project_manifest.h"
 #include "tests/language_server_fixture.h"
@@ -19,6 +21,8 @@
 #include <QListWidget>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScrollBar>
+#include <QStatusBar>
 #include <QTemporaryDir>
 #include <QTextCursor>
 #include <QTimer>
@@ -84,6 +88,10 @@ int main(int argc, char** argv)
 	const QString path = temp.filePath(QStringLiteral("source.cpp")), second = temp.filePath(QStringLiteral("second.cpp"));
 	const QByteArray source = QStringLiteral("bad 🌍\n  definition\n").toUtf8();
 	ok &= expect(write(path, source) && write(second, "bad second\n  definition\n"), "write language service fixtures");
+	const QString helpers = temp.filePath(QStringLiteral("helpers.cpp")), caller = temp.filePath(QStringLiteral("caller.cpp")), legacy = temp.filePath(QStringLiteral("legacy.cpp"));
+	// A UTF-32 file opens as a read-only preview, which cannot be shared.
+	ok &= expect(write(helpers, "int helper(int value) {\n\treturn value;\n}\n") && write(caller, "int main() { return helper(1); }\n")
+		&& write(legacy, QByteArray("\xff\xfe\x00\x00i\x00\x00\x00n\x00\x00\x00t\x00\x00\x00\n\x00\x00\x00", 20)), "write index fallback fixtures");
 	QTimer modalGuard;
 	QObject::connect(&modalGuard, &QTimer::timeout, &app, [&]() { if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget())) { ok &= expect(false, "unexpected modal dialog during direct language service test"); dialog->reject(); } }); modalGuard.start(100);
 	{
@@ -96,8 +104,9 @@ int main(int argc, char** argv)
 		ok &= expect(panel->client()->state() == QStringLiteral("stopped"), "restored preferences do not grant startup consent");
 		panel->connectServer();
 		ok &= expect(wait([&]() { return panel->client()->diagnostics(path).received; }) && panel->client()->ready(), "explicit connection synchronizes the active document");
+		// Problems follows a report on the next event-loop pass (reports are coalesced).
 		bool marked = false;
-		for (int row = 0; row < problems->count(); ++row) { marked |= problems->item(row)->data(Qt::UserRole + 8).toInt() > 0; }
+		wait([&]() { marked = false; for (int row = 0; row < problems->count(); ++row) { marked |= problems->item(row)->data(Qt::UserRole + 8).toInt() > 0; } return marked; });
 		ok &= expect(marked, "Problems merges versioned language server diagnostics");
 		definition->trigger();
 		ok &= expect(wait([&]() { return editor->textCursor().position() == editor->toPlainText().indexOf(QStringLiteral("definition")); }), "F12 resolves the live server LocationLink into the editor");
@@ -115,12 +124,16 @@ int main(int argc, char** argv)
 		panel->setPreferences(preferences(app.applicationFilePath(), QStringLiteral("unversioned"))); panel->connectServer();
 		ok &= expect(wait([&]() { return panel->client()->diagnostics(second).received; }), "connect an unversioned diagnostic provider");
 		bool unversioned = false;
-		for (int row = 0; row < problems->count(); ++row) {
-			auto* item = problems->item(row);
-			if (item->data(Qt::UserRole + 8).isValid()) {
-				unversioned |= item->text().contains(QStringLiteral("unversioned")) && !item->flags().testFlag(Qt::ItemIsSelectable) && !item->data(Qt::UserRole).isValid();
+		wait([&]() {
+			unversioned = false;
+			for (int row = 0; row < problems->count(); ++row) {
+				auto* item = problems->item(row);
+				if (item->data(Qt::UserRole + 8).isValid()) {
+					unversioned |= item->text().contains(QStringLiteral("unversioned")) && !item->flags().testFlag(Qt::ItemIsSelectable) && !item->data(Qt::UserRole).isValid();
+				}
 			}
-		}
+			return unversioned;
+		});
 		ok &= expect(unversioned, "unversioned diagnostic rows explain why source navigation is unavailable");
 		panel->client()->stop(); ok &= expect(wait([&]() { return panel->client()->state() == QStringLiteral("stopped"); }), "stop the unversioned diagnostic provider");
 		shell.openPathFromCommandLine(path);
@@ -129,6 +142,89 @@ int main(int argc, char** argv)
 		QTextCursor caret(editor->document()); caret.setPosition(0); editor->setTextCursor(caret); definition->trigger();
 		caret.setPosition(1); editor->setTextCursor(caret);
 		ok &= expect(wait([&]() { return panel->client()->pendingRequests() == 0; }) && editor->textCursor().position() == 1, "moving the caret retires late definition navigation");
+		auto* indexAction = shell.findChild<QAction*>(QStringLiteral("code.index"));
+		auto* worker = static_cast<CodeIndexWorker*>(shell.findChild<QObject*>(QStringLiteral("codeIndexWorker")));
+		auto* status = panel->findChild<QLabel*>(QStringLiteral("languageServerStatus"));
+		auto* activity = shell.findChild<QListWidget*>(QStringLiteral("activityTasks"));
+		if (!indexAction || !worker || !status || !activity) { return 1; }
+		const auto activityCount = [activity](const QString& title) {
+			int count = 0;
+			for (int row = 0; row < activity->count(); ++row) { count += activity->item(row)->text().contains(title) ? 1 : 0; }
+			return count;
+		};
+		// With the index armed, typing no longer restarts it and retires the
+		// server's reply: F12 shortly after an edit still navigates.
+		indexAction->trigger();
+		ok &= expect(wait([&]() { return !worker->busy(); }), "the project index is built");
+		editor->moveCursor(QTextCursor::End); editor->insertPlainText(QStringLiteral("// typed\n"));
+		wait([] { return false; }, 150);
+		caret.setPosition(0); editor->setTextCursor(caret); definition->trigger();
+		ok &= expect(wait([&]() { return editor->textCursor().blockNumber() == 1 && editor->textCursor().positionInBlock() == 2; }, 5000) && !worker->busy(),
+			"a delayed definition reply after typing is used, and typing starts no index scan");
+		// A read-only preview is not shared, and the connection stays up.
+		shell.openPathFromCommandLine(legacy);
+		panel->synchronizeNow();
+		if (!expect(panel->client()->ready() && panel->unsharedDocuments().contains(legacy) && status->text().contains(QStringLiteral("legacy.cpp")), "an unshareable open file is skipped and named instead of ending the connection")) {
+			ok = false;
+			std::cerr << "ready=" << panel->client()->ready() << " unshared=" << panel->unsharedDocuments().join(QLatin1Char(',')).toStdString() << " readOnly=" << editor->isReadOnly()
+				<< " status=" << status->text().toStdString() << '\n';
+		}
+		shell.openPathFromCommandLine(path);
+		// A server with no answer falls back to the project index.
+		panel->client()->stop(); wait([&]() { return panel->client()->state() == QStringLiteral("stopped"); });
+		panel->setPreferences(preferences(app.applicationFilePath(), QStringLiteral("definition-empty"))); panel->connectServer();
+		shell.openPathFromCommandLine(caller);
+		ok &= expect(wait([&]() { return panel->client()->diagnostics(caller).received; }), "connect a provider without definitions");
+		caret = QTextCursor(editor->document()); caret.setPosition(editor->toPlainText().indexOf(QStringLiteral("helper")) + 2); editor->setTextCursor(caret);
+		definition->trigger();
+		if (!expect(wait([&]() { return editor->toPlainText().startsWith(QStringLiteral("int helper")) && editor->textCursor().blockNumber() == 0; }), "an empty server reply opens the indexed definition")) {
+			ok = false;
+			std::cerr << "file text=" << editor->toPlainText().left(60).toStdString() << " status=" << shell.statusBar()->currentMessage().toStdString() << " indexing=" << worker->busy() << '\n';
+		}
+		ok &= expect(shell.statusBar()->currentMessage().contains(QStringLiteral("found no definition")), "the status bar says the project index answered");
+		// A crash after the server was ready restarts it once, visibly.
+		const int restartsBefore = activityCount(QStringLiteral("Restart Language Server"));
+		panel->client()->stop(); wait([&]() { return panel->client()->state() == QStringLiteral("stopped"); });
+		panel->setPreferences(preferences(app.applicationFilePath(), QStringLiteral("crash-on-definition"))); panel->connectServer();
+		ok &= expect(wait([&]() { return panel->client()->ready(); }), "connect the crashing provider");
+		caret = QTextCursor(editor->document()); caret.setPosition(5); editor->setTextCursor(caret); definition->trigger();
+		ok &= expect(wait([&]() { return panel->client()->state() == QStringLiteral("failed"); }) && wait([&]() { return panel->client()->ready() && panel->autoRestartAttempt() == 1; })
+			&& activityCount(QStringLiteral("Restart Language Server")) == restartsBefore + 1, "a crashed server restarts automatically with an Activity note");
+		// Palette commands restart, disconnect and connect it.
+		auto* restart = shell.findChild<QAction*>(QStringLiteral("code.languageServer.restart"));
+		auto* disconnect = shell.findChild<QAction*>(QStringLiteral("code.languageServer.disconnect"));
+		auto* reconnect = shell.findChild<QAction*>(QStringLiteral("code.languageServer.connect"));
+		if (!restart || !disconnect || !reconnect) { return 1; }
+		const int startsBefore = activityCount(QStringLiteral("Language Server"));
+		restart->trigger();
+		ok &= expect(wait([&]() { return panel->client()->ready() && activityCount(QStringLiteral("Language Server")) > startsBefore; }) && panel->autoRestartAttempt() == 0, "Restart Language Server starts the server again");
+		disconnect->trigger();
+		ok &= expect(wait([&]() { return panel->client()->state() == QStringLiteral("stopped"); }), "Disconnect Language Server stops it");
+		// Server progress shows in the panel and counts as work in progress.
+		panel->setPreferences(preferences(app.applicationFilePath(), QStringLiteral("progress"))); reconnect->trigger();
+		ok &= expect(wait([&]() { return status->text().contains(QStringLiteral("Indexing fixture")) && status->text().contains(QStringLiteral("50%"))
+			&& studioWorkTracker().activeLabels().contains(QStringLiteral("Indexing fixture")); }), "server progress is shown and tracked");
+		wait([&]() { return panel->client()->synchronizedDocuments() > 0; });
+		editor->insertPlainText(QStringLiteral(" "));
+		ok &= expect(wait([&]() { return !studioWorkTracker().activeLabels().contains(QStringLiteral("Indexing fixture")) && !status->text().contains(QStringLiteral("Indexing fixture")); }), "ended progress leaves nothing busy");
+		editor->undo();
+		// The log grows at its end and keeps the reader's place.
+		panel->client()->stop(); wait([&]() { return panel->client()->state() == QStringLiteral("stopped"); });
+		auto* log = panel->findChild<QPlainTextEdit*>(QStringLiteral("languageServerLog"));
+		auto* details = panel->findChild<QToolButton*>(QStringLiteral("languageServerDetails"));
+		if (!log || !details) { return 1; }
+		shell.show(); app.processEvents(); details->setChecked(true); app.processEvents();
+		panel->setPreferences(preferences(app.applicationFilePath(), QStringLiteral("chatty"))); panel->connectServer();
+		ok &= expect(wait([&]() { return log->toPlainText().contains(QStringLiteral("chatty line 39")); }), "server log lines arrive");
+		for (int round = 0; round < 2; ++round) {
+			const int blocks = log->blockCount(); editor->insertPlainText(QStringLiteral(" "));
+			ok &= expect(wait([&]() { return log->blockCount() >= blocks + 40; }), "more server log lines arrive");
+		}
+		auto* bar = log->verticalScrollBar(); const int place = bar->maximum() / 2; bar->setValue(place);
+		const int blocks = log->blockCount();
+		editor->insertPlainText(QStringLiteral(" "));
+		ok &= expect(wait([&]() { return log->blockCount() >= blocks + 40; }) && bar->maximum() > 0 && bar->value() == place, "new log lines are appended without moving the view");
+		for (int round = 0; round < 3; ++round) { editor->undo(); }
 		const QString other = temp.filePath(QStringLiteral("other-project")); QDir().mkpath(other);
 		ok &= expect(saveProjectManifest(defaultProjectManifest(other, QStringLiteral("Other project"))), "create a recognized project fixture");
 		shell.openPathFromCommandLine(other);

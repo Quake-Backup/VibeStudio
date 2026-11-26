@@ -3,6 +3,8 @@
 #include "core/level_model_appearance.h"
 
 #include "core/advanced_studio.h"
+#include "core/idtech4_decls.h"
+#include "core/level_idtech4.h"
 #include "core/idtech_image.h"
 #include "core/map_assets.h"
 #include "core/material_lookup.h"
@@ -221,6 +223,10 @@ LevelPreviewAssets resolvePreviewAssets(const LevelMapDocument &document, const 
 		return report;
 	}
 	const bool quake3 = document.engineFamily.compare(QStringLiteral("idTech3"), Qt::CaseInsensitive) == 0;
+	// idTech4 faces name Doom 3 materials (materials/*.mtr), and placed models
+	// can be model decls (def/*.def) or their entityDef's model.
+	const bool idTech4 = levelMapIsIdTech4(document);
+	const auto declTick = [&] { return !tick(); };
 	QMap<QString, Request> requests;
 	for (const auto &use : levelMapTextureUsage(document)) {
 		if (!isMapTexturePlaceholder(use.name, document.format)) {
@@ -263,8 +269,48 @@ LevelPreviewAssets resolvePreviewAssets(const LevelMapDocument &document, const 
 	// or replaced staging entries. Embedded skins stay attached to their surface.
 	QMap<QString, LevelModelAppearance> modelPaths;
 	QHash<QString, QStringList> modelSelectors;
+	QHash<QString, QString> modelValues;
+	IdTech4DeclIndex modelDecls;
+	if (idTech4 && std::any_of(document.entities.cbegin(), document.entities.cend(), [&](const LevelMapEntity &entity) {
+			return !levelModelAppearance(document, entity).cacheKey.isEmpty();
+		})) {
+		IdTech4DeclScanOptions declOptions;
+		declOptions.folders = {QStringLiteral("def")};
+		declOptions.maximumFiles = 2048;
+		declOptions.maximumFileBytes = 4 * 1024 * 1024;
+		declOptions.maximumTotalBytes = 32 * 1024 * 1024;
+		declOptions.cancelled = declTick;
+		modelDecls = scanIdTech4Decls(reader, declOptions);
+		if (modelDecls.cancelled) {
+			return report;
+		}
+		if (!modelDecls.complete) {
+			report.complete = false;
+			report.warnings << QCoreApplication::translate("SlopStudioLevelMaterials",
+				"Some def/*.def files could not be read; models named by model decls or entityDefs may be missing.");
+		}
+	}
 	for (const auto &entity : document.entities) {
-		const auto appearance = levelModelAppearance(document, entity);
+		auto appearance = levelModelAppearance(document, entity);
+		if (idTech4 && !appearance.cacheKey.isEmpty()) {
+			// A model decl wins over a file of the same name; an entity without
+			// a model key draws its entityDef's model; its own name is its
+			// brushes, and particles are not meshes.
+			const IdTech4ModelReference model = idTech4EntityModel(entity, &modelDecls);
+			if (model.kind == IdTech4ModelKind::None || model.kind == IdTech4ModelKind::BrushModel || model.kind == IdTech4ModelKind::InlineModel
+				|| model.kind == IdTech4ModelKind::Builtin || model.kind == IdTech4ModelKind::Particle || (model.fromClass && model.meshPath.isEmpty())) {
+				continue;
+			}
+			appearance.modelPath = model.meshPath.isEmpty() ? model.value : model.meshPath;
+			if (model.kind == IdTech4ModelKind::Unknown) {
+				appearance.error = QCoreApplication::translate("SlopStudioLevelMaterials", "No model decl or model file is named %1.").arg(model.value);
+			} else if (model.meshPath.isEmpty()) {
+				appearance.error = QCoreApplication::translate("SlopStudioLevelMaterials", "The model decl %1 names no mesh.").arg(model.value);
+			} else if (!idTech4ModelFileIsDecodable(model.meshPath)) {
+				appearance.error = QCoreApplication::translate("SlopStudioLevelMaterials", "%1 is a model format the preview cannot read yet.").arg(model.meshPath);
+			}
+			modelValues.insert(appearance.cacheKey, model.value);
+		}
 		if (!appearance.modelPath.isEmpty() && !appearance.modelPath.startsWith(QLatin1Char('*'))) {
 			modelPaths.insert(appearance.cacheKey, appearance);
 			modelSelectors[appearance.cacheKey] << QStringLiteral("entity:%1").arg(entity.id);
@@ -286,6 +332,9 @@ LevelPreviewAssets resolvePreviewAssets(const LevelMapDocument &document, const 
 		QString error = appearance.error;
 		QJsonObject receipt{{QStringLiteral("key"), it.key()}, {QStringLiteral("modelPath"), appearance.modelPath},
 			{QStringLiteral("frame"), appearance.frame}, {QStringLiteral("skin"), appearance.skin}, {QStringLiteral("skinPath"), appearance.skinPath}};
+		if (modelValues.contains(it.key())) {
+			receipt.insert(QStringLiteral("model"), modelValues.value(it.key()));
+		}
 		if (++attemptedModels > std::max(0, options.modelLimit)) {
 			report.complete = false;
 			error = QCoreApplication::translate("SlopStudioLevelMaterials", "Model preview count limit reached.");
@@ -304,6 +353,9 @@ LevelPreviewAssets resolvePreviewAssets(const LevelMapDocument &document, const 
 			}
 			auto prepared = prepareLevelModelAppearance(decoded, appearance, reader, control);
 			receipt = prepared.receipt;
+			if (modelValues.contains(it.key())) {
+				receipt.insert(QStringLiteral("model"), modelValues.value(it.key()));
+			}
 			receipt.insert(QStringLiteral("modelSha256"), modelHash);
 			error = decodeError.isEmpty() ? prepared.error : decodeError;
 			auto model = std::move(prepared.mesh);
@@ -396,11 +448,35 @@ LevelPreviewAssets resolvePreviewAssets(const LevelMapDocument &document, const 
 			}
 		}
 	}
+	// Doom 3's material decls, in the decl manager's order: materials/*.mtr
+	// files sorted, a path the package holds hiding the base game's, and the
+	// first decl of a name parsed winning.
+	IdTech4DeclIndex materialDecls;
+	if (idTech4 && !requests.isEmpty()) {
+		IdTech4DeclScanOptions declOptions;
+		declOptions.folders = {QStringLiteral("materials")};
+		declOptions.maximumFiles = 2048;
+		declOptions.maximumFileBytes = 4 * 1024 * 1024;
+		declOptions.maximumTotalBytes = 32 * 1024 * 1024;
+		declOptions.cancelled = declTick;
+		materialDecls = scanIdTech4Decls(reader, declOptions);
+		if (materialDecls.cancelled) {
+			return report;
+		}
+		scriptsComplete = materialDecls.complete;
+		for (const QString &warning : materialDecls.warnings.mid(0, 16)) {
+			report.warnings << warning;
+		}
+	}
 	if (!scriptsComplete) {
 		report.complete = false;
-		report.warnings << QCoreApplication::translate("SlopStudioLevelMaterials",
-													   "Shader scripts are unreadable, ambiguous, malformed, or exceed the scan budget. "
-													   "Material previews are withheld until shader lookup is reliable.");
+		report.warnings << (idTech4
+			? QCoreApplication::translate("SlopStudioLevelMaterials",
+				  "Material decl files are unreadable, ambiguous or exceed the scan budget. "
+				  "Material previews are withheld until material lookup is reliable.")
+			: QCoreApplication::translate("SlopStudioLevelMaterials",
+				  "Shader scripts are unreadable, ambiguous, malformed, or exceed the scan budget. "
+				  "Material previews are withheld until shader lookup is reliable."));
 	}
 	// Each shader is read as the Materials page reads it, for one Quake III
 	// game across the package's scripts, so a face shows the same image.
@@ -453,6 +529,9 @@ LevelPreviewAssets resolvePreviewAssets(const LevelMapDocument &document, const 
 			QStringList candidates = !modelMaterial
 									 ? mapTextureCandidatePaths(request.name, document.format, document.engineFamily)
 									 : imageCandidates(request.name);
+			if (idTech4 && modelMaterial) {
+				candidates = idTech4ImageCandidates(request.name);
+			}
 			if (authoredMesh && (authoredMesh->format == ModelMeshFormat::Quake2Md2 || authoredMesh->format == ModelMeshFormat::Quake3Md3)) {
 				candidates = modelSkinCandidatePaths(request.name);
 			}
@@ -465,7 +544,40 @@ LevelPreviewAssets resolvePreviewAssets(const LevelMapDocument &document, const 
 			const QStringList names = !modelMaterial
 										  ? mapTextureMaterialCandidates(request.name, document.format, document.engineFamily)
 										  : QStringList{request.name};
-			for (const auto &name : names) {
+			// A Doom 3 decl gives the image the editor shows for it:
+			// qer_editorimage, else the diffuse map, else the first stage image
+			// (core/material_lookup.h). A name no decl defines is the image of
+			// its own name.
+			for (const auto &name : idTech4 ? names : QStringList{}) {
+				const IdTech4Decl *decl = materialDecls.find(QStringLiteral("material"), name);
+				if (!decl) {
+					continue;
+				}
+				const IdTech4DeclFile *file = materialDecls.fileOf(*decl);
+				material.shaderPath = file ? file->path : QString();
+				bool parsed = false;
+				const MaterialDefinition definition = idTech4MaterialDefinition(materialDecls, *decl, &parsed);
+				const QString imageName = parsed ? materialDeclaredDisplayImage(definition) : QString();
+				if (!definition.engineRejection.isEmpty()) {
+					shaderWarnings << QCoreApplication::translate("SlopStudioLevelMaterials",
+						"The game marks this material as defaulted and draws its default image instead: %1").arg(definition.engineRejection);
+				}
+				material.note = parsed && definition.isAnimated()
+					? QCoreApplication::translate("SlopStudioLevelMaterials",
+						  "Still image of an animated material; View > Camera Display > Animate Materials in Camera plays it in the camera.")
+					: QCoreApplication::translate("SlopStudioLevelMaterials",
+						  "Editor image only; lighting, bump and specular maps, blending and animation are not simulated.");
+				if (imageName.isEmpty() || imageName.startsWith(QLatin1Char('_')) || imageName.startsWith(QLatin1Char('$'))) {
+					// No image of its own, or an image the engine makes.
+					material.status = isEngineHandledMapTexture(request.name, document.format, document.engineFamily) || !imageName.isEmpty()
+						? QStringLiteral("builtin") : QStringLiteral("unsupported");
+					return;
+				}
+				material.status = definition.editorImage.isEmpty() ? QStringLiteral("stage-image") : QStringLiteral("editor-image");
+				candidates = idTech4ImageCandidates(imageName);
+				break;
+			}
+			for (const auto &name : idTech4 ? QStringList{} : names) {
 				auto owners = shaders.value(keyFor(name));
 				if (owners.isEmpty()) {
 					continue;
@@ -650,8 +762,10 @@ LevelPreviewAssets resolveModelPreviewAssets(const ModelMesh &mesh, const Packag
 	LevelMapDocument context;
 	const bool quake2 = mesh.format == ModelMeshFormat::Quake2Md2 || mesh.sourcePath.endsWith(QStringLiteral(".md2"), Qt::CaseInsensitive);
 	const bool quake1 = mesh.format == ModelMeshFormat::QuakeMdl || mesh.sourcePath.endsWith(QStringLiteral(".mdl"), Qt::CaseInsensitive);
+	// An MD5 mesh's shaders are Doom 3 materials.
+	const bool doom3 = mesh.format == ModelMeshFormat::Md5Mesh || mesh.sourcePath.endsWith(QStringLiteral(".md5mesh"), Qt::CaseInsensitive);
 	context.format = quake1 || quake2 ? LevelMapFormat::QuakeMap : LevelMapFormat::Quake3Map;
-	context.engineFamily = quake1 ? QStringLiteral("idTech1") : quake2 ? QStringLiteral("idTech2") : QStringLiteral("idTech3");
+	context.engineFamily = quake1 ? QStringLiteral("idTech1") : quake2 ? QStringLiteral("idTech2") : doom3 ? QString::fromLatin1(kLevelMapIdTech4Family) : QStringLiteral("idTech3");
 	return resolvePreviewAssets(context, &mesh, archive, options, std::move(progress));
 }
 

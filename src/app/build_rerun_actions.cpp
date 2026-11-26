@@ -15,6 +15,7 @@
 #include "app/game_launch_profiles_dialog.h"
 #include "app/studio_actions.h"
 #include "core/entity_builtin_catalogue.h"
+#include "core/level_idtech4.h"
 
 #include <QComboBox>
 #include <QDir>
@@ -31,6 +32,11 @@ namespace {
 // The game a Levels compile is remembered for.
 QString levelCompilerGameKey(const LevelMapDocument& document)
 {
+	// The idTech4 games share one map form and one compiler, the game's dmap,
+	// so their maps share one remembered profile.
+	if (levelMapIsIdTech4(document)) {
+		return QStringLiteral("idtech4");
+	}
 	switch (document.format) {
 	case LevelMapFormat::DoomWad:
 		return QStringLiteral("doom");
@@ -45,6 +51,10 @@ QString levelCompilerGameKey(const LevelMapDocument& document)
 
 QString levelMapEngineFamily(const LevelMapDocument& document)
 {
+	// An idTech4 map has the Quake III text form but its own compiler.
+	if (levelMapIsIdTech4(document)) {
+		return QString::fromLatin1(kLevelMapIdTech4Family);
+	}
 	switch (document.format) {
 	case LevelMapFormat::DoomWad:
 		return QStringLiteral("idTech1");
@@ -257,6 +267,7 @@ void ApplicationShell::rerunLastCompile()
 		refreshBuildRerunCommands();
 		return;
 	}
+	if (!confirmCodeTabsSavedForBuild()) { return; }
 	// The compiler reads the file on disk, so unsaved edits would be left out.
 	if (!confirmLevelMapEditsHandled(tr("The compiler reads the saved file, so it would not see them. Save and compile the current map?"),
 			tr("Compile Saved File"))) {

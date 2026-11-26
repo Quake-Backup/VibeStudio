@@ -122,11 +122,27 @@ struct CodeSourceFile {
 
 struct CodeSymbol {
 	QString name;
+	// A stable id, never shown as it is (codeSymbolKindLabel gives the words):
+	// function, builtin, prototype, declaration, field, member, global,
+	// constant, macro, frame, type, namespace, object, event, shader,
+	// entity class, base class, class, sound, map, editor number, menu,
+	// menu item, window, alias, cvar, script, bot.
 	QString kind;
 	QString filePath;
 	QString relativePath;
 	int line = 0;
 	int column = 0;
+	// The declaration as written, on one line: "void(entity targ) ai_face",
+	// "#define MAX_CLIENTS 64", "actor PlasmaZombie : ZombieMan 3004".
+	QString signature;
+	// The comment just above the declaration (or after it on its line), or the
+	// QUAKED comment of a QuakeC spawn function, without comment markers.
+	QString documentation;
+	// What holds it: a member's struct, a constant's enum, a menu item's menu,
+	// a method's object, an editor number's class.
+	QString container;
+	// A QuakeC builtin's number (`= #23`); 0 for everything else.
+	int builtinNumber = 0;
 };
 
 struct LanguageServiceHook {
@@ -146,6 +162,20 @@ struct CodeDiagnostic {
 	QString relativePath;
 	int line = 0;
 	int column = 0;
+	// What found it, a stable id: "check" (the editor's text check, as the
+	// Problems list and `code check` run it), "task" (a TODO, FIXME or XXX in
+	// a comment) or "read" (the file could not be indexed).
+	QString source;
+};
+
+// A file that builds or drives the project's code, found while indexing: a
+// QuakeC progs.src, a Makefile, CMakeLists.txt, meson.build, an ACS script, a
+// Quake III .q3asm list.
+struct CodeBuildEntryPoint {
+	QString filePath;
+	QString relativePath;
+	// progs-src, makefile, cmake, meson, acs, q3asm.
+	QString kind;
 };
 
 struct CodeSourceBuffer {
@@ -165,6 +195,9 @@ struct CodeWorkspaceIndexRequest {
 	qint64 maxTotalBytes = 64ll * 1024 * 1024;
 	int maxSymbols = 20000;
 	int maxDiagnostics = 10000;
+	// How many folder levels below the root are read: 0 reads only the root's
+	// own files (a loose file's siblings), -1 every level.
+	int maxDepth = -1;
 	// Immutable editor snapshots override the matching saved files. Paths
 	// must stay inside the root; untitled documents do not join the index.
 	QVector<CodeSourceBuffer> buffers;
@@ -184,7 +217,11 @@ struct CodeWorkspaceIndex {
 	QVector<LanguageServiceHook> languageHooks;
 	QVector<CodeDiagnostic> diagnostics;
 	QStringList treeLines;
+	QVector<CodeBuildEntryPoint> buildEntryPoints;
+	// The build entry points as lines ("progs/progs.src: QuakeC progs.src").
 	QStringList buildTaskLines;
+	// Kept for the JSON shape; the index no longer invents launch advice.
+	// Launch profiles live in the Build page and `launch profiles`.
 	QStringList launchProfileLines;
 	QStringList warnings;
 	OperationState state = OperationState::Completed;
@@ -277,10 +314,30 @@ QString spriteWorkflowPlanText(const SpriteWorkflowPlan& plan);
 
 QVector<LanguageServiceHook> defaultLanguageServiceHooks();
 CodeWorkspaceIndex indexCodeWorkspace(const CodeWorkspaceIndexRequest& request);
-// The symbols of one file's text, in line order: functions (C-style and
-// QuakeC), shader names in a .shader, and entity classes in .def and .fgd
-// definitions. Used by the code editor's Go to Symbol.
+// The symbols of one file's text, in line order, read from tokens so that
+// comments, strings and function bodies never yield one: QuakeC functions,
+// builtins, prototypes, fields, globals, constants and $frame macros; C
+// macros, types, members, enum constants, globals, prototypes and functions;
+// shader names; entity classes in .def and .fgd files; DECORATE and ZScript
+// classes, SNDINFO sounds and MAPINFO maps; Quake III menus; config aliases
+// and cvars; ACS scripts; Doom 3 script objects and GUI windows. Used by the
+// code editor's outline, Go to Symbol, completion and Go to Definition.
 QVector<CodeSymbol> codeSymbolsInText(const QString& filePath, const QString& text);
+// A symbol kind in words, translated, for lists, tooltips and screen readers.
+QString codeSymbolKindLabel(const QString& kind);
+// How surely a kind is where a name is defined, lowest first: 0 a definition
+// (function body, shader, class, macro...), 1 a builtin, 2 a type, 3 a field
+// or global, 4 an entity class, 5 a base class, 6 a prototype or declaration.
+int codeSymbolDefinitionRank(const QString& kind);
+// The symbols in that order, keeping their order within a rank. `bestCount`
+// receives how many share the best rank: when it is one, Go to Definition can
+// go straight there.
+QVector<CodeSymbol> rankedCodeDefinitions(QVector<CodeSymbol> symbols, int* bestCount = nullptr);
+// The checks the Code page's Problems list runs on a document, the same ones
+// `code check` runs (unterminated strings, unbalanced braces, unknown shader
+// directives, malformed key/value pairs; comments and literals skipped), with
+// TODO, FIXME and XXX in comments added as "task" findings when asked.
+QVector<CodeDiagnostic> codeTextDiagnostics(const QString& rootPath, const QString& filePath, const QString& text, bool taskMarkers = false);
 QString codeWorkspaceIndexText(const CodeWorkspaceIndex& index);
 
 QStringList extensionTrustModelLines();

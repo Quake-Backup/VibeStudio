@@ -149,6 +149,14 @@ void manifestTests(const QString& folder)
 		compilerRunResultText(replayed));
 	expect(findNewestCompilerRunManifest({root}, start, &match) && QFileInfo(match.path) == QFileInfo(rerun.manifestPath), "the replay is the newest run now",
 		match.path);
+	// Re-run Last Compile's result is the latest build result: one stage, named after the profile,
+	// that ran in the saved run's folder, for Problems, the leak trail and F4.
+	const BuildPipelineResult replayedBuild = buildPipelineResultFromCompilerRun(replayed);
+	expect(replayedBuild.pipeline.id == QStringLiteral("slopmap2-bsp") && replayedBuild.stages.size() == 1
+			&& replayedBuild.stages.first().stage.id == QStringLiteral("qbsp") && replayedBuild.succeeded()
+			&& QFileInfo(replayedBuild.inputPath) == QFileInfo(start)
+			&& QFileInfo(replayedBuild.stages.first().plan.workingDirectory) == QFileInfo(QFileInfo(start).absolutePath()),
+		"a replay reads as a one-stage build result", buildPipelineResultText(replayedBuild));
 
 	// A replay with a time limit is stopped when it outlives it; zero or less
 	// means no limit, as Re-run Last Compile asks for. Neither is saved.

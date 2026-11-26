@@ -83,6 +83,7 @@
 #include "core/entity_builtin_catalogue.h"
 #include "core/portal_file.h"
 #include "core/entity_definitions.h"
+#include "core/level_idtech4.h"
 #include "core/doom_preview_geometry.h"
 #include "core/idtech_image.h"
 #include "core/map_assets.h"
@@ -105,6 +106,8 @@
 #include "core/compiler_runner.h"
 #include "core/editor_profiles.h"
 #include "core/level_map.h"
+#include "core/level_idtech4.h"
+#include "core/level_map_script.h"
 #include "core/level_entity_colour.h"
 #include "core/texture_handoff.h"
 #include "core/localization.h"
@@ -191,6 +194,7 @@
 #include <QLocale>
 #include <QMetaObject>
 #include <QPalette>
+#include <QPointer>
 #include <QProgressBar>
 #include <QProgressDialog>
 #include <QProcess>
@@ -217,6 +221,7 @@
 #include <QTextBrowser>
 #include <QTextEdit>
 #include <QThread>
+#include <QThreadPool>
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
 #include <QTreeWidgetItemIterator>
@@ -399,6 +404,8 @@ QString localizedGameEngineFamilyName(GameEngineFamily family)
 		return ApplicationShell::tr("idTech2 / Quake-family");
 	case GameEngineFamily::IdTech3:
 		return ApplicationShell::tr("idTech3 / Quake III-family");
+	case GameEngineFamily::IdTech4:
+		return ApplicationShell::tr("idTech4 / Doom 3-family");
 	case GameEngineFamily::Unknown:
 		break;
 	}
@@ -778,37 +785,6 @@ QString findGitRoot(const QString& startPath)
 		}
 		if (!dir.cdUp()) {
 			break;
-		}
-	}
-	return {};
-}
-
-QString firstProjectInputForProfile(const CompilerProfileDescriptor& profile, const ProjectManifest& manifest)
-{
-	if (!profile.inputRequired) {
-		return {};
-	}
-	QStringList nameFilters;
-	for (QString extension : profile.inputExtensions) {
-		extension = extension.trimmed();
-		if (extension.isEmpty()) {
-			continue;
-		}
-		if (extension.startsWith('.')) {
-			extension.remove(0, 1);
-		}
-		nameFilters << QStringLiteral("*.%1").arg(extension);
-	}
-	if (nameFilters.isEmpty()) {
-		nameFilters << QStringLiteral("*");
-	}
-	for (const QString& sourceFolder : manifest.sourceFolders) {
-		const QString root = QDir(manifest.rootPath).absoluteFilePath(sourceFolder);
-		QDirIterator iterator(root, nameFilters, QDir::Files, QDirIterator::Subdirectories);
-		int inspected = 0;
-		while (iterator.hasNext() && inspected < 2000) {
-			++inspected;
-			return QDir::cleanPath(iterator.next());
 		}
 	}
 	return {};
@@ -1507,9 +1483,9 @@ QString compactVector(const ModelVec3& vector)
 // does: file name, language, and save state. The page header already carries
 // the full path, so the strip keeps it for its tooltip.
 // The file's language and state; the breadcrumb beside it names the file.
-QString codeDocumentLabel(const QString& path, const QString& state = QString())
+QString codeDocumentLabel(StudioLanguage language, const QString& state = QString())
 {
-	QStringList parts {studioLanguageDisplayName(studioLanguageForPath(path))};
+	QStringList parts {studioLanguageDisplayName(language)};
 	if (!state.isEmpty()) {
 		parts << state;
 	}
@@ -2652,12 +2628,13 @@ QWidget* ApplicationShell::buildLevelsPage()
 
 	m_levelMapEngine = new QComboBox;
 	m_levelMapEngine->setAccessibleName(tr("Level map engine hint"));
-	m_levelMapEngine->setAccessibleDescription(tr("Optional parser hint for Doom, Quake, or Quake III map sources."));
+	m_levelMapEngine->setAccessibleDescription(tr("Optional parser hint for Doom, Quake, Quake III, or Doom 3 map sources."));
 	m_levelMapEngine->setToolTip(tr("Engine family used to parse the map. Auto detects it from the file."));
 	m_levelMapEngine->addItem(tr("Auto"), QString());
 	m_levelMapEngine->addItem(tr("idTech1"), QStringLiteral("idtech1"));
 	m_levelMapEngine->addItem(tr("idTech2"), QStringLiteral("idtech2"));
 	m_levelMapEngine->addItem(tr("idTech3"), QStringLiteral("idtech3"));
+	m_levelMapEngine->addItem(tr("idTech4"), QStringLiteral("idtech4"));
 	toolBar->addWidget(m_levelMapEngine);
 
 	auto* inspectLevelMap = createToolButton(QStringLiteral("refresh"), tr("Reload"), tr("Load the map at this path and refresh entities, textures, validation, and preview state."));
@@ -3182,6 +3159,11 @@ QWidget* ApplicationShell::buildLevelsPage()
 			m_entityInspector->editItem(item, 1);
 			return;
 		}
+		// "Spawn function" reads the project's code first when it must.
+		if (item && item->data(0, Qt::UserRole + 11).toBool()) {
+			findEntitySpawnFunction();
+			return;
+		}
 		// "Defined in" opens the definition file at the class's line.
 		if (item && !item->data(0, Qt::UserRole + 5).toString().isEmpty()) {
 			openCodeFileAt(item->data(0, Qt::UserRole + 5).toString(), item->data(0, Qt::UserRole + 6).toInt());
@@ -3208,6 +3190,61 @@ QWidget* ApplicationShell::buildLevelsPage()
 		find->setEnabled(!query.isEmpty());
 		QAction* copy = menu.addAction(studioIcon(QStringLiteral("copy")), tr("Copy Value"));
 		copy->setEnabled(!item->text(1).isEmpty());
+		// idTech4 keys that name another entity or a file go to it.
+		QAction* findNamed = nullptr;
+		QAction* openGui = nullptr;
+		QAction* openFunction = nullptr;
+		QAction* createFunction = nullptr;
+		int scriptEntity = -1;
+		QString guiPath;
+		const QString rowKey = item->data(0, Qt::UserRole).toString().trimmed();
+		const QString rowValue = item->text(1).trimmed();
+		if (levelMapIsIdTech4(m_levelMapDocument) && !rowKey.isEmpty() && !rowValue.isEmpty() && item->data(0, kFieldPathRole).toString().isEmpty()) {
+			if (!levelMapIdTech4LinkKind(rowKey).isEmpty()) {
+				menu.addSeparator();
+				findNamed = menu.addAction(studioIcon(QStringLiteral("filter")), tr("Find Entity Named %1").arg(rowValue));
+				findNamed->setEnabled(!rowValue.contains(QLatin1Char('"')));
+			} else if (const int entityId = m_levelMapDocument.selectionKind == LevelMapSelectionKind::Entity ? m_levelMapDocument.selectedObjectId : -1;
+					   entityId >= 0 && [&]() {
+						   for (const LevelMapEntity& entity : m_levelMapDocument.entities) {
+							   if (entity.id == entityId) {
+								   return levelMapIdTech4IsScriptCallKey(rowKey, entity.className.compare(QStringLiteral("worldspawn"), Qt::CaseInsensitive) == 0);
+							   }
+						   }
+						   return false;
+					   }()) {
+				// The function this key starts, in the map's script.
+				scriptEntity = entityId;
+				bool resolved = false;
+				bool creatable = false;
+				if (const LevelMapScriptReport* report = levelMapScriptReportNow()) {
+					for (const int index : report->callsOfEntity(entityId)) {
+						const LevelMapScriptCall& call = report->calls.at(index);
+						if (call.key.compare(rowKey, Qt::CaseInsensitive) == 0) {
+							resolved = call.resolved;
+							creatable = call.canCreateFunction;
+						}
+					}
+				}
+				menu.addSeparator();
+				openFunction = menu.addAction(studioIcon(QStringLiteral("code")), tr("Open Function in Code"));
+				openFunction->setEnabled(resolved);
+				createFunction = menu.addAction(studioIcon(QStringLiteral("plus")), tr("Create Function in Map Script"));
+				createFunction->setEnabled(!resolved && creatable && !m_levelMapDocument.sourcePath.isEmpty());
+			} else if (levelMapIdTech4IsGuiKey(rowKey)) {
+				for (const QString& root : levelMapIdTech4AssetRoots(m_levelMapDocument.sourcePath, m_settings.currentProjectPath())) {
+					const QString candidate = QDir(root).filePath(rowValue);
+					if (QFileInfo(candidate).isFile()) {
+						guiPath = candidate;
+						break;
+					}
+				}
+				menu.addSeparator();
+				openGui = menu.addAction(studioIcon(QStringLiteral("code")), tr("Open GUI in Code"));
+				openGui->setEnabled(!guiPath.isEmpty());
+				openGui->setToolTip(guiPath.isEmpty() ? tr("%1 is not in the map's game folder or the project.").arg(rowValue) : QDir::toNativeSeparators(guiPath));
+			}
+		}
 		const QRect rect = m_entityInspector->visualItemRect(item);
 		const QPoint at = m_entityInspector->itemAt(position) ? position : rect.bottomLeft();
 		QAction* chosen = menu.exec(m_entityInspector->viewport()->mapToGlobal(at));
@@ -3216,6 +3253,15 @@ QWidget* ApplicationShell::buildLevelsPage()
 		} else if (chosen == copy) {
 			QApplication::clipboard()->setText(item->text(1));
 			statusBar()->showMessage(tr("Value copied."), 2000);
+		} else if (chosen && chosen == findNamed) {
+			findLevelMapObjectsLike(QStringLiteral("kind=entity %1=%2").arg(QLatin1String(kLevelMapIdTech4NameKey),
+				rowValue.contains(QLatin1Char(' ')) ? QStringLiteral("\"%1\"").arg(rowValue) : rowValue));
+		} else if (chosen && chosen == openGui) {
+			openCodeFileAt(guiPath, 1);
+		} else if (chosen && chosen == openFunction) {
+			openLevelMapScriptCall(scriptEntity, rowKey);
+		} else if (chosen && chosen == createFunction) {
+			createLevelMapScriptFunction(scriptEntity, rowKey);
 		}
 	});
 	entityLayout->addWidget(m_entityInspector, 1);
@@ -3229,14 +3275,14 @@ QWidget* ApplicationShell::buildLevelsPage()
 	entityDefinitionRow->setSpacing(6);
 	m_entityDefinitionPath = new QLineEdit;
 	m_entityDefinitionPath->setAccessibleName(tr("Entity definition path"));
-	m_entityDefinitionPath->setAccessibleDescription(tr("A Radiant .def, Valve .fgd, or Quake III .ent file, or a folder of them. Left empty, the project's conventional definition folders are searched."));
+	m_entityDefinitionPath->setAccessibleDescription(tr("A Radiant or Doom 3 .def, Valve .fgd, or Quake III .ent file, a folder of them, or a .pk4 with def/ files. Left empty, the project's conventional definition folders are searched, and for an idTech4 map the game's own packages."));
 	m_entityDefinitionPath->setPlaceholderText(tr("Definition file or folder"));
 	m_entityDefinitionPath->setToolTip(tr("Leave empty to search the project's conventional definition folders."));
 	connect(m_entityDefinitionPath, &QLineEdit::returnPressed, this, [this]() {
 		reloadEntityDefinitions();
 	});
 	entityDefinitionRow->addWidget(m_entityDefinitionPath, 1);
-	auto* browseDefinitions = createToolButton(QStringLiteral("folder-open"), tr("Browse"), tr("Choose a .def, .fgd, or .ent file."), false);
+	auto* browseDefinitions = createToolButton(QStringLiteral("folder-open"), tr("Browse"), tr("Choose a .def, .fgd or .ent file, or a .pk4 package."), false);
 	browseDefinitions->setAccessibleName(tr("Choose entity definition path"));
 	connect(browseDefinitions, &QToolButton::clicked, this, [this]() {
 		chooseEntityDefinitionPath();
@@ -3269,6 +3315,9 @@ QWidget* ApplicationShell::buildLevelsPage()
 		const QString selector = item ? item->data(Qt::UserRole).toString() : QString();
 		if (selector == QStringLiteral("leak")) {
 			revealLeakTrail(m_leakTrailPath);
+			return;
+		}
+		if (openLevelMapScriptSelector(selector)) {
 			return;
 		}
 		if (selector.isEmpty() || !selectLevelMapObjectBySelector(selector)) {
@@ -4037,19 +4086,43 @@ QWidget* ApplicationShell::buildBuildPage()
 	m_buildPipelineInput = new QLineEdit;
 	m_buildPipelineInput->setObjectName(QStringLiteral("buildPipelineInput"));
 	m_buildPipelineInput->setAccessibleName(tr("Build pipeline input"));
-	m_buildPipelineInput->setPlaceholderText(tr("Source map path"));
+	m_buildPipelineInput->setPlaceholderText(tr("Source map or progs.src path"));
 	m_buildPipelineInput->setMinimumWidth(240);
 	inputLabel->setBuddy(m_buildPipelineInput);
 	toolBar->addWidget(m_buildPipelineInput);
-	auto* browsePipelineInput = createToolButton(QStringLiteral("folder-open"), tr("Browse"), tr("Choose the source map for the pipeline."), false);
+	auto* browsePipelineInput = createToolButton(QStringLiteral("folder-open"), tr("Browse"), tr("Choose the pipeline's input: a source map, or a QuakeC progs.src."), false);
 	browsePipelineInput->setAccessibleName(tr("Choose build pipeline input"));
 	connect(browsePipelineInput, &QToolButton::clicked, this, [this]() {
-		const QString path = QFileDialog::getOpenFileName(this, tr("Choose Build Input"), QString(), tr("Maps (*.map *.wad);;All files (*.*)"));
+		// A pipeline that reads QuakeC sources offers those first.
+		const QString maps = tr("Maps (*.map *.wad)");
+		const QString progs = tr("QuakeC progs sources (*.src)");
+		BuildPipelineDescriptor selected;
+		const bool quakec = m_buildPipelineChoice
+			&& buildPipelineForId(m_buildPipelineChoice->currentData().toString(), projectBuildPipelinesForBuild(), &selected)
+			&& selected.inputExtensions.contains(QStringLiteral("src"), Qt::CaseInsensitive);
+		const QString filter = (quakec ? progs + QStringLiteral(";;") + maps : maps + QStringLiteral(";;") + progs) + QStringLiteral(";;") + tr("All files (*.*)");
+		const QString path = QFileDialog::getOpenFileName(this, tr("Choose Build Input"), QString(), filter);
 		if (!path.isEmpty() && m_buildPipelineInput) {
 			m_buildPipelineInput->setText(path);
 			// A file of the user's own stops the input following the map open
 			// in Levels, unless it is that map.
 			m_buildInputFollowsMap = sameFilePath(path, openLevelMapBuildPath());
+			// A progs.src chosen for a map pipeline, or a map for a QuakeC one,
+			// switches to the first pipeline that takes it.
+			const QString suffix = QFileInfo(path).suffix();
+			const bool source = suffix.compare(QStringLiteral("src"), Qt::CaseInsensitive) == 0;
+			if (quakec != source && m_buildPipelineChoice) {
+				const QVector<BuildPipelineDescriptor> pipelines = projectBuildPipelinesForBuild();
+				for (int index = 0; index < m_buildPipelineChoice->count(); ++index) {
+					BuildPipelineDescriptor candidate;
+					if (buildPipelineForId(m_buildPipelineChoice->itemData(index).toString(), pipelines, &candidate)
+						&& candidate.inputExtensions.contains(suffix, Qt::CaseInsensitive)) {
+						const QSignalBlocker blocker(m_buildPipelineChoice);
+						m_buildPipelineChoice->setCurrentIndex(index);
+						break;
+					}
+				}
+			}
 			refreshBuildSurface();
 		}
 	});
@@ -5999,7 +6072,7 @@ QWidget* ApplicationShell::buildCodePage()
 
 	m_advancedCodeIndexButton = createButton(tr("Index Code"), QStringLiteral("hash"));
 	m_advancedCodeIndexButton->setAccessibleName(tr("Index code workspace"));
-	m_advancedCodeIndexButton->setToolTip(tr("Scan the project for languages, symbols, build tasks, and launch profiles."));
+	m_advancedCodeIndexButton->setToolTip(tr("Scan the project for languages, symbols, problems and build entry points."));
 	connect(m_advancedCodeIndexButton, &QPushButton::clicked, this, [this]() {
 		indexAdvancedCodeWorkspace();
 	});
@@ -6015,7 +6088,9 @@ QWidget* ApplicationShell::buildCodePage()
 	refreshTree->setAccessibleName(tr("Refresh source tree"));
 	connect(refreshTree, &QToolButton::clicked, this, [this]() {
 		invalidateDefinitionIndex();
-		refreshCodeWorkspaceTree(true);
+		refreshCodeWorkspaceTree();
+		// The user's own rescan, so an Activity task.
+		if (m_codeFilesPanel) { m_codeFilesPanel->refresh(); }
 	});
 	toolBar->addWidget(refreshTree);
 	auto* saveCode = createToolButton(QStringLiteral("save"), tr("Save"), tr("Save the file open in the editor."));
@@ -6024,6 +6099,7 @@ QWidget* ApplicationShell::buildCodePage()
 		saveCodeFile();
 	});
 	toolBar->addWidget(saveCode);
+	addCodeBuildTools(toolBar);
 	toolBar->addSeparator();
 	m_codeSearchPanel = new ProjectSearchPanel;
 	m_codeSearchPanel->setRootPath(m_settings.currentProjectPath());
@@ -6066,11 +6142,17 @@ QWidget* ApplicationShell::buildCodePage()
 	m_codeEditor->setZoomPercent(m_settings.codeZoomPercent());
 	m_codeEditor->setContextMenuPolicy(Qt::CustomContextMenu);
 	connect(m_codeEditor, &QWidget::customContextMenuRequested, this, [this](const QPoint& position) {
+		// Without a selection the entries act on what was clicked, so the
+		// caret goes there first.
+		if (!m_codeEditor->textCursor().hasSelection()) { m_codeEditor->setTextCursor(m_codeEditor->cursorForPosition(position)); }
 		std::unique_ptr<QMenu> menu(m_codeEditor->createStandardContextMenu(position));
+		menu->setObjectName(QStringLiteral("codeEditorMenu"));
+		// Go to Definition, references, maps using a class, Materials, Levels.
+		addCodeEditorMenuEntries(menu.get());
 		menu->addSeparator();
 		QAction* ask = menu->addAction(studioIcon(QStringLiteral("sparkle")),
 			m_codeEditor->textCursor().hasSelection() ? tr("Ask Assistant About Selection") : tr("Ask Assistant About This File"));
-		ask->setEnabled(!m_codeFilePath.isEmpty() || m_codeEditor->textCursor().hasSelection());
+		ask->setEnabled(hasCodeDocument());
 		if (menu->exec(m_codeEditor->viewport()->mapToGlobal(position)) == ask) {
 			askAssistantAboutCode();
 		}
@@ -6143,6 +6225,7 @@ QWidget* ApplicationShell::buildCodePage()
 	});
 
 	m_codeFindBar = new CodeFindBar(m_codeEditor);
+	configureCodeEditing();
 	// The match count reads the document from its start. While the user
 	// types it follows a moment after the last key, not every key.
 	auto* findCountTimer = new QTimer(m_codeFindBar);
@@ -6192,8 +6275,13 @@ QWidget* ApplicationShell::buildCodePage()
 	connect(m_codeProblems, &QToolButton::clicked, this, [this]() {
 		goToCodeProblem(1);
 	});
+	// Where the caret is and what language the file is read as; a click goes
+	// to a line or chooses another language (app/code_tab_actions.cpp).
+	buildCodeStatusReadouts();
 	statusLayout->addWidget(m_codeBreadcrumb);
 	statusLayout->addWidget(m_codeStatus, 1);
+	statusLayout->addWidget(m_codeCaretReadout);
+	statusLayout->addWidget(m_codeLanguageReadout);
 	statusLayout->addWidget(m_codeProblems);
 	statusLayout->addWidget(m_codeZoomReadout);
 	refreshCodeZoomReadout();
@@ -6209,29 +6297,8 @@ QWidget* ApplicationShell::buildCodePage()
 	editorLayout->addWidget(buildCodeSnippetBar());
 	editorLayout->addWidget(m_codeEditor, 1);
 
-	m_codeDiagnostics = new QListWidget;
-	m_codeDiagnostics->setObjectName("codeDiagnostics");
-	m_codeDiagnostics->setAccessibleName(tr("Code diagnostics"));
-	m_codeDiagnostics->setAccessibleDescription(tr("Syntax and compiler diagnostics for the open file. Activate a row to jump to its line."));
-	// A diagnostic names a line in the open file; a project find result also
-	// names its file, which opens first.
-	connect(m_codeDiagnostics, &QListWidget::itemActivated, this, [this](QListWidgetItem* item) {
-		if (!item || !m_codeEditor) {
-			return;
-		}
-		if (activateCodeLanguageDiagnostic(item)) { return; }
-		const int line = item->data(Qt::UserRole).toInt();
-		if (line <= 0) {
-			return;
-		}
-		const QString path = item->data(Qt::UserRole + 3).toString();
-		if (!path.isEmpty()) {
-			openCodeFileAt(path, line, item->data(Qt::UserRole + 4).toInt());
-			return;
-		}
-		rememberPlace();
-		moveCodeCaretTo(line);
-	});
+	// The Problems list and its This File / Project scope (code_problems_actions.cpp).
+	QWidget* problemsPanel = buildCodeProblemsPanel();
 
 	m_advancedCodeTree = new QListWidget;
 	m_advancedCodeTree->setObjectName(QStringLiteral("codeIndex"));
@@ -6242,12 +6309,12 @@ QWidget* ApplicationShell::buildCodePage()
 		}
 	});
 	m_advancedCodeTree->setAccessibleName(tr("Code source index"));
-	m_advancedCodeTree->setAccessibleDescription(tr("Project source index, language hooks, symbol search, diagnostics, build tasks, and launch profiles."));
+	m_advancedCodeTree->setAccessibleDescription(tr("Project source index, language hooks, symbol search, diagnostics, and build entry points."));
 
 	configureCodeProjectSearch();
 
 	auto* bottomTabs = createPanelTabs(tr("Code output panels"), QTabWidget::South);
-	bottomTabs->addTab(m_codeDiagnostics, studioIcon(QStringLiteral("warning")), tr("Problems"));
+	bottomTabs->addTab(problemsPanel, studioIcon(QStringLiteral("warning")), tr("Problems"));
 	bottomTabs->addTab(m_codeSearchPanel, studioIcon(QStringLiteral("search")), tr("Search Results"));
 	bottomTabs->addTab(buildCodeIndexPanel(), studioIcon(QStringLiteral("hash")), tr("Index"));
 	bottomTabs->addTab(buildCodeQuickInfoPanel(), studioIcon(QStringLiteral("info")), tr("Quick Info"));
@@ -8233,7 +8300,7 @@ void ApplicationShell::refreshLevelMapWorkbench()
 		const OperationState state = stats.errorCount > 0 ? OperationState::Failed : (stats.warningCount > 0 ? OperationState::Warning : OperationState::Completed);
 		m_levelMapState->setTitle(tr("Level Map"));
 		m_levelMapState->setDetail(tr("%1 / %2 / %3 objects / %4 unique textures")
-			.arg(m_levelMapDocument.sourcePath.isEmpty() ? m_levelMapDocument.mapName : nativePath(m_levelMapDocument.sourcePath), levelMapFormatDisplayName(m_levelMapDocument.format))
+			.arg(m_levelMapDocument.sourcePath.isEmpty() ? m_levelMapDocument.mapName : nativePath(m_levelMapDocument.sourcePath), levelMapDocumentFormatDisplayName(m_levelMapDocument))
 			.arg(stats.entityCount + stats.brushCount + stats.doomVertexCount + stats.doomLinedefCount)
 			.arg(stats.uniqueTextureCount));
 		m_levelMapState->setState(state, stats.errorCount > 0 ? tr("Errors") : (stats.warningCount > 0 ? tr("Warnings") : tr("Ready")));
@@ -8271,12 +8338,14 @@ void ApplicationShell::refreshLevelMapWorkbench()
 			m_entityValidation = validateLevelMapEntities(m_levelMapDocument, m_entityDefinitions);
 			if (m_entityValidation.issueCount > 0) {
 				BuiltinEntityGame builtinGame = BuiltinEntityGame::Quake;
-				const bool builtin = m_entityDefinitionsBuiltin && builtinEntityGameFromId(m_entityDefinitionsBuiltinGame, &builtinGame);
+				// "idtech4" is the minimal built-in set; "idtech4-game" the game's own.
+				const bool idTech4Builtin = m_entityDefinitionsBuiltin && m_entityDefinitionsBuiltinGame == QStringLiteral("idtech4");
+				const bool builtin = idTech4Builtin || (m_entityDefinitionsBuiltin && builtinEntityGameFromId(m_entityDefinitionsBuiltinGame, &builtinGame));
 				// Against the stock classes, a mod's own read as unknown: say so.
 				auto* header = new QListWidgetItem(builtin
 						? tr("ENTITIES [%1]\n%n issue(s) against the built-in %2 classes. A mod's own classes need its definitions, loaded in the Map tab.",
 							nullptr, m_entityValidation.issueCount)
-							  .arg(localizedOperationStateName(m_entityValidation.state()), builtinEntityGameDisplayName(builtinGame))
+							  .arg(localizedOperationStateName(m_entityValidation.state()), idTech4Builtin ? tr("idTech4") : builtinEntityGameDisplayName(builtinGame))
 						: tr("ENTITIES [%1]\n%n issue(s) against %2 definition(s).", nullptr, m_entityValidation.issueCount)
 							  .arg(localizedOperationStateName(m_entityValidation.state()))
 							  .arg(m_entityDefinitions.classes.size()));
@@ -8308,6 +8377,9 @@ void ApplicationShell::refreshLevelMapWorkbench()
 			m_levelMapValidation->addItem(disabledListItem(
 				tr("Load entity definitions to check classnames, keys, spawnflags, and target references.")));
 		}
+		// An idTech4 map's script: the functions its entities call and the
+		// entities it names (core/level_map_script.h).
+		appendLevelMapScriptHealth();
 	}
 
 	const bool canEdit = hasMap && levelMapSelectionHasKeys();
@@ -8415,7 +8487,7 @@ void ApplicationShell::refreshLevelMapSelection(const LevelMapInspectionSummary*
 	const auto& stats = summary.statistics;
 	const auto textureLines = summary.textureNames.isEmpty() ? levelMapTextureLines(m_levelMapDocument) : summary.textureNames;
 	m_levelMapDrawer->setTitle(tr("Level Map Details"));
-	m_levelMapDrawer->setSubtitle(tr("%1 / %2").arg(m_levelMapDocument.mapName, levelMapFormatDisplayName(m_levelMapDocument.format)));
+	m_levelMapDrawer->setSubtitle(tr("%1 / %2").arg(m_levelMapDocument.mapName, levelMapDocumentFormatDisplayName(m_levelMapDocument)));
 	m_levelMapDrawer->setSections({
 		{QStringLiteral("properties"), tr("Properties"), tr("Selected object properties"), levelMapPropertyLines(m_levelMapDocument).join('\n'), OperationState::Completed},
 		{QStringLiteral("statistics"), tr("Statistics"), tr("Map statistics summary"), levelMapStatisticsLines(m_levelMapDocument, stats).join('\n'), OperationState::Completed},
@@ -8453,6 +8525,28 @@ QStringList ApplicationShell::entityValueSuggestions(const QString& className, c
 	const QString lowered = key.trimmed().toLower();
 	QStringList suggestions;
 	if (m_levelMapDocument.format == LevelMapFormat::DoomWad) {
+		return suggestions;
+	}
+	// idTech4 links point at entity names: target, target<N> and bind offer
+	// the names in the map; name offers names that something points at but no
+	// entity carries yet.
+	if (levelMapIsIdTech4(m_levelMapDocument)
+		&& (!levelMapIdTech4LinkKind(lowered).isEmpty() || lowered == QLatin1String(kLevelMapIdTech4NameKey))) {
+		QSet<QString> named;
+		QSet<QString> targeted;
+		for (const LevelMapEntity& entity : m_levelMapDocument.entities) {
+			if (const QString name = levelMapIdTech4EntityName(entity).trimmed(); !name.isEmpty()) {
+				named.insert(name);
+			}
+			for (const LevelMapProperty& property : entity.properties) {
+				if (!property.value.trimmed().isEmpty() && !levelMapIdTech4LinkKind(property.key).isEmpty()) {
+					targeted.insert(property.value.trimmed());
+				}
+			}
+		}
+		const QSet<QString> pool = lowered == QLatin1String(kLevelMapIdTech4NameKey) ? targeted - named : named;
+		suggestions = QStringList(pool.cbegin(), pool.cend());
+		suggestions.sort(Qt::CaseInsensitive);
 		return suggestions;
 	}
 	if (targetKeys.contains(lowered) || lowered == QStringLiteral("targetname")) {
@@ -9419,6 +9513,13 @@ void ApplicationShell::refreshLevelMapTextures(const QVector<LevelMapTextureUse>
 		const int count = counts.value(reference.key);
 		const bool recent = m_recentMapTextures.contains(name, Qt::CaseInsensitive);
 		QString path = !doom && m_packageArchive.isOpen() ? resolveTextureReference(name) : QString();
+		// A Doom 3 material's image need not share its name (qer_editorimage,
+		// a diffuse map): the decl's image, when the package holds it.
+		if (path.isEmpty() && m_packageArchive.isOpen() && levelMapIsIdTech4(m_levelMapDocument)) {
+			if (const QString image = m_levelPackageTextureImages.value(reference.key); !image.isEmpty()) {
+				path = resolveTextureReference(image);
+			}
+		}
 		const LevelPreviewMaterial* previewMaterial = nullptr;
 		for (const auto& material : m_levelPreviewAssets.materials) {
 			if (material.key == reference.key) {
@@ -11517,6 +11618,7 @@ void ApplicationShell::planLevelMapCompile()
 		statusBar()->showMessage(tr("Open a level map before planning a compile."));
 		return;
 	}
+	if (!confirmCodeTabsSavedForBuild()) { return; }
 	if (m_levelMapDocument.sourcePath.isEmpty() && !saveLevelMapFromUi()) { return; }
 	// The compiler reads the file on disk, so unsaved edits would silently be
 	// left out of the build.
@@ -11539,6 +11641,7 @@ void ApplicationShell::runLevelMapCompile(const LevelMapDocument& document)
 	} else {
 		request.executableOverrides = m_settings.compilerToolPathOverrides();
 	}
+	fillGameRunningCompilerRequest(&request);
 	const CompilerCommandPlan plan = buildCompilerCommandPlan(request);
 	m_levelMapDrawer->setSections({
 		{QStringLiteral("compile-plan"), tr("Compile Plan"), tr("Reviewable compiler command"), compilerCommandPlanText(plan), plan.state()},
@@ -12578,7 +12681,13 @@ void ApplicationShell::refreshCompilerPipelineSummary()
 		auto* item = new QListWidgetItem(
 			studioIcon(ready ? QStringLiteral("check") : QStringLiteral("warning"), ready ? StudioIconTone::Success : StudioIconTone::Warning),
 			QStringLiteral("%1\n%2").arg(name, detail));
-		item->setToolTip(tr("%1\nExecutable: %2").arg(profile.description, executable));
+		// The input Run Profile and the copies would use, so nothing is guessed.
+		QString inputOrigin;
+		const QString input = compilerProfileInputCandidate(profile, &inputOrigin);
+		const QString inputText = !profile.inputRequired ? tr("none needed")
+			: input.isEmpty() ? tr("the first %1 in the project's source folders").arg(profile.inputDescription)
+							  : tr("%1 (%2)").arg(nativePath(input), inputOrigin);
+		item->setToolTip(tr("%1\nExecutable: %2\nInput: %3").arg(profile.description, executable, inputText));
 		item->setData(Qt::UserRole, profile.id);
 		item->setData(Qt::UserRole + 1, operationStateId(state));
 		item->setData(Qt::AccessibleTextRole, tr("%1, %2").arg(name, detail));
@@ -12789,6 +12898,7 @@ void ApplicationShell::runSelectedCompilerProfile()
 		statusBar()->showMessage(tr("Select a compiler profile first"));
 		return;
 	}
+	if (!confirmCodeTabsSavedForBuild()) { return; }
 
 	const QString projectPath = m_settings.currentProjectPath();
 	ProjectManifest manifest;
@@ -12796,62 +12906,77 @@ void ApplicationShell::runSelectedCompilerProfile()
 		manifest = defaultProjectManifest(projectPath.isEmpty() ? QDir::currentPath() : projectPath);
 	}
 
-	CompilerRunRequest runRequest;
-	runRequest.command.profileId = profile.id;
-	runRequest.command.workspaceRootPath = manifest.rootPath;
-	runRequest.command.inputPath = firstProjectInputForProfile(profile, manifest);
-	runRequest.command.extraSearchPaths = effectiveProjectCompilerSearchPaths(manifest);
-	runRequest.command.executableOverrides = effectiveProjectCompilerToolOverrides(manifest, m_settings.compilerToolPathOverrides());
-	runRequest.registerOutputs = true;
-	// No time limit, as for a Levels compile: the run has Cancel.
-	runRequest.timeoutMs = 0;
-	runRequest.manifestPath = QDir(manifest.rootPath).filePath(QStringLiteral(".slopstudio/compiler-runs/%1-%2.json").arg(profile.id, QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyyMMddTHHmmssZ"))));
+	// The Build page's input, the open map or progs.src, else the first one a
+	// bounded search of the source folders finds off this thread
+	// (code_build_actions.cpp); the run names the input it took.
+	withCompilerProfileInput(profile, manifest, [this, profile, manifest, projectPath](const QString& input, const QString& origin) {
+		if (m_compilerRunThread) {
+			statusBar()->showMessage(tr("A compiler task is already running"));
+			return;
+		}
+		CompilerRunRequest runRequest;
+		runRequest.command.profileId = profile.id;
+		runRequest.command.workspaceRootPath = manifest.rootPath;
+		runRequest.command.inputPath = input;
+		runRequest.command.extraSearchPaths = effectiveProjectCompilerSearchPaths(manifest);
+		runRequest.command.executableOverrides = effectiveProjectCompilerToolOverrides(manifest, m_settings.compilerToolPathOverrides());
+		fillGameRunningCompilerRequest(&runRequest.command);
+		runRequest.registerOutputs = true;
+		// No time limit, as for a Levels compile: the run has Cancel.
+		runRequest.timeoutMs = 0;
+		runRequest.manifestPath = QDir(manifest.rootPath).filePath(QStringLiteral(".slopstudio/compiler-runs/%1-%2.json").arg(profile.id, QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyyMMddTHHmmssZ"))));
 
-	if (profile.inputRequired && runRequest.command.inputPath.isEmpty()) {
-		const QString taskId = m_activity.createTask(tr("Compiler Run"), profile.id, tr("compiler"), OperationState::Warning, false);
-		m_activity.appendWarning(taskId, tr("No %1 input file was found in the project source folders.").arg(profile.inputDescription));
-		m_activity.completeTask(taskId, tr("Compiler run needs an input file."));
-		persistActivityTask(taskId);
-		refreshActivityCenter(taskId);
-		statusBar()->showMessage(tr("Compiler input file not found"));
-		return;
-	}
-	// A program the project's compiler paths name runs only once trusted.
-	if (!confirmBuildProgramsTrusted({compilerPlanProgramUse(buildCompilerCommandPlan(runRequest.command))}, manifest.rootPath)) {
-		return;
-	}
+		if (profile.inputRequired && runRequest.command.inputPath.isEmpty()) {
+			const QString taskId = m_activity.createTask(tr("Compiler Run"), profile.id, tr("compiler"), OperationState::Warning, false);
+			m_activity.appendWarning(taskId, tr("No %1 input file was found: set the Build page's input, open one, or keep one in the project's source folders.").arg(profile.inputDescription));
+			m_activity.completeTask(taskId, tr("Compiler run needs an input file."));
+			persistActivityTask(taskId);
+			refreshActivityCenter(taskId);
+			statusBar()->showMessage(tr("Compiler input file not found"));
+			return;
+		}
+		// A program the project's compiler paths name runs only once trusted.
+		if (!confirmBuildProgramsTrusted({compilerPlanProgramUse(buildCompilerCommandPlan(runRequest.command))}, manifest.rootPath)) {
+			return;
+		}
 
-	m_compilerRunCancelRequested.store(false);
-	m_compilerRunActivityId = m_activity.createTask(tr("Compiler Run"), profile.displayName, tr("compiler"), OperationState::Running, true);
-	m_activity.setProgress(m_compilerRunActivityId, 0, 4, tr("Planning compiler command."));
-	refreshActivityCenter(m_compilerRunActivityId);
-	statusBar()->showMessage(tr("Compiler run started: %1").arg(profile.displayName));
+		m_compilerRunCancelRequested.store(false);
+		const QString title = input.isEmpty() ? profile.displayName : tr("%1 on %2").arg(profile.displayName, QFileInfo(input).fileName());
+		m_compilerRunActivityId = m_activity.createTask(tr("Compiler Run"), title, tr("compiler"), OperationState::Running, true);
+		m_activity.setProgress(m_compilerRunActivityId, 0, 4, tr("Planning compiler command."));
+		if (!input.isEmpty()) {
+			m_activity.appendLog(m_compilerRunActivityId, OperationState::Running, tr("Input: %1, %2.").arg(nativePath(input), origin));
+		}
+		refreshActivityCenter(m_compilerRunActivityId);
+		statusBar()->showMessage(input.isEmpty() ? tr("Compiler run started: %1").arg(profile.displayName)
+			: tr("Compiler run started: %1 on %2 (%3)").arg(profile.displayName, nativePath(input), origin));
 
-	const QString taskId = m_compilerRunActivityId;
-	auto* thread = QThread::create([this, runRequest, taskId, projectPath]() {
-		CompilerRunCallbacks callbacks;
-		callbacks.cancellationRequested = [this]() {
-			return m_compilerRunCancelRequested.load();
-		};
-		callbacks.logEntry = [this, taskId](const CompilerTaskLogEntry& entry) {
-			QMetaObject::invokeMethod(this, [this, taskId, entry]() {
-				m_activity.appendLog(taskId, OperationState::Running, entry.message);
-				// A streamed line updates the task's details only while the user
-				// is looking at that task; it never moves the selection.
-				scheduleActivityDetailsRefresh(taskId);
+		const QString taskId = m_compilerRunActivityId;
+		auto* thread = QThread::create([this, runRequest, taskId, projectPath]() {
+			CompilerRunCallbacks callbacks;
+			callbacks.cancellationRequested = [this]() {
+				return m_compilerRunCancelRequested.load();
+			};
+			callbacks.logEntry = [this, taskId](const CompilerTaskLogEntry& entry) {
+				QMetaObject::invokeMethod(this, [this, taskId, entry]() {
+					m_activity.appendLog(taskId, OperationState::Running, entry.message);
+					// A streamed line updates the task's details only while the user
+					// is looking at that task; it never moves the selection.
+					scheduleActivityDetailsRefresh(taskId);
+				}, Qt::QueuedConnection);
+			};
+			CompilerRunResult result = runCompilerCommand(runRequest, callbacks);
+			QMetaObject::invokeMethod(this, [this, result, taskId, projectPath]() {
+				finishCompilerRun(result, taskId, projectPath);
 			}, Qt::QueuedConnection);
-		};
-		CompilerRunResult result = runCompilerCommand(runRequest, callbacks);
-		QMetaObject::invokeMethod(this, [this, result, taskId, projectPath]() {
-			finishCompilerRun(result, taskId, projectPath);
-		}, Qt::QueuedConnection);
+		});
+		m_compilerRunThread = thread;
+		connect(thread, &QThread::finished, thread, &QObject::deleteLater);
+		thread->start();
+		// The compiler commands wait for this run, and Cancel Task becomes
+		// available (finishCompilerRun frees them).
+		refreshCommandEnablement();
 	});
-	m_compilerRunThread = thread;
-	connect(thread, &QThread::finished, thread, &QObject::deleteLater);
-	thread->start();
-	// The compiler commands wait for this run, and Cancel Task becomes
-	// available (finishCompilerRun frees them).
-	refreshCommandEnablement();
 }
 
 void ApplicationShell::finishCompilerRun(const CompilerRunResult& result, const QString& taskId, const QString& projectPath)
@@ -12898,6 +13023,9 @@ void ApplicationShell::finishCompilerRun(const CompilerRunResult& result, const 
 	}
 
 	persistActivityTask(taskId);
+	// The run is the latest build result: its problems are listed, F4 steps
+	// through them and a leak draws its trail (code_build_actions.cpp).
+	noteCompilerRunAsLastBuild(result);
 	refreshCompilerPipelineSummary();
 	// The dashboard ends by refreshing the context panels itself.
 	refreshWorkspaceDashboard();
@@ -12905,7 +13033,10 @@ void ApplicationShell::finishCompilerRun(const CompilerRunResult& result, const 
 	// Run Compiler Profile, Run Last Build and Re-run Last Compile are free
 	// again, and a new saved run may now be the open map's newest.
 	refreshCommandEnablement();
-	statusBar()->showMessage(summary);
+	// Code's Problems take in the compiler's findings on the open file.
+	refreshCodeDiagnostics();
+	statusBar()->showMessage(result.diagnostics.isEmpty() ? summary
+		: tr("%1. %n problem(s); F4 steps through them.", nullptr, static_cast<int>(result.diagnostics.size())).arg(summary));
 	// The window was asked to close while this ran (closeEvent()).
 	if (m_closeAfterBuild && !m_buildPipelineThread) {
 		QTimer::singleShot(0, this, [this]() { close(); });
@@ -12925,13 +13056,38 @@ void ApplicationShell::copySelectedCompilerCliEquivalent()
 	if (projectPath.isEmpty() || !loadProjectManifest(projectPath, &manifest)) {
 		manifest = defaultProjectManifest(projectPath.isEmpty() ? QDir::currentPath() : projectPath);
 	}
-	CompilerCommandRequest request;
-	request.profileId = profile.id;
-	request.workspaceRootPath = manifest.rootPath;
-	request.inputPath = firstProjectInputForProfile(profile, manifest);
-	request.extraSearchPaths = effectiveProjectCompilerSearchPaths(manifest);
-	QApplication::clipboard()->setText(compilerCliEquivalent(request));
-	statusBar()->showMessage(tr("Compiler CLI equivalent copied"));
+	// The same input a run would take (code_build_actions.cpp).
+	withCompilerProfileInput(profile, manifest, [this, profile, manifest](const QString& input, const QString& origin) {
+		CompilerCommandRequest request;
+		request.profileId = profile.id;
+		request.workspaceRootPath = manifest.rootPath;
+		request.inputPath = input;
+		request.extraSearchPaths = effectiveProjectCompilerSearchPaths(manifest);
+		QApplication::clipboard()->setText(compilerCliEquivalent(request));
+		statusBar()->showMessage(input.isEmpty() ? tr("Compiler CLI equivalent copied")
+			: tr("Compiler CLI equivalent copied for %1 (%2)").arg(nativePath(input), origin));
+	});
+}
+
+// idTech4's dmap runs in the game: the installation in use, with the Game
+// folder on Launch and Test as its mod; when that is another engine's, the
+// first idTech4 one. Other profiles are left as they are.
+void ApplicationShell::fillGameRunningCompilerRequest(CompilerCommandRequest* request)
+{
+	if (!request || !compilerProfileRunsGame(request->profileId)) {
+		return;
+	}
+	if (selectedGameInstallation(&request->gameInstallation) && request->gameInstallation.engineFamily == GameEngineFamily::IdTech4) {
+		request->gameModDirectory = m_launchGameDirectory ? m_launchGameDirectory->text().trimmed() : QString();
+		return;
+	}
+	request->gameInstallation = {};
+	for (const GameInstallationProfile& candidate : m_settings.gameInstallations()) {
+		if (candidate.engineFamily == GameEngineFamily::IdTech4 && !candidate.hidden) {
+			request->gameInstallation = candidate;
+			return;
+		}
+	}
 }
 
 void ApplicationShell::copySelectedCompilerManifest()
@@ -12947,15 +13103,19 @@ void ApplicationShell::copySelectedCompilerManifest()
 	if (projectPath.isEmpty() || !loadProjectManifest(projectPath, &manifest)) {
 		manifest = defaultProjectManifest(projectPath.isEmpty() ? QDir::currentPath() : projectPath);
 	}
-	CompilerCommandRequest request;
-	request.profileId = profile.id;
-	request.workspaceRootPath = manifest.rootPath;
-	request.inputPath = firstProjectInputForProfile(profile, manifest);
-	request.extraSearchPaths = effectiveProjectCompilerSearchPaths(manifest);
-	request.executableOverrides = effectiveProjectCompilerToolOverrides(manifest, m_settings.compilerToolPathOverrides());
-	const CompilerCommandManifest commandManifest = compilerCommandManifestFromPlan(buildCompilerCommandPlan(request));
-	QApplication::clipboard()->setText(QString::fromUtf8(QJsonDocument(compilerCommandManifestJson(commandManifest)).toJson(QJsonDocument::Indented)));
-	statusBar()->showMessage(tr("Compiler manifest copied"));
+	withCompilerProfileInput(profile, manifest, [this, profile, manifest](const QString& input, const QString& origin) {
+		CompilerCommandRequest request;
+		request.profileId = profile.id;
+		request.workspaceRootPath = manifest.rootPath;
+		request.inputPath = input;
+		request.extraSearchPaths = effectiveProjectCompilerSearchPaths(manifest);
+		request.executableOverrides = effectiveProjectCompilerToolOverrides(manifest, m_settings.compilerToolPathOverrides());
+		fillGameRunningCompilerRequest(&request);
+		const CompilerCommandManifest commandManifest = compilerCommandManifestFromPlan(buildCompilerCommandPlan(request));
+		QApplication::clipboard()->setText(QString::fromUtf8(QJsonDocument(compilerCommandManifestJson(commandManifest)).toJson(QJsonDocument::Indented)));
+		statusBar()->showMessage(input.isEmpty() ? tr("Compiler manifest copied")
+			: tr("Compiler manifest copied for %1 (%2)").arg(nativePath(input), origin));
+	});
 }
 
 QString ApplicationShell::selectedPackageEntryPath() const
@@ -13670,6 +13830,10 @@ void ApplicationShell::rebuildRecentMenu()
 				if (kind == QStringLiteral("project")) {
 					openProjectPath(path);
 					setMode(StudioMode::Workspace);
+				} else if (kind == QStringLiteral("code")) {
+					// A file last edited in Code reopens there, whatever page
+					// a drop of it would choose (a shader, definitions, a map).
+					if (openCodeFile(path)) { setMode(StudioMode::Code); }
 				} else {
 					openDroppedPath(path);
 				}
@@ -15405,6 +15569,7 @@ void ApplicationShell::buildCommands()
 	add(QStringLiteral("code.recover"), StudioCommandGroup::File, tr("Recover Text Documents…"),
 		tr("Review local Code recovery copies and recovery settings."), QStringLiteral("history"), false, false, false,
 		[this]() { recoverCodeDocumentFromUi(); });
+	registerCodeDocumentCommands();
 	add(QStringLiteral("code.saveAs"), StudioCommandGroup::File, tr("Save File &As…"),
 		tr("Save this document to a chosen path, preserving its text format and undo history."), QStringLiteral("save"), false, false, false,
 		[this]() { saveCodeFileAsFromUi(); });
@@ -15414,6 +15579,7 @@ void ApplicationShell::buildCommands()
 	add(QStringLiteral("code.closeFile"), StudioCommandGroup::File, tr("C&lose File"),
 		tr("Close the code editor's current tab, asking first if it has unsaved changes."), QStringLiteral("close"), false, false, false,
 		[this]() { closeCodeTab(m_codeTab); });
+	registerCodeTabCommands();
 	add(QStringLiteral("code.nextFile"), StudioCommandGroup::View, tr("Next Open File"),
 		tr("Move to the code editor's next tab."), QStringLiteral("chevron-right"), false, false, false,
 		[this]() { cycleCodeTab(1); });
@@ -16010,7 +16176,7 @@ void ApplicationShell::buildCommands()
 		tr("Comment or uncomment the selected lines with the file type's line comment."), QStringLiteral("code"), false, false, false,
 		[this, lineOperation]() {
 			StudioLanguageDescriptor descriptor;
-			studioLanguageDescriptorFor(studioLanguageForPath(m_codeFilePath), &descriptor);
+			studioLanguageDescriptorFor(currentCodeLanguage(), &descriptor);
 			const QString token = descriptor.lineCommentTokens.value(0);
 			if (token.isEmpty()) {
 				statusBar()->showMessage(tr("This file type has no line comments."));
@@ -16027,6 +16193,7 @@ void ApplicationShell::buildCommands()
 	add(QStringLiteral("code.moveLinesDown"), StudioCommandGroup::Edit, tr("Move Lines Do&wn"),
 		tr("Swap the selected lines with the line below."), QStringLiteral("chevron-down"), false, false, false,
 		[lineOperation]() { lineOperation([](StudioCodeEditor* editor) { return editor->moveLines(1); }); });
+	registerCodeEditCommands();
 	add(QStringLiteral("code.goToSymbol"), StudioCommandGroup::Edit, tr("Go To &Symbol…"),
 		tr("Find a function, shader, or entity class in the open file by name."), QStringLiteral("hash"), false, false, false,
 		[this]() { showCodeSymbolPicker(); });
@@ -16047,7 +16214,7 @@ void ApplicationShell::buildCommands()
 		tr("Format the document with the connected language server as one unsaved Undo step."), QStringLiteral("code"), false, false, false,
 		[this]() { formatCodeDocument(false); });
 	add(QStringLiteral("code.renameSymbol"), StudioCommandGroup::Edit, tr("&Rename Symbol…"),
-		tr("Preview semantic rename across project files and unsaved documents with the connected language server."), QStringLiteral("edit"), false, false, false,
+		tr("Preview a rename across project files and unsaved documents, from the connected language server or as a reviewed whole-word replace."), QStringLiteral("edit"), false, false, false,
 		[this]() { renameCodeSymbol(); });
 	add(QStringLiteral("code.codeActions"), StudioCommandGroup::Edit, tr("Code &Actions…"),
 		tr("Choose a language server quick fix or refactoring and review its project edits."), QStringLiteral("code"), false, false, false,
@@ -16056,11 +16223,12 @@ void ApplicationShell::buildCommands()
 		tr("Ask the connected language server to format the selected source text."), QStringLiteral("code"), false, false, false,
 		[this]() { formatCodeDocument(true); });
 	add(QStringLiteral("code.quickInfo"), StudioCommandGroup::Edit, tr("Quick &Info"),
-		tr("Show the symbol's type and documentation from the connected language server."), QStringLiteral("info"), false, false, false,
+		tr("Show the symbol's declaration and documentation, from the connected language server or the project index."), QStringLiteral("info"), false, false, false,
 		[this]() { setMode(StudioMode::Code); if (m_codeEditor) { requestCodeQuickInfo(m_codeEditor->textCursor().position(), true, {}); } });
 	add(QStringLiteral("code.parameterHints"), StudioCommandGroup::Edit, tr("&Parameter Hints"),
-		tr("Show call overloads, the active parameter and documentation from the connected language server."), QStringLiteral("info"), false, false, false,
+		tr("Show the call's parameters, the active one and its documentation, from the connected language server or the project index."), QStringLiteral("info"), false, false, false,
 		[this]() { setMode(StudioMode::Code); queueCodeSignatureHelp(1); });
+	registerCodeIntelligenceCommands();
 	add(QStringLiteral("build.nextProblem"), StudioCommandGroup::Build, tr("Next Build Pro&blem"),
 		tr("Show the last build's next problem, from any page: the map object, file line, or leak it names."), QStringLiteral("warning"), false, false, false,
 		[this]() { goToBuildProblem(1); });
@@ -16082,10 +16250,13 @@ void ApplicationShell::buildCommands()
 			setMode(StudioMode::Code);
 			if (m_codeOutputTabs && m_codeSearchPanel) { m_codeOutputTabs->setCurrentWidget(m_codeSearchPanel); }
 			if (m_codeFind) {
+				// Starts from the selection within a line, or the name at the caret, unless the panel already has the focus.
+				if (const QString selected = m_codeEditor ? m_codeEditor->textCursor().selectedText() : QString(); hasCodeDocument() && !m_codeSearchPanel->isAncestorOf(QApplication::focusWidget()) && !m_codeSearchPanel->busy()) { const QString seed = !selected.isEmpty() && !selected.contains(QChar(0x2029)) ? selected : codeIdentifierAtCaret(); if (!seed.isEmpty()) { m_codeFind->setText(seed); } }
 				m_codeFind->setFocus(Qt::ShortcutFocusReason);
 				m_codeFind->selectAll();
 			}
 		});
+	registerCodeNavigationCommands();
 
 	add(QStringLiteral("shell.commandPalette"), StudioCommandGroup::View, tr("&Command Palette…"),
 		tr("Type to find any studio command."), QStringLiteral("command"), false, false, false,
@@ -16265,11 +16436,13 @@ void ApplicationShell::buildCommands()
 		});
 
 	add(QStringLiteral("code.index"), StudioCommandGroup::Tools, tr("&Index Code Workspace"),
-		tr("Scan the project for languages, symbols, build tasks, and launch profiles."), QStringLiteral("search"), false, true, false,
+		tr("Scan the project for languages, symbols, problems and build entry points."), QStringLiteral("search"), false, true, false,
 		[this]() {
 			setMode(StudioMode::Code);
 			indexAdvancedCodeWorkspace();
 		});
+	// Code > Build: the QuakeC progs (app/code_build_actions.cpp).
+	registerCodeBuildCommands();
 	add(QStringLiteral("shader.inspect"), StudioCommandGroup::Tools, tr("Inspect &Shader Script"),
 		tr("Parse an idTech3 shader script into an editable stage graph."), QStringLiteral("file"), false, false, false,
 		[this]() {
@@ -16815,19 +16988,15 @@ AiContextItem ApplicationShell::assistantContextItem(const QString& id) const
 	const auto item = [&id, &project](const QString& label, const QString& text) {
 		return makeAiContextItem(id, label, redactAiText(redactAiContextPaths(text, project, QDir::homePath())));
 	};
-	if (id == QStringLiteral("code-selection") && m_codeEditor) {
-		QString selected = m_codeEditor->textCursor().selectedText();
-		// QTextCursor separates selected paragraphs with U+2029.
-		selected.replace(QChar::ParagraphSeparator, QLatin1Char('\n'));
-		const QString name = m_codeFilePath.isEmpty() ? tr("the editor") : QFileInfo(m_codeFilePath).fileName();
-		return item(tr("Selected code in %1").arg(name), selected);
-	}
-	if (id == QStringLiteral("code-file") && m_codeEditor && !m_codeFilePath.isEmpty()) {
-		return item(QFileInfo(m_codeFilePath).fileName(), m_codeEditor->toPlainText());
+	if (id == QStringLiteral("code-selection") || id == QStringLiteral("code-file") || id == QStringLiteral("code-problems")) {
+		// The path, language and numbered lines, and around the caret in a
+		// long file (code_navigation_actions.cpp).
+		const AiContextItem code = codeAssistantContextItem(id);
+		return code.text.isEmpty() ? AiContextItem {} : item(code.label, code.text);
 	}
 	if (id == QStringLiteral("map") && m_levelMapDocument.format != LevelMapFormat::Unknown) {
 		QStringList lines;
-		lines << tr("Map: %1 (%2)").arg(m_levelMapDocument.mapName, levelMapFormatDisplayName(m_levelMapDocument.format));
+		lines << tr("Map: %1 (%2)").arg(m_levelMapDocument.mapName, levelMapDocumentFormatDisplayName(m_levelMapDocument));
 		lines << levelMapStatisticsLines(m_levelMapDocument);
 		lines << QString() << tr("Health:") << levelMapValidationLines(m_levelMapDocument);
 		return item(tr("Map %1").arg(m_levelMapDocument.mapName), lines.join(QLatin1Char('\n')));
@@ -16895,7 +17064,7 @@ void ApplicationShell::refreshAssistantContext(const QStringList& forceChecked)
 	}
 	const QSignalBlocker blocker(m_assistantContext);
 	m_assistantContext->clear();
-	for (const QString& id : {QStringLiteral("code-selection"), QStringLiteral("code-file"), QStringLiteral("map"), QStringLiteral("map-selection"),
+	for (const QString& id : {QStringLiteral("code-selection"), QStringLiteral("code-file"), QStringLiteral("code-problems"), QStringLiteral("map"), QStringLiteral("map-selection"),
 			 QStringLiteral("build-log"), QStringLiteral("project")}) {
 		const AiContextItem context = assistantContextItem(id);
 		if (context.text.trimmed().isEmpty()) {
@@ -18354,6 +18523,31 @@ void ApplicationShell::showQuickOpen()
 		request.packageSource = packageViewArchive().sourcePath();
 		request.packageEntries = packageViewArchive().entries();
 	}
+	// The open tabs, drafts included, lead the list; the files they hold are
+	// not listed a second time below them.
+	QVector<QuickOpenEntry> openTabs;
+	QStringList covered;
+	for (int index = 0; index < m_codeTabs.size(); ++index) {
+		const CodeTab& tab = m_codeTabs.at(index);
+		QString folder;
+		if (tab.packageCopy) {
+			folder = tab.packageNote;
+		} else if (!tab.path.isEmpty()) {
+			const QString directory = QFileInfo(tab.path).absolutePath();
+			const QString relative = request.rootPath.isEmpty() ? QString() : QDir(request.rootPath).relativeFilePath(directory);
+			folder = relative.isEmpty() || QDir::isAbsolutePath(relative) || relative.startsWith(QStringLiteral("..")) ? nativePath(directory)
+				: relative == QStringLiteral(".") ? QString() : relative;
+		}
+		if (!tab.path.isEmpty()) { covered << tab.path; }
+		// A copy of an entry of the package open now stands for that entry.
+		if (tab.packageCopy && !tab.packageVirtualPath.isEmpty() && !tab.packageKey.isEmpty() && tab.packageKey == codePackageIdentity()) {
+			covered << QStringLiteral("package:") + tab.packageVirtualPath;
+		}
+		const bool dirty = tab.document && tab.document->isModified();
+		openTabs.push_back({QStringLiteral("codetab:") + tab.searchId, codeTabName(index), folder, dirty ? tr("Open, unsaved") : tr("Open")});
+	}
+	m_quickOpen->setAcceptsLocations(true);
+	m_quickOpen->setOpenEntries(openTabs, covered);
 	m_quickOpen->show();
 	m_quickOpen->raise();
 	m_quickOpen->activateWindow();
@@ -18364,9 +18558,46 @@ void ApplicationShell::showQuickOpen()
 void ApplicationShell::openQuickOpenKey(const QString& key)
 {
 	static const QString packagePrefix = QStringLiteral("package:");
+	static const QString tabPrefix = QStringLiteral("codetab:");
+	// What the choice asked for: a line typed after the name
+	// ("client.qc:120:8"), or Shift+Enter for the text.
+	const int line = m_quickOpen ? m_quickOpen->chosenLine() : 0;
+	const int column = m_quickOpen ? m_quickOpen->chosenColumn() : 0;
+	const bool asText = m_quickOpen && m_quickOpen->chosenAsText();
+	if (key.startsWith(tabPrefix)) {
+		const QString id = key.mid(tabPrefix.size());
+		for (int index = 0; index < m_codeTabs.size(); ++index) {
+			if (m_codeTabs.at(index).searchId != id) { continue; }
+			if (currentMode() == StudioMode::Code) { rememberPlace(); }
+			activateCodeTab(index);
+			setMode(StudioMode::Code);
+			if (line > 0) { moveCodeCaretTo(line, column); }
+			return;
+		}
+		statusBar()->showMessage(tr("That file is no longer open."));
+		return;
+	}
 	if (key.startsWith(packagePrefix)) {
 		openPackageEntry(key.mid(packagePrefix.size()));
+		// A text entry opens as a copy in Code.
+		if (line > 0 && currentMode() == StudioMode::Code) { moveCodeCaretTo(line, column); }
 		return;
+	}
+	const QFileInfo info(key);
+	const bool text = info.isFile() && isCodeFileCandidate(key);
+	// A line, Shift+Enter, or a script chosen on the Code page (a shader or
+	// entity definitions too) opens the text in Code; maps still go to Levels
+	// unless asked for as text.
+	if (text && (line > 0 || asText || (currentMode() == StudioMode::Code && projectFileKindId(key) == QStringLiteral("code")))) {
+		if (line > 0) {
+			openCodeFileAt(key, line, column);
+		} else if (openCodeFile(key)) {
+			setMode(StudioMode::Code);
+		}
+		return;
+	}
+	if (asText && info.isFile()) {
+		statusBar()->showMessage(tr("%1 is not a text file, so it opens where it belongs.").arg(info.fileName()), 4000);
 	}
 	openDroppedPath(key);
 }
@@ -18552,32 +18783,13 @@ void ApplicationShell::openPackageEntry(const QString& virtualPath, qsizetype en
 	default:
 		break;
 	}
-	// Maps, shader scripts, entity definitions, and text open from a copy, since
-	// the surfaces that edit them read files on disk.
-	const QString suffix = QFileInfo(virtualPath).suffix().toLower();
-	const bool fromCopy = assetPreviewKindForPath(virtualPath) == AssetPreviewKind::Text
-		|| suffix == QStringLiteral("map") || suffix == QStringLiteral("shader")
-		|| suffix == QStringLiteral("def") || suffix == QStringLiteral("fgd") || suffix == QStringLiteral("ent");
-	if (!fromCopy) {
+	// Maps, shader scripts, entity definitions, scripts, source code and WAD
+	// script lumps open from a copy, since the surfaces that edit them read
+	// files on disk; a Code tab's Save stages the copy back into the package
+	// (app/code_tab_actions.cpp).
+	if (!openPackageEntryInCode(virtualPath, entryIndex)) {
 		statusBar()->showMessage(tr("No surface opens %1. The Details tab lists what is known about it.").arg(virtualPath));
-		return;
 	}
-	const QString copy = extractPackageEntryCopy(virtualPath, entryIndex);
-	if (copy.isEmpty()) {
-		return;
-	}
-	const QString packageName = QFileInfo(m_packageArchive.sourcePath()).fileName();
-	openDroppedPath(copy);
-	if (const int tab = codeTabIndexOf(copy); currentMode() == StudioMode::Code && tab >= 0) {
-		// Edits to a copy would never reach the package, so it opens read-only.
-		m_codeTabs[tab].packageCopy = true;
-		m_codeTabs[tab].packageNote = tr("Read-only copy from %1").arg(packageName);
-		m_codeTabs[tab].packageTooltip = tr("%1 in %2").arg(virtualPath, nativePath(m_packageArchive.sourcePath()));
-		m_codeTab = -1;
-		activateCodeTab(tab);
-		refreshCodeTabLabels();
-	}
-	statusBar()->showMessage(tr("Opened a temporary copy of %1 from %2.").arg(virtualPath, packageName));
 }
 
 void ApplicationShell::revealPackageEntry(const QString& virtualPath, qint64 sourceOrdinal)
@@ -20018,7 +20230,8 @@ void ApplicationShell::refreshCommandEnablement()
 		|| m_packageReadRunning || m_packageExtractionRunning || m_packageSaveRunning || (m_packageCompareDialog && m_packageCompareDialog->property("operationRunning").toBool())
 		|| (m_packageValidationDialog && m_packageValidationDialog->property("operationRunning").toBool()));
 	m_commands->setEnabled(QStringLiteral("ai.explainBuild"), !m_lastBuildResult.stages.isEmpty());
-	m_commands->setEnabled(QStringLiteral("ai.askAboutCode"), !m_codeFilePath.isEmpty());
+	// Untitled drafts are sent as their text too.
+	m_commands->setEnabled(QStringLiteral("ai.askAboutCode"), hasCodeDocument());
 	if (m_buildExplain) {
 		m_buildExplain->setEnabled(!m_lastBuildResult.stages.isEmpty());
 	}
@@ -20136,6 +20349,10 @@ void ApplicationShell::closeEvent(QCloseEvent* event)
 		}
 		m_settings.setLastSession(session);
 	}
+	// The record just written holds the carets and views as they are now.
+	if (m_codeSessionViewTimer) {
+		m_codeSessionViewTimer->stop();
+	}
 	if (m_restartPending) {
 		m_settings.sync();
 	}
@@ -20221,17 +20438,35 @@ void ApplicationShell::reopenSession(const StudioSession& session, const std::fu
 		}
 	}
 	int files = 0;
-	for (const QString& path : session.codeFiles) {
-		if (!present(path)) {
-			continue;
-		}
-		if (openCodeFile(path)) {
-			++files;
-		} else {
-			++failed;
+	{
+		// Each file comes back at its caret and view without being brought
+		// forward, so one tab is shown and analysed rather than every one.
+		const QScopedValueRollback<bool> quietly(m_addingCodeTabsQuietly, true);
+		for (const QString& path : session.codeFiles) {
+			if (!present(path)) {
+				continue;
+			}
+			if (codeTabIndexOf(path) >= 0) {
+				++files;
+			} else if (addCodeTab(path)) {
+				++files;
+				const int added = codeTabIndexOf(path);
+				for (const StudioSession::CodeView& view : session.codeViews) {
+					if (sameFilePath(view.path, path)) {
+						applyCodeSessionView(added, view);
+						break;
+					}
+				}
+			} else {
+				++failed;
+			}
 		}
 	}
-	if (const int current = codeTabIndexOf(session.currentCodeFile); current >= 0) {
+	int current = codeTabIndexOf(session.currentCodeFile);
+	if (current < 0 && m_codeTab < 0 && !m_codeTabs.isEmpty()) {
+		current = static_cast<int>(m_codeTabs.size()) - 1;
+	}
+	if (current >= 0 && (current != m_codeTab || (m_codeEditor && m_codeEditor->document() != m_codeTabs.at(current).document))) {
 		activateCodeTab(current);
 	}
 	if (files > 0) {
@@ -20697,10 +20932,15 @@ void ApplicationShell::openDroppedPath(const QString& path)
 		return;
 	}
 	const QString suffix = info.suffix().toLower();
+	// Definitions replace what Levels reads only when it has no path of its
+	// own; a map's .ent lump, and anything opened on the Code page, is text.
 	if ((suffix == QStringLiteral("def") || suffix == QStringLiteral("fgd") || suffix == QStringLiteral("ent")) && m_entityDefinitionPath) {
-		m_entityDefinitionPath->setText(path);
-		reloadEntityDefinitions();
-		setMode(StudioMode::Levels);
+		openEntityDefinitionFile(info.absoluteFilePath());
+		return;
+	}
+	// Scripts dropped or chosen while editing stay in the editor.
+	if ((suffix == QStringLiteral("shader") || suffix == QStringLiteral("mtr")) && currentMode() == StudioMode::Code) {
+		if (openCodeFile(path)) { setMode(StudioMode::Code); }
 		return;
 	}
 	if (info.suffix().compare(QStringLiteral("shader"), Qt::CaseInsensitive) == 0 && m_advancedShaderPath) {
@@ -21570,7 +21810,7 @@ void ApplicationShell::showModelDesign()
 			context.packagePath = m_packageStaging.sourcePath(); context.mapPath = m_levelMapDocument.sourcePath;
 			context.canStage = m_packageStaging.isLoaded() && m_packageStaging.sourceFormat() != PackageArchiveFormat::Wad && !m_packageExtractionRunning && !m_packageSaveRunning && !m_packageReadRunning;
 			context.canPlace = m_levelMapDocument.format == LevelMapFormat::QuakeMap || m_levelMapDocument.format == LevelMapFormat::Quake3Map;
-			context.placeSuffixes = levelModelPlacementSuffixes(m_levelMapDocument.format);
+			context.placeSuffixes = levelModelPlacementSuffixes(m_levelMapDocument);
 			context.mapRevision = qHashMulti(0, m_levelMapLoadSerial, m_levelMapDocument.revision, m_levelMapDocument.historyRevision);
 			return context;
 		};
@@ -21673,7 +21913,7 @@ void ApplicationShell::showModelEditor(const ModelMesh* initial, const QString& 
 		    m_packageStaging.isLoaded() && m_packageStaging.sourceFormat() != PackageArchiveFormat::Wad && !m_packageExtractionRunning && !m_packageSaveRunning && !m_packageReadRunning,
 		    m_levelMapDocument.format == LevelMapFormat::QuakeMap || m_levelMapDocument.format == LevelMapFormat::Quake3Map,
 		    m_levelMapDocument.format == LevelMapFormat::QuakeMap || m_levelMapDocument.format == LevelMapFormat::Quake3Map,
-		    levelModelPlacementSuffixes(m_levelMapDocument.format),
+		    levelModelPlacementSuffixes(m_levelMapDocument),
 		    qHashMulti(0, m_levelMapLoadSerial, m_levelMapDocument.revision, m_levelMapDocument.historyRevision)};
 	};
 	editor->collisionDestination = [this]() {
@@ -22314,6 +22554,11 @@ void ApplicationShell::refreshCodeWorkspaceTree(bool force)
 {
 	const QString project = m_settings.currentProjectPath();
 	if (m_codeSearchPanel) { m_codeSearchPanel->setRootPath(project); }
+	// The Files tab's menu (code_navigation_actions.cpp), once the page exists.
+	installCodeNavigationUi();
+	// A forced rescan here is one the studio starts (an outside change, a
+	// replace across files): it stays out of the Activity list. Refresh Tree
+	// asks the panel itself, as the user's own.
 	if (m_codeFilesPanel) { m_codeFilesPanel->setRootPath(project, force); }
 }
 
@@ -22377,12 +22622,27 @@ void ApplicationShell::pollWatchedDocuments()
 	// Refresh the package baseline after adopting a successful save, before
 	// the watcher can mistake our own replacement for an external edit.
 	if (m_packageSaveRunning || m_packageReadRunning) { return; }
-	if (m_documentWatcher.watchedCount() == 0) {
+	// The timer keeps firing inside a question's own event loop; a second
+	// round of questions must not stack on top of the first.
+	if (m_handlingExternalChanges || m_documentWatcher.watchedCount() == 0) {
 		return;
 	}
 	const QVector<DocumentChangeEvent> events = m_documentWatcher.poll();
-	for (const DocumentChangeEvent& event : events) {
-		handleExternalDocumentChange(event);
+	if (events.isEmpty()) {
+		return;
+	}
+	const QScopedValueRollback<bool> handling(m_handlingExternalChanges, true);
+	const qsizetype pendingBefore = m_externalCodeChanges.size();
+	{
+		// Code tabs with unsaved edits are asked about together afterwards,
+		// in one notice however many changed.
+		const QScopedValueRollback<bool> collecting(m_collectingExternalCodeChanges, true);
+		for (const DocumentChangeEvent& event : events) {
+			handleExternalDocumentChange(event);
+		}
+	}
+	if (m_externalCodeChanges.size() != pendingBefore) {
+		askAboutExternalCodeChanges();
 	}
 }
 
@@ -22451,10 +22711,16 @@ void ApplicationShell::handleExternalDocumentChange(const DocumentChangeEvent& e
 		m_ignoredExternalChanges.insert(event.path, event.current);
 		// A code tab now holds the only copy of the text: it counts as
 		// unsaved, so closing it asks first and Save can recreate it after review.
-		if (tab >= 0 && !m_codeTabs.at(tab).truncated && !m_codeTabs.at(tab).packageCopy) {
+		if (tab >= 0 && m_codeTabs.at(tab).source.editable() && !m_codeTabs.at(tab).packageCopy) {
 			m_codeTabs[tab].document->setModified(true);
 			refreshCodeTabLabels();
 			statusBar()->showMessage(tr("%1 was deleted outside the studio. Its tab keeps the text; Save asks before recreating the file.").arg(display));
+			return;
+		}
+		// A read-only preview could never be saved, so it is not held as
+		// unsaved: closing it, or quitting, does not ask.
+		if (tab >= 0 && !m_codeTabs.at(tab).packageCopy) {
+			statusBar()->showMessage(tr("%1 was deleted outside the studio; this read-only preview cannot be saved.").arg(display));
 			return;
 		}
 		statusBar()->showMessage(tr("%1 was deleted outside the studio.").arg(display));
@@ -22505,10 +22771,11 @@ void ApplicationShell::handleExternalDocumentChange(const DocumentChangeEvent& e
 		if (!m_codeTabs.at(tab).document->isModified()) {
 			reloadCodeTab(tab);
 			statusBar()->showMessage(tr("Reloaded %1 after an external change.").arg(display));
+		} else if (m_collectingExternalCodeChanges) {
+			// Asked with the others that changed in this poll, once they are all in.
+			m_externalCodeChanges.push_back(event);
 		} else {
-			// Shown for its question, not a move of the user's.
-			const QScopedValueRollback<bool> quiet(m_restoringPlace, true);
-			activateCodeTab(tab);
+			// The question names the file; the user stays on their own tab.
 			const QMessageBox::StandardButton answer = QMessageBox::question(
 				this,
 				tr("File Changed On Disk"),
@@ -22692,11 +22959,29 @@ StudioSession ApplicationShell::currentSession() const
 		session.mapPath = m_levelMapDocument.sourcePath;
 		session.mapName = m_levelMapDocument.format == LevelMapFormat::DoomWad ? m_levelMapDocument.mapName : QString();
 	}
-	for (const CodeTab& tab : m_codeTabs) {
+	for (int index = 0; index < m_codeTabs.size(); ++index) {
+		const CodeTab& tab = m_codeTabs.at(index);
 		if (tab.path.isEmpty() || tab.packageCopy || temporary(tab.path)) {
 			continue;
 		}
 		session.codeFiles << tab.path;
+		// Each tab's caret, selection and view, and the language chosen for it;
+		// the tab in front is read from the editor, where it may have moved.
+		StudioSession::CodeView view;
+		view.path = tab.path;
+		view.anchor = tab.anchor;
+		view.position = tab.position;
+		view.scroll = tab.scroll;
+		view.horizontalScroll = tab.horizontalScroll;
+		view.language = tab.languageOverride;
+		if (index == m_codeTab && m_codeEditor && m_codeEditor->document() == tab.document) {
+			const QTextCursor cursor = m_codeEditor->textCursor();
+			view.anchor = cursor.anchor();
+			view.position = cursor.position();
+			view.scroll = m_codeEditor->verticalScrollBar()->value();
+			view.horizontalScroll = m_codeEditor->horizontalScrollBar()->value();
+		}
+		session.codeViews << view;
 	}
 	if (m_codeTab >= 0 && m_codeTab < m_codeTabs.size() && session.codeFiles.contains(m_codeTabs.at(m_codeTab).path)) {
 		session.currentCodeFile = m_codeTabs.at(m_codeTab).path;
@@ -22773,10 +23058,8 @@ bool ApplicationShell::addCodeTab(const QString& path, const QString& draftName)
 	// The document tracks its own modified state, undo included: undoing back
 	// to the text as last opened or saved makes the file clean again.
 	QTextDocument* document = tab.document;
-	connect(document, &QTextDocument::contentsChange, this, [this, document](int, int removed, int added) {
-		if (removed == 0 && added == 0) { return; }
-		const int tab = codeTabIndexOf(document);
-		if (tab >= 0 && !m_codeTabs.at(tab).path.isEmpty()) { invalidateDefinitionIndex(); }
+	connect(document, &QTextDocument::contentsChange, this, [this, document](int position, int removed, int added) {
+		codeSourceChanged(document, position, removed, added);
 	});
 	connect(document, &QTextDocument::modificationChanged, this, [this, document](bool modified) {
 		codeDocumentModificationChanged(document, modified);
@@ -22810,6 +23093,11 @@ bool ApplicationShell::addCodeTab(const QString& path, const QString& draftName)
 	}
 	m_codeTabBar->setVisible(true);
 	refreshCodeTabLabels();
+	// A tab added quietly (the session coming back) is neither a recent file
+	// nor brought forward: the caller shows the one that was in front, once.
+	if (m_addingCodeTabsQuietly) {
+		return true;
+	}
 	// Temporary copies of package entries are not worth remembering.
 	if (!path.isEmpty() && (!m_sessionCopies || !QDir::cleanPath(path).startsWith(QDir::cleanPath(m_sessionCopies->path())))) {
 		m_settings.recordRecentFile(QStringLiteral("code"), path);
@@ -22839,7 +23127,8 @@ bool ApplicationShell::reloadCodeTab(int index)
 	}
 	CodeTab& tab = m_codeTabs[index];
 	invalidateDefinitionIndex();
-	const TextFileDocument source = readTextFile(tab.path);
+	// An encoding the user chose is kept when the file is read again.
+	const TextFileDocument source = tab.source.encodingForced && tab.source.readable ? readTextFileAs(tab.path, tab.source.encoding) : readTextFile(tab.path);
 	if (!source.readable) {
 		statusBar()->showMessage(tr("File could not be opened: %1 — %2").arg(nativePath(tab.path), source.error));
 		return false;
@@ -22871,8 +23160,9 @@ bool ApplicationShell::reloadCodeTab(int index)
 	}
 	// The blocked signals kept the highlighter from seeing the new text.
 	// Whether the tab is a read-only package copy belongs to its path, not
-	// to this read, so a reload keeps it.
-	tab.highlighter->rehighlight();
+	// to this read, so a reload keeps it. A large file is highlighted in
+	// slices, the lines in view first; a hidden tab waits until it is shown.
+	tab.highlighter->highlightDocument();
 	if (index == m_codeTab) {
 		// The editor shows this document: put the caret back and refresh
 		// what depends on the text.
@@ -22906,6 +23196,7 @@ void ApplicationShell::activateCodeTab(int index)
 	if (index != m_codeTab && !m_codeFilePath.isEmpty() && !sameFilePath(m_codeTabs.at(index).path, m_codeFilePath)) {
 		rememberPlace();
 	}
+	const bool moved = m_codeTab != index;
 	if (m_codeTab >= 0 && m_codeTab != index) {
 		storeCodeTabView(m_codeTab);
 	}
@@ -22924,6 +23215,7 @@ void ApplicationShell::activateCodeTab(int index)
 	m_codeEditor->setTextCursor(cursor);
 	m_codeEditor->verticalScrollBar()->setValue(tab.scroll);
 	m_codeEditor->horizontalScrollBar()->setValue(tab.horizontalScroll);
+	tab.highlighter->showIn(m_codeEditor); // highlighting skipped while hidden, visible lines first
 	m_codeTab = index;
 	m_codeHighlighter = tab.highlighter;
 	m_codeFilePath = tab.path;
@@ -22931,7 +23223,8 @@ void ApplicationShell::activateCodeTab(int index)
 	m_codeFileIsPackageCopy = tab.packageCopy;
 	if (m_codeIndexWorker && !m_codeIndexWorker->requestedRoot().isEmpty()
 		&& !sameFilePath(m_codeIndexWorker->requestedRoot(), codeIndexRoot())) { invalidateDefinitionIndex(); }
-	m_codeEditor->setReadOnly(!tab.source.editable() || tab.packageCopy);
+	// A copy of a package entry is edited when Save can stage it back.
+	m_codeEditor->setReadOnly(!tab.source.editable() || (tab.packageCopy && !codeTabStagesIntoPackage(index)));
 	m_codeEditor->setPlaceholderText({});
 	{
 		const QSignalBlocker blocker(m_codeTabBar);
@@ -22945,7 +23238,13 @@ void ApplicationShell::activateCodeTab(int index)
 	}
 	followCodeFileInTree(tab.path);
 	refreshCodeDiagnostics();
+	refreshCodeTabCommands();
 	refreshCommandEnablement();
+	// The session keeps each tab's caret and view; written a moment after a
+	// tab change rather than on every caret move.
+	if (moved) {
+		scheduleCodeSessionViews();
+	}
 }
 
 // The Files tree marks the file being edited, as the breadcrumb names it. A
@@ -22999,9 +23298,20 @@ void ApplicationShell::refreshCodeTabLabels()
 			name = tr("%1 (%2)").arg(name, info.dir().dirName());
 		}
 		const bool dirty = tab.document && tab.document->isModified();
-		const bool readOnly = !tab.source.editable() || tab.packageCopy;
-		m_codeTabBar->setTabText(index, dirty ? QStringLiteral("%1 %2").arg(name, QChar(0x2022)) : name);
+		const bool readOnly = !tab.source.editable() || (tab.packageCopy && !codeTabStagesIntoPackage(index));
+		// A tab's text takes & as a mnemonic: R&D.cfg would read RD.cfg and
+		// claim Alt+D. Tooltips and accessible names show it as it is.
+		const QString shown = QString(name).replace(QLatin1Char('&'), QStringLiteral("&&"));
+		// Each setter relays the bar out or tells a screen reader, so only a
+		// change is set (the recovery timer calls this every few seconds).
+		const QString text = dirty ? QStringLiteral("%1 %2").arg(shown, QChar(0x2022)) : shown;
+		if (m_codeTabBar->tabText(index) != text) {
+			m_codeTabBar->setTabText(index, text);
+		}
 		QStringList tip {tab.path.isEmpty() ? tr("Not yet saved to a file") : nativePath(tab.path)};
+		if (tab.packageCopy && !tab.packageNote.isEmpty()) {
+			tip << tab.packageNote;
+		}
 		if (dirty) {
 			tip << tr("Unsaved changes");
 		}
@@ -23010,13 +23320,20 @@ void ApplicationShell::refreshCodeTabLabels()
 		}
 		tip << (tab.source.editable() ? textFileFormatLabel(tab.source) : tab.source.error);
 		if (!tab.recoveryStatus.isEmpty()) { tip << tab.recoveryStatus; }
-		m_codeTabBar->setTabToolTip(index, tip.join(QLatin1Char('\n')));
-		m_codeTabBar->setAccessibleTabName(index, dirty ? tr("%1, unsaved changes").arg(name) : (readOnly ? tr("%1, read-only").arg(name) : name));
-		if (auto* close = m_codeTabBar->tabButton(index, QTabBar::RightSide)) {
+		const QString toolTip = tip.join(QLatin1Char('\n'));
+		if (m_codeTabBar->tabToolTip(index) != toolTip) {
+			m_codeTabBar->setTabToolTip(index, toolTip);
+		}
+		const QString accessible = dirty ? tr("%1, unsaved changes").arg(name) : (readOnly ? tr("%1, read-only").arg(name) : name);
+		if (m_codeTabBar->accessibleTabName(index) != accessible) {
+			m_codeTabBar->setAccessibleTabName(index, accessible);
+		}
+		if (auto* close = m_codeTabBar->tabButton(index, QTabBar::RightSide); close && close->accessibleName() != tr("Close %1").arg(name)) {
 			close->setToolTip(tr("Close %1").arg(name));
 			close->setAccessibleName(tr("Close %1").arg(name));
 		}
 	}
+	refreshCodeTabCommands();
 }
 
 bool ApplicationShell::closeCodeTab(int index)
@@ -23028,17 +23345,21 @@ bool ApplicationShell::closeCodeTab(int index)
 	// and closing it goes back there rather than to its neighbour.
 	const QTextDocument* beforeDocument = hasCodeDocument() ? m_codeTabs.at(m_codeTab).document : nullptr;
 	const QTextDocument* closingDocument = m_codeTabs.at(index).document;
-	if (m_codeTabs.at(index).document->isModified() && !m_codeTabs.at(index).truncated && !m_codeTabs.at(index).packageCopy) {
+	// A read-only preview (deleted outside the studio, say) has nothing Save
+	// could write, so it closes without asking; so does a tab whose edits a
+	// question for several tabs has already settled.
+	if (!m_codeTabsCloseConfirmed && codeTabNeedsSaving(index)) {
 		// Shown for its question, not a move of the user's.
 		const QScopedValueRollback<bool> quiet(m_restoringPlace, true);
 		activateCodeTab(index);
+		const CodeTab& asked = m_codeTabs.at(index);
 		const QMessageBox::StandardButton answer = QMessageBox::question(
 			this,
 			tr("Unsaved File"),
-			tr("%1 has unsaved changes. Save before closing it?").arg(m_codeTabs.at(index).path.isEmpty() ? codeTabName(index) : nativePath(m_codeTabs.at(index).path)),
+			tr("%1 has unsaved changes. Save before closing it?").arg(asked.packageCopy ? asked.packageVirtualPath : (asked.path.isEmpty() ? codeTabName(index) : nativePath(asked.path))),
 			QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel,
 			QMessageBox::Save);
-		if (answer == QMessageBox::Cancel || (answer == QMessageBox::Save && !saveCodeFile())) {
+		if (answer == QMessageBox::Cancel || (answer == QMessageBox::Save && !saveCodeTab(codeTabIndexOf(closingDocument)))) {
 			return false;
 		}
 	}
@@ -23047,6 +23368,8 @@ bool ApplicationShell::closeCodeTab(int index)
 	if (index < 0) { return true; }
 	const int before = codeTabIndexOf(beforeDocument);
 	const QString closingName = codeTabName(index);
+	// Reopen Closed File brings it back where it was.
+	rememberClosedCodeTab(index);
 	retireCodeRecovery(index);
 	const CodeTab closing = m_codeTabs.at(index);
 	const bool current = index == m_codeTab;
@@ -23083,6 +23406,8 @@ bool ApplicationShell::closeCodeTab(int index)
 				m_codeStatus->setText(tr("No file open."));
 				m_codeStatus->setToolTip(QString());
 			}
+			refreshCodeCaretReadout();
+			refreshCodeLanguageReadout();
 			followCodeFileInTree(QString());
 			refreshCodeDiagnostics();
 			refreshCommandEnablement();
@@ -23094,6 +23419,7 @@ bool ApplicationShell::closeCodeTab(int index)
 	}
 	m_codeTabBar->setVisible(!m_codeTabs.isEmpty());
 	refreshCodeTabLabels();
+	scheduleCodeSessionViews();
 	// The editor has let go of it by now; its highlighter goes with it.
 	closing.document->deleteLater();
 	statusBar()->showMessage(tr("Closed %1.").arg(closingName), 3000);
@@ -23105,15 +23431,11 @@ void ApplicationShell::closeOtherCodeTabs(int index)
 	if (index < 0 || index >= m_codeTabs.size()) {
 		return;
 	}
+	// One question for all the others' unsaved edits, not one per tab.
 	const QTextDocument* keep = m_codeTabs.at(index).document;
-	QVector<QPointer<QTextDocument>> others;
+	QVector<const QTextDocument*> others;
 	for (const auto& tab : m_codeTabs) { if (tab.document != keep) { others.push_back(tab.document); } }
-	for (auto it = others.crbegin(); it != others.crend(); ++it) {
-		const int candidate = codeTabIndexOf(it->data());
-		if (candidate >= 0 && !closeCodeTab(candidate)) {
-			return;
-		}
-	}
+	closeCodeTabs(others);
 }
 
 void ApplicationShell::cycleCodeTab(int step)
@@ -23127,29 +23449,10 @@ void ApplicationShell::cycleCodeTab(int step)
 
 bool ApplicationShell::confirmCodeTabsHandled(const QString& question)
 {
-	QVector<QPointer<QTextDocument>> documents;
+	// Every tab: one question lists all the unsaved files (code_tab_actions.cpp).
+	QVector<const QTextDocument*> documents;
 	for (const auto& tab : m_codeTabs) { documents.push_back(tab.document); }
-	for (const auto& document : documents) {
-		const int index = codeTabIndexOf(document.data());
-		if (index < 0) { continue; }
-		const CodeTab& tab = m_codeTabs.at(index);
-		if (!tab.document->isModified() || tab.truncated || tab.packageCopy) {
-			continue;
-		}
-		// Shown for its question, not a move of the user's.
-		const QScopedValueRollback<bool> quiet(m_restoringPlace, true);
-		activateCodeTab(index);
-		const QMessageBox::StandardButton answer = QMessageBox::question(
-			this,
-			tr("Unsaved File"),
-			tr("%1 has unsaved changes. %2").arg(tab.path.isEmpty() ? codeTabName(index) : nativePath(tab.path), question),
-			QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel,
-			QMessageBox::Save);
-		if (answer == QMessageBox::Cancel || (answer == QMessageBox::Save && !saveCodeFile())) {
-			return false;
-		}
-	}
-	return true;
+	return confirmCodeTabsHandled(question, documents);
 }
 
 void ApplicationShell::showCodeTabMenu(const QPoint& position)
@@ -23160,27 +23463,87 @@ void ApplicationShell::showCodeTabMenu(const QPoint& position)
 	}
 	const QString path = m_codeTabs.at(index).path;
 	const QTextDocument* document = m_codeTabs.at(index).document;
+	const bool packageCopy = m_codeTabs.at(index).packageCopy;
+	const QString entryPath = m_codeTabs.at(index).packageVirtualPath;
 	QMenu menu(this);
 	menu.setAccessibleName(tr("Open file actions"));
 	QAction* close = menu.addAction(studioIcon(QStringLiteral("close")), tr("&Close"));
 	QAction* others = menu.addAction(tr("Close &Others"));
 	others->setEnabled(m_codeTabs.size() > 1);
+	QAction* right = menu.addAction(tr("Close to the &Right"));
+	right->setEnabled(index + 1 < m_codeTabs.size());
+	QAction* saved = menu.addAction(tr("Close Sa&ved"));
+	QAction* all = menu.addAction(tr("Close A&ll"));
 	menu.addSeparator();
-	QAction* saveAs = menu.addAction(studioIcon(QStringLiteral("save")), tr("Save File &As…"));
+	QAction* save = menu.addAction(studioIcon(QStringLiteral("save")), packageCopy ? tr("&Stage into Package") : tr("&Save"));
+	save->setEnabled(codeTabNeedsSaving(index) || (path.isEmpty() && m_codeTabs.at(index).source.editable()));
+	QAction* saveAs = menu.addAction(tr("Save File &As…"));
 	saveAs->setEnabled(m_codeTabs.at(index).source.editable());
-	QAction* copyPath = menu.addAction(studioIcon(QStringLiteral("copy")), tr("Copy &Path"));
+	QAction* revert = menu.addAction(tr("Re&vert File"));
+	revert->setEnabled(!path.isEmpty() && document->isModified());
+	// Commands the other parts of the Code page register, looked up now so a
+	// build without one simply leaves it out. They act on the tab in front,
+	// so the tab comes forward first.
+	QHash<QAction*, QString> commands;
+	const auto addCommand = [&](const QString& id) {
+		QAction* command = m_commands ? m_commands->action(id) : nullptr;
+		if (!command) {
+			return;
+		}
+		QAction* item = menu.addAction(command->icon(), command->text());
+		item->setEnabled(index != m_codeTab || command->isEnabled());
+		commands.insert(item, id);
+	};
+	menu.addSeparator();
+	addCommand(QStringLiteral("code.reopenWithEncoding"));
+	addCommand(QStringLiteral("code.convertLineEndings"));
+	addCommand(QStringLiteral("code.changeLanguage"));
+	menu.addSeparator();
+	QAction* copyPath = menu.addAction(studioIcon(QStringLiteral("copy")), packageCopy && !entryPath.isEmpty() ? tr("Copy Entry &Path") : tr("Copy &Path"));
 	copyPath->setEnabled(!path.isEmpty());
+	addCommand(QStringLiteral("code.revealInFiles"));
+	addCommand(QStringLiteral("code.previewMaterial"));
+	QAction* reveal = packageCopy && !entryPath.isEmpty() ? menu.addAction(studioIcon(QStringLiteral("package")), tr("Reveal in Pac&kages")) : nullptr;
+	menu.addSeparator();
+	QAction* reopen = menu.addAction(studioIcon(QStringLiteral("history")), tr("Reopen Closed &File"));
+	reopen->setEnabled(!m_closedCodeTabs.isEmpty());
 	QAction* chosen = menu.exec(m_codeTabBar->mapToGlobal(position));
-	if (chosen == close) {
-		closeCodeTab(codeTabIndexOf(document));
+	const int target = codeTabIndexOf(document);
+	if (!chosen) {
+		return;
+	}
+	if (chosen == reopen) {
+		reopenClosedCodeTab();
+	} else if (chosen == saved) {
+		closeSavedCodeTabs();
+	} else if (chosen == all) {
+		closeAllCodeTabs();
+	} else if (target < 0) {
+		return;
+	} else if (chosen == close) {
+		closeCodeTab(target);
 	} else if (chosen == others) {
-		closeOtherCodeTabs(codeTabIndexOf(document));
+		closeOtherCodeTabs(target);
+	} else if (chosen == right) {
+		closeCodeTabsToRight(target);
+	} else if (chosen == save) {
+		saveCodeTab(target);
 	} else if (chosen == saveAs) {
-		activateCodeTab(codeTabIndexOf(document));
+		activateCodeTab(target);
 		saveCodeFileAsFromUi();
+	} else if (chosen == revert) {
+		revertCodeTab(target);
 	} else if (chosen == copyPath) {
-		QGuiApplication::clipboard()->setText(nativePath(path));
-		statusBar()->showMessage(tr("Copied %1.").arg(nativePath(path)), 3000);
+		const QString copied = packageCopy && !entryPath.isEmpty() ? entryPath : nativePath(path);
+		QGuiApplication::clipboard()->setText(copied);
+		statusBar()->showMessage(tr("Copied %1.").arg(copied), 3000);
+	} else if (chosen == reveal) {
+		revealCodeTabInPackages(target);
+	} else if (const QString id = commands.value(chosen); !id.isEmpty()) {
+		activateCodeTab(target);
+		if (QAction* command = m_commands->action(id)) {
+			command->trigger();
+		}
 	}
 }
 
@@ -23268,9 +23631,13 @@ void ApplicationShell::showCodeSymbolPicker()
 		});
 	}
 	// Symbols in file order: with no filter the list reads like an outline.
+	// The open tab's are read again only after its text changes.
+	QVector<CodeSymbol> symbols = m_codeTab >= 0 && m_codeTab < m_codeTabs.size() && m_codeTabs.at(m_codeTab).document == m_codeEditor->document() ? codeLiveSymbols(m_codeTab) : QVector<CodeSymbol>();
+	if (symbols.isEmpty()) { symbols = codeSymbolsInText(m_codeFilePath, m_codeEditor->toPlainText()); }
 	QVector<QuickOpenEntry> entries;
-	for (const CodeSymbol& symbol : codeSymbolsInText(m_codeFilePath, m_codeEditor->toPlainText())) {
-		entries.push_back({QString::number(symbol.line), symbol.name, tr("line %1").arg(symbol.line), symbol.kind});
+	for (const CodeSymbol& symbol : std::as_const(symbols)) {
+		const QString kind = codeSymbolKindLabel(symbol.kind);
+		entries.push_back({QString::number(symbol.line), symbol.name, tr("line %1").arg(symbol.line), symbol.container.isEmpty() ? kind : tr("%1 · %2").arg(kind, symbol.container)});
 	}
 	m_symbolPicker->setEntries(entries);
 	m_symbolPicker->focusFilter();
@@ -23282,25 +23649,34 @@ void ApplicationShell::showCodeSymbolPicker()
 QStringList ApplicationShell::codeCompletionNames(const QString& prefix)
 {
 	QSet<QString> names;
-	const StudioLanguage language = studioLanguageForPath(m_codeFilePath);
-	for (const StudioLanguageDescriptor& descriptor : studioLanguageDescriptors()) {
-		if (descriptor.language == language) {
-			for (const QStringList& words : {descriptor.keywords, descriptor.secondaryKeywords}) {
-				for (const QString& word : words) {
-					names.insert(word);
-				}
-			}
+	StudioLanguageDescriptor descriptor;
+	const bool described = studioLanguageDescriptorFor(currentCodeLanguage(), &descriptor);
+	if (described) {
+		for (const QString& word : std::as_const(descriptor.keywords)) { names.insert(word); }
+		// Config's secondary keywords are cvar prefixes ("cg_", "r_"), not names.
+		for (const QString& word : std::as_const(descriptor.secondaryKeywords)) {
+			if (!word.endsWith(QLatin1Char('_'))) { names.insert(word); }
 		}
 	}
-	// Names already in the file, three characters or more, as it reads now.
-	static const QRegularExpression identifier(QStringLiteral("[A-Za-z_][A-Za-z0-9_]{2,}"));
+	// Names already in the file, three characters or more, outside its
+	// comments (and strings, in C-like languages), read again only after the
+	// text changes.
 	if (m_codeEditor) {
-		for (auto it = identifier.globalMatch(m_codeEditor->toPlainText()); it.hasNext();) {
-			names.insert(it.next().captured(0));
+		QTextDocument* document = m_codeEditor->document();
+		const quint64 serial = codeTextSerial(document);
+		if (m_codeCompletionWordsDocument != document || m_codeCompletionWordsSerial != serial) {
+			const bool skipStrings = descriptor.blockCommentStart == QStringLiteral("/*") && descriptor.language != StudioLanguage::EntityDef
+				&& descriptor.language != StudioLanguage::MapSource && descriptor.language != StudioLanguage::Json;
+			m_codeCompletionWords = codeCompletionWords(document->toPlainText(), descriptor.lineCommentTokens, descriptor.blockCommentStart, descriptor.blockCommentEnd, skipStrings);
+			m_codeCompletionWordsDocument = document;
+			m_codeCompletionWordsSerial = serial;
 		}
+		for (const QString& word : std::as_const(m_codeCompletionWords)) { names.insert(word); }
 	}
+	// The project's symbols, with open tabs' current ones in place of the
+	// saved: kept across edits, so names are there straight after typing.
 	ensureDefinitionIndex();
-	for (const CodeSymbol& symbol : std::as_const(m_definitionIndex.symbols)) {
+	for (const CodeSymbol& symbol : codeProjectSymbols()) {
 		names.insert(symbol.name);
 	}
 	// What is typed is not a completion of itself.
@@ -23329,60 +23705,50 @@ QString ApplicationShell::codeIdentifierAtCaret() const
 	while (end < line.size() && nameChar(line.at(end))) {
 		++end;
 	}
+	// Doom 3 scripts keep a `$name` entity reference and a qualified
+	// `ns::fn` or `obj::method` name whole; other languages are unchanged.
+	if (QFileInfo(m_codeFilePath).suffix().compare(QStringLiteral("script"), Qt::CaseInsensitive) == 0 && start < end) {
+		while (start >= 3 && line.at(start - 1) == QLatin1Char(':') && line.at(start - 2) == QLatin1Char(':') && nameChar(line.at(start - 3))) {
+			start -= 2;
+			while (start > 0 && nameChar(line.at(start - 1))) {
+				--start;
+			}
+		}
+		while (end + 2 < line.size() && line.at(end) == QLatin1Char(':') && line.at(end + 1) == QLatin1Char(':') && nameChar(line.at(end + 2))) {
+			end += 2;
+			while (end < line.size() && nameChar(line.at(end))) {
+				++end;
+			}
+		}
+		if (start > 0 && line.at(start - 1) == QLatin1Char('$')) {
+			--start;
+		}
+	}
 	const QString word = line.mid(start, end - start);
 	return word.isEmpty() || word.at(0).isDigit() ? QString() : word;
 }
 
 void ApplicationShell::goToCodeDefinition()
 {
+	if (openCodeAssetReferenceAtCaret()) { return; }
 	if (!m_codeEditor || m_codeFilePath.isEmpty()) {
 		statusBar()->showMessage(tr("Open a file in the code editor first."));
 		return;
 	}
 	if (requestCodeLanguageDefinition()) { return; }
-	const QString word = codeIdentifierAtCaret();
-	if (word.isEmpty()) {
-		statusBar()->showMessage(tr("Put the caret on a name to go to where it is defined."));
-		return;
-	}
-	setMode(StudioMode::Code);
-	const QString root = ensureDefinitionIndex();
-	if (!m_definitionIndexValid && m_codeIndexWorker && m_codeIndexWorker->busy()) {
-		m_pendingDefinitionDocument = m_codeEditor->document();
-		m_pendingDefinitionRevision = m_codeEditor->document()->revision();
-		m_pendingDefinitionPosition = m_codeEditor->textCursor().position();
-		statusBar()->showMessage(tr("Indexing project definitions… Keep the caret here to open the result."));
-		return;
-	}
-	// The current file is immediate; other open tabs come from the worker's
-	// editor snapshots, so their unsaved definitions replace saved ones.
-	QVector<CodeSymbol> matches;
-	for (CodeSymbol symbol : codeSymbolsInText(m_codeFilePath, m_codeEditor->toPlainText())) {
-		if (symbol.name == word) {
-			symbol.filePath = m_codeFilePath;
-			matches << symbol;
-		}
-	}
-	for (const CodeSymbol& symbol : std::as_const(m_definitionIndex.symbols)) {
-		if (symbol.name == word && !sameFilePath(symbol.filePath, m_codeFilePath)) {
-			matches << symbol;
-		}
-	}
-	if (matches.isEmpty()) {
-		statusBar()->showMessage(m_definitionIndex.complete
-			? tr("No definition of %1 was found in this file or the project.").arg(word)
-			: tr("No definition of %1 in the available index. Refresh Index and inspect incomplete-scan warnings.").arg(word));
-		return;
-	}
-	showCodeDefinitions(matches, word);
+	// The built-in index: the best-ranked definition directly, the rest on
+	// Show All Definitions (see code_index_actions.cpp).
+	goToIndexedDefinition(codeIdentifierAtCaret());
 }
 
 void ApplicationShell::showCodeDefinitions(const QVector<CodeSymbol>& matches, const QString& word)
 {
+	// Kinds are ids; these are the words for them.
+	const auto kindText = [](const QString& kind) { return kind == QStringLiteral("language-server") ? tr("language server") : codeSymbolKindLabel(kind); };
 	// openCodeFileAt() remembers where the caret was, for Go Back.
-	const auto go = [this](const CodeSymbol& symbol) {
+	const auto go = [this, kindText](const CodeSymbol& symbol) {
 		if (openCodeFileAt(symbol.filePath, symbol.line, symbol.column)) {
-			statusBar()->showMessage(tr("%1, %2 in %3; Alt+Left goes back.").arg(symbol.name, symbol.kind, QFileInfo(symbol.filePath).fileName()), 4000);
+			statusBar()->showMessage(tr("%1, %2 in %3; Alt+Left goes back.").arg(symbol.name, kindText(symbol.kind), QFileInfo(symbol.filePath).fileName()), 4000);
 		}
 	};
 	if (matches.size() == 1) {
@@ -23416,7 +23782,8 @@ void ApplicationShell::showCodeDefinitions(const QVector<CodeSymbol>& matches, c
 	for (int index = 0; index < matches.size(); ++index) {
 		const CodeSymbol& symbol = matches.at(index);
 		const QString where = root.isEmpty() ? QFileInfo(symbol.filePath).fileName() : QDir(root).relativeFilePath(symbol.filePath);
-		entries.push_back({QString::number(index), QStringLiteral("%1:%2").arg(QFileInfo(symbol.filePath).fileName()).arg(symbol.line), where, symbol.kind});
+		const QString detail = symbol.signature.isEmpty() ? kindText(symbol.kind) : tr("%1 · %2").arg(kindText(symbol.kind), symbol.signature.left(160));
+		entries.push_back({QString::number(index), QStringLiteral("%1:%2").arg(QFileInfo(symbol.filePath).fileName()).arg(symbol.line), where, detail});
 	}
 	m_definitionPicker->setEntries(entries);
 	m_definitionPicker->focusFilter();
@@ -23438,14 +23805,7 @@ void ApplicationShell::findCodeReferences()
 		statusBar()->showMessage(tr("Put the caret on a name to find where it is used."));
 		return;
 	}
-	m_codeOutputTabs->setCurrentWidget(m_codeSearchPanel);
-	const QString project = m_settings.currentProjectPath();
-	AssetTextSearchRequest request;
-	request.rootPath = project.isEmpty() ? QFileInfo(m_codeFilePath).absolutePath() : project;
-	request.findText = word;
-	request.caseSensitive = true;
-	request.wholeWords = true;
-	m_codeSearchPanel->startSearch(request);
+	findCodeTextReferences(word);
 }
 
 namespace {
@@ -23659,13 +24019,24 @@ void ApplicationShell::goToCodeLine()
 	setMode(StudioMode::Code);
 	const int lineCount = m_codeEditor->document()->blockCount();
 	const int currentLine = m_codeEditor->textCursor().blockNumber() + 1;
-	bool accepted = false;
-	const int line = QInputDialog::getInt(this, tr("Go To Line"), tr("Line number (1 to %1):").arg(lineCount),
-		currentLine, 1, lineCount, 1, &accepted);
-	if (accepted) {
-		rememberPlace();
-		moveCodeCaretTo(line);
+	// "120" or "120:8" (a column after the line, as compilers print it).
+	QInputDialog dialog(this);
+	dialog.setObjectName(QStringLiteral("codeGoToLine"));
+	dialog.setWindowTitle(tr("Go To Line"));
+	dialog.setLabelText(tr("Line number (1 to %1), or line:column:").arg(lineCount));
+	dialog.setInputMode(QInputDialog::TextInput);
+	dialog.setTextValue(QString::number(currentLine));
+	if (dialog.exec() != QDialog::Accepted) {
+		return;
 	}
+	static const QRegularExpression place(QStringLiteral(R"(^\s*(\d{1,9})\s*(?:[:,]\s*(\d{1,9})\s*)?$)"));
+	const QRegularExpressionMatch match = place.match(dialog.textValue());
+	if (!match.hasMatch() || match.captured(1).toInt() < 1) {
+		statusBar()->showMessage(tr("Type a line number from 1 to %1, or a line and column such as 120:8.").arg(lineCount));
+		return;
+	}
+	rememberPlace();
+	moveCodeCaretTo(std::min(match.captured(1).toInt(), lineCount), match.captured(2).toInt());
 }
 
 void ApplicationShell::refreshCodeFileStatus(const QString& state)
@@ -23678,12 +24049,16 @@ void ApplicationShell::refreshCodeFileStatus(const QString& state)
 	if (tab.packageCopy) { details << tab.packageNote; }
 	if (!tab.recoveryStatus.isEmpty()) { details << tab.recoveryStatus; }
 	if (!state.isEmpty()) { details << state; }
-	m_codeStatus->setText(codeDocumentLabel(tab.path, details.join(QStringLiteral(" · "))));
-	QStringList tooltip {tab.path.isEmpty() ? codeTabName(m_codeTab) : nativePath(tab.path), details.join(QStringLiteral(" · "))};
+	// The language has a readout of its own beside this one, which a click
+	// changes; the tooltip still names it with the rest.
+	m_codeStatus->setText(details.join(QStringLiteral("  %1  ").arg(QChar(0x00b7))));
+	QStringList tooltip {tab.path.isEmpty() ? codeTabName(m_codeTab) : nativePath(tab.path), codeDocumentLabel(currentCodeLanguage(), details.join(QStringLiteral(" · ")))};
 	if (!tab.source.error.isEmpty()) { tooltip << tab.source.error; }
 	if (tab.packageCopy && !tab.packageTooltip.isEmpty()) { tooltip << tab.packageTooltip; }
 	m_codeStatus->setToolTip(tooltip.join(QLatin1Char('\n')));
 	m_codeStatus->setAccessibleDescription(tooltip.join(QLatin1Char('\n')));
+	refreshCodeLanguageReadout();
+	refreshCodeCaretReadout();
 }
 
 bool ApplicationShell::saveCodeFile()
@@ -23692,77 +24067,8 @@ bool ApplicationShell::saveCodeFile()
 		statusBar()->showMessage(tr("No file is open in the editor."));
 		return false;
 	}
-	if (m_codeFilePath.isEmpty()) { return saveCodeFileAsFromUi(); }
-	if (m_codeEditor->isReadOnly()) {
-		statusBar()->showMessage(m_codeFileIsPackageCopy
-			? tr("This is a read-only copy of a package entry. Extract the entry to edit it, then stage it back into the package.")
-			: m_codeTabs.at(m_codeTab).source.error);
-		return false;
-	}
-	if (m_codeSaveRunning || m_codeProjectReplaceRunning) { return false; }
-	if (levelMapHasUnsavedEdits() && sameFilePath(m_levelMapDocument.sourcePath, m_codeFilePath)) {
-		statusBar()->showMessage(tr("Save or close the modified map in Levels before saving this file."));
-		return false;
-	}
-	const QScopedValueRollback<bool> saving(m_codeSaveRunning, true);
-	const TextFileDocument source = m_codeTabs.at(m_codeTab).source;
-	// toPlainText() converts non-breaking spaces and Unicode soft line breaks.
-	// Only Qt's paragraph separators belong to the editor's LF representation.
-	const QString text = m_codeEditor->document()->toRawText().replace(QChar(0x2029), QLatin1Char('\n'));
-	TextFileSaveResult result = saveTextFile(source, text, false);
-	if (result.conflict && (!result.currentSha256.isEmpty() || result.canRecreate)) {
-		const bool recreate = result.canRecreate;
-		QMessageBox question(QMessageBox::Warning, tr("File Changed On Disk"),
-			recreate
-				? tr("%1 was deleted after it was opened. Recreate it from this tab?\n\nCancel keeps your unsaved edits in the editor.").arg(nativePath(source.path))
-				: tr("%1 changed after it was opened. Overwrite the current disk contents with your edited text?\n\nCancel keeps both the disk file and your unsaved edits.").arg(nativePath(source.path)),
-			QMessageBox::Cancel, this);
-		question.setObjectName(QStringLiteral("codeSaveConflict"));
-		question.setTextFormat(Qt::PlainText);
-		auto* overwrite = question.addButton(recreate ? tr("Recreate") : tr("Overwrite"), QMessageBox::DestructiveRole);
-		overwrite->setObjectName(recreate ? QStringLiteral("recreateCodeFile") : QStringLiteral("overwriteCodeFile"));
-		question.setDefaultButton(QMessageBox::Cancel);
-		question.exec();
-		if (question.clickedButton() != overwrite) { return false; }
-		// Another external change while the question was visible is not approved.
-		result = saveTextFile(source, text, false, result.currentSha256, recreate);
-	}
-	if (!result.succeeded) {
-		QMessageBox::warning(this, tr("Save Failed"), tr("%1 could not be written: %2").arg(nativePath(source.path), result.error));
-		recordActivity(tr("Save File"), nativePath(source.path), tr("code"), OperationState::Failed, result.error);
-		return false;
-	}
-	TextFileDocument savedSource = decodeTextFile(result.outputBytes);
-	savedSource.path = source.path;
-	savedSource.resolvedPath = source.resolvedPath;
-	m_codeTabs[m_codeTab].source = std::move(savedSource);
-	retireCodeRecovery(m_codeTab);
-	// The studio wrote these bytes itself; the watcher must not report them
-	// back as a change made outside the studio. A change declined before is
-	// overwritten now, so the next one outside is news again. Its definitions
-	// may have moved, so the project's are gathered again when next asked.
-	invalidateDefinitionIndex();
-	m_documentWatcher.refreshBaseline(m_codeFilePath);
-	m_ignoredExternalChanges.remove(normalizeDocumentWatchPath(m_codeFilePath));
-	// A query on size asks the disk again for this file.
-	refreshCodeWorkspaceTree(true);
-	{
-		// The saved text is the new clean state for undo to return to.
-		const QSignalBlocker documentBlocker(m_codeEditor->document());
-		m_codeEditor->document()->setModified(false);
-	}
-	m_codeDirty = false;
-	refreshCodeTabLabels();
-	if (m_codeStatus) {
-		refreshCodeFileStatus(tr("Saved"));
-	}
-	recordActivity(tr("Save File"), nativePath(m_codeFilePath), tr("code"), OperationState::Completed,
-		tr("Wrote %1.").arg(nativePath(m_codeFilePath)));
-	if (m_codeLanguagePanel) { m_codeLanguagePanel->documentSaved(m_codeFilePath, text); }
-	refreshCodeDiagnostics();
-	if (sameFilePath(m_levelMapDocument.sourcePath, source.path)) { loadLevelMapPath(source.path); }
-	refreshCommandEnablement();
-	return true;
+	// The tab in front; saveCodeTab() saves any tab (code_tab_actions.cpp).
+	return saveCodeTab(m_codeTab);
 }
 
 void ApplicationShell::refreshCodeOutline()
@@ -23770,102 +24076,74 @@ void ApplicationShell::refreshCodeOutline()
 	if (!m_codeOutline) {
 		return;
 	}
+	const auto showMessage = [this](const QString& text) {
+		m_codeOutlineBuilt = false;
+		{
+			const QSignalBlocker blocker(m_codeOutline);
+			m_codeOutline->clear();
+			m_codeOutline->addItem(disabledListItem(text));
+		}
+		refreshCodeBreadcrumb();
+	};
+	const bool chosenLanguage = m_codeTab >= 0 && m_codeTab < m_codeTabs.size() && !m_codeTabs.at(m_codeTab).languageOverride.isEmpty();
+	if ((m_codeFilePath.isEmpty() && !chosenLanguage) || !m_codeEditor) {
+		showMessage(hasCodeDocument() ? tr("Save the document with a file extension, or choose its language, to show its outline.") : tr("Open a file to see its outline."));
+		return;
+	}
+	// Finding the symbols reads the whole document on this thread; past the
+	// size at which folding stands down, the outline says so instead. Go to
+	// Symbol still reads the file when asked.
+	if (m_codeEditor->document()->characterCount() > kLiveCodeAnalysisCharacterLimit) {
+		showMessage(tr("This file is too large for the live outline and diagnostics."));
+		return;
+	}
+	// The symbols are read again only after the text changed, and the list is
+	// rebuilt only when they differ: a pause, a switch back to a tab or a
+	// diagnostics report leaves the list, its scroll and its filter be.
+	const bool liveTab = m_codeTab >= 0 && m_codeTab < m_codeTabs.size() && m_codeTabs.at(m_codeTab).document == m_codeEditor->document();
+	const QString tab = liveTab ? m_codeTabs.at(m_codeTab).searchId : QString();
+	const quint64 serial = codeTextSerial(m_codeEditor->document());
+	const bool sameTab = m_codeOutlineBuilt && liveTab && m_codeOutlineTab == tab;
+	if (sameTab && m_codeOutlineSerial == serial) {
+		followCodeOutline();
+		return;
+	}
+	const QVector<CodeSymbol> symbols = liveTab ? codeLiveSymbols(m_codeTab) : codeSymbolsInText(m_codeFilePath, m_codeEditor->toPlainText());
+	m_codeOutlineSerial = serial;
+	if (sameTab && sameCodeSymbols(symbols, m_codeOutlineSymbols)) {
+		followCodeOutline();
+		return;
+	}
+	const int scroll = sameTab ? m_codeOutline->verticalScrollBar()->value() : 0;
 	{
 		const QSignalBlocker blocker(m_codeOutline);
 		m_codeOutline->clear();
-		if (m_codeFilePath.isEmpty() || !m_codeEditor) {
-			m_codeOutline->addItem(disabledListItem(hasCodeDocument() ? tr("Save the document with a file extension to show its language outline.") : tr("Open a file to see its outline.")));
-			refreshCodeBreadcrumb();
-			return;
-		}
-		// Finding the symbols reads the whole document on this thread a
-		// moment after every pause in typing; past the size at which folding
-		// stands down, the outline says so instead. Go to Symbol still reads
-		// the file when asked.
-		if (m_codeEditor->document()->characterCount() > kLiveCodeAnalysisCharacterLimit) {
-			m_codeOutline->addItem(disabledListItem(tr("This file is too large for the live outline and diagnostics.")));
-			refreshCodeBreadcrumb();
-			return;
-		}
-		const QVector<CodeSymbol> symbols = codeSymbolsInText(m_codeFilePath, m_codeEditor->toPlainText());
 		for (const CodeSymbol& symbol : symbols) {
-			const QString kind = symbol.kind.toLower();
+			const QString kind = symbol.kind;
 			const QString icon = kind.contains(QStringLiteral("shader")) ? QStringLiteral("shaders")
-				: kind.contains(QStringLiteral("class")) || kind.contains(QStringLiteral("entity")) ? QStringLiteral("cube")
-												 : QStringLiteral("code");
+				: kind.contains(QStringLiteral("class")) || kind.contains(QStringLiteral("entity")) || kind == QStringLiteral("type") || kind == QStringLiteral("object") ? QStringLiteral("cube")
+																						 : QStringLiteral("code");
 			auto* item = new QListWidgetItem(studioIcon(icon, StudioIconTone::Muted), symbol.name, m_codeOutline);
 			item->setData(Qt::UserRole, symbol.line);
-			const QString description = tr("%1, %2, line %3").arg(symbol.name, symbol.kind).arg(symbol.line);
-			item->setToolTip(description);
+			const QString description = tr("%1, %2, line %3").arg(symbol.name, codeSymbolKindLabel(kind)).arg(symbol.line);
+			item->setToolTip(symbol.signature.isEmpty() ? description : description + QLatin1Char('\n') + symbol.signature.left(400));
 			item->setData(Qt::AccessibleTextRole, description);
 		}
 		if (symbols.isEmpty()) {
 			m_codeOutline->addItem(disabledListItem(tr("No functions, shaders, or entity classes in this file.")));
 		}
 	}
+	m_codeOutlineTab = tab;
+	m_codeOutlineSymbols = symbols;
+	m_codeOutlineBuilt = liveTab;
 	applyListFilter(m_codeOutline, m_codeOutlineFilter);
+	if (sameTab) {
+		m_codeOutline->verticalScrollBar()->setValue(scroll);
+	}
 	followCodeOutline();
 }
 
-void ApplicationShell::goToCodeProblem(int direction)
-{
-	if (!m_codeEditor || m_codeFilePath.isEmpty()) {
-		statusBar()->showMessage(tr("Open a file in the code editor first."), 3000);
-		return;
-	}
-	// The diagnostics list's rows, in file order, each naming its line.
-	QVector<QListWidgetItem*> problems;
-	for (int row = 0; row < m_codeDiagnostics->count(); ++row) {
-		QListWidgetItem* item = m_codeDiagnostics->item(row);
-		if (item->data(Qt::UserRole).toInt() > 0 && item->data(Qt::UserRole + 3).toString().isEmpty()) {
-			problems << item;
-		}
-	}
-	std::stable_sort(problems.begin(), problems.end(), [](const QListWidgetItem* left, const QListWidgetItem* right) {
-		return left->data(Qt::UserRole).toInt() < right->data(Qt::UserRole).toInt();
-	});
-	if (problems.isEmpty()) {
-		statusBar()->showMessage(tr("No problems in this file."), 3000);
-		return;
-	}
-	const int caretLine = m_codeEditor->textCursor().blockNumber() + 1;
-	int index = -1;
-	// From the problem F8 went to last, with the caret still there, the next
-	// one in order: several problems can share a line.
-	if (m_lastCodeProblem >= 0 && m_lastCodeProblem < problems.size() && m_codeEditor->textCursor().position() == m_lastCodeProblemPosition
-		&& problems.at(m_lastCodeProblem)->data(Qt::UserRole).toInt() == caretLine) {
-		index = static_cast<int>((m_lastCodeProblem + (direction > 0 ? 1 : static_cast<int>(problems.size()) - 1)) % problems.size());
-	} else if (direction > 0) {
-		for (int candidate = 0; candidate < problems.size() && index < 0; ++candidate) {
-			if (problems.at(candidate)->data(Qt::UserRole).toInt() > caretLine) {
-				index = candidate;
-			}
-		}
-		index = index < 0 ? 0 : index;
-	} else {
-		for (int candidate = static_cast<int>(problems.size()) - 1; candidate >= 0 && index < 0; --candidate) {
-			if (problems.at(candidate)->data(Qt::UserRole).toInt() < caretLine) {
-				index = candidate;
-			}
-		}
-		index = index < 0 ? static_cast<int>(problems.size()) - 1 : index;
-	}
-	QListWidgetItem* problem = problems.at(index);
-	if (activateCodeLanguageDiagnostic(problem)) {
-		m_lastCodeProblem = index;
-		m_lastCodeProblemPosition = m_codeEditor->textCursor().position();
-		return;
-	}
-	moveCodeCaretTo(problem->data(Qt::UserRole).toInt());
-	m_lastCodeProblem = index;
-	m_lastCodeProblemPosition = m_codeEditor->textCursor().position();
-	{
-		const QSignalBlocker blocker(m_codeDiagnostics);
-		m_codeDiagnostics->setCurrentItem(problem);
-	}
-	m_codeDiagnostics->scrollToItem(problem);
-	statusBar()->showMessage(tr("Problem %1 of %2: %3").arg(index + 1).arg(problems.size()).arg(problem->text()), 8000);
-}
+// goToCodeProblem() is in code_problems_actions.cpp.
 
 void ApplicationShell::refreshCodeBreadcrumb()
 {
@@ -23902,7 +24180,8 @@ void ApplicationShell::refreshCodeBreadcrumb()
 		crumb->setIcon(studioIcon(iconName, StudioIconTone::Muted));
 		setBaseIconSize(crumb, QSize(14, 14));
 		crumb->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-		crumb->setText(text);
+		// A button takes & as a mnemonic; a folder named R&D shows as it is.
+		crumb->setText(QString(text).replace(QLatin1Char('&'), QStringLiteral("&&")));
 		crumb->setAutoRaise(true);
 		crumb->setFocusPolicy(Qt::TabFocus);
 		crumb->setProperty("current", current);
@@ -23983,7 +24262,7 @@ void ApplicationShell::showCodeFolderMenu(QToolButton* crumb, const QString& fol
 			if (entry.fileName() == QStringLiteral(".git") || entry.fileName() == QStringLiteral(".slopstudio") || shown++ >= kMenuLimit) {
 				continue;
 			}
-			QMenu* submenu = menu->addMenu(studioIcon(QStringLiteral("folder")), entry.fileName());
+			QMenu* submenu = menu->addMenu(studioIcon(QStringLiteral("folder")), entry.fileName().replace(QLatin1Char('&'), QStringLiteral("&&")));
 			const QString childPath = entry.absoluteFilePath();
 			connect(submenu, &QMenu::aboutToShow, submenu, [submenu, childPath, &fill]() {
 				if (submenu->isEmpty()) {
@@ -23995,7 +24274,7 @@ void ApplicationShell::showCodeFolderMenu(QToolButton* crumb, const QString& fol
 			if (!isEditableCodeFile(entry.absoluteFilePath()) || shown++ >= kMenuLimit) {
 				continue;
 			}
-			QAction* open = menu->addAction(studioIcon(QStringLiteral("file")), entry.fileName());
+			QAction* open = menu->addAction(studioIcon(QStringLiteral("file")), entry.fileName().replace(QLatin1Char('&'), QStringLiteral("&&")));
 			const QString filePath = entry.absoluteFilePath();
 			open->setCheckable(sameFilePath(filePath, m_codeFilePath));
 			open->setChecked(sameFilePath(filePath, m_codeFilePath));
@@ -24037,65 +24316,7 @@ void ApplicationShell::followCodeOutline()
 	refreshCodeBreadcrumb();
 }
 
-void ApplicationShell::refreshCodeDiagnostics()
-{
-	if (!m_codeDiagnostics) {
-		return;
-	}
-	// The open file changed, or was saved: its outline follows.
-	refreshCodeOutline();
-	m_codeDiagnostics->clear();
-	if (m_codeProblems) {
-		m_codeProblems->setVisible(false);
-	}
-	if (m_codeFilePath.isEmpty() || !m_codeEditor) {
-		m_codeDiagnostics->addItem(disabledListItem(hasCodeDocument() ? tr("Save the document with a file extension to check its language diagnostics.") : tr("Open a file to see its diagnostics.")));
-		if (m_codeHighlighter) {
-			m_codeHighlighter->clearDiagnostics();
-		}
-		return;
-	}
-
-	// The check below copies the whole document and reads all of it, on this
-	// thread, a moment after every pause in typing. Past the size at which
-	// folding stands down it would hold the editor each time, so the list
-	// says so instead; a language server's diagnostics still follow.
-	const bool tooLarge = m_codeEditor->document()->characterCount() > kLiveCodeAnalysisCharacterLimit;
-	if (tooLarge) {
-		m_codeDiagnostics->addItem(disabledListItem(tr("This file is too large for the live outline and diagnostics.")));
-	}
-	// The editor scope leaves out the remarks that only suit a read-only sample
-	// (long lines, the words ERROR or WARNING), and each finding carries its
-	// line, so nothing is read back out of a translated string.
-	const QVector<AssetTextDiagnostic> findings = tooLarge ? QVector<AssetTextDiagnostic>()
-		: assetTextDiagnostics(m_codeFilePath, m_codeEditor->toPlainText(), AssetTextDiagnosticScope::Editor);
-
-	QVector<StudioDiagnosticMarker> markers;
-	for (const AssetTextDiagnostic& finding : findings) {
-		auto* item = new QListWidgetItem(finding.text);
-		if (finding.line > 0) {
-			markers.push_back({finding.line, 0, 0, finding.severity, finding.message});
-			item->setData(Qt::UserRole, finding.line);
-		} else {
-			item->setFlags(Qt::ItemIsEnabled);
-		}
-		m_codeDiagnostics->addItem(item);
-	}
-	appendCodeLanguageDiagnostics(&markers);
-	if (m_codeDiagnostics->count() == 0) {
-		m_codeDiagnostics->addItem(disabledListItem(tr("No diagnostics for this file.")));
-	}
-	if (m_codeHighlighter) {
-		m_codeHighlighter->setDiagnostics(markers);
-	}
-	// The count beside the readout, shown while there is something to count.
-	if (m_codeProblems) {
-		const int count = static_cast<int>(markers.size());
-		m_codeProblems->setText(tr("%n problem(s)", nullptr, count));
-		m_codeProblems->setAccessibleDescription(m_codeProblems->text());
-		m_codeProblems->setVisible(count > 0);
-	}
-}
+// refreshCodeDiagnostics() is in code_problems_actions.cpp.
 
 void ApplicationShell::runCodeFindReplace()
 {
@@ -24256,7 +24477,7 @@ void ApplicationShell::chooseEntityDefinitionPath()
 		this,
 		tr("Choose Entity Definitions"),
 		m_settings.currentProjectPath(),
-		tr("Entity definitions (*.def *.fgd *.ent *.qc);;All files (*.*)"));
+		tr("Entity definitions (*.def *.fgd *.ent *.qc);;Packages with def/ files (*.pk4 *.pk3 *.zip);;All files (*.*)"));
 	if (path.isEmpty()) {
 		return;
 	}
@@ -24270,39 +24491,118 @@ void ApplicationShell::reloadEntityDefinitions()
 {
 	QStringList paths;
 	const QString requested = m_entityDefinitionPath ? m_entityDefinitionPath->text().trimmed() : QString();
+	// An idTech4 map with nothing named reads what the game reads: the def/
+	// files of the active idTech4 installation's packages and base folder and
+	// of the project (core/entity_definitions.h, Doom 3's precedence).
+	const bool idTech4Sources = requested.isEmpty() && levelMapIsIdTech4(m_levelMapDocument);
+	IdTech4EntityDefinitionSources sources;
 	if (!requested.isEmpty()) {
 		paths << requested;
+	} else if (idTech4Sources) {
+		GameInstallationProfile installation;
+		const bool haveInstallation = selectedGameInstallation(&installation);
+		sources = idTech4EntityDefinitionSources(haveInstallation ? &installation : nullptr, m_settings.currentProjectPath());
+		paths = sources.packagePaths + sources.folderPaths;
+		// Read once per project and installation; refreshBuiltinEntityDefinitions
+		// asks again when either changes.
+		setProperty("slopstudioIdTech4DefinitionsKey", QString(m_settings.currentProjectPath() + u'|' + selectedGameInstallationId()));
 	} else {
 		// With nothing named, look where a project conventionally keeps them, so
 		// a configured project needs no extra step.
 		paths = entityDefinitionSearchPaths(m_settings.currentProjectPath());
 	}
 
-	m_entityDefinitions = slopstudio::loadEntityDefinitions(paths);
-	m_entityDefinitionsBuiltin = false;
-	m_entityDefinitionsBuiltinGame.clear();
-	if (m_entityDefinitionSummary) {
-		if (m_entityDefinitions.isEmpty()) {
-			m_entityDefinitionSummary->setText(requested.isEmpty()
-				? tr("No entity definitions found in the project's conventional folders. Point at a .def, .fgd, or .ent file to enable entity checking.")
-				: tr("No entity definitions were loaded from %1.").arg(nativePath(requested)));
-		} else {
-			m_entityDefinitionSummary->setText(tr("%n class(es) loaded from %1 source(s): %2 point, %3 brush.",
-				nullptr, static_cast<int>(m_entityDefinitions.classes.size()))
-				.arg(m_entityDefinitions.sourcePaths.size())
-				.arg(m_entityDefinitions.pointClassCount)
-				.arg(m_entityDefinitions.brushClassCount));
-		}
+	// A newer request replaces one still reading: deleting its owner cancels
+	// it and ends its Activity entry.
+	const QString loadName = QStringLiteral("entityDefinitionLoad");
+	if (QObject* previous = findChild<QObject*>(loadName, Qt::FindDirectChildrenOnly)) {
+		delete previous;
 	}
 
-	recordActivity(tr("Entity Definitions"),
-		paths.join(QStringLiteral("; ")),
-		tr("level-map"),
-		m_entityDefinitions.isEmpty() ? OperationState::Warning : OperationState::Completed,
-		tr("%n entity class(es) loaded.", nullptr, static_cast<int>(m_entityDefinitions.classes.size())),
-		m_entityDefinitions.warnings);
+	QPointer<ApplicationShell> self(this);
+	const auto apply = [self, requested, paths, idTech4Sources](EntityDefinitionCatalogue catalogue) {
+		if (!self) {
+			return;
+		}
+		self->m_entityDefinitions = std::move(catalogue);
+		// The game's own definitions, found without being named, give way to
+		// another engine's built-in classes like the built-in ones do.
+		self->m_entityDefinitionsBuiltin = idTech4Sources && !self->m_entityDefinitions.isEmpty();
+		self->m_entityDefinitionsBuiltinGame = self->m_entityDefinitionsBuiltin ? QStringLiteral("idtech4-game") : QString();
+		self->setProperty("slopstudioIdTech4DefinitionsFound", self->m_entityDefinitionsBuiltin);
+		if (self->m_entityDefinitionSummary) {
+			if (self->m_entityDefinitions.isEmpty()) {
+				self->m_entityDefinitionSummary->setText(requested.isEmpty()
+					? (idTech4Sources ? tr("No entityDef files found in the game installation or the project. Point at a def folder, a .def file or a .pk4 package to enable entity checking.")
+									  : tr("No entity definitions found in the project's conventional folders. Point at a .def, .fgd, or .ent file to enable entity checking."))
+					: tr("No entity definitions were loaded from %1.").arg(nativePath(requested)));
+			} else {
+				self->m_entityDefinitionSummary->setText(tr("%n class(es) loaded from %1 source(s): %2 point, %3 brush.",
+					nullptr, static_cast<int>(self->m_entityDefinitions.classes.size()))
+					.arg(self->m_entityDefinitions.sourcePaths.size())
+					.arg(self->m_entityDefinitions.pointClassCount)
+					.arg(self->m_entityDefinitions.brushClassCount));
+			}
+		}
 
-	refreshLevelMapWorkbench();
+		self->recordActivity(tr("Entity Definitions"),
+			paths.join(QStringLiteral("; ")),
+			tr("level-map"),
+			self->m_entityDefinitions.isEmpty() ? OperationState::Warning : OperationState::Completed,
+			tr("%n entity class(es) loaded.", nullptr, static_cast<int>(self->m_entityDefinitions.classes.size())),
+			self->m_entityDefinitions.warnings);
+
+		self->refreshLevelMapWorkbench();
+	};
+
+	// Packages can hold thousands of entries, so reading them goes to the
+	// background, with the status bar's Activity ring turning meanwhile.
+	bool packaged = idTech4Sources ? !sources.isEmpty() : false;
+	for (const QString& path : std::as_const(paths)) {
+		const QString suffix = QFileInfo(path).suffix().toLower();
+		packaged = packaged || (!idTech4Sources && (suffix == QStringLiteral("pk4") || suffix == QStringLiteral("pk3") || suffix == QStringLiteral("zip")));
+	}
+	if (!packaged) {
+		apply(idTech4Sources ? EntityDefinitionCatalogue() : slopstudio::loadEntityDefinitions(paths));
+		return;
+	}
+
+	auto* owner = new QObject(this);
+	owner->setObjectName(loadName);
+	const auto cancelled = std::make_shared<std::atomic_bool>(false);
+	const int token = studioWorkTracker().begin(tr("Reading entity definitions"));
+	connect(owner, &QObject::destroyed, [cancelled, token]() {
+		cancelled->store(true);
+		studioWorkTracker().end(token);
+	});
+	if (m_entityDefinitionSummary) {
+		m_entityDefinitionSummary->setText(tr("Reading entity definitions from %n source(s)…", nullptr, static_cast<int>(paths.size())));
+	}
+	QPointer<QObject> guard(owner);
+	QThreadPool::globalInstance()->start([guard, cancelled, token, apply, sources, paths, idTech4Sources]() {
+		EntityDefinitionLoadControl control;
+		control.isCancelled = [cancelled]() { return cancelled->load(); };
+		control.progress = [guard, token](int completed, int total, const QString&) {
+			QMetaObject::invokeMethod(QCoreApplication::instance(), [guard, token, completed, total]() {
+				if (guard) {
+					studioWorkTracker().setProgress(token, {completed, total});
+				}
+			}, Qt::QueuedConnection);
+		};
+		EntityDefinitionCatalogue catalogue = idTech4Sources ? loadIdTech4EntityDefinitions(sources.packagePaths, sources.folderPaths, control)
+															 : slopstudio::loadEntityDefinitions(paths);
+		if (cancelled->load()) {
+			return;
+		}
+		QMetaObject::invokeMethod(QCoreApplication::instance(), [guard, apply, catalogue = std::move(catalogue)]() mutable {
+			// Superseded or shut down since: the result is no longer wanted.
+			if (!guard) {
+				return;
+			}
+			delete guard.data();
+			apply(std::move(catalogue));
+		}, Qt::QueuedConnection);
+	});
 }
 
 bool ApplicationShell::refreshDoomInspector()
@@ -25020,7 +25320,20 @@ void ApplicationShell::refreshEntityInspector(const QStringList* textureNames)
 		if (!definition.modelHint.isEmpty()) {
 			propertyRow(classGroup, tr("Model"), definition.modelHint);
 		}
-		if (!definition.sourcePath.isEmpty()) {
+		// idTech4 entityDefs: the game class that spawns it and its script object.
+		if (!definition.spawnClass.isEmpty()) {
+			propertyRow(classGroup, tr("Spawn class"), definition.spawnClass);
+		}
+		if (!definition.scriptObject.isEmpty()) {
+			propertyRow(classGroup, tr("Script object"), definition.scriptObject);
+		}
+		QString package;
+		QString packageEntry;
+		if (!definition.sourcePath.isEmpty() && entityDefinitionSourceInPackage(definition.sourcePath, &package, &packageEntry)) {
+			// A declaration inside a .pk4 has no file of its own to open.
+			propertyRow(classGroup, tr("Defined in"), QStringLiteral("%1: %2:%3").arg(QFileInfo(package).fileName(), packageEntry).arg(definition.sourceLine),
+				tr("%1, inside %2").arg(packageEntry, nativePath(package)));
+		} else if (!definition.sourcePath.isEmpty()) {
 			QTreeWidgetItem* defined = propertyRow(classGroup, tr("Defined in"), QStringLiteral("%1:%2").arg(QFileInfo(definition.sourcePath).fileName()).arg(definition.sourceLine),
 				tr("%1\nDouble-click or press Enter to open it at this line.").arg(nativePath(definition.sourcePath)));
 			defined->setData(0, Qt::UserRole + 5, definition.sourcePath);
@@ -25033,6 +25346,27 @@ void ApplicationShell::refreshEntityInspector(const QStringList* textureNames)
 		QTreeWidgetItem* note = propertyRow(classGroup, tr("Definition"),
 			m_entityDefinitions.isEmpty() ? tr("Load entity definitions to see what keys mean") : tr("Not declared by the loaded definitions"));
 		note->setForeground(1, m_entityDefinitions.isEmpty() ? muted : warning);
+	}
+	// The project code that spawns the class (QuakeC, or SP_ in C game code),
+	// opened in Code like "Defined in". Before the project's code has been
+	// read, the row offers to read it.
+	bool codeIndexReady = false;
+	if (CodeSymbol spawn; !entitySpawnFunction(selected->className, &spawn, &codeIndexReady)) {
+		if (!codeIndexReady && !selected->className.isEmpty() && !codeIndexRoot().isEmpty()) {
+			QTreeWidgetItem* findRow = propertyRow(classGroup, tr("Spawn function"), tr("Find in project code"),
+				tr("Reads the project's code for the function that spawns %1.\nDouble-click or press Enter.").arg(selected->className));
+			findRow->setData(0, Qt::UserRole + 11, true);
+			findRow->setForeground(1, muted);
+		}
+	} else {
+		QTreeWidgetItem* spawnRow = propertyRow(classGroup, tr("Spawn function"), QStringLiteral("%1:%2").arg(QFileInfo(spawn.filePath).fileName()).arg(spawn.line),
+			tr("%1 in %2\nDouble-click or press Enter to open it in Code.").arg(spawn.name, nativePath(spawn.filePath)));
+		spawnRow->setData(0, Qt::UserRole + 5, spawn.filePath);
+		spawnRow->setData(0, Qt::UserRole + 6, spawn.line);
+		spawnRow->setIcon(1, studioIcon(QStringLiteral("code")));
+		QFont link = spawnRow->font(1);
+		link.setUnderline(true);
+		spawnRow->setFont(1, link);
 	}
 
 	// Keys set on the entity, editable in place.
@@ -26373,9 +26707,10 @@ void ApplicationShell::runSelectedBuildPipeline()
 	followOpenMapInBuild();
 	QString inputPath = m_buildPipelineInput->text().trimmed();
 	if (inputPath.isEmpty()) {
-		statusBar()->showMessage(tr("Choose a source map before running the pipeline."));
+		statusBar()->showMessage(tr("Choose the pipeline's input, a map or a QuakeC progs.src, before running it."));
 		return;
 	}
+	if (!confirmCodeTabsSavedForBuild()) { return; }
 	// The compilers read the file on disk, so unsaved edits to the map being
 	// built would be left out without a word.
 	if (levelMapHasUnsavedEdits()
@@ -26573,14 +26908,19 @@ void ApplicationShell::finishBuildPipeline(const BuildPipelineResult& result, co
 	// switches to this result once it has finished (see runSelectedBuildPipeline).
 	m_lastBuildResult = result;
 	m_lastBuildKey = QStringLiteral("%1|%2").arg(result.pipeline.id, QDir::cleanPath(result.inputPath));
+	m_lastBuildIsSingleRun = false;
 	++m_buildRunSerial;
 
 	refreshBuildSurface();
 	refreshWorkspaceDashboard();
 	refreshStatusChips();
+	// Code's Problems take in the compilers' findings on the open file.
+	refreshCodeDiagnostics();
 	const QString output = result.finalOutputPath.isEmpty() ? tr("no artifact path reported") : nativePath(result.finalOutputPath);
 	const int problems = static_cast<int>(result.diagnostics.size());
-	if (!result.succeeded()) {
+	if (!result.succeeded() && problems > 0 && !result.cancelled) {
+		statusBar()->showMessage(tr("The build failed with %n problem(s); F4 steps through them.", nullptr, problems));
+	} else if (!result.succeeded()) {
 		statusBar()->showMessage(tr("Build pipeline did not complete. Open the Activity tab for the stage logs."));
 	} else if (problems > 0) {
 		statusBar()->showMessage(tr("Build pipeline finished with %n problem(s): %1", nullptr, problems).arg(output));
@@ -26705,8 +27045,8 @@ void ApplicationShell::launchConfiguredGame()
 		writable.readOnly = false;
 		deployPlan = planGameMapDeploy(writable, request.modDirectory, bspPath);
 		if (deployPlan.required && !deployPlan.runnable()) {
-			QMessageBox::warning(this, tr("Cannot Copy the Map"),
-				tr("The built map cannot be copied into the game:\n%1").arg(deployPlan.errors.join('\n')));
+			QMessageBox::warning(this, tr("Cannot Copy the Build"),
+				tr("The build cannot be copied into the game:\n%1").arg(deployPlan.errors.join('\n')));
 			return;
 		}
 		if (deployPlan.required && installation.readOnly && !allowTestMaps(&installation, deployPlan)) {
@@ -26727,7 +27067,8 @@ void ApplicationShell::launchConfiguredGame()
 	QString question = tr("Start the configured game with this command?\n\n%1\n\nWorking directory: %2")
 		.arg(plan.commandLine, nativePath(plan.workingDirectory));
 	if (!copies.isEmpty()) {
-		question = tr("Copy the built map into the game first:\n%1").arg(copies.join('\n')) + QStringLiteral("\n\n") + question;
+		// A map goes to the game folder's maps folder; compiled QuakeC to the game folder itself.
+		question = tr("Copy the build into the game first:\n%1").arg(copies.join('\n')) + QStringLiteral("\n\n") + question;
 	}
 	if (!confirmDestructiveAction(tr("Launch Game"), question, tr("Launch"))) {
 		return;
@@ -26740,7 +27081,7 @@ void ApplicationShell::launchConfiguredGame()
 			recordActivity(tr("Test map copy"), nativePath(bspPath), tr("game"), OperationState::Failed, copyError);
 			return;
 		}
-		recordActivity(tr("Test map copied"), nativePath(deployPlan.targetDirectory), tr("game"), OperationState::Completed,
+		recordActivity(tr("Build copied into the game"), nativePath(deployPlan.targetDirectory), tr("game"), OperationState::Completed,
 			tr("%n file(s) copied into the game.", nullptr, static_cast<int>(written.size())));
 	}
 
@@ -26772,9 +27113,12 @@ BuildPipelineRequest ApplicationShell::currentBuildPipelineRequest(bool dryRun) 
 	GameInstallationProfile installation;
 	if (selectedGameInstallation(&installation)) {
 		request.variables.insert(QStringLiteral("GAME_DIR"), installation.rootPath);
+		// A stage that runs the game itself (idtech4-dmap) runs this one.
+		request.gameInstallation = installation;
 	}
 	if (m_launchGameDirectory && !m_launchGameDirectory->text().trimmed().isEmpty()) {
 		request.variables.insert(QStringLiteral("MOD"), m_launchGameDirectory->text().trimmed());
+		request.gameModDirectory = m_launchGameDirectory->text().trimmed();
 	}
 	if (preparedLevelBuildWorkspaceActive()) { configureLevelBuildPipeline(*m_levelBuildWorkspace, &request); }
 	return request;
@@ -26799,6 +27143,20 @@ bool ApplicationShell::followOpenMapInBuild()
 	if (mapPath.isEmpty() || sameFilePath(m_buildPipelineInput->text().trimmed(), mapPath)) {
 		return false;
 	}
+	// Only a pipeline that compiles maps follows the open one: a QuakeC
+	// pipeline keeps its progs.src whatever opens in Levels.
+	const auto compilesMaps = [](const BuildPipelineDescriptor& pipeline) {
+		return pipeline.inputExtensions.isEmpty() || pipeline.inputExtensions.contains(QStringLiteral("map"), Qt::CaseInsensitive)
+			|| pipeline.inputExtensions.contains(QStringLiteral("wad"), Qt::CaseInsensitive);
+	};
+	const auto takes = [](const BuildPipelineDescriptor& pipeline, const QString& path) {
+		return pipeline.inputExtensions.isEmpty() || pipeline.inputExtensions.contains(QFileInfo(path).suffix(), Qt::CaseInsensitive);
+	};
+	BuildPipelineDescriptor shown;
+	if (m_buildPipelineChoice && buildPipelineForId(m_buildPipelineChoice->currentData().toString(), projectBuildPipelinesForBuild(), &shown)
+		&& !compilesMaps(shown)) {
+		return false;
+	}
 	m_buildPipelineInput->setText(mapPath);
 
 	// Each game has its own compilers. The pipeline changes with the map only
@@ -26812,7 +27170,8 @@ bool ApplicationShell::followOpenMapInBuild()
 		family = QStringLiteral("idTech2");
 		break;
 	case LevelMapFormat::Quake3Map:
-		family = QStringLiteral("idTech3");
+		// An idTech4 map has the Quake III text form and its game's dmap.
+		family = levelMapIsIdTech4(m_levelMapDocument) ? QString::fromLatin1(kLevelMapIdTech4Family) : QStringLiteral("idTech3");
 		break;
 	case LevelMapFormat::Unknown:
 		break;
@@ -26825,7 +27184,8 @@ bool ApplicationShell::followOpenMapInBuild()
 	}
 	for (int index = 0; index < m_buildPipelineChoice->count(); ++index) {
 		BuildPipelineDescriptor candidate;
-		if (buildPipelineForId(m_buildPipelineChoice->itemData(index).toString(), projectPipelines, &candidate) && candidate.engineFamily == family) {
+		if (buildPipelineForId(m_buildPipelineChoice->itemData(index).toString(), projectPipelines, &candidate) && candidate.engineFamily == family
+			&& takes(candidate, mapPath)) {
 			const QSignalBlocker blocker(m_buildPipelineChoice);
 			m_buildPipelineChoice->setCurrentIndex(index);
 			break;
@@ -26894,11 +27254,10 @@ QString ApplicationShell::derivedLaunchMapName(const QString& bspPath) const
 	if (m_levelMapDocument.format == LevelMapFormat::DoomWad && sameFilePath(input, openLevelMapBuildPath())) {
 		return m_levelMapDocument.mapName;
 	}
-	// Quake-family engines load a compiled map by its file name.
-	if (QFileInfo(bspPath).suffix().compare(QStringLiteral("bsp"), Qt::CaseInsensitive) == 0) {
-		return QFileInfo(bspPath).completeBaseName();
-	}
-	return {};
+	// Quake-family engines load a compiled map by its file name, and idTech4's
+	// map command finds maps/<name>.map beside dmap's .proc.
+	GameInstallationProfile installation;
+	return launchMapNameForBuiltMap(bspPath, selectedGameInstallation(&installation) ? installation.engineFamily : GameEngineFamily::Unknown);
 }
 
 namespace {
@@ -26909,9 +27268,23 @@ namespace {
 // still gives the line as printed.
 QString buildProblemText(const CompilerDiagnostic& diagnostic)
 {
-	static const QRegularExpression prefix(QStringLiteral(R"(^\s*(?:fatal error|fatal|error|warning|warn)\s*:\s*(?:\d+\s*:\s*)?)"),
+	static const QRegularExpression prefix(QStringLiteral(R"(^\s*(?:fatal error|fatal|werror|error|warning|warn)\s*:\s*(?:\d+\s*:\s*)?)"),
 		QRegularExpression::CaseInsensitiveOption);
-	const QString text = QString(diagnostic.message).remove(prefix).trimmed();
+	// A code compiler starts with the place as well: FTEQCC's "defs.qc:12: error: ..." and
+	// "w.qc(40) : warning F307: ...", MSVC's "g_main.c(123): error C2065: ...". The place is the
+	// row's location; a warning id is kept after the message, for #pragma warning and searches.
+	static const QRegularExpression located(QStringLiteral(R"re(^\s*(?:"[^"\r\n]+"|[^\s:("]+(?::[\\/][^\s:("]+)?)\s*(?:\(\d+(?:,\d+)?\)|:\d+(?::\d+)?)\s*:\s*(?:fatal error|fatal|werror|error|warning|warn)(?:\s+([A-Z]{1,3}\d{2,5}))?\s*:\s*)re"),
+		QRegularExpression::CaseInsensitiveOption);
+	QString text = diagnostic.message;
+	const QRegularExpressionMatch match = located.match(text);
+	if (match.hasMatch()) {
+		text = text.mid(match.capturedLength()).trimmed();
+		if (!text.isEmpty() && !match.captured(1).isEmpty()) {
+			text = QStringLiteral("%1 (%2)").arg(text, match.captured(1));
+		}
+	} else {
+		text = text.remove(prefix).trimmed();
+	}
 	return text.isEmpty() ? diagnostic.message : text;
 }
 
@@ -26922,15 +27295,18 @@ void ApplicationShell::refreshBuildProblems(bool showRun)
 	if (!m_buildProblems) {
 		return;
 	}
+	// A single Run Profile or Re-run Last Compile is the latest build result
+	// whatever the Build page has chosen (noteCompilerRunAsLastBuild()).
+	const bool showLast = showRun || m_lastBuildIsSingleRun;
 	// Shown again for the same run, the list keeps the problem shown last,
 	// so F4 goes on from there after a visit to the Build page.
 	const int previousRow = m_buildProblems->currentRow();
-	const bool sameRun = showRun && m_buildProblemsShowRun && m_buildProblemsSerial == m_buildRunSerial;
+	const bool sameRun = showLast && m_buildProblemsShowRun && m_buildProblemsSerial == m_buildRunSerial;
 	m_buildProblems->clear();
-	m_buildProblemsShowRun = showRun;
+	m_buildProblemsShowRun = showLast;
 	m_buildProblemsSerial = m_buildRunSerial;
 	int count = 0;
-	if (showRun) {
+	if (showLast) {
 		// A leak ruins visibility and lighting whatever else is fine, so it
 		// leads; activating it frames the trail in Levels.
 		for (const BuildPipelineStageResult& stage : m_lastBuildResult.stages) {
@@ -26956,17 +27332,9 @@ void ApplicationShell::refreshBuildProblems(bool showRun)
 		}
 		for (const BuildPipelineStageResult& stage : m_lastBuildResult.stages) {
 			for (const CompilerDiagnostic& diagnostic : stage.run.diagnostics) {
-				// Tools name files relative to where they ran. A line with no
-				// file is a line of the stage's input when that is a map source.
-				QString filePath = diagnostic.filePath;
-				if (!filePath.isEmpty() && QFileInfo(filePath).isRelative()) {
-					const QString base = stage.plan.workingDirectory.isEmpty() ? QFileInfo(stage.inputPath).absolutePath() : stage.plan.workingDirectory;
-					filePath = QDir::cleanPath(QDir(base).filePath(filePath));
-				}
-				if (filePath.isEmpty() && diagnostic.line > 0
-					&& QFileInfo(stage.inputPath).suffix().compare(QStringLiteral("map"), Qt::CaseInsensitive) == 0) {
-					filePath = stage.inputPath;
-				}
+				// Relative to where the tool ran; a bare line is the input map's
+				// (core/build_pipeline.cpp, which Code's Problems share).
+				const QString filePath = buildStageDiagnosticPath(stage, diagnostic);
 				const bool error = diagnostic.level == QStringLiteral("error");
 				QString location = stage.stage.displayName;
 				if (!filePath.isEmpty()) {
@@ -26984,6 +27352,7 @@ void ApplicationShell::refreshBuildProblems(bool showRun)
 				item->setData(Qt::UserRole + 1, operationStateId(error ? OperationState::Failed : OperationState::Warning));
 				item->setData(Qt::UserRole + 3, diagnostic.line);
 				item->setData(Qt::UserRole + 4, stage.stage.id);
+				item->setData(Qt::UserRole + 7, diagnostic.column);
 				item->setToolTip(diagnostic.rawLine);
 				item->setData(Qt::AccessibleTextRole, tr("%1: %2, %3").arg(error ? tr("Error") : tr("Warning"), message, location));
 				// Copy gives back what the compiler printed, for a bug report or a search.
@@ -27126,6 +27495,7 @@ QString ApplicationShell::activateBuildProblem(QListWidgetItem* item)
 	const QString filePath = item->data(Qt::UserRole).toString();
 	const int line = item->data(Qt::UserRole + 3).toInt();
 	const QString stageId = item->data(Qt::UserRole + 4).toString();
+	const int column = item->data(Qt::UserRole + 7).toInt();
 	const QString suffix = QFileInfo(filePath).suffix().toLower();
 	const bool binary = suffix == QStringLiteral("bsp") || suffix == QStringLiteral("wad") || suffix == QStringLiteral("pak") || suffix == QStringLiteral("pk3");
 	if (filePath.isEmpty() || line <= 0 || binary || !QFileInfo(filePath).isFile()) {
@@ -27150,7 +27520,7 @@ QString ApplicationShell::activateBuildProblem(QListWidgetItem* item)
 			return {};
 		}
 	}
-	openCodeFileAt(filePath, line);
+	openCodeFileAt(filePath, line, column);
 	return {};
 }
 
@@ -27369,13 +27739,16 @@ void ApplicationShell::addBuildOutputToPackage()
 	followOpenMapInBuild();
 	const QString output = planBuildPipeline(currentBuildPipelineRequest(true)).finalOutputPath;
 	if (output.isEmpty() || !QFileInfo::exists(output)) {
-		statusBar()->showMessage(tr("Build the map first; there is no output to add yet."));
+		statusBar()->showMessage(tr("Build first; there is no output to add yet."));
 		return;
 	}
-	// The map and the lighting files the engine loads beside it.
+	// The map and the lighting files the engine loads beside it; compiled
+	// QuakeC (progs.dat, csprogs.dat) sits at the package root, where the
+	// engine loads it from.
 	const QFileInfo map(output);
+	const bool progs = map.suffix().compare(QStringLiteral("dat"), Qt::CaseInsensitive) == 0;
 	QStringList sources {map.absoluteFilePath()};
-	for (const QString& companion : {QStringLiteral("lit"), QStringLiteral("lux")}) {
+	for (const QString& companion : progs ? QStringList() : QStringList {QStringLiteral("lit"), QStringLiteral("lux")}) {
 		const QString path = QDir(map.absolutePath()).filePath(QStringLiteral("%1.%2").arg(map.completeBaseName(), companion));
 		if (QFileInfo(path).isFile()) {
 			sources << path;
@@ -27384,7 +27757,7 @@ void ApplicationShell::addBuildOutputToPackage()
 	QVector<PackageStageFileRequest> requests;
 	for (const QString& source : sources) {
 		// A newer build replaces the one already in the package.
-		requests.append({source, QStringLiteral("maps/") + QFileInfo(source).fileName(), PackageStageConflictResolution::ReplaceExisting});
+		requests.append({source, (progs ? QString() : QStringLiteral("maps/")) + QFileInfo(source).fileName(), PackageStageConflictResolution::ReplaceExisting});
 	}
 	const auto result = stagePackageFilesWithProgress(requests);
 	if (result.cancelled) { return; }

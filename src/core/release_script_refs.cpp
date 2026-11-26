@@ -1,4 +1,5 @@
 #include "core/release_script_refs.h"
+#include "core/script_tokenizer.h"
 
 #include <QCoreApplication>
 #include <QFileInfo>
@@ -187,220 +188,13 @@ QStringList imageCandidates(const QString& path, bool quakeLump)
 
 // --- Tokens ------------------------------------------------------------------
 
-struct Token {
-	enum Kind : quint8 { Word, String, Name, Number, Punct, Include };
-	Kind kind = Word;
-	QString text;
-	int line = 0;
-
-	[[nodiscard]] bool is(char punct) const { return kind == Punct && text.size() == 1 && text.front() == QLatin1Char(punct); }
-	[[nodiscard]] bool word(const char* keyword) const { return kind == Word && text.compare(QLatin1String(keyword), Qt::CaseInsensitive) == 0; }
-	[[nodiscard]] bool literal() const { return kind == String || kind == Name; }
-};
-
-struct CTokenOptions {
-	// Backslash escapes in strings (QuakeC, DECORATE, ZScript). Quake III's
-	// parser takes backslashes literally.
-	bool escapes = true;
-	// QuakeC model-generation lines ($cd, $frame...) are skipped.
-	bool dollarLines = false;
-};
-
-bool isIdentifierStart(QChar ch)
-{
-	return ch.isLetter() || ch == QLatin1Char('_');
-}
-
-bool isIdentifierPart(QChar ch)
-{
-	return ch.isLetterOrNumber() || ch == QLatin1Char('_');
-}
-
-// C-like tokens: words, numbers, "strings", 'names' and single punctuation,
-// without comments. A '#' first on a line is a directive: #include "x"
-// becomes an Include token and the rest are skipped. Strings end at the line.
-QVector<Token> tokenizeC(const QString& text, const CTokenOptions& options)
-{
-	QVector<Token> tokens;
-	const qsizetype n = text.size();
-	qsizetype i = 0;
-	int line = 1;
-	bool lineStart = true;
-	const auto skipToLineEnd = [&]() {
-		while (i < n && text[i] != QLatin1Char('\n')) {
-			++i;
-		}
-	};
-	const auto readQuoted = [&](QChar quote) {
-		QString value;
-		++i;
-		while (i < n && text[i] != quote && text[i] != QLatin1Char('\n')) {
-			if (options.escapes && text[i] == QLatin1Char('\\') && i + 1 < n && text[i + 1] != QLatin1Char('\n')) {
-				const QChar next = text[i + 1];
-				value += next == QLatin1Char('n') ? QLatin1Char('\n') : next == QLatin1Char('t') ? QLatin1Char('\t') : next;
-				i += 2;
-				continue;
-			}
-			value += text[i++];
-		}
-		if (i < n && text[i] == quote) {
-			++i;
-		}
-		return value;
-	};
-	while (i < n) {
-		const QChar ch = text[i];
-		if (ch == QLatin1Char('\n')) {
-			++line;
-			lineStart = true;
-			++i;
-			continue;
-		}
-		if (ch.isSpace()) {
-			++i;
-			continue;
-		}
-		if (ch == QLatin1Char('/') && i + 1 < n && text[i + 1] == QLatin1Char('/')) {
-			skipToLineEnd();
-			continue;
-		}
-		if (ch == QLatin1Char('/') && i + 1 < n && text[i + 1] == QLatin1Char('*')) {
-			i += 2;
-			while (i < n && !(text[i] == QLatin1Char('*') && i + 1 < n && text[i + 1] == QLatin1Char('/'))) {
-				line += text[i] == QLatin1Char('\n') ? 1 : 0;
-				++i;
-			}
-			i = std::min(n, i + 2);
-			continue;
-		}
-		const bool first = lineStart;
-		lineStart = false;
-		if (first && ch == QLatin1Char('#')) {
-			qsizetype j = i + 1;
-			while (j < n && (text[j] == QLatin1Char(' ') || text[j] == QLatin1Char('\t'))) {
-				++j;
-			}
-			qsizetype end = j;
-			while (end < n && isIdentifierPart(text[end])) {
-				++end;
-			}
-			if (text.mid(j, end - j).compare(QLatin1String("include"), Qt::CaseInsensitive) == 0) {
-				i = end;
-				while (i < n && (text[i] == QLatin1Char(' ') || text[i] == QLatin1Char('\t'))) {
-					++i;
-				}
-				if (i < n && (text[i] == QLatin1Char('"') || text[i] == QLatin1Char('<'))) {
-					const QChar close = text[i] == QLatin1Char('<') ? QLatin1Char('>') : QLatin1Char('"');
-					QString value;
-					++i;
-					while (i < n && text[i] != close && text[i] != QLatin1Char('\n')) {
-						value += text[i++];
-					}
-					tokens.push_back({Token::Include, value.trimmed(), line});
-				}
-			}
-			skipToLineEnd();
-			continue;
-		}
-		if (first && ch == QLatin1Char('$') && options.dollarLines) {
-			skipToLineEnd();
-			continue;
-		}
-		if (ch == QLatin1Char('"')) {
-			const int at = line;
-			tokens.push_back({Token::String, readQuoted(ch), at});
-			continue;
-		}
-		if (ch == QLatin1Char('\'')) {
-			const int at = line;
-			tokens.push_back({Token::Name, readQuoted(ch), at});
-			continue;
-		}
-		if (isIdentifierStart(ch)) {
-			const qsizetype start = i;
-			while (i < n && isIdentifierPart(text[i])) {
-				++i;
-			}
-			tokens.push_back({Token::Word, text.mid(start, i - start), line});
-			continue;
-		}
-		if (ch.isDigit() || (ch == QLatin1Char('.') && i + 1 < n && text[i + 1].isDigit())) {
-			const qsizetype start = i;
-			while (i < n && (isIdentifierPart(text[i]) || text[i] == QLatin1Char('.'))) {
-				++i;
-			}
-			tokens.push_back({Token::Number, text.mid(start, i - start), line});
-			continue;
-		}
-		tokens.push_back({Token::Punct, QString(ch), line});
-		++i;
-	}
-	return tokens;
-}
-
-// Whitespace-separated words and "strings", with `separators` as tokens of
-// their own. Comments: // and /* */, and ';' to the line's end when asked
-// (SNDINFO and old MAPINFO).
-QVector<Token> tokenizeLoose(const QString& text, const QString& separators, bool semicolonComments)
-{
-	QVector<Token> tokens;
-	const qsizetype n = text.size();
-	qsizetype i = 0;
-	int line = 1;
-	while (i < n) {
-		const QChar ch = text[i];
-		if (ch == QLatin1Char('\n')) {
-			++line;
-			++i;
-			continue;
-		}
-		if (ch.isSpace()) {
-			++i;
-			continue;
-		}
-		if ((ch == QLatin1Char('/') && i + 1 < n && text[i + 1] == QLatin1Char('/')) || (semicolonComments && ch == QLatin1Char(';'))) {
-			while (i < n && text[i] != QLatin1Char('\n')) {
-				++i;
-			}
-			continue;
-		}
-		if (ch == QLatin1Char('/') && i + 1 < n && text[i + 1] == QLatin1Char('*')) {
-			i += 2;
-			while (i < n && !(text[i] == QLatin1Char('*') && i + 1 < n && text[i + 1] == QLatin1Char('/'))) {
-				line += text[i] == QLatin1Char('\n') ? 1 : 0;
-				++i;
-			}
-			i = std::min(n, i + 2);
-			continue;
-		}
-		if (ch == QLatin1Char('"')) {
-			QString value;
-			const int at = line;
-			++i;
-			while (i < n && text[i] != QLatin1Char('"') && text[i] != QLatin1Char('\n')) {
-				value += text[i++];
-			}
-			if (i < n && text[i] == QLatin1Char('"')) {
-				++i;
-			}
-			tokens.push_back({Token::String, value, at});
-			continue;
-		}
-		if (separators.contains(ch)) {
-			tokens.push_back({Token::Punct, QString(ch), line});
-			++i;
-			continue;
-		}
-		const qsizetype start = i;
-		while (i < n && !text[i].isSpace() && text[i] != QLatin1Char('"') && !separators.contains(text[i])
-			&& !(text[i] == QLatin1Char('/') && i + 1 < n && (text[i + 1] == QLatin1Char('/') || text[i + 1] == QLatin1Char('*')))
-			&& !(semicolonComments && text[i] == QLatin1Char(';'))) {
-			++i;
-		}
-		tokens.push_back({Token::Word, text.mid(start, i - start), line});
-	}
-	return tokens;
-}
+// The shared script tokenizer (core/script_tokenizer.h): C-like tokens for
+// QuakeC, menus, DECORATE and ZScript, loose words for SNDINFO and MAPINFO.
+// The default options read as this scanner always has: comments skipped, a
+// '#' first on a line a directive (#include "x" an Include token, the rest
+// skipped), strings ending at their line.
+using Token = ScriptToken;
+using CTokenOptions = ScriptTokenOptions;
 
 // The index of the token closing the bracket at `open`, or tokens.size().
 qsizetype matchingClose(const QVector<Token>& tokens, qsizetype open, qsizetype end = -1)
@@ -865,87 +659,8 @@ void scanQuakeC(const QVector<Token>& tokens, Collector& collect)
 
 // --- Configs -----------------------------------------------------------------
 
-struct ConfigCommand {
-	QStringList arguments;
-	int line = 0;
-};
-
-// Commands as Quake's command buffer splits them: at ';' and line ends
-// outside quotes, with // and /* */ comments.
-QVector<ConfigCommand> configCommands(const QString& text, int firstLine)
-{
-	QVector<ConfigCommand> commands;
-	ConfigCommand current;
-	current.line = firstLine;
-	QString word;
-	bool haveWord = false;
-	int line = firstLine;
-	const auto endWord = [&]() {
-		if (haveWord) {
-			current.arguments << word;
-			word.clear();
-			haveWord = false;
-		}
-	};
-	const auto endCommand = [&]() {
-		endWord();
-		if (!current.arguments.isEmpty()) {
-			commands << current;
-		}
-		current = {};
-		current.line = line;
-	};
-	const qsizetype n = text.size();
-	for (qsizetype i = 0; i < n; ++i) {
-		const QChar ch = text[i];
-		if (ch == QLatin1Char('"')) {
-			haveWord = true;
-			++i;
-			while (i < n && text[i] != QLatin1Char('"') && text[i] != QLatin1Char('\n')) {
-				word += text[i++];
-			}
-			if (i < n && text[i] == QLatin1Char('\n')) {
-				--i;
-			}
-			continue;
-		}
-		if (ch == QLatin1Char('/') && i + 1 < n && text[i + 1] == QLatin1Char('/')) {
-			while (i + 1 < n && text[i + 1] != QLatin1Char('\n')) {
-				++i;
-			}
-			continue;
-		}
-		if (ch == QLatin1Char('/') && i + 1 < n && text[i + 1] == QLatin1Char('*')) {
-			i += 2;
-			while (i + 1 < n && !(text[i] == QLatin1Char('*') && text[i + 1] == QLatin1Char('/'))) {
-				line += text[i] == QLatin1Char('\n') ? 1 : 0;
-				++i;
-			}
-			++i;
-			continue;
-		}
-		if (ch == QLatin1Char('\n') || ch == QLatin1Char(';')) {
-			endCommand();
-			if (ch == QLatin1Char('\n')) {
-				++line;
-				current.line = line;
-			}
-			continue;
-		}
-		if (ch.isSpace()) {
-			endWord();
-			continue;
-		}
-		if (!haveWord && current.arguments.isEmpty()) {
-			current.line = line;
-		}
-		word += ch;
-		haveWord = true;
-	}
-	endCommand();
-	return commands;
-}
-
+// Commands as Quake's command buffer splits them (splitScriptConfigCommands):
+// at ';' and line ends outside quotes, with // and /* */ comments.
 void scanConfigText(const QString& text, int firstLine, int depth, Collector& collect)
 {
 	if (depth > kMaximumCommandDepth) {
@@ -954,7 +669,7 @@ void scanConfigText(const QString& text, int firstLine, int depth, Collector& co
 	const QString game = collect.options().gameKey;
 	const bool quake3 = game == QStringLiteral("quake3");
 	const bool quakeFamily = game == QStringLiteral("quake") || game == QStringLiteral("quake2") || quake3;
-	for (const ConfigCommand& command : configCommands(text, firstLine)) {
+	for (const ScriptConfigCommand& command : splitScriptConfigCommands(text, firstLine)) {
 		if (collect.full()) {
 			return;
 		}
@@ -1666,21 +1381,21 @@ void scanText(const QString& language, const QString& text, const QString& label
 	if (language == QStringLiteral("quakec")) {
 		CTokenOptions tokenOptions;
 		tokenOptions.dollarLines = true;
-		scanQuakeC(tokenizeC(text, tokenOptions), collect);
+		scanQuakeC(tokenizeScript(text, tokenOptions), collect);
 	} else if (language == QStringLiteral("menu")) {
 		CTokenOptions tokenOptions;
 		tokenOptions.escapes = false;
-		scanMenu(tokenizeC(text, tokenOptions), collect);
+		scanMenu(tokenizeScript(text, tokenOptions), collect);
 	} else if (language == QStringLiteral("config")) {
 		scanConfigText(text, 1, 0, collect);
 	} else if (language == QStringLiteral("decorate")) {
-		scanDecorate(tokenizeC(text, {}), collect);
+		scanDecorate(tokenizeScript(text, {}), collect);
 	} else if (language == QStringLiteral("zscript")) {
-		scanZScript(tokenizeC(text, {}), collect);
+		scanZScript(tokenizeScript(text, {}), collect);
 	} else if (language == QStringLiteral("sndinfo")) {
-		scanSndinfo(tokenizeLoose(text, QStringLiteral("{}"), true), collect);
+		scanSndinfo(tokenizeScriptWords(text, QStringLiteral("{}"), true), collect);
 	} else if (language == QStringLiteral("mapinfo")) {
-		scanMapInfo(tokenizeLoose(text, QStringLiteral("{}=,"), true), collect);
+		scanMapInfo(tokenizeScriptWords(text, QStringLiteral("{}=,"), true), collect);
 	}
 }
 

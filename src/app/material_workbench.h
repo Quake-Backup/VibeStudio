@@ -31,6 +31,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 
 class QComboBox;
 class QLabel;
@@ -105,6 +106,14 @@ public:
 	[[nodiscard]] QString packageRevision() const { return m_revision; }
 	// A .shader or .mtr file, read with the open package's images.
 	bool openScript(const QString& path, QString* error = nullptr);
+	// Another page (Code) wrote `path`: when it is the loose script, a text
+	// open here or a file of the open folder package, the library is read
+	// again. Untouched text then shows the new file; edited text is kept, and
+	// Save asks before replacing the newer file.
+	void noteFileChanged(const QString& path);
+	// Opens the open text's file in Code, first asking to save or discard edits
+	// made here, so Code never shows a file older than what is on screen.
+	void openScriptInCode();
 	void setReducedMotion(bool reduced);
 	// Packages the game mounts beneath the open one, by file path, lowest
 	// first. Read with the package; an unreadable one is reported and skipped.
@@ -357,6 +366,11 @@ private:
 	bool writeDocument(Document* document, const QString& text, QString* problem);
 	void chooseSaveAs();
 	bool writeLooseFile(const QString& path, const QByteArray& bytes, QString* error);
+	// The text on disk at `document`'s file when it is no longer the text the
+	// document was read or saved with; nullopt when it is unchanged or gone.
+	[[nodiscard]] std::optional<QString> looseFileChangedOnDisk(const Document& document) const;
+	// A loose script's text as the library reads it; nullopt when unreadable.
+	[[nodiscard]] static std::optional<QString> looseFileText(const QString& path);
 	[[nodiscard]] std::shared_ptr<const MaterialTableSet> tablesFor(const MaterialScript& script) const;
 	[[nodiscard]] double cycleSeconds() const;
 	// Reads a package file by path, ignoring case.

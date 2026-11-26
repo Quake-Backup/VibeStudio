@@ -42,8 +42,17 @@ struct CodeFilesResult {
 };
 
 // Filename classification only. Opening a file still validates its encoding,
-// size and editability through the text-document service.
+// size and editability through the text-document service. This is the one
+// table of languages: the editor's highlighter (app/syntax_highlight) maps the
+// same ids to its descriptors. A suffix decides first; an extensionless file,
+// or one whose suffix says nothing (".txt", ".lmp"), is matched by its Doom
+// lump name ("DECORATE", "zmapinfo.txt", "SNDINFO.lmp").
 QString codeFileLanguageId(const QString& path);
+// Every id codeFileLanguageId() can return, "plain-text" last.
+QStringList codeFileLanguageIds();
+// What selects a language, for display: ".qc" suffixes, "progs.src" file
+// names and "DECORATE" lump names. Empty for an unknown id.
+QStringList codeFileLanguagePatterns(const QString& languageId);
 bool isCodeFileCandidate(const QString& path);
 QString projectFileKindId(const QString& path);
 bool isExcludedCodeDirectory(const QString& path);

@@ -10,6 +10,9 @@ namespace slopstudio {
 class PackageArchiveReader;
 // Raw texture names, including WAD textures and image entries below textures/.
 QStringList levelSmartTagPackageMaterials(const PackageArchiveReader& reader);
+// The same for a map: on an idTech4 map the Doom 3 material names maps write
+// (core/idtech4_decls.h idTech4PackageMaterials), otherwise the above.
+QStringList levelSmartTagPackageMaterials(const PackageArchiveReader& reader, const LevelMapDocument& document);
 
 bool levelSmartTagCanDisable(const LevelFilterTag& tag);
 QString levelSmartTagCommandId(const QString& tagId, bool enabled);

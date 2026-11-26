@@ -3,6 +3,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QTemporaryDir>
 
 #include <cstdlib>
@@ -68,6 +69,16 @@ int main(int argc, char** argv)
 		return EXIT_SUCCESS;
 	}
 	if (appArgs.contains(QStringLiteral("-help")) || appArgs.contains(QStringLiteral("--version"))) {
+		// A QuakeC compiler that took the probe for a compile would build the progs.src in its
+		// working folder; this stand-in does, so a probe run in the caller's folder shows.
+		if (QFileInfo::exists(QStringLiteral("progs.src"))) {
+			touchFile(QStringLiteral("progs.dat"));
+		}
+		if (qEnvironmentVariableIsSet("SLOPSTUDIO_FAKE_QCC_BANNER")) {
+			// FTEQCC's --version (engine/qclib/qccmain.c, QCC_VersionString): no dotted number.
+			std::cout << "FTEQCC: 6363 (Jul 20 2024)\n";
+			return EXIT_SUCCESS;
+		}
 		std::cout << "this fake tool prints no version information\n";
 		return EXIT_SUCCESS;
 	}
@@ -257,6 +268,51 @@ int main(int argc, char** argv)
 	}
 	if (!slopstudio::compilerRegistrySummaryText(probeSummary).contains(slopstudio::compilerVersionProbeOutcomeText(slopstudio::CompilerVersionProbeOutcome::Probed))) {
 		return fail("Expected the registry report to state the version probe outcome.");
+	}
+
+	// QuakeC compilers are the user's own: nothing bundled, so no source folder and no warning
+	// about a missing one; FrikQCC, whose switches are unconfirmed, is never launched by a probe.
+	const slopstudio::CompilerToolDescriptor* fteqcc = descriptorById(descriptors, QStringLiteral("fteqcc"));
+	const slopstudio::CompilerToolDescriptor* gmqcc = descriptorById(descriptors, QStringLiteral("gmqcc"));
+	const slopstudio::CompilerToolDescriptor* frikqcc = descriptorById(descriptors, QStringLiteral("frikqcc"));
+	if (!fteqcc || !gmqcc || !frikqcc || !fteqcc->sourcePath.isEmpty() || !fteqcc->candidateRelativePaths.isEmpty()
+		|| fteqcc->integrationId != QStringLiteral("quakec") || !fteqcc->executableNames.join(QLatin1Char(' ')).contains(QStringLiteral("fteqcc64"))
+		|| fteqcc->versionProbeArguments != QStringList {QStringLiteral("--version")} || frikqcc->versionProbeSupported) {
+		return fail("Expected user-installed FTEQCC, GMQCC and FrikQCC descriptors with no bundled source.");
+	}
+	const slopstudio::CompilerToolDiscovery* fteqccDiscovery = discoveryById(summary.tools, QStringLiteral("fteqcc"));
+	if (!fteqccDiscovery || fteqccDiscovery->sourceAvailable || !fteqccDiscovery->sourcePath.isEmpty()
+		|| fteqccDiscovery->warnings.join('\n').contains(QStringLiteral("source directory is missing"))
+		|| (!fteqccDiscovery->executableAvailable && !fteqccDiscovery->warnings.join('\n').contains(QStringLiteral("does not bundle")))) {
+		return fail("Expected a user-installed compiler to report no source folder and to say it is not bundled.");
+	}
+
+	// `compiler list` probes from wherever it is run. A QuakeC compiler given no source compiles
+	// the progs.src in its working folder, so the probe must run somewhere else.
+	QTemporaryDir callerFolder;
+	if (!callerFolder.isValid() || !touchFile(QDir(callerFolder.path()).filePath(QStringLiteral("progs.src")))) {
+		return fail("Expected a caller folder with a progs.src.");
+	}
+	const QString previousFolder = QDir::currentPath();
+	QDir::setCurrent(callerFolder.path());
+	qputenv("SLOPSTUDIO_FAKE_QCC_BANNER", "1");
+	slopstudio::CompilerRegistryOptions qccProbeOptions;
+	qccProbeOptions.workspaceRootPath = tempDir.path();
+	qccProbeOptions.probeVersions = true;
+	qccProbeOptions.versionProbeTimeoutMs = 4000;
+	qccProbeOptions.executableOverrides.push_back({QStringLiteral("fteqcc"), QCoreApplication::applicationFilePath()});
+	const slopstudio::CompilerRegistrySummary qccProbe = slopstudio::discoverCompilerTools(qccProbeOptions);
+	qunsetenv("SLOPSTUDIO_FAKE_QCC_BANNER");
+	QDir::setCurrent(previousFolder);
+	const slopstudio::CompilerToolDiscovery* fteqccProbe = discoveryById(qccProbe.tools, QStringLiteral("fteqcc"));
+	if (!fteqccProbe || !fteqccProbe->versionProbeAttempted) {
+		return fail("Expected the configured FTEQCC to be probed.");
+	}
+	if (QFileInfo::exists(QDir(callerFolder.path()).filePath(QStringLiteral("progs.dat")))) {
+		return fail("Expected the version probe never to run in the caller's folder, where a QuakeC compiler would build its progs.");
+	}
+	if (fteqccProbe->versionProbeOutcome != slopstudio::CompilerVersionProbeOutcome::Probed || !fteqccProbe->versionText.startsWith(QStringLiteral("FTEQCC: 6363"))) {
+		return fail("Expected FTEQCC's version line, which has no dotted number, to be read as its banner.");
 	}
 
 	return EXIT_SUCCESS;

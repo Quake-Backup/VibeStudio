@@ -41,12 +41,17 @@ constexpr auto kCrashReportsKey = "diagnostics/crashReports";
 constexpr auto kRenderBackendKey = "rendering/backend";
 constexpr auto kCodeZoomPercentKey = "code/zoomPercent";
 constexpr auto kCodeStickyHeadersKey = "code/stickyHeaders";
+constexpr auto kCodeAutoClosePairsKey = "code/autoClosePairs";
+constexpr auto kCodeWordWrapKey = "code/wordWrap";
+constexpr auto kCodeShowWhitespaceKey = "code/showWhitespace";
+constexpr auto kCodeFindOptionsKey = "code/findOptions";
 constexpr auto kUserShortcutsGroup = "shortcuts";
 constexpr auto kSessionPackageKey = "session/package";
 constexpr auto kSessionMapKey = "session/map";
 constexpr auto kSessionMapNameKey = "session/mapName";
 constexpr auto kSessionCodeFilesKey = "session/codeFiles";
 constexpr auto kSessionCurrentCodeFileKey = "session/currentCodeFile";
+constexpr auto kSessionCodeViewsKey = "session/codeViews";
 constexpr auto kSessionOwnerKey = "session/owner";
 constexpr auto kRecentFilesPrefix = "recentFiles/";
 constexpr auto kLaunchGameDirectoryPrefix = "launchGameDirectory/";
@@ -1906,6 +1911,47 @@ void StudioSettings::setCodeStickyHeaders(bool enabled)
 	writeValue(kCodeStickyHeadersKey, enabled);
 }
 
+bool StudioSettings::codeAutoClosePairs() const
+{
+	return m_settings->value(kCodeAutoClosePairsKey, true).toBool();
+}
+
+void StudioSettings::setCodeAutoClosePairs(bool enabled)
+{
+	writeValue(kCodeAutoClosePairsKey, enabled);
+}
+
+bool StudioSettings::codeWordWrap() const
+{
+	return m_settings->value(kCodeWordWrapKey, false).toBool();
+}
+
+void StudioSettings::setCodeWordWrap(bool enabled)
+{
+	writeValue(kCodeWordWrapKey, enabled);
+}
+
+bool StudioSettings::codeShowWhitespace() const
+{
+	return m_settings->value(kCodeShowWhitespaceKey, false).toBool();
+}
+
+void StudioSettings::setCodeShowWhitespace(bool enabled)
+{
+	writeValue(kCodeShowWhitespaceKey, enabled);
+}
+
+int StudioSettings::codeFindOptions() const
+{
+	// Only the three documented flags survive a hand-edited value.
+	return m_settings->value(kCodeFindOptionsKey, 0).toInt() & 0x7;
+}
+
+void StudioSettings::setCodeFindOptions(int options)
+{
+	writeValue(kCodeFindOptionsKey, options & 0x7);
+}
+
 QHash<QString, QStringList> StudioSettings::userShortcuts() const
 {
 	QHash<QString, QStringList> shortcuts;
@@ -1938,6 +1984,23 @@ StudioSession StudioSettings::lastSession() const
 	session.mapName = m_settings->value(kSessionMapNameKey).toString();
 	session.codeFiles = m_settings->value(kSessionCodeFilesKey).toStringList();
 	session.currentCodeFile = m_settings->value(kSessionCurrentCodeFileKey).toString();
+	// The views are kept as JSON: a list of objects reads back the same from
+	// the registry and from an INI file.
+	const QJsonArray views = QJsonDocument::fromJson(m_settings->value(kSessionCodeViewsKey).toByteArray()).array();
+	for (const QJsonValue& value : views) {
+		const QJsonObject object = value.toObject();
+		StudioSession::CodeView view;
+		view.path = object.value(QStringLiteral("path")).toString();
+		if (view.path.isEmpty()) {
+			continue;
+		}
+		view.anchor = std::max(0, object.value(QStringLiteral("anchor")).toInt());
+		view.position = std::max(0, object.value(QStringLiteral("position")).toInt());
+		view.scroll = std::max(0, object.value(QStringLiteral("scroll")).toInt());
+		view.horizontalScroll = std::max(0, object.value(QStringLiteral("horizontalScroll")).toInt());
+		view.language = object.value(QStringLiteral("language")).toString();
+		session.codeViews.push_back(view);
+	}
 	session.ownerProcessId = m_settings->value(kSessionOwnerKey, 0).toLongLong();
 	return session;
 }
@@ -1949,6 +2012,17 @@ void StudioSettings::setLastSession(const StudioSession& session)
 	writeValue(kSessionMapNameKey, session.mapName);
 	writeValue(kSessionCodeFilesKey, session.codeFiles);
 	writeValue(kSessionCurrentCodeFileKey, session.currentCodeFile);
+	QJsonArray views;
+	for (const StudioSession::CodeView& view : session.codeViews) {
+		QJsonObject object {{QStringLiteral("path"), view.path}, {QStringLiteral("anchor"), view.anchor},
+			{QStringLiteral("position"), view.position}, {QStringLiteral("scroll"), view.scroll},
+			{QStringLiteral("horizontalScroll"), view.horizontalScroll}};
+		if (!view.language.isEmpty()) {
+			object.insert(QStringLiteral("language"), view.language);
+		}
+		views.push_back(object);
+	}
+	writeValue(kSessionCodeViewsKey, QString::fromUtf8(QJsonDocument(views).toJson(QJsonDocument::Compact)));
 	writeValue(kSessionOwnerKey, session.ownerProcessId);
 }
 

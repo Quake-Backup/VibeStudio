@@ -15,9 +15,15 @@ available without a server or AI connector.
    `cpp` and `c;cc;cpp;cxx;h;hh;hpp;hxx`; `.c` uses the `c` identifier.
 5. If needed, expand **Arguments and log** and enter one literal argument per
    line. Spaces stay within an argument. Do not add shell quotes.
-6. Choose **Connect**. The panel shows startup, connection, shared document count,
-   requests, errors and the bounded server log. **Disconnect** cancels requests
-   and stops the process.
+6. Optionally enter **Initialization options** (sent as `initializationOptions`)
+   and **Settings** (served to `workspace/configuration`, a dotted section such as
+   `clangd.fallbackFlags` walking the object, and pushed once with
+   `workspace/didChangeConfiguration`) as JSON objects. Both are saved with the
+   profile; anything that is not a JSON object is refused before the start.
+7. Choose **Connect**. The panel shows startup, connection, shared document count,
+   server progress, requests, errors and the server log. **Disconnect** cancels
+   requests and stops the process. The command palette offers **Connect Language
+   Server**, **Disconnect Language Server** and **Restart Language Server**.
 
 Connect starts the selected executable with your account's permissions, using
 the project directory as its working directory. Only choose a tool you trust.
@@ -31,6 +37,29 @@ The executable and arguments are remembered as inert preferences. Opening a
 project, restoring a session or starting SlopStudio never starts a server.
 Changing projects stops the connection; choose Connect again for the new root.
 There is one connection with one language/extension configuration at a time.
+
+A server that exits on its own after it was ready (a crash, not a refused start
+or a protocol error) is restarted with the same settings after 0.5, 1 and 2
+seconds, at most three times in three minutes. Each restart is an Activity task
+with a note; after the third the panel says so and waits for **Connect** or
+**Restart Language Server**. The server and every process it starts (a `.cmd`,
+node or shell launcher) form one tree (`core/process_tree.h`), which is ended
+together after a failure or a stop that times out. Closing the studio sends
+`shutdown` and `exit` and waits half a second before ending the tree.
+
+Work the server reports through `window/workDoneProgress` (`$/progress` begin,
+report and end) shows in the panel with its title, message and percentage, and
+is registered with the studio's work tracker, so the status bar's activity ring
+turns while, for example, clangd indexes a tree. `client/registerCapability` and
+`client/unregisterCapability` are acknowledged and ignored: capabilities are
+registered statically.
+
+A matching open document that cannot be shared (a read-only preview, an
+incomplete file, one past the 4 MiB or 64 MiB total limits, the 129th document,
+or a linked or outside path) is left out instead of ending the connection; the
+panel names it, and requests on it use the built-in index. Bursts of server
+messages are read 256 at a time. The log view only appends new lines and keeps
+its scroll position and selection unless it was already at the end.
 
 For C/C++, clangd needs the project's compiler flags and include paths for useful
 analysis. Supply the appropriate `compile_commands.json`, or a literal argument
@@ -49,7 +78,11 @@ Save before compiling or staging the source into a package.
 Problems merges server diagnostics with existing local checks. Versioned reports
 can mark source ranges and support problem navigation while the tab identity,
 revision and synchronized version still match. Editing immediately retires the
-previous locations. Older versioned reports are discarded. Unversioned reports
+previous locations. A position past its line's end means the line's end, and a
+line past the last means the text's end (LSP 3.17 Position), so such reports are
+clamped rather than dropped; references are clamped the same way. Problems is
+rebuilt only for reports on the open file, once per event-loop pass however many
+documents a sync reports on. Older versioned reports are discarded. Unversioned reports
 are labeled and shown as informational rows without source jumps or markers,
 because their text version cannot be proven. An empty fresh report clears the
 server's previous diagnostics.
@@ -68,8 +101,9 @@ documents after edits or closes. Server refresh requests use the same queue.
 Server cancellation can retry twice with a short backoff, unless the provider
 disables retriggering. Other errors and timeouts require another edit or refresh.
 Pull results take precedence when a provider also sends push notifications.
-Workspace-wide pulls, related-document reports and dynamic registration remain
-future work; the client does not advertise related-document support.
+Workspace-wide pulls, related-document reports and acting on dynamic
+registrations remain future work (registrations are acknowledged, not used); the
+client does not advertise related-document support.
 
 Successful **Save** and **Save As** synchronize the current text before sending
 an advertised `didSave` notification, including text only when requested. Save As
@@ -82,9 +116,16 @@ after their short-lived server connection closes; they do not send save events.
 connected server for matching documents when the server supports it. It first
 synchronizes current buffers. A reply opens only while the source document,
 revision, caret and project context remain current. Multiple targets use the
-normal picker and navigation history. Disconnected or unsupported documents use
-the built-in project definition index. Server failures and empty results appear
-in the status bar.
+normal picker and navigation history. Disconnected, unshared or unsupported
+documents use the built-in project definition index, and so does a current reply
+that is empty or an error (common for Quake II and III game code without a
+compile database), with a status note. Find All References likewise runs the
+built-in whole-word search when the server returns no references. Only real text
+changes retire pending requests: an index scan never does.
+
+**Go to Project Symbol** (**Ctrl+Alt+T**) merges `workspace/symbol` answers from a
+server that offers them into the index's list, asking again as the filter
+changes; out-of-project locations are dropped.
 
 ## Quick Info
 
@@ -101,8 +142,11 @@ moving away, typing, scrolling or dismissing the editor cancels pointer hints.
 Edits, document/project changes and disconnect clear outdated documentation.
 Completed pane content stays available while moving the caret in unchanged text.
 None of these operations edits or saves source, changes undo, or affects compiler
-and package inputs. Disconnected or unsupported documents show an explanation
-when Quick Info is requested; the other local editor services remain available.
+and package inputs. Disconnected, unshared or unsupported documents get Quick
+Info from the project index instead (provider "Project index"): the best-ranked
+declaration as written, its kind and place, a QuakeC builtin's number and the
+comment above it, plus how many other declarations Show All Definitions lists.
+Pointer hints use the same answer; a name the index does not know shows nothing.
 
 The shared parser accepts Markdown, plain text and legacy code/Markdown parts.
 The GUI renders Markdown with raw HTML disabled, displays plain text literally,
@@ -134,7 +178,12 @@ remaining parameter indices cannot silently shift.
 
 Hints share the current named Code buffer, language connection, source version,
 caret and snapshot guards. They never modify text, Undo, recovery, build inputs
-or package staging. Core editing remains available without a connected provider.
+or package staging. Without a provider for the file, hints come from the project
+index (provider "Project index"): the innermost unclosed call within 32 lines
+before the caret (strings and comments skipped, a statement end breaking it),
+its callee's declarations with a parameter list (up to eight), and the argument
+counted by top-level commas. Typing `(` opens them, `,` and `)` update them, and
+leaving the call closes them.
 
 ## Formatting
 
@@ -169,8 +218,12 @@ in the accessible native dialog and choose **Preview Rename**. Search Results
 shows the provider, old/new name, affected files and exact before/after spans.
 Select a row to inspect its edit, then choose **Apply Preview** to confirm the
 reviewed batch. Search fields and filters belong to the separate **Search Text**
-action; they do not constrain the provider's rename. There is no textual rename
-fallback: language configuration and the provider determine semantic coverage.
+action; they do not constrain the provider's rename. When no server shares the
+file, F2 asks for the new name (letters, digits and underscores) and prepares a
+textual replace preview instead: whole words, matching case, in the open file's
+language family (`.qc` and `.qh` for QuakeC, the C and header suffixes for C),
+including open tabs' unsaved text. It is labelled as textual, and comments and
+strings are not yet told apart, so review the rows before **Apply**.
 
 Matching open documents synchronize first, including inactive unsaved tabs.
 Every open target must have a captured synchronized snapshot; versioned edits
@@ -498,8 +551,9 @@ Failed replies never expose a partially applicable edit set.
 
 Each connection accepts up to 128 documents, 4 MiB of UTF-8 text per document
 and 64 MiB of text in total. The GUI also bounds snapshot UTF-16 memory to
-64 MiB. Synchronization validation is all-or-nothing; a failed GUI snapshot
-stops the connection with an explanation. Individual protocol bodies are
+64 MiB. The GUI leaves out and names documents past these limits rather than
+stopping the connection; the CLI's one-document synchronization stays
+all-or-nothing. Individual protocol bodies are
 bounded to 16 MiB, queued writes to 64 MiB, outstanding requests to 32,
 definitions to 128 targets and diagnostics to 2,000 entries per document.
 Completion parses at most 500 items and 2 Mi UTF-16 code units of returned text;
@@ -526,8 +580,11 @@ context; request context is bounded to 512 KiB.
 Formatting accepts at most 10,000 edits and 4 Mi UTF-16 units of inserted text.
 The result must fit the 4 MiB UTF-8 document limit. Any invalid range, annotation,
 Unicode split, overlap or exceeded limit rejects all edits.
-Logs retain 128 bounded lines. Startup and requests default to a 15-second
-timeout; disconnect allows 1.5 seconds for graceful shutdown before termination.
+The client keeps the latest 128 bounded log lines and counts every line, so the
+panel's view (up to 512 lines) appends only new ones. Startup and requests
+default to a 15-second timeout; disconnect allows 1.5 seconds for graceful
+shutdown before the server's process tree is ended. At most 32 progress tokens
+and 1,000 workspace symbols are kept.
 
 Workspace-wide diagnostic pulls, related-document reports, will-save hooks and
 server-initiated edits are not implemented. Snippet regex transforms, stacked snippet sessions, adjusted

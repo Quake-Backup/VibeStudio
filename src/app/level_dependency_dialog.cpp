@@ -67,6 +67,18 @@ QString kindName(const QString& kind)
 	if (kind == QStringLiteral("doom-wall")) { return QCoreApplication::translate("SlopStudioLevelDependencyDialog", "Doom wall"); }
 	if (kind == QStringLiteral("doom-flat")) { return QCoreApplication::translate("SlopStudioLevelDependencyDialog", "Doom flat"); }
 	if (kind == QStringLiteral("doom-input")) { return QCoreApplication::translate("SlopStudioLevelDependencyDialog", "Doom material input"); }
+	// idTech4 declarations and files (core/level_dependencies.cpp).
+	if (kind == QStringLiteral("model-anim")) { return QCoreApplication::translate("SlopStudioLevelDependencyDialog", "Model animation"); }
+	if (kind == QStringLiteral("model-def")) { return QCoreApplication::translate("SlopStudioLevelDependencyDialog", "Model declaration"); }
+	if (kind == QStringLiteral("model-skin")) { return QCoreApplication::translate("SlopStudioLevelDependencyDialog", "Model skin"); }
+	if (kind == QStringLiteral("skin")) { return QCoreApplication::translate("SlopStudioLevelDependencyDialog", "Skin"); }
+	if (kind == QStringLiteral("sound-shader")) { return QCoreApplication::translate("SlopStudioLevelDependencyDialog", "Sound shader"); }
+	if (kind == QStringLiteral("gui")) { return QCoreApplication::translate("SlopStudioLevelDependencyDialog", "GUI"); }
+	if (kind == QStringLiteral("light-material")) { return QCoreApplication::translate("SlopStudioLevelDependencyDialog", "Light material"); }
+	if (kind == QStringLiteral("entity-def")) { return QCoreApplication::translate("SlopStudioLevelDependencyDialog", "Entity definition"); }
+	if (kind == QStringLiteral("fx")) { return QCoreApplication::translate("SlopStudioLevelDependencyDialog", "Effect"); }
+	if (kind == QStringLiteral("particle")) { return QCoreApplication::translate("SlopStudioLevelDependencyDialog", "Particle system"); }
+	if (kind == QStringLiteral("map-script")) { return QCoreApplication::translate("SlopStudioLevelDependencyDialog", "Map script"); }
 	return kind;
 }
 

@@ -1919,6 +1919,110 @@ the next save. Characters beyond 8 bits added later make the save UTF-8, with
 a warning in the save report. A file that opens with a UTF-8 mark keeps the
 UTF-8 reading.
 
+## idTech4 maps
+
+Status: Partial. Doom 3, Quake 4, Prey and The Dark Mod `.map` files open, edit
+and save on the Levels page and through the CLI. The tests write their own
+small maps; no map from the games has been tried.
+
+### Recognition
+
+An idTech4 map is the Radiant text-map form idTech3 uses (brushDef3,
+patchDef2/patchDef3, full material paths), so it loads as
+`LevelMapFormat::Quake3Map` and keeps that format's tools.
+`LevelMapDocument::engineFamily` is `idTech4`; code that differs asks
+`levelMapIsIdTech4()` (`src/core/level_idtech4.h`). The parser reads the
+`Version <n>` header ahead of the first entity, as id's `idMapFile::Parse`
+does (Doom 3, Prey and The Dark Mod write 2, Quake 4 writes 3), and an engine
+hint of idtech4, doom3, quake4, prey or darkmod selects the family. A
+brushDef3 map without the header stays GtkRadiant's idTech3 form, as before.
+The header line stays in the source text, so an unedited map saves byte for
+byte. The ericw-tools qbsp and light advisories of the Quake preflight are
+skipped; only the checks on the text itself remain.
+
+### Entity frames
+
+idTech4 keeps the brushes and patches of an entity other than worldspawn in
+that entity's frame: `idMapEntity::Parse` passes the entity's origin to each
+primitive, brushDef3 planes are read as written, and the game draws the brush
+model at `origin + axis * p`, with the axis from `rotation` or `angle`
+(`idGameEdit::ParseSpawnArgsToRenderEntity`). Texture matrices stay anchored
+to the world under a move, because `idMapBrushSide::GetTextureVectors` adds
+the origin to each texture offset; only a turn changes them. Three-point faces
+are read in world coordinates (`idMapBrush::ParseQ3` subtracts the origin as
+it reads them) and are left as they are.
+
+The document holds world coordinates throughout:
+
+- A file load (`loadLevelMapBytes`, and so recovery and Import Map) moves each
+  framed entity's brushDef3 faces and patch control points into the world;
+  a turned frame carries its texture matrices with `lockTransformedLevelTexture`
+  after folding idTech4's origin term into the offsets.
+- Saving copies the document and moves back into the entity's current frame
+  every primitive that is new, edited, or owned by an entity whose frame
+  changed since it was read; the others keep their source text. The frame an
+  entity was read with comes from its source lines, so typing a new origin
+  keeps the brushes where they stand in the world and rewrites them around the
+  new origin.
+- Text the studio makes for itself (the clipboard, a new brush's reparse,
+  `brushTextNow`) is in world coordinates; a framed primitive's source lines are
+  regenerated for it. **Export Selection as Map** writes the file form with a
+  `Version` header.
+
+TrenchBroom scene storage is not offered for idTech4 maps (its writer works on
+world coordinates and TrenchBroom has no idTech4 form), and prefabs refuse
+them, as before.
+
+### Authoring
+
+- `createLevelMap` takes doom3, quake4, prey and darkmod: a `Version` header,
+  brushDef3 starter brushes in `textures/common/caulk`, an `info_player_start`
+  and a `light` with `light_radius`.
+- New brushes in an idTech4 map are brushDef3. The studio's Quake III editor
+  defaults (`common/caulk` and other `common/` and `editor/` names) take the
+  `textures/` prefix (`levelMapAuthoredMaterialName`); other names are kept.
+- Names: every new entity gets a unique `name` after its class (`light_1`);
+  pasted, duplicated and copied entities are renamed when their name is taken,
+  a `model` key equal to the old name follows (a brush entity's model is its
+  own name), and `target`/`bind` keys among the copies follow renamed copies
+  (`detail::makeLevelMapIdTech4NamesUnique`). **Make Brush Entity** adds
+  `name`, `model` and an `origin` at the middle of the brushes, as DoomEdit
+  does. Names compare without case.
+- Links: `name` is the destination; `target`, `target<N>` and `bind` are
+  sources (`levelMapIdTech4LinkKind`). Target arrows, **Select Connected
+  Entities** and **Connect Entities** use them; Connect adds the next free
+  target key and keeps the old ones. Bind arrows are dotted.
+- Turning a point entity writes `rotation` (the rows turned by the transform);
+  a turn about +Z of an entity with `angle` and no `rotation` updates `angle`.
+  Brush entities turn their brushes, which the file then stores in the frame.
+
+### Lights, curves and the inspector
+
+Selected lights show what they light in the 2D views, read as
+`ParseSpawnArgsToRenderLight` reads them (`levelMapIdTech4LightVolume`):
+point lights as the `light_radius` box with a cross at `light_center`,
+projected lights as the pyramid of `light_target`, `light_right` and `light_up`
+clipped by `light_start` and `light_end`. A light with only some of the
+projection keys is the game's "bad target info" and draws nothing. Selected
+entities with a `curve_` key show their spline (`levelMapIdTech4EntityCurve`,
+`idEntity::GetSpline`'s layout): Catmull-Rom curves through their points, other
+kinds along their control polygon. The inspector suggests entity names for
+link keys and offers **Find Entity Named** and, for `gui` keys, **Open GUI in
+Code** when the file is under the map's game folder or the project.
+
+### Tests
+
+`level-idtech4-smoke` covers recognition, hints, byte-exact save-back, frames
+(move, origin edits, turns and their texture matrices, copy, export, paste),
+new maps for Doom 3 and Quake 4, names on add and duplicate, links and
+Connect, rotation keys, light volumes, curves and the material-name rule.
+
+### Still open
+
+The camera draws no light volumes and has no Doom 3 lighting mode; curves are
+shown, not edited; light radii and projections are edited as keys, without
+handles; visportal and area checks are not made.
+
 ## Doom Camera Editing
 
 Binary Doom and Hexen maps now render floors, ceilings, solid wall parts and

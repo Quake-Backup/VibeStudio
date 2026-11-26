@@ -28,6 +28,11 @@ struct LevelModelAppearanceResult {
 	[[nodiscard]] bool succeeded() const { return error.isEmpty() && !cancelled; }
 };
 
+// On an idTech4 map the appearance is the model key alone (a model decl or a
+// file; no compiler remaps). A key that names the entity itself is its brush
+// model and gives no appearance; an entity without a model key gets the cache
+// key "idtech4-class:<class>", which the preview fills when the class's
+// entityDef names a model.
 LevelModelAppearance levelModelAppearance(const LevelMapDocument& document, const LevelMapEntity& entity);
 // Original source geometry is never changed. Skin reads are exact, unambiguous,
 // bounded to 256 KiB, cancellable before/after IO, and recorded with SHA-256.

@@ -106,6 +106,10 @@ ProjectSearchPanel::ProjectSearchPanel(QWidget* parent) : QWidget(parent)
 	m_wholeWords = new QCheckBox(tr("Whole &words"));
 	m_wholeWords->setObjectName(QStringLiteral("projectSearchWords"));
 	m_wholeWords->setAccessibleName(tr("Match whole identifiers"));
+	m_regularExpression = new QCheckBox(tr("Regular e&xpression"));
+	m_regularExpression->setObjectName(QStringLiteral("projectSearchRegex"));
+	m_regularExpression->setAccessibleName(tr("Search with a regular expression"));
+	m_regularExpression->setToolTip(tr("Match the find text as a regular expression within each line. A replacement can use $1 or \\1 for a captured group."));
 	auto* filterToggle = new QToolButton;
 	filterToggle->setText(tr("File filters"));
 	filterToggle->setAccessibleName(tr("Show file include and exclude filters"));
@@ -113,6 +117,7 @@ ProjectSearchPanel::ProjectSearchPanel(QWidget* parent) : QWidget(parent)
 	filterToggle->setObjectName(QStringLiteral("projectSearchFilters"));
 	options->addWidget(m_caseSensitive);
 	options->addWidget(m_wholeWords);
+	options->addWidget(m_regularExpression);
 	options->addWidget(filterToggle);
 	options->addStretch();
 	m_cancel = new QPushButton(tr("Cancel"));
@@ -193,7 +198,7 @@ ProjectSearchPanel::ProjectSearchPanel(QWidget* parent) : QWidget(parent)
 	for (auto* field : {m_find, m_replace, m_include, m_exclude}) {
 		connect(field, &QLineEdit::textChanged, this, [this]() { invalidatePreview(); });
 	}
-	for (auto* option : {m_replaceEnabled, m_caseSensitive, m_wholeWords}) {
+	for (auto* option : {m_replaceEnabled, m_caseSensitive, m_wholeWords, m_regularExpression}) {
 		connect(option, &QCheckBox::toggled, this, [this]() { invalidatePreview(); });
 	}
 	connect(m_replaceEnabled, &QCheckBox::toggled, m_replace, &QWidget::setEnabled);
@@ -239,13 +244,23 @@ void ProjectSearchPanel::setRootPath(const QString& path)
 void ProjectSearchPanel::invalidatePreview()
 {
 	m_previewCurrent = false;
-	if (!busy() && !m_report.rootPath.isEmpty()) { m_status->setText(tr("Search options changed. Search again to refresh the preview.")); }
+	const QString error = busy() ? QString() : patternError();
+	if (!error.isEmpty()) { m_status->setText(error); }
+	else if (!busy() && !m_report.rootPath.isEmpty()) { m_status->setText(tr("Search options changed. Search again to refresh the preview.")); }
 	updateButtons();
+}
+
+QString ProjectSearchPanel::patternError() const
+{
+	if (!m_regularExpression->isChecked() || m_find->text().isEmpty()) { return {}; }
+	QString error;
+	textSearchExpression(m_find->text(), m_caseSensitive->isChecked(), m_wholeWords->isChecked(), true, &error);
+	return error;
 }
 
 void ProjectSearchPanel::updateButtons()
 {
-	m_search->setEnabled(!busy() && !m_root.isEmpty() && !m_find->text().isEmpty());
+	m_search->setEnabled(!busy() && !m_root.isEmpty() && !m_find->text().isEmpty() && patternError().isEmpty());
 	m_cancel->setEnabled(m_waitingReferences || (m_work && !m_work->cancel));
 	m_apply->setEnabled(!busy() && m_previewCurrent && m_report.canApply());
 }
@@ -253,6 +268,11 @@ void ProjectSearchPanel::updateButtons()
 void ProjectSearchPanel::startSearch()
 {
 	if (busy()) { return; }
+	if (const QString error = patternError(); !error.isEmpty()) {
+		m_status->setText(error);
+		m_find->setFocus(Qt::OtherFocusReason);
+		return;
+	}
 	AssetTextSearchRequest request;
 	request.rootPath = m_root;
 	request.findText = m_find->text();
@@ -260,6 +280,7 @@ void ProjectSearchPanel::startSearch()
 	request.replaceText = m_replace->text();
 	request.caseSensitive = m_caseSensitive->isChecked();
 	request.wholeWords = m_wholeWords->isChecked();
+	request.regularExpression = m_regularExpression->isChecked();
 	request.includeGlobs = patterns(m_include->text());
 	request.excludeGlobs = patterns(m_exclude->text());
 	launch(request, false);
@@ -274,6 +295,7 @@ void ProjectSearchPanel::startSearch(const AssetTextSearchRequest& request)
 	m_replace->setText(request.replaceText);
 	m_caseSensitive->setChecked(request.caseSensitive);
 	m_wholeWords->setChecked(request.wholeWords);
+	m_regularExpression->setChecked(request.regularExpression);
 	m_include->setText(request.includeGlobs.join(QStringLiteral("; ")));
 	m_exclude->setText(request.excludeGlobs.join(QStringLiteral("; ")));
 	launch(request, false);
@@ -290,7 +312,7 @@ void ProjectSearchPanel::cancel()
 
 void ProjectSearchPanel::setSearchControlsEnabled(bool enabled)
 {
-	for (QWidget* control : QVector<QWidget*> {m_find, m_replace, m_include, m_exclude, m_replaceEnabled, m_caseSensitive, m_wholeWords}) { control->setEnabled(enabled); }
+	for (QWidget* control : QVector<QWidget*> {m_find, m_replace, m_include, m_exclude, m_replaceEnabled, m_caseSensitive, m_wholeWords, m_regularExpression}) { control->setEnabled(enabled); }
 	m_replace->setEnabled(enabled && m_replaceEnabled->isChecked());
 }
 

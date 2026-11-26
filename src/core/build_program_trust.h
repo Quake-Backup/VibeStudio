@@ -15,6 +15,7 @@
 // a replaced program is asked about again.
 
 #include "core/compiler_registry.h"
+#include "core/game_installation.h"
 
 #include <QDateTime>
 #include <QJsonObject>
@@ -88,6 +89,11 @@ struct BuildProgramReview {
 // the studio's own compiler folders (from the current folder) and PATH.
 CompilerRegistryOptions userCompilerRegistryOptions(const QVector<CompilerToolPathOverride>& userOverrides, const QStringList& userSearchPaths = {});
 QVector<KnownCompilerProgram> knownCompilerPrograms(const CompilerRegistryOptions& userOptions);
+// The same, plus the executables of the user's own idTech4 game installations
+// (StudioSettings::gameInstallations): idTech4 maps are built by the game's
+// own dmap command (compiler profile idtech4-dmap), so the game the user
+// configured is the user's compiler. They count as configured.
+QVector<KnownCompilerProgram> knownCompilerPrograms(const CompilerRegistryOptions& userOptions, const QVector<GameInstallationProfile>& installations);
 
 // The cleaned absolute folder a trust record belongs to.
 QString buildProgramTrustScope(const QString& folder);

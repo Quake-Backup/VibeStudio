@@ -39,6 +39,7 @@
 #include <QLineEdit>
 #include <QListView>
 #include <QMenu>
+#include <QMessageBox>
 #include <QPixmap>
 #include <QPushButton>
 #include <QShortcut>
@@ -92,6 +93,41 @@ bool waitFor(const std::function<bool()>& condition, int timeoutMs = 180000)
 		QThread::msleep(5);
 	}
 	return true;
+}
+
+// Answers the next message box named `boxName` by clicking the button named
+// `buttonName`, or Cancel when it is empty; `seen` is set when it showed.
+QPointer<QTimer> pendingAnswer;
+
+void answerNextMessageBox(const QString& boxName, const QString& buttonName, bool* seen)
+{
+	// One answer waits at a time: an earlier one that found no box stops here.
+	if (pendingAnswer) {
+		pendingAnswer->stop();
+		pendingAnswer->deleteLater();
+	}
+	auto* timer = new QTimer;
+	pendingAnswer = timer;
+	timer->setInterval(20);
+	QObject::connect(timer, &QTimer::timeout, [timer, boxName, buttonName, seen]() {
+		auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+		if (!box || box->objectName() != boxName) {
+			return;
+		}
+		timer->stop();
+		timer->deleteLater();
+		if (seen) {
+			*seen = true;
+		}
+		QAbstractButton* button = buttonName.isEmpty() ? box->button(QMessageBox::Cancel) : box->findChild<QAbstractButton*>(buttonName);
+		if (button) {
+			button->click();
+		} else {
+			std::cerr << "  no button " << buttonName.toStdString() << " in " << boxName.toStdString() << std::endl;
+			box->reject();
+		}
+	});
+	timer->start();
 }
 
 void writeFile(const QString& path, const QByteArray& bytes)
@@ -374,6 +410,8 @@ int main(int argc, char** argv)
 	};
 	QStringList revealed;
 	host.revealInPackage = [&](const QString& path) { revealed << path; };
+	QStringList openedInCode;
+	host.openInCode = [&](const QString& path, int line) { openedInCode << QStringLiteral("%1:%2").arg(QDir::cleanPath(path)).arg(line); };
 	QByteArray savedState;
 	host.saveState = [&](const QByteArray& state) { savedState = state; };
 	host.loadState = [&]() { return savedState; };
@@ -594,6 +632,52 @@ int main(int argc, char** argv)
 	expect(workbench.save(&error), "the loose script saves", error);
 	expect(readFile(loose).contains("blendFunc GL_ONE GL_ONE") || readFile(loose).contains("blendFunc add"), "the file on disk has the new blend",
 		QString::fromUtf8(readFile(loose)));
+
+	// Saved from Code meanwhile: Save here asks before replacing that version, and Cancel keeps it.
+	expect(idle(), "the saved loose script is read again");
+	const QByteArray codeVersion = readFile(loose) + "// saved from Code\n";
+	writeFile(loose, codeVersion);
+	MaterialGraphEdit filterBlend = blend;
+	filterBlend.value = QStringLiteral("filter");
+	bool asked = false;
+	expect(workbench.applyGraphEdit(filterBlend, &error), "an edit after the file changed on disk", error);
+	answerNextMessageBox(QStringLiteral("materialSaveConflict"), QString(), &asked);
+	expect(!workbench.save(&error) && asked && readFile(loose) == codeVersion && workbench.hasUnsavedChanges(),
+		"Save asks when the file changed on disk, and Cancel keeps the disk file and the edits", error);
+	asked = false;
+	error.clear();
+	answerNextMessageBox(QStringLiteral("materialSaveConflict"), QStringLiteral("overwriteMaterialScript"), &asked);
+	const bool overwritten = workbench.save(&error);
+	expect(asked, "Save asks again while the file on disk differs");
+	expect(overwritten && !readFile(loose).contains("saved from Code"), "Overwrite replaces the version saved elsewhere", error);
+	expect(idle(), "the loose script is read again after saving");
+	// Reload shows the file as it is now; the edits made here are an Undo away.
+	writeFile(loose, codeVersion);
+	expect(workbench.applyGraphEdit(blend, &error), "another edit after the file changed on disk", error);
+	asked = false;
+	answerNextMessageBox(QStringLiteral("materialSaveConflict"), QStringLiteral("reloadMaterialScript"), &asked);
+	expect(!workbench.save(&error) && asked && readFile(loose) == codeVersion && workbench.currentText().contains(QStringLiteral("saved from Code"))
+			&& !workbench.hasUnsavedChanges(),
+		"Reload takes the disk version and leaves nothing unsaved", workbench.currentText());
+	expect(idle(), "the reloaded script is read again");
+	// A save elsewhere (Code) reaches an untouched text without a rescan by hand.
+	writeFile(loose, codeVersion + "// saved from Code again\n");
+	workbench.noteFileChanged(loose);
+	expect(idle() && workbench.currentText().contains(QStringLiteral("saved from Code again")) && !workbench.hasUnsavedChanges(),
+		"a file saved from Code is read again into an untouched text", workbench.currentText());
+	// Open Script in Code asks to save or discard the edits first.
+	expect(workbench.applyGraphEdit(filterBlend, &error), "an edit before opening the script in Code", error);
+	asked = false;
+	answerNextMessageBox(QStringLiteral("materialOpenInCodeUnsaved"), QString(), &asked);
+	workbench.openScriptInCode();
+	expect(asked && openedInCode.isEmpty() && workbench.hasUnsavedChanges(), "Cancel opens nothing in Code and keeps the edits");
+	asked = false;
+	answerNextMessageBox(QStringLiteral("materialOpenInCodeUnsaved"), QStringLiteral("saveMaterialThenOpenInCode"), &asked);
+	workbench.openScriptInCode();
+	expect(asked && openedInCode.size() == 1 && openedInCode.first().startsWith(QDir::cleanPath(loose)) && !workbench.hasUnsavedChanges()
+			&& (readFile(loose).contains("GL_DST_COLOR") || readFile(loose).contains("blendFunc filter")),
+		"Save and Open writes the edits first, then opens the file in Code", openedInCode.join(QLatin1Char(' ')) + QLatin1Char('\n') + QString::fromUtf8(readFile(loose)));
+	expect(idle(), "the saved script is read again");
 
 	// Doom 3: interactions, and expressions as nodes.
 	auto doom3 = openPackage(d3);

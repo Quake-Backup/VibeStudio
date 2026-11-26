@@ -61,6 +61,9 @@ LevelBuildWorkspaceDialog::LevelBuildWorkspaceDialog(const LevelMapDocument& doc
 	if (document.format == LevelMapFormat::QuakeMap) {
 		m_target->addItem(tr("Quake · PAK"), QStringLiteral("quake"));
 		m_target->addItem(tr("Quake II · PAK"), QStringLiteral("quake2"));
+	} else if (levelBuildTargetForDocument(document) == QStringLiteral("doom3")) {
+		// An idTech4 map: its game's dmap builds it, and a .pk4 carries it.
+		m_target->addItem(tr("Doom 3 · PK4"), QStringLiteral("doom3"));
 	} else {
 		m_target->addItem(tr("Quake III · PK3"), QStringLiteral("quake3"));
 	}

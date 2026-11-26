@@ -575,6 +575,38 @@ lists the `changed` settings. Doom maps report but refuse changes with exit
 code 4, as does disabling a mod that is not enabled; option mistakes exit 2.
 See [Check maps and entities](levels.md#check-maps-and-entities).
 
+## Check idTech4 map scripts
+
+```sh
+slopstudio --cli map script base/maps/test/lab.map --script-folder base/script --json
+slopstudio --cli map script-add-function base/maps/test/lab.map map_lab::open_door --output base/maps/test/lab.script --overwrite --dry-run
+slopstudio --cli map script-new base/maps/test/lab.map --output base/maps/test/lab.script
+```
+
+`map script <map>` reads the script beside an idTech4 map (`lab.script`
+beside `lab.map`, or `--script FILE`) and reports what the **Levels** page
+shows: the script's functions, what runs when the map starts, each entity's
+call keys resolved to a function or reported missing, and the entities the
+script names. `--include-script FILE` (repeatable) and `--script-folder DIR`
+add scripts the map's script is compiled with, such as the game's `script`
+folder; `#include` lines are read from the folder above `maps` when the files
+are there, and JSON lists the others in `missingIncludes`. JSON holds
+`functions` (with `callers`, `callees`, `calledByEntities`, `entityNames` and
+`entityIds`), `calls` (`objectId`, `key`, `value`, `mapLine`, `resolved`,
+`function`, `path`, `line`, `canCreateFunction`), `entityReferences`,
+`startFunctions` and `issues` (`code`, `severity`, `objectId`, `path`, `line`,
+`functionName`).
+
+`map script-add-function <map> <name>` adds an empty function so a call key
+resolves, leaving the rest of the script as it was, and writes the result to
+`--output`; JSON gives the caret `line` and `column`, `insertedText` and
+`createdNamespaces`, or `alreadyDefined` with `definedIn` when the program has
+the function. `map script-new <map>` writes a new script and reports the
+`worldspawnKey` and `mainFunction` to add to worldspawn. Both take `--dry-run`
+and need `--overwrite` to replace a file. Maps that are not idTech4 exit with
+code 4; option mistakes exit 2. See
+[Map scripts for idTech4](idtech4-scripts.md).
+
 ## Export geometry as OBJ
 
 ```sh
@@ -630,7 +662,7 @@ prints the command line and JSON `programTrust`, and `--trust-programs` trusts
 it in your settings and replays it. `launch profiles` lists the built-in launch profiles
 and your own, with the tokens `{map}`, `{mod}`, `{basedir}`, `{bsp}`, `{iwad}`
 and `{warp}`. `launch profile-set <id> --name NAME --arguments "LINE"` adds or
-replaces one of your profiles (`--engine idTech1|idTech2|idTech3|any`); a
+replaces one of your profiles (`--engine idTech1|idTech2|idTech3|idTech4|any`); a
 built-in id, a repeated name, an unknown token or an unclosed quote exits with
 code 4. `launch profile-remove <id>` removes one. `launch extra-args` shows the
 extra arguments of the selected installation (or `--installation ID`), and
@@ -980,6 +1012,31 @@ slopstudio --cli map render ./maps/start.map --projection front --leak ./maps/st
 slopstudio --cli map render ./maps/arena.map --block-grid --projection front --output ./arena-blocks.svg
 ```
 
+Check a script's encoding, save edited text into it, or copy it as UTF-8. A QuakeC file with gold
+text (bytes 0x80-0xFF) is not valid UTF-8 and reads as editable 8-bit text: `code text-info` reports
+`"encoding": "ISO-8859-1"`, `encodingSource` and a `highBytes` count. `--encoding latin-1` forces the
+8-bit reading for a file whose bytes also happen to be valid UTF-8. `text-save` reads `--input` in the
+file's own encoding, and a character the encoding cannot store (such as € in an 8-bit file) stops it
+with its line and column (exit code 4). `--output-encoding utf-8` on `text-save-as` and
+`text-recover` writes the copy as UTF-8 with the same line endings.
+
+```sh
+slopstudio --cli code text-info ./progs/client.qc --json
+slopstudio --cli code text-save ./progs/client.qc --input ./client-edited.qc --expected-sha256 <sha256-from-text-info> --write
+slopstudio --cli code text-save-as ./progs/client.qc --encoding latin-1 --output ./client-utf8.qc --output-encoding utf-8 --write
+```
+
+Run the checks the Code page's **Problems** tab runs, on one file or on every code file under a
+folder, for a script or a CI job. `code check` prints each finding as `file:line:column: severity:
+message` and exits with code 4 when it finds a problem (0 when there is none). Braces and quotes in
+comments and strings do not count, and a folder's plain-text files (`readme.txt`) are left out.
+`--max-files` bounds a folder (default 4,000).
+
+```sh
+slopstudio --cli code check ./progs
+slopstudio --cli code check ./progs/client.qc --json
+```
+
 Index a game's own files once, then review and publish a map release with only your own files:
 
 ```sh
@@ -1005,6 +1062,17 @@ repeatable and in either form (`--disable-stage vis` or `--disable-stage=vis`). 
 split at spaces, as `--extra-args` is; put double quotes round a part that contains spaces. A value
 without `=` is a usage error.
 
+QuakeC game code builds the same way, from its `progs.src`, with an FTEQCC or GMQCC you install. The
+compiler runs in the `progs.src`'s folder and writes the progs file the source names on its first
+line; `compiler list` shows whether `fteqcc`, `gmqcc` or `frikqcc` is found, and its version probe runs
+in a temporary folder, so it never compiles the `progs.src` of the folder you run it from:
+
+```sh
+slopstudio --cli compiler set-path fteqcc --executable /opt/fteqcc/fteqcc64
+slopstudio --cli build run quakec-progs --input ./src/progs.src --watch
+slopstudio --cli compiler run quakec-fteqcc --input ./src/csprogs.src --extra-args -O2
+```
+
 Keep pipelines of your own in a project, as **Build Pipelines…** does, and run them:
 
 ```sh
@@ -1024,6 +1092,23 @@ would start a program that is not one of your configured compilers, such as one
 named by the project's own compiler paths, and shows its command line; add
 `--trust-programs` to trust it for that project in your settings. See
 [Make the project's own pipelines](build-and-launch.md#make-the-projects-own-pipelines).
+
+Doom 3, Quake 4, Prey and The Dark Mod maps are built by the game's own `dmap`, so the
+`idtech4-dmap` pipeline and compiler profile run a game installation: the one `--installation ID`
+names, else the open project's (with `compiler plan` and `compiler run`), else the one in use.
+`--mod FOLDER` sets the game folder of a mod. The game opens its window while it compiles:
+
+```sh
+slopstudio --cli compiler plan idtech4-dmap --input ./maps/test.map --installation doom3-0123456789
+slopstudio --cli build run idtech4-dmap --input ./maps/test.map --stage-args dmap=-noAAS --watch
+slopstudio --cli launch plan --bsp ./maps/test.proc --deploy
+```
+
+The map is staged in `.slopstudio/dmap` beside it and the `.proc`, `.cm` and `.aas` files come back
+beside the map; nothing is written into the installation until `launch run --deploy` copies the
+map there. `build prepare --target doom3` and `build run-prepared` (with `--installation ID`) make a
+prepared Doom 3 build whose `build publish-prepared` output is a `.pk4`. See
+[Build a Doom 3, Quake 4, Prey or The Dark Mod map](build-and-launch.md#build-a-doom-3-quake-4-prey-or-the-dark-mod-map).
 
 Ask a model through your Claude Code login, or build a level with Quake-MapGen:
 

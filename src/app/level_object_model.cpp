@@ -1,4 +1,5 @@
 #include "app/level_object_model.h"
+#include "core/level_idtech4.h"
 #include "app/studio_theme.h"
 #include <QCoreApplication>
 #include <algorithm>
@@ -39,8 +40,20 @@ QPair<QString, QString> LevelObjectRows::text(int row) const
 			? QCoreApplication::translate("slopstudio::ApplicationShell", "Origin %1 / %n key(s)", nullptr, keys)
 				  .arg(QStringLiteral("%1,%2,%3").arg(entity.origin.x, 0, 'f', 0).arg(entity.origin.y, 0, 'f', 0).arg(entity.origin.z, 0, 'f', 0))
 			: QCoreApplication::translate("slopstudio::ApplicationShell", "%n key(s)", nullptr, keys);
+		// idTech4 names every entity with `name` and fires with target<N>.
+		const bool idTech4 = levelMapIsIdTech4(document);
 		for (const auto& property : entity.properties) {
 			if (property.value.isEmpty()) { continue; }
+			if (idTech4) {
+				if (property.key.compare(QLatin1String(kLevelMapIdTech4NameKey), Qt::CaseInsensitive) == 0) {
+					detail += QCoreApplication::translate("slopstudio::ApplicationShell", " · named %1").arg(property.value);
+				} else if (levelMapIdTech4LinkKind(property.key) == QLatin1String("target")) {
+					detail += QCoreApplication::translate("slopstudio::ApplicationShell", " · fires %1").arg(property.value);
+				} else if (levelMapIdTech4LinkKind(property.key) == QLatin1String("bind")) {
+					detail += QCoreApplication::translate("slopstudio::ApplicationShell", " · bound to %1").arg(property.value);
+				}
+				continue;
+			}
 			if (property.key.compare(QStringLiteral("targetname"), Qt::CaseInsensitive) == 0) {
 				detail += QCoreApplication::translate("slopstudio::ApplicationShell", " · named %1").arg(property.value);
 			} else if (property.key.compare(QStringLiteral("target"), Qt::CaseInsensitive) == 0) {

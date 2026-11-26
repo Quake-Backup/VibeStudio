@@ -192,6 +192,33 @@ LevelBuildArtifactKind levelBuildArtifactKind(const QString& path, const QString
 		return LevelBuildArtifactKind::Unknown;
 	}
 	const auto normalized = path.toLower(), name = mapName.toLower();
+	if (target == QStringLiteral("doom3")) {
+		// dmap writes <map>.proc, then <map>.cm and the AAS files <map>.aas*
+		// beside the map, or <map>.lin when it leaks (DOOM-3 neo/tools/compilers/
+		// dmap/output.cpp, leakfile.cpp, neo/cm/CollisionModel_files.cpp,
+		// a9c49da5, GPL-3.0-or-later). The game folder is the game's save path
+		// during the build, so the files it writes at its top level are its own
+		// state; a top-level file of a source package is therefore not captured.
+		const QString base = QStringLiteral("game/base/");
+		if (!normalized.startsWith(base)) {
+			return LevelBuildArtifactKind::Unknown;
+		}
+		if (!normalized.mid(base.size()).contains(QLatin1Char('/'))) {
+			return LevelBuildArtifactKind::EngineState;
+		}
+		const QString mapStem = base + QStringLiteral("maps/") + name;
+		if (normalized == mapStem + QStringLiteral(".proc")) {
+			return LevelBuildArtifactKind::CompiledMap;
+		}
+		if (normalized == mapStem + QStringLiteral(".cm")
+			|| QRegularExpression(QStringLiteral("^\\.aas[a-z0-9_]*$")).match(normalized.mid(mapStem.size())).hasMatch()) {
+			return LevelBuildArtifactKind::CompiledCompanion;
+		}
+		if (normalized == mapStem + QStringLiteral(".lin")) {
+			return LevelBuildArtifactKind::Diagnostic;
+		}
+		return LevelBuildArtifactKind::Unknown;
+	}
 	const auto stem = QStringLiteral("game/%1/maps/%2")
 						  .arg(target == QStringLiteral("quake")	? QStringLiteral("id1")
 							   : target == QStringLiteral("quake2") ? QStringLiteral("baseq2")
@@ -235,6 +262,10 @@ QString levelBuildArtifactKindId(LevelBuildArtifactKind kind) {
 		return QStringLiteral("external-lighting");
 	case LevelBuildArtifactKind::Diagnostic:
 		return QStringLiteral("diagnostic");
+	case LevelBuildArtifactKind::CompiledCompanion:
+		return QStringLiteral("compiled-companion");
+	case LevelBuildArtifactKind::EngineState:
+		return QStringLiteral("engine-state");
 	default:
 		return QStringLiteral("unknown");
 	}
@@ -402,8 +433,7 @@ BuildPipelineResult runLevelBuildWorkspace(const LevelBuildWorkspace& workspace,
 	if (!verifyLevelBuildWorkspace(workspace, &error, control)) {
 		return fail(error);
 	}
-	const bool full =
-		!request.disabledStageIds.contains(workspace.target == QStringLiteral("quake3") ? QStringLiteral("bsp") : QStringLiteral("qbsp"));
+	const bool full = !request.disabledStageIds.contains(workspace.primaryStageId());
 	if (!full) {
 		const auto previous = inspectLevelBuildArtifacts(workspace, control);
 		if (!previous.verified) {
@@ -508,14 +538,18 @@ LevelBuildPackageResult publishLevelBuildPackage(const LevelBuildWorkspace& work
 			QT_TRANSLATE_NOOP("LevelBuildArtifacts", "The build changed since review. Review the current outputs before publishing.")));
 	}
 	QVector<LevelBuildInput> payload;
+	// idTech4's map command loads maps/<name>.map beside the .proc, so for
+	// Doom 3 the map is a runtime file rather than a source.
+	const bool mapIsRuntime = workspace.target == QStringLiteral("doom3");
 	for (const auto& input : workspace.inputs) {
-		if (request.includeSourceMap ||
+		if (request.includeSourceMap || mapIsRuntime ||
 			(QDir(workspace.directory).filePath(input.path) != workspace.inputPath() && input.path != workspace.textureWadPath())) {
 			payload << input;
 		}
 	}
 	for (const auto& artifact : result.artifacts.outputs) {
-		if (levelBuildArtifactKind(artifact.path, workspace.mapName, workspace.target) != LevelBuildArtifactKind::Diagnostic) {
+		const auto kind = levelBuildArtifactKind(artifact.path, workspace.mapName, workspace.target);
+		if (kind != LevelBuildArtifactKind::Diagnostic && kind != LevelBuildArtifactKind::EngineState) {
 			payload << artifact;
 		}
 	}
@@ -549,7 +583,10 @@ LevelBuildPackageResult publishLevelBuildPackage(const LevelBuildWorkspace& work
 		return fail(error);
 	}
 	PackageWriteRequest write;
-	write.format = workspace.target == QStringLiteral("quake3") ? PackageArchiveFormat::Pk3 : PackageArchiveFormat::Pak;
+	// A .pk4 is a plain ZIP archive; the archive reader opens it as one too.
+	write.format = workspace.target == QStringLiteral("quake3") ? PackageArchiveFormat::Pk3
+				   : workspace.target == QStringLiteral("doom3") ? PackageArchiveFormat::Zip
+																	: PackageArchiveFormat::Pak;
 	write.destinationPath = output;
 	write.allowOverwrite = request.allowOverwrite;
 	write.dryRun = request.dryRun;

@@ -1,5 +1,6 @@
 #include "core/level_entity_connections_p.h"
 #include "core/level_duplicate_p.h"
+#include "core/level_idtech4.h"
 #include "core/level_placement_control_p.h"
 #include "core/entity_builtin_catalogue.h"
 
@@ -141,6 +142,50 @@ bool detail::prepareLevelEntityConnection(const LevelMapDocument& document, cons
 	if (error) { error->clear(); }
 	Selection selection;
 	if (!resolve(document,request,&selection,error)) { return false; }
+	if (levelMapIsIdTech4(document)) {
+		// idTech4: the destination is known by its `name`; each source gains
+		// the next free target key (target, target1, target2...), as DoomEdit's
+		// Connect adds one, and keeps the targets it had.
+		report->game = QStringLiteral("doom3");
+		report->property = QStringLiteral("target");
+		report->targetEntity = selection.entities.takeLast(); report->sourceEntities = selection.entities;
+		const auto& target = document.entities[selection.indexes.value(report->targetEntity)];
+		QString name = levelMapIdTech4EntityName(target);
+		command->commandKind = QStringLiteral("transform-objects"); command->objectKind = QStringLiteral("entity"); command->objectId = target.id;
+		if (name.isEmpty()) {
+			name = detail::makeLevelMapIdTech4NameUnique(document.entities, QString(), target.className);
+			auto named = target;
+			setProperty(&named,QString::fromLatin1(kLevelMapIdTech4NameKey),name,Qt::CaseInsensitive);
+			command->entitySnapshots << target; command->entityResults << named;
+		}
+		report->targetName = name;
+		for (int id : selection.entities) {
+			placementCancellationCheckpoint();
+			const auto& source = document.entities[selection.indexes.value(id)];
+			bool linked = false;
+			QSet<QString> keys;
+			for (const auto& p : source.properties) {
+				keys.insert(p.key.toLower());
+				linked = linked || (levelMapIdTech4LinkKind(p.key) == QLatin1String("target") && p.value == name);
+			}
+			if (linked) { continue; }
+			QString key = QStringLiteral("target");
+			for (int next = 1; keys.contains(key); ++next) { key = QStringLiteral("target%1").arg(next); }
+			auto changed = source;
+			changed.properties << LevelMapProperty{key,name,0};
+			command->entitySnapshots << source; command->entityResults << changed;
+		}
+		report->changedEntities = static_cast<int>(command->entityResults.size());
+		if (selection.entities.isEmpty() || std::none_of(command->entityResults.cbegin(), command->entityResults.cend(),
+				[&](const LevelMapEntity& changed) { return changed.id != target.id; })) {
+			if (error) { *error = QCoreApplication::translate("SlopStudioLevelMap","Those entities already target %1.").arg(name); } return false;
+		}
+		command->description = selection.entities.size() == 1
+			? QCoreApplication::translate("SlopStudioLevelMap","Connect entity:%1 to entity:%2 as %3").arg(selection.entities.first()).arg(target.id).arg(name)
+			: QCoreApplication::translate("SlopStudioLevelMap","Connect %1 entities to entity:%2 as %3").arg(selection.entities.size()).arg(target.id).arg(name);
+		command->undoDescription = QCoreApplication::translate("SlopStudioLevelMap","Disconnect them from entity:%1 again").arg(target.id);
+		return true;
+	}
 	const bool legacy = request.mode == LevelEntityConnectionMode::SourcesToLast;
 	const auto sensitivity = legacy ? Qt::CaseInsensitive : Qt::CaseSensitive;
 	report->game = levelEntityConnectionGame(document,request.game);

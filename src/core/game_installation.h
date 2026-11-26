@@ -12,6 +12,10 @@ enum class GameEngineFamily {
 	IdTech1,
 	IdTech2,
 	IdTech3,
+	// Doom 3, Quake 4, Prey, The Dark Mod and their source ports: `.map`
+	// files with a `Version` header, `.pk4` packages, maps built by the game's
+	// own `dmap` command.
+	IdTech4,
 };
 
 struct GameDefinition {

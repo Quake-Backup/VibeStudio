@@ -7,6 +7,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonObject>
+#include <QRegularExpression>
 #include <QTemporaryDir>
 #include <QtEndian>
 
@@ -88,8 +89,44 @@ QString fakeOutputPath(const QStringList& appArgs)
 	return last;
 }
 
+// Stands in for a QuakeC compiler: like FTEQCC run with no source argument it reads progs.src in
+// its working folder (or the file after -srcfile), writes the progs file the source names first, or
+// the -o file, and reports in FTEQCC's two location styles and MSVC's
+// (engine/qclib/qcc_pr_lex.c, QCC_PR_PrintWarning).
+int runFakeQuakeC(const QStringList& appArgs)
+{
+	const int sourceFlag = appArgs.indexOf(QStringLiteral("-srcfile"));
+	const QString source = sourceFlag >= 0 && sourceFlag + 1 < appArgs.size() ? appArgs.at(sourceFlag + 1) : QStringLiteral("progs.src");
+	QFile file(source);
+	if (!file.open(QIODevice::ReadOnly)) {
+		std::cout << "************ ERROR ************\nCouldn't open file " << source.toStdString() << "\n" << std::flush;
+		return 1;
+	}
+	// The first word after // comments, as FTEQCC reads a classic progs.src.
+	QString withoutComments = QString::fromUtf8(file.readAll());
+	withoutComments.remove(QRegularExpression(QStringLiteral("//[^\\n]*")));
+	const QString output = withoutComments.split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts).value(0);
+	const int outputFlag = appArgs.indexOf(QStringLiteral("-o"));
+	const QString destination = outputFlag >= 0 && outputFlag + 1 < appArgs.size() ? appArgs.at(outputFlag + 1)
+		: QDir::cleanPath(QFileInfo(source).absoluteDir().filePath(output));
+	std::cout << "Source file: " << source.toStdString() << "\n";
+	if (appArgs.contains(QStringLiteral("--fake-qcc-errors"))) {
+		std::cout << "defs.qc:12: error: Unknown value \"foo\".\n";
+		std::cout << "progs/w.qc(40) : warning F307: type mismatch for =\n";
+		std::cout << "g_main.c(123,9): error C2065: 'x': undeclared identifier\n";
+		std::cout << "************ ERROR ************\ncompilation errors\n" << std::flush;
+		return 1;
+	}
+	writeTextFile(destination, QByteArray("\x06\x00\x00\x00progs", 9));
+	std::cout << "Compile Complete\n\nDone. 0 warnings\n" << std::flush;
+	return EXIT_SUCCESS;
+}
+
 int runFakeCompiler(const QStringList& appArgs)
 {
+	if (appArgs.contains(QStringLiteral("--fake-qcc"))) {
+		return runFakeQuakeC(appArgs);
+	}
 	if (appArgs.contains(QStringLiteral("--fake-q3-leak"))) {
 		// q3map2 removes "<source>.lin" at startup, LeakFile() rewrites it when the map leaks, and the
 		// process still exits 0. The output carries a "******* leaked *******" banner and an
@@ -949,6 +986,136 @@ int main(int argc, char** argv)
 	}
 	if (!slopmap3ProbePlan.arguments.contains(QStringLiteral("-help"))) {
 		return fail("Expected SlopMap3 probe command to include help argument.");
+	}
+
+	// QuakeC: the compiler reads progs.src in its working folder and writes the progs it names.
+	for (const QString& id : {QStringLiteral("quakec-fteqcc"), QStringLiteral("quakec-gmqcc"), QStringLiteral("quakec-frikqcc")}) {
+		slopstudio::CompilerProfileDescriptor qcc;
+		if (!slopstudio::compilerProfileForId(id, &qcc) || qcc.inputArgumentStyle != slopstudio::CompilerInputArgumentStyle::WorkingDirectoryOnly
+			|| qcc.defaultOutputMode != slopstudio::CompilerDefaultOutputMode::DeclaredBySource || qcc.inputExtensions != QStringList {QStringLiteral("src")}
+			|| qcc.defaultInputFileName != QStringLiteral("progs.src")) {
+			return fail("Expected QuakeC profiles that compile the progs.src in their working folder into the output it declares.");
+		}
+	}
+	QStringList qccPresetArguments;
+	for (const slopstudio::CompilerArgumentPreset& preset : slopstudio::compilerArgumentPresetsForProfile(QStringLiteral("quakec-fteqcc"))) {
+		qccPresetArguments += preset.arguments;
+	}
+	slopstudio::CompilerArgumentPreset definePreset;
+	if (!qccPresetArguments.contains(QStringLiteral("-O0")) || !qccPresetArguments.contains(QStringLiteral("-O3"))
+		|| !slopstudio::compilerArgumentPresetForId(QStringLiteral("quakec-fteqcc"), QStringLiteral("define"), &definePreset)
+		|| !definePreset.requiresValue || !definePreset.valueJoined || definePreset.arguments != QStringList {QStringLiteral("-D")}) {
+		return fail("Expected FTEQCC optimisation presets and a joined -D define preset.");
+	}
+
+	if (!root.mkpath(QStringLiteral("mod/src/progs")) || !writeTextFile(root.filePath(QStringLiteral("mod/src/progs.src")), "// the mod's progs\n../progs.dat\ndefs.qc\nprogs/w.qc\n")
+		|| !writeTextFile(root.filePath(QStringLiteral("mod/src/csprogs.src")), "\"../csprogs.dat\"\ncsqc.qc\n")
+		|| !writeTextFile(root.filePath(QStringLiteral("mod/src/defs.qc")), "void() main = {};\n")) {
+		return fail("Expected QuakeC fixtures.");
+	}
+	const QString progsSource = QDir::cleanPath(root.filePath(QStringLiteral("mod/src/progs.src")));
+	const QString progsOutput = QDir::cleanPath(root.filePath(QStringLiteral("mod/progs.dat")));
+	if (slopstudio::compilerSourceDeclaredOutput(progsSource) != progsOutput
+		|| slopstudio::compilerSourceDeclaredOutput(root.filePath(QStringLiteral("mod/src/csprogs.src"))) != QDir::cleanPath(root.filePath(QStringLiteral("mod/csprogs.dat")))) {
+		return fail("Expected a progs.src's first word, after comments and in quotes, to name its output from its own folder.");
+	}
+	const QString newStyle = root.filePath(QStringLiteral("mod/src/menu.src"));
+	if (!writeTextFile(newStyle, "#pragma target fte\n#output \"../menu.dat\"\n#include \"menu.qc\"\n")
+		|| slopstudio::compilerSourceDeclaredOutput(newStyle) != QDir::cleanPath(root.filePath(QStringLiteral("mod/menu.dat")))) {
+		return fail("Expected a progs.src that starts with a directive to name its output with #output.");
+	}
+	const QString silent = root.filePath(QStringLiteral("mod/src/empty.src"));
+	if (!writeTextFile(silent, "// nothing here\n") || !slopstudio::compilerSourceDeclaredOutput(silent).isEmpty()) {
+		return fail("Expected a progs.src with no first word to declare no output.");
+	}
+
+	slopstudio::CompilerCommandRequest qccRequest;
+	qccRequest.profileId = QStringLiteral("quakec-fteqcc");
+	qccRequest.inputPath = progsSource;
+	qccRequest.workspaceRootPath = tempDir.path();
+	qccRequest.executableOverrides.push_back({QStringLiteral("fteqcc"), QCoreApplication::applicationFilePath()});
+	const slopstudio::CompilerCommandPlan qccPlan = slopstudio::buildCompilerCommandPlan(qccRequest);
+	if (!qccPlan.isRunnable() || qccPlan.workingDirectory != QDir::cleanPath(root.filePath(QStringLiteral("mod/src")))
+		|| qccPlan.expectedOutputPath != progsOutput || !qccPlan.arguments.isEmpty()) {
+		return fail("Expected FTEQCC to run with no input argument in the progs.src's folder, expecting the progs it declares.");
+	}
+	slopstudio::CompilerCommandRequest csqcRequest = qccRequest;
+	csqcRequest.inputPath = root.filePath(QStringLiteral("mod/src/csprogs.src"));
+	const slopstudio::CompilerCommandPlan csqcPlan = slopstudio::buildCompilerCommandPlan(csqcRequest);
+	if (csqcPlan.arguments != QStringList({QStringLiteral("-srcfile"), QStringLiteral("csprogs.src")})
+		|| !csqcPlan.expectedOutputPath.endsWith(QStringLiteral("mod/csprogs.dat"))) {
+		return fail("Expected another source file to be named with -srcfile, from the working folder.");
+	}
+	slopstudio::CompilerCommandRequest gmqccRequest = csqcRequest;
+	gmqccRequest.profileId = QStringLiteral("quakec-gmqcc");
+	if (slopstudio::buildCompilerCommandPlan(gmqccRequest).errors.isEmpty()) {
+		return fail("Expected GMQCC, with no confirmed source switch, to refuse a file not named progs.src.");
+	}
+	slopstudio::CompilerCommandRequest mapAsSource = qccRequest;
+	mapAsSource.inputPath = mapPath;
+	if (slopstudio::buildCompilerCommandPlan(mapAsSource).errors.isEmpty()) {
+		return fail("Expected a map handed to a QuakeC compiler to be an error, not compiled as a progs.src.");
+	}
+	slopstudio::CompilerCommandRequest movedRequest = qccRequest;
+	movedRequest.workingDirectory = tempDir.path();
+	const slopstudio::CompilerCommandPlan movedPlan = slopstudio::buildCompilerCommandPlan(movedRequest);
+	if (movedPlan.workingDirectory != qccPlan.workingDirectory || !joinContains(movedPlan.warnings, QStringLiteral("working folder"))) {
+		return fail("Expected a QuakeC compile to run in its source's folder and say so when another was asked for.");
+	}
+
+	slopstudio::CompilerRunRequest qccRun;
+	qccRun.command = qccRequest;
+	qccRun.command.extraArguments = {QStringLiteral("--fake-compiler"), QStringLiteral("--fake-qcc")};
+	qccRun.registerOutputs = true;
+	const slopstudio::CompilerRunResult qccResult = slopstudio::runCompilerCommand(qccRun);
+	if (qccResult.state != slopstudio::OperationState::Completed || !QFileInfo::exists(progsOutput)
+		|| !qccResult.registeredOutputPaths.contains(progsOutput) || !qccResult.diagnostics.isEmpty()) {
+		std::cerr << slopstudio::compilerRunResultText(qccResult).toStdString() << "\n";
+		return fail("Expected a clean QuakeC compile to write, check and register the declared progs.");
+	}
+	qccRun.command.extraArguments << QStringLiteral("--fake-qcc-errors");
+	const slopstudio::CompilerRunResult qccErrors = slopstudio::runCompilerCommand(qccRun);
+	if (qccErrors.state != slopstudio::OperationState::Failed || qccErrors.diagnostics.size() != 4) {
+		return fail("Expected a failed QuakeC compile to report its three located problems and the fatal banner.");
+	}
+	const slopstudio::CompilerDiagnostic& defsError = qccErrors.diagnostics.at(0);
+	const slopstudio::CompilerDiagnostic& idWarning = qccErrors.diagnostics.at(1);
+	const slopstudio::CompilerDiagnostic& msvcError = qccErrors.diagnostics.at(2);
+	if (defsError.filePath != QStringLiteral("defs.qc") || defsError.line != 12 || defsError.level != QStringLiteral("error")) {
+		return fail("Expected FTEQCC's file:line: error: to give the .qc file, line and level.");
+	}
+	if (idWarning.filePath != QStringLiteral("progs/w.qc") || idWarning.line != 40 || idWarning.level != QStringLiteral("warning")) {
+		return fail("Expected a warning with an id between the level and the colon to be read as a warning at its line.");
+	}
+	if (msvcError.filePath != QStringLiteral("g_main.c") || msvcError.line != 123 || msvcError.column != 9 || msvcError.level != QStringLiteral("error")) {
+		return fail("Expected MSVC's file(line,column): error C2065: to give the C file, line, column and level.");
+	}
+
+	// A profile's own pattern is tried before the generic rules.
+	const QVector<slopstudio::CompilerDiagnostic> patterned = slopstudio::compilerOutputDiagnostics(
+		QStringLiteral("acc: Line 7 in file \"scripts/door.acs\" ... Missing semicolon.\n"), QStringLiteral("stdout"),
+		{QStringLiteral(R"re(^acc:\s+Line\s+(?<line>\d+)\s+in\s+file\s+"(?<file>[^"]+)"\s+\.\.\.\s+(?<message>.+)$)re")});
+	if (patterned.size() != 1 || patterned.at(0).filePath != QStringLiteral("scripts/door.acs") || patterned.at(0).line != 7
+		|| patterned.at(0).message != QStringLiteral("Missing semicolon.") || patterned.at(0).level != QStringLiteral("error")) {
+		return fail("Expected a profile's diagnostic pattern to read the file, line and message it names.");
+	}
+	const QVector<slopstudio::CompilerDiagnostic> werror = slopstudio::compilerOutputDiagnostics(QStringLiteral("w.qc:3: werror F302: unreferenced local\n"));
+	if (werror.size() != 1 || werror.at(0).level != QStringLiteral("error") || werror.at(0).filePath != QStringLiteral("w.qc") || werror.at(0).line != 3) {
+		return fail("Expected FTEQCC's werror to be read as an error.");
+	}
+
+	// A bounded search finds the shallowest input, skipping build and VCS folders.
+	if (!root.mkpath(QStringLiteral("search/.git/deep")) || !root.mkpath(QStringLiteral("search/b/c"))
+		|| !writeTextFile(root.filePath(QStringLiteral("search/.git/deep/hidden.map")), "{}\n")
+		|| !writeTextFile(root.filePath(QStringLiteral("search/b/c/deep.map")), "{}\n")
+		|| !writeTextFile(root.filePath(QStringLiteral("search/b/shallow.map")), "{}\n")) {
+		return fail("Expected search fixtures.");
+	}
+	slopstudio::CompilerProfileDescriptor qbspProfile;
+	slopstudio::compilerProfileForId(QStringLiteral("slopmap2-bsp"), &qbspProfile);
+	if (!slopstudio::findCompilerProfileInput(qbspProfile, {root.filePath(QStringLiteral("search"))}).endsWith(QStringLiteral("search/b/shallow.map"))
+		|| !slopstudio::findCompilerProfileInput(qbspProfile, {root.filePath(QStringLiteral("search"))}, 2).isEmpty()) {
+		return fail("Expected the input search to take the shallowest match, skip .git, and stop at its entry limit.");
 	}
 
 	slopstudio::CompilerCommandRequest unknownRequest;

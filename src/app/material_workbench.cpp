@@ -37,6 +37,7 @@
 #include <QDoubleSpinBox>
 #include <QElapsedTimer>
 #include <QEvent>
+#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
@@ -59,6 +60,7 @@
 #include <QSaveFile>
 #include <QScrollBar>
 #include <QShortcut>
+#include <QStringDecoder>
 #include <QSlider>
 #include <QSpinBox>
 #include <QSplitter>
@@ -3130,6 +3132,123 @@ bool MaterialWorkbench::writeLooseFile(const QString& path, const QByteArray& by
 	return true;
 }
 
+std::optional<QString> MaterialWorkbench::looseFileText(const QString& path)
+{
+	QFile file(path);
+	if (path.isEmpty() || !file.open(QIODevice::ReadOnly)) {
+		return std::nullopt;
+	}
+	const QByteArray bytes = file.readAll();
+	// Decoded as the library reads scripts (loadMaterialScript).
+	QStringDecoder decoder(QStringDecoder::Utf8, QStringDecoder::Flag::Stateless);
+	QString text = decoder(bytes);
+	if (decoder.hasError()) {
+		text = QString::fromLatin1(bytes);
+	}
+	return text;
+}
+
+std::optional<QString> MaterialWorkbench::looseFileChangedOnDisk(const Document& document) const
+{
+	// Gone or unreadable: saving writes it again, which loses nothing.
+	const std::optional<QString> text = looseFileText(document.filePath);
+	if (!text) {
+		return std::nullopt;
+	}
+	// Compared without regard to line endings, which the editor does not keep.
+	const auto lineFeeds = [](QString value) {
+		return value.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+	};
+	if (lineFeeds(*text) != lineFeeds(document.savedText)) {
+		return text;
+	}
+	// A rescan already brought the newer file in under the edits made here
+	// (selectEntry() keeps the edits and notes the conflict): that is still a
+	// version Save would replace.
+	if (&document == &m_document && !m_documentConflict.isEmpty()) {
+		return text;
+	}
+	return std::nullopt;
+}
+
+void MaterialWorkbench::noteFileChanged(const QString& path)
+{
+	if (path.trimmed().isEmpty()) {
+		return;
+	}
+	const QString changed = QDir::cleanPath(QFileInfo(path).absoluteFilePath());
+	const auto same = [](const QString& left, const QString& right) {
+		if (left.isEmpty() || right.isEmpty()) {
+			return false;
+		}
+		const QString a = QDir::cleanPath(QFileInfo(left).absoluteFilePath());
+#if defined(Q_OS_WIN)
+		return a.compare(right, Qt::CaseInsensitive) == 0;
+#else
+		return a == right;
+#endif
+	};
+	bool shown = same(m_looseFile, changed) || same(m_document.filePath, changed) || same(scriptFilePath(), changed);
+	for (auto it = m_bufferDocuments.cbegin(); !shown && it != m_bufferDocuments.cend(); ++it) {
+		shown = same(it->filePath, changed);
+	}
+	// A file of the open folder package is read again with the package.
+	if (!shown && !m_packagePath.isEmpty() && QFileInfo(m_packagePath).isDir()) {
+		const QString root = QDir::cleanPath(QFileInfo(m_packagePath).absoluteFilePath()) + QLatin1Char('/');
+#if defined(Q_OS_WIN)
+		shown = changed.startsWith(root, Qt::CaseInsensitive);
+#else
+		shown = changed.startsWith(root);
+#endif
+	}
+	if (shown) {
+		requestScan();
+	}
+}
+
+void MaterialWorkbench::openScriptInCode()
+{
+	const QString file = scriptFilePath();
+	if (file.isEmpty() || !m_host.openInCode) {
+		return;
+	}
+	if (currentTextModified()) {
+		// Code shows the file on disk; with edits here it would show an older
+		// text, and a save there would race the one here.
+		const bool writesFile = !m_document.filePath.isEmpty();
+		QMessageBox question(QMessageBox::Question, tr("Unsaved Material Edits"),
+			writesFile ? tr("%1 has edits here that are not saved yet. Code opens the file on disk.").arg(m_document.title)
+					   : tr("%1 has edits here that are not in the file on disk, which is what Code opens. Saving here stages them into the package instead.")
+							 .arg(m_document.title),
+			QMessageBox::Cancel, this);
+		question.setObjectName(QStringLiteral("materialOpenInCodeUnsaved"));
+		question.setTextFormat(Qt::PlainText);
+		QPushButton* saveFirst = writesFile ? question.addButton(tr("Save and Open"), QMessageBox::AcceptRole) : nullptr;
+		if (saveFirst) {
+			saveFirst->setObjectName(QStringLiteral("saveMaterialThenOpenInCode"));
+		}
+		QPushButton* discard = question.addButton(tr("Discard and Open"), QMessageBox::DestructiveRole);
+		discard->setObjectName(QStringLiteral("discardMaterialThenOpenInCode"));
+		if (saveFirst) {
+			question.setDefaultButton(saveFirst);
+		} else {
+			question.setDefaultButton(QMessageBox::Cancel);
+		}
+		question.exec();
+		if (saveFirst && question.clickedButton() == saveFirst) {
+			if (!save()) {
+				return;
+			}
+		} else if (question.clickedButton() == discard) {
+			// One undo step, as Revert is.
+			revert();
+		} else {
+			return;
+		}
+	}
+	m_host.openInCode(file, std::max(1, m_definition.span.line));
+}
+
 bool MaterialWorkbench::writeDocument(Document* document, const QString& text, QString* problem)
 {
 	bool ok = false;
@@ -3151,6 +3270,44 @@ bool MaterialWorkbench::writeDocument(Document* document, const QString& text, Q
 	case MaterialTextKind::Quake3Shader:
 	case MaterialTextKind::Doom3Material:
 		if (!document->filePath.isEmpty()) {
+			// The file may have been saved from Code (or anywhere) since it was read
+			// here: replacing it silently would lose that version.
+			if (const std::optional<QString> onDisk = looseFileChangedOnDisk(*document)) {
+				const QString name = QDir::toNativeSeparators(document->filePath);
+				QMessageBox question(QMessageBox::Warning, tr("Script Changed On Disk"),
+					tr("%1 changed on disk after it was read here, perhaps from the Code page.\n\nOverwrite replaces that version with this text; "
+					   "Reload shows the file as it is now (Undo brings these edits back); Cancel keeps both.")
+						.arg(name),
+					QMessageBox::Cancel, this);
+				question.setObjectName(QStringLiteral("materialSaveConflict"));
+				question.setTextFormat(Qt::PlainText);
+				QPushButton* overwrite = question.addButton(tr("Overwrite"), QMessageBox::DestructiveRole);
+				overwrite->setObjectName(QStringLiteral("overwriteMaterialScript"));
+				QPushButton* reload = question.addButton(tr("Reload"), QMessageBox::ActionRole);
+				reload->setObjectName(QStringLiteral("reloadMaterialScript"));
+				question.setDefaultButton(QMessageBox::Cancel);
+				question.exec();
+				if (question.clickedButton() == reload) {
+					if (document == &m_document) {
+						// One undo step, so the edits made here are not lost for good.
+						replaceEditorText(*onDisk);
+						m_document.savedText = *onDisk;
+						m_editor->document()->setModified(false);
+						m_documentConflict.clear();
+						refreshDocumentState();
+						reparse(false);
+					} else {
+						forgetBuffer(document->key);
+					}
+					startScan();
+					*problem = tr("Reloaded %1 from disk; nothing was saved.").arg(name);
+					return false;
+				}
+				if (question.clickedButton() != overwrite) {
+					*problem = tr("Not saved: %1 changed on disk. Save again to overwrite or reload it.").arg(name);
+					return false;
+				}
+			}
 			ok = writeLooseFile(document->filePath, text.toUtf8(), problem);
 		} else if (!document->virtualPath.isEmpty() && m_reader && m_host.stageFile) {
 			ok = m_host.stageFile(text.toUtf8(), document->virtualPath, problem);
@@ -4333,7 +4490,7 @@ void MaterialWorkbench::rebuildMoreMenu()
 	QAction* code = m_moreMenu->addAction(studioIcon(QStringLiteral("code")), tr("Open Script in Code"));
 	code->setEnabled(!file.isEmpty() && m_host.openInCode);
 	code->setToolTip(file.isEmpty() ? tr("Only scripts that are files on disk open in Code.") : QDir::toNativeSeparators(file));
-	connect(code, &QAction::triggered, this, [this, file]() { m_host.openInCode(file, std::max(1, m_definition.span.line)); });
+	connect(code, &QAction::triggered, this, [this]() { openScriptInCode(); });
 	const QString packagePath = m_document.virtualPath;
 	QAction* reveal = m_moreMenu->addAction(studioIcon(QStringLiteral("package")), tr("Show in Packages"));
 	reveal->setEnabled(!packagePath.isEmpty() && !m_document.readOnly && m_host.revealInPackage && !m_document.isNew

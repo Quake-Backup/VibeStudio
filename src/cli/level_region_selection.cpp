@@ -1,5 +1,6 @@
 #include "cli/level_region_selection.h"
 #include "core/entity_builtin_catalogue.h"
+#include "core/entity_builtin_idtech4.h"
 #include "core/level_document.h"
 #include "core/level_placement.h"
 #include "core/level_scene.h"
@@ -52,7 +53,7 @@ LevelRegionSelectionCliResult runLevelRegionSelection(const QStringList& argumen
 		: policy == QLatin1String("radiant") ? LevelRegionSelectionPolicy::Radiant : LevelRegionSelectionPolicy::Bounds;
 	request.region.mode = static_cast<LevelMapRegionSelection>(modes.indexOf(mode)); request.region.axis = static_cast<int>(axes.indexOf(axis));
 	const auto definitions = values.contains("--definitions") ? loadEntityDefinitions({values.value("--definitions")})
-		: builtinEntityDefinitions(builtinEntityGameForMap(source));
+		: builtinEntityDefinitionsForMap(source);
 	if (!definitions.error.isEmpty() || (values.contains("--definitions") && definitions.isEmpty())) {
 		return fail(4,Text::tr("Could not load entity definitions: %1.").arg(definitions.error));
 	}

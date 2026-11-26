@@ -35,7 +35,14 @@ inline int runDiagnosticServerFixture(const QString& mode)
 			if (method.endsWith(QStringLiteral("didOpen"))) { text = document.value(QStringLiteral("text")).toString(); log(QStringLiteral("opened:") + uri); }
 			else {
 				const auto changes = params.value(QStringLiteral("contentChanges")).toArray(); if (changes.size() != 1 || !documents.contains(uri)) { return 72; }
-				text = changes.first().toObject().value(QStringLiteral("text")).toString();
+				// Incremental (change kind 2): the range is applied to the text so far.
+				const auto change = changes.first().toObject(); text = documents.value(uri);
+				const auto range = change.value(QStringLiteral("range")).toObject();
+				const auto start = range.value(QStringLiteral("start")).toObject(), finish = range.value(QStringLiteral("end")).toObject();
+				const int first = slopstudio::languageSourceOffset(text, start.value(QStringLiteral("line")).toInt(-1), start.value(QStringLiteral("character")).toInt(-1));
+				const int last = slopstudio::languageSourceOffset(text, finish.value(QStringLiteral("line")).toInt(-1), finish.value(QStringLiteral("character")).toInt(-1));
+				if (first < 0 || last < first) { return 72; }
+				text = text.left(first) + change.value(QStringLiteral("text")).toString() + text.mid(last);
 				log(QStringLiteral("changed:") + uri);
 			}
 			documents.insert(uri, text); versions.insert(uri, document.value(QStringLiteral("version")).toInt());

@@ -11,6 +11,7 @@
 #include <QStringDecoder>
 #include <QRegularExpression>
 #include <QStandardPaths>
+#include <QTemporaryDir>
 
 #include <algorithm>
 
@@ -217,17 +218,20 @@ QString decodeProbeOutput(const QByteArray& bytes)
 	return decoded;
 }
 
+// FTEQCC answers --version with "FTEQCC: <revision> (<date>)" or "FTEQCC: <date>" and no dotted
+// number (engine/qclib/qccmain.c, QCC_VersionString); GMQCC prints "GMQCC <version> ...".
 QString versionBannerLine(const QString& text)
 {
-	static const QRegularExpression bannerPattern(QStringLiteral(R"regex((?:slopmap2|slopmap3|vibemap2|vibemap3|vibeymaptools|q3mapx|ericw-tools|zdbsp|zokumbsp|zennode|q3map|netradiant|version)\b)regex"), QRegularExpression::CaseInsensitiveOption);
+	static const QRegularExpression bannerPattern(QStringLiteral(R"regex((?:slopmap2|slopmap3|vibemap2|vibemap3|vibeymaptools|q3mapx|ericw-tools|zdbsp|zokumbsp|zennode|q3map|netradiant|fteqcc|gmqcc|frikqcc|version)\b)regex"), QRegularExpression::CaseInsensitiveOption);
 	static const QRegularExpression numberPattern(QStringLiteral(R"regex(\b\d+\.\d+)regex"));
+	static const QRegularExpression qccPattern(QStringLiteral(R"regex(^(?:fteqcc|gmqcc|frikqcc)\b[^\n]*\d)regex"), QRegularExpression::CaseInsensitiveOption);
 	const QStringList lines = text.split('\n');
 	for (QString line : lines) {
 		line = line.trimmed();
 		if (line.isEmpty()) {
 			continue;
 		}
-		if (bannerPattern.match(line).hasMatch() && numberPattern.match(line).hasMatch()) {
+		if ((bannerPattern.match(line).hasMatch() && numberPattern.match(line).hasMatch()) || qccPattern.match(line).hasMatch()) {
 			return line.left(240);
 		}
 	}
@@ -243,9 +247,19 @@ void probeCompilerVersion(CompilerToolDiscovery* discovery, int startTimeoutMs, 
 	discovery->versionProbeAttempted = true;
 	discovery->versionProbeCommandLine = commandLineText(discovery->executablePath, discovery->descriptor.versionProbeArguments);
 
+	// The probe runs in an empty folder of its own. A QuakeC compiler given no source compiles the
+	// progs.src it finds in its working folder, and `compiler list` probes from wherever it is run:
+	// in the caller's folder that would build (and overwrite) the user's progs.dat.
+	QTemporaryDir probeFolder(QDir(QDir::tempPath()).filePath(QStringLiteral("slopstudio-probe-XXXXXX")));
+	if (!probeFolder.isValid()) {
+		discovery->versionProbeOutcome = CompilerVersionProbeOutcome::Failed;
+		discovery->warnings << QCoreApplication::translate("SlopStudioCompilerRegistry", "Version probe could not create its temporary folder.");
+		return;
+	}
 	QProcess process;
 	process.setProgram(discovery->executablePath);
 	process.setArguments(discovery->descriptor.versionProbeArguments);
+	process.setWorkingDirectory(probeFolder.path());
 	process.setProcessChannelMode(QProcess::MergedChannels);
 	process.start();
 	if (!process.waitForStarted(std::max(100, startTimeoutMs))) {
@@ -385,6 +399,20 @@ QVector<CompilerToolDescriptor> compilerToolDescriptors()
 		tool(QStringLiteral("slopmap3"), QStringLiteral("slopmap3"), QCoreApplication::translate("SlopStudioCompilerRegistry", "SlopMap3"), QStringLiteral("idTech3"), QCoreApplication::translate("SlopStudioCompilerRegistry", "Quake III BSP compiler"), QStringLiteral("external/compilers/slopmap3"), {QStringLiteral("slopmap3"), QStringLiteral("q3mapx")}, slopmap3CandidatePaths({QStringLiteral("slopmap3"), QStringLiteral("q3mapx")}), {QStringLiteral("--version")}, {QStringLiteral("idtech3-bsp"), QStringLiteral("meta"), QStringLiteral("vis"), QStringLiteral("light"), QStringLiteral("shader-aware"), QStringLiteral("slopmap3")}),
 		tool(QStringLiteral("zdbsp"), QStringLiteral("zdbsp"), QCoreApplication::translate("SlopStudioCompilerRegistry", "ZDBSP"), QStringLiteral("idTech1"), QCoreApplication::translate("SlopStudioCompilerRegistry", "Doom node builder"), QStringLiteral("external/compilers/zdbsp"), {QStringLiteral("zdbsp")}, {QStringLiteral("external/compilers/zdbsp/build/zdbsp.exe"), QStringLiteral("external/compilers/zdbsp/build/zdbsp"), QStringLiteral("external/compilers/zdbsp/zdbsp.exe"), QStringLiteral("external/compilers/zdbsp/zdbsp")}, {QStringLiteral("-V")}, {QStringLiteral("doom-nodes"), QStringLiteral("extended-nodes"), QStringLiteral("gl-nodes")}),
 		tool(QStringLiteral("zokumbsp"), QStringLiteral("zokumbsp"), QCoreApplication::translate("SlopStudioCompilerRegistry", "ZokumBSP"), QStringLiteral("idTech1"), QCoreApplication::translate("SlopStudioCompilerRegistry", "Doom node/blockmap/reject builder"), QStringLiteral("external/compilers/zokumbsp"), {QStringLiteral("zokumbsp"), QStringLiteral("zennode")}, {QStringLiteral("external/compilers/zokumbsp/build/zokumbsp.exe"), QStringLiteral("external/compilers/zokumbsp/build/zokumbsp"), QStringLiteral("external/compilers/zokumbsp/src/zokumbsp/zokumbsp.exe"), QStringLiteral("external/compilers/zokumbsp/src/zokumbsp/zokumbsp"), QStringLiteral("external/compilers/zokumbsp/src/zokumbsp/zennode.exe"), QStringLiteral("external/compilers/zokumbsp/src/zokumbsp/zennode")}, {}, {QStringLiteral("doom-nodes"), QStringLiteral("blockmap"), QStringLiteral("reject"), QStringLiteral("visplane-aware")}),
+		// QuakeC compilers the user installs: no bundled source and no build paths, only PATH, the
+		// configured search paths and a chosen program (`compiler set-path`, the Toolchain tab).
+		// FTEQCC prints its version for --version and exits before compiling
+		// (engine/qclib/qccmain.c, QCC_PR_CommandLinePrecompilerOptions). FrikQCC's switches are not
+		// confirmed, and it can wait for a key press, so it is never launched by a probe.
+		tool(QStringLiteral("fteqcc"), QStringLiteral("quakec"), QCoreApplication::translate("SlopStudioCompilerRegistry", "FTEQCC"), QStringLiteral("idTech2"), QCoreApplication::translate("SlopStudioCompilerRegistry", "QuakeC compiler (user-installed)"), QString(), {QStringLiteral("fteqcc64"), QStringLiteral("fteqcc")}, {}, {QStringLiteral("--version")}, {QStringLiteral("quakec"), QStringLiteral("progs-src"), QStringLiteral("user-installed")}),
+		tool(QStringLiteral("gmqcc"), QStringLiteral("quakec"), QCoreApplication::translate("SlopStudioCompilerRegistry", "GMQCC"), QStringLiteral("idTech2"), QCoreApplication::translate("SlopStudioCompilerRegistry", "QuakeC compiler (user-installed)"), QString(), {QStringLiteral("gmqcc")}, {}, {QStringLiteral("--version")}, {QStringLiteral("quakec"), QStringLiteral("progs-src"), QStringLiteral("user-installed")}),
+		tool(QStringLiteral("frikqcc"), QStringLiteral("quakec"), QCoreApplication::translate("SlopStudioCompilerRegistry", "FrikQCC"), QStringLiteral("idTech2"), QCoreApplication::translate("SlopStudioCompilerRegistry", "QuakeC compiler (user-installed)"), QString(), {QStringLiteral("frikqcc")}, {}, {}, {QStringLiteral("quakec"), QStringLiteral("progs-src"), QStringLiteral("user-installed")}, {}, false),
+		// idTech4 maps are built by the game itself: dmap is a console command
+		// of the Doom 3 engine (DOOM-3 neo/tools/compilers/dmap/dmap.cpp), so
+		// the program is the selected installation's executable, passed in as
+		// this tool's path. There is no source folder, and a game is never
+		// started to probe it: it would open its window.
+		tool(QStringLiteral("idtech4-game"), QStringLiteral("game-installation"), QCoreApplication::translate("SlopStudioCompilerRegistry", "idTech4 game executable"), QStringLiteral("idTech4"), QCoreApplication::translate("SlopStudioCompilerRegistry", "Game executable that runs dmap"), QString(), {QStringLiteral("dhewm3"), QStringLiteral("RBDoom3BFG"), QStringLiteral("doom3")}, {}, {}, {QStringLiteral("idtech4-dmap"), QStringLiteral("game-executable"), QStringLiteral("opens-window")}, {QCoreApplication::translate("SlopStudioCompilerRegistry", "The program is the selected game installation's executable. SlopStudio never starts a game to probe it.")}, false),
 	};
 }
 
@@ -452,8 +480,10 @@ CompilerRegistrySummary discoverCompilerTools(const CompilerRegistryOptions& opt
 		discovery.descriptor = descriptor;
 		discovery.capabilityFlags = descriptor.capabilityFlags;
 		discovery.warnings.append(descriptor.readinessWarnings);
-		discovery.sourcePath = absolutePath(rootPath, descriptor.sourcePath);
-		discovery.sourceAvailable = QFileInfo(discovery.sourcePath).isDir();
+		// A tool the user installs has no source folder here at all.
+		const bool userInstalled = descriptor.sourcePath.trimmed().isEmpty();
+		discovery.sourcePath = userInstalled ? QString() : absolutePath(rootPath, descriptor.sourcePath);
+		discovery.sourceAvailable = !userInstalled && QFileInfo(discovery.sourcePath).isDir();
 		discovery.executablePath = findExecutableOverride(descriptor, rootPath, options.executableOverrides, &discovery.warnings);
 		discovery.executablePathOverridden = !discovery.executablePath.isEmpty();
 		if (discovery.executablePath.isEmpty()) {
@@ -463,11 +493,13 @@ CompilerRegistrySummary discoverCompilerTools(const CompilerRegistryOptions& opt
 		if (options.probeVersions) {
 			probeCompilerVersion(&discovery, options.versionProbeStartTimeoutMs, options.versionProbeTimeoutMs);
 		}
-		if (!discovery.sourceAvailable) {
+		if (!discovery.sourceAvailable && !userInstalled) {
 			discovery.warnings << QCoreApplication::translate("SlopStudioCompilerRegistry", "Compiler source directory is missing.");
 		}
 		if (!discovery.executableAvailable) {
-			discovery.warnings << QCoreApplication::translate("SlopStudioCompilerRegistry", "Compiler executable was not found in known build paths or PATH.");
+			discovery.warnings << (userInstalled
+				? QCoreApplication::translate("SlopStudioCompilerRegistry", "SlopStudio does not bundle this compiler, and it was not found on PATH. Install it, then choose its program on the Build page's Toolchain tab or with compiler set-path.")
+				: QCoreApplication::translate("SlopStudioCompilerRegistry", "Compiler executable was not found in known build paths or PATH."));
 		}
 
 		if (discovery.sourceAvailable) {
@@ -496,7 +528,9 @@ QString compilerRegistrySummaryText(const CompilerRegistrySummary& summary)
 		lines << QStringLiteral("%1 [%2]").arg(discovery.descriptor.displayName, discovery.descriptor.id);
 		lines << QCoreApplication::translate("SlopStudioCompilerRegistry", "Engine: %1").arg(discovery.descriptor.engineFamily);
 		lines << QCoreApplication::translate("SlopStudioCompilerRegistry", "Role: %1").arg(discovery.descriptor.role);
-		lines << QCoreApplication::translate("SlopStudioCompilerRegistry", "Source: %1").arg(QDir::toNativeSeparators(discovery.sourcePath));
+		lines << QCoreApplication::translate("SlopStudioCompilerRegistry", "Source: %1").arg(discovery.descriptor.sourcePath.trimmed().isEmpty()
+			? QCoreApplication::translate("SlopStudioCompilerRegistry", "not bundled (user-installed)")
+			: QDir::toNativeSeparators(discovery.sourcePath));
 		lines << QCoreApplication::translate("SlopStudioCompilerRegistry", "Executable: %1").arg(discovery.executablePath.isEmpty() ? QCoreApplication::translate("SlopStudioCompilerRegistry", "not found") : QDir::toNativeSeparators(discovery.executablePath));
 		lines << QCoreApplication::translate("SlopStudioCompilerRegistry", "Executable override: %1").arg(discovery.executablePathOverridden ? QCoreApplication::translate("SlopStudioCompilerRegistry", "yes") : QCoreApplication::translate("SlopStudioCompilerRegistry", "no"));
 		lines << QCoreApplication::translate("SlopStudioCompilerRegistry", "Version: %1").arg(discovery.versionText.isEmpty() ? QCoreApplication::translate("SlopStudioCompilerRegistry", "unknown") : discovery.versionText);

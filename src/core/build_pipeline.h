@@ -74,6 +74,12 @@ struct BuildPipelineRequest {
 	// Values for ${GAME_DIR}, ${MOD} or any variable of a project pipeline;
 	// they win over the pipeline's own.
 	QMap<QString, QString> variables;
+	// For stages whose program is the game itself (idtech4-dmap): the game
+	// installation, its mod folder and the staging root, passed to each such
+	// stage as CompilerCommandRequest passes them.
+	GameInstallationProfile gameInstallation;
+	QString gameModDirectory;
+	QString gameStagingRootPath;
 	bool dryRun = false;
 	bool stopOnFailure = true;
 	bool registerOutputs = false;
@@ -173,6 +179,14 @@ QJsonObject buildPipelineDescriptorJson(const BuildPipelineDescriptor& pipeline)
 // Resolves stages, inputs, and outputs without running anything.
 BuildPipelineResult planBuildPipeline(const BuildPipelineRequest& request);
 BuildPipelineResult runBuildPipeline(const BuildPipelineRequest& request, const BuildPipelineCallbacks& callbacks = {});
+// One compiler profile's run (Run Profile, Re-run Last Compile) as a one-stage pipeline result, so
+// it can be the latest build result: Problems, the leak trail and F4 read it as they read a
+// pipeline's. The pipeline and its stage are named after the profile.
+BuildPipelineResult buildPipelineResultFromCompilerRun(const CompilerRunResult& run);
+// The file a stage's diagnostic names, as Problems opens it: a relative path is taken from the
+// folder the stage ran in (else its input's folder); a line with no file is a line of the stage's
+// input when that is a .map source. Empty when the diagnostic names no file.
+QString buildStageDiagnosticPath(const BuildPipelineStageResult& stage, const CompilerDiagnostic& diagnostic);
 
 QString buildPipelineResultText(const BuildPipelineResult& result);
 QJsonObject buildPipelineResultJson(const BuildPipelineResult& result);
@@ -186,7 +200,8 @@ struct GameLaunchProfile {
 	QString displayName;
 	QString engineFamily;
 	QString description;
-	// Argument templates. Supported tokens: {map}, {mod}, {basedir}, {bsp}.
+	// Argument templates. Supported tokens: {map}, {mod}, {basedir}, {bsp},
+	// {iwad}, {warp}.
 	QStringList argumentTemplates;
 	bool requiresMap = true;
 	// A profile the user made (StudioSettings::userGameLaunchProfiles). Its
@@ -282,9 +297,11 @@ QJsonObject gameLaunchPlanJson(const GameLaunchPlan& plan);
 //
 // Quake-family engines load a map only from a game folder's maps directory
 // (`<root>/id1/maps/start.bsp`), so testing a build means copying it there.
-// Doom-family ports load the built PWAD directly with -file, so nothing is
-// copied for them. Copying writes into the user's game installation, so a plan
-// is only runnable for an installation profile that is not read-only.
+// idTech4 engines likewise load `maps/<name>.map` with the dmap outputs beside
+// it (.proc, .cm, .aas*) and the map's .script. Doom-family ports load the
+// built PWAD directly with -file, so nothing is copied for them. Copying writes
+// into the user's game installation, so a plan is only runnable for an
+// installation profile that is not read-only.
 
 struct GameMapDeployFile {
 	QString sourcePath;
@@ -310,10 +327,21 @@ struct GameMapDeployPlan {
 	[[nodiscard]] bool runnable() const;
 };
 
-// Plans copying `builtMapPath` and its lighting companions (`.lit`, `.lux`)
-// into `<root>/<game folder>/maps`. The game folder is `modDirectory` when it
-// is given, else the game's base folder; it must be a single folder name.
+// Plans copying `builtMapPath` and its companions into
+// `<root>/<game folder>/maps`: `.lit` and `.lux` for a BSP; for idTech4 the
+// map's `.map`, `.script`, `.proc`, `.cm` and `.aas*` files, whichever of them
+// is given. The game folder is `modDirectory` when it is given, else the
+// game's base folder; it must be a single folder name.
+// Compiled QuakeC (`progs.dat`, `qwprogs.dat`, `csprogs.dat`, any `.dat`) goes
+// to the game folder itself, which is where engines load it from, and nothing
+// is needed when the build already wrote it there.
 GameMapDeployPlan planGameMapDeploy(const GameInstallationProfile& installation, const QString& modDirectory, const QString& builtMapPath);
+
+// The map name a launch loads for a built map: the file's base name for a
+// Quake-family .bsp and for an idTech4 .proc or .cm, and for a .map when the
+// installation is idTech4 (whose `map` command finds maps/<name>.map); empty
+// for anything else.
+QString launchMapNameForBuiltMap(const QString& builtMapPath, GameEngineFamily family = GameEngineFamily::Unknown);
 // Copies every file of a runnable plan through a temporary file and a rename,
 // so a failed copy never leaves a half-written map. Nothing else in the
 // installation is touched. `written` receives the destinations written.

@@ -6,6 +6,7 @@
 #include "core/audio_export.h"
 
 #include "core/idtech_image.h"
+#include "core/script_tokenizer.h"
 
 #include <QBuffer>
 #include <QColor>
@@ -1536,66 +1537,34 @@ QStringList syntaxHighlights(const QString& languageId, const QString& text)
 	return highlights;
 }
 
-// Counts unescaped double quotes so an odd result means the line leaves a
-// string open. None of the idTech text formats support multi-line strings.
-int unescapedQuoteCount(const QString& line)
+// Whether a file's text check reads C-like literals and directives: a 'c'
+// character literal, a QuakeC 'x y z' vector or a ZScript 'Name' is a literal
+// whose quotes and braces mean nothing, and a '#' first on a line is a
+// preprocessor directive rather than code.
+bool textCheckReadsCLiterals(const QString& virtualPath)
 {
-	int count = 0;
-	for (int index = 0; index < line.size(); ++index) {
-		if (line.at(index) != QLatin1Char('"')) {
-			continue;
-		}
-		int backslashes = 0;
-		int scan = index - 1;
-		while (scan >= 0 && line.at(scan) == QLatin1Char('\\')) {
-			++backslashes;
-			--scan;
-		}
-		if (backslashes % 2 == 0) {
-			++count;
-		}
-	}
-	return count;
+	static const QSet<QString> extensions {
+		QStringLiteral("qc"), QStringLiteral("qh"), QStringLiteral("c"), QStringLiteral("cc"), QStringLiteral("cpp"), QStringLiteral("cxx"),
+		QStringLiteral("h"), QStringLiteral("hh"), QStringLiteral("hpp"), QStringLiteral("hxx"), QStringLiteral("inl"), QStringLiteral("acs"),
+		QStringLiteral("zs"), QStringLiteral("zsc"), QStringLiteral("script"),
+	};
+	return extensions.contains(normalizedExtension(virtualPath));
 }
 
-QString strippedLineComment(const QString& line)
-{
-	const int comment = line.indexOf(QStringLiteral("//"));
-	if (comment < 0) {
-		return line;
-	}
-	// Do not treat "//" inside a quoted string as a comment.
-	if (unescapedQuoteCount(line.left(comment)) % 2 != 0) {
-		return line;
-	}
-	return line.left(comment);
-}
-
-bool looksMalformedKeyValue(const QString& trimmed)
-{
-	if (!trimmed.startsWith(QLatin1Char('"'))) {
-		return false;
-	}
-	const int closing = trimmed.indexOf(QLatin1Char('"'), 1);
-	if (closing < 0) {
-		return true;
-	}
-	const QString remainder = trimmed.mid(closing + 1).trimmed();
-	if (remainder.isEmpty()) {
-		return true;
-	}
-	return !remainder.startsWith(QLatin1Char('"'));
-}
-
-// The local text check. Each finding keeps the line it names beside its display
-// text, so a caller never has to read the line back out of a translated string.
-QVector<AssetTextDiagnostic> textDiagnostics(const QString& languageId, const QString& text, AssetTextDiagnosticScope scope)
+// The local text check, read with the shared script tokenizer, so a brace or
+// quote inside a comment, a string or (in C-like code) a character literal,
+// a QuakeC vector or a preprocessor line is never counted. Strings end at
+// their line in every format here. Each finding keeps the line and column it
+// names beside its display text, so a caller never has to read them back out
+// of a translated string.
+QVector<AssetTextDiagnostic> textDiagnostics(const QString& languageId, const QString& text, AssetTextDiagnosticScope scope, bool cLiterals)
 {
 	QVector<AssetTextDiagnostic> diagnostics;
 	// A finding on a line (0 for one about the text as a whole), in words.
-	const auto report = [&diagnostics](int line, const QString& message) {
+	const auto report = [&diagnostics](int line, int column, const QString& message) {
 		AssetTextDiagnostic finding;
 		finding.line = line;
+		finding.column = line > 0 ? column : 0;
 		finding.severity = QStringLiteral("warning");
 		finding.message = message;
 		finding.text = line > 0 ? QCoreApplication::translate("SlopStudioAssetTools", "line %1: %2").arg(QString::number(line), message) : message;
@@ -1608,69 +1577,93 @@ QVector<AssetTextDiagnostic> textDiagnostics(const QString& languageId, const QS
 	// read-only sample. In a document being edited they are not problems: a
 	// comment that says "warning" would be underlined and counted as one.
 	const bool sampleHints = scope == AssetTextDiagnosticScope::Preview;
+	ScriptTokenOptions options;
+	options.singleQuotes = cLiterals;
+	options.preprocessor = cLiterals;
+	options.comments = true;
+	ScriptLexer lexer(text, options);
+	ScriptLexeme lexeme;
+	bool pending = lexer.next(&lexeme);
 	int braceBalance = 0;
 	int firstUnbalancedLine = 0;
-	bool inBlockComment = false;
+	int firstUnbalancedColumn = 0;
+	int openCommentLine = 0;
+	int openCommentColumn = 0;
 	int index = 0;
 	for (; index < lines.size() && diagnostics.size() < kMaxDiagnosticLines; ++index) {
 		const QString& rawLine = lines[index];
+		const int lineNumber = index + 1;
 		if (sampleHints && rawLine.size() > 160) {
-			report(index + 1, QCoreApplication::translate("SlopStudioAssetTools", "long line may wrap in compact editors"));
+			report(lineNumber, 0, QCoreApplication::translate("SlopStudioAssetTools", "long line may wrap in compact editors"));
 		}
 		if (sampleHints && (rawLine.contains(QStringLiteral("ERROR"), Qt::CaseInsensitive) || rawLine.contains(QStringLiteral("WARNING"), Qt::CaseInsensitive))) {
-			report(index + 1, QCoreApplication::translate("SlopStudioAssetTools", "compiler-style diagnostic marker"));
+			report(lineNumber, 0, QCoreApplication::translate("SlopStudioAssetTools", "compiler-style diagnostic marker"));
 		}
-		QString line = rawLine;
-		if (inBlockComment) {
-			const int end = line.indexOf(QStringLiteral("*/"));
-			if (end < 0) {
+		const int before = braceBalance;
+		int opens = 0;
+		int closes = 0;
+		bool strayBrace = false;
+		// The line's first two code tokens, for the shader and key/value checks.
+		ScriptLexeme first;
+		ScriptLexeme second;
+		int codeTokens = 0;
+		for (; pending && lexeme.line <= lineNumber; pending = lexer.next(&lexeme)) {
+			if (lexeme.kind == ScriptToken::Comment) {
+				if (lexeme.unterminated) {
+					openCommentLine = lexeme.line;
+					openCommentColumn = lexeme.column;
+				}
 				continue;
 			}
-			line = line.mid(end + 2);
-			inBlockComment = false;
-		}
-		const int blockStart = line.indexOf(QStringLiteral("/*"));
-		if (blockStart >= 0) {
-			const int blockEnd = line.indexOf(QStringLiteral("*/"), blockStart + 2);
-			if (blockEnd < 0) {
-				inBlockComment = true;
-				line = line.left(blockStart);
-			} else {
-				line = line.left(blockStart) + line.mid(blockEnd + 2);
+			if (lexeme.kind == ScriptToken::Include || lexeme.kind == ScriptToken::Directive) {
+				continue;
+			}
+			if (codeTokens == 0) {
+				first = lexeme;
+			} else if (codeTokens == 1) {
+				second = lexeme;
+			}
+			++codeTokens;
+			if (lexeme.kind == ScriptToken::String && lexeme.unterminated) {
+				report(lexeme.line, lexeme.column, QCoreApplication::translate("SlopStudioAssetTools", "unterminated quoted string"));
+			} else if (lexeme.kind == ScriptToken::Name && lexeme.unterminated) {
+				report(lexeme.line, lexeme.column, QCoreApplication::translate("SlopStudioAssetTools", "unterminated single-quoted literal"));
+			} else if (lexeme.kind == ScriptToken::Punct && text[lexeme.offset] == QLatin1Char('{')) {
+				++opens;
+				if (braceBalance++ == 0) {
+					firstUnbalancedLine = lexeme.line;
+					firstUnbalancedColumn = lexeme.column;
+				}
+			} else if (lexeme.kind == ScriptToken::Punct && text[lexeme.offset] == QLatin1Char('}')) {
+				++closes;
+				if (--braceBalance < 0) {
+					// One finding a line, at the first brace with nothing open.
+					if (!strayBrace) {
+						report(lexeme.line, lexeme.column, QCoreApplication::translate("SlopStudioAssetTools", "unexpected closing brace"));
+						strayBrace = true;
+					}
+					braceBalance = 0;
+					firstUnbalancedLine = 0;
+					firstUnbalancedColumn = 0;
+				}
 			}
 		}
-		line = strippedLineComment(line);
-		const QString trimmed = line.trimmed();
-		if (trimmed.isEmpty()) {
+		if (codeTokens == 0) {
 			continue;
 		}
-		if (unescapedQuoteCount(line) % 2 != 0) {
-			report(index + 1, QCoreApplication::translate("SlopStudioAssetTools", "unterminated quoted string"));
-		}
-		const int opens = static_cast<int>(line.count(QLatin1Char('{')));
-		const int closes = static_cast<int>(line.count(QLatin1Char('}')));
-		const int before = braceBalance;
-		braceBalance += opens - closes;
-		if (before == 0 && braceBalance > 0) {
-			firstUnbalancedLine = index + 1;
-		}
-		if (braceBalance < 0) {
-			report(index + 1, QCoreApplication::translate("SlopStudioAssetTools", "unexpected closing brace"));
-			braceBalance = 0;
-			firstUnbalancedLine = 0;
-		}
-		if (isShader && before >= 1 && opens == 0 && closes == 0) {
-			int tokenEnd = 0;
-			while (tokenEnd < trimmed.size() && !trimmed.at(tokenEnd).isSpace()) {
+		if (isShader && before >= 1 && opens == 0 && closes == 0 && first.line == lineNumber) {
+			qsizetype tokenEnd = first.column - 1;
+			while (tokenEnd < rawLine.size() && !rawLine.at(tokenEnd).isSpace()) {
 				++tokenEnd;
 			}
-			const QString token = trimmed.left(tokenEnd).toLower();
+			const QString token = rawLine.mid(first.column - 1, tokenEnd - (first.column - 1)).toLower();
 			if (!token.isEmpty() && !token.startsWith(QStringLiteral("q3map_")) && !shaderKnownDirectiveSet().contains(token)) {
-				report(index + 1, QCoreApplication::translate("SlopStudioAssetTools", "unknown shader directive '%1'").arg(token));
+				report(lineNumber, first.column, QCoreApplication::translate("SlopStudioAssetTools", "unknown shader directive '%1'").arg(token));
 			}
 		}
-		if (isKeyValue && looksMalformedKeyValue(trimmed)) {
-			report(index + 1, QCoreApplication::translate("SlopStudioAssetTools", "malformed key/value pair"));
+		// "key" "value": a quoted key needs a quoted value after it.
+		if (isKeyValue && first.kind == ScriptToken::String && (first.unterminated || codeTokens < 2 || second.kind != ScriptToken::String)) {
+			report(lineNumber, first.column, QCoreApplication::translate("SlopStudioAssetTools", "malformed key/value pair"));
 		}
 	}
 	if (index < lines.size()) {
@@ -1679,20 +1672,20 @@ QVector<AssetTextDiagnostic> textDiagnostics(const QString& languageId, const QS
 		// here, every file with enough findings would also get a block "never
 		// closed" at whatever depth the last line read happened to be.
 		if (scope == AssetTextDiagnosticScope::Editor) {
-			report(0, QCoreApplication::translate("SlopStudioAssetTools", "The check stopped after %1 findings; the rest of the file was not read.").arg(diagnostics.size()));
+			report(0, 0, QCoreApplication::translate("SlopStudioAssetTools", "The check stopped after %1 findings; the rest of the file was not read.").arg(diagnostics.size()));
 			diagnostics.last().severity = QStringLiteral("info");
 		}
 		return diagnostics;
 	}
 	if (braceBalance > 0) {
 		if (firstUnbalancedLine > 0) {
-			report(firstUnbalancedLine, QCoreApplication::translate("SlopStudioAssetTools", "block opened here is never closed (brace balance %1)").arg(braceBalance));
+			report(firstUnbalancedLine, firstUnbalancedColumn, QCoreApplication::translate("SlopStudioAssetTools", "block opened here is never closed (brace balance %1)").arg(braceBalance));
 		} else {
-			report(0, QCoreApplication::translate("SlopStudioAssetTools", "brace balance: %1").arg(braceBalance));
+			report(0, 0, QCoreApplication::translate("SlopStudioAssetTools", "brace balance: %1").arg(braceBalance));
 		}
 	}
-	if (inBlockComment) {
-		report(0, QCoreApplication::translate("SlopStudioAssetTools", "unterminated block comment reaches the end of the sample"));
+	if (openCommentLine > 0) {
+		report(openCommentLine, openCommentColumn, QCoreApplication::translate("SlopStudioAssetTools", "unterminated block comment reaches the end of the sample"));
 	}
 	return diagnostics;
 }
@@ -1730,7 +1723,7 @@ AssetAnalysis analyzeText(const QString& virtualPath, const QByteArray& bytes, q
 	analysis.textSyntaxEngine = QCoreApplication::translate("SlopStudioAssetTools", "SlopStudio local script analysis");
 	analysis.textSaveState = QCoreApplication::translate("SlopStudioAssetTools", "clean read-only preview");
 	analysis.textHighlightLines = syntaxHighlights(languageId, decoded);
-	analysis.textDiagnostics = textDiagnostics(languageId, decoded, AssetTextDiagnosticScope::Preview);
+	analysis.textDiagnostics = textDiagnostics(languageId, decoded, AssetTextDiagnosticScope::Preview, textCheckReadsCLiterals(virtualPath));
 	analysis.textDiagnosticLines = textDiagnosticLines(analysis.textDiagnostics);
 	analysis.detailLines << QCoreApplication::translate("SlopStudioAssetTools", "Language: %1").arg(analysis.textLanguageName);
 	analysis.detailLines << QCoreApplication::translate("SlopStudioAssetTools", "Syntax engine: %1").arg(analysis.textSyntaxEngine);
@@ -2194,7 +2187,7 @@ AssetAnalysis analyzeAssetSample(const QString& virtualPath, const QByteArray& b
 
 QVector<AssetTextDiagnostic> assetTextDiagnostics(const QString& virtualPath, const QString& text, AssetTextDiagnosticScope scope)
 {
-	return textDiagnostics(languageIdForPath(virtualPath), text, scope);
+	return textDiagnostics(languageIdForPath(virtualPath), text, scope, textCheckReadsCLiterals(virtualPath));
 }
 
 AssetAudioPeaks extractWavePeaks(const QByteArray& bytes, int bucketCount)

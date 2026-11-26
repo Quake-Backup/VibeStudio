@@ -162,6 +162,7 @@ bool ApplicationShell::saveProjectReleaseSettings(const ProjectReleaseSettings& 
 
 void ApplicationShell::showReleaseDialog(const QString& scopeId, const QStringList& items)
 {
+	if (!confirmCodeTabsSavedForBuild()) { return; }
 	bool known = false;
 	const ReleaseScope scope = releaseScopeFromId(scopeId.isEmpty() ? QStringLiteral("project") : scopeId, &known);
 	if (m_releaseDialog) {

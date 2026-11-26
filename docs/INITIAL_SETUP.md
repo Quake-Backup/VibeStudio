@@ -963,7 +963,9 @@ choices sit on Settings > Appearance and Language beside it.
 
 ### 4. Game Installations
 
-- [x] Auto-detect Steam and GOG install candidates.
+- [x] Auto-detect Steam and GOG install candidates, the idTech4 games (Doom 3,
+  Quake 4, Prey, The Dark Mod) included; for those the installation is also
+  the map compiler, through the game's own `dmap`.
 - [x] Let users skip game installation setup and resume it later.
 - [ ] Detect source ports where possible.
 - [x] Let users add installs manually.

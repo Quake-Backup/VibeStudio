@@ -1,6 +1,8 @@
 #include "core/level_view_filters.h"
 
 #include "core/entity_builtin_catalogue.h"
+#include "core/idtech4_decls.h"
+#include "core/level_idtech4.h"
 #include "core/material_library.h"
 
 #include <QCoreApplication>
@@ -40,10 +42,14 @@ constexpr qint64 kSurfaceNoDraw = 0x80;
 constexpr qint64 kSurfaceHint = 0x100;
 constexpr qint64 kSurfaceSkip = 0x200;
 
-// Which formats offer a kind.
+// Which maps offer a kind. Quake3 includes idTech4, which shares the text
+// form; Quake3Only and NotIdTech4 leave it out; IdTech4 is idTech4 alone.
 enum class FilterFormats {
 	QuakeFamily,
 	Quake3,
+	Quake3Only,
+	NotIdTech4,
+	IdTech4,
 };
 
 struct FilterEntry {
@@ -67,9 +73,9 @@ constexpr FilterEntry kQuakeFilters[] = {
 	{"patches", QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Patches"),
 		QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Quake III curved surfaces."), FilterFormats::Quake3},
 	{"detail", QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Detail"),
-		QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Brushes with the detail content flag, and func_detail entities.")},
+		QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Brushes with the detail content flag, and func_detail entities."), FilterFormats::NotIdTech4},
 	{"structural", QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Structural"),
-		QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Brushes that seal and split the map: on Quake II and III maps every brush without the detail flag outside func_detail, on Quake maps worldspawn and every brush entity but func_detail.")},
+		QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Brushes that seal and split the map: on Quake II and III maps every brush without the detail flag outside func_detail, on Quake maps worldspawn and every brush entity but func_detail."), FilterFormats::NotIdTech4},
 	{"clip", QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Clip"),
 		QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Player, monster and weapon clip brushes and patches; on Quake III maps bot clip has a filter of its own.")},
 	{"player-clip", QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Player Clip"),
@@ -77,29 +83,39 @@ constexpr FilterEntry kQuakeFilters[] = {
 	{"monster-clip", QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Monster Clip"),
 		QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Brushes and patches made wholly of monster clip: the monster clip content flag, surfaceparm monsterclip, a monsterclip texture, or Quake's clip, which stops monsters too.")},
 	{"weapon-clip", QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Weapon Clip"),
-		QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Brushes and patches made wholly of weapon clip, such as Quake III's weapclip and fullclip, which stop shots as well as players.")},
+		QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Brushes and patches made wholly of weapon clip, such as Quake III's weapclip and fullclip, which stop shots as well as players."), FilterFormats::NotIdTech4},
+	{"moveable-clip", QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Moveable Clip"),
+		QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "idTech4 brushes and patches made wholly of moveable clip, which stops physics objects: textures/common/moveable_clip, clip_plusmovables, or a material with the moveableclip surface parm."), FilterFormats::IdTech4},
 	{"botclip", QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Bot Clip"),
-		QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Quake III brushes made wholly of botclip or donotenter, which only bots see."), FilterFormats::Quake3},
+		QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Quake III brushes made wholly of botclip or donotenter, which only bots see."), FilterFormats::Quake3Only},
 	{"hint", QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Hint"),
-		QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Brushes with a hint face or the hint surface flag, which guide the visibility split.")},
+		QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Brushes with a hint face or the hint surface flag, which guide the visibility split."), FilterFormats::NotIdTech4},
 	{"skip", QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Skip"),
-		QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Brushes skipped on every face, and skip faces on other brushes, such as a hint brush's sides, in the camera. On Quake maps skip counts as caulk and only hintskip counts here.")},
+		QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Brushes skipped on every face, and skip faces on other brushes, such as a hint brush's sides, in the camera. On Quake maps skip counts as caulk and only hintskip counts here."), FilterFormats::NotIdTech4},
 	{"caulk", QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Caulk"),
 		QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Brushes caulked on every face, and caulk faces on other brushes in the camera. On Quake maps skip counts as caulk.")},
 	{"nodraw", QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Nodraw"),
-		QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Brushes that draw nothing in game: every face has the nodraw surface flag, a Quake III shader with surfaceparm nodraw, or a nodraw texture.")},
+		QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Brushes that draw nothing in game: every face has the nodraw surface flag, a Quake III shader with surfaceparm nodraw, a Doom 3 material with no stages, or a nodraw texture.")},
+	{"shadows", QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Shadow Casters"),
+		QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "idTech4 brushes made wholly of shadow-only material, which draws nothing but casts shadows: textures/common/shadow and its variants, or a material that forces shadows without stages."), FilterFormats::IdTech4},
 	{"areaportals", QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Area Portals"),
-		QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Brushes with an areaportal face or the area portal content flag, and Quake II func_areaportal entities.")},
+		QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Brushes with an areaportal face or the area portal content flag, and Quake II func_areaportal entities."), FilterFormats::NotIdTech4},
+	{"visportals", QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Visportals"),
+		QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "idTech4 brushes with a visportal face, which dmap turns into the portals between areas: textures/editor/visportal, or a material with the areaportal surface parm."), FilterFormats::IdTech4},
+	{"aas-solid", QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "AAS Solid"),
+		QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "idTech4 brushes made wholly of textures/editor/aassolid, which only the monsters' navigation (AAS) treats as solid."), FilterFormats::IdTech4},
+	{"aas-obstacle", QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "AAS Obstacle"),
+		QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "idTech4 brushes made wholly of textures/editor/aasobstacle, which mark obstacles for the monsters' navigation (AAS)."), FilterFormats::IdTech4},
 	{"clusterportals", QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Cluster Portals"),
-		QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Quake III brushes made wholly of clusterportal, which split bot route clusters."), FilterFormats::Quake3},
+		QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Quake III brushes made wholly of clusterportal, which split bot route clusters."), FilterFormats::Quake3Only},
 	{"lightgrid", QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Light Grid"),
-		QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Quake III brushes made wholly of lightgrid, which bound the compiler's light grid."), FilterFormats::Quake3},
+		QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Quake III brushes made wholly of lightgrid, which bound the compiler's light grid."), FilterFormats::Quake3Only},
 	{"sky", QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Sky"),
 		QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Brushes with a sky face: a Quake III shader with skyParms or surfaceparm sky, or else a sky texture or the sky surface flag.")},
 	{"liquids", QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Liquids"),
 		QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Water, slime and lava brushes: a Quake III shader with surfaceparm water, slime or lava, or else a liquid texture or content flag.")},
 	{"fog", QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Fog"),
-		QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Quake III fog volumes: a brush with a shader that declares surfaceparm fog or fogParms, the fog content flag, or else a texture in a fog or fogs folder or named fog, such as sfx/fog_red."), FilterFormats::Quake3},
+		QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Quake III fog volumes: a brush with a shader that declares surfaceparm fog or fogParms, the fog content flag, or else a texture in a fog or fogs folder or named fog, such as sfx/fog_red."), FilterFormats::Quake3Only},
 	{"translucent", QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Translucent"),
 		QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Brushes and patches with a see-through face: Quake II's 33% and 66% translucent flags, Quake's { fence textures, or a Quake III shader with qer_trans, alphaFunc or fog.")},
 	{"decals", QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Decals"),
@@ -109,7 +125,7 @@ constexpr FilterEntry kQuakeFilters[] = {
 	{"lights", QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Lights"),
 		QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Entities whose class begins with light.")},
 	{"triggers", QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Triggers"),
-		QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Entities whose class begins with trigger_.")},
+		QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Entities whose class begins with trigger_, and on idTech4 maps brushes made wholly of trigger materials such as textures/common/trigmulti.")},
 	{"monsters", QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Monsters"),
 		QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Entities whose class begins with monster_.")},
 	{"items", QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Items and Weapons"),
@@ -119,7 +135,7 @@ constexpr FilterEntry kQuakeFilters[] = {
 	{"paths", QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Paths"),
 		QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Path corners and other entities whose class begins with path_.")},
 	{"models", QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "Models"),
-		QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "misc_model and misc_gamemodel entities.")},
+		QT_TRANSLATE_NOOP("SlopStudioLevelViewFilters", "misc_model and misc_gamemodel entities, and on idTech4 maps every entity whose model key names a model file or decl, such as a func_static.")},
 };
 
 QString translated(const char* text)
@@ -134,7 +150,24 @@ bool isQuakeFamily(const LevelMapDocument& document)
 
 bool offeredFor(const FilterEntry& entry, const LevelMapDocument& document)
 {
-	return isQuakeFamily(document) && (entry.formats == FilterFormats::QuakeFamily || document.format == LevelMapFormat::Quake3Map);
+	if (!isQuakeFamily(document)) {
+		return false;
+	}
+	const bool quake3 = document.format == LevelMapFormat::Quake3Map;
+	const bool idTech4 = levelMapIsIdTech4(document);
+	switch (entry.formats) {
+	case FilterFormats::QuakeFamily:
+		return true;
+	case FilterFormats::Quake3:
+		return quake3;
+	case FilterFormats::Quake3Only:
+		return quake3 && !idTech4;
+	case FilterFormats::NotIdTech4:
+		return !idTech4;
+	case FilterFormats::IdTech4:
+		return idTech4;
+	}
+	return false;
 }
 
 const FilterEntry* entryForId(const QString& id)
@@ -153,6 +186,8 @@ const FilterEntry* entryForId(const QString& id)
 struct FilterGame {
 	bool quake = false;
 	bool quake3 = false;
+	// An idTech4 map: Doom 3 material names and decls, no face flags.
+	bool idTech4 = false;
 	// The open package's shaders, read only on Quake III maps, and what each
 	// texture name resolved to during this query, so a map's many faces with
 	// one texture look it up once.
@@ -164,8 +199,10 @@ FilterGame filterGame(const LevelMapDocument& document, const LevelViewFilterMat
 {
 	FilterGame game;
 	game.quake3 = document.format == LevelMapFormat::Quake3Map;
+	game.idTech4 = levelMapIsIdTech4(document);
 	game.quake = document.format == LevelMapFormat::QuakeMap && builtinEntityGameForMap(document) == BuiltinEntityGame::Quake;
-	game.materials = game.quake3 && !materials.isEmpty() ? &materials : nullptr;
+	const bool known = game.idTech4 ? !materials.doom3.isEmpty() : !materials.shaders.isEmpty();
+	game.materials = game.quake3 && known ? &materials : nullptr;
 	return game;
 }
 
@@ -230,7 +267,7 @@ const LevelViewFilterShader* shaderFor(const FilterSurface& surface, const Filte
 	if (known != game.resolved.cend()) {
 		return known.value();
 	}
-	const LevelViewFilterShader* shader = game.materials->find(surface.texture);
+	const LevelViewFilterShader* shader = game.idTech4 ? game.materials->findDoom3(surface.texture) : game.materials->find(surface.texture);
 	game.resolved.insert(surface.texture, shader);
 	return shader;
 }
@@ -240,14 +277,31 @@ const LevelViewFilterShader* shaderFor(const FilterSurface& surface, const Filte
 // clip, which the compilers turn into hull clipping, stops monsters as well.
 bool isPlayerClipSurface(const FilterSurface& surface, const QString& base, const LevelViewFilterShader* shader)
 {
+	// Doom 3 spells its clip materials with underscores: player_clip,
+	// full_clip, and clip_plusmovables, which stops players too.
 	return (surface.contentFlags & kContentsPlayerClip) != 0 || (shader && shader->playerClip) || base == QLatin1String("clip")
-		|| base.contains(QLatin1String("playerclip")) || base.contains(QLatin1String("fullclip")) || base.contains(QLatin1String("clipfull"));
+		|| base.contains(QLatin1String("playerclip")) || base.contains(QLatin1String("fullclip")) || base.contains(QLatin1String("clipfull"))
+		|| base.contains(QLatin1String("player_clip")) || base.contains(QLatin1String("full_clip")) || base.contains(QLatin1String("clip_plusmovables"));
 }
 
 bool isMonsterClipSurface(const FilterSurface& surface, const QString& base, const LevelViewFilterShader* shader, const FilterGame& game)
 {
 	return (surface.contentFlags & kContentsMonsterClip) != 0 || (shader && shader->monsterClip) || base.contains(QLatin1String("monsterclip"))
-		|| base.contains(QLatin1String("clipmonster")) || base.contains(QLatin1String("monclip")) || (game.quake && base == QLatin1String("clip"));
+		|| base.contains(QLatin1String("clipmonster")) || base.contains(QLatin1String("monclip")) || base.contains(QLatin1String("monster_clip"))
+		|| (game.quake && base == QLatin1String("clip"));
+}
+
+// Doom 3's moveable clip, which stops physics objects only.
+bool isMoveableClipSurface(const QString& base, const LevelViewFilterShader* shader)
+{
+	return (shader && shader->moveableClip) || base.contains(QLatin1String("moveable_clip")) || base.contains(QLatin1String("moveableclip"))
+		|| base.contains(QLatin1String("clip_plusmovables"));
+}
+
+// Doom 3's collision surfaces (textures/common/collision), which only clip.
+bool isCollisionSurface(const QString& base, const LevelViewFilterShader* shader)
+{
+	return (shader && shader->collision) || base == QLatin1String("collision");
 }
 
 bool isWeaponClipSurface(const QString& base)
@@ -263,7 +317,28 @@ bool surfaceMatches(const FilterSurface& surface, const QString& filterId, const
 	if (filterId == QLatin1String("clip")) {
 		// Quake III's bot clip has a kind of its own there.
 		const bool clipTexture = base.contains(QLatin1String("clip")) && !(game.quake3 && isBotClipTexture(surface.texture));
-		return clipTexture || isPlayerClipSurface(surface, base, shader) || isMonsterClipSurface(surface, base, shader, game) || isWeaponClipSurface(base);
+		const bool doom3Clip = game.idTech4 && (isMoveableClipSurface(base, shader) || isCollisionSurface(base, shader));
+		return clipTexture || doom3Clip || isPlayerClipSurface(surface, base, shader) || isMonsterClipSurface(surface, base, shader, game)
+			|| isWeaponClipSurface(base);
+	}
+	if (filterId == QLatin1String("moveable-clip")) {
+		return isMoveableClipSurface(base, shader);
+	}
+	if (filterId == QLatin1String("visportals")) {
+		return base == QLatin1String("visportal") || (shader && shader->areaPortal);
+	}
+	if (filterId == QLatin1String("aas-solid")) {
+		return base == QLatin1String("aassolid") || (shader && shader->aasSolid);
+	}
+	if (filterId == QLatin1String("aas-obstacle")) {
+		return base == QLatin1String("aasobstacle") || (shader && shader->aasObstacle);
+	}
+	if (filterId == QLatin1String("shadows")) {
+		return texturePath(surface.texture).startsWith(QLatin1String("common/shadow")) || (shader && shader->shadowOnly);
+	}
+	if (filterId == QLatin1String("trigger-faces")) {
+		// Doom 3's trigger materials: trigmulti, trigonce, trighurt and the rest.
+		return texturePath(surface.texture).startsWith(QLatin1String("common/trig")) || (shader && shader->trigger);
 	}
 	if (filterId == QLatin1String("player-clip")) {
 		return isPlayerClipSurface(surface, base, shader);
@@ -361,14 +436,15 @@ bool needsEveryFace(const QString& filterId)
 	return filterId == QLatin1String("caulk") || filterId == QLatin1String("skip") || filterId == QLatin1String("clip")
 		|| filterId == QLatin1String("player-clip") || filterId == QLatin1String("monster-clip") || filterId == QLatin1String("weapon-clip")
 		|| filterId == QLatin1String("botclip") || filterId == QLatin1String("nodraw") || filterId == QLatin1String("clusterportals")
-		|| filterId == QLatin1String("lightgrid");
+		|| filterId == QLatin1String("lightgrid") || filterId == QLatin1String("moveable-clip") || filterId == QLatin1String("shadows")
+		|| filterId == QLatin1String("aas-solid") || filterId == QLatin1String("aas-obstacle") || filterId == QLatin1String("trigger-faces");
 }
 
 bool isFaceKind(const QString& filterId)
 {
 	return needsEveryFace(filterId) || filterId == QLatin1String("hint") || filterId == QLatin1String("sky") || filterId == QLatin1String("liquids")
 		|| filterId == QLatin1String("fog") || filterId == QLatin1String("translucent") || filterId == QLatin1String("detail")
-		|| filterId == QLatin1String("areaportals") || filterId == QLatin1String("decals");
+		|| filterId == QLatin1String("areaportals") || filterId == QLatin1String("decals") || filterId == QLatin1String("visportals");
 }
 
 // Kinds that also hide their faces one at a time on brushes they do not name
@@ -384,7 +460,7 @@ bool hidesFacesOneByOne(const QString& filterId)
 bool takesPatches(const QString& filterId)
 {
 	return filterId == QLatin1String("clip") || filterId == QLatin1String("player-clip") || filterId == QLatin1String("monster-clip")
-		|| filterId == QLatin1String("weapon-clip") || filterId == QLatin1String("translucent");
+		|| filterId == QLatin1String("weapon-clip") || filterId == QLatin1String("translucent") || filterId == QLatin1String("moveable-clip");
 }
 
 bool brushMatches(const LevelMapBrush& brush, const QString& filterId, const FilterGame& game)
@@ -424,6 +500,19 @@ bool isLightClass(const QString& className)
 bool isModelClass(const QString& className)
 {
 	return classStarts(className, {"misc_model", "misc_gamemodel"});
+}
+
+// An idTech4 entity whose model key names a model file or decl rather than
+// its own brushes, such as a func_static or func_animate with a mesh.
+bool placesIdTech4Model(const LevelMapEntity& entity)
+{
+	const IdTech4ModelKind kind = idTech4EntityModelValue(entity).kind;
+	return kind == IdTech4ModelKind::File || kind == IdTech4ModelKind::Decl;
+}
+
+bool isModelEntity(const LevelMapEntity& entity, const FilterGame& game)
+{
+	return isModelClass(entity.className) || (game.idTech4 && placesIdTech4Model(entity));
 }
 
 // Whether the built-in Quake, Quake II or Quake III catalogue defines a class
@@ -618,6 +707,13 @@ QVector<LevelMapSelectionRef> quakeMatches(const LevelMapDocument& document, con
 				}
 			}
 		}
+		if (filterId == QLatin1String("visportals")) {
+			for (const LevelMapPatch& patch : document.patches) {
+				if (surfaceMatches({patch.textureName}, filterId, game)) {
+					matches.push_back({LevelMapSelectionKind::QuakePatch, patch.id});
+				}
+			}
+		}
 		if (filterId == QLatin1String("areaportals")) {
 			// Quake II marks an area portal with an entity, whatever the
 			// textures of its brushes.
@@ -629,12 +725,14 @@ QVector<LevelMapSelectionRef> quakeMatches(const LevelMapDocument& document, con
 		}
 		return matches;
 	}
+	QSet<int> triggerEntities;
 	for (const LevelMapEntity& entity : document.entities) {
 		if (entity.id == world) {
 			continue;
 		}
-		// A brush entity owns brushes or patches, or has a brush class.
-		const bool brushEntity = owners.contains(entity.id) || isBuiltinBrushClass(entity.className);
+		// A brush entity owns brushes or patches, or has a brush class; an
+		// idTech4 func_static that only places a model is not one.
+		const bool brushEntity = owners.contains(entity.id) || (isBuiltinBrushClass(entity.className) && !(game.idTech4 && placesIdTech4Model(entity)));
 		const bool worldClass = levelViewFilterWorldClass(entity.className);
 		bool match = false;
 		if (filterId == QLatin1String("entities")) {
@@ -644,11 +742,14 @@ QVector<LevelMapSelectionRef> quakeMatches(const LevelMapDocument& document, con
 		} else if (filterId == QLatin1String("func-groups")) {
 			match = entity.className.trimmed().compare(QStringLiteral("func_group"), Qt::CaseInsensitive) == 0;
 		} else if (filterId == QLatin1String("point-entities")) {
-			match = !brushEntity && !worldClass && !isLightClass(entity.className) && !isModelClass(entity.className);
+			match = !brushEntity && !worldClass && !isLightClass(entity.className) && !isModelEntity(entity, game);
 		} else if (filterId == QLatin1String("lights")) {
 			match = isLightClass(entity.className);
 		} else if (filterId == QLatin1String("triggers")) {
 			match = classStarts(entity.className, {"trigger_"});
+			if (match) {
+				triggerEntities.insert(entity.id);
+			}
 		} else if (filterId == QLatin1String("monsters")) {
 			match = classStarts(entity.className, {"monster_"});
 		} else if (filterId == QLatin1String("items")) {
@@ -658,10 +759,19 @@ QVector<LevelMapSelectionRef> quakeMatches(const LevelMapDocument& document, con
 		} else if (filterId == QLatin1String("paths")) {
 			match = classStarts(entity.className, {"path_"});
 		} else if (filterId == QLatin1String("models")) {
-			match = isModelClass(entity.className);
+			match = isModelEntity(entity, game);
 		}
 		if (match) {
 			matches.push_back({LevelMapSelectionKind::Entity, entity.id});
+		}
+	}
+	if (filterId == QLatin1String("triggers") && game.idTech4) {
+		// Brushes of trigger material outside a trigger_ entity, such as
+		// trigger brushes still in worldspawn.
+		for (const LevelMapBrush& brush : document.brushes) {
+			if (!triggerEntities.contains(brush.entityId) && brushMatches(brush, QStringLiteral("trigger-faces"), game)) {
+				matches.push_back({LevelMapSelectionKind::QuakeBrush, brush.id});
+			}
 		}
 	}
 	return matches;
@@ -902,6 +1012,21 @@ const LevelViewFilterShader* LevelViewFilterMaterials::find(const QString& textu
 	return bare != shaders.cend() ? &bare.value() : nullptr;
 }
 
+const LevelViewFilterShader* LevelViewFilterMaterials::findDoom3(const QString& textureName) const
+{
+	if (doom3.isEmpty() || textureName.trimmed().isEmpty()) {
+		return nullptr;
+	}
+	// The decl manager drops an extension (MakeNameCanonical) and adds no
+	// folder.
+	const auto whole = doom3.constFind(materialLookupKey(textureName));
+	if (whole != doom3.cend()) {
+		return &whole.value();
+	}
+	const auto canonical = doom3.constFind(materialLookupKey(idTech4CanonicalDeclName(textureName)));
+	return canonical != doom3.cend() ? &canonical.value() : nullptr;
+}
+
 // Radiant's editor flags from a Quake III shader (NRC plugins/shaders/shaders.cpp
 // at 449778b3: qer_trans and surfaceparm fog set QER_TRANS, qer_alphafunc
 // QER_ALPHATEST, skyparms QER_SKY, surfaceparm water, lava and slime
@@ -924,13 +1049,28 @@ LevelViewFilterShader levelViewFilterShader(const MaterialDefinition& definition
 	for (const MaterialStage& stage : definition.stages) {
 		shader.alphaTested = shader.alphaTested || stage.alphaTest != MaterialAlphaTest::None;
 	}
-	shader.liquid = parm("water") || parm("slime") || parm("lava");
+	// Doom 3's liquid is a surface type its water materials carry.
+	shader.liquid = parm("water") || parm("slime") || parm("lava") || (definition.engine == MaterialEngine::Doom3 && parm("liquid"));
 	shader.playerClip = parm("playerclip");
 	shader.monsterClip = parm("monsterclip");
 	shader.botClip = parm("botclip") || parm("donotenter");
 	shader.sky = definition.isSky();
 	shader.nodraw = parm("nodraw");
 	shader.fog = definition.isFog();
+	if (definition.engine == MaterialEngine::Doom3) {
+		// Doom 3's infoParms (Material.cpp); a material without stages draws
+		// nothing, and one that forces shadows without them only casts them.
+		shader.moveableClip = parm("moveableclip");
+		shader.areaPortal = parm("areaportal");
+		shader.aasSolid = parm("aassolid");
+		shader.aasObstacle = parm("aasobstacle");
+		shader.trigger = parm("trigger");
+		shader.collision = parm("collision");
+		const bool drawsNothing = definition.stages.isEmpty() && !definition.isSky() && !definition.isLight();
+		shader.nodraw = shader.nodraw || drawsNothing;
+		shader.shadowOnly = drawsNothing && definition.hasFlag(QStringLiteral("forceshadows"));
+		shader.fog = false;
+	}
 	for (const QString& name : definition.surfaceParms) {
 		const QString lowered = name.trimmed().toLower();
 		if (!lowered.isEmpty() && !shader.surfaceParms.contains(lowered)) {
@@ -951,22 +1091,23 @@ LevelViewFilterMaterials levelViewFilterMaterials(const MaterialLibrary& library
 		return materials;
 	}
 	for (const MaterialScript& script : library.scripts) {
-		materials.scriptCount += script.engine == MaterialEngine::Quake3 ? 1 : 0;
+		materials.scriptCount += script.engine == MaterialEngine::Quake3 || script.engine == MaterialEngine::Doom3 ? 1 : 0;
 	}
 	for (int index = 0; index < library.entries.size(); ++index) {
 		const MaterialLibraryEntry& entry = library.entries.at(index);
 		// The definition the game uses: a shadowed one never draws.
-		if (entry.engine != MaterialEngine::Quake3 || entry.shadowed) {
+		if ((entry.engine != MaterialEngine::Quake3 && entry.engine != MaterialEngine::Doom3) || entry.shadowed) {
 			continue;
 		}
+		QHash<QString, LevelViewFilterShader>& target = entry.engine == MaterialEngine::Doom3 ? materials.doom3 : materials.shaders;
 		const QString key = materialLookupKey(entry.name);
 		if (const MaterialScript* script = library.script(index); script && entry.materialIndex >= 0 && entry.materialIndex < script->materials.size()) {
-			materials.shaders.insert(key, levelViewFilterShader(script->materials.at(entry.materialIndex)));
+			target.insert(key, levelViewFilterShader(script->materials.at(entry.materialIndex)));
 			++materials.scriptedShaderCount;
-		} else if (entry.scriptIndex == -2 && !materials.shaders.contains(key)) {
+		} else if (entry.scriptIndex == -2 && !target.contains(key)) {
 			// An image no script defines draws with the default shader, which
 			// has no flags, so names say nothing about it.
-			materials.shaders.insert(key, LevelViewFilterShader());
+			target.insert(key, LevelViewFilterShader());
 		}
 	}
 	return materials;
@@ -976,7 +1117,7 @@ LevelViewFilterMaterials scanLevelViewFilterMaterials(const PackageArchiveReader
 {
 	MaterialLibraryOptions options;
 	options.includeClassic = false;
-	options.engines = {MaterialEngine::Quake3};
+	options.engines = {MaterialEngine::Quake3, MaterialEngine::Doom3};
 	const MaterialLibrary library = scanMaterialLibrary(reader, options, [&cancelled](int, int, const QString&) { return !cancelled || !cancelled(); });
 	return levelViewFilterMaterials(library);
 }
@@ -985,7 +1126,9 @@ bool levelViewFilterReadsMaterials(const QString& filterId)
 {
 	return filterId == QLatin1String("translucent") || filterId == QLatin1String("liquids") || filterId == QLatin1String("clip")
 		|| filterId == QLatin1String("player-clip") || filterId == QLatin1String("monster-clip") || filterId == QLatin1String("botclip")
-		|| filterId == QLatin1String("sky") || filterId == QLatin1String("nodraw") || filterId == QLatin1String("fog");
+		|| filterId == QLatin1String("sky") || filterId == QLatin1String("nodraw") || filterId == QLatin1String("fog")
+		|| filterId == QLatin1String("moveable-clip") || filterId == QLatin1String("visportals") || filterId == QLatin1String("aas-solid")
+		|| filterId == QLatin1String("aas-obstacle") || filterId == QLatin1String("shadows") || filterId == QLatin1String("trigger-faces");
 }
 
 } // namespace slopstudio

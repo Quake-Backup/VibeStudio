@@ -113,6 +113,8 @@ install_headers('core/level_navigation.h', subdir: 'slopstudio/core')
 install_headers('core/level_component_selection.h', subdir: 'slopstudio/core')
 install_headers('core/level_clipper.h', subdir: 'slopstudio/core')
 install_headers('core/level_hollow.h', subdir: 'slopstudio/core')
+install_headers('core/level_idtech4.h', subdir: 'slopstudio/core')
+install_headers('core/idtech4_script.h', 'core/level_map_script.h', subdir: 'slopstudio/core')
 install_headers('core/level_placement.h', subdir: 'slopstudio/core')
 install_headers('core/level_region_selection.h', 'core/level_region_selection_types.h', subdir: 'slopstudio/core')
 install_headers('core/level_object_selection.h', subdir: 'slopstudio/core')
@@ -156,6 +158,7 @@ install_headers('core/level_brush_assemble.h', subdir: 'slopstudio/core')
 install_headers('core/portal_file.h', subdir: 'slopstudio/core')
 install_headers('core/level_doom_shapes.h', 'core/level_doom_align.h', subdir: 'slopstudio/core')
 install_headers('core/entity_builtin_catalogue.h', subdir: 'slopstudio/core')
+install_headers('core/idtech4_decl.h', 'core/entity_builtin_idtech4.h', subdir: 'slopstudio/core')
 install_headers('core/map_geometry_cache.h', subdir: 'slopstudio/core')
 install_headers('core/level_material_paint.h', subdir: 'slopstudio/core')
 install_headers('core/level_material_find.h', subdir: 'slopstudio/core')
@@ -169,7 +172,7 @@ install_headers('core/doom_preview_geometry.h', 'core/doom_preview_materials.h',
 install_headers('core/extra_image.h', subdir: 'slopstudio/core')
 
 install_headers('core/asset_formats.h', 'core/workspace_document.h', subdir: 'slopstudio/core')
-install_headers('core/game_asset_register.h', 'core/project_content.h', 'core/release_plan.h', 'core/release_notes.h', 'core/release_publish.h', 'core/release_script_refs.h', subdir: 'slopstudio/core')
+install_headers('core/game_asset_register.h', 'core/project_content.h', 'core/release_plan.h', 'core/release_notes.h', 'core/release_publish.h', 'core/release_script_refs.h', 'core/script_tokenizer.h', subdir: 'slopstudio/core')
 install_headers('core/material_model.h', 'core/material_script.h', subdir: 'slopstudio/core')
 install_headers('core/material_classic.h', subdir: 'slopstudio/core')
 install_headers('core/material_eval.h', 'core/material_images.h', subdir: 'slopstudio/core')
@@ -259,6 +262,8 @@ core_sources = files(
   'core/portal_file.cpp',
   'core/level_doom_shapes.cpp',
   'core/entity_builtin_catalogue.cpp',
+  'core/entity_builtin_idtech4.cpp',
+  'core/idtech4_decl.cpp',
   'core/doom_preview_geometry.cpp',
   'core/doom_preview_materials.cpp',
   'core/level_material_paint.cpp',
@@ -383,11 +388,15 @@ core_sources = files(
   'core/release_notes.cpp',
   'core/release_publish.cpp',
   'core/release_script_refs.cpp',
+  'core/script_tokenizer.cpp',
   'core/idtech_image.cpp',
   'core/level_editor_controls.cpp',
   'core/level_editor_familiar_controls.cpp',
   'core/level_map.cpp',
   'core/level_hollow.cpp',
+  'core/level_idtech4.cpp',
+  'core/idtech4_script.cpp',
+  'core/level_map_script.cpp',
   'core/level_patch.cpp',
   'core/level_patch_stitch.cpp',
   'core/level_patch_cap.cpp',
@@ -419,6 +428,7 @@ core_sources = files(
   'core/map_geometry_cache.cpp',
   'core/map_preview_mesh.cpp',
   'core/level_materials.cpp',
+  'core/idtech4_decls.cpp',
   'core/level_model_appearance.cpp',
   'core/level_model_instance.cpp',
   'core/map_render.cpp',
@@ -807,6 +817,7 @@ install_headers('core/level_ai_edit.h', subdir: 'slopstudio/core')
 install_headers('core/ai_audio_transport.h', subdir: 'slopstudio/core')
 install_headers('core/sound_generation.h', subdir: 'slopstudio/core')
 install_headers('core/level_materials.h', subdir: 'slopstudio/core')
+install_headers('core/idtech4_decls.h', subdir: 'slopstudio/core')
 install_headers('core/level_model_appearance.h', subdir: 'slopstudio/core')
 install_headers('core/level_model_instance.h', subdir: 'slopstudio/core')
 
@@ -878,10 +889,12 @@ app_sources = files(
   'app/texture_export_panel.cpp',
   'app/texture_recovery.cpp',
   'app/code_editor.cpp',
+  'app/code_edit_commands.cpp',
   'app/code_completion.cpp',
   'app/code_snippet.cpp',
   'app/code_snippet_bar.cpp',
   'app/code_document_actions.cpp',
+  'app/code_tab_actions.cpp',
   'app/code_search_actions.cpp',
   'app/code_language_panel.cpp',
   'app/code_language_actions.cpp',
@@ -896,9 +909,12 @@ app_sources = files(
   'app/code_recovery.cpp',
   'app/code_index_worker.cpp',
   'app/code_index_actions.cpp',
+  'app/code_problems_actions.cpp',
+  'app/code_build_actions.cpp',
   'app/code_files_worker.cpp',
   'app/quick_open_catalog.cpp',
   'app/code_files_panel.cpp',
+  'app/code_navigation_actions.cpp',
   'app/project_search_panel.cpp',
   'app/level_dependency_dialog.cpp',
   'app/package_subset_dialog.cpp',
@@ -1204,6 +1220,7 @@ app_sources = files(
   'app/level_shapes_panel.cpp',
   'app/level_tools_page.cpp',
   'app/level_editing_actions.cpp',
+  'app/level_idtech4_actions.cpp',
   'app/level_protected_property_actions.cpp',
   'app/level_geometry_actions.cpp',
   'app/level_csg_tool_actions.cpp',
@@ -1360,7 +1377,7 @@ slopstudio = executable(
   files('cli/model_import_repair.cpp'),
   files('cli/model_controls.cpp'),
   files('cli/ai_generation.cpp'),
-  ['main.cpp', 'cli/cli.cpp', 'cli/audio_session.cpp', 'cli/level_scene.cpp', 'cli/level_component_selection.cpp', 'cli/level_grid_round.cpp', 'cli/level_nudge.cpp', 'cli/level_move_repeat.cpp', 'cli/level_view_transform.cpp', 'cli/level_bookmarks.cpp', 'cli/workspace.cpp', 'cli/release.cpp', 'cli/level_build_workspace.cpp', 'cli/level_build_artifacts.cpp', 'cli/level_build_deployment.cpp', 'cli/level_material_paint.cpp', 'cli/level_surface_clipboard.cpp', 'cli/level_smart_tags.cpp', 'cli/level_face_flags.cpp', 'cli/level_uv_edit.cpp', 'cli/level_clipboard.cpp', 'cli/level_region_selection.cpp', 'cli/level_object_selection.cpp', 'cli/level_face_transform.cpp', 'cli/level_hollow_options.cpp', 'cli/level_visibility.cpp', 'cli/level_view_filters.cpp', 'cli/level_camera_focus.cpp', 'cli/level_entity_create.cpp', 'cli/model_mdl.cpp', 'cli/model_appearance.cpp', 'cli/model_assembly.cpp', 'cli/model_collision.cpp', 'cli/model_skin_bindings.cpp', 'cli/model_skin_variants.cpp', 'cli/model_audit.cpp', 'cli/model_game_skin.cpp', 'cli/model_bake.cpp', 'cli/model_skin_paint.cpp', 'cli/model_surfaces.cpp', 'cli/model_tools.cpp', 'cli/model_rig.cpp', 'cli/model_skeletal_edit.cpp', 'cli/model_skinning.cpp', 'cli/model_weight_paint.cpp', 'cli/model_weight_transfer.cpp', 'cli/model_ik.cpp', 'cli/model_animation_curves.cpp', 'cli/model_curve_keys.cpp', 'cli/model_curve_transfer.cpp', 'cli/model_events.cpp', 'cli/model_constraints.cpp', 'cli/model_uv_density.cpp', 'cli/model_frames.cpp', 'cli/model_uv_health.cpp', 'cli/model_uv_ops.cpp', 'cli/model_uv_layout.cpp', 'cli/materials.cpp', 'cli/render.cpp', 'cli/model_material_slots.cpp', 'cli/model_intersections.cpp', 'cli/model_outputs.cpp', 'cli/package_copy_limits.cpp', 'cli/package_copy_store_limits.cpp', 'cli/package_copy_sessions.cpp', 'cli/level_patch_convert_deform.cpp', 'cli/level_face_attributes.cpp', 'cli/level_map_transfer.cpp', 'cli/level_map_properties.cpp', 'cli/launch_profiles.cpp', 'cli/build_pipelines.cpp', 'cli/level_camera_far_clip.cpp'],
+  ['main.cpp', 'cli/cli.cpp', 'cli/audio_session.cpp', 'cli/level_scene.cpp', 'cli/level_component_selection.cpp', 'cli/level_grid_round.cpp', 'cli/level_nudge.cpp', 'cli/level_move_repeat.cpp', 'cli/level_view_transform.cpp', 'cli/level_bookmarks.cpp', 'cli/workspace.cpp', 'cli/release.cpp', 'cli/level_build_workspace.cpp', 'cli/level_build_artifacts.cpp', 'cli/level_build_deployment.cpp', 'cli/level_material_paint.cpp', 'cli/level_surface_clipboard.cpp', 'cli/level_smart_tags.cpp', 'cli/level_face_flags.cpp', 'cli/level_uv_edit.cpp', 'cli/level_clipboard.cpp', 'cli/level_region_selection.cpp', 'cli/level_object_selection.cpp', 'cli/level_face_transform.cpp', 'cli/level_hollow_options.cpp', 'cli/level_visibility.cpp', 'cli/level_view_filters.cpp', 'cli/level_camera_focus.cpp', 'cli/level_entity_create.cpp', 'cli/model_mdl.cpp', 'cli/model_appearance.cpp', 'cli/model_assembly.cpp', 'cli/model_collision.cpp', 'cli/model_skin_bindings.cpp', 'cli/model_skin_variants.cpp', 'cli/model_audit.cpp', 'cli/model_game_skin.cpp', 'cli/model_bake.cpp', 'cli/model_skin_paint.cpp', 'cli/model_surfaces.cpp', 'cli/model_tools.cpp', 'cli/model_rig.cpp', 'cli/model_skeletal_edit.cpp', 'cli/model_skinning.cpp', 'cli/model_weight_paint.cpp', 'cli/model_weight_transfer.cpp', 'cli/model_ik.cpp', 'cli/model_animation_curves.cpp', 'cli/model_curve_keys.cpp', 'cli/model_curve_transfer.cpp', 'cli/model_events.cpp', 'cli/model_constraints.cpp', 'cli/model_uv_density.cpp', 'cli/model_frames.cpp', 'cli/model_uv_health.cpp', 'cli/model_uv_ops.cpp', 'cli/model_uv_layout.cpp', 'cli/materials.cpp', 'cli/render.cpp', 'cli/model_material_slots.cpp', 'cli/model_intersections.cpp', 'cli/model_outputs.cpp', 'cli/package_copy_limits.cpp', 'cli/package_copy_store_limits.cpp', 'cli/package_copy_sessions.cpp', 'cli/level_patch_convert_deform.cpp', 'cli/level_face_attributes.cpp', 'cli/level_map_transfer.cpp', 'cli/level_map_properties.cpp', 'cli/launch_profiles.cpp', 'cli/code_check.cpp', 'cli/level_map_script.cpp', 'cli/build_pipelines.cpp', 'cli/level_camera_far_clip.cpp'],
   include_directories: slopstudio_includes,
   dependencies: [slopstudio_app_dep],
   install: true,
@@ -1963,6 +1980,10 @@ entity_builtin_catalogue_smoke_test = executable('entity_builtin_catalogue_smoke
   include_directories: slopstudio_includes, dependencies: [slopstudio_core_dep], install: false)
 test('entity-builtin-catalogue-smoke', entity_builtin_catalogue_smoke_test)
 
+idtech4_entity_definitions_smoke_test = executable('idtech4_entity_definitions_smoke_test', ['tests/idtech4_entity_definitions_smoke_test.cpp'],
+  include_directories: slopstudio_includes, dependencies: [slopstudio_core_dep], install: false)
+test('idtech4-entity-definitions-smoke', idtech4_entity_definitions_smoke_test)
+
 level_scene_locks_benchmark = executable('level_scene_locks_benchmark', ['tests/level_scene_locks_benchmark.cpp'],
   include_directories: slopstudio_includes, dependencies: [slopstudio_core_dep], install: false)
 
@@ -2216,6 +2237,18 @@ build_pipeline_smoke_test = executable(
 )
 
 test('build-pipeline-smoke', build_pipeline_smoke_test)
+
+# idTech4 builds: dmap in the game, staging, launch, deployment and .pk4 builds,
+# against a stand-in game (the test program itself); no game is started.
+idtech4_build_smoke_test = executable(
+  'idtech4_build_smoke_test',
+  ['tests/idtech4_build_smoke_test.cpp'],
+  include_directories: slopstudio_includes,
+  dependencies: [slopstudio_core_dep],
+  install: false,
+)
+
+test('idtech4-build-smoke', idtech4_build_smoke_test, args: [slopstudio], timeout: 240)
 
 core_smoke_test = executable(
   'core_smoke_test',
@@ -2706,6 +2739,21 @@ test('level-primitive-ui-smoke', level_primitive_ui_smoke_test, timeout: 180)
 level_brush_smoke_test = executable('level_brush_smoke_test', ['tests/level_brush_smoke_test.cpp'],
   include_directories: slopstudio_includes, dependencies: [slopstudio_core_dep], install: false)
 test('level-brush-smoke', level_brush_smoke_test, args: [slopstudio], timeout: 90)
+level_idtech4_smoke_test = executable('level_idtech4_smoke_test', ['tests/level_idtech4_smoke_test.cpp'],
+  include_directories: slopstudio_includes, dependencies: [slopstudio_core_dep], install: false)
+test('level-idtech4-smoke', level_idtech4_smoke_test, timeout: 90)
+level_idtech4_ui_smoke_test = executable('level_idtech4_ui_smoke_test', ['tests/level_idtech4_ui_smoke_test.cpp'],
+  include_directories: slopstudio_includes, dependencies: [slopstudio_app_dep], install: false)
+test('level-idtech4-ui-smoke', level_idtech4_ui_smoke_test, timeout: 180)
+idtech4_script_smoke_test = executable('idtech4_script_smoke_test', ['tests/idtech4_script_smoke_test.cpp'],
+  include_directories: slopstudio_includes, dependencies: [slopstudio_core_dep], install: false)
+test('idtech4-script-smoke', idtech4_script_smoke_test, timeout: 90)
+level_map_script_smoke_test = executable('level_map_script_smoke_test', ['tests/level_map_script_smoke_test.cpp'],
+  include_directories: slopstudio_includes, dependencies: [slopstudio_core_dep], install: false)
+test('level-map-script-smoke', level_map_script_smoke_test, timeout: 90)
+level_map_script_cli_smoke_test = executable('level_map_script_cli_smoke_test', ['tests/level_map_script_cli_smoke_test.cpp'],
+  include_directories: slopstudio_includes, dependencies: [slopstudio_core_dep], install: false)
+test('level-map-script-cli-smoke', level_map_script_cli_smoke_test, args: [slopstudio], timeout: 120)
 level_brush_file_order_smoke_test = executable('level_brush_file_order_smoke_test', ['tests/level_brush_file_order_smoke_test.cpp'],
   include_directories: slopstudio_includes, dependencies: [slopstudio_core_dep], install: false)
 test('level-brush-file-order-smoke', level_brush_file_order_smoke_test, args: [slopstudio], timeout: 180)
@@ -3053,6 +3101,11 @@ endif
 level_materials_smoke_test = executable('level_materials_smoke_test', ['tests/level_materials_smoke_test.cpp'],
   include_directories: slopstudio_includes, dependencies: [slopstudio_core_dep], install: false)
 test('level-materials-smoke', level_materials_smoke_test, args: [slopstudio], timeout: 120)
+
+# idTech4 assets in Levels: Doom 3 material decls, models, placement, filters and dependencies.
+level_idtech4_assets_smoke_test = executable('level_idtech4_assets_smoke_test', ['tests/level_idtech4_assets_smoke_test.cpp'],
+  include_directories: slopstudio_includes, dependencies: [slopstudio_core_dep], install: false)
+test('level-idtech4-assets-smoke', level_idtech4_assets_smoke_test, timeout: 120)
 
 level_materials_ui_smoke_test = executable('level_materials_ui_smoke_test', ['tests/level_materials_ui_smoke_test.cpp'],
   include_directories: slopstudio_includes, dependencies: [slopstudio_app_dep], install: false)
@@ -3648,7 +3701,7 @@ code_document_ui_smoke_test = executable(
   ['tests/code_document_ui_smoke_test.cpp'],
   dependencies: [slopstudio_app_dep],
 )
-test('code-document-ui-smoke', code_document_ui_smoke_test, timeout: 120)
+test('code-document-ui-smoke', code_document_ui_smoke_test, timeout: 240)
 
 text_recovery_smoke_test = executable(
   'text_recovery_smoke_test',
@@ -3685,6 +3738,13 @@ code_files_ui_smoke_test = executable(
   dependencies: [slopstudio_app_dep],
 )
 test('code-files-ui-smoke', code_files_ui_smoke_test, timeout: 120)
+
+syntax_highlight_smoke_test = executable(
+  'syntax_highlight_smoke_test',
+  ['tests/syntax_highlight_smoke_test.cpp'],
+  dependencies: [slopstudio_app_dep],
+)
+test('syntax-highlight-smoke', syntax_highlight_smoke_test, timeout: 300)
 
 quick_open_ui_smoke_test = executable(
   'quick_open_ui_smoke_test',

@@ -951,6 +951,37 @@ int main()
 	ok &= expect(unclosedFindings.size() == 2 && findingWith(unclosedFindings, QStringLiteral("never closed")).line == 1,
 		"a check that read the whole text still reports a block that is never closed");
 
+	// Literals and comments hold no problems: C character literals and
+	// preprocessor lines, a QuakeC vector, braces and quotes in strings and
+	// comments, a config's quoted brace.
+	const QString cLiterals = QStringLiteral(
+		"#include \"q_shared.h\"\n"
+		"#define OPEN_BRACE '{'\n"
+		"static qboolean Parse( const char *token ) {\n"
+		"\tif ( token[0] == '}' ) { return qfalse; }\n"
+		"\tif ( c == '\"' ) { return qtrue; }\n"
+		"\tif ( !Q_stricmp( token, \"{\" ) ) { return qtrue; } // a } in a comment\n"
+		"\t/* and { in a block comment */\n"
+		"\treturn qfalse;\n"
+		"}\n");
+	ok &= expect(assetTextDiagnostics(QStringLiteral("code/ui/ui_shared.c"), cLiterals).isEmpty(),
+		"C character literals, strings, comments and directives should hold no problems");
+	ok &= expect(assetTextDiagnostics(QStringLiteral("progs/vectors.qc"), QStringLiteral("void() f = {\n\tlocal vector v = '0 0 1';\n\tbprint(\"}\");\n};\n")).isEmpty(),
+		"a QuakeC vector and a brace in a string should hold no problems");
+	ok &= expect(assetTextDiagnostics(QStringLiteral("baseq3/binds.cfg"), QStringLiteral("bind k \"echo {\"\nbind j \"echo }\" // don't\n")).isEmpty(),
+		"a config's quoted braces should hold no problems");
+	const QVector<AssetTextDiagnostic> realString = assetTextDiagnostics(QStringLiteral("code/game/g_main.c"),
+		QStringLiteral("void f( void ) {\n\tCom_Printf( \"open );\n}\n"));
+	ok &= expect(realString.size() == 1 && realString.first().line == 2 && realString.first().column == 14
+			&& realString.first().message == QStringLiteral("unterminated quoted string"),
+		"a real unterminated string should still be reported, at its quote");
+	const QVector<AssetTextDiagnostic> stray = assetTextDiagnostics(QStringLiteral("baseq3/stray.cfg"), QStringLiteral("{\n}\n  } }\n"));
+	ok &= expect(stray.size() == 1 && stray.first().line == 3 && stray.first().column == 3 && stray.first().message == QStringLiteral("unexpected closing brace"),
+		"a closing brace with nothing open should be reported once a line, at the brace");
+	const QVector<AssetTextDiagnostic> openComment = assetTextDiagnostics(QStringLiteral("progs/comment.qc"), QStringLiteral("float x;\n/* never closed\n"));
+	ok &= expect(openComment.size() == 1 && openComment.first().line == 2 && openComment.first().column == 1,
+		"an unterminated block comment should be reported where it opens");
+
 	const QByteArray quakeCBytes =
 		"void() player_run =\n"
 		"{\n"

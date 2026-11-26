@@ -1,11 +1,70 @@
 #include "app/code_index_worker.h"
 
+#include <QSet>
 #include <QThread>
 #include <QTimer>
 
+#include <algorithm>
 #include <atomic>
 
 namespace slopstudio {
+
+QStringList codeCompletionWords(const QString& text, const QStringList& lineComments, const QString& blockStart, const QString& blockEnd, bool skipStrings)
+{
+	QSet<QString> words;
+	const qsizetype size = text.size();
+	const auto startsAt = [&](qsizetype at, const QString& token) { return !token.isEmpty() && QStringView(text).mid(at).startsWith(token); };
+	const auto nameStart = [](QChar ch) { return ch.isLetter() || ch == QLatin1Char('_'); };
+	const auto nameChar = [](QChar ch) { return ch.isLetterOrNumber() || ch == QLatin1Char('_'); };
+	for (qsizetype at = 0; at < size;) {
+		const QChar ch = text.at(at);
+		if (startsAt(at, blockStart) && !blockEnd.isEmpty()) {
+			const qsizetype end = text.indexOf(blockEnd, at + blockStart.size());
+			at = end < 0 ? size : end + blockEnd.size();
+			continue;
+		}
+		bool comment = false;
+		for (const QString& token : lineComments) {
+			if (startsAt(at, token)) { comment = true; break; }
+		}
+		if (comment) {
+			const qsizetype end = text.indexOf(QLatin1Char('\n'), at);
+			at = end < 0 ? size : end + 1;
+			continue;
+		}
+		if (skipStrings && ch == QLatin1Char('"')) {
+			qsizetype end = at + 1;
+			while (end < size && text.at(end) != QLatin1Char('"') && text.at(end) != QLatin1Char('\n')) {
+				end += text.at(end) == QLatin1Char('\\') ? 2 : 1;
+			}
+			at = std::min(size, end + 1);
+			continue;
+		}
+		if (nameStart(ch)) {
+			qsizetype end = at + 1;
+			while (end < size && nameChar(text.at(end))) { ++end; }
+			if (end - at >= 3) { words.insert(text.mid(at, end - at)); }
+			at = end;
+			continue;
+		}
+		// A digit run, with what follows it (1e5, 0x1F), is not a name.
+		if (ch.isDigit()) {
+			qsizetype end = at + 1;
+			while (end < size && nameChar(text.at(end))) { ++end; }
+			at = end;
+			continue;
+		}
+		++at;
+	}
+	return QStringList(words.cbegin(), words.cend());
+}
+
+bool sameCodeSymbols(const QVector<CodeSymbol>& left, const QVector<CodeSymbol>& right)
+{
+	return std::equal(left.cbegin(), left.cend(), right.cbegin(), right.cend(), [](const CodeSymbol& a, const CodeSymbol& b) {
+		return a.line == b.line && a.column == b.column && a.name == b.name && a.kind == b.kind && a.container == b.container;
+	});
+}
 
 struct CodeIndexWorker::Work {
 	std::atomic_bool cancel {false};

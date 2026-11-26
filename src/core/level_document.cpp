@@ -165,10 +165,14 @@ bool createLevelMap(const LevelMapCreateRequest& request, LevelMapDocument* docu
 	}
 	const QString game = request.game.toLower();
 	const bool doom = game == QStringLiteral("doom") || game == QStringLiteral("hexen");
-	const bool q3 = game == QStringLiteral("quake3");
+	// idTech4: Doom 3, Prey and The Dark Mod write Version 2 maps, Quake 4
+	// Version 3.
+	const bool idTech4 = game == QStringLiteral("doom3") || game == QStringLiteral("quake4") || game == QStringLiteral("prey")
+		|| game == QStringLiteral("darkmod");
+	const bool q3 = game == QStringLiteral("quake3") || idTech4;
 	if (!document || (!doom && !q3 && game != QStringLiteral("quake") && game != QStringLiteral("quake2"))) {
 		return fail(error, QCoreApplication::translate("SlopStudioLevelDocument",
-													   "Choose Quake, Quake II, Quake III, Doom, or Hexen for the new map."));
+													   "Choose Quake, Quake II, Quake III, Doom 3, Quake 4, Prey, The Dark Mod, Doom, or Hexen for the new map."));
 	}
 	if (request.name.trimmed().isEmpty() || request.name.size() > 128 ||
 		request.name.contains(QRegularExpression(QStringLiteral("[\\x00-\\x1f/\\\\]")))) {
@@ -232,8 +236,10 @@ bool createLevelMap(const LevelMapCreateRequest& request, LevelMapDocument* docu
 			}
 		}
 	} else {
-		if (!loadLevelMapBytes({QStringLiteral("Untitled.map"), {}, q3 ? QStringLiteral("idTech3") : QStringLiteral("idTech2")},
-							   q3 ? QByteArray("// Q3Radiant\n{\n\"classname\" \"worldspawn\"\n}\n")
+		const QByteArray idTech4Header = game == QStringLiteral("quake4") ? QByteArray("Version 3\n") : QByteArray("Version 2\n");
+		if (!loadLevelMapBytes({QStringLiteral("Untitled.map"), {}, idTech4 ? QStringLiteral("idTech4") : q3 ? QStringLiteral("idTech3") : QStringLiteral("idTech2")},
+							   idTech4 ? idTech4Header + QByteArray("// entity 0\n{\n\"classname\" \"worldspawn\"\n}\n")
+							   : q3 ? QByteArray("// Q3Radiant\n{\n\"classname\" \"worldspawn\"\n}\n")
 								  : (game == QStringLiteral("quake2") ? QByteArray(kQuake2MapTargetHeader) : QByteArray()) +
 										QByteArray("{\n\"classname\" \"worldspawn\"\n}\n"),
 							   &result, error)) {
@@ -241,8 +247,9 @@ bool createLevelMap(const LevelMapCreateRequest& request, LevelMapDocument* docu
 		}
 		result.mapName = request.name.trimmed();
 		if (request.starterRoom) {
-			const QString wall =
-				request.wallTexture.isEmpty() ? (q3 ? QStringLiteral("common/caulk") : QStringLiteral("WALL")) : request.wallTexture;
+			const QString wall = request.wallTexture.isEmpty()
+				? (idTech4 ? QStringLiteral("textures/common/caulk") : q3 ? QStringLiteral("common/caulk") : QStringLiteral("WALL"))
+				: request.wallTexture;
 			const QString floor = request.floorTexture.isEmpty() ? wall : request.floorTexture;
 			const QString ceiling = request.ceilingTexture.isEmpty() ? wall : request.ceilingTexture;
 			const auto box = [&](LevelMapVec3 mins, LevelMapVec3 maxs, const QString& texture) {
@@ -252,10 +259,13 @@ bool createLevelMap(const LevelMapCreateRequest& request, LevelMapDocument* docu
 				!box({-272, -272, 256, true}, {272, 272, 272, true}, ceiling) ||
 				!box({-272, -272, 0, true}, {-256, 272, 256, true}, wall) || !box({256, -272, 0, true}, {272, 272, 256, true}, wall) ||
 				!box({-256, -272, 0, true}, {256, -256, 256, true}, wall) || !box({-256, 256, 0, true}, {256, 272, 256, true}, wall) ||
-				!addLevelMapEntity(&result, q3 ? QStringLiteral("info_player_deathmatch") : QStringLiteral("info_player_start"),
+				!addLevelMapEntity(&result, q3 && !idTech4 ? QStringLiteral("info_player_deathmatch") : QStringLiteral("info_player_start"),
 								   {0, 0, 32, true}, {}, nullptr, error) ||
+				// An idTech4 light is a box of light_radius half-extents.
 				!addLevelMapEntity(&result, QStringLiteral("light"), {0, 0, 192, true},
-								   {{QStringLiteral("light"), QStringLiteral("300"), 0}}, nullptr, error)) {
+								   {idTech4 ? LevelMapProperty{QStringLiteral("light_radius"), QStringLiteral("300 300 300"), 0}
+											: LevelMapProperty{QStringLiteral("light"), QStringLiteral("300"), 0}},
+								   nullptr, error)) {
 				return false;
 			}
 		}

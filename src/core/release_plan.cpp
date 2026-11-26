@@ -6,6 +6,7 @@
 #include "core/deflate.h"
 #include "core/game_installation.h"
 #include "core/level_build_workspace.h"
+#include "core/level_idtech4.h"
 #include "core/level_map.h"
 #include "core/map_assets.h"
 #include "core/material_classic.h"
@@ -323,16 +324,20 @@ QString worldspawnValue(const LevelMapDocument& document, const QString& key)
 QString compiledMapFor(const ProjectManifest& manifest, const QString& projectRoot, const QString& mapPath)
 {
 	const QFileInfo info(mapPath);
-	const QString bspName = info.completeBaseName() + QStringLiteral(".bsp");
-	QStringList candidates {info.absoluteDir().filePath(bspName)};
-	if (!projectRoot.isEmpty()) {
-		candidates << QDir(projectRoot).filePath(QStringLiteral("maps/") + bspName);
-		const QString output = manifest.outputFolder.trimmed().isEmpty() ? QStringLiteral("build") : manifest.outputFolder.trimmed();
-		const QString outputPath = QDir::isAbsolutePath(output) ? output : QDir(projectRoot).filePath(output);
-		candidates << QDir(outputPath).filePath(bspName) << QDir(outputPath).filePath(QStringLiteral("maps/") + bspName);
-		for (const QString& registered : manifest.registeredOutputPaths) {
-			if (QFileInfo(registered).fileName().compare(bspName, Qt::CaseInsensitive) == 0) {
-				candidates << (QDir::isAbsolutePath(registered) ? registered : QDir(projectRoot).filePath(registered));
+	QStringList candidates;
+	// A BSP for the Quake family; idTech4's dmap writes a .proc beside the map.
+	for (const QString& suffix : {QStringLiteral(".bsp"), QStringLiteral(".proc")}) {
+		const QString bspName = info.completeBaseName() + suffix;
+		candidates << info.absoluteDir().filePath(bspName);
+		if (!projectRoot.isEmpty()) {
+			candidates << QDir(projectRoot).filePath(QStringLiteral("maps/") + bspName);
+			const QString output = manifest.outputFolder.trimmed().isEmpty() ? QStringLiteral("build") : manifest.outputFolder.trimmed();
+			const QString outputPath = QDir::isAbsolutePath(output) ? output : QDir(projectRoot).filePath(output);
+			candidates << QDir(outputPath).filePath(bspName) << QDir(outputPath).filePath(QStringLiteral("maps/") + bspName);
+			for (const QString& registered : manifest.registeredOutputPaths) {
+				if (QFileInfo(registered).fileName().compare(bspName, Qt::CaseInsensitive) == 0) {
+					candidates << (QDir::isAbsolutePath(registered) ? registered : QDir(projectRoot).filePath(registered));
+				}
 			}
 		}
 	}
@@ -471,9 +476,16 @@ private:
 		if (format.isEmpty()) {
 			format = defaultReleaseFormatId(m_plan.gameKey, m_request.scope);
 		}
-		static const QStringList known {QStringLiteral("pk3"), QStringLiteral("pak"), QStringLiteral("wad"), QStringLiteral("zip")};
+		static const QStringList known {QStringLiteral("pk3"), QStringLiteral("pk4"), QStringLiteral("pak"), QStringLiteral("wad"), QStringLiteral("zip")};
 		if (!known.contains(format)) {
-			addProblem(QStringLiteral("format"), format, QCoreApplication::translate("SlopStudioReleasePlan", "Unknown package format %1. Choose pk3, pak, wad or zip.").arg(format), {}, true);
+			addProblem(QStringLiteral("format"), format, QCoreApplication::translate("SlopStudioReleasePlan", "Unknown package format %1. Choose pk3, pk4, pak, wad or zip.").arg(format), {}, true);
+			return false;
+		}
+		const bool idTech4 = gameDefinitionForKey(m_plan.gameKey).engineFamily == GameEngineFamily::IdTech4;
+		if ((format == QStringLiteral("pk4")) != idTech4 && (format == QStringLiteral("pk4") || format == QStringLiteral("pk3") || format == QStringLiteral("pak"))) {
+			addProblem(QStringLiteral("format"), format, idTech4
+				? QCoreApplication::translate("SlopStudioReleasePlan", "%1 loads .pk4 packages. Choose pk4 or zip.").arg(gameDefinitionForKey(m_plan.gameKey).displayName)
+				: QCoreApplication::translate("SlopStudioReleasePlan", "Only idTech4 games load .pk4 packages."), {}, true);
 			return false;
 		}
 		const bool doomFamily = m_plan.gameKey == QStringLiteral("doom") || m_plan.gameKey == QStringLiteral("heretic-hexen");
@@ -486,6 +498,7 @@ private:
 			return false;
 		}
 		m_plan.formatId = format;
+		// A .pk4 is a plain ZIP archive.
 		m_plan.format = format == QStringLiteral("pk3") ? PackageArchiveFormat::Pk3 : format == QStringLiteral("pak") ? PackageArchiveFormat::Pak
 			: format == QStringLiteral("wad") ? PackageArchiveFormat::Wad : PackageArchiveFormat::Zip;
 		const QString packageName = m_request.release.packageName.isEmpty() ? QStringLiteral("release") : m_request.release.packageName;
@@ -880,6 +893,16 @@ private:
 			planCompiledMap(path, QString());
 			return;
 		}
+		// An idTech4 map ships as its .map with dmap's outputs beside it.
+		if (ext == QStringLiteral("proc")) {
+			const QString source = info.absoluteDir().filePath(info.completeBaseName() + QStringLiteral(".map"));
+			if (!QFileInfo(source).isFile()) {
+				addProblem(QStringLiteral("unreadable"), item, QCoreApplication::translate("SlopStudioReleasePlan", "%1 is a compiled idTech4 map, which ships with its .map source; there is none beside it.").arg(QDir::toNativeSeparators(path)), {}, true);
+				return;
+			}
+			planSourceMap(source);
+			return;
+		}
 		planSourceMap(path);
 	}
 
@@ -891,7 +914,9 @@ private:
 		load.path = path;
 		// The project's game settles what the text alone cannot: classic brush
 		// lines read the same in Quake II and III maps.
-		if (m_plan.gameKey == QStringLiteral("quake3")) {
+		if (gameDefinitionForKey(m_plan.gameKey).engineFamily == GameEngineFamily::IdTech4) {
+			load.engineHint = m_plan.gameKey;
+		} else if (m_plan.gameKey == QStringLiteral("quake3")) {
 			load.engineHint = QStringLiteral("idTech3");
 		} else if (m_plan.gameKey == QStringLiteral("quake") || m_plan.gameKey == QStringLiteral("quake2")) {
 			load.engineHint = QStringLiteral("idTech2");
@@ -919,6 +944,11 @@ private:
 		if (document.format == LevelMapFormat::QuakeMap && (m_plan.gameKey == QStringLiteral("quake") || m_plan.gameKey == QStringLiteral("quake2"))) {
 			target = m_plan.gameKey;
 		}
+		// The idTech4 games share one map form; the project says which game.
+		const bool idTech4 = levelMapIsIdTech4(document);
+		if (idTech4 && gameDefinitionForKey(m_plan.gameKey).engineFamily == GameEngineFamily::IdTech4) {
+			target = m_plan.gameKey;
+		}
 		if (!target.isEmpty() && target != m_plan.gameKey && knownGameKeys().contains(m_plan.gameKey)) {
 			appendUnique(&m_plan.warnings, QCoreApplication::translate("SlopStudioReleasePlan", "%1 is a %2 map, but the release targets %3.")
 				.arg(name, gameDefinitionForKey(target).displayName, gameDefinitionForKey(m_plan.gameKey).displayName));
@@ -937,7 +967,10 @@ private:
 		if (map.built) {
 			addCompiledMapFiles(map.compiledPath, name, target.isEmpty() ? m_plan.gameKey : target);
 		}
-		if (m_request.release.includeSources) {
+		if (idTech4) {
+			// The game's map command needs maps/<name>.map beside the .proc.
+			addDiskEntry(path, QStringLiteral("maps/") + info.fileName(), QStringLiteral("map"), name);
+		} else if (m_request.release.includeSources) {
 			const QString virtualPath = virtualPathFor(path);
 			addDiskEntry(path, virtualPath.isEmpty() ? QStringLiteral("maps/") + info.fileName() : virtualPath, QStringLiteral("map-source"), name);
 		}
@@ -993,6 +1026,15 @@ private:
 	{
 		const QFileInfo bsp(bspPath);
 		const QDir dir = bsp.absoluteDir();
+		if (bsp.suffix().compare(QStringLiteral("proc"), Qt::CaseInsensitive) == 0) {
+			// dmap's render data, with its collision model and AAS navigation
+			// files beside it (DOOM-3 neo/tools/compilers/dmap, a9c49da5).
+			addDiskEntry(bspPath, QStringLiteral("maps/") + name + QStringLiteral(".proc"), QStringLiteral("map"), name);
+			for (const QFileInfo& file : dir.entryInfoList({name + QStringLiteral(".cm"), name + QStringLiteral(".aas*")}, QDir::Files, QDir::Name)) {
+				addDiskEntry(file.absoluteFilePath(), QStringLiteral("maps/") + file.fileName(), QStringLiteral("map-companion"), name);
+			}
+			return;
+		}
 		addDiskEntry(bspPath, QStringLiteral("maps/") + name + QStringLiteral(".bsp"), QStringLiteral("map"), name);
 		QStringList companions;
 		if (target == QStringLiteral("quake")) {
@@ -1033,6 +1075,15 @@ private:
 	void planMapExtras(const LevelMapDocument& document, const QString& name, const QString& target)
 	{
 		static const QStringList skyFaces {QStringLiteral("rt"), QStringLiteral("bk"), QStringLiteral("lf"), QStringLiteral("ft"), QStringLiteral("up"), QStringLiteral("dn")};
+		if (levelMapIsIdTech4(document) || gameDefinitionForKey(target).engineFamily == GameEngineFamily::IdTech4) {
+			// idTech4 runs maps/<name>.script when the map loads (DOOM-3
+			// neo/game/Game_local.cpp, a9c49da5). The collision and AAS files
+			// ship with the .proc beside them; a project copy of the .cm under
+			// maps/ is taken when the build left none there.
+			resolveOptional({QStringLiteral("maps/%1.script").arg(name)}, QStringLiteral("map-companion"), QStringLiteral("script"), name);
+			resolveOptional({QStringLiteral("maps/%1.cm").arg(name)}, QStringLiteral("map-companion"), QStringLiteral("collision"), name);
+			return;
+		}
 		if (target == QStringLiteral("quake3")) {
 			// Menus show a levelshot; bots and the arena list read the .arena script.
 			if (!resolveOptional({QStringLiteral("levelshots/%1.jpg").arg(name), QStringLiteral("levelshots/%1.tga").arg(name), QStringLiteral("levelshots/%1.png").arg(name)},
@@ -2524,6 +2575,10 @@ QString defaultReleaseFormatId(const QString& gameKey, ReleaseScope scope)
 	if (key == QStringLiteral("quake3")) {
 		return QStringLiteral("pk3");
 	}
+	// idTech4 games load .pk4 packages, a single map's as well as a project's.
+	if (gameDefinitionForKey(key).engineFamily == GameEngineFamily::IdTech4) {
+		return QStringLiteral("pk4");
+	}
 	if (key == QStringLiteral("doom") || key == QStringLiteral("heretic-hexen")) {
 		return QStringLiteral("wad");
 	}
@@ -2684,7 +2739,7 @@ std::shared_ptr<const GameAssetRegister> requirementAssetRegister(const ProjectR
 		packages << absolute;
 		cacheable = false;
 		QStringList inside;
-		for (const QFileInfo& child : QDir(absolute).entryInfoList({QStringLiteral("*.pak"), QStringLiteral("*.pk3"), QStringLiteral("*.wad")}, QDir::Files, QDir::Name)) {
+		for (const QFileInfo& child : QDir(absolute).entryInfoList({QStringLiteral("*.pak"), QStringLiteral("*.pk3"), QStringLiteral("*.pk4"), QStringLiteral("*.wad")}, QDir::Files, QDir::Name)) {
 			inside << child.absoluteFilePath();
 		}
 		packages += inside;

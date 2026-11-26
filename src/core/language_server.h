@@ -15,17 +15,33 @@
 #include <QVector>
 
 #include <functional>
+#include <memory>
 
 class QProcess;
 class QTimer;
 
 namespace slopstudio {
 
+class ProcessTree;
+
 struct LanguageServerConfig {
 	QString program;
 	QStringList arguments;
 	QString rootPath;
 	int timeoutMs = 15000;
+	// Sent as initializationOptions when not empty.
+	QJsonObject initializationOptions;
+	// Answers workspace/configuration: a dotted section walks this object.
+	// Also pushed once with workspace/didChangeConfiguration when not empty.
+	QJsonObject settings;
+};
+
+// Work the server reports through window/workDoneProgress and $/progress.
+struct LanguageProgress {
+	QString token;
+	QString title;
+	QString message;
+	int percentage = -1; // -1 when the server reports no percentage.
 };
 
 struct LanguageDocument {
@@ -40,6 +56,14 @@ struct LanguageLocation {
 	int character = 0;
 	int endLine = 0;
 	int endCharacter = 0;
+};
+
+// One workspace/symbol result (LSP SymbolInformation or WorkspaceSymbol).
+struct LanguageWorkspaceSymbol {
+	QString name;
+	QString container;
+	int kind = 0; // LSP SymbolKind, 0 when absent.
+	LanguageLocation location;
 };
 
 struct LanguageDiagnostic {
@@ -79,7 +103,12 @@ struct LanguageReferences {
 // copied. https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/
 class LanguageServerFramer {
 public:
+	// One append() extracts at most batchLimit messages; the rest stay
+	// buffered for the next append({}), so a burst is batched, not refused.
+	static constexpr int batchLimit = 256;
 	bool append(const QByteArray& bytes, QVector<QJsonObject>* messages, QString* error);
+	// True when the buffer holds a complete header (and so perhaps a frame).
+	bool hasPendingFrame() const;
 	void clear();
 	static QByteArray encode(const QJsonObject& message);
 private:
@@ -101,7 +130,16 @@ public:
 	QString serverName() const { return m_serverName; }
 	QString rootPath() const { return m_config.rootPath; }
 	QStringList logLines() const { return m_log; }
+	// Lines ever logged by this client, so a view can append only new ones;
+	// logLines() keeps the most recent 128 and start() empties it.
+	quint64 logSerial() const { return m_logSerial; }
 	bool ready() const { return m_state == QStringLiteral("ready"); }
+	// The server process ended on its own after it had been ready: a crash,
+	// not a refused start, a protocol error or a requested stop.
+	bool exitedUnexpectedly() const { return m_unexpectedExit; }
+	// Work in progress the server reported, oldest first.
+	QVector<LanguageProgress> progress() const;
+	bool supportsWorkspaceSymbols() const { return m_workspaceSymbols; }
 	bool supportsDefinition() const { return m_definition; }
 	bool supportsCompletion() const { return m_completion; }
 	bool supportsCompletionResolve() const { return m_completionResolve; }
@@ -120,8 +158,11 @@ public:
 	int pendingRequests() const { return m_pending.size(); }
 	int synchronizedDocuments() const { return m_documents.size(); }
 	// Reconcile all eligible live documents. Removed paths receive didClose.
-	// Validation is all-or-nothing; the host must stop on a synchronization error.
-	QString synchronize(const QVector<LanguageDocument>& documents);
+	// Without `skipped`, validation is all-or-nothing and the host must stop
+	// on a synchronization error. With it, a document that cannot be shared
+	// (outside the project, linked, invalid text, over a size or count limit)
+	// is left out and its path listed, and the others are shared.
+	QString synchronize(const QVector<LanguageDocument>& documents, QStringList* skipped = nullptr);
 	int documentVersion(const QString& path) const;
 	bool matchesDocument(const QString& path, const QString& text) const;
 	LanguageDiagnostics diagnostics(const QString& path) const;
@@ -152,9 +193,13 @@ public:
 	int codeActions(const QString& path, int offset, int length, CodeActionsReply reply);
 	using CodeActionResolveReply = std::function<void(const LanguageCodeAction&, const QString&)>;
 	int resolveCodeAction(const QString& path, int version, const LanguageCodeAction& action, CodeActionResolveReply reply);
+	using WorkspaceSymbolsReply = std::function<void(const QVector<LanguageWorkspaceSymbol>&, const QString&)>;
+	int workspaceSymbols(const QString& query, WorkspaceSymbolsReply reply);
 	void cancelRequest(int id);
 	std::function<void()> changed;
 	std::function<void(const LanguageDiagnostics&)> diagnosticsChanged;
+	// Server-reported progress began, moved or ended.
+	std::function<void()> progressChanged;
 
 private:
 	struct Document {
@@ -182,7 +227,17 @@ private:
 	void queueDiagnostics(const QString& key, bool resetRetries = true);
 	void dispatchDiagnostics();
 	bool retryDiagnostics(int id, const QJsonObject& error);
+	void killProcess();
+	void receiveProgress(const QJsonObject& params);
+	void clearProgress();
 	QProcess* m_process;
+	// The started server and whatever it started (a .cmd, node or shell
+	// launcher), ended together; made anew for each start.
+	std::unique_ptr<ProcessTree> m_tree;
+	QHash<QString, LanguageProgress> m_progress;
+	QStringList m_progressOrder;
+	quint64 m_logSerial = 0;
+	bool m_unexpectedExit = false, m_workspaceSymbols = false;
 	QTimer* m_timer;
 	QElapsedTimer m_clock;
 	LanguageServerConfig m_config;

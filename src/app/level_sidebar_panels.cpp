@@ -13,6 +13,7 @@
 #include "app/studio_layout.h"
 #include "app/studio_sidebar.h"
 #include "app/studio_theme.h"
+#include "core/level_idtech4.h"
 #include "core/entity_builtin_catalogue.h"
 #include "core/level_filter_tags.h"
 #include "core/level_map_inspector.h"
@@ -422,10 +423,12 @@ void ApplicationShell::refreshLevelMapSettings()
 				wad.isEmpty() ? QStringLiteral("key:wad") : QString());
 		}
 		BuiltinEntityGame builtinGame = BuiltinEntityGame::Quake;
-		if (m_entityDefinitionsBuiltin && builtinEntityGameFromId(m_entityDefinitionsBuiltinGame, &builtinGame)) {
+		const bool idTech4Builtin = m_entityDefinitionsBuiltin && m_entityDefinitionsBuiltinGame == QStringLiteral("idtech4");
+		if (idTech4Builtin || (m_entityDefinitionsBuiltin && builtinEntityGameFromId(m_entityDefinitionsBuiltinGame, &builtinGame))) {
 			// The stock classes check the map, but a mod's own are unknown to them.
 			checklistRow(m_levelChecklist, OperationState::Idle,
-				tr("Checked against the built-in %1 classes; load a mod's own definitions for its classes").arg(builtinEntityGameDisplayName(builtinGame)),
+				tr("Checked against the built-in %1 classes; load a mod's own definitions for its classes")
+					.arg(idTech4Builtin ? tr("idTech4") : builtinEntityGameDisplayName(builtinGame)),
 				QStringLiteral("definitions"));
 		} else {
 			checklistRow(m_levelChecklist, m_entityDefinitions.isEmpty() ? OperationState::Warning : OperationState::Completed,
@@ -859,7 +862,7 @@ void ApplicationShell::compileLevelRegion()
 		const ModelVec3 camera = m_levelMap3D->cameraPosition();
 		start = {camera.x, camera.y, camera.z, true};
 	}
-	const QString seal = m_levelMapDocument.format == LevelMapFormat::Quake3Map ? QStringLiteral("common/caulk") : levelBrushMaterial();
+	const QString seal = m_levelMapDocument.format == LevelMapFormat::Quake3Map ? levelMapAuthoredMaterialName(m_levelMapDocument, QStringLiteral("common/caulk")) : levelBrushMaterial();
 	LevelMapDocument region;
 	LevelMapRegionReport report;
 	QString error;
@@ -894,7 +897,7 @@ void ApplicationShell::saveLevelRegionAs()
 		const ModelVec3 camera = m_levelMap3D->cameraPosition();
 		start = {camera.x, camera.y, camera.z, true};
 	}
-	const QString seal = m_levelMapDocument.format == LevelMapFormat::Quake3Map ? QStringLiteral("common/caulk") : levelBrushMaterial();
+	const QString seal = m_levelMapDocument.format == LevelMapFormat::Quake3Map ? levelMapAuthoredMaterialName(m_levelMapDocument, QStringLiteral("common/caulk")) : levelBrushMaterial();
 	LevelMapDocument region;
 	LevelMapRegionReport report;
 	QString error;
@@ -1100,6 +1103,7 @@ void ApplicationShell::refreshLevelSidebarBadges()
 		problems += issue.severity != LevelMapIssueSeverity::Info ? 1 : 0;
 	}
 	problems += m_entityDefinitions.isEmpty() ? 0 : m_entityValidation.issueCount;
+	problems += levelMapScriptProblemCount();
 	badge(QStringLiteral("health"), hasMap ? problems : 0);
 	badge(QStringLiteral("history"), hasMap ? static_cast<int>(m_levelMapDocument.undoStack.size()) : 0);
 	int tiles = 0;

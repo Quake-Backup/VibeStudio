@@ -1,4 +1,5 @@
 #include "app/application_shell.h"
+#include "app/studio_actions.h"
 #include "app/studio_progress.h"
 #include "app/studio_runtime.h"
 #include "app/studio_splash.h"
@@ -373,7 +374,15 @@ int main(int argc, char** argv)
 		slopstudio::reportStartupStage(QCoreApplication::translate("SlopStudioMain", "Opening the files from the command line"));
 	}
 	for (const QString& path : paths) {
-		shell.openPathFromCommandLine(path);
+		// "progs/client.qc:120" or "client.qc:120:8", as compilers print a
+		// place, opens Code there. A file whose name really ends that way
+		// opens as it is.
+		slopstudio::TextLocation location;
+		if (!QFileInfo::exists(path) && slopstudio::splitTextLocation(path, &location) && QFileInfo::exists(location.path)) {
+			shell.openPathFromCommandLineAt(location.path, location.line, location.column);
+		} else {
+			shell.openPathFromCommandLine(path);
+		}
 	}
 	// Once the window is up the session begins: a crash last time is offered
 	// back; otherwise the last session reopens, unless a path given on the

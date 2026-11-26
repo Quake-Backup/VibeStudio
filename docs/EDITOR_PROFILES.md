@@ -363,13 +363,14 @@ Ctrl+Shift+H isolates, 0 toggles the grid and Home or Ctrl+Tab changes the plan
 projection. Ctrl+U and Shift+U remain unassigned because DoomEdit uses them for
 axial texture operations. Surface and patch inspectors use S and Shift+S.
 `doom3-radiant`, `doom-edit` and `d3radiant` are aliases. This is an adaptation
-for supported map formats: Doom 3 rendering, lights, material editing and
-native texture gestures remain unsupported. Page Up and Page Down step the
+for every supported map format, idTech4 maps included: Doom 3's lighting
+render mode, its light and material editing gestures and its native texture
+gestures are not reproduced. Page Up and Page Down step the
 camera between floors and Ctrl+\ toggles the far clip, as `MainFrm.cpp`
 Camera_UpFloor, Camera_DownFloor and CameraClip_Toggle have them; its
 CameraClip_ZoomOut (longer) is Ctrl+[ and CameraClip_ZoomIn (shorter) Ctrl+],
 as in Q3Radiant.
-It does not claim idStudio or idTech4 format support.
+It does not claim idStudio format support; idTech4 maps open in every profile.
 
 `bsp` follows the [BSP 0.97q7 release settings](https://www.bspquakeeditor.com/downloads.php)
 and [author's navigation release notes](https://www.bspquakeeditor.com/), reviewed
@@ -832,8 +833,8 @@ RMF/VMF/JMF, Source 2 and Hammer++-specific tooling are not emulated.
 
 `darkradiant` follows the Radiant camera/plan arrangement, Shift selection,
 Shift+right plan zoom and toggled right-button free look. Existing Scene layers,
-groups, patches and prefabs are shared. Choosing it does not add Doom 3/Quake 4
-formats or Dark Mod game connection. The GtkRadiant keys it would inherit for
+groups, patches and prefabs are shared. Doom 3 and Quake 4 maps open in every
+profile; choosing it does not add a Dark Mod game connection. The GtkRadiant keys it would inherit for
 **Level Camera**, **Camera Floor Up** and **Down** and the far clip are left
 unbound until DarkRadiant's own bindings are audited.
 

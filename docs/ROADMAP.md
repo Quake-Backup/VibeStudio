@@ -1814,7 +1814,8 @@ Goal: evolve from workbench into the full all-encompassing studio.
   results, and CLI reporting.
 - [x] Add project source tree.
 - [x] Add language service hooks.
-- [x] Add build task integration.
+- [ ] Add build task integration. (Hints only: the index lists the build entry points it finds, such
+  as `progs.src`, `Makefile` and ACS scripts; nothing in Code runs them yet.)
 - [x] Add symbol search where feasible.
 - [x] Add run/debug launch profiles for source ports.
 - [x] Stage a built map into the open package under `maps/` from the Build page (Add to Package), replacing

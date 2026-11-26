@@ -98,7 +98,8 @@ public:
 	QString studioVersion;
 	QVector<GameAssetRegisterSource> sources;
 	QVector<GameAssetRegisterFile> files;
-	// Quake III-family shader declarations from scripts/*.shader.
+	// Quake III-family shader declarations from scripts/*.shader, and idTech4
+	// material declarations from materials/*.mtr.
 	QVector<GameAssetRegisterName> shaders;
 	// Doom names by namespace: texture (TEXTURE1/TEXTURE2), patch (PNAMES and
 	// the patch namespace), flat, sprite, sound, music and map.
@@ -140,7 +141,9 @@ struct GameStockPackage {
 };
 
 // Every stock package the game can ship, in engine search order (later files
-// override earlier ones). Data only: nothing is read.
+// override earlier ones). Data only: nothing is read. A path may end in a
+// glob ("base/*.pk4" for the idTech4 games), which stands for every match in
+// that folder in name order.
 QVector<GameStockPackage> gameStockPackageCandidates(const QString& gameKey);
 // The candidates that exist under the installation root, matched without
 // regard to case, followed by any extra base packages saved on the profile.

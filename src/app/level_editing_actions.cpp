@@ -7,6 +7,7 @@
 // and each has a `map` CLI command doing the same.
 
 #include "app/application_shell.h"
+#include "core/level_idtech4.h"
 #include "core/level_linked_extraction.h"
 #include "core/level_placement.h"
 #include "core/level_repeat.h"
@@ -15,7 +16,9 @@
 #include "app/model_viewport.h"
 #include "app/studio_icons.h"
 #include "core/entity_builtin_catalogue.h"
+#include "core/entity_builtin_idtech4.h"
 #include "core/level_doom_align.h"
+#include "core/level_idtech4.h"
 #include "core/level_entity_create.h"
 #include "core/level_entity_ownership.h"
 #include "core/level_linked_groups.h"
@@ -70,6 +73,10 @@ EntityDefinitionCatalogue ApplicationShell::levelEntityCatalogue() const
 	// its starter catalogue.
 	if (!m_entityDefinitions.isEmpty()) {
 		return m_entityDefinitions;
+	}
+	// An idTech4 map shares the Quake III text form but not its classes.
+	if (levelMapIsIdTech4(m_levelMapDocument)) {
+		return builtinIdTech4EntityDefinitions();
 	}
 	if (m_levelMapDocument.format == LevelMapFormat::QuakeMap || m_levelMapDocument.format == LevelMapFormat::Quake3Map) {
 		return builtinEntityDefinitions(builtinEntityGameForMap(m_levelMapDocument));
@@ -272,6 +279,10 @@ void ApplicationShell::registerLevelEditingCommands()
 		tr("Type a class of the loaded entity definitions and create it as TrenchBroom's Create commands do: a point class at the pointer or "
 		   "the middle of the view, a brush class from the selected brushes."),
 		QStringLiteral("entity"), entities, [this]() { showLevelEntityCreatePicker(); });
+	// idTech4: the script of the same name beside the map (core/level_map_script.h).
+	add(QStringLiteral("map.openMapScript"), tr("Open Map Script"),
+		tr("Open the idTech4 map's script in Code, or create it beside the map with a main function the map starts."),
+		QStringLiteral("code"), entities, [this]() { openLevelMapScript(); });
 	add(QStringLiteral("map.moveToWorld"), tr("Move to World"),
 		tr("Give the selected brush entities' brushes back to worldspawn; the entities and their keys go."), QStringLiteral("map"), entities,
 		[this]() { moveLevelMapSelectionToWorldFromUi(); });
@@ -1300,6 +1311,7 @@ void ApplicationShell::refreshLevelEditingCommands()
 	}
 	const bool hasSelection = !document.selection.isEmpty();
 	m_commands->setEnabled(QStringLiteral("map.tieToEntity"), textMap && brushes);
+	m_commands->setEnabled(QStringLiteral("map.openMapScript"), levelMapIsIdTech4(document));
 	m_commands->setEnabled(QStringLiteral("map.moveToWorld"), textMap && ownedGeometry);
 	m_commands->setEnabled(QStringLiteral("map.moveSelectedToWorld"), textMap && ownedGeometry);
 	m_commands->setEnabled(QStringLiteral("map.movePrimitivesToEntity"), levelMapSelectionMovableToEntity(document, LevelPrimitiveTarget::LastSelected));
@@ -1553,6 +1565,49 @@ void ApplicationShell::refreshBuiltinEntityDefinitions()
 {
 	// A project's own definitions always win.
 	if (!m_entityDefinitions.isEmpty() && !m_entityDefinitionsBuiltin) {
+		return;
+	}
+	if (levelMapIsIdTech4(m_levelMapDocument)) {
+		// The entityDefs the game itself reads (the active idTech4
+		// installation's packages and the project's def/ folder) are read
+		// once per project and installation, in the background; the minimal
+		// built-in classes stand in meanwhile and when there are none.
+		const QString key = m_settings.currentProjectPath() + u'|' + selectedGameInstallationId();
+		const bool named = m_entityDefinitionPath && !m_entityDefinitionPath->text().trimmed().isEmpty();
+		const bool gameDefinitions = m_entityDefinitionsBuiltin && m_entityDefinitionsBuiltinGame == QStringLiteral("idtech4-game");
+		const bool reading = findChild<QObject*>(QStringLiteral("entityDefinitionLoad"), Qt::FindDirectChildrenOnly) != nullptr;
+		const bool stale = property("slopstudioIdTech4DefinitionsKey").toString() != key;
+		// Another engine's map replaced the game's classes since they were read.
+		const bool replaced = !stale && !gameDefinitions && !reading && property("slopstudioIdTech4DefinitionsFound").toBool();
+		if (!named && (stale || replaced)) {
+			setProperty("slopstudioIdTech4DefinitionsKey", key);
+			setProperty("slopstudioIdTech4DefinitionsFound", false);
+			GameInstallationProfile installation;
+			const bool haveInstallation = selectedGameInstallation(&installation);
+			if (!idTech4EntityDefinitionSources(haveInstallation ? &installation : nullptr, m_settings.currentProjectPath()).isEmpty()) {
+				// Not from inside this refresh: the load ends with a refresh of
+				// its own.
+				QTimer::singleShot(0, this, [this]() {
+					if (levelMapIsIdTech4(m_levelMapDocument) && (m_entityDefinitions.isEmpty() || m_entityDefinitionsBuiltin)) {
+						reloadEntityDefinitions();
+					}
+				});
+			}
+		}
+		const QString builtinId = QStringLiteral("idtech4");
+		if (gameDefinitions || (m_entityDefinitionsBuiltin && m_entityDefinitionsBuiltinGame == builtinId)) {
+			return;
+		}
+		m_entityDefinitions = builtinIdTech4EntityDefinitions();
+		m_entityDefinitionsBuiltin = true;
+		m_entityDefinitionsBuiltinGame = builtinId;
+		if (m_entityDefinitionSummary) {
+			m_entityDefinitionSummary->setText(tr("A minimal built-in idTech4 set stands in for the game's own entityDefs: %n class(es), %1 point and %2 brush. "
+												  "Select an idTech4 game installation, or point at a def folder, a .def file or a .pk4 package, for the game's own.",
+				nullptr, static_cast<int>(m_entityDefinitions.classes.size()))
+												   .arg(m_entityDefinitions.pointClassCount)
+												   .arg(m_entityDefinitions.brushClassCount));
+		}
 		return;
 	}
 	const bool quake = m_levelMapDocument.format == LevelMapFormat::QuakeMap || m_levelMapDocument.format == LevelMapFormat::Quake3Map;

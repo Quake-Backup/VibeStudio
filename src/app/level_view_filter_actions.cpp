@@ -13,6 +13,7 @@
 #include "app/application_shell.h"
 #include "app/studio_actions.h"
 #include "core/level_filter_tags.h"
+#include "core/level_idtech4.h"
 #include "core/level_view_filters.h"
 #include "core/package_staging.h"
 
@@ -158,7 +159,9 @@ void ApplicationShell::resetLevelViewFilters()
 }
 
 // The material kinds (Translucent, Liquids, Clip and its parts, Bot Clip, Sky
-// and Nodraw) read a Quake III map's shaders from the package the camera reads
+// and Nodraw, and on idTech4 maps Visportals, AAS Solid, AAS Obstacle,
+// Moveable Clip and Shadow Casters) read a Quake III map's shaders, or an
+// idTech4 map's Doom 3 material decls, from the package the camera reads
 // its materials from, staged edits included. The scan runs on a worker keyed
 // by packageViewKey(), so opening another package, staging a shader edit or
 // pressing Reload reads again, and a newer request cancels an older one.
@@ -267,7 +270,9 @@ void ApplicationShell::reloadLevelViewFilterMaterials()
 	if (levelMap3DShowing()) {
 		refreshLevelMap3D();
 	}
-	statusBar()->showMessage(tr("Reading the shader scripts again for the material filters; the map is unchanged."), 4000);
+	statusBar()->showMessage(levelMapIsIdTech4(m_levelMapDocument) ? tr("Reading the material decls again for the material filters; the map is unchanged.")
+																	: tr("Reading the shader scripts again for the material filters; the map is unchanged."),
+		4000);
 }
 
 void ApplicationShell::refreshLevelViewFilterMaterialStatus()
@@ -290,7 +295,23 @@ void ApplicationShell::refreshLevelViewFilterMaterialStatus()
 	const QString name = QFileInfo(materials.sourcePath).fileName().isEmpty() ? source : QFileInfo(materials.sourcePath).fileName();
 	const int shaders = materials.scriptedShaderCount;
 	QString text;
-	if (!m_levelFilterMaterialsPendingKey.isEmpty()) {
+	if (levelMapIsIdTech4(m_levelMapDocument)) {
+		// Doom 3 materials come from materials/*.mtr decls, not shader scripts.
+		const int decls = static_cast<int>(materials.doom3.size());
+		if (!m_levelFilterMaterialsPendingKey.isEmpty()) {
+			text = tr("Reading the package's material decls for the material filters…");
+		} else if (!m_levelFilterMaterials) {
+			text = tr("Open the game's package or folder to read its material decls. Until then the material filters go by material names.");
+		} else if (shaders == 0) {
+			text = tr("%1 has no material decls, so the material filters go by material names.").arg(name);
+		} else {
+			text = tr("%n material(s) from %1 decide Visportals, Clip, AAS, Shadow Casters, Nodraw and the other material filters; names the package does not hold go by name.",
+				nullptr, decls).arg(name);
+			if (!materials.complete) {
+				text += QLatin1Char(' ') + tr("Some decl files could not be read.");
+			}
+		}
+	} else if (!m_levelFilterMaterialsPendingKey.isEmpty()) {
 		text = tr("Reading the package's shader scripts for the material filters…");
 	} else if (!m_levelFilterMaterials) {
 		text = tr("Open the game's package or folder to read its shader scripts. Until then Translucent finds nothing on this map and Liquids, Clip, Sky and Nodraw go by texture names.");

@@ -9,7 +9,7 @@ QString levelBuildTargetForDocument(const LevelMapDocument& document);
 struct LevelBuildWorkspaceRequest {
 	QString directory;
 	QString mapName = QStringLiteral("studio_build");
-	QString target; // Empty chooses quake for QuakeMap, quake3 for Quake3Map.
+	QString target; // Empty chooses quake for QuakeMap, quake3 for Quake3Map, doom3 for an idTech4 map.
 	bool dryRun = false;
 	quint64 maximumBytes = 4ULL * 1024 * 1024 * 1024;
 };
@@ -42,11 +42,13 @@ struct LevelBuildWorkspace {
 	[[nodiscard]] QString packageSuffix() const;
 	[[nodiscard]] QString textureWadPath() const;
 	[[nodiscard]] bool supportsPipeline(const QString& pipeline) const;
+	// The stage whose run rebuilds the map from scratch: qbsp, bsp or dmap.
+	[[nodiscard]] QString primaryStageId() const;
 	[[nodiscard]] QString assetsPath() const;
 	[[nodiscard]] QString manifestPath() const;
 };
 
-// Captures the current Quake-family map and the complete immutable package reader
+// Captures the current Quake-family or idTech4 map and the complete immutable package reader
 // as independent files. A new directory is published only after every input has
 // been verified. Never saves the live map or changes the package draft.
 // Progress/cancellation run on the calling worker. Dry runs read/hash without

@@ -104,6 +104,47 @@ void CodeRecoveryWriter::startNext()
 	m_thread->start();
 }
 
+CodeRecoveryDiscovery::CodeRecoveryDiscovery(QObject* parent)
+	: QObject(parent), m_cancel(std::make_shared<std::atomic_bool>(false))
+{
+}
+
+CodeRecoveryDiscovery::~CodeRecoveryDiscovery()
+{
+	finished = {};
+	cancel();
+	if (m_thread) { m_thread->wait(); delete m_thread; m_thread = nullptr; }
+}
+
+void CodeRecoveryDiscovery::cancel()
+{
+	m_cancel->store(true);
+}
+
+void CodeRecoveryDiscovery::start(const QString& directory)
+{
+	if (m_thread) { return; }
+	m_cancel = std::make_shared<std::atomic_bool>(false);
+	auto result = std::make_shared<CodeRecoveryInventory>();
+	m_thread = QThread::create([directory, result, cancel = m_cancel]() {
+		const auto stop = [cancel]() { return cancel->load(); };
+		const auto scan = listTextRecoveries(directory, stop);
+		result->limited = scan.limited;
+		result->error = scan.error;
+		for (const auto& record : scan.records) {
+			// A copy a running studio still writes is that studio's to offer.
+			if (record.isValid() && !(record.ownerProcessId > 0 && studioProcessIsRunning(record.ownerProcessId))) { ++result->copies; }
+		}
+		result->cancelled = stop();
+	});
+	connect(m_thread, &QThread::finished, this, [this, result]() {
+		m_thread->deleteLater();
+		m_thread = nullptr;
+		if (!m_cancel->load() && finished) { finished(*result); }
+	});
+	m_thread->start();
+}
+
 QString chooseTextRecovery(QWidget* parent, const QString& directory)
 {
 	QDialog dialog(parent);
@@ -150,7 +191,8 @@ QString chooseTextRecovery(QWidget* parent, const QString& directory)
 	layout->addWidget(detail);
 	auto* buttons = new QDialogButtonBox(QDialogButtonBox::Open | QDialogButtonBox::Cancel);
 	auto* restore = buttons->button(QDialogButtonBox::Open);
-	restore->setText(QCoreApplication::translate("CodeRecovery", "Restore as Draft"));
+	restore->setText(QCoreApplication::translate("CodeRecovery", "Recover"));
+	restore->setToolTip(QCoreApplication::translate("CodeRecovery", "Put the edits back into the original file's tab when the file is unchanged since, or open them as an unsaved draft."));
 	restore->setObjectName(QStringLiteral("restoreCodeRecovery"));
 	restore->setEnabled(false);
 	auto* discard = buttons->addButton(QCoreApplication::translate("CodeRecovery", "Discard Copy"), QDialogButtonBox::ActionRole);
@@ -185,7 +227,7 @@ QString chooseTextRecovery(QWidget* parent, const QString& directory)
 		const bool live = record.ownerProcessId > 0 && studioProcessIsRunning(record.ownerProcessId);
 		restore->setEnabled(record.isValid());
 		discard->setEnabled(!live);
-		detail->setPlainText(record.isValid() ? QCoreApplication::translate("CodeRecovery", "%1 bytes · %2\nRestoring opens an unsaved draft and leaves the original file and this copy unchanged.%3")
+		detail->setPlainText(record.isValid() ? QCoreApplication::translate("CodeRecovery", "%1 bytes · %2\nRecover puts these edits back into the original file's tab, unsaved, when the file is unchanged since; otherwise it opens them as an unsaved draft. The file on disk is not changed until you save.%3")
 			.arg(record.payloadBytes).arg(record.sourcePath.isEmpty() ? QCoreApplication::translate("CodeRecovery", "Untitled document") : QDir::toNativeSeparators(record.sourcePath),
 				live ? QCoreApplication::translate("CodeRecovery", "\nThe owning studio is still running. Close that document there before discarding its recovery copy.") : QString()) : record.error);
 	});

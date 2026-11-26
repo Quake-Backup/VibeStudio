@@ -1,5 +1,6 @@
 #include "app/application_shell.h"
 #include "app/code_editor.h"
+#include "app/code_index_worker.h"
 #include "app/code_language_panel.h"
 #include "app/studio_theme.h"
 #include "tests/language_server_fixture.h"
@@ -100,6 +101,8 @@ int main(int argc, char** argv)
 	const QString path = temp.filePath(QStringLiteral("source.cpp")), second = temp.filePath(QStringLiteral("second.cpp"));
 	const QByteArray source = "// fixture\nobject.taSuffix\n";
 	ok &= expect(write(path, source) && write(second, "// second\nobject.ta\n"), "write completion workflow fixtures");
+	const QString words = temp.filePath(QStringLiteral("words.qc"));
+	ok &= expect(write(words, "// commentonlyword\n/* blockonlyword */\nvoid() realname = { dprint(\"stringonlyword\"); };\n"), "write a QuakeC completion fixture");
 	QTimer modalGuard; QObject::connect(&modalGuard, &QTimer::timeout, &app, [&]() { if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget())) { ok &= expect(false, "unexpected modal dialog during completion test"); dialog->reject(); } }); modalGuard.start(100);
 	{
 		ApplicationShell shell; shell.openPathFromCommandLine(path);
@@ -115,6 +118,25 @@ int main(int argc, char** argv)
 			&& editor->document()->isModified() && read(path) == source, "accepting a completion applies its replacement and related import to the unsaved document only");
 		editor->undo(); ok &= expect(editor->toPlainText().toUtf8() == source, "one undo restores both replacement and import");
 		editor->redo(); ok &= expect(editor->toPlainText().contains(QStringLiteral("// imported")), "redo reapplies the complete edit set"); editor->undo();
+		{
+			// With the project index armed, an edit no longer restarts it, so
+			// nothing retires the server's open list while the user reads it.
+			auto* indexAction = shell.findChild<QAction*>(QStringLiteral("code.index"));
+			auto* worker = static_cast<CodeIndexWorker*>(shell.findChild<QObject*>(QStringLiteral("codeIndexWorker")));
+			if (!indexAction || !worker) { return 1; }
+			indexAction->trigger(); ok &= expect(wait([&]() { return !worker->busy(); }), "arm the project index");
+			editor->moveCursor(QTextCursor::End); editor->insertPlainText(QStringLiteral("\n")); caret(editor, 20); complete->trigger();
+			ok &= expect(wait([&]() { return editor->completer()->popup()->isVisible(); }), "server suggestions appear straight after an edit");
+			wait([] { return false; }, 900);
+			ok &= expect(editor->completer()->popup()->isVisible() && !worker->busy(), "an armed index leaves the server's suggestions open");
+			editor->dismissCompletions(); editor->undo();
+			// Local names come from code, not from comments or strings.
+			shell.openPathFromCommandLine(words);
+			const QStringList offered = editor->completionsFor(QStringLiteral("o"));
+			ok &= expect(offered.contains(QStringLiteral("realname")) && !offered.contains(QStringLiteral("commentonlyword")) && !offered.contains(QStringLiteral("stringonlyword"))
+				&& !offered.contains(QStringLiteral("blockonlyword")), "local completion skips words in comments and strings");
+			shell.openPathFromCommandLine(path);
+		}
 		panel->client()->stop(); ok &= expect(wait([&]() { return panel->client()->state() == QStringLiteral("stopped"); }), "stop completion provider before delayed checks");
 		panel->setPreferences(preferences(app.applicationFilePath(), QStringLiteral("slow"))); panel->connectServer();
 		ok &= expect(wait([&]() { return panel->client()->diagnostics(path).received; }), "connect delayed completion provider");

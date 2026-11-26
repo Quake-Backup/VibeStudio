@@ -26,12 +26,17 @@ struct CompilerToolDescriptor {
 	QString displayName;
 	QString engineFamily;
 	QString role;
+	// The bundled source folder, relative to the workspace. Empty for a tool
+	// the user installs (the QuakeC compilers): SlopStudio never bundles it,
+	// so discovery reports no source folder and no "source missing" warning.
 	QString sourcePath;
 	QStringList executableNames;
 	QStringList candidateRelativePaths;
 	// Arguments the probe passes. An empty list still runs the tool with no arguments when
 	// versionProbeSupported is true: SlopMap2 (like ericw-tools) has no --version and treats an unknown option as a
-	// parse error, while running with no arguments prints the banner and usage.
+	// parse error, while running with no arguments prints the banner and usage. Every probe runs in an empty
+	// temporary folder, so a tool that compiles what it finds in its working folder (a QuakeC compiler run
+	// with no arguments compiles progs.src there) can never touch the caller's files.
 	QStringList versionProbeArguments;
 	QStringList capabilityFlags;
 	QStringList readinessWarnings;

@@ -235,5 +235,109 @@ int main()
 		return fail("Expected validation to find the base package whatever its case.");
 	}
 
+	// idTech4: Doom 3, Quake 4, Prey and The Dark Mod, from synthetic folders
+	// that hold empty stand-ins for the base folder, a stock package and the
+	// executable. Nothing is ever started.
+	for (const QString& key : {QStringLiteral("doom3"), QStringLiteral("quake4"), QStringLiteral("prey"), QStringLiteral("darkmod")}) {
+		const slopstudio::GameDefinition definition = slopstudio::gameDefinitionForKey(key);
+		if (!slopstudio::knownGameKeys().contains(key) || definition.engineFamily != slopstudio::GameEngineFamily::IdTech4
+			|| definition.defaultCompilerProfileId != QStringLiteral("idtech4-dmap") || !definition.defaultPaletteId.isEmpty()) {
+			return fail("Expected the idTech4 games to be known, idTech4, built by dmap and without a palette.");
+		}
+		if (slopstudio::gameEngineFamilyFromId(key) != slopstudio::GameEngineFamily::IdTech4) {
+			return fail("Expected each idTech4 game key to name the idTech4 family.");
+		}
+	}
+	if (slopstudio::gameDefinitionForKey(QStringLiteral("doom3")).baseGameDirectory != QStringLiteral("base")
+		|| slopstudio::gameDefinitionForKey(QStringLiteral("quake4")).baseGameDirectory != QStringLiteral("q4base")
+		|| slopstudio::gameDefinitionForKey(QStringLiteral("prey")).baseGameDirectory != QStringLiteral("base")
+		|| slopstudio::gameDefinitionForKey(QStringLiteral("darkmod")).baseGameDirectory != QStringLiteral("darkmod")) {
+		return fail("Expected the idTech4 base game folders base, q4base, base and darkmod.");
+	}
+
+	QTemporaryDir id4Dir;
+	if (!id4Dir.isValid()) {
+		return fail("Expected temporary idTech4 library.");
+	}
+	QDir id4Root(id4Dir.path());
+	const auto makeFiles = [&id4Root](const QStringList& files) {
+		for (const QString& file : files) {
+			if (!id4Root.mkpath(QFileInfo(file).path()) || !writeFile(id4Root.filePath(file))) {
+				return false;
+			}
+		}
+		return true;
+	};
+	if (!makeFiles({QStringLiteral("steamapps/common/Doom 3/base/pak000.pk4"), QStringLiteral("steamapps/common/Doom 3/Doom3.exe"),
+			QStringLiteral("steamapps/common/Quake 4/q4base/pak001.pk4"), QStringLiteral("steamapps/common/Quake 4/Quake4.exe"),
+			QStringLiteral("steamapps/common/Prey/base/pak000.pk4"), QStringLiteral("steamapps/common/Prey/prey.exe"),
+			QStringLiteral("steamapps/common/Prey 2017/Binaries/Danielle/Prey.exe"),
+			QStringLiteral("steamapps/common/DOOM 3 BFG Edition/base/_common.resources"), QStringLiteral("steamapps/common/DOOM 3 BFG Edition/DOOM3BFG.exe"),
+			QStringLiteral("steamapps/common/darkmod/TheDarkModx64.exe"), QStringLiteral("steamapps/common/darkmod/tdm_base01.pk4")})) {
+		return fail("Expected idTech4 folder fixtures.");
+	}
+	const QString commonPath = id4Root.filePath(QStringLiteral("steamapps/common"));
+	const QVector<slopstudio::GameInstallationDetectionCandidate> id4Candidates = slopstudio::detectSteamGameInstallations({id4Dir.path()});
+	const QString doom3Root = id4Root.filePath(QStringLiteral("steamapps/common/Doom 3"));
+	if (gameKeysAt(id4Candidates, doom3Root) != QStringList {QStringLiteral("doom3")}) {
+		return fail("Expected a Doom 3 folder to be offered as Doom 3 only, not as Doom or Prey.");
+	}
+	const slopstudio::GameInstallationDetectionCandidate* doom3 = candidateAt(id4Candidates, doom3Root);
+	if (!doom3 || doom3->profile.engineFamily != slopstudio::GameEngineFamily::IdTech4 || doom3->confidencePercent < 90
+		|| QFileInfo(doom3->profile.executablePath).fileName().compare(QStringLiteral("Doom3.exe"), Qt::CaseInsensitive) != 0
+		|| doom3->profile.compilerProfileId != QStringLiteral("idtech4-dmap") || doom3->matchedPaths.size() != 1
+		|| slopstudio::defaultGameDirectory(doom3->profile) != QStringLiteral("base")) {
+		return fail("Expected Doom 3 with its package, executable, dmap profile and base folder.");
+	}
+	// "Quake 4" contains Quake's hint "quake"; the exact name wins.
+	const QString quake4Root = id4Root.filePath(QStringLiteral("steamapps/common/Quake 4"));
+	if (gameKeysAt(id4Candidates, quake4Root) != QStringList {QStringLiteral("quake4")}) {
+		return fail("Expected a Quake 4 folder to be offered as Quake 4 only, not as Quake.");
+	}
+	const slopstudio::GameInstallationDetectionCandidate* quake4 = candidateAt(id4Candidates, quake4Root);
+	if (!quake4 || quake4->profile.executablePath.isEmpty() || slopstudio::defaultGameDirectory(quake4->profile) != QStringLiteral("q4base")) {
+		return fail("Expected Quake 4 with its executable and q4base folder.");
+	}
+	// Prey shares Doom 3's base folder and package name; its name and
+	// executable decide. A folder called Prey without a base folder is the
+	// later game on another engine and is not offered.
+	if (gameKeysAt(id4Candidates, id4Root.filePath(QStringLiteral("steamapps/common/Prey"))) != QStringList {QStringLiteral("prey")}) {
+		return fail("Expected a Prey folder with Doom 3's package name to be offered as Prey only.");
+	}
+	if (!gameKeysAt(id4Candidates, id4Root.filePath(QStringLiteral("steamapps/common/Prey 2017"))).isEmpty()) {
+		return fail("Expected a Prey folder without an idTech4 base folder not to be offered.");
+	}
+	const QString bfgRoot = id4Root.filePath(QStringLiteral("steamapps/common/DOOM 3 BFG Edition"));
+	const slopstudio::GameInstallationDetectionCandidate* bfg = candidateAt(id4Candidates, bfgRoot);
+	if (gameKeysAt(id4Candidates, bfgRoot) != QStringList {QStringLiteral("doom3")} || !bfg || !bfg->warnings.join(QLatin1Char('\n')).contains(QStringLiteral("dmap"))) {
+		return fail("Expected Doom 3 BFG Edition as Doom 3, with a warning that its own executable has no dmap.");
+	}
+	// The Dark Mod runs from its "darkmod" folder; the engine's base path, and
+	// so the installation root, is the folder that holds it.
+	if (gameKeysAt(id4Candidates, commonPath) != QStringList {QStringLiteral("darkmod")}) {
+		return fail("Expected The Dark Mod rooted at the folder that holds its darkmod folder.");
+	}
+	const slopstudio::GameInstallationDetectionCandidate* darkmod = candidateAt(id4Candidates, commonPath);
+	if (!darkmod || QFileInfo(darkmod->profile.executablePath).fileName() != QStringLiteral("TheDarkModx64.exe")
+		|| slopstudio::defaultGameDirectory(darkmod->profile) != QStringLiteral("darkmod")) {
+		return fail("Expected The Dark Mod's executable inside its darkmod folder.");
+	}
+	// A manual Dark Mod root that is the darkmod folder itself is flagged.
+	slopstudio::GameInstallationProfile wrongDarkmodRoot;
+	wrongDarkmodRoot.rootPath = id4Root.filePath(QStringLiteral("steamapps/common/darkmod"));
+	wrongDarkmodRoot.gameKey = QStringLiteral("darkmod");
+	if (!slopstudio::validateGameInstallationProfile(wrongDarkmodRoot).warnings.join(QLatin1Char('\n')).contains(QStringLiteral("darkmod"))) {
+		return fail("Expected a warning when an idTech4 root lacks its base game folder.");
+	}
+	slopstudio::GameInstallationProfile manualDoom3;
+	manualDoom3.rootPath = doom3Root;
+	manualDoom3.gameKey = QStringLiteral("doom3");
+	manualDoom3 = slopstudio::normalizedGameInstallationProfile(manualDoom3);
+	const slopstudio::GameInstallationValidation doom3Validation = slopstudio::validateGameInstallationProfile(manualDoom3);
+	if (manualDoom3.engineFamily != slopstudio::GameEngineFamily::IdTech4 || manualDoom3.compilerProfileId != QStringLiteral("idtech4-dmap")
+		|| !doom3Validation.isUsable() || !doom3Validation.warnings.isEmpty()) {
+		return fail("Expected a manual Doom 3 profile to normalise to idTech4 and validate cleanly.");
+	}
+
 	return EXIT_SUCCESS;
 }

@@ -15,8 +15,11 @@
 #include <QColor>
 #include <QComboBox>
 #include <QCoreApplication>
+#include <QDir>
 #include <QEvent>
 #include <QElapsedTimer>
+#include <QFileInfo>
+#include <QRegularExpression>
 #include <QHideEvent>
 #include <QHBoxLayout>
 #include <QFontMetrics>
@@ -1553,6 +1556,44 @@ void CommandPaletteDialog::applyFilter()
 	}
 }
 
+bool splitTextLocation(const QString& text, TextLocation* location)
+{
+	// "name:12", "name:12:8", "name(12)", "name(12,8)" and "name(12):", the
+	// last as MSVC-style compilers print it.
+	static const QRegularExpression colon(QStringLiteral(R"(^(.+?):(\d{1,9})(?::(\d{1,9}))?:?$)"));
+	static const QRegularExpression paren(QStringLiteral(R"(^(.+?)\((\d{1,9})(?:,\s*(\d{1,9}))?\):?$)"));
+	const QString trimmed = text.trimmed();
+	QRegularExpressionMatch match = colon.match(trimmed);
+	if (!match.hasMatch()) { match = paren.match(trimmed); }
+	if (!match.hasMatch()) { return false; }
+	const QString path = match.captured(1).trimmed();
+	// "C:12" is a drive and a number, not a file.
+	if (path.isEmpty() || (path.size() == 1 && path.at(0).isLetter())) { return false; }
+	const int line = match.captured(2).toInt();
+	if (line <= 0) { return false; }
+	if (location) {
+		location->path = path;
+		location->line = line;
+		location->column = std::max(0, match.captured(3).toInt());
+	}
+	return true;
+}
+
+namespace {
+
+// Keys compare as paths: separators and, on Windows, case do not matter.
+QString quickOpenKeyFold(const QString& key)
+{
+	const QString cleaned = QDir::cleanPath(QDir::fromNativeSeparators(key));
+#ifdef Q_OS_WIN
+	return cleaned.toCaseFolded();
+#else
+	return cleaned;
+#endif
+}
+
+} // namespace
+
 QuickOpenDialog::QuickOpenDialog(QWidget* parent)
 	: QDialog(parent)
 {
@@ -1646,8 +1687,39 @@ QuickOpenDialog::QuickOpenDialog(QWidget* parent)
 		applyFilter();
 	});
 	QObject::connect(m_list, &QListWidget::itemActivated, this, [this](QListWidgetItem*) {
-		activateCurrentRow();
+		activateCurrentRow(m_acceptsLocations && QGuiApplication::keyboardModifiers().testFlag(Qt::ShiftModifier));
 	});
+}
+
+void QuickOpenDialog::setAcceptsLocations(bool accepts)
+{
+	if (m_acceptsLocations == accepts) { return; }
+	m_acceptsLocations = accepts;
+	if (m_filter && accepts) {
+		m_filter->setPlaceholderText(tr("Type part of a file name or folder; add :line to go to a line"));
+		m_filter->setAccessibleDescription(tr("Filters the file list. Matching is case-insensitive and letters may be skipped, so \"bwall\" finds \"brick_wall.tga\". "
+			"A line after the name, as in \"client.qc:120\" or \"client.qc:120:8\", opens the file there; a full path opens a file outside the project."));
+	}
+	applyFilter(true);
+}
+
+void QuickOpenDialog::setOpenEntries(const QVector<QuickOpenEntry>& entries, const QStringList& coveredKeys)
+{
+	m_openEntries = entries;
+	m_coveredKeys.clear();
+	for (const QString& key : coveredKeys) { m_coveredKeys.insert(quickOpenKeyFold(key)); }
+	rebuildEntries();
+	applyFilter(true);
+}
+
+void QuickOpenDialog::rebuildEntries()
+{
+	m_entries = m_openEntries;
+	m_leadCount = int(m_openEntries.size());
+	m_entries.reserve(m_leadCount + m_catalogEntries.size());
+	for (const QuickOpenEntry& entry : std::as_const(m_catalogEntries)) {
+		if (m_coveredKeys.isEmpty() || !m_coveredKeys.contains(quickOpenKeyFold(entry.key))) { m_entries.push_back(entry); }
+	}
 }
 
 void QuickOpenDialog::setPurpose(const QuickOpenPurpose& purpose)
@@ -1668,8 +1740,9 @@ void QuickOpenDialog::setPurpose(const QuickOpenPurpose& purpose)
 
 void QuickOpenDialog::setEntries(const QVector<QuickOpenEntry>& entries, const QString& note)
 {
-	m_entries = entries;
+	m_catalogEntries = entries;
 	m_note = note;
+	rebuildEntries();
 	applyFilter(true);
 }
 
@@ -1731,6 +1804,9 @@ void QuickOpenDialog::focusFilter()
 void QuickOpenDialog::showEvent(QShowEvent* event)
 {
 	QDialog::showEvent(event);
+	m_chosenLine = 0;
+	m_chosenColumn = 0;
+	m_chosenAsText = false;
 	if (QWidget* owner = parentWidget()) {
 		const int width = std::clamp(owner->width() * 3 / 5, 420, 900);
 		const int height = std::clamp(owner->height() * 3 / 5, 320, 640);
@@ -1761,7 +1837,7 @@ bool QuickOpenDialog::eventFilter(QObject* watched, QEvent* event)
 			return true;
 		case Qt::Key_Return:
 		case Qt::Key_Enter:
-			activateCurrentRow();
+			activateCurrentRow(m_acceptsLocations && keyEvent->modifiers().testFlag(Qt::ShiftModifier));
 			return true;
 		case Qt::Key_Down:
 		case Qt::Key_Up:
@@ -1794,7 +1870,28 @@ void QuickOpenDialog::applyFilter(bool preserveSelection)
 	if (!m_list) { return; }
 	m_filterTimer->stop();
 	m_retainedKey = preserveSelection && m_list->currentItem() ? m_list->currentItem()->data(kCommandIdRole).toString() : QString();
-	m_filterNeedle = m_filter ? m_filter->text().trimmed().toLower() : QString();
+	QString typed = m_filter ? m_filter->text().trimmed() : QString();
+	m_typedLine = 0;
+	m_typedColumn = 0;
+	m_pathEntry = {};
+	if (m_acceptsLocations) {
+		// "client.qc:120:8" filters on the name and opens at the place, unless
+		// the whole text already names a file.
+		TextLocation location;
+		if (!(QDir::isAbsolutePath(typed) && QFileInfo(typed).isFile()) && splitTextLocation(typed, &location)) {
+			typed = location.path;
+			m_typedLine = location.line;
+			m_typedColumn = location.column;
+		}
+		// A full path pasted from elsewhere opens even outside the project.
+		if (QDir::isAbsolutePath(typed)) {
+			const QFileInfo info(typed);
+			if (info.isFile()) {
+				m_pathEntry = {QDir::cleanPath(info.absoluteFilePath()), info.fileName(), QDir::toNativeSeparators(info.absolutePath()), tr("File")};
+			}
+		}
+	}
+	m_filterNeedle = QDir::fromNativeSeparators(typed).toLower();
 	for (auto& bucket : m_ranked) { bucket.clear(); }
 	m_filterCursor = 0;
 	m_matchCount = 0;
@@ -1817,13 +1914,25 @@ void QuickOpenDialog::filterBatch()
 		int rank = 0;
 		if (!m_filterNeedle.isEmpty()) {
 			const QString name = entry.name.toLower();
-			if (name.startsWith(m_filterNeedle)) { rank = 0; }
-			else if (hasWordStart(name, m_filterNeedle)) { rank = 1; }
-			else if (isSubsequence(entry.folder.toLower() + QLatin1Char('/') + name, m_filterNeedle)) { rank = 2; }
-			else { continue; }
+			if (name.startsWith(m_filterNeedle)) {
+				rank = 0;
+			} else {
+				const QString relative = entry.folder.isEmpty() ? name : QDir::fromNativeSeparators(entry.folder).toLower() + QLatin1Char('/') + name;
+				// A path pasted from a compiler or another machine ends with
+				// the entry's folder and name.
+				if (m_filterNeedle.contains(QLatin1Char('/')) && (m_filterNeedle == relative || m_filterNeedle.endsWith(QLatin1Char('/') + relative))) { rank = 0; }
+				else if (hasWordStart(name, m_filterNeedle)) { rank = 1; }
+				else if (isSubsequence(relative, m_filterNeedle)) { rank = 2; }
+				else { continue; }
+			}
+		}
+		if (!m_pathEntry.key.isEmpty() && quickOpenKeyFold(entry.key) == quickOpenKeyFold(m_pathEntry.key)) {
+			// The typed path is already listed; it is not added again.
+			m_pathEntry = {};
 		}
 		++m_matchCount;
-		if (m_ranked[rank].size() < kMaximumRows) { m_ranked[rank] << index; }
+		const int bucket = index < m_leadCount ? 0 : rank + 1;
+		if (m_ranked[bucket].size() < kMaximumRows) { m_ranked[bucket] << index; }
 	}
 	if (m_filterCursor < m_entries.size()) { m_filterTimer->start(0); }
 	else { finishFilter(); }
@@ -1833,26 +1942,32 @@ void QuickOpenDialog::finishFilter()
 {
 	m_filtering = false;
 	QListWidgetItem* retained = nullptr;
+	const auto addRow = [this, &retained](const QuickOpenEntry& entry) {
+		auto* item = new QListWidgetItem(entry.name, m_list);
+		item->setData(kCategoryRole, entry.folder);
+		item->setData(kShortcutRole, entry.source);
+		item->setData(kRowEnabledRole, true);
+		item->setData(kCommandIdRole, entry.key);
+		item->setToolTip(entry.folder.isEmpty() ? entry.name : QStringLiteral("%1/%2").arg(entry.folder, entry.name));
+		item->setData(Qt::AccessibleTextRole, entry.folder.isEmpty()
+			? tr("%1, from %2").arg(entry.name, entry.source)
+			: tr("%1, in %2, from %3").arg(entry.name, entry.folder, entry.source));
+		if (entry.key == m_retainedKey) { retained = item; }
+	};
+	if (!m_pathEntry.key.isEmpty()) {
+		addRow(m_pathEntry);
+		++m_matchCount;
+	}
 	for (const auto& bucket : m_ranked) {
 		for (const int index : bucket) {
 			if (m_list->count() >= kMaximumRows) { break; }
-			const QuickOpenEntry& entry = m_entries.at(index);
-			auto* item = new QListWidgetItem(entry.name, m_list);
-			item->setData(kCategoryRole, entry.folder);
-			item->setData(kShortcutRole, entry.source);
-			item->setData(kRowEnabledRole, true);
-			item->setData(kCommandIdRole, entry.key);
-			item->setToolTip(entry.folder.isEmpty() ? entry.name : QStringLiteral("%1/%2").arg(entry.folder, entry.name));
-			item->setData(Qt::AccessibleTextRole, entry.folder.isEmpty()
-				? tr("%1, from %2").arg(entry.name, entry.source)
-				: tr("%1, in %2, from %3").arg(entry.name, entry.folder, entry.source));
-			if (entry.key == m_retainedKey) { retained = item; }
+			addRow(m_entries.at(index));
 		}
 	}
 	if (m_list->count() > 0) { m_list->setCurrentItem(retained ? retained : m_list->item(0)); }
 	QStringList hint;
 	const QString typed = m_filter ? m_filter->text().trimmed() : QString();
-	if (m_entries.isEmpty() && !m_scanActive) {
+	if (m_entries.isEmpty() && !m_scanActive && m_pathEntry.key.isEmpty()) {
 		hint << (m_purpose.emptyHint.isEmpty() ? tr("Open a project or a package to find files in it.") : m_purpose.emptyHint);
 	} else if (!m_matchCount && !m_entries.isEmpty()) {
 		hint << (m_purpose.noMatchHint.isEmpty() ? tr("No file matches \"%1\".").arg(typed) : m_purpose.noMatchHint.arg(typed));
@@ -1860,17 +1975,25 @@ void QuickOpenDialog::finishFilter()
 		hint << tr("Showing the best %1 of %2 matches; type more to narrow them.").arg(m_list->count()).arg(m_matchCount);
 	}
 	if (!m_note.isEmpty()) { hint << m_note; }
-	hint << (m_purpose.keyHelp.isEmpty() ? tr("Enter opens the highlighted file where it belongs; Escape closes.") : m_purpose.keyHelp);
+	if (m_acceptsLocations && m_typedLine > 0) {
+		hint << (m_typedColumn > 0 ? tr("Opens at line %1, column %2.").arg(m_typedLine).arg(m_typedColumn) : tr("Opens at line %1.").arg(m_typedLine));
+	}
+	if (!m_purpose.keyHelp.isEmpty()) { hint << m_purpose.keyHelp; }
+	else if (m_acceptsLocations) { hint << tr("Enter opens the highlighted file where it belongs; Shift+Enter opens it as text in Code; Escape closes."); }
+	else { hint << tr("Enter opens the highlighted file where it belongs; Escape closes."); }
 	m_hint->setText(hint.join(QLatin1Char(' ')));
 }
 
-void QuickOpenDialog::activateCurrentRow()
+void QuickOpenDialog::activateCurrentRow(bool asText)
 {
 	QListWidgetItem* item = m_list ? m_list->currentItem() : nullptr;
 	if (!item) {
 		return;
 	}
 	const QString key = item->data(kCommandIdRole).toString();
+	m_chosenLine = m_acceptsLocations ? m_typedLine : 0;
+	m_chosenColumn = m_acceptsLocations ? m_typedColumn : 0;
+	m_chosenAsText = asText;
 	accept();
 	Q_EMIT entryChosen(key);
 }

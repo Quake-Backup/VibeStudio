@@ -100,4 +100,111 @@ QString makeLevelMapNameUnique(const QVector<LevelMapEntity>& destination, const
 	makeLevelMapCopiesUnique(destination,&probe);
 	return probe.first().properties.first().value;
 }
+
+namespace {
+// Lower-cased names in use, and the next number to try for each stem.
+struct IdTech4Names {
+	QSet<QString> used;
+	QHash<QString, quint64> next;
+
+	// `numbered` always adds a number, as a new entity named after its class
+	// gets one (`light_1`).
+	QString claim(const QString& proposed, bool numbered = false)
+	{
+		const QString wanted = proposed.trimmed();
+		if (!numbered && !wanted.isEmpty() && !used.contains(wanted.toLower())) {
+			used.insert(wanted.toLower());
+			return wanted;
+		}
+		// DoomEdit's form: the stem and a number, `func_static_12`.
+		qsizetype first = wanted.size();
+		while (first > 0 && asciiDigit(wanted[first - 1])) { --first; }
+		QString stem = wanted.left(first);
+		if (stem.isEmpty()) { stem = QStringLiteral("entity_"); }
+		if (!stem.endsWith(QLatin1Char('_'))) { stem += QLatin1Char('_'); }
+		quint64& number = next[stem.toLower()];
+		if (number == 0) { number = 1; }
+		QString candidate;
+		do {
+			placementCancellationCheckpoint();
+			candidate = stem + QString::number(number++);
+		} while (used.contains(candidate.toLower()));
+		used.insert(candidate.toLower());
+		return candidate;
+	}
+};
+
+IdTech4Names namesOf(const QVector<LevelMapEntity>& destination)
+{
+	IdTech4Names names;
+	for (const auto& entity : destination) {
+		for (const auto& property : entity.properties) {
+			if (property.key.compare(QLatin1String("name"), Qt::CaseInsensitive) == 0 && !property.value.isEmpty()) {
+				names.used.insert(property.value.toLower());
+			}
+		}
+	}
+	return names;
+}
+
+LevelMapProperty* namedProperty(LevelMapEntity& entity, QLatin1String key)
+{
+	LevelMapProperty* found = nullptr;
+	for (auto& property : entity.properties) {
+		if (property.key.compare(key, Qt::CaseInsensitive) == 0) { found = &property; }
+	}
+	return found;
+}
+
+bool idTech4LinkKey(const QString& key)
+{
+	if (key.compare(QLatin1String("bind"), Qt::CaseInsensitive) == 0) { return true; }
+	if (!key.startsWith(QLatin1String("target"), Qt::CaseInsensitive)) { return false; }
+	for (qsizetype i = 6; i < key.size(); ++i) {
+		if (!asciiDigit(key[i])) { return false; }
+	}
+	return true;
+}
+} // namespace
+
+void makeLevelMapIdTech4NamesUnique(const QVector<LevelMapEntity>& destination, QVector<LevelMapEntity>* copies)
+{
+	if (!copies) { return; }
+	IdTech4Names names = namesOf(destination);
+	QHash<QString, QString> renamed;
+	for (auto& copy : *copies) {
+		placementCancellationCheckpoint();
+		if (copy.className.compare(QLatin1String("worldspawn"), Qt::CaseInsensitive) == 0) { continue; }
+		LevelMapProperty* name = namedProperty(copy, QLatin1String("name"));
+		const QString old = name ? name->value : QString();
+		const QString fresh = old.isEmpty() ? names.claim(copy.className, true) : names.claim(old);
+		if (name) {
+			name->value = fresh;
+		} else {
+			copy.properties.push_back({QStringLiteral("name"), fresh, 0});
+		}
+		if (!old.isEmpty() && old != fresh) {
+			renamed.insert(old, fresh);
+			// A brush entity's model is its own name (dmap names the model
+			// after the entity), so it follows the rename.
+			if (LevelMapProperty* model = namedProperty(copy, QLatin1String("model")); model && model->value == old) { model->value = fresh; }
+		}
+	}
+	if (renamed.isEmpty()) { return; }
+	for (auto& copy : *copies) {
+		for (auto& property : copy.properties) {
+			placementCancellationCheckpoint();
+			if (idTech4LinkKey(property.key)) {
+				const auto found = renamed.constFind(property.value);
+				if (found != renamed.constEnd()) { property.value = found.value(); }
+			}
+		}
+	}
+}
+
+QString makeLevelMapIdTech4NameUnique(const QVector<LevelMapEntity>& destination, const QString& proposed, const QString& fallbackClass)
+{
+	IdTech4Names names = namesOf(destination);
+	return proposed.trimmed().isEmpty() ? names.claim(fallbackClass, true) : names.claim(proposed);
+}
 } // namespace slopstudio::detail

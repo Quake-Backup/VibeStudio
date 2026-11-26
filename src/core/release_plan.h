@@ -230,9 +230,9 @@ struct ReleaseCatalog {
 };
 ReleaseCatalog releaseCatalog(const ProjectManifest& manifest, const QString& gameKey, const ProjectContentOptions& options = {});
 
-// The package format a scope ships by default: pk3 for Quake III, a WAD for
-// Doom, loose files (zip) for single Quake and Quake II maps, a PAK for whole
-// Quake and Quake II projects.
+// The package format a scope ships by default: pk3 for Quake III, pk4 for the
+// idTech4 games, a WAD for Doom, loose files (zip) for single Quake and Quake
+// II maps, a PAK for whole Quake and Quake II projects.
 QString defaultReleaseFormatId(const QString& gameKey, ReleaseScope scope);
 
 // Merges registers: the stock register first, then each requirement's.

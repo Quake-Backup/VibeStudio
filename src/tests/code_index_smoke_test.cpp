@@ -6,6 +6,7 @@
 #include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
@@ -145,6 +146,34 @@ int main(int argc, char** argv)
 	index = indexCodeWorkspace(request);
 	ok &= expect(!index.complete, "pathological long lines are bounded and reported");
 	ok &= expect(QFile::remove(QDir(root).filePath(QStringLiteral("long.qc"))), "remove pathological test fixture");
+	// A loose file's index reads only its own folder (maxDepth 0).
+	const QString nested = QDir(root).filePath(QStringLiteral("nested/deep.qc"));
+	ok &= expect(write(nested, "void() nested_symbol = {\n};\n"), "write nested source fixture");
+	request.maxDepth = 0;
+	index = indexCodeWorkspace(request);
+	ok &= expect(!contains(index, QStringLiteral("nested_symbol")) && contains(index, QStringLiteral("saved_name")), "maxDepth 0 reads only the root's own files");
+	request.maxDepth = -1;
+	index = indexCodeWorkspace(request);
+	ok &= expect(contains(index, QStringLiteral("nested_symbol")), "every folder level is read by default");
+	ok &= expect(QFile::remove(nested), "remove nested source fixture");
+	// The index runs the editor's checks: a brace in a string is no problem,
+	// and a TODO in a comment is a task marker.
+	const QString strings = QDir(root).filePath(QStringLiteral("strings.qc"));
+	ok &= expect(write(strings, "void() braces = {\n\tbprint(\"{\");\n\t// TODO later\n};\n"), "write string-brace fixture");
+	// ZDoom lumps without an extension are indexed too.
+	const QString decorate = QDir(root).filePath(QStringLiteral("DECORATE"));
+	ok &= expect(write(decorate, "actor FireImp : DoomImp 30001\n{\n}\n"), "write DECORATE fixture");
+	index = indexCodeWorkspace(request);
+	bool braceProblem = false;
+	bool taskMarker = false;
+	for (const auto& diagnostic : index.diagnostics) {
+		if (!diagnostic.filePath.endsWith(QStringLiteral("strings.qc"))) { continue; }
+		braceProblem |= diagnostic.source == QStringLiteral("check");
+		taskMarker |= diagnostic.source == QStringLiteral("task") && diagnostic.line == 3;
+	}
+	ok &= expect(!braceProblem && taskMarker, "a brace in a string should not be a problem, and a TODO comment should be a task");
+	ok &= expect(contains(index, QStringLiteral("FireImp")), "an extensionless DECORATE lump should be indexed");
+	ok &= expect(QFile::remove(strings) && QFile::remove(decorate), "remove check fixtures");
 	const QString secondRoot = temp.filePath(QStringLiteral("second"));
 	ok &= expect(write(QDir(secondRoot).filePath(QStringLiteral("fresh.qc")), "void() fresh_project = {\n};\n"), "write second project");
 	CodeIndexWorker worker;
@@ -181,6 +210,37 @@ int main(int argc, char** argv)
 		ok &= expect(cli.waitForFinished(15000) && cli.exitCode() == 2, "invalid CLI bounds produce usage errors");
 		cli.start(QString::fromLocal8Bit(argv[1]), {QStringLiteral("--cli"), QStringLiteral("code"), QStringLiteral("index"), temp.filePath(QStringLiteral("missing"))});
 		ok &= expect(cli.waitForFinished(15000) && cli.exitCode() == 1, "unreadable roots produce a failed index exit");
+
+		// code check runs the Problems list's checks: exit 0 when clean, 4 when a
+		// problem is found, each finding with its file, line and column.
+		const QString program = QString::fromLocal8Bit(argv[1]);
+		const QString checkRoot = temp.filePath(QStringLiteral("check"));
+		const QString cleanFile = QDir(checkRoot).filePath(QStringLiteral("clean.qc"));
+		const QString openFile = QDir(checkRoot).filePath(QStringLiteral("open.qc"));
+		ok &= expect(write(cleanFile, "void() f = {\n\tbprint(\"{\");\n\tlocal vector v = '0 0 1';\n};\n"), "write clean check fixture");
+		cli.start(program, {QStringLiteral("--cli"), QStringLiteral("--json"), QStringLiteral("code"), QStringLiteral("check"), cleanFile});
+		ok &= expect(cli.waitForFinished(15000) && cli.exitCode() == 0, "code check of a clean file exits 0");
+		const QJsonObject cleanCheck = QJsonDocument::fromJson(cli.readAllStandardOutput()).object().value(QStringLiteral("check")).toObject();
+		ok &= expect(cleanCheck.value(QStringLiteral("problemCount")).toInt(-1) == 0 && cleanCheck.value(QStringLiteral("filesChecked")).toInt() == 1,
+			"code check reports a clean file with no problems");
+		ok &= expect(write(openFile, "void() g = {\n\tlocal string s = \"open;\n};\n"), "write problem check fixture");
+		cli.start(program, {QStringLiteral("--cli"), QStringLiteral("--json"), QStringLiteral("code"), QStringLiteral("check"), checkRoot});
+		ok &= expect(cli.waitForFinished(15000) && cli.exitCode() == 4, "code check of a folder with a problem exits 4");
+		const QJsonObject folderCheck = QJsonDocument::fromJson(cli.readAllStandardOutput()).object().value(QStringLiteral("check")).toObject();
+		const QJsonArray problems = folderCheck.value(QStringLiteral("problems")).toArray();
+		const QJsonObject problem = problems.isEmpty() ? QJsonObject() : problems.first().toObject();
+		ok &= expect(folderCheck.value(QStringLiteral("filesChecked")).toInt() == 2 && problems.size() == 1 && problem.value(QStringLiteral("line")).toInt() == 2
+				&& problem.value(QStringLiteral("column")).toInt() == 19 && problem.value(QStringLiteral("relativePath")).toString() == QStringLiteral("open.qc")
+				&& problem.value(QStringLiteral("message")).toString() == QStringLiteral("unterminated quoted string"),
+			"code check names each problem's file, line, column and message");
+		cli.start(program, {QStringLiteral("--cli"), QStringLiteral("code"), QStringLiteral("check"), openFile});
+		ok &= expect(cli.waitForFinished(15000) && cli.exitCode() == 4
+				&& QString::fromUtf8(cli.readAllStandardOutput()).contains(QStringLiteral(":2:19: warning: unterminated quoted string")),
+			"code check prints file:line:column: severity: message");
+		cli.start(program, {QStringLiteral("--cli"), QStringLiteral("code"), QStringLiteral("check"), temp.filePath(QStringLiteral("missing.qc"))});
+		ok &= expect(cli.waitForFinished(15000) && cli.exitCode() == 1, "code check of a missing path fails");
+		cli.start(program, {QStringLiteral("--cli"), QStringLiteral("code"), QStringLiteral("check")});
+		ok &= expect(cli.waitForFinished(15000) && cli.exitCode() == 2, "code check without a path is a usage error");
 	}
 	return ok ? 0 : 1;
 }

@@ -121,6 +121,24 @@ QVector<KnownCompilerProgram> knownCompilerPrograms(const CompilerRegistryOption
 	return known;
 }
 
+QVector<KnownCompilerProgram> knownCompilerPrograms(const CompilerRegistryOptions& userOptions, const QVector<GameInstallationProfile>& installations)
+{
+	QVector<KnownCompilerProgram> known = knownCompilerPrograms(userOptions);
+	for (const GameInstallationProfile& installation : installations) {
+		const QString executable = normalizedInstallationPath(installation.executablePath, installation.rootPath);
+		if (installation.engineFamily != GameEngineFamily::IdTech4 || executable.isEmpty() || !QFileInfo(executable).isFile()) {
+			continue;
+		}
+		KnownCompilerProgram program;
+		program.toolId = QStringLiteral("idtech4-game");
+		program.engineFamily = QStringLiteral("idTech4");
+		program.path = cleanAbsolute(executable);
+		program.configured = true;
+		known.push_back(program);
+	}
+	return known;
+}
+
 QString buildProgramTrustScope(const QString& folder)
 {
 	return cleanAbsolute(folder);

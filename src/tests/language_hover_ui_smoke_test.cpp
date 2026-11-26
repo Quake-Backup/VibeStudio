@@ -61,6 +61,8 @@ int main(int argc, char** argv)
 	QTemporaryDir temp, settingsRoot; if (!temp.isValid() || !settingsRoot.isValid()) { return 1; }
 	const QString path = temp.filePath(QStringLiteral("source.cpp")); const QByteArray saved = "int target;\n";
 	ok &= expect(write(path, saved), "write the Quick Info source fixture");
+	const QString calls = temp.filePath(QStringLiteral("calls.qc"));
+	ok &= expect(write(calls, "// Deals damage to targ.\nvoid(entity targ, float damage) T_Damage;\nvoid() caller = { T_Damage(self, 10); };\n"), "write the QuakeC Quick Info fixture");
 	int resourceReads = 0;
 	QTextDocument::setDefaultResourceProvider([&](const QUrl&) -> QVariant { ++resourceReads; return QByteArray("unexpected"); });
 	for (const int scale : {100, 200}) {
@@ -100,7 +102,21 @@ int main(int argc, char** argv)
 		if (!editor || !language || !panel || !action) { return 1; }
 		ok &= expect(action->toolTip().contains(QKeySequence(QStringLiteral("Ctrl+I")).toString(QKeySequence::NativeText)), "Quick Info exposes its registered and remappable keyboard shortcut");
 		caret(editor, 6); const auto initialPosition = editor->textCursor().position(); action->trigger();
-		ok &= expect(!panel->busy() && panel->view()->toPlainText().isEmpty() && panel->findChild<QLabel*>(QStringLiteral("codeQuickInfoStatus"))->text().contains(QStringLiteral("Connect")), "offline Quick Info explains the optional provider requirement");
+		// Without a server, Quick Info comes from the project index: the
+		// declaration as written and the comment above it.
+		const QString statusText = panel->findChild<QLabel*>(QStringLiteral("codeQuickInfoStatus"))->text();
+		ok &= expect(!panel->busy() && (statusText.contains(QStringLiteral("Project index")) || statusText.contains(QStringLiteral("language server"))), "offline Quick Info uses the project index or says what is missing");
+		shell.openPathFromCommandLine(calls);
+		caret(editor, int(editor->toPlainText().indexOf(QStringLiteral("T_Damage(self")) + 3)); action->trigger();
+		ok &= expect(!panel->busy() && panel->view()->toPlainText().contains(QStringLiteral("entity targ")) && panel->view()->toPlainText().contains(QStringLiteral("Deals damage"))
+			&& panel->findChild<QLabel*>(QStringLiteral("codeQuickInfoStatus"))->text().contains(QStringLiteral("Project index")), "offline Quick Info on a QuakeC call shows its prototype and comment");
+		editor->setFocus(); app.processEvents();
+		{
+			const auto at = editor->cursorRect().center();
+			ok &= expect(editor->requestQuickInfoAt(at, editor->viewport()->mapToGlobal(at)) && QToolTip::text().contains(QStringLiteral("entity targ")), "offline pointer hints show the declaration too");
+			editor->dismissQuickInfoHint();
+		}
+		shell.openPathFromCommandLine(path); caret(editor, 6);
 		language->connectServer(); ok &= expect(wait([&]() { return language->client()->diagnostics(path).received; }), "connect Quick Info provider");
 		action->trigger(); ok &= expect(panel->busy(), "keyboard command opens a loading documentation pane");
 		ok &= expect(wait([&]() { return !panel->busy(); }) && panel->view()->toPlainText().contains(QStringLiteral("int target;")) && panel->report().hasRange

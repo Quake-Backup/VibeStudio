@@ -148,11 +148,15 @@ QStringList brushes(std::initializer_list<int> ids)
 	return list;
 }
 
+// Every kind but the idTech4 ones, which only idTech4 maps offer.
 QStringList allKinds()
 {
 	QStringList ids;
 	for (const LevelViewFilter& kind : levelViewFilterKinds()) {
 		ids << kind.id;
+	}
+	for (const char* id : {"moveable-clip", "shadows", "visportals", "aas-solid", "aas-obstacle"}) {
+		ids.removeAll(QString::fromLatin1(id));
 	}
 	return ids;
 }

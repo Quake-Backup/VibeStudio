@@ -24,6 +24,7 @@
 #include <QLayout>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMessageBox>
 #include <QMimeData>
 #include <QPlainTextEdit>
 #include <QProgressBar>
@@ -139,6 +140,7 @@ int main(int argc, char** argv)
 	preferences.textScalePercent = 100; preferences.reducedMotion = false; settings.setAccessibilityPreferences(preferences); settings.sync();
 	app.setLayoutDirection(Qt::LeftToRight);
 	PackageStagingModel plan; plan.createEmpty(PackageArchiveFormat::Pk3); plan.addBytes("planned script", QStringLiteral("scripts/test.cfg"));
+	plan.addBytes("defs.qc\n", QStringLiteral("progs.src"));
 	plan.createDirectory(QStringLiteral("empty"));
 	LevelMapCreateRequest mapRequest; mapRequest.starterRoom = false;
 	LevelMapDocument mapDocument; QString mapError;
@@ -194,13 +196,14 @@ int main(int argc, char** argv)
 		filter->setText(QStringLiteral("test.cfg"));
 		if (entries->count() == 1) { entries->setCurrentRow(0); entries->itemActivated(entries->item(0)); }
 		auto* editor = shell.findChild<QPlainTextEdit*>(QStringLiteral("codeEditor"));
-		ok &= expect(editor && editor->toPlainText() == QStringLiteral("planned script") && editor->isReadOnly(), "script handoff opens the verified planned copy read-only");
+		// Editable: the copy's Save stages the text back into the package.
+		ok &= expect(editor && editor->toPlainText() == QStringLiteral("planned script") && !editor->isReadOnly(), "script handoff opens the verified planned copy for editing");
 		const QByteArray packageBeforeCodeSave = read(fixture);
 		const QString copiedScript = QDir(first->urls().first().toLocalFile()).filePath(QStringLiteral("test.cfg"));
 		const QString rejectedScript = QFileInfo(copiedScript).dir().filePath(QStringLiteral("rejected.cfg"));
 		ok &= expect(!shell.saveCodeDocumentAs(inspectTextWriteTarget(copiedScript), &error) && error.contains(QStringLiteral("permanent folder"))
 			&& !shell.saveCodeDocumentAs(inspectTextWriteTarget(rejectedScript), &error) && error.contains(QStringLiteral("permanent folder"))
-			&& !QFileInfo::exists(rejectedScript) && editor->isReadOnly() && read(copiedScript) == "planned script",
+			&& !QFileInfo::exists(rejectedScript) && !editor->document()->isModified() && read(copiedScript) == "planned script",
 			"Code Save As refuses existing and new disposable destinations without adopting or changing copies");
 		const QString savedScript = QDir(project).filePath(QStringLiteral("script-edited.cfg"));
 		ok &= expect(shell.saveCodeDocumentAs(inspectTextWriteTarget(savedScript), &error)
@@ -331,6 +334,75 @@ int main(int argc, char** argv)
 		}
 		ok &= expect(shell.statusBar()->currentMessage().contains(QStringLiteral("entry changed"))
 			&& editor && editor->toPlainText() == QStringLiteral("BBBB"), "stale explicit indexes fail without falling back to a same-name entry");
+
+		// A package's scripts are edited in Code and go back into it: Save
+		// stages the text (the package file waits for the package's own save)
+		// and the next copy of the entry shows it. Code opens progs.src and a
+		// WAD's DECORATE lump as well.
+		// Opening another package discards the staged plan when asked; any
+		// other question is unexpected, said, and closed so nothing waits on it.
+		QStringList unexpected;
+		QTimer guard;
+		QObject::connect(&guard, &QTimer::timeout, [&] {
+			// Progress dialogs (loading, copying) run their course.
+			auto* box = qobject_cast<QMessageBox*>(app.activeModalWidget());
+			if (!box) { return; }
+			if (box->windowTitle() == QStringLiteral("Save Package Draft?") && box->button(QMessageBox::Discard)) {
+				box->button(QMessageBox::Discard)->click();
+				return;
+			}
+			unexpected << box->windowTitle() + QStringLiteral(": ") + box->text();
+			std::cerr << "unexpected question: " << qPrintable(unexpected.last()) << '\n';
+			box->reject();
+		});
+		guard.start(10);
+		const auto openDiscarding = [&](const QString& path) { shell.openPathFromCommandLine(path); };
+		const auto activateEntry = [&](const QString& virtualPath) {
+			filter->setText(QFileInfo(virtualPath).fileName());
+			for (int row = 0; row < entries->count(); ++row) {
+				if (entries->item(row)->data(Qt::UserRole).toString().compare(virtualPath, Qt::CaseInsensitive) == 0) {
+					entries->setCurrentRow(row);
+					entries->itemActivated(entries->item(row));
+					return true;
+				}
+			}
+			return false;
+		};
+		auto* codeSave = shell.findChild<QAction*>(QStringLiteral("code.save"));
+		openDiscarding(fixture);
+		ok &= expect(codeSave && activateEntry(QStringLiteral("progs.src")) && editor && editor->toPlainText() == QStringLiteral("defs.qc\n"),
+			"Packages opens progs.src in Code");
+		ok &= expect(activateEntry(QStringLiteral("scripts/test.cfg")) && editor->toPlainText() == QStringLiteral("planned script") && !editor->isReadOnly(),
+			"a package script opens for editing");
+		const QByteArray packageBeforeStaging = read(fixture);
+		editor->selectAll();
+		editor->insertPlainText(QStringLiteral("staged script"));
+		if (codeSave) { codeSave->trigger(); }
+		ok &= expect(!editor->document()->isModified() && read(fixture) == packageBeforeStaging,
+			"Code Save stages the entry into the package and marks the tab saved, leaving the package file for the package's own save");
+		ok &= expect(activateEntry(QStringLiteral("scripts/test.cfg")) && editor->toPlainText() == QStringLiteral("staged script"),
+			"the package holds the staged text: a fresh copy of the entry shows it");
+		QByteArray lumps("PWAD");
+		const QByteArray body("actor Imp2 {}\n");
+		const auto put32 = [&lumps](quint32 value) { for (int shift = 0; shift < 32; shift += 8) { lumps.append(static_cast<char>(value >> shift)); } };
+		put32(1); put32(static_cast<quint32>(12 + body.size())); lumps.append(body);
+		put32(12); put32(static_cast<quint32>(body.size())); lumps.append("DECORATE", 8);
+		const QString decorate = temporary.filePath(QStringLiteral("decorate.wad"));
+		QFile decorateFile(decorate);
+		if (!expect(decorateFile.open(QIODevice::WriteOnly) && decorateFile.write(lumps) == lumps.size(), "write the DECORATE fixture")) { return 1; }
+		decorateFile.close();
+		openDiscarding(decorate);
+		ok &= expect(activateEntry(QStringLiteral("DECORATE")) && editor->toPlainText() == QString::fromLatin1(body) && !editor->isReadOnly(),
+			"a WAD's DECORATE lump opens in Code for editing");
+		editor->moveCursor(QTextCursor::End);
+		editor->insertPlainText(QStringLiteral("// staged\n"));
+		if (codeSave) { codeSave->trigger(); }
+		ok &= expect(!editor->document()->isModified() && read(decorate) == lumps, "Save stages the lump into the WAD without writing the WAD");
+		ok &= expect(activateEntry(QStringLiteral("DECORATE")) && editor->toPlainText() == QStringLiteral("actor Imp2 {}\n// staged\n"),
+			"the WAD holds the staged lump");
+		openDiscarding(fixture);
+		guard.stop();
+		ok &= expect(unexpected.isEmpty(), "staging from Code asks nothing beyond discarding the earlier package's plan");
 	}
 	app.removeTranslator(&translator);
 	return ok ? 0 : 1;

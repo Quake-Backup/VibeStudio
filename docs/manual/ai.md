@@ -276,7 +276,8 @@ own instructions to the model. The page you are on decides what starts ticked:
 
 | Item | What it contains | Ticked at first on |
 | --- | --- | --- |
-| Selected code, or the open file | The selection, or the file's text | **Code** |
+| Selected code, or the open file | The selection, or the file's text (in a long file, the few hundred lines around the caret), with the file's path, its language and numbered lines, so an answer can name a line; untitled files too | **Code** |
+| Code problems | What the **Problems** tab lists for the open file | Never |
 | The map | The open map's summary and health report | **Levels** |
 | Selected map objects | The properties of the selection | **Levels** |
 | Build log | The last build's problems and the last lines of each tool's output | **Build** |

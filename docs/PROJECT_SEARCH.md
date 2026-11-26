@@ -8,10 +8,23 @@ remain available in AI-free mode.
 
 ## Find And Navigate
 
-Enter literal, single-line text and choose **Search**. **Match case** and
+Enter single-line text and choose **Search**. **Match case** and
 **Whole words** control matching. Whole words treat letters, digits,
 underscores, and combining marks as identifier characters: `player` does not
 match the prefix of `player_run`.
+
+**Regular expression** reads the find text as a pattern matched within each
+line, so `self\.th_\w+`, `precache_(sound|model)\("([^"]+)"` and `^\s*void\(\)`
+work across the project; `^` and `$` are the line's start and end. Matches of no
+characters (`^` alone, `\b`, `x*`) are skipped. A replacement may use `$1` or
+`\1` for a captured group, `$0` for the whole match, `$$` for a dollar sign, and
+`\n` or `\t` for a line break or a tab; the preview shows each line after the
+groups are filled in. A pattern that does not compile stops the search and the
+status says what is wrong and where. The editor's find bar (**Ctrl+F**) uses the
+same matching and replacement rules for the open file.
+
+**Find in Project** starts from the editor's selection, or the name at the
+caret when nothing is selected, so the usual query is already typed.
 
 **File filters** reveals include and exclude patterns, separated by semicolons.
 A pattern without a slash, such as `*.qc`, matches a filename anywhere in the
@@ -132,7 +145,11 @@ service against saved files. Running editor snapshots stay local to the GUI:
 slopstudio --cli asset find ./mymod --find player --whole-word --case-sensitive --include "*.qc;*.qh" --exclude "generated/*" --json
 slopstudio --cli asset replace ./mymod --find old_shader --replace new_shader --include "scripts/*" --dry-run --json
 slopstudio --cli asset replace ./mymod --find obsolete_flag --delete-matches --include "*.cfg" --write --json
+slopstudio --cli asset replace ./mymod --find "seta (\w+)" --replace "set \1" --regex --include "*.cfg" --dry-run --json
 ```
+
+`--regex` matches as **Regular expression** does in the panel, and an invalid
+pattern returns exit code 4 with the reason under `warnings`.
 
 `--extensions` still limits candidate suffixes. CLI filter lists accept commas
 or semicolons. Replacement defaults to a dry run; `--write` is required to save,

@@ -51,13 +51,18 @@ NewLevelMapDialog::NewLevelMapDialog(QWidget* parent) : QDialog(parent)
 	m_game->setObjectName(QStringLiteral("newMapGame"));
 	m_game->setAccessibleName(tr("Game format"));
 	m_game->setAccessibleDescription(tr("The map dialect and default compiler profile."));
-	for (const auto& game :
-		 {QStringLiteral("quake"), QStringLiteral("quake2"), QStringLiteral("quake3"), QStringLiteral("doom"), QStringLiteral("hexen")}) {
-		const QString name = game == QStringLiteral("quake")	? tr("Quake")
-							 : game == QStringLiteral("quake2") ? tr("Quake II")
-							 : game == QStringLiteral("quake3") ? tr("Quake III Arena")
-							 : game == QStringLiteral("doom")	? tr("Doom (binary)")
-																: tr("Hexen (binary)");
+	const QList<QPair<QString, QString>> games {
+		{QStringLiteral("quake"), tr("Quake")},
+		{QStringLiteral("quake2"), tr("Quake II")},
+		{QStringLiteral("quake3"), tr("Quake III Arena")},
+		{QStringLiteral("doom3"), tr("Doom 3")},
+		{QStringLiteral("quake4"), tr("Quake 4")},
+		{QStringLiteral("prey"), tr("Prey")},
+		{QStringLiteral("darkmod"), tr("The Dark Mod")},
+		{QStringLiteral("doom"), tr("Doom (binary)")},
+		{QStringLiteral("hexen"), tr("Hexen (binary)")},
+	};
+	for (const auto& [game, name] : games) {
 		m_game->addItem(name, game);
 	}
 	m_game->setCurrentIndex(2);
@@ -79,15 +84,18 @@ NewLevelMapDialog::NewLevelMapDialog(QWidget* parent) : QDialog(parent)
 	m_ceiling = field(QStringLiteral("newMapCeiling"), tr("Ceiling texture"), {},
 					  tr("Empty uses the wall texture for brush maps, or CEILING for Doom maps."));
 	const auto update = [this, form]() {
-		const bool doom = m_game->currentIndex() >= 3;
+		const QString game = m_game->currentData().toString();
+		const bool doom = game == QStringLiteral("doom") || game == QStringLiteral("hexen");
+		const bool idTech4 = game == QStringLiteral("doom3") || game == QStringLiteral("quake4") || game == QStringLiteral("prey")
+			|| game == QStringLiteral("darkmod");
 		m_marker->setVisible(doom);
 		form->labelForField(m_marker)->setVisible(doom);
 		for (auto* edit : {m_wall, m_floor, m_ceiling}) {
 			edit->setEnabled(m_preset->currentData().toBool());
 		}
-		m_wall->setPlaceholderText(doom							 ? QStringLiteral("WALL")
-								   : m_game->currentIndex() == 2 ? QStringLiteral("common/caulk")
-																 : QStringLiteral("WALL"));
+		m_wall->setPlaceholderText(idTech4 ? QStringLiteral("textures/common/caulk")
+								   : game == QStringLiteral("quake3") ? QStringLiteral("common/caulk")
+																	  : QStringLiteral("WALL"));
 	};
 	connect(m_game, &QComboBox::currentIndexChanged, this, update);
 	connect(m_preset, &QComboBox::currentIndexChanged, this, update);

@@ -71,15 +71,18 @@ int main(int argc, char** argv)
 	request.caseSensitive = true;
 	request.wholeWords = true;
 	auto search = findReplaceProjectText(request);
-	ok &= expect(search.succeeded() && search.complete && search.matchCount == 4 && search.filesWithMatches == 2 && search.filesSkipped == 2,
-		"whole identifier search must include C++ and skip binary, malformed UTF-8, and complete excluded subtrees");
+	// Bytes that are not UTF-8 read as 8-bit text (ISO-8859-1), as the editor
+	// opens them, so only the file holding a NUL is skipped; "player\xc3" is
+	// "playerÃ", not a whole identifier.
+	ok &= expect(search.succeeded() && search.complete && search.matchCount == 4 && search.filesWithMatches == 2 && search.filesSkipped == 1,
+		"whole identifier search must include C++ and skip binary files and complete excluded subtrees");
 	ok &= expect(search.matches.at(0).line == 2 && search.matches.at(0).column == 1
 		&& search.matches.at(1).line == 3 && search.matches.at(1).column == 3 && search.matches.at(2).line == 4,
 		"BOM, CRLF, LF and lone CR must produce editor-compatible locations");
 	request.caseSensitive = false;
 	ok &= expect(findReplaceProjectText(request).matchCount == 5, "case-insensitive whole words must include differently cased matches");
 	request.wholeWords = false;
-	ok &= expect(findReplaceProjectText(request).matchCount == 6, "literal substring search must remain available");
+	ok &= expect(findReplaceProjectText(request).matchCount == 7, "literal substring search must remain available, 8-bit text included");
 	request.wholeWords = true;
 	request.caseSensitive = true;
 	request.includeGlobs = {QStringLiteral("*.CPP"), QStringLiteral("scripts/*")};
@@ -324,6 +327,76 @@ int main(int argc, char** argv)
 		const auto written = cli(binary, deletion + QStringList {QStringLiteral("--write")}, 0, ok).value(QStringLiteral("textSearch")).toObject();
 		ok &= expect(written.value(QStringLiteral("replacementsApplied")).toInt() == 1 && readFile(first) == QByteArray("\n"), "CLI must support explicit deletion and report committed replacements");
 		cli(binary, deletion + QStringList {QStringLiteral("--replace"), QStringLiteral("enemy")}, 2, ok);
+	}
+	{
+		// Regular expressions match within each line, and replacements fill in
+		// their groups, in the preview and in the bytes written.
+		const QDir regexRoot(temp.filePath(QStringLiteral("regex fixtures")));
+		const QString config = regexRoot.filePath(QStringLiteral("autoexec.cfg"));
+		ok &= expect(writeFile(config, "seta r_mode \"-1\"\nseta com_hunkmegs \"128\"\nset sv_cheats 1\n"), "write the regular expression fixture");
+		AssetTextSearchRequest regex;
+		regex.rootPath = regexRoot.path();
+		regex.findText = QStringLiteral("^seta (\\w+)");
+		regex.regularExpression = true;
+		const auto found = findReplaceProjectText(regex);
+		ok &= expect(found.succeeded() && found.regularExpression && found.matchCount == 2 && found.matches.at(1).line == 2 && found.matches.at(1).column == 1,
+			"a regular expression must match within each line, ^ at the line's start");
+		regex.replace = true;
+		regex.replaceText = QStringLiteral("set $1 \\1");
+		const auto preview = findReplaceProjectText(regex);
+		ok &= expect(preview.canApply() && preview.matches.at(0).replacementLine == QStringLiteral("set r_mode r_mode \"-1\""),
+			"the replacement preview must show the captured groups filled in");
+		regex.dryRun = false;
+		const auto applied = findReplaceProjectText(regex);
+		ok &= expect(applied.replacementsApplied == 2 && readFile(config) == QByteArray("set r_mode r_mode \"-1\"\nset com_hunkmegs com_hunkmegs \"128\"\nset sv_cheats 1\n"),
+			"a regular expression replacement must write the filled-in groups");
+		AssetTextSearchRequest invalid;
+		invalid.rootPath = regexRoot.path();
+		invalid.findText = QStringLiteral("seta (");
+		invalid.regularExpression = true;
+		const auto broken = findReplaceProjectText(invalid);
+		ok &= expect(!broken.succeeded() && !broken.warnings.isEmpty() && broken.warnings.first().contains(QStringLiteral("Invalid regular expression")),
+			"an expression that does not compile must fail and say why");
+		invalid.findText = QStringLiteral("x*");
+		const auto empty = findReplaceProjectText(invalid);
+		ok &= expect(empty.succeeded() && empty.matchCount == 0, "matches of no characters must be skipped");
+		invalid.findText = QStringLiteral("set");
+		invalid.wholeWords = true;
+		ok &= expect(findReplaceProjectText(invalid).matchCount == 3, "whole words must apply to a regular expression too");
+		const QRegularExpressionMatch groups = QRegularExpression(QStringLiteral("(a)(b)?")).match(QStringLiteral("a"));
+		ok &= expect(expandTextSearchReplacement(QStringLiteral("$1-$2-$12-${1}-\\1\\t$$\\\\"), groups) == QStringLiteral("a--a2-a-a\t$\\"),
+			"replacement references must expand $n, ${n}, \\n, escapes, and keep unknown groups as typed");
+		if (app.arguments().size() > 1) {
+			const QString binary = app.arguments()[1];
+			const auto cliFound = cli(binary, {QStringLiteral("asset"), QStringLiteral("find"), regexRoot.path(), QStringLiteral("--find"), QStringLiteral("^set (\\w+)"),
+				QStringLiteral("--regex")}, 0, ok).value(QStringLiteral("textSearch")).toObject();
+			ok &= expect(cliFound.value(QStringLiteral("matchCount")).toInt() == 3, "CLI asset find --regex must match a regular expression");
+			cli(binary, {QStringLiteral("asset"), QStringLiteral("find"), regexRoot.path(), QStringLiteral("--find"), QStringLiteral("set ("), QStringLiteral("--regex")}, 4, ok);
+			const auto cliReplaced = cli(binary, {QStringLiteral("asset"), QStringLiteral("replace"), regexRoot.path(), QStringLiteral("--find"), QStringLiteral("^set (\\w+) \\1"),
+				QStringLiteral("--replace"), QStringLiteral("set $1"), QStringLiteral("--regex"), QStringLiteral("--write")}, 0, ok).value(QStringLiteral("textSearch")).toObject();
+			ok &= expect(cliReplaced.value(QStringLiteral("replacementsApplied")).toInt() == 2
+					&& readFile(config) == QByteArray("set r_mode \"-1\"\nset com_hunkmegs \"128\"\nset sv_cheats 1\n"),
+				"CLI asset replace --regex must write captured groups and back-references");
+		}
+	}
+	{
+		// An open 8-bit document refuses, file by file, a replacement it could
+		// not save, and says where; one it can store stays available.
+		const QDir latinRoot(temp.filePath(QStringLiteral("latin fixtures")));
+		const QString latin = latinRoot.filePath(QStringLiteral("old.cfg"));
+		ok &= expect(writeFile(latin, QByteArray("name \"pl\xe9yer\"\n")), "write the 8-bit fixture");
+		AssetTextSearchRequest latinRequest;
+		latinRequest.rootPath = latinRoot.path();
+		latinRequest.findText = QStringLiteral("name");
+		latinRequest.replace = true;
+		latinRequest.replaceText = QStringLiteral("name→");
+		latinRequest.buffers = {{latin, QStringLiteral("latin-tab"), 1, QStringLiteral("name \"pléyer\"\n"), QStringLiteral("ISO-8859-1"), {}}};
+		const auto refused = findReplaceProjectText(latinRequest);
+		ok &= expect(!refused.canApply() && refused.changes.isEmpty() && !refused.warnings.isEmpty()
+				&& refused.warnings.first().contains(QStringLiteral("old.cfg")) && refused.warnings.first().contains(QStringLiteral("Line 1, column 5")),
+			"an open 8-bit document must refuse a character above U+00FF, with its line and column");
+		latinRequest.replaceText = QStringLiteral("nomé");
+		ok &= expect(findReplaceProjectText(latinRequest).canApply(), "an 8-bit replacement it can store must stay available");
 	}
 	request.findText = QStringLiteral("player\n");
 	ok &= expect(!findReplaceProjectText(request).succeeded(), "multiline needles must be rejected rather than count and replace differently");

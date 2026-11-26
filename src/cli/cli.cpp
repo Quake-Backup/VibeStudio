@@ -1,5 +1,6 @@
 #include "cli/cli.h"
 #include "core/legacy_names.h"
+#include "core/entity_builtin_idtech4.h"
 #include "cli/audio_session.h"
 #include "cli/audio_take.h"
 #include "cli/audio_recording.h"
@@ -39,7 +40,9 @@
 #include "cli/level_clipboard.h"
 #include "cli/level_map_transfer.h"
 #include "cli/level_map_properties.h"
+#include "cli/level_map_script.h"
 #include "cli/launch_profiles.h"
+#include "cli/code_check.h"
 #include "cli/build_pipelines.h"
 #include "cli/level_region_selection.h"
 #include "cli/level_object_selection.h"
@@ -116,6 +119,7 @@
 #include "core/entity_definitions.h"
 #include "core/idtech_image.h"
 #include "core/level_map.h"
+#include "core/level_idtech4.h"
 #include "core/level_map_inspector.h"
 #include "core/level_doom_nodes.h"
 #include "core/level_udmf.h"
@@ -366,8 +370,8 @@ QVector<CliCommandDescriptor> cliCommandDescriptors()
 		{QStringLiteral("asset"), QStringLiteral("audio-recoveries"), QStringLiteral("Verify waveform and session recovery copies; --directory selects the folder. Reviewed --discard <id> requires --expected-sha256; --kind session selects a session (default waveform). --write commits, otherwise discard is a dry run."), {QStringLiteral("slopstudio --cli asset audio-recoveries --json")}, true, true, true},
 		{QStringLiteral("asset"), QStringLiteral("audio-markers"), QStringLiteral("Inspect cues and a forward loop, or replace them with --markers <JSON file> and --output <separate .vsaudio|.wav>. Supports --entry, --dry-run, --overwrite, and WAV precision/dither options."), {QStringLiteral("slopstudio --cli asset audio-markers ./sound.vsaudio --json"), QStringLiteral("slopstudio --cli asset audio-markers ./sound.wav --markers ./markers.json --output ./marked.vsaudio --dry-run")}, true, true, true},
 		{QStringLiteral("asset"), QStringLiteral("audio-project"), QStringLiteral("Inspect audio samples or a lossless project/recovery copy; use --output to import, copy, recover, or export to a separate .vsaudio or .wav file."), {QStringLiteral("slopstudio --cli asset audio-project ./sound.vsaudio --json"), QStringLiteral("slopstudio --cli asset audio-project ./sound.wav --output ./sound.vsaudio --dry-run")}, true, true, true},
-		{QStringLiteral("asset"), QStringLiteral("find"), QStringLiteral("Search saved project text with --whole-word, --case-sensitive, --include and --exclude filters."), {QStringLiteral("slopstudio --cli asset find ./mymod --find \"seta\" --json")}},
-		{QStringLiteral("asset"), QStringLiteral("replace"), QStringLiteral("Preview exact project text replacements; --delete-matches removes text, --write applies after source-hash checks."), {QStringLiteral("slopstudio --cli asset replace ./mymod --find \"devmap\" --replace \"map\" --dry-run")}, true, true, true},
+		{QStringLiteral("asset"), QStringLiteral("find"), QStringLiteral("Search saved project text with --whole-word, --case-sensitive, --regex (a regular expression within each line), --include and --exclude filters."), {QStringLiteral("slopstudio --cli asset find ./mymod --find \"seta\" --json"), QStringLiteral("slopstudio --cli asset find ./mymod --find \"precache_(sound|model)\\(\" --regex --json")}},
+		{QStringLiteral("asset"), QStringLiteral("replace"), QStringLiteral("Preview exact project text replacements; --regex matches a regular expression within each line and lets --replace use $1 or \\1 for captured groups, --delete-matches removes text, --write applies after source-hash checks."), {QStringLiteral("slopstudio --cli asset replace ./mymod --find \"devmap\" --replace \"map\" --dry-run"), QStringLiteral("slopstudio --cli asset replace ./mymod --find \"seta (\\w+)\" --replace \"set $1\" --regex --dry-run")}, true, true, true},
 		{QStringLiteral("map"), QStringLiteral("paint-material"), QStringLiteral("Paint exact map surfaces with repeatable --target face:brushId:faceNumber (one-based), patch:id, side:id:upper|lower|middle or sector:id:floor|ceiling. Requires --texture and --output; WADs require --map-name. Supports --dry-run and --overwrite."), {QStringLiteral("slopstudio --cli map paint-material ./maps/start.map --target face:0:1 --texture base/metal --output ./maps/painted.map --dry-run --json")}, true, true, true},
 		{QStringLiteral("map"), QStringLiteral("sample-material"), QStringLiteral("Read one map surface material using --target; WADs require --map-name. Uses the paint-material selector syntax without changing any files."), {QStringLiteral("slopstudio --cli map sample-material ./maps/start.map --target face:0:1 --json")}},
 		{QStringLiteral("map"), QStringLiteral("copy"), QStringLiteral("Copy repeatable --object entity:id|brush:id|patch:id selections to --output fragment.map. Preserves selected brush-entity ownership and complete native groups. --standalone wraps the world brushes and patches in a worldspawn block so the fragment is a map of its own, as Export Selection as Map writes it; add --worldspawn-keys to copy the source's worldspawn keys too. Requires an existing output directory. Supports --dry-run and explicit --overwrite; never overwrites the source map."), {QStringLiteral("slopstudio --cli map copy ./maps/start.map --object brush:0 --output ./fragment.map --json"), QStringLiteral("slopstudio --cli map copy ./maps/start.map --object brush:0 --object entity:3 --standalone --worldspawn-keys --output ./selection.map")}, true, true, true},
@@ -380,7 +384,7 @@ QVector<CliCommandDescriptor> cliCommandDescriptors()
 		{QStringLiteral("map"), QStringLiteral("face-flags"), QCoreApplication::translate("LevelFaceFlagsCli", "Read or change the content and surface flags and value of Quake II and Quake III brush faces, as the Flags section of the Levels Surfaces tab does. Name faces with repeatable --object brush:ID or entity:ID and --face brushId:faceNumber (one-based). Without changes it reports each face's flags by name and, with no faces, the game's flag names. Changes: --set-content, --clear-content, --set-surface and --clear-surface take comma-separated flag names (such as playerclip,water) or numbers (decimal or 0x hex); --value N sets the surface value; --clear-all clears every flag but detail and sets the value to 0, as NetRadiant Custom's Unset does. Other bits stay as they are; the detail flag belongs to map detail. Hidden faces, locked layers and faces outside the --context group are refused. One undo step; requires --output, with --dry-run and --overwrite."), {QStringLiteral("slopstudio --cli map face-flags ./maps/base.map --face 3:1 --json"), QStringLiteral("slopstudio --cli map face-flags ./maps/base.map --object brush:3 --set-content playerclip --clear-surface light --output ./maps/base-clip.map --json"), QStringLiteral("slopstudio --cli map face-flags ./maps/base.map --face 3:2 --set-surface light --value 300 --output ./maps/base-light.map")}, true, true, true},
 		{QStringLiteral("map"), QStringLiteral("face-attributes"), QCoreApplication::translate("LevelFaceAttributesCli", "Read or set the texture offset, scale and rotation of brush faces, as the Face section of the Levels Surfaces tab does. Name faces with repeatable --object brush:ID or entity:ID and --face brushId:faceNumber (one-based). Without changes it reports each face's values in its own format and what the Face section shows for them all, with mixed values as null. Changes: --offset-u and --offset-v set texels, --scale-u and --scale-v map units per texel (never 0) and --rotation degrees, each face in its own format; --pivot X,Y,Z keeps that map point's place on the texture through a new scale or rotation, as the Face section's turn and stretch handles do; --move U,V then moves the texture by texels. Brush-primitive faces need the image size: --texture-size W,H or --package. Hidden faces, locked layers and faces outside the --context group are refused. One undo step; requires --output, with --dry-run and --overwrite."), {QStringLiteral("slopstudio --cli map face-attributes ./maps/base.map --face 3:1 --json"), QStringLiteral("slopstudio --cli map face-attributes ./maps/base.map --object brush:3 --scale-u 0.5 --scale-v 0.5 --output ./maps/base-fine.map"), QStringLiteral("slopstudio --cli map face-attributes ./maps/base.map --face 3:2 --rotation 30 --pivot 0,64,128 --output ./maps/base-turned.map --json")}, true, true, true},
 		{QStringLiteral("map"), QStringLiteral("edit-uv"), QCoreApplication::translate("LevelUvEditCli", "List or edit one brush face's winding or one patch's control points in texture space, as the Levels UV Editor does. Name it with --target face:brushId:faceNumber (one-based) or patch:id. Without a change it lists each point's world position and texel coordinates (U to the right and V down the image). Changes, in texels: --move-point N --to U,V moves a face's whole texture so point N reads U,V, or sets patch control point N; --offset U,V adds to every coordinate (only a patch's --points list when given); --rotate DEG turns clockwise as the UV Editor draws texture space, about --anchor N or the centre of the points that turn. The camera UV tool's changes: --stretch U,V multiplies the texels across the surface along U and V, and --skew-u K or --skew-v K adds K texels of U per texel of V (or of V per texel of U), about --pivot U,V or the centre; a face's stretch sets its scale values, and a classic face takes a skew only with --allow-valve220. --rows and --columns choose a patch's control points by row or column. A classic face that cannot hold a turn exactly takes the nearest classic mapping unless --allow-valve220 converts it to Valve 220. Brush-primitive faces and patches count repeats, so they need the image size: --texture-size W,H or --package. Hidden and locked targets, and targets outside the --context group, are refused. One undo step; requires --output, with --dry-run and --overwrite."), {QStringLiteral("slopstudio --cli map edit-uv ./maps/base.map --target face:3:1 --json"), QStringLiteral("slopstudio --cli map edit-uv ./maps/base.map --target face:3:1 --rotate 15 --anchor 1 --output ./maps/base-turned.map"), QStringLiteral("slopstudio --cli map edit-uv ./maps/curves.map --target patch:0 --move-point 5 --to 32,16 --texture-size 128,128 --output ./maps/curves-uv.map --json"), QStringLiteral("slopstudio --cli map edit-uv ./maps/base.map --target face:3:1 --stretch 2,1 --pivot 0,0 --output ./maps/base-stretched.map")}, true, true, true},
-		{QStringLiteral("map"), QStringLiteral("new"), QStringLiteral("Create an empty map or starter room for Quake, Quake II, Quake III, Doom, or Hexen."), {QStringLiteral("slopstudio --cli map new --game quake3 --preset room --output ./maps/arena.map --dry-run --json")}, true, true, true},
+		{QStringLiteral("map"), QStringLiteral("new"), QStringLiteral("Create an empty map or starter room for Quake, Quake II, Quake III, Doom 3 (doom3), Quake 4 (quake4), Prey (prey), The Dark Mod (darkmod), Doom, or Hexen. idTech4 maps get a Version header, brushDef3 brushes and named entities."), {QStringLiteral("slopstudio --cli map new --game quake3 --preset room --output ./maps/arena.map --dry-run --json"), QStringLiteral("slopstudio --cli map new --game doom3 --preset room --output ./maps/test.map --dry-run --json")}, true, true, true},
 		{QStringLiteral("map"), QStringLiteral("generate"), QStringLiteral("Generate a sealed level from a prompt for Quake, Quake II, Quake III, or Doom: rules plan it, or --planner ai asks your text model; --generator quake-mapgen builds it with Quake-MapGen (capture the flag, map formats, analysis); --preview draws the layout."), {QStringLiteral("slopstudio --cli map generate --prompt \"gothic castle with lava, 8 rooms, seed 42\" --game quake --output ./maps/generated.map --preview ./maps/generated.png"), QStringLiteral("slopstudio --cli map generate --generator quake-mapgen --prompt \"Quake 3 capture the flag, 8 rooms, seed 7\" --format q3-brush-primitives --output ./maps/ctf.map --report ./maps/ctf.json"), QStringLiteral("slopstudio --cli map generate --prompt \"quake 3 duel arena\" --planner ai --dry-run")}, true, true, true},
 		{QStringLiteral("map"), QStringLiteral("plan"), QStringLiteral("Make a level's room-and-connection plan without building it, by rules or by your text model, to review or edit before map generate --plan; --generator quake-mapgen shows Quake-MapGen's semantic plan."), {QStringLiteral("slopstudio --cli map plan --prompt \"doom tech base, 6 rooms\" --output ./plan.json"), QStringLiteral("slopstudio --cli map plan --prompt \"deathmatch for 8 players\" --planner ai --provider local-offline --json"), QStringLiteral("slopstudio --cli map plan --generator quake-mapgen --prompt \"Quake 1 single-player castle, 6 rooms\" --json")}, true, true, true},
 		{QStringLiteral("map"), QStringLiteral("ai-edit"), QStringLiteral("Ask your text model for edits to a Quake-family .map in checked actions (add entity, set or remove a key, add a box, retexture, move, delete); review them, then --output writes the map with the ready ones. --proposal reviews a saved proposal with no model."), {QStringLiteral("slopstudio --cli map ai-edit ./maps/start.map --prompt \"add a light above each player start\" --save-proposal ./edits.json"), QStringLiteral("slopstudio --cli map ai-edit ./maps/start.map --proposal ./edits.json --only 1,2 --output ./maps/start-lit.map")}, true, true, true},
@@ -393,6 +397,9 @@ QVector<CliCommandDescriptor> cliCommandDescriptors()
 		{QStringLiteral("map"), QStringLiteral("edit-udmf"), QStringLiteral("Edit UDMF properties as one transaction with --object global|type:index, repeatable --set key=literal and --remove key. Requires --output; supports --dry-run and --overwrite."), {QStringLiteral("slopstudio --cli map edit-udmf ./maps/arena.wad --map-name MAP01 --object vertex:0 --set x=16.5 --output ./maps/edited.wad --json")}, true, true, true},
 		{QStringLiteral("map"), QStringLiteral("inspect"), QStringLiteral("Inspect Doom WAD maps and Quake-family .map files with entities, textures, statistics, validation, and preview lines."), {QStringLiteral("slopstudio --cli map inspect ./maps/start.map --select entity:0 --json")}},
 		{QStringLiteral("map"), QStringLiteral("properties"), QCoreApplication::translate("LevelMapPropertiesCli", "Map Properties, as on the Levels Map tab: report the soft bounds (the game's, the map's own or none, and how many objects lie outside), the enabled mods and the layer summary; --game-root DIR lists the mod folders of an installation (leaving out the base game folders, or --game KEY's). --soft-bounds game|none|\"minX minY minZ maxX maxY maxZ\" and --mods \"a;b\", --no-mods, repeatable --enable-mod NAME and --disable-mod NAME set TrenchBroom's worldspawn keys _tb_soft_map_bounds and _tb_mod, one undo step each, and write the map to --output. Quake-family maps only for changes. Supports --dry-run and --overwrite."), {QStringLiteral("slopstudio --cli map properties ./maps/start.map --game-root C:/Games/Quake --json"), QStringLiteral("slopstudio --cli map properties ./maps/start.map --soft-bounds \"-2048 -2048 -512 2048 2048 1024\" --enable-mod hipnotic --output ./maps/start-props.map --dry-run")}, true, true, true},
+		{QStringLiteral("map"), QStringLiteral("script"), QCoreApplication::translate("LevelMapScriptCli", "idTech4 map script report, as the Levels page shows it: the script beside the map (maps/x/y.script, or --script FILE), its functions with their callers and the entities they name, what runs at map start, every worldspawn call* key and every entity's call key resolved to a function or reported missing, and every $name or sys.getEntity reference checked against the map's entity names. --include-script FILE (repeatable) and --script-folder DIR add scripts it is compiled with; #include lines are read from the map's game folder. idTech4 maps only."), {QStringLiteral("slopstudio --cli map script ./base/maps/test/lab.map --json"), QStringLiteral("slopstudio --cli map script ./base/maps/test/lab.map --script-folder ./base/script")}},
+		{QStringLiteral("map"), QStringLiteral("script-add-function"), QCoreApplication::translate("LevelMapScriptCli", "Add an empty function to an idTech4 map's script so that a call key resolves: ns::name goes into namespace ns (created when the script has none), name at the end of the file; the rest of the script is left exactly as it was. Nothing changes when the program already defines the function. Requires --output; supports --dry-run and --overwrite."), {QStringLiteral("slopstudio --cli map script-add-function ./base/maps/test/lab.map map_lab::open_door --output ./base/maps/test/lab.script --overwrite --dry-run --json")}, true, true, true},
+		{QStringLiteral("map"), QStringLiteral("script-new"), QCoreApplication::translate("LevelMapScriptCli", "Write a new script for an idTech4 map: an empty main inside namespace map_<map name>, and the worldspawn call key and value that make it run. Requires --output; supports --dry-run and --overwrite."), {QStringLiteral("slopstudio --cli map script-new ./base/maps/test/lab.map --output ./base/maps/test/lab.script --dry-run")}, true, true, true},
 		{QStringLiteral("map"), QStringLiteral("edit"), QStringLiteral("Edit map entity key/value pairs, a brush face's texture and alignment, or a Doom sector's, linedef's, or sidedef's fields, and write the result to a non-destructive save-as path. With --where, every entity or Doom thing a query matches takes each --set, as one undo step per key."), {QStringLiteral("slopstudio --cli map edit ./maps/start.map --entity 1 --set targetname=lift --output ./maps/start-edited.map"), QStringLiteral("slopstudio --cli map edit ./maps/e1.wad --map E1M1 --select linedef:12 --set special=1 --set front.middle=DOOR1 --output ./maps/e1-door.wad"), QStringLiteral("slopstudio --cli map edit ./maps/start.map --where class=light --set light=300 --output ./maps/start-bright.map")}, true, true, true},
 		{QStringLiteral("map"), QStringLiteral("repeat"), QStringLiteral("Replay an exported object-transform/duplication recipe on selected objects as one atomic edit."), {QStringLiteral("slopstudio --cli map repeat ./maps/start.map --recipe ./repeat.json --object brush:0 --output ./maps/repeated.map")}, true, true, true},
 		{QStringLiteral("map"), QStringLiteral("repeat-transforms"), QCoreApplication::translate("LevelMoveRepeatCli", "Copy the --object selection where it is and apply NetRadiant Custom's repeatable transforms to the copies about their centre or --pivot x,y,z, or apply them to repeated --set brush:ID/vertex|edge|face/IDs or patch:ID/vertex/IDs components: --scale x,y,z (a negative factor mirrors), --shear AXIS,ALONG,FACTOR, --rotate AXIS,DEGREES and --translate x,y,z, in that order. Objects keep --texture-lock on|off (default on); components take --uv-lock off|on|fit and --allow-collapse; --allow-valve220 and --context GROUP. Quake-family maps only. One undo step; requires --output."), {QStringLiteral("slopstudio --cli map repeat-transforms ./maps/start.map --object brush:4 --rotate z,15 --translate 64,0,0 --output ./maps/start-array.map --json"), QStringLiteral("slopstudio --cli map repeat-transforms ./maps/start.map --set brush:0/face/2 --translate 0,0,8 --uv-lock on --output ./maps/start-raised.map")}, true, true, true},
@@ -499,14 +506,15 @@ QVector<CliCommandDescriptor> cliCommandDescriptors()
 		{QStringLiteral("render"), QStringLiteral("set"), QStringLiteral("Save the 3D renderer the studio and the CLI use: automatic, opengl or vulkan."), {QStringLiteral("slopstudio --cli render set opengl")}},
 		{QStringLiteral("sprite"), QStringLiteral("plan"), QStringLiteral("Create Doom or Quake sprite frame, palette, sequencing, and package staging plans."), {QStringLiteral("slopstudio --cli sprite plan --engine doom --name TROO --frames 2 --rotations 8 --palette doom --json")}, true, true, true},
 		{QStringLiteral("code"), QStringLiteral("language-server"), QStringLiteral("Run a local stdio server for diagnostics, --line/--column definitions, --hover, --signature-help, --completion (with optional --resolve-completion <index>) or --references. Preview --rename <name>, or list --code-actions and preview --action-index <n>; their --write requires --expected-plan-sha256. Preview --format-document or --format-range with --end-line/--end-column, --tab-size and --insert-spaces; formatting --write requires --expected-sha256. Code actions accept optional range endpoints. --server is absolute."), {QStringLiteral("slopstudio --cli code language-server ./main.cpp --server /absolute/path/clangd --root . --language cpp --json")}},
-		{QStringLiteral("code"), QStringLiteral("index"), QStringLiteral("Index a project source tree with language hooks, diagnostics, symbols, build tasks, and launch profiles."), {QStringLiteral("slopstudio --cli code index ./mymod --find monster --json")}},
+		{QStringLiteral("code"), QStringLiteral("index"), QStringLiteral("Index a project source tree with language hooks, diagnostics, symbols, and the build entry points found (progs.src, Makefile, CMakeLists.txt, meson.build, ACS, .q3asm)."), {QStringLiteral("slopstudio --cli code index ./mymod --find monster --json")}},
+		{QStringLiteral("code"), QStringLiteral("check"), QStringLiteral("Run the Code page's Problems checks (unterminated strings, unbalanced braces, unknown shader directives, malformed key/value pairs) on a file or every code file under a folder; exit 4 when a problem is found. --max-files bounds a folder."), {QStringLiteral("slopstudio --cli code check ./mymod/progs --json")}},
 		{QStringLiteral("code"), QStringLiteral("files"), QStringLiteral("List project source files and cached metadata using the same bounded catalog and property queries as the Code Files panel."), {QStringLiteral("slopstudio --cli code files ./mymod --where \"ext=qc size>1kb\" --json")}},
-		{QStringLiteral("code"), QStringLiteral("text-info"), QStringLiteral("Inspect a text file's encoding, BOM, line endings, editability, and source SHA-256."), {QStringLiteral("slopstudio --cli code text-info ./scripts/game.qc --json")}},
-		{QStringLiteral("code"), QStringLiteral("text-save"), QStringLiteral("Preview a format-preserving save from --input; --write requires --expected-sha256 from text-info."), {QStringLiteral("slopstudio --cli code text-save ./scripts/game.qc --input ./edited.qc --dry-run --json")}, true, true, true},
+		{QStringLiteral("code"), QStringLiteral("text-info"), QStringLiteral("Inspect a text file's encoding (detected, or --encoding auto|utf-8|latin-1), BOM, line endings, high-byte count, editability, and source SHA-256. Files that are not valid UTF-8 read as editable 8-bit ISO-8859-1."), {QStringLiteral("slopstudio --cli code text-info ./scripts/game.qc --json"), QStringLiteral("slopstudio --cli code text-info ./progs/client.qc --encoding latin-1 --json")}},
+		{QStringLiteral("code"), QStringLiteral("text-save"), QStringLiteral("Preview a format-preserving save from --input, read in the source's encoding (--input-encoding source|auto|utf-8|latin-1); --encoding reads the source; --write requires --expected-sha256 from text-info. A character the encoding cannot store fails with its line and column."), {QStringLiteral("slopstudio --cli code text-save ./scripts/game.qc --input ./edited.qc --dry-run --json")}, true, true, true},
 		{QStringLiteral("code"), QStringLiteral("text-create"), QStringLiteral("Preview creating an empty text file or importing --input; --write commits and existing destinations require --expected-sha256."), {QStringLiteral("slopstudio --cli code text-create ./scripts/new.qc --dry-run --json")}, true, true, true},
 		{QStringLiteral("code"), QStringLiteral("recoveries"), QStringLiteral("Inspect local text recovery copies; --directory selects a recovery folder."), {QStringLiteral("slopstudio --cli code recoveries --json")}},
-		{QStringLiteral("code"), QStringLiteral("text-recover"), QStringLiteral("Preview exporting a verified recovery copy to --output; --write commits and existing destinations require --expected-sha256."), {QStringLiteral("slopstudio --cli code text-recover ./copy.vstextrecovery --output ./restored.qc --dry-run --json")}, true, true, true},
-		{QStringLiteral("code"), QStringLiteral("text-save-as"), QStringLiteral("Preview a format-preserving copy to --output, optionally using edited --input; writing over an existing destination requires its --expected-sha256."), {QStringLiteral("slopstudio --cli code text-save-as ./scripts/game.qc --output ./scripts/copy.qc --dry-run --json")}, true, true, true},
+		{QStringLiteral("code"), QStringLiteral("text-recover"), QStringLiteral("Preview exporting a verified recovery copy to --output in its recorded encoding, or --output-encoding utf-8|latin-1; --write commits and existing destinations require --expected-sha256."), {QStringLiteral("slopstudio --cli code text-recover ./copy.vstextrecovery --output ./restored.qc --dry-run --json")}, true, true, true},
+		{QStringLiteral("code"), QStringLiteral("text-save-as"), QStringLiteral("Preview a format-preserving copy to --output, optionally using edited --input; --encoding reads the source, --input-encoding the input, and --output-encoding utf-8|latin-1 converts the copy; writing over an existing destination requires its --expected-sha256."), {QStringLiteral("slopstudio --cli code text-save-as ./scripts/game.qc --output ./scripts/copy.qc --dry-run --json")}, true, true, true},
 		{QStringLiteral("localization"), QStringLiteral("report"), QStringLiteral("Print localization targets, pseudo-localization, RTL smoke coverage, locale formatting, and catalog status."), {QStringLiteral("slopstudio --cli localization report --locale ar --json")}},
 		{QStringLiteral("localization"), QStringLiteral("targets"), QStringLiteral("List the documented localization target set."), {QStringLiteral("slopstudio --cli localization targets")}},
 		{QStringLiteral("accessibility"), QStringLiteral("report"), QStringLiteral("Print every accessibility preference, the speech engine and how many voices it has, and the languages the system asks for."), {QStringLiteral("slopstudio --cli accessibility report --json")}},
@@ -639,15 +647,15 @@ QVector<CliCommandDescriptor> cliCommandDescriptors()
 		{QStringLiteral("build"), QStringLiteral("artifacts"), QStringLiteral("Verify the captured inputs and last successful compiler output inventory."), {QStringLiteral("slopstudio --cli build artifacts ./builds/arena --json")}},
 		{QStringLiteral("build"), QStringLiteral("deploy-plan"), QStringLiteral("Review a verified prepared build, installation, package destination and windowed launch command."), {QStringLiteral("slopstudio --cli build deploy-plan ./builds/arena --installation quake3 --mod studio --json")}},
 		{QStringLiteral("build"), QStringLiteral("deploy-prepared"), QStringLiteral("Deploy a verified complete PAK or PK3 into an installation; optionally launch after publication."), {QStringLiteral("slopstudio --cli build deploy-prepared ./builds/arena --installation quake3 --mod studio --dry-run --json")}, true, true, true},
-		{QStringLiteral("build"), QStringLiteral("publish-prepared"), QStringLiteral("Publish captured assets, BSP and engine runtime lighting as a verified PAK or PK3; optionally include build sources."), {QStringLiteral("slopstudio --cli build publish-prepared ./builds/arena --output ./arena.pk3 --dry-run --json")}, true, true, true},
-		{QStringLiteral("build"), QStringLiteral("prepare"), QStringLiteral("Capture a Quake, Quake II or Quake III map and package draft as a new compiler workspace with verified input hashes."), {QStringLiteral("slopstudio --cli build prepare ./maps/arena.map --package ./assets.sloppackage --output ./builds/arena --json")}, true, true, true},
-		{QStringLiteral("build"), QStringLiteral("run-prepared"), QStringLiteral("Verify a prepared workspace and run its Quake III compiler pipeline with captured assets."), {QStringLiteral("slopstudio --cli build run-prepared ./builds/arena --pipeline quake3-full --dry-run --json")}, true, true, true},
+		{QStringLiteral("build"), QStringLiteral("publish-prepared"), QStringLiteral("Publish captured assets, BSP and engine runtime lighting (or a Doom 3 map with its dmap outputs) as a verified PAK, PK3 or PK4; optionally include build sources."), {QStringLiteral("slopstudio --cli build publish-prepared ./builds/arena --output ./arena.pk3 --dry-run --json")}, true, true, true},
+		{QStringLiteral("build"), QStringLiteral("prepare"), QStringLiteral("Capture a Quake, Quake II, Quake III or Doom 3 (idTech4) map and package draft as a new compiler workspace with verified input hashes."), {QStringLiteral("slopstudio --cli build prepare ./maps/arena.map --package ./assets.sloppackage --output ./builds/arena --json")}, true, true, true},
+		{QStringLiteral("build"), QStringLiteral("run-prepared"), QStringLiteral("Verify a prepared workspace and run its compiler pipeline with captured assets; a Doom 3 workspace runs dmap in the game named by --installation."), {QStringLiteral("slopstudio --cli build run-prepared ./builds/arena --pipeline quake3-full --dry-run --json")}, true, true, true},
 		{QStringLiteral("build"), QStringLiteral("plan"), QStringLiteral("Plan a chained build pipeline without running anything: a built-in one, or with --workspace-root one of the project's own. --variable NAME=VALUE (repeatable) sets a pipeline variable such as MOD; GAME_DIR defaults to the selected installation. JSON programTrust tells whether a run would need --trust-programs."), {QStringLiteral("slopstudio --cli build plan quake-full --input ./maps/start.map --json"), QStringLiteral("slopstudio --cli build plan fast-light --workspace-root ./mymod --input ./mymod/maps/start.map --variable MOD=mymod --json")}, true, true, true},
 		{QStringLiteral("build"), QStringLiteral("run"), QStringLiteral("Run a chained build pipeline stage by stage with logs, diagnostics, and manifests: a built-in one, or with --workspace-root one of the project's own, with --variable as for build plan. A stage whose program is not a compiler from your own configuration (a project's compiler path, say) exits 4 showing the command lines unless trusted before for that project; --trust-programs trusts them in your settings and runs."), {QStringLiteral("slopstudio --cli build run quake-full --input ./maps/start.map --watch"), QStringLiteral("slopstudio --cli build run fast-light --workspace-root ./mymod --input ./mymod/maps/start.map --json")}, true, true, true, true},
 		{QStringLiteral("launch"), QStringLiteral("plan"), QStringLiteral("Build a reviewable game launch command line without starting anything; --deploy also shows where the built map would be copied."), {QStringLiteral("slopstudio --cli launch plan --map start --json"), QStringLiteral("slopstudio --cli launch plan --bsp maps/start.bsp --deploy")}, true, true, true},
 		{QStringLiteral("launch"), QStringLiteral("run"), QStringLiteral("Start the configured game installation with the planned command line; --deploy first copies the built map into the game folder."), {QStringLiteral("slopstudio --cli launch run --map start"), QStringLiteral("slopstudio --cli launch run --bsp maps/start.bsp --deploy --allow-test-maps")}, true, true, false},
 		{QStringLiteral("launch"), QStringLiteral("profiles"), QCoreApplication::translate("LaunchProfilesCli", "List the built-in launch profiles and your own, with their arguments and the tokens {map}, {mod}, {basedir}, {bsp}, {iwad} and {warp}."), {QStringLiteral("slopstudio --cli launch profiles --json")}, true, true, false},
-		{QStringLiteral("launch"), QStringLiteral("profile-set"), QCoreApplication::translate("LaunchProfilesCli", "Add or replace one of your launch profiles: launch profile-set <id> --name NAME --arguments \"LINE\" [--engine idTech1|idTech2|idTech3|any]; launch plan --launch-profile <id> then uses it. Supports --dry-run."), {QStringLiteral("slopstudio --cli launch profile-set user-dev --name \"Developer\" --arguments \"+set fs_game {mod} +set developer 1 +devmap {map}\" --engine idTech3")}, true, true, true},
+		{QStringLiteral("launch"), QStringLiteral("profile-set"), QCoreApplication::translate("LaunchProfilesCli", "Add or replace one of your launch profiles: launch profile-set <id> --name NAME --arguments \"LINE\" [--engine idTech1|idTech2|idTech3|idTech4|any]; launch plan --launch-profile <id> then uses it. Supports --dry-run."), {QStringLiteral("slopstudio --cli launch profile-set user-dev --name \"Developer\" --arguments \"+set fs_game {mod} +set developer 1 +devmap {map}\" --engine idTech3")}, true, true, true},
 		{QStringLiteral("launch"), QStringLiteral("profile-remove"), QCoreApplication::translate("LaunchProfilesCli", "Remove one of your launch profiles. Supports --dry-run."), {QStringLiteral("slopstudio --cli launch profile-remove user-dev --dry-run")}, true, true, true},
 		{QStringLiteral("launch"), QStringLiteral("extra-args"), QCoreApplication::translate("LaunchProfilesCli", "Show or set the extra arguments every launch of an installation adds, as the Build page's Extra arguments field keeps them: --arguments \"ARGS\" or --clear, for --installation ID or the selected one. Supports --dry-run."), {QStringLiteral("slopstudio --cli launch extra-args --arguments \"+set developer 1\" --json")}, true, true, true},
 		{QStringLiteral("texture"), QStringLiteral("decode"), QStringLiteral("Decode an idTech texture, flat, sprite, or image entry and optionally write a PNG."), {QStringLiteral("slopstudio --cli texture decode ./id1/pak0.pak progs/player.mdl --output ./out/player.png --dry-run")}, true, true, true},
@@ -799,6 +807,7 @@ const QSet<QString>& cliBooleanFlags()
 			QStringLiteral("--no-seams"),
 			QStringLiteral("--case-sensitive"),
 			QStringLiteral("--whole-word"),
+			QStringLiteral("--regex"),
 			QStringLiteral("--delete-matches"),
 			QStringLiteral("--watch"),
 			QStringLiteral("--task-state"),
@@ -955,6 +964,8 @@ const QSet<QString>& cliValueFlags()
 			QStringLiteral("--uv-padding"),
 			QStringLiteral("--uv-pack-scale"),
 			QStringLiteral("--skin-size"),
+			// code text-info, text-save, text-save-as and text-recover
+			QStringLiteral("--encoding"), QStringLiteral("--input-encoding"), QStringLiteral("--output-encoding"),
 			QStringLiteral("--expected-sha256"),
 			QStringLiteral("--expected-plan-sha256"),
 			QStringLiteral("--action-index"),
@@ -1413,14 +1424,15 @@ void printHelp()
 	std::cout << "  --validate-package <path>\n";
 	std::cout << "                      Validate a package can be opened without loader warnings.\n";
 	std::cout << "  --output <path>     Output folder for package extraction or output path for compiler planning.\n";
-	std::cout << "  build prepare <map> --package <assets-or-draft> --output <new-directory> [--target quake|quake2|quake3]\n";
-	std::cout << "                      Capture Quake III inputs; --name sets the map name, --max-bytes caps the snapshot (default 4 GiB).\n";
-	std::cout << "  build run-prepared <directory> [--pipeline quake3-full|quake3-bsp-only]\n";
-	std::cout << "                      Verify and build; --tool slopmap3=<path> (or slopmap2-bsp/-vis/-light=<path>), --timeout-ms, --stage-args stage=arguments, --disable-stage.\n";
+	std::cout << "  build prepare <map> --package <assets-or-draft> --output <new-directory> [--target quake|quake2|quake3|doom3]\n";
+	std::cout << "                      Capture Quake-family or Doom 3 inputs; --name sets the map name, --max-bytes caps the snapshot (default 4 GiB).\n";
+	std::cout << "  build run-prepared <directory> [--pipeline quake3-full|quake3-bsp-only|idtech4-dmap] [--installation <id>]\n";
+	std::cout << "                      Verify and build; --tool slopmap3=<path> (or slopmap2-bsp/-vis/-light=<path>, idtech4-game=<path>), --timeout-ms, --stage-args stage=arguments, --disable-stage.\n";
+	std::cout << "                      Doom 3 builds run dmap in the installation's game (--installation, else the selected one).\n";
 	std::cout << "                      Both commands support --dry-run; existing prepared directories are never overwritten.\n";
 	std::cout << "  build artifacts <directory>\n";
 	std::cout << "                      Verify the last successful build's inputs, BSP, generated shaders and external lightmaps.\n";
-	std::cout << "  build publish-prepared <directory> --output <file.pak|file.pk3>\n";
+	std::cout << "  build publish-prepared <directory> --output <file.pak|file.pk3|file.pk4>\n";
 	std::cout << "                      Publish verified runtime files; --include-source, --compression, --overwrite, --dry-run.\n";
 	std::cout << "                      --expected-output-sha256 <receipt-hash> requires the same reviewed build.\n";
 	std::cout << "  build deploy-plan <directory> [--installation <id>] [--mod <folder>]\n";
@@ -2951,6 +2963,9 @@ QJsonObject compilerCommandPlanJson(const CompilerCommandPlan& plan)
 	object.insert(QStringLiteral("inputPath"), plan.inputPath);
 	object.insert(QStringLiteral("expectedOutputPath"), plan.expectedOutputPath);
 	object.insert(QStringLiteral("commandLine"), plan.commandLine);
+	if (plan.gameStaging.isActive()) {
+		object.insert(QStringLiteral("gameStaging"), compilerGameStagingJson(plan.gameStaging));
+	}
 	object.insert(QStringLiteral("knownIssueWarnings"), stringArrayJson(plan.knownIssueWarnings));
 	object.insert(QStringLiteral("preflightWarnings"), stringArrayJson(plan.preflightWarnings));
 	object.insert(QStringLiteral("warnings"), stringArrayJson(plan.warnings));
@@ -3336,7 +3351,7 @@ QJsonObject levelMapDocumentJson(const LevelMapDocument& document)
 	object.insert(QStringLiteral("mapName"), document.mapName);
 	object.insert(QStringLiteral("engineFamily"), document.engineFamily);
 	object.insert(QStringLiteral("format"), levelMapFormatId(document.format));
-	object.insert(QStringLiteral("formatLabel"), levelMapFormatDisplayName(document.format));
+	object.insert(QStringLiteral("formatLabel"), levelMapDocumentFormatDisplayName(document));
 	object.insert(QStringLiteral("editState"), document.editState);
 	object.insert(QStringLiteral("selectionKind"), levelMapSelectionKindId(document.selectionKind));
 	object.insert(QStringLiteral("selectedObjectId"), document.selectedObjectId);
@@ -3562,6 +3577,11 @@ QJsonObject codeSymbolJson(const CodeSymbol& symbol)
 	object.insert(QStringLiteral("relativePath"), symbol.relativePath);
 	object.insert(QStringLiteral("line"), symbol.line);
 	object.insert(QStringLiteral("column"), symbol.column);
+	object.insert(QStringLiteral("kindLabel"), codeSymbolKindLabel(symbol.kind));
+	object.insert(QStringLiteral("signature"), symbol.signature);
+	object.insert(QStringLiteral("documentation"), symbol.documentation);
+	object.insert(QStringLiteral("container"), symbol.container);
+	if (symbol.builtinNumber > 0) { object.insert(QStringLiteral("builtinNumber"), symbol.builtinNumber); }
 	return object;
 }
 
@@ -3587,6 +3607,7 @@ QJsonObject codeDiagnosticJson(const CodeDiagnostic& diagnostic)
 	object.insert(QStringLiteral("relativePath"), diagnostic.relativePath);
 	object.insert(QStringLiteral("line"), diagnostic.line);
 	object.insert(QStringLiteral("column"), diagnostic.column);
+	object.insert(QStringLiteral("source"), diagnostic.source);
 	return object;
 }
 
@@ -3602,6 +3623,11 @@ QJsonObject codeWorkspaceIndexJson(const CodeWorkspaceIndex& index)
 	object.insert(QStringLiteral("state"), operationStateJson(index.state));
 	object.insert(QStringLiteral("treeLines"), stringArrayJson(index.treeLines));
 	object.insert(QStringLiteral("buildTaskLines"), stringArrayJson(index.buildTaskLines));
+	QJsonArray entryPoints;
+	for (const CodeBuildEntryPoint& entry : index.buildEntryPoints) {
+		entryPoints.append(QJsonObject {{QStringLiteral("filePath"), entry.filePath}, {QStringLiteral("relativePath"), entry.relativePath}, {QStringLiteral("kind"), entry.kind}});
+	}
+	object.insert(QStringLiteral("buildEntryPoints"), entryPoints);
 	object.insert(QStringLiteral("launchProfileLines"), stringArrayJson(index.launchProfileLines));
 	object.insert(QStringLiteral("warnings"), stringArrayJson(index.warnings));
 	QJsonArray files;
@@ -3776,6 +3802,32 @@ void applyCompilerRequestContext(CompilerCommandRequest* request, const QStringL
 	}
 	request->extraSearchPaths = options.extraSearchPaths;
 	request->executableOverrides = options.executableOverrides;
+	// A profile whose program is the game (idtech4-dmap) runs the installation
+	// --installation names, else the project's, else the selected one, with
+	// --mod as its fs_game.
+	if (compilerProfileRunsGame(request->profileId)) {
+		const StudioSettings settings;
+		QString wanted = optionValue(args, QStringLiteral("--installation"));
+		if (wanted.trimmed().isEmpty() && !request->workspaceRootPath.trimmed().isEmpty()) {
+			ProjectManifest manifest;
+			if (loadProjectManifest(request->workspaceRootPath, &manifest)) {
+				wanted = effectiveProjectInstallationId(manifest);
+			}
+		}
+		if (wanted.trimmed().isEmpty()) {
+			wanted = settings.selectedGameInstallationId();
+		}
+		const QVector<GameInstallationProfile> installations = settings.gameInstallations();
+		for (const GameInstallationProfile& installation : installations) {
+			if (sameGameInstallationId(installation.id, wanted)) {
+				request->gameInstallation = installation;
+			}
+		}
+		if (request->gameInstallation.id.isEmpty() && wanted.trimmed().isEmpty() && !installations.isEmpty()) {
+			request->gameInstallation = installations.first();
+		}
+		request->gameModDirectory = optionValue(args, QStringLiteral("--mod"));
+	}
 }
 
 bool loadPackageForCliQuiet(const QString& path, PackageArchive* archive, QString* error, qint64* durationMs = nullptr)
@@ -7686,6 +7738,7 @@ int runAssetTextCommand(const QString& commandName, const QString& projectRoot, 
 	request.includeGlobs = semicolonOrCommaList(optionValue(args, QStringLiteral("--include")));
 	request.excludeGlobs = semicolonOrCommaList(optionValue(args, QStringLiteral("--exclude")));
 	request.wholeWords = hasOption(args, QStringLiteral("--whole-word"));
+	request.regularExpression = hasOption(args, QStringLiteral("--regex"));
 	request.replace = replace;
 	request.dryRun = replace ? !hasOption(args, QStringLiteral("--write")) || hasOption(args, QStringLiteral("--dry-run")) : true;
 	request.caseSensitive = hasOption(args, QStringLiteral("--case-sensitive"));
@@ -10825,7 +10878,7 @@ int runMapDropToFloorCommand(const QString& path, const QStringList& args, CliOu
 	// Class sizes come from --definitions, else from the built-in catalogue of
 	// the map's game, so a player start stands rather than sinks.
 	const QString definitionsPath = optionValue(args, QStringLiteral("--definitions"));
-	EntityDefinitionCatalogue catalogue = definitionsPath.trimmed().isEmpty() ? builtinEntityDefinitions(builtinEntityGameForMap(document))
+	EntityDefinitionCatalogue catalogue = definitionsPath.trimmed().isEmpty() ? builtinEntityDefinitionsForMap(document)
 																			  : loadEntityDefinitions({definitionsPath});
 	const auto bounds = [&catalogue](const QString& className, LevelMapVec3* mins, LevelMapVec3* maxs) {
 		EntityClassDefinition definition;
@@ -12583,6 +12636,42 @@ int runSpritePlanCommand(const QString& commandName, const QStringList& args, Cl
 	return exitCodeValue(code);
 }
 
+// --encoding (how the file is read), --input-encoding (how --input is read)
+// and --output-encoding (how text-save-as and text-recover write) for the
+// code text commands: auto detects, source follows the source document, or
+// a name (utf-8, latin-1) forces one encoding.
+struct CodeTextEncodingOption {
+	enum class Mode { Detect, Source, Named } mode = Mode::Detect;
+	TextEncoding encoding = TextEncoding::Utf8;
+	bool valid = true;
+};
+
+CodeTextEncodingOption codeTextEncodingOption(const QStringList& args, const QString& option, bool allowSource)
+{
+	CodeTextEncodingOption choice;
+	if (allowSource) { choice.mode = CodeTextEncodingOption::Mode::Source; }
+	if (!hasOption(args, option)) { return choice; }
+	const QString value = optionValue(args, option).trimmed().toLower();
+	if (value == QStringLiteral("auto")) { choice.mode = CodeTextEncodingOption::Mode::Detect; }
+	else if (allowSource && value == QStringLiteral("source")) { choice.mode = CodeTextEncodingOption::Mode::Source; }
+	else if (const auto named = textEncodingFromName(value)) { choice.mode = CodeTextEncodingOption::Mode::Named; choice.encoding = *named; }
+	else { choice.valid = false; }
+	return choice;
+}
+
+// An input read in the source's encoding cannot be re-read as different
+// characters (8-bit bytes that happen to be valid UTF-8). UTF-16 input is
+// recognised by its BOM, so a UTF-16 source's input is detected.
+TextFileDocument readCodeTextFile(const QString& path, const CodeTextEncodingOption& option, const TextFileDocument* source = nullptr)
+{
+	if (option.mode == CodeTextEncodingOption::Mode::Named) { return readTextFileAs(path, option.encoding); }
+	if (option.mode == CodeTextEncodingOption::Mode::Source && source && source->readable
+		&& (source->encoding == TextEncoding::Utf8 || source->encoding == TextEncoding::Latin1)) {
+		return readTextFileAs(path, source->encoding);
+	}
+	return readTextFile(path);
+}
+
 int runCodeTextCommand(const QString& action, const QString& path, const QStringList& args, CliOutputFormat format)
 {
 	const QString commandName = QStringLiteral("code %1").arg(action);
@@ -12596,12 +12685,21 @@ int runCodeTextCommand(const QString& action, const QString& path, const QString
 		return printCliError(commandName, CliExitCode::Usage,
 			QStringLiteral("text-save requires --input <edited-text-file>; --write also requires --expected-sha256 <64 hex digits> from text-info."), format);
 	}
-	const TextFileDocument document = readTextFile(path);
+	const auto encodingOption = codeTextEncodingOption(args, QStringLiteral("--encoding"), false);
+	const auto inputEncoding = codeTextEncodingOption(args, QStringLiteral("--input-encoding"), true);
+	if (!encodingOption.valid || !inputEncoding.valid || (!saving && hasOption(args, QStringLiteral("--input-encoding")))) {
+		return printCliError(commandName, CliExitCode::Usage,
+			QStringLiteral("--encoding takes auto, utf-8 or latin-1; --input-encoding (text-save only) takes source, auto, utf-8 or latin-1."), format);
+	}
+	const TextFileDocument document = readCodeTextFile(path, encodingOption);
 	CliExitCode code = document.editable() ? CliExitCode::Success
 		: !QFileInfo::exists(path) ? CliExitCode::NotFound : CliExitCode::ValidationFailed;
 	QJsonObject details {
 		{QStringLiteral("path"), document.path},
 		{QStringLiteral("encoding"), document.readable ? textEncodingName(document.encoding) : QString()},
+		{QStringLiteral("encodingSource"), document.encodingForced ? QStringLiteral("forced") : QStringLiteral("detected")},
+		{QStringLiteral("highBytes"), textHighByteCount(document)},
+		{QStringLiteral("endOfFileMarker"), document.endOfFileMarker},
 		{QStringLiteral("byteOrderMark"), document.byteOrderMark},
 		{QStringLiteral("sha256"), document.truncated || !document.readable ? QString() : QString::fromLatin1(document.sha256.toHex())},
 		{QStringLiteral("byteCount"), document.originalBytes.size()},
@@ -12619,7 +12717,7 @@ int runCodeTextCommand(const QString& action, const QString& path, const QString
 	details.insert(QStringLiteral("lineEndings"), endings);
 	TextFileSaveResult saved;
 	if (saving && document.editable()) {
-		const TextFileDocument input = readTextFile(inputPath);
+		const TextFileDocument input = readCodeTextFile(inputPath, inputEncoding, &document);
 		if (!input.editable()) {
 			return printCliError(commandName, CliExitCode::ValidationFailed, QStringLiteral("Input text could not be loaded: %1").arg(input.error), format);
 		}
@@ -12642,6 +12740,9 @@ int runCodeTextCommand(const QString& action, const QString& path, const QString
 	} else {
 		std::cout << "Text document: " << text(document.path) << "\n"
 			<< "Format: " << text(textFileFormatLabel(document)) << "\n"
+			<< "Encoding: " << text(textEncodingName(document.encoding)) << (document.encodingForced ? " (forced)" : " (detected)");
+		if (document.encoding == TextEncoding::Latin1) { std::cout << ", " << textHighByteCount(document) << " high bytes"; }
+		std::cout << "\n"
 			<< "Editable: " << (document.editable() ? "yes" : "no") << "\n"
 			<< "SHA-256: " << text(details.value(QStringLiteral("sha256")).toString()) << "\n";
 		if (!document.error.isEmpty()) { std::cout << text(document.error) << "\n"; }
@@ -12667,16 +12768,28 @@ int runCodeTextWriteCommand(const QString& action, const QString& path, const QS
 		return printCliError(commandName, CliExitCode::Usage,
 			QStringLiteral("Supply a file path, --output for text-save-as or text-recover, and a valid --expected-sha256 when replacing a destination. Recovery does not accept --input."), format);
 	}
+	const auto encodingOption = codeTextEncodingOption(args, QStringLiteral("--encoding"), false);
+	const auto inputEncoding = codeTextEncodingOption(args, QStringLiteral("--input-encoding"), true);
+	const auto outputEncoding = codeTextEncodingOption(args, QStringLiteral("--output-encoding"), true);
+	if (!encodingOption.valid || !inputEncoding.valid || !outputEncoding.valid || outputEncoding.mode == CodeTextEncodingOption::Mode::Detect
+		|| (recovering && hasOption(args, QStringLiteral("--encoding")))) {
+		return printCliError(commandName, CliExitCode::Usage,
+			QStringLiteral("--encoding takes auto, utf-8 or latin-1 (not for text-recover); --input-encoding takes source, auto, utf-8 or latin-1; --output-encoding takes source, utf-8 or latin-1."), format);
+	}
 	TextFileDocument source;
 	if (recovering) {
 		const auto record = inspectTextRecovery(path, &source);
 		if (!record.isValid()) { return printCliError(commandName, CliExitCode::ValidationFailed, record.error, format); }
 	} else {
-		source = creating ? (input.isEmpty() ? decodeTextFile({}) : readTextFile(input)) : readTextFile(path);
+		source = creating ? (input.isEmpty() ? decodeTextFile({}) : readCodeTextFile(input, encodingOption)) : readCodeTextFile(path, encodingOption);
 	}
-	const auto edited = input.isEmpty() ? source : readTextFile(input);
+	const auto edited = input.isEmpty() ? source : readCodeTextFile(input, inputEncoding, &source);
 	if (!source.editable() || !edited.editable()) {
 		return printCliError(commandName, CliExitCode::ValidationFailed, source.editable() ? edited.error : source.error, format);
+	}
+	// A different output encoding keeps the line endings and writes no BOM.
+	if (outputEncoding.mode == CodeTextEncodingOption::Mode::Named && outputEncoding.encoding != source.encoding) {
+		convertTextEncoding(&source, outputEncoding.encoding);
 	}
 	const auto target = inspectTextWriteTarget(output);
 	if (target.existed && !dryRun && expected.isEmpty()) {
@@ -12697,6 +12810,7 @@ int runCodeTextWriteCommand(const QString& action, const QString& path, const QS
 		{QStringLiteral("destinationExists"), target.existed},
 		{QStringLiteral("destinationSha256"), QString::fromLatin1(target.sha256.toHex())},
 		{QStringLiteral("format"), textFileFormatLabel(source)},
+		{QStringLiteral("encoding"), textEncodingName(source.encoding)},
 		{QStringLiteral("save"), QJsonObject {
 			{QStringLiteral("dryRun"), saved.dryRun}, {QStringLiteral("succeeded"), saved.succeeded},
 			{QStringLiteral("changed"), saved.changed}, {QStringLiteral("conflict"), saved.conflict},
@@ -13565,7 +13679,7 @@ int checkCliProgramTrust(const QString& commandName, const QVector<BuildProgramU
 {
 	StudioSettings settings;
 	const CompilerRegistryOptions mine = userCompilerRegistryOptions(settings.compilerToolPathOverrides(), optionPathList(args, QStringLiteral("--compiler-search-paths")));
-	const BuildProgramReview review = reviewBuildPrograms(uses, scope, knownCompilerPrograms(mine), settings.trustedBuildPrograms());
+	const BuildProgramReview review = reviewBuildPrograms(uses, scope, knownCompilerPrograms(mine, settings.gameInstallations()), settings.trustedBuildPrograms());
 	if (!review.needsConfirmation()) {
 		return -1;
 	}
@@ -13940,13 +14054,16 @@ BuildPipelineRequest buildPipelineRequestFromArgs(const QString& pipelineId, con
 		}
 	}
 	// ${GAME_DIR} is the selected installation's folder unless --variable
-	// says otherwise.
-	const QString installationId = settings.selectedGameInstallationId();
+	// says otherwise. A stage that runs the game itself (idtech4-dmap) runs
+	// that installation, or the one --installation names, with --mod.
+	const QString installationId = hasOption(args, QStringLiteral("--installation")) ? optionValue(args, QStringLiteral("--installation")) : settings.selectedGameInstallationId();
 	for (const GameInstallationProfile& installation : settings.gameInstallations()) {
 		if (sameGameInstallationId(installation.id, installationId)) {
 			request.variables.insert(QStringLiteral("GAME_DIR"), installation.rootPath);
+			request.gameInstallation = installation;
 		}
 	}
+	request.gameModDirectory = optionValue(args, QStringLiteral("--mod"));
 	for (const QString& value : optionValues(args, QStringLiteral("--variable"))) {
 		const qsizetype equals = value.indexOf(QLatin1Char('='));
 		if (equals <= 0) {
@@ -14040,7 +14157,8 @@ int runBuildPlanCommand(const QString& commandName, const QString& pipelineId, c
 		const QString scope = !request.workspaceRootPath.trimmed().isEmpty() ? request.workspaceRootPath : QFileInfo(request.inputPath).absolutePath();
 		object.insert(QStringLiteral("programTrust"),
 			buildProgramReviewJson(reviewBuildPrograms(buildPipelineProgramUses(result), scope,
-				knownCompilerPrograms(userCompilerRegistryOptions(settings.compilerToolPathOverrides(), optionPathList(args, QStringLiteral("--compiler-search-paths")))),
+				knownCompilerPrograms(userCompilerRegistryOptions(settings.compilerToolPathOverrides(), optionPathList(args, QStringLiteral("--compiler-search-paths"))),
+					settings.gameInstallations()),
 				settings.trustedBuildPrograms())));
 		printJson(object);
 	} else {
@@ -14146,9 +14264,10 @@ int runLaunchCommand(const QString& commandName, const QStringList& args, bool e
 	request.baseDirectory = hasOption(args, QStringLiteral("--basedir")) ? optionValue(args, QStringLiteral("--basedir")) : installation.rootPath;
 	request.bspPath = optionValue(args, QStringLiteral("--bsp"));
 	// A compiled map loads by its file name, so --bsp names the map when --map
-	// does not; the Build page's launch does the same.
-	if (request.mapName.trimmed().isEmpty() && QFileInfo(request.bspPath).suffix().compare(QStringLiteral("bsp"), Qt::CaseInsensitive) == 0) {
-		request.mapName = QFileInfo(request.bspPath).completeBaseName();
+	// does not (an idTech4 .proc, .cm or .map too); the Build page's launch
+	// does the same.
+	if (request.mapName.trimmed().isEmpty()) {
+		request.mapName = launchMapNameForBuiltMap(request.bspPath, installation.engineFamily);
 	}
 	request.workingDirectory = optionValue(args, QStringLiteral("--working-directory"));
 	// Split as a shell would, so quotes keep spaces. Without --extra-args the
@@ -17316,6 +17435,18 @@ int runSubcommand(const QStringList& args)
 			} else { std::cout << text(result.lines.join(QLatin1Char('\n'))) << '\n'; }
 			return 0;
 		}
+		if (action == QStringLiteral("script") || action == QStringLiteral("script-add-function") || action == QStringLiteral("script-new")) {
+			// idTech4 map scripts (cli/level_map_script.cpp).
+			const auto result = cli::runLevelMapScript(args);
+			const auto command = QStringLiteral("map ") + action;
+			if (result.exitCode != 0) { return printCliError(command, static_cast<CliExitCode>(result.exitCode), result.error, format); }
+			if (format == CliOutputFormat::Json) {
+				auto output = cliResultJson(command);
+				for (auto it = result.payload.begin(); it != result.payload.end(); ++it) { output.insert(it.key(), it.value()); }
+				printJson(output);
+			} else { std::cout << text(result.lines.join(QLatin1Char('\n'))) << '\n'; }
+			return 0;
+		}
 		if (action == QStringLiteral("properties")) {
 			// The Levels Map tab's Map Properties (cli/level_map_properties.cpp).
 			const auto result = cli::runLevelMapProperties(args);
@@ -18354,6 +18485,18 @@ int runSubcommand(const QStringList& args)
 		}
 		if (action == QStringLiteral("index") || action == QStringLiteral("tree") || action == QStringLiteral("symbols")) {
 			return runCodeIndexCommand(QStringLiteral("code index"), tokens.value(2), args, format);
+		}
+		if (action == QStringLiteral("check")) {
+			// The Problems list's checks (cli/code_check.cpp); findings print with exit 4.
+			const auto result = cli::runCodeCheck(tokens.value(2), args);
+			const auto command = QStringLiteral("code check");
+			if (!result.error.isEmpty()) { return printCliError(command, static_cast<CliExitCode>(result.exitCode), result.error, format); }
+			if (format == CliOutputFormat::Json) {
+				auto output = cliResultJson(command, static_cast<CliExitCode>(result.exitCode));
+				for (auto it = result.payload.begin(); it != result.payload.end(); ++it) { output.insert(it.key(), it.value()); }
+				printJson(output);
+			} else { std::cout << text(result.lines.join(QLatin1Char('\n'))) << '\n'; }
+			return result.exitCode;
 		}
 	}
 

@@ -148,12 +148,18 @@ bool runPreferenceAndHistorySmoke(const QDir& root)
 	ok &= expect(left == right, "Expected equal sessions to compare equal.");
 	right.currentCodeFile = QStringLiteral("a.cfg");
 	ok &= expect(!(left == right), "Expected sessions differing in the file in front to differ.");
+	// A caret that moved is no reason to write the record again.
+	right = left;
+	right.codeViews = {{QStringLiteral("a.cfg"), 4, 9, 12, 0, QString()}};
+	ok &= expect(left == right, "Expected sessions differing only in their carets and views to compare equal.");
 	slopstudio::StudioSession session;
 	session.packagePath = QStringLiteral("C:/games/quake/id1/pak0.pak");
 	session.mapPath = QStringLiteral("C:/maps/rooms.wad");
 	session.mapName = QStringLiteral("MAP02");
 	session.codeFiles = {QStringLiteral("C:/src/a.qc"), QStringLiteral("C:/src/b.cfg")};
 	session.currentCodeFile = QStringLiteral("C:/src/b.cfg");
+	session.codeViews = {{QStringLiteral("C:/src/a.qc"), 10, 42, 3, 8, QStringLiteral("quakec")},
+		{QStringLiteral("C:/src/b.cfg"), 0, 0, 0, 0, QString()}};
 	settings.setLastSession(session);
 	settings.setRestoreSession(false);
 	settings.setShellLayoutState(QStringLiteral("levelsWorkbench"), QByteArray("splitter-bytes"));
@@ -275,6 +281,9 @@ bool runPreferenceAndHistorySmoke(const QDir& root)
 				&& restored.codeFiles == QStringList {QStringLiteral("C:/src/a.qc"), QStringLiteral("C:/src/b.cfg")}
 				&& restored.currentCodeFile == QStringLiteral("C:/src/b.cfg"),
 			"Expected the last session and the reopen preference to persist.");
+		ok &= expect(restored.codeViews.size() == 2 && restored.codeViews.first() == session.codeViews.first()
+				&& restored.codeViews.last() == session.codeViews.last(),
+			"Expected each code tab's caret, selection, scroll and chosen language to persist with the session.");
 	}
 	ok &= expect(reloaded.shellLayoutState(QStringLiteral("levelsWorkbench")) == QByteArray("splitter-bytes"),
 		"Expected a named work-surface layout to persist.");

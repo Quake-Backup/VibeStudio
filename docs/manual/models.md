@@ -1324,6 +1324,12 @@ The Levels page **Models** tab, the Mesh Editor's and **Design Prop**'s
   definitions use for models (`misc_model`, else `misc_gamemodel`). Other
   formats place with a warning that only source ports read them, and the studio
   says so when no loaded definition declares the class.
+- An idTech4 map (Doom 3, Quake 4, Prey or The Dark Mod; Partial) places LWO,
+  ASE and MD5 mesh models as a `func_static` with a `model` key, named
+  automatically. A turn is written as `angle` for a yaw and as `rotation` for a
+  pitch or roll; a scale other than 1 is refused, as these games have no model
+  scale key. In the views, a `model` key can also name a model decl from
+  `def/*.def`, and an entity with no `model` key shows its entityDef's model.
 - Doom maps have no model entities.
 
 **Stage and Place** uses the entity definitions loaded in the Levels workbench,

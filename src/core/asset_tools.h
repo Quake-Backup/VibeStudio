@@ -43,6 +43,9 @@ struct AssetAudioPeaks {
 struct AssetTextDiagnostic {
 	// The 1-based line the finding names; 0 when it is about the text as a whole.
 	int line = 0;
+	// The 1-based column where it starts on that line (an opening quote, a
+	// stray brace); 0 when it is about the whole line.
+	int column = 0;
 	// "warning" or "info": a stable id, not for display.
 	QString severity;
 	// The finding in words, translated ("unterminated quoted string").

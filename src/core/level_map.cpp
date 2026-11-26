@@ -3,6 +3,7 @@
 #include "core/level_entity_connections_p.h"
 #include "core/level_entity_ownership.h"
 #include "core/level_hollow.h"
+#include "core/level_idtech4.h"
 #include "core/level_paste.h"
 #include "core/level_repeat_p.h"
 #include "core/level_doom_selection.h"
@@ -1260,6 +1261,8 @@ struct QuakeParseState {
 	bool sawShaderPath = false;
 	bool sawQ3Key = false;
 	bool sawRadiantHeader = false;
+	// idTech4's `Version <n>` header ahead of the first entity; 0 when absent.
+	double mapVersion = 0.0;
 };
 
 void recordTexture(QuakeParseState* state, LevelMapBrush* brush, const QString& name)
@@ -1809,10 +1812,51 @@ void solveBrushBounds(LevelMapDocument* document, const LevelMapLoadRequest* req
 	}
 }
 
-void parseQuakeMapText(const QString& text, const QString& sourcePath, const QString& engineHint, LevelMapDocument* document, const LevelMapLoadRequest* request = nullptr);
+// An idTech4 file keeps each entity's brushes and patches in that entity's
+// frame (core/level_idtech4.h); the document holds them in the world.
+void applyIdTech4FramesOnLoad(LevelMapDocument* document)
+{
+	QHash<int, LevelMapIdTech4Frame> frames;
+	for (const LevelMapEntity& entity : document->entities) {
+		bool turnIgnored = false;
+		const LevelMapIdTech4Frame frame = levelMapIdTech4EntityFrame(entity, &turnIgnored);
+		if (turnIgnored) {
+			addIssue(document, LevelMapIssueSeverity::Warning, QStringLiteral("idtech4-rotation-not-rotation"),
+				QCoreApplication::translate("SlopStudioLevelMap", "The rotation key is not a pure rotation, so this entity's brushes and patches are shown unturned."),
+				entityObjectId(entity.id), entity.startLine);
+		}
+		if (!frame.isIdentity()) {
+			frames.insert(entity.id, frame);
+		}
+	}
+	if (frames.isEmpty()) {
+		return;
+	}
+	for (LevelMapBrush& brush : document->brushes) {
+		const auto found = frames.constFind(brush.entityId);
+		if (found != frames.constEnd() && !levelMapIdTech4BrushToWorld(&brush, found.value())) {
+			addIssue(document, LevelMapIssueSeverity::Warning, QStringLiteral("idtech4-frame-texture"),
+				QCoreApplication::translate("SlopStudioLevelMap", "A texture matrix of this brush could not be turned with its entity, so it is shown as written."),
+				brushObjectId(brush.id), brush.startLine);
+		}
+	}
+	for (LevelMapPatch& patch : document->patches) {
+		const auto found = frames.constFind(patch.entityId);
+		if (found != frames.constEnd()) {
+			levelMapIdTech4PatchToWorld(&patch, found.value());
+		}
+	}
+}
+
+// `fileFrames` says the text is a file's: an idTech4 map's entity primitives
+// are then in their entities' frames. Text the studio writes for itself (the
+// clipboard, a new brush, an edit's own reparse) is in world coordinates.
+void parseQuakeMapText(const QString& text, const QString& sourcePath, const QString& engineHint, LevelMapDocument* document, const LevelMapLoadRequest* request = nullptr,
+	bool fileFrames = false);
 
 // Parses .map text, from a file or the clipboard, into `document`.
-void parseQuakeMapText(const QString& text, const QString& sourcePath, const QString& engineHint, LevelMapDocument* document, const LevelMapLoadRequest* request)
+void parseQuakeMapText(const QString& text, const QString& sourcePath, const QString& engineHint, LevelMapDocument* document, const LevelMapLoadRequest* request,
+	bool fileFrames)
 {
 	document->sourcePath = QFileInfo(sourcePath).absoluteFilePath();
 	document->mapName = QFileInfo(sourcePath).fileName();
@@ -1842,22 +1886,46 @@ void parseQuakeMapText(const QString& text, const QString& sourcePath, const QSt
 			parseEntityBlock(&state);
 			continue;
 		}
+		// idTech4 maps open with `Version 2` (Doom 3, Prey, The Dark Mod) or
+		// `Version 3` (Quake 4), read before the first entity as id's
+		// idMapFile::Parse does (DOOM-3 neo/idlib/MapFile.cpp, GPL-3.0). The
+		// line stays in the source text, so saving keeps it as written.
+		if (document->entities.isEmpty() && state.mapVersion <= 0.0 && token.type == MapTokenType::Word
+			&& token.text.compare(QStringLiteral("Version"), Qt::CaseInsensitive) == 0) {
+			double version = 0.0;
+			if (tokenNumber(tokenAt(state.tokens, state.index + 1), &version) && version > 0.0) {
+				state.mapVersion = version;
+				state.index += 2;
+				continue;
+			}
+		}
 		addIssue(document, LevelMapIssueSeverity::Warning, QStringLiteral("unexpected-token"), QCoreApplication::translate("SlopStudioLevelMap", "Unexpected token outside an entity: %1").arg(token.text), document->mapName, token.line);
 		++state.index;
 	}
 
 	// Engine family: an explicit hint wins, otherwise use real evidence rather
-	// than a substring guess over the whole file.
+	// than a substring guess over the whole file. A `Version` header is
+	// idTech4's alone; brushDef3 without one stays the GtkRadiant idTech3 form.
 	const QString hint = normalizedId(engineHint);
 	bool quake3 = false;
+	bool idTech4 = false;
 	if (!hint.isEmpty()) {
-		quake3 = hint.contains(QStringLiteral("3"));
+		idTech4 = levelMapEngineHintIsIdTech4(hint);
+		quake3 = idTech4 || hint.contains(QStringLiteral("3"));
 	} else {
-		quake3 = text.section(QLatin1Char('\n'), 0, 0).trimmed() != QString::fromLatin1(kQuake2MapTargetHeader).trimmed()
-			&& (state.sawBrushPrimitive || state.sawPatchPrimitive || state.sawQ3Key || state.sawRadiantHeader || state.sawShaderPath);
+		idTech4 = state.mapVersion > 0.0;
+		quake3 = idTech4
+			|| (text.section(QLatin1Char('\n'), 0, 0).trimmed() != QString::fromLatin1(kQuake2MapTargetHeader).trimmed()
+				&& (state.sawBrushPrimitive || state.sawPatchPrimitive || state.sawQ3Key || state.sawRadiantHeader || state.sawShaderPath));
 	}
+	// idTech4 maps share the Radiant text-map form (brush primitives,
+	// patchDef2/3, shader-path materials) and so the Quake III format's tools;
+	// the engine family is what tells them apart. See core/level_idtech4.h.
 	document->format = quake3 ? LevelMapFormat::Quake3Map : LevelMapFormat::QuakeMap;
-	document->engineFamily = quake3 ? QStringLiteral("idTech3") : QStringLiteral("idTech2");
+	document->engineFamily = idTech4 ? QString::fromLatin1(kLevelMapIdTech4Family) : quake3 ? QStringLiteral("idTech3") : QStringLiteral("idTech2");
+	if (idTech4 && fileFrames) {
+		applyIdTech4FramesOnLoad(document);
+	}
 
 	loadCheckpoint(request, LevelMapLoadPhase::Solving, 0, document->brushes.size());
 	solveBrushBounds(document, request);
@@ -1886,6 +1954,12 @@ void parseQuakeMapText(const QString& text, const QString& sourcePath, const QSt
 		// Fractional vertices are normal for q3map2 radial brushes. This
 		// particular upstream advisory concerns qbsp, not the Quake III target.
 		if (quake3 && warning.code == QStringLiteral("non-integer-brush-coordinate")) { continue; }
+		// The rest advise on ericw-tools' qbsp and light. dmap shares none of
+		// them, so an idTech4 map keeps only the checks on the text itself.
+		if (idTech4 && warning.code != QStringLiteral("entity-key-case-collision") && warning.code != QStringLiteral("empty-texture-name")
+			&& warning.code != QStringLiteral("parser-sensitive-backslash") && warning.code != QStringLiteral("escape-backslash")) {
+			continue;
+		}
 		LevelMapIssueSeverity severity = LevelMapIssueSeverity::Warning;
 		if (warning.severity == QuakeMapPreflightSeverity::Info) {
 			severity = LevelMapIssueSeverity::Info;
@@ -2753,7 +2827,162 @@ QStringList copiedPatchLines(const LevelMapPatch& patch)
 	return lines;
 }
 
+// The value of `key` as the source file has it on 1-based `line`; empty when
+// the line holds no such pair.
+QString sourceValueOnLine(const LevelMapDocument& document, int line, const QString& key)
+{
+	if (line <= 0 || line > document.textLines.size()) {
+		return {};
+	}
+	const QVector<MapToken> tokens = tokenizeMapText(document.textLines.at(line - 1), nullptr);
+	for (int index = 0; index + 1 < tokens.size(); ++index) {
+		if (tokens.at(index).type == MapTokenType::String && tokens.at(index + 1).type == MapTokenType::String
+			&& tokens.at(index).text.compare(key, Qt::CaseInsensitive) == 0) {
+			return tokens.at(index + 1).text;
+		}
+	}
+	return {};
+}
+
+// The frame an entity read from the file stored its primitives in: its keys
+// as the file has them, edits and removals undone.
+LevelMapIdTech4Frame idTech4SourceFrame(const LevelMapDocument& document, const LevelMapEntity& entity)
+{
+	if (entity.startLine <= 0) {
+		return levelMapIdTech4EntityFrame(entity);
+	}
+	LevelMapEntity source;
+	for (const LevelMapProperty& property : entity.properties) {
+		if (property.line > 0) {
+			source.properties.push_back({property.key, sourceValueOnLine(document, property.line, property.key), property.line});
+		}
+	}
+	for (const int line : entity.removedPropertyLines) {
+		if (line <= 0 || line > document.textLines.size()) {
+			continue;
+		}
+		const QVector<MapToken> tokens = tokenizeMapText(document.textLines.at(line - 1), nullptr);
+		for (int index = 0; index + 1 < tokens.size(); ++index) {
+			if (tokens.at(index).type == MapTokenType::String && tokens.at(index + 1).type == MapTokenType::String) {
+				source.properties.push_back({tokens.at(index).text, tokens.at(index + 1).text, line});
+				++index;
+			}
+		}
+	}
+	for (const LevelMapProperty& property : source.properties) {
+		if (property.key.compare(QStringLiteral("classname"), Qt::CaseInsensitive) == 0) {
+			source.className = property.value;
+		}
+	}
+	return levelMapIdTech4EntityFrame(source);
+}
+
+// Whether a brush or patch read from an idTech4 file was written in its
+// entity's frame rather than in the world, so its source lines do not hold
+// its document coordinates.
+bool idTech4SourceIsFramed(const LevelMapDocument& document, int entityId, LevelMapIdTech4Frame* frame = nullptr)
+{
+	if (!levelMapIsIdTech4(document)) {
+		return false;
+	}
+	const LevelMapEntity* owner = nullptr;
+	for (const LevelMapEntity& entity : document.entities) {
+		if (entity.id == entityId) {
+			owner = &entity;
+			break;
+		}
+	}
+	if (!owner) {
+		return false;
+	}
+	const LevelMapIdTech4Frame source = idTech4SourceFrame(document, *owner);
+	if (frame) {
+		*frame = source;
+	}
+	return !source.isIdentity();
+}
+
+// Marks a framed brush's matrices for rewriting when either frame turns, so
+// the matrices it is written with are the turned ones.
+void markIdTech4TurnedTextures(LevelMapBrush* brush)
+{
+	for (LevelMapBrushFace& face : brush->faces) {
+		if (face.explicitPlane && face.explicitTextureMatrix) {
+			face.textureParametersDirty = true;
+			brush->textureParametersDirty = true;
+		}
+	}
+}
+
+// The document as an idTech4 file holds it: each entity's brushes and patches
+// in that entity's frame (core/level_idtech4.h). Primitives that keep their
+// source text (unedited, in an entity whose frame is unchanged) stay as they
+// are; the rest are rewritten in the entity's current frame. Empty when no
+// entity has a frame to convert.
+std::optional<LevelMapDocument> idTech4FileDocument(const LevelMapDocument& document)
+{
+	struct Frames {
+		LevelMapIdTech4Frame now;
+		LevelMapIdTech4Frame source;
+	};
+	QHash<int, Frames> frames;
+	for (const LevelMapEntity& entity : document.entities) {
+		Frames entry {levelMapIdTech4EntityFrame(entity), idTech4SourceFrame(document, entity)};
+		if (!entry.now.isIdentity() || !entry.source.isIdentity()) {
+			frames.insert(entity.id, entry);
+		}
+	}
+	if (frames.isEmpty()) {
+		return std::nullopt;
+	}
+	LevelMapDocument file = document;
+	for (LevelMapBrush& brush : file.brushes) {
+		const auto found = frames.constFind(brush.entityId);
+		if (found == frames.constEnd()) {
+			continue;
+		}
+		const bool inPlace = brush.startLine > 0;
+		if (inPlace && !brush.geometryDirty && found->now.sameAs(found->source)) {
+			continue;
+		}
+		levelMapIdTech4BrushToFrame(&brush, found->now);
+		if (inPlace) {
+			brush.geometryDirty = true;
+		}
+		if (found->now.hasTurn() || found->source.hasTurn()) {
+			markIdTech4TurnedTextures(&brush);
+		}
+	}
+	for (LevelMapPatch& patch : file.patches) {
+		const auto found = frames.constFind(patch.entityId);
+		if (found == frames.constEnd()) {
+			continue;
+		}
+		const bool inPlace = patch.startLine > 0;
+		if (inPlace && !patch.geometryDirty && !patch.definitionDirty && found->now.sameAs(found->source)) {
+			continue;
+		}
+		levelMapIdTech4PatchToFrame(&patch, found->now);
+		if (inPlace && !patch.definitionDirty) {
+			patch.geometryDirty = true;
+		}
+	}
+	return file;
+}
+
+QString serializeMapTextAsIs(const LevelMapDocument& document, QHash<QString, QString>* emitted);
+
 QString serializeMapText(const LevelMapDocument& document, QHash<QString, QString>* emitted = nullptr)
+{
+	if (levelMapIsIdTech4(document) && document.format == LevelMapFormat::Quake3Map) {
+		if (const std::optional<LevelMapDocument> file = idTech4FileDocument(document)) {
+			return serializeMapTextAsIs(*file, emitted);
+		}
+	}
+	return serializeMapTextAsIs(document, emitted);
+}
+
+QString serializeMapTextAsIs(const LevelMapDocument& document, QHash<QString, QString>* emitted)
 {
 	if (document.format != LevelMapFormat::QuakeMap && document.format != LevelMapFormat::Quake3Map) {
 		return document.originalText;
@@ -5114,7 +5343,8 @@ bool loadLevelMapBytes(const LevelMapLoadRequest& request, const QByteArray& byt
 		const QString suffix = info.suffix().toLower();
 		const QString hint = normalizedId(request.engineHint);
 		LevelMapDocument parsed;
-		if (suffix == QStringLiteral("wad") || hint.contains(QStringLiteral("doom")) || hint.contains(QStringLiteral("idtech1"))) {
+		// "doom3" names idTech4's text maps, not Doom's WADs.
+		if (suffix == QStringLiteral("wad") || (hint.contains(QStringLiteral("doom")) && !levelMapEngineHintIsIdTech4(hint)) || hint.contains(QStringLiteral("idtech1"))) {
 			if (!parseDoomWad(request, bytes, &parsed, error)) { return false; }
 			parsed.doomNodeReport = std::make_shared<const LevelDoomNodeReport>(inspectLevelDoomNodes(parsed, request.isCancelled));
 			loadCancellationCheckpoint(&request);
@@ -5140,7 +5370,7 @@ bool loadLevelMapBytes(const LevelMapLoadRequest& request, const QByteArray& byt
 			// author's text; one character a byte keeps them exactly. A file
 			// that opens with a UTF-8 mark is left to the UTF-8 reading.
 			const bool eightBit = !body.startsWith(QByteArrayLiteral("\xEF\xBB\xBF")) && !body.isValidUtf8();
-			parseQuakeMapText(eightBit ? QString::fromLatin1(body) : QString::fromUtf8(body), request.path, request.engineHint, &parsed, &request);
+			parseQuakeMapText(eightBit ? QString::fromLatin1(body) : QString::fromUtf8(body), request.path, request.engineHint, &parsed, &request, true);
 			const QByteArray bodyHash = QCryptographicHash::hash(body, QCryptographicHash::Sha256);
 			// TrenchBroom's layers and groups come out of the map into the scene
 			// (core/level_scene_trenchbroom.h). SlopStudio's own scene note wins
@@ -5161,7 +5391,7 @@ bool loadLevelMapBytes(const LevelMapLoadRequest& request, const QByteArray& byt
 			}
 			if (!trenchBroom.text.isEmpty() && !sceneRead) {
 				LevelMapDocument plain;
-				parseQuakeMapText(trenchBroom.text, request.path, request.engineHint, &plain, &request);
+				parseQuakeMapText(trenchBroom.text, request.path, request.engineHint, &plain, &request, true);
 				for (LevelMapIssue& issue : plain.issues) {
 					if (issue.line > 0 && issue.line <= trenchBroom.sourceLines.size()) { issue.line = trenchBroom.sourceLines.at(issue.line - 1); }
 				}
@@ -5348,7 +5578,7 @@ QStringList levelMapStatisticsLines(const LevelMapDocument& document)
 QStringList levelMapStatisticsLines(const LevelMapDocument& document, const LevelMapStatistics& stats)
 {
 	QStringList lines;
-	lines << QCoreApplication::translate("SlopStudioLevelMap", "Format: %1").arg(levelMapFormatDisplayName(document.format));
+	lines << QCoreApplication::translate("SlopStudioLevelMap", "Format: %1").arg(levelMapDocumentFormatDisplayName(document));
 	if (document.format == LevelMapFormat::DoomWad) {
 		lines << QCoreApplication::translate("SlopStudioLevelMap", "Map format: %1").arg(levelMapDoomFormatDisplayName(document.doomFormat));
 		lines << QCoreApplication::translate("SlopStudioLevelMap", "WAD kind: %1").arg(document.doomWadMagic);
@@ -7058,6 +7288,12 @@ bool addLevelMapEntity(LevelMapDocument* document, const QString& className, con
 		}
 		upsertEntityProperty(&entity, key, property.value);
 	}
+	// Every idTech4 entity carries a unique name (`light_1`).
+	if (levelMapIsIdTech4(*document)) {
+		QVector<LevelMapEntity> one {entity};
+		detail::makeLevelMapIdTech4NamesUnique(document->entities, &one);
+		entity = one.first();
+	}
 	for (const LevelMapProperty& property : entity.properties) {
 		if (!isWritableMapString(property.key) || !isWritableMapString(property.value)) {
 			return fail(QCoreApplication::translate("SlopStudioLevelMap", "Map keys and values cannot contain double quotes or line breaks."));
@@ -7693,12 +7929,19 @@ QStringList brushTextNow(const LevelMapDocument& document, const LevelMapBrush& 
 		return copiedBrushLines(brush);
 	}
 	const QStringList source = document.textLines.mid(brush.startLine - 1, brush.endLine - brush.startLine + 1);
-	if (!brush.geometryDirty && !brush.texturesDirty && !brush.textureParametersDirty) {
+	// An idTech4 entity's source lines are in its frame, not the world, so
+	// they are written again from the brush's world geometry.
+	LevelMapIdTech4Frame sourceFrame;
+	const bool framed = idTech4SourceIsFramed(document, brush.entityId, &sourceFrame);
+	if (!framed && !brush.geometryDirty && !brush.texturesDirty && !brush.textureParametersDirty) {
 		return source;
 	}
 	LevelMapBrush current = brush;
 	current.sourceLines = source;
 	current.sourceFirstLine = brush.startLine;
+	if (framed && sourceFrame.hasTurn()) {
+		markIdTech4TurnedTextures(&current);
+	}
 	return copiedBrushLines(current);
 }
 
@@ -7711,7 +7954,8 @@ QStringList patchTextNow(const LevelMapDocument& document, const LevelMapPatch& 
 		return copiedPatchLines(patch);
 	}
 	const QStringList source = document.textLines.mid(patch.startLine - 1, patch.endLine - patch.startLine + 1);
-	if ((!patch.geometryDirty || !patch.controlGridNormalized) && !patch.textureDirty) {
+	const bool framed = patch.controlGridNormalized && idTech4SourceIsFramed(document, patch.entityId);
+	if (!framed && (!patch.geometryDirty || !patch.controlGridNormalized) && !patch.textureDirty) {
 		return source;
 	}
 	LevelMapPatch current = patch;
@@ -7848,17 +8092,55 @@ QString levelMapSelectionText(const LevelMapDocument& document, const LevelMapSe
 		}
 		return true;
 	};
+	// The clipboard holds world coordinates; a map file written for idTech4
+	// keeps an entity's primitives in that entity's frame, as the game reads
+	// them (core/level_idtech4.h).
+	const bool idTech4File = options.fileOutput && levelMapIsIdTech4(document);
 	const auto emitChildren = [&](int ownerId) {
+		const LevelMapEntity* owner = owners.value(ownerId, nullptr);
+		const LevelMapIdTech4Frame frame = idTech4File && owner ? levelMapIdTech4EntityFrame(*owner) : LevelMapIdTech4Frame {};
+		LevelMapIdTech4Frame sourceFrame;
+		const bool sourceFramed = idTech4File && idTech4SourceIsFramed(document, ownerId, &sourceFrame);
+		const bool reframe = !frame.isIdentity() || sourceFramed;
 		for (const auto& child : children.value(ownerId)) {
 			detail::placementCancellationCheckpoint();
 			emitted.insert(child.object, child.patch ? patchObjectId(nextPatch++) : brushObjectId(nextBrush++));
-			if (!append(child.patch ? patchTextNow(document, document.patches[child.index]) : brushTextNow(document, document.brushes[child.index]))) { return false; }
+			QStringList text;
+			if (reframe && child.patch) {
+				LevelMapPatch local = document.patches[child.index];
+				if (local.startLine > 0) {
+					local.sourceLines = document.textLines.mid(local.startLine - 1, local.endLine - local.startLine + 1);
+					local.sourceFirstLine = local.startLine;
+				}
+				levelMapIdTech4PatchToFrame(&local, frame);
+				text = copiedPatchLines(local);
+			} else if (reframe) {
+				LevelMapBrush local = document.brushes[child.index];
+				if (local.startLine > 0) {
+					local.sourceLines = document.textLines.mid(local.startLine - 1, local.endLine - local.startLine + 1);
+					local.sourceFirstLine = local.startLine;
+				}
+				levelMapIdTech4BrushToFrame(&local, frame);
+				if (frame.hasTurn() || sourceFrame.hasTurn()) {
+					markIdTech4TurnedTextures(&local);
+				}
+				text = copiedBrushLines(local);
+			} else {
+				text = child.patch ? patchTextNow(document, document.patches[child.index]) : brushTextNow(document, document.brushes[child.index]);
+			}
+			if (!append(text)) { return false; }
 		}
 		return true;
 	};
 	// A Quake II map keeps its target note, so the file reopens as Quake II.
 	if (options.worldspawnWrapper && document.originalText.section(QLatin1Char('\n'), 0, 0).trimmed() == QString::fromLatin1(kQuake2MapTargetHeader).trimmed()
 		&& !append({QString::fromLatin1(kQuake2MapTargetHeader).trimmed()})) { return {}; }
+	// An idTech4 map file opens with its Version header, or the game reads it
+	// as the older version 1 form.
+	if (idTech4File) {
+		const double version = levelMapIdTech4Version(document);
+		if (!append({QStringLiteral("Version %1").arg(version > 0.0 ? QString::number(version) : QString::number(kLevelMapDoom3MapVersion))})) { return {}; }
+	}
 	if (wrapped && !append({QStringLiteral("{")})) { return {}; }
 	if (wrapped) {
 		bool keys = false;
@@ -8173,6 +8455,9 @@ bool insertPastedLevelMap(LevelMapDocument* document, LevelMapDocument& pasted, 
 		command.entitySnapshots.push_back(copy);
 		added.push_back({LevelMapSelectionKind::Entity, copy.id});
 	}
+	// idTech4 refuses two entities of one name: pasted copies take free names,
+	// and their links among themselves follow.
+	if (levelMapIsIdTech4(*document)) { detail::makeLevelMapIdTech4NamesUnique(document->entities, &command.entitySnapshots); }
 	// Each pasted primitive becomes a template of its own lines, so those lines
 	// must hold it alone; a patch also needs a grid that read cleanly.
 	for (const LevelMapBrush& brush : pasted.brushes) {
@@ -8386,7 +8671,7 @@ bool addLevelMapBrushPrimitive(LevelMapDocument* document, const LevelBrushPrimi
 	if (!createLevelBrushPrimitive(request, &geometryDraft, error)) { return false; }
 	const auto& mins = request.mins;
 	const auto& maxs = request.maxs;
-	const QString name = request.texture.trimmed();
+	const QString name = levelMapAuthoredMaterialName(*document, request.texture);
 	int worldspawnId = -1;
 	for (const LevelMapEntity& entity : document->entities) {
 		detail::placementCancellationCheckpoint();
@@ -8405,7 +8690,9 @@ bool addLevelMapBrushPrimitive(LevelMapDocument* document, const LevelBrushPrimi
 	// Write the faces the way the map's own brushes are written: the kind of
 	// the first brush in the file, and whether its face lines carry the three
 	// Quake II and III flag numbers after the scale.
-	QString kind = document->format == LevelMapFormat::Quake3Map ? QStringLiteral("classic-flags") : QStringLiteral("classic");
+	// idTech4 writes brushDef3; its loader reads other forms only as legacy.
+	QString kind = levelMapIsIdTech4(*document) ? QStringLiteral("brushDef3")
+		: document->format == LevelMapFormat::Quake3Map ? QStringLiteral("classic-flags") : QStringLiteral("classic");
 	for (const LevelMapBrush& brush : document->brushes) {
 		detail::placementCancellationCheckpoint();
 		if (brush.faces.isEmpty()) {
@@ -8536,7 +8823,7 @@ bool addLevelMapBrushHullBatch(LevelMapDocument* document, const QVector<LevelBr
 		return fail(QCoreApplication::translate("SlopStudioLevelMap", "Add between one and 4096 brushes in a batch."));
 	}
 	if (!validLevelClipTexture(texture)) { return fail(QCoreApplication::translate("SlopStudioLevelMap", "Choose a valid single material name for the new brushes.")); }
-	const QString name = texture.trimmed();
+	const QString name = levelMapAuthoredMaterialName(*document, texture);
 	int nextId = 0;
 	for (const LevelMapBrush& existing : document->brushes) {
 		if (existing.id > std::numeric_limits<int>::max()-hulls.size()-1) { return fail(QCoreApplication::translate("SlopStudioLevelMap", "The map has exhausted its brush IDs.")); }
@@ -8575,7 +8862,9 @@ bool addLevelMapBrushHullBatch(LevelMapDocument* document, const QVector<LevelBr
 		}
 		// Explicit brush destinations retain their face style. Other destinations
 		// use the map's first brush, as a single added primitive does.
-		QString kind = document->format == LevelMapFormat::Quake3Map ? QStringLiteral("classic-flags") : QStringLiteral("classic");
+		// idTech4 writes brushDef3; its loader reads other forms only as legacy.
+		QString kind = levelMapIsIdTech4(*document) ? QStringLiteral("brushDef3")
+			: document->format == LevelMapFormat::Quake3Map ? QStringLiteral("classic-flags") : QStringLiteral("classic");
 		for (const LevelMapBrush& brush : document->brushes) {
 			if (brush.faces.isEmpty()) {
 				continue;
@@ -9209,7 +9498,10 @@ bool duplicateLevelMapObjects(LevelMapDocument* document, const QVector<LevelMap
 	if (copies.isEmpty()) {
 		return fail(QCoreApplication::translate("SlopStudioLevelMap", "Nothing in the selection can be copied."));
 	}
-	if (mode == LevelDuplicateMode::MakeUnique) { detail::makeLevelMapCopiesUnique(document->entities, &command.entitySnapshots); }
+	// idTech4 names must stay unique whatever the mode; a copy keeps its links
+	// to entities outside the copied set.
+	if (levelMapIsIdTech4(*document)) { detail::makeLevelMapIdTech4NamesUnique(document->entities, &command.entitySnapshots); }
+	else if (mode == LevelDuplicateMode::MakeUnique) { detail::makeLevelMapCopiesUnique(document->entities, &command.entitySnapshots); }
 	const int count = static_cast<int>(copies.size());
 	command.description = count == 1 ? QCoreApplication::translate("SlopStudioLevelMap", "Duplicate as %1").arg(levelMapSelectionRefId(copies.first()))
 					 : QCoreApplication::translate("SlopStudioLevelMap", "Duplicate %1 objects").arg(count);
@@ -9579,14 +9871,21 @@ QVector<LevelMapTargetLink> levelMapTargetLinks(const LevelMapDocument& document
 	}
 	// The keys Quake, Quake II, and Quake III use to name another entity.
 	const auto& targetKeys = levelMapTargetPropertyKeys();
+	// idTech4 names every entity with `name` and points at it with `target`,
+	// `target<N>` and `bind`; idDict matches its keys without case.
+	const bool idTech4 = levelMapIsIdTech4(document);
 	const QHash<int, LevelMapVec3> anchors = entityAnchors(document);
 	QHash<QString, QVector<int>> named;
 	for (const LevelMapEntity& entity : document.entities) {
 		// Native connection keys are case-sensitive, as is Connect's namespace.
 		// A differently cased custom key must not mask the actual targetname.
 		QString name;
-		for (const auto& property : entity.properties) {
-			if (property.key == QLatin1String("targetname")) { name = property.value; break; }
+		if (idTech4) {
+			name = levelMapIdTech4EntityName(entity);
+		} else {
+			for (const auto& property : entity.properties) {
+				if (property.key == QLatin1String("targetname")) { name = property.value; break; }
+			}
 		}
 		if (!name.isEmpty() && anchors.contains(entity.id)) {
 			named[name].push_back(entity.id);
@@ -9599,7 +9898,7 @@ QVector<LevelMapTargetLink> levelMapTargetLinks(const LevelMapDocument& document
 		}
 		for (const LevelMapProperty& property : entity.properties) {
 			const QString& key = property.key;
-			if (property.value.isEmpty() || !targetKeys.contains(key)) {
+			if (property.value.isEmpty() || (idTech4 ? levelMapIdTech4LinkKind(key).isEmpty() : !targetKeys.contains(key))) {
 				continue;
 			}
 			QVector<int> targets = named.value(property.value);
@@ -11364,6 +11663,15 @@ bool transformLevelMapSelection(LevelMapDocument* document, const SelectionTrans
 	LevelMapUndoCommand command;
 	command.commandKind = QStringLiteral("transform-objects");
 	command.objectKind = QStringLiteral("selection");
+	// idTech4 turns a point entity (a model, a light, a monster) by its
+	// rotation key; brush entities turn their brushes, which the file then
+	// stores in the entity's frame (core/level_idtech4.h).
+	const bool idTech4 = levelMapIsIdTech4(*document);
+	QSet<int> primitiveOwners;
+	if (idTech4) {
+		for (const LevelMapBrush& brush : document->brushes) { primitiveOwners.insert(brush.entityId); }
+		for (const LevelMapPatch& patch : document->patches) { primitiveOwners.insert(patch.entityId); }
+	}
 	for (const LevelMapEntity& entity : document->entities) {
 		checkpoint();
 		if (!included(QStringLiteral("entity"), entity.id, entityIds)) {
@@ -11382,6 +11690,53 @@ bool transformLevelMapSelection(LevelMapDocument* document, const SelectionTrans
 				const QString origin = transform.rotation ? QStringLiteral("%1 %2 %3").arg(mapCoordinateText(moved.origin.x), mapCoordinateText(moved.origin.y), mapCoordinateText(moved.origin.z)) : serializeVec3(moved.origin);
 				upsertEntityProperty(&moved, QStringLiteral("origin"), origin);
 			}
+		}
+		if (idTech4 && transform.direction && !transform.mirror && !transform.individualOffsets && !primitiveOwners.contains(entity.id)
+			&& !isWorldspawnEntity(entity)) {
+			// The rows of the axis are the entity's axes in the world, so the
+			// transform's turn applies to each row.
+			const LevelMapIdTech4Axis axis = levelMapIdTech4EntityAxis(entity);
+			LevelMapIdTech4Axis turned = axis;
+			bool valid = true;
+			for (size_t row = 0; row < 3 && valid; ++row) {
+				const LevelMapVec3 direction = transform.direction({axis[row * 3], axis[(row * 3) + 1], axis[(row * 3) + 2], true});
+				valid = direction.valid && std::isfinite(direction.x) && std::isfinite(direction.y) && std::isfinite(direction.z);
+				turned[row * 3] = direction.x;
+				turned[(row * 3) + 1] = direction.y;
+				turned[(row * 3) + 2] = direction.z;
+			}
+			if (!valid) {
+				return fail(QCoreApplication::translate("SlopStudioLevelMap", "Entity %1 cannot be turned by this transform.").arg(entity.id));
+			}
+			bool changed = false;
+			for (size_t index = 0; index < turned.size(); ++index) {
+				if (std::abs(turned[index]) < 1e-12) { turned[index] = 0.0; }
+				changed = changed || std::abs(turned[index] - axis[index]) > 1e-9;
+			}
+			if (changed) {
+				bool hasRotation = false;
+				bool hasAngle = false;
+				for (const LevelMapProperty& property : moved.properties) {
+					hasRotation = hasRotation || property.key.compare(QStringLiteral("rotation"), Qt::CaseInsensitive) == 0;
+					hasAngle = hasAngle || property.key.compare(QStringLiteral("angle"), Qt::CaseInsensitive) == 0;
+				}
+				const bool yawOnly = std::abs(turned[2]) < 1e-9 && std::abs(turned[5]) < 1e-9 && std::abs(turned[6]) < 1e-9
+					&& std::abs(turned[7]) < 1e-9 && std::abs(turned[8] - 1.0) < 1e-9;
+				const double yaw = std::fmod(std::atan2(turned[1], turned[0]) * 180.0 / 3.14159265358979323846 + 360.0, 360.0);
+				if (yawOnly && hasAngle) {
+					upsertEntityProperty(&moved, QStringLiteral("angle"), mapCoordinateText(std::abs(yaw - 360.0) < 1e-9 ? 0.0 : yaw));
+				}
+				// `rotation` wins over `angle` (idGameEdit::ParseSpawnArgsToRenderEntity),
+				// so it is written whenever the entity has one or the turn
+				// leaves the horizontal plane.
+				if (hasRotation || !yawOnly || !hasAngle) {
+					upsertEntityProperty(&moved, QStringLiteral("rotation"), levelMapIdTech4RotationText(turned));
+				}
+			}
+			command.entitySnapshots.push_back(entity);
+			command.entityResults.push_back(moved);
+			affineObjects.insert(levelMapSelectionRefId({LevelMapSelectionKind::Entity, entity.id}));
+			continue;
 		}
 		for (LevelMapProperty& property : moved.properties) {
 			if (property.key.compare(QStringLiteral("angle"), Qt::CaseInsensitive) == 0) {
@@ -12627,7 +12982,7 @@ bool rebuildLevelMapBrushHulls(LevelMapDocument* document, const QVector<LevelBr
 	if (!validLevelClipTexture(texture)) {
 		return failRebuild(QCoreApplication::translate("SlopStudioLevelMap", "Choose a valid single material name for the rebuilt brushes."));
 	}
-	const QString name = texture.trimmed();
+	const QString name = levelMapAuthoredMaterialName(*document, texture);
 	LevelMapUndoCommand command;
 	command.commandKind = QStringLiteral("replace-objects");
 	command.objectKind = QStringLiteral("brush");
@@ -16692,8 +17047,11 @@ LevelMapSerialized serializeLevelMap(const LevelMapDocument& document, LevelScen
 		// TrenchBroom's entities too, from the text just written, and the scene
 		// note numbers objects as a reopen reads them once those are taken out
 		// again (core/level_scene_trenchbroom.h).
+		// TrenchBroom has no idTech4 form, and its scene writer works on world
+		// coordinates an idTech4 file does not hold; such maps keep
+		// SlopStudio's scene note.
 		const bool trenchBroom = storage == LevelSceneStorage::TrenchBroom && sceneObjects && document.scene.opaqueMetadata.isEmpty()
-			&& document.scene.problem.isEmpty();
+			&& document.scene.problem.isEmpty() && !levelMapIsIdTech4(document);
 		if (trenchBroom) {
 			LevelMapDocument written;
 			parseQuakeMapText(text, document.sourcePath, document.engineFamily, &written);
@@ -16805,8 +17163,12 @@ QString levelMapSaveReportText(const LevelMapSaveReport& report)
 CompilerCommandRequest compilerRequestForLevelMap(const LevelMapDocument& document, const QString& profileId, const QString& outputPath)
 {
 	CompilerCommandRequest request;
+	// An idTech4 map shares the Quake III text form but is built by the game's
+	// own dmap; the caller adds the installation (CompilerCommandRequest::gameInstallation).
 	request.profileId = profileId.trimmed().isEmpty()
-		? (document.format == LevelMapFormat::DoomWad ? QStringLiteral("zdbsp-nodes") : (document.format == LevelMapFormat::Quake3Map ? QStringLiteral("slopmap3-bsp") : QStringLiteral("slopmap2-bsp")))
+		? (levelMapIsIdTech4(document) ? QStringLiteral("idtech4-dmap")
+			: document.format == LevelMapFormat::DoomWad ? QStringLiteral("zdbsp-nodes")
+			: (document.format == LevelMapFormat::Quake3Map ? QStringLiteral("slopmap3-bsp") : QStringLiteral("slopmap2-bsp")))
 		: profileId.trimmed();
 	request.inputPath = document.outputPath.trimmed().isEmpty() ? document.sourcePath : document.outputPath;
 	if (request.profileId == QStringLiteral("slopmap2-bsp") && document.originalText.section(QLatin1Char('\n'), 0, 0).trimmed() == QString::fromLatin1(kQuake2MapTargetHeader).trimmed()) {
@@ -16815,6 +17177,10 @@ CompilerCommandRequest compilerRequestForLevelMap(const LevelMapDocument& docume
 	request.outputPath = outputPath;
 	request.workingDirectory = QFileInfo(request.inputPath).absolutePath();
 	request.workspaceRootPath = request.workingDirectory;
+	// A game runs from its own folder, which the plan picks.
+	if (compilerProfileRunsGame(request.profileId)) {
+		request.workingDirectory.clear();
+	}
 	return request;
 }
 
@@ -17104,6 +17470,43 @@ bool tieLevelMapSelectionToEntity(LevelMapDocument* document, const QString& cla
 		return fail(QCoreApplication::translate("SlopStudioLevelMap", "Select brushes or patches to make a brush entity of."));
 	}
 	QStringList lines {QStringLiteral("{"), formatKeyLine(QString(), QStringLiteral("classname"), name)};
+	const auto given = [&properties](const QString& key) {
+		return std::any_of(properties.cbegin(), properties.cend(), [&key](const LevelMapProperty& property) {
+			return property.key.trimmed().compare(key, Qt::CaseInsensitive) == 0;
+		});
+	};
+	if (levelMapIsIdTech4(*document)) {
+		// An idTech4 brush entity is named, draws the brush model dmap builds
+		// under that name, and turns about its origin, which DoomEdit puts at
+		// the middle of the brushes.
+		const QString entityName = detail::makeLevelMapIdTech4NameUnique(document->entities, QString(), name);
+		if (!given(QStringLiteral("name"))) {
+			lines << formatKeyLine(QString(), QString::fromLatin1(kLevelMapIdTech4NameKey), entityName);
+		}
+		if (!given(QStringLiteral("model"))) {
+			lines << formatKeyLine(QString(), QStringLiteral("model"), entityName);
+		}
+		if (!given(QStringLiteral("origin"))) {
+			LevelMapVec3 mins;
+			LevelMapVec3 maxs;
+			for (const LevelMapBrush& brush : document->brushes) {
+				if (brushIds.contains(brush.id)) {
+					includePoint(&mins, &maxs, brush.mins);
+					includePoint(&mins, &maxs, brush.maxs);
+				}
+			}
+			for (const LevelMapPatch& patch : document->patches) {
+				if (patchIds.contains(patch.id)) {
+					includePoint(&mins, &maxs, patch.mins);
+					includePoint(&mins, &maxs, patch.maxs);
+				}
+			}
+			if (mins.valid && maxs.valid) {
+				const LevelMapVec3 centre {std::round((mins.x + maxs.x) / 2.0), std::round((mins.y + maxs.y) / 2.0), std::round((mins.z + maxs.z) / 2.0), true};
+				lines << formatKeyLine(QString(), QStringLiteral("origin"), serializeVec3(centre));
+			}
+		}
+	}
 	for (const LevelMapProperty& property : properties) {
 		const QString key = property.key.trimmed();
 		if (!key.isEmpty() && key.compare(QStringLiteral("classname"), Qt::CaseInsensitive) != 0) {
@@ -17774,6 +18177,7 @@ bool addLevelMapEntityCopies(LevelMapDocument* document, const QVector<int>& sou
 		command.entitySnapshots.push_back(copy);
 		created->push_back(copy.id);
 	}
+	if (levelMapIsIdTech4(*document)) { detail::makeLevelMapIdTech4NamesUnique(document->entities, &command.entitySnapshots); }
 	const int count = static_cast<int>(command.entitySnapshots.size());
 	command.description = QCoreApplication::translate("SlopStudioLevelMap", "Copy %n entit(y)(ies) for exploding", nullptr, count);
 	command.undoDescription = QCoreApplication::translate("SlopStudioLevelMap", "Remove %n entity cop(y)(ies)", nullptr, count);
@@ -18947,7 +19351,7 @@ bool levelMapRegionDocument(const LevelMapDocument& source, const LevelMapVec3& 
 		{{low.x, low.y - wall, low.z, true}, {high.x, low.y, high.z, true}},
 		{{low.x, high.y, low.z, true}, {high.x, high.y + wall, high.z, true}},
 	};
-	const QString texture = sealTexture.trimmed().isEmpty() ? QStringLiteral("common/caulk") : sealTexture.trimmed();
+	const QString texture = levelMapAuthoredMaterialName(candidate, sealTexture.trimmed().isEmpty() ? QStringLiteral("common/caulk") : sealTexture.trimmed());
 	for (const auto& [wallMins, wallMaxs] : walls) {
 		if (!addLevelMapBoxBrush(&candidate, wallMins, wallMaxs, texture, nullptr, error)) {
 			return false;

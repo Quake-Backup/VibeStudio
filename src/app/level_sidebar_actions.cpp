@@ -12,7 +12,10 @@
 #include "app/studio_layout.h"
 #include "app/studio_sidebar.h"
 #include "core/editor_profiles.h"
+#include "core/idtech4_decls.h"
+#include "core/level_idtech4.h"
 #include "core/level_smart_tags.h"
+#include "core/package_archive.h"
 
 #include <QAbstractItemView>
 #include <QAction>
@@ -1016,13 +1019,36 @@ void ApplicationShell::refreshLevelEntityClassInfo()
 QStringList ApplicationShell::levelPackageTextureNames()
 {
 	const PackageArchive& archive = packageViewArchive();
-	const QString key = packageViewKey() + (archive.isOpen() ? QStringLiteral("|open") : QStringLiteral("|closed"));
+	const bool idTech4 = levelMapIsIdTech4(m_levelMapDocument);
+	if (idTech4) {
+		refreshLevelBaseReaders();
+	}
+	const QString key = packageViewKey() + (archive.isOpen() ? QStringLiteral("|open") : QStringLiteral("|closed"))
+		+ (idTech4 ? QStringLiteral("|idtech4|") + (levelBaseReaders().isEmpty() ? QString() : m_levelBaseReadersKey) : QString());
 	if (key == m_levelPackageTextureKey) {
 		return m_levelPackageTextureNames;
 	}
 	m_levelPackageTextureKey = key;
 	m_levelPackageTextureNames.clear();
+	m_levelPackageTextureImages.clear();
 	if (!archive.isOpen()) {
+		return m_levelPackageTextureNames;
+	}
+	if (idTech4) {
+		// Doom 3 material names as maps write them, from the package's and the
+		// game's base packages' material decls, then images no decl defines
+		// (companion maps left out). Bounded: the decl read stops at its
+		// budget, and the result is kept until the package or its base
+		// packages change.
+		const std::shared_ptr<const PackageArchiveReader> reader = levelMaterialReader(std::make_shared<PackageArchive>(archive));
+		IdTech4DeclScanOptions options;
+		options.maximumTotalBytes = 32LL * 1024 * 1024;
+		for (const IdTech4PackageMaterial& material : idTech4PackageMaterials(*reader, options)) {
+			m_levelPackageTextureNames << material.name;
+			if (!material.base && !material.image.isEmpty()) {
+				m_levelPackageTextureImages.insert(material.name.toCaseFolded(), material.image);
+			}
+		}
 		return m_levelPackageTextureNames;
 	}
 	m_levelPackageTextureNames = levelSmartTagPackageMaterials(archive);

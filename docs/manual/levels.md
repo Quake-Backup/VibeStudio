@@ -1,7 +1,8 @@
 # Level editing
 
 The **Levels** page opens, edits, checks and saves maps for Doom-family games (Doom and Hexen maps in WADs, including
-UDMF) and Quake-family games (Quake, Quake II and Quake III `.map` files), then hands them to the **Build** page.
+UDMF), Quake-family games (Quake, Quake II and Quake III `.map` files) and idTech4 games (Doom 3, Quake 4, Prey and
+The Dark Mod `.map` files), then hands them to the **Build** page.
 
 > [!NOTE]
 > **Status: Partial.** Opening, editing, undo, validation and saving work for every format below and are covered by
@@ -24,7 +25,7 @@ production readiness.
    document bar, or type a name such as `MAP07` or `E2M1` there.
 
 SlopStudio works out the game from the file. If it guesses wrong, change the engine list on the document bar from
-**Auto** to **idTech1**, **idTech2** or **idTech3** and choose **Reload**. The empty page lists **Recent maps**, and
+**Auto** to **idTech1**, **idTech2**, **idTech3** or **idTech4** and choose **Reload**. The empty page lists **Recent maps**, and
 **File** > **Go to File…** (<kbd>Ctrl</kbd>+<kbd>P</kbd>) finds a map in your project or the open package. A map opened
 from a package is a temporary copy, so its first save asks where to keep it.
 
@@ -326,6 +327,20 @@ the tools the open map can use are shown, and the material strip below holds the
   wholly of clip. **Nodraw** hides brushes that draw nothing in game, every face nodraw, so on Quake III maps it also
   takes caulked, clip and trigger brushes whose shaders are nodraw.
 
+  On an idTech4 map (Doom 3, Quake 4, Prey or The Dark Mod; Partial, and untested on real game data) the filters go
+  by Doom 3 material names and the material decls (`materials/*.mtr`) of the package you have open and the game's
+  base packages, as there are no face flags. **Visportals** hides brushes with a visportal face
+  (`textures/editor/visportal`, or a material with the areaportal surface parm), **AAS Solid** and **AAS Obstacle**
+  the monsters' navigation brushes (`textures/editor/aassolid` and `aasobstacle`), **Moveable Clip** brushes of
+  moveable clip, and **Shadow Casters** the shadow-only brushes (`textures/common/shadow` and its variants, or a
+  material that forces shadows and has no stages). **Clip**, **Player Clip** and **Monster Clip** read Doom 3's
+  underscore names (`player_clip`, `monster_clip`, `clip_plusmovables`, `collision`), **Nodraw** also takes
+  materials with no stages, **Triggers** also takes brushes made wholly of trigger materials such as
+  `textures/common/trigmulti`, and **Models** takes every entity whose `model` key names a model file or model decl,
+  such as a func_static, but not one whose `model` key is its own name, which is its brushes. Detail, Structural,
+  Weapon Clip, Bot Clip, Hint, Skip, Area Portals, Cluster Portals, Light Grid and Fog are not offered there, and
+  the five idTech4 kinds are not offered on other maps. None of the idTech4 kinds has a default key.
+
   **World Brushes** counts worldspawn, func_group and func_detail as the world, as Radiant does, and **Entities**
   is everything else, doors and triggers included. **Brushes** hides every brush whoever owns it but leaves patches
   to **Patches**, as TrenchBroom's **Show Brushes** does. **Point Entities** leaves lights and models to their own
@@ -514,7 +529,7 @@ Most actions are in the **Edit** menu, the right-click menu of the views and the
 
 | To | Do this |
 | --- | --- |
-| Add an entity | Choose **Add Entity…**, or drag a class from the **Entities** tab onto a 2D view (<kbd>Enter</kbd> or **Place in View** places it in the middle of the view). The new entity is selected, so its keys are on the **Inspector** at once. The classes come from your [entity definitions](#check-maps-and-entities), or from the built-in classes of Quake, Quake II or Quake III Arena, each marked with its editor colour. |
+| Add an entity | Choose **Add Entity…**, or drag a class from the **Entities** tab onto a 2D view (<kbd>Enter</kbd> or **Place in View** places it in the middle of the view). The new entity is selected, so its keys are on the **Inspector** at once. The classes come from your [entity definitions](#check-maps-and-entities), or from the built-in classes of Quake, Quake II, Quake III Arena or the minimal idTech4 set, each marked with its editor colour. |
 | Add a brush | Choose a shape on the [**Shapes** tab](#build-with-shapes) and drag over empty space in a 2D view (profiles such as TrenchBroom and the Radiant family), or in the 3D view with **Draw Brush** on, dragging a footprint and using the wheel for depth. **Add Brush…** previews a box, wedge, cylinder, cone or sphere first. |
 | Make a brush entity | Select brushes and choose a class under **Brush Entities** on the **Entities** tab, or **Brush Entity** > **Tie to Entity…** in the right-click menu, as in Hammer and Radiant. With no brushes selected, the class arrives as a new brush where you drop it. **Move to World** gives an entity's brushes back to the world; an entity left with none goes. |
 | Create an entity by class | Every point and brush class of your entity definitions has its own **Create** command, such as **Create light** or **Create func_door**, as in TrenchBroom: type the class in command search, or give it keys in **Help** > **Keyboard Shortcuts** (no profile gives them keys, as TrenchBroom does not). A point class goes in at the pointer in the view you used last, or in the middle of that view, its definition box standing on the brush surface or plane there and lined up with the grid, as **Paste at Cursor** places objects. A brush class makes the selected brushes and patches, with those of selected brush entities, into one, so it waits until brushes are selected; the **Brush Entity** menu uses the same commands and shows their keys. **Create Entity…** (**Edit** > **Brush Entities**, the **Create** menu above the views, or the **Tools** tab) lets you type a class instead. The commands follow the loaded definitions, and keys you give a class are kept while a map without it is open. Each is one undo step; a locked or hidden brush, one outside the open group, or a locked current layer refuses it with the reason. |
@@ -2381,6 +2396,66 @@ arguments, so review these in **UDMF Properties…** when a copy needs independe
 nodes current; copying polyobject controls requires a node rebuild. Creating a new thing from a type, deleting things
 and creating or copying geometry are not available for UDMF yet.
 
+## Edit idTech4 maps
+
+Doom 3, Quake 4, Prey and The Dark Mod maps (idTech4) open on the **Levels** page with the same brush, patch and entity
+tools as Quake III maps, and follow idTech4's own rules where the games differ.
+
+> [!NOTE]
+> **Status: Partial.** idTech4 maps open, edit and save, and the tests cover them with small maps the tests write
+> themselves. Nothing here has been tried on maps from the games yet.
+
+### Open and create idTech4 maps
+
+- A `.map` file that starts with a `Version` line (`Version 2` for Doom 3, Prey and The Dark Mod, `Version 3` for
+  Quake 4) opens as an idTech4 map; **Map Info** shows it as **idTech4 MAP (Version 2)**. To open a map without that
+  line as idTech4, choose **idTech4** in the engine list on the document bar and choose **Reload**.
+- **File** > **New Map…** offers **Doom 3**, **Quake 4**, **Prey** and **The Dark Mod**. The starter room is caulked
+  with `textures/common/caulk` and holds a named player start and a light with a `light_radius`. On the command line:
+  `slopstudio --cli map new --game doom3 --preset room --output ./maps/test.map`.
+- An unedited idTech4 map saves byte for byte, its `Version` line included.
+
+### Brush entities and their origin
+
+idTech4 stores the brushes and patches of every entity except worldspawn relative to that entity's `origin`, turned by
+its `rotation`. SlopStudio shows them where the game draws them and converts them back when it saves:
+
+- Moving a brush entity moves its brushes and its `origin` together; the file keeps the brushes around the origin.
+- Typing a new `origin` or `rotation` in the **Inspector** leaves the brushes where they are in the world, and the next
+  save writes them around the new origin, so the game draws the entity where you see it.
+- Copied brushes hold world coordinates on the clipboard. **Export Selection as Map** writes an idTech4 file, with its
+  `Version` line and each entity's brushes around its origin.
+- New brushes are written as `brushDef3`, and the studio's own defaults such as `common/caulk` take idTech4's full
+  name, `textures/common/caulk`.
+
+### Names, targets and binds
+
+- Every idTech4 entity has a unique `name`. New entities are named after their class (`light_1`), copies and pasted
+  entities get a free name, and a brush entity's `model` key follows its name. **Make Brush Entity** also gives the new
+  entity a `model` key and puts its `origin` at the middle of its brushes, as DoomEdit does.
+- Arrows run from `target`, `target1`, `target2`… and `bind` keys to the entity with that `name`; a dotted arrow is a
+  bind. **Select Connected Entities** follows the same keys.
+- **Connect Entities** gives each source the next free target key (`target`, then `target1`, `target2`…) and keeps the targets it
+  already had.
+- In the **Inspector**, a target or bind value suggests the names in the map, and the row's menu has **Find Entity Named
+  …**. A `gui`, `gui2` or `gui3` row has **Open GUI in Code** when the file is in the map's game folder or the project.
+- Turning a model, light or other point entity writes its `rotation` key. A turn about the vertical axis updates
+  `angle` instead when the entity has one and no `rotation`.
+
+### Lights
+
+Select an idTech4 light to see what it lights in the 2D views: a dashed box of its `light_radius`, with a cross where its
+shadows are cast from (`light_center`), or the dashed pyramid of a projected light from its `light_target`,
+`light_right` and `light_up` keys, clipped by `light_start` and `light_end`. The camera does not draw light volumes yet.
+
+### What idTech4 maps cannot do yet
+
+- **Prefabs** and TrenchBroom layer and group storage are not offered for idTech4 maps; layers and groups are kept in
+  SlopStudio's own note.
+- Faces written with three points (an older form some converted maps use) are read in world coordinates, as id's loader
+  reads them.
+- The camera has no Doom 3 lighting mode, and curves (`curve_` keys) are not drawn.
+
 ## Undo, redo and recover
 
 - **Undo** (<kbd>Ctrl</kbd>+<kbd>Z</kbd>) and **Redo** (<kbd>Ctrl</kbd>+<kbd>Y</kbd> or
@@ -2530,18 +2605,56 @@ added to worldspawn still shifts the numbers of brushes in later entities.
   looks in the project's `.slopstudio/definitions`, `definitions`, `defs`, `scripts`, `base/scripts` and `entities`
   folders. **Project** > **Load Entity Definitions…** does the same. The map is then checked for unknown classes,
   undeclared keys, invalid values, missing required keys, unknown spawnflags, and targets that name nothing. An `.ent`
-  file lists placed entities only, so it cannot check key types or spawnflag names.
+  file lists placed entities only, so it cannot check key types or spawnflag names. Opening a definition file from
+  **Go to File**, a drop or the command line sets this path only when it is empty; otherwise the file opens as text
+  in **Code** with a **Use as Entity Definitions** notice, and a `.ent` in a `maps` folder (a map's own entity lump)
+  always opens as text.
+- **Definitions and code.** With one entity selected, the inspector's **Defined in** row opens the class's
+  definition at its line, and a **Spawn function** row opens the project's code that spawns it in **Code**: the
+  QuakeC function named after the class, or `SP_<class>` in C game code, found in the open Code tabs and the
+  project's code index. Before the project's code has been read, the row says **Find in project code**; activate it
+  to read the code (listed in the Activity Center), and the row then names the function. In **Code**, **Find Maps
+  Using Class** lists the project maps that place a class.
+- **idTech4 entity definitions.** **Partial.** For a Doom 3-family map (one with a `Version` header), SlopStudio reads
+  the game's own `entityDef` declarations: the `def/*.def` files of the selected idTech4 game installation's `.pk4`
+  packages and base folder, then those of the project folder (its `def/` folder and its own `.pk4` packages). It
+  follows Doom 3's order: a later package replaces an earlier package's file of the same name, a loose file replaces
+  a packaged one, the files are read in name order, and the first declaration of a class wins. The reading runs in
+  the background, with the status bar's **Activity** ring turning, and starts by itself when such a map opens; it runs
+  again when the project or the installation changes. You can also give a `def` folder, a `.def` file or a `.pk4`
+  package under **Entity Definitions** and choose **Load**. Each class takes its kind, colour, size, description and
+  key types from the editor keys DoomEdit reads (`editor_color`, `editor_mins`/`editor_maxs`, `editor_usage`,
+  `editor_var`, `editor_bool`, `editor_snd`, `editor_mat` and the rest), its defaults from the declaration's own keys,
+  and everything it inherits through `inherit`. Declarations without editor keys, or with `editor_ignore` or
+  DarkRadiant's `editor_visibility` `hidden`, stay out of the class lists; the game can still spawn them. The
+  **Inspector**'s **Defined in** row names the `.def` file. SlopStudio is pre-alpha and this has only been tried on
+  small test files, not on a game's real data.
+- **idTech4 checks.** **Partial.** An idTech4 map is checked by idTech4's rules rather than Quake's: every entity
+  but worldspawn should have a `name`, and names must be unique (the game refuses to load a map with two entities of
+  one name); `target`, `target1` … and `bind` must name an entity, and an entity must not target or bind itself; an
+  entity that owns brushes or patches needs a `model` key equal to its name, because `dmap` names the compiled
+  brushes after the entity and the game shows only what `model` names; a light, or an entity with brushes, without a
+  name stops `dmap`; and a class needs a `spawnclass` or `spawnfunc` for the game to spawn it. A worldspawn
+  `forceEntityNames` key, which names every unnamed entity as the map loads, quiets the missing-name checks.
 - **Built-in classes.** With no definitions found, a Quake-family map is checked against the classes of the stock
   game it looks like: Quake, Quake II or Quake III Arena, taken from id Software's GPL game code, with the
   Quake compiler classes SlopMap2 inherits from ericw-tools, such as `func_detail`. A mod's own classes read as unknown until you load its
-  definitions, and **Health** and the **Checklist** say which classes were used.
+  definitions, and **Health** and the **Checklist** say which classes were used. An idTech4 map with no game or
+  project `entityDef` files gets a minimal built-in set of its core classes (worldspawn, player starts, `light`, the
+  common `func_`, `trigger_` and `target_` classes, `path_corner`, `speaker` and `info_location`), written from id
+  Software's GPL DOOM-3 game code; a game's own definitions carry far more and always replace it.
 - **Dependencies.** Choose **Dependencies** in the header. The scan reads the package or asset folder open on the
   **Packages** page or, with none open, the project's folders. It lists textures, shader images, models, model
   materials and sounds, marking missing and ambiguous ones; with the game's assets indexed (see
   [Package and release](releases.md#before-you-start)), references the game provides show as **Provided by the
   game**. Tick **Problems only** to filter, **Select in Map** to find the objects that use an asset, and **Copy
   JSON** for the full report. **Export Assets…** writes the resolved files of a package to a new package; when the
-  scan read the project, **Package Map…** releases the map instead.
+  scan read the project, **Package Map…** releases the map instead. On an idTech4 map (Partial) it reads the
+  package's decl files instead of shader scripts and also lists model decls with their meshes, animations and
+  skins, `skin` and `skin_*` skins, `s_shader` and `snd_*` sound shaders with their sound files, `gui` files, a
+  light's `texture`, `mtr_*` materials, `def_*` entityDefs, `fx`, particles and the map's own `.script`. A decl only
+  the game declares shows as missing unless the review is given the game's decls; compiled `.proc`, `.cm` and
+  `.aas` files are build outputs and are not listed.
 - **Package Map.** Choose **Package Map** in the header to release the map with its build and every custom asset it
   uses, leaving the game's own files out. See [Package and release](releases.md).
 - **Leaks.** **Build** > **Load Leak Trail…** draws a compiler `.pts` or `.lin` file over the map.

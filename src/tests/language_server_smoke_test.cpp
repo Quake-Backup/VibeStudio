@@ -44,6 +44,16 @@ int main(int argc, char** argv)
 		QByteArray("Content-Length: 2\r\nContent-Length: 2\r\n\r\n{}"), QByteArray("Content-Length: 2\r\n\r\n{}"), QByteArray(8193, 'a')}) {
 		framer.clear(); messages.clear(); ok &= expect(!framer.append(invalid, &messages, &error) && !error.isEmpty(), "malformed and oversized frames must fail");
 	}
+	{
+		// A burst larger than one batch is taken in batches, not refused.
+		framer.clear(); messages.clear(); error.clear();
+		QByteArray burst; for (int index = 0; index < 300; ++index) { burst += LanguageServerFramer::encode({{QStringLiteral("jsonrpc"), QStringLiteral("2.0")}, {QStringLiteral("method"), QStringLiteral("n%1").arg(index)}}); }
+		ok &= expect(framer.append(burst, &messages, &error) && error.isEmpty() && messages.size() == LanguageServerFramer::batchLimit && framer.hasPendingFrame(), "one read of 300 frames yields a full batch and keeps the rest");
+		QVector<QJsonObject> rest;
+		ok &= expect(framer.append({}, &rest, &error) && rest.size() == 300 - LanguageServerFramer::batchLimit && !framer.hasPendingFrame()
+			&& rest.last().value(QStringLiteral("method")).toString() == QStringLiteral("n299"), "the next pass takes the remaining frames in order");
+		framer.clear();
+	}
 	QTemporaryDir temp; if (!temp.isValid()) { return 1; }
 	const QString path = temp.filePath(QStringLiteral("café file.cpp"));
 	const QString originalText = QStringLiteral("bad 🌍\n  definition\n");
@@ -101,6 +111,16 @@ int main(int argc, char** argv)
 		ok &= expect(!client.synchronize({{QDir(temp.path()).absoluteFilePath(QStringLiteral("../outside.cpp")), QStringLiteral("cpp"), originalText}}).isEmpty(), "synchronization cannot share outside-project documents");
 		if (!linkError) { ok &= expect(!client.synchronize({{linked, QStringLiteral("cpp"), originalText}}).isEmpty(), "linked project sources cannot bypass synchronization scope"); }
 		ok &= expect(client.documentVersion(path) > 0 && client.synchronizedDocuments() == 1, "rejected synchronization retains the previous complete snapshot");
+		{
+			// With a skipped list, an unshareable document is left out (and named)
+			// instead of failing the whole synchronization.
+			QStringList skipped; const int before = client.documentVersion(path);
+			const QString current = QStringLiteral("good\n  definition\n");
+			const QString outside = QDir(temp.path()).absoluteFilePath(QStringLiteral("../outside.cpp"));
+			ok &= expect(client.synchronize({{path, QStringLiteral("cpp"), current}, {outside, QStringLiteral("cpp"), current}}, &skipped).isEmpty()
+				&& skipped == QStringList {outside} && client.documentVersion(path) == before && client.synchronizedDocuments() == 1, "skipping synchronization shares the valid documents and names the others");
+			ok &= expect(client.synchronize({{path, QStringLiteral("cpp"), current}, {path, QStringLiteral("cpp"), current}}, &skipped).isEmpty() && skipped.size() == 1, "a duplicate is skipped, not fatal");
+		}
 		ok &= expect(client.synchronize({}).isEmpty() && client.documentVersion(path) == 0, "closed documents retire all versions and diagnostics");
 		client.stop(); ok &= expect(wait([&]() { return client.state() == QStringLiteral("stopped"); }), "graceful shutdown must finish");
 	}
@@ -128,6 +148,88 @@ int main(int argc, char** argv)
 	slow.synchronize({{path, QStringLiteral("cpp"), originalText}}); wait([&]() { return delivered; }, 500);
 	ok &= expect(hoverRequest >= 0 && !delivered && slow.pendingRequests() == 0, "source changes retire pending hover replies");
 	slow.stop(); wait([&]() { return slow.state() == QStringLiteral("stopped"); });
+	{
+		// An incremental server gets only the changed range, which it can apply.
+		LanguageServerClient client; client.start({app.applicationFilePath(), {QStringLiteral("--fixture"), QStringLiteral("incremental-log")}, temp.path(), 2000});
+		ok &= expect(wait([&]() { return client.ready(); }), "start the incremental fixture");
+		const QString base = QStringLiteral("bad 🌍 first\n  definition\nlast line\n");
+		client.synchronize({{path, QStringLiteral("cpp"), base}});
+		QString edited = base; edited.insert(base.indexOf(QStringLiteral("definition")) + 3, QLatin1Char('x'));
+		client.synchronize({{path, QStringLiteral("cpp"), edited}});
+		edited.replace(QStringLiteral("🌍"), QStringLiteral("é"));
+		client.synchronize({{path, QStringLiteral("cpp"), edited}});
+		const auto log = [&]() { return client.logLines().join(QLatin1Char('\n')); };
+		ok &= expect(wait([&]() { return log().contains(QStringLiteral("change replaced 0 inserted 1")) && log().contains(QStringLiteral("change replaced 2 inserted 1")); })
+			&& client.state() == QStringLiteral("ready"), "one-character and surrogate-pair edits send small, valid ranges");
+		bool resolved = false;
+		client.hover(path, 1, 4, [&](const LanguageHover& result) { resolved = result.error.isEmpty() && !result.contents.isEmpty() && result.contents.first().text == QStringLiteral("int defxinition;"); });
+		ok &= expect(wait([&]() { return resolved; }), "the server's copy matches the edited text");
+		client.stop(); wait([&]() { return client.state() == QStringLiteral("stopped"); });
+	}
+	{
+		// window/workDoneProgress: created, begun, reported and ended; dynamic
+		// registration is acknowledged rather than refused.
+		LanguageServerClient client; int changes = 0; client.progressChanged = [&]() { ++changes; };
+		client.start({app.applicationFilePath(), {QStringLiteral("--fixture"), QStringLiteral("progress")}, temp.path(), 2000});
+		ok &= expect(wait([&]() { return client.ready() && !client.progress().isEmpty() && client.progress().first().percentage == 50; })
+			&& client.progress().first().title == QStringLiteral("Indexing fixture") && client.progress().first().message == QStringLiteral("half way") && changes >= 2, "server progress is tracked with title, message and percentage");
+		ok &= expect(wait([&]() { return client.logLines().join(QLatin1Char('\n')).contains(QStringLiteral("registration accepted")); }), "client/registerCapability is acknowledged with a null result");
+		client.synchronize({{path, QStringLiteral("cpp"), originalText}}); client.synchronize({{path, QStringLiteral("cpp"), QStringLiteral("changed\n")}});
+		ok &= expect(wait([&]() { return client.progress().isEmpty(); }), "an ended progress token leaves nothing in progress");
+		client.stop(); wait([&]() { return client.state() == QStringLiteral("stopped"); });
+	}
+	{
+		// Initialization options and settings reach the server; configuration
+		// sections are answered from the settings object.
+		LanguageServerConfig config {app.applicationFilePath(), {QStringLiteral("--fixture"), QStringLiteral("configuration")}, temp.path(), 2000};
+		config.initializationOptions = QJsonObject {{QStringLiteral("fallbackFlags"), QJsonArray {QStringLiteral("-Icode/game")}}};
+		config.settings = QJsonObject {{QStringLiteral("fixture"), QJsonObject {{QStringLiteral("answer"), 42}}}};
+		LanguageServerClient client; client.start(config);
+		const auto log = [&]() { return client.logLines().join(QLatin1Char('\n')); };
+		ok &= expect(wait([&]() { return log().contains(QStringLiteral("configuration:")); }) && log().contains(QStringLiteral("init options: {\"fallbackFlags\":[\"-Icode/game\"]}"))
+			&& log().contains(QStringLiteral("configuration: [42,null]")) && log().contains(QStringLiteral("progress supported"))
+			&& log().contains(QStringLiteral("settings pushed: {\"fixture\":{\"answer\":42}}")), "initialization options, pushed settings and configuration sections reach the server");
+		client.stop(); wait([&]() { return client.state() == QStringLiteral("stopped"); });
+	}
+	{
+		// Hundreds of messages in one read are batched; the connection survives.
+		LanguageServerClient client; client.start({app.applicationFilePath(), {QStringLiteral("--fixture"), QStringLiteral("burst")}, temp.path(), 4000});
+		ok &= expect(wait([&]() { return client.ready() || !client.error().isEmpty(); }) && client.ready() && client.logSerial() >= 600
+			&& client.logLines().last() == QStringLiteral("burst 599") && client.logLines().size() == 128, "a burst of 600 notifications is read in batches without failing the server");
+		client.stop(); wait([&]() { return client.state() == QStringLiteral("stopped"); });
+	}
+	{
+		// Workspace symbols: both reply forms, out-of-project locations dropped.
+		LanguageServerClient client; client.start({app.applicationFilePath(), {QStringLiteral("--fixture"), QStringLiteral("symbols")}, temp.path(), 2000});
+		ok &= expect(wait([&]() { return client.ready(); }) && client.supportsWorkspaceSymbols(), "negotiate workspace symbols");
+		client.synchronize({{path, QStringLiteral("cpp"), QStringLiteral("int server_alpha;\nint server_beta;\n")}});
+		QVector<LanguageWorkspaceSymbol> found; bool replied = false;
+		client.workspaceSymbols(QStringLiteral("beta"), [&](const QVector<LanguageWorkspaceSymbol>& symbols, const QString& why) { replied = why.isEmpty(); found = symbols; });
+		ok &= expect(wait([&]() { return replied; }) && found.size() == 1 && found.first().name == QStringLiteral("server_beta") && found.first().location.line == 1
+			&& found.first().container == QStringLiteral("fixture"), "workspace symbols resolve project locations and drop the rest");
+		client.stop(); wait([&]() { return client.state() == QStringLiteral("stopped"); });
+	}
+	{
+		// A server that dies after it was ready is a crash; a refused start is not.
+		LanguageServerClient client; client.start({app.applicationFilePath(), {QStringLiteral("--fixture"), QStringLiteral("crash-on-definition")}, temp.path(), 2000});
+		ok &= expect(wait([&]() { return client.ready(); }), "start the crashing fixture");
+		client.synchronize({{path, QStringLiteral("cpp"), originalText}});
+		client.definition(path, 0, 0, {});
+		ok &= expect(wait([&]() { return client.state() == QStringLiteral("failed"); }) && client.exitedUnexpectedly(), "an exit after readiness is reported as unexpected");
+		LanguageServerClient refused; refused.start({app.applicationFilePath(), {QStringLiteral("--fixture"), QStringLiteral("crash")}, temp.path(), 2000});
+		ok &= expect(wait([&]() { return refused.state() == QStringLiteral("failed"); }) && !refused.exitedUnexpectedly(), "a server that never became ready is not a crash to restart");
+	}
+	{
+		// A stop that times out ends the server's whole process tree.
+		const QString beat = temp.filePath(QStringLiteral("heartbeat.txt"));
+		LanguageServerClient client; client.start({app.applicationFilePath(), {QStringLiteral("--fixture"), QStringLiteral("spawn-child"), beat}, temp.path(), 2000});
+		ok &= expect(wait([&]() { return client.ready() && QFileInfo(beat).size() > 2; }), "the fixture server starts a child process");
+		client.stop();
+		ok &= expect(wait([&]() { return client.state() == QStringLiteral("stopped"); }), "an unanswered shutdown ends at its deadline");
+		wait([] { return false; }, 300);
+		const qint64 size = QFileInfo(beat).size(); wait([] { return false; }, 500);
+		ok &= expect(QFileInfo(beat).size() == size, "the server's child process ends with it");
+	}
 	if (app.arguments().size() > 1) {
 		const QString binary = app.arguments()[1];
 		const auto argumentsFor = [&](const QString& mode) {

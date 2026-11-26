@@ -7,6 +7,7 @@
 #include <QSet>
 
 #include <algorithm>
+#include <limits>
 #include <tuple>
 
 namespace slopstudio {
@@ -83,17 +84,20 @@ AssetTextSearchReport prepareLanguageReferences(const LanguageReferenceRequest& 
 		const auto hash = assetTextSnapshotHash(text);
 		QVector<int> starts {0};
 		for (qsizetype at = text.indexOf(QLatin1Char('\n')); at >= 0; at = text.indexOf(QLatin1Char('\n'), at + 1)) { starts << int(at) + 1; }
-		const auto offset = [&](int line, int character) {
-			if (line < 0 || line >= starts.size() || character < 0) { return -1; }
+		// As LSP 3.17 Position says, a character past the line's length is the
+		// line's end; a line past the last is the text's end. Clamped in place.
+		const auto offset = [&](int& line, int& character) {
+			if (line < 0 || character < 0) { return -1; }
+			if (line >= starts.size()) { line = int(starts.size()) - 1; character = std::numeric_limits<int>::max(); }
 			const int start = starts[line], end = line + 1 < starts.size() ? starts[line + 1] - 1 : int(text.size());
-			if (character > end - start) { return -1; }
+			character = std::min(character, end - start);
 			const int at = start + character;
 			return at > 0 && at < text.size() && text[at - 1].isHighSurrogate() && text[at].isLowSurrogate() ? -1 : at;
 		};
 		auto locations = file.value();
 		std::sort(locations.begin(), locations.end(), [](const auto& a, const auto& b) { return std::tie(a.line, a.character, a.endLine, a.endCharacter) < std::tie(b.line, b.character, b.endLine, b.endCharacter); });
 		QSet<QString> seen; const auto before = report.matches.size();
-		for (const auto& at : locations) {
+		for (auto at : locations) {
 			if (cancel()) { break; }
 			const int start = offset(at.line, at.character), end = offset(at.endLine, at.endCharacter);
 			if (start < 0 || end <= start) { ++report.referenceLocationsSkipped; warn(QCoreApplication::translate("LanguageReferences", "%1: A reference range does not match the source snapshot.").arg(QDir(report.rootPath).relativeFilePath(path))); continue; }

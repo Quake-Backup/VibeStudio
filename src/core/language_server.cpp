@@ -1,4 +1,5 @@
 #include "core/language_server.h"
+#include "core/process_tree.h"
 #include "core/text_document.h"
 
 #include <QCoreApplication>
@@ -72,6 +73,16 @@ bool location(const QString& uri, const QJsonObject& range, LanguageLocation* re
 		&& (result->endLine > result->line || (result->endLine == result->line && result->endCharacter >= result->character));
 }
 QJsonObject position(int line, int character) { return {{QStringLiteral("line"), line}, {QStringLiteral("character"), character}}; }
+// The UTF-8 size of valid UTF-16 text, without encoding a copy.
+qint64 utf8Length(const QString& text)
+{
+	qint64 bytes = 0;
+	for (const QChar ch : text) {
+		const char16_t unit = ch.unicode();
+		bytes += unit < 0x80 ? 1 : unit < 0x800 ? 2 : ch.isSurrogate() ? 2 : 3;
+	}
+	return bytes;
+}
 }
 
 QString languageServerUri(const QString& path)
@@ -96,6 +107,10 @@ QString languageServerStateLabel(const QString& state)
 }
 
 void LanguageServerFramer::clear() { m_buffer.clear(); m_length = -1; }
+bool LanguageServerFramer::hasPendingFrame() const
+{
+	return m_length >= 0 ? m_buffer.size() >= m_length : m_buffer.contains("\r\n\r\n");
+}
 QByteArray LanguageServerFramer::encode(const QJsonObject& value)
 {
 	const QByteArray body = QJsonDocument(value).toJson(QJsonDocument::Compact);
@@ -109,6 +124,9 @@ bool LanguageServerFramer::append(const QByteArray& bytes, QVector<QJsonObject>*
 	}
 	m_buffer += bytes;
 	for (;;) {
+		// A burst of small notifications (diagnostics for a whole project,
+		// log messages) is taken in batches; the caller asks again.
+		if (messages->size() >= batchLimit) { return true; }
 		if (m_length < 0) {
 			const auto end = m_buffer.indexOf("\r\n\r\n");
 			if (end < 0) { return m_buffer.size() <= 8192 || fail(QCoreApplication::translate("LanguageServer", "Language server header is too large.")); }
@@ -143,7 +161,6 @@ bool LanguageServerFramer::append(const QByteArray& bytes, QVector<QJsonObject>*
 			|| document.object().value(QStringLiteral("jsonrpc")).toString() != QStringLiteral("2.0")) {
 			return fail(QCoreApplication::translate("LanguageServer", "Language server sent invalid JSON-RPC."));
 		}
-		if (messages->size() >= 256) { return fail(QCoreApplication::translate("LanguageServer", "Language server message rate exceeded the processing limit.")); }
 		messages->push_back(document.object());
 		m_buffer.remove(0, m_length); m_length = -1;
 		if (m_buffer.isEmpty()) { return true; }
@@ -161,19 +178,29 @@ LanguageServerClient::LanguageServerClient(QObject* parent) : QObject(parent), m
 		log(QString::fromUtf8(bytes.left(16384)));
 	});
 	connect(m_process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
-		if (m_state != QStringLiteral("stopping") && m_state != QStringLiteral("failed") && error != QProcess::UnknownError) { fail(m_process->errorString()); }
+		if (m_state != QStringLiteral("stopping") && m_state != QStringLiteral("failed") && error != QProcess::UnknownError) {
+			// A crash, or a pipe that broke because the server is gone.
+			m_unexpectedExit = ready();
+			fail(m_process->errorString());
+		}
 	});
 	connect(m_process, &QProcess::finished, this, [this](int code, QProcess::ExitStatus) {
 		m_timer->stop();
-		if (m_state == QStringLiteral("stopping")) { m_pending.clear(); clearDocuments(); setState(QStringLiteral("stopped")); }
-		else if (m_state != QStringLiteral("failed")) { fail(QCoreApplication::translate("LanguageServer", "Language server exited unexpectedly (%1).").arg(code)); }
+		if (m_state == QStringLiteral("stopping")) { m_pending.clear(); clearDocuments(); clearProgress(); setState(QStringLiteral("stopped")); }
+		else if (m_state != QStringLiteral("failed")) {
+			m_unexpectedExit = ready();
+			fail(QCoreApplication::translate("LanguageServer", "Language server exited unexpectedly (%1).").arg(code));
+		}
 	});
 	connect(m_process, &QProcess::started, this, [this]() {
-		if (m_state != QStringLiteral("starting")) { m_process->kill(); return; }
+		if (m_state != QStringLiteral("starting")) { killProcess(); return; }
 		setState(QStringLiteral("initializing"));
 		const QJsonObject capabilities {
 			{QStringLiteral("general"), QJsonObject {{QStringLiteral("positionEncodings"), QJsonArray {QStringLiteral("utf-16")}}}},
+			{QStringLiteral("window"), QJsonObject {{QStringLiteral("workDoneProgress"), true}}},
 			{QStringLiteral("workspace"), QJsonObject {{QStringLiteral("workspaceFolders"), true}, {QStringLiteral("configuration"), true}, {QStringLiteral("applyEdit"), false},
+				{QStringLiteral("didChangeConfiguration"), QJsonObject {{QStringLiteral("dynamicRegistration"), false}}},
+				{QStringLiteral("symbol"), QJsonObject {{QStringLiteral("dynamicRegistration"), false}}},
 				{QStringLiteral("diagnostics"), QJsonObject {{QStringLiteral("refreshSupport"), true}}},
 				{QStringLiteral("workspaceEdit"), QJsonObject {{QStringLiteral("documentChanges"), true}, {QStringLiteral("resourceOperations"), QJsonArray {}}, {QStringLiteral("failureHandling"), QStringLiteral("abort")}}}}},
 			{QStringLiteral("textDocument"), QJsonObject {
@@ -202,23 +229,89 @@ LanguageServerClient::LanguageServerClient(QObject* parent) : QObject(parent), m
 					{QStringLiteral("completionList"), QJsonObject {{QStringLiteral("itemDefaults"), QJsonArray {QStringLiteral("editRange"), QStringLiteral("insertTextFormat"), QStringLiteral("insertTextMode"), QStringLiteral("data")}}}}}},
 				{QStringLiteral("publishDiagnostics"), QJsonObject {{QStringLiteral("versionSupport"), true}, {QStringLiteral("dataSupport"), true}}}}}
 		};
-		request(QStringLiteral("initialize"), {{QStringLiteral("processId"), QCoreApplication::applicationPid()},
+		QJsonObject initialize {{QStringLiteral("processId"), QCoreApplication::applicationPid()},
 			{QStringLiteral("clientInfo"), QJsonObject {{QStringLiteral("name"), QStringLiteral("SlopStudio")}}},
 			{QStringLiteral("rootUri"), languageServerUri(m_config.rootPath)}, {QStringLiteral("capabilities"), capabilities},
-			{QStringLiteral("workspaceFolders"), QJsonArray {QJsonObject {{QStringLiteral("uri"), languageServerUri(m_config.rootPath)}, {QStringLiteral("name"), QFileInfo(m_config.rootPath).fileName()}}}}});
+			{QStringLiteral("workspaceFolders"), QJsonArray {QJsonObject {{QStringLiteral("uri"), languageServerUri(m_config.rootPath)}, {QStringLiteral("name"), QFileInfo(m_config.rootPath).fileName()}}}}};
+		if (!m_config.initializationOptions.isEmpty()) { initialize.insert(QStringLiteral("initializationOptions"), m_config.initializationOptions); }
+		request(QStringLiteral("initialize"), initialize);
 	});
 }
 LanguageServerClient::~LanguageServerClient()
 {
-	changed = {}; diagnosticsChanged = {};
+	changed = {}; diagnosticsChanged = {}; progressChanged = {};
 	disconnect(m_process, nullptr, this, nullptr);
-	if (m_process->state() != QProcess::NotRunning) { m_process->kill(); m_process->waitForFinished(1000); }
+	if (m_process->state() != QProcess::NotRunning) {
+		// Closing the studio: give a connected server the shutdown and exit it
+		// asks for and a moment to leave by itself, then end its whole tree.
+		if (ready()) { request(QStringLiteral("shutdown"), {}); }
+		if (ready() || m_state == QStringLiteral("stopping")) {
+			notify(QStringLiteral("exit"));
+			m_process->closeWriteChannel();
+			m_process->waitForFinished(500);
+		}
+		if (m_process->state() != QProcess::NotRunning) { killProcess(); m_process->waitForFinished(1000); }
+	}
+	m_tree.reset();
+}
+void LanguageServerClient::killProcess()
+{
+	if (m_tree) { m_tree->kill(); }
+	else { m_process->kill(); }
 }
 void LanguageServerClient::setState(const QString& state) { m_state = state; if (changed) { changed(); } }
 void LanguageServerClient::log(const QString& text)
 {
-	for (const auto& line : text.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) { m_log << line.left(2000); }
+	for (const auto& line : text.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) { m_log << line.left(2000); ++m_logSerial; }
 	while (m_log.size() > 128) { m_log.removeFirst(); }
+}
+QVector<LanguageProgress> LanguageServerClient::progress() const
+{
+	QVector<LanguageProgress> result;
+	for (const auto& token : m_progressOrder) { result << m_progress.value(token); }
+	return result;
+}
+void LanguageServerClient::clearProgress()
+{
+	if (m_progress.isEmpty()) { return; }
+	m_progress.clear(); m_progressOrder.clear();
+	if (progressChanged) { progressChanged(); }
+}
+void LanguageServerClient::receiveProgress(const QJsonObject& params)
+{
+	// Original implementation of LSP 3.17 work done progress
+	// (Microsoft, CC-BY-4.0; reviewed 2026-11-25), with no copied source.
+	// https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#workDoneProgress
+	const auto tokenValue = params.value(QStringLiteral("token"));
+	const QString token = tokenValue.isString() ? tokenValue.toString().left(256) : tokenValue.isDouble() ? QString::number(tokenValue.toDouble(), 'g', 17) : QString();
+	const auto value = params.value(QStringLiteral("value")).toObject();
+	const QString kind = value.value(QStringLiteral("kind")).toString();
+	if (token.isEmpty() || !token.isValidUtf16()) { return; }
+	const auto text = [&](const QString& field, int limit) {
+		QString result = value.value(field).toString().left(limit);
+		if (!result.isEmpty() && result.back().isHighSurrogate()) { result.chop(1); }
+		return result.contains(QChar(0)) ? QString() : result;
+	};
+	const auto percentage = [&](int fallback) {
+		const auto number = value.value(QStringLiteral("percentage"));
+		return number.isDouble() ? std::clamp(int(number.toDouble()), 0, 100) : fallback;
+	};
+	if (kind == QStringLiteral("begin")) {
+		if (!m_progress.contains(token)) {
+			if (m_progressOrder.size() >= 32) { return; }
+			m_progressOrder << token;
+		}
+		m_progress.insert(token, {token, text(QStringLiteral("title"), 200), text(QStringLiteral("message"), 400), percentage(-1)});
+	} else if (kind == QStringLiteral("report")) {
+		auto found = m_progress.find(token);
+		if (found == m_progress.end()) { return; }
+		if (value.contains(QStringLiteral("message"))) { found->message = text(QStringLiteral("message"), 400); }
+		found->percentage = percentage(found->percentage);
+	} else if (kind == QStringLiteral("end")) {
+		if (!m_progress.remove(token)) { return; }
+		m_progressOrder.removeAll(token);
+	} else { return; }
+	if (progressChanged) { progressChanged(); }
 }
 void LanguageServerClient::clearDocuments()
 {
@@ -230,14 +323,15 @@ void LanguageServerClient::fail(const QString& error)
 {
 	if (m_state == QStringLiteral("failed")) { return; }
 	m_error = error; log(error);
-	m_pending.clear(); clearDocuments(); m_timer->stop();
+	m_pending.clear(); clearDocuments(); clearProgress(); m_timer->stop();
 	setState(QStringLiteral("failed"));
-	if (m_process->state() != QProcess::NotRunning) { m_process->kill(); }
+	if (m_process->state() != QProcess::NotRunning) { killProcess(); }
 }
 bool LanguageServerClient::start(const LanguageServerConfig& config)
 {
 	if (m_process->state() != QProcess::NotRunning) { return false; }
-	m_error.clear(); m_log.clear(); m_framer.clear(); m_pending.clear(); clearDocuments();
+	m_error.clear(); m_log.clear(); m_framer.clear(); m_pending.clear(); clearDocuments(); clearProgress();
+	m_unexpectedExit = false; m_workspaceSymbols = false;
 	m_definition = false; m_completion = false; m_completionResolve = false; m_references = false; m_hover = false; m_completionTriggers.clear(); m_syncKind = 0; m_serverName.clear();
 	m_signatureHelp = false; m_signatureTriggers.clear(); m_signatureRetriggers.clear();
 	m_formatting = false; m_rangeFormatting = false;
@@ -258,7 +352,11 @@ bool LanguageServerClient::start(const LanguageServerConfig& config)
 	m_process->setProgram(program.absoluteFilePath()); m_process->setArguments(config.arguments);
 	m_process->setWorkingDirectory(m_config.rootPath);
 	m_deadline = m_clock.elapsed() + config.timeoutMs;
-	setState(QStringLiteral("starting")); m_timer->start(); m_process->start(); return true;
+	// A new tree per start; the old one, closed here, ends any leftovers.
+	m_tree = std::make_unique<ProcessTree>(m_process);
+	setState(QStringLiteral("starting")); m_timer->start(); m_process->start();
+	m_tree->adopt();
+	return true;
 }
 bool LanguageServerClient::send(const QJsonObject& value)
 {
@@ -283,11 +381,11 @@ void LanguageServerClient::stop()
 {
 	if (m_state == QStringLiteral("stopped") || m_state == QStringLiteral("stopping")) { return; }
 	const bool initialized = ready();
-	m_pending.clear(); clearDocuments();
+	m_pending.clear(); clearDocuments(); clearProgress();
 	setState(QStringLiteral("stopping")); m_deadline = m_clock.elapsed() + 1500; m_timer->start();
 	if (m_process->state() == QProcess::NotRunning) { m_timer->stop(); setState(QStringLiteral("stopped")); }
 	else if (initialized) { request(QStringLiteral("shutdown"), {}); }
-	else { m_process->kill(); }
+	else { killProcess(); }
 }
 void LanguageServerClient::readOutput()
 {
@@ -295,9 +393,11 @@ void LanguageServerClient::readOutput()
 	m_process->setReadChannel(QProcess::StandardOutput);
 	QVector<QJsonObject> messages;
 	QString error;
-	if (!m_framer.append(m_process->read(65536), &messages, &error)) { fail(error); return; }
+	// Frames still buffered from a batched burst are taken before more bytes.
+	const QByteArray bytes = m_framer.hasPendingFrame() ? QByteArray() : m_process->read(65536);
+	if (!m_framer.append(bytes, &messages, &error)) { fail(error); return; }
 	for (const auto& value : messages) { receive(value); if (m_state == QStringLiteral("failed")) { return; } }
-	if (m_process->bytesAvailable() > 0) { QTimer::singleShot(0, this, [this]() { readOutput(); }); }
+	if (m_framer.hasPendingFrame() || m_process->bytesAvailable() > 0) { QTimer::singleShot(0, this, [this]() { readOutput(); }); }
 }
 void LanguageServerClient::receive(const QJsonObject& value)
 {
@@ -306,8 +406,26 @@ void LanguageServerClient::receive(const QJsonObject& value)
 	if (!method.isEmpty() && value.contains(QStringLiteral("id"))) {
 		QJsonObject response {{QStringLiteral("jsonrpc"), QStringLiteral("2.0")}, {QStringLiteral("id"), value.value(QStringLiteral("id"))}};
 		if (method == QStringLiteral("workspace/configuration")) {
-			QJsonArray settings; for (const auto& item : params.value(QStringLiteral("items")).toArray()) { Q_UNUSED(item); settings << QJsonValue(QJsonValue::Null); }
+			// Each item's section ("clangd.fallbackFlags") walks the profile's
+			// settings; an unknown section, or none configured, is null.
+			QJsonArray settings;
+			for (const auto& item : params.value(QStringLiteral("items")).toArray()) {
+				if (settings.size() >= 256) { break; }
+				const QString section = item.toObject().value(QStringLiteral("section")).toString();
+				QJsonValue value = m_config.settings.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(m_config.settings);
+				if (!section.isEmpty()) {
+					for (const auto& part : section.split(QLatin1Char('.'))) {
+						value = value.isObject() && value.toObject().contains(part) ? value.toObject().value(part) : QJsonValue(QJsonValue::Null);
+					}
+				}
+				settings << value;
+			}
 			response.insert(QStringLiteral("result"), settings);
+		} else if (method == QStringLiteral("window/workDoneProgress/create") || method == QStringLiteral("client/registerCapability")
+			|| method == QStringLiteral("client/unregisterCapability")) {
+			// Progress tokens are accepted; dynamic registrations are acknowledged
+			// and ignored, since this client registers its capabilities statically.
+			response.insert(QStringLiteral("result"), QJsonValue(QJsonValue::Null));
 		} else if (method == QStringLiteral("workspace/workspaceFolders")) {
 			response.insert(QStringLiteral("result"), QJsonArray {QJsonObject {{QStringLiteral("uri"), languageServerUri(m_config.rootPath)}, {QStringLiteral("name"), QFileInfo(m_config.rootPath).fileName()}}});
 		} else if (method == QStringLiteral("workspace/applyEdit")) {
@@ -319,6 +437,7 @@ void LanguageServerClient::receive(const QJsonObject& value)
 		send(response); return;
 	}
 	if (method == QStringLiteral("window/logMessage") || method == QStringLiteral("window/showMessage")) { log(params.value(QStringLiteral("message")).toString().left(8192)); return; }
+	if (method == QStringLiteral("$/progress")) { if (ready() || m_state == QStringLiteral("initializing")) { receiveProgress(params); } return; }
 	if (method == QStringLiteral("textDocument/publishDiagnostics") && ready()) {
 		const auto key = pathKey(languageServerPath(params.value(QStringLiteral("uri")).toString()));
 		auto found = m_documents.find(key);
@@ -383,8 +502,10 @@ void LanguageServerClient::receive(const QJsonObject& value)
 			const QString trigger = entry.toString();
 			if (m_completionTriggers.size() < 32 && trigger.size() == 1 && !trigger.at(0).isSurrogate() && !trigger.at(0).isNull()) { m_completionTriggers << trigger; }
 		}
+		m_workspaceSymbols = caps.value(QStringLiteral("workspaceSymbolProvider")).toBool() || caps.value(QStringLiteral("workspaceSymbolProvider")).isObject();
 		m_serverName = result.toObject().value(QStringLiteral("serverInfo")).toObject().value(QStringLiteral("name")).toString().left(200);
 		notify(QStringLiteral("initialized"));
+		if (!m_config.settings.isEmpty()) { notify(QStringLiteral("workspace/didChangeConfiguration"), {{QStringLiteral("settings"), m_config.settings}}); }
 		if (m_state != QStringLiteral("failed")) { setState(QStringLiteral("ready")); }
 	} else if (pending.method == QStringLiteral("shutdown")) {
 		notify(QStringLiteral("exit")); m_process->closeWriteChannel();
@@ -393,7 +514,7 @@ void LanguageServerClient::receive(const QJsonObject& value)
 void LanguageServerClient::checkTimeouts()
 {
 	const qint64 now = m_clock.elapsed();
-	if (m_state == QStringLiteral("stopping") && now >= m_deadline) { m_process->kill(); return; }
+	if (m_state == QStringLiteral("stopping") && now >= m_deadline) { killProcess(); return; }
 	if (m_state == QStringLiteral("starting") && now >= m_deadline) { fail(QCoreApplication::translate("LanguageServer", "Language server startup timed out.")); return; }
 	const auto ids = m_pending.keys();
 	for (const int id : ids) {
@@ -440,18 +561,23 @@ bool LanguageServerClient::documentSaved(const QString& path, const QString& sav
 	if (m_diagnosticDependencies) { refreshDiagnostics(); } else { refreshDiagnostics(path); }
 	return ready() && m_didSave;
 }
-QString LanguageServerClient::synchronize(const QVector<LanguageDocument>& documents)
+QString LanguageServerClient::synchronize(const QVector<LanguageDocument>& documents, QStringList* skipped)
 {
+	if (skipped) { skipped->clear(); }
 	if (!ready()) { return QCoreApplication::translate("LanguageServer", "Connect a language server before synchronizing documents."); }
-	if (documents.size() > 128) { return QCoreApplication::translate("LanguageServer", "Too many open documents for this language server connection."); }
+	if (!skipped && documents.size() > 128) { return QCoreApplication::translate("LanguageServer", "Too many open documents for this language server connection."); }
 	QHash<QString, LanguageDocument> wanted; qint64 total = 0;
 	for (const auto& document : documents) {
-		const qint64 size = document.text.toUtf8().size(); total += size;
-		if (!languageProjectSourcePath(m_config.rootPath, document.filePath)
-			|| !document.text.isValidUtf16() || document.text.contains(QChar(0)) || document.languageId.isEmpty() || document.languageId.size() > 64
-			|| size > textDocumentByteLimit || total > 64ll * 1024 * 1024 || wanted.contains(pathKey(document.filePath))) {
-			return QCoreApplication::translate("LanguageServer", "A document is outside the project, duplicated, invalid or too large for language service synchronization.");
+		const bool shareable = wanted.size() < 128 && languageProjectSourcePath(m_config.rootPath, document.filePath)
+			&& document.text.isValidUtf16() && !document.text.contains(QChar(0)) && !document.languageId.isEmpty() && document.languageId.size() <= 64
+			&& !wanted.contains(pathKey(document.filePath));
+		const qint64 size = shareable ? utf8Length(document.text) : 0;
+		if (!shareable || size > textDocumentByteLimit || total + size > 64ll * 1024 * 1024) {
+			if (!skipped) { return QCoreApplication::translate("LanguageServer", "A document is outside the project, duplicated, invalid or too large for language service synchronization."); }
+			if (skipped->size() < 1024) { skipped->push_back(document.filePath); }
+			continue;
 		}
+		total += size;
 		wanted.insert(pathKey(document.filePath), document);
 	}
 	bool changedDocuments = false;
@@ -485,10 +611,25 @@ QString LanguageServerClient::synchronize(const QVector<LanguageDocument>& docum
 		} else {
 			QJsonObject change {{QStringLiteral("text"), it->text}};
 			if (m_syncKind == 2) {
-				const auto& prior = old->source.text;
-				const auto lastBreak = prior.lastIndexOf(QLatin1Char('\n'));
-				change.insert(QStringLiteral("range"), QJsonObject {{QStringLiteral("start"), position(0, 0)},
-					{QStringLiteral("end"), position(int(prior.count(QLatin1Char('\n'))), int(prior.size() - lastBreak - 1))}});
+				// An incremental server gets the one range that changed (the text
+				// between the common prefix and suffix), not the whole document
+				// again: a keystroke in a large file sends a few bytes.
+				const QString& prior = old->source.text;
+				const QString& next = it->text;
+				const qsizetype limit = std::min(prior.size(), next.size());
+				qsizetype prefix = 0;
+				while (prefix < limit && prior.at(prefix) == next.at(prefix)) { ++prefix; }
+				qsizetype suffix = 0;
+				while (suffix < limit - prefix && prior.at(prior.size() - 1 - suffix) == next.at(next.size() - 1 - suffix)) { ++suffix; }
+				// Never split a surrogate pair at either end of the range.
+				if (prefix > 0 && prior.at(prefix - 1).isHighSurrogate()) { --prefix; }
+				if (suffix > 0 && prior.at(prior.size() - suffix).isLowSurrogate()) { --suffix; }
+				const auto at = [&prior](qsizetype offset) {
+					const QStringView before = QStringView(prior).left(offset);
+					return position(int(before.count(QLatin1Char('\n'))), int(offset - before.lastIndexOf(QLatin1Char('\n')) - 1));
+				};
+				change = {{QStringLiteral("range"), QJsonObject {{QStringLiteral("start"), at(prefix)}, {QStringLiteral("end"), at(prior.size() - suffix)}}},
+					{QStringLiteral("text"), next.mid(prefix, next.size() - suffix - prefix)}};
 			}
 			notify(QStringLiteral("textDocument/didChange"), {{QStringLiteral("textDocument"), identifier}, {QStringLiteral("contentChanges"), QJsonArray {change}}});
 		}
@@ -721,6 +862,40 @@ int LanguageServerClient::references(const QString& path, int line, int characte
 			}
 			if (reply) { reply(result); }
 		});
+}
+
+int LanguageServerClient::workspaceSymbols(const QString& query, WorkspaceSymbolsReply reply)
+{
+	if (!ready() || !m_workspaceSymbols || query.size() > 256 || !query.isValidUtf16() || query.contains(QChar(0))) { return -1; }
+	// Original LSP 3.17 workspace symbols implementation (Microsoft, CC-BY-4.0;
+	// reviewed 2026-11-25), with no copied source or prose. Accepts both
+	// SymbolInformation and WorkspaceSymbol replies; a location without a
+	// range names the file only.
+	// https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#workspace_symbol
+	return request(QStringLiteral("workspace/symbol"), {{QStringLiteral("query"), query}}, [this, reply = std::move(reply)](const QJsonValue& value, const QString& error) {
+		QVector<LanguageWorkspaceSymbol> symbols;
+		QString why = error;
+		if (why.isEmpty() && !value.isNull() && !value.isArray()) { why = QCoreApplication::translate("LanguageServer", "The language server returned an invalid symbol list."); }
+		for (const auto& entry : value.toArray()) {
+			if (!why.isEmpty() || symbols.size() >= 1000) { break; }
+			const auto object = entry.toObject();
+			LanguageWorkspaceSymbol symbol;
+			symbol.name = object.value(QStringLiteral("name")).toString().left(512);
+			symbol.container = object.value(QStringLiteral("containerName")).toString().left(512);
+			symbol.kind = object.value(QStringLiteral("kind")).toInt();
+			const auto where = object.value(QStringLiteral("location")).toObject();
+			if (symbol.name.isEmpty() || !symbol.name.isValidUtf16() || symbol.name.contains(QChar(0))) { continue; }
+			if (where.contains(QStringLiteral("range"))) {
+				if (!location(where.value(QStringLiteral("uri")).toString(), where.value(QStringLiteral("range")).toObject(), &symbol.location)) { continue; }
+			} else {
+				symbol.location.filePath = languageServerPath(where.value(QStringLiteral("uri")).toString());
+				if (symbol.location.filePath.isEmpty()) { continue; }
+			}
+			if (!languageProjectSourcePath(m_config.rootPath, symbol.location.filePath)) { continue; }
+			symbols << symbol;
+		}
+		if (reply) { reply(symbols, why); }
+	});
 }
 
 } // namespace slopstudio

@@ -34,9 +34,15 @@ int main(int argc, char** argv)
 	ok &= expect(report.matches[0].textSha256 == assetTextSnapshotHash(source) && report.matches[0].endColumn == 11
 		&& report.matches[1].bufferId == QStringLiteral("live-id") && report.matches[1].bufferRevision == 7
 		&& report.matches[2].bufferId == QStringLiteral("missing-id"), "UTF-16 decoding and live/deleted snapshots preserve hash, version and range provenance");
-	request.references.items = {{saved, 2, 4, 2, 5}, {saved, 0, 4, 0, 999}, {saved, 0, 4, 0, 4}};
+	request.references.items = {{saved, 2, 4, 2, 5}, {saved, 0, 6, 0, 4}, {saved, 0, 4, 0, 4}};
 	report = prepareLanguageReferences(request);
 	ok &= expect(!report.complete && report.matchCount == 0 && report.referenceLocationsSkipped == 3, "invalid, empty and split-surrogate ranges are omitted explicitly");
+	// LSP 3.17: a character past the line's end is the line's end; a line past
+	// the last is the text's end. Such ranges are clamped, not dropped.
+	request.references.items = {{saved, 0, 4, 0, 999}, {saved, 2, 0, 99, 0}};
+	report = prepareLanguageReferences(request);
+	ok &= expect(report.matchCount == 2 && report.referenceLocationsSkipped == 0 && report.matches.size() == 2 && report.matches[0].endColumn == 12
+		&& report.matches[1].line == 3 && report.matches[1].endLine == 4, "out-of-line reference positions are clamped to the line or text end");
 	request.references.items = {{live, 0, 0, 0, 3}}; request.buffers[0].error = QStringLiteral("snapshot unavailable");
 	report = prepareLanguageReferences(request);
 	ok &= expect(!report.complete && report.matchCount == 0 && report.filesSkipped == 1 && report.warnings.join(QLatin1Char('\n')).contains(QStringLiteral("snapshot unavailable")), "unavailable live snapshots cannot fall back to saved bytes");

@@ -9,6 +9,7 @@
 
 #include "cli/level_camera_focus.h"
 #include "core/entity_builtin_catalogue.h"
+#include "core/entity_builtin_idtech4.h"
 #include "core/level_camera_focus.h"
 #include "core/level_map.h"
 #include "core/level_scene.h"
@@ -273,7 +274,7 @@ LevelCameraFocusCliResult runLevelCameraFocus(const QStringList& arguments)
 		floorRequest.direction = floorDirection;
 		const EntityDefinitionCatalogue definitions = values.contains(QStringLiteral("--definitions"))
 			? loadEntityDefinitions({values.value(QStringLiteral("--definitions")).first()})
-			: builtinEntityDefinitions(builtinEntityGameForMap(source));
+			: builtinEntityDefinitionsForMap(source);
 		if (!definitions.error.isEmpty() || (values.contains(QStringLiteral("--definitions")) && definitions.isEmpty())) {
 			return fail(4, Text::tr("Could not load entity definitions: %1").arg(definitions.error));
 		}

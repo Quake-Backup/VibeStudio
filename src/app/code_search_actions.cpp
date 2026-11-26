@@ -168,10 +168,11 @@ void ApplicationShell::configureCodeProjectSearch()
 	};
 	m_codeSearchPanel->operationFinished = [this](const AssetTextSearchReport& report) {
 		for (const auto& path : report.writtenFiles) {
-			invalidateDefinitionIndex();
+			// The index, the watcher, the Files row, a shared clean map and the
+			// other surfaces that read the file, as after every Code write.
+			codeFileSaved(path);
 			const int tab = codeTabIndexOf(path);
 			if (tab >= 0 && !m_codeTabs.at(tab).document->isModified()) { reloadCodeTab(tab); }
-			if (searchPathIdentity(m_levelMapDocument.sourcePath) == searchPathIdentity(path) && !levelMapHasUnsavedEdits()) { loadLevelMapPath(path); }
 		}
 		m_codeProjectReplaceRunning = false;
 		if (!report.writtenFiles.isEmpty()) { refreshCodeWorkspaceTree(true); }

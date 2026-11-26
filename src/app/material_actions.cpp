@@ -13,6 +13,7 @@
 #include "app/model_viewport.h"
 #include "app/studio_actions.h"
 #include "core/game_installation.h"
+#include "core/level_idtech4.h"
 #include "core/level_map.h"
 #include "core/material_library.h"
 #include "core/package_staging.h"
@@ -269,9 +270,18 @@ QStringList ApplicationShell::materialBasePackagePaths() const
 		matches = matches || family == GameEngineFamily::IdTech3;
 		break;
 	case MaterialEngine::Doom3:
+		matches = matches || family == GameEngineFamily::IdTech4;
 		break;
 	case MaterialEngine::Unknown:
-		matches = view.format() == PackageArchiveFormat::Wad ? family == GameEngineFamily::IdTech1 : true;
+		// A package with no materials of its own (an idTech4 map folder, say)
+		// takes the installation of the open map's engine.
+		if (view.format() == PackageArchiveFormat::Wad) {
+			matches = family == GameEngineFamily::IdTech1;
+		} else if (levelMapIsIdTech4(m_levelMapDocument)) {
+			matches = matches || family == GameEngineFamily::IdTech4;
+		} else {
+			matches = true;
+		}
 		break;
 	}
 	if (!matches) {
@@ -353,7 +363,11 @@ void ApplicationShell::refreshLevelMaterialAnimation(const ModelMesh& mesh, cons
 		m_levelMaterialAnimatorKey = key;
 		m_levelMaterialAnimator->setPackage(std::make_shared<PackageArchive>(packageViewArchive()), bases, dialect);
 	}
-	const MaterialEngine engine = m_levelMapDocument.format == LevelMapFormat::Quake3Map ? MaterialEngine::Quake3 : MaterialEngine::Unknown;
+	// idTech4 faces name Doom 3 materials, which share the Quake III text form.
+	MaterialEngine engine = m_levelMapDocument.format == LevelMapFormat::Quake3Map ? MaterialEngine::Quake3 : MaterialEngine::Unknown;
+	if (levelMapIsIdTech4(m_levelMapDocument)) {
+		engine = MaterialEngine::Doom3;
+	}
 	m_levelMaterialAnimator->setSurfaces(mesh, engine, stillImages);
 }
 

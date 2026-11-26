@@ -9,6 +9,8 @@
 #include <QDir>
 #include "core/text_document.h"
 #include <QThread>
+#include <QElapsedTimer>
+#include <QProcess>
 #include <iostream>
 #ifdef Q_OS_WIN
 #include <fcntl.h>
@@ -27,6 +29,23 @@ inline int runLanguageServerFixture(const QString& mode)
 		std::cout.write(bytes.data(), 7); std::cout.flush();
 		std::cout.write(bytes.data() + 7, bytes.size() - 7); std::cout.flush();
 	};
+	// A child the "spawn-child" server starts, which leaves a mark in a file
+	// every 50 ms until it is ended (or gives up after 20 s).
+	if (mode == QStringLiteral("heartbeat")) {
+		QFile beat(QCoreApplication::arguments().value(3));
+		QElapsedTimer alive; alive.start();
+		while (alive.elapsed() < 20000 && beat.open(QIODevice::Append)) { beat.write("x"); beat.close(); QThread::msleep(50); }
+		return 0;
+	}
+	const auto log = [&](const QString& message) {
+		send({{QStringLiteral("jsonrpc"), QStringLiteral("2.0")}, {QStringLiteral("method"), QStringLiteral("window/logMessage")},
+			{QStringLiteral("params"), QJsonObject {{QStringLiteral("type"), 3}, {QStringLiteral("message"), message}}}});
+	};
+	const auto progress = [&](const QJsonObject& value) {
+		send({{QStringLiteral("jsonrpc"), QStringLiteral("2.0")}, {QStringLiteral("method"), QStringLiteral("$/progress")},
+			{QStringLiteral("params"), QJsonObject {{QStringLiteral("token"), QStringLiteral("fixture-index")}, {QStringLiteral("value"), value}}}});
+	};
+	QProcess child;
 	QHash<QString, QString> documents;
 	QHash<QString, int> versions;
 	for (;;) {
@@ -49,9 +68,19 @@ inline int runLanguageServerFixture(const QString& mode)
 			if (mode == QStringLiteral("hang")) { continue; }
 			if (mode == QStringLiteral("crash")) { return 7; }
 			if (mode == QStringLiteral("malformed")) { std::cout << "Content-Length: 999999999\r\n\r\n" << std::flush; continue; }
+			if (mode == QStringLiteral("spawn-child")) { child.start(QCoreApplication::applicationFilePath(), {QStringLiteral("--fixture"), QStringLiteral("heartbeat"), QCoreApplication::arguments().value(3)}); child.waitForStarted(5000); }
+			if (mode == QStringLiteral("configuration")) {
+				log(QStringLiteral("init options: ") + QString::fromUtf8(QJsonDocument(params.value(QStringLiteral("initializationOptions")).toObject()).toJson(QJsonDocument::Compact)));
+				log(params.value(QStringLiteral("capabilities")).toObject().value(QStringLiteral("window")).toObject().value(QStringLiteral("workDoneProgress")).toBool() ? QStringLiteral("progress supported") : QStringLiteral("progress unsupported"));
+			}
+			if (mode == QStringLiteral("burst")) {
+				// More small notifications than one read takes, before the reply.
+				for (int index = 0; index < 600; ++index) { log(QStringLiteral("burst %1").arg(index)); }
+			}
 			result(QJsonObject {{QStringLiteral("capabilities"), QJsonObject {{QStringLiteral("positionEncoding"), mode == QStringLiteral("utf8") ? QStringLiteral("utf-8") : QStringLiteral("utf-16")},
 				{QStringLiteral("textDocumentSync"), QJsonObject {{QStringLiteral("openClose"), true}, {QStringLiteral("change"), mode == QStringLiteral("full") ? 1 : 2}}}, {QStringLiteral("definitionProvider"), true},
 				{QStringLiteral("referencesProvider"), mode != QStringLiteral("no-references")},
+				{QStringLiteral("workspaceSymbolProvider"), mode == QStringLiteral("symbols")},
 				{QStringLiteral("hoverProvider"), mode != QStringLiteral("no-hover")},
 				{QStringLiteral("signatureHelpProvider"), mode.startsWith(QStringLiteral("signature")) ? QJsonValue(QJsonObject {
 					{QStringLiteral("triggerCharacters"), QJsonArray {QStringLiteral("("), QStringLiteral(",")}},
@@ -68,17 +97,30 @@ inline int runLanguageServerFixture(const QString& mode)
 			QString text;
 			if (method.endsWith(QStringLiteral("didOpen"))) { text = document.value(QStringLiteral("text")).toString(); }
 			else {
-				const auto change = params.value(QStringLiteral("contentChanges")).toArray().first().toObject();
-				if (mode != QStringLiteral("full")) {
-					const auto end = change.value(QStringLiteral("range")).toObject().value(QStringLiteral("end")).toObject();
-					const auto prior = documents.value(uri);
-					if (end.value(QStringLiteral("line")).toInt(-1) != prior.count(QLatin1Char('\n'))
-						|| end.value(QStringLiteral("character")).toInt(-1) != prior.size() - prior.lastIndexOf(QLatin1Char('\n')) - 1) { return 37; }
+				const auto changes = params.value(QStringLiteral("contentChanges")).toArray();
+				text = documents.value(uri);
+				for (const auto& entry : changes) {
+					const auto change = entry.toObject();
+					if (mode == QStringLiteral("full")) {
+						if (change.contains(QStringLiteral("range"))) { return 37; }
+						text = change.value(QStringLiteral("text")).toString();
+						continue;
+					}
+					// Incremental servers apply each range to the text so far.
+					const auto range = change.value(QStringLiteral("range")).toObject();
+					const auto start = range.value(QStringLiteral("start")).toObject(), finish = range.value(QStringLiteral("end")).toObject();
+					const int first = slopstudio::languageSourceOffset(text, start.value(QStringLiteral("line")).toInt(-1), start.value(QStringLiteral("character")).toInt(-1));
+					const int last = slopstudio::languageSourceOffset(text, finish.value(QStringLiteral("line")).toInt(-1), finish.value(QStringLiteral("character")).toInt(-1));
+					if (first < 0 || last < first) { return 37; }
+					const QString inserted = change.value(QStringLiteral("text")).toString();
+					if (mode == QStringLiteral("incremental-log")) { log(QStringLiteral("change replaced %1 inserted %2").arg(last - first).arg(inserted.size())); }
+					text = text.left(first) + inserted + text.mid(last);
 				}
-				text = change.value(QStringLiteral("text")).toString();
 			}
 			documents.insert(uri, text);
 			versions.insert(uri, document.value(QStringLiteral("version")).toInt());
+			if (mode == QStringLiteral("progress") && method.endsWith(QStringLiteral("didChange"))) { progress({{QStringLiteral("kind"), QStringLiteral("end")}}); }
+			if (mode == QStringLiteral("chatty")) { for (int index = 0; index < 40; ++index) { log(QStringLiteral("chatty line %1 for version %2").arg(index).arg(document.value(QStringLiteral("version")).toInt())); } }
 			if (mode == QStringLiteral("quiet")) { continue; }
 			const QJsonObject range {{QStringLiteral("start"), QJsonObject {{QStringLiteral("line"), 0}, {QStringLiteral("character"), 0}}},
 				{QStringLiteral("end"), QJsonObject {{QStringLiteral("line"), 0}, {QStringLiteral("character"), 1}}}};
@@ -319,16 +361,60 @@ inline int runLanguageServerFixture(const QString& mode)
 			if (mode == QStringLiteral("resolve-completion-command")) { item.insert(QStringLiteral("command"), QJsonObject {{QStringLiteral("command"), QStringLiteral("fixture.write")}}); }
 			if (mode == QStringLiteral("resolve-completion-overlap")) { item.insert(QStringLiteral("additionalTextEdits"), QJsonArray {params.value(QStringLiteral("textEdit"))}); }
 			result(item);
+		} else if (method == QStringLiteral("initialized")) {
+			if (mode == QStringLiteral("progress")) {
+				send({{QStringLiteral("jsonrpc"), QStringLiteral("2.0")}, {QStringLiteral("id"), QStringLiteral("register-check")}, {QStringLiteral("method"), QStringLiteral("client/registerCapability")},
+					{QStringLiteral("params"), QJsonObject {{QStringLiteral("registrations"), QJsonArray {QJsonObject {{QStringLiteral("id"), QStringLiteral("watch")}, {QStringLiteral("method"), QStringLiteral("workspace/didChangeWatchedFiles")}}}}}}});
+				send({{QStringLiteral("jsonrpc"), QStringLiteral("2.0")}, {QStringLiteral("id"), QStringLiteral("progress-create")}, {QStringLiteral("method"), QStringLiteral("window/workDoneProgress/create")},
+					{QStringLiteral("params"), QJsonObject {{QStringLiteral("token"), QStringLiteral("fixture-index")}}}});
+			}
+			if (mode == QStringLiteral("configuration")) {
+				send({{QStringLiteral("jsonrpc"), QStringLiteral("2.0")}, {QStringLiteral("id"), QStringLiteral("config-check")}, {QStringLiteral("method"), QStringLiteral("workspace/configuration")},
+					{QStringLiteral("params"), QJsonObject {{QStringLiteral("items"), QJsonArray {QJsonObject {{QStringLiteral("section"), QStringLiteral("fixture.answer")}},
+						QJsonObject {{QStringLiteral("section"), QStringLiteral("missing.key")}}}}}}});
+			}
+		} else if (method == QStringLiteral("workspace/didChangeConfiguration")) {
+			log(QStringLiteral("settings pushed: ") + QString::fromUtf8(QJsonDocument(params.value(QStringLiteral("settings")).toObject()).toJson(QJsonDocument::Compact)));
+		} else if (method == QStringLiteral("workspace/symbol")) {
+			const QString query = params.value(QStringLiteral("query")).toString();
+			QJsonArray symbols;
+			for (auto source = documents.cbegin(); source != documents.cend(); ++source) {
+				const auto lines = source.value().split(QLatin1Char('\n'));
+				for (int line = 0; line < lines.size(); ++line) {
+					const int at = int(lines[line].indexOf(QStringLiteral("server_")));
+					if (at < 0) { continue; }
+					int end = at; while (end < lines[line].size() && (lines[line][end].isLetterOrNumber() || lines[line][end] == QLatin1Char('_'))) { ++end; }
+					const QString name = lines[line].mid(at, end - at);
+					if (!name.contains(query, Qt::CaseInsensitive)) { continue; }
+					symbols << QJsonObject {{QStringLiteral("name"), name}, {QStringLiteral("kind"), 12}, {QStringLiteral("containerName"), QStringLiteral("fixture")},
+						{QStringLiteral("location"), QJsonObject {{QStringLiteral("uri"), source.key()}, {QStringLiteral("range"), QJsonObject {
+							{QStringLiteral("start"), QJsonObject {{QStringLiteral("line"), line}, {QStringLiteral("character"), at}}},
+							{QStringLiteral("end"), QJsonObject {{QStringLiteral("line"), line}, {QStringLiteral("character"), end}}}}}}}};
+				}
+			}
+			symbols << QJsonObject {{QStringLiteral("name"), QStringLiteral("outside_symbol")}, {QStringLiteral("kind"), 12},
+				{QStringLiteral("location"), QJsonObject {{QStringLiteral("uri"), QStringLiteral("https://example.com/x.cpp")}}}};
+			result(symbols);
 		} else if (method == QStringLiteral("textDocument/definition")) {
+			if (mode == QStringLiteral("crash-on-definition")) { return 9; }
+			if (mode == QStringLiteral("definition-empty")) { result(QJsonArray {}); continue; }
 			if (mode == QStringLiteral("slow")) { QThread::msleep(350); }
 			const auto uri = params.value(QStringLiteral("textDocument")).toObject().value(QStringLiteral("uri"));
 			const int line = mode == QStringLiteral("oversized-location") ? 2147483647 : 1;
 			const QJsonObject range {{QStringLiteral("start"), QJsonObject {{QStringLiteral("line"), line}, {QStringLiteral("character"), 2}}},
 				{QStringLiteral("end"), QJsonObject {{QStringLiteral("line"), line}, {QStringLiteral("character"), 4}}}};
 			result(QJsonArray {QJsonObject {{QStringLiteral("targetUri"), uri}, {QStringLiteral("targetRange"), range}, {QStringLiteral("targetSelectionRange"), range}}});
-		} else if (method == QStringLiteral("shutdown")) { result(QJsonValue(QJsonValue::Null)); }
+		} else if (method == QStringLiteral("shutdown")) { if (mode != QStringLiteral("spawn-child")) { result(QJsonValue(QJsonValue::Null)); } }
 		else if (method == QStringLiteral("exit")) { return 0; }
-		else if (id.toString() == QStringLiteral("edit-check")) {
+		else if (id.toString() == QStringLiteral("register-check")) {
+			log(object.contains(QStringLiteral("result")) && object.value(QStringLiteral("result")).isNull() ? QStringLiteral("registration accepted") : QStringLiteral("registration refused"));
+		} else if (id.toString() == QStringLiteral("progress-create")) {
+			if (!object.contains(QStringLiteral("result"))) { return 53; }
+			progress({{QStringLiteral("kind"), QStringLiteral("begin")}, {QStringLiteral("title"), QStringLiteral("Indexing fixture")}, {QStringLiteral("percentage"), 0}});
+			progress({{QStringLiteral("kind"), QStringLiteral("report")}, {QStringLiteral("message"), QStringLiteral("half way")}, {QStringLiteral("percentage"), 50}});
+		} else if (id.toString() == QStringLiteral("config-check")) {
+			log(QStringLiteral("configuration: ") + QString::fromUtf8(QJsonDocument(object.value(QStringLiteral("result")).toArray()).toJson(QJsonDocument::Compact)));
+		} else if (id.toString() == QStringLiteral("edit-check")) {
 			if (object.value(QStringLiteral("result")).toObject().value(QStringLiteral("applied")).toBool(true)) { return 38; }
 			send({{QStringLiteral("jsonrpc"), QStringLiteral("2.0")}, {QStringLiteral("method"), QStringLiteral("window/logMessage")},
 				{QStringLiteral("params"), QJsonObject {{QStringLiteral("type"), 3}, {QStringLiteral("message"), QStringLiteral("Server edit correctly refused.")}}}});

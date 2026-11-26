@@ -22,7 +22,8 @@
 </p>
 
 **SlopStudio** is an open-source development studio for **idTech 1, 2 and 3**
-games: Doom, Quake, Quake II, Quake III Arena and their families. Level
+games: Doom, Quake, Quake II, Quake III Arena and their families, with early
+support for Doom 3, Quake 4, Prey and The Dark Mod (idTech 4) maps. Level
 editing, models, textures, audio, packages, code, compilers and game launching
 share one window on Windows, macOS and Linux, and a command line drives the
 same services for scripts and automation. An AI assistant is available, but
@@ -44,7 +45,7 @@ and files made with VibeStudio still open; see
 
 | Area | What works today | Status |
 | --- | --- | --- |
-| [Levels](docs/manual/levels.md) | Open, edit and save Doom-family maps (including UDMF properties) and Quake, Quake II and Quake III `.map` files in 2D and 3D views, with undo, validation and backups | Partial |
+| [Levels](docs/manual/levels.md) | Open, edit and save Doom-family maps (including UDMF properties), Quake, Quake II and Quake III `.map` files, and Doom 3-family (idTech 4) maps with their entity definitions and map scripts, in 2D and 3D views, with undo, validation and backups | Partial |
 | [Editor profiles](docs/manual/editor-profiles.md) | The keys, mouse gestures and camera of TrenchBroom, NetRadiant Custom, GtkRadiant, QuArK, Hammer, Ultimate Doom Builder and more | Partial |
 | [Packages](docs/manual/packages.md) | Browse, extract, validate and compare PAK, WAD, ZIP and PK3 files; stage changes and save a new package | Available |
 | [Releases](docs/manual/releases.md) | Package a project, map, model or textures with only your own files, leaving out what the game already has; keep a changelog, generate release notes and publish | Partial |
@@ -195,6 +196,7 @@ validation, and private stock-map layout study in its [credits](samples/projects
 | [NetRadiant Custom](https://github.com/Garux/netradiant-custom) editor (`radiant/patch.cpp`, `patchmanip.cpp`, `csg.cpp`) | Behaviour of the Levels patch matrix commands, exact patch cylinders, Thicken, wrapped hollow and Make Room (no code copied; the CSG Tool section follows `csg.cpp` at `449778b3840f8f2062daab15c87cb012f2ac945c`) | GPL-2.0-or-later | `8216133984031afaa9a857b56ea66dd9c3d54b26` |
 | [ZDBSP](https://github.com/rheit/zdbsp) | Doom node builder (submodule) | GPL-2.0-or-later | `bcb9bdbcaf8ad296242c03cf3f9bff7ee732f659` |
 | [ZokumBSP](https://github.com/zokum-no/zokumbsp) | Doom node, blockmap and reject builder (submodule) | GPL-2.0 | `22af6defeb84ce836e0b184d6be5e80f127d9451` |
+| [FTEQCC](https://github.com/fte-team/fteqw) (`engine/qclib`) | Behaviour of the QuakeC build: `progs.src` outputs, `-srcfile`, `-o`, `--version` and message formats; a user-installed compiler, never bundled or linked, no code copied ([details](docs/CREDITS.md#user-installed-quakec-compilers-2026-11-25)) | GPL-2.0-or-later | unpinned reference copy, reviewed 2026-11-25 |
 | [r8brain-free-src](https://github.com/avaneev/r8brain-free-src) 7.5 | Sample-rate conversion | MIT | `cb2abb9977efe2471979b380ed95daa56ab4fdb9` |
 | [dr_libs](https://github.com/mackron/dr_libs) (dr_mp3, dr_flac) | MP3 and FLAC decoding | MIT-0 | `dfe8377631000664666519fdb83da193fd8037f4` |
 | [libogg](https://github.com/xiph/ogg) 1.3.6 and [libvorbis](https://github.com/xiph/vorbis) 1.3.7 | Ogg Vorbis decoding | BSD-3-Clause | `be05b13e98b048f0b5a0f5fa8ce514d56db5f822`, `c2aa86b05e981c96bf381fc6aa11cdd03eccc2fb` |
@@ -231,6 +233,15 @@ and derived-layer idea of [TexAI](https://github.com/themuffinator/TexAI)
 kinds and voice model of DrPetter's [sfxr](https://drpetter.se/project_sfxr.html)
 (MIT, 2007, reviewed 2026-10-06). Those three are original implementations
 with no code copied. See [Generative Level, Texture, And Sound Design](docs/CREDITS.md#generative-level-texture-and-sound-design-2026-10-06).
+
+idTech 4 level editing (the map format and its entity frames, lights, splines,
+names and links, `entityDef` declarations, map scripts, Doom 3 decls and
+materials, view filters, `dmap` builds and launching) follows behaviour in
+id Software's [Doom 3](https://github.com/id-Software/DOOM-3) GPL source
+(GPL-3.0-or-later with id's additional terms), with
+[DarkRadiant](https://github.com/codereader/DarkRadiant)'s Doom 3 filter set
+(GPL-2.0-or-later); original implementations, reviewed 2026-11-25. See
+[idTech4 Level Editing](docs/CREDITS.md#idtech4-level-editing-2026-11-25).
 
 The model decoders and writers for idTech 1 to idTech 4 formats follow the
 public layouts and behaviour of the [Doom 3](https://github.com/id-Software/DOOM-3),
@@ -327,6 +338,11 @@ ioquake3's sound loading, the ZDoom wiki's DECORATE, ZScript, SNDINFO and
 MAPINFO pages and the Doom Wiki's thing types, read 2026-10-09. Formats and
 behaviour only. See
 [Project Releases And The Game Asset Index](docs/CREDITS.md#project-releases-and-the-game-asset-index-2026-10-08).
+
+The Code page's symbol scanner reads QuakeC declarations as the Quake
+documentation and id's qcc describe them, ACS as the ZDoom wiki does, and
+Doom 3 scripts, GUIs and Quake III menus as the GPL sources parse them. Syntax
+only; see [Code Symbol Scanner](docs/CREDITS.md#code-symbol-scanner-2026-11-25).
 
 Placed MD3 compiler appearances follow NetRadiant Custom's
 [q3map2 model contract](https://github.com/Garux/netradiant-custom/blob/68ecbed64b7be78741878c730279b5471d978c7c/tools/quake3/q3map2/model.cpp)

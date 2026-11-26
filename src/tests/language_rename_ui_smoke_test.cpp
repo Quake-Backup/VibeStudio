@@ -69,7 +69,11 @@ int main(int argc, char** argv)
 		auto* apply = panel->findChild<QPushButton*>(QStringLiteral("projectSearchApply")); if (!apply) { return 1; }
 		const auto connect = [&](const QString& mode) { language->client()->stop(); wait([&]() { return language->client()->state() == QStringLiteral("stopped"); }); language->setPreferences(preferences(app.applicationFilePath(), mode)); language->connectServer(); return wait([&]() { return language->client()->diagnostics(path).received; }); };
 		const auto rename = [&]() { QTextCursor cursor(editor->document()); cursor.setPosition(5); editor->setTextCursor(cursor); action->trigger(); return wait([&]() { return !panel->busy(); }); };
-		action->trigger(); ok &= expect(!panel->busy() && shell.statusBar()->currentMessage().contains(QStringLiteral("Connect")), "offline rename explains provider requirement");
+		// Without a server, rename prepares a reviewed whole-word replace; nothing is written.
+		{ QTextCursor cursor(editor->document()); cursor.setPosition(5); editor->setTextCursor(cursor); }
+		action->trigger();
+		ok &= expect(wait([&]() { return !panel->busy(); }) && prompts == 1 && !panel->report().semanticRename && panel->report().dryRun && panel->report().matchCount == 3
+			&& panel->report().canApply() && read(path) == original && read(other) == QByteArray("value++;\r\n"), "offline rename opens a dry-run preview of whole-word matches in the language's files");
 		ok &= expect(action->toolTip().contains(QStringLiteral("F2")) && connect(QStringLiteral("incremental")), "F2 is scoped and remappable; provider connects");
 		editor->moveCursor(QTextCursor::End); editor->insertPlainText(QStringLiteral("// unsaved\n")); const QString unsaved = editor->toPlainText();
 		ok &= expect(rename() && prompts > 0 && panel->report().semanticRename && panel->report().canApply() && panel->report().buffersScanned == 1 && panel->report().changes.size() == 2 && read(path) == original, "rename prepares a review of unsaved and disk sources before applying");

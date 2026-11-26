@@ -11,6 +11,13 @@ class QTimer;
 
 namespace slopstudio {
 
+// The names in a document that completion offers, three characters or more,
+// each once: comments are skipped (by the language's line and block comment
+// tokens), and double-quoted strings too when `skipStrings`.
+QStringList codeCompletionWords(const QString& text, const QStringList& lineComments, const QString& blockStart, const QString& blockEnd, bool skipStrings);
+// Two symbol lists naming the same symbols in the same places.
+bool sameCodeSymbols(const QVector<CodeSymbol>& left, const QVector<CodeSymbol>& right);
+
 // One background scanner per shell, with a coalesced latest request. Reset
 // invalidates results immediately; a retired scan never publishes into a new
 // project. Callbacks and snapshot access belong to the owning GUI thread.

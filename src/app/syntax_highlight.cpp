@@ -1,89 +1,138 @@
 #include "app/syntax_highlight.h"
+
+#include "app/studio_progress.h"
 #include "core/code_files.h"
+#include "core/material_script.h"
 
 #include <QCoreApplication>
-#include <QFileInfo>
-#include <QRegularExpressionMatch>
-#include <QRegularExpressionMatchIterator>
+#include <QPlainTextEdit>
+#include <QStringView>
 #include <QTextBlock>
 #include <QTextDocument>
+#include <QTextLayout>
+#include <QTimer>
 
 #include <algorithm>
+#include <limits>
 
 namespace slopstudio {
 
 namespace {
 
-// Shared regular expression fragments.
-//
-// Numbers deliberately allow a leading sign and an exponent so that .map plane
-// coordinates and shader parameters read as numeric.
-const char* const kNumberPattern = R"RX((?<![A-Za-z0-9_$.])[-+]?(?:0[xX][0-9A-Fa-f]+|\d+(?:\.\d+)?(?:[eE][-+]?\d+)?))RX";
+// Line states carried from one block to the next. The low four bits say what
+// is still open at the end of a line; a Lua long bracket keeps its level of
+// "=" signs above them.
+constexpr int kStateNormal = 0;
+constexpr int kStateBlockComment = 1;
+// Inside a QuakeED "/*QUAKED ... */" entity description: content, not comment.
+constexpr int kStateQuaked = 2;
+constexpr int kStateTripleDouble = 3;
+constexpr int kStateTripleSingle = 4;
+constexpr int kStateLongString = 5;
+constexpr int kStateLongComment = 6;
 
-// A double quoted run, tolerating an unterminated literal at end of line so a
-// half-typed string does not bleed into the rest of the document.
-const char* const kStringPattern = R"RX("(?:[^"\\\n]|\\.)*"?)RX";
-
-QStringList escapedAlternatives(const QStringList& words)
+constexpr int stateKind(int state)
 {
-	QStringList escaped;
-	escaped.reserve(words.size());
-	for (const QString& word : words) {
-		if (word.isEmpty()) {
-			continue;
+	return state & 0xF;
+}
+
+constexpr int stateLevel(int state)
+{
+	return state >> 4;
+}
+
+constexpr int longState(int kind, int level)
+{
+	return kind | (std::min(level, 255) << 4);
+}
+
+// One slice of progressive highlighting, and the most an edit's own pass may
+// take in a large document before the rest is left to the slices.
+constexpr qint64 kSliceBudgetNs = 8'000'000;
+// The visible lines highlighted ahead of a pass, at most.
+constexpr int kVisibleBlockLimit = 400;
+// Progress reaches the work tracker this often, not every slice.
+constexpr qint64 kProgressIntervalMs = 100;
+
+constexpr StudioLanguage kLanguages[] = {
+	StudioLanguage::PlainText, StudioLanguage::Config, StudioLanguage::ShaderScript, StudioLanguage::QuakeC,
+	StudioLanguage::MapSource, StudioLanguage::EntityDef, StudioLanguage::Ini, StudioLanguage::Json,
+	StudioLanguage::Cpp, StudioLanguage::Python, StudioLanguage::Meson, StudioLanguage::Lua,
+	StudioLanguage::Quake3Menu, StudioLanguage::InfoBlock, StudioLanguage::Acs, StudioLanguage::Decorate,
+	StudioLanguage::ZScript, StudioLanguage::MapInfo, StudioLanguage::SndInfo, StudioLanguage::AnimDefs,
+	StudioLanguage::Dehacked, StudioLanguage::ZDoomLump, StudioLanguage::Doom3Material, StudioLanguage::Doom3Gui,
+	StudioLanguage::Doom3Script, StudioLanguage::Doom3Decl,
+};
+
+QStringList words(const char* list)
+{
+	return QString::fromLatin1(list).split(QLatin1Char(' '), Qt::SkipEmptyParts);
+}
+
+bool matchesAt(const QString& text, int at, const QString& token)
+{
+	return !token.isEmpty() && at >= 0 && at + token.size() <= text.size()
+		&& QStringView(text).sliced(at, token.size()) == QStringView(token);
+}
+
+bool isWordCharacter(QChar c)
+{
+	return c.isLetterOrNumber() || c == QLatin1Char('_');
+}
+
+bool isHexDigit(QChar c)
+{
+	return c.isDigit() || (c >= QLatin1Char('a') && c <= QLatin1Char('f')) || (c >= QLatin1Char('A') && c <= QLatin1Char('F'));
+}
+
+// "[[" or "[==[" at `at`: the number of "=" signs, or -1.
+int longBracketLevel(const QString& text, int at)
+{
+	if (at >= text.size() || text.at(at) != QLatin1Char('[')) {
+		return -1;
+	}
+	int index = at + 1;
+	while (index < text.size() && text.at(index) == QLatin1Char('=')) {
+		++index;
+	}
+	return index < text.size() && text.at(index) == QLatin1Char('[') ? index - at - 1 : -1;
+}
+
+// Where a long bracket of `level` closes ("]]", "]==]"), one past its end, or -1.
+int longBracketClose(const QString& text, int from, int level)
+{
+	const QString closing = QLatin1Char(']') + QString(level, QLatin1Char('=')) + QLatin1Char(']');
+	const int index = static_cast<int>(text.indexOf(closing, from));
+	return index < 0 ? -1 : index + static_cast<int>(closing.size());
+}
+
+// One past a closing """ or ''' at or after `from`, or -1.
+int tripleQuoteClose(const QString& text, int from, QChar quote, bool escapes)
+{
+	const int length = static_cast<int>(text.size());
+	for (int index = from; index < length; ++index) {
+		const QChar c = text.at(index);
+		if (escapes && c == QLatin1Char('\\')) {
+			++index;
+		} else if (c == quote && index + 2 < length && text.at(index + 1) == quote && text.at(index + 2) == quote) {
+			return index + 3;
 		}
-		escaped.append(QRegularExpression::escape(word));
 	}
-	// Longest first so that "set" cannot shadow "seta" in engines whose parser
-	// is happy with either.
-	std::stable_sort(escaped.begin(), escaped.end(), [](const QString& lhs, const QString& rhs) {
-		return lhs.size() > rhs.size();
-	});
-	return escaped;
+	return -1;
 }
 
-QString wordAlternationPattern(const QStringList& words)
+// "/*QUAKED" (spaces allowed after the "/*"): one past "QUAKED", or -1.
+int quakedOpening(const QString& text, int from)
 {
-	const QStringList escaped = escapedAlternatives(words);
-	if (escaped.isEmpty()) {
-		return QString();
+	int index = from;
+	while (index < text.size() && text.at(index) == QLatin1Char(' ')) {
+		++index;
 	}
-	return QStringLiteral("\\b(?:%1)\\b").arg(escaped.join(QLatin1Char('|')));
-}
-
-QString prefixAlternationPattern(const QStringList& prefixes)
-{
-	const QStringList escaped = escapedAlternatives(prefixes);
-	if (escaped.isEmpty()) {
-		return QString();
+	static const QString quaked = QStringLiteral("QUAKED");
+	if (index + quaked.size() <= text.size() && QStringView(text).sliced(index, quaked.size()).compare(quaked, Qt::CaseInsensitive) == 0) {
+		return index + static_cast<int>(quaked.size());
 	}
-	return QStringLiteral("\\b(?:%1)[A-Za-z0-9_]+\\b").arg(escaped.join(QLatin1Char('|')));
-}
-
-QString lineCommentPattern(const QStringList& tokens)
-{
-	const QStringList escaped = escapedAlternatives(tokens);
-	if (escaped.isEmpty()) {
-		return QString();
-	}
-	return QStringLiteral("(?:%1)[^\\n]*").arg(escaped.join(QLatin1Char('|')));
-}
-
-// Index of the first line-comment token in the block, or -1. Used so that a
-// "/*" that appears inside a "//" comment does not open a block comment.
-int firstLineCommentIndex(const QString& text, const QStringList& tokens)
-{
-	int best = -1;
-	for (const QString& token : tokens) {
-		if (token.isEmpty()) {
-			continue;
-		}
-		const int index = static_cast<int>(text.indexOf(token));
-		if (index >= 0 && (best < 0 || index < best)) {
-			best = index;
-		}
-	}
-	return best;
+	return -1;
 }
 
 QTextCharFormat makeFormat(const QColor& color, bool bold = false, bool italic = false)
@@ -139,251 +188,437 @@ bool diagnosticsEqual(const QVector<StudioDiagnosticMarker>& lhs, const QVector<
 	return true;
 }
 
-StudioLanguageDescriptor makeConfigDescriptor()
+const char* languageIdOf(StudioLanguage language)
 {
-	// Quake/Quake II/Quake III console scripts. Command set follows the public
-	// id Tech console documentation shared by the idTech2/idTech3 engines.
-	StudioLanguageDescriptor descriptor;
-	descriptor.language = StudioLanguage::Config;
-	descriptor.id = QStringLiteral("config");
-	descriptor.displayName = QCoreApplication::translate("SlopStudioSyntaxHighlight", "Console Config");
-	descriptor.extensions = {
-		QStringLiteral(".cfg"),
-		QStringLiteral(".rc"),
-		QStringLiteral(".scr"),
-		QStringLiteral("autoexec.cfg"),
-		QStringLiteral("config.cfg"),
-		QStringLiteral("q3config.cfg"),
-		QStringLiteral("default.cfg"),
-	};
-	descriptor.lineCommentTokens = { QStringLiteral("//"), QStringLiteral(";") };
-	descriptor.keywords = {
-		QStringLiteral("bind"), QStringLiteral("unbind"), QStringLiteral("set"), QStringLiteral("seta"),
-		QStringLiteral("sets"), QStringLiteral("setu"), QStringLiteral("alias"), QStringLiteral("exec"),
-		QStringLiteral("echo"), QStringLiteral("wait"), QStringLiteral("vstr"), QStringLiteral("toggle"),
-		QStringLiteral("cvar_restart"), QStringLiteral("bindlist"), QStringLiteral("unbindall"),
-		QStringLiteral("map"), QStringLiteral("devmap"), QStringLiteral("connect"), QStringLiteral("quit"),
-	};
-	// Secondary keywords are cvar namespace prefixes, matched as whole cvars.
-	descriptor.secondaryKeywords = {
-		QStringLiteral("cg_"), QStringLiteral("r_"), QStringLiteral("cl_"), QStringLiteral("sv_"),
-		QStringLiteral("com_"), QStringLiteral("g_"), QStringLiteral("ui_"), QStringLiteral("snd_"),
-		QStringLiteral("s_"), QStringLiteral("in_"), QStringLiteral("net_"),
-	};
-	descriptor.caseSensitiveKeywords = false;
-	return descriptor;
+	switch (language) {
+	case StudioLanguage::PlainText: return "plain-text";
+	case StudioLanguage::Config: return "config";
+	case StudioLanguage::ShaderScript: return "shader";
+	case StudioLanguage::QuakeC: return "quakec";
+	case StudioLanguage::MapSource: return "map-source";
+	case StudioLanguage::EntityDef: return "entity-def";
+	case StudioLanguage::Ini: return "ini";
+	case StudioLanguage::Json: return "json";
+	case StudioLanguage::Cpp: return "cpp";
+	case StudioLanguage::Python: return "python";
+	case StudioLanguage::Meson: return "meson";
+	case StudioLanguage::Lua: return "lua";
+	case StudioLanguage::Quake3Menu: return "q3-menu";
+	case StudioLanguage::InfoBlock: return "info-block";
+	case StudioLanguage::Acs: return "acs";
+	case StudioLanguage::Decorate: return "decorate";
+	case StudioLanguage::ZScript: return "zscript";
+	case StudioLanguage::MapInfo: return "mapinfo";
+	case StudioLanguage::SndInfo: return "sndinfo";
+	case StudioLanguage::AnimDefs: return "animdefs";
+	case StudioLanguage::Dehacked: return "dehacked";
+	case StudioLanguage::ZDoomLump: return "zdoom-lump";
+	case StudioLanguage::Doom3Material: return "doom3-material";
+	case StudioLanguage::Doom3Gui: return "doom3-gui";
+	case StudioLanguage::Doom3Script: return "doom3-script";
+	case StudioLanguage::Doom3Decl: return "doom3-decl";
+	}
+	return "plain-text";
 }
 
-StudioLanguageDescriptor makeShaderDescriptor()
+QString languageDisplayName(StudioLanguage language)
 {
-	// idTech3 material scripts. Directive names follow the Quake III Arena
-	// Shader Manual (id Software, 1999) and the q3map2 shader key reference:
-	// https://q3map2.robotrenegade.com/docs/shader_manual/
-	StudioLanguageDescriptor descriptor;
-	descriptor.language = StudioLanguage::ShaderScript;
-	descriptor.id = QStringLiteral("shader");
-	descriptor.displayName = QCoreApplication::translate("SlopStudioSyntaxHighlight", "idTech3 Shader");
-	descriptor.extensions = { QStringLiteral(".shader") };
-	descriptor.lineCommentTokens = { QStringLiteral("//") };
-	descriptor.keywords = {
-		QStringLiteral("surfaceparm"), QStringLiteral("cull"), QStringLiteral("sort"),
-		QStringLiteral("nopicmip"), QStringLiteral("nomipmaps"), QStringLiteral("polygonOffset"),
-		QStringLiteral("portal"), QStringLiteral("fogparms"), QStringLiteral("skyparms"),
-		QStringLiteral("deformVertexes"), QStringLiteral("light"), QStringLiteral("entityMergable"),
-		QStringLiteral("qer_editorimage"), QStringLiteral("qer_trans"), QStringLiteral("qer_nocarve"),
-		QStringLiteral("qer_keyword"), QStringLiteral("cloudparms"), QStringLiteral("noshadows"),
-		QStringLiteral("q3map_surfacelight"), QStringLiteral("q3map_lightimage"), QStringLiteral("q3map_sun"),
-		QStringLiteral("q3map_sunExt"), QStringLiteral("q3map_lightsubdivide"), QStringLiteral("q3map_backsplash"),
-		QStringLiteral("q3map_globaltexture"), QStringLiteral("q3map_tessSize"), QStringLiteral("q3map_nolightmap"),
-		QStringLiteral("q3map_novertexshadows"), QStringLiteral("q3map_forcesunlight"),
-		QStringLiteral("q3map_bounceScale"), QStringLiteral("q3map_lightRGB"), QStringLiteral("q3map_flare"),
-		QStringLiteral("q3map_material"), QStringLiteral("q3map_shadeAngle"), QStringLiteral("q3map_alphaMod"),
-		QStringLiteral("q3map_clipModel"), QStringLiteral("q3map_onlyVertexLighting"),
-		QStringLiteral("q3map_lightmapSampleSize"), QStringLiteral("q3map_lightmapSampleOffset"),
-		QStringLiteral("q3map_nonplanar"), QStringLiteral("q3map_splotchfix"), QStringLiteral("q3map_skyLight"),
-		QStringLiteral("q3map_offset"), QStringLiteral("q3map_texturesize"),
-	};
-	descriptor.secondaryKeywords = {
-		QStringLiteral("map"), QStringLiteral("clampmap"), QStringLiteral("animMap"),
-		QStringLiteral("videoMap"), QStringLiteral("blendFunc"), QStringLiteral("alphaFunc"),
-		QStringLiteral("depthFunc"), QStringLiteral("depthWrite"), QStringLiteral("detail"),
-		QStringLiteral("rgbGen"), QStringLiteral("alphaGen"), QStringLiteral("tcGen"),
-		QStringLiteral("tcMod"),
-		QStringLiteral("GL_ONE"), QStringLiteral("GL_ZERO"), QStringLiteral("GL_DST_COLOR"),
-		QStringLiteral("GL_SRC_COLOR"), QStringLiteral("GL_ONE_MINUS_DST_COLOR"),
-		QStringLiteral("GL_ONE_MINUS_SRC_COLOR"), QStringLiteral("GL_SRC_ALPHA"),
-		QStringLiteral("GL_ONE_MINUS_SRC_ALPHA"), QStringLiteral("GL_DST_ALPHA"),
-		QStringLiteral("GL_ONE_MINUS_DST_ALPHA"), QStringLiteral("GL_SRC_ALPHA_SATURATE"),
-	};
-	descriptor.caseSensitiveKeywords = false;
-	return descriptor;
+	switch (language) {
+	case StudioLanguage::PlainText: return QCoreApplication::translate("SlopStudioSyntaxHighlight", "Plain Text");
+	case StudioLanguage::Config: return QCoreApplication::translate("SlopStudioSyntaxHighlight", "Console Config");
+	case StudioLanguage::ShaderScript: return QCoreApplication::translate("SlopStudioSyntaxHighlight", "idTech3 Shader");
+	case StudioLanguage::QuakeC: return QCoreApplication::translate("SlopStudioSyntaxHighlight", "QuakeC");
+	case StudioLanguage::MapSource: return QCoreApplication::translate("SlopStudioSyntaxHighlight", "Map Source");
+	case StudioLanguage::EntityDef: return QCoreApplication::translate("SlopStudioSyntaxHighlight", "Entity Definitions");
+	case StudioLanguage::Ini: return QCoreApplication::translate("SlopStudioSyntaxHighlight", "INI Settings");
+	case StudioLanguage::Json: return QCoreApplication::translate("SlopStudioSyntaxHighlight", "JSON");
+	case StudioLanguage::Cpp: return QCoreApplication::translate("SlopStudioSyntaxHighlight", "C and C++");
+	case StudioLanguage::Python: return QCoreApplication::translate("SlopStudioSyntaxHighlight", "Python");
+	case StudioLanguage::Meson: return QCoreApplication::translate("SlopStudioSyntaxHighlight", "Meson");
+	case StudioLanguage::Lua: return QCoreApplication::translate("SlopStudioSyntaxHighlight", "Lua");
+	case StudioLanguage::Quake3Menu: return QCoreApplication::translate("SlopStudioSyntaxHighlight", "Quake III Menu Script");
+	case StudioLanguage::InfoBlock: return QCoreApplication::translate("SlopStudioSyntaxHighlight", "Quake III Arena and Bot Info");
+	case StudioLanguage::Acs: return QCoreApplication::translate("SlopStudioSyntaxHighlight", "ACS");
+	case StudioLanguage::Decorate: return QCoreApplication::translate("SlopStudioSyntaxHighlight", "DECORATE");
+	case StudioLanguage::ZScript: return QCoreApplication::translate("SlopStudioSyntaxHighlight", "ZScript");
+	case StudioLanguage::MapInfo: return QCoreApplication::translate("SlopStudioSyntaxHighlight", "MAPINFO");
+	case StudioLanguage::SndInfo: return QCoreApplication::translate("SlopStudioSyntaxHighlight", "SNDINFO");
+	case StudioLanguage::AnimDefs: return QCoreApplication::translate("SlopStudioSyntaxHighlight", "ANIMDEFS");
+	case StudioLanguage::Dehacked: return QCoreApplication::translate("SlopStudioSyntaxHighlight", "DeHackEd Patch");
+	case StudioLanguage::ZDoomLump: return QCoreApplication::translate("SlopStudioSyntaxHighlight", "ZDoom Text Lump");
+	case StudioLanguage::Doom3Material: return QCoreApplication::translate("SlopStudioSyntaxHighlight", "idTech4 Material");
+	case StudioLanguage::Doom3Gui: return QCoreApplication::translate("SlopStudioSyntaxHighlight", "idTech4 GUI");
+	case StudioLanguage::Doom3Script: return QCoreApplication::translate("SlopStudioSyntaxHighlight", "idTech4 Script");
+	case StudioLanguage::Doom3Decl: return QCoreApplication::translate("SlopStudioSyntaxHighlight", "idTech4 Declarations");
+	}
+	return QCoreApplication::translate("SlopStudioSyntaxHighlight", "Plain Text");
 }
 
-StudioLanguageDescriptor makeQuakeCDescriptor()
+void cLikeComments(StudioLanguageDescriptor& descriptor)
 {
-	// QuakeC as described by the Quake-C Manual (id Software / community) and
-	// the qcc/fteqcc language references.
-	StudioLanguageDescriptor descriptor;
-	descriptor.language = StudioLanguage::QuakeC;
-	descriptor.id = QStringLiteral("quakec");
-	descriptor.displayName = QCoreApplication::translate("SlopStudioSyntaxHighlight", "QuakeC");
-	descriptor.extensions = { QStringLiteral(".qc"), QStringLiteral("progs.src") };
-	descriptor.lineCommentTokens = { QStringLiteral("//") };
+	descriptor.lineCommentTokens = {QStringLiteral("//")};
 	descriptor.blockCommentStart = QStringLiteral("/*");
 	descriptor.blockCommentEnd = QStringLiteral("*/");
-	descriptor.keywords = {
-		QStringLiteral("void"), QStringLiteral("float"), QStringLiteral("vector"), QStringLiteral("string"),
-		QStringLiteral("entity"), QStringLiteral("if"), QStringLiteral("else"), QStringLiteral("while"),
-		QStringLiteral("do"), QStringLiteral("for"), QStringLiteral("local"), QStringLiteral("return"),
-		QStringLiteral("break"), QStringLiteral("continue"), QStringLiteral("switch"), QStringLiteral("case"),
-		QStringLiteral("default"), QStringLiteral("nosave"), QStringLiteral("var"),
-	};
-	descriptor.secondaryKeywords = {
-		QStringLiteral("self"), QStringLiteral("other"), QStringLiteral("world"), QStringLiteral("time"),
-		QStringLiteral("frametime"), QStringLiteral("setmodel"), QStringLiteral("setorigin"),
-		QStringLiteral("setsize"), QStringLiteral("sound"), QStringLiteral("spawn"), QStringLiteral("remove"),
-		QStringLiteral("makevectors"), QStringLiteral("traceline"), QStringLiteral("precache_model"),
-		QStringLiteral("precache_sound"), QStringLiteral("bprint"), QStringLiteral("sprint"),
-		QStringLiteral("centerprint"), QStringLiteral("cvar"), QStringLiteral("dprint"),
-		QStringLiteral("vlen"), QStringLiteral("normalize"), QStringLiteral("random"),
-		QStringLiteral("droptofloor"), QStringLiteral("walkmove"), QStringLiteral("findradius"),
-		QStringLiteral("objerror"), QStringLiteral("error"),
-	};
-	descriptor.caseSensitiveKeywords = true;
-	return descriptor;
 }
 
-StudioLanguageDescriptor makeMapSourceDescriptor()
+// Everything but the display name, which follows the interface language.
+StudioLanguageDescriptor makeDescriptor(StudioLanguage language)
 {
-	// Quake/Quake II/Quake III .map text format: entity blocks of quoted
-	// key/value pairs plus brushes built from "( x y z )" plane points followed
-	// by a texture name. See the Quake Map Format specification (Quake Standards
-	// Group) and the Radiant brushDef/patchDef extensions.
-	StudioLanguageDescriptor descriptor;
-	descriptor.language = StudioLanguage::MapSource;
-	descriptor.id = QStringLiteral("map-source");
-	descriptor.displayName = QCoreApplication::translate("SlopStudioSyntaxHighlight", "Map Source");
-	descriptor.extensions = { QStringLiteral(".map") };
-	descriptor.lineCommentTokens = { QStringLiteral("//") };
-	descriptor.keywords = {
-		QStringLiteral("brushDef"), QStringLiteral("brushDef3"), QStringLiteral("patchDef2"),
-		QStringLiteral("patchDef3"), QStringLiteral("terrainDef"),
-	};
-	descriptor.secondaryKeywords = {
-		QStringLiteral("classname"), QStringLiteral("origin"), QStringLiteral("target"),
-		QStringLiteral("targetname"), QStringLiteral("angle"), QStringLiteral("angles"),
-		QStringLiteral("spawnflags"), QStringLiteral("model"), QStringLiteral("message"),
-	};
-	descriptor.caseSensitiveKeywords = false;
-	return descriptor;
+	StudioLanguageDescriptor d;
+	d.language = language;
+	d.id = QString::fromLatin1(languageIdOf(language));
+	d.extensions = codeFileLanguagePatterns(d.id);
+	switch (language) {
+	case StudioLanguage::PlainText:
+		d.doubleQuoteStrings = false;
+		break;
+	case StudioLanguage::Config:
+		// Quake/Quake II/Quake III console scripts, after the id Tech console
+		// documentation. ";" separates commands ("bind x "+a; wait""), so only
+		// "//" starts a comment.
+		d.lineCommentTokens = {QStringLiteral("//")};
+		d.keywords = words("bind unbind unbindall bindlist set seta sets setu reset toggle cvar_restart cvarlist cmdlist "
+			"alias exec echo wait vstr map devmap spmap spdevmap connect reconnect disconnect quit kill say say_team "
+			"writeconfig condump record stop demo timedemo vid_restart snd_restart in_restart give god noclip notarget");
+		// Cvar namespaces, read as whole cvars ("cg_fov").
+		d.secondaryPrefixes = words("cg_ r_ cl_ sv_ com_ g_ ui_ snd_ s_ in_ net_ m_ fs_ vid_ gl_ scr_ con_ bot_ sys_ joy_ cm_");
+		d.stringEscapes = false;
+		break;
+	case StudioLanguage::ShaderScript:
+		// idTech3 shader scripts: the Quake III Arena Shader Manual (id
+		// Software, 1999) and the q3map2 shader reference
+		// (https://q3map2.robotrenegade.com/docs/shader_manual/). Quake III's
+		// COM_ParseExt skips "/* */" as well as "//". The keyword lists are
+		// the Materials page's (core/material_script).
+		cLikeComments(d);
+		d.keywords = materialGlobalKeywords(MaterialEngine::Quake3);
+		d.keywordPrefixes = words("q3map_ qer_");
+		d.secondaryKeywords = materialStageKeywords(MaterialEngine::Quake3);
+		d.constants = words("add filter blend sin square triangle sawtooth inversesawtooth noise identity identitylighting "
+			"vertex exactvertex oneminusvertex lightingdiffuse lightingspecular wave const entity oneminusentity portal "
+			"environment base lightmap scroll scale rotate stretch transform turb none twosided back front disable "
+			"gt0 lt128 ge128 equal lequal");
+		d.constantPrefixes = words("GL_");
+		d.stringEscapes = false;
+		d.pathWords = true;
+		break;
+	case StudioLanguage::QuakeC:
+		// QuakeC after the Quake-C Manual and the qcc/FTEQCC references:
+		// '0 0 0' vector literals, #123 builtin numbers, preprocessor lines.
+		cLikeComments(d);
+		d.keywords = words("void float vector string entity if else while do for local return break continue switch case "
+			"default nosave var const static nonstatic noref shared typedef enum enumflags struct union class goto int "
+			"inline optional __variant __state __builtin thinktime until loop __accumulate __inline __weak __wrap __used __unused");
+		d.secondaryKeywords = words("self other world time frametime setmodel setorigin setsize sound spawn remove makevectors "
+			"traceline precache_model precache_sound precache_file bprint sprint centerprint cvar cvar_set dprint vlen "
+			"vectoyaw vectoangles normalize random droptofloor walkmove movetogoal findradius find nextent objerror error "
+			"eprint stuffcmd localcmd lightstyle ambientsound aim checkclient checkbottom particle ftos vtos etos stof "
+			"rint floor ceil fabs pointcontents changeyaw multicast makestatic setspawnparms changelevel WriteByte "
+			"WriteChar WriteShort WriteLong WriteCoord WriteAngle WriteString WriteEntity traceon traceoff coredump");
+		d.caseSensitiveKeywords = true;
+		d.singleQuote = StudioSingleQuote::Vector;
+		d.preprocessor = true;
+		break;
+	case StudioLanguage::MapSource:
+		// The Quake .map text format (Quake Standards Group specification) and
+		// the Radiant brushDef/patchDef extensions; q3map2 .ent entity lists.
+		d.lineCommentTokens = {QStringLiteral("//")};
+		d.keywords = words("brushDef brushDef3 patchDef2 patchDef3 patchDefWS terrainDef");
+		d.secondaryKeywords = words("classname origin target targetname angle angles spawnflags model message");
+		d.stringEscapes = false;
+		d.pathWords = true;
+		d.keyValuePairs = true;
+		break;
+	case StudioLanguage::EntityDef:
+		// QuakeED "/*QUAKED" blocks (content, not comments), Valve forge game
+		// data (.fgd), and Doom 3 entityDef declarations, whose "/* */" are
+		// real comments.
+		cLikeComments(d);
+		d.keywords = words("QUAKED @baseclass @PointClass @SolidClass @NPCClass @MoveClass @FilterClass @KeyFrameClass "
+			"@OverrideClass @include @mapsize @MaterialExclusion entityDef inherit mapDef");
+		d.secondaryKeywords = words("base color size iconsprite studio sprite model flags choices string integer float "
+			"target_source target_destination color255 spawnflags angle readonly");
+		d.stringEscapes = false;
+		d.keyValuePairs = true;
+		break;
+	case StudioLanguage::Ini:
+		d.lineCommentTokens = {QStringLiteral(";"), QStringLiteral("#")};
+		d.lineCommentsAtLineStart = true;
+		d.secondaryKeywords = words("true false yes no on off enabled disabled");
+		d.stringEscapes = false;
+		break;
+	case StudioLanguage::Json:
+		d.keywords = words("true false null");
+		d.caseSensitiveKeywords = true;
+		break;
+	case StudioLanguage::Cpp:
+		// C and C++: the Quake II/III game, cgame and ui modules and the tools.
+		cLikeComments(d);
+		d.keywords = words("auto break case char const continue default do double else enum extern float for goto if inline "
+			"int long register restrict return short signed sizeof static struct switch typedef union unsigned void volatile "
+			"while _Bool _Complex alignas alignof asm bool catch class concept consteval constexpr constinit const_cast "
+			"co_await co_return co_yield decltype delete dynamic_cast explicit export false final friend mutable namespace new "
+			"noexcept nullptr operator override private protected public reinterpret_cast requires static_assert static_cast "
+			"template this thread_local throw true try typeid typename using virtual wchar_t char8_t char16_t char32_t");
+		d.secondaryKeywords = words("NULL qboolean qtrue qfalse vec_t vec2_t vec3_t vec4_t byte size_t ptrdiff_t int8_t int16_t "
+			"int32_t int64_t uint8_t uint16_t uint32_t uint64_t intptr_t uintptr_t FILE std");
+		d.caseSensitiveKeywords = true;
+		d.singleQuote = StudioSingleQuote::Character;
+		d.preprocessor = true;
+		break;
+	case StudioLanguage::Python:
+		d.lineCommentTokens = {QStringLiteral("#")};
+		d.keywords = words("False None True and as assert async await break class continue def del elif else except finally "
+			"for from global if import in is lambda nonlocal not or pass raise return try while with yield match case");
+		d.secondaryKeywords = words("self cls print len range str int float list dict set tuple bool bytes open isinstance "
+			"super object type enumerate zip map filter sorted min max sum abs any all repr hasattr getattr setattr "
+			"Exception ValueError TypeError KeyError RuntimeError OSError");
+		d.caseSensitiveKeywords = true;
+		d.singleQuote = StudioSingleQuote::String;
+		d.tripleQuotedStrings = true;
+		break;
+	case StudioLanguage::Meson:
+		d.lineCommentTokens = {QStringLiteral("#")};
+		d.keywords = words("if elif else endif foreach endforeach and or not in true false continue break");
+		d.secondaryKeywords = words("project executable library static_library shared_library both_libraries dependency "
+			"declare_dependency find_program custom_target run_target configure_file files include_directories "
+			"install_headers install_data install_subdir subdir subdir_done test benchmark run_command message warning "
+			"error import get_option set_variable get_variable join_paths summary meson build_machine host_machine "
+			"target_machine environment add_project_arguments add_global_arguments generator vcs_tag");
+		d.caseSensitiveKeywords = true;
+		d.doubleQuoteStrings = false;
+		d.singleQuote = StudioSingleQuote::String;
+		d.tripleQuotedStrings = true;
+		break;
+	case StudioLanguage::Lua:
+		d.lineCommentTokens = {QStringLiteral("--")};
+		d.blockCommentStart = QStringLiteral("--[[");
+		d.blockCommentEnd = QStringLiteral("]]");
+		d.keywords = words("and break do else elseif end false for function goto if in local nil not or repeat return then "
+			"true until while");
+		d.secondaryKeywords = words("self print pairs ipairs type tostring tonumber require setmetatable getmetatable table "
+			"string math os io error assert pcall xpcall select next rawget rawset unpack coroutine");
+		d.caseSensitiveKeywords = true;
+		d.singleQuote = StudioSingleQuote::String;
+		d.longBrackets = true;
+		break;
+	case StudioLanguage::Quake3Menu:
+		// Quake III .menu files go through botlib's C-like precompiler:
+		// "#include", "#define", "//" and "/* */"; ";" separates script verbs.
+		cLikeComments(d);
+		d.keywords = words("menuDef itemDef assetGlobalDef windowDef loadMenu onOpen onClose onEsc mouseEnter mouseExit "
+			"mouseEnterText mouseExitText action leaveFocus");
+		d.secondaryKeywords = words("open close play playlooped show hide setcolor setitemcolor setbackground setteamcolor "
+			"fadein fadeout transition orbit exec uiScript setcvar conditionalopen setfocus setplayermodel setplayerhead");
+		d.constantPrefixes = words("ITEM_TYPE_ WINDOW_STYLE_ ITEM_ALIGN_ ITEM_TEXTSTYLE_ WINDOW_BORDER_ FEEDER_ CG_ UI_");
+		d.preprocessor = true;
+		break;
+	case StudioLanguage::InfoBlock:
+		// .arena and .bot files: "{ key "value" }" blocks read by COM_Parse,
+		// which skips "//" and "/* */".
+		cLikeComments(d);
+		d.stringEscapes = false;
+		d.pathWords = true;
+		break;
+	case StudioLanguage::Acs:
+		// ZDoom ACS (https://zdoom.org/wiki/ACS).
+		cLikeComments(d);
+		d.keywords = words("script function int str bool void world global special const static if else do while until for "
+			"switch case default break continue return restart suspend terminate delay random true false fixed");
+		d.secondaryKeywords = words("open enter respawn death lightning unloading disconnect kill reopen event net clientside");
+		d.constants = words("print printbold hudmessage hudmessagebold log acs_execute acs_executealways acs_namedexecute "
+			"acs_terminate acs_suspend tagwait polywait scriptwait setfont thingcount activatorsound ambientsound "
+			"localambientsound sectorsound thingsound soundsequence timer gametype gameskill playernumber activatortid "
+			"setactorproperty getactorproperty spawnspot spawn giveinventory takeinventory checkinventory setmusic "
+			"localsetmusic fadeto cancelfade setlinetexture setlinespecial setlineblocking");
+		d.preprocessor = true;
+		break;
+	case StudioLanguage::Decorate:
+		// ZDoom DECORATE (https://zdoom.org/wiki/DECORATE): "+FLAG"/"-FLAG",
+		// A_ action functions and "Spawn:" state labels.
+		cLikeComments(d);
+		d.keywords = words("actor replaces native states goto stop loop wait fail const enum var action damagetype bright "
+			"fast slow nodelay canraise offset light monster projectile clearflags skip_super super");
+		d.secondaryPrefixes = words("A_");
+		d.preprocessor = true;
+		break;
+	case StudioLanguage::ZScript:
+		// GZDoom ZScript (https://zdoom.org/wiki/ZScript); 'Name' literals.
+		cLikeComments(d);
+		d.keywords = words("class struct extend replaces default states native virtual override action const enum static "
+			"private protected final abstract play ui clearscope version readonly in out return if else for while do until "
+			"switch case break continue let int uint int8 int16 uint8 uint16 float double bool string name sound color "
+			"vector2 vector3 void array map self super null true false goto stop loop wait fail mixin property flagdef "
+			"sealed internal transient meta deprecated latent foreach");
+		d.secondaryPrefixes = words("A_");
+		d.singleQuote = StudioSingleQuote::String;
+		d.preprocessor = true;
+		break;
+	case StudioLanguage::MapInfo:
+		// (Z)MAPINFO (https://zdoom.org/wiki/MAPINFO). Hexen-style lumps use
+		// ";" comments, which ZDoom's scanner still accepts.
+		cLikeComments(d);
+		d.lineCommentTokens << QStringLiteral(";");
+		d.keywords = words("map defaultmap adddefaultmap gamedefaults gameinfo cluster episode clearepisodes skill clearskills "
+			"include intermission automap automap_overlay doomednums spawnnums damagetype lookup next secretnext sky1 sky2 "
+			"music levelnum titlepatch par cdtrack lightning nojump nocrouch allowjump allowcrouch fallingdamage "
+			"nointermission enterpic exitpic intermusic levelname label endgame endpic");
+		break;
+	case StudioLanguage::SndInfo:
+		// SNDINFO (https://zdoom.org/wiki/SNDINFO): "$" commands.
+		cLikeComments(d);
+		d.lineCommentTokens << QStringLiteral(";");
+		d.keywords = words("$random $alias $limit $volume $pitchshift $pitchshiftrange $ambient $playersound $playersounddup "
+			"$playeralias $singular $rolloff $attenuation $musicvolume $registered $archivepath $map $mididevice $edfoverride "
+			"$ifdoom $ifheretic $ifhexen $ifstrife $endif");
+		d.pathWords = true;
+		break;
+	case StudioLanguage::AnimDefs:
+		// ANIMDEFS (https://zdoom.org/wiki/ANIMDEFS).
+		cLikeComments(d);
+		d.lineCommentTokens << QStringLiteral(";");
+		d.keywords = words("flat texture pic tics rand range warp warp2 switch on off sound cameratexture animateddoor "
+			"allowdecals oscillate optional opensound closesound fit worldpanning random");
+		break;
+	case StudioLanguage::Dehacked:
+		// DeHackEd patches and Boom's BEX extensions: "#" comment lines,
+		// "Thing 1 (Imp)" sections, "Key = value" lines, "[CODEPTR]".
+		d.lineCommentTokens = {QStringLiteral("#")};
+		d.lineCommentsAtLineStart = true;
+		d.keywords = words("Thing Frame Sound Ammo Weapon Pointer Cheat Misc Text Patch File Include Sprite");
+		d.doubleQuoteStrings = false;
+		d.stringEscapes = false;
+		break;
+	case StudioLanguage::ZDoomLump:
+		// GLDEFS, MENUDEF, SBARINFO, TEXTURES and the other ZDoom text lumps
+		// share one scanner: "//", "/* */", strings and "#include".
+		cLikeComments(d);
+		d.preprocessor = true;
+		break;
+	case StudioLanguage::Doom3Material:
+		// idTech4 materials (idLexer syntax); keyword lists from the
+		// Materials page's core/material_script.
+		cLikeComments(d);
+		d.keywords = materialGlobalKeywords(MaterialEngine::Doom3) + words("table material guide");
+		d.secondaryKeywords = materialStageKeywords(MaterialEngine::Doom3);
+		d.constants = words("add filter blend modulate none diffusemap bumpmap specularmap normal reflect skybox wobblesky "
+			"clamp zeroclamp alphazeroclamp nearest linear highquality forcehighquality nopicmip time sound "
+			"parm0 parm1 parm2 parm3 parm4 parm5 parm6 parm7 parm8 parm9 parm10 parm11 "
+			"global0 global1 global2 global3 global4 global5 global6 global7");
+		d.constantPrefixes = words("gl_ _");
+		d.preprocessor = true;
+		d.pathWords = true;
+		break;
+	case StudioLanguage::Doom3Gui:
+		// idTech4 GUI scripts: window kinds, event blocks and statements.
+		cLikeComments(d);
+		d.keywords = words("windowDef editDef choiceDef listDef sliderDef renderDef markerDef bindDef fieldDef htmlDef "
+			"onAction onActionRelease onTime onNamedEvent onEnter onExit onEsc onMouseEnter onMouseExit onActivate "
+			"onDeactivate onTrigger onFrame definefloat definevec4 float");
+		d.secondaryKeywords = words("set transition if else resetTime showCursor localSound runScript evalRegs resetCinematics");
+		d.constants = words("rect visible text font matcolor forecolor backcolor background bordercolor bordersize textscale "
+			"textalign textalignx textaligny noevents notime nocursor nowrap menugui modal shear rotate comment cvar choices "
+			"values listName hovercolor focuscolor");
+		d.preprocessor = true;
+		break;
+	case StudioLanguage::Doom3Script:
+		// idTech4 game and map scripts (Doom 3, Quake 4, Prey): '1 0 0'
+		// vectors and $name entity references.
+		cLikeComments(d);
+		d.keywords = words("void float vector entity string boolean object namespace scriptEvent thread return if else while "
+			"for do break continue true false NULL sys");
+		d.caseSensitiveKeywords = true;
+		d.singleQuote = StudioSingleQuote::Vector;
+		d.preprocessor = true;
+		break;
+	case StudioLanguage::Doom3Decl:
+		// Other idTech4 declarations: sound shaders, particles, articulated
+		// figures, effects, PDAs, string tables.
+		cLikeComments(d);
+		d.keywords = words("table material skin sound entityDef mapDef model fx particle articulatedFigure pda email video "
+			"audio guide");
+		d.secondaryKeywords = words("stage settings body constraint minDistance maxDistance volume shakes looping no_dups "
+			"no_occlusion private global unclamped omnidirectional leadinVolume count cycles bunching distribution "
+			"direction orientation speed size aspect rotation angle randomDistribution boundsExpansion fadeIn fadeOut "
+			"fadeIndex color fadeColor offset gravity depthHack delay duration restart decal light shake attachlight "
+			"attachentity launch trackorigin name");
+		d.preprocessor = true;
+		d.pathWords = true;
+		d.keyValuePairs = true;
+		break;
+	}
+	return d;
 }
 
-StudioLanguageDescriptor makeEntityDefDescriptor()
+// Built once: keyword lists, ids and file patterns do not change at runtime.
+const QVector<StudioLanguageDescriptor>& cachedDescriptors()
 {
-	// Entity definitions: QuakeED "/*QUAKED" blocks (.def/.ent) and Valve/Half-Life
-	// style forge game data (.fgd) class declarations.
-	StudioLanguageDescriptor descriptor;
-	descriptor.language = StudioLanguage::EntityDef;
-	descriptor.id = QStringLiteral("entity-def");
-	descriptor.displayName = QCoreApplication::translate("SlopStudioSyntaxHighlight", "Entity Definitions");
-	descriptor.extensions = { QStringLiteral(".def"), QStringLiteral(".fgd"), QStringLiteral(".ent") };
-	descriptor.lineCommentTokens = { QStringLiteral("//") };
-	descriptor.keywords = {
-		QStringLiteral("QUAKED"), QStringLiteral("@baseclass"), QStringLiteral("@BaseClass"),
-		QStringLiteral("@PointClass"), QStringLiteral("@SolidClass"), QStringLiteral("@NPCClass"),
-		QStringLiteral("@MoveClass"), QStringLiteral("@FilterClass"), QStringLiteral("@KeyFrameClass"),
-		QStringLiteral("@OverrideClass"), QStringLiteral("@include"), QStringLiteral("@mapsize"),
-		QStringLiteral("@MaterialExclusion"), QStringLiteral("entityDef"), QStringLiteral("inherit"),
-	};
-	descriptor.secondaryKeywords = {
-		QStringLiteral("base"), QStringLiteral("color"), QStringLiteral("size"), QStringLiteral("iconsprite"),
-		QStringLiteral("studio"), QStringLiteral("sprite"), QStringLiteral("model"), QStringLiteral("flags"),
-		QStringLiteral("choices"), QStringLiteral("string"), QStringLiteral("integer"), QStringLiteral("float"),
-		QStringLiteral("target_source"), QStringLiteral("target_destination"), QStringLiteral("color255"),
-		QStringLiteral("spawnflags"), QStringLiteral("angle"), QStringLiteral("readonly"),
-	};
-	descriptor.caseSensitiveKeywords = false;
-	return descriptor;
-}
-
-StudioLanguageDescriptor makeIniDescriptor()
-{
-	StudioLanguageDescriptor descriptor;
-	descriptor.language = StudioLanguage::Ini;
-	descriptor.id = QStringLiteral("ini");
-	descriptor.displayName = QCoreApplication::translate("SlopStudioSyntaxHighlight", "Key/Value Script");
-	descriptor.extensions = {
-		QStringLiteral(".ini"), QStringLiteral(".arena"), QStringLiteral(".menu"),
-		QStringLiteral(".bot"), QStringLiteral(".conf"),
-	};
-	descriptor.lineCommentTokens = { QStringLiteral(";"), QStringLiteral("#"), QStringLiteral("//") };
-	descriptor.keywords = {
-		QStringLiteral("true"), QStringLiteral("false"), QStringLiteral("yes"), QStringLiteral("no"),
-		QStringLiteral("on"), QStringLiteral("off"), QStringLiteral("enabled"), QStringLiteral("disabled"),
-	};
-	descriptor.caseSensitiveKeywords = false;
-	return descriptor;
-}
-
-StudioLanguageDescriptor makeJsonDescriptor()
-{
-	StudioLanguageDescriptor descriptor;
-	descriptor.language = StudioLanguage::Json;
-	descriptor.id = QStringLiteral("json");
-	descriptor.displayName = QCoreApplication::translate("SlopStudioSyntaxHighlight", "JSON");
-	descriptor.extensions = { QStringLiteral(".json"), QStringLiteral(".vsproj"), QStringLiteral(".vsmanifest") };
-	descriptor.keywords = { QStringLiteral("true"), QStringLiteral("false"), QStringLiteral("null") };
-	descriptor.caseSensitiveKeywords = true;
-	return descriptor;
-}
-
-StudioLanguageDescriptor makePlainTextDescriptor()
-{
-	StudioLanguageDescriptor descriptor;
-	descriptor.language = StudioLanguage::PlainText;
-	descriptor.id = QStringLiteral("plain-text");
-	descriptor.displayName = QCoreApplication::translate("SlopStudioSyntaxHighlight", "Plain Text");
-	descriptor.extensions = { QStringLiteral(".txt"), QStringLiteral(".log"), QStringLiteral(".md") };
-	return descriptor;
-}
-
-QVector<StudioLanguageDescriptor> buildDescriptors()
-{
-	QVector<StudioLanguageDescriptor> descriptors;
-	descriptors.append(makePlainTextDescriptor());
-	descriptors.append(makeConfigDescriptor());
-	descriptors.append(makeShaderDescriptor());
-	descriptors.append(makeQuakeCDescriptor());
-	descriptors.append(makeMapSourceDescriptor());
-	descriptors.append(makeEntityDefDescriptor());
-	descriptors.append(makeIniDescriptor());
-	descriptors.append(makeJsonDescriptor());
+	static const QVector<StudioLanguageDescriptor> descriptors = []() {
+		QVector<StudioLanguageDescriptor> values;
+		for (const StudioLanguage language : kLanguages) {
+			values << makeDescriptor(language);
+		}
+		return values;
+	}();
 	return descriptors;
+}
+
+const QHash<QString, StudioLanguage>& languagesById()
+{
+	static const QHash<QString, StudioLanguage> values = []() {
+		QHash<QString, StudioLanguage> map;
+		for (const StudioLanguage language : kLanguages) {
+			map.insert(QString::fromLatin1(languageIdOf(language)), language);
+		}
+		// Forgiving aliases for stored settings and CLI arguments.
+		const auto alias = [&map](const char* names, StudioLanguage language) {
+			for (const QString& name : words(names)) {
+				map.insert(name, language);
+			}
+		};
+		alias("text plaintext plain txt", StudioLanguage::PlainText);
+		alias("cfg console", StudioLanguage::Config);
+		alias("shader-script material q3shader", StudioLanguage::ShaderScript);
+		alias("quake-c qc qh", StudioLanguage::QuakeC);
+		alias("map mapsource", StudioLanguage::MapSource);
+		alias("def fgd entitydef", StudioLanguage::EntityDef);
+		alias("c c++ cxx cc h hpp", StudioLanguage::Cpp);
+		alias("py", StudioLanguage::Python);
+		alias("menu q3menu q3ui", StudioLanguage::Quake3Menu);
+		alias("arena bot infoblock", StudioLanguage::InfoBlock);
+		alias("dec", StudioLanguage::Decorate);
+		alias("zs zsc", StudioLanguage::ZScript);
+		alias("zmapinfo umapinfo emapinfo", StudioLanguage::MapInfo);
+		alias("deh bex", StudioLanguage::Dehacked);
+		alias("mtr", StudioLanguage::Doom3Material);
+		alias("gui", StudioLanguage::Doom3Gui);
+		return map;
+	}();
+	return values;
 }
 
 } // namespace
 
 QVector<StudioLanguageDescriptor> studioLanguageDescriptors()
 {
-	// Rebuilt per call so display names follow a language change at runtime.
-	return buildDescriptors();
+	// Display names are filled per call so they follow a language change.
+	QVector<StudioLanguageDescriptor> descriptors = cachedDescriptors();
+	for (StudioLanguageDescriptor& descriptor : descriptors) {
+		descriptor.displayName = languageDisplayName(descriptor.language);
+	}
+	return descriptors;
 }
 
 bool studioLanguageDescriptorFor(StudioLanguage language, StudioLanguageDescriptor* out)
 {
-	const QVector<StudioLanguageDescriptor> descriptors = buildDescriptors();
-	for (const StudioLanguageDescriptor& descriptor : descriptors) {
-		if (descriptor.language == language) {
-			if (out != nullptr) {
-				*out = descriptor;
-			}
-			return true;
-		}
-	}
+	const QVector<StudioLanguageDescriptor>& descriptors = cachedDescriptors();
+	const int index = static_cast<int>(language);
+	const bool known = index >= 0 && index < descriptors.size() && descriptors.at(index).language == language;
 	if (out != nullptr) {
-		*out = makePlainTextDescriptor();
+		*out = descriptors.at(known ? index : 0);
+		out->displayName = languageDisplayName(out->language);
 	}
-	return false;
+	return known;
 }
 
 StudioLanguage studioLanguageForPath(const QString& path)
@@ -394,51 +629,17 @@ StudioLanguage studioLanguageForPath(const QString& path)
 StudioLanguage studioLanguageFromId(const QString& id)
 {
 	const QString normalized = id.trimmed().toLower().replace(QLatin1Char('_'), QLatin1Char('-'));
-	if (normalized.isEmpty()) {
-		return StudioLanguage::PlainText;
-	}
-	const QVector<StudioLanguageDescriptor> descriptors = buildDescriptors();
-	for (const StudioLanguageDescriptor& descriptor : descriptors) {
-		if (descriptor.id == normalized) {
-			return descriptor.language;
-		}
-	}
-	// Tolerated aliases so stored settings and CLI arguments stay forgiving.
-	if (normalized == QStringLiteral("text") || normalized == QStringLiteral("plaintext")
-		|| normalized == QStringLiteral("plain")) {
-		return StudioLanguage::PlainText;
-	}
-	if (normalized == QStringLiteral("cfg") || normalized == QStringLiteral("console")) {
-		return StudioLanguage::Config;
-	}
-	if (normalized == QStringLiteral("shader-script") || normalized == QStringLiteral("material")) {
-		return StudioLanguage::ShaderScript;
-	}
-	if (normalized == QStringLiteral("quake-c") || normalized == QStringLiteral("qc")) {
-		return StudioLanguage::QuakeC;
-	}
-	if (normalized == QStringLiteral("map") || normalized == QStringLiteral("mapsource")) {
-		return StudioLanguage::MapSource;
-	}
-	if (normalized == QStringLiteral("def") || normalized == QStringLiteral("fgd")
-		|| normalized == QStringLiteral("entitydef")) {
-		return StudioLanguage::EntityDef;
-	}
-	return StudioLanguage::PlainText;
+	return languagesById().value(normalized, StudioLanguage::PlainText);
 }
 
 QString studioLanguageId(StudioLanguage language)
 {
-	StudioLanguageDescriptor descriptor;
-	studioLanguageDescriptorFor(language, &descriptor);
-	return descriptor.id;
+	return QString::fromLatin1(languageIdOf(language));
 }
 
 QString studioLanguageDisplayName(StudioLanguage language)
 {
-	StudioLanguageDescriptor descriptor;
-	studioLanguageDescriptorFor(language, &descriptor);
-	return descriptor.displayName;
+	return languageDisplayName(language);
 }
 
 StudioSyntaxTheme studioSyntaxTheme(bool lightTheme, bool highContrast)
@@ -507,12 +708,45 @@ StudioSyntaxTheme studioSyntaxTheme(bool lightTheme, bool highContrast)
 	return theme;
 }
 
+// ---- Highlighter ------------------------------------------------------------
+
 StudioSyntaxHighlighter::StudioSyntaxHighlighter(QTextDocument* document)
-	: QSyntaxHighlighter(document)
+	// The document stays the parent (so the highlighter goes with it) but is
+	// attached below, between this highlighter's two edit watchers.
+	: QSyntaxHighlighter(static_cast<QObject*>(document))
 {
+	m_sliceTimer = new QTimer(this);
+	m_sliceTimer->setSingleShot(true);
+	m_sliceTimer->setInterval(0);
+	connect(m_sliceTimer, &QTimer::timeout, this, [this]() { runSlice(kSliceBudgetNs); });
 	m_theme = studioSyntaxTheme(false, false);
 	studioLanguageDescriptorFor(m_language, &m_descriptor);
-	rebuildRules();
+	rebuildFormats();
+	rebuildWords();
+	if (!document) {
+		return;
+	}
+	// Slots run in connection order: the first marks where QSyntaxHighlighter's
+	// own pass over an edit begins, the last where it ends.
+	connect(document, &QTextDocument::contentsChange, this, [this](int, int, int) { beginEditRun(); });
+	setDocument(document);
+	connect(document, &QTextDocument::contentsChange, this, [this](int, int, int) { endEditRun(); });
+	if (!document->isEmpty() && isLarge()) {
+		// QSyntaxHighlighter has queued a full pass over the text, which in a
+		// large document would hold the window. It runs now, leaving every
+		// block as it is (cheap), and the slices do the work instead.
+		m_absorbing = true;
+		rehighlight();
+		m_absorbing = false;
+		highlightDocument();
+	}
+}
+
+StudioSyntaxHighlighter::~StudioSyntaxHighlighter()
+{
+	if (m_workToken != 0) {
+		studioWorkTracker().end(m_workToken);
+	}
 }
 
 void StudioSyntaxHighlighter::setLanguage(StudioLanguage language)
@@ -522,8 +756,8 @@ void StudioSyntaxHighlighter::setLanguage(StudioLanguage language)
 	}
 	m_language = language;
 	studioLanguageDescriptorFor(m_language, &m_descriptor);
-	rebuildRules();
-	rehighlight();
+	rebuildWords();
+	highlightDocument();
 }
 
 StudioLanguage StudioSyntaxHighlighter::language() const
@@ -537,8 +771,8 @@ void StudioSyntaxHighlighter::setTheme(const StudioSyntaxTheme& theme)
 		return;
 	}
 	m_theme = theme;
-	rebuildRules();
-	rehighlight();
+	rebuildFormats();
+	highlightDocument();
 }
 
 void StudioSyntaxHighlighter::setDiagnostics(const QVector<StudioDiagnosticMarker>& diagnostics)
@@ -547,6 +781,11 @@ void StudioSyntaxHighlighter::setDiagnostics(const QVector<StudioDiagnosticMarke
 		return;
 	}
 	m_diagnostics = diagnostics;
+	// Keyed by line, so each highlighted line looks up only its own marks.
+	m_diagnosticsByLine.clear();
+	for (const StudioDiagnosticMarker& marker : diagnostics) {
+		m_diagnosticsByLine[marker.line].push_back(marker);
+	}
 	rehighlightMarkedLines();
 }
 
@@ -556,7 +795,13 @@ void StudioSyntaxHighlighter::clearDiagnostics()
 		return;
 	}
 	m_diagnostics.clear();
+	m_diagnosticsByLine.clear();
 	rehighlightMarkedLines();
+}
+
+QVector<StudioDiagnosticMarker> StudioSyntaxHighlighter::diagnostics() const
+{
+	return m_diagnostics;
 }
 
 void StudioSyntaxHighlighter::rehighlightMarkedLines()
@@ -577,286 +822,1126 @@ void StudioSyntaxHighlighter::rehighlightMarkedLines()
 		}
 	}
 	m_markedLines.clear();
-	for (const StudioDiagnosticMarker& marker : std::as_const(m_diagnostics)) {
-		const QTextBlock block = text->findBlockByNumber(marker.line - 1);
+	for (auto it = m_diagnosticsByLine.constBegin(); it != m_diagnosticsByLine.constEnd(); ++it) {
+		const QTextBlock block = text->findBlockByNumber(it.key() - 1);
 		if (block.isValid()) {
 			blocks << block;
 			m_markedLines << QTextCursor(block);
 		}
 	}
 	QSet<int> done;
+	const bool large = isLarge();
 	for (const QTextBlock& block : std::as_const(blocks)) {
 		if (block.isValid() && !done.contains(block.blockNumber())) {
 			done.insert(block.blockNumber());
+			// The same budget as an edit: a line whose state changes does not
+			// carry the highlighting on through the rest of a large file.
+			m_budgetedRun = large;
+			m_runBlocks = 0;
+			m_runClock.start();
 			rehighlightBlock(block);
+			m_budgetedRun = false;
 		}
 	}
 }
 
-QVector<StudioDiagnosticMarker> StudioSyntaxHighlighter::diagnostics() const
+void StudioSyntaxHighlighter::rebuildFormats()
 {
-	return m_diagnostics;
+	const bool hc = m_theme.highContrast;
+	m_formats[RoleText] = makeFormat(m_theme.text);
+	m_formats[RoleComment] = makeFormat(m_theme.comment, false, true);
+	m_formats[RoleKeyword] = makeFormat(m_theme.keyword, true, false);
+	m_formats[RoleSecondary] = makeFormat(m_theme.secondaryKeyword, hc, hc);
+	m_formats[RoleString] = makeFormat(m_theme.stringLiteral, false, hc);
+	m_formats[RoleNumber] = makeFormat(m_theme.number);
+	m_formats[RoleDirective] = makeFormat(m_theme.directive, true, false);
+	m_formats[RoleValue] = makeFormat(m_theme.directive, hc, false);
+	m_formats[RoleIdentifier] = makeFormat(m_theme.identifier);
 }
 
-void StudioSyntaxHighlighter::rebuildRules()
+void StudioSyntaxHighlighter::rebuildWords()
 {
-	// Called once per language/theme change. Rules are applied in order and a
-	// later rule wins for overlapping ranges, so structural rules come first and
-	// strings/comments come last.
-	m_rules.clear();
-	m_blockCommentStart = QRegularExpression();
-	m_blockCommentEnd = QRegularExpression();
-	m_hasBlockComments = false;
-
-	const bool hc = m_theme.highContrast;
-	const QTextCharFormat keywordFormat = makeFormat(m_theme.keyword, true, false);
-	const QTextCharFormat secondaryFormat = makeFormat(m_theme.secondaryKeyword, hc, hc);
-	const QTextCharFormat stringFormat = makeFormat(m_theme.stringLiteral, false, hc);
-	const QTextCharFormat numberFormat = makeFormat(m_theme.number, false, false);
-	const QTextCharFormat directiveFormat = makeFormat(m_theme.directive, true, false);
-	const QTextCharFormat identifierFormat = makeFormat(m_theme.identifier, false, false);
-	m_commentFormat = makeFormat(m_theme.comment, false, true);
-
-	const QRegularExpression::PatternOptions keywordOptions = m_descriptor.caseSensitiveKeywords
-		? QRegularExpression::NoPatternOption
-		: QRegularExpression::CaseInsensitiveOption;
-
-	const auto addRule = [this](const QString& pattern,
-		const QTextCharFormat& format,
-		int captureGroup = 0,
-		QRegularExpression::PatternOptions options = QRegularExpression::NoPatternOption) {
-		if (pattern.isEmpty()) {
-			return;
+	const bool fold = !m_descriptor.caseSensitiveKeywords;
+	const auto fill = [fold](QSet<QString>& set, const QStringList& list) {
+		set.clear();
+		for (const QString& word : list) {
+			if (!word.isEmpty()) {
+				set.insert(fold ? word.toLower() : word);
+			}
 		}
-		QRegularExpression expression(pattern, options);
-		if (!expression.isValid()) {
-			return;
+	};
+	fill(m_keywords, m_descriptor.keywords);
+	fill(m_secondary, m_descriptor.secondaryKeywords);
+	fill(m_constants, m_descriptor.constants);
+	if (fold) {
+		for (QStringList* prefixes : {&m_descriptor.keywordPrefixes, &m_descriptor.secondaryPrefixes, &m_descriptor.constantPrefixes}) {
+			for (QString& prefix : *prefixes) {
+				prefix = prefix.toLower();
+			}
 		}
-		expression.optimize();
-		Rule rule;
-		rule.pattern = expression;
-		rule.format = format;
-		rule.captureGroup = captureGroup;
-		m_rules.append(rule);
+	}
+	std::fill(std::begin(m_special), std::end(m_special), false);
+	const auto special = [this](QChar c) {
+		if (c.unicode() < 128) {
+			m_special[c.unicode()] = true;
+		}
+	};
+	for (const QString& token : std::as_const(m_descriptor.lineCommentTokens)) {
+		if (!token.isEmpty()) {
+			special(token.at(0));
+		}
+	}
+	if (!m_descriptor.blockCommentStart.isEmpty()) {
+		special(m_descriptor.blockCommentStart.at(0));
+	}
+	if (m_descriptor.doubleQuoteStrings) {
+		special(QLatin1Char('"'));
+	}
+	if (m_descriptor.singleQuote != StudioSingleQuote::None) {
+		special(QLatin1Char('\''));
+	}
+	if (m_descriptor.preprocessor) {
+		special(QLatin1Char('#'));
+	}
+	if (m_descriptor.longBrackets) {
+		special(QLatin1Char('['));
+		special(QLatin1Char('-'));
+	}
+	if (m_language == StudioLanguage::EntityDef) {
+		// "*/" closes a QuakeED entity description.
+		special(QLatin1Char('*'));
+	}
+}
+
+int StudioSyntaxHighlighter::scanBlock(const QString& text, int previousState)
+{
+	const int length = static_cast<int>(text.size());
+	m_roles.fill(RoleText, length);
+	m_strings.clear();
+	m_lineMarked = false;
+	if (m_language == StudioLanguage::PlainText || length == 0) {
+		return previousState < 0 || m_language == StudioLanguage::PlainText ? kStateNormal : previousState;
+	}
+	const QChar* data = text.constData();
+	int firstNonSpace = 0;
+	while (firstNonSpace < length && data[firstNonSpace].isSpace()) {
+		++firstNonSpace;
+	}
+	const auto mark = [this, length](int from, int to, Role role) {
+		from = std::clamp(from, 0, length);
+		to = std::clamp(to, from, length);
+		std::fill(m_roles.begin() + from, m_roles.begin() + to, static_cast<quint8>(role));
+	};
+	int state = previousState < 0 ? kStateNormal : previousState;
+	int index = 0;
+	// The code read so far stops where a comment, string or directive begins.
+	int codeStart = 0;
+	const auto flush = [&](int to) {
+		if (to > codeStart) {
+			scanCode(text, codeStart, to, firstNonSpace);
+		}
 	};
 
-	// --- Language specific structure -------------------------------------
-	switch (m_language) {
-	case StudioLanguage::Config:
-		addRule(prefixAlternationPattern(m_descriptor.secondaryKeywords), secondaryFormat, 0, keywordOptions);
-		addRule(wordAlternationPattern(m_descriptor.keywords), keywordFormat, 0, keywordOptions);
-		// "+attack" / "-moveup" style key actions.
-		addRule(QStringLiteral(R"RX((?<![\w+-])[+-][A-Za-z_][A-Za-z0-9_]*)RX"), directiveFormat);
+	// A state this language cannot be in comes from the language a document
+	// had before; the pass from the top replaces it.
+	switch (stateKind(state)) {
+	case kStateBlockComment:
+		state = m_descriptor.blockCommentEnd.isEmpty() || m_descriptor.longBrackets ? kStateNormal : state;
 		break;
-	case StudioLanguage::ShaderScript:
-		// Shader/texture paths such as "textures/base_wall/foo".
-		addRule(QStringLiteral(R"RX([A-Za-z0-9_\-]+(?:/[A-Za-z0-9_\-.]+)+)RX"), identifierFormat);
-		addRule(wordAlternationPattern(m_descriptor.secondaryKeywords), secondaryFormat, 0, keywordOptions);
-		addRule(QStringLiteral(R"RX(\bGL_[A-Z0-9_]+\b)RX"), secondaryFormat);
-		addRule(wordAlternationPattern(m_descriptor.keywords), keywordFormat, 0, keywordOptions);
-		// The q3map_* family is open ended; match anything in the namespace.
-		addRule(QStringLiteral(R"RX(\bq3map_[A-Za-z0-9_]+\b)RX"), keywordFormat, 0,
-			QRegularExpression::CaseInsensitiveOption);
-		addRule(QStringLiteral(R"RX([{}])RX"), directiveFormat);
-		// Engine supplied image/vertex tokens: $lightmap, $whiteimage, $identity.
-		addRule(QStringLiteral(R"RX(\$[A-Za-z_][A-Za-z0-9_]*)RX"), directiveFormat);
+	case kStateQuaked:
+		state = m_language == StudioLanguage::EntityDef ? state : kStateNormal;
 		break;
-	case StudioLanguage::QuakeC:
-		addRule(wordAlternationPattern(m_descriptor.secondaryKeywords), secondaryFormat, 0, keywordOptions);
-		addRule(wordAlternationPattern(m_descriptor.keywords), keywordFormat, 0, keywordOptions);
-		// Frame macros and model directives: $frame, $modelname, ...
-		addRule(QStringLiteral(R"RX(\$[A-Za-z_][A-Za-z0-9_]*)RX"), directiveFormat);
-		// Vector literals are single quoted in QuakeC: '0 0 0'.
-		addRule(QStringLiteral(R"RX('[^'\n]*')RX"), numberFormat);
+	case kStateTripleDouble:
+	case kStateTripleSingle:
+		state = m_descriptor.tripleQuotedStrings ? state : kStateNormal;
 		break;
-	case StudioLanguage::MapSource:
-		// Plane points and patch control points: ( x y z ).
-		addRule(QStringLiteral(R"RX([()\[\]{}])RX"), identifierFormat);
-		// Texture / shader name directly after a plane's closing bracket.
-		addRule(QStringLiteral(R"RX(\)\s*([A-Za-z0-9_\-/\\.+*]+))RX"), identifierFormat, 1);
-		addRule(wordAlternationPattern(m_descriptor.keywords), keywordFormat, 0, keywordOptions);
-		addRule(wordAlternationPattern(m_descriptor.secondaryKeywords), secondaryFormat, 0, keywordOptions);
+	case kStateLongString:
+	case kStateLongComment:
+		state = m_descriptor.longBrackets ? state : kStateNormal;
 		break;
-	case StudioLanguage::EntityDef:
-		// QuakeED .def entity blocks open with "/*QUAKED" and close with "*/";
-		// the body is content, not a comment, so it is not treated as one.
-		addRule(QStringLiteral(R"RX(/\*\s*QUAKED)RX"), keywordFormat, 0, QRegularExpression::CaseInsensitiveOption);
-		addRule(QStringLiteral(R"RX(\*/)RX"), keywordFormat);
-		addRule(QStringLiteral(R"RX(@[A-Za-z_][A-Za-z0-9_]*)RX"), keywordFormat);
-		addRule(wordAlternationPattern(m_descriptor.secondaryKeywords), secondaryFormat, 0, keywordOptions);
-		addRule(wordAlternationPattern(m_descriptor.keywords), keywordFormat, 0, keywordOptions);
-		// Key names in "key(type) : "Label"" declarations.
-		addRule(QStringLiteral(R"RX(\b([A-Za-z_][A-Za-z0-9_]*)\s*\()RX"), directiveFormat, 1);
-		break;
-	case StudioLanguage::Ini:
-		addRule(QStringLiteral(R"RX(^\s*([A-Za-z_][A-Za-z0-9_.\-]*)\s*(?=[=:]))RX"), directiveFormat, 1);
-		addRule(QStringLiteral(R"RX(^\s*\[[^\]\n]*\])RX"), keywordFormat);
-		addRule(wordAlternationPattern(m_descriptor.keywords), secondaryFormat, 0, keywordOptions);
-		break;
-	case StudioLanguage::Json:
-		addRule(QStringLiteral(R"RX([{}\[\],:])RX"), identifierFormat);
-		addRule(wordAlternationPattern(m_descriptor.keywords), keywordFormat, 0, keywordOptions);
-		break;
-	case StudioLanguage::PlainText:
+	default:
+		state = kStateNormal;
 		break;
 	}
 
-	// --- Shared rules -----------------------------------------------------
-	if (m_language != StudioLanguage::PlainText) {
-		addRule(QString::fromLatin1(kNumberPattern), numberFormat);
+	// What the line before left open.
+	switch (stateKind(state)) {
+	case kStateBlockComment: {
+		const int end = static_cast<int>(text.indexOf(m_descriptor.blockCommentEnd));
+		if (end < 0) {
+			mark(0, length, RoleComment);
+			return state;
+		}
+		index = end + static_cast<int>(m_descriptor.blockCommentEnd.size());
+		mark(0, index, RoleComment);
+		state = kStateNormal;
+		break;
+	}
+	case kStateTripleDouble:
+	case kStateTripleSingle: {
+		const QChar quote = stateKind(state) == kStateTripleDouble ? QLatin1Char('"') : QLatin1Char('\'');
+		const int end = tripleQuoteClose(text, 0, quote, m_descriptor.stringEscapes);
+		if (end < 0) {
+			mark(0, length, RoleString);
+			return state;
+		}
+		mark(0, end, RoleString);
+		index = end;
+		state = kStateNormal;
+		break;
+	}
+	case kStateLongString:
+	case kStateLongComment: {
+		const Role role = stateKind(state) == kStateLongString ? RoleString : RoleComment;
+		const int end = longBracketClose(text, 0, stateLevel(state));
+		if (end < 0) {
+			mark(0, length, role);
+			return state;
+		}
+		mark(0, end, role);
+		index = end;
+		state = kStateNormal;
+		break;
+	}
+	default:
+		break;
+	}
+	codeStart = index;
+
+	while (index < length) {
+		const QChar c = data[index];
+		if (c.unicode() >= 128 || !m_special[c.unicode()]) {
+			++index;
+			continue;
+		}
+		if (state == kStateQuaked) {
+			if (c == QLatin1Char('*') && index + 1 < length && data[index + 1] == QLatin1Char('/')) {
+				flush(index);
+				mark(index, index + 2, RoleKeyword);
+				index += 2;
+				codeStart = index;
+				state = kStateNormal;
+				continue;
+			}
+		}
+		// A preprocessor line: the directive, then "<path>" for an include,
+		// then ordinary code (a trailing comment still reads as one).
+		if (m_descriptor.preprocessor && c == QLatin1Char('#') && index == firstNonSpace) {
+			flush(index);
+			int end = index + 1;
+			while (end < length && (data[end] == QLatin1Char(' ') || data[end] == QLatin1Char('\t'))) {
+				++end;
+			}
+			while (end < length && isWordCharacter(data[end])) {
+				++end;
+			}
+			mark(index, end, RoleDirective);
+			int next = end;
+			while (next < length && data[next].isSpace()) {
+				++next;
+			}
+			if (next < length && data[next] == QLatin1Char('<')) {
+				const int close = static_cast<int>(text.indexOf(QLatin1Char('>'), next));
+				end = close < 0 ? length : close + 1;
+				mark(next, end, RoleString);
+			}
+			index = end;
+			codeStart = index;
+			continue;
+		}
+		if (m_descriptor.longBrackets) {
+			if (c == QLatin1Char('-') && index + 2 < length && data[index + 1] == QLatin1Char('-')) {
+				const int level = longBracketLevel(text, index + 2);
+				if (level >= 0) {
+					flush(index);
+					const int end = longBracketClose(text, index + 2 + level + 2, level);
+					if (end < 0) {
+						mark(index, length, RoleComment);
+						return longState(kStateLongComment, level);
+					}
+					mark(index, end, RoleComment);
+					index = end;
+					codeStart = index;
+					continue;
+				}
+			}
+			if (c == QLatin1Char('[')) {
+				const int level = longBracketLevel(text, index);
+				if (level >= 0) {
+					flush(index);
+					const int end = longBracketClose(text, index + level + 2, level);
+					if (end < 0) {
+						mark(index, length, RoleString);
+						return longState(kStateLongString, level);
+					}
+					mark(index, end, RoleString);
+					index = end;
+					codeStart = index;
+					continue;
+				}
+			}
+		}
+		if (!m_descriptor.lineCommentsAtLineStart || index == firstNonSpace) {
+			bool comment = false;
+			for (const QString& token : std::as_const(m_descriptor.lineCommentTokens)) {
+				if (!token.isEmpty() && token.at(0) == c && matchesAt(text, index, token)) {
+					comment = true;
+					break;
+				}
+			}
+			if (comment) {
+				flush(index);
+				mark(index, length, RoleComment);
+				codeStart = length;
+				index = length;
+				break;
+			}
+		}
+		if (state != kStateQuaked && !m_descriptor.blockCommentStart.isEmpty() && matchesAt(text, index, m_descriptor.blockCommentStart)) {
+			flush(index);
+			const int body = index + static_cast<int>(m_descriptor.blockCommentStart.size());
+			if (m_language == StudioLanguage::EntityDef) {
+				const int quaked = quakedOpening(text, body);
+				if (quaked >= 0) {
+					mark(index, quaked, RoleKeyword);
+					index = quaked;
+					codeStart = index;
+					state = kStateQuaked;
+					continue;
+				}
+			}
+			const int end = static_cast<int>(text.indexOf(m_descriptor.blockCommentEnd, body));
+			if (end < 0) {
+				mark(index, length, RoleComment);
+				return kStateBlockComment;
+			}
+			const int closed = end + static_cast<int>(m_descriptor.blockCommentEnd.size());
+			mark(index, closed, RoleComment);
+			index = closed;
+			codeStart = index;
+			continue;
+		}
+		const bool doubleQuote = c == QLatin1Char('"') && m_descriptor.doubleQuoteStrings;
+		const bool singleQuote = c == QLatin1Char('\'') && m_descriptor.singleQuote != StudioSingleQuote::None;
+		if (doubleQuote || singleQuote) {
+			flush(index);
+			if (m_descriptor.tripleQuotedStrings && index + 2 < length && data[index + 1] == c && data[index + 2] == c) {
+				const int end = tripleQuoteClose(text, index + 3, c, m_descriptor.stringEscapes);
+				if (end < 0) {
+					mark(index, length, RoleString);
+					return doubleQuote ? kStateTripleDouble : kStateTripleSingle;
+				}
+				mark(index, end, RoleString);
+				index = end;
+				codeStart = index;
+				continue;
+			}
+			// An unterminated string stops at the end of its line, so a
+			// half-typed literal does not run on into the rest of the file.
+			int end = index + 1;
+			while (end < length && data[end] != c) {
+				if (m_descriptor.stringEscapes && data[end] == QLatin1Char('\\')) {
+					++end;
+				}
+				++end;
+			}
+			end = std::min(length, end + 1);
+			mark(index, end, singleQuote && m_descriptor.singleQuote == StudioSingleQuote::Vector ? RoleNumber : RoleString);
+			if (doubleQuote) {
+				m_strings.push_back({index, end});
+			}
+			index = end;
+			codeStart = index;
+			continue;
+		}
+		++index;
+	}
+	flush(length);
+	markStringPairs(text);
+	return state;
+}
+
+StudioSyntaxHighlighter::Role StudioSyntaxHighlighter::wordRole(const QString& text, int from, int length) const
+{
+	QString word = QString::fromRawData(text.constData() + from, length);
+	if (!m_descriptor.caseSensitiveKeywords) {
+		for (const QChar c : std::as_const(word)) {
+			if (c.isUpper()) {
+				word = word.toLower();
+				break;
+			}
+		}
+	}
+	if (m_keywords.contains(word)) {
+		return RoleKeyword;
+	}
+	if (m_secondary.contains(word)) {
+		return RoleSecondary;
+	}
+	if (m_constants.contains(word)) {
+		return RoleValue;
+	}
+	const auto prefixed = [&word](const QStringList& prefixes) {
+		for (const QString& prefix : prefixes) {
+			if (word.size() > prefix.size() && word.startsWith(prefix)) {
+				return true;
+			}
+		}
+		return false;
+	};
+	if (prefixed(m_descriptor.keywordPrefixes)) {
+		return RoleKeyword;
+	}
+	if (prefixed(m_descriptor.secondaryPrefixes)) {
+		return RoleSecondary;
+	}
+	if (prefixed(m_descriptor.constantPrefixes)) {
+		return RoleValue;
+	}
+	return RoleText;
+}
+
+void StudioSyntaxHighlighter::scanCode(const QString& text, int from, int to, int firstNonSpace)
+{
+	const QChar* data = text.constData();
+	const StudioLanguage language = m_language;
+	const auto mark = [this](int start, int end, Role role) {
+		std::fill(m_roles.begin() + start, m_roles.begin() + end, static_cast<quint8>(role));
+	};
+	const bool lineStart = from <= firstNonSpace && firstNonSpace < to;
+	int index = from;
+
+	// Whole-line forms: "[section]" and "key = value" in INI and DeHackEd.
+	if (lineStart && (language == StudioLanguage::Ini || language == StudioLanguage::Dehacked)) {
+		if (data[firstNonSpace] == QLatin1Char('[')) {
+			const int close = static_cast<int>(text.indexOf(QLatin1Char(']'), firstNonSpace));
+			if (close >= 0 && close < to) {
+				mark(firstNonSpace, close + 1, RoleKeyword);
+				index = close + 1;
+			}
+		} else {
+			int equals = -1;
+			for (int at = firstNonSpace; at < to; ++at) {
+				if (data[at] == QLatin1Char('=') || (language == StudioLanguage::Ini && data[at] == QLatin1Char(':'))) {
+					equals = at;
+					break;
+				}
+			}
+			if (equals > firstNonSpace) {
+				int keyEnd = equals;
+				while (keyEnd > firstNonSpace && data[keyEnd - 1].isSpace()) {
+					--keyEnd;
+				}
+				mark(firstNonSpace, keyEnd, RoleDirective);
+				index = equals + 1;
+			}
+		}
 	}
 
+	// The last character before this run that was not a space: a texture
+	// name follows a plane's ")" in a map.
+	QChar previous;
+	for (int at = index - 1; at >= 0; --at) {
+		if (!data[at].isSpace()) {
+			previous = data[at];
+			break;
+		}
+	}
+	const bool flagLine = lineStart && (data[firstNonSpace] == QLatin1Char('+') || data[firstNonSpace] == QLatin1Char('-'));
+
+	while (index < to) {
+		const QChar c = data[index];
+		if (c.isSpace()) {
+			++index;
+			continue;
+		}
+		const QChar before = index > 0 ? data[index - 1] : QChar();
+		const QChar next = index + 1 < to ? data[index + 1] : QChar();
+
+		// Map texture names: whatever follows a plane's closing bracket.
+		if (language == StudioLanguage::MapSource && previous == QLatin1Char(')') && c != QLatin1Char('(') && c != QLatin1Char(')')) {
+			int end = index;
+			while (end < to && !data[end].isSpace() && data[end] != QLatin1Char('(') && data[end] != QLatin1Char('"')) {
+				++end;
+			}
+			end = std::max(end, index + 1);
+			mark(index, end, RoleIdentifier);
+			previous = data[end - 1];
+			index = end;
+			continue;
+		}
+
+		// "+attack" key actions in configs; "+SOLID" flags in DECORATE and ZScript.
+		const bool flags = language == StudioLanguage::Config
+			|| ((language == StudioLanguage::Decorate || language == StudioLanguage::ZScript) && flagLine);
+		if (flags && (c == QLatin1Char('+') || c == QLatin1Char('-')) && (next.isLetter() || next == QLatin1Char('_'))
+			&& !isWordCharacter(before) && before != QLatin1Char('+') && before != QLatin1Char('-')) {
+			int end = index + 1;
+			while (end < to && (isWordCharacter(data[end]) || (language != StudioLanguage::Config && data[end] == QLatin1Char('.')))) {
+				++end;
+			}
+			mark(index, end, RoleDirective);
+			previous = data[end - 1];
+			index = end;
+			continue;
+		}
+
+		// Numbers, with a sign where nothing word-like comes just before.
+		const bool sign = (c == QLatin1Char('-') || c == QLatin1Char('+')) && !isWordCharacter(before)
+			&& before != QLatin1Char('$') && before != QLatin1Char('.') && before != QLatin1Char(')') && before != QLatin1Char(']');
+		const bool startsNumber = c.isDigit()
+			|| (sign && (next.isDigit() || (next == QLatin1Char('.') && index + 2 < to && data[index + 2].isDigit())))
+			|| (c == QLatin1Char('.') && next.isDigit() && !isWordCharacter(before));
+		if (startsNumber) {
+			int end = index;
+			if (c == QLatin1Char('-') || c == QLatin1Char('+')) {
+				++end;
+			}
+			if (end + 2 < to && data[end] == QLatin1Char('0') && (data[end + 1] == QLatin1Char('x') || data[end + 1] == QLatin1Char('X'))
+				&& isHexDigit(data[end + 2])) {
+				end += 2;
+				while (end < to && isHexDigit(data[end])) {
+					++end;
+				}
+			} else {
+				while (end < to && data[end].isDigit()) {
+					++end;
+				}
+				if (end + 1 < to && data[end] == QLatin1Char('.') && data[end + 1].isDigit()) {
+					++end;
+					while (end < to && data[end].isDigit()) {
+						++end;
+					}
+				}
+				if (end < to && (data[end] == QLatin1Char('e') || data[end] == QLatin1Char('E'))) {
+					int exponent = end + 1;
+					if (exponent < to && (data[exponent] == QLatin1Char('-') || data[exponent] == QLatin1Char('+'))) {
+						++exponent;
+					}
+					if (exponent < to && data[exponent].isDigit()) {
+						end = exponent;
+						while (end < to && data[end].isDigit()) {
+							++end;
+						}
+					}
+				}
+			}
+			if (language == StudioLanguage::Cpp || language == StudioLanguage::ZScript) {
+				static const QString suffixes = QStringLiteral("fFuUlL");
+				while (end < to && suffixes.contains(data[end])) {
+					++end;
+				}
+			}
+			mark(index, end, RoleNumber);
+			previous = data[end - 1];
+			index = end;
+			continue;
+		}
+
+		// "$frame" macros, "$lightmap" images, "$random" SNDINFO commands and
+		// "$player1" entity references, each one token.
+		if (c == QLatin1Char('$') && (next.isLetter() || next == QLatin1Char('_'))) {
+			Role role = RoleCount;
+			switch (language) {
+			case StudioLanguage::QuakeC: role = RoleDirective; break;
+			case StudioLanguage::ShaderScript: role = RoleValue; break;
+			case StudioLanguage::SndInfo: role = RoleKeyword; break;
+			case StudioLanguage::Doom3Script: role = RoleIdentifier; break;
+			default: break;
+			}
+			if (role != RoleCount) {
+				int end = index + 1;
+				while (end < to && isWordCharacter(data[end])) {
+					++end;
+				}
+				mark(index, end, role);
+				previous = data[end - 1];
+				index = end;
+				continue;
+			}
+		}
+		// "@PointClass" in game data; "@decorator" in Python.
+		if (c == QLatin1Char('@') && (next.isLetter() || next == QLatin1Char('_'))
+			&& (language == StudioLanguage::EntityDef || language == StudioLanguage::Python)) {
+			int end = index + 1;
+			while (end < to && (isWordCharacter(data[end]) || (language == StudioLanguage::Python && data[end] == QLatin1Char('.')))) {
+				++end;
+			}
+			mark(index, end, language == StudioLanguage::EntityDef ? RoleKeyword : RoleDirective);
+			previous = data[end - 1];
+			index = end;
+			continue;
+		}
+		// QuakeC builtin numbers: "void(entity e) remove = #15;".
+		if (c == QLatin1Char('#') && language == StudioLanguage::QuakeC) {
+			int end = index + 1;
+			while (end < to && data[end] == QLatin1Char(' ')) {
+				++end;
+			}
+			if (end < to && data[end].isDigit()) {
+				while (end < to && data[end].isDigit()) {
+					++end;
+				}
+				mark(index, end, RoleDirective);
+				previous = data[end - 1];
+				index = end;
+				continue;
+			}
+		}
+
+		if (c.isLetter() || c == QLatin1Char('_')) {
+			int end = index + 1;
+			while (end < to && isWordCharacter(data[end])) {
+				++end;
+			}
+			Role role = RoleText;
+			if (m_descriptor.pathWords && end < to && data[end] == QLatin1Char('/')) {
+				// "textures/base_wall/a", "misc/secret", "bots/sarge_c.c".
+				while (end < to && (isWordCharacter(data[end]) || data[end] == QLatin1Char('/') || data[end] == QLatin1Char('.')
+					|| data[end] == QLatin1Char('-') || data[end] == QLatin1Char('+'))) {
+					++end;
+				}
+				role = RoleIdentifier;
+			} else {
+				role = wordRole(text, index, end - index);
+				const bool firstWord = index == firstNonSpace;
+				if ((language == StudioLanguage::Decorate || language == StudioLanguage::ZScript) && firstWord && role != RoleKeyword) {
+					// State labels: "Spawn:", "Death.Fire:" (not "Class::Member").
+					int label = end;
+					while (label + 1 < to && data[label] == QLatin1Char('.') && isWordCharacter(data[label + 1])) {
+						label += 2;
+						while (label < to && isWordCharacter(data[label])) {
+							++label;
+						}
+					}
+					if (label < to && data[label] == QLatin1Char(':') && !(label + 1 < to && data[label + 1] == QLatin1Char(':'))) {
+						end = label;
+						role = RoleDirective;
+					}
+				} else if (language == StudioLanguage::Acs && end - index == 1 && end < to && data[end] == QLatin1Char(':')) {
+					// Print casts: Print(s:"Health ", d:health).
+					role = RoleDirective;
+				} else if (language == StudioLanguage::InfoBlock && firstWord) {
+					// The key of a "key value" line.
+					role = RoleDirective;
+				} else if (language == StudioLanguage::EntityDef && role == RoleText) {
+					// Key declarations: "health(integer) : "Health"".
+					int after = end;
+					while (after < to && data[after] == QLatin1Char(' ')) {
+						++after;
+					}
+					if (after < to && data[after] == QLatin1Char('(')) {
+						role = RoleDirective;
+					}
+				}
+			}
+			if (role != RoleText) {
+				mark(index, end, role);
+			}
+			previous = data[end - 1];
+			index = end;
+			continue;
+		}
+
+		// Structure.
+		switch (language) {
+		case StudioLanguage::ShaderScript:
+		case StudioLanguage::Doom3Material:
+			if (c == QLatin1Char('{') || c == QLatin1Char('}')) {
+				mark(index, index + 1, RoleDirective);
+			}
+			break;
+		case StudioLanguage::MapSource:
+			if (QStringView(u"()[]{}").contains(c)) {
+				mark(index, index + 1, RoleIdentifier);
+			}
+			break;
+		case StudioLanguage::Json:
+			if (QStringView(u"{}[],:").contains(c)) {
+				mark(index, index + 1, RoleIdentifier);
+			}
+			break;
+		default:
+			break;
+		}
+		previous = c;
+		++index;
+	}
+}
+
+void StudioSyntaxHighlighter::markStringPairs(const QString& text)
+{
+	if (m_strings.isEmpty()) {
+		return;
+	}
+	const QChar* data = text.constData();
+	const int length = static_cast<int>(text.size());
+	const auto markKey = [this](const StringSpan& span) {
+		std::fill(m_roles.begin() + span.start, m_roles.begin() + span.end, static_cast<quint8>(RoleDirective));
+	};
 	if (m_language == StudioLanguage::Json) {
-		// Object keys read as directives, values as strings.
-		addRule(QString::fromLatin1(kStringPattern), stringFormat);
-		addRule(QStringLiteral(R"RX(("(?:[^"\\\n]|\\.)*")\s*:)RX"), directiveFormat, 1);
-	} else if (m_language != StudioLanguage::PlainText && m_language != StudioLanguage::MapSource) {
-		addRule(QString::fromLatin1(kStringPattern), stringFormat);
-	} else if (m_language == StudioLanguage::MapSource) {
-		// Lone quoted runs (a key/value pair split across lines) still read as strings.
-		addRule(QStringLiteral(R"RX("[^"\n]*")RX"), stringFormat);
-		// Quoted key/value pairs: the key reads as a directive, the value as a string.
-		addRule(QStringLiteral(R"RX("([^"\n]*)"\s+"([^"\n]*)")RX"), stringFormat, 2);
-		addRule(QStringLiteral(R"RX("([^"\n]*)"\s+"([^"\n]*)")RX"), directiveFormat, 1);
+		// Object keys read as names, values as strings.
+		for (const StringSpan& span : std::as_const(m_strings)) {
+			int after = span.end;
+			while (after < length && data[after].isSpace()) {
+				++after;
+			}
+			if (after < length && data[after] == QLatin1Char(':')) {
+				markKey(span);
+			}
+		}
+		return;
 	}
+	if (!m_descriptor.keyValuePairs || m_strings.size() < 2) {
+		return;
+	}
+	// "key" "value" as the line's first two tokens.
+	const StringSpan& key = m_strings.at(0);
+	const StringSpan& value = m_strings.at(1);
+	for (int at = 0; at < key.start; ++at) {
+		if (!data[at].isSpace() && data[at] != QLatin1Char('{')) {
+			return;
+		}
+	}
+	for (int at = key.end; at < value.start; ++at) {
+		if (!data[at].isSpace()) {
+			return;
+		}
+	}
+	if (key.end > key.start + 1 && data[key.end - 1] == QLatin1Char('"')) {
+		markKey(key);
+	}
+}
 
-	// Comments win over everything above.
-	addRule(lineCommentPattern(m_descriptor.lineCommentTokens), m_commentFormat);
+void StudioSyntaxHighlighter::markDiagnostics(int lineNumber, int length)
+{
+	const auto found = m_diagnosticsByLine.constFind(lineNumber);
+	if (found == m_diagnosticsByLine.constEnd() || length <= 0) {
+		return;
+	}
+	m_marks.fill(0, length);
+	for (const StudioDiagnosticMarker& marker : found.value()) {
+		// Column 0 (or out of range) means the whole line; length 0 means "to
+		// end of line". Everything is clamped to the block we actually have.
+		const int start = std::clamp(marker.column > 0 ? marker.column - 1 : 0, 0, length - 1);
+		const int span = std::min(marker.length > 0 ? marker.length : length - start, length - start);
+		if (span <= 0) {
+			continue;
+		}
+		const quint8 level = marker.severity.compare(QStringLiteral("error"), Qt::CaseInsensitive) == 0 ? 2 : 1;
+		for (int index = start; index < start + span; ++index) {
+			m_marks[index] = std::max(m_marks[index], level);
+		}
+		m_lineMarked = true;
+	}
+}
 
-	if (!m_descriptor.blockCommentStart.isEmpty() && !m_descriptor.blockCommentEnd.isEmpty()) {
-		m_blockCommentStart = QRegularExpression(QRegularExpression::escape(m_descriptor.blockCommentStart));
-		m_blockCommentEnd = QRegularExpression(QRegularExpression::escape(m_descriptor.blockCommentEnd));
-		m_blockCommentStart.optimize();
-		m_blockCommentEnd.optimize();
-		m_hasBlockComments = m_blockCommentStart.isValid() && m_blockCommentEnd.isValid();
+QTextCharFormat StudioSyntaxHighlighter::markedFormat(Role role, quint8 mark) const
+{
+	// The underline joins the syntax colour instead of replacing it.
+	QTextCharFormat format = m_formats[role];
+	format.setUnderlineStyle(QTextCharFormat::SpellCheckUnderline);
+	QColor underline = mark == 2 ? m_theme.errorUnderline : m_theme.warningUnderline;
+	if (!underline.isValid()) {
+		underline = m_theme.text;
+	}
+	if (underline.isValid()) {
+		format.setUnderlineColor(underline);
+	}
+	return format;
+}
+
+void StudioSyntaxHighlighter::applyRoles(int length)
+{
+	int index = 0;
+	while (index < length) {
+		const quint8 role = m_roles.at(index);
+		const quint8 mark = m_lineMarked ? m_marks.at(index) : 0;
+		int end = index + 1;
+		while (end < length && m_roles.at(end) == role && (!m_lineMarked || m_marks.at(end) == mark)) {
+			++end;
+		}
+		setFormat(index, end - index, mark != 0 ? markedFormat(Role(role), mark) : m_formats[role]);
+		index = end;
+	}
+}
+
+QVector<QTextLayout::FormatRange> StudioSyntaxHighlighter::roleRanges(int length) const
+{
+	// The ranges QSyntaxHighlighter would store for the same roles.
+	QVector<QTextLayout::FormatRange> ranges;
+	const QTextCharFormat none;
+	int index = 0;
+	while (index < length) {
+		const quint8 role = m_roles.at(index);
+		const quint8 mark = m_lineMarked ? m_marks.at(index) : 0;
+		int end = index + 1;
+		while (end < length && m_roles.at(end) == role && (!m_lineMarked || m_marks.at(end) == mark)) {
+			++end;
+		}
+		QTextLayout::FormatRange range;
+		range.start = index;
+		range.length = end - index;
+		range.format = mark != 0 ? markedFormat(Role(role), mark) : m_formats[role];
+		if (range.format != none) {
+			ranges << range;
+		}
+		index = end;
+	}
+	return ranges;
+}
+
+void StudioSyntaxHighlighter::keepCurrentBlock()
+{
+	// Writes back the formats the block has, and leaves its state alone, so
+	// QSyntaxHighlighter's pass stops here.
+	const QList<QTextLayout::FormatRange> ranges = currentBlock().layout()->formats();
+	for (const QTextLayout::FormatRange& range : ranges) {
+		setFormat(range.start, range.length, range.format);
 	}
 }
 
 void StudioSyntaxHighlighter::highlightBlock(const QString& text)
 {
-	const int length = text.length();
-	if (length > 0 && m_theme.text.isValid()) {
-		setFormat(0, length, makeFormat(m_theme.text));
+	if (m_absorbing) {
+		keepCurrentBlock();
+		return;
 	}
-
-	for (const Rule& rule : m_rules) {
-		QRegularExpressionMatchIterator iterator = rule.pattern.globalMatch(text);
-		while (iterator.hasNext()) {
-			const QRegularExpressionMatch match = iterator.next();
-			const int group = rule.captureGroup;
-			if (group > match.lastCapturedIndex()) {
-				continue;
-			}
-			const int start = static_cast<int>(match.capturedStart(group));
-			const int matched = static_cast<int>(match.capturedLength(group));
-			if (start < 0 || matched <= 0 || start >= length) {
-				continue;
-			}
-			setFormat(start, std::min(matched, length - start), rule.format);
+	if (m_budgetedRun && m_runBlocks > 0) {
+		const QTextBlock block = currentBlock();
+		if (m_runClock.nsecsElapsed() > kSliceBudgetNs) {
+			// The edit has had its time: the rest waits for the next slice.
+			keepCurrentBlock();
+			deferBlock(block);
+			return;
+		}
+		if (m_sweepActive && block.userState() == -1 && block.position() >= m_sweepNext.position()) {
+			// Not reached by the pass from the top yet; it will be.
+			keepCurrentBlock();
+			return;
 		}
 	}
-
-	setCurrentBlockState(0);
-	if (m_hasBlockComments) {
-		// A "/*" that sits inside a line comment must not open a block comment.
-		const int lineCommentStart = firstLineCommentIndex(text, m_descriptor.lineCommentTokens);
-
-		int startIndex = 0;
-		if (previousBlockState() != 1) {
-			startIndex = static_cast<int>(text.indexOf(m_blockCommentStart));
-			if (startIndex >= 0 && lineCommentStart >= 0 && startIndex > lineCommentStart) {
-				startIndex = -1;
-			}
-		}
-
-		while (startIndex >= 0 && startIndex <= length) {
-			const QRegularExpressionMatch endMatch = m_blockCommentEnd.match(text, startIndex);
-			int commentLength = 0;
-			if (!endMatch.hasMatch()) {
-				setCurrentBlockState(1);
-				commentLength = length - startIndex;
-			} else {
-				commentLength = static_cast<int>(endMatch.capturedEnd()) - startIndex;
-			}
-			if (commentLength <= 0) {
-				break;
-			}
-			commentLength = std::min(commentLength, length - startIndex);
-			setFormat(startIndex, commentLength, m_commentFormat);
-
-			const int searchFrom = startIndex + commentLength;
-			if (searchFrom >= length) {
-				break;
-			}
-			startIndex = static_cast<int>(text.indexOf(m_blockCommentStart, searchFrom));
-			if (startIndex >= 0 && lineCommentStart >= searchFrom && startIndex > lineCommentStart) {
-				startIndex = -1;
-			}
-		}
+	++m_runBlocks;
+	const int state = scanBlock(text, previousBlockState());
+	if (!m_diagnosticsByLine.isEmpty()) {
+		markDiagnostics(currentBlock().blockNumber() + 1, static_cast<int>(text.size()));
 	}
-
-	applyDiagnostics(text);
+	applyRoles(static_cast<int>(text.size()));
+	setCurrentBlockState(state);
 }
 
-void StudioSyntaxHighlighter::applyDiagnostics(const QString& text)
+// ---- Progressive highlighting -----------------------------------------------
+
+bool StudioSyntaxHighlighter::isLarge() const
 {
-	if (m_diagnostics.isEmpty()) {
+	const QTextDocument* text = document();
+	return text && text->characterCount() > kProgressiveCharacterLimit;
+}
+
+bool StudioSyntaxHighlighter::hiddenFromEditor() const
+{
+	return m_editor && m_editor->document() != document();
+}
+
+bool StudioSyntaxHighlighter::highlightPending() const
+{
+	return m_sweepActive || m_resumeActive;
+}
+
+void StudioSyntaxHighlighter::highlightDocument()
+{
+	QTextDocument* text = document();
+	if (!text) {
 		return;
 	}
-	const int length = text.length();
-	if (length <= 0) {
+	if (hiddenFromEditor()) {
+		// Nobody sees it: highlight it when an editor shows it again.
+		m_deferred = true;
+		stopSweep();
+		m_resumeActive = false;
+		refreshWork();
 		return;
 	}
-	const int lineNumber = currentBlock().blockNumber() + 1;
+	m_deferred = false;
+	if (!isLarge()) {
+		stopSweep();
+		m_resumeActive = false;
+		refreshWork();
+		rehighlight();
+		return;
+	}
+	startSweep();
+}
 
-	for (const StudioDiagnosticMarker& marker : m_diagnostics) {
-		if (marker.line != lineNumber) {
-			continue;
-		}
+void StudioSyntaxHighlighter::showIn(QPlainTextEdit* editor)
+{
+	m_editor = editor;
+	if (!editor || editor->document() != document()) {
+		return;
+	}
+	if (m_deferred) {
+		highlightDocument();
+		return;
+	}
+	if (m_sweepActive) {
+		QElapsedTimer clock;
+		clock.start();
+		highlightVisibleBlocks(kSliceBudgetNs, clock);
+		scheduleSlice();
+	}
+}
 
-		// Column 0 (or out of range) means the whole line; length 0 means "to
-		// end of line". Everything is clamped to the block we actually have.
-		int start = marker.column > 0 ? marker.column - 1 : 0;
-		if (start < 0) {
-			start = 0;
-		}
-		if (start >= length) {
-			start = length - 1;
-		}
-		int span = marker.length > 0 ? marker.length : length - start;
-		if (span <= 0) {
-			continue;
-		}
-		span = std::min(span, length - start);
-		if (span <= 0) {
-			continue;
-		}
+void StudioSyntaxHighlighter::finishPendingHighlight()
+{
+	while (highlightPending()) {
+		runSlice(std::numeric_limits<qint64>::max());
+	}
+	m_sliceTimer->stop();
+}
 
-		const bool isError = marker.severity.compare(QStringLiteral("error"), Qt::CaseInsensitive) == 0;
-		QColor underline = isError ? m_theme.errorUnderline : m_theme.warningUnderline;
-		if (!underline.isValid()) {
-			underline = m_theme.text;
-		}
+void StudioSyntaxHighlighter::startSweep()
+{
+	QTextDocument* text = document();
+	if (!text) {
+		return;
+	}
+	// A default cursor has no document to ask about.
+	if (m_sweepNext.isNull() || m_sweepNext.document() != text) {
+		m_sweepNext = QTextCursor(text);
+	}
+	m_sweepNext.setPosition(0);
+	m_sweepActive = true;
+	// The pass from the top covers what edits left behind.
+	m_resumeActive = false;
+	m_visibleFirst = -1;
+	m_visibleLast = -1;
+	m_sweepDone = 0;
+	m_sweepTotal = text->blockCount();
+	refreshWork();
+	// The first slice at once: the top of a file just opened, or the lines in
+	// view, are coloured before the window paints.
+	runSlice(kSliceBudgetNs);
+}
 
-		QString tip = marker.message.trimmed();
-		if (tip.isEmpty()) {
-			tip = isError ? tr("Error") : tr("Warning");
-		} else if (isError) {
-			tip = tr("Error: %1").arg(tip);
-		} else if (marker.severity.compare(QStringLiteral("warning"), Qt::CaseInsensitive) == 0) {
-			tip = tr("Warning: %1").arg(tip);
-		}
+void StudioSyntaxHighlighter::stopSweep()
+{
+	m_sweepActive = false;
+}
 
-		// Merge with the syntax colour already applied instead of replacing it.
-		for (int index = start; index < start + span; ++index) {
-			QTextCharFormat merged = format(index);
-			merged.setUnderlineStyle(QTextCharFormat::SpellCheckUnderline);
-			if (underline.isValid()) {
-				merged.setUnderlineColor(underline);
+void StudioSyntaxHighlighter::scheduleSlice()
+{
+	if (!m_sliceTimer->isActive()) {
+		m_sliceTimer->start();
+	}
+}
+
+void StudioSyntaxHighlighter::highlightVisibleBlocks(qint64 deadlineNs, const QElapsedTimer& clock)
+{
+	QTextDocument* text = document();
+	QPlainTextEdit* editor = m_editor.data();
+	if (!text || !m_sweepActive || !editor || editor->document() != text || !editor->isVisible()) {
+		return;
+	}
+	const QTextBlock top = editor->cursorForPosition(QPoint(0, 0)).block();
+	const QTextBlock bottom = editor->cursorForPosition(QPoint(0, editor->viewport()->height())).block();
+	if (!top.isValid()) {
+		return;
+	}
+	const int swept = text->findBlock(m_sweepNext.position()).blockNumber();
+	const int first = std::max(top.blockNumber(), swept);
+	const int last = std::min(bottom.isValid() ? bottom.blockNumber() : first, top.blockNumber() + kVisibleBlockLimit);
+	if (first > last || (first >= m_visibleFirst && last <= m_visibleLast)) {
+		return;
+	}
+	// Ahead of the pass, from whatever state the line above holds; the pass
+	// corrects them when it arrives.
+	QTextBlock block = text->findBlockByNumber(first);
+	int previousState = block.previous().isValid() ? block.previous().userState() : -1;
+	const int dirtyFrom = block.position();
+	int dirtyTo = dirtyFrom;
+	// The lines in view are coloured in full whatever the slice's budget
+	// (kVisibleBlockLimit bounds them): a budget cut short by a busy machine
+	// would otherwise leave them plain until the pass reached them, since the
+	// range is recorded as done below.
+	static_cast<void>(deadlineNs);
+	static_cast<void>(clock);
+	for (int number = first; number <= last && block.isValid(); ++number) {
+		previousState = highlightDirectly(block, previousState);
+		dirtyTo = block.position() + block.length();
+		block = block.next();
+	}
+	if (dirtyTo > dirtyFrom) {
+		text->markContentsDirty(dirtyFrom, dirtyTo - dirtyFrom);
+	}
+	m_visibleFirst = first;
+	m_visibleLast = last;
+}
+
+int StudioSyntaxHighlighter::highlightDirectly(QTextBlock block, int previousState)
+{
+	QTextLayout* layout = block.layout();
+	if (!layout->preeditAreaText().isEmpty()) {
+		// An input method is composing in this line: QSyntaxHighlighter keeps
+		// its text, so it highlights the line.
+		m_budgetedRun = isLarge();
+		m_runBlocks = 0;
+		m_runClock.start();
+		rehighlightBlock(block);
+		m_budgetedRun = false;
+		return block.userState();
+	}
+	// Straight to the line's layout; the caller marks the whole slice dirty
+	// once, so the editor lays out only the lines it shows.
+	const QString text = block.text();
+	const int state = scanBlock(text, previousState);
+	if (!m_diagnosticsByLine.isEmpty()) {
+		markDiagnostics(block.blockNumber() + 1, static_cast<int>(text.size()));
+	}
+	layout->setFormats(roleRanges(static_cast<int>(text.size())));
+	block.setUserState(state);
+	return state;
+}
+
+void StudioSyntaxHighlighter::deferBlock(const QTextBlock& block)
+{
+	if (m_sweepActive && block.position() >= m_sweepNext.position()) {
+		return;
+	}
+	QTextDocument* text = document();
+	if (!m_resumeActive) {
+		if (m_resumeFrom.isNull() || m_resumeUntil.isNull() || m_resumeFrom.document() != text) {
+			m_resumeFrom = QTextCursor(text);
+			m_resumeUntil = QTextCursor(text);
+		}
+		m_resumeFrom.setPosition(block.position());
+		m_resumeUntil.setPosition(block.position());
+		m_resumeActive = true;
+	} else if (block.position() < m_resumeFrom.position()) {
+		m_resumeFrom.setPosition(block.position());
+	} else if (block.position() > m_resumeUntil.position()) {
+		m_resumeUntil.setPosition(block.position());
+	}
+	scheduleSlice();
+}
+
+void StudioSyntaxHighlighter::beginEditRun()
+{
+	m_budgetedRun = isLarge();
+	m_runBlocks = 0;
+	if (m_budgetedRun) {
+		m_runClock.start();
+	}
+}
+
+void StudioSyntaxHighlighter::endEditRun()
+{
+	m_budgetedRun = false;
+}
+
+void StudioSyntaxHighlighter::runSlice(qint64 budgetNs)
+{
+	QTextDocument* text = document();
+	if (!text) {
+		stopSweep();
+		m_resumeActive = false;
+		refreshWork();
+		return;
+	}
+	QElapsedTimer clock;
+	clock.start();
+	highlightVisibleBlocks(budgetNs, clock);
+
+	// What edits left: from the first such line through the last, then on
+	// while each line ends in a different state than before.
+	if (m_resumeActive) {
+		QTextBlock block = text->findBlock(m_resumeFrom.position());
+		const int until = m_resumeUntil.position();
+		int previousState = block.previous().isValid() ? block.previous().userState() : -1;
+		const int dirtyFrom = block.isValid() ? block.position() : 0;
+		int dirtyTo = dirtyFrom;
+		while (block.isValid()) {
+			if (m_sweepActive && block.position() >= m_sweepNext.position()) {
+				m_resumeActive = false;
+				break;
 			}
-			merged.setToolTip(tip);
-			setFormat(index, 1, merged);
+			const int before = block.userState();
+			const int after = highlightDirectly(block, previousState);
+			dirtyTo = block.position() + block.length();
+			const bool pastEdits = block.position() >= until;
+			previousState = after;
+			block = block.next();
+			if (pastEdits && after == before) {
+				m_resumeActive = false;
+				break;
+			}
+			if (clock.nsecsElapsed() > budgetNs) {
+				break;
+			}
 		}
+		if (!block.isValid()) {
+			m_resumeActive = false;
+		} else if (m_resumeActive) {
+			m_resumeFrom.setPosition(block.position());
+		}
+		if (dirtyTo > dirtyFrom) {
+			text->markContentsDirty(dirtyFrom, dirtyTo - dirtyFrom);
+		}
+	}
+
+	// The pass from the top.
+	if (m_sweepActive && clock.nsecsElapsed() < budgetNs) {
+		QTextBlock block = text->findBlock(m_sweepNext.position());
+		int previousState = block.previous().isValid() ? block.previous().userState() : -1;
+		const int dirtyFrom = block.isValid() ? block.position() : 0;
+		int dirtyTo = dirtyFrom;
+		while (block.isValid()) {
+			previousState = highlightDirectly(block, previousState);
+			dirtyTo = block.position() + block.length();
+			++m_sweepDone;
+			block = block.next();
+			if (clock.nsecsElapsed() > budgetNs) {
+				break;
+			}
+		}
+		if (block.isValid()) {
+			m_sweepNext.setPosition(block.position());
+		} else {
+			stopSweep();
+		}
+		if (dirtyTo > dirtyFrom) {
+			text->markContentsDirty(dirtyFrom, dirtyTo - dirtyFrom);
+		}
+	}
+	refreshWork();
+	if (highlightPending()) {
+		scheduleSlice();
+	}
+}
+
+void StudioSyntaxHighlighter::refreshWork()
+{
+	WorkTracker& tracker = studioWorkTracker();
+	if (!highlightPending()) {
+		if (m_workToken != 0) {
+			tracker.end(m_workToken);
+			m_workToken = 0;
+		}
+		m_workClock.invalidate();
+		return;
+	}
+	if (!m_workClock.isValid()) {
+		m_workClock.start();
+	}
+	const OperationProgress progress = m_sweepActive ? OperationProgress {std::min(m_sweepDone, m_sweepTotal), std::max(1, m_sweepTotal)} : OperationProgress {};
+	const qint64 elapsed = m_workClock.elapsed();
+	// The pass from the top always shows; what an edit left only once it
+	// takes a moment, so typing does not flicker the activity ring.
+	if (m_workToken == 0 && (m_sweepActive || elapsed >= kProgressIntervalMs)) {
+		m_workToken = tracker.begin(tr("Highlighting code"), progress);
+		m_lastProgressMs = elapsed;
+	} else if (m_workToken != 0 && elapsed - m_lastProgressMs >= kProgressIntervalMs) {
+		tracker.setProgress(m_workToken, progress);
+		m_lastProgressMs = elapsed;
 	}
 }
 

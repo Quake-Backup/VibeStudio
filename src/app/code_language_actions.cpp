@@ -26,7 +26,7 @@ QWidget* ApplicationShell::buildCodeLanguagePanel()
 		if (m_codeCompletionRequest >= 0) { m_codeLanguagePanel->client()->cancelRequest(m_codeCompletionRequest); m_codeCompletionRequest = -1; }
 	};
 	m_codeLanguagePanel->preferencesChanged = [this](const QJsonObject& preferences) { m_settings.setLanguageServerPreferences(preferences); m_settings.sync(); };
-	m_codeLanguagePanel->snapshots = [this](const QString& language, const QStringList& extensions, QString* error) {
+	m_codeLanguagePanel->snapshots = [this](const QString& language, const QStringList& extensions, QStringList* skipped) {
 		QVector<LanguageDocument> documents;
 		const QDir root(m_settings.currentProjectPath());
 		qint64 total = 0;
@@ -34,12 +34,15 @@ QWidget* ApplicationShell::buildCodeLanguagePanel()
 			if (tab.path.isEmpty() || tab.packageCopy || !extensions.contains(QFileInfo(tab.path).suffix().toLower())) { continue; }
 			const QString relative = root.relativeFilePath(tab.path);
 			if (QDir::isAbsolutePath(relative) || relative == QStringLiteral("..") || relative.startsWith(QStringLiteral("../"))) { continue; }
+			// A read-only preview (legacy encoding, control characters), an
+			// incomplete file or one past the limits is not shared; the others
+			// still are, and requests on it fall back to the built-in index.
 			const qint64 chars = tab.document->characterCount() - 1;
-			total += chars * 2;
-			if (!tab.source.editable() || chars > textDocumentByteLimit || total > 64ll * 1024 * 1024 || documents.size() >= 128) {
-				*error = tr("A matching open document is read-only, incomplete or exceeds the language service limits: %1").arg(QDir::toNativeSeparators(tab.path));
-				return QVector<LanguageDocument> {};
+			if (!tab.source.editable() || tab.truncated || chars > textDocumentByteLimit || total + chars * 2 > 64ll * 1024 * 1024 || documents.size() >= 128) {
+				if (skipped) { skipped->push_back(tab.path); }
+				continue;
 			}
+			total += chars * 2;
 			const QString id = language == QStringLiteral("cpp") && QFileInfo(tab.path).suffix().toLower() == QStringLiteral("c") ? QStringLiteral("c") : language;
 			documents << LanguageDocument {tab.path, id, tab.document->toRawText().replace(QChar(0x2029), QLatin1Char('\n'))};
 		}
@@ -54,7 +57,11 @@ QWidget* ApplicationShell::buildCodeLanguagePanel()
 		if (!client->ready()) { retireCodeFormatting(tr("The language connection ended. Request formatting after reconnecting.")); }
 		if (!client->ready() && m_codeSearchPanel) { m_codeSearchPanel->invalidateReferences(tr("The language connection ended. Reconnect and request the language operation again.")); }
 		if (state == QStringLiteral("starting")) {
-			m_codeLanguageActivityId = m_activity.createTask(tr("Language Server"), client->rootPath(), QStringLiteral("code"), OperationState::Running, false);
+			const int attempt = m_codeLanguagePanel->autoRestartAttempt();
+			m_codeLanguageActivityId = m_activity.createTask(attempt > 0 ? tr("Restart Language Server") : tr("Language Server"), client->rootPath(), QStringLiteral("code"), OperationState::Running, false);
+			if (attempt > 0) {
+				m_activity.appendWarning(m_codeLanguageActivityId, tr("The language server exited unexpectedly; restarting it automatically (attempt %1 of %2).").arg(attempt).arg(CodeLanguagePanel::autoRestartLimit));
+			}
 		} else if (state == QStringLiteral("ready") && !m_codeLanguageActivityId.isEmpty()) {
 			m_activity.completeTask(m_codeLanguageActivityId, tr("Connected to %1. Matching open documents are shared with the local server.").arg(client->serverName()));
 		} else if (state == QStringLiteral("failed") && !m_codeLanguageActivityId.isEmpty()) { m_activity.failTask(m_codeLanguageActivityId, client->error()); }
@@ -62,8 +69,24 @@ QWidget* ApplicationShell::buildCodeLanguagePanel()
 		if (!m_codeLanguageActivityId.isEmpty()) { persistActivityTask(m_codeLanguageActivityId); refreshActivityCenter(m_codeLanguageActivityId); }
 		refreshCodeDiagnostics();
 	};
-	m_codeLanguagePanel->client()->diagnosticsChanged = [this](const LanguageDiagnostics&) { refreshCodeDiagnostics(); };
+	// Only reports on the open file change Problems, and a burst of them (one
+	// per shared document after each sync) rebuilds it once.
+	m_codeLanguagePanel->client()->diagnosticsChanged = [this](const LanguageDiagnostics& report) {
+		if (!hasCodeDocument() || m_codeFilePath.isEmpty() || report.filePath.isEmpty()
+			|| normalizeDocumentWatchPath(report.filePath) != normalizeDocumentWatchPath(m_codeFilePath)) { return; }
+		scheduleCodeLanguageDiagnosticsRefresh();
+	};
 	return m_codeLanguagePanel;
+}
+
+void ApplicationShell::scheduleCodeLanguageDiagnosticsRefresh()
+{
+	if (m_codeDiagnosticsRefreshQueued) { return; }
+	m_codeDiagnosticsRefreshQueued = true;
+	QTimer::singleShot(0, this, [this]() {
+		m_codeDiagnosticsRefreshQueued = false;
+		refreshCodeDiagnostics();
+	});
 }
 
 void ApplicationShell::scheduleCodeLanguageSync()
@@ -77,8 +100,11 @@ void ApplicationShell::scheduleCodeLanguageSync()
 	m_codeLanguagePanel->setRootPath(m_settings.currentProjectPath());
 	m_codeLanguagePanel->scheduleSync();
 	// Retire live server locations immediately, before the debounce elapses.
-	if (m_codeLanguagePanel->client()->ready() && m_codeDiagnostics && hasCodeDocument()
-		&& !m_codeLanguagePanel->client()->matchesDocument(m_codeFilePath, m_codeEditor->document()->toRawText().replace(QChar(0x2029), QLatin1Char('\n')))) {
+	// A shared open file whose text just changed no longer matches; otherwise
+	// (a save, a closed tab) its text is compared.
+	const auto* client = m_codeLanguagePanel->client();
+	if (client->ready() && m_codeDiagnostics && hasCodeDocument() && client->documentVersion(m_codeFilePath) > 0
+		&& (m_codeSourceKnownChanged || !client->matchesDocument(m_codeFilePath, m_codeEditor->document()->toRawText().replace(QChar(0x2029), QLatin1Char('\n'))))) {
 		for (int row = m_codeDiagnostics->count() - 1; row >= 0; --row) {
 			if (m_codeDiagnostics->item(row)->data(Qt::UserRole + 8).isValid()) { delete m_codeDiagnostics->takeItem(row); }
 		}
@@ -150,10 +176,21 @@ bool ApplicationShell::requestCodeLanguageDefinition()
 	const int request = m_codeLanguagePanel->client()->definition(m_codeFilePath, cursor.blockNumber(), cursor.positionInBlock(),
 		[this, document, revision, position, word, epoch](const QVector<LanguageLocation>& locations, const QString& error) {
 			if (!document || m_codeLanguageEpoch != epoch || m_codeEditor->document() != document || document->revision() != revision || m_codeEditor->textCursor().position() != position || currentMode() != StudioMode::Code) { return; }
-			if (!error.isEmpty()) { statusBar()->showMessage(error); return; }
-			if (locations.isEmpty()) { statusBar()->showMessage(tr("The language server returned no definition at this position.")); return; }
+			// Without a compile database a server often knows only the open
+			// file; the built-in index may still know the name.
+			if (!error.isEmpty() || locations.isEmpty()) {
+				goToIndexedDefinition(word, error.isEmpty() ? tr("The language server found no definition; showing project index matches.")
+					: tr("The language server could not resolve the definition (%1); showing project index matches.").arg(error));
+				return;
+			}
 			QVector<CodeSymbol> matches;
-			for (const auto& at : locations) { matches << CodeSymbol {word, tr("language server"), at.filePath, QDir(m_settings.currentProjectPath()).relativeFilePath(at.filePath), at.line + 1, at.character + 1}; }
+			for (const auto& at : locations) {
+				CodeSymbol symbol;
+				symbol.name = word; symbol.kind = QStringLiteral("language-server");
+				symbol.filePath = at.filePath; symbol.relativePath = QDir(m_settings.currentProjectPath()).relativeFilePath(at.filePath);
+				symbol.line = at.line + 1; symbol.column = at.character + 1;
+				matches << symbol;
+			}
 			showCodeDefinitions(matches, word);
 		});
 	if (request < 0) { return false; }
@@ -211,6 +248,29 @@ bool ApplicationShell::requestCodeLanguageCompletions(int triggerKind, const QSt
 	statusBar()->showMessage(tr("Loading language server completions… Escape cancels."), 15000); return true;
 }
 
+void ApplicationShell::findCodeTextReferences(const QString& word)
+{
+	if (!m_codeSearchPanel || word.isEmpty()) { return; }
+	if (m_codeSearchPanel->busy()) { statusBar()->showMessage(tr("Wait for the current search, or cancel it before finding references.")); return; }
+	if (m_codeOutputTabs) { m_codeOutputTabs->setCurrentWidget(m_codeSearchPanel); }
+	const QString project = m_settings.currentProjectPath();
+	AssetTextSearchRequest request;
+	request.rootPath = project.isEmpty() ? QFileInfo(m_codeFilePath).absolutePath() : project;
+	request.findText = word;
+	request.wholeWords = true;
+	// The open file's language family only (a .qc name in .qc and .qh files,
+	// not in maps or notes); engine configs, shaders and entity files spell
+	// names in any case.
+	request.extensions = codeLanguageFamilySuffixes();
+	const StudioLanguage language = currentCodeLanguage();
+	request.caseSensitive = !(language == StudioLanguage::Config || language == StudioLanguage::ShaderScript || language == StudioLanguage::EntityDef
+		|| language == StudioLanguage::MapSource || language == StudioLanguage::Ini);
+	m_codeSearchPanel->startSearch(request);
+	if (!request.extensions.isEmpty()) {
+		statusBar()->showMessage(tr("Searching %1 in .%2 files. Find In Project Files searches every text file.").arg(word, request.extensions.join(QStringLiteral(", ."))), 6000);
+	}
+}
+
 bool ApplicationShell::requestCodeLanguageReferences(const QString& word)
 {
 	if (!m_codeLanguagePanel || !m_codeSearchPanel || !m_codeEditor || !hasCodeDocument()
@@ -227,8 +287,17 @@ bool ApplicationShell::requestCodeLanguageReferences(const QString& word)
 	if (token == 0) { return true; }
 	if (m_codeOutputTabs) { m_codeOutputTabs->setCurrentWidget(m_codeSearchPanel); }
 	*requestId = client->references(m_codeFilePath, cursor.blockNumber(), cursor.positionInBlock(), true,
-		[this, token, epoch, buffers](const LanguageReferences& result) {
+		[this, token, epoch, buffers, word](const LanguageReferences& result) {
 			if (m_codeLanguageEpoch != epoch) { m_codeSearchPanel->invalidateReferences(tr("The source context changed. Find references again.")); return; }
+			// None from the server (often so without a compile database): the
+			// whole-word text search across the language's files follows.
+			if (result.error.isEmpty() && result.items.isEmpty() && result.skipped == 0 && !word.isEmpty() && m_codeSearchPanel->semanticRequestCurrent(token)) {
+				const QString note = tr("The language server found no references to %1; showing whole-word text matches instead.").arg(word);
+				m_codeSearchPanel->invalidateReferences(note);
+				findCodeTextReferences(word);
+				statusBar()->showMessage(note, 8000);
+				return;
+			}
 			LanguageReferenceRequest request; request.references = result; request.buffers = buffers;
 			m_codeSearchPanel->finishReferences(token, std::move(request));
 		});

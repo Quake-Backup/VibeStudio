@@ -974,19 +974,35 @@ The SlopStudio CLI is a first-class interface, not a debugging afterthought.
 Every workflow that can reasonably run headless should have a stable command
 surface using the same core services as the GUI.
 
-`code text-info <file>` reports encoding, BOM, line-ending counts, editability,
-and SHA-256. `code text-save <file> --input <edited-file>` previews a save using
-the target's format. Writing requires `--write --expected-sha256 <source-hash>`;
-`--dry-run` wins, and stale hashes block writes. Both support `--json` and share
+`code text-info <file>` reports encoding (`UTF-8`, `UTF-16 LE`/`BE` or the
+editable 8-bit `ISO-8859-1`), `encodingSource` (`detected` or `forced`), the
+8-bit `highBytes` count, BOM, end-of-file marker, line-ending counts,
+editability, and SHA-256. `code text-save <file> --input <edited-file>` previews
+a save using the target's format; the input is read in the target's encoding by
+default. Writing requires `--write --expected-sha256 <source-hash>`; `--dry-run`
+wins, and stale hashes block writes. A character the target's encoding cannot
+store fails with its line and column (exit 4). Both support `--json` and share
 the Code editor's bounded text-document service. See [Code Editor](CODE_EDITOR.md).
+
+Encoding options for the code text commands:
+
+- `--encoding auto|utf-8|latin-1` (`text-info`, `text-save`, `text-save-as`,
+  `text-create`): how the file is read; `auto`, the default, detects it.
+- `--input-encoding source|auto|utf-8|latin-1` (`text-save`, `text-save-as`,
+  `text-create`): how `--input` is read; `source`, the default, uses the
+  target's encoding (UTF-16 input is recognised by its BOM).
+- `--output-encoding source|utf-8|latin-1` (`text-save-as`, `text-recover`,
+  `text-create`): the copy's encoding; `source`, the default, keeps the
+  source's. Line endings are kept.
 
 `code text-create <file>` previews an empty UTF-8 file or imports `--input`.
 `code text-save-as <source> --output <file>` previews a format-preserving copy,
 optionally with edited `--input`. `code recoveries --directory <folder>` inspects
 local text checkpoints; `code text-recover <checkpoint> --output <file>` previews
-exporting one. Writes need `--write`; replacing an existing destination also
-needs its `--expected-sha256` from the preview. These operations share Code's
-destination checks and retain the original source or recovery copy.
+exporting one in its recorded encoding. Writes need `--write`; replacing an
+existing destination also needs its `--expected-sha256` from the preview. These
+operations share Code's destination checks and retain the original source or
+recovery copy.
 
 ## Goals
 - [x] Use the same project, package, compiler, validation, and task services as the GUI.
@@ -1402,7 +1418,12 @@ only one command reads are refused by the others with exit 2. See
 UTF-8/BOM-marked UTF-16 codec. CLI commands read saved files; GUI snapshots of
 open documents remain in the running editor. Use `--case-sensitive`,
 `--whole-word`, `--include "*.qc;*.qh"`,
-`--exclude "generated/*"`, and `--extensions` to restrict matching. Replacements
+`--exclude "generated/*"`, and `--extensions` to restrict matching. `--regex`
+reads `--find` as a regular expression matched within each line (matches of no
+characters are skipped); `--replace` may then use `$1` or `\1` for a captured
+group, `$0` for the whole match, `$$` for a dollar sign, and `\n` or `\t` for a
+line break or a tab. An invalid expression fails with exit code 4 and says
+where the pattern is wrong. Replacements
 default to previews; `--write` applies the prepared bytes after source-hash
 checks. `--delete-matches` explicitly removes matches and cannot accompany
 `--replace`. JSON reports completeness, skipped files, before/after snippets,
@@ -1498,6 +1519,26 @@ bounds, encoding behavior, batch cancellation, and concurrency limits.
   reports or sets TrenchBroom's `_tb_soft_map_bounds` and `_tb_mod` worldspawn
   keys through the Levels Map tab's service, one undo step each, with
   `--dry-run` and `--overwrite`. **Status: Partial.**
+- [x] `map script <map> [--script FILE] [--include-script FILE] [--script-folder DIR]`
+  reports an idTech4 map's script (`maps/x/y.script` beside `maps/x/y.map`)
+  through `core/level_map_script`, the service the Levels page uses: its
+  functions with their callers and the entities they name, what runs at map
+  start, every worldspawn `call*` key and every entity's `call` key resolved
+  as `idProgram::FindFunction` does or reported missing, and every `$name` and
+  `sys.getEntity("name")` checked against the map's `name` keys. Issues carry
+  stable `script-*` codes, severities and `entity:<id>` object ids. Extra
+  scripts resolve calls but are not themselves reported. idTech4 maps only
+  (exit code 4 otherwise). **Status: Partial.**
+- [x] `map script-add-function <map> <name> --output <script>` adds an empty
+  function for a call key that resolves nothing: `ns::name` into the last block
+  of namespace `ns` (created inside the deepest existing one when missing),
+  `name` at the end of the file. The rest of the script stays byte-identical,
+  line endings included. Nothing changes when the program already defines the
+  function. `--dry-run` and `--overwrite` as other map edits. **Status: Partial.**
+- [x] `map script-new <map> --output <script>` writes a new map script (an
+  empty `main` in namespace `map_<name>`) and reports the worldspawn `call`
+  key and value that run it, with `--dry-run` and `--overwrite`.
+  **Status: Partial.**
 - [x] `map place-sound <map> --package <archive-or-folder> --sound sound/name.wav
   --game quake2|quake3 --origin x,y,z --output <separate.map>` validates a package
   WAV and places a speaker in a separate map output. `--mode` accepts `loop-on`,
@@ -2311,19 +2352,27 @@ bounds, encoding behavior, batch cancellation, and concurrency limits.
 
 ### Entity Definitions
 - [x] `entity definitions` to load Radiant `.def`, QuakeC `/*QUAKED` blocks,
-  Valve `.fgd` (including `@include` and `base()` inheritance) and Quake III
-  `.ent` catalogues, and list the classes they declare. `--class <classname>`
+  Valve `.fgd` (including `@include` and `base()` inheritance), Quake III
+  `.ent` and Doom 3 `entityDef` catalogues (`.def` files, or the `def/*.def`
+  files of a `.pk4`, `.pk3` or `.zip` package, with `inherit` resolved and
+  DoomEdit's editor keys read), and list the classes they declare. `--class <classname>`
   narrows the text output to that one class summary, and adds a `className`
   field beside the catalogue in JSON.
 - [x] `entity validate` to check a map's entities against a catalogue: unknown
   classnames, undeclared and mistyped keys, unknown spawnflag bits, point/brush
-  misuse, and the `target`/`targetname` graph in both directions.
+  misuse, and the `target`/`targetname` graph in both directions. An idTech4
+  map (`Version` header) is checked by idTech4's rules instead: missing and
+  duplicate `name` keys, `target` and `bind` links that name nothing or the
+  entity itself, brush entities whose `model` is not their name, and classes
+  without a spawn class. The JSON report adds `danglingBindTargets`.
 - [x] `--strict` on `entity validate` fails on warnings as well as errors.
   Without it only errors fail, because an unknown classname is a warning: a
   map may legitimately use an entity a mod ships no definition for, and
   `--strict` is for the build script that refuses that anyway.
 - [x] `--no-recursive` keeps folder paths from being walked into subfolders.
-  A folder contributes the files whose suffix is `def`, `fgd`, `ent`, or `qc`.
+  A folder contributes the files whose suffix is `def`, `fgd`, `ent`, or `qc`;
+  a `.pk4`, `.pk3` or `.zip` path contributes its `def/*.def` entries, a later
+  package replacing an earlier one's file of the same name.
 - [x] JSON output for the loaded catalogue and for the validation report.
 
 Both commands resolve definition paths the same way, accumulating from every
@@ -2998,9 +3047,10 @@ package, and level CLI example and the editable JSON schema.
 ### Build Pipelines And Launch
 - [x] `build prepare <map> --package <archive-folder-or-draft> --output <new-directory>`
   captures a Quake-family map and complete asset snapshot with verified input hashes.
-  `--target quake|quake2|quake3` selects the game and defaults the engine hint
+  `--target quake|quake2|quake3|doom3` selects the game and defaults the engine hint
   appropriately; with `--engine idTech2`, classic maps default to Quake unless
-  they carry the Quake II marker.
+  they carry the Quake II marker. An idTech4 map (`Version` header, or
+  `--engine idtech4`) targets `doom3`: its assets go under `game/base/`.
   Optional `--name` is a portable 1–64 character map name; `--engine` defaults to
   `idTech3` when no target is supplied; `--max-bytes` defaults to 4 GiB (hard cap 1 TiB / 100,000 assets).
   `--dry-run` reads and hashes without creating the workspace. JSON returns
@@ -3010,7 +3060,10 @@ package, and level CLI example and the editable JSON schema.
   `quake3-bsp-only` for Quake III. Quake/Quake II use `quake-full` (their default),
   `quake-fast` or `quake-bsp-only`. Repeat `--tool <id>=<executable>` for distinct
   compatible IDs: `slopmap3` for Quake III, or `slopmap2-bsp`, `slopmap2-vis`,
-  `slopmap2-light` for Quake/Quake II. The pre-SlopMap ids (`q3map2`,
+  `slopmap2-light` for Quake/Quake II. Doom 3 uses `idtech4-dmap` (its default),
+  runs the game installation `--installation <id>` names or the selected one,
+  accepts `--tool idtech4-game=<executable>`, and takes only dmap's own switches
+  as stage arguments. The pre-SlopMap ids (`q3map2`,
   `ericw-qbsp`, `ericw-vis`, `ericw-light`) are refused. `--timeout-ms`, one
   `--stage-args <stage>=<arguments>` per stage, and repeated `--disable-stage`
   control execution. Workspace game/filesystem and output-path flags cannot be
@@ -3098,7 +3151,13 @@ package, and level CLI example and the editable JSON schema.
   would need `--trust-programs`.
 - [x] `build run` to run every enabled stage in order with streamed logs,
   diagnostics, hashes, and per-stage command manifests. It uses the user's
-  compiler paths under a project's own. A stage whose program is not a
+  compiler paths under a project's own. The `idtech4-dmap` pipeline runs the
+  game installation `--installation <id>` names (default: the selected one)
+  with `--mod <folder>` as its fs_game; that installation's executable counts
+  as the user's own compiler. `compiler plan`, `compiler run` and
+  `map compile-plan` do the same for the `idtech4-dmap` profile (an idTech4
+  map's default), falling back to a `--workspace-root` project's
+  installation. A stage whose program is not a
   compiler of the user's own configuration for its game (a project's compiler
   path, for one) and was not trusted for the project before exits with code 4,
   showing the command lines; `--trust-programs` trusts them in the user's
@@ -3118,8 +3177,13 @@ package, and level CLI example and the editable JSON schema.
 - [x] `launch profiles` to list the built-in launch profiles and the user's own,
   with the `{map}`, `{mod}`, `{basedir}`, `{bsp}`, `{iwad}` and `{warp}` tokens.
 - [x] `launch profile-set` to add or replace a user launch profile (`<id> --name
-  --arguments [--engine]`, `--dry-run`); `launch plan --launch-profile <id>` and
+  --arguments [--engine]`, `--dry-run`); `--engine` takes idTech1, idTech2,
+  idTech3, idTech4 or any; `launch plan --launch-profile <id>` and
   the Build page's Launch profile list use it.
+- [x] `launch plan` and `launch run` with an idTech4 installation use the
+  `doom3-source-port` profile (`+set fs_basepath`, `+set fs_game`, `+map`); a
+  `--bsp` naming a `.proc`, `.cm` or `.map` names the map, and `--deploy`
+  copies the map with its `.script`, `.proc`, `.cm` and `.aas*` files.
 - [x] `launch profile-remove` to remove a user launch profile (`--dry-run`).
 - [x] `launch extra-args` to show or set (`--arguments`, `--clear`, `--dry-run`)
   the extra arguments an installation's launches add, the Build page's Extra
@@ -3371,10 +3435,25 @@ platform, only Vulkan can draw.
   can succeed; malformed, shortened/skipped or unsupported replies and timeouts
   exit 4. See [Local Language Services](LANGUAGE_SERVICES.md).
 - [x] `code index` for source tree discovery, language hook descriptors,
-  diagnostics, symbol search, compiler task suggestions, and launch profiles.
-  Symbols include QuakeC functions (`void() name = ...`) and entity classes
-  from `.def` and `.fgd` files, the same scanner the editor's Go to Symbol
-  uses.
+  diagnostics, symbol search, and the build entry points found (`progs.src`,
+  `Makefile`, `CMakeLists.txt`, `meson.build`, ACS, `.q3asm`; `buildEntryPoints`,
+  with `buildTaskLines` as lines and `launchProfileLines` kept empty). Symbols
+  come from the token-based scanner the editor's outline, Go to Symbol and Go to
+  Definition use: QuakeC functions, builtins, prototypes, fields, globals,
+  constants and `$frame` names; C macros, types, members, constants, globals and
+  functions; shaders; entity and base classes from `.def` and `.fgd`; ZDoom,
+  Quake III menu, config and Doom 3 script symbols. Each has `kind`,
+  `kindLabel`, `signature`, `documentation` and `container`. Diagnostics are
+  the Problems checks plus comment task markers, each with its `source`.
+- [x] `code check <file|folder> [--max-files N]` runs the Code page's Problems
+  checks (unterminated strings, unbalanced braces, unknown shader directives,
+  malformed key/value pairs, with comments and literals skipped) on a file or
+  on every code file the Files panel lists under a folder (plain text such as
+  `readme.txt` is left out unless named). Text output prints
+  `file:line:column: severity: message`; JSON reports `check.problems`,
+  `problemCount`, `filesChecked`, `skipped` and `complete`. Exit 0 means no
+  problems, 4 a problem or an incomplete listing, 1 an unreadable path and 2
+  invalid arguments.
   The bounded scanner accepts strict UTF-8 and BOM-marked UTF-16, prunes generated
   subtrees, skips links, and reports partial scans. `--max-files` accepts 1–20,000
   (default 4,096). JSON adds `complete`, `cancelled`, `filesSkipped`, `entriesVisited`
@@ -3384,7 +3463,13 @@ platform, only Vulkan can draw.
 
 ### Compilers
 - [x] `--compiler-registry` scaffold compiler registry and executable discovery.
-- [x] `compiler list`
+- [x] `compiler list` (the user-installed QuakeC compilers `fteqcc`, `gmqcc` and
+  `frikqcc` report no source folder; every version probe runs in an empty
+  temporary folder, so a QuakeC compiler never builds the caller's `progs.src`,
+  and `frikqcc` is never probed). The `quakec-fteqcc`, `quakec-gmqcc` and
+  `quakec-frikqcc` profiles and the `quakec-progs` and `quakec-gmqcc` pipelines
+  take a `progs.src`, run in its folder and expect the output it declares; see
+  [Compiler Integration](COMPILER_INTEGRATION.md#quakec-sources).
 - [x] `compiler profiles`
 - [x] `compiler plan`
 - [x] `compiler set-path`
@@ -3594,6 +3679,12 @@ format or engine support. See [Editor Profiles](EDITOR_PROFILES.md).
   settings access. On Windows `main()` reads the wide command line, so a
   settings or `--open` path outside the ANSI code page survives, and the
   command line sets the console output code page to UTF-8 for its run.
+- [x] The studio's `--open` takes a place as compilers print one:
+  `--open progs/client.qc:120`, `client.qc:120:8` or `client.qc(120,8)` opens
+  the file on the Code page at that line and column (`splitTextLocation` in
+  `src/app/studio_actions.h`, shared with **Go to File**). A path that exists
+  as given is never split, so a file whose name ends in `:12` still opens.
+  Forwarding to a studio that is already running is not done yet.
 
 ### Exit Codes
 
@@ -3667,6 +3758,7 @@ slopstudio --cli entity definitions './defs' --json
 slopstudio --cli model inspect './id1/pak0.pak' progs/player.mdl --json
 slopstudio --cli shader inspect './scripts/common.shader' --package './baseq3' --json
 slopstudio --cli code index './mymod' --find monster --json
+slopstudio --cli code check './mymod/progs' --json
 slopstudio --cli compiler plan slopmap2-bsp --input './maps/start.map' --dry-run
 slopstudio --cli ui semantics
 slopstudio --cli localization targets

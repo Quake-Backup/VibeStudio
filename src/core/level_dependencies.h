@@ -13,13 +13,18 @@ namespace slopstudio {
 
 struct ModelMesh;
 class GameAssetRegister;
+struct IdTech4DeclIndex;
 
 // Stock (appended last so serialized ids stay stable): the game's own packages
 // provide the reference, per the game asset register.
 enum class LevelDependencyStatus { Resolved, Missing, Builtin, Ambiguous, Unreadable, Unsafe, Stock };
 
 struct LevelDependency {
-	QString kind; // texture, shader-image, model, model-material, model-skin, sound, doom-wall/flat/input
+	// texture, shader-image, model, model-material, model-skin, sound,
+	// doom-wall/flat/input; on idTech4 maps also model-def, model-anim, skin,
+	// sound-shader, gui, light-material, material, entity-def, fx, particle
+	// and map-script.
+	QString kind;
 	QString reference;
 	LevelDependencyStatus status = LevelDependencyStatus::Missing;
 	QString resolvedPath;
@@ -79,6 +84,11 @@ struct LevelDependencyOptions {
 	// a built map needs none of them, so texture references and the texture
 	// WAD scan are skipped.
 	bool quakeTexturesEmbedded = false;
+	// idTech4: the game's own decls (scanIdTech4Decls over its base
+	// packages). A material, model decl, skin, sound shader, entityDef, fx or
+	// particle the package does not declare but these do is Stock. Without
+	// them such references are Missing.
+	std::shared_ptr<const IdTech4DeclIndex> stockDecls;
 };
 
 LevelDependencyReport inspectLevelDependencies(const LevelMapDocument& document, const PackageArchiveReader& archive,
