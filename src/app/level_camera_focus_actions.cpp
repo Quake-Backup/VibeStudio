@@ -107,7 +107,7 @@ void ApplicationShell::registerLevelCameraFocusCommands()
 
 bool ApplicationShell::levelCameraFocusReady() const
 {
-	return m_levelMapDocument.format != LevelMapFormat::Unknown && m_levelMap3D && m_levelMap3D->isEnabled() && m_levelMap3D->hasMesh()
+	return m_levelMapDocument.format != LevelMapFormat::Unknown && m_levelMap3D && m_levelMap3D->acceptsSceneInput() && m_levelMap3D->hasMesh()
 		&& m_levelMap3DSource == QString::number(m_levelMapLoadSerial);
 }
 

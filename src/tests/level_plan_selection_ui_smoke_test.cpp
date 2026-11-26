@@ -1,11 +1,14 @@
 #include "app/map_viewport.h"
 #include "app/studio_theme.h"
+#include "core/level_editor_controls.h"
 #include "tests/level_geometry_test_helpers.h"
 #include "tests/map_viewport_test_helpers.h"
 #include <QApplication>
 #include <QDir>
 #include <QImage>
+#include <QMouseEvent>
 #include <QTranslator>
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 
@@ -41,6 +44,26 @@ bool matchesFresh(MapViewport& view, const LevelMapDocument& document, const cha
 	if (!tests::settleMapViewport(view, &actual) || !tests::settleMapViewport(fresh, &expected)) { return expect(false, "Plan render timed out"); }
 	return expect(view.selectionExtent() == fresh.selectionExtent() && view.hasResizeHandles() == fresh.hasResizeHandles()
 		&& actual == expected, label);
+}
+// A left press, an optional drag and the release, as Qt delivers them to the view.
+void mouse(MapViewport& view, QEvent::Type type, const QPointF& at, Qt::KeyboardModifiers keys = Qt::NoModifier)
+{
+	const bool move = type == QEvent::MouseMove;
+	const bool release = type == QEvent::MouseButtonRelease;
+	QMouseEvent event(type, at, view.mapToGlobal(at), move ? Qt::NoButton : Qt::LeftButton, release ? Qt::NoButton : Qt::LeftButton, keys);
+	QApplication::sendEvent(&view, &event);
+}
+void click(MapViewport& view, const QPointF& at, Qt::KeyboardModifiers keys = Qt::NoModifier)
+{
+	mouse(view, QEvent::MouseButtonPress, at, keys);
+	mouse(view, QEvent::MouseButtonRelease, at, keys);
+}
+void drag(MapViewport& view, const QPointF& from, const QPointF& to)
+{
+	mouse(view, QEvent::MouseButtonPress, from);
+	mouse(view, QEvent::MouseMove, (from + to) / 2);
+	mouse(view, QEvent::MouseMove, to);
+	mouse(view, QEvent::MouseButtonRelease, to);
 }
 class Expanded final : public QTranslator {
 public:
@@ -150,6 +173,83 @@ int main(int argc, char** argv)
 		ok &= matchesFresh(view, doom, "Doom sector lookup retains outline bounds");
 		view.setSelectionSet({{LevelMapSelectionKind::DoomLinedef, doom.doomLinedefs.first().id}});
 		ok &= matchesBounds(view, doom, view.selectionSet()) && matchesFresh(view, doom, "straight Doom line remains a frameable extent");
+	}
+	// A brush is picked and held by its body, not only within reach of its
+	// outline. A floor slab with a crate standing on it, seen from the top:
+	// the crate lies over the slab, and there is empty space beside both.
+	LevelMapCreateRequest plain; plain.starterRoom = false;
+	LevelMapDocument room;
+	ok &= createLevelMap(plain, &room, &error)
+		&& addLevelMapBoxBrush(&room, {0, 0, 0, true}, {256, 256, 16, true}, QStringLiteral("studio/floor"), nullptr, &error)
+		&& addLevelMapBoxBrush(&room, {96, 96, 16, true}, {160, 160, 80, true}, QStringLiteral("studio/crate"), nullptr, &error);
+	room.selection.clear(); room.selectionKind = LevelMapSelectionKind::None; room.selectedObjectId = -1;
+	for (auto& brush : room.brushes) { brush.selected = false; }
+	if (ok && room.brushes.size() == 2) {
+		const int floor = room.brushes.at(0).id, crate = room.brushes.at(1).id;
+		const QVector<LevelMapSelectionRef> floorOnly {{LevelMapSelectionKind::QuakeBrush, floor}}, crateOnly {{LevelMapSelectionKind::QuakeBrush, crate}};
+		struct Scheme { const char* name; PlanViewControls controls; };
+		for (const Scheme& scheme : {Scheme {"SlopStudio", slopStudioLevelControls().plan}, Scheme {"TrenchBroom", trenchBroomLevelControls().plan},
+				Scheme {"NetRadiant Custom", netRadiantCustomLevelControls().plan}}) {
+			MapViewport plan; plan.resize(800, 600); plan.setControls(scheme.controls); plan.setSnapToGrid(false);
+			plan.setDocument(room); plan.zoomToFit();
+			QImage frame(plan.size(), QImage::Format_ARGB32_Premultiplied);
+			ok &= expect(tests::settleMapViewport(plan, &frame), "body-pick view settles");
+			// Well inside each body, far from every outline, and outside both.
+			const QPointF onFloor = plan.viewPointFor(40, 40), onCrate = plan.viewPointFor(128, 128), outside = plan.viewPointFor(-48, -48);
+			const auto name = [&](const char* what) { return QStringLiteral("%1: %2").arg(QLatin1String(scheme.name), QLatin1String(what)).toStdString(); };
+			double movedX = 0, movedY = 0; int moves = 0;
+			QObject::connect(&plan, &MapViewport::moveRequested, &plan, [&](double dx, double dy, double) { movedX = dx; movedY = dy; ++moves; });
+			plan.setSelectionSet({});
+			click(plan, onFloor);
+			ok &= expect(plan.selectionSet() == floorOnly, name("a click inside a brush selects it").c_str());
+			click(plan, onCrate);
+			ok &= expect(plan.selectionSet() == crateOnly, name("a click inside the brush lying over it selects that one").c_str());
+			if (!scheme.controls.clickCyclesStack) {
+				click(plan, outside);
+				ok &= expect(plan.selectionSet().isEmpty(), name("a click on empty space still clears the selection").c_str());
+			}
+			// A drag from inside the selected brush moves the selection; it
+			// starts no rubber band, resize or new brush.
+			plan.setSelectionSet(floorOnly);
+			int drawn = 0;
+			QObject::connect(&plan, &MapViewport::brushDrawRequested, &plan, [&](const LevelMapVec3&, const LevelMapVec3&) { ++drawn; });
+			drag(plan, onFloor, onFloor + QPointF(60, 0));
+			ok &= expect(moves == 1 && movedX > 0 && close(movedY, 0) && drawn == 0 && plan.selectionSet() == floorOnly,
+				name("a drag from inside the selected brush moves it").c_str());
+			// With nothing selected the same drag is the profile's own empty
+			// drag, as before: it moves nothing.
+			plan.setSelectionSet({}); moves = 0;
+			drag(plan, onFloor, onFloor + QPointF(60, 0));
+			ok &= expect(moves == 0, name("a drag from inside an unselected brush moves nothing").c_str());
+		}
+	} else { ok = expect(false, "body-pick fixture"); }
+
+	// Doom things taken off the view are not picked either; vertices, which
+	// are off the view by default, still hold their corners.
+	if (!doom.doomThings.isEmpty() && !doom.doomVertices.isEmpty()) {
+		MapViewport plan; plan.resize(800, 600); plan.setDocument(doom); plan.zoomToFit();
+		QImage frame(plan.size(), QImage::Format_ARGB32_Premultiplied);
+		ok &= expect(tests::settleMapViewport(plan, &frame), "Doom marker view settles");
+		const auto& thing = doom.doomThings.first();
+		const auto& vertex = doom.doomVertices.first();
+		const QPointF onThing = plan.viewPointFor(thing.x, thing.y), onVertex = plan.viewPointFor(vertex.x, vertex.y);
+		const auto picks = [&](const QPointF& at, LevelMapSelectionKind kind) {
+			plan.setSelectionSet({}); click(plan, at);
+			return plan.selectionSet().size() == 1 && plan.selectionSet().first().kind == kind;
+		};
+		ok &= expect(picks(onThing, LevelMapSelectionKind::DoomThing), "a shown thing is picked");
+		ok &= expect(picks(onVertex, LevelMapSelectionKind::DoomVertex), "a vertex is picked although vertices are not drawn by default");
+		plan.setShowThings(false);
+		ok &= expect(!picks(onThing, LevelMapSelectionKind::DoomThing), "a thing taken off the view is not picked");
+		plan.setSelectionSet({});
+		mouse(plan, QEvent::MouseButtonPress, plan.viewPointFor(thing.x - 24, thing.y - 24), Qt::ShiftModifier);
+		mouse(plan, QEvent::MouseMove, plan.viewPointFor(thing.x + 24, thing.y + 24), Qt::ShiftModifier);
+		mouse(plan, QEvent::MouseButtonRelease, plan.viewPointFor(thing.x + 24, thing.y + 24), Qt::ShiftModifier);
+		const auto boxed = plan.selectionSet();
+		ok &= expect(std::none_of(boxed.cbegin(), boxed.cend(), [](const LevelMapSelectionRef& ref) { return ref.kind == LevelMapSelectionKind::DoomThing; }),
+			"nor taken by a rubber band");
+		plan.setShowThings(true);
+		ok &= expect(picks(onThing, LevelMapSelectionKind::DoomThing), "showing things again makes them pickable");
 	}
 	if (!ok) { std::cerr << error.toStdString() << '\n'; }
 	return ok ? 0 : 1;

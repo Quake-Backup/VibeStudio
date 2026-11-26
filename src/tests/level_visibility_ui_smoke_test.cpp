@@ -108,7 +108,7 @@ int main(int argc, char** argv)
 			if (action("map.showAll")->isEnabled()) { action("map.showAll")->trigger(); }
 			pick(chosen); action("map.isolateSelection")->trigger();
 			expect(shell.levelDocument().hiddenObjects == QSet<QString>{"brush:1","brush:2"} && shell.levelDocument().selection == chosen,"isolation preserves kept selection");
-			expect(camera && until([&] { return camera->isEnabled() && camera->hasMesh() && camera->mesh().triangleCount == 12; }),"camera publishes isolated geometry");
+			expect(camera && until([&] { return camera->acceptsSceneInput() && camera->hasMesh() && camera->mesh().triangleCount == 12; }),"camera publishes isolated geometry");
 			expect(camera && until([&] { return !camera->isRendering(); }),"isolated camera render completes");
 			for (auto* view : views) { expect(view->displayDocument().brushes.size() == 1 && view->selectionSet() == chosen,"isolation shared by every plan"); }
 			if (tb) {

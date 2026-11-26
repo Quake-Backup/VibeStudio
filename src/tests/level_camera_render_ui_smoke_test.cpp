@@ -202,7 +202,7 @@ int main(int argc, char** argv)
 				action("map.layout.four-views")->trigger();
 				auto* top = shell.findChild<MapViewport*>(QStringLiteral("mapViewport"));
 				auto* camera = shell.findChild<ModelViewport*>(QStringLiteral("mapPreview3D"));
-				if (!expect(top && camera && until([&] { return shell.levelDocument().sourcePath == path && camera->isEnabled() && camera->hasMesh(); }),
+				if (!expect(top && camera && until([&] { return shell.levelDocument().sourcePath == path && camera->acceptsSceneInput() && camera->hasMesh(); }),
 						"map and camera ready")) {
 					return 1;
 				}
@@ -328,11 +328,11 @@ int main(int argc, char** argv)
 				turn.axis = 2;
 				turn.degrees = 90;
 				expect(shell.applyLevelRotation(turn, &error), "an edit to rebuild the preview", error);
-				expect(!camera->isEnabled(), "the preview rebuilds after the edit");
-				expect(until([&] { return camera->isEnabled() && camera->hasMesh(); }) && showing({true, true, true}),
+				expect(!camera->acceptsSceneInput(), "the preview rebuilds after the edit");
+				expect(until([&] { return camera->acceptsSceneInput() && camera->hasMesh(); }) && showing({true, true, true}),
 					"wireframe outlasts a preview rebuild after an edit", actual());
 				action("map.undo")->trigger();
-				expect(until([&] { return camera->isEnabled() && serializeLevelMap(shell.levelDocument()).bytes == bytes; }) && showing({true, true, true}),
+				expect(until([&] { return camera->acceptsSceneInput() && serializeLevelMap(shell.levelDocument()).bytes == bytes; }) && showing({true, true, true}),
 					"wireframe outlasts the undo's rebuild", actual());
 				top->setSelectionSet({});
 				top->selectionSetChanged({});
@@ -395,7 +395,7 @@ int main(int argc, char** argv)
 				expect(!action("map.previewEdges")->isChecked() && !camera->showEdges(), "Edges in Camera changes while the camera is hidden");
 				action("map.previewEdges")->trigger();
 				action("map.layout.four-views")->trigger();
-				expect(until([&] { return camera->isVisible() && action("map.nextCameraMode")->isEnabled() && camera->isEnabled(); })
+				expect(until([&] { return camera->isVisible() && action("map.nextCameraMode")->isEnabled() && camera->acceptsSceneInput(); })
 						&& showing({true, false, true}),
 					"the camera comes back as it was", actual());
 

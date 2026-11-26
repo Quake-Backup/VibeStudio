@@ -234,7 +234,7 @@ int main(int argc, char** argv)
 		}
 		std::cerr << "Shell: showing the Levels camera" << std::endl;
 		cameraButton->setChecked(true);
-		expect(waitFor([&]() { return camera->isEnabled() && camera->hasMesh() && camera->hasSkin(); }), "the Levels camera shows the textured map");
+		expect(waitFor([&]() { return camera->acceptsSceneInput() && camera->hasMesh() && camera->hasSkin(); }), "the Levels camera shows the textured map");
 		int animatedSurface = -1;
 		int floorSurface = -1;
 		for (const ModelSurface& surface : camera->mesh().surfaces) {
@@ -246,7 +246,7 @@ int main(int argc, char** argv)
 		}
 		expect(animatedSurface >= 0 && floorSurface >= 0, "the camera has the animated shader's face and the floor");
 		// The base package loads in the background; the camera reads again then.
-		expect(waitFor([&]() { return camera->isEnabled() && camera->surfaceSkinImage(floorSurface).size() == QSize(16, 48); }),
+		expect(waitFor([&]() { return camera->acceptsSceneInput() && camera->surfaceSkinImage(floorSurface).size() == QSize(16, 48); }),
 			"the floor shows the base package's shader image, beneath the package",
 			QStringLiteral("%1x%2").arg(camera->surfaceSkinImage(floorSurface).width()).arg(camera->surfaceSkinImage(floorSurface).height()));
 		// The texture list says so in words.
@@ -278,10 +278,10 @@ int main(int argc, char** argv)
 			// again and the animator reads the package for that game.
 			std::cerr << "Shell: changing the Materials page's game" << std::endl;
 			workbench->setDialect(MaterialDialect::JediKnight);
-			expect(waitFor([&]() { return shellAnimator->dialect() == MaterialDialect::JediKnight && camera->isEnabled() && camera->hasSkin(); }),
+			expect(waitFor([&]() { return shellAnimator->dialect() == MaterialDialect::JediKnight && camera->acceptsSceneInput() && camera->hasSkin(); }),
 				"Levels follows the Materials page's Quake III game");
 			workbench->setDialect(MaterialDialect::Automatic);
-			expect(waitFor([&]() { return shellAnimator->dialect() == MaterialDialect::Automatic && camera->isEnabled() && camera->hasSkin(); }),
+			expect(waitFor([&]() { return shellAnimator->dialect() == MaterialDialect::Automatic && camera->acceptsSceneInput() && camera->hasSkin(); }),
 				"Levels follows the Materials page back to Automatic");
 		}
 		std::cerr << "Shell: stopping the animation" << std::endl;

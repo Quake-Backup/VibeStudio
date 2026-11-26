@@ -13,7 +13,7 @@ void ModelViewport::setMaterialGesturesEnabled(bool enabled)
 bool ModelViewport::materialGestureAt(const QPointF& point, Qt::MouseButton button, Qt::KeyboardModifiers modifiers)
 {
 	const auto action = cameraMaterialGesture(m_controls, button, modifiers);
-	if (!m_materialGesturesEnabled || action == CameraMaterialGesture::None || !isEnabled() || !hasMesh()) { return false; }
+	if (!m_materialGesturesEnabled || action == CameraMaterialGesture::None || !acceptsSceneInput() || !hasMesh()) { return false; }
 	if (m_looking || m_pointerDriving || m_pressButton != Qt::NoButton || m_surfaceStrokeActive || m_surfaceToolPressed || m_materialStrokeRaster
 		|| m_editMoveActive || m_dragStarted || isDrawingBrush() || isResizingSelection() || isMovingComponents() || !m_heldKeys.isEmpty()) {
 		Q_EMIT surfaceActionMessage(tr("Finish the current gesture or camera movement before sampling or painting a material."));
@@ -50,7 +50,7 @@ bool ModelViewport::beginMaterialStroke(const QPointF& point, Qt::MouseButton bu
 {
 	const auto action = cameraMaterialGesture(m_controls, button, modifiers);
 	if (!strokeAction(action)) { return materialGestureAt(point, button, modifiers); }
-	if (!m_materialGesturesEnabled || !isEnabled() || !hasMesh()) { return false; }
+	if (!m_materialGesturesEnabled || !acceptsSceneInput() || !hasMesh()) { return false; }
 	if (m_looking || m_pointerDriving || m_pressButton != Qt::NoButton || m_surfaceStrokeActive || m_surfaceToolPressed || m_materialStrokeRaster
 		|| m_editMoveActive || m_dragStarted || isDrawingBrush() || isResizingSelection() || !m_heldKeys.isEmpty()) {
 		Q_EMIT surfaceActionMessage(tr("Finish the current gesture or camera movement before sampling or painting a material.")); return false;
@@ -71,7 +71,7 @@ bool ModelViewport::beginMaterialStroke(const QPointF& point, Qt::MouseButton bu
 
 bool ModelViewport::extendMaterialStroke(const QPointF& point, Qt::KeyboardModifiers modifiers)
 {
-	if (!materialStrokeActive() || !isEnabled()) { return false; }
+	if (!materialStrokeActive() || !acceptsSceneInput()) { return false; }
 	const auto action = cameraMaterialGesture(m_controls, m_materialStrokeButton, modifiers);
 	if (!strokeAction(action)) { return false; }
 	const int triangle = materialStrokeTriangleAt(point);
@@ -130,7 +130,7 @@ void ModelViewport::setSurfaceTool(ModelViewportSurfaceTool tool)
 
 bool ModelViewport::beginSurfaceStroke(const QPointF& point)
 {
-	if (m_surfaceTool != ModelViewportSurfaceTool::Paint || !isEnabled() || !hasMesh() || m_editMoveActive || m_looking) { return false; }
+	if (m_surfaceTool != ModelViewportSurfaceTool::Paint || !acceptsSceneInput() || !hasMesh() || m_editMoveActive || m_looking) { return false; }
 	ensureProjection();
 	if (isRendering()) { return false; }
 	finishSurfaceStroke(false);
@@ -145,7 +145,7 @@ bool ModelViewport::beginSurfaceStroke(const QPointF& point)
 
 bool ModelViewport::extendSurfaceStroke(const QPointF& point)
 {
-	if (!m_surfaceStrokeActive || !isEnabled()) { return false; }
+	if (!m_surfaceStrokeActive || !acceptsSceneInput()) { return false; }
 	// Stroke highlighting may be rendering; projection and geometry are fixed
 	// for this gesture, so hits remain valid against the same source triangles.
 	const auto hit = hitTest(point);
@@ -165,7 +165,7 @@ void ModelViewport::finishSurfaceStroke(bool commit)
 
 bool ModelViewport::sampleSurfaceAt(const QPointF& point)
 {
-	if (m_surfaceTool != ModelViewportSurfaceTool::Sample || !isEnabled() || !hasMesh() || m_editMoveActive || m_looking) { return false; }
+	if (m_surfaceTool != ModelViewportSurfaceTool::Sample || !acceptsSceneInput() || !hasMesh() || m_editMoveActive || m_looking) { return false; }
 	ensureProjection();
 	if (isRendering()) { return false; }
 	const auto hit = hitTest(point);

@@ -30,7 +30,17 @@ struct LevelClipperPreferences {
 	bool operator==(const LevelClipperPreferences&) const = default;
 };
 
+// Whether `texture` can be written as one material name on a new face or
+// patch: no white space, quotes, backslashes, control characters or comment
+// markers, at most 1,024 characters, and readable back as a name
+// (levelTextureNameBracketProblem). Braces, brackets and parentheses are
+// allowed: "{fence01" is an ordinary Quake texture name.
 bool validLevelClipTexture(const QString& texture);
+// Why a non-empty name would not read back from a .map as a texture name
+// because of its brackets, in words, or empty when it would
+// (quakeMapWordIsTextureName): it is a bracket by itself, starts with a
+// closing one, or opens with ( or [ and holds only numbers.
+QString levelTextureNameBracketProblem(const QString& name);
 QJsonObject levelClipperPreferencesJson(const LevelClipperPreferences& preferences);
 // Applies a strictly typed partial update atomically. Unknown fields fail.
 bool updateLevelClipperPreferences(const QJsonObject& values, LevelClipperPreferences* preferences, QString* error = nullptr);

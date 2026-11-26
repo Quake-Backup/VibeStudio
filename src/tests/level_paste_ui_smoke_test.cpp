@@ -50,7 +50,7 @@ bool settle(ModelViewport* view)
 		QImage image(view->size(), QImage::Format_ARGB32_Premultiplied);
 		image.fill(Qt::transparent);
 		view->render(&image);
-		return view->isEnabled() && !view->isRendering();
+		return view->acceptsSceneInput() && !view->isRendering();
 	});
 }
 bool near(LevelMapVec3 a, LevelMapVec3 b)
@@ -137,7 +137,7 @@ int main(int argc, char** argv)
 				action("shell.mode.levels")->trigger();
 				auto* plan = shell.findChild<MapViewport*>("mapViewport");
 				auto* camera = shell.findChild<ModelViewport*>("mapPreview3D");
-				if (!plan || !camera || !until([&] { return shell.levelDocument().brushes.size() == 1 && camera->isEnabled(); })) {
+				if (!plan || !camera || !until([&] { return shell.levelDocument().brushes.size() == 1 && camera->acceptsSceneInput(); })) {
 					return 1;
 				}
 				action("map.layout.four-views")->trigger();

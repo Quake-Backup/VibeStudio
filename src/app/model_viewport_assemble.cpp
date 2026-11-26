@@ -165,7 +165,7 @@ bool ModelViewport::brushAssembleSurfaceAt(const QPointF& point, LevelBrushAssem
 
 bool ModelViewport::beginBrushAssemble(const QPointF& point, Qt::KeyboardModifiers modifiers)
 {
-	if (!m_assembleTool || !isEnabled() || m_looking || m_assembleGesture != None || !finite(point)) {
+	if (!m_assembleTool || !acceptsSceneInput() || m_looking || m_assembleGesture != None || !finite(point)) {
 		return false;
 	}
 	ensureProjection();
@@ -280,7 +280,7 @@ void ModelViewport::finishBrushAssemble(bool commit)
 
 bool ModelViewport::addBrushAssembleFace(const QPointF& point)
 {
-	if (!m_assembleTool || !isEnabled() || m_looking || !finite(point)) {
+	if (!m_assembleTool || !acceptsSceneInput() || m_looking || !finite(point)) {
 		return false;
 	}
 	finishBrushAssemble(false);

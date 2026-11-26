@@ -56,7 +56,7 @@ bool ModelViewport::setBrushDrawPlane(int axis, double base, double depth, Qt::K
 
 bool ModelViewport::setBrushDrawPlaneFromSurface(const QPointF& point)
 {
-	if (!isEnabled() || !m_brushDrawTool || m_brushDrawing || m_looking || isMovingSelection()
+	if (!acceptsSceneInput() || !m_brushDrawTool || m_brushDrawing || m_looking || isMovingSelection()
 		|| isResizingSelection() || m_editMoveActive || m_surfaceStrokeActive || !finite(point)) { return false; }
 	const auto hit = hitAt(point);
 	if (!hit.valid) {
@@ -79,7 +79,7 @@ bool ModelViewport::setBrushDrawPlaneFromSurface(const QPointF& point)
 
 bool ModelViewport::surfacePointAt(const QPointF& point, CameraSurfacePoint* surface, int* triangleIndex)
 {
-	if (!surface || !isEnabled() || !finite(point) || !QRectF(rect()).contains(point) || m_brushDrawing || m_looking
+	if (!surface || !acceptsSceneInput() || !finite(point) || !QRectF(rect()).contains(point) || m_brushDrawing || m_looking
 		|| isMovingSelection() || isResizingSelection() || m_editMoveActive || m_surfaceStrokeActive
 		|| materialStrokeActive() || isPlaying()) { return false; }
 	const auto hit = hitAt(point);
@@ -94,7 +94,7 @@ bool ModelViewport::surfacePointAt(const QPointF& point, CameraSurfacePoint* sur
 
 bool ModelViewport::beginBrushDraw(const QPointF& point, Qt::KeyboardModifiers modifiers)
 {
-	if (!m_brushDrawTool || !isEnabled() || m_looking || m_brushDrawing || m_pressButton != Qt::NoButton || !finite(point)) { return false; }
+	if (!m_brushDrawTool || !acceptsSceneInput() || m_looking || m_brushDrawing || m_pressButton != Qt::NoButton || !finite(point)) { return false; }
 	ensureProjection();
 	BoxDrawDrag next;
 	if (!beginBoxDraw(selectionResizeRay(point),m_brushDraw.axis,m_brushDraw.base,m_brushDraw.depth,m_moveGrid,&next,m_brushDraw.direction)) {

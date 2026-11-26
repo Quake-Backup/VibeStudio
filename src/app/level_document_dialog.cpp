@@ -80,9 +80,9 @@ NewLevelMapDialog::NewLevelMapDialog(QWidget* parent) : QDialog(parent)
 	m_wall = field(QStringLiteral("newMapWall"), tr("Wall texture"), {},
 				   tr("An asset name from your game or package. Empty uses the format default."));
 	m_floor = field(QStringLiteral("newMapFloor"), tr("Floor texture"), {},
-					tr("Empty uses the wall texture for brush maps, or FLOOR for Doom maps."));
+					tr("Empty uses the wall texture for brush maps, or the game's own flat for Doom and Hexen maps (FLOOR4_8 or F_009)."));
 	m_ceiling = field(QStringLiteral("newMapCeiling"), tr("Ceiling texture"), {},
-					  tr("Empty uses the wall texture for brush maps, or CEILING for Doom maps."));
+					  tr("Empty uses the wall texture for brush maps, or the game's own flat for Doom and Hexen maps (CEIL3_5 or F_082)."));
 	const auto update = [this, form]() {
 		const QString game = m_game->currentData().toString();
 		const bool doom = game == QStringLiteral("doom") || game == QStringLiteral("hexen");
@@ -93,9 +93,11 @@ NewLevelMapDialog::NewLevelMapDialog(QWidget* parent) : QDialog(parent)
 		for (auto* edit : {m_wall, m_floor, m_ceiling}) {
 			edit->setEnabled(m_preset->currentData().toBool());
 		}
+		// What an empty field gives: the names createLevelMap() uses.
 		m_wall->setPlaceholderText(idTech4 ? QStringLiteral("textures/common/caulk")
 								   : game == QStringLiteral("quake3") ? QStringLiteral("common/caulk")
-																	  : QStringLiteral("WALL"));
+								   : doom ? levelMapDoomDefaultTextures(game == QStringLiteral("hexen") ? LevelMapDoomFormat::Hexen : LevelMapDoomFormat::Doom).wall
+										  : QStringLiteral("WALL"));
 	};
 	connect(m_game, &QComboBox::currentIndexChanged, this, update);
 	connect(m_preset, &QComboBox::currentIndexChanged, this, update);

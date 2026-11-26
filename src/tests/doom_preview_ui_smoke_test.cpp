@@ -63,7 +63,7 @@ int main(int argc, char** argv)
 		auto* action=shell.findChild<QAction*>(QStringLiteral("map.paintMaterial"));
 		if (!expect(view && action,"camera and paint action exist")) {return 1;}
 		action->trigger();
-		if (!expect(until([&] {return view->isEnabled() && view->hasMesh() && view->hasSkin();}),"Doom images and geometry loaded")) {return 1;}
+		if (!expect(until([&] {return view->acceptsSceneInput() && view->hasMesh() && view->hasSkin();}),"Doom images and geometry loaded")) {return 1;}
 		auto* textures=shell.findChild<QListWidget*>(QStringLiteral("levelMapTextures"));
 		QListWidgetItem *flat=nullptr, *wall=nullptr;
 		if (textures) {
@@ -105,41 +105,41 @@ int main(int argc, char** argv)
 		shell.chooseLevelPaintMaterial(QStringLiteral("ALTFLAT"));
 		ok &= expect(view->beginSurfaceStroke(floorPoint),"begin floor paint"); view->finishSurfaceStroke(true);
 		ok &= expect(shell.levelDocument().doomSectors[0].floorTexture==QStringLiteral("ALTFLAT") && shell.levelDocument().revision==revision+1 && !shell.levelDocument().doomGeometryChanged,"camera paints floor without staling nodes");
-		ok &= expect(until([&]{return view->isEnabled();}) && tests::settleModelViewport(*view),"flat image refresh");
+		ok &= expect(until([&]{return view->acceptsSceneInput();}) && tests::settleModelViewport(*view),"flat image refresh");
 		ok &= expect(textures->currentItem() && textures->currentItem()->data(Qt::UserRole+12).toString()==QStringLiteral("textures/stone"),"material selection survives an asynchronous namespace refresh");
 		view->setSurfaceTool(ModelViewportSurfaceTool::Sample);
 		ok &= expect(view->sampleSurfaceAt(findTarget(LevelMaterialKind::SectorFloor)) && shell.levelPaintMaterial()==QStringLiteral("ALTFLAT"),"sample floor source material");
 		shell.findChild<QAction*>(QStringLiteral("map.undo"))->trigger();
 		ok &= expect(serializeLevelMap(shell.levelDocument()).bytes==before,"floor paint undo preserves entire WAD");
-		ok &= until([&]{return view->isEnabled();}) && tests::settleModelViewport(*view);
+		ok &= until([&]{return view->acceptsSceneInput();}) && tests::settleModelViewport(*view);
 		shell.findChild<QAction*>(QStringLiteral("map.redo"))->trigger();
-		ok &= until([&]{return view->isEnabled();}) && tests::settleModelViewport(*view);
+		ok &= until([&]{return view->acceptsSceneInput();}) && tests::settleModelViewport(*view);
 		view->setCameraView({-150,-150,80},45,25); ok &= tests::settleModelViewport(*view);
 		const auto ceilingPoint=findTarget(LevelMaterialKind::SectorCeiling);
 		ok &= expect(ceilingPoint.x()>=0 && view->sampleSurfaceAt(ceilingPoint) && shell.levelPaintMaterial()==QStringLiteral("CEIL"),"ceiling is independently visible and sampled");
 		shell.chooseLevelPaintMaterial(QStringLiteral("ALTFLAT")); view->setSurfaceTool(ModelViewportSurfaceTool::Paint);
 		ok &= view->beginSurfaceStroke(ceilingPoint); view->finishSurfaceStroke(true);
 		ok &= expect(shell.levelDocument().doomSectors[0].ceilingTexture==QStringLiteral("ALTFLAT"),"camera paints ceiling");
-		ok &= until([&]{return view->isEnabled();}) && tests::settleModelViewport(*view);
+		ok &= until([&]{return view->acceptsSceneInput();}) && tests::settleModelViewport(*view);
 		// Aimed level at a wall, the crosshair commands slide its texture a unit at a time.
 		view->setCameraView({0,0,64},0,0); ok &= tests::settleModelViewport(*view);
 		const auto offsets=[&] {QPointF sum; for (const auto& side : shell.levelDocument().doomSidedefs) {sum+=QPointF(side.offsetX,side.offsetY);} return sum;};
 		const auto unnudged=offsets();
 		for (const char* id : {"map.nudgeCameraTextureLeft","map.nudgeCameraTextureLeft","map.nudgeCameraTextureDown"}) {
 			shell.findChild<QAction*>(QString::fromLatin1(id))->trigger();
-			ok &= until([&]{return view->isEnabled();}) && tests::settleModelViewport(*view);
+			ok &= until([&]{return view->acceptsSceneInput();}) && tests::settleModelViewport(*view);
 		}
 		ok &= expect(offsets()==unnudged+QPointF(2,-1),"crosshair nudges slide the wall texture",QStringLiteral("%1, %2").arg(offsets().x()).arg(offsets().y()));
 		// Auto-align from that wall: the other three, 512 long on a 64-wide texture, take the same offsets.
 		shell.findChild<QAction*>(QStringLiteral("map.alignWallTexturesCrosshair"))->trigger();
-		ok &= until([&]{return view->isEnabled();}) && tests::settleModelViewport(*view);
+		ok &= until([&]{return view->acceptsSceneInput();}) && tests::settleModelViewport(*view);
 		ok &= expect(offsets()==unnudged+QPointF(8,-4),"Align Textures at Crosshair carries the offsets round the room",QStringLiteral("%1, %2").arg(offsets().x()).arg(offsets().y()));
 		shell.findChild<QAction*>(QStringLiteral("map.undo"))->trigger();
 		ok &= expect(offsets()==unnudged+QPointF(2,-1),"one undo takes the alignment back");
 		// Drag Textures in Camera: dragging the wall right and up slides its texture after the pointer.
 		{
 			auto* drag=shell.findChild<QAction*>(QStringLiteral("map.dragCameraTextures"));
-			ok &= until([&]{return view->isEnabled();}) && tests::settleModelViewport(*view);
+			ok &= until([&]{return view->acceptsSceneInput();}) && tests::settleModelViewport(*view);
 			if (expect(drag && drag->isEnabled(),"Drag Textures in Camera is offered")) {
 				drag->trigger();
 				const QPointF middle=QRectF(view->rect()).center();
@@ -157,7 +157,7 @@ int main(int argc, char** argv)
 					"the texture follows the pointer right and up, as one undo step",QStringLiteral("%1, %2 -> %3, %4").arg(before.x()).arg(before.y()).arg(after.x()).arg(after.y()));
 				shell.findChild<QAction*>(QStringLiteral("map.undo"))->trigger();
 				ok &= expect(offsets()==before,"one undo puts the texture back");
-				ok &= until([&]{return view->isEnabled();}) && tests::settleModelViewport(*view);
+				ok &= until([&]{return view->acceptsSceneInput();}) && tests::settleModelViewport(*view);
 				// Escape during a drag puts it back too.
 				send(QEvent::MouseButtonPress,middle,Qt::LeftButton,Qt::LeftButton);
 				send(QEvent::MouseMove,middle+QPointF(30,0),Qt::NoButton,Qt::LeftButton);
@@ -170,7 +170,7 @@ int main(int argc, char** argv)
 		}
 		for (int step=0;step<3;++step) {shell.findChild<QAction*>(QStringLiteral("map.undo"))->trigger();}
 		ok &= expect(offsets()==unnudged,"each nudge undoes on its own");
-		ok &= until([&]{return view->isEnabled();}) && tests::settleModelViewport(*view);
+		ok &= until([&]{return view->acceptsSceneInput();}) && tests::settleModelViewport(*view);
 		view->setCameraView({-150,-150,80},45,-15); ok &= tests::settleModelViewport(*view);
 		const auto captures=qEnvironmentVariable("SLOPSTUDIO_TEST_CAPTURE_DIR");
 		if (!captures.isEmpty()) {

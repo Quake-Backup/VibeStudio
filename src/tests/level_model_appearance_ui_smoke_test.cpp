@@ -122,7 +122,7 @@ int main(int argc, char** argv)
 		auto* label = shell.findChild<QLabel*>("levelPreviewLabel");
 		if (!expect(view && toggle && label, "find actual shell preview")) { return 1; }
 		toggle->setChecked(true);
-		ok &= expect(waitFor([&] { return view->isEnabled() && view->hasMesh() && view->hasSkin(); }), "real shell resolves instance materials", label->text());
+		ok &= expect(waitFor([&] { return view->acceptsSceneInput() && view->hasMesh() && view->hasSkin(); }), "real shell resolves instance materials", label->text());
 		ok &= expect(view->mesh().triangleCount == 60 && view->mesh().surfaces.size() == 5, "real camera receives all five retained model surfaces");
 		view->frameModel();
 		ok &= expect(settleModelViewport(*view) && capture(*view, QStringLiteral("camera-%1").arg(scenario)), "owned camera render");
@@ -156,19 +156,19 @@ int main(int argc, char** argv)
 		};
 		const auto camera = view->cameraPosition();
 		ok &= expect(edit("_skin", "body"), "edit skin through existing inspector");
-		ok &= expect(waitFor([&] { return view->isEnabled() && view->mesh().triangleCount == 48; }), "inspector edit refreshes material and geometry cache");
+		ok &= expect(waitFor([&] { return view->acceptsSceneInput() && view->mesh().triangleCount == 48; }), "inspector edit refreshes material and geometry cache");
 		ok &= expect(view->cameraPosition().x == camera.x && view->cameraPosition().y == camera.y && view->cameraPosition().z == camera.z, "appearance edit preserves camera");
 		shell.findChild<QAction*>("map.undo")->trigger();
-		ok &= expect(waitFor([&] { return view->isEnabled() && view->mesh().triangleCount == 60; }), "undo restores surface and material appearance");
+		ok &= expect(waitFor([&] { return view->acceptsSceneInput() && view->mesh().triangleCount == 60; }), "undo restores surface and material appearance");
 		shell.findChild<QAction*>("map.redo")->trigger();
-		ok &= expect(waitFor([&] { return view->isEnabled() && view->mesh().triangleCount == 48; }), "redo restores selected instance appearance");
+		ok &= expect(waitFor([&] { return view->acceptsSceneInput() && view->mesh().triangleCount == 48; }), "redo restores selected instance appearance");
 		ok &= expect(edit("_skin", "missing"), "author unresolved skin for diagnostics");
-		ok &= expect(waitFor([&] { return view->isEnabled() && view->mesh().triangleCount == 36; }), "missing skin omits only unavailable instance");
+		ok &= expect(waitFor([&] { return view->acceptsSceneInput() && view->mesh().triangleCount == 36; }), "missing skin omits only unavailable instance");
 		ok &= expect(label->text().contains("2/3") && label->text().contains("Details"), "failure remains visible in preview status");
 		shell.findChild<QAction*>("map.undo")->trigger();
-		ok &= expect(waitFor([&] { return view->isEnabled() && view->mesh().triangleCount == 48; }), "undo recovers failed appearance");
+		ok &= expect(waitFor([&] { return view->acceptsSceneInput() && view->mesh().triangleCount == 48; }), "undo recovers failed appearance");
 		ok &= expect(shell.saveLevelDocument(fixture.path(QStringLiteral("ui-%1.map").arg(scenario)), false, &error), "save authored appearance from shell", error);
-		ok &= expect(waitFor([&] { return view->isEnabled(); }) && shell.close(), "clean shell close");
+		ok &= expect(waitFor([&] { return view->acceptsSceneInput(); }) && shell.close(), "clean shell close");
 		if (scenario) { app.removeTranslator(&expansion); }
 	}
 	ok &= expect(fixture.unchanged(), "UI authoring preserves all source model and package bytes");

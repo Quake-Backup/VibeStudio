@@ -388,7 +388,9 @@ void ApplicationShell::editGameLaunchProfiles()
 	const bool installed = selectedGameInstallation(&installation);
 	GameLaunchProfile starter;
 	QString starterArguments;
-	if (gameLaunchProfileForId(defaultGameLaunchProfileId(installed ? installation.engineFamily : GameEngineFamily::Unknown), &starter)) {
+	// The installation's own default: a Quake II install starts from the
+	// Quake II profile, which its engine family alone cannot tell from Quake's.
+	if (gameLaunchProfileForId(installed ? defaultGameLaunchProfileId(installation) : defaultGameLaunchProfileId(GameEngineFamily::Unknown), &starter)) {
 		starterArguments = starter.argumentTemplates.join(QLatin1Char(' '));
 	}
 	GameLaunchProfilesDialog dialog(m_settings.userGameLaunchProfiles(), starterArguments, this);

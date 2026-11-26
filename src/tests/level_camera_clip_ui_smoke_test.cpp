@@ -21,7 +21,7 @@ bool expect(bool value,const char* label,const QString& detail = {}) { if (!valu
 bool until(const std::function<bool()>& ready) {
 	QElapsedTimer elapsed; elapsed.start(); while (!ready() && elapsed.elapsed() < 20000) { QEventLoop loop; QTimer::singleShot(15,&loop,&QEventLoop::quit); loop.exec(QEventLoop::ExcludeUserInputEvents); } return ready();
 }
-bool settle(ModelViewport* view) { return until([&] { QImage image(view->size(),QImage::Format_ARGB32_Premultiplied); view->render(&image); return view->isEnabled() && !view->isRendering(); }); }
+bool settle(ModelViewport* view) { return until([&] { QImage image(view->size(),QImage::Format_ARGB32_Premultiplied); view->render(&image); return view->acceptsSceneInput() && !view->isRendering(); }); }
 QByteArray bytes(const LevelMapDocument& map) { return serializeLevelMap(map).bytes; }
 bool near(LevelMapVec3 a,LevelMapVec3 b) { return a.valid && b.valid && std::abs(a.x-b.x) < .001 && std::abs(a.y-b.y) < .001 && std::abs(a.z-b.z) < .001; }
 }
@@ -39,7 +39,7 @@ int main(int argc,char** argv)
 	ApplicationShell shell; shell.resize(1700,1100); shell.show(); shell.openPathFromCommandLine(path);
 	const auto trigger = [&](const char* id) { auto* action = shell.findChild<QAction*>(QString::fromLatin1(id)); if (expect(action && action->isEnabled(),id)) { action->trigger(); } };
 	trigger("shell.mode.levels"); auto* top = shell.findChild<MapViewport*>("mapViewport"); auto* camera = shell.findChild<ModelViewport*>("mapPreview3D");
-	if (!expect(top && camera && until([&] { return camera->hasMesh() && camera->isEnabled(); }),"map views ready")) { return 1; }
+	if (!expect(top && camera && until([&] { return camera->hasMesh() && camera->acceptsSceneInput(); }),"map views ready")) { return 1; }
 	trigger("map.selectAll"); shell.findChild<QCheckBox*>("levelMapSnap")->setChecked(false);
 	const auto original = bytes(shell.levelDocument());
 	auto controls = netRadiantCustomLevelControls().camera; camera->setCameraControls(controls); camera->setCameraView({-128,0,64},0,-20);

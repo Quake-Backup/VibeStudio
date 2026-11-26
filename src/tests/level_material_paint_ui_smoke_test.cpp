@@ -95,7 +95,7 @@ int main(int argc, char** argv)
 		if (!expect(view && mode && material && target && status && panel, "material controls exist")) { return 1; }
 		if (scale == 200) { ok &= expect(mode->itemText(1).startsWith('['), "expanded translation is actually installed"); }
 		shell.findChild<QAction*>(QStringLiteral("map.paintMaterial"))->trigger();
-		ok &= expect(until([&] { return view->isEnabled() && view->hasMesh() && view->hasSkin(); }), "live shell preview loaded");
+		ok &= expect(until([&] { return view->acceptsSceneInput() && view->hasMesh() && view->hasSkin(); }), "live shell preview loaded");
 		auto controls = view->cameraControls(); controls.perspective = true;
 		controls.lookHoldKey = QStringLiteral("Space"); controls.lookPanUsesButtons = true;
 		view->setCameraControls(controls); view->setCameraView({-180, -230, 180}, 52, -28);
@@ -136,14 +136,14 @@ int main(int argc, char** argv)
 			QString sampled;
 			ok &= expect(sampleLevelMaterial(shell.levelDocument(), selected, &sampled, &error) && sampled == QStringLiteral("studio/editor"), "painted exact camera source", error);
 		}
-		ok &= expect(until([&] { return view->isEnabled() && view->hasSkin(); }) && tests::settleModelViewport(*view), "package images reload after stroke");
+		ok &= expect(until([&] { return view->acceptsSceneInput() && view->hasSkin(); }) && tests::settleModelViewport(*view), "package images reload after stroke");
 		const auto edited = serializeLevelMap(shell.levelDocument()).bytes;
 		shell.findChild<QAction*>(QStringLiteral("map.undo"))->trigger();
 		ok &= expect(serializeLevelMap(shell.levelDocument()).bytes == beforeBytes, "shell undo exact");
-		ok &= expect(until([&] { return view->isEnabled(); }) && tests::settleModelViewport(*view), "undo preview settles");
+		ok &= expect(until([&] { return view->acceptsSceneInput(); }) && tests::settleModelViewport(*view), "undo preview settles");
 		shell.findChild<QAction*>(QStringLiteral("map.redo"))->trigger();
 		ok &= expect(serializeLevelMap(shell.levelDocument()).bytes == edited, "shell redo exact");
-		ok &= expect(until([&] { return view->isEnabled(); }) && tests::settleModelViewport(*view), "redo preview settles");
+		ok &= expect(until([&] { return view->acceptsSceneInput(); }) && tests::settleModelViewport(*view), "redo preview settles");
 		const auto revision = shell.levelDocument().revision;
 		ok &= expect(view->beginSurfaceStroke(firstPoint), "begin no-op stroke"); view->finishSurfaceStroke(true);
 		ok &= expect(shell.levelDocument().revision == revision, "no-op leaves revision unchanged");
@@ -180,7 +180,7 @@ int main(int argc, char** argv)
 		ok &= expect(shell.levelPaintMaterial() == QStringLiteral("studio/grid"), "native target sample");
 		ok &= expect(QAccessible::queryAccessibleInterface(mode)->role() == QAccessible::ComboBox && mode->focusPolicy() != Qt::NoFocus && !target->accessibleName().isEmpty(), "keyboard focus and accessibility metadata");
 		ok &= expect(shell.width() <= requestedWidth && panel->width() <= shell.width(), "expanded controls fit shell width");
-		ok &= expect(until([&] { return view->isEnabled(); }) && tests::settleModelViewport(*view), "final preview ready");
+		ok &= expect(until([&] { return view->acceptsSceneInput(); }) && tests::settleModelViewport(*view), "final preview ready");
 		if (!captures.isEmpty()) {
 			QImage image(shell.size(), QImage::Format_ARGB32_Premultiplied); image.fill(Qt::transparent); shell.render(&image);
 			ok &= image.save(QDir(captures).filePath(QStringLiteral("paint-targets-%1.png").arg(scale)));
@@ -190,7 +190,7 @@ int main(int argc, char** argv)
 		LevelMapDocument reopened;
 		ok &= expect(loadLevelMap({output, {}, {}}, &reopened, &error) && serializeLevelMap(reopened).bytes == serializeLevelMap(shell.levelDocument()).bytes, "saved map roundtrip", error);
 		ok &= expect(status->textFormat() == Qt::PlainText, "material names and errors remain plain text");
-		ok &= expect(until([&] { return view->isEnabled(); }) && tests::settleModelViewport(*view), "save preview settles");
+		ok &= expect(until([&] { return view->acceptsSceneInput(); }) && tests::settleModelViewport(*view), "save preview settles");
 		mode->setCurrentIndex(1);
 		ok &= expect(view->beginSurfaceStroke(firstPoint), "pending stroke at shell teardown");
 		if (scale == 200) { app.removeTranslator(&expansion); }

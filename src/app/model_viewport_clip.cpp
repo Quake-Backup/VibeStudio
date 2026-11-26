@@ -52,7 +52,7 @@ int ModelViewport::clipPointAt(const QPointF& position)
 }
 bool ModelViewport::beginClipPoint(const QPointF& position)
 {
-	if (!m_clipMode || !isEnabled() || m_looking || isRendering() || !finite(position) || !m_clipSurfaceResolver) { return false; }
+	if (!m_clipMode || !acceptsSceneInput() || m_looking || isRendering() || !finite(position) || !m_clipSurfaceResolver) { return false; }
 	finishClipPoint(false); m_clipBefore = m_clipState; m_clipGrabbed = clipPointAt(position); m_clipAdding = m_clipGrabbed < 0; m_clipPress = position;
 	if (!m_clipAdding) { startClipPointDrag(position); return true; }
 	CameraSurfacePoint surface; int triangle = -1;
@@ -89,7 +89,7 @@ bool ModelViewport::updateClipPointModifiers(int key,Qt::KeyboardModifiers modif
 }
 bool ModelViewport::moveClipPoint(const QPointF& position,Qt::KeyboardModifiers modifiers)
 {
-	if (m_clipGrabbed < 0 || m_clipGrabbed >= m_clipState.points.size() || !m_clipMode || !isEnabled() || isRendering() || !finite(position)) { return false; }
+	if (m_clipGrabbed < 0 || m_clipGrabbed >= m_clipState.points.size() || !m_clipMode || !acceptsSceneInput() || isRendering() || !finite(position)) { return false; }
 	m_clipLastPoint = position;
 	const bool free = m_perspective && m_controls.clipDragStyle != CameraClipDragStyle::Surface
 		&& !modifiers.testFlag(Qt::ControlModifier) && (modifiers.testFlag(Qt::ShiftModifier) || modifiers.testFlag(Qt::AltModifier));
@@ -141,7 +141,7 @@ void ModelViewport::finishClipPoint(bool accept)
 }
 bool ModelViewport::matchClipFace(const QPointF& position)
 {
-	if (!m_clipMode || !isEnabled() || m_looking || !m_clipSurfaceResolver) { return false; }
+	if (!m_clipMode || !acceptsSceneInput() || m_looking || !m_clipSurfaceResolver) { return false; }
 	finishClipPoint(false); CameraSurfacePoint surface; int triangle = -1;
 	if (!surfacePointAt(position,&surface,&triangle)) { return false; }
 	auto state = m_clipState;
@@ -171,7 +171,7 @@ void ModelViewport::mouseDoubleClickEvent(QMouseEvent* event)
 }
 bool ModelViewport::activateClipDoubleClick()
 {
-	if (!m_clipMode || !isEnabled() || m_looking || isRendering() || m_clipPreferences.doubleClick == LevelClipDoubleClick::None
+	if (!m_clipMode || !acceptsSceneInput() || m_looking || isRendering() || m_clipPreferences.doubleClick == LevelClipDoubleClick::None
 		|| !m_clipState.actionable(m_clipPreferences.wrapMerge)) { return false; }
 	finishClipPoint(true); auto state = m_clipState;
 	state.keep = m_clipPreferences.doubleClick == LevelClipDoubleClick::Split ? LevelMapClipKeep::Both
@@ -188,7 +188,7 @@ void ModelViewport::setGroupContext(const QString& label)
 
 bool ModelViewport::activateGroupAt(const QPointF& point)
 {
-	if (!m_groupContextPicking || !isEnabled() || m_clipMode || m_componentMode || m_brushDrawTool || m_looking) { return false; }
+	if (!m_groupContextPicking || !acceptsSceneInput() || m_clipMode || m_componentMode || m_brushDrawTool || m_looking) { return false; }
 	ensureProjection(); const auto hit = hitTest(point);
 	Q_EMIT groupActivationRequested(hit.valid ? hit.triangle : -1); return true;
 }

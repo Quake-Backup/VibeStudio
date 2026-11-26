@@ -173,7 +173,7 @@ int main(int argc, char** argv)
 				auto* projection = shell.findChild<QComboBox*>(QStringLiteral("levelMapProjection"));
 				auto* layoutButton = shell.findChild<QToolButton*>(QStringLiteral("levelViewLayoutButton"));
 				if (!expect(top && front && side && camera && root && upper && lower && projection && layoutButton, "workspace widgets exist")
-					|| !expect(until([&] { return shell.levelDocument().sourcePath == path && camera->isEnabled() && camera->hasMesh(); }), "map and camera ready")) {
+					|| !expect(until([&] { return shell.levelDocument().sourcePath == path && camera->acceptsSceneInput() && camera->hasMesh(); }), "map and camera ready")) {
 					return 1;
 				}
 				settle();

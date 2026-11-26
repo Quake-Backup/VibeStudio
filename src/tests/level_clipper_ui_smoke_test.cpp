@@ -38,7 +38,7 @@ bool until(const std::function<bool()>& ready)
 }
 bool settle(ModelViewport& view)
 {
-	return until([&] { QImage image(view.size(),QImage::Format_ARGB32_Premultiplied); view.render(&image); return view.isEnabled() && !view.isRendering(); });
+	return until([&] { QImage image(view.size(),QImage::Format_ARGB32_Premultiplied); view.render(&image); return view.acceptsSceneInput() && !view.isRendering(); });
 }
 class Expanded final : public QTranslator {
 public:
@@ -93,7 +93,7 @@ int main(int argc,char** argv)
 	ApplicationShell shell; shell.resize(1700,1100); shell.show(); shell.openPathFromCommandLine(file.fileName()); shell.findChild<QAction*>("shell.mode.levels")->trigger();
 	auto* camera = shell.findChild<ModelViewport*>("mapPreview3D"); auto* top = shell.findChild<MapViewport*>("mapViewport");
 	auto* front = shell.findChild<MapViewport*>("mapViewport1"); auto* side = shell.findChild<MapViewport*>("mapViewport2");
-	if (!camera || !top || !front || !side || !until([&] { return shell.levelDocument().brushes.size() == 2 && camera->isEnabled() && camera->hasMesh(); })) { return 1; }
+	if (!camera || !top || !front || !side || !until([&] { return shell.levelDocument().brushes.size() == 2 && camera->acceptsSceneInput() && camera->hasMesh(); })) { return 1; }
 	qsizetype selectionDepth = 0;
 	const auto choose = [&](QVector<LevelMapSelectionRef> selection) { top->setSelectionSet(selection); top->selectionSetChanged(selection); selectionDepth = shell.levelDocument().undoStack.size(); };
 	choose({{LevelMapSelectionKind::QuakeBrush,0},{LevelMapSelectionKind::QuakeBrush,1}});
@@ -112,10 +112,10 @@ int main(int argc,char** argv)
 	shell.findChild<QAction*>("map.undo")->trigger(); ok &= expect(serializeLevelMap(shell.levelDocument()).bytes == before && shell.levelDocument().selection.size() == 2,"undo restores geometry and both selected brushes");
 	shell.findChild<QAction*>("map.redo")->trigger(); ok &= expect(serializeLevelMap(shell.levelDocument()).bytes == serializeLevelMap(expected).bytes,"redo restores the prepared result");
 	shell.findChild<QAction*>("map.undo")->trigger();
-	ok &= until([&] { return camera->isEnabled(); }); ok &= settle(*camera);
+	ok &= until([&] { return camera->acceptsSceneInput(); }); ok &= settle(*camera);
 	// Pending apply waits for the newest result, and Escape/tool exit cancels it.
 	top->setClipState(cut(0,LevelMapClipKeep::Both)); camera->requestClip(); camera->setClipMode(false);
-	ok &= until([&] { return camera->isEnabled(); });
+	ok &= until([&] { return camera->acceptsSceneInput(); });
 	ok &= expect(shell.levelDocument().undoStack.size() == selectionDepth && !top->clipMode() && !front->clipMode(),"leaving clip mode cancels a pending apply in every view");
 	shell.findChild<QAction*>("map.clipTool")->trigger(); top->setClipState(cut(0,LevelMapClipKeep::Both)); camera->requestClip();
 	ok &= expect(until([&] { return shell.levelDocument().undoStack.size() == selectionDepth + 1; }) && shell.levelDocument().brushes.size() == 3,"pending apply commits a complete split with unaffected brushes retained");
@@ -123,7 +123,7 @@ int main(int argc,char** argv)
 	// Saving without a geometry revision invalidates the captured file bindings.
 	top->setClipState(cut()); ok &= shell.saveLevelDocument(temp.filePath("saved.map"),false,&error); camera->requestClip();
 	ok &= expect(shell.levelDocument().undoStack.size() == selectionDepth && camera->clipState().points.isEmpty() && shell.levelDocument().outputPath.endsWith("saved.map"),"saving cancels an obsolete preview without restoring old file bindings");
-	choose({{LevelMapSelectionKind::QuakeBrush,0}}); ok &= until([&] { return camera->isEnabled(); }); ok &= settle(*camera);
+	choose({{LevelMapSelectionKind::QuakeBrush,0}}); ok &= until([&] { return camera->acceptsSceneInput(); }); ok &= settle(*camera);
 	// Actual surface placement and exact-face matching under every shipped
 	// interaction profile; the tests call semantic methods, never send input.
 	for (const auto& id : {QStringLiteral("trenchbroom"),QStringLiteral("netradiant-custom"),QStringLiteral("gtkradiant"),QStringLiteral("quark")}) {

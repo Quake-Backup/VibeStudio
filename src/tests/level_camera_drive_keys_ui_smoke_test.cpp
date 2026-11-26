@@ -229,7 +229,7 @@ int main(int argc, char** argv)
 			action("shell.mode.levels")->trigger();
 			action("map.layout.four-views")->trigger();
 			auto* camera = shell.findChild<ModelViewport*>(QStringLiteral("mapPreview3D"));
-			if (!expect(camera && until([&] { return shell.levelDocument().sourcePath == path && camera->isEnabled() && camera->hasMesh(); }),
+			if (!expect(camera && until([&] { return shell.levelDocument().sourcePath == path && camera->acceptsSceneInput() && camera->hasMesh(); }),
 					"map and camera ready")) {
 				return 1;
 			}
@@ -377,6 +377,35 @@ int main(int argc, char** argv)
 					&& serializeLevelMap(shell.levelDocument()).bytes == bytes,
 				"speed steps and drive keys never change the map or its undo history");
 
+			if (!nrc && !gtk) {
+				// An edit has the camera's scene built again. The camera used to be
+				// switched off for that, which let go of every held fly key, ended
+				// mouse look and gave the keyboard focus away on each edit. It now
+				// stays live: only picks and edits wait for the new scene.
+				place();
+				camera->setFocus(Qt::OtherFocusReason);
+				expect(until([&] { return camera->hasFocus(); }), "the camera takes the focus");
+				pressKey(camera, Qt::Key_W, Qt::NoModifier, false);
+				expect(until([&] { return camera->cameraPosition().x > 136; }, 5000), "a held W flies forward", point(camera->cameraPosition()));
+				const QVector<LevelMapSelectionRef> slab {{LevelMapSelectionKind::QuakeBrush, 0}};
+				top->setSelectionSet(slab);
+				top->selectionSetChanged(slab);
+				top->moveRequested(16, 0, 0);
+				expect(shell.levelDocument().revision != revision, "an edit made from another view", shell.statusBar()->currentMessage());
+				expect(camera->sceneStale() && camera->isRendering() && !camera->acceptsSceneInput(), "picks and edits in the camera wait for the new scene");
+				expect(camera->isEnabled() && camera->hasFocus(), "the camera stays enabled and keeps the focus while its scene is built again");
+				const double during = camera->cameraPosition().x;
+				expect(until([&] { return camera->cameraPosition().x > during + 8; }, 5000), "W keeps flying through the rebuild", point(camera->cameraPosition()));
+				expect(until([&] { return !camera->sceneStale() && camera->hasMesh(); }), "the new scene arrives");
+				expect(camera->isEnabled() && camera->hasFocus(), "and the camera still has the focus");
+				const double after = camera->cameraPosition().x;
+				expect(until([&] { return camera->cameraPosition().x > after + 8; }, 5000), "W flies on with the new scene", point(camera->cameraPosition()));
+				releaseKey(camera, Qt::Key_W);
+				action("map.undo")->trigger();
+				expect(until([&] { return !camera->sceneStale() && camera->hasMesh(); }) && serializeLevelMap(shell.levelDocument()).bytes == bytes,
+					"the edit is undone again");
+			}
+
 #ifdef SLOPSTUDIO_HAVE_QTEST
 			if (nrc) {
 				// Real key presses through the shortcut map.
@@ -440,7 +469,7 @@ int main(int argc, char** argv)
 		auto* drawSector = action("map.drawSector");
 		auto* top = shell.findChild<MapViewport*>(QStringLiteral("mapViewport"));
 		if (expect(camera && drawSector && top
-					&& until([&] { return shell.levelDocument().format == LevelMapFormat::DoomWad && camera->isEnabled() && camera->hasMesh() && drawSector->isEnabled(); }),
+					&& until([&] { return shell.levelDocument().format == LevelMapFormat::DoomWad && camera->acceptsSceneInput() && camera->hasMesh() && drawSector->isEnabled(); }),
 				"Doom map and camera ready")) {
 			shell.activateWindow();
 			expect(until([&] { return QApplication::activeWindow() == &shell; }), "owned offscreen window is active");

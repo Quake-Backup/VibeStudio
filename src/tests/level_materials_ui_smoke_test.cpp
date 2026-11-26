@@ -175,7 +175,7 @@ int main(int argc, char **argv)
 			}
 		}
 		toggle->setChecked(true);
-		ok &= expect(until([&] { return view->isEnabled() && view->hasMesh() && view->hasSkin(); }), "actual shell loads material images",
+		ok &= expect(until([&] { return view->acceptsSceneInput() && view->hasMesh() && view->hasSkin(); }), "actual shell loads material images",
 					 label->text());
 		ok &= expect(view->renderMode() == ModelViewportRenderMode::Textured && view->mesh().surfaces.size() == 4,
 					 "actual shell textures brush patch and model");
@@ -209,17 +209,17 @@ int main(int argc, char **argv)
 		shell.findChild<QAction *>(QStringLiteral("map.selectAll"))->trigger();
 		LevelMapRotationRequest rotation{2, 15, {0, 0, 0, true}, true, true};
 		ok &= expect(shell.applyLevelRotation(rotation, &error), "rotation with material preview", error);
-		ok &= expect(!view->isEnabled(), "stale picking suspended while geometry rebuilds");
-		ok &= expect(until([&] { return view->isEnabled() && view->hasSkin(); }) && view->cameraPosition().x == position.x,
+		ok &= expect(!view->acceptsSceneInput(), "stale picking suspended while geometry rebuilds");
+		ok &= expect(until([&] { return view->acceptsSceneInput() && view->hasSkin(); }) && view->cameraPosition().x == position.x,
 					 "edit preserves camera and materials");
 		shell.findChild<QAction *>(QStringLiteral("map.undo"))->trigger();
-		ok &= expect(until([&] { return view->isEnabled(); }), "undo refresh finishes");
+		ok &= expect(until([&] { return view->acceptsSceneInput(); }), "undo refresh finishes");
 		// Invalidates the asset cache while retaining the user's camera.
 		shell.findChild<QToolButton *>(QStringLiteral("levelPreviewReload"))->click();
-		ok &= expect(until([&] { return view->isEnabled() && view->hasSkin(); }), "explicit reload");
+		ok &= expect(until([&] { return view->acceptsSceneInput() && view->hasSkin(); }), "explicit reload");
 		ok &= expect(shell.saveLevelDocument(QDir(temp.path()).filePath(QStringLiteral("ui-%1.map").arg(scale)), false, &error),
 					 "save clean shell fixture", error);
-		ok &= expect(until([&] { return view->isEnabled() && view->hasSkin(); }) && view->cameraPosition().x == position.x &&
+		ok &= expect(until([&] { return view->acceptsSceneInput() && view->hasSkin(); }) && view->cameraPosition().x == position.x &&
 						 view->cameraPosition().y == position.y && view->cameraPosition().z == position.z && view->cameraYaw() == 52 &&
 						 view->cameraPitch() == -28,
 					 "Save As preserves camera position and direction");
@@ -242,7 +242,7 @@ int main(int argc, char **argv)
 			write.allowOverwrite = true;
 			ok &= expect(staging.writeArchive(write).succeeded(), "replace external package fixture");
 			shell.openPathFromCommandLine(write.destinationPath);
-			ok &= expect(until([&] { return view->isEnabled() && view->hasSkin() && std::abs(gridU() - beforeU * 2) < 0.001; }),
+			ok &= expect(until([&] { return view->acceptsSceneInput() && view->hasSkin() && std::abs(gridU() - beforeU * 2) < 0.001; }),
 						 "reopening the same package path refreshes image dimensions and brush UVs");
 		}
 		ok &= expect(shell.close(), "clean shell close");

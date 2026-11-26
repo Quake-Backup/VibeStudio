@@ -53,7 +53,7 @@ QString levelRoomPreferencesProblem(const LevelRoomPreferences& preferences)
 	}
 	if (!texture.isEmpty() && !validLevelClipTexture(texture)) {
 		return QCoreApplication::translate("SlopStudioLevelMap",
-			"A material name cannot contain spaces, quotes, braces, brackets, parentheses, backslashes or comments.");
+			"A material name cannot contain spaces, quotes, backslashes or comments, or be only brackets.");
 	}
 	return {};
 }

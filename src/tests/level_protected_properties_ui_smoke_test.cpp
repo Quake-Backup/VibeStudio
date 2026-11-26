@@ -150,7 +150,7 @@ int main(int argc, char** argv)
 			auto* plan = shell.findChild<MapViewport*>("mapViewport");
 			auto* camera = shell.findChild<ModelViewport*>("mapPreview3D");
 			auto* tree = shell.findChild<QTreeWidget*>("entityInspector");
-			if (!plan || !camera || !tree || !until([&] { return shell.levelDocument().scene.nodes.size() == 2 && camera->isEnabled(); })) {
+			if (!plan || !camera || !tree || !until([&] { return shell.levelDocument().scene.nodes.size() == 2 && camera->acceptsSceneInput(); })) {
 				expect(false, "UI document ready", shell.statusBar()->currentMessage());
 				return 1;
 			}

@@ -182,7 +182,7 @@ int main(int argc, char** argv)
 				return 1;
 			}
 			// The camera's loaded image gives the Natural mapping its size.
-			expect(until([&] { return camera->isEnabled() && tests::settleModelViewport(*camera) && camera->hasSkin(); }), "the camera loads the material");
+			expect(until([&] { return camera->acceptsSceneInput() && tests::settleModelViewport(*camera) && camera->hasSkin(); }), "the camera loads the material");
 			QAction* undo = action(QStringLiteral("map.undo"));
 			const auto bytes = [&] { return serializeLevelMap(shell.levelDocument()).bytes; };
 			const auto select = [&](const QVector<LevelMapSelectionRef>& refs) {

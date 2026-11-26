@@ -103,14 +103,14 @@ void shellChecks(QApplication& app,const QString& directory,const QString& evide
 	trigger("shell.mode.levels");
 	auto* top = shell.findChild<MapViewport*>("mapViewport"); auto* front = shell.findChild<MapViewport*>("mapViewport1");
 	auto* side = shell.findChild<MapViewport*>("mapViewport2"); auto* camera = shell.findChild<ModelViewport*>("mapPreview3D");
-	if (!expect(top && front && side && camera && until([&] { return shell.levelDocument().brushes.size() == 1 && camera->hasMesh() && camera->isEnabled(); }),"shell ready")) { return; }
+	if (!expect(top && front && side && camera && until([&] { return shell.levelDocument().brushes.size() == 1 && camera->hasMesh() && camera->acceptsSceneInput(); }),"shell ready")) { return; }
 	trigger("map.selectAll"); trigger("map.grid8"); trigger("map.vertexTool");
 	const auto original = bytes(shell.levelDocument()); StudioSettings settings;
 	const auto ready = [&] {
 		QElapsedTimer stable; stable.start();
 		return until([&] {
 			QImage image(camera->size(),QImage::Format_ARGB32_Premultiplied); camera->render(&image);
-			const bool settled = top->isEnabled() && front->isEnabled() && side->isEnabled() && camera->isEnabled() && !camera->isRendering();
+			const bool settled = top->isEnabled() && front->isEnabled() && side->isEnabled() && camera->acceptsSceneInput() && !camera->isRendering();
 			if (!settled) { stable.restart(); } return settled && stable.elapsed() >= 50;
 		});
 	};

@@ -92,7 +92,7 @@ int main(int argc, char** argv)
 	auto* material = shell.findChild<QComboBox*>("levelPaintMaterial");
 	auto* command = shell.findChild<QAction*>("map.drawBrush");
 	if (!expect(camera && top && front && side && tool && plane && base && depth && direction && cameraSurface && material && command && command->isEnabled(),"construction controls and registered command")) { return 1; }
-	ok &= expect(until([&] { return camera->isEnabled() && camera->hasMesh(); }),"empty map camera finishes loading");
+	ok &= expect(until([&] { return camera->acceptsSceneInput() && camera->hasMesh(); }),"empty map camera finishes loading");
 	ok &= expect(material->currentText() == QStringLiteral("__TB_empty"),"empty maps expose their default creation material");
 	shell.findChild<QAction*>("map.grid16")->trigger(); shell.findChild<QCheckBox*>("levelMapSnap")->setChecked(true);
 	material->setEditText(QStringLiteral("studio/new_brush")); command->trigger(); drain();
@@ -122,12 +122,12 @@ int main(int argc, char** argv)
 	ok &= expect(serializeLevelMap(shell.levelDocument()).bytes == expectedBytes && shell.levelDocument().undoStack.size() == 1,
 		"camera release uses the shared brush transaction with one undo step",shell.statusBar()->currentMessage());
 	for (auto* view : {top,front,side}) { ok &= expect(!view->hasCameraBrushDraft() && serializeLevelMap(view->displayDocument()).bytes == expectedBytes,"created brush replaces the draft in every plan pane"); }
-	ok &= expect(until([&] { return camera->isEnabled() && camera->hasMesh(); }),"created brush camera rebuild completes");
+	ok &= expect(until([&] { return camera->acceptsSceneInput() && camera->hasMesh(); }),"created brush camera rebuild completes");
 	shell.findChild<QAction*>("map.undo")->trigger(); ok &= expect(serializeLevelMap(shell.levelDocument()).bytes == original,"undo restores exact empty source");
 	shell.findChild<QAction*>("map.redo")->trigger(); ok &= expect(serializeLevelMap(shell.levelDocument()).bytes == expectedBytes,"redo restores exact creation");
 	const auto savedPath = temp.filePath("drawn.map"); ok &= shell.saveLevelDocument(savedPath,false,&error);
 	LevelMapDocument saved; ok &= expect(loadLevelMap({savedPath,{},{}},&saved,&error) && serializeLevelMap(saved).bytes == expectedBytes,"save/reload preserves the new brush",error);
-	ok &= until([&] { return camera->isEnabled(); }); drain();
+	ok &= until([&] { return camera->acceptsSceneInput(); }); drain();
 	const QVector<LevelMapSelectionRef> selection{{LevelMapSelectionKind::QuakeBrush,0}};
 	top->setSelectionSet(selection); top->selectionSetChanged(selection);
 	plane->setCurrentIndex(1); drain();
@@ -175,7 +175,7 @@ int main(int argc, char** argv)
 		"negative camera extrusion commits through the shared undo transaction");
 	shell.findChild<QAction*>("map.undo")->trigger();
 	ok &= expect(serializeLevelMap(shell.levelDocument()).bytes == beforeNegative,"negative camera brush undo restores exact source");
-	ok &= until([&] { return camera->isEnabled() && camera->hasMesh(); }); drain();
+	ok &= until([&] { return camera->acceptsSceneInput() && camera->hasMesh(); }); drain();
 	// Surface picking uses current rendered geometry and synchronises the
 	// numeric plane/direction without changing source or selection.
 	const auto midY = (bounds.mins[1]+bounds.maxs[1])/2, midZ = (bounds.mins[2]+bounds.maxs[2])/2;
@@ -196,7 +196,7 @@ int main(int argc, char** argv)
 	ok &= createLevelSceneNode(&layered,LevelSceneNodeKind::Layer,QStringLiteral("Locked"),{},&locked,&error);
 	ok &= setLevelSceneLocked(&layered,locked,true,&error);
 	const auto layeredPath = temp.filePath("layers.map"); ok &= writeMap(layeredPath,layered); shell.openPathFromCommandLine(layeredPath);
-	ok &= until([&] { return shell.levelDocument().sourcePath == layeredPath && camera->isEnabled(); });
+	ok &= until([&] { return shell.levelDocument().sourcePath == layeredPath && camera->acceptsSceneInput(); });
 	command->trigger(); drain(); camera->setCameraView({-180,-220,240},50,-32);
 	auto* destination = shell.findChild<QComboBox*>("levelSceneCreation");
 	ok &= draw(*camera); destination->setCurrentIndex(destination->findData(layer)); camera->finishBrushDraw(true);
@@ -204,7 +204,7 @@ int main(int argc, char** argv)
 	ok &= draw(*camera); camera->finishBrushDraw(true);
 	ok &= expect(shell.levelDocument().brushes.size() == saved.brushes.size()+1 && shell.levelDocument().undoStack.size() == 1
 		&& levelSceneMembership(shell.levelDocument().scene,QStringLiteral("brush:1")) == layer,"new camera brush joins its creation layer in the same undo command");
-	ok &= until([&] { return camera->isEnabled(); }); drain();
+	ok &= until([&] { return camera->acceptsSceneInput(); }); drain();
 	destination->setCurrentIndex(destination->findData(locked));
 	const auto protectedBytes = serializeLevelMap(shell.levelDocument()).bytes; const auto history = shell.levelDocument().undoStack.size();
 	ok &= draw(*camera); camera->finishBrushDraw(true);
@@ -213,7 +213,7 @@ int main(int argc, char** argv)
 	ok &= shell.saveLevelDocument(layeredPath,true,&error);
 	const auto doomPath = temp.filePath("unsupported.wad"); QFile wad(doomPath); const auto bytes = tests::udmf::fixture(tests::udmf::textmap());
 	ok &= wad.open(QIODevice::WriteOnly) && wad.write(bytes) == bytes.size(); wad.close();
-	shell.openPathFromCommandLine(doomPath); ok &= until([&] { return shell.levelDocument().doomUdmf && camera->isEnabled(); });
+	shell.openPathFromCommandLine(doomPath); ok &= until([&] { return shell.levelDocument().doomUdmf && camera->acceptsSceneInput(); });
 	ok &= expect(!command->isEnabled() && !camera->brushDrawTool() && tool->currentIndex() == 0,"Doom keeps its native sector workflow and clears brush mode");
 	shell.hide();
 	{
@@ -222,7 +222,7 @@ int main(int argc, char** argv)
 		applyStudioTheme(app,studioThemeTokens(StudioTheme::HighContrastDark,UiDensity::Standard,200));
 		ApplicationShell large; large.resize(2200,1450); large.setLayoutDirection(Qt::RightToLeft); large.show();
 		ok &= large.createLevelDocument(create,&error); auto* largeCamera = large.findChild<ModelViewport*>("mapPreview3D");
-		ok &= until([&] { return largeCamera->isEnabled() && largeCamera->hasMesh(); });
+		ok &= until([&] { return largeCamera->acceptsSceneInput() && largeCamera->hasMesh(); });
 		large.findChild<QAction*>("map.drawBrush")->trigger(); drain();
 		auto* panel = large.findChild<QWidget*>("levelMaterialTools");
 		QVector<QRect> controls;

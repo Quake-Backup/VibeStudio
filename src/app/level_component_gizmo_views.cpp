@@ -83,7 +83,7 @@ LevelComponentGizmoFrame ModelViewport::componentGizmoFrame(const LevelMapVec3& 
 }
 bool ModelViewport::beginComponentTransform(const QPointF& point)
 {
-	if (!isEnabled() || !m_componentMode || !m_hasMesh || m_looking || m_componentMoving || m_vertexInsertion->active() || m_componentBanding || m_pressButton != Qt::NoButton) { return false; }
+	if (!acceptsSceneInput() || !m_componentMode || !m_hasMesh || m_looking || m_componentMoving || m_vertexInsertion->active() || m_componentBanding || m_pressButton != Qt::NoButton) { return false; }
 	ensureProjection(); if (isRendering()) { return false; }
 	if (!m_componentGizmo->begin(point,componentGizmoFrame(),font())) { return false; }
 	m_heldKeys.clear(); m_flyTimer->stop(); return true;

@@ -151,7 +151,7 @@ void shellChecks(const QString& path,const QString& evidence,int scale) {
 	ApplicationShell shell; shell.resize(scale == 100 ? 1700 : 2600,scale == 100 ? 1100 : 1800); shell.show(); shell.openPathFromCommandLine(path);
 	const auto trigger = [&](const char* id) { std::cerr << "Action " << id << '\n'; auto* action = shell.findChild<QAction*>(id); if (expect(action && action->isEnabled(),id)) { action->trigger(); } };
 	trigger("shell.mode.levels"); auto* plan = shell.findChild<MapViewport*>("mapViewport"); auto* camera = shell.findChild<ModelViewport*>("mapPreview3D");
-	if (!expect(plan && camera && until([&] { return shell.levelDocument().brushes.size() == 1 && camera->hasMesh() && camera->isEnabled(); }),"shell ready")) { return; }
+	if (!expect(plan && camera && until([&] { return shell.levelDocument().brushes.size() == 1 && camera->hasMesh() && camera->acceptsSceneInput(); }),"shell ready")) { return; }
 	trigger("map.selectAll"); trigger("map.vertexTool"); plan->zoomToSelection(); shell.activateWindow(); plan->setFocus(Qt::OtherFocusReason);
 	expect(until([&] { return plan->hasFocus(); }),"owned shell plan focus established");
 	const auto bytes = serializeLevelMap(shell.levelDocument()).bytes; const auto objects = shell.levelDocument().selection;

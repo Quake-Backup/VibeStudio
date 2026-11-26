@@ -39,7 +39,7 @@ void shellChecks(const QString& path,const QString& evidence,int scale) {
 	const auto trigger = [&](const char* id) { std::cerr << "Action " << id << '\n'; auto* action = shell.findChild<QAction*>(id); if (expect(action && action->isEnabled(),id)) { action->trigger(); } };
 	trigger("shell.mode.levels");
 	auto* plan = shell.findChild<MapViewport*>("mapViewport"); auto* camera = shell.findChild<ModelViewport*>("mapPreview3D");
-	if (!expect(plan && camera && until([&] { return shell.levelDocument().brushes.size() == 2 && camera->hasMesh() && camera->isEnabled(); }),"shell ready")) { return; }
+	if (!expect(plan && camera && until([&] { return shell.levelDocument().brushes.size() == 2 && camera->hasMesh() && camera->acceptsSceneInput(); }),"shell ready")) { return; }
 	const auto bytes = serializeLevelMap(shell.levelDocument()).bytes;
 	trigger("map.selectAll"); const auto objects = shell.levelDocument().selection; trigger("map.faceTool");
 	const auto selectionDepth = shell.levelDocument().undoStack.size();

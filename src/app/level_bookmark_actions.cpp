@@ -99,7 +99,7 @@ bool ApplicationShell::captureLevelViewState(LevelViewState* state, QString* err
 	if (!state || m_levelMapDocument.format == LevelMapFormat::Unknown || m_levelPlanViews.size() != 3 || !m_levelMap3D) {
 		return failed(error, tr("Open or create a map before saving views."));
 	}
-	if (!m_levelBookmarkCameraPending && (!m_levelMap3D->isEnabled() || m_levelMap3DSource != QString::number(m_levelMapLoadSerial))) {
+	if (!m_levelBookmarkCameraPending && (!m_levelMap3D->acceptsSceneInput() || m_levelMap3DSource != QString::number(m_levelMapLoadSerial))) {
 		refreshLevelMap3D();
 		return failed(error, tr("The level camera preview is loading. Capture the view when it finishes."));
 	}
@@ -141,7 +141,7 @@ bool ApplicationShell::restoreLevelViewState(const LevelViewState& state, QStrin
 	m_levelBookmarkCameraPending = true;
 	m_levelMap3D->restoreNavigationState(state.camera);
 	// Framing a new asynchronous preview must not move a restored camera.
-	if (m_levelMap3D->isEnabled() && m_levelMap3DSource == QString::number(m_levelMapLoadSerial)) { applyPendingLevelBookmarkCamera(); }
+	if (m_levelMap3D->acceptsSceneInput() && m_levelMap3DSource == QString::number(m_levelMapLoadSerial)) { applyPendingLevelBookmarkCamera(); }
 	else { refreshLevelMap3D(); }
 	refreshLevelCameraMarker();
 	return true;

@@ -249,7 +249,7 @@ int main(int argc, char** argv)
 				action("shell.mode.levels")->trigger();
 				action("map.layout.four-views")->trigger();
 				auto* camera = shell.findChild<ModelViewport*>(QStringLiteral("mapPreview3D"));
-				if (!expect(camera && until([&] { return shell.levelDocument().sourcePath == path && camera->isEnabled() && camera->hasMesh(); }),
+				if (!expect(camera && until([&] { return shell.levelDocument().sourcePath == path && camera->acceptsSceneInput() && camera->hasMesh(); }),
 						"map and camera ready")) {
 					return 1;
 				}
@@ -398,7 +398,7 @@ int main(int argc, char** argv)
 				untouched([&] { action("map.previewFarClip")->trigger(); }, QStringLiteral("toggle while hidden"));
 				current.enabled = true;
 				action("map.layout.four-views")->trigger();
-				expect(until([&] { return camera->isVisible() && camera->isEnabled(); }), "the camera comes back");
+				expect(until([&] { return camera->isVisible() && camera->acceptsSceneInput(); }), "the camera comes back");
 				check("and draws with the clip turned on while hidden", QString());
 
 #ifdef SLOPSTUDIO_HAVE_QTEST

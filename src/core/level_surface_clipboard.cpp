@@ -2,6 +2,7 @@
 #include "core/level_texture_mapping.h"
 #include "core/map_geometry.h"
 #include "core/level_patch.h"
+#include "core/quake_map_preflight.h"
 #include <QCoreApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -72,9 +73,12 @@ bool valid(const LevelMapBrushFace& face, QString* error, bool allowEdgeOn = fal
 		return fail(error, Text::tr("The copied surface needs a valid material name of at most 1,024 characters."));
 	}
 	for (const auto c : face.textureName) {
-		if (c.isSpace() || c.category() == QChar::Other_Control || QStringLiteral("\"{}()[]").contains(c)) {
+		if (c.isSpace() || c.category() == QChar::Other_Control || c == QLatin1Char('"')) {
 			return fail(error, Text::tr("The copied material name contains a character that cannot be written to a map."));
 		}
+	}
+	if (!quakeMapWordIsTextureName(face.textureName)) {
+		return fail(error, Text::tr("The copied material name contains a character that cannot be written to a map."));
 	}
 	const auto number = [](double value) { return std::isfinite(value) && std::abs(value) <= 1e6; };
 	if (face.explicitTextureMatrix) {

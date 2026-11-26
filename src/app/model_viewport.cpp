@@ -333,9 +333,62 @@ void ModelViewport::resetRendering()
 	update();
 }
 
-bool ModelViewport::isRendering() const
+bool ModelViewport::frameInFlight() const
 {
 	return m_hasMesh && !m_meshTriangles.isEmpty() && (m_rasterThread || m_projectionDirty || m_rasterDirty);
+}
+
+bool ModelViewport::isRendering() const
+{
+	// A stale scene is waited for exactly as a frame is: whatever reads the
+	// mesh under the pointer asks this first.
+	return m_sceneStale || frameInFlight();
+}
+
+bool ModelViewport::presentedFrameCurrent() const
+{
+	return !m_projectionDirty && m_presentedRaster && m_presentedRaster->projectionRevision == m_projectionRevision;
+}
+
+void ModelViewport::setSceneStale(bool stale)
+{
+	if (m_sceneStale == stale) { return; }
+	m_sceneStale = stale;
+	if (stale) {
+		// What was editing the old scene ends, as it did when the view was
+		// disabled for the rebuild and lost the focus with it. Looking, flying,
+		// orbiting and panning are the camera's own and carry on.
+		finishClipPoint(false);
+		finishComponentMove(false);
+		m_componentBanding = false;
+		finishMaterialStroke(false);
+		finishSurfaceStroke(false);
+		finishEditTransform(false);
+		if (m_dragAction == DragAction::Move) {
+			m_pressButton = Qt::NoButton;
+			cancelMove();
+		}
+		m_hover = ModelViewportHit();
+	} else {
+		runPendingPick();
+	}
+	setAccessibleDescription(accessibleSummary());
+	update();
+}
+
+void ModelViewport::runPendingPick()
+{
+	if (!m_pendingPick.valid) { return; }
+	if (m_pendingPick.projectionRevision != m_projectionRevision || m_pressButton != Qt::NoButton) {
+		// The camera moved, the view was resized or another press began: the
+		// point no longer names what the user clicked.
+		m_pendingPick = {};
+		return;
+	}
+	if (m_sceneStale || !presentedFrameCurrent()) { return; }
+	const PendingPick pick = m_pendingPick;
+	m_pendingPick = {};
+	pickAt(pick.point, pick.modifiers);
 }
 
 void ModelViewport::invalidateRaster(bool retire)
@@ -381,6 +434,8 @@ void ModelViewport::setMesh(const ModelMesh& mesh, bool keepView)
 	m_selectedEdges.clear(); m_edgeSelectionSurface = -1;
 	invalidateRaster(true);
 	const bool keepCamera = keepView && m_hasMesh;
+	// A click waiting for this mesh stays good while the camera stays put.
+	const bool carryPick = keepCamera && m_pendingPick.valid && m_pendingPick.projectionRevision == m_projectionRevision;
 	m_mesh = mesh;
 	m_texCoordBackup.clear();
 	++m_meshRevision;
@@ -439,6 +494,11 @@ void ModelViewport::setMesh(const ModelMesh& mesh, bool keepView)
 	} else {
 		m_perspectivePlaced = false;
 		frameModel();
+	}
+	if (carryPick) {
+		m_pendingPick.projectionRevision = m_projectionRevision;
+	} else {
+		m_pendingPick = {};
 	}
 	setAccessibleDescription(accessibleSummary());
 	Q_EMIT frameChanged(m_frame);
@@ -1083,7 +1143,7 @@ QStringList ModelViewport::statusLines() const
 				 .arg(localeNumber(m_yaw, 0, 'f'), localeNumber(m_pitch, 0, 'f'), localeNumber(m_scale, 2, 'f'));
 	}
 	lines << (m_backfaceCulling ? tr("Backfaces: culled") : tr("Backfaces: drawn (single-sided model)"));
-	if (isRendering()) { lines << tr("Rendering model…"); }
+	if (frameInFlight()) { lines << tr("Rendering model…"); }
 	if (!m_renderDeviceSummary.isEmpty()) { lines << tr("Renderer: %1").arg(m_renderDeviceSummary); }
 	if (m_rasterFailed) { lines << renderFailureText(); }
 	return lines;
@@ -1144,7 +1204,7 @@ QString ModelViewport::accessibleSummary() const
 	if (m_selectionResizeEnabled && !m_brushDrawTool) { summary += QStringLiteral(" ") + selectionResizeSummary(); }
 	if (m_brushDrawTool) { summary += QStringLiteral(" ") + brushDrawSummary(); }
 	if (m_assembleTool) { summary += QStringLiteral(" ") + brushAssembleSummary(); }
-	if (isRendering()) { summary += QStringLiteral(" ") + tr("Rendering model…"); }
+	if (frameInFlight()) { summary += QStringLiteral(" ") + tr("Rendering model…"); }
 	if (m_pointerDriving) { summary += QStringLiteral(" ") + tr("Position steering; release or Escape stops movement."); }
 	if (m_componentMode) { summary += QStringLiteral(" ") + componentSummary(); }
 	if (objectGizmoShown()) { summary += QStringLiteral(" ") + m_objectGizmo->summary(); }
@@ -1473,8 +1533,9 @@ ModelViewportHit ModelViewport::hitTest(const QPointF& viewPoint) const
 	ModelViewportHit hit;
 	if (!std::isfinite(viewPoint.x()) || !std::isfinite(viewPoint.y()) || viewPoint.x() < 0 || viewPoint.y() < 0
 		|| viewPoint.x() >= width() || viewPoint.y() >= height()) { return hit; }
-	// Never select stale geometry during a camera, pose or material change.
-	if (m_projectionDirty || !m_presentedRaster || m_presentedRaster->projectionRevision != m_projectionRevision) { return hit; }
+	// Never select stale geometry during a camera, pose or material change,
+	// nor from a scene its owner is replacing.
+	if (m_sceneStale || !presentedFrameCurrent()) { return hit; }
 	const int index = presentedTriangleAt(viewPoint);
 	if (index >= 0 && index < m_meshTriangles.size()) {
 		hit.valid = true;
@@ -2024,6 +2085,7 @@ void ModelViewport::paintTriangles(QPainter &painter, const Palette &palette)
 					thread->deleteLater();
 					setAccessibleDescription(accessibleSummary());
 					update();
+					runPendingPick();
 					Q_EMIT renderCompleted();
 				});
 		thread->start();
@@ -2035,7 +2097,9 @@ void ModelViewport::paintTriangles(QPainter &painter, const Palette &palette)
 		painter.drawImage(QRectF(rect()), m_raster.image);
 		paintHoverOverlay(painter, palette);
 	}
-	if (isRendering() || m_rasterFailed)
+	// A stale scene keeps its last frame and says nothing here: its owner
+	// reports the rebuild, and the strip would flash on every edit.
+	if (frameInFlight() || m_rasterFailed)
 	{
 		const QString message = m_rasterFailed ? renderFailureText() : tr("Rendering model…");
 		const int textWidth = std::max(1, width() - 24);
@@ -2355,6 +2419,8 @@ ViewportHudLayout ModelViewport::hudLayoutFor(const QPaintDevice* device) const
 void ModelViewport::mousePressEvent(QMouseEvent* event)
 {
 	rememberCommandPointer(event->position());
+	// A new press speaks for itself; a click still waiting for its frame is dropped.
+	m_pendingPick = {};
 	if (m_skinPaintHandler && !m_skinPainting && event->button() == Qt::LeftButton && event->modifiers() == Qt::NoModifier && !m_looking) {
 		setFocus(Qt::MouseFocusReason);
 		m_skinPainting = m_skinPaintHandler(ModelViewportStrokePhase::Begin, event->position());
@@ -2462,8 +2528,11 @@ void ModelViewport::mousePressEvent(QMouseEvent* event)
 	const Qt::KeyboardModifiers keys = event->modifiers() & (Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
 	if (!m_clipMode && !m_componentMode && m_perspective && m_controls.dragMovesSelection && button == Qt::LeftButton && (keys == Qt::NoModifier || keys == Qt::AltModifier)) {
 		ensureProjection();
+		// hitTest() answers only from a frame of this scene and camera, which
+		// is all a grab needs: a frame due for a highlight or a material tick
+		// shows the same triangles.
 		const ModelViewportHit hit = hitTest(event->position());
-		if (!isRendering() && hit.valid && hit.triangle >= 0 && hit.triangle < m_highlighted.size() && m_highlighted.at(hit.triangle)) {
+		if (hit.valid && hit.triangle >= 0 && hit.triangle < m_highlighted.size() && m_highlighted.at(hit.triangle)) {
 			m_dragAction = DragAction::Move;
 			m_moveVertical = keys == Qt::AltModifier;
 			m_moveBase = makeVec(0.0, 0.0, 0.0);
@@ -3484,7 +3553,21 @@ void ModelViewport::pickAt(const QPointF& viewPoint, Qt::KeyboardModifiers modif
 {
 	// Keep selection unchanged while the image still represents an older view.
 	ensureProjection();
-	if (isRendering()) { return; }
+	m_pendingPick = {};
+	if (isRendering()) {
+		// The handles, tags, joints and collision shapes are read from the
+		// frame's own overlays, which only a finished frame has.
+		if (m_collisionPicking || m_tagPicking || m_jointPicking || m_vertexPicking || m_edgePicking) { return; }
+		// A triangle pick needs only a frame of this scene from this camera:
+		// one drawn before a highlight, a hover or a material frame changed
+		// shows the same triangles in the same places. Without one (the camera
+		// has just moved, or the scene is being rebuilt) the click waits for
+		// its frame instead of being lost.
+		if (m_sceneStale || !presentedFrameCurrent()) {
+			m_pendingPick = {true, viewPoint, modifiers, m_projectionRevision};
+			return;
+		}
+	}
 	const Qt::KeyboardModifiers keys = modifiers & (Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
 	const CameraViewControls& c = m_controls;
 	ModelViewportPick pick = ModelViewportPick::Replace;
@@ -3762,6 +3845,7 @@ void ModelViewport::keyReleaseEvent(QKeyEvent* event)
 
 void ModelViewport::focusOutEvent(QFocusEvent* event)
 {
+	m_pendingPick = {};
 	cancelSkinPaintStroke();
 	finishClipPoint(false);
 	finishComponentMove(false); m_componentBanding = false;

@@ -80,7 +80,7 @@ int main(int argc, char** argv)
 		auto trigger = [&](const char* id) {
 			auto* command = action(id); ok &= expect(command && command->isEnabled(), id); if (command) { command->trigger(); }
 		};
-		if (!expect(until([&] { return camera->isEnabled() && camera->hasMesh() && camera->hasSkin(); }), "material/model preview ready")) { return 1; }
+		if (!expect(until([&] { return camera->acceptsSceneInput() && camera->hasMesh() && camera->hasSkin(); }), "material/model preview ready")) { return 1; }
 		const QVector<LevelMapSelectionRef> selected {{LevelMapSelectionKind::QuakeBrush, 0}};
 		top->setSelectionSet(selected); top->selectionSetChanged(selected);
 		LevelViewState initial;

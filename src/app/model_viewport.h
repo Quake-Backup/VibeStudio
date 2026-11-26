@@ -604,6 +604,16 @@ public:
 	// Editing drafts, disabled views and stale render buffers cannot be sampled.
 	bool surfacePointAt(const QPointF& point, CameraSurfacePoint* surface, int* triangle = nullptr);
 	[[nodiscard]] bool isRendering() const;
+	// The mesh shown is older than what it stands for: its owner is building
+	// the next one (the Levels camera after every map edit). The view stays
+	// enabled, focused and flyable; only what reads the scene under the
+	// pointer waits. Picks and edits refuse as they do while a frame renders,
+	// a click made meanwhile is taken up once the new scene is shown, and
+	// gestures that were editing the old scene end.
+	void setSceneStale(bool stale);
+	[[nodiscard]] bool sceneStale() const { return m_sceneStale; }
+	// Enabled, and showing the scene as it now is.
+	[[nodiscard]] bool acceptsSceneInput() const { return isEnabled() && !m_sceneStale; }
 	// The renderer behind the last frame, such as "Vulkan 1.3.290 · <device>",
 	// or empty before the first; and why the last frame could not be drawn.
 	[[nodiscard]] QString renderDeviceSummary() const { return m_renderDeviceSummary; }
@@ -952,6 +962,13 @@ private:
 	void panPerspective(const QPointF& delta);
 	void dolly(double notches, const QPointF& anchor);
 	void pickAt(const QPointF& viewPoint, Qt::KeyboardModifiers modifiers);
+	// A frame is being drawn or is due: the camera, the pose or a colour changed.
+	[[nodiscard]] bool frameInFlight() const;
+	// The frame on screen was drawn from the camera as it now stands, so the
+	// triangle under a point is the one the user sees there.
+	[[nodiscard]] bool presentedFrameCurrent() const;
+	// The click pickAt() could not answer yet, once its frame is on screen.
+	void runPendingPick();
 	// Moving the selection: where the pointer's ray meets the plane the drag
 	// runs in (level through the grabbed point, or upright facing the camera
 	// with Alt), and the offset so far.
@@ -1075,6 +1092,16 @@ private:
 	QSize m_rasterLogicalSize;
 	bool m_rasterDirty = true;
 	bool m_rasterFailed = false;
+	bool m_sceneStale = false;
+	// A click that arrived before its frame did: kept while the camera stays
+	// where it was (the projection revision it was made under).
+	struct PendingPick {
+		bool valid = false;
+		QPointF point;
+		Qt::KeyboardModifiers modifiers = Qt::NoModifier;
+		quint64 projectionRevision = 0;
+	};
+	PendingPick m_pendingPick;
 	quint64 m_rasterRevision = 0;
 	quint64 m_baseRasterRevision = 0;
 	quint64 m_rasterContentRevision = 0;

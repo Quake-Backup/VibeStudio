@@ -204,7 +204,7 @@ int main(int argc, char** argv)
 				action("map.layout.four-views")->trigger();
 				auto* top = shell.findChild<MapViewport*>(QStringLiteral("mapViewport"));
 				auto* camera = shell.findChild<ModelViewport*>(QStringLiteral("mapPreview3D"));
-				if (!expect(top && camera && until([&] { return shell.levelDocument().sourcePath == path && camera->isEnabled() && camera->hasMesh(); }),
+				if (!expect(top && camera && until([&] { return shell.levelDocument().sourcePath == path && camera->acceptsSceneInput() && camera->hasMesh(); }),
 						"map and camera ready")) {
 					return 1;
 				}
