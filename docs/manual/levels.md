@@ -321,7 +321,7 @@ the tools the open map can use are shown, and the material strip below holds the
   feed **Player Clip**, **Monster Clip**, **Bot Clip** and **Nodraw**. Faces the package knows nothing about keep
   the name rules, and without a package **Translucent** finds nothing on a Quake III map. Quake II maps read each
   face's own flags instead (the 33% and 66% translucency flags, nodraw and the clip contents), and Quake maps the
-  texture names, so `clip` counts as player and monster clip and a quoted `{` fence texture as translucent.
+  texture names, so `clip` counts as player and monster clip and a `{` fence texture as translucent.
 
   **Clip** still hides every kind of clip; **Player Clip**, **Monster Clip** and **Weapon Clip** (weapclip and
   fullclip, which stop shots too) hide one at a time, and all four take clip-shaded patches as well as brushes made

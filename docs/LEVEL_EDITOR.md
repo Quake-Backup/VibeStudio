@@ -695,8 +695,9 @@ shader alone, so names stop deciding; Radiant's `textures/liquids/` prefix
 still counts), and unresolved faces keep the name rules. Translucent follows
 NRC's `g_filter_brush_translucent` (any face) and `g_filter_patch_translucent`,
 and adds Quake II's SURF_TRANS33/66 (0x10, 0x20) and Quake's `{` fence textures
-(the map tokenizer still reads an unquoted `{` as a brace, so only quoted
-fence names load today).
+(a texture name is read by its place on the face line and runs to the next
+white space, so `{fence01`, `wall(1)` and `+0[a]` load, save and apply as
+they are; see `quakeMapWordIsTextureName`).
 Clip keeps every clip kind; Player Clip (CONTENTS_PLAYERCLIP, playerclip, a
 `clip`, playerclip or fullclip texture), Monster Clip (CONTENTS_MONSTERCLIP,
 monsterclip, monsterclip textures, Quake's `clip`) and Weapon Clip (weapclip,

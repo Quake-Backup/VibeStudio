@@ -1,4 +1,5 @@
 #include "core/level_patch.h"
+#include "core/quake_map_preflight.h"
 
 #include "core/level_patch_tools.h"
 
@@ -99,10 +100,13 @@ bool validateLevelPatch(const LevelMapPatch& patch, QString* error)
 		return fail(error, QT_TRANSLATE_NOOP("SlopStudioLevelPatch", "A patch needs a valid shader or texture name."));
 	}
 	for (QChar ch : patch.textureName) {
-		if (ch.isSpace() || !ch.isPrint() || QStringLiteral("\"{}()[]\\").contains(ch)) {
+		if (ch.isSpace() || !ch.isPrint() || ch == QLatin1Char('"') || ch == QLatin1Char('\\')) {
 			return fail(error, QT_TRANSLATE_NOOP("SlopStudioLevelPatch",
-			                                     "A patch texture name cannot contain whitespace, quotes, delimiters or backslashes."));
+			                                     "A patch texture name cannot contain whitespace, quotes or backslashes."));
 		}
+	}
+	if (!quakeMapWordIsTextureName(patch.textureName)) {
+		return fail(error, QT_TRANSLATE_NOOP("SlopStudioLevelPatch", "A patch texture name cannot be only brackets or numbers in brackets."));
 	}
 	if (patch.fixedSubdivisions &&
 	    (patch.subdivisionsX < 1 || patch.subdivisionsX > 64 || patch.subdivisionsY < 1 || patch.subdivisionsY > 64)) {

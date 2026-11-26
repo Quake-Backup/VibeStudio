@@ -3230,8 +3230,30 @@ bool runEditFidelitySmoke(const QDir& root)
 	ok &= expect(loadLevelMap({compactSaved, {}, QStringLiteral("idtech2")}, &compactReloaded, &error) && compactReloaded.brushes.size() == 1
 			&& !hasIssueCode(compactReloaded, QStringLiteral("unexpected-token")),
 		"The compact map should read back with its brush.");
-	ok &= expect(!replaceLevelMapTexture(&compact, QStringLiteral("EAST"), QStringLiteral("{grate"), false, &replaced, &error),
-		"A name the map tokenizer would split should be refused.");
+	// A fence texture's brace is part of its name, even on lines that carry
+	// the brush's own braces as well.
+	ok &= expect(replaceLevelMapTexture(&compact, QStringLiteral("EAST"), QStringLiteral("{grate"), false, &replaced, &error) && replaced == 1
+			&& replaceLevelMapTexture(&compact, QStringLiteral("SOUTH"), QStringLiteral("{rail"), false, &replaced, &error) && replaced == 1
+			&& replaceLevelMapTexture(&compact, QStringLiteral("SKY1"), QStringLiteral("{sky"), false, &replaced, &error) && replaced == 1,
+		"Names that open with a brace should be accepted on a compact brush.");
+	const QString fencedSaved = root.filePath(QStringLiteral("fidelity-compact-fenced.map"));
+	ok &= expect(saveLevelMapAs(compact, fencedSaved).succeeded(), "Saving the compact map with fence textures should work.");
+	const QString fencedText = QString::fromUtf8(readFile(fencedSaved));
+	ok &= expect(fencedText.contains(QStringLiteral("{ ( 1 0 6.4e1 ) ( 0 0 6.4e1 ) ( 0 1 6.4e1 ) {sky 0 0 0 1 1"))
+			&& fencedText.contains(QStringLiteral("( 64 1 0 ) ( 64 0 0 ) ( 64 0 1 ) {grate .5 -.5 0 .5 1"))
+			&& fencedText.contains(QStringLiteral("( 1 0 0 ) ( 0 0 0 ) ( 0 0 1 ) {rail 0 0 0 1 1 } }")),
+		"The names should be written between the braces that were there, which stay.");
+	LevelMapDocument fencedReloaded;
+	ok &= expect(loadLevelMap({fencedSaved, {}, QStringLiteral("idtech2")}, &fencedReloaded, &error) && fencedReloaded.entities.size() == 1
+			&& fencedReloaded.brushes.size() == 1 && fencedReloaded.brushes.first().faces.size() == 6
+			&& fencedReloaded.brushes.first().faces.at(0).textureName == QStringLiteral("{sky")
+			&& fencedReloaded.brushes.first().faces.at(2).textureName == QStringLiteral("{grate")
+			&& fencedReloaded.brushes.first().faces.at(5).textureName == QStringLiteral("{rail") && fencedReloaded.brushes.first().boundsSolved
+			&& !hasIssueCode(fencedReloaded, QStringLiteral("unexpected-token")) && !hasIssueCode(fencedReloaded, QStringLiteral("unterminated-entity")),
+		"The compact map should read back with its fence textures and its one closed brush.");
+	ok &= expect(!replaceLevelMapTexture(&compact, QStringLiteral("WEST"), QStringLiteral("grate bars"), false, &replaced, &error)
+			&& !replaceLevelMapTexture(&compact, QStringLiteral("WEST"), QStringLiteral("}"), false, &replaced, &error),
+		"A name the map reader would split, or take for a brace, should be refused.");
 
 	// Two keys removed from one line stay removed when only one comes back.
 	const QString pairPath = root.filePath(QStringLiteral("fidelity-pairs.map"));
@@ -4039,6 +4061,474 @@ bool runMultiMoveSmoke(const QDir& root)
 	return ok;
 }
 
+// Texture names with punctuation in them. Quake's fence textures open with a
+// brace, and names may hold brackets and parentheses as well: compilers split
+// a face line on white space alone, so the name is whatever stands after the
+// face's groups. Two more entities follow, which a reader that takes the
+// brace for punctuation loses.
+QByteArray fenceMapFixture()
+{
+	return R"MAP(// Game: Quake
+// Format: Standard
+// entity 0
+{
+"classname" "worldspawn"
+"wad" "gfx/base.wad"
+// brush 0
+{
+( 1 0 64 ) ( 0 0 64 ) ( 0 1 64 ) {fence01 0 0 0 1 1
+( 0 1 0 ) ( 0 0 0 ) ( 1 0 0 ) wall(1) 0 0 0 1 1
+( 64 1 0 ) ( 64 0 0 ) ( 64 0 1 ) +0[a] 0 0 0 1 1
+( 0 0 1 ) ( 0 0 0 ) ( 0 1 0 ) wa{ll 16 -8 0 1 1
+( 0 64 1 ) ( 0 64 0 ) ( 1 64 0 ) (grate 0 0 0 1 1
+( 1 0 0 ) ( 0 0 0 ) ( 0 0 1 ) [vent] 0 0 0 1 1
+}
+// brush 1
+{
+( 129 0 64 ) ( 128 0 64 ) ( 128 1 64 ) wall 0 0 0 1 1
+( 128 1 0 ) ( 128 0 0 ) ( 129 0 0 ) wall 0 0 0 1 1
+( 192 1 0 ) ( 192 0 0 ) ( 192 0 1 ) wall 0 0 0 1 1
+( 128 0 1 ) ( 128 0 0 ) ( 128 1 0 ) wall 0 0 0 1 1
+( 128 64 1 ) ( 128 64 0 ) ( 129 64 0 ) wall 0 0 0 1 1
+( 129 0 0 ) ( 128 0 0 ) ( 128 0 1 ) {fence01 0 0 0 1 1
+}
+}
+// entity 1
+{
+"classname" "info_player_start"
+"origin" "32 32 24"
+}
+// entity 2
+{
+"classname" "light"
+"origin" "32 32 96"
+}
+)MAP";
+}
+
+// The same names where each of the other dialects puts them: before the
+// Valve 220 axes, with Quake II's three face fields, after a brushDef matrix,
+// quoted in brushDef3, and first in a patch block.
+QByteArray fenceValveMapFixture()
+{
+	return R"MAP({
+"classname" "worldspawn"
+"mapversion" "220"
+{
+( 1 0 64 ) ( 0 0 64 ) ( 0 1 64 ) {fence01 [ 1 0 0 16 ] [ 0 -1 0 -8 ] 0 1 1
+( 0 1 0 ) ( 0 0 0 ) ( 1 0 0 ) wall[2] [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 64 1 0 ) ( 64 0 0 ) ( 64 0 1 ) [vent [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 0 0 1 ) ( 0 0 0 ) ( 0 1 0 ) e1u1/{grate [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1 0 16 0
+( 0 64 1 ) ( 0 64 0 ) ( 1 64 0 ) wall [ 1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 1 0 0 ) ( 0 0 0 ) ( 0 0 1 ) wall [ 1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+}
+}
+{
+"classname" "light"
+"origin" "32 32 96"
+}
+)MAP";
+}
+
+QByteArray fenceQuake3MapFixture()
+{
+	return R"MAP(// Generated by GtkRadiant
+{
+"classname" "worldspawn"
+{
+brushDef
+{
+( 1 0 64 ) ( 0 0 64 ) ( 0 1 64 ) ( ( 0.0078125 0 0 ) ( 0 0.0078125 0.25 ) ) textures/base/{fence 0 4 0
+( 0 1 0 ) ( 0 0 0 ) ( 1 0 0 ) ( ( 0.0078125 0 0 ) ( 0 0.0078125 0 ) ) textures/base/tile(2) 0 0 0
+( 64 1 0 ) ( 64 0 0 ) ( 64 0 1 ) ( ( 0.0078125 0 0 ) ( 0 0.0078125 0 ) ) {grate 0 0 0
+( 0 0 1 ) ( 0 0 0 ) ( 0 1 0 ) ( ( 0.0078125 0 0 ) ( 0 0.0078125 0 ) ) textures/base/wall 0 0 0
+( 0 64 1 ) ( 0 64 0 ) ( 1 64 0 ) ( ( 0.0078125 0 0 ) ( 0 0.0078125 0 ) ) textures/base/wall 0 0 0
+( 1 0 0 ) ( 0 0 0 ) ( 0 0 1 ) ( ( 0.0078125 0 0 ) ( 0 0.0078125 0 ) ) textures/base/wall 0 0 0
+}
+}
+{
+brushDef3
+{
+( 0 0 1 -64 ) ( ( 0.03125 0 0 ) ( 0 0.03125 0 ) ) "textures/base/{fence(1)" 0 0 0
+( 0 0 -1 0 ) ( ( 0.03125 0 0 ) ( 0 0.03125 0 ) ) "textures/common/caulk" 0 0 0
+( 1 0 0 -64 ) ( ( 0.03125 0 0 ) ( 0 0.03125 0 ) ) "textures/common/caulk" 0 0 0
+( -1 0 0 0 ) ( ( 0.03125 0 0 ) ( 0 0.03125 0 ) ) "textures/common/caulk" 0 0 0
+( 0 1 0 -64 ) ( ( 0.03125 0 0 ) ( 0 0.03125 0 ) ) "textures/common/caulk" 0 0 0
+( 0 -1 0 0 ) ( ( 0.03125 0 0 ) ( 0 0.03125 0 ) ) "textures/common/caulk" 0 0 0
+}
+}
+{
+patchDef2
+{
+textures/base/{grate[1]
+( 3 3 0 0 0 )
+(
+( ( 0 0 0 0 0 ) ( 0 16 0 0 .5 ) ( 0 32 0 0 1 ) )
+( ( 16 0 8 .5 0 ) ( 16 16 8 .5 .5 ) ( 16 32 8 .5 1 ) )
+( ( 32 0 -8 1 0 ) ( 32 16 0 1 .5 ) ( 32 32 0 1 1 ) )
+)
+}
+}
+{
+patchDef3
+{
+{mesh
+( 3 3 2 2 0 0 0 )
+(
+( ( 64 0 0 0 0 ) ( 64 16 0 0 .5 ) ( 64 32 0 0 1 ) )
+( ( 80 0 8 .5 0 ) ( 80 16 8 .5 .5 ) ( 80 32 8 .5 1 ) )
+( ( 96 0 -8 1 0 ) ( 96 16 0 1 .5 ) ( 96 32 0 1 1 ) )
+)
+}
+}
+}
+{
+"classname" "info_player_deathmatch"
+"origin" "32 32 24"
+}
+)MAP";
+}
+
+bool hasErrorIssue(const LevelMapDocument& document)
+{
+	return std::any_of(document.issues.cbegin(), document.issues.cend(), [](const LevelMapIssue& issue) {
+		return issue.severity == LevelMapIssueSeverity::Error;
+	});
+}
+
+QStringList faceNamesForTest(const LevelMapDocument& document, int brushId)
+{
+	QStringList names;
+	if (const LevelMapBrush* brush = brushForTest(document, brushId)) {
+		for (const LevelMapBrushFace& face : brush->faces) {
+			names << face.textureName;
+		}
+	}
+	return names;
+}
+
+bool runFenceTextureSmoke(const QDir& root)
+{
+	bool ok = true;
+	QString error;
+	int replaced = 0;
+	const QStringList fenceNames {QStringLiteral("{fence01"), QStringLiteral("wall(1)"), QStringLiteral("+0[a]"), QStringLiteral("wa{ll"),
+		QStringLiteral("(grate"), QStringLiteral("[vent]")};
+
+	// Classic faces, with LF and with CRLF line endings.
+	for (const bool crlf : {false, true}) {
+		QByteArray bytes = fenceMapFixture();
+		if (crlf) {
+			bytes.replace("\n", "\r\n");
+		}
+		LevelMapDocument document;
+		ok &= expect(loadLevelMapBytes({root.filePath(QStringLiteral("fence.map")), {}, QStringLiteral("idtech2")}, bytes, &document, &error),
+			"A map with fence textures should load.");
+		ok &= expect(document.entities.size() == 3 && document.brushes.size() == 2,
+			"A brace that opens a texture name must not end the brush: three entities and two brushes are expected.");
+		ok &= expect(!hasErrorIssue(document) && !hasIssueCode(document, QStringLiteral("unexpected-token")),
+			"Texture names with punctuation should raise no parse issue.");
+		ok &= expect(faceNamesForTest(document, 0) == fenceNames, "Each face should carry its texture name whole, punctuation included.");
+		ok &= expect(faceNamesForTest(document, 1).value(5) == QStringLiteral("{fence01"), "A later brush should read its fence texture too.");
+		const LevelMapBrush* first = brushForTest(document, 0);
+		ok &= expect(first && first->faces.size() == 6 && first->boundsSolved && nearly(first->maxs.x, 64.0) && nearly(first->faces.at(3).shiftX, 16.0)
+				&& nearly(first->faces.at(3).shiftY, -8.0),
+			"The numbers after a name with a brace in it should still be the face's placement.");
+		ok &= expect(levelMapTextureLines(document).contains(QStringLiteral("{fence01")), "The texture list should name the fence texture.");
+		ok &= expect(propertyValueForTest(document, 2, QStringLiteral("origin")) == QStringLiteral("32 32 96"),
+			"Entities after the fence brush should keep their keys.");
+		ok &= expect(serializeLevelMap(document).bytes == bytes, "Saving the untouched map should leave its bytes unchanged.");
+
+		// Copied as text and pasted into another map, the brush keeps its names.
+		LevelMapDocument pasteTarget;
+		ok &= expect(setLevelMapSelection(&document, {{LevelMapSelectionKind::QuakeBrush, 0}}, &error)
+				&& loadLevelMapBytes({root.filePath(QStringLiteral("fence-target.map")), {}, QStringLiteral("idtech2")}, quakeMapFixture(), &pasteTarget,
+					&error),
+			"The fence brush should be selectable, and the paste target should load.");
+		const QString copiedBrush = levelMapSelectionText(document);
+		const int brushesBefore = static_cast<int>(pasteTarget.brushes.size());
+		ok &= expect(copiedBrush.contains(QStringLiteral(") {fence01 0 0 0 1 1")) && copiedBrush.contains(QStringLiteral(") (grate 0 0 0 1 1"))
+				&& pasteLevelMapText(&pasteTarget, copiedBrush, &error) && pasteTarget.brushes.size() == brushesBefore + 1
+				&& faceNamesForTest(pasteTarget, pasteTarget.brushes.last().id) == fenceNames,
+			"A brush with fence textures should copy and paste with its names whole.");
+		LevelMapDocument pastedBack;
+		ok &= expect(loadLevelMapBytes({root.filePath(QStringLiteral("fence-target.map")), {}, QStringLiteral("idtech2")},
+					serializeLevelMap(pasteTarget).bytes, &pastedBack, &error)
+				&& pastedBack.brushes.size() == brushesBefore + 1 && pastedBack.entities.size() == pasteTarget.entities.size()
+				&& faceNamesForTest(pastedBack, pastedBack.brushes.last().id) == fenceNames && !hasErrorIssue(pastedBack),
+			"The map the brush was pasted into should save and read back with those names.");
+		clearLevelMapSelection(&document);
+
+		// Editing an unrelated face leaves every other name as written.
+		ok &= expect(replaceLevelMapTexture(&document, QStringLiteral("wall"), QStringLiteral("metal"), false, &replaced, &error) && replaced == 5,
+			"A plain texture should still be replaceable beside the fence textures.");
+		const QByteArray edited = serializeLevelMap(document).bytes;
+		QByteArray expected = bytes;
+		expected.replace(" wall 0 0 0 1 1", " metal 0 0 0 1 1");
+		ok &= expect(edited == expected, "Only the replaced names should change on save.");
+		LevelMapDocument reloaded;
+		ok &= expect(loadLevelMapBytes({root.filePath(QStringLiteral("fence.map")), {}, QStringLiteral("idtech2")}, edited, &reloaded, &error)
+				&& reloaded.entities.size() == 3 && faceNamesForTest(reloaded, 0) == fenceNames
+				&& faceNamesForTest(reloaded, 1).value(0) == QStringLiteral("metal") && !hasErrorIssue(reloaded),
+			"The saved map should read back with the same names.");
+
+		// Such names can be put on a face, and replaced, as any other.
+		ok &= expect(replaceLevelMapTexture(&document, QStringLiteral("{fence01"), QStringLiteral("{grate2"), false, &replaced, &error) && replaced == 2,
+			"A fence texture should be replaceable by another.");
+		ok &= expect(replaceLevelMapTexture(&document, QStringLiteral("metal"), QStringLiteral("rail(a)[2]"), false, &replaced, &error) && replaced == 5,
+			"A name holding parentheses and brackets should be accepted.");
+		ok &= expect(replaceLevelMapTexture(&document, QStringLiteral("(grate"), QStringLiteral("(mesh"), false, &replaced, &error) && replaced == 1,
+			"A name that opens with a parenthesis should be replaced in place.");
+		const QByteArray applied = serializeLevelMap(document).bytes;
+		ok &= expect(applied.contains(") {grate2 0 0 0 1 1") && applied.contains(") rail(a)[2] 0 0 0 1 1") && applied.contains(") (mesh 0 0 0 1 1")
+				&& !applied.contains("{fence01"),
+			"The new names should be written where the old ones stood.");
+		LevelMapDocument appliedBack;
+		ok &= expect(loadLevelMapBytes({root.filePath(QStringLiteral("fence.map")), {}, QStringLiteral("idtech2")}, applied, &appliedBack, &error)
+				&& appliedBack.brushes.size() == 2 && faceNamesForTest(appliedBack, 0).value(0) == QStringLiteral("{grate2")
+				&& faceNamesForTest(appliedBack, 0).value(4) == QStringLiteral("(mesh")
+				&& faceNamesForTest(appliedBack, 1).value(0) == QStringLiteral("rail(a)[2]") && !hasErrorIssue(appliedBack),
+			"Applied names with punctuation should read back.");
+		for (const char* refused : {"bad name", "a\"b", "{", "(", "[", "}x", ")x", "]x", "(1", "[0.5", "((1"}) {
+			ok &= expect(!replaceLevelMapTexture(&document, QStringLiteral("wa{ll"), QString::fromLatin1(refused), false, &replaced, &error)
+					&& !error.isEmpty(),
+				"A name the reader could not read back as one name should be refused.");
+		}
+		// Applying to a selection takes the same names.
+		int appliedFaces = 0;
+		ok &= expect(setLevelMapSelection(&document, {{LevelMapSelectionKind::QuakeBrush, 1}}, &error)
+				&& applyLevelMapTexture(&document, QStringLiteral("{fence01"), &appliedFaces, &error) && appliedFaces == 6
+				&& serializeLevelMap(document).bytes.count(") {fence01 0 0 0 1 1") == 6,
+			"A fence texture should be applicable to a brush.");
+	}
+
+	// A face with no name still fails where it stands and no further.
+	QByteArray missing = fenceMapFixture();
+	missing.replace(" wa{ll 16 -8 0 1 1", "");
+	LevelMapDocument broken;
+	ok &= expect(loadLevelMapBytes({root.filePath(QStringLiteral("fence-missing.map")), {}, QStringLiteral("idtech2")}, missing, &broken, &error)
+			&& hasIssueCode(broken, QStringLiteral("brush-face-texture")) && broken.entities.size() == 3 && broken.brushes.size() == 2
+			&& faceNamesForTest(broken, 1).value(5) == QStringLiteral("{fence01"),
+		"A face without a name should be reported without losing the brushes and entities after it.");
+
+	// Valve 220 and Quake II face fields.
+	const QByteArray valve = fenceValveMapFixture();
+	LevelMapDocument valveDocument;
+	ok &= expect(loadLevelMapBytes({root.filePath(QStringLiteral("fence-valve.map")), {}, QStringLiteral("idtech2")}, valve, &valveDocument, &error)
+			&& valveDocument.entities.size() == 2 && valveDocument.brushes.size() == 1 && !hasErrorIssue(valveDocument),
+		"A Valve 220 map with fence textures should load.");
+	const LevelMapBrush* valveBrush = brushForTest(valveDocument, 0);
+	ok &= expect(valveBrush && valveBrush->primitiveKind == QStringLiteral("valve220") && valveBrush->boundsSolved
+			&& faceNamesForTest(valveDocument, 0).mid(0, 4)
+				== QStringList {QStringLiteral("{fence01"), QStringLiteral("wall[2]"), QStringLiteral("[vent"), QStringLiteral("e1u1/{grate")}
+			&& valveBrush->faces.at(0).explicitTextureAxes && nearly(valveBrush->faces.at(0).uOffset, 16.0)
+			&& nearly(valveBrush->faces.at(2).uAxis.y, 1.0) && valveBrush->faces.at(3).flagsWritten && valveBrush->faces.at(3).surfaceFlags == 16,
+		"Valve 220 names should be read before their axes, and the axes and face fields after them.");
+	ok &= expect(serializeLevelMap(valveDocument).bytes == valve, "An untouched Valve 220 map should save unchanged.");
+	ok &= expect(replaceLevelMapTexture(&valveDocument, QStringLiteral("wall"), QStringLiteral("{rail"), false, &replaced, &error) && replaced == 2
+			&& serializeLevelMap(valveDocument).bytes.count(") {rail [ 1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1") == 2,
+		"A fence texture should be written ahead of the Valve 220 axes.");
+
+	// Quake III: brushDef, brushDef3 and both patch forms.
+	const QByteArray q3 = fenceQuake3MapFixture();
+	LevelMapDocument q3Document;
+	ok &= expect(loadLevelMapBytes({root.filePath(QStringLiteral("fence-q3.map")), {}, QStringLiteral("idtech3")}, q3, &q3Document, &error)
+			&& q3Document.entities.size() == 2 && q3Document.brushes.size() == 2 && q3Document.patches.size() == 2 && !hasErrorIssue(q3Document),
+		"A Quake III map with punctuation in its shader names should load.");
+	ok &= expect(faceNamesForTest(q3Document, 0).mid(0, 3)
+				== QStringList {QStringLiteral("textures/base/{fence"), QStringLiteral("textures/base/tile(2)"), QStringLiteral("{grate")}
+			&& brushForTest(q3Document, 0)->faces.at(0).surfaceFlags == 4 && brushForTest(q3Document, 0)->boundsSolved,
+		"brushDef names should be read after the texture matrix.");
+	ok &= expect(faceNamesForTest(q3Document, 1).value(0) == QStringLiteral("textures/base/{fence(1)") && brushForTest(q3Document, 1)->boundsSolved,
+		"A quoted brushDef3 name should keep its punctuation.");
+	ok &= expect(q3Document.patches.size() == 2 && q3Document.patches.at(0).textureName == QStringLiteral("textures/base/{grate[1]") && q3Document.patches.at(0).controlPoints.size() == 9
+			&& q3Document.patches.at(1).textureName == QStringLiteral("{mesh") && q3Document.patches.at(1).fixedSubdivisions
+			&& q3Document.patches.at(1).controlPoints.size() == 9,
+		"A patch's shader name should be read whole, and its control points after it.");
+	ok &= expect(propertyValueForTest(q3Document, 1, QStringLiteral("classname")) == QStringLiteral("info_player_deathmatch"),
+		"The entity after the patches should be intact.");
+	ok &= expect(serializeLevelMap(q3Document).bytes == q3, "An untouched Quake III map should save unchanged.");
+	ok &= expect(replaceLevelMapTexture(&q3Document, QStringLiteral("{mesh"), QStringLiteral("textures/base/[pipe]"), false, &replaced, &error) && replaced == 1
+			&& replaceLevelMapTexture(&q3Document, QStringLiteral("textures/base/{fence(1)"), QStringLiteral("textures/base/{bars"), false, &replaced, &error)
+			&& replaced == 1
+			&& replaceLevelMapTexture(&q3Document, QStringLiteral("{grate"), QStringLiteral("textures/base/{grate"), false, &replaced, &error)
+			&& replaced == 1,
+		"Names with punctuation should be replaceable in every Quake III primitive.");
+	const QByteArray q3Edited = serializeLevelMap(q3Document).bytes;
+	ok &= expect(q3Edited.contains("\ntextures/base/[pipe]\n( 3 3 2 2 0 0 0 )") && q3Edited.contains(") ) \"textures/base/{bars\" 0 0 0")
+			&& q3Edited.contains(") ) textures/base/{grate 0 0 0") && q3Edited.contains("\ntextures/base/{grate[1]\n( 3 3 0 0 0 )"),
+		"Each replaced name should be written in its own place, and the untouched patch name kept.");
+	LevelMapDocument q3Reloaded;
+	ok &= expect(loadLevelMapBytes({root.filePath(QStringLiteral("fence-q3.map")), {}, QStringLiteral("idtech3")}, q3Edited, &q3Reloaded, &error)
+			&& q3Reloaded.brushes.size() == 2 && q3Reloaded.patches.size() == 2 && !hasErrorIssue(q3Reloaded)
+			&& q3Reloaded.patches.at(1).textureName == QStringLiteral("textures/base/[pipe]")
+			&& faceNamesForTest(q3Reloaded, 1).value(0) == QStringLiteral("textures/base/{bars"),
+		"The edited Quake III map should read back.");
+	return ok;
+}
+
+// Quotes escaped the way TrenchBroom and the compilers write them, a path
+// that ends in a backslash, and an 8-bit character. Values are kept as the
+// file has them: nothing is decoded.
+QByteArray escapedQuoteMapFixture()
+{
+	return QByteArray(R"MAP(// Game: Quake
+{
+"classname" "worldspawn"
+"message" "say \"hi\" now"
+"wad" "c:\gfx\"
+"path" "tail\\"
+"note" "line1\nline2 caf)MAP") + '\xE9' + QByteArray(R"MAP("
+"_tb_name" "a \"b\" c" "light" "150"
+{
+( 1 0 64 ) ( 0 0 64 ) ( 0 1 64 ) wall 0 0 0 1 1
+( 0 1 0 ) ( 0 0 0 ) ( 1 0 0 ) wall 0 0 0 1 1
+( 64 1 0 ) ( 64 0 0 ) ( 64 0 1 ) wall 0 0 0 1 1
+( 0 0 1 ) ( 0 0 0 ) ( 0 1 0 ) wall 0 0 0 1 1
+( 0 64 1 ) ( 0 64 0 ) ( 1 64 0 ) wall 0 0 0 1 1
+( 1 0 0 ) ( 0 0 0 ) ( 0 0 1 ) wall 0 0 0 1 1
+}
+}
+{
+"classname" "trigger_once"
+"message" "\"quoted\""
+"origin" "32 32 24"
+}
+)MAP");
+}
+
+bool runEscapedQuoteSmoke(const QDir& root)
+{
+	bool ok = true;
+	QString error;
+	for (const bool crlf : {false, true}) {
+		QByteArray bytes = escapedQuoteMapFixture();
+		if (crlf) {
+			bytes.replace("\n", "\r\n");
+		}
+		LevelMapDocument document;
+		ok &= expect(loadLevelMapBytes({root.filePath(QStringLiteral("quotes.map")), {}, QStringLiteral("idtech2")}, bytes, &document, &error),
+			"A map with escaped quotes should load.");
+		ok &= expect(document.entities.size() == 2 && document.brushes.size() == 1 && !hasErrorIssue(document)
+				&& !hasIssueCode(document, QStringLiteral("unexpected-token")) && !hasIssueCode(document, QStringLiteral("entity-key-missing-value")),
+			"An escaped quote must not end its value: no key should be scrambled.");
+		ok &= expect(propertyValueForTest(document, 0, QStringLiteral("message")) == QStringLiteral("say \\\"hi\\\" now"),
+			"The value should be kept as the file has it, escapes included.");
+		ok &= expect(propertyValueForTest(document, 0, QStringLiteral("wad")) == QStringLiteral("c:\\gfx\\"),
+			"A backslash before the quote that ends its line should close the value, as the compilers read a path.");
+		ok &= expect(propertyValueForTest(document, 0, QStringLiteral("path")) == QStringLiteral("tail\\\\"),
+			"An escaped backslash should not escape the quote after it.");
+		ok &= expect(propertyValueForTest(document, 0, QStringLiteral("note")).startsWith(QStringLiteral("line1\\nline2 caf")),
+			"A \\n pair should stay two characters for the game to read.");
+		ok &= expect(propertyValueForTest(document, 0, QStringLiteral("_tb_name")) == QStringLiteral("a \\\"b\\\" c")
+				&& propertyValueForTest(document, 0, QStringLiteral("light")) == QStringLiteral("150"),
+			"A second pair on the line should follow a value with escaped quotes.");
+		ok &= expect(propertyValueForTest(document, 1, QStringLiteral("message")) == QStringLiteral("\\\"quoted\\\"")
+				&& propertyValueForTest(document, 1, QStringLiteral("origin")) == QStringLiteral("32 32 24"),
+			"A value that is only a quotation should read whole.");
+		ok &= expect(hasIssueCode(document, QStringLiteral("escape-backslash")), "The preflight should still warn that engines differ on backslash escapes.");
+		ok &= expect(serializeLevelMap(document).bytes == bytes, "Saving the untouched map should leave its bytes unchanged, 8-bit text included.");
+
+		// An edited value is written with its escapes; the other lines stay as they were.
+		ok &= expect(setLevelMapEntityProperty(&document, 0, QStringLiteral("message"), QStringLiteral("say \\\"bye\\\" now"), &error),
+			"A value with escaped quotes should be accepted.");
+		ok &= expect(setLevelMapEntityProperty(&document, 0, QStringLiteral("_tb_name"), QStringLiteral("x \\\"y\\\""), &error),
+			"A value with escaped quotes should be editable where it shares its line.");
+		ok &= expect(setLevelMapEntityProperty(&document, 1, QStringLiteral("target"), QStringLiteral("door \\\"A\\\" \\\\"), &error),
+			"A new key may hold escaped quotes and an escaped backslash.");
+		const QByteArray edited = serializeLevelMap(document).bytes;
+		QByteArray expected = bytes;
+		expected.replace("\"message\" \"say \\\"hi\\\" now\"", "\"message\" \"say \\\"bye\\\" now\"");
+		expected.replace("\"_tb_name\" \"a \\\"b\\\" c\" \"light\" \"150\"", "\"_tb_name\" \"x \\\"y\\\"\" \"light\" \"150\"");
+		expected.replace(QByteArray("\"origin\" \"32 32 24\"") + (crlf ? "\r\n" : "\n"),
+			QByteArray("\"origin\" \"32 32 24\"") + (crlf ? "\r\n" : "\n") + "\"target\" \"door \\\"A\\\" \\\\\"" + (crlf ? "\r\n" : "\n"));
+		ok &= expect(edited == expected, "Only the edited values should change, each written as typed.");
+		LevelMapDocument reloaded;
+		ok &= expect(loadLevelMapBytes({root.filePath(QStringLiteral("quotes.map")), {}, QStringLiteral("idtech2")}, edited, &reloaded, &error)
+				&& reloaded.entities.size() == 2 && !hasErrorIssue(reloaded)
+				&& propertyValueForTest(reloaded, 0, QStringLiteral("message")) == QStringLiteral("say \\\"bye\\\" now")
+				&& propertyValueForTest(reloaded, 0, QStringLiteral("_tb_name")) == QStringLiteral("x \\\"y\\\"")
+				&& propertyValueForTest(reloaded, 0, QStringLiteral("light")) == QStringLiteral("150")
+				&& propertyValueForTest(reloaded, 0, QStringLiteral("wad")) == QStringLiteral("c:\\gfx\\")
+				&& propertyValueForTest(reloaded, 1, QStringLiteral("target")) == QStringLiteral("door \\\"A\\\" \\\\"),
+			"The edited values should read back as they were set.");
+
+		// What would not read back is refused, with the reason.
+		for (const char* refused : {"say \"hi\"", "ends with one\\", "three\\\\\\", "two\nlines"}) {
+			error.clear();
+			ok &= expect(!setLevelMapEntityProperty(&document, 0, QStringLiteral("message"), QString::fromLatin1(refused), &error)
+					&& error.contains(QStringLiteral("\\\"")),
+				"A bare quote, a lone trailing backslash and a line break should be refused, saying how to write a quote.");
+		}
+		ok &= expect(!setLevelMapEntityProperty(&document, 0, QStringLiteral("key\\"), QStringLiteral("value"), &error),
+			"A key that would escape its own closing quote should be refused.");
+		ok &= expect(setLevelMapEntityProperty(&document, 0, QStringLiteral("message"), QStringLiteral("c:\\maps\\new"), &error),
+			"Backslashes inside a value should stay acceptable.");
+	}
+
+	// TrenchBroom's group keys are read and written around such values: a
+	// group named with a quotation mark, and a member whose value holds one on
+	// the line its group key shares.
+	const QByteArray grouped = R"MAP(// Game: Quake
+// Format: Standard
+// entity 0
+{
+"classname" "worldspawn"
+"wad" "studio.wad"
+}
+// entity 1
+{
+"classname" "func_group"
+"_tb_type" "_tb_group"
+"_tb_name" "Gate \"A\""
+"_tb_id" "2"
+// brush 0
+{
+( 1 0 64 ) ( 0 0 64 ) ( 0 1 64 ) wall 0 0 0 1 1
+( 0 1 0 ) ( 0 0 0 ) ( 1 0 0 ) wall 0 0 0 1 1
+( 64 1 0 ) ( 64 0 0 ) ( 64 0 1 ) wall 0 0 0 1 1
+( 0 0 1 ) ( 0 0 0 ) ( 0 1 0 ) wall 0 0 0 1 1
+( 0 64 1 ) ( 0 64 0 ) ( 1 64 0 ) wall 0 0 0 1 1
+( 1 0 0 ) ( 0 0 0 ) ( 0 0 1 ) wall 0 0 0 1 1
+}
+}
+// entity 2
+{
+"classname" "light"
+"origin" "16 16 96"
+"message" "say \"hi\"" "_tb_group" "2"
+}
+)MAP";
+	const auto lightOf = [](const LevelMapDocument& map) -> const LevelMapEntity* {
+		for (const LevelMapEntity& entity : map.entities) {
+			if (entity.className == QStringLiteral("light")) {
+				return &entity;
+			}
+		}
+		return nullptr;
+	};
+	const auto readsAsGrouped = [&](const LevelMapDocument& map) {
+		const LevelMapEntity* light = lightOf(map);
+		return map.sceneStorage == LevelSceneStorage::TrenchBroom && map.scene.problem.isEmpty() && map.scene.nodes.size() == 1
+			&& map.scene.nodes.first().name == QStringLiteral("Gate \\\"A\\\"") && map.scene.nodes.first().objects.size() == 2 && light
+			&& propertyValueForTest(map, light->id, QStringLiteral("message")) == QStringLiteral("say \\\"hi\\\"")
+			&& propertyValueForTest(map, light->id, QStringLiteral("_tb_group")).isEmpty() && map.brushes.size() == 1 && !hasErrorIssue(map);
+	};
+	LevelMapDocument groupedDocument;
+	ok &= expect(loadLevelMapBytes({root.filePath(QStringLiteral("quotes-tb.map")), {}, QStringLiteral("idtech2")}, grouped, &groupedDocument, &error)
+			&& readsAsGrouped(groupedDocument),
+		"A TrenchBroom group named with an escaped quote, and a member with one in a value, should open as a group of two.");
+	const QByteArray groupedSaved = serializeLevelMap(groupedDocument).bytes;
+	ok &= expect(groupedSaved.contains("\"_tb_name\" \"Gate \\\"A\\\"\"") && groupedSaved.contains("\"message\" \"say \\\"hi\\\"\"")
+			&& groupedSaved.contains("\"_tb_group\" \"2\""),
+		"Saving for TrenchBroom should keep the escaped quotes in the group's name and the member's value.");
+	LevelMapDocument groupedBack;
+	ok &= expect(loadLevelMapBytes({root.filePath(QStringLiteral("quotes-tb.map")), {}, QStringLiteral("idtech2")}, groupedSaved, &groupedBack, &error)
+			&& readsAsGrouped(groupedBack),
+		"The map saved for TrenchBroom should open as the same group.");
+	return ok;
+}
+
 // A binary map numbers its vertices, linedefs, sidedefs and sectors in 16
 // bits, with 65535 kept for "none": a save past the limit is refused rather
 // than written with wrapped references.
@@ -4209,6 +4699,8 @@ int main()
 	run("runHexenSmoke", [&]() { return runHexenSmoke(root); });
 	run("runUdmfSmoke", [&]() { return runUdmfSmoke(root); });
 	run("runDoomValidationSmoke", [&]() { return runDoomValidationSmoke(root); });
+	run("runFenceTextureSmoke", [&]() { return runFenceTextureSmoke(root); });
+	run("runEscapedQuoteSmoke", [&]() { return runEscapedQuoteSmoke(root); });
 	run("runDoomWriteLimitsSmoke", [&]() { return runDoomWriteLimitsSmoke(root); });
 	run("runQuerySmoke", [&]() { return runQuerySmoke(root); });
 	return ok ? EXIT_SUCCESS : EXIT_FAILURE;

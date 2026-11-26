@@ -10,6 +10,72 @@
 
 namespace slopstudio {
 
+qsizetype quakeMapStringEnd(QStringView text, qsizetype open)
+{
+	const qsizetype size = text.size();
+	qsizetype index = open + 1;
+	while (index < size) {
+		const QChar ch = text.at(index);
+		if (ch == QLatin1Char('"') || ch == QLatin1Char('\n')) {
+			return index;
+		}
+		if (ch == QLatin1Char('\\') && index + 1 < size) {
+			const QChar next = text.at(index + 1);
+			if (next == QLatin1Char('\\')) {
+				index += 2;
+				continue;
+			}
+			if (next == QLatin1Char('"')) {
+				// An escaped quote, when a later quote on this line can still
+				// close the string. Otherwise this one closes it: a path
+				// written with a trailing backslash, `"wad" "c:\gfx\"`. The
+				// compiler's own parser makes the exception where the quote
+				// ends its line (external/compilers/slopmap2
+				// src/common/parser.cc, parser_t::parse_token, from
+				// ericw-tools); this also covers a comment or spaces after it.
+				qsizetype later = index + 2;
+				while (later < size && text.at(later) != QLatin1Char('"') && text.at(later) != QLatin1Char('\n')) {
+					++later;
+				}
+				if (later < size && text.at(later) == QLatin1Char('"')) {
+					index += 2;
+					continue;
+				}
+				return index + 1;
+			}
+		}
+		++index;
+	}
+	return size;
+}
+
+bool quakeMapWordIsTextureName(QStringView word)
+{
+	if (word.isEmpty()) {
+		return false;
+	}
+	const auto bracket = [](QChar ch) {
+		return ch == QLatin1Char('{') || ch == QLatin1Char('}') || ch == QLatin1Char('(') || ch == QLatin1Char(')') || ch == QLatin1Char('[')
+			|| ch == QLatin1Char(']');
+	};
+	const QChar first = word.at(0);
+	if (first == QLatin1Char(')') || first == QLatin1Char(']') || first == QLatin1Char('}')) {
+		return false;
+	}
+	if (word.size() == 1 && bracket(first)) {
+		return false;
+	}
+	if (first == QLatin1Char('(') || first == QLatin1Char('[')) {
+		// `(1` and `[0.5` open a number group written without a space.
+		return std::any_of(word.cbegin(), word.cend(), [&bracket](QChar ch) {
+			const char16_t code = ch.unicode();
+			const bool number = (code >= u'0' && code <= u'9') || code == u'.' || code == u'-' || code == u'+' || code == u'e' || code == u'E';
+			return !number && !bracket(ch);
+		});
+	}
+	return true;
+}
+
 namespace {
 
 // SlopMap2 3.1.0 preserves authored light styles as oldstyle, restores Half-Life light
@@ -196,6 +262,89 @@ bool lineHasOriginBrushTexture(const QString& line)
 	}
 	static const QRegularExpression originTexture(QStringLiteral(R"((^|[\s/\\])(?:common[/\\])?origin($|\s))"), QRegularExpression::CaseInsensitiveOption);
 	return originTexture.match(line).hasMatch();
+}
+
+// The first `"key" "value"` pair of a line: the two quoted strings that open
+// it, a non-empty key first, with white space between them.
+bool leadingKeyValue(const QString& line, QString* key, QString* value)
+{
+	qsizetype at = 0;
+	const qsizetype size = line.size();
+	while (at < size && line.at(at).isSpace()) {
+		++at;
+	}
+	if (at >= size || line.at(at) != QLatin1Char('"')) {
+		return false;
+	}
+	const qsizetype keyEnd = quakeMapStringEnd(line, at);
+	if (keyEnd >= size || line.at(keyEnd) != QLatin1Char('"') || keyEnd == at + 1) {
+		return false;
+	}
+	qsizetype open = keyEnd + 1;
+	while (open < size && line.at(open).isSpace()) {
+		++open;
+	}
+	if (open == keyEnd + 1 || open >= size || line.at(open) != QLatin1Char('"')) {
+		return false;
+	}
+	const qsizetype valueEnd = quakeMapStringEnd(line, open);
+	if (valueEnd >= size || line.at(valueEnd) != QLatin1Char('"')) {
+		return false;
+	}
+	*key = line.mid(at + 1, keyEnd - at - 1);
+	*value = line.mid(open + 1, valueEnd - open - 1);
+	return true;
+}
+
+// The braces of a line that open and close blocks. A brace inside a quoted
+// string is text, and so is one in a face's texture name ("{fence01"), which
+// is the first word after the face's parenthesised groups.
+void countBlockBraces(const QString& line, int* opens, int* closes, const QuakeMapPreflightOptions* options)
+{
+	const qsizetype size = line.size();
+	int parenDepth = 0;
+	int groups = 0;
+	bool nameSeen = false;
+	for (qsizetype index = 0; index < size; ++index) {
+		if ((index & 4095) == 0) { preflightCheckpoint(options); }
+		const QChar ch = line.at(index);
+		if (ch.isSpace()) {
+			continue;
+		}
+		if (ch == QLatin1Char('"')) {
+			// An unclosed string runs to the end of its line.
+			index = quakeMapStringEnd(line, index);
+			nameSeen = nameSeen || (parenDepth == 0 && groups > 0);
+			continue;
+		}
+		if (parenDepth == 0 && groups > 0 && !nameSeen) {
+			qsizetype stop = index;
+			while (stop < size && !line.at(stop).isSpace()) {
+				++stop;
+			}
+			if (quakeMapWordIsTextureName(QStringView(line).mid(index, stop - index))) {
+				nameSeen = true;
+				index = stop - 1;
+				continue;
+			}
+		}
+		if (ch == QLatin1Char('(')) {
+			if (parenDepth == 0 && nameSeen) {
+				groups = 0;
+				nameSeen = false;
+			}
+			++parenDepth;
+		} else if (ch == QLatin1Char(')')) {
+			if (parenDepth > 0 && --parenDepth == 0) {
+				++groups;
+			}
+		} else if (ch == QLatin1Char('{') || ch == QLatin1Char('}')) {
+			++(ch == QLatin1Char('{') ? *opens : *closes);
+			parenDepth = 0;
+			groups = 0;
+			nameSeen = false;
+		}
+	}
 }
 
 QString brushFaceTextureName(const QString& line, bool* isBrushFace = nullptr)
@@ -421,7 +570,6 @@ QVector<MapEntity> parseMapEntities(const QString& mapText, const QuakeMapPrefli
 	bool inEntity = false;
 	int braceDepth = 0;
 	int lineNumber = 0;
-	static const QRegularExpression keyValuePattern(QStringLiteral(R"vs(^\s*"([^"]+)"\s+"([^"]*)")vs"));
 
 	preflightCheckpoint(options, 0, mapText.size());
 	for (qsizetype position = 0; position <= mapText.size();) {
@@ -444,9 +592,10 @@ QVector<MapEntity> parseMapEntities(const QString& mapText, const QuakeMapPrefli
 		if (inEntity) {
 			current.rawText += line + QLatin1Char('\n');
 			if (braceDepth == 1) {
-				const QRegularExpressionMatch keyMatch = keyValuePattern.match(line);
-				if (keyMatch.hasMatch()) {
-					current.values.push_back({keyMatch.captured(1), keyMatch.captured(2), lineNumber});
+				QString key;
+				QString value;
+				if (leadingKeyValue(line, &key, &value)) {
+					current.values.push_back({key, value, lineNumber});
 				}
 			}
 			// Each of these only ever raises a flag on the entity, so a flag
@@ -473,22 +622,7 @@ QVector<MapEntity> parseMapEntities(const QString& mapText, const QuakeMapPrefli
 
 		int opens = 0;
 		int closes = 0;
-		bool inQuote = false;
-		for (int index = 0; index < line.size(); ++index) {
-			if ((index & 4095) == 0) { preflightCheckpoint(options); }
-			const QChar ch = line.at(index);
-			if (ch == '"' && (index == 0 || line.at(index - 1) != '\\')) {
-				inQuote = !inQuote;
-			}
-			if (inQuote) {
-				continue;
-			}
-			if (ch == '{') {
-				++opens;
-			} else if (ch == '}') {
-				++closes;
-			}
-		}
+		countBlockBraces(line, &opens, &closes, options);
 		if (inEntity && braceDepth == 1 && opens > 0 && trimmed == QStringLiteral("{")) {
 			current.hasBrush = true;
 			++current.brushCount;

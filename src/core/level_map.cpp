@@ -980,6 +980,15 @@ bool isMapPunct(QChar ch)
 		|| ch == QLatin1Char(')') || ch == QLatin1Char('[') || ch == QLatin1Char(']');
 }
 
+// Braces, brackets and parentheses are punctuation everywhere except in a
+// texture name, which is read by its place and runs to the next white space,
+// as the compilers read it (quakeMapWordIsTextureName): Quake's fence textures
+// open with a brace ("{fence01"), and names such as "wall(1)" hold the others.
+// A face names its texture after its parenthesised groups (three points; for
+// brushDef a matrix as well; for brushDef3 a plane and a matrix), and a patch
+// names its shader first thing inside its block. A quoted string ends at its
+// closing quote, with `\"` and `\\` read as quakeMapStringEnd reads them, and
+// its text is kept as the file has it, escapes included.
 QVector<MapToken> tokenizeMapText(const QString& text, QStringList* comments, const LevelMapLoadRequest* request = nullptr)
 {
 	QVector<MapToken> tokens;
@@ -988,6 +997,25 @@ QVector<MapToken> tokenizeMapText(const QString& text, QStringList* comments, co
 	int lineStart = 0;
 	int index = 0;
 	int lastCheckpoint = -4096;
+	// Where the next texture name is expected. Among a face's groups: after
+	// at least one has closed and before the name has been read. In a patch:
+	// right after the brace that follows patchDef2 or patchDef3.
+	enum class NameContext { Faces, PatchKeyword, PatchName, PatchBody };
+	NameContext context = NameContext::Faces;
+	int parenDepth = 0;
+	int groups = 0;
+	bool nameRead = false;
+	const auto restartFace = [&] {
+		parenDepth = 0;
+		groups = 0;
+		nameRead = false;
+	};
+	const auto nameTaken = [&] {
+		nameRead = true;
+		if (context == NameContext::PatchName) {
+			context = NameContext::PatchBody;
+		}
+	};
 	const auto checkpoint = [&] {
 		if (index - lastCheckpoint >= 4096) {
 			loadCheckpoint(request, LevelMapLoadPhase::Tokenizing, index, size);
@@ -1035,23 +1063,66 @@ QVector<MapToken> tokenizeMapText(const QString& text, QStringList* comments, co
 			index = std::min(size, index + 2);
 			continue;
 		}
+		const bool nameHere = context == NameContext::PatchName
+			|| (context == NameContext::Faces && parenDepth == 0 && groups > 0 && !nameRead);
+		if (nameHere && ch != QLatin1Char('"')) {
+			int stop = index;
+			while (stop < size && !text.at(stop).isSpace()) {
+				++stop;
+			}
+			if (quakeMapWordIsTextureName(QStringView(text).mid(index, stop - index))) {
+				tokens.push_back({MapTokenType::Word, text.mid(index, stop - index), line, index - lineStart});
+				index = stop;
+				nameTaken();
+				continue;
+			}
+			// Punctuation where the name should stand. An opening parenthesis is
+			// one more group ahead of the name (a brushDef matrix) and a brace
+			// restarts the count below; anything else means the name is missing,
+			// and what follows it is not to be taken for one.
+			if (context == NameContext::PatchName || (ch != QLatin1Char('(') && ch != QLatin1Char('{') && ch != QLatin1Char('}'))) {
+				nameTaken();
+			}
+		}
 		if (ch == QLatin1Char('"')) {
 			const int column = index - lineStart;
-			++index;
-			const int start = index;
-			while (index < size && text.at(index) != QLatin1Char('"') && text.at(index) != QLatin1Char('\n')) {
-				checkpoint();
-				++index;
-			}
-			tokens.push_back({MapTokenType::String, text.mid(start, index - start), line, column});
-			if (index < size && text.at(index) == QLatin1Char('"')) {
-				++index;
+			const int end = static_cast<int>(quakeMapStringEnd(text, index));
+			checkpoint();
+			tokens.push_back({MapTokenType::String, text.mid(index + 1, end - index - 1), line, column});
+			index = end < size && text.at(end) == QLatin1Char('"') ? end + 1 : end;
+			if (nameHere) {
+				nameTaken();
+			} else if (context == NameContext::PatchKeyword) {
+				context = NameContext::Faces;
 			}
 			continue;
 		}
 		if (isMapPunct(ch)) {
 			tokens.push_back({MapTokenType::Punct, QString(ch), line, index - lineStart});
 			++index;
+			if (ch == QLatin1Char('{')) {
+				if (context == NameContext::PatchKeyword) {
+					context = NameContext::PatchName;
+				}
+				restartFace();
+			} else if (ch == QLatin1Char('}')) {
+				context = NameContext::Faces;
+				restartFace();
+			} else {
+				if (context == NameContext::PatchKeyword) {
+					context = NameContext::Faces;
+				}
+				if (ch == QLatin1Char('(')) {
+					// A group after the name opens the next face.
+					if (parenDepth == 0 && nameRead) {
+						groups = 0;
+						nameRead = false;
+					}
+					++parenDepth;
+				} else if (ch == QLatin1Char(')') && parenDepth > 0 && --parenDepth == 0) {
+					++groups;
+				}
+			}
 			continue;
 		}
 		const int start = index;
@@ -1072,6 +1143,12 @@ QVector<MapToken> tokenizeMapText(const QString& text, QStringList* comments, co
 			continue;
 		}
 		tokens.push_back({MapTokenType::Word, text.mid(start, index - start), line, start - lineStart});
+		const QString& word = tokens.constLast().text;
+		const bool patchKeyword = word.compare(QLatin1StringView("patchDef2"), Qt::CaseInsensitive) == 0
+			|| word.compare(QLatin1StringView("patchDef3"), Qt::CaseInsensitive) == 0;
+		if (context == NameContext::PatchKeyword || (context == NameContext::Faces && parenDepth == 0 && groups == 0)) {
+			context = patchKeyword ? NameContext::PatchKeyword : NameContext::Faces;
+		}
 	}
 	return tokens;
 }
@@ -2275,8 +2352,9 @@ QVector<QuotedSpan> quotedSpansOnLine(const QString& line)
 			break;
 		}
 		if (ch == QLatin1Char('"')) {
-			const qsizetype close = line.indexOf(QLatin1Char('"'), index + 1);
-			if (close < 0) {
+			// The same end the tokenizer finds, so a value holding `\"` is one span.
+			const qsizetype close = quakeMapStringEnd(line, index);
+			if (close >= line.size() || line.at(close) != QLatin1Char('"')) {
 				break;
 			}
 			spans.push_back({index, close});
@@ -2648,7 +2726,19 @@ bool faceTextureSpan(const QString& line, qsizetype* start, qsizetype* end)
 			++index;
 		}
 	};
+	const auto wordEnd = [&line](qsizetype from) {
+		while (from < line.size() && !line.at(from).isSpace()) {
+			++from;
+		}
+		return from;
+	};
+	int groups = 0;
 	while (index < line.size() && line.at(index) == QLatin1Char('(')) {
+		// A name may open with a parenthesis too ("(wall"): the tokenizer's
+		// rule tells it from one more group.
+		if (groups > 0 && quakeMapWordIsTextureName(QStringView(line).mid(index, wordEnd(index) - index))) {
+			break;
+		}
 		int depth = 0;
 		do {
 			if (line.at(index) == QLatin1Char('(')) {
@@ -2658,23 +2748,26 @@ bool faceTextureSpan(const QString& line, qsizetype* start, qsizetype* end)
 			}
 			++index;
 		} while (index < line.size() && depth > 0);
+		++groups;
 		skipSpace();
 	}
 	if (index >= line.size()) {
 		return false;
 	}
 	if (line.at(index) == QLatin1Char('"')) {
-		const qsizetype close = line.indexOf(QLatin1Char('"'), index + 1);
-		if (close < 0) {
+		const qsizetype close = quakeMapStringEnd(line, index);
+		if (close >= line.size() || line.at(close) != QLatin1Char('"')) {
 			return false;
 		}
 		*start = index + 1;
 		*end = close;
 		return true;
 	}
-	qsizetype stop = index;
-	while (stop < line.size() && !line.at(stop).isSpace()) {
-		++stop;
+	// As the tokenizer reads it: the word up to the next white space, unless it
+	// is punctuation standing where the name should be.
+	const qsizetype stop = wordEnd(index);
+	if (!quakeMapWordIsTextureName(QStringView(line).mid(index, stop - index))) {
+		return false;
 	}
 	*start = index;
 	*end = stop;
@@ -2703,19 +2796,20 @@ bool patchShaderSpan(const QString& line, int column, qsizetype* start, qsizetyp
 		return false;
 	}
 	if (line.at(column) == QLatin1Char('"')) {
-		const qsizetype close = line.indexOf(QLatin1Char('"'), column + 1);
-		if (close < 0) {
+		const qsizetype close = quakeMapStringEnd(line, column);
+		if (close >= line.size() || line.at(close) != QLatin1Char('"')) {
 			return false;
 		}
 		*start = column + 1;
 		*end = close;
 		return true;
 	}
+	// A bare name runs to the next white space, as the tokenizer reads it.
 	qsizetype stop = column;
-	while (stop < line.size() && !line.at(stop).isSpace() && !isMapPunct(line.at(stop)) && line.at(stop) != QLatin1Char('"')) {
+	while (stop < line.size() && !line.at(stop).isSpace()) {
 		++stop;
 	}
-	if (stop == column) {
+	if (!quakeMapWordIsTextureName(QStringView(line).mid(column, stop - column))) {
 		return false;
 	}
 	*start = column;
@@ -3699,11 +3793,39 @@ bool isWorldspawnEntity(const LevelMapEntity& entity)
 	return entity.className.compare(QStringLiteral("worldspawn"), Qt::CaseInsensitive) == 0;
 }
 
-// A double quote or a line break would end the quoted key or value early, and
-// every tool after it would misread the rest of the file.
+// Whether a key or value reads back as written when it is put between
+// quotes. Values are kept as the file has them, escapes included, so a double
+// quote has to arrive escaped (`\"`): a bare one would end the string early, as
+// a line break does, and every tool after it would misread the rest of the
+// file. A lone backslash at the end would escape the closing quote. `\\` is a
+// backslash that escapes nothing; any other backslash pair (`\n`, a path's
+// `\q`) is two ordinary characters, left for the game to read. This is the
+// rule quakeMapStringEnd reads by.
 bool isWritableMapString(const QString& value)
 {
-	return !value.contains(QLatin1Char('"')) && !value.contains(QLatin1Char('\n')) && !value.contains(QLatin1Char('\r'));
+	for (qsizetype index = 0; index < value.size(); ++index) {
+		const QChar ch = value.at(index);
+		if (ch == QLatin1Char('"') || ch == QLatin1Char('\n') || ch == QLatin1Char('\r')) {
+			return false;
+		}
+		if (ch == QLatin1Char('\\')) {
+			if (index + 1 == value.size()) {
+				return false;
+			}
+			const QChar next = value.at(index + 1);
+			if (next == QLatin1Char('\\') || next == QLatin1Char('"')) {
+				++index;
+			}
+		}
+	}
+	return true;
+}
+
+// What isWritableMapString() refuses, in words.
+QString unwritableMapStringText()
+{
+	return QCoreApplication::translate("SlopStudioLevelMap",
+		"Map keys and values cannot contain line breaks or bare double quotes (write \\\" for a quotation mark), and cannot end with a single backslash.");
 }
 
 template <typename Item>
@@ -6151,7 +6273,7 @@ QString entityPropertyProblem(LevelMapDocument* document, int entityId, const QS
 		return QCoreApplication::translate("SlopStudioLevelMap", "Entity property key is required.");
 	}
 	if (isTextMapFormat(document->format) && (!isWritableMapString(key) || !isWritableMapString(value))) {
-		return QCoreApplication::translate("SlopStudioLevelMap", "Map keys and values cannot contain double quotes or line breaks.");
+		return unwritableMapStringText();
 	}
 	if (document->format == LevelMapFormat::DoomWad && thingById(document, entityId)) {
 		QString problem = doomThingFieldProblem(key, value, document->doomFormat == LevelMapDoomFormat::Hexen);
@@ -7107,7 +7229,7 @@ bool addLevelMapEntity(LevelMapDocument* document, const QString& className, con
 	}
 	for (const LevelMapProperty& property : entity.properties) {
 		if (!isWritableMapString(property.key) || !isWritableMapString(property.value)) {
-			return fail(QCoreApplication::translate("SlopStudioLevelMap", "Map keys and values cannot contain double quotes or line breaks."));
+			return fail(unwritableMapStringText());
 		}
 	}
 
@@ -9996,14 +10118,19 @@ QVector<LevelMapTextureUse> levelMapTextureUsage(const LevelMapDocument& documen
 
 namespace {
 
-// Why `name` cannot be written as a texture, or empty when it can: anything
-// the map tokenizer would split on cannot be read back.
+// Why `name` cannot be written as a texture, or empty when it can: only what
+// the map reader would not read back as that one name. Braces, brackets and
+// parentheses are part of a name ("{fence01", "wall(1)"), as they are to the
+// compilers; white space and quotes end one.
 QString textureNameProblem(const LevelMapDocument& document, const QString& name)
 {
 	for (const QChar ch : name) {
-		if (ch.isSpace() || QStringLiteral("\"{}()[]").contains(ch)) {
-			return QCoreApplication::translate("SlopStudioLevelMap", "A texture name cannot contain spaces, quotes, braces, brackets, or parentheses.");
+		if (ch.isSpace() || ch == QLatin1Char('"')) {
+			return QCoreApplication::translate("SlopStudioLevelMap", "A texture name cannot contain spaces or quotes.");
 		}
+	}
+	if (const QString problem = levelTextureNameBracketProblem(name); !problem.isEmpty()) {
+		return problem;
 	}
 	if (name.contains(QStringLiteral("//"))) {
 		return QCoreApplication::translate("SlopStudioLevelMap", "A texture name cannot contain //, which starts a comment.");
