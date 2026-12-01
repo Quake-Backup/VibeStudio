@@ -276,6 +276,9 @@ release is cut; [docs/RELEASING.md](docs/RELEASING.md) explains how.
 - Doom, Hexen and UDMF Map Health validators and one-undo repairs for unclosed sectors, inverted sector heights, zero-length linedefs, missing wall textures, unused vertices and unused sectors, shared with map inspect and map repair CLI.
 - Lossless UDMF thing placement across 2D views, Things palette, Add Thing, 3D camera placement/floor drops and CLI, plus lossless 3D material painting/sampling and texture drag-and-drop on UDMF maps.
 - 3D preview of UDMF floor/ceiling plane slopes, triangular vertex heights (zfloor/zceiling), flat pan/scale/rotation and per-tier sidedef offsets/scales, paired with a visual Surface & Slopes tab in UDMF Properties.
+- Levels: added **Bevel Brush…** (map.bevelBrush, map bevel) for convex chamfer and 1–6 segment rounded edge bevelling with optional corner facets, custom bevel material, single-edge targeting from **Edit Edges** mode, dialect preservation, and one-undo atomicity.
+- Levels: added lossless Quake III patch splitting (**Split Patch Rows**, **Split Patch Columns**, map split-patch) and boundary-matched **Merge Patches** (map merge-patches) handling reversed and 90-degree rotated neighbours within the 31-point limit in one undo step.
+- Levels: implemented runtime asset-path loading for worldspawn's _tb_mod enabled mods across the 3D camera, material/shader evaluator, surface tools, **Materials**, and **Textures** browser, with resolved/missing mod feedback in the **Mods** inspector.
 
 ### Changed
 

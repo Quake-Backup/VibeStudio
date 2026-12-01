@@ -4809,10 +4809,36 @@ redo leave it so), scene locks are still checked by the shared guard, and every
 other edit outside the open group is still refused. The Mods list refreshes when
 the installation changes (`refreshGameInstallations()`), not only on map edits.
 
-Limits: the soft bounds are not drawn in the views and nothing outside them is
-reported on Health; SlopStudio keeps the enabled mods but does not load assets
-from them; the layer summary is read-only, with layer edits left to the
-Outliner.
+Runtime integration: soft bounds are drawn in the 2D and 3D views when **Show
+Soft Map Bounds** is enabled (`core/level_viewport_overlays`) and objects
+outside them are reported on **Health** (`core/level_map_health`). Enabled
+`_tb_mod` folders are resolved at runtime through
+`resolveLevelMapModAssetLayers()` / `levelMapModAssetPaths()` and mounted in
+`ApplicationShell::materialBasePackagePaths()` above the game's base packages
+and below the open package (archives in name order followed by loose files, in
+`_tb_mod` order), refreshing the 3D preview, shader evaluator, surface tools,
+**Materials**, and **Textures** browser; missing mod folders are surfaced in
+`LevelMapModsEditor`. The layer summary stays read-only, with layer edits left
+to the Outliner.
+
+## Brush bevel and patch split/merge
+
+`core/level_brush_bevel` provides exact convex half-space edge bevelling
+(`bevelLevelBrush()`, `bevelLevelMapBrushes()`, `map.bevelBrush`, `map bevel`)
+for whole brushes or picked edges in **Edit Edges** mode: 1-segment chamfers
+and 2–6 segment rounded arc bevels, optional corner facets where three or more
+bevelled edges meet, optional bevel material override, Valve 220 / brushDef /
+brushDef3 dialect preservation via `replaceLevelMapComponentGeometry()`, and
+one-undo atomicity.
+
+`core/level_patch_tools` provides lossless quadratic patch splitting
+(`splitLevelPatch()`, `splitLevelMapPatches()`, `map.splitPatchRows`,
+`map.splitPatchColumns`, `map split-patch`) along any even control row/column
+(for 5+ control points) and boundary-matched merging (`mergeLevelPatches()`,
+`mergeLevelMapPatches()`, `map.mergePatches`, `map merge-patches`) for 2 to 16
+adjacent patches (handling reversed edge order and 90-degree rotated neighbours
+while preserving the first patch's facing and respecting Quake III's 31-point
+limit) in one undo step.
 
 ## Shared clipper
 

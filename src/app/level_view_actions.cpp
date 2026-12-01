@@ -152,7 +152,7 @@ QWidget* ApplicationShell::buildLevelAuthoringBar()
 		 QStringLiteral("map.textureLock"), QStringLiteral("map.textureScaleLock")});
 	group(QStringLiteral("levelGeometryTools"), tr("Geometry"), QStringLiteral("cube"), tr("Clip, hollow, merge and refine brush or patch geometry."),
 		{QStringLiteral("map.clipTool"), QStringLiteral("map.clipSelection"), QStringLiteral("map.hollowSelection"), QStringLiteral("map.hollowTouching"),
-		 QStringLiteral("map.makeRoom"), QStringLiteral("map.makeRoomOptions"), QStringLiteral("map.csgTool"), QStringLiteral("map.csgShrink"),
+		 QStringLiteral("map.makeRoom"), QStringLiteral("map.makeRoomOptions"), QStringLiteral("map.bevelBrush"), QStringLiteral("map.csgTool"), QStringLiteral("map.csgShrink"),
 		 QStringLiteral("map.csgExpand"), QStringLiteral("map.csgHollowDiagonal"), QStringLiteral("map.csgHollowWrap"),
 		 QStringLiteral("map.csgHollowExtrude"), QStringLiteral("map.csgHollowPull"), QStringLiteral("map.carve"),
 		 QStringLiteral("map.mergeBrushes"), QStringLiteral("map.wrapMerge"), QStringLiteral("map.wrapMergePoints"), QStringLiteral("map.intersect"), QStringLiteral("map.editBrushComponents"), {},
@@ -162,7 +162,8 @@ QWidget* ApplicationShell::buildLevelAuthoringBar()
 		 QStringLiteral("map.extrudeFaces"), QStringLiteral("map.extrudeSplit"), QStringLiteral("map.extrudePrecisely"), QStringLiteral("map.removeComponents"), QStringLiteral("map.snapVertices"), QStringLiteral("map.copyVertexCoordinates"), {},
 		 QStringLiteral("map.makeDetail"), QStringLiteral("map.makeStructural"), {},
 		 QStringLiteral("map.makePrism"), QStringLiteral("map.makeCone"), QStringLiteral("map.makeSphere"), {},
-		 QStringLiteral("map.editPatch"), QStringLiteral("map.stitchPatches"), QStringLiteral("map.capPatch"), QStringLiteral("map.thickenPatch"),
+		 QStringLiteral("map.editPatch"), QStringLiteral("map.stitchPatches"), QStringLiteral("map.splitPatchRows"), QStringLiteral("map.splitPatchColumns"),
+		 QStringLiteral("map.mergePatches"), QStringLiteral("map.capPatch"), QStringLiteral("map.thickenPatch"),
 		 QStringLiteral("map.deformPatch"), QStringLiteral("map.convertToPatches"), QStringLiteral("map.patchInvert"), QStringLiteral("map.patchTranspose"), {},
 		 QStringLiteral("map.splitLinedefs"), QStringLiteral("map.curveLinedefs"), QStringLiteral("map.flipLinedefs"), QStringLiteral("map.mergeVertices"),
 		 QStringLiteral("map.joinSectors"), QStringLiteral("map.mergeSectors"), QStringLiteral("map.makeDoor"), {},

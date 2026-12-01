@@ -16,6 +16,7 @@
 #include "core/editor_profiles.h"
 #include "core/idtech4_decls.h"
 #include "core/level_idtech4.h"
+#include "core/level_map_inspector.h"
 #include "core/level_smart_tags.h"
 #include "core/package_archive.h"
 
@@ -26,6 +27,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QCoreApplication>
+#include <QDir>
 #include <QFileInfo>
 #include <QPointer>
 #include <QThreadPool>
@@ -1051,15 +1053,20 @@ QStringList ApplicationShell::levelPackageTextureNames()
 {
 	const PackageArchive& archive = packageViewArchive();
 	const bool idTech4 = levelMapIsIdTech4(m_levelMapDocument);
-	if (idTech4) {
+	const QStringList enabledMods = levelMapEnabledMods(m_levelMapDocument);
+	const bool useMods = !enabledMods.isEmpty();
+	if (idTech4 || useMods) {
 		refreshLevelBaseReaders();
 	}
+	const QVector<std::shared_ptr<const PackageArchiveReader>> bases = levelBaseReaders();
 	const QString key = packageViewKey() + (archive.isOpen() ? QStringLiteral("|open") : QStringLiteral("|closed"))
-		+ (idTech4 ? QStringLiteral("|idtech4|") + (levelBaseReaders().isEmpty() ? QString() : m_levelBaseReadersKey) : QString());
+		+ (idTech4 ? QStringLiteral("|idtech4|") + (bases.isEmpty() ? QString() : m_levelBaseReadersKey)
+				   : (useMods ? QStringLiteral("|mods|") + enabledMods.join(QLatin1Char(';')) + QLatin1Char('|') + (bases.isEmpty() ? QString() : m_levelBaseReadersKey)
+							  : QString()));
 	if (key == m_levelPackageTextureKey) {
 		return m_levelPackageTextureNames;
 	}
-	if (idTech4 && archive.isOpen()) {
+	if (idTech4 && (archive.isOpen() || !bases.isEmpty())) {
 		// Doom 3 material names as maps write them, from the package's and the
 		// game's base packages' material decls, then images no decl defines
 		// (companion maps left out). The decls are read on a worker, with the
@@ -1070,13 +1077,13 @@ QStringList ApplicationShell::levelPackageTextureNames()
 			return {};
 		}
 		m_levelPackageTextureLoadingKey = key;
-		const std::shared_ptr<const PackageArchiveReader> reader = levelMaterialReader(std::make_shared<PackageArchive>(archive));
+		const std::shared_ptr<const PackageArchiveReader> reader = levelMaterialReader(archive.isOpen() ? std::make_shared<PackageArchive>(archive) : nullptr);
 		const int token = studioWorkTracker().begin(tr("Reading Doom 3 materials"));
 		QPointer<ApplicationShell> self(this);
 		QThreadPool::globalInstance()->start([self, reader, key, token]() {
 			IdTech4DeclScanOptions options;
 			options.maximumTotalBytes = 32LL * 1024 * 1024;
-			const QVector<IdTech4PackageMaterial> materials = idTech4PackageMaterials(*reader, options);
+			const QVector<IdTech4PackageMaterial> materials = reader ? idTech4PackageMaterials(*reader, options) : QVector<IdTech4PackageMaterial>();
 			QMetaObject::invokeMethod(QCoreApplication::instance(), [self, key, token, materials]() {
 				studioWorkTracker().end(token);
 				if (!self || self->m_levelPackageTextureLoadingKey != key) {
@@ -1101,10 +1108,33 @@ QStringList ApplicationShell::levelPackageTextureNames()
 	m_levelPackageTextureKey = key;
 	m_levelPackageTextureNames.clear();
 	m_levelPackageTextureImages.clear();
-	if (!archive.isOpen()) {
-		return m_levelPackageTextureNames;
+	QSet<QString> seen;
+	const auto appendFrom = [&](const PackageArchiveReader& reader) {
+		for (const QString& name : levelSmartTagPackageMaterials(reader)) {
+			const QString folded = name.toCaseFolded();
+			if (!seen.contains(folded)) {
+				seen.insert(folded);
+				m_levelPackageTextureNames << name;
+			}
+		}
+	};
+	if (archive.isOpen()) {
+		appendFrom(archive);
 	}
-	m_levelPackageTextureNames = levelSmartTagPackageMaterials(archive);
+	if (useMods && !bases.isEmpty()) {
+		GameInstallationProfile installation;
+		const QString gameRoot = selectedGameInstallation(&installation) ? installation.rootPath : QString();
+		const QString fallbackRoot = levelMapModFallbackRoot(m_levelMapDocument, archive.isOpen() ? packageOpenPath() : QString());
+		QSet<QString> modPaths;
+		for (const QString& p : levelMapModAssetPaths(resolveLevelMapModAssetLayers(m_levelMapDocument, gameRoot, fallbackRoot))) {
+			modPaths.insert(QFileInfo(p).absoluteFilePath().toCaseFolded());
+		}
+		for (const std::shared_ptr<const PackageArchiveReader>& base : bases) {
+			if (base && modPaths.contains(QFileInfo(base->sourcePath()).absoluteFilePath().toCaseFolded())) {
+				appendFrom(*base);
+			}
+		}
+	}
 	return m_levelPackageTextureNames;
 }
 

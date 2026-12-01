@@ -2169,13 +2169,30 @@ from an archive or folder; otherwise 64 by 64 is used and reported in
 a seed is drawn, and JSON reports it as `seed` with `max`, `axis`, `changed`
 and `skipped` (hidden patches).
 
+`map split-patch` splits repeatable `--patch ID` (or `--object patch:ID` /
+`entity:ID`) patches along `--axis rows` or `columns` (default `rows`) at an
+optional even control `--index N` (default middle even seam) into two exact
+quadratic patches sharing the seam. `map merge-patches` merges 2 to 16 adjacent
+patches sharing a matching boundary edge within `--tolerance` map units
+(default `0.5`), preserving the first patch's facing within Quake III's
+31-point limit.
+
+`map bevel` is **Bevel Brush…**: chamfers or rounds edges of Quake-family
+brushes named by repeatable `--brush ID` or `--object brush:ID`/`entity:ID` by
+`--distance` map units (default `8`) with `--segments 1..6` (default `1`),
+optional `--corners` to bevel 3+ edge corner tips, optional repeatable `--edge`
+index when targeting one brush, and optional `--material` override.
+
 ```sh
 slopstudio --cli map cap-patch curves.map --patch 0 --patch 3 --style cylinder --texture base/pipe_cap --output capped.map --json
 slopstudio --cli map convert-patches arena.map --object brush:4 --face face:7:2 --columns 5 --rows 5 --package ./baseq3 --output arena-patches.map --json
 slopstudio --cli map deform-patch cave.map --patch 2 --max 16 --axis z --seed 7 --output cave-rough.map --json
+slopstudio --cli map split-patch curves.map --patch 0 --axis columns --output curves-split.map --json
+slopstudio --cli map merge-patches curves-split.map --patch 0,1 --output curves-merged.map --json
+slopstudio --cli map bevel start.map --brush 0 --distance 8 --segments 2 --corners --output start-bevel.map --json
 ```
 
-All three run as one undo step through the Levels editor's services and need
+All six run as one undo step through the Levels editor's services and need
 `--output`; `--dry-run` writes nothing and an existing output needs
 `--overwrite`. Bad options exit 2, and a brush or patch that does not exist,
 or one on a locked layer, exits 4 with nothing written. See

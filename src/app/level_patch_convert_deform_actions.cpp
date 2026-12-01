@@ -202,4 +202,47 @@ void ApplicationShell::deformLevelPatchesFromUi()
 	statusBar()->showMessage(message, 8000);
 }
 
+void ApplicationShell::splitLevelPatchesFromUi(bool splitRows)
+{
+	const QVector<int> ids = levelMapSelectedPatchIds(m_levelMapDocument);
+	if (m_levelMapDocument.format != LevelMapFormat::Quake3Map || ids.isEmpty()) {
+		statusBar()->showMessage(tr("Select Quake III patches to split."), 6000);
+		return;
+	}
+	QVector<int> created;
+	QString error;
+	if (!splitLevelMapPatches(&m_levelMapDocument, ids, splitRows, 0, &created, &error)) {
+		statusBar()->showMessage(tr("Could not split patches: %1").arg(error), 8000);
+		return;
+	}
+	const int sourceCount = static_cast<int>(ids.size());
+	const int createdCount = static_cast<int>(created.size());
+	recordActivity(splitRows ? tr("Patch split along rows") : tr("Patch split along columns"),
+		tr("%n patch(es) created", nullptr, createdCount), QStringLiteral("level-map"), OperationState::Warning, tr("Unsaved map edit"));
+	refreshLevelMapWorkbench();
+	statusBar()->showMessage(tr("Split %n patch(es)", nullptr, sourceCount) + QLatin1Char(' ')
+			+ tr("into %n patch(es).", nullptr, createdCount),
+		6000);
+}
+
+void ApplicationShell::mergeLevelPatchesFromUi()
+{
+	const QVector<int> ids = levelMapSelectedPatchIds(m_levelMapDocument);
+	if (m_levelMapDocument.format != LevelMapFormat::Quake3Map || ids.size() < 2) {
+		statusBar()->showMessage(tr("Select at least two adjacent Quake III patches to merge."), 6000);
+		return;
+	}
+	int mergedId = -1;
+	QString error;
+	if (!mergeLevelMapPatches(&m_levelMapDocument, ids, &mergedId, &error)) {
+		statusBar()->showMessage(tr("Could not merge patches: %1").arg(error), 8000);
+		return;
+	}
+	const int sourceCount = static_cast<int>(ids.size());
+	recordActivity(tr("Patches merged"), tr("%n patches merged into patch %1", nullptr, sourceCount).arg(mergedId),
+		QStringLiteral("level-map"), OperationState::Warning, tr("Unsaved map edit"));
+	refreshLevelMapWorkbench();
+	statusBar()->showMessage(tr("Merged %n patches into patch %1.", nullptr, sourceCount).arg(mergedId), 6000);
+}
+
 } // namespace slopstudio

@@ -279,6 +279,9 @@ void ApplicationShell::registerLevelGeometryCommands()
 	add(QStringLiteral("map.makeRoomOptions"), tr("Make Room Options…"),
 		tr("Choose whether Make Room caulks the wall faces the room does not see, with which material, and whether it leaves picked faces open."),
 		QStringLiteral("settings"), geometry, [this]() { editLevelRoomOptionsFromUi(); });
+	add(QStringLiteral("map.bevelBrush"), tr("Bevel Brush…"),
+		tr("Chamfer or round edges and optional corners of selected brushes, or only the picked edges in Edge mode. One undo step."),
+		QStringLiteral("cube"), geometry, [this]() { bevelLevelBrushesFromUi(); });
 	add(QStringLiteral("map.selectWholeEntities"), tr("Expand Selection to Whole Entities"),
 		tr("Select the whole brush entity of every selected brush or patch, as Radiant's Expand Selection to Entities does."), QStringLiteral("entity"),
 		tr("Select by Region"), [this]() { selectLevelWholeEntitiesFromUi(); });
@@ -300,6 +303,15 @@ void ApplicationShell::registerLevelGeometryCommands()
 		tr("Move every control point of the selected patches along X, Y or Z by a random whole number of units up to a maximum, with a seed "
 		   "that repeats the result, as NetRadiant Custom's Deform does. One undo step."),
 		QStringLiteral("patch-sphere"), tr("Patches"), [this]() { deformLevelPatchesFromUi(); });
+	add(QStringLiteral("map.splitPatchRows"), tr("Split Patch Rows"),
+		tr("Split each selected Quake III patch along its middle control row into two exact patches. One undo step."),
+		QStringLiteral("clip"), tr("Patches"), [this]() { splitLevelPatchesFromUi(true); });
+	add(QStringLiteral("map.splitPatchColumns"), tr("Split Patch Columns"),
+		tr("Split each selected Quake III patch along its middle control column into two exact patches. One undo step."),
+		QStringLiteral("clip"), tr("Patches"), [this]() { splitLevelPatchesFromUi(false); });
+	add(QStringLiteral("map.mergePatches"), tr("Merge Patches"),
+		tr("Merge two or more adjacent Quake III patches that share a matching boundary edge into one seamless patch. One undo step."),
+		QStringLiteral("merge"), tr("Patches"), [this]() { mergeLevelPatchesFromUi(); });
 	add(QStringLiteral("map.convertToPatches"), tr("Convert Selection to Patches"),
 		tr("Turn the selected brushes, or the picked faces, of a Quake III map into flat patches in their materials with their texture "
 		   "mapping, then edit their control points, as TrenchBroom does. Converted brushes are replaced; Undo brings them back."),
@@ -355,7 +367,8 @@ void ApplicationShell::refreshLevelGeometryCommands()
 		primitives = primitives || ref.kind == LevelMapSelectionKind::QuakeBrush || ref.kind == LevelMapSelectionKind::QuakePatch;
 		owned = owned || ref.kind == LevelMapSelectionKind::QuakeBrush || ref.kind == LevelMapSelectionKind::QuakePatch;
 	}
-	const bool patches = document.format == LevelMapFormat::Quake3Map && !levelMapSelectedPatchIds(document).isEmpty();
+	const QVector<int> selectedPatches = document.format == LevelMapFormat::Quake3Map ? levelMapSelectedPatchIds(document) : QVector<int>();
+	const bool patches = !selectedPatches.isEmpty();
 	for (const auto& id : {QStringLiteral("map.vertexTool"), QStringLiteral("map.edgeTool"), QStringLiteral("map.faceTool")}) {
 		m_commands->setEnabled(id, textMap);
 	}
@@ -398,6 +411,7 @@ void ApplicationShell::refreshLevelGeometryCommands()
 	refreshLevelDeletionCommands();
 	m_commands->setEnabled(QStringLiteral("map.hollowTouching"), clippable);
 	m_commands->setEnabled(QStringLiteral("map.makeRoom"), clippable);
+	m_commands->setEnabled(QStringLiteral("map.bevelBrush"), levelSelectionBevelable());
 	refreshLevelCsgToolCommands();
 	m_commands->setEnabled(QStringLiteral("map.selectWholeEntities"), textMap && owned);
 	for (const QString& id : levelPatchMatrixCommandIds()) {
@@ -405,6 +419,9 @@ void ApplicationShell::refreshLevelGeometryCommands()
 	}
 	m_commands->setEnabled(QStringLiteral("map.thickenPatch"), patches);
 	m_commands->setEnabled(QStringLiteral("map.deformPatch"), patches);
+	m_commands->setEnabled(QStringLiteral("map.splitPatchRows"), patches);
+	m_commands->setEnabled(QStringLiteral("map.splitPatchColumns"), patches);
+	m_commands->setEnabled(QStringLiteral("map.mergePatches"), selectedPatches.size() >= 2);
 	m_commands->setEnabled(QStringLiteral("map.convertToPatches"), levelSelectionConvertibleToPatches());
 	m_commands->setEnabled(QStringLiteral("map.regionDraw"), textMap);
 	m_commands->setEnabled(QStringLiteral("map.regionSetBrush"), textMap && brushes);

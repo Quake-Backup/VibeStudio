@@ -30,7 +30,7 @@ const QList<ToolGroup>& toolGroups()
 			{"map.copySelection", "map.cutSelection", "map.copySurface", "map.paste", "map.pasteAtOriginal", "map.pasteAtCursor", "map.pasteToCamera", "map.pasteWithOffset", "map.pasteSurface",
 				"map.importMap", "map.exportSelectionAsMap", "map.exportSelectionAsObj"}},
 		{"brush", QT_TRANSLATE_NOOP("SlopStudioLevelTools", "Brush"),
-			{"map.clipTool", "map.quickClip", "map.clipSelection", "map.clipperOptions", "map.hollowSelection", "map.hollowTouching", "map.makeRoom", "map.makeRoomOptions", "map.carve", "map.mergeBrushes",
+			{"map.clipTool", "map.quickClip", "map.clipSelection", "map.clipperOptions", "map.hollowSelection", "map.hollowTouching", "map.makeRoom", "map.makeRoomOptions", "map.bevelBrush", "map.carve", "map.mergeBrushes",
 				"map.wrapMerge", "map.wrapMergePoints", "map.intersect", "map.editBrushComponents", "map.makeDetail", "map.makeStructural"}},
 		// NetRadiant Custom's Brush menu prefabs (app/level_prism_actions.cpp).
 		{"brush-shapes", QT_TRANSLATE_NOOP("SlopStudioLevelTools", "Brush Shapes"),
@@ -83,7 +83,7 @@ const QList<ToolGroup>& toolGroups()
 				"map.rotateTexturesCounterclockwise", "map.rotateTexturesCounterclockwiseCoarse", "map.rotateTexturesCounterclockwiseFine"}},
 		{"patches", QT_TRANSLATE_NOOP("SlopStudioLevelTools", "Patches"),
 			{"map.addPatch", "map.patchCylinder", "map.patchSquareCylinder", "map.patchEndCap", "map.patchBevel", "map.patchClassicCone",
-				"map.patchSphere", "map.patchExactCylinder", "map.patchExactCone", "map.patchExactSphere", "map.editPatch", "map.stitchPatches", "map.capPatch", "map.thickenPatch", "map.deformPatch", "map.convertToPatches", "map.patchInvert", "map.patchTranspose"}},
+				"map.patchSphere", "map.patchExactCylinder", "map.patchExactCone", "map.patchExactSphere", "map.editPatch", "map.stitchPatches", "map.splitPatchRows", "map.splitPatchColumns", "map.mergePatches", "map.capPatch", "map.thickenPatch", "map.deformPatch", "map.convertToPatches", "map.patchInvert", "map.patchTranspose"}},
 		{"patchMatrix", QT_TRANSLATE_NOOP("SlopStudioLevelTools", "Patch Rows and Columns"),
 			{"map.patchInsertColumns", "map.patchAddColumns", "map.patchInsertRows", "map.patchAddRows", "map.patchDeleteFirstColumns",
 				"map.patchDeleteLastColumns", "map.patchDeleteFirstRows", "map.patchDeleteLastRows", "map.patchRedisperseColumns",

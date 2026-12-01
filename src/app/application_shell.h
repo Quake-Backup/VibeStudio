@@ -1104,7 +1104,12 @@ private:
 	// Deform… (app/level_patch_convert_deform_actions.cpp).
 	void convertLevelSelectionToPatchesFromUi();
 	void deformLevelPatchesFromUi();
+	void splitLevelPatchesFromUi(bool splitRows);
+	void mergeLevelPatchesFromUi();
 	[[nodiscard]] bool levelSelectionConvertibleToPatches() const;
+	// Convex brush edge/corner bevel (app/level_brush_bevel_actions.cpp).
+	[[nodiscard]] bool levelSelectionBevelable() const;
+	void bevelLevelBrushesFromUi();
 	void setLevelRegionDrawMode(bool enabled);
 	void setLevelRegionFromDrawnBox(MapViewport* view, const QRectF& box);
 	void setLevelRegionFromBrushes();

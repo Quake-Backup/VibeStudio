@@ -15,6 +15,8 @@
 #include "core/game_installation.h"
 #include "core/level_map_inspector.h"
 
+#include <QDir>
+#include <QFileInfo>
 #include <QLabel>
 #include <QListWidget>
 #include <QScrollArea>
@@ -112,12 +114,18 @@ void ApplicationShell::refreshLevelMapInspector()
 	if (m_levelMapModsEditor) {
 		const bool applies = quakeFamily(m_levelMapDocument);
 		QStringList available;
+		QVector<LevelMapModAssetLayer> resolved;
 		GameInstallationProfile installation;
-		if (applies && selectedGameInstallation(&installation)) {
-			// TrenchBroom's candidates: every folder beside the game's own.
-			available = levelMapAvailableMods(installation.rootPath, {defaultGameDirectory(installation)});
+		if (applies) {
+			const bool hasInstall = selectedGameInstallation(&installation);
+			if (hasInstall) {
+				// TrenchBroom's candidates: every folder beside the game's own.
+				available = levelMapAvailableMods(installation.rootPath, {defaultGameDirectory(installation)});
+			}
+			const QString fallbackRoot = levelMapModFallbackRoot(m_levelMapDocument, m_packageArchive.isOpen() ? packageOpenPath() : QString());
+			resolved = resolveLevelMapModAssetLayers(m_levelMapDocument, hasInstall ? installation.rootPath : QString(), fallbackRoot);
 		}
-		m_levelMapModsEditor->setMods(levelMapEnabledMods(m_levelMapDocument), available, applies);
+		m_levelMapModsEditor->setMods(levelMapEnabledMods(m_levelMapDocument), available, applies, resolved);
 	}
 }
 
@@ -178,7 +186,11 @@ bool ApplicationShell::applyLevelMapEnabledMods(const QStringList& mods, QString
 	const QStringList enabled = levelMapEnabledMods(m_levelMapDocument);
 	recordActivity(tr("Mods changed"), enabled.isEmpty() ? tr("No mods enabled") : enabled.join(QStringLiteral(", ")), QStringLiteral("level-map"),
 		OperationState::Completed, tr("Unsaved map edit"));
+	refreshLevelBaseReaders();
+	syncMaterialWorkbench();
 	refreshLevelMapWorkbench();
+	refreshLevelMapTextures();
+	refreshLevelMap3D();
 	statusBar()->showMessage(tr("Mods changed. Undo puts them back."), 4000);
 	return true;
 }

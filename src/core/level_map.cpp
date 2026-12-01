@@ -9421,6 +9421,9 @@ bool prepareReplaceBrushGeometryCommand(const LevelMapDocument* document, int br
 		}
 		QString line = face.explicitPlane ? replacePlaneGroup(source[index],face.planeNormal,face.planeDistance)
 			: replaceLeadingPointGroups(source[index],{face.p0,face.p1,face.p2});
+		if (!face.textureName.isEmpty() && face.textureName != donor->textureName) {
+			line = replaceFaceTexture(line, face.textureName);
+		}
 		if (face.textureParametersDirty) {
 			bool rewrittenLine = false;
 			line = replaceFaceTextureParameters(line,face,&rewrittenLine);
@@ -9459,7 +9462,7 @@ bool prepareReplaceBrushGeometryCommand(const LevelMapDocument* document, int br
 	if (!mappingChanged && before->faces.size() == parsed->faces.size() && std::equal(before->faces.cbegin(),before->faces.cend(),parsed->faces.cbegin(),[](const auto& face,const auto& next) {
 		const auto plane = planeFromPoints(face.p0,face.p1,face.p2);
 		const auto moved = planeFromPoints(next.p0,next.p1,next.p2);
-		return std::abs(moved.normalX-plane.normalX) < 1e-9 && std::abs(moved.normalY-plane.normalY) < 1e-9
+		return face.textureName == next.textureName && std::abs(moved.normalX-plane.normalX) < 1e-9 && std::abs(moved.normalY-plane.normalY) < 1e-9
 			&& std::abs(moved.normalZ-plane.normalZ) < 1e-9 && std::abs(moved.distance-plane.distance) < 1e-7;
 	})) { return true; }
 	parsed->id = before->id; parsed->entityId = before->entityId; parsed->selected = before->selected;

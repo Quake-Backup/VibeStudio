@@ -99,8 +99,10 @@ class LevelMapModsEditor final : public QWidget {
 public:
 	explicit LevelMapModsEditor(QWidget* parent = nullptr);
 	// `available` lists the installation's mod folders, `applies` whether the
-	// map can have mods at all.
-	void setMods(const QStringList& enabled, const QStringList& available, bool applies);
+	// map can have mods at all, and optional `resolvedLayers` reports runtime
+	// asset-path resolution status for each enabled mod.
+	void setMods(const QStringList& enabled, const QStringList& available, bool applies,
+		const QVector<LevelMapModAssetLayer>& resolvedLayers = {});
 	[[nodiscard]] QStringList enabledMods() const;
 	void setProblem(const QString& problem);
 

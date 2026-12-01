@@ -5,6 +5,7 @@
 
 #include <QButtonGroup>
 #include <QComboBox>
+#include <QDir>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QHash>
@@ -18,6 +19,8 @@
 #include <QSignalBlocker>
 #include <QToolButton>
 #include <QVBoxLayout>
+
+#include <algorithm>
 
 namespace slopstudio {
 
@@ -453,15 +456,39 @@ LevelMapModsEditor::LevelMapModsEditor(QWidget* parent)
 	setMods({}, {}, false);
 }
 
-void LevelMapModsEditor::setMods(const QStringList& enabled, const QStringList& available, bool applies)
+void LevelMapModsEditor::setMods(const QStringList& enabled, const QStringList& available, bool applies,
+	const QVector<LevelMapModAssetLayer>& resolvedLayers)
 {
 	const QString current = m_list->currentItem() ? m_list->currentItem()->text() : QString();
 	m_enabled = enabled;
 	m_available = available;
 	m_applies = applies;
 	m_list->clear();
+	QHash<QString, LevelMapModAssetLayer> layerByName;
+	for (const LevelMapModAssetLayer& layer : resolvedLayers) {
+		layerByName.insert(layer.modName.toCaseFolded(), layer);
+	}
+	int resolvedCount = 0;
+	int assetSourceCount = 0;
+	QStringList missingMods;
 	for (const QString& mod : enabled) {
-		auto* item = new QListWidgetItem(studioIcon(QStringLiteral("folder")), mod, m_list);
+		const auto it = layerByName.constFind(mod.toCaseFolded());
+		const bool hasLayer = it != layerByName.constEnd();
+		const bool found = hasLayer && it->exists;
+		auto* item = new QListWidgetItem(studioIcon(found || !hasLayer ? QStringLiteral("folder") : QStringLiteral("warning")), mod, m_list);
+		if (hasLayer) {
+			if (found) {
+				++resolvedCount;
+				assetSourceCount += static_cast<int>(it->packagePaths.size());
+				const int archives = std::max(0, static_cast<int>(it->packagePaths.size()) - 1);
+				item->setToolTip(tr("Loaded from %1 (%2 archive(s) plus loose files).").arg(QDir::toNativeSeparators(it->directoryPath)).arg(archives));
+			} else {
+				missingMods << mod;
+				item->setToolTip(it->directoryPath.isEmpty()
+						? tr("Mod folder not found; select a game installation to load its assets.")
+						: tr("Mod folder not found at %1.").arg(QDir::toNativeSeparators(it->directoryPath)));
+			}
+		}
 		if (mod == current) {
 			m_list->setCurrentItem(item);
 		}
@@ -480,9 +507,28 @@ void LevelMapModsEditor::setMods(const QStringList& enabled, const QStringList& 
 	}
 	setEnabled(applies);
 	const int candidates = m_name->count();
-	m_status->setText(!applies ? tr("Mods belong to Quake-family maps.")
-		: candidates > 0       ? tr("Choose one of the game's %n other mod folder(s), or type a folder name.", nullptr, candidates)
-							   : tr("Type a mod's folder name to enable it; choose the game's installation to list its folders."));
+	QString status;
+	if (!applies) {
+		status = tr("Mods belong to Quake-family maps.");
+	} else if (!enabled.isEmpty() && !resolvedLayers.isEmpty()) {
+		if (missingMods.isEmpty()) {
+			status = tr("Loaded %n enabled mod(s)", nullptr, resolvedCount) + QLatin1Char(' ')
+				+ tr("(%n asset source(s), later entries override earlier ones).", nullptr, assetSourceCount);
+		} else if (resolvedCount > 0) {
+			status = tr("Loaded %1 of %2 enabled mods; not found: %3.")
+						 .arg(resolvedCount)
+						 .arg(enabled.size())
+						 .arg(missingMods.join(QStringLiteral(", ")));
+		} else {
+			status = tr("Enabled mod folder(s) not found: %1. Choose the game installation to load their assets.")
+						 .arg(missingMods.join(QStringLiteral(", ")));
+		}
+	} else if (candidates > 0) {
+		status = tr("Choose one of the game's %n other mod folder(s), or type a folder name.", nullptr, candidates);
+	} else {
+		status = tr("Type a mod's folder name to enable it; choose the game's installation to list its folders.");
+	}
+	m_status->setText(status);
 	updateButtons();
 }
 

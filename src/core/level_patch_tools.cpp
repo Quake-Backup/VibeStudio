@@ -943,4 +943,484 @@ bool deformLevelMapPatches(LevelMapDocument* document, const QVector<int>& patch
 	return true;
 }
 
+namespace {
+
+// Rotates a control grid 90 degrees with determinant +1, preserving surface
+// facing: new(row, col) = old(height - 1 - col, row)? Check:
+// Let (r', c') = (c, h - 1 - r) => old(r, c) at new(c, h - 1 - r), so
+// new(r', c') = old(h - 1 - c', r'). Jacobian d(r',c')/d(r,c) = [[0,1],[-1,0]],
+// det = +1.
+Rows rotateRows90(const Rows& source)
+{
+	const int h = static_cast<int>(source.size());
+	const int w = h > 0 ? static_cast<int>(source.first().size()) : 0;
+	Rows out(w, QVector<Control>(h));
+	for (int r = 0; r < h; ++r) {
+		for (int c = 0; c < w; ++c) {
+			out[c][h - 1 - r] = source[r][c];
+		}
+	}
+	return out;
+}
+
+Rows rotateRows(Rows grid, int quarterTurns)
+{
+	const int turns = ((quarterTurns % 4) + 4) % 4;
+	for (int i = 0; i < turns; ++i) {
+		grid = rotateRows90(grid);
+	}
+	return grid;
+}
+
+Rows flipRowsVertical(const Rows& source)
+{
+	Rows out = source;
+	std::reverse(out.begin(), out.end());
+	return out;
+}
+
+LevelMapPatch freshPatchFrom(const LevelMapPatch& source)
+{
+	LevelMapPatch copy = source;
+	copy.id = -1;
+	copy.sourceLines.clear();
+	copy.sourceFirstLine = 0;
+	copy.startLine = 0;
+	copy.endLine = 0;
+	copy.definitionDirty = true;
+	copy.geometryDirty = true;
+	return copy;
+}
+
+} // namespace
+
+bool splitLevelPatch(const LevelMapPatch& source, bool splitRows, int splitIndex, LevelMapPatch* first, LevelMapPatch* second, QString* error)
+{
+	if (error) {
+		error->clear();
+	}
+	if (!first || !second) {
+		return fail(error, QT_TRANSLATE_NOOP("SlopStudioLevelPatch", "Missing split patch destinations."));
+	}
+	if (!validateLevelPatch(source, error)) {
+		return false;
+	}
+	const int dim = splitRows ? source.height : source.width;
+	if (dim < 5) {
+		if (error) {
+			*error = splitRows
+				? QCoreApplication::translate("SlopStudioLevelPatch",
+					  "This patch has only 3 control rows; insert rows or subdivide before splitting rows.")
+				: QCoreApplication::translate("SlopStudioLevelPatch",
+					  "This patch has only 3 control columns; insert columns or subdivide before splitting columns.");
+		}
+		return false;
+	}
+	int seam = splitIndex;
+	if (seam <= 0) {
+		const int half = dim / 2;
+		seam = (half % 2 == 0) ? half : (half - 1);
+	}
+	if (seam < 2 || seam > dim - 3 || (seam % 2) != 0) {
+		if (error) {
+			*error = QCoreApplication::translate("SlopStudioLevelPatch",
+				"Split index must be an even control index from 2 to %1.").arg(dim - 3);
+		}
+		return false;
+	}
+
+	const Rows all = rowsOf(source);
+	Rows aRows;
+	Rows bRows;
+	if (splitRows) {
+		aRows = all.mid(0, seam + 1);
+		bRows = all.mid(seam);
+	} else {
+		aRows.resize(source.height);
+		bRows.resize(source.height);
+		for (int r = 0; r < source.height; ++r) {
+			aRows[r] = all[r].mid(0, seam + 1);
+			bRows[r] = all[r].mid(seam);
+		}
+	}
+
+	LevelMapPatch a = freshPatchFrom(source);
+	LevelMapPatch b = freshPatchFrom(source);
+	setRows(&a, aRows);
+	setRows(&b, bRows);
+	if (source.fixedSubdivisions) {
+		const double totalSpans = static_cast<double>((dim - 1) / 2);
+		const double aSpans = static_cast<double>(seam / 2);
+		const double bSpans = static_cast<double>((dim - 1 - seam) / 2);
+		if (splitRows && source.subdivisionsY > 0) {
+			a.subdivisionsY = std::max(1, static_cast<int>(std::lround(source.subdivisionsY * (aSpans / totalSpans))));
+			b.subdivisionsY = std::max(1, static_cast<int>(std::lround(source.subdivisionsY * (bSpans / totalSpans))));
+		} else if (!splitRows && source.subdivisionsX > 0) {
+			a.subdivisionsX = std::max(1, static_cast<int>(std::lround(source.subdivisionsX * (aSpans / totalSpans))));
+			b.subdivisionsX = std::max(1, static_cast<int>(std::lround(source.subdivisionsX * (bSpans / totalSpans))));
+		}
+	}
+	refreshLevelPatchBounds(&a);
+	refreshLevelPatchBounds(&b);
+	if (!validateLevelPatch(a, error) || !validateLevelPatch(b, error)) {
+		return false;
+	}
+	*first = std::move(a);
+	*second = std::move(b);
+	return true;
+}
+
+bool splitLevelMapPatches(LevelMapDocument* document, const QVector<int>& patchIds, bool splitRows, int splitIndex, QVector<int>* created,
+	QString* error)
+{
+	QVector<int> staged;
+	if (const auto guarded = guardLevelSceneEdit(document, error, [&](LevelMapDocument* candidate) {
+			return splitLevelMapPatches(candidate, patchIds, splitRows, splitIndex, created ? &staged : nullptr, error);
+		});
+		guarded.has_value()) {
+		if (*guarded && created) {
+			*created = staged;
+		}
+		return *guarded;
+	}
+	if (error) {
+		error->clear();
+	}
+	if (created) {
+		created->clear();
+	}
+	if (!document || document->format != LevelMapFormat::Quake3Map) {
+		return fail(error, QT_TRANSLATE_NOOP("SlopStudioLevelPatch", "Open a Quake III-family map to split patches."));
+	}
+	if (patchIds.isEmpty() || patchIds.size() > 64) {
+		return fail(error, QT_TRANSLATE_NOOP("SlopStudioLevelPatch", "Select between 1 and 64 patches to split."));
+	}
+	const QSet<int> wanted(patchIds.cbegin(), patchIds.cend());
+	const QSet<QString> hidden = levelMapHiddenObjects(*document);
+	std::optional<LevelSceneSelectionContext> context;
+	if (!document->openSceneGroups.isEmpty()) {
+		context = levelSceneSelectionContext(*document);
+	}
+
+	QMap<int, QVector<LevelMapPatch>> byOwner;
+	QVector<LevelMapSelectionRef> removed;
+	int found = 0;
+	for (const LevelMapPatch& patch : std::as_const(document->patches)) {
+		if (!wanted.contains(patch.id)) {
+			continue;
+		}
+		++found;
+		const QString self = levelMapSelectionRefId({LevelMapSelectionKind::QuakePatch, patch.id});
+		if (hidden.contains(self)) {
+			if (error) {
+				*error = QCoreApplication::translate("SlopStudioLevelPatch", "Patch %1 is hidden.").arg(patch.id);
+			}
+			return false;
+		}
+		if (context && !context->openGroup.isEmpty() && !context->allowedObjects.contains(self)) {
+			if (error) {
+				*error = QCoreApplication::translate("SlopStudioLevelPatch", "Patch %1 is outside the open group.").arg(patch.id);
+			}
+			return false;
+		}
+		LevelMapPatch a;
+		LevelMapPatch b;
+		QString problem;
+		if (!splitLevelPatch(patch, splitRows, splitIndex, &a, &b, &problem)) {
+			if (error) {
+				*error = QCoreApplication::translate("SlopStudioLevelPatch", "Patch %1: %2").arg(patch.id).arg(problem);
+			}
+			return false;
+		}
+		byOwner[patch.entityId] << std::move(a) << std::move(b);
+		removed << LevelMapSelectionRef {LevelMapSelectionKind::QuakePatch, patch.id};
+	}
+	if (found != wanted.size()) {
+		return fail(error, QT_TRANSLATE_NOOP("SlopStudioLevelPatch", "The patch no longer exists."));
+	}
+
+	LevelMapDocument working = *document;
+	const qsizetype undoBefore = working.undoStack.size();
+	QVector<int> ids;
+	for (auto owner = byOwner.cbegin(); owner != byOwner.cend(); ++owner) {
+		for (qsizetype start = 0; start < owner.value().size(); start += 64) {
+			QVector<int> added;
+			if (!addLevelMapPatches(&working, owner.value().mid(start, 64), owner.key(), &added, error)) {
+				return false;
+			}
+			ids += added;
+		}
+	}
+	if (!deleteLevelMapObjects(&working, removed, error)) {
+		return false;
+	}
+	const int steps = static_cast<int>(working.undoStack.size() - undoBefore);
+	if (steps > 1
+		&& !collapseLevelMapUndoSteps(&working, steps,
+			splitRows ? QCoreApplication::translate("SlopStudioLevelPatch", "Split %n patch(es) along rows", nullptr, found)
+					  : QCoreApplication::translate("SlopStudioLevelPatch", "Split %n patch(es) along columns", nullptr, found),
+			QCoreApplication::translate("SlopStudioLevelPatch", "Restore the split patches"), error)) {
+		return false;
+	}
+	QVector<LevelMapSelectionRef> selection;
+	for (const int id : std::as_const(ids)) {
+		selection << LevelMapSelectionRef {LevelMapSelectionKind::QuakePatch, id};
+	}
+	setLevelMapSelection(&working, selection);
+	*document = std::move(working);
+	if (created) {
+		*created = ids;
+	}
+	return true;
+}
+
+bool mergeLevelPatches(const LevelMapPatch& first, const LevelMapPatch& second, LevelMapPatch* merged, QString* error, double tolerance)
+{
+	if (error) {
+		error->clear();
+	}
+	if (!merged) {
+		return fail(error, QT_TRANSLATE_NOOP("SlopStudioLevelPatch", "Missing merged patch destination."));
+	}
+	if (!std::isfinite(tolerance) || tolerance < 0.0 || tolerance > 64.0) {
+		return fail(error, QT_TRANSLATE_NOOP("SlopStudioLevelPatch", "Merge tolerance must be between 0 and 64 map units."));
+	}
+	if (!validateLevelPatch(first, error) || !validateLevelPatch(second, error)) {
+		return false;
+	}
+	if (first.fixedSubdivisions != second.fixedSubdivisions) {
+		return fail(error, QT_TRANSLATE_NOOP("SlopStudioLevelPatch", "Both patches must use the same patch type (patchDef2 or patchDef3) to merge."));
+	}
+
+	const Rows baseFirst = rowsOf(first);
+	const Rows baseSecond = rowsOf(second);
+
+	struct Match {
+		bool found = false;
+		int rotFirst = 0;
+		int rotSecond = 0;
+		bool flipSecond = false;
+		double maxGap = std::numeric_limits<double>::infinity();
+		Rows gridA;
+		Rows gridB;
+	};
+	Match best;
+
+	for (int rf = 0; rf < 4; ++rf) {
+		const Rows gridA = rotateRows(baseFirst, rf);
+		const int hA = static_cast<int>(gridA.size());
+		const int wA = static_cast<int>(gridA.first().size());
+		for (const bool flip : {false, true}) {
+			const Rows secondCandidate = flip ? flipRowsVertical(baseSecond) : baseSecond;
+			for (int rs = 0; rs < 4; ++rs) {
+				const Rows gridB = rotateRows(secondCandidate, rs);
+				if (static_cast<int>(gridB.size()) != hA) {
+					continue;
+				}
+				double gap = 0.0;
+				bool fits = true;
+				for (int r = 0; r < hA; ++r) {
+					const double d = length(sub(gridA[r][wA - 1].p, gridB[r][0].p));
+					if (d > tolerance) {
+						fits = false;
+						break;
+					}
+					gap = std::max(gap, d);
+				}
+				if (!fits) {
+					continue;
+				}
+				const bool better = !best.found || (best.flipSecond && !flip)
+					|| (best.flipSecond == flip && gap < best.maxGap - 1e-9);
+				if (better) {
+					best.found = true;
+					best.rotFirst = rf;
+					best.rotSecond = rs;
+					best.flipSecond = flip;
+					best.maxGap = gap;
+					best.gridA = gridA;
+					best.gridB = gridB;
+				}
+			}
+		}
+	}
+
+	if (!best.found) {
+		if (error) {
+			*error = QCoreApplication::translate("SlopStudioLevelPatch",
+				"The patches do not share a matching boundary edge within %1 units with equal control counts. Use Stitch Patches first if their edge resolutions differ.")
+				.arg(tolerance);
+		}
+		return false;
+	}
+
+	const int hA = static_cast<int>(best.gridA.size());
+	const int wA = static_cast<int>(best.gridA.first().size());
+	const int wB = static_cast<int>(best.gridB.first().size());
+	const int mergedW = wA + wB - 1;
+	if (mergedW > kLevelPatchMaxDimension) {
+		if (error) {
+			*error = QCoreApplication::translate("SlopStudioLevelPatch",
+				"Merging these patches would create %1 control points along the joined axis, exceeding Quake III's %2-point limit.")
+				.arg(mergedW)
+				.arg(kLevelPatchMaxDimension);
+		}
+		return false;
+	}
+
+	Rows joined(hA);
+	for (int r = 0; r < hA; ++r) {
+		joined[r].reserve(mergedW);
+		for (int c = 0; c < wA - 1; ++c) {
+			joined[r] << best.gridA[r][c];
+		}
+		Control seam = best.gridA[r][wA - 1];
+		seam.p = times(plus(best.gridA[r][wA - 1].p, best.gridB[r][0].p), 0.5);
+		joined[r] << seam;
+		for (int c = 1; c < wB; ++c) {
+			joined[r] << best.gridB[r][c];
+		}
+	}
+
+	const Rows restored = rotateRows(joined, (4 - best.rotFirst) % 4);
+	LevelMapPatch out = freshPatchFrom(first);
+	setRows(&out, restored);
+	if (first.fixedSubdivisions && second.fixedSubdivisions) {
+		const bool secondTransposed = (best.rotSecond % 2) != 0;
+		const int secondAlongMerge = secondTransposed ? second.subdivisionsY : second.subdivisionsX;
+		if ((best.rotFirst % 2) == 0) {
+			out.subdivisionsX = first.subdivisionsX + secondAlongMerge;
+		} else {
+			out.subdivisionsY = first.subdivisionsY + secondAlongMerge;
+		}
+	}
+	refreshLevelPatchBounds(&out);
+	if (!validateLevelPatch(out, error)) {
+		return false;
+	}
+	*merged = std::move(out);
+	return true;
+}
+
+bool mergeLevelMapPatches(LevelMapDocument* document, const QVector<int>& patchIds, int* mergedId, QString* error, double tolerance)
+{
+	int stagedId = -1;
+	if (const auto guarded = guardLevelSceneEdit(document, error, [&](LevelMapDocument* candidate) {
+			return mergeLevelMapPatches(candidate, patchIds, mergedId ? &stagedId : nullptr, error, tolerance);
+		});
+		guarded.has_value()) {
+		if (*guarded && mergedId) {
+			*mergedId = stagedId;
+		}
+		return *guarded;
+	}
+	if (error) {
+		error->clear();
+	}
+	if (mergedId) {
+		*mergedId = -1;
+	}
+	if (!document || document->format != LevelMapFormat::Quake3Map) {
+		return fail(error, QT_TRANSLATE_NOOP("SlopStudioLevelPatch", "Open a Quake III-family map to merge patches."));
+	}
+	QVector<int> uniqueIds;
+	for (const int id : patchIds) {
+		if (!uniqueIds.contains(id)) {
+			uniqueIds << id;
+		}
+	}
+	if (uniqueIds.size() < 2 || uniqueIds.size() > 16) {
+		return fail(error, QT_TRANSLATE_NOOP("SlopStudioLevelPatch", "Select between 2 and 16 adjacent patches to merge."));
+	}
+
+	const QSet<QString> hidden = levelMapHiddenObjects(*document);
+	std::optional<LevelSceneSelectionContext> context;
+	if (!document->openSceneGroups.isEmpty()) {
+		context = levelSceneSelectionContext(*document);
+	}
+
+	QVector<LevelMapPatch> sources;
+	int ownerEntityId = -1;
+	for (const int id : std::as_const(uniqueIds)) {
+		const auto it = std::find_if(document->patches.cbegin(), document->patches.cend(), [id](const LevelMapPatch& p) { return p.id == id; });
+		if (it == document->patches.cend()) {
+			return fail(error, QT_TRANSLATE_NOOP("SlopStudioLevelPatch", "A selected patch no longer exists."));
+		}
+		const QString self = levelMapSelectionRefId({LevelMapSelectionKind::QuakePatch, id});
+		if (hidden.contains(self)) {
+			if (error) {
+				*error = QCoreApplication::translate("SlopStudioLevelPatch", "Patch %1 is hidden.").arg(id);
+			}
+			return false;
+		}
+		if (context && !context->openGroup.isEmpty() && !context->allowedObjects.contains(self)) {
+			if (error) {
+				*error = QCoreApplication::translate("SlopStudioLevelPatch", "Patch %1 is outside the open group.").arg(id);
+			}
+			return false;
+		}
+		if (ownerEntityId < 0) {
+			ownerEntityId = it->entityId;
+		} else if (it->entityId != ownerEntityId) {
+			return fail(error, QT_TRANSLATE_NOOP("SlopStudioLevelPatch", "Patches must belong to the same entity to merge."));
+		}
+		sources << *it;
+	}
+
+	// Greedily merge adjacent patches starting from the first selected patch so
+	// chains of 2..16 touching patches merge regardless of selection order.
+	LevelMapPatch current = sources.takeFirst();
+	while (!sources.isEmpty()) {
+		bool mergedOne = false;
+		QString lastProblem;
+		for (int i = 0; i < sources.size(); ++i) {
+			LevelMapPatch combined;
+			QString problem;
+			if (mergeLevelPatches(current, sources.at(i), &combined, &problem, tolerance)) {
+				current = std::move(combined);
+				sources.removeAt(i);
+				mergedOne = true;
+				break;
+			}
+			lastProblem = problem;
+		}
+		if (!mergedOne) {
+			if (error) {
+				*error = lastProblem.isEmpty()
+					? QCoreApplication::translate("SlopStudioLevelPatch", "The selected patches could not be merged along a shared boundary.")
+					: lastProblem;
+			}
+			return false;
+		}
+	}
+
+	LevelMapDocument working = *document;
+	const qsizetype undoBefore = working.undoStack.size();
+	QVector<int> added;
+	if (!addLevelMapPatches(&working, {current}, ownerEntityId, &added, error) || added.isEmpty()) {
+		return false;
+	}
+	QVector<LevelMapSelectionRef> removed;
+	removed.reserve(uniqueIds.size());
+	for (const int id : std::as_const(uniqueIds)) {
+		removed << LevelMapSelectionRef {LevelMapSelectionKind::QuakePatch, id};
+	}
+	if (!deleteLevelMapObjects(&working, removed, error)) {
+		return false;
+	}
+	const int steps = static_cast<int>(working.undoStack.size() - undoBefore);
+	if (steps > 1
+		&& !collapseLevelMapUndoSteps(&working, steps,
+			QCoreApplication::translate("SlopStudioLevelPatch", "Merge %n patches", nullptr, static_cast<int>(uniqueIds.size())),
+			QCoreApplication::translate("SlopStudioLevelPatch", "Restore the merged patches"), error)) {
+		return false;
+	}
+	setLevelMapSelection(&working, {LevelMapSelectionRef {LevelMapSelectionKind::QuakePatch, added.first()}});
+	*document = std::move(working);
+	if (mergedId) {
+		*mergedId = added.first();
+	}
+	return true;
+}
+
 } // namespace slopstudio

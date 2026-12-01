@@ -15,6 +15,7 @@
 #include "core/game_installation.h"
 #include "core/level_idtech4.h"
 #include "core/level_map.h"
+#include "core/level_map_inspector.h"
 #include "core/material_library.h"
 #include "core/package_staging.h"
 
@@ -136,11 +137,35 @@ MaterialDialect ApplicationShell::materialDialectChoice() const
 	return dialect;
 }
 
+namespace {
+
+QString pathModificationStamp(const QString& path)
+{
+	const QFileInfo info(path);
+	QString stamp = path + QLatin1Char('@') + QString::number(info.lastModified().toMSecsSinceEpoch());
+	if (info.isDir()) {
+		static const QStringList subdirs {
+			QStringLiteral("textures"), QStringLiteral("scripts"), QStringLiteral("materials"),
+			QStringLiteral("models"), QStringLiteral("sound"), QStringLiteral("sprites"), QStringLiteral("progs"),
+		};
+		const QDir dir(path);
+		for (const QString& sub : subdirs) {
+			const QFileInfo child(dir.filePath(sub));
+			if (child.isDir()) {
+				stamp += QLatin1Char(':') + sub + QLatin1Char('@') + QString::number(child.lastModified().toMSecsSinceEpoch());
+			}
+		}
+	}
+	return stamp;
+}
+
+} // namespace
+
 QString ApplicationShell::levelBaseReadersKey() const
 {
 	QStringList parts;
 	for (const QString& path : materialBasePackagePaths()) {
-		parts << path + QLatin1Char('@') + QString::number(QFileInfo(path).lastModified().toMSecsSinceEpoch());
+		parts << pathModificationStamp(path);
 	}
 	return parts.join(QLatin1Char('|'));
 }
@@ -200,9 +225,10 @@ void ApplicationShell::refreshLevelBaseReaders()
 			self->m_levelBaseLoadingKey.clear();
 			self->m_levelBaseReaders = readers;
 			self->m_levelBaseReadersKey = key;
-			// Faces and filters read without them read again.
+			// Faces, texture browser and filters read without them read again.
 			++self->m_levelPreviewReload;
 			self->refreshLevelViewFilterMaterials();
+			self->refreshLevelMapTextures();
 			if (self->m_levelMapDocument.format != LevelMapFormat::Unknown) {
 				self->refreshLevelMap3D();
 			}
@@ -218,8 +244,14 @@ QVector<std::shared_ptr<const PackageArchiveReader>> ApplicationShell::levelBase
 std::shared_ptr<const PackageArchiveReader> ApplicationShell::levelMaterialReader(std::shared_ptr<const PackageArchiveReader> package) const
 {
 	const QVector<std::shared_ptr<const PackageArchiveReader>> bases = levelBaseReaders();
-	if (!package || bases.isEmpty()) {
+	if (bases.isEmpty()) {
 		return package;
+	}
+	if (!package) {
+		if (bases.size() == 1) {
+			return bases.first();
+		}
+		return std::make_shared<MaterialLayeredReader>(bases.last(), bases.mid(0, bases.size() - 1));
 	}
 	return std::make_shared<MaterialLayeredReader>(std::move(package), bases);
 }
@@ -237,7 +269,8 @@ void ApplicationShell::syncMaterialWorkbench()
 		m_materialWorkbench->clearPackage();
 		return;
 	}
-	// A different game installation changes what lies beneath the package.
+	// A different game installation or enabled `_tb_mod` list changes what lies
+	// beneath the package.
 	m_materialWorkbench->setBasePackages(materialBasePackagePaths());
 	// The view only changes with the staging revision; copy it only then.
 	const QString key = packageViewKey();
@@ -249,52 +282,82 @@ void ApplicationShell::syncMaterialWorkbench()
 
 QStringList ApplicationShell::materialBasePackagePaths() const
 {
-	GameInstallationProfile installation;
-	if (!m_packageArchive.isOpen() || !selectedGameInstallation(&installation)) {
-		return {};
-	}
-	// Only an installation of the package's own engine: a Quake III install
-	// says nothing about a Doom PWAD's textures.
-	const PackageArchive& view = packageViewArchive();
-	const MaterialEngine engine = detectMaterialEngine(view);
-	const GameEngineFamily family = installation.engineFamily;
-	bool matches = family == GameEngineFamily::Unknown;
-	switch (engine) {
-	case MaterialEngine::Doom:
-		matches = matches || family == GameEngineFamily::IdTech1;
-		break;
-	case MaterialEngine::Quake:
-	case MaterialEngine::Quake2:
-		matches = matches || family == GameEngineFamily::IdTech2;
-		break;
-	case MaterialEngine::Quake3:
-		matches = matches || family == GameEngineFamily::IdTech3;
-		break;
-	case MaterialEngine::Doom3:
-		matches = matches || family == GameEngineFamily::IdTech4;
-		break;
-	case MaterialEngine::Unknown:
-		// A package with no materials of its own (an idTech4 map folder, say)
-		// takes the installation of the open map's engine.
-		if (view.format() == PackageArchiveFormat::Wad) {
-			matches = family == GameEngineFamily::IdTech1;
-		} else if (levelMapIsIdTech4(m_levelMapDocument)) {
-			matches = matches || family == GameEngineFamily::IdTech4;
-		} else {
-			matches = true;
+	const QString open = m_packageArchive.isOpen() ? QFileInfo(packageOpenPath()).absoluteFilePath() : QString();
+	const auto appendUnique = [&](QStringList* out, const QString& candidate) {
+		const QString absolute = QFileInfo(candidate).absoluteFilePath();
+		if (absolute.isEmpty() || !QFileInfo::exists(absolute)) {
+			return;
 		}
-		break;
-	}
-	if (!matches) {
-		return {};
-	}
+		// The open package itself is never beneath itself.
+		if (!open.isEmpty() && absolute.compare(open, Qt::CaseInsensitive) == 0) {
+			return;
+		}
+		for (const QString& existing : std::as_const(*out)) {
+			if (existing.compare(absolute, Qt::CaseInsensitive) == 0) {
+				return;
+			}
+		}
+		*out << absolute;
+	};
+
 	QStringList paths;
-	const QString open = QFileInfo(packageOpenPath()).absoluteFilePath();
-	for (const QString& path : installation.basePackagePaths) {
-		const QString absolute = QFileInfo(QDir(installation.rootPath).absoluteFilePath(path)).absoluteFilePath();
-		// The package itself is never beneath itself.
-		if (QFileInfo::exists(absolute) && absolute.compare(open, Qt::CaseInsensitive) != 0) {
-			paths << absolute;
+	GameInstallationProfile installation;
+	const bool hasInstall = selectedGameInstallation(&installation);
+	bool installMatches = false;
+	if (hasInstall) {
+		const GameEngineFamily family = installation.engineFamily;
+		if (m_packageArchive.isOpen()) {
+			// Only an installation of the package's own engine: a Quake III
+			// install says nothing about a Doom PWAD's textures.
+			const PackageArchive& view = packageViewArchive();
+			const MaterialEngine engine = detectMaterialEngine(view);
+			installMatches = family == GameEngineFamily::Unknown;
+			switch (engine) {
+			case MaterialEngine::Doom:
+				installMatches = installMatches || family == GameEngineFamily::IdTech1;
+				break;
+			case MaterialEngine::Quake:
+			case MaterialEngine::Quake2:
+				installMatches = installMatches || family == GameEngineFamily::IdTech2;
+				break;
+			case MaterialEngine::Quake3:
+				installMatches = installMatches || family == GameEngineFamily::IdTech3;
+				break;
+			case MaterialEngine::Doom3:
+				installMatches = installMatches || family == GameEngineFamily::IdTech4;
+				break;
+			case MaterialEngine::Unknown:
+				if (view.format() == PackageArchiveFormat::Wad) {
+					installMatches = family == GameEngineFamily::IdTech1;
+				} else if (levelMapIsIdTech4(m_levelMapDocument)) {
+					installMatches = installMatches || family == GameEngineFamily::IdTech4;
+				} else {
+					installMatches = true;
+				}
+				break;
+			}
+		} else if (m_levelMapDocument.format != LevelMapFormat::Unknown) {
+			installMatches = family == GameEngineFamily::Unknown
+				|| (m_levelMapDocument.format == LevelMapFormat::DoomWad && family == GameEngineFamily::IdTech1)
+				|| (m_levelMapDocument.format == LevelMapFormat::QuakeMap && family == GameEngineFamily::IdTech2)
+				|| (m_levelMapDocument.format == LevelMapFormat::Quake3Map
+					&& (levelMapIsIdTech4(m_levelMapDocument) ? family == GameEngineFamily::IdTech4 : family == GameEngineFamily::IdTech3));
+		}
+		if (installMatches) {
+			for (const QString& path : installation.basePackagePaths) {
+				appendUnique(&paths, QDir(installation.rootPath).absoluteFilePath(path));
+			}
+		}
+	}
+
+	// Enabled `_tb_mod` folders on Quake-family maps layer above base game
+	// packages (and below the active open package) in `_tb_mod` order.
+	if (m_levelMapDocument.format == LevelMapFormat::QuakeMap || m_levelMapDocument.format == LevelMapFormat::Quake3Map) {
+		const QString gameRoot = (hasInstall && installMatches) ? installation.rootPath : QString();
+		const QString fallbackRoot = levelMapModFallbackRoot(m_levelMapDocument, open);
+		const QVector<LevelMapModAssetLayer> modLayers = resolveLevelMapModAssetLayers(m_levelMapDocument, gameRoot, fallbackRoot);
+		for (const QString& modPath : levelMapModAssetPaths(modLayers)) {
+			appendUnique(&paths, modPath);
 		}
 	}
 	return paths;

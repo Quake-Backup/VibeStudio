@@ -15,4 +15,8 @@ LevelPatchToolCliResult runLevelPatchConvert(const QStringList& arguments);
 // map deform-patch: NetRadiant Custom's Deform through the Levels page's
 // service (core/level_patch_tools.h deformLevelMapPatches).
 LevelPatchToolCliResult runLevelPatchDeform(const QStringList& arguments);
+// map split-patch: split Quake III patches along an even control row or column.
+LevelPatchToolCliResult runLevelPatchSplit(const QStringList& arguments);
+// map merge-patches: merge 2..16 adjacent Quake III patches along a shared edge.
+LevelPatchToolCliResult runLevelPatchMerge(const QStringList& arguments);
 } // namespace slopstudio::cli

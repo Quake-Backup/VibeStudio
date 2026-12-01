@@ -417,6 +417,119 @@ QStringList levelMapBaseGameFolders()
 	return folders;
 }
 
+namespace {
+
+QString findCaseInsensitiveSubdir(const QString& rootPath, const QString& modName)
+{
+	const QString trimmedRoot = rootPath.trimmed();
+	if (trimmedRoot.isEmpty() || !QFileInfo(trimmedRoot).isDir()) {
+		return {};
+	}
+	const QDir root(trimmedRoot);
+	const QString exact = root.filePath(modName);
+	if (QFileInfo(exact).isDir()) {
+		return QDir::cleanPath(QFileInfo(exact).absoluteFilePath());
+	}
+	const QStringList dirs = root.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name | QDir::IgnoreCase);
+	for (const QString& entry : dirs) {
+		if (entry.compare(modName, Qt::CaseInsensitive) == 0) {
+			return QDir::cleanPath(QFileInfo(root.filePath(entry)).absoluteFilePath());
+		}
+	}
+	return {};
+}
+
+bool isModArchiveFile(const QFileInfo& info)
+{
+	const QString ext = info.suffix().toLower();
+	return ext == QLatin1String("pak") || ext == QLatin1String("pk3") || ext == QLatin1String("pk4")
+		|| ext == QLatin1String("zip") || ext == QLatin1String("wad");
+}
+
+} // namespace
+
+QVector<LevelMapModAssetLayer> resolveLevelMapModAssetLayers(const LevelMapDocument& document, const QString& gameRootPath,
+	const QString& fallbackRootPath)
+{
+	QVector<LevelMapModAssetLayer> layers;
+	if (!textMap(document)) {
+		return layers;
+	}
+	const QStringList mods = levelMapEnabledMods(document);
+	for (const QString& mod : mods) {
+		LevelMapModAssetLayer layer;
+		layer.modName = mod;
+		if (!levelMapModNameProblem(mod).isEmpty()) {
+			layers << std::move(layer);
+			continue;
+		}
+		QString resolved = findCaseInsensitiveSubdir(gameRootPath, mod);
+		if (resolved.isEmpty() && !fallbackRootPath.trimmed().isEmpty()) {
+			resolved = findCaseInsensitiveSubdir(fallbackRootPath, mod);
+		}
+		if (resolved.isEmpty()) {
+			if (!gameRootPath.trimmed().isEmpty()) {
+				layer.directoryPath = QDir::cleanPath(QDir(gameRootPath).filePath(mod));
+			}
+			layers << std::move(layer);
+			continue;
+		}
+		layer.exists = true;
+		layer.directoryPath = resolved;
+		// Archives in ascending case-insensitive name order (pak0 < pak1 < zzz.pk3),
+		// then the loose mod folder itself so loose files override packed ones.
+		const QFileInfoList files = QDir(resolved).entryInfoList(QDir::Files | QDir::Readable, QDir::Name | QDir::IgnoreCase);
+		for (const QFileInfo& file : files) {
+			if (isModArchiveFile(file)) {
+				layer.packagePaths << QDir::cleanPath(file.absoluteFilePath());
+			}
+		}
+		layer.packagePaths << resolved;
+		layers << std::move(layer);
+	}
+	return layers;
+}
+
+QStringList levelMapModAssetPaths(const QVector<LevelMapModAssetLayer>& layers)
+{
+	QStringList paths;
+	for (const LevelMapModAssetLayer& layer : layers) {
+		if (!layer.exists) {
+			continue;
+		}
+		for (const QString& path : layer.packagePaths) {
+			for (qsizetype i = paths.size() - 1; i >= 0; --i) {
+				if (paths.at(i).compare(path, Qt::CaseInsensitive) == 0) {
+					paths.removeAt(i);
+				}
+			}
+			paths << path;
+		}
+	}
+	return paths;
+}
+
+QString levelMapModFallbackRoot(const LevelMapDocument& document, const QString& openPackagePath)
+{
+	if (!openPackagePath.trimmed().isEmpty()) {
+		const QFileInfo openInfo(QDir::cleanPath(openPackagePath));
+		QDir dir(openInfo.isDir() ? openInfo.absoluteFilePath() : openInfo.absolutePath());
+		if (dir.cdUp()) {
+			return QDir::cleanPath(dir.absolutePath());
+		}
+	}
+	if (!document.sourcePath.trimmed().isEmpty()) {
+		QDir dir(QFileInfo(document.sourcePath).absolutePath());
+		if (dir.dirName().compare(QStringLiteral("maps"), Qt::CaseInsensitive) == 0) {
+			dir.cdUp();
+		}
+		if (dir.cdUp()) {
+			return QDir::cleanPath(dir.absolutePath());
+		}
+	}
+	return {};
+}
+
 QVector<LevelMapLayerSummary> levelMapLayerSummaries(const LevelMapDocument& document)
 {
 	QVector<LevelMapLayerSummary> layers;

@@ -27106,6 +27106,7 @@ void ApplicationShell::showLevelMapContextMenu(const QPoint& globalPosition, boo
 	if (m_levelMapDocument.selectionKind == LevelMapSelectionKind::QuakeBrush) {
 		editBrushComponents = menu.addAction(studioIcon(QStringLiteral("edit")), tr("Edit Brush Components…"));
 	}
+	if (auto* bevel = m_commands->action(QStringLiteral("map.bevelBrush")); bevel && bevel->isEnabled()) { menu.addAction(bevel); }
 	QAction* editPatch = nullptr;
 	if (auto* stitch = m_commands->action(QStringLiteral("map.stitchPatches")); stitch && stitch->isEnabled()) { menu.addAction(stitch); }
 	if (auto* cap = m_commands->action(QStringLiteral("map.capPatch")); cap && cap->isEnabled()) { menu.addAction(cap); }
@@ -27124,6 +27125,9 @@ void ApplicationShell::showLevelMapContextMenu(const QPoint& globalPosition, boo
 				}
 			}
 			menu.addAction(thicken);
+			if (auto* splitRows = m_commands->action(QStringLiteral("map.splitPatchRows")); splitRows && splitRows->isEnabled()) { menu.addAction(splitRows); }
+			if (auto* splitCols = m_commands->action(QStringLiteral("map.splitPatchColumns")); splitCols && splitCols->isEnabled()) { menu.addAction(splitCols); }
+			if (auto* mergePatches = m_commands->action(QStringLiteral("map.mergePatches")); mergePatches && mergePatches->isEnabled()) { menu.addAction(mergePatches); }
 			if (auto* deform = m_commands->action(QStringLiteral("map.deformPatch")); deform && deform->isEnabled()) { menu.addAction(deform); }
 		}
 		// TrenchBroom's Convert Selection to Patches, for brushes or picked faces.

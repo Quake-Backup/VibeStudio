@@ -194,9 +194,18 @@ void LevelPreviewWorker::startPending()
 					PackageReadControl control; control.isCancelled = [work] { return work->cancelled.load(); };
 					request.archive = std::make_shared<PackageStagingArchive>(*request.staging, PackageStagingReadMode::CompletePlan, control);
 				}
-				// The game's base packages beneath the package.
-				if (request.archive && !request.baseReaders.isEmpty()) {
-					request.archive = std::make_shared<MaterialLayeredReader>(request.archive, request.baseReaders);
+				// The game's base and enabled `_tb_mod` packages beneath the open
+				// package (or stacked on their own when a loose map is open).
+				if (!request.baseReaders.isEmpty()) {
+					if (request.archive) {
+						request.archive = std::make_shared<MaterialLayeredReader>(request.archive, request.baseReaders);
+					} else if (request.baseReaders.size() == 1) {
+						request.archive = request.baseReaders.first();
+					} else {
+						auto top = request.baseReaders.last();
+						auto below = request.baseReaders.mid(0, request.baseReaders.size() - 1);
+						request.archive = std::make_shared<MaterialLayeredReader>(std::move(top), std::move(below));
+					}
 				}
 				PackageArchive empty;
 				work->result.assets = resolveLevelPreviewAssets(request.document, request.archive ? *request.archive : empty,

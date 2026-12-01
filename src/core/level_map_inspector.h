@@ -102,6 +102,24 @@ bool setLevelMapEnabledMods(LevelMapDocument* document, const QStringList& mods,
 // Every known game's base folder (id1, baseq2, baseq3, ...): never a mod.
 [[nodiscard]] QStringList levelMapBaseGameFolders();
 
+// One enabled `_tb_mod` folder resolved against the game installation (or map
+// root fallback) for runtime asset loading: packed archives sorted by name
+// followed by the mod folder itself so loose files override archives.
+struct LevelMapModAssetLayer {
+	QString modName;
+	QString directoryPath;
+	QStringList packagePaths;
+	bool exists = false;
+};
+[[nodiscard]] QVector<LevelMapModAssetLayer> resolveLevelMapModAssetLayers(const LevelMapDocument& document, const QString& gameRootPath,
+	const QString& fallbackRootPath = {});
+// Flattens all existing resolved mod asset layers into lowest-to-highest search
+// order (matching MaterialLayeredReader: later entries override earlier ones).
+[[nodiscard]] QStringList levelMapModAssetPaths(const QVector<LevelMapModAssetLayer>& layers);
+// Infers a fallback game root folder from the currently open package or map
+// file path when no matching game installation root is configured.
+[[nodiscard]] QString levelMapModFallbackRoot(const LevelMapDocument& document, const QString& openPackagePath = {});
+
 // Runs an edit of worldspawn's keys (the soft bounds, the mods, the Map tab's
 // Worldspawn list) as a map setting: it applies whatever group is open, as
 // TrenchBroom's Map Properties and Mods change the world node with a group

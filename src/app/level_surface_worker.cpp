@@ -34,9 +34,12 @@ bool LevelSurfaceWorker::start(LevelSurfaceWork request)
 	work->result.reset = request.resetTextures;
 	m_thread = QThread::create([work, request = std::move(request)]() mutable {
 		const auto cancelled = [work] { return work->cancelled.load(); };
-		// Image sizes resolve over the game's base packages, as in the camera.
+		// Image sizes resolve over the game's base and enabled `_tb_mod` packages, as in the camera.
 		const auto overBase = [&request](const std::shared_ptr<const PackageArchiveReader>& archive) -> std::shared_ptr<const PackageArchiveReader> {
-			return request.baseReaders.isEmpty() ? archive : std::make_shared<MaterialLayeredReader>(archive, request.baseReaders);
+			if (request.baseReaders.isEmpty()) { return archive; }
+			if (archive) { return std::make_shared<MaterialLayeredReader>(archive, request.baseReaders); }
+			if (request.baseReaders.size() == 1) { return request.baseReaders.first(); }
+			return std::make_shared<MaterialLayeredReader>(request.baseReaders.last(), request.baseReaders.mid(0, request.baseReaders.size() - 1));
 		};
 		try {
 			if (request.resetTextures) {

@@ -415,4 +415,209 @@ LevelPatchToolCliResult runLevelPatchDeform(const QStringList& arguments)
 	result.lines << levelMapSaveReportText(saved);
 	return result;
 }
+
+LevelPatchToolCliResult runLevelPatchSplit(const QStringList& arguments)
+{
+	LevelPatchToolCliResult result;
+	const auto fail = [&result](int code, const QString& message) {
+		result.exitCode = code;
+		result.error = message;
+		return result;
+	};
+	const QString command = QStringLiteral("map split-patch");
+	Parsed parsed;
+	QString error;
+	if (!parseArguments(arguments, {"--cli", "--json", "--quiet", "--verbose", "--overwrite", "--dry-run"},
+			{"--input", "--patch", "--object", "--axis", "--index", "--context", "--output", "--engine", "--map-name", "--settings-file",
+				"--locale", "--catalog-root"},
+			{"--patch", "--object"}, command, &parsed, &error)) {
+		return fail(2, error);
+	}
+	const QString path = mapPath(parsed, &error, command);
+	if (path.isEmpty()) {
+		return fail(2, error);
+	}
+	const QString output = parsed.values.value(QStringLiteral("--output")).value(0);
+	if (output.isEmpty()) {
+		return fail(2, Text::tr("map split-patch requires --output <save-as path>."));
+	}
+	bool splitRows = true;
+	if (parsed.seen.contains(QStringLiteral("--axis"))) {
+		const QString axis = parsed.values.value(QStringLiteral("--axis")).first().trimmed().toLower();
+		if (axis == QLatin1String("rows") || axis == QLatin1String("row")) {
+			splitRows = true;
+		} else if (axis == QLatin1String("columns") || axis == QLatin1String("column") || axis == QLatin1String("cols")) {
+			splitRows = false;
+		} else {
+			return fail(2, Text::tr("--axis takes rows or columns."));
+		}
+	}
+	int splitIndex = 0;
+	if (parsed.seen.contains(QStringLiteral("--index"))) {
+		bool ok = false;
+		splitIndex = parsed.values.value(QStringLiteral("--index")).first().toInt(&ok);
+		if (!ok || splitIndex < 2 || (splitIndex % 2) != 0) {
+			return fail(2, Text::tr("--index takes an even control index >= 2."));
+		}
+	}
+	QVector<int> ids;
+	for (const QString& value : parsed.values.value(QStringLiteral("--patch"))) {
+		for (const QString& part : value.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+			bool ok = false;
+			const int id = part.trimmed().toInt(&ok);
+			if (!ok || id < 0) {
+				return fail(2, Text::tr("--patch takes a non-negative patch ID."));
+			}
+			if (!ids.contains(id)) {
+				ids << id;
+			}
+		}
+	}
+	QVector<LevelMapSelectionRef> objects;
+	if (!objectSelection(parsed.values.value(QStringLiteral("--object")), &objects, &error)) {
+		return fail(2, error);
+	}
+	for (const LevelMapSelectionRef& object : std::as_const(objects)) {
+		if (object.kind != LevelMapSelectionKind::QuakePatch && object.kind != LevelMapSelectionKind::Entity) {
+			return fail(2, Text::tr("--object takes patch:ID, or entity:ID for an entity's patches."));
+		}
+	}
+	if (ids.isEmpty() && objects.isEmpty()) {
+		return fail(2, Text::tr("Name patches with --patch ID or --object patch:ID or entity:ID."));
+	}
+	LevelMapDocument document;
+	int code = 0;
+	if (!loadMap(parsed, path, &document, &code, &error)) {
+		return fail(code, error);
+	}
+	for (const LevelMapSelectionRef& object : std::as_const(objects)) {
+		for (const LevelMapPatch& patch : std::as_const(document.patches)) {
+			if ((object.kind == LevelMapSelectionKind::QuakePatch && patch.id == object.objectId)
+				|| (object.kind == LevelMapSelectionKind::Entity && patch.entityId == object.objectId)) {
+				if (!ids.contains(patch.id)) {
+					ids << patch.id;
+				}
+			}
+		}
+	}
+	if (ids.isEmpty()) {
+		return fail(4, Text::tr("The named entities have no patches."));
+	}
+	QVector<int> created;
+	if (!splitLevelMapPatches(&document, ids, splitRows, splitIndex, &created, &error)) {
+		return fail(4, error);
+	}
+	const LevelMapSaveReport saved =
+		saveLevelMapAs(document, output, parsed.seen.contains(QStringLiteral("--dry-run")), parsed.seen.contains(QStringLiteral("--overwrite")));
+	if (!saved.succeeded()) {
+		return fail(4, saved.errors.join(QLatin1Char('\n')));
+	}
+	QJsonArray createdJson;
+	for (const int id : std::as_const(created)) {
+		createdJson << id;
+	}
+	result.payload = QJsonObject {
+		{QStringLiteral("axis"), splitRows ? QStringLiteral("rows") : QStringLiteral("columns")},
+		{QStringLiteral("splitIndex"), splitIndex},
+		{QStringLiteral("patches"), createdJson},
+	};
+	addSaveFields(saved, &result.payload);
+	result.lines << Text::tr("Split %n patch(es)", nullptr, static_cast<int>(ids.size())) + QLatin1Char(' ')
+			+ Text::tr("into %n patch(es).", nullptr, static_cast<int>(created.size()));
+	result.lines << levelMapSaveReportText(saved);
+	return result;
+}
+
+LevelPatchToolCliResult runLevelPatchMerge(const QStringList& arguments)
+{
+	LevelPatchToolCliResult result;
+	const auto fail = [&result](int code, const QString& message) {
+		result.exitCode = code;
+		result.error = message;
+		return result;
+	};
+	const QString command = QStringLiteral("map merge-patches");
+	Parsed parsed;
+	QString error;
+	if (!parseArguments(arguments, {"--cli", "--json", "--quiet", "--verbose", "--overwrite", "--dry-run"},
+			{"--input", "--patch", "--object", "--tolerance", "--context", "--output", "--engine", "--map-name", "--settings-file",
+				"--locale", "--catalog-root"},
+			{"--patch", "--object"}, command, &parsed, &error)) {
+		return fail(2, error);
+	}
+	const QString path = mapPath(parsed, &error, command);
+	if (path.isEmpty()) {
+		return fail(2, error);
+	}
+	const QString output = parsed.values.value(QStringLiteral("--output")).value(0);
+	if (output.isEmpty()) {
+		return fail(2, Text::tr("map merge-patches requires --output <save-as path>."));
+	}
+	double tolerance = 0.5;
+	if (parsed.seen.contains(QStringLiteral("--tolerance"))) {
+		bool ok = false;
+		tolerance = parsed.values.value(QStringLiteral("--tolerance")).first().toDouble(&ok);
+		if (!ok || !std::isfinite(tolerance) || tolerance < 0.0 || tolerance > 64.0) {
+			return fail(2, Text::tr("--tolerance takes a number from 0 to 64 map units."));
+		}
+	}
+	QVector<int> ids;
+	for (const QString& value : parsed.values.value(QStringLiteral("--patch"))) {
+		for (const QString& part : value.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+			bool ok = false;
+			const int id = part.trimmed().toInt(&ok);
+			if (!ok || id < 0) {
+				return fail(2, Text::tr("--patch takes a non-negative patch ID."));
+			}
+			if (!ids.contains(id)) {
+				ids << id;
+			}
+		}
+	}
+	QVector<LevelMapSelectionRef> objects;
+	if (!objectSelection(parsed.values.value(QStringLiteral("--object")), &objects, &error)) {
+		return fail(2, error);
+	}
+	for (const LevelMapSelectionRef& object : std::as_const(objects)) {
+		if (object.kind != LevelMapSelectionKind::QuakePatch && object.kind != LevelMapSelectionKind::Entity) {
+			return fail(2, Text::tr("--object takes patch:ID, or entity:ID for an entity's patches."));
+		}
+	}
+	if (ids.isEmpty() && objects.isEmpty()) {
+		return fail(2, Text::tr("Name at least two adjacent patches with --patch ID or --object patch:ID."));
+	}
+	LevelMapDocument document;
+	int code = 0;
+	if (!loadMap(parsed, path, &document, &code, &error)) {
+		return fail(code, error);
+	}
+	for (const LevelMapSelectionRef& object : std::as_const(objects)) {
+		for (const LevelMapPatch& patch : std::as_const(document.patches)) {
+			if ((object.kind == LevelMapSelectionKind::QuakePatch && patch.id == object.objectId)
+				|| (object.kind == LevelMapSelectionKind::Entity && patch.entityId == object.objectId)) {
+				if (!ids.contains(patch.id)) {
+					ids << patch.id;
+				}
+			}
+		}
+	}
+	int mergedId = -1;
+	if (!mergeLevelMapPatches(&document, ids, &mergedId, &error, tolerance)) {
+		return fail(4, error);
+	}
+	const LevelMapSaveReport saved =
+		saveLevelMapAs(document, output, parsed.seen.contains(QStringLiteral("--dry-run")), parsed.seen.contains(QStringLiteral("--overwrite")));
+	if (!saved.succeeded()) {
+		return fail(4, saved.errors.join(QLatin1Char('\n')));
+	}
+	result.payload = QJsonObject {
+		{QStringLiteral("mergedPatch"), mergedId},
+		{QStringLiteral("sourcePatches"), static_cast<int>(ids.size())},
+		{QStringLiteral("tolerance"), tolerance},
+	};
+	addSaveFields(saved, &result.payload);
+	result.lines << Text::tr("Merged %n patches into patch %1.", nullptr, static_cast<int>(ids.size())).arg(mergedId);
+	result.lines << levelMapSaveReportText(saved);
+	return result;
+}
 } // namespace slopstudio::cli

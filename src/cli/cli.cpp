@@ -28,6 +28,7 @@
 #include "cli/level_uv_edit.h"
 #include "cli/level_grid_round.h"
 #include "cli/level_patch_convert_deform.h"
+#include "cli/level_brush_bevel.h"
 #include "cli/level_nudge.h"
 #include "cli/level_move_repeat.h"
 #include "cli/level_view_transform.h"
@@ -427,6 +428,9 @@ QVector<CliCommandDescriptor> cliCommandDescriptors()
 		{QStringLiteral("map"), QStringLiteral("cap-patch"), QCoreApplication::translate("LevelPatchCapCli", "Cap the boundaries of repeatable --patch ids as one map edit, selecting the caps: --style radial (the default, planar radial caps that close loops as discs and arcs on their chord) or NetRadiant Custom's bevel, endcap, inverted-bevel, inverted-endcap and cylinder seams; the bevels need boundaries of 3 or 5 control points, the end caps 5 and cylinder 9. Repeatable --boundary first-row|last-row|first-column|last-column, optional --texture, --uv planar|boundary, --units-per-tile N, --center X,Y,Z (radial, one boundary) and --invert. Patches a style cannot cap are skipped and listed."), {QStringLiteral("slopstudio --cli map cap-patch ./maps/curves.map --patch 0 --boundary first-row --boundary last-row --output ./maps/capped.map --json"), QStringLiteral("slopstudio --cli map cap-patch ./maps/curves.map --patch 0 --patch 3 --style cylinder --texture base/pipe_cap --output ./maps/capped.map --json")}, true, true, true},
 		{QStringLiteral("map"), QStringLiteral("convert-patches"), QCoreApplication::translate("LevelPatchToolsCli", "Convert brush faces of a Quake III map to flat patches in their materials, keeping their texture mapping, as TrenchBroom's Convert Selection to Patches does: every face of repeatable --object brush:ID or entity:ID brushes (removed unless --keep-brushes) and repeatable --face face:brushId:faceNumber faces (one-based; their brushes stay). A face of more than four corners becomes several patches. --columns and --rows set each patch's odd grid, 3 to 31 (3 by 3 by default); --texture-size W,H or --package gives classic and Valve 220 faces their image sizes (64 by 64 otherwise). One undo step; requires --output."), {QStringLiteral("slopstudio --cli map convert-patches ./maps/arena.map --object brush:4 --texture-size 256,256 --output ./maps/arena-patches.map --json"), QStringLiteral("slopstudio --cli map convert-patches ./maps/arena.map --face face:4:6 --columns 5 --rows 5 --package ./baseq3 --output ./maps/arena-patches.map")}, true, true, true},
 		{QStringLiteral("map"), QStringLiteral("deform-patch"), QCoreApplication::translate("LevelPatchToolsCli", "Move every control point of repeatable --patch ids (or --object patch:ID or entity:ID) along --axis x, y or z (default z) by a random whole number of units from 0 to --max (default 64; negative moves the other way), as NetRadiant Custom's Deform does. --seed N repeats a run; without it a seed is drawn and reported. Texture coordinates stay. One undo step; requires --output."), {QStringLiteral("slopstudio --cli map deform-patch ./maps/cave.map --patch 2 --max 16 --axis z --seed 7 --output ./maps/cave-rough.map --json")}, true, true, true},
+		{QStringLiteral("map"), QStringLiteral("split-patch"), QCoreApplication::translate("LevelPatchToolsCli", "Split repeatable --patch ids (or --object patch:ID or entity:ID) along --axis rows or columns (default rows) at optional even control --index N (default middle even seam) into two exact quadratic patches sharing the seam. Requires at least 5 control points on the split axis. One undo step; requires --output."), {QStringLiteral("slopstudio --cli map split-patch ./maps/curves.map --patch 0 --axis columns --output ./maps/curves-split.map --json")}, true, true, true},
+		{QStringLiteral("map"), QStringLiteral("merge-patches"), QCoreApplication::translate("LevelPatchToolsCli", "Merge 2 to 16 adjacent patches named by repeatable --patch ids or --object patch:ID sharing a matching boundary edge within --tolerance map units (default 0.5), preserving the first patch's facing and respecting Quake III's 31-point dimension limit. One undo step; requires --output."), {QStringLiteral("slopstudio --cli map merge-patches ./maps/curves.map --patch 0 --patch 1 --output ./maps/curves-merged.map --json")}, true, true, true},
+		{QStringLiteral("map"), QStringLiteral("bevel"), QCoreApplication::translate("LevelBrushBevelCli", "Chamfer or round edges of Quake-family brushes named by repeatable --brush ID or --object brush:ID/entity:ID by --distance map units (default 8) with --segments 1..6 (default 1), optional --corners to bevel 3+ edge corner tips, optional repeatable --edge index (when targeting one brush), and optional --material override. Preserves map dialect; one undo step; requires --output."), {QStringLiteral("slopstudio --cli map bevel ./maps/start.map --brush 0 --distance 8 --segments 2 --corners --output ./maps/start-bevel.map --json")}, true, true, true},
 		{QStringLiteral("map"), QStringLiteral("add-thing"), QStringLiteral("Add a thing to a Doom or Hexen map by DoomEd number and save to a new WAD."), {QStringLiteral("slopstudio --cli map add-thing ./maps/e1.wad --map E1M1 --type 3004 --origin 64,96 --angle 90 --output ./maps/e1-more.wad")}, true, true, true},
 		{QStringLiteral("map"), QStringLiteral("add-entity"), QStringLiteral("Add a point entity to a Quake-family .map and save to a new path."), {QStringLiteral("slopstudio --cli map add-entity ./maps/start.map --class light --origin 64,0,96 --set light=300 --output ./maps/start-lit.map")}, true, true, true},
 		{QStringLiteral("map"), QStringLiteral("place-sound"), QStringLiteral("Validate a package WAV and place a Quake II/III speaker in a separate map output. Supports --game quake2|quake3, --mode loop-on|loop-off|triggered and --targetname; inactive sounds require a target name."), {QStringLiteral("slopstudio --cli map place-sound ./maps/start.map --package ./assets --sound sound/ambient/hum.wav --game quake3 --origin 64,0,96 --output ./maps/start-sound.map --dry-run --json")}, true, true, true},
@@ -875,8 +879,8 @@ const QSet<QString>& cliBooleanFlags()
 			QStringLiteral("--last"),
 			// compiler rerun and build run: trust a program named by project data
 			QStringLiteral("--trust-programs"),
-			// map convert-patches (cli/level_patch_convert_deform.cpp)
-			QStringLiteral("--keep-brushes"),
+			// map convert-patches (cli/level_patch_convert_deform.cpp) and map bevel (cli/level_brush_bevel.cpp)
+			QStringLiteral("--keep-brushes"), QStringLiteral("--corners"),
 			// model commands: progress lines, recovery retention, staging
 			QStringLiteral("--progress"), QStringLiteral("--prune"), QStringLiteral("--require-materials"), QStringLiteral("--replace-existing"),
 			QStringLiteral("--skins"),
@@ -1268,8 +1272,8 @@ const QSet<QString>& cliValueFlags()
 			// build plan/run and build pipeline-set (cli/build_pipelines.cpp)
 			QStringLiteral("--variable"), QStringLiteral("--enable-stage"), QStringLiteral("--map-input"),
 			QStringLiteral("--stage-program"), QStringLiteral("--stage-dir"), QStringLiteral("--stage-output"), QStringLiteral("--stage-pattern"),
-			// map deform-patch (cli/level_patch_convert_deform.cpp)
-			QStringLiteral("--max"),
+			// map deform-patch, split-patch and merge-patches (cli/level_patch_convert_deform.cpp)
+			QStringLiteral("--max"), QStringLiteral("--index"), QStringLiteral("--tolerance"),
 			// map detail, align, align-walls, curve-linedefs, repeat and materials
 			QStringLiteral("--policy"), QStringLiteral("--edge"), QStringLiteral("--part"), QStringLiteral("--sidedef"), QStringLiteral("--axes"),
 			QStringLiteral("--bulge"), QStringLiteral("--recipe"), QStringLiteral("--dialect"),
@@ -17914,11 +17918,26 @@ int runSubcommand(const QStringList& args)
 			} else { std::cout << text(result.lines.join(QLatin1Char('\n'))) << '\n'; }
 			return 0;
 		}
-		// TrenchBroom's Convert Selection to Patches and NetRadiant Custom's Deform
-		// (cli/level_patch_convert_deform.cpp).
-		if (action == QStringLiteral("convert-patches") || action == QStringLiteral("deform-patch")) {
-			const auto result = action == QStringLiteral("convert-patches") ? cli::runLevelPatchConvert(args) : cli::runLevelPatchDeform(args);
+		// TrenchBroom's Convert Selection to Patches, NetRadiant Custom's Deform,
+		// and Wave D5 Patch Split/Merge (cli/level_patch_convert_deform.cpp).
+		if (action == QStringLiteral("convert-patches") || action == QStringLiteral("deform-patch")
+			|| action == QStringLiteral("split-patch") || action == QStringLiteral("merge-patches")) {
+			const auto result = action == QStringLiteral("convert-patches") ? cli::runLevelPatchConvert(args)
+				: action == QStringLiteral("deform-patch")                  ? cli::runLevelPatchDeform(args)
+				: action == QStringLiteral("split-patch")                   ? cli::runLevelPatchSplit(args)
+																			: cli::runLevelPatchMerge(args);
 			const QString command = QStringLiteral("map ") + action;
+			if (result.exitCode) { return printCliError(command, static_cast<CliExitCode>(result.exitCode), result.error, format); }
+			if (format == CliOutputFormat::Json) {
+				auto output = cliResultJson(command);
+				for (auto it = result.payload.begin(); it != result.payload.end(); ++it) { output.insert(it.key(), it.value()); }
+				printJson(output);
+			} else { std::cout << text(result.lines.join(QLatin1Char('\n'))) << '\n'; }
+			return 0;
+		}
+		if (action == QStringLiteral("bevel")) {
+			const auto result = cli::runLevelBrushBevel(args);
+			const QString command = QStringLiteral("map bevel");
 			if (result.exitCode) { return printCliError(command, static_cast<CliExitCode>(result.exitCode), result.error, format); }
 			if (format == CliOutputFormat::Json) {
 				auto output = cliResultJson(command);

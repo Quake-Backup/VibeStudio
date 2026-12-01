@@ -121,4 +121,29 @@ struct LevelPatchDeformRequest {
 bool deformLevelMapPatches(LevelMapDocument* document, const QVector<int>& patchIds, const LevelPatchDeformRequest& request,
 	int* changed = nullptr, int* skipped = nullptr, QString* error = nullptr);
 
+// Splits a Quake III patch along an even control row (`splitRows == true`) or
+// control column (`splitRows == false`) into two exact quadratic sub-patches
+// sharing the seam row/column with zero curve distortion. Passing
+// `splitIndex <= 0` chooses the middle even seam. Requires at least 5 control
+// points along the split axis.
+bool splitLevelPatch(const LevelMapPatch& source, bool splitRows, int splitIndex, LevelMapPatch* first, LevelMapPatch* second,
+	QString* error = nullptr);
+// Splits each selected patch into two halves in its owning entity as one undo
+// step, selecting the newly created patches. Respects scene locks, visibility,
+// and open-group boundaries.
+bool splitLevelMapPatches(LevelMapDocument* document, const QVector<int>& patchIds, bool splitRows, int splitIndex,
+	QVector<int>* created = nullptr, QString* error = nullptr);
+
+// Merges two compatible Quake III patches that share a matching boundary edge
+// within `tolerance` map units (automatically matching any edge pair, reversed
+// order, or 90-degree rotated orientation while preserving the first patch's
+// facing) into one seamless patch within kLevelPatchMaxDimension (31).
+bool mergeLevelPatches(const LevelMapPatch& first, const LevelMapPatch& second, LevelMapPatch* merged, QString* error = nullptr,
+	double tolerance = 0.5);
+// Merges 2 to 16 adjacent patches belonging to the same owning entity into one
+// seamless patch as one undo step, selecting the merged patch. Respects scene
+// locks, visibility, and open-group boundaries.
+bool mergeLevelMapPatches(LevelMapDocument* document, const QVector<int>& patchIds, int* mergedId = nullptr, QString* error = nullptr,
+	double tolerance = 0.5);
+
 } // namespace slopstudio
