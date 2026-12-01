@@ -85,11 +85,17 @@ int main(int argc, char** argv)
 
 	// The status commands.
 	if (arguments.value(0) == QStringLiteral("auth") && arguments.value(1) == QStringLiteral("status")) {
+		if (mode == QStringLiteral("slow-login")) {
+			QThread::sleep(5);
+		}
 		write(QJsonDocument(QJsonObject {{QStringLiteral("loggedIn"), signedIn}, {QStringLiteral("authMethod"), signedIn ? QStringLiteral("claude.ai") : QStringLiteral("none")}})
 				  .toJson());
 		return signedIn ? 0 : 1;
 	}
 	if (arguments.value(0) == QStringLiteral("login") && arguments.value(1) == QStringLiteral("status")) {
+		if (mode == QStringLiteral("slow-login")) {
+			QThread::sleep(5);
+		}
 		write(signedIn ? QByteArrayLiteral("Logged in using ChatGPT\n") : QByteArrayLiteral("Not logged in\n"));
 		return signedIn ? 0 : 1;
 	}
@@ -134,7 +140,10 @@ int main(int argc, char** argv)
 		const QJsonObject item {{QStringLiteral("type"), QStringLiteral("item.completed")},
 			{QStringLiteral("item"), QJsonObject {{QStringLiteral("id"), QStringLiteral("item_0")}, {QStringLiteral("type"), QStringLiteral("agent_message")}, {QStringLiteral("text"), answer}}}};
 		write(QJsonDocument(item).toJson(QJsonDocument::Compact) + "\n");
-		write(QByteArrayLiteral("{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":120,\"cached_input_tokens\":0,\"output_tokens\":30}}\n"));
+		if (mode == QStringLiteral("partial-fail")) {
+			return 1;
+		}
+		write(QByteArrayLiteral("{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":120,\"cached_input_tokens\":15,\"output_tokens\":30}}\n"));
 		QFile last(valueAfter(arguments, QStringLiteral("-o")));
 		if (last.open(QIODevice::WriteOnly)) {
 			last.write(answer.toUtf8());
@@ -142,24 +151,42 @@ int main(int argc, char** argv)
 		return 0;
 	}
 
-	// Claude Code: one JSON result object.
+	// Claude Code: stream-json JSONL or one JSON result object.
+	const bool streamJson = valueAfter(arguments, QStringLiteral("--output-format")) == QStringLiteral("stream-json");
 	QJsonObject result {{QStringLiteral("type"), QStringLiteral("result")}, {QStringLiteral("session_id"), QStringLiteral("fake")}, {QStringLiteral("num_turns"), 1}};
 	if (mode == QStringLiteral("login")) {
 		result.insert(QStringLiteral("subtype"), QStringLiteral("success"));
 		result.insert(QStringLiteral("is_error"), true);
 		result.insert(QStringLiteral("result"), QStringLiteral("Not logged in · Please run /login"));
-		write(QJsonDocument(result).toJson(QJsonDocument::Compact));
+		write(QJsonDocument(result).toJson(QJsonDocument::Compact) + "\n");
 		return 1;
 	}
 	if (mode == QStringLiteral("limit")) {
 		result.insert(QStringLiteral("subtype"), QStringLiteral("error_during_execution"));
 		result.insert(QStringLiteral("is_error"), true);
 		result.insert(QStringLiteral("errors"), QJsonArray {QStringLiteral("Claude usage limit reached.")});
-		write(QJsonDocument(result).toJson(QJsonDocument::Compact));
+		write(QJsonDocument(result).toJson(QJsonDocument::Compact) + "\n");
 		return 1;
+	}
+	if (streamJson && !answer.isEmpty()) {
+		const qsizetype mid = std::max<qsizetype>(1, answer.size() / 2);
+		for (const QString& piece : {answer.left(mid), answer.mid(mid)}) {
+			if (piece.isEmpty()) {
+				continue;
+			}
+			const QJsonObject deltaEvent {
+				{QStringLiteral("type"), QStringLiteral("stream_event")},
+				{QStringLiteral("event"), QJsonObject {
+					{QStringLiteral("type"), QStringLiteral("content_block_delta")},
+					{QStringLiteral("delta"), QJsonObject {{QStringLiteral("type"), QStringLiteral("text_delta")}, {QStringLiteral("text"), piece}}},
+				}},
+			};
+			write(QJsonDocument(deltaEvent).toJson(QJsonDocument::Compact) + "\n");
+		}
 	}
 	result.insert(QStringLiteral("subtype"), QStringLiteral("success"));
 	result.insert(QStringLiteral("is_error"), false);
+	result.insert(QStringLiteral("total_cost_usd"), 0.0025);
 	if (arguments.contains(QStringLiteral("--json-schema"))) {
 		result.insert(QStringLiteral("result"), QString());
 		result.insert(QStringLiteral("structured_output"), QJsonDocument::fromJson(answer.toUtf8()).object());
@@ -173,6 +200,6 @@ int main(int argc, char** argv)
 		{model.isEmpty() ? QStringLiteral("claude-default") : model, QJsonObject {{QStringLiteral("inputTokens"), 40}, {QStringLiteral("outputTokens"), 9}}},
 		{QStringLiteral("a-helper-model"), QJsonObject {{QStringLiteral("inputTokens"), 5}, {QStringLiteral("outputTokens"), 1}}},
 	});
-	write(QJsonDocument(result).toJson(QJsonDocument::Compact));
+	write(QJsonDocument(result).toJson(QJsonDocument::Compact) + "\n");
 	return 0;
 }

@@ -163,6 +163,28 @@ void checkInvocations(const QString& fake)
 			&& defaulted.arguments == QStringList {QStringLiteral("--quiet")} && !defaulted.input.isEmpty(),
 		"With no model set, \"-m {model}\" is left out and the prompt goes on standard input.", defaulted.arguments.join(QLatin1Char(' ')));
 
+	// Single-pass placeholder substitution, optional empty file omission, and deduplication.
+	AiHarnessInvocation singlePass;
+	AiChatRequest singlePassReq = question(QStringLiteral("custom-command"), QString());
+	singlePassReq.model = QStringLiteral("my-{answer_file}-model");
+	singlePassReq.system.clear();
+	singlePassReq.responseSchema = QJsonObject();
+	expect(buildAiHarnessInvocation(singlePassReq,
+			   QStringLiteral("\"%1\" -m {model} --schema {schema_file} --system {system_file} --a {prompt_file} --b {prompt_file}").arg(fake), &singlePass, &error)
+			&& singlePass.arguments.contains(QStringLiteral("my-{answer_file}-model"))
+			&& !singlePass.arguments.contains(QStringLiteral("--schema")) && !singlePass.arguments.contains(QStringLiteral("--system"))
+			&& singlePass.files.size() == 1 && singlePass.files.first().first == QStringLiteral("prompt.txt"),
+		"Custom command expands placeholders in a single pass, drops empty optional files, and deduplicates file entries.", singlePass.arguments.join(QLatin1Char(' ')));
+
+	// Streaming Claude Code passes stream-json flags when no responseSchema is requested.
+	AiHarnessInvocation claudeStream;
+	AiChatRequest streamReq = question(QStringLiteral("claude-code"), fake);
+	streamReq.stream = true;
+	expect(buildAiHarnessInvocation(streamReq, fake, &claudeStream, &error)
+			&& claudeStream.arguments.contains(QStringLiteral("stream-json"))
+			&& claudeStream.arguments.contains(QStringLiteral("--include-partial-messages")),
+		"Streaming Claude Code requests stream-json partial messages.");
+
 	const AiHttpRequest record = aiHarnessRequestRecord(claude);
 	const QString shown = describeAiHttpRequest(record);
 	expect(shown.startsWith(QStringLiteral("RUN ")) && shown.contains(QStringLiteral("--tools \"\"")) && shown.contains(QStringLiteral("=== system.txt ==="))
@@ -223,6 +245,24 @@ void checkParsing()
 		QByteArrayLiteral("error: unexpected argument '--ignore-user-config' found\n\nUsage: codex exec [OPTIONS] [PROMPT]\n"));
 	expect(!old.ok && old.failure == AiChatFailure::NotConfigured && old.errorMessage.contains(QStringLiteral("npm install -g @openai/codex@latest")),
 		"An older Codex refusing an option says how to update it.", old.errorMessage);
+	// Codex exiting non-zero without turn.completed must fail even if an agent_message appeared.
+	const AiChatResponse partialCodex = parseAiHarnessOutput(QStringLiteral("codex"), 1,
+		QByteArrayLiteral("{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"partial\"}}\n"), QByteArrayLiteral("aborted"));
+	expect(!partialCodex.ok && partialCodex.failure == AiChatFailure::Provider,
+		"Codex exiting non-zero without turn.completed must fail rather than returning partial text.");
+	// Claude Code stream-json JSONL + costUsd + cachedInputTokens + error_max_turns.
+	const AiChatResponse claudeStreamParsed = parseAiHarnessOutput(QStringLiteral("claude-code"), 0,
+		QByteArrayLiteral("{\"type\":\"stream_event\",\"event\":{\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"Hi\"}}}\n"
+						  "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"Hi there\",\"total_cost_usd\":0.0042,"
+						  "\"usage\":{\"input_tokens\":20,\"cache_read_input_tokens\":8,\"output_tokens\":4}}\n"),
+		QByteArray());
+	expect(claudeStreamParsed.ok && claudeStreamParsed.text == QStringLiteral("Hi there") && claudeStreamParsed.cachedInputTokens == 8
+			&& claudeStreamParsed.costUsd > 0.004 && claudeStreamParsed.costUsd < 0.005,
+		"Claude Code stream-json result, cached tokens, and cost are extracted.");
+	const AiChatResponse maxTurns = parseAiHarnessOutput(QStringLiteral("claude-code"), 1,
+		QByteArrayLiteral("{\"type\":\"result\",\"subtype\":\"error_max_turns\",\"is_error\":true,\"result\":\"\"}"), QByteArray());
+	expect(!maxTurns.ok && maxTurns.errorMessage.contains(QStringLiteral("turn limit")),
+		"Claude Code error_max_turns gives an actionable message.", maxTurns.errorMessage);
 }
 
 void checkRuns(const QString& fake)
@@ -246,7 +286,37 @@ void checkRuns(const QString& fake)
 
 	qputenv("FAKE_HARNESS_ANSWER", "OK");
 	const AiChatResponse codex = ask(question(QStringLiteral("codex"), fake));
-	expect(codex.ok && codex.text == QStringLiteral("OK") && codex.inputTokens == 120 && codex.outputTokens == 30, "Codex answers through AiChatClient.", codex.errorMessage);
+	expect(codex.ok && codex.text == QStringLiteral("OK") && codex.inputTokens == 120 && codex.cachedInputTokens == 15 && codex.outputTokens == 30,
+		"Codex answers through AiChatClient with cached token counts.", codex.errorMessage);
+
+	// Streaming through Claude Code emits live TextDelta chunks and reports costUsd.
+	qputenv("FAKE_HARNESS_ANSWER", "Streamed reply!");
+	{
+		AiChatRequest streamReq = question(QStringLiteral("claude-code"), fake);
+		streamReq.stream = true;
+		AiChatClient streamClient;
+		std::optional<AiChatResponse> streamResp;
+		QString streamed;
+		QString err;
+		expect(streamClient.send(
+				   streamReq, QString(), [&streamResp](const AiChatResponse& r) { streamResp = r; }, &err,
+				   [&streamed](const AiChatStreamEvent& ev) {
+					   if (ev.kind == AiChatStreamEventKind::TextDelta) {
+						   streamed += ev.text;
+					   }
+				   }),
+			"Streaming Claude Code run should start.", err);
+		waitUntil([&streamResp] { return streamResp.has_value(); });
+		expect(streamResp && streamResp->ok && streamResp->text == QStringLiteral("Streamed reply!") && streamed == QStringLiteral("Streamed reply!")
+				&& streamResp->costUsd > 0.002 && streamResp->cachedInputTokens == 2,
+			"Claude Code streaming delivers partial text deltas, cached tokens, and cost.", streamed);
+	}
+	// Codex partial-fail exits 1 without turn.completed and must report failure.
+	qputenv("FAKE_HARNESS_MODE", "partial-fail");
+	const AiChatResponse partialFail = ask(question(QStringLiteral("codex"), fake));
+	expect(!partialFail.ok, "Codex exiting non-zero without turn.completed fails end to end.");
+	qputenv("FAKE_HARNESS_MODE", "ok");
+	qputenv("FAKE_HARNESS_ANSWER", "OK");
 
 	// Cancelling ends what the tool started too: node starting Codex's own binary, here a child
 	// that keeps writing to a file.
@@ -290,6 +360,14 @@ void checkRuns(const QString& fake)
 	const AiHarnessLoginStatus out = aiHarnessLoginStatus(QStringLiteral("claude-code"), fake);
 	expect(out.known && !out.signedIn && aiHarnessLoginStatusText(QStringLiteral("claude-code"), out).contains(QStringLiteral("claude auth login")), "And who is not.");
 	qunsetenv("FAKE_HARNESS_SIGNED_IN");
+	// Pre-cancelled login check returns immediately without waiting for the tool.
+	qputenv("FAKE_HARNESS_MODE", "slow-login");
+	std::atomic_bool cancelledFlag {true};
+	QElapsedTimer cancelClock;
+	cancelClock.start();
+	const AiHarnessLoginStatus cancelledLogin = aiHarnessLoginStatus(QStringLiteral("claude-code"), fake, 20000, &cancelledFlag);
+	expect(!cancelledLogin.known && cancelClock.elapsed() < 2000, "A cancelled login check stops promptly.");
+	qputenv("FAKE_HARNESS_MODE", "ok");
 	qunsetenv("ANTHROPIC_API_KEY");
 }
 

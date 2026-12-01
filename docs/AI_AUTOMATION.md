@@ -45,28 +45,31 @@ and `src/core/ai_workflows.*`. It registers provider-neutral capability
 descriptors, connector descriptors, configurable model descriptors,
 credential-source redaction, safe AI-callable tools, workflow manifests, and
 opt-in settings used by the Qt preferences surface, inspector, CLI, settings
-storage, and smoke tests. Text questions reach a provider through
-`src/core/ai_transport.*`, which speaks three wire formats: OpenAI-compatible
-Chat Completions (OpenAI itself, and local runtimes and proxies such as Ollama,
-LM Studio, llama.cpp's server, and vLLM), Anthropic's Messages API, and Gemini's
-generateContent. Building each request and reading each answer are plain
-functions, tested against every provider's shapes; the client sends one request
-at a time over Qt Network, with a total timeout, cancellation, and every
-failure named (credential, rate limit, refusal, network, timeout, provider
-error). Requests can ask for one JSON object matching a JSON Schema instead of
-prose: OpenAI-compatible endpoints get `response_format` with a strict
-`json_schema`, Claude gets `output_config.format`, and Gemini gets
-`responseMimeType` with its OpenAPI-style `responseSchema`; bounds the
-providers do not accept are checked locally after the answer
-(`aiJsonSchemaProblems`), and the JSON is found in fenced or chatty answers too
-(`extractAiJsonObject`). Pictures go through `src/core/ai_image_transport.*`:
-OpenAI's Images API (generations, and edits as multipart forms), Gemini's
-generateContent with image output, and the Stable Diffusion web UI API of
-AUTOMATIC1111, Forge and SD.Next (txt2img and img2img, with native tiling).
-The image client asks again where a provider draws one picture per call,
-fetches pictures answered as links without the key, and shares the text
-client's timeout, cancellation, and named failures. The proposal experiments
-below remain deterministic, reviewable, and do not write files.
+storage, and smoke tests. Text questions reach a provider through `src/core/ai_transport.*`, which speaks
+three wire formats: OpenAI-compatible Chat Completions (OpenAI itself, and local
+runtimes and proxies such as Ollama, LM Studio, llama.cpp's server, and vLLM),
+Anthropic's Messages API, and Gemini's generateContent. Building each request
+and reading each answer are plain functions, tested against every provider's
+shapes; the client sends one request at a time over Qt Network, a CLI harness,
+or the optional ggml runtime, with live streaming (`AiChatStreamEvent`), model
+discovery (`AiModelListClient`), a total timeout, cancellation, cached-token and
+cost reporting where exposed, and every failure named (credential, rate limit,
+refusal, network, timeout, provider error). Requests can ask for one JSON object
+matching a JSON Schema instead of prose: OpenAI-compatible endpoints get
+`response_format` with a strict `json_schema`, Claude gets
+`output_config.format`, and Gemini gets `responseMimeType` with its
+OpenAPI-style `responseSchema`; bounds the providers do not accept are checked
+locally after the answer (`aiJsonSchemaProblems`), and the JSON is found in
+fenced or chatty answers too (`extractAiJsonObject`). Pictures go through
+`src/core/ai_image_transport.*`: OpenAI's Images API (generations, and edits as
+multipart forms), Gemini's generateContent with image output, and the Stable
+Diffusion web UI API of AUTOMATIC1111, Forge and SD.Next (txt2img and img2img,
+with native tiling). The image client asks again where a provider draws one
+picture per call, fetches pictures answered as links without the key (blocking
+private/loopback targets when the originating endpoint is remote and bounding
+download size), and shares the text client's timeout, queued cancellation, and
+named failures. The proposal experiments below remain deterministic, reviewable,
+and do not write files.
 Milestone 8 adds Advanced Studio proposal helpers for shader scaffolds, entity
 definition snippets, package validation plans, batch conversion recipes, and a
 proposal review surface that exposes summary, context, staged outputs, tool

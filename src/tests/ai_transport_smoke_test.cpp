@@ -606,6 +606,95 @@ void checkClient()
 	expect(!calledBack, "A destroyed client never calls back.");
 }
 
+void checkStreamingAndModels()
+{
+	// SSE line parsing for OpenAI, Claude, and Gemini.
+	QString delta;
+	AiChatResponse acc;
+	expect(parseAiStreamSseData(QStringLiteral("openai"), QString(),
+			   QByteArrayLiteral("{\"model\":\"gpt-stream\",\"choices\":[{\"delta\":{\"content\":\"Hello \"},\"finish_reason\":null}]}"), &acc, &delta)
+			&& delta == QStringLiteral("Hello ") && acc.model == QStringLiteral("gpt-stream"),
+		"OpenAI SSE delta and model are parsed.");
+	delta.clear();
+	expect(parseAiStreamSseData(QStringLiteral("openai"), QString(),
+			   QByteArrayLiteral("{\"choices\":[{\"delta\":{\"content\":\"world\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":2,\"prompt_tokens_details\":{\"cached_tokens\":4}}}"),
+			   &acc, &delta)
+			&& delta == QStringLiteral("world") && acc.inputTokens == 10 && acc.outputTokens == 2 && acc.cachedInputTokens == 4,
+		"OpenAI SSE finish reason, usage, and cached tokens are parsed.");
+
+	AiChatResponse claudeAcc;
+	delta.clear();
+	parseAiStreamSseData(QStringLiteral("claude"), QStringLiteral("message_start"),
+		QByteArrayLiteral("{\"type\":\"message_start\",\"message\":{\"model\":\"claude-stream\",\"usage\":{\"input_tokens\":50,\"cache_read_input_tokens\":12}}}"), &claudeAcc, &delta);
+	QString claudeDelta;
+	parseAiStreamSseData(QStringLiteral("claude"), QStringLiteral("content_block_delta"),
+		QByteArrayLiteral("{\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"Sealed.\"}}"), &claudeAcc, &claudeDelta);
+	parseAiStreamSseData(QStringLiteral("claude"), QStringLiteral("message_delta"),
+		QByteArrayLiteral("{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":3}}"), &claudeAcc, &delta);
+	expect(claudeDelta == QStringLiteral("Sealed.") && claudeAcc.model == QStringLiteral("claude-stream") && claudeAcc.inputTokens == 50 && claudeAcc.cachedInputTokens == 12
+			&& claudeAcc.outputTokens == 3,
+		"Claude SSE events accumulate model, usage, cached tokens, and text.");
+
+	AiChatResponse geminiAcc;
+	delta.clear();
+	parseAiStreamSseData(QStringLiteral("gemini"), QString(),
+		QByteArrayLiteral("{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Fix leak\"}]},\"finishReason\":\"STOP\"}],\"usageMetadata\":{\"promptTokenCount\":20,\"candidatesTokenCount\":5,\"cachedContentTokenCount\":7},\"modelVersion\":\"gemini-stream\"}"),
+		&geminiAcc, &delta);
+	expect(delta == QStringLiteral("Fix leak") && geminiAcc.model == QStringLiteral("gemini-stream") && geminiAcc.cachedInputTokens == 7,
+		"Gemini SSE events parse text, model, and cached tokens.");
+
+	// End-to-end SSE streaming via FakeAiProvider.
+	FakeAiProvider provider;
+	expect(provider.listening(), "Streaming fake provider should listen.");
+	const QByteArray sseBody = QByteArrayLiteral(
+		"data: {\"model\":\"llama-stream\",\"choices\":[{\"delta\":{\"content\":\"Brush \"},\"finish_reason\":null}]}\n\n"
+		"data: {\"model\":\"llama-stream\",\"choices\":[{\"delta\":{\"content\":\"sealed.\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":15,\"completion_tokens\":4}}\n\n"
+		"data: [DONE]\n\n");
+	provider.answerInTurn(200, sseBody, QByteArrayLiteral("text/event-stream"));
+	AiChatClient client;
+	AiChatRequest streamReq = question(QStringLiteral("local-offline"), QStringLiteral("llama-stream"), provider.baseUrl(QStringLiteral("/v1")));
+	streamReq.stream = true;
+	QString streamed;
+	std::optional<AiChatResponse> finalResp;
+	QString error;
+	expect(client.send(
+			   streamReq, QString(), [&finalResp](const AiChatResponse& r) { finalResp = r; }, &error,
+			   [&streamed](const AiChatStreamEvent& ev) {
+				   if (ev.kind == AiChatStreamEventKind::TextDelta) {
+					   streamed += ev.text;
+				   }
+			   }),
+		"SSE streaming request should start.");
+	expect(waitUntil([&finalResp] { return finalResp.has_value(); }), "SSE streaming request should complete.");
+	expect(finalResp && finalResp->ok && finalResp->text == QStringLiteral("Brush sealed.") && streamed == QStringLiteral("Brush sealed.")
+			&& finalResp->inputTokens == 15 && finalResp->outputTokens == 4,
+		"SSE streaming delivers deltas and final assembled response.");
+
+	// Model discovery: /v1/models and fallback to Ollama /api/tags.
+	AiModelListClient listClient;
+	std::optional<AiModelListResponse> listResp;
+	provider.clear();
+	provider.answerInTurn(200, QByteArrayLiteral("{\"data\":[{\"id\":\"qwen2.5:14b\"},{\"id\":\"llama3.2:latest\"}]}"));
+	expect(listClient.fetch(QStringLiteral("local-offline"), provider.baseUrl(QStringLiteral("/v1")), QString(),
+			   [&listResp](const AiModelListResponse& r) { listResp = r; }, &error),
+		"Model discovery should start.");
+	expect(waitUntil([&listResp] { return listResp.has_value(); }), "Model discovery should finish.");
+	expect(listResp && listResp->ok && listResp->models.contains(QStringLiteral("qwen2.5:14b")) && listResp->models.contains(QStringLiteral("llama3.2:latest")),
+		"OpenAI-compatible /v1/models response is parsed.");
+
+	listResp.reset();
+	provider.clear();
+	provider.answerInTurn(404, QByteArrayLiteral("Not Found"));
+	provider.answerInTurn(200, QByteArrayLiteral("{\"models\":[{\"name\":\"mistral:7b\"},{\"name\":\"codellama:13b\"}]}"));
+	expect(listClient.fetch(QStringLiteral("local-offline"), provider.baseUrl(QStringLiteral("/v1")), QString(),
+			   [&listResp](const AiModelListResponse& r) { listResp = r; }, &error),
+		"Ollama fallback model discovery should start.");
+	expect(waitUntil([&listResp] { return listResp.has_value(); }), "Ollama fallback model discovery should finish.");
+	expect(listResp && listResp->ok && listResp->models.contains(QStringLiteral("mistral:7b")) && provider.exchanges().size() == 2
+			&& provider.exchanges().last().path == "/api/tags",
+		"Model discovery falls back to Ollama /api/tags when /v1/models returns 404.");
+}
+
 } // namespace
 
 int main(int argc, char** argv)
@@ -620,6 +709,7 @@ int main(int argc, char** argv)
 	checkConnections();
 	checkConsentKeys();
 	checkClient();
+	checkStreamingAndModels();
 	if (failures > 0) {
 		std::cerr << failures << " AI transport check(s) failed.\n";
 		return EXIT_FAILURE;

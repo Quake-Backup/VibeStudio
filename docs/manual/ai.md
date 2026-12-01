@@ -42,7 +42,8 @@ group holds three switches:
   Codex with your own login, and Custom Command. A project's first request to
   each of them waits for your approval (see
   [Preview and approve requests](#preview-and-approve-requests)).
-- **Allow agentic workflows** is Planned and does nothing yet.
+- **Allow agentic workflows** is Planned and does nothing yet; it can be opted
+  into with either local or cloud connectors once enabled.
 
 **Text Model** sets up the connector that the Assistant, **Generate Level**,
 **Edit Map with AI** and `ai ask` use, one connector at a time:
@@ -50,9 +51,10 @@ group holds three switches:
 | Field | What it holds |
 | --- | --- |
 | **Connector** | The connector whose settings are shown below. |
-| **Model** | The model's name as the provider or runtime lists it. For **Local GGUF Model (ggml)**, the `.gguf` file, which **Browse** picks. |
+| **Model** | The model's name as the provider or runtime lists it. Choose **Models** to discover available models from the connector and populate auto-completion. For **Local GGUF Model (ggml)**, the `.gguf` file, which **Browse** picks. |
 | **Endpoint** | The provider's or runtime's address; empty uses the provider's own. For Claude Code, Codex and Custom Command it reads **Program**: the tool's program, which **Browse** picks for Claude Code and Codex, or Custom Command's command line. The GGUF connector has none. |
-| **Key** | Where the API key comes from. For Claude Code, Codex and Custom Command it reads **Sign-in**: the tool keeps its own login. |
+| **Key Variable** | For API-key connectors, the environment variable name to read (customisable per provider) with **Refresh Keys** to re-read environment variables without restarting SlopStudio. |
+| **Key** | Whether the API key variable was found. For Claude Code, Codex and Custom Command it reads **Sign-in**: the tool keeps its own login. |
 | **Status** | What text features use now, and what stops them. |
 
 - **Use This Connector** makes the connector shown the one text features ask.
@@ -60,8 +62,11 @@ group holds three switches:
   cloud **Reasoning** connector stays chosen for when you allow them again.
   The button is hidden while text features already use that connector, and
   greyed, with the reason in its tooltip, when the settings rule it out.
+  **Image Model** and **Sound Model** provide the same **Use This Connector**,
+  **Key Variable**, **Refresh Keys** and **Key** controls.
 - **Test Connection** asks the connector shown to reply OK and sends nothing
-  from your project.
+  from your project. It runs as a cancellable task in the **Activity Center**,
+  with an inline **Cancel** button while running.
 - **Ask Again Before Sending** forgets every approval.
 
 **Preferred Connectors** chooses a connector for each kind of work:
@@ -72,7 +77,7 @@ group holds three switches:
 | **Image** | **Generate Texture** and `ai image`, with its model under **Image Model**. Only connectors that can draw pictures are listed. |
 | **Audio** | **Generate Sound**, with its model under **Sound Model**. Only connectors that make sounds are listed. |
 | **Local** | Text features while **Allow cloud AI connectors** is off. Lists **Local/Offline Runtime** and **Local GGUF Model (ggml)**. |
-| **Coding (planned)**, **Vision (planned)**, **Voice (planned)**, **3D (planned)**, **Embeddings (planned)** | Nothing yet. |
+| **Planned capabilities (5)** | Collapsed by default: holds **Coding**, **Vision**, **Voice**, **3D** and **Embeddings** preferences reserved for upcoming features. |
 
 An entry the settings rule out stays listed, greyed, with the reason after its
 name and in its tooltip: **(needs cloud connectors)** for a connector that
@@ -207,7 +212,9 @@ its own grammar and records the model file's SHA-256 in its report.
 ## Use a cloud provider
 
 1. Put your provider's API key in an environment variable for your user
-   account (see the table below), then restart SlopStudio so it can read it.
+   account (see the table below), then choose **Refresh Keys** in **Settings** >
+   **AI and Automation** (or restart SlopStudio) so it can read it. You can also
+   change the **Key Variable** name if your environment uses another name.
 2. Open **Settings** > **AI and Automation**, untick **AI-free mode** and tick
    **Allow cloud AI connectors**.
 3. Under **Text Model**, pick the provider in **Connector** and type the
@@ -259,15 +266,30 @@ question already proposed:
 
 Then:
 
-1. Under **Send with the question**, tick what the model should see.
-2. Type your question and choose **Send** (<kbd>Ctrl</kbd>+<kbd>Enter</kbd>).
-3. Read the answer, with its token counts and the time it took. **Copy** copies
-   it, and **New** starts a fresh conversation.
+1. Use the inline connector picker beside the connection banner to switch
+   configured text connectors without leaving the panel, or choose **Connection**
+   to adjust settings.
+2. Under **Send with the question**, tick what the model should see (the header
+   shows an approximate token estimate), or choose **Attach File…** to include
+   an additional text, code, shader or map file. Unchanged context items are not
+   re-sent in full on follow-up turns in the same conversation.
+3. Type your question in the auto-growing input box and choose **Send**
+   (<kbd>Ctrl</kbd>+<kbd>Enter</kbd>). Answers stream live across HTTP, harness
+   and local GGUF transports.
+4. Read the answer, with its token counts (including cached tokens and reported
+   cost where available) and the time it took. Each fenced code block offers
+   **Copy code** and **Insert in Code** links, and each turn offers **Copy**,
+   **Edit & Resend** or **Retry**.
+5. Conversations are saved per project in the history dropdown at the top of the
+   panel. **New** starts a fresh conversation while keeping the previous one in
+   history; the delete button removes a saved conversation.
 
-While the model works, the panel counts the seconds and the **Activity Center**
-shows the request; **Cancel** or <kbd>Esc</kbd> stops it. Links in answers are
-shown and can be copied, but never open by themselves. In AI-free mode, the
-panel opens and explains which setting to change.
+While the model works, the panel streams output as it arrives and the
+**Activity Center** tracks the request; **Cancel** or <kbd>Esc</kbd> stops it.
+If a request fails, the question is restored for editing and **Retry** sends it
+again. External links in answers are shown and copied, never opened
+automatically. In AI-free mode, the panel opens and explains which setting to
+change.
 
 ## Choose what is sent
 
@@ -372,7 +394,7 @@ missing:
 | … has no endpoint. | Enter the **Endpoint**; a custom connector has no default. |
 | … sends to …, off this machine, and cloud connectors are not allowed. | Tick **Allow cloud AI connectors**, or use a local runtime. Claude Code, Codex and Custom Command always need it. |
 | No model is set for … | Type the **Model** name. |
-| … needs an API key in the … environment variable, which is not set. | Set the variable, then restart SlopStudio. |
+| … needs an API key in the … environment variable, which is not set. | Set the variable, then choose **Refresh Keys** in **Settings** > **AI and Automation** (or restart SlopStudio). |
 | This connector sends an API key, so its endpoint must be an https:// address unless it is on this computer. … | Change the **Endpoint** to an `https://` address, or to one on your own computer. |
 | … was not found (looked in: …). | Install Claude Code or Codex, or choose **Browse** next to **Program** and pick the program. |
 | … is not signed in. | Run `claude auth login` or `codex login` in a terminal. |
@@ -401,8 +423,9 @@ missing:
 
 ```sh
 slopstudio --cli ai status --json
+slopstudio --cli ai models --provider local-offline --json
 slopstudio --cli ai test-connection --json
-slopstudio --cli ai ask --prompt "why does qbsp report a leak?" --context-file build/qbsp.log --dry-run
+slopstudio --cli ai ask --prompt "why does qbsp report a leak?" --context-file build/qbsp.log --stream --dry-run
 ```
 
 `--dry-run` prints the request without your key and sends nothing. A command
@@ -431,8 +454,9 @@ slopstudio --cli map generate --generator quake-mapgen --prompt "Quake 2 deathma
 | Task | Command |
 | --- | --- |
 | Show AI settings, keys found and connectors | `ai status`, `ai connectors` |
+| Discover available models for a connector | `ai models` |
 | Check the text model answers | `ai test-connection` |
-| Ask a question, with files as context | `ai ask` |
+| Ask a question, with files as context (`--stream` for live output) | `ai ask` |
 | Draw or edit pictures | `ai image` |
 | Generate or plan a level | `map generate`, `map plan`; `--generator quake-mapgen` for Quake-MapGen, `--ranker ggml` in ggml builds |
 | Propose and apply map edits | `map ai-edit` |

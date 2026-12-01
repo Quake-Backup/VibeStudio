@@ -5,6 +5,7 @@
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QElapsedTimer>
+#include <QHostAddress>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -765,6 +766,7 @@ struct AiImageClient::State {
 	Progress progress;
 	int wanted = 1;
 	int timeoutMsecs = 5 * 60 * 1000;
+	bool originLocal = false;
 	bool cancelled = false;
 	bool timedOut = false;
 };
@@ -807,7 +809,8 @@ bool AiImageClient::send(const AiImageRequest& request, const QString& apiKey, C
 	}
 	AiHttpRequest http;
 	AiImageRequest first = request;
-	const AiImageApi api = aiImageApiFor(request.connectorId, aiEffectiveImageEndpoint(request.connectorId, request.endpoint));
+	const QString effectiveEndpoint = aiEffectiveImageEndpoint(request.connectorId, request.endpoint);
+	const AiImageApi api = aiImageApiFor(request.connectorId, effectiveEndpoint);
 	// Gemini draws one picture per call; ask it once per picture.
 	if (api == AiImageApi::GeminiImages) {
 		first.count = 1;
@@ -817,6 +820,7 @@ bool AiImageClient::send(const AiImageRequest& request, const QString& apiKey, C
 	}
 	m_state->request = first;
 	m_state->api = api;
+	m_state->originLocal = aiEndpointIsLocal(effectiveEndpoint);
 	m_state->apiKey = apiKey;
 	m_state->secrets = apiKey.isEmpty() ? QStringList() : QStringList {apiKey};
 	m_state->gathered = AiImageResponse();
@@ -875,9 +879,16 @@ bool AiImageClient::send(const AiImageRequest& request, const QString& apiKey, C
 				return;
 			}
 			if (download) {
+				constexpr qsizetype kMaxImageDownloadBytes = 50 * 1024 * 1024;
 				if (status < 200 || status >= 300 || body.isEmpty()) {
 					failed.failure = AiChatFailure::Provider;
 					failed.errorMessage = QCoreApplication::translate("SlopStudioAiImageTransport", "The picture's link answered HTTP %1.").arg(status);
+					finish(failed);
+					return;
+				}
+				if (body.size() > kMaxImageDownloadBytes) {
+					failed.failure = AiChatFailure::BadResponse;
+					failed.errorMessage = QCoreApplication::translate("SlopStudioAiImageTransport", "The linked picture is larger than the 50 MB limit.");
 					finish(failed);
 					return;
 				}
@@ -924,6 +935,19 @@ bool AiImageClient::send(const AiImageRequest& request, const QString& apiKey, C
 					finish(failed);
 					return;
 				}
+				if (!state.originLocal) {
+					const QHostAddress addr(next.url.host());
+					const bool privateTarget = aiEndpointIsLocal(next.url.toString())
+						|| (!addr.isNull() && (addr.isLoopback() || addr.isLinkLocal() || addr.isPrivateUse() || addr.isUniqueLocalUnicast()));
+					if (privateTarget) {
+						failed = state.gathered;
+						failed.failure = AiChatFailure::BadResponse;
+						failed.errorMessage = QCoreApplication::translate("SlopStudioAiImageTransport",
+							"Refused to fetch a linked picture from a local or private network address (%1).").arg(next.url.host());
+						finish(failed);
+						return;
+					}
+				}
 				(*start)(next, true);
 				return;
 			}
@@ -957,7 +981,7 @@ void AiImageClient::cancel()
 {
 	if (QNetworkReply* reply = m_state->reply) {
 		m_state->cancelled = true;
-		reply->abort();
+		QMetaObject::invokeMethod(reply, &QNetworkReply::abort, Qt::QueuedConnection);
 	}
 }
 

@@ -266,6 +266,7 @@ release is cut; [docs/RELEASING.md](docs/RELEASING.md) explains how.
 - **Command line:** `compiler rerun` accepts `--timeout-ms`; 0, the default, means no limit.
 - **Command line:** `model targets` and `model prepare` take `--accept-omissions` and exit 4 with that hint when only omissions block the import.
 - **Materials:** Reading a library can be cancelled, with **Read Again**.
+- **AI:** Live streaming across HTTP, harness and local GGUF transports (including i ask --stream), model discovery in Settings and i models, per-project Assistant conversation history, inline connector switching, code-block Copy/Insert and per-turn Retry/Edit actions, file attachment, context deduplication, custom API key environment variable fields with live Refresh Keys, and Image/Sound Model settings parity.
 
 ### Changed
 
@@ -558,6 +559,7 @@ release is cut; [docs/RELEASING.md](docs/RELEASING.md) explains how.
 - **Build:** FTEQCC's `.lno` line-number file is registered with the build's outputs.
 - **Build:** The Levels page's compiler profile list no longer offers QuakeC profiles, which cannot compile a map.
 - **Build:** **Launch Game** (Ctrl+G) asks about unsaved Code files first, as a build does. **Build and Launch** still asks only once.
+- **AI:** Hardened harness invocation, exit-code validation and Windows shim resolution, queued network abort cancellation, added SSRF/size guards for linked image fetches, and made Test Connection and generator tasks cancellable from the Activity Center.
 
 ### Security
 

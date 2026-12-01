@@ -80,6 +80,9 @@ struct AiChatRequest {
 	// turned into a grammar there (core/ai_json_grammar.h); other transports
 	// ignore it.
 	QString grammar;
+	// Ask the transport to stream incremental text deltas as they arrive.
+	// Ignored when responseSchema is set.
+	bool stream = false;
 };
 
 // What a request becomes before it goes: the HTTP request a provider adapter
@@ -132,6 +135,9 @@ struct AiChatResponse {
 	bool truncated = false;
 	int inputTokens = -1;
 	int outputTokens = -1;
+	int cachedInputTokens = -1;
+	// Reported cost in USD when the provider or harness supplies it; negative when unknown.
+	double costUsd = -1.0;
 	// The model that answered, as the provider reported it.
 	QString model;
 	// The Local GGUF connector: the model file's SHA-256 and the settings it
@@ -146,6 +152,33 @@ struct AiChatResponse {
 	QString errorMessage;
 	qint64 elapsedMsecs = 0;
 };
+
+enum class AiChatStreamEventKind {
+	TextDelta,
+	Status,
+	ToolCallDelta,
+};
+
+struct AiChatStreamEvent {
+	AiChatStreamEventKind kind = AiChatStreamEventKind::TextDelta;
+	QString text;
+};
+
+// Parses one SSE data payload (after "data:") for OpenAI-compatible, Anthropic Messages, or
+// Gemini streamGenerateContent. Updates `accumulated` and puts any incremental text into
+// `textDelta`. Returns true when the payload was recognised (including "[DONE]").
+bool parseAiStreamSseData(const QString& connectorId, const QString& eventName, const QByteArray& data, AiChatResponse* accumulated, QString* textDelta = nullptr);
+
+struct AiModelListResponse {
+	bool ok = false;
+	QStringList models;
+	int httpStatus = 0;
+	AiChatFailure failure = AiChatFailure::None;
+	QString errorMessage;
+};
+
+bool buildAiModelListRequest(const QString& connectorId, const QString& endpoint, const QString& apiKey, AiHttpRequest* out, QString* error = nullptr);
+[[nodiscard]] AiModelListResponse parseAiModelListResponse(const QString& connectorId, int httpStatus, const QByteArray& body);
 
 // Connectors that answer text: through one of the three wire formats, a
 // harness, or the GGUF runtime (present or not in this build).
@@ -294,6 +327,7 @@ AiContextItem makeAiContextItem(const QString& id, const QString& label, const Q
 class AiChatClient {
 public:
 	using Callback = std::function<void(const AiChatResponse&)>;
+	using StreamCallback = std::function<void(const AiChatStreamEvent&)>;
 
 	// Uses the given network manager, or owns one.
 	explicit AiChatClient(QNetworkAccessManager* network = nullptr);
@@ -303,9 +337,10 @@ public:
 
 	// Starts the request; `done` runs once, with the answer or the failure,
 	// from the event loop: an HTTP reply, a harness's process, or a GGUF
-	// model on a worker thread. Returns false, and says why, when nothing
-	// started.
-	bool send(const AiChatRequest& request, const QString& apiKey, Callback done, QString* error = nullptr);
+	// model on a worker thread. When `onStream` is supplied and the request
+	// asks for prose, incremental deltas arrive before `done`. Returns false,
+	// and says why, when nothing started.
+	bool send(const AiChatRequest& request, const QString& apiKey, Callback done, QString* error = nullptr, StreamCallback onStream = {});
 	// Stops the request in flight; `done` then runs with Cancelled.
 	void cancel();
 	[[nodiscard]] bool busy() const;
@@ -314,9 +349,29 @@ public:
 	[[nodiscard]] int timeoutMsecs() const;
 
 private:
-	bool sendHarness(const AiChatRequest& request, Callback done, QString* error);
-	bool sendGguf(const AiChatRequest& request, Callback done, QString* error);
+	bool sendHarness(const AiChatRequest& request, Callback done, StreamCallback onStream, QString* error);
+	bool sendGguf(const AiChatRequest& request, Callback done, StreamCallback onStream, QString* error);
 
+	struct State;
+	std::unique_ptr<State> m_state;
+};
+
+// Queries a connector's available models asynchronously (HTTP /models, Ollama /api/tags,
+// Claude Code presets, or GGUF folder scan).
+class AiModelListClient {
+public:
+	using Callback = std::function<void(const AiModelListResponse&)>;
+
+	explicit AiModelListClient(QNetworkAccessManager* network = nullptr);
+	~AiModelListClient();
+	AiModelListClient(const AiModelListClient&) = delete;
+	AiModelListClient& operator=(const AiModelListClient&) = delete;
+
+	bool fetch(const QString& connectorId, const QString& endpoint, const QString& apiKey, Callback done, QString* error = nullptr);
+	void cancel();
+	[[nodiscard]] bool busy() const;
+
+private:
 	struct State;
 	std::unique_ptr<State> m_state;
 };

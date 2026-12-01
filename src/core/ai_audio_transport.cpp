@@ -438,7 +438,7 @@ void AiSoundClient::cancel()
 {
 	if (QNetworkReply* reply = m_state->reply) {
 		m_state->cancelled = true;
-		reply->abort();
+		QMetaObject::invokeMethod(reply, &QNetworkReply::abort, Qt::QueuedConnection);
 	}
 }
 

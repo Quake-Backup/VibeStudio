@@ -1093,6 +1093,11 @@ QLabel#statusChip[operationState="completed"] { color: @stateSuccess; }
 QLabel#statusChip[operationState="warning"], QLabel#statusChip[operationState="cancelled"] { color: @stateWarning; }
 QLabel#statusChip[operationState="failed"] { color: @danger; }
 QLabel#statusChip[operationState="running"], QLabel#statusChip[operationState="loading"], QLabel#statusChip[operationState="queued"] { color: @stateInfo; }
+QLabel#assistantConnection { padding: 4px 8px; border-radius: @radiusSmall; border: @bw solid @borderSubtle; background: @surface; color: @text; font-size: @smallPt; }
+QLabel#assistantConnection[state="ready"] { @chipSuccess }
+QLabel#assistantConnection[state="local"] { @chipInfo }
+QLabel#assistantConnection[state="blocked"] { @chipWarning }
+QLabel#assistantStatus { color: @textMuted; font-size: @smallPt; }
 QLabel#codeFilesStatus, QLabel#codeFilesFilterStatus { color: @textMuted; font-size: @smallPt; padding: 0px 2px; }
 QLabel#loadingTitle { font-weight: 600; color: @text; }
 QLabel#loadingDetail { color: @textMuted; }

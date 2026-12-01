@@ -350,7 +350,7 @@ QString aiGgufRuntimeVersion()
 	return QStringLiteral("llama.cpp %1, CPU").arg(QStringLiteral(SLOPSTUDIO_GGML_REVISION).left(7));
 }
 
-AiGgufResult runAiGguf(const AiGgufRequest& request, const std::atomic_bool* cancelled)
+AiGgufResult runAiGguf(const AiGgufRequest& request, const std::atomic_bool* cancelled, const std::function<void(const QString&)>& onToken)
 {
 	AiGgufResult result;
 	if (const QString problem = aiGgufModelProblem(request.modelPath); !problem.isEmpty()) {
@@ -435,6 +435,38 @@ AiGgufResult runAiGguf(const AiGgufRequest& request, const std::atomic_bool* can
 		result.threads = threads;
 		result.contextTokens = context;
 		std::string text;
+		std::string pendingUtf8;
+		const auto flushUtf8 = [&pendingUtf8, &onToken](bool finalFlush) {
+			if (!onToken || pendingUtf8.empty()) {
+				return;
+			}
+			size_t complete = pendingUtf8.size();
+			if (!finalFlush) {
+				// Keep an incomplete trailing multi-byte UTF-8 sequence until the next token arrives.
+				size_t tail = 0;
+				while (tail < complete && tail < 3 && (static_cast<unsigned char>(pendingUtf8[complete - 1 - tail]) & 0xC0) == 0x80) {
+					++tail;
+				}
+				if (tail < complete) {
+					const unsigned char lead = static_cast<unsigned char>(pendingUtf8[complete - 1 - tail]);
+					size_t expected = 1;
+					if ((lead & 0xE0) == 0xC0) {
+						expected = 2;
+					} else if ((lead & 0xF0) == 0xE0) {
+						expected = 3;
+					} else if ((lead & 0xF8) == 0xF0) {
+						expected = 4;
+					}
+					if (tail + 1 < expected) {
+						complete -= tail + 1;
+					}
+				}
+			}
+			if (complete > 0) {
+				onToken(QString::fromUtf8(pendingUtf8.data(), qsizetype(complete)));
+				pendingUtf8.erase(0, complete);
+			}
+		};
 		// Up to maxOutput tokens, and one more sample to tell a finished answer from a cut one.
 		for (int index = 0;; ++index) {
 			if (stopRequested(cancelled)) {
@@ -451,7 +483,12 @@ AiGgufResult runAiGguf(const AiGgufRequest& request, const std::atomic_bool* can
 				result.truncated = true;
 				break;
 			}
-			text += tokenPiece(model.vocab, token);
+			const std::string piece = tokenPiece(model.vocab, token);
+			text += piece;
+			if (onToken && !piece.empty()) {
+				pendingUtf8 += piece;
+				flushUtf8(false);
+			}
 			++result.outputTokens;
 			raw.n_tokens = 1;
 			setBatchItem(raw, 0, token, llama_pos(prompt.size() + size_t(index)), true);
@@ -462,6 +499,7 @@ AiGgufResult runAiGguf(const AiGgufRequest& request, const std::atomic_bool* can
 				throw std::runtime_error("llama.cpp could not decode the output");
 			}
 		}
+		flushUtf8(true);
 		result.text = QString::fromUtf8(text.data(), qsizetype(text.size()));
 		result.ok = true;
 	} catch (const Cancelled&) {
@@ -484,7 +522,7 @@ QString aiGgufRuntimeVersion()
 	return {};
 }
 
-AiGgufResult runAiGguf(const AiGgufRequest&, const std::atomic_bool*)
+AiGgufResult runAiGguf(const AiGgufRequest&, const std::atomic_bool*, const std::function<void(const QString&)>&)
 {
 	AiGgufResult result;
 	result.error = aiGgufRuntimeMissingText();

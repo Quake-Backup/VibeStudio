@@ -37,6 +37,7 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QStatusBar>
+#include <QToolButton>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -95,10 +96,13 @@ void ApplicationShell::registerAiGenerationCommands()
 		QStringLiteral("sparkle"), [this] { showSoundGenerator(); });
 }
 
-QString ApplicationShell::beginGenerationTask(const QString& title, const QString& detail)
+QString ApplicationShell::beginGenerationTask(const QString& title, const QString& detail, std::function<void()> onCancel)
 {
 	// Shown as Activity rows, as the Assistant's questions are.
-	const QString id = m_activity.createTask(title, detail, QStringLiteral("ai"), OperationState::Running, false);
+	const QString id = m_activity.createTask(title, detail, QStringLiteral("ai"), OperationState::Running, static_cast<bool>(onCancel));
+	if (onCancel) {
+		m_generationCancelCallbacks.insert(id, std::move(onCancel));
+	}
 	m_activity.appendLog(id, OperationState::Running, detail);
 	refreshActivityCenter(id);
 	return id;
@@ -106,6 +110,7 @@ QString ApplicationShell::beginGenerationTask(const QString& title, const QStrin
 
 void ApplicationShell::endGenerationTask(const QString& id, bool succeeded, bool cancelled, const QString& summary)
 {
+	m_generationCancelCallbacks.remove(id);
 	if (!m_activity.contains(id)) {
 		return;
 	}
@@ -169,6 +174,58 @@ QStringList ApplicationShell::generationTextureNames(const QString& game) const
 	return names;
 }
 
+bool ApplicationShell::confirmAiRequestConsent(const QString& objectPrefix, const QString& displayName, const QString& host, const QString& consentKey,
+	const AiHttpRequest& request, const QString& explanationText)
+{
+	if (m_settings.aiContextConsentGiven(m_settings.currentProjectPath(), consentKey)) {
+		return true;
+	}
+	QDialog dialog(this);
+	dialog.setObjectName(objectPrefix + QStringLiteral("Dialog"));
+	dialog.setWindowTitle(tr("Send to %1?").arg(displayName));
+	dialog.setAccessibleName(dialog.windowTitle());
+	dialog.resize(680, 540);
+	auto* layout = new QVBoxLayout(&dialog);
+	auto* explanation = new QLabel(explanationText);
+	explanation->setWordWrap(true);
+	layout->addWidget(explanation);
+	auto* text = new QPlainTextEdit;
+	text->setObjectName(objectPrefix + QStringLiteral("Request"));
+	text->setAccessibleName(tr("The request that will be sent"));
+	text->setReadOnly(true);
+	text->setLineWrapMode(QPlainTextEdit::WidgetWidth);
+	text->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+	const QString readable = describeAiHttpRequest(request, AiRequestView::Readable);
+	const QString rawText = describeAiHttpRequest(request, AiRequestView::Raw);
+	text->setPlainText(readable);
+	layout->addWidget(text, 1);
+	auto* raw = new QCheckBox(tr("Show the raw JSON"));
+	raw->setObjectName(objectPrefix + QStringLiteral("RequestRaw"));
+	connect(raw, &QCheckBox::toggled, text, [text, readable, rawText](bool shown) { text->setPlainText(shown ? rawText : readable); });
+	layout->addWidget(raw);
+	auto* remember = new QCheckBox(tr("Don't ask again for this project and %1").arg(host));
+	remember->setObjectName(objectPrefix + QStringLiteral("Remember"));
+	remember->setChecked(true);
+	layout->addWidget(remember);
+	auto* buttons = new QDialogButtonBox;
+	QPushButton* send = buttons->addButton(tr("Send"), QDialogButtonBox::AcceptRole);
+	send->setObjectName(objectPrefix + QStringLiteral("Send"));
+	buttons->addButton(QDialogButtonBox::Cancel);
+	connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+	connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+	layout->addWidget(buttons);
+	// Cancel is the safe answer, so it is where Enter lands.
+	buttons->button(QDialogButtonBox::Cancel)->setDefault(true);
+	if (dialog.exec() != QDialog::Accepted) {
+		return false;
+	}
+	if (remember->isChecked()) {
+		m_settings.setAiContextConsentGiven(m_settings.currentProjectPath(), consentKey, true);
+		m_settings.sync();
+	}
+	return true;
+}
+
 bool ApplicationShell::confirmGenerationSend(const QString& connectorId, const QString& displayName, const QString& endpoint, const AiHttpRequest& request,
 	const QString& explanationText)
 {
@@ -183,57 +240,16 @@ bool ApplicationShell::confirmGenerationSend(const QString& connectorId, const Q
 		target.program = aiHarnessProgram(connectorId, endpoint);
 		destination = aiTextConnectionConsentKey(target);
 	}
-	if (m_settings.aiContextConsentGiven(m_settings.currentProjectPath(), destination)) {
-		return true;
-	}
-	QDialog dialog(this);
-	dialog.setObjectName(QStringLiteral("generationConsentDialog"));
-	dialog.setWindowTitle(tr("Send to %1?").arg(displayName));
-	dialog.setAccessibleName(dialog.windowTitle());
-	dialog.resize(680, 540);
-	auto* layout = new QVBoxLayout(&dialog);
-	auto* explanation = new QLabel(!explanationText.isEmpty() ? explanationText
-			: aiTextTransport(connectorId) == AiTextTransport::Harness
-			? tr("The description and settings below go to %1 through %2, with your own login; nothing else from the project goes with them, and %2 runs in "
-				 "an empty folder with its tools turned off, so it can only answer. This is the first request from this project through %2, so here is exactly "
-				 "what will run:")
-				  .arg(host, aiHarnessToolName(connectorId))
-			: tr("The description and settings below go to %1 (%2); nothing else from the project goes with them, and your API key is sent only to "
-				 "authenticate. This is the first request from this project to %2, so here is exactly what will be sent:")
-				  .arg(displayName, host));
-	explanation->setWordWrap(true);
-	layout->addWidget(explanation);
-	auto* text = new QPlainTextEdit;
-	text->setObjectName(QStringLiteral("generationConsentRequest"));
-	text->setAccessibleName(tr("The request that will be sent"));
-	text->setReadOnly(true);
-	text->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
-	text->setPlainText(describeAiHttpRequest(request));
-	layout->addWidget(text, 1);
-	auto* raw = new QCheckBox(tr("Show the raw request"));
-	connect(raw, &QCheckBox::toggled, text, [text, request](bool shown) { text->setPlainText(describeAiHttpRequest(request, shown ? AiRequestView::Raw : AiRequestView::Readable)); });
-	layout->addWidget(raw);
-	auto* remember = new QCheckBox(tr("Don't ask again for this project and %1").arg(host));
-	remember->setObjectName(QStringLiteral("generationConsentRemember"));
-	remember->setChecked(true);
-	layout->addWidget(remember);
-	auto* buttons = new QDialogButtonBox;
-	QPushButton* send = buttons->addButton(tr("Send"), QDialogButtonBox::AcceptRole);
-	send->setObjectName(QStringLiteral("generationConsentSend"));
-	buttons->addButton(QDialogButtonBox::Cancel);
-	connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-	connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-	layout->addWidget(buttons);
-	// Cancel is the safe answer, so it is where Enter lands.
-	buttons->button(QDialogButtonBox::Cancel)->setDefault(true);
-	if (dialog.exec() != QDialog::Accepted) {
-		return false;
-	}
-	if (remember->isChecked()) {
-		m_settings.setAiContextConsentGiven(m_settings.currentProjectPath(), destination, true);
-		m_settings.sync();
-	}
-	return true;
+	const QString sentence = !explanationText.isEmpty() ? explanationText
+		: aiTextTransport(connectorId) == AiTextTransport::Harness
+		? tr("The description and settings below go to %1 through %2, with your own login; nothing else from the project goes with them, and %2 runs in "
+			 "an empty folder with its tools turned off, so it can only answer. This is the first request from this project through %2, so here is exactly "
+			 "what will run:")
+			  .arg(host, aiHarnessToolName(connectorId))
+		: tr("The description and settings below go to %1 (%2); nothing else from the project goes with them, and your API key is sent only to "
+			 "authenticate. This is the first request from this project to %2, so here is exactly what will be sent:")
+			  .arg(displayName, host);
+	return confirmAiRequestConsent(QStringLiteral("generationConsent"), displayName, host, destination, request, sentence);
 }
 
 void ApplicationShell::showLevelGenerator()
@@ -261,7 +277,13 @@ void ApplicationShell::showLevelGenerator()
 			statusBar()->showMessage(tr("Opened the generated level \"%1\". Choose Save to set its file location.").arg(result.plan.title), 8000);
 			return true;
 		};
-		hooks.beginTask = [this](const QString& title, const QString& detail) { return beginGenerationTask(title, detail); };
+		hooks.beginTask = [this](const QString& title, const QString& detail) {
+			return beginGenerationTask(title, detail, [this] {
+				if (m_levelGenerationDialog) {
+					m_levelGenerationDialog->cancelGeneration();
+				}
+			});
+		};
 		hooks.endTask = [this](const QString& id, bool succeeded, bool cancelled, const QString& summary) { endGenerationTask(id, succeeded, cancelled, summary); };
 		hooks.saveFolder = [this] {
 			const QString project = m_settings.currentProjectPath();
@@ -338,7 +360,13 @@ void ApplicationShell::showTextureGenerator()
 			}
 			return names;
 		};
-		hooks.beginTask = [this](const QString& title, const QString& detail) { return beginGenerationTask(title, detail); };
+		hooks.beginTask = [this](const QString& title, const QString& detail) {
+			return beginGenerationTask(title, detail, [this] {
+				if (m_textureGenerationDialog) {
+					m_textureGenerationDialog->cancelGeneration();
+				}
+			});
+		};
 		hooks.endTask = [this](const QString& id, bool succeeded, bool cancelled, const QString& summary) { endGenerationTask(id, succeeded, cancelled, summary); };
 		hooks.openAiSettings = [this] {
 			showSettingsCategory(QStringLiteral("ai"));
@@ -379,7 +407,13 @@ void ApplicationShell::showLevelAiEditor()
 			}
 			return report;
 		};
-		hooks.beginTask = [this](const QString& title, const QString& detail) { return beginGenerationTask(title, detail); };
+		hooks.beginTask = [this](const QString& title, const QString& detail) {
+			return beginGenerationTask(title, detail, [this] {
+				if (m_levelAiEditDialog) {
+					m_levelAiEditDialog->cancelRequest();
+				}
+			});
+		};
 		hooks.endTask = [this](const QString& id, bool succeeded, bool cancelled, const QString& summary) { endGenerationTask(id, succeeded, cancelled, summary); };
 		hooks.proposalFolder = [this] {
 			const QString project = m_settings.currentProjectPath();
@@ -441,7 +475,13 @@ void ApplicationShell::showSoundGenerator()
 			recordActivity(tr("Generated sound saved"), paths.value(0), QStringLiteral("audio"), OperationState::Completed,
 				tr("%n file(s) written", nullptr, int(paths.size())));
 		};
-		hooks.beginTask = [this](const QString& title, const QString& detail) { return beginGenerationTask(title, detail); };
+		hooks.beginTask = [this](const QString& title, const QString& detail) {
+			return beginGenerationTask(title, detail, [this] {
+				if (m_soundGenerationDialog) {
+					m_soundGenerationDialog->cancelGeneration();
+				}
+			});
+		};
 		hooks.endTask = [this](const QString& id, bool succeeded, bool cancelled, const QString& summary) { endGenerationTask(id, succeeded, cancelled, summary); };
 		hooks.openAiSettings = [this] {
 			showSettingsCategory(QStringLiteral("ai"));
@@ -485,14 +525,45 @@ QWidget* ApplicationShell::buildAiImageSettingsGroup()
 	m_aiImageEndpoint->setAccessibleName(tr("Image endpoint address"));
 	m_aiImageEndpoint->setToolTip(tr("Leave empty for the provider's own address. The local connector speaks the Stable Diffusion web UI's API, or OpenAI's at an address ending in /v1."));
 	layout->addRow(tr("Endpoint"), m_aiImageEndpoint);
+	auto* imageKeyRow = new QWidget;
+	auto* imageKeyLayout = new QHBoxLayout(imageKeyRow);
+	imageKeyLayout->setContentsMargins(0, 0, 0, 0);
+	imageKeyLayout->setSpacing(6);
+	m_aiImageCredentialVar = new QLineEdit;
+	m_aiImageCredentialVar->setObjectName(QStringLiteral("aiImageCredentialVar"));
+	m_aiImageCredentialVar->setAccessibleName(tr("Image API key environment variable"));
+	m_aiImageCredentialVar->setToolTip(tr("Name of the environment variable holding the API key for this connector."));
+	auto* refreshImageKeys = new QToolButton;
+	refreshImageKeys->setText(tr("Refresh Keys"));
+	refreshImageKeys->setToolTip(tr("Re-read API key environment variables from the operating system without restarting SlopStudio."));
+	connect(refreshImageKeys, &QToolButton::clicked, this, [this]() { refreshAiCredentialsNow(); });
+	imageKeyLayout->addWidget(m_aiImageCredentialVar, 1);
+	imageKeyLayout->addWidget(refreshImageKeys);
+	layout->addRow(tr("Key Variable"), imageKeyRow);
+	m_aiImageCredential = new QLabel;
+	m_aiImageCredential->setObjectName(QStringLiteral("aiImageCredential"));
+	m_aiImageCredential->setWordWrap(true);
+	m_aiImageCredential->setAccessibleName(tr("Image API key status"));
+	layout->addRow(tr("Key"), m_aiImageCredential);
 	m_aiImageStatus = new QLabel;
 	m_aiImageStatus->setObjectName(QStringLiteral("aiImageStatus"));
 	m_aiImageStatus->setWordWrap(true);
 	m_aiImageStatus->setAccessibleName(tr("Image connection status"));
 	layout->addRow(tr("Status"), m_aiImageStatus);
+	auto* imageActionRow = new QHBoxLayout;
+	imageActionRow->setSpacing(8);
+	m_aiImageUse = new QPushButton(tr("Use This Connector"));
+	m_aiImageUse->setObjectName(QStringLiteral("aiImageUse"));
+	m_aiImageUse->setAccessibleName(tr("Use this connector for image generation"));
+	m_aiImageUse->setToolTip(tr("Make this the connector the Texture Generator and ai image draw with."));
+	connect(m_aiImageUse, &QPushButton::clicked, this, [this]() { useAiImageConnector(m_aiImageConnector->currentData().toString()); });
+	imageActionRow->addWidget(m_aiImageUse);
+	imageActionRow->addStretch(1);
+	layout->addRow(QString(), imageActionRow);
 	connect(m_aiImageConnector, &QComboBox::currentIndexChanged, this, [this]() { refreshAiImageModelFields(); });
 	connect(m_aiImageModel, &QLineEdit::editingFinished, this, [this]() { saveAiImageModelFields(); });
 	connect(m_aiImageEndpoint, &QLineEdit::editingFinished, this, [this]() { saveAiImageModelFields(); });
+	connect(m_aiImageCredentialVar, &QLineEdit::editingFinished, this, [this]() { saveAiImageModelFields(); });
 	refreshAiImageModelFields();
 	return panel;
 }
@@ -508,20 +579,81 @@ void ApplicationShell::refreshAiImageModelFields()
 	const QSignalBlocker endpointBlocker(m_aiImageEndpoint);
 	m_aiImageModel->setText(preferences.connectorImageModels.value(id));
 	const QString suggested = aiSuggestedImageModel(id);
-	const AiImageApi api = aiImageApiFor(id, aiEffectiveImageEndpoint(id, preferences.connectorImageEndpoints.value(id)));
+	const QString effectiveEndpoint = aiEffectiveImageEndpoint(id, preferences.connectorImageEndpoints.value(id));
+	const AiImageApi api = aiImageApiFor(id, effectiveEndpoint);
 	m_aiImageModel->setPlaceholderText(!suggested.isEmpty() ? suggested
 			: api == AiImageApi::StableDiffusionWebUi ? tr("The checkpoint the web UI has loaded")
 													  : tr("The model name your provider lists"));
 	m_aiImageEndpoint->setText(preferences.connectorImageEndpoints.value(id));
 	const QString defaultEndpoint = aiDefaultImageEndpoint(id);
 	m_aiImageEndpoint->setPlaceholderText(defaultEndpoint.isEmpty() ? tr("https://… (required)") : defaultEndpoint);
+	AiConnectorDescriptor descriptor;
+	aiConnectorForId(id, &descriptor);
+	const bool local = !descriptor.cloudBased || aiEndpointIsLocal(effectiveEndpoint);
+	const QString variable = aiCredentialEnvironmentVariableForConnector(id, preferences);
+	if (m_aiImageCredentialVar) {
+		const QSignalBlocker keyBlocker(m_aiImageCredentialVar);
+		m_aiImageCredentialVar->setText(variable);
+		m_aiImageCredentialVar->setPlaceholderText(id == QStringLiteral("custom-http") ? tr("Optional environment variable name") : variable);
+		if (auto* row = m_aiImageCredentialVar->parentWidget()) {
+			if (auto* form = qobject_cast<QFormLayout*>(row->parentWidget() ? row->parentWidget()->layout() : nullptr)) {
+				form->setRowVisible(row, !local);
+			}
+		}
+	}
+	if (m_aiImageCredential) {
+		QString credText;
+		if (local) {
+			credText = tr("None needed: the endpoint is on this machine.");
+		} else if (variable.isEmpty()) {
+			credText = tr("None: this endpoint is asked without a key.");
+		} else {
+			const bool found = !qEnvironmentVariable(variable.toUtf8().constData()).trimmed().isEmpty();
+			credText = found ? tr("Read from the %1 environment variable (found).").arg(variable)
+							 : tr("Read from the %1 environment variable, which is not set.").arg(variable);
+		}
+		m_aiImageCredential->setText(credText);
+		m_aiImageCredential->setAccessibleDescription(credText);
+	}
 	// Which connector the generators will use, and what stops it.
 	const AiImageConnection active = resolveAiImageConnection(preferences);
+	const bool inUse = active.connectorId == id;
 	const QString speaks = api == AiImageApi::OpenAiImages ? tr("This connector speaks OpenAI's Images API.")
 		: api == AiImageApi::GeminiImages				   ? tr("This connector speaks Gemini's generateContent with image output.")
 														   : tr("This connector speaks the Stable Diffusion web UI's API (AUTOMATIC1111, Forge, SD.Next).");
-	m_aiImageStatus->setText(QStringLiteral("%1\n%2").arg(aiImageConnectionBlockText(active), speaks));
+	const QString statusLine = inUse ? aiImageConnectionBlockText(active)
+									 : tr("Not in use: image features ask %1. %2").arg(active.displayName.isEmpty() ? tr("no connector") : active.displayName, aiImageConnectionBlockText(active));
+	m_aiImageStatus->setText(QStringLiteral("%1\n%2").arg(statusLine, speaks));
 	m_aiImageStatus->setAccessibleDescription(m_aiImageStatus->text());
+	if (m_aiImageUse) {
+		m_aiImageUse->setVisible(!inUse);
+		const bool blockedCloud = !local && !preferences.cloudConnectorsEnabled;
+		m_aiImageUse->setEnabled(!preferences.aiFreeMode && !blockedCloud);
+		m_aiImageUse->setToolTip(preferences.aiFreeMode ? tr("AI-free mode is on.")
+				: blockedCloud						   ? tr("It leaves this machine; tick Allow cloud AI connectors first.")
+													   : tr("Make this the connector the Texture Generator and ai image draw with."));
+	}
+}
+
+void ApplicationShell::useAiImageConnector(const QString& connectorId)
+{
+	AiAutomationPreferences preferences = m_settings.aiAutomationPreferences();
+	const QString id = normalizedAiId(connectorId);
+	if (preferences.aiFreeMode || !aiConnectorHasImageTransport(id)) {
+		return;
+	}
+	const bool local = aiEndpointIsLocal(aiEffectiveImageEndpoint(id, preferences.connectorImageEndpoints.value(id)));
+	if (!local && !preferences.cloudConnectorsEnabled) {
+		return;
+	}
+	preferences.preferredImageConnectorId = id;
+	m_settings.setAiAutomationPreferences(preferences);
+	m_settings.sync();
+	refreshPreferenceControls();
+	refreshAiFeatures();
+	AiConnectorDescriptor descriptor;
+	aiConnectorForId(id, &descriptor);
+	statusBar()->showMessage(tr("Image generation now asks %1.").arg(descriptor.displayName), 5000);
 }
 
 void ApplicationShell::refreshAiFeatures()
@@ -550,14 +682,22 @@ void ApplicationShell::saveAiImageModelFields()
 	AiAutomationPreferences preferences = m_settings.aiAutomationPreferences();
 	const QString model = m_aiImageModel->text().trimmed();
 	const QString endpoint = m_aiImageEndpoint->text().trimmed();
-	if (preferences.connectorImageModels.value(id) == model && preferences.connectorImageEndpoints.value(id) == endpoint) {
+	const QString newVar = m_aiImageCredentialVar ? m_aiImageCredentialVar->text().trimmed() : QString();
+	const QString oldVar = aiCredentialEnvironmentVariableForConnector(id, preferences);
+	const bool varChanged = m_aiImageCredentialVar && m_aiImageCredentialVar->parentWidget() && m_aiImageCredentialVar->parentWidget()->isVisible() && newVar != oldVar;
+	if (preferences.connectorImageModels.value(id) == model && preferences.connectorImageEndpoints.value(id) == endpoint && !varChanged) {
 		return;
 	}
 	model.isEmpty() ? void(preferences.connectorImageModels.remove(id)) : void(preferences.connectorImageModels.insert(id, model));
 	endpoint.isEmpty() ? void(preferences.connectorImageEndpoints.remove(id)) : void(preferences.connectorImageEndpoints.insert(id, endpoint));
+	if (varChanged) {
+		setAiCredentialEnvironmentVariableForConnector(&preferences, id, newVar);
+	}
 	m_settings.setAiAutomationPreferences(preferences);
 	m_settings.sync();
+	refreshAiTextModelFields();
 	refreshAiImageModelFields();
+	refreshAiSoundModelFields();
 	refreshAiFeatures();
 	statusBar()->showMessage(tr("Saved the %1 image model settings.").arg(m_aiImageConnector->currentText()), 4000);
 }
@@ -591,14 +731,45 @@ QWidget* ApplicationShell::buildAiSoundSettingsGroup()
 	m_aiSoundEndpoint->setAccessibleName(tr("Sound endpoint address"));
 	m_aiSoundEndpoint->setToolTip(tr("Leave empty for the provider's own address. A custom endpoint takes ElevenLabs' sound-generation request."));
 	layout->addRow(tr("Endpoint"), m_aiSoundEndpoint);
+	auto* soundKeyRow = new QWidget;
+	auto* soundKeyLayout = new QHBoxLayout(soundKeyRow);
+	soundKeyLayout->setContentsMargins(0, 0, 0, 0);
+	soundKeyLayout->setSpacing(6);
+	m_aiSoundCredentialVar = new QLineEdit;
+	m_aiSoundCredentialVar->setObjectName(QStringLiteral("aiSoundCredentialVar"));
+	m_aiSoundCredentialVar->setAccessibleName(tr("Sound API key environment variable"));
+	m_aiSoundCredentialVar->setToolTip(tr("Name of the environment variable holding the API key for this connector."));
+	auto* refreshSoundKeys = new QToolButton;
+	refreshSoundKeys->setText(tr("Refresh Keys"));
+	refreshSoundKeys->setToolTip(tr("Re-read API key environment variables from the operating system without restarting SlopStudio."));
+	connect(refreshSoundKeys, &QToolButton::clicked, this, [this]() { refreshAiCredentialsNow(); });
+	soundKeyLayout->addWidget(m_aiSoundCredentialVar, 1);
+	soundKeyLayout->addWidget(refreshSoundKeys);
+	layout->addRow(tr("Key Variable"), soundKeyRow);
+	m_aiSoundCredential = new QLabel;
+	m_aiSoundCredential->setObjectName(QStringLiteral("aiSoundCredential"));
+	m_aiSoundCredential->setWordWrap(true);
+	m_aiSoundCredential->setAccessibleName(tr("Sound API key status"));
+	layout->addRow(tr("Key"), m_aiSoundCredential);
 	m_aiSoundStatus = new QLabel;
 	m_aiSoundStatus->setObjectName(QStringLiteral("aiSoundStatus"));
 	m_aiSoundStatus->setWordWrap(true);
 	m_aiSoundStatus->setAccessibleName(tr("Sound connection status"));
 	layout->addRow(tr("Status"), m_aiSoundStatus);
+	auto* soundActionRow = new QHBoxLayout;
+	soundActionRow->setSpacing(8);
+	m_aiSoundUse = new QPushButton(tr("Use This Connector"));
+	m_aiSoundUse->setObjectName(QStringLiteral("aiSoundUse"));
+	m_aiSoundUse->setAccessibleName(tr("Use this connector for sound generation"));
+	m_aiSoundUse->setToolTip(tr("Make this the connector the Sound Generator asks for sound effects."));
+	connect(m_aiSoundUse, &QPushButton::clicked, this, [this]() { useAiSoundConnector(m_aiSoundConnector->currentData().toString()); });
+	soundActionRow->addWidget(m_aiSoundUse);
+	soundActionRow->addStretch(1);
+	layout->addRow(QString(), soundActionRow);
 	connect(m_aiSoundConnector, &QComboBox::currentIndexChanged, this, [this]() { refreshAiSoundModelFields(); });
 	connect(m_aiSoundModel, &QLineEdit::editingFinished, this, [this]() { saveAiSoundModelFields(); });
 	connect(m_aiSoundEndpoint, &QLineEdit::editingFinished, this, [this]() { saveAiSoundModelFields(); });
+	connect(m_aiSoundCredentialVar, &QLineEdit::editingFinished, this, [this]() { saveAiSoundModelFields(); });
 	refreshAiSoundModelFields();
 	return panel;
 }
@@ -618,12 +789,70 @@ void ApplicationShell::refreshAiSoundModelFields()
 	m_aiSoundEndpoint->setText(preferences.connectorAudioEndpoints.value(id));
 	const QString defaultEndpoint = aiDefaultSoundEndpoint(id);
 	m_aiSoundEndpoint->setPlaceholderText(defaultEndpoint.isEmpty() ? tr("https://… (required)") : defaultEndpoint);
+	const QString effectiveEndpoint = aiEffectiveSoundEndpoint(id, preferences.connectorAudioEndpoints.value(id));
+	const bool local = aiEndpointIsLocal(effectiveEndpoint);
+	const QString variable = aiCredentialEnvironmentVariableForConnector(id, preferences);
+	if (m_aiSoundCredentialVar) {
+		const QSignalBlocker keyBlocker(m_aiSoundCredentialVar);
+		m_aiSoundCredentialVar->setText(variable);
+		m_aiSoundCredentialVar->setPlaceholderText(id == QStringLiteral("custom-http") ? tr("Optional environment variable name") : variable);
+		if (auto* row = m_aiSoundCredentialVar->parentWidget()) {
+			if (auto* form = qobject_cast<QFormLayout*>(row->parentWidget() ? row->parentWidget()->layout() : nullptr)) {
+				form->setRowVisible(row, !local);
+			}
+		}
+	}
+	if (m_aiSoundCredential) {
+		QString credText;
+		if (local) {
+			credText = tr("None needed: the endpoint is on this machine.");
+		} else if (variable.isEmpty()) {
+			credText = tr("None: this endpoint is asked without a key.");
+		} else {
+			const bool found = !qEnvironmentVariable(variable.toUtf8().constData()).trimmed().isEmpty();
+			credText = found ? tr("Read from the %1 environment variable (found).").arg(variable)
+							 : tr("Read from the %1 environment variable, which is not set.").arg(variable);
+		}
+		m_aiSoundCredential->setText(credText);
+		m_aiSoundCredential->setAccessibleDescription(credText);
+	}
 	// Which connector the Sound Generator will use, and what stops it; the
 	// synthesizer needs none of this.
 	const AiSoundConnection active = resolveAiSoundConnection(preferences);
-	m_aiSoundStatus->setText(QStringLiteral("%1\n%2").arg(aiSoundConnectionBlockText(active),
-		tr("Choose the connector under Connectors > Audio. The synthesizer makes sounds without any of this.")));
+	const bool inUse = active.connectorId == id;
+	const QString statusLine = inUse ? aiSoundConnectionBlockText(active)
+									 : tr("Not in use: sound features ask %1. %2").arg(active.displayName.isEmpty() ? tr("no connector") : active.displayName, aiSoundConnectionBlockText(active));
+	m_aiSoundStatus->setText(QStringLiteral("%1\n%2").arg(statusLine, tr("The synthesizer makes sounds without any of this.")));
 	m_aiSoundStatus->setAccessibleDescription(m_aiSoundStatus->text());
+	if (m_aiSoundUse) {
+		m_aiSoundUse->setVisible(!inUse);
+		const bool blockedCloud = !local && !preferences.cloudConnectorsEnabled;
+		m_aiSoundUse->setEnabled(!preferences.aiFreeMode && !blockedCloud);
+		m_aiSoundUse->setToolTip(preferences.aiFreeMode ? tr("AI-free mode is on.")
+				: blockedCloud						   ? tr("It leaves this machine; tick Allow cloud AI connectors first.")
+													   : tr("Make this the connector the Sound Generator asks for sound effects."));
+	}
+}
+
+void ApplicationShell::useAiSoundConnector(const QString& connectorId)
+{
+	AiAutomationPreferences preferences = m_settings.aiAutomationPreferences();
+	const QString id = normalizedAiId(connectorId);
+	if (preferences.aiFreeMode || !aiConnectorHasSoundTransport(id)) {
+		return;
+	}
+	const bool local = aiEndpointIsLocal(aiEffectiveSoundEndpoint(id, preferences.connectorAudioEndpoints.value(id)));
+	if (!local && !preferences.cloudConnectorsEnabled) {
+		return;
+	}
+	preferences.preferredAudioConnectorId = id;
+	m_settings.setAiAutomationPreferences(preferences);
+	m_settings.sync();
+	refreshPreferenceControls();
+	refreshAiFeatures();
+	AiConnectorDescriptor descriptor;
+	aiConnectorForId(id, &descriptor);
+	statusBar()->showMessage(tr("Sound generation now asks %1.").arg(descriptor.displayName), 5000);
 }
 
 void ApplicationShell::saveAiSoundModelFields()
@@ -635,13 +864,21 @@ void ApplicationShell::saveAiSoundModelFields()
 	AiAutomationPreferences preferences = m_settings.aiAutomationPreferences();
 	const QString model = m_aiSoundModel->text().trimmed();
 	const QString endpoint = m_aiSoundEndpoint->text().trimmed();
-	if (preferences.connectorAudioModels.value(id) == model && preferences.connectorAudioEndpoints.value(id) == endpoint) {
+	const QString newVar = m_aiSoundCredentialVar ? m_aiSoundCredentialVar->text().trimmed() : QString();
+	const QString oldVar = aiCredentialEnvironmentVariableForConnector(id, preferences);
+	const bool varChanged = m_aiSoundCredentialVar && m_aiSoundCredentialVar->parentWidget() && m_aiSoundCredentialVar->parentWidget()->isVisible() && newVar != oldVar;
+	if (preferences.connectorAudioModels.value(id) == model && preferences.connectorAudioEndpoints.value(id) == endpoint && !varChanged) {
 		return;
 	}
 	model.isEmpty() ? void(preferences.connectorAudioModels.remove(id)) : void(preferences.connectorAudioModels.insert(id, model));
 	endpoint.isEmpty() ? void(preferences.connectorAudioEndpoints.remove(id)) : void(preferences.connectorAudioEndpoints.insert(id, endpoint));
+	if (varChanged) {
+		setAiCredentialEnvironmentVariableForConnector(&preferences, id, newVar);
+	}
 	m_settings.setAiAutomationPreferences(preferences);
 	m_settings.sync();
+	refreshAiTextModelFields();
+	refreshAiImageModelFields();
 	refreshAiSoundModelFields();
 	refreshAiFeatures();
 	statusBar()->showMessage(tr("Saved the %1 sound model settings.").arg(m_aiSoundConnector->currentText()), 4000);

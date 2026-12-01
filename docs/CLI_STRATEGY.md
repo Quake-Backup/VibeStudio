@@ -3605,11 +3605,18 @@ format or engine support. See [Editor Profiles](EDITOR_PROFILES.md).
 - [x] `ai review`
 - [x] `ai ask`: asks the text model the Assistant uses, with `--context-file`
   files as context (paths inside the project and home folder shortened, key-
-  shaped text removed). `--dry-run` prints the request without its key, each
-  message's text as written; with `--json` it adds the raw body.
+  shaped text removed). `--stream` writes incremental text chunks to standard
+  output as they arrive across HTTP SSE, harness, and GGUF transports.
+  `--dry-run` prints the request without its key, each message's text as
+  written; with `--json` it adds the raw body.
   An endpoint off this machine needs `--yes`, since a script has nobody to
   show the request to. `--provider`, `--model`, and `--endpoint` override the
   settings for one run; `--max-tokens` and `--timeout-ms` bound the answer.
+  JSON usage reports `cachedInputTokens` and `costUsd` when provided.
+- [x] `ai models`: discovers available models for a connector (`--provider`,
+  `--endpoint`), querying `/models` (with automatic Ollama `/api/tags`
+  fallback), Anthropic `/v1/models`, Gemini `/v1beta/models`, curated Claude
+  Code aliases, or scanning `.gguf` files for `local-gguf`.
 - [x] `ai test-connection`: asks the model to reply OK and reports who
   answered, from where, and how fast; nothing from the project is sent. For
   Claude Code and Codex it checks the login first, stops when the tool is

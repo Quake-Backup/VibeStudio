@@ -70,6 +70,8 @@ struct AiAutomationPreferences {
 	QString preferredThreeDModelId;
 	QString preferredEmbeddingsModelId;
 	QString openAiCredentialEnvironmentVariable = QStringLiteral("OPENAI_API_KEY");
+	QString claudeCredentialEnvironmentVariable = QStringLiteral("ANTHROPIC_API_KEY");
+	QString geminiCredentialEnvironmentVariable = QStringLiteral("GEMINI_API_KEY");
 	QString elevenLabsCredentialEnvironmentVariable = QStringLiteral("ELEVENLABS_API_KEY");
 	QString meshyCredentialEnvironmentVariable = QStringLiteral("MESHY_API_KEY");
 	QString customHttpCredentialEnvironmentVariable;
@@ -110,6 +112,11 @@ QString defaultAiModelId(const QString& connectorId, const QString& capabilityId
 QString normalizedAiModelId(const QString& modelId, const QString& capabilityId = QString());
 
 QString aiCredentialEnvironmentVariableForConnector(const QString& connectorId, const AiAutomationPreferences& preferences = defaultAiAutomationPreferences());
+void setAiCredentialEnvironmentVariableForConnector(AiAutomationPreferences* preferences, const QString& connectorId, const QString& variableName);
+// Re-reads configured AI API key environment variables from the OS user/system environment
+// (on Windows, from the Environment registry keys) into this process so newly added keys work
+// without restarting SlopStudio. Returns how many configured API keys are present afterwards.
+int refreshAiCredentialEnvironment(const AiAutomationPreferences& preferences);
 AiCredentialStatus aiCredentialStatusForConnector(const QString& connectorId, const AiAutomationPreferences& preferences = defaultAiAutomationPreferences());
 QVector<AiCredentialStatus> aiCredentialStatuses(const AiAutomationPreferences& preferences = defaultAiAutomationPreferences());
 

@@ -550,7 +550,8 @@ QVector<CliCommandDescriptor> cliCommandDescriptors()
 		{QStringLiteral("ai"), QStringLiteral("package-plan"), QStringLiteral("Generate a staged prompt-to-package-validation plan."), {QStringLiteral("slopstudio --cli ai package-plan --prompt \"release check\" --package ./release.pk3 --json")}, true, true, true},
 		{QStringLiteral("ai"), QStringLiteral("batch-recipe"), QStringLiteral("Generate a staged prompt-to-batch-conversion recipe."), {QStringLiteral("slopstudio --cli ai batch-recipe --prompt \"convert doom sprites\" --json")}, true, true, true},
 		{QStringLiteral("ai"), QStringLiteral("review"), QStringLiteral("Render the AI proposal review surface for a generated workflow."), {QStringLiteral("slopstudio --cli ai review --prompt \"glowing shader\" --kind shader --json")}, true, true, true},
-		{QStringLiteral("ai"), QStringLiteral("ask"), QStringLiteral("Ask the configured text model a question, with files as context. --dry-run shows the request; an off-machine send needs --yes."), {QStringLiteral("slopstudio --cli ai ask --prompt \"why does qbsp report a leak?\" --context-file build/qbsp.log --dry-run"), QStringLiteral("slopstudio --cli ai ask --provider local-offline --model llama3.2 --prompt \"explain this script\" --context-file progs/sentry.qc")}, true, true, true},
+		{QStringLiteral("ai"), QStringLiteral("ask"), QStringLiteral("Ask the configured text model a question, with files as context. --dry-run shows the request; --stream prints text as it arrives; an off-machine send needs --yes."), {QStringLiteral("slopstudio --cli ai ask --prompt \"why does qbsp report a leak?\" --context-file build/qbsp.log --dry-run"), QStringLiteral("slopstudio --cli ai ask --provider local-offline --model llama3.2 --prompt \"explain this script\" --context-file progs/sentry.qc --stream")}, true, true, true},
+		{QStringLiteral("ai"), QStringLiteral("models"), QStringLiteral("List models advertised by the configured text connector (or --provider), such as Ollama, LM Studio, OpenAI, Claude, or Gemini."), {QStringLiteral("slopstudio --cli ai models --json"), QStringLiteral("slopstudio --cli ai models --provider local-offline")}},
 		{QStringLiteral("ai"), QStringLiteral("test-connection"), QStringLiteral("Ask the configured text model to reply OK, and report who answered and how fast."), {QStringLiteral("slopstudio --cli ai test-connection --json"), QStringLiteral("slopstudio --cli ai test-connection --provider claude")}},
 		{QStringLiteral("ai"), QStringLiteral("image"), QStringLiteral("Draw pictures with the configured image model (OpenAI, Gemini, or a local Stable Diffusion web UI); --source edits a picture. --dry-run shows the request; an off-machine send needs --yes."), {QStringLiteral("slopstudio --cli ai image --prompt \"concept art of a slipgate chamber\" --output ./concepts/ --count 2 --dry-run"), QStringLiteral("slopstudio --cli ai image --provider local-offline --prompt \"stone gargoyle\" --tileable --output ./gargoyle.png")}, true, true, true},
 		{QStringLiteral("about"), QStringLiteral("show"), QStringLiteral("Print version, platform, imported compiler, and credits metadata."), {QStringLiteral("slopstudio --cli about --json")}},
@@ -5414,6 +5415,12 @@ QJsonObject aiChatResponseJson(const AiChatResponse& response)
 	QJsonObject usage;
 	usage.insert(QStringLiteral("inputTokens"), response.inputTokens);
 	usage.insert(QStringLiteral("outputTokens"), response.outputTokens);
+	if (response.cachedInputTokens >= 0) {
+		usage.insert(QStringLiteral("cachedInputTokens"), response.cachedInputTokens);
+	}
+	if (response.costUsd >= 0.0) {
+		usage.insert(QStringLiteral("costUsd"), response.costUsd);
+	}
 	object.insert(QStringLiteral("usage"), usage);
 	if (!response.ok) {
 		QJsonObject failure;
@@ -5426,7 +5433,7 @@ QJsonObject aiChatResponseJson(const AiChatResponse& response)
 }
 
 // Sends and waits: the CLI has an event loop only while this runs.
-AiChatResponse sendAiChatAndWait(const AiChatRequest& request, const QString& apiKey, int timeoutMsecs, QString* error)
+AiChatResponse sendAiChatAndWait(const AiChatRequest& request, const QString& apiKey, int timeoutMsecs, QString* error, AiChatClient::StreamCallback onStream = {})
 {
 	AiChatClient client;
 	client.setTimeoutMsecs(timeoutMsecs);
@@ -5437,7 +5444,7 @@ AiChatResponse sendAiChatAndWait(const AiChatRequest& request, const QString& ap
 			result = response;
 			done = true;
 			loop.quit();
-		}, error)) {
+		}, error, std::move(onStream))) {
 		result.failure = AiChatFailure::NotConfigured;
 		result.errorMessage = error ? *error : QString();
 		return result;
@@ -5527,8 +5534,20 @@ int runAiAskCommand(const QString& commandName, const QStringList& args, CliOutp
 	if (!timeoutOk || timeout < 1000) {
 		return printCliError(commandName, CliExitCode::Usage, QStringLiteral("--timeout-ms needs a number of at least 1000."), format);
 	}
+	const bool stream = hasOption(args, QStringLiteral("--stream")) && format != CliOutputFormat::Json;
+	bool streamedAny = false;
+	AiChatClient::StreamCallback onStream;
+	if (stream) {
+		request.stream = true;
+		onStream = [&streamedAny](const AiChatStreamEvent& event) {
+			if (event.kind == AiChatStreamEventKind::TextDelta && !event.text.isEmpty()) {
+				std::cout << text(event.text) << std::flush;
+				streamedAny = true;
+			}
+		};
+	}
 	QString sendError;
-	const AiChatResponse response = sendAiChatAndWait(request, aiTextConnectionApiKey(connection), timeout, &sendError);
+	const AiChatResponse response = sendAiChatAndWait(request, aiTextConnectionApiKey(connection), timeout, &sendError, std::move(onStream));
 	const CliExitCode code = response.ok ? CliExitCode::Success : CliExitCode::Failure;
 	if (format == CliOutputFormat::Json) {
 		QJsonObject object = cliResultJson(commandName, code);
@@ -5543,11 +5562,69 @@ int runAiAskCommand(const QString& commandName, const QStringList& args, CliOutp
 		return exitCodeValue(code);
 	}
 	if (!response.ok) {
+		if (streamedAny) {
+			std::cout << "\n";
+		}
 		return printCliError(commandName, code, QStringLiteral("%1 %2").arg(aiChatFailureText(response.failure), response.errorMessage).trimmed(), format);
 	}
-	std::cout << text(response.text.trimmed()) << "\n";
+	if (streamedAny) {
+		if (!response.text.endsWith(QLatin1Char('\n'))) {
+			std::cout << "\n";
+		}
+	} else {
+		std::cout << text(response.text.trimmed()) << "\n";
+	}
 	if (response.truncated) {
 		std::cerr << "The answer stopped at the output limit; raise --max-tokens for more.\n";
+	}
+	return exitCodeValue(code);
+}
+
+int runAiModelsCommand(const QString& commandName, const QStringList& args, CliOutputFormat format)
+{
+	const AiTextConnection connection = aiTextConnectionFromArgs(args);
+	if (connection.block == AiTextConnectionBlock::AiFreeMode || connection.block == AiTextConnectionBlock::ProjectAiFree
+		|| connection.block == AiTextConnectionBlock::NoConnector || connection.block == AiTextConnectionBlock::NoTextTransport
+		|| connection.block == AiTextConnectionBlock::CloudNotAllowed || connection.block == AiTextConnectionBlock::NoEndpoint
+		|| connection.block == AiTextConnectionBlock::NoCredential) {
+		return printCliError(commandName, CliExitCode::Unavailable, aiTextConnectionBlockText(connection), format);
+	}
+	AiModelListClient client;
+	AiModelListResponse response;
+	bool done = false;
+	QEventLoop loop;
+	QString fetchError;
+	const QString endpoint = aiTextTransport(connection.connectorId) == AiTextTransport::Gguf ? connection.model : connection.endpoint;
+	if (!client.fetch(connection.connectorId, endpoint, aiTextConnectionApiKey(connection), [&response, &done, &loop](const AiModelListResponse& result) {
+			response = result;
+			done = true;
+			loop.quit();
+		}, &fetchError)) {
+		return printCliError(commandName, CliExitCode::Unavailable, fetchError, format);
+	}
+	if (!done) {
+		loop.exec();
+	}
+	const CliExitCode code = response.ok ? CliExitCode::Success : CliExitCode::Failure;
+	if (format == CliOutputFormat::Json) {
+		QJsonObject object = cliResultJson(commandName, code);
+		object.insert(QStringLiteral("connection"), aiTextConnectionJson(connection));
+		object.insert(QStringLiteral("models"), QJsonArray::fromStringList(response.models));
+		if (!response.ok) {
+			object.insert(QStringLiteral("error"), response.errorMessage);
+		}
+		printJson(object);
+		return exitCodeValue(code);
+	}
+	if (!response.ok) {
+		return printCliError(commandName, code, response.errorMessage.isEmpty() ? aiChatFailureText(response.failure) : response.errorMessage, format);
+	}
+	if (response.models.isEmpty()) {
+		std::cout << "No models reported by " << text(connection.displayName) << ".\n";
+		return exitCodeValue(code);
+	}
+	for (const QString& model : response.models) {
+		std::cout << text(model) << "\n";
 	}
 	return exitCodeValue(code);
 }
@@ -18809,6 +18886,9 @@ int runSubcommand(const QStringList& args)
 		}
 		if (action == QStringLiteral("ask") || action == QStringLiteral("question")) {
 			return runAiAskCommand(QStringLiteral("ai ask"), args, format);
+		}
+		if (action == QStringLiteral("models") || action == QStringLiteral("list-models")) {
+			return runAiModelsCommand(QStringLiteral("ai models"), args, format);
 		}
 		if (action == QStringLiteral("test-connection") || action == QStringLiteral("ping")) {
 			return runAiTestConnectionCommand(QStringLiteral("ai test-connection"), args, format);

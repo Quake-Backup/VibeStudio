@@ -3,6 +3,7 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -11,6 +12,7 @@
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QRegularExpression>
+#include <QSet>
 #include <QStandardPaths>
 
 namespace slopstudio {
@@ -141,8 +143,9 @@ QByteArray compactJson(const QJsonObject& object)
 	return QJsonDocument(object).toJson(QJsonDocument::Compact);
 }
 
-// npm installs a tool on Windows as a .cmd shim that starts node with the package's script. Run
-// node with that script directly, so arguments never pass through cmd.exe and its quoting.
+// npm installs a tool on Windows as a .cmd shim that starts node with the package's script,
+// and Scoop / native wrappers invoke an .exe directly. Run node or the target .exe directly
+// so arguments never pass through cmd.exe and its quoting.
 bool launchThroughShim(const QString& program, QString* launcher, QStringList* prefix, QString* error)
 {
 	const QFileInfo info(program);
@@ -160,39 +163,66 @@ bool launchThroughShim(const QString& program, QString* launcher, QStringList* p
 	const QString text = QString::fromLocal8Bit(shim.readAll());
 	static const QRegularExpression script(QStringLiteral("\"%~?dp0%?\\\\([^\"]+\\.(?:js|cjs|mjs))\""), QRegularExpression::CaseInsensitiveOption);
 	const QRegularExpressionMatch match = script.match(text);
-	if (!match.hasMatch()) {
-		*error = QCoreApplication::translate("SlopStudioAiHarness",
-			"%1 is a batch file SlopStudio cannot run safely. Point the connector at the program itself (an .exe), or at node and its script.")
-					 .arg(QDir::toNativeSeparators(program));
-		return false;
+	if (match.hasMatch()) {
+		const QString scriptPath = info.absoluteDir().filePath(match.captured(1));
+		const QString localNode = info.absoluteDir().filePath(QStringLiteral("node.exe"));
+		const QString node = QFileInfo(localNode).isFile() ? localNode : QStandardPaths::findExecutable(QStringLiteral("node"));
+		if (node.isEmpty() || !QFileInfo(scriptPath).isFile()) {
+			*error = QCoreApplication::translate("SlopStudioAiHarness", "%1 needs Node.js, which was not found.").arg(QDir::toNativeSeparators(program));
+			return false;
+		}
+		*launcher = node;
+		*prefix = {QDir::toNativeSeparators(scriptPath)};
+		return true;
 	}
-	const QString scriptPath = info.absoluteDir().filePath(match.captured(1));
-	const QString localNode = info.absoluteDir().filePath(QStringLiteral("node.exe"));
-	const QString node = QFileInfo(localNode).isFile() ? localNode : QStandardPaths::findExecutable(QStringLiteral("node"));
-	if (node.isEmpty() || !QFileInfo(scriptPath).isFile()) {
-		*error = QCoreApplication::translate("SlopStudioAiHarness", "%1 needs Node.js, which was not found.").arg(QDir::toNativeSeparators(program));
-		return false;
+	// A wrapper shim that forwards straight to a native executable (e.g. Scoop or relative .exe).
+	static const QRegularExpression relativeExe(QStringLiteral("\"%~?dp0%?\\\\([^\"]+\\.exe)\""), QRegularExpression::CaseInsensitiveOption);
+	if (const QRegularExpressionMatch exeMatch = relativeExe.match(text); exeMatch.hasMatch()) {
+		const QString target = info.absoluteDir().filePath(exeMatch.captured(1));
+		if (QFileInfo(target).isFile()) {
+			*launcher = QFileInfo(target).absoluteFilePath();
+			prefix->clear();
+			return true;
+		}
 	}
-	*launcher = node;
-	*prefix = {QDir::toNativeSeparators(scriptPath)};
-	return true;
+	static const QRegularExpression absoluteExe(QStringLiteral("\"([A-Za-z]:\\\\[^\"]+\\.exe)\"\\s*%\\*"), QRegularExpression::CaseInsensitiveOption);
+	if (const QRegularExpressionMatch exeMatch = absoluteExe.match(text); exeMatch.hasMatch()) {
+		const QString target = exeMatch.captured(1);
+		if (QFileInfo(target).isFile()) {
+			*launcher = QFileInfo(target).absoluteFilePath();
+			prefix->clear();
+			return true;
+		}
+	}
+	*error = QCoreApplication::translate("SlopStudioAiHarness",
+		"%1 is a batch file SlopStudio cannot run safely. Point the connector at the program itself (an .exe), or at node and its script.")
+				 .arg(QDir::toNativeSeparators(program));
+	return false;
 }
 
-// The first non-empty JSON object in the output: the whole of it, or its last line that is one.
+// The result JSON object in the output: the whole of it, or the last JSONL line that is a
+// "result" object (stream-json), else the last JSON object line.
 QJsonObject outputObject(const QByteArray& output)
 {
 	const QJsonDocument whole = QJsonDocument::fromJson(output.trimmed());
 	if (whole.isObject()) {
 		return whole.object();
 	}
+	QJsonObject fallback;
 	const QList<QByteArray> lines = output.split('\n');
 	for (auto line = lines.crbegin(); line != lines.crend(); ++line) {
 		const QJsonDocument document = QJsonDocument::fromJson(line->trimmed());
 		if (document.isObject()) {
-			return document.object();
+			const QJsonObject object = document.object();
+			if (object.value(QStringLiteral("type")).toString() == QStringLiteral("result")) {
+				return object;
+			}
+			if (fallback.isEmpty()) {
+				fallback = object;
+			}
 		}
 	}
-	return {};
+	return fallback;
 }
 
 // A failure, classified by what the tool said.
@@ -261,6 +291,9 @@ AiChatResponse parseClaudeCode(int exitCode, const QByteArray& standardOutput, c
 		response = failed(id, messages.join(QStringLiteral(" ")));
 		if (subtype == QStringLiteral("error_max_structured_output_retries")) {
 			response.failure = AiChatFailure::BadResponse;
+		} else if (subtype == QStringLiteral("error_max_turns")) {
+			response.failure = AiChatFailure::Provider;
+			response.errorMessage = QCoreApplication::translate("SlopStudioAiHarness", "Claude Code reached its turn limit before finishing an answer.");
 		}
 	} else {
 		const QJsonValue structured = result.value(QStringLiteral("structured_output"));
@@ -275,9 +308,15 @@ AiChatResponse parseClaudeCode(int exitCode, const QByteArray& standardOutput, c
 	}
 	const QJsonObject usage = result.value(QStringLiteral("usage")).toObject();
 	if (!usage.isEmpty()) {
-		response.inputTokens = usage.value(QStringLiteral("input_tokens")).toInt() + usage.value(QStringLiteral("cache_creation_input_tokens")).toInt()
-			+ usage.value(QStringLiteral("cache_read_input_tokens")).toInt();
+		const int cacheRead = usage.value(QStringLiteral("cache_read_input_tokens")).toInt();
+		response.inputTokens = usage.value(QStringLiteral("input_tokens")).toInt() + usage.value(QStringLiteral("cache_creation_input_tokens")).toInt() + cacheRead;
 		response.outputTokens = usage.value(QStringLiteral("output_tokens")).toInt();
+		if (usage.contains(QStringLiteral("cache_read_input_tokens"))) {
+			response.cachedInputTokens = cacheRead;
+		}
+	}
+	if (result.value(QStringLiteral("total_cost_usd")).isDouble()) {
+		response.costUsd = result.value(QStringLiteral("total_cost_usd")).toDouble();
 	}
 	// The model that wrote the most: Claude Code may also ask a small helper model.
 	const QJsonObject models = result.value(QStringLiteral("modelUsage")).toObject();
@@ -300,6 +339,7 @@ AiChatResponse parseCodex(int exitCode, const QByteArray& standardOutput, const 
 	bool completed = false;
 	int inputTokens = -1;
 	int outputTokens = -1;
+	int cachedInputTokens = -1;
 	for (const QByteArray& line : standardOutput.split('\n')) {
 		const QJsonObject event = QJsonDocument::fromJson(line.trimmed()).object();
 		const QString type = event.value(QStringLiteral("type")).toString();
@@ -314,6 +354,9 @@ AiChatResponse parseCodex(int exitCode, const QByteArray& standardOutput, const 
 			const QJsonObject usage = event.value(QStringLiteral("usage")).toObject();
 			inputTokens = std::max(0, inputTokens) + usage.value(QStringLiteral("input_tokens")).toInt();
 			outputTokens = std::max(0, outputTokens) + usage.value(QStringLiteral("output_tokens")).toInt();
+			if (usage.contains(QStringLiteral("cached_input_tokens"))) {
+				cachedInputTokens = std::max(0, cachedInputTokens) + usage.value(QStringLiteral("cached_input_tokens")).toInt();
+			}
 		} else if (type == QStringLiteral("item.completed")) {
 			const QJsonObject item = event.value(QStringLiteral("item")).toObject();
 			if (item.value(QStringLiteral("type")).toString() == QStringLiteral("agent_message")) {
@@ -323,7 +366,7 @@ AiChatResponse parseCodex(int exitCode, const QByteArray& standardOutput, const 
 	}
 	const QString text = answer.trimmed().isEmpty() ? lastText : QString::fromUtf8(answer).trimmed();
 	AiChatResponse response;
-	if ((!completed && !error.isEmpty()) || text.isEmpty()) {
+	if ((!completed && (exitCode != 0 || !error.isEmpty())) || text.isEmpty()) {
 		const QString detail = !error.isEmpty() ? error : lastLines(standardError, 6);
 		response = failed(id, detail.isEmpty() ? QCoreApplication::translate("SlopStudioAiHarness", "Codex exited with code %1 and no answer.").arg(exitCode) : detail);
 	} else {
@@ -333,6 +376,7 @@ AiChatResponse parseCodex(int exitCode, const QByteArray& standardOutput, const 
 	}
 	response.inputTokens = inputTokens;
 	response.outputTokens = outputTokens;
+	response.cachedInputTokens = cachedInputTokens;
 	return response;
 }
 
@@ -391,6 +435,18 @@ QStringList aiHarnessSearchLocations(const QString& connectorId)
 	if (!appData.isEmpty()) {
 		locations << native(QDir(appData).filePath(QStringLiteral("npm/%1.cmd").arg(name)));
 	}
+	const QString localAppData = qEnvironmentVariable("LOCALAPPDATA");
+	if (!localAppData.isEmpty()) {
+		locations << native(QDir(localAppData).filePath(QStringLiteral("pnpm/%1.cmd").arg(name)));
+	}
+	const QString nvmSymlink = qEnvironmentVariable("NVM_SYMLINK");
+	if (!nvmSymlink.isEmpty()) {
+		locations << native(QDir(nvmSymlink).filePath(QStringLiteral("%1.cmd").arg(name)));
+	}
+	locations << native(QDir(home()).filePath(QStringLiteral(".volta/bin/%1.exe").arg(name)))
+			  << native(QDir(home()).filePath(QStringLiteral(".bun/bin/%1.exe").arg(name)))
+			  << native(QDir(home()).filePath(QStringLiteral("scoop/shims/%1.exe").arg(name)))
+			  << native(QDir(home()).filePath(QStringLiteral("scoop/shims/%1.cmd").arg(name)));
 #else
 	locations << native(QDir(home()).filePath(QStringLiteral(".local/bin/%1").arg(name)));
 	if (kind == AiHarnessKind::ClaudeCode) {
@@ -474,9 +530,14 @@ bool buildAiHarnessInvocation(const AiChatRequest& request, const QString& progr
 	QStringList arguments;
 	if (kind == AiHarnessKind::ClaudeCode) {
 		// Print mode, safe mode (no CLAUDE.md, hooks, plugins, MCP or memory), no tools, no saved
-		// session; the answer is the JSON result object on standard output.
-		arguments << QStringLiteral("-p") << QStringLiteral("--safe-mode") << QStringLiteral("--output-format") << QStringLiteral("json")
-				  << QStringLiteral("--no-session-persistence") << QStringLiteral("--tools") << QString() << QStringLiteral("--strict-mcp-config")
+		// session; stream-json gives incremental deltas for prose answers, json gives one result object.
+		const bool streamJson = request.stream && request.responseSchema.isEmpty();
+		arguments << QStringLiteral("-p") << QStringLiteral("--safe-mode") << QStringLiteral("--output-format")
+				  << (streamJson ? QStringLiteral("stream-json") : QStringLiteral("json"));
+		if (streamJson) {
+			arguments << QStringLiteral("--verbose") << QStringLiteral("--include-partial-messages");
+		}
+		arguments << QStringLiteral("--no-session-persistence") << QStringLiteral("--tools") << QString() << QStringLiteral("--strict-mcp-config")
 				  << QStringLiteral("--max-turns") << QStringLiteral("3");
 		if (!model.isEmpty()) {
 			arguments << QStringLiteral("--model") << model;
@@ -522,29 +583,54 @@ bool buildAiHarnessInvocation(const AiChatRequest& request, const QString& progr
 		}
 		bool promptFile = false;
 		bool systemFile = false;
-		for (QString word : words) {
-			// With no model set, "{model}" and the option before it ("-m {model}") are left out, so
-			// the program uses its own default.
-			if (model.isEmpty() && word.contains(QStringLiteral("{model}"))) {
-				if (word == QStringLiteral("{model}") && !arguments.isEmpty() && arguments.constLast().startsWith(QLatin1Char('-'))) {
+		bool schemaFile = false;
+		static const QRegularExpression placeholderRe(QStringLiteral("\\{(model|prompt_file|system_file|schema_file|answer_file)\\}"));
+		for (const QString& rawWord : words) {
+			// With no value set for an optional placeholder, leave out the placeholder word and
+			// a preceding flag ("-m {model}", "--schema {schema_file}", "--system {system_file}").
+			const auto shouldOmit = [&arguments](const QString& word, const QString& token, bool empty) {
+				if (!empty || !word.contains(token)) {
+					return false;
+				}
+				if (word == token && !arguments.isEmpty() && arguments.constLast().startsWith(QLatin1Char('-'))) {
 					arguments.removeLast();
 				}
+				return true;
+			};
+			if (shouldOmit(rawWord, QStringLiteral("{model}"), model.isEmpty())
+				|| shouldOmit(rawWord, QStringLiteral("{schema_file}"), request.responseSchema.isEmpty())
+				|| shouldOmit(rawWord, QStringLiteral("{system_file}"), request.system.isEmpty())) {
 				continue;
 			}
-			promptFile = promptFile || word.contains(QStringLiteral("{prompt_file}"));
-			systemFile = systemFile || word.contains(QStringLiteral("{system_file}"));
-			if (word.contains(QStringLiteral("{schema_file}"))) {
-				invocation.files.append({QStringLiteral("schema.json"), compactJson(request.responseSchema)});
+			// Single-pass replacement so a substituted value (e.g. a model name) is never re-scanned.
+			QString expanded;
+			qsizetype last = 0;
+			for (auto it = placeholderRe.globalMatch(rawWord); it.hasNext();) {
+				const QRegularExpressionMatch m = it.next();
+				expanded += rawWord.mid(last, m.capturedStart() - last);
+				const QString key = m.captured(1);
+				if (key == QStringLiteral("model")) {
+					expanded += model;
+				} else if (key == QStringLiteral("prompt_file")) {
+					promptFile = true;
+					expanded += kRunFolder + QStringLiteral("/prompt.txt");
+				} else if (key == QStringLiteral("system_file")) {
+					systemFile = true;
+					expanded += kRunFolder + QStringLiteral("/system.txt");
+				} else if (key == QStringLiteral("schema_file")) {
+					schemaFile = true;
+					expanded += kRunFolder + QStringLiteral("/schema.json");
+				} else if (key == QStringLiteral("answer_file")) {
+					invocation.answerFile = QStringLiteral("answer.txt");
+					expanded += kRunFolder + QStringLiteral("/answer.txt");
+				}
+				last = m.capturedEnd();
 			}
-			if (word.contains(QStringLiteral("{answer_file}"))) {
-				invocation.answerFile = QStringLiteral("answer.txt");
-			}
-			word.replace(QStringLiteral("{model}"), model);
-			word.replace(QStringLiteral("{prompt_file}"), kRunFolder + QStringLiteral("/prompt.txt"));
-			word.replace(QStringLiteral("{system_file}"), kRunFolder + QStringLiteral("/system.txt"));
-			word.replace(QStringLiteral("{schema_file}"), kRunFolder + QStringLiteral("/schema.json"));
-			word.replace(QStringLiteral("{answer_file}"), kRunFolder + QStringLiteral("/answer.txt"));
-			arguments << word;
+			expanded += rawWord.mid(last);
+			arguments << expanded;
+		}
+		if (schemaFile) {
+			invocation.files.append({QStringLiteral("schema.json"), compactJson(request.responseSchema)});
 		}
 		if (systemFile) {
 			invocation.files.append({QStringLiteral("system.txt"), request.system.toUtf8()});
@@ -596,11 +682,80 @@ AiChatResponse parseAiHarnessOutput(const QString& connectorId, int exitCode, co
 	return failed(connectorId, QCoreApplication::translate("SlopStudioAiHarness", "%1 is not a command-line connector.").arg(connectorId));
 }
 
-AiHarnessLoginStatus aiHarnessLoginStatus(const QString& connectorId, const QString& program, int timeoutMsecs)
+bool parseAiHarnessStreamLine(const QString& connectorId, const QByteArray& line, AiChatStreamEvent* event)
+{
+	if (!event) {
+		return false;
+	}
+	const QByteArray trimmed = line.trimmed();
+	if (trimmed.isEmpty()) {
+		return false;
+	}
+	const AiHarnessKind kind = aiHarnessKind(connectorId);
+	if (kind == AiHarnessKind::ClaudeCode) {
+		const QJsonObject root = QJsonDocument::fromJson(trimmed).object();
+		if (root.isEmpty()) {
+			return false;
+		}
+		const QString type = root.value(QStringLiteral("type")).toString();
+		if (type == QStringLiteral("stream_event")) {
+			const QJsonObject inner = root.value(QStringLiteral("event")).toObject();
+			if (inner.value(QStringLiteral("type")).toString() == QStringLiteral("content_block_delta")) {
+				const QJsonObject delta = inner.value(QStringLiteral("delta")).toObject();
+				if (delta.value(QStringLiteral("type")).toString() == QStringLiteral("text_delta")) {
+					const QString text = delta.value(QStringLiteral("text")).toString();
+					if (!text.isEmpty()) {
+						event->kind = AiChatStreamEventKind::TextDelta;
+						event->text = text;
+						return true;
+					}
+				}
+			}
+			return false;
+		}
+		if (type == QStringLiteral("system") && root.value(QStringLiteral("subtype")).toString() == QStringLiteral("init")) {
+			event->kind = AiChatStreamEventKind::Status;
+			event->text = QCoreApplication::translate("SlopStudioAiHarness", "Claude Code connected…");
+			return true;
+		}
+		return false;
+	}
+	if (kind == AiHarnessKind::Codex) {
+		const QJsonObject root = QJsonDocument::fromJson(trimmed).object();
+		if (root.isEmpty()) {
+			return false;
+		}
+		const QString type = root.value(QStringLiteral("type")).toString();
+		if (type == QStringLiteral("turn.started")) {
+			event->kind = AiChatStreamEventKind::Status;
+			event->text = QCoreApplication::translate("SlopStudioAiHarness", "Codex is working…");
+			return true;
+		}
+		if (type == QStringLiteral("item.completed")) {
+			const QJsonObject item = root.value(QStringLiteral("item")).toObject();
+			if (item.value(QStringLiteral("type")).toString() == QStringLiteral("agent_message")) {
+				const QString text = item.value(QStringLiteral("text")).toString();
+				if (!text.isEmpty()) {
+					event->kind = AiChatStreamEventKind::TextDelta;
+					event->text = text;
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+	return false;
+}
+
+AiHarnessLoginStatus aiHarnessLoginStatus(const QString& connectorId, const QString& program, int timeoutMsecs, const std::atomic_bool* cancelled)
 {
 	AiHarnessLoginStatus status;
 	const AiHarnessKind kind = aiHarnessKind(connectorId);
 	if ((kind != AiHarnessKind::ClaudeCode && kind != AiHarnessKind::Codex) || program.isEmpty()) {
+		return status;
+	}
+	if (cancelled && cancelled->load()) {
+		status.detail = QCoreApplication::translate("SlopStudioAiHarness", "Cancelled.");
 		return status;
 	}
 	QString launcher;
@@ -626,7 +781,22 @@ AiHarnessLoginStatus aiHarnessLoginStatus(const QString& connectorId, const QStr
 	ProcessTree tree(&process);
 	process.start(launcher, prefix + arguments);
 	tree.adopt();
-	if (!process.waitForStarted(timeoutMsecs) || !process.waitForFinished(timeoutMsecs)) {
+	QElapsedTimer clock;
+	clock.start();
+	bool finished = false;
+	while (clock.elapsed() < timeoutMsecs) {
+		if (cancelled && cancelled->load()) {
+			tree.kill();
+			process.waitForFinished(1000);
+			status.detail = QCoreApplication::translate("SlopStudioAiHarness", "Cancelled.");
+			return status;
+		}
+		if (process.waitForFinished(50) || process.state() == QProcess::NotRunning) {
+			finished = true;
+			break;
+		}
+	}
+	if (!finished) {
 		tree.kill();
 		process.waitForFinished(2000);
 		status.detail = QCoreApplication::translate("SlopStudioAiHarness", "%1 did not say whether it is signed in.").arg(displayName(connectorId));

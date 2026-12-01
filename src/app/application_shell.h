@@ -414,19 +414,24 @@ private:
 	void showSoundGenerator();
 	[[nodiscard]] QString generationGame() const;
 	[[nodiscard]] QStringList generationTextureNames(const QString& game) const;
+	// Shared first-use consent dialog for Assistant and generators; saves and syncs consent.
+	bool confirmAiRequestConsent(const QString& objectPrefix, const QString& displayName, const QString& host, const QString& consentKey,
+		const AiHttpRequest& request, const QString& explanationText);
 	// `explanation`, when given, says what the request carries in place of
 	// the generators' "the description and settings".
 	bool confirmGenerationSend(const QString& connectorId, const QString& displayName, const QString& endpoint, const AiHttpRequest& request,
 		const QString& explanation = QString());
-	// A generator's request or build as an Activity row.
-	QString beginGenerationTask(const QString& title, const QString& detail);
+	// A generator's request or build as an Activity row; pass `onCancel` to make Activity Center's Cancel button stop it.
+	QString beginGenerationTask(const QString& title, const QString& detail, std::function<void()> onCancel = {});
 	void endGenerationTask(const QString& id, bool succeeded, bool cancelled, const QString& summary);
 	QWidget* buildAiImageSettingsGroup();
 	void refreshAiImageModelFields();
 	void saveAiImageModelFields();
+	void useAiImageConnector(const QString& connectorId);
 	QWidget* buildAiSoundSettingsGroup();
 	void refreshAiSoundModelFields();
 	void saveAiSoundModelFields();
+	void useAiSoundConnector(const QString& connectorId);
 	void refreshAssetWorkbenchCommands();
 	QString selectedWorkbenchAssetPath(StudioMode mode) const;
 	void revealWorkbenchAsset(StudioMode mode);
@@ -2173,6 +2178,17 @@ private:
 	void showAssistant(const QString& prompt = QString(), const QStringList& includeContext = QStringList());
 	void refreshAssistant();
 	void refreshAssistantContext(const QStringList& forceChecked = QStringList());
+	void refreshAssistantContextSummary();
+	void updateAssistantPromptHeight();
+	void attachFileToAssistant();
+	void handleAssistantAction(const QUrl& url);
+	void retryLastAssistantQuestion();
+	void loadAssistantSessions();
+	void saveAssistantSessions() const;
+	void refreshAssistantSessionList();
+	void startNewAssistantSession();
+	void switchAssistantSession(const QString& sessionId);
+	void deleteCurrentAssistantSession();
 	[[nodiscard]] AiContextItem assistantContextItem(const QString& id) const;
 	[[nodiscard]] QVector<AiContextItem> assistantContextItems() const;
 	[[nodiscard]] AiChatRequest assistantRequest(const AiTextConnection& connection, const QString& question) const;
@@ -2194,7 +2210,10 @@ private:
 	// Greys the Preferred Connectors entries the settings rule out, each saying why.
 	void refreshAiConnectorAvailability(const AiAutomationPreferences& preferences);
 	void saveAiTextModelFields();
+	void fetchAiTextModels();
+	void refreshAiCredentialsNow();
 	void testAiTextConnection();
+	void cancelAiTextTest();
 	// Asks the connection to reply OK; `note` (a tool's sign-in) leads the result.
 	void sendAiTextTest(const AiTextConnection& connection, const QString& note);
 	// Remembers a finished task in the recent activity. The list is kept in
@@ -2276,18 +2295,25 @@ private:
 	QDockWidget* m_activityDock = nullptr;
 	QDockWidget* m_inspectorDock = nullptr;
 	QDockWidget* m_assistantDock = nullptr;
+	QComboBox* m_assistantSessionCombo = nullptr;
+	QToolButton* m_assistantDeleteSession = nullptr;
+	QComboBox* m_assistantQuickConnector = nullptr;
 	QLabel* m_assistantConnection = nullptr;
 	QToolButton* m_assistantSettingsButton = nullptr;
+	QLabel* m_assistantContextHeader = nullptr;
+	QToolButton* m_assistantAttachFile = nullptr;
 	QListWidget* m_assistantContext = nullptr;
 	QTextBrowser* m_assistantTranscript = nullptr;
 	QLabel* m_assistantStatus = nullptr;
 	QPlainTextEdit* m_assistantPrompt = nullptr;
 	QPushButton* m_assistantSend = nullptr;
+	QPushButton* m_assistantRetry = nullptr;
 	QPushButton* m_assistantCancel = nullptr;
 	QPushButton* m_assistantPreview = nullptr;
 	QPushButton* m_assistantCopy = nullptr;
 	QPushButton* m_assistantClear = nullptr;
 	QTimer* m_assistantTicker = nullptr;
+	QTimer* m_assistantStreamRenderTimer = nullptr;
 	std::unique_ptr<AiChatClient> m_assistantClient;
 	// One exchange as the transcript shows it: "user", "assistant", or a
 	// question that got no answer ("unanswered"), which the model never sees.
@@ -2298,19 +2324,42 @@ private:
 		// A question's context labels; an answer's connector; an unanswered
 		// question's reason.
 		QStringList contextLabels;
+		// Digests of context items sent in this turn so follow-up turns avoid duplicating unchanged blobs.
+		QHash<QString, QString> contextDigests;
 	};
+	struct AssistantSession {
+		QString id;
+		QString title;
+		qint64 updatedMs = 0;
+		QVector<AssistantTurn> turns;
+	};
+	QVector<AssistantSession> m_assistantSessions;
+	QString m_assistantSessionId;
+	QString m_assistantSessionsProjectKey;
 	QVector<AssistantTurn> m_assistantTurns;
+	QStringList m_assistantAttachedFiles;
+	QVector<QString> m_assistantCodeBlocks;
+	QString m_assistantStreamText;
 	QString m_assistantTaskId;
 	QString m_assistantPendingName;
 	qint64 m_assistantStartedMs = 0;
 	QToolButton* m_buildExplain = nullptr;
 	QComboBox* m_aiTextConnector = nullptr;
 	QLineEdit* m_aiTextModel = nullptr;
+	QToolButton* m_aiTextModelFetch = nullptr;
 	QLineEdit* m_aiTextEndpoint = nullptr;
+	QLineEdit* m_aiTextCredentialVar = nullptr;
+	QToolButton* m_aiTextCredentialRefresh = nullptr;
 	QLabel* m_aiTextCredential = nullptr;
 	QPushButton* m_aiTextTest = nullptr;
+	QPushButton* m_aiTextTestCancel = nullptr;
 	QLabel* m_aiTextTestResult = nullptr;
 	std::unique_ptr<AiChatClient> m_aiTestClient;
+	std::unique_ptr<AiModelListClient> m_aiModelListClient;
+	QPointer<QThread> m_aiTestLoginThread;
+	std::shared_ptr<std::atomic_bool> m_aiTestLoginStop;
+	QString m_aiTestTaskId;
+	QHash<QString, std::function<void()>> m_generationCancelCallbacks;
 	QPointer<LevelGenerationDialog> m_levelGenerationDialog;
 	QPointer<TextureGenerationDialog> m_textureGenerationDialog;
 	QPointer<LevelAiEditDialog> m_levelAiEditDialog;
@@ -2318,10 +2367,16 @@ private:
 	QComboBox* m_aiImageConnector = nullptr;
 	QLineEdit* m_aiImageModel = nullptr;
 	QLineEdit* m_aiImageEndpoint = nullptr;
+	QLineEdit* m_aiImageCredentialVar = nullptr;
+	QLabel* m_aiImageCredential = nullptr;
+	QPushButton* m_aiImageUse = nullptr;
 	QLabel* m_aiImageStatus = nullptr;
 	QComboBox* m_aiSoundConnector = nullptr;
 	QLineEdit* m_aiSoundModel = nullptr;
 	QLineEdit* m_aiSoundEndpoint = nullptr;
+	QLineEdit* m_aiSoundCredentialVar = nullptr;
+	QLabel* m_aiSoundCredential = nullptr;
+	QPushButton* m_aiSoundUse = nullptr;
 	QLabel* m_aiSoundStatus = nullptr;
 	QToolButton* m_activityToggle = nullptr;
 	QToolButton* m_inspectorToggle = nullptr;

@@ -26,6 +26,8 @@
 #include <QString>
 #include <QStringList>
 
+#include <atomic>
+
 namespace slopstudio {
 
 enum class AiHarnessKind {
@@ -77,6 +79,9 @@ bool buildAiHarnessInvocation(const AiChatRequest& request, const QString& progr
 // Reads a finished run. `answer` is the answer file's contents, when the invocation names one.
 [[nodiscard]] AiChatResponse parseAiHarnessOutput(const QString& connectorId, int exitCode, const QByteArray& standardOutput, const QByteArray& standardError,
 	const QByteArray& answer = QByteArray());
+// Reads one stdout JSONL line emitted while a harness is running (Claude Code stream-json or Codex --json).
+// Returns true and populates `event` when the line carries user-visible streaming text or status.
+bool parseAiHarnessStreamLine(const QString& connectorId, const QByteArray& line, AiChatStreamEvent* event);
 
 // Whether the tool is signed in, from its own status command (`claude auth status --json`,
 // `codex login status`). Runs the program, so call it for status views and tests, not per request.
@@ -88,7 +93,8 @@ struct AiHarnessLoginStatus {
 	QString method;
 	QString detail;
 };
-[[nodiscard]] AiHarnessLoginStatus aiHarnessLoginStatus(const QString& connectorId, const QString& program, int timeoutMsecs = 20000);
+[[nodiscard]] AiHarnessLoginStatus aiHarnessLoginStatus(const QString& connectorId, const QString& program, int timeoutMsecs = 20000,
+	const std::atomic_bool* cancelled = nullptr);
 [[nodiscard]] QString aiHarnessLoginStatusText(const QString& connectorId, const AiHarnessLoginStatus& status);
 
 } // namespace slopstudio

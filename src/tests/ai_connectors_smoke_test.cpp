@@ -125,5 +125,28 @@ int main(int argc, char** argv)
 		return fail("Expected AI preferences summary text.");
 	}
 
+	// Agentic workflows may be opted into for local/offline models without cloud connectors.
+	slopstudio::AiAutomationPreferences localAgentic;
+	localAgentic.aiFreeMode = false;
+	localAgentic.cloudConnectorsEnabled = false;
+	localAgentic.agenticWorkflowsEnabled = true;
+	const slopstudio::AiAutomationPreferences normalizedLocalAgentic = slopstudio::normalizedAiAutomationPreferences(localAgentic);
+	if (!normalizedLocalAgentic.agenticWorkflowsEnabled || normalizedLocalAgentic.cloudConnectorsEnabled) {
+		return fail("Expected agentic workflows opt-in to remain enabled without cloud connectors.");
+	}
+
+	// Custom credential environment variable names for Claude, Gemini, OpenAI, ElevenLabs, and Custom HTTP.
+	slopstudio::AiAutomationPreferences customVars;
+	slopstudio::setAiCredentialEnvironmentVariableForConnector(&customVars, QStringLiteral("claude"), QStringLiteral("MY_CLAUDE_KEY"));
+	slopstudio::setAiCredentialEnvironmentVariableForConnector(&customVars, QStringLiteral("gemini"), QStringLiteral("MY_GEMINI_KEY"));
+	const slopstudio::AiAutomationPreferences normalizedVars = slopstudio::normalizedAiAutomationPreferences(customVars);
+	if (slopstudio::aiCredentialEnvironmentVariableForConnector(QStringLiteral("claude"), normalizedVars) != QStringLiteral("MY_CLAUDE_KEY")
+		|| slopstudio::aiCredentialEnvironmentVariableForConnector(QStringLiteral("gemini"), normalizedVars) != QStringLiteral("MY_GEMINI_KEY")) {
+		return fail("Expected custom Claude and Gemini credential environment variables to survive normalization.");
+	}
+	if (slopstudio::refreshAiCredentialEnvironment(normalizedVars) < 0) {
+		return fail("Expected credential environment refresh to return a non-negative count.");
+	}
+
 	return EXIT_SUCCESS;
 }

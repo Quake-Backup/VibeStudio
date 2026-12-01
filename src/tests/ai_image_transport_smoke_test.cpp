@@ -398,13 +398,23 @@ void checkClient()
 			&& provider.exchanges().at(1).method == "GET" && !provider.exchanges().at(1).headers.contains("authorization"),
 		"The key goes to the API, never to the picture's link.");
 
-	// Cancel.
+	// Non-http(s) pending URLs are refused rather than followed.
+	provider.clear();
+	answer.reset();
+	provider.answerInTurn(200, QByteArrayLiteral(R"({"data":[{"url":"file:///etc/passwd"}]})"));
+	client.send(texture(QStringLiteral("custom-http"), QStringLiteral("flux"), provider.baseUrl(QStringLiteral("/v1"))), QString(),
+		[&answer](const AiImageResponse& response) { answer = response; });
+	expect(waitUntil([&answer]() { return answer.has_value(); }), "A non-http pending image URL should fail.");
+	expect(answer && !answer->ok && answer->failure == AiChatFailure::BadResponse, "A file:// image URL is rejected as a bad response.");
+
+	// Cancel is queued (never re-enters synchronously inside cancel()).
 	answer.reset();
 	provider.hang();
 	const qsizetype asked = provider.exchanges().size();
 	client.send(local, QString(), [&answer](const AiImageResponse& response) { answer = response; });
 	expect(waitUntil([&provider, asked]() { return provider.exchanges().size() > asked; }, 3000), "The provider should receive the request to cancel.");
 	client.cancel();
+	expect(!answer.has_value(), "Cancel should queue abort rather than firing callback re-entrantly.");
 	expect(waitUntil([&answer]() { return answer.has_value(); }, 3000) && answer->failure == AiChatFailure::Cancelled && !client.busy(), "Cancel ends the request and says so.");
 
 	// Timeout across calls.

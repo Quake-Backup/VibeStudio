@@ -616,6 +616,7 @@ bool buildAiHttpRequest(const AiChatRequest& request, const QString& apiKey, AiH
 	AiHttpRequest http;
 	http.headers.append({QByteArrayLiteral("Content-Type"), QByteArrayLiteral("application/json")});
 	QJsonObject body;
+	const bool wantStream = request.stream && request.responseSchema.isEmpty();
 	if (format == WireFormat::OpenAiChat) {
 		http.url = QUrl(base.endsWith(QStringLiteral("/chat/completions")) ? base : base + QStringLiteral("/chat/completions"));
 		if (!apiKey.isEmpty()) {
@@ -634,7 +635,10 @@ bool buildAiHttpRequest(const AiChatRequest& request, const QString& apiKey, AiH
 		// models refuse max_tokens); compatible runtimes know max_tokens.
 		const bool openAiItself = normalizedAiId(request.connectorId) == QStringLiteral("openai") && baseUrl.host() == QStringLiteral("api.openai.com");
 		body.insert(openAiItself ? QStringLiteral("max_completion_tokens") : QStringLiteral("max_tokens"), maxTokens);
-		body.insert(QStringLiteral("stream"), false);
+		body.insert(QStringLiteral("stream"), wantStream);
+		if (wantStream && openAiItself) {
+			body.insert(QStringLiteral("stream_options"), QJsonObject {{QStringLiteral("include_usage"), true}});
+		}
 		if (!request.responseSchema.isEmpty()) {
 			// https://platform.openai.com/docs/guides/structured-outputs; Ollama,
 			// LM Studio, llama.cpp's server and vLLM take the same field.
@@ -663,6 +667,9 @@ bool buildAiHttpRequest(const AiChatRequest& request, const QString& apiKey, AiH
 			body.insert(QStringLiteral("system"), request.system);
 		}
 		body.insert(QStringLiteral("messages"), messages);
+		if (wantStream) {
+			body.insert(QStringLiteral("stream"), true);
+		}
 		if (anthropicModelTakesFallback(model) && baseUrl.host() == QStringLiteral("api.anthropic.com")) {
 			http.headers.append({QByteArrayLiteral("anthropic-beta"), QByteArrayLiteral("server-side-fallback-2026-07-01")});
 			body.insert(QStringLiteral("fallbacks"), QStringLiteral("default"));
@@ -679,7 +686,8 @@ bool buildAiHttpRequest(const AiChatRequest& request, const QString& apiKey, AiH
 	} else {
 		// Gemini's own listings name models "models/<id>"; either form works here.
 		const QString geminiModel = model.startsWith(QStringLiteral("models/")) ? model.mid(7) : model;
-		http.url = QUrl(QStringLiteral("%1/v1beta/models/%2:generateContent").arg(base, QString::fromUtf8(QUrl::toPercentEncoding(geminiModel))));
+		const QString action = wantStream ? QStringLiteral(":streamGenerateContent?alt=sse") : QStringLiteral(":generateContent");
+		http.url = QUrl(QStringLiteral("%1/v1beta/models/%2%3").arg(base, QString::fromUtf8(QUrl::toPercentEncoding(geminiModel)), action));
 		if (!apiKey.isEmpty()) {
 			http.headers.append({QByteArrayLiteral("x-goog-api-key"), apiKey.toUtf8()});
 		}
@@ -752,6 +760,302 @@ AiChatResponse parseAiChatResponse(const QString& connectorId, int httpStatus, c
 												   : QCoreApplication::translate("SlopStudioAiTransport", "The provider's answer had no text in it.");
 	}
 	response.ok = response.failure == AiChatFailure::None;
+	return response;
+}
+
+bool parseAiStreamSseData(const QString& connectorId, const QString& eventName, const QByteArray& data, AiChatResponse* accumulated, QString* textDelta)
+{
+	if (textDelta) {
+		textDelta->clear();
+	}
+	const QByteArray trimmed = data.trimmed();
+	if (trimmed.isEmpty()) {
+		return false;
+	}
+	if (trimmed == "[DONE]") {
+		return true;
+	}
+	const QJsonDocument doc = QJsonDocument::fromJson(trimmed);
+	if (!doc.isObject()) {
+		return false;
+	}
+	const QJsonObject root = doc.object();
+	const WireFormat format = wireFormatFor(connectorId);
+	if (format == WireFormat::OpenAiChat) {
+		if (accumulated && accumulated->model.isEmpty()) {
+			accumulated->model = root.value(QStringLiteral("model")).toString();
+		}
+		const QJsonObject usage = root.value(QStringLiteral("usage")).toObject();
+		if (accumulated && !usage.isEmpty()) {
+			accumulated->inputTokens = intOr(usage.value(QStringLiteral("prompt_tokens")), accumulated->inputTokens);
+			accumulated->outputTokens = intOr(usage.value(QStringLiteral("completion_tokens")), accumulated->outputTokens);
+			const QJsonObject details = usage.value(QStringLiteral("prompt_tokens_details")).toObject();
+			if (details.contains(QStringLiteral("cached_tokens"))) {
+				accumulated->cachedInputTokens = intOr(details.value(QStringLiteral("cached_tokens")), accumulated->cachedInputTokens);
+			}
+		}
+		const QJsonArray choices = root.value(QStringLiteral("choices")).toArray();
+		if (!choices.isEmpty()) {
+			const QJsonObject choice = choices.first().toObject();
+			const QJsonObject delta = choice.value(QStringLiteral("delta")).toObject();
+			const QString piece = delta.value(QStringLiteral("content")).toString();
+			if (!piece.isEmpty()) {
+				if (accumulated) {
+					accumulated->text += piece;
+				}
+				if (textDelta) {
+					*textDelta = piece;
+				}
+			}
+			const QString refusal = delta.value(QStringLiteral("refusal")).toString();
+			if (!refusal.isEmpty() && accumulated) {
+				accumulated->errorMessage += refusal;
+			}
+			const QString reason = choice.value(QStringLiteral("finish_reason")).toString();
+			if (!reason.isEmpty() && accumulated) {
+				accumulated->finishReason = reason;
+				accumulated->truncated = reason == QStringLiteral("length");
+				if (reason == QStringLiteral("content_filter")) {
+					accumulated->failure = AiChatFailure::Refused;
+					if (accumulated->errorMessage.isEmpty()) {
+						accumulated->errorMessage = QCoreApplication::translate("SlopStudioAiTransport", "The provider's content filter stopped the answer.");
+					}
+				}
+			}
+		}
+		return true;
+	}
+	if (format == WireFormat::AnthropicMessages) {
+		const QString type = root.value(QStringLiteral("type")).toString(eventName);
+		if (type == QStringLiteral("message_start")) {
+			const QJsonObject message = root.value(QStringLiteral("message")).toObject();
+			if (accumulated) {
+				if (accumulated->model.isEmpty()) {
+					accumulated->model = message.value(QStringLiteral("model")).toString();
+				}
+				const QJsonObject usage = message.value(QStringLiteral("usage")).toObject();
+				if (!usage.isEmpty()) {
+					accumulated->inputTokens = intOr(usage.value(QStringLiteral("input_tokens")), accumulated->inputTokens);
+					if (usage.contains(QStringLiteral("cache_read_input_tokens"))) {
+						accumulated->cachedInputTokens = intOr(usage.value(QStringLiteral("cache_read_input_tokens")), accumulated->cachedInputTokens);
+					}
+				}
+			}
+			return true;
+		}
+		if (type == QStringLiteral("content_block_delta")) {
+			const QJsonObject delta = root.value(QStringLiteral("delta")).toObject();
+			if (delta.value(QStringLiteral("type")).toString() == QStringLiteral("text_delta")) {
+				const QString piece = delta.value(QStringLiteral("text")).toString();
+				if (!piece.isEmpty()) {
+					if (accumulated) {
+						accumulated->text += piece;
+					}
+					if (textDelta) {
+						*textDelta = piece;
+					}
+				}
+			}
+			return true;
+		}
+		if (type == QStringLiteral("message_delta")) {
+			if (accumulated) {
+				const QJsonObject delta = root.value(QStringLiteral("delta")).toObject();
+				const QString reason = delta.value(QStringLiteral("stop_reason")).toString();
+				if (!reason.isEmpty()) {
+					accumulated->finishReason = reason;
+					accumulated->truncated = reason == QStringLiteral("max_tokens");
+					if (reason == QStringLiteral("refusal")) {
+						accumulated->failure = AiChatFailure::Refused;
+						accumulated->errorMessage = QCoreApplication::translate("SlopStudioAiTransport", "The model declined to answer.");
+					}
+				}
+				const QJsonObject usage = root.value(QStringLiteral("usage")).toObject();
+				if (!usage.isEmpty()) {
+					accumulated->outputTokens = intOr(usage.value(QStringLiteral("output_tokens")), accumulated->outputTokens);
+				}
+			}
+			return true;
+		}
+		if (type == QStringLiteral("error")) {
+			if (accumulated) {
+				accumulated->failure = AiChatFailure::Provider;
+				accumulated->errorMessage = jsonErrorMessage(root);
+			}
+			return true;
+		}
+		return type == QStringLiteral("ping") || type == QStringLiteral("content_block_start") || type == QStringLiteral("content_block_stop") || type == QStringLiteral("message_stop");
+	}
+	if (format == WireFormat::GeminiGenerate) {
+		if (accumulated && accumulated->model.isEmpty()) {
+			accumulated->model = root.value(QStringLiteral("modelVersion")).toString();
+		}
+		const QJsonObject usage = root.value(QStringLiteral("usageMetadata")).toObject();
+		if (accumulated && !usage.isEmpty()) {
+			accumulated->inputTokens = intOr(usage.value(QStringLiteral("promptTokenCount")), accumulated->inputTokens);
+			accumulated->outputTokens = intOr(usage.value(QStringLiteral("candidatesTokenCount")), accumulated->outputTokens);
+			if (usage.contains(QStringLiteral("cachedContentTokenCount"))) {
+				accumulated->cachedInputTokens = intOr(usage.value(QStringLiteral("cachedContentTokenCount")), accumulated->cachedInputTokens);
+			}
+		}
+		const QJsonArray candidates = root.value(QStringLiteral("candidates")).toArray();
+		if (!candidates.isEmpty()) {
+			const QJsonObject candidate = candidates.first().toObject();
+			QString piece;
+			for (const QJsonValue& value : candidate.value(QStringLiteral("content")).toObject().value(QStringLiteral("parts")).toArray()) {
+				const QJsonObject part = value.toObject();
+				if (!part.value(QStringLiteral("thought")).toBool()) {
+					piece += part.value(QStringLiteral("text")).toString();
+				}
+			}
+			if (!piece.isEmpty()) {
+				if (accumulated) {
+					accumulated->text += piece;
+				}
+				if (textDelta) {
+					*textDelta = piece;
+				}
+			}
+			const QString reason = candidate.value(QStringLiteral("finishReason")).toString();
+			if (!reason.isEmpty() && accumulated) {
+				accumulated->finishReason = reason;
+				accumulated->truncated = reason == QStringLiteral("MAX_TOKENS");
+				static const QStringList refusals = {
+					QStringLiteral("SAFETY"),
+					QStringLiteral("RECITATION"),
+					QStringLiteral("BLOCKLIST"),
+					QStringLiteral("PROHIBITED_CONTENT"),
+					QStringLiteral("SPII"),
+				};
+				if (refusals.contains(reason)) {
+					accumulated->failure = AiChatFailure::Refused;
+					accumulated->errorMessage = QCoreApplication::translate("SlopStudioAiTransport", "The provider stopped the answer (%1).").arg(reason);
+				}
+			}
+		}
+		return true;
+	}
+	return false;
+}
+
+bool buildAiModelListRequest(const QString& connectorId, const QString& endpoint, const QString& apiKey, AiHttpRequest* out, QString* error)
+{
+	const auto fail = [error](const QString& message) {
+		if (error) {
+			*error = message;
+		}
+		return false;
+	};
+	if (!out) {
+		return fail(QCoreApplication::translate("SlopStudioAiTransport", "No request to fill."));
+	}
+	const WireFormat format = wireFormatFor(connectorId);
+	if (format == WireFormat::None) {
+		return fail(QCoreApplication::translate("SlopStudioAiTransport", "The %1 connector does not list models over HTTP.").arg(connectorId));
+	}
+	QString base = trimmedBase(aiEffectiveEndpoint(connectorId, endpoint));
+	if (base.isEmpty()) {
+		return fail(QCoreApplication::translate("SlopStudioAiTransport", "No endpoint is set for this connector."));
+	}
+	if (base.endsWith(QStringLiteral("/chat/completions"))) {
+		base.chop(QStringLiteral("/chat/completions").size());
+	} else if (base.endsWith(QStringLiteral("/v1/messages"))) {
+		base.chop(QStringLiteral("/v1/messages").size());
+	}
+	const QUrl baseUrl(base);
+	if (!baseUrl.isValid() || (baseUrl.scheme() != QStringLiteral("http") && baseUrl.scheme() != QStringLiteral("https"))) {
+		return fail(QCoreApplication::translate("SlopStudioAiTransport", "The endpoint must be an http:// or https:// address."));
+	}
+	if (!apiKey.isEmpty() && baseUrl.scheme() == QStringLiteral("http") && !aiEndpointIsLocal(base)) {
+		return fail(QCoreApplication::translate("SlopStudioAiTransport",
+			"This connector sends an API key, so its endpoint must be an https:// address unless it is on this computer. %1 would receive the key unencrypted.")
+				.arg(baseUrl.host()));
+	}
+	AiHttpRequest http;
+	if (format == WireFormat::OpenAiChat) {
+		http.url = QUrl(base.endsWith(QStringLiteral("/models")) ? base : base + QStringLiteral("/models"));
+		if (!apiKey.isEmpty()) {
+			http.headers.append({QByteArrayLiteral("Authorization"), QByteArrayLiteral("Bearer ") + apiKey.toUtf8()});
+		}
+	} else if (format == WireFormat::AnthropicMessages) {
+		http.url = QUrl(base.endsWith(QStringLiteral("/v1/models")) ? base : base + QStringLiteral("/v1/models"));
+		if (!apiKey.isEmpty()) {
+			http.headers.append({QByteArrayLiteral("x-api-key"), apiKey.toUtf8()});
+		}
+		http.headers.append({QByteArrayLiteral("anthropic-version"), QByteArrayLiteral("2023-06-01")});
+	} else {
+		http.url = QUrl(base + QStringLiteral("/v1beta/models"));
+		if (!apiKey.isEmpty()) {
+			http.headers.append({QByteArrayLiteral("x-goog-api-key"), apiKey.toUtf8()});
+		}
+	}
+	if (!http.url.isValid()) {
+		return fail(QCoreApplication::translate("SlopStudioAiTransport", "The endpoint does not make a valid address."));
+	}
+	*out = http;
+	return true;
+}
+
+AiModelListResponse parseAiModelListResponse(const QString& connectorId, int httpStatus, const QByteArray& body)
+{
+	AiModelListResponse response;
+	response.httpStatus = httpStatus;
+	QJsonParseError parseError;
+	const QJsonDocument document = QJsonDocument::fromJson(body, &parseError);
+	const QJsonObject root = document.isObject() ? document.object() : QJsonObject();
+	if (httpStatus < 200 || httpStatus >= 300) {
+		response.failure = failureForStatus(httpStatus);
+		QString message = root.isEmpty() ? QString::fromUtf8(body.left(400)).trimmed() : jsonErrorMessage(root);
+		if (message.isEmpty()) {
+			message = QCoreApplication::translate("SlopStudioAiTransport", "The provider answered HTTP %1.").arg(httpStatus);
+		}
+		response.errorMessage = redactAiText(message);
+		return response;
+	}
+	if (root.isEmpty()) {
+		response.failure = AiChatFailure::BadResponse;
+		response.errorMessage = QCoreApplication::translate("SlopStudioAiTransport", "The model list was not JSON: %1").arg(parseError.errorString());
+		return response;
+	}
+	QStringList models;
+	const WireFormat format = wireFormatFor(connectorId);
+	if (format == WireFormat::GeminiGenerate) {
+		for (const QJsonValue& entry : root.value(QStringLiteral("models")).toArray()) {
+			const QJsonObject item = entry.toObject();
+			const QJsonArray methods = item.value(QStringLiteral("supportedGenerationMethods")).toArray();
+			if (!methods.isEmpty() && !methods.contains(QStringLiteral("generateContent"))) {
+				continue;
+			}
+			QString name = item.value(QStringLiteral("name")).toString().trimmed();
+			if (name.startsWith(QStringLiteral("models/"))) {
+				name = name.mid(7);
+			}
+			if (!name.isEmpty()) {
+				models << name;
+			}
+		}
+	} else {
+		// OpenAI & Anthropic: {"data": [{"id": "..."}]}; Ollama /api/tags: {"models": [{"name": "..."}]}.
+		for (const QJsonValue& entry : root.value(QStringLiteral("data")).toArray()) {
+			const QString id = entry.toObject().value(QStringLiteral("id")).toString().trimmed();
+			if (!id.isEmpty()) {
+				models << id;
+			}
+		}
+		if (models.isEmpty()) {
+			for (const QJsonValue& entry : root.value(QStringLiteral("models")).toArray()) {
+				const QJsonObject item = entry.toObject();
+				const QString name = item.value(QStringLiteral("name")).toString(item.value(QStringLiteral("id")).toString()).trimmed();
+				if (!name.isEmpty()) {
+					models << name;
+				}
+			}
+		}
+	}
+	models.removeDuplicates();
+	models.sort(Qt::CaseInsensitive);
+	response.models = models;
+	response.ok = true;
 	return response;
 }
 
@@ -1494,6 +1798,8 @@ struct AiChatClient::State {
 	std::unique_ptr<ProcessTree> processTree;
 	std::unique_ptr<QTemporaryDir> runFolder;
 	QString answerFile;
+	QByteArray harnessStdout;
+	QByteArray harnessLineBuffer;
 	// A GGUF run: its worker, and the flag that stops it.
 	QPointer<QThread> worker;
 	std::shared_ptr<std::atomic_bool> stop;
@@ -1503,6 +1809,14 @@ struct AiChatClient::State {
 	QString connectorId;
 	QStringList secrets;
 	Callback done;
+	StreamCallback onStream;
+	// HTTP SSE streaming accumulation.
+	bool streamingHttp = false;
+	bool sawSse = false;
+	QByteArray httpRawBody;
+	QByteArray sseLineBuffer;
+	QString sseEventName;
+	AiChatResponse streamedResponse;
 	int timeoutMsecs = 5 * 60 * 1000;
 	bool cancelled = false;
 	bool timedOut = false;
@@ -1514,7 +1828,16 @@ struct AiChatClient::State {
 		response.elapsedMsecs = clock.elapsed();
 		Callback callback = std::move(done);
 		done = nullptr;
+		onStream = nullptr;
 		secrets.clear();
+		harnessStdout.clear();
+		harnessLineBuffer.clear();
+		httpRawBody.clear();
+		sseLineBuffer.clear();
+		sseEventName.clear();
+		streamedResponse = {};
+		streamingHttp = false;
+		sawSse = false;
 		if (callback) {
 			callback(response);
 		}
@@ -1555,7 +1878,7 @@ AiChatClient::~AiChatClient()
 	}
 }
 
-bool AiChatClient::send(const AiChatRequest& request, const QString& apiKey, Callback done, QString* error)
+bool AiChatClient::send(const AiChatRequest& request, const QString& apiKey, Callback done, QString* error, StreamCallback onStream)
 {
 	if (busy()) {
 		if (error) {
@@ -1563,15 +1886,19 @@ bool AiChatClient::send(const AiChatRequest& request, const QString& apiKey, Cal
 		}
 		return false;
 	}
-	const AiTextTransport transport = aiTextTransport(request.connectorId);
+	AiChatRequest effective = request;
+	if (onStream && effective.responseSchema.isEmpty()) {
+		effective.stream = true;
+	}
+	const AiTextTransport transport = aiTextTransport(effective.connectorId);
 	if (transport == AiTextTransport::Harness) {
-		return sendHarness(request, std::move(done), error);
+		return sendHarness(effective, std::move(done), std::move(onStream), error);
 	}
 	if (transport == AiTextTransport::Gguf) {
-		return sendGguf(request, std::move(done), error);
+		return sendGguf(effective, std::move(done), std::move(onStream), error);
 	}
 	AiHttpRequest http;
-	if (!buildAiHttpRequest(request, apiKey, &http, error)) {
+	if (!buildAiHttpRequest(effective, apiKey, &http, error)) {
 		return false;
 	}
 	QNetworkRequest networkRequest(http.url);
@@ -1581,9 +1908,16 @@ bool AiChatClient::send(const AiChatRequest& request, const QString& apiKey, Cal
 	// Never follow a redirect from https to http with the key attached.
 	networkRequest.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
 
-	m_state->connectorId = request.connectorId;
+	m_state->connectorId = effective.connectorId;
 	m_state->secrets = apiKey.isEmpty() ? QStringList() : QStringList {apiKey};
 	m_state->done = std::move(done);
+	m_state->onStream = std::move(onStream);
+	m_state->streamingHttp = effective.stream && effective.responseSchema.isEmpty() && static_cast<bool>(m_state->onStream);
+	m_state->sawSse = false;
+	m_state->httpRawBody.clear();
+	m_state->sseLineBuffer.clear();
+	m_state->sseEventName.clear();
+	m_state->streamedResponse = {};
 	m_state->cancelled = false;
 	m_state->timedOut = false;
 	m_state->clock.start();
@@ -1598,7 +1932,78 @@ bool AiChatClient::send(const AiChatRequest& request, const QString& apiKey, Cal
 	});
 	timer->start(m_state->timeoutMsecs);
 
-	QObject::connect(reply, &QNetworkReply::finished, reply, [this, reply]() {
+	const auto consumeSseBuffer = [this](bool flushTail) {
+		if (!m_state->streamingHttp) {
+			return;
+		}
+		while (true) {
+			const qsizetype nl = m_state->sseLineBuffer.indexOf('\n');
+			if (nl < 0 && !flushTail) {
+				break;
+			}
+			QByteArray line = nl >= 0 ? m_state->sseLineBuffer.left(nl) : m_state->sseLineBuffer;
+			if (nl >= 0) {
+				m_state->sseLineBuffer.remove(0, nl + 1);
+			} else {
+				m_state->sseLineBuffer.clear();
+			}
+			if (line.endsWith('\r')) {
+				line.chop(1);
+			}
+			if (line.isEmpty()) {
+				m_state->sseEventName.clear();
+				if (flushTail && m_state->sseLineBuffer.isEmpty()) {
+					break;
+				}
+				continue;
+			}
+			if (line.startsWith("event:")) {
+				m_state->sseEventName = QString::fromUtf8(line.mid(6).trimmed());
+			} else if (line.startsWith("data:")) {
+				QString delta;
+				if (parseAiStreamSseData(m_state->connectorId, m_state->sseEventName, line.mid(5), &m_state->streamedResponse, &delta)) {
+					m_state->sawSse = true;
+					if (!delta.isEmpty() && m_state->onStream) {
+						m_state->onStream({AiChatStreamEventKind::TextDelta, delta});
+					}
+				}
+			}
+			if (flushTail && m_state->sseLineBuffer.isEmpty()) {
+				break;
+			}
+		}
+	};
+
+	QObject::connect(reply, &QNetworkReply::readyRead, reply, [this, reply, consumeSseBuffer]() {
+		const QByteArray chunk = reply->readAll();
+		if (chunk.isEmpty()) {
+			return;
+		}
+		m_state->httpRawBody.append(chunk);
+		if (!m_state->streamingHttp) {
+			return;
+		}
+		const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+		const QByteArray contentType = reply->header(QNetworkRequest::ContentTypeHeader).toByteArray().toLower();
+		const bool looksSse = contentType.contains("text/event-stream") || m_state->sawSse
+			|| m_state->httpRawBody.trimmed().startsWith("data:") || m_state->httpRawBody.trimmed().startsWith("event:");
+		if (status >= 200 && status < 300 && looksSse) {
+			m_state->sseLineBuffer.append(chunk);
+			consumeSseBuffer(false);
+		}
+	});
+
+	QObject::connect(reply, &QNetworkReply::finished, reply, [this, reply, consumeSseBuffer]() {
+		const QByteArray tail = reply->readAll();
+		if (!tail.isEmpty()) {
+			m_state->httpRawBody.append(tail);
+			if (m_state->streamingHttp && m_state->sawSse) {
+				m_state->sseLineBuffer.append(tail);
+			}
+		}
+		if (m_state->streamingHttp && m_state->sawSse) {
+			consumeSseBuffer(true);
+		}
 		AiChatResponse response;
 		const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
 		if (m_state->cancelled) {
@@ -1607,9 +2012,21 @@ bool AiChatClient::send(const AiChatRequest& request, const QString& apiKey, Cal
 		} else if (m_state->timedOut) {
 			response.failure = AiChatFailure::Timeout;
 			response.errorMessage = QCoreApplication::translate("SlopStudioAiTransport", "No answer after %1 seconds.").arg(m_state->timeoutMsecs / 1000);
+		} else if (status >= 200 && status < 300 && m_state->sawSse) {
+			response = m_state->streamedResponse;
+			response.httpStatus = status;
+			if (response.failure == AiChatFailure::None && response.text.trimmed().isEmpty()) {
+				response.failure = AiChatFailure::BadResponse;
+				response.errorMessage = response.truncated ? QCoreApplication::translate("SlopStudioAiTransport", "The answer hit the output limit before any text came.")
+														   : QCoreApplication::translate("SlopStudioAiTransport", "The provider's answer had no text in it.");
+			}
+			response.ok = response.failure == AiChatFailure::None;
 		} else if (status > 0) {
-			// An HTTP error still carries the provider's explanation.
-			response = parseAiChatResponse(m_state->connectorId, status, reply->readAll());
+			// An HTTP error, or a provider/proxy that answered regular JSON instead of SSE.
+			response = parseAiChatResponse(m_state->connectorId, status, m_state->httpRawBody);
+			if (response.ok && m_state->onStream && !response.text.isEmpty()) {
+				m_state->onStream({AiChatStreamEventKind::TextDelta, response.text});
+			}
 		} else {
 			response.failure = AiChatFailure::Network;
 			response.errorMessage = reply->errorString();
@@ -1621,7 +2038,7 @@ bool AiChatClient::send(const AiChatRequest& request, const QString& apiKey, Cal
 	return true;
 }
 
-bool AiChatClient::sendHarness(const AiChatRequest& request, Callback done, QString* error)
+bool AiChatClient::sendHarness(const AiChatRequest& request, Callback done, StreamCallback onStream, QString* error)
 {
 	const QString program = aiHarnessKind(request.connectorId) == AiHarnessKind::CustomCommand ? request.endpoint : aiHarnessProgram(request.connectorId, request.endpoint);
 	AiHarnessInvocation invocation;
@@ -1665,6 +2082,9 @@ bool AiChatClient::sendHarness(const AiChatRequest& request, Callback done, QStr
 	m_state->connectorId = request.connectorId;
 	m_state->secrets.clear();
 	m_state->done = std::move(done);
+	m_state->onStream = std::move(onStream);
+	m_state->harnessStdout.clear();
+	m_state->harnessLineBuffer.clear();
 	m_state->cancelled = false;
 	m_state->timedOut = false;
 	m_state->answerFile = invocation.answerFile.isEmpty() ? QString() : QDir(folder->path()).filePath(invocation.answerFile);
@@ -1672,6 +2092,35 @@ bool AiChatClient::sendHarness(const AiChatRequest& request, Callback done, QStr
 	m_state->process = process;
 	m_state->processTree = std::make_unique<ProcessTree>(process);
 	m_state->clock.start();
+
+	const bool rawCustomStream = aiHarnessKind(request.connectorId) == AiHarnessKind::CustomCommand && m_state->answerFile.isEmpty();
+	QObject::connect(process, &QProcess::readyReadStandardOutput, process, [this, process, rawCustomStream]() {
+		const QByteArray chunk = process->readAllStandardOutput();
+		if (chunk.isEmpty()) {
+			return;
+		}
+		m_state->harnessStdout.append(chunk);
+		if (!m_state->onStream) {
+			return;
+		}
+		if (rawCustomStream) {
+			m_state->onStream({AiChatStreamEventKind::TextDelta, QString::fromUtf8(chunk)});
+			return;
+		}
+		m_state->harnessLineBuffer.append(chunk);
+		while (true) {
+			const qsizetype nl = m_state->harnessLineBuffer.indexOf('\n');
+			if (nl < 0) {
+				break;
+			}
+			const QByteArray line = m_state->harnessLineBuffer.left(nl);
+			m_state->harnessLineBuffer.remove(0, nl + 1);
+			AiChatStreamEvent event;
+			if (parseAiHarnessStreamLine(m_state->connectorId, line, &event) && m_state->onStream) {
+				m_state->onStream(event);
+			}
+		}
+	});
 
 	auto* timer = new QTimer(process);
 	timer->setSingleShot(true);
@@ -1681,6 +2130,10 @@ bool AiChatClient::sendHarness(const AiChatRequest& request, Callback done, QStr
 	});
 	const auto conclude = [this, process, timer](int exitCode, bool crashed, const QString& startError) {
 		timer->stop();
+		const QByteArray remaining = process->readAllStandardOutput();
+		if (!remaining.isEmpty()) {
+			m_state->harnessStdout.append(remaining);
+		}
 		AiChatResponse response;
 		if (m_state->cancelled) {
 			response.failure = AiChatFailure::Cancelled;
@@ -1699,7 +2152,7 @@ bool AiChatClient::sendHarness(const AiChatRequest& request, Callback done, QStr
 					answer = file.readAll();
 				}
 			}
-			response = parseAiHarnessOutput(m_state->connectorId, crashed ? -1 : exitCode, process->readAllStandardOutput(), process->readAllStandardError(), answer);
+			response = parseAiHarnessOutput(m_state->connectorId, crashed ? -1 : exitCode, m_state->harnessStdout, process->readAllStandardError(), answer);
 		}
 		m_state->process = nullptr;
 		// Ends anything the tool left running, so its folder can go too.
@@ -1728,7 +2181,7 @@ bool AiChatClient::sendHarness(const AiChatRequest& request, Callback done, QStr
 	return true;
 }
 
-bool AiChatClient::sendGguf(const AiChatRequest& request, Callback done, QString* error)
+bool AiChatClient::sendGguf(const AiChatRequest& request, Callback done, StreamCallback onStream, QString* error)
 {
 	if (!aiGgufRuntimeAvailable()) {
 		if (error) {
@@ -1750,13 +2203,25 @@ bool AiChatClient::sendGguf(const AiChatRequest& request, Callback done, QString
 	run.maxOutputTokens = ggufOutputLimit(request);
 	auto stop = std::make_shared<std::atomic_bool>(false);
 	auto result = std::make_shared<AiGgufResult>();
-	QThread* worker = QThread::create([run, stop, result]() { *result = runAiGguf(run, stop.get()); });
 	m_state->connectorId = request.connectorId;
 	m_state->secrets.clear();
 	m_state->done = std::move(done);
+	m_state->onStream = std::move(onStream);
 	m_state->cancelled = false;
 	m_state->timedOut = false;
 	m_state->stop = stop;
+	QObject* ctx = m_state->context.get();
+	std::function<void(const QString&)> tokenRelay;
+	if (m_state->onStream && run.grammar.isEmpty()) {
+		tokenRelay = [this, ctx](const QString& piece) {
+			QMetaObject::invokeMethod(ctx, [this, piece]() {
+				if (m_state->onStream && !m_state->cancelled && !m_state->timedOut) {
+					m_state->onStream({AiChatStreamEventKind::TextDelta, piece});
+				}
+			}, Qt::QueuedConnection);
+		};
+	}
+	QThread* worker = QThread::create([run, stop, result, tokenRelay]() { *result = runAiGguf(run, stop.get(), tokenRelay); });
 	m_state->worker = worker;
 	m_state->clock.start();
 	auto* timer = new QTimer(m_state->context.get());
@@ -1830,6 +2295,171 @@ void AiChatClient::setTimeoutMsecs(int msecs)
 int AiChatClient::timeoutMsecs() const
 {
 	return m_state->timeoutMsecs;
+}
+
+// ---------------------------------------------------------------------------
+// AiModelListClient
+
+struct AiModelListClient::State {
+	QNetworkAccessManager* network = nullptr;
+	std::unique_ptr<QNetworkAccessManager> ownedNetwork;
+	QPointer<QNetworkReply> reply;
+	QString connectorId;
+	QString fallbackUrl;
+	QStringList secrets;
+	Callback done;
+	bool cancelled = false;
+	bool timedOut = false;
+
+	void finish(AiModelListResponse response)
+	{
+		response.errorMessage = redactAiText(response.errorMessage, secrets);
+		Callback cb = std::move(done);
+		done = nullptr;
+		secrets.clear();
+		fallbackUrl.clear();
+		if (cb) {
+			cb(response);
+		}
+	}
+};
+
+AiModelListClient::AiModelListClient(QNetworkAccessManager* network)
+	: m_state(std::make_unique<State>())
+{
+	if (network) {
+		m_state->network = network;
+	} else {
+		m_state->ownedNetwork = std::make_unique<QNetworkAccessManager>();
+		m_state->network = m_state->ownedNetwork.get();
+	}
+}
+
+AiModelListClient::~AiModelListClient()
+{
+	if (QNetworkReply* reply = m_state->reply) {
+		QObject::disconnect(reply, nullptr, nullptr, nullptr);
+		reply->abort();
+		reply->deleteLater();
+	}
+}
+
+bool AiModelListClient::fetch(const QString& connectorId, const QString& endpoint, const QString& apiKey, Callback done, QString* error)
+{
+	if (busy()) {
+		if (error) {
+			*error = QCoreApplication::translate("SlopStudioAiTransport", "A model list request is already running.");
+		}
+		return false;
+	}
+	const QString id = normalizedAiId(connectorId);
+	if (id == QStringLiteral("claude-code")) {
+		AiModelListResponse presets;
+		presets.ok = true;
+		presets.models = {QStringLiteral("claude-opus-5-5"), QStringLiteral("opus"), QStringLiteral("sonnet"), QStringLiteral("haiku")};
+		if (done) {
+			done(presets);
+		}
+		return true;
+	}
+	if (id == QStringLiteral("local-gguf")) {
+		AiModelListResponse local;
+		local.ok = true;
+		const QFileInfo info(endpoint.trimmed());
+		const QDir dir = info.isDir() ? QDir(info.absoluteFilePath()) : info.absoluteDir();
+		if (dir.exists()) {
+			for (const QFileInfo& file : dir.entryInfoList({QStringLiteral("*.gguf")}, QDir::Files, QDir::Name)) {
+				local.models << QDir::toNativeSeparators(file.absoluteFilePath());
+			}
+		}
+		if (done) {
+			done(local);
+		}
+		return true;
+	}
+	AiHttpRequest http;
+	if (!buildAiModelListRequest(id, endpoint, apiKey, &http, error)) {
+		return false;
+	}
+	m_state->connectorId = id;
+	m_state->secrets = apiKey.isEmpty() ? QStringList() : QStringList {apiKey};
+	m_state->done = std::move(done);
+	m_state->cancelled = false;
+	m_state->timedOut = false;
+	// For local OpenAI-compatible servers like Ollama, fall back to /api/tags if /v1/models is empty or 404.
+	m_state->fallbackUrl.clear();
+	if (id == QStringLiteral("local-offline") && http.url.path().endsWith(QStringLiteral("/v1/models"))) {
+		QUrl tags = http.url;
+		tags.setPath(QStringLiteral("/api/tags"));
+		m_state->fallbackUrl = tags.toString();
+	}
+
+	auto startGet = std::make_shared<std::function<void(const QUrl&, const QList<QPair<QByteArray, QByteArray>>&)>>();
+	*startGet = [this, startGet](const QUrl& url, const QList<QPair<QByteArray, QByteArray>>& headers) {
+		QNetworkRequest networkRequest(url);
+		for (const auto& header : headers) {
+			networkRequest.setRawHeader(header.first, header.second);
+		}
+		networkRequest.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+		QNetworkReply* reply = m_state->network->get(networkRequest);
+		m_state->reply = reply;
+		auto* timer = new QTimer(reply);
+		timer->setSingleShot(true);
+		QObject::connect(timer, &QTimer::timeout, reply, [this, reply]() {
+			m_state->timedOut = true;
+			reply->abort();
+		});
+		timer->start(15000);
+		QObject::connect(reply, &QNetworkReply::finished, reply, [this, reply, startGet]() {
+			const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+			const QByteArray body = reply->readAll();
+			m_state->reply = nullptr;
+			reply->deleteLater();
+			if (m_state->cancelled) {
+				AiModelListResponse response;
+				response.failure = AiChatFailure::Cancelled;
+				response.errorMessage = aiChatFailureText(AiChatFailure::Cancelled);
+				m_state->finish(response);
+				return;
+			}
+			if (m_state->timedOut) {
+				AiModelListResponse response;
+				response.failure = AiChatFailure::Timeout;
+				response.errorMessage = QCoreApplication::translate("SlopStudioAiTransport", "Timed out fetching models.");
+				m_state->finish(response);
+				return;
+			}
+			AiModelListResponse response;
+			if (status > 0) {
+				response = parseAiModelListResponse(m_state->connectorId, status, body);
+			} else {
+				response.failure = AiChatFailure::Network;
+				response.errorMessage = reply->errorString();
+			}
+			if ((!response.ok || response.models.isEmpty()) && !m_state->fallbackUrl.isEmpty()) {
+				const QUrl fallback(m_state->fallbackUrl);
+				m_state->fallbackUrl.clear();
+				(*startGet)(fallback, {});
+				return;
+			}
+			m_state->finish(response);
+		});
+	};
+	(*startGet)(http.url, http.headers);
+	return true;
+}
+
+void AiModelListClient::cancel()
+{
+	if (QNetworkReply* reply = m_state->reply) {
+		m_state->cancelled = true;
+		QMetaObject::invokeMethod(reply, &QNetworkReply::abort, Qt::QueuedConnection);
+	}
+}
+
+bool AiModelListClient::busy() const
+{
+	return !m_state->reply.isNull();
 }
 
 } // namespace slopstudio

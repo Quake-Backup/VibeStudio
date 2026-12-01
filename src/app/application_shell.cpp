@@ -144,6 +144,7 @@
 #include <QScopedValueRollback>
 #include <QStackedWidget>
 #include <QStandardItemModel>
+#include <QStandardPaths>
 #include <QSysInfo>
 #include <QTextBlock>
 #include <QTextCursor>
@@ -186,7 +187,9 @@
 #include <QKeySequenceEdit>
 #include <QMouseEvent>
 #include <QInputDialog>
+#include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -997,6 +1000,22 @@ ApplicationShell::~ApplicationShell()
 	m_activityWorkTokens.clear();
 	setStatusAnnouncementListener({});
 	disconnect(qApp, &QApplication::focusChanged, this, nullptr);
+	if (m_aiTestLoginStop) {
+		m_aiTestLoginStop->store(true);
+	}
+	if (m_aiTestLoginThread) {
+		m_aiTestLoginThread->wait(3000);
+	}
+	if (m_aiTestClient) {
+		m_aiTestClient->cancel();
+	}
+	if (m_aiModelListClient) {
+		m_aiModelListClient->cancel();
+	}
+	if (m_assistantClient) {
+		m_assistantClient->cancel();
+	}
+	m_generationCancelCallbacks.clear();
 	delete m_levelSurfaceWorker; m_levelSurfaceWorker = nullptr;
 	delete m_levelTextureAudit; m_levelTextureAudit = nullptr;
 	delete m_packagePreviewWorker; m_packagePreviewWorker = nullptr;
@@ -4915,16 +4934,19 @@ QWidget* ApplicationShell::buildSettingsPage()
 	aiModeLayout->addWidget(m_aiCloudConnectors);
 	m_aiAgenticWorkflows = new QCheckBox(tr("Allow agentic workflows"));
 	m_aiAgenticWorkflows->setAccessibleName(tr("Agentic workflows"));
-	m_aiAgenticWorkflows->setToolTip(tr("Planned: supervised plan, review, stage, validate, and summarize workflows. Nothing uses this yet."));
+	m_aiAgenticWorkflows->setToolTip(tr("Planned: supervised plan, review, stage, validate, and summarise workflows with local or cloud connectors."));
 	aiModeLayout->addWidget(m_aiAgenticWorkflows);
 	aiLayout->addWidget(aiModePanel);
 
 	auto* connectorPanel = new QGroupBox(tr("Preferred Connectors"));
-	auto* connectorLayout = new QFormLayout(connectorPanel);
+	auto* connectorPanelLayout = new QVBoxLayout(connectorPanel);
+	connectorPanelLayout->setSpacing(10);
+	auto* connectorLayout = new QFormLayout;
 	connectorLayout->setHorizontalSpacing(16);
 	connectorLayout->setVerticalSpacing(10);
 	connectorLayout->setFieldGrowthPolicy(QFormLayout::FieldsStayAtSizeHint);
-	auto addAiConnectorCombo = [connectorLayout, sizeCombo](const QString& label, const std::function<bool(const AiConnectorDescriptor&)>& includes, const QString& description) {
+	connectorPanelLayout->addLayout(connectorLayout);
+	auto addAiConnectorCombo = [sizeCombo](QFormLayout* targetLayout, const QString& label, const std::function<bool(const AiConnectorDescriptor&)>& includes, const QString& description) {
 		auto* combo = new QComboBox;
 		combo->setAccessibleName(label);
 		combo->setAccessibleDescription(description);
@@ -4936,26 +4958,50 @@ QWidget* ApplicationShell::buildSettingsPage()
 			}
 		}
 		sizeCombo(combo);
-		connectorLayout->addRow(label, combo);
+		targetLayout->addRow(label, combo);
 		return combo;
 	};
 	const auto capable = [](const QString& capabilityId) {
 		return [capabilityId](const AiConnectorDescriptor& connector) { return connector.capabilities.contains(capabilityId); };
 	};
-	m_aiReasoningConnectorCombo = addAiConnectorCombo(tr("Reasoning"), [](const AiConnectorDescriptor& connector) { return aiConnectorHasChatTransport(connector.id); },
+	m_aiReasoningConnectorCombo = addAiConnectorCombo(connectorLayout, tr("Reasoning"), [](const AiConnectorDescriptor& connector) { return aiConnectorHasChatTransport(connector.id); },
 		tr("The connector every text feature asks: the Assistant, Generate Level, Edit Map with AI, and ai ask. Set its model under Text Model."));
-	m_aiCodingConnectorCombo = addAiConnectorCombo(tr("Coding (planned)"), capable(QStringLiteral("coding")), tr("Planned: code, script, shader, and config assistance. Nothing uses this yet."));
-	m_aiVisionConnectorCombo = addAiConnectorCombo(tr("Vision (planned)"), capable(QStringLiteral("vision")), tr("Planned: reading images and screenshots as context. Nothing uses this yet."));
-	m_aiImageConnectorCombo = addAiConnectorCombo(tr("Image"), [](const AiConnectorDescriptor& connector) { return aiConnectorHasImageTransport(connector.id); },
+	m_aiImageConnectorCombo = addAiConnectorCombo(connectorLayout, tr("Image"), [](const AiConnectorDescriptor& connector) { return aiConnectorHasImageTransport(connector.id); },
 		tr("The connector the Texture Generator and ai image draw with; set its model under Image Model."));
-	m_aiAudioConnectorCombo = addAiConnectorCombo(tr("Audio"), [](const AiConnectorDescriptor& connector) { return aiConnectorHasSoundTransport(connector.id); },
+	m_aiAudioConnectorCombo = addAiConnectorCombo(connectorLayout, tr("Audio"), [](const AiConnectorDescriptor& connector) { return aiConnectorHasSoundTransport(connector.id); },
 		tr("The connector the Sound Generator asks for sound effects; set its model under Sound Model."));
-	m_aiVoiceConnectorCombo = addAiConnectorCombo(tr("Voice (planned)"), capable(QStringLiteral("voice")), tr("Planned: narration and speech. Nothing uses this yet."));
-	m_aiThreeDConnectorCombo = addAiConnectorCombo(tr("3D (planned)"), capable(QStringLiteral("three-d")), tr("Planned: model and concept-to-asset generation. Nothing uses this yet."));
-	m_aiEmbeddingsConnectorCombo = addAiConnectorCombo(tr("Embeddings (planned)"), capable(QStringLiteral("embeddings")), tr("Planned: semantic search and context ranking. Nothing uses this yet."));
-	m_aiLocalConnectorCombo = addAiConnectorCombo(tr("Local"),
+	m_aiLocalConnectorCombo = addAiConnectorCombo(connectorLayout, tr("Local"),
 		[](const AiConnectorDescriptor& connector) { return connector.capabilities.contains(QStringLiteral("local-offline")) && aiConnectorHasChatTransport(connector.id); },
 		tr("The connector text features use instead while cloud connectors are off: a runtime on this machine, or a GGUF model run inside SlopStudio."));
+	auto* plannedToggle = new QToolButton;
+	plannedToggle->setObjectName(QStringLiteral("aiPlannedConnectorsToggle"));
+	plannedToggle->setText(tr("Planned capabilities (5)"));
+	plannedToggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+	plannedToggle->setArrowType(Qt::RightArrow);
+	plannedToggle->setCheckable(true);
+	plannedToggle->setChecked(false);
+	plannedToggle->setAutoRaise(true);
+	plannedToggle->setAccessibleName(tr("Show planned connector capabilities"));
+	plannedToggle->setToolTip(tr("Show or hide connector preferences reserved for upcoming capabilities."));
+	connectorPanelLayout->addWidget(plannedToggle, 0, Qt::AlignLeft);
+	auto* plannedBox = new QWidget;
+	plannedBox->setObjectName(QStringLiteral("aiPlannedConnectors"));
+	auto* plannedLayout = new QFormLayout(plannedBox);
+	plannedLayout->setContentsMargins(12, 4, 0, 0);
+	plannedLayout->setHorizontalSpacing(16);
+	plannedLayout->setVerticalSpacing(8);
+	plannedLayout->setFieldGrowthPolicy(QFormLayout::FieldsStayAtSizeHint);
+	m_aiCodingConnectorCombo = addAiConnectorCombo(plannedLayout, tr("Coding (planned)"), capable(QStringLiteral("coding")), tr("Planned: code, script, shader, and config assistance. Nothing uses this yet."));
+	m_aiVisionConnectorCombo = addAiConnectorCombo(plannedLayout, tr("Vision (planned)"), capable(QStringLiteral("vision")), tr("Planned: reading images and screenshots as context. Nothing uses this yet."));
+	m_aiVoiceConnectorCombo = addAiConnectorCombo(plannedLayout, tr("Voice (planned)"), capable(QStringLiteral("voice")), tr("Planned: narration and speech. Nothing uses this yet."));
+	m_aiThreeDConnectorCombo = addAiConnectorCombo(plannedLayout, tr("3D (planned)"), capable(QStringLiteral("three-d")), tr("Planned: model and concept-to-asset generation. Nothing uses this yet."));
+	m_aiEmbeddingsConnectorCombo = addAiConnectorCombo(plannedLayout, tr("Embeddings (planned)"), capable(QStringLiteral("embeddings")), tr("Planned: semantic search and context ranking. Nothing uses this yet."));
+	plannedBox->setVisible(false);
+	connect(plannedToggle, &QToolButton::toggled, plannedBox, [plannedToggle, plannedBox](bool open) {
+		plannedToggle->setArrowType(open ? Qt::DownArrow : Qt::RightArrow);
+		plannedBox->setVisible(open);
+	});
+	connectorPanelLayout->addWidget(plannedBox);
 	aiLayout->addWidget(connectorPanel);
 
 	// The model every text feature uses (the Assistant, both level
@@ -4979,13 +5025,16 @@ QWidget* ApplicationShell::buildSettingsPage()
 	sizeCombo(m_aiTextConnector);
 	textLayout->addRow(tr("Connector"), m_aiTextConnector);
 	// A field with a Browse button beside it, shown for the connectors whose value is a file.
-	const auto addBrowsableRow = [textLayout](const QString& label, QLineEdit* field, const QString& name, const QString& browseName) {
+	const auto addBrowsableRow = [textLayout](const QString& label, QLineEdit* field, const QString& name, const QString& browseName, QToolButton* extraButton = nullptr) {
 		auto* row = new QWidget;
 		row->setObjectName(name + QStringLiteral("Row"));
 		auto* rowLayout = new QHBoxLayout(row);
 		rowLayout->setContentsMargins(0, 0, 0, 0);
 		rowLayout->setSpacing(6);
 		rowLayout->addWidget(field, 1);
+		if (extraButton) {
+			rowLayout->addWidget(extraButton);
+		}
 		auto* browse = createToolButton(QStringLiteral("folder-open"), tr("Browse"), browseName, false);
 		browse->setObjectName(name + QStringLiteral("Browse"));
 		browse->setAccessibleName(browseName);
@@ -4997,13 +5046,23 @@ QWidget* ApplicationShell::buildSettingsPage()
 	m_aiTextModel->setObjectName(QStringLiteral("aiTextModel"));
 	m_aiTextModel->setAccessibleName(tr("Model name"));
 	m_aiTextModel->setToolTip(tr("The model's name as the provider or runtime lists it."));
-	QToolButton* browseModel = addBrowsableRow(tr("Model"), m_aiTextModel, QStringLiteral("aiTextModel"), tr("Choose a GGUF model file"));
+	auto* modelCompleter = new QCompleter(new QStringListModel(m_aiTextModel), m_aiTextModel);
+	modelCompleter->setCaseSensitivity(Qt::CaseInsensitive);
+	modelCompleter->setFilterMode(Qt::MatchContains);
+	m_aiTextModel->setCompleter(modelCompleter);
+	m_aiTextModelFetch = createToolButton(QStringLiteral("refresh"), tr("Models"), tr("Discover available models from this connector."), false);
+	m_aiTextModelFetch->setObjectName(QStringLiteral("aiTextModelFetch"));
+	m_aiTextModelFetch->setAccessibleName(tr("Discover models"));
+	QToolButton* browseModel = addBrowsableRow(tr("Model"), m_aiTextModel, QStringLiteral("aiTextModel"), tr("Choose a GGUF model file"), m_aiTextModelFetch);
 	connect(browseModel, &QToolButton::clicked, this, [this]() {
 		const QString path = QFileDialog::getOpenFileName(this, tr("Choose a GGUF Model"), QFileInfo(m_aiTextModel->text()).absolutePath(), tr("GGUF models (*.gguf);;All files (*.*)"));
 		if (!path.isEmpty()) {
 			m_aiTextModel->setText(QDir::toNativeSeparators(path));
 			saveAiTextModelFields();
 		}
+	});
+	connect(m_aiTextModelFetch, &QToolButton::clicked, this, [this]() {
+		fetchAiTextModels();
 	});
 	m_aiTextEndpoint = new QLineEdit;
 	m_aiTextEndpoint->setObjectName(QStringLiteral("aiTextEndpoint"));
@@ -5017,6 +5076,24 @@ QWidget* ApplicationShell::buildSettingsPage()
 			saveAiTextModelFields();
 		}
 	});
+	auto* credVarRow = new QWidget;
+	credVarRow->setObjectName(QStringLiteral("aiTextCredentialVarRow"));
+	auto* credVarLayout = new QHBoxLayout(credVarRow);
+	credVarLayout->setContentsMargins(0, 0, 0, 0);
+	credVarLayout->setSpacing(6);
+	m_aiTextCredentialVar = new QLineEdit;
+	m_aiTextCredentialVar->setObjectName(QStringLiteral("aiTextCredentialVar"));
+	m_aiTextCredentialVar->setAccessibleName(tr("API key environment variable"));
+	m_aiTextCredentialVar->setToolTip(tr("Name of the environment variable holding the API key. SlopStudio never stores the key itself."));
+	credVarLayout->addWidget(m_aiTextCredentialVar, 1);
+	m_aiTextCredentialRefresh = createToolButton(QStringLiteral("refresh"), tr("Refresh Keys"), tr("Re-read API key environment variables without restarting SlopStudio."), false);
+	m_aiTextCredentialRefresh->setObjectName(QStringLiteral("aiTextCredentialRefresh"));
+	m_aiTextCredentialRefresh->setAccessibleName(tr("Refresh API key environment variables"));
+	connect(m_aiTextCredentialRefresh, &QToolButton::clicked, this, [this]() {
+		refreshAiCredentialsNow();
+	});
+	credVarLayout->addWidget(m_aiTextCredentialRefresh);
+	textLayout->addRow(tr("Key Variable"), credVarRow);
 	m_aiTextCredential = new QLabel;
 	m_aiTextCredential->setObjectName(QStringLiteral("aiTextCredential"));
 	m_aiTextCredential->setWordWrap(true);
@@ -5042,6 +5119,14 @@ QWidget* ApplicationShell::buildSettingsPage()
 	m_aiTextTest->setAccessibleName(tr("Test the connection"));
 	m_aiTextTest->setToolTip(tr("Ask the model to reply OK. Nothing from the project is sent."));
 	testRow->addWidget(m_aiTextTest);
+	m_aiTextTestCancel = createButton(tr("Cancel"), QStringLiteral("cancel"), QStringLiteral("ghost"));
+	m_aiTextTestCancel->setObjectName(QStringLiteral("aiTextTestCancel"));
+	m_aiTextTestCancel->setAccessibleName(tr("Cancel the connection test"));
+	m_aiTextTestCancel->setVisible(false);
+	connect(m_aiTextTestCancel, &QPushButton::clicked, this, [this]() {
+		cancelAiTextTest();
+	});
+	testRow->addWidget(m_aiTextTestCancel);
 	auto* forgetConsent = createButton(tr("Ask Again Before Sending"), QStringLiteral("refresh"), QStringLiteral("ghost"));
 	forgetConsent->setObjectName(QStringLiteral("aiForgetConsent"));
 	forgetConsent->setAccessibleName(tr("Ask again before sending context"));
@@ -5062,6 +5147,9 @@ QWidget* ApplicationShell::buildSettingsPage()
 		saveAiTextModelFields();
 	});
 	connect(m_aiTextEndpoint, &QLineEdit::editingFinished, this, [this]() {
+		saveAiTextModelFields();
+	});
+	connect(m_aiTextCredentialVar, &QLineEdit::editingFinished, this, [this]() {
 		saveAiTextModelFields();
 	});
 	connect(m_aiTextTest, &QPushButton::clicked, this, [this]() {
@@ -13808,6 +13896,9 @@ void ApplicationShell::openProjectPath(const QString& path)
 	m_settings.setCurrentProjectPath(normalized);
 	invalidateDefinitionIndex();
 	m_settings.sync();
+	if (!(m_assistantClient && m_assistantClient->busy())) {
+		loadAssistantSessions();
+	}
 	// Until a map is chosen, the Build page offers the project's game's
 	// compilers rather than whichever pipeline comes first.
 	if (m_buildPipelineChoice && m_buildPipelineInput && m_buildPipelineInput->text().trimmed().isEmpty()) {
@@ -13853,6 +13944,9 @@ void ApplicationShell::closeProject()
 	m_settings.setCurrentProjectPath(QString());
 	invalidateDefinitionIndex();
 	m_settings.sync();
+	if (!(m_assistantClient && m_assistantClient->busy())) {
+		loadAssistantSessions();
+	}
 	// Without the project, its palette override no longer applies.
 	invalidatePaletteResolution();
 	recordActivity(tr("Close Project"), nativePath(projectPath), tr("project"), OperationState::Completed, tr("Project closed. It stays in Recent Projects."));
@@ -14730,6 +14824,15 @@ void ApplicationShell::cancelSelectedActivityTask()
 		cancelAssistantQuestion();
 		return;
 	}
+	if (!m_aiTestTaskId.isEmpty() && taskId == m_aiTestTaskId) {
+		cancelAiTextTest();
+		return;
+	}
+	if (const auto it = m_generationCancelCallbacks.constFind(taskId); it != m_generationCancelCallbacks.constEnd() && *it) {
+		const auto callback = *it;
+		callback();
+		return;
+	}
 	if (m_packageSaveRunning && taskId == m_packageSaveTaskId && m_packageSaveDialog) {
 		m_packageSaveDialog->close();
 		return;
@@ -15138,7 +15241,7 @@ void ApplicationShell::refreshPreferenceControls()
 	m_aiEmbeddingsConnectorCombo->setCurrentIndex(std::max(0, m_aiEmbeddingsConnectorCombo->findData(aiPreferences.preferredEmbeddingsConnectorId)));
 	m_aiLocalConnectorCombo->setCurrentIndex(std::max(0, m_aiLocalConnectorCombo->findData(aiPreferences.preferredLocalConnectorId)));
 	m_aiCloudConnectors->setEnabled(!aiPreferences.aiFreeMode);
-	m_aiAgenticWorkflows->setEnabled(!aiPreferences.aiFreeMode && aiPreferences.cloudConnectorsEnabled);
+	m_aiAgenticWorkflows->setEnabled(!aiPreferences.aiFreeMode);
 	refreshAiConnectorAvailability(aiPreferences);
 	// The model panels show the connector each feature uses, and follow it when it changes.
 	const auto follow = [](QComboBox* combo, const QString& active) {
@@ -15266,6 +15369,7 @@ void ApplicationShell::applyPreferencesToUi()
 	applyStudioIconScale(this);
 	// Rows grow with the text, so the short Workspace lists are fitted again.
 	fitWorkspaceLists();
+	updateAssistantPromptHeight();
 	// The texture tiles size themselves from the text scale, which the generic
 	// icon pass above does not know about.
 	applyTextureViewMode();
@@ -16896,6 +17000,69 @@ void ApplicationShell::buildToolBar()
 // shows the exact request and asks before it goes. The request, its answer,
 // and any failure are ordinary Activity tasks.
 
+static QString assistantSessionsFilePath(const QString& projectPath)
+{
+	const QString dir = QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)).filePath(QStringLiteral("assistant-sessions"));
+	const QString key = projectPath.trimmed().isEmpty() ? QStringLiteral("no-project") : normalizedProjectPath(projectPath);
+	const QString hash = QString::fromLatin1(QCryptographicHash::hash(key.toUtf8(), QCryptographicHash::Sha1).toHex().left(16));
+	return QDir(dir).filePath(hash + QStringLiteral(".json"));
+}
+
+static QString assistantContextDigest(const QString& text)
+{
+	return QString::fromLatin1(QCryptographicHash::hash(text.toUtf8(), QCryptographicHash::Sha256).toHex().left(16));
+}
+
+static QString augmentAssistantCodeBlocks(const QString& markdown, QVector<QString>* codeBlocks)
+{
+	const QStringList lines = markdown.split(QLatin1Char('\n'));
+	QStringList out;
+	out.reserve(lines.size() + 8);
+	bool inFence = false;
+	QChar fenceChar;
+	int fenceLen = 0;
+	QStringList currentCode;
+	for (const QString& line : lines) {
+		const QString trimmed = line.trimmed();
+		if (!inFence) {
+			if (trimmed.startsWith(QStringLiteral("```")) || trimmed.startsWith(QStringLiteral("~~~"))) {
+				fenceChar = trimmed.at(0);
+				fenceLen = 0;
+				while (fenceLen < trimmed.size() && trimmed.at(fenceLen) == fenceChar) {
+					++fenceLen;
+				}
+				inFence = true;
+				currentCode.clear();
+			}
+			out << line;
+		} else {
+			int closeLen = 0;
+			while (closeLen < trimmed.size() && trimmed.at(closeLen) == fenceChar) {
+				++closeLen;
+			}
+			const bool isClose = closeLen >= fenceLen && trimmed.mid(closeLen).trimmed().isEmpty();
+			out << line;
+			if (isClose) {
+				inFence = false;
+				const QString code = currentCode.join(QLatin1Char('\n'));
+				if (!code.trimmed().isEmpty() && codeBlocks) {
+					const int idx = static_cast<int>(codeBlocks->size());
+					codeBlocks->push_back(code);
+					out << QString()
+						<< QStringLiteral("[%1](slopstudio-action://copy-code/%2) · [%3](slopstudio-action://insert-code/%2)")
+							   .arg(QCoreApplication::translate("SlopStudioAssistant", "Copy code"))
+							   .arg(idx)
+							   .arg(QCoreApplication::translate("SlopStudioAssistant", "Insert in Code"));
+				}
+				currentCode.clear();
+			} else {
+				currentCode << line;
+			}
+		}
+	}
+	return out.join(QLatin1Char('\n'));
+}
+
 void ApplicationShell::buildAssistantDock()
 {
 	auto* body = new QWidget;
@@ -16905,6 +17072,34 @@ void ApplicationShell::buildAssistantDock()
 	layout->setContentsMargins(10, 10, 10, 10);
 	layout->setSpacing(8);
 
+	auto* sessionRow = new QHBoxLayout;
+	sessionRow->setSpacing(6);
+	m_assistantSessionCombo = new QComboBox;
+	m_assistantSessionCombo->setObjectName(QStringLiteral("assistantSessionCombo"));
+	m_assistantSessionCombo->setAccessibleName(tr("Assistant conversation history"));
+	m_assistantSessionCombo->setToolTip(tr("Switch between saved Assistant conversations for this project."));
+	m_assistantSessionCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+	m_assistantSessionCombo->setMinimumContentsLength(14);
+	connect(m_assistantSessionCombo, &QComboBox::activated, this, [this](int index) {
+		if (m_assistantClient && m_assistantClient->busy()) {
+			refreshAssistantSessionList();
+			return;
+		}
+		const QString id = m_assistantSessionCombo->itemData(index).toString();
+		if (!id.isEmpty()) {
+			switchAssistantSession(id);
+		}
+	});
+	sessionRow->addWidget(m_assistantSessionCombo, 1);
+	m_assistantDeleteSession = createToolButton(QStringLiteral("trash"), tr("Delete"), tr("Remove this saved conversation from history."), false);
+	m_assistantDeleteSession->setObjectName(QStringLiteral("assistantDeleteSession"));
+	m_assistantDeleteSession->setAccessibleName(tr("Delete saved conversation"));
+	connect(m_assistantDeleteSession, &QToolButton::clicked, this, [this]() {
+		deleteCurrentAssistantSession();
+	});
+	sessionRow->addWidget(m_assistantDeleteSession);
+	layout->addLayout(sessionRow);
+
 	auto* connectionRow = new QHBoxLayout;
 	connectionRow->setSpacing(6);
 	m_assistantConnection = new QLabel;
@@ -16913,6 +17108,24 @@ void ApplicationShell::buildAssistantDock()
 	m_assistantConnection->setTextInteractionFlags(Qt::TextSelectableByMouse);
 	m_assistantConnection->setAccessibleName(tr("Assistant connection"));
 	connectionRow->addWidget(m_assistantConnection, 1);
+	m_assistantQuickConnector = new QComboBox;
+	m_assistantQuickConnector->setObjectName(QStringLiteral("assistantQuickConnector"));
+	m_assistantQuickConnector->setAccessibleName(tr("Switch text connector"));
+	m_assistantQuickConnector->setToolTip(tr("Quickly switch which configured text connector the Assistant uses."));
+	m_assistantQuickConnector->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+	m_assistantQuickConnector->setMinimumContentsLength(10);
+	for (const AiConnectorDescriptor& connector : aiConnectorDescriptors()) {
+		if (aiConnectorHasChatTransport(connector.id)) {
+			m_assistantQuickConnector->addItem(connector.displayName, connector.id);
+		}
+	}
+	connect(m_assistantQuickConnector, &QComboBox::activated, this, [this](int index) {
+		const QString id = m_assistantQuickConnector->itemData(index).toString();
+		if (!id.isEmpty()) {
+			useAiTextConnector(id);
+		}
+	});
+	connectionRow->addWidget(m_assistantQuickConnector, 0, Qt::AlignTop);
 	m_assistantSettingsButton = createToolButton(QStringLiteral("settings"), tr("Connection"), tr("Choose the connector, model, and endpoint in Settings > AI and Automation."), false);
 	m_assistantSettingsButton->setObjectName(QStringLiteral("assistantSettings"));
 	m_assistantSettingsButton->setAccessibleName(tr("Assistant connection settings"));
@@ -16922,27 +17135,41 @@ void ApplicationShell::buildAssistantDock()
 	connectionRow->addWidget(m_assistantSettingsButton, 0, Qt::AlignTop);
 	layout->addLayout(connectionRow);
 
-	auto* contextLabel = new QLabel(tr("Send with the question"));
-	contextLabel->setObjectName(QStringLiteral("fieldHint"));
-	layout->addWidget(contextLabel);
+	auto* contextHeaderRow = new QHBoxLayout;
+	contextHeaderRow->setSpacing(6);
+	m_assistantContextHeader = new QLabel(tr("Send with the question"));
+	m_assistantContextHeader->setObjectName(QStringLiteral("fieldHint"));
+	contextHeaderRow->addWidget(m_assistantContextHeader, 1);
+	m_assistantAttachFile = createToolButton(QStringLiteral("folder-open"), tr("Attach File…"), tr("Attach a text, script, shader, or map file to the context sent with the question."), false);
+	m_assistantAttachFile->setObjectName(QStringLiteral("assistantAttachFile"));
+	m_assistantAttachFile->setAccessibleName(tr("Attach a file as context"));
+	connect(m_assistantAttachFile, &QToolButton::clicked, this, [this]() {
+		attachFileToAssistant();
+	});
+	contextHeaderRow->addWidget(m_assistantAttachFile);
+	layout->addLayout(contextHeaderRow);
+
 	m_assistantContext = new QListWidget;
 	m_assistantContext->setObjectName(QStringLiteral("assistantContext"));
 	m_assistantContext->setAccessibleName(tr("Context sent with the question"));
 	m_assistantContext->setAccessibleDescription(tr("Tick what goes with the question. Paths inside the project and your home folder are shortened, and anything shaped like a key is removed."));
 	m_assistantContext->setSelectionMode(QAbstractItemView::SingleSelection);
 	markFlat(m_assistantContext);
-	contextLabel->setBuddy(m_assistantContext);
+	m_assistantContextHeader->setBuddy(m_assistantContext);
+	connect(m_assistantContext, &QListWidget::itemChanged, this, [this]() {
+		refreshAssistantContextSummary();
+	});
 	layout->addWidget(m_assistantContext);
 
 	m_assistantTranscript = new QTextBrowser;
 	m_assistantTranscript->setObjectName(QStringLiteral("assistantTranscript"));
 	m_assistantTranscript->setAccessibleName(tr("Assistant conversation"));
-	// An answer's links are shown and copied, never opened on their own.
+	// An answer's external links are shown and copied, never opened on their own;
+	// internal slopstudio-action:// links trigger copy/insert/retry actions.
 	m_assistantTranscript->setOpenLinks(false);
 	m_assistantTranscript->setOpenExternalLinks(false);
 	connect(m_assistantTranscript, &QTextBrowser::anchorClicked, this, [this](const QUrl& url) {
-		QApplication::clipboard()->setText(url.toString());
-		statusBar()->showMessage(tr("Copied the link %1").arg(url.toString()), 6000);
+		handleAssistantAction(url);
 	});
 	layout->addWidget(m_assistantTranscript, 1);
 
@@ -16958,8 +17185,11 @@ void ApplicationShell::buildAssistantDock()
 	m_assistantPrompt->setAccessibleDescription(tr("Ctrl+Enter sends the question with the ticked context."));
 	m_assistantPrompt->setPlaceholderText(tr("Ask about the map, code, build, or project. Ctrl+Enter sends."));
 	m_assistantPrompt->setTabChangesFocus(true);
-	m_assistantPrompt->setFixedHeight(76);
 	m_assistantPrompt->installEventFilter(this);
+	connect(m_assistantPrompt, &QPlainTextEdit::textChanged, this, [this]() {
+		updateAssistantPromptHeight();
+	});
+	updateAssistantPromptHeight();
 	layout->addWidget(m_assistantPrompt);
 
 	auto* buttons = new QHBoxLayout;
@@ -16989,18 +17219,21 @@ void ApplicationShell::buildAssistantDock()
 	m_assistantClear = createButton(tr("New"), QStringLiteral("plus"), QStringLiteral("ghost"));
 	m_assistantClear->setObjectName(QStringLiteral("assistantClear"));
 	m_assistantClear->setAccessibleName(tr("Start a new conversation"));
-	m_assistantClear->setToolTip(tr("Forget this conversation; the next question starts afresh."));
+	m_assistantClear->setToolTip(tr("Start a fresh conversation; the current one stays in history."));
 	connect(m_assistantClear, &QPushButton::clicked, this, [this]() {
-		if (m_assistantClient && m_assistantClient->busy()) {
-			return;
-		}
-		m_assistantTurns.clear();
-		renderAssistantTranscript();
-		setAssistantStatus(QString());
-		refreshAssistant();
+		startNewAssistantSession();
 	});
 	buttons->addWidget(m_assistantClear);
 	buttons->addStretch(1);
+	m_assistantRetry = createButton(tr("Retry"), QStringLiteral("refresh"), QStringLiteral("ghost"));
+	m_assistantRetry->setObjectName(QStringLiteral("assistantRetry"));
+	m_assistantRetry->setAccessibleName(tr("Retry the last unanswered question"));
+	m_assistantRetry->setToolTip(tr("Send the last unanswered question again."));
+	m_assistantRetry->setVisible(false);
+	connect(m_assistantRetry, &QPushButton::clicked, this, [this]() {
+		retryLastAssistantQuestion();
+	});
+	buttons->addWidget(m_assistantRetry);
 	m_assistantCancel = createButton(tr("Cancel"), QStringLiteral("cancel"), QStringLiteral("ghost"));
 	m_assistantCancel->setObjectName(QStringLiteral("assistantCancel"));
 	m_assistantCancel->setAccessibleName(tr("Cancel the question"));
@@ -17021,7 +17254,17 @@ void ApplicationShell::buildAssistantDock()
 	m_assistantTicker->setInterval(1000);
 	connect(m_assistantTicker, &QTimer::timeout, this, [this]() {
 		const qint64 seconds = (QDateTime::currentMSecsSinceEpoch() - m_assistantStartedMs) / 1000;
-		setAssistantStatus(tr("Waiting for %1… %n second(s). Cancel stops it.", nullptr, static_cast<int>(seconds)).arg(m_assistantPendingName));
+		if (m_assistantStreamText.isEmpty()) {
+			setAssistantStatus(tr("Waiting for %1… %n second(s). Cancel stops it.", nullptr, static_cast<int>(seconds)).arg(m_assistantPendingName));
+		} else {
+			setAssistantStatus(tr("Streaming from %1… %n second(s). Cancel stops it.", nullptr, static_cast<int>(seconds)).arg(m_assistantPendingName));
+		}
+	});
+	m_assistantStreamRenderTimer = new QTimer(this);
+	m_assistantStreamRenderTimer->setSingleShot(true);
+	m_assistantStreamRenderTimer->setInterval(50);
+	connect(m_assistantStreamRenderTimer, &QTimer::timeout, this, [this]() {
+		renderAssistantTranscript();
 	});
 
 	m_assistantDock = new QDockWidget(tr("Assistant"), this);
@@ -17035,6 +17278,9 @@ void ApplicationShell::buildAssistantDock()
 	m_assistantDock->hide();
 	connect(m_assistantDock, &QDockWidget::visibilityChanged, this, [this](bool visible) {
 		if (visible) {
+			if (m_assistantSessionsProjectKey != m_settings.currentProjectPath() && !(m_assistantClient && m_assistantClient->busy())) {
+				loadAssistantSessions();
+			}
 			refreshAssistant();
 		}
 	});
@@ -17045,7 +17291,397 @@ void ApplicationShell::buildAssistantDock()
 	if (m_viewMenu) {
 		m_viewMenu->addAction(toggle);
 	}
+	m_assistantSessionId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+	refreshAssistantSessionList();
 	renderAssistantTranscript();
+	refreshAssistant();
+}
+
+void ApplicationShell::updateAssistantPromptHeight()
+{
+	if (!m_assistantPrompt) {
+		return;
+	}
+	const int lineHeight = std::max(16, m_assistantPrompt->fontMetrics().lineSpacing());
+	const int minHeight = lineHeight * 3 + 16;
+	const int maxHeight = lineHeight * 8 + 16;
+	const int lines = std::max(1, static_cast<int>(m_assistantPrompt->document()->blockCount()));
+	const int desired = lines * lineHeight + 16;
+	m_assistantPrompt->setFixedHeight(std::clamp(desired, minHeight, maxHeight));
+}
+
+void ApplicationShell::attachFileToAssistant()
+{
+	const QString startDir = m_settings.currentProjectPath().isEmpty() ? QDir::homePath() : m_settings.currentProjectPath();
+	const QString path = QFileDialog::getOpenFileName(this, tr("Attach File to Assistant Context"), startDir,
+		tr("Text, code, shader, and map files (*.qc *.qh *.c *.h *.cpp *.cfg *.txt *.md *.json *.shader *.mtr *.map *.def *.fgd *.ent *.acs *.zs);;All files (*.*)"));
+	if (path.isEmpty()) {
+		return;
+	}
+	const QString clean = QDir::cleanPath(path);
+	if (!m_assistantAttachedFiles.contains(clean)) {
+		m_assistantAttachedFiles.push_back(clean);
+	}
+	refreshAssistantContext();
+	const QString id = QStringLiteral("file:") + clean;
+	for (int row = 0; row < m_assistantContext->count(); ++row) {
+		if (QListWidgetItem* entry = m_assistantContext->item(row); entry && entry->data(Qt::UserRole).toString() == id) {
+			entry->setCheckState(Qt::Checked);
+			break;
+		}
+	}
+	refreshAssistantContextSummary();
+}
+
+void ApplicationShell::refreshAssistantContextSummary()
+{
+	if (!m_assistantContextHeader) {
+		return;
+	}
+	const QVector<AiContextItem> ticked = assistantContextItems();
+	if (ticked.isEmpty()) {
+		m_assistantContextHeader->setText(tr("Send with the question"));
+		return;
+	}
+	qsizetype chars = 0;
+	for (const AiContextItem& item : ticked) {
+		chars += item.text.size();
+	}
+	const int approxTokens = std::max(1, static_cast<int>((chars + 3) / 4));
+	m_assistantContextHeader->setText(tr("Send with the question · ~%1 tokens").arg(QLocale().toString(approxTokens)));
+}
+
+void ApplicationShell::handleAssistantAction(const QUrl& url)
+{
+	if (url.scheme() != QStringLiteral("slopstudio-action")) {
+		QApplication::clipboard()->setText(url.toString());
+		statusBar()->showMessage(tr("Copied the link %1").arg(url.toString()), 6000);
+		return;
+	}
+	const QString action = url.host();
+	const QString arg = url.path().mid(1);
+	bool ok = false;
+	const int index = arg.toInt(&ok);
+	if (!ok || index < 0) {
+		return;
+	}
+	if (action == QStringLiteral("copy-code") && index < m_assistantCodeBlocks.size()) {
+		QApplication::clipboard()->setText(m_assistantCodeBlocks.at(index));
+		statusBar()->showMessage(tr("Copied the code block."), 4000);
+		return;
+	}
+	if (action == QStringLiteral("insert-code") && index < m_assistantCodeBlocks.size()) {
+		const QString code = m_assistantCodeBlocks.at(index);
+		if (m_codeEditor && !m_codeTabs.isEmpty() && !m_codeEditor->isReadOnly()) {
+			setMode(StudioMode::Code);
+			m_codeEditor->insertPlainText(code);
+			m_codeEditor->setFocus(Qt::OtherFocusReason);
+			statusBar()->showMessage(tr("Inserted the code block into the active Code tab."), 4000);
+		} else {
+			QApplication::clipboard()->setText(code);
+			statusBar()->showMessage(tr("Copied the code block (open a writable file in Code to insert directly)."), 5000);
+		}
+		return;
+	}
+	if (action == QStringLiteral("copy-turn") && index < m_assistantTurns.size()) {
+		QApplication::clipboard()->setText(m_assistantTurns.at(index).sentText);
+		statusBar()->showMessage(tr("Copied the message."), 4000);
+		return;
+	}
+	if (action == QStringLiteral("edit-turn") && index < m_assistantTurns.size()) {
+		if (m_assistantPrompt && !(m_assistantClient && m_assistantClient->busy())) {
+			m_assistantPrompt->setPlainText(m_assistantTurns.at(index).shownText);
+			m_assistantPrompt->moveCursor(QTextCursor::End);
+			m_assistantPrompt->setFocus(Qt::OtherFocusReason);
+		}
+		return;
+	}
+	if (action == QStringLiteral("retry-turn") && index < m_assistantTurns.size()) {
+		if (m_assistantPrompt && !(m_assistantClient && m_assistantClient->busy())) {
+			m_assistantPrompt->setPlainText(m_assistantTurns.at(index).shownText);
+			sendAssistantQuestion();
+		}
+		return;
+	}
+}
+
+void ApplicationShell::retryLastAssistantQuestion()
+{
+	if (!m_assistantPrompt || (m_assistantClient && m_assistantClient->busy())) {
+		return;
+	}
+	for (auto it = m_assistantTurns.crbegin(); it != m_assistantTurns.crend(); ++it) {
+		if (it->role == QStringLiteral("unanswered")) {
+			m_assistantPrompt->setPlainText(it->shownText);
+			sendAssistantQuestion();
+			return;
+		}
+	}
+}
+
+void ApplicationShell::loadAssistantSessions()
+{
+	m_assistantSessionsProjectKey = m_settings.currentProjectPath();
+	m_assistantSessions.clear();
+	m_assistantTurns.clear();
+	m_assistantAttachedFiles.clear();
+	m_assistantSessionId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+	QFile file(assistantSessionsFilePath(m_assistantSessionsProjectKey));
+	if (file.open(QIODevice::ReadOnly)) {
+		const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
+		if (doc.isObject()) {
+			const QJsonObject root = doc.object();
+			const QString savedActive = root.value(QStringLiteral("activeSessionId")).toString();
+			for (const QJsonValue& value : root.value(QStringLiteral("sessions")).toArray()) {
+				const QJsonObject obj = value.toObject();
+				AssistantSession session;
+				session.id = obj.value(QStringLiteral("id")).toString();
+				session.title = obj.value(QStringLiteral("title")).toString();
+				session.updatedMs = static_cast<qint64>(obj.value(QStringLiteral("updatedMs")).toDouble());
+				for (const QJsonValue& turnValue : obj.value(QStringLiteral("turns")).toArray()) {
+					const QJsonObject turnObj = turnValue.toObject();
+					AssistantTurn turn;
+					turn.role = turnObj.value(QStringLiteral("role")).toString();
+					turn.shownText = turnObj.value(QStringLiteral("shownText")).toString();
+					turn.sentText = turnObj.value(QStringLiteral("sentText")).toString();
+					for (const QJsonValue& label : turnObj.value(QStringLiteral("contextLabels")).toArray()) {
+						turn.contextLabels << label.toString();
+					}
+					const QJsonObject digestsObj = turnObj.value(QStringLiteral("contextDigests")).toObject();
+					for (auto it = digestsObj.constBegin(); it != digestsObj.constEnd(); ++it) {
+						turn.contextDigests.insert(it.key(), it.value().toString());
+					}
+					if (!turn.role.isEmpty()) {
+						session.turns.push_back(turn);
+					}
+				}
+				if (!session.id.isEmpty() && !session.turns.isEmpty()) {
+					m_assistantSessions.push_back(session);
+				}
+			}
+			if (!savedActive.isEmpty()) {
+				m_assistantSessionId = savedActive;
+				for (const AssistantSession& session : m_assistantSessions) {
+					if (session.id == savedActive) {
+						m_assistantTurns = session.turns;
+						break;
+					}
+				}
+			}
+		}
+	}
+	refreshAssistantSessionList();
+	renderAssistantTranscript();
+	refreshAssistant();
+}
+
+void ApplicationShell::saveAssistantSessions() const
+{
+	QVector<AssistantSession> toSave = m_assistantSessions;
+	if (!m_assistantTurns.isEmpty() && !m_assistantSessionId.isEmpty()) {
+		QString title = tr("Conversation");
+		for (const AssistantTurn& turn : m_assistantTurns) {
+			if (turn.role == QStringLiteral("user") || turn.role == QStringLiteral("unanswered")) {
+				title = turn.shownText.simplified().left(48);
+				break;
+			}
+		}
+		AssistantSession current;
+		current.id = m_assistantSessionId;
+		current.title = title;
+		current.updatedMs = QDateTime::currentMSecsSinceEpoch();
+		current.turns = m_assistantTurns;
+		bool replaced = false;
+		for (AssistantSession& existing : toSave) {
+			if (existing.id == current.id) {
+				existing = current;
+				replaced = true;
+				break;
+			}
+		}
+		if (!replaced) {
+			toSave.prepend(current);
+		}
+	}
+	std::stable_sort(toSave.begin(), toSave.end(), [](const AssistantSession& a, const AssistantSession& b) {
+		return a.updatedMs > b.updatedMs;
+	});
+	if (toSave.size() > 20) {
+		toSave.resize(20);
+	}
+	QJsonArray sessionsArray;
+	for (const AssistantSession& session : toSave) {
+		if (session.turns.isEmpty()) {
+			continue;
+		}
+		QJsonObject obj;
+		obj.insert(QStringLiteral("id"), session.id);
+		obj.insert(QStringLiteral("title"), session.title);
+		obj.insert(QStringLiteral("updatedMs"), static_cast<double>(session.updatedMs));
+		QJsonArray turnsArray;
+		for (const AssistantTurn& turn : session.turns) {
+			QJsonObject turnObj;
+			turnObj.insert(QStringLiteral("role"), turn.role);
+			turnObj.insert(QStringLiteral("shownText"), turn.shownText);
+			turnObj.insert(QStringLiteral("sentText"), turn.sentText);
+			QJsonArray labels;
+			for (const QString& label : turn.contextLabels) {
+				labels.append(label);
+			}
+			turnObj.insert(QStringLiteral("contextLabels"), labels);
+			QJsonObject digests;
+			for (auto it = turn.contextDigests.constBegin(); it != turn.contextDigests.constEnd(); ++it) {
+				digests.insert(it.key(), it.value());
+			}
+			turnObj.insert(QStringLiteral("contextDigests"), digests);
+			turnsArray.append(turnObj);
+		}
+		obj.insert(QStringLiteral("turns"), turnsArray);
+		sessionsArray.append(obj);
+	}
+	QJsonObject root;
+	root.insert(QStringLiteral("activeSessionId"), m_assistantSessionId);
+	root.insert(QStringLiteral("sessions"), sessionsArray);
+	const QString path = assistantSessionsFilePath(m_settings.currentProjectPath());
+	QDir().mkpath(QFileInfo(path).absolutePath());
+	QSaveFile file(path);
+	if (file.open(QIODevice::WriteOnly)) {
+		file.write(QJsonDocument(root).toJson(QJsonDocument::Compact));
+		file.commit();
+	}
+}
+
+void ApplicationShell::refreshAssistantSessionList()
+{
+	if (!m_assistantSessionCombo) {
+		return;
+	}
+	const QSignalBlocker blocker(m_assistantSessionCombo);
+	m_assistantSessionCombo->clear();
+	bool currentListed = false;
+	for (const AssistantSession& session : m_assistantSessions) {
+		if (session.turns.isEmpty()) {
+			continue;
+		}
+		const QString label = session.title.isEmpty() ? tr("Conversation") : session.title;
+		m_assistantSessionCombo->addItem(label, session.id);
+		if (session.id == m_assistantSessionId) {
+			currentListed = true;
+		}
+	}
+	if (!currentListed) {
+		QString label = tr("New conversation");
+		for (const AssistantTurn& turn : m_assistantTurns) {
+			if (turn.role == QStringLiteral("user") || turn.role == QStringLiteral("unanswered")) {
+				label = turn.shownText.simplified().left(48);
+				break;
+			}
+		}
+		m_assistantSessionCombo->insertItem(0, label, m_assistantSessionId);
+	}
+	const int activeIndex = m_assistantSessionCombo->findData(m_assistantSessionId);
+	m_assistantSessionCombo->setCurrentIndex(std::max(0, activeIndex));
+	if (m_assistantDeleteSession) {
+		const bool busy = m_assistantClient && m_assistantClient->busy();
+		m_assistantDeleteSession->setEnabled(!busy && !m_assistantTurns.isEmpty());
+	}
+}
+
+void ApplicationShell::startNewAssistantSession()
+{
+	if (m_assistantClient && m_assistantClient->busy()) {
+		return;
+	}
+	if (!m_assistantTurns.isEmpty() && !m_assistantSessionId.isEmpty()) {
+		QString title = tr("Conversation");
+		for (const AssistantTurn& turn : m_assistantTurns) {
+			if (turn.role == QStringLiteral("user") || turn.role == QStringLiteral("unanswered")) {
+				title = turn.shownText.simplified().left(48);
+				break;
+			}
+		}
+		AssistantSession saved {m_assistantSessionId, title, QDateTime::currentMSecsSinceEpoch(), m_assistantTurns};
+		bool replaced = false;
+		for (AssistantSession& existing : m_assistantSessions) {
+			if (existing.id == saved.id) {
+				existing = saved;
+				replaced = true;
+				break;
+			}
+		}
+		if (!replaced) {
+			m_assistantSessions.prepend(saved);
+		}
+	}
+	m_assistantSessionId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+	m_assistantTurns.clear();
+	m_assistantAttachedFiles.clear();
+	m_assistantStreamText.clear();
+	saveAssistantSessions();
+	refreshAssistantSessionList();
+	renderAssistantTranscript();
+	setAssistantStatus(QString());
+	refreshAssistant();
+}
+
+void ApplicationShell::switchAssistantSession(const QString& sessionId)
+{
+	if (sessionId == m_assistantSessionId || (m_assistantClient && m_assistantClient->busy())) {
+		return;
+	}
+	if (!m_assistantTurns.isEmpty() && !m_assistantSessionId.isEmpty()) {
+		QString title = tr("Conversation");
+		for (const AssistantTurn& turn : m_assistantTurns) {
+			if (turn.role == QStringLiteral("user") || turn.role == QStringLiteral("unanswered")) {
+				title = turn.shownText.simplified().left(48);
+				break;
+			}
+		}
+		AssistantSession saved {m_assistantSessionId, title, QDateTime::currentMSecsSinceEpoch(), m_assistantTurns};
+		bool replaced = false;
+		for (AssistantSession& existing : m_assistantSessions) {
+			if (existing.id == saved.id) {
+				existing = saved;
+				replaced = true;
+				break;
+			}
+		}
+		if (!replaced) {
+			m_assistantSessions.prepend(saved);
+		}
+	}
+	m_assistantSessionId = sessionId;
+	m_assistantTurns.clear();
+	for (const AssistantSession& session : m_assistantSessions) {
+		if (session.id == sessionId) {
+			m_assistantTurns = session.turns;
+			break;
+		}
+	}
+	m_assistantStreamText.clear();
+	saveAssistantSessions();
+	refreshAssistantSessionList();
+	renderAssistantTranscript();
+	setAssistantStatus(QString());
+	refreshAssistant();
+}
+
+void ApplicationShell::deleteCurrentAssistantSession()
+{
+	if (m_assistantClient && m_assistantClient->busy()) {
+		return;
+	}
+	m_assistantSessions.removeIf([this](const AssistantSession& session) {
+		return session.id == m_assistantSessionId;
+	});
+	m_assistantSessionId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+	m_assistantTurns.clear();
+	m_assistantAttachedFiles.clear();
+	m_assistantStreamText.clear();
+	saveAssistantSessions();
+	refreshAssistantSessionList();
+	renderAssistantTranscript();
+	setAssistantStatus(QString());
 	refreshAssistant();
 }
 
@@ -17068,6 +17704,9 @@ void ApplicationShell::showAssistant(const QString& prompt, const QStringList& i
 	if (!m_assistantDock) {
 		return;
 	}
+	if (m_assistantSessionsProjectKey != m_settings.currentProjectPath() && !(m_assistantClient && m_assistantClient->busy())) {
+		loadAssistantSessions();
+	}
 	m_assistantDock->show();
 	m_assistantDock->raise();
 	refreshAssistantContext(includeContext);
@@ -17086,7 +17725,8 @@ void ApplicationShell::refreshAssistant()
 	if (!m_assistantConnection) {
 		return;
 	}
-	const AiTextConnection connection = resolveAiTextConnection(m_settings.aiAutomationPreferences());
+	const AiAutomationPreferences preferences = m_settings.aiAutomationPreferences();
+	const AiTextConnection connection = resolveAiTextConnection(preferences);
 	const bool busy = m_assistantClient && m_assistantClient->busy();
 	QString where;
 	if (connection.ready()) {
@@ -17094,8 +17734,35 @@ void ApplicationShell::refreshAssistant()
 								 : tr("%1 · sends to %2").arg(aiTextConnectionLabel(connection), aiTextConnectionDestinationText(connection));
 	}
 	m_assistantConnection->setText(connection.ready() ? where : aiTextConnectionBlockText(connection));
-	m_assistantConnection->setProperty("state", connection.ready() ? QStringLiteral("ready") : QStringLiteral("blocked"));
+	const QString state = !connection.ready() ? QStringLiteral("blocked") : (connection.local ? QStringLiteral("local") : QStringLiteral("ready"));
+	if (m_assistantConnection->property("state").toString() != state) {
+		m_assistantConnection->setProperty("state", state);
+		if (m_assistantConnection->style()) {
+			m_assistantConnection->style()->unpolish(m_assistantConnection);
+			m_assistantConnection->style()->polish(m_assistantConnection);
+		}
+	}
 	m_assistantConnection->setAccessibleDescription(m_assistantConnection->text());
+	if (m_assistantQuickConnector) {
+		const QSignalBlocker quickBlocker(m_assistantQuickConnector);
+		m_assistantQuickConnector->setEnabled(!preferences.aiFreeMode && !busy);
+		auto* model = qobject_cast<QStandardItemModel*>(m_assistantQuickConnector->model());
+		for (int row = 0; model && row < model->rowCount(); ++row) {
+			QStandardItem* item = model->item(row);
+			if (!item->data(Qt::UserRole + 1).isValid()) {
+				item->setData(item->text(), Qt::UserRole + 1);
+			}
+			const QString name = item->data(Qt::UserRole + 1).toString();
+			const QString id = item->data(Qt::UserRole).toString();
+			const QString reason = aiTextConnectorUnavailableReason(id, preferences);
+			item->setEnabled(reason.isEmpty());
+			item->setText(name);
+			item->setToolTip(reason.isEmpty() ? tr("Switch the Assistant to %1.").arg(name) : reason);
+		}
+		if (const int index = m_assistantQuickConnector->findData(connection.connectorId); index >= 0) {
+			m_assistantQuickConnector->setCurrentIndex(index);
+		}
+	}
 	m_assistantSend->setEnabled(connection.ready() && !busy);
 	m_assistantSend->setToolTip(connection.ready()
 			? (connection.local ? tr("Send the question and the ticked context to %1 on this machine.").arg(connection.displayName)
@@ -17110,6 +17777,20 @@ void ApplicationShell::refreshAssistant()
 	}
 	m_assistantCopy->setEnabled(answered);
 	m_assistantClear->setEnabled(!busy && !m_assistantTurns.isEmpty());
+	if (m_assistantRetry) {
+		const bool canRetry = !busy && !m_assistantTurns.isEmpty() && m_assistantTurns.last().role == QStringLiteral("unanswered") && connection.ready();
+		m_assistantRetry->setVisible(canRetry);
+		m_assistantRetry->setEnabled(canRetry);
+	}
+	if (m_assistantSessionCombo) {
+		m_assistantSessionCombo->setEnabled(!busy);
+	}
+	if (m_assistantDeleteSession) {
+		m_assistantDeleteSession->setEnabled(!busy && !m_assistantTurns.isEmpty());
+	}
+	if (m_assistantAttachFile) {
+		m_assistantAttachFile->setEnabled(!busy);
+	}
 	if (m_assistantDock && m_assistantDock->isVisible()) {
 		refreshAssistantContext();
 	}
@@ -17121,6 +17802,17 @@ AiContextItem ApplicationShell::assistantContextItem(const QString& id) const
 	const auto item = [&id, &project](const QString& label, const QString& text) {
 		return makeAiContextItem(id, label, redactAiText(redactAiContextPaths(text, project, QDir::homePath())));
 	};
+	if (id.startsWith(QStringLiteral("file:"))) {
+		const QString filePath = id.mid(5);
+		QFile file(filePath);
+		if (file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+			const QByteArray bytes = file.read(24 * 1024);
+			const QString content = QString::fromUtf8(bytes);
+			return item(tr("File %1").arg(QFileInfo(filePath).fileName()),
+				QStringLiteral("File: %1\n\n%2").arg(filePath, content));
+		}
+		return {};
+	}
 	if (id == QStringLiteral("code-selection") || id == QStringLiteral("code-file") || id == QStringLiteral("code-problems")) {
 		// The path, language and numbered lines, and around the caret in a
 		// long file (code_navigation_actions.cpp).
@@ -17195,10 +17887,16 @@ void ApplicationShell::refreshAssistantContext(const QStringList& forceChecked)
 	default:
 		break;
 	}
+	QStringList candidateIds = {QStringLiteral("code-selection"), QStringLiteral("code-file"), QStringLiteral("code-problems"), QStringLiteral("map"), QStringLiteral("map-selection"),
+		QStringLiteral("build-log"), QStringLiteral("project")};
+	for (const QString& attached : m_assistantAttachedFiles) {
+		const QString attachedId = QStringLiteral("file:") + attached;
+		candidateIds << attachedId;
+		pageDefaults << attachedId;
+	}
 	const QSignalBlocker blocker(m_assistantContext);
 	m_assistantContext->clear();
-	for (const QString& id : {QStringLiteral("code-selection"), QStringLiteral("code-file"), QStringLiteral("code-problems"), QStringLiteral("map"), QStringLiteral("map-selection"),
-			 QStringLiteral("build-log"), QStringLiteral("project")}) {
+	for (const QString& id : candidateIds) {
 		const AiContextItem context = assistantContextItem(id);
 		if (context.text.trimmed().isEmpty()) {
 			continue;
@@ -17207,7 +17905,7 @@ void ApplicationShell::refreshAssistantContext(const QStringList& forceChecked)
 		auto* entry = new QListWidgetItem(tr("%1 · %n line(s)", nullptr, lines).arg(context.label), m_assistantContext);
 		entry->setData(Qt::UserRole, id);
 		entry->setFlags(Qt::ItemIsEnabled | Qt::ItemIsUserCheckable | Qt::ItemIsSelectable);
-		bool on = forceChecked.isEmpty() ? checked.value(id, pageDefaults.contains(id)) : forceChecked.contains(id);
+		const bool on = forceChecked.isEmpty() ? checked.value(id, pageDefaults.contains(id)) : forceChecked.contains(id);
 		entry->setCheckState(on ? Qt::Checked : Qt::Unchecked);
 		QStringList preview = context.text.split(QLatin1Char('\n')).mid(0, 12);
 		if (!context.omittedNote.isEmpty()) {
@@ -17223,6 +17921,7 @@ void ApplicationShell::refreshAssistantContext(const QStringList& forceChecked)
 	const int rows = std::min(4, m_assistantContext->count());
 	const int rowHeight = std::max(m_assistantContext->sizeHintForRow(0), m_assistantContext->fontMetrics().height() + 8);
 	m_assistantContext->setFixedHeight(rows * rowHeight + 2 * m_assistantContext->frameWidth() + 4);
+	refreshAssistantContextSummary();
 }
 
 QVector<AiContextItem> ApplicationShell::assistantContextItems() const
@@ -17252,16 +17951,39 @@ AiChatRequest ApplicationShell::assistantRequest(const AiTextConnection& connect
 	request.endpoint = connection.endpoint;
 	request.system = studioAssistantSystemPrompt();
 	request.maxOutputTokens = 16000;
+	request.stream = true;
 	// The conversation so far: only questions that were answered, so the
-	// turns alternate as every provider requires.
+	// turns alternate as every provider requires. Track digests of context
+	// items already sent in answered turns so follow-ups do not duplicate
+	// unchanged blobs.
+	QHash<QString, QString> sentDigests;
 	for (const AssistantTurn& turn : m_assistantTurns) {
 		if (turn.role == QStringLiteral("user") || turn.role == QStringLiteral("assistant")) {
 			request.messages.push_back({turn.role, turn.sentText});
+			if (turn.role == QStringLiteral("user")) {
+				for (auto it = turn.contextDigests.constBegin(); it != turn.contextDigests.constEnd(); ++it) {
+					sentDigests.insert(it.key(), it.value());
+				}
+			}
 		}
 	}
 	const QVector<AiContextItem> context = assistantContextItems();
-	const QString contextText = aiContextPromptText(context);
-	request.messages.push_back({QStringLiteral("user"), contextText.isEmpty() ? question : contextText + QStringLiteral("\n\n## Question\n") + question});
+	QVector<AiContextItem> freshItems;
+	QStringList unchangedLabels;
+	for (const AiContextItem& item : context) {
+		const QString digest = assistantContextDigest(item.text);
+		if (!sentDigests.isEmpty() && sentDigests.value(item.id) == digest) {
+			unchangedLabels << item.label;
+		} else {
+			freshItems.push_back(item);
+		}
+	}
+	QString prefix = aiContextPromptText(freshItems);
+	if (!unchangedLabels.isEmpty()) {
+		const QString note = tr("Context unchanged from earlier in this conversation: %1.").arg(unchangedLabels.join(QStringLiteral(", ")));
+		prefix = prefix.isEmpty() ? note : prefix + QStringLiteral("\n\n") + note;
+	}
+	request.messages.push_back({QStringLiteral("user"), prefix.isEmpty() ? question : prefix + QStringLiteral("\n\n## Question\n") + question});
 	return request;
 }
 
@@ -17293,15 +18015,7 @@ static QWidget* assistantRequestView(const AiHttpRequest& http, const QString& o
 
 bool ApplicationShell::confirmAssistantConsent(const AiTextConnection& connection, const AiHttpRequest& http)
 {
-	QDialog dialog(this);
-	dialog.setObjectName(QStringLiteral("assistantConsentDialog"));
-	dialog.setWindowTitle(tr("Send to %1?").arg(connection.displayName));
-	dialog.setAccessibleName(dialog.windowTitle());
-	dialog.resize(640, 520);
-	auto* layout = new QVBoxLayout(&dialog);
 	const QString host = aiTextConnectionDestinationText(connection);
-	// Who receives it and how it signs in, by transport: a provider with the key, a tool with
-	// the user's own login, or a command of the user's own.
 	QString sentence;
 	if (aiHarnessKind(connection.connectorId) == AiHarnessKind::CustomCommand) {
 		sentence = tr("The question and the context you ticked are given to %1, your custom command, which sends them wherever it is set up to. Nothing else from the project goes with them. "
@@ -17315,30 +18029,7 @@ bool ApplicationShell::confirmAssistantConsent(const AiTextConnection& connectio
 		sentence = tr("The question and the context you ticked go to %1 at %2. Nothing else from the project goes with them, and your API key is sent only to authenticate. This is the first question from this project to %2, so here is exactly what will be sent:")
 						   .arg(connection.displayName, host);
 	}
-	auto* explanation = new QLabel(sentence);
-	explanation->setWordWrap(true);
-	layout->addWidget(explanation);
-	layout->addWidget(assistantRequestView(http, QStringLiteral("assistantConsentRequest"), tr("The request that will be sent"), QString()), 1);
-	auto* remember = new QCheckBox(tr("Don't ask again for this project and %1").arg(host));
-	remember->setObjectName(QStringLiteral("assistantConsentRemember"));
-	remember->setChecked(true);
-	layout->addWidget(remember);
-	auto* buttons = new QDialogButtonBox;
-	QPushButton* send = buttons->addButton(tr("Send"), QDialogButtonBox::AcceptRole);
-	send->setObjectName(QStringLiteral("assistantConsentSend"));
-	buttons->addButton(QDialogButtonBox::Cancel);
-	connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-	connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-	layout->addWidget(buttons);
-	// Cancel is the safe answer, so it is where Enter lands.
-	buttons->button(QDialogButtonBox::Cancel)->setDefault(true);
-	if (dialog.exec() != QDialog::Accepted) {
-		return false;
-	}
-	if (remember->isChecked()) {
-		m_settings.setAiContextConsentGiven(m_settings.currentProjectPath(), aiTextConnectionConsentKey(connection), true);
-	}
-	return true;
+	return confirmAiRequestConsent(QStringLiteral("assistantConsent"), connection.displayName, host, aiTextConnectionConsentKey(connection), http, sentence);
 }
 
 void ApplicationShell::showAssistantRequestPreview()
@@ -17433,8 +18124,10 @@ void ApplicationShell::sendAssistantQuestion()
 	turn.sentText = request.messages.last().text;
 	for (const AiContextItem& item : context) {
 		turn.contextLabels << item.label;
+		turn.contextDigests.insert(item.id, assistantContextDigest(item.text));
 	}
 	m_assistantTurns.push_back(turn);
+	m_assistantStreamText.clear();
 	if (!m_assistantClient) {
 		m_assistantClient = std::make_unique<AiChatClient>();
 	}
@@ -17447,9 +18140,25 @@ void ApplicationShell::sendAssistantQuestion()
 		turn.contextLabels.isEmpty() ? tr("Sent the question alone.") : tr("Sent the question with: %1").arg(turn.contextLabels.join(QStringLiteral(", "))));
 	refreshActivityCenter(m_assistantTaskId);
 	QString sendError;
-	const bool started = m_assistantClient->send(request, apiKey, [this](const AiChatResponse& response) {
-		finishAssistantQuestion(response);
-	}, &sendError);
+	const bool started = m_assistantClient->send(
+		request, apiKey,
+		[this](const AiChatResponse& response) {
+			finishAssistantQuestion(response);
+		},
+		&sendError,
+		[this](const AiChatStreamEvent& event) {
+			if (event.kind == AiChatStreamEventKind::TextDelta && !event.text.isEmpty()) {
+				m_assistantStreamText += event.text;
+				if (m_assistantStreamRenderTimer && !m_assistantStreamRenderTimer->isActive()) {
+					m_assistantStreamRenderTimer->start();
+				}
+			} else if (event.kind == AiChatStreamEventKind::Status && !event.text.isEmpty()) {
+				setAssistantStatus(event.text);
+				if (!m_assistantTaskId.isEmpty()) {
+					m_activity.appendLog(m_assistantTaskId, OperationState::Running, event.text);
+				}
+			}
+		});
 	if (!started) {
 		AiChatResponse response;
 		response.failure = AiChatFailure::NotConfigured;
@@ -17461,6 +18170,7 @@ void ApplicationShell::sendAssistantQuestion()
 	renderAssistantTranscript();
 	setAssistantStatus(tr("Waiting for %1…").arg(connection.displayName));
 	m_assistantTicker->start();
+	refreshAssistantSessionList();
 	refreshAssistant();
 }
 
@@ -17474,6 +18184,10 @@ void ApplicationShell::cancelAssistantQuestion()
 void ApplicationShell::finishAssistantQuestion(const AiChatResponse& response)
 {
 	m_assistantTicker->stop();
+	if (m_assistantStreamRenderTimer) {
+		m_assistantStreamRenderTimer->stop();
+	}
+	m_assistantStreamText.clear();
 	const QString seconds = QLocale().toString(response.elapsedMsecs / 1000.0, 'f', 1);
 	if (response.ok) {
 		AssistantTurn answer;
@@ -17485,6 +18199,13 @@ void ApplicationShell::finishAssistantQuestion(const AiChatResponse& response)
 		QString summary = tr("Answered in %1 s.").arg(seconds);
 		if (response.inputTokens >= 0 && response.outputTokens >= 0) {
 			summary += QLatin1Char(' ') + tr("%1 tokens in, %2 out.").arg(response.inputTokens).arg(response.outputTokens);
+			if (response.cachedInputTokens > 0) {
+				summary += QLatin1Char(' ') + tr("(%1 cached)").arg(response.cachedInputTokens);
+			}
+		}
+		if (response.costUsd > 0.0) {
+			const int decimals = response.costUsd < 0.01 ? 4 : 3;
+			summary += QLatin1Char(' ') + tr("Cost: USD %1.").arg(QLocale().toString(response.costUsd, 'f', decimals));
 		}
 		if (response.truncated) {
 			summary += QLatin1Char(' ') + tr("The answer stopped at the output limit.");
@@ -17496,14 +18217,20 @@ void ApplicationShell::finishAssistantQuestion(const AiChatResponse& response)
 	} else {
 		// The question stays in view, marked, but leaves the conversation the
 		// model sees, so the turns still alternate.
+		QString failedQuestion;
 		for (auto it = m_assistantTurns.rbegin(); it != m_assistantTurns.rend(); ++it) {
 			if (it->role == QStringLiteral("user")) {
+				failedQuestion = it->shownText;
 				it->role = QStringLiteral("unanswered");
+				it->contextDigests.clear();
 				it->contextLabels = {response.failure == AiChatFailure::Cancelled ? aiChatFailureText(AiChatFailure::Cancelled)
 					: (response.errorMessage.isEmpty() ? aiChatFailureText(response.failure)
 													   : QStringLiteral("%1 %2").arg(aiChatFailureText(response.failure), response.errorMessage))};
 				break;
 			}
+		}
+		if (response.failure != AiChatFailure::Cancelled && !failedQuestion.isEmpty() && m_assistantPrompt && m_assistantPrompt->toPlainText().trimmed().isEmpty()) {
+			m_assistantPrompt->setPlainText(failedQuestion);
 		}
 		const QString summary = response.failure == AiChatFailure::Cancelled ? tr("Cancelled. The question was not answered.")
 			: tr("Not answered: %1").arg(response.errorMessage.isEmpty() ? aiChatFailureText(response.failure) : response.errorMessage);
@@ -17522,6 +18249,8 @@ void ApplicationShell::finishAssistantQuestion(const AiChatResponse& response)
 		refreshRecentActivityTimeline();
 	}
 	m_assistantTaskId.clear();
+	saveAssistantSessions();
+	refreshAssistantSessionList();
 	renderAssistantTranscript();
 	refreshAssistant();
 }
@@ -17531,21 +18260,35 @@ void ApplicationShell::renderAssistantTranscript()
 	if (!m_assistantTranscript) {
 		return;
 	}
-	if (m_assistantTurns.isEmpty()) {
+	m_assistantCodeBlocks.clear();
+	if (m_assistantTurns.isEmpty() && m_assistantStreamText.isEmpty()) {
 		m_assistantTranscript->setMarkdown(tr("Ask about the open map, code, build, or project. The ticked context goes with the question; **Preview** shows exactly what would be sent."));
 		m_assistantTranscript->setAccessibleDescription(tr("No conversation yet."));
 		return;
 	}
+	QScrollBar* scrollBar = m_assistantTranscript->verticalScrollBar();
+	const bool nearBottom = !scrollBar || (scrollBar->maximum() - scrollBar->value() <= 24) || m_assistantStreamText.isEmpty();
+	const int savedScroll = scrollBar ? scrollBar->value() : 0;
+
 	QStringList blocks;
 	QString lastAnswer;
-	for (const AssistantTurn& turn : m_assistantTurns) {
+	for (int i = 0; i < m_assistantTurns.size(); ++i) {
+		const AssistantTurn& turn = m_assistantTurns.at(i);
 		if (turn.role == QStringLiteral("assistant")) {
-			blocks << QStringLiteral("**%1**\n\n%2").arg(turn.contextLabels.value(0, tr("Assistant")), turn.shownText);
+			const QString body = augmentAssistantCodeBlocks(turn.shownText, &m_assistantCodeBlocks);
+			blocks << QStringLiteral("**%1** · [%2](slopstudio-action://copy-turn/%3)\n\n%4")
+						  .arg(turn.contextLabels.value(0, tr("Assistant")), tr("Copy"))
+						  .arg(i)
+						  .arg(body);
 			lastAnswer = turn.shownText;
 		} else {
 			QString heading = tr("**You**");
 			if (turn.role == QStringLiteral("user") && !turn.contextLabels.isEmpty()) {
 				heading += QStringLiteral(" · ") + tr("with %1").arg(turn.contextLabels.join(QStringLiteral(", ")));
+			}
+			heading += QStringLiteral(" · [%1](slopstudio-action://edit-turn/%2)").arg(tr("Edit & Resend")).arg(i);
+			if (turn.role == QStringLiteral("unanswered")) {
+				heading += QStringLiteral(" · [%1](slopstudio-action://retry-turn/%2)").arg(tr("Retry")).arg(i);
 			}
 			QString block = heading + QStringLiteral("\n\n") + turn.shownText;
 			if (turn.role == QStringLiteral("unanswered")) {
@@ -17553,6 +18296,10 @@ void ApplicationShell::renderAssistantTranscript()
 			}
 			blocks << block;
 		}
+	}
+	if (!m_assistantStreamText.isEmpty()) {
+		blocks << QStringLiteral("**%1** *(%2)*\n\n%3").arg(m_assistantPendingName.isEmpty() ? tr("Assistant") : m_assistantPendingName, tr("streaming…"), m_assistantStreamText);
+		lastAnswer = m_assistantStreamText;
 	}
 	m_assistantTranscript->setMarkdown(blocks.join(QStringLiteral("\n\n---\n\n")));
 	// Markdown sets code in the platform's fixed font, a size smaller than the
@@ -17578,7 +18325,9 @@ void ApplicationShell::renderAssistantTranscript()
 		codeCursor.setPosition(range.first + range.second, QTextCursor::KeepAnchor);
 		codeCursor.mergeCharFormat(codeFormat);
 	}
-	m_assistantTranscript->verticalScrollBar()->setValue(m_assistantTranscript->verticalScrollBar()->maximum());
+	if (scrollBar) {
+		scrollBar->setValue(nearBottom ? scrollBar->maximum() : std::min(savedScroll, scrollBar->maximum()));
+	}
 	m_assistantTranscript->setAccessibleDescription(lastAnswer.isEmpty() ? tr("No answer yet.") : tr("Last answer: %1").arg(lastAnswer.left(2000)));
 }
 
@@ -17615,6 +18364,7 @@ void ApplicationShell::refreshAiTextModelFields()
 	const QString variable = aiCredentialEnvironmentVariableForConnector(id, preferences);
 	// A harness runs a program and a GGUF connector a model file: the fields say so.
 	const AiTextTransport transport = aiTextTransport(id);
+	const bool needsKeyVarRow = transport == AiTextTransport::Http && descriptor.cloudBased && !aiEndpointIsLocal(endpoint);
 	QWidget* endpointRow = m_aiTextEndpoint->parentWidget();
 	auto* form = qobject_cast<QFormLayout*>(endpointRow && endpointRow->parentWidget() ? endpointRow->parentWidget()->layout() : nullptr);
 	if (form) {
@@ -17625,6 +18375,14 @@ void ApplicationShell::refreshAiTextModelFields()
 			label->setText(transport == AiTextTransport::Harness ? tr("Sign-in") : tr("Key"));
 		}
 		form->setRowVisible(endpointRow, transport != AiTextTransport::Gguf);
+		if (m_aiTextCredentialVar && m_aiTextCredentialVar->parentWidget()) {
+			form->setRowVisible(m_aiTextCredentialVar->parentWidget(), needsKeyVarRow);
+		}
+	}
+	if (m_aiTextCredentialVar) {
+		const QSignalBlocker credBlocker(m_aiTextCredentialVar);
+		m_aiTextCredentialVar->setText(variable);
+		m_aiTextCredentialVar->setPlaceholderText(id == QStringLiteral("custom-http") ? tr("Optional environment variable name") : variable);
 	}
 	// Browse for a GGUF file, and for Claude Code's or Codex's program; a custom command is a
 	// whole command line, typed.
@@ -17633,6 +18391,10 @@ void ApplicationShell::refreshAiTextModelFields()
 	}
 	if (auto* browse = m_aiTextModel->parentWidget() ? m_aiTextModel->parentWidget()->findChild<QToolButton*>(QStringLiteral("aiTextModelBrowse")) : nullptr) {
 		browse->setVisible(transport == AiTextTransport::Gguf);
+	}
+	if (m_aiTextModelFetch) {
+		const bool canDiscover = transport == AiTextTransport::Http || transport == AiTextTransport::Gguf || aiHarnessKind(id) == AiHarnessKind::ClaudeCode;
+		m_aiTextModelFetch->setVisible(canDiscover);
 	}
 	m_aiTextEndpoint->setAccessibleName(transport == AiTextTransport::Harness ? tr("Program path or command line") : tr("Endpoint address"));
 	m_aiTextModel->setAccessibleName(transport == AiTextTransport::Gguf ? tr("GGUF model file") : tr("Model name"));
@@ -17771,16 +18533,108 @@ void ApplicationShell::saveAiTextModelFields()
 	AiAutomationPreferences preferences = m_settings.aiAutomationPreferences();
 	const QString model = m_aiTextModel->text().trimmed();
 	const QString endpoint = m_aiTextEndpoint->text().trimmed();
-	if (preferences.connectorModels.value(id) == model && preferences.connectorEndpoints.value(id) == endpoint) {
+	const QString oldVar = aiCredentialEnvironmentVariableForConnector(id, preferences);
+	const QString newVar = m_aiTextCredentialVar ? m_aiTextCredentialVar->text().trimmed() : oldVar;
+	const bool credVisible = m_aiTextCredentialVar && m_aiTextCredentialVar->parentWidget() && !m_aiTextCredentialVar->parentWidget()->isHidden();
+	if (preferences.connectorModels.value(id) == model && preferences.connectorEndpoints.value(id) == endpoint && (!credVisible || newVar == oldVar)) {
 		return;
 	}
 	model.isEmpty() ? void(preferences.connectorModels.remove(id)) : void(preferences.connectorModels.insert(id, model));
 	endpoint.isEmpty() ? void(preferences.connectorEndpoints.remove(id)) : void(preferences.connectorEndpoints.insert(id, endpoint));
+	if (credVisible) {
+		setAiCredentialEnvironmentVariableForConnector(&preferences, id, newVar);
+	}
 	m_settings.setAiAutomationPreferences(preferences);
 	m_settings.sync();
 	refreshAiTextModelFields();
+	refreshAiImageModelFields();
+	refreshAiSoundModelFields();
 	refreshAiFeatures();
 	statusBar()->showMessage(tr("Saved the %1 model settings.").arg(m_aiTextConnector->currentText()), 4000);
+}
+
+void ApplicationShell::refreshAiCredentialsNow()
+{
+	const AiAutomationPreferences preferences = m_settings.aiAutomationPreferences();
+	const int updated = refreshAiCredentialEnvironment(preferences);
+	refreshAiTextModelFields();
+	refreshAiImageModelFields();
+	refreshAiSoundModelFields();
+	refreshAiFeatures();
+	statusBar()->showMessage(updated > 0 ? tr("Refreshed environment variables (%n updated).", nullptr, updated)
+										 : tr("Checked environment variables; current values are up to date."),
+		5000);
+}
+
+void ApplicationShell::fetchAiTextModels()
+{
+	if (!m_aiTextConnector || !m_aiTextModel || !m_aiTextModelFetch) {
+		return;
+	}
+	saveAiTextModelFields();
+	const QString id = m_aiTextConnector->currentData().toString();
+	const AiAutomationPreferences preferences = m_settings.aiAutomationPreferences();
+	const AiTextConnection connection = resolveAiTextConnection(preferences, id);
+	const QString endpoint = aiTextTransport(id) == AiTextTransport::Gguf ? QFileInfo(m_aiTextModel->text().trimmed()).absolutePath()
+																		: aiEffectiveEndpoint(id, preferences.connectorEndpoints.value(id));
+	if (!m_aiModelListClient) {
+		m_aiModelListClient = std::make_unique<AiModelListClient>();
+	}
+	m_aiModelListClient->cancel();
+	m_aiTextModelFetch->setEnabled(false);
+	if (m_aiTextTestResult) {
+		m_aiTextTestResult->setText(tr("Discovering models for %1…").arg(m_aiTextConnector->currentText()));
+	}
+	QString error;
+	const bool started = m_aiModelListClient->fetch(id, endpoint, aiTextConnectionApiKey(connection), [this, id](const AiModelListResponse& response) {
+		if (m_aiTextModelFetch) {
+			m_aiTextModelFetch->setEnabled(true);
+		}
+		if (!response.ok) {
+			if (m_aiTextTestResult) {
+				m_aiTextTestResult->setText(response.errorMessage);
+				m_aiTextTestResult->setAccessibleDescription(response.errorMessage);
+			}
+			return;
+		}
+		if (m_aiTextModel && m_aiTextModel->completer()) {
+			if (auto* listModel = qobject_cast<QStringListModel*>(m_aiTextModel->completer()->model())) {
+				listModel->setStringList(response.models);
+			}
+		}
+		if (m_aiTextTestResult) {
+			const QString note = response.models.isEmpty() ? tr("No models returned.")
+														   : tr("Found %n model(s); type in Model or choose from the list.", nullptr, static_cast<int>(response.models.size()));
+			m_aiTextTestResult->setText(note);
+			m_aiTextTestResult->setAccessibleDescription(note);
+		}
+		if (!response.models.isEmpty() && m_aiTextModelFetch && m_aiTextModelFetch->isVisible() && QApplication::activeWindow()) {
+			auto* menu = new QMenu(m_aiTextModelFetch);
+			menu->setAttribute(Qt::WA_DeleteOnClose);
+			const int shown = std::min<int>(static_cast<int>(response.models.size()), 30);
+			for (int i = 0; i < shown; ++i) {
+				const QString modelName = response.models.at(i);
+				QAction* action = menu->addAction(modelName);
+				connect(action, &QAction::triggered, this, [this, modelName]() {
+					if (m_aiTextModel) {
+						m_aiTextModel->setText(modelName);
+						saveAiTextModelFields();
+					}
+				});
+			}
+			if (response.models.size() > shown) {
+				QAction* more = menu->addAction(tr("… and %n more (type in the Model field to filter)", nullptr, static_cast<int>(response.models.size() - shown)));
+				more->setEnabled(false);
+			}
+			menu->popup(m_aiTextModelFetch->mapToGlobal(QPoint(0, m_aiTextModelFetch->height())));
+		}
+	}, &error);
+	if (!started) {
+		m_aiTextModelFetch->setEnabled(true);
+		if (m_aiTextTestResult) {
+			m_aiTextTestResult->setText(error);
+		}
+	}
 }
 
 void ApplicationShell::testAiTextConnection()
@@ -17789,7 +18643,7 @@ void ApplicationShell::testAiTextConnection()
 		return;
 	}
 	saveAiTextModelFields();
-	if (m_aiTestClient && m_aiTestClient->busy()) {
+	if ((m_aiTestClient && m_aiTestClient->busy()) || m_aiTestLoginThread) {
 		return;
 	}
 	const QString id = m_aiTextConnector->currentData().toString();
@@ -17799,19 +18653,61 @@ void ApplicationShell::testAiTextConnection()
 		return;
 	}
 	m_aiTextTest->setEnabled(false);
+	if (m_aiTextTestCancel) {
+		m_aiTextTestCancel->setVisible(true);
+		m_aiTextTestCancel->setEnabled(true);
+	}
+	m_aiTestTaskId = m_activity.createTask(tr("AI Connection Test"), aiTextConnectionLabel(connection), QStringLiteral("ai"), OperationState::Running, true);
+	refreshActivityCenter(m_aiTestTaskId);
 	// Claude Code and Codex say first whether they are signed in, and how: an API key login bills
 	// that key. The tool's status command runs off the UI thread.
 	if (aiTextTransport(connection.connectorId) == AiTextTransport::Harness && aiHarnessKind(connection.connectorId) != AiHarnessKind::CustomCommand) {
 		m_aiTextTestResult->setText(tr("Checking that %1 is signed in…").arg(connection.displayName));
 		auto login = std::make_shared<AiHarnessLoginStatus>();
-		QThread* check = QThread::create([login, id = connection.connectorId, program = connection.program] { *login = aiHarnessLoginStatus(id, program); });
-		connect(check, &QThread::finished, this, [this, check, login, connection]() {
+		auto stop = std::make_shared<std::atomic_bool>(false);
+		m_aiTestLoginStop = stop;
+		QThread* check = QThread::create([login, stop, id = connection.connectorId, program = connection.program] {
+			*login = aiHarnessLoginStatus(id, program, 20000, stop.get());
+		});
+		m_aiTestLoginThread = check;
+		connect(check, &QThread::finished, this, [this, check, login, stop, connection]() {
+			if (m_aiTestLoginThread == check) {
+				m_aiTestLoginThread = nullptr;
+			}
+			m_aiTestLoginStop.reset();
 			check->deleteLater();
+			if (stop->load()) {
+				m_aiTextTest->setEnabled(true);
+				if (m_aiTextTestCancel) {
+					m_aiTextTestCancel->setVisible(false);
+				}
+				const QString cancelled = tr("Connection test cancelled.");
+				m_aiTextTestResult->setText(cancelled);
+				m_aiTextTestResult->setAccessibleDescription(cancelled);
+				if (!m_aiTestTaskId.isEmpty()) {
+					m_activity.cancelTask(m_aiTestTaskId, cancelled);
+					persistActivityTask(m_aiTestTaskId);
+					refreshActivityCenter(m_aiTestTaskId);
+					refreshRecentActivityTimeline();
+					m_aiTestTaskId.clear();
+				}
+				return;
+			}
 			const QString loginText = aiHarnessLoginStatusText(connection.connectorId, *login);
 			if (login->known && !login->signedIn) {
 				m_aiTextTest->setEnabled(true);
+				if (m_aiTextTestCancel) {
+					m_aiTextTestCancel->setVisible(false);
+				}
 				m_aiTextTestResult->setText(loginText);
 				m_aiTextTestResult->setAccessibleDescription(loginText);
+				if (!m_aiTestTaskId.isEmpty()) {
+					m_activity.failTask(m_aiTestTaskId, loginText);
+					persistActivityTask(m_aiTestTaskId);
+					refreshActivityCenter(m_aiTestTaskId);
+					refreshRecentActivityTimeline();
+					m_aiTestTaskId.clear();
+				}
 				return;
 			}
 			sendAiTextTest(connection, loginText);
@@ -17820,6 +18716,16 @@ void ApplicationShell::testAiTextConnection()
 		return;
 	}
 	sendAiTextTest(connection, QString());
+}
+
+void ApplicationShell::cancelAiTextTest()
+{
+	if (m_aiTestLoginStop) {
+		m_aiTestLoginStop->store(true);
+	}
+	if (m_aiTestClient && m_aiTestClient->busy()) {
+		m_aiTestClient->cancel();
+	}
 }
 
 void ApplicationShell::sendAiTextTest(const AiTextConnection& connection, const QString& note)
@@ -17840,21 +18746,50 @@ void ApplicationShell::sendAiTextTest(const AiTextConnection& connection, const 
 	QString error;
 	const bool started = m_aiTestClient->send(request, aiTextConnectionApiKey(connection), [this, connection, note](const AiChatResponse& response) {
 		m_aiTextTest->setEnabled(true);
+		if (m_aiTextTestCancel) {
+			m_aiTextTestCancel->setVisible(false);
+		}
 		const QString seconds = QLocale().toString(response.elapsedMsecs / 1000.0, 'f', 1);
 		QString text = response.ok
 			? tr("Answered in %1 s by %2: %3").arg(seconds, response.model.isEmpty() ? connection.model : response.model, response.text.trimmed().left(80))
+			: response.failure == AiChatFailure::Cancelled
+			? tr("Connection test cancelled.")
 			: tr("Failed after %1 s: %2").arg(seconds, response.errorMessage.isEmpty() ? aiChatFailureText(response.failure) : response.errorMessage);
 		if (!note.isEmpty()) {
 			text = note + QLatin1Char(' ') + text;
 		}
 		m_aiTextTestResult->setText(text);
 		m_aiTextTestResult->setAccessibleDescription(text);
-		recordActivity(tr("AI Connection Test"), aiTextConnectionLabel(connection), QStringLiteral("ai"),
-			response.ok ? OperationState::Completed : OperationState::Failed, text);
+		if (!m_aiTestTaskId.isEmpty()) {
+			if (response.ok) {
+				m_activity.completeTask(m_aiTestTaskId, text);
+			} else if (response.failure == AiChatFailure::Cancelled) {
+				m_activity.cancelTask(m_aiTestTaskId, text);
+			} else {
+				m_activity.failTask(m_aiTestTaskId, text);
+			}
+			persistActivityTask(m_aiTestTaskId);
+			refreshActivityCenter(m_aiTestTaskId);
+			refreshRecentActivityTimeline();
+			m_aiTestTaskId.clear();
+		} else {
+			recordActivity(tr("AI Connection Test"), aiTextConnectionLabel(connection), QStringLiteral("ai"),
+				response.ok ? OperationState::Completed : response.failure == AiChatFailure::Cancelled ? OperationState::Cancelled : OperationState::Failed, text);
+		}
 	}, &error);
 	if (!started) {
 		m_aiTextTest->setEnabled(true);
+		if (m_aiTextTestCancel) {
+			m_aiTextTestCancel->setVisible(false);
+		}
 		m_aiTextTestResult->setText(error);
+		if (!m_aiTestTaskId.isEmpty()) {
+			m_activity.failTask(m_aiTestTaskId, error);
+			persistActivityTask(m_aiTestTaskId);
+			refreshActivityCenter(m_aiTestTaskId);
+			refreshRecentActivityTimeline();
+			m_aiTestTaskId.clear();
+		}
 	}
 }
 

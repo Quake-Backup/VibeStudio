@@ -1,7 +1,15 @@
 #include "core/ai_connectors.h"
 
 #include <QCoreApplication>
+#include <QSet>
 #include <QtGlobal>
+
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace slopstudio {
 
@@ -580,6 +588,12 @@ QString aiCredentialEnvironmentVariableForConnector(const QString& connectorId, 
 	if (normalized == QStringLiteral("openai")) {
 		return preferences.openAiCredentialEnvironmentVariable.trimmed().isEmpty() ? QStringLiteral("OPENAI_API_KEY") : preferences.openAiCredentialEnvironmentVariable.trimmed();
 	}
+	if (normalized == QStringLiteral("claude")) {
+		return preferences.claudeCredentialEnvironmentVariable.trimmed().isEmpty() ? QStringLiteral("ANTHROPIC_API_KEY") : preferences.claudeCredentialEnvironmentVariable.trimmed();
+	}
+	if (normalized == QStringLiteral("gemini")) {
+		return preferences.geminiCredentialEnvironmentVariable.trimmed().isEmpty() ? QStringLiteral("GEMINI_API_KEY") : preferences.geminiCredentialEnvironmentVariable.trimmed();
+	}
 	if (normalized == QStringLiteral("elevenlabs")) {
 		return preferences.elevenLabsCredentialEnvironmentVariable.trimmed().isEmpty() ? QStringLiteral("ELEVENLABS_API_KEY") : preferences.elevenLabsCredentialEnvironmentVariable.trimmed();
 	}
@@ -589,13 +603,97 @@ QString aiCredentialEnvironmentVariableForConnector(const QString& connectorId, 
 	if (normalized == QStringLiteral("custom-http")) {
 		return preferences.customHttpCredentialEnvironmentVariable.trimmed();
 	}
-	if (normalized == QStringLiteral("claude")) {
-		return QStringLiteral("ANTHROPIC_API_KEY");
-	}
-	if (normalized == QStringLiteral("gemini")) {
-		return QStringLiteral("GEMINI_API_KEY");
-	}
 	return {};
+}
+
+void setAiCredentialEnvironmentVariableForConnector(AiAutomationPreferences* preferences, const QString& connectorId, const QString& variableName)
+{
+	if (!preferences) {
+		return;
+	}
+	const QString normalized = normalizedAiId(connectorId);
+	const QString trimmed = variableName.trimmed();
+	if (normalized == QStringLiteral("openai")) {
+		preferences->openAiCredentialEnvironmentVariable = trimmed.isEmpty() ? QStringLiteral("OPENAI_API_KEY") : trimmed;
+	} else if (normalized == QStringLiteral("claude")) {
+		preferences->claudeCredentialEnvironmentVariable = trimmed.isEmpty() ? QStringLiteral("ANTHROPIC_API_KEY") : trimmed;
+	} else if (normalized == QStringLiteral("gemini")) {
+		preferences->geminiCredentialEnvironmentVariable = trimmed.isEmpty() ? QStringLiteral("GEMINI_API_KEY") : trimmed;
+	} else if (normalized == QStringLiteral("elevenlabs")) {
+		preferences->elevenLabsCredentialEnvironmentVariable = trimmed.isEmpty() ? QStringLiteral("ELEVENLABS_API_KEY") : trimmed;
+	} else if (normalized == QStringLiteral("meshy")) {
+		preferences->meshyCredentialEnvironmentVariable = trimmed.isEmpty() ? QStringLiteral("MESHY_API_KEY") : trimmed;
+	} else if (normalized == QStringLiteral("custom-http")) {
+		preferences->customHttpCredentialEnvironmentVariable = trimmed;
+	}
+}
+
+#ifdef Q_OS_WIN
+namespace {
+
+bool readRegistryEnvironmentValue(HKEY root, const wchar_t* subKey, const QString& name, QString* out)
+{
+	HKEY key = nullptr;
+	if (RegOpenKeyExW(root, subKey, 0, KEY_READ, &key) != ERROR_SUCCESS) {
+		return false;
+	}
+	DWORD type = 0;
+	DWORD bytes = 0;
+	const std::wstring wideName = name.toStdWString();
+	const LONG query = RegQueryValueExW(key, wideName.c_str(), nullptr, &type, nullptr, &bytes);
+	if (query != ERROR_SUCCESS || (type != REG_SZ && type != REG_EXPAND_SZ) || bytes == 0) {
+		RegCloseKey(key);
+		return false;
+	}
+	std::wstring buffer(bytes / sizeof(wchar_t) + 1, L'\0');
+	const LONG read = RegQueryValueExW(key, wideName.c_str(), nullptr, &type, reinterpret_cast<LPBYTE>(buffer.data()), &bytes);
+	RegCloseKey(key);
+	if (read != ERROR_SUCCESS) {
+		return false;
+	}
+	QString value = QString::fromWCharArray(buffer.c_str());
+	if (type == REG_EXPAND_SZ && !value.isEmpty()) {
+		const DWORD expandedLen = ExpandEnvironmentStringsW(buffer.c_str(), nullptr, 0);
+		if (expandedLen > 0) {
+			std::wstring expanded(expandedLen, L'\0');
+			if (ExpandEnvironmentStringsW(buffer.c_str(), expanded.data(), expandedLen) > 0) {
+				value = QString::fromWCharArray(expanded.c_str());
+			}
+		}
+	}
+	*out = value;
+	return true;
+}
+
+} // namespace
+#endif
+
+int refreshAiCredentialEnvironment(const AiAutomationPreferences& preferences)
+{
+	QSet<QString> variables;
+	for (const AiConnectorDescriptor& connector : aiConnectorDescriptors()) {
+		const QString var = aiCredentialEnvironmentVariableForConnector(connector.id, preferences);
+		if (!var.isEmpty()) {
+			variables.insert(var);
+		}
+	}
+#ifdef Q_OS_WIN
+	for (const QString& var : variables) {
+		QString value;
+		const bool found = readRegistryEnvironmentValue(HKEY_CURRENT_USER, L"Environment", var, &value)
+			|| readRegistryEnvironmentValue(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment", var, &value);
+		if (found && !value.trimmed().isEmpty()) {
+			qputenv(var.toUtf8().constData(), value.toUtf8());
+		}
+	}
+#endif
+	int configured = 0;
+	for (const QString& var : variables) {
+		if (!qEnvironmentVariable(var.toUtf8().constData()).trimmed().isEmpty()) {
+			++configured;
+		}
+	}
+	return configured;
 }
 
 AiCredentialStatus aiCredentialStatusForConnector(const QString& connectorId, const AiAutomationPreferences& preferences)
@@ -668,9 +766,6 @@ AiAutomationPreferences normalizedAiAutomationPreferences(const AiAutomationPref
 		normalized.cloudConnectorsEnabled = false;
 		normalized.agenticWorkflowsEnabled = false;
 	}
-	if (!normalized.cloudConnectorsEnabled) {
-		normalized.agenticWorkflowsEnabled = false;
-	}
 	normalized.preferredReasoningConnectorId = normalizedPreferredConnector(normalized.preferredReasoningConnectorId, QStringLiteral("reasoning"));
 	normalized.preferredCodingConnectorId = normalizedPreferredConnector(normalized.preferredCodingConnectorId, QStringLiteral("coding"));
 	normalized.preferredVisionConnectorId = normalizedPreferredConnector(normalized.preferredVisionConnectorId, QStringLiteral("vision"));
@@ -689,6 +784,8 @@ AiAutomationPreferences normalizedAiAutomationPreferences(const AiAutomationPref
 	normalized.preferredThreeDModelId = normalizedPreferredModel(normalized.preferredThreeDModelId, QStringLiteral("three-d"));
 	normalized.preferredEmbeddingsModelId = normalizedPreferredModel(normalized.preferredEmbeddingsModelId, QStringLiteral("embeddings"));
 	normalized.openAiCredentialEnvironmentVariable = normalized.openAiCredentialEnvironmentVariable.trimmed().isEmpty() ? QStringLiteral("OPENAI_API_KEY") : normalized.openAiCredentialEnvironmentVariable.trimmed();
+	normalized.claudeCredentialEnvironmentVariable = normalized.claudeCredentialEnvironmentVariable.trimmed().isEmpty() ? QStringLiteral("ANTHROPIC_API_KEY") : normalized.claudeCredentialEnvironmentVariable.trimmed();
+	normalized.geminiCredentialEnvironmentVariable = normalized.geminiCredentialEnvironmentVariable.trimmed().isEmpty() ? QStringLiteral("GEMINI_API_KEY") : normalized.geminiCredentialEnvironmentVariable.trimmed();
 	normalized.elevenLabsCredentialEnvironmentVariable = normalized.elevenLabsCredentialEnvironmentVariable.trimmed().isEmpty() ? QStringLiteral("ELEVENLABS_API_KEY") : normalized.elevenLabsCredentialEnvironmentVariable.trimmed();
 	normalized.meshyCredentialEnvironmentVariable = normalized.meshyCredentialEnvironmentVariable.trimmed().isEmpty() ? QStringLiteral("MESHY_API_KEY") : normalized.meshyCredentialEnvironmentVariable.trimmed();
 	normalized.customHttpCredentialEnvironmentVariable = normalized.customHttpCredentialEnvironmentVariable.trimmed();

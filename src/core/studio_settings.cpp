@@ -106,6 +106,8 @@ constexpr auto kAiPreferredVoiceModelKey = "ai/preferredVoiceModel";
 constexpr auto kAiPreferredThreeDModelKey = "ai/preferredThreeDModel";
 constexpr auto kAiPreferredEmbeddingsModelKey = "ai/preferredEmbeddingsModel";
 constexpr auto kAiOpenAiCredentialEnvironmentKey = "ai/openAiCredentialEnvironment";
+constexpr auto kAiClaudeCredentialEnvironmentKey = "ai/claudeCredentialEnvironment";
+constexpr auto kAiGeminiCredentialEnvironmentKey = "ai/geminiCredentialEnvironment";
 constexpr auto kAiElevenLabsCredentialEnvironmentKey = "ai/elevenLabsCredentialEnvironment";
 constexpr auto kAiMeshyCredentialEnvironmentKey = "ai/meshyCredentialEnvironment";
 constexpr auto kAiCustomHttpCredentialEnvironmentKey = "ai/customHttpCredentialEnvironment";
@@ -1138,6 +1140,8 @@ AiAutomationPreferences StudioSettings::aiAutomationPreferences() const
 	preferences.preferredThreeDModelId = m_settings->value(kAiPreferredThreeDModelKey).toString();
 	preferences.preferredEmbeddingsModelId = m_settings->value(kAiPreferredEmbeddingsModelKey).toString();
 	preferences.openAiCredentialEnvironmentVariable = m_settings->value(kAiOpenAiCredentialEnvironmentKey, preferences.openAiCredentialEnvironmentVariable).toString();
+	preferences.claudeCredentialEnvironmentVariable = m_settings->value(kAiClaudeCredentialEnvironmentKey, preferences.claudeCredentialEnvironmentVariable).toString();
+	preferences.geminiCredentialEnvironmentVariable = m_settings->value(kAiGeminiCredentialEnvironmentKey, preferences.geminiCredentialEnvironmentVariable).toString();
 	preferences.elevenLabsCredentialEnvironmentVariable = m_settings->value(kAiElevenLabsCredentialEnvironmentKey, preferences.elevenLabsCredentialEnvironmentVariable).toString();
 	preferences.meshyCredentialEnvironmentVariable = m_settings->value(kAiMeshyCredentialEnvironmentKey, preferences.meshyCredentialEnvironmentVariable).toString();
 	preferences.customHttpCredentialEnvironmentVariable = m_settings->value(kAiCustomHttpCredentialEnvironmentKey, preferences.customHttpCredentialEnvironmentVariable).toString();
@@ -1201,6 +1205,8 @@ void StudioSettings::setAiAutomationPreferences(const AiAutomationPreferences& p
 	writeValue(kAiPreferredThreeDModelKey, normalized.preferredThreeDModelId);
 	writeValue(kAiPreferredEmbeddingsModelKey, normalized.preferredEmbeddingsModelId);
 	writeValue(kAiOpenAiCredentialEnvironmentKey, normalized.openAiCredentialEnvironmentVariable);
+	writeValue(kAiClaudeCredentialEnvironmentKey, normalized.claudeCredentialEnvironmentVariable);
+	writeValue(kAiGeminiCredentialEnvironmentKey, normalized.geminiCredentialEnvironmentVariable);
 	writeValue(kAiElevenLabsCredentialEnvironmentKey, normalized.elevenLabsCredentialEnvironmentVariable);
 	writeValue(kAiMeshyCredentialEnvironmentKey, normalized.meshyCredentialEnvironmentVariable);
 	writeValue(kAiCustomHttpCredentialEnvironmentKey, normalized.customHttpCredentialEnvironmentVariable);

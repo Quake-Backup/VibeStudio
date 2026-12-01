@@ -17,6 +17,7 @@
 #include <QVector>
 
 #include <atomic>
+#include <functional>
 
 namespace slopstudio {
 
@@ -60,6 +61,7 @@ struct AiGgufResult {
 	QString sampling;
 };
 
-[[nodiscard]] AiGgufResult runAiGguf(const AiGgufRequest& request, const std::atomic_bool* cancelled = nullptr);
+[[nodiscard]] AiGgufResult runAiGguf(const AiGgufRequest& request, const std::atomic_bool* cancelled = nullptr,
+	const std::function<void(const QString&)>& onToken = {});
 
 } // namespace slopstudio
