@@ -2609,6 +2609,14 @@ QVector<CommandPaletteEntry> commandPaletteEntries()
 			QT_TRANSLATE_NOOP("SlopStudioSemantics", "Apply all automatic fixes for geometric and structural map health issues as one undo step.")},
 		{"map.revert", QT_TRANSLATE_NOOP("SlopStudioSemantics", "Revert Map"),
 			QT_TRANSLATE_NOOP("SlopStudioSemantics", "Discard unsaved edits to the open map and reload it from disk.")},
+		{"map.toggle-soft-bounds", QT_TRANSLATE_NOOP("SlopStudioSemantics", "Show Soft Map Bounds"),
+			QT_TRANSLATE_NOOP("SlopStudioSemantics", "Draw the map's active soft bounds box in the 2D views and 3D camera, highlighted when objects lie outside it.")},
+		{"map.toggle-light-radii", QT_TRANSLATE_NOOP("SlopStudioSemantics", "Show All Light Radii"),
+			QT_TRANSLATE_NOOP("SlopStudioSemantics", "Draw falloff rings around every visible Quake-family light in the 2D views and 3D camera; selected lights show their radius either way.")},
+		{"map.toggle-entity-angles", QT_TRANSLATE_NOOP("SlopStudioSemantics", "Show Entity Angles"),
+			QT_TRANSLATE_NOOP("SlopStudioSemantics", "Draw facing direction arrows on point entities in the 2D views and on selected entities in the 3D camera.")},
+		{"map.show-visibility-tree", QT_TRANSLATE_NOOP("SlopStudioSemantics", "Show Visibility Tree"),
+			QT_TRANSLATE_NOOP("SlopStudioSemantics", "Open the View tab's unified Visibility Tree to search and toggle layers, groups, locks, object kinds, entity classes, and filter tags.")},
 	};
 	for (const auto& command : kLevelActions) {
 		const QString commandId = QString::fromLatin1(command.commandId);

@@ -64,16 +64,14 @@ any borrowed implementation belong in the repository credits.
 Queued at the user's request after the current parity waves. All three are
 Planned.
 
-- [ ] **Filters tab** (`filters-outliner-tab`): a Blender Outliner-style tree
-  on the Levels sidebars for selecting and filtering the map: layers, groups
-  and linked-group families (instances under one node), object kinds, entity
-  classes, tool textures (clip, hint, skip, caulk and the rest) and filter
-  tags, with visible and selectable toggle columns and counts. It becomes the
-  one home for kind, class and tag filters; the View tab's Filters section
-  moves into it, and the Outliner stays the structural editor, sharing the
-  same visibility and lock state. One documented precedence covers regions,
-  hidden layers and groups, filters and temporary Hide/Isolate, and rows say
-  why something is hidden.
+- [x] **Filters tab** (`filters-outliner-tab`): a Blender Outliner-style tree
+  on the Levels **View** tab (**Visibility Tree**, `view.visibility` /
+  `map.showVisibilityTree`) for selecting and filtering the map: layers, groups
+  (including linked-group badges), object kinds, tool textures, entity classes,
+  and filter tags, with visibility and lock columns, counts, and live search.
+  Shares the same visibility and lock state with the **Outliner** and the
+  existing **Filters** check boxes, and shows a live precedence breakdown
+  (`Region → Layers/Groups → Filters → Manual Hide`) with one-click resets.
 - [x] **Fixable issues and brush cleanup** (`map-inspector-issue-fixes`,
   after `bobtoolz-brush-utilities`): Health issues gain kinds, affected
   objects and quick fixes (per row, per kind and for the selection, one undo

@@ -43,6 +43,15 @@ void ApplicationShell::registerLevelGridOverlayCommands()
 	add(QStringLiteral("map.toggleBlockGrid"), tr("Show Block Grid"),
 		tr("Draw dashed lines in the 2D views where the compiler splits the world into blocks, from worldspawn _blocksize (1024 units by default)."),
 		&ApplicationShell::m_levelMapShowBlockGrid);
+	add(QStringLiteral("map.toggleSoftBounds"), tr("Show Soft Map Bounds"),
+		tr("Draw the map's active soft bounds box in the 2D views and 3D camera, highlighted when objects extend outside it."),
+		&ApplicationShell::m_levelMapShowSoftBounds);
+	add(QStringLiteral("map.toggleLightRadii"), tr("Show All Light Radii"),
+		tr("Draw falloff rings around every visible Quake-family light in the 2D views and 3D camera. Selected lights show their radius either way."),
+		&ApplicationShell::m_levelMapShowLightRadii);
+	add(QStringLiteral("map.toggleEntityAngles"), tr("Show Entity Angles"),
+		tr("Draw facing direction arrows on point entities in the 2D views and on selected entities in the 3D camera."),
+		&ApplicationShell::m_levelMapShowEntityAngles);
 	refreshLevelGridOverlayCommands();
 }
 
@@ -53,11 +62,18 @@ void ApplicationShell::refreshLevelGridOverlayCommands()
 	}
 	// Doom maps have no compiler block grid; coordinates suit every map and,
 	// like Show Grid, can be chosen before one is open.
+	const bool notDoom = m_levelMapDocument.format != LevelMapFormat::DoomWad;
 	m_commands->setEnabled(QStringLiteral("map.toggleGridCoordinates"), true);
-	m_commands->setEnabled(QStringLiteral("map.toggleBlockGrid"), m_levelMapDocument.format != LevelMapFormat::DoomWad);
+	m_commands->setEnabled(QStringLiteral("map.toggleBlockGrid"), notDoom);
+	m_commands->setEnabled(QStringLiteral("map.toggleSoftBounds"), notDoom);
+	m_commands->setEnabled(QStringLiteral("map.toggleLightRadii"), notDoom);
+	m_commands->setEnabled(QStringLiteral("map.toggleEntityAngles"), notDoom);
 	const std::pair<const char*, QAction*> checks[] = {
 		{"map.toggleGridCoordinates", m_levelMapShowCoordinates},
 		{"map.toggleBlockGrid", m_levelMapShowBlockGrid},
+		{"map.toggleSoftBounds", m_levelMapShowSoftBounds},
+		{"map.toggleLightRadii", m_levelMapShowLightRadii},
+		{"map.toggleEntityAngles", m_levelMapShowEntityAngles},
 	};
 	for (const auto& [id, toggle] : checks) {
 		QAction* command = m_commands->action(QString::fromLatin1(id));
@@ -79,6 +95,12 @@ void ApplicationShell::toggleLevelGridOverlay(QAction* toggle)
 	QString message;
 	if (toggle == m_levelMapShowCoordinates) {
 		message = toggle->isChecked() ? tr("Grid coordinates on: the 2D views label their grid lines.") : tr("Grid coordinates off.");
+	} else if (toggle == m_levelMapShowSoftBounds) {
+		message = toggle->isChecked() ? tr("Soft map bounds overlay on.") : tr("Soft map bounds overlay off.");
+	} else if (toggle == m_levelMapShowLightRadii) {
+		message = toggle->isChecked() ? tr("Showing all light radii.") : tr("Light radii shown for selected lights only.");
+	} else if (toggle == m_levelMapShowEntityAngles) {
+		message = toggle->isChecked() ? tr("Entity facing arrows on.") : tr("Entity facing arrows off.");
 	} else if (!toggle->isChecked()) {
 		message = tr("Block grid off.");
 	} else if (!levelMapHasBlockGrid(m_levelMapDocument)) {

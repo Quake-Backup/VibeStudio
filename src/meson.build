@@ -125,6 +125,7 @@ install_headers('core/level_map_transfer.h', subdir: 'slopstudio/core')
 install_headers('core/level_map_obj_export.h', subdir: 'slopstudio/core')
 install_headers('core/level_map_inspector.h', subdir: 'slopstudio/core')
 install_headers('core/level_map_health.h', subdir: 'slopstudio/core')
+install_headers('core/level_viewport_overlays.h', subdir: 'slopstudio/core')
 install_headers('core/level_face_clipboard.h', subdir: 'slopstudio/core')
 install_headers('core/level_build_workspace.h', subdir: 'slopstudio/core')
 install_headers('core/level_quake_assets.h', subdir: 'slopstudio/core')
@@ -230,6 +231,7 @@ core_sources = files(
   'core/level_map_obj_export.cpp',
   'core/level_map_inspector.cpp',
   'core/level_map_health.cpp',
+  'core/level_viewport_overlays.cpp',
   'core/level_face_clipboard.cpp',
   # Internal transaction controls are build inputs, not installed public API.
   'core/level_placement_control_p.h',
@@ -1021,6 +1023,7 @@ app_sources = files(
   'app/level_map_inspector.cpp',
   'app/level_map_inspector_actions.cpp',
   'app/level_health_actions.cpp',
+  'app/level_visibility_tree.cpp',
   'app/level_clipboard_actions.cpp',
   'app/level_surface_dialog.cpp',
   'app/level_surface_actions.cpp',
@@ -1092,6 +1095,7 @@ app_sources = files(
   'app/map_viewport_object_gizmo.cpp',
   'app/map_viewport_plane_drag.cpp',
   'app/map_viewport_grid_overlays.cpp',
+  'app/map_viewport_entity_overlays.cpp',
   'app/map_viewport_scene_index.cpp',
   'app/map_viewport_projection.cpp',
   'app/map_viewport_overlay.cpp',
@@ -1259,6 +1263,7 @@ app_moc_headers = files(
   'app/package_staging_view.h',
   'app/package_folder_view.h',
   'app/level_scene_panel.h',
+  'app/level_visibility_tree.h',
   'app/level_map_inspector.h',
   'app/level_object_list.h',
   'app/level_load_dialog.h',
@@ -2814,6 +2819,16 @@ test('level-map-info-smoke', level_map_info_smoke_test, args: [slopstudio], time
 level_map_health_smoke_test = executable('level_map_health_smoke_test', ['tests/level_map_health_smoke_test.cpp'],
   include_directories: slopstudio_includes, dependencies: [slopstudio_core_dep], install: false)
 test('level-map-health-smoke', level_map_health_smoke_test, args: [slopstudio], timeout: 300)
+
+# 2D/3D viewport overlays (soft bounds, light radii, entity angles, label pills)
+# and the unified Visibility Tree with Why-Hidden precedence summary.
+level_viewport_overlays_smoke_test = executable('level_viewport_overlays_smoke_test', ['tests/level_viewport_overlays_smoke_test.cpp'],
+  include_directories: slopstudio_includes, dependencies: [slopstudio_core_dep], install: false)
+test('level-viewport-overlays-smoke', level_viewport_overlays_smoke_test, timeout: 120)
+
+level_viewport_overlays_ui_smoke_test = executable('level_viewport_overlays_ui_smoke_test', ['tests/level_viewport_overlays_ui_smoke_test.cpp'],
+  include_directories: slopstudio_includes, dependencies: [slopstudio_app_dep], install: false)
+test('level-viewport-overlays-ui-smoke', level_viewport_overlays_ui_smoke_test, timeout: 300)
 
 if qt6_test_dep.found()
   level_map_info_ui_smoke_test = executable('level_map_info_ui_smoke_test', ['tests/level_map_info_ui_smoke_test.cpp'],

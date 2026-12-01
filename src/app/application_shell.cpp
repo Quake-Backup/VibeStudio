@@ -2938,6 +2938,12 @@ QWidget* ApplicationShell::buildLevelsPage()
 		tr("Label the grid lines with their coordinates along the bottom and leading edges, clear of the status tags."), false);
 	m_levelMapShowBlockGrid = addShowToggle(QStringLiteral("levelMapShowBlockGrid"), tr("Block Grid"),
 		tr("Draw dashed lines where the compiler splits the world into blocks, from worldspawn _blocksize (1024 units by default)."), false);
+	m_levelMapShowSoftBounds = addShowToggle(QStringLiteral("levelMapShowSoftBounds"), tr("Soft Bounds"),
+		tr("Draw the map's active soft bounds box in the 2D views and 3D camera, highlighted when objects extend outside it."), false);
+	m_levelMapShowLightRadii = addShowToggle(QStringLiteral("levelMapShowLightRadii"), tr("Light Radii"),
+		tr("Draw falloff rings around all visible lights in the 2D views and 3D camera. Selected lights show their radius either way."), false);
+	m_levelMapShowEntityAngles = addShowToggle(QStringLiteral("levelMapShowEntityAngles"), tr("Entity Angles"),
+		tr("Draw facing direction arrows on point entities in the 2D views and on selected entities in the 3D camera."), true);
 	m_levelMapShowVertices = addShowToggle(QStringLiteral("levelMapShowVertices"), tr("Vertices"), tr("Mark every vertex and brush corner."), false);
 	m_levelMapShowLabels = addShowToggle(QStringLiteral("levelMapShowLabels"), tr("Labels"), tr("Name entities and things beside their markers."), false);
 	m_levelMapShowLinks = addShowToggle(QStringLiteral("levelMapShowLinks"), tr("Target Links"),
@@ -3540,14 +3546,19 @@ QWidget* ApplicationShell::buildLevelsPage()
 	connect(m_levelMapSnap, &QCheckBox::toggled, this, [this]() {
 		refreshLevelMapViewport();
 	});
-	for (QAction* toggle : {m_levelMapShowGrid, m_levelMapShowCoordinates, m_levelMapShowBlockGrid, m_levelMapShowVertices, m_levelMapShowLabels,
-			 m_levelMapShowLinks, m_levelMapShowLinkedGroups}) {
+	for (QAction* toggle : {m_levelMapShowGrid, m_levelMapShowCoordinates, m_levelMapShowBlockGrid, m_levelMapShowSoftBounds,
+			 m_levelMapShowLightRadii, m_levelMapShowEntityAngles, m_levelMapShowVertices, m_levelMapShowLabels, m_levelMapShowLinks,
+			 m_levelMapShowLinkedGroups}) {
 		connect(toggle, &QAction::toggled, this, [this]() {
 			refreshLevelMapViewport();
 		});
 	}
-	for (QAction* toggle : {m_levelMapShowCoordinates, m_levelMapShowBlockGrid}) {
-		connect(toggle, &QAction::toggled, this, [this]() { refreshLevelGridOverlayCommands(); });
+	for (QAction* toggle : {m_levelMapShowCoordinates, m_levelMapShowBlockGrid, m_levelMapShowSoftBounds, m_levelMapShowLightRadii,
+			 m_levelMapShowEntityAngles}) {
+		connect(toggle, &QAction::toggled, this, [this]() {
+			refreshLevelGridOverlayCommands();
+			refreshLevelCameraGuides();
+		});
 	}
 	restoreLevelMapViewState();
 	refreshLevelGridOverlayCommands();
@@ -3558,7 +3569,8 @@ QWidget* ApplicationShell::buildLevelsPage()
 	connect(m_levelMapGrid, &QComboBox::currentIndexChanged, this, saveViewState);
 	connect(m_levelMapSnap, &QCheckBox::toggled, this, saveViewState);
 	for (QAction* toggle : {m_levelMapShowThings, m_levelMapShowSectors, m_levelMapShowGrid, m_levelMapShowCoordinates, m_levelMapShowBlockGrid,
-			 m_levelMapShowVertices, m_levelMapShowLabels, m_levelMapShowLinks, m_levelMapShowLinkedGroups}) {
+			 m_levelMapShowSoftBounds, m_levelMapShowLightRadii, m_levelMapShowEntityAngles, m_levelMapShowVertices, m_levelMapShowLabels,
+			 m_levelMapShowLinks, m_levelMapShowLinkedGroups}) {
 		connect(toggle, &QAction::toggled, this, saveViewState);
 	}
 	return assembleStudioPage(header, toolBar, stack);
@@ -3584,11 +3596,15 @@ void ApplicationShell::restoreLevelMapViewState()
 	const QByteArray shown = m_settings.shellLayoutState(QStringLiteral("levelMapShow"));
 	if (!shown.isEmpty()) {
 		const QList<QByteArray> on = shown.split(',');
-		// Grid Coordinates and Block Grid are off by default, so a list saved
-		// before they existed leaves them off.
+		// Grid Coordinates, Block Grid, Soft Bounds and Light Radii are off by
+		// default, so a list saved before they existed leaves them off.
 		for (QAction* toggle : {m_levelMapShowThings, m_levelMapShowSectors, m_levelMapShowGrid, m_levelMapShowCoordinates, m_levelMapShowBlockGrid,
-				 m_levelMapShowVertices, m_levelMapShowLabels, m_levelMapShowLinks, m_levelMapShowLinkedGroups}) {
+				 m_levelMapShowSoftBounds, m_levelMapShowLightRadii, m_levelMapShowVertices, m_levelMapShowLabels, m_levelMapShowLinks,
+				 m_levelMapShowLinkedGroups}) {
 			toggle->setChecked(on.contains(toggle->objectName().toUtf8()));
+		}
+		if (on.contains(QByteArrayLiteral("entityAnglesV1"))) {
+			m_levelMapShowEntityAngles->setChecked(on.contains(m_levelMapShowEntityAngles->objectName().toUtf8()));
 		}
 	}
 }
@@ -3600,12 +3616,15 @@ void ApplicationShell::saveLevelMapViewState()
 	m_settings.setShellLayoutState(QStringLiteral("levelMapProjection"), QByteArray::number(m_levelMapProjection->currentIndex()));
 	QList<QByteArray> on;
 	for (QAction* toggle : {m_levelMapShowThings, m_levelMapShowSectors, m_levelMapShowGrid, m_levelMapShowCoordinates, m_levelMapShowBlockGrid,
-			 m_levelMapShowVertices, m_levelMapShowLabels, m_levelMapShowLinks, m_levelMapShowLinkedGroups}) {
+			 m_levelMapShowSoftBounds, m_levelMapShowLightRadii, m_levelMapShowEntityAngles, m_levelMapShowVertices, m_levelMapShowLabels,
+			 m_levelMapShowLinks, m_levelMapShowLinkedGroups}) {
 		if (toggle->isChecked()) {
 			on << toggle->objectName().toUtf8();
 		}
 	}
-	// A marker keeps "everything off" from reading as "never saved".
+	// Markers keep "everything off" from reading as "never saved" and preserve
+	// default-on Entity Angles when upgrading older layout settings.
+	on << QByteArrayLiteral("entityAnglesV1");
 	on << QByteArrayLiteral("saved");
 	m_settings.setShellLayoutState(QStringLiteral("levelMapShow"), on.join(','));
 }
@@ -25579,9 +25598,18 @@ void ApplicationShell::refreshLevelMapViewport()
 	if (m_levelMapShowLinkedGroups) {
 		m_levelMapShowLinkedGroups->setVisible(!doomMap);
 	}
-	// So does the compiler block grid.
+	// So do the compiler block grid, soft bounds, light radii and entity angles.
 	if (m_levelMapShowBlockGrid) {
 		m_levelMapShowBlockGrid->setVisible(!doomMap);
+	}
+	if (m_levelMapShowSoftBounds) {
+		m_levelMapShowSoftBounds->setVisible(!doomMap);
+	}
+	if (m_levelMapShowLightRadii) {
+		m_levelMapShowLightRadii->setVisible(!doomMap);
+	}
+	if (m_levelMapShowEntityAngles) {
+		m_levelMapShowEntityAngles->setVisible(!doomMap);
 	}
 	if (m_levelMapShowThings) {
 		m_levelMapShowThings->setText(doomMap ? tr("Things") : tr("Entities"));
@@ -25590,6 +25618,7 @@ void ApplicationShell::refreshLevelMapViewport()
 	if (m_levelMapDocument.format == LevelMapFormat::Unknown) {
 		for (auto* view : m_levelPlanViews) { view->clearDocument(); }
 		refreshLevelCameraLinkedGroups();
+		refreshLevelCameraGuides();
 		return;
 	}
 
@@ -25628,6 +25657,15 @@ void ApplicationShell::refreshLevelMapViewport()
 	}
 	if (m_levelMapShowBlockGrid) {
 		m_levelMapViewport->setShowBlockGrid(m_levelMapShowBlockGrid->isChecked());
+	}
+	if (m_levelMapShowSoftBounds) {
+		m_levelMapViewport->setShowSoftBounds(m_levelMapShowSoftBounds->isChecked());
+	}
+	if (m_levelMapShowLightRadii) {
+		m_levelMapViewport->setShowLightRadii(m_levelMapShowLightRadii->isChecked());
+	}
+	if (m_levelMapShowEntityAngles) {
+		m_levelMapViewport->setShowEntityAngles(m_levelMapShowEntityAngles->isChecked());
 	}
 	if (m_levelMapShowLinks) {
 		m_levelMapViewport->setShowTargetLinks(m_levelMapShowLinks->isChecked());
@@ -25696,6 +25734,7 @@ void ApplicationShell::refreshLevelMapViewport()
 	// Likewise the Assemble Brush tool's shared points.
 	if (m_levelMap3D && m_levelMap3D->brushAssembleTool() != m_levelMapViewport->brushAssembleTool()) { setLevelBrushAssembleTool(false); }
 	refreshLevelCameraBrush();
+	refreshLevelCameraGuides();
 }
 
 void ApplicationShell::chooseEntityDefinitionPath()

@@ -1637,12 +1637,24 @@ the tools the open map can use are shown, and the material strip below holds the
   hidden pane back, and **Next 2D View** steps only through the shown panes. Each combination of panes remembers its
   own proportions. The choice is saved, applies to every three-plan layout and waits unused in the one-plan layouts;
   it never changes the map or its undo history. `editor layout --panes front,side` sets it from the command line.
-- **Show.** The **Show** menu chooses what the 2D views draw: **Things** (Doom) or **Entities** (Quake), **Sector Fill**
-  (Doom), **Grid**, **Grid Coordinates**, **Block Grid** (Quake), **Vertices**, **Labels**, **Target Links** and **Linked
+- **Show.** The **Show** menu chooses what the 2D views (and matching 3D camera guides) draw: **Things** (Doom) or
+  **Entities** (Quake), **Sector Fill** (Doom), **Grid**, **Grid Coordinates**, **Block Grid** (Quake), **Soft Bounds**
+  (Quake), **Light Radii** (Quake), **Entity Angles** (Quake), **Vertices**, **Labels**, **Target Links** and **Linked
   Groups** (Quake). The **View** tab has the same options with the grid, snapping, texture locks, layouts and view links.
   On a Doom map, things taken off the views this way are not picked by a click or a rubber band either, so a
   hidden thing never takes a click meant for the line beneath it. Vertices still hold their corners when they are
-  not drawn, which is how they start.
+  not drawn, which is how they start. **Soft Bounds** draws the map's active soft bounds box in the 2D views and 3D
+  camera, highlighted in warning amber with an outside count when objects spill past it. **Light Radii** draws falloff
+  rings around every visible Quake-family light (tinted by `_color` / `color`); selected lights draw their falloff ring
+  in both 2D and 3D even while **Light Radii** is off. **Entity Angles** draws facing direction arrows on point entities
+  (from `angle`, `angles`, `mangle`, or idTech4 `rotation`, including Quake's `-1` up and `-2` down) and on selected
+  entities in the 3D camera. **Labels** prints each entity's classname and `targetname` (or light brightness) on a
+  legible backdrop pill.
+- **Visibility Tree.** Above **Filters** on the **View** tab (or via **View** > **Level Sidebars** > **Show Visibility
+  Tree**), the searchable **Visibility Tree** brings **Layers & Groups** (with visibility and lock check boxes), **Object
+  & Tool Kinds**, **Entity Classes** (press <kbd>Enter</kbd> to select), and **Filter Tags** together under one live
+  summary stating how many objects are hidden by each rule in precedence order (**Region → Layers/Groups → Filters →
+  Manual Hide**), with one-click reset buttons.
 - **Read coordinates off the grid.** Turn on **Show** > **Grid Coordinates** to number the grid lines in every 2D view,
   as NetRadiant Custom's **Show Coordinates** does: values across along the bottom edge, values up along the left edge
   (the right edge in right-to-left languages). The numbers are spaced so they never crowd each other, show the
@@ -4003,7 +4015,7 @@ added to worldspawn still shifts the numbers of brushes in later entities.
   bounds** (±4096 for Quake and Quake II maps, ±65536 for Quake III Arena maps) or **Custom bounds**, with each corner
   typed as three numbers or one number for all three. The section says how many objects lie outside. The choice is
   saved in worldspawn's `_tb_soft_map_bounds` key, so TrenchBroom reads the same bounds, and each change is one undo
-  step. SlopStudio lists objects outside the soft bounds on **Health**, though it does not yet draw the bounds box in the views.
+  step. SlopStudio lists objects outside the soft bounds on **Health**, and **Show** > **Soft Bounds** (**View** > **Show Soft Map Bounds**) draws the bounds box in the 2D views and 3D camera.
 - **Mods.** **Partial.** Open **Mods**, choose one of the game installation's other folders or type a folder name,
   and choose **Enable**; the buttons under the list disable the chosen mod or move it up or down. The list is saved in
   worldspawn's `_tb_mod` key, which TrenchBroom reads to load the mods' assets. SlopStudio keeps the list with the

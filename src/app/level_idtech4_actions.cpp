@@ -5,10 +5,12 @@
 
 #include "app/application_shell.h"
 #include "app/level_light_dialog.h"
+#include "app/map_viewport.h"
 #include "app/model_viewport.h"
 
 #include "core/level_idtech4.h"
 #include "core/level_map_script.h"
+#include "core/level_viewport_overlays.h"
 #include "core/operation_state.h"
 
 #include <QDateTime>
@@ -105,39 +107,108 @@ void ApplicationShell::refreshLevelCameraGuides()
 		return;
 	}
 	QVector<ModelViewport::GuideLines> guides;
-	if (levelMapIsIdTech4(m_levelMapDocument)) {
+	const bool quakeFamily = m_levelMapDocument.format == LevelMapFormat::QuakeMap || m_levelMapDocument.format == LevelMapFormat::Quake3Map;
+	const auto vec = [](const LevelMapVec3& point) {
+		return ModelVec3 {static_cast<float>(point.x), static_cast<float>(point.y), static_cast<float>(point.z)};
+	};
+	if (quakeFamily) {
+		// Soft map bounds wireframe box when Show > Soft Bounds is enabled.
+		if (m_levelMapShowSoftBounds && m_levelMapShowSoftBounds->isChecked()) {
+			const LevelSoftBoundsOverlay bounds = levelMapSoftBoundsOverlay(m_levelMapDocument);
+			if (bounds.valid && !bounds.edges.isEmpty()) {
+				ModelViewport::GuideLines box;
+				box.dashed = true;
+				box.color = bounds.outsideCount > 0 ? QColor(245, 130, 68) : QColor(120, 185, 250);
+				for (const auto& edge : bounds.edges) {
+					box.segments.push_back({vec(edge[0]), vec(edge[1])});
+				}
+				guides.push_back(std::move(box));
+			}
+		}
+
 		QSet<int> selected;
-		for (const LevelMapSelectionRef& ref : m_levelMapDocument.selection) {
+		for (const LevelMapSelectionRef& ref : std::as_const(m_levelMapDocument.selection)) {
 			if (ref.kind == LevelMapSelectionKind::Entity) {
 				selected.insert(ref.objectId);
 			}
 		}
-		const auto vec = [](const LevelMapVec3& point) {
-			return ModelVec3 {static_cast<float>(point.x), static_cast<float>(point.y), static_cast<float>(point.z)};
-		};
-		for (const LevelMapEntity& entity : m_levelMapDocument.entities) {
-			if (!selected.contains(entity.id)) {
+		const bool showAllLights = m_levelMapShowLightRadii && m_levelMapShowLightRadii->isChecked();
+		const bool showAngles = !m_levelMapShowEntityAngles || m_levelMapShowEntityAngles->isChecked();
+		const bool isIdTech4 = levelMapIsIdTech4(m_levelMapDocument);
+		for (const LevelMapEntity& entity : std::as_const(m_levelMapDocument.entities)) {
+			const bool isSelected = selected.contains(entity.id);
+			if (m_levelMapViewport && m_levelMapViewport->isHidden(LevelMapSelectionKind::Entity, entity.id)) {
 				continue;
 			}
-			// As the 2D views draw them: a light's volume dashed, a spline solid.
-			if (levelMapIdTech4EntityIsLight(entity)) {
-				const LevelMapIdTech4LightVolume volume = levelMapIdTech4LightVolume(entity);
-				if (volume.valid) {
-					ModelViewport::GuideLines lines;
-					lines.dashed = true;
-					for (const auto& edge : volume.edges) {
-						lines.segments.push_back({vec(edge[0]), vec(edge[1])});
+			// idTech4 light volumes and spline curves (for selected entities).
+			if (isIdTech4 && isSelected) {
+				if (levelMapIdTech4EntityIsLight(entity)) {
+					const LevelMapIdTech4LightVolume volume = levelMapIdTech4LightVolume(entity);
+					if (volume.valid) {
+						ModelViewport::GuideLines lines;
+						lines.dashed = true;
+						for (const auto& edge : volume.edges) {
+							lines.segments.push_back({vec(edge[0]), vec(edge[1])});
+						}
+						guides.push_back(std::move(lines));
 					}
-					guides.push_back(lines);
+				}
+				const LevelMapIdTech4Curve curve = levelMapIdTech4EntityCurve(entity);
+				if (curve.valid && curve.samples.size() >= 2) {
+					ModelViewport::GuideLines lines;
+					for (qsizetype index = 1; index < curve.samples.size(); ++index) {
+						lines.segments.push_back({vec(curve.samples.at(index - 1)), vec(curve.samples.at(index))});
+					}
+					guides.push_back(std::move(lines));
 				}
 			}
-			const LevelMapIdTech4Curve curve = levelMapIdTech4EntityCurve(entity);
-			if (curve.valid && curve.samples.size() >= 2) {
-				ModelViewport::GuideLines lines;
-				for (qsizetype index = 1; index < curve.samples.size(); ++index) {
-					lines.segments.push_back({vec(curve.samples.at(index - 1)), vec(curve.samples.at(index))});
+
+			// Quake / Q2 / Q3 light falloff rings (selected lights always, or all when toggled).
+			if (isSelected || showAllLights) {
+				const LevelEntityLightRadius light = levelMapEntityLightRadius(entity);
+				if (light.valid) {
+					ModelViewport::GuideLines rings;
+					rings.dashed = true;
+					if (light.color.isValid()) {
+						rings.color = light.color.lighter(120);
+					}
+					for (const auto& seg : levelLightRadiusSphereSegments(light.origin, light.radius, 24)) {
+						rings.segments.push_back({vec(seg[0]), vec(seg[1])});
+					}
+					guides.push_back(std::move(rings));
 				}
-				guides.push_back(lines);
+			}
+
+			// Selected point-entity facing direction arrow in 3D.
+			if (isSelected && showAngles && entity.origin.valid) {
+				const LevelEntityHeading heading = levelMapEntityHeading(entity);
+				if (heading.valid) {
+					constexpr double kLen = 28.0;
+					constexpr double kHead = 7.0;
+					const LevelMapVec3 tip {entity.origin.x + heading.forward.x * kLen, entity.origin.y + heading.forward.y * kLen,
+						entity.origin.z + heading.forward.z * kLen, true};
+					LevelMapVec3 up = std::abs(heading.forward.z) < 0.9 ? LevelMapVec3 {0.0, 0.0, 1.0, true} : LevelMapVec3 {1.0, 0.0, 0.0, true};
+					LevelMapVec3 side {
+						heading.forward.y * up.z - heading.forward.z * up.y,
+						heading.forward.z * up.x - heading.forward.x * up.z,
+						heading.forward.x * up.y - heading.forward.y * up.x,
+						true,
+					};
+					const double sLen = std::sqrt(side.x * side.x + side.y * side.y + side.z * side.z);
+					if (sLen > 1e-6) {
+						side.x /= sLen; side.y /= sLen; side.z /= sLen;
+					}
+					const LevelMapVec3 wingA {tip.x - heading.forward.x * kHead + side.x * 4.5, tip.y - heading.forward.y * kHead + side.y * 4.5,
+						tip.z - heading.forward.z * kHead + side.z * 4.5, true};
+					const LevelMapVec3 wingB {tip.x - heading.forward.x * kHead - side.x * 4.5, tip.y - heading.forward.y * kHead - side.y * 4.5,
+						tip.z - heading.forward.z * kHead - side.z * 4.5, true};
+					ModelViewport::GuideLines arrow;
+					arrow.color = QColor(120, 210, 250);
+					arrow.segments.push_back({vec(entity.origin), vec(tip)});
+					arrow.segments.push_back({vec(tip), vec(wingA)});
+					arrow.segments.push_back({vec(tip), vec(wingB)});
+					guides.push_back(std::move(arrow));
+				}
 			}
 		}
 	}

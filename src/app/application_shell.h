@@ -164,6 +164,7 @@ class BusyIndicator;
 class UiResponsivenessMonitor;
 class MapViewport;
 class LevelScenePanel;
+class LevelVisibilityTree;
 class LevelMapClassTable;
 class LevelMapLayerList;
 class LevelMapPropertiesEditor;
@@ -840,6 +841,8 @@ private:
 	bool repairLevelHealthIssues(const QString& onlyKind = QString(), bool selectionOnly = false);
 	bool toggleSelectedLevelHealthIssueIgnored();
 	QWidget* buildLevelFilterOptions();
+	QWidget* buildLevelVisibilityTree();
+	void refreshLevelVisibilityTree(bool force = false);
 	void refreshLevelViewFilters();
 	void applyLevelViewFilters();
 	void setLevelViewFilter(const QString& filterId, bool shown);
@@ -2533,6 +2536,7 @@ private:
 	QPointer<QLabel> m_levelFilterTagStatus;
 	QPointer<QToolButton> m_levelFilterTagClear;
 	QPointer<QWidget> m_levelClassFilterPanel;
+	QPointer<LevelVisibilityTree> m_levelVisibilityTree;
 	QPointer<QTreeWidget> m_levelClassFilterTree;
 	QPointer<QLabel> m_levelClassFilterSummary;
 	QPointer<QLineEdit> m_levelClassFilterFind;
@@ -2665,6 +2669,9 @@ private:
 	QAction* m_levelMapShowGrid = nullptr;
 	QAction* m_levelMapShowCoordinates = nullptr;
 	QAction* m_levelMapShowBlockGrid = nullptr;
+	QAction* m_levelMapShowSoftBounds = nullptr;
+	QAction* m_levelMapShowLightRadii = nullptr;
+	QAction* m_levelMapShowEntityAngles = nullptr;
 	QAction* m_levelMapShowVertices = nullptr;
 	QAction* m_levelMapShowLabels = nullptr;
 	QAction* m_levelMapShowLinks = nullptr;

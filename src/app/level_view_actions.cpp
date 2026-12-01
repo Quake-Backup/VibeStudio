@@ -674,6 +674,9 @@ void ApplicationShell::synchronizeLevelPlanViews(bool frame)
 		view->setShowLabels(m_levelMapViewport->showLabels());
 		view->setShowGridCoordinates(m_levelMapViewport->showGridCoordinates());
 		view->setShowBlockGrid(m_levelMapViewport->showBlockGrid());
+		view->setShowSoftBounds(m_levelMapViewport->showSoftBounds());
+		view->setShowLightRadii(m_levelMapViewport->showLightRadii());
+		view->setShowEntityAngles(m_levelMapViewport->showEntityAngles());
 		view->setShowTargetLinks(m_levelMapViewport->showTargetLinks());
 		view->setShowLinkedGroups(m_levelMapViewport->showLinkedGroups());
 		view->setHighContrast(preferences.theme == StudioTheme::HighContrastDark || preferences.theme == StudioTheme::HighContrastLight);

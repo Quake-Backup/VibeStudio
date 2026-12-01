@@ -147,6 +147,7 @@ bool ApplicationShell::applyLevelMapSoftBounds(const LevelMapSoftBoundsChange& c
 	recordActivity(tr("Soft bounds changed"), levelMapInspectorLines(m_levelMapDocument).value(0), QStringLiteral("level-map"), OperationState::Warning,
 		tr("Unsaved map edit"));
 	refreshLevelMapWorkbench();
+	refreshLevelCameraGuides();
 	statusBar()->showMessage(tr("Soft bounds changed. Undo puts them back."), 4000);
 	return true;
 }

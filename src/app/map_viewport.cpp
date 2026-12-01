@@ -1883,6 +1883,18 @@ QString MapViewport::accessibleSummary() const
 	for (const QString& grid : {blockGridDescription(), gridCoordinatesDescription()}) {
 		if (!grid.isEmpty()) { overlays += QStringLiteral(" ") + grid; }
 	}
+	if (m_showSoftBounds) {
+		const LevelSoftBoundsOverlay soft = softBoundsOverlay();
+		if (soft.valid) {
+			overlays += QStringLiteral(" ")
+				+ (soft.outsideCount > 0
+						? tr("Soft bounds box is drawn with %n object(s) outside it.", nullptr, soft.outsideCount)
+						: tr("Soft bounds box is drawn; all objects are inside."));
+		}
+	}
+	if (m_showLightRadii && !documentIsDoom(m_document)) {
+		overlays += QStringLiteral(" ") + tr("Falloff rings are drawn around all visible lights.");
+	}
 	if (!m_hidden.isEmpty()) {
 		overlays += QStringLiteral(" ") + tr("%n object(s) are hidden from the view.", nullptr, static_cast<int>(m_hidden.size()));
 	}
@@ -3704,13 +3716,14 @@ void MapViewport::paintQuake(QPainter& painter, const Palette& palette)
 		diamond.append(QPointF(view.x(), view.y() + 5.0));
 		diamond.append(QPointF(view.x() - 5.0, view.y()));
 		painter.drawPolygon(diamond);
+		paintEntityHeadingArrow(painter, palette, entity, view);
 		if (m_showLabels && labelsDrawn < kMaxLabels && !entity.className.isEmpty()) {
-			painter.setPen(QPen(palette.subtleText, 1.0));
-			painter.drawText(QPointF(view.x() + 8.0, view.y() - 6.0), entity.className);
+			paintEntityLabelPill(painter, palette, view, levelMapEntityViewportLabel(entity));
 			painter.setPen(entityPen);
 			++labelsDrawn;
 		}
 	}
+	paintLightRadii(painter, palette);
 	if (levelMapIsIdTech4(m_document)) {
 		paintIdTech4LightVolumes(painter, palette);
 	}
@@ -4134,6 +4147,7 @@ void MapViewport::paintEvent(QPaintEvent*)
 		PaintMeasurement grid(m_measurePainting,&m_paintStatistics.gridNs);
 		paintGrid(painter, palette);
 	}
+	paintSoftBounds(painter, palette);
 	{
 		PaintMeasurement geometry(m_measurePainting,&m_paintStatistics.geometryNs);
 		if (documentIsDoom(m_document)) {

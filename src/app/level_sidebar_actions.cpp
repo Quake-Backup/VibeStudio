@@ -3,6 +3,7 @@
 // sessions, and the commands that show each tab.
 
 #include "app/application_shell.h"
+#include "app/level_visibility_tree.h"
 #include "app/level_surface_tools.h"
 #include "app/map_viewport.h"
 #include "app/model_viewport.h"
@@ -277,6 +278,7 @@ void ApplicationShell::buildLevelSidebars(const LevelSidebarContent& content)
 	// View: what the views draw, how they are laid out and linked.
 	SidebarPage* view = createLevelSidebarPage(QStringLiteral("view"), true);
 	addLevelSidebarSection(view, QStringLiteral("view.display"), tr("Display"), buildLevelViewOptions());
+	addLevelSidebarSection(view, QStringLiteral("view.visibility"), tr("Visibility Tree"), buildLevelVisibilityTree());
 	addLevelSidebarSection(view, QStringLiteral("view.filters"), tr("Filters"), buildLevelFilterOptions());
 	addLevelSidebarSection(view, QStringLiteral("view.classFilters"), tr("Entity Classes"), buildLevelClassFilterPanel(), 0, false);
 	addLevelSidebarSection(view, QStringLiteral("view.region"), tr("Region"), buildLevelRegionPanel());
@@ -345,6 +347,9 @@ QWidget* ApplicationShell::buildLevelViewOptions()
 		{m_levelMapShowGrid, QStringLiteral("levelViewShowGrid")},
 		{m_levelMapShowCoordinates, QStringLiteral("levelViewShowCoordinates")},
 		{m_levelMapShowBlockGrid, QStringLiteral("levelViewShowBlockGrid")},
+		{m_levelMapShowSoftBounds, QStringLiteral("levelViewShowSoftBounds")},
+		{m_levelMapShowLightRadii, QStringLiteral("levelViewShowLightRadii")},
+		{m_levelMapShowEntityAngles, QStringLiteral("levelViewShowEntityAngles")},
 		{m_levelMapShowThings, QStringLiteral("levelViewShowThings")},
 		{m_levelMapShowSectors, QStringLiteral("levelViewShowSectors")},
 		{m_levelMapShowVertices, QStringLiteral("levelViewShowVertices")},
@@ -951,6 +956,16 @@ void ApplicationShell::registerLevelSidebarCommands()
 		tr("Open the Map tab's Worldspawn list to add or change worldspawn keys; each change is one undo step."), QStringLiteral("key"), [this]() {
 			setMode(StudioMode::Levels);
 			showLevelSidebarPage(QStringLiteral("map"), QStringLiteral("map.worldspawn"), true);
+		});
+	add(QStringLiteral("map.showVisibilityTree"), tr("Show Visibility Tree"),
+		tr("Open the View tab's unified Visibility Tree to search and toggle layers, groups, locks, object kinds, entity classes, and filter tags."),
+		QStringLiteral("eye"), [this]() {
+			setMode(StudioMode::Levels);
+			showLevelSidebarPage(QStringLiteral("view"), QStringLiteral("view.visibility"), false);
+			refreshLevelVisibilityTree(true);
+			if (m_levelVisibilityTree) {
+				m_levelVisibilityTree->focusSearch();
+			}
 		});
 	StudioCommandRegistration repairHealth;
 	repairHealth.commandId = QStringLiteral("map.repairHealth");

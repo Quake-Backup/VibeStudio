@@ -433,6 +433,8 @@ public:
 	struct GuideLines {
 		QVector<std::array<ModelVec3, 2>> segments;
 		bool dashed = false;
+		// Optional override tint; invalid keeps the default warm light colour.
+		QColor color;
 	};
 	void setGuideLines(const QVector<GuideLines>& guides);
 	// Segments the last paint drew, for tests and automation.

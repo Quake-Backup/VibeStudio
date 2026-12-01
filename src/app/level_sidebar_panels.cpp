@@ -6,6 +6,7 @@
 #include "app/level_object_list.h"
 #include "app/level_object_model.h"
 #include "app/level_transform_layout.h"
+#include "app/level_visibility_tree.h"
 #include "app/map_viewport.h"
 #include "app/model_viewport.h"
 #include "app/studio_actions.h"
@@ -18,7 +19,11 @@
 #include "core/level_filter_tags.h"
 #include "core/level_map_inspector.h"
 #include "core/level_placement.h"
+#include "core/level_scene.h"
+#include "core/level_scene_locks.h"
 #include "core/level_view_filters.h"
+#include "core/level_viewport_overlays.h"
+#include "core/level_visibility.h"
 #include "core/model_collision_placement.h"
 
 #include <QAction>
@@ -473,6 +478,115 @@ void ApplicationShell::refreshLevelMapSettings()
 	fitWrappedListRows(m_levelChecklist, 48, 360);
 }
 
+QWidget* ApplicationShell::buildLevelVisibilityTree()
+{
+	auto* tree = new LevelVisibilityTree;
+	m_levelVisibilityTree = tree;
+	connect(tree, &LevelVisibilityTree::sceneVisibilityToggled, this, [this](const QString& nodeId, bool visible) {
+		QString error;
+		if (!setLevelSceneVisible(&m_levelMapDocument, nodeId, visible, &error)) {
+			statusBar()->showMessage(error, 5000);
+			refreshLevelVisibilityTree(true);
+			return;
+		}
+		recordActivity(visible ? tr("Layer or group shown") : tr("Layer or group hidden"), nodeId, QStringLiteral("level-map"),
+			OperationState::Completed, tr("Unsaved map edit"));
+		refreshLevelMapWorkbench();
+		statusBar()->showMessage(visible ? tr("Layer or group shown. Undo reverses it.") : tr("Layer or group hidden. Undo reverses it."), 4000);
+	});
+	connect(tree, &LevelVisibilityTree::sceneLockToggled, this, [this](const QString& nodeId, bool locked) {
+		QString error;
+		if (!setLevelSceneLocked(&m_levelMapDocument, nodeId, locked, &error)) {
+			statusBar()->showMessage(error, 5000);
+			refreshLevelVisibilityTree(true);
+			return;
+		}
+		recordActivity(locked ? tr("Layer or group locked") : tr("Layer or group unlocked"), nodeId, QStringLiteral("level-map"),
+			OperationState::Completed, tr("Unsaved map edit"));
+		refreshLevelMapWorkbench();
+		statusBar()->showMessage(locked ? tr("Layer or group locked. Undo reverses it.") : tr("Layer or group unlocked. Undo reverses it."), 4000);
+	});
+	connect(tree, &LevelVisibilityTree::sceneNodeActivated, this, [this](const QString& nodeId) {
+		const QVector<LevelMapSelectionRef> refs = levelSceneSelection(m_levelMapDocument, nodeId);
+		if (!refs.isEmpty()) {
+			QString error;
+			setLevelMapUserSelection(refs, &error, true);
+			refreshLevelMapWorkbench();
+			statusBar()->showMessage(tr("Selected %n object(s) from the layer or group.", nullptr, static_cast<int>(refs.size())), 4000);
+		}
+	});
+	connect(tree, &LevelVisibilityTree::filterToggled, this, [this](const QString& filterId, bool shown) {
+		setLevelViewFilter(filterId, shown);
+	});
+	connect(tree, &LevelVisibilityTree::entityClassActivated, this, [this](const QString& className) {
+		if (!className.isEmpty()) {
+			const QString quoted = className.contains(QLatin1Char(' ')) ? QStringLiteral("\"%1\"").arg(className) : className;
+			findLevelMapObjectsLike(QStringLiteral("kind=entity class=%1").arg(quoted));
+		}
+	});
+	connect(tree, &LevelVisibilityTree::showAllHiddenRequested, this, [this]() {
+		if (QAction* act = m_commands ? m_commands->action(QStringLiteral("map.showAll")) : nullptr) {
+			act->trigger();
+		}
+	});
+	connect(tree, &LevelVisibilityTree::resetFiltersRequested, this, [this]() { resetLevelViewFilters(); });
+	connect(tree, &LevelVisibilityTree::clearRegionRequested, this, [this]() { clearLevelRegion(); });
+	refreshLevelVisibilityTree(true);
+	return tree;
+}
+
+void ApplicationShell::refreshLevelVisibilityTree(bool force)
+{
+	if (!m_levelVisibilityTree) {
+		return;
+	}
+	SidebarPage* page = levelSidebarPage(QStringLiteral("view"));
+	if (!force && page && !page->isVisible() && !m_levelVisibilityTree->isVisible()) {
+		return;
+	}
+	LevelVisibilityTreeData data;
+	data.document = &m_levelMapDocument;
+	data.filtersOff = m_levelFiltersOff;
+	data.regionActive = levelRegionActive();
+
+	if (m_levelMapDocument.format != LevelMapFormat::Unknown) {
+		const LevelViewFilterMaterials& materials = currentLevelFilterMaterials();
+		data.kinds = levelViewFilters(m_levelMapDocument);
+		data.kindCounts = levelViewFilterCounts(m_levelMapDocument, materials);
+
+		const QVector<LevelFilterClass> allClasses = levelFilterClasses(m_levelMapDocument, m_entityDefinitions);
+		for (const LevelFilterClass& cls : allClasses) {
+			const QString fid = levelFilterClassId(cls.className);
+			if (cls.count > 0 || (!fid.isEmpty() && m_levelFiltersOff.contains(fid))) {
+				data.classes.push_back(cls);
+			}
+		}
+
+		const LevelFilterTagSet& tagSet = currentLevelFilterTags();
+		if (levelFilterTagsApply(m_levelMapDocument) && !tagSet.isEmpty()) {
+			data.tags = tagSet.tags;
+			for (const LevelFilterTag& tag : tagSet.tags) {
+				data.tagCounts.insert(tag.id, static_cast<int>(levelFilterTagMatches(m_levelMapDocument, tag, materials).size()));
+			}
+		}
+
+		QSet<QString> regionHidden;
+		if (levelRegionActive() && m_levelRegionHideOutside) {
+			for (const LevelMapSelectionRef& ref : levelMapOutsideRegionObjects(m_levelMapDocument, m_levelRegionMins, m_levelRegionMaxs)) {
+				regionHidden.insert(levelMapSelectionRefId(ref));
+			}
+		}
+		const QSet<QString> layerGroupHidden = levelSceneHiddenObjects(m_levelMapDocument);
+		QSet<QString> filterHidden;
+		for (const LevelMapSelectionRef& ref : currentLevelViewFilterHidden().objects) {
+			filterHidden.insert(levelMapSelectionRefId(ref));
+		}
+		const QSet<QString> manualHidden = levelMapHiddenObjects(m_levelMapDocument) - layerGroupHidden;
+		data.breakdown = levelMapVisibilityBreakdown(regionHidden, layerGroupHidden, filterHidden, manualHidden);
+	}
+	m_levelVisibilityTree->setData(data);
+}
+
 QWidget* ApplicationShell::buildLevelFilterOptions()
 {
 	m_levelFilterPanel = new QWidget;
@@ -635,6 +749,7 @@ void ApplicationShell::refreshLevelViewFilters()
 	}
 	// The tags' boxes and counts follow the loaded tags and the open map.
 	refreshLevelFilterTagBoxes();
+	refreshLevelVisibilityTree();
 	// Counts are said with each kind, for the open map, while the tab shows.
 	SidebarPage* page = levelSidebarPage(QStringLiteral("view"));
 	if (!page || !page->isVisible() || m_levelFilterBoxes.isEmpty()) {
@@ -653,6 +768,7 @@ void ApplicationShell::refreshLevelViewFilters()
 void ApplicationShell::applyLevelViewFilters()
 {
 	if (!m_levelMapViewport || !m_levelMapViewport->hasDocument()) {
+		refreshLevelVisibilityTree();
 		return;
 	}
 	// Built-in kinds, the tags game or project data define, and the map
@@ -666,6 +782,7 @@ void ApplicationShell::applyLevelViewFilters()
 	const QSignalBlocker blocker(m_levelMapViewport);
 	m_levelMapViewport->setFilteredObjects(filtered);
 	refreshLevelTexturedSelectionViews();
+	refreshLevelVisibilityTree();
 }
 
 QWidget* ApplicationShell::buildLevelRegionPanel()

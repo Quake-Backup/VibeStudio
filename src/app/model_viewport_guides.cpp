@@ -30,8 +30,7 @@ void ModelViewport::paintGuideLines(QPainter& painter, const Palette& palette)
 		return;
 	}
 	const QRectF view(rect());
-	// The plan views' entity colour family: a warm light, brighter in high contrast.
-	const QColor colour = m_highContrast ? QColor(0xff, 0xd8, 0x00) : QColor(255, 214, 120);
+	const QColor defaultColour = m_highContrast ? QColor(0xff, 0xd8, 0x00) : QColor(255, 214, 120);
 	QColor halo = palette.background;
 	halo.setAlpha(m_highContrast ? 255 : 150);
 	const double width = m_highContrast ? 2.4 : 1.4;
@@ -52,6 +51,9 @@ void ModelViewport::paintGuideLines(QPainter& painter, const Palette& palette)
 		if (lines.isEmpty()) {
 			continue;
 		}
+		const QColor colour = guide.color.isValid()
+			? (m_highContrast ? guide.color.lighter(130) : guide.color)
+			: defaultColour;
 		painter.setPen(QPen(halo, width + 2.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
 		painter.drawLines(lines);
 		painter.setPen(QPen(colour, width, guide.dashed ? Qt::DashLine : Qt::SolidLine, Qt::FlatCap, Qt::RoundJoin));

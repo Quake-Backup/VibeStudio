@@ -21,6 +21,7 @@
 #include "core/level_navigation.h"
 #include "core/level_map.h"
 #include "core/level_surface.h"
+#include "core/level_viewport_overlays.h"
 #include "app/level_clip_state.h"
 #include "app/level_brush_assemble_state.h"
 #include "app/level_component_gizmo.h"
@@ -154,6 +155,16 @@ public:
 	// a Quake-family map, and an axis of this projection split.
 	[[nodiscard]] LevelMapBlockSize blockGridSize() const;
 	[[nodiscard]] bool drawsBlockGrid() const;
+	// Soft map bounds rectangle (core/level_map_inspector.h), Quake-family
+	// light falloff rings (selected lights draw either way), and point-entity
+	// facing direction arrows (map_viewport_entity_overlays.cpp).
+	void setShowSoftBounds(bool show);
+	[[nodiscard]] bool showSoftBounds() const;
+	[[nodiscard]] LevelSoftBoundsOverlay softBoundsOverlay() const;
+	void setShowLightRadii(bool show);
+	[[nodiscard]] bool showLightRadii() const;
+	void setShowEntityAngles(bool show);
+	[[nodiscard]] bool showEntityAngles() const;
 	// Arrows from each entity's target-style keys to the entities they name.
 	// Links that touch the selection are drawn heavier either way.
 	void setShowTargetLinks(bool show);
@@ -608,6 +619,10 @@ private:
 	void paintLeakTrail(QPainter& painter, const Palette& palette) const;
 	void paintTargetLinks(QPainter& painter, const Palette& palette) const;
 	void paintIdTech4LightVolumes(QPainter& painter, const Palette& palette) const;
+	void paintSoftBounds(QPainter& painter, const Palette& palette) const;
+	void paintLightRadii(QPainter& painter, const Palette& palette) const;
+	void paintEntityHeadingArrow(QPainter& painter, const Palette& palette, const LevelMapEntity& entity, const QPointF& viewCenter) const;
+	void paintEntityLabelPill(QPainter& painter, const Palette& palette, const QPointF& anchor, const QString& text) const;
 	void paintTagLinks(QPainter& painter, const Palette& palette) const;
 	// Linked groups (core/level_linked_groups.h): each one's box, found when
 	// the scene is rebuilt; the groups in use, open or holding the selection
@@ -848,9 +863,14 @@ private:
 	bool m_showLabels = false;
 	bool m_showGridCoordinates = false;
 	bool m_showBlockGrid = false;
+	bool m_showSoftBounds = false;
+	bool m_showLightRadii = false;
+	bool m_showEntityAngles = true;
 	// The source document's block size, read again when the scene changes.
 	mutable quint64 m_blockSizeRevision = ~quint64(0);
 	mutable LevelMapBlockSize m_blockSize;
+	mutable quint64 m_softBoundsRevision = ~quint64(0);
+	mutable LevelSoftBoundsOverlay m_softBoundsCache;
 	QVector<LevelMapVec3> m_leakTrail;
 	QVector<QVector<LevelMapVec3>> m_portals;
 	QVector<LevelMapTargetLink> m_targetLinks;
