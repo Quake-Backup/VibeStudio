@@ -572,18 +572,8 @@ void ApplicationShell::setLevelShearMode(bool enabled)
 		setLevelMap3D(false);
 	}
 	if (enabled) {
-		setLevelBrushAssembleTool(false);
-		// One tool at a time: the Shear Tool replaces an object tool, as in
-		// TrenchBroom's tool box.
-		if (m_levelObjectTool != 0) {
-			setLevelObjectTool(0);
-			refreshLevelToolShelf();
-		}
-		// And the Build tool.
-		if (m_levelBuildToolOn) {
-			setLevelBuildTool(false);
-			refreshLevelToolShelf();
-		}
+		deactivateOtherLevelTools(QStringLiteral("shear"));
+		refreshLevelToolShelf();
 	}
 	for (MapViewport* view : std::as_const(m_levelPlanViews)) {
 		const QSignalBlocker blocker(view);
@@ -611,6 +601,9 @@ void ApplicationShell::setLevelMakeSectorMode(bool enabled)
 	}
 	if (enabled && !levelMap2DShowing()) {
 		setLevelMap3D(false);
+	}
+	if (enabled) {
+		deactivateOtherLevelTools(QStringLiteral("make-sector"));
 	}
 	if (enabled && m_levelMapProjection && m_levelMapProjection->currentIndex() != 0) {
 		m_levelMapProjection->setCurrentIndex(0);
@@ -690,6 +683,9 @@ void ApplicationShell::setLevelTextureDragMode(bool enabled)
 	}
 	if (enabled && !levelMap3DShowing()) {
 		setLevelMap3D(true);
+	}
+	if (enabled) {
+		deactivateOtherLevelTools(QStringLiteral("texture-drag"));
 	}
 	m_levelTextureDragMode = enabled;
 	m_levelTextureDrag.reset();
@@ -831,6 +827,14 @@ bool ApplicationShell::handleLevelTextureDragEvent(QEvent* event)
 				3000);
 		}
 		return true;
+	}
+	case QEvent::ShortcutOverride: {
+		const auto* key = static_cast<QKeyEvent*>(event);
+		if (key->key() == Qt::Key_Escape && key->modifiers() == Qt::NoModifier) {
+			event->accept();
+			return true;
+		}
+		return false;
 	}
 	case QEvent::KeyPress: {
 		const auto* key = static_cast<QKeyEvent*>(event);

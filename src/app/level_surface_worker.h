@@ -86,5 +86,6 @@ private:
 	struct Work;
 	QThread* m_thread = nullptr;
 	std::shared_ptr<Work> m_work;
+	int m_workToken = 0;
 };
 } // namespace slopstudio

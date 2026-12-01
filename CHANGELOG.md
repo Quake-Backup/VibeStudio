@@ -354,6 +354,8 @@ release is cut; [docs/RELEASING.md](docs/RELEASING.md) explains how.
 - **Build:** The Build page preview no longer parses the map or hashes the BSPs; copying the build into the game still compares the bytes.
 - **Audio:** During session playback the transport status updates about four times a second, and screen readers are no longer sent a description change on every position report.
 - **Materials:** A graph or property edit parses the script once instead of twice.
+- Level editor edit-loop and viewport efficiency: cached 2D brush footprints and Bezier patch outlines, added a 2D spatial grid for large-map picking and marquee queries, culled off-screen plan wire segments, retained the previous 2D plan frame during same-map edits, replaced per-frame/per-nudge thread spawns with persistent worker pools, indexed texture refreshes and hashed texture-audit inputs, reused premultiplied 3D skin images by cache key, paused material animation when minimised, and registered background level workers with the shared Visible Work tracker.
+- Level editor modal architecture, profiles, UX polish, and undo memory bounds: unified modal tool mutual exclusion across level tools, kept the material-tool selector synced during Draw Brush, allowed outside clicks to pass through LevelSweepCanvas with live theme tracking, hid model-only HUD frame readouts and keys in the level 3D camera, replaced stale GtkRadiant 1.6.0 placeholders with live routed commands, expanded QuArK shortcuts, preserved KeypadModifier matching in focus shortcut claims, delayed Save progress modal display by 200 ms with Visible Work tracking, added Tools tab filtering and Scene F2 renaming, fixed RTL elision and light/high-contrast UV/gizmo themes, backed 2D drag/resize readouts, compressed UDMF undo snapshots under a 64 MiB history budget, and removed per-brush full-document cloning in component batch edits.
 
 ### Removed
 
@@ -560,6 +562,8 @@ release is cut; [docs/RELEASING.md](docs/RELEASING.md) explains how.
 - **Build:** The Levels page's compiler profile list no longer offers QuakeC profiles, which cannot compile a map.
 - **Build:** **Launch Game** (Ctrl+G) asks about unsaved Code files first, as a build does. **Build and Launch** still asks only once.
 - **AI:** Hardened harness invocation, exit-code validation and Windows shim resolution, queued network abort cancellation, added SSRF/size guards for linked image fetches, and made Test Connection and generator tasks cancellable from the Activity Center.
+- Levels: preserve uncut brushes during CSG Intersect, eliminate near-coplanar winding extrapolation in brush solving, fix remove-property redo and Doom sector/sidedef undo sync, validate Doom 16-bit bounds and entity-mirror moves, preserve idTech4 patch texture prefixes and linked-group brushDef3 checks, handle UTF-8 BOM and TrenchBroom Quake II headers cleanly, preserve scene hashes in build workspaces, and fix case-insensitive WAV dependency matching.
+- Levels: keep Radiant Space duplication scoped to map views, fix Escape cancellation and idle exit across 2D/3D drags and modal tools, complete 3D focus-out cleanup, bind viewport Undo/Redo buttons with step tooltips, adapt 3D and 2D camera overlays to High-Contrast Light and Light themes, prevent UV label font collapse, and fix idTech4 speaker/model placement and shader view-filter cache refreshes.
 
 ### Security
 

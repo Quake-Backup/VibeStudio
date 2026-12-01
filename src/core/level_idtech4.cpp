@@ -154,9 +154,9 @@ bool transformBrush(LevelMapBrush* brush, const FrameAffine& affine, bool turn, 
 		normal.y /= length;
 		normal.z /= length;
 		normal.valid = true;
-		// n.p + d = 0 and p' = A p + t give n'.p' + (d - n'.t) = 0, n' = A n.
+		// n.p + d = 0 and p' = A p + t give n'.p' + (d/|n| - n'.t) = 0, n' = (A n)/|A n|.
 		after.planeNormal = normal;
-		after.planeDistance = face.planeDistance - dot3(normal, affine.translation);
+		after.planeDistance = (face.planeDistance / length) - dot3(normal, affine.translation);
 		for (LevelMapVec3* point : {&after.p0, &after.p1, &after.p2}) {
 			if (point->valid) {
 				*point = applyAffine(affine, *point);

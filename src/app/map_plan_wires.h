@@ -37,6 +37,10 @@ struct MapPlanWireStatistics {
 
 struct MapPlanWires {
 	QVector<MapPlanWireBatch> batches;
+	// Tessellated patch perimeters cached once per scene/projection so pan and
+	// zoom frames do not re-tessellate Bezier patches on every repaint.
+	QVector<QPair<QRectF, QPolygonF>> patchOutlines;
+	bool patchOutlinesCached = false;
 	MapPlanWireStatistics statistics;
 };
 

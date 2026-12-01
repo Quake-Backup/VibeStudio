@@ -1,4 +1,5 @@
 #include "app/level_surface_worker.h"
+#include "app/studio_progress.h"
 #include "core/level_face_clipboard.h"
 #include "core/level_materials.h"
 #include "core/material_library.h"
@@ -17,6 +18,7 @@ LevelSurfaceWorker::LevelSurfaceWorker(QObject* parent) : QObject(parent) {}
 LevelSurfaceWorker::~LevelSurfaceWorker()
 {
 	cancel();
+	if (m_workToken) { studioWorkTracker().end(m_workToken); m_workToken = 0; }
 	if (m_thread) { m_thread->disconnect(this); m_thread->wait(); delete m_thread; }
 }
 void LevelSurfaceWorker::cancel() { if (m_work) { m_work->cancelled = true; } }
@@ -227,9 +229,11 @@ bool LevelSurfaceWorker::start(LevelSurfaceWork request)
 			work->result.error = QCoreApplication::translate("LevelSurfaceWorker", "Unable to prepare the surface adjustment.");
 		}
 	});
+	m_workToken = studioWorkTracker().begin(QCoreApplication::translate("LevelSurfaceWorker", "Applying surface edit"));
 	connect(m_thread, &QThread::finished, this, [this, work] {
 		auto* thread = m_thread; m_thread = nullptr;
 		thread->wait(); thread->deleteLater(); m_work.reset();
+		if (m_workToken) { studioWorkTracker().end(m_workToken); m_workToken = 0; }
 		work->result.cancelled = work->cancelled.load();
 		if (completed) { completed(std::move(work->result)); }
 	});

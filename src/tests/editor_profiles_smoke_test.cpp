@@ -148,8 +148,10 @@ bool runLookupSmoke(const QSet<QString>& ids)
 	ok &= expect(summary.contains(QStringLiteral("four-views")), "Expected QuArK to use the shared four-view workspace.");
 	ok &= expect(summary.contains(QStringLiteral("Command bindings:")), "Expected editor profile summary to expose routed command bindings.");
 	ok &= expect(!quark.placeholder && !quark.adaptations.isEmpty() && summary.contains(QStringLiteral("Adaptation:")), "Expected live QuArK controls with explicit differences.");
-	ok &= expect(slopstudio::editorProfileSummaryText(radiant).contains(QStringLiteral("not implemented yet")),
+	ok &= expect(summary.contains(QStringLiteral("not implemented yet")),
 		"Expected the summary to flag unimplemented bindings.");
+	ok &= expect(!slopstudio::editorProfileSummaryText(radiant).contains(QStringLiteral("not implemented yet")),
+		"Expected GtkRadiant 1.6.0 bindings to be fully implemented.");
 	ok &= expect(slopstudio::editorProfileDisplayNameForId(QStringLiteral("trenchbroom")).contains(QStringLiteral("TrenchBroom")),
 		"Expected editor profile display-name lookup.");
 
@@ -253,8 +255,29 @@ bool runControlsSmoke()
 			&& editorProfileBindingForAction(gtkProfile, QStringLiteral("map.zoomIn"), &gtkBinding) && gtkBinding.implemented
 			&& editorProfileBindingKeys(gtkBinding) == QStringList {QStringLiteral("Del")}
 			&& editorProfileBindingForAction(gtkProfile, QStringLiteral("map.deleteSelection"), &gtkBinding)
-			&& editorProfileBindingKeys(gtkBinding) == QStringList {QStringLiteral("Backspace")},
-		"Expected GtkRadiant's Delete to zoom in and Backspace to delete.");
+			&& editorProfileBindingKeys(gtkBinding) == QStringList {QStringLiteral("Backspace")}
+			&& editorProfileBindingForAction(gtkProfile, QStringLiteral("map.selectNone"), &gtkBinding) && gtkBinding.implemented
+			&& editorProfileBindingKeys(gtkBinding) == QStringList {QStringLiteral("Escape")}
+			&& editorProfileBindingForAction(gtkProfile, QStringLiteral("map.edgeTool"), &gtkBinding) && gtkBinding.implemented
+			&& editorProfileBindingKeys(gtkBinding) == QStringList {QStringLiteral("E")}
+			&& editorProfileBindingForAction(gtkProfile, QStringLiteral("map.vertexTool"), &gtkBinding) && gtkBinding.implemented
+			&& editorProfileBindingKeys(gtkBinding) == QStringList {QStringLiteral("V")}
+			&& editorProfileBindingForAction(gtkProfile, QStringLiteral("map.rotateTool"), &gtkBinding) && gtkBinding.implemented
+			&& editorProfileBindingKeys(gtkBinding) == QStringList {QStringLiteral("R")}
+			&& editorProfileBindingForAction(gtkProfile, QStringLiteral("map.makeDetail"), &gtkBinding) && gtkBinding.implemented
+			&& editorProfileBindingKeys(gtkBinding) == QStringList {QStringLiteral("Ctrl+M")},
+		"Expected GtkRadiant 1.6.0's real Delete/Backspace/Escape and E/V/R/Ctrl+M tool bindings.");
+	EditorProfileDescriptor quarkProfile;
+	EditorProfileBinding quarkBinding;
+	QString quarkConflict;
+	ok &= expect(editorProfileForId(QStringLiteral("quark"), &quarkProfile) && !editorProfileHasShortcutConflict(quarkProfile, &quarkConflict)
+			&& editorProfileBindingForAction(quarkProfile, QStringLiteral("map.clipTool"), &quarkBinding) && quarkBinding.implemented
+			&& editorProfileBindingKeys(quarkBinding) == QStringList {QStringLiteral("X")}
+			&& editorProfileBindingForAction(quarkProfile, QStringLiteral("map.gridSmaller"), &quarkBinding) && quarkBinding.implemented
+			&& editorProfileBindingKeys(quarkBinding) == QStringList {QStringLiteral("[")}
+			&& editorProfileBindingForAction(quarkProfile, QStringLiteral("map.vertexTool"), &quarkBinding) && quarkBinding.implemented
+			&& editorProfileBindingKeys(quarkBinding) == QStringList {QStringLiteral("V")},
+		"Expected QuArK's full tool and grid shortcuts to resolve without conflicts.");
 
 	const LevelEditorControls radiant = levelEditorControlsForProfile(QStringLiteral("netradiant-custom"));
 	ok &= expect(radiant.layout == LevelViewLayout::CameraAndPlan && radiant.defaultGridUnits == 16 && qFuzzyCompare(radiant.camera.fieldOfViewDegrees, 100.0),

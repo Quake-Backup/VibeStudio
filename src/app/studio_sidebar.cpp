@@ -55,7 +55,7 @@ QFont captionFont(const QFont& base)
 }
 
 // Lays a caption out in at most two lines of `width`, the second elided.
-QStringList captionLines(const QString& text, const QFontMetrics& metrics, int width)
+QStringList captionLines(const QString& text, const QFontMetrics& metrics, int width, Qt::TextElideMode elideMode = Qt::ElideRight)
 {
 	if (width <= 0 || text.isEmpty()) {
 		return {};
@@ -75,13 +75,13 @@ QStringList captionLines(const QString& text, const QFontMetrics& metrics, int w
 		first = candidate;
 	}
 	if (first.isEmpty()) {
-		return {metrics.elidedText(text, Qt::ElideRight, width)};
+		return {metrics.elidedText(text, elideMode, width)};
 	}
 	const QString rest = QStringList(words.mid(used)).join(QLatin1Char(' '));
 	if (rest.isEmpty()) {
 		return {first};
 	}
-	return {first, metrics.elidedText(rest, Qt::ElideRight, width)};
+	return {first, metrics.elidedText(rest, elideMode, width)};
 }
 
 class SidebarSectionHeaderAccessible final : public QAccessibleWidget {
@@ -400,7 +400,8 @@ void SidebarTabBar::paintEvent(QPaintEvent*)
 			painter.setFont(caption);
 			painter.setPen(isCurrent ? colors.text : glyphColor);
 			const int textWidth = tile.width() - 4;
-			const QStringList lines = captionLines(tabText(index), captionMetrics, textWidth);
+			const Qt::TextElideMode elideMode = layoutDirection() == Qt::RightToLeft ? Qt::ElideLeft : Qt::ElideRight;
+			const QStringList lines = captionLines(tabText(index), captionMetrics, textWidth, elideMode);
 			int y = glyphRect.bottom() + 1 + std::max(2, tilePaddingFor(glyph) / 2);
 			for (const QString& line : lines) {
 				painter.drawText(QRect(tile.left() + 2, y, textWidth, captionMetrics.height()), Qt::AlignHCenter | Qt::AlignTop, line);

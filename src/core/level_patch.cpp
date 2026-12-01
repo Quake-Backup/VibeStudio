@@ -272,7 +272,7 @@ bool createLevelPatch(const LevelPatchCreateRequest& request, LevelMapPatch* pat
 		built.width = shape == QStringLiteral("bevel") ? 3 : 5;
 	}
 	built.height = shape == QStringLiteral("sphere") ? request.bands * 2 + 1 : request.rows;
-	built.textureName = levelPatchMaterialToken(request.texture, false);
+	built.textureName = levelPatchMaterialToken(request.texture, request.keepTexturePrefix);
 	built.controlGridNormalized = true;
 	built.definitionDirty = true;
 	if (!dimension(built.width) || !dimension(built.height)) {

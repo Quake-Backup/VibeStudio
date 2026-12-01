@@ -147,7 +147,15 @@ bool renderMapPlanFrame(const MapPlanRenderRequest& request, bool selected, cons
 				}
 			} else {
 				segments.clear(); segments.reserve(batch.lines.size());
-				for (const auto& line : batch.lines) { segments.append({screen(next, line.p1()) + origin, screen(next, line.p2()) + origin, selected}); }
+				for (const auto& line : batch.lines) {
+					const double minX = std::min(line.x1(), line.x2());
+					const double maxX = std::max(line.x1(), line.x2());
+					const double minY = std::min(line.y1(), line.y2());
+					const double maxY = std::max(line.y1(), line.y2());
+					if (maxX < clip.left() || minX > clip.right() || maxY < clip.top() || minY > clip.bottom()) { continue; }
+					segments.append({screen(next, line.p1()) + origin, screen(next, line.p2()) + origin, selected});
+				}
+				if (segments.isEmpty()) { continue; }
 				const bool world = batch.style == MapPlanWireStyle::World;
 				WireStyle style; style.pixelRatio = next.pixelRatio; style.wire = world ? next.world : next.entity;
 				style.width = world ? (next.highContrast ? 1.6 : 1.1) : (next.highContrast ? 2.8 : 2.2);
@@ -156,9 +164,23 @@ bool renderMapPlanFrame(const MapPlanRenderRequest& request, bool selected, cons
 			}
 		}
 		if (!selected) {
-			QPainter painter(&next.image); painter.setRenderHint(QPainter::Antialiasing);
-			painter.translate(origin);
-			if (!paintPatches(painter, request, cancelled)) { return false; }
+			if (wires.patchOutlinesCached) {
+				if (!wires.patchOutlines.isEmpty()) {
+					QPainter painter(&next.image); painter.setRenderHint(QPainter::Antialiasing);
+					painter.translate(origin);
+					painter.setBrush(Qt::NoBrush);
+					painter.setPen(QPen(QColor::fromRgba(request.view.patch), 1.4, Qt::DashDotLine, Qt::RoundCap, Qt::RoundJoin));
+					for (const auto& entry : wires.patchOutlines) {
+						if (stopped(cancelled)) { return false; }
+						if (!overlap(entry.first, clip)) { continue; }
+						polygon(painter, request.view, entry.second);
+					}
+				}
+			} else {
+				QPainter painter(&next.image); painter.setRenderHint(QPainter::Antialiasing);
+				painter.translate(origin);
+				if (!paintPatches(painter, request, cancelled)) { return false; }
+			}
 		}
 	}
 	if (stopped(cancelled)) { return false; }

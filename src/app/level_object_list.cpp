@@ -1,5 +1,6 @@
 #include "app/level_object_list.h"
 #include "app/studio_layout.h"
+#include "app/studio_progress.h"
 #include <QEvent>
 #include <QItemSelectionModel>
 #include <QSignalBlocker>
@@ -38,6 +39,7 @@ LevelObjectList::LevelObjectList(QWidget* parent) : QListView(parent), m_objects
 LevelObjectList::~LevelObjectList()
 {
 	if (m_work) { m_work->cancelled = true; }
+	if (m_workToken) { studioWorkTracker().end(m_workToken); m_workToken = 0; }
 }
 
 void LevelObjectList::setDocument(const LevelMapDocument& document)
@@ -67,6 +69,12 @@ void LevelObjectList::setFiltering(bool filtering)
 {
 	m_filtering = filtering;
 	setEnabled(!filtering);
+	if (filtering && !m_workToken) {
+		m_workToken = studioWorkTracker().begin(tr("Filtering map objects"));
+	} else if (!filtering && m_workToken) {
+		studioWorkTracker().end(m_workToken);
+		m_workToken = 0;
+	}
 	Q_EMIT filterStateChanged();
 }
 
@@ -145,12 +153,15 @@ void LevelObjectList::startFilter()
 void LevelObjectList::applyFilter(const QBitArray& hidden)
 {
 	const QSignalBlocker blocker(this);
+	const bool updates = updatesEnabled();
+	setUpdatesEnabled(false);
 	m_matchingCount = m_objects->objectCount();
 	for (int row = 0; row < m_objects->rowCount(); ++row) {
 		const bool hide = row < hidden.size() && hidden.testBit(row);
 		if (isRowHidden(row) != hide) { setRowHidden(row, hide); }
 		if (hide) { --m_matchingCount; }
 	}
+	setUpdatesEnabled(updates);
 }
 
 int LevelObjectList::rowForSelector(const QString& selector) const

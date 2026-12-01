@@ -275,6 +275,16 @@ bool runDegenerateBrushSmoke()
 	ok &= expect(warningsContain(broken.warnings, "degenerate plane"), "A collinear face should be reported as a degenerate plane.");
 	ok &= expect(warningsContain(broken.warnings, "encloses no volume"), "An open brush should be reported as enclosing no volume.");
 	ok &= expect(validFaceCount(broken) == 0, "An open brush should not leak oversized polygons.");
+
+	// Near-coplanar extra plane slightly tilted by ~1e-12 across the base winding
+	// must never trigger vertex extrapolation past the box bounds.
+	QVector<LevelMapBrushFace> nearCoplanar = boxFaces(0.0, 0.0, 0.0, 64.0, 64.0, 64.0);
+	nearCoplanar.append(boxFace(0.0, 1e-12, 1.0, 0.0, 0.0, 64.0 - 1.000005e-7));
+	const MapBrushGeometry stable = solveBrushGeometry(nearCoplanar, 6, 0);
+	ok &= expect(stable.solved && nearly(stable.mins.x, 0.0) && nearly(stable.maxs.x, 64.0)
+			&& nearly(stable.mins.y, 0.0) && nearly(stable.maxs.y, 64.0)
+			&& nearly(stable.mins.z, 0.0) && nearly(stable.maxs.z, 64.0),
+		"A near-coplanar plane must not extrapolate clipped winding vertices.");
 	return ok;
 }
 
@@ -639,6 +649,15 @@ bool runPreviewMeshSmoke()
 	const LevelMapPreviewMesh room = buildLevelMapPreviewMesh(square);
 	ok &= expect(room.walls == 4 && room.floors == 1 && room.ceilings == 1 && room.triangles == 12 && nearly(room.mesh.mins.z, 0.0) && nearly(room.mesh.maxs.z, 128.0),
 		"A one-sector Doom room should have four walls, a floor and a ceiling.");
+
+	MapBrushGeometry solvedFootprint = solveBrushGeometry(boxFaces(-16.0, -32.0, 0.0, 48.0, 64.0, 96.0), 7, 0);
+	ok &= expect(solvedFootprint.solved && !solvedFootprint.cachedFootprint.isEmpty(),
+		"solveBrushGeometry should populate cachedFootprint.");
+	const QVector<QPolygonF> cachedPolys = solvedFootprint.footprintPolygons();
+	MapBrushGeometry uncachedFootprint = solvedFootprint;
+	uncachedFootprint.cachedFootprint.clear();
+	ok &= expect(cachedPolys == uncachedFootprint.footprintPolygons(),
+		"cachedFootprint should match freshly computed footprintPolygons.");
 	return ok;
 }
 

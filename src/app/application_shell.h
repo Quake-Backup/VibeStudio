@@ -678,6 +678,8 @@ private:
 	// Select by default. The tool settings row shows only for a tool that has
 	// settings (paint, sample, draw brush).
 	void chooseLevelTool(const QString& toolId);
+	void deactivateOtherLevelTools(const QString& keepToolId);
+	bool m_switchingLevelTool = false;
 	void refreshLevelToolShelf();
 	[[nodiscard]] QString currentLevelTool() const;
 	// The Levels sidebars (level_sidebar_actions.cpp). The page builders take
@@ -820,7 +822,7 @@ private:
 	// filters (level_sidebar_panels.cpp).
 	void buildLevelMapSettings(SidebarPage* page);
 	void refreshLevelMapSettings();
-	void addLevelWorldspawnKey();
+	void addLevelWorldspawnKey(const QString& initialKey = QString());
 	// Map tab inspector: layer summary, Map Properties, Mods and Statistics
 	// with Map Info's class table, and the Map Info command
 	// (level_map_inspector_actions.cpp).
@@ -923,6 +925,7 @@ private:
 	void buildLevelPrefabBrowser(SidebarPage* page);
 	// Tools tab (level_tools_page.cpp).
 	void buildLevelToolsPage(SidebarPage* page);
+	void filterLevelToolsPage();
 	void refreshLevelToolsPage();
 	// Shapes tab (level_shapes_panel.cpp).
 	void buildLevelShapesPage(SidebarPage* page);
@@ -2413,6 +2416,7 @@ private:
 	QActionGroup* m_levelToolActions = nullptr;
 	QHash<QString, QAction*> m_levelTools;
 	// Shapes tab: the shape brush drawing makes, and its settings.
+	QLineEdit* m_levelToolsFilter = nullptr;
 	QHash<QString, SidebarSection*> m_levelToolSections;
 	// The Tools tab's CSG Tool section body (buildLevelCsgToolPanel()).
 	QPointer<QWidget> m_levelCsgToolPanel;
@@ -2636,6 +2640,8 @@ private:
 	QComboBox* m_levelMapCompilerProfile = nullptr;
 	LoadingPane* m_levelMapState = nullptr;
 	MapViewport* m_levelMapViewport = nullptr;
+	QToolButton* m_levelUndoButton = nullptr;
+	QToolButton* m_levelRedoButton = nullptr;
 	QComboBox* m_levelMapProjection = nullptr;
 	QComboBox* m_levelMapGrid = nullptr;
 	// The finest grid the lists last allowed; 0 until the first refresh.

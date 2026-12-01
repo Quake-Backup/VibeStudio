@@ -453,6 +453,28 @@ static LevelEditorControls familiarLevelControlsWithoutNudges(const QString& id)
 		camera.driveKeys = {QStringLiteral("Up"), QStringLiteral("Down"), QStringLiteral("End"), QStringLiteral("PgDown"),
 			QStringLiteral("D"), QStringLiteral("C"), QStringLiteral("Left"), QStringLiteral("Right")};
 		key(controls, "map.selectNone", {QStringLiteral("Escape")});
+		key(controls, "map.selectAll", {QStringLiteral("Ctrl+A")});
+		key(controls, "map.invertSelection", {QStringLiteral("Ctrl+I")});
+		key(controls, "map.duplicateSelection", {QStringLiteral("Ctrl+D")});
+		key(controls, "map.deleteSelection", {QStringLiteral("Del")});
+		key(controls, "map.gridSmaller", {QStringLiteral("[")});
+		key(controls, "map.gridLarger", {QStringLiteral("]")});
+		key(controls, "map.toggleGrid", {QStringLiteral("G")});
+		key(controls, "map.toggleSnap", {QStringLiteral("Shift+G")});
+		key(controls, "map.snapToGrid", {QStringLiteral("Ctrl+G")});
+		key(controls, "map.clipTool", {QStringLiteral("X")});
+		key(controls, "map.vertexTool", {QStringLiteral("V")});
+		key(controls, "map.edgeTool", {QStringLiteral("E")});
+		key(controls, "map.rotateTool", {QStringLiteral("R")});
+		key(controls, "map.hideSelection", {QStringLiteral("H")});
+		key(controls, "map.showAll", {QStringLiteral("Shift+H")});
+		key(controls, "map.frameSelection", {QStringLiteral("F")});
+		key(controls, "map.nextProjection", {QStringLiteral("Ctrl+Tab")});
+		key(controls, "map.maximizeView", {QStringLiteral("Ctrl+Space")});
+		key(controls, "map.zoomIn", {QStringLiteral("=")});
+		key(controls, "map.zoomOut", {QStringLiteral("-")});
+		key(controls, "map.undo", {QStringLiteral("Ctrl+Z")});
+		key(controls, "map.redo", {QStringLiteral("Ctrl+Y"), QStringLiteral("Ctrl+Shift+Z")});
 		return controls;
 	}
 	if (id == QLatin1String("darkradiant")) {

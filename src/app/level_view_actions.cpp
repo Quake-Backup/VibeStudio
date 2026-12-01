@@ -1,4 +1,5 @@
 #include "app/application_shell.h"
+#include "app/level_sweep_dialog.h"
 #include "app/map_viewport.h"
 #include "app/model_viewport.h"
 #include "app/studio_actions.h"
@@ -333,6 +334,13 @@ MapViewport *ApplicationShell::createLevelPlanViewport(int index)
 			setLevelShearMode(false);
 		}
 	});
+	connect(view, &MapViewport::escapeActiveToolRequested, this, [this]() {
+		if (levelBuildToolActive()) {
+			setLevelBuildTool(false);
+		} else if (levelObjectToolActive()) {
+			setLevelObjectTool(0);
+		}
+	});
 	connect(view, &MapViewport::cameraAimRequested, this, [this, view](const QPointF &point) {
 		activateLevelPlanViewport(view);
 		aimLevelCameraAt(point, false);
@@ -409,6 +417,68 @@ QString ApplicationShell::currentLevelTool() const
 	return QStringLiteral("select");
 }
 
+void ApplicationShell::deactivateOtherLevelTools(const QString& keepToolId)
+{
+	if (m_switchingLevelTool || !m_levelMapViewport || !m_levelMap3D) {
+		return;
+	}
+	const QScopedValueRollback<bool> guard(m_switchingLevelTool, true);
+	if (keepToolId != QLatin1String("sweep") && m_levelSweepDialog) {
+		m_levelSweepDialog->reject();
+	}
+	if (keepToolId != QLatin1String("assemble") && levelBrushAssembleActive()) {
+		setLevelBrushAssembleTool(false);
+	}
+	if (keepToolId != QLatin1String("clip") && m_levelMapViewport->clipMode()) {
+		setLevelMapClipMode(false);
+	}
+	if (keepToolId != QLatin1String("sector") && m_levelMapViewport->drawMode()) {
+		setLevelMapDrawMode(false);
+	}
+	if (keepToolId != QLatin1String("vertex") && m_levelMapViewport->componentMode() != MapViewport::ComponentMode::Off) {
+		setLevelComponentMode(0);
+	}
+	if (keepToolId != QLatin1String("shape") && m_levelMapViewport->shapeDrawMode()) {
+		for (auto* view : std::as_const(m_levelPlanViews)) {
+			view->setShapeDrawMode(false);
+		}
+	}
+	if (keepToolId != QLatin1String("make-sector") && m_levelMapViewport->makeSectorMode()) {
+		setLevelMakeSectorMode(false);
+	}
+	if (keepToolId != QLatin1String("shear") && m_levelMapViewport->shearMode()) {
+		setLevelShearMode(false);
+	}
+	if (keepToolId != QLatin1String("region-draw") && m_levelMapViewport->regionDrawMode()) {
+		setLevelRegionDrawMode(false);
+	}
+	if (keepToolId != QLatin1String("texture-drag") && m_levelTextureDragMode) {
+		setLevelTextureDragMode(false);
+	}
+	if (keepToolId != QLatin1String("uv") && m_levelUvToolOn) {
+		setLevelCameraUvTool(false);
+	}
+	if (keepToolId != QLatin1String("build") && m_levelBuildToolOn) {
+		setLevelBuildTool(false);
+	}
+	const LevelObjectTool keepObjectTool = levelObjectToolFromId(keepToolId);
+	if (keepObjectTool != static_cast<LevelObjectTool>(m_levelObjectTool) && m_levelObjectTool != 0) {
+		setLevelObjectTool(0);
+	}
+	if (keepToolId != QLatin1String("brush") && keepToolId != QLatin1String("paint") && keepToolId != QLatin1String("sample")) {
+		if (m_levelMap3D->brushDrawTool()) {
+			m_levelMap3D->setBrushDrawTool(false);
+		}
+		if (m_levelMap3D->surfaceTool() != ModelViewportSurfaceTool::None) {
+			m_levelMap3D->setSurfaceTool(ModelViewportSurfaceTool::None);
+		}
+		if (m_levelMaterialTool && m_levelMaterialTool->currentIndex() != 0) {
+			const QSignalBlocker blocker(m_levelMaterialTool);
+			m_levelMaterialTool->setCurrentIndex(0);
+		}
+	}
+}
+
 void ApplicationShell::chooseLevelTool(const QString &toolId)
 {
 	if (!m_levelMapViewport || !m_levelMap3D || m_levelMapDocument.format == LevelMapFormat::Unknown) {
@@ -416,34 +486,8 @@ void ApplicationShell::chooseLevelTool(const QString &toolId)
 		return;
 	}
 	// One tool at a time: leaving one ends its gesture first.
-	if (toolId != QLatin1String("assemble") && levelBrushAssembleActive()) {
-		setLevelBrushAssembleTool(false);
-	}
-	if (toolId != QLatin1String("clip") && m_levelMapViewport->clipMode()) {
-		setLevelMapClipMode(false);
-	}
-	if (toolId != QLatin1String("sector") && m_levelMapViewport->drawMode()) {
-		setLevelMapDrawMode(false);
-	}
-	if (toolId != QLatin1String("vertex") && m_levelMapViewport->componentMode() != MapViewport::ComponentMode::Off) {
-		setLevelComponentMode(0);
-	}
-	if (toolId != QLatin1String("shape") && m_levelMapViewport->shapeDrawMode()) {
-		m_levelMapViewport->setShapeDrawMode(false);
-	}
-	if (m_levelMapViewport->makeSectorMode()) {
-		setLevelMakeSectorMode(false);
-	}
-	if (toolId != QLatin1String("uv") && m_levelUvToolOn) {
-		setLevelCameraUvTool(false);
-	}
-	if (toolId != QLatin1String("build") && m_levelBuildToolOn) {
-		setLevelBuildTool(false);
-	}
+	deactivateOtherLevelTools(toolId);
 	const LevelObjectTool objectTool = levelObjectToolFromId(toolId);
-	if (objectTool != static_cast<LevelObjectTool>(m_levelObjectTool) && m_levelObjectTool != 0) {
-		setLevelObjectTool(0);
-	}
 	if (toolId == QLatin1String("brush")) {
 		setLevelMaterialTool(3);
 	} else if (toolId == QLatin1String("paint")) {
@@ -451,9 +495,6 @@ void ApplicationShell::chooseLevelTool(const QString &toolId)
 	} else if (toolId == QLatin1String("sample")) {
 		setLevelMaterialTool(2);
 	} else {
-		if (currentLevelTool() == QLatin1String("brush") || currentLevelTool() == QLatin1String("paint") || currentLevelTool() == QLatin1String("sample")) {
-			setLevelMaterialTool(0);
-		}
 		if (objectTool == LevelObjectTool::Translate || objectTool == LevelObjectTool::Rotate || objectTool == LevelObjectTool::Scale
 			|| objectTool == LevelObjectTool::Transform) {
 			setLevelObjectTool(static_cast<int>(objectTool));
@@ -497,6 +538,13 @@ void ApplicationShell::refreshLevelToolShelf()
 	// And the Build tool.
 	if (m_levelBuildToolOn && currentLevelTool() != QLatin1String("build")) {
 		setLevelBuildTool(false);
+	}
+	if (m_levelMaterialTool && m_levelMap3D) {
+		const int materialIndex = m_levelMap3D->brushDrawTool() ? 3 : static_cast<int>(m_levelMap3D->surfaceTool());
+		if (m_levelMaterialTool->currentIndex() != materialIndex) {
+			const QSignalBlocker blocker(m_levelMaterialTool);
+			m_levelMaterialTool->setCurrentIndex(materialIndex);
+		}
 	}
 	if (!m_levelToolActions) {
 		return;

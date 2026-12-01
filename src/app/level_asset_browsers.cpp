@@ -17,6 +17,7 @@
 #include "app/studio_layout.h"
 #include "app/studio_sidebar.h"
 #include "core/asset_tools.h"
+#include "core/level_idtech4.h"
 #include "core/level_materials.h"
 
 #include <QDir>
@@ -866,6 +867,9 @@ QString ApplicationShell::levelModelEntityClass() const
 
 QString ApplicationShell::levelSoundEntityClass() const
 {
+	if (levelMapIsIdTech4(m_levelMapDocument)) {
+		return QStringLiteral("speaker");
+	}
 	// A loaded definition with a noise key names the speaker; target_speaker
 	// is Quake II's and Quake III's own.
 	for (const QString& candidate : {QStringLiteral("target_speaker"), QStringLiteral("ambient_generic"), QStringLiteral("play_sound")}) {
@@ -893,7 +897,7 @@ QString ApplicationShell::levelModelPlaceHint() const
 	}
 	const QString className = levelModelEntityClass();
 	// SlopMap3 bakes misc_model whatever the game's definitions say.
-	if (m_levelMapDocument.format == LevelMapFormat::Quake3Map) {
+	if (m_levelMapDocument.format == LevelMapFormat::Quake3Map && !levelMapIsIdTech4(m_levelMapDocument)) {
 		return tr("Models are placed as %1 entities with their model key set; SlopMap3 bakes them into the map.").arg(className);
 	}
 	EntityClassDefinition definition;
@@ -912,8 +916,9 @@ QString ApplicationShell::levelSoundPlaceHint() const
 		return tr("Open a Quake-family map to place models and sounds.");
 	}
 	const QString className = levelSoundEntityClass();
+	const QString keyName = levelMapIsIdTech4(m_levelMapDocument) ? QStringLiteral("s_shader") : QStringLiteral("noise");
 	EntityClassDefinition definition;
-	const QString placed = tr("Sounds are placed as %1 entities with their noise key set.").arg(className);
+	const QString placed = tr("Sounds are placed as %1 entities with their %2 key set.").arg(className, keyName);
 	return m_entityDefinitions.classForName(className, &definition)
 		? placed
 		: placed + QLatin1Char(' ') + tr("No loaded definition declares %1, so make sure your game or mod has it.").arg(className);
@@ -922,7 +927,7 @@ QString ApplicationShell::levelSoundPlaceHint() const
 namespace {
 
 // How a map names a package sound: Quake and Quake II play paths below
-// sound/, Quake III gives the whole path.
+// sound/, Quake III and idTech4 give the whole path.
 QString soundKeyValue(const LevelMapDocument& document, const QString& path)
 {
 	if (document.format != LevelMapFormat::Quake3Map && path.startsWith(QStringLiteral("sound/"), Qt::CaseInsensitive)) {
@@ -965,7 +970,8 @@ bool ApplicationShell::placeLevelAsset(const QString& payload, const QPointF& vi
 		return true;
 	} else if (payload.startsWith(QStringLiteral("sound:"))) {
 		className = levelSoundEntityClass();
-		properties.push_back({QStringLiteral("noise"), soundKeyValue(m_levelMapDocument, payload.mid(6)), 0});
+		const QString soundKey = levelMapIsIdTech4(m_levelMapDocument) ? QStringLiteral("s_shader") : QStringLiteral("noise");
+		properties.push_back({soundKey, soundKeyValue(m_levelMapDocument, payload.mid(6)), 0});
 		what = payload.mid(6);
 	} else {
 		return false;
@@ -1005,7 +1011,7 @@ bool ApplicationShell::assignLevelAsset(const QString& payload)
 		key = QStringLiteral("model");
 		value = payload.mid(6);
 	} else if (payload.startsWith(QStringLiteral("sound:"))) {
-		key = QStringLiteral("noise");
+		key = levelMapIsIdTech4(m_levelMapDocument) ? QStringLiteral("s_shader") : QStringLiteral("noise");
 		value = soundKeyValue(m_levelMapDocument, payload.mid(6));
 	} else {
 		return false;

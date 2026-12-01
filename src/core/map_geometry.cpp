@@ -135,18 +135,31 @@ QVector<LevelMapVec3> clipWinding(const QVector<LevelMapVec3>& winding, const Ma
 	if (winding.size() < 3) {
 		return {};
 	}
+	enum class Side { Back, On, Front };
 	QVector<double> distances;
+	QVector<Side> sides;
 	distances.reserve(winding.size());
-	bool anyOutside = false;
+	sides.reserve(winding.size());
+	bool anyFront = false;
+	bool anyBack = false;
 	for (const LevelMapVec3& point : winding) {
 		const double distance = planeDistanceToPoint(plane, point);
 		distances.append(distance);
 		if (distance > clipEpsilon) {
-			anyOutside = true;
+			sides.append(Side::Front);
+			anyFront = true;
+		} else if (distance < -clipEpsilon) {
+			sides.append(Side::Back);
+			anyBack = true;
+		} else {
+			sides.append(Side::On);
 		}
 	}
-	if (!anyOutside) {
+	if (!anyFront) {
 		return winding;
+	}
+	if (!anyBack) {
+		return {};
 	}
 
 	QVector<LevelMapVec3> result;
@@ -155,16 +168,16 @@ QVector<LevelMapVec3> clipWinding(const QVector<LevelMapVec3>& winding, const Ma
 		const int nextIndex = (index + 1) % winding.size();
 		const LevelMapVec3& current = winding.at(index);
 		const LevelMapVec3& next = winding.at(nextIndex);
-		const double currentDistance = distances.at(index);
-		const double nextDistance = distances.at(nextIndex);
-		const bool currentInside = currentDistance <= clipEpsilon;
-		const bool nextInside = nextDistance <= clipEpsilon;
-		if (currentInside) {
+		const Side currentSide = sides.at(index);
+		const Side nextSide = sides.at(nextIndex);
+		if (currentSide != Side::Front) {
 			result.append(current);
 		}
-		if (currentInside == nextInside) {
+		if (currentSide == Side::On || nextSide == Side::On || currentSide == nextSide) {
 			continue;
 		}
+		const double currentDistance = distances.at(index);
+		const double nextDistance = distances.at(nextIndex);
 		const double denominator = currentDistance - nextDistance;
 		if (std::abs(denominator) < 1e-12) {
 			continue;
@@ -340,6 +353,9 @@ QRectF MapBrushGeometry::footprint() const
 
 QVector<QPolygonF> MapBrushGeometry::footprintPolygons() const
 {
+	if (!cachedFootprint.isEmpty()) {
+		return cachedFootprint;
+	}
 	QVector<QPolygonF> polygons;
 	QVector<QPointF> projected;
 	for (const MapFacePolygon& face : faces) {
@@ -574,6 +590,7 @@ MapBrushGeometry solveBrushGeometry(const QVector<LevelMapBrushFace>& faces, int
 			geometry.mins = makeVec3(minX, minY, minZ);
 			geometry.maxs = makeVec3(maxX, maxY, maxZ);
 			geometry.solved = true;
+			geometry.cachedFootprint = geometry.footprintPolygons();
 		}
 	} else if (validPlaneCount >= 4) {
 		geometry.warnings << QCoreApplication::translate("SlopStudioMapGeometry", "Brush encloses no volume; only %1 of %2 planes produced a face.")

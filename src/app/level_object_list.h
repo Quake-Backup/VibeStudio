@@ -51,6 +51,7 @@ private:
 	quint64 m_sourceGeneration = 0;
 	bool m_filtering = false;
 	int m_matchingCount = 0;
+	int m_workToken = 0;
 	QSet<QString> m_knownKeys;
 	QHash<QString, LevelMapObjectProperties> m_properties;
 	bool m_propertiesReady = false;

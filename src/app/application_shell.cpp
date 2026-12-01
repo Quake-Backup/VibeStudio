@@ -2873,16 +2873,18 @@ QWidget* ApplicationShell::buildLevelsPage()
 	// Centre: viewport with its own view controls and a readout beneath.
 	auto* viewportBar = createPageToolBar(tr("Map viewport controls"));
 	viewportBar->setObjectName(QStringLiteral("viewportToolBar"));
-	auto* undo = createToolButton(QStringLiteral("undo"), tr("Undo"), tr("Undo the last map edit."), false);
-	connect(undo, &QToolButton::clicked, this, [this]() {
+	m_levelUndoButton = createToolButton(QStringLiteral("undo"), tr("Undo"), tr("Undo the last map edit."), false);
+	m_levelUndoButton->setEnabled(false);
+	connect(m_levelUndoButton, &QToolButton::clicked, this, [this]() {
 		undoLevelMapEditFromUi();
 	});
-	viewportBar->addWidget(undo);
-	auto* redo = createToolButton(QStringLiteral("redo"), tr("Redo"), tr("Redo the last undone map edit."), false);
-	connect(redo, &QToolButton::clicked, this, [this]() {
+	viewportBar->addWidget(m_levelUndoButton);
+	m_levelRedoButton = createToolButton(QStringLiteral("redo"), tr("Redo"), tr("Redo the last undone map edit."), false);
+	m_levelRedoButton->setEnabled(false);
+	connect(m_levelRedoButton, &QToolButton::clicked, this, [this]() {
 		redoLevelMapEditFromUi();
 	});
-	viewportBar->addWidget(redo);
+	viewportBar->addWidget(m_levelRedoButton);
 	viewportBar->addSeparator();
 
 	m_levelMapProjection = new QComboBox;
@@ -3064,11 +3066,12 @@ QWidget* ApplicationShell::buildLevelsPage()
 
 	// The level camera and Models share geometry, material images and rendering.
 	m_levelMap3D = new ModelViewport;
+	m_levelMap3D->setLevelCameraMode(true);
 	m_levelMap3D->installEventFilter(this);
 	m_levelMap3D->setObjectName(QStringLiteral("mapPreview3D"));
 	m_levelMap3D->setAccessibleName(tr("Map 3D preview"));
 	m_levelMap3D->setAccessibleDescription(tr("The level camera shows brushes, patches and placed models using package material images. Select geometry to edit it; Details lists unresolved images and preview limitations."));
-	m_levelMap3D->setMinimumSize(320, 260);
+	m_levelMap3D->setMinimumSize(160, 120);
 	// The saved camera display: faces textured, flat or hidden, and edges.
 	applyLevelCameraRender();
 	// The camera's ground and face grids follow Show Grid and the grid size,
@@ -9660,6 +9663,13 @@ void ApplicationShell::refreshLevelMapTextures(const QVector<LevelMapTextureUse>
 		}
 		if (!named) { references << TileReference {name, name.trimmed().toCaseFolded(), name.section(QLatin1Char('/'), -1)}; }
 	}
+	QHash<QString, const LevelPreviewMaterial*> previewMaterialsByKey;
+	previewMaterialsByKey.reserve(m_levelPreviewAssets.materials.size());
+	for (const auto& material : std::as_const(m_levelPreviewAssets.materials)) {
+		if (!previewMaterialsByKey.contains(material.key)) {
+			previewMaterialsByKey.insert(material.key, &material);
+		}
+	}
 	for (const auto& reference : std::as_const(references)) {
 		const auto& name = reference.name;
 		const int count = counts.value(reference.key);
@@ -9672,11 +9682,9 @@ void ApplicationShell::refreshLevelMapTextures(const QVector<LevelMapTextureUse>
 				path = resolveTextureReference(image);
 			}
 		}
-		const LevelPreviewMaterial* previewMaterial = nullptr;
-		for (const auto& material : m_levelPreviewAssets.materials) {
-			if (material.key == reference.key) {
-				previewMaterial = &material; path = material.imagePath; break;
-			}
+		const LevelPreviewMaterial* previewMaterial = previewMaterialsByKey.value(reference.key, nullptr);
+		if (previewMaterial) {
+			path = previewMaterial->imagePath;
 		}
 		auto* item = new QListWidgetItem(placeholder, reference.label, m_levelMapTextures);
 		item->setData(Qt::UserRole, name);
@@ -9994,6 +10002,9 @@ void ApplicationShell::setLevelMapDrawMode(bool enabled)
 			tool->setChecked(false);
 		}
 		return;
+	}
+	if (enabled) {
+		deactivateOtherLevelTools(QStringLiteral("sector"));
 	}
 	if (enabled && !levelMap2DShowing()) {
 		// Corners go down in the 2D view, seen from above.
@@ -10343,9 +10354,7 @@ void ApplicationShell::setLevelMapClipMode(bool enabled)
 		return;
 	}
 	if (enabled) {
-		setLevelBrushAssembleTool(false);
-		setLevelComponentMode(0); setLevelMaterialTool(0);
-		for (auto* view : std::as_const(m_levelPlanViews)) { view->setDrawMode(false); view->setShapeDrawMode(false); }
+		deactivateOtherLevelTools(QStringLiteral("clip"));
 	}
 	const bool entering = enabled && !m_levelMapViewport->clipMode();
 	if (!enabled) { m_levelQuickClip = false; }
@@ -10617,6 +10626,20 @@ bool ApplicationShell::levelMap2DShowing() const
 void ApplicationShell::refreshLevelViewportShortcuts()
 {
 	if (!m_commands) { return; }
+	// Radiant profiles bind bare Space to Duplicate Selection; keep it on the
+	// map views so buttons, checkboxes and the Sounds browser keep Space.
+	if (auto* duplicate = m_commands->action(QStringLiteral("map.duplicateSelection"))) {
+		const bool usesBareSpace = std::any_of(duplicate->shortcuts().cbegin(), duplicate->shortcuts().cend(), [](const QKeySequence& sequence) {
+			return sequence.count() == 1 && sequence[0] == QKeyCombination(Qt::NoModifier, Qt::Key_Space);
+		});
+		QList<QWidget*> levelViews;
+		for (auto* view : m_levelPlanViews) {
+			if (view) { levelViews << view; }
+		}
+		if (m_levelMap3D) { levelViews << m_levelMap3D; }
+		m_commands->setShortcutScopes(QStringLiteral("map.duplicateSelection"),
+			usesBareSpace && !levelViews.isEmpty() ? levelViews : QList<QWidget*>{m_modeStack->widget(static_cast<int>(StudioMode::Levels))});
+	}
 	QList<QKeySequence> reserved;
 	for (const auto& id : m_commands->commandIds()) {
 		const auto* action = m_commands->action(id);
@@ -11195,14 +11218,16 @@ void ApplicationShell::refreshLevelMap3DHighlight()
 			entities.insert(ref.objectId);
 		}
 	}
-	for (const LevelMapBrush& brush : std::as_const(m_levelMapDocument.brushes)) {
-		if (entities.contains(brush.entityId)) {
-			lit.insert({static_cast<int>(LevelMapSelectionKind::QuakeBrush), brush.id});
+	if (!entities.isEmpty()) {
+		for (const LevelMapBrush& brush : std::as_const(m_levelMapDocument.brushes)) {
+			if (entities.contains(brush.entityId)) {
+				lit.insert({static_cast<int>(LevelMapSelectionKind::QuakeBrush), brush.id});
+			}
 		}
-	}
-	for (const LevelMapPatch& patch : std::as_const(m_levelMapDocument.patches)) {
-		if (entities.contains(patch.entityId)) {
-			lit.insert({static_cast<int>(LevelMapSelectionKind::QuakePatch), patch.id});
+		for (const LevelMapPatch& patch : std::as_const(m_levelMapDocument.patches)) {
+			if (entities.contains(patch.entityId)) {
+				lit.insert({static_cast<int>(LevelMapSelectionKind::QuakePatch), patch.id});
+			}
 		}
 	}
 	// A brush with picked faces lights only those faces.
@@ -11215,18 +11240,22 @@ void ApplicationShell::refreshLevelMap3DHighlight()
 	}
 	if (!levelComponentsActive()) { for (const auto& face : m_levelPickedFaces) { facedBrushes.insert(face.brushId); } }
 	QVector<int> triangles;
-	for (int triangle = 0; triangle < m_levelMap3DOwners.size(); ++triangle) {
-		const LevelMapSelectionRef& owner = m_levelMap3DOwners.at(triangle);
-		if (owner.kind == LevelMapSelectionKind::QuakeBrush) {
-			if (pickedKeys.contains({owner.objectId,m_levelMap3DFaces.value(triangle,-1)})
-				|| (!componentFaces && !facedBrushes.contains(owner.objectId) && lit.contains({static_cast<int>(owner.kind),owner.objectId}))) {
+	if (!lit.isEmpty() || !pickedKeys.isEmpty()) {
+		const bool hasPickedKeys = !pickedKeys.isEmpty();
+		const bool hasFacedBrushes = !facedBrushes.isEmpty();
+		for (int triangle = 0; triangle < m_levelMap3DOwners.size(); ++triangle) {
+			const LevelMapSelectionRef& owner = m_levelMap3DOwners.at(triangle);
+			if (owner.kind == LevelMapSelectionKind::QuakeBrush) {
+				if ((hasPickedKeys && pickedKeys.contains({owner.objectId,m_levelMap3DFaces.value(triangle,-1)}))
+					|| (!componentFaces && (!hasFacedBrushes || !facedBrushes.contains(owner.objectId)) && lit.contains({static_cast<int>(owner.kind),owner.objectId}))) {
+					triangles.push_back(triangle);
+				}
+				continue;
+			}
+			if ((!componentFaces || (owner.kind == LevelMapSelectionKind::QuakePatch && m_levelTexturedPatches.contains(owner.objectId)))
+				&& lit.contains({static_cast<int>(owner.kind), owner.objectId})) {
 				triangles.push_back(triangle);
 			}
-			continue;
-		}
-		if ((!componentFaces || (owner.kind == LevelMapSelectionKind::QuakePatch && m_levelTexturedPatches.contains(owner.objectId)))
-			&& lit.contains({static_cast<int>(owner.kind), owner.objectId})) {
-			triangles.push_back(triangle);
 		}
 	}
 	m_levelMap3D->setHighlightedTriangles(triangles);
@@ -12348,6 +12377,7 @@ void ApplicationShell::refreshPackageStagingSummary()
 	const QString previewKey = packageViewKey();
 	if (previewKey != m_levelPackagePreviewKey) {
 		m_levelPackagePreviewKey = previewKey;
+		refreshLevelViewFilterMaterials();
 		refreshLevelMap3D();
 		refreshModelMaterials();
 		if (m_textureEntries) { refreshTextureBrowser(); }
@@ -21278,8 +21308,30 @@ void ApplicationShell::refreshCommandEnablement()
 	// is drawn: entities other than worldspawn, brushes, patches, and things.
 	m_commands->setEnabled(QStringLiteral("map.duplicateSelection"), hasMap && canDuplicateLevelMapSelection());
 	m_commands->setEnabled(QStringLiteral("map.duplicateUnique"), hasMap && canDuplicateLevelMapSelection(LevelDuplicateMode::MakeUnique));
-	m_commands->setEnabled(QStringLiteral("map.undo"), hasMap && !m_levelMapDocument.undoStack.isEmpty());
-	m_commands->setEnabled(QStringLiteral("map.redo"), hasMap && !m_levelMapDocument.redoStack.isEmpty());
+	const bool canUndoMap = hasMap && !m_levelMapDocument.undoStack.isEmpty();
+	const bool canRedoMap = hasMap && !m_levelMapDocument.redoStack.isEmpty();
+	m_commands->setEnabled(QStringLiteral("map.undo"), canUndoMap);
+	m_commands->setEnabled(QStringLiteral("map.redo"), canRedoMap);
+	const QString undoStep = canUndoMap ? m_levelMapDocument.undoStack.back().description : QString();
+	const QString redoStep = canRedoMap ? m_levelMapDocument.redoStack.back().description : QString();
+	const QString undoTip = undoStep.isEmpty() ? tr("Undo the last map edit.") : tr("Undo: %1").arg(undoStep);
+	const QString redoTip = redoStep.isEmpty() ? tr("Redo the last undone map edit.") : tr("Redo: %1").arg(redoStep);
+	if (auto* action = m_commands->action(QStringLiteral("map.undo"))) {
+		action->setToolTip(undoTip);
+		if (m_levelUndoButton) {
+			m_levelUndoButton->setEnabled(canUndoMap);
+			const QString key = action->shortcut().toString(QKeySequence::NativeText);
+			m_levelUndoButton->setToolTip(key.isEmpty() ? undoTip : QStringLiteral("%1 (%2)").arg(undoTip, key));
+		}
+	}
+	if (auto* action = m_commands->action(QStringLiteral("map.redo"))) {
+		action->setToolTip(redoTip);
+		if (m_levelRedoButton) {
+			m_levelRedoButton->setEnabled(canRedoMap);
+			const QString key = action->shortcut().toString(QKeySequence::NativeText);
+			m_levelRedoButton->setToolTip(key.isEmpty() ? redoTip : QStringLiteral("%1 (%2)").arg(redoTip, key));
+		}
+	}
 	// Point files come from Quake-family compilers; Doom node builders write none.
 	m_commands->setEnabled(QStringLiteral("map.loadLeakTrail"), m_levelMapDocument.format == LevelMapFormat::QuakeMap
 		|| m_levelMapDocument.format == LevelMapFormat::Quake3Map);
@@ -26957,7 +27009,11 @@ void ApplicationShell::showLevelMapContextMenu(const QPoint& globalPosition, boo
 	QAction* duplicateOffset = menu.addAction(studioIcon(QStringLiteral("copy")), tr("Duplicate with Offset…"));
 	duplicateOffset->setEnabled(duplicate->isEnabled());
 	QAction* deleteSelection = menu.addAction(studioIcon(QStringLiteral("trash")), tr("Delete"));
-	deleteSelection->setShortcut(QKeySequence::Delete);
+	if (auto* action = m_commands->action(QStringLiteral("map.deleteSelection"))) {
+		deleteSelection->setShortcuts(action->shortcuts());
+	} else {
+		deleteSelection->setShortcut(QKeySequence::Delete);
+	}
 	deleteSelection->setEnabled(canDeleteLevelMapSelection());
 	menu.addSeparator();
 
@@ -27383,13 +27439,14 @@ void ApplicationShell::moveLevelMapSelectionFromViewport(double dx, double dy, d
 
 void ApplicationShell::undoLevelMapEditFromUi()
 {
+	const QString description = m_levelMapDocument.undoStack.isEmpty() ? QString() : m_levelMapDocument.undoStack.back().description;
 	QString error;
 	if (!undoLevelMapEdit(&m_levelMapDocument, &error)) {
 		statusBar()->showMessage(error.isEmpty() ? tr("Nothing to undo.") : error);
 		return;
 	}
 	refreshLevelMapWorkbench();
-	statusBar()->showMessage(tr("Undid the last map edit."));
+	statusBar()->showMessage(description.isEmpty() ? tr("Undid the last map edit.") : tr("Undid %1.").arg(description));
 }
 
 void ApplicationShell::refreshLevelMapHistory()
@@ -27472,13 +27529,14 @@ void ApplicationShell::jumpToLevelMapHistory(int depth)
 
 void ApplicationShell::redoLevelMapEditFromUi()
 {
+	const QString description = m_levelMapDocument.redoStack.isEmpty() ? QString() : m_levelMapDocument.redoStack.back().description;
 	QString error;
 	if (!redoLevelMapEdit(&m_levelMapDocument, &error)) {
 		statusBar()->showMessage(error.isEmpty() ? tr("Nothing to redo.") : error);
 		return;
 	}
 	refreshLevelMapWorkbench();
-	statusBar()->showMessage(tr("Redid the last map edit."));
+	statusBar()->showMessage(description.isEmpty() ? tr("Redid the last map edit.") : tr("Redid %1.").arg(description));
 }
 
 void ApplicationShell::exportLevelMapImage()

@@ -1999,11 +1999,15 @@ void parseQuakeMapText(const QString& text, const QString& sourcePath, const QSt
 	bool idTech4 = false;
 	if (!hint.isEmpty()) {
 		idTech4 = levelMapEngineHintIsIdTech4(hint);
-		quake3 = idTech4 || hint.contains(QStringLiteral("3"));
+		quake3 = idTech4 || hint.contains(QStringLiteral("3"))
+			|| hint == QStringLiteral("rtcw") || hint == QStringLiteral("et")
+			|| hint == QStringLiteral("openarena") || hint == QStringLiteral("jka")
+			|| hint == QStringLiteral("jk2") || hint == QStringLiteral("sof2")
+			|| hint.startsWith(QStringLiteral("wolf"));
 	} else {
 		idTech4 = state.mapVersion > 0.0;
 		quake3 = idTech4
-			|| (text.section(QLatin1Char('\n'), 0, 0).trimmed() != QString::fromLatin1(kQuake2MapTargetHeader).trimmed()
+			|| (quakeMapDeclaredGame(text) != QuakeMapDeclaredGame::Quake2
 				&& (state.sawBrushPrimitive || state.sawPatchPrimitive || state.sawQ3Key || state.sawRadiantHeader || state.sawShaderPath));
 	}
 	// idTech4 maps share the Radiant text-map form (brush primitives,
@@ -2070,6 +2074,9 @@ void parseQuakeMapText(const QString& text, const QString& sourcePath, const QSt
 
 bool fitsDoomCoordinate(double value)
 {
+	if (!std::isfinite(value) || value < static_cast<double>(kDoomCoordinateMin) - 0.5 || value > static_cast<double>(kDoomCoordinateMax) + 0.5) {
+		return false;
+	}
 	const long rounded = std::lround(value);
 	return rounded >= kDoomCoordinateMin && rounded <= kDoomCoordinateMax;
 }
@@ -2217,6 +2224,12 @@ bool validateDoomWriteRanges(const LevelMapDocument& document, QStringList* erro
 	for (const LevelMapDoomSector& sector : document.doomSectors) {
 		if (!nativeInteger(sector.floorHeight) || !nativeInteger(sector.ceilingHeight)) {
 			errors->push_back(QCoreApplication::translate("SlopStudioLevelMap", "Sector %1 heights must be integers in the Doom 16-bit range.").arg(sector.id));
+			ok = false;
+		}
+		if (sector.lightLevel < kDoomCoordinateMin || sector.lightLevel > kDoomCoordinateMax
+			|| sector.special < kDoomCoordinateMin || sector.special > 65535
+			|| sector.tag < kDoomCoordinateMin || sector.tag > 65535) {
+			errors->push_back(QCoreApplication::translate("SlopStudioLevelMap", "Sector %1 light level, special, or tag is outside the Doom 16-bit range.").arg(sector.id));
 			ok = false;
 		}
 	}
@@ -3579,6 +3592,11 @@ LevelMapPatch* patchById(LevelMapDocument* document, int objectId)
 	return document ? mutableRecordById(&document->patches, objectId) : nullptr;
 }
 
+const LevelMapPatch* patchById(const LevelMapDocument* document, int objectId)
+{
+	return document ? constRecordById(document->patches, objectId) : nullptr;
+}
+
 LevelMapDoomSector* sectorById(LevelMapDocument* document, int objectId)
 {
 	return document ? mutableRecordById(&document->doomSectors, objectId) : nullptr;
@@ -3728,11 +3746,99 @@ void countDoomGeometryEdit(LevelMapDocument* document, const LevelMapUndoCommand
 	document->doomGeometryChanged = document->doomGeometryEdits > 0;
 }
 
+QByteArray encodeUdmfUndoSnapshot(const QByteArray& raw, bool* compressed)
+{
+	// Compress non-trivial TEXTMAP snapshots at fast zlib level 1 so large
+	// UDMF undo stacks stay compact without adding noticeable edit latency.
+	if (raw.size() >= 1024) {
+		const QByteArray packed = qCompress(raw, 1);
+		if (!packed.isEmpty() && packed.size() < raw.size()) {
+			if (compressed) { *compressed = true; }
+			return packed;
+		}
+	}
+	if (compressed) { *compressed = false; }
+	return raw;
+}
+
+QByteArray decodeUdmfUndoSnapshot(const QByteArray& data, bool compressed)
+{
+	return compressed ? qUncompress(data) : data;
+}
+
+qint64 estimateStringListBytes(const QStringList& lines)
+{
+	qint64 bytes = lines.size() * qint64(sizeof(QString));
+	for (const QString& line : lines) {
+		bytes += line.size() * 2;
+	}
+	return bytes;
+}
+
+qint64 estimateUndoCommandBytes(const LevelMapUndoCommand& command)
+{
+	qint64 bytes = sizeof(LevelMapUndoCommand);
+	bytes += command.udmfBefore.size() + command.udmfAfter.size();
+	for (const auto& brush : command.brushSnapshots) {
+		bytes += sizeof(LevelMapBrush) + brush.faces.size() * qint64(sizeof(LevelMapBrushFace)) + estimateStringListBytes(brush.sourceLines);
+	}
+	for (const auto& brush : command.brushResults) {
+		bytes += sizeof(LevelMapBrush) + brush.faces.size() * qint64(sizeof(LevelMapBrushFace)) + estimateStringListBytes(brush.sourceLines);
+	}
+	for (const auto& entity : command.entitySnapshots) {
+		bytes += sizeof(LevelMapEntity) + entity.properties.size() * 64;
+	}
+	for (const auto& entity : command.entityResults) {
+		bytes += sizeof(LevelMapEntity) + entity.properties.size() * 64;
+	}
+	for (const auto& patch : command.patchSnapshots) {
+		bytes += sizeof(LevelMapPatch) + patch.controlPoints.size() * qint64(sizeof(LevelMapVec3)) + estimateStringListBytes(patch.sourceLines);
+	}
+	for (const auto& patch : command.patchResults) {
+		bytes += sizeof(LevelMapPatch) + patch.controlPoints.size() * qint64(sizeof(LevelMapVec3)) + estimateStringListBytes(patch.sourceLines);
+	}
+	bytes += (command.thingSnapshots.size() + command.thingResults.size()) * qint64(sizeof(LevelMapDoomThing));
+	bytes += (command.vertexSnapshots.size() + command.vertexResults.size()) * qint64(sizeof(LevelMapDoomVertex));
+	bytes += (command.linedefSnapshots.size() + command.linedefResults.size()) * qint64(sizeof(LevelMapDoomLinedef));
+	bytes += (command.sidedefSnapshots.size() + command.sidedefResults.size()) * qint64(sizeof(LevelMapDoomSidedef));
+	const auto deltaBytes = [](const auto& delta) {
+		using Record = typename std::decay_t<decltype(delta.appended)>::value_type;
+		return (delta.changedBefore.size() + delta.changedAfter.size() + delta.appended.size() + delta.removed.size()) * qint64(sizeof(Record))
+			+ (delta.changedIndexes.size() + delta.removedIndexes.size()) * qint64(sizeof(int));
+	};
+	bytes += deltaBytes(command.vertexDelta);
+	bytes += deltaBytes(command.linedefDelta);
+	bytes += deltaBytes(command.sidedefDelta);
+	bytes += deltaBytes(command.sectorDelta);
+	bytes += command.moveSteps.size() * qint64(sizeof(LevelMapMoveStep));
+	bytes += command.textureChanges.size() * qint64(sizeof(LevelMapTextureChange));
+	bytes += command.propertySteps.size() * qint64(sizeof(LevelMapPropertyStep));
+	for (const auto& child : command.children) {
+		bytes += estimateUndoCommandBytes(child);
+	}
+	for (const auto& follower : command.followers) {
+		bytes += estimateUndoCommandBytes(follower);
+	}
+	return bytes;
+}
+
 void trimUndoHistory(LevelMapDocument* document)
 {
 	const int limit = document->undoLimit > 0 ? document->undoLimit : 200;
-	while (document->undoStack.size() > limit) {
-		const bool changesContent = commandChangesContent(document->undoStack.first());
+	const qint64 budget = document->undoMemoryBudgetBytes;
+	qint64 totalBytes = 0;
+	if (budget > 0) {
+		for (const LevelMapUndoCommand& step : std::as_const(document->undoStack)) {
+			totalBytes += estimateUndoCommandBytes(step);
+		}
+	}
+	while (document->undoStack.size() > limit
+		|| (budget > 0 && document->undoStack.size() > 1 && totalBytes > budget)) {
+		const LevelMapUndoCommand& oldest = document->undoStack.first();
+		const bool changesContent = commandChangesContent(oldest);
+		if (budget > 0) {
+			totalBytes -= estimateUndoCommandBytes(oldest);
+		}
 		document->undoStack.removeFirst();
 		if (document->savedUndoDepth > 0) {
 			--document->savedUndoDepth;
@@ -4347,7 +4453,10 @@ bool applyLevelMapGeometryCommand(LevelMapDocument* document, const LevelMapUndo
 	}
 	if (command.commandKind == QStringLiteral("udmf-properties") || command.commandKind == QStringLiteral("udmf-transform")
 		|| command.commandKind == QStringLiteral("udmf-add-things")) {
-		if (!adoptUdmfText(document, forward ? command.udmfAfter : command.udmfBefore)) { return false; }
+		const QByteArray udmfBytes = forward
+			? decodeUdmfUndoSnapshot(command.udmfAfter, command.udmfAfterCompressed)
+			: decodeUdmfUndoSnapshot(command.udmfBefore, command.udmfBeforeCompressed);
+		if (!adoptUdmfText(document, udmfBytes)) { return false; }
 		if (command.commandKind == QStringLiteral("udmf-add-things")) {
 			setLevelMapSelection(document, forward ? command.selectionResult : command.selectionSnapshot);
 		}
@@ -4664,6 +4773,13 @@ bool applyLevelMapGeometryCommand(LevelMapDocument* document, const LevelMapUndo
 			if (index >= 0) {
 				removeEntityPropertyAt(entity, index);
 			}
+			if (command.key.compare(QStringLiteral("classname"), Qt::CaseInsensitive) == 0) {
+				entity->className = propertyValue(*entity, QStringLiteral("classname"));
+			}
+			if (command.key.compare(QStringLiteral("origin"), Qt::CaseInsensitive) == 0) {
+				const QString remaining = propertyValue(*entity, QStringLiteral("origin"));
+				entity->origin = remaining.isEmpty() ? LevelMapVec3{} : parseVec3(remaining);
+			}
 		} else {
 			entity->properties.push_back({command.key, command.oldValue, command.propertyLine});
 			// One entry per removal: another key removed from the same line
@@ -4684,6 +4800,8 @@ bool applyLevelMapGeometryCommand(LevelMapDocument* document, const LevelMapUndo
 			return false;
 		}
 		*sector = forward ? command.newSector : command.oldSector;
+		applySelectionFlags(document);
+		rebuildTextureReferences(document);
 		return true;
 	}
 	if (command.commandKind == QStringLiteral("set-sidedef-property")) {
@@ -4692,6 +4810,8 @@ bool applyLevelMapGeometryCommand(LevelMapDocument* document, const LevelMapUndo
 			return false;
 		}
 		*sidedef = forward ? command.newSidedef : command.oldSidedef;
+		applySelectionFlags(document);
+		rebuildTextureReferences(document);
 		return true;
 	}
 	if (command.commandKind == QStringLiteral("move")) {
@@ -5103,6 +5223,17 @@ bool applyMoveToObject(LevelMapDocument* document, const QString& kind, int obje
 	command->objectId = objectId;
 	command->delta = {dx, dy, dz, true};
 
+	if (document->format == LevelMapFormat::DoomWad && (kind == QStringLiteral("thing") || kind == QStringLiteral("entity"))) {
+		if (const LevelMapDoomThing* thing = thingById(document, objectId)) {
+			if (const QString problem = doomThingPlaceProblem(*document, thing->x + dx, thing->y + dy, thing->z + dz); !problem.isEmpty()) {
+				if (error) {
+					*error = QCoreApplication::translate("SlopStudioLevelMap", "Thing %1 cannot move there: %2").arg(objectId).arg(problem);
+				}
+				return false;
+			}
+		}
+	}
+
 	if (kind == QStringLiteral("entity")) {
 		LevelMapEntity* entity = entityById(document, objectId);
 		if (!entity) {
@@ -5136,17 +5267,6 @@ bool applyMoveToObject(LevelMapDocument* document, const QString& kind, int obje
 			syncDoomThingEntity(document, objectId);
 		}
 		return true;
-	}
-
-	if (document->format == LevelMapFormat::DoomWad && (kind == QStringLiteral("thing") || kind == QStringLiteral("entity"))) {
-		if (const LevelMapDoomThing* thing = thingById(document, objectId)) {
-			if (const QString problem = doomThingPlaceProblem(*document, thing->x + dx, thing->y + dy, thing->z + dz); !problem.isEmpty()) {
-				if (error) {
-					*error = QCoreApplication::translate("SlopStudioLevelMap", "Thing %1 cannot move there: %2").arg(objectId).arg(problem);
-				}
-				return false;
-			}
-		}
 	}
 	if (kind == QStringLiteral("brush")) {
 		const LevelMapBrush* brush = sharedLines ? nullptr : brushById(document, objectId);
@@ -6664,7 +6784,8 @@ bool commitUdmfBytes(LevelMapDocument* document, const QByteArray& bytes, LevelM
 		}
 	}
 	if (cancel && cancel()) { if (error) { *error = QCoreApplication::translate("LevelUdmf", "UDMF operation cancelled."); } return false; }
-	command.udmfBefore = document->doomUdmf->source; command.udmfAfter = bytes;
+	command.udmfBefore = encodeUdmfUndoSnapshot(document->doomUdmf->source, &command.udmfBeforeCompressed);
+	command.udmfAfter = encodeUdmfUndoSnapshot(bytes, &command.udmfAfterCompressed);
 	// The active scene-lock transaction is attached to this document's address.
 	// Publish history through that identity, rolling back even if a worker is
 	// cancelled at pushUndo's final checkpoint.
@@ -6968,45 +7089,47 @@ bool setLevelMapSectorProperty(LevelMapDocument* document, int sectorId, const Q
 	bool ok = false;
 	const int intValue = value.trimmed().toInt(&ok);
 	if (normalizedKey == QStringLiteral("floorheight") || normalizedKey == QStringLiteral("heightfloor")) {
-		if (!ok) {
+		if (!ok || intValue < kDoomCoordinateMin || intValue > kDoomCoordinateMax) {
 			if (error) {
-				*error = QCoreApplication::translate("SlopStudioLevelMap", "Sector height must be an integer.");
+				*error = QCoreApplication::translate("SlopStudioLevelMap", "Sector height must be an integer in the Doom 16-bit range.");
 			}
 			return false;
 		}
 		sector->floorHeight = intValue;
 	} else if (normalizedKey == QStringLiteral("ceilingheight") || normalizedKey == QStringLiteral("heightceiling")) {
-		if (!ok) {
+		if (!ok || intValue < kDoomCoordinateMin || intValue > kDoomCoordinateMax) {
 			if (error) {
-				*error = QCoreApplication::translate("SlopStudioLevelMap", "Sector height must be an integer.");
+				*error = QCoreApplication::translate("SlopStudioLevelMap", "Sector height must be an integer in the Doom 16-bit range.");
 			}
 			return false;
 		}
 		sector->ceilingHeight = intValue;
 	} else if (normalizedKey == QStringLiteral("floortexture") || normalizedKey == QStringLiteral("texturefloor")) {
 		sector->floorTexture = value.trimmed().left(8);
+		rebuildTextureReferences(document);
 	} else if (normalizedKey == QStringLiteral("ceilingtexture") || normalizedKey == QStringLiteral("textureceiling")) {
 		sector->ceilingTexture = value.trimmed().left(8);
+		rebuildTextureReferences(document);
 	} else if (normalizedKey == QStringLiteral("lightlevel") || normalizedKey == QStringLiteral("light")) {
-		if (!ok) {
+		if (!ok || intValue < kDoomCoordinateMin || intValue > kDoomCoordinateMax) {
 			if (error) {
-				*error = QCoreApplication::translate("SlopStudioLevelMap", "Sector light level must be an integer.");
+				*error = QCoreApplication::translate("SlopStudioLevelMap", "Sector light level must be an integer in the Doom 16-bit range.");
 			}
 			return false;
 		}
 		sector->lightLevel = intValue;
 	} else if (normalizedKey == QStringLiteral("special")) {
-		if (!ok) {
+		if (!ok || intValue < kDoomCoordinateMin || intValue > 65535) {
 			if (error) {
-				*error = QCoreApplication::translate("SlopStudioLevelMap", "Sector special must be an integer.");
+				*error = QCoreApplication::translate("SlopStudioLevelMap", "Sector special must be an integer in the Doom 16-bit range.");
 			}
 			return false;
 		}
 		sector->special = intValue;
 	} else if (normalizedKey == QStringLiteral("tag") || normalizedKey == QStringLiteral("id")) {
-		if (!ok) {
+		if (!ok || intValue < kDoomCoordinateMin || intValue > 65535) {
 			if (error) {
-				*error = QCoreApplication::translate("SlopStudioLevelMap", "Sector tag must be an integer.");
+				*error = QCoreApplication::translate("SlopStudioLevelMap", "Sector tag must be an integer in the Doom 16-bit range.");
 			}
 			return false;
 		}
@@ -7066,27 +7189,30 @@ bool setLevelMapSidedefProperty(LevelMapDocument* document, int sidedefId, const
 		}
 		sidedef->sector = intValue;
 	} else if (normalizedKey == QStringLiteral("offsetx")) {
-		if (!ok) {
+		if (!ok || intValue < kDoomCoordinateMin || intValue > kDoomCoordinateMax) {
 			if (error) {
-				*error = QCoreApplication::translate("SlopStudioLevelMap", "Sidedef offset must be an integer.");
+				*error = QCoreApplication::translate("SlopStudioLevelMap", "Sidedef offset must be an integer in the Doom 16-bit range.");
 			}
 			return false;
 		}
 		sidedef->offsetX = intValue;
 	} else if (normalizedKey == QStringLiteral("offsety")) {
-		if (!ok) {
+		if (!ok || intValue < kDoomCoordinateMin || intValue > kDoomCoordinateMax) {
 			if (error) {
-				*error = QCoreApplication::translate("SlopStudioLevelMap", "Sidedef offset must be an integer.");
+				*error = QCoreApplication::translate("SlopStudioLevelMap", "Sidedef offset must be an integer in the Doom 16-bit range.");
 			}
 			return false;
 		}
 		sidedef->offsetY = intValue;
 	} else if (normalizedKey == QStringLiteral("upper") || normalizedKey == QStringLiteral("uppertexture")) {
 		sidedef->upperTexture = value.trimmed().left(8);
+		rebuildTextureReferences(document);
 	} else if (normalizedKey == QStringLiteral("lower") || normalizedKey == QStringLiteral("lowertexture")) {
 		sidedef->lowerTexture = value.trimmed().left(8);
+		rebuildTextureReferences(document);
 	} else if (normalizedKey == QStringLiteral("middle") || normalizedKey == QStringLiteral("middletexture")) {
 		sidedef->middleTexture = value.trimmed().left(8);
+		rebuildTextureReferences(document);
 	} else {
 		if (error) {
 			*error = QCoreApplication::translate("SlopStudioLevelMap", "Sidedef keys are sector, offsetx, offsety, upper, lower and middle.");
@@ -9170,7 +9296,11 @@ bool addLevelMapPatches(LevelMapDocument* document, const QVector<LevelMapPatch>
 	command.objectKind = QStringLiteral("patch");
 	QVector<int> ids;
 	QVector<LevelMapSelectionRef> selection;
-	for (const auto& source : sources) {
+	for (const auto& rawSource : sources) {
+		LevelMapPatch source = rawSource;
+		if (levelMapIsIdTech4(*document)) {
+			source.textureName = levelMapAuthoredMaterialName(*document, source.textureName);
+		}
 		if (!validateLevelPatch(source, error)) { return false; }
 		const QStringList lines = levelPatchDefinition(source);
 		QStringList wrapped {QStringLiteral("{"), QStringLiteral("\"classname\" \"worldspawn\"")};
@@ -9205,15 +9335,13 @@ bool addLevelMapPatches(LevelMapDocument* document, const QVector<LevelMapPatch>
 	return true;
 }
 
-bool replaceLevelMapBrushGeometry(LevelMapDocument* document, int brushId, const LevelMapBrush& replacement, QString* error)
-{
-	if (const auto guarded = guardLevelSceneEdit(document, error, [&](LevelMapDocument* candidate) {
-		return replaceLevelMapBrushGeometry(candidate, brushId, replacement, error);
-	}); guarded.has_value()) {
-		return *guarded;
-	}
+namespace {
 
+bool prepareReplaceBrushGeometryCommand(const LevelMapDocument* document, int brushId, const LevelMapBrush& replacement,
+	LevelMapUndoCommand* outCommand, bool* hasChange, QString* error)
+{
 	if (error) { error->clear(); }
+	if (hasChange) { *hasChange = false; }
 	const auto fail = [error](const char* message) {
 		if (error) { *error = QCoreApplication::translate("SlopStudioLevelMap", message); }
 		return false;
@@ -9254,9 +9382,9 @@ bool replaceLevelMapBrushGeometry(LevelMapDocument* document, int brushId, const
 		QString line = face.explicitPlane ? replacePlaneGroup(source[index],face.planeNormal,face.planeDistance)
 			: replaceLeadingPointGroups(source[index],{face.p0,face.p1,face.p2});
 		if (face.textureParametersDirty) {
-			bool rewritten = false;
-			line = replaceFaceTextureParameters(line,face,&rewritten);
-			if (!rewritten) { return fail(QT_TRANSLATE_NOOP("SlopStudioLevelMap", "The edited face mapping cannot be preserved on its source line.")); }
+			bool rewrittenLine = false;
+			line = replaceFaceTextureParameters(line,face,&rewrittenLine);
+			if (!rewrittenLine) { return fail(QT_TRANSLATE_NOOP("SlopStudioLevelMap", "The edited face mapping cannot be preserved on its source line.")); }
 		}
 		// Keep a source face's comment once, even when bending splits it.
 		if (!rewritten[index].isEmpty()) {
@@ -9306,31 +9434,16 @@ bool replaceLevelMapBrushGeometry(LevelMapDocument* document, int brushId, const
 	if (before->startLine > 0) { command.deletedLineRanges << LevelMapLineRange{before->startLine,before->endLine}; }
 	command.description = QCoreApplication::translate("SlopStudioLevelMap", "Edit brush %1 components").arg(brushId);
 	command.undoDescription = QCoreApplication::translate("SlopStudioLevelMap", "Restore brush %1 components").arg(brushId);
-	if (!applyLevelMapCommand(document,command,true)) { return false; }
-	pushUndo(document,command);
+	if (outCommand) { *outCommand = std::move(command); }
+	if (hasChange) { *hasChange = true; }
 	return true;
 }
 
-bool replaceLevelMapPatch(LevelMapDocument* document, int patchId, const LevelMapPatch& replacement, QString* error)
+bool prepareReplacePatchesCommand(const LevelMapDocument* document, const QMap<int, LevelMapPatch>& replacements,
+	LevelMapUndoCommand* outCommand, bool* hasChange, QString* error)
 {
-	if (const auto guarded = guardLevelSceneEdit(document, error, [&](LevelMapDocument* candidate) {
-		return replaceLevelMapPatch(candidate, patchId, replacement, error);
-	}); guarded.has_value()) {
-		return *guarded;
-	}
-
-	return replaceLevelMapPatches(document, {{patchId, replacement}}, error);
-}
-
-bool replaceLevelMapPatches(LevelMapDocument* document, const QMap<int, LevelMapPatch>& replacements, QString* error)
-{
-	if (const auto guarded = guardLevelSceneEdit(document, error, [&](LevelMapDocument* candidate) {
-		return replaceLevelMapPatches(candidate, replacements, error);
-	}); guarded.has_value()) {
-		return *guarded;
-	}
-
 	if (error) { error->clear(); }
+	if (hasChange) { *hasChange = false; }
 	const auto fail = [error](const char* message) {
 		if (error) { *error = QCoreApplication::translate("SlopStudioLevelMap", message); }
 		return false;
@@ -9376,8 +9489,58 @@ bool replaceLevelMapPatches(LevelMapDocument* document, const QMap<int, LevelMap
 		command.description = QCoreApplication::translate("SlopStudioLevelMap", "Edit %1 patches").arg(command.patchResults.size());
 		command.undoDescription = QCoreApplication::translate("SlopStudioLevelMap", "Restore %1 patches").arg(command.patchResults.size());
 	}
-	if (!applyLevelMapCommand(document, command, true)) { return fail(QT_TRANSLATE_NOOP("SlopStudioLevelMap", "The patch could not be updated.")); }
-	pushUndo(document, command);
+	if (outCommand) { *outCommand = std::move(command); }
+	if (hasChange) { *hasChange = true; }
+	return true;
+}
+
+} // namespace
+
+bool replaceLevelMapBrushGeometry(LevelMapDocument* document, int brushId, const LevelMapBrush& replacement, QString* error)
+{
+	if (const auto guarded = guardLevelSceneEdit(document, error, [&](LevelMapDocument* candidate) {
+		return replaceLevelMapBrushGeometry(candidate, brushId, replacement, error);
+	}); guarded.has_value()) {
+		return *guarded;
+	}
+
+	LevelMapUndoCommand command;
+	bool hasChange = false;
+	if (!prepareReplaceBrushGeometryCommand(document, brushId, replacement, &command, &hasChange, error)) { return false; }
+	if (!hasChange) { return true; }
+	if (!applyLevelMapCommand(document, command, true)) { return false; }
+	pushUndo(document, std::move(command));
+	return true;
+}
+
+bool replaceLevelMapPatch(LevelMapDocument* document, int patchId, const LevelMapPatch& replacement, QString* error)
+{
+	if (const auto guarded = guardLevelSceneEdit(document, error, [&](LevelMapDocument* candidate) {
+		return replaceLevelMapPatch(candidate, patchId, replacement, error);
+	}); guarded.has_value()) {
+		return *guarded;
+	}
+
+	return replaceLevelMapPatches(document, {{patchId, replacement}}, error);
+}
+
+bool replaceLevelMapPatches(LevelMapDocument* document, const QMap<int, LevelMapPatch>& replacements, QString* error)
+{
+	if (const auto guarded = guardLevelSceneEdit(document, error, [&](LevelMapDocument* candidate) {
+		return replaceLevelMapPatches(candidate, replacements, error);
+	}); guarded.has_value()) {
+		return *guarded;
+	}
+
+	LevelMapUndoCommand command;
+	bool hasChange = false;
+	if (!prepareReplacePatchesCommand(document, replacements, &command, &hasChange, error)) { return false; }
+	if (!hasChange) { return true; }
+	if (!applyLevelMapCommand(document, command, true)) {
+		if (error) { *error = QCoreApplication::translate("SlopStudioLevelMap", "The patch could not be updated."); }
+		return false;
+	}
+	pushUndo(document, std::move(command));
 	return true;
 }
 
@@ -9394,22 +9557,22 @@ bool replaceLevelMapComponentGeometry(LevelMapDocument* document, const QMap<int
 	LevelMapUndoCommand batch;
 	batch.commandKind = QStringLiteral("batch"); batch.description = description;
 	batch.undoDescription = QCoreApplication::translate("LevelComponents","Restore component geometry");
-	// Preflight only: these isolated documents generate validated native edit
-	// commands, never live authoring state. The actual batch below uses the
-	// original lock/context boundary and propagates linked instances once.
-	const auto prepare = [&](const auto& operation) {
-		detail::placementCancellationCheckpoint();
-		auto isolated = *document;
-		isolated.scene = {}; isolated.openSceneGroups.clear(); isolated.activeSceneNode.clear(); isolated.sceneCreationBeforeOpen.clear();
-		isolated.undoStack.clear(); isolated.redoStack.clear(); isolated.savedUndoDepth = 0;
-		if (!operation(&isolated)) { return false; }
-		if (!isolated.undoStack.isEmpty()) { batch.children.push_back(isolated.undoStack.last()); }
-		return true;
-	};
+	// Build validated commands directly against the read-only source document
+	// without cloning the full LevelMapDocument per brush.
 	for (auto it = brushes.cbegin(); it != brushes.cend(); ++it) {
-		if (!prepare([&](auto* isolated) { return replaceLevelMapBrushGeometry(isolated,it.key(),it.value(),error); })) { return false; }
+		detail::placementCancellationCheckpoint();
+		LevelMapUndoCommand child;
+		bool hasChange = false;
+		if (!prepareReplaceBrushGeometryCommand(document, it.key(), it.value(), &child, &hasChange, error)) { return false; }
+		if (hasChange) { batch.children.push_back(std::move(child)); }
 	}
-	if (!patches.isEmpty() && !prepare([&](auto* isolated) { return replaceLevelMapPatches(isolated,patches,error); })) { return false; }
+	if (!patches.isEmpty()) {
+		detail::placementCancellationCheckpoint();
+		LevelMapUndoCommand child;
+		bool hasChange = false;
+		if (!prepareReplacePatchesCommand(document, patches, &child, &hasChange, error)) { return false; }
+		if (hasChange) { batch.children.push_back(std::move(child)); }
+	}
 	if (batch.children.empty()) { return true; }
 	detail::placementCheckpoint(LevelPlacementPhase::Finalizing);
 	const auto before = *document;
@@ -19166,11 +19329,17 @@ bool intersectLevelMapSelection(LevelMapDocument* document, QString* error)
 	}
 	const int entityId = document->brushes.at(order.first()).entityId;
 	for (const int index : std::as_const(order)) {
-		if (document->brushes.at(index).entityId != entityId) {
+		const LevelMapBrush& brush = document->brushes.at(index);
+		if (brush.entityId != entityId) {
 			return fail(QCoreApplication::translate("SlopStudioLevelMap", "Intersect brushes of one entity at a time."));
+		}
+		if (brush.startLine > 0 && !objectOwnsItsLines(*document, brush.startLine, brush.endLine)) {
+			return fail(QCoreApplication::translate("SlopStudioLevelMap", "Brush %1 writes its faces on lines shared with other text, so it cannot be cut.").arg(brush.id));
 		}
 	}
 	LevelMapBrush current = document->brushes.at(order.first());
+	const int firstBrushId = current.id;
+	bool cutAny = false;
 	int nextId = 0;
 	for (const LevelMapBrush& brush : document->brushes) {
 		nextId = std::max(nextId, brush.id + 1);
@@ -19218,19 +19387,32 @@ bool intersectLevelMapSelection(LevelMapDocument* document, QString* error)
 			cut->id = nextId++;
 			cut->entityId = entityId;
 			current = *cut;
+			cutAny = true;
 		}
 	}
 	LevelMapUndoCommand command;
 	command.commandKind = QStringLiteral("replace-objects");
 	command.objectKind = QStringLiteral("brush");
-	command.objectId = document->brushes.at(order.first()).id;
-	for (int step = 0; step < order.size(); ++step) {
-		const int index = order.at(step);
-		replaceBrushInCommand(*document, &command, document->brushes.at(index), index, step == 0 ? QVector<LevelMapBrush> {current} : QVector<LevelMapBrush> {});
+	command.objectId = firstBrushId;
+	if (!cutAny) {
+		// Brush 0 already lies wholly inside the remaining brushes: keep it
+		// untouched in place and remove only the enclosing brushes.
+		command.hasSelectionSnapshot = true;
+		command.selectionSnapshot = document->selection;
+		command.selectionResult = {{LevelMapSelectionKind::QuakeBrush, firstBrushId}};
+		for (int step = 1; step < order.size(); ++step) {
+			const int index = order.at(step);
+			replaceBrushInCommand(*document, &command, document->brushes.at(index), index, {});
+		}
+	} else {
+		for (int step = 0; step < order.size(); ++step) {
+			const int index = order.at(step);
+			replaceBrushInCommand(*document, &command, document->brushes.at(index), index, step == 0 ? QVector<LevelMapBrush> {current} : QVector<LevelMapBrush> {});
+		}
 	}
 	command.description = QCoreApplication::translate("SlopStudioLevelMap", "Intersect %n brush(es)", nullptr, static_cast<int>(order.size()));
 	command.undoDescription = QCoreApplication::translate("SlopStudioLevelMap", "Put %n intersected brush(es) back", nullptr, static_cast<int>(order.size()));
-	if (!commitBrushReplacement(document, &command)) {
+	if (!commitBrushReplacement(document, &command, cutAny)) {
 		return fail(QCoreApplication::translate("SlopStudioLevelMap", "The brushes to intersect are no longer in the map."));
 	}
 	return true;

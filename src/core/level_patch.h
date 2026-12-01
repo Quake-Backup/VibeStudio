@@ -74,6 +74,8 @@ struct LevelPatchCreateRequest {
 	// facets. The texture coordinates keep the round shape's mapping, as
 	// upstream re-disperses after mapping.
 	bool square = false;
+	// idTech4 maps keep the full "textures/..." material path on patchDef2 too.
+	bool keepTexturePrefix = false;
 };
 
 // The shape ids createLevelPatch() takes, in menu order. "cone" tapers

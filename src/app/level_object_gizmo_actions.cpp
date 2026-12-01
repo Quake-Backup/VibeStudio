@@ -135,10 +135,9 @@ void ApplicationShell::setLevelObjectTool(int tool)
 	const int next = tool == static_cast<int>(LevelObjectTool::Translate) || tool == static_cast<int>(LevelObjectTool::Rotate)
 			|| tool == static_cast<int>(LevelObjectTool::Scale) || tool == static_cast<int>(LevelObjectTool::Transform)
 		? tool : static_cast<int>(LevelObjectTool::Select);
-	// One tool at a time: an object tool ends the Shear Tool, as TrenchBroom's
-	// tool box does.
-	if (next != static_cast<int>(LevelObjectTool::Select) && m_levelMapViewport && m_levelMapViewport->shearMode()) {
-		setLevelShearMode(false);
+	// One tool at a time: an object tool ends any other active modal tool.
+	if (next != static_cast<int>(LevelObjectTool::Select)) {
+		deactivateOtherLevelTools(levelObjectToolId(static_cast<LevelObjectTool>(next)));
 	}
 	for (auto* view : std::as_const(m_levelPlanViews)) { view->objectGizmo()->finish(false); }
 	if (m_levelMap3D) { m_levelMap3D->objectGizmo()->finish(false); }

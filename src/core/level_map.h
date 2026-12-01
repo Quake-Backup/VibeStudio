@@ -458,6 +458,8 @@ struct LevelMapUndoCommand {
 	QSet<QString> visibilityLayerTransfers;
 	mutable QSet<QString> shownBeforeLayerTransfer;
 	QByteArray udmfBefore, udmfAfter;
+	bool udmfBeforeCompressed = false;
+	bool udmfAfterCompressed = false;
 	// Native UDMF edits distinguish ordinary things from node-builder inputs.
 	bool udmfNodeInputsChanged = false;
 	bool hasSceneSnapshot = false;
@@ -634,6 +636,9 @@ struct LevelMapDocument {
 	QVector<LevelMapUndoCommand> undoStack;
 	QVector<LevelMapUndoCommand> redoStack;
 	int undoLimit = 200;
+	// Maximum estimated bytes kept across undoStack (0 disables byte eviction).
+	// At least the most recent undo step is always retained.
+	qint64 undoMemoryBudgetBytes = 64 * 1024 * 1024;
 	// What the last edit's linked group updates could not do, such as linked
 	// groups changed in different ways at once; the studio shows and clears
 	// it, and saving reports what is still out of sync. Session only.

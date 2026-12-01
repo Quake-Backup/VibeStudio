@@ -1,6 +1,7 @@
 #include "core/audio_level.h"
 
 #include "core/level_document.h"
+#include "core/level_idtech4.h"
 #include "core/package_staging.h"
 
 #include <QCoreApplication>
@@ -25,7 +26,9 @@ bool fail(QString* error, const QString& message)
 LevelSoundTarget levelSoundTarget(const LevelMapDocument& document)
 {
 	LevelSoundTarget target{document.format, {}};
-	if (document.format == LevelMapFormat::Quake3Map) {
+	if (levelMapIsIdTech4(document)) {
+		target.game = QStringLiteral("idtech4");
+	} else if (document.format == LevelMapFormat::Quake3Map) {
 		target.game = QStringLiteral("quake3");
 	} else if (document.format == LevelMapFormat::QuakeMap) {
 		// Context refreshes must not split or scan an entire large map. Recognize
@@ -34,8 +37,7 @@ LevelSoundTarget levelSoundTarget(const LevelMapDocument& document)
 		const auto prefix = text.first(qMin<qsizetype>(text.size(), 128));
 		const auto newline = prefix.indexOf(QLatin1Char('\n'));
 		if ((newline >= 0 || text.size() <= 128) &&
-		    prefix.first(newline < 0 ? prefix.size() : newline).trimmed() ==
-		        QString::fromLatin1(kQuake2MapTargetHeader).trimmed()) {
+		    quakeMapDeclaredGame(prefix.first(newline < 0 ? prefix.size() : newline)) == QuakeMapDeclaredGame::Quake2) {
 			target.game = QStringLiteral("quake2");
 		}
 	}
@@ -49,6 +51,11 @@ LevelSoundPlan planLevelSound(const LevelSoundTarget& target, const LevelSoundRe
 		plan.error = message;
 		return plan;
 	};
+	if (target.game == QStringLiteral("idtech4")) {
+		return invalid(QCoreApplication::translate(
+		    "SlopStudioAudio", "idTech4 maps use speaker entities with s_shader rather than Quake III target_speaker "
+		                       "WAV placement. Deliver the sound to the package and place it from the Sounds tab."));
+	}
 	if (target.format != LevelMapFormat::QuakeMap && target.format != LevelMapFormat::Quake3Map) {
 		return invalid(QCoreApplication::translate(
 		    "SlopStudioAudio", "Open a Quake II or Quake III map to place a sound. Other games use package "

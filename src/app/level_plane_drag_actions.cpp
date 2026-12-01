@@ -59,9 +59,9 @@ void ApplicationShell::setLevelBuildTool(bool enabled)
 		statusBar()->showMessage(tr("The Build tool works on brushes. Open a Quake, Quake II or Quake III map."), 6000);
 		enabled = false;
 	}
-	// One tool at a time: Build ends the Shear Tool, as the object tools do.
-	if (enabled && m_levelMapViewport && m_levelMapViewport->shearMode()) {
-		setLevelShearMode(false);
+	// One tool at a time: Build ends any other active modal tool.
+	if (enabled) {
+		deactivateOtherLevelTools(QStringLiteral("build"));
 	}
 	const bool changed = enabled != m_levelBuildToolOn;
 	m_levelBuildToolOn = enabled;

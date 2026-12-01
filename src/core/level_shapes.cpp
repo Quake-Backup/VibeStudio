@@ -1,5 +1,6 @@
 #include "core/level_shapes.h"
 #include "core/level_clipper.h"
+#include "core/level_idtech4.h"
 
 #include "core/level_patch.h"
 #include "core/level_primitive.h"
@@ -443,8 +444,11 @@ bool addLevelMapShape(LevelMapDocument* document, const LevelShapeRequest& reque
 		LevelPatchCreateRequest create;
 		LevelMapPatch patch;
 		int patchId = -1;
-		if (!levelShapePatchRequest(request, &create, error) || !createLevelPatch(create, &patch, error)
-			|| !addLevelMapPatch(document, patch, &patchId, error)) {
+		if (!levelShapePatchRequest(request, &create, error)) {
+			return false;
+		}
+		create.keepTexturePrefix = document && levelMapIsIdTech4(*document);
+		if (!createLevelPatch(create, &patch, error) || !addLevelMapPatch(document, patch, &patchId, error)) {
 			return false;
 		}
 		if (brushIds) {

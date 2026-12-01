@@ -9,6 +9,7 @@
 
 #include <QAction>
 #include <QCoreApplication>
+#include <QLineEdit>
 #include <QPushButton>
 #include <QVBoxLayout>
 
@@ -104,6 +105,16 @@ const QList<ToolGroup>& toolGroups()
 
 void ApplicationShell::buildLevelToolsPage(SidebarPage* page)
 {
+	m_levelToolsFilter = new QLineEdit;
+	m_levelToolsFilter->setObjectName(QStringLiteral("levelToolsFilter"));
+	m_levelToolsFilter->setPlaceholderText(tr("Filter tools…"));
+	m_levelToolsFilter->setClearButtonEnabled(true);
+	m_levelToolsFilter->setMinimumWidth(0);
+	m_levelToolsFilter->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+	m_levelToolsFilter->setAccessibleName(tr("Filter level tools"));
+	m_levelToolsFilter->setAccessibleDescription(tr("Type part of a command or section name to filter the tools below."));
+	connect(m_levelToolsFilter, &QLineEdit::textChanged, this, [this]() { filterLevelToolsPage(); });
+	page->addWidget(m_levelToolsFilter);
 	for (const ToolGroup& group : toolGroups()) {
 		auto* body = new QWidget;
 		body->setObjectName(QStringLiteral("levelTools-%1").arg(QLatin1String(group.id)));
@@ -143,6 +154,42 @@ void ApplicationShell::buildLevelToolsPage(SidebarPage* page)
 	refreshLevelToolsPage();
 }
 
+void ApplicationShell::filterLevelToolsPage()
+{
+	if (m_levelToolSections.isEmpty()) {
+		return;
+	}
+	const QString query = m_levelToolsFilter ? m_levelToolsFilter->text().trimmed() : QString();
+	const bool filtering = !query.isEmpty();
+	for (auto it = m_levelToolSections.cbegin(); it != m_levelToolSections.cend(); ++it) {
+		SidebarSection* section = it.value();
+		if (!section) {
+			continue;
+		}
+		const bool allowed = section->property("formatAllowed").toBool();
+		const auto buttons = section->body() ? section->body()->findChildren<QPushButton*>() : QList<QPushButton*>();
+		bool toolRows = false;
+		bool anyMatch = false;
+		const bool titleMatch = !filtering || section->title().contains(query, Qt::CaseInsensitive);
+		for (QPushButton* button : buttons) {
+			if (!button->property("sidebarToolRow").toBool()) {
+				continue;
+			}
+			toolRows = true;
+			const bool match = titleMatch || button->text().contains(query, Qt::CaseInsensitive)
+				|| button->toolTip().contains(query, Qt::CaseInsensitive)
+				|| button->objectName().contains(query, Qt::CaseInsensitive);
+			button->setVisible(!filtering || match);
+			anyMatch |= match;
+		}
+		const bool showSection = allowed && (!filtering || (toolRows ? anyMatch : titleMatch));
+		section->setVisible(showSection);
+		if (filtering && showSection) {
+			section->setExpanded(true);
+		}
+	}
+}
+
 void ApplicationShell::refreshLevelToolsPage()
 {
 	if (m_levelToolSections.isEmpty()) {
@@ -169,8 +216,11 @@ void ApplicationShell::refreshLevelToolsPage()
 		{QStringLiteral("region"), quake || unknown},
 	};
 	for (auto it = m_levelToolSections.cbegin(); it != m_levelToolSections.cend(); ++it) {
-		it.value()->setVisible(shown.value(it.key(), true));
+		const bool allowed = shown.value(it.key(), true);
+		it.value()->setProperty("formatAllowed", allowed);
+		it.value()->setVisible(allowed);
 	}
+	filterLevelToolsPage();
 }
 
 } // namespace slopstudio

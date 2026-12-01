@@ -385,9 +385,10 @@ void LevelSurfaceTools::updateRows()
 		// A label longer than the panel is wide, at large text or in a long
 		// translation, ends in an ellipsis; the tooltip and accessible name
 		// keep the command's whole name.
+		const Qt::TextElideMode elideMode = layoutDirection() == Qt::RightToLeft ? Qt::ElideLeft : Qt::ElideRight;
 		for (QToolButton* button : std::as_const(buttons)) {
 			const QString full = button->property("fullText").toString();
-			const QString shown = button->fontMetrics().elidedText(full, Qt::ElideRight, std::max(1, width - chrome(button)));
+			const QString shown = button->fontMetrics().elidedText(full, elideMode, std::max(1, width - chrome(button)));
 			if (button->text() != shown) { button->setText(shown); }
 		}
 	}

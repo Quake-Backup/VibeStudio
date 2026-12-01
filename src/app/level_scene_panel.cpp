@@ -12,6 +12,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QShortcut>
 #include <QSignalBlocker>
 #include <QTimer>
 #include <QTreeWidget>
@@ -161,6 +162,19 @@ LevelScenePanel::LevelScenePanel(LevelMapDocument* document, QWidget* parent) : 
 	});
 	connect(m_rename, &QPushButton::clicked, this,
 			[this] { edit([&](QString* error) { return renameLevelSceneNode(m_document, currentId(), m_name->text(), error); }); });
+	connect(m_name, &QLineEdit::returnPressed, this, [this] {
+		if (m_rename && m_rename->isEnabled()) {
+			m_rename->click();
+		}
+	});
+	auto* renameShortcut = new QShortcut(QKeySequence(Qt::Key_F2), m_tree);
+	renameShortcut->setContext(Qt::WidgetWithChildrenShortcut);
+	connect(renameShortcut, &QShortcut::activated, this, [this] {
+		if (m_rename && m_rename->isEnabled() && m_name && m_name->isEnabled()) {
+			m_name->setFocus(Qt::ShortcutFocusReason);
+			m_name->selectAll();
+		}
+	});
 	connect(m_move, &QPushButton::clicked, this, [this] {
 		edit([&](QString* error) { return reparentLevelSceneNode(m_document, currentId(), m_parent->currentData().toString(), error); });
 	});

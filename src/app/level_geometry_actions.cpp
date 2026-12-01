@@ -486,13 +486,7 @@ void ApplicationShell::setLevelComponentMode(int mode, bool convertSelection)
 	if (mode != 0) {
 		// Construction and material tools give way to shared component editing.
 		m_levelPickedFaces.clear();
-		if (m_levelMapViewport && m_levelMapViewport->clipMode()) {
-			setLevelMapClipMode(false);
-		}
-		setLevelShearMode(false);
-		setLevelRegionDrawMode(false);
-		setLevelBrushAssembleTool(false);
-		if (m_levelMap3D) { m_levelMap3D->setSurfaceTool(ModelViewportSurfaceTool::None); }
+		deactivateOtherLevelTools(QStringLiteral("vertex"));
 	}
 	for (MapViewport* view : std::as_const(m_levelPlanViews)) {
 		const QSignalBlocker blocker(view);
@@ -928,8 +922,7 @@ void ApplicationShell::setLevelRegionDrawMode(bool enabled)
 		enabled = false;
 	}
 	if (enabled) {
-		setLevelComponentMode(0);
-		setLevelBrushAssembleTool(false);
+		deactivateOtherLevelTools(QStringLiteral("region-draw"));
 		if (!levelMap2DShowing()) {
 			setLevelMap3D(false);
 		}

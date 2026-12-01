@@ -211,17 +211,7 @@ void ApplicationShell::setLevelBrushAssembleTool(bool enabled)
 	const bool was = levelBrushAssembleActive();
 	if (enabled) {
 		// One tool at a time, as TrenchBroom's exclusive tool groups have it.
-		if (m_levelMapViewport->clipMode()) {
-			setLevelMapClipMode(false);
-		}
-		setLevelComponentMode(0);
-		setLevelShearMode(false);
-		setLevelRegionDrawMode(false);
-		setLevelMaterialTool(0);
-		for (auto* view : std::as_const(m_levelPlanViews)) {
-			view->setDrawMode(false);
-			view->setShapeDrawMode(false);
-		}
+		deactivateOtherLevelTools(QStringLiteral("assemble"));
 	}
 	for (auto* view : std::as_const(m_levelPlanViews)) {
 		const QSignalBlocker blocker(view);

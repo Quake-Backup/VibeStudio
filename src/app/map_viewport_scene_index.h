@@ -4,8 +4,12 @@
 #include "core/map_geometry.h"
 #include <QHash>
 #include <QPair>
+#include <QRectF>
+#include <array>
 
 namespace slopstudio {
+
+enum class MapViewportProjection;
 
 // Scene-local offsets, never pointers into copy-on-write document arrays. Sibling
 // panes share the Qt hashes until a new document/filter generation is adopted.
@@ -25,11 +29,22 @@ public:
 	}
 	[[nodiscard]] const MapBrushGeometry* brush(const QVector<MapBrushGeometry>& brushes, int id) const;
 	[[nodiscard]] const DoomSectorOutline* sector(const QVector<DoomSectorOutline>& sectors, int id) const;
+	// Returns sorted, unique brush offsets whose projected bounds may overlap
+	// `rect`. Returns std::nullopt when no spatial index is built (small maps),
+	// letting callers iterate `brushes` directly with zero allocation.
+	[[nodiscard]] bool hasBrushGrid() const { return m_hasBrushGrid; }
+	[[nodiscard]] QVector<qsizetype> brushesInRect(MapViewportProjection projection, const QRectF& rect) const;
 
 private:
+	struct BrushGrid {
+		QHash<QPair<int, int>, QVector<qsizetype>> cells;
+		QVector<qsizetype> large;
+	};
 	QHash<QPair<int, int>, qsizetype> m_objects;
 	QHash<int, qsizetype> m_brushes;
 	QHash<int, qsizetype> m_sectors;
+	std::array<BrushGrid, 3> m_brushGrids;
+	bool m_hasBrushGrid = false;
 };
 
 } // namespace slopstudio

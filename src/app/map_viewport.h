@@ -518,6 +518,7 @@ Q_SIGNALS:
 	void drawModeChanged(bool enabled);
 	void shapeDrawModeChanged(bool enabled);
 	void shearModeChanged(bool enabled);
+	void escapeActiveToolRequested();
 	void makeSectorModeChanged(bool enabled);
 	// A point in map units, to make a sector of the lines around.
 	void sectorMakeRequested(const QPointF& point);
@@ -742,6 +743,7 @@ private:
 	// whether any selected one's body holds it, which a drag then moves.
 	[[nodiscard]] MapViewportHit bodyHitAt(const QPointF& viewPoint) const;
 	[[nodiscard]] bool selectionBodyAt(const QPointF& viewPoint) const;
+	[[nodiscard]] QVector<LevelMapSelectionRef> objectsAt(const QPointF& viewPoint, bool includeEdgeFallback) const;
 	// A point in the drawing plane under `viewPoint`, on the grid while
 	// snapping is on.
 	[[nodiscard]] QPointF snappedPlanePoint(const QPointF& viewPoint) const;
@@ -759,6 +761,7 @@ private:
 	MapViewportSceneIndex m_sceneIndex;
 	mutable MapPlanWires m_planWires;
 	mutable MapPlanWireFrame m_planWireFrame;
+	mutable quint64 m_planWireFrameScene = 0;
 	mutable bool m_planWiresComputed = false;
 	// Selection is a separate layer: changing it never rebuilds the base image.
 	mutable MapPlanWires m_selectionWires;

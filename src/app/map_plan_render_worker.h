@@ -2,10 +2,10 @@
 
 #include "app/map_plan_renderer.h"
 #include <QObject>
+#include <QThreadPool>
 #include <memory>
 #include <optional>
 
-class QThread;
 namespace slopstudio {
 
 struct MapPlanRenderResult {
@@ -31,7 +31,8 @@ private:
 	struct Work;
 	std::shared_ptr<Work> m_work;
 	std::optional<MapPlanRenderRequest> m_pending;
-	QThread* m_thread = nullptr;
+	QThreadPool m_pool;
+	bool m_running = false;
 	void startNext();
 };
 

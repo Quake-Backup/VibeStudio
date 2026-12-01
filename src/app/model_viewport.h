@@ -50,13 +50,13 @@
 #include <QSet>
 #include <QString>
 #include <QStringList>
+#include <QThreadPool>
 #include <QVector>
 #include <QWidget>
 #include <functional>
 #include <memory>
 
 class QTimer;
-class QThread;
 
 namespace slopstudio {
 
@@ -217,6 +217,8 @@ public:
 	// A true result dispatches a hit; the owner can still reject a locked target.
 	void setMaterialGesturesEnabled(bool enabled);
 	[[nodiscard]] bool materialGesturesEnabled() const { return m_materialGesturesEnabled; }
+	void setLevelCameraMode(bool enabled);
+	[[nodiscard]] bool levelCameraMode() const { return m_levelCameraMode; }
 	bool materialGestureAt(const QPointF& point, Qt::MouseButton button, Qt::KeyboardModifiers modifiers);
 	bool beginMaterialStroke(const QPointF& point, Qt::MouseButton button, Qt::KeyboardModifiers modifiers);
 	bool extendMaterialStroke(const QPointF& point, Qt::KeyboardModifiers modifiers);
@@ -772,6 +774,7 @@ Q_SIGNALS:
 	void brushAssembleToolChanged(bool enabled);
 	void brushAssembleStateChanged();
 	void brushAssembleRequested();
+	void escapeActiveToolRequested();
 
 protected:
 	void paintEvent(QPaintEvent* event) override;
@@ -1117,7 +1120,8 @@ private:
 	quint64 m_rasterRevision = 0;
 	quint64 m_baseRasterRevision = 0;
 	quint64 m_rasterContentRevision = 0;
-	QThread* m_rasterThread = nullptr;
+	QThreadPool m_rasterPool;
+	bool m_rasterRunning = false;
 	std::shared_ptr<RasterWork> m_rasterWork;
 	std::shared_ptr<RasterWork> m_presentedRaster;
 	std::shared_ptr<RasterWork> m_materialStrokeRaster;
@@ -1184,6 +1188,7 @@ private:
 	CameraViewControls m_controls;
 	QString m_controlsHelp;
 	QString m_viewLabel;
+	bool m_levelCameraMode = false;
 	bool m_perspective = false;
 	bool m_perspectivePlaced = false;
 	ModelVec3 m_eye;

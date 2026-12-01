@@ -3,12 +3,14 @@
 #include "core/package_copy.h"
 #include "core/package_copy_store.h"
 #include "app/map_viewport.h"
+#include "app/studio_progress.h"
 #include "app/ui_primitives.h"
 
 #include <QCloseEvent>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDir>
+#include <QEventLoop>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QLabel>
@@ -189,10 +191,29 @@ bool ApplicationShell::saveLevelDocument(const QString& path, bool overwrite, QS
 		label->setText(tr("Cancelling map save…"));
 	};
 	connect(buttons, &QDialogButtonBox::rejected, &progress, &QDialog::reject);
-	connect(worker, &QThread::finished, &progress, &QDialog::accept);
+	bool finished = false;
+	QEventLoop events;
+	connect(worker, &QThread::finished, &progress, [&]() {
+		finished = true;
+		if (progress.isVisible()) {
+			progress.accept();
+		}
+		events.quit();
+	});
+	const int workToken = studioWorkTracker().begin(tr("Saving %1").arg(QFileInfo(path).fileName()));
+	// Fast saves complete without flashing a modal dialog; slower writes show
+	// the cancellable progress dialog after a short delay.
+	QTimer::singleShot(200, &progress, [&]() {
+		if (!finished) {
+			progress.open();
+		}
+	});
 	worker->start();
-	progress.exec();
+	if (!finished) {
+		events.exec();
+	}
 	worker->wait();
+	studioWorkTracker().end(workToken);
 	delete worker;
 	if (!report.succeeded()) {
 		const QString message = report.errors.join(QStringLiteral("; "));
@@ -206,10 +227,25 @@ bool ApplicationShell::saveLevelDocument(const QString& path, bool overwrite, QS
 		return false;
 	}
 	const QString previousSourceKey = QStringLiteral("%1|%2").arg(snapshot.sourcePath,snapshot.mapName);
-	const bool preserveViewport = m_levelMapViewportSourceKey == previousSourceKey
-		&& m_levelMapDocument.revision == snapshot.revision && m_levelMapDocument.sourcePath == snapshot.sourcePath
+	const bool unchangedDuringSave = m_levelMapDocument.revision == snapshot.revision
+		&& m_levelMapDocument.sourcePath == snapshot.sourcePath
 		&& m_levelMapDocument.mapName == snapshot.mapName;
-	adoptLevelDocumentSave(&m_levelMapDocument, report);
+	const bool preserveViewport = m_levelMapViewportSourceKey == previousSourceKey && unchangedDuringSave;
+	if (unchangedDuringSave) {
+		adoptLevelDocumentSave(&m_levelMapDocument, report);
+	} else {
+		// Newer edits arrived while the modal save dialog ran: keep the new
+		// file binding and hash without marking the newer revision saved.
+		m_levelMapDocument.sourcePath = report.outputPath;
+		m_levelMapDocument.outputPath = report.outputPath;
+		m_levelMapDocument.sourceContentHash = report.contentHash;
+		m_levelMapDocument.sceneStorage = report.sceneStorage;
+		if (m_levelMapDocument.format != LevelMapFormat::DoomWad) {
+			m_levelMapDocument.mapName = QFileInfo(report.outputPath).fileName();
+		}
+		m_levelMapDocument.savedUndoDepth = -1;
+		m_levelMapDocument.editState = QStringLiteral("modified");
+	}
 	if (preserveViewport) {
 		// First save / Save As rebinds this document. Keep its component picks,
 		// tool and camera just as for an ordinary edit; draft publication still

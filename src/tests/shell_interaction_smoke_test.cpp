@@ -2738,8 +2738,9 @@ void checkMapClip(ApplicationShell& shell)
 	// 3D Preview shows the map's brushes in place of the 2D view, and the
 	// same command brings the 2D view back.
 	auto* preview = shell.findChild<ModelViewport*>(QStringLiteral("mapPreview3D"));
-	check(preview && trigger(shell, "map.toggle3D") && preview->isVisible() && !map->isVisible() && preview->hasMesh()
-			&& preview->mesh().triangleCount == 12 && action(shell, "map.toggle3D")->isChecked(),
+	check(preview && trigger(shell, "map.toggle3D") && preview->isVisible() && !map->isVisible()
+			&& QTest::qWaitFor([preview] { return preview->hasMesh() && preview->mesh().triangleCount == 12; }, 5000)
+			&& action(shell, "map.toggle3D")->isChecked(),
 		"3D Preview should show the floor brush's twelve triangles in place of the 2D view.");
 	check(preview && trigger(shell, "map.frameSelection") && settleModel(preview),
 		"Selection framing should place the floor in the camera before picking it.");

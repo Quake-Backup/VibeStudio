@@ -693,6 +693,65 @@ int main(int argc, char** argv)
 		ok &= expect(!collapseLevelMapUndoSteps(&document, 99, QString(), QString(), &error), "folding more steps than exist is refused");
 	}
 
+	// CSG Intersect when brush 0 lies wholly inside brush 1 must keep brush 0 on save and reload.
+	{
+		LevelMapDocument document = fixture(QStringLiteral("quake"));
+		int inner = -1, outer = -1;
+		ok &= expect(addLevelMapBoxBrush(&document, {16, 16, 16, true}, {48, 48, 48, true}, QStringLiteral("WALL"), &inner, &error)
+				&& addLevelMapBoxBrush(&document, {0, 0, 0, true}, {64, 64, 64, true}, QStringLiteral("WALL"), &outer, &error),
+			"add nested brushes for intersect", error);
+		const QByteArray initial = serializeLevelMap(document).bytes;
+		LevelMapDocument loaded;
+		ok &= expect(loadLevelMapBytes({QStringLiteral("nested.map"), {}, QStringLiteral("quake")}, initial, &loaded, &error),
+			"reload nested brushes so both have source lines", error);
+		const int brushCountBefore = loaded.brushes.size();
+		const int innerId = loaded.brushes.at(brushCountBefore - 2).id;
+		const int outerId = loaded.brushes.at(brushCountBefore - 1).id;
+		ok &= expect(setLevelMapSelection(&loaded, {{LevelMapSelectionKind::QuakeBrush, innerId}, {LevelMapSelectionKind::QuakeBrush, outerId}}, &error)
+				&& intersectLevelMapSelection(&loaded, &error),
+			"intersect nested brushes", error);
+		const QByteArray saved = serializeLevelMap(loaded).bytes;
+		LevelMapDocument reopened;
+		ok &= expect(loadLevelMapBytes({QStringLiteral("nested.map"), {}, QStringLiteral("quake")}, saved, &reopened, &error)
+				&& reopened.brushes.size() == brushCountBefore - 1,
+			"surviving inner brush must not be dropped on save", error);
+		ok &= expect(undoLevelMapEdit(&loaded, &error) && serializeLevelMap(loaded).bytes == initial,
+			"undo restores both nested brushes exactly", error);
+	}
+
+	// remove-property redo keeps entity.origin and entity.className in sync; UTF-8 BOM + TrenchBroom Quake 2 header stays QuakeMap.
+	{
+		const QByteArray bomQ2 = QByteArray("\xEF\xBB\xBF// Game: Quake 2\n{\n\"classname\" \"worldspawn\"\n{\n( 0 0 0 ) ( 0 64 0 ) ( 64 0 0 ) textures/base/wall 0 0 0 1 1\n}\n}\n{\n\"classname\" \"light\"\n\"origin\" \"16 32 48\"\n}\n");
+		LevelMapDocument bomDoc;
+		ok &= expect(loadLevelMapBytes({QStringLiteral("tb_q2.map"), {}, {}}, bomQ2, &bomDoc, &error)
+				&& bomDoc.format == LevelMapFormat::QuakeMap && bomDoc.engineFamily == QStringLiteral("idTech2"),
+			"BOM-prefixed TrenchBroom Quake 2 map stays idTech2 QuakeMap", error);
+		const int lightId = bomDoc.entities.last().id;
+		ok &= expect(removeLevelMapEntityProperty(&bomDoc, lightId, QStringLiteral("origin"), &error)
+				&& !bomDoc.entities.last().origin.valid
+				&& undoLevelMapEdit(&bomDoc, &error) && bomDoc.entities.last().origin.valid
+				&& redoLevelMapEdit(&bomDoc, &error) && !bomDoc.entities.last().origin.valid,
+			"remove-property redo clears cached entity origin", error);
+	}
+
+	// Doom 16-bit sector/sidedef bounds and entity-mirror move validation.
+	{
+		LevelMapCreateRequest create;
+		create.game = QStringLiteral("doom");
+		LevelMapDocument doom;
+		ok &= expect(createLevelMap(create, &doom, &error), "create doom map for bounds checks", error);
+		ok &= expect(!setLevelMapSectorProperty(&doom, 0, QStringLiteral("floorheight"), QStringLiteral("40000"), &error),
+			"out-of-range Doom sector floorheight refused");
+		ok &= expect(!setLevelMapSectorProperty(&doom, 0, QStringLiteral("lightlevel"), QStringLiteral("40000"), &error),
+			"out-of-range Doom sector lightlevel refused");
+		ok &= expect(!setLevelMapSidedefProperty(&doom, 0, QStringLiteral("offsetx"), QStringLiteral("40000"), &error),
+			"out-of-range Doom sidedef offset refused");
+		ok &= expect(!moveLevelMapObject(&doom, QStringLiteral("entity"), 0, 0.5, 0.0, 0.0, &error),
+			"moving Doom thing via entity mirror enforces whole-unit placement");
+		ok &= expect(!moveLevelMapObject(&doom, QStringLiteral("entity"), 0, 40000.0, 0.0, 0.0, &error),
+			"moving Doom thing via entity mirror enforces 16-bit bounds");
+	}
+
 	std::cout << (ok ? "level map tools smoke passed" : "level map tools smoke failed") << "\n";
 	return ok ? 0 : 1;
 }

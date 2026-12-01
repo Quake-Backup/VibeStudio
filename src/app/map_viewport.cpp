@@ -467,7 +467,10 @@ MapViewport::MapViewport(QWidget* parent)
 		if (result.sceneRevision != m_sceneRevision || result.projection != m_projection) { return; }
 		if (result.wiresComputed) { m_planWires = result.wires; m_planWiresComputed = true; }
 		if (m_planRequestedScene == m_sceneRevision && !result.baseFrame.image.isNull()
-			&& !sameMapPlanView(m_planWireFrame, m_planRequestedView)) { m_planWireFrame = result.baseFrame; }
+			&& (m_planWireFrameScene != m_sceneRevision || !sameMapPlanView(m_planWireFrame, m_planRequestedView))) {
+			m_planWireFrame = result.baseFrame;
+			m_planWireFrameScene = result.sceneRevision;
+		}
 		if (result.selectionRevision == m_selectionRevision) {
 			if (result.selectionWiresComputed) { m_selectionWires = result.selectionWires; m_selectionWiresComputed = true; }
 			if (m_planRequestedScene == m_sceneRevision && !result.selectionFrame.image.isNull()
@@ -476,7 +479,8 @@ MapViewport::MapViewport(QWidget* parent)
 		if (result.sceneRevision == m_planRequestedScene && result.selectionRevision == m_planRequestedSelection
 			&& sameMapPlanView(result.view, m_planRequestedView)) {
 			m_planRenderFailed = result.failed;
-			m_planRenderPending = !result.failed && (m_planWireFrame.image.isNull() || !sameMapPlanView(m_planWireFrame, m_planRequestedView)
+			m_planRenderPending = !result.failed && (m_planWireFrame.image.isNull() || m_planWireFrameScene != m_sceneRevision
+				|| !sameMapPlanView(m_planWireFrame, m_planRequestedView)
 				|| (!m_selection.isEmpty() && (m_selectionWireFrame.image.isNull() || !sameMapPlanView(m_selectionWireFrame, m_planRequestedView))));
 		}
 		setAccessibleDescription(accessibleSummary()); update(); Q_EMIT renderCompleted();
@@ -594,6 +598,8 @@ void MapViewport::paintOverlayImage(QPainter& painter, const QImage& image, cons
 void MapViewport::setDocument(const LevelMapDocument& document, const MapBrushGeometryCache* prepared)
 {
 	m_texturedFaces.clear(); m_texturedFaceKeys.clear();
+	m_planWireFrame = {};
+	m_planWireFrameScene = 0;
 	// A different map shows everything again.
 	if (prepared) { m_brushGeometryCache = *prepared; }
 	else { m_brushGeometryCache.clear(); }
@@ -775,6 +781,8 @@ void MapViewport::clearDocument()
 	m_hasWorkZone = false;
 	m_hasCameraBrushDraft = false;
 	m_hasDocument = false;
+	m_planWireFrame = {};
+	m_planWireFrameScene = 0;
 	rebuildGeometry();
 	m_brushGeometry.clear();
 	m_sectorOutlines.clear();
@@ -839,7 +847,13 @@ void MapViewport::synchronizeSceneFrom(const MapViewport& source, bool frame)
 		m_sourceIndex = source.m_sourceIndex;
 		m_sceneIndex = source.m_sceneIndex;
 		m_planWires = m_projection == source.m_projection ? source.m_planWires : MapPlanWires();
-		m_planWireFrame = m_projection == source.m_projection ? source.m_planWireFrame : MapPlanWireFrame();
+		if (m_projection == source.m_projection && !source.m_planWireFrame.image.isNull()) {
+			m_planWireFrame = source.m_planWireFrame;
+			m_planWireFrameScene = source.m_planWireFrameScene;
+		} else if (!source.m_hasDocument) {
+			m_planWireFrame = {};
+			m_planWireFrameScene = 0;
+		}
 		m_planWiresComputed = m_projection == source.m_projection && source.m_planWiresComputed;
 		m_planRenderWeight = source.m_planRenderWeight;
 		m_hasDocument = source.m_hasDocument;
@@ -904,6 +918,7 @@ void MapViewport::setProjection(MapViewportProjection projection)
 	retirePlanRender();
 	m_planWires = {};
 	m_planWireFrame = {};
+	m_planWireFrameScene = 0;
 	m_planWiresComputed = false;
 	invalidateSelectionGeometry();
 	updateWorldBounds();
@@ -1941,7 +1956,10 @@ void MapViewport::rebuildGeometry()
 	static quint64 nextSceneRevision = 0;
 	m_sceneRevision = ++nextSceneRevision;
 	m_planWires = {};
-	m_planWireFrame = {};
+	if (!m_hasDocument) {
+		m_planWireFrame = {};
+		m_planWireFrameScene = 0;
+	}
 	m_planWiresComputed = false;
 	invalidateSelectionGeometry();
 	m_sceneIndex.rebuild(m_document);
@@ -2019,21 +2037,29 @@ void MapViewport::updateWorldBounds()
 		for (const LevelMapDoomThing& thing : std::as_const(m_document.doomThings)) {
 			add(mapViewportProjectPoint(m_projection, makeVec(thing.x, thing.y, 0.0)));
 		}
+		bool allSolved = !m_brushGeometry.isEmpty() && m_brushGeometry.size() == m_document.brushes.size();
 		for (const MapBrushGeometry& brush : std::as_const(m_brushGeometry)) {
 			if (!brush.solved) {
+				allSolved = false;
 				continue;
 			}
 			const QRectF bounds = mapViewportBounds(m_projection, brush.mins, brush.maxs);
 			add(bounds.topLeft());
 			add(bounds.bottomRight());
 		}
-		for (const LevelMapBrush& brush : std::as_const(m_document.brushes)) {
-			if (!brush.boundsSolved) {
-				continue;
+		if (!allSolved) {
+			for (const LevelMapBrush& brush : std::as_const(m_document.brushes)) {
+				if (!brush.boundsSolved) {
+					continue;
+				}
+				const MapBrushGeometry* solved = m_sceneIndex.brush(m_brushGeometry, brush.id);
+				if (solved && solved->solved) {
+					continue;
+				}
+				const QRectF bounds = mapViewportBounds(m_projection, brush.mins, brush.maxs);
+				add(bounds.topLeft());
+				add(bounds.bottomRight());
 			}
-			const QRectF bounds = mapViewportBounds(m_projection, brush.mins, brush.maxs);
-			add(bounds.topLeft());
-			add(bounds.bottomRight());
 		}
 		for (const LevelMapPatch& patch : std::as_const(m_document.patches)) {
 			for (const LevelMapVec3& point : patch.controlPoints) {
@@ -2201,13 +2227,13 @@ MapViewportHit MapViewport::hitTest(const QPointF& viewPoint) const
 		consider(LevelMapSelectionKind::DoomLinedef, linedef.id, QPointF((a.x() + b.x()) * 0.5, (a.y() + b.y()) * 0.5),
 			pointSegmentDistance(viewPoint, viewA, viewB));
 	}
-	for (const MapBrushGeometry& brush : m_brushGeometry) {
+	const auto testBrush = [&](const MapBrushGeometry& brush) {
 		if (!brush.solved) {
-			continue;
+			return;
 		}
 		const QRectF bounds = mapViewportBounds(m_projection, brush.mins, brush.maxs);
 		if (!rectsOverlap(bounds, pickRect)) {
-			continue;
+			return;
 		}
 		double distance = std::numeric_limits<double>::max();
 		if (m_projection == MapViewportProjection::TopXY) {
@@ -2235,6 +2261,15 @@ MapViewportHit MapViewport::hitTest(const QPointF& viewPoint) const
 			}
 		}
 		consider(LevelMapSelectionKind::QuakeBrush, brush.brushId, bounds.center(), distance);
+	};
+	if (m_sceneIndex.hasBrushGrid()) {
+		for (const qsizetype offset : m_sceneIndex.brushesInRect(m_projection, pickRect)) {
+			testBrush(m_brushGeometry.at(offset));
+		}
+	} else {
+		for (const MapBrushGeometry& brush : std::as_const(m_brushGeometry)) {
+			testBrush(brush);
+		}
 	}
 	for (const LevelMapPatch& patch : m_document.patches) {
 		if (!patch.mins.valid || !patch.maxs.valid) {
@@ -2329,22 +2364,31 @@ QVector<LevelMapSelectionRef> MapViewport::objectsInWorldRect(const QRectF& rect
 			}
 			break;
 		case LevelMapSelectionKind::QuakeBrush:
-			for (int index = 0; index < m_document.brushes.size(); ++index) {
-				const LevelMapBrush& brush = m_document.brushes.at(index);
-				// buildLevelMapBrushGeometry() preserves order, so the parallel
-				// entry is normally at the same index; fall back to the parser
-				// bounds when it is not solved or not aligned.
-				if (index < m_brushGeometry.size() && m_brushGeometry.at(index).brushId == brush.id
-					&& m_brushGeometry.at(index).solved) {
-					keep(kind, brush.id,
-						mapViewportBounds(m_projection, m_brushGeometry.at(index).mins,
-							m_brushGeometry.at(index).maxs));
-					continue;
+			if (m_sceneIndex.hasBrushGrid() && m_brushGeometry.size() == m_document.brushes.size()) {
+				for (const qsizetype offset : m_sceneIndex.brushesInRect(m_projection, area)) {
+					const MapBrushGeometry& geometry = m_brushGeometry.at(offset);
+					if (geometry.solved) {
+						keep(kind, geometry.brushId, mapViewportBounds(m_projection, geometry.mins, geometry.maxs));
+					} else if (const LevelMapBrush* source = m_sceneIndex.object(m_document.brushes, kind, geometry.brushId);
+						source && source->boundsSolved) {
+						keep(kind, source->id, mapViewportBounds(m_projection, source->mins, source->maxs));
+					}
 				}
-				if (!brush.boundsSolved) {
-					continue;
+			} else {
+				for (int index = 0; index < m_document.brushes.size(); ++index) {
+					const LevelMapBrush& brush = m_document.brushes.at(index);
+					if (index < m_brushGeometry.size() && m_brushGeometry.at(index).brushId == brush.id
+						&& m_brushGeometry.at(index).solved) {
+						keep(kind, brush.id,
+							mapViewportBounds(m_projection, m_brushGeometry.at(index).mins,
+								m_brushGeometry.at(index).maxs));
+						continue;
+					}
+					if (!brush.boundsSolved) {
+						continue;
+					}
+					keep(kind, brush.id, mapViewportBounds(m_projection, brush.mins, brush.maxs));
 				}
-				keep(kind, brush.id, mapViewportBounds(m_projection, brush.mins, brush.maxs));
 			}
 			break;
 		case LevelMapSelectionKind::QuakePatch:
@@ -2589,7 +2633,7 @@ MapViewportHit MapViewport::bodyHitAt(const QPointF& viewPoint) const
 	if (!m_hasDocument || documentIsDoom(m_document)) {
 		return hit;
 	}
-	const QVector<LevelMapSelectionRef> stack = objectsAt(viewPoint);
+	const QVector<LevelMapSelectionRef> stack = objectsAt(viewPoint, false);
 	if (stack.isEmpty()) {
 		return hit;
 	}
@@ -2599,16 +2643,14 @@ MapViewportHit MapViewport::bodyHitAt(const QPointF& viewPoint) const
 	hit.label = objectLabelText(m_document, top.kind, top.objectId);
 	// The hover marker sits where an outline hit puts it: the middle of the object.
 	if (top.kind == LevelMapSelectionKind::QuakeBrush) {
-		for (const MapBrushGeometry& brush : m_brushGeometry) {
-			if (brush.brushId == top.objectId && brush.solved) {
-				const QPointF centre = mapViewportBounds(m_projection, brush.mins, brush.maxs).center();
-				hit.worldX = centre.x();
-				hit.worldY = centre.y();
-				break;
-			}
+		if (const MapBrushGeometry* brush = m_sceneIndex.brush(m_brushGeometry, top.objectId); brush && brush->solved) {
+			const QPointF centre = mapViewportBounds(m_projection, brush->mins, brush->maxs).center();
+			hit.worldX = centre.x();
+			hit.worldY = centre.y();
 		}
 	} else if (top.kind == LevelMapSelectionKind::QuakePatch) {
-		if (const LevelMapPatch* patch = findById(m_document.patches, top.objectId); patch && patch->mins.valid && patch->maxs.valid) {
+		if (const LevelMapPatch* patch = m_sceneIndex.object(m_document.patches, LevelMapSelectionKind::QuakePatch, top.objectId);
+			patch && patch->mins.valid && patch->maxs.valid) {
 			const QPointF centre = mapViewportBounds(m_projection, patch->mins, patch->maxs).center();
 			hit.worldX = centre.x();
 			hit.worldY = centre.y();
@@ -3300,13 +3342,14 @@ void MapViewport::paintResizePreview(QPainter& painter, const Palette& palette) 
 	const QRectF view = QRectF(worldToView(box.left(), box.bottom()), worldToView(box.right(), box.top())).normalized();
 	painter.setPen(QPen(palette.selection, m_highContrast ? 2.0 : 1.5, Qt::SolidLine));
 	painter.drawRect(view);
-	painter.setPen(QPen(palette.text, 1.0));
-	painter.drawText(QPointF(view.left(), view.top() - 8.0),
-		tr("%1 %2 by %3 %4")
-			.arg(planeAxisLetters(m_projection, false))
-			.arg(box.width(), 0, 'g', 8)
-			.arg(planeAxisLetters(m_projection, true))
-			.arg(box.height(), 0, 'g', 8));
+	const QString readout = tr("%1 %2 by %3 %4")
+		.arg(planeAxisLetters(m_projection, false))
+		.arg(box.width(), 0, 'g', 8)
+		.arg(planeAxisLetters(m_projection, true))
+		.arg(box.height(), 0, 'g', 8);
+	const auto label = layoutViewportLabel(rect(), QPointF(view.left(), view.top()), QFontMetricsF(painter.font(), painter.device()),
+		readout, layoutDirection(), ViewportHudLayout{});
+	paintViewportLabel(painter, label, layoutDirection(), palette.text, palette.background, m_highContrast);
 }
 
 void MapViewport::paintSelectionMarkers(QPainter& painter, const Palette& palette, const ViewportHudLayout& hud) const
@@ -3390,8 +3433,9 @@ void MapViewport::paintDragPreview(QPainter& painter, const Palette& palette) co
 	painter.setPen(QPen(palette.selection, 1.8, Qt::SolidLine, Qt::RoundCap));
 	painter.drawLine(from, to);
 	painter.drawEllipse(to, 3.0, 3.0);
-	painter.setPen(QPen(palette.text, 1.0));
-	painter.drawText(QPointF(to.x() + 12.0, to.y() - 10.0), planePointText(m_projection, delta));
+	const auto label = layoutViewportLabel(rect(), to, QFontMetricsF(painter.font(), painter.device()),
+		planePointText(m_projection, delta), layoutDirection(), ViewportHudLayout{});
+	paintViewportLabel(painter, label, layoutDirection(), palette.text, palette.background, m_highContrast);
 }
 
 void MapViewport::paintRubberBand(QPainter& painter, const Palette& palette) const
@@ -3568,14 +3612,15 @@ void MapViewport::paintQuakeGeometry(QPainter& painter, const Palette& palette, 
 	view.selection = palette.selection.rgba(); view.patch = palette.patch.rgba();
 	const bool sameRequest = m_planRequestedScene == m_sceneRevision && m_planRequestedSelection == m_selectionRevision
 		&& sameMapPlanView(m_planRequestedView, view);
-	const bool baseReady = !m_planWireFrame.image.isNull() && sameMapPlanView(m_planWireFrame, view);
+	const bool baseReady = !m_planWireFrame.image.isNull() && m_planWireFrameScene == m_sceneRevision && sameMapPlanView(m_planWireFrame, view);
 	const bool selectionReady = m_selection.isEmpty() || (!m_selectionWireFrame.image.isNull() && sameMapPlanView(m_selectionWireFrame, view));
 	if (baseReady && selectionReady) {
 		m_planRenderPending = false;
 	} else if (m_planRenderWeight > 4096 && supportedMapPlanFrame(view) && !(sameRequest && m_planRenderFailed)) {
 		request.wires = m_planWires; request.wiresComputed = m_planWiresComputed;
 		request.selectionWires = m_selectionWires; request.selectionWiresComputed = m_selectionWiresComputed;
-		request.baseFrame = m_planWireFrame; request.selectionFrame = m_selectionWireFrame;
+		request.baseFrame = m_planWireFrameScene == m_sceneRevision ? m_planWireFrame : MapPlanWireFrame{};
+		request.selectionFrame = m_selectionWireFrame;
 		m_planRequestedScene = m_sceneRevision; m_planRequestedSelection = m_selectionRevision; m_planRequestedView = view;
 		m_planRenderPending = true; m_planRenderFailed = false;
 		m_planRenderWorker->request(std::move(request));
@@ -3589,7 +3634,9 @@ void MapViewport::paintQuakeGeometry(QPainter& painter, const Palette& palette, 
 			if (!m_selectionWiresComputed && !m_selection.isEmpty()) {
 				m_selectionWires = buildMapPlanSelectionWires(m_document,m_brushGeometry,m_sceneIndex,m_projection,m_selection); m_selectionWiresComputed = true;
 			}
+			if (m_planWireFrameScene != m_sceneRevision) { m_planWireFrame = {}; }
 			const bool base = renderMapPlanFrame(request,false,m_planWires,&m_planWireFrame);
+			if (base) { m_planWireFrameScene = m_sceneRevision; }
 			const bool selected = m_selection.isEmpty() || renderMapPlanFrame(request,true,m_selectionWires,&m_selectionWireFrame);
 			if (base && selected) { m_planRenderPending = false; }
 			else {
@@ -3989,6 +4036,13 @@ bool MapViewport::event(QEvent* event)
 	}
 	if (event->type() == QEvent::ShortcutOverride) {
 		const auto* key = static_cast<QKeyEvent*>(event);
+		if (key->key() == Qt::Key_Escape && key->modifiers() == Qt::NoModifier
+			&& (m_panHoldActive || m_handMode || m_drawMode || m_shearMode || m_makeSectorMode || m_shapeDrawMode
+				|| m_dragging || m_banding || m_pressArmed || m_resizing || m_brushDrawing || m_clickArmed || m_shearing
+				|| m_buildMode || (m_objectGizmo && m_objectGizmo->objectToolOn()) || !m_texturedFaces.isEmpty())) {
+			event->accept();
+			return true;
+		}
 		if (navigationHoldKeyMatches(m_controls.panHoldKey, key->key(), key->modifiers())
 			|| !planArrowPanDirection(m_controls, key->key(), key->modifiers()).isNull()) { event->accept(); return true; }
 	}
@@ -5249,6 +5303,11 @@ void MapViewport::keyPressEvent(QKeyEvent* event)
 			event->accept();
 			return;
 		}
+		if (m_buildMode || (m_objectGizmo && m_objectGizmo->objectToolOn())) {
+			Q_EMIT escapeActiveToolRequested();
+			event->accept();
+			return;
+		}
 		if (!m_texturedFaces.isEmpty()) {
 			Q_EMIT texturedSelectionClearRequested();
 		} else if (m_selectionKind != LevelMapSelectionKind::None) {
@@ -5797,6 +5856,11 @@ void MapViewport::updateWorkZone()
 
 QVector<LevelMapSelectionRef> MapViewport::objectsAt(const QPointF& viewPoint) const
 {
+	return objectsAt(viewPoint, true);
+}
+
+QVector<LevelMapSelectionRef> MapViewport::objectsAt(const QPointF& viewPoint, bool includeEdgeFallback) const
+{
 	// Everything under the pointer, the nearest the viewer first: markers
 	// and lines near it, then the brushes and patches whose outline holds
 	// it, topmost first and the smaller of two at one height before the
@@ -5856,13 +5920,13 @@ QVector<LevelMapSelectionRef> MapViewport::objectsAt(const QPointF& viewPoint) c
 		}
 		return maxs.z;
 	};
-	for (const MapBrushGeometry& brush : m_brushGeometry) {
+	const auto testBrush = [&](const MapBrushGeometry& brush) {
 		if (!brush.solved) {
-			continue;
+			return;
 		}
 		const QRectF bounds = mapViewportBounds(m_projection, brush.mins, brush.maxs);
 		if (!bounds.contains(world)) {
-			continue;
+			return;
 		}
 		bool inside = false;
 		if (m_projection == MapViewportProjection::TopXY) {
@@ -5870,8 +5934,9 @@ QVector<LevelMapSelectionRef> MapViewport::objectsAt(const QPointF& viewPoint) c
 				inside = inside || polygon.containsPoint(world, Qt::OddEvenFill);
 			}
 		} else {
+			QPolygonF polygon;
 			for (const MapFacePolygon& face : brush.faces) {
-				QPolygonF polygon;
+				polygon.clear();
 				for (const LevelMapVec3& point : face.points) {
 					polygon.append(mapViewportProjectPoint(m_projection, point));
 				}
@@ -5880,6 +5945,15 @@ QVector<LevelMapSelectionRef> MapViewport::objectsAt(const QPointF& viewPoint) c
 		}
 		if (inside) {
 			containing.push_back({{LevelMapSelectionKind::QuakeBrush, brush.brushId}, hiddenTop(brush.maxs), bounds.width() * bounds.height()});
+		}
+	};
+	if (m_sceneIndex.hasBrushGrid()) {
+		for (const qsizetype offset : m_sceneIndex.brushesInRect(m_projection, QRectF(world, QSizeF(0.0, 0.0)))) {
+			testBrush(m_brushGeometry.at(offset));
+		}
+	} else {
+		for (const MapBrushGeometry& brush : std::as_const(m_brushGeometry)) {
+			testBrush(brush);
 		}
 	}
 	for (const LevelMapPatch& patch : m_document.patches) {
@@ -5905,7 +5979,7 @@ QVector<LevelMapSelectionRef> MapViewport::objectsAt(const QPointF& viewPoint) c
 			stack.push_back(candidate.ref);
 		}
 	}
-	if (stack.isEmpty()) {
+	if (includeEdgeFallback && stack.isEmpty()) {
 		// Just outside every outline: the nearest edge within reach.
 		const MapViewportHit nearest = hitTest(viewPoint);
 		if (nearest.kind != LevelMapSelectionKind::None) {
@@ -6032,7 +6106,7 @@ void MapViewport::paintCameraMarker(QPainter& painter, const Palette& palette) c
 	const QPointF aheadPlane = mapViewportProjectPoint(m_projection, ahead);
 	QPointF direction = worldToView(aheadPlane.x(), aheadPlane.y()) - view;
 	const double length = std::hypot(direction.x(), direction.y());
-	const QColor colour = m_highContrast ? QColor(0, 255, 255) : QColor(96, 196, 255);
+	const QColor colour = m_highContrast ? palette.entity : QColor(96, 196, 255);
 	painter.setRenderHint(QPainter::Antialiasing, true);
 	painter.setPen(QPen(colour, m_highContrast ? 2.2 : 1.6));
 	painter.setBrush(Qt::NoBrush);

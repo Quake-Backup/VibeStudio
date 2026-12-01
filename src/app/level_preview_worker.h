@@ -48,6 +48,7 @@ class LevelPreviewWorker final : public QObject
 	explicit LevelPreviewWorker(QObject *parent = nullptr);
 	~LevelPreviewWorker() override;
 	void request(LevelPreviewRequest request);
+	void flushPending();
 	void reset();
 	void cancel();
 	bool busy() const;
@@ -64,6 +65,7 @@ class LevelPreviewWorker final : public QObject
 	std::optional<LevelPreviewRequest> m_pending;
 	std::shared_ptr<Work> m_work;
 	quint64 m_serial = 0;
+	int m_workToken = 0;
 	QString m_cacheKey;
 	LevelPreviewAssets m_cachedAssets;
 	MapBrushGeometryCache m_cachedGeometry;

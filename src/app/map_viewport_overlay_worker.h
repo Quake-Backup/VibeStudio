@@ -2,11 +2,11 @@
 
 #include "app/map_viewport_overlay.h"
 #include <QObject>
+#include <QThreadPool>
 #include <functional>
 #include <memory>
 #include <optional>
 
-class QThread;
 namespace slopstudio {
 
 // Independent of the geometry worker: grid/member feedback must not queue
@@ -23,7 +23,8 @@ private:
 	struct Work;
 	std::shared_ptr<Work> m_work;
 	std::optional<MapViewportOverlayRequest> m_pending;
-	QThread* m_thread = nullptr;
+	QThreadPool m_pool;
+	bool m_running = false;
 	bool m_startScheduled = false;
 	void startNext();
 };

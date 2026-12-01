@@ -160,6 +160,9 @@ bool readRecoveryMetadata(QFile* file, LevelMapRecovery* record)
 
 QuakeMapDeclaredGame quakeMapDeclaredGame(QStringView text)
 {
+	if (!text.isEmpty() && text.front() == QChar(0xFEFF)) {
+		text = text.sliced(1);
+	}
 	const qsizetype newline = text.indexOf(QLatin1Char('\n'));
 	const QStringView line = text.first(newline < 0 ? text.size() : newline).trimmed();
 	if (line.compare(QLatin1StringView(kQuake2MapTargetHeader).trimmed()) == 0) {

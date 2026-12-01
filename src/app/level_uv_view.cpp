@@ -7,6 +7,7 @@
 
 #include "app/level_uv_view.h"
 #include "app/locale_number.h"
+#include "app/studio_theme.h"
 
 #include <QAccessible>
 #include <QAccessibleWidget>
@@ -972,6 +973,21 @@ void LevelUvView::paintEvent(QPaintEvent*)
 	const QSizeF tileSize = tile();
 	const QTransform toScreen = QTransform::fromTranslate(-m_centre.x(), -m_centre.y()) * QTransform::fromScale(m_zoom, m_zoom)
 		* QTransform::fromTranslate(width() / 2.0, height() / 2.0);
+	const auto& theme = currentStudioTheme();
+	if (m_image.isNull()) {
+		const QColor darkCell = theme.light
+			? (theme.highContrast ? QColor(200, 204, 212) : QColor(216, 220, 226))
+			: (theme.highContrast ? QColor(36, 38, 44) : QColor(92, 98, 106));
+		const QColor lightCell = theme.light
+			? (theme.highContrast ? QColor(255, 255, 255) : QColor(242, 244, 248))
+			: (theme.highContrast ? QColor(78, 82, 90) : QColor(150, 156, 164));
+		if (m_checker.pixelColor(0, 0) != darkCell || m_checker.pixelColor(1, 0) != lightCell) {
+			m_checker.setPixelColor(0, 0, darkCell);
+			m_checker.setPixelColor(1, 1, darkCell);
+			m_checker.setPixelColor(1, 0, lightCell);
+			m_checker.setPixelColor(0, 1, lightCell);
+		}
+	}
 	const QImage& source = m_image.isNull() ? m_checker : m_image;
 	QBrush brush(source);
 	brush.setTransform(QTransform::fromScale(tileSize.width() / source.width(), tileSize.height() / source.height()) * toScreen);
@@ -993,14 +1009,18 @@ void LevelUvView::paintEvent(QPaintEvent*)
 		}
 	};
 	// The snap grid faintly, then each repeat's edge.
+	const QColor snapLineColor = theme.light ? QColor(0, 0, 0, theme.highContrast ? 96 : 48) : QColor(255, 255, 255, theme.highContrast ? 96 : 40);
+	const QColor repeatLineColor = theme.highContrast
+		? (theme.light ? QColor(0, 0, 0, 210) : QColor(255, 255, 255, 190))
+		: QColor(0, 0, 0, 120);
 	if (m_snap > 0 && m_snap * m_zoom >= 12) {
-		lines(m_snap, QPen(QColor(255, 255, 255, 40), 0));
+		lines(m_snap, QPen(snapLineColor, 0));
 	}
 	if (tileSize.width() == tileSize.height()) {
-		lines(tileSize.width(), QPen(QColor(0, 0, 0, 120), 0, Qt::DashLine));
+		lines(tileSize.width(), QPen(repeatLineColor, 0, Qt::DashLine));
 	} else {
 		// Unequal repeats: each axis on its own.
-		painter.setPen(QPen(QColor(0, 0, 0, 120), 0, Qt::DashLine));
+		painter.setPen(QPen(repeatLineColor, 0, Qt::DashLine));
 		if (tileSize.width() * m_zoom >= 8 && (bottomRight.x() - topLeft.x()) / tileSize.width() <= kLineLimit) {
 			for (double s = std::ceil(topLeft.x() / tileSize.width()) * tileSize.width(); s <= bottomRight.x(); s += tileSize.width()) {
 				const double x = texelToScreen(QPointF(s, 0)).x();
@@ -1053,7 +1073,11 @@ void LevelUvView::paintEvent(QPaintEvent*)
 	const QColor text = palette().color(QPalette::Text);
 	const QColor base = palette().color(QPalette::Base);
 	QFont labelFont = font();
-	labelFont.setPointSizeF(std::max(6.0, font().pointSizeF() * 0.85));
+	if (labelFont.pointSizeF() > 0.0) {
+		labelFont.setPointSizeF(std::max(6.0, labelFont.pointSizeF() * 0.85));
+	} else if (labelFont.pixelSize() > 0) {
+		labelFont.setPixelSize(std::max(8, static_cast<int>(std::lround(labelFont.pixelSize() * 0.85))));
+	}
 	painter.setFont(labelFont);
 	for (int i = 0; i < m_result.uv.size(); ++i) {
 		const QPointF at = texelToScreen(m_result.uv[i]);

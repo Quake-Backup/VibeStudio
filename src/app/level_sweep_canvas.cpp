@@ -1,4 +1,5 @@
 #include "app/level_sweep_canvas.h"
+#include "app/studio_theme.h"
 #include <QAccessible>
 #include <QKeyEvent>
 #include <QMouseEvent>
@@ -41,6 +42,14 @@ LevelSweepCanvas::LevelSweepCanvas(QWidget* view, LevelSweepGizmo* gizmo, std::f
 		update();
 	});
 	connect(gizmo, &QObject::destroyed, this, &LevelSweepCanvas::stop);
+}
+void LevelSweepCanvas::setHighContrast(bool highContrast)
+{
+	if (m_highContrast == highContrast) {
+		return;
+	}
+	m_highContrast = highContrast;
+	update();
 }
 void LevelSweepCanvas::stop()
 {
@@ -107,6 +116,9 @@ bool LevelSweepCanvas::eventFilter(QObject* watched, QEvent* event)
 	if (event->type() == QEvent::Show) {
 		update();
 	}
+	if (event->type() == QEvent::ApplicationPaletteChange) {
+		setHighContrast(currentStudioTheme().highContrast);
+	}
 	if (event->type() == QEvent::Hide || event->type() == QEvent::FocusOut || event->type() == QEvent::WindowDeactivate) {
 		if (m_ownedDrag) {
 			m_ownedDrag = false;
@@ -135,11 +147,14 @@ bool LevelSweepCanvas::eventFilter(QObject* watched, QEvent* event)
 	if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick) {
 		auto* mouse = static_cast<QMouseEvent*>(event);
 		if (mouse->button() == Qt::LeftButton) {
-			m_view->setFocus(Qt::MouseFocusReason);
 			m_lastPoint = mouse->position();
 			m_ownedDrag = m_gizmo->begin(mouse->position(), m_frame(), mouse->modifiers(), font());
-			event->accept();
-			return true;
+			if (m_ownedDrag) {
+				m_view->setFocus(Qt::MouseFocusReason);
+				event->accept();
+				return true;
+			}
+			return false;
 		}
 		if (m_ownedDrag) {
 			m_ownedDrag = false;
@@ -160,12 +175,10 @@ bool LevelSweepCanvas::eventFilter(QObject* watched, QEvent* event)
 	}
 	if (event->type() == QEvent::MouseButtonRelease) {
 		auto* mouse = static_cast<QMouseEvent*>(event);
-		if (mouse->button() == Qt::LeftButton) {
-			if (m_ownedDrag) {
-				m_gizmo->updateDrag(mouse->position(), mouse->modifiers());
-				m_ownedDrag = false;
-				m_gizmo->finish(true);
-			}
+		if (mouse->button() == Qt::LeftButton && m_ownedDrag) {
+			m_gizmo->updateDrag(mouse->position(), mouse->modifiers());
+			m_ownedDrag = false;
+			m_gizmo->finish(true);
 			event->accept();
 			return true;
 		}

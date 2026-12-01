@@ -1,5 +1,6 @@
 #include "app/map_plan_render_worker.h"
-#include <QThread>
+#include <QMetaObject>
+#include <QPointer>
 #include <QTimer>
 #include <new>
 
@@ -20,13 +21,17 @@ struct MapPlanRenderWorker::Work {
 	std::atomic_bool cancelGeometry = false, cancelSelection = false, cancelRaster = false;
 };
 
-MapPlanRenderWorker::MapPlanRenderWorker(QObject* parent) : QObject(parent) {}
+MapPlanRenderWorker::MapPlanRenderWorker(QObject* parent) : QObject(parent)
+{
+	m_pool.setMaxThreadCount(1);
+}
 MapPlanRenderWorker::~MapPlanRenderWorker()
 {
+	completed = {};
 	cancel();
-	if (m_thread) { m_thread->disconnect(this); m_thread->wait(); delete m_thread; }
+	m_pool.waitForDone();
 }
-bool MapPlanRenderWorker::busy() const { return m_thread || m_pending.has_value(); }
+bool MapPlanRenderWorker::busy() const { return m_running || m_pending.has_value(); }
 void MapPlanRenderWorker::cancel()
 {
 	m_pending.reset();
@@ -46,7 +51,7 @@ void MapPlanRenderWorker::request(MapPlanRenderRequest request)
 }
 void MapPlanRenderWorker::startNext()
 {
-	if (m_thread || !m_pending) { return; }
+	if (m_running || !m_pending) { return; }
 	auto work = std::make_shared<Work>(); work->request = std::move(*m_pending); m_pending.reset(); m_work = work;
 	const auto& request = work->request;
 	auto& result = work->result;
@@ -54,7 +59,9 @@ void MapPlanRenderWorker::startNext()
 	result.view = request.view; result.baseFrame = request.baseFrame; result.selectionFrame = request.selectionFrame;
 	result.wires = request.wires; result.selectionWires = request.selectionWires;
 	result.wiresComputed = request.wiresComputed; result.selectionWiresComputed = request.selectionWiresComputed;
-	m_thread = QThread::create([work] {
+	m_running = true;
+	QPointer<MapPlanRenderWorker> self(this);
+	m_pool.start([self, work] {
 		const auto& request = work->request;
 		auto& result = work->result;
 		try {
@@ -68,31 +75,35 @@ void MapPlanRenderWorker::startNext()
 					request.selection, request.limits, &work->cancelSelection);
 				result.selectionWiresComputed = !work->cancelSelection;
 			}
-			if (work->cancelRaster) { return; }
-			const bool base = renderMapPlanFrame(request, false, result.wires, &result.baseFrame, &work->cancelRaster);
-			const bool selected = request.selection.isEmpty()
-				|| renderMapPlanFrame(request, true, result.selectionWires, &result.selectionFrame, &work->cancelRaster);
-			result.failed = !work->cancelRaster && (!base || !selected);
+			if (!work->cancelRaster) {
+				const bool base = renderMapPlanFrame(request, false, result.wires, &result.baseFrame, &work->cancelRaster);
+				const bool selected = request.selection.isEmpty()
+					|| renderMapPlanFrame(request, true, result.selectionWires, &result.selectionFrame, &work->cancelRaster);
+				result.failed = !work->cancelRaster && (!base || !selected);
+			}
 		} catch (const std::bad_alloc&) {
 			result.failed = !work->cancelRaster;
 		}
-	});
-	m_thread->setParent(this);
-	connect(m_thread, &QThread::finished, this, [this, work] {
-		m_thread->deleteLater(); m_thread = nullptr; m_work.reset();
-		const auto& result = work->result;
-		if (m_pending && m_pending->sceneRevision == result.sceneRevision && m_pending->projection == result.projection) {
-			if (result.wiresComputed) { m_pending->wires = result.wires; m_pending->wiresComputed = true; }
-			if (!result.baseFrame.image.isNull()) { m_pending->baseFrame = result.baseFrame; }
-			if (m_pending->selectionRevision == result.selectionRevision) {
-				if (result.selectionWiresComputed) { m_pending->selectionWires = result.selectionWires; m_pending->selectionWiresComputed = true; }
-				if (!result.selectionFrame.image.isNull()) { m_pending->selectionFrame = result.selectionFrame; }
-			}
+		if (self) {
+			QMetaObject::invokeMethod(self, [self, work] {
+				if (!self) { return; }
+				self->m_running = false;
+				if (self->m_work == work) { self->m_work.reset(); }
+				const auto& result = work->result;
+				if (self->m_pending && self->m_pending->sceneRevision == result.sceneRevision
+					&& self->m_pending->projection == result.projection) {
+					if (result.wiresComputed) { self->m_pending->wires = result.wires; self->m_pending->wiresComputed = true; }
+					if (!result.baseFrame.image.isNull()) { self->m_pending->baseFrame = result.baseFrame; }
+					if (self->m_pending->selectionRevision == result.selectionRevision) {
+						if (result.selectionWiresComputed) { self->m_pending->selectionWires = result.selectionWires; self->m_pending->selectionWiresComputed = true; }
+						if (!result.selectionFrame.image.isNull()) { self->m_pending->selectionFrame = result.selectionFrame; }
+					}
+				}
+				const auto callback = self->completed;
+				self->startNext();
+				if (callback) { callback(result); }
+			}, Qt::QueuedConnection);
 		}
-		const auto callback = completed;
-		startNext();
-		if (callback) { callback(result); }
 	});
-	m_thread->start();
 }
 } // namespace slopstudio

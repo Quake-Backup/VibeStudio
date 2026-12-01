@@ -957,9 +957,31 @@ bool sameChange(const LevelMapDocument& document, const LevelSceneNode& a, const
 					return false;
 				}
 				// A mirror swaps two of a face's points.
-				if (!fa.explicitPlane && (!pointsMatch(fa.p0, fb.p0)
-						|| !((pointsMatch(fa.p1, fb.p1) && pointsMatch(fa.p2, fb.p2)) || (pointsMatch(fa.p1, fb.p2) && pointsMatch(fa.p2, fb.p1))))) {
-					return false;
+				if (!fa.explicitPlane) {
+					if (!pointsMatch(fa.p0, fb.p0)
+						|| !((pointsMatch(fa.p1, fb.p1) && pointsMatch(fa.p2, fb.p2)) || (pointsMatch(fa.p1, fb.p2) && pointsMatch(fa.p2, fb.p1)))) {
+						return false;
+					}
+				} else {
+					const auto sharedPlane = [](const Frame& frame, const LevelMapBrushFace& f, LevelMapVec3* normal, double* distance) {
+						const double nx = frame[0] * f.planeNormal.x + frame[4] * f.planeNormal.y + frame[8] * f.planeNormal.z;
+						const double ny = frame[1] * f.planeNormal.x + frame[5] * f.planeNormal.y + frame[9] * f.planeNormal.z;
+						const double nz = frame[2] * f.planeNormal.x + frame[6] * f.planeNormal.y + frame[10] * f.planeNormal.z;
+						const double len = std::sqrt(nx * nx + ny * ny + nz * nz);
+						if (!std::isfinite(len) || len < 1e-12) {
+							return false;
+						}
+						*normal = {nx / len, ny / len, nz / len, true};
+						*distance = (f.planeNormal.x * frame[3] + f.planeNormal.y * frame[7] + f.planeNormal.z * frame[11] + f.planeDistance) / len;
+						return true;
+					};
+					LevelMapVec3 na, nb;
+					double da = 0.0, db = 0.0;
+					if (!sharedPlane(a.linkFrame, fa, &na, &da) || !sharedPlane(b.linkFrame, fb, &nb, &db)
+						|| std::abs(na.x - nb.x) > 1e-4 || std::abs(na.y - nb.y) > 1e-4 || std::abs(na.z - nb.z) > 1e-4
+						|| std::abs(da - db) > 0.01) {
+						return false;
+					}
 				}
 			}
 		} else if (it.key().startsWith(QLatin1String("patch:"))) {
@@ -1937,7 +1959,14 @@ void syncLevelLinkedGroups(LevelMapDocument* document)
 		}
 	}
 	if (steps > 0) {
-		foldLevelMapFollowUpEdits(document, steps);
+		if (foldLevelMapFollowUpEdits(document, steps) && !document->undoStack.isEmpty()) {
+			LevelMapUndoCommand& lead = document->undoStack.back();
+			if (!lead.hasSelectionSnapshot) {
+				lead.hasSelectionSnapshot = true;
+				lead.selectionSnapshot = selection;
+			}
+			lead.selectionResult = selection;
+		}
 	}
 	document->linkedGroupNotices += notices;
 }

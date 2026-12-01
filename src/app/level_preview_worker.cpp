@@ -1,4 +1,5 @@
 #include "app/level_preview_worker.h"
+#include "app/studio_progress.h"
 #include "core/map_assets.h"
 #include "core/doom_preview_geometry.h"
 #include "core/level_model_appearance.h"
@@ -84,8 +85,15 @@ LevelPreviewWorker::LevelPreviewWorker(QObject *parent) : QObject(parent)
 	m_timer->setTimerType(Qt::PreciseTimer);
 	m_timer->setInterval(100);
 	connect(m_timer, &QTimer::timeout, this, [this] {
-		if (m_work && m_work->serial == m_serial && progress) {
-			progress(m_work->done.load(), m_work->total.load());
+		if (m_work && m_work->serial == m_serial) {
+			const int done = m_work->done.load();
+			const int total = m_work->total.load();
+			if (m_workToken && total > 0) {
+				studioWorkTracker().setProgress(m_workToken, {done, total});
+			}
+			if (progress) {
+				progress(done, total);
+			}
 		}
 	});
 	m_debounce = new QTimer(this);
@@ -110,6 +118,10 @@ void LevelPreviewWorker::reset()
 	m_pending.reset();
 	if (m_work) {
 		m_work->cancelled = true;
+	}
+	if (m_workToken) {
+		studioWorkTracker().end(m_workToken);
+		m_workToken = 0;
 	}
 	m_timer->stop();
 	m_debounce->stop();
@@ -142,6 +154,13 @@ void LevelPreviewWorker::request(LevelPreviewRequest request)
 	}
 	m_debounce->start();
 }
+void LevelPreviewWorker::flushPending()
+{
+	if (m_debounce && m_debounce->isActive()) {
+		m_debounce->stop();
+		startPending();
+	}
+}
 void LevelPreviewWorker::startPending()
 {
 	if (m_thread || !m_pending) {
@@ -160,6 +179,9 @@ void LevelPreviewWorker::startPending()
 	work->result.revision = request.document.revision;
 	// Building the material-set key can itself walk a large map. Keep it off
 	// the GUI thread along with decoding and geometry reconstruction.
+	if (!m_workToken) {
+		m_workToken = studioWorkTracker().begin(QCoreApplication::translate("LevelPreviewWorker", "Building 3D level preview"));
+	}
 	m_thread = QThread::create([work, request = std::move(request), cacheKey = m_cacheKey, assets = m_cachedAssets]() mutable {
 		try {
 			work->cacheKey = materialKey(request);
@@ -210,6 +232,10 @@ void LevelPreviewWorker::startPending()
 		thread->deleteLater();
 		m_timer->stop();
 		m_work.reset();
+		if (m_workToken) {
+			studioWorkTracker().end(m_workToken);
+			m_workToken = 0;
+		}
 		if (work->serial == m_serial && !work->cancelled) {
 			if (work->result.error.isEmpty() && !work->result.assets.cancelled) {
 				m_cacheKey = work->cacheKey;

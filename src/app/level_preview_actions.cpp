@@ -301,6 +301,9 @@ void ApplicationShell::refreshLevelMap3D()
 	}
 	const QString key = QString::fromLatin1(hash.result().toHex());
 	if (key == m_levelPreviewRequestKey) {
+		if (levelMap3DShowing() && m_levelPreviewWorker) {
+			m_levelPreviewWorker->flushPending();
+		}
 		refreshLevelMap3DHighlight();
 		return;
 	}

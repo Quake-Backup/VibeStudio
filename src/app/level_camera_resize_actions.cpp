@@ -43,6 +43,15 @@ void ApplicationShell::connectLevelCameraResize()
 		resizeLevelMapSelectionFromViewport({box.mins[0],box.mins[1],box.mins[2],true},
 			{box.maxs[0],box.maxs[1],box.maxs[2],true});
 	});
+	connect(m_levelMap3D, &ModelViewport::escapeActiveToolRequested, this, [this]() {
+		if (m_levelMapViewport && m_levelMapViewport->shearMode()) {
+			setLevelShearMode(false);
+		} else if (levelBuildToolActive()) {
+			setLevelBuildTool(false);
+		} else if (levelObjectToolActive()) {
+			setLevelObjectTool(0);
+		}
+	});
 }
 
 void ApplicationShell::refreshLevelCameraResize()

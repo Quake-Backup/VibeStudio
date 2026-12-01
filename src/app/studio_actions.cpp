@@ -890,14 +890,20 @@ protected:
 		if (code == 0 || code == Qt::Key_unknown || code == Qt::Key_Control || code == Qt::Key_Shift || code == Qt::Key_Alt || code == Qt::Key_Meta) {
 			return false;
 		}
-		const QKeySequence pressed(QKeyCombination(key->modifiers() & ~Qt::KeypadModifier, Qt::Key(code)));
+		const QKeySequence exact(key->keyCombination());
+		const QKeySequence plain(QKeyCombination(key->modifiers() & ~Qt::KeypadModifier, Qt::Key(code)));
+		const bool keypad = (key->modifiers() & Qt::KeypadModifier) != 0;
 		const bool typing = takesTyping(widget);
 		// Editing commands never claim a key from a field that types: the
 		// field keeps it, and so does the key's window-wide owner.
-		QAction* action = m_find(widget, pressed, typing);
+		QAction* action = keypad ? m_find(widget, exact, typing) : nullptr;
+		if (!action) {
+			action = m_find(widget, plain, typing);
+		}
 		// Only the override decides whether a shortcut runs; the key press
 		// that follows goes to the field as usual.
-		const bool guarded = !action && typing && event->type() == QEvent::ShortcutOverride && m_guarded(widget, pressed);
+		const bool guarded = !action && typing && event->type() == QEvent::ShortcutOverride
+			&& ((keypad && m_guarded(widget, exact)) || m_guarded(widget, plain));
 		if (!action && !guarded) {
 			return false;
 		}

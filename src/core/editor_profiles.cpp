@@ -255,13 +255,15 @@ static QVector<EditorProfileDescriptor> buildEditorProfileDescriptors()
 				shellBinding(QStringLiteral("project.open"), QCoreApplication::translate("SlopStudioEditorProfiles", "Open Project"), QStringLiteral("Ctrl+Shift+O"), QCoreApplication::translate("SlopStudioEditorProfiles", "Project")),
 				shellBinding(QStringLiteral("compiler.run"), QCoreApplication::translate("SlopStudioEditorProfiles", "Run Compiler Profile"), QStringLiteral("Ctrl+B"), QCoreApplication::translate("SlopStudioEditorProfiles", "Compiler")),
 				shellBinding(QStringLiteral("shell.command-palette"), QCoreApplication::translate("SlopStudioEditorProfiles", "Command Palette"), QStringLiteral("Ctrl+Shift+P"), QCoreApplication::translate("SlopStudioEditorProfiles", "Global")),
-				// GtkRadiant tools SlopStudio does not have yet, on their keys.
-				binding(QStringLiteral("editor.drag-edges"), QCoreApplication::translate("SlopStudioEditorProfiles", "Drag Edges"), QStringLiteral("E"), QString(), QCoreApplication::translate("SlopStudioEditorProfiles", "Map Editor"), QStringLiteral("level-editor")),
-				binding(QStringLiteral("editor.drag-vertices"), QCoreApplication::translate("SlopStudioEditorProfiles", "Drag Vertices"), QStringLiteral("V"), QString(), QCoreApplication::translate("SlopStudioEditorProfiles", "Map Editor"), QStringLiteral("level-editor")),
-				binding(QStringLiteral("editor.mouse-rotate"), QCoreApplication::translate("SlopStudioEditorProfiles", "Mouse Rotate"), QStringLiteral("R"), QString(), QCoreApplication::translate("SlopStudioEditorProfiles", "Map Editor"), QStringLiteral("level-editor")),
-				binding(QStringLiteral("editor.make-detail"), QCoreApplication::translate("SlopStudioEditorProfiles", "Make Detail"), QStringLiteral("Ctrl+M"), QString(), QCoreApplication::translate("SlopStudioEditorProfiles", "Map Editor"), QStringLiteral("level-editor")),
 			}),
-			gtkRadiantLevelControls()),
+			[] {
+				LevelEditorControls controls = gtkRadiantLevelControls();
+				controls.keys.push_back({QStringLiteral("map.edgeTool"), {QStringLiteral("E")}});
+				controls.keys.push_back({QStringLiteral("map.vertexTool"), {QStringLiteral("V")}});
+				controls.keys.push_back({QStringLiteral("map.rotateTool"), {QStringLiteral("R")}});
+				controls.keys.push_back({QStringLiteral("map.makeDetail"), {QStringLiteral("Ctrl+M")}});
+				return controls;
+			}()),
 		withControls(profile(
 			QStringLiteral("netradiant-custom"),
 			QCoreApplication::translate("SlopStudioEditorProfiles", "NetRadiant Custom Style"),
@@ -434,7 +436,7 @@ static QVector<EditorProfileDescriptor> buildEditorProfileDescriptors()
 			"https://www.bspquakeeditor.com/", "bsp-editor|bsp-quake-editor|bsp-0.97|bsp97"},
 		{"netradiant", QT_TRANSLATE_NOOP("SlopStudioEditorProfiles", "NetRadiant Style"), "NetRadiant",
 			QT_TRANSLATE_NOOP("SlopStudioEditorProfiles", "Standalone Xonotic NetRadiant controls: camera beside plan, 8-unit grid, 110-degree camera, Alt+right plan zoom, Delete/Insert zoom and Space cloning."),
-			QT_TRANSLATE_NOOP("SlopStudioEditorProfiles", "Distinct from NetRadiant Custom: Backspace or Z deletes, Escape or C deselects, Shift+A selects similar and Ctrl+Y redoes. Backtick or Ctrl+Shift+Tab frames the focused view. Page Up and Page Down step the camera between floors. Camera Tab focus, discrete movement, right-button selection painting and unique cloning are not emulated; Tab keeps keyboard focus navigation."),
+			QT_TRANSLATE_NOOP("SlopStudioEditorProfiles", "Distinct from NetRadiant Custom: Backspace or Z deletes, Escape or C deselects, Shift+A selects similar and Ctrl+Y redoes. Backtick or Ctrl+Shift+Tab frames the focused view. Page Up and Page Down step the camera between floors. Tab focuses the selection during mouse look and keeps keyboard focus navigation everywhere else. Discrete movement, right-button selection painting and unique cloning are not emulated."),
 			"https://github.com/xonotic/netradiant/tree/b4b295d7a37797cc2752e48aa8ce42492e7016f0/radiant", "net-radiant|xonotic-netradiant|netradiant-classic"},
 		{"sledge", QT_TRANSLATE_NOOP("SlopStudioEditorProfiles", "Sledge Style"), "Sledge",
 			QT_TRANSLATE_NOOP("SlopStudioEditorProfiles", "Sledge 2.0.7.2 four-view workflow: hold Space to navigate, Z mouse look, WASD flight, Q/E elevation, arrow-key look, Shift+arrow panning and Shift+Z maximize."),

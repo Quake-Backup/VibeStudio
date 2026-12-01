@@ -1,4 +1,5 @@
 #include "app/level_texture_audit_panel.h"
+#include "app/studio_progress.h"
 #include "app/wrapping_action_button.h"
 
 #include <QCoreApplication>
@@ -51,6 +52,7 @@ LevelTextureAuditPanel::LevelTextureAuditPanel(QWidget* parent) : QWidget(parent
 LevelTextureAuditPanel::~LevelTextureAuditPanel()
 {
 	changed = {}; cancel();
+	if (m_workToken) { studioWorkTracker().end(m_workToken); m_workToken = 0; }
 	if (m_thread) { m_thread->disconnect(this); m_thread->wait(); delete m_thread; }
 }
 
@@ -107,9 +109,13 @@ void LevelTextureAuditPanel::startNext()
 		}
 	});
 	m_thread->setParent(this);
+	if (!m_workToken) {
+		m_workToken = studioWorkTracker().begin(QCoreApplication::translate("SlopStudioLevelTextureAudit", "Checking map textures"));
+	}
 	connect(m_thread, &QThread::finished, this, [this, work] {
 		m_thread->deleteLater(); m_thread = nullptr; m_timer->stop();
 		if (m_work == work) { m_work.reset(); }
+		if (m_workToken) { studioWorkTracker().end(m_workToken); m_workToken = 0; }
 		if (work->serial == m_serial && !work->cancelled) {
 			m_result = std::move(work->result);
 			m_state = !m_result->complete ? OperationState::Failed : m_result->state();

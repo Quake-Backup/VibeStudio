@@ -52,6 +52,7 @@ struct MapBrushGeometry {
 	LevelMapVec3 mins;
 	LevelMapVec3 maxs;
 	QVector<MapFacePolygon> faces;
+	QVector<QPolygonF> cachedFootprint;
 	QStringList warnings;
 
 	// Axis-aligned footprint on the XY plane, used by the 2D map viewport.

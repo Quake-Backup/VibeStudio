@@ -115,6 +115,7 @@ QWidget* ApplicationShell::buildMaterialWorkbench()
 	connect(m_materialWorkbench, &MaterialWorkbench::dialectChanged, this, [this]() {
 		setLevelPreviewDefaultDialect(m_materialWorkbench->dialectChoice());
 		++m_levelPreviewReload;
+		refreshLevelViewFilterMaterials();
 		if (m_levelMapDocument.format != LevelMapFormat::Unknown) {
 			refreshLevelMap3D();
 		}

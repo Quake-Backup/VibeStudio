@@ -1,6 +1,7 @@
 #include "app/application_shell.h"
 #include "app/map_viewport.h"
 #include "app/patch_editor_dialog.h"
+#include "core/level_idtech4.h"
 #include "core/level_shapes.h"
 
 #include <QComboBox>
@@ -49,7 +50,12 @@ void ApplicationShell::editLevelMapPatchFromUi(bool creating)
 		request.patchMapping = LevelPatchCreateMapping::Radiant;
 		request.patchImageSize = levelPatchImageSize(request.texture);
 		LevelPatchCreateRequest create;
-		if (!levelShapePatchRequest(request, &create, &error) || !createLevelPatch(create, &patch, &error)) {
+		if (!levelShapePatchRequest(request, &create, &error)) {
+			statusBar()->showMessage(error);
+			return;
+		}
+		create.keepTexturePrefix = levelMapIsIdTech4(m_levelMapDocument);
+		if (!createLevelPatch(create, &patch, &error)) {
 			statusBar()->showMessage(error);
 			return;
 		}

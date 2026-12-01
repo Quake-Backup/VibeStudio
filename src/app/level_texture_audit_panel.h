@@ -39,6 +39,7 @@ private:
 	void refresh();
 	QString m_key, m_error;
 	quint64 m_serial = 0;
+	int m_workToken = 0;
 	OperationState m_state = OperationState::Idle;
 	bool m_reducedMotion = false;
 	std::optional<Request> m_request, m_pending;

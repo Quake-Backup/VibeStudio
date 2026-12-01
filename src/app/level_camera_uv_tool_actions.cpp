@@ -112,6 +112,9 @@ void ApplicationShell::setLevelCameraUvTool(bool enabled)
 		m_levelMap3D->clearTexCoordPreview();
 	}
 	const bool changed = enabled != m_levelUvToolOn;
+	if (enabled) {
+		deactivateOtherLevelTools(QStringLiteral("uv"));
+	}
 	m_levelUvToolOn = enabled;
 	if (enabled) {
 		if (!levelMap3DShowing()) {
@@ -487,16 +490,20 @@ bool ApplicationShell::handleLevelCameraUvToolEvent(QEvent* event)
 	case QEvent::ShortcutOverride:
 	case QEvent::KeyPress: {
 		auto* key = static_cast<QKeyEvent*>(event);
-		if (!tool.dragging() || key->key() != Qt::Key_Escape) {
+		if (key->key() != Qt::Key_Escape || key->modifiers() != Qt::NoModifier) {
 			return false;
 		}
 		event->accept();
 		if (event->type() == QEvent::KeyPress) {
-			// Escape puts the texture back and leaves no step.
-			tool.cancelDrag();
-			m_levelMap3D->clearTexCoordPreview();
-			m_levelMap3D->update();
-			statusBar()->showMessage(tr("The UV tool put the texture back."), 4000);
+			if (tool.dragging()) {
+				// Escape puts the texture back and leaves no step.
+				tool.cancelDrag();
+				m_levelMap3D->clearTexCoordPreview();
+				m_levelMap3D->update();
+				statusBar()->showMessage(tr("The UV tool put the texture back."), 4000);
+			} else {
+				chooseLevelTool(QStringLiteral("select"));
+			}
 		}
 		return true;
 	}

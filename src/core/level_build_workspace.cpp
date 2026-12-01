@@ -345,11 +345,37 @@ LevelBuildWorkspace prepareLevelBuildWorkspace(const LevelMapDocument& document,
 	if (!map.succeeded()) {
 		return fail(map.errors.join(QLatin1Char('\n')));
 	}
-	if (result.target == QStringLiteral("quake2") && !map.bytes.startsWith(kQuake2MapTargetHeader)) {
-		map.bytes.prepend(kQuake2MapTargetHeader);
-	}
-	if (result.target == QStringLiteral("quake") && map.bytes.startsWith(kQuake2MapTargetHeader)) {
-		map.bytes.remove(0, qsizetype(qstrlen(kQuake2MapTargetHeader)));
+	const bool addQ2Header = result.target == QStringLiteral("quake2") && !map.bytes.startsWith(kQuake2MapTargetHeader);
+	const bool stripQ2Header = result.target == QStringLiteral("quake") && map.bytes.startsWith(kQuake2MapTargetHeader);
+	if (addQ2Header || stripQ2Header) {
+		const bool hasSceneTrailer = map.bytes.lastIndexOf(QByteArrayLiteral("\n// SlopStudioScene: ")) >= 0;
+		if (hasSceneTrailer) {
+			const auto scene = captured.scene;
+			captured.scene = {};
+			auto plain = serializeLevelMap(captured);
+			if (!plain.succeeded()) {
+				return fail(plain.errors.join(QLatin1Char('\n')));
+			}
+			if (addQ2Header) {
+				plain.bytes.prepend(kQuake2MapTargetHeader);
+			} else if (stripQ2Header && plain.bytes.startsWith(kQuake2MapTargetHeader)) {
+				plain.bytes.remove(0, qsizetype(qstrlen(kQuake2MapTargetHeader)));
+			}
+			LevelMapDocument retagged;
+			QString reloadError;
+			if (!loadLevelMapBytes({result.mapName + QStringLiteral(".map"), {}, result.target}, plain.bytes, &retagged, &reloadError)) {
+				return fail(reloadError);
+			}
+			retagged.scene = scene;
+			map = serializeLevelMap(retagged);
+			if (!map.succeeded()) {
+				return fail(map.errors.join(QLatin1Char('\n')));
+			}
+		} else if (addQ2Header) {
+			map.bytes.prepend(kQuake2MapTargetHeader);
+		} else {
+			map.bytes.remove(0, qsizetype(qstrlen(kQuake2MapTargetHeader)));
+		}
 	}
 	result.warnings += map.warnings;
 	const auto entries = archive.entries();

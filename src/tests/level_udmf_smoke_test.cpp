@@ -184,6 +184,30 @@ int main(int argc, char** argv) {
 	missingEnd.removeAt(4);
 	const auto malformed = temp.filePath("missing-end.wad");
 	expect(d::write(malformed, d::wad(missingEnd)) && !loadLevelMap({malformed, "MAP01", {}}, &loaded, &error), "missing ENDMAP refused");
+	{
+		// Large UDMF snapshots compress in undo history and respect the byte budget.
+		QByteArray padded = f::textmap();
+		for (int i = 0; i < 60; ++i) {
+			padded.append("// padding comment line for undo compression test\n");
+		}
+		auto bigDoc = immutable;
+		expect(readLevelUdmfText(padded, &bigDoc, &error), "load padded UDMF", error);
+		bigDoc.undoMemoryBudgetBytes = 2048;
+		const QByteArray initial = bigDoc.doomUdmf->source;
+		expect(editLevelMapUdmfProperties(&bigDoc, {{"thing:0", "user_note", "\"step1\""}}, &error), "big UDMF edit 1", error);
+		expect(!bigDoc.undoStack.isEmpty() && bigDoc.undoStack.last().udmfBeforeCompressed && bigDoc.undoStack.last().udmfAfterCompressed
+			&& bigDoc.undoStack.last().udmfBefore.size() < initial.size(),
+			"large UDMF undo snapshot is compressed");
+		const QByteArray after1 = bigDoc.doomUdmf->source;
+		expect(undoLevelMapEdit(&bigDoc) && bigDoc.doomUdmf->source == initial && redoLevelMapEdit(&bigDoc) && bigDoc.doomUdmf->source == after1,
+			"compressed UDMF snapshot round-trips undo/redo");
+		for (int step = 2; step <= 8; ++step) {
+			expect(editLevelMapUdmfProperties(&bigDoc, {{"thing:0", "user_note", QStringLiteral("\"step%1\"").arg(step)}}, &error),
+				"subsequent UDMF edit", error);
+		}
+		expect(bigDoc.undoStack.size() >= 1 && bigDoc.undoStack.size() < 8,
+			"undo memory budget evicts oldest heavy UDMF steps while retaining at least one");
+	}
 	if (argc > 1) {
 		const auto run = [&](QStringList words) {
 			QProcess p;

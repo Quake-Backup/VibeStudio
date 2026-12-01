@@ -17,6 +17,7 @@
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QKeySequence>
+#include <QMetaObject>
 #include <QMouseEvent>
 #include <QPaintEvent>
 #include <QFileInfo>
@@ -27,7 +28,6 @@
 #include <QResizeEvent>
 #include <QScopedValueRollback>
 #include <QTimer>
-#include <QThread>
 #include <QVarLengthArray>
 #include <QWheelEvent>
 
@@ -316,12 +316,13 @@ ModelViewport::ModelViewport(QWidget* parent)
 	// Frames render on the GPU; OpenGL needs its surface made on this thread.
 	prepareRenderBackends();
 	m_renderOwner = newRenderCacheOwner();
+	m_rasterPool.setMaxThreadCount(1);
 }
 
 ModelViewport::~ModelViewport()
 {
 	if (m_rasterWork) { m_rasterWork->cancelled.store(true); }
-	if (m_rasterThread) { m_rasterThread->wait(); }
+	m_rasterPool.waitForDone();
 	releaseRenderCacheOwner(m_renderOwner);
 }
 
@@ -335,7 +336,7 @@ void ModelViewport::resetRendering()
 
 bool ModelViewport::frameInFlight() const
 {
-	return m_hasMesh && !m_meshTriangles.isEmpty() && (m_rasterThread || m_projectionDirty || m_rasterDirty);
+	return m_hasMesh && !m_meshTriangles.isEmpty() && (m_rasterRunning || m_projectionDirty || m_rasterDirty);
 }
 
 bool ModelViewport::isRendering() const
@@ -1311,13 +1312,34 @@ void ModelViewport::rebuildMeshTriangles()
 
 void ModelViewport::setSurfaceSkins(const QHash<int, QImage>& skins)
 {
+	QHash<qint64, QImage> previousImages;
+	QHash<qint64, bool> previousAlpha;
+	previousImages.reserve(m_surfaceSkinSources.size());
+	previousAlpha.reserve(m_surfaceSkinSources.size());
+	for (auto it = m_surfaceSkinSources.cbegin(); it != m_surfaceSkinSources.cend(); ++it) {
+		const auto skinIt = m_surfaceSkins.constFind(it.key());
+		if (skinIt != m_surfaceSkins.cend()) {
+			previousImages.insert(it.value(), skinIt.value());
+			previousAlpha.insert(it.value(), m_surfaceSkinAlpha.contains(it.key()));
+		}
+	}
 	invalidateRaster(true);
 	m_surfaceSkins.clear(); m_surfaceSkinAlpha.clear(); m_surfaceSkinSources.clear();
 	for (auto it = skins.cbegin(); it != skins.cend(); ++it) {
 		if (it.key() < 0 || it.key() >= m_mesh.surfaces.size() || it.value().isNull()) { continue; }
-		const auto converted = it.value().convertToFormat(QImage::Format_ARGB32_Premultiplied);
+		const qint64 key = it.value().cacheKey();
+		const auto cachedImage = previousImages.constFind(key);
+		if (cachedImage != previousImages.cend()) {
+			m_surfaceSkins.insert(it.key(), cachedImage.value());
+			m_surfaceSkinSources.insert(it.key(), key);
+			if (previousAlpha.value(key, false)) { m_surfaceSkinAlpha.insert(it.key()); }
+			continue;
+		}
+		const QImage converted = it.value().format() == QImage::Format_ARGB32_Premultiplied
+			? it.value()
+			: it.value().convertToFormat(QImage::Format_ARGB32_Premultiplied);
 		m_surfaceSkins.insert(it.key(), converted);
-		m_surfaceSkinSources.insert(it.key(), it.value().cacheKey());
+		m_surfaceSkinSources.insert(it.key(), key);
 		if (modelSkinHasAlpha(converted)) { m_surfaceSkinAlpha.insert(it.key()); }
 	}
 	invalidateProjection(); setAccessibleDescription(accessibleSummary()); update();
@@ -1353,7 +1375,9 @@ void ModelViewport::setGameSkins(const QHash<int, QImage>& skins, const QHash<in
 	bool changed = false;
 	for (auto it = wanted.cbegin(); it != wanted.cend(); ++it) {
 		if (m_gameSkins.contains(it.key()) && m_gameSkinSources.value(it.key()) == it.value().cacheKey()) { continue; }
-		const auto converted = it.value().convertToFormat(QImage::Format_ARGB32_Premultiplied);
+		const QImage converted = it.value().format() == QImage::Format_ARGB32_Premultiplied
+			? it.value()
+			: it.value().convertToFormat(QImage::Format_ARGB32_Premultiplied);
 		m_gameSkins.insert(it.key(), converted);
 		m_gameSkinSources.insert(it.key(), it.value().cacheKey());
 		if (modelSkinHasAlpha(converted)) { m_gameSkinAlpha.insert(it.key()); } else { m_gameSkinAlpha.remove(it.key()); }
@@ -1361,7 +1385,10 @@ void ModelViewport::setGameSkins(const QHash<int, QImage>& skins, const QHash<in
 	}
 	for (auto it = wantedGlows.cbegin(); it != wantedGlows.cend(); ++it) {
 		if (m_gameGlows.contains(it.key()) && m_gameGlowSources.value(it.key()) == it.value().cacheKey()) { continue; }
-		m_gameGlows.insert(it.key(), it.value().convertToFormat(QImage::Format_ARGB32_Premultiplied));
+		const QImage converted = it.value().format() == QImage::Format_ARGB32_Premultiplied
+			? it.value()
+			: it.value().convertToFormat(QImage::Format_ARGB32_Premultiplied);
+		m_gameGlows.insert(it.key(), converted);
 		m_gameGlowSources.insert(it.key(), it.value().cacheKey());
 		changed = true;
 	}
@@ -1376,7 +1403,9 @@ void ModelViewport::updateSurfaceSkinImages(const QHash<int, QImage>& skins)
 		if (it.key() < 0 || it.key() >= m_mesh.surfaces.size() || it.value().isNull()) { continue; }
 		// An animated material shows the same frames again and again.
 		if (m_surfaceSkins.contains(it.key()) && m_surfaceSkinSources.value(it.key()) == it.value().cacheKey()) { continue; }
-		const auto converted = it.value().convertToFormat(QImage::Format_ARGB32_Premultiplied);
+		const QImage converted = it.value().format() == QImage::Format_ARGB32_Premultiplied
+			? it.value()
+			: it.value().convertToFormat(QImage::Format_ARGB32_Premultiplied);
 		m_surfaceSkins.insert(it.key(), converted);
 		m_surfaceSkinSources.insert(it.key(), it.value().cacheKey());
 		if (modelSkinHasAlpha(converted)) { m_surfaceSkinAlpha.insert(it.key()); } else { m_surfaceSkinAlpha.remove(it.key()); }
@@ -1878,7 +1907,7 @@ void ModelViewport::paintTriangles(QPainter &painter, const Palette &palette)
 		m_renderGeneration = renderBackendGeneration();
 		invalidateRaster();
 	}
-	if (m_rasterDirty && !m_rasterThread)
+	if (m_rasterDirty && !m_rasterRunning)
 	{
 		// High-DPI frames stay sharp up to the bounded read-back budget; extreme
 		// window sizes keep the same framing with a uniformly scaled image.
@@ -2012,8 +2041,9 @@ void ModelViewport::paintTriangles(QPainter &painter, const Palette &palette)
 			}
 		}
 		m_rasterWork = work;
-		auto *thread = QThread::create(
-			[work]()
+		m_rasterRunning = true;
+		m_rasterPool.start(
+			[this, work]()
 			{
 				try
 				{
@@ -2030,65 +2060,63 @@ void ModelViewport::paintTriangles(QPainter &painter, const Palette &palette)
 					work->vertexOverlay = {};
 					work->vertices.reset();
 				}
-			});
-		thread->setParent(this);
-		m_rasterThread = thread;
-		connect(thread, &QThread::finished, this,
-				[this, thread, work]()
-				{
-					m_rasterThread = nullptr;
-					m_rasterWork.reset();
-					if (work->contentRevision == m_rasterContentRevision && !work->cancelled.load())
+				QMetaObject::invokeMethod(
+					this,
+					[this, work]()
 					{
-						// Shared, not moved: picking reads the presented work's ids.
-						m_raster = work->result;
-						m_vertexOverlay = std::move(work->vertexOverlay);
-						m_rasterVertices = work->success ? work->vertices : nullptr;
-						m_visibleTriangles = work->visibleTriangles;
-						m_culledTriangles = work->culledTriangles;
-						m_presentedRaster = work->success ? work : nullptr;
-						m_rasterTags = std::move(work->tags);
-						m_rasterCollision = std::move(work->collision);
-						m_rasterJoints = std::move(work->joints);
-						if (work->revision == m_rasterRevision)
+						m_rasterRunning = false;
+						m_rasterWork.reset();
+						if (work->contentRevision == m_rasterContentRevision && !work->cancelled.load())
 						{
-							m_jointPreviewError = work->jointError;
-							if (!m_jointPreviewError.isEmpty() && m_editMoveActive)
+							// Shared, not moved: picking reads the presented work's ids.
+							m_raster = work->result;
+							m_vertexOverlay = std::move(work->vertexOverlay);
+							m_rasterVertices = work->success ? work->vertices : nullptr;
+							m_visibleTriangles = work->visibleTriangles;
+							m_culledTriangles = work->culledTriangles;
+							m_presentedRaster = work->success ? work : nullptr;
+							m_rasterTags = std::move(work->tags);
+							m_rasterCollision = std::move(work->collision);
+							m_rasterJoints = std::move(work->joints);
+							if (work->revision == m_rasterRevision)
 							{
-								m_editTransformValid = false;
-								Q_EMIT jointPreviewRejected(m_jointPreviewError);
+								m_jointPreviewError = work->jointError;
+								if (!m_jointPreviewError.isEmpty() && m_editMoveActive)
+								{
+									m_editTransformValid = false;
+									Q_EMIT jointPreviewRejected(m_jointPreviewError);
+								}
 							}
+							m_rasterLogicalSize = work->logicalSize;
+							m_rasterFailed = !work->success;
+							m_rasterError = work->success ? QString() : work->error;
+							if (!work->deviceSummary.isEmpty())
+							{
+								m_renderDeviceSummary = work->deviceSummary;
+							}
+							if (work->geometry)
+							{
+								m_gpuGeometry = work->geometry;
+							}
+							if (work->flags)
+							{
+								m_gpuFlags = work->flags;
+							}
+							if (!work->success)
+							{
+								m_raster.clear();
+							}
+							// Camera/style updates coalesce behind this completed image. This
+							// keeps motion visible even when requests outpace the renderer.
+							m_rasterDirty = work->revision != m_rasterRevision;
 						}
-						m_rasterLogicalSize = work->logicalSize;
-						m_rasterFailed = !work->success;
-						m_rasterError = work->success ? QString() : work->error;
-						if (!work->deviceSummary.isEmpty())
-						{
-							m_renderDeviceSummary = work->deviceSummary;
-						}
-						if (work->geometry)
-						{
-							m_gpuGeometry = work->geometry;
-						}
-						if (work->flags)
-						{
-							m_gpuFlags = work->flags;
-						}
-						if (!work->success)
-						{
-							m_raster.clear();
-						}
-						// Camera/style updates coalesce behind this completed image. This
-						// keeps motion visible even when requests outpace the renderer.
-						m_rasterDirty = work->revision != m_rasterRevision;
-					}
-					thread->deleteLater();
-					setAccessibleDescription(accessibleSummary());
-					update();
-					runPendingPick();
-					Q_EMIT renderCompleted();
-				});
-		thread->start();
+						setAccessibleDescription(accessibleSummary());
+						update();
+						runPendingPick();
+						Q_EMIT renderCompleted();
+					},
+					Qt::QueuedConnection);
+			});
 		setAccessibleDescription(accessibleSummary());
 	}
 	painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
@@ -2285,9 +2313,33 @@ void ModelViewport::paintOverlay(QPainter& painter, const Palette& palette) cons
 void ModelViewport::paintEvent(QPaintEvent*)
 {
 	Palette palette;
-	if (m_highContrast) {
+	const auto& current = currentStudioTheme();
+	if (m_highContrast && current.light) {
+		const auto theme = current.highContrast
+			? current
+			: studioThemeTokens(StudioTheme::HighContrastLight, current.density, current.textScalePercent);
+		const auto& c = theme.colors;
+		const auto blend = [&](double amount) {
+			return QColor::fromRgbF(c.input.redF() + (c.text.redF() - c.input.redF()) * amount,
+				c.input.greenF() + (c.text.greenF() - c.input.greenF()) * amount,
+				c.input.blueF() + (c.text.blueF() - c.input.blueF()) * amount);
+		};
+		palette.background = c.input;
+		palette.grid = blend(0.28);
+		palette.gridMajor = blend(0.52);
+		palette.axisX = c.danger;
+		palette.axisY = c.success;
+		palette.axisZ = c.info;
+		palette.wire = c.text;
+		palette.edge = c.input;
+		palette.hover = c.selection;
+		palette.text = c.text;
+		palette.subtleText = c.textMuted;
+		palette.focus = c.focus;
+		palette.highlight = c.accent;
+	} else if (m_highContrast) {
 		palette.background = QColor(0, 0, 0);
-		palette.grid = QColor(70, 70, 70);
+		palette.grid = QColor(72, 72, 72);
 		palette.gridMajor = QColor(140, 140, 140);
 		palette.axisX = QColor(255, 80, 80);
 		palette.axisY = QColor(80, 255, 80);
@@ -2299,6 +2351,21 @@ void ModelViewport::paintEvent(QPaintEvent*)
 		palette.subtleText = QColor(220, 220, 220);
 		palette.focus = QColor(255, 255, 0);
 		palette.highlight = QColor(255, 0, 255);
+	} else if (current.light) {
+		const auto& c = current.colors;
+		palette.background = c.input;
+		palette.grid = c.border;
+		palette.gridMajor = c.textFaint;
+		palette.axisX = QColor(196, 48, 48);
+		palette.axisY = QColor(36, 138, 62);
+		palette.axisZ = QColor(42, 92, 198);
+		palette.wire = c.text;
+		palette.edge = QColor(24, 26, 32, 120);
+		palette.hover = c.selection;
+		palette.text = c.text;
+		palette.subtleText = c.textMuted;
+		palette.focus = c.focus;
+		palette.highlight = c.accent;
 	} else {
 		palette.background = QColor(20, 22, 27);
 		palette.grid = QColor(40, 44, 52);
@@ -2370,6 +2437,15 @@ void ModelViewport::paintEvent(QPaintEvent*)
 	paintOverlay(painter, palette);
 }
 
+void ModelViewport::setLevelCameraMode(bool enabled)
+{
+	if (m_levelCameraMode == enabled) {
+		return;
+	}
+	m_levelCameraMode = enabled;
+	update();
+}
+
 ViewportHudLayout ModelViewport::hudLayout() const
 {
 	return hudLayoutFor(this);
@@ -2408,11 +2484,20 @@ ViewportHudLayout ModelViewport::hudLayoutFor(const QPaintDevice* device) const
 	if (m_perspective && m_looking) { left << (m_lookHoldActive
 		? tr("Mouse look (holding %1)").arg(m_controls.lookHoldKey) : tr("Mouse look (Esc to stop)")); }
 	if (m_pointerDriving) { left << tr("Position steering (release or Esc to stop)"); }
-	const QStringList right = {
-		QStringList {isolated(QFileInfo(m_mesh.sourcePath).fileName()), isolated(tr("frame %1 / %2").arg(m_frame + 1).arg(std::max(1, m_frameTotal)))}.join(separator),
-		QStringList {isolated(tr("%n surface(s)", nullptr, m_mesh.surfaceCount)), isolated(tr("%n vert(ex)(ices)", nullptr, m_mesh.vertexCount)),
-			isolated(tr("%n triangle(s)", nullptr, m_mesh.triangleCount))}.join(separator),
-	};
+	QStringList rightTop;
+	const QString sourceName = QFileInfo(m_mesh.sourcePath).fileName();
+	if (!sourceName.isEmpty()) {
+		rightTop << isolated(sourceName);
+	}
+	if (!m_levelCameraMode) {
+		rightTop << isolated(tr("frame %1 / %2").arg(m_frame + 1).arg(std::max(1, m_frameTotal)));
+	}
+	QStringList right;
+	if (!rightTop.isEmpty()) {
+		right << rightTop.join(separator);
+	}
+	right << QStringList {isolated(tr("%n surface(s)", nullptr, m_mesh.surfaceCount)), isolated(tr("%n vert(ex)(ices)", nullptr, m_mesh.vertexCount)),
+		isolated(tr("%n triangle(s)", nullptr, m_mesh.triangleCount))}.join(separator);
 
 	return layoutViewportHud(rect(), QFontMetricsF(viewportHudFont(font()), device), left, right, layoutDirection());
 }
@@ -2897,6 +2982,30 @@ void ModelViewport::keyPressEvent(QKeyEvent* event)
 		if (event->key() == Qt::Key_Escape) { finishEditTransform(false); }
 		event->accept(); return;
 	}
+	if (event->key() == Qt::Key_Escape && event->modifiers() == Qt::NoModifier) {
+		if (m_dragStarted && m_dragAction == DragAction::Move) {
+			// The selection goes back where it was; nothing was changed.
+			m_pressButton = Qt::NoButton;
+			cancelMove();
+			event->accept();
+			return;
+		}
+		if (m_looking) {
+			setLooking(false);
+			event->accept();
+			return;
+		}
+		if (m_selectionShearMode || m_buildMode || (m_objectGizmo && m_objectGizmo->objectToolOn())) {
+			Q_EMIT escapeActiveToolRequested();
+			event->accept();
+			return;
+		}
+		if (m_texturedSurfaceCount > 0) {
+			Q_EMIT texturedSelectionClearRequested();
+			event->accept();
+			return;
+		}
+	}
 	if (m_perspective) {
 		if (navigationHoldKeyMatches(m_controls.lookHoldKey, event->key(), event->modifiers())) {
 			if (!event->isAutoRepeat()) { setTemporaryLooking(true); }
@@ -2954,9 +3063,12 @@ void ModelViewport::keyPressEvent(QKeyEvent* event)
 			event->accept();
 			return;
 		case Qt::Key_0:
-			resetView();
-			event->accept();
-			return;
+			if (!m_levelCameraMode) {
+				resetView();
+				event->accept();
+				return;
+			}
+			break;
 		default:
 			break;
 		}
@@ -3013,21 +3125,33 @@ void ModelViewport::keyPressEvent(QKeyEvent* event)
 		event->accept();
 		return;
 	case Qt::Key_0:
-		resetView();
-		event->accept();
-		return;
+		if (!m_levelCameraMode) {
+			resetView();
+			event->accept();
+			return;
+		}
+		break;
 	case Qt::Key_Space:
-		togglePlayback();
-		event->accept();
-		return;
+		if (!m_levelCameraMode) {
+			togglePlayback();
+			event->accept();
+			return;
+		}
+		break;
 	case Qt::Key_PageDown:
-		stepFrame(1);
-		event->accept();
-		return;
+		if (!m_levelCameraMode) {
+			stepFrame(1);
+			event->accept();
+			return;
+		}
+		break;
 	case Qt::Key_PageUp:
-		stepFrame(-1);
-		event->accept();
-		return;
+		if (!m_levelCameraMode) {
+			stepFrame(-1);
+			event->accept();
+			return;
+		}
+		break;
 	default:
 		break;
 	}
@@ -3849,7 +3973,12 @@ void ModelViewport::focusOutEvent(QFocusEvent* event)
 	m_pendingPick = {};
 	cancelSkinPaintStroke();
 	finishClipPoint(false);
+	finishBrushAssemble(false);
+	finishBrushDraw(false);
+	finishSelectionResize(false);
 	finishComponentMove(false); m_componentBanding = false;
+	m_objectGizmo->finish(false);
+	m_planeDrag->finish(false); m_planeDragClick = false;
 	finishMaterialStroke(false);
 	m_materialGestureButtons = {};
 	endPointerDrive();
@@ -3907,6 +4036,8 @@ bool ModelViewport::event(QEvent* event)
 		cancelSkinPaintStroke();
 		finishClipPoint(false);
 		finishBrushAssemble(false);
+		finishBrushDraw(false);
+		finishSelectionResize(false);
 		finishComponentMove(false); m_componentBanding = false;
 		m_objectGizmo->finish(false);
 		m_planeDrag->finish(false); m_planeDragClick = false;
@@ -3914,8 +4045,16 @@ bool ModelViewport::event(QEvent* event)
 		if (event->type() != QEvent::UngrabMouse || materialStrokeActive()) { finishMaterialStroke(false); }
 		endPointerDrive();
 	}
-	if (event->type() == QEvent::ShortcutOverride && m_brushDrawTool && static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape) {
-		event->accept(); return true;
+	if (event->type() == QEvent::ShortcutOverride) {
+		const auto* key = static_cast<QKeyEvent*>(event);
+		if (key->key() == Qt::Key_Escape && key->modifiers() == Qt::NoModifier
+			&& (m_brushDrawTool || m_surfaceTool != ModelViewportSurfaceTool::None || m_editMoveActive || isResizingSelection()
+				|| (m_dragStarted && m_dragAction == DragAction::Move) || m_looking || m_lookHoldActive
+				|| m_selectionShearMode || m_buildMode || (m_objectGizmo && m_objectGizmo->objectToolOn())
+				|| m_texturedSurfaceCount > 0)) {
+			event->accept();
+			return true;
+		}
 	}
 	if (event->type() == QEvent::PaletteChange && m_vertexPicking) { invalidateVertexOverlay(); update(); }
 	if (event->type() == QEvent::Hide || (event->type() == QEvent::EnabledChange && !isEnabled())) { finishSurfaceStroke(false); }

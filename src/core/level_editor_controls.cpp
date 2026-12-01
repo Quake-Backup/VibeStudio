@@ -848,6 +848,7 @@ LevelEditorControls gtkRadiantLevelControls()
 	controls.keys = {
 		bind("map.duplicateSelection", {QStringLiteral("Space")}),
 		bind("map.deleteSelection", {QStringLiteral("Backspace")}),
+		bind("map.selectNone", {QStringLiteral("Escape")}),
 		bind("map.zoomIn", {QStringLiteral("Del")}),
 		bind("map.zoomOut", {QStringLiteral("Ins")}),
 		bind("map.selectSimilar", {QStringLiteral("Shift+A")}),

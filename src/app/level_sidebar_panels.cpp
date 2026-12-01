@@ -242,7 +242,7 @@ void ApplicationShell::buildLevelMapSettings(SidebarPage* page)
 	SidebarSection* worldspawn = addLevelSidebarSection(page, QStringLiteral("map.worldspawn"), tr("Worldspawn"), m_levelWorldspawn);
 	auto* addKey = worldspawn->addHeaderButton(QStringLiteral("plus"), tr("Add Key…"), tr("Add a key to worldspawn, such as message or _sunlight."));
 	addKey->setObjectName(QStringLiteral("levelWorldspawnAdd"));
-	connect(addKey, &QToolButton::clicked, this, &ApplicationShell::addLevelWorldspawnKey);
+	connect(addKey, &QToolButton::clicked, this, [this]() { addLevelWorldspawnKey(); });
 	auto* select = worldspawn->addHeaderButton(QStringLiteral("crosshair"), tr("Select Worldspawn"),
 		tr("Select worldspawn and edit it in the inspector, with its definition's keys and flags."));
 	select->setObjectName(QStringLiteral("levelWorldspawnSelect"));
@@ -278,7 +278,7 @@ void ApplicationShell::buildLevelMapSettings(SidebarPage* page)
 		} else if (action == QStringLiteral("health")) {
 			showLevelSidebarPage(QStringLiteral("health"), QString(), true);
 		} else if (action.startsWith(QStringLiteral("key:"))) {
-			addLevelWorldspawnKey();
+			addLevelWorldspawnKey(action.mid(4));
 		}
 	});
 	fitListHeightToRows(m_levelChecklist, 48, 360);
@@ -286,7 +286,7 @@ void ApplicationShell::buildLevelMapSettings(SidebarPage* page)
 	addLevelSidebarSection(page, QStringLiteral("map.checklist"), tr("Checklist"), m_levelChecklist);
 }
 
-void ApplicationShell::addLevelWorldspawnKey()
+void ApplicationShell::addLevelWorldspawnKey(const QString& initialKey)
 {
 	const int world = worldspawnEntityId(m_levelMapDocument);
 	if (world < 0) {
@@ -311,6 +311,14 @@ void ApplicationShell::addLevelWorldspawnKey()
 		}
 	}
 	key->addItems(suggestions);
+	if (!initialKey.trimmed().isEmpty()) {
+		const int match = key->findText(initialKey.trimmed(), Qt::MatchFixedString);
+		if (match >= 0) {
+			key->setCurrentIndex(match);
+		} else {
+			key->setEditText(initialKey.trimmed());
+		}
+	}
 	auto* value = new QLineEdit;
 	value->setObjectName(QStringLiteral("levelWorldspawnValue"));
 	value->setAccessibleName(tr("Value"));

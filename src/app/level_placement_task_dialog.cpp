@@ -1,13 +1,17 @@
 #include "app/level_placement_task_dialog.h"
+#include "app/studio_progress.h"
 #include "core/studio_settings.h"
 #include <QDialogButtonBox>
 #include <QEventLoop>
 #include <QLabel>
+#include <QMetaObject>
 #include <QMutex>
 #include <QMutexLocker>
+#include <QPointer>
 #include <QProgressBar>
 #include <QPushButton>
-#include <QThread>
+#include <QScopeGuard>
+#include <QThreadPool>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <algorithm>
@@ -159,17 +163,10 @@ LevelPlacementResult LevelPlacementTaskDialog::prepare(QWidget* parent, const Le
 	buttons->button(QDialogButtonBox::Cancel)->setAccessibleDescription(tr("Discard this preparation and keep the map unchanged."));
 	layout->addWidget(buttons);
 	QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+	const int workToken = studioWorkTracker().begin(dialog.windowTitle());
+	const auto endWork = qScopeGuard([workToken] { studioWorkTracker().end(workToken); });
 	auto state = std::make_shared<PlacementTask>();
 	dialog.m_cancel = [state] { state->cancel = true; };
-	auto* worker = QThread::create([state, source, request] {
-		LevelPlacementControl control;
-		control.isCancelled = [state] { return state->cancel.load(); };
-		control.progress = [state](const auto& progress) {
-			QMutexLocker lock(&state->mutex);
-			state->progress = progress;
-		};
-		state->result = prepareLevelPlacement(source, request, control);
-	});
 	QEventLoop events;
 	QTimer poll;
 	poll.setInterval(40);
@@ -181,8 +178,10 @@ LevelPlacementResult LevelPlacementTaskDialog::prepare(QWidget* parent, const Le
 		}
 		QString text = levelPlacementPhaseName(progress.phase);
 		if (progress.total > 0) {
+			const int scaled = static_cast<int>(1000.0 * std::clamp(progress.completed, qint64(0), progress.total) / progress.total);
 			bar->setRange(0, 1000);
-			bar->setValue(static_cast<int>(1000.0 * std::clamp(progress.completed, qint64(0), progress.total) / progress.total));
+			bar->setValue(scaled);
+			studioWorkTracker().setProgress(workToken, {scaled, 1000});
 			text += QStringLiteral("\n") + QChar(0x2066) + dialog.locale().toString(progress.completed) + QStringLiteral(" / ") +
 					dialog.locale().toString(progress.total) + QChar(0x2069);
 		} else {
@@ -191,21 +190,32 @@ LevelPlacementResult LevelPlacementTaskDialog::prepare(QWidget* parent, const Le
 		label->setText(text);
 	});
 	bool completed = false;
-	QObject::connect(worker, &QThread::finished, &dialog, [&] {
-		completed = true;
-		dialog.accept();
-		events.quit();
-	});
-	QObject::connect(worker, &QThread::finished, worker, &QObject::deleteLater);
 	QObject::connect(&dialog, &QDialog::finished, &events, &QEventLoop::quit);
 	// Fast edits avoid a flashing progress window. Preparation still runs on
-	// the worker; publication guards cover edits made before the modal opens.
+	// the worker pool; publication guards cover edits made before the modal opens.
 	QTimer::singleShot(150, &dialog, [&] {
 		if (!completed && !state->cancel) {
 			dialog.open();
 		}
 	});
-	worker->start();
+	QPointer<QDialog> dialogPtr(&dialog);
+	QThreadPool::globalInstance()->start([state, source, request, dialogPtr, &completed, &events] {
+		LevelPlacementControl control;
+		control.isCancelled = [state] { return state->cancel.load(); };
+		control.progress = [state](const auto& progress) {
+			QMutexLocker lock(&state->mutex);
+			state->progress = progress;
+		};
+		state->result = prepareLevelPlacement(source, request, control);
+		if (dialogPtr) {
+			QMetaObject::invokeMethod(dialogPtr, [dialogPtr, &completed, &events] {
+				if (!dialogPtr) { return; }
+				completed = true;
+				dialogPtr->accept();
+				events.quit();
+			}, Qt::QueuedConnection);
+		}
+	});
 	poll.start();
 	events.exec();
 	poll.stop();

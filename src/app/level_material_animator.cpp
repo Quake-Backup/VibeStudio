@@ -154,6 +154,9 @@ void LevelMaterialAnimator::tick()
 	if (!m_view || !m_view->isVisible() || m_animated.isEmpty()) {
 		return;
 	}
+	if (QWidget* top = m_view->window(); top && top->isMinimized()) {
+		return;
+	}
 	// A frame still drawing: skip this one rather than queue behind it.
 	if (m_frameLane->pending()) {
 		return;

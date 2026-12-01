@@ -586,7 +586,7 @@ static LevelDependencyReport inspectDependencies(const LevelMapDocument& documen
 					// Original id Software target_speaker path rules; see audio_level.cpp
 					// and docs/CREDITS.md. A root file must not shadow a Quake II sound/ file.
 					QString sound = cleanName(value);
-					if (!sound.contains(QStringLiteral(".wav"))) { sound += QStringLiteral(".wav"); }
+					if (!sound.contains(QStringLiteral(".wav"), Qt::CaseInsensitive)) { sound += QStringLiteral(".wav"); }
 					exactCandidates << (document.format == LevelMapFormat::QuakeMap ? QStringLiteral("sound/") + sound : sound);
 				}
 				enqueue(kind, value, {QStringLiteral("entity:%1").arg(entity.id)}, property.key, exactCandidates);

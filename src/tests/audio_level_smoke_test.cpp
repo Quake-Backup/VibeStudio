@@ -217,6 +217,11 @@ int main(int argc, char** argv)
 	             "explicit Quake II choice handles an unmarked legacy map");
 	ok &= expect(!planLevelSound({LevelMapFormat::DoomWad, {}}, request).valid(),
 	             "Doom uses a separate game workflow");
+	LevelMapDocument id4;
+	id4.format = LevelMapFormat::Quake3Map;
+	id4.engineFamily = QStringLiteral("idTech4");
+	ok &= expect(levelSoundTarget(id4).game == QStringLiteral("idtech4") && !planLevelSound(levelSoundTarget(id4), request).valid(),
+	             "idTech4 maps are not treated as Quake III target_speaker targets");
 	const QDir dir(temporary.path());
 	const QString assets = dir.filePath(QStringLiteral("assets"));
 	QDir().mkpath(QDir(assets).filePath(QStringLiteral("sound/world")));

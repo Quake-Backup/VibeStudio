@@ -14,6 +14,7 @@ class LevelSweepCanvas final : public QWidget
   public:
 	enum class Command { None, Apply, Cancel, DecreaseScale, IncreaseScale };
 	LevelSweepCanvas(QWidget* view, LevelSweepGizmo* gizmo, std::function<LevelComponentGizmoFrame()> frame, bool highContrast);
+	void setHighContrast(bool highContrast);
 	void stop();
 	void setCommandKeys(Command command, const QList<QKeySequence>& keys);
 	QList<QKeySequence> commandKeys(Command command) const

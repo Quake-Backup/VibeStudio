@@ -2,6 +2,7 @@
 #include "app/level_texture_audit_panel.h"
 #include "app/ui_primitives.h"
 
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFileInfo>
 #include <QListWidget>
@@ -44,8 +45,19 @@ void ApplicationShell::refreshLevelTextureAudit()
 	// filters read.
 	refreshLevelViewFilterMaterials();
 	if (!m_levelTextureAudit || !m_levelMapValidation) { return; }
-	const QString key = QStringLiteral("%1|%2|%3|%4").arg(packageViewKey()).arg(m_levelMapLoadSerial)
-		.arg(m_levelMapDocument.revision).arg(int(m_levelMapDocument.format));
+	// Key on the map's texture references rather than revision so geometry
+	// moves, nudges and entity key edits do not re-run a full package audit.
+	QCryptographicHash textureHash(QCryptographicHash::Sha256);
+	for (const QString& ref : std::as_const(m_levelMapDocument.textureReferences)) {
+		textureHash.addData(ref.toUtf8());
+		textureHash.addData(QByteArrayView("\0", 1));
+	}
+	const QString key = QStringLiteral("%1|%2|%3|%4|%5")
+		.arg(packageViewKey())
+		.arg(m_levelMapLoadSerial)
+		.arg(int(m_levelMapDocument.format))
+		.arg(m_levelMapDocument.engineFamily)
+		.arg(QString::fromLatin1(textureHash.result().toHex()));
 	m_levelTextureAudit->setSource(key, m_levelMapDocument, m_packageStaging.isLoaded()
 		? std::make_shared<PackageArchive>(packageViewArchive()) : nullptr, m_settings.accessibilityPreferences().reducedMotion);
 	applyLevelTextureAudit();

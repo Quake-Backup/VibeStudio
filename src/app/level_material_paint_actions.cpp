@@ -116,7 +116,7 @@ QWidget* ApplicationShell::buildLevelMaterialTools()
 	connect(m_levelMap3D, &ModelViewport::materialStrokeEnded, this, &ApplicationShell::finishLevelSurfaceStroke);
 	connect(m_levelMap3D, &ModelViewport::surfaceToolChanged, this, [this] {
 		const QSignalBlocker blocker(m_levelMaterialTool);
-		m_levelMaterialTool->setCurrentIndex(static_cast<int>(m_levelMap3D->surfaceTool()));
+		m_levelMaterialTool->setCurrentIndex(m_levelMap3D->brushDrawTool() ? 3 : static_cast<int>(m_levelMap3D->surfaceTool()));
 		refreshLevelToolShelf();
 	});
 	connect(m_levelMap3D, &ModelViewport::surfaceSampleRequested, this, [this](int triangle) {
@@ -208,15 +208,26 @@ void ApplicationShell::rememberLevelMaterial(const QString& material)
 void ApplicationShell::setLevelMaterialTool(int tool)
 {
 	if (!m_levelMap3D || tool < 0 || tool > 3) { return; }
-	if (tool != 0 && m_levelMap3D->clipMode()) { setLevelMapClipMode(false); }
-	if (tool != 0 && levelBrushAssembleActive()) { setLevelBrushAssembleTool(false); }
 	if (tool == 3 && m_levelMapDocument.format != LevelMapFormat::QuakeMap && m_levelMapDocument.format != LevelMapFormat::Quake3Map) { return; }
-	if (tool != 0 && !levelMap3DShowing()) { setLevelMap3D(true); }
+	if (tool != 0) {
+		const QString keepId = tool == 3 ? QStringLiteral("brush") : tool == 1 ? QStringLiteral("paint") : QStringLiteral("sample");
+		deactivateOtherLevelTools(keepId);
+		if (!levelMap3DShowing()) { setLevelMap3D(true); }
+	}
 	if (tool == 3) {
 		refreshLevelCameraBrush(); m_levelMap3D->setBrushDrawTool(true);
+		if (m_levelMaterialTool) {
+			const QSignalBlocker blocker(m_levelMaterialTool);
+			m_levelMaterialTool->setCurrentIndex(3);
+		}
+		refreshLevelToolShelf();
 		showLevelMaterialPaintMessage(tr("Draw Brush · Drag a footprint; wheel changes depth. Release creates the brush; Escape cancels.")); return;
 	}
 	m_levelMap3D->setSurfaceTool(static_cast<ModelViewportSurfaceTool>(tool));
+	if (m_levelMaterialTool) {
+		const QSignalBlocker blocker(m_levelMaterialTool);
+		m_levelMaterialTool->setCurrentIndex(tool);
+	}
 	showLevelMaterialPaintMessage(tool == 1 ? tr("Paint %1 · Drag across surfaces; release to apply. Escape cancels.").arg(m_levelPaintMaterial)
 		: tool == 2 ? tr("Sample a surface to choose its material.") : tr("Camera navigation follows your editor profile."));
 }

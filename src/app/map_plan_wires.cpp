@@ -131,7 +131,22 @@ MapPlanWires buildMapPlanWires(const LevelMapDocument& document, const QVector<M
 			}
 		}
 	}
-	return builder.finish();
+	MapPlanWires wires = builder.finish();
+	if (wires.statistics.ready) {
+		wires.patchOutlines.reserve(document.patches.size());
+		for (const auto& patch : document.patches) {
+			if (cancelled && cancelled->load(std::memory_order_relaxed)) { return {}; }
+			const auto outline = mapPlanPatchOutline(patch, projection);
+			if (outline.size() >= 3) {
+				const QRectF bounds = patch.mins.valid && patch.maxs.valid
+					? QRectF(project(patch.mins, projection), project(patch.maxs, projection)).normalized()
+					: outline.boundingRect();
+				wires.patchOutlines.append({bounds, outline});
+			}
+		}
+		wires.patchOutlinesCached = true;
+	}
+	return wires;
 }
 
 QPolygonF mapPlanPatchOutline(const LevelMapPatch& patch, MapViewportProjection projection)

@@ -1,4 +1,5 @@
 #include "app/level_component_gizmo.h"
+#include "app/studio_theme.h"
 #include "core/level_object_manipulator.h"
 #include <QApplication>
 #include <QPainter>
@@ -27,9 +28,15 @@ constexpr std::array<std::array<int,2>,6> shearAxes{{{0,1},{0,2},{1,0},{1,2},{2,
 // automatic one plain.
 void paintPivotPoint(QPainter& painter,QPointF centre,bool hot,bool placed,bool highContrast,double scale,const QColor& selected)
 {
-	painter.setPen(QPen(Qt::black,1.5)); painter.setBrush(hot ? selected : placed ? QColor(255,232,0) : QColor(Qt::white));
+	const auto& theme = currentStudioTheme();
+	const bool light = theme.light;
+	const QColor outline = highContrast && light ? theme.colors.text : QColor(Qt::black);
+	const QColor placedFill = highContrast && light ? theme.colors.accent : QColor(255,232,0);
+	const QColor autoFill = highContrast && light ? theme.colors.input : QColor(Qt::white);
+	const QColor ring = highContrast ? (light ? theme.colors.focus : QColor(Qt::yellow)) : QColor(0,125,255);
+	painter.setPen(QPen(outline,1.5)); painter.setBrush(hot ? selected : placed ? placedFill : autoFill);
 	painter.drawEllipse(centre,4.5*scale,4.5*scale);
-	if (placed) { painter.setBrush(Qt::NoBrush); painter.setPen(QPen(highContrast ? QColor(Qt::yellow) : QColor(0,125,255),1.5)); painter.drawEllipse(centre,7.5*scale,7.5*scale); }
+	if (placed) { painter.setBrush(Qt::NoBrush); painter.setPen(QPen(ring,1.5)); painter.drawEllipse(centre,7.5*scale,7.5*scale); }
 }
 // Translate's view-plane square, in pixels from the pivot, the pivot point's
 // grab radius and an arrow's or ring's pointer tolerance, all at 100% text

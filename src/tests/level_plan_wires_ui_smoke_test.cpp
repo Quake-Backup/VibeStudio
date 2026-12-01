@@ -6,6 +6,7 @@
 #include <QApplication>
 #include <QDir>
 #include <QImage>
+#include <algorithm>
 #include <iostream>
 
 using namespace slopstudio;
@@ -144,6 +145,30 @@ int main(int argc, char** argv)
 		&& !sibling.planWireStatistics().ready, "closing a shared scene releases its wire data");
 
 	LevelMapDocument many; ok &= tests::createGeometryFixture(625, &many, &error);
+	MapViewportSceneIndex manyIndex; manyIndex.rebuild(many);
+	const auto manyGeometry = buildLevelMapBrushGeometry(many);
+	manyIndex.rebuildGeometry(manyGeometry, {});
+	ok &= expect(manyIndex.hasBrushGrid(), "large maps populate the 2D brush spatial grid");
+	const QRectF probeRect(200.0, 150.0, 320.0, 260.0);
+	for (const auto projection : {MapViewportProjection::TopXY, MapViewportProjection::FrontXZ, MapViewportProjection::SideZY}) {
+		const auto gridHits = manyIndex.brushesInRect(projection, probeRect);
+		bool strictlyOrdered = true;
+		for (qsizetype i = 1; i < gridHits.size(); ++i) {
+			strictlyOrdered &= gridHits.at(i - 1) < gridHits.at(i);
+		}
+		bool coversAll = true;
+		for (qsizetype i = 0; i < manyGeometry.size(); ++i) {
+			const auto& geom = manyGeometry.at(i);
+			if (!geom.solved) { continue; }
+			const QRectF bounds = mapViewportBounds(projection, geom.mins, geom.maxs);
+			if (bounds.intersects(probeRect) && !std::binary_search(gridHits.cbegin(), gridHits.cend(), i)) {
+				coversAll = false;
+				break;
+			}
+		}
+		ok &= expect(strictlyOrdered && coversAll && gridHits.size() < manyGeometry.size(),
+			"2D brush spatial grid returns a sorted, deduplicated superset of intersecting brushes");
+	}
 	view.setHighContrast(false); view.setProjection(MapViewportProjection::TopXY); view.setDocument(many);
 	auto nearEnd = view.navigationState(); nearEnd.center = {23 * 48, 24 * 48}; nearEnd.zoom = 4; view.applyLinkedNavigation(nearEnd);
 	view.setSelectionSet({{LevelMapSelectionKind::QuakeBrush, 623}, {LevelMapSelectionKind::QuakeBrush, 624}});
