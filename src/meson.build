@@ -124,6 +124,7 @@ install_headers('core/level_paste.h', subdir: 'slopstudio/core')
 install_headers('core/level_map_transfer.h', subdir: 'slopstudio/core')
 install_headers('core/level_map_obj_export.h', subdir: 'slopstudio/core')
 install_headers('core/level_map_inspector.h', subdir: 'slopstudio/core')
+install_headers('core/level_map_health.h', subdir: 'slopstudio/core')
 install_headers('core/level_face_clipboard.h', subdir: 'slopstudio/core')
 install_headers('core/level_build_workspace.h', subdir: 'slopstudio/core')
 install_headers('core/level_quake_assets.h', subdir: 'slopstudio/core')
@@ -228,6 +229,7 @@ core_sources = files(
   'core/level_map_transfer.cpp',
   'core/level_map_obj_export.cpp',
   'core/level_map_inspector.cpp',
+  'core/level_map_health.cpp',
   'core/level_face_clipboard.cpp',
   # Internal transaction controls are build inputs, not installed public API.
   'core/level_placement_control_p.h',
@@ -1018,6 +1020,7 @@ app_sources = files(
   'app/level_map_obj_export_dialog.cpp',
   'app/level_map_inspector.cpp',
   'app/level_map_inspector_actions.cpp',
+  'app/level_health_actions.cpp',
   'app/level_clipboard_actions.cpp',
   'app/level_surface_dialog.cpp',
   'app/level_surface_actions.cpp',
@@ -1383,7 +1386,7 @@ slopstudio = executable(
   files('cli/model_import_repair.cpp'),
   files('cli/model_controls.cpp'),
   files('cli/ai_generation.cpp'),
-  ['main.cpp', 'cli/cli.cpp', 'cli/audio_session.cpp', 'cli/level_scene.cpp', 'cli/level_component_selection.cpp', 'cli/level_grid_round.cpp', 'cli/level_nudge.cpp', 'cli/level_move_repeat.cpp', 'cli/level_view_transform.cpp', 'cli/level_bookmarks.cpp', 'cli/workspace.cpp', 'cli/release.cpp', 'cli/level_build_workspace.cpp', 'cli/level_build_artifacts.cpp', 'cli/level_build_deployment.cpp', 'cli/level_material_paint.cpp', 'cli/level_surface_clipboard.cpp', 'cli/level_smart_tags.cpp', 'cli/level_face_flags.cpp', 'cli/level_uv_edit.cpp', 'cli/level_clipboard.cpp', 'cli/level_region_selection.cpp', 'cli/level_object_selection.cpp', 'cli/level_face_transform.cpp', 'cli/level_hollow_options.cpp', 'cli/level_visibility.cpp', 'cli/level_view_filters.cpp', 'cli/level_camera_focus.cpp', 'cli/level_entity_create.cpp', 'cli/model_mdl.cpp', 'cli/model_appearance.cpp', 'cli/model_assembly.cpp', 'cli/model_collision.cpp', 'cli/model_skin_bindings.cpp', 'cli/model_skin_variants.cpp', 'cli/model_audit.cpp', 'cli/model_game_skin.cpp', 'cli/model_bake.cpp', 'cli/model_skin_paint.cpp', 'cli/model_surfaces.cpp', 'cli/model_tools.cpp', 'cli/model_rig.cpp', 'cli/model_skeletal_edit.cpp', 'cli/model_skinning.cpp', 'cli/model_weight_paint.cpp', 'cli/model_weight_transfer.cpp', 'cli/model_ik.cpp', 'cli/model_animation_curves.cpp', 'cli/model_curve_keys.cpp', 'cli/model_curve_transfer.cpp', 'cli/model_events.cpp', 'cli/model_constraints.cpp', 'cli/model_uv_density.cpp', 'cli/model_frames.cpp', 'cli/model_uv_health.cpp', 'cli/model_uv_ops.cpp', 'cli/model_uv_layout.cpp', 'cli/materials.cpp', 'cli/render.cpp', 'cli/model_material_slots.cpp', 'cli/model_intersections.cpp', 'cli/model_outputs.cpp', 'cli/package_copy_limits.cpp', 'cli/package_copy_store_limits.cpp', 'cli/package_copy_sessions.cpp', 'cli/level_patch_convert_deform.cpp', 'cli/level_face_attributes.cpp', 'cli/level_map_transfer.cpp', 'cli/level_map_properties.cpp', 'cli/launch_profiles.cpp', 'cli/code_check.cpp', 'cli/code_editorconfig.cpp', 'cli/level_map_script.cpp', 'cli/build_pipelines.cpp', 'cli/level_camera_far_clip.cpp'],
+  ['main.cpp', 'cli/cli.cpp', 'cli/audio_session.cpp', 'cli/level_scene.cpp', 'cli/level_component_selection.cpp', 'cli/level_grid_round.cpp', 'cli/level_nudge.cpp', 'cli/level_move_repeat.cpp', 'cli/level_view_transform.cpp', 'cli/level_bookmarks.cpp', 'cli/workspace.cpp', 'cli/release.cpp', 'cli/level_build_workspace.cpp', 'cli/level_build_artifacts.cpp', 'cli/level_build_deployment.cpp', 'cli/level_material_paint.cpp', 'cli/level_surface_clipboard.cpp', 'cli/level_smart_tags.cpp', 'cli/level_face_flags.cpp', 'cli/level_uv_edit.cpp', 'cli/level_clipboard.cpp', 'cli/level_region_selection.cpp', 'cli/level_object_selection.cpp', 'cli/level_face_transform.cpp', 'cli/level_hollow_options.cpp', 'cli/level_visibility.cpp', 'cli/level_view_filters.cpp', 'cli/level_camera_focus.cpp', 'cli/level_entity_create.cpp', 'cli/model_mdl.cpp', 'cli/model_appearance.cpp', 'cli/model_assembly.cpp', 'cli/model_collision.cpp', 'cli/model_skin_bindings.cpp', 'cli/model_skin_variants.cpp', 'cli/model_audit.cpp', 'cli/model_game_skin.cpp', 'cli/model_bake.cpp', 'cli/model_skin_paint.cpp', 'cli/model_surfaces.cpp', 'cli/model_tools.cpp', 'cli/model_rig.cpp', 'cli/model_skeletal_edit.cpp', 'cli/model_skinning.cpp', 'cli/model_weight_paint.cpp', 'cli/model_weight_transfer.cpp', 'cli/model_ik.cpp', 'cli/model_animation_curves.cpp', 'cli/model_curve_keys.cpp', 'cli/model_curve_transfer.cpp', 'cli/model_events.cpp', 'cli/model_constraints.cpp', 'cli/model_uv_density.cpp', 'cli/model_frames.cpp', 'cli/model_uv_health.cpp', 'cli/model_uv_ops.cpp', 'cli/model_uv_layout.cpp', 'cli/materials.cpp', 'cli/render.cpp', 'cli/model_material_slots.cpp', 'cli/model_intersections.cpp', 'cli/model_outputs.cpp', 'cli/package_copy_limits.cpp', 'cli/package_copy_store_limits.cpp', 'cli/package_copy_sessions.cpp', 'cli/level_patch_convert_deform.cpp', 'cli/level_face_attributes.cpp', 'cli/level_map_transfer.cpp', 'cli/level_map_properties.cpp', 'cli/level_map_repair.cpp', 'cli/launch_profiles.cpp', 'cli/code_check.cpp', 'cli/code_editorconfig.cpp', 'cli/level_map_script.cpp', 'cli/build_pipelines.cpp', 'cli/level_camera_far_clip.cpp'],
   include_directories: slopstudio_includes,
   dependencies: [slopstudio_app_dep],
   install: true,
@@ -2805,6 +2808,12 @@ test('level-map-obj-export-ui-smoke', level_map_obj_export_ui_smoke_test, timeou
 level_map_info_smoke_test = executable('level_map_info_smoke_test', ['tests/level_map_info_smoke_test.cpp'],
   include_directories: slopstudio_includes, dependencies: [slopstudio_core_dep], install: false)
 test('level-map-info-smoke', level_map_info_smoke_test, args: [slopstudio], timeout: 300)
+
+# Map Health geometric/structural validators, one-undo repairs, per-map ignore
+# persistence, `map inspect --json`, and `map repair` CLI.
+level_map_health_smoke_test = executable('level_map_health_smoke_test', ['tests/level_map_health_smoke_test.cpp'],
+  include_directories: slopstudio_includes, dependencies: [slopstudio_core_dep], install: false)
+test('level-map-health-smoke', level_map_health_smoke_test, args: [slopstudio], timeout: 300)
 
 if qt6_test_dep.found()
   level_map_info_ui_smoke_test = executable('level_map_info_ui_smoke_test', ['tests/level_map_info_ui_smoke_test.cpp'],

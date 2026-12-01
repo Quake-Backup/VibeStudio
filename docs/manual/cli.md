@@ -562,6 +562,7 @@ sorted by name; the text report lists the classes under **Entity classes**.
 Its `mapProperties` object holds what the **Map** tab shows: `softBounds`
 (`mode` `game`, `custom` or `none`, the bounds in force, `gameDefault`,
 `outsideCount` and up to 256 `outsideObjects`), `mods` and `layers`.
+Its `healthReport` object holds the geometric and structural **Health** checks.
 
 `map properties <map>` prints the same soft bounds, mods and layer summary;
 `--game-root DIR` adds `availableMods`, the folders of an installation that
@@ -574,6 +575,28 @@ and `--mods "a;b"`, `--no-mods`, repeatable `--enable-mod NAME` and
 lists the `changed` settings. Doom maps report but refuse changes with exit
 code 4, as does disabling a mod that is not enabled; option mistakes exit 2.
 See [Check maps and entities](levels.md#check-maps-and-entities).
+
+## Check and repair map health
+
+```sh
+slopstudio --cli map repair maps/start.map --json
+slopstudio --cli map repair maps/start.map --kind duplicate-brush --kind off-grid-vertices --output maps/start-clean.map --dry-run
+slopstudio --cli map repair maps/start.map --ignore duplicate-brush:brush:4 --output maps/start-ignored.map
+```
+
+`map repair <map>` runs the same geometric and structural checks shown on the
+Levels **Health** tab: `duplicate-brush`, `micro-brush`, `redundant-planes`,
+`off-grid-vertices` (`--grid N`, default `1`, `0` disables),
+`broken-texture-axes`, `mixed-contents-brush`, `empty-entity`, `empty-group`,
+and `outside-soft-bounds`. Filter by repeatable `--kind KIND` (or comma-separated
+kinds) and include per-map ignored entries with `--include-ignored`.
+
+Without `--output`, `map repair` inspects the map without changing it. With
+`--output`, it applies automatic fixes for every matching fixable issue in one
+undo step (and optionally updates `_slopstudio_ignored_issues` on worldspawn via
+repeatable `--ignore ID` and `--unignore ID`), then writes the repaired map.
+Supports `--dry-run` and `--overwrite`. See
+[Check maps and entities](levels.md#check-maps-and-entities).
 
 ## Check idTech4 map scripts
 

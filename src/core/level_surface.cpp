@@ -37,6 +37,16 @@ double rounded(double value)
 bool sameMapping(const LevelMapBrushFace &a, const LevelMapBrushFace &b)
 {
 	const auto pa = levelTextureProjection(a), pb = levelTextureProjection(b);
+	if (!pa.valid || !pb.valid) {
+		return false;
+	}
+	if (!a.explicitTextureMatrix && !b.explicitTextureMatrix) {
+		const bool aZero = std::abs(a.scaleX) < 1e-6 || std::abs(a.scaleY) < 1e-6;
+		const bool bZero = std::abs(b.scaleX) < 1e-6 || std::abs(b.scaleY) < 1e-6;
+		if (aZero != bZero) {
+			return false;
+		}
+	}
 	const auto same = [](double x, double y) { return std::abs(x - y) <= 1e-12; };
 	return same(pa.u.x, pb.u.x) && same(pa.u.y, pb.u.y) && same(pa.u.z, pb.u.z) && same(pa.v.x, pb.v.x) && same(pa.v.y, pb.v.y) &&
 		   same(pa.v.z, pb.v.z) && same(pa.offsetU, pb.offsetU) && same(pa.offsetV, pb.offsetV);
@@ -270,8 +280,16 @@ LevelSurfaceRequest cameraRequest(const LevelSurfaceRequest &request, const Leve
 bool editFace(LevelMapBrushFace *face, const MapFacePolygon &polygon, const LevelSurfaceRequest &request, QSize imageSize, QString *error,
 	Skip *skip = nullptr)
 {
+	if (!polygon.isValid()) {
+		return fail(error, SurfaceText::tr("The face has no valid winding or texture projection."));
+	}
+	const bool replacesMapping = request.operation == LevelSurfaceOperation::Reset
+		|| request.operation == LevelSurfaceOperation::RadiantReset
+		|| request.operation == LevelSurfaceOperation::Natural
+		|| request.operation == LevelSurfaceOperation::FaceAligned
+		|| projectOperation(request.operation);
 	const auto original = levelTextureProjection(*face);
-	if (!original.valid || !polygon.isValid()) {
+	if (!replacesMapping && !original.valid) {
 		return fail(error, SurfaceText::tr("The face has no valid winding or texture projection."));
 	}
 	if (cameraOperation(request.operation)) {

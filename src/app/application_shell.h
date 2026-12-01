@@ -17,6 +17,7 @@
 #include "core/level_navigation.h"
 #include "core/level_sidebar.h"
 #include "core/level_map.h"
+#include "core/level_map_health.h"
 #include "core/level_visibility.h"
 #include "core/level_document.h"
 #include "core/level_materials.h"
@@ -282,6 +283,8 @@ public:
 	// Shared document operations also used by the New/Save/Recover controls.
 	bool createLevelDocument(const LevelMapCreateRequest& request, QString* error = nullptr);
 	bool saveLevelDocument(const QString& path, bool overwrite, QString* error = nullptr);
+	[[nodiscard]] bool canRevertLevelMap() const;
+	bool revertLevelDocument(bool confirm = true, QString* error = nullptr);
 	// Import Map, Export Selection as Map and Export Map from a chosen path, as
 	// the File commands run them (app/level_map_transfer_actions.cpp): Import
 	// shows its preview window; the exports write on a worker behind a
@@ -829,6 +832,13 @@ private:
 	void buildLevelMapInspector(SidebarPage* page, QWidget* statistics);
 	void refreshLevelMapInspector();
 	void showLevelMapInfo();
+	// Map Health quick-fix and ignore controls (level_health_actions.cpp).
+	QWidget* buildLevelHealthActionBar();
+	void appendLevelMapHealthIssues();
+	void updateLevelHealthActionBar();
+	bool repairSelectedLevelHealthIssue();
+	bool repairLevelHealthIssues(const QString& onlyKind = QString(), bool selectionOnly = false);
+	bool toggleSelectedLevelHealthIssueIgnored();
 	QWidget* buildLevelFilterOptions();
 	void refreshLevelViewFilters();
 	void applyLevelViewFilters();
@@ -1661,6 +1671,8 @@ private:
 	void jumpToLevelMapHistory(int depth);
 	bool saveLevelMapAsFromUi();
 	bool saveLevelMapFromUi();
+	bool revertLevelMapFromUi();
+	void notifyLooseAssetSaved(const QString& savedPath);
 	void newLevelMapFromUi();
 	void recoverLevelMapFromUi();
 	void adoptLevelMapDocument(LevelMapDocument document);
@@ -2676,6 +2688,12 @@ private:
 	LevelMapModsEditor* m_levelMapModsEditor = nullptr;
 	QListWidget* m_levelMapView = nullptr;
 	QListWidget* m_levelMapValidation = nullptr;
+	LevelHealthReport m_levelHealthReport;
+	bool m_levelHealthShowIgnored = false;
+	QToolButton* m_levelHealthFixSelected = nullptr;
+	QToolButton* m_levelHealthFixAll = nullptr;
+	QToolButton* m_levelHealthIgnore = nullptr;
+	QToolButton* m_levelHealthShowIgnoredButton = nullptr;
 	std::shared_ptr<LevelMapScriptReport> m_levelMapScriptReport;
 	QString m_levelMapScriptReportKey;
 	LevelTextureAuditPanel* m_levelTextureAudit = nullptr;

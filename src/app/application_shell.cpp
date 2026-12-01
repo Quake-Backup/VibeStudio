@@ -3375,7 +3375,7 @@ QWidget* ApplicationShell::buildLevelsPage()
 	m_levelMapValidation->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 	m_levelMapValidation->setResizeMode(QListView::Adjust);
 	m_levelMapValidation->setTextElideMode(Qt::ElideNone);
-	// An entity issue selects the entity it is about.
+	// An entity or health issue selects the object (or opens its scene group) it is about.
 	connect(m_levelMapValidation, &QListWidget::itemActivated, this, [this](QListWidgetItem* item) {
 		const QString selector = item ? item->data(Qt::UserRole).toString() : QString();
 		if (selector == QStringLiteral("leak")) {
@@ -3385,6 +3385,14 @@ QWidget* ApplicationShell::buildLevelsPage()
 		if (openLevelMapScriptSelector(selector)) {
 			return;
 		}
+		if (selector.startsWith(QStringLiteral("group:"))) {
+			setMode(StudioMode::Levels);
+			showLevelSidebarPage(QStringLiteral("outliner"), QStringLiteral("outliner.scene"), false);
+			if (m_levelScenePanel) {
+				m_levelScenePanel->showNode(selector.mid(6));
+			}
+			return;
+		}
 		if (selector.isEmpty() || !selectLevelMapObjectBySelector(selector)) {
 			return;
 		}
@@ -3392,6 +3400,7 @@ QWidget* ApplicationShell::buildLevelsPage()
 			m_levelMapViewport->setFocus(Qt::OtherFocusReason);
 		}
 	});
+	connect(m_levelMapValidation, &QListWidget::currentItemChanged, this, [this]() { updateLevelHealthActionBar(); });
 
 	m_levelMapView = new QListWidget;
 	m_levelMapView->setAccessibleName(tr("Level map preview"));
@@ -3424,6 +3433,7 @@ QWidget* ApplicationShell::buildLevelsPage()
 	m_levelTextureAudit = new LevelTextureAuditPanel;
 	m_levelTextureAudit->changed = [this] { applyLevelTextureAudit(); };
 	healthLayout->addWidget(m_levelTextureAudit);
+	healthLayout->addWidget(buildLevelHealthActionBar());
 	healthLayout->addWidget(m_levelMapValidation, 1);
 	sidebarContent.health = healthPanel;
 	sidebarContent.details = m_levelMapDrawer;
@@ -8429,6 +8439,8 @@ void ApplicationShell::refreshLevelMapWorkbench()
 	LevelMapStatistics stats;
 	if (!hasMap) {
 		refreshLevelTextureAudit();
+		m_levelHealthReport = {};
+		updateLevelHealthActionBar();
 		m_levelMapState->setTitle(tr("Level Map"));
 		m_levelMapState->setDetail(tr("Open a Doom WAD map or Quake-family .map source to inspect entities, textures, health, and safe edits."));
 		m_levelMapState->setState(OperationState::Idle, tr("Idle"));
@@ -8476,6 +8488,7 @@ void ApplicationShell::refreshLevelMapWorkbench()
 		for (const QString& line : levelMapValidationLines(m_levelMapDocument)) {
 			m_levelMapValidation->addItem(line);
 		}
+		appendLevelMapHealthIssues();
 
 		refreshLevelTextureAudit();
 
@@ -15821,6 +15834,9 @@ void ApplicationShell::buildCommands()
 	add(QStringLiteral("map.saveAs"), StudioCommandGroup::File, tr("Save Map &As…"),
 		tr("Write the edited map to a new path without touching the source."), QStringLiteral("save"), false, false, false,
 		[this]() { saveLevelMapAsFromUi(); });
+	add(QStringLiteral("map.revert"), StudioCommandGroup::File, tr("Re&vert Map"),
+		tr("Discard unsaved edits and reload the map from disk."), QStringLiteral("undo"), false, false, false,
+		[this]() { revertLevelMapFromUi(); });
 	add(QStringLiteral("map.exportImage"), StudioCommandGroup::File, tr("&Export Map Image…"),
 		tr("Write a deterministic SVG picture of the current map."), QStringLiteral("image"), false, false, false,
 		[this]() { exportLevelMapImage(); });
@@ -21146,8 +21162,10 @@ void ApplicationShell::refreshCommandEnablement()
 	refreshAudioTransport();
 	m_commands->setEnabled(QStringLiteral("map.saveAs"), hasMap);
 	m_commands->setEnabled(QStringLiteral("map.save"), hasMap);
+	m_commands->setEnabled(QStringLiteral("map.revert"), canRevertLevelMap());
 	m_commands->setEnabled(QStringLiteral("map.close"), hasMap);
 	m_commands->setEnabled(QStringLiteral("map.exportImage"), hasMap);
+	m_commands->setEnabled(QStringLiteral("map.repairHealth"), hasMap);
 	m_commands->setEnabled(QStringLiteral("map.editProperty"), hasMap && hasSelection);
 	m_commands->setEnabled(QStringLiteral("map.moveSelection"), hasMap && hasSelection);
 	m_commands->setEnabled(QStringLiteral("map.addEntity"), m_levelMapDocument.format == LevelMapFormat::QuakeMap
@@ -22679,6 +22697,7 @@ void ApplicationShell::showTextureEditor(bool editSelected)
 		};
 		editor->activity = [this](const QString& title, const QString& path, const QString& summary) {
 			recordActivity(title, path, QStringLiteral("texture"), OperationState::Completed, summary);
+			notifyLooseAssetSaved(path);
 		};
 		const auto preferences = m_settings.accessibilityPreferences();
 		if (auto* canvas = editor->findChild<TextureCanvas*>(QStringLiteral("textureCanvas"))) {
@@ -22962,7 +22981,10 @@ void ApplicationShell::showModelDesign()
 		};
 		designer->showMaterial = [this](const QString& material) { showTextureReference(material); };
 		designer->showInMaterials = [this](const QString& material) { showModelMaterial(material); };
-		designer->sourcePathChanged = [this](const QString& path) { m_settings.recordRecentFile(QStringLiteral("model"), path); };
+		designer->sourcePathChanged = [this](const QString& path) {
+			m_settings.recordRecentFile(QStringLiteral("model"), path);
+			notifyLooseAssetSaved(path);
+		};
 		designer->editMesh = [this](const ModelMesh& mesh) { showModelEditor(&mesh); };
 		if (auto* preview = designer->findChild<ModelViewport*>(QStringLiteral("designPreview"))) {
 			const auto preferences = m_settings.accessibilityPreferences();
@@ -23399,6 +23421,9 @@ bool ApplicationShell::exportSelectedModelTo(const QString& path, bool overwrite
 		+ QLatin1Char(' ') + exported.notes.join(QLatin1Char(' ')) : *error;
 	recordActivity(tr("Export Model"), nativePath(path), tr("asset"), success ? OperationState::Completed
 		: exported.cancelled || m_closeAfterModelExport ? OperationState::Cancelled : OperationState::Failed, detail);
+	if (success) {
+		notifyLooseAssetSaved(path);
+	}
 	statusBar()->showMessage(detail);
 	if (m_closeAfterModelExport) { QTimer::singleShot(0, this, [this]() { close(); }); }
 	return success;
@@ -23554,6 +23579,7 @@ AudioEditorDialog* ApplicationShell::ensureAudioEditor()
 				tr("Sound staged and entity:%1 placed. Review level dependencies and save both the map and package. Each editor retains its own undo history.").arg(entity));
 			return true;
 		};
+		editor->fileExported = [this](const QString& path) { notifyLooseAssetSaved(path); };
 		const auto preferences = m_settings.accessibilityPreferences();
 		editor->setHighContrast(preferences.theme == StudioTheme::HighContrastDark || preferences.theme == StudioTheme::HighContrastLight);
 	}

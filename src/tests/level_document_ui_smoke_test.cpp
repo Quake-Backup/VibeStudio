@@ -276,8 +276,71 @@ int main(int argc, char** argv)
 		ok &= expect(shell.statusBar()->currentMessage() != QStringLiteral("Map recovery checkpoint saved"),
 					 "the new checkpoint does not talk over the message about the restored map", shell.statusBar()->currentMessage());
 		const QString output = QDir(temp.path()).filePath(QStringLiteral("restored.map"));
+		auto* revertAction = shell.findChild<QAction*>(QStringLiteral("map.revert"));
+		ok &= expect(revertAction && !revertAction->isEnabled() && !shell.canRevertLevelMap(),
+			"Revert Map is disabled for an untitled map");
 		ok &= expect(shell.saveLevelDocument(output, false, &error) && waitFor([&]() { return others().isEmpty(); }),
-					 "saving the restored map retires its checkpoint", error);
+			"saving the restored map retires its checkpoint", error);
+		ok &= expect(revertAction && revertAction->isEnabled() && shell.canRevertLevelMap(),
+			"Revert Map becomes enabled after saving to disk");
+		// Verify Health quick-fix bar controls and Revert Map after an unsaved edit.
+		auto* fixSelected = shell.findChild<QAbstractButton*>(QStringLiteral("levelHealthFixSelected"));
+		auto* fixAll = shell.findChild<QAbstractButton*>(QStringLiteral("levelHealthFixAll"));
+		auto* ignoreBtn = shell.findChild<QAbstractButton*>(QStringLiteral("levelHealthIgnore"));
+		auto* showIgnored = shell.findChild<QAbstractButton*>(QStringLiteral("levelHealthShowIgnored"));
+		ok &= expect(fixSelected && fixAll && ignoreBtn && showIgnored
+			&& !fixSelected->accessibleName().isEmpty() && !fixAll->accessibleName().isEmpty()
+			&& !ignoreBtn->accessibleName().isEmpty() && !showIgnored->accessibleName().isEmpty(),
+			"Health quick-fix and ignore buttons exist with accessible names");
+		const int brushCountBefore = static_cast<int>(shell.levelDocument().brushes.size());
+		// Modify disk copy with a worldspawn message, then revert cleanly and verify reload.
+		{
+			QFile savedFile(output);
+			ok &= expect(savedFile.open(QIODevice::ReadOnly), "read saved map before revert check");
+			QByteArray diskBytes = savedFile.readAll();
+			savedFile.close();
+			diskBytes.replace("\"classname\" \"worldspawn\"", "\"classname\" \"worldspawn\"\n\"message\" \"Reverted Disk Copy\"");
+			ok &= expect(savedFile.open(QIODevice::WriteOnly | QIODevice::Truncate) && savedFile.write(diskBytes) == diskBytes.size(),
+				"update saved map on disk");
+			savedFile.close();
+		}
+		ok &= expect(shell.revertLevelDocument(false, &error), "Revert Map reloads from disk", error);
+		ok &= expect(shell.levelDocument().brushes.size() == brushCountBefore
+			&& serializeLevelMap(shell.levelDocument()).bytes.contains("Reverted Disk Copy")
+			&& shell.levelDocument().editState != QStringLiteral("modified"),
+			"reverted map matches disk bytes and is clean");
+		// Verify Health panel Fix All & Undo end-to-end on a map with a duplicate brush.
+		const QString healthMapPath = QDir(temp.path()).filePath(QStringLiteral("health_ui.map"));
+		{
+			QFile hf(healthMapPath);
+			const QByteArray healthBytes =
+				"// Game: Quake\n{\n\"classname\" \"worldspawn\"\n"
+				"{\n( 0 64 64 ) ( 0 0 64 ) ( 0 0 0 ) brick 0 0 0 1 1\n"
+				"( 64 0 0 ) ( 64 0 64 ) ( 64 64 64 ) brick 0 0 0 1 1\n"
+				"( 0 0 0 ) ( 0 0 64 ) ( 64 0 64 ) brick 0 0 0 1 1\n"
+				"( 64 64 64 ) ( 0 64 64 ) ( 0 64 0 ) brick 0 0 0 1 1\n"
+				"( 64 64 0 ) ( 0 64 0 ) ( 0 0 0 ) brick 0 0 0 1 1\n"
+				"( 0 0 64 ) ( 0 64 64 ) ( 64 64 64 ) brick 0 0 0 1 1\n}\n"
+				"{\n( 0 64 64 ) ( 0 0 64 ) ( 0 0 0 ) brick 0 0 0 1 1\n"
+				"( 64 0 0 ) ( 64 0 64 ) ( 64 64 64 ) brick 0 0 0 1 1\n"
+				"( 0 0 0 ) ( 0 0 64 ) ( 64 0 64 ) brick 0 0 0 1 1\n"
+				"( 64 64 64 ) ( 0 64 64 ) ( 0 64 0 ) brick 0 0 0 1 1\n"
+				"( 64 64 0 ) ( 0 64 0 ) ( 0 0 0 ) brick 0 0 0 1 1\n"
+				"( 0 0 64 ) ( 0 64 64 ) ( 64 64 64 ) brick 0 0 0 1 1\n}\n}\n";
+			ok &= expect(hf.open(QIODevice::WriteOnly) && hf.write(healthBytes) == healthBytes.size(), "write health UI fixture");
+		}
+		shell.openPathFromCommandLine(healthMapPath);
+		ok &= expect(waitFor([&]() { return shell.levelDocument().brushes.size() == 2 && fixAll->isEnabled(); }),
+			"Health Fix All enables for map with duplicate brush");
+		fixAll->click();
+		ok &= expect(waitFor([&]() { return shell.levelDocument().brushes.size() == 1 && !fixAll->isEnabled(); }),
+			"Health Fix All removes duplicate brush and disables Fix All");
+		if (auto* undoAct = shell.findChild<QAction*>(QStringLiteral("map.undo"))) {
+			undoAct->trigger();
+			ok &= expect(waitFor([&]() { return shell.levelDocument().brushes.size() == 2 && fixAll->isEnabled(); }),
+				"Undo restores duplicate brush and re-enables Health Fix All");
+		}
+		ok &= expect(shell.revertLevelDocument(false, &error), "Revert discards undo stack before closing", error);
 		ok &= expect(shell.close(), "the saved shell closes without a prompt");
 	}
 	return ok ? EXIT_SUCCESS : EXIT_FAILURE;

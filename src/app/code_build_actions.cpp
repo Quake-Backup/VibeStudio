@@ -253,6 +253,8 @@ void ApplicationShell::noteCodeFileSavedForStudio(const QString& path)
 		refreshLevelViewFilterMaterials();
 		refreshLevelMap3D();
 		refreshed << tr("the Levels materials");
+	} else if (folderPackage) {
+		notifyLooseAssetSaved(saved);
 	}
 	// Materials decides itself whether it shows the file (its loose script, or
 	// a file of the open folder package); an unchanged file costs a comparison.

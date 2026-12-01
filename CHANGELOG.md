@@ -267,6 +267,8 @@ release is cut; [docs/RELEASING.md](docs/RELEASING.md) explains how.
 - **Command line:** `model targets` and `model prepare` take `--accept-omissions` and exit 4 with that hint when only omissions block the import.
 - **Materials:** Reading a library can be cancelled, with **Read Again**.
 - **AI:** Live streaming across HTTP, harness and local GGUF transports (including i ask --stream), model discovery in Settings and i models, per-project Assistant conversation history, inline connector switching, code-block Copy/Insert and per-turn Retry/Edit actions, file attachment, context deduplication, custom API key environment variable fields with live Refresh Keys, and Image/Sound Model settings parity.
+- Level Editor: added geometric and structural Map Health validators (duplicate brushes, micro/degenerate brushes, redundant planes, off-grid vertices, broken texture axes, mixed content flags, empty brush entities, empty groups, and objects outside soft bounds) with one-undo quick-fix controls (**Fix**, **Fix All**, **Ignore**/**Unignore**, **Ignored**), per-map ignore persistence (_slopstudio_ignored_issues), map.repairHealth, map inspect --json healthReport, and the map repair CLI command.
+- Level Editor: added **File** > **Revert Map** (map.revert) to discard unsaved edits (with confirmation) or reload external disk changes, and automatic Levels asset/preview cache invalidation when textures, models, audio, or scripts are saved into an open folder package or project.
 
 ### Changed
 
@@ -564,6 +566,7 @@ release is cut; [docs/RELEASING.md](docs/RELEASING.md) explains how.
 - **AI:** Hardened harness invocation, exit-code validation and Windows shim resolution, queued network abort cancellation, added SSRF/size guards for linked image fetches, and made Test Connection and generator tasks cancellable from the Activity Center.
 - Levels: preserve uncut brushes during CSG Intersect, eliminate near-coplanar winding extrapolation in brush solving, fix remove-property redo and Doom sector/sidedef undo sync, validate Doom 16-bit bounds and entity-mirror moves, preserve idTech4 patch texture prefixes and linked-group brushDef3 checks, handle UTF-8 BOM and TrenchBroom Quake II headers cleanly, preserve scene hashes in build workspaces, and fix case-insensitive WAV dependency matching.
 - Levels: keep Radiant Space duplication scoped to map views, fix Escape cancellation and idle exit across 2D/3D drags and modal tools, complete 3D focus-out cleanup, bind viewport Undo/Redo buttons with step tooltips, adapt 3D and 2D camera overlays to High-Contrast Light and Light themes, prevent UV label font collapse, and fix idTech4 speaker/model placement and shader view-filter cache refreshes.
+- Level Editor: **Reset Texture Alignment** and other mapping-replacement surface operations now repair faces with legacy zero scale (
 
 ### Security
 

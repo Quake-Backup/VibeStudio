@@ -74,14 +74,16 @@ Planned.
   same visibility and lock state. One documented precedence covers regions,
   hidden layers and groups, filters and temporary Hide/Isolate, and rows say
   why something is hidden.
-- [ ] **Fixable issues and brush cleanup** (`map-inspector-issue-fixes`,
+- [x] **Fixable issues and brush cleanup** (`map-inspector-issue-fixes`,
   after `bobtoolz-brush-utilities`): Health issues gain kinds, affected
-  objects and quick fixes (per row, per kind and for the selection, with a
-  preview and one undo step each). It adds detection for duplicate or
-  redundant planes, slivers, micro and duplicate brushes, off-grid vertices,
-  broken texture axes, out-of-bounds and mixed-contents brushes, and empty
-  entities and groups, after TrenchBroom's validators. Cleanup services are
-  shared by the GUI and a `map repair` CLI; ignored issues persist per map.
+  objects and quick fixes (per row, per kind and for the selection, one undo
+  step each). Adds detection for duplicate or redundant planes, micro and
+  duplicate brushes, off-grid vertices, broken texture axes, out-of-bounds and
+  mixed-contents brushes, and empty entities and groups (`core/level_map_health.h`),
+  shared by the **Health** tab action bar (**Fix**, **Fix All**, **Ignore**,
+  **Ignored**), `map.repairHealth`, `map inspect --json`, and the `map repair`
+  CLI; ignored issue ids persist per map on worldspawn (`_slopstudio_ignored_issues`).
+  Redundant-plane pruning and interactive preview overlays remain open.
 - [ ] **Camera-view editing** (`camera-direct-editing`, after the object
   gizmos, drag gestures, Escape cascade and size overlays): audit
   TrenchBroom's 3D workflow, then close its gaps so a map can be built

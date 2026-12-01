@@ -96,7 +96,7 @@ const QList<ToolGroup>& toolGroups()
 		{"region", QT_TRANSLATE_NOOP("SlopStudioLevelTools", "Region and Build"),
 			{"map.regionSetSelection", "map.regionSetView", "map.regionDraw", "map.regionSetBrush", "map.regionBounds", "map.regionSelect",
 				"map.regionClear", "map.regionSave", "map.regionCompile", "build.runLast", "compiler.rerunLast", "game.launch", "map.exportMap", "map.exportMapAsObj",
-				"map.mapInfo", "map.loadLeakTrail", "map.loadPortals"}},
+				"map.mapInfo", "map.repairHealth", "map.loadLeakTrail", "map.loadPortals"}},
 	};
 	return groups;
 }

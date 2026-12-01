@@ -2572,6 +2572,8 @@ are not exported. The window remembers its choices until SlopStudio closes, and 
 2. A new map, or one opened from a package, asks for a location first.
 3. To write a separate file instead, choose **File** > **Save Map As…** (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>S</kbd>).
    SlopStudio suggests the name with `-edited` added and keeps editing the new file.
+4. To discard unsaved edits and reload the map as last saved on disk, choose **File** > **Revert Map**. SlopStudio asks
+   before discarding unsaved edits; a clean map reloads straight from disk.
 
 > [!IMPORTANT]
 > **Save** replaces the file you opened, keeping a backup of the old content. Use **Save Map As…** to leave the
@@ -2596,8 +2598,14 @@ added to worldspawn still shifts the numbers of brushes in later entities.
 
 ## Check maps and entities
 
-- **Health tab.** Lists map problems, entity problems, leaks and compiler checks. With a package open, it also checks
-  every texture the map uses. Press <kbd>Enter</kbd> on an entity problem to select that entity.
+- **Health tab.** Lists map problems, geometric and structural health checks, entity problems, leaks and compiler checks.
+  With a package open, it also checks every texture the map uses. Geometric and structural checks detect duplicate
+  brushes, micro or degenerate brushes, duplicate or redundant planes, off-grid vertices, broken texture axes, mixed
+  brush content flags, empty brush entities, empty scene groups, and objects outside soft bounds. Press <kbd>Enter</kbd>
+  on a row to select the object or open its group in the **Outliner**. Use **Fix**, **Fix All** (all fixable, selected
+  kind, or current selection), **Ignore**/**Unignore**, and **Ignored** above the list, or choose **Tools** > **Repair
+  Map Health Issues**; each repair is one undo step and ignored issue IDs are saved on worldspawn
+  (`_slopstudio_ignored_issues`). The same checks and repairs are available through `slopstudio --cli map repair`.
 - **Map tab.** **Worldspawn** edits the map's own keys; **Add Key…** suggests the ones its definition knows.
   **Checklist** shows what a build needs and what is missing, such as a player start, lights, a title, a `wad` key
   for Quake or deathmatch starts for Doom, and placed model collision that is out of date with its model; press
@@ -2622,7 +2630,7 @@ added to worldspawn still shifts the numbers of brushes in later entities.
   bounds** (±4096 for Quake and Quake II maps, ±65536 for Quake III Arena maps) or **Custom bounds**, with each corner
   typed as three numbers or one number for all three. The section says how many objects lie outside. The choice is
   saved in worldspawn's `_tb_soft_map_bounds` key, so TrenchBroom reads the same bounds, and each change is one undo
-  step. SlopStudio does not yet draw the bounds in the views or list objects outside them on **Health**.
+  step. SlopStudio lists objects outside the soft bounds on **Health**, though it does not yet draw the bounds box in the views.
 - **Mods.** **Partial.** Open **Mods**, choose one of the game installation's other folders or type a folder name,
   and choose **Enable**; the buttons under the list disable the chosen mod or move it up or down. The list is saved in
   worldspawn's `_tb_mod` key, which TrenchBroom reads to load the mods' assets. SlopStudio keeps the list with the

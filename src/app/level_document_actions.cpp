@@ -1,5 +1,6 @@
 #include "app/application_shell.h"
 #include "app/level_document_dialog.h"
+#include "app/material_workbench.h"
 #include "core/package_copy.h"
 #include "core/package_copy_store.h"
 #include "app/map_viewport.h"
@@ -372,6 +373,108 @@ bool ApplicationShell::recoverLevelDocument(const QString& path, QString* error)
 	}
 	statusBar()->showMessage(tr("Recovery opened. Review the map and save to keep it."));
 	return true;
+}
+
+bool ApplicationShell::canRevertLevelMap() const
+{
+	return m_levelMapDocument.format != LevelMapFormat::Unknown
+		&& !m_levelMapDocument.sourcePath.isEmpty()
+		&& !isTemporaryPackageCopyPath(m_levelMapDocument.sourcePath, m_sessionCopies.get())
+		&& QFileInfo::exists(m_levelMapDocument.sourcePath);
+}
+
+bool ApplicationShell::revertLevelDocument(bool confirm, QString* error)
+{
+	if (error) {
+		error->clear();
+	}
+	const auto fail = [&](const QString& message) {
+		if (error) {
+			*error = message;
+		}
+		statusBar()->showMessage(message, 5000);
+		return false;
+	};
+	if (m_levelMapDocument.format == LevelMapFormat::Unknown) {
+		return fail(tr("Open a map before reverting it."));
+	}
+	const QString path = m_levelMapDocument.sourcePath;
+	if (path.isEmpty() || isTemporaryPackageCopyPath(path, m_sessionCopies.get())) {
+		return fail(tr("This map has no saved file on disk to revert to."));
+	}
+	if (!QFileInfo::exists(path)) {
+		return fail(tr("The saved map file no longer exists on disk: %1").arg(QDir::toNativeSeparators(path)));
+	}
+	if (confirm && levelMapHasUnsavedEdits()
+		&& !confirmDestructiveAction(tr("Revert Map"),
+			tr("Discard unsaved edits to %1 and reload it from disk? Undo cannot bring them back.").arg(m_levelMapDocument.mapName),
+			tr("Revert"))) {
+		return false;
+	}
+	const QSignalBlocker watcherBlocker(m_documentWatchTimer);
+	LevelMapLoadRequest loadRequest;
+	loadRequest.path = path;
+	if (m_levelMapDocument.format == LevelMapFormat::DoomWad) {
+		loadRequest.mapName = m_levelMapDocument.mapName;
+	}
+	loadRequest.engineHint = m_levelMapDocument.engineFamily;
+	LevelMapDocument reloaded;
+	QString loadError;
+	if (!loadLevelMap(loadRequest, &reloaded, &loadError)) {
+		return fail(tr("Could not reload %1: %2").arg(QFileInfo(path).fileName(), loadError));
+	}
+	adoptLevelMapDocument(std::move(reloaded));
+	recordActivity(tr("Level map reverted"), path, QStringLiteral("level-map"), OperationState::Completed, tr("Reloaded from disk"));
+	statusBar()->showMessage(tr("Reverted %1 from disk.").arg(QFileInfo(path).fileName()), 4000);
+	return true;
+}
+
+bool ApplicationShell::revertLevelMapFromUi()
+{
+	return revertLevelDocument(true);
+}
+
+void ApplicationShell::notifyLooseAssetSaved(const QString& savedPath)
+{
+	if (savedPath.trimmed().isEmpty()) {
+		return;
+	}
+	const auto pathInsideRoot = [](const QString& filePath, const QString& rootPath) {
+		if (rootPath.trimmed().isEmpty()) {
+			return false;
+		}
+		const QString cleanFile = mapWriteIdentity(filePath);
+		const QString cleanRoot = mapWriteIdentity(rootPath);
+		if (cleanFile.isEmpty() || cleanRoot.isEmpty()) {
+			return false;
+		}
+		if (cleanFile == cleanRoot) {
+			return true;
+		}
+		const QString prefix = cleanRoot.endsWith(QLatin1Char('/')) ? cleanRoot : cleanRoot + QLatin1Char('/');
+		return cleanFile.startsWith(prefix);
+	};
+
+	const bool inFolderPackage = m_packageArchive.isOpen() && m_packageArchive.format() == PackageArchiveFormat::Folder
+		&& pathInsideRoot(savedPath, m_packageArchive.sourcePath());
+	const bool inProject = !m_settings.currentProjectPath().isEmpty() && pathInsideRoot(savedPath, m_settings.currentProjectPath());
+	const bool inMapFolder = !m_levelMapDocument.sourcePath.isEmpty()
+		&& pathInsideRoot(savedPath, QFileInfo(m_levelMapDocument.sourcePath).absolutePath());
+	if (!inFolderPackage && !inProject && !inMapFolder) {
+		return;
+	}
+
+	++m_levelPreviewReload;
+	m_levelPackagePreviewKey.clear();
+	refreshLevelAssetBrowsers();
+	refreshLevelViewFilterMaterials();
+	if (m_levelMapDocument.format != LevelMapFormat::Unknown) {
+		refreshLevelTextureAudit();
+		refreshLevelMap3D();
+	}
+	if (m_materialWorkbench) {
+		m_materialWorkbench->noteFileChanged(savedPath);
+	}
 }
 
 void ApplicationShell::recoverLevelMapFromUi()

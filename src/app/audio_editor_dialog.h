@@ -51,6 +51,7 @@ public:
 	std::function<AudioEditorContext()> context;
 	std::function<bool(const QByteArray&, const QString&, bool, QString*)> handoff;
 	std::function<bool(const QByteArray&, const LevelSoundRequest&, bool, QString*)> levelHandoff;
+	std::function<void(const QString&)> fileExported;
 	std::function<void()> beforePlayback;
 	std::function<bool()> playbackAllowed;
 	using Reader = std::function<QByteArray(QString*)>;

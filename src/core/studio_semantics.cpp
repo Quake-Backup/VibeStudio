@@ -2605,6 +2605,10 @@ QVector<CommandPaletteEntry> commandPaletteEntries()
 			QT_TRANSLATE_NOOP("SlopStudioSemantics", "Open the Map tab's Statistics at its class table: brush, patch and entity totals, group and in-game entities, and every entity class with its count, as NetRadiant Custom's Map Info does.")},
 		{"map.worldspawn", QT_TRANSLATE_NOOP("SlopStudioSemantics", "Show Worldspawn Keys"),
 			QT_TRANSLATE_NOOP("SlopStudioSemantics", "Open the Map tab's Worldspawn list to add or change worldspawn keys, each change one undo step.")},
+		{"map.repair-health", QT_TRANSLATE_NOOP("SlopStudioSemantics", "Repair Map Health Issues"),
+			QT_TRANSLATE_NOOP("SlopStudioSemantics", "Apply all automatic fixes for geometric and structural map health issues as one undo step.")},
+		{"map.revert", QT_TRANSLATE_NOOP("SlopStudioSemantics", "Revert Map"),
+			QT_TRANSLATE_NOOP("SlopStudioSemantics", "Discard unsaved edits to the open map and reload it from disk.")},
 	};
 	for (const auto& command : kLevelActions) {
 		const QString commandId = QString::fromLatin1(command.commandId);

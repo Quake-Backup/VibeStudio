@@ -40,6 +40,8 @@
 #include "cli/level_clipboard.h"
 #include "cli/level_map_transfer.h"
 #include "cli/level_map_properties.h"
+#include "cli/level_map_repair.h"
+#include "core/level_map_health.h"
 #include "cli/level_map_script.h"
 #include "cli/launch_profiles.h"
 #include "cli/code_check.h"
@@ -399,6 +401,7 @@ QVector<CliCommandDescriptor> cliCommandDescriptors()
 		{QStringLiteral("map"), QStringLiteral("edit-udmf"), QStringLiteral("Edit UDMF properties as one transaction with --object global|type:index, repeatable --set key=literal and --remove key. Requires --output; supports --dry-run and --overwrite."), {QStringLiteral("slopstudio --cli map edit-udmf ./maps/arena.wad --map-name MAP01 --object vertex:0 --set x=16.5 --output ./maps/edited.wad --json")}, true, true, true},
 		{QStringLiteral("map"), QStringLiteral("inspect"), QStringLiteral("Inspect Doom WAD maps and Quake-family .map files with entities, textures, statistics, validation, and preview lines."), {QStringLiteral("slopstudio --cli map inspect ./maps/start.map --select entity:0 --json")}},
 		{QStringLiteral("map"), QStringLiteral("properties"), QCoreApplication::translate("LevelMapPropertiesCli", "Map Properties, as on the Levels Map tab: report the soft bounds (the game's, the map's own or none, and how many objects lie outside), the enabled mods and the layer summary; --game-root DIR lists the mod folders of an installation (leaving out the base game folders, or --game KEY's). --soft-bounds game|none|\"minX minY minZ maxX maxY maxZ\" and --mods \"a;b\", --no-mods, repeatable --enable-mod NAME and --disable-mod NAME set TrenchBroom's worldspawn keys _tb_soft_map_bounds and _tb_mod, one undo step each, and write the map to --output. Quake-family maps only for changes. Supports --dry-run and --overwrite."), {QStringLiteral("slopstudio --cli map properties ./maps/start.map --game-root C:/Games/Quake --json"), QStringLiteral("slopstudio --cli map properties ./maps/start.map --soft-bounds \"-2048 -2048 -512 2048 2048 1024\" --enable-mod hipnotic --output ./maps/start-props.map --dry-run")}, true, true, true},
+		{QStringLiteral("map"), QStringLiteral("repair"), QCoreApplication::translate("LevelMapRepairCli", "Map Health checks and automatic repairs, shared with the Levels Health panel: detect duplicate brushes, micro/degenerate brushes, redundant planes, off-grid vertices (--grid N, default 1, 0 disables), broken texture axes, mixed brush content flags, empty brush entities, empty groups, and objects outside soft bounds. Filter by repeatable --kind KIND, include suppressed items with --include-ignored, or persist per-map ignores via repeatable --ignore ID / --unignore ID. Without --output, inspects only; with --output, applies matching automatic fixes as one undo step and saves. Supports --dry-run and --overwrite."), {QStringLiteral("slopstudio --cli map repair ./maps/start.map --json"), QStringLiteral("slopstudio --cli map repair ./maps/start.map --kind duplicate-brush --kind off-grid-vertices --output ./maps/start-clean.map --dry-run")}, true, true, true},
 		{QStringLiteral("map"), QStringLiteral("script"), QCoreApplication::translate("LevelMapScriptCli", "idTech4 map script report, as the Levels page shows it: the script beside the map (maps/x/y.script, or --script FILE), its functions with their callers and the entities they name, what runs at map start, every worldspawn call* key and every entity's call key resolved to a function or reported missing, and every $name or sys.getEntity reference checked against the map's entity names. --include-script FILE (repeatable) and --script-folder DIR add scripts it is compiled with; #include lines are read from the map's game folder. idTech4 maps only."), {QStringLiteral("slopstudio --cli map script ./base/maps/test/lab.map --json"), QStringLiteral("slopstudio --cli map script ./base/maps/test/lab.map --script-folder ./base/script")}},
 		{QStringLiteral("map"), QStringLiteral("script-add-function"), QCoreApplication::translate("LevelMapScriptCli", "Add an empty function to an idTech4 map's script so that a call key resolves: ns::name goes into namespace ns (created when the script has none), name at the end of the file; the rest of the script is left exactly as it was. Nothing changes when the program already defines the function. Requires --output; supports --dry-run and --overwrite."), {QStringLiteral("slopstudio --cli map script-add-function ./base/maps/test/lab.map map_lab::open_door --output ./base/maps/test/lab.script --overwrite --dry-run --json")}, true, true, true},
 		{QStringLiteral("map"), QStringLiteral("script-new"), QCoreApplication::translate("LevelMapScriptCli", "Write a new script for an idTech4 map: an empty main inside namespace map_<map name>, and the worldspawn call key and value that make it run. Requires --output; supports --dry-run and --overwrite."), {QStringLiteral("slopstudio --cli map script-new ./base/maps/test/lab.map --output ./base/maps/test/lab.script --dry-run")}, true, true, true},
@@ -3397,6 +3400,8 @@ QJsonObject levelMapDocumentJson(const LevelMapDocument& document)
 	object.insert(QStringLiteral("statisticsLines"), stringArrayJson(levelMapStatisticsLines(document)));
 	// The Map tab's soft bounds, mods and layer summary (core/level_map_inspector.h).
 	object.insert(QStringLiteral("mapProperties"), levelMapInspectorJson(document));
+	// Geometric and structural Map Health checks (core/level_map_health.h).
+	object.insert(QStringLiteral("healthReport"), levelHealthReportJson(analyzeLevelMapHealth(document)));
 	object.insert(QStringLiteral("entityLines"), stringArrayJson(levelMapEntityLines(document)));
 	object.insert(QStringLiteral("textureLines"), stringArrayJson(levelMapTextureLines(document)));
 	object.insert(QStringLiteral("validationLines"), stringArrayJson(levelMapValidationLines(document)));
@@ -17599,6 +17604,18 @@ int runSubcommand(const QStringList& args)
 			// The Levels Map tab's Map Properties (cli/level_map_properties.cpp).
 			const auto result = cli::runLevelMapProperties(args);
 			const auto command = QStringLiteral("map properties");
+			if (result.exitCode != 0) { return printCliError(command, static_cast<CliExitCode>(result.exitCode), result.error, format); }
+			if (format == CliOutputFormat::Json) {
+				auto output = cliResultJson(command);
+				for (auto it = result.payload.begin(); it != result.payload.end(); ++it) { output.insert(it.key(), it.value()); }
+				printJson(output);
+			} else { std::cout << text(result.lines.join(QLatin1Char('\n'))) << '\n'; }
+			return 0;
+		}
+		if (action == QStringLiteral("repair")) {
+			// Geometric and structural Map Health checks and repairs (cli/level_map_repair.cpp).
+			const auto result = cli::runLevelMapRepair(args);
+			const auto command = QStringLiteral("map repair");
 			if (result.exitCode != 0) { return printCliError(command, static_cast<CliExitCode>(result.exitCode), result.error, format); }
 			if (format == CliOutputFormat::Json) {
 				auto output = cliResultJson(command);

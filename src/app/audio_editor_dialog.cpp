@@ -1603,6 +1603,9 @@ bool AudioEditorDialog::exportDeliveryTo(const QString& path, bool overwrite,
 				                      "gain before integer delivery.");
 			        }
 			        showStatus(message);
+			        if (fileExported) {
+				        fileExported(path);
+			        }
 		        });
 		    // Preparation is cancellable. A completed atomic commit must never be
 		    // reported as cancelled just because a late Cancel arrived.

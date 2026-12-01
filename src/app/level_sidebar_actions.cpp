@@ -952,6 +952,18 @@ void ApplicationShell::registerLevelSidebarCommands()
 			setMode(StudioMode::Levels);
 			showLevelSidebarPage(QStringLiteral("map"), QStringLiteral("map.worldspawn"), true);
 		});
+	StudioCommandRegistration repairHealth;
+	repairHealth.commandId = QStringLiteral("map.repairHealth");
+	repairHealth.group = StudioCommandGroup::Tools;
+	repairHealth.label = tr("Repair Map Health Issues");
+	repairHealth.statusTip = tr("Apply all automatic fixes for geometric and structural map health issues as one undo step.");
+	repairHealth.iconName = QStringLiteral("hammer");
+	repairHealth.handler = [this]() {
+		setMode(StudioMode::Levels);
+		showLevelSidebarPage(QStringLiteral("health"), QStringLiteral("health.problems"), false);
+		repairLevelHealthIssues();
+	};
+	m_commands->registerCommand(repairHealth);
 }
 
 void ApplicationShell::refreshLevelEntityClassInfo()
