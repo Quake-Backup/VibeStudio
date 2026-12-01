@@ -2533,18 +2533,23 @@ bool MapViewport::isResizing() const
 void MapViewport::dragEnterEvent(QDragEnterEvent* event)
 {
 	// A Doom map is placed on in plan: the other views show heights a thing
-	// does not have, so they do not take a drop.
-	const bool placeable = !documentIsDoom(m_document) || m_projection == MapViewportProjection::TopXY;
-	if (m_hasDocument && placeable && event->mimeData()->hasFormat(QString::fromLatin1(kMapPaletteMimeType))) {
+	// does not have, so they do not take a drop, except texture tiles which
+	// apply to the current selection from any view.
+	const bool hasPalette = event->mimeData()->hasFormat(QString::fromLatin1(kMapPaletteMimeType));
+	const QString payload = hasPalette ? QString::fromUtf8(event->mimeData()->data(QString::fromLatin1(kMapPaletteMimeType))) : QString();
+	const bool textureDrop = payload.startsWith(QStringLiteral("texture:"));
+	const bool placeable = textureDrop || !documentIsDoom(m_document) || m_projection == MapViewportProjection::TopXY;
+	if (m_hasDocument && hasPalette && placeable) {
 		m_dropActive = true;
 		m_dropPoint = event->position();
+		m_dropPayload = payload;
 		// Always a copy: the palette keeps what it offers.
 		event->setDropAction(Qt::CopyAction);
 		event->accept();
 		update();
 		return;
 	}
-	if (m_hasDocument && !placeable && event->mimeData()->hasFormat(QString::fromLatin1(kMapPaletteMimeType))) {
+	if (m_hasDocument && hasPalette && !placeable) {
 		Q_EMIT hoverChanged(tr("Things go onto a Doom map in the Top view."));
 	}
 	QWidget::dragEnterEvent(event);
@@ -2559,13 +2564,18 @@ void MapViewport::dragMoveEvent(QDragMoveEvent* event)
 	m_dropPoint = event->position();
 	event->setDropAction(Qt::CopyAction);
 	event->accept();
-	Q_EMIT hoverChanged(tr("Drop to place it at %1.").arg(planePointText(m_projection, snappedPlanePoint(m_dropPoint))));
+	if (m_dropPayload.startsWith(QStringLiteral("texture:"))) {
+		Q_EMIT hoverChanged(tr("Drop to apply texture %1 to the selection.").arg(m_dropPayload.mid(8).trimmed()));
+	} else {
+		Q_EMIT hoverChanged(tr("Drop to place it at %1.").arg(planePointText(m_projection, snappedPlanePoint(m_dropPoint))));
+	}
 	update();
 }
 
 void MapViewport::dragLeaveEvent(QDragLeaveEvent* event)
 {
 	m_dropActive = false;
+	m_dropPayload.clear();
 	update();
 	QWidget::dragLeaveEvent(event);
 }
@@ -2574,6 +2584,7 @@ void MapViewport::dropEvent(QDropEvent* event)
 {
 	const QString payload = QString::fromUtf8(event->mimeData()->data(QString::fromLatin1(kMapPaletteMimeType)));
 	m_dropActive = false;
+	m_dropPayload.clear();
 	update();
 	if (!m_hasDocument || payload.isEmpty()) {
 		QWidget::dropEvent(event);

@@ -797,7 +797,7 @@ entries, project data, CLI) and `level_filter_tags_ui_smoke_test.cpp` (tag and
 class commands, boxes, tree, keys, Invert Filters' tag count, session, a light
 created while lights are hidden, persistence).
 
-## Camera surface placement
+## Camera surface placement, 3D drag-and-drop and direct drags
 
 **Create → Place at Camera Surface** places the selected Quake-family point class
 at the visible brush or patch beneath the camera centre. Definition bounds, or
@@ -806,7 +806,34 @@ session-only **Clearance** field adds distance, and shared map snapping rounds
 outwards when necessary. Arbitrary slopes are supported for point placement;
 this is a surface half-space check, not whole-scene collision detection.
 A two-tone centre reticle marks the aim while a placeable class is selected;
-loading, stale renders and active manipulation suppress it.
+loading, stale renders, active drops and active manipulation suppress it.
+
+`ModelViewport` (`app/model_viewport_drop.cpp`) also accepts `kMapPaletteMimeType`
+drops whenever level camera mode is active, sharing the same surface hit path
+(`surfacePointAt`) and `cameraSurfacePlacement` solver through
+`ApplicationShell::placeFromLevelMapPaletteAtCameraPoint`:
+
+- `entity:`, `brush-entity:`, `model:`, `sound:`, `prefab-file:` and `prefab-entry:`
+  drops preview a live 3D surface reticle, outward normal arrow and snapped
+  coordinate pill, placing flush on the hit brush/patch surface (or along the view
+  ray at 256 units in empty space) through the normal creation-layer, lock and
+  undo services.
+- `thing:` drops validate a visible Doom/Hexen sector floor after grid/integer
+  snapping, matching **Place at Camera Surface**.
+- `MapTextureList` (`app/level_palette_tree.h`) drags tiles from **Textures** as
+  `texture:<name>` while preserving `QListView::Static` icon-grid layout; dropping
+  onto a 3D surface calls `applyLevelMaterialPaint` on the hit face/patch/sector
+  surface as one undo step, and dropping onto a 2D view applies to the selection.
+
+Direct 3D selection drags (`ModelViewport`, `DragAction::Move`) allow toggling
+<kbd>Alt</kbd> mid-drag across all camera-drag profiles to switch between
+horizontal (`XY`) and vertical (`Z`) motion through the current moved position
+with zero jump, and holding <kbd>Ctrl</kbd> during the drag emits
+`duplicateMoveRequested` (`ApplicationShell::duplicateMoveLevelMapSelectionFromViewport`,
+running `LevelPlacementOperation::Duplicate` with the dragged offset as one undo
+step) while leaving a stationary <kbd>Ctrl</kbd>+click to selection toggle. Live
+clamped HUD pills paint near the pointer during 3D move, duplicate-drag, resize
+and shear drags in Dark, Light and High-Contrast themes.
 
 The read-only `ModelViewport::surfacePointAt` query validates the exact ray
 against the currently rendered triangle and returns its point and camera-facing

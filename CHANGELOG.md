@@ -271,6 +271,8 @@ release is cut; [docs/RELEASING.md](docs/RELEASING.md) explains how.
 - Level Editor: added **File** > **Revert Map** (map.revert) to discard unsaved edits (with confirmation) or reload external disk changes, and automatic Levels asset/preview cache invalidation when textures, models, audio, or scripts are saved into an open folder package or project.
 - Level Editor: added 2D and 3D viewport overlays for **Soft Bounds** (map.toggleSoftBounds, warning-highlighted with outside counts), Quake-family **Light Radii** (map.toggleLightRadii, always drawn for selected lights and tinted by _color), **Entity Angles** (map.toggleEntityAngles, including Quake -1/-2 and idTech4 rotations), and legible backdrop-pill **Labels** showing entity 	argetname or light brightness.
 - Level Editor: added the searchable **Visibility Tree** on the **View** tab (map.showVisibilityTree) combining Layers & Groups (visibility and lock toggles), Object & Tool Kinds, Entity Classes, and Filter Tags with a live Why-Hidden precedence summary (Region → Layers/Groups → Filters → Manual Hide) and one-click reset actions.
+- 3D camera drag-and-drop onto brush, patch and Doom floor surfaces with a live surface reticle, outward normal tick and coordinate/material pill for entities, brush entities, things, models, sounds, prefabs and draggable Textures tiles.
+- 3D camera Ctrl+drag duplicate-move, live zero-jump Alt vertical toggle during 3D selection drags across camera-drag profiles, and live on-canvas Move, Duplicate, Resize and Shear HUD readouts.
 
 ### Changed
 

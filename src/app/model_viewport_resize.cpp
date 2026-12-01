@@ -5,8 +5,12 @@
 // (ui/ShearTool and ui/ShearToolController at 4c756be1): a face slides
 // sideways, or up and down with Alt, and a top or bottom face within its
 // plane. Original Qt implementation; see docs/CREDITS.md.
+#include "app/locale_number.h"
 #include "app/model_viewport.h"
+#include "app/studio_theme.h"
+#include "app/viewport_hud.h"
 #include <QAccessible>
+#include <QFontMetricsF>
 #include <QPainter>
 #include <QPolygonF>
 #include <QTimer>
@@ -392,6 +396,51 @@ void ModelViewport::paintSelectionResize(QPainter& painter)
 		if (text.isEmpty()) { continue; }
 		painter.setPen(QPen(color,1)); painter.setBrush(Qt::black); painter.drawRoundedRect(text,2,2);
 		painter.drawText(text,Qt::AlignCenter|Qt::TextForceLeftToRight,axisLabel(handle));
+	}
+	if (isResizingSelection() && m_levelCameraMode) {
+		QString pillText;
+		if (!m_selectionResizeValid) {
+			pillText = m_selectionShearMode ? tr("Shear unavailable") : tr("Resize unavailable");
+		} else if (m_selectionShearMode) {
+			const QString slide = localeNumberList({m_selectionShearOffset[0], m_selectionShearOffset[1], m_selectionShearOffset[2]}, 8);
+			pillText = m_selectionShearVertical
+				? tr("Shear %1: %2 (Z)").arg(axisLabel(m_selectionResizeHandle), slide)
+				: tr("Shear %1: %2").arg(axisLabel(m_selectionResizeHandle), slide);
+		} else {
+			const QString dims = tr("%1 × %2 × %3")
+				.arg(localeNumber(m_selectionResizePreview.maxs[0] - m_selectionResizePreview.mins[0], 6))
+				.arg(localeNumber(m_selectionResizePreview.maxs[1] - m_selectionResizePreview.mins[1], 6))
+				.arg(localeNumber(m_selectionResizePreview.maxs[2] - m_selectionResizePreview.mins[2], 6));
+			QStringList flags;
+			if (m_selectionResizeModifiers.testFlag(Qt::AltModifier)) { flags << tr("Centre"); }
+			if (m_selectionResizeModifiers.testFlag(Qt::ShiftModifier)) { flags << tr("Proportional"); }
+			pillText = flags.isEmpty()
+				? tr("Resize %1: %2").arg(axisLabel(m_selectionResizeHandle), dims)
+				: tr("Resize %1: %2 (%3)").arg(axisLabel(m_selectionResizeHandle), dims, flags.join(tr(", ")));
+		}
+		const QFont pillFont = viewportHudFont(font());
+		painter.setFont(pillFont);
+		const QFontMetricsF metrics(pillFont);
+		const QSizeF size(metrics.horizontalAdvance(pillText) + 14.0, metrics.height() + 8.0);
+		const QRectF area = QRectF(rect()).adjusted(8.0, 8.0, -8.0, -8.0);
+		const QPointF anchor = finite(m_selectionResizePoint) ? m_selectionResizePoint : area.center();
+		QPointF topLeft(anchor.x() + 18.0, anchor.y() - size.height() - 14.0);
+		if (topLeft.x() + size.width() > area.right()) { topLeft.setX(anchor.x() - size.width() - 18.0); }
+		if (topLeft.y() < area.top()) { topLeft.setY(anchor.y() + 18.0); }
+		topLeft.setX(std::clamp(topLeft.x(), area.left(), std::max(area.left(), area.right() - size.width())));
+		topLeft.setY(std::clamp(topLeft.y(), area.top(), std::max(area.top(), area.bottom() - size.height())));
+		const QRectF pillRect(topLeft, size);
+		const auto& theme = currentStudioTheme();
+		QColor fill = m_highContrast ? (theme.light ? Qt::white : Qt::black) : (theme.light ? theme.colors.input : QColor(20, 22, 27));
+		fill.setAlpha(m_highContrast ? 245 : 225);
+		const QColor fg = m_highContrast ? (theme.light ? Qt::black : Qt::white) : theme.colors.text;
+		const QColor border = m_selectionResizeValid ? color : (m_highContrast ? QColor(255, 80, 80) : theme.colors.danger);
+		painter.setRenderHint(QPainter::Antialiasing, true);
+		painter.setBrush(fill);
+		painter.setPen(QPen(border, m_highContrast ? 2.0 : 1.2));
+		painter.drawRoundedRect(pillRect, 4.0, 4.0);
+		painter.setPen(fg);
+		painter.drawText(pillRect, Qt::AlignCenter, pillText);
 	}
 	painter.restore();
 }

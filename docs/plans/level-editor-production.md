@@ -85,12 +85,14 @@ Planned.
 - [ ] **Camera-view editing** (`camera-direct-editing`, after the object
   gizmos, drag gestures, Escape cascade and size overlays): audit
   TrenchBroom's 3D workflow, then close its gaps so a map can be built
-  entirely in the camera: move on the hit plane with Alt for vertical,
-  duplicate-drag, face resize with live sizes, surface-grid drawing and
-  snapping, clip points on surfaces, vertex/edge/face handles, entity and
-  prefab drops onto surfaces, and texture apply and copy gestures. These are
-  TrenchBroom defaults in its profile and available to every profile through
-  data-driven controls.
+  entirely in the camera. Implemented: move on the hit plane with live zero-jump
+  Alt vertical toggle across profiles, Ctrl duplicate-drag in 3D, face/edge/corner
+  resize and shear with live on-canvas dimension/delta pills, surface-grid
+  drawing and snapping, clip points on surfaces, vertex/edge/face handles,
+  3D drag-and-drop with live surface reticle and normal tick for entities,
+  brush entities, things, models, sounds, prefabs and textures, and texture
+  apply/copy gestures (`level-camera-direct-edit-ui-smoke`). Remaining before
+  marking complete: full native physical-input acceptance across all profiles.
 
 ## Component drag behaviour audit
 

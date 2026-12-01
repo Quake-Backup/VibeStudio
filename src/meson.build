@@ -1114,6 +1114,7 @@ app_sources = files(
   'app/viewport_ring_cache.cpp',
   'app/map_grid.cpp',
   'app/model_viewport.cpp',
+  'app/model_viewport_drop.cpp',
   'app/model_viewport_render.cpp',
   'app/model_viewport_resize.cpp',
   'app/model_viewport_components.cpp',
@@ -2608,6 +2609,10 @@ test('camera-surface-placement-smoke', camera_surface_placement_smoke_test, time
 level_camera_placement_ui_smoke_test = executable('level_camera_placement_ui_smoke_test', ['tests/level_camera_placement_ui_smoke_test.cpp'],
   include_directories: slopstudio_includes, dependencies: [slopstudio_app_dep], install: false)
 test('level-camera-placement-ui-smoke', level_camera_placement_ui_smoke_test, timeout: 150)
+
+level_camera_direct_edit_ui_smoke_test = executable('level_camera_direct_edit_ui_smoke_test', ['tests/level_camera_direct_edit_ui_smoke_test.cpp'],
+  include_directories: slopstudio_includes, dependencies: [slopstudio_app_dep], install: false)
+test('level-camera-direct-edit-ui-smoke', level_camera_direct_edit_ui_smoke_test, timeout: 180)
 
 level_sidebar_ui_smoke_test = executable('level_sidebar_ui_smoke_test', ['tests/level_sidebar_ui_smoke_test.cpp'],
   include_directories: slopstudio_includes, dependencies: [slopstudio_app_dep], install: false)

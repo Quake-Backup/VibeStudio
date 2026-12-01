@@ -1681,7 +1681,7 @@ void ApplicationShell::placeLevelBrushEntity(const QString& className, const QPo
 	const auto snap = [grid](double value) { return std::round(value / grid) * grid; };
 	const LevelMapVec3 mins {snap(centre.x) - half, snap(centre.y) - half, snap(centre.z) - half, true};
 	const LevelMapVec3 maxs {snap(centre.x) + half, snap(centre.y) + half, snap(centre.z) + half, true};
-	const quint64 revision = m_levelMapDocument.revision;
+	const qsizetype undoBefore = m_levelMapDocument.undoStack.size();
 	int brushId = -1;
 	QString error;
 	if (!addLevelMapBoxBrush(&m_levelMapDocument, mins, maxs, levelBrushMaterial(), &brushId, &error)) {
@@ -1700,8 +1700,11 @@ void ApplicationShell::placeLevelBrushEntity(const QString& className, const QPo
 		return;
 	}
 	// The brush and the entity it went into are one step to undo.
-	collapseLevelMapUndoSteps(&m_levelMapDocument, static_cast<int>(m_levelMapDocument.revision - revision),
-		tr("Place %1").arg(className), tr("Remove the placed %1").arg(className));
+	const int undoAdded = static_cast<int>(m_levelMapDocument.undoStack.size() - undoBefore);
+	if (undoAdded > 0) {
+		collapseLevelMapUndoSteps(&m_levelMapDocument, undoAdded,
+			tr("Place %1").arg(className), tr("Remove the placed %1").arg(className));
+	}
 	m_lastTiedEntityClass = className;
 	recordActivity(tr("Brush entity placed"), QStringLiteral("entity:%1 %2").arg(entityId).arg(className), QStringLiteral("level-map"),
 		OperationState::Completed, tr("Unsaved map edit"));

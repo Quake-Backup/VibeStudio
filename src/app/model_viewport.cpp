@@ -2390,6 +2390,7 @@ void ModelViewport::paintEvent(QPaintEvent*)
 		if (m_brushDrawTool) { paintBrushDraw(painter); paintHud(painter,palette); }
 		else if (m_assembleTool) { paintBrushAssemble(painter); paintHud(painter,palette); }
 		else { paintEmptyState(painter, palette); }
+		paintDropPreview(painter, palette);
 		if (m_overlayPainter) { m_overlayPainter(painter); }
 		paintOverlay(painter, palette);
 		return;
@@ -2428,6 +2429,8 @@ void ModelViewport::paintEvent(QPaintEvent*)
 	}
 	paintBrushDraw(painter);
 	paintBrushAssemble(painter);
+	paintDropPreview(painter, palette);
+	paintMoveReadout(painter, palette);
 	if (!m_meshTriangles.isEmpty() || m_brushDrawTool || m_assembleTool) { paintHud(painter, palette); }
 	if (m_overlayPainter) {
 		painter.save();
@@ -2443,6 +2446,10 @@ void ModelViewport::setLevelCameraMode(bool enabled)
 		return;
 	}
 	m_levelCameraMode = enabled;
+	setAcceptDrops(enabled);
+	if (!enabled) {
+		clearPaletteDropPreview();
+	}
 	update();
 }
 
@@ -2469,6 +2476,7 @@ ViewportHudLayout ModelViewport::hudLayoutFor(const QPaintDevice* device) const
 	left << effectiveRenderModeName();
 	// The far clip's distance, as NetRadiant Custom shows its cubic scale.
 	if (m_farClip > 0.0) { left << isolated(tr("Far clip %1 units").arg(localeNumber(m_farClip, 0, 'f'))); }
+	if (m_dragStarted && m_dragAction == DragAction::Move) { left << moveDragSummary(); }
 	if (isResizingSelection()) { left << selectionResizeSummary(false); }
 	if (m_brushDrawTool) { left << brushDrawSummary(false); }
 	if (m_assembleTool) { left << brushAssembleSummary(false); }
@@ -2610,9 +2618,11 @@ void ModelViewport::mousePressEvent(QMouseEvent* event)
 	// only for the exact look gesture (Alt+right may instead orbit).
 	rebuildKeyMotions();
 	// A left drag that starts on the selection moves it, as TrenchBroom's
-	// and Radiant's cameras do; Alt moves it up and down.
+	// and Radiant's cameras do; Alt moves it up and down, and Ctrl duplicates
+	// it at the dragged offset (without taking a plain Ctrl+click toggle away).
 	const Qt::KeyboardModifiers keys = event->modifiers() & (Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
-	if (!m_clipMode && !m_componentMode && m_perspective && m_controls.dragMovesSelection && button == Qt::LeftButton && (keys == Qt::NoModifier || keys == Qt::AltModifier)) {
+	if (m_dragAction == DragAction::None && !m_clipMode && !m_componentMode && m_perspective && m_controls.dragMovesSelection
+		&& button == Qt::LeftButton && (keys & ~(Qt::AltModifier | Qt::ControlModifier)) == Qt::NoModifier) {
 		ensureProjection();
 		// hitTest() answers only from a frame of this scene and camera, which
 		// is all a grab needs: a frame due for a highlight or a material tick
@@ -2620,7 +2630,9 @@ void ModelViewport::mousePressEvent(QMouseEvent* event)
 		const ModelViewportHit hit = hitTest(event->position());
 		if (hit.valid && hit.triangle >= 0 && hit.triangle < m_highlighted.size() && m_highlighted.at(hit.triangle)) {
 			m_dragAction = DragAction::Move;
-			m_moveVertical = keys == Qt::AltModifier;
+			m_moveVertical = keys.testFlag(Qt::AltModifier);
+			m_moveDuplicate = keys.testFlag(Qt::ControlModifier);
+			m_moveCursor = event->position();
 			m_moveBase = makeVec(0.0, 0.0, 0.0);
 			m_moveStart = orbitPivotAt(event->position());
 			m_moveOffset = makeVec(0.0, 0.0, 0.0);
@@ -2713,19 +2725,13 @@ void ModelViewport::mouseMoveEvent(QMouseEvent* event)
 				m_pivot = orbitPivotAt(m_pressPoint);
 			}
 			if (!m_looking) {
-				setCursor(m_dragAction == DragAction::Pan ? Qt::ClosedHandCursor : Qt::SizeAllCursor);
+				setCursor(m_dragAction == DragAction::Pan ? Qt::ClosedHandCursor
+					: (m_dragAction == DragAction::Move && m_moveDuplicate ? Qt::DragCopyCursor : Qt::SizeAllCursor));
 			}
 		}
 		if (m_dragAction == DragAction::Move) {
-			// Where an Alt press drags a plane, Alt during the move lifts it, as
-			// NetRadiant Custom's TranslateFreeXY_Z does, keeping the move so far.
-			const bool vertical = event->modifiers().testFlag(Qt::AltModifier);
-			ModelVec3 here;
-			if (m_controls.planeDragModifiers.testFlag(Qt::AltModifier) && vertical != m_moveVertical && movePlanePoint(position, &here)) {
-				m_moveBase = m_moveOffset;
-				m_moveStart = here;
-				m_moveVertical = vertical;
-			}
+			m_moveCursor = position;
+			updateMoveModifiers(event->modifiers());
 			updateMove(position);
 			event->accept();
 			return;
@@ -2828,10 +2834,15 @@ void ModelViewport::mouseReleaseEvent(QMouseEvent* event)
 	const Qt::KeyboardModifiers modifiers = m_pressModifiers;
 	if (dragged && m_dragAction == DragAction::Move) {
 		const ModelVec3 offset = m_moveOffset;
+		const bool duplicate = m_moveDuplicate || event->modifiers().testFlag(Qt::ControlModifier);
 		m_pressButton = Qt::NoButton;
 		cancelMove();
 		if (offset.x != 0.0f || offset.y != 0.0f || offset.z != 0.0f) {
-			Q_EMIT moveRequested(offset.x, offset.y, offset.z);
+			if (duplicate) {
+				Q_EMIT duplicateMoveRequested(offset.x, offset.y, offset.z);
+			} else {
+				Q_EMIT moveRequested(offset.x, offset.y, offset.z);
+			}
 		}
 		event->accept();
 		return;
@@ -2981,6 +2992,13 @@ void ModelViewport::keyPressEvent(QKeyEvent* event)
 	if (m_editMoveActive) {
 		if (event->key() == Qt::Key_Escape) { finishEditTransform(false); }
 		event->accept(); return;
+	}
+	if (m_dragStarted && m_dragAction == DragAction::Move && (event->key() == Qt::Key_Alt || event->key() == Qt::Key_Control)) {
+		updateMoveModifiers(levelComponentModifierState(event->key(), event->modifiers(), true));
+		updateMove(m_moveCursor);
+		update();
+		event->accept();
+		return;
 	}
 	if (event->key() == Qt::Key_Escape && event->modifiers() == Qt::NoModifier) {
 		if (m_dragStarted && m_dragAction == DragAction::Move) {
@@ -3895,8 +3913,97 @@ bool ModelViewport::movePlanePoint(const QPointF& viewPoint, ModelVec3* point) c
 	return true;
 }
 
+void ModelViewport::updateMoveModifiers(Qt::KeyboardModifiers modifiers)
+{
+	if (m_dragAction != DragAction::Move) {
+		return;
+	}
+	const bool duplicate = modifiers.testFlag(Qt::ControlModifier);
+	bool changed = duplicate != m_moveDuplicate;
+	m_moveDuplicate = duplicate;
+	if (!m_looking && m_dragStarted) {
+		setCursor(m_moveDuplicate ? Qt::DragCopyCursor : Qt::SizeAllCursor);
+	}
+	const bool vertical = modifiers.testFlag(Qt::AltModifier);
+	if (vertical != m_moveVertical) {
+		// Transition cleanly between horizontal (XY) and vertical (Z) planes
+		// through the selection's current moved position so there is no jump.
+		const ModelVec3 savedStart = m_moveStart;
+		const bool savedVertical = m_moveVertical;
+		m_moveStart = makeVec(
+			static_cast<double>(m_moveStart.x) + (static_cast<double>(m_moveOffset.x) - m_moveBase.x),
+			static_cast<double>(m_moveStart.y) + (static_cast<double>(m_moveOffset.y) - m_moveBase.y),
+			static_cast<double>(m_moveStart.z) + (static_cast<double>(m_moveOffset.z) - m_moveBase.z));
+		m_moveVertical = vertical;
+		ModelVec3 here;
+		if (movePlanePoint(m_moveCursor, &here)) {
+			m_moveBase = m_moveOffset;
+			m_moveStart = here;
+			changed = true;
+		} else {
+			m_moveStart = savedStart;
+			m_moveVertical = savedVertical;
+		}
+	}
+	if (changed && m_dragStarted) {
+		Q_EMIT hoverChanged(moveDragSummary());
+		update();
+	}
+}
+
+QString ModelViewport::moveDragSummary() const
+{
+	const QString delta = localeNumberList({m_moveOffset.x, m_moveOffset.y, m_moveOffset.z}, 8);
+	const QString axis = m_moveVertical ? tr("Z") : tr("XY");
+	return m_moveDuplicate
+		? tr("Duplicate %1 (%2)").arg(delta, axis)
+		: tr("Move %1 (%2)").arg(delta, axis);
+}
+
+void ModelViewport::paintMoveReadout(QPainter& painter, const Palette& palette) const
+{
+	if (!m_dragStarted || m_dragAction != DragAction::Move) {
+		return;
+	}
+	painter.save();
+	painter.setRenderHint(QPainter::Antialiasing, true);
+
+	const QString summary = moveDragSummary();
+	const QString hint = m_moveDuplicate
+		? (m_moveVertical ? tr("Alt: XY") : tr("Alt: Z"))
+		: (m_moveVertical ? tr("Alt: XY · Ctrl: copy") : tr("Alt: Z · Ctrl: copy"));
+	const QString text = tr("%1  ·  %2").arg(summary, hint);
+
+	const QFont pillFont = viewportHudFont(font());
+	painter.setFont(pillFont);
+	const QFontMetricsF metrics(pillFont);
+	const QSizeF size(metrics.horizontalAdvance(text) + 14.0, metrics.height() + 8.0);
+	const QRectF area = QRectF(rect()).adjusted(8.0, 8.0, -8.0, -8.0);
+	QPointF topLeft(m_moveCursor.x() + 18.0, m_moveCursor.y() - size.height() - 14.0);
+	if (topLeft.x() + size.width() > area.right()) {
+		topLeft.setX(m_moveCursor.x() - size.width() - 18.0);
+	}
+	if (topLeft.y() < area.top()) {
+		topLeft.setY(m_moveCursor.y() + 18.0);
+	}
+	topLeft.setX(std::clamp(topLeft.x(), area.left(), std::max(area.left(), area.right() - size.width())));
+	topLeft.setY(std::clamp(topLeft.y(), area.top(), std::max(area.top(), area.bottom() - size.height())));
+	const QRectF pillRect(topLeft, size);
+
+	QColor fill = palette.background;
+	fill.setAlpha(m_highContrast ? 245 : 225);
+	const QColor border = m_moveDuplicate ? palette.focus : palette.highlight;
+	painter.setBrush(fill);
+	painter.setPen(QPen(border, m_highContrast ? 2.0 : 1.3));
+	painter.drawRoundedRect(pillRect, 4.0, 4.0);
+	painter.setPen(palette.text);
+	painter.drawText(pillRect, Qt::AlignCenter, text);
+	painter.restore();
+}
+
 void ModelViewport::updateMove(const QPointF& viewPoint)
 {
+	m_moveCursor = viewPoint;
 	ModelVec3 point;
 	if (!movePlanePoint(viewPoint, &point)) {
 		return;
@@ -3920,17 +4027,22 @@ void ModelViewport::updateMove(const QPointF& viewPoint)
 	dz += m_moveBase.z;
 	const ModelVec3 offset = makeVec(dx, dy, dz);
 	if (offset.x == m_moveOffset.x && offset.y == m_moveOffset.y && offset.z == m_moveOffset.z) {
+		update();
 		return;
 	}
 	m_moveOffset = offset;
 	invalidateProjection();
 	update();
-	Q_EMIT hoverChanged(tr("Moving the selection by %1").arg(localeNumberList({dx, dy, dz}, 8)));
+	Q_EMIT hoverChanged(m_moveDuplicate
+		? tr("Duplicating the selection by %1").arg(localeNumberList({dx, dy, dz}, 8))
+		: tr("Moving the selection by %1").arg(localeNumberList({dx, dy, dz}, 8)));
 }
 
 void ModelViewport::cancelMove()
 {
 	m_moveOffset = makeVec(0.0, 0.0, 0.0);
+	m_moveDuplicate = false;
+	m_moveVertical = false;
 	m_dragStarted = false;
 	m_dragAction = DragAction::None;
 	if (!m_looking) {
@@ -3942,6 +4054,13 @@ void ModelViewport::cancelMove()
 
 void ModelViewport::keyReleaseEvent(QKeyEvent* event)
 {
+	if (m_dragStarted && m_dragAction == DragAction::Move && (event->key() == Qt::Key_Alt || event->key() == Qt::Key_Control)) {
+		updateMoveModifiers(levelComponentModifierState(event->key(), event->modifiers(), false));
+		updateMove(m_moveCursor);
+		update();
+		event->accept();
+		return;
+	}
 	if (m_objectGizmo->active()) {
 		if (levelComponentModifierKey(event->key())) { m_objectGizmo->updateModifiers(levelComponentModifierState(event->key(),event->modifiers(),false)); }
 		event->accept(); return;

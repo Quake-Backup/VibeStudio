@@ -1870,7 +1870,7 @@ reports attempted/created counts, new brush IDs and every skipped section;
 text output also lists omissions. Reinspect IDs after saving and reopening,
 because native map source order can renumber them.
 
-### Place entities from the camera
+### Place entities and drag assets in the camera
 
 Aim at a brush or patch, select a point class on the **Entities** tab, then choose **Place at Camera Surface**.
 A small centre reticle appears when camera placement is ready.
@@ -1879,11 +1879,33 @@ Its definition bounds stay outside the surface; classes without bounds use an 8-
 **Clearance** adds a gap. Sloped surfaces can leave a slightly larger gap after grid snapping.
 This checks the sampled surface, not collisions against the rest of the map.
 
-Placement is one undo step and uses the same save, recovery and scene-lock checks as plan creation.
+You can also drag directly from the sidebars onto the 3D camera:
+
+- Drag a point entity, brush entity, model, sound or prefab from **Entities**, **Models**, **Sounds** or **Prefabs**
+  onto a brush or patch in the 3D view. A live surface reticle, outward normal tick and snapped coordinate pill follow
+  the pointer; dropping places the item flush against the hit surface (respecting **Clearance**, grid snapping and the
+  active **Create in** layer) or along the camera ray in open space on an empty map.
+- Drag a Doom or Hexen thing from **Things** onto a visible sector floor in the 3D view to place it on that floor.
+- Drag a tile from **Textures** onto any brush face, patch or Doom surface in the 3D view to paint that surface
+  directly as one undo step (dropping a texture tile onto a 2D view applies it to the current selection instead).
+
+Placement and drops commit one undo step and use the same save, recovery and scene-lock checks as plan creation.
 Wait for the camera to finish rendering and complete any active drawing or transform before placing.
-In Doom and Hexen maps, select a thing type and aim at a sector floor. Things use native whole-unit
-coordinates; clearance is ignored and a snapped point outside the visible floor is refused.
-New UDMF thing placement remains planned.
+In Doom and Hexen maps, things use native whole-unit coordinates; clearance is ignored and a snapped point outside the
+visible floor is refused. New UDMF thing placement remains planned.
+
+### Move, duplicate and resize directly in the camera
+
+In profiles with first-person camera dragging enabled (**Select** tool):
+
+- Drag the selected geometry in the 3D view to move it along the horizontal plane; press or release <kbd>Alt</kbd>
+  during the drag to switch seamlessly between horizontal (`XY`) and vertical (`Z`) movement without losing the offset
+  moved so far.
+- Hold <kbd>Ctrl</kbd> during a 3D move drag (or start the drag with <kbd>Ctrl</kbd> held) to duplicate the selection at
+  the dragged offset in one undo step; a plain <kbd>Ctrl</kbd>+click without dragging still toggles selection.
+- An on-canvas pill tracks live move and duplicate deltas (`Move` / `Duplicate`) and live **Resize** / **Shear**
+  dimensions beside the pointer while dragging in 3D, alongside the top-left HUD summary. <kbd>Esc</kbd> cancels any
+  drag before release.
 
 ### Draw brushes from the camera
 

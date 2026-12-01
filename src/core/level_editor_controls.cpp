@@ -1380,9 +1380,12 @@ QVector<LevelEditorControlRow> levelEditorControlRows(const LevelEditorControls&
 		row(camera, QCoreApplication::translate("SlopStudioLevelControls", "Pick a face"), mouseGestureText(Qt::LeftButton, c.faceModifiers, click));
 	}
 	if (c.dragMovesSelection) {
-		row(camera, QCoreApplication::translate("SlopStudioLevelControls", "Move the selection"), c.planeDragModifiers.testFlag(Qt::AltModifier)
-				? QCoreApplication::translate("SlopStudioLevelControls", "Left drag the selection; press Alt during the drag for up and down")
-				: QCoreApplication::translate("SlopStudioLevelControls", "Left drag the selection; with Alt, up and down"));
+		row(camera, QCoreApplication::translate("SlopStudioLevelControls", "Move or duplicate the selection"),
+			c.planeDragModifiers.testFlag(Qt::AltModifier)
+				? QCoreApplication::translate("SlopStudioLevelControls",
+					"Left drag the selection; press Alt during the drag for up and down, hold Ctrl to duplicate")
+				: QCoreApplication::translate("SlopStudioLevelControls",
+					"Left drag the selection; Alt toggles up and down, Ctrl duplicates"));
 	}
 	if (c.planeDragModifiers != Qt::NoModifier) {
 		row(camera, QCoreApplication::translate("SlopStudioLevelControls", "Drag the selected brushes' plane under the pointer"),

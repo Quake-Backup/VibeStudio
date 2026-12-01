@@ -219,6 +219,17 @@ public:
 	[[nodiscard]] bool materialGesturesEnabled() const { return m_materialGesturesEnabled; }
 	void setLevelCameraMode(bool enabled);
 	[[nodiscard]] bool levelCameraMode() const { return m_levelCameraMode; }
+	// 3D palette drag-and-drop preview and drop entry points (model_viewport_drop.cpp).
+	// Shared by native drag/drop events and offscreen smoke tests.
+	bool beginPaletteDropPreview(const QString& payload, const QPointF& viewPoint);
+	bool updatePaletteDropPreview(const QPointF& viewPoint);
+	void clearPaletteDropPreview();
+	bool dropPalettePayloadAt(const QString& payload, const QPointF& viewPoint);
+	[[nodiscard]] bool paletteDropActive() const { return m_dropActive; }
+	[[nodiscard]] bool paletteDropHasSurface() const { return m_dropActive && m_dropSurfaceValid; }
+	[[nodiscard]] CameraSurfacePoint paletteDropSurface() const { return m_dropSurface; }
+	[[nodiscard]] ModelVec3 paletteDropWorldPoint() const { return m_dropWorldPoint; }
+	[[nodiscard]] QString paletteDropSummary() const;
 	bool materialGestureAt(const QPointF& point, Qt::MouseButton button, Qt::KeyboardModifiers modifiers);
 	bool beginMaterialStroke(const QPointF& point, Qt::MouseButton button, Qt::KeyboardModifiers modifiers);
 	bool extendMaterialStroke(const QPointF& point, Qt::KeyboardModifiers modifiers);
@@ -406,6 +417,9 @@ public:
 	// The step a dragged selection snaps to, in mesh units; 0 moves freely.
 	void setMoveGrid(double units);
 	[[nodiscard]] bool isMovingSelection() const;
+	[[nodiscard]] bool isDuplicatingSelection() const { return m_dragStarted && m_dragAction == DragAction::Move && m_moveDuplicate; }
+	[[nodiscard]] bool isMovingVertically() const { return m_dragStarted && m_dragAction == DragAction::Move && m_moveVertical; }
+	[[nodiscard]] ModelVec3 moveSelectionOffset() const { return m_moveOffset; }
 	// Native level component handles. Identity and topology belong to the owner;
 	// this view only selects, constrains a drag and displays its validated wire.
 	void setComponentHandles(int mode, const QVector<ModelVec3>& positions, const QSet<int>& picked, bool limited = false, const QVector<QString>& geometryKeys = {});
@@ -754,6 +768,11 @@ Q_SIGNALS:
 	// A drag of the highlighted triangles finished: how far they went, in
 	// mesh units, snapped to the move grid. Never all zero.
 	void moveRequested(double dx, double dy, double dz);
+	// Same drag released with Ctrl held: duplicate the selection at the offset
+	// as one undo step. Never all zero.
+	void duplicateMoveRequested(double dx, double dy, double dz);
+	// A palette or texture tile dropped onto the 3D camera at `viewPoint`.
+	void paletteDropped(const QString& payload, const QPointF& viewPoint);
 	void selectionResizeRequested(const slopstudio::ResizeBox& box);
 	// A shear drag released: the side `axis` (0 to 2) on `side` (-1 its
 	// minimum, +1 its maximum) slid by dx, dy, dz. Never all zero.
@@ -791,6 +810,10 @@ protected:
 	bool event(QEvent* event) override;
 	void resizeEvent(QResizeEvent* event) override;
 	void leaveEvent(QEvent* event) override;
+	void dragEnterEvent(QDragEnterEvent* event) override;
+	void dragMoveEvent(QDragMoveEvent* event) override;
+	void dragLeaveEvent(QDragLeaveEvent* event) override;
+	void dropEvent(QDropEvent* event) override;
 
 private:
 	void paintBrushAssemble(QPainter& painter);
@@ -989,8 +1012,12 @@ private:
 	// runs in (level through the grabbed point, or upright facing the camera
 	// with Alt), and the offset so far.
 	bool movePlanePoint(const QPointF& viewPoint, ModelVec3* point) const;
+	void updateMoveModifiers(Qt::KeyboardModifiers modifiers);
 	void updateMove(const QPointF& viewPoint);
 	void cancelMove();
+	[[nodiscard]] QString moveDragSummary() const;
+	void paintMoveReadout(QPainter& painter, const Palette& palette) const;
+	void paintDropPreview(QPainter& painter, const Palette& palette) const;
 	void rebuildKeyMotions();
 	[[nodiscard]] bool claimsKey(int key, Qt::KeyboardModifiers modifiers) const;
 	[[nodiscard]] bool claimsLookToggle(int key, Qt::KeyboardModifiers modifiers) const;
@@ -1214,11 +1241,20 @@ private:
 	Qt::KeyboardModifiers m_motionModifiers = Qt::NoModifier;
 	ModelVec3 m_moveStart;
 	ModelVec3 m_moveOffset;
-	// What a move kept when Alt turned it up and down, or back, part way
-	// (profiles whose Alt press drags a plane: NetRadiant Custom's live Alt).
+	// What a move kept when Alt turned it up and down, or back, part way.
 	ModelVec3 m_moveBase;
 	bool m_moveVertical = false;
+	bool m_moveDuplicate = false;
+	QPointF m_moveCursor;
 	double m_moveGrid = 0.0;
+	// Active drag-and-drop preview over the 3D camera (model_viewport_drop.cpp).
+	bool m_dropActive = false;
+	bool m_dropSurfaceValid = false;
+	QString m_dropPayload;
+	QPointF m_dropPoint;
+	CameraSurfacePoint m_dropSurface;
+	int m_dropTriangle = -1;
+	ModelVec3 m_dropWorldPoint;
 	QSet<int> m_heldKeys;
 	QTimer* m_flyTimer = nullptr;
 	QElapsedTimer m_flyClock;

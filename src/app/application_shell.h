@@ -1217,6 +1217,7 @@ private:
 	void selectLevelMapObjectFromViewport(int selectionKind, int objectId);
 	void syncLevelMapSelectionFromViewport(const QVector<LevelMapSelectionRef>& selection);
 	void moveLevelMapSelectionFromViewport(double dx, double dy, double dz);
+	void duplicateMoveLevelMapSelectionFromViewport(double dx, double dy, double dz);
 	// Dims and marks an objects-list row whose object the viewport hides, or
 	// clears the mark once it is shown again.
 	void refreshLevelMapObjectHiddenMarks();
@@ -1247,6 +1248,7 @@ private:
 	void connectLevelCameraPlacement();
 	void refreshLevelCameraPlacementTools();
 	void placeLevelMapPaletteAtCamera();
+	void placeFromLevelMapPaletteAtCameraPoint(const QString& payload, const QPointF& viewPoint);
 	// Asks for a size and a texture and adds a box brush centred on
 	// `viewPoint`, or on the centre of the view.
 	void addLevelMapBrushFromUi(const QPointF& viewPoint = QPointF(-1.0, -1.0));

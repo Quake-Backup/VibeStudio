@@ -943,6 +943,7 @@ private:
 	// A palette drag over the view, and where it would drop.
 	bool m_dropActive = false;
 	QPointF m_dropPoint;
+	QString m_dropPayload;
 	bool m_drawMode = false;
 	bool m_shapeDrawMode = false;
 	bool m_shearMode = false;

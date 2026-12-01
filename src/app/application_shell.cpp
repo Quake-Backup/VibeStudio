@@ -2826,20 +2826,23 @@ QWidget* ApplicationShell::buildLevelsPage()
 	sidebarContent.palette = withFilter(m_levelMapPaletteFilter, m_levelMapPalette);
 	sidebarContent.placement = buildLevelCameraPlacementTools();
 	// Textures: what the map shows, the ones applied lately first, to put on
-	// the selection in one step, the way an editor's texture browser works.
-	m_levelMapTextures = new QListWidget;
+	// the selection in one step, or drag straight onto a 3D surface.
+	m_levelMapTextures = new MapTextureList;
 	m_levelMapTextures->viewport()->installEventFilter(this);
 	connect(m_levelMapTextures->verticalScrollBar(), &QScrollBar::valueChanged, this, &ApplicationShell::scheduleTextureThumbnails);
 	connect(m_levelMapTextures->horizontalScrollBar(), &QScrollBar::valueChanged, this, &ApplicationShell::scheduleTextureThumbnails);
 	m_levelMapTextures->setObjectName(QStringLiteral("levelMapTextures"));
 	m_levelMapTextures->setAccessibleName(tr("Map textures"));
 	m_levelMapTextures->setAccessibleDescription(
-		tr("The textures applied lately, then those the map uses, most used first. Enter or a double-click puts one on the selection; the menu selects what uses it."));
+		tr("The textures applied lately, then those the map uses, most used first. Enter or a double-click puts one on the selection; drag a tile onto a 3D surface to paint it directly; the menu selects what uses it."));
 	m_levelMapTextures->setViewMode(QListView::IconMode);
 	m_levelMapTextures->setFlow(QListView::LeftToRight);
 	m_levelMapTextures->setWrapping(true);
 	m_levelMapTextures->setResizeMode(QListView::Adjust);
 	m_levelMapTextures->setMovement(QListView::Static);
+	m_levelMapTextures->setDragEnabled(true);
+	m_levelMapTextures->setDragDropMode(QAbstractItemView::DragOnly);
+	m_levelMapTextures->setDefaultDropAction(Qt::CopyAction);
 	m_levelMapTextures->setUniformItemSizes(true);
 	m_levelMapTextures->setWordWrap(false);
 	m_levelMapTextures->setTextElideMode(Qt::ElideMiddle);
@@ -3105,8 +3108,9 @@ QWidget* ApplicationShell::buildLevelsPage()
 	});
 	connect(m_levelMap3D, &ModelViewport::contextMenuRequested, this, &ApplicationShell::showLevelMap3DContextMenu);
 	// A selection dragged in the camera moves as one undo step, as a drag in
-	// the 2D view does.
+	// the 2D view does; holding Ctrl duplicates it at the dragged offset.
 	connect(m_levelMap3D, &ModelViewport::moveRequested, this, &ApplicationShell::moveLevelMapSelectionFromViewport);
+	connect(m_levelMap3D, &ModelViewport::duplicateMoveRequested, this, &ApplicationShell::duplicateMoveLevelMapSelectionFromViewport);
 	// The Translate tool's drags and pivot (level_object_gizmo_actions.cpp).
 	connectLevelObjectGizmo(m_levelMap3D->objectGizmo(), nullptr);
 	// The drag-tool gestures and Build tool (level_plane_drag_actions.cpp).
@@ -9080,7 +9084,12 @@ void ApplicationShell::placeLevelMapThing(int type, const QPointF& viewPoint)
 
 void ApplicationShell::placeFromLevelMapPalette(const QString& payload, const QPointF& viewPoint)
 {
-	if (payload.startsWith(QStringLiteral("thing:"))) {
+	if (payload.startsWith(QStringLiteral("texture:"))) {
+		const QString texture = payload.mid(8).trimmed();
+		if (!texture.isEmpty()) {
+			applyLevelMapTextureFromUi(texture);
+		}
+	} else if (payload.startsWith(QStringLiteral("thing:"))) {
 		placeLevelMapThing(payload.mid(6).toInt(), viewPoint);
 	} else if (payload.startsWith(QStringLiteral("entity:"))) {
 		placeLevelMapEntity(payload.mid(7), viewPoint);
@@ -27500,6 +27509,49 @@ void ApplicationShell::moveLevelMapSelectionFromViewport(double dx, double dy, d
 	refreshLevelMapWorkbench();
 	statusBar()->showMessage(tr("Moved %n object(s) by %1, %2, %3.", nullptr, m_levelMapDocument.selection.size())
 		.arg(dx).arg(dy).arg(dz));
+}
+
+void ApplicationShell::duplicateMoveLevelMapSelectionFromViewport(double dx, double dy, double dz)
+{
+	if (m_levelMapDocument.format == LevelMapFormat::Unknown) {
+		return;
+	}
+	if (!canDuplicateLevelMapSelection(LevelDuplicateMode::Ordinary)) {
+		statusBar()->showMessage(tr("Select duplicable map objects and use the selection mode required by your profile."));
+		refreshLevelMapViewport();
+		return;
+	}
+	const double gridSize = (m_levelMapSnap && m_levelMapSnap->isChecked() && m_levelMapGrid)
+		? levelMapGridUnits()
+		: 0.0;
+	if (gridSize > 0.0) {
+		dx = snapLevelMapCoordinate(dx, gridSize);
+		dy = snapLevelMapCoordinate(dy, gridSize);
+		dz = snapLevelMapCoordinate(dz, gridSize);
+	}
+	QString error;
+	LevelPlacementRequest request;
+	request.operation = LevelPlacementOperation::Duplicate;
+	request.offset = {dx, dy, dz, true};
+	request.copies = 1;
+	request.duplicateMode = LevelDuplicateMode::Ordinary;
+	request.textures = {m_settings.levelTextureLock(), m_settings.levelAllowValve220()};
+	if (!runLevelPlacementFromUi(request, &error)) {
+		if (!error.isEmpty()) {
+			statusBar()->showMessage(tr("Duplicate failed: %1").arg(error));
+		}
+		refreshLevelMapViewport();
+		return;
+	}
+	const int count = static_cast<int>(m_levelMapDocument.selection.size());
+	const QString what = count == 1 ? levelMapSelectionRefId(m_levelMapDocument.selection.first()) : tr("%n copies", nullptr, count);
+	recordActivity(tr("Level map objects duplicated"),
+		tr("%1 (%2, %3, %4)").arg(what).arg(dx).arg(dy).arg(dz),
+		QStringLiteral("level-map"), OperationState::Completed, tr("Unsaved map edit"));
+	refreshLevelMapWorkbench();
+	statusBar()->showMessage(count == 1
+			? tr("Duplicated as %1 at %2, %3, %4; the copy is selected.").arg(what).arg(dx).arg(dy).arg(dz)
+			: tr("Duplicated %1 by %2, %3, %4; the copies are selected.").arg(what).arg(dx).arg(dy).arg(dz));
 }
 
 void ApplicationShell::undoLevelMapEditFromUi()
