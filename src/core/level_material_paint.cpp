@@ -58,7 +58,8 @@ bool sampleLevelMaterial(const LevelMapDocument& document, const LevelMaterialTa
 	if (material) { material->clear(); }
 	const auto found = [material](const QString& value) { if (material) { *material = value; } return true; };
 	const bool textMap = document.format == LevelMapFormat::QuakeMap || document.format == LevelMapFormat::Quake3Map;
-	const bool doom = document.format == LevelMapFormat::DoomWad && document.doomFormat != LevelMapDoomFormat::Udmf;
+	const bool doom = document.format == LevelMapFormat::DoomWad
+		&& (document.doomFormat != LevelMapDoomFormat::Udmf || document.doomUdmf != nullptr);
 	if (target.objectId >= 0 && (target.faceIndex == 0 || target.kind == LevelMaterialKind::BrushFace)) {
 		if (textMap && target.kind == LevelMaterialKind::BrushFace) {
 			for (const auto& brush : document.brushes) {

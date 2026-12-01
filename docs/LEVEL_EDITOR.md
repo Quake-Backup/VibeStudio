@@ -178,12 +178,12 @@ discovery counts and unreviewed rows do not establish complete workflow parity.
 | Expand selection to whole entities, Find Brush by number, Go to Coordinates, Centre | Radiant, Hammer | Available |
 | Prefabs dragged onto a view, and replacing the selection with a prefab | Hammer's prefabs, VibeRadiant | Available |
 | Doom sectors and lines: draw, make from existing lines, join, merge, doors, gradients, rectangles, polygons, stairs, grids, curved linedefs | Doom Builder, SLADE, Eureka | Available; shapes are dragged as boxes or placed numerically |
-| Doom visual mode: editing in the camera | Doom Builder | Available for Doom and Hexen maps: materials painted and sampled, floors, ceilings and light changed at the crosshair, wall textures dragged, nudged and auto-aligned; UDMF vertex heights (slopes) are edited as properties, not in the camera |
+| Doom visual mode: editing in the camera | Doom Builder | Available for Doom and Hexen maps (materials painted and sampled, floors, ceilings and light changed at the crosshair, wall textures dragged, nudged and auto-aligned) and UDMF maps (3D rendering of `floorplane_*`/`ceilingplane_*` slopes, triangular `zfloor`/`zceiling` vertex heights, flat pan/scale/rotation and per-tier wall offsets/scales; 3D Paint/Sample/texture drag-and-drop; visual **Surface & Slopes** tab in **UDMF Properties…**; lossless thing placement in 2D, 3D and CLI) |
 | Regions (cordon): views kept to a box, the region saved and compiled as a sealed map | Radiant regions, Hammer cordon | Available |
 | Shear | TrenchBroom's shear tool | Available: side handles in every 2D view, and a numeric Shear dialog |
 | Sweep picked brush faces | TrenchBroom 2026.2 sweep geometry and repetition | Partial: numeric destination, straight/arc/S-bend preview, taper, repetitions and CLI; native cap handles and scale shortcuts remain open |
 | Linked groups: **Create Linked Duplicate**, **Select Linked Groups**, **Separate Linked Groups**, **Extract Linked Groups**, protected properties, nesting, and each group moved, turned, mirrored or scaled on its own | TrenchBroom | Partial: any affine frame, nested linked groups, out-of-sync marking, TrenchBroom `_tb_linked_group_id` / `_tb_transformation` / `_tb_protected_properties` round-trip via `level_scene_trenchbroom.cpp`, and link-set boxes and arrows in the 2D views and the 3D camera; extraction refuses nested groups |
-| Map Health validators, quick fixes, per-map ignore list (`_slopstudio_ignored_issues`), and `map repair` CLI | TrenchBroom validators, bobToolz cleanup | Available: duplicate/micro brushes, redundant planes, off-grid vertices, broken texture axes, mixed content flags, empty entities/groups, and objects outside soft bounds; one-undo fixes per row, kind, or selection |
+| Map Health validators, quick fixes, per-map ignore list (`_slopstudio_ignored_issues`), and `map repair` CLI | TrenchBroom validators, bobToolz cleanup, Doom Builder Map Analysis | Available: Quake-family duplicate/micro brushes, redundant planes, off-grid vertices, broken texture axes, mixed content flags, empty entities/groups, and objects outside soft bounds; Doom/Hexen/UDMF unclosed sectors, inverted sector heights, zero-length linedefs, missing wall textures, unused vertices and unused sectors; one-undo fixes per row, kind, or selection |
 | Viewport overlays: **Soft Bounds**, **Light Radii**, **Entity Angles**, and legible **Labels** pills | Radiant, TrenchBroom | Available: 2D and 3D soft-bounds wireframes (warning-highlighted when objects lie outside), Quake-family light falloff rings (always shown for selected lights, or all via toggle), projected entity heading arrows (including `-1`/`-2` and idTech4 rotations), and `classname (targetname)` label pills |
 | Unified **Visibility Tree** & precedence summary | Blender Outliner, TrenchBroom View Options | Available: searchable **View** tab tree combining Layers & Groups (visible + lock toggles), Object & Tool Kinds, Entity Classes, and Filter Tags with a live `Region → Layers/Groups → Filters → Manual Hide` hidden-count breakdown |
 | Revert map from disk (**File** > **Revert Map**) | Standard studio file lifecycle | Available: discards unsaved edits (with confirmation) or reloads external disk changes |
@@ -5529,19 +5529,32 @@ retains the original TEXTMAP bytes, comments, property spellings, duplicate keys
 unknown fields and extension blocks. The native projection provides vertices,
 linedefs, sidedefs, sectors and thing mirrors, including fractional coordinates,
 heights and offsets. The plan and textured camera use that same projection and
-the current package asset snapshot. Rendering covers common Doom fields; slopes,
-3D floors, portal effects and other namespace extensions are not reconstructed.
+the current package asset snapshot. 3D preview (`core/doom_preview_geometry.cpp`)
+reconstructs UDMF `floorplane_*`/`ceilingplane_*` slopes, triangular sector
+vertex heights (`zfloor`/`zceiling`), flat transforms (`xpanning*`, `ypanning*`,
+`xscale*`, `yscale*`, `rotation*`), and per-tier sidedef wall offsets/scales;
+3D floors, portal effects and other namespace extensions remain unrendered.
 
-**Edit → UDMF Properties…** selects `global` or a `type:index` block. Select a
-property row, stage a scalar value or removal, then Apply. Numbers, booleans,
-keywords and quoted strings retain UDMF syntax. The table identifies pending
-changes in text. Validation runs on a cancellable worker; publication refuses a
-changed map, selection, scene destination or package context. A failed/cancelled
-batch leaves source bytes, preview and history unchanged. One batch produces one
-undo step. Undo restores the exact source and original node state. Existing
-topology and binary property commands still refuse unsupported UDMF edits.
-Standard move, rotate, mirror, snap and resize commands use the lossless writer
-described below.
+**Edit → UDMF Properties…** selects `global` or a `type:index` block. On the
+**Properties** tab, select a property row, stage a scalar value or removal, then
+Apply. When a sector (`sector:<id>`) is loaded, the **Surface & Slopes** tab
+offers visual controls for **Heights & Light**, **Flat Alignment**, and **Slope
+Plane** authoring (**Pitch**, **Direction**, **Pivot X/Y/Z**, **Stage Slope**,
+**Flatten**) backed by `computeLevelUdmfSlopePlane` / `decomposeLevelUdmfSlopePlane`
+(`core/level_udmf.h`) and staging lossless `floorplane_*` / `ceilingplane_*`
+edits through the same table. Lossless UDMF thing placement (`prepareLevelUdmfNewThing`
++ `addLevelMapDoomThing`) works from the **Things** palette, 2D/3D drops, **Add
+Thing…**, **Place at Camera Surface**, and CLI, and lossless material painting
+and sampling (`prepareLevelMaterialPaint` / `commitLevelMaterialPaint`) support
+3D **Paint**, **Sample**, texture drag-and-drop and Map Health missing-texture
+repairs. Numbers, booleans, keywords and quoted strings retain UDMF syntax. The
+table identifies pending changes in text. Validation runs on a cancellable worker;
+publication refuses a changed map, selection, scene destination or package context.
+A failed/cancelled batch leaves source bytes, preview and history unchanged. One
+batch produces one undo step. Undo restores the exact source and original node
+state. Existing topology and binary property commands still refuse unsupported
+UDMF edits. Standard move, rotate, mirror, snap and resize commands use the
+lossless writer described below.
 
 `map inspect-udmf` reports globals, block selectors, literal values and lines.
 `map edit-udmf` shares the transaction, supports repeated `--set` / `--remove`,

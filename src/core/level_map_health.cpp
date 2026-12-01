@@ -3,8 +3,10 @@
 #include "core/level_face_flags.h"
 #include "core/level_grid_round.h"
 #include "core/level_map_inspector.h"
+#include "core/level_material_paint.h"
 #include "core/level_scene.h"
 #include "core/level_surface.h"
+#include "core/level_udmf.h"
 #include "core/map_geometry.h"
 
 #include <QCoreApplication>
@@ -223,6 +225,18 @@ bool parseSelectorRef(const QString& selector, LevelMapSelectionRef* ref)
 		*ref = {LevelMapSelectionKind::DoomThing, id};
 		return true;
 	}
+	if (kind == QLatin1String("sector")) {
+		*ref = {LevelMapSelectionKind::DoomSector, id};
+		return true;
+	}
+	if (kind == QLatin1String("linedef")) {
+		*ref = {LevelMapSelectionKind::DoomLinedef, id};
+		return true;
+	}
+	if (kind == QLatin1String("vertex")) {
+		*ref = {LevelMapSelectionKind::DoomVertex, id};
+		return true;
+	}
 	return false;
 }
 
@@ -237,9 +251,54 @@ bool selectionRefExists(const LevelMapDocument& document, const LevelMapSelectio
 		return std::any_of(document.patches.cbegin(), document.patches.cend(), [&](const auto& item) { return item.id == ref.objectId; });
 	case LevelMapSelectionKind::DoomThing:
 		return std::any_of(document.doomThings.cbegin(), document.doomThings.cend(), [&](const auto& item) { return item.id == ref.objectId; });
+	case LevelMapSelectionKind::DoomSector:
+		return std::any_of(document.doomSectors.cbegin(), document.doomSectors.cend(), [&](const auto& item) { return item.id == ref.objectId; });
+	case LevelMapSelectionKind::DoomLinedef:
+		return std::any_of(document.doomLinedefs.cbegin(), document.doomLinedefs.cend(), [&](const auto& item) { return item.id == ref.objectId; });
+	case LevelMapSelectionKind::DoomVertex:
+		return std::any_of(document.doomVertices.cbegin(), document.doomVertices.cend(), [&](const auto& item) { return item.id == ref.objectId; });
 	default:
 		return false;
 	}
+}
+
+bool doomTextureMissing(const QString& name)
+{
+	const QString trimmed = name.trimmed();
+	return trimmed.isEmpty() || trimmed == QLatin1String("-");
+}
+
+bool doomSkyFlat(const QString& name)
+{
+	return name.trimmed().compare(QLatin1String("F_SKY1"), Qt::CaseInsensitive) == 0
+		|| name.trimmed().compare(QLatin1String("F_SKY"), Qt::CaseInsensitive) == 0;
+}
+
+QString preferredDoomWallTexture(const LevelMapDocument& document)
+{
+	QHash<QString, int> counts;
+	QString best;
+	int bestCount = 0;
+	const auto note = [&](const QString& name) {
+		const QString trimmed = name.trimmed();
+		if (trimmed.isEmpty() || trimmed == QLatin1String("-")) {
+			return;
+		}
+		const int count = ++counts[trimmed];
+		if (count > bestCount) {
+			bestCount = count;
+			best = trimmed;
+		}
+	};
+	for (const LevelMapDoomSidedef& side : document.doomSidedefs) {
+		note(side.middleTexture);
+		note(side.lowerTexture);
+		note(side.upperTexture);
+	}
+	if (!best.isEmpty()) {
+		return best;
+	}
+	return document.doomFormat == LevelMapDoomFormat::Hexen ? QStringLiteral("FOREST01") : QStringLiteral("STARTAN3");
 }
 
 int sceneGroupDepth(const LevelSceneState& state, const QString& id)
@@ -295,6 +354,18 @@ QString levelHealthKindId(LevelHealthIssueKind kind)
 		return QStringLiteral("empty-group");
 	case LevelHealthIssueKind::OutsideSoftBounds:
 		return QStringLiteral("outside-soft-bounds");
+	case LevelHealthIssueKind::UnclosedSector:
+		return QStringLiteral("unclosed-sector");
+	case LevelHealthIssueKind::InvertedSectorHeight:
+		return QStringLiteral("inverted-sector-height");
+	case LevelHealthIssueKind::ZeroLengthLinedef:
+		return QStringLiteral("zero-length-linedef");
+	case LevelHealthIssueKind::MissingWallTexture:
+		return QStringLiteral("missing-wall-texture");
+	case LevelHealthIssueKind::UnusedVertex:
+		return QStringLiteral("unused-vertex");
+	case LevelHealthIssueKind::UnusedSector:
+		return QStringLiteral("unused-sector");
 	}
 	return QStringLiteral("duplicate-brush");
 }
@@ -320,6 +391,18 @@ bool levelHealthKindFromId(const QString& id, LevelHealthIssueKind* kind)
 		*kind = LevelHealthIssueKind::EmptyGroup;
 	} else if (key == QLatin1String("outside-soft-bounds")) {
 		*kind = LevelHealthIssueKind::OutsideSoftBounds;
+	} else if (key == QLatin1String("unclosed-sector")) {
+		*kind = LevelHealthIssueKind::UnclosedSector;
+	} else if (key == QLatin1String("inverted-sector-height")) {
+		*kind = LevelHealthIssueKind::InvertedSectorHeight;
+	} else if (key == QLatin1String("zero-length-linedef")) {
+		*kind = LevelHealthIssueKind::ZeroLengthLinedef;
+	} else if (key == QLatin1String("missing-wall-texture")) {
+		*kind = LevelHealthIssueKind::MissingWallTexture;
+	} else if (key == QLatin1String("unused-vertex")) {
+		*kind = LevelHealthIssueKind::UnusedVertex;
+	} else if (key == QLatin1String("unused-sector")) {
+		*kind = LevelHealthIssueKind::UnusedSector;
 	} else {
 		return false;
 	}
@@ -347,6 +430,18 @@ QString levelHealthKindDisplayName(LevelHealthIssueKind kind)
 		return Text::tr("Empty group");
 	case LevelHealthIssueKind::OutsideSoftBounds:
 		return Text::tr("Outside soft bounds");
+	case LevelHealthIssueKind::UnclosedSector:
+		return Text::tr("Unclosed sector");
+	case LevelHealthIssueKind::InvertedSectorHeight:
+		return Text::tr("Inverted sector height");
+	case LevelHealthIssueKind::ZeroLengthLinedef:
+		return Text::tr("Zero-length linedef");
+	case LevelHealthIssueKind::MissingWallTexture:
+		return Text::tr("Missing wall texture");
+	case LevelHealthIssueKind::UnusedVertex:
+		return Text::tr("Unused vertex");
+	case LevelHealthIssueKind::UnusedSector:
+		return Text::tr("Unused sector");
 	}
 	return Text::tr("Map health issue");
 }
@@ -363,6 +458,12 @@ QStringList allLevelHealthKindIds()
 		QStringLiteral("empty-entity"),
 		QStringLiteral("empty-group"),
 		QStringLiteral("outside-soft-bounds"),
+		QStringLiteral("unclosed-sector"),
+		QStringLiteral("inverted-sector-height"),
+		QStringLiteral("zero-length-linedef"),
+		QStringLiteral("missing-wall-texture"),
+		QStringLiteral("unused-vertex"),
+		QStringLiteral("unused-sector"),
 	};
 }
 
@@ -766,6 +867,217 @@ LevelHealthReport analyzeLevelMapHealth(const LevelMapDocument& document, const 
 		}
 	}
 
+	if (document.format == LevelMapFormat::DoomWad) {
+		const bool binaryDoom = document.doomFormat != LevelMapDoomFormat::Udmf;
+		const bool udmfEditable = document.doomFormat == LevelMapDoomFormat::Udmf && document.doomUdmf != nullptr;
+		const bool canEditProperties = binaryDoom || udmfEditable;
+
+		QHash<int, const LevelMapDoomVertex*> verticesById;
+		verticesById.reserve(document.doomVertices.size());
+		for (const LevelMapDoomVertex& v : document.doomVertices) {
+			verticesById.insert(v.id, &v);
+		}
+		QHash<int, const LevelMapDoomSidedef*> sidedefsById;
+		sidedefsById.reserve(document.doomSidedefs.size());
+		for (const LevelMapDoomSidedef& s : document.doomSidedefs) {
+			sidedefsById.insert(s.id, &s);
+		}
+		QHash<int, const LevelMapDoomSector*> sectorsById;
+		sectorsById.reserve(document.doomSectors.size());
+		for (const LevelMapDoomSector& s : document.doomSectors) {
+			sectorsById.insert(s.id, &s);
+		}
+
+		QSet<int> usedVertices;
+		QSet<int> usedSectors;
+		QHash<int, QHash<int, int>> sectorVertexBalance;
+		QHash<int, QSet<int>> sectorLinedefs;
+
+		for (const LevelMapDoomLinedef& line : document.doomLinedefs) {
+			usedVertices.insert(line.startVertex);
+			usedVertices.insert(line.endVertex);
+			const LevelMapDoomVertex* va = verticesById.value(line.startVertex, nullptr);
+			const LevelMapDoomVertex* vb = verticesById.value(line.endVertex, nullptr);
+			const LevelMapDoomSidedef* front = sidedefsById.value(line.frontSidedef, nullptr);
+			const LevelMapDoomSidedef* back = sidedefsById.value(line.backSidedef, nullptr);
+			const LevelMapDoomSector* fs = front ? sectorsById.value(front->sector, nullptr) : nullptr;
+			const LevelMapDoomSector* bs = back ? sectorsById.value(back->sector, nullptr) : nullptr;
+
+			if (fs) {
+				usedSectors.insert(fs->id);
+			}
+			if (bs) {
+				usedSectors.insert(bs->id);
+			}
+
+			const bool zeroLength = line.startVertex == line.endVertex
+				|| (va && vb && std::hypot(vb->x - va->x, vb->y - va->y) < 1e-6);
+			if (zeroLength && kindAllowed(LevelHealthIssueKind::ZeroLengthLinedef)) {
+				const QString selector = QStringLiteral("linedef:%1").arg(line.id);
+				LevelHealthIssue issue;
+				issue.kind = LevelHealthIssueKind::ZeroLengthLinedef;
+				issue.severity = LevelMapIssueSeverity::Warning;
+				issue.id = QStringLiteral("zero-length-linedef:%1").arg(selector);
+				issue.title = Text::tr("Zero-length linedef %1").arg(line.id);
+				issue.message = Text::tr("Linedef %1 connects identical or coincident vertices (%2 and %3).")
+									.arg(line.id)
+									.arg(line.startVertex)
+									.arg(line.endVertex);
+				issue.selectors = {selector};
+				issue.fixable = binaryDoom;
+				if (binaryDoom) {
+					issue.fixLabel = Text::tr("Delete zero-length linedef");
+				}
+				pushIssue(std::move(issue));
+			}
+
+			// Directed half-edge balance per sector (matching doom_preview_geometry.cpp).
+			if (!zeroLength && va && vb) {
+				if (fs && (!bs || fs->id != bs->id)) {
+					++sectorVertexBalance[fs->id][line.startVertex];
+					--sectorVertexBalance[fs->id][line.endVertex];
+					sectorLinedefs[fs->id].insert(line.id);
+				}
+				if (bs && (!fs || fs->id != bs->id)) {
+					++sectorVertexBalance[bs->id][line.endVertex];
+					--sectorVertexBalance[bs->id][line.startVertex];
+					sectorLinedefs[bs->id].insert(line.id);
+				}
+			}
+
+			// Missing wall textures on 1-sided middle and 2-sided stepped upper/lower walls.
+			if (!zeroLength && front && fs && kindAllowed(LevelHealthIssueKind::MissingWallTexture)) {
+				QStringList missingTargets;
+				QStringList missingDescriptions;
+				if (!back || !bs) {
+					if (doomTextureMissing(front->middleTexture)) {
+						missingTargets << QStringLiteral("side:%1:middle").arg(front->id);
+						missingDescriptions << Text::tr("front middle");
+					}
+				} else {
+					const bool bothSky = doomSkyFlat(fs->ceilingTexture) && doomSkyFlat(bs->ceilingTexture);
+					if (fs->floorHeight < bs->floorHeight && doomTextureMissing(front->lowerTexture)) {
+						missingTargets << QStringLiteral("side:%1:lower").arg(front->id);
+						missingDescriptions << Text::tr("front lower");
+					}
+					if (bs->floorHeight < fs->floorHeight && doomTextureMissing(back->lowerTexture)) {
+						missingTargets << QStringLiteral("side:%1:lower").arg(back->id);
+						missingDescriptions << Text::tr("back lower");
+					}
+					if (!bothSky && fs->ceilingHeight > bs->ceilingHeight && doomTextureMissing(front->upperTexture)) {
+						missingTargets << QStringLiteral("side:%1:upper").arg(front->id);
+						missingDescriptions << Text::tr("front upper");
+					}
+					if (!bothSky && bs->ceilingHeight > fs->ceilingHeight && doomTextureMissing(back->upperTexture)) {
+						missingTargets << QStringLiteral("side:%1:upper").arg(back->id);
+						missingDescriptions << Text::tr("back upper");
+					}
+				}
+				if (!missingTargets.isEmpty()) {
+					const QString selector = QStringLiteral("linedef:%1").arg(line.id);
+					LevelHealthIssue issue;
+					issue.kind = LevelHealthIssueKind::MissingWallTexture;
+					issue.severity = LevelMapIssueSeverity::Warning;
+					issue.id = QStringLiteral("missing-wall-texture:%1").arg(selector);
+					issue.title = Text::tr("Missing wall texture on linedef %1").arg(line.id);
+					issue.message = Text::tr("Linedef %1 is missing required %2 texture(s).").arg(line.id).arg(missingDescriptions.join(Text::tr(", ")));
+					issue.selectors = {selector};
+					issue.materialTargets = missingTargets;
+					issue.fixable = canEditProperties;
+					if (canEditProperties) {
+						issue.fixLabel = Text::tr("Fill missing wall texture");
+					}
+					pushIssue(std::move(issue));
+				}
+			}
+		}
+
+		for (const LevelMapDoomSidedef& side : document.doomSidedefs) {
+			usedSectors.insert(side.sector);
+		}
+
+		for (const LevelMapDoomSector& sector : document.doomSectors) {
+			const QString selector = QStringLiteral("sector:%1").arg(sector.id);
+			if (!usedSectors.contains(sector.id)) {
+				if (kindAllowed(LevelHealthIssueKind::UnusedSector)) {
+					LevelHealthIssue issue;
+					issue.kind = LevelHealthIssueKind::UnusedSector;
+					issue.severity = LevelMapIssueSeverity::Info;
+					issue.id = QStringLiteral("unused-sector:%1").arg(selector);
+					issue.title = Text::tr("Unused sector %1").arg(sector.id);
+					issue.message = Text::tr("Sector %1 is not referenced by any sidedef.").arg(sector.id);
+					issue.selectors = {selector};
+					issue.fixable = binaryDoom;
+					if (binaryDoom) {
+						issue.fixLabel = Text::tr("Delete unused sector");
+					}
+					pushIssue(std::move(issue));
+				}
+				continue;
+			}
+
+			if (sector.floorHeight > sector.ceilingHeight && kindAllowed(LevelHealthIssueKind::InvertedSectorHeight)) {
+				LevelHealthIssue issue;
+				issue.kind = LevelHealthIssueKind::InvertedSectorHeight;
+				issue.severity = LevelMapIssueSeverity::Warning;
+				issue.id = QStringLiteral("inverted-sector-height:%1").arg(selector);
+				issue.title = Text::tr("Inverted sector height on sector %1").arg(sector.id);
+				issue.message = Text::tr("Sector %1 has floor height %2 above ceiling height %3.")
+									.arg(sector.id)
+									.arg(sector.floorHeight)
+									.arg(sector.ceilingHeight);
+				issue.selectors = {selector};
+				issue.fixable = canEditProperties;
+				if (canEditProperties) {
+					issue.fixLabel = Text::tr("Set ceiling to floor height");
+				}
+				pushIssue(std::move(issue));
+			}
+
+			if (kindAllowed(LevelHealthIssueKind::UnclosedSector)) {
+				const auto balance = sectorVertexBalance.value(sector.id);
+				int openVertices = 0;
+				for (int count : balance) {
+					if (count != 0) {
+						++openVertices;
+					}
+				}
+				if (openVertices > 0) {
+					LevelHealthIssue issue;
+					issue.kind = LevelHealthIssueKind::UnclosedSector;
+					issue.severity = LevelMapIssueSeverity::Error;
+					issue.id = QStringLiteral("unclosed-sector:%1").arg(selector);
+					issue.title = Text::tr("Unclosed sector %1").arg(sector.id);
+					issue.message = Text::tr("Sector %1 has an open or flipped boundary (%n unbalanced vertex/vertices).", nullptr, openVertices)
+										.arg(sector.id);
+					issue.selectors = {selector};
+					issue.fixable = false;
+					pushIssue(std::move(issue));
+				}
+			}
+		}
+
+		if (kindAllowed(LevelHealthIssueKind::UnusedVertex)) {
+			for (const LevelMapDoomVertex& vertex : document.doomVertices) {
+				if (!usedVertices.contains(vertex.id)) {
+					const QString selector = QStringLiteral("vertex:%1").arg(vertex.id);
+					LevelHealthIssue issue;
+					issue.kind = LevelHealthIssueKind::UnusedVertex;
+					issue.severity = LevelMapIssueSeverity::Info;
+					issue.id = QStringLiteral("unused-vertex:%1").arg(selector);
+					issue.title = Text::tr("Unused vertex %1").arg(vertex.id);
+					issue.message = Text::tr("Vertex %1 is not used by any linedef.").arg(vertex.id);
+					issue.selectors = {selector};
+					issue.fixable = binaryDoom;
+					if (binaryDoom) {
+						issue.fixLabel = Text::tr("Delete unused vertex");
+					}
+					pushIssue(std::move(issue));
+				}
+			}
+		}
+	}
+
 	if (kindAllowed(LevelHealthIssueKind::EmptyGroup)) {
 		QSet<QString> parentsWithChildren;
 		for (const LevelSceneNode& node : document.scene.nodes) {
@@ -821,6 +1133,10 @@ bool repairLevelMapHealth(LevelMapDocument* document, const QVector<LevelHealthI
 	QSet<QPair<int, int>> resetSeen;
 	QVector<int> brushesToUnify;
 	QSet<int> unifySeen;
+	QVector<int> sectorsToFixHeight;
+	QSet<int> sectorHeightSeen;
+	QVector<LevelMaterialTarget> doomTexturesToFill;
+	QSet<LevelMaterialTarget> doomTextureSeen;
 
 	for (const LevelHealthIssue& issue : targets) {
 		if (!issue.fixable) {
@@ -830,6 +1146,9 @@ bool repairLevelMapHealth(LevelMapDocument* document, const QVector<LevelHealthI
 		case LevelHealthIssueKind::DuplicateBrush:
 		case LevelHealthIssueKind::MicroBrush:
 		case LevelHealthIssueKind::EmptyEntity:
+		case LevelHealthIssueKind::ZeroLengthLinedef:
+		case LevelHealthIssueKind::UnusedVertex:
+		case LevelHealthIssueKind::UnusedSector:
 			for (const QString& selector : issue.selectors) {
 				LevelMapSelectionRef ref;
 				if (!deleteSeen.contains(selector) && parseSelectorRef(selector, &ref)) {
@@ -880,13 +1199,33 @@ bool repairLevelMapHealth(LevelMapDocument* document, const QVector<LevelHealthI
 				}
 			}
 			break;
+		case LevelHealthIssueKind::InvertedSectorHeight:
+			for (const QString& selector : issue.selectors) {
+				LevelMapSelectionRef ref;
+				if (parseSelectorRef(selector, &ref) && ref.kind == LevelMapSelectionKind::DoomSector && !sectorHeightSeen.contains(ref.objectId)) {
+					sectorHeightSeen.insert(ref.objectId);
+					sectorsToFixHeight.push_back(ref.objectId);
+				}
+			}
+			break;
+		case LevelHealthIssueKind::MissingWallTexture:
+			for (const QString& targetId : issue.materialTargets) {
+				LevelMaterialTarget target;
+				if (parseLevelMaterialTarget(targetId, &target, nullptr) && !doomTextureSeen.contains(target)) {
+					doomTextureSeen.insert(target);
+					doomTexturesToFill.push_back(target);
+				}
+			}
+			break;
 		case LevelHealthIssueKind::RedundantPlanes:
 		case LevelHealthIssueKind::OutsideSoftBounds:
+		case LevelHealthIssueKind::UnclosedSector:
 			break;
 		}
 	}
 
-	if (toDelete.isEmpty() && groupsToRemove.isEmpty() && toRound.isEmpty() && facesToReset.isEmpty() && brushesToUnify.isEmpty()) {
+	if (toDelete.isEmpty() && groupsToRemove.isEmpty() && toRound.isEmpty() && facesToReset.isEmpty() && brushesToUnify.isEmpty()
+		&& sectorsToFixHeight.isEmpty() && doomTexturesToFill.isEmpty()) {
 		if (error) {
 			*error = Text::tr("None of the requested health issues have an automatic fix.");
 		}
@@ -1031,8 +1370,75 @@ bool repairLevelMapHealth(LevelMapDocument* document, const QVector<LevelHealthI
 		result.summaryLines << Text::tr("Unified content flags on %n brush(es).", nullptr, unifiedBrushes);
 	}
 
-	// 4. Delete duplicate/micro brushes and empty entities last so integer ID
-	// renumbering never shifts targets of earlier in-place repairs.
+	// 3b. Repair inverted Doom/Hexen/UDMF sector heights (ID-preserving).
+	if (!sectorsToFixHeight.isEmpty() && document->format == LevelMapFormat::DoomWad) {
+		if (document->doomFormat == LevelMapDoomFormat::Udmf && document->doomUdmf) {
+			QVector<LevelUdmfPropertyEdit> edits;
+			for (int sectorId : std::as_const(sectorsToFixHeight)) {
+				const auto it = std::find_if(document->doomSectors.cbegin(), document->doomSectors.cend(),
+					[&](const auto& s) { return s.id == sectorId; });
+				if (it != document->doomSectors.cend() && it->floorHeight > it->ceilingHeight) {
+					edits.push_back({QStringLiteral("sector:%1").arg(sectorId), QStringLiteral("heightceiling"),
+						QString::number(it->floorHeight), false});
+				}
+			}
+			if (!edits.isEmpty()) {
+				QString stepError;
+				if (editLevelMapUdmfProperties(document, edits, &stepError)) {
+					result.repairedSectors += static_cast<int>(edits.size());
+					result.fixedIssues += static_cast<int>(edits.size());
+					result.summaryLines << Text::tr("Fixed inverted heights on %n sector(s).", nullptr, static_cast<int>(edits.size()));
+				} else if (!stepError.isEmpty()) {
+					lastFailure = stepError;
+					result.skipped << stepError;
+				}
+			}
+		} else {
+			int repairedSectors = 0;
+			for (int sectorId : std::as_const(sectorsToFixHeight)) {
+				if (deleteSeen.contains(QStringLiteral("sector:%1").arg(sectorId))) {
+					continue;
+				}
+				const auto it = std::find_if(document->doomSectors.cbegin(), document->doomSectors.cend(),
+					[&](const auto& s) { return s.id == sectorId; });
+				if (it == document->doomSectors.cend() || it->floorHeight <= it->ceilingHeight) {
+					continue;
+				}
+				QString stepError;
+				if (setLevelMapSectorProperty(document, sectorId, QStringLiteral("ceilingheight"), QString::number(it->floorHeight), &stepError)) {
+					++repairedSectors;
+					++result.fixedIssues;
+				} else if (!stepError.isEmpty()) {
+					lastFailure = stepError;
+					result.skipped << stepError;
+				}
+			}
+			if (repairedSectors > 0) {
+				result.repairedSectors += repairedSectors;
+				result.summaryLines << Text::tr("Fixed inverted heights on %n sector(s).", nullptr, repairedSectors);
+			}
+		}
+	}
+
+	// 3c. Fill missing Doom/Hexen/UDMF wall textures using the shared material-paint service (ID-preserving).
+	if (!doomTexturesToFill.isEmpty() && document->format == LevelMapFormat::DoomWad) {
+		const QString fillTexture = preferredDoomWallTexture(*document);
+		LevelMaterialPaintPlan paintPlan;
+		QString stepError;
+		if (prepareLevelMaterialPaint(*document, doomTexturesToFill, fillTexture, &paintPlan, &stepError)
+			&& paintPlan.changedCount() > 0 && commitLevelMaterialPaint(document, paintPlan, &stepError)) {
+			result.repairedTextures += paintPlan.changedCount();
+			result.fixedIssues += paintPlan.changedCount();
+			result.summaryLines << Text::tr("Filled %n missing wall texture(s) with %1.", nullptr, paintPlan.changedCount()).arg(fillTexture);
+		} else if (!stepError.isEmpty()) {
+			lastFailure = stepError;
+			result.skipped << stepError;
+		}
+	}
+
+	// 4. Delete duplicate/micro brushes, empty entities, and binary Doom/Hexen
+	// degenerate linedefs/unused geometry last so ID renumbering never shifts
+	// targets of earlier in-place repairs.
 	QVector<LevelMapSelectionRef> liveDeletes;
 	for (const LevelMapSelectionRef& ref : std::as_const(toDelete)) {
 		if (selectionRefExists(*document, ref)) {
@@ -1128,6 +1534,9 @@ QJsonObject levelHealthReportJson(const LevelHealthReport& report)
 		if (!faces.isEmpty()) {
 			row.insert(QStringLiteral("faceIndices"), faces);
 		}
+		if (!issue.materialTargets.isEmpty()) {
+			row.insert(QStringLiteral("materialTargets"), QJsonArray::fromStringList(issue.materialTargets));
+		}
 		row.insert(QStringLiteral("fixable"), issue.fixable);
 		row.insert(QStringLiteral("ignored"), issue.ignored);
 		if (!issue.fixLabel.isEmpty()) {
@@ -1173,6 +1582,8 @@ QJsonObject levelHealthRepairReportJson(const LevelHealthRepairReport& report)
 	object.insert(QStringLiteral("resetFaces"), report.resetFaces);
 	object.insert(QStringLiteral("unifiedBrushes"), report.unifiedBrushes);
 	object.insert(QStringLiteral("removedGroups"), report.removedGroups);
+	object.insert(QStringLiteral("repairedSectors"), report.repairedSectors);
+	object.insert(QStringLiteral("repairedTextures"), report.repairedTextures);
 	object.insert(QStringLiteral("summaryLines"), QJsonArray::fromStringList(report.summaryLines));
 	object.insert(QStringLiteral("skipped"), QJsonArray::fromStringList(report.skipped));
 	return object;

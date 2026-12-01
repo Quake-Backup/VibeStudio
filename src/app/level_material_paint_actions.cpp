@@ -235,7 +235,10 @@ void ApplicationShell::setLevelMaterialTool(int tool)
 void ApplicationShell::refreshLevelMaterialTools(const QVector<LevelMapTextureUse>* textureUses)
 {
 	if (!m_levelMaterialTools) { return; }
-	const bool editable = m_levelMapDocument.format == LevelMapFormat::QuakeMap || m_levelMapDocument.format == LevelMapFormat::Quake3Map || levelMapDoomEditable();
+	const bool udmfEditable = m_levelMapDocument.format == LevelMapFormat::DoomWad
+		&& m_levelMapDocument.doomFormat == LevelMapDoomFormat::Udmf && m_levelMapDocument.doomUdmf != nullptr;
+	const bool editable = m_levelMapDocument.format == LevelMapFormat::QuakeMap
+		|| m_levelMapDocument.format == LevelMapFormat::Quake3Map || levelMapDoomEditable() || udmfEditable;
 	// The row stays up while the map is editable: showing it only for some
 	// tools would resize the camera on every tool change and cancel a held
 	// gesture, as a changing status line would.

@@ -136,8 +136,23 @@ int main(int argc, char** argv)
 
 	const LevelHealthReport initial = analyzeLevelMapHealth(doc);
 	const QSet<QString> kinds = issueKinds(initial);
-	for (const QString& expectedKind : allLevelHealthKindIds()) {
-		ok &= expect(kinds.contains(expectedKind), "detected all 9 health kinds", expectedKind);
+	const QStringList quakeKinds {
+		QStringLiteral("duplicate-brush"),
+		QStringLiteral("micro-brush"),
+		QStringLiteral("redundant-planes"),
+		QStringLiteral("off-grid-vertices"),
+		QStringLiteral("broken-texture-axes"),
+		QStringLiteral("mixed-contents-brush"),
+		QStringLiteral("empty-entity"),
+		QStringLiteral("empty-group"),
+		QStringLiteral("outside-soft-bounds"),
+	};
+	for (const QString& expectedKind : quakeKinds) {
+		ok &= expect(kinds.contains(expectedKind), "detected all 9 Quake health kinds", expectedKind);
+	}
+	for (const QString& id : allLevelHealthKindIds()) {
+		LevelHealthIssueKind parsed = LevelHealthIssueKind::DuplicateBrush;
+		ok &= expect(levelHealthKindFromId(id, &parsed) && levelHealthKindId(parsed) == id, "health kind id round-trips", id);
 	}
 	ok &= expect(initial.fixableCount >= 7, "at least 7 fixable issues detected", QString::number(initial.fixableCount));
 

@@ -159,7 +159,8 @@ void ApplicationShell::refreshLevelCameraPlacementTools()
 	const auto *item = m_levelMapPalette->currentItem();
 	const QString payload = item ? item->data(0, Qt::UserRole).toString() : QString();
 	const bool quake = m_levelMapDocument.format == LevelMapFormat::QuakeMap || m_levelMapDocument.format == LevelMapFormat::Quake3Map;
-	const bool doom = m_levelMapDocument.format == LevelMapFormat::DoomWad && m_levelMapDocument.doomFormat != LevelMapDoomFormat::Udmf;
+	const bool doom = m_levelMapDocument.format == LevelMapFormat::DoomWad
+		&& (m_levelMapDocument.doomFormat != LevelMapDoomFormat::Udmf || m_levelMapDocument.doomUdmf != nullptr);
 	const bool ready = m_levelMap3D && m_levelMap3D->acceptsSceneInput() && levelMap3DShowing();
 	const bool enabled =
 		ready && ((quake && payload.startsWith(QStringLiteral("entity:"))) || (doom && payload.startsWith(QStringLiteral("thing:"))));
@@ -242,13 +243,15 @@ void ApplicationShell::placeLevelMapPaletteAtCamera()
 		}
 	}
 	else if (payload.startsWith(QStringLiteral("thing:")) && m_levelMapDocument.format == LevelMapFormat::DoomWad &&
-			 m_levelMapDocument.doomFormat != LevelMapDoomFormat::Udmf)
+			 (m_levelMapDocument.doomFormat != LevelMapDoomFormat::Udmf || m_levelMapDocument.doomUdmf != nullptr))
 	{
-		if (owner.kind != LevelMapSelectionKind::DoomSector || surface.normal[2] < 0.999 ||
+		const bool udmf = m_levelMapDocument.doomFormat == LevelMapDoomFormat::Udmf;
+		const double minNormalZ = udmf ? 0.25 : 0.999;
+		if (owner.kind != LevelMapSelectionKind::DoomSector || surface.normal[2] < minNormalZ ||
 			triangle >= m_levelPreviewMaterialTargets.size() ||
 			m_levelPreviewMaterialTargets[triangle].kind != LevelMaterialKind::SectorFloor)
 		{
-			statusBar()->showMessage(tr("Aim at a Doom or Hexen sector floor to place a thing."));
+			statusBar()->showMessage(tr("Aim at a Doom, Hexen or UDMF sector floor to place a thing."));
 			return;
 		}
 		request.operation = LevelPlacementOperation::AddThing;
@@ -267,9 +270,12 @@ void ApplicationShell::placeLevelMapPaletteAtCamera()
 			origin[1] = snapLevelMapCoordinate(origin[1], grid);
 		}
 		// Binary Doom/Hexen stores integer coordinates even with snapping off.
-		// Validate the final stored location, not its fractional camera sample.
-		origin[0] = std::round(origin[0]);
-		origin[1] = std::round(origin[1]);
+		// UDMF keeps fractional coordinates. Validate the final stored location.
+		if (!udmf)
+		{
+			origin[0] = std::round(origin[0]);
+			origin[1] = std::round(origin[1]);
+		}
 		QPointF snappedScreen;
 		CameraSurfacePoint snappedSurface;
 		int snappedTriangle = -1;
@@ -322,7 +328,8 @@ void ApplicationShell::placeFromLevelMapPaletteAtCameraPoint(const QString &payl
 		return;
 	}
 	const bool quake = m_levelMapDocument.format == LevelMapFormat::QuakeMap || m_levelMapDocument.format == LevelMapFormat::Quake3Map;
-	const bool doom = m_levelMapDocument.format == LevelMapFormat::DoomWad && m_levelMapDocument.doomFormat != LevelMapDoomFormat::Udmf;
+	const bool doom = m_levelMapDocument.format == LevelMapFormat::DoomWad
+		&& (m_levelMapDocument.doomFormat != LevelMapDoomFormat::Udmf || m_levelMapDocument.doomUdmf != nullptr);
 	const double grid = m_levelMapViewport->snapToGrid() ? m_levelMapViewport->gridSize() : 0.0;
 	const double clearance = m_levelCameraClearance ? m_levelCameraClearance->value() : 0.0;
 
@@ -458,16 +465,18 @@ void ApplicationShell::placeFromLevelMapPaletteAtCameraPoint(const QString &payl
 	{
 		if (!doom)
 		{
-			statusBar()->showMessage(tr("Open a Doom or Hexen map to drop things."));
+			statusBar()->showMessage(tr("Open a Doom, Hexen or UDMF map to drop things."));
 			return;
 		}
+		const bool udmf = m_levelMapDocument.doomFormat == LevelMapDoomFormat::Udmf;
+		const double minNormalZ = udmf ? 0.25 : 0.999;
 		CameraSurfacePoint surface;
 		int triangle = -1;
 		if (!m_levelMap3D->surfacePointAt(viewPoint, &surface, &triangle) || triangle < 0 || triangle >= m_levelMap3DOwners.size() ||
 			triangle >= m_levelPreviewMaterialTargets.size() || m_levelMap3DOwners.at(triangle).kind != LevelMapSelectionKind::DoomSector ||
-			surface.normal[2] < 0.999 || m_levelPreviewMaterialTargets.at(triangle).kind != LevelMaterialKind::SectorFloor)
+			surface.normal[2] < minNormalZ || m_levelPreviewMaterialTargets.at(triangle).kind != LevelMaterialKind::SectorFloor)
 		{
-			statusBar()->showMessage(tr("Drop onto a Doom or Hexen sector floor to place a thing."));
+			statusBar()->showMessage(tr("Drop onto a Doom, Hexen or UDMF sector floor to place a thing."));
 			return;
 		}
 		const auto owner = m_levelMap3DOwners.at(triangle);
@@ -484,8 +493,11 @@ void ApplicationShell::placeFromLevelMapPaletteAtCameraPoint(const QString &payl
 			origin[0] = snapLevelMapCoordinate(origin[0], grid);
 			origin[1] = snapLevelMapCoordinate(origin[1], grid);
 		}
-		origin[0] = std::round(origin[0]);
-		origin[1] = std::round(origin[1]);
+		if (!udmf)
+		{
+			origin[0] = std::round(origin[0]);
+			origin[1] = std::round(origin[1]);
+		}
 		QPointF snappedScreen;
 		CameraSurfacePoint snappedSurface;
 		int snappedTriangle = -1;

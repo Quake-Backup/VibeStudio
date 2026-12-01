@@ -46,6 +46,25 @@ QByteArray prepareLevelUdmfTransform(const LevelUdmfDocument& source, const Leve
 // lexical values and unknown extension properties are copied verbatim.
 QByteArray prepareLevelUdmfThingCopies(const LevelUdmfDocument& source, const QVector<LevelMapDoomThing>& copies,
 	QString* error = nullptr, const std::function<bool()>& isCancelled = {});
+// Append one newly placed UDMF thing block with namespace-appropriate skill
+// and mode flags, preserving every untouched byte of the source TEXTMAP.
+QByteArray prepareLevelUdmfNewThing(const LevelUdmfDocument& source, const LevelMapDoomThing& thing,
+	QString* error = nullptr, const std::function<bool()>& isCancelled = {});
+
+// Unit-normal plane equation a*x + b*y + c*z + d = 0 for UDMF floorplane_* /
+// ceilingplane_* slopes (c > 0 for floors, c < 0 for ceilings).
+struct LevelUdmfSlopePlane {
+	double a = 0.0;
+	double b = 0.0;
+	double c = 1.0;
+	double d = 0.0;
+	bool valid = false;
+};
+[[nodiscard]] LevelUdmfSlopePlane computeLevelUdmfSlopePlane(double pitchDegrees, double directionDegrees,
+	double pivotX, double pivotY, double pivotZ, bool ceiling);
+bool decomposeLevelUdmfSlopePlane(double a, double b, double c, double d, double pivotX, double pivotY, bool ceiling,
+	double* pitchDegrees, double* directionDegrees, double* pivotZ);
+
 QJsonObject levelUdmfDocumentJson(const LevelUdmfDocument& document);
 // Shared atomic authoring/history entry point, implemented with map commands.
 bool editLevelMapUdmfProperties(LevelMapDocument* document, const QVector<LevelUdmfPropertyEdit>& edits, QString* error = nullptr,

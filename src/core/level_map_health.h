@@ -5,9 +5,11 @@
 //
 // Detects duplicate brushes, micro/degenerate brushes, duplicate or redundant
 // planes, off-grid brush/patch vertices, broken texture axes/matrices, mixed
-// brush content flags, empty brush entities, empty scene groups, and objects
-// outside the map's soft bounds. Ignored issue ids persist per map on
-// worldspawn (`_slopstudio_ignored_issues`).
+// brush content flags, empty brush entities, empty scene groups, objects
+// outside the map's soft bounds, and Doom/Hexen/UDMF sector & linedef issues
+// (unclosed sectors, inverted heights, zero-length linedefs, missing wall
+// textures, unused vertices and unused sectors). Ignored issue ids persist per
+// map on worldspawn (`_slopstudio_ignored_issues`).
 
 #include "core/level_map.h"
 
@@ -31,6 +33,12 @@ enum class LevelHealthIssueKind {
 	EmptyEntity,
 	EmptyGroup,
 	OutsideSoftBounds,
+	UnclosedSector,
+	InvertedSectorHeight,
+	ZeroLengthLinedef,
+	MissingWallTexture,
+	UnusedVertex,
+	UnusedSector,
 };
 
 struct LevelHealthIssue {
@@ -42,10 +50,12 @@ struct LevelHealthIssue {
 	QString id;
 	QString title;
 	QString message;
-	// Selectors for objects affected ("brush:4", "entity:2", "patch:0", "group:<uuid>").
+	// Selectors for objects affected ("brush:4", "entity:2", "patch:0", "sector:0", "linedef:1", "vertex:2", "group:<uuid>").
 	QStringList selectors;
 	// Zero-based brush face indices when the issue targets specific faces.
 	QVector<int> faceIndices;
+	// Material target identifiers ("side:0:middle", "side:1:lower", etc.) for Doom/UDMF texture repairs.
+	QStringList materialTargets;
 	bool fixable = false;
 	bool ignored = false;
 	QString fixLabel;
@@ -80,11 +90,14 @@ struct LevelHealthRepairReport {
 	int resetFaces = 0;
 	int unifiedBrushes = 0;
 	int removedGroups = 0;
+	int repairedSectors = 0;
+	int repairedTextures = 0;
 	QStringList summaryLines;
 	QStringList skipped;
 	[[nodiscard]] bool changed() const
 	{
-		return fixedIssues > 0 || deletedObjects > 0 || roundedObjects > 0 || resetFaces > 0 || unifiedBrushes > 0 || removedGroups > 0;
+		return fixedIssues > 0 || deletedObjects > 0 || roundedObjects > 0 || resetFaces > 0 || unifiedBrushes > 0 || removedGroups > 0
+			|| repairedSectors > 0 || repairedTextures > 0;
 	}
 };
 

@@ -38,7 +38,7 @@ use Doom's map format with other textures, so name theirs yourself.
 | Format | What you can do |
 | --- | --- |
 | Doom and Hexen maps in a WAD | Open, edit things and geometry, save |
-| UDMF (`TEXTMAP`) maps in a WAD | Open, edit properties, move, rotate, mirror, snap, resize, duplicate things and save |
+| UDMF (`TEXTMAP`) maps in a WAD | Open, edit properties, heights, flat alignment and slopes, paint/sample materials, place and duplicate things, move, rotate, mirror, snap, resize, validate/repair health and save |
 | Quake and Quake II `.map`, classic or Valve 220 faces | Open, edit, save |
 | Quake III `.map` with `brushDef`, `brushDef3`, `patchDef2` or `patchDef3` | Open, edit, save; create and reshape patches |
 
@@ -1891,8 +1891,9 @@ You can also drag directly from the sidebars onto the 3D camera:
 
 Placement and drops commit one undo step and use the same save, recovery and scene-lock checks as plan creation.
 Wait for the camera to finish rendering and complete any active drawing or transform before placing.
-In Doom and Hexen maps, things use native whole-unit coordinates; clearance is ignored and a snapped point outside the
-visible floor is refused. New UDMF thing placement remains planned.
+In binary Doom and Hexen maps, things use native whole-unit coordinates; clearance is ignored and a snapped point
+outside the visible floor is refused. UDMF maps also support thing placement (including on sloped floors) while keeping
+fractional coordinates.
 
 ### Move, duplicate and resize directly in the camera
 
@@ -2437,11 +2438,17 @@ Edits that move or add lines and vertices leave the map's nodes out of date: reb
 you play. Raising, lowering and grading keep the nodes current.
 
 For UDMF maps, choose **Edit** > **UDMF Properties…** to change any property of the map or of one object, keeping
-comments and unknown fields. Moving, rotating, mirroring, snapping and resizing work too. **Duplicate Selection** and
-**Duplicate with Offset…** copy existing things, including their optional height. Copies keep game IDs and action
-arguments, so review these in **UDMF Properties…** when a copy needs independent behaviour. Ordinary thing copies keep
-nodes current; copying polyobject controls requires a node rebuild. Creating a new thing from a type, deleting things
-and creating or copying geometry are not available for UDMF yet.
+comments and unknown fields. When a sector (`sector:<id>`) is loaded, the **Surface & Slopes** tab provides visual
+controls for **Heights & Light**, **Flat Alignment** (panning, scale and rotation) and **Slope Plane** authoring
+(**Pitch**, **Direction** and **Pivot** coordinates, staging `floorplane_*` / `ceilingplane_*` equations or flattening
+them). The 3D camera renders UDMF plane slopes, triangular vertex heights (`zfloor` / `zceiling`), flat transforms and
+per-tier wall offsets and scales, and supports 3D **Paint**, **Sample** and **Textures** drag-and-drop on UDMF floors,
+ceilings and walls. Adding things from the **Things** tab, 2D or 3D floor drops, **Add Thing…**, **Place at Camera
+Surface** and the CLI works losslessly and preserves fractional coordinates. Moving, rotating, mirroring, snapping and
+resizing work too, and **Duplicate Selection** and **Duplicate with Offset…** copy existing things, including their
+optional height. Copies keep game IDs and action arguments, so review these in **UDMF Properties…** when a copy needs
+independent behaviour. Ordinary thing additions and copies keep nodes current; polyobject controls require a node
+rebuild. Deleting UDMF things and creating or copying UDMF sector geometry remain planned.
 
 ## Edit idTech4 maps
 
@@ -2633,12 +2640,14 @@ added to worldspawn still shifts the numbers of brushes in later entities.
 ## Check maps and entities
 
 - **Health tab.** Lists map problems, geometric and structural health checks, entity problems, leaks and compiler checks.
-  With a package open, it also checks every texture the map uses. Geometric and structural checks detect duplicate
+  With a package open, it also checks every texture the map uses. On Quake-family maps, checks detect duplicate
   brushes, micro or degenerate brushes, duplicate or redundant planes, off-grid vertices, broken texture axes, mixed
-  brush content flags, empty brush entities, empty scene groups, and objects outside soft bounds. Press <kbd>Enter</kbd>
+  brush content flags, empty brush entities, empty scene groups, and objects outside soft bounds. On Doom, Hexen and
+  UDMF maps, checks detect unclosed sectors, inverted sector heights, zero-length linedefs, missing wall textures,
+  unused vertices and unused sectors. Press <kbd>Enter</kbd>
   on a row to select the object or open its group in the **Outliner**. Use **Fix**, **Fix All** (all fixable, selected
   kind, or current selection), **Ignore**/**Unignore**, and **Ignored** above the list, or choose **Tools** > **Repair
-  Map Health Issues**; each repair is one undo step and ignored issue IDs are saved on worldspawn
+  Map Health Issues**; each repair is one undo step and ignored issue IDs are saved on Quake-family worldspawn
   (`_slopstudio_ignored_issues`). The same checks and repairs are available through `slopstudio --cli map repair`.
 - **Map tab.** **Worldspawn** edits the map's own keys; **Add Key…** suggests the ones its definition knows.
   **Checklist** shows what a build needs and what is missing, such as a player start, lights, a title, a `wad` key

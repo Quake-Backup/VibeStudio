@@ -9029,8 +9029,9 @@ void ApplicationShell::placeLevelMapEntity(const QString& className, const QPoin
 
 void ApplicationShell::addLevelMapThingFromUi(const QPointF& viewPoint)
 {
-	if (m_levelMapDocument.format != LevelMapFormat::DoomWad || m_levelMapDocument.doomFormat == LevelMapDoomFormat::Udmf) {
-		statusBar()->showMessage(tr("Open a Doom or Hexen map to add things."));
+	if (m_levelMapDocument.format != LevelMapFormat::DoomWad
+		|| (m_levelMapDocument.doomFormat == LevelMapDoomFormat::Udmf && !m_levelMapDocument.doomUdmf)) {
+		statusBar()->showMessage(tr("Open a Doom, Hexen or UDMF map to add things."));
 		return;
 	}
 	// Common DoomEd numbers for the format, "3004  Zombieman"; any number can
@@ -9062,8 +9063,9 @@ void ApplicationShell::addLevelMapThingFromUi(const QPointF& viewPoint)
 
 void ApplicationShell::placeLevelMapThing(int type, const QPointF& viewPoint)
 {
-	if (!m_levelMapViewport || m_levelMapDocument.format != LevelMapFormat::DoomWad || m_levelMapDocument.doomFormat == LevelMapDoomFormat::Udmf) {
-		statusBar()->showMessage(tr("Open a Doom or Hexen map to add things."));
+	if (!m_levelMapViewport || m_levelMapDocument.format != LevelMapFormat::DoomWad
+		|| (m_levelMapDocument.doomFormat == LevelMapDoomFormat::Udmf && !m_levelMapDocument.doomUdmf)) {
+		statusBar()->showMessage(tr("Open a Doom, Hexen or UDMF map to add things."));
 		return;
 	}
 	const QPointF point = viewPoint.x() < 0.0 ? QPointF(m_levelMapViewport->rect().center()) : viewPoint;
@@ -9164,7 +9166,8 @@ void ApplicationShell::refreshLevelMapPalette()
 		return icon;
 	};
 	const QString how = tr("Enter or a double-click places it in the middle of the view; drag it onto the map to place it where it drops.");
-	if (m_levelMapDocument.format == LevelMapFormat::DoomWad && m_levelMapDocument.doomFormat != LevelMapDoomFormat::Udmf) {
+	if (m_levelMapDocument.format == LevelMapFormat::DoomWad
+		&& (m_levelMapDocument.doomFormat != LevelMapDoomFormat::Udmf || m_levelMapDocument.doomUdmf != nullptr)) {
 		for (const LevelMapDoomThingType& type : levelMapDoomThingTypes(m_levelMapDocument.doomFormat)) {
 			entry(groupFor(type.category), QStringLiteral("%1  %2").arg(type.type).arg(type.name), QStringLiteral("thing:%1").arg(type.type),
 				tr("%1, DoomEd number %2.\n%3").arg(type.name).arg(type.type).arg(how));
@@ -21212,7 +21215,7 @@ void ApplicationShell::refreshCommandEnablement()
 	m_commands->setEnabled(QStringLiteral("map.editPatch"), m_levelMapDocument.format == LevelMapFormat::Quake3Map
 		&& m_levelMapDocument.selectionKind == LevelMapSelectionKind::QuakePatch && directGroupObject);
 	m_commands->setEnabled(QStringLiteral("map.addThing"), m_levelMapDocument.format == LevelMapFormat::DoomWad
-		&& m_levelMapDocument.doomFormat != LevelMapDoomFormat::Udmf);
+		&& (m_levelMapDocument.doomFormat != LevelMapDoomFormat::Udmf || m_levelMapDocument.doomUdmf != nullptr));
 	m_commands->setEnabled(QStringLiteral("map.selectSimilar"), hasMap && !similarLevelMapObjectsLabel().isEmpty());
 	m_commands->setEnabled(QStringLiteral("map.selectByTexture"), hasMap && !m_levelMapDocument.textureReferences.isEmpty());
 	m_commands->setEnabled(QStringLiteral("map.snapToGrid"), hasMap && hasSelection);
@@ -27094,10 +27097,7 @@ void ApplicationShell::showLevelMapContextMenu(const QPoint& globalPosition, boo
 	QAction* addEntity = doomMap
 		? menu.addAction(studioIcon(QStringLiteral("plus")), fromViewport ? tr("Add Thing Here…") : tr("Add Thing…"))
 		: menu.addAction(studioIcon(QStringLiteral("plus")), fromViewport ? tr("Add Entity Here…") : tr("Add Entity…"));
-	addEntity->setEnabled(textMap || (doomMap && !udmf));
-	if (udmf) {
-		addEntity->setToolTip(tr("Use UDMF Properties to edit existing things; UDMF thing placement is not supported yet."));
-	}
+	addEntity->setEnabled(textMap || (doomMap && (!udmf || m_levelMapDocument.doomUdmf != nullptr)));
 	QAction* addBrush = nullptr;
 	QAction* addPatch = nullptr;
 	QAction* editBrushComponents = nullptr;

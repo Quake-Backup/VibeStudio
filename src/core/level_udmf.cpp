@@ -719,6 +719,126 @@ QByteArray prepareLevelUdmfThingCopies(const LevelUdmfDocument& source, const QV
 		return {};
 	}
 }
+QByteArray prepareLevelUdmfNewThing(const LevelUdmfDocument& source, const LevelMapDoomThing& thing,
+	QString* error, const std::function<bool()>& cancel) {
+	if (error) { error->clear(); }
+	try {
+		checkpoint(cancel);
+		if (source.blocks.size() + 1 > maximumBlocks) {
+			throw Problem{text(QT_TRANSLATE_NOOP("LevelUdmf", "TEXTMAP exceeds 250,000 blocks."))};
+		}
+		if (thing.type <= 0 || thing.type > 65535) {
+			throw Problem{text(QT_TRANSLATE_NOOP("LevelUdmf", "A thing type is a DoomEd number from 1 to 65535."))};
+		}
+		if (!std::isfinite(thing.x) || !std::isfinite(thing.y) || !std::isfinite(thing.z)
+			|| thing.x < -1e7 || thing.x > 1e7 || thing.y < -1e7 || thing.y > 1e7 || thing.z < -1e7 || thing.z > 1e7) {
+			throw Problem{text(QT_TRANSLATE_NOOP("LevelUdmf", "The new thing lies outside the finite UDMF editor coordinate range."))};
+		}
+		qsizetype properties = source.globals.size();
+		for (const auto& block : source.blocks) {
+			checkpoint(cancel);
+			properties += block.properties.size();
+		}
+		const QString ns = source.nameSpace.trimmed().toLower();
+		const bool hasClasses = ns == QLatin1String("hexen") || ns == QLatin1String("zdoom")
+			|| ns == QLatin1String("gzdoom") || ns == QLatin1String("eternity");
+		const int addedProps = 12 + (thing.z != 0.0 ? 1 : 0) + (hasClasses ? 3 : 0);
+		if (properties + addedProps > maximumProperties) {
+			throw Problem{text(QT_TRANSLATE_NOOP("LevelUdmf", "TEXTMAP exceeds one million properties."))};
+		}
+		const QByteArray nl = source.source.contains("\r\n") ? "\r\n" : "\n";
+		const int angle = ((thing.angle % 360) + 360) % 360;
+		QByteArray block;
+		block += nl + "thing" + nl + "{" + nl;
+		block += "\tx = " + QByteArray::number(thing.x, 'g', 17) + ";" + nl;
+		block += "\ty = " + QByteArray::number(thing.y, 'g', 17) + ";" + nl;
+		if (thing.z != 0.0) {
+			block += "\theight = " + QByteArray::number(thing.z, 'g', 17) + ";" + nl;
+		}
+		block += "\tangle = " + QByteArray::number(angle) + ";" + nl;
+		block += "\ttype = " + QByteArray::number(thing.type) + ";" + nl;
+		block += "\tskill1 = true;" + nl;
+		block += "\tskill2 = true;" + nl;
+		block += "\tskill3 = true;" + nl;
+		block += "\tskill4 = true;" + nl;
+		block += "\tskill5 = true;" + nl;
+		block += "\tsingle = true;" + nl;
+		block += "\tcoop = true;" + nl;
+		block += "\tdm = true;" + nl;
+		if (hasClasses) {
+			block += "\tclass1 = true;" + nl;
+			block += "\tclass2 = true;" + nl;
+			block += "\tclass3 = true;" + nl;
+		}
+		block += "}" + nl;
+		if (source.source.size() + block.size() > maximumTextBytes) {
+			throw Problem{text(QT_TRANSLATE_NOOP("LevelUdmf", "TEXTMAP exceeds the 64 MiB editor limit."))};
+		}
+		QByteArray result = source.source;
+		result += block;
+		checkpoint(cancel);
+		return result;
+	} catch (const Problem& problem) {
+		if (error) { *error = problem.message; }
+		return {};
+	}
+}
+
+LevelUdmfSlopePlane computeLevelUdmfSlopePlane(double pitchDegrees, double directionDegrees,
+	double pivotX, double pivotY, double pivotZ, bool ceiling)
+{
+	LevelUdmfSlopePlane plane;
+	if (!std::isfinite(pitchDegrees) || !std::isfinite(directionDegrees)
+		|| !std::isfinite(pivotX) || !std::isfinite(pivotY) || !std::isfinite(pivotZ)) {
+		return plane;
+	}
+	const double clampedPitch = std::clamp(pitchDegrees, -85.0, 85.0);
+	constexpr double kDegToRad = 3.14159265358979323846 / 180.0;
+	const double pitchRad = clampedPitch * kDegToRad;
+	const double dirRad = directionDegrees * kDegToRad;
+	const double sinP = std::sin(pitchRad);
+	const double cosP = std::cos(pitchRad);
+	const double cosD = std::cos(dirRad);
+	const double sinD = std::sin(dirRad);
+	const double sign = ceiling ? -1.0 : 1.0;
+	// Unit normal (a, b, c) with c > 0 for floor, c < 0 for ceiling;
+	// plane rises along directionDegrees when pitchDegrees > 0.
+	plane.a = -sign * sinP * cosD;
+	plane.b = -sign * sinP * sinD;
+	plane.c = sign * cosP;
+	plane.d = -(plane.a * pivotX + plane.b * pivotY + plane.c * pivotZ);
+	plane.valid = std::isfinite(plane.a) && std::isfinite(plane.b) && std::isfinite(plane.c) && std::isfinite(plane.d)
+		&& std::abs(plane.c) > 1e-9;
+	return plane;
+}
+
+bool decomposeLevelUdmfSlopePlane(double a, double b, double c, double d, double pivotX, double pivotY, bool ceiling,
+	double* pitchDegrees, double* directionDegrees, double* pivotZ)
+{
+	(void)ceiling;
+	if (!std::isfinite(a) || !std::isfinite(b) || !std::isfinite(c) || !std::isfinite(d)
+		|| !std::isfinite(pivotX) || !std::isfinite(pivotY) || std::abs(c) <= 1e-9) {
+		return false;
+	}
+	constexpr double kRadToDeg = 180.0 / 3.14159265358979323846;
+	const double gx = -a / c;
+	const double gy = -b / c;
+	const double grad = std::hypot(gx, gy);
+	const double pitch = std::atan(grad) * kRadToDeg;
+	double dir = grad > 1e-9 ? std::atan2(gy, gx) * kRadToDeg : 0.0;
+	if (dir < 0.0) {
+		dir += 360.0;
+	}
+	const double z = -(a * pivotX + b * pivotY + d) / c;
+	if (!std::isfinite(z) || !std::isfinite(pitch) || !std::isfinite(dir)) {
+		return false;
+	}
+	if (pitchDegrees) { *pitchDegrees = pitch; }
+	if (directionDegrees) { *directionDegrees = dir; }
+	if (pivotZ) { *pivotZ = z; }
+	return true;
+}
+
 QJsonObject levelUdmfDocumentJson(const LevelUdmfDocument& document) {
 	const auto props = [](const auto& properties) {
 		QJsonArray result;

@@ -8065,7 +8065,7 @@ QVector<LevelMapDoomThingType> levelMapDoomThingTypes(LevelMapDoomFormat format)
 		{11, QCoreApplication::translate("SlopStudioLevelMap", "Deathmatch start"), starts},
 		{14, QCoreApplication::translate("SlopStudioLevelMap", "Teleport destination"), starts},
 	};
-	if (format != LevelMapDoomFormat::Doom) {
+	if (format == LevelMapDoomFormat::Hexen) {
 		return types;
 	}
 	// Doom and Doom II numbers; the Doom II-only ones are marked.
@@ -8164,7 +8164,47 @@ bool addLevelMapDoomThing(LevelMapDocument* document, int type, double x, double
 		return fail(QCoreApplication::translate("SlopStudioLevelMap", "Things can be added to Doom and Hexen maps only."));
 	}
 	if (document->doomFormat == LevelMapDoomFormat::Udmf) {
-		return fail(QCoreApplication::translate("SlopStudioLevelMap", "Use UDMF Properties to edit this map; this native editing operation is not supported yet."));
+		if (!document->doomUdmf) {
+			return fail(QCoreApplication::translate("LevelUdmf", "Reload the UDMF map before adding things."));
+		}
+		if (type <= 0 || type > 65535) {
+			return fail(QCoreApplication::translate("SlopStudioLevelMap", "A thing type is a DoomEd number from 1 to 65535."));
+		}
+		if (!std::isfinite(x) || !std::isfinite(y) || x < -1e7 || x > 1e7 || y < -1e7 || y > 1e7) {
+			return fail(QCoreApplication::translate("LevelUdmf", "The new thing lies outside the finite UDMF editor coordinate range."));
+		}
+		LevelMapDoomThing thing;
+		thing.id = static_cast<int>(document->doomThings.size());
+		thing.x = x;
+		thing.y = y;
+		thing.z = 0.0;
+		thing.angle = ((angle % 360) + 360) % 360;
+		thing.type = type;
+		thing.flags = 0x0007;
+		const auto cancel = [] { detail::placementCancellationCheckpoint(); return false; };
+		const QByteArray bytes = prepareLevelUdmfNewThing(*document->doomUdmf, thing, error, cancel);
+		if (bytes.isEmpty()) {
+			return false;
+		}
+		LevelMapUndoCommand command;
+		command.commandKind = QStringLiteral("udmf-add-things");
+		command.objectKind = QStringLiteral("thing");
+		command.objectId = thing.id;
+		command.selectionSnapshot = document->selection;
+		command.thingSnapshots << thing;
+		command.sceneAddedObjects << thingObjectId(thing.id);
+		command.selectionResult = {{LevelMapSelectionKind::DoomThing, thing.id}};
+		command.udmfNodeInputsChanged = udmfPolyobjectControl(*document, thing.type);
+		command.description = QCoreApplication::translate("SlopStudioLevelMap", "Add type %1 as %2").arg(type).arg(thingObjectId(thing.id));
+		command.undoDescription = QCoreApplication::translate("SlopStudioLevelMap", "Remove added %1").arg(thingObjectId(thing.id));
+		if (!commitUdmfBytes(document, bytes, command, error, cancel)) {
+			return false;
+		}
+		setLevelMapSelection(document, command.selectionResult);
+		if (thingId) {
+			*thingId = thing.id;
+		}
+		return true;
 	}
 	if (type <= 0 || type > 65535) {
 		return fail(QCoreApplication::translate("SlopStudioLevelMap", "A thing type is a DoomEd number from 1 to 65535."));
@@ -10597,7 +10637,7 @@ QString textureNameProblem(const LevelMapDocument& document, const QString& name
 	if (name.contains(QStringLiteral("//"))) {
 		return QCoreApplication::translate("SlopStudioLevelMap", "A texture name cannot contain //, which starts a comment.");
 	}
-	if (document.format == LevelMapFormat::DoomWad && name.size() > 8) {
+	if (document.format == LevelMapFormat::DoomWad && document.doomFormat != LevelMapDoomFormat::Udmf && name.size() > 8) {
 		return QCoreApplication::translate("SlopStudioLevelMap", "Doom texture names are at most eight characters.");
 	}
 	return {};
@@ -11399,14 +11439,14 @@ bool prepareLevelMaterialPaint(const LevelMapDocument& document, const QVector<L
 	if (error) { error->clear(); }
 	if (plan) { *plan = {}; }
 	const auto fail = [error](const QString& message) { if (error) { *error = message; } return false; };
-	if (!plan || document.format == LevelMapFormat::Unknown ||
-		(document.format == LevelMapFormat::DoomWad && document.doomFormat == LevelMapDoomFormat::Udmf)) {
-		return fail(QCoreApplication::translate("LevelMaterialPaint", "Open an editable Quake, Doom or Hexen map to paint materials."));
+	const bool udmf = document.format == LevelMapFormat::DoomWad && document.doomFormat == LevelMapDoomFormat::Udmf;
+	if (!plan || document.format == LevelMapFormat::Unknown || (udmf && !document.doomUdmf)) {
+		return fail(QCoreApplication::translate("LevelMaterialPaint", "Open an editable Quake, Doom, Hexen or UDMF map to paint materials."));
 	}
 	if (targets.isEmpty() || targets.size() > 16384) {
 		return fail(QCoreApplication::translate("LevelMaterialPaint", "Choose between 1 and 16384 material targets per stroke."));
 	}
-	const auto name = document.format == LevelMapFormat::DoomWad ? material.trimmed().toUpper() : material.trimmed();
+	const auto name = (document.format == LevelMapFormat::DoomWad && !udmf) ? material.trimmed().toUpper() : material.trimmed();
 	if (name.isEmpty() || name.size() > 1024) {
 		return fail(QCoreApplication::translate("LevelMaterialPaint", "A material name must contain between 1 and 1024 characters."));
 	}
@@ -11488,6 +11528,38 @@ bool commitLevelMaterialPaint(LevelMapDocument* document, const LevelMaterialPai
 	}
 	if (const auto problem = textureChangesProblem(*document, plan.m_changes); !problem.isEmpty()) { return fail(problem); }
 	if (plan.m_changes.isEmpty()) { return true; }
+	if (document->format == LevelMapFormat::DoomWad && document->doomFormat == LevelMapDoomFormat::Udmf) {
+		if (!document->doomUdmf) {
+			return fail(QCoreApplication::translate("LevelUdmf", "Reload the UDMF map before painting materials."));
+		}
+		QVector<LevelUdmfPropertyEdit> edits;
+		edits.reserve(plan.m_changes.size());
+		for (const LevelMapTextureChange& change : plan.m_changes) {
+			QString object;
+			QString key;
+			if (change.kind == QLatin1String("sidedef")) {
+				object = QStringLiteral("sidedef:%1").arg(change.objectId);
+				key = change.part == 0 ? QStringLiteral("texturetop")
+					: (change.part == 1 ? QStringLiteral("texturebottom") : QStringLiteral("texturemiddle"));
+			} else if (change.kind == QLatin1String("sector")) {
+				object = QStringLiteral("sector:%1").arg(change.objectId);
+				key = change.part == 0 ? QStringLiteral("texturefloor") : QStringLiteral("textureceiling");
+			} else {
+				continue;
+			}
+			QString escaped = change.newName;
+			escaped.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
+			escaped.replace(QLatin1Char('"'), QStringLiteral("\\\""));
+			edits.push_back({object, key, QStringLiteral("\"%1\"").arg(escaped), false});
+		}
+		if (edits.isEmpty()) { return true; }
+		if (!editLevelMapUdmfProperties(document, edits, error)) { return false; }
+		if (!document->undoStack.isEmpty()) {
+			document->undoStack.last().description = QCoreApplication::translate("LevelMaterialPaint", "Paint %n surface(s) with %1", nullptr, plan.changedCount()).arg(plan.m_material);
+			document->undoStack.last().undoDescription = QCoreApplication::translate("LevelMaterialPaint", "Restore painted materials");
+		}
+		return true;
+	}
 	LevelMapUndoCommand command;
 	command.commandKind = QStringLiteral("replace-texture");
 	command.objectKind = QStringLiteral("texture");

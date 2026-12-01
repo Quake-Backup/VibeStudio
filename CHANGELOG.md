@@ -273,6 +273,9 @@ release is cut; [docs/RELEASING.md](docs/RELEASING.md) explains how.
 - Level Editor: added the searchable **Visibility Tree** on the **View** tab (map.showVisibilityTree) combining Layers & Groups (visibility and lock toggles), Object & Tool Kinds, Entity Classes, and Filter Tags with a live Why-Hidden precedence summary (Region → Layers/Groups → Filters → Manual Hide) and one-click reset actions.
 - 3D camera drag-and-drop onto brush, patch and Doom floor surfaces with a live surface reticle, outward normal tick and coordinate/material pill for entities, brush entities, things, models, sounds, prefabs and draggable Textures tiles.
 - 3D camera Ctrl+drag duplicate-move, live zero-jump Alt vertical toggle during 3D selection drags across camera-drag profiles, and live on-canvas Move, Duplicate, Resize and Shear HUD readouts.
+- Doom, Hexen and UDMF Map Health validators and one-undo repairs for unclosed sectors, inverted sector heights, zero-length linedefs, missing wall textures, unused vertices and unused sectors, shared with map inspect and map repair CLI.
+- Lossless UDMF thing placement across 2D views, Things palette, Add Thing, 3D camera placement/floor drops and CLI, plus lossless 3D material painting/sampling and texture drag-and-drop on UDMF maps.
+- 3D preview of UDMF floor/ceiling plane slopes, triangular vertex heights (zfloor/zceiling), flat pan/scale/rotation and per-tier sidedef offsets/scales, paired with a visual Surface & Slopes tab in UDMF Properties.
 
 ### Changed
 

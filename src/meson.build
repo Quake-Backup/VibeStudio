@@ -2703,6 +2703,9 @@ test('level-udmf-smoke', level_udmf_smoke_test, args: [slopstudio], timeout: 120
 level_udmf_ui_smoke_test = executable('level_udmf_ui_smoke_test', ['tests/level_udmf_ui_smoke_test.cpp'],
   include_directories: slopstudio_includes, dependencies: [slopstudio_app_dep], install: false)
 test('level-udmf-ui-smoke', level_udmf_ui_smoke_test, timeout: 180)
+level_udmf_parity_smoke_test = executable('level_udmf_parity_smoke_test', ['tests/level_udmf_parity_smoke_test.cpp'],
+  include_directories: slopstudio_includes, dependencies: [slopstudio_app_dep], install: false)
+test('level-udmf-parity-smoke', level_udmf_parity_smoke_test, timeout: 180)
 level_udmf_transform_smoke_test = executable('level_udmf_transform_smoke_test', ['tests/level_udmf_transform_smoke_test.cpp'],
   include_directories: slopstudio_includes, dependencies: [slopstudio_core_dep], install: false)
 test('level-udmf-transform-smoke', level_udmf_transform_smoke_test, timeout: 120)
