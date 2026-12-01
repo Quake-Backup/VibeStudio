@@ -350,6 +350,17 @@ QStringList ApplicationShell::materialBasePackagePaths() const
 		}
 	}
 
+	// Loose Quake-family maps opened without an open package automatically mount
+	// their parent asset folder (e.g. `<dir>` for `<dir>/maps/foo.map`) when it
+	// contains textures/models/scripts or packed archives, layered above the
+	// game installation's base packages and below explicit `_tb_mod` overrides.
+	if (!m_packageArchive.isOpen()
+		&& (m_levelMapDocument.format == LevelMapFormat::QuakeMap || m_levelMapDocument.format == LevelMapFormat::Quake3Map)) {
+		for (const QString& loosePath : resolveLevelMapLooseAssetPaths(m_levelMapDocument)) {
+			appendUnique(&paths, loosePath);
+		}
+	}
+
 	// Enabled `_tb_mod` folders on Quake-family maps layer above base game
 	// packages (and below the active open package) in `_tb_mod` order.
 	if (m_levelMapDocument.format == LevelMapFormat::QuakeMap || m_levelMapDocument.format == LevelMapFormat::Quake3Map) {

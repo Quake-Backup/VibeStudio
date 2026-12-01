@@ -911,9 +911,15 @@ QStringList mapTextureCandidatePaths(const QString& textureName, LevelMapFormat 
 		addCandidate(&paths, QStringLiteral("textures/") + lower + QStringLiteral(".mip"));
 		addCandidate(&paths, lower + QStringLiteral(".lmp"));
 		addCandidate(&paths, QStringLiteral("gfx/") + lower + QStringLiteral(".lmp"));
-		// Quake II keeps the same family of names as `.wal` files.
+		// Quake II keeps the same family of names as `.wal` files; Quake II
+		// Remastered and modern Quake/Quake II source ports also use `.tga`,
+		// `.png`, `.jpg`, `.jpeg` and `.pcx` images under `textures/`.
 		addCandidate(&paths, lower + QStringLiteral(".wal"));
 		addCandidate(&paths, QStringLiteral("textures/") + lower + QStringLiteral(".wal"));
+		for (const QString& ext : {QStringLiteral(".tga"), QStringLiteral(".png"), QStringLiteral(".jpg"), QStringLiteral(".jpeg"), QStringLiteral(".pcx")}) {
+			addCandidate(&paths, lower + ext);
+			addCandidate(&paths, QStringLiteral("textures/") + lower + ext);
+		}
 		break;
 	}
 	case TextureFamily::Quake3: {

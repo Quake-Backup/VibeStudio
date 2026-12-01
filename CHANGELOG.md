@@ -577,6 +577,7 @@ release is cut; [docs/RELEASING.md](docs/RELEASING.md) explains how.
 - Levels: preserve uncut brushes during CSG Intersect, eliminate near-coplanar winding extrapolation in brush solving, fix remove-property redo and Doom sector/sidedef undo sync, validate Doom 16-bit bounds and entity-mirror moves, preserve idTech4 patch texture prefixes and linked-group brushDef3 checks, handle UTF-8 BOM and TrenchBroom Quake II headers cleanly, preserve scene hashes in build workspaces, and fix case-insensitive WAV dependency matching.
 - Levels: keep Radiant Space duplication scoped to map views, fix Escape cancellation and idle exit across 2D/3D drags and modal tools, complete 3D focus-out cleanup, bind viewport Undo/Redo buttons with step tooltips, adapt 3D and 2D camera overlays to High-Contrast Light and Light themes, prevent UV label font collapse, and fix idTech4 speaker/model placement and shader view-filter cache refreshes.
 - Level Editor: **Reset Texture Alignment** and other mapping-replacement surface operations now repair faces with legacy zero scale (
+- Levels: added .tga, .png, .jpg, .jpeg and .pcx texture fallbacks for Quake/Quake II maps (such as Quake II Remastered) and automatically mounted a loose map's parent asset folder when opened without an open package or game installation.
 
 ### Security
 

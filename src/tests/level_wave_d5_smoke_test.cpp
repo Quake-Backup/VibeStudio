@@ -526,6 +526,73 @@ int main(int argc, char* argv[])
 		shell.close();
 	}
 
+	// =========================================================================
+	// 5. Loose Quake II / Q2RM Map Auto-Mount + Modern Image Fallbacks (.tga)
+	// =========================================================================
+	{
+		const QString q2Root = temp.filePath(QStringLiteral("q2rm_loose"));
+		const QString q2MapPath = q2Root + QStringLiteral("/maps/base1.map");
+		expect(writeSolidTga(q2Root + QStringLiteral("/textures/e1u1/+0btshoot1.tga"), 16, 16, QColor(40, 180, 220)),
+			QStringLiteral("write Q2RM TGA texture"));
+		const QString q2MapText = QStringLiteral(
+			"{\n"
+			"\"classname\" \"worldspawn\"\n"
+			"{\n"
+			"( 0 0 64 ) ( 0 64 64 ) ( 64 0 64 ) e1u1/+0btshoot1 0 0 0 1 1\n"
+			"( 0 0 0 ) ( 64 0 0 ) ( 0 64 0 ) e1u1/+0btshoot1 0 0 0 1 1\n"
+			"( 0 0 0 ) ( 0 64 0 ) ( 0 0 64 ) e1u1/+0btshoot1 0 0 0 1 1\n"
+			"( 64 0 0 ) ( 64 0 64 ) ( 64 64 0 ) e1u1/+0btshoot1 0 0 0 1 1\n"
+			"( 0 0 0 ) ( 0 0 64 ) ( 64 0 0 ) e1u1/+0btshoot1 0 0 0 1 1\n"
+			"( 0 64 0 ) ( 64 64 0 ) ( 0 64 64 ) e1u1/+0btshoot1 0 0 0 1 1\n"
+			"}\n"
+			"}\n");
+		expect(writeTextFile(q2MapPath, q2MapText), QStringLiteral("write loose Q2RM map"));
+
+		slopstudio::LevelMapDocument q2Doc;
+		QString error;
+		if (expect(slopstudio::loadLevelMap({q2MapPath}, &q2Doc, &error), QStringLiteral("load loose Q2RM map"), error)) {
+			expect(q2Doc.format == slopstudio::LevelMapFormat::QuakeMap, QStringLiteral("Q2RM map loaded as QuakeMap"));
+			const QStringList loosePaths = slopstudio::resolveLevelMapLooseAssetPaths(q2Doc);
+			expect(loosePaths.size() == 1 && QDir::cleanPath(loosePaths.first()) == QDir::cleanPath(q2Root),
+				QStringLiteral("loose Q2RM map resolves parent asset folder"), loosePaths.join(QStringLiteral(", ")));
+			slopstudio::PackageArchive folderArchive;
+			if (expect(folderArchive.load(q2Root, &error), QStringLiteral("open Q2RM loose folder"), error)) {
+				const auto assets = slopstudio::resolveLevelPreviewAssets(q2Doc, folderArchive, {});
+				expect(assets.readyCount() == 1 && assets.requestedMaterials == 1,
+					QStringLiteral("Q2RM QuakeMap resolves TGA texture"),
+					QStringLiteral("ready=%1 requested=%2").arg(assets.readyCount()).arg(assets.requestedMaterials));
+			}
+		}
+
+		// Open directly in ApplicationShell with NO package and NO game installation selected!
+		const QString emptySettingsPath = temp.filePath(QStringLiteral("settings_nogame.ini"));
+		slopstudio::StudioSettings::setOverrideFilePath(emptySettingsPath);
+		slopstudio::StudioSettings emptySettings;
+		emptySettings.setRestoreSession(false);
+		emptySettings.setReducedMotion(true);
+		emptySettings.sync();
+
+		slopstudio::ApplicationShell shell;
+		shell.show();
+		shell.openPathFromCommandLine(q2MapPath);
+		if (auto* levelsMode = shell.findChild<QAction*>(QStringLiteral("shell.mode.levels"))) {
+			levelsMode->trigger();
+		}
+		const QString cleanQ2Map = QFileInfo(q2MapPath).absoluteFilePath();
+		expect(waitUntil([&]() { return QFileInfo(shell.levelDocument().sourcePath).absoluteFilePath() == cleanQ2Map; }, 15000),
+			QStringLiteral("shell opens loose Q2RM map"));
+		if (auto* toggle3D = shell.findChild<QAction*>(QStringLiteral("map.toggle3D")); toggle3D && !toggle3D->isChecked()) {
+			toggle3D->trigger();
+		}
+		auto* previewLabel = shell.findChild<QLabel*>(QStringLiteral("levelPreviewLabel"));
+		const bool q2Ready = waitUntil([&]() {
+			return previewLabel && previewLabel->text().contains(QStringLiteral("Materials 1/1"));
+		}, 20000);
+		expect(q2Ready, QStringLiteral("shell auto-mounts loose Q2RM folder and loads TGA texture with No package and No game"),
+			previewLabel ? previewLabel->text() : QStringLiteral("no levelPreviewLabel"));
+		shell.close();
+	}
+
 	if (g_failures > 0) {
 		std::cerr << g_failures << " Wave D5 smoke check(s) failed.\n";
 		return 1;

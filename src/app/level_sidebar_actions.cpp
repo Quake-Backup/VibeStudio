@@ -1055,14 +1055,17 @@ QStringList ApplicationShell::levelPackageTextureNames()
 	const bool idTech4 = levelMapIsIdTech4(m_levelMapDocument);
 	const QStringList enabledMods = levelMapEnabledMods(m_levelMapDocument);
 	const bool useMods = !enabledMods.isEmpty();
-	if (idTech4 || useMods) {
+	const QStringList looseAssets = !archive.isOpen() ? resolveLevelMapLooseAssetPaths(m_levelMapDocument) : QStringList();
+	const bool useLooseAssets = !looseAssets.isEmpty();
+	if (idTech4 || useMods || useLooseAssets) {
 		refreshLevelBaseReaders();
 	}
 	const QVector<std::shared_ptr<const PackageArchiveReader>> bases = levelBaseReaders();
 	const QString key = packageViewKey() + (archive.isOpen() ? QStringLiteral("|open") : QStringLiteral("|closed"))
 		+ (idTech4 ? QStringLiteral("|idtech4|") + (bases.isEmpty() ? QString() : m_levelBaseReadersKey)
-				   : (useMods ? QStringLiteral("|mods|") + enabledMods.join(QLatin1Char(';')) + QLatin1Char('|') + (bases.isEmpty() ? QString() : m_levelBaseReadersKey)
-							  : QString()));
+				   : ((useMods || useLooseAssets)
+							 ? QStringLiteral("|mods|") + enabledMods.join(QLatin1Char(';')) + QLatin1Char('|') + (bases.isEmpty() ? QString() : m_levelBaseReadersKey)
+							 : QString()));
 	if (key == m_levelPackageTextureKey) {
 		return m_levelPackageTextureNames;
 	}
@@ -1121,16 +1124,23 @@ QStringList ApplicationShell::levelPackageTextureNames()
 	if (archive.isOpen()) {
 		appendFrom(archive);
 	}
-	if (useMods && !bases.isEmpty()) {
+	if ((useMods || useLooseAssets) && !bases.isEmpty()) {
 		GameInstallationProfile installation;
 		const QString gameRoot = selectedGameInstallation(&installation) ? installation.rootPath : QString();
 		const QString fallbackRoot = levelMapModFallbackRoot(m_levelMapDocument, archive.isOpen() ? packageOpenPath() : QString());
-		QSet<QString> modPaths;
-		for (const QString& p : levelMapModAssetPaths(resolveLevelMapModAssetLayers(m_levelMapDocument, gameRoot, fallbackRoot))) {
-			modPaths.insert(QFileInfo(p).absoluteFilePath().toCaseFolded());
+		QSet<QString> extraPaths;
+		if (useLooseAssets) {
+			for (const QString& p : looseAssets) {
+				extraPaths.insert(QFileInfo(p).absoluteFilePath().toCaseFolded());
+			}
+		}
+		if (useMods) {
+			for (const QString& p : levelMapModAssetPaths(resolveLevelMapModAssetLayers(m_levelMapDocument, gameRoot, fallbackRoot))) {
+				extraPaths.insert(QFileInfo(p).absoluteFilePath().toCaseFolded());
+			}
 		}
 		for (const std::shared_ptr<const PackageArchiveReader>& base : bases) {
-			if (base && modPaths.contains(QFileInfo(base->sourcePath()).absoluteFilePath().toCaseFolded())) {
+			if (base && extraPaths.contains(QFileInfo(base->sourcePath()).absoluteFilePath().toCaseFolded())) {
 				appendFrom(*base);
 			}
 		}

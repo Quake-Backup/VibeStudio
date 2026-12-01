@@ -530,6 +530,51 @@ QString levelMapModFallbackRoot(const LevelMapDocument& document, const QString&
 	return {};
 }
 
+QStringList resolveLevelMapLooseAssetPaths(const LevelMapDocument& document)
+{
+	if (!textMap(document) || document.sourcePath.trimmed().isEmpty()) {
+		return {};
+	}
+	const QFileInfo sourceInfo(document.sourcePath);
+	if (!sourceInfo.exists()) {
+		return {};
+	}
+	QDir dir(sourceInfo.absolutePath());
+	if (dir.dirName().compare(QStringLiteral("maps"), Qt::CaseInsensitive) == 0) {
+		if (!dir.cdUp()) {
+			return {};
+		}
+	}
+	const QString rootPath = QDir::cleanPath(dir.absolutePath());
+	if (rootPath.isEmpty() || !QFileInfo(rootPath).isDir()) {
+		return {};
+	}
+	QStringList paths;
+	const QFileInfoList files = dir.entryInfoList(QDir::Files | QDir::Readable, QDir::Name | QDir::IgnoreCase);
+	for (const QFileInfo& file : files) {
+		if (isModArchiveFile(file)) {
+			paths << QDir::cleanPath(file.absoluteFilePath());
+		}
+	}
+	static const QStringList assetFolders {
+		QStringLiteral("textures"), QStringLiteral("models"), QStringLiteral("scripts"), QStringLiteral("materials"),
+		QStringLiteral("sound"), QStringLiteral("sprites"), QStringLiteral("progs"), QStringLiteral("gfx"),
+		QStringLiteral("env"), QStringLiteral("pics"),
+	};
+	bool hasAssetSubdir = false;
+	for (const QString& sub : assetFolders) {
+		if (!findCaseInsensitiveSubdir(rootPath, sub).isEmpty()) {
+			hasAssetSubdir = true;
+			break;
+		}
+	}
+	if (paths.isEmpty() && !hasAssetSubdir) {
+		return {};
+	}
+	paths << rootPath;
+	return paths;
+}
+
 QVector<LevelMapLayerSummary> levelMapLayerSummaries(const LevelMapDocument& document)
 {
 	QVector<LevelMapLayerSummary> layers;

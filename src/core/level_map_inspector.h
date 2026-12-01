@@ -119,6 +119,12 @@ struct LevelMapModAssetLayer {
 // Infers a fallback game root folder from the currently open package or map
 // file path when no matching game installation root is configured.
 [[nodiscard]] QString levelMapModFallbackRoot(const LevelMapDocument& document, const QString& openPackagePath = {});
+// Resolves implicit loose asset sources for a Quake-family map opened directly
+// from disk (`<dir>/maps/foo.map` or `<dir>/foo.map`) when `<dir>` contains
+// standard asset subdirectories (`textures/`, `models/`, `scripts/`, etc.) or
+// packed archives (`.pak`/`.pk3`/`.pk4`/`.wad`/`.zip`). Returns archives in
+// ascending name order followed by `<dir>` itself so loose files win.
+[[nodiscard]] QStringList resolveLevelMapLooseAssetPaths(const LevelMapDocument& document);
 
 // Runs an edit of worldspawn's keys (the soft bounds, the mods, the Map tab's
 // Worldspawn list) as a map setting: it applies whatever group is open, as
