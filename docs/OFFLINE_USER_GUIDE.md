@@ -1402,11 +1402,51 @@ SlopStudio works out the game from the file. If it guesses wrong, change the eng
 **File** > **Go to File…** (<kbd>Ctrl</kbd>+<kbd>P</kbd>) finds a map in your project or the open package. A map opened
 from a package is a temporary copy, so its first save asks where to keep it.
 
-To start a new map, choose **New Map** (<kbd>Ctrl</kbd>+<kbd>N</kbd> while the page has focus). Pick a **Game format**
-(**Quake**, **Quake II**, **Quake III Arena**, **Doom (binary)** or **Hexen (binary)**), then **Room with player start**
-or **Empty map**. Texture names refer to your own assets. A Doom or Hexen room left without names uses ones from the
-game's own IWAD: `STARTAN3`, `FLOOR4_8` and `CEIL3_5`, or `FOREST01`, `F_009` and `F_082` for Hexen. Heretic and Strife
-use Doom's map format with other textures, so name theirs yourself.
+To start a new map, choose **New Map** (<kbd>Ctrl</kbd>+<kbd>N</kbd> while the page has focus). Pick any built-in
+idTech 1–4 **Game pack** (31 built-in game packs across Doom, Doom II, Heretic, Hexen, Strife, Chex Quest, Doom UDMF,
+Quake, Hexen II, Half-Life, Quake II, Heretic II, SiN, Kingpin, Daikatana, Soldier of Fortune, Quake III Arena, Return
+to Castle Wolfenstein, Wolfenstein: Enemy Territory, Jedi Outcast, Jedi Academy, Elite Force, Soldier of Fortune II,
+Medal of Honor: Allied Assault, OpenArena, Xonotic, Doom 3, Quake 4, Prey, The Dark Mod and Enemy Territory: Quake
+Wars), tick any compatible **Mod packs**, then pick **Room with player start** or **Empty map**. Texture names refer to
+your own assets. A Doom-family room left without names uses the chosen game pack's stock wall and flat names (such as
+`STARTAN3`, `FLOOR4_8` and `CEIL3_5` for Doom/Doom II, or `FOREST01`, `F_009` and `F_082` for Hexen). Choosing
+**Doom (UDMF)** creates a valid `TEXTMAP` / `ENDMAP` WAD directly.
+
+### Game and mod packs
+
+SlopStudio ships built-in **game packs** and stackable **mod packs** covering 31 major idTech 1–4 games and 42 major
+mods and expansions (including Boom / MBF21, ID24, GZDoom, Deathkings, Final Doom, Sigil, Zandronum CTF, Brutal Doom,
+OTEX / Eviternity; Scourge of Armagon, Dissolution of Eternity, Arcane Dimensions, Copper, Alkaline, Quoth, Threewave
+CTF, Team Fortress, Dimension of the Past, Counter-Strike, Team Fortress Classic, Day of Defeat, Opposing Force, Sven
+Co-op, The Reckoning, Ground Zero, Quake II CTF, Quake II Re-release, Action Quake 2, Zaero; Team Arena, CPMA, DeFRaG,
+OSP, Threewave Q3 CTF, Quake Live, Urban Terror, ETPro, Movie Battles II; Resurrection of Evil, Classic Doom 3,
+dhewm3 / RBDOOM-3-BFG Extensions and Q4Max).
+
+- **Automatic detection.** Opening a map inspects its format, header comment, UDMF namespace, DoomEd thing types, linedef
+  specials, entity classnames, `_tb_mod` folders, and project or game installation settings to select the best matching
+  game pack and compatible mod packs.
+- **Document bar badge.** The active pack badge beside the engine list on the document bar shows the resolved game and
+  stacked mod packs (for example `Quake · AD`) and opens the **Game & Mod Packs** browser on click.
+- **Map sidebar controls.** The **Game & Mod Pack** section at the top of the **Map** tab lets you switch between
+  **Auto-detect** and any built-in or custom game pack, toggle compatible mod packs live, import custom packs, and write
+  active mod directories to worldspawn's `_tb_mod` key in one undo step (**Sync _tb_mod**).
+- **Game & Mod Packs browser.** Choose the pack badge on the document bar, **Browse Packs…** in the **Map** tab, or
+  **Game & Mod Packs…** in command search to filter games and mods across generations, stack compatible mod packs, and
+  preview the resolved **Overview**, **Entities / Things**, **Specials & Flags**, and **Smart Tags** live.
+- **Editor integration.** The active resolved pack drives the **Entities** / **Things** palette (with colour swatches,
+  sizes and descriptions), the Doom / Heretic / Hexen / Strife / UDMF inspector (thing types, thing flags, linedef
+  specials with Hexen/UDMF argument labels, linedef flags and sector specials), built-in entity validation when no
+  external `.def` / `.fgd` / `.ent` overrides are loaded, and smart filter tags in **View** > **Filters**.
+- **Custom packs and exports.** Choose **Import Pack…** to load a custom `.sloppack.json` game or mod pack or a
+  TrenchBroom `GameConfig.cfg` file. Choose **Export…** to save the resolved pack as `.sloppack.json`, Valve `.fgd`,
+  or Radiant `.def`.
+- **CLI parity.** Run `slopstudio --cli map packs`, `map pack-inspect`, `map pack-detect`, `map new --game ... --mods ...`,
+  and `entity validate --pack ... --mods ...` to script the same workflows.
+
+> [!NOTE]
+> Built-in packs contain public engine and game interface facts only (classnames, keys, spawnflags, DoomEd numbers,
+> action specials, flag masks and stock folder names) written in original SlopStudio prose. No proprietary assets or
+> commercial game data are shipped.
 
 | Format | What you can do |
 | --- | --- |
@@ -12263,6 +12303,30 @@ and `--mods "a;b"`, `--no-mods`, repeatable `--enable-mod NAME` and
 lists the `changed` settings. Doom maps report but refuse changes with exit
 code 4, as does disabling a mod that is not enabled; option mistakes exit 2.
 See [Check maps and entities](manual/levels.md#check-maps-and-entities).
+
+### List, inspect and export game and mod packs
+
+```sh
+slopstudio --cli map packs --json
+slopstudio --cli map packs --engine idtech2 --json
+slopstudio --cli map pack-inspect quake --mods mod-quake-ad,mod-quake-copper --export-fgd quake_ad.fgd --overwrite
+slopstudio --cli map pack-detect maps/start.map --json
+slopstudio --cli map new --game quake --mods mod-quake-ad --preset room --output maps/crypt.map --json
+slopstudio --cli entity validate maps/crypt.map --pack quake --mods mod-quake-ad --json
+```
+
+`map packs` lists all 31 built-in idTech 1–4 game packs and 42 compatible mod
+packs, optionally filtered by `--engine idtech1|idtech2|idtech3|idtech4` or
+`--game <gamePackId>`, and scans repeatable `--custom-dir` folders for custom
+`.sloppack.json` packs and TrenchBroom `GameConfig.cfg` files. `map
+pack-inspect <gamePackId>` layers compatible `--mods` (or repeatable `--mod`),
+inspects an entity class (`--class NAME`) or DoomEd thing (`--thing NUM`), or
+exports the resolved pack via `--export-json`, `--export-fgd` or `--export-def`.
+`map pack-detect <map>` detects the best matching game and mod packs from a
+map's headers, UDMF namespace, DoomEd things, entity classes and `_tb_mod`
+folders. `map new` accepts any built-in game pack ID (including `doom-udmf`)
+with optional `--mods`, and `entity validate` accepts `--pack` and `--mods` as
+an alternative to `--definitions`. See [Game and mod packs](manual/levels.md#game-and-mod-packs).
 
 ### Check and repair map health
 

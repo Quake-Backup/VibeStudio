@@ -375,6 +375,47 @@ QVector<GameStockPackage> gameStockPackageCandidates(const QString& gameKey)
 		add(QStringLiteral("base/*.pk4"), QStringLiteral("base"), QCoreApplication::translate("SlopStudioAssetRegister", "Prey"));
 	} else if (key == QStringLiteral("darkmod")) {
 		add(QStringLiteral("darkmod/*.pk4"), QStringLiteral("base"), QCoreApplication::translate("SlopStudioAssetRegister", "The Dark Mod"));
+	} else if (key == QStringLiteral("strife")) {
+		add(QStringLiteral("strife1.wad"), QStringLiteral("base"), QCoreApplication::translate("SlopStudioAssetRegister", "Strife"));
+		add(QStringLiteral("voices.wad"), QStringLiteral("base"), QCoreApplication::translate("SlopStudioAssetRegister", "Strife voices"));
+	} else if (key == QStringLiteral("hexen2")) {
+		add(QStringLiteral("data1/pak0.pak"), QStringLiteral("base"), QCoreApplication::translate("SlopStudioAssetRegister", "Hexen II"));
+		add(QStringLiteral("data1/pak1.pak"), QStringLiteral("base"), QCoreApplication::translate("SlopStudioAssetRegister", "Hexen II"));
+		add(QStringLiteral("portals/pak3.pak"), QStringLiteral("expansion"), QCoreApplication::translate("SlopStudioAssetRegister", "Portal of Praevus"));
+	} else if (key == QStringLiteral("halflife")) {
+		add(QStringLiteral("valve/halflife.wad"), QStringLiteral("base"), QCoreApplication::translate("SlopStudioAssetRegister", "Half-Life"));
+		add(QStringLiteral("valve/pak0.pak"), QStringLiteral("base"), QCoreApplication::translate("SlopStudioAssetRegister", "Half-Life"));
+	} else if (key == QStringLiteral("heretic2")) {
+		add(QStringLiteral("base/htic2-0.pak"), QStringLiteral("base"), QCoreApplication::translate("SlopStudioAssetRegister", "Heretic II"));
+	} else if (key == QStringLiteral("sin")) {
+		add(QStringLiteral("base/pak0.sin"), QStringLiteral("base"), QCoreApplication::translate("SlopStudioAssetRegister", "SiN"));
+	} else if (key == QStringLiteral("kingpin")) {
+		add(QStringLiteral("main/pak0.pak"), QStringLiteral("base"), QCoreApplication::translate("SlopStudioAssetRegister", "Kingpin"));
+	} else if (key == QStringLiteral("daikatana")) {
+		add(QStringLiteral("data/pak1.pak"), QStringLiteral("base"), QCoreApplication::translate("SlopStudioAssetRegister", "Daikatana"));
+		add(QStringLiteral("data/pak2.pak"), QStringLiteral("base"), QCoreApplication::translate("SlopStudioAssetRegister", "Daikatana"));
+	} else if (key == QStringLiteral("sof")) {
+		add(QStringLiteral("base/pak0.pak"), QStringLiteral("base"), QCoreApplication::translate("SlopStudioAssetRegister", "Soldier of Fortune"));
+	} else if (key == QStringLiteral("rtcw")) {
+		add(QStringLiteral("main/*.pk3"), QStringLiteral("base"), QCoreApplication::translate("SlopStudioAssetRegister", "Return to Castle Wolfenstein"));
+	} else if (key == QStringLiteral("wolfet")) {
+		add(QStringLiteral("etmain/*.pk3"), QStringLiteral("base"), QCoreApplication::translate("SlopStudioAssetRegister", "Wolfenstein: Enemy Territory"));
+	} else if (key == QStringLiteral("jk2")) {
+		add(QStringLiteral("base/*.pk3"), QStringLiteral("base"), QCoreApplication::translate("SlopStudioAssetRegister", "Jedi Outcast"));
+	} else if (key == QStringLiteral("ja")) {
+		add(QStringLiteral("base/*.pk3"), QStringLiteral("base"), QCoreApplication::translate("SlopStudioAssetRegister", "Jedi Academy"));
+	} else if (key == QStringLiteral("stvef")) {
+		add(QStringLiteral("baseEF/*.pk3"), QStringLiteral("base"), QCoreApplication::translate("SlopStudioAssetRegister", "Elite Force"));
+	} else if (key == QStringLiteral("sof2")) {
+		add(QStringLiteral("base/*.pk3"), QStringLiteral("base"), QCoreApplication::translate("SlopStudioAssetRegister", "Soldier of Fortune II"));
+	} else if (key == QStringLiteral("mohaa")) {
+		add(QStringLiteral("main/*.pk3"), QStringLiteral("base"), QCoreApplication::translate("SlopStudioAssetRegister", "Medal of Honor: Allied Assault"));
+	} else if (key == QStringLiteral("openarena")) {
+		add(QStringLiteral("baseoa/*.pk3"), QStringLiteral("base"), QCoreApplication::translate("SlopStudioAssetRegister", "OpenArena"));
+	} else if (key == QStringLiteral("xonotic")) {
+		add(QStringLiteral("data/*.pk3"), QStringLiteral("base"), QCoreApplication::translate("SlopStudioAssetRegister", "Xonotic"));
+	} else if (key == QStringLiteral("etqw")) {
+		add(QStringLiteral("base/*.pk4"), QStringLiteral("base"), QCoreApplication::translate("SlopStudioAssetRegister", "Enemy Territory: Quake Wars"));
 	}
 	return packages;
 }

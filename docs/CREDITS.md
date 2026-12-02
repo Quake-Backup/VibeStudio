@@ -4526,3 +4526,24 @@ surface masks, classname conversion and optional tag textures. No source was
 copied. The shared tag matcher, candidate transaction, Qt commands, CLI and
 fixtures in `level_smart_tags.*` and `level_smart_tags_*_test.cpp` are original
 SlopStudio code.
+
+## Level Editor Game And Mod Packs (2026-12-02)
+
+The unified idTech 1–4 game and mod pack registry, resolver, auto-detector,
+custom `.sloppack.json` / TrenchBroom `GameConfig.cfg` importer, JSON/FGD/DEF
+exporter, Pack Browser UI and CLI (`src/core/level_game_packs*`,
+`src/app/level_game_packs_*`, `src/cli/level_game_packs.*`,
+`src/tests/level_game_packs_*`) are original SlopStudio code. Built-in packs
+encode public engine and game interface facts only (entity classnames, key
+names, spawnflag bits, DoomEd numbers, linedef and sector special numbers,
+surface/content flag masks and stock game/mod directory names) with original
+SlopStudio prose; no upstream definition files, commercial game data or
+proprietary assets are bundled.
+
+| Reference | What it informed | Revision / date | Licence / use |
+|---|---|---|---|
+| [Chocolate Doom](https://github.com/chocolate-doom/chocolate-doom) / [Doom Wiki](https://doomwiki.org/) / [ZDoom Wiki](https://zdoom.org/wiki/) / [Boom & MBF21 / ID24 specifications](https://github.com/kraflab/mbf21) | Doom, Doom II, Heretic, Hexen, Strife, Chex Quest, Boom, MBF21, ID24, UDMF and GZDoom DoomEd numbers, linedef/sector specials, Hexen/UDMF argument layouts and thing/linedef flags | Reviewed 2026-12-02 | GPL-2.0-or-later / CC-BY-SA public interface facts only; original prose and code |
+| [id Software Quake](https://github.com/id-Software/Quake) and [Quake II](https://github.com/id-Software/Quake-2) GPL sources, [Hammer of Thyrion (Hexen II)](https://sourceforge.net/projects/uhexen2/), [Valve Half-Life SDK](https://github.com/ValveSoftware/halflife), [SlopMap2 / ericw-tools](https://github.com/ericwa/ericw-tools) | idTech 2 game and mod entity classnames, keys, spawnflags, compiler switches and mod directory names (Quake, Hexen II, Half-Life, Quake II, Heretic II, SiN, Kingpin, Daikatana, Soldier of Fortune and community mods) | Reviewed 2026-12-02 | GPL-2.0-or-later / public SDK interface facts only; original prose and code |
+| [id Software Quake III Arena](https://github.com/id-Software/Quake-III-Arena), [RTCW](https://github.com/id-Software/RTCW-SP), [Wolfenstein: Enemy Territory](https://github.com/id-Software/Enemy-Territory), [OpenJK](https://github.com/JACoders/OpenJK), [OpenArena](https://openarena.ws/), [Xonotic](https://xonotic.org/), [NetRadiant Custom / q3map2](https://github.com/Garux/netradiant-custom) | idTech 3 game and mod entity classnames, q3map2 worldspawn/model keys, surface/content flags and `-game` targets | Reviewed 2026-12-02 | GPL-2.0-or-later / GPL-3.0-or-later interface facts only; original prose and code |
+| [id Software DOOM 3](https://github.com/id-Software/DOOM-3), [dhewm3](https://github.com/dhewm/dhewm3), [RBDOOM-3-BFG](https://github.com/RobertBeckebans/RBDOOM-3-BFG), [The Dark Mod](https://www.thedarkmod.com/) | idTech 4 entity classnames, spawn classes, DoomEdit editor flags and mod folder conventions (Doom 3, Quake 4, Prey, The Dark Mod, Enemy Territory: Quake Wars and expansions/mods) | Reviewed 2026-12-02 | GPL-3.0-or-later (with id's additional terms where applicable) interface facts only; original prose and code |
+| [TrenchBroom](https://github.com/TrenchBroom/TrenchBroom) `GameConfig.cfg` schema | Structural JSON schema supported by the optional custom `GameConfig.cfg` pack importer and `_tb_mod` folder conventions | `4c756be1`, reviewed 2026-12-02 | GPL-3.0-or-later format facts only; original Qt parser |

@@ -14,6 +14,7 @@
 #include "core/idtech_image.h"
 #include "core/level_camera_render.h"
 #include "core/level_editor_controls.h"
+#include "core/level_game_packs.h"
 #include "core/level_navigation.h"
 #include "core/level_sidebar.h"
 #include "core/level_map.h"
@@ -822,6 +823,17 @@ private:
 	// package: textures/base/wall.tga is base/wall.
 	[[nodiscard]] QStringList levelPackageTextureNames();
 	void setLevelTextureTileSize(int pixels);
+	// Game and mod packs for idTech 1-4 (level_game_packs_actions.cpp).
+	void registerLevelGamePackCommands();
+	void buildLevelGamePackSection(SidebarPage* page);
+	void refreshActiveLevelPack(bool forceReloadDefinitions = false);
+	void refreshLevelGamePackControls();
+	void setActiveLevelGamePack(const QString& gamePackId, const QStringList& modPackIds, bool syncMapMods = false, bool userChosen = true);
+	void openLevelGamePacksDialog();
+	void importCustomLevelPackFromUi();
+	void syncActiveLevelPackModsToMap();
+	[[nodiscard]] const LevelResolvedPack& activeLevelPack() const { return m_activeLevelPack; }
+
 	// Map tab: worldspawn keys and the pre-build checklist; View tab: display
 	// filters (level_sidebar_panels.cpp).
 	void buildLevelMapSettings(SidebarPage* page);
@@ -2660,6 +2672,11 @@ private:
 	// The WAD whose maps the chooser lists, so it is read once per WAD.
 	QString m_levelMapNamesPath;
 	QComboBox* m_levelMapEngine = nullptr;
+	QToolButton* m_levelMapPackButton = nullptr;
+	QComboBox* m_levelMapGamePackCombo = nullptr;
+	QListWidget* m_levelMapModPackList = nullptr;
+	QLabel* m_levelMapGamePackSummary = nullptr;
+	QToolButton* m_levelMapSyncModsButton = nullptr;
 	QComboBox* m_levelMapCompilerProfile = nullptr;
 	LoadingPane* m_levelMapState = nullptr;
 	MapViewport* m_levelMapViewport = nullptr;
@@ -3068,6 +3085,16 @@ private:
 	// stand in (core/entity_builtin_catalogue.h); these say which.
 	bool m_entityDefinitionsBuiltin = false;
 	QString m_entityDefinitionsBuiltinGame;
+	// Active level game pack & stacked mod packs (core/level_game_packs.h).
+	bool m_levelPackAutoDetect = true;
+	bool m_updatingLevelPackControls = false;
+	QString m_levelGamePackId;
+	QStringList m_levelModPackIds;
+	QString m_levelPackDetectionReason;
+	QString m_levelPackResolvedKey;
+	QVector<LevelGamePack> m_customLevelGamePacks;
+	QVector<LevelModPack> m_customLevelModPacks;
+	LevelResolvedPack m_activeLevelPack;
 	QAbstractButton* m_levelCameraPlace = nullptr;
 	QDoubleSpinBox* m_levelCameraClearance = nullptr;
 	// Textures surface: show only the textures the open map uses.

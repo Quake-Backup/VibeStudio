@@ -881,10 +881,27 @@ rebuilt nodes; ordinary-thing transforms retain valid nodes. See
 [UDMF transforms](LEVEL_EDITOR.md#udmf-native-transforms).
 
 
-- `map new --game quake3 --preset room --output <map>` creates a new level.
-  `--game` also accepts quake, quake2, doom and hexen; `--preset empty` omits
-  starter geometry. `--map` selects the Doom marker; `--texture`,
-  `--floor-texture`, and `--ceiling-texture` set asset names.
+- `map new --game <gamePackId> [--mods <id1,id2>] [--mod <id>] --preset room --output <map>`
+  creates a new level for any of the 31 built-in idTech 1–4 game packs (`doom`,
+  `doom2`, `heretic`, `hexen`, `strife`, `chex-quest`, `doom-udmf`, `quake`,
+  `hexen2`, `halflife`, `quake2`, `heretic2`, `sin`, `kingpin`, `daikatana`,
+  `sof`, `quake3`, `rtcw`, `wolfet`, `jk2`, `ja`, `stvef`, `sof2`, `mohaa`,
+  `openarena`, `xonotic`, `doom3`, `quake4`, `prey`, `darkmod`, `etqw`).
+  `--preset empty` omits starter geometry; `--map` selects the Doom WAD marker;
+  `--texture`, `--floor-texture`, and `--ceiling-texture` set asset names;
+  selected compatible `--mods` write their mod directories into `_tb_mod` on
+  Quake-family maps.
+- `map packs [--engine idtech1|idtech2|idtech3|idtech4] [--game <gamePackId>] [--custom-dir <path>] [--json]`
+  lists built-in (and optional custom) idTech 1–4 level editor game packs and
+  compatible mod packs.
+- `map pack-inspect <gamePackId> [--mods <id1,id2>] [--mod <id>] [--class <classname>] [--thing <doomEdNum>] [--full] [--custom-dir <path>] [--export-json <path>] [--export-fgd <path>] [--export-def <path>] [--overwrite] [--json]`
+  resolves a game pack with optional layered mod packs, inspects merged
+  entities, DoomEd things, specials, flags and smart tags, and exports JSON,
+  Valve `.fgd` or Radiant `.def` catalogues.
+- `map pack-detect <map> [--engine <hint>] [--map-name <marker>] [--game <projectGameKey>] [--json]`
+  detects the best matching idTech 1–4 game pack and mod packs for a Doom WAD
+  or Quake-family `.map` file using headers, UDMF namespaces, entity classes,
+  DoomEd things and `_tb_mod` folders.
 - `map export-prefab <map> --object <selector> --name <name> --output <file.vprefab>`
   captures selected map objects and their ownership with an anchor; supports
   `--dry-run` and JSON reporting.
@@ -2365,7 +2382,10 @@ bounds, encoding behavior, batch cancellation, and concurrency limits.
   field beside the catalogue in JSON.
 - [x] `entity validate` to check a map's entities against a catalogue: unknown
   classnames, undeclared and mistyped keys, unknown spawnflag bits, point/brush
-  misuse, and the `target`/`targetname` graph in both directions. An idTech4
+  misuse, and the `target`/`targetname` graph in both directions. Accepts
+  `--pack <gamePackId>` (with optional `--mods <id1,id2>` / `--mod <id>`) as an
+  alternative to `--definitions` so maps can be checked directly against any
+  built-in idTech 2–4 game and mod pack. An idTech4
   map (`Version` header) is checked by idTech4's rules instead: missing and
   duplicate `name` keys, `target` and `bind` links that name nothing or the
   entity itself, brush entities whose `model` is not their name, and classes

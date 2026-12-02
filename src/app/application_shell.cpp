@@ -2696,6 +2696,13 @@ QWidget* ApplicationShell::buildLevelsPage()
 	m_levelMapEngine->addItem(tr("idTech4"), QStringLiteral("idtech4"));
 	toolBar->addWidget(m_levelMapEngine);
 
+	m_levelMapPackButton = createToolButton(QStringLiteral("gamepad"), tr("Game Pack"),
+		tr("Active idTech 1-4 game pack and mod packs. Click to browse, switch, or layer mods."), true);
+	m_levelMapPackButton->setObjectName(QStringLiteral("levelMapPackButton"));
+	m_levelMapPackButton->setAccessibleName(tr("Active game and mod pack"));
+	connect(m_levelMapPackButton, &QToolButton::clicked, this, [this]() { openLevelGamePacksDialog(); });
+	toolBar->addWidget(m_levelMapPackButton);
+
 	auto* inspectLevelMap = createToolButton(QStringLiteral("refresh"), tr("Reload"), tr("Load the map at this path and refresh entities, textures, validation, and preview state."));
 	inspectLevelMap->setAccessibleName(tr("Inspect level map"));
 	connect(inspectLevelMap, &QToolButton::clicked, this, [this]() {
@@ -9113,9 +9120,13 @@ void ApplicationShell::refreshLevelMapPalette()
 	for (const EntityClassDefinition& definition : m_entityDefinitions.classes) {
 		classNames << QStringLiteral("%1:%2").arg(definition.className).arg(static_cast<int>(definition.kind));
 	}
-	const QString key = QStringLiteral("%1|%2|%3")
+	const QString packKey = m_activeLevelPack.valid
+		? m_activeLevelPack.game.id + QLatin1Char('+') + m_activeLevelPack.modIds().join(QLatin1Char(','))
+		: QString();
+	const QString key = QStringLiteral("%1|%2|%3|%4")
 				    .arg(static_cast<int>(m_levelMapDocument.format))
 				    .arg(static_cast<int>(m_levelMapDocument.doomFormat))
+				    .arg(packKey)
 				    .arg(classNames.join(QLatin1Char('|')));
 	if (key == m_levelMapPaletteKey) {
 		return;
@@ -9168,9 +9179,25 @@ void ApplicationShell::refreshLevelMapPalette()
 	const QString how = tr("Enter or a double-click places it in the middle of the view; drag it onto the map to place it where it drops.");
 	if (m_levelMapDocument.format == LevelMapFormat::DoomWad
 		&& (m_levelMapDocument.doomFormat != LevelMapDoomFormat::Udmf || m_levelMapDocument.doomUdmf != nullptr)) {
-		for (const LevelMapDoomThingType& type : levelMapDoomThingTypes(m_levelMapDocument.doomFormat)) {
-			entry(groupFor(type.category), QStringLiteral("%1  %2").arg(type.type).arg(type.name), QStringLiteral("thing:%1").arg(type.type),
-				tr("%1, DoomEd number %2.\n%3").arg(type.name).arg(type.type).arg(how));
+		if (m_activeLevelPack.valid && m_activeLevelPack.game.engineFamily == GameEngineFamily::IdTech1 && !m_activeLevelPack.doomThings.isEmpty()) {
+			for (const LevelPackDoomThing& thing : std::as_const(m_activeLevelPack.doomThings)) {
+				const QString tip = thing.description.isEmpty()
+					? tr("%1, DoomEd number %2 (radius %3, height %4).\n%5").arg(thing.name).arg(thing.type).arg(thing.radius).arg(thing.height).arg(how)
+					: tr("%1, DoomEd number %2 (radius %3, height %4).\n%5\n%6")
+						  .arg(thing.name)
+						  .arg(thing.type)
+						  .arg(thing.radius)
+						  .arg(thing.height)
+						  .arg(thing.description, how);
+				QTreeWidgetItem* item = entry(groupFor(thing.category), QStringLiteral("%1  %2").arg(thing.type).arg(thing.name),
+					QStringLiteral("thing:%1").arg(thing.type), tip);
+				item->setIcon(0, swatch(QColor(thing.color[0], thing.color[1], thing.color[2])));
+			}
+		} else {
+			for (const LevelMapDoomThingType& type : levelMapDoomThingTypes(m_levelMapDocument.doomFormat)) {
+				entry(groupFor(type.category), QStringLiteral("%1  %2").arg(type.type).arg(type.name), QStringLiteral("thing:%1").arg(type.type),
+					tr("%1, DoomEd number %2.\n%3").arg(type.name).arg(type.type).arg(how));
+			}
 		}
 	} else if (m_levelMapDocument.format == LevelMapFormat::QuakeMap || m_levelMapDocument.format == LevelMapFormat::Quake3Map) {
 		// Point classes from the definitions (the project's, or the game's
@@ -16019,6 +16046,7 @@ void ApplicationShell::buildCommands()
 	registerLevelSurfaceCommands();
 	registerLevelCameraTextureCommands();
 	registerLevelSidebarCommands();
+	registerLevelGamePackCommands();
 	registerLevelEditingCommands();
 	registerLevelGeometryCommands();
 	add(QStringLiteral("map.editPatch"), StudioCommandGroup::Edit, tr("Edit Patch Control Points…"),
@@ -25950,15 +25978,28 @@ bool ApplicationShell::refreshDoomInspector()
 		group->setData(0, kFieldPathRole, QStringLiteral("thing:%1").arg(id));
 		QStringList types;
 		QString typeName;
-		for (const LevelMapDoomThingType& type : levelMapDoomThingTypes(m_levelMapDocument.doomFormat)) {
-			types << QStringLiteral("%1  %2").arg(type.type).arg(type.name);
-			if (type.type == thing->type) {
-				typeName = type.name;
+		QString typeDescription;
+		const bool usePackThings = m_activeLevelPack.valid && m_activeLevelPack.game.engineFamily == GameEngineFamily::IdTech1
+			&& !m_activeLevelPack.doomThings.isEmpty();
+		if (usePackThings) {
+			for (const LevelPackDoomThing& packThing : std::as_const(m_activeLevelPack.doomThings)) {
+				types << QStringLiteral("%1  %2").arg(packThing.type).arg(packThing.name);
+				if (packThing.type == thing->type) {
+					typeName = packThing.name;
+					typeDescription = packThing.description;
+				}
+			}
+		} else {
+			for (const LevelMapDoomThingType& type : levelMapDoomThingTypes(m_levelMapDocument.doomFormat)) {
+				types << QStringLiteral("%1  %2").arg(type.type).arg(type.name);
+				if (type.type == thing->type) {
+					typeName = type.name;
+				}
 			}
 		}
 		field(group, tr("Type"), QString::number(thing->type), path + QStringLiteral("type"), tr("The DoomEd number of what the thing places."), types);
 		if (!typeName.isEmpty()) {
-			info(group, tr("Places"), typeName);
+			info(group, tr("Places"), typeDescription.isEmpty() ? typeName : QStringLiteral("%1 — %2").arg(typeName, typeDescription));
 		}
 		field(group, tr("Angle"), QString::number(thing->angle), path + QStringLiteral("angle"),
 			tr("The way the thing faces, in degrees: 0 east, 90 north, 180 west, 270 south."),
@@ -25968,33 +26009,53 @@ bool ApplicationShell::refreshDoomInspector()
 		field(group, tr("Y"), QString::number(thing->y), path + QStringLiteral("y"), tr("Where the thing stands up the map."));
 		if (hexen) {
 			field(group, tr("Thing ID"), QString::number(thing->tid), path + QStringLiteral("tid"), tr("The ID scripts and specials find this thing by."));
-			field(group, tr("Special"), QString::number(thing->special), path + QStringLiteral("special"), tr("The action the thing runs when it dies or is picked up."));
+			QStringList specialSuggestions;
+			LevelPackDoomSpecial matchedThingSpecial;
+			const bool hasThingSpecial = m_activeLevelPack.valid && m_activeLevelPack.findDoomLineSpecial(thing->special, &matchedThingSpecial);
+			if (m_activeLevelPack.valid && m_activeLevelPack.game.engineFamily == GameEngineFamily::IdTech1) {
+				for (const LevelPackDoomSpecial& sp : std::as_const(m_activeLevelPack.doomLineSpecials)) {
+					specialSuggestions << QStringLiteral("%1  %2").arg(sp.number).arg(sp.name);
+				}
+			}
+			field(group, tr("Special"), QString::number(thing->special), path + QStringLiteral("special"),
+				tr("The action the thing runs when it dies or is picked up."), specialSuggestions);
+			if (hasThingSpecial && thing->special != 0) {
+				info(group, tr("Action"), matchedThingSpecial.name);
+			}
 		}
 		field(group, tr("Flags"), QString::number(thing->flags), path + QStringLiteral("flags"), tr("The flag word; the boxes below set its bits one by one."));
-		// The flags every idTech1 game gives things, as boxes that say what they
-		// do. https://doomwiki.org/wiki/Thing#Flags
 		struct FlagBit {
 			int mask;
 			QString label;
+			QString tip;
 		};
-		QVector<FlagBit> bits {
-			{0x0001, tr("On easy skills (1 and 2)")},
-			{0x0002, tr("On medium skill (3)")},
-			{0x0004, tr("On hard skills (4 and 5)")},
-			{0x0008, tr("Ambush: waits until it sees you")},
-		};
-		if (hexen) {
-			bits += {
-				{0x0010, tr("Dormant")},
-				{0x0020, tr("For the fighter")},
-				{0x0040, tr("For the cleric")},
-				{0x0080, tr("For the mage")},
-				{0x0100, tr("In single player")},
-				{0x0200, tr("In cooperative play")},
-				{0x0400, tr("In deathmatch")},
-			};
+		QVector<FlagBit> bits;
+		if (m_activeLevelPack.valid && m_activeLevelPack.game.engineFamily == GameEngineFamily::IdTech1
+			&& !m_activeLevelPack.doomThingFlags.isEmpty()) {
+			for (const LevelPackFlagBit& packFlag : std::as_const(m_activeLevelPack.doomThingFlags)) {
+				bits.push_back({static_cast<int>(packFlag.mask), packFlag.label,
+					packFlag.description.isEmpty() ? packFlag.label : packFlag.description});
+			}
 		} else {
-			bits.push_back({0x0010, tr("Only in multiplayer")});
+			bits = {
+				{0x0001, tr("On easy skills (1 and 2)"), tr("On easy skills (1 and 2)")},
+				{0x0002, tr("On medium skill (3)"), tr("On medium skill (3)")},
+				{0x0004, tr("On hard skills (4 and 5)"), tr("On hard skills (4 and 5)")},
+				{0x0008, tr("Ambush: waits until it sees you"), tr("Ambush: waits until it sees you")},
+			};
+			if (hexen) {
+				bits += {
+					{0x0010, tr("Dormant"), tr("Dormant")},
+					{0x0020, tr("For the fighter"), tr("For the fighter")},
+					{0x0040, tr("For the cleric"), tr("For the cleric")},
+					{0x0080, tr("For the mage"), tr("For the mage")},
+					{0x0100, tr("In single player"), tr("In single player")},
+					{0x0200, tr("In cooperative play"), tr("In cooperative play")},
+					{0x0400, tr("In deathmatch"), tr("In deathmatch")},
+				};
+			} else {
+				bits.push_back({0x0010, tr("Only in multiplayer"), tr("Only in multiplayer")});
+			}
 		}
 		int set = 0;
 		for (const FlagBit& bit : bits) {
@@ -26002,7 +26063,7 @@ bool ApplicationShell::refreshDoomInspector()
 		}
 		QTreeWidgetItem* flagGroup = propertyGroup(m_entityInspector, tr("Flags (%n set)", nullptr, set));
 		for (const FlagBit& bit : bits) {
-			QTreeWidgetItem* row = propertyRow(flagGroup, QStringLiteral("0x%1").arg(bit.mask, 4, 16, QLatin1Char('0')), bit.label, bit.label);
+			QTreeWidgetItem* row = propertyRow(flagGroup, QStringLiteral("0x%1").arg(bit.mask, 4, 16, QLatin1Char('0')), bit.label, bit.tip);
 			if (editable) {
 				row->setFlags(row->flags() | Qt::ItemIsUserCheckable);
 				row->setData(0, kFieldPathRole, path + QStringLiteral("flagbit:%1").arg(bit.mask));
@@ -26032,7 +26093,20 @@ bool ApplicationShell::refreshDoomInspector()
 		field(group, tr("Ceiling flat"), sector->ceilingTexture, path + QStringLiteral("ceilingtexture"), tr("The flat drawn on the ceiling, or F_SKY1 for sky."),
 			flats);
 		field(group, tr("Light level"), QString::number(sector->lightLevel), path + QStringLiteral("lightlevel"), tr("Brightness from 0 to 255."));
-		field(group, tr("Special"), QString::number(sector->special), path + QStringLiteral("special"), tr("The sector's special: damage, blinking light, secret, and so on."));
+		QStringList sectorSpecials;
+		LevelPackDoomSpecial matchedSectorSpecial;
+		const bool hasSectorSpecial = m_activeLevelPack.valid && m_activeLevelPack.findDoomSectorSpecial(sector->special, &matchedSectorSpecial);
+		if (m_activeLevelPack.valid && m_activeLevelPack.game.engineFamily == GameEngineFamily::IdTech1) {
+			for (const LevelPackDoomSpecial& sp : std::as_const(m_activeLevelPack.doomSectorSpecials)) {
+				sectorSpecials << QStringLiteral("%1  %2").arg(sp.number).arg(sp.name);
+			}
+		}
+		field(group, tr("Special"), QString::number(sector->special), path + QStringLiteral("special"),
+			tr("The sector's special: damage, blinking light, secret, and so on."), sectorSpecials);
+		if (hasSectorSpecial && sector->special != 0) {
+			info(group, tr("Effect"), matchedSectorSpecial.description.isEmpty() ? matchedSectorSpecial.name
+				: QStringLiteral("%1 — %2").arg(matchedSectorSpecial.name, matchedSectorSpecial.description));
+		}
 		field(group, tr("Tag"), QString::number(sector->tag), path + QStringLiteral("tag"), tr("The tag linedef specials find this sector by."));
 		int sides = 0;
 		for (const LevelMapDoomSidedef& sidedef : std::as_const(m_levelMapDocument.doomSidedefs)) {
@@ -26088,37 +26162,60 @@ bool ApplicationShell::refreshDoomInspector()
 	info(group, tr("From"), tr("vertex %1 at %2, %3").arg(linedef->startVertex).arg(from.x()).arg(from.y()));
 	info(group, tr("To"), tr("vertex %1 at %2, %3").arg(linedef->endVertex).arg(to.x()).arg(to.y()));
 	info(group, tr("Length"), QString::number(std::hypot(to.x() - from.x(), to.y() - from.y()), 'f', 1));
+	QStringList lineSpecials;
+	LevelPackDoomSpecial matchedLineSpecial;
+	const bool hasLineSpecial = m_activeLevelPack.valid && m_activeLevelPack.findDoomLineSpecial(linedef->special, &matchedLineSpecial);
+	if (m_activeLevelPack.valid && m_activeLevelPack.game.engineFamily == GameEngineFamily::IdTech1) {
+		for (const LevelPackDoomSpecial& sp : std::as_const(m_activeLevelPack.doomLineSpecials)) {
+			lineSpecials << QStringLiteral("%1  %2").arg(sp.number).arg(sp.name);
+		}
+	}
 	field(group, tr("Special"), QString::number(linedef->special), path + QStringLiteral("special"),
-		tr("The action the line runs: a door, a lift, an exit, and so on; 0 for none."));
+		tr("The action the line runs: a door, a lift, an exit, and so on; 0 for none."), lineSpecials);
+	if (hasLineSpecial && linedef->special != 0) {
+		info(group, tr("Action"), matchedLineSpecial.description.isEmpty() ? matchedLineSpecial.name
+			: QStringLiteral("%1 — %2").arg(matchedLineSpecial.name, matchedLineSpecial.description));
+	}
 	if (hexen) {
 		for (int arg = 0; arg < 5; ++arg) {
-			field(group, tr("Argument %1").arg(arg + 1), QString::number(linedef->args.at(static_cast<size_t>(arg))), path + QStringLiteral("arg%1").arg(arg),
-				tr("Argument %1 of the special, 0 to 255.").arg(arg + 1));
+			const QString argName = hasLineSpecial ? matchedLineSpecial.argNames.at(static_cast<size_t>(arg)) : QString();
+			const QString argLabel = argName.isEmpty() ? tr("Argument %1").arg(arg + 1) : tr("Arg %1 (%2)").arg(arg + 1).arg(argName);
+			const QString argTip = argName.isEmpty() ? tr("Argument %1 of the special, 0 to 255.").arg(arg + 1)
+													 : tr("%1 (argument %2 of %3, 0 to 255).").arg(argName).arg(arg + 1).arg(matchedLineSpecial.name);
+			field(group, argLabel, QString::number(linedef->args.at(static_cast<size_t>(arg))), path + QStringLiteral("arg%1").arg(arg), argTip);
 		}
 	} else {
 		field(group, tr("Tag"), QString::number(linedef->tag), path + QStringLiteral("tag"), tr("The tag of the sectors the special acts on."));
 	}
 	field(group, tr("Flags"), QString::number(linedef->flags), path + QStringLiteral("flags"), tr("The flag word; the boxes below set its bits one by one."));
 
-	// The flag bits every idTech1 game shares, as boxes that say what they do.
-	// https://doomwiki.org/wiki/Linedef#Linedef_flags
 	struct FlagBit {
 		int mask;
 		QString label;
+		QString tip;
 	};
-	QVector<FlagBit> bits {
-		{0x0001, tr("Blocks players and monsters")},
-		{0x0002, tr("Blocks monsters")},
-		{0x0004, tr("Two-sided")},
-		{0x0008, tr("Upper texture unpegged")},
-		{0x0010, tr("Lower texture unpegged")},
-		{0x0020, tr("Secret (one-sided on the map)")},
-		{0x0040, tr("Blocks sound")},
-		{0x0080, tr("Never shown on the map")},
-		{0x0100, tr("Always shown on the map")},
-	};
-	if (hexen) {
-		bits.push_back({0x0200, tr("Special repeats")});
+	QVector<FlagBit> bits;
+	if (m_activeLevelPack.valid && m_activeLevelPack.game.engineFamily == GameEngineFamily::IdTech1
+		&& !m_activeLevelPack.doomLinedefFlags.isEmpty()) {
+		for (const LevelPackFlagBit& packFlag : std::as_const(m_activeLevelPack.doomLinedefFlags)) {
+			bits.push_back({static_cast<int>(packFlag.mask), packFlag.label,
+				packFlag.description.isEmpty() ? packFlag.label : packFlag.description});
+		}
+	} else {
+		bits = {
+			{0x0001, tr("Blocks players and monsters"), tr("Blocks players and monsters")},
+			{0x0002, tr("Blocks monsters"), tr("Blocks monsters")},
+			{0x0004, tr("Two-sided"), tr("Two-sided")},
+			{0x0008, tr("Upper texture unpegged"), tr("Upper texture unpegged")},
+			{0x0010, tr("Lower texture unpegged"), tr("Lower texture unpegged")},
+			{0x0020, tr("Secret (one-sided on the map)"), tr("Secret (one-sided on the map)")},
+			{0x0040, tr("Blocks sound"), tr("Blocks sound")},
+			{0x0080, tr("Never shown on the map"), tr("Never shown on the map")},
+			{0x0100, tr("Always shown on the map"), tr("Always shown on the map")},
+		};
+		if (hexen) {
+			bits.push_back({0x0200, tr("Special repeats"), tr("Special repeats")});
+		}
 	}
 	int set = 0;
 	for (const FlagBit& bit : bits) {
@@ -26127,7 +26224,7 @@ bool ApplicationShell::refreshDoomInspector()
 	QTreeWidgetItem* flagGroup = propertyGroup(m_entityInspector, tr("Flags (%n set)", nullptr, set));
 	for (const FlagBit& bit : bits) {
 		// The mask beside the box, and what the bit does in the wide column.
-		QTreeWidgetItem* row = propertyRow(flagGroup, QStringLiteral("0x%1").arg(bit.mask, 4, 16, QLatin1Char('0')), bit.label, bit.label);
+		QTreeWidgetItem* row = propertyRow(flagGroup, QStringLiteral("0x%1").arg(bit.mask, 4, 16, QLatin1Char('0')), bit.label, bit.tip);
 		if (editable) {
 			row->setFlags(row->flags() | Qt::ItemIsUserCheckable);
 			row->setData(0, kFieldPathRole, path + QStringLiteral("flagbit:%1").arg(bit.mask));
@@ -26210,9 +26307,11 @@ void ApplicationShell::applyDoomInspectorEdit(QTreeWidgetItem* item, int column,
 			return;
 		}
 		if (kind == QStringLiteral("sector")) {
-			done = setLevelMapSectorProperty(&m_levelMapDocument, id, parts.value(2), value, &error);
+			const QString cleaned = parts.value(2) == QStringLiteral("special") ? value.section(QLatin1Char(' '), 0, 0) : value;
+			done = setLevelMapSectorProperty(&m_levelMapDocument, id, parts.value(2), cleaned, &error);
 		} else if (kind == QStringLiteral("linedef")) {
-			done = setLevelMapLinedefProperty(&m_levelMapDocument, id, parts.value(2), value, &error);
+			const QString cleaned = parts.value(2) == QStringLiteral("special") ? value.section(QLatin1Char(' '), 0, 0) : value;
+			done = setLevelMapLinedefProperty(&m_levelMapDocument, id, parts.value(2), cleaned, &error);
 		} else if (kind == QStringLiteral("side")) {
 			done = setLevelMapLinedefSideProperty(&m_levelMapDocument, id, parts.value(2) == QStringLiteral("front"), parts.value(3), value, &error);
 		} else if (kind == QStringLiteral("face")) {

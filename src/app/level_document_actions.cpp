@@ -85,6 +85,8 @@ void ApplicationShell::adoptLevelMapDocument(LevelMapDocument document)
 	m_levelMapDocument = std::move(document);
 	m_levelMapDocument.insertionVisibility = m_levelControls.insertionVisibility;
 	++m_levelMapLoadSerial;
+	m_levelPackAutoDetect = true;
+	m_levelPackResolvedKey.clear();
 	m_leakTrailPath.clear();
 	m_levelMapViewportKey.clear();
 	m_levelMapViewportSourceKey.clear();
@@ -119,6 +121,7 @@ bool ApplicationShell::createLevelDocument(const LevelMapCreateRequest& request,
 		return false;
 	}
 	adoptLevelMapDocument(std::move(document));
+	setActiveLevelGamePack(request.game, request.modPacks, false, true);
 	statusBar()->showMessage(tr("Created %1. Choose Save to set its file location.").arg(m_levelMapDocument.mapName));
 	return true;
 }

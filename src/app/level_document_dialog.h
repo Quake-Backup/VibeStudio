@@ -10,6 +10,7 @@
 
 class QComboBox;
 class QLineEdit;
+class QListWidget;
 class QThread;
 
 namespace slopstudio
@@ -24,6 +25,7 @@ public:
 
 private:
 	QComboBox* m_game = nullptr;
+	QListWidget* m_mods = nullptr;
 	QComboBox* m_preset = nullptr;
 	QLineEdit* m_name = nullptr;
 	QLineEdit* m_marker = nullptr;

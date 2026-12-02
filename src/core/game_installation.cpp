@@ -230,6 +230,231 @@ QVector<GameDetectionHint> gameDetectionHints()
 				QStringLiteral("thedarkmod.x86"),
 			},
 		},
+		{
+			QStringLiteral("strife"),
+			{
+				QStringLiteral("Strife"),
+				QStringLiteral("Strife Veteran Edition"),
+				QStringLiteral("The Original Strife Veteran Edition"),
+			},
+			{
+				QStringLiteral("strife-ve.exe"),
+				QStringLiteral("chocolate-strife.exe"),
+				QStringLiteral("strife-ve"),
+				QStringLiteral("chocolate-strife"),
+			},
+		},
+		{
+			QStringLiteral("hexen2"),
+			{
+				QStringLiteral("Hexen 2"),
+				QStringLiteral("Hexen II"),
+				QStringLiteral("Hexen2"),
+			},
+			{
+				QStringLiteral("h2.exe"),
+				QStringLiteral("glh2.exe"),
+				QStringLiteral("uhexen2.exe"),
+				QStringLiteral("glhexen2"),
+				QStringLiteral("hexen2"),
+			},
+		},
+		{
+			QStringLiteral("halflife"),
+			{
+				QStringLiteral("Half-Life"),
+				QStringLiteral("HalfLife"),
+			},
+			{
+				QStringLiteral("hl.exe"),
+				QStringLiteral("xash3d.exe"),
+				QStringLiteral("hl_linux"),
+				QStringLiteral("xash3d"),
+			},
+		},
+		{
+			QStringLiteral("heretic2"),
+			{
+				QStringLiteral("Heretic 2"),
+				QStringLiteral("Heretic II"),
+				QStringLiteral("Heretic2"),
+			},
+			{
+				QStringLiteral("heretic2.exe"),
+				QStringLiteral("heretic2"),
+			},
+		},
+		{
+			QStringLiteral("sin"),
+			{
+				QStringLiteral("SiN"),
+				QStringLiteral("SiN Gold"),
+			},
+			{
+				QStringLiteral("sin.exe"),
+				QStringLiteral("sin"),
+			},
+		},
+		{
+			QStringLiteral("kingpin"),
+			{
+				QStringLiteral("Kingpin"),
+				QStringLiteral("Kingpin Life of Crime"),
+			},
+			{
+				QStringLiteral("kingpin.exe"),
+				QStringLiteral("kingpin"),
+			},
+		},
+		{
+			QStringLiteral("daikatana"),
+			{
+				QStringLiteral("Daikatana"),
+			},
+			{
+				QStringLiteral("daikatana.exe"),
+				QStringLiteral("daikatana"),
+			},
+		},
+		{
+			QStringLiteral("sof"),
+			{
+				QStringLiteral("Soldier of Fortune"),
+				QStringLiteral("Soldier of Fortune Platinum"),
+			},
+			{
+				QStringLiteral("SoF.exe"),
+				QStringLiteral("sof.exe"),
+				QStringLiteral("sof"),
+			},
+		},
+		{
+			QStringLiteral("rtcw"),
+			{
+				QStringLiteral("Return to Castle Wolfenstein"),
+				QStringLiteral("RTCW"),
+			},
+			{
+				QStringLiteral("WolfSP.exe"),
+				QStringLiteral("WolfMP.exe"),
+				QStringLiteral("iowolfsp.exe"),
+				QStringLiteral("iowolfsp"),
+			},
+		},
+		{
+			QStringLiteral("wolfet"),
+			{
+				QStringLiteral("Wolfenstein Enemy Territory"),
+				QStringLiteral("Wolfenstein - Enemy Territory"),
+				QStringLiteral("ETLegacy"),
+			},
+			{
+				QStringLiteral("ET.exe"),
+				QStringLiteral("etl.exe"),
+				QStringLiteral("et.x86"),
+				QStringLiteral("etl"),
+			},
+		},
+		{
+			QStringLiteral("jk2"),
+			{
+				QStringLiteral("Jedi Outcast"),
+				QStringLiteral("Star Wars Jedi Knight II Jedi Outcast"),
+			},
+			{
+				QStringLiteral("jk2sp.exe"),
+				QStringLiteral("jk2mp.exe"),
+				QStringLiteral("openjk2_sp.exe"),
+				QStringLiteral("openjk2_sp"),
+			},
+		},
+		{
+			QStringLiteral("ja"),
+			{
+				QStringLiteral("Jedi Academy"),
+				QStringLiteral("Star Wars Jedi Knight Jedi Academy"),
+			},
+			{
+				QStringLiteral("jasp.exe"),
+				QStringLiteral("jamp.exe"),
+				QStringLiteral("openjk_sp.exe"),
+				QStringLiteral("openjk_sp"),
+			},
+		},
+		{
+			QStringLiteral("stvef"),
+			{
+				QStringLiteral("Star Trek Voyager Elite Force"),
+				QStringLiteral("Elite Force"),
+			},
+			{
+				QStringLiteral("stvoy.exe"),
+				QStringLiteral("stvoyHM.exe"),
+				QStringLiteral("stvoy"),
+			},
+		},
+		{
+			QStringLiteral("sof2"),
+			{
+				QStringLiteral("Soldier of Fortune II"),
+				QStringLiteral("Soldier of Fortune 2"),
+				QStringLiteral("Soldier of Fortune II Double Helix"),
+			},
+			{
+				QStringLiteral("SoF2.exe"),
+				QStringLiteral("SoF2MP.exe"),
+				QStringLiteral("sof2"),
+			},
+		},
+		{
+			QStringLiteral("mohaa"),
+			{
+				QStringLiteral("Medal of Honor Allied Assault"),
+				QStringLiteral("MOHAA"),
+			},
+			{
+				QStringLiteral("MOHAA.exe"),
+				QStringLiteral("openmohaa.exe"),
+				QStringLiteral("openmohaa"),
+			},
+		},
+		{
+			QStringLiteral("openarena"),
+			{
+				QStringLiteral("OpenArena"),
+				QStringLiteral("openarena"),
+			},
+			{
+				QStringLiteral("openarena.exe"),
+				QStringLiteral("openarena.x86_64"),
+				QStringLiteral("openarena"),
+			},
+		},
+		{
+			QStringLiteral("xonotic"),
+			{
+				QStringLiteral("Xonotic"),
+				QStringLiteral("Nexuiz"),
+			},
+			{
+				QStringLiteral("xonotic.exe"),
+				QStringLiteral("xonotic-sdl.exe"),
+				QStringLiteral("xonotic-linux64-sdl"),
+				QStringLiteral("xonotic-sdl"),
+			},
+		},
+		{
+			QStringLiteral("etqw"),
+			{
+				QStringLiteral("Enemy Territory Quake Wars"),
+				QStringLiteral("ETQW"),
+			},
+			{
+				QStringLiteral("etqw.exe"),
+				QStringLiteral("etqw.x86"),
+				QStringLiteral("etqw"),
+			},
+		},
 	};
 }
 
@@ -669,17 +894,25 @@ QString gameEngineFamilyDisplayName(GameEngineFamily family)
 GameEngineFamily gameEngineFamilyFromId(const QString& id)
 {
 	const QString normalized = normalizedId(id);
-	if (normalized == QStringLiteral("idtech1") || normalized == QStringLiteral("doom")) {
+	if (normalized == QStringLiteral("idtech1") || normalized == QStringLiteral("doom") || normalized == QStringLiteral("doom2")
+		|| normalized == QStringLiteral("heretic") || normalized == QStringLiteral("hexen") || normalized == QStringLiteral("heretic-hexen")
+		|| normalized == QStringLiteral("strife") || normalized == QStringLiteral("chex-quest") || normalized == QStringLiteral("doom-udmf")) {
 		return GameEngineFamily::IdTech1;
 	}
-	if (normalized == QStringLiteral("idtech2") || normalized == QStringLiteral("quake")) {
+	if (normalized == QStringLiteral("idtech2") || normalized == QStringLiteral("quake") || normalized == QStringLiteral("quake2")
+		|| normalized == QStringLiteral("hexen2") || normalized == QStringLiteral("halflife") || normalized == QStringLiteral("heretic2")
+		|| normalized == QStringLiteral("sin") || normalized == QStringLiteral("kingpin") || normalized == QStringLiteral("daikatana")
+		|| normalized == QStringLiteral("sof")) {
 		return GameEngineFamily::IdTech2;
 	}
-	if (normalized == QStringLiteral("idtech3") || normalized == QStringLiteral("quake3")) {
+	if (normalized == QStringLiteral("idtech3") || normalized == QStringLiteral("quake3") || normalized == QStringLiteral("rtcw")
+		|| normalized == QStringLiteral("wolfet") || normalized == QStringLiteral("jk2") || normalized == QStringLiteral("ja")
+		|| normalized == QStringLiteral("stvef") || normalized == QStringLiteral("sof2") || normalized == QStringLiteral("mohaa")
+		|| normalized == QStringLiteral("openarena") || normalized == QStringLiteral("xonotic")) {
 		return GameEngineFamily::IdTech3;
 	}
 	if (normalized == QStringLiteral("idtech4") || normalized == QStringLiteral("doom3") || normalized == QStringLiteral("quake4")
-		|| normalized == QStringLiteral("prey") || normalized == QStringLiteral("darkmod")) {
+		|| normalized == QStringLiteral("prey") || normalized == QStringLiteral("darkmod") || normalized == QStringLiteral("etqw")) {
 		return GameEngineFamily::IdTech4;
 	}
 	return GameEngineFamily::Unknown;
@@ -811,6 +1044,190 @@ QVector<GameDefinition> knownGameDefinitions()
 			QString(),
 			QStringLiteral("idtech4-dmap"),
 			QStringLiteral("darkmod"),
+		},
+		{
+			QStringLiteral("strife"),
+			QCoreApplication::translate("SlopStudioGameInstallation", "Strife"),
+			GameEngineFamily::IdTech1,
+			{
+				QStringLiteral("strife1.wad"),
+			},
+			QStringLiteral("doom"),
+			QStringLiteral("zdbsp"),
+			{},
+		},
+		{
+			QStringLiteral("hexen2"),
+			QCoreApplication::translate("SlopStudioGameInstallation", "Hexen II"),
+			GameEngineFamily::IdTech2,
+			{
+				QStringLiteral("data1/pak0.pak"),
+			},
+			QStringLiteral("quake"),
+			QStringLiteral("slopmap2"),
+			QStringLiteral("data1"),
+		},
+		{
+			QStringLiteral("halflife"),
+			QCoreApplication::translate("SlopStudioGameInstallation", "Half-Life (GoldSrc)"),
+			GameEngineFamily::IdTech2,
+			{
+				QStringLiteral("valve/halflife.wad"),
+			},
+			QStringLiteral("quake"),
+			QStringLiteral("slopmap2"),
+			QStringLiteral("valve"),
+		},
+		{
+			QStringLiteral("heretic2"),
+			QCoreApplication::translate("SlopStudioGameInstallation", "Heretic II"),
+			GameEngineFamily::IdTech2,
+			{
+				QStringLiteral("base/htic2-0.pak"),
+			},
+			QStringLiteral("quake2"),
+			QStringLiteral("slopmap2"),
+			QStringLiteral("base"),
+		},
+		{
+			QStringLiteral("sin"),
+			QCoreApplication::translate("SlopStudioGameInstallation", "SiN"),
+			GameEngineFamily::IdTech2,
+			{
+				QStringLiteral("base/pak0.sin"),
+			},
+			QStringLiteral("quake2"),
+			QStringLiteral("slopmap2"),
+			QStringLiteral("base"),
+		},
+		{
+			QStringLiteral("kingpin"),
+			QCoreApplication::translate("SlopStudioGameInstallation", "Kingpin: Life of Crime"),
+			GameEngineFamily::IdTech2,
+			{},
+			QStringLiteral("quake2"),
+			QStringLiteral("slopmap2"),
+			QStringLiteral("main"),
+		},
+		{
+			QStringLiteral("daikatana"),
+			QCoreApplication::translate("SlopStudioGameInstallation", "Daikatana"),
+			GameEngineFamily::IdTech2,
+			{
+				QStringLiteral("data/pak1.pak"),
+			},
+			QStringLiteral("quake2"),
+			QStringLiteral("slopmap2"),
+			QStringLiteral("data"),
+		},
+		{
+			QStringLiteral("sof"),
+			QCoreApplication::translate("SlopStudioGameInstallation", "Soldier of Fortune"),
+			GameEngineFamily::IdTech2,
+			{},
+			QStringLiteral("quake2"),
+			QStringLiteral("slopmap2"),
+			QStringLiteral("base"),
+		},
+		{
+			QStringLiteral("rtcw"),
+			QCoreApplication::translate("SlopStudioGameInstallation", "Return to Castle Wolfenstein"),
+			GameEngineFamily::IdTech3,
+			{
+				QStringLiteral("main/sp_pak1.pk3"),
+			},
+			QStringLiteral("quake3"),
+			QStringLiteral("slopmap3"),
+			QStringLiteral("main"),
+		},
+		{
+			QStringLiteral("wolfet"),
+			QCoreApplication::translate("SlopStudioGameInstallation", "Wolfenstein: Enemy Territory"),
+			GameEngineFamily::IdTech3,
+			{
+				QStringLiteral("etmain/pak0.pk3"),
+			},
+			QStringLiteral("quake3"),
+			QStringLiteral("slopmap3"),
+			QStringLiteral("etmain"),
+		},
+		{
+			QStringLiteral("jk2"),
+			QCoreApplication::translate("SlopStudioGameInstallation", "Star Wars Jedi Knight II: Jedi Outcast"),
+			GameEngineFamily::IdTech3,
+			{},
+			QStringLiteral("quake3"),
+			QStringLiteral("slopmap3"),
+			QStringLiteral("base"),
+		},
+		{
+			QStringLiteral("ja"),
+			QCoreApplication::translate("SlopStudioGameInstallation", "Star Wars Jedi Knight: Jedi Academy"),
+			GameEngineFamily::IdTech3,
+			{},
+			QStringLiteral("quake3"),
+			QStringLiteral("slopmap3"),
+			QStringLiteral("base"),
+		},
+		{
+			QStringLiteral("stvef"),
+			QCoreApplication::translate("SlopStudioGameInstallation", "Star Trek: Voyager – Elite Force"),
+			GameEngineFamily::IdTech3,
+			{
+				QStringLiteral("baseEF/pak0.pk3"),
+			},
+			QStringLiteral("quake3"),
+			QStringLiteral("slopmap3"),
+			QStringLiteral("baseEF"),
+		},
+		{
+			QStringLiteral("sof2"),
+			QCoreApplication::translate("SlopStudioGameInstallation", "Soldier of Fortune II: Double Helix"),
+			GameEngineFamily::IdTech3,
+			{
+				QStringLiteral("base/therest.pk3"),
+			},
+			QStringLiteral("quake3"),
+			QStringLiteral("slopmap3"),
+			QStringLiteral("base"),
+		},
+		{
+			QStringLiteral("mohaa"),
+			QCoreApplication::translate("SlopStudioGameInstallation", "Medal of Honor: Allied Assault"),
+			GameEngineFamily::IdTech3,
+			{},
+			QStringLiteral("quake3"),
+			QStringLiteral("slopmap3"),
+			QStringLiteral("main"),
+		},
+		{
+			QStringLiteral("openarena"),
+			QCoreApplication::translate("SlopStudioGameInstallation", "OpenArena"),
+			GameEngineFamily::IdTech3,
+			{
+				QStringLiteral("baseoa/pak0.pk3"),
+			},
+			QStringLiteral("quake3"),
+			QStringLiteral("slopmap3"),
+			QStringLiteral("baseoa"),
+		},
+		{
+			QStringLiteral("xonotic"),
+			QCoreApplication::translate("SlopStudioGameInstallation", "Xonotic / Nexuiz"),
+			GameEngineFamily::IdTech3,
+			{},
+			QStringLiteral("quake3"),
+			QStringLiteral("slopmap3"),
+			QStringLiteral("data"),
+		},
+		{
+			QStringLiteral("etqw"),
+			QCoreApplication::translate("SlopStudioGameInstallation", "Enemy Territory: Quake Wars"),
+			GameEngineFamily::IdTech4,
+			{},
+			QString(),
+			QStringLiteral("idtech4-dmap"),
+			QStringLiteral("base"),
 		},
 	};
 }

@@ -576,6 +576,30 @@ lists the `changed` settings. Doom maps report but refuse changes with exit
 code 4, as does disabling a mod that is not enabled; option mistakes exit 2.
 See [Check maps and entities](levels.md#check-maps-and-entities).
 
+## List, inspect and export game and mod packs
+
+```sh
+slopstudio --cli map packs --json
+slopstudio --cli map packs --engine idtech2 --json
+slopstudio --cli map pack-inspect quake --mods mod-quake-ad,mod-quake-copper --export-fgd quake_ad.fgd --overwrite
+slopstudio --cli map pack-detect maps/start.map --json
+slopstudio --cli map new --game quake --mods mod-quake-ad --preset room --output maps/crypt.map --json
+slopstudio --cli entity validate maps/crypt.map --pack quake --mods mod-quake-ad --json
+```
+
+`map packs` lists all 31 built-in idTech 1–4 game packs and 42 compatible mod
+packs, optionally filtered by `--engine idtech1|idtech2|idtech3|idtech4` or
+`--game <gamePackId>`, and scans repeatable `--custom-dir` folders for custom
+`.sloppack.json` packs and TrenchBroom `GameConfig.cfg` files. `map
+pack-inspect <gamePackId>` layers compatible `--mods` (or repeatable `--mod`),
+inspects an entity class (`--class NAME`) or DoomEd thing (`--thing NUM`), or
+exports the resolved pack via `--export-json`, `--export-fgd` or `--export-def`.
+`map pack-detect <map>` detects the best matching game and mod packs from a
+map's headers, UDMF namespace, DoomEd things, entity classes and `_tb_mod`
+folders. `map new` accepts any built-in game pack ID (including `doom-udmf`)
+with optional `--mods`, and `entity validate` accepts `--pack` and `--mods` as
+an alternative to `--definitions`. See [Game and mod packs](levels.md#game-and-mod-packs).
+
 ## Check and repair map health
 
 ```sh

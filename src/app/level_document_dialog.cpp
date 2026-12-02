@@ -1,4 +1,5 @@
 #include "app/level_document_dialog.h"
+#include "core/level_game_packs.h"
 #include "core/studio_settings.h"
 
 #include <QCheckBox>
@@ -49,24 +50,39 @@ NewLevelMapDialog::NewLevelMapDialog(QWidget* parent) : QDialog(parent)
 	m_name->setMaxLength(128);
 	m_game = new QComboBox;
 	m_game->setObjectName(QStringLiteral("newMapGame"));
-	m_game->setAccessibleName(tr("Game format"));
-	m_game->setAccessibleDescription(tr("The map dialect and default compiler profile."));
-	const QList<QPair<QString, QString>> games {
-		{QStringLiteral("quake"), tr("Quake")},
-		{QStringLiteral("quake2"), tr("Quake II")},
-		{QStringLiteral("quake3"), tr("Quake III Arena")},
-		{QStringLiteral("doom3"), tr("Doom 3")},
-		{QStringLiteral("quake4"), tr("Quake 4")},
-		{QStringLiteral("prey"), tr("Prey")},
-		{QStringLiteral("darkmod"), tr("The Dark Mod")},
-		{QStringLiteral("doom"), tr("Doom (binary)")},
-		{QStringLiteral("hexen"), tr("Hexen (binary)")},
+	m_game->setAccessibleName(tr("Game pack"));
+	m_game->setAccessibleDescription(tr("The idTech 1-4 game pack, map dialect, starter materials, and default compiler profile."));
+	const auto enginePrefix = [](GameEngineFamily family) {
+		switch (family) {
+		case GameEngineFamily::IdTech1:
+			return QStringLiteral("idTech 1");
+		case GameEngineFamily::IdTech2:
+			return QStringLiteral("idTech 2");
+		case GameEngineFamily::IdTech3:
+			return QStringLiteral("idTech 3");
+		case GameEngineFamily::IdTech4:
+			return QStringLiteral("idTech 4");
+		case GameEngineFamily::Unknown:
+			break;
+		}
+		return QStringLiteral("Custom");
 	};
-	for (const auto& [game, name] : games) {
-		m_game->addItem(name, game);
+	for (const LevelGamePack& pack : builtinLevelGamePacks()) {
+		m_game->addItem(QStringLiteral("[%1] %2").arg(enginePrefix(pack.engineFamily), pack.displayName), pack.id);
 	}
-	m_game->setCurrentIndex(2);
-	form->addRow(tr("Game format"), m_game);
+	const int defaultIndex = m_game->findData(QStringLiteral("quake3"));
+	m_game->setCurrentIndex(defaultIndex >= 0 ? defaultIndex : 0);
+	form->addRow(tr("Game pack"), m_game);
+
+	m_mods = new QListWidget;
+	m_mods->setObjectName(QStringLiteral("newMapMods"));
+	m_mods->setAccessibleName(tr("Compatible mod packs"));
+	m_mods->setAccessibleDescription(tr("Optional compatible mod packs layered onto the new map."));
+	m_mods->setAlternatingRowColors(true);
+	m_mods->setMinimumHeight(52);
+	m_mods->setMaximumHeight(112);
+	form->addRow(tr("Mod packs"), m_mods);
+
 	m_preset = new QComboBox;
 	m_preset->setObjectName(QStringLiteral("newMapPreset"));
 	m_preset->setAccessibleName(tr("Starting geometry"));
@@ -80,27 +96,69 @@ NewLevelMapDialog::NewLevelMapDialog(QWidget* parent) : QDialog(parent)
 	m_wall = field(QStringLiteral("newMapWall"), tr("Wall texture"), {},
 				   tr("An asset name from your game or package. Empty uses the format default."));
 	m_floor = field(QStringLiteral("newMapFloor"), tr("Floor texture"), {},
-					tr("Empty uses the wall texture for brush maps, or the game's own flat for Doom and Hexen maps (FLOOR4_8 or F_009)."));
+					tr("Empty uses the wall texture for brush maps, or the game's own flat for Doom-family maps."));
 	m_ceiling = field(QStringLiteral("newMapCeiling"), tr("Ceiling texture"), {},
-					  tr("Empty uses the wall texture for brush maps, or the game's own flat for Doom and Hexen maps (CEIL3_5 or F_082)."));
+					  tr("Empty uses the wall texture for brush maps, or the game's own flat for Doom-family maps."));
+	const auto rebuildMods = [this, form]() {
+		const QString gameId = m_game->currentData().toString();
+		m_mods->clear();
+		const QVector<LevelModPack> mods = levelModPacksForGame(gameId);
+		for (const LevelModPack& mod : mods) {
+			QString label = mod.displayName;
+			if (!mod.modDirectory.isEmpty()) {
+				label += QStringLiteral(" [%1]").arg(mod.modDirectory);
+			}
+			auto* item = new QListWidgetItem(label, m_mods);
+			item->setFlags(item->flags() | Qt::ItemIsUserCheckable | Qt::ItemIsEnabled | Qt::ItemIsSelectable);
+			item->setData(Qt::UserRole, mod.id);
+			item->setCheckState(Qt::Unchecked);
+			item->setToolTip(mod.description);
+		}
+		const bool hasMods = !mods.isEmpty();
+		m_mods->setVisible(hasMods);
+		if (QWidget* lbl = form->labelForField(m_mods)) {
+			lbl->setVisible(hasMods);
+		}
+	};
 	const auto update = [this, form]() {
-		const QString game = m_game->currentData().toString();
-		const bool doom = game == QStringLiteral("doom") || game == QStringLiteral("hexen");
-		const bool idTech4 = game == QStringLiteral("doom3") || game == QStringLiteral("quake4") || game == QStringLiteral("prey")
-			|| game == QStringLiteral("darkmod");
+		const QString gameId = m_game->currentData().toString();
+		LevelGamePack pack;
+		const bool havePack = levelGamePackForId(gameId, &pack);
+		const bool doom = havePack ? (pack.mapFormat == LevelMapFormat::DoomWad)
+								   : (gameId == QStringLiteral("doom") || gameId == QStringLiteral("hexen"));
+		const bool idTech4 = havePack && pack.engineFamily == GameEngineFamily::IdTech4;
+		const bool idTech3 = havePack && pack.engineFamily == GameEngineFamily::IdTech3;
 		m_marker->setVisible(doom);
 		form->labelForField(m_marker)->setVisible(doom);
 		for (auto* edit : {m_wall, m_floor, m_ceiling}) {
 			edit->setEnabled(m_preset->currentData().toBool());
 		}
 		// What an empty field gives: the names createLevelMap() uses.
-		m_wall->setPlaceholderText(idTech4 ? QStringLiteral("textures/common/caulk")
-								   : game == QStringLiteral("quake3") ? QStringLiteral("common/caulk")
-								   : doom ? levelMapDoomDefaultTextures(game == QStringLiteral("hexen") ? LevelMapDoomFormat::Hexen : LevelMapDoomFormat::Doom).wall
-										  : QStringLiteral("WALL"));
+		const bool legacyVanilla = gameId == QStringLiteral("quake") || gameId == QStringLiteral("quake2")
+			|| gameId == QStringLiteral("quake3") || gameId == QStringLiteral("doom3") || gameId == QStringLiteral("quake4")
+			|| gameId == QStringLiteral("prey") || gameId == QStringLiteral("darkmod");
+		const QString wallPlaceholder = doom
+			? (!pack.materials.wall.isEmpty() ? pack.materials.wall : levelMapDoomDefaultTextures(LevelMapDoomFormat::Doom).wall)
+			: (legacyVanilla ? (idTech4 ? QStringLiteral("textures/common/caulk") : idTech3 ? QStringLiteral("common/caulk") : QStringLiteral("WALL"))
+							 : (!pack.materials.wall.isEmpty() ? pack.materials.wall : QStringLiteral("WALL")));
+		m_wall->setPlaceholderText(wallPlaceholder);
+		if (doom && !pack.materials.floor.isEmpty()) {
+			m_floor->setPlaceholderText(pack.materials.floor);
+		} else {
+			m_floor->setPlaceholderText(QString());
+		}
+		if (doom && !pack.materials.ceiling.isEmpty()) {
+			m_ceiling->setPlaceholderText(pack.materials.ceiling);
+		} else {
+			m_ceiling->setPlaceholderText(QString());
+		}
 	};
-	connect(m_game, &QComboBox::currentIndexChanged, this, update);
+	connect(m_game, &QComboBox::currentIndexChanged, this, [rebuildMods, update]() {
+		rebuildMods();
+		update();
+	});
 	connect(m_preset, &QComboBox::currentIndexChanged, this, update);
+	rebuildMods();
 	update();
 	scroll->setWidget(content);
 	layout->addWidget(scroll);
@@ -141,6 +199,17 @@ LevelMapCreateRequest NewLevelMapDialog::request() const
 	result.wallTexture = m_wall->text().trimmed();
 	result.floorTexture = m_floor->text().trimmed();
 	result.ceilingTexture = m_ceiling->text().trimmed();
+	if (m_mods) {
+		for (int row = 0; row < m_mods->count(); ++row) {
+			const QListWidgetItem* item = m_mods->item(row);
+			if (item && item->checkState() == Qt::Checked) {
+				const QString modId = item->data(Qt::UserRole).toString();
+				if (!modId.isEmpty()) {
+					result.modPacks << modId;
+				}
+			}
+		}
+	}
 	return result;
 }
 

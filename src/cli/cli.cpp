@@ -41,6 +41,8 @@
 #include "cli/level_clipboard.h"
 #include "cli/level_map_transfer.h"
 #include "cli/level_map_properties.h"
+#include "cli/level_game_packs.h"
+#include "core/level_game_packs.h"
 #include "cli/level_map_repair.h"
 #include "core/level_map_health.h"
 #include "cli/level_map_script.h"
@@ -389,7 +391,10 @@ QVector<CliCommandDescriptor> cliCommandDescriptors()
 		{QStringLiteral("map"), QStringLiteral("face-flags"), QCoreApplication::translate("LevelFaceFlagsCli", "Read or change the content and surface flags and value of Quake II and Quake III brush faces, as the Flags section of the Levels Surfaces tab does. Name faces with repeatable --object brush:ID or entity:ID and --face brushId:faceNumber (one-based). Without changes it reports each face's flags by name and, with no faces, the game's flag names. Changes: --set-content, --clear-content, --set-surface and --clear-surface take comma-separated flag names (such as playerclip,water) or numbers (decimal or 0x hex); --value N sets the surface value; --clear-all clears every flag but detail and sets the value to 0, as NetRadiant Custom's Unset does. Other bits stay as they are; the detail flag belongs to map detail. Hidden faces, locked layers and faces outside the --context group are refused. One undo step; requires --output, with --dry-run and --overwrite."), {QStringLiteral("slopstudio --cli map face-flags ./maps/base.map --face 3:1 --json"), QStringLiteral("slopstudio --cli map face-flags ./maps/base.map --object brush:3 --set-content playerclip --clear-surface light --output ./maps/base-clip.map --json"), QStringLiteral("slopstudio --cli map face-flags ./maps/base.map --face 3:2 --set-surface light --value 300 --output ./maps/base-light.map")}, true, true, true},
 		{QStringLiteral("map"), QStringLiteral("face-attributes"), QCoreApplication::translate("LevelFaceAttributesCli", "Read or set the texture offset, scale and rotation of brush faces, as the Face section of the Levels Surfaces tab does. Name faces with repeatable --object brush:ID or entity:ID and --face brushId:faceNumber (one-based). Without changes it reports each face's values in its own format and what the Face section shows for them all, with mixed values as null. Changes: --offset-u and --offset-v set texels, --scale-u and --scale-v map units per texel (never 0) and --rotation degrees, each face in its own format; --pivot X,Y,Z keeps that map point's place on the texture through a new scale or rotation, as the Face section's turn and stretch handles do; --move U,V then moves the texture by texels. Brush-primitive faces need the image size: --texture-size W,H or --package. Hidden faces, locked layers and faces outside the --context group are refused. One undo step; requires --output, with --dry-run and --overwrite."), {QStringLiteral("slopstudio --cli map face-attributes ./maps/base.map --face 3:1 --json"), QStringLiteral("slopstudio --cli map face-attributes ./maps/base.map --object brush:3 --scale-u 0.5 --scale-v 0.5 --output ./maps/base-fine.map"), QStringLiteral("slopstudio --cli map face-attributes ./maps/base.map --face 3:2 --rotation 30 --pivot 0,64,128 --output ./maps/base-turned.map --json")}, true, true, true},
 		{QStringLiteral("map"), QStringLiteral("edit-uv"), QCoreApplication::translate("LevelUvEditCli", "List or edit one brush face's winding or one patch's control points in texture space, as the Levels UV Editor does. Name it with --target face:brushId:faceNumber (one-based) or patch:id. Without a change it lists each point's world position and texel coordinates (U to the right and V down the image). Changes, in texels: --move-point N --to U,V moves a face's whole texture so point N reads U,V, or sets patch control point N; --offset U,V adds to every coordinate (only a patch's --points list when given); --rotate DEG turns clockwise as the UV Editor draws texture space, about --anchor N or the centre of the points that turn. The camera UV tool's changes: --stretch U,V multiplies the texels across the surface along U and V, and --skew-u K or --skew-v K adds K texels of U per texel of V (or of V per texel of U), about --pivot U,V or the centre; a face's stretch sets its scale values, and a classic face takes a skew only with --allow-valve220. --rows and --columns choose a patch's control points by row or column. A classic face that cannot hold a turn exactly takes the nearest classic mapping unless --allow-valve220 converts it to Valve 220. Brush-primitive faces and patches count repeats, so they need the image size: --texture-size W,H or --package. Hidden and locked targets, and targets outside the --context group, are refused. One undo step; requires --output, with --dry-run and --overwrite."), {QStringLiteral("slopstudio --cli map edit-uv ./maps/base.map --target face:3:1 --json"), QStringLiteral("slopstudio --cli map edit-uv ./maps/base.map --target face:3:1 --rotate 15 --anchor 1 --output ./maps/base-turned.map"), QStringLiteral("slopstudio --cli map edit-uv ./maps/curves.map --target patch:0 --move-point 5 --to 32,16 --texture-size 128,128 --output ./maps/curves-uv.map --json"), QStringLiteral("slopstudio --cli map edit-uv ./maps/base.map --target face:3:1 --stretch 2,1 --pivot 0,0 --output ./maps/base-stretched.map")}, true, true, true},
-		{QStringLiteral("map"), QStringLiteral("new"), QStringLiteral("Create an empty map or starter room for Quake, Quake II, Quake III, Doom 3 (doom3), Quake 4 (quake4), Prey (prey), The Dark Mod (darkmod), Doom, or Hexen. idTech4 maps get a Version header, brushDef3 brushes and named entities."), {QStringLiteral("slopstudio --cli map new --game quake3 --preset room --output ./maps/arena.map --dry-run --json"), QStringLiteral("slopstudio --cli map new --game doom3 --preset room --output ./maps/test.map --dry-run --json")}, true, true, true},
+		{QStringLiteral("map"), QStringLiteral("new"), QStringLiteral("Create an empty map or starter room for any built-in idTech 1-4 game pack (doom, doom2, heretic, hexen, strife, chex-quest, doom-udmf, quake, hexen2, halflife, quake2, heretic2, sin, kingpin, daikatana, sof, quake3, rtcw, wolfet, jk2, ja, stvef, sof2, mohaa, openarena, xonotic, doom3, quake4, prey, darkmod, etqw) with optional compatible --mods id1,id2 (or repeatable --mod id). idTech 4 maps write a Version header and named entities; doom-udmf writes a UDMF TEXTMAP WAD."), {QStringLiteral("slopstudio --cli map new --game quake3 --preset room --output ./maps/arena.map --dry-run --json"), QStringLiteral("slopstudio --cli map new --game quake --mods mod-quake-ad --preset room --output ./maps/crypt.map --dry-run --json"), QStringLiteral("slopstudio --cli map new --game doom-udmf --preset room --output ./maps/e1m1.wad --dry-run --json")}, true, true, true},
+		{QStringLiteral("map"), QStringLiteral("packs"), QStringLiteral("List all built-in (and optional --custom-dir) idTech 1-4 level editor game packs and compatible mod packs, filtered by optional --engine idtech1|idtech2|idtech3|idtech4 or --game <gamePackId>."), {QStringLiteral("slopstudio --cli map packs --json"), QStringLiteral("slopstudio --cli map packs --engine idtech2 --json"), QStringLiteral("slopstudio --cli map packs --game quake --json")}},
+		{QStringLiteral("map"), QStringLiteral("pack-inspect"), QStringLiteral("Resolve a game pack with optional compatible --mods id1,id2 (or repeatable --mod id), inspect its merged entities, DoomEd things, specials, flags and smart tags (--full, --class NAME, --thing NUM), or export via --export-json, --export-fgd, or --export-def (with --overwrite)."), {QStringLiteral("slopstudio --cli map pack-inspect quake --mods mod-quake-ad --json"), QStringLiteral("slopstudio --cli map pack-inspect doom2 --mods mod-boom-mbf21,mod-id24 --thing 3007 --json"), QStringLiteral("slopstudio --cli map pack-inspect quake3 --mods mod-q3-cpma --export-fgd ./q3_cpma.fgd --overwrite")}, true, true, true},
+		{QStringLiteral("map"), QStringLiteral("pack-detect"), QStringLiteral("Detect the best matching idTech 1-4 game pack and mod packs for a Doom WAD or Quake-family .map file using headers, UDMF namespaces, entity classes, DoomEd things, and _tb_mod folders."), {QStringLiteral("slopstudio --cli map pack-detect ./maps/start.map --json"), QStringLiteral("slopstudio --cli map pack-detect ./maps/e1m1.wad --map-name E1M1 --json")}},
 		{QStringLiteral("map"), QStringLiteral("generate"), QStringLiteral("Generate a sealed level from a prompt for Quake, Quake II, Quake III, or Doom: rules plan it, or --planner ai asks your text model; --generator quake-mapgen builds it with Quake-MapGen (capture the flag, map formats, analysis); --preview draws the layout."), {QStringLiteral("slopstudio --cli map generate --prompt \"gothic castle with lava, 8 rooms, seed 42\" --game quake --output ./maps/generated.map --preview ./maps/generated.png"), QStringLiteral("slopstudio --cli map generate --generator quake-mapgen --prompt \"Quake 3 capture the flag, 8 rooms, seed 7\" --format q3-brush-primitives --output ./maps/ctf.map --report ./maps/ctf.json"), QStringLiteral("slopstudio --cli map generate --prompt \"quake 3 duel arena\" --planner ai --dry-run")}, true, true, true},
 		{QStringLiteral("map"), QStringLiteral("plan"), QStringLiteral("Make a level's room-and-connection plan without building it, by rules or by your text model, to review or edit before map generate --plan; --generator quake-mapgen shows Quake-MapGen's semantic plan."), {QStringLiteral("slopstudio --cli map plan --prompt \"doom tech base, 6 rooms\" --output ./plan.json"), QStringLiteral("slopstudio --cli map plan --prompt \"deathmatch for 8 players\" --planner ai --provider local-offline --json"), QStringLiteral("slopstudio --cli map plan --generator quake-mapgen --prompt \"Quake 1 single-player castle, 6 rooms\" --json")}, true, true, true},
 		{QStringLiteral("map"), QStringLiteral("ai-edit"), QStringLiteral("Ask your text model for edits to a Quake-family .map in checked actions (add entity, set or remove a key, add a box, retexture, move, delete); review them, then --output writes the map with the ready ones. --proposal reviews a saved proposal with no model."), {QStringLiteral("slopstudio --cli map ai-edit ./maps/start.map --prompt \"add a light above each player start\" --save-proposal ./edits.json"), QStringLiteral("slopstudio --cli map ai-edit ./maps/start.map --proposal ./edits.json --only 1,2 --output ./maps/start-lit.map")}, true, true, true},
@@ -8334,6 +8339,20 @@ int runMapNewCommand(const QStringList& args, CliOutputFormat format)
 	}
 	LevelMapCreateRequest request;
 	if (hasOption(args, QStringLiteral("--game"))) { request.game = optionValue(args, QStringLiteral("--game")); }
+	for (const QString& csv : optionValues(args, QStringLiteral("--mods"))) {
+		for (const QString& part : csv.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+			const QString modId = part.trimmed();
+			if (!modId.isEmpty() && !request.modPacks.contains(modId, Qt::CaseInsensitive)) {
+				request.modPacks << modId;
+			}
+		}
+	}
+	for (const QString& mod : optionValues(args, QStringLiteral("--mod"))) {
+		const QString modId = mod.trimmed();
+		if (!modId.isEmpty() && !request.modPacks.contains(modId, Qt::CaseInsensitive)) {
+			request.modPacks << modId;
+		}
+	}
 	request.name = QFileInfo(output).completeBaseName(); request.starterRoom = preset == QStringLiteral("room");
 	if (hasOption(args, QStringLiteral("--map"))) { request.mapName = optionValue(args, QStringLiteral("--map")).toUpper(); }
 	request.wallTexture = optionValue(args, QStringLiteral("--texture"));
@@ -15631,15 +15650,41 @@ int runEntityValidateCommand(const QString& commandName, const QString& mapPath,
 		return printCliError(commandName, levelMapLoadFailureCode(request), QStringLiteral("Unable to load map: %1").arg(error), format);
 	}
 
-	const QStringList paths = entityDefinitionPathsFromArgs(args, tokens, 3);
-	if (paths.isEmpty()) {
-		return printCliError(commandName, CliExitCode::Usage,
-			QStringLiteral("%1 requires --definitions <path> one or more times, or --project-root <path>.").arg(commandName), format);
+	EntityDefinitionCatalogue catalogue;
+	const QString packId = optionValue(args, QStringLiteral("--pack")).trimmed();
+	if (!packId.isEmpty()) {
+		QStringList modIds;
+		for (const QString& csv : optionValues(args, QStringLiteral("--mods"))) {
+			for (const QString& part : csv.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+				const QString trimmed = part.trimmed();
+				if (!trimmed.isEmpty() && !modIds.contains(trimmed, Qt::CaseInsensitive)) {
+					modIds << trimmed;
+				}
+			}
+		}
+		for (const QString& mod : optionValues(args, QStringLiteral("--mod"))) {
+			const QString trimmed = mod.trimmed();
+			if (!trimmed.isEmpty() && !modIds.contains(trimmed, Qt::CaseInsensitive)) {
+				modIds << trimmed;
+			}
+		}
+		const LevelResolvedPack resolved = resolveLevelGamePack(packId, modIds);
+		if (!resolved.valid) {
+			return printCliError(commandName, CliExitCode::NotFound,
+				resolved.warnings.isEmpty() ? QStringLiteral("Unknown game pack: %1").arg(packId) : resolved.warnings.join(QLatin1Char(' ')), format);
+		}
+		catalogue = resolved.entities;
+	} else {
+		const QStringList paths = entityDefinitionPathsFromArgs(args, tokens, 3);
+		if (paths.isEmpty()) {
+			return printCliError(commandName, CliExitCode::Usage,
+				QStringLiteral("%1 requires --definitions <path>, --pack <gamePackId>, or --project-root <path>.").arg(commandName), format);
+		}
+		catalogue = loadEntityDefinitions(paths, !hasOption(args, QStringLiteral("--no-recursive")));
 	}
-	const EntityDefinitionCatalogue catalogue = loadEntityDefinitions(paths, !hasOption(args, QStringLiteral("--no-recursive")));
 	if (catalogue.isEmpty()) {
 		return printCliError(commandName, CliExitCode::NotFound,
-			catalogue.error.isEmpty() ? QStringLiteral("No entity definitions were loaded from the given paths.") : catalogue.error, format);
+			catalogue.error.isEmpty() ? QStringLiteral("No entity definitions were loaded from the given paths or pack.") : catalogue.error, format);
 	}
 
 	const EntityValidationReport report = validateLevelMapEntities(document, catalogue);
@@ -17699,6 +17744,25 @@ int runSubcommand(const QStringList& args)
 		}
 		const QString mapPath = hasOption(args, QStringLiteral("--input")) ? optionValue(args, QStringLiteral("--input")) : tokens.value(2);
 		if (action == QStringLiteral("new")) { return runMapNewCommand(args, format); }
+		if (action == QStringLiteral("packs") || action == QStringLiteral("pack-inspect") || action == QStringLiteral("pack-detect")) {
+			const auto result = action == QStringLiteral("packs") ? cli::runLevelMapPacks(args)
+				: action == QStringLiteral("pack-inspect")        ? cli::runLevelMapPackInspect(args)
+																  : cli::runLevelMapPackDetect(args);
+			const QString command = QStringLiteral("map ") + action;
+			if (result.exitCode != 0) {
+				return printCliError(command, static_cast<CliExitCode>(result.exitCode), result.error, format);
+			}
+			if (format == CliOutputFormat::Json) {
+				auto output = cliResultJson(command);
+				for (auto it = result.payload.begin(); it != result.payload.end(); ++it) {
+					output.insert(it.key(), it.value());
+				}
+				printJson(output);
+			} else {
+				std::cout << text(result.lines.join(QLatin1Char('\n'))) << '\n';
+			}
+			return 0;
+		}
 		if (action == QStringLiteral("repeat")) { return runMapRepeatCommand(mapPath, args, format); }
 		if (action == QStringLiteral("inspect-udmf") || action == QStringLiteral("edit-udmf")) { return runMapUdmfCommand(action, mapPath, args, format); }
 		if (action == QStringLiteral("export-prefab") || action == QStringLiteral("inspect-prefab") || action == QStringLiteral("insert-prefab")) { return runMapPrefabCommand(action,mapPath,args,format); }

@@ -6,6 +6,21 @@ does not establish completion. Each area below needs working authoring controls,
 shared service/CLI behavior where meaningful, persistence, and direct evidence.
 Changes must preserve the module-harmony rule in `AGENTS.md`.
 
+## Game and mod packs
+
+The level editor includes a unified, data-driven game and mod pack system
+(`core/level_game_packs.*`, `app/level_game_packs_dialog.*`,
+`app/level_game_packs_actions.cpp`, `cli/level_game_packs.*`) covering 31
+built-in idTech 1–4 games and 42 compatible mod packs. Packs layer entity
+definitions (including class extensions onto existing classes such as
+`worldspawn`), idTech 1 DoomEd things, linedef/sector specials with Hexen and
+UDMF argument labels, flag bitmasks, surface/content flags, smart filter tags,
+starter materials, compiler hints and `_tb_mod` mod directories. Users can
+import custom `.sloppack.json` packs or TrenchBroom `GameConfig.cfg` files, and
+export resolved packs to JSON, Valve `.fgd` or Radiant `.def`. Status: Partial
+(covered by core, UI and CLI smoke tests; real-project testing across every
+target game remains open).
+
 ## Generated levels
 
 **Generate** on the Levels header (or `map generate`) builds a sealed,

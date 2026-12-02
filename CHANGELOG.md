@@ -279,6 +279,7 @@ release is cut; [docs/RELEASING.md](docs/RELEASING.md) explains how.
 - Levels: added **Bevel Brush…** (map.bevelBrush, map bevel) for convex chamfer and 1–6 segment rounded edge bevelling with optional corner facets, custom bevel material, single-edge targeting from **Edit Edges** mode, dialect preservation, and one-undo atomicity.
 - Levels: added lossless Quake III patch splitting (**Split Patch Rows**, **Split Patch Columns**, map split-patch) and boundary-matched **Merge Patches** (map merge-patches) handling reversed and 90-degree rotated neighbours within the 31-point limit in one undo step.
 - Levels: implemented runtime asset-path loading for worldspawn's _tb_mod enabled mods across the 3D camera, material/shader evaluator, surface tools, **Materials**, and **Textures** browser, with resolved/missing mod feedback in the **Mods** inspector.
+- Levels: added the built-in **Game & Mod Packs** library covering 31 idTech 1–4 games and 42 stackable mod packs, with automatic map pack detection, a searchable two-pane **Game & Mod Packs** browser, **Map** sidebar pack controls, document-bar pack badge, Doom/Heretic/Hexen/Strife/UDMF thing/special/flag inspector integration, custom `.sloppack.json` and TrenchBroom `GameConfig.cfg` import, JSON/FGD/DEF export, and CLI parity (`map packs`, `map pack-inspect`, `map pack-detect`, `map new --mods`, `entity validate --pack`).
 
 ### Changed
 

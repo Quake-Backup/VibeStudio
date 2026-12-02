@@ -69,10 +69,13 @@ const QStringList& commonBrushClasses()
 
 EntityDefinitionCatalogue ApplicationShell::levelEntityCatalogue() const
 {
-	// The project's own definitions win; without them the map's game brings
-	// its starter catalogue.
+	// The project's own definitions win; without them the active game & mod
+	// pack provides the full catalogue.
 	if (!m_entityDefinitions.isEmpty()) {
 		return m_entityDefinitions;
+	}
+	if (m_activeLevelPack.valid && !m_activeLevelPack.entities.isEmpty()) {
+		return m_activeLevelPack.entities;
 	}
 	// An idTech4 map shares the Quake III text form but not its classes.
 	if (levelMapIsIdTech4(m_levelMapDocument)) {
@@ -1572,15 +1575,21 @@ void ApplicationShell::intersectLevelMapSelectionFromUi()
 
 void ApplicationShell::refreshBuiltinEntityDefinitions()
 {
+	refreshActiveLevelPack(false);
+
 	// A project's own definitions always win.
 	if (!m_entityDefinitions.isEmpty() && !m_entityDefinitionsBuiltin) {
 		return;
 	}
+	const QString packKey = m_activeLevelPack.valid
+		? QStringLiteral("pack:%1+%2").arg(m_activeLevelPack.game.id, m_activeLevelPack.modIds().join(QLatin1Char(',')))
+		: QString();
+
 	if (levelMapIsIdTech4(m_levelMapDocument)) {
 		// The entityDefs the game itself reads (the active idTech4
 		// installation's packages and the project's def/ folder) are read
-		// once per project and installation, in the background; the minimal
-		// built-in classes stand in meanwhile and when there are none.
+		// once per project and installation, in the background; the active
+		// idTech 4 game & mod pack stands in meanwhile and when there are none.
 		const QString key = m_settings.currentProjectPath() + u'|' + selectedGameInstallationId();
 		const bool named = m_entityDefinitionPath && !m_entityDefinitionPath->text().trimmed().isEmpty();
 		const bool gameDefinitions = m_entityDefinitionsBuiltin && m_entityDefinitionsBuiltinGame == QStringLiteral("idtech4-game");
@@ -1588,7 +1597,7 @@ void ApplicationShell::refreshBuiltinEntityDefinitions()
 		const bool stale = property("slopstudioIdTech4DefinitionsKey").toString() != key;
 		// Another engine's map replaced the game's classes since they were read.
 		const bool replaced = !stale && !gameDefinitions && !reading && property("slopstudioIdTech4DefinitionsFound").toBool();
-		if (!named && (stale || replaced)) {
+		if (!named && m_levelPackAutoDetect && (stale || replaced)) {
 			setProperty("slopstudioIdTech4DefinitionsKey", key);
 			setProperty("slopstudioIdTech4DefinitionsFound", false);
 			GameInstallationProfile installation;
@@ -1603,17 +1612,21 @@ void ApplicationShell::refreshBuiltinEntityDefinitions()
 				});
 			}
 		}
-		const QString builtinId = QStringLiteral("idtech4");
-		if (gameDefinitions || (m_entityDefinitionsBuiltin && m_entityDefinitionsBuiltinGame == builtinId)) {
+		const QString builtinId = !packKey.isEmpty() ? packKey : QStringLiteral("idtech4");
+		if ((gameDefinitions && m_levelPackAutoDetect) || (m_entityDefinitionsBuiltin && m_entityDefinitionsBuiltinGame == builtinId)) {
 			return;
 		}
-		m_entityDefinitions = builtinIdTech4EntityDefinitions();
+		m_entityDefinitions = (m_activeLevelPack.valid && !m_activeLevelPack.entities.isEmpty())
+			? m_activeLevelPack.entities
+			: builtinIdTech4EntityDefinitions();
 		m_entityDefinitionsBuiltin = true;
 		m_entityDefinitionsBuiltinGame = builtinId;
 		if (m_entityDefinitionSummary) {
-			m_entityDefinitionSummary->setText(tr("A minimal built-in idTech4 set stands in for the game's own entityDefs: %n class(es), %1 point and %2 brush. "
-												  "Select an idTech4 game installation, or point at a def folder, a .def file or a .pk4 package, for the game's own.",
+			const QString packLabel = m_activeLevelPack.valid ? m_activeLevelPack.compositeDisplayName() : tr("idTech4");
+			m_entityDefinitionSummary->setText(tr("Built-in %1 pack active: %n class(es), %2 point and %3 brush. "
+												  "Select an idTech4 game installation, or point at a def folder, a .def file or a .pk4 package, to load the game's own entityDefs.",
 				nullptr, static_cast<int>(m_entityDefinitions.classes.size()))
+												   .arg(packLabel)
 												   .arg(m_entityDefinitions.pointClassCount)
 												   .arg(m_entityDefinitions.brushClassCount));
 		}
@@ -1628,28 +1641,30 @@ void ApplicationShell::refreshBuiltinEntityDefinitions()
 		}
 		return;
 	}
+	const bool usePackCatalogue = m_activeLevelPack.valid && !m_activeLevelPack.entities.isEmpty();
 	const BuiltinEntityGame game = builtinEntityGameForMap(m_levelMapDocument);
-	const QString id = builtinEntityGameId(game);
+	const QString id = usePackCatalogue ? packKey : builtinEntityGameId(game);
 	if (m_entityDefinitionsBuiltin && m_entityDefinitionsBuiltinGame == id) {
 		return;
 	}
-	m_entityDefinitions = builtinEntityDefinitions(game);
+	m_entityDefinitions = usePackCatalogue ? m_activeLevelPack.entities : builtinEntityDefinitions(game);
 	m_entityDefinitionsBuiltin = !m_entityDefinitions.isEmpty();
 	m_entityDefinitionsBuiltinGame = m_entityDefinitionsBuiltin ? id : QString();
 	if (m_entityDefinitionSummary && m_entityDefinitionsBuiltin) {
 		const QString requested = m_entityDefinitionPath ? m_entityDefinitionPath->text().trimmed() : QString();
 		const int count = static_cast<int>(m_entityDefinitions.classes.size());
+		const QString packLabel = usePackCatalogue ? m_activeLevelPack.compositeDisplayName() : builtinEntityGameDisplayName(game);
 		QString summary;
 		if (requested.isEmpty()) {
-			summary = tr("No project definitions found, so the built-in %1 classes stand in: %n class(es), %2 point and %3 brush. "
-						   "Point at a .def, .fgd or .ent file for a mod's own.",
+			summary = tr("Built-in %1 pack active: %n class(es), %2 point and %3 brush. "
+						   "Switch game or mod packs above, or point at a .def, .fgd or .ent file to override.",
 				nullptr, count)
-						  .arg(builtinEntityGameDisplayName(game))
+						  .arg(packLabel)
 						  .arg(m_entityDefinitions.pointClassCount)
 						  .arg(m_entityDefinitions.brushClassCount);
 		} else {
-			summary = tr("Nothing was loaded from %1, so the built-in %2 classes stand in: %n class(es), %3 point and %4 brush.", nullptr, count)
-						  .arg(QDir::toNativeSeparators(requested), builtinEntityGameDisplayName(game))
+			summary = tr("Nothing was loaded from %1, so the built-in %2 pack stands in: %n class(es), %3 point and %4 brush.", nullptr, count)
+						  .arg(QDir::toNativeSeparators(requested), packLabel)
 						  .arg(m_entityDefinitions.pointClassCount)
 						  .arg(m_entityDefinitions.brushClassCount);
 		}

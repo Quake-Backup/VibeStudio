@@ -1,5 +1,8 @@
 #include "core/level_document.h"
 
+#include "core/level_game_packs.h"
+#include "core/level_udmf.h"
+
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
@@ -218,16 +221,11 @@ bool createLevelMap(const LevelMapCreateRequest& request, LevelMapDocument* docu
 	if (error) {
 		error->clear();
 	}
-	const QString game = request.game.toLower();
-	const bool doom = game == QStringLiteral("doom") || game == QStringLiteral("hexen");
-	// idTech4: Doom 3, Prey and The Dark Mod write Version 2 maps, Quake 4
-	// Version 3.
-	const bool idTech4 = game == QStringLiteral("doom3") || game == QStringLiteral("quake4") || game == QStringLiteral("prey")
-		|| game == QStringLiteral("darkmod");
-	const bool q3 = game == QStringLiteral("quake3") || idTech4;
-	if (!document || (!doom && !q3 && game != QStringLiteral("quake") && game != QStringLiteral("quake2"))) {
+	const QString game = request.game.trimmed().toLower();
+	const LevelResolvedPack resolved = resolveLevelGamePack(game, request.modPacks);
+	if (!document || !resolved.valid) {
 		return fail(error, QCoreApplication::translate("SlopStudioLevelDocument",
-													   "Choose Quake, Quake II, Quake III, Doom 3, Quake 4, Prey, The Dark Mod, Doom, or Hexen for the new map."));
+													   "Choose a valid idTech 1-4 game pack (for example doom, doom2, hexen, doom-udmf, quake, halflife, quake2, quake3, wolfet, doom3, quake4, prey, or darkmod) for the new map."));
 	}
 	if (request.name.trimmed().isEmpty() || request.name.size() > 128 ||
 		request.name.contains(QRegularExpression(QStringLiteral("[\\x00-\\x1f/\\\\]")))) {
@@ -235,13 +233,31 @@ bool createLevelMap(const LevelMapCreateRequest& request, LevelMapDocument* docu
 					QCoreApplication::translate("SlopStudioLevelDocument",
 												"Choose a map name of 1 to 128 characters without path separators or control characters."));
 	}
+	const LevelGamePack& pack = resolved.game;
+	const bool doom = pack.mapFormat == LevelMapFormat::DoomWad;
+	const bool udmf = doom && pack.defaultDialect == LevelPackMapDialect::DoomUdmf;
+	const bool hexen = doom && pack.defaultDialect == LevelPackMapDialect::HexenBinary;
+	const bool idTech4 = pack.engineFamily == GameEngineFamily::IdTech4;
+	const bool q3 = pack.engineFamily == GameEngineFamily::IdTech3 || idTech4;
+	const bool quake2 = pack.id == QStringLiteral("quake2");
+
 	LevelMapDocument result;
 	if (doom) {
-		for (const auto& texture : {request.wallTexture, request.floorTexture, request.ceilingTexture}) {
-			if (!texture.isEmpty() && !QRegularExpression(QStringLiteral("^[!-~]{1,8}$")).match(texture).hasMatch()) {
-				return fail(error, QCoreApplication::translate(
-									   "SlopStudioLevelDocument",
-									   "Doom texture names must contain one to eight printable ASCII characters without spaces."));
+		if (!udmf) {
+			for (const auto& texture : {request.wallTexture, request.floorTexture, request.ceilingTexture}) {
+				if (!texture.isEmpty() && !QRegularExpression(QStringLiteral("^[!-~]{1,8}$")).match(texture).hasMatch()) {
+					return fail(error, QCoreApplication::translate(
+										   "SlopStudioLevelDocument",
+										   "Doom texture names must contain one to eight printable ASCII characters without spaces."));
+				}
+			}
+		} else {
+			for (const auto& texture : {request.wallTexture, request.floorTexture, request.ceilingTexture}) {
+				if (!texture.isEmpty() && texture.contains(QRegularExpression(QStringLiteral("[\\s\"\\\\\\x00-\\x1f]")))) {
+					return fail(error, QCoreApplication::translate(
+										   "SlopStudioLevelDocument",
+										   "UDMF texture names cannot contain spaces, quotes, backslashes, or control characters."));
+				}
 			}
 		}
 		if (!QRegularExpression(QStringLiteral("^(E[0-9]+M[0-9]+|MAP[0-9]+)$")).match(request.mapName).hasMatch() ||
@@ -252,67 +268,145 @@ bool createLevelMap(const LevelMapCreateRequest& request, LevelMapDocument* docu
 		result.format = LevelMapFormat::DoomWad;
 		result.engineFamily = QStringLiteral("idTech1");
 		result.mapName = request.mapName;
-		result.doomFormat = game == QStringLiteral("hexen") ? LevelMapDoomFormat::Hexen : LevelMapDoomFormat::Doom;
-		result.doomArchiveLumps << LevelMapWadSourceLump{result.mapName, {}};
-		for (const QString& name : {QStringLiteral("THINGS"), QStringLiteral("LINEDEFS"), QStringLiteral("SIDEDEFS"),
-									QStringLiteral("VERTEXES"), QStringLiteral("SEGS"), QStringLiteral("SSECTORS"), QStringLiteral("NODES"),
-									QStringLiteral("SECTORS"), QStringLiteral("REJECT"), QStringLiteral("BLOCKMAP")}) {
-			result.doomArchiveLumps << LevelMapWadSourceLump{name, {}};
-		}
-		if (result.doomFormat == LevelMapDoomFormat::Hexen) {
-			// Empty classic ACS object: directory at byte 8, no scripts or strings.
-			// Layout verified against Chocolate Doom 3.1.0, src/hexen/p_acs.c
-			// (GPL-2.0-or-later), P_LoadACScripts. No upstream code copied.
-			// https://github.com/chocolate-doom/chocolate-doom/blob/chocolate-doom-3.1.0/src/hexen/p_acs.c
-			result.doomArchiveLumps << LevelMapWadSourceLump{QStringLiteral("BEHAVIOR"),
-															 QByteArray::fromHex("41435300080000000000000000000000")};
-		}
-		for (const auto& lump : result.doomArchiveLumps) {
-			result.doomLumpOrder << lump.name;
-			result.doomLumps.insert(lump.name, lump.bytes);
-		}
-		if (request.starterRoom) {
-			if (!drawLevelMapDoomSector(&result, {{-256, -256, 0, true}, {-256, 256, 0, true}, {256, 256, 0, true}, {256, -256, 0, true}},
-										nullptr, error) ||
-				!addLevelMapDoomThing(&result, 1, 0, 0, 90, nullptr, error)) {
+		if (udmf) {
+			result.doomFormat = LevelMapDoomFormat::Udmf;
+			const QString ns = resolved.udmfNamespace.isEmpty() ? QStringLiteral("zdoom") : resolved.udmfNamespace;
+			const QString wall = request.wallTexture.isEmpty() ? (pack.materials.wall.isEmpty() ? QStringLiteral("STARTAN3") : pack.materials.wall)
+															   : request.wallTexture;
+			const QString floor = request.floorTexture.isEmpty()
+				? (pack.materials.floor.isEmpty() ? QStringLiteral("FLOOR4_8") : pack.materials.floor)
+				: request.floorTexture;
+			const QString ceiling = request.ceilingTexture.isEmpty()
+				? (pack.materials.ceiling.isEmpty() ? QStringLiteral("CEIL3_5") : pack.materials.ceiling)
+				: request.ceilingTexture;
+			QString textMap = QStringLiteral("namespace = \"%1\";\n").arg(ns);
+			if (request.starterRoom) {
+				textMap += QStringLiteral(
+					"vertex { x = -256.0; y = -256.0; }\n"
+					"vertex { x = -256.0; y = 256.0; }\n"
+					"vertex { x = 256.0; y = 256.0; }\n"
+					"vertex { x = 256.0; y = -256.0; }\n"
+					"sector { heightfloor = 0; heightceiling = 128; texturefloor = \"%1\"; textureceiling = \"%2\"; lightlevel = 160; }\n"
+					"sidedef { sector = 0; texturemiddle = \"%3\"; }\n"
+					"sidedef { sector = 0; texturemiddle = \"%3\"; }\n"
+					"sidedef { sector = 0; texturemiddle = \"%3\"; }\n"
+					"sidedef { sector = 0; texturemiddle = \"%3\"; }\n"
+					"linedef { v1 = 0; v2 = 1; sidefront = 0; blocking = true; }\n"
+					"linedef { v1 = 1; v2 = 2; sidefront = 1; blocking = true; }\n"
+					"linedef { v1 = 2; v2 = 3; sidefront = 2; blocking = true; }\n"
+					"linedef { v1 = 3; v2 = 0; sidefront = 3; blocking = true; }\n"
+					"thing { x = 0.0; y = 0.0; angle = 90; type = 1; skill1 = true; skill2 = true; skill3 = true; skill4 = true; skill5 = true; single = true; coop = true; dm = true; }\n")
+							   .arg(floor, ceiling, wall);
+			}
+			const QByteArray textMapBytes = textMap.toUtf8();
+			result.doomArchiveLumps << LevelMapWadSourceLump{result.mapName, {}};
+			result.doomArchiveLumps << LevelMapWadSourceLump{QStringLiteral("TEXTMAP"), textMapBytes};
+			result.doomArchiveLumps << LevelMapWadSourceLump{QStringLiteral("ENDMAP"), {}};
+			for (const auto& lump : result.doomArchiveLumps) {
+				result.doomLumpOrder << lump.name;
+				result.doomLumps.insert(lump.name, lump.bytes);
+			}
+			if (!readLevelUdmfText(textMapBytes, &result, error)) {
 				return false;
 			}
-			// The room is drawn with the stock names of the map's format
-			// (levelMapDoomDefaultTextures), which its game's IWAD holds. Only a
-			// name the request gives replaces one: a made-up placeholder such as
-			// WALL is in no IWAD, and vanilla-style ports stop on a missing texture.
-			if (!request.wallTexture.isEmpty()) {
-				for (int side = 0; side < result.doomSidedefs.size(); ++side) {
-					if (!setLevelMapSidedefProperty(&result, result.doomSidedefs.at(side).id, QStringLiteral("middle"), request.wallTexture,
-													error)) {
-						return false;
+		} else {
+			result.doomFormat = hexen ? LevelMapDoomFormat::Hexen : LevelMapDoomFormat::Doom;
+			result.doomArchiveLumps << LevelMapWadSourceLump{result.mapName, {}};
+			for (const QString& name : {QStringLiteral("THINGS"), QStringLiteral("LINEDEFS"), QStringLiteral("SIDEDEFS"),
+										QStringLiteral("VERTEXES"), QStringLiteral("SEGS"), QStringLiteral("SSECTORS"), QStringLiteral("NODES"),
+										QStringLiteral("SECTORS"), QStringLiteral("REJECT"), QStringLiteral("BLOCKMAP")}) {
+				result.doomArchiveLumps << LevelMapWadSourceLump{name, {}};
+			}
+			if (result.doomFormat == LevelMapDoomFormat::Hexen) {
+				// Empty classic ACS object: directory at byte 8, no scripts or strings.
+				// Layout verified against Chocolate Doom 3.1.0, src/hexen/p_acs.c
+				// (GPL-2.0-or-later), P_LoadACScripts. No upstream code copied.
+				// https://github.com/chocolate-doom/chocolate-doom/blob/chocolate-doom-3.1.0/src/hexen/p_acs.c
+				result.doomArchiveLumps << LevelMapWadSourceLump{QStringLiteral("BEHAVIOR"),
+																 QByteArray::fromHex("41435300080000000000000000000000")};
+			}
+			for (const auto& lump : result.doomArchiveLumps) {
+				result.doomLumpOrder << lump.name;
+				result.doomLumps.insert(lump.name, lump.bytes);
+			}
+			if (request.starterRoom) {
+				if (!drawLevelMapDoomSector(&result, {{-256, -256, 0, true}, {-256, 256, 0, true}, {256, 256, 0, true}, {256, -256, 0, true}},
+											nullptr, error) ||
+					!addLevelMapDoomThing(&result, 1, 0, 0, 90, nullptr, error)) {
+					return false;
+				}
+				const LevelMapDoomDefaultTextures formatStock = levelMapDoomDefaultTextures(result.doomFormat);
+				const QString effectiveWall = !request.wallTexture.isEmpty()
+					? request.wallTexture
+					: (pack.materials.wall.isEmpty() || pack.materials.wall == formatStock.wall ? QString() : pack.materials.wall);
+				const QString effectiveFloor = !request.floorTexture.isEmpty()
+					? request.floorTexture
+					: (pack.materials.floor.isEmpty() || pack.materials.floor == formatStock.floor ? QString() : pack.materials.floor);
+				const QString effectiveCeiling = !request.ceilingTexture.isEmpty()
+					? request.ceilingTexture
+					: (pack.materials.ceiling.isEmpty() || pack.materials.ceiling == formatStock.ceiling ? QString() : pack.materials.ceiling);
+				if (!effectiveWall.isEmpty()) {
+					for (int side = 0; side < result.doomSidedefs.size(); ++side) {
+						if (!setLevelMapSidedefProperty(&result, result.doomSidedefs.at(side).id, QStringLiteral("middle"), effectiveWall, error)) {
+							return false;
+						}
 					}
 				}
-			}
-			if ((!request.floorTexture.isEmpty() &&
-				 !setLevelMapSectorProperty(&result, 0, QStringLiteral("floorTexture"), request.floorTexture, error)) ||
-				(!request.ceilingTexture.isEmpty() &&
-				 !setLevelMapSectorProperty(&result, 0, QStringLiteral("ceilingTexture"), request.ceilingTexture, error))) {
-				return false;
+				if ((!effectiveFloor.isEmpty() && !setLevelMapSectorProperty(&result, 0, QStringLiteral("floorTexture"), effectiveFloor, error)) ||
+					(!effectiveCeiling.isEmpty() &&
+					 !setLevelMapSectorProperty(&result, 0, QStringLiteral("ceilingTexture"), effectiveCeiling, error))) {
+					return false;
+				}
 			}
 		}
 	} else {
-		const QByteArray idTech4Header = game == QStringLiteral("quake4") ? QByteArray("Version 3\n") : QByteArray("Version 2\n");
+		QByteArray header;
+		if (idTech4) {
+			header = pack.defaultDialect == LevelPackMapDialect::IdTech4Version3 ? QByteArray("Version 3\n") : QByteArray("Version 2\n");
+			if (!pack.mapHeaderComment.isEmpty()) {
+				header += pack.mapHeaderComment.toUtf8();
+			}
+			header += QByteArray("// entity 0\n");
+		} else if (q3) {
+			header = pack.id == QStringLiteral("quake3")
+				? QByteArray("// Q3Radiant\n")
+				: (pack.mapHeaderComment.isEmpty() ? QByteArray("// Q3Radiant\n") : pack.mapHeaderComment.toUtf8());
+		} else if (quake2) {
+			header = QByteArray(kQuake2MapTargetHeader);
+		} else if (pack.id != QStringLiteral("quake") && !pack.mapHeaderComment.isEmpty()) {
+			header = pack.mapHeaderComment.toUtf8();
+		}
+
+		QByteArray worldBody = "{\n\"classname\" \"worldspawn\"\n";
+		if (!resolved.modDirectories.isEmpty()) {
+			worldBody += "\"_tb_mod\" \"" + resolved.modDirectories.join(QLatin1Char(';')).toUtf8() + "\"\n";
+		}
+		worldBody += "}\n";
+
 		if (!loadLevelMapBytes({QStringLiteral("Untitled.map"), {}, idTech4 ? QStringLiteral("idTech4") : q3 ? QStringLiteral("idTech3") : QStringLiteral("idTech2")},
-							   idTech4 ? idTech4Header + QByteArray("// entity 0\n{\n\"classname\" \"worldspawn\"\n}\n")
-							   : q3 ? QByteArray("// Q3Radiant\n{\n\"classname\" \"worldspawn\"\n}\n")
-								  : (game == QStringLiteral("quake2") ? QByteArray(kQuake2MapTargetHeader) : QByteArray()) +
-										QByteArray("{\n\"classname\" \"worldspawn\"\n}\n"),
-							   &result, error)) {
+							   header + worldBody, &result, error)) {
 			return false;
 		}
 		result.mapName = request.name.trimmed();
 		if (request.starterRoom) {
-			const QString wall = request.wallTexture.isEmpty()
-				? (idTech4 ? QStringLiteral("textures/common/caulk") : q3 ? QStringLiteral("common/caulk") : QStringLiteral("WALL"))
-				: request.wallTexture;
-			const QString floor = request.floorTexture.isEmpty() ? wall : request.floorTexture;
-			const QString ceiling = request.ceilingTexture.isEmpty() ? wall : request.ceilingTexture;
+			const bool legacyVanilla = pack.id == QStringLiteral("quake") || pack.id == QStringLiteral("quake2")
+				|| pack.id == QStringLiteral("quake3") || pack.id == QStringLiteral("doom3") || pack.id == QStringLiteral("quake4")
+				|| pack.id == QStringLiteral("prey") || pack.id == QStringLiteral("darkmod");
+			const QString fallbackWall = idTech4 ? QStringLiteral("textures/common/caulk")
+				: q3                             ? QStringLiteral("common/caulk")
+												 : QStringLiteral("WALL");
+			const QString wall = !request.wallTexture.isEmpty()
+				? request.wallTexture
+				: (legacyVanilla || pack.materials.wall.isEmpty() ? fallbackWall : pack.materials.wall);
+			const QString floor = !request.floorTexture.isEmpty()
+				? request.floorTexture
+				: (legacyVanilla || pack.materials.floor.isEmpty() ? wall : pack.materials.floor);
+			const QString ceiling = !request.ceilingTexture.isEmpty()
+				? request.ceilingTexture
+				: (legacyVanilla || pack.materials.ceiling.isEmpty() ? wall : pack.materials.ceiling);
+			const QString startClass = pack.defaultPlayerStartClass.isEmpty()
+				? (q3 && !idTech4 ? QStringLiteral("info_player_deathmatch") : QStringLiteral("info_player_start"))
+				: pack.defaultPlayerStartClass;
 			const auto box = [&](LevelMapVec3 mins, LevelMapVec3 maxs, const QString& texture) {
 				return addLevelMapBoxBrush(&result, mins, maxs, texture, nullptr, error);
 			};
@@ -320,8 +414,7 @@ bool createLevelMap(const LevelMapCreateRequest& request, LevelMapDocument* docu
 				!box({-272, -272, 256, true}, {272, 272, 272, true}, ceiling) ||
 				!box({-272, -272, 0, true}, {-256, 272, 256, true}, wall) || !box({256, -272, 0, true}, {272, 272, 256, true}, wall) ||
 				!box({-256, -272, 0, true}, {256, -256, 256, true}, wall) || !box({-256, 256, 0, true}, {256, 272, 256, true}, wall) ||
-				!addLevelMapEntity(&result, q3 && !idTech4 ? QStringLiteral("info_player_deathmatch") : QStringLiteral("info_player_start"),
-								   {0, 0, 32, true}, {}, nullptr, error) ||
+				!addLevelMapEntity(&result, startClass, {0, 0, 32, true}, {}, nullptr, error) ||
 				// An idTech4 light is a box of light_radius half-extents.
 				!addLevelMapEntity(&result, QStringLiteral("light"), {0, 0, 192, true},
 								   {idTech4 ? LevelMapProperty{QStringLiteral("light_radius"), QStringLiteral("300 300 300"), 0}

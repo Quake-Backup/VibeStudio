@@ -263,6 +263,7 @@ void ApplicationShell::buildLevelSidebars(const LevelSidebarContent& content)
 
 	// Map: what the map is and what it is checked against.
 	SidebarPage* map = createLevelSidebarPage(QStringLiteral("map"), true);
+	buildLevelGamePackSection(map);
 	buildLevelMapSettings(map);
 	// Layers, Map Properties, Mods and Statistics with Map Info's class table
 	// (level_map_inspector_actions.cpp).
@@ -1002,6 +1003,23 @@ void ApplicationShell::refreshLevelEntityClassInfo()
 	}
 	if (payload.startsWith(QStringLiteral("thing:"))) {
 		const int type = payload.mid(6).toInt();
+		LevelPackDoomThing packThing;
+		if (m_activeLevelPack.valid && m_activeLevelPack.findDoomThing(type, &packThing)) {
+			QString details = tr("%1\nDoomEd number %2 · %3 · Radius %4, Height %5")
+								  .arg(packThing.name)
+								  .arg(packThing.type)
+								  .arg(packThing.category)
+								  .arg(packThing.radius)
+								  .arg(packThing.height);
+			if (!packThing.sourcePackId.isEmpty()) {
+				details += tr("\nFrom mod pack: %1").arg(packThing.sourcePackId);
+			}
+			if (!packThing.description.isEmpty()) {
+				details += QStringLiteral("\n") + packThing.description;
+			}
+			m_levelEntityClassInfo->setText(details);
+			return;
+		}
 		for (const LevelMapDoomThingType& thing : levelMapDoomThingTypes(m_levelMapDocument.doomFormat)) {
 			if (thing.type == type) {
 				m_levelEntityClassInfo->setText(tr("%1\nDoomEd number %2, filed under %3.").arg(thing.name).arg(thing.type).arg(thing.category));

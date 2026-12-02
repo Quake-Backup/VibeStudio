@@ -179,10 +179,14 @@ void ApplicationShell::refreshLevelFilterTags()
 	const QString projectPath = m_settings.currentProjectPath();
 	const QString manifestPath = projectPath.isEmpty() ? QString() : projectManifestPath(projectPath);
 	const QString tagFile = QString::fromUtf8(m_settings.shellLayoutState(tagFileSettingsKey())).trimmed();
-	QString key = projectPath + QLatin1Char('|') + fileStamp(manifestPath) + QLatin1Char('|') + tagFile + QLatin1Char('|') + fileStamp(tagFile);
+	const QString packKey = m_activeLevelPack.valid
+		? m_activeLevelPack.game.id + QLatin1Char('+') + m_activeLevelPack.modIds().join(QLatin1Char(','))
+		: QString();
+	QString key = packKey + QLatin1Char('|') + projectPath + QLatin1Char('|') + fileStamp(manifestPath) + QLatin1Char('|') + tagFile
+		+ QLatin1Char('|') + fileStamp(tagFile);
 	// A file the manifest names counts too.
 	for (const QString& source : currentLevelFilterTags().sources) {
-		if (!samePath(source, manifestPath) && !samePath(source, tagFile)) {
+		if (!source.startsWith(QStringLiteral("builtin:")) && !samePath(source, manifestPath) && !samePath(source, tagFile)) {
 			key += QLatin1Char('|') + source + QLatin1Char('=') + fileStamp(source);
 		}
 	}
@@ -204,10 +208,16 @@ void ApplicationShell::refreshLevelFilterTags()
 		}
 		mergeLevelFilterTags(set.get(), fromFile);
 	}
+	// Explicit project or user tag files win; when none are configured, the
+	// active built-in game & mod pack's smart tags stand in automatically.
+	if (set->isEmpty() && tagFile.isEmpty() && m_activeLevelPack.valid && !m_activeLevelPack.filterTags.isEmpty()) {
+		mergeLevelFilterTags(set.get(), m_activeLevelPack.filterTags);
+	}
 	// The key also names files the manifest pointed at, now that they are known.
-	QString loadedKey = projectPath + QLatin1Char('|') + fileStamp(manifestPath) + QLatin1Char('|') + tagFile + QLatin1Char('|') + fileStamp(tagFile);
+	QString loadedKey = packKey + QLatin1Char('|') + projectPath + QLatin1Char('|') + fileStamp(manifestPath) + QLatin1Char('|') + tagFile
+		+ QLatin1Char('|') + fileStamp(tagFile);
 	for (const QString& source : std::as_const(set->sources)) {
-		if (!samePath(source, manifestPath) && !samePath(source, tagFile)) {
+		if (!source.startsWith(QStringLiteral("builtin:")) && !samePath(source, manifestPath) && !samePath(source, tagFile)) {
 			loadedKey += QLatin1Char('|') + source + QLatin1Char('=') + fileStamp(source);
 		}
 	}

@@ -29,8 +29,11 @@ QuakeMapDeclaredGame quakeMapDeclaredGame(QStringView text);
 QuakeMapDeclaredGame quakeMapFileDeclaredGame(const QString& path);
 
 struct LevelMapCreateRequest {
-	// quake, quake2, quake3, doom3, quake4, prey, darkmod, doom, or hexen.
-	// Stable CLI/profile identifiers; the idTech4 games write a Version header.
+	// Any built-in game pack identifier (for example doom, doom2, heretic,
+	// hexen, strife, chex-quest, doom-udmf, quake, hexen2, halflife, quake2,
+	// heretic2, sin, kingpin, daikatana, sof, quake3, rtcw, wolfet, jk2, ja,
+	// stvef, sof2, mohaa, openarena, xonotic, doom3, quake4, prey, darkmod,
+	// or etqw). idTech 4 games write a Version header.
 	QString game = QStringLiteral("quake3");
 	QString name = QStringLiteral("Untitled");
 	QString mapName = QStringLiteral("MAP01");
@@ -38,6 +41,9 @@ struct LevelMapCreateRequest {
 	QString wallTexture;
 	QString floorTexture;
 	QString ceilingTexture;
+	// Optional compatible mod pack identifiers layered on top of `game`. Any
+	// selected mod directories are written to `_tb_mod` on Quake-family maps.
+	QStringList modPacks;
 };
 
 // The stock wall texture and the floor and ceiling flats of a binary

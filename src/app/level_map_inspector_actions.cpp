@@ -186,6 +186,9 @@ bool ApplicationShell::applyLevelMapEnabledMods(const QStringList& mods, QString
 	const QStringList enabled = levelMapEnabledMods(m_levelMapDocument);
 	recordActivity(tr("Mods changed"), enabled.isEmpty() ? tr("No mods enabled") : enabled.join(QStringLiteral(", ")), QStringLiteral("level-map"),
 		OperationState::Completed, tr("Unsaved map edit"));
+	if (m_levelPackAutoDetect) {
+		m_levelPackResolvedKey.clear();
+	}
 	refreshLevelBaseReaders();
 	syncMaterialWorkbench();
 	refreshLevelMapWorkbench();
