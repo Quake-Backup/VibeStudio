@@ -1437,14 +1437,20 @@ dhewm3 / RBDOOM-3-BFG Extensions, Quake 4: The Awakening (`q4xbase`) and Q4Max).
   active mod directories to worldspawn's `_tb_mod` key in one undo step (**Sync _tb_mod**).
 - **Game & Mod Packs browser.** Choose the pack badge on the document bar, **Browse Packs…** in the **Map** tab, or
   **Game & Mod Packs…** in command search to filter games and mods across generations, stack compatible mod packs, and
-  preview the resolved **Overview**, **Entities / Things** (with key-name filtering and a live schema details pane for
-  the selected class or Doom thing), **Specials & Flags**, and **Smart Tags** live.
-- **Editor & key-inspector integration.** The active resolved pack drives the **Entities** / **Things** palette (with
-  colour swatches, sizes and descriptions), rich entity-key editing in the **Inspector** (human-readable labels and
-  editable combo boxes for **Choices**, **Boolean** and **Angle** keys, colour chips and colour pickers on **Color**
-  keys, live target and material suggestions on **Target** and **Texture** keys, and required-key surfacing while always
-  saving exact raw values), the Doom / Heretic / Hexen / Strife / Doom 64 / UDMF inspector, built-in entity validation
-  when no external `.def` / `.fgd` / `.ent` overrides are loaded, and smart filter tags in **View** > **Filters**.
+  preview the resolved **Overview**, **Entities / Things** (with text and kind/category filtering, sortable columns,
+  hollow brush swatches, right-click copy actions, and a theme-styled schema details pane for the selected class or Doom
+  thing), **Specials & Flags**, and **Smart Tags** live.
+- **Editor & key-inspector integration.** The active resolved pack drives the **Entities** / **Things** palette (grouped
+  into categories with colour swatches — solid for point entities and things, hollow for brush entities — live placed-in-map
+  count badges, kind filter chips, right-click context actions, **Select in Map**, and a scrollable schema preview card),
+  the **Outliner** (with quick kind filter chips, colour swatches, object icons and resolved Doom thing names), the
+  **Inspector** (with a summary header card and quick actions for **Class…**, **Select Same**, **Links** and **Colour…**,
+  a live property filter, raised section banners, key-kind icons, searchable **Choices** / **Boolean** / **Angle** /
+  **Model** / **Sound** editors, an inline quick-add/remove key bar, and a contextual key-help footer with 1-click angle
+  compass chips, colour tools, target/caller jumps and default reset while always saving exact raw values), the
+  **Worldspawn** editor (with schema choices, colour picker double-click and key removal), the Doom / Heretic / Hexen /
+  Strife / Doom 64 / UDMF inspector, built-in entity validation when no external `.def` / `.fgd` / `.ent` overrides are
+  loaded, and smart filter tags in **View** > **Filters**.
 - **Custom packs and exports.** Choose **Import Pack…** to load a custom `.sloppack.json` game or mod pack or a
   TrenchBroom `GameConfig.cfg` file. Choose **Export…** to save the resolved pack as `.sloppack.json` (lossless round-trip),
   Valve `.fgd`, or `.def` (Radiant `/*QUAKED*/` for idTech 2–3 and native `entityDef` declarations for idTech 4).

@@ -26,7 +26,7 @@ constexpr PackFlagSpec kDoomThingFlags[] = {
 	{0x0001, "skill-easy", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Easy skills (1 and 2)"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Appears on I'm Too Young To Die and Hey, Not Too Rough.")},
 	{0x0002, "skill-medium", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Medium skill (3)"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Appears on Hurt Me Plenty.")},
 	{0x0004, "skill-hard", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Hard skills (4 and 5)"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Appears on Ultra-Violence and Nightmare.")},
-	{0x0008, "ambush", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Ambush (deaf)"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Waits silently until it has line of sight to the player.")},
+	{0x0008, "ambush", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Ambush: waits until it sees you"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Waits silently until it has line of sight to the player.")},
 	{0x0010, "multiplayer", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Multiplayer only"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Omitted in single-player games.")},
 };
 

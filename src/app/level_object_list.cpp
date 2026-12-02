@@ -27,6 +27,7 @@ LevelObjectList::LevelObjectList(QWidget* parent) : QListView(parent), m_objects
 	setSelectionMode(QAbstractItemView::ExtendedSelection);
 	setUniformItemSizes(true);
 	setWordWrap(false);
+	setBaseIconSize(this, QSize(16, 16));
 	useElidingRows(this);
 	setEditTriggers(QAbstractItemView::NoEditTriggers);
 	connect(selectionModel(), &QItemSelectionModel::selectionChanged, this, [this] { Q_EMIT selectionEdited(); });
@@ -51,6 +52,11 @@ void LevelObjectList::setDocument(const LevelMapDocument& document)
 	m_knownKeys.clear();
 	m_objects->setDocument(document);
 	requestFilter();
+}
+
+void LevelObjectList::setPresentationMetadata(const QHash<QString, QColor>& entityColors, const QHash<int, QPair<QString, QColor>>& doomThingMeta)
+{
+	m_objects->setPresentationMetadata(entityColors, doomThingMeta);
 }
 
 void LevelObjectList::refreshHidden(const std::function<bool(LevelMapSelectionRef)>& predicate)

@@ -6,6 +6,7 @@
 #include "app/level_scene_panel.h"
 #include "app/studio_actions.h"
 #include "app/studio_icons.h"
+#include "app/studio_layout.h"
 #include "core/level_map_health.h"
 
 #include <QHBoxLayout>
@@ -63,9 +64,8 @@ QWidget* ApplicationShell::buildLevelHealthActionBar()
 	auto* bar = new QWidget;
 	bar->setObjectName(QStringLiteral("levelHealthActionBar"));
 	bar->setAccessibleName(tr("Map health actions"));
-	auto* layout = new QHBoxLayout(bar);
+	auto* layout = new WrapFlowLayout(bar, 4, 4);
 	layout->setContentsMargins(0, 0, 0, 4);
-	layout->setSpacing(4);
 
 	m_levelHealthFixSelected = new QToolButton;
 	m_levelHealthFixSelected->setObjectName(QStringLiteral("levelHealthFixSelected"));
@@ -149,7 +149,6 @@ QWidget* ApplicationShell::buildLevelHealthActionBar()
 		refreshLevelMapWorkbench();
 	});
 	layout->addWidget(m_levelHealthShowIgnoredButton);
-	layout->addStretch(1);
 
 	updateLevelHealthActionBar();
 	return bar;

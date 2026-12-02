@@ -3,6 +3,9 @@
 #include "core/level_map.h"
 #include <QAbstractListModel>
 #include <QBitArray>
+#include <QColor>
+#include <QHash>
+#include <QIcon>
 #include <functional>
 
 namespace slopstudio {
@@ -14,6 +17,8 @@ struct LevelObjectRows {
 	LevelMapDocument document;
 	QVector<Row> rows;
 	QBitArray hidden;
+	QHash<QString, QColor> entityColors;
+	QHash<int, QPair<QString, QColor>> doomThingMeta;
 	[[nodiscard]] QString selector(int row) const;
 	[[nodiscard]] QPair<QString, QString> text(int row) const;
 	[[nodiscard]] QString description(int row) const;
@@ -23,6 +28,7 @@ class LevelObjectModel final : public QAbstractListModel {
 public:
 	explicit LevelObjectModel(QObject* parent = nullptr);
 	void setDocument(const LevelMapDocument& document);
+	void setPresentationMetadata(const QHash<QString, QColor>& entityColors, const QHash<int, QPair<QString, QColor>>& doomThingMeta);
 	bool refreshHidden(const std::function<bool(LevelMapSelectionRef)>& predicate);
 	[[nodiscard]] int rowCount(const QModelIndex& parent = {}) const override;
 	[[nodiscard]] QVariant data(const QModelIndex& index, int role) const override;
@@ -35,6 +41,7 @@ public:
 private:
 	LevelObjectRows m_source;
 	QHash<quint64, int> m_rowsById;
+	mutable QHash<quint64, QIcon> m_swatchCache;
 };
 
 } // namespace slopstudio

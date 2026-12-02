@@ -17570,203 +17570,203 @@ Format: %7, %8</source>
     </message>
     <message>
         <location line="-5542"/>
-        <location line="-14838"/>
+        <location line="-19561"/>
         <source>UDMF operation cancelled.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-30300"/>
+        <location line="-49861"/>
         <source>Edit UDMF properties</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-51108"/>
+        <location line="-100969"/>
         <source>Restore UDMF properties</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-77256"/>
-        <location line="-108703"/>
-        <location line="-145381"/>
-        <location line="-187239"/>
-        <location line="-234217"/>
-        <location line="-286225"/>
-        <location line="-343107"/>
+        <location line="-178225"/>
+        <location line="-286928"/>
+        <location line="-432309"/>
+        <location line="-619548"/>
+        <location line="-853765"/>
+        <location line="-1139990"/>
+        <location line="-1483097"/>
         <source>Use the UDMF property editor for this map.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-404847"/>
+        <location line="-1887944"/>
         <source>TEXTMAP line %1: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-471438"/>
-        <location line="-542814"/>
+        <location line="-2359382"/>
+        <location line="-2902196"/>
         <source>NUL bytes are not valid UDMF syntax.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-619016"/>
+        <location line="-3521212"/>
         <source>Unterminated block comment.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-700014"/>
-        <location line="-785790"/>
+        <location line="-4221226"/>
+        <location line="-5007016"/>
         <source>A UDMF scalar exceeds 1 MiB.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-876358"/>
+        <location line="-5883374"/>
         <source>Unterminated quoted string.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-971700"/>
+        <location line="-6855074"/>
         <source>Unexpected character.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1071806"/>
+        <location line="-7926880"/>
         <source>Expected an identifier of at most 128 ASCII characters.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1176670"/>
+        <location line="-9103550"/>
         <source>Expected &apos;%1&apos;.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1286281"/>
+        <location line="-10389831"/>
         <source>Expected one scalar property value.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1400589"/>
-        <location line="-1519090"/>
+        <location line="-11790420"/>
+        <location line="-13309510"/>
         <source>TEXTMAP exceeds one million properties.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1642282"/>
-        <location line="-1769794"/>
-        <location line="-1901621"/>
-        <location line="-2037673"/>
-        <location line="-2177912"/>
+        <location line="-14951792"/>
+        <location line="-16721586"/>
+        <location line="-18623207"/>
+        <location line="-20660880"/>
+        <location line="-22838792"/>
         <source>TEXTMAP exceeds the 64 MiB editor limit.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2322821"/>
+        <location line="-25161613"/>
         <source>Expected &apos;=&apos; or &apos;{&apos; after an identifier.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2472397"/>
-        <location line="-2626219"/>
+        <location line="-27634010"/>
+        <location line="-30260229"/>
         <source>TEXTMAP exceeds 250,000 blocks.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2784659"/>
+        <location line="-33044888"/>
         <source>Property &apos;%1&apos; requires a finite %2 within the editor range.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2947716"/>
+        <location line="-35992604"/>
         <source>integer</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3115390"/>
+        <location line="-39107994"/>
         <source>number</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3287668"/>
+        <location line="-42395662"/>
         <source>Property &apos;%1&apos; requires true or false.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3464540"/>
+        <location line="-45860202"/>
         <source>Property &apos;%1&apos; requires a quoted string.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3645985"/>
+        <location line="-49506187"/>
         <source>TEXTMAP requires a quoted namespace assignment.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3831998"/>
+        <location line="-53338185"/>
         <source>Namespace &apos;%1&apos; is preserved; preview uses common Doom fields.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4022571"/>
+        <location line="-57360756"/>
         <source>Duplicate property names use the last value; edit ambiguous keys in the source text.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4217609"/>
+        <location line="-61578365"/>
         <source>Extension blocks are preserved by the editor. Verify that your node builder supports them; some builders discard unknown block types.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4417103"/>
+        <location line="-65995468"/>
         <source>Linedef references a missing vertex or sidedef.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4621046"/>
+        <location line="-70616514"/>
         <source>Sidedef references a missing sector.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4829395"/>
+        <location line="-75445909"/>
         <source>This UDMF transaction exceeds its %1-property edit limit.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5042030"/>
+        <location line="-80487939"/>
         <source>The UDMF transform has mismatched object snapshots.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5258946"/>
+        <location line="-85746885"/>
         <source>The UDMF transform changed object identities.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5480248"/>
+        <location line="-91227133"/>
         <source>Enter exactly one UDMF property name.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5705932"/>
+        <location line="-96933065"/>
         <source>A property appears more than once in this edit.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5935986"/>
-        <location line="-6170271"/>
+        <location line="-102869051"/>
+        <location line="-109039322"/>
         <source>UDMF object &apos;%1&apos; was not found.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-6408913"/>
+        <location line="-115448235"/>
         <source>Property &apos;%1&apos; is duplicated; this edit would be ambiguous.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-6651899"/>
+        <location line="-122100134"/>
         <source>Enter exactly one UDMF scalar value.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-6899211"/>
-        <location line="-7150751"/>
+        <location line="-128999345"/>
+        <location line="-136150096"/>
         <source>UDMF source spans overlap.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -74649,659 +74649,640 @@ Searched: %3
     </message>
     <message>
         <location filename="../src/core/level_quick_transform.cpp" line="-7206"/>
-        <location line="-18515"/>
+        <location line="-25448"/>
         <source>Entity %1 would leave the supported world bounds of -32768 to 32768.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-34683"/>
+        <location line="-60131"/>
         <source>Entity %1 uses a scalar angle that cannot represent this rotation. Use an angles property only if its game definition supports it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-55427"/>
+        <location line="-115558"/>
         <source>Entity %1 has invalid angles.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-80685"/>
+        <location line="-196243"/>
         <source>Brush %1, face %2: %3</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-110439"/>
+        <location line="-306682"/>
         <source>Brush %1 would leave the supported world bounds of -32768 to 32768.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-144673"/>
+        <location line="-451355"/>
         <source>Patch %1&apos;s control grid could not be read, so it cannot be transformed.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-183379"/>
+        <location line="-634734"/>
         <source>Patch %1 would leave the supported world bounds of -32768 to 32768.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-226511"/>
+        <location line="-861245"/>
         <source>Thing %1 would leave the map: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-278945"/>
-        <location line="-335777"/>
+        <location line="-1140190"/>
+        <location line="-1475967"/>
         <source>Vertex %1 would leave the WAD coordinate range.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-406943"/>
+        <location line="-1882910"/>
         <source>The map has %1 vertices, but a binary Doom or Hexen map can number at most %2. Nothing was written: saving would corrupt the map.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-492437"/>
+        <location line="-2375347"/>
         <source>The map has %1 linedefs, but a binary Doom or Hexen map can number at most %2. Nothing was written: saving would corrupt the map.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-592253"/>
+        <location line="-2967600"/>
         <source>The map has %1 sidedefs, but a binary Doom or Hexen map can number at most %2 (number 65535 marks a missing side). Nothing was written: saving would corrupt the map.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-706385"/>
+        <location line="-3673985"/>
         <source>The map has %1 sectors, but a binary Doom or Hexen map can number at most %2. Nothing was written: saving would corrupt the map.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-832971"/>
+        <location line="-4506956"/>
         <source>Map keys and values cannot contain line breaks or bare double quotes (write \&quot; for a quotation mark), and cannot end with a single backslash.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-970492"/>
+        <location line="-5477448"/>
         <source>The SlopStudio scene note no longer matches this map, so its layers and groups were read from TrenchBroom&apos;s keys.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1118944"/>
+        <location line="-6596392"/>
         <source>TrenchBroom&apos;s layers and groups could not be read: %1 The map opens with them as func_group entities.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1277508"/>
+        <location line="-7873900"/>
         <source>Restore selection and group context</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1446172"/>
+        <location line="-9320072"/>
         <source>Restore visibility and selection</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1624925"/>
+        <location line="-10944997"/>
         <source>Open a map to change its selection.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1813747"/>
+        <location line="-12758744"/>
         <source>Change object selection</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2010918"/>
-        <location line="-2216433"/>
+        <location line="-14769662"/>
+        <location line="-16986095"/>
         <source>Copy requires 1–16,384 objects of a Quake-family .map file.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2430293"/>
-        <location line="-2652441"/>
+        <location line="-19416388"/>
+        <location line="-22068829"/>
         <source>Export Selection as Map takes at most 100,000 objects.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2882924"/>
+        <location line="-24951753"/>
         <source>A selected object no longer exists or cannot be copied as .map text.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3121711"/>
+        <location line="-28073464"/>
         <source>A selected brush or patch has no owning entity.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3368785"/>
+        <location line="-31442249"/>
         <source>The copied assembly exceeds 16,384 objects. Copy a smaller assembly.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3624114"/>
+        <location line="-35066363"/>
         <source>The exported map must fit within 512 MiB of UTF-8, without NUL characters.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3887695"/>
+        <location line="-38954058"/>
         <source>Copied text must fit within 4,194,304 characters and 8 MiB of UTF-8, without NUL characters. Copy a smaller assembly.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4159446"/>
+        <location line="-43113504"/>
         <source>The selection contains no objects to copy.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4439187"/>
+        <location line="-47552691"/>
         <source>Import Map adds a Quake-family .map file to an open Quake-family map.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4726803"/>
+        <location line="-52279494"/>
         <source>The imported map puts brush %1&apos;s brace on a line with other text, so it cannot be imported.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5022287"/>
+        <location line="-57301781"/>
         <source>Patch %1 of the imported map could not be read cleanly.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5325600"/>
+        <location line="-62627381"/>
         <source>The imported map holds no brushes, patches or entities to import.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5635957"/>
-        <location line="-5953089"/>
+        <location line="-68263338"/>
+        <location line="-74216427"/>
         <source>Unknown duplication mode.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-6277262"/>
-        <location line="-6608207"/>
+        <location line="-80493689"/>
+        <location line="-87101896"/>
         <source>Duplicate, make unique requires a Quake-family text map.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-6945983"/>
+        <location line="-94047879"/>
         <source>Duplicate %1 objects, make unique</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-7289841"/>
+        <location line="-101337720"/>
         <source>A texture name cannot contain spaces or quotes.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-7638847"/>
+        <location line="-108976567"/>
         <source>Textures are applied to Quake-family brushes and patches; a Doom map&apos;s walls and flats take Find and Replace Textures.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-7992817"/>
+        <location line="-116969384"/>
         <source>Nothing in scope uses %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-8351414"/>
+        <location line="-125320798"/>
         <source>Entity %1 cannot be turned by this transform.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-8714396"/>
+        <location line="-134035194"/>
         <source>The transform would collapse linedef %1 after rounding to WAD coordinates.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-9081736"/>
+        <location line="-143116930"/>
         <source>Valve 220 conversion cannot be mixed with brush-primitive matrices in the same map.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-9453425"/>
+        <location line="-152570355"/>
         <source>Brush %1 has an invalid projection and cannot be converted to Valve 220.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-9829453"/>
+        <location line="-162399808"/>
         <source>Brush %1 must have one complete face per source line before map-wide Valve 220 conversion.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-10209775"/>
+        <location line="-172609583"/>
         <source>The objects to move are no longer in the map.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-10593786"/>
+        <location line="-183203369"/>
         <source>Brushes can be clipped in Quake-family .map files only.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-10981475"/>
+        <location line="-194184844"/>
         <source>The clip plane needs three points that are not in a line.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-11372838"/>
+        <location line="-205557682"/>
         <source>Select brushes, or brush entities, to clip.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-11767849"/>
+        <location line="-217325531"/>
         <source>Brush %1 is not a closed brush, so it cannot be clipped.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-12166483"/>
+        <location line="-229492014"/>
         <source>Brush %1 writes its faces on lines shared with other text, so it cannot be clipped.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-12568737"/>
+        <location line="-242060751"/>
         <source>Entity %1 closes on a line shared with other map text, so brush %2 cannot be clipped.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-12974581"/>
+        <location line="-255035332"/>
         <source>Brush %1 could not be cut into closed brushes.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-13383969"/>
+        <location line="-268419301"/>
         <source>Split brush:%1 in two</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-13796901"/>
+        <location line="-282216202"/>
         <source>Clip brush:%1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-14213376"/>
-        <location line="-14632342"/>
+        <location line="-296429578"/>
+        <location line="-311061920"/>
         <source>Put brush:%1 back whole</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-15054849"/>
+        <location line="-326116769"/>
         <source>Split %1 brushes in two</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-15480897"/>
+        <location line="-341597666"/>
         <source>Clip %1 brushes</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-15910485"/>
+        <location line="-357508151"/>
         <source>Put %1 brushes back whole</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-16343610"/>
+        <location line="-373851761"/>
         <source>The brushes to clip are no longer in the map.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-16780094"/>
+        <location line="-390631855"/>
         <source>Brushes can be rebuilt in Quake-family .map files only.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-17219934"/>
+        <location line="-407851789"/>
         <source>Rebuild between one and 256 brushes at a time.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-17663127"/>
+        <location line="-425514916"/>
         <source>Choose a valid single material name for the rebuilt brushes.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-18109662"/>
+        <location line="-443624578"/>
         <source>Brush %1 is not in the map, or is named twice.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-18559532"/>
+        <location line="-462184110"/>
         <source>Brush %1 writes its faces on lines shared with other text, so it cannot be rebuilt.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-19012734"/>
+        <location line="-481196844"/>
         <source>Entity %1 closes on a line shared with other map text, so brush %2 cannot be rebuilt.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-19469240"/>
+        <location line="-500666084"/>
         <source>Brush %1 could not be rebuilt as a closed brush in its face format.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-19929039"/>
+        <location line="-520595123"/>
         <source>Brush %1 cannot keep every corner of its new shape in this face format. Reduce detail or make it larger.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-20392119"/>
+        <location line="-540987242"/>
         <source>The brushes to rebuild are no longer in the map.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-20858223"/>
+        <location line="-561845465"/>
         <source>Brushes can be hollowed in Quake-family .map files only.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-21327348"/>
+        <location line="-583172813"/>
         <source>The walls need a thickness above zero.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-21799483"/>
-        <location line="-22274391"/>
+        <location line="-604972296"/>
+        <location line="-627246687"/>
         <source>Select brushes, or brush entities, to hollow.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-22752295"/>
+        <location line="-649998982"/>
         <source>Brush %1 has no face %2 to leave open.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-23233160"/>
+        <location line="-673232142"/>
         <source>Brush %1 is not a closed brush, so it cannot be hollowed.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-23716977"/>
+        <location line="-696949119"/>
         <source>Brush %1 has every face open, so it would have no walls.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-24203722"/>
+        <location line="-721152841"/>
         <source>Brush %1 is too thin for two walls %2 units thick.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-24693389"/>
+        <location line="-745846230"/>
         <source>Brush %1 writes its faces on lines shared with other text, so it cannot be hollowed.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-25185974"/>
+        <location line="-771032204"/>
         <source>Entity %1 closes on a line shared with other map text, so brush %2 cannot be hollowed.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-25681392"/>
+        <location line="-796713596"/>
         <source>Brush %1 could not be made into closed walls.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-26179609"/>
+        <location line="-822893205"/>
         <source>Brush %1 could not keep an inner brush inside its walls.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-26680593"/>
+        <location line="-849573798"/>
         <source>Hollow brush:%1 into %2 walls</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-27184343"/>
+        <location line="-876758141"/>
         <source>Fill brush:%1 back in</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-27690857"/>
+        <location line="-904448998"/>
         <source>Hollow %1 brushes into %2 walls</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-28200134"/>
+        <location line="-932649132"/>
         <source>Fill %1 brushes back in</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-28712170"/>
+        <location line="-961361302"/>
         <source>The brushes to hollow are no longer in the map.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-29226867"/>
+        <location line="-990588169"/>
         <source>Entity %1 closes on a line shared with other map text, so brush %2 cannot be carved.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-29744221"/>
+        <location line="-1020332390"/>
         <source>Brush %1 writes its faces on lines shared with other text, so it cannot be carved.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-30264221"/>
+        <location line="-1050596611"/>
         <source>Brush %1 could not be carved into closed brushes.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-30786857"/>
+        <location line="-1081383468"/>
         <source>Brush %1 shares a source line with other map text, so carving it away would damage the file.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-31312091"/>
+        <location line="-1112695559"/>
         <source>Brushes can be carved in Quake-family .map files only.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-31839919"/>
+        <location line="-1144535478"/>
         <source>Select the brushes to carve with.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-32370328"/>
+        <location line="-1176905806"/>
         <source>The selected brushes are not closed brushes, so they cannot carve.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-32903265"/>
+        <location line="-1209809071"/>
         <source>The selected brushes do not overlap any other brush.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-33438695"/>
+        <location line="-1243247766"/>
         <source>Carve brush:%1 with %2 brushes</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-33976617"/>
+        <location line="-1277224383"/>
         <source>Carve brush:%1 with %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-34517028"/>
+        <location line="-1311741411"/>
         <source>Carve %1 brushes with %2 brushes</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-35059927"/>
+        <location line="-1346801338"/>
         <source>Carve %1 brushes with %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-35605313"/>
+        <location line="-1382406651"/>
         <source>Put %1 carved brushes back</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-36153182"/>
+        <location line="-1418559833"/>
         <source>The brushes to carve are no longer in the map.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-36703503"/>
+        <location line="-1455263336"/>
         <source>Select linedefs first.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-37256221"/>
-        <location line="+1492522815"/>
+        <location line="-1492519557"/>
+        <location line="-8182395"/>
         <source>Linedef %1 refers to a vertex the map does not have.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1530334142"/>
+        <location line="-1522148489"/>
         <source>Linedef %1 is too short to split.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-38368760"/>
+        <location line="-1568699644"/>
         <source>Split linedef:%1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-38928520"/>
+        <location line="-1607628164"/>
         <source>Split %1 linedefs</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-39490606"/>
+        <location line="-1647118770"/>
         <source>Join linedef:%1 again</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-40055018"/>
+        <location line="-1687173788"/>
         <source>Join %1 linedefs again</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-40621754"/>
+        <location line="-1727795542"/>
         <source>The linedefs to split are no longer in the map.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-41190755"/>
+        <location line="-1768986297"/>
         <source>Flip linedef:%1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-41762021"/>
+        <location line="-1810748318"/>
         <source>Flip %1 linedefs</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-42335551"/>
+        <location line="-1853083869"/>
         <source>Flip linedef:%1 back</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-42911345"/>
+        <location line="-1895995214"/>
         <source>Flip %1 linedefs back</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-43489401"/>
+        <location line="-1939484615"/>
         <source>The linedefs to flip are no longer in the map.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-44068973"/>
-        <location line="-44649643"/>
-        <location line="-45231094"/>
-        <location line="-45813252"/>
+        <location line="-1983553588"/>
+        <location line="-2028203231"/>
+        <location line="-2073434325"/>
+        <location line="-2119247577"/>
         <source>Sectors belong to Doom and Hexen maps.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-46396906"/>
         <source>A corner has no position.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-46982043"/>
         <source>Corner %1, %2 is outside the map&apos;s coordinate range.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-47568652"/>
         <source>A sector needs three corners or more.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-48156728"/>
         <source>The shape passes %1, %2 twice.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-48746258"/>
         <source>The shape doubles back on itself at %1, %2.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-49337239"/>
         <source>The shape crosses itself; draw its corners in order around it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-49929660"/>
         <source>The shape has no area.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-50523430"/>
         <source>The shape crosses linedef %1; draw along it, or split it where they meet.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-51118519"/>
         <source>sector %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-51714927"/>
         <source>the void</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-52312632"/>
         <source>The shape covers more than one area, %1 and %2; draw it within one area at a time.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-52911476"/>
         <source>Draw sector:%1 with 1 new linedef</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-53511458"/>
         <source>Draw sector:%1 with %2 new linedefs</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-54112576"/>
-        <location line="-54714593"/>
         <source>Take sector:%1 back out</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-55317745"/>
         <source>The map changed under the drawing.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-55921989"/>
         <source>Choose a point inside a closed shape of lines.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-56527238"/>
         <source>No closed shape of lines surrounds %1, %2; draw the lines first, or click inside them.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-57133387"/>
         <source>Make sector:%1 from %n linedef(s)</source>
         <translation>
             <numerusform>Make sector:%1 from %n linedef</numerusform>
@@ -75309,533 +75290,422 @@ Searched: %3
         </translation>
     </message>
     <message>
-        <location line="-57740434"/>
         <source>The map changed under the new sector.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-58348345"/>
         <source>Vertices belong to Doom and Hexen maps.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-58957107"/>
         <source>Select two or more vertices to merge.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-59566688"/>
         <source>Merge 1 vertex into vertex:%1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-60177087"/>
         <source>Merge %1 vertices into vertex:%2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-60788302"/>
         <source>Separate the merged vertices again</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-61400332"/>
         <source>The vertices to merge are no longer in the map.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-62013130"/>
         <source>Select two or more sectors to join.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-62626658"/>
         <source>Merge %1 sectors into sector:%2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-63240915"/>
         <source>Join %1 sectors into sector:%2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-63855899"/>
         <source>Separate the joined sectors again</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-64471609"/>
         <source>The sectors to join are no longer in the map.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-65088012"/>
         <source>Select the sectors to change.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-65705068"/>
         <source>floor</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-66322777"/>
         <source>floors</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-66941137"/>
         <source>ceiling</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-67560148"/>
         <source>ceilings</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-68179808"/>
         <source>light level</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-68800117"/>
         <source>light levels</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-69421015"/>
         <source>A shift of 0 changes nothing.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-70042485"/>
         <source>The %1 are already at their limit.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-70664517"/>
         <source>Raise %1 %2 by %3</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-71287110"/>
         <source>Lower %1 %2 by %3</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-71910262"/>
-        <location line="-72533904"/>
         <source>Put the %1 back</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-73158103"/>
-        <location line="-73782790"/>
         <source>The sectors to change are no longer in the map.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-74407998"/>
         <source>Select three or more sectors, in the order the gradient runs.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-75033707"/>
         <source>The %1 already run evenly from the first sector to the last.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-75659908"/>
         <source>Grade the %1 of %2 sectors from %3 to %4</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-76286561"/>
         <source>Doors are made on Doom and Hexen maps.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-76913653"/>
         <source>Select the sectors to make doors.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-77541173"/>
         <source>A door&apos;s textures are names of 1 to 8 characters without spaces; &quot;%1&quot; will not do.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-78169117"/>
         <source>A flat&apos;s name is 1 to 8 characters without spaces; &quot;%1&quot; will not do.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-78797401"/>
         <source>Make sector:%1 a door</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-79426025"/>
         <source>Make %1 sectors doors</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-80054987"/>
         <source>Make sector:%1 a room again</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-80684287"/>
         <source>Make %1 doors rooms again</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-81313924"/>
         <source>The sectors to make doors are no longer in the map.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-81943845"/>
         <source>Only things, vertices, linedefs, and sectors can be deleted from a Doom map.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-82573917"/>
         <source>Repeat object transform</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-83204139"/>
         <source>Restore objects before repeated transform</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-83834494"/>
         <source>Only Quake-family maps take an affine transform.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-84464978"/>
         <source>The transform needs finite values.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-85095587"/>
         <source>The transform must not flatten the selection.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-85726304"/>
         <source>Select map objects to transform.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-86357073"/>
         <source>Transform selection</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-86987893"/>
         <source>Restore selection before transform</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2018688768"/>
         <source>Nothing selected has a size to change.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+12"/>
         <source>The new size along %1 must be above zero.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+7"/>
         <source>The selection already has those bounds.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+29"/>
         <source>Resize %1 to %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1"/>
         <source>Resize %1 back</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+3"/>
         <source>Resize %1 objects to %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1"/>
         <source>Resize %1 objects back</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+32"/>
         <source>Each scale factor must be a finite number between -32768 and 32768.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+3"/>
         <source>A scale factor of 0 along %1 would flatten the selection.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+4"/>
         <source>Scale factors of 1, 1 and 1 change nothing.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+4"/>
         <source>A Doom map scales in the top view only. Set the Z factor to 1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+6"/>
         <source>The scale pivot must be finite and within %1 to %2 on each axis.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+46"/>
         <source>Scale %1 by %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1"/>
         <source>Scale %1 back</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+3"/>
         <source>Scale %1 objects by %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1"/>
         <source>Scale %1 objects back</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+46"/>
         <source>A Doom map turns about Z only. Set the X and Y angles to 0.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+41"/>
         <source>Rotate selection %1, %2 and %3 degrees about x, y and z</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+30"/>
-        <location line="+86"/>
         <source>The axis must be x, y, or z.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-153"/>
-        <location line="+69"/>
         <source>Rotation must be a finite number between -360000 and 360000 degrees.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-84"/>
-        <location line="+87"/>
         <source>A whole number of full turns changes nothing.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+15"/>
         <source>Rotate selection %1 degrees about %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-48"/>
-        <location line="+49"/>
         <source>Undo selection rotation</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+51"/>
         <source>The flip pivot must be finite and within %1 to %2 on each axis.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+49"/>
         <source>Flip %1 along %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1"/>
         <source>Flip %1 back</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+3"/>
         <source>Flip %1 objects along %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1"/>
         <source>Flip %1 objects back</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+103"/>
         <source>The selection is already on the %1-unit grid.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+55"/>
         <source>No undo command is available.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+10"/>
         <source>Undo target is no longer present in the map.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+23"/>
         <source>No redo command is available.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+9"/>
         <source>Redo target is no longer present in the map.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+48"/>
         <source>Patch %1 cannot be saved: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+33"/>
         <source>Layers and groups are not written for TrenchBroom until the unrecognized scene metadata is reset.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+8"/>
         <source>This map held 8-bit text from an older editor and now has characters outside it, so it is written as UTF-8: its accented letters and symbols take new byte values.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+13"/>
         <source>Linked group %1 is out of sync with the groups it is linked with; edit one of them or use Update Linked Groups.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+5"/>
         <source>No supported level document is open.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+4"/>
         <source>The serialized map exceeds the 512 MiB document limit.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+32"/>
         <source>Level map save</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+2"/>
         <source>Output: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+2"/>
         <source>Backup: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+4"/>
         <source>Mode: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+0"/>
         <source>dry run</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+0"/>
         <source>write</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1"/>
         <source>Written: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+3"/>
         <source>Layers and groups: also written for TrenchBroom</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+6"/>
         <source>Stale lumps needing a node build: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+3"/>
         <source>Warning: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+3"/>
         <source>Error: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+42"/>
         <source>A class name needs letters and no spaces or quotes.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+116"/>
         <source>There is no edit for these steps to follow.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+36"/>
         <source>There are not enough edits to fold into one step.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+59"/>
         <source>Brush entities are made in Quake-family .map files.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+7"/>
         <source>Brushes go back to worldspawn with Move to World.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+37"/>
         <source>Brush %1 shares a source line with other map text, so it cannot be moved into an entity.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+10"/>
         <source>Patch %1 shares a source line with other map text, so it cannot be moved into an entity.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+6"/>
         <source>Select brushes or patches to make a brush entity of.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="+54"/>
         <source>Make %1 from %n object(s)</source>
         <translation>
             <numerusform>Make %1 from %n object</numerusform>
@@ -75843,7 +75713,6 @@ Searched: %3
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+1"/>
         <source>Take %n object(s) back out of %1</source>
         <translation>
             <numerusform>Take %n object back out of %1</numerusform>
@@ -75851,30 +75720,22 @@ Searched: %3
         </translation>
     </message>
     <message>
-        <location line="+43"/>
-        <location line="+707"/>
-        <location line="+69"/>
-        <location line="+176"/>
         <source>Brush entities are part of Quake-family .map files.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-921"/>
         <source>Brush %1 shares a source line with other map text, so it cannot be moved to the world.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+11"/>
         <source>Patch %1 shares a source line with other map text, so it cannot be moved to the world.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+7"/>
         <source>Select brush entities, or brushes of one, to move them to the world.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="+8"/>
         <source>Move %n brush entit(y)(ies) to the world</source>
         <translation>
             <numerusform>Move %n brush entity to the world</numerusform>
@@ -75882,7 +75743,6 @@ Searched: %3
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+1"/>
         <source>Put %n brush entit(y)(ies) back</source>
         <translation>
             <numerusform>Put %n brush entity back</numerusform>
@@ -75890,84 +75750,66 @@ Searched: %3
         </translation>
     </message>
     <message>
-        <location line="+201"/>
-        <location line="+176"/>
         <source>The entity to receive the brushes and patches is no longer in the map.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-173"/>
         <source>Entity %1 closes on a line shared with other map text, so %2 cannot join it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+24"/>
         <source>Brush %1 shares a source line with other map text, so it cannot move to another entity.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+14"/>
         <source>Brush %1 has no source text to move.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+25"/>
         <source>Patch %1 shares a source line with other map text, so it cannot move to another entity.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+3"/>
         <source>Patch %1&apos;s control grid could not be read, so it cannot move to another entity.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+11"/>
         <source>Patch %1 has no source text to move.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+9"/>
         <source>Only brushes and patches can move between entities.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+5"/>
         <source>The selected brushes and patches already belong to that entity.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+5"/>
         <source>Entity %1 still holds brush %2, so it stays.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+5"/>
         <source>Entity %1 still holds patch %2, so it stays.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+43"/>
-        <location line="+11"/>
         <source>The brushes and patches to move are no longer in the map.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+23"/>
         <source>%1 (entity:%2) is a point entity, so it cannot hold brushes or patches.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+40"/>
         <source>The selected brushes and patches already belong to the world.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1"/>
         <source>The selected brushes and patches already belong to %1 (entity:%2). Select others to move into it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="+20"/>
         <source>Move %n brush(es) and patch(es) to the world</source>
         <translation>
             <numerusform>Move %n brush and patch to the world</numerusform>
@@ -75975,7 +75817,6 @@ Searched: %3
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+1"/>
         <source>Move %n brush(es) and patch(es) into %1</source>
         <translation>
             <numerusform>Move %n brush and patch into %1</numerusform>
@@ -75983,7 +75824,6 @@ Searched: %3
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+2"/>
         <source>Return %n brush(es) and patch(es) to their entities</source>
         <translation>
             <numerusform>Return %n brush and patch to their entities</numerusform>
@@ -75991,7 +75831,6 @@ Searched: %3
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+1"/>
         <source>Take %n brush(es) and patch(es) back out of %1</source>
         <translation>
             <numerusform>Take %n brush and patch back out of %1</numerusform>
@@ -75999,7 +75838,6 @@ Searched: %3
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+109"/>
         <source>Copy %n entit(y)(ies) for exploding</source>
         <translation>
             <numerusform>Copy %n entity for exploding</numerusform>
@@ -76007,7 +75845,6 @@ Searched: %3
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+1"/>
         <source>Remove %n entity cop(y)(ies)</source>
         <translation>
             <numerusform>Remove %n entity copy</numerusform>
@@ -76015,27 +75852,22 @@ Searched: %3
         </translation>
     </message>
     <message>
-        <location line="+97"/>
         <source>Select the brushes and patches to move, and an item of the entity that receives them.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+6"/>
         <source>The last selected item is not an entity, brush or patch.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1"/>
         <source>The first selected item is not an entity, brush or patch.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+64"/>
         <source>The open map has no worldspawn to hold the brushes.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="+101"/>
         <source>Put %n brush(es) back as they were before Make Structural</source>
         <translation>
             <numerusform>Put %n brush back as they were before Make Structural</numerusform>
@@ -76043,27 +75875,22 @@ Searched: %3
         </translation>
     </message>
     <message>
-        <location line="+85"/>
         <source>Worldspawn holds the world and cannot be exploded. Select a brush entity, or one of its brushes.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1"/>
         <source>Select a brush entity, or one of its brushes or patches, to explode it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+54"/>
         <source>Each selected entity holds a single visible brush or patch, so there is nothing to explode.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1"/>
         <source>Only brush entities can be exploded. Select a brush entity, or one of its brushes or patches.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="+3"/>
         <source>Explode %n entit(y)(ies)</source>
         <translation>
             <numerusform>Explode %n entity</numerusform>
@@ -76071,7 +75898,6 @@ Searched: %3
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+1"/>
         <source>Gather %n exploded entit(y)(ies) back together</source>
         <translation>
             <numerusform>Gather %n exploded entity back together</numerusform>
@@ -76079,43 +75905,30 @@ Searched: %3
         </translation>
     </message>
     <message>
-        <location line="+72"/>
         <source>Select a brush, or anything with a size, to use as the region.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-286"/>
-        <location line="+407"/>
         <source>Detail brushes are part of Quake-family .map files.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-403"/>
-        <location line="+407"/>
         <source>Select brushes to make them detail or structural.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+16"/>
-        <location line="+22"/>
         <source>The selected brushes are already detail.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-397"/>
-        <location line="+376"/>
-        <location line="+22"/>
         <source>The selected brushes are already structural.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-400"/>
-        <location line="+397"/>
         <source>Brushes %1 write their face numbers in a way that cannot be rewritten in place.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="+7"/>
         <source>Make %n brush(es) detail</source>
         <translation>
             <numerusform>Make %n brush detail</numerusform>
@@ -76123,8 +75936,6 @@ Searched: %3
         </translation>
     </message>
     <message numerus="yes">
-        <location line="-386"/>
-        <location line="+387"/>
         <source>Make %n brush(es) structural</source>
         <translation>
             <numerusform>Make %n brush structural</numerusform>
@@ -76132,12 +75943,10 @@ Searched: %3
         </translation>
     </message>
     <message>
-        <location line="-1160"/>
         <source>%1 is in a linked group. Separate the linked group before moving brushes between entities.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="+1161"/>
         <source>Make %n brush(es) structural again</source>
         <translation>
             <numerusform>Make %n brush structural again</numerusform>
@@ -76145,7 +75954,6 @@ Searched: %3
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+1"/>
         <source>Make %n brush(es) detail again</source>
         <translation>
             <numerusform>Make %n brush detail again</numerusform>
@@ -76153,22 +75961,18 @@ Searched: %3
         </translation>
     </message>
     <message>
-        <location line="+34"/>
         <source>Drop to Floor moves entities in Quake-family .map files; Doom things already stand on their sector&apos;s floor.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+62"/>
         <source>Select point entities to drop them to the floor.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+3"/>
         <source>The selected entities already rest on the floor, or have nothing beneath them.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="+10"/>
         <source>Drop %n entit(y)(ies) to the floor</source>
         <translation>
             <numerusform>Drop %n entity to the floor</numerusform>
@@ -76176,7 +75980,6 @@ Searched: %3
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+1"/>
         <source>Lift %n entit(y)(ies) back</source>
         <translation>
             <numerusform>Lift %n entity back</numerusform>
@@ -76184,43 +75987,34 @@ Searched: %3
         </translation>
     </message>
     <message>
-        <location line="+28"/>
         <source>Open a Quake-family map to intersect brushes.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+10"/>
         <source>Select two or more overlapping brushes to intersect.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+5"/>
         <source>Intersect brushes of one entity at a time.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+12"/>
         <source>Brush %1 is not a closed brush.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+8"/>
-        <location line="+16"/>
         <source>The selected brushes do not overlap.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+5"/>
         <source>Brush %1 writes its faces on lines shared with other text, so it cannot be cut.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+5"/>
         <source>The overlap of the selected brushes is not a closed brush.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="+15"/>
         <source>Intersect %n brush(es)</source>
         <translation>
             <numerusform>Intersect %n brush</numerusform>
@@ -76228,7 +76022,6 @@ Searched: %3
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+1"/>
         <source>Put %n intersected brush(es) back</source>
         <translation>
             <numerusform>Put %n intersected brush back</numerusform>
@@ -76236,32 +76029,26 @@ Searched: %3
         </translation>
     </message>
     <message>
-        <location line="+2"/>
         <source>The brushes to intersect are no longer in the map.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+72"/>
         <source>Open a map to align objects.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+3"/>
         <source>Align along X, Y or Z.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+4"/>
         <source>Doom things have no height to align.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+51"/>
         <source>Select two or more objects to align.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="+28"/>
         <source>Align %n object(s)</source>
         <translation>
             <numerusform>Align %n object</numerusform>
@@ -76269,7 +76056,6 @@ Searched: %3
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+1"/>
         <source>Put %n aligned object(s) back</source>
         <translation>
             <numerusform>Put %n aligned object back</numerusform>
@@ -76277,37 +76063,30 @@ Searched: %3
         </translation>
     </message>
     <message>
-        <location line="+110"/>
         <source>Regions are for Quake-family maps.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+6"/>
         <source>A region needs finite bounds within ±32000 units, at least a unit across on every axis.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+76"/>
         <source>Select objects to shear.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+3"/>
         <source>Shear along one axis by the distance along another.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+3"/>
         <source>The shear factor must be finite, not zero, and at most 16.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+3"/>
         <source>The line a shear turns about must be a finite distance.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="+37"/>
         <source>Shear %n object(s)</source>
         <translation>
             <numerusform>Shear %n object</numerusform>
@@ -76315,7 +76094,6 @@ Searched: %3
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+1"/>
         <source>Straighten %n sheared object(s)</source>
         <translation>
             <numerusform>Straighten %n sheared object</numerusform>
@@ -76323,17 +76101,14 @@ Searched: %3
         </translation>
     </message>
     <message>
-        <location line="+34"/>
         <source>Select objects to turn.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+6"/>
         <source>The point to turn about must be a finite position.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="+40"/>
         <source>Turn %n object(s)</source>
         <translation>
             <numerusform>Turn %n object</numerusform>
@@ -76341,7 +76116,6 @@ Searched: %3
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+1"/>
         <source>Turn %n object(s) back</source>
         <translation>
             <numerusform>Turn %n object back</numerusform>
@@ -76349,23 +76123,18 @@ Searched: %3
         </translation>
     </message>
     <message>
-        <location line="+29"/>
         <source>A curve has 2 to 64 segments.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+3"/>
         <source>The bulge must be finite and within 16384 units.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+31"/>
-        <location line="+50"/>
         <source>Linedef %1 is too short for that many segments.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="+73"/>
         <source>Curve %n linedef(s)</source>
         <translation>
             <numerusform>Curve %n linedef</numerusform>
@@ -76373,7 +76142,6 @@ Searched: %3
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+1"/>
         <source>Straighten %n curved linedef(s)</source>
         <translation>
             <numerusform>Straighten %n curved linedef</numerusform>
@@ -76381,27 +76149,22 @@ Searched: %3
         </translation>
     </message>
     <message>
-        <location line="+2"/>
         <source>The linedefs to curve are no longer in the map.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+52"/>
         <source>Key replacement is for Quake-family maps.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+3"/>
         <source>Name the key whose values to replace.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+3"/>
         <source>Give the text to find within the values.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+4"/>
         <source>No entity has that value for that key.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -82007,336 +81770,336 @@ Searched: %3
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-888"/>
+        <location line="-1185"/>
         <source>Write depth</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1771"/>
-        <location line="-2915"/>
+        <location line="-2956"/>
+        <location line="-5871"/>
         <source>Detail</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4306"/>
-        <location line="+10482"/>
+        <location line="-10177"/>
+        <location line="+20791"/>
         <source>Deform %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-16413"/>
+        <location line="-36899"/>
         <source>Wavelength</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-7779"/>
+        <location line="-23887"/>
         <source>Width</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-9849"/>
+        <location line="-33736"/>
         <source>Height</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-12140"/>
-        <location line="+46289"/>
+        <location line="-45876"/>
+        <location line="+140506"/>
         <source>Speed</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-60938"/>
+        <location line="-201031"/>
         <source>Direction (x y z)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-17362"/>
-        <location line="-20275"/>
-        <location line="-23381"/>
-        <location line="+122322"/>
+        <location line="-77887"/>
+        <location line="-98162"/>
+        <location line="-121543"/>
+        <location line="+498989"/>
         <location line="-40"/>
         <source>Sky</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-149008"/>
+        <location line="-647218"/>
         <source>Far box</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-30308"/>
+        <location line="-178577"/>
         <source>Cloud height</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-34125"/>
+        <location line="-212702"/>
         <source>Near box</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-38168"/>
-        <location line="-42434"/>
-        <location line="-46916"/>
-        <location line="+340960"/>
+        <location line="-250870"/>
+        <location line="-293304"/>
+        <location line="-340220"/>
+        <location line="+1922892"/>
         <source>Fog</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-392577"/>
+        <location line="-2314729"/>
         <source>Opaque at</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-56495"/>
+        <location line="-448332"/>
         <source>Time</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-61544"/>
+        <location line="-509876"/>
         <source>Sound</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-66737"/>
-        <location line="-72069"/>
+        <location line="-576613"/>
+        <location line="-648682"/>
         <source>Value</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-77544"/>
+        <location line="-726226"/>
         <source>Operation</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-83215"/>
-        <location line="-89021"/>
+        <location line="-809441"/>
+        <location line="-898462"/>
         <source>Number</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-95359"/>
+        <location line="-993821"/>
         <source>Front faces drawn (default)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-102229"/>
+        <location line="-1096050"/>
         <source>Back faces drawn (back)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-109631"/>
+        <location line="-1205681"/>
         <source>Two-sided (none)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-117497"/>
+        <location line="-1323178"/>
         <source>Image file</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-125827"/>
+        <location line="-1449005"/>
         <source>Lightmap ($lightmap)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-134621"/>
+        <location line="-1583626"/>
         <source>White ($whiteimage)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-143787"/>
+        <location line="-1727413"/>
         <source>%1 (default)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-153270"/>
+        <location line="-1880683"/>
         <source>Opaque</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-163070"/>
-        <location line="+2043824"/>
+        <location line="-2043753"/>
+        <location line="+20234902"/>
         <source>Add (add)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2217011"/>
-        <location line="+2217011"/>
+        <location line="-22451842"/>
+        <location line="+22451842"/>
         <source>Filter (filter)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2400632"/>
-        <location line="+2400632"/>
+        <location line="-24852403"/>
+        <location line="+24852403"/>
         <source>Blend (blend)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2595004"/>
-        <location line="+2595006"/>
+        <location line="-27447336"/>
+        <location line="+27447338"/>
         <source>Custom factors</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2800437"/>
-        <location line="+2800381"/>
+        <location line="-30247702"/>
+        <location line="+30247646"/>
         <location line="+76"/>
         <source>None</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3017251"/>
+        <location line="-33264880"/>
         <source>Nearer or equal (lequal)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-228461"/>
+        <location line="-3245619"/>
         <source>Equal (equal)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-240324"/>
+        <location line="-3485943"/>
         <source>Time (time)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-252383"/>
+        <location line="-3738326"/>
         <source>Parameter (parm)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-264638"/>
+        <location line="-4002964"/>
         <source>Global (global)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-277089"/>
+        <location line="-4280053"/>
         <source>Sound (sound)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-289735"/>
+        <location line="-4569788"/>
         <source>Table lookup</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-302576"/>
+        <location line="-4872364"/>
         <source>Add (+)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-315612"/>
+        <location line="-5187976"/>
         <source>Subtract (-)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-328843"/>
+        <location line="-5516819"/>
         <source>Multiply (*)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-342269"/>
+        <location line="-5859088"/>
         <source>Divide (/)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-355889"/>
+        <location line="-6214977"/>
         <source>Modulo (%)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-369703"/>
+        <location line="-6584680"/>
         <source>Greater (&gt;)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-383711"/>
+        <location line="-6968391"/>
         <source>Greater or equal (&gt;=)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-397913"/>
+        <location line="-7366304"/>
         <source>Less (&lt;)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-412309"/>
+        <location line="-7778613"/>
         <source>Less or equal (&lt;=)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-426898"/>
+        <location line="-8205511"/>
         <source>Equal (==)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-441680"/>
+        <location line="-8647191"/>
         <source>Not equal (!=)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-456655"/>
+        <location line="-9103846"/>
         <source>And (&amp;&amp;)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-471823"/>
+        <location line="-9575669"/>
         <source>Or (||)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-487123"/>
-        <location line="+10063553"/>
+        <location line="-10062792"/>
+        <location line="+158532462"/>
         <source>Table</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-10566103"/>
+        <location line="-169097804"/>
         <source>As text</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-518101"/>
+        <location line="-11083443"/>
         <source>Index</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-533767"/>
+        <location line="-11617210"/>
         <source>A</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-549547"/>
+        <location line="-12166757"/>
         <source>B</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-565393"/>
+        <location line="-12732150"/>
         <source>Bump scale</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-581295"/>
+        <location line="-13313445"/>
         <source>Image %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-597203"/>
+        <location line="-13910648"/>
         <source>Doom 3 light</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-613117"/>
+        <location line="-14523765"/>
         <source>Doom 3 material</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-629033"/>
+        <location line="-15152798"/>
         <source>The material&apos;s name; maps, models and entities refer to it by this.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+15152801"/>
+        <location line="+273597262"/>
         <location line="+757"/>
         <location line="+41"/>
         <source>Translucent</source>
@@ -92276,67 +92039,67 @@ Searched: %3
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1328"/>
+        <location line="-1538"/>
         <source>Export MD2…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1584"/>
+        <location line="-2583"/>
         <source>View preset</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2594"/>
+        <location line="-5177"/>
         <source>Orbit</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3818"/>
+        <location line="-8995"/>
         <source>Top (XY)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5255"/>
+        <location line="-14250"/>
         <source>Front (XZ)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-6904"/>
+        <location line="-21154"/>
         <source>Side (YZ)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-8764"/>
+        <location line="-29918"/>
         <source>Perspective</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-10793"/>
+        <location line="-40711"/>
         <source>Snap</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-12976"/>
+        <location line="-53687"/>
         <source>Translation grid step in model units</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-15292"/>
+        <location line="-68979"/>
         <source>X-ray Vertices</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-17738"/>
+        <location line="-86717"/>
         <source>Show and select hidden vertices on the active surface. Hidden unselected points use hollow dotted markers. Wireframe always shows through the mesh.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-20295"/>
+        <location line="-107012"/>
         <source>Model view</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-22960"/>
+        <location line="-129972"/>
         <location filename="../src/app/model_editor_layout.cpp" line="+873"/>
         <source>Editable model preview</source>
         <translation type="unfinished"></translation>
@@ -92383,18 +92146,18 @@ Searched: %3
     </message>
     <message>
         <location line="+47"/>
-        <location filename="../src/app/model_stage_review_dialog.cpp" line="-25803"/>
+        <location filename="../src/app/model_stage_review_dialog.cpp" line="-155775"/>
         <source>Animation clip</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/model_stage_review_dialog.cpp" line="-28823"/>
+        <location filename="../src/app/model_stage_review_dialog.cpp" line="-184598"/>
         <source>Choose a saved frame range for editing and preview. Indices distinguish imported clips with the same name; All frames previews the whole model.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-32016"/>
-        <location line="-35225"/>
+        <location line="-216614"/>
+        <location line="-251839"/>
         <location filename="../src/app/model_editor_dialog.cpp" line="+1"/>
         <location filename="../src/app/model_editor_tags.cpp" line="+69"/>
         <source>All frames</source>
@@ -92406,72 +92169,72 @@ Searched: %3
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-254"/>
+        <location line="-341"/>
         <source>Animation preview status</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-483"/>
+        <location line="-824"/>
         <source>Preview FPS</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-773"/>
+        <location line="-1597"/>
         <source>Session preview speed. Selecting a clip uses its saved FPS when specified. Apply Clip FPS to save timing; game exports require separate animation configuration. Reduced motion disables automatic playback.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1121"/>
+        <location line="-2718"/>
         <source>Smooth preview</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1523"/>
+        <location line="-4241"/>
         <source>Blend positions, normal directions and rigid attachments between stored frames, including the end-to-start loop. Pause to return to the current stored pose for editing. This session-only preview does not insert or export poses.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1965"/>
+        <location line="-6206"/>
         <source>Clip name</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2446"/>
+        <location line="-8652"/>
         <source>A unique name for a new or renamed clip. Clip names and ranges are saved in the editable source; game exports require their own animation configuration.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2961"/>
+        <location line="-11613"/>
         <source>First frame</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3509"/>
+        <location line="-15122"/>
         <source>First included frame, using the transport&apos;s zero-based frame index.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4087"/>
+        <location line="-19209"/>
         <source>Last frame</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4694"/>
+        <location line="-23903"/>
         <source>Last included frame. Clips may overlap and may contain a single pose.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5324"/>
+        <location line="-29227"/>
         <source>Add Clip</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5976"/>
+        <location line="-35203"/>
         <source>Save a named range without copying or changing any poses.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+35215"/>
+        <location line="+158955"/>
         <source>Generated names add _001, _002 and so on. Left empty, frames between two frames that share a name stem (walk1, walk2) take that stem, so MDL, MD2 and MD3 files keep them in the clip; otherwise blend. Game formats enforce their shorter name limits at export.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -92481,17 +92244,17 @@ Searched: %3
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-41875"/>
+        <location line="-200818"/>
         <source>Saved clip FPS</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-7360"/>
+        <location line="-49218"/>
         <source>Playback rate saved in the editable source. Zero leaves timing unspecified. Native MDL groups retain their independent timing.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-8090"/>
+        <location line="-57308"/>
         <location filename="../src/app/model_editor_frames.cpp" line="+386"/>
         <source>Unspecified</source>
         <translation type="unfinished"></translation>
@@ -92583,68 +92346,68 @@ Searched: %3
     </message>
     <message>
         <location filename="../src/app/model_editor_dialog.cpp" line="+1"/>
-        <location filename="../src/app/model_editor_tags.cpp" line="-8844"/>
+        <location filename="../src/app/model_editor_tags.cpp" line="-66152"/>
         <source>Current frame</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/model_editor_tags.cpp" line="-9621"/>
+        <location filename="../src/app/model_editor_tags.cpp" line="-75773"/>
         <source>Apply to</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-10403"/>
+        <location line="-86176"/>
         <source>Offset</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-11189"/>
+        <location line="-97365"/>
         <source>Rotation</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-12157"/>
-        <location line="-13128"/>
+        <location line="-109522"/>
+        <location line="-122650"/>
         <source>Scale</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-14625"/>
+        <location line="-137275"/>
         <source>First vertex index</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-16647"/>
+        <location line="-153922"/>
         <source>Second vertex index</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-19193"/>
+        <location line="-173115"/>
         <source>Third vertex index</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-22243"/>
+        <location line="-195358"/>
         <source>Box</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-25793"/>
+        <location line="-221151"/>
         <source>Tag</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-29787"/>
+        <location line="-250938"/>
         <source>M&amp;odel</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-34159"/>
+        <location line="-285097"/>
         <source>Export MDL…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-38875"/>
+        <location line="-323972"/>
         <location filename="../src/app/model_editor_skeleton.cpp" line="+458"/>
         <source>Choose a skeletal clip and its whole frame rate, then write it as an md5anim.</source>
         <translation type="unfinished"></translation>
@@ -93062,7 +92825,7 @@ Searched: %3
     </message>
     <message>
         <location line="+5"/>
-        <location filename="../src/app/model_stage_review_dialog.cpp" line="+251874"/>
+        <location filename="../src/app/model_stage_review_dialog.cpp" line="+1379225"/>
         <source>Package path</source>
         <translation type="unfinished"></translation>
     </message>
@@ -93127,22 +92890,22 @@ Searched: %3
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-291460"/>
+        <location line="-1670650"/>
         <source>Open / Import…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-43592"/>
+        <location line="-334453"/>
         <source>Unavailable</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-48837"/>
+        <location line="-383290"/>
         <source>Materials</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-54656"/>
+        <location line="-437946"/>
         <location filename="../src/app/model_editor_source_watch.cpp" line="-144"/>
         <location line="+76"/>
         <source>Save As…</source>
@@ -94150,8 +93913,8 @@ Searched: %3
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/model_editor_dialog.cpp" line="-3788"/>
-        <location line="-7389"/>
+        <location filename="../src/app/model_editor_dialog.cpp" line="-5106"/>
+        <location line="-12495"/>
         <location filename="../src/app/model_editor_uv.cpp" line="-2"/>
         <source>Custom</source>
         <translation type="unfinished"></translation>
@@ -94267,107 +94030,107 @@ Searched: %3
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/model_editor_tags.cpp" line="-43982"/>
+        <location filename="../src/app/model_editor_tags.cpp" line="-367954"/>
         <source>Attachment tags</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-49472"/>
+        <location line="-417426"/>
         <source>Selected attachment pose</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-55337"/>
+        <location line="-472763"/>
         <source>Attachment tag name</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-61574"/>
+        <location line="-534337"/>
         <source>A unique name of 1–63 printable ASCII characters, without surrounding spaces. Tag identities span every animation frame.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-68180"/>
+        <location line="-602517"/>
         <source>Name</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-75141"/>
+        <location line="-677658"/>
         <source>Add Tag</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-82456"/>
+        <location line="-760114"/>
         <source>Duplicate Tag</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-90123"/>
+        <location line="-850237"/>
         <source>Rename Tag</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-98140"/>
+        <location line="-948377"/>
         <source>Delete Tag</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-106503"/>
+        <location line="-1054880"/>
         <source>Attachment pose edit scope</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-115209"/>
+        <location line="-1170089"/>
         <source>Origin, orientation and pose copying use this scope. It is shared with Geometry transforms; tag names always apply to every frame.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-124253"/>
+        <location line="-1294342"/>
         <source>Pose scope</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-133625"/>
+        <location line="-1427967"/>
         <source>Origin %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-143320"/>
+        <location line="-1571287"/>
         <source>Use Selection Centre</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-153335"/>
+        <location line="-1724622"/>
         <source>Fill the origin fields from selected mesh components in the displayed frame, then add a tag.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-163649"/>
+        <location line="-1888271"/>
         <source>Select mesh components to use their centre as the tag origin.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-174251"/>
+        <location line="-2062522"/>
         <source>Set Origin</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-185139"/>
+        <location line="-2247661"/>
         <source>Reset Orientation</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-196311"/>
+        <location line="-2443972"/>
         <source>Align the tag&apos;s local axes with model X, Y and Z in the chosen scope. Use Rotate or Geometry for rotation deltas; imported orientation is preserved until explicitly edited.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-207762"/>
+        <location line="-2651734"/>
         <source>Attachment source frame</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-219445"/>
+        <location line="-2871179"/>
         <source>%1 · frame %L2
 Local axes
 %3</source>
@@ -94375,17 +94138,17 @@ Local axes
     </message>
     <message>
         <location filename="../src/app/model_editor_animation.cpp" line="-77"/>
-        <location filename="../src/app/model_editor_tags.cpp" line="-231405"/>
+        <location filename="../src/app/model_editor_tags.cpp" line="-3102584"/>
         <source>Copy from frame</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/model_editor_tags.cpp" line="-243641"/>
+        <location filename="../src/app/model_editor_tags.cpp" line="-3346225"/>
         <source>Copy Tag Pose</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-256129"/>
+        <location line="-3602354"/>
         <source>%n attachment tag(s). Select a tag in the component table to edit its pose.</source>
         <translation>
             <numerusform>%n attachment tag. Select a tag in the component table to edit its pose.</numerusform>
@@ -94393,88 +94156,88 @@ Local axes
         </translation>
     </message>
     <message>
-        <location filename="../src/app/model_editor_health.cpp" line="-5795"/>
+        <location filename="../src/app/model_editor_health.cpp" line="-7666"/>
         <source>Duplicate faces</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-11771"/>
+        <location line="-19437"/>
         <source>Unused vertices</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-19798"/>
+        <location line="-39235"/>
         <source>Disconnected vertex fans</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-29875"/>
+        <location line="-69110"/>
         <source>Inconsistent winding</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-42001"/>
+        <location line="-111111"/>
         <source>Nonmanifold edges</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-56175"/>
+        <location line="-167286"/>
         <source>Boundary edges</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-72393"/>
+        <location line="-239679"/>
         <source>Faces with the same three vertex indices, in any order. Repair keeps the lowest face index, including when a reversed copy was intentionally two-sided.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-90652"/>
+        <location line="-330331"/>
         <source>Vertices used by no face. Repair removes their UVs and all animation samples; surviving attributes stay exact.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-110949"/>
+        <location line="-441280"/>
         <source>Face groups touching only at a vertex. Repair gives each disconnected fan its own copy in every pose, preserving UVs, normals and seam marks.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-133282"/>
+        <location line="-574562"/>
         <source>Two faces traverse their shared edge in the same direction. Repair orients the whole surface from each component&apos;s lowest face. It preserves authored normals; use Recalculate Normals if needed. Remove duplicates and resolve nonmanifold edges first.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-157647"/>
+        <location line="-732209"/>
         <source>More than two faces share an indexed edge. Repair splits its endpoints into connected face fans, preserving existing two-face connections. It keeps every face, UV and animation sample, and can create open boundaries. Review the result before welding or exporting.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-184040"/>
+        <location line="-916249"/>
         <source>Edges belonging to one face. Open surfaces and indexed UV or normal seams commonly have boundaries. These are informational and are not closed automatically. To close a chosen hole, select an edge from it and use Geometry &gt; Fill Boundary Loops.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-212454"/>
+        <location line="-1128703"/>
         <source>Remove Duplicate Faces</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-242888"/>
+        <location line="-1371591"/>
         <source>Remove Unused Vertices</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-275341"/>
-        <location line="-309755"/>
+        <location line="-1646932"/>
+        <location line="-1956687"/>
         <source>Split Disconnected Fans</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-346187"/>
+        <location line="-2302874"/>
         <source>Orient Faces</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-384636"/>
+        <location line="-2687510"/>
         <location filename="../src/tests/model_health_ui_smoke_test.cpp" line="+238"/>
         <source>Split Nonmanifold Edges</source>
         <translation type="unfinished"></translation>
@@ -95522,7 +95285,7 @@ Second: surface %6 (%7), face %8</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/model_editor_dialog.cpp" line="-12410"/>
+        <location filename="../src/app/model_editor_dialog.cpp" line="-24905"/>
         <location filename="../src/app/model_editor_skeleton.cpp" line="+74"/>
         <source>Joints</source>
         <translation type="unfinished"></translation>
@@ -96037,7 +95800,7 @@ Second: surface %6 (%7), face %8</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/model_editor_dialog.cpp" line="-18624"/>
+        <location filename="../src/app/model_editor_dialog.cpp" line="-43529"/>
         <source>Select rows to edit faces, vertices, edges, tags, collision boxes, surfaces, or joints. Shift extends a range; Control adds or removes rows. Tags, Collision and Joints modes select one named item.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -97555,32 +97318,32 @@ Second: surface %6 (%7), face %8</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/model_stage_review_dialog.cpp" line="-61102"/>
+        <location filename="../src/app/model_stage_review_dialog.cpp" line="-499048"/>
         <source>Detail level</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-68171"/>
+        <location line="-567219"/>
         <source>Skin</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-75862"/>
+        <location line="-643081"/>
         <source>Model</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-84146"/>
+        <location line="-727227"/>
         <source>Review Stage and Place</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-93022"/>
+        <location line="-820249"/>
         <source>Review Stage in Package</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-102484"/>
+        <location line="-922733"/>
         <source>%n file(s), %1 in total, staged as one package step.</source>
         <translation>
             <numerusform>%n file, %1 in total, staged as one package step.</numerusform>
@@ -97588,57 +97351,57 @@ Second: surface %6 (%7), face %8</source>
         </translation>
     </message>
     <message>
-        <location line="-112529"/>
+        <location line="-1035262"/>
         <source>Package: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-123149"/>
+        <location line="-1158411"/>
         <source>Files to stage</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-134342"/>
+        <location line="-1292753"/>
         <source>Role</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-146107"/>
+        <location line="-1438860"/>
         <source>Size</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-158443"/>
+        <location line="-1597303"/>
         <source>In the package</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-171348"/>
+        <location line="-1768651"/>
         <source>Each file this step stages, its role and size, and whether it is new or replaces a file.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-184809"/>
+        <location line="-1953460"/>
         <source>Materials the model uses</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-198824"/>
+        <location line="-2152284"/>
         <source>Status</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-213392"/>
+        <location line="-2365676"/>
         <source>Each material or skin the model names, resolved against the package; missing ones draw as missing textures in game.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-228500"/>
+        <location line="-2594176"/>
         <source>Materials were not reviewed: no package view is open.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-244146"/>
+        <location line="-2838322"/>
         <source>%n material(s) are missing from the package.</source>
         <translation>
             <numerusform>%n material are missing from the package.</numerusform>
@@ -97646,57 +97409,57 @@ Second: surface %6 (%7), face %8</source>
         </translation>
     </message>
     <message>
-        <location line="-260328"/>
+        <location line="-3098650"/>
         <source>Every material the model uses is in the package or the game.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-277035"/>
+        <location line="-3375685"/>
         <source>Export notes</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-294261"/>
+        <location line="-3669946"/>
         <source>&amp;Replace existing package files</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-312003"/>
+        <location line="-3981949"/>
         <source>Replace existing package files</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-330259"/>
+        <location line="-4312208"/>
         <source>Stage over files the package or the staging plan already holds at these paths.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-349020"/>
+        <location line="-4661228"/>
         <source>Stage and &amp;Place</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-368285"/>
+        <location line="-5029513"/>
         <source>&amp;Stage</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-388051"/>
+        <location line="-5417564"/>
         <source>Stage and place</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-408317"/>
+        <location line="-5825881"/>
         <source>Stage</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-429082"/>
+        <location line="-6254963"/>
         <source>Stage every listed file as one package step.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-450328"/>
+        <location line="-6705291"/>
         <source>%n file(s) are already in the package. Choose Replace existing package files to stage over them.</source>
         <translation>
             <numerusform>%n file are already in the package. Choose Replace existing package files to stage over them.</numerusform>
@@ -97704,7 +97467,7 @@ Second: surface %6 (%7), face %8</source>
         </translation>
     </message>
     <message numerus="yes">
-        <location line="-472052"/>
+        <location line="-7177343"/>
         <source>%n existing file(s) will be replaced.</source>
         <translation>
             <numerusform>%n existing file will be replaced.</numerusform>
@@ -97831,7 +97594,7 @@ Second: surface %6 (%7), face %8</source>
 <context>
     <name>SlopStudioModelImportRepair</name>
     <message>
-        <location filename="../src/app/model_editor_dialog.cpp" line="-26175"/>
+        <location filename="../src/app/model_editor_dialog.cpp" line="-69704"/>
         <source>Repair Import…</source>
         <translation type="unfinished"></translation>
     </message>
@@ -99221,7 +98984,7 @@ Second: surface %6 (%7), face %8</source>
     </message>
     <message>
         <location filename="../src/core/model_mesh.cpp" line="+1"/>
-        <location filename="../src/core/model_format_hexen2.cpp" line="-227"/>
+        <location filename="../src/core/model_format_hexen2.cpp" line="-303"/>
         <location filename="../src/core/model_mesh.cpp" line="+1"/>
         <source>Texture coordinates: %1</source>
         <translation type="unfinished"></translation>
@@ -99355,7 +99118,7 @@ Second: surface %6 (%7), face %8</source>
     <message>
         <location filename="../src/core/model_format_fm.cpp" line="-6"/>
         <location filename="../src/core/model_format_ghoul2.cpp" line="+739"/>
-        <location filename="../src/core/model_format_hexen2.cpp" line="+396"/>
+        <location filename="../src/core/model_format_hexen2.cpp" line="+472"/>
         <location filename="../src/core/model_format_iqm.cpp" line="+752"/>
         <location filename="../src/core/model_format_md5.cpp" line="+1634"/>
         <location filename="../src/core/model_format_mdc.cpp" line="+170"/>
@@ -110754,146 +110517,146 @@ The owning studio is still running; discarding this copy is disabled.</source>
     </message>
     <message>
         <location filename="../src/core/package_extraction.cpp" line="-1826"/>
-        <location line="-3769"/>
-        <location line="-6319"/>
-        <location line="-9301"/>
+        <location line="-5429"/>
+        <location line="-11748"/>
+        <location line="-21049"/>
         <source>Package entry not found.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-14325"/>
+        <location line="-35374"/>
         <source>Unsafe package mount path: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-21283"/>
+        <location line="-56657"/>
         <source>This reader does not support bounded package streaming.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-30138"/>
+        <location line="-86795"/>
         <source>Package path does not exist.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-40798"/>
+        <location line="-127593"/>
         <source>Unsupported package format.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-53232"/>
+        <location line="-180825"/>
         <source>The package document snapshot is not available.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-67410"/>
+        <location line="-248235"/>
         <source>The package snapshot has an unsupported WAD layout.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-83247"/>
-        <location line="-100805"/>
+        <location line="-331482"/>
+        <location line="-432287"/>
         <source>No package is open.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-119991"/>
+        <location line="-552278"/>
         <source>The source snapshot entry changed size: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-140779"/>
+        <location line="-693057"/>
         <source>Files or folders disappeared from the folder package. Refresh it before continuing.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-163156"/>
+        <location line="-856213"/>
         <source>Package entry is a directory.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-187116"/>
-        <location line="-212538"/>
+        <location line="-1043329"/>
+        <location line="-1255867"/>
         <source>Package entry is not readable by the current reader.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-239402"/>
+        <location line="-1495269"/>
         <source>Folder package not found.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-267684"/>
+        <location line="-1762953"/>
         <source>Skipped unsafe folder entry: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-297380"/>
+        <location line="-2060333"/>
         <source>Skipped folder entry outside the package root.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-328420"/>
+        <location line="-2388753"/>
         <source>Invalid PAK header.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-360795"/>
+        <location line="-2749548"/>
         <source>Invalid PAK directory.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-394498"/>
+        <location line="-3144046"/>
         <source>Unable to seek to PAK directory.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-429513"/>
+        <location line="-3573559"/>
         <source>Unable to read PAK directory record.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-465831"/>
+        <location line="-4039390"/>
         <source>Skipped unsafe PAK entry: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-503445"/>
+        <location line="-4542835"/>
         <source>Skipped PAK entry with invalid offset or size.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-542306"/>
+        <location line="-5085141"/>
         <source>Invalid WAD header.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-582403"/>
+        <location line="-5667544"/>
         <source>Invalid WAD directory.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-623729"/>
+        <location line="-6291273"/>
         <source>Unable to seek to WAD directory.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-666267"/>
+        <location line="-6957540"/>
         <source>Unable to read WAD directory record.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-710003"/>
+        <location line="-7667543"/>
         <source>Skipped unsafe WAD entry: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-754933"/>
+        <location line="-8422476"/>
         <source>Skipped WAD entry with invalid offset or size.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-801025"/>
+        <location line="-9223501"/>
         <source>WAD2/WAD3 compressed lumps are listed but not decoded.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -111260,53 +111023,53 @@ The owning studio is still running; discarding this copy is disabled.</source>
     </message>
     <message>
         <location line="+7"/>
-        <location filename="../src/core/package_extraction.cpp" line="-848218"/>
+        <location filename="../src/core/package_extraction.cpp" line="-10071719"/>
         <source>Unable to read the complete package entry.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/core/package_extraction.cpp" line="-896507"/>
-        <location line="-945891"/>
+        <location filename="../src/core/package_extraction.cpp" line="-10968226"/>
+        <location line="-11914117"/>
         <source>Package entry size does not match its directory record.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-996363"/>
+        <location line="-12910480"/>
         <source>The package source changed while reading an entry.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1047836"/>
+        <location line="-13958316"/>
         <source>Unable to read the requested compressed entry prefix.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1100296"/>
+        <location line="-15058612"/>
         <source>Unable to read compressed package entry.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1153734"/>
+        <location line="-16212346"/>
         <source>Unable to inflate the compressed package entry.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1208149"/>
+        <location line="-17420495"/>
         <source>Unable to inflate the compressed package entry: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1263535"/>
+        <location line="-18684030"/>
         <source>Inflated package entry size does not match the central directory (%1 of %2 bytes).</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1319881"/>
+        <location line="-20003911"/>
         <source>CRC-32 mismatch for package entry (expected %1, got %2); the archive is corrupt.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1377134"/>
+        <location line="-21381045"/>
         <source>Preparing package index…</source>
         <translation type="unfinished"></translation>
     </message>
@@ -111475,163 +111238,163 @@ The owning studio is still running; discarding this copy is disabled.</source>
     </message>
     <message>
         <location line="+26"/>
-        <location filename="../src/core/package_extraction.cpp" line="-1435505"/>
+        <location filename="../src/core/package_extraction.cpp" line="-22816550"/>
         <source>Output path escapes the selected root.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/core/package_extraction.cpp" line="-1495025"/>
+        <location filename="../src/core/package_extraction.cpp" line="-24311575"/>
         <source>Extraction refuses symbolic links and junctions in the output path: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1555690"/>
+        <location line="-25867265"/>
         <source>An output parent is not a directory: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1617472"/>
+        <location line="-27484737"/>
         <source>Extraction would replace or modify package source content.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1680353"/>
+        <location line="-29165090"/>
         <source>Package extraction cancelled. Completed files are retained; the current file was not committed.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1744318"/>
+        <location line="-30909408"/>
         <source>Resolve blocked package edits before extracting the planned package: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1809361"/>
+        <location line="-32718769"/>
         <source>Choose explicit entries or extract-all, not both.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1875479"/>
+        <location line="-34594248"/>
         <source>No package entries were selected; nothing was extracted. Request extract-all to write the whole archive.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1942669"/>
+        <location line="-36536917"/>
         <source>Output directory is required.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2010927"/>
+        <location line="-38547844"/>
         <source>Output path exists but is not a directory.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2080233"/>
+        <location line="-40628077"/>
         <source>An explicit extraction index must select one existing file and cannot be repeated.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2150526"/>
+        <location line="-42778603"/>
         <source>The selected source entry has an unsafe package path.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2221797"/>
+        <location line="-45000400"/>
         <source>Multiple package entries share this output path. Extraction requires unique paths.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2294044"/>
+        <location line="-47294444"/>
         <source>A package file also occupies a required output directory.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2367263"/>
-        <location line="-2441433"/>
+        <location line="-49661707"/>
+        <location line="-52103140"/>
         <source>The output path has a conflicting file or directory type.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2516570"/>
+        <location line="-54619710"/>
         <source>Package entry size exceeds the supported range.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2592669"/>
+        <location line="-57212379"/>
         <source>Extraction preflight failed. No output files or directories were created.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2669717"/>
+        <location line="-59882096"/>
         <source>Unable to create output directory.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2747711"/>
+        <location line="-62629807"/>
         <source>The output path is not a regular file.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2826620"/>
+        <location line="-65456427"/>
         <source>Package entry exceeded its declared size.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2906442"/>
+        <location line="-68362869"/>
         <source>Unable to write all output bytes: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2987157"/>
+        <location line="-71350026"/>
         <source>Unable to publish without overwriting another file: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3068760"/>
+        <location line="-74418786"/>
         <source>Cancelled before this file was committed.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3151246"/>
+        <location line="-77570032"/>
         <source>Package extraction cancelled. Completed files are retained.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3234682"/>
+        <location line="-80804714"/>
         <source>Would create directory.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3319066"/>
+        <location line="-84123780"/>
         <source>Created directory.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3404394"/>
+        <location line="-87528174"/>
         <source>Output exists; pass overwrite to replace it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3490664"/>
+        <location line="-91018838"/>
         <source>Would overwrite file.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3577876"/>
+        <location line="-94596714"/>
         <source>Would write file.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3666025"/>
+        <location line="-98262739"/>
         <source>Unable to create output parent directory.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3755065"/>
+        <location line="-102017804"/>
         <source>Overwrote file.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3844996"/>
+        <location line="-105862800"/>
         <source>Wrote file.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -114212,22 +113975,22 @@ Output: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1540"/>
+        <location line="-2056"/>
         <source>Unable to write package manifest %1: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3066"/>
+        <location line="-5122"/>
         <source>Unable to commit package manifest %1: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4802"/>
+        <location line="-9924"/>
         <source>The package save lock would modify protected source content. Choose another output path.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+9972"/>
+        <location line="+17666"/>
         <source>%1 %2</source>
         <translation type="unfinished"></translation>
     </message>
@@ -122017,257 +121780,257 @@ Output: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1891"/>
+        <location line="-2550"/>
         <source>Choose a destination for the edited map while the Levels surface has focus, with a backup before replacing an existing file.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3505"/>
+        <location line="-6055"/>
         <source>Save All Files</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5499"/>
+        <location line="-11554"/>
         <source>Save every open file with unsaved changes while the Code surface has focus.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-7870"/>
+        <location line="-19424"/>
         <source>Reopen Closed File</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-10616"/>
+        <location line="-30040"/>
         <source>Open the file closed last again, at the caret and view it had, while the Code surface has focus.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-13733"/>
+        <location line="-43773"/>
         <source>Build QuakeC Progs</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-17218"/>
+        <location line="-60991"/>
         <source>Compile the progs.src nearest above the open file in the background, staying on the Code page; F4 then steps through its problems.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-21029"/>
+        <location line="-82020"/>
         <source>List every use of the name at the caret across the project under Search Results: from the language server, else as whole words in the language&apos;s files.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-25158"/>
+        <location line="-107178"/>
         <source>Preview a rename across project files and unsaved documents: semantic with a language server, else whole-word.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-29590"/>
+        <location line="-136768"/>
         <source>Show the symbol&apos;s type and documentation from the connected language server, or its declaration from the project index.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-34321"/>
+        <location line="-171089"/>
         <source>Show call overloads and the active parameter from the connected language server, or from the project index.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-39348"/>
+        <location line="-210437"/>
         <source>Go to Project Symbol</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-44670"/>
+        <location line="-255107"/>
         <source>Find a function, field, shader or class in any project file by name and open it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-50284"/>
+        <location line="-305391"/>
         <source>Show All Definitions</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-56189"/>
+        <location line="-361580"/>
         <source>List every definition of the name at the caret, best first, when Go to Definition opened only the best one.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-62277"/>
+        <location line="-423857"/>
         <source>Delete Lines</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-68547"/>
+        <location line="-492404"/>
         <source>Delete the selected lines, or the caret&apos;s line.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-74996"/>
+        <location line="-567400"/>
         <source>Insert Line Below</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-81623"/>
+        <location line="-649023"/>
         <source>Open an empty, indented line below the caret&apos;s line, wherever the caret is in it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-88425"/>
+        <location line="-737448"/>
         <source>Insert Line Above</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-95401"/>
+        <location line="-832849"/>
         <source>Open an empty, indented line above the caret&apos;s line.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-102548"/>
+        <location line="-935397"/>
         <source>Join Lines</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-109865"/>
+        <location line="-1045262"/>
         <source>Join the selected lines, or the caret&apos;s line and the next, with a space between.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-117349"/>
+        <location line="-1162611"/>
         <source>Toggle Block Comment</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-124999"/>
+        <location line="-1287610"/>
         <source>Wrap the selection, or the caret&apos;s line, in the file type&apos;s block comment, or take it away.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-132812"/>
+        <location line="-1420422"/>
         <source>Expand Selection</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-140787"/>
+        <location line="-1561209"/>
         <source>Widen the selection: the word, the inside of quotes or brackets, the brackets too, the line, the block, the file.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-148921"/>
+        <location line="-1710130"/>
         <source>Shrink Selection</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-157213"/>
+        <location line="-1867343"/>
         <source>Go back to the selection before the last Expand Selection.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-165660"/>
+        <location line="-2033003"/>
         <source>Go to Bracket</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-174261"/>
+        <location line="-2207264"/>
         <source>Move the caret to the bracket that pairs with the one beside it, or to the end of the brackets around it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-183013"/>
+        <location line="-2390277"/>
         <source>Add Caret Above</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-191915"/>
+        <location line="-2582192"/>
         <source>Put another caret on the line above; typing then edits at every caret, and Escape goes back to one.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-200964"/>
+        <location line="-2783156"/>
         <source>Add Caret Below</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-210159"/>
+        <location line="-2993315"/>
         <source>Put another caret on the line below; typing then edits at every caret, and Escape goes back to one.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-219497"/>
+        <location line="-3212812"/>
         <source>Column Select Up</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-228977"/>
+        <location line="-3441789"/>
         <source>Grow a column selection up a line, a caret on each line; Alt with a drag does the same.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-238596"/>
+        <location line="-3680385"/>
         <source>Column Select Down</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-248353"/>
+        <location line="-3928738"/>
         <source>Grow a column selection down a line, a caret on each line; Alt with a drag does the same.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-258245"/>
+        <location line="-4186983"/>
         <source>Select All Occurrences</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-268271"/>
+        <location line="-4455254"/>
         <source>Put a caret on every use of the selection, or of the word at the caret.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-278428"/>
+        <location line="-4733682"/>
         <source>Word Wrap</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-288715"/>
+        <location line="-5022397"/>
         <source>Wrap long lines at the edge of the code editor, or scroll sideways again.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-299125"/>
+        <location line="-5321522"/>
         <source>Close the code editor&apos;s current tab, asking first if it has unsaved changes; Ctrl+W does the same.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-309636"/>
+        <location line="-5631158"/>
         <source>Split Editor Right</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-320245"/>
+        <location line="-5951403"/>
         <source>Show the current file in a second editor group beside this one; both views share its text and undo history.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-330948"/>
+        <location line="-6282351"/>
         <source>Move to Other Group</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-341742"/>
+        <location line="-6624093"/>
         <source>Move the current file&apos;s tab into the other editor group; Ctrl+Alt+Left does the same.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-352622"/>
+        <location line="-6976715"/>
         <source>Focus Other Group</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-363585"/>
+        <location line="-7340300"/>
         <source>Move the keyboard focus to the other editor group, which commands then act on.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+7340804"/>
+        <location line="+108276874"/>
         <source>Frame the selection in the 2D view and turn the 3D camera to it; with Radiant framing (the NetRadiant Custom and NetRadiant profiles) only the 2D views move.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -132384,8 +132147,8 @@ Replace what is there with this variant?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-46906"/>
-        <location line="+47516"/>
+        <location line="-53663"/>
+        <location line="+54273"/>
         <location filename="../src/app/code_language_actions.cpp" line="+177"/>
         <location filename="../src/app/code_problems_actions.cpp" line="+43"/>
         <source>Warning</source>
@@ -132397,19 +132160,19 @@ Replace what is there with this variant?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-80788"/>
-        <location line="-154067"/>
-        <location line="-242131"/>
+        <location line="-107718"/>
+        <location line="-261785"/>
+        <location line="-503916"/>
         <source>Cancelled</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-357121"/>
+        <location line="-861037"/>
         <source>Completed</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-499028"/>
+        <location line="-1360065"/>
         <location filename="../src/app/audio_recovery_actions.cpp" line="+47"/>
         <location filename="../src/app/model_recovery_actions.cpp" line="+49"/>
         <source>Folder</source>
@@ -132563,352 +132326,328 @@ Replace what is there with this variant?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-6345"/>
+        <location line="-8461"/>
         <source>%1 MiB</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-12684"/>
+        <location line="-21145"/>
         <source>%1 KiB</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-21141"/>
-        <location line="-31706"/>
+        <location line="-42286"/>
+        <location line="-73992"/>
         <source>%1 B</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-44503"/>
+        <location line="-118495"/>
         <source>idTech4 / Doom 3-family</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-59381"/>
+        <location line="-177876"/>
         <source>Preview kind: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-76338"/>
+        <location line="-254214"/>
         <source>Summary: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-95371"/>
+        <location line="-349585"/>
         <source>Bytes sampled: %1 of %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-116474"/>
+        <location line="-466059"/>
         <source>Preview is truncated; open raw details for byte counts.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-139644"/>
+        <location line="-605703"/>
         <source>Reason: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-164875"/>
+        <location line="-770578"/>
         <source>Text sample:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-192166"/>
+        <location line="-962744"/>
         <source>(empty text entry)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-221513"/>
+        <location line="-1184257"/>
         <source>Image metadata:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-252915"/>
-        <location line="-286343"/>
-        <location line="+1733395"/>
+        <location line="-1437172"/>
+        <location line="-1723515"/>
+        <location line="+8208078"/>
         <location line="+1209"/>
-        <location filename="../src/app/package_context_actions.cpp" line="-65402"/>
+        <location filename="../src/app/package_context_actions.cpp" line="-87205"/>
         <source>Format: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/package_context_actions.cpp" line="-143940"/>
+        <location filename="../src/app/package_context_actions.cpp" line="-231145"/>
         <source>Dimensions: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-257416"/>
+        <location line="-488561"/>
         <source>%1 x %2 px</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-405828"/>
+        <location line="-894389"/>
         <source>Depth: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-589176"/>
+        <location line="-1483565"/>
         <source>%1 bpp</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-807459"/>
+        <location line="-2291024"/>
         <source>Palette-aware: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1060677"/>
-        <location line="-1348769"/>
-        <location line="-1671734"/>
-        <location line="-2029571"/>
-        <location line="-2416219"/>
-        <location line="-2831672"/>
-        <location line="-3270277"/>
-        <location line="-3732033"/>
-        <location line="-4215965"/>
-        <location line="-4721689"/>
-        <location line="-5248368"/>
-        <location line="-5795542"/>
+        <location line="-3351701"/>
+        <location line="-4700470"/>
+        <location line="-6372204"/>
+        <location line="-8401775"/>
+        <location line="-10817994"/>
+        <location line="-13649666"/>
+        <location line="-16919943"/>
+        <location line="-20651976"/>
+        <location line="-24867941"/>
+        <location line="-29589630"/>
+        <location line="-34837998"/>
+        <location line="-40633540"/>
         <source>yes</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-6377651"/>
-        <location line="-6994634"/>
-        <location line="-7646490"/>
-        <location line="-8333218"/>
-        <location line="-9048757"/>
-        <location line="-9793101"/>
-        <location line="-10560597"/>
-        <location line="-11351244"/>
-        <location line="-12164067"/>
-        <location line="-12998682"/>
-        <location line="-13854252"/>
-        <location line="-14730317"/>
+        <location line="-47011191"/>
+        <location line="-54005825"/>
+        <location line="-61652315"/>
+        <location line="-69985533"/>
+        <location line="-79034290"/>
+        <location line="-88827391"/>
+        <location line="-99387988"/>
+        <location line="-110739232"/>
+        <location line="-122903299"/>
+        <location line="-135901981"/>
+        <location line="-149756233"/>
+        <location line="-164486550"/>
         <source>no</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-15641315"/>
+        <location line="-180127865"/>
         <source>Palette sample:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-16587240"/>
+        <location line="-196715105"/>
         <source>Model viewport:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-17568091"/>
+        <location line="-214283196"/>
         <source>(metadata viewport unavailable)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-18583865"/>
+        <location line="-232867061"/>
         <source>Skin/material dependencies:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-19634557"/>
+        <location line="-252501618"/>
         <source>Animation/frame names:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-20720161"/>
+        <location line="-273221779"/>
         <source>Audio metadata:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-21840674"/>
+        <location line="-295062453"/>
         <source>Waveform preview:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-22996090"/>
+        <location line="-318058543"/>
         <source>Hex sample:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-24186408"/>
+        <location line="-342244951"/>
         <source>(no bytes available)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-25411610"/>
-        <location line="-26657337"/>
-        <location line="-27923169"/>
+        <location line="-367656561"/>
+        <location line="-394313898"/>
+        <location line="-422237067"/>
         <source>Name: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-29223884"/>
+        <location line="-451460951"/>
         <source>Profile ID: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-30559481"/>
+        <location line="-482020432"/>
         <source>Game key: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-31929959"/>
-        <location line="-33323149"/>
+        <location line="-513950391"/>
+        <location line="-547273540"/>
         <source>Engine: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-34751219"/>
-        <location line="-36214140"/>
+        <location line="-582024759"/>
+        <location line="-618238899"/>
         <source>Root: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-37711940"/>
+        <location line="-655950839"/>
         <source>Executable: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-39244619"/>
+        <location line="-695195458"/>
         <source>not set</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-40812176"/>
+        <location line="-736007634"/>
         <source>Base package paths: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-42414611"/>
-        <location line="-44051923"/>
-        <location line="-45718061"/>
-        <location line="-47413006"/>
-        <location line="-49136757"/>
-        <location line="-50889162"/>
-        <location line="-52664020"/>
-        <location line="-54459836"/>
-        <location line="-56276352"/>
-        <location line="-58113565"/>
-        <location line="-59971380"/>
-        <location line="-61849335"/>
-        <location line="-63747429"/>
+        <location line="-778422245"/>
+        <location line="-822474168"/>
+        <location line="-868192229"/>
+        <location line="-915605235"/>
+        <location line="-964741992"/>
+        <location line="-1015631154"/>
+        <location line="-1068295174"/>
+        <location line="-1122755010"/>
+        <location line="-1179031362"/>
+        <location line="-1237144927"/>
+        <location line="-1297116307"/>
+        <location line="-1358965642"/>
+        <location line="-1422713071"/>
         <source>none</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-65680400"/>
+        <location line="-1488393471"/>
         <source>Mod package paths: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-67648247"/>
+        <location line="-1556041718"/>
         <source>Palette: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-69650970"/>
-        <location line="-71688568"/>
+        <location line="-1625692688"/>
+        <location line="-1697381256"/>
         <source>generic</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-73761041"/>
+        <location line="-1771142297"/>
         <source>Compiler profile: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-75868388"/>
+        <location line="-1847010685"/>
         <source>Read-only: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-78010608"/>
+        <location line="-1925021293"/>
         <source>Hidden: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-80187700"/>
+        <location line="-2005208993"/>
         <source>Selected: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-82399663"/>
+        <location line="-2087608656"/>
         <source>Validation: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-84646497"/>
         <source>usable</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-86928202"/>
-        <location line="-89231679"/>
         <source>blocked</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-91570025"/>
         <source>Errors:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-93943234"/>
-        <location line="-96337100"/>
         <source>Warnings:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-98765818"/>
-        <location line="-101222545"/>
-        <location line="-103686667"/>
         <source>Project: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-106185639"/>
         <source>Ready checks: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-108719460"/>
-        <location line="-111274217"/>
-        <location line="-113849908"/>
         <source>Warnings: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-116460445"/>
         <source>Failures: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-119105798"/>
         <source>Directories</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-121785964"/>
         <source>Nested Archives</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-124500940"/>
-        <location line="-127245832"/>
         <source>Images</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-130025531"/>
         <source>Text And Maps</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-132840031"/>
-        <location line="-135684412"/>
-        <location line="-138558633"/>
-        <location line="-141454468"/>
-        <location line="-144370262"/>
         <location filename="../src/app/asset_workbench_actions.cpp" line="-18"/>
         <location line="+2"/>
         <location line="+2"/>
@@ -132926,50 +132665,50 @@ Replace what is there with this variant?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-44434"/>
+        <location line="-59246"/>
         <source>Binary Or Unknown</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-88657"/>
+        <location line="-147903"/>
         <source>Checking for unsaved work</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-147473"/>
+        <location line="-295376"/>
         <source>Map recovery checkpoint failed</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-220881"/>
+        <location line="-516257"/>
         <source>Recovery checkpoint failed: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-308880"/>
+        <location line="-825137"/>
         <source>Map recovery checkpoint saved</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-411463"/>
+        <location line="-1236600"/>
         <source>Map recovery checkpoints are available in File &gt; Recover Maps.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-528316"/>
+        <location line="-1764916"/>
         <source>Suggestions: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-659396"/>
+        <location line="-2424312"/>
         <source>Property</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-804703"/>
-        <location line="-962382"/>
-        <location line="-1126880"/>
-        <location line="-1298191"/>
+        <location line="-3229015"/>
+        <location line="-4191397"/>
+        <location line="-5318277"/>
+        <location line="-6616468"/>
         <location filename="../src/app/level_sidebar_panels.cpp" line="+16"/>
         <location line="+105"/>
         <location line="+2"/>
@@ -132978,52 +132717,52 @@ Replace what is there with this variant?</source>
     </message>
     <message>
         <location filename="../src/app/level_sidebar_panels.cpp" line="-7154"/>
-        <location line="-20483"/>
-        <location line="-36503"/>
+        <location line="-27319"/>
+        <location line="-63822"/>
         <source>Format</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-59358"/>
-        <location line="+142376"/>
+        <location line="-123180"/>
+        <location line="+240353"/>
         <location filename="../src/app/code_language_actions.cpp" line="+0"/>
-        <location filename="../src/app/code_problems_actions.cpp" line="-667852"/>
+        <location filename="../src/app/code_problems_actions.cpp" line="-2027917"/>
         <source>Error</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/code_problems_actions.cpp" line="-889620"/>
+        <location filename="../src/app/code_problems_actions.cpp" line="-2917537"/>
         <source>No model metadata could be read from this entry.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1164325"/>
+        <location line="-4081862"/>
         <source>Surface %1: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1491962"/>
+        <location line="-5573824"/>
         <source>None of the skins this model names could be found in the package, so it draws flat shaded.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1872528"/>
+        <location line="-7446352"/>
         <source>Warnings (%1)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2306017"/>
+        <location line="-9752369"/>
         <source>%1, version %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2792427"/>
-        <location line="-3327774"/>
+        <location line="-12544796"/>
+        <location line="-15872570"/>
         <source>Frames</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3916041"/>
+        <location line="-19788611"/>
         <location filename="../src/app/level_view_actions.cpp" line="+172"/>
         <source>Surfaces</source>
         <translation type="unfinished"></translation>
@@ -133057,8 +132796,8 @@ Replace what is there with this variant?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-76117"/>
-        <location line="-131553"/>
+        <location line="-101490"/>
+        <location line="-233043"/>
         <location filename="../src/app/level_geometry_actions.cpp" line="+51"/>
         <location line="+3"/>
         <location filename="../src/app/level_view_actions.cpp" line="-20"/>
@@ -133201,235 +132940,235 @@ Double-click or press Enter to show it on the Textures surface.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-57747"/>
+        <location line="-77008"/>
         <source>Building the Workspace page</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-115455"/>
+        <location line="-192463"/>
         <source>Building the Levels page</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-192382"/>
+        <location line="-384845"/>
         <source>Building the Models page</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-288525"/>
+        <location line="-673370"/>
         <source>Building the Textures page</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-403881"/>
+        <location line="-1077251"/>
         <source>Building the Audio page</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-538447"/>
+        <location line="-1615698"/>
         <source>Building the Packages page</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-692220"/>
+        <location line="-2307918"/>
         <source>Building the Code page</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-865197"/>
+        <location line="-3173115"/>
         <source>Building the Shaders page</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1057375"/>
+        <location line="-4230490"/>
         <source>Building the Build page</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1268751"/>
+        <location line="-5499241"/>
         <source>Building the Settings page</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1499322"/>
+        <location line="-6998563"/>
         <source>Opening the side panels</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1749085"/>
+        <location line="-8747648"/>
         <source>Styling the pages</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2018012"/>
+        <location line="-10765660"/>
         <source>Reading the workspace</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2306096"/>
+        <location line="-13071756"/>
         <source>Reading setup and game installations</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2613332"/>
+        <location line="-15685088"/>
         <source>Reading the package browser</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2939717"/>
+        <location line="-18624805"/>
         <source>Finding the build toolchain</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3285247"/>
+        <location line="-21910052"/>
         <source>Preparing the Levels workbench</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3649919"/>
+        <location line="-25559971"/>
         <source>Preparing the editors</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4033704"/>
+        <location line="-29593675"/>
         <source>Restoring the window layout</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4436599"/>
+        <location line="-34030274"/>
         <source>Applying your preferences</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4858601"/>
+        <location line="-38888875"/>
         <source>Checking project, package and compiler status</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5299704"/>
+        <location line="-44188579"/>
         <source>Studio ready</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5759752"/>
-        <location line="-6225455"/>
-        <location line="-6696628"/>
+        <location line="-49948331"/>
+        <location line="-56173786"/>
+        <location line="-62870414"/>
         <source>Workspace</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-7186745"/>
+        <location line="-70057159"/>
         <source>Workspace header</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-7695803"/>
+        <location line="-77752962"/>
         <source>Detect Installs</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-8223799"/>
+        <location line="-85976761"/>
         <source>Detect game installations</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-8770732"/>
+        <location line="-94747493"/>
         <source>Scan common Steam and GOG library roots for confirmable game installation candidates.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-9336596"/>
+        <location line="-104084089"/>
         <source>Initialize Manifest</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-9921390"/>
+        <location line="-114005479"/>
         <source>Initialize project manifest</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-10525113"/>
+        <location line="-124530592"/>
         <source>Create or refresh the .slopstudio/project.json manifest for the current project folder.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-11147759"/>
-        <location line="-11785048"/>
-        <location line="-12429544"/>
+        <location line="-135678351"/>
+        <location line="-147463399"/>
+        <location line="-159892943"/>
         <source>Open Project</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-13092962"/>
+        <location line="-172985905"/>
         <source>Open project folder</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-13775301"/>
+        <location line="-186761206"/>
         <source>Choose a project folder and add it to recent projects.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-14476549"/>
+        <location line="-201237755"/>
         <source>Workspace dashboard state</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-15196704"/>
-        <location line="-15930444"/>
-        <location line="-16672419"/>
+        <location line="-216434459"/>
+        <location line="-232364903"/>
+        <location line="-249037322"/>
         <source>Project manifest</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-17433300"/>
+        <location line="-266470622"/>
         <source>Project health</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-18213086"/>
+        <location line="-284683708"/>
         <source>Linked installation</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-19011759"/>
+        <location line="-303695467"/>
         <source>Go to %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-19829293"/>
-        <location line="-20652817"/>
+        <location line="-323524760"/>
+        <location line="-344177577"/>
         <source>Project Health</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-21495201"/>
+        <location line="-365672778"/>
         <source>Workspace context panels</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-22356442"/>
+        <location line="-388029220"/>
         <source>Problems, search, changed files, dependency graph, and recent activity for the active workspace.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-23236536"/>
+        <location line="-411265756"/>
         <source>Project problems</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-24135482"/>
+        <location line="-435401238"/>
         <source>Project health warnings, blocking issues, and next actions.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-25053277"/>
-        <location line="-25987834"/>
-        <location line="-26937118"/>
-        <location line="+513380296"/>
+        <location line="-460454515"/>
+        <location line="-486442349"/>
+        <location line="-513379467"/>
+        <location line="-1177417391"/>
         <location line="+5028"/>
         <location line="+735"/>
-        <location filename="../src/app/code_problems_actions.cpp" line="-4557449"/>
+        <location filename="../src/app/code_problems_actions.cpp" line="-24346060"/>
         <location filename="../src/app/level_sidebar_actions.cpp" line="+284"/>
         <source>Problems</source>
         <translation type="unfinished"></translation>
@@ -133440,43 +133179,43 @@ Double-click or press Enter to show it on the Textures surface.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-75443"/>
+        <location line="-100591"/>
         <source>Searches mounted package entries and project files by path.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-150884"/>
+        <location line="-251475"/>
         <source>Search project files and mounted package entries</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-251462"/>
+        <location line="-502937"/>
         <source>Workspace search results</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-377176"/>
+        <location line="-880113"/>
         <source>Matching project file paths and mounted package virtual paths.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-528021"/>
+        <location line="-1408134"/>
         <source>Reveal</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-703996"/>
+        <location line="-2112130"/>
         <source>Reveal selected workspace path</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-905100"/>
+        <location line="-3017230"/>
         <source>Open the containing folder for the selected project file.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1131328"/>
-        <location line="-1364989"/>
+        <location line="-4148558"/>
+        <location line="-5513547"/>
         <location filename="../src/app/code_navigation_actions.cpp" line="+186"/>
         <source>Copy Path</source>
         <translation type="unfinished"></translation>
@@ -133487,182 +133226,182 @@ Double-click or press Enter to show it on the Textures surface.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-21725"/>
+        <location line="-28967"/>
         <source>Copy the selected project-relative or package virtual path.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-43443"/>
+        <location line="-72410"/>
         <source>Search</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-72392"/>
+        <location line="-144802"/>
         <source>Changed and staged files</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-108571"/>
+        <location line="-253373"/>
         <source>Git changed and staged files for the active project, when available.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-151978"/>
+        <location line="-405351"/>
         <source>Changes</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-202609"/>
+        <location line="-607960"/>
         <source>Project dependency graph</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-260461"/>
+        <location line="-868421"/>
         <source>Graph</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-325530"/>
+        <location line="-1193951"/>
         <source>Recent activity timeline</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-397815"/>
+        <location line="-1591766"/>
         <source>Recent project, package, setup, and task events.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-477314"/>
+        <location line="-2069080"/>
         <source>Timeline</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-564016"/>
+        <location line="-2633096"/>
         <source>Workspace dashboard details</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-657920"/>
-        <location line="-754619"/>
-        <location line="-854033"/>
+        <location line="-3291016"/>
+        <location line="-4045635"/>
+        <location line="-4899668"/>
         <source>Workspace Details</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-960648"/>
+        <location line="-5860316"/>
         <source>Open a project folder to inspect manifest and health details.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1074460"/>
+        <location line="-6934776"/>
         <source>Recent Projects</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1195464"/>
+        <location line="-8130240"/>
         <source>Recent projects</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1323659"/>
+        <location line="-9453899"/>
         <source>Project folders remembered from previous sessions.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1459022"/>
-        <location line="-1601471"/>
+        <location line="-10912921"/>
+        <location line="-12514392"/>
         <source>Remove</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1751087"/>
+        <location line="-14265479"/>
         <source>Remove selected recent project</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1907869"/>
+        <location line="-16173348"/>
         <source>Remove the selected project from the recent list without touching its files.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2071812"/>
-        <location line="+18249661"/>
+        <location line="-18245160"/>
+        <location line="+124607770"/>
         <source>Clear</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-20492576"/>
+        <location line="-145095845"/>
         <source>Clear recent projects</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2421177"/>
+        <location line="-22909252"/>
         <source>Clear the recent-project list without touching project files.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2606590"/>
-        <location line="+25521344"/>
+        <location line="-25515842"/>
+        <location line="+193521940"/>
         <source>Game Installations</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-28320496"/>
+        <location line="-221836934"/>
         <source>Game installation summary</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2998859"/>
+        <location line="-31313853"/>
         <source>Game installations</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3205710"/>
+        <location line="-34519563"/>
         <source>Game installation profiles used by projects, packages, compilers, and launch workflows. Each is read-only unless test maps are allowed for it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3419685"/>
+        <location line="-37939248"/>
         <source>Add game installation</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3640783"/>
+        <location line="-41580031"/>
         <source>Create a manual, read-only installation profile from a selected folder.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3868999"/>
+        <location line="-45449030"/>
         <source>Import Detected</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4104332"/>
+        <location line="-49553362"/>
         <source>Import detected installation</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4346781"/>
+        <location line="-53900143"/>
         <source>Save the selected detected Steam or GOG candidate as a confirmable read-only profile.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4596333"/>
+        <location line="-58496476"/>
         <source>Allow test maps</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4852986"/>
+        <location line="-63349462"/>
         <source>Allow test maps for the selected installation</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5116739"/>
+        <location line="-68466201"/>
         <source>Let the Build page copy built maps into this installation&apos;s maps folder before launching. Nothing else in it is written.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5387585"/>
+        <location line="-73853786"/>
         <location filename="../src/app/level_asset_browsers.cpp" line="+226"/>
         <source>Use</source>
         <translation type="unfinished"></translation>
@@ -133743,139 +133482,139 @@ Double-click or press Enter to show it on the Textures surface.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-65333"/>
+        <location line="-87111"/>
         <source>Batch Recipe</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-130664"/>
+        <location line="-217775"/>
         <source>CLI Command</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-217768"/>
+        <location line="-435543"/>
         <source>AI creation prompt</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-326644"/>
+        <location line="-762187"/>
         <source>Prompt for staged, reviewable local AI-assisted creation proposals.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-457291"/>
+        <location line="-1219478"/>
         <source>Describe what to draft</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-609704"/>
+        <location line="-1829182"/>
         <source>Create Proposal</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-783882"/>
+        <location line="-2613064"/>
         <source>Create AI proposal</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-979824"/>
+        <location line="-3592888"/>
         <source>Draft a reviewable proposal locally. No files are written and no network request is made.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1197523"/>
+        <location line="-4790411"/>
         <source>AI proposal review</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1436978"/>
+        <location line="-6227389"/>
         <source>Reviewable AI proposal summary, context, generated actions, and prompt/response log.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1698180"/>
+        <location line="-7925569"/>
         <source>Workspace scroll area</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1981102"/>
-        <location line="-2279139"/>
-        <location line="-2585832"/>
-        <location filename="../src/app/code_navigation_actions.cpp" line="-5665714"/>
-        <location line="-5950992"/>
+        <location line="-9906671"/>
+        <location line="-12185810"/>
+        <location line="-14771642"/>
+        <location filename="../src/app/code_navigation_actions.cpp" line="-79519500"/>
+        <location line="-85470492"/>
         <source>Levels</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/code_navigation_actions.cpp" line="-6256482"/>
+        <location filename="../src/app/code_navigation_actions.cpp" line="-91726974"/>
         <source>Level editor header</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-6582182"/>
+        <location line="-98309156"/>
         <source>Dependencies</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-6928090"/>
+        <location line="-105237246"/>
         <source>Inspect level asset dependencies</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-7294205"/>
+        <location line="-112531451"/>
         <source>Check textures, shader images, models, and sounds against the open package, then export resolved assets.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-7680515"/>
+        <location line="-120211966"/>
         <source>Resolve package staging conflicts before checking dependencies.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-8086976"/>
+        <location line="-128298942"/>
         <source>The map changed after this scan. Reopen Dependencies to select current objects.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-8513563"/>
+        <location line="-136812505"/>
         <source>Save level map</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-8960275"/>
+        <location line="-145772780"/>
         <source>Save this map, keeping a backup when replacing an existing file.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-9427107"/>
-        <location line="-9913218"/>
+        <location line="-155199887"/>
+        <location line="-165113105"/>
         <source>New Map</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-10419448"/>
+        <location line="-175532553"/>
         <source>New level map</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-10945763"/>
+        <location line="-186478316"/>
         <source>Save before loading another map?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-11492139"/>
-        <location line="-12053455"/>
+        <location line="-197970455"/>
+        <location line="-210023910"/>
         <source>Save before opening another map?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-12634816"/>
+        <location line="-222658726"/>
         <source>Optional parser hint for Doom, Quake, Quake III, or Doom 3 map sources.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-13236216"/>
-        <location line="-13851928"/>
+        <location line="-235894942"/>
+        <location line="-249746870"/>
         <location filename="../src/app/level_sidebar_panels.cpp" line="-208"/>
         <source>idTech4</source>
         <translation type="unfinished"></translation>
@@ -134275,116 +134014,90 @@ Double-click or press Enter to show it on the Textures surface.</source>
     </message>
     <message>
         <location line="+1081"/>
-        <location filename="../src/app/package_context_actions.cpp" line="-147306018"/>
-        <location line="-150261683"/>
         <source>Untitled Package</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/package_context_actions.cpp" line="-153232231"/>
         <source>Texture Preview</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-156217661"/>
-        <location line="-159217905"/>
-        <location line="-162223925"/>
         <source>Loading texture preview…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-165241558"/>
         <source>Write the edited map to a new path without touching the source.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-168283878"/>
-        <location line="-171350062"/>
         <source>Open Map</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-174440932"/>
         <source>Open level map</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-177556487"/>
         <source>Choose a Doom WAD map or Quake-family .map source to inspect.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-180696720"/>
         <source>Level document tools</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-183861628"/>
         <source>Level map path</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-187051210"/>
         <source>Absolute or relative path to a Doom WAD map or Quake-family .map file.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-190265465"/>
         <source>Map source path</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-193504378"/>
         <source>Map in the WAD</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-196767948"/>
         <source>Which map of the WAD to open, such as MAP01 or E1M1. Choosing one opens it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-200056174"/>
         <source>The maps in this WAD. Choose one to open it, or type a map name.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-203369055"/>
         <source>MAP01 / E1M1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-206706566"/>
         <source>Level map engine hint</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-210068705"/>
         <source>Engine family used to parse the map. Auto detects it from the file.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-213455471"/>
         <source>Auto</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-216866863"/>
         <source>idTech1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-220302880"/>
         <source>idTech2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-223763521"/>
         <source>idTech3</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-227248782"/>
         <location filename="../src/app/code_tab_actions.cpp" line="+781"/>
         <location filename="../src/app/level_preview_actions.cpp" line="+85"/>
         <source>Reload</source>
@@ -134516,27 +134229,27 @@ Double-click or press Enter to show it on the Textures surface.</source>
     </message>
     <message>
         <location line="+5191"/>
-        <location filename="../src/app/level_sidebar_actions.cpp" line="-1606219"/>
+        <location filename="../src/app/level_sidebar_actions.cpp" line="-7119766"/>
         <source>Objects</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/level_sidebar_actions.cpp" line="-1860185"/>
+        <location filename="../src/app/level_sidebar_actions.cpp" line="-8979951"/>
         <source>Map palette</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2126885"/>
+        <location line="-11106836"/>
         <source>Entity classes, or Doom thing types, to place. Enter or a double-click places one in the middle of the view; drag one onto the map to place it where it drops.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2406307"/>
+        <location line="-13513143"/>
         <source>Filter classes and things</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2698451"/>
+        <location line="-16211594"/>
         <source>Map palette filter</source>
         <translation type="unfinished"></translation>
     </message>
@@ -135242,7 +134955,7 @@ Double-click or press Enter to show it on the Textures surface.</source>
         <location line="+2"/>
         <location line="+2"/>
         <location line="+20"/>
-        <location filename="../src/app/code_navigation_actions.cpp" line="-14482083"/>
+        <location filename="../src/app/code_navigation_actions.cpp" line="-264228953"/>
         <location filename="../src/app/level_preview_actions.cpp" line="-40"/>
         <source>Textures</source>
         <translation type="unfinished"></translation>
@@ -135259,204 +134972,204 @@ Double-click or press Enter to show it on the Textures surface.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-16777"/>
-        <location line="-32676"/>
-        <location line="+55151"/>
+        <location line="-22370"/>
+        <location line="-55046"/>
+        <location line="+83114"/>
         <source>Undo</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-109317"/>
-        <location line="+116557"/>
+        <location line="-192326"/>
+        <location line="+199566"/>
         <source>Undo the last map edit.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-197799"/>
-        <location line="-113030"/>
+        <location line="-390020"/>
+        <location line="-303484"/>
         <source>Redo</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-150404"/>
-        <location line="+461236"/>
+        <location line="-453888"/>
+        <location line="+1147395"/>
         <source>Redo the last undone map edit.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-654591"/>
+        <location line="-1794638"/>
         <source>Map projection</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-241882"/>
+        <location line="-889125"/>
         <source>Choose the orthographic plane the viewport draws.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-295984"/>
+        <location line="-1185109"/>
         <source>Top (X/Y)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-355660"/>
+        <location line="-1540769"/>
         <source>Front (X/Z)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-420904"/>
-        <location filename="../src/app/level_sidebar_actions.cpp" line="-3003076"/>
+        <location line="-1961673"/>
+        <location filename="../src/app/level_sidebar_actions.cpp" line="-19214670"/>
         <source>Grid size</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/level_sidebar_actions.cpp" line="-3320181"/>
+        <location filename="../src/app/level_sidebar_actions.cpp" line="-22534851"/>
         <source>Grid spacing in world units.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3649764"/>
-        <location line="+26185458"/>
+        <location line="-26184615"/>
+        <location line="+142826132"/>
         <source>Grid %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-30177278"/>
+        <location line="-173002567"/>
         <source>Snap</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4346347"/>
+        <location line="-34522782"/>
         <source>Snap drags and nudges to the grid</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4713344"/>
+        <location line="-39236126"/>
         <source>Drags and arrow-key nudges move by whole grid steps. Turn it off to move by the raw pointer delta.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5092804"/>
-        <location line="-5484699"/>
+        <location line="-44328930"/>
+        <location line="-49813629"/>
         <source>Show</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5889044"/>
-        <location line="+55711885"/>
+        <location line="-55702673"/>
+        <location line="+396615076"/>
         <source>Things</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-62017724"/>
-        <location line="+62017725"/>
+        <location line="-458623588"/>
+        <location line="+458623589"/>
         <source>Draw Doom things.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-68752808"/>
+        <location line="-527367184"/>
         <source>Sector Fill</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-7176776"/>
+        <location line="-75920371"/>
         <source>Shade Doom sectors by light level.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-7630917"/>
-        <location line="-8094621"/>
+        <location line="-83551288"/>
+        <location line="-91645909"/>
         <location filename="../src/app/level_shapes_panel.cpp" line="-568"/>
-        <location filename="../src/app/level_sidebar_actions.cpp" line="-8567855"/>
+        <location filename="../src/app/level_sidebar_actions.cpp" line="-100213764"/>
         <source>Grid</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-9053504"/>
+        <location line="-109267268"/>
         <source>Draw grid lines at the grid spacing.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-9551561"/>
+        <location line="-118818829"/>
         <source>Mark every vertex and brush corner.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-10062025"/>
+        <location line="-128880854"/>
         <source>Labels</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-10584896"/>
+        <location line="-139465750"/>
         <source>Name entities and things beside their markers.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-11120173"/>
+        <location line="-150585923"/>
         <source>Target Links</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-11667855"/>
+        <location line="-162253778"/>
         <source>Draw arrows from each entity&apos;s target and killtarget keys to the entities they name. The selection&apos;s links are drawn either way.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-12227937"/>
+        <location line="-174481715"/>
         <source>Map display options</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-12800413"/>
-        <location line="-13382699"/>
-        <location line="+200675712"/>
-        <location filename="../src/app/level_geometry_actions.cpp" line="-2902154"/>
+        <location line="-187282128"/>
+        <location line="-200664827"/>
+        <location line="-2044566036"/>
+        <location filename="../src/app/level_geometry_actions.cpp" line="-17673796"/>
         <source>Zoom to Fit</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/level_geometry_actions.cpp" line="-3251384"/>
+        <location filename="../src/app/level_geometry_actions.cpp" line="-20925180"/>
         <source>Frame the whole map in the viewport.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3633520"/>
+        <location line="-24558700"/>
         <source>Zoom map viewport to fit</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4048551"/>
-        <location line="-4473213"/>
+        <location line="-28607251"/>
+        <location line="-33080464"/>
         <source>Zoom to Selection</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4930770"/>
+        <location line="-38011234"/>
         <source>Frame the selected objects in the viewport (F).</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5421220"/>
+        <location line="-43432454"/>
         <source>Zoom map viewport to the selection</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5944557"/>
+        <location line="-49377011"/>
         <source>Export Image</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-6500781"/>
+        <location line="-55877792"/>
         <source>Write a deterministic SVG picture of the current map for review or documentation.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-7089891"/>
+        <location line="-62967683"/>
         <source>Export map image</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-7711881"/>
+        <location line="-70679564"/>
         <location filename="../src/app/level_sidebar_actions.cpp" line="+44"/>
         <source>3D</source>
         <translation type="unfinished"></translation>
@@ -136238,13 +135951,13 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/level_sidebar_actions.cpp" line="-214642446"/>
+        <location filename="../src/app/level_sidebar_actions.cpp" line="+1829934475"/>
         <source>Entity inspector</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-14551486"/>
-        <location line="+229183154"/>
+        <location line="-229182704"/>
+        <location line="-1600762549"/>
         <location line="+3682"/>
         <location line="+8918"/>
         <location filename="../src/app/level_editing_actions.cpp" line="-39"/>
@@ -136391,61 +136104,61 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <location line="+1298"/>
         <location line="+374"/>
         <location line="+17394"/>
-        <location filename="../src/app/level_preview_actions.cpp" line="-5064"/>
+        <location filename="../src/app/level_preview_actions.cpp" line="-6768"/>
         <source>Details</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/level_preview_actions.cpp" line="-26703"/>
+        <location filename="../src/app/level_preview_actions.cpp" line="-33471"/>
         <source>Outline</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-69586"/>
+        <location line="-103057"/>
         <source>Level map workbench</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-133693"/>
-        <location line="-203983"/>
-        <location line="-280445"/>
+        <location line="-236750"/>
+        <location line="-440733"/>
+        <location line="-721178"/>
         <source>No map open</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-378130"/>
-        <location line="-481986"/>
+        <location line="-1099308"/>
+        <location line="-1581294"/>
         <source>Open a Quake, Quake II, or Quake III .map, or a Doom WAD, to inspect its entities, brushes, and health in the viewport.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-607053"/>
-        <location line="-753325"/>
+        <location line="-2188347"/>
+        <location line="-2941672"/>
         <source>Recent maps</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-920801"/>
+        <location line="-3862473"/>
         <source>Maps opened recently. Press Enter or double-click one to open it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1109352"/>
-        <location line="-1313455"/>
-        <location line="-1528304"/>
-        <location line="-1752232"/>
-        <location filename="../src/app/code_navigation_actions.cpp" line="-15126676"/>
+        <location line="-4971825"/>
+        <location line="-6285280"/>
+        <location line="-7813584"/>
+        <location line="-9565816"/>
+        <location filename="../src/app/code_navigation_actions.cpp" line="-279355629"/>
         <source>Packages</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/code_navigation_actions.cpp" line="-15797702"/>
+        <location filename="../src/app/code_navigation_actions.cpp" line="-295153331"/>
         <source>Package manager header</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-16495159"/>
-        <location line="-17218596"/>
+        <location line="-311648490"/>
+        <location line="-328867086"/>
         <location filename="../src/app/package_document_actions.cpp" line="+169"/>
         <source>New Package</source>
         <translation type="unfinished"></translation>
@@ -136456,64 +136169,64 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-839"/>
+        <location line="-1119"/>
         <source>Start an empty PAK, ZIP, PK3 or WAD document.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1674"/>
+        <location line="-2793"/>
         <source>Export Selected</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2784"/>
+        <location line="-5577"/>
         <source>Export selected package files</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4164"/>
+        <location line="-9741"/>
         <source>Open a package before exporting a subset.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5803"/>
+        <location line="-15544"/>
         <source>Select files or folders to export.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-7697"/>
+        <location line="-23241"/>
         <source>Package subset export</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-9838"/>
+        <location line="-33079"/>
         <source>Compare</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-12225"/>
+        <location line="-45304"/>
         <source>Compare the open package with another</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-14839"/>
-        <location line="+60314"/>
+        <location line="-60143"/>
+        <location line="+196992"/>
         <source>Open Folder</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-77993"/>
+        <location line="-274814"/>
         <source>Open folder package</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-20744"/>
+        <location line="-98566"/>
         <source>Open a folder as a read-only package source.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-24028"/>
-        <location line="+122759"/>
+        <location line="-122594"/>
+        <location line="+495968"/>
         <location line="+1601"/>
         <location line="+263"/>
         <location line="+200"/>
@@ -136522,47 +136235,47 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-153465"/>
+        <location line="-649268"/>
         <source>Open package file</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-31249"/>
+        <location line="-181373"/>
         <source>Open a PAK, WAD, ZIP, or PK3 package for read-only browsing.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-35179"/>
+        <location line="-216552"/>
         <source>Package tools</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-39317"/>
+        <location line="-255869"/>
         <source>Package entry filter</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-43662"/>
+        <location line="-299531"/>
         <source>Filters loaded package entries by path or type hint, or by a query such as ext=wav size&gt;1mb.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-48213"/>
+        <location line="-347744"/>
         <source>Filter entries by path or type</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-52969"/>
+        <location line="-400713"/>
         <source>Words search paths and types. key=value, key:text, key!=value, key&lt;n, and key&gt;n test each entry&apos;s path, name, ext, folder, type, storage, size, and packed size, all together: ext=wav size&gt;1mb, folder:textures. Sizes take k, m, and g. Down lists the queries used before.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-57761"/>
+        <location line="-458474"/>
         <source>No entry matches the filter.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-62589"/>
+        <location line="-521063"/>
         <source>%n matching entr(y)(ies) selected.</source>
         <translation>
             <numerusform>%n matching entry selected.</numerusform>
@@ -136570,161 +136283,161 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         </translation>
     </message>
     <message>
-        <location line="-67583"/>
+        <location line="-588646"/>
         <source>Extract</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-72743"/>
+        <location line="-661389"/>
         <source>Extract selected package entries</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-78068"/>
+        <location line="-739457"/>
         <source>Extract selected package entries to a chosen folder without overwriting existing files.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-83557"/>
+        <location line="-823014"/>
         <source>Extract All</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-89210"/>
+        <location line="-912224"/>
         <source>Extract all package entries</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-95026"/>
+        <location line="-1007250"/>
         <source>Extract every readable package entry to a chosen folder without overwriting existing files.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-101004"/>
+        <location line="-1108254"/>
         <source>Cancel Extract</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-107144"/>
+        <location line="-1215398"/>
         <source>Cancel package extraction</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-113443"/>
-        <location line="+1339719"/>
+        <location line="-1328841"/>
+        <location line="+11722597"/>
         <source>Package extraction cancellation requested</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1459615"/>
-        <location filename="../src/app/code_navigation_actions.cpp" line="-17967778"/>
+        <location line="-13171334"/>
+        <location filename="../src/app/code_navigation_actions.cpp" line="-346834864"/>
         <source>New Folder</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/code_navigation_actions.cpp" line="-18742705"/>
+        <location filename="../src/app/code_navigation_actions.cpp" line="-365577569"/>
         <source>Create package folder</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-19543376"/>
+        <location line="-385120945"/>
         <source>Create an empty folder in the package. ZIP and PK3 preserve empty folders.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-20369789"/>
+        <location line="-405490734"/>
         <source>WAD Groups</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-21221944"/>
+        <location line="-426712678"/>
         <source>Review WAD group edits</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-22099840"/>
+        <location line="-448812518"/>
         <source>Review map renames and complete group deletions, including GL companions and namespace boundaries.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-23003473"/>
+        <location line="-471815991"/>
         <source>Stage package add</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-23932842"/>
+        <location line="-495748833"/>
         <source>Stage a local file as a new virtual package entry.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-24887946"/>
+        <location line="-520636779"/>
         <source>Stage package replace</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-25868784"/>
+        <location line="-546505563"/>
         <source>Stage a local file to replace the selected package entry.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-26875355"/>
+        <location line="-573380918"/>
         <source>Stage package rename</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-27907658"/>
-        <location line="-28952987"/>
+        <location line="-601288576"/>
+        <location line="-630241563"/>
         <source>Stage a rename for the selected package entry.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-30024047"/>
+        <location line="-660265610"/>
         <source>Stage package delete</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-31120837"/>
+        <location line="-691386447"/>
         <source>Stage deletion for the selected package entries.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-32243356"/>
+        <location line="-723629803"/>
         <source>Review Changes</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-33391604"/>
+        <location line="-757021407"/>
         <source>Review staged package changes</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-34565580"/>
-        <location line="-35752567"/>
+        <location line="-791586987"/>
+        <location line="-827339554"/>
         <source>Compare the source package with the staged result before saving.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-36965268"/>
+        <location line="-864304822"/>
         <source>Package compression level</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-38203682"/>
+        <location line="-902508504"/>
         <source>DEFLATE effort for ZIP and PK3 output. Every level measures each block as stored, fixed, and dynamic Huffman and keeps the smallest, so the levels trade search time for size, never correctness. PAK and WAD output is always stored.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-39467808"/>
+        <location line="-941976312"/>
         <source>Store (no compression)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-40757645"/>
+        <location line="-982733957"/>
         <source>Fast</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-42073192"/>
+        <location line="-1024807149"/>
         <location filename="../src/app/level_object_selection_actions.cpp" line="+131"/>
         <location filename="../src/app/level_scene_layer_actions.cpp" line="+87"/>
         <location line="+67"/>
@@ -136989,36 +136702,36 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/level_view_actions.cpp" line="-541277402"/>
+        <location filename="../src/app/level_view_actions.cpp" line="+636140818"/>
         <source>Build header</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-28851220"/>
-        <location line="+570140268"/>
+        <location line="-570122268"/>
+        <location line="-66006904"/>
         <source>Inspect Artifacts</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-599956302"/>
+        <location line="-533931398"/>
         <source>Inspect compiled artifacts</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-30786022"/>
+        <location line="-630724324"/>
         <source>Read the compiled BSP, its entity and texture lumps, and any leak or portal file beside it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-31761564"/>
-        <location line="-32742259"/>
-        <location line="-33725752"/>
-        <location line="+728961668"/>
+        <location line="-662485888"/>
+        <location line="-695228147"/>
+        <location line="-728953899"/>
+        <location line="-1043653871"/>
         <location line="+3065"/>
         <location line="+1054"/>
         <location filename="../src/app/code_formatting.cpp" line="+58"/>
         <location filename="../src/app/code_index_actions.cpp" line="+97"/>
-        <location filename="../src/app/level_preview_actions.cpp" line="-1985236"/>
+        <location filename="../src/app/level_preview_actions.cpp" line="-11551052"/>
         <location filename="../src/tests/code_index_ui_smoke_test.cpp" line="+317"/>
         <location filename="../src/tests/package_browser_ui_smoke_test.cpp" line="+154"/>
         <source>Cancel</source>
@@ -137030,294 +136743,294 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-50657"/>
+        <location line="-67543"/>
         <source>Stop the running pipeline after the current stage.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-101306"/>
+        <location line="-168849"/>
         <source>Build and Launch</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-168831"/>
+        <location line="-337680"/>
         <source>Build, then launch the game</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-253223"/>
+        <location line="-590903"/>
         <source>Run Pipeline</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-354480"/>
+        <location line="-945383"/>
         <source>Run build pipeline</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-472601"/>
+        <location line="-1417984"/>
         <source>Run every enabled stage in order, capturing logs, diagnostics, hashes, and command manifests.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-607580"/>
+        <location line="-2025564"/>
         <source>Build pipeline settings</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-759416"/>
-        <location line="-927744"/>
+        <location line="-2784980"/>
+        <location line="-3712724"/>
         <source>Pipeline</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1112925"/>
+        <location line="-4825649"/>
         <source>Build pipeline</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1314958"/>
+        <location line="-6140607"/>
         <source>Chained compile stages run in order, each feeding the next stage&apos;s input.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1533832"/>
+        <location line="-7674439"/>
         <source>Input</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1769543"/>
+        <location line="-9443982"/>
         <source>Build pipeline input</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2022085"/>
+        <location line="-11466067"/>
         <source>Choose build pipeline input</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2291448"/>
+        <location line="-13757515"/>
         <source>Choose Build Input</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2577606"/>
+        <location line="-16335121"/>
         <source>Use Open Map</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2880559"/>
+        <location line="-19215680"/>
         <source>Build the map open in Levels, and follow it when another map is opened.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3200305"/>
+        <location line="-22415985"/>
         <source>Build the map open in Levels</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3536837"/>
+        <location line="-25952822"/>
         <source>Prepare Workspace…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3890155"/>
+        <location line="-29842977"/>
         <source>Capture the current Quake III map and package assets for a reproducible build.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4260257"/>
+        <location line="-34103234"/>
         <source>Prepare a build workspace from the current map and package</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4647139"/>
+        <location line="-38750373"/>
         <source>Copy Commands</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5050801"/>
+        <location line="-43801174"/>
         <source>Copy every stage command line so the same build can be reproduced from a shell or CI.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5471241"/>
+        <location line="-49272415"/>
         <source>Copy build pipeline commands</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5908454"/>
-        <location line="+55187552"/>
+        <location line="-55180869"/>
+        <location line="+400254088"/>
         <source>Show Output</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-61549992"/>
+        <location line="-461797397"/>
         <source>Open the folder that holds the compiled map.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-6833197"/>
+        <location line="-68376506"/>
         <source>Show the compiled map in its folder</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-7320720"/>
+        <location line="-75697226"/>
         <source>Add to Package</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-7825009"/>
-        <location line="-8333748"/>
+        <location line="-83522235"/>
+        <location line="-91855983"/>
         <source>Stage the built map into the open package under maps/, for Save As to write.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-8859251"/>
+        <location line="-100715234"/>
         <source>Add the built map to the open package</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-9401513"/>
+        <location line="-110116747"/>
         <source>Explain</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-9960534"/>
-        <location line="-10523894"/>
+        <location line="-120077281"/>
+        <location line="-130601175"/>
         <source>Ask the Assistant about the last build&apos;s problems. You see what is sent before it goes.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-11104011"/>
+        <location line="-141705186"/>
         <source>Explain the build problems with the Assistant</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-11700878"/>
+        <location line="-153406064"/>
         <source>Build pipeline state</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-12314494"/>
-        <location line="+165726582"/>
+        <location line="-165720558"/>
+        <location line="+1703590933"/>
         <source>Build Pipeline</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-178671440"/>
+        <location line="-1882256349"/>
         <source>Chained compile stages with per-stage logs, diagnostics, and output paths.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-13591968"/>
+        <location line="-192257384"/>
         <source>Stage plan</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-14255823"/>
+        <location line="-206513207"/>
         <source>Stage output</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-14936422"/>
+        <location line="-221449629"/>
         <source>Artifacts</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-15633761"/>
+        <location line="-237083390"/>
         <source>Build pipeline stages</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-16347839"/>
+        <location line="-253431229"/>
         <source>Each stage of the selected pipeline with its state, duration, and whether it is optional.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-17078655"/>
+        <location line="-270509884"/>
         <source>Pipeline Stages</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-17826208"/>
+        <location line="-288336092"/>
         <source>Choose a pipeline and an input map to plan the stages.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-18590490"/>
+        <location line="-306926582"/>
         <source>Build pipeline stage list</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-19371500"/>
+        <location line="-326298082"/>
         <source>Stage order, resolved input and output paths, tool availability, and skip reasons.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-20169228"/>
+        <location line="-346467310"/>
         <source>Build pipeline detail drawer</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-20983673"/>
+        <location line="-367450983"/>
         <source>Build Details</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-21814834"/>
+        <location line="-389265817"/>
         <source>Stage commands, captured output, diagnostics, artifacts, and manifests.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-22662707"/>
+        <location line="-411928524"/>
         <source>Build problems</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-23527291"/>
+        <location line="-435455815"/>
         <source>Warnings and errors the compilers reported in the last run. Press Enter on one to show the map object or the file line it names.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-24408574"/>
+        <location line="-459864389"/>
         <source>Stages and problems</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-25306554"/>
+        <location line="-485170943"/>
         <source>Stages</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-26221228"/>
+        <location line="-511392171"/>
         <source>Stage list and build details</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-27152578"/>
-        <location line="-28100518"/>
+        <location line="-538544749"/>
+        <location line="-566645267"/>
         <source>Compiler profiles</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-29065133"/>
+        <location line="-595710400"/>
         <source>Each compiler profile, the engine and stage it serves, and whether its tool is ready. Select one to run it or copy its command.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-30046415"/>
-        <location line="-31044288"/>
+        <location line="-625756815"/>
+        <location line="-656801103"/>
         <source>Compiler tools</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-32058827"/>
+        <location line="-688859930"/>
         <source>Each compiler tool, whether it was found, the executable the studio runs, and where that path comes from. Press Enter to choose a tool&apos;s executable.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-33090030"/>
+        <location line="-721949960"/>
         <source>Tool</source>
         <translation type="unfinished"></translation>
     </message>
@@ -137454,169 +137167,162 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="-22386"/>
-        <location filename="../src/app/code_navigation_actions.cpp" line="-43414703"/>
+        <location filename="../src/app/code_navigation_actions.cpp" line="-1068221852"/>
         <source>Map</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/code_navigation_actions.cpp" line="-44782175"/>
-        <location line="-46175605"/>
+        <location filename="../src/app/code_navigation_actions.cpp" line="-1113004027"/>
+        <location line="-1159179632"/>
         <source>Game folder</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-47594995"/>
+        <location line="-1206774627"/>
         <source>The folder inside the installation the game loads, such as your mod&apos;s folder. Empty uses the base game.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-49040330"/>
+        <location line="-1255814957"/>
         <source>Copy build to game</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-50511608"/>
-        <location line="-52008828"/>
+        <location line="-1306326565"/>
+        <location line="-1358335393"/>
         <source>Copy the built map into the game before launching</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-53531985"/>
-        <location line="-55058203"/>
-        <location line="-56587463"/>
-        <location line="-58119762"/>
+        <location line="-1411867378"/>
+        <location line="-1466925581"/>
+        <location line="-1523513044"/>
+        <location line="-1581632806"/>
         <source>Launch Game</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-59677996"/>
+        <location line="-1641310802"/>
         <source>Launch configured game</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-61262164"/>
+        <location line="-1702572966"/>
         <source>Start the selected game installation with the planned command line. The command is shown for review first.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-62872261"/>
+        <location line="-1765445227"/>
         <source>Copy Command Line</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-64508285"/>
+        <location line="-1829953512"/>
         <source>Copy the launch command line</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-66170235"/>
+        <location line="-1896123747"/>
         <source>Copy the planned command line, to start the game from a shell or a script.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-67858105"/>
+        <location line="-1963981852"/>
         <source>Launch command line copied.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-69571882"/>
-        <location line="-71311562"/>
+        <location line="-2033553734"/>
+        <location line="-2104865296"/>
         <source>Launch plan</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-73077148"/>
         <source>The program, arguments, and working folder the launch uses, the copy of the built map into the game, and anything that blocks the launch.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-74868635"/>
         <source>Build sections</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-76686019"/>
         <source>Toolchain</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-78529299"/>
         <source>Launch and Test</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-80398394"/>
-        <location line="-82282488"/>
-        <location line="-84181365"/>
         <location filename="../src/app/level_shapes_panel.cpp" line="+127"/>
         <source>Settings</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/level_shapes_panel.cpp" line="-11031"/>
+        <location line="-11031"/>
         <source>Settings header</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-32642"/>
+        <location line="-43523"/>
         <source>Changes apply immediately and are saved automatically.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-65277"/>
+        <location line="-108800"/>
         <source>Settings categories</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-108780"/>
+        <location line="-217580"/>
         <source>Settings category pages</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-163126"/>
+        <location line="-380706"/>
         <source>First-run setup</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-228314"/>
+        <location line="-609020"/>
         <source>Setup status, current step, warnings, and actions.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-304337"/>
-        <location line="-389322"/>
-        <location line="-474926"/>
+        <location line="-913357"/>
+        <location line="-1302679"/>
+        <location line="-1777605"/>
         <source>Setup status</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-571362"/>
+        <location line="-2348967"/>
         <source>Current setup step</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-678625"/>
+        <location line="-3027592"/>
         <source>Setup progress</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-796710"/>
+        <location line="-3824302"/>
         <source>Setup next action</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-925613"/>
+        <location line="-4749915"/>
         <source>Setup summary</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1065333"/>
+        <location line="-5815248"/>
         <source>Every setup step in order with its state, followed by setup warnings.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1215863"/>
-        <location line="-1372633"/>
+        <location line="-7031111"/>
+        <location line="-8403744"/>
         <location filename="../src/app/model_browser_appearance.cpp" line="+66"/>
         <source>Reset</source>
         <translation type="unfinished"></translation>
@@ -137627,17 +137333,17 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-13495"/>
+        <location line="-17998"/>
         <source>Skip</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-26975"/>
+        <location line="-44973"/>
         <source>Skip setup for now</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-44938"/>
+        <location line="-89911"/>
         <location filename="../src/app/code_snippet_bar.cpp" line="+25"/>
         <location filename="../src/tests/completion_snippet_ui_smoke_test.cpp" line="+132"/>
         <source>Finish</source>
@@ -137663,71 +137369,71 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     <message>
         <location line="+5"/>
         <location line="+9368"/>
-        <location filename="../src/app/level_shapes_panel.cpp" line="-1535665"/>
+        <location filename="../src/app/level_shapes_panel.cpp" line="-9939409"/>
         <source>Start</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/level_shapes_panel.cpp" line="-1714326"/>
+        <location filename="../src/app/level_shapes_panel.cpp" line="-11653735"/>
         <source>Start or resume setup</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1908607"/>
+        <location line="-13562342"/>
         <source>Getting Started</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2118500"/>
+        <location line="-15680842"/>
         <source>Appearance</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2333465"/>
+        <location line="-18014307"/>
         <source>Accessibility and language preferences</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2564026"/>
-        <location line="-2810170"/>
+        <location line="-20578333"/>
+        <location line="-23388503"/>
         <source>Theme</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3071894"/>
-        <location line="-3349193"/>
+        <location line="-26460397"/>
+        <location line="-29809590"/>
         <source>Text scale</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3642070"/>
-        <location line="-3940666"/>
-        <location line="+37395844"/>
+        <location line="-33451660"/>
+        <location line="-37392326"/>
+        <location line="+280499992"/>
         <source>%1%</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-41650678"/>
+        <location line="-322147152"/>
         <source>UI density</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4584564"/>
+        <location line="-46231724"/>
         <source>Density</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4929833"/>
+        <location line="-51161557"/>
         <source>Navigation rail</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5290640"/>
+        <location line="-56452197"/>
         <source>How the page list on the left spends its width. Automatic keeps it to icons and opens it over the page while the pointer rests on it or the keyboard is in it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5666979"/>
+        <location line="-62119176"/>
         <location filename="../src/app/level_sidebar_actions.cpp" line="+43"/>
         <source>Navigation</source>
         <translation type="unfinished"></translation>
@@ -138789,92 +138495,92 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+1"/>
-        <location filename="../src/app/model_page.cpp" line="-1476296"/>
+        <location filename="../src/app/model_page.cpp" line="-8092764"/>
         <source>Header fields, skin and material dependencies, and raw metadata.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/model_page.cpp" line="-1661216"/>
+        <location filename="../src/app/model_page.cpp" line="-9753980"/>
         <source>Model browser</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1852948"/>
+        <location line="-11606928"/>
         <source>Model files in the open package. Filter by name or by key=value, such as ext=md5mesh.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2051487"/>
+        <location line="-13658415"/>
         <source>Model inspector</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2256822"/>
+        <location line="-15915237"/>
         <source>Frames, surfaces, tags, vertex and triangle counts, animations, and skin paths.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2468952"/>
+        <location line="-18384189"/>
         <source>The surface materials and skins the model uses, and how they resolve.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2687872"/>
+        <location line="-21072061"/>
         <source>Model joints</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2913581"/>
+        <location line="-23985642"/>
         <source>The joint hierarchy and skeletal clips of skeletal models such as MD5, MDS, MDM, Ghoul 2 and IQM.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3146078"/>
+        <location line="-27131720"/>
         <source>Joint or clip</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3385363"/>
+        <location line="-30517083"/>
         <source>Detail</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3631432"/>
+        <location line="-34148515"/>
         <source>Skeleton</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3884284"/>
+        <location line="-38032799"/>
         <source>Joints, skeletal clips and the companion files read with the model (md5anim, MDX, GLA).</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4143885"/>
+        <location line="-42176684"/>
         <source>%1 controls. %2.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4410216"/>
+        <location line="-46586900"/>
         <source>No joints: this model animates by frames.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4683277"/>
+        <location line="-51270177"/>
         <source>No model selected.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4963063"/>
+        <location line="-56233240"/>
         <source>Joints</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5249561"/>
+        <location line="-61482801"/>
         <source>Clips</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-5542766"/>
+        <location line="-67025567"/>
         <source>%Ln frame(s) at %1 fps</source>
         <translation>
             <numerusform>%Ln frame at %1 fps</numerusform>
@@ -138882,7 +138588,7 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         </translation>
     </message>
     <message numerus="yes">
-        <location line="-5842677"/>
+        <location line="-72868244"/>
         <source>%Ln frame(s)</source>
         <translation>
             <numerusform>%Ln frame</numerusform>
@@ -138890,7 +138596,7 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         </translation>
     </message>
     <message>
-        <location line="-6149289"/>
+        <location line="-79017533"/>
         <source>Read with</source>
         <translation type="unfinished"></translation>
     </message>
@@ -138901,28 +138607,28 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <location line="+842"/>
         <location line="+7243"/>
         <location line="+834"/>
-        <location filename="../src/app/model_page.cpp" line="-6462698"/>
+        <location filename="../src/app/model_page.cpp" line="-85480231"/>
         <source>Summary</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/model_page.cpp" line="-6782902"/>
+        <location filename="../src/app/model_page.cpp" line="-92263133"/>
         <source>Skin</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="../src/app/application_shell.cpp" line="-16638"/>
-        <location filename="../src/app/model_page.cpp" line="-7109900"/>
+        <location filename="../src/app/model_page.cpp" line="-99373033"/>
         <source>Metadata</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/model_page.cpp" line="-7443862"/>
+        <location filename="../src/app/model_page.cpp" line="-106816895"/>
         <source>Model browser layout</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-7784787"/>
+        <location line="-114601682"/>
         <location filename="../src/app/level_asset_browsers.cpp" line="-499"/>
         <source>Filter models</source>
         <translation type="unfinished"></translation>
@@ -139172,24 +138878,21 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <location filename="../src/app/code_index_actions.cpp" line="+678"/>
         <location line="+13"/>
         <location line="+8"/>
-        <location filename="../src/app/code_navigation_actions.cpp" line="-86095006"/>
         <source>Code</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/code_navigation_actions.cpp" line="-88032880"/>
         <source>Code workbench header</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-89994984"/>
         <location filename="../src/app/code_index_actions.cpp" line="-648"/>
         <location line="+7"/>
         <source>Index Code</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/code_index_actions.cpp" line="+1"/>
+        <location line="+1"/>
         <source>Index code workspace</source>
         <translation type="unfinished"></translation>
     </message>
@@ -139221,17 +138924,17 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-16096"/>
+        <location line="-19469"/>
         <source>Cancel model preview</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-10961"/>
+        <location line="-21361"/>
         <source>Stop loading the selected model and its material images.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+21539"/>
+        <location line="+35312"/>
         <source>Save the file open in the editor.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -139264,158 +138967,158 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location filename="../src/app/code_split_actions.cpp" line="-17404"/>
-        <location line="-46125"/>
+        <location line="-62497"/>
         <source>Code editor</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-92249"/>
-        <location line="-155370"/>
+        <location line="-154746"/>
+        <location line="-310116"/>
         <source>Edits project scripts, configs, shaders, and QuakeC with syntax highlighting and compiler diagnostics.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-235596"/>
+        <location line="-545712"/>
         <source>Editor groups</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-332879"/>
+        <location line="-878591"/>
         <source>Open files in the second group</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-447160"/>
+        <location line="-1325751"/>
         <source>Code editor, second group</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-578410"/>
+        <location line="-1904161"/>
         <source>Editor group divider</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-726628"/>
+        <location line="-2630789"/>
         <source>Drag to share the width between the two editor groups.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-891328"/>
+        <location line="-3522117"/>
         <source>Closed one view of %1; the other group still shows it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1072200"/>
+        <location line="-4594317"/>
         <source>The first editor group&apos;s open files. It is the active group, which commands act on. A dot marks unsaved changes; Ctrl+Page Down and Ctrl+Page Up move between the tabs, Ctrl+F4 closes one, and F6 goes to the other group.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1269243"/>
+        <location line="-5863560"/>
         <source>The second editor group&apos;s open files. It is the active group, which commands act on. A dot marks unsaved changes; Ctrl+Page Down and Ctrl+Page Up move between the tabs, Ctrl+F4 closes one, and F6 goes to the other group.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1482455"/>
+        <location line="-7346015"/>
         <source>The first editor group&apos;s open files. F6 or a click makes it the active group.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1711835"/>
+        <location line="-9057850"/>
         <source>The second editor group&apos;s open files. F6 or a click makes it the active group.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1957348"/>
+        <location line="-11015198"/>
         <source>Editor Groups</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2218987"/>
+        <location line="-13234185"/>
         <source>Split Editor &amp;Right</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2496751"/>
+        <location line="-15730936"/>
         <source>Show the current file in a second editor group beside this one. Both views share its text, undo history and unsaved changes; each keeps its own caret and scroll.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2790638"/>
+        <location line="-18521574"/>
         <source>&amp;Move to Other Group</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3100647"/>
+        <location line="-21622221"/>
         <source>Move the current file&apos;s tab into the other editor group, opening a second group beside this one if there is none.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3426776"/>
+        <location line="-25048997"/>
         <source>&amp;Focus Other Group</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3769025"/>
+        <location line="-28818022"/>
         <source>Move the keyboard focus to the other editor group, which commands then act on.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4127391"/>
+        <location line="-32945413"/>
         <source>Go back to one editor group: the second group&apos;s tabs join the first&apos;s, and no file is closed.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4501832"/>
+        <location line="-37447245"/>
         <source>%1 is open in both groups; the second group is active.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4892347"/>
+        <location line="-42339592"/>
         <source>%1 is open in both groups; the first group is active.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5298921"/>
+        <location line="-47638513"/>
         <source>%1 is the only open file. Split Editor Right shows it in a second group as well.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5721518"/>
+        <location line="-53360031"/>
         <source>Moved %1 to the other group.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-6160137"/>
+        <location line="-59520168"/>
         <source>Moved %1; its group had no other file, so the groups joined.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-6614771"/>
+        <location line="-66134939"/>
         <source>There is one editor group. Split Editor Right opens a second.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-7085415"/>
+        <location line="-73220354"/>
         <source>Second group: %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-7572069"/>
+        <location line="-80792423"/>
         <source>First group: %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-8074727"/>
+        <location line="-88867150"/>
         <source>There is one editor group already.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-8593243"/>
+        <location line="-97460393"/>
         <source>Ask Assistant About Selection</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-9127617"/>
+        <location line="-106588010"/>
         <source>Ask Assistant About This File</source>
         <translation type="unfinished"></translation>
     </message>
@@ -139437,18 +139140,18 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     <message>
         <location line="+4"/>
         <location line="+17370"/>
-        <location filename="../src/app/code_split_actions.cpp" line="-9678982"/>
-        <location line="-10246250"/>
+        <location filename="../src/app/code_split_actions.cpp" line="-116266992"/>
+        <location line="-126513242"/>
         <source>Choose a file under Project files to edit it here.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/code_split_actions.cpp" line="-10830575"/>
+        <location filename="../src/app/code_split_actions.cpp" line="-137343817"/>
         <source>Open files</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-11431075"/>
+        <location line="-148774892"/>
         <source>One tab per open file; a dot marks unsaved changes. Ctrl+Page Down and Ctrl+Page Up move between them, and Ctrl+F4 closes one.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -139469,12 +139172,12 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+2"/>
-        <location filename="../src/app/code_problems_actions.cpp" line="-5251987"/>
+        <location filename="../src/app/code_problems_actions.cpp" line="-29598047"/>
         <source>Problems in this file</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/code_problems_actions.cpp" line="-5999634"/>
+        <location filename="../src/app/code_problems_actions.cpp" line="-35597681"/>
         <source>Code diagnostics</source>
         <translation type="unfinished"></translation>
     </message>
@@ -139569,252 +139272,247 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-35092"/>
+        <location line="-46798"/>
         <source>Activity summary</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-70152"/>
+        <location line="-116950"/>
         <source>Activity tasks</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-116885"/>
+        <location line="-233835"/>
         <source>Queued, running, warning, failed, cancelled, and completed tasks.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-175275"/>
+        <location line="-409110"/>
         <source>Cancel selected activity</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-245316"/>
+        <location line="-654426"/>
         <source>Clear Finished</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-327007"/>
+        <location line="-981433"/>
         <source>Clear finished activities</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-420340"/>
+        <location line="-1401773"/>
         <source>Selected activity state</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-525313"/>
+        <location line="-1927086"/>
         <source>Task context</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-641925"/>
+        <location line="-2569011"/>
         <source>Result summary</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-770175"/>
+        <location line="-3339186"/>
         <source>Structured log</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-910058"/>
+        <location line="-4249244"/>
         <source>Activity detail drawer</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1061573"/>
-        <location line="-1216661"/>
-        <location line="-1375245"/>
+        <location line="-5310817"/>
+        <location line="-6527478"/>
+        <location line="-7902723"/>
         <source>Task Details</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1545460"/>
+        <location line="-9448183"/>
         <source>Select an activity to inspect logs, warnings, timing, and raw task metadata.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1727293"/>
+        <location line="-11175476"/>
         <source>Inspector state</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1920742"/>
-        <location line="-2117464"/>
+        <location line="-13096218"/>
+        <location line="-15213682"/>
         <source>Settings metadata</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2325800"/>
-        <location line="-2537407"/>
-        <location line="-2752106"/>
+        <location line="-17539482"/>
+        <location line="-20076889"/>
+        <location line="-22828995"/>
         <source>Raw diagnostics</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2978412"/>
+        <location line="-25807407"/>
         <source>Shows settings, recent project, compiler, and project diagnostics.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3216318"/>
+        <location line="-29023725"/>
         <source>Inspector detail drawer</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3465823"/>
-        <location line="-3718466"/>
+        <location line="-32489548"/>
+        <location line="-36208014"/>
         <source>Inspector Details</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3982707"/>
+        <location line="-40190721"/>
         <source>Settings, setup, and raw diagnostics.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4258542"/>
-        <location line="-4538103"/>
-        <location line="-4817863"/>
+        <location line="-44449263"/>
+        <location line="-48987366"/>
+        <location line="-53805229"/>
         <source>Activity</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5109215"/>
+        <location line="-58914444"/>
         <source>Activity panel</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5412145"/>
+        <location line="-64326589"/>
         <source>Inspector panel</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5726637"/>
+        <location line="-70053226"/>
         <source>&amp;Activity Panel</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-6052689"/>
+        <location line="-76105915"/>
         <source>Show or hide the task list with progress, logs, warnings, and cancellation.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-6390299"/>
+        <location line="-82496214"/>
         <source>&amp;Inspector Panel</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-6739465"/>
+        <location line="-89235679"/>
         <source>Show or hide settings, setup, and project diagnostics.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-7100063"/>
+        <location line="-96335742"/>
         <source>No Project Open</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-7472092"/>
+        <location line="-103807834"/>
         <source>Open a project folder to create or inspect its SlopStudio manifest.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-7855548"/>
-        <location line="-8243250"/>
+        <location line="-111663382"/>
+        <location line="-119906632"/>
         <source>No project is open.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-8642340"/>
+        <location line="-128548972"/>
         <source>Manifest not initialized: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-9052817"/>
+        <location line="-137601789"/>
         <source>Needs Manifest</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-9474674"/>
-        <location line="-9899601"/>
+        <location line="-147076463"/>
+        <location line="-156976064"/>
         <source>Manifest status: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-10335904"/>
+        <location line="-167311968"/>
         <source>Current project path: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-10783582"/>
+        <location line="-178095550"/>
         <source>Manifest path: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-11242634"/>
+        <location line="-189338184"/>
         <source>Manifest loaded: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-11713059"/>
+        <location line="-201051243"/>
         <source>Health ready: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-12194856"/>
+        <location line="-213246099"/>
         <source>Health warnings: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-12688024"/>
+        <location line="-225934123"/>
         <source>Health failures: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-13192562"/>
+        <location line="-239126685"/>
         <source>Effective installation: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-13708469"/>
+        <location line="-252835154"/>
         <source>Effective editor profile: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-14235744"/>
+        <location line="-267070898"/>
         <source>Package loaded: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-14774386"/>
+        <location line="-281845284"/>
         <source>Compiler executables: %1 of %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-15318597"/>
-        <location line="-15867550"/>
-        <location line="-16420865"/>
-        <location line="-16977703"/>
-        <location filename="../src/app/package_context_actions.cpp" line="-230758716"/>
+        <location line="-297163881"/>
+        <location line="-313031431"/>
+        <location line="-329452296"/>
+        <location line="-346429999"/>
         <source>Source: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/package_context_actions.cpp" line="-234294158"/>
-        <location line="-237855106"/>
         <source>Entries: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-241441570"/>
         <source>No package is mounted yet.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-245053550"/>
         <source>Open a package file or folder to connect package context to the workspace.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -139856,69 +139554,50 @@ No definition is loaded for this class, so its keys are not known. Load entity d
     </message>
     <message>
         <location line="+11182"/>
-        <location filename="../src/app/package_context_actions.cpp" line="-248691047"/>
         <source>No package</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/package_context_actions.cpp" line="-252365242"/>
         <source>Compiler Context</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-256076135"/>
-        <location line="-259815515"/>
         <source>%1 of %2 executables</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-263591592"/>
         <source>Raw Workspace</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-267404354"/>
         <source>Open a project folder before initializing a manifest</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-271253779"/>
         <source>Project Manifest Failed</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-275139867"/>
-        <location line="-279062612"/>
-        <location line="-283015019"/>
-        <location line="-286997050"/>
-        <location line="-291008675"/>
-        <location line="-295049805"/>
-        <location line="-299120419"/>
         <source>project</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-303227695"/>
         <source>Project manifest failed: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-307371628"/>
         <source>Project Manifest Saved</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-311552218"/>
         <source>Workspace manifest initialized.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-315769462"/>
         <source>Project manifest saved: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-320023352"/>
         <source>%n remembered</source>
         <translation>
             <numerusform>%n remembered</numerusform>
@@ -139926,52 +139605,28 @@ No definition is loaded for this class, so its keys are not known. Load entity d
         </translation>
     </message>
     <message>
-        <location line="-324313883"/>
-        <location line="-328640974"/>
-        <location line="-333004121"/>
-        <location line="-337402357"/>
-        <location line="-341831306"/>
-        <location line="-346290898"/>
-        <location line="-350778944"/>
-        <location line="-355295398"/>
-        <location line="-359833049"/>
-        <location line="-364387311"/>
         <source>Ready</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-368978214"/>
-        <location line="-373597571"/>
-        <location line="-378245336"/>
         <source>Missing</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-382929738"/>
-        <location line="-387642669"/>
-        <location line="-392384043"/>
-        <location line="-397153440"/>
         <source>missing</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-401959472"/>
         <source>open</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-406802131"/>
         <source>%1
 %2
 Last opened %3. Double-click to open.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-411681416"/>
-        <location line="-416595357"/>
-        <location line="-421543603"/>
-        <location line="-426526111"/>
-        <location line="-431525629"/>
         <location filename="../src/app/level_duplicate_move_actions.cpp" line="+189"/>
         <location line="+66"/>
         <location filename="../src/app/level_nudge_actions.cpp" line="+369"/>
@@ -139987,17 +139642,17 @@ Last opened %3. Double-click to open.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-58197"/>
+        <location line="-77607"/>
         <source>No install profiles</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-116360"/>
+        <location line="-193967"/>
         <source>No game installations</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-193881"/>
+        <location line="-387848"/>
         <source>%n profiles / selected: %1</source>
         <translation>
             <numerusform>%n profile / selected: %1</numerusform>
@@ -140005,69 +139660,69 @@ Last opened %3. Double-click to open.</source>
         </translation>
     </message>
     <message>
-        <location line="-290759"/>
+        <location line="-678607"/>
         <source>%1 profiles / %2 detected / selected: %3</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-406989"/>
+        <location line="-1085596"/>
         <source>Needs Review</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-542567"/>
+        <location line="-1628163"/>
         <source>in use</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-697490"/>
+        <location line="-2325653"/>
         <source>test maps allowed</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-871752"/>
+        <location line="-3197405"/>
         <source>%1, %2%3%4, %5, %6</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1065353"/>
+        <location line="-4262758"/>
         <source>, in use</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1278292"/>
+        <location line="-5541050"/>
         <source>, test maps allowed</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1510557"/>
+        <location line="-7051607"/>
         <source>Detected candidates</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1762142"/>
+        <location line="-8813749"/>
         <source>%1, %2% match</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2033041"/>
+        <location line="-10846790"/>
         <source>Detected candidate. Use Import Detected to save this profile without modifying game files.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2323210"/>
-        <location line="+13171820"/>
+        <location line="-13170000"/>
+        <location line="+59282030"/>
         <source>Test maps allowed</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-15804469"/>
+        <location line="-75084679"/>
         <source>Installation made read-only</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2961358"/>
-        <location line="+18765085"/>
+        <location line="-18764007"/>
+        <location line="+93847944"/>
         <location line="+3"/>
         <location line="+8"/>
         <location line="+3"/>
@@ -140082,96 +139737,96 @@ Last opened %3. Double-click to open.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-62001"/>
+        <location line="-82668"/>
         <source>Nothing is copied into it until test maps are allowed again.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-124001"/>
+        <location line="-206669"/>
         <source>Test maps allowed for %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-206667"/>
+        <location line="-413336"/>
         <source>%1 is read-only again.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-309971"/>
+        <location line="-723307"/>
         <source>Add Game Installation</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-433905"/>
+        <location line="-1157212"/>
         <source>%1 [%2]</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-578464"/>
+        <location line="-1735676"/>
         <source>Game</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-743639"/>
+        <location line="-2479315"/>
         <source>Installation Name</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-929414"/>
+        <location line="-3408729"/>
         <source>Game Installation Added</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1135789"/>
-        <location line="-1362747"/>
-        <location line="-1610193"/>
-        <location line="-1878093"/>
+        <location line="-4544518"/>
+        <location line="-5907265"/>
+        <location line="-7517458"/>
+        <location line="-9395551"/>
         <source>installation</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2166593"/>
+        <location line="-11562144"/>
         <source>Manual profile saved: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2475688"/>
+        <location line="-14037832"/>
         <source>Game installation saved: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2805366"/>
+        <location line="-16843198"/>
         <source>Detect Game Installations</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3155627"/>
+        <location line="-19998825"/>
         <source>Steam and GOG library scan</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3526413"/>
+        <location line="-23525238"/>
         <source>No installation candidates found.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3917725"/>
+        <location line="-27442963"/>
         <source>Use Add Install to create a manual profile or try CLI detection with an explicit root.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4329558"/>
-        <location line="-4758401"/>
-        <location line="-5203815"/>
-        <location line="-5663568"/>
-        <location line="-6131330"/>
-        <location line="-6607063"/>
-        <location filename="../src/app/code_problems_actions.cpp" line="-6800134"/>
+        <location line="-31772521"/>
+        <location line="-36530922"/>
+        <location line="-41734737"/>
+        <location line="-47398305"/>
+        <location line="-53529635"/>
+        <location line="-60136698"/>
+        <location filename="../src/app/code_problems_actions.cpp" line="-42397815"/>
         <source>%1: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/code_problems_actions.cpp" line="-7666033"/>
+        <location filename="../src/app/code_problems_actions.cpp" line="-50063848"/>
         <source>Found %n confirmable installation candidates.</source>
         <translation>
             <numerusform>Found %n confirmable installation candidate.</numerusform>
@@ -140179,12 +139834,12 @@ Last opened %3. Double-click to open.</source>
         </translation>
     </message>
     <message>
-        <location line="-8597321"/>
+        <location line="-58661169"/>
         <source>No game installation candidates found</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-9593997"/>
+        <location line="-68255166"/>
         <source>Detected %n game installation candidates</source>
         <translation>
             <numerusform>Detected %n game installation candidate</numerusform>
@@ -140192,142 +139847,142 @@ Last opened %3. Double-click to open.</source>
         </translation>
     </message>
     <message>
-        <location line="-10656054"/>
+        <location line="-78911220"/>
         <source>Select a detected installation candidate first</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-11783481"/>
+        <location line="-90694701"/>
         <source>Detected Installation Imported</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-12976278"/>
+        <location line="-103670979"/>
         <source>Saved read-only profile: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-14234440"/>
+        <location line="-117905419"/>
         <source>Detected installation imported: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-15557960"/>
+        <location line="-133463379"/>
         <source>Import the detected candidate before selecting it</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-16946838"/>
-        <location line="-18401057"/>
+        <location line="-150410217"/>
+        <location line="-168811274"/>
         <source>No game installation selected</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-19920624"/>
+        <location line="-188731898"/>
         <source>Selected game installation: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-21505532"/>
+        <location line="-210237430"/>
         <source>Detected candidates are not saved yet</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-23155776"/>
+        <location line="-233393206"/>
         <source>Game Installation Removed</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-24871356"/>
+        <location line="-258264562"/>
         <source>Manual profile removed.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-26652267"/>
+        <location line="-284916829"/>
         <source>Game installation removed: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-28498504"/>
+        <location line="-313415333"/>
         <source>Open Project Folder</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-30410044"/>
+        <location line="-343825377"/>
         <source>Open Folder Package</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-32386849"/>
+        <location line="-376212226"/>
         <source>%1 was opened as a folder package, but %2 could not be shown.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-34428911"/>
+        <location line="-410641137"/>
         <source>Wait for the package extraction to finish, or cancel it, before opening another package.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-36536223"/>
+        <location line="-447177360"/>
         <source>Opening Package</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-38708780"/>
+        <location line="-485886140"/>
         <source>Package Scan</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-40946582"/>
-        <location line="-43244366"/>
-        <location line="-45601387"/>
-        <location line="-48017553"/>
-        <location line="-50492757"/>
-        <location line="-53026965"/>
-        <location line="-55620162"/>
-        <location line="-58272319"/>
-        <location line="-60983413"/>
-        <location line="-63753365"/>
-        <location line="-66576728"/>
-        <location line="-69451649"/>
-        <location line="-72377122"/>
-        <location line="-75353035"/>
-        <location line="-78379363"/>
-        <location line="-81456092"/>
-        <location line="-84583213"/>
-        <location line="-87760707"/>
-        <location line="-90988172"/>
-        <location line="-94260139"/>
-        <location line="-97576387"/>
-        <location filename="../src/app/package_document_actions.cpp" line="-126554"/>
-        <location line="-133346"/>
-        <location line="-140241"/>
-        <location line="-147201"/>
-        <location line="+1996087"/>
+        <location line="-526832722"/>
+        <location line="-570077088"/>
+        <location line="-615678475"/>
+        <location line="-663696028"/>
+        <location line="-714188785"/>
+        <location line="-767215750"/>
+        <location line="-822835912"/>
+        <location line="-881108231"/>
+        <location line="-942091644"/>
+        <location line="-1005845009"/>
+        <location line="-1072421737"/>
+        <location line="-1141873386"/>
+        <location line="-1214250508"/>
+        <location line="-1289603543"/>
+        <location line="-1367982906"/>
+        <location line="-1449438998"/>
+        <location line="-1534022211"/>
+        <location line="-1621782918"/>
+        <location line="-1712771090"/>
+        <location line="-1807031229"/>
+        <location line="-1904607616"/>
+        <location filename="../src/app/package_document_actions.cpp" line="-1575291"/>
+        <location line="-1708637"/>
+        <location line="-1848878"/>
+        <location line="-1996079"/>
+        <location line="+20289349"/>
         <source>package</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/package_document_actions.cpp" line="-2171203"/>
+        <location filename="../src/app/package_document_actions.cpp" line="-22460544"/>
         <source>Opening package.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-223911"/>
-        <location line="-293581"/>
-        <location line="-384125"/>
-        <location line="-490750"/>
-        <location line="-613022"/>
+        <location line="-2395106"/>
+        <location line="-2688687"/>
+        <location line="-3072812"/>
+        <location line="-3563562"/>
+        <location line="-4176584"/>
         <source>No package loaded</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-756238"/>
+        <location line="-4932822"/>
         <source>Package open failed: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-920377"/>
+        <location line="-5853199"/>
         <source>Indexed %n package entries.</source>
         <translation>
             <numerusform>Indexed %n package entry.</numerusform>
@@ -140335,7 +139990,7 @@ Last opened %3. Double-click to open.</source>
         </translation>
     </message>
     <message numerus="yes">
-        <location line="-1105434"/>
+        <location line="-6958633"/>
         <source>Opened %1 with %n entries.</source>
         <translation>
             <numerusform>Opened %1 with %n entry.</numerusform>
@@ -140343,17 +139998,17 @@ Last opened %3. Double-click to open.</source>
         </translation>
     </message>
     <message>
-        <location line="-1311389"/>
+        <location line="-8270022"/>
         <source>Package opened: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1538223"/>
+        <location line="-9808245"/>
         <source>No Package Loaded</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-1785903"/>
+        <location line="-11594148"/>
         <source>%1 / %n entries</source>
         <translation>
             <numerusform>%1 / %n entry</numerusform>
@@ -140361,329 +140016,329 @@ Last opened %3. Double-click to open.</source>
         </translation>
     </message>
     <message>
-        <location line="-2054428"/>
+        <location line="-13648576"/>
         <source>Package Browser</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2343792"/>
-        <location line="-2653028"/>
-        <location line="-2977925"/>
-        <location line="-3317655"/>
-        <location line="-3671858"/>
-        <location line="-4039692"/>
+        <location line="-15992368"/>
+        <location line="-18645396"/>
+        <location line="-21623321"/>
+        <location line="-24940976"/>
+        <location line="-28612834"/>
+        <location line="-32652526"/>
         <source>Warnings</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4428323"/>
+        <location line="-37080849"/>
         <source>Open a project folder to activate project health, package roots, and next actions.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4837750"/>
+        <location line="-41918599"/>
         <source>No install selected</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5267973"/>
+        <location line="-47186572"/>
         <source>Add or detect a game installation profile when you are ready.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5718991"/>
+        <location line="-52905563"/>
         <source>No package mounted</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-6190804"/>
+        <location line="-59096367"/>
         <source>Open a folder, PAK, WAD, ZIP, or PK3 to inspect package context.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-6683411"/>
+        <location line="-65779778"/>
         <source>Compiler discovery</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-7196812"/>
+        <location line="-72976590"/>
         <source>%1 of %2 executables found.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-7730998"/>
+        <location line="-80707588"/>
         <source>Initialize .slopstudio/project.json: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-8285942"/>
+        <location line="-88993530"/>
         <source>No compiler executable found</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-8861644"/>
+        <location line="-97855174"/>
         <source>Compiler sources may be present, but no runnable tool was discovered in known paths or PATH.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-9458101"/>
+        <location line="-107313275"/>
         <source>No recent tasks</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-10075313"/>
+        <location line="-117388588"/>
         <source>Open a project, package, setup step, or compiler report to populate the activity timeline.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-10713277"/>
+        <location line="-128101865"/>
         <source>Project has no blocking problems. Warnings and raw detail remain available in Workspace Details.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-11371979"/>
+        <location line="-139473844"/>
         <source>Type to search project files and mounted package entries.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-12051379"/>
-        <location line="-12730876"/>
+        <location line="-151525223"/>
+        <location line="-164256099"/>
         <source>Package: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-13431071"/>
+        <location line="-177687170"/>
         <source>%1 / %2 / %3</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-14151959"/>
+        <location line="-191839129"/>
         <source>No workspace search results.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-14893538"/>
+        <location line="-206732667"/>
         <source>Search result limit reached; narrow the query for more precise results.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-15655795"/>
+        <location line="-222388462"/>
         <source>No project open.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-16438724"/>
+        <location line="-238827186"/>
         <source>No Git repository detected for the active project.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-17242310"/>
+        <location line="-256069496"/>
         <source>Reading Git status...</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-18066538"/>
+        <location line="-274136034"/>
         <source>Git status is unavailable.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-18911402"/>
+        <location line="-293047436"/>
         <source>No changed or staged files.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-19776896"/>
-        <location line="-20652051"/>
+        <location line="-312824332"/>
+        <location line="-333476383"/>
         <source>modified</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-21547800"/>
+        <location line="-355024183"/>
         <source>No project open. Dependency graph will connect project roots, installs, packages, and compilers.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-22464124"/>
+        <location line="-377488307"/>
         <source>Project &gt; Manifest</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-23401023"/>
+        <location line="-400889330"/>
         <source>Manifest not initialized</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-24358494"/>
+        <location line="-425247824"/>
         <source>Project &gt; Source Folder</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-25336534"/>
+        <location line="-450584358"/>
         <source>Project &gt; Package Folders</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-26335143"/>
+        <location line="-476919501"/>
         <source>No package folders configured.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-27354317"/>
+        <location line="-504273818"/>
         <source>Project &gt; Package Folder</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-28394053"/>
+        <location line="-532667871"/>
         <source>Project &gt; Installation</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-29454351"/>
+        <location line="-562122222"/>
         <source>No installation linked.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-30535200"/>
+        <location line="-592657422"/>
         <source>Project &gt; Compiler Outputs</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-31636600"/>
+        <location line="-624294022"/>
         <source>No compiler outputs registered.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-32758547"/>
+        <location line="-657052569"/>
         <source>Project &gt; Compiler Output</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-33901038"/>
+        <location line="-690953607"/>
         <source>Workspace &gt; Mounted Package</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-35064073"/>
+        <location line="-726017680"/>
         <source>No package mounted.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-36247651"/>
+        <location line="-762265331"/>
         <source>Workspace &gt; Compiler Registry</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-37451772"/>
+        <location line="-799717103"/>
         <source>%1 of %2 executables discovered.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-38676397"/>
+        <location line="-838393500"/>
         <source>No recent activity yet.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-39921486"/>
+        <location line="-878314986"/>
         <source>Open Level Map</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-41187037"/>
+        <location line="-919502023"/>
         <source>Level maps (*.map *.wad);;Quake-family maps (*.map);;Doom WAD maps (*.wad);;All files (*.*)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-42473034"/>
+        <location line="-961975057"/>
         <source>No map is open.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-43779451"/>
+        <location line="-1005754508"/>
         <source>Map closed.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-45106271"/>
+        <location line="-1050860779"/>
         <source>%1, in %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-46453478"/>
+        <location line="-1097314257"/>
         <source>Path required</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-47821071"/>
+        <location line="-1145135328"/>
         <source>Choose a Doom WAD map or Quake-family .map source.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-49209045"/>
+        <location line="-1194344373"/>
         <source>Parsing</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-50617399"/>
+        <location line="-1244961772"/>
         <source>Reading %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-52046113"/>
+        <location line="-1297007885"/>
         <source>Load failed</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-53495185"/>
+        <location line="-1350503070"/>
         <source>Level map load failed</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-54964586"/>
+        <location line="-1405467656"/>
         <source>Level map inspected</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-56454316"/>
+        <location line="-1461921972"/>
         <source>%1 issues</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-57964326"/>
+        <location line="-1519886298"/>
         <source>Objects (%1 of %2)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-59494540"/>
+        <location line="-1579380838"/>
         <source>Showing the objects with %1; Enter selects them all.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-61044912"/>
+        <location line="-1640425750"/>
         <source>Recent queries</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-62615397"/>
+        <location line="-1703041147"/>
         <source>Nothing here has %1; the filter&apos;s tooltip lists the keys it knows.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-64205908"/>
+        <location line="-1767247055"/>
         <source>Type a filter first; every object it keeps is then selected.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-65816414"/>
+        <location line="-1833063469"/>
         <source>Only hidden objects match; Show All Hidden brings them back.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-67446915"/>
+        <location line="-1900510384"/>
         <source>No object matches the filter.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-69097402"/>
+        <location line="-1969607786"/>
         <source>%n matching object(s) selected.</source>
         <translation>
             <numerusform>%n matching object selected.</numerusform>
@@ -140691,10 +140346,8 @@ Last opened %3. Double-click to open.</source>
         </translation>
     </message>
     <message numerus="yes">
-        <location line="-70767873"/>
-        <location line="-72456830"/>
-        <location line="-74162472"/>
-        <location line="-75884750"/>
+        <location line="-2040375659"/>
+        <location line="-2112832489"/>
         <source>%n hidden one(s) left out; Show All Hidden brings them back.</source>
         <translation>
             <numerusform>%n hidden one left out; Show All Hidden brings them back.</numerusform>
@@ -140702,7 +140355,6 @@ Last opened %3. Double-click to open.</source>
         </translation>
     </message>
     <message>
-        <location line="-77626920"/>
         <source>Open a Doom WAD map or Quake-family .map source to inspect entities, textures, health, and safe edits.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -140797,9 +140449,9 @@ Last opened %3. Double-click to open.</source>
     </message>
     <message>
         <location filename="../src/app/level_object_model.cpp" line="-15359"/>
-        <location line="-42719"/>
-        <location line="-70985"/>
-        <location line="+130573"/>
+        <location line="-58000"/>
+        <location line="-128985"/>
+        <location line="+203854"/>
         <location filename="../src/app/code_index_actions.cpp" line="-3"/>
         <location filename="../src/app/level_object_model.cpp" line="+1"/>
         <source>%1, %2</source>
@@ -140851,7 +140503,6 @@ The map leaks. The trail from %1 is drawn in the view; press Enter to frame it.<
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/package_context_actions.cpp" line="-436542144"/>
         <source>Staged edits: %n</source>
         <translation>
             <numerusform>Staged edits: %n</numerusform>
@@ -140859,18 +140510,15 @@ The map leaks. The trail from %1 is drawn in the view; press Enter to frame it.<
         </translation>
     </message>
     <message>
-        <location line="-441575613"/>
         <source>TEXTURE CHECK [Unavailable]
 %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-446626031"/>
         <source>Texture check incomplete; partial results cannot confirm that every texture resolves.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-451693395"/>
         <source>MISSING TEXTURES [%1]
 %n name(s) referenced by this map are not in %2.</source>
         <translation>
@@ -140881,7 +140529,6 @@ The map leaks. The trail from %1 is drawn in the view; press Enter to frame it.<
         </translation>
     </message>
     <message numerus="yes">
-        <location line="-456777699"/>
         <source>%n further missing texture(s) not listed.</source>
         <translation>
             <numerusform>%n further missing texture not listed.</numerusform>
@@ -140889,7 +140536,6 @@ The map leaks. The trail from %1 is drawn in the view; press Enter to frame it.<
         </translation>
     </message>
     <message numerus="yes">
-        <location line="-461878941"/>
         <source>  %1 — %n use(s)</source>
         <translation>
             <numerusform>  %1 — %n use</numerusform>
@@ -140897,12 +140543,10 @@ The map leaks. The trail from %1 is drawn in the view; press Enter to frame it.<
         </translation>
     </message>
     <message>
-        <location line="-466997120"/>
         <source>Searched: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-472132233"/>
         <source>TEXTURES [%1]
 All %n referenced name(s) resolve against %2.</source>
         <translation>
@@ -140913,7 +140557,6 @@ All %n referenced names resolve against %2.</numerusform>
         </translation>
     </message>
     <message numerus="yes">
-        <location line="-477284276"/>
         <source>%n further texture warning(s) not listed.</source>
         <translation>
             <numerusform>%n further texture warning not listed.</numerusform>
@@ -140921,7 +140564,7 @@ All %n referenced names resolve against %2.</numerusform>
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/application_shell.cpp" line="+26"/>
+        <location line="+26"/>
         <source>ENTITIES [%1]
 %n issue(s) against %2 definition(s).</source>
         <translation>
@@ -141113,17 +140756,17 @@ All %n entities match the loaded definitions.</numerusform>
         <location filename="../src/app/level_entity_create_actions.cpp" line="+213"/>
         <location filename="../src/app/level_face_flags_actions.cpp" line="+101"/>
         <location filename="../src/app/level_face_inspector_actions.cpp" line="-5"/>
-        <location filename="../src/app/level_find_replace_actions.cpp" line="-191680"/>
-        <location filename="../src/app/level_geometry_actions.cpp" line="-8366417"/>
-        <location line="-9053473"/>
-        <location line="-9773021"/>
-        <location line="-10524919"/>
-        <location line="-11309103"/>
-        <location line="-12125114"/>
-        <location line="-12972924"/>
+        <location filename="../src/app/level_find_replace_actions.cpp" line="-424723"/>
+        <location filename="../src/app/level_geometry_actions.cpp" line="-79045981"/>
+        <location line="-88099454"/>
+        <location line="-97872475"/>
+        <location line="-108397394"/>
+        <location line="-119706497"/>
+        <location line="-131831611"/>
+        <location line="-144804535"/>
         <location filename="../src/app/level_grid_round_actions.cpp" line="+125"/>
-        <location filename="../src/app/level_map_inspector_actions.cpp" line="-491669"/>
-        <location line="-567924"/>
+        <location filename="../src/app/level_map_inspector_actions.cpp" line="-2453342"/>
+        <location line="-3021266"/>
         <location filename="../src/app/level_map_transfer_actions.cpp" line="+308"/>
         <location filename="../src/app/level_material_paint_actions.cpp" line="+268"/>
         <location filename="../src/app/level_merge_actions.cpp" line="+13"/>
@@ -141145,9 +140788,9 @@ All %n entities match the loaded definitions.</numerusform>
         <location filename="../src/app/level_rotation_actions.cpp" line="+101"/>
         <location line="+14"/>
         <location filename="../src/app/level_scene_layer_actions.cpp" line="+20"/>
-        <location filename="../src/app/level_shapes_panel.cpp" line="-6058518"/>
-        <location line="-6465206"/>
-        <location line="-6887018"/>
+        <location filename="../src/app/level_shapes_panel.cpp" line="-68177694"/>
+        <location line="-74642900"/>
+        <location line="-81529918"/>
         <location filename="../src/app/level_sidebar_panels.cpp" line="-79"/>
         <location line="+98"/>
         <location line="+752"/>
@@ -141630,82 +141273,82 @@ All %n entities match the loaded definitions.</numerusform>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-33529"/>
+        <location line="-44706"/>
         <source>Press the keys for %1. It has none now.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-67055"/>
+        <location line="-111761"/>
         <source>Press the keys for %1. It has %2 now.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-111750"/>
+        <location line="-223511"/>
         <source>New keys for %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-167604"/>
+        <location line="-391115"/>
         <source>Assign</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-234614"/>
+        <location line="-625729"/>
         <source>No Keys</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-312778"/>
+        <location line="-938507"/>
         <source>Leave the command without keys; it still runs from its menu and the command palette.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-402072"/>
+        <location line="-1340579"/>
         <source>%1 without Ctrl or Alt is typed in fields and used by the views, so choose keys with Ctrl or Alt, or a function key.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-502494"/>
+        <location line="-1843073"/>
         <source>%1 belongs to %2, which the studio relies on; choose other keys.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-614042"/>
+        <location line="-2457115"/>
         <source>%1 is free wherever %2 works.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-736714"/>
+        <location line="-3193829"/>
         <source>%1 is used by %2. Assigning it here takes it from them.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-870484"/>
+        <location line="-4064313"/>
         <source>%1 has no keys now; it still runs from its menu and the command palette.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1015327"/>
+        <location line="-5079640"/>
         <source>%1 is now %2.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1171242"/>
+        <location line="-6250882"/>
         <source>%1 is now %2, taken from %3.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1338194"/>
+        <location line="-7589076"/>
         <source>No setting mentions &quot;%1&quot;.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1516131"/>
+        <location line="-9105207"/>
         <source>Open a map to see its textures.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-1704943"/>
+        <location line="-10810150"/>
         <source>used %n time(s)</source>
         <translation>
             <numerusform>used %n time</numerusform>
@@ -141713,66 +141356,66 @@ All %n entities match the loaded definitions.</numerusform>
         </translation>
     </message>
     <message>
-        <location line="-1904630"/>
+        <location line="-12714780"/>
         <source>not in the map now</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2115190"/>
+        <location line="-14829970"/>
         <source>applied lately</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2336615"/>
+        <location line="-17166585"/>
         <source>not in the open package</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2568905"/>
+        <location line="-19735490"/>
         <source>no package open for its picture</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2812054"/>
+        <location line="-22547544"/>
         <source>This map names no textures.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3066026"/>
+        <location line="-25613570"/>
         <source>Apply to Selection</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3330818"/>
+        <location line="-28944388"/>
         <source>Select Objects Using It</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3606428"/>
+        <location line="-32550816"/>
         <source>Use as Replacement…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3896684"/>
-        <location line="-4197756"/>
+        <location line="-36447500"/>
+        <location line="-40645256"/>
         <source>Show in Textures</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4509582"/>
-        <location line="-4830361"/>
+        <location line="-45154838"/>
+        <location line="-49985199"/>
         <source>Only hidden objects use %1; Show All Hidden brings them back.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5161893"/>
-        <location line="-5502377"/>
+        <location line="-55147092"/>
+        <location line="-60649469"/>
         <source>Nothing in the map uses %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-5853609"/>
-        <location filename="../src/app/level_find_replace_actions.cpp" line="-256529"/>
+        <location line="-66503078"/>
+        <location filename="../src/app/level_find_replace_actions.cpp" line="-681252"/>
         <source>Selected the %n object(s) that use %1.</source>
         <translation>
             <numerusform>Selected the %n object that use %1.</numerusform>
@@ -141780,7 +141423,7 @@ All %n entities match the loaded definitions.</numerusform>
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/level_find_replace_actions.cpp" line="-326145"/>
+        <location filename="../src/app/level_find_replace_actions.cpp" line="-1007397"/>
         <source>%n use(s) will change.</source>
         <translation>
             <numerusform>%n use will change.</numerusform>
@@ -141788,73 +141431,73 @@ All %n entities match the loaded definitions.</numerusform>
         </translation>
     </message>
     <message>
-        <location line="-400700"/>
+        <location line="-1408097"/>
         <source>Show %1 on the Textures tab and make it the current material.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-480192"/>
+        <location line="-1888289"/>
         <source>Unavailable: the selection mixes %1 and %2. Select surfaces that share one material.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-564619"/>
+        <location line="-2452908"/>
         <source>Select brushes, patches or faces that share one material to show it on the Textures tab.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-653964"/>
+        <location line="-3106872"/>
         <source>The selection mixes %1 and %2, so there is no single material to reveal.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-748223"/>
+        <location line="-3855095"/>
         <source>Select brushes, patches or faces that share one material to reveal it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-847372"/>
+        <location line="-4702467"/>
         <source>%1 is not on the Textures tab.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-951400"/>
+        <location line="-5653867"/>
         <source>Revealed %1 on the Textures tab; it is now the current material.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1060301"/>
+        <location line="-6714168"/>
         <source>Open a map that uses textures to find or replace one.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1174005"/>
+        <location line="-7888173"/>
         <source>Select objects first.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1292510"/>
+        <location line="-9180683"/>
         <source>Pick faces first, with Select Textured or in the camera.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1415816"/>
+        <location line="-10596499"/>
         <source>Picked faces belong to Quake-family maps.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1543921"/>
+        <location line="-12140420"/>
         <source>Open a map that uses textures.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1676801"/>
-        <location line="-1814446"/>
+        <location line="-13817221"/>
+        <location line="-15631667"/>
         <source>Nothing in scope uses %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-1956866"/>
+        <location line="-17588533"/>
         <source>%n surface(s) in scope use %1.</source>
         <translation>
             <numerusform>%n surface in scope use %1.</numerusform>
@@ -141862,7 +141505,7 @@ All %n entities match the loaded definitions.</numerusform>
         </translation>
     </message>
     <message numerus="yes">
-        <location line="-2104059"/>
+        <location line="-19692592"/>
         <source>Find leaves out %n in closed groups; open a group to search inside it.</source>
         <translation>
             <numerusform>Find leaves out %n in closed groups; open a group to search inside it.</numerusform>
@@ -141870,18 +141513,18 @@ All %n entities match the loaded definitions.</numerusform>
         </translation>
     </message>
     <message>
-        <location line="-2256022"/>
+        <location line="-21948614"/>
         <source>Find searches the whole map or the selected objects.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2412750"/>
+        <location line="-24361364"/>
         <source>Everything in scope already uses %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-2574240"/>
-        <location line="-2740417"/>
+        <location line="-26935604"/>
+        <location line="-29676021"/>
         <source>%n hidden, locked or out-of-context use(s) stay as they are.</source>
         <translation>
             <numerusform>%n hidden, locked or out-of-context use stay as they are.</numerusform>
@@ -141889,37 +141532,37 @@ All %n entities match the loaded definitions.</numerusform>
         </translation>
     </message>
     <message>
-        <location line="-2911344"/>
+        <location line="-32587365"/>
         <source>Name the texture to find.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3087017"/>
+        <location line="-35674382"/>
         <source>Find searches the whole map or the selected objects; choose one of those.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3267418"/>
+        <location line="-38941800"/>
         <source>Nothing selected uses %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3452530"/>
+        <location line="-42394330"/>
         <source>Finish or cancel the pending surface edit before replacing textures.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3642340"/>
+        <location line="-46036670"/>
         <source>Could not replace the texture: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3836842"/>
+        <location line="-49873512"/>
         <source>Level map texture replaced</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-4036033"/>
+        <location line="-53909545"/>
         <source>Replaced %1 with %2 on %n use(s).</source>
         <translation>
             <numerusform>Replaced %1 with %2 on %n use.</numerusform>
@@ -141927,12 +141570,12 @@ All %n entities match the loaded definitions.</numerusform>
         </translation>
     </message>
     <message>
-        <location line="-4239900"/>
+        <location line="-58149445"/>
         <source>Replace with now reads %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4448443"/>
+        <location line="-62597888"/>
         <source>Find now reads %1.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -142016,12 +141659,12 @@ All %n entities match the loaded definitions.</numerusform>
         <location line="+14"/>
         <location filename="../src/app/level_editing_actions.cpp" line="+404"/>
         <location line="+577"/>
-        <location filename="../src/app/level_shapes_panel.cpp" line="-7323901"/>
+        <location filename="../src/app/level_shapes_panel.cpp" line="-88853819"/>
         <source>Unsaved map edit; run a node builder before playing</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/level_shapes_panel.cpp" line="-7776094"/>
+        <location filename="../src/app/level_shapes_panel.cpp" line="-96629913"/>
         <source>Drew sector %1 with %n new linedef(s); it is selected. Rebuild the nodes before playing the map.</source>
         <translation>
             <numerusform>Drew sector %1 with %n new linedef; it is selected. Rebuild the nodes before playing the map.</numerusform>
@@ -142029,39 +141672,39 @@ All %n entities match the loaded definitions.</numerusform>
         </translation>
     </message>
     <message>
-        <location line="-8243577"/>
+        <location line="-104873490"/>
         <source>Open a Doom or Hexen map to add sectors.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-8726335"/>
+        <location line="-113599825"/>
         <source>Add Sector</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-9224368"/>
+        <location line="-122824193"/>
         <source>Corners in order, as x,y pairs separated by spaces</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-9737663"/>
+        <location line="-132561856"/>
         <source>Could not read the corner &quot;%1&quot;; write each as x,y.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-10266197"/>
-        <location line="-10809820"/>
+        <location line="-142828053"/>
+        <location line="-153637873"/>
         <source>Could not merge: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-11368682"/>
+        <location line="-165006555"/>
         <source>Could not join: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-11942780"/>
-        <location line="-12532084"/>
+        <location line="-176949335"/>
+        <location line="-189481419"/>
         <source>%n sector(s)</source>
         <translation>
             <numerusform>%n sector</numerusform>
@@ -142069,17 +141712,17 @@ All %n entities match the loaded definitions.</numerusform>
         </translation>
     </message>
     <message>
-        <location line="-13136624"/>
+        <location line="-202618043"/>
         <source>Level map sectors merged</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-13756400"/>
+        <location line="-216374443"/>
         <source>Level map sectors joined</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-14391409"/>
+        <location line="-230765852"/>
         <source>Merged %n sector(s) into the one picked last, the lines between them gone.</source>
         <translation>
             <numerusform>Merged %n sector into the one picked last, the lines between them gone.</numerusform>
@@ -142087,7 +141730,7 @@ All %n entities match the loaded definitions.</numerusform>
         </translation>
     </message>
     <message numerus="yes">
-        <location line="-15041650"/>
+        <location line="-245807502"/>
         <source>Joined %n sector(s) into the one picked last.</source>
         <translation>
             <numerusform>Joined %n sector into the one picked last.</numerusform>
@@ -142095,43 +141738,43 @@ All %n entities match the loaded definitions.</numerusform>
         </translation>
     </message>
     <message>
-        <location line="-15707113"/>
+        <location line="-261514615"/>
         <source>Could not change the sectors: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-16387793"/>
+        <location line="-277902408"/>
         <source>%1. Shift steps by 1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-17083682"/>
+        <location line="-294986090"/>
         <source>Could not grade the sectors: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-17794777"/>
+        <location line="-312780867"/>
         <source>Level map sectors graded</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-18521069"/>
+        <location line="-331301936"/>
         <source>Select the Doom sectors to make doors.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-19262534"/>
-        <location line="-20019139"/>
+        <location line="-350564470"/>
+        <location line="-370583609"/>
         <source>Make Door</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-20790916"/>
+        <location line="-391374525"/>
         <source>Make door</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-21577863"/>
+        <location line="-412952388"/>
         <source>%n sector(s) become doors: the ceiling comes down to the floor, and the lines around open the door when used from outside.</source>
         <translation>
             <numerusform>%n sector become doors: the ceiling comes down to the floor, and the lines around open the door when used from outside.</numerusform>
@@ -142139,73 +141782,73 @@ All %n entities match the loaded definitions.</numerusform>
         </translation>
     </message>
     <message>
-        <location line="-22379967"/>
+        <location line="-435332355"/>
         <source>Door texture</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-23197227"/>
+        <location line="-458529582"/>
         <source>Shown above each door line from outside: the door itself.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-24029642"/>
+        <location line="-482559224"/>
         <source>&amp;Door texture</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-24877211"/>
+        <location line="-507436435"/>
         <source>Track texture</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-25739933"/>
+        <location line="-533176368"/>
         <source>On the door&apos;s own walls, lower unpegged so it stays put as the door rises.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-26617807"/>
+        <location line="-559794175"/>
         <source>&amp;Track texture</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-27510832"/>
-        <location line="-28404135"/>
+        <location line="-587305007"/>
+        <location line="-615709142"/>
         <source>Ceiling flat</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-29312587"/>
+        <location line="-645021729"/>
         <source>Left empty, each door keeps its own ceiling flat.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-30236187"/>
+        <location line="-675257916"/>
         <source>Keep each door&apos;s own</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-31174934"/>
+        <location line="-706432850"/>
         <source>&amp;Ceiling flat</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-32128827"/>
+        <location line="-738561677"/>
         <source>&amp;Reset texture offsets</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-33097864"/>
+        <location line="-771659541"/>
         <source>Put the door&apos;s and the track&apos;s texture offsets back to 0.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-34082026"/>
+        <location line="-805741567"/>
         <source>Could not make doors: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-35081309"/>
+        <location line="-840822876"/>
         <source>%n door(s)</source>
         <translation>
             <numerusform>%n door</numerusform>
@@ -142213,12 +141856,12 @@ All %n entities match the loaded definitions.</numerusform>
         </translation>
     </message>
     <message>
-        <location line="-36095713"/>
+        <location line="-876918589"/>
         <source>Level map doors made</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-37125235"/>
+        <location line="-914043824"/>
         <source>Made %n door(s); use one from outside to open it.</source>
         <translation>
             <numerusform>Made %n door; use one from outside to open it.</numerusform>
@@ -142399,8 +142042,8 @@ All %n entities match the loaded definitions.</numerusform>
         <location filename="../src/app/level_editing_actions.cpp" line="+197"/>
         <location line="+90"/>
         <location line="+15"/>
-        <location filename="../src/app/level_geometry_actions.cpp" line="-13853281"/>
-        <location line="-14766131"/>
+        <location filename="../src/app/level_geometry_actions.cpp" line="-158657816"/>
+        <location line="-173423947"/>
         <location filename="../src/app/level_plane_drag_actions.cpp" line="-31"/>
         <source>%n brush(es)</source>
         <translation>
@@ -142423,32 +142066,32 @@ All %n entities match the loaded definitions.</numerusform>
     </message>
     <message>
         <location line="+7"/>
-        <location filename="../src/app/level_geometry_actions.cpp" line="-15711519"/>
+        <location filename="../src/app/level_geometry_actions.cpp" line="-189135466"/>
         <source>Select brushes, or a brush entity, to hollow.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/level_geometry_actions.cpp" line="-16689439"/>
+        <location filename="../src/app/level_geometry_actions.cpp" line="-205824905"/>
         <source>Hollow</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-17699891"/>
-        <location line="-18742869"/>
+        <location line="-223524796"/>
+        <location line="-242267665"/>
         <source>Wall thickness (units)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-19818365"/>
+        <location line="-262086030"/>
         <location filename="../src/app/level_csg_tool_actions.cpp" line="+26"/>
-        <location filename="../src/app/level_geometry_actions.cpp" line="-20926371"/>
+        <location filename="../src/app/level_geometry_actions.cpp" line="-283012401"/>
         <source>Could not hollow: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-22066883"/>
+        <location line="-305079284"/>
         <location filename="../src/app/level_csg_tool_actions.cpp" line="+3"/>
-        <location filename="../src/app/level_geometry_actions.cpp" line="-23239898"/>
+        <location filename="../src/app/level_geometry_actions.cpp" line="-328319182"/>
         <source>%n wall(s)</source>
         <translation>
             <numerusform>%n wall</numerusform>
@@ -142456,14 +142099,14 @@ All %n entities match the loaded definitions.</numerusform>
         </translation>
     </message>
     <message>
-        <location line="-24445416"/>
+        <location line="-352764598"/>
         <location filename="../src/app/level_csg_tool_actions.cpp" line="+0"/>
-        <location filename="../src/app/level_geometry_actions.cpp" line="-25683437"/>
+        <location filename="../src/app/level_geometry_actions.cpp" line="-378448035"/>
         <source>Level map brushes hollowed</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-26953958"/>
+        <location line="-405401993"/>
         <location filename="../src/app/level_csg_tool_actions.cpp" line="+4"/>
         <source>Hollowed %n brush(es) into walls %1 units thick.</source>
         <translation>
@@ -142512,30 +142155,30 @@ All %n entities match the loaded definitions.</numerusform>
         <location line="+1"/>
         <location line="+7"/>
         <location filename="../src/app/level_patch_convert_deform_actions.cpp" line="+28"/>
-        <location filename="../src/app/level_shapes_panel.cpp" line="-38170342"/>
+        <location filename="../src/app/level_shapes_panel.cpp" line="-952214166"/>
         <source>Axis</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/level_shapes_panel.cpp" line="-39231027"/>
-        <location line="-40307278"/>
+        <location filename="../src/app/level_shapes_panel.cpp" line="-991445193"/>
+        <location line="-1031752471"/>
         <source>Position</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-41399062"/>
+        <location line="-1073151533"/>
         <source>Both parts, as two brushes</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-42506378"/>
-        <location line="-43629224"/>
+        <location line="-1115657911"/>
+        <location line="-1159287135"/>
         <source>Keep</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-44767578"/>
-        <location line="-45921431"/>
+        <location line="-1204054713"/>
+        <location line="-1249976144"/>
         <location filename="../src/app/level_clipper_preferences.cpp" line="+27"/>
         <location filename="../src/app/level_view_actions.cpp" line="-499"/>
         <source>Clip</source>
@@ -143339,7 +142982,7 @@ All %n entities match the loaded definitions.</numerusform>
         <location filename="../src/app/material_actions.cpp" line="+17"/>
         <location line="+1276"/>
         <location line="+23"/>
-        <location filename="../src/app/build_rerun_actions.cpp" line="-7090931"/>
+        <location filename="../src/app/build_rerun_actions.cpp" line="-67227629"/>
         <location filename="../src/app/level_sidebar_panels.cpp" line="-123"/>
         <source>A compiler task is already running</source>
         <translation type="unfinished"></translation>
@@ -143351,102 +142994,102 @@ All %n entities match the loaded definitions.</numerusform>
     </message>
     <message>
         <location line="+8"/>
-        <location filename="../src/app/build_rerun_actions.cpp" line="-7582919"/>
+        <location filename="../src/app/build_rerun_actions.cpp" line="-74810548"/>
         <source>Compile Saved File</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/build_rerun_actions.cpp" line="-8083006"/>
+        <location filename="../src/app/build_rerun_actions.cpp" line="-82893554"/>
         <source>Compile Plan</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-8591192"/>
+        <location line="-91484746"/>
         <source>Reviewable compiler command</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-9107476"/>
+        <location line="-100592222"/>
         <source>Map Health</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-9631858"/>
+        <location line="-110224080"/>
         <source>Validation before compile</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-10164334"/>
+        <location line="-120388414"/>
         <source>Level compile plan</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-10704904"/>
+        <location line="-131093318"/>
         <source>Review required</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-11253567"/>
+        <location line="-142346885"/>
         <source>Compiler plan needs review.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-11810299"/>
+        <location line="-154157184"/>
         <source>Level Compile</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-12375100"/>
-        <location line="+166535039"/>
+        <location line="-166532284"/>
+        <location line="+1663859008"/>
         <location line="+2198"/>
         <location line="+34"/>
         <source>level-map</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-179485206"/>
-        <location line="-13527536"/>
+        <location line="-1843341459"/>
+        <location line="-193007755"/>
         <source>Planning compiler command.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-14115169"/>
+        <location line="-207122924"/>
         <source>Level compiler run started: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-14710803"/>
+        <location line="-221833727"/>
         <source>Open a level map before copying a CLI command.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-15314418"/>
+        <location line="-237148145"/>
         <source>Level map CLI command copied.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-15925977"/>
+        <location line="-253074122"/>
         <source>Shader Script</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-16545478"/>
+        <location line="-269619600"/>
         <source>%1 shader(s), %2 texture reference(s), %3 warning(s)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-17172917"/>
+        <location line="-286792517"/>
         <source>Open an idTech3 shader script to inspect its stages.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-17808286"/>
+        <location line="-304600803"/>
         <source>No shader script inspected yet.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-18451549"/>
-        <location line="+323059316"/>
+        <location line="-323052352"/>
+        <location line="-155371915"/>
         <source>%n stage(s)</source>
         <translation>
             <numerusform>%n stage</numerusform>
@@ -143454,7 +143097,7 @@ All %n entities match the loaded definitions.</numerusform>
         </translation>
     </message>
     <message numerus="yes">
-        <location line="-342162021"/>
+        <location line="-186783142"/>
         <source>%n texture(s)</source>
         <translation>
             <numerusform>%n texture</numerusform>
@@ -143462,229 +143105,227 @@ All %n entities match the loaded definitions.</numerusform>
         </translation>
     </message>
     <message>
-        <location line="-19761744"/>
+        <location line="-361916801"/>
         <source>no map</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-20428665"/>
+        <location line="-382345466"/>
         <source>blend %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-21103468"/>
+        <location line="-403448934"/>
         <source>default</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-21786152"/>
+        <location line="-425235086"/>
         <source>rgbGen %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-22476717"/>
+        <location line="-447711803"/>
         <source>identity</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-23175161"/>
-        <location line="-23881410"/>
+        <location line="-470886964"/>
+        <location line="-494768374"/>
         <source>Stage %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-24595528"/>
+        <location line="-519363902"/>
         <source>not checked</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-25317513"/>
+        <location line="-544681415"/>
         <source>missing from the open package</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-26047364"/>
+        <location line="-570728779"/>
         <source>found</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-26785081"/>
+        <location line="-597513860"/>
         <source>found in %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-27530654"/>
+        <location line="-625044514"/>
         <source>%1
 Looked for: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-28284066"/>
+        <location line="-653328580"/>
         <source>No sprite workflow plan yet.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-29045308"/>
+        <location line="-682373888"/>
         <source>No AI proposal generated yet.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-29814372"/>
+        <location line="-712188260"/>
         <source>No extensions discovered yet.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-30591247"/>
+        <location line="-742779507"/>
         <source>Shader Details</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-31375932"/>
+        <location line="-774155439"/>
         <source>Stages, blend modes, and texture references</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-32168416"/>
+        <location line="-806323855"/>
         <source>Shader Report</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-32968699"/>
+        <location line="-839292554"/>
         <source>%1 shader(s)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-33776777"/>
+        <location line="-873069331"/>
         <source>Capabilities</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-34592650"/>
+        <location line="-907661981"/>
         <source>What the shader tools cover</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-35416308"/>
+        <location line="-943078289"/>
         <source>Choose a shader script before inspecting.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-36247745"/>
+        <location line="-979326034"/>
         <source>Shader inspect failed: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-37086960"/>
+        <location line="-1016412994"/>
         <source>Shader inspect failed</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-37933945"/>
+        <location line="-1054346939"/>
         <source>Shader inspected</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-38788700"/>
+        <location line="-1093135639"/>
         <source>%1 shader(s), %2 reference(s)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-39651222"/>
+        <location line="-1132786861"/>
         <source>Shader inspected: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-40521490"/>
+        <location line="-1173308351"/>
         <source>Sprite plan created</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-41399504"/>
+        <location line="-1214707855"/>
         <source>%1 staged frame(s)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-42285261"/>
+        <location line="-1256993116"/>
         <source>Sprite workflow plan created.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-43178750"/>
+        <location line="-1300171866"/>
         <source>Create a reviewable idTech asset workflow</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-44079957"/>
+        <location line="-1344251823"/>
         <source>AI proposal generated</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-44988879"/>
+        <location line="-1389240702"/>
         <source>AI proposal generated for review.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-45905503"/>
+        <location line="-1435146205"/>
         <source>Extensions discovered</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-46829829"/>
+        <location line="-1481976034"/>
         <source>%1 extension manifest(s)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-47761854"/>
+        <location line="-1529737888"/>
         <source>Extension discovery complete.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-48701541"/>
+        <location line="-1578439429"/>
         <source>No local workspace path selected</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-49648884"/>
+        <location line="-1628088313"/>
         <source>Selected workspace path does not exist locally</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-50603878"/>
+        <location line="-1678692191"/>
         <source>Unable to reveal workspace path</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-51566520"/>
+        <location line="-1730258711"/>
         <source>Revealed: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-52536800"/>
+        <location line="-1782795511"/>
         <source>No workspace path selected</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-53514714"/>
+        <location line="-1836310225"/>
         <source>Copied path: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-54500242"/>
+        <location line="-1890810467"/>
         <source>%1 entries from %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-55493355"/>
+        <location line="-1946303822"/>
         <source>No package composition yet
 Open a folder, PAK, WAD, ZIP, or PK3 to see type and size distribution.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-56494023"/>
-        <location line="-57502223"/>
-        <location line="-58517642"/>
-        <location line="-59538235"/>
-        <location line="-60560105"/>
+        <location line="-2002797845"/>
+        <location line="-2060300068"/>
+        <location line="-2118817710"/>
         <source>%n entries</source>
         <translation>
             <numerusform>%n entry</numerusform>
@@ -143692,33 +143333,27 @@ Open a folder, PAK, WAD, ZIP, or PK3 to see type and size distribution.</source>
         </translation>
     </message>
     <message>
-        <location line="-61589522"/>
         <source>Package is empty</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-62626433"/>
         <source>No package loaded for staging
 Open a folder, PAK, WAD, ZIP, or PK3 before staging changes.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-63670830"/>
         <source>Staging ready</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-64722713"/>
         <source>Staging blocked</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-65782081"/>
         <source>%1 operations, %2 conflicts, %3 blockers</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-66848933"/>
         <source>%n base files</source>
         <translation>
             <numerusform>%n base file</numerusform>
@@ -143726,7 +143361,6 @@ Open a folder, PAK, WAD, ZIP, or PK3 before staging changes.</source>
         </translation>
     </message>
     <message numerus="yes">
-        <location line="-67923268"/>
         <source>%n staged files</source>
         <translation>
             <numerusform>%n staged file</numerusform>
@@ -143734,23 +143368,19 @@ Open a folder, PAK, WAD, ZIP, or PK3 before staging changes.</source>
         </translation>
     </message>
     <message>
-        <location line="-69005085"/>
         <source>%1 before, %2 after</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-70094376"/>
         <source>No staged changes yet
 Use Stage Add, Replace, Rename, or Delete to build a save-as plan.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-71190090"/>
         <source>Target: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-72293256"/>
         <source>%n files</source>
         <translation>
             <numerusform>%n file</numerusform>
@@ -143758,232 +143388,182 @@ Use Stage Add, Replace, Rename, or Delete to build a save-as plan.</source>
         </translation>
     </message>
     <message>
-        <location line="-73413272"/>
         <source>Choose what the map view draws: markers, sector fill, grid, grid coordinates, block grid, vertices, labels, target links and linked groups.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-74547374"/>
         <source>Every model format the studio reads, with skin and material dependencies.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-75695405"/>
         <source>Skin actions</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-76857363"/>
         <source>Edit Skin in Texture Editor</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-78033247"/>
         <source>Open the skin image in the Texture Editor, keeping its name and format for export and staging.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-79221855"/>
         <source>Game installations are already being detected</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-80423174"/>
         <source>Detecting game installations...</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-81637162"/>
         <source>Detection cancelled. The installation list was not changed.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-82863816"/>
         <source>Game installation detection cancelled</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-84103014"/>
         <source>Save them before continuing?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-85352362"/>
         <source>from the game&apos;s base packages</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-86609157"/>
         <source>No files in this composition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-87873396"/>
         <source>Before</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-89145078"/>
         <source>After</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-90424173"/>
         <source>No entry selected.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-91710671"/>
-        <location line="-93001938"/>
-        <location line="-94297554"/>
         <source>Path: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-95600572"/>
         <source>Kind: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-96910991"/>
         <source>Type: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-98228810"/>
         <source>Size: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-99554028"/>
         <source>Compressed size: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-100886644"/>
-        <location line="-102224209"/>
-        <location line="-103566174"/>
         <source>Storage: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-104915536"/>
         <source>Readable now: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-106272294"/>
         <source>Nested archive candidate: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-107636446"/>
         <source>Modified: unknown</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-109007990"/>
         <source>Modified: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-110386923"/>
         <source>Note: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-111773134"/>
         <source>Folders have no preview. Open it to list its contents.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-113166622"/>
         <source>No inline preview for %1. The Details tab lists what is known about it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-114567373"/>
         <source>No preview details available.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-115975383"/>
         <source>No specialized asset metadata available.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-117390648"/>
         <source>No raw asset metadata available.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-118813162"/>
         <source>Virtual path: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-120242924"/>
         <source>Kind id: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-121679933"/>
         <source>Data offset: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-123124187"/>
         <source>Size bytes: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-124575685"/>
         <source>Compressed bytes: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-126034426"/>
         <source>Source archive id: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-127500408"/>
         <source>Preview raw details:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-128973630"/>
         <source>No preview raw details available.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-130454083"/>
-        <location line="-131941739"/>
         <source>No warnings for this entry.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-133436611"/>
         <source>Package is empty.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-134938690"/>
         <source>Preview Details</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-136447975"/>
         <source>Asset Details</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-137964465"/>
         <source>Asset Raw Metadata</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-139488159"/>
         <source>%n buckets</source>
         <translation>
             <numerusform>%n bucket</numerusform>
@@ -143991,12 +143571,10 @@ Use Stage Add, Replace, Rename, or Delete to build a save-as plan.</source>
         </translation>
     </message>
     <message>
-        <location line="-141019057"/>
         <source>Composition</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-142557158"/>
         <source>%n package warnings</source>
         <translation>
             <numerusform>%n package warning</numerusform>
@@ -144004,24 +143582,18 @@ Use Stage Add, Replace, Rename, or Delete to build a save-as plan.</source>
         </translation>
     </message>
     <message>
-        <location line="-144102461"/>
-        <location line="+61299110"/>
         <source>Raw Metadata</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-206953967"/>
-        <location line="+206956109"/>
         <source>Folder %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-354170454"/>
         <source>Package root</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-148780911"/>
         <location filename="../src/app/asset_workbench_actions.cpp" line="+57"/>
         <location filename="../src/app/level_asset_browsers.cpp" line="-146"/>
         <source>Package</source>
@@ -144145,292 +143717,248 @@ Use Stage Add, Replace, Rename, or Delete to build a save-as plan.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-17628"/>
+        <location line="-23506"/>
         <source>Saved. While this project is open, its manifest&apos;s path for %1 is used instead.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-35234"/>
+        <location line="-58740"/>
         <source>Compiler path cleared</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-58696"/>
+        <location line="-117436"/>
         <source>Found automatically again.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-88013"/>
+        <location line="-205449"/>
         <source>%1 is found automatically again.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-123130"/>
-        <location line="-163893"/>
-        <location line="-210255"/>
+        <location line="-328579"/>
+        <location line="-492472"/>
+        <location line="-702727"/>
         <source>Select a compiler profile first</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-262384"/>
-        <location line="-320265"/>
+        <location line="-965111"/>
+        <location line="-1285376"/>
         <source>Compiler Run</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-383911"/>
+        <location line="-1669287"/>
         <source>Compiler run needs an input file.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-453319"/>
+        <location line="-2122606"/>
         <source>Compiler input file not found</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-528473"/>
+        <location line="-2651079"/>
         <source>Compiler run started: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-609332"/>
+        <location line="-3260411"/>
         <source>Compiler run finished.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-695891"/>
+        <location line="-3956302"/>
         <source>Stdout: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-788147"/>
+        <location line="-4744449"/>
         <source>Stderr: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-886089"/>
+        <location line="-5630538"/>
         <source>%1 in %2 ms / outputs: %3 / manifest: %4</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-989661"/>
+        <location line="-6620199"/>
         <source>Compiler CLI equivalent copied</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1098814"/>
+        <location line="-7719013"/>
         <source>Compiler manifest copied</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1213503"/>
-        <location line="-1333702"/>
+        <location line="-8932516"/>
+        <location line="-10266218"/>
         <source>Open a package before extracting entries</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1459420"/>
+        <location line="-11725638"/>
         <source>Select at least one package entry to extract</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1590637"/>
+        <location line="-13316275"/>
         <source>Extract All Package Entries</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1727353"/>
+        <location line="-15043628"/>
         <source>Extract Selected Package Entries</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1869545"/>
-        <location line="-2017197"/>
-        <location line="-2169946"/>
-        <location filename="../src/app/package_document_actions.cpp" line="-79389055"/>
+        <location line="-16913173"/>
+        <location line="-18930370"/>
+        <location line="-21100316"/>
         <source>%1 -&gt; %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/package_document_actions.cpp" line="-81171533"/>
         <source>Package Extract</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-82974350"/>
         <source>Starting package extraction.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-84797505"/>
         <source>Extracting Package</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-86640976"/>
         <source>Cancelled after %1 of %2 entries.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-88504761"/>
         <source>Extracted %1 entries to %2.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-90388858"/>
         <source>Cancellation requested.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-92293249"/>
         <source>Extraction Cancelled</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-94217934"/>
         <source>Extraction Complete</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-96162913"/>
         <source>Extraction Failed</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-98128167"/>
-        <location line="-100113316"/>
         <source>Mode: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-102118740"/>
-        <location line="-104144059"/>
         <source>dry run</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-106189653"/>
-        <location line="-108255142"/>
         <source>write</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-110340905"/>
         <source>Overwrite existing: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-112446941"/>
         <source>Requested: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-114573249"/>
         <source>Processed: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-116719828"/>
         <source>Written: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-118886677"/>
-        <location line="-121060478"/>
         <source>Skipped: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-123254548"/>
         <source>Errors: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-125468886"/>
-        <location line="-127703116"/>
         <source>Bytes written: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-129957609"/>
         <source>planned</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-132232363"/>
-        <location line="-134527344"/>
-        <location line="-136842192"/>
         <source>failed</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-139177299"/>
         <source>skipped</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-141532663"/>
         <source>would create</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-143908284"/>
         <source>would write</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-146304160"/>
         <source>created</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-148720289"/>
         <source>wrote</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-151156669"/>
         <source>%1: %2 -&gt; %3</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-153613300"/>
         <source>no output path</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-156090180"/>
-        <location line="-158586215"/>
         <source>  %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-161102496"/>
         <source>  Error: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-163639019"/>
         <source>No output paths were produced.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-166195779"/>
         <source>No extraction warnings.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-168772772"/>
         <source>Package Extraction</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-171369995"/>
         <source>%1 entries written</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-173987447"/>
         <source>%n paths</source>
         <translation>
             <numerusform>%n path</numerusform>
@@ -144438,14 +143966,10 @@ Use Stage Add, Replace, Rename, or Delete to build a save-as plan.</source>
         </translation>
     </message>
     <message>
-        <location line="-176625128"/>
         <source>Output Paths</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-179283037"/>
-        <location line="-181960814"/>
-        <location line="-184657617"/>
         <source>%n warnings</source>
         <translation>
             <numerusform>%n warning</numerusform>
@@ -144453,152 +143977,118 @@ Use Stage Add, Replace, Rename, or Delete to build a save-as plan.</source>
         </translation>
     </message>
     <message>
-        <location line="-187374647"/>
-        <location line="-190111544"/>
         <source>Raw Report</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-192868668"/>
         <source>cancelled</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-195646019"/>
-        <location line="-198443237"/>
         <source>completed</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-201260672"/>
         <source>Block on conflict</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-204098323"/>
         <source>Replace existing</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-206956189"/>
         <source>Skip conflicting operation</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-209834265"/>
         <source>Conflict policy:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-212732511"/>
         <source>Open a package before staging files</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-215650923"/>
         <source>Stage File Into Package</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-218589495"/>
         <source>Stage Add</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-221548227"/>
         <source>Virtual package path:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-224527114"/>
         <source>Stage Add Conflict Policy</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-227526148"/>
         <source>Stage add blocked: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-230545326"/>
-        <location line="-233577168"/>
         <source>Package Stage Add</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-236629154"/>
         <source>File staged for save-as.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-239701277"/>
         <source>Open a package before staging replacements</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-242793523"/>
         <source>Choose Replacement File</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-245905882"/>
         <source>Stage replace blocked: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-249038351"/>
         <source>Package Stage Replace</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-252190930"/>
         <source>Replacement staged for save-as.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-255363633"/>
-        <location line="-258556454"/>
         <source>Stage Rename</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-261769399"/>
-        <location line="-265002462"/>
         <source>Rename Package Folder</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-268255648"/>
         <source>New virtual package path:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-271528954"/>
         <source>Stage Rename Conflict Policy</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-274822371"/>
         <source>Rename staged: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-278135898"/>
         <source>Package Stage Rename</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-281469534"/>
         <source>Rename staged for save-as.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-284823207"/>
         <source>Package Stage Delete</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-288196917"/>
         <source>Delete staged for save-as.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -144849,94 +144339,72 @@ Edited, not saved:
     </message>
     <message>
         <location line="+2064"/>
-        <location filename="../src/app/build_rerun_actions.cpp" line="-150354590"/>
         <source>The compiler reads the saved file, so it would not see them. Save and compile the current map?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/build_rerun_actions.cpp" line="+653302646"/>
         <source>Undo: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1"/>
         <source>Redo: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-805237420"/>
         <source>Draft: %1
 %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-153521460"/>
         <source>Unsaved draft edits</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-155114651"/>
         <source>Draft saved</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-156714114"/>
         <source>Entry index: %1; source ordinal: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-158319104"/>
-        <location line="-159929619"/>
         <source>The package changed; select the entries again.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-161545622"/>
         <source>Extraction failed. %1 entries were written; inspect the report for details.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-163167065"/>
         <source>Payload bytes read: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-164793859"/>
         <source>File staging cancelled. The previous staged changes were kept.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-166425957"/>
         <source>Select a file entry to replace</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-168063353"/>
-        <location filename="../src/app/package_document_actions.cpp" line="-291590753"/>
-        <location line="-295004679"/>
         <source>%1 (source entry %2)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/package_document_actions.cpp" line="-298451189"/>
-        <location line="-301930278"/>
-        <location line="-305441944"/>
         <source>The studio is closing.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-308973693"/>
-        <location line="-312525554"/>
         <source>The package changed; select the entry again.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-316097496"/>
         <source>Delete selected entries</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/application_shell.cpp" line="+21"/>
+        <location line="+21"/>
         <source>Review staged changes: %1</source>
         <translation type="unfinished"></translation>
     </message>
@@ -148805,42 +148273,36 @@ The new archive is written beside it and verified first; only then does the orig
         <location line="+5"/>
         <location line="+407"/>
         <location line="+8625"/>
-        <location filename="../src/app/code_problems_actions.cpp" line="-100936863"/>
+        <location filename="../src/app/code_problems_actions.cpp" line="-2005544479"/>
         <source>Copy</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/code_problems_actions.cpp" line="-104350597"/>
+        <location filename="../src/app/code_problems_actions.cpp" line="-2109895076"/>
         <source>Copy the last answer</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-107817588"/>
         <source>Copy the last answer, as the model wrote it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-111337831"/>
         <source>Copied the answer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-114911320"/>
         <source>New</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-118538053"/>
         <source>Start a new conversation</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-122218029"/>
         <source>Forget this conversation; the next question starts afresh.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-125951234"/>
         <source>Cancel the question</source>
         <translation type="unfinished"></translation>
     </message>
@@ -148896,527 +148358,410 @@ The new archive is written beside it and verified first; only then does the orig
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/code_navigation_actions.cpp" line="-91981342"/>
         <source>Sound</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-93991953"/>
         <source>Music</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-96026815"/>
         <source>Video</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-98085927"/>
         <source>Script</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-100169242"/>
         <source>Open &amp;File…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-102276759"/>
         <source>Open any text file in the Code editor, from the project or anywhere else.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-104408476"/>
         <source>Reveal in Files</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-106564392"/>
         <source>Select the open file in the Code page&apos;s Files tab.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-108744505"/>
         <source>Preview in &amp;Materials</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-110948814"/>
         <source>Open the shader or material script on the Materials page, with the material at the caret selected.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-113177317"/>
         <source>Find Maps Using Class</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-115430013"/>
         <source>List the project maps that place the entity class named at the caret, under Search Results.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-117706868"/>
-        <location line="-120007876"/>
         <source>Open in Levels</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-122333041"/>
         <source>Open the saved map on the Levels page.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-124682358"/>
         <source>Levels reads the map from disk. Save %1 first?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-127055826"/>
         <source>Save and Open</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-129453444"/>
         <source>Open the Saved Map</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-131875181"/>
         <source>Folder actions</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-134321037"/>
         <source>File actions</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-136791002"/>
         <source>Open With</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-139285057"/>
         <source>Levels, as Entity Definitions</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-141803191"/>
         <source>Code, as Text</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-144345399"/>
         <source>New File Here…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-146911676"/>
         <source>Rename…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-149502019"/>
-        <location line="-152116211"/>
         <source>Move to Recycle Bin</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-154754467"/>
-        <location line="-157416568"/>
         <source>Move to Trash</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-160102727"/>
         <source>Find in Folder…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-162812942"/>
         <source>Reveal in File Manager</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-165547210"/>
         <source>The file manager could not show %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-168305528"/>
         <source>Showed %1 in the file manager.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-171087890"/>
         <source>Copy Relative Path</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-173894283"/>
-        <location line="-176724688"/>
-        <location line="-179579100"/>
-        <location line="-182457515"/>
         <source>New File</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-185359961"/>
         <source>Name of the new file in %1:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-188286433"/>
         <source>Give the new file a name inside %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-191236927"/>
-        <location line="-194211407"/>
-        <location line="-197209825"/>
         <source>%1 already exists.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-200232261"/>
         <source>The folder for %1 could not be created.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-203278692"/>
         <source>Name of the new folder in %1:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-206349113"/>
         <source>Give the new folder a name inside %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-209443516"/>
         <source>%1 could not be created.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-212561897"/>
         <source>Created the folder %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-215704249"/>
         <source>%1 is no longer there.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-218870566"/>
         <source>The project manifest keeps its name; rename the project from the Workspace page.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-222060844"/>
         <source>%1 is the open package. Close it before renaming it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-225275079"/>
         <source>The map open in Levels has unsaved edits. Save it before renaming %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-228513267"/>
-        <location line="-231775386"/>
-        <location line="-235061389"/>
         <source>Rename Folder</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-238371345"/>
-        <location line="-241705232"/>
-        <location line="-245063003"/>
         <source>Rename File</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-248444723"/>
         <source>A new name cannot hold a folder; use New Folder and move the file in the file manager.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-251850388"/>
         <source>%1 cannot be used as a name: it holds one of : * ? &quot; &lt; &gt; |, ends in a dot or space, or is a name Windows reserves.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-255279983"/>
         <source>%1 could not be renamed. Another program may be using it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-258733461"/>
-        <location line="-262210821"/>
         <source>Renamed %1 to %2.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-265712051"/>
         <source>The project manifest cannot be moved to the bin from here.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-269237147"/>
         <source>%1 is the open package. Close it first.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-272786105"/>
         <source>%1 is open in Levels. Close the map first.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-276358918"/>
         <source>%1 has unsaved edits in Code. Save or close it first.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-279955579"/>
         <source>Move the folder %1 and everything in it to the Recycle Bin?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-283576087"/>
         <source>Move %1 to the Recycle Bin?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-287220439"/>
         <source>Move the folder %1 and everything in it to the Trash?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-290888634"/>
         <source>Move %1 to the Trash?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-294580660"/>
         <source>%1 could not be moved to the bin, so nothing was deleted.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-298296509"/>
-        <location line="-302036180"/>
         <source>Moved %1 to the bin.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-305799651"/>
         <source>Find in the whole project: type what to find, then choose Search.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-309586921"/>
         <source>Find in %1: type what to find, then choose Search.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-313397983"/>
         <source>Open File</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-317232836"/>
         <source>Scripts, configs and code (%1);;All files (*)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-321091471"/>
         <source>Open a saved file in the code editor first.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-324973879"/>
         <source>Finding %1 in the Files list…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-328880049"/>
         <source>%1 is a copy from a package; reveal it on the Packages page.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-332809980"/>
         <source>%1 is not in the project&apos;s file list.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-336763569"/>
-        <location line="-340740812"/>
         <source>Open package %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-344741664"/>
         <source>Project shader %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-348766103"/>
         <source>Base package %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-352814114"/>
         <source>%1 &quot;%2&quot; is not in the project, the open package or the game&apos;s base packages.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-356885686"/>
         <source>Open Asset</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-360980819"/>
         <source>Type part of the asset&apos;s path or where it is</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-365099513"/>
         <source>Matching assets</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-369241767"/>
         <source>No asset to open.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-373407581"/>
         <source>No asset matches &quot;%1&quot;.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-377596955"/>
         <source>Enter opens the asset on its page; one from a base package opens that package in Packages. Escape closes.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-381809864"/>
         <source>Open a .shader or .mtr script in the code editor first.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-386046303"/>
         <source>Preview in Materials works on .shader and .mtr scripts.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-390306266"/>
         <source>Preview in Materials</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-394589752"/>
         <source>Materials reads %1 from disk. Save your edits first?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-398896759"/>
         <source>Save and Preview</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-403227285"/>
         <source>Preview the Saved Text</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-407581317"/>
         <source>Showing %1 on the Materials page.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-411958854"/>
         <source>Showing %1 from %2 on the Materials page.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-416359878"/>
         <source>Put the caret on an entity class name to find the maps that place it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-420784383"/>
         <source>Open a project to search its maps.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-425232357"/>
         <source>Searching the project&apos;s maps for %1…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-429703773"/>
         <source>%1 is a map&apos;s entity lump, opened as text. Levels keeps its entity definitions.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-434198619"/>
         <source>Opened %1 as text. To check maps with it, choose it under Levels &gt; Entity definitions.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-438716891"/>
         <source>Opened %1 as text.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-443258588"/>
         <source>Levels finds entity definitions in the project&apos;s usual folders. Check maps with this file instead?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-447823709"/>
         <source>Levels reads entity definitions from %1. Check maps with this file instead?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-452412253"/>
         <source>Use as Entity Definitions</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-457024214"/>
         <source>Levels now reads entity definitions from %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-461659544"/>
         <source>Open a project to look for spawn functions in its code.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-466318238"/>
         <source>Reading the project&apos;s code to find the spawn function…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-471000245"/>
         <source>Selected code in %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-475705564"/>
         <source>%1 (%2), lines %3 to %4 of %5:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-480434157"/>
         <source>%1, lines %2 to %3</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-485186023"/>
         <source>%1 (%2), %n line(s); the caret is on line %3:</source>
         <translation>
             <numerusform>%1 (%2), %n line; the caret is on line %3:</numerusform>
@@ -149424,22 +148769,19 @@ The new archive is written beside it and verified first; only then does the orig
         </translation>
     </message>
     <message>
-        <location line="-489961161"/>
         <source>%1 (%2), lines %3 to %4 of %5 around the caret, which is on line %6:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-494759558"/>
         <source>Problems in %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-499581213"/>
         <source>Problems listed for %1 (%2):</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/application_shell.cpp" line="+30"/>
+        <location line="+30"/>
         <source>Map: %1 (%2)</source>
         <translation type="unfinished"></translation>
     </message>
@@ -150429,65 +149771,65 @@ The new archive is written beside it and verified first; only then does the orig
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-13971"/>
+        <location line="-18660"/>
         <source>No surface opens %1. The Details tab lists what is known about it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-27398"/>
+        <location line="-46058"/>
         <source>Read-only copy from %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="../src/app/application_shell.cpp" line="+1634"/>
         <location line="+12"/>
-        <location filename="../src/app/code_tab_actions.cpp" line="-44969"/>
+        <location filename="../src/app/code_tab_actions.cpp" line="-91027"/>
         <source>%1 in %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/code_tab_actions.cpp" line="-66669"/>
+        <location filename="../src/app/code_tab_actions.cpp" line="-157696"/>
         <source>Opened a temporary copy of %1 from %2.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="../src/app/application_shell.cpp" line="-1542"/>
-        <location filename="../src/app/model_browser_appearance.cpp" line="-67234"/>
+        <location filename="../src/app/model_browser_appearance.cpp" line="-157145"/>
         <source>Open the package that provides %1 to see it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/model_browser_appearance.cpp" line="-93858"/>
-        <location line="-122129"/>
+        <location filename="../src/app/model_browser_appearance.cpp" line="-251003"/>
+        <location line="-373132"/>
         <source>%1 is not in %2.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-154703"/>
+        <location line="-527835"/>
         <source>%1 is not in the open map.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-191542"/>
+        <location line="-719377"/>
         <source>This row does not name a file.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-232646"/>
+        <location line="-952023"/>
         <source>%1 no longer exists.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-278001"/>
-        <location line="-326627"/>
-        <location line="-376725"/>
-        <location line="-427778"/>
+        <location line="-1230024"/>
+        <location line="-1556651"/>
+        <location line="-1933376"/>
+        <location line="-2361154"/>
         <source>asset</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-483080"/>
-        <location line="+2847859"/>
+        <location line="-2844234"/>
+        <location line="+13066964"/>
         <location line="+242"/>
         <location filename="../src/app/build_pipeline_actions.cpp" line="+144"/>
         <location line="+41"/>
@@ -150501,160 +149843,160 @@ The new archive is written beside it and verified first; only then does the orig
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-22975"/>
+        <location line="-30895"/>
         <source>Asset actions</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-45164"/>
+        <location line="-76059"/>
         <source>Show in Packages</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-74472"/>
+        <location line="-150531"/>
         <source>Select in Open Map</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-110898"/>
+        <location line="-261429"/>
         <source>Select what uses this texture in the map open in Levels.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-154440"/>
+        <location line="-415869"/>
         <source>Apply to Map Selection</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-205097"/>
+        <location line="-620966"/>
         <source>Put this texture on every face of the brushes and patches selected in Levels.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-262867"/>
+        <location line="-883833"/>
         <source>Use for Map Painting</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-327748"/>
+        <location line="-1211581"/>
         <source>Use in Open Map…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-399739"/>
+        <location line="-1611320"/>
         <source>Replace a texture the open map uses with this one.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-478833"/>
+        <location line="-2090153"/>
         <source>Export PNG…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-565027"/>
+        <location line="-2655180"/>
         <source>Export Frame as OBJ…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-658318"/>
+        <location line="-3313498"/>
         <source>Export WAV…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-758696"/>
+        <location line="-4072194"/>
         <source>Path copied: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-866102"/>
+        <location line="-4938296"/>
         <source>Shader actions</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-980533"/>
+        <location line="-5918829"/>
         <source>Show Texture</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1101986"/>
+        <location line="-7020815"/>
         <source>Open in Code Editor</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1230460"/>
+        <location line="-8251275"/>
         <source>Copy Shader Name</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1365955"/>
+        <location line="-9617230"/>
         <source>Copy Texture Path</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1508436"/>
+        <location line="-11125666"/>
         <source>Select a sound to export.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1657897"/>
+        <location line="-12783563"/>
         <source>Export Sound As WAV</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1814338"/>
+        <location line="-14597901"/>
         <source>WAV audio (*.wav)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1977753"/>
-        <location line="-2148141"/>
+        <location line="-16575654"/>
+        <location line="-18723795"/>
         <source>Converting and saving %1…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2325496"/>
+        <location line="-21049291"/>
         <source>Audio WAV export progress</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2509817"/>
+        <location line="-23559108"/>
         <source>Cancellation stops preparation. Atomic writing completes once it has begun.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2701091"/>
+        <location line="-26260199"/>
         <source>Audio export cancelled. No output was written.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2899314"/>
-        <location line="-3097982"/>
+        <location line="-29159513"/>
+        <location line="-32257495"/>
         <source>Export Failed</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3303599"/>
+        <location line="-35561094"/>
         <source>%1 could not be exported.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3516184"/>
-        <location line="-3735715"/>
+        <location line="-39077278"/>
+        <location line="-42812993"/>
         <source>Export Sound</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3962191"/>
+        <location line="-46775184"/>
         <source>Converted %1 to 16-bit PCM WAV.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4195612"/>
+        <location line="-50970796"/>
         <source>Copied %1 without re-encoding.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4435977"/>
+        <location line="-55406773"/>
         <source>Sound written to %1</source>
         <translation type="unfinished"></translation>
     </message>
@@ -150807,66 +150149,54 @@ The new archive is written beside it and verified first; only then does the orig
     <message>
         <location line="+31"/>
         <location line="+4"/>
-        <location filename="../src/app/code_split_actions.cpp" line="-12048041"/>
-        <location filename="../src/app/code_tab_actions.cpp" line="-92341"/>
+        <location filename="../src/app/code_split_actions.cpp" line="-160822933"/>
+        <location filename="../src/app/code_tab_actions.cpp" line="-250037"/>
         <source>Save before closing?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/code_tab_actions.cpp" line="-121897"/>
+        <location filename="../src/app/code_tab_actions.cpp" line="-371934"/>
         <source>Save before reopening the last session&apos;s map?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-154841"/>
-        <location filename="../src/app/code_navigation_actions.cpp" line="-504427008"/>
-        <location line="-509296906"/>
+        <location line="-526775"/>
         <source>Save before opening %1?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/code_navigation_actions.cpp" line="-514186661"/>
         <source>Full matrix</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-519096272"/>
         <source>Set all six matrix values atomically, in row order: Ux, Uy, U offset, Vx, Vy, V offset.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-524025736"/>
         <source>Matrix %1%2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-528975051"/>
         <source>Brush-primitive texture matrix: two rows of three, in repeats. Use Surface Alignment for shifts, rotation and fitting.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-533953740"/>
         <source>Undo &amp;Package Edit</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-538961802"/>
         <source>Undo the last package edit or group of imported files.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-543999235"/>
         <source>Redo P&amp;ackage Edit</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-549078091"/>
-        <location line="-554186317"/>
         <source>Redo the last undone package edit.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-559319072"/>
         <source>%n code file(s)</source>
         <translation>
             <numerusform>%n code file</numerusform>
@@ -150874,12 +150204,10 @@ The new archive is written beside it and verified first; only then does the orig
         </translation>
     </message>
     <message>
-        <location line="-564476350"/>
         <source>Reopened the last session: %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-569658148"/>
         <source>%n file(s) from the last session could not be found.</source>
         <translation>
             <numerusform>%n file from the last session could not be found.</numerusform>
@@ -150887,7 +150215,6 @@ The new archive is written beside it and verified first; only then does the orig
         </translation>
     </message>
     <message numerus="yes">
-        <location line="-574864463"/>
         <source>%n file(s) from the last session could not be opened.</source>
         <translation>
             <numerusform>%n file from the last session could not be opened.</numerusform>
@@ -150895,7 +150222,6 @@ The new archive is written beside it and verified first; only then does the orig
         </translation>
     </message>
     <message numerus="yes">
-        <location line="-580095292"/>
         <source>%n file(s) from the last session were left closed, to keep the work open now.</source>
         <translation>
             <numerusform>%n file from the last session were left closed, to keep the work open now.</numerusform>
@@ -150903,21 +150229,16 @@ The new archive is written beside it and verified first; only then does the orig
         </translation>
     </message>
     <message>
-        <location line="-585350560"/>
-        <location line="-590627237"/>
-        <location line="-595925266"/>
-        <location line="-601244640"/>
         <source>Copied %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-606588385"/>
         <location filename="../src/app/level_view_actions.cpp" line="+633"/>
         <source>on</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/level_view_actions.cpp" line="+0"/>
+        <location line="+0"/>
         <location line="+0"/>
         <source>off</source>
         <translation type="unfinished"></translation>
@@ -151451,217 +150772,216 @@ Reopen it?</source>
     </message>
     <message>
         <location line="+8"/>
-        <location filename="../src/app/code_tab_actions.cpp" line="-191660"/>
+        <location filename="../src/app/code_tab_actions.cpp" line="-718435"/>
         <source>File Changed On Disk</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/code_tab_actions.cpp" line="-232353"/>
+        <location filename="../src/app/code_tab_actions.cpp" line="-950788"/>
         <source>%1 changed outside the studio and the editor has unsaved changes.
 
 Reloading discards them. Reload?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-276913"/>
+        <location line="-1227701"/>
         <source>Keeping the editor copy of %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-325327"/>
+        <location line="-1553028"/>
         <source>Reloaded the project manifest after an external change.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-377562"/>
+        <location line="-1930590"/>
         <source>A crash report was kept on this machine. The files that were open have not been reopened, in case one of them caused the crash.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-433617"/>
+        <location line="-2364207"/>
         <source>A crash report was kept on this machine.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-493491"/>
+        <location line="-2857698"/>
         <source>No crash report was written. The files that were open have not been reopened, in case one of them caused the crash.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-557183"/>
+        <location line="-3414881"/>
         <source>No crash report was written.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-624692"/>
+        <location line="-4039573"/>
         <source>The studio closed unexpectedly last time.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-696012"/>
+        <location line="-4735585"/>
         <source>Reopen Last Session</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-771136"/>
+        <location line="-5506721"/>
         <source>View Report</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-850059"/>
+        <location line="-6356780"/>
         <source>Previous session crashed</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-932778"/>
+        <location line="-7289558"/>
         <source>No report written</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1019281"/>
+        <location line="-8308839"/>
         <source>No crash reports are kept on this machine.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1109567"/>
+        <location line="-9418406"/>
         <source>No crash reports are kept on this machine (%1).</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1203631"/>
+        <location line="-10622037"/>
         <source>Crash Reports</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1301471"/>
+        <location line="-11923508"/>
         <source>Crash reports</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1403084"/>
+        <location line="-13326592"/>
         <source>Crash reports, newest first</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1508460"/>
+        <location line="-14835052"/>
         <source>Crash report text</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1617586"/>
+        <location line="-16452638"/>
         <source>Copy Report</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1730460"/>
+        <location line="-18183098"/>
         <source>Show in Folder</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1869847"/>
-        <location line="-2012976"/>
-        <location line="-2156167"/>
+        <location line="-20052945"/>
+        <location line="-22065921"/>
+        <location line="-24222088"/>
         <source>%1 — %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2303100"/>
+        <location line="-26525188"/>
         <source>Unknown time</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2453774"/>
+        <location line="-28978962"/>
         <source>No report file was written.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2608175"/>
+        <location line="-31587137"/>
         <source>Crash report copied to the clipboard.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2766297"/>
+        <location line="-34353434"/>
         <source>Unable to open the crash report folder.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2927743"/>
-        <location line="-3092512"/>
-        <location line="-3260603"/>
+        <location line="-37281177"/>
+        <location line="-40373689"/>
+        <location line="-43634292"/>
         <source>Close %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3431240"/>
+        <location line="-47065532"/>
         <source>Read-only, truncated</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3605298"/>
-        <location line="-3782735"/>
+        <location line="-50670830"/>
+        <location line="-54453565"/>
         <location filename="../src/app/code_document_actions.cpp" line="-49"/>
         <location line="+105"/>
         <location line="+350"/>
         <location line="+12"/>
-        <location filename="../src/app/code_navigation_actions.cpp" line="-611956353"/>
-        <location filename="../src/app/code_tab_actions.cpp" line="-3962859"/>
+        <location filename="../src/app/code_tab_actions.cpp" line="-58416424"/>
         <source>Modified</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4153289"/>
+        <location line="-62569713"/>
         <source>Preview and add a box, wedge, cylinder, cone or sphere brush.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4353497"/>
+        <location line="-66923210"/>
         <source>Request language server suggestions, or names from this file, the project index and language keywords.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4557337"/>
-        <location line="-4764638"/>
+        <location line="-71480547"/>
+        <location line="-76245185"/>
         <source>Includes pending package changes. Waveforms use PCM; compressed codecs report header metadata.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4974586"/>
+        <location line="-81219771"/>
         <source>Unsaved changes</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5187178"/>
+        <location line="-86406949"/>
         <source>Read-only</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5402406"/>
+        <location line="-91809355"/>
         <source>%1, unsaved changes</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5620270"/>
+        <location line="-97429625"/>
         <source>%1, read-only</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5840725"/>
-        <location line="-6064064"/>
+        <location line="-103270350"/>
+        <location line="-109334414"/>
         <source>Unsaved File</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-6290286"/>
+        <location line="-115624700"/>
         <source>%1 has unsaved changes. Save before closing it?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-6519311"/>
+        <location line="-122144011"/>
         <source>Closed %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-6751138"/>
+        <location line="-128895149"/>
         <source>%1 has unsaved changes. %2</source>
         <translation type="unfinished"></translation>
     </message>
@@ -151707,37 +151027,35 @@ Reloading discards them. Reload?</source>
         <location line="+218"/>
         <location filename="../src/app/code_index_actions.cpp" line="+292"/>
         <location line="+48"/>
-        <location filename="../src/app/code_navigation_actions.cpp" line="-617348152"/>
-        <location filename="../src/app/code_problems_actions.cpp" line="-129737601"/>
-        <location filename="../src/app/code_split_actions.cpp" line="-12681116"/>
-        <location line="-13330258"/>
-        <location filename="../src/app/code_tab_actions.cpp" line="-6985538"/>
-        <location line="-7222436"/>
+        <location filename="../src/app/code_split_actions.cpp" line="-173504049"/>
+        <location line="-186834307"/>
+        <location filename="../src/app/code_tab_actions.cpp" line="-135880687"/>
+        <location line="-143103123"/>
         <source>Open a file in the code editor first.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/code_tab_actions.cpp" line="-7462232"/>
+        <location filename="../src/app/code_tab_actions.cpp" line="-150565355"/>
         <source>Go to Symbol</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-7704925"/>
+        <location line="-158270280"/>
         <source>Type part of a function, shader, or class name</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-7950514"/>
+        <location line="-166220794"/>
         <source>Symbols in the open file</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-8198998"/>
+        <location line="-174419792"/>
         <source>No functions, shaders, or entity classes were found in this file.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-8450376"/>
+        <location line="-182870168"/>
         <location filename="../src/app/code_index_actions.cpp" line="+23"/>
         <source>No symbol matches &quot;%1&quot;.</source>
         <translation type="unfinished"></translation>
@@ -151858,37 +151176,37 @@ Reloading discards them. Reload?</source>
     <message>
         <location line="+43"/>
         <location filename="../src/app/code_document_actions.cpp" line="-559"/>
-        <location filename="../src/app/code_tab_actions.cpp" line="-8705391"/>
+        <location filename="../src/app/code_tab_actions.cpp" line="-191575559"/>
         <source>No file is open in the editor.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="../src/app/code_document_actions.cpp" line="-17"/>
-        <location filename="../src/app/code_tab_actions.cpp" line="-8963986"/>
-        <location line="-9226015"/>
-        <location line="-9491444"/>
+        <location filename="../src/app/code_tab_actions.cpp" line="-200539545"/>
+        <location line="-209765560"/>
+        <location line="-219257004"/>
         <source>Save Failed</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/code_tab_actions.cpp" line="-9760453"/>
+        <location filename="../src/app/code_tab_actions.cpp" line="-229017457"/>
         <source>%1 could not be written: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="../src/app/code_document_actions.cpp" line="+82"/>
-        <location filename="../src/app/code_tab_actions.cpp" line="-10033014"/>
+        <location filename="../src/app/code_tab_actions.cpp" line="-239050471"/>
         <source>Saved</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/code_tab_actions.cpp" line="-10309154"/>
-        <location line="-10588844"/>
+        <location filename="../src/app/code_tab_actions.cpp" line="-249359625"/>
+        <location line="-259948469"/>
         <source>Save File</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-10872083"/>
+        <location line="-270820552"/>
         <source>Wrote %1.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -151908,17 +151226,15 @@ Reloading discards them. Reload?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/code_problems_actions.cpp" line="-133577114"/>
         <source>No problems in this file.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-137469732"/>
         <source>Problem %1 of %2: %3</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/application_shell.cpp" line="+96"/>
+        <location line="+96"/>
         <source>%1: choose a file in it</source>
         <translation type="unfinished"></translation>
     </message>
@@ -151953,42 +151269,34 @@ Reloading discards them. Reload?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/code_problems_actions.cpp" line="-141415911"/>
         <source>This File</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-145415651"/>
         <source>List the problems in the open file.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-149468948"/>
         <source>List the problems in every indexed project file. Open files are checked as they are now, unsaved edits included.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-153575800"/>
         <source>Problems in the project</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-157736189"/>
         <source>Problems the checks, the last build and a language server found. Activate a row to go to its line; the context menu copies a problem or asks the Assistant about it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-161949993"/>
         <source>Open a file to see its diagnostics.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-166217176"/>
         <source>No diagnostics for this file.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-170537727"/>
         <source>%n problem(s)</source>
         <translation>
             <numerusform>%n problem</numerusform>
@@ -151996,83 +151304,67 @@ Reloading discards them. Reload?</source>
         </translation>
     </message>
     <message>
-        <location line="-174911624"/>
         <source>%1 · %2 · %3:%4 · %5</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-179338866"/>
         <source>%1 · %2 · line %3 · %4</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-183819452"/>
         <source>From the last build; the file may have changed since.
 %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-188353381"/>
         <source>%1 from %2, line %3: %4</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-192940635"/>
         <source>Other project files</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-197581212"/>
         <source>Indexing the project…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-202275111"/>
         <source>Index the project (Index Code) to list the problems in its other files.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-207022297"/>
         <source>No problems in the other indexed files.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-211822766"/>
         <source>%1:%2: %3</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-216676515"/>
         <source>%1, line %2: %3</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-221583533"/>
         <source>Showing %1 of %2 problems in other files. code check on the command line lists them all.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-226543816"/>
         <source>The index is partial: some files were not read, and may have problems not listed here.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-231557330"/>
         <source>Go to Problem</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-236624071"/>
         <source>Copy All</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-241744036"/>
         <source>Ask Assistant About This Problem</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-246917209"/>
         <source>%n problem(s) copied.</source>
         <translation>
             <numerusform>%n problem copied.</numerusform>
@@ -152080,7 +151372,6 @@ Reloading discards them. Reload?</source>
         </translation>
     </message>
     <message>
-        <location line="-252143568"/>
         <source>Explain this problem in %1, line %2, and how to fix it: %3</source>
         <translation type="unfinished"></translation>
     </message>
@@ -152178,7 +151469,7 @@ Reloading discards them. Reload?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-13273"/>
+        <location line="-18515"/>
         <location filename="../src/app/level_sidebar_actions.cpp" line="+52"/>
         <source>Layout</source>
         <translation type="unfinished"></translation>
@@ -152272,22 +151563,22 @@ Wall</source>
     </message>
     <message>
         <location line="+3"/>
-        <location filename="../src/app/level_asset_browsers.cpp" line="-24122"/>
+        <location filename="../src/app/level_asset_browsers.cpp" line="-42637"/>
         <source>Preview cancelled.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/level_asset_browsers.cpp" line="-37780"/>
+        <location filename="../src/app/level_asset_browsers.cpp" line="-80417"/>
         <source>Retry Preview</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-54210"/>
+        <location line="-134627"/>
         <source>Loading…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+138197"/>
+        <location line="+285008"/>
         <source>Package copy cancelled. No files were handed off.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -152334,185 +151625,158 @@ Wall</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-222376"/>
-        <location line="-117278"/>
-        <location line="+332954"/>
+        <location line="-503814"/>
+        <location line="-332651"/>
+        <location line="+829765"/>
         <location line="+6709"/>
-        <location filename="../src/app/code_navigation_actions.cpp" line="-622764520"/>
-        <location line="-628205317"/>
-        <location line="-633670055"/>
         <source>Materials</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/code_navigation_actions.cpp" line="-639158733"/>
         <source>Package material resolution</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-644671362"/>
-        <location line="-650207938"/>
         <source>Model ready</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-655790223"/>
         <source>Size unavailable</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-661418216"/>
-        <location line="-667080281"/>
         <source>Size exceeds the supported range</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-672785576"/>
-        <location line="-678532272"/>
         <source>Customize Gestures…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-684321522"/>
         <source>Cancel package entry listing</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-690153325"/>
         <source>Stop preparing the current package entry list.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-696027679"/>
-        <location filename="../src/tests/package_browser_ui_smoke_test.cpp" line="-34137897"/>
+        <location filename="../src/tests/package_browser_ui_smoke_test.cpp" line="-756087857"/>
         <source>Retry</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/tests/package_browser_ui_smoke_test.cpp" line="-35202427"/>
+        <location line="-791290284"/>
         <source>Retry package entry listing</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-36283619"/>
+        <location line="-827573903"/>
         <source>Prepare the current folder or search again.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-37381332"/>
-        <location line="-38486680"/>
+        <location line="-864955235"/>
+        <location line="-903441915"/>
         <source>Preparing…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-39608500"/>
+        <location line="-943050415"/>
         <source>Staged change details</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-40746791"/>
+        <location line="-983797206"/>
         <source>Full paths, source occurrence, generated content and conflict policy for the current staging row.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-41900603"/>
+        <location line="-1025697809"/>
         <source>Uses the selected profile&apos;s level views, camera, layout, gestures and keys. Customize Gestures adjusts this profile without changing other profiles.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-43069927"/>
+        <location line="-1068767736"/>
         <source>Customize editor gestures</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-44253969"/>
-        <location line="-45439821"/>
+        <location line="-1113021705"/>
+        <location line="-1158461526"/>
         <source>Create a texture or browse images from a package.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-46640271"/>
+        <location line="-1205101797"/>
         <source>Preview frames per second. Selecting a clip uses its saved rate when specified; this control does not change the source.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-47855176"/>
-        <location line="-49071885"/>
+        <location line="-1252956973"/>
+        <location line="-1302028858"/>
         <source>Create a mesh or browse models from a package.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-50302849"/>
-        <location line="-51535611"/>
+        <location line="-1352331707"/>
+        <location line="-1403867318"/>
         <source>Open a sound or browse audio from a package.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-52781342"/>
-        <location line="-54035268"/>
-        <location line="-55297350"/>
-        <location line="-56567417"/>
-        <location line="-57845245"/>
-        <location line="-59129713"/>
-        <location line="-60420820"/>
-        <location line="-61713781"/>
-        <location line="-63008532"/>
-        <location line="-64305069"/>
-        <location filename="../src/app/package_context_actions.cpp" line="-482453325"/>
+        <location line="-1456648660"/>
+        <location line="-1510683928"/>
+        <location line="-1565981278"/>
+        <location line="-1622548695"/>
+        <location line="-1680393940"/>
+        <location line="-1739523653"/>
+        <location line="-1799944473"/>
+        <location line="-1861658254"/>
+        <location line="-1924666786"/>
+        <location line="-1988971855"/>
         <source>Package view unavailable</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/package_context_actions.cpp" line="-487647325"/>
         <source>Gesture preferences could not be applied: %1. Profile defaults are in use.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-492865850"/>
         <source>%1 Controls (customized)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-498108894"/>
         <source>Profile adaptations</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-503376454"/>
         <source>Workflow differences</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-508667425"/>
-        <location line="-513981762"/>
         <source>Preparing package entries…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-519319358"/>
         <source>Composition unavailable.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-524680311"/>
-        <location line="-530064521"/>
-        <location line="-535471747"/>
         <source>Total size exceeds the supported range; proportions are unavailable.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-540910782"/>
         <source>Package save options</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-546381623"/>
         <location filename="../src/tests/package_summary_ui_smoke_test.cpp" line="+160"/>
         <source>Include Staging &amp;Manifest</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/tests/package_summary_ui_smoke_test.cpp" line="+3"/>
+        <location line="+3"/>
         <source>Write a sidecar with hashes of all original and final entries. Clear this option when repairing damaged source entries that cannot be hashed.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -152534,401 +151798,371 @@ Wall</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3980"/>
+        <location line="-5344"/>
         <source>Index Assets</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-7846"/>
+        <location line="-13190"/>
         <source>Index the selected installation&apos;s game assets</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-12961"/>
-        <location filename="../src/app/release_actions.cpp" line="-17538441"/>
+        <location line="-26151"/>
+        <location filename="../src/app/release_actions.cpp" line="-363968440"/>
         <source>Read the selected installation&apos;s own packages once, so releases leave the game&apos;s files out. Nothing in the installation changes.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/release_actions.cpp" line="-18103046"/>
-        <location line="-18671512"/>
+        <location filename="../src/app/release_actions.cpp" line="-382071486"/>
+        <location line="-400742998"/>
         <source>Releases</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-19243843"/>
+        <location line="-419986841"/>
         <source>Release summary</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-19820034"/>
+        <location line="-439806875"/>
         <source>Unreleased changes and the project&apos;s published releases. Activate a release to open its folder.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-20400073"/>
+        <location line="-460206948"/>
         <source>Record Change…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-20983958"/>
+        <location line="-481190906"/>
         <source>Record a change for the next release</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-21571685"/>
+        <location line="-502762591"/>
         <source>Package and Release…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-22163252"/>
+        <location line="-524925843"/>
         <source>Package and release the project</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-22758560"/>
+        <location line="-547684403"/>
         <source>Open a map before checking its dependencies.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-23357540"/>
-        <location line="-23958707"/>
+        <location line="-571041943"/>
+        <location line="-595000650"/>
         <source>Package Map</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-24563544"/>
+        <location line="-619564194"/>
         <source>Package and release this map</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-25172050"/>
+        <location line="-644736244"/>
         <source>Release the map with its build and every custom asset it uses, leaving the game&apos;s own files out.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-25784207"/>
+        <location line="-670520451"/>
         <source>Generate a level</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-26400014"/>
+        <location line="-696920465"/>
         <source>Plan and build a sealed level from a description, by the rules or with your text model.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-27019468"/>
+        <location line="-723939933"/>
         <source>Edit with AI</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-27642567"/>
+        <location line="-751582500"/>
         <source>Edit the open map with AI</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-28269310"/>
+        <location line="-779851810"/>
         <source>Say what should change; review the edits your text model proposes before any is made.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-28899431"/>
+        <location line="-808751241"/>
         <source>Side (Y/Z)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-29532826"/>
+        <location line="-838284067"/>
         <source>Browse Editor Profiles…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-30169354"/>
+        <location line="-868453421"/>
         <source>Selected group %1. Open Group to edit its contents.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-30808964"/>
+        <location line="-899262385"/>
         <source>Protected</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-31450759"/>
+        <location line="-930713144"/>
         <source>Package and release the pipeline&apos;s map</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-32094738"/>
+        <location line="-962807882"/>
         <source>Release the pipeline&apos;s map with its build and every custom asset it uses, leaving the game&apos;s own files out.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-32740330"/>
-        <location line="+995556013"/>
+        <location line="-995548212"/>
+        <location line="+806500708"/>
         <source>Open Step Settings</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1028943504"/>
+        <location line="-1835436411"/>
         <source>Appearance preferences</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-34036220"/>
+        <location line="-1062971923"/>
         <source>Persistent preferences for theme, text scale, density, typeface, spacing, and the navigation rail.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-34686503"/>
+        <location line="-1097658426"/>
         <source>System follows the desktop: its light or dark colours, and its high-contrast mode when that is on.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-35338303"/>
+        <location line="-1132996729"/>
         <source>Interface typeface</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-35991619"/>
+        <location line="-1168988348"/>
         <source>The typeface menus, labels, and messages are written in. Any installed font can be chosen, including ones made for easier reading such as Atkinson Hyperlegible, Lexend, or OpenDyslexic. Code keeps its fixed-width font.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-36646450"/>
+        <location line="-1205634798"/>
         <source>System typeface</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-37302789"/>
+        <location line="-1242937587"/>
         <source>Typeface</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-37960634"/>
-        <location line="-38619983"/>
+        <location line="-1280898221"/>
+        <location line="-1319518204"/>
         <source>Wider letter and word spacing</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-39280835"/>
+        <location line="-1358799039"/>
         <source>Sets letters 0.12 and words 0.16 of the text size further apart, the spacing WCAG 2.2 asks layouts to withstand. Many readers with dyslexia find spaced text easier to follow.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-39943175"/>
+        <location line="-1398742214"/>
         <source>Language and Region</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-40607001"/>
+        <location line="-1439349215"/>
         <source>Language and region preferences</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-41272305"/>
+        <location line="-1480621520"/>
         <source>The language of menus, labels, and messages. System language follows the operating system whenever SlopStudio has that language. A new language shows after a restart.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-41939084"/>
+        <location line="-1522560604"/>
         <source>System language: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-42607320"/>
+        <location line="-1565167924"/>
         <source>Language restart notice</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-43277007"/>
-        <location line="-43948137"/>
+        <location line="-1608444931"/>
+        <location line="-1652393068"/>
         <source>Region formats</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-44620717"/>
+        <location line="-1697013785"/>
         <source>How numbers, dates, times, and sizes are written, chosen apart from the language: English menus can show German dates, for example. Type a region&apos;s name to jump to it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-45294746"/>
+        <location line="-1742308531"/>
         <source>System regional settings</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-45970223"/>
+        <location line="-1788278754"/>
         <source>Match the interface language</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-46647139"/>
+        <location line="-1834925893"/>
         <source>Region format sample</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-47325490"/>
+        <location line="-1882251383"/>
         <source>Editing</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-48005251"/>
+        <location line="-1930256634"/>
         <source>3D Rendering</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-48686420"/>
+        <location line="-1978943054"/>
         <source>3D rendering preferences</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-49368989"/>
+        <location line="-2028312043"/>
         <source>3D renderer</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-50052957"/>
+        <location line="-2078365000"/>
         <source>The graphics interface that draws the Levels camera, models, the modeller, and material previews. Automatic uses Vulkan where it works and OpenGL otherwise; on macOS it tries OpenGL first.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-50738318"/>
+        <location line="-2129103318"/>
         <source>Renderer</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-51425066"/>
         <source>3D renderer status</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-52113198"/>
         <source>Check Renderers</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-52802712"/>
         <source>Check 3D renderers</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-53493607"/>
         <source>Start OpenGL and Vulkan again, draw a test image on each, and show what they found. Use it after updating a graphics driver or when 3D views stay empty.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-54185861"/>
         <source>Accessibility</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-54879418"/>
         <source>The connector the Texture Generator and ai image draw with; set its model under Image Model.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-55574276"/>
         <source>The connector the Sound Generator asks for sound effects; set its model under Sound Model.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-56270210"/>
         <source>Materials workbench header</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-56967217"/>
-        <location line="-57665179"/>
         <source>Open Script</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-58364213"/>
         <source>Open material script</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-59064318"/>
         <source>Open a Quake III .shader or Doom 3 .mtr script.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-59765492"/>
         <source>Open Material Script</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-60467734"/>
         <source>Material scripts (*.shader *.mtr *.txt);;All files (*.*)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-61170945"/>
         <source>Materials views</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-61875122"/>
         <source>Script Outline</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-62580256"/>
-        <location line="-1197186818"/>
         <source>No materials yet</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1133900472"/>
         <source>Open a package, folder or WAD to browse its textures, shaders and materials with a live preview, or open a .shader or .mtr script.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-63993360"/>
         <source>Generate a texture</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-64700842"/>
         <source>3D view of the selected model, drawn with OpenGL or Vulkan. Drag to orbit, wheel to zoom, Space to play, Page Up and Page Down to step frames.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-65408715"/>
         <source>The selected surface material or embedded skin member, decoded from the package.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-66116909"/>
         <source>Generate a sound</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-66825423"/>
         <source>Make game-ready sound effects from a description, with the synthesizer or your sound model.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-67534072"/>
-        <location line="-739323169"/>
         <source>Scan the project for languages, symbols, problems and build entry points.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-10269"/>
         <source>Project source index, language hooks, symbol search, diagnostics, and build entry points.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+390"/>
         <source>Every project check passes</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+2"/>
         <source>The project has no manifest yet</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="+2"/>
         <source>Failing: %n project check(s)</source>
         <translation>
             <numerusform>Failing: %n project check</numerusform>
@@ -152936,7 +152170,6 @@ Wall</source>
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+2"/>
         <source>Needs attention: %n project check(s)</source>
         <translation>
             <numerusform>Needs attention: %n project check</numerusform>
@@ -152944,52 +152177,42 @@ Wall</source>
         </translation>
     </message>
     <message>
-        <location line="+4"/>
         <source>Checks ready: %1 of %2  ·  Game installation: %3</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+766"/>
         <source>Game asset index out of date</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+0"/>
         <source>Game assets not indexed</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1"/>
         <source>%1 changed since it was indexed. Activate to index it again, so releases leave the game&apos;s own files out.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1"/>
         <source>Activate to index %1&apos;s own packages once, so releases can tell the game&apos;s files from yours.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+205"/>
         <source>Project &gt; Game</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+2"/>
         <source>Installation &gt; Asset Index</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+3"/>
         <source>Project &gt; Releases</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+0"/>
         <source>No releases yet.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="+0"/>
         <source>Latest %1 of %n release(s).</source>
         <translation>
             <numerusform>Latest %1 of %n release.</numerusform>
@@ -152997,7 +152220,6 @@ Wall</source>
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+722"/>
         <source>ENTITIES [%1]
 %n issue(s) against the built-in %2 classes. A mod&apos;s own classes need its definitions, loaded in the Map tab.</source>
         <translation>
@@ -153008,8 +152230,6 @@ Wall</source>
         </translation>
     </message>
     <message numerus="yes">
-        <location line="+341"/>
-        <location line="+17176"/>
         <source>%1 set to %2 on %n entit(y)(ies). Use Save Map to update the file after a change check and backup.</source>
         <translation>
             <numerusform>%1 set to %2 on %n entity. Use Save Map to update the file after a change check and backup.</numerusform>
@@ -153017,12 +152237,10 @@ Wall</source>
         </translation>
     </message>
     <message>
-        <location line="-17167"/>
         <source>Entity key edited; use Save Map to update the file after a change check and backup.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="+46"/>
         <source>Moved %n object(s) by %1, %2, %3. Use Save Map to update the file after a change check and backup.</source>
         <translation>
             <numerusform>Moved %n object by %1, %2, %3. Use Save Map to update the file after a change check and backup.</numerusform>
@@ -153030,22 +152248,18 @@ Wall</source>
         </translation>
     </message>
     <message>
-        <location line="+101"/>
         <source>Added %1 as entity:%2 at %3 %4 %5. Use Save Map to update the file after a change check and backup.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+55"/>
         <source>Added type %1 as thing:%2 at %3 %4. Use Save Map to update the file after a change check and backup.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+119"/>
         <source>Enter or a double-click makes the selected brushes into one; drag it onto a view to place a new brush of it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+5"/>
         <source>Brush entities</source>
         <translation type="unfinished"></translation>
     </message>
@@ -153062,98 +152276,98 @@ Wall</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/model_browser_appearance.cpp" line="-3392855"/>
+        <location filename="../src/app/model_browser_appearance.cpp" line="-16456194"/>
         <source>Preview this texture or shader the way the game draws it, and edit it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-613234"/>
-        <location line="+4006087"/>
+        <location line="-4002367"/>
+        <location line="+20458559"/>
         <source>Edit in Texture Editor</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4694167"/>
+        <location line="-25149006"/>
         <source>This wall texture is composed from patches in TEXTURE1. Edit one of its patches in Textures.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-769436"/>
+        <location line="-5459883"/>
         <source>Open the texture&apos;s image in the Texture Editor, then stage it back with Stage Export or Stage and Apply.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-856717"/>
+        <location line="-6316600"/>
         <source>Clip: place or move points in any view; Tab chooses sides; Enter applies the checked preview.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-949891"/>
+        <location line="-7266491"/>
         <source>Choose three finite clip points that are not in a line.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1048929"/>
+        <location line="-8315420"/>
         <source>Plane definition</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1153830"/>
+        <location line="-9469250"/>
         <source>Axis and position</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1264594"/>
+        <location line="-10733844"/>
         <source>Three points</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1381221"/>
+        <location line="-12115065"/>
         <source>One point (wrap/merge)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1503711"/>
+        <location line="-13618776"/>
         <source>Plane</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1632019"/>
+        <location line="-15250795"/>
         <source>Point %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1766140"/>
+        <location line="-17016935"/>
         <source>Point %1 %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1906061"/>
+        <location line="-18922996"/>
         <source>Back (below for an axis plane)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2051781"/>
+        <location line="-20974777"/>
         <source>Front (above for an axis plane)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2203295"/>
+        <location line="-23178072"/>
         <source>Cut material options</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2360601"/>
+        <location line="-25538673"/>
         <source>Each brush&apos;s majority material…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2523699"/>
+        <location line="-28062372"/>
         <source>%1…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2692586"/>
+        <location line="-30754958"/>
         <location filename="../src/app/level_clipper_preferences.cpp" line="-13"/>
         <source>Cut material</source>
         <translation type="unfinished"></translation>
@@ -154463,121 +153677,121 @@ Input: %3</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/code_tab_actions.cpp" line="-11159057"/>
+        <location filename="../src/app/code_tab_actions.cpp" line="-281979609"/>
         <source>Save A&amp;ll Files</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-11449765"/>
+        <location line="-293429374"/>
         <source>Save every open file with unsaved changes; an untitled document asks where to go, and a package entry stages into the package.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-11744204"/>
+        <location line="-305173578"/>
         <source>Discard the current file&apos;s unsaved changes and read it again as it was last saved.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-12042372"/>
+        <location line="-317215950"/>
         <source>Close All Files</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-12344268"/>
+        <location line="-329560218"/>
         <source>Close every open file, asking once about any with unsaved changes.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-12649890"/>
+        <location line="-342210108"/>
         <source>Close Saved Files</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-12959237"/>
+        <location line="-355169345"/>
         <source>Close every open file that has no unsaved changes.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-13272308"/>
+        <location line="-368441653"/>
         <source>Close Files to the Right</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-13589102"/>
+        <location line="-382030755"/>
         <source>Close the open files after the current one, asking once about any with unsaved changes.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-13909617"/>
+        <location line="-395940372"/>
         <source>Reopen Closed File</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-14233852"/>
+        <location line="-410174224"/>
         <source>Open the file closed last again, at the caret and view it had.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-14561805"/>
+        <location line="-424736029"/>
         <source>Change &amp;Language Mode…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-14893475"/>
+        <location line="-439629504"/>
         <source>Choose the language the current file is highlighted and checked as, or go back to the one its name implies.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-15228771"/>
+        <location line="-454858275"/>
         <source>Only the start of this file is shown, so it cannot be saved.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-15567692"/>
+        <location line="-470425967"/>
         <source>This file is read-only.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-15910231"/>
+        <location line="-486336198"/>
         <source>This is a read-only copy of a package entry. Save File As keeps your edits in a file of its own.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-16256381"/>
+        <location line="-502592579"/>
         <source>Save or close the modified map in Levels before saving this file.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-16606127"/>
+        <location line="-519198706"/>
         <source>%1 was deleted after it was opened. Recreate it from this tab?
 
 Cancel keeps your unsaved edits in the editor.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-16959468"/>
+        <location line="-536158174"/>
         <source>%1 changed after it was opened. Overwrite the current disk contents with your edited text?
 
 Cancel keeps both the disk file and your unsaved edits.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-17316400"/>
+        <location line="-553474574"/>
         <source>Overwrite</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-17676923"/>
+        <location line="-571151497"/>
         <source>Recreate</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-18040934"/>
+        <location line="-589192431"/>
         <source>Every open file is saved.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-18408409"/>
+        <location line="-607600840"/>
         <source>Saved %n file(s).</source>
         <translation>
             <numerusform>Saved %n file.</numerusform>
@@ -154585,105 +153799,105 @@ Cancel keeps both the disk file and your unsaved edits.</source>
         </translation>
     </message>
     <message>
-        <location line="-18779345"/>
+        <location line="-626380185"/>
         <source>Saved %1 of %2 files; the others keep their unsaved changes.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-19153730"/>
+        <location line="-645533915"/>
         <source>Stage into Package</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-19531560"/>
+        <location line="-665065475"/>
         <source>The package is busy; save %1 again when it is idle.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-19912832"/>
+        <location line="-684978307"/>
         <source>%1 was opened from a package that is no longer open. Save File As keeps your edits in a file of its own.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-20297538"/>
+        <location line="-705275845"/>
         <source>%1 could not be staged: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-20685670"/>
+        <location line="-725961515"/>
         <source>Package Entry Changed</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-21077227"/>
+        <location line="-747038742"/>
         <source>%1 changed in the package after it was opened here. Replace it with your edited text?
 
 Cancel keeps both the package and your unsaved edits.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-21472196"/>
+        <location line="-768510938"/>
         <source>The package changed while the question was open. Save %1 again.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-21870565"/>
+        <location line="-790381503"/>
         <source>%1 could not be staged into the package: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-22272325"/>
+        <location line="-812653828"/>
         <source>Staged into %1: package save pending</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-22677462"/>
+        <location line="-835331290"/>
         <source>Code staged</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-23085973"/>
+        <location line="-858417263"/>
         <source>Staged</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-23497856"/>
+        <location line="-881915119"/>
         <source>Staged %1 into the package. Save the package to write it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-23913080"/>
+        <location line="-905828199"/>
         <source>The package this copy came from is no longer open.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-24331613"/>
+        <location line="-930159812"/>
         <source>Opened %1 from the folder package.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-24753431"/>
+        <location line="-954913243"/>
         <source>Copy of an entry in %1: Save stages it into the package</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-25178521"/>
+        <location line="-980091764"/>
         <source>Opened %1 from %2. Save stages your edits into the package.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-25606882"/>
+        <location line="-1005698646"/>
         <source>Opened a read-only copy of %1 from %2.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-26038486"/>
-        <location line="-26473244"/>
+        <location line="-1031737132"/>
+        <location line="-1058210376"/>
         <source>Unsaved Files</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-26911244"/>
+        <location line="-1085121620"/>
         <source>%n open file(s) have unsaved changes. %1</source>
         <translation>
             <numerusform>%n open file have unsaved changes. %1</numerusform>
@@ -154691,8 +153905,8 @@ Cancel keeps both the package and your unsaved edits.</source>
         </translation>
     </message>
     <message numerus="yes">
-        <location line="-27352480"/>
-        <location line="-27796862"/>
+        <location line="-1112474100"/>
+        <location line="-1140270962"/>
         <source>and %n more</source>
         <translation>
             <numerusform>and %n more</numerusform>
@@ -154700,17 +153914,17 @@ Cancel keeps both the package and your unsaved edits.</source>
         </translation>
     </message>
     <message>
-        <location line="-28244477"/>
+        <location line="-1168515439"/>
         <source>Discard All</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-28695324"/>
+        <location line="-1197210763"/>
         <source>Review Each…</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-29149324"/>
+        <location line="-1226360087"/>
         <source>%n open file(s) have unsaved changes. The build reads files from disk, so it would not include them.</source>
         <translation>
             <numerusform>%n open file have unsaved changes. The build reads files from disk, so it would not include them.</numerusform>
@@ -154718,17 +153932,17 @@ Cancel keeps both the package and your unsaved edits.</source>
         </translation>
     </message>
     <message>
-        <location line="-29606467"/>
+        <location line="-1255966554"/>
         <source>Save All and Build</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-30066751"/>
+        <location line="-1286033305"/>
         <source>Build Saved Files</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-30530170"/>
+        <location line="-1316563475"/>
         <source>Building the saved files; %n open file(s) keep unsaved changes the build does not see.</source>
         <translation>
             <numerusform>Building the saved files; %n open file keep unsaved changes the build does not see.</numerusform>
@@ -154736,128 +153950,124 @@ Cancel keeps both the package and your unsaved edits.</source>
         </translation>
     </message>
     <message>
-        <location line="-30996719"/>
+        <location line="-1347560194"/>
         <source>Build cancelled; the open files keep their unsaved changes.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-31466392"/>
+        <location line="-1379026586"/>
         <source>Build cancelled: %1 was not saved.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-31939146"/>
+        <location line="-1410965732"/>
         <source>Every open file has unsaved changes.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-32414879"/>
+        <location line="-1443380611"/>
         <source>Reopened %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-32893587"/>
+        <location line="-1476274198"/>
         <source>The closed files are no longer on disk.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-33375270"/>
+        <location line="-1509649468"/>
         <source>No closed file to reopen.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-33859918"/>
+        <location line="-1543509386"/>
         <source>An untitled document has no saved copy to revert to.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-34347525"/>
-        <location line="-34838059"/>
+        <location line="-1577856911"/>
+        <location line="-1612694970"/>
         <source>Revert File</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-35331552"/>
+        <location line="-1648026522"/>
         <source>Discard the unsaved changes to %1 and show it as last saved? Undo cannot bring them back.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-35828003"/>
+        <location line="-1683854525"/>
         <source>Revert</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-36327381"/>
+        <location line="-1720181906"/>
         <source>Discarded the unsaved changes.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-36829685"/>
+        <location line="-1757011591"/>
         <source>Reverted %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-37334891"/>
+        <location line="-1794346482"/>
         <source>%1 follows its file name: %2.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-37842998"/>
+        <location line="-1832189480"/>
         <source>%1 is read as %2.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-38353991"/>
+        <location line="-1870543471"/>
         <source>Change Language Mode</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-38867866"/>
+        <location line="-1909411337"/>
         <source>Filter languages</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-39384622"/>
+        <location line="-1948795959"/>
         <source>Language filter</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-39904255"/>
+        <location line="-1988700214"/>
         <source>Languages</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-40426764"/>
+        <location line="-2029126978"/>
         <source>The language the file is highlighted, commented and checked as. Enter chooses one.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-40952147"/>
+        <location line="-2070079125"/>
         <source>From the file name (%1)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-41480352"/>
+        <location line="-2111559477"/>
         <source>Go to a line.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-42011372"/>
         <source>Choose the language this file is highlighted and checked as.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-42545172"/>
         <source>Ln %1, Col %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-43081751"/>
         <source>Line %1, column %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-43621106"/>
         <source>%1 (%n selected)</source>
         <translation>
             <numerusform>%1 (%n selected)</numerusform>
@@ -154865,7 +154075,6 @@ Cancel keeps both the package and your unsaved edits.</source>
         </translation>
     </message>
     <message numerus="yes">
-        <location line="-44163236"/>
         <source>%1, %n character(s) selected</source>
         <translation>
             <numerusform>%1, %n character selected</numerusform>
@@ -154873,27 +154082,22 @@ Cancel keeps both the package and your unsaved edits.</source>
         </translation>
     </message>
     <message>
-        <location line="-44708118"/>
         <source>Language: %1, chosen for this file</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-45255752"/>
         <source>Language: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-45806137"/>
         <source>%1, chosen for this file. Click to choose another, or to follow the file name again.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-46359272"/>
         <source>%1, from the file name. Click to choose another.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-46915066"/>
         <source>%n open file(s) with unsaved changes changed on disk; Save asks before writing over them.</source>
         <translation>
             <numerusform>%n open file with unsaved changes changed on disk; Save asks before writing over them.</numerusform>
@@ -154901,12 +154105,10 @@ Cancel keeps both the package and your unsaved edits.</source>
         </translation>
     </message>
     <message>
-        <location line="-47473510"/>
         <source>%1 changed on disk</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-48034604"/>
         <source>%n open file(s) changed on disk</source>
         <translation>
             <numerusform>%n open file changed on disk</numerusform>
@@ -154914,27 +154116,22 @@ Cancel keeps both the package and your unsaved edits.</source>
         </translation>
     </message>
     <message>
-        <location line="-48598346"/>
         <source>It changed outside the studio while the editor holds unsaved changes to it. Reload discards those changes; Keep Mine keeps them, and the next Save writes over the file.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-49164735"/>
         <source>%1 changed outside the studio while the editor holds unsaved changes to them. Reload All discards those changes; Keep Mine keeps them, and the next Save of each writes over its file.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-49733764"/>
         <source>Reload All</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-50305431"/>
         <source>Keep Mine</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-50879725"/>
         <source>Reloaded %n file(s) from disk.</source>
         <translation>
             <numerusform>Reloaded %n file from disk.</numerusform>
@@ -154942,7 +154139,6 @@ Cancel keeps both the package and your unsaved edits.</source>
         </translation>
     </message>
     <message numerus="yes">
-        <location line="-51456635"/>
         <source>Keeping the editor copies of %n file(s).</source>
         <translation>
             <numerusform>Keeping the editor copies of %n file.</numerusform>
@@ -154951,22 +154147,19 @@ Cancel keeps both the package and your unsaved edits.</source>
     </message>
     <message>
         <location filename="../src/app/application_shell.cpp" line="+50"/>
-        <location filename="../src/app/code_problems_actions.cpp" line="-257423327"/>
         <source>This file is too large for the live outline and diagnostics.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/code_problems_actions.cpp" line="-262756383"/>
         <source>Choose a file name and location.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-268142751"/>
         <source>Save the document with a file extension to check its language diagnostics.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/application_shell.cpp" line="+160"/>
+        <location line="+160"/>
         <location line="+1156"/>
         <source>Entities</source>
         <translation type="unfinished"></translation>
@@ -155058,9 +154251,9 @@ Cancel keeps both the package and your unsaved edits.</source>
         <location line="-481"/>
         <location line="+459"/>
         <location line="+122"/>
-        <location filename="../src/app/level_geometry_actions.cpp" line="-28256626"/>
+        <location filename="../src/app/level_geometry_actions.cpp" line="-433658619"/>
         <location filename="../src/app/level_patch_convert_deform_actions.cpp" line="-22"/>
-        <location filename="../src/app/level_shapes_panel.cpp" line="-47090844"/>
+        <location filename="../src/app/level_shapes_panel.cpp" line="-1297066988"/>
         <location filename="../src/app/level_sidebar_panels.cpp" line="+102"/>
         <location line="+12"/>
         <location line="+108"/>
@@ -155078,9 +154271,9 @@ Cancel keeps both the package and your unsaved edits.</source>
         <location filename="../src/app/level_editing_actions.cpp" line="-581"/>
         <location line="+459"/>
         <location line="+122"/>
-        <location filename="../src/app/level_geometry_actions.cpp" line="-29591441"/>
+        <location filename="../src/app/level_geometry_actions.cpp" line="-463250060"/>
         <location filename="../src/app/level_patch_convert_deform_actions.cpp" line="+1"/>
-        <location filename="../src/app/level_shapes_panel.cpp" line="-48275816"/>
+        <location filename="../src/app/level_shapes_panel.cpp" line="-1345342804"/>
         <location filename="../src/app/level_sidebar_panels.cpp" line="-120"/>
         <location line="+12"/>
         <location line="+108"/>
@@ -155379,165 +154572,165 @@ Cancel keeps both the package and your unsaved edits.</source>
     </message>
     <message>
         <location line="+3"/>
-        <location filename="../src/app/level_plan_pane_actions.cpp" line="-6215595"/>
+        <location filename="../src/app/level_plan_pane_actions.cpp" line="-72718673"/>
         <source>Side</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/level_plan_pane_actions.cpp" line="-6588335"/>
-        <location line="-6970076"/>
+        <location filename="../src/app/level_plan_pane_actions.cpp" line="-79307008"/>
+        <location line="-86277084"/>
         <source>None</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-7362571"/>
+        <location line="-93639655"/>
         <source>None: the line is one-sided</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-7765817"/>
+        <location line="-101405472"/>
         <source>%1 (sidedef %2)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-8179812"/>
+        <location line="-109585284"/>
         <source>Sector</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-8604556"/>
+        <location line="-118189840"/>
         <source>The sector this side faces.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-9040048"/>
+        <location line="-127229888"/>
         <source>Upper</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-9486288"/>
+        <location line="-136716176"/>
         <source>The wall above an opening, where the ceilings differ; - for none.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-9943274"/>
+        <location line="-146659450"/>
         <source>Middle</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-10411005"/>
+        <location line="-157070455"/>
         <source>The wall of a one-sided line, or a see-through texture across an opening; - for none.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-10889480"/>
+        <location line="-167959935"/>
         <source>Lower</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-11378699"/>
+        <location line="-179338634"/>
         <source>The wall below an opening, where the floors differ; - for none.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-11878660"/>
+        <location line="-191217294"/>
         <source>X offset</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-12389363"/>
+        <location line="-203606657"/>
         <source>How far the textures shift along the line.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-12910807"/>
+        <location line="-216517464"/>
         <source>Y offset</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-13442992"/>
+        <location line="-229960456"/>
         <source>How far the textures shift up or down.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-13985892"/>
+        <location line="-243946348"/>
         <source>%1 set on thing %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-14539507"/>
+        <location line="-258485855"/>
         <source>%1 cleared on thing %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-15103823"/>
+        <location line="-273589678"/>
         <source>%1 set on linedef %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-15678839"/>
+        <location line="-289268517"/>
         <source>%1 cleared on linedef %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-16264532"/>
+        <location line="-305533049"/>
         <source>%1 is a number.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-16860889"/>
+        <location line="-322393938"/>
         <source>A vertex position is a whole number from -32768 to 32767.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-17467900"/>
+        <location line="-339861838"/>
         <source>%1 on brush %2 face %3 set to %4</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-18085563"/>
+        <location line="-357947401"/>
         <source>sector</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-18713877"/>
+        <location line="-376661278"/>
         <source>vertex</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-19352841"/>
+        <location line="-396014119"/>
         <source>thing</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-20002454"/>
+        <location line="-416016573"/>
         <source>linedef</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-20662715"/>
+        <location line="-436679288"/>
         <source>%1 on %2 %3 set to %4</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-21333614"/>
+        <location line="-458012902"/>
         <source>Level map edited</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-22015124"/>
-        <location line="-22706749"/>
+        <location line="-480028026"/>
+        <location line="-502734775"/>
         <source>entity %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-23408982"/>
+        <location line="-526143757"/>
         <source>%1 (entity %2)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-24121813"/>
-        <location line="-24844953"/>
+        <location line="-550265570"/>
+        <location line="-575110523"/>
         <location filename="../src/app/level_sidebar_panels.cpp" line="-97"/>
         <source>Size</source>
         <translation type="unfinished"></translation>
@@ -156037,17 +155230,17 @@ A value set here is set on all %n entities.</numerusform>
     <message>
         <location line="+3"/>
         <location filename="../src/app/level_editing_actions.cpp" line="-1240"/>
-        <location filename="../src/app/level_geometry_actions.cpp" line="-30959152"/>
+        <location filename="../src/app/level_geometry_actions.cpp" line="-494209212"/>
         <source>Select by Region</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/level_geometry_actions.cpp" line="-32359724"/>
+        <location filename="../src/app/level_geometry_actions.cpp" line="-526568936"/>
         <source>Groups and linked groups</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-33793139"/>
+        <location line="-560362075"/>
         <location filename="../src/app/level_axis_transform_actions.cpp" line="-259"/>
         <location line="+36"/>
         <location filename="../src/app/level_sidebar_actions.cpp" line="-37"/>
@@ -156383,87 +155576,70 @@ A value set here is set on all %n entities.</numerusform>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/build_rerun_actions.cpp" line="-169706121"/>
         <source>A build is already running.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-171354256"/>
         <source>Nothing has been built here yet. Run a build pipeline, or Run Profile in Levels, and Run Last Build repeats it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-173007752"/>
         <source>The last build used compiler profile %1, which this version does not have.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-174666605"/>
         <source>Open a map to compile it with %1 again.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-176330811"/>
         <source>The last build, %1, is for another game. Choose Run Profile to compile this map.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-178000354"/>
         <source>The last build used pipeline %1, which this version does not have.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-179675226"/>
         <source>The last build, %1, is for another game. Choose a pipeline for this map on the Build page.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-181355404"/>
         <source>Open a map to re-run its last compile.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-183040887"/>
         <source>%1 has no saved compiler run yet. Run Profile compiles it and saves one.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-184731633"/>
         <source>Re-run Last Compile</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-186427641"/>
         <source>Replaying the saved compiler command.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-188128910"/>
         <source>Replaying %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-189835438"/>
         <source>Re-running the last compile of %1: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-191547168"/>
         <source>Automatic (matches the installation)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-193264090"/>
         <source>Your launch profile: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-194986160"/>
         <source>Launch profiles saved</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-196713378"/>
         <source>%n launch profile(s) of your own.</source>
         <translation>
             <numerusform>%n launch profile of your own.</numerusform>
@@ -156471,7 +155647,6 @@ A value set here is set on all %n entities.</numerusform>
         </translation>
     </message>
     <message numerus="yes">
-        <location line="-198445742"/>
         <source>%n launch profile(s) of your own saved.</source>
         <translation>
             <numerusform>%n launch profile of your own saved.</numerusform>
@@ -156703,154 +155878,154 @@ A value set here is set on all %n entities.</numerusform>
     </message>
     <message>
         <location line="+2"/>
-        <location filename="../src/app/code_split_actions.cpp" line="-13995518"/>
+        <location filename="../src/app/code_split_actions.cpp" line="-200829825"/>
         <source>&amp;Join Groups</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/code_split_actions.cpp" line="-14675908"/>
+        <location filename="../src/app/code_split_actions.cpp" line="-215505733"/>
         <source>Entity definitions (*.def *.fgd *.ent *.qc);;Packages with def/ files (*.pk4 *.pk3 *.zip);;All files (*.*)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-15371372"/>
+        <location line="-230877105"/>
         <source>No entityDef files found in the game installation or the project. Point at a def folder, a .def file or a .pk4 package to enable entity checking.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-16080456"/>
+        <location line="-246957561"/>
         <source>Find and Replace Textures…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-16802527"/>
+        <location line="-263760088"/>
         <source>Not configured</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-17537584"/>
+        <location line="-281297672"/>
         <source>Arguments</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-18285625"/>
+        <location line="-299583297"/>
         <source>Working folder</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-19046650"/>
-        <location line="-19820652"/>
+        <location line="-318629947"/>
+        <location line="-338450599"/>
         <source>Not resolved</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-20607637"/>
+        <location line="-359058236"/>
         <source>Yes</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-21407605"/>
+        <location line="-380465841"/>
         <source>No; see Problems</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-22220556"/>
+        <location line="-402686397"/>
         <source>Validate nodes before launch</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-23046485"/>
+        <location line="-425732882"/>
         <source>Map copy</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-23885391"/>
+        <location line="-449618273"/>
         <source>Into</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-24737272"/>
+        <location line="-474355545"/>
         <source>Already up to date</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-25602127"/>
+        <location line="-499957672"/>
         <source>Replaces the file there</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-26479956"/>
+        <location line="-526437628"/>
         <source>Copied there</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-27370755"/>
+        <location line="-553808383"/>
         <source>Permission</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-28274524"/>
+        <location line="-582082907"/>
         <source>The installation is read-only; launching asks once before copying.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-29191249"/>
+        <location line="-611274156"/>
         <source>Build the map first: %1 does not exist yet.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-30120868"/>
-        <location line="-31062279"/>
+        <location line="-641395024"/>
+        <location line="-672457303"/>
         <source>A build pipeline is already running.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-32016563"/>
+        <location line="-704473866"/>
         <source>The build reads the saved file, so it would not include them. Save them to a new map file and build that?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-32983719"/>
+        <location line="-737457585"/>
         <source>Build Saved File</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-33963703"/>
+        <location line="-771421288"/>
         <source>Running build pipeline.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-34956493"/>
+        <location line="-806377781"/>
         <source>Stage started: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-35962049"/>
+        <location line="-842339830"/>
         <source>The build did not finish, so the game was not launched.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-36980336"/>
+        <location line="-879320166"/>
         <source>No build pipeline is running.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-38011340"/>
+        <location line="-917331506"/>
         <source>Stage %1 leaked: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-39055059"/>
+        <location line="-956386565"/>
         <source>a leak point file was written</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-40111479"/>
+        <location line="-996498044"/>
         <source>Cancelled by the user.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-41180597"/>
+        <location line="-1037678641"/>
         <source>%n stage(s) failed.</source>
         <translation>
             <numerusform>%n stage failed.</numerusform>
@@ -156858,12 +156033,12 @@ A value set here is set on all %n entities.</numerusform>
         </translation>
     </message>
     <message>
-        <location line="-42262385"/>
+        <location line="-1079941026"/>
         <source>no artifact path reported</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-43356840"/>
+        <location line="-1123297866"/>
         <source>The build failed with %n problem(s); F4 steps through them.</source>
         <translation>
             <numerusform>The build failed with %n problem; F4 steps through them.</numerusform>
@@ -156871,12 +156046,12 @@ A value set here is set on all %n entities.</numerusform>
         </translation>
     </message>
     <message>
-        <location line="-44463960"/>
+        <location line="-1167761826"/>
         <source>Build pipeline did not complete. Open the Activity tab for the stage logs.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-45583743"/>
+        <location line="-1213345569"/>
         <source>Build pipeline finished with %n problem(s): %1</source>
         <translation>
             <numerusform>Build pipeline finished with %n problem: %1</numerusform>
@@ -156884,17 +156059,17 @@ A value set here is set on all %n entities.</numerusform>
         </translation>
     </message>
     <message>
-        <location line="-46716187"/>
+        <location line="-1260061756"/>
         <source>Build pipeline finished: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-47861265"/>
+        <location line="-1307923021"/>
         <source>No runnable stages to copy.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-49018973"/>
+        <location line="-1356941994"/>
         <source>%n stage command(s) copied.</source>
         <translation>
             <numerusform>%n stage command copied.</numerusform>
@@ -156902,72 +156077,71 @@ A value set here is set on all %n entities.</numerusform>
         </translation>
     </message>
     <message>
-        <location line="-50189300"/>
+        <location line="-1407131294"/>
         <source>Inspect Compiled Map</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-51372246"/>
+        <location line="-1458503540"/>
         <source>Compiled maps (*.bsp);;All files (*.*)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-52567800"/>
+        <location line="-1511071340"/>
         <source>Compiled Artifact</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-53775960"/>
+        <location line="-1564847300"/>
         <source>%1 version %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-54996725"/>
+        <location line="-1619844025"/>
         <source>Not a recognized BSP</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-56230083"/>
+        <location line="-1676074108"/>
         <source>This map leaked: %1 points in %2.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-57476027"/>
+        <location line="-1733550135"/>
         <source>Leak detected. The leak point file is listed in the build details.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-58734556"/>
+        <location line="-1792284691"/>
         <source>Artifact inspected: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-60005653"/>
+        <location line="-1852290344"/>
         <source>No Game Installation</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-61289317"/>
+        <location line="-1913579661"/>
         <source>Add a game installation on the Workspace surface before launching.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-62585531"/>
+        <location line="-1976165192"/>
         <source>Cannot Launch</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-63894294"/>
+        <location line="-2040059486"/>
         <source>The launch plan is incomplete.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-65215580"/>
+        <location line="-2105275066"/>
         <source>%1 to %2, replacing the file there</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-66549382"/>
         <source>Start the configured game with this command?
 
 %1
@@ -156976,17 +156150,14 @@ Working directory: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-67895687"/>
         <source>Map Copy Failed</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-69254494"/>
         <source>Test map copy</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-70625799"/>
         <source>%n file(s) copied into the game.</source>
         <translation>
             <numerusform>%n file copied into the game.</numerusform>
@@ -156994,108 +156165,86 @@ Working directory: %2</source>
         </translation>
     </message>
     <message>
-        <location line="-72009596"/>
         <source>Launch Failed</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-73405880"/>
         <source>Started process %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-74814650"/>
         <source>Game launched (process %1).</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-76235675"/>
         <source>The map leaks.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-77668954"/>
         <source>The map leaks: %1 is reachable from outside the map.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-79114485"/>
         <source>No leak point file was written</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-80572267"/>
         <source>Press Enter to show the leak trail</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-82042293"/>
         <source>Error: %1 %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-83524534"/>
         <source>%1: %2, %3</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-85018982"/>
         <source>The compilers reported no problems.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-86525634"/>
         <source>Warnings and errors from the compilers appear here after a run.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-88044483"/>
         <source>Problems (%1)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-89575508"/>
         <source>Build problem actions</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-91118705"/>
         <source>Show Leak Trail</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-92674074"/>
         <source>Show Line %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-94241612"/>
         <source>Copy Message</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-95821318"/>
         <source>Copy the line as the compiler printed it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-97413190"/>
         <source>Copy All Problems</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-99017225"/>
         <source>Explain with Assistant</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-100633410"/>
-        <location filename="../src/app/code_problems_actions.cpp" line="-273582232"/>
         <source>Problem copied.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/code_problems_actions.cpp" line="-279074823"/>
         <source>Copied %n problem(s).</source>
         <translation>
             <numerusform>Copied %n problem.</numerusform>
@@ -157103,58 +156252,48 @@ Working directory: %2</source>
         </translation>
     </message>
     <message>
-        <location line="-284620509"/>
         <source>The last build reported no problems.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-290219288"/>
         <source>The build is still running; its problems are listed when it finishes.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-295871158"/>
         <source>Nothing has been built from this input with this pipeline yet.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-301576099"/>
         <source>Build problem %1 of %2: %3</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-307334092"/>
         <source>The compiler reported a leak but wrote no point file to trace it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-313145131"/>
         <source>The leak trail is drawn over the build&apos;s map, which is not open.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-319009186"/>
         <source>Line %1 of %2 is the selected object.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-324926245"/>
         <source>The pipeline has not written its output yet.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-330896303"/>
         <source>Unable to open %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-336919357"/>
         <location filename="../src/app/model_source_actions.cpp" line="+91"/>
         <source>Opened %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/model_source_actions.cpp" line="+10"/>
+        <location line="+10"/>
         <source>%1 holds no leak points.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -157346,34 +156485,34 @@ Working directory: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2189"/>
+        <location line="-2946"/>
         <source>Stage finished: %1 (%2)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4032"/>
+        <location line="-6978"/>
         <source>Cannot Copy the Build</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-6285"/>
+        <location line="-13263"/>
         <source>The build cannot be copied into the game:
 %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-8926"/>
+        <location line="-22189"/>
         <source>Copy the build into the game first:
 %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-11942"/>
+        <location line="-34131"/>
         <source>Build copied into the game</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+34425"/>
+        <location line="+80558"/>
         <source>Build first; there is no output to add yet.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -157510,39 +156649,32 @@ Working directory: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-58692"/>
-        <location line="+58695"/>
-        <location filename="../src/app/code_navigation_actions.cpp" line="-701945087"/>
+        <location line="-138956"/>
+        <location line="+138959"/>
         <source>Open</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/code_navigation_actions.cpp" line="-707905546"/>
         <source>Extract Selected…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-713909054"/>
         <source>Stage Replace…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-719955608"/>
         <source>Stage Rename…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-726045206"/>
         <source>Stage Delete</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-732177836"/>
         <source>Copy Virtual Path</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-738353480"/>
         <source>%n virtual path(s) copied.</source>
         <translation>
             <numerusform>%n virtual path copied.</numerusform>
@@ -157550,7 +156682,6 @@ Working directory: %2</source>
         </translation>
     </message>
     <message numerus="yes">
-        <location line="-744572022"/>
         <source>Self-test visited %n work surface(s).</source>
         <translation>
             <numerusform>Self-test visited %n work surface.</numerusform>
@@ -158106,110 +157237,89 @@ Cancel keeps the edits.</source>
     </message>
     <message>
         <location line="+49"/>
-        <location filename="../src/app/code_problems_actions.cpp" line="-342995472"/>
         <source>%1
 Activate to open line %2.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/code_problems_actions.cpp" line="-349124635"/>
         <source>%1, %2, %3 line %4</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-355306844"/>
         <source>No matching symbols in the available index.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-361542098"/>
         <source>Showing 1000 of %1 matching symbols. Narrow the filter to see others.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-367830391"/>
         <source>Build entry points</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-374171720"/>
         <source>%1  %2 · activate to build</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-380566085"/>
         <source>%1  %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-387013481"/>
         <source>%1
 Activate to build it with Code &gt; Build.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-393513907"/>
         <source>%1
 Activate to open it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-400067362"/>
         <source>%1, %2, activate to build</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-406673838"/>
         <source>%1 (open buffer)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-413333333"/>
         <source>Showing 200 of %1 matching files. Narrow the filter to see others.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-420045844"/>
         <source>%1:%2 — %3</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-426811369"/>
         <source>More diagnostics are available from code index on the CLI.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-433629896"/>
         <source>Cancelling source indexing…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-440501396"/>
         <source>Source context changed; the index will be refreshed.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-447425848"/>
         <source>Source context changed. The index needs a refresh.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-454403234"/>
         <source>Open a project or a saved source file to index its definitions.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-461433550"/>
         <source>Replaced by a newer scan of the index.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-468516774"/>
         <source>The open buffer exceeds the source index snapshot limit.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-475652694"/>
         <source>%n other definition(s): Show All Definitions (Ctrl+F12).</source>
         <translation>
             <numerusform>%n other definition: Show All Definitions (Ctrl+F12).</numerusform>
@@ -158217,114 +157327,92 @@ Activate to open it.</source>
         </translation>
     </message>
     <message>
-        <location line="-482841291"/>
         <source>Open a project or a saved source file to search its symbols.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-490082558"/>
         <source>Go to Project Symbol</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-497376494"/>
         <source>Type part of a function, field, shader or class name</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-504723098"/>
         <source>Symbols in the project</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-512122369"/>
         <source>No symbols are indexed yet. Wait for the index, or choose Index Code.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-519574305"/>
         <source>Enter opens the highlighted symbol; Escape closes.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-527078870"/>
         <source>language server · %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-534636032"/>
         <source>Indexing the project… The list fills in when it finishes.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-542245790"/>
         <source>The index is incomplete; see the Index panel&apos;s warnings.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-549908106"/>
         <source>Go to &amp;Project Symbol…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-557622979"/>
         <source>Find a function, field, shader or class in any project file by name, from the index and a connected language server.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-565390407"/>
         <source>Show &amp;All Definitions</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-573210389"/>
         <source>List every definition of the name at the caret, best first: this file&apos;s, then the project&apos;s.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-581082921"/>
         <source>Connect Language Server</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-589008002"/>
         <source>Start this project&apos;s language server for the open file&apos;s language, as set on the Code page&apos;s Language Server tab.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-596985619"/>
         <source>Stop the language server for the open file&apos;s language and cancel its requests; the built-in index stays available.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-605015764"/>
         <source>Stop the language server for the open file&apos;s language and start it again with the current settings, such as after it stopped responding.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-613098453"/>
-        <location line="-621233667"/>
         <source>Open a project to connect a language server.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-629421421"/>
         <source>The language server is already running.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-637661712"/>
         <source>Disconnect Language Server</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-645954532"/>
         <location filename="../src/app/code_language_actions.cpp" line="-92"/>
         <source>Restart Language Server</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/code_language_actions.cpp" line="+8"/>
+        <location line="+8"/>
         <source>Restarting the language server…</source>
         <translation type="unfinished"></translation>
     </message>
@@ -158375,34 +157463,28 @@ Activate to open it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/package_document_actions.cpp" line="-319689724"/>
         <source>Open Package Draft (.sloppackage)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-323302234"/>
         <source>Open Package Draft</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-326935026"/>
         <source>Choose the complete .sloppackage draft directory.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-330588085"/>
-        <location line="-334261382"/>
         <source>Save Package Draft</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-337954945"/>
         <location filename="../src/app/package_recovery_actions.cpp" line="+118"/>
         <source>Package Draft Directory (*.sloppackage)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/package_recovery_actions.cpp" line="+4"/>
+        <location line="+4"/>
         <source>Replace Package Draft</source>
         <translation type="unfinished"></translation>
     </message>
@@ -158575,46 +157657,41 @@ Activate to open it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/code_navigation_actions.cpp" line="-750833422"/>
-        <location filename="../src/app/package_document_actions.cpp" line="-341668773"/>
         <source>New Folder…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="../src/app/application_shell.cpp" line="-8372"/>
-        <location filename="../src/app/package_document_actions.cpp" line="-345402865"/>
         <source>Rename Folder…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/package_document_actions.cpp" line="-349157219"/>
-        <location line="-352931834"/>
         <source>Delete Folder</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/level_preview_actions.cpp" line="-2227378"/>
-        <location line="-2478452"/>
+        <location filename="../src/app/level_preview_actions.cpp" line="-13778430"/>
+        <location line="-16256882"/>
         <source>Open a package or asset folder for material previews.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2738662"/>
+        <location line="-18995544"/>
         <source>Level material preview status</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3008004"/>
+        <location line="-22003548"/>
         <source>Loading level materials</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3286471"/>
+        <location line="-25290019"/>
         <source>Show textures in the level camera</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3574062"/>
+        <location line="-28864081"/>
         <source>Use package images and static shader previews on brushes, patches and placed models.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -158825,67 +157902,67 @@ Activate to open it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/level_preview_actions.cpp" line="-3870758"/>
+        <location filename="../src/app/level_preview_actions.cpp" line="-32734839"/>
         <source>Camera speed</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4176540"/>
+        <location line="-36911379"/>
         <source>Reload material images from the current package and staged changes.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4491400"/>
+        <location line="-41402779"/>
         <source>Inspect image sources, original dimensions and unsupported material effects.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4815336"/>
+        <location line="-46218115"/>
         <source>Cancel loading the level preview.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5148334"/>
+        <location line="-51366449"/>
         <source>Level Materials</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5490388"/>
+        <location line="-56856837"/>
         <source>Level material resolution details</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5841497"/>
+        <location line="-62698334"/>
         <source>Read-only material and model appearance results, including source files, skin hashes, omitted surfaces and diagnostics.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-6201614"/>
+        <location line="-68899948"/>
         <source>Loading level materials and geometry…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-6570705"/>
+        <location line="-75470653"/>
         <source>Level preview cancelled. Reload to try again.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-6948769"/>
+        <location line="-82419422"/>
         <source>Level preview failed: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-7335777"/>
+        <location line="-89755199"/>
         <source>Materials %1/%2 · Models %3/%4</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-7731723"/>
+        <location line="-97486922"/>
         <source> · See Details</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-8136604"/>
+        <location line="-105623526"/>
         <source> · First %1 triangles</source>
         <translation type="unfinished"></translation>
     </message>
@@ -159131,53 +158208,42 @@ Activate to open it.</source>
     </message>
     <message>
         <location line="+3"/>
-        <location filename="../src/app/code_split_actions.cpp" line="-102262531"/>
         <source>The caret moved. Request Quick Info again.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/code_split_actions.cpp" line="-103904559"/>
-        <location line="-105559423"/>
         <source>%1:%2:%3</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-107227191"/>
         <source>Loading symbol information…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-108907852"/>
         <source>The source snapshot changed. Request Quick Info again.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-110601377"/>
         <source>Put the caret on a name for its Quick Info.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-112307759"/>
         <source>No declaration of %1 in this file or the project index. A connected language server can tell more.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-114026986"/>
         <source>%1 in %2, line %3</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-115759057"/>
         <source> · in %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-117503971"/>
         <source> · builtin #%1</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-119261724"/>
         <source>%n other declaration(s); Show All Definitions (Ctrl+F12) lists them.</source>
         <translation>
             <numerusform>%n other declaration; Show All Definitions (Ctrl+F12) lists them.</numerusform>
@@ -159185,7 +158251,6 @@ Activate to open it.</source>
         </translation>
     </message>
     <message>
-        <location line="-121032314"/>
         <location filename="../src/app/code_signature_actions.cpp" line="+207"/>
         <source>Project index</source>
         <translation type="unfinished"></translation>
@@ -159432,13 +158497,12 @@ Activate to open it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/code_navigation_actions.cpp" line="-757137560"/>
         <location filename="../src/app/code_rename.cpp" line="-36"/>
         <source>New name for %1:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/code_rename.cpp" line="+1"/>
+        <location line="+1"/>
         <location line="+33"/>
         <source>Preview Rename</source>
         <translation type="unfinished"></translation>
@@ -159686,68 +158750,68 @@ Activate to open it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/level_geometry_actions.cpp" line="-35259543"/>
+        <location filename="../src/app/level_geometry_actions.cpp" line="-595621618"/>
         <source>Vertex Editing</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="../src/app/application_shell.cpp" line="+2179"/>
-        <location filename="../src/app/level_geometry_actions.cpp" line="-36758935"/>
+        <location filename="../src/app/level_geometry_actions.cpp" line="-632380553"/>
         <source>Groups</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/level_geometry_actions.cpp" line="-38291314"/>
+        <location filename="../src/app/level_geometry_actions.cpp" line="-670671867"/>
         <source>Wrap/Merge</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-39856679"/>
+        <location line="-710528546"/>
         <source>Build a convex hull, filling gaps. Whole brushes are replaced; picked components form a new brush and retain the originals. Uses current material and any placed clipper points.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-41455028"/>
+        <location line="-751983574"/>
         <source>Wrap/Merge with Points…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-43086360"/>
+        <location line="-795069934"/>
         <source>Preview a convex hull with up to three extra XYZ points. Picked components retain their original objects.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-44750673"/>
+        <location line="-839820607"/>
         <source>Open Group</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-46447967"/>
+        <location line="-886268574"/>
         <source>Edit the selected group&apos;s contents. Objects outside it remain visible and protected.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-48178240"/>
+        <location line="-934446814"/>
         <source>Close Group</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-49941492"/>
+        <location line="-984388306"/>
         <source>Return to the parent group and select the group just closed.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-51737721"/>
+        <location line="-1036126027"/>
         <source>Close All Groups</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-53566927"/>
+        <location line="-1089692954"/>
         <source>Return to the map and restore the previous creation destination.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-55429104"/>
+        <location line="-1145122058"/>
         <location filename="../src/app/level_view_actions.cpp" line="-67"/>
         <source>Edit Vertices</source>
         <translation type="unfinished"></translation>
@@ -160404,27 +159468,27 @@ Activate to open it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/level_geometry_actions.cpp" line="-57324209"/>
+        <location filename="../src/app/level_geometry_actions.cpp" line="-1202446267"/>
         <source>Could not snap the vertices: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-59252238"/>
+        <location line="-1261698505"/>
         <source>The selected brushes&apos; vertices are already on grid %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-61213190"/>
+        <location line="-1322911695"/>
         <source>No brush changed.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-63207061"/>
+        <location line="-1386118756"/>
         <source>Brush vertices snapped to the grid</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-65233848"/>
+        <location line="-1451352604"/>
         <source>Snapped the vertices of %n brush(es) to grid %1.</source>
         <translation>
             <numerusform>Snapped the vertices of %n brush to grid %1.</numerusform>
@@ -160432,12 +159496,12 @@ Activate to open it.</source>
         </translation>
     </message>
     <message>
-        <location line="-67293539"/>
+        <location line="-1518646143"/>
         <source>Hollow Touching</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-69386119"/>
+        <location line="-1588032262"/>
         <source>Hollowed %n brush(es) into walls %1 units thick that meet without overlapping.</source>
         <translation>
             <numerusform>Hollowed %n brush into walls %1 units thick that meet without overlapping.</numerusform>
@@ -160445,22 +159509,22 @@ Activate to open it.</source>
         </translation>
     </message>
     <message>
-        <location line="-71511582"/>
+        <location line="-1659543844"/>
         <source>Select brushes, or a brush entity, to make rooms of.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-73669913"/>
+        <location line="-1733213757"/>
         <source>Could not make the room: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-75861109"/>
+        <location line="-1809074866"/>
         <source>Level map rooms made</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-78085167"/>
+        <location line="-1887160033"/>
         <source>Made %n room(s) with walls %1 units thick outside them.</source>
         <translation>
             <numerusform>Made %n room with walls %1 units thick outside them.</numerusform>
@@ -160468,7 +159532,7 @@ Activate to open it.</source>
         </translation>
     </message>
     <message numerus="yes">
-        <location line="-80342082"/>
+        <location line="-1967502115"/>
         <source>Caulked %n hidden wall face(s) with %1.</source>
         <translation>
             <numerusform>Caulked %n hidden wall face with %1.</numerusform>
@@ -160476,92 +159540,76 @@ Activate to open it.</source>
         </translation>
     </message>
     <message>
-        <location line="-82631852"/>
+        <location line="-2050133967"/>
         <source>This game has no caulk material, so the walls keep their textures; name one in Make Room Options.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-84954468"/>
+        <location line="-2135088435"/>
         <source>Make Room Options</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-87309923"/>
         <source>&amp;Caulk the wall faces the room does not see</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-89698215"/>
         <source>Every wall face except the one facing the room takes the caulk material, so the compiler leaves it out. Faces lining an open face keep its material.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-92119340"/>
         <source>Caulk material</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-94573296"/>
         <source>Leave empty to use the game&apos;s own caulk: common/caulk in Quake III and skip in Quake. Quake II has none, so name a material its assets provide.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-97060081"/>
         <source>Leave picked faces &amp;open</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-99579693"/>
         <source>Faces picked in face mode, with Select Textured or in the camera get no wall, so they become openings; the walls beside them stop flush with them.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-102132124"/>
         <source>Caulk &amp;material</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-104717367"/>
         <source>Caulk material in use</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-107335418"/>
         <source>Make Room options validation</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-109986270"/>
         <source>No game caulk: name a material</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-112669916"/>
         <source>Walls keep the brush&apos;s textures.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-115386355"/>
         <source>This map&apos;s game has no caulk material, so walls keep the brush&apos;s textures until you name one.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-118135586"/>
         <source>Hidden wall faces on this map take %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-120917585"/>
         <source>Unable to save the Make Room options.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-123732339"/>
         <source>The selection holds no part of a brush entity.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-126579839"/>
         <source>Selected %n object(s), brush entities whole.</source>
         <translation>
             <numerusform>Selected %n object, brush entities whole.</numerusform>
@@ -160569,32 +159617,26 @@ Activate to open it.</source>
         </translation>
     </message>
     <message>
-        <location line="-129460075"/>
         <source>Select Quake III patches first.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-132373041"/>
         <source>Could not change the patches: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-135318733"/>
         <source>The patches are already that way; nothing changed.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-138297148"/>
         <source>Level patches changed</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-141308280"/>
         <source>%1 × %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-144352126"/>
         <source>Changed %n patch(es); now %1.</source>
         <translation>
             <numerusform>Changed %n patch; now %1.</numerusform>
@@ -160602,52 +159644,42 @@ Activate to open it.</source>
         </translation>
     </message>
     <message>
-        <location line="-147428679"/>
         <source>Select Quake III patches to thicken.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-150537934"/>
         <source>Thicken Patch</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-153679884"/>
         <source>Thickness in map units</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-156854528"/>
         <source>How far behind the surface the copy goes; negative thickens in front of it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-160061863"/>
         <source>Direction to thicken in</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-163301888"/>
         <source>Along the surface&apos;s normals</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-166574602"/>
         <source>Along X</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-169880004"/>
         <source>Along Y</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-173218093"/>
         <source>Along Z</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-176588868"/>
         <source>Close the open edges with walls</source>
         <translation type="unfinished"></translation>
     </message>
@@ -160750,152 +159782,122 @@ Activate to open it.</source>
     </message>
     <message>
         <location line="+4"/>
-        <location filename="../src/app/level_geometry_actions.cpp" line="-179992326"/>
         <source>Thickness</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/level_geometry_actions.cpp" line="-183428460"/>
         <source>All but the picked faces</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-186897269"/>
         <source>Leave the picked faces alone: they get no wall, or stay where they are. NetRadiant Custom&apos;s -faces.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-190398752"/>
         <source>Only the picked faces</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-193932908"/>
         <source>Work on the picked faces only; a brush with none picked is left as it is. NetRadiant Custom&apos;s +faces.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-197499736"/>
         <source>All but those facing the 2D view</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-201099235"/>
         <source>Leave alone the faces of each brush that face along the active 2D view&apos;s axis, either way: in the top view, the floor and ceiling. NetRadiant Custom&apos;s -proj.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-204731402"/>
         <source>All but those facing the camera</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-208396236"/>
         <source>Leave alone the faces of each brush that face along the 3D camera&apos;s view, either way, so hollowing makes a passage the way the camera looks. NetRadiant Custom&apos;s -cam.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-212093734"/>
         <source>Faces the CSG Tool works on</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-215823895"/>
         <source>Which faces of each brush the CSG Tool leaves alone.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-219586715"/>
         <source>Caulk hidden faces</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-223382192"/>
         <source>Hidden wall faces take the caulk material Make Room Options names, or the game&apos;s own. Without the inner brush that is every wall face the room does not see; with it, the faces between the walls and the inner brush.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-227210324"/>
         <source>Keep inner brush</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-231071109"/>
         <source>Keep the brush the walls grow from, or what the walls leave of it inside them, instead of removing it. NetRadiant Custom&apos;s Remove inner brush, turned round.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-234964535"/>
         <source>CSG Tool caulk material</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-238890568"/>
         <source>Unable to save the CSG Tool&apos;s options.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-242849195"/>
         <source>CSG Tool thickness set to the grid, %1 units.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-246840380"/>
         <source>Walls keep the brushes&apos; materials.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-250864122"/>
         <source>This map&apos;s game has no caulk material, so walls keep their materials until Make Room Options names one.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-254920420"/>
         <source>Hidden faces take %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-259009267"/>
         <source>Open the Levels page with a Quake-family map to use the CSG Tool.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-263130647"/>
         <source>Select brushes, or a brush entity, in a Quake-family map to use the CSG Tool.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-267284552"/>
         <source>Show a 2D view to leave out the faces facing it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-271470973"/>
         <source>Show the 3D camera to leave out the faces facing it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-275689897"/>
         <source>Could not shrink the brushes: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-279941324"/>
         <source>Could not expand the brushes: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-284225251"/>
         <source>Level map brushes shrunk</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-288541678"/>
         <source>Level map brushes expanded</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-292890602"/>
         <source>Shrank %n brush(es) by %1 units.</source>
         <translation>
             <numerusform>Shrank %n brush by %1 units.</numerusform>
@@ -160903,7 +159905,6 @@ Activate to open it.</source>
         </translation>
     </message>
     <message numerus="yes">
-        <location line="-297272022"/>
         <source>Expanded %n brush(es) by %1 units.</source>
         <translation>
             <numerusform>Expanded %n brush by %1 units.</numerusform>
@@ -160911,7 +159912,6 @@ Activate to open it.</source>
         </translation>
     </message>
     <message numerus="yes">
-        <location line="-301685908"/>
         <source>Built %n wall(s).</source>
         <translation>
             <numerusform>Built %n wall.</numerusform>
@@ -160919,7 +159919,6 @@ Activate to open it.</source>
         </translation>
     </message>
     <message numerus="yes">
-        <location line="-306132258"/>
         <source>Kept %n inner brush(es).</source>
         <translation>
             <numerusform>Kept %n inner brush.</numerusform>
@@ -160927,8 +159926,6 @@ Activate to open it.</source>
         </translation>
     </message>
     <message numerus="yes">
-        <location line="-310611069"/>
-        <location line="-315122518"/>
         <source>Left %n face(s) open.</source>
         <translation>
             <numerusform>Left %n face open.</numerusform>
@@ -160936,7 +159933,6 @@ Activate to open it.</source>
         </translation>
     </message>
     <message numerus="yes">
-        <location line="-319666602"/>
         <source>Caulked %n hidden face(s) with %1.</source>
         <translation>
             <numerusform>Caulked %n hidden face with %1.</numerusform>
@@ -160944,32 +159940,26 @@ Activate to open it.</source>
         </translation>
     </message>
     <message>
-        <location line="-324243319"/>
         <source>This game has no caulk material, so the walls keep their materials; name one in Make Room Options.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-328852489"/>
         <source>Each patch keeps its shape; the thickened copy faces away from it and joins its entity.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-333494108"/>
         <source>Thicken</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-338168162"/>
         <source>Could not thicken: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-342874648"/>
         <source>Level patches thickened</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-347613566"/>
         <location filename="../src/app/level_patch_convert_deform_actions.cpp" line="-50"/>
         <source>%n patch(es) made</source>
         <translation>
@@ -160978,7 +159968,7 @@ Activate to open it.</source>
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/level_patch_convert_deform_actions.cpp" line="+3"/>
+        <location line="+3"/>
         <source>Thickened %n patch(es); the new pieces are selected.</source>
         <translation>
             <numerusform>Thickened %n patch; the new pieces are selected.</numerusform>
@@ -161278,15 +160268,14 @@ Activate to open it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/code_tab_actions.cpp" line="-52036922"/>
-        <location filename="../src/app/level_prefab_actions.cpp" line="+0"/>
+        <location line="+0"/>
         <location filename="../src/app/material_actions.cpp" line="-250"/>
         <location line="+18"/>
         <source>Package save pending</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/level_prefab_actions.cpp" line="+1"/>
+        <location line="+1"/>
         <source>Prefab staged at %1. Save the package to publish it.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -161636,13 +160625,12 @@ Activate to open it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/level_geometry_actions.cpp" line="-352386000"/>
-        <location filename="../src/app/level_material_paint_actions.cpp" line="+15"/>
+        <location line="+15"/>
         <source>Navigate</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/level_material_paint_actions.cpp" line="+0"/>
+        <location line="+0"/>
         <location filename="../src/app/level_view_actions.cpp" line="-799"/>
         <source>Paint</source>
         <translation type="unfinished"></translation>
@@ -161750,19 +160738,19 @@ Activate to open it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/level_material_paint_actions.cpp" line="-96"/>
-        <location line="-190"/>
+        <location filename="../src/app/level_material_paint_actions.cpp" line="-127"/>
+        <location line="-317"/>
         <source>Cancel Stroke</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-312"/>
-        <location line="-461"/>
+        <location line="-629"/>
+        <location line="-1090"/>
         <source>Cancel material stroke</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1180"/>
+        <location line="+2284"/>
         <source>Draw Brush · Drag a footprint; wheel changes depth. Release creates the brush; Escape cancels.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -162235,57 +161223,46 @@ Activate to open it.</source>
     </message>
     <message>
         <location line="+1"/>
-        <location filename="../src/app/level_geometry_actions.cpp" line="-357191379"/>
         <source>Direction</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/level_geometry_actions.cpp" line="-362029697"/>
         <source>Use Work Zone</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-366900954"/>
         <source>Use the last selection&apos;s depth on the chosen plane, or 0–64 in a new map.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-371805149"/>
         <source>Use Camera Surface</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-376742282"/>
         <source>Place the construction plane on the surface at the centre of the camera and extend towards the camera. Sloped faces use their nearest axis plane.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-381712351"/>
         <source>Numeric Brush…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-386715356"/>
         <source>Create a brush using exact bounds and a primitive preview.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-391751265"/>
         <source>Cancel Draft</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-396820077"/>
         <source>Cancel brush draft</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-401921790"/>
         <source>Brush drawing status</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-407056349"/>
         <source>The map, selection, creation layer or material changed. The brush draft was cancelled.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -162794,88 +161771,88 @@ Activate to open it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/model_browser_appearance.cpp" line="-2867303"/>
-        <location line="-3047788"/>
+        <location filename="../src/app/model_browser_appearance.cpp" line="-33622261"/>
+        <location line="-36670049"/>
         <source>Model preview appearance</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3234081"/>
+        <location line="-39904130"/>
         <source>Preview surface</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3426181"/>
+        <location line="-43330311"/>
         <source>Material slot</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3624087"/>
+        <location line="-46954398"/>
         <source>MDL skin</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3827798"/>
+        <location line="-50782196"/>
         <source>Skin member</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4037313"/>
+        <location line="-54819509"/>
         <source>Changes this preview only. Author material bindings and skins in the Mesh Editor.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4252628"/>
+        <location line="-59072137"/>
         <source>Skin File…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4473741"/>
+        <location line="-63545878"/>
         <source>Preview package skin</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4700646"/>
+        <location line="-68246524"/>
         <source>Reset preview appearance</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4933199"/>
+        <location line="-73179723"/>
         <source>This surface names no material.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5171380"/>
+        <location line="-78351103"/>
         <source>No material declares %1; Textures shows its image instead: %2.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5415358"/>
+        <location line="-83766461"/>
         <source>Choose an exact package entry with Quake III surface-to-shader bindings for this preview.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5665127"/>
+        <location line="-89431588"/>
         <source>Return to the model&apos;s primary material slots and first embedded skin member.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5920683"/>
+        <location line="-95352271"/>
         <source>Show the surface material in Materials</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-6182025"/>
+        <location line="-101534296"/>
         <source>Open the preview surface&apos;s shader or material in the Materials workbench, or its image in Textures when no material declares it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-6449148"/>
+        <location line="-107983444"/>
         <source>Preview appearance details</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-6722051"/>
+        <location line="-114705495"/>
         <source>Selected material bindings or verified package skin input. Preview choices do not change exported or edited source bindings.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -163244,125 +162221,100 @@ Activate to open it.</source>
     </message>
     <message>
         <location line="+2"/>
-        <location filename="../src/app/level_geometry_actions.cpp" line="-412224311"/>
         <source>Prefabs</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/level_geometry_actions.cpp" line="-417425673"/>
         <source>Library</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-422660427"/>
         <source>Insert…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-427928572"/>
         <source>Preview, position and turn the chosen prefab, then insert it as one undo step.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-433230107"/>
         <source>Save Selection…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-438565031"/>
         <source>Save the selection as a prefab file, with its asset references and an anchor.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-443933336"/>
         <source>Reload Prefabs</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-449335022"/>
         <source>Look for prefabs in the project and package again.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-454770037"/>
         <source>Open a package to browse its models.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-460238377"/>
         <source>This package has no MDL, MD2, MD3 or OBJ models.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-465739952"/>
         <source>%1 · %2 triangles · %3 × %4 × %5 units</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-471274518"/>
         <source>Models are placed as %1 entities with their model key set; SlopMap3 bakes them into the map.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-476842063"/>
         <source>Doom maps take their sounds from sectors and things, not speakers.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-482442580"/>
         <source>Sounds are placed as %1 entities with their noise key set.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-488076295"/>
         <source>Open a package to browse its sounds.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-493743204"/>
         <source>This package has no WAV, Ogg or Doom sounds.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-499443638"/>
-        <location line="-505177235"/>
         <source>Choose a sound to see and hear it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-510944234"/>
         <source>Prefabs saved in the project folder and in the open package. Drag one onto a 2D view to place it there, or press Enter or double-click to insert it with a preview.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-516744393"/>
         <source>Reading %1…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-522577693"/>
         <source>Choose a sound to play.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-528444089"/>
         <source>Prefabs keep their brushes, entities and asset references; inserting gives their target names fresh, unique values.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-534343580"/>
         <source>Prefabs are for Quake-family maps.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/code_navigation_actions.cpp" line="-763484117"/>
-        <location filename="../src/app/code_problems_actions.cpp" line="-654300158"/>
         <location filename="../src/app/level_asset_browsers.cpp" line="+17"/>
         <source>Project</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/level_asset_browsers.cpp" line="+41"/>
+        <location line="+41"/>
         <source>Open a project, or a package with prefabs, to see them here. Insert… opens any prefab file.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -163438,7 +162390,7 @@ Activate to open it.</source>
     </message>
     <message>
         <location line="+26"/>
-        <location filename="../src/app/level_filter_tag_actions.cpp" line="-548"/>
+        <location filename="../src/app/level_filter_tag_actions.cpp" line="-692"/>
         <location filename="../src/app/level_smart_tag_actions.cpp" line="-21"/>
         <location line="+20"/>
         <source>Make %1</source>
@@ -163888,270 +162840,216 @@ Activate to open it.</source>
     </message>
     <message>
         <location line="+3"/>
-        <location filename="../src/app/level_geometry_actions.cpp" line="-540276230"/>
-        <location line="-546242038"/>
         <source>Brush Tools</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/level_geometry_actions.cpp" line="-552241003"/>
         <source>Make Detail</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-558273124"/>
         <source>Make the selected brushes detail: the detail content flag in Quake II and III, func_detail in Quake.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-564338399"/>
         <source>Make Structural</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-570436824"/>
         <source>CSG Intersect</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-576568398"/>
         <source>Replace the selected brushes with the one brush where they all overlap, as TrenchBroom&apos;s CSG Intersect does.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-582733119"/>
         <source>Drop to Floor</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-588930986"/>
         <source>Move the selected point entities straight down onto the surface beneath them, keeping each class&apos;s height above it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-595161997"/>
         <source>Shear Tool</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-601426141"/>
         <source>Shear…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-607723417"/>
         <source>Slant the selection: points slide along one axis by how far they lie along another, as TrenchBroom&apos;s shear tool does.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-614053823"/>
         <source>Camera Surface</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-620417358"/>
         <source>Raise Surface at Crosshair</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-626814021"/>
         <source>Raise the Doom floor or ceiling under the camera&apos;s crosshair by 8 units, as Doom Builder&apos;s visual mode does.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-633243810"/>
         <source>Lower Surface at Crosshair</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-639706724"/>
         <source>Lower the Doom floor or ceiling under the camera&apos;s crosshair by 8 units.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-646202761"/>
         <source>Brighten Sector at Crosshair</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-652731920"/>
         <source>Raise the light of the Doom sector under the camera&apos;s crosshair by 16.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-659294199"/>
         <source>Darken Sector at Crosshair</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-665889597"/>
         <source>Lower the light of the Doom sector under the camera&apos;s crosshair by 16.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-672518111"/>
         <source>Nudge Texture Left at Crosshair</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-679179740"/>
         <source>Slide the texture of the Doom wall under the camera&apos;s crosshair one unit left.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-685874482"/>
         <source>Nudge Texture Right at Crosshair</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-692602336"/>
         <source>Slide the texture of the Doom wall under the camera&apos;s crosshair one unit right.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-699363300"/>
         <source>Nudge Texture Up at Crosshair</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-706157373"/>
         <source>Slide the texture of the Doom wall under the camera&apos;s crosshair one unit up.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-712984553"/>
         <source>Nudge Texture Down at Crosshair</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-719844839"/>
         <source>Slide the texture of the Doom wall under the camera&apos;s crosshair one unit down.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-726738229"/>
         <source>Drag Textures in Camera</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-733664722"/>
         <source>Drag a Doom wall&apos;s texture with the left button in the camera to slide its offsets, as in Doom Builder&apos;s visual mode; the camera follows as you drag, letting go makes one undo step and Escape puts the texture back.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-740624309"/>
         <source>Align Textures at Crosshair</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-747616989"/>
         <source>Line up the textures of the walls joined to the one under the camera&apos;s crosshair, as Doom Builder&apos;s auto-align does: they run on across each join and keep their rows level.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-754642759"/>
         <source>Align Wall Textures</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-761701618"/>
         <source>Line up the textures of the walls joined to the first selected linedef, along the selected linedefs when there are several.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-768793564"/>
         <source>Make Sector Mode</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-775918596"/>
         <source>Click inside a closed shape of lines in the Top view to make a sector of it, islands of lines inside included, as Doom Builder&apos;s Make Sectors mode does. Escape or the command again turns it off.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-783076705"/>
         <source>Curve Linedefs…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-790267890"/>
         <source>Bend the selected Doom linedefs into arcs of several linedefs, as Doom Builder&apos;s curve mode does.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-797492148"/>
         <source>Align</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-804749478"/>
         <source>Align Left</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-812039880"/>
         <source>Line the selected objects up on the selection&apos;s left edge in the active 2D view.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-819363352"/>
         <source>Align Right</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-826719894"/>
         <source>Line the selected objects up on the selection&apos;s right edge in the active 2D view.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-834109504"/>
         <source>Align Top</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-841532182"/>
         <source>Line the selected objects up on the selection&apos;s top edge in the active 2D view.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-848987926"/>
         <source>Align Bottom</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-856476736"/>
         <source>Line the selected objects up on the selection&apos;s bottom edge in the active 2D view.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-863998610"/>
         <source>Centre Horizontally</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-871553547"/>
         <source>Line the selected objects&apos; centres up across the active 2D view.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-879141545"/>
         <source>Centre Vertically</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-886762603"/>
         <source>Line the selected objects&apos; centres up down the active 2D view.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-894416718"/>
-        <location line="-902103853"/>
         <location filename="../src/app/level_sidebar_actions.cpp" line="+45"/>
         <source>Region</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/level_sidebar_actions.cpp" line="+1"/>
+        <location line="+1"/>
         <source>Set Region to Selection</source>
         <translation type="unfinished"></translation>
     </message>
@@ -164461,17 +163359,14 @@ Activate to open it.</source>
     </message>
     <message>
         <location line="+11"/>
-        <location filename="../src/app/level_geometry_actions.cpp" line="-909823015"/>
         <source>Find</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/level_geometry_actions.cpp" line="-917574203"/>
         <source>Replace with</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-925357404"/>
         <source>%n entit(y)(ies) match.</source>
         <translation>
             <numerusform>%n entity match.</numerusform>
@@ -164479,17 +163374,14 @@ Activate to open it.</source>
         </translation>
     </message>
     <message>
-        <location line="-933172603"/>
         <source>Could not replace the values: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-941019797"/>
         <source>Key values replaced</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-948898984"/>
         <source>Replaced %1 on %n entit(y)(ies).</source>
         <translation>
             <numerusform>Replaced %1 on %n entity.</numerusform>
@@ -164497,22 +163389,16 @@ Activate to open it.</source>
         </translation>
     </message>
     <message>
-        <location line="-956810157"/>
         <source>Select objects to shear.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-964753301"/>
         <source>Shear Selection</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-972728873"/>
-        <location line="-980736414"/>
-        <location line="-988775802"/>
-        <location line="-996847305"/>
         <location filename="../src/app/level_patch_convert_deform_actions.cpp" line="+51"/>
-        <location filename="../src/app/level_shapes_panel.cpp" line="-49476346"/>
+        <location filename="../src/app/level_shapes_panel.cpp" line="-1394819150"/>
         <location filename="../src/app/level_sidebar_panels.cpp" line="+262"/>
         <location line="+12"/>
         <location line="+108"/>
@@ -164612,40 +163498,40 @@ Activate to open it.</source>
     </message>
     <message>
         <location line="+1"/>
-        <location filename="../src/app/level_shapes_panel.cpp" line="-50692392"/>
-        <location line="-51923923"/>
-        <location line="-53170764"/>
-        <location line="-54432913"/>
+        <location filename="../src/app/level_shapes_panel.cpp" line="-1445511542"/>
+        <location line="-1497435465"/>
+        <location line="-1550606229"/>
+        <location line="-1605039142"/>
         <source>Segments</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/level_shapes_panel.cpp" line="-55710369"/>
+        <location filename="../src/app/level_shapes_panel.cpp" line="-1660749511"/>
         <source>Bulge</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-57003131"/>
+        <location line="-1717752642"/>
         <source>A positive bulge curves towards each linedef&apos;s front side, a negative one towards its back. Rebuild the nodes before playing.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-58311194"/>
+        <location line="-1776063836"/>
         <source>Curve</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-59634548"/>
+        <location line="-1835698384"/>
         <source>Could not curve the linedefs: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-60973190"/>
+        <location line="-1896671574"/>
         <source>Level map linedefs curved</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-62327117"/>
+        <location line="-1958998691"/>
         <source>Curved %n linedef(s). Rebuild the nodes before playing the map.</source>
         <translation>
             <numerusform>Curved %n linedef. Rebuild the nodes before playing the map.</numerusform>
@@ -164653,22 +163539,20 @@ Activate to open it.</source>
         </translation>
     </message>
     <message>
-        <location line="-63696305"/>
+        <location line="-2022694996"/>
         <source>Could not align: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-65080750"/>
+        <location line="-2087775746"/>
         <source>The selection is already aligned.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-66480449"/>
         <source>Level map objects aligned</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-67895399"/>
         <source>Aligned %n object(s) along %1.</source>
         <translation>
             <numerusform>Aligned %n object along %1.</numerusform>
@@ -164676,43 +163560,34 @@ Activate to open it.</source>
         </translation>
     </message>
     <message>
-        <location line="-69325469"/>
         <source>Make Brush Entity</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-70770659"/>
         <source>Class of the new brush entity</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-72230959"/>
         <source>Could not make the brush entity: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-73706365"/>
         <source>Brush entity made</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-75196872"/>
         <source>Made %1 (entity:%2). Its keys are in the Inspector; Undo puts the brushes back.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-76702472"/>
-        <location line="-78223126"/>
         <source>Could not move to the world: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-79758870"/>
         <source>Brushes moved to the world</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-81309701"/>
         <source>Moved %n brush(es) to the world; their entities went with their keys.</source>
         <translation>
             <numerusform>Moved %n brush to the world; their entities went with their keys.</numerusform>
@@ -165414,7 +164289,7 @@ Activate to open it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/level_filter_tag_actions.cpp" line="-1094"/>
+        <location filename="../src/app/level_filter_tag_actions.cpp" line="-1786"/>
         <location filename="../src/app/level_sidebar_panels.cpp" line="+15"/>
         <source>Show %1, %n object(s)</source>
         <translation>
@@ -165478,14 +164353,12 @@ Activate to open it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/level_geometry_actions.cpp" line="-1004951029"/>
-        <location line="-1013086883"/>
-        <location filename="../src/app/level_sidebar_panels.cpp" line="+1"/>
+        <location line="+1"/>
         <source>Regions are for Quake-family maps.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/level_sidebar_panels.cpp" line="+4"/>
+        <location line="+4"/>
         <source>No region: the views show the whole map. A region keeps them to one area and saves it as a map of its own.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -165802,237 +164675,190 @@ Activate to open it.</source>
         </translation>
     </message>
     <message>
-        <location filename="../src/app/release_actions.cpp" line="-21"/>
         <source>Release</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+8"/>
         <source>&amp;Package and Release…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1"/>
         <source>Package the project, a map, a model or textures with only your own files, write the release notes, and publish.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+2"/>
         <source>Package This &amp;Map…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1"/>
         <source>Release the open map with its build and every custom asset it uses, leaving the game&apos;s own files out.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+2"/>
         <source>Package This M&amp;odel…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1"/>
         <source>Release the selected model with its skins, shaders and images.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1"/>
         <source>Package These &amp;Textures…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1"/>
         <source>Release the selected texture&apos;s folder with the shader scripts that use it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1"/>
         <source>&amp;Record a Change…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1"/>
         <source>Add a line to the project&apos;s changelog for the next release.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1"/>
         <source>&amp;Index Game Assets</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+84"/>
         <source>untitled package</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+39"/>
         <source>Release written to %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+14"/>
         <source>Open or save a map in the project, then package it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+5"/>
         <source>Package This Map</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1"/>
         <source>The map has unsaved edits. A release reads the saved map and its last build. Save the map first?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+53"/>
         <source>Open a project to keep a changelog.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+5"/>
         <source>Record a Change</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+3"/>
         <source>The change goes into the Unreleased section of the project&apos;s changelog, and into the notes of the next release.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+6"/>
         <source>Change category</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+6"/>
         <source>Change to record</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1"/>
         <source>Describe a change, such as &quot;New arena: The Pit&quot;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+2"/>
         <source>&amp;Kind:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1"/>
         <source>&amp;Change:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+3"/>
         <source>Record</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+13"/>
         <source>The change was not recorded: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+3"/>
         <source>Recorded in %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+16"/>
         <source>Select a saved game installation to index.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+11"/>
         <source>%1 is already being indexed.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+3"/>
         <source>Index Game Assets</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1"/>
         <source>Reading the stock packages of %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+43"/>
         <source>Indexing cancelled; the previous index, if any, is unchanged.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+7"/>
         <source>%1: %2 stock files in %3 packages.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+7"/>
         <source>Indexed %1: %2 stock files.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1"/>
         <source>Indexing %1 was cancelled.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1"/>
         <source>Indexing %1 failed: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+18"/>
         <source>Cancelling…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+11"/>
         <source>indexing assets</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+4"/>
         <source>assets not indexed</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+3"/>
         <source>asset index unreadable</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+2"/>
         <source>assets indexed</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+0"/>
         <source>asset index out of date</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+12"/>
         <source>Open a project to package and release it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+15"/>
         <source>Not released yet</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+0"/>
         <source>Latest: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="+3"/>
         <source>%n unreleased change(s)</source>
         <translation>
             <numerusform>%n unreleased change</numerusform>
@@ -166040,17 +164866,14 @@ Activate to open it.</source>
         </translation>
     </message>
     <message>
-        <location line="+0"/>
         <source>No unreleased changes recorded</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1"/>
         <source>Record a change to start %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="+13"/>
         <source>%n file(s)</source>
         <translation>
             <numerusform>%n file</numerusform>
@@ -166058,19 +164881,16 @@ Activate to open it.</source>
         </translation>
     </message>
     <message>
-        <location line="+4"/>
         <source>%1 %2
 SHA-256 %3
 %4</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1"/>
         <source>Release %1, %2, %3, %4</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+4"/>
         <source>No releases yet. Package and Release writes the first.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -166195,7 +165015,6 @@ SHA-256 %3
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/level_geometry_actions.cpp" line="-1021255368"/>
         <source>Selection converted: %n component(s).</source>
         <translation>
             <numerusform>Selection converted: %n component.</numerusform>
@@ -166203,7 +165022,6 @@ SHA-256 %3
         </translation>
     </message>
     <message numerus="yes">
-        <location line="-1029456465"/>
         <source>Selected %n component(s).</source>
         <translation>
             <numerusform>Selected %n component.</numerusform>
@@ -167641,72 +166459,72 @@ SHA-256 %3
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/level_plan_pane_actions.cpp" line="-25578470"/>
+        <location filename="../src/app/level_plan_pane_actions.cpp" line="-600688993"/>
         <source>Show Top View</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-26322363"/>
+        <location line="-627011356"/>
         <source>Show or hide the Top plan pane in the three-plan layouts. One plan pane always stays visible; the map is unchanged.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-27076631"/>
+        <location line="-654087987"/>
         <source>Show Front View</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-27841273"/>
+        <location line="-681929260"/>
         <source>Show or hide the Front plan pane in the three-plan layouts. One plan pane always stays visible; the map is unchanged.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-28616288"/>
+        <location line="-710545548"/>
         <source>Show Side View</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-29401675"/>
+        <location line="-739947223"/>
         <source>Show or hide the Side plan pane in the three-plan layouts. One plan pane always stays visible; the map is unchanged.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-30197422"/>
+        <location line="-770144645"/>
         <source>One plan view always stays visible. Show another plan view before hiding this one.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-31003520"/>
+        <location line="-801148165"/>
         <source>The plan view choice could not be saved to these settings.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-31819927"/>
+        <location line="-832968092"/>
         <source>Top</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-32646643"/>
+        <location line="-865614735"/>
         <source>Front</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-33483663"/>
+        <location line="-899098398"/>
         <source>%1 view shown. Plan views: %2.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-34330986"/>
+        <location line="-933429384"/>
         <source>%1 view hidden. Plan views: %2.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-35188610"/>
+        <location line="-968617994"/>
         <source>%1 The choice applies to the three-plan layouts.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/level_map_inspector_actions.cpp" line="-649796"/>
+        <location filename="../src/app/level_map_inspector_actions.cpp" line="-3671062"/>
         <location filename="../src/app/level_scene_layer_actions.cpp" line="-135"/>
         <source>Layers</source>
         <translation type="unfinished"></translation>
@@ -168736,37 +167554,37 @@ SHA-256 %3
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/build_pipeline_actions.cpp" line="-4683391"/>
+        <location filename="../src/app/build_pipeline_actions.cpp" line="-60090164"/>
         <source>%1 (off)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4937850"/>
+        <location line="-65028014"/>
         <source>The project&apos;s own pipeline: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5199344"/>
+        <location line="-70227358"/>
         <source>Open a project to keep build pipelines with it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5467867"/>
+        <location line="-75695225"/>
         <source>The project manifest could not be read: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5743393"/>
+        <location line="-81438618"/>
         <source>The build pipelines could not be saved: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-6025911"/>
+        <location line="-87464529"/>
         <source>Build pipelines saved</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-6315421"/>
+        <location line="-93779950"/>
         <source>%n pipeline(s) of the project&apos;s own.</source>
         <translation>
             <numerusform>%n pipeline of the project&apos;s own.</numerusform>
@@ -168774,7 +167592,7 @@ SHA-256 %3
         </translation>
     </message>
     <message numerus="yes">
-        <location line="-6611921"/>
+        <location line="-100391871"/>
         <source>%n build pipeline(s) of the project&apos;s own saved.</source>
         <translation>
             <numerusform>%n build pipeline of the project&apos;s own saved.</numerusform>
@@ -168782,12 +167600,12 @@ SHA-256 %3
         </translation>
     </message>
     <message>
-        <location line="-6915388"/>
+        <location line="-107307259"/>
         <source>Run a Program from the Project?</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-7225819"/>
+        <location line="-114533078"/>
         <source>This build would start %n program(s) that are not among your configured compilers. A project, or a saved run beside a map, can come from someone else, so check the command line before running it.</source>
         <translation>
             <numerusform>This build would start %n program that are not among your configured compilers. A project, or a saved run beside a map, can come from someone else, so check the command line before running it.</numerusform>
@@ -168795,22 +167613,22 @@ SHA-256 %3
         </translation>
     </message>
     <message>
-        <location line="-7543211"/>
+        <location line="-122076289"/>
         <source>Trust and Run remembers your choice for %1 in your own settings, until the program changes.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-7867561"/>
+        <location line="-129943850"/>
         <source>Trust and Run</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-8198862"/>
+        <location line="-138142712"/>
         <source>Build not started</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-8537114"/>
+        <location line="-146679826"/>
         <source>%n program(s) not trusted.</source>
         <translation>
             <numerusform>%n program not trusted.</numerusform>
@@ -168818,22 +167636,22 @@ SHA-256 %3
         </translation>
     </message>
     <message>
-        <location line="-8882316"/>
+        <location line="-155562142"/>
         <source>Nothing was run.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-9234467"/>
+        <location line="-164796609"/>
         <source>Nothing was run: the program is not one of your configured compilers. Set it on the Toolchain tab, or choose Trust and Run.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-9593562"/>
+        <location line="-174390171"/>
         <source>Program trusted</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location line="-9959600"/>
+        <location line="-184349771"/>
         <source>%n program(s) trusted for this project.</source>
         <translation>
             <numerusform>%n program trusted for this project.</numerusform>
@@ -169754,14 +168572,12 @@ No %2 beside the map. Open Map Script creates one.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/code_navigation_actions.cpp" line="-769873463"/>
-        <location line="-776305596"/>
-        <location filename="../src/app/level_idtech4_actions.cpp" line="-55"/>
+        <location line="-55"/>
         <source>Created %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/level_idtech4_actions.cpp" line="+1"/>
+        <location line="+1"/>
         <source>Created %1; worldspawn&apos;s %2 key now starts its main function.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -169786,122 +168602,122 @@ No %2 beside the map. Open Map Script creates one.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/app/code_build_actions.cpp" line="-2328057"/>
+        <location filename="../src/app/code_build_actions.cpp" line="-23428373"/>
         <source>Build &amp;QuakeC Progs</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2491529"/>
+        <location line="-25919902"/>
         <source>Compile the progs.src nearest above the open file in the background, staying on the Code page; F4 then steps through its problems.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2660348"/>
+        <location line="-28580250"/>
         <source>Compile the QuakeC progs.src nearest above the open file without leaving this page. F4 then steps through its problems.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2834512"/>
+        <location line="-31414762"/>
         <source>Build QuakeC progs</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3014020"/>
+        <location line="-34428782"/>
         <source>Compiles the progs.src nearest above the open file in the background with the Build page&apos;s QuakeC pipeline.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3198831"/>
+        <location line="-37627613"/>
         <source>A build is already running; its problems are listed when it finishes.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3388935"/>
+        <location line="-41016548"/>
         <source>Open a QuakeC file, or a project with a progs.src, to build its progs.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3584331"/>
+        <location line="-44600879"/>
         <source>No progs.src was found beside %1 or in the folders above it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3784992"/>
+        <location line="-48385871"/>
         <source>The QuakeC pipeline %1 is not available.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3990905"/>
+        <location line="-52376776"/>
         <source>Building %1 in the background. F4 steps through its problems when it finishes.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4202031"/>
+        <location line="-56578807"/>
         <source>the entity definitions</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4418358"/>
+        <location line="-60997165"/>
         <source>the Levels materials</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4639866"/>
+        <location line="-65637031"/>
         <source>the Script Outline</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4866550"/>
+        <location line="-70503581"/>
         <source>Saved %1; also refreshed %2.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5098371"/>
+        <location line="-75601952"/>
         <source>the Build page&apos;s input</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5335325"/>
+        <location line="-80937277"/>
         <source>the map open in Levels</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5577407"/>
+        <location line="-86514684"/>
         <source>the progs.src above the file open in Code</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5824601"/>
+        <location line="-92339285"/>
         <source>Still looking for an input file in the project.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-6076892"/>
+        <location line="-98416177"/>
         <source>Find Compiler Input</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-6334279"/>
+        <location line="-104750456"/>
         <source>Looking for a %1 in %2.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-6596760"/>
+        <location line="-111347216"/>
         <source>Looking for a %1 in the project…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-6864329"/>
+        <location line="-118211545"/>
         <source>No %1 was found in the project&apos;s source folders.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-7136984"/>
+        <location line="-125348529"/>
         <source>Found %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-7414721"/>
+        <location line="-132763250"/>
         <source>the first one found in the project&apos;s source folders</source>
         <translation type="unfinished"></translation>
     </message>
@@ -170407,6 +169223,41 @@ No active issues (%n ignored).</numerusform>
         <translation>
             <numerusform>Selected %n object from the layer or group.</numerusform>
             <numerusform>Selected %n objects from the layer or group.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n entr(y)(ies)</source>
+        <translation>
+            <numerusform>%n entry</numerusform>
+            <numerusform>%n entries</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>No matches out of %n entr(y)(ies)</source>
+        <translation>
+            <numerusform>No matches out of %n entry</numerusform>
+            <numerusform>No matches out of %n entries</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Showing %1 of %n entr(y)(ies)</source>
+        <translation>
+            <numerusform>Showing %1 of %n entry</numerusform>
+            <numerusform>Showing %1 of %n entries</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Selected %n matching object(s) in the map.</source>
+        <translation>
+            <numerusform>Selected %n matching object in the map.</numerusform>
+            <numerusform>Selected %n matching objects in the map.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n entit(y)(ies) selected</source>
+        <translation>
+            <numerusform>%n entity selected</numerusform>
+            <numerusform>%n entities selected</numerusform>
         </translation>
     </message>
 </context>
@@ -170926,47 +169777,47 @@ No active issues (%n ignored).</numerusform>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-92"/>
+        <location line="-123"/>
         <source>Review audio speaker roles</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-177"/>
+        <location line="-300"/>
         <source>Speaker role controls</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-280"/>
+        <location line="-580"/>
         <source>Assign roles in source channel order. LFE and excluded channels still contribute to true peak, but not integrated loudness.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-400"/>
+        <location line="-980"/>
         <source>Speaker mapping scope</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-535"/>
+        <location line="-1515"/>
         <source>Measure loudness</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-683"/>
+        <location line="-2198"/>
         <source>Measure integrated loudness</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-836"/>
+        <location line="-3034"/>
         <source>Speaker layout preset</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-991"/>
+        <location line="-4025"/>
         <source>Custom</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+4031"/>
+        <location line="+12792"/>
         <source>Source channel order: %1</source>
         <translation type="unfinished"></translation>
     </message>
@@ -178236,53 +177087,53 @@ Verified bytes: %3 of %4</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-177"/>
+        <location line="-237"/>
         <source>No symbol information requested.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-351"/>
+        <location line="-588"/>
         <source>Quick Info status</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-580"/>
+        <location line="-1168"/>
         <source>Cancel</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-864"/>
+        <location line="-2032"/>
         <source>Cancel Quick Info request</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1201"/>
+        <location line="-3233"/>
         <source>Loading symbol information</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1590"/>
+        <location line="-4823"/>
         <source>Symbol documentation</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2030"/>
+        <location line="-6853"/>
         <source>Read-only symbol information from the connected language server. Text can be selected and copied.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2513"/>
+        <location line="-9366"/>
         <source>Loading Quick Info from %1 · %2…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3024"/>
+        <location line="-12390"/>
         <source>
 … Quick Info shows the full available documentation.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3562"/>
+        <location line="-15952"/>
         <source>
 Invalid or unsupported parts omitted: %1.</source>
         <translation type="unfinished"></translation>
@@ -185309,7 +184160,7 @@ Overwrite replaces that version with this text; Reload shows the file as it is n
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/model_viewport.cpp" line="-3454"/>
+        <location filename="../src/app/model_viewport.cpp" line="-5013"/>
         <location filename="../src/app/model_viewport_components.cpp" line="+450"/>
         <source>%n component(s) picked</source>
         <translation>

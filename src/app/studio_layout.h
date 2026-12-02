@@ -11,6 +11,7 @@
 
 #include <QFrame>
 #include <QLabel>
+#include <QLayout>
 #include <QMenuBar>
 #include <QTabWidget>
 #include <QString>
@@ -322,6 +323,34 @@ private:
 	QVBoxLayout* m_column = nullptr;
 	QWidget* m_detail = nullptr;
 	QString m_iconName;
+};
+
+// Wrapping horizontal flow layout for compact filter chips and sidebar action
+// buttons. Flows items across as many lines as fit the current width (mirrored
+// in right-to-left layouts) while keeping minimumSize() to a single item so a
+// narrow sidebar or 200% text scale never overflows horizontally.
+class WrapFlowLayout final : public QLayout {
+public:
+	explicit WrapFlowLayout(QWidget* parent = nullptr, int horizontalSpacing = 4, int verticalSpacing = 4);
+	~WrapFlowLayout() override;
+
+	void addItem(QLayoutItem* item) override;
+	[[nodiscard]] int count() const override;
+	[[nodiscard]] QLayoutItem* itemAt(int index) const override;
+	QLayoutItem* takeAt(int index) override;
+	[[nodiscard]] Qt::Orientations expandingDirections() const override;
+	[[nodiscard]] bool hasHeightForWidth() const override;
+	[[nodiscard]] int heightForWidth(int width) const override;
+	[[nodiscard]] QSize minimumSize() const override;
+	[[nodiscard]] QSize sizeHint() const override;
+	void setGeometry(const QRect& rect) override;
+
+private:
+	int doLayout(const QRect& rect, bool testOnly) const;
+
+	QVector<QLayoutItem*> m_items;
+	int m_hSpacing = 4;
+	int m_vSpacing = 4;
 };
 
 // Items laid out in as many equal columns as fit, up to a maximum, so a row

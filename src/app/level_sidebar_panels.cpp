@@ -3,6 +3,7 @@
 // see docs/CREDITS.md), and the View tab's display filters.
 
 #include "app/application_shell.h"
+#include "app/level_entity_property_delegate.h"
 #include "app/level_object_list.h"
 #include "app/level_object_model.h"
 #include "app/level_transform_layout.h"
@@ -14,6 +15,7 @@
 #include "app/studio_layout.h"
 #include "app/studio_sidebar.h"
 #include "app/studio_theme.h"
+#include "core/level_entity_colour.h"
 #include "core/level_idtech4.h"
 #include "core/entity_builtin_catalogue.h"
 #include "core/level_filter_tags.h"
@@ -28,6 +30,7 @@
 
 #include <QAction>
 #include <QCheckBox>
+#include <QColorDialog>
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QDialog>
@@ -47,6 +50,7 @@
 #include <QListWidget>
 #include <QPushButton>
 #include <QScopedValueRollback>
+#include <QShortcut>
 #include <QSignalBlocker>
 #include <QStatusBar>
 #include <QToolButton>
@@ -207,20 +211,36 @@ QListWidgetItem* checklistRow(QListWidget* list, OperationState state, const QSt
 
 void ApplicationShell::buildLevelMapSettings(SidebarPage* page)
 {
-	// Worldspawn: the map's own keys, edited in place.
+	// Worldspawn: the map's own keys, edited in place with full schema choices & colour pickers.
 	m_levelWorldspawn = new QTreeWidget;
 	m_levelWorldspawn->setObjectName(QStringLiteral("levelWorldspawn"));
 	m_levelWorldspawn->setAccessibleName(tr("Worldspawn keys"));
-	m_levelWorldspawn->setAccessibleDescription(tr("The map's worldspawn keys. Double-click or press F2 on a value to change it."));
+	m_levelWorldspawn->setAccessibleDescription(tr("The map's worldspawn keys. Double-click or press F2 on a value to change it; Delete removes a key."));
 	m_levelWorldspawn->setColumnCount(2);
 	m_levelWorldspawn->setHeaderLabels({tr("Key"), tr("Value")});
 	m_levelWorldspawn->setRootIsDecorated(false);
 	m_levelWorldspawn->setUniformRowHeights(true);
 	m_levelWorldspawn->setAlternatingRowColors(true);
 	m_levelWorldspawn->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed);
+	m_levelWorldspawn->setItemDelegate(new PropertyValueDelegate(m_levelWorldspawn));
 	m_levelWorldspawn->header()->setStretchLastSection(true);
-	m_levelWorldspawn->setColumnWidth(0, 120);
+	m_levelWorldspawn->setColumnWidth(0, 128);
 	m_levelWorldspawn->setMinimumHeight(140);
+	auto* deleteWorldspawnKey = new QShortcut(QKeySequence::Delete, m_levelWorldspawn, nullptr, nullptr, Qt::WidgetShortcut);
+	connect(deleteWorldspawnKey, &QShortcut::activated, this, &ApplicationShell::removeSelectedWorldspawnKey);
+	connect(m_levelWorldspawn, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem* item, int column) {
+		if (!item || column != 1 || !item->data(1, kColorKeyRole).toBool()) {
+			return;
+		}
+		LevelEntityColour current;
+		const QString sample = item->text(1).trimmed().isEmpty() ? QStringLiteral("1 1 1") : item->text(1);
+		if (parseLevelEntityColour(sample, &current)) {
+			const QColor chosen = QColorDialog::getColor(current.color(), this, tr("Colour for %1").arg(item->data(0, Qt::UserRole).toString()));
+			if (chosen.isValid() && chosen != current.color()) {
+				item->setText(1, formatLevelEntityColourLike({chosen.redF(), chosen.greenF(), chosen.blueF()}, &current));
+			}
+		}
+	});
 	connect(m_levelWorldspawn, &QTreeWidget::itemChanged, this, [this](QTreeWidgetItem* item, int column) {
 		if (m_fillingLevelWorldspawn || column != 1 || !item) {
 			return;
@@ -248,6 +268,9 @@ void ApplicationShell::buildLevelMapSettings(SidebarPage* page)
 	auto* addKey = worldspawn->addHeaderButton(QStringLiteral("plus"), tr("Add Key…"), tr("Add a key to worldspawn, such as message or _sunlight."));
 	addKey->setObjectName(QStringLiteral("levelWorldspawnAdd"));
 	connect(addKey, &QToolButton::clicked, this, [this]() { addLevelWorldspawnKey(); });
+	auto* removeKey = worldspawn->addHeaderButton(QStringLiteral("minus"), tr("Remove Key"), tr("Remove the selected worldspawn key (Delete)."));
+	removeKey->setObjectName(QStringLiteral("levelWorldspawnRemove"));
+	connect(removeKey, &QToolButton::clicked, this, &ApplicationShell::removeSelectedWorldspawnKey);
 	auto* select = worldspawn->addHeaderButton(QStringLiteral("crosshair"), tr("Select Worldspawn"),
 		tr("Select worldspawn and edit it in the inspector, with its definition's keys and flags."));
 	select->setObjectName(QStringLiteral("levelWorldspawnSelect"));
@@ -327,8 +350,38 @@ void ApplicationShell::addLevelWorldspawnKey(const QString& initialKey)
 	auto* value = new QLineEdit;
 	value->setObjectName(QStringLiteral("levelWorldspawnValue"));
 	value->setAccessibleName(tr("Value"));
+	auto* hint = new QLabel;
+	hint->setObjectName(QStringLiteral("levelWorldspawnHint"));
+	hint->setProperty("sidebarHint", true);
+	hint->setWordWrap(true);
+	hint->setTextFormat(Qt::PlainText);
+	const auto updateKeyHint = [&definition, key, value, hint]() {
+		const QString k = key->currentText().trimmed();
+		EntityKeyDefinition declared;
+		if (!definition.className.isEmpty() && definition.keyForName(k, &declared)) {
+			QString text = declared.description.isEmpty() ? declared.typeId : QStringLiteral("%1 — %2").arg(declared.typeId, declared.description);
+			if (!declared.choices.isEmpty()) {
+				QStringList opts;
+				for (const EntityKeyChoice& c : declared.choices) {
+					opts << QStringLiteral("%1=%2").arg(c.value, c.label);
+				}
+				text += QStringLiteral("\n") + QCoreApplication::translate("SlopStudioLevelSidebar", "Choices: %1").arg(opts.join(QStringLiteral(", ")));
+			}
+			hint->setText(text);
+			hint->show();
+			if (value->text().isEmpty() && !declared.defaultValue.isEmpty()) {
+				value->setPlaceholderText(declared.defaultValue);
+			}
+		} else {
+			hint->hide();
+			value->setPlaceholderText(QString());
+		}
+	};
+	connect(key, &QComboBox::currentTextChanged, &dialog, updateKeyHint);
+	updateKeyHint();
 	form->addRow(tr("Key"), key);
 	form->addRow(tr("Value"), value);
+	form->addRow(QString(), hint);
 	auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
 	connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
 	connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
@@ -348,6 +401,28 @@ void ApplicationShell::addLevelWorldspawnKey(const QString& initialKey)
 	}
 	recordActivity(tr("Worldspawn key changed"), key->currentText().trimmed(), QStringLiteral("level-map"), OperationState::Completed, tr("Unsaved map edit"));
 	refreshLevelMapWorkbench();
+}
+
+void ApplicationShell::removeSelectedWorldspawnKey()
+{
+	if (!m_levelWorldspawn || !m_levelWorldspawn->currentItem()) {
+		return;
+	}
+	const int world = worldspawnEntityId(m_levelMapDocument);
+	const QString key = m_levelWorldspawn->currentItem()->data(0, Qt::UserRole).toString();
+	if (world < 0 || key.isEmpty() || key.compare(QStringLiteral("classname"), Qt::CaseInsensitive) == 0) {
+		return;
+	}
+	QString error;
+	if (!editLevelMapWorldSettings(&m_levelMapDocument, [&](LevelMapDocument* document) {
+			return removeLevelMapEntityProperty(document, world, key, &error);
+		})) {
+		statusBar()->showMessage(tr("Could not remove %1: %2").arg(key, error), 4000);
+		return;
+	}
+	recordActivity(tr("Worldspawn key removed"), key, QStringLiteral("level-map"), OperationState::Completed, tr("Unsaved map edit"));
+	refreshLevelMapWorkbench();
+	statusBar()->showMessage(tr("Removed worldspawn %1. Undo puts it back.").arg(key), 4000);
 }
 
 void ApplicationShell::refreshLevelMapSettings()
@@ -374,6 +449,8 @@ void ApplicationShell::refreshLevelMapSettings()
 		const LevelMapEntity* world = worldspawnEntity(m_levelMapDocument);
 		m_levelWorldspawn->setEnabled(world != nullptr);
 		if (world) {
+			EntityClassDefinition worldDef;
+			const bool hasWorldDef = m_entityDefinitions.classForName(QStringLiteral("worldspawn"), &worldDef);
 			for (const LevelMapProperty& property : world->properties) {
 				if (property.key.compare(QStringLiteral("classname"), Qt::CaseInsensitive) == 0) {
 					continue;
@@ -381,7 +458,32 @@ void ApplicationShell::refreshLevelMapSettings()
 				auto* item = new QTreeWidgetItem(m_levelWorldspawn, {property.key, property.value});
 				item->setData(0, Qt::UserRole, property.key);
 				item->setFlags(item->flags() | Qt::ItemIsEditable);
-				item->setToolTip(1, property.value);
+				QString tip = property.value;
+				EntityKeyDefinition declared;
+				const bool hasDeclared = hasWorldDef && worldDef.keyForName(property.key, &declared);
+				if (hasDeclared) {
+					if (!declared.description.isEmpty()) {
+						tip = QStringLiteral("%1 = %2\n%3").arg(property.key, property.value, declared.description);
+					}
+					QStringList cVals;
+					QStringList cLabels;
+					populateEntityKeyChoices(declared, &cVals, &cLabels);
+					if (!cVals.isEmpty()) {
+						item->setData(1, kChoiceValuesRole, cVals);
+						item->setData(1, kChoiceLabelsRole, cLabels);
+					}
+				}
+				if ((hasDeclared && declared.type == EntityKeyType::Color) || isLevelEntityColourKeyName(property.key)) {
+					item->setData(1, kColorKeyRole, true);
+					LevelEntityColour col;
+					if (parseLevelEntityColour(property.value, &col)) {
+						item->setData(1, Qt::DecorationRole, col.color());
+					}
+					item->setIcon(0, studioIcon(QStringLiteral("palette"), StudioIconTone::Muted));
+					tip += QStringLiteral("\n") + tr("Double-click to pick the colour.");
+				}
+				item->setToolTip(0, tip);
+				item->setToolTip(1, tip);
 				if (property.key == current) {
 					m_levelWorldspawn->setCurrentItem(item);
 				}

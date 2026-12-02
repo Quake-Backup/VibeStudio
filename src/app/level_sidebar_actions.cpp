@@ -13,6 +13,7 @@
 #include "app/tile_grid.h"
 #include "app/studio_layout.h"
 #include "app/studio_sidebar.h"
+#include "app/studio_theme.h"
 #include "core/editor_profiles.h"
 #include "core/idtech4_decls.h"
 #include "core/level_idtech4.h"
@@ -46,6 +47,7 @@
 #include <QSplitter>
 #include <QStandardItemModel>
 #include <QStatusBar>
+#include <QTextBrowser>
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -157,25 +159,42 @@ void ApplicationShell::buildLevelSidebars(const LevelSidebarContent& content)
 
 	// Entities: the classes to place, what the chosen one is, and where it goes.
 	SidebarPage* entities = createLevelSidebarPage(QStringLiteral("entities"), false);
-	addLevelSidebarSection(entities, QStringLiteral("entities.classes"), tr("Classes"), content.palette, 1);
-	m_levelEntityClassInfo = new QLabel;
+	addLevelSidebarSection(entities, QStringLiteral("entities.classes"), tr("Classes"), content.palette, 2);
+	m_levelEntityClassInfo = new QTextBrowser;
 	m_levelEntityClassInfo->setObjectName(QStringLiteral("levelEntityClassInfo"));
-	m_levelEntityClassInfo->setWordWrap(true);
-	m_levelEntityClassInfo->setTextFormat(Qt::PlainText);
-	m_levelEntityClassInfo->setTextInteractionFlags(Qt::TextSelectableByMouse);
+	m_levelEntityClassInfo->setOpenExternalLinks(false);
+	m_levelEntityClassInfo->setMinimumHeight(88);
+	m_levelEntityClassInfo->setMaximumHeight(190);
 	m_levelEntityClassInfo->setAccessibleName(tr("About the chosen class"));
+	m_levelEntityClassInfo->setAccessibleDescription(tr("Displays description, bounds, keys, spawnflags, and source pack for the highlighted entity class or Doom thing."));
 	addLevelSidebarSection(entities, QStringLiteral("entities.about"), tr("About"), m_levelEntityClassInfo);
 	auto* place = new QWidget;
 	auto* placeLayout = new QVBoxLayout(place);
 	placeLayout->setContentsMargins(0, 0, 0, 0);
 	placeLayout->setSpacing(6);
+	auto* placeActionsWidget = new QWidget;
+	auto* placeActions = new WrapFlowLayout(placeActionsWidget, 6, 6);
+	placeActions->setContentsMargins(0, 0, 0, 0);
 	auto* placeInView = createButton(tr("Place in View"), QStringLiteral("crosshair"));
 	placeInView->setObjectName(QStringLiteral("levelPlaceInView"));
 	placeInView->setAccessibleName(tr("Place the chosen class in the middle of the active view"));
 	placeInView->setToolTip(tr("Place the chosen class or thing in the middle of the active 2D view. You can also drag it onto any view."));
 	m_levelPlaceInView = placeInView;
 	connect(placeInView, &QPushButton::clicked, this, &ApplicationShell::placeLevelPaletteInView);
-	placeLayout->addWidget(placeInView);
+	placeActions->addWidget(placeInView);
+	auto* selectInMap = createButton(tr("Select in Map"), QStringLiteral("select-box"));
+	selectInMap->setObjectName(QStringLiteral("levelPaletteSelectInMap"));
+	selectInMap->setAccessibleName(tr("Select all instances of this class or thing in the map"));
+	selectInMap->setToolTip(tr("Select every placed entity of this class (or thing of this type) in the open map."));
+	m_levelPaletteSelectInMap = selectInMap;
+	connect(selectInMap, &QPushButton::clicked, this, [this]() {
+		const QTreeWidgetItem* cur = m_levelMapPalette ? m_levelMapPalette->currentItem() : nullptr;
+		if (cur) {
+			selectAllOfPaletteClassInMap(cur->data(0, Qt::UserRole).toString());
+		}
+	});
+	placeActions->addWidget(selectInMap);
+	placeLayout->addWidget(placeActionsWidget);
 	if (content.placement) {
 		placeLayout->addWidget(content.placement);
 	}
@@ -989,82 +1008,147 @@ void ApplicationShell::refreshLevelEntityClassInfo()
 	if (!m_levelEntityClassInfo || !m_levelMapPalette) {
 		return;
 	}
+	const StudioThemeTokens& theme = currentStudioTheme();
+	const QString mutedHex = theme.colors.textMuted.name(QColor::HexRgb);
+	const QString pillBgHex = theme.colors.panelRaised.name(QColor::HexRgb);
+	const QString borderHex = theme.colors.borderSubtle.name(QColor::HexRgb);
+	const QString warnHex = theme.colors.warning.name(QColor::HexRgb);
+	const auto esc = [](const QString& text) { return text.toHtmlEscaped(); };
+	const auto pill = [&](const QString& text, const QString& fgHex = QString()) {
+		return QStringLiteral("<span style='background:%1;border:1px solid %2;padding:1px 5px;border-radius:3px;color:%3;'>%4</span>")
+			.arg(pillBgHex, borderHex, fgHex.isEmpty() ? mutedHex : fgHex, esc(text));
+	};
+
 	const QTreeWidgetItem* item = m_levelMapPalette->currentItem();
 	const QString payload = item ? item->data(0, Qt::UserRole).toString() : QString();
 	const bool placeable = !payload.isEmpty();
 	if (m_levelPlaceInView) {
 		m_levelPlaceInView->setEnabled(placeable && m_levelMapViewport && m_levelMapDocument.format != LevelMapFormat::Unknown);
 	}
+	int placedInMap = 0;
+	if (placeable && m_levelMapDocument.format != LevelMapFormat::Unknown) {
+		if (payload.startsWith(QStringLiteral("thing:"))) {
+			const int type = payload.mid(6).toInt();
+			for (const LevelMapDoomThing& t : m_levelMapDocument.doomThings) {
+				placedInMap += t.type == type ? 1 : 0;
+			}
+		} else {
+			const QString clsName = payload.section(QLatin1Char(':'), 1);
+			for (const LevelMapEntity& ent : m_levelMapDocument.entities) {
+				placedInMap += ent.className.compare(clsName, Qt::CaseInsensitive) == 0 ? 1 : 0;
+			}
+		}
+	}
+	if (m_levelPaletteSelectInMap) {
+		m_levelPaletteSelectInMap->setEnabled(placedInMap > 0);
+		m_levelPaletteSelectInMap->setText(placedInMap > 0 ? tr("Select (%1)").arg(placedInMap) : tr("Select in Map"));
+	}
 	if (!placeable) {
-		m_levelEntityClassInfo->setText(m_levelMapDocument.format == LevelMapFormat::Unknown
+		const QString emptyMsg = m_levelMapDocument.format == LevelMapFormat::Unknown
 			? tr("Open a map to see what it can place.")
-			: tr("Choose a class above to read about it. Drag it onto a view to place it there."));
+			: tr("Choose a class above to read about it. Double-click or drag it onto a view to place it.");
+		m_levelEntityClassInfo->setHtml(QStringLiteral("<p style='margin:0;color:%1;'>%2</p>").arg(mutedHex, esc(emptyMsg)));
 		return;
 	}
 	if (payload.startsWith(QStringLiteral("thing:"))) {
 		const int type = payload.mid(6).toInt();
 		LevelPackDoomThing packThing;
 		if (m_activeLevelPack.valid && m_activeLevelPack.findDoomThing(type, &packThing)) {
-			QString details = tr("%1\nDoomEd number %2 · %3 · Radius %4, Height %5")
-								  .arg(packThing.name)
-								  .arg(packThing.type)
-								  .arg(packThing.category)
-								  .arg(packThing.radius)
-								  .arg(packThing.height);
+			const QColor col(packThing.color[0], packThing.color[1], packThing.color[2]);
+			QString html;
+			html += QStringLiteral("<div style='margin:0 0 4px 0;font-weight:bold;'>"
+								   "<span style='background:%1;border:1px solid %2;'>&nbsp;&nbsp;&nbsp;</span> %3 <code>#%4</code></div>")
+						.arg(col.name(QColor::HexRgb), borderHex, esc(packThing.name))
+						.arg(packThing.type);
+			QStringList badges;
+			badges << pill(packThing.category);
+			badges << pill(tr("r%1 × h%2").arg(packThing.radius).arg(packThing.height));
 			if (!packThing.sourcePackId.isEmpty()) {
-				details += tr("\nFrom mod pack: %1").arg(packThing.sourcePackId);
+				badges << pill(packThing.sourcePackId);
 			}
+			if (placedInMap > 0) {
+				badges << pill(tr("%1 in map").arg(placedInMap));
+			}
+			html += QStringLiteral("<div style='margin:0 0 5px 0;'>%1</div>").arg(badges.join(QStringLiteral(" ")));
 			if (!packThing.description.isEmpty()) {
-				details += QStringLiteral("\n") + packThing.description;
+				html += QStringLiteral("<p style='margin:0;'>%1</p>").arg(esc(packThing.description));
 			}
-			m_levelEntityClassInfo->setText(details);
+			m_levelEntityClassInfo->setHtml(html);
 			return;
 		}
 		for (const LevelMapDoomThingType& thing : levelMapDoomThingTypes(m_levelMapDocument.doomFormat)) {
 			if (thing.type == type) {
-				m_levelEntityClassInfo->setText(tr("%1\nDoomEd number %2, filed under %3.").arg(thing.name).arg(thing.type).arg(thing.category));
+				m_levelEntityClassInfo->setHtml(QStringLiteral("<div style='margin:0 0 4px 0;font-weight:bold;'>%1 <code>#%2</code></div>"
+															   "<p style='margin:0;color:%3;'>%4</p>")
+													.arg(esc(thing.name))
+													.arg(thing.type)
+													.arg(mutedHex, esc(thing.category)));
 				return;
 			}
 		}
-		m_levelEntityClassInfo->setText(tr("DoomEd number %1.").arg(type));
+		m_levelEntityClassInfo->setHtml(QStringLiteral("<p style='margin:0;'>%1</p>").arg(esc(tr("DoomEd number %1.").arg(type))));
 		return;
 	}
 	const QString className = payload.section(QLatin1Char(':'), 1);
 	EntityClassDefinition definition;
 	if (!m_entityDefinitions.classForName(className, &definition)) {
-		m_levelEntityClassInfo->setText(tr("%1\nNo definition is loaded for this class, so its keys are not known. Load entity definitions on the Map tab.")
-				.arg(className));
+		m_levelEntityClassInfo->setHtml(
+			QStringLiteral("<div style='margin:0 0 4px 0;font-weight:bold;'><code>%1</code></div>"
+						   "<p style='margin:0;color:%2;'>%3</p>")
+				.arg(esc(className), mutedHex,
+					esc(tr("No definition is loaded for this class, so its keys are not known. Load entity definitions on the Map tab."))));
 		return;
 	}
-	QStringList lines;
-	lines << definition.className;
-	if (!definition.description.trimmed().isEmpty()) {
-		lines << definition.description.simplified();
-	}
+	QString html;
+	const QString swatchSpan = definition.hasColor
+		? QStringLiteral("<span style='background:%1;border:1px solid %2;'>&nbsp;&nbsp;&nbsp;</span> ")
+			  .arg(QColor(definition.color[0], definition.color[1], definition.color[2]).name(QColor::HexRgb), borderHex)
+		: QString();
+	html += QStringLiteral("<div style='margin:0 0 4px 0;font-weight:bold;'>%1<code>%2</code></div>").arg(swatchSpan, esc(definition.className));
+	QStringList badges;
+	badges << pill(definition.kind == EntityClassKind::Point ? tr("Point") : (definition.kind == EntityClassKind::Brush ? tr("Brush") : tr("Base")));
 	if (definition.hasSize) {
-		lines << tr("Size %1 × %2 × %3")
-					 .arg(definition.maxs[0] - definition.mins[0])
-					 .arg(definition.maxs[1] - definition.mins[1])
-					 .arg(definition.maxs[2] - definition.mins[2]);
+		badges << pill(QStringLiteral("%1×%2×%3")
+						   .arg(definition.maxs[0] - definition.mins[0])
+						   .arg(definition.maxs[1] - definition.mins[1])
+						   .arg(definition.maxs[2] - definition.mins[2]));
+	}
+	if (!definition.sourcePath.isEmpty() && definition.sourcePath.startsWith(QStringLiteral("builtin:pack:"))) {
+		badges << pill(definition.sourcePath.section(QLatin1Char(':'), -1));
+	}
+	if (placedInMap > 0) {
+		badges << pill(tr("%1 in map").arg(placedInMap));
+	}
+	html += QStringLiteral("<div style='margin:0 0 5px 0;'>%1</div>").arg(badges.join(QStringLiteral(" ")));
+	if (!definition.description.trimmed().isEmpty()) {
+		html += QStringLiteral("<p style='margin:0 0 5px 0;'>%1</p>").arg(esc(definition.description.simplified()));
 	}
 	if (!definition.keys.isEmpty()) {
-		QStringList keys;
-		for (const EntityKeyDefinition& key : definition.keys) {
-			keys << key.key;
+		QStringList keyPills;
+		const qsizetype limit = std::min<qsizetype>(definition.keys.size(), 12);
+		for (qsizetype i = 0; i < limit; ++i) {
+			const EntityKeyDefinition& k = definition.keys.at(i);
+			keyPills << pill(k.required ? tr("%1*").arg(k.key) : k.key, k.required ? warnHex : QString());
 		}
-		lines << tr("Keys: %1").arg(keys.join(QStringLiteral(", ")));
+		if (definition.keys.size() > limit) {
+			keyPills << pill(tr("+%1 more").arg(definition.keys.size() - limit));
+		}
+		html += QStringLiteral("<div style='margin:0 0 4px 0;color:%1;'><b>%2</b> %3</div>")
+					.arg(mutedHex, esc(tr("Keys:")), keyPills.join(QStringLiteral(" ")));
 	}
 	if (!definition.spawnflags.isEmpty()) {
-		QStringList flags;
+		QStringList flagNames;
 		for (const EntitySpawnflagDefinition& flag : definition.spawnflags) {
-			flags << flag.name;
+			flagNames << flag.name;
 		}
-		lines << tr("Flags: %1").arg(flags.join(QStringLiteral(", ")));
+		html += QStringLiteral("<div style='margin:0 0 4px 0;color:%1;'><b>%2</b> %3</div>")
+					.arg(mutedHex, esc(tr("Flags:")), esc(flagNames.join(QStringLiteral(", "))));
 	}
 	if (!definition.modelHint.isEmpty()) {
-		lines << tr("Model: %1").arg(definition.modelHint);
+		html += QStringLiteral("<div style='margin:0;color:%1;'><b>%2</b> <code>%3</code></div>")
+					.arg(mutedHex, esc(tr("Model:")), esc(definition.modelHint));
 	}
-	m_levelEntityClassInfo->setText(lines.join(QLatin1Char('\n')));
+	m_levelEntityClassInfo->setHtml(html);
 }
 
 QStringList ApplicationShell::levelPackageTextureNames()

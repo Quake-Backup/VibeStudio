@@ -1,6 +1,7 @@
 #include "app/level_visibility_tree.h"
 
 #include "app/studio_icons.h"
+#include "app/studio_layout.h"
 #include "core/level_scene.h"
 
 #include <QHBoxLayout>
@@ -71,9 +72,9 @@ LevelVisibilityTree::LevelVisibilityTree(QWidget* parent)
 	m_summary->setAccessibleName(tr("Hidden object summary and precedence"));
 	layout->addWidget(m_summary);
 
-	auto* quickRow = new QHBoxLayout;
+	auto* quickRowWidget = new QWidget;
+	auto* quickRow = new WrapFlowLayout(quickRowWidget, 4, 4);
 	quickRow->setContentsMargins(0, 0, 0, 0);
-	quickRow->setSpacing(4);
 	const auto makeResetBtn = [&](const QString& objName, const QString& text, const QString& tip) {
 		auto* btn = new QToolButton;
 		btn->setObjectName(objName);
@@ -93,8 +94,7 @@ LevelVisibilityTree::LevelVisibilityTree(QWidget* parent)
 		tr("Re-enable every switched-off kind, class, and tag filter."));
 	m_clearRegion = makeResetBtn(QStringLiteral("levelVisibilityClearRegion"), tr("Clear Region"),
 		tr("Clear the active region box so the whole map is shown again."));
-	quickRow->addStretch(1);
-	layout->addLayout(quickRow);
+	layout->addWidget(quickRowWidget);
 
 	connect(m_showAllHidden, &QToolButton::clicked, this, &LevelVisibilityTree::showAllHiddenRequested);
 	connect(m_resetFilters, &QToolButton::clicked, this, &LevelVisibilityTree::resetFiltersRequested);

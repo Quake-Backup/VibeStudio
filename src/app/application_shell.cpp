@@ -1,6 +1,7 @@
 #include "app/application_shell.h"
 #include "core/legacy_names.h"
 #include "app/level_palette_tree.h"
+#include "app/level_entity_property_delegate.h"
 #include "app/studio_sidebar.h"
 #include "app/editor_profile_dialog.h"
 #include "app/wrapping_action_button.h"
@@ -1251,183 +1252,16 @@ QWidget* captionedPanel(const QString& caption, QWidget* content, QWidget* acces
 	return panel;
 }
 
-// Values a property row suggests while its value is edited, on the Value
-// column; see ApplicationShell::entityValueSuggestions().
-constexpr int kValueSuggestionsRole = Qt::UserRole + 9;
-// Set on a colour key's Value column: double-click picks the colour.
-constexpr int kColorKeyRole = Qt::UserRole + 10;
-// Set on a key row's Value column while several entities are selected and
-// they do not all hold the same value: any value typed there is a change.
-constexpr int kMultiValueRole = Qt::UserRole + 12;
-// Structured choices (raw values + human-readable labels) for Choices, Boolean,
-// and Angle keys so the inspector displays "value — Label" and edits via an
-// editable combo box while writing pure raw values back to the map document.
-constexpr int kChoiceValuesRole = Qt::UserRole + 13;
-constexpr int kChoiceLabelsRole = Qt::UserRole + 14;
-// On an inspector row that edits a record's field: which record and field,
-// as "sector:<id>:<field>", "linedef:<id>:<field>",
-// "side:<linedef>:<front|back>:<field>", "vertex:<id>:<x|y>", or
-// "face:<brush>:<face>:<field>"; on a face's group, "face:<brush>:<face>".
-constexpr int kFieldPathRole = Qt::UserRole + 11;
-
-void populateEntityKeyChoices(const EntityKeyDefinition& key, QStringList* values, QStringList* labels)
-{
-	values->clear();
-	labels->clear();
-	if (key.type == EntityKeyType::Choices && !key.choices.isEmpty()) {
-		for (const EntityKeyChoice& choice : key.choices) {
-			*values << choice.value;
-			*labels << (choice.label.isEmpty() ? choice.value : choice.label);
-		}
-		return;
-	}
-	if (key.type == EntityKeyType::Boolean) {
-		*values << QStringLiteral("0") << QStringLiteral("1");
-		*labels << ApplicationShell::tr("Off") << ApplicationShell::tr("On");
-		return;
-	}
-	if (key.type == EntityKeyType::Angle) {
-		*values << QStringLiteral("0") << QStringLiteral("45") << QStringLiteral("90") << QStringLiteral("135")
-				<< QStringLiteral("180") << QStringLiteral("225") << QStringLiteral("270") << QStringLiteral("315")
-				<< QStringLiteral("-1") << QStringLiteral("-2");
-		*labels << ApplicationShell::tr("East") << ApplicationShell::tr("North-East") << ApplicationShell::tr("North")
-				<< ApplicationShell::tr("North-West") << ApplicationShell::tr("West") << ApplicationShell::tr("South-West")
-				<< ApplicationShell::tr("South") << ApplicationShell::tr("South-East") << ApplicationShell::tr("Up")
-				<< ApplicationShell::tr("Down");
-	}
-}
-
-QString choiceLabelForRawValue(const QString& rawValue, const QStringList& values, const QStringList& labels)
-{
-	const QString trimmed = rawValue.trimmed();
-	if (trimmed.isEmpty()) {
-		return {};
-	}
-	for (qsizetype i = 0; i < values.size() && i < labels.size(); ++i) {
-		if (values.at(i).compare(trimmed, Qt::CaseInsensitive) == 0) {
-			return labels.at(i);
-		}
-	}
-	return {};
-}
-
-// Colour keys are read and written by core/level_entity_colour.h, shared
-// with Set Entity Colour and the `map entity-colour` command.
-
-// Only the Value column of a property row is editable. Choice, Boolean, and
-// Angle rows display "raw — Label" while keeping the pure raw value in the
-// model and edit through an editable combo box. Other rows with suggestions
-// get a completer that opens with all of them, so targets and materials can be
-// picked from the map or package.
-class PropertyValueDelegate final : public QStyledItemDelegate {
-public:
-	using QStyledItemDelegate::QStyledItemDelegate;
-
-	void initStyleOption(QStyleOptionViewItem* option, const QModelIndex& index) const override
-	{
-		QStyledItemDelegate::initStyleOption(option, index);
-		if (index.column() != 1) {
-			return;
-		}
-		const QStringList choiceValues = index.data(kChoiceValuesRole).toStringList();
-		const QStringList choiceLabels = index.data(kChoiceLabelsRole).toStringList();
-		if (choiceValues.isEmpty() || choiceLabels.isEmpty()) {
-			return;
-		}
-		const QString raw = index.data(Qt::DisplayRole).toString();
-		const QString label = choiceLabelForRawValue(raw, choiceValues, choiceLabels);
-		if (!label.isEmpty() && label.compare(raw.trimmed(), Qt::CaseInsensitive) != 0) {
-			option->text = QStringLiteral("%1 — %2").arg(raw, label);
-		}
-	}
-
-	QWidget* createEditor(QWidget* parent, const QStyleOptionViewItem& option, const QModelIndex& index) const override
-	{
-		if (index.column() != 1) {
-			return nullptr;
-		}
-		const QStringList choiceValues = index.data(kChoiceValuesRole).toStringList();
-		const QStringList choiceLabels = index.data(kChoiceLabelsRole).toStringList();
-		if (!choiceValues.isEmpty() && choiceValues.size() == choiceLabels.size()) {
-			auto* combo = new QComboBox(parent);
-			combo->setObjectName(QStringLiteral("valueChoiceEditor"));
-			combo->setEditable(true);
-			combo->setInsertPolicy(QComboBox::NoInsert);
-			for (qsizetype i = 0; i < choiceValues.size(); ++i) {
-				const QString& val = choiceValues.at(i);
-				const QString& lbl = choiceLabels.at(i);
-				const QString text = lbl.compare(val, Qt::CaseInsensitive) == 0 ? val : QStringLiteral("%1 — %2").arg(val, lbl);
-				combo->addItem(text, val);
-			}
-			combo->setAccessibleDescription(ApplicationShell::tr("Choose a documented value or type a custom override."));
-			QTimer::singleShot(0, combo, [combo]() {
-				if (combo->hasFocus() || (combo->lineEdit() && combo->lineEdit()->hasFocus())) {
-					combo->showPopup();
-				}
-			});
-			return combo;
-		}
-		QWidget* editor = QStyledItemDelegate::createEditor(parent, option, index);
-		const QStringList suggestions = index.data(kValueSuggestionsRole).toStringList();
-		if (auto* line = qobject_cast<QLineEdit*>(editor); line && !suggestions.isEmpty()) {
-			auto* completer = new QCompleter(suggestions, line);
-			completer->setObjectName(QStringLiteral("valueCompleter"));
-			completer->setCaseSensitivity(Qt::CaseInsensitive);
-			completer->setFilterMode(Qt::MatchContains);
-			completer->setCompletionMode(QCompleter::PopupCompletion);
-			line->setCompleter(completer);
-			line->setAccessibleDescription(ApplicationShell::tr("Suggestions: %1").arg(suggestions.join(QStringLiteral(", "))));
-			QTimer::singleShot(0, completer, [completer]() {
-				if (completer->widget() && completer->widget()->hasFocus()) {
-					completer->setCompletionPrefix(QString());
-					completer->complete();
-				}
-			});
-		}
-		return editor;
-	}
-
-	void setEditorData(QWidget* editor, const QModelIndex& index) const override
-	{
-		if (auto* combo = qobject_cast<QComboBox*>(editor)) {
-			const QString raw = index.data(Qt::EditRole).toString();
-			const int match = combo->findData(raw, Qt::UserRole, Qt::MatchFixedString);
-			if (match >= 0) {
-				combo->setCurrentIndex(match);
-			} else {
-				combo->setEditText(raw);
-			}
-			if (combo->lineEdit()) {
-				combo->lineEdit()->selectAll();
-			}
-			return;
-		}
-		QStyledItemDelegate::setEditorData(editor, index);
-	}
-
-	void setModelData(QWidget* editor, QAbstractItemModel* model, const QModelIndex& index) const override
-	{
-		if (auto* combo = qobject_cast<QComboBox*>(editor)) {
-			const QString typed = combo->currentText().trimmed();
-			QString raw = typed;
-			const int byText = combo->findText(typed, Qt::MatchFixedString);
-			if (byText >= 0) {
-				raw = combo->itemData(byText, Qt::UserRole).toString();
-			} else if (const qsizetype sep = typed.indexOf(QStringLiteral(" — ")); sep > 0) {
-				raw = typed.left(sep).trimmed();
-			}
-			model->setData(index, raw, Qt::EditRole);
-			return;
-		}
-		QStyledItemDelegate::setModelData(editor, model, index);
-	}
-};
+// PropertyValueDelegate, PaletteTreeDelegate, and entity key choice helpers
+// live in app/level_entity_property_delegate.h so Entity Inspector,
+// Worldspawn, and the Entities palette share identical styling and editing.
 
 QTreeWidgetItem* propertyGroup(QTreeWidget* tree, const QString& title)
 {
 	auto* group = new QTreeWidgetItem(tree, {title});
 	group->setFirstColumnSpanned(true);
 	group->setFlags(Qt::ItemIsEnabled);
+	group->setData(0, kInspectorGroupRole, true);
 	QFont font = group->font(0);
 	font.setBold(true);
 	group->setFont(0, font);
@@ -2922,7 +2756,17 @@ QWidget* ApplicationShell::buildLevelsPage()
 		}
 		if (m_selectMatchingWhenReady) { m_selectMatchingWhenReady = false; selectMatchingLevelMapObjects(); }
 	});
-	m_levelObjectsPanel = withFilter(m_levelObjectFilter, m_levelMapObjects);
+	m_levelObjectsPanel = new QWidget;
+	auto* objectsLayout = new QVBoxLayout(m_levelObjectsPanel);
+	objectsLayout->setContentsMargins(0, 0, 0, 0);
+	objectsLayout->setSpacing(6);
+	objectsLayout->addWidget(m_levelObjectFilter);
+	m_levelObjectKindBar = new QWidget;
+	m_levelObjectKindBar->setObjectName(QStringLiteral("levelObjectKindBar"));
+	auto* objKindLayout = new WrapFlowLayout(m_levelObjectKindBar, 4, 4);
+	objKindLayout->setContentsMargins(0, 0, 0, 0);
+	objectsLayout->addWidget(m_levelObjectKindBar);
+	objectsLayout->addWidget(m_levelMapObjects, 1);
 	sidebarContent.objects = m_levelObjectsPanel;
 	m_levelScenePanel = new LevelScenePanel(&m_levelMapDocument);
 	sidebarContent.scene = m_levelScenePanel;
@@ -2938,21 +2782,62 @@ QWidget* ApplicationShell::buildLevelsPage()
 		tr("Entity classes, or Doom thing types, to place. Enter or a double-click places one in the middle of the view; drag one onto the map to place it where it drops."));
 	m_levelMapPalette->setHeaderHidden(true);
 	m_levelMapPalette->setRootIsDecorated(true);
+	m_levelMapPalette->setIndentation(14);
 	m_levelMapPalette->setUniformRowHeights(true);
 	m_levelMapPalette->setDragEnabled(true);
 	m_levelMapPalette->setDragDropMode(QAbstractItemView::DragOnly);
+	m_levelMapPalette->setItemDelegate(new PaletteTreeDelegate(m_levelMapPalette));
+	m_levelMapPalette->setContextMenuPolicy(Qt::CustomContextMenu);
+	connect(m_levelMapPalette, &QTreeWidget::customContextMenuRequested, this, &ApplicationShell::showLevelMapPaletteMenu);
 	connect(m_levelMapPalette, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem* item) {
 		const QString payload = item ? item->data(0, Qt::UserRole).toString() : QString();
 		if (!payload.isEmpty()) {
 			placeFromLevelMapPalette(payload, QPointF(-1.0, -1.0));
 		}
 	});
-	m_levelMapPaletteFilter = createFilterField(tr("Filter classes and things"), tr("Map palette filter"));
+	m_levelMapPaletteFilter = createFilterField(tr("Filter classes, descriptions, or #id"), tr("Map palette filter"));
 	m_levelMapPaletteFilter->setObjectName(QStringLiteral("levelMapPaletteFilter"));
-	connect(m_levelMapPaletteFilter, &QLineEdit::textChanged, this, [this]() {
-		applyTreeFilter(m_levelMapPalette, m_levelMapPaletteFilter);
-	});
-	sidebarContent.palette = withFilter(m_levelMapPaletteFilter, m_levelMapPalette);
+	connect(m_levelMapPaletteFilter, &QLineEdit::textChanged, this, &ApplicationShell::applyLevelMapPaletteFilter);
+	auto* palettePanel = new QWidget;
+	auto* paletteLayout = new QVBoxLayout(palettePanel);
+	paletteLayout->setContentsMargins(0, 0, 0, 0);
+	paletteLayout->setSpacing(6);
+	auto* paletteSearchRow = new QHBoxLayout;
+	paletteSearchRow->setContentsMargins(0, 0, 0, 0);
+	paletteSearchRow->setSpacing(4);
+	paletteSearchRow->addWidget(m_levelMapPaletteFilter, 1);
+	auto* expandPalette = new QToolButton;
+	expandPalette->setObjectName(QStringLiteral("levelMapPaletteExpandAll"));
+	expandPalette->setIcon(studioIcon(QStringLiteral("chevron-down"), StudioIconTone::Muted));
+	expandPalette->setToolTip(tr("Expand all entity groups"));
+	expandPalette->setAccessibleName(tr("Expand all entity groups"));
+	expandPalette->setAutoRaise(true);
+	expandPalette->setFocusPolicy(Qt::TabFocus);
+	setBaseIconSize(expandPalette, QSize(14, 14));
+	connect(expandPalette, &QToolButton::clicked, m_levelMapPalette, &QTreeWidget::expandAll);
+	paletteSearchRow->addWidget(expandPalette);
+	auto* collapsePalette = new QToolButton;
+	collapsePalette->setObjectName(QStringLiteral("levelMapPaletteCollapseAll"));
+	collapsePalette->setIcon(studioIcon(QStringLiteral("chevron-up"), StudioIconTone::Muted));
+	collapsePalette->setToolTip(tr("Collapse all entity groups"));
+	collapsePalette->setAccessibleName(tr("Collapse all entity groups"));
+	collapsePalette->setAutoRaise(true);
+	collapsePalette->setFocusPolicy(Qt::TabFocus);
+	setBaseIconSize(collapsePalette, QSize(14, 14));
+	connect(collapsePalette, &QToolButton::clicked, m_levelMapPalette, &QTreeWidget::collapseAll);
+	paletteSearchRow->addWidget(collapsePalette);
+	paletteLayout->addLayout(paletteSearchRow);
+	m_levelMapPaletteKindBar = new QWidget;
+	m_levelMapPaletteKindBar->setObjectName(QStringLiteral("levelMapPaletteKindBar"));
+	auto* kindBarLayout = new WrapFlowLayout(m_levelMapPaletteKindBar, 4, 4);
+	kindBarLayout->setContentsMargins(0, 0, 0, 0);
+	paletteLayout->addWidget(m_levelMapPaletteKindBar);
+	m_levelMapPaletteCount = new QLabel;
+	m_levelMapPaletteCount->setObjectName(QStringLiteral("levelMapPaletteCount"));
+	m_levelMapPaletteCount->setAccessibleName(tr("Visible palette entries"));
+	paletteLayout->addWidget(m_levelMapPaletteCount);
+	paletteLayout->addWidget(m_levelMapPalette, 1);
+	sidebarContent.palette = palettePanel;
 	sidebarContent.placement = buildLevelCameraPlacementTools();
 	// Textures: what the map shows, the ones applied lately first, to put on
 	// the selection in one step, or drag straight onto a 3D surface.
@@ -3314,12 +3199,101 @@ QWidget* ApplicationShell::buildLevelsPage()
 	centreLayout->addWidget(m_levelMapViews, 1);
 	centreLayout->addWidget(m_levelMapHover);
 
-	// The inspector: the selection's keys and fields, edited in place. Its Edit
-	// Key and Move actions sit on its section's header (buildLevelSidebars()).
+	// The inspector: entity summary header card, live property filter,
+	// grouped property grid, inline quick-add key bar, and contextual key help.
 	auto* entityPanel = new QWidget;
 	auto* entityLayout = new QVBoxLayout(entityPanel);
 	entityLayout->setContentsMargins(0, 0, 0, 0);
 	entityLayout->setSpacing(6);
+
+	m_entityInspectorHeader = new QFrame;
+	m_entityInspectorHeader->setObjectName(QStringLiteral("entityInspectorHeader"));
+	m_entityInspectorHeader->setAccessibleName(tr("Selected entity summary"));
+	auto* headerOuter = new QVBoxLayout(m_entityInspectorHeader);
+	headerOuter->setContentsMargins(8, 6, 8, 6);
+	headerOuter->setSpacing(4);
+	auto* headerTop = new QHBoxLayout;
+	headerTop->setContentsMargins(0, 0, 0, 0);
+	headerTop->setSpacing(6);
+	m_entityInspectorSwatch = new QLabel;
+	m_entityInspectorSwatch->setObjectName(QStringLiteral("entityInspectorSwatch"));
+	m_entityInspectorSwatch->setFixedSize(16, 16);
+	headerTop->addWidget(m_entityInspectorSwatch);
+	m_entityInspectorTitle = new QLabel;
+	m_entityInspectorTitle->setObjectName(QStringLiteral("entityInspectorTitle"));
+	m_entityInspectorTitle->setTextFormat(Qt::PlainText);
+	m_entityInspectorTitle->setWordWrap(true);
+	m_entityInspectorTitle->setTextInteractionFlags(Qt::TextSelectableByMouse);
+	headerTop->addWidget(m_entityInspectorTitle, 1);
+	m_entityInspectorChangeClass = new QToolButton;
+	m_entityInspectorChangeClass->setObjectName(QStringLiteral("entityInspectorChangeClass"));
+	m_entityInspectorChangeClass->setText(tr("Class…"));
+	m_entityInspectorChangeClass->setIcon(studioIcon(QStringLiteral("edit")));
+	m_entityInspectorChangeClass->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+	m_entityInspectorChangeClass->setAutoRaise(true);
+	m_entityInspectorChangeClass->setFocusPolicy(Qt::TabFocus);
+	m_entityInspectorChangeClass->setToolTip(tr("Change the classname of the selected entity (or all selected entities)."));
+	m_entityInspectorChangeClass->setAccessibleName(tr("Change entity classname"));
+	setBaseIconSize(m_entityInspectorChangeClass, QSize(14, 14));
+	connect(m_entityInspectorChangeClass, &QToolButton::clicked, this, &ApplicationShell::changeSelectedEntityClassFromUi);
+	headerTop->addWidget(m_entityInspectorChangeClass);
+	headerOuter->addLayout(headerTop);
+	m_entityInspectorMeta = new QLabel;
+	m_entityInspectorMeta->setObjectName(QStringLiteral("entityInspectorMeta"));
+	m_entityInspectorMeta->setTextFormat(Qt::PlainText);
+	m_entityInspectorMeta->setWordWrap(true);
+	headerOuter->addWidget(m_entityInspectorMeta);
+	auto* headerActionsWidget = new QWidget;
+	auto* headerActions = new WrapFlowLayout(headerActionsWidget, 4, 4);
+	headerActions->setContentsMargins(0, 2, 0, 0);
+	const auto makeHeaderQuickBtn = [](const QString& objName, const QString& icon, const QString& text, const QString& tip) {
+		auto* btn = new QToolButton;
+		btn->setObjectName(objName);
+		btn->setIcon(studioIcon(icon));
+		btn->setText(text);
+		btn->setToolTip(tip);
+		btn->setAccessibleName(text);
+		btn->setAccessibleDescription(tip);
+		btn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+		btn->setProperty("filterChip", true);
+		btn->setFocusPolicy(Qt::TabFocus);
+		setBaseIconSize(btn, QSize(14, 14));
+		return btn;
+	};
+	m_entityInspectorSelectSame = makeHeaderQuickBtn(QStringLiteral("entityInspectorSelectSame"), QStringLiteral("select-box"),
+		tr("Select Same"), tr("Select every entity of this class (or thing of this type) in the map."));
+	connect(m_entityInspectorSelectSame, &QToolButton::clicked, this, &ApplicationShell::selectSimilarLevelMapObjects);
+	headerActions->addWidget(m_entityInspectorSelectSame);
+	m_entityInspectorLinks = makeHeaderQuickBtn(QStringLiteral("entityInspectorLinks"), QStringLiteral("link"),
+		tr("Links"), tr("Select entities linked by target, killtarget, bind, or targetname."));
+	m_entityInspectorLinks->setPopupMode(QToolButton::InstantPopup);
+	auto* linksMenu = new QMenu(m_entityInspectorLinks);
+	linksMenu->setObjectName(QStringLiteral("entityInspectorLinksMenu"));
+	QAction* selectTargetsAct = linksMenu->addAction(studioIcon(QStringLiteral("link")), tr("Select Target Entities"));
+	connect(selectTargetsAct, &QAction::triggered, this, [this]() { selectLinkedLevelMapEntities(true); });
+	QAction* selectCallersAct = linksMenu->addAction(studioIcon(QStringLiteral("link")), tr("Select Calling Entities"));
+	connect(selectCallersAct, &QAction::triggered, this, [this]() { selectLinkedLevelMapEntities(false); });
+	m_entityInspectorLinks->setMenu(linksMenu);
+	headerActions->addWidget(m_entityInspectorLinks);
+	m_entityInspectorQuickSpecial = makeHeaderQuickBtn(QStringLiteral("entityInspectorQuickSpecial"), QStringLiteral("palette"),
+		tr("Colour…"), tr("Pick an RGB colour for the selected entities."));
+	connect(m_entityInspectorQuickSpecial, &QToolButton::clicked, this, [this]() {
+		if (m_entityInspectorQuickSpecial->property("mode").toString() == QStringLiteral("idtech4-light")) {
+			editLevelMapLightFromUi();
+		} else {
+			setLevelMapEntityColourFromUi();
+		}
+	});
+	headerActions->addWidget(m_entityInspectorQuickSpecial);
+	headerOuter->addWidget(headerActionsWidget);
+	m_entityInspectorHeader->hide();
+	entityLayout->addWidget(m_entityInspectorHeader);
+
+	m_entityInspectorFilter = createFilterField(tr("Filter keys, values & flags"), tr("Entity property filter"));
+	m_entityInspectorFilter->setObjectName(QStringLiteral("entityInspectorFilter"));
+	m_entityInspectorFilter->setToolTip(tr("Filter the property grid by key name, value, choice label, flag name, or description."));
+	connect(m_entityInspectorFilter, &QLineEdit::textChanged, this, &ApplicationShell::filterEntityInspector);
+	entityLayout->addWidget(m_entityInspectorFilter);
 
 	// Property grid in the style of idStudio's entity inspector: grouped,
 	// collapsible Key / Value rows. Double-click or Enter edits a value in
@@ -3344,14 +3318,18 @@ QWidget* ApplicationShell::buildLevelsPage()
 	m_entityInspector->header()->setSectionResizeMode(0, QHeaderView::Interactive);
 	m_entityInspector->setColumnWidth(0, 132);
 	m_entityInspector->installEventFilter(this);
+	connect(m_entityInspector, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem*, QTreeWidgetItem*) {
+		refreshEntityInspectorKeyHelp();
+	});
 	connect(m_entityInspector, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem* item, int column) {
 		if (column == 2) { return; }
 		// A colour key opens a colour picker; Enter still edits the numbers.
 		if (item && item->flags().testFlag(Qt::ItemIsEditable) && item->data(1, kColorKeyRole).toBool()) {
 			LevelEntityColour current;
-			if (parseLevelEntityColour(item->text(1), &current)) {
+			const QString sample = !item->text(1).trimmed().isEmpty() ? item->text(1) : item->data(0, kKeyDefaultRole).toString();
+			if (parseLevelEntityColour(sample.isEmpty() ? QStringLiteral("1 1 1") : sample, &current)) {
 				const QColor chosen = QColorDialog::getColor(current.color(), this, tr("Colour for %1").arg(item->data(0, Qt::UserRole).toString()));
-				if (chosen.isValid() && chosen != current.color()) {
+				if (chosen.isValid() && (item->text(1).trimmed().isEmpty() || chosen != current.color())) {
 					// Setting the text goes through the inspector's own edit path,
 					// in the key's own form (0-1 or 0-255) with its trailing text.
 					item->setText(1, formatLevelEntityColourLike({chosen.redF(), chosen.greenF(), chosen.blueF()}, &current));
@@ -3376,7 +3354,8 @@ QWidget* ApplicationShell::buildLevelsPage()
 	connect(m_entityInspector, &QTreeWidget::itemChanged, this, [this](QTreeWidgetItem* item, int column) {
 		applyEntityInspectorEdit(item, column);
 	});
-	// A row's menu finds the other objects with the same value, or copies it.
+	// A row's menu finds the other objects with the same value, follows links,
+	// resets defaults, removes keys, or copies values.
 	m_entityInspector->setContextMenuPolicy(Qt::CustomContextMenu);
 	connect(m_entityInspector, &QTreeWidget::customContextMenuRequested, this, [this](const QPoint& position) {
 		// From the keyboard (the Menu key, Shift+F10) there is no row under a
@@ -3394,6 +3373,42 @@ QWidget* ApplicationShell::buildLevelsPage()
 		find->setEnabled(!query.isEmpty());
 		QAction* copy = menu.addAction(studioIcon(QStringLiteral("copy")), tr("Copy Value"));
 		copy->setEnabled(!item->text(1).isEmpty());
+		const QString rowKey = item->data(0, Qt::UserRole).toString().trimmed();
+		const QString rowValue = item->text(1).trimmed();
+		const QString rowDefault = item->data(0, kKeyDefaultRole).toString();
+		const bool isSetEntityKey = item->data(0, Qt::UserRole + 2).toBool() && item->data(0, kFieldPathRole).toString().isEmpty();
+		QAction* pickColour = nullptr;
+		QAction* resetDefault = nullptr;
+		QAction* removeKey = nullptr;
+		QAction* followTarget = nullptr;
+		QAction* followCallers = nullptr;
+		if (item->flags().testFlag(Qt::ItemIsEditable) && item->data(1, kColorKeyRole).toBool()) {
+			pickColour = menu.addAction(studioIcon(QStringLiteral("palette")), tr("Pick Colour…"));
+		}
+		if (isSetEntityKey && !rowDefault.isEmpty() && rowValue != rowDefault) {
+			resetDefault = menu.addAction(studioIcon(QStringLiteral("refresh")), tr("Reset to Default (%1)").arg(rowDefault));
+		}
+		if (isSetEntityKey && rowKey.compare(QStringLiteral("classname"), Qt::CaseInsensitive) != 0) {
+			removeKey = menu.addAction(studioIcon(QStringLiteral("delete")), tr("Remove Key"));
+		}
+		// Target / caller navigation across Quake, Quake II, Quake III, Half-Life, and idTech 4.
+		const int keyTypeVal = item->data(0, kKeyTypeRole).toInt();
+		const bool isTargetDest = keyTypeVal == static_cast<int>(EntityKeyType::TargetDestination)
+			|| rowKey.compare(QStringLiteral("target"), Qt::CaseInsensitive) == 0
+			|| rowKey.compare(QStringLiteral("killtarget"), Qt::CaseInsensitive) == 0
+			|| rowKey.compare(QStringLiteral("bind"), Qt::CaseInsensitive) == 0;
+		const bool isTargetSrc = keyTypeVal == static_cast<int>(EntityKeyType::TargetSource)
+			|| rowKey.compare(QStringLiteral("targetname"), Qt::CaseInsensitive) == 0
+			|| (levelMapIsIdTech4(m_levelMapDocument) && rowKey.compare(QLatin1String(kLevelMapIdTech4NameKey), Qt::CaseInsensitive) == 0);
+		if (!rowKey.isEmpty() && !rowValue.isEmpty() && item->data(0, kFieldPathRole).toString().isEmpty() && !rowValue.contains(QLatin1Char('"'))) {
+			if (isTargetDest && !levelMapIsIdTech4(m_levelMapDocument)) {
+				menu.addSeparator();
+				followTarget = menu.addAction(studioIcon(QStringLiteral("link")), tr("Find Entities Named %1").arg(rowValue));
+			} else if (isTargetSrc) {
+				menu.addSeparator();
+				followCallers = menu.addAction(studioIcon(QStringLiteral("link")), tr("Find Entities Targeting %1").arg(rowValue));
+			}
+		}
 		// idTech4 keys that name another entity or a file go to it.
 		QAction* findNamed = nullptr;
 		QAction* openGui = nullptr;
@@ -3401,8 +3416,6 @@ QWidget* ApplicationShell::buildLevelsPage()
 		QAction* createFunction = nullptr;
 		int scriptEntity = -1;
 		QString guiPath;
-		const QString rowKey = item->data(0, Qt::UserRole).toString().trimmed();
-		const QString rowValue = item->text(1).trimmed();
 		if (levelMapIsIdTech4(m_levelMapDocument) && !rowKey.isEmpty() && !rowValue.isEmpty() && item->data(0, kFieldPathRole).toString().isEmpty()) {
 			if (!levelMapIdTech4LinkKind(rowKey).isEmpty()) {
 				menu.addSeparator();
@@ -3457,6 +3470,25 @@ QWidget* ApplicationShell::buildLevelsPage()
 		} else if (chosen == copy) {
 			QApplication::clipboard()->setText(item->text(1));
 			statusBar()->showMessage(tr("Value copied."), 2000);
+		} else if (chosen && chosen == pickColour) {
+			LevelEntityColour current;
+			const QString sample = !rowValue.isEmpty() ? rowValue : (rowDefault.isEmpty() ? QStringLiteral("1 1 1") : rowDefault);
+			if (parseLevelEntityColour(sample, &current)) {
+				const QColor color = QColorDialog::getColor(current.color(), this, tr("Colour for %1").arg(rowKey));
+				if (color.isValid()) {
+					item->setText(1, formatLevelEntityColourLike({color.redF(), color.greenF(), color.blueF()}, &current));
+				}
+			}
+		} else if (chosen && chosen == resetDefault) {
+			item->setText(1, rowDefault);
+		} else if (chosen && chosen == removeKey) {
+			removeEntityInspectorKey();
+		} else if (chosen && chosen == followTarget) {
+			const QString quoted = rowValue.contains(QLatin1Char(' ')) ? QStringLiteral("\"%1\"").arg(rowValue) : rowValue;
+			findLevelMapObjectsLike(QStringLiteral("kind=entity targetname=%1").arg(quoted));
+		} else if (chosen && chosen == followCallers) {
+			const QString quoted = rowValue.contains(QLatin1Char(' ')) ? QStringLiteral("\"%1\"").arg(rowValue) : rowValue;
+			findLevelMapObjectsLike(QStringLiteral("kind=entity target=%1").arg(quoted));
 		} else if (chosen && chosen == findNamed) {
 			findLevelMapObjectsLike(QStringLiteral("kind=entity %1=%2").arg(QLatin1String(kLevelMapIdTech4NameKey),
 				rowValue.contains(QLatin1Char(' ')) ? QStringLiteral("\"%1\"").arg(rowValue) : rowValue));
@@ -3469,6 +3501,123 @@ QWidget* ApplicationShell::buildLevelsPage()
 		}
 	});
 	entityLayout->addWidget(m_entityInspector, 1);
+
+	// Inline quick Add / Remove Key bar (TrenchBroom / Radiant / Hammer style)
+	// so mappers can add or overwrite keys without opening modal dialogs.
+	m_entityInspectorAddBar = new QWidget;
+	m_entityInspectorAddBar->setObjectName(QStringLiteral("entityInspectorAddBar"));
+	auto* addBarLayout = new QHBoxLayout(m_entityInspectorAddBar);
+	addBarLayout->setContentsMargins(0, 0, 0, 0);
+	addBarLayout->setSpacing(4);
+	m_entityInspectorAddKey = new QComboBox;
+	m_entityInspectorAddKey->setObjectName(QStringLiteral("entityInspectorAddKey"));
+	m_entityInspectorAddKey->setEditable(true);
+	m_entityInspectorAddKey->setInsertPolicy(QComboBox::NoInsert);
+	m_entityInspectorAddKey->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+	m_entityInspectorAddKey->setMinimumContentsLength(8);
+	m_entityInspectorAddKey->setAccessibleName(tr("New entity key name"));
+	m_entityInspectorAddKey->setToolTip(tr("Choose a documented key or type a custom key name."));
+	if (m_entityInspectorAddKey->lineEdit()) {
+		m_entityInspectorAddKey->lineEdit()->setPlaceholderText(tr("Key…"));
+	}
+	m_entityInspectorAddValue = new QComboBox;
+	m_entityInspectorAddValue->setObjectName(QStringLiteral("entityInspectorAddValue"));
+	m_entityInspectorAddValue->setEditable(true);
+	m_entityInspectorAddValue->setInsertPolicy(QComboBox::NoInsert);
+	m_entityInspectorAddValue->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+	m_entityInspectorAddValue->setMinimumContentsLength(8);
+	m_entityInspectorAddValue->setAccessibleName(tr("New entity key value"));
+	m_entityInspectorAddValue->setToolTip(tr("Enter or choose a value, then press Enter or click Add."));
+	if (m_entityInspectorAddValue->lineEdit()) {
+		m_entityInspectorAddValue->lineEdit()->setPlaceholderText(tr("Value…"));
+		connect(m_entityInspectorAddValue->lineEdit(), &QLineEdit::returnPressed, this, &ApplicationShell::commitEntityInspectorInlineAdd);
+	}
+	connect(m_entityInspectorAddKey, &QComboBox::currentTextChanged, this, [this]() {
+		if (!m_entityInspectorAddKey || !m_entityInspectorAddValue) {
+			return;
+		}
+		const QString keyName = m_entityInspectorAddKey->currentText().trimmed();
+		const QSignalBlocker blocker(m_entityInspectorAddValue);
+		const QString typedVal = m_entityInspectorAddValue->currentText();
+		m_entityInspectorAddValue->clear();
+		QString clsName;
+		for (const LevelMapEntity& ent : m_levelMapDocument.entities) {
+			if (ent.id == m_levelMapDocument.selectedObjectId) {
+				clsName = ent.className;
+				break;
+			}
+		}
+		EntityClassDefinition def;
+		EntityKeyDefinition declared;
+		if (!clsName.isEmpty() && m_entityDefinitions.classForName(clsName, &def) && def.keyForName(keyName, &declared)) {
+			QStringList cVals;
+			QStringList cLabels;
+			populateEntityKeyChoices(declared, &cVals, &cLabels);
+			for (qsizetype i = 0; i < cVals.size() && i < cLabels.size(); ++i) {
+				const QString text = cLabels.at(i).compare(cVals.at(i), Qt::CaseInsensitive) == 0
+					? cVals.at(i)
+					: QStringLiteral("%1 — %2").arg(cVals.at(i), cLabels.at(i));
+				m_entityInspectorAddValue->addItem(text, cVals.at(i));
+			}
+		}
+		if (m_entityInspectorAddValue->count() == 0 && !keyName.isEmpty()) {
+			const QStringList suggestions = entityValueSuggestions(clsName, keyName);
+			for (const QString& s : suggestions) {
+				m_entityInspectorAddValue->addItem(s, s);
+			}
+		}
+		m_entityInspectorAddValue->setEditText(typedVal);
+	});
+	m_entityInspectorAddButton = new QToolButton;
+	m_entityInspectorAddButton->setObjectName(QStringLiteral("entityInspectorAddButton"));
+	m_entityInspectorAddButton->setIcon(studioIcon(QStringLiteral("plus")));
+	m_entityInspectorAddButton->setToolTip(tr("Add or update this key on the selected entity (Enter)."));
+	m_entityInspectorAddButton->setAccessibleName(tr("Add entity key"));
+	m_entityInspectorAddButton->setProperty("sidebarButton", true);
+	m_entityInspectorAddButton->setFocusPolicy(Qt::TabFocus);
+	setBaseIconSize(m_entityInspectorAddButton, QSize(14, 14));
+	connect(m_entityInspectorAddButton, &QToolButton::clicked, this, &ApplicationShell::commitEntityInspectorInlineAdd);
+	m_entityInspectorRemoveButton = new QToolButton;
+	m_entityInspectorRemoveButton->setObjectName(QStringLiteral("entityInspectorRemoveButton"));
+	m_entityInspectorRemoveButton->setIcon(studioIcon(QStringLiteral("minus")));
+	m_entityInspectorRemoveButton->setToolTip(tr("Remove the selected key from the entity (Delete)."));
+	m_entityInspectorRemoveButton->setAccessibleName(tr("Remove selected entity key"));
+	m_entityInspectorRemoveButton->setProperty("sidebarButton", true);
+	m_entityInspectorRemoveButton->setFocusPolicy(Qt::TabFocus);
+	setBaseIconSize(m_entityInspectorRemoveButton, QSize(14, 14));
+	connect(m_entityInspectorRemoveButton, &QToolButton::clicked, this, &ApplicationShell::removeEntityInspectorKey);
+	addBarLayout->addWidget(m_entityInspectorAddKey, 1);
+	addBarLayout->addWidget(m_entityInspectorAddValue, 1);
+	addBarLayout->addWidget(m_entityInspectorAddButton);
+	addBarLayout->addWidget(m_entityInspectorRemoveButton);
+	m_entityInspectorAddBar->hide();
+	entityLayout->addWidget(m_entityInspectorAddBar);
+
+	// Contextual key documentation & quick controls footer (Angle compass,
+	// Colour picker, Target jump/generate, Asset browser jump, Reset default).
+	m_entityInspectorKeyHelp = new QFrame;
+	m_entityInspectorKeyHelp->setObjectName(QStringLiteral("entityInspectorKeyHelp"));
+	m_entityInspectorKeyHelp->setAccessibleName(tr("Selected property help and controls"));
+	auto* helpLayout = new QVBoxLayout(m_entityInspectorKeyHelp);
+	helpLayout->setContentsMargins(8, 6, 8, 6);
+	helpLayout->setSpacing(4);
+	m_entityInspectorKeyTitle = new QLabel;
+	m_entityInspectorKeyTitle->setObjectName(QStringLiteral("entityInspectorKeyTitle"));
+	m_entityInspectorKeyTitle->setTextFormat(Qt::PlainText);
+	m_entityInspectorKeyTitle->setWordWrap(true);
+	helpLayout->addWidget(m_entityInspectorKeyTitle);
+	m_entityInspectorKeyDesc = new QLabel;
+	m_entityInspectorKeyDesc->setObjectName(QStringLiteral("entityInspectorKeyDesc"));
+	m_entityInspectorKeyDesc->setTextFormat(Qt::PlainText);
+	m_entityInspectorKeyDesc->setWordWrap(true);
+	helpLayout->addWidget(m_entityInspectorKeyDesc);
+	m_entityInspectorKeyControls = new QWidget;
+	m_entityInspectorKeyControls->setObjectName(QStringLiteral("entityInspectorKeyControls"));
+	auto* ctrlLayout = new WrapFlowLayout(m_entityInspectorKeyControls, 4, 4);
+	ctrlLayout->setContentsMargins(0, 2, 0, 0);
+	helpLayout->addWidget(m_entityInspectorKeyControls);
+	m_entityInspectorKeyHelp->hide();
+	entityLayout->addWidget(m_entityInspectorKeyHelp);
 
 	// Where the classes come from, shown with the map's other settings.
 	auto* definitionsPanel = new QWidget;
@@ -8207,6 +8356,75 @@ void ApplicationShell::updateLevelObjectFilterState()
 		: filtering ? tr("Objects (%1 of %2)").arg(m_levelMapObjects->matchingCount()).arg(m_levelMapObjects->objectModel()->objectCount())
 		: tr("Objects");
 	m_levelObjectsSection->setTitle(title);
+	// Keep quick kind filter chips in sync with the filter query text.
+	if (m_levelObjectKindBar) {
+		const QString trimmed = m_levelObjectFilter->text().trimmed().toLower();
+		QString activeKind;
+		if (trimmed.startsWith(QStringLiteral("kind=")) && !trimmed.contains(QLatin1Char(' '))) {
+			activeKind = trimmed.mid(5);
+		} else if (!trimmed.isEmpty()) {
+			activeKind = QStringLiteral("__custom__");
+		}
+		for (QToolButton* chip : m_levelObjectKindBar->findChildren<QToolButton*>()) {
+			const QSignalBlocker blocker(chip);
+			const QString chipKind = chip->property("objectKind").toString();
+			chip->setChecked(chipKind == activeKind);
+		}
+	}
+}
+
+void ApplicationShell::refreshLevelObjectKindChips()
+{
+	if (!m_levelObjectKindBar) {
+		return;
+	}
+	const bool hasMap = m_levelMapDocument.format != LevelMapFormat::Unknown;
+	const bool isDoom = m_levelMapDocument.format == LevelMapFormat::DoomWad;
+	const QString modeKey = !hasMap ? QStringLiteral("none") : (isDoom ? QStringLiteral("doom") : QStringLiteral("quake"));
+	if (m_levelObjectKindChip != modeKey) {
+		m_levelObjectKindChip = modeKey;
+		auto* barLayout = dynamic_cast<WrapFlowLayout*>(m_levelObjectKindBar->layout());
+		if (barLayout) {
+			while (QLayoutItem* old = barLayout->takeAt(0)) {
+				if (QWidget* w = old->widget()) {
+					w->hide();
+					w->deleteLater();
+				}
+				delete old;
+			}
+			QVector<QPair<QString, QString>> chips;
+			if (hasMap && !isDoom) {
+				chips = {{QString(), tr("All")}, {QStringLiteral("entity"), tr("Entities")}, {QStringLiteral("brush"), tr("Brushes")},
+					{QStringLiteral("patch"), tr("Patches")}};
+			} else if (hasMap && isDoom) {
+				chips = {{QString(), tr("All")}, {QStringLiteral("thing"), tr("Things")}, {QStringLiteral("sector"), tr("Sectors")},
+					{QStringLiteral("linedef"), tr("Linedefs")}, {QStringLiteral("vertex"), tr("Vertices")}};
+			}
+			for (const auto& [kindId, label] : chips) {
+				auto* chip = new QToolButton(m_levelObjectKindBar);
+				chip->setObjectName(QStringLiteral("levelObjectKindChip-") + (kindId.isEmpty() ? QStringLiteral("all") : kindId));
+				chip->setProperty("objectKind", kindId);
+				chip->setProperty("filterChip", true);
+				chip->setText(label);
+				chip->setAccessibleName(tr("Filter objects: %1").arg(label));
+				chip->setCheckable(true);
+				chip->setFocusPolicy(Qt::TabFocus);
+				connect(chip, &QToolButton::clicked, this, [this, kindId]() {
+					if (!m_levelObjectFilter) {
+						return;
+					}
+					if (kindId.isEmpty()) {
+						m_levelObjectFilter->clear();
+					} else {
+						m_levelObjectFilter->setText(QStringLiteral("kind=") + kindId);
+					}
+				});
+				barLayout->addWidget(chip);
+			}
+			m_levelObjectKindBar->setVisible(!chips.isEmpty());
+		}
+	}
+	updateLevelObjectFilterState();
 }
 
 QString ApplicationShell::inspectorRowQuery(const QTreeWidgetItem* item) const
@@ -8579,10 +8797,26 @@ void ApplicationShell::refreshLevelMapWorkbench()
 		statusBar()->clearMessage();
 	}
 	m_selectMatchingWhenReady = false;
+	{
+		QHash<QString, QColor> entityColors;
+		for (const EntityClassDefinition& def : m_entityDefinitions.classes) {
+			if (def.hasColor) {
+				entityColors.insert(def.className.toLower(), QColor(def.color[0], def.color[1], def.color[2]));
+			}
+		}
+		QHash<int, QPair<QString, QColor>> doomThingMeta;
+		if (m_activeLevelPack.valid && m_activeLevelPack.game.engineFamily == GameEngineFamily::IdTech1) {
+			for (const LevelPackDoomThing& thing : std::as_const(m_activeLevelPack.doomThings)) {
+				doomThingMeta.insert(thing.type, {thing.name, QColor(thing.color[0], thing.color[1], thing.color[2])});
+			}
+		}
+		m_levelMapObjects->setPresentationMetadata(entityColors, doomThingMeta);
+	}
 	m_levelMapObjects->setDocument(m_levelMapDocument);
 	refreshLevelMapObjectHiddenMarks();
 	m_levelMapObjects->setSelectedReferences(m_levelMapDocument.selection, levelMapPrimarySelection(m_levelMapDocument));
 	filterLevelMapObjects();
+	refreshLevelObjectKindChips();
 	m_levelMapStatistics->clear();
 	m_levelMapView->clear();
 	m_levelMapValidation->clear();
@@ -8840,6 +9074,26 @@ QStringList ApplicationShell::entityValueSuggestions(const QString& className, c
 	if (m_levelMapDocument.format == LevelMapFormat::DoomWad) {
 		return suggestions;
 	}
+	if (lowered == QStringLiteral("classname")) {
+		bool isBrush = false;
+		for (const LevelMapEntity& ent : m_levelMapDocument.entities) {
+			if (ent.id == m_levelMapDocument.selectedObjectId) {
+				isBrush = !ent.origin.valid && ent.className.compare(QStringLiteral("worldspawn"), Qt::CaseInsensitive) != 0;
+				break;
+			}
+		}
+		const EntityDefinitionCatalogue catalogue = levelEntityCatalogue();
+		for (const EntityClassDefinition& def : catalogue.classes) {
+			if (!def.isSpawnable() || def.className.compare(QStringLiteral("worldspawn"), Qt::CaseInsensitive) == 0) {
+				continue;
+			}
+			if (isBrush ? (def.kind == EntityClassKind::Brush) : (def.kind == EntityClassKind::Point)) {
+				suggestions << def.className;
+			}
+		}
+		suggestions.sort(Qt::CaseInsensitive);
+		return suggestions;
+	}
 	EntityKeyDefinition declared;
 	bool hasDeclared = false;
 	for (const EntityClassDefinition& definition : m_entityDefinitions.classes) {
@@ -8911,6 +9165,19 @@ QStringList ApplicationShell::entityValueSuggestions(const QString& className, c
 			for (qsizetype i = 0; i < limit; ++i) {
 				suggestions << m_levelPackageTextureNames.at(i);
 			}
+			return suggestions;
+		}
+		if ((declared.type == EntityKeyType::Model || declared.type == EntityKeyType::Sound) && packageViewArchive().isOpen()) {
+			const AssetPreviewKind wantedKind = declared.type == EntityKeyType::Model ? AssetPreviewKind::Model : AssetPreviewKind::Audio;
+			for (const PackageEntry& entry : packageViewArchive().entries()) {
+				if (entry.kind == PackageEntryKind::File && assetPreviewKindForEntry(entry.virtualPath, entry.typeHint) == wantedKind) {
+					suggestions << entry.virtualPath;
+					if (suggestions.size() >= 200) {
+						break;
+					}
+				}
+			}
+			suggestions.sort(Qt::CaseInsensitive);
 			return suggestions;
 		}
 	}
@@ -9232,6 +9499,14 @@ void ApplicationShell::placeLevelMapThing(int type, const QPointF& viewPoint)
 
 void ApplicationShell::placeFromLevelMapPalette(const QString& payload, const QPointF& viewPoint)
 {
+	if (payload.startsWith(QStringLiteral("thing:")) || payload.startsWith(QStringLiteral("entity:"))
+		|| payload.startsWith(QStringLiteral("brush-entity:"))) {
+		m_recentPalettePayloads.removeAll(payload);
+		m_recentPalettePayloads.prepend(payload);
+		while (m_recentPalettePayloads.size() > 6) {
+			m_recentPalettePayloads.removeLast();
+		}
+	}
 	if (payload.startsWith(QStringLiteral("texture:"))) {
 		const QString texture = payload.mid(8).trimmed();
 		if (!texture.isEmpty()) {
@@ -9255,6 +9530,24 @@ void ApplicationShell::refreshLevelMapPalette()
 	if (!m_levelMapPalette) {
 		return;
 	}
+	const bool isDoom = m_levelMapDocument.format == LevelMapFormat::DoomWad
+		&& (m_levelMapDocument.doomFormat != LevelMapDoomFormat::Udmf || m_levelMapDocument.doomUdmf != nullptr);
+	const bool isQuake = m_levelMapDocument.format == LevelMapFormat::QuakeMap || m_levelMapDocument.format == LevelMapFormat::Quake3Map;
+
+	// Count instances currently placed in the map for "×N" badges and the "In Map" chip.
+	QHash<QString, int> placedCounts;
+	if (isDoom) {
+		for (const LevelMapDoomThing& thing : m_levelMapDocument.doomThings) {
+			placedCounts[QStringLiteral("thing:%1").arg(thing.type)] += 1;
+		}
+	} else if (isQuake) {
+		for (const LevelMapEntity& ent : m_levelMapDocument.entities) {
+			const QString lowered = ent.className.toLower();
+			placedCounts[QStringLiteral("entity:%1").arg(lowered)] += 1;
+			placedCounts[QStringLiteral("brush-entity:%1").arg(lowered)] += 1;
+		}
+	}
+
 	QStringList classNames;
 	for (const EntityClassDefinition& definition : m_entityDefinitions.classes) {
 		classNames << QStringLiteral("%1:%2").arg(definition.className).arg(static_cast<int>(definition.kind));
@@ -9268,9 +9561,74 @@ void ApplicationShell::refreshLevelMapPalette()
 				    .arg(packKey)
 				    .arg(classNames.join(QLatin1Char('|')));
 	if (key == m_levelMapPaletteKey) {
+		// Fast path: update placed-in-map count badges and filter state without rebuilding the tree.
+		for (QTreeWidgetItemIterator it(m_levelMapPalette); *it; ++it) {
+			QTreeWidgetItem* item = *it;
+			const QString payload = item->data(0, Qt::UserRole).toString();
+			if (payload.isEmpty()) {
+				continue;
+			}
+			const int count = placedCounts.value(payload.toLower(), 0);
+			const QString fallbackBadge = item->data(0, Qt::UserRole + 23).toString();
+			item->setData(0, kPaletteBadgeRole, count > 0 ? QStringLiteral("×%1").arg(count) : fallbackBadge);
+		}
+		applyLevelMapPaletteFilter();
 		return;
 	}
 	m_levelMapPaletteKey = key;
+
+	// Rebuild compact kind filter chips for the active map family.
+	if (m_levelMapPaletteKindBar) {
+		auto* barLayout = dynamic_cast<WrapFlowLayout*>(m_levelMapPaletteKindBar->layout());
+		if (barLayout) {
+			while (QLayoutItem* old = barLayout->takeAt(0)) {
+				if (QWidget* w = old->widget()) {
+					w->hide();
+					w->deleteLater();
+				}
+				delete old;
+			}
+			QVector<QPair<QString, QString>> chips;
+			if (isQuake) {
+				chips = {{QString(), tr("All")}, {QStringLiteral("point"), tr("Point")}, {QStringLiteral("brush"), tr("Brush")},
+					{QStringLiteral("inmap"), tr("In Map")}};
+			} else if (isDoom) {
+				chips = {{QString(), tr("All")}, {QStringLiteral("monster"), tr("Monsters")}, {QStringLiteral("item"), tr("Items")},
+					{QStringLiteral("logic"), tr("Logic")}, {QStringLiteral("inmap"), tr("In Map")}};
+			}
+			bool keptCurrentFilter = false;
+			for (const auto& [chipId, chipLabel] : chips) {
+				if (chipId == m_levelMapPaletteKindFilter) {
+					keptCurrentFilter = true;
+				}
+			}
+			if (!keptCurrentFilter) {
+				m_levelMapPaletteKindFilter.clear();
+			}
+			for (const auto& [chipId, chipLabel] : chips) {
+				auto* chip = new QToolButton(m_levelMapPaletteKindBar);
+				chip->setObjectName(QStringLiteral("levelPaletteKindChip-") + (chipId.isEmpty() ? QStringLiteral("all") : chipId));
+				chip->setText(chipLabel);
+				chip->setAccessibleName(tr("Filter palette: %1").arg(chipLabel));
+				chip->setCheckable(true);
+				chip->setChecked(chipId == m_levelMapPaletteKindFilter);
+				chip->setProperty("filterChip", true);
+				chip->setFocusPolicy(Qt::TabFocus);
+				connect(chip, &QToolButton::clicked, this, [this, chipId]() {
+					m_levelMapPaletteKindFilter = chipId;
+					for (QToolButton* other : m_levelMapPaletteKindBar->findChildren<QToolButton*>()) {
+						const QSignalBlocker b(other);
+						const QString expected = QStringLiteral("levelPaletteKindChip-") + (chipId.isEmpty() ? QStringLiteral("all") : chipId);
+						other->setChecked(other->objectName() == expected);
+					}
+					applyLevelMapPaletteFilter();
+				});
+				barLayout->addWidget(chip);
+			}
+			m_levelMapPaletteKindBar->setVisible(!chips.isEmpty());
+		}
+	}
+
 	m_levelMapPalette->clear();
 	QHash<QString, QTreeWidgetItem*> groups;
 	const auto groupFor = [this, &groups](const QString& name) {
@@ -9285,39 +9643,85 @@ void ApplicationShell::refreshLevelMapPalette()
 		}
 		return group;
 	};
-	const auto entry = [](QTreeWidgetItem* group, const QString& text, const QString& payload, const QString& tip) {
+	const auto entry = [](QTreeWidgetItem* group, const QString& text, const QString& payload, const QString& tip,
+						   const QString& searchExtra, const QString& kindTag, const QString& fallbackBadge, int placedCount) {
 		auto* item = new QTreeWidgetItem(group, {text});
 		item->setData(0, Qt::UserRole, payload);
+		item->setData(0, kPaletteSearchRole, searchExtra);
+		item->setData(0, kPaletteKindRole, kindTag);
+		item->setData(0, Qt::UserRole + 23, fallbackBadge);
+		item->setData(0, kPaletteBadgeRole, placedCount > 0 ? QStringLiteral("×%1").arg(placedCount) : fallbackBadge);
 		item->setToolTip(0, tip);
 		item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsDragEnabled);
 		return item;
 	};
-	// Each class is marked with its editor colour, as the views draw it.
-	QHash<QRgb, QIcon> swatches;
 	const qreal ratio = m_levelMapPalette->devicePixelRatioF();
-	const auto swatch = [&swatches, ratio](const QColor& color) {
+	QHash<quint64, QIcon> swatches;
+	const auto swatch = [&swatches, ratio](const QColor& color, bool hollow) {
 		if (!color.isValid()) {
 			return QIcon();
 		}
-		QIcon& icon = swatches[color.rgb()];
+		const quint64 cacheKey = (static_cast<quint64>(color.rgb()) << 1) | (hollow ? 1ull : 0ull);
+		QIcon& icon = swatches[cacheKey];
 		if (icon.isNull()) {
-			const int side = scaledIconSize(QSize(16, 16)).width();
-			QPixmap pixmap(QSize(side, side) * ratio);
-			pixmap.setDevicePixelRatio(ratio);
-			pixmap.fill(Qt::transparent);
-			QPainter painter(&pixmap);
-			painter.setRenderHint(QPainter::Antialiasing, true);
-			painter.setPen(QPen(currentStudioTheme().colors.border, 1.0));
-			painter.setBrush(color);
-			const qreal inset = side * 0.2;
-			painter.drawRoundedRect(QRectF(inset, inset, side - 2 * inset, side - 2 * inset), 2.0, 2.0);
-			icon = QIcon(pixmap);
+			icon = makeEntityColorSwatchIcon(color, ratio, hollow);
 		}
 		return icon;
 	};
+	const auto doomKindForCategory = [](const QString& cat) {
+		const QString c = cat.toLower();
+		if (c.contains(QStringLiteral("monster")) || c.contains(QStringLiteral("boss"))) {
+			return QStringLiteral("monster");
+		}
+		if (c.contains(QStringLiteral("weapon")) || c.contains(QStringLiteral("ammo")) || c.contains(QStringLiteral("health"))
+			|| c.contains(QStringLiteral("armour")) || c.contains(QStringLiteral("power")) || c.contains(QStringLiteral("key"))
+			|| c.contains(QStringLiteral("artifact"))) {
+			return QStringLiteral("item");
+		}
+		return QStringLiteral("logic");
+	};
+	const auto quakeCategoryForClass = [](const QString& className) {
+		const QString lower = className.toLower();
+		if (lower.startsWith(QStringLiteral("monster_")) || lower.startsWith(QStringLiteral("npc_")) || lower.startsWith(QStringLiteral("ai_"))
+			|| lower.startsWith(QStringLiteral("char_")) || lower.startsWith(QStringLiteral("atdm:ai_")) || lower.startsWith(QStringLiteral("horde_"))) {
+			return tr("Monsters & AI");
+		}
+		if (lower.startsWith(QStringLiteral("weapon_"))) {
+			return tr("Weapons");
+		}
+		if (lower.startsWith(QStringLiteral("ammo_"))) {
+			return tr("Ammunition");
+		}
+		if (lower.startsWith(QStringLiteral("item_")) || lower.startsWith(QStringLiteral("holdable_")) || lower.startsWith(QStringLiteral("atdm:loot_"))) {
+			return tr("Items & Power-ups");
+		}
+		if (lower == QStringLiteral("light") || lower.startsWith(QStringLiteral("light_")) || lower == QStringLiteral("dynamiclight")
+			|| lower.startsWith(QStringLiteral("env_")) || lower.startsWith(QStringLiteral("fx_")) || lower == QStringLiteral("info_fog")) {
+			return tr("Lights & Atmosphere");
+		}
+		if (lower.startsWith(QStringLiteral("info_player")) || lower.startsWith(QStringLiteral("team_")) || lower.startsWith(QStringLiteral("info_"))) {
+			return tr("Player & Info");
+		}
+		if (lower.startsWith(QStringLiteral("target_")) || lower.startsWith(QStringLiteral("relay_")) || lower.startsWith(QStringLiteral("trigger_"))
+			|| lower.startsWith(QStringLiteral("hub_")) || lower.startsWith(QStringLiteral("game_")) || lower == QStringLiteral("multisource")) {
+			return tr("Targets & Logic");
+		}
+		if (lower.startsWith(QStringLiteral("ambient_")) || lower.startsWith(QStringLiteral("speaker")) || lower.startsWith(QStringLiteral("sound_"))) {
+			return tr("Audio & Speakers");
+		}
+		if (lower.startsWith(QStringLiteral("path_"))) {
+			return tr("Paths & Navigation");
+		}
+		if (lower.startsWith(QStringLiteral("vehicle_"))) {
+			return tr("Vehicles");
+		}
+		if (lower.startsWith(QStringLiteral("misc_")) || lower.startsWith(QStringLiteral("prop_")) || lower.startsWith(QStringLiteral("atdm:"))) {
+			return tr("Props & Misc");
+		}
+		return className.contains(QLatin1Char('_')) ? className.section(QLatin1Char('_'), 0, 0) + QLatin1Char('_') : tr("Other");
+	};
 	const QString how = tr("Enter or a double-click places it in the middle of the view; drag it onto the map to place it where it drops.");
-	if (m_levelMapDocument.format == LevelMapFormat::DoomWad
-		&& (m_levelMapDocument.doomFormat != LevelMapDoomFormat::Udmf || m_levelMapDocument.doomUdmf != nullptr)) {
+	if (isDoom) {
 		if (m_activeLevelPack.valid && m_activeLevelPack.game.engineFamily == GameEngineFamily::IdTech1 && !m_activeLevelPack.doomThings.isEmpty()) {
 			for (const LevelPackDoomThing& thing : std::as_const(m_activeLevelPack.doomThings)) {
 				const QString tip = thing.description.isEmpty()
@@ -9328,23 +9732,26 @@ void ApplicationShell::refreshLevelMapPalette()
 						  .arg(thing.radius)
 						  .arg(thing.height)
 						  .arg(thing.description, how);
+				const QString payload = QStringLiteral("thing:%1").arg(thing.type);
+				const QString searchExtra = QStringLiteral("%1 %2 %3 %4").arg(thing.type).arg(thing.category, thing.description, thing.sourcePackId);
+				const QString fallback = thing.sourcePackId.isEmpty() ? QString() : tr("mod");
 				QTreeWidgetItem* item = entry(groupFor(thing.category), QStringLiteral("%1  %2").arg(thing.type).arg(thing.name),
-					QStringLiteral("thing:%1").arg(thing.type), tip);
-				item->setIcon(0, swatch(QColor(thing.color[0], thing.color[1], thing.color[2])));
+					payload, tip, searchExtra, doomKindForCategory(thing.category), fallback, placedCounts.value(payload, 0));
+				item->setIcon(0, swatch(QColor(thing.color[0], thing.color[1], thing.color[2]), false));
 			}
 		} else {
 			for (const LevelMapDoomThingType& type : levelMapDoomThingTypes(m_levelMapDocument.doomFormat)) {
-				entry(groupFor(type.category), QStringLiteral("%1  %2").arg(type.type).arg(type.name), QStringLiteral("thing:%1").arg(type.type),
-					tr("%1, DoomEd number %2.\n%3").arg(type.name).arg(type.type).arg(how));
+				const QString payload = QStringLiteral("thing:%1").arg(type.type);
+				entry(groupFor(type.category), QStringLiteral("%1  %2").arg(type.type).arg(type.name), payload,
+					tr("%1, DoomEd number %2.\n%3").arg(type.name).arg(type.type).arg(how),
+					QStringLiteral("%1 %2").arg(type.type).arg(type.category), doomKindForCategory(type.category), QString(), placedCounts.value(payload, 0));
 			}
 		}
-	} else if (m_levelMapDocument.format == LevelMapFormat::QuakeMap || m_levelMapDocument.format == LevelMapFormat::Quake3Map) {
-		// Point classes from the definitions (the project's, or the game's
-		// built-in ones), filed by their prefix; brush classes follow in a group
-		// of their own, to make the selected brushes into or to drop as a brush.
+	} else if (isQuake) {
 		struct PaletteClass {
 			QString name;
 			QString description;
+			QString sourceTag;
 			QColor color;
 			bool brush = false;
 		};
@@ -9352,13 +9759,17 @@ void ApplicationShell::refreshLevelMapPalette()
 		for (const EntityClassDefinition& definition : m_entityDefinitions.classes) {
 			const bool brush = definition.kind == EntityClassKind::Brush && definition.className.compare(QStringLiteral("worldspawn"), Qt::CaseInsensitive) != 0;
 			if (definition.kind == EntityClassKind::Point || brush) {
-				classes.push_back({definition.className, definition.description.simplified(),
+				QString srcTag;
+				if (definition.sourcePath.startsWith(QStringLiteral("builtin:pack:mod-"))) {
+					srcTag = definition.sourcePath.section(QLatin1Char(':'), -1);
+				}
+				classes.push_back({definition.className, definition.description.simplified(), srcTag,
 					definition.hasColor ? QColor(definition.color[0], definition.color[1], definition.color[2]) : QColor(), brush});
 			}
 		}
 		if (classes.isEmpty()) {
 			for (const QString& name : {QStringLiteral("info_player_start"), QStringLiteral("info_player_deathmatch"), QStringLiteral("info_null"), QStringLiteral("light")}) {
-				classes.push_back({name, QString(), QColor(), false});
+				classes.push_back({name, QString(), QString(), QColor(), false});
 			}
 		}
 		std::sort(classes.begin(), classes.end(), [](const PaletteClass& left, const PaletteClass& right) { return left.name < right.name; });
@@ -9366,20 +9777,28 @@ void ApplicationShell::refreshLevelMapPalette()
 			if (entity.brush) {
 				continue;
 			}
-			const QString prefix = entity.name.contains(QLatin1Char('_')) ? entity.name.section(QLatin1Char('_'), 0, 0) + QLatin1Char('_') : entity.name;
-			QTreeWidgetItem* item = entry(groupFor(prefix), entity.name, QStringLiteral("entity:%1").arg(entity.name),
-				entity.description.isEmpty() ? tr("%1\n%2").arg(entity.name, how) : tr("%1: %2\n%3").arg(entity.name, entity.description.left(240), how));
-			item->setIcon(0, swatch(entity.color));
+			const QString category = quakeCategoryForClass(entity.name);
+			const QString payload = QStringLiteral("entity:%1").arg(entity.name);
+			const QString fallback = entity.sourceTag.isEmpty() ? QString() : tr("mod");
+			const QString searchExtra = QStringLiteral("%1 %2 %3").arg(category, entity.description, entity.sourceTag);
+			QTreeWidgetItem* item = entry(groupFor(category), entity.name, payload,
+				entity.description.isEmpty() ? tr("%1\n%2").arg(entity.name, how) : tr("%1: %2\n%3").arg(entity.name, entity.description.left(240), how),
+				searchExtra, QStringLiteral("point"), fallback, placedCounts.value(payload.toLower(), 0));
+			item->setIcon(0, swatch(entity.color, false));
 		}
 		const QString brushHow = tr("Enter or a double-click makes the selected brushes into one; drag it onto a view to place a new brush of it.");
 		for (const PaletteClass& entity : std::as_const(classes)) {
 			if (!entity.brush) {
 				continue;
 			}
-			QTreeWidgetItem* item = entry(groupFor(tr("Brush entities")), entity.name, QStringLiteral("brush-entity:%1").arg(entity.name),
+			const QString payload = QStringLiteral("brush-entity:%1").arg(entity.name);
+			const QString fallback = entity.sourceTag.isEmpty() ? tr("brush") : tr("mod");
+			const QString searchExtra = QStringLiteral("brush %1 %2").arg(entity.description, entity.sourceTag);
+			QTreeWidgetItem* item = entry(groupFor(tr("Brush entities")), entity.name, payload,
 				entity.description.isEmpty() ? tr("%1\n%2").arg(entity.name, brushHow)
-										  : tr("%1: %2\n%3").arg(entity.name, entity.description.left(240), brushHow));
-			item->setIcon(0, swatch(entity.color));
+										  : tr("%1: %2\n%3").arg(entity.name, entity.description.left(240), brushHow),
+				searchExtra, QStringLiteral("brush"), fallback, placedCounts.value(payload.toLower(), 0));
+			item->setIcon(0, swatch(entity.color, true));
 		}
 	} else {
 		const bool udmf = m_levelMapDocument.format == LevelMapFormat::DoomWad;
@@ -9387,7 +9806,162 @@ void ApplicationShell::refreshLevelMapPalette()
 			{udmf ? tr("UDMF thing placement is not supported yet. Existing things can be changed in UDMF Properties.") : tr("Open a map to place entities or things.")});
 		none->setFlags(Qt::ItemIsEnabled);
 	}
-	applyTreeFilter(m_levelMapPalette, m_levelMapPaletteFilter);
+	applyLevelMapPaletteFilter();
+}
+
+void ApplicationShell::applyLevelMapPaletteFilter()
+{
+	if (!m_levelMapPalette) {
+		return;
+	}
+	const QString needle = m_levelMapPaletteFilter ? m_levelMapPaletteFilter->text().trimmed().toCaseFolded() : QString();
+	const QString kindFilter = m_levelMapPaletteKindFilter;
+	int totalItems = 0;
+	int visibleItems = 0;
+
+	for (int g = 0; g < m_levelMapPalette->topLevelItemCount(); ++g) {
+		QTreeWidgetItem* group = m_levelMapPalette->topLevelItem(g);
+		if (!group || group->childCount() == 0) {
+			continue;
+		}
+		const bool groupTextMatches = !needle.isEmpty() && group->text(0).toCaseFolded().contains(needle);
+		int groupVisible = 0;
+		for (int c = 0; c < group->childCount(); ++c) {
+			QTreeWidgetItem* child = group->child(c);
+			const QString payload = child->data(0, Qt::UserRole).toString();
+			if (payload.isEmpty()) {
+				continue;
+			}
+			++totalItems;
+			bool passesKind = kindFilter.isEmpty();
+			if (!passesKind) {
+				if (kindFilter == QStringLiteral("inmap")) {
+					passesKind = child->data(0, kPaletteBadgeRole).toString().startsWith(QChar(0x00D7));
+				} else {
+					passesKind = child->data(0, kPaletteKindRole).toString() == kindFilter;
+				}
+			}
+			bool passesText = needle.isEmpty() || groupTextMatches
+				|| child->text(0).toCaseFolded().contains(needle)
+				|| child->data(0, kPaletteSearchRole).toString().toCaseFolded().contains(needle);
+			const bool visible = passesKind && passesText;
+			child->setHidden(!visible);
+			if (visible) {
+				++groupVisible;
+				++visibleItems;
+			}
+		}
+		group->setHidden(groupVisible == 0);
+		group->setData(0, kPaletteBadgeRole, QString::number(groupVisible));
+		if ((!needle.isEmpty() || !kindFilter.isEmpty()) && groupVisible > 0) {
+			group->setExpanded(true);
+		}
+	}
+	if (m_levelMapPaletteCount) {
+		if (totalItems == 0) {
+			m_levelMapPaletteCount->hide();
+		} else {
+			m_levelMapPaletteCount->show();
+			if (visibleItems == totalItems && needle.isEmpty() && kindFilter.isEmpty()) {
+				m_levelMapPaletteCount->setText(tr("%n entr(y)(ies)", nullptr, totalItems));
+			} else if (visibleItems == 0) {
+				m_levelMapPaletteCount->setText(tr("No matches out of %n entr(y)(ies)", nullptr, totalItems));
+			} else {
+				m_levelMapPaletteCount->setText(tr("Showing %1 of %n entr(y)(ies)", nullptr, totalItems).arg(visibleItems));
+			}
+		}
+	}
+	m_levelMapPalette->viewport()->update();
+}
+
+void ApplicationShell::selectAllOfPaletteClassInMap(const QString& payload)
+{
+	if (payload.isEmpty()) {
+		return;
+	}
+	QVector<LevelMapSelectionRef> matches;
+	if (payload.startsWith(QStringLiteral("thing:"))) {
+		const int type = payload.mid(6).toInt();
+		for (const LevelMapDoomThing& thing : m_levelMapDocument.doomThings) {
+			if (thing.type == type) {
+				matches.push_back({LevelMapSelectionKind::DoomThing, thing.id});
+			}
+		}
+	} else {
+		const QString className = payload.section(QLatin1Char(':'), 1);
+		for (const LevelMapEntity& ent : m_levelMapDocument.entities) {
+			if (ent.className.compare(className, Qt::CaseInsensitive) == 0) {
+				matches.push_back({LevelMapSelectionKind::Entity, ent.id});
+			}
+		}
+	}
+	if (matches.isEmpty()) {
+		statusBar()->showMessage(tr("None placed in this map yet."), 3000);
+		return;
+	}
+	QString error;
+	setLevelMapUserSelection(matches, &error, true);
+	refreshLevelMapWorkbench();
+	frameLevelMapSelection();
+	statusBar()->showMessage(tr("Selected %n matching object(s) in the map.", nullptr, static_cast<int>(matches.size())), 4000);
+}
+
+void ApplicationShell::showLevelMapPaletteMenu(const QPoint& position)
+{
+	if (!m_levelMapPalette) {
+		return;
+	}
+	QTreeWidgetItem* item = m_levelMapPalette->itemAt(position);
+	item = item ? item : m_levelMapPalette->currentItem();
+	QMenu menu(this);
+	menu.setObjectName(QStringLiteral("levelMapPaletteMenu"));
+	const QString payload = item ? item->data(0, Qt::UserRole).toString() : QString();
+	QAction* placeAct = nullptr;
+	QAction* selectAllAct = nullptr;
+	QAction* copyAct = nullptr;
+	if (!payload.isEmpty()) {
+		const bool isBrush = payload.startsWith(QStringLiteral("brush-entity:"));
+		const QString name = payload.section(QLatin1Char(':'), 1);
+		placeAct = menu.addAction(studioIcon(QStringLiteral("crosshair")),
+			isBrush ? tr("Make Selected Brushes Into %1").arg(name) : tr("Place %1 in View").arg(name));
+		placeAct->setEnabled(m_levelMapDocument.format != LevelMapFormat::Unknown);
+		int count = 0;
+		if (payload.startsWith(QStringLiteral("thing:"))) {
+			const int type = name.toInt();
+			for (const LevelMapDoomThing& t : m_levelMapDocument.doomThings) {
+				count += t.type == type ? 1 : 0;
+			}
+		} else {
+			for (const LevelMapEntity& ent : m_levelMapDocument.entities) {
+				count += ent.className.compare(name, Qt::CaseInsensitive) == 0 ? 1 : 0;
+			}
+		}
+		selectAllAct = menu.addAction(studioIcon(QStringLiteral("select-box")), tr("Select All in Map (%1)").arg(count));
+		selectAllAct->setEnabled(count > 0);
+		copyAct = menu.addAction(studioIcon(QStringLiteral("copy")),
+			payload.startsWith(QStringLiteral("thing:")) ? tr("Copy DoomEd Number (%1)").arg(name) : tr("Copy Classname"));
+		menu.addSeparator();
+	}
+	QAction* expandAll = menu.addAction(studioIcon(QStringLiteral("chevron-down")), tr("Expand All Groups"));
+	QAction* collapseAll = menu.addAction(studioIcon(QStringLiteral("chevron-up")), tr("Collapse All Groups"));
+	const QPoint globalPos = m_levelMapPalette->viewport()->mapToGlobal(
+		m_levelMapPalette->itemAt(position) ? position : (item ? m_levelMapPalette->visualItemRect(item).bottomLeft() : QPoint(8, 8)));
+	QAction* chosen = menu.exec(globalPos);
+	if (!chosen) {
+		return;
+	}
+	if (chosen == placeAct) {
+		placeFromLevelMapPalette(payload, QPointF(-1.0, -1.0));
+	} else if (chosen == selectAllAct) {
+		selectAllOfPaletteClassInMap(payload);
+	} else if (chosen == copyAct) {
+		QApplication::clipboard()->setText(payload.section(QLatin1Char(':'), 1));
+		statusBar()->showMessage(tr("Copied %1.").arg(payload.section(QLatin1Char(':'), 1)), 2500);
+	} else if (chosen == expandAll) {
+		m_levelMapPalette->expandAll();
+	} else if (chosen == collapseAll) {
+		m_levelMapPalette->collapseAll();
+	}
 }
 
 void ApplicationShell::showKeyboardShortcuts()
@@ -26116,48 +26690,81 @@ bool ApplicationShell::refreshDoomInspector()
 		QTreeWidgetItem* group = propertyGroup(m_entityInspector, tr("Thing %1").arg(id));
 		group->setData(0, kFieldPathRole, QStringLiteral("thing:%1").arg(id));
 		QStringList types;
+		QStringList typeValues;
+		QStringList typeLabels;
 		QString typeName;
 		QString typeDescription;
+		QColor typeColor;
 		const bool usePackThings = m_activeLevelPack.valid && m_activeLevelPack.game.engineFamily == GameEngineFamily::IdTech1
 			&& !m_activeLevelPack.doomThings.isEmpty();
 		if (usePackThings) {
 			for (const LevelPackDoomThing& packThing : std::as_const(m_activeLevelPack.doomThings)) {
-				types << QStringLiteral("%1  %2").arg(packThing.type).arg(packThing.name);
+				const QString num = QString::number(packThing.type);
+				types << QStringLiteral("%1  %2").arg(num, packThing.name);
+				typeValues << num;
+				typeLabels << packThing.name;
 				if (packThing.type == thing->type) {
 					typeName = packThing.name;
 					typeDescription = packThing.description;
+					typeColor = QColor(packThing.color[0], packThing.color[1], packThing.color[2]);
 				}
 			}
 		} else {
 			for (const LevelMapDoomThingType& type : levelMapDoomThingTypes(m_levelMapDocument.doomFormat)) {
-				types << QStringLiteral("%1  %2").arg(type.type).arg(type.name);
+				const QString num = QString::number(type.type);
+				types << QStringLiteral("%1  %2").arg(num, type.name);
+				typeValues << num;
+				typeLabels << type.name;
 				if (type.type == thing->type) {
 					typeName = type.name;
 				}
 			}
 		}
-		field(group, tr("Type"), QString::number(thing->type), path + QStringLiteral("type"), tr("The DoomEd number of what the thing places."), types);
+		QTreeWidgetItem* typeRow = field(group, tr("Type"), QString::number(thing->type), path + QStringLiteral("type"),
+			typeDescription.isEmpty() ? tr("The DoomEd number of what the thing places.") : typeDescription, types);
+		typeRow->setData(1, kChoiceValuesRole, typeValues);
+		typeRow->setData(1, kChoiceLabelsRole, typeLabels);
+		typeRow->setData(0, kKeyDescriptionRole, typeDescription.isEmpty() ? tr("The DoomEd number of what the thing places.") : typeDescription);
+		if (typeColor.isValid()) {
+			typeRow->setIcon(1, makeEntityColorSwatchIcon(typeColor, m_entityInspector->devicePixelRatioF()));
+		}
 		if (!typeName.isEmpty()) {
 			info(group, tr("Places"), typeDescription.isEmpty() ? typeName : QStringLiteral("%1 — %2").arg(typeName, typeDescription));
 		}
-		field(group, tr("Angle"), QString::number(thing->angle), path + QStringLiteral("angle"),
+		QTreeWidgetItem* angleRow = field(group, tr("Angle"), QString::number(thing->angle), path + QStringLiteral("angle"),
 			tr("The way the thing faces, in degrees: 0 east, 90 north, 180 west, 270 south."),
 			{QStringLiteral("0  east"), QStringLiteral("45"), QStringLiteral("90  north"), QStringLiteral("135"), QStringLiteral("180  west"),
 				QStringLiteral("225"), QStringLiteral("270  south"), QStringLiteral("315")});
+		angleRow->setData(1, kChoiceValuesRole,
+			QStringList {QStringLiteral("0"), QStringLiteral("45"), QStringLiteral("90"), QStringLiteral("135"), QStringLiteral("180"),
+				QStringLiteral("225"), QStringLiteral("270"), QStringLiteral("315")});
+		angleRow->setData(1, kChoiceLabelsRole,
+			QStringList {tr("East"), tr("North-East"), tr("North"), tr("North-West"), tr("West"), tr("South-West"), tr("South"), tr("South-East")});
+		angleRow->setData(0, kKeyTypeRole, static_cast<int>(EntityKeyType::Angle));
+		angleRow->setData(0, kKeyDescriptionRole, tr("Facing direction in degrees: 0 east, 90 north, 180 west, 270 south."));
 		field(group, tr("X"), QString::number(thing->x), path + QStringLiteral("x"), tr("Where the thing stands across the map."));
 		field(group, tr("Y"), QString::number(thing->y), path + QStringLiteral("y"), tr("Where the thing stands up the map."));
 		if (hexen) {
 			field(group, tr("Thing ID"), QString::number(thing->tid), path + QStringLiteral("tid"), tr("The ID scripts and specials find this thing by."));
 			QStringList specialSuggestions;
+			QStringList specialVals;
+			QStringList specialLabels;
 			LevelPackDoomSpecial matchedThingSpecial;
 			const bool hasThingSpecial = m_activeLevelPack.valid && m_activeLevelPack.findDoomLineSpecial(thing->special, &matchedThingSpecial);
 			if (m_activeLevelPack.valid && m_activeLevelPack.game.engineFamily == GameEngineFamily::IdTech1) {
 				for (const LevelPackDoomSpecial& sp : std::as_const(m_activeLevelPack.doomLineSpecials)) {
-					specialSuggestions << QStringLiteral("%1  %2").arg(sp.number).arg(sp.name);
+					const QString num = QString::number(sp.number);
+					specialSuggestions << QStringLiteral("%1  %2").arg(num, sp.name);
+					specialVals << num;
+					specialLabels << sp.name;
 				}
 			}
-			field(group, tr("Special"), QString::number(thing->special), path + QStringLiteral("special"),
+			QTreeWidgetItem* specialRow = field(group, tr("Special"), QString::number(thing->special), path + QStringLiteral("special"),
 				tr("The action the thing runs when it dies or is picked up."), specialSuggestions);
+			if (!specialVals.isEmpty()) {
+				specialRow->setData(1, kChoiceValuesRole, specialVals);
+				specialRow->setData(1, kChoiceLabelsRole, specialLabels);
+			}
 			if (hasThingSpecial && thing->special != 0) {
 				info(group, tr("Action"), matchedThingSpecial.name);
 			}
@@ -26233,15 +26840,24 @@ bool ApplicationShell::refreshDoomInspector()
 			flats);
 		field(group, tr("Light level"), QString::number(sector->lightLevel), path + QStringLiteral("lightlevel"), tr("Brightness from 0 to 255."));
 		QStringList sectorSpecials;
+		QStringList sectorVals;
+		QStringList sectorLabels;
 		LevelPackDoomSpecial matchedSectorSpecial;
 		const bool hasSectorSpecial = m_activeLevelPack.valid && m_activeLevelPack.findDoomSectorSpecial(sector->special, &matchedSectorSpecial);
 		if (m_activeLevelPack.valid && m_activeLevelPack.game.engineFamily == GameEngineFamily::IdTech1) {
 			for (const LevelPackDoomSpecial& sp : std::as_const(m_activeLevelPack.doomSectorSpecials)) {
-				sectorSpecials << QStringLiteral("%1  %2").arg(sp.number).arg(sp.name);
+				const QString num = QString::number(sp.number);
+				sectorSpecials << QStringLiteral("%1  %2").arg(num, sp.name);
+				sectorVals << num;
+				sectorLabels << sp.name;
 			}
 		}
-		field(group, tr("Special"), QString::number(sector->special), path + QStringLiteral("special"),
+		QTreeWidgetItem* sectorSpRow = field(group, tr("Special"), QString::number(sector->special), path + QStringLiteral("special"),
 			tr("The sector's special: damage, blinking light, secret, and so on."), sectorSpecials);
+		if (!sectorVals.isEmpty()) {
+			sectorSpRow->setData(1, kChoiceValuesRole, sectorVals);
+			sectorSpRow->setData(1, kChoiceLabelsRole, sectorLabels);
+		}
 		if (hasSectorSpecial && sector->special != 0) {
 			info(group, tr("Effect"), matchedSectorSpecial.description.isEmpty() ? matchedSectorSpecial.name
 				: QStringLiteral("%1 — %2").arg(matchedSectorSpecial.name, matchedSectorSpecial.description));
@@ -26302,15 +26918,24 @@ bool ApplicationShell::refreshDoomInspector()
 	info(group, tr("To"), tr("vertex %1 at %2, %3").arg(linedef->endVertex).arg(to.x()).arg(to.y()));
 	info(group, tr("Length"), QString::number(std::hypot(to.x() - from.x(), to.y() - from.y()), 'f', 1));
 	QStringList lineSpecials;
+	QStringList lineVals;
+	QStringList lineLabels;
 	LevelPackDoomSpecial matchedLineSpecial;
 	const bool hasLineSpecial = m_activeLevelPack.valid && m_activeLevelPack.findDoomLineSpecial(linedef->special, &matchedLineSpecial);
 	if (m_activeLevelPack.valid && m_activeLevelPack.game.engineFamily == GameEngineFamily::IdTech1) {
 		for (const LevelPackDoomSpecial& sp : std::as_const(m_activeLevelPack.doomLineSpecials)) {
-			lineSpecials << QStringLiteral("%1  %2").arg(sp.number).arg(sp.name);
+			const QString num = QString::number(sp.number);
+			lineSpecials << QStringLiteral("%1  %2").arg(num, sp.name);
+			lineVals << num;
+			lineLabels << sp.name;
 		}
 	}
-	field(group, tr("Special"), QString::number(linedef->special), path + QStringLiteral("special"),
+	QTreeWidgetItem* lineSpRow = field(group, tr("Special"), QString::number(linedef->special), path + QStringLiteral("special"),
 		tr("The action the line runs: a door, a lift, an exit, and so on; 0 for none."), lineSpecials);
+	if (!lineVals.isEmpty()) {
+		lineSpRow->setData(1, kChoiceValuesRole, lineVals);
+		lineSpRow->setData(1, kChoiceLabelsRole, lineLabels);
+	}
 	if (hasLineSpecial && linedef->special != 0) {
 		info(group, tr("Action"), matchedLineSpecial.description.isEmpty() ? matchedLineSpecial.name
 			: QStringLiteral("%1 — %2").arg(matchedLineSpecial.name, matchedLineSpecial.description));
@@ -26784,6 +27409,10 @@ void ApplicationShell::refreshEntityInspector(const QStringList* textureNames)
 		}
 		restoreFieldRows();
 		m_refreshingEntityInspector = false;
+		refreshEntityInspectorHeader();
+		refreshEntityInspectorAddBar();
+		filterEntityInspector();
+		refreshEntityInspectorKeyHelp();
 		return;
 	}
 	if (!levelMapSelectionHasKeys() || m_levelMapDocument.selectedObjectId < 0) {
@@ -26791,6 +27420,9 @@ void ApplicationShell::refreshEntityInspector(const QStringList* textureNames)
 				? tr("Select a thing, sector, linedef, or vertex to inspect and edit its fields.")
 				: tr("Select an entity to inspect its class, keys, and spawnflags."));
 		m_refreshingEntityInspector = false;
+		refreshEntityInspectorHeader();
+		refreshEntityInspectorAddBar();
+		refreshEntityInspectorKeyHelp();
 		return;
 	}
 
@@ -26804,11 +27436,18 @@ void ApplicationShell::refreshEntityInspector(const QStringList* textureNames)
 	if (!selected) {
 		placeholder(tr("The selected entity is no longer present in the map."));
 		m_refreshingEntityInspector = false;
+		refreshEntityInspectorHeader();
+		refreshEntityInspectorAddBar();
+		refreshEntityInspectorKeyHelp();
 		return;
 	}
 	if (const QVector<int> ids = selectedLevelMapEntityIds(); ids.size() > 1) {
 		refreshMultiEntityInspector(ids, previousKey, previousColumn);
 		m_refreshingEntityInspector = false;
+		refreshEntityInspectorHeader();
+		refreshEntityInspectorAddBar();
+		filterEntityInspector();
+		refreshEntityInspectorKeyHelp();
 		return;
 	}
 
@@ -26817,6 +27456,170 @@ void ApplicationShell::refreshEntityInspector(const QStringList* textureNames)
 	const QColor muted = currentStudioTheme().colors.textMuted;
 	const QColor warning = currentStudioTheme().colors.warning;
 
+	const auto attachKeyEditorMeta = [&](QTreeWidgetItem* row, const QString& keyName, const QString& currentVal, const EntityKeyDefinition* declared,
+										 bool isDefaultRow) {
+		const QString lowered = keyName.trimmed().toLower();
+		EntityKeyType effectiveType = declared ? declared->type : EntityKeyType::String;
+		if (!declared) {
+			if (lowered == QStringLiteral("angle")) {
+				effectiveType = EntityKeyType::Angle;
+			} else if (isLevelEntityColourKeyName(keyName)) {
+				effectiveType = EntityKeyType::Color;
+			} else if (lowered == QStringLiteral("targetname") || (levelMapIsIdTech4(m_levelMapDocument) && lowered == QLatin1String(kLevelMapIdTech4NameKey))) {
+				effectiveType = EntityKeyType::TargetSource;
+			} else if (lowered == QStringLiteral("target") || lowered == QStringLiteral("killtarget") || lowered == QStringLiteral("bind")) {
+				effectiveType = EntityKeyType::TargetDestination;
+			} else if (lowered == QStringLiteral("model") || lowered == QStringLiteral("model2")) {
+				effectiveType = EntityKeyType::Model;
+			} else if (lowered == QStringLiteral("noise") || lowered == QStringLiteral("sound") || lowered == QStringLiteral("s_shader")) {
+				effectiveType = EntityKeyType::Sound;
+			}
+		}
+		row->setData(0, kKeyTypeRole, static_cast<int>(effectiveType));
+		if (declared) {
+			row->setData(0, kKeyDescriptionRole, declared->description);
+			row->setData(0, kKeyDefaultRole, declared->defaultValue);
+			row->setData(0, kKeyRequiredRole, declared->required);
+			QStringList cVals;
+			QStringList cLabels;
+			populateEntityKeyChoices(*declared, &cVals, &cLabels);
+			if (!cVals.isEmpty()) {
+				row->setData(1, kChoiceValuesRole, cVals);
+				row->setData(1, kChoiceLabelsRole, cLabels);
+				const QString lbl = choiceLabelForRawValue(currentVal, cVals, cLabels);
+				if (!lbl.isEmpty()) {
+					row->setData(1, Qt::AccessibleTextRole, QStringLiteral("%1 — %2").arg(currentVal, lbl));
+				}
+			}
+		} else if (effectiveType == EntityKeyType::Angle) {
+			EntityKeyDefinition synth;
+			synth.type = EntityKeyType::Angle;
+			QStringList cVals;
+			QStringList cLabels;
+			populateEntityKeyChoices(synth, &cVals, &cLabels);
+			row->setData(1, kChoiceValuesRole, cVals);
+			row->setData(1, kChoiceLabelsRole, cLabels);
+		}
+		const bool colorKey = (effectiveType == EntityKeyType::Color) || isLevelEntityColourKeyName(keyName);
+		if (colorKey) {
+			row->setData(1, kColorKeyRole, true);
+			LevelEntityColour color;
+			const QString sample = !currentVal.trimmed().isEmpty() ? currentVal : (declared ? declared->defaultValue : QString());
+			if (parseLevelEntityColour(sample, &color)) {
+				row->setData(1, Qt::DecorationRole, color.color());
+			}
+			row->setToolTip(1, tr("%1\nDouble-click to pick the colour; Enter edits the numbers.").arg(row->toolTip(1)));
+		}
+		// Subtle key-kind icon in column 0 so links, assets, and required keys stand out immediately.
+		if (isDefaultRow && declared && declared->required) {
+			row->setIcon(0, studioIcon(QStringLiteral("warning"), StudioIconTone::Warning));
+		} else if (effectiveType == EntityKeyType::TargetDestination || effectiveType == EntityKeyType::TargetSource) {
+			row->setIcon(0, studioIcon(QStringLiteral("link"), StudioIconTone::Muted));
+		} else if (effectiveType == EntityKeyType::Model) {
+			row->setIcon(0, studioIcon(QStringLiteral("model"), StudioIconTone::Muted));
+		} else if (effectiveType == EntityKeyType::Sound) {
+			row->setIcon(0, studioIcon(QStringLiteral("sound"), StudioIconTone::Muted));
+		} else if (effectiveType == EntityKeyType::Texture) {
+			row->setIcon(0, studioIcon(QStringLiteral("texture"), StudioIconTone::Muted));
+		} else if (colorKey) {
+			row->setIcon(0, studioIcon(QStringLiteral("palette"), StudioIconTone::Muted));
+		}
+	};
+
+	// Editable Keys first, right under the visual Entity Summary Header Card.
+	QTreeWidgetItem* keyGroup = propertyGroup(m_entityInspector, tr("Keys (%1)").arg(selected->properties.size()));
+	QTreeWidgetItem* current = nullptr;
+	QSet<QString> setKeys;
+	for (const LevelMapProperty& property : selected->properties) {
+		setKeys.insert(property.key.toLower());
+		const QString help = known ? entityKeyHelpText(definition, property.key) : QString();
+		QTreeWidgetItem* row = propertyRow(keyGroup, property.key, property.value,
+			help.isEmpty() ? QStringLiteral("%1 = %2").arg(property.key, property.value) : QStringLiteral("%1 = %2\n%3").arg(property.key, property.value, help));
+		row->setFlags(row->flags() | Qt::ItemIsEditable);
+		row->setData(0, Qt::UserRole, property.key);
+		row->setData(1, Qt::UserRole, property.value);
+		row->setData(1, kValueSuggestionsRole, entityValueSuggestions(selected->className, property.key));
+		EntityKeyDefinition declared;
+		const bool hasDeclared = known && definition.keyForName(property.key, &declared);
+		attachKeyEditorMeta(row, property.key, property.value, hasDeclared ? &declared : nullptr, false);
+		// Set on the entity rather than a class default: Delete removes it.
+		row->setData(0, Qt::UserRole + 2, true);
+		if (property.key == previousKey) {
+			current = row;
+		}
+	}
+
+	// Spawnflags right below Keys for instant one-click toggling.
+	if (known && !definition.spawnflags.isEmpty()) {
+		int spawnflags = 0;
+		for (const LevelMapProperty& property : selected->properties) {
+			if (property.key.compare(QStringLiteral("spawnflags"), Qt::CaseInsensitive) == 0) {
+				spawnflags = property.value.toInt();
+				break;
+			}
+		}
+		QTreeWidgetItem* flagGroup = propertyGroup(m_entityInspector, tr("Spawnflags (%1)").arg(spawnflags));
+		for (const EntitySpawnflagDefinition& flag : definition.spawnflags) {
+			const bool set = (spawnflags & (1 << flag.bit)) != 0;
+			QTreeWidgetItem* row = propertyRow(flagGroup, flag.name, tr("bit %1 (%2)").arg(flag.bit).arg(1 << flag.bit),
+				flag.description.isEmpty() ? flag.name : QStringLiteral("%1\n%2").arg(flag.name, flag.description));
+			row->setFlags(row->flags() | Qt::ItemIsUserCheckable);
+			// The check state is announced and drawn with a mark, so the flag
+			// never depends on colour.
+			row->setCheckState(0, set ? Qt::Checked : Qt::Unchecked);
+			row->setData(0, Qt::UserRole + 1, flag.bit);
+			row->setData(0, kKeyTypeRole, static_cast<int>(EntityKeyType::Flags));
+			row->setData(0, kKeyDescriptionRole, flag.description);
+		}
+	}
+
+	// Keys the class declares but this entity leaves at their defaults; editing
+	// one sets it. Missing required keys sort to the top and auto-expand the
+	// section so mappers see them immediately.
+	if (known) {
+		QVector<const EntityKeyDefinition*> available;
+		bool anyMissingRequired = false;
+		for (const EntityKeyDefinition& key : definition.keys) {
+			if (!setKeys.contains(key.key.toLower()) && key.key.compare(QStringLiteral("spawnflags"), Qt::CaseInsensitive) != 0) {
+				available.push_back(&key);
+				anyMissingRequired = anyMissingRequired || key.required;
+			}
+		}
+		std::stable_sort(available.begin(), available.end(), [](const EntityKeyDefinition* a, const EntityKeyDefinition* b) {
+			return a->required && !b->required;
+		});
+		if (!available.isEmpty()) {
+			QTreeWidgetItem* defaultsGroup = propertyGroup(m_entityInspector, tr("Defaults (%1)").arg(available.size()));
+			defaultsGroup->setExpanded(anyMissingRequired);
+			for (const EntityKeyDefinition* key : available) {
+				QString tip = key->description.isEmpty()
+					? tr("%1 (%2), not set").arg(key->key, key->typeId)
+					: tr("%1 (%2), not set\n%3").arg(key->key, key->typeId, key->description);
+				if (!key->choices.isEmpty()) {
+					QStringList opts;
+					for (const EntityKeyChoice& choice : key->choices) {
+						opts << QStringLiteral("%1 = %2").arg(choice.value, choice.label);
+					}
+					tip += QStringLiteral("\n") + tr("Choices: %1").arg(opts.join(QStringLiteral(", ")));
+				}
+				QTreeWidgetItem* row = propertyRow(defaultsGroup, key->key, key->defaultValue, tip);
+				row->setFlags(row->flags() | Qt::ItemIsEditable);
+				row->setData(0, Qt::UserRole, key->key);
+				row->setData(1, Qt::UserRole, QString());
+				row->setData(1, kValueSuggestionsRole, entityValueSuggestions(selected->className, key->key));
+				attachKeyEditorMeta(row, key->key, key->defaultValue, key, true);
+				row->setForeground(0, muted);
+				row->setForeground(1, muted);
+				if (key->required) {
+					row->setText(0, tr("%1 (required)").arg(key->key));
+					row->setForeground(0, warning);
+				}
+			}
+		}
+	}
+
+	// Entity class metadata & source links (Defined in / Spawn function) stay
+	// accessible below the editable properties.
 	QTreeWidgetItem* classGroup = propertyGroup(m_entityInspector, tr("Entity"));
 	propertyRow(classGroup, tr("Class"), selected->className.isEmpty() ? tr("(no classname)") : selected->className);
 	propertyRow(classGroup, tr("Index"), QString::number(selected->id));
@@ -26885,131 +27688,22 @@ void ApplicationShell::refreshEntityInspector(const QStringList* textureNames)
 		spawnRow->setFont(1, link);
 	}
 
-	// Keys set on the entity, editable in place.
-	QTreeWidgetItem* keyGroup = propertyGroup(m_entityInspector, tr("Keys (%1)").arg(selected->properties.size()));
-	QTreeWidgetItem* current = nullptr;
-	QSet<QString> setKeys;
-	const auto attachKeyEditorMeta = [&](QTreeWidgetItem* row, const QString& keyName, const QString& currentVal, const EntityKeyDefinition* declared) {
-		if (declared) {
-			QStringList cVals;
-			QStringList cLabels;
-			populateEntityKeyChoices(*declared, &cVals, &cLabels);
-			if (!cVals.isEmpty()) {
-				row->setData(1, kChoiceValuesRole, cVals);
-				row->setData(1, kChoiceLabelsRole, cLabels);
-				const QString lbl = choiceLabelForRawValue(currentVal, cVals, cLabels);
-				if (!lbl.isEmpty()) {
-					row->setData(1, Qt::AccessibleTextRole, QStringLiteral("%1 — %2").arg(currentVal, lbl));
-				}
-			}
-		}
-		const bool colorKey = (declared && declared->type == EntityKeyType::Color) || isLevelEntityColourKeyName(keyName);
-		if (colorKey) {
-			row->setData(1, kColorKeyRole, true);
-			LevelEntityColour color;
-			const QString sample = !currentVal.trimmed().isEmpty() ? currentVal : (declared ? declared->defaultValue : QString());
-			if (parseLevelEntityColour(sample, &color)) {
-				row->setData(1, Qt::DecorationRole, color.color());
-			}
-			row->setToolTip(1, tr("%1\nDouble-click to pick the colour; Enter edits the numbers.").arg(row->toolTip(1)));
-		}
-	};
-	for (const LevelMapProperty& property : selected->properties) {
-		setKeys.insert(property.key.toLower());
-		const QString help = known ? entityKeyHelpText(definition, property.key) : QString();
-		QTreeWidgetItem* row = propertyRow(keyGroup, property.key, property.value,
-			help.isEmpty() ? QStringLiteral("%1 = %2").arg(property.key, property.value) : QStringLiteral("%1 = %2\n%3").arg(property.key, property.value, help));
-		row->setFlags(row->flags() | Qt::ItemIsEditable);
-		row->setData(0, Qt::UserRole, property.key);
-		row->setData(1, Qt::UserRole, property.value);
-		row->setData(1, kValueSuggestionsRole, entityValueSuggestions(selected->className, property.key));
-		EntityKeyDefinition declared;
-		const bool hasDeclared = known && definition.keyForName(property.key, &declared);
-		attachKeyEditorMeta(row, property.key, property.value, hasDeclared ? &declared : nullptr);
-		// Set on the entity rather than a class default: Delete removes it.
-		row->setData(0, Qt::UserRole + 2, true);
-		if (property.key == previousKey) {
-			current = row;
-		}
-	}
-
-	// Keys the class declares but this entity leaves at their defaults; editing
-	// one sets it. Missing required keys sort to the top and auto-expand the
-	// section so mappers see them immediately.
-	if (known) {
-		QVector<const EntityKeyDefinition*> available;
-		bool anyMissingRequired = false;
-		for (const EntityKeyDefinition& key : definition.keys) {
-			if (!setKeys.contains(key.key.toLower()) && key.key.compare(QStringLiteral("spawnflags"), Qt::CaseInsensitive) != 0) {
-				available.push_back(&key);
-				anyMissingRequired = anyMissingRequired || key.required;
-			}
-		}
-		std::stable_sort(available.begin(), available.end(), [](const EntityKeyDefinition* a, const EntityKeyDefinition* b) {
-			return a->required && !b->required;
-		});
-		if (!available.isEmpty()) {
-			QTreeWidgetItem* defaultsGroup = propertyGroup(m_entityInspector, tr("Defaults (%1)").arg(available.size()));
-			defaultsGroup->setExpanded(anyMissingRequired);
-			for (const EntityKeyDefinition* key : available) {
-				QString tip = key->description.isEmpty()
-					? tr("%1 (%2), not set").arg(key->key, key->typeId)
-					: tr("%1 (%2), not set\n%3").arg(key->key, key->typeId, key->description);
-				if (!key->choices.isEmpty()) {
-					QStringList opts;
-					for (const EntityKeyChoice& choice : key->choices) {
-						opts << QStringLiteral("%1 = %2").arg(choice.value, choice.label);
-					}
-					tip += QStringLiteral("\n") + tr("Choices: %1").arg(opts.join(QStringLiteral(", ")));
-				}
-				QTreeWidgetItem* row = propertyRow(defaultsGroup, key->key, key->defaultValue, tip);
-				row->setFlags(row->flags() | Qt::ItemIsEditable);
-				row->setData(0, Qt::UserRole, key->key);
-				row->setData(1, Qt::UserRole, QString());
-				row->setData(1, kValueSuggestionsRole, entityValueSuggestions(selected->className, key->key));
-				attachKeyEditorMeta(row, key->key, key->defaultValue, key);
-				row->setForeground(0, muted);
-				row->setForeground(1, muted);
-				if (key->required) {
-					row->setText(0, tr("%1 (required)").arg(key->key));
-					row->setForeground(0, warning);
-				}
-			}
-		}
-	}
-
-	// Spawnflags as check boxes; toggling one rewrites the summed value.
-	if (known && !definition.spawnflags.isEmpty()) {
-		int spawnflags = 0;
-		for (const LevelMapProperty& property : selected->properties) {
-			if (property.key.compare(QStringLiteral("spawnflags"), Qt::CaseInsensitive) == 0) {
-				spawnflags = property.value.toInt();
-				break;
-			}
-		}
-		QTreeWidgetItem* flagGroup = propertyGroup(m_entityInspector, tr("Spawnflags (%1)").arg(spawnflags));
-		for (const EntitySpawnflagDefinition& flag : definition.spawnflags) {
-			const bool set = (spawnflags & (1 << flag.bit)) != 0;
-			QTreeWidgetItem* row = propertyRow(flagGroup, flag.name, tr("bit %1 (%2)").arg(flag.bit).arg(1 << flag.bit),
-				flag.description.isEmpty() ? flag.name : QStringLiteral("%1\n%2").arg(flag.name, flag.description));
-			row->setFlags(row->flags() | Qt::ItemIsUserCheckable);
-			// The check state is announced and drawn with a mark, so the flag
-			// never depends on colour.
-			row->setCheckState(0, set ? Qt::Checked : Qt::Unchecked);
-			row->setData(0, Qt::UserRole + 1, flag.bit);
-		}
-	}
-
-	m_entityInspector->expandItem(classGroup);
 	m_entityInspector->expandItem(keyGroup);
+	m_entityInspector->expandItem(classGroup);
 	// Key names stay whole: size the key column to them within sane bounds.
 	m_entityInspector->resizeColumnToContents(0);
 	m_entityInspector->setColumnWidth(0, std::clamp(m_entityInspector->columnWidth(0) + 12, 110, 220));
 	if (current) {
 		m_entityInspector->setCurrentItem(current, 1);
+	} else if (keyGroup->childCount() > 0) {
+		m_entityInspector->setCurrentItem(keyGroup->child(0), 1);
 	}
 	refreshEntityProtectionControls(previousKey, previousColumn);
 	m_refreshingEntityInspector = false;
+	refreshEntityInspectorHeader();
+	refreshEntityInspectorAddBar();
+	filterEntityInspector();
+	refreshEntityInspectorKeyHelp();
 }
 
 QString ApplicationShell::entityInspectorDescription() const
@@ -27119,7 +27813,12 @@ void ApplicationShell::refreshMultiEntityInspector(const QVector<int>& entityIds
 		row->setData(1, kMultiValueRole, !uniform);
 		row->setData(1, kValueSuggestionsRole, entityValueSuggestions(primary->className, key));
 		EntityKeyDefinition declared;
-		if (known && definition.keyForName(key, &declared)) {
+		const bool hasDeclared = known && definition.keyForName(key, &declared);
+		if (hasDeclared) {
+			row->setData(0, kKeyTypeRole, static_cast<int>(declared.type));
+			row->setData(0, kKeyDescriptionRole, declared.description);
+			row->setData(0, kKeyDefaultRole, declared.defaultValue);
+			row->setData(0, kKeyRequiredRole, declared.required);
 			QStringList cVals;
 			QStringList cLabels;
 			populateEntityKeyChoices(declared, &cVals, &cLabels);
@@ -27127,6 +27826,14 @@ void ApplicationShell::refreshMultiEntityInspector(const QVector<int>& entityIds
 				row->setData(1, kChoiceValuesRole, cVals);
 				row->setData(1, kChoiceLabelsRole, cLabels);
 			}
+		}
+		if ((hasDeclared && declared.type == EntityKeyType::Color) || isLevelEntityColourKeyName(key)) {
+			row->setData(1, kColorKeyRole, true);
+			LevelEntityColour col;
+			if (parseLevelEntityColour(uniform ? valueCounts.firstKey() : primaryValue, &col)) {
+				row->setData(1, Qt::DecorationRole, col.color());
+			}
+			row->setIcon(0, studioIcon(QStringLiteral("palette"), StudioIconTone::Muted));
 		}
 		// Delete takes it off every one that sets it.
 		row->setData(0, Qt::UserRole + 2, true);
@@ -27147,20 +27854,29 @@ void ApplicationShell::refreshMultiEntityInspector(const QVector<int>& entityIds
 		// Keys the class declares that none of them sets; editing one sets it
 		// on all of them.
 		QVector<const EntityKeyDefinition*> available;
+		bool anyMissingRequired = false;
 		for (const EntityKeyDefinition& key : definition.keys) {
 			if (!keys.contains(key.key, Qt::CaseInsensitive) && key.key.compare(QStringLiteral("spawnflags"), Qt::CaseInsensitive) != 0) {
 				available.push_back(&key);
+				anyMissingRequired = anyMissingRequired || key.required;
 			}
 		}
+		std::stable_sort(available.begin(), available.end(), [](const EntityKeyDefinition* a, const EntityKeyDefinition* b) {
+			return a->required && !b->required;
+		});
 		if (!available.isEmpty()) {
 			QTreeWidgetItem* defaultsGroup = propertyGroup(m_entityInspector, tr("Defaults (%1)").arg(available.size()));
-			defaultsGroup->setExpanded(false);
+			defaultsGroup->setExpanded(anyMissingRequired);
 			for (const EntityKeyDefinition* key : available) {
 				QTreeWidgetItem* row = propertyRow(defaultsGroup, key->key, key->defaultValue,
 					key->description.isEmpty() ? tr("%1 (%2), not set").arg(key->key, key->typeId) : tr("%1 (%2), not set\n%3").arg(key->key, key->typeId, key->description));
 				row->setFlags(row->flags() | Qt::ItemIsEditable);
 				row->setData(0, Qt::UserRole, key->key);
 				row->setData(1, Qt::UserRole, QString());
+				row->setData(0, kKeyTypeRole, static_cast<int>(key->type));
+				row->setData(0, kKeyDescriptionRole, key->description);
+				row->setData(0, kKeyDefaultRole, key->defaultValue);
+				row->setData(0, kKeyRequiredRole, key->required);
 				row->setData(1, kValueSuggestionsRole, entityValueSuggestions(primary->className, key->key));
 				{
 					QStringList cVals;
@@ -27171,11 +27887,19 @@ void ApplicationShell::refreshMultiEntityInspector(const QVector<int>& entityIds
 						row->setData(1, kChoiceLabelsRole, cLabels);
 					}
 				}
+				if (key->type == EntityKeyType::Color || isLevelEntityColourKeyName(key->key)) {
+					row->setData(1, kColorKeyRole, true);
+					LevelEntityColour col;
+					if (parseLevelEntityColour(key->defaultValue, &col)) {
+						row->setData(1, Qt::DecorationRole, col.color());
+					}
+				}
 				row->setForeground(0, muted);
 				row->setForeground(1, muted);
 				if (key->required) {
 					row->setText(0, tr("%1 (required)").arg(key->key));
 					row->setForeground(0, warning);
+					row->setIcon(0, studioIcon(QStringLiteral("warning"), StudioIconTone::Warning));
 				}
 			}
 		}
@@ -27198,6 +27922,8 @@ void ApplicationShell::refreshMultiEntityInspector(const QVector<int>& entityIds
 				row->setFlags(row->flags() | Qt::ItemIsUserCheckable);
 				row->setCheckState(0, set == count ? Qt::Checked : (set == 0 ? Qt::Unchecked : Qt::PartiallyChecked));
 				row->setData(0, Qt::UserRole + 1, flag.bit);
+				row->setData(0, kKeyTypeRole, static_cast<int>(EntityKeyType::Flags));
+				row->setData(0, kKeyDescriptionRole, flag.description);
 			}
 		}
 	}
@@ -27210,6 +27936,545 @@ void ApplicationShell::refreshMultiEntityInspector(const QVector<int>& entityIds
 		m_entityInspector->setCurrentItem(current, 1);
 	}
 	refreshEntityProtectionControls(previousKey, previousColumn);
+}
+
+void ApplicationShell::filterEntityInspector()
+{
+	if (!m_entityInspector || !m_entityInspectorFilter) {
+		return;
+	}
+	const QString needle = m_entityInspectorFilter->text().trimmed().toCaseFolded();
+	for (int g = 0; g < m_entityInspector->topLevelItemCount(); ++g) {
+		QTreeWidgetItem* group = m_entityInspector->topLevelItem(g);
+		if (!group || group->childCount() == 0) {
+			continue;
+		}
+		int visibleChildren = 0;
+		const bool groupHit = !needle.isEmpty() && group->text(0).toCaseFolded().contains(needle);
+		for (int c = 0; c < group->childCount(); ++c) {
+			QTreeWidgetItem* child = group->child(c);
+			bool match = needle.isEmpty() || groupHit
+				|| child->text(0).toCaseFolded().contains(needle)
+				|| child->text(1).toCaseFolded().contains(needle)
+				|| child->data(0, Qt::UserRole).toString().toCaseFolded().contains(needle)
+				|| child->data(0, kKeyDescriptionRole).toString().toCaseFolded().contains(needle);
+			if (!match) {
+				const QStringList labels = child->data(1, kChoiceLabelsRole).toStringList();
+				for (const QString& lbl : labels) {
+					if (lbl.toCaseFolded().contains(needle)) {
+						match = true;
+						break;
+					}
+				}
+			}
+			child->setHidden(!match);
+			if (match) {
+				++visibleChildren;
+			}
+		}
+		group->setHidden(!needle.isEmpty() && visibleChildren == 0);
+		if (!needle.isEmpty() && visibleChildren > 0) {
+			group->setExpanded(true);
+		}
+	}
+}
+
+void ApplicationShell::refreshEntityInspectorHeader()
+{
+	if (!m_entityInspectorHeader || !m_entityInspectorTitle || !m_entityInspectorMeta || !m_entityInspectorSwatch) {
+		return;
+	}
+	if (m_levelMapDocument.format == LevelMapFormat::Unknown || !levelMapSelectionHasKeys() || m_levelMapDocument.selectedObjectId < 0) {
+		m_entityInspectorHeader->hide();
+		if (m_entityInspectorFilter) {
+			m_entityInspectorFilter->setVisible(m_levelMapDocument.format != LevelMapFormat::Unknown && m_levelMapDocument.selectedObjectId >= 0);
+		}
+		return;
+	}
+	if (m_entityInspectorFilter) {
+		m_entityInspectorFilter->show();
+	}
+
+	const qreal dpr = m_entityInspectorHeader->devicePixelRatioF();
+	if (m_levelMapDocument.format == LevelMapFormat::DoomWad && m_levelMapDocument.selectionKind == LevelMapSelectionKind::DoomThing) {
+		const LevelMapDoomThing* thing = nullptr;
+		for (const LevelMapDoomThing& t : m_levelMapDocument.doomThings) {
+			if (t.id == m_levelMapDocument.selectedObjectId) {
+				thing = &t;
+				break;
+			}
+		}
+		if (!thing) {
+			m_entityInspectorHeader->hide();
+			return;
+		}
+		LevelPackDoomThing packThing;
+		const bool hasPackThing = m_activeLevelPack.valid && m_activeLevelPack.findDoomThing(thing->type, &packThing);
+		QString thingName = hasPackThing ? packThing.name : QString();
+		if (thingName.isEmpty()) {
+			for (const LevelMapDoomThingType& dt : levelMapDoomThingTypes(m_levelMapDocument.doomFormat)) {
+				if (dt.type == thing->type) {
+					thingName = dt.name;
+					break;
+				}
+			}
+		}
+		const QColor swatchCol = hasPackThing ? QColor(packThing.color[0], packThing.color[1], packThing.color[2]) : currentStudioTheme().colors.accent;
+		m_entityInspectorSwatch->setPixmap(makeEntityColorSwatchIcon(swatchCol, dpr, false).pixmap(16, 16));
+		m_entityInspectorSwatch->show();
+		m_entityInspectorTitle->setText(thingName.isEmpty() ? tr("Thing #%1").arg(thing->type) : tr("%1 (#%2)").arg(thingName).arg(thing->type));
+		QStringList meta;
+		meta << tr("Thing %1").arg(thing->id);
+		if (hasPackThing) {
+			meta << packThing.category;
+			meta << tr("r%1 × h%2").arg(packThing.radius).arg(packThing.height);
+			if (!packThing.sourcePackId.isEmpty()) {
+				meta << packThing.sourcePackId;
+			}
+		}
+		m_entityInspectorMeta->setText(meta.join(QStringLiteral(" · ")));
+		int sameCount = 0;
+		for (const LevelMapDoomThing& t : m_levelMapDocument.doomThings) {
+			sameCount += t.type == thing->type ? 1 : 0;
+		}
+		if (m_entityInspectorChangeClass) { m_entityInspectorChangeClass->hide(); }
+		if (m_entityInspectorLinks) { m_entityInspectorLinks->hide(); }
+		if (m_entityInspectorQuickSpecial) { m_entityInspectorQuickSpecial->hide(); }
+		if (m_entityInspectorSelectSame) {
+			m_entityInspectorSelectSame->setText(tr("Select Same (%1)").arg(sameCount));
+			m_entityInspectorSelectSame->setVisible(sameCount > 1);
+		}
+		m_entityInspectorHeader->show();
+		return;
+	}
+
+	const QVector<int> ids = selectedLevelMapEntityIds();
+	const LevelMapEntity* primary = nullptr;
+	for (const LevelMapEntity& ent : m_levelMapDocument.entities) {
+		if (ent.id == m_levelMapDocument.selectedObjectId) {
+			primary = &ent;
+			break;
+		}
+	}
+	if (!primary) {
+		m_entityInspectorHeader->hide();
+		return;
+	}
+	const bool multi = ids.size() > 1;
+	QStringList classes;
+	if (multi) {
+		for (const int id : ids) {
+			for (const LevelMapEntity& ent : m_levelMapDocument.entities) {
+				if (ent.id == id && !classes.contains(ent.className)) {
+					classes << ent.className;
+					break;
+				}
+			}
+		}
+	} else {
+		classes << primary->className;
+	}
+	const bool oneClass = classes.size() == 1;
+	EntityClassDefinition def;
+	const bool known = oneClass && m_entityDefinitions.classForName(classes.first(), &def);
+	const bool isBrush = known ? (def.kind == EntityClassKind::Brush) : (!primary->origin.valid && primary->className.compare(QStringLiteral("worldspawn"), Qt::CaseInsensitive) != 0);
+	const QColor swatchColor = (known && def.hasColor) ? QColor(def.color[0], def.color[1], def.color[2]) : currentStudioTheme().colors.accent;
+	m_entityInspectorSwatch->setPixmap(makeEntityColorSwatchIcon(swatchColor, dpr, isBrush).pixmap(16, 16));
+	m_entityInspectorSwatch->show();
+
+	if (multi) {
+		m_entityInspectorTitle->setText(oneClass
+				? tr("%1 (%n selected)", nullptr, static_cast<int>(ids.size())).arg(classes.first())
+				: tr("%1 (%2)").arg(tr("%n entit(y)(ies) selected", nullptr, static_cast<int>(ids.size())),
+					  tr("%n class(es)", nullptr, static_cast<int>(classes.size()))));
+	} else {
+		m_entityInspectorTitle->setText(primary->className.isEmpty() ? tr("(no classname)") : primary->className);
+	}
+	QStringList meta;
+	if (!multi) {
+		meta << tr("Entity %1").arg(primary->id);
+	}
+	if (known) {
+		meta << (def.kind == EntityClassKind::Point ? tr("Point") : (def.kind == EntityClassKind::Brush ? tr("Brush") : tr("Base")));
+		if (def.hasSize) {
+			meta << QStringLiteral("%1×%2×%3")
+						.arg(def.maxs[0] - def.mins[0])
+						.arg(def.maxs[1] - def.mins[1])
+						.arg(def.maxs[2] - def.mins[2]);
+		}
+		if (!def.sourcePath.isEmpty() && def.sourcePath.startsWith(QStringLiteral("builtin:pack:"))) {
+			meta << def.sourcePath.section(QLatin1Char(':'), -1);
+		}
+	}
+	if (known && !def.description.trimmed().isEmpty()) {
+		const QString summary = def.description.simplified();
+		meta << (summary.size() > 110 ? summary.left(107) + QStringLiteral("…") : summary);
+	}
+	m_entityInspectorMeta->setText(meta.join(QStringLiteral(" · ")));
+
+	const bool isWorld = !multi && primary->className.compare(QStringLiteral("worldspawn"), Qt::CaseInsensitive) == 0;
+	if (m_entityInspectorChangeClass) {
+		m_entityInspectorChangeClass->setVisible(!isWorld);
+	}
+	int sameClassCount = 0;
+	if (oneClass) {
+		for (const LevelMapEntity& ent : m_levelMapDocument.entities) {
+			if (ent.className.compare(classes.first(), Qt::CaseInsensitive) == 0) {
+				++sameClassCount;
+			}
+		}
+	}
+	if (m_entityInspectorSelectSame) {
+		m_entityInspectorSelectSame->setText(tr("Select Same (%1)").arg(sameClassCount));
+		m_entityInspectorSelectSame->setVisible(oneClass && !isWorld && sameClassCount > 1);
+	}
+	bool hasLinks = false;
+	for (const LevelMapProperty& p : primary->properties) {
+		const QString k = p.key.toLower();
+		if (!p.value.trimmed().isEmpty()
+			&& (k == QStringLiteral("target") || k == QStringLiteral("targetname") || k == QStringLiteral("killtarget")
+				|| (levelMapIsIdTech4(m_levelMapDocument) && (!levelMapIdTech4LinkKind(k).isEmpty() || k == QLatin1String(kLevelMapIdTech4NameKey))))) {
+			hasLinks = true;
+			break;
+		}
+	}
+	if (m_entityInspectorLinks) {
+		m_entityInspectorLinks->setVisible(hasLinks);
+	}
+	if (m_entityInspectorQuickSpecial) {
+		const bool isId4Light = !multi && levelMapIsIdTech4(m_levelMapDocument) && primary->className.compare(QStringLiteral("light"), Qt::CaseInsensitive) == 0;
+		bool supportsColour = isId4Light || primary->className.startsWith(QStringLiteral("light"), Qt::CaseInsensitive);
+		if (!supportsColour && known) {
+			for (const EntityKeyDefinition& k : def.keys) {
+				if (k.type == EntityKeyType::Color || isLevelEntityColourKeyName(k.key)) {
+					supportsColour = true;
+					break;
+				}
+			}
+		}
+		if (isId4Light) {
+			m_entityInspectorQuickSpecial->setProperty("mode", QStringLiteral("idtech4-light"));
+			m_entityInspectorQuickSpecial->setText(tr("Edit Light…"));
+			m_entityInspectorQuickSpecial->setIcon(studioIcon(QStringLiteral("sparkle")));
+			m_entityInspectorQuickSpecial->setToolTip(tr("Open the idTech 4 light editor dialog."));
+			m_entityInspectorQuickSpecial->show();
+		} else if (supportsColour) {
+			m_entityInspectorQuickSpecial->setProperty("mode", QStringLiteral("colour"));
+			m_entityInspectorQuickSpecial->setText(tr("Colour…"));
+			m_entityInspectorQuickSpecial->setIcon(studioIcon(QStringLiteral("palette")));
+			m_entityInspectorQuickSpecial->setToolTip(tr("Pick an RGB colour for the selected entities."));
+			m_entityInspectorQuickSpecial->show();
+		} else {
+			m_entityInspectorQuickSpecial->hide();
+		}
+	}
+	m_entityInspectorHeader->show();
+}
+
+void ApplicationShell::refreshEntityInspectorAddBar()
+{
+	if (!m_entityInspectorAddBar || !m_entityInspectorAddKey || !m_entityInspectorAddValue) {
+		return;
+	}
+	const bool show = m_levelMapDocument.format != LevelMapFormat::Unknown && m_levelMapDocument.format != LevelMapFormat::DoomWad
+		&& levelMapSelectionHasKeys() && m_levelMapDocument.selectedObjectId >= 0;
+	m_entityInspectorAddBar->setVisible(show);
+	if (!show) {
+		return;
+	}
+	const QSignalBlocker keyBlocker(m_entityInspectorAddKey);
+	const QString typedKey = m_entityInspectorAddKey->currentText();
+	m_entityInspectorAddKey->clear();
+	QStringList candidates;
+	QString className;
+	for (const LevelMapEntity& ent : m_levelMapDocument.entities) {
+		if (ent.id == m_levelMapDocument.selectedObjectId) {
+			className = ent.className;
+			break;
+		}
+	}
+	EntityClassDefinition def;
+	if (!className.isEmpty() && m_entityDefinitions.classForName(className, &def)) {
+		for (const EntityKeyDefinition& k : def.keys) {
+			if (k.key.compare(QStringLiteral("spawnflags"), Qt::CaseInsensitive) != 0 && !candidates.contains(k.key, Qt::CaseInsensitive)) {
+				candidates << k.key;
+			}
+		}
+	}
+	for (const QString& common : {QStringLiteral("targetname"), QStringLiteral("target"), QStringLiteral("angle"), QStringLiteral("wait"),
+			 QStringLiteral("delay"), QStringLiteral("message"), QStringLiteral("_color")}) {
+		if (!candidates.contains(common, Qt::CaseInsensitive)) {
+			candidates << common;
+		}
+	}
+	m_entityInspectorAddKey->addItems(candidates);
+	m_entityInspectorAddKey->setEditText(typedKey);
+}
+
+void ApplicationShell::refreshEntityInspectorKeyHelp()
+{
+	if (!m_entityInspectorKeyHelp || !m_entityInspectorKeyTitle || !m_entityInspectorKeyDesc || !m_entityInspectorKeyControls) {
+		return;
+	}
+	const QTreeWidgetItem* item = m_entityInspector ? m_entityInspector->currentItem() : nullptr;
+	const bool canRemove = item && item->data(0, Qt::UserRole + 2).toBool()
+		&& item->data(0, kFieldPathRole).toString().isEmpty()
+		&& item->data(0, Qt::UserRole).toString().compare(QStringLiteral("classname"), Qt::CaseInsensitive) != 0;
+	if (m_entityInspectorRemoveButton) {
+		m_entityInspectorRemoveButton->setEnabled(canRemove);
+	}
+	if (!item || item->data(0, kInspectorGroupRole).toBool() || !item->parent()) {
+		m_entityInspectorKeyHelp->hide();
+		return;
+	}
+
+	const QString keyName = item->data(0, Qt::UserRole).toString().trimmed();
+	const QString fieldPath = item->data(0, kFieldPathRole).toString();
+	const QString label = !keyName.isEmpty() ? keyName : item->text(0).trimmed();
+	const int keyTypeVal = item->data(0, kKeyTypeRole).toInt();
+	const auto keyType = static_cast<EntityKeyType>(keyTypeVal);
+	const QString desc = item->data(0, kKeyDescriptionRole).toString().trimmed();
+	const QString defaultVal = item->data(0, kKeyDefaultRole).toString();
+	const bool required = item->data(0, kKeyRequiredRole).toBool();
+	const QString currentVal = item->text(1).trimmed();
+
+	const bool isAngle = (keyType == EntityKeyType::Angle) || keyName.compare(QStringLiteral("angle"), Qt::CaseInsensitive) == 0
+		|| fieldPath.endsWith(QStringLiteral(":angle"));
+	const bool isColor = item->data(1, kColorKeyRole).toBool();
+	const bool isTargetDest = keyType == EntityKeyType::TargetDestination
+		|| keyName.compare(QStringLiteral("target"), Qt::CaseInsensitive) == 0
+		|| keyName.compare(QStringLiteral("killtarget"), Qt::CaseInsensitive) == 0
+		|| keyName.compare(QStringLiteral("bind"), Qt::CaseInsensitive) == 0;
+	const bool isTargetSrc = keyType == EntityKeyType::TargetSource
+		|| keyName.compare(QStringLiteral("targetname"), Qt::CaseInsensitive) == 0
+		|| (levelMapIsIdTech4(m_levelMapDocument) && keyName.compare(QLatin1String(kLevelMapIdTech4NameKey), Qt::CaseInsensitive) == 0);
+	const bool isModel = keyType == EntityKeyType::Model;
+	const bool isSound = keyType == EntityKeyType::Sound;
+	const bool isTexture = keyType == EntityKeyType::Texture;
+	const bool hasReset = canRemove && !defaultVal.isEmpty() && currentVal != defaultVal;
+	const bool hasSmartControls = (item->flags().testFlag(Qt::ItemIsEditable))
+		&& (isAngle || isColor || isTargetDest || isTargetSrc || isModel || isSound || isTexture || hasReset);
+
+	if (desc.isEmpty() && !hasSmartControls && defaultVal.isEmpty() && !required) {
+		m_entityInspectorKeyHelp->hide();
+		return;
+	}
+
+	QStringList titleParts;
+	titleParts << label;
+	if (item->data(0, kKeyTypeRole).isValid()) {
+		titleParts << entityKeyTypeId(keyType);
+	}
+	if (required) {
+		titleParts << tr("required");
+	}
+	if (!defaultVal.isEmpty()) {
+		titleParts << tr("default: %1").arg(defaultVal);
+	}
+	m_entityInspectorKeyTitle->setText(titleParts.join(QStringLiteral(" · ")));
+	m_entityInspectorKeyDesc->setText(desc);
+	m_entityInspectorKeyDesc->setVisible(!desc.isEmpty());
+
+	// Rebuild compact contextual action strip cleanly.
+	auto* ctrlLayout = dynamic_cast<WrapFlowLayout*>(m_entityInspectorKeyControls->layout());
+	if (ctrlLayout) {
+		while (QLayoutItem* old = ctrlLayout->takeAt(0)) {
+			if (QWidget* w = old->widget()) {
+				w->hide();
+				w->deleteLater();
+			}
+			delete old;
+		}
+		int controlCount = 0;
+		const auto addQuickBtn = [&](const QString& icon, const QString& text, const QString& tip, std::function<void()> slot) {
+			auto* btn = new QToolButton(m_entityInspectorKeyControls);
+			btn->setText(text);
+			if (!icon.isEmpty()) {
+				btn->setIcon(studioIcon(icon));
+				btn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+				setBaseIconSize(btn, QSize(13, 13));
+			}
+			btn->setToolTip(tip);
+			btn->setAccessibleName(text);
+			btn->setProperty("filterChip", true);
+			btn->setFocusPolicy(Qt::TabFocus);
+			connect(btn, &QToolButton::clicked, this, std::move(slot));
+			ctrlLayout->addWidget(btn);
+			++controlCount;
+			return btn;
+		};
+		if (hasSmartControls && isAngle) {
+			const bool doomThingAngle = fieldPath.endsWith(QStringLiteral(":angle"));
+			struct AnglePreset {
+				const char* val;
+				const char* label;
+			};
+			const QVector<AnglePreset> presets = doomThingAngle
+				? QVector<AnglePreset> {{"0", "E"}, {"45", "NE"}, {"90", "N"}, {"135", "NW"}, {"180", "W"}, {"225", "SW"}, {"270", "S"}, {"315", "SE"}}
+				: QVector<AnglePreset> {{"0", "E"}, {"90", "N"}, {"180", "W"}, {"270", "S"}, {"-1", "Up"}, {"-2", "Dn"}};
+			for (const AnglePreset& preset : presets) {
+				auto* chip = new QToolButton(m_entityInspectorKeyControls);
+				chip->setObjectName(QStringLiteral("entityAngleChip-") + QString::fromLatin1(preset.val));
+				chip->setText(QString::fromLatin1(preset.label));
+				chip->setToolTip(tr("Set angle to %1 (%2)").arg(QString::fromLatin1(preset.val), QString::fromLatin1(preset.label)));
+				chip->setAccessibleName(chip->toolTip());
+				chip->setProperty("angleChip", true);
+				chip->setCheckable(true);
+				chip->setChecked(currentVal == QString::fromLatin1(preset.val));
+				chip->setFocusPolicy(Qt::TabFocus);
+				const QString valStr = QString::fromLatin1(preset.val);
+				const QString targetKey = doomThingAngle ? QStringLiteral("angle") : (keyName.isEmpty() ? QStringLiteral("angle") : keyName);
+				connect(chip, &QToolButton::clicked, this, [this, targetKey, valStr]() {
+					setSelectedEntityKeyFromUi(targetKey, valStr);
+				});
+				ctrlLayout->addWidget(chip);
+				++controlCount;
+			}
+		} else if (hasSmartControls && isColor) {
+			addQuickBtn(QStringLiteral("palette"), tr("Pick Colour…"), tr("Choose an RGB colour for this key."), [this, keyName, currentVal, defaultVal]() {
+				LevelEntityColour current;
+				const QString sample = !currentVal.isEmpty() ? currentVal : (defaultVal.isEmpty() ? QStringLiteral("1 1 1") : defaultVal);
+				if (parseLevelEntityColour(sample, &current)) {
+					const QColor chosen = QColorDialog::getColor(current.color(), this, tr("Colour for %1").arg(keyName));
+					if (chosen.isValid()) {
+						setSelectedEntityKeyFromUi(keyName, formatLevelEntityColourLike({chosen.redF(), chosen.greenF(), chosen.blueF()}, &current));
+					}
+				}
+			});
+			addQuickBtn(QStringLiteral("proportional"), tr("Normalise"), tr("Scale colour so its brightest channel is 1."), [this]() {
+				normaliseLevelMapEntityColourFromUi();
+			});
+		} else if (hasSmartControls && isTargetDest && !currentVal.isEmpty()) {
+			addQuickBtn(QStringLiteral("link"), tr("Select Targets"), tr("Select entities matching this target name."), [this]() {
+				selectLinkedLevelMapEntities(true);
+			});
+		} else if (hasSmartControls && isTargetSrc) {
+			if (!currentVal.isEmpty()) {
+				addQuickBtn(QStringLiteral("link"), tr("Select Callers"), tr("Select entities firing this name."), [this]() {
+					selectLinkedLevelMapEntities(false);
+				});
+			}
+			addQuickBtn(QStringLiteral("sparkle"), tr("Generate Name"), tr("Assign a unique targetname to this entity."), [this, keyName]() {
+				QString base = QStringLiteral("target");
+				for (const LevelMapEntity& ent : m_levelMapDocument.entities) {
+					if (ent.id == m_levelMapDocument.selectedObjectId && !ent.className.isEmpty()) {
+						base = ent.className;
+						break;
+					}
+				}
+				QSet<QString> existing;
+				for (const LevelMapEntity& ent : m_levelMapDocument.entities) {
+					for (const LevelMapProperty& p : ent.properties) {
+						if (p.key.compare(keyName, Qt::CaseInsensitive) == 0) {
+							existing.insert(p.value.toLower());
+						}
+					}
+				}
+				int n = 1;
+				QString candidate;
+				do {
+					candidate = QStringLiteral("%1_%2").arg(base).arg(n++);
+				} while (existing.contains(candidate.toLower()));
+				setSelectedEntityKeyFromUi(keyName, candidate);
+			});
+		} else if (hasSmartControls && isModel) {
+			addQuickBtn(QStringLiteral("models"), tr("Browse Models"), tr("Open the Models browser to pick and assign a model."), [this]() {
+				showLevelSidebarPage(QStringLiteral("models"), QString(), true);
+			});
+		} else if (hasSmartControls && isSound) {
+			addQuickBtn(QStringLiteral("sound"), tr("Browse Sounds"), tr("Open the Sounds browser to audition and assign a sound."), [this]() {
+				showLevelSidebarPage(QStringLiteral("sounds"), QString(), true);
+			});
+		} else if (hasSmartControls && isTexture) {
+			addQuickBtn(QStringLiteral("textures"), tr("Browse Textures"), tr("Open the Textures browser."), [this]() {
+				showLevelSidebarPage(QStringLiteral("textures"), QString(), true);
+			});
+		}
+		if (hasReset) {
+			addQuickBtn(QStringLiteral("refresh"), tr("Reset Default"), tr("Reset %1 to its documented default (%2).").arg(keyName, defaultVal),
+				[this, keyName, defaultVal]() { setSelectedEntityKeyFromUi(keyName, defaultVal); });
+		}
+		m_entityInspectorKeyControls->setVisible(controlCount > 0);
+	}
+	m_entityInspectorKeyHelp->show();
+}
+
+void ApplicationShell::setSelectedEntityKeyFromUi(const QString& key, const QString& value)
+{
+	const bool doomThing = m_levelMapDocument.format == LevelMapFormat::DoomWad && m_levelMapDocument.selectionKind == LevelMapSelectionKind::DoomThing;
+	if (key.trimmed().isEmpty() || (!levelMapSelectionHasKeys() && !doomThing)) {
+		return;
+	}
+	QString error;
+	const QVector<int> several = selectedLevelMapEntityIds();
+	if (several.size() > 1) {
+		if (!setLevelMapEntitiesProperty(&m_levelMapDocument, several, key, {value}, &error)) {
+			statusBar()->showMessage(tr("Map edit failed: %1").arg(error), 5000);
+			return;
+		}
+		recordActivity(tr("Level map entities edited"), key, QStringLiteral("level-map"), OperationState::Completed, tr("Unsaved map edit"));
+		refreshLevelMapWorkbench();
+		statusBar()->showMessage(tr("%1 set to %2 on %n entit(y)(ies). Use Save Map to update the file after a change check and backup.", nullptr, static_cast<int>(several.size())).arg(key, value), 5000);
+		return;
+	}
+	if (!setLevelMapEntityProperty(&m_levelMapDocument, m_levelMapDocument.selectedObjectId, key, value, &error)) {
+		statusBar()->showMessage(tr("Map edit failed: %1").arg(error), 5000);
+		return;
+	}
+	recordActivity(tr("Level map entity edited"), key, QStringLiteral("level-map"), OperationState::Completed, tr("Unsaved map edit"));
+	refreshLevelMapWorkbench();
+	statusBar()->showMessage(tr("%1 set to %2. Use Save Map to update the file after a change check and backup.").arg(key, value), 5000);
+}
+
+void ApplicationShell::commitEntityInspectorInlineAdd()
+{
+	if (!m_entityInspectorAddKey || !m_entityInspectorAddValue) {
+		return;
+	}
+	const QString key = m_entityInspectorAddKey->currentText().trimmed();
+	if (key.isEmpty()) {
+		m_entityInspectorAddKey->setFocus();
+		return;
+	}
+	QString raw = m_entityInspectorAddValue->currentText().trimmed();
+	const int match = m_entityInspectorAddValue->findText(raw, Qt::MatchFixedString);
+	if (match >= 0 && !m_entityInspectorAddValue->itemData(match, Qt::UserRole).toString().isEmpty()) {
+		raw = m_entityInspectorAddValue->itemData(match, Qt::UserRole).toString();
+	} else if (const qsizetype sep = raw.indexOf(QStringLiteral(" — ")); sep > 0) {
+		raw = raw.left(sep).trimmed();
+	}
+	setSelectedEntityKeyFromUi(key, raw);
+	{
+		const QSignalBlocker b1(m_entityInspectorAddKey);
+		const QSignalBlocker b2(m_entityInspectorAddValue);
+		m_entityInspectorAddKey->setEditText(QString());
+		m_entityInspectorAddValue->setEditText(QString());
+	}
+}
+
+void ApplicationShell::changeSelectedEntityClassFromUi()
+{
+	if (m_levelMapDocument.format == LevelMapFormat::DoomWad || !levelMapSelectionHasKeys()) {
+		return;
+	}
+	QString currentClass;
+	for (const LevelMapEntity& ent : m_levelMapDocument.entities) {
+		if (ent.id == m_levelMapDocument.selectedObjectId) {
+			currentClass = ent.className;
+			break;
+		}
+	}
+	QStringList classes = entityValueSuggestions(currentClass, QStringLiteral("classname"));
+	if (!currentClass.isEmpty() && !classes.contains(currentClass, Qt::CaseInsensitive)) {
+		classes.prepend(currentClass);
+	}
+	bool ok = false;
+	const QString chosen = QInputDialog::getItem(this, tr("Change Entity Class"), tr("Classname"), classes,
+		std::max(0, static_cast<int>(classes.indexOf(currentClass))), true, &ok).trimmed();
+	if (!ok || chosen.isEmpty() || chosen == currentClass) {
+		return;
+	}
+	setSelectedEntityKeyFromUi(QStringLiteral("classname"), chosen);
 }
 
 void ApplicationShell::applyEntityInspectorEdit(QTreeWidgetItem* item, int column)

@@ -15,6 +15,7 @@ public:
 	explicit LevelObjectList(QWidget* parent = nullptr);
 	~LevelObjectList() override;
 	void setDocument(const LevelMapDocument& document);
+	void setPresentationMetadata(const QHash<QString, QColor>& entityColors, const QHash<int, QPair<QString, QColor>>& doomThingMeta);
 	void refreshHidden(const std::function<bool(LevelMapSelectionRef)>& predicate);
 	void setFilterText(const QString& text);
 	[[nodiscard]] bool isFiltering() const { return m_filtering; }

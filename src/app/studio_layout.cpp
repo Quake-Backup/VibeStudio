@@ -3025,4 +3025,120 @@ QWidget* createLabeledField(const QString& caption, QWidget* field)
 	return container;
 }
 
+// ---------------------------------------------------------------------------
+// WrapFlowLayout
+// ---------------------------------------------------------------------------
+
+WrapFlowLayout::WrapFlowLayout(QWidget* parent, int horizontalSpacing, int verticalSpacing)
+	: QLayout(parent)
+	, m_hSpacing(horizontalSpacing)
+	, m_vSpacing(verticalSpacing)
+{
+	setContentsMargins(0, 0, 0, 0);
+}
+
+WrapFlowLayout::~WrapFlowLayout()
+{
+	while (QLayoutItem* item = takeAt(0)) {
+		delete item;
+	}
+}
+
+void WrapFlowLayout::addItem(QLayoutItem* item)
+{
+	m_items.push_back(item);
+}
+
+int WrapFlowLayout::count() const
+{
+	return static_cast<int>(m_items.size());
+}
+
+QLayoutItem* WrapFlowLayout::itemAt(int index) const
+{
+	return (index >= 0 && index < m_items.size()) ? m_items.at(index) : nullptr;
+}
+
+QLayoutItem* WrapFlowLayout::takeAt(int index)
+{
+	if (index < 0 || index >= m_items.size()) {
+		return nullptr;
+	}
+	return m_items.takeAt(index);
+}
+
+Qt::Orientations WrapFlowLayout::expandingDirections() const
+{
+	return {};
+}
+
+bool WrapFlowLayout::hasHeightForWidth() const
+{
+	return true;
+}
+
+int WrapFlowLayout::heightForWidth(int width) const
+{
+	return doLayout(QRect(0, 0, width, 0), true);
+}
+
+QSize WrapFlowLayout::minimumSize() const
+{
+	QSize size(0, 0);
+	for (const QLayoutItem* item : m_items) {
+		if (!item || item->isEmpty()) {
+			continue;
+		}
+		size = size.expandedTo(item->minimumSize());
+	}
+	const QMargins margins = contentsMargins();
+	size += QSize(margins.left() + margins.right(), margins.top() + margins.bottom());
+	return size;
+}
+
+QSize WrapFlowLayout::sizeHint() const
+{
+	return minimumSize();
+}
+
+void WrapFlowLayout::setGeometry(const QRect& rect)
+{
+	QLayout::setGeometry(rect);
+	doLayout(rect, false);
+}
+
+int WrapFlowLayout::doLayout(const QRect& rect, bool testOnly) const
+{
+	const QMargins margins = contentsMargins();
+	const QRect effective = rect.adjusted(margins.left(), margins.top(), -margins.right(), -margins.bottom());
+	const Qt::LayoutDirection dir = parentWidget() ? parentWidget()->layoutDirection() : QGuiApplication::layoutDirection();
+	int x = effective.x();
+	int y = effective.y();
+	int lineHeight = 0;
+	bool anyVisible = false;
+
+	for (QLayoutItem* item : m_items) {
+		if (!item || item->isEmpty()) {
+			continue;
+		}
+		anyVisible = true;
+		const QSize itemSize = item->sizeHint();
+		if (x > effective.x() && x + itemSize.width() > effective.right() + 1 && lineHeight > 0) {
+			x = effective.x();
+			y += lineHeight + m_vSpacing;
+			lineHeight = 0;
+		}
+		if (!testOnly) {
+			QRect placed(QPoint(x, y), itemSize);
+			if (dir == Qt::RightToLeft) {
+				placed = QStyle::visualRect(dir, effective, placed);
+			}
+			item->setGeometry(placed);
+		}
+		x += itemSize.width() + m_hSpacing;
+		lineHeight = std::max(lineHeight, itemSize.height());
+	}
+	return anyVisible ? (y + lineHeight - rect.y() + margins.bottom()) : (margins.top() + margins.bottom());
+}
+
 } // namespace slopstudio

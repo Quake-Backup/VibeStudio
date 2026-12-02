@@ -44,8 +44,10 @@ private:
 	void selectGamePack(const QString& gamePackId);
 	void rebuildModList(const QString& gamePackId, const QStringList& checkedModIds);
 	void refreshCompositionPreview();
+	void rebuildEntitiesKindFilter();
 	void refreshEntitiesTab();
 	void refreshSelectedEntityDetails();
+	void showEntitiesContextMenu(const QPoint& pos);
 	void refreshSpecialsAndFlagsTab();
 	void refreshTagsTab();
 	void importCustomPack();
@@ -74,6 +76,7 @@ private:
 	QTabWidget* m_previewTabs = nullptr;
 	QTextBrowser* m_overviewView = nullptr;
 	QLineEdit* m_entitiesFilter = nullptr;
+	QComboBox* m_entitiesKindFilter = nullptr;
 	QLabel* m_entitiesCount = nullptr;
 	QTreeWidget* m_entitiesTree = nullptr;
 	QTextBrowser* m_entityDetails = nullptr;

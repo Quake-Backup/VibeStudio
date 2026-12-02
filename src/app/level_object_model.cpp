@@ -1,4 +1,6 @@
 #include "app/level_object_model.h"
+#include "app/level_entity_property_delegate.h"
+#include "app/studio_icons.h"
 #include "core/level_idtech4.h"
 #include "app/studio_theme.h"
 #include <QCoreApplication>
@@ -92,7 +94,19 @@ QPair<QString, QString> LevelObjectRows::text(int row) const
 	}
 	case LevelMapSelectionKind::DoomThing: {
 		const auto& thing = document.doomThings[at];
-		return {QCoreApplication::translate("slopstudio::ApplicationShell", "Thing %1").arg(id),
+		QString thingName = doomThingMeta.value(thing.type).first;
+		if (thingName.isEmpty()) {
+			for (const LevelMapDoomThingType& dt : levelMapDoomThingTypes(document.doomFormat)) {
+				if (dt.type == thing.type) {
+					thingName = dt.name;
+					break;
+				}
+			}
+		}
+		const QString title = thingName.isEmpty()
+			? QCoreApplication::translate("slopstudio::ApplicationShell", "Thing %1").arg(id)
+			: QCoreApplication::translate("slopstudio::ApplicationShell", "Thing %1: %2").arg(id).arg(thingName);
+		return {title,
 			QCoreApplication::translate("slopstudio::ApplicationShell", "Type %1 at %2, %3")
 				.arg(thing.type).arg(thing.x, 0, 'f', 0).arg(thing.y, 0, 'f', 0)};
 	}
@@ -113,8 +127,12 @@ LevelObjectModel::LevelObjectModel(QObject* parent) : QAbstractListModel(parent)
 void LevelObjectModel::setDocument(const LevelMapDocument& document)
 {
 	beginResetModel();
+	const auto savedColors = m_source.entityColors;
+	const auto savedThings = m_source.doomThingMeta;
 	m_source = {};
 	m_source.document = document;
+	m_source.entityColors = savedColors;
+	m_source.doomThingMeta = savedThings;
 	m_rowsById.clear();
 	const auto append = [this](const auto& objects, LevelMapSelectionKind kind) {
 		for (int i = 0; i < objects.size(); ++i) {
@@ -134,6 +152,19 @@ void LevelObjectModel::setDocument(const LevelMapDocument& document)
 	}
 	m_source.hidden.resize(m_source.rows.size());
 	endResetModel();
+}
+
+void LevelObjectModel::setPresentationMetadata(const QHash<QString, QColor>& entityColors, const QHash<int, QPair<QString, QColor>>& doomThingMeta)
+{
+	if (m_source.entityColors == entityColors && m_source.doomThingMeta == doomThingMeta) {
+		return;
+	}
+	m_source.entityColors = entityColors;
+	m_source.doomThingMeta = doomThingMeta;
+	m_swatchCache.clear();
+	if (objectCount() > 0) {
+		Q_EMIT dataChanged(index(0), index(objectCount() - 1), {Qt::DisplayRole, Qt::DecorationRole, Qt::ToolTipRole, Qt::AccessibleTextRole});
+	}
 }
 
 bool LevelObjectModel::refreshHidden(const std::function<bool(LevelMapSelectionRef)>& predicate)
@@ -165,6 +196,46 @@ QVariant LevelObjectModel::data(const QModelIndex& item, int role) const
 	}
 	const int row = item.row();
 	if (role == Qt::UserRole) { return m_source.selector(row); }
+	if (role == Qt::DecorationRole) {
+		const auto& entry = m_source.rows[row];
+		const auto swatchFor = [this](const QColor& col, bool hollow) -> QIcon {
+			if (!col.isValid()) { return {}; }
+			const quint64 key = (static_cast<quint64>(col.rgb()) << 1) | (hollow ? 1ull : 0ull);
+			QIcon& cached = m_swatchCache[key];
+			if (cached.isNull()) {
+				cached = makeEntityColorSwatchIcon(col, 1.0, hollow);
+			}
+			return cached;
+		};
+		switch (entry.reference.kind) {
+		case LevelMapSelectionKind::Entity: {
+			const auto& ent = m_source.document.entities[entry.sourceIndex];
+			const QColor col = m_source.entityColors.value(ent.className.toLower());
+			const bool brush = !ent.origin.valid && ent.className.compare(QStringLiteral("worldspawn"), Qt::CaseInsensitive) != 0;
+			if (col.isValid()) { return swatchFor(col, brush); }
+			return studioIcon(ent.className.compare(QStringLiteral("worldspawn"), Qt::CaseInsensitive) == 0 ? QStringLiteral("map") : QStringLiteral("entity"),
+				m_source.hidden.testBit(row) ? StudioIconTone::Muted : StudioIconTone::Normal);
+		}
+		case LevelMapSelectionKind::DoomThing: {
+			const auto& thing = m_source.document.doomThings[entry.sourceIndex];
+			const QColor col = m_source.doomThingMeta.value(thing.type).second;
+			if (col.isValid()) { return swatchFor(col, false); }
+			return studioIcon(QStringLiteral("entity"), m_source.hidden.testBit(row) ? StudioIconTone::Muted : StudioIconTone::Normal);
+		}
+		case LevelMapSelectionKind::QuakeBrush:
+			return studioIcon(QStringLiteral("cube"), StudioIconTone::Muted);
+		case LevelMapSelectionKind::QuakePatch:
+			return studioIcon(QStringLiteral("patch-plane"), StudioIconTone::Muted);
+		case LevelMapSelectionKind::DoomSector:
+			return studioIcon(QStringLiteral("polygon"), StudioIconTone::Muted);
+		case LevelMapSelectionKind::DoomLinedef:
+			return studioIcon(QStringLiteral("edge-mode"), StudioIconTone::Muted);
+		case LevelMapSelectionKind::DoomVertex:
+			return studioIcon(QStringLiteral("vertex-mode"), StudioIconTone::Muted);
+		default:
+			return {};
+		}
+	}
 	if (role == Qt::ForegroundRole) { return m_source.hidden.testBit(row) ? QVariant(currentStudioTheme().colors.textMuted) : QVariant(); }
 	if (role == Qt::AccessibleTextRole || role == Qt::ToolTipRole) { return m_source.description(row); }
 	if (role != Qt::DisplayRole && role != Qt::UserRole + 1 && role != Qt::UserRole + 2) { return {}; }

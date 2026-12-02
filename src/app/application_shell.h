@@ -66,6 +66,7 @@ class QComboBox;
 class QDockWidget;
 class QDoubleSpinBox;
 class QFormLayout;
+class QFrame;
 class QLabel;
 class QLineEdit;
 class QListWidget;
@@ -1250,6 +1251,18 @@ private:
 	// viewport a new entity goes where the menu was opened.
 	void showLevelMapContextMenu(const QPoint& globalPosition, bool fromViewport);
 	void editSelectedLevelMapProperty();
+	void filterEntityInspector();
+	void refreshEntityInspectorHeader();
+	void refreshEntityInspectorAddBar();
+	void refreshEntityInspectorKeyHelp();
+	void commitEntityInspectorInlineAdd();
+	void changeSelectedEntityClassFromUi();
+	void setSelectedEntityKeyFromUi(const QString& key, const QString& value);
+	void applyLevelMapPaletteFilter();
+	void showLevelMapPaletteMenu(const QPoint& position);
+	void selectAllOfPaletteClassInMap(const QString& payload);
+	void refreshLevelObjectKindChips();
+	void removeSelectedWorldspawnKey();
 	// Values a key of an entity of `className` is likely to take, for the
 	// inspector's completer: another entity's targetname for a target-style
 	// key, a name something targets but no entity carries for targetname, or
@@ -2444,9 +2457,16 @@ private:
 	bool m_restoringLevelSidebars = false;
 	// The Objects section, which counts what the filter keeps while one is typed.
 	QWidget* m_levelObjectsPanel = nullptr;
+	QWidget* m_levelObjectKindBar = nullptr;
+	QString m_levelObjectKindChip;
 	SidebarSection* m_levelObjectsSection = nullptr;
-	QLabel* m_levelEntityClassInfo = nullptr;
+	QTextBrowser* m_levelEntityClassInfo = nullptr;
 	QAbstractButton* m_levelPlaceInView = nullptr;
+	QAbstractButton* m_levelPaletteSelectInMap = nullptr;
+	QWidget* m_levelMapPaletteKindBar = nullptr;
+	QLabel* m_levelMapPaletteCount = nullptr;
+	QString m_levelMapPaletteKindFilter;
+	QStringList m_recentPalettePayloads;
 	QActionGroup* m_levelToolActions = nullptr;
 	QHash<QString, QAction*> m_levelTools;
 	// Shapes tab: the shape brush drawing makes, and its settings.
@@ -2705,7 +2725,25 @@ private:
 	ElidedLabel* m_levelMapHover = nullptr;
 	QLineEdit* m_entityDefinitionPath = nullptr;
 	QLabel* m_entityDefinitionSummary = nullptr;
+	QFrame* m_entityInspectorHeader = nullptr;
+	QLabel* m_entityInspectorSwatch = nullptr;
+	QLabel* m_entityInspectorTitle = nullptr;
+	QLabel* m_entityInspectorMeta = nullptr;
+	QToolButton* m_entityInspectorChangeClass = nullptr;
+	QToolButton* m_entityInspectorSelectSame = nullptr;
+	QToolButton* m_entityInspectorLinks = nullptr;
+	QToolButton* m_entityInspectorQuickSpecial = nullptr;
+	QLineEdit* m_entityInspectorFilter = nullptr;
 	QTreeWidget* m_entityInspector = nullptr;
+	QWidget* m_entityInspectorAddBar = nullptr;
+	QComboBox* m_entityInspectorAddKey = nullptr;
+	QComboBox* m_entityInspectorAddValue = nullptr;
+	QToolButton* m_entityInspectorAddButton = nullptr;
+	QToolButton* m_entityInspectorRemoveButton = nullptr;
+	QFrame* m_entityInspectorKeyHelp = nullptr;
+	QLabel* m_entityInspectorKeyTitle = nullptr;
+	QLabel* m_entityInspectorKeyDesc = nullptr;
+	QWidget* m_entityInspectorKeyControls = nullptr;
 	bool m_refreshingEntityInspector = false;
 	EntityDefinitionCatalogue m_entityDefinitions;
 	EntityValidationReport m_entityValidation;

@@ -19,9 +19,21 @@ per-class and prefix-based extensions onto existing classes such as
 `worldspawn`, spawns, items and triggers), idTech 1 DoomEd things,
 linedef/sector specials with Hexen and UDMF argument labels, flag bitmasks,
 surface/content flags, smart filter tags, starter materials, compiler hints and
-`_tb_mod` mod directories. The Entity Inspector renders Choice, Boolean, Angle,
-Colour, Target and Texture keys with typed controls and suggestions while
-keeping saved map values exact, and the Pack Browser exposes a live selected
+`_tb_mod` mod directories. The Entity Inspector provides a summary header card (swatch, classname/thing
+title, bounds/mod metadata, and quick actions for class switching, selecting
+same-class instances, following links, and colour/light editing), live property
+filtering, grouped sections with key-kind icons and dropdown cues, searchable
+typed editors for Choice, Boolean, Angle, Colour, Target, Model, Sound and
+Texture keys, an inline quick-add/remove key bar, and a contextual key-help
+footer with 1-click angle compass chips (including 8-way Doom thing angles),
+target/caller navigation and default reset while keeping saved map values exact.
+The Entities / Things palette adds human-readable point-entity categories,
+hollow brush swatches, live placed-in-map count badges, wrapping kind filter
+chips, a context menu, **Select in Map**, and a scrollable HTML preview card;
+the Map Objects Outliner adds wrapping kind filter chips, colour swatches,
+object icons and resolved Doom thing names; the Worldspawn editor adopts the
+shared typed property delegate and key removal; and the Pack Browser exposes a
+Kind/Category filter, sortable columns, copy actions and a theme-styled
 entity/thing schema inspector. Users can import custom `.sloppack.json` packs or
 TrenchBroom `GameConfig.cfg` files, and export resolved packs to JSON, Valve
 `.fgd` or `.def` (Radiant `/*QUAKED*/` for idTech 2–3 and native `entityDef`

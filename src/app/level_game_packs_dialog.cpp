@@ -1,9 +1,12 @@
 #include "app/level_game_packs_dialog.h"
 
+#include "app/level_entity_property_delegate.h"
 #include "app/studio_icons.h"
 #include "app/studio_theme.h"
 
+#include <QApplication>
 #include <QCheckBox>
+#include <QClipboard>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -18,9 +21,9 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QMessageBox>
-#include <QPainter>
 #include <QPushButton>
 #include <QScopedValueRollback>
+#include <QSet>
 #include <QSignalBlocker>
 #include <QSplitter>
 #include <QTabWidget>
@@ -36,6 +39,28 @@ namespace {
 
 constexpr int kPackIdRole = Qt::UserRole;
 constexpr int kModIdRole = Qt::UserRole;
+constexpr int kSortNumberRole = Qt::UserRole + 1;
+constexpr int kEntityCopyPrimaryRole = Qt::UserRole + 2;
+constexpr int kEntityCopySecondaryRole = Qt::UserRole + 3;
+
+class PackEntityTreeItem final : public QTreeWidgetItem {
+public:
+	using QTreeWidgetItem::QTreeWidgetItem;
+
+	bool operator<(const QTreeWidgetItem& other) const override
+	{
+		const QTreeWidget* tree = treeWidget();
+		const int col = tree ? tree->sortColumn() : 0;
+		if (col == 0) {
+			const QVariant leftNum = data(0, kSortNumberRole);
+			const QVariant rightNum = other.data(0, kSortNumberRole);
+			if (leftNum.isValid() && rightNum.isValid()) {
+				return leftNum.toInt() < rightNum.toInt();
+			}
+		}
+		return text(col).compare(other.text(col), Qt::CaseInsensitive) < 0;
+	}
+};
 
 QString engineGroupLabel(GameEngineFamily family)
 {
@@ -54,16 +79,21 @@ QString engineGroupLabel(GameEngineFamily family)
 	return LevelGamePacksDialog::tr("Custom / Other");
 }
 
-QIcon colorSwatchIcon(int r, int g, int b)
+bool isModEntitySource(const QString& sourcePath, const LevelResolvedPack& resolved)
 {
-	QPixmap pixmap(14, 14);
-	pixmap.fill(Qt::transparent);
-	QPainter painter(&pixmap);
-	painter.setRenderHint(QPainter::Antialiasing, true);
-	painter.setPen(QPen(currentStudioTheme().colors.border, 1.0));
-	painter.setBrush(QColor(std::clamp(r, 0, 255), std::clamp(g, 0, 255), std::clamp(b, 0, 255)));
-	painter.drawRoundedRect(QRectF(1.5, 1.5, 11.0, 11.0), 2.5, 2.5);
-	return QIcon(pixmap);
+	if (sourcePath.isEmpty()) {
+		return false;
+	}
+	const QString tail = sourcePath.section(QLatin1Char(':'), -1).trimmed();
+	for (const LevelModPack& mod : resolved.mods) {
+		if (tail.compare(mod.id, Qt::CaseInsensitive) == 0
+			|| (!mod.sourcePath.isEmpty() && sourcePath.compare(mod.sourcePath, Qt::CaseInsensitive) == 0)
+			|| (!mod.shortName.isEmpty() && tail.compare(mod.shortName, Qt::CaseInsensitive) == 0)) {
+			return true;
+		}
+	}
+	return sourcePath.contains(QStringLiteral(":mod:"), Qt::CaseInsensitive)
+		|| tail.startsWith(QStringLiteral("mod-"), Qt::CaseInsensitive);
 }
 
 QString tagMatchLabel(LevelFilterTagMatch match)
@@ -207,8 +237,8 @@ LevelGamePacksDialog::LevelGamePacksDialog(const QString& activeGamePackId, cons
 	m_modList->setAccessibleName(tr("Compatible mod packs"));
 	m_modList->setAccessibleDescription(tr("Check one or more compatible mod packs to layer their entities, things, specials, smart tags, and compiler flags onto the game pack."));
 	m_modList->setAlternatingRowColors(true);
-	m_modList->setMaximumHeight(155);
-	m_modList->setMinimumHeight(88);
+	m_modList->setMaximumHeight(122);
+	m_modList->setMinimumHeight(76);
 	rightLayout->addWidget(m_modList);
 
 	// Live composition preview tabs
@@ -229,12 +259,21 @@ LevelGamePacksDialog::LevelGamePacksDialog(const QString& activeGamePackId, cons
 	entitiesLayout->setContentsMargins(6, 6, 6, 6);
 	entitiesLayout->setSpacing(6);
 	auto* entitiesTop = new QHBoxLayout;
+	entitiesTop->setSpacing(6);
 	m_entitiesFilter = new QLineEdit;
 	m_entitiesFilter->setObjectName(QStringLiteral("packBrowserEntitiesFilter"));
 	m_entitiesFilter->setAccessibleName(tr("Filter entities or things"));
 	m_entitiesFilter->setPlaceholderText(tr("Filter classes, key names, DoomEd numbers, or descriptions…"));
 	m_entitiesFilter->setClearButtonEnabled(true);
 	entitiesTop->addWidget(m_entitiesFilter, 1);
+
+	m_entitiesKindFilter = new QComboBox;
+	m_entitiesKindFilter->setObjectName(QStringLiteral("packBrowserEntitiesKind"));
+	m_entitiesKindFilter->setAccessibleName(tr("Entity kind or category filter"));
+	m_entitiesKindFilter->setAccessibleDescription(tr("Filter the resolved entities or things list by entity kind, category, or mod layer."));
+	m_entitiesKindFilter->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+	entitiesTop->addWidget(m_entitiesKindFilter);
+
 	m_entitiesCount = new QLabel;
 	m_entitiesCount->setObjectName(QStringLiteral("moduleMeta"));
 	entitiesTop->addWidget(m_entitiesCount);
@@ -250,12 +289,16 @@ LevelGamePacksDialog::LevelGamePacksDialog(const QString& activeGamePackId, cons
 	m_entitiesTree->setRootIsDecorated(false);
 	m_entitiesTree->setUniformRowHeights(true);
 	m_entitiesTree->setAlternatingRowColors(true);
+	m_entitiesTree->setSortingEnabled(true);
+	m_entitiesTree->sortByColumn(0, Qt::AscendingOrder);
+	m_entitiesTree->setContextMenuPolicy(Qt::CustomContextMenu);
 	m_entitiesTree->setColumnCount(4);
 	m_entitiesTree->setHeaderLabels({tr("Name"), tr("Kind / Category"), tr("Source"), tr("Description")});
 	m_entitiesTree->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
 	m_entitiesTree->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
 	m_entitiesTree->header()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
 	m_entitiesTree->header()->setSectionResizeMode(3, QHeaderView::Stretch);
+	m_entitiesTree->setMinimumHeight(135);
 	entitiesSplitter->addWidget(m_entitiesTree);
 
 	m_entityDetails = new QTextBrowser;
@@ -291,6 +334,8 @@ LevelGamePacksDialog::LevelGamePacksDialog(const QString& activeGamePackId, cons
 	m_tagsTree->setRootIsDecorated(false);
 	m_tagsTree->setUniformRowHeights(true);
 	m_tagsTree->setAlternatingRowColors(true);
+	m_tagsTree->setSortingEnabled(true);
+	m_tagsTree->sortByColumn(0, Qt::AscendingOrder);
 	m_tagsTree->setColumnCount(4);
 	m_tagsTree->setHeaderLabels({tr("Tag"), tr("Match"), tr("Patterns / Flags"), tr("Texture")});
 	m_tagsTree->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
@@ -355,7 +400,9 @@ LevelGamePacksDialog::LevelGamePacksDialog(const QString& activeGamePackId, cons
 	connect(m_filter, &QLineEdit::textChanged, this, &LevelGamePacksDialog::rebuildGameTree);
 	connect(m_engineFilter, &QComboBox::currentIndexChanged, this, &LevelGamePacksDialog::rebuildGameTree);
 	connect(m_entitiesFilter, &QLineEdit::textChanged, this, &LevelGamePacksDialog::refreshEntitiesTab);
+	connect(m_entitiesKindFilter, &QComboBox::currentIndexChanged, this, &LevelGamePacksDialog::refreshEntitiesTab);
 	connect(m_entitiesTree, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem*, QTreeWidgetItem*) { refreshSelectedEntityDetails(); });
+	connect(m_entitiesTree, &QTreeWidget::customContextMenuRequested, this, &LevelGamePacksDialog::showEntitiesContextMenu);
 	connect(m_gameTree, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* current, QTreeWidgetItem*) {
 		if (!current) {
 			return;
@@ -674,23 +721,88 @@ void LevelGamePacksDialog::refreshCompositionPreview()
 	}
 	m_overviewView->setHtml(html);
 
+	rebuildEntitiesKindFilter();
 	refreshEntitiesTab();
 	refreshSpecialsAndFlagsTab();
 	refreshTagsTab();
+}
+
+void LevelGamePacksDialog::rebuildEntitiesKindFilter()
+{
+	if (!m_entitiesKindFilter) {
+		return;
+	}
+	const QString previous = m_entitiesKindFilter->currentData().toString();
+	const QSignalBlocker blocker(m_entitiesKindFilter);
+	m_entitiesKindFilter->clear();
+
+	if (m_resolved.game.engineFamily == GameEngineFamily::IdTech1) {
+		m_entitiesKindFilter->addItem(tr("All Categories"), QString());
+		QSet<QString> seen;
+		QStringList categories;
+		bool hasModThing = false;
+		for (const LevelPackDoomThing& thing : std::as_const(m_resolved.doomThings)) {
+			const QString cat = thing.category.trimmed();
+			if (!cat.isEmpty() && !seen.contains(cat)) {
+				seen.insert(cat);
+				categories << cat;
+			}
+			if (isModEntitySource(thing.sourcePackId, m_resolved)) {
+				hasModThing = true;
+			}
+		}
+		std::sort(categories.begin(), categories.end(), [](const QString& a, const QString& b) {
+			return a.compare(b, Qt::CaseInsensitive) < 0;
+		});
+		for (const QString& cat : std::as_const(categories)) {
+			m_entitiesKindFilter->addItem(cat, QStringLiteral("cat:") + cat);
+		}
+		if (hasModThing || !m_resolved.mods.isEmpty()) {
+			m_entitiesKindFilter->addItem(tr("Mod-Added Only"), QStringLiteral("mod"));
+		}
+	} else {
+		m_entitiesKindFilter->addItem(tr("All Kinds"), QString());
+		m_entitiesKindFilter->addItem(tr("Point Entities"), QStringLiteral("point"));
+		m_entitiesKindFilter->addItem(tr("Brush Entities"), QStringLiteral("brush"));
+		m_entitiesKindFilter->addItem(tr("Base Classes"), QStringLiteral("base"));
+		if (!m_resolved.mods.isEmpty()) {
+			m_entitiesKindFilter->addItem(tr("Mod-Added Only"), QStringLiteral("mod"));
+		}
+	}
+
+	const int restoreIdx = m_entitiesKindFilter->findData(previous);
+	m_entitiesKindFilter->setCurrentIndex(restoreIdx >= 0 ? restoreIdx : 0);
 }
 
 void LevelGamePacksDialog::refreshEntitiesTab()
 {
 	const QString previousKey = m_entitiesTree->currentItem() ? m_entitiesTree->currentItem()->data(0, Qt::UserRole).toString() : QString();
 	const QSignalBlocker blocker(m_entitiesTree);
+	const bool wasSorting = m_entitiesTree->isSortingEnabled();
+	const int sortCol = m_entitiesTree->sortColumn();
+	const Qt::SortOrder sortOrder = m_entitiesTree->header()->sortIndicatorOrder();
+	m_entitiesTree->setSortingEnabled(false);
 	m_entitiesTree->clear();
+
 	const QString needle = m_entitiesFilter ? m_entitiesFilter->text().trimmed().toLower() : QString();
+	const QString kindFilter = m_entitiesKindFilter ? m_entitiesKindFilter->currentData().toString() : QString();
+	const qreal dpr = devicePixelRatioF();
 
 	QTreeWidgetItem* toSelect = nullptr;
 	if (m_resolved.game.engineFamily == GameEngineFamily::IdTech1) {
 		m_entitiesTree->setHeaderLabels({tr("DoomEd # / Name"), tr("Category"), tr("Source"), tr("Description")});
 		int shown = 0;
 		for (const LevelPackDoomThing& thing : std::as_const(m_resolved.doomThings)) {
+			if (kindFilter == QStringLiteral("mod")) {
+				if (!isModEntitySource(thing.sourcePackId, m_resolved)) {
+					continue;
+				}
+			} else if (kindFilter.startsWith(QStringLiteral("cat:"))) {
+				const QString wantCat = kindFilter.mid(4);
+				if (thing.category.compare(wantCat, Qt::CaseInsensitive) != 0) {
+					continue;
+				}
+			}
 			const QString numberStr = QString::number(thing.type);
 			if (!needle.isEmpty() && !thing.name.toLower().contains(needle) && !numberStr.contains(needle)
 				&& !thing.category.toLower().contains(needle) && !thing.description.toLower().contains(needle)
@@ -698,15 +810,23 @@ void LevelGamePacksDialog::refreshEntitiesTab()
 				continue;
 			}
 			const QString source = thing.sourcePackId.isEmpty() ? m_resolved.game.shortName : thing.sourcePackId;
-			auto* item = new QTreeWidgetItem(m_entitiesTree,
+			auto* item = new PackEntityTreeItem(m_entitiesTree,
 				{QStringLiteral("%1  %2").arg(thing.type).arg(thing.name), thing.category, source, thing.description});
-			item->setIcon(0, colorSwatchIcon(thing.color[0], thing.color[1], thing.color[2]));
+			const QColor swatch(std::clamp(thing.color[0], 0, 255), std::clamp(thing.color[1], 0, 255), std::clamp(thing.color[2], 0, 255));
+			item->setIcon(0, makeEntityColorSwatchIcon(swatch, dpr, false));
 			item->setData(0, Qt::UserRole, numberStr);
+			item->setData(0, kSortNumberRole, thing.type);
+			item->setData(0, kEntityCopyPrimaryRole, numberStr);
+			item->setData(0, kEntityCopySecondaryRole, thing.name);
 			item->setToolTip(3, tr("Radius %1, Height %2 — %3").arg(thing.radius).arg(thing.height).arg(thing.description));
 			if (!toSelect || numberStr == previousKey) {
 				toSelect = item;
 			}
 			++shown;
+		}
+		if (wasSorting) {
+			m_entitiesTree->setSortingEnabled(true);
+			m_entitiesTree->sortItems(sortCol >= 0 ? sortCol : 0, sortOrder);
 		}
 		m_entitiesCount->setText(tr("%1 / %n thing(s)", nullptr, static_cast<int>(m_resolved.doomThings.size())).arg(shown));
 		m_previewTabs->setTabText(1, tr("Things (%n)", nullptr, static_cast<int>(m_resolved.doomThings.size())));
@@ -720,6 +840,18 @@ void LevelGamePacksDialog::refreshEntitiesTab()
 	m_entitiesTree->setHeaderLabels({tr("Classname"), tr("Kind & Schema"), tr("Source"), tr("Description")});
 	int shown = 0;
 	for (const EntityClassDefinition& cls : std::as_const(m_resolved.entities.classes)) {
+		if (kindFilter == QStringLiteral("point") && cls.kind != EntityClassKind::Point) {
+			continue;
+		}
+		if (kindFilter == QStringLiteral("brush") && cls.kind != EntityClassKind::Brush) {
+			continue;
+		}
+		if (kindFilter == QStringLiteral("base") && cls.kind != EntityClassKind::Base) {
+			continue;
+		}
+		if (kindFilter == QStringLiteral("mod") && !isModEntitySource(cls.sourcePath, m_resolved)) {
+			continue;
+		}
 		bool keyMatch = false;
 		if (!needle.isEmpty()) {
 			for (const EntityKeyDefinition& k : cls.keys) {
@@ -738,16 +870,23 @@ void LevelGamePacksDialog::refreshEntitiesTab()
 																	: tr("Base");
 		const QString schema = tr("%1 (%2 keys, %3 flags)").arg(kindText).arg(cls.keys.size()).arg(cls.spawnflags.size());
 		const QString src = cls.sourcePath.section(QLatin1Char(':'), -1);
-		auto* item = new QTreeWidgetItem(m_entitiesTree, {cls.className, schema, src, cls.description.simplified()});
+		auto* item = new PackEntityTreeItem(m_entitiesTree, {cls.className, schema, src, cls.description.simplified()});
 		item->setData(0, Qt::UserRole, cls.className);
+		item->setData(0, kEntityCopyPrimaryRole, cls.className);
+		item->setData(0, kEntityCopySecondaryRole, cls.description.simplified());
 		if (cls.hasColor) {
-			item->setIcon(0, colorSwatchIcon(cls.color[0], cls.color[1], cls.color[2]));
+			const QColor swatch(std::clamp(cls.color[0], 0, 255), std::clamp(cls.color[1], 0, 255), std::clamp(cls.color[2], 0, 255));
+			item->setIcon(0, makeEntityColorSwatchIcon(swatch, dpr, cls.kind == EntityClassKind::Brush));
 		}
 		item->setToolTip(3, cls.description);
 		if (!toSelect || cls.className.compare(previousKey, Qt::CaseInsensitive) == 0) {
 			toSelect = item;
 		}
 		++shown;
+	}
+	if (wasSorting) {
+		m_entitiesTree->setSortingEnabled(true);
+		m_entitiesTree->sortItems(sortCol >= 0 ? sortCol : 0, sortOrder);
 	}
 	m_entitiesCount->setText(tr("%1 / %n class(es)", nullptr, static_cast<int>(m_resolved.entities.classes.size())).arg(shown));
 	m_previewTabs->setTabText(1, tr("Entities (%n)", nullptr, static_cast<int>(m_resolved.entities.classes.size())));
@@ -757,14 +896,71 @@ void LevelGamePacksDialog::refreshEntitiesTab()
 	refreshSelectedEntityDetails();
 }
 
+void LevelGamePacksDialog::showEntitiesContextMenu(const QPoint& pos)
+{
+	if (!m_entitiesTree) {
+		return;
+	}
+	QTreeWidgetItem* item = m_entitiesTree->itemAt(pos);
+	if (!item) {
+		return;
+	}
+	m_entitiesTree->setCurrentItem(item);
+	const bool isDoom = m_resolved.game.engineFamily == GameEngineFamily::IdTech1;
+	const QString primary = item->data(0, kEntityCopyPrimaryRole).toString();
+	const QString secondary = item->data(0, kEntityCopySecondaryRole).toString();
+	const QString desc = item->text(3).trimmed();
+
+	QMenu menu(this);
+	if (!primary.isEmpty()) {
+		menu.addAction(studioIcon(QStringLiteral("copy")), isDoom ? tr("Copy DoomEd Number (%1)").arg(primary) : tr("Copy Classname"), this,
+			[primary]() {
+				if (QClipboard* cb = QApplication::clipboard()) {
+					cb->setText(primary);
+				}
+			});
+	}
+	if (isDoom && !secondary.isEmpty()) {
+		menu.addAction(tr("Copy Thing Name"), this, [secondary]() {
+			if (QClipboard* cb = QApplication::clipboard()) {
+				cb->setText(secondary);
+			}
+		});
+	}
+	if (!desc.isEmpty()) {
+		menu.addAction(tr("Copy Description"), this, [desc]() {
+			if (QClipboard* cb = QApplication::clipboard()) {
+				cb->setText(desc);
+			}
+		});
+	}
+	if (!menu.isEmpty()) {
+		menu.exec(m_entitiesTree->viewport()->mapToGlobal(pos));
+	}
+}
+
 void LevelGamePacksDialog::refreshSelectedEntityDetails()
 {
 	if (!m_entityDetails) {
 		return;
 	}
+	const StudioThemeColors& colors = currentStudioTheme().colors;
+	const QString muted = colors.textMuted.name();
+	const QString border = colors.borderSubtle.name();
+	const QString chipBg = colors.panelRaised.name();
+	const QString accent = colors.accent.name();
+	const QString warning = colors.warning.name();
+
+	const auto pill = [&chipBg, &border](const QString& text, const QString& fg = {}) {
+		const QString colorStyle = fg.isEmpty() ? QString() : QStringLiteral("color:%1;").arg(fg);
+		return QStringLiteral("<span style='background:%1;border:1px solid %2;padding:1px 6px;font-size:90%;%3'>%4</span>")
+			.arg(chipBg, border, colorStyle, htmlEsc(text));
+	};
+
 	const QTreeWidgetItem* current = m_entitiesTree ? m_entitiesTree->currentItem() : nullptr;
 	if (!current || !m_resolved.valid) {
-		m_entityDetails->setHtml(QStringLiteral("<p>%1</p>").arg(htmlEsc(tr("Select an entity or thing above to inspect its full key schema, choices, defaults, and spawnflags."))));
+		m_entityDetails->setHtml(QStringLiteral("<p style='color:%1;'>%2</p>")
+									 .arg(muted, htmlEsc(tr("Select an entity or thing above to inspect its full key schema, choices, defaults, and spawnflags."))));
 		return;
 	}
 	const QString selectedKey = current->data(0, Qt::UserRole).toString();
@@ -777,16 +973,23 @@ void LevelGamePacksDialog::refreshSelectedEntityDetails()
 			return;
 		}
 		const QString source = thing.sourcePackId.isEmpty() ? m_resolved.game.displayName : thing.sourcePackId;
+		const QColor swatch(std::clamp(thing.color[0], 0, 255), std::clamp(thing.color[1], 0, 255), std::clamp(thing.color[2], 0, 255));
 		QString html;
-		html += QStringLiteral("<h4 style='margin:0 0 4px 0;'>%1 <code>#%2</code></h4>").arg(htmlEsc(thing.name)).arg(thing.type);
-		html += QStringLiteral("<p style='margin:0 0 6px 0;'>%1</p>").arg(htmlEsc(thing.description));
-		html += QStringLiteral("<table>");
-		html += QStringLiteral("<tr><td style='padding:1px 10px 1px 0;font-weight:bold;'>%1</td><td>%2</td></tr>")
-					.arg(htmlEsc(tr("Category")), htmlEsc(thing.category));
-		html += QStringLiteral("<tr><td style='padding:1px 10px 1px 0;font-weight:bold;'>%1</td><td>%2</td></tr>")
-					.arg(htmlEsc(tr("Footprint")), htmlEsc(tr("Radius %1 × Height %2").arg(thing.radius).arg(thing.height)));
-		html += QStringLiteral("<tr><td style='padding:1px 10px 1px 0;font-weight:bold;'>%1</td><td>%2</td></tr>")
-					.arg(htmlEsc(tr("Source Pack")), htmlEsc(source));
+		html += QStringLiteral("<div style='margin:0 0 6px 0;'>"
+							   "<span style='color:%1;font-size:115%;'>&#9632;</span> "
+							   "<b style='font-size:108%;'>%2</b> "
+							   "%3 %4 %5</div>")
+					.arg(swatch.name(), htmlEsc(thing.name), pill(QStringLiteral("#%1").arg(thing.type), accent), pill(thing.category), pill(source, muted));
+		if (!thing.description.isEmpty()) {
+			html += QStringLiteral("<p style='margin:0 0 6px 0;'>%1</p>").arg(htmlEsc(thing.description));
+		}
+		html += QStringLiteral("<table width='100%' cellspacing='0' cellpadding='2'>");
+		html += QStringLiteral("<tr><td style='padding:2px 10px 2px 0;color:%1;white-space:nowrap;border-top:1px solid %2;'>%3</td>"
+							   "<td style='padding:2px 0;border-top:1px solid %2;'>%4</td></tr>")
+					.arg(muted, border, htmlEsc(tr("Footprint")), htmlEsc(tr("Radius %1 × Height %2").arg(thing.radius).arg(thing.height)));
+		html += QStringLiteral("<tr><td style='padding:2px 10px 2px 0;color:%1;white-space:nowrap;border-top:1px solid %2;'>%3</td>"
+							   "<td style='padding:2px 0;border-top:1px solid %2;'>%4</td></tr>")
+					.arg(muted, border, htmlEsc(tr("Source Pack")), htmlEsc(source));
 		html += QStringLiteral("</table>");
 		m_entityDetails->setHtml(html);
 		return;
@@ -800,8 +1003,20 @@ void LevelGamePacksDialog::refreshSelectedEntityDetails()
 	const QString kindText = cls.kind == EntityClassKind::Point ? tr("Point entity")
 		: cls.kind == EntityClassKind::Brush                    ? tr("Brush entity")
 																: tr("Base class");
+	const QString srcName = cls.sourcePath.section(QLatin1Char(':'), -1);
+	QString swatchSpan;
+	if (cls.hasColor) {
+		const QColor swatch(std::clamp(cls.color[0], 0, 255), std::clamp(cls.color[1], 0, 255), std::clamp(cls.color[2], 0, 255));
+		const QString glyph = cls.kind == EntityClassKind::Brush ? QStringLiteral("&#9633;") : QStringLiteral("&#9632;");
+		swatchSpan = QStringLiteral("<span style='color:%1;font-size:115%;'>%2</span> ").arg(swatch.name(), glyph);
+	}
 	QString html;
-	html += QStringLiteral("<h4 style='margin:0 0 4px 0;'><code>%1</code> &middot; %2</h4>").arg(htmlEsc(cls.className), htmlEsc(kindText));
+	html += QStringLiteral("<div style='margin:0 0 6px 0;'>%1<b style='font-size:108%;'><code>%2</code></b> %3")
+				.arg(swatchSpan, htmlEsc(cls.className), pill(kindText, accent));
+	if (!srcName.isEmpty()) {
+		html += QLatin1Char(' ') + pill(srcName, isModEntitySource(cls.sourcePath, m_resolved) ? warning : muted);
+	}
+	html += QStringLiteral("</div>");
 	if (!cls.description.isEmpty()) {
 		html += QStringLiteral("<p style='margin:0 0 6px 0;'>%1</p>").arg(htmlEsc(cls.description));
 	}
@@ -824,14 +1039,13 @@ void LevelGamePacksDialog::refreshSelectedEntityDetails()
 	if (!cls.modelHint.isEmpty()) {
 		meta << tr("Model: %1").arg(cls.modelHint);
 	}
-	if (!cls.sourcePath.isEmpty()) {
-		meta << tr("Source: %1").arg(cls.sourcePath.section(QLatin1Char(':'), -1));
-	}
 	if (!meta.isEmpty()) {
-		html += QStringLiteral("<p style='margin:0 0 6px 0;opacity:0.85;'>%1</p>").arg(htmlEsc(meta.join(QStringLiteral("  |  "))));
+		html += QStringLiteral("<p style='margin:0 0 6px 0;color:%1;font-size:92%;'>%2</p>")
+					.arg(muted, htmlEsc(meta.join(QStringLiteral("  ·  "))));
 	}
 	if (!cls.keys.isEmpty()) {
-		html += QStringLiteral("<p style='margin:4px 0 2px 0;font-weight:bold;'>%1</p>").arg(htmlEsc(tr("Keys (%n)", nullptr, static_cast<int>(cls.keys.size()))));
+		html += QStringLiteral("<p style='margin:6px 0 3px 0;font-weight:bold;'>%1</p>")
+					.arg(htmlEsc(tr("Keys (%n)", nullptr, static_cast<int>(cls.keys.size()))));
 		html += QStringLiteral("<table width='100%' cellspacing='0' cellpadding='2'>");
 		for (const EntityKeyDefinition& key : cls.keys) {
 			QString desc = key.description;
@@ -842,27 +1056,32 @@ void LevelGamePacksDialog::refreshSelectedEntityDetails()
 				}
 				desc = desc.isEmpty() ? opts.join(QStringLiteral(", ")) : QStringLiteral("%1  [%2]").arg(desc, opts.join(QStringLiteral(", ")));
 			}
-			const QString keyLabel = key.required ? tr("%1 (required)").arg(key.key) : key.key;
+			const QString keyHtml = key.required
+				? QStringLiteral("<code><b>%1</b></code> <span style='color:%2;font-size:88%;'>(%3)</span>")
+					  .arg(htmlEsc(key.key), warning, htmlEsc(tr("required")))
+				: QStringLiteral("<code><b>%1</b></code>").arg(htmlEsc(key.key));
 			const QString typeAndDef = key.defaultValue.isEmpty()
 				? key.typeId
 				: QStringLiteral("%1 = %2").arg(key.typeId, key.defaultValue);
-			html += QStringLiteral("<tr><td style='padding:1px 8px 1px 0;white-space:nowrap;'><code>%1</code></td>"
-								   "<td style='padding:1px 8px 1px 0;white-space:nowrap;opacity:0.85;'>%2</td>"
-								   "<td style='padding:1px 0;'>%3</td></tr>")
-						.arg(htmlEsc(keyLabel), htmlEsc(typeAndDef), htmlEsc(desc));
+			html += QStringLiteral("<tr><td style='padding:2px 8px 2px 0;white-space:nowrap;border-top:1px solid %1;'>%2</td>"
+								   "<td style='padding:2px 8px 2px 0;white-space:nowrap;color:%3;border-top:1px solid %1;'><code>%4</code></td>"
+								   "<td style='padding:2px 0;border-top:1px solid %1;'>%5</td></tr>")
+						.arg(border, keyHtml, muted, htmlEsc(typeAndDef), htmlEsc(desc));
 		}
 		html += QStringLiteral("</table>");
 	}
 	if (!cls.spawnflags.isEmpty()) {
-		html += QStringLiteral("<p style='margin:6px 0 2px 0;font-weight:bold;'>%1</p>")
+		html += QStringLiteral("<p style='margin:8px 0 3px 0;font-weight:bold;'>%1</p>")
 					.arg(htmlEsc(tr("Spawnflags (%n)", nullptr, static_cast<int>(cls.spawnflags.size()))));
 		html += QStringLiteral("<table width='100%' cellspacing='0' cellpadding='2'>");
 		for (const EntitySpawnflagDefinition& flag : cls.spawnflags) {
 			const quint32 mask = flag.bit >= 0 && flag.bit < 32 ? (1u << static_cast<unsigned>(flag.bit)) : 0u;
-			html += QStringLiteral("<tr><td style='padding:1px 8px 1px 0;white-space:nowrap;'><code>%1</code> (bit %2)</td>"
-								   "<td style='padding:1px 8px 1px 0;white-space:nowrap;font-weight:bold;'>%3</td>"
-								   "<td style='padding:1px 0;'>%4</td></tr>")
+			html += QStringLiteral("<tr><td style='padding:2px 8px 2px 0;white-space:nowrap;border-top:1px solid %1;'><code>%2</code> <span style='color:%3;'>(bit %4)</span></td>"
+								   "<td style='padding:2px 8px 2px 0;white-space:nowrap;font-weight:bold;border-top:1px solid %1;'>%5</td>"
+								   "<td style='padding:2px 0;border-top:1px solid %1;'>%6</td></tr>")
+						.arg(border)
 						.arg(mask)
+						.arg(muted)
 						.arg(flag.bit)
 						.arg(htmlEsc(flag.name), htmlEsc(flag.description));
 		}
@@ -945,10 +1164,18 @@ void LevelGamePacksDialog::refreshSpecialsAndFlagsTab()
 
 void LevelGamePacksDialog::refreshTagsTab()
 {
+	const bool wasSorting = m_tagsTree->isSortingEnabled();
+	const int sortCol = m_tagsTree->sortColumn();
+	const Qt::SortOrder sortOrder = m_tagsTree->header()->sortIndicatorOrder();
+	m_tagsTree->setSortingEnabled(false);
 	m_tagsTree->clear();
 	for (const LevelFilterTag& tag : std::as_const(m_resolved.filterTags.tags)) {
 		const QStringList rules = tag.patterns.isEmpty() ? tag.flagNames : tag.patterns;
 		new QTreeWidgetItem(m_tagsTree, {tag.name, tagMatchLabel(tag.match), rules.join(QStringLiteral(", ")), tag.texture});
+	}
+	if (wasSorting) {
+		m_tagsTree->setSortingEnabled(true);
+		m_tagsTree->sortItems(sortCol >= 0 ? sortCol : 0, sortOrder);
 	}
 	m_previewTabs->setTabText(3, tr("Smart Tags (%n)", nullptr, static_cast<int>(m_resolved.filterTags.tags.size())));
 }

@@ -1142,6 +1142,18 @@ QLabel#breadcrumbSeparator { color: @textFaint; padding: 0px 2px; }
 QListWidget#settingsCategories::item { padding: 8px 10px; margin-bottom: 2px; }
 QListWidget#settingsCategories::item:hover { background: @rowHover; }
 QListWidget#settingsCategories::item:selected { background: @accentSubtle; color: @selectionText; font-weight: 600; }
+QFrame#entityInspectorHeader, QFrame#entityInspectorKeyHelp { background: @panel; border: @bw solid @borderSubtle; border-radius: @radiusSmall; }
+QLabel#entityInspectorTitle, QLabel#entityInspectorKeyTitle { color: @text; font-weight: 600; }
+QLabel#entityInspectorMeta, QLabel#entityInspectorKeyDesc, QLabel#levelMapPaletteCount { color: @textMuted; font-size: @smallPt; }
+QTextBrowser#levelEntityClassInfo { background: @panel; color: @text; border: @bw solid @borderSubtle; border-radius: @radiusSmall; padding: 4px; }
+QToolButton[filterChip="true"] { background: @panel; color: @textMuted; border: @bw solid @borderSubtle; border-radius: @radiusSmall; padding: 2px 7px; font-size: @smallPt; }
+QToolButton[filterChip="true"]:hover { background: @panelRaised; color: @text; border-color: @border; }
+QToolButton[filterChip="true"]:checked { background: @accentSubtle; color: @text; border: @bw solid @accent; font-weight: 600; }
+QToolButton[filterChip="true"]:focus { border: @fw solid @focus; }
+QToolButton[angleChip="true"] { background: @input; color: @text; border: @bw solid @borderSubtle; border-radius: @radiusSmall; padding: 2px 5px; font-size: @smallPt; min-width: 24px; }
+QToolButton[angleChip="true"]:hover { background: @panelRaised; border-color: @border; }
+QToolButton[angleChip="true"]:checked { background: @accentSubtle; color: @text; border: @bw solid @accent; font-weight: 600; }
+QToolButton[angleChip="true"]:focus { border: @fw solid @focus; }
 )");
 	// Status items sit flat on the bar; a state that wants attention (a
 	// warning or a failure) gains a quiet tint as well as its colour and the

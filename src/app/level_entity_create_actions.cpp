@@ -275,7 +275,18 @@ void ApplicationShell::showLevelEntityCreatePicker()
 		} else {
 			kind = tr("Brush entity, select brushes first");
 		}
-		const QString source = entry.sourcePath.isEmpty() ? tr("built-in definitions") : QFileInfo(entry.sourcePath).fileName();
+		if (!entry.description.trimmed().isEmpty()) {
+			const QString summary = entry.description.simplified();
+			kind += QStringLiteral(" · ") + (summary.size() > 92 ? summary.left(89) + QStringLiteral("…") : summary);
+		}
+		QString source;
+		if (entry.sourcePath.startsWith(QStringLiteral("builtin:pack:"))) {
+			source = entry.sourcePath.section(QLatin1Char(':'), -1);
+		} else if (entry.sourcePath.isEmpty()) {
+			source = tr("built-in definitions");
+		} else {
+			source = QFileInfo(entry.sourcePath).fileName();
+		}
 		entries.push_back({entry.className, entry.className, kind, source});
 	}
 	m_levelEntityCreatePicker->setEntries(entries);
