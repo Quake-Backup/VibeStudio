@@ -30,43 +30,51 @@ SlopStudio works out the game from the file. If it guesses wrong, change the eng
 from a package is a temporary copy, so its first save asks where to keep it.
 
 To start a new map, choose **New Map** (<kbd>Ctrl</kbd>+<kbd>N</kbd> while the page has focus). Pick any built-in
-idTech 1–4 **Game pack** (31 built-in game packs across Doom, Doom II, Heretic, Hexen, Strife, Chex Quest, Doom UDMF,
-Quake, Hexen II, Half-Life, Quake II, Heretic II, SiN, Kingpin, Daikatana, Soldier of Fortune, Quake III Arena, Return
-to Castle Wolfenstein, Wolfenstein: Enemy Territory, Jedi Outcast, Jedi Academy, Elite Force, Soldier of Fortune II,
-Medal of Honor: Allied Assault, OpenArena, Xonotic, Doom 3, Quake 4, Prey, The Dark Mod and Enemy Territory: Quake
-Wars), tick any compatible **Mod packs**, then pick **Room with player start** or **Empty map**. Texture names refer to
+idTech 1–4 **Game pack** (38 built-in game packs across Doom, Doom II, Heretic, Hexen, Strife, Doom 64, Chex Quest,
+Doom UDMF, Quake, Hexen II, Half-Life, Quake II, Heretic II, SiN, Kingpin, Daikatana, Soldier of Fortune, Quake III
+Arena, Return to Castle Wolfenstein, Wolfenstein: Enemy Territory, Jedi Outcast, Jedi Academy, Elite Force, Elite Force
+II, Soldier of Fortune II, Medal of Honor: Allied Assault, Call of Duty (2003), American McGee's Alice, Heavy Metal:
+F.A.K.K. 2, OpenArena, Xonotic, Tremulous / Unvanquished, Doom 3, Quake 4, Prey, The Dark Mod, Enemy Territory: Quake
+Wars and Wolfenstein (2009)), tick any compatible **Mod packs**, then pick **Room with player start** or **Empty map**. Texture names refer to
 your own assets. A Doom-family room left without names uses the chosen game pack's stock wall and flat names (such as
 `STARTAN3`, `FLOOR4_8` and `CEIL3_5` for Doom/Doom II, or `FOREST01`, `F_009` and `F_082` for Hexen). Choosing
 **Doom (UDMF)** creates a valid `TEXTMAP` / `ENDMAP` WAD directly.
 
 ## Game and mod packs
 
-SlopStudio ships built-in **game packs** and stackable **mod packs** covering 31 major idTech 1–4 games and 42 major
-mods and expansions (including Boom / MBF21, ID24, GZDoom, Deathkings, Final Doom, Sigil, Zandronum CTF, Brutal Doom,
-OTEX / Eviternity; Scourge of Armagon, Dissolution of Eternity, Arcane Dimensions, Copper, Alkaline, Quoth, Threewave
-CTF, Team Fortress, Dimension of the Past, Counter-Strike, Team Fortress Classic, Day of Defeat, Opposing Force, Sven
-Co-op, The Reckoning, Ground Zero, Quake II CTF, Quake II Re-release, Action Quake 2, Zaero; Team Arena, CPMA, DeFRaG,
-OSP, Threewave Q3 CTF, Quake Live, Urban Terror, ETPro, Movie Battles II; Resurrection of Evil, Classic Doom 3,
-dhewm3 / RBDOOM-3-BFG Extensions and Q4Max).
+SlopStudio ships built-in **game packs** and stackable **mod packs** covering 38 major idTech 1–4 games and 60 major
+mods and expansions (including Boom / MBF21, ID24 / Legacy of Rust, GZDoom, Deathkings, Final Doom, No Rest for the
+Living, Sigil & Sigil II, Doom 64: The Lost Levels, Zandronum CTF, Brutal Doom, OTEX / Eviternity; Scourge of Armagon,
+Dissolution of Eternity, Quake (2021) Re-release (KEX), Dimension of the Machine (MG1), Dimension of the Past, Arcane
+Dimensions, Copper, Alkaline, Quoth, progs_dump, Threewave CTF, Team Fortress, Portal of Praevus, Counter-Strike 1.6,
+Team Fortress Classic, Day of Defeat, Opposing Force, Blue Shift, Deathmatch Classic, Sven Co-op, The Reckoning, Ground
+Zero, Quake II CTF, Quake II (2023) Re-release, Call of the Machine (MG2), Quake II 64, Muff Mode (Q2RE), Rocket Arena
+2, Action Quake 2, Zaero, Wages of Sin; Team Arena, CPMA, DeFRaG, OSP, Threewave Q3 CTF, Quake Live, Urban Terror,
+Rocket Arena 3, ETPro, ET: Legacy, RealRTCW, Movie Battles II; Resurrection of Evil, The Lost Mission, Classic Doom 3,
+dhewm3 / RBDOOM-3-BFG Extensions, Quake 4: The Awakening (`q4xbase`) and Q4Max).
 
 - **Automatic detection.** Opening a map inspects its format, header comment, UDMF namespace, DoomEd thing types, linedef
-  specials, entity classnames, `_tb_mod` folders, and project or game installation settings to select the best matching
-  game pack and compatible mod packs.
+  specials, entity classnames, worldspawn/entity keys, `_tb_mod` folders, and project or game installation settings to
+  select the best matching game pack and compatible mod packs.
 - **Document bar badge.** The active pack badge beside the engine list on the document bar shows the resolved game and
-  stacked mod packs (for example `Quake · AD`) and opens the **Game & Mod Packs** browser on click.
+  stacked mod packs (for example `Quake · AD` or `Quake II · Muff Mode`) and opens the **Game & Mod Packs** browser on
+  click.
 - **Map sidebar controls.** The **Game & Mod Pack** section at the top of the **Map** tab lets you switch between
   **Auto-detect** and any built-in or custom game pack, toggle compatible mod packs live, import custom packs, and write
   active mod directories to worldspawn's `_tb_mod` key in one undo step (**Sync _tb_mod**).
 - **Game & Mod Packs browser.** Choose the pack badge on the document bar, **Browse Packs…** in the **Map** tab, or
   **Game & Mod Packs…** in command search to filter games and mods across generations, stack compatible mod packs, and
-  preview the resolved **Overview**, **Entities / Things**, **Specials & Flags**, and **Smart Tags** live.
-- **Editor integration.** The active resolved pack drives the **Entities** / **Things** palette (with colour swatches,
-  sizes and descriptions), the Doom / Heretic / Hexen / Strife / UDMF inspector (thing types, thing flags, linedef
-  specials with Hexen/UDMF argument labels, linedef flags and sector specials), built-in entity validation when no
-  external `.def` / `.fgd` / `.ent` overrides are loaded, and smart filter tags in **View** > **Filters**.
+  preview the resolved **Overview**, **Entities / Things** (with key-name filtering and a live schema details pane for
+  the selected class or Doom thing), **Specials & Flags**, and **Smart Tags** live.
+- **Editor & key-inspector integration.** The active resolved pack drives the **Entities** / **Things** palette (with
+  colour swatches, sizes and descriptions), rich entity-key editing in the **Inspector** (human-readable labels and
+  editable combo boxes for **Choices**, **Boolean** and **Angle** keys, colour chips and colour pickers on **Color**
+  keys, live target and material suggestions on **Target** and **Texture** keys, and required-key surfacing while always
+  saving exact raw values), the Doom / Heretic / Hexen / Strife / Doom 64 / UDMF inspector, built-in entity validation
+  when no external `.def` / `.fgd` / `.ent` overrides are loaded, and smart filter tags in **View** > **Filters**.
 - **Custom packs and exports.** Choose **Import Pack…** to load a custom `.sloppack.json` game or mod pack or a
-  TrenchBroom `GameConfig.cfg` file. Choose **Export…** to save the resolved pack as `.sloppack.json`, Valve `.fgd`,
-  or Radiant `.def`.
+  TrenchBroom `GameConfig.cfg` file. Choose **Export…** to save the resolved pack as `.sloppack.json` (lossless round-trip),
+  Valve `.fgd`, or `.def` (Radiant `/*QUAKED*/` for idTech 2–3 and native `entityDef` declarations for idTech 4).
 - **CLI parity.** Run `slopstudio --cli map packs`, `map pack-inspect`, `map pack-detect`, `map new --game ... --mods ...`,
   and `entity validate --pack ... --mods ...` to script the same workflows.
 

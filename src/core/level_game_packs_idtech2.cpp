@@ -423,6 +423,9 @@ constexpr PackEntityRow kHalfLifeEntities[] = {
 // ---------------------------------------------------------------------------
 
 constexpr PackEntityRow kHeretic2ExtraEntities[] = {
+	packExtend("worldspawn", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Heretic II adds shrine ambience, skinset, and skybox keys.")),
+	packKey("skinnum", KType::Integer, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Optional world skin index.")),
+	packKey("offensive_weapons", KType::Integer, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Starting offensive weapon bitmask for co-op/DM.")),
 	packPoint("monster_plague_elf", {1.0f, 0.1f, 0.1f}, kMonsterBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Plague-infected elf warrior.")),
 	packUses(kMonsterBase),
 	packPoint("monster_spreader", {0.8f, 0.9f, 0.2f}, kMonsterBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Plague-spewing heavy brute.")),
@@ -444,20 +447,47 @@ constexpr PackEntityRow kHeretic2ExtraEntities[] = {
 	packPoint("monster_morcalavin", {1.0f, 0.1f, 0.5f}, kLargeMonsterBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "High priest Morcalavin final boss.")),
 	packUses(kMonsterBase),
 	packPoint("item_weapon_hellstaff", {0.9f, 0.6f, 0.2f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Hellstaff laser weapon.")),
+	packUses(kItemBase),
 	packPoint("item_weapon_redrain_bow", {0.9f, 0.3f, 0.2f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Red-Rain Bow.")),
+	packUses(kItemBase),
 	packPoint("item_weapon_phoenixbow", {1.0f, 0.5f, 0.1f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Phoenix Bow.")),
+	packUses(kItemBase),
 	packPoint("item_weapon_firewall", {1.0f, 0.4f, 0.1f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Firewall offensive spell.")),
+	packUses(kItemBase),
 	packPoint("item_weapon_maceballs", {0.8f, 0.8f, 0.3f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Iron Ripper bouncing spheres.")),
+	packUses(kItemBase),
 	packPoint("item_mana_offensive_half", {0.3f, 0.9f, 0.4f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Offensive mana pickup.")),
 	packPoint("item_mana_defensive_half", {0.3f, 0.5f, 1.0f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Defensive mana pickup.")),
 	packPoint("item_defense_powerup", {0.7f, 0.3f, 1.0f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Tome of Power.")),
 	packPoint("item_defense_ringofrepulsion", {0.4f, 0.8f, 1.0f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Ring of Repulsion.")),
+	packPoint("item_defense_teleport", {0.5f, 0.7f, 1.0f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Chaos Device short-range teleport spell.")),
+	packPoint("shrine_heal", {0.3f, 0.9f, 0.6f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Healing shrine pedestal.")),
+	packKey("count", KType::Integer, "1", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Number of uses before the shrine depletes.")),
+	packPoint("shrine_mana", {0.3f, 0.6f, 1.0f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Mana replenishment shrine.")),
 	packPoint("env_fire", {1.0f, 0.5f, 0.0f}, kSmallBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Animated flame particle emitter.")),
+	packKey("scale", KType::Real, "1.0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Flame sprite scale multiplier.")),
+	packFlag(0, "LIGHT", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Emits dynamic warm firelight.")),
 	packPoint("env_smoke", {0.6f, 0.6f, 0.6f}, kSmallBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Rising smoke particle emitter.")),
+	packKey("scale", KType::Real, "1.0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Smoke puff scale multiplier.")),
+	packKey("speed", KType::Real, "20", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Upward drift speed.")),
 	packPoint("sound_ambient_silverspring", {0.3f, 0.8f, 0.9f}, kSmallBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Silverspring ambient sound emitter.")),
+	packKey("attenuation", KType::Choices, "1", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Distance falloff curve.")),
+	packChoice("0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "None (global)")),
+	packChoice("1", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Normal")),
+	packChoice("2", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Idle")),
+	packChoice("3", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Static")),
+	packBrush("func_rope", {0.8f, 0.7f, 0.3f}, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Climbable swinging rope entity.")),
+	packKey("length", KType::Integer, "128", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Rope drop length in units.")),
+	packBrush("trigger_goto_buoy", {0.7f, 0.5f, 0.9f}, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Directs monsters toward an info_buoy navigation point.")),
+	packUses(kTriggerBase),
+	packPoint("info_buoy", {0.9f, 0.8f, 0.2f}, kSmallBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Heretic II AI pathfinding buoy node.")),
+	packUses(kCommonTarget),
 };
 
 constexpr PackEntityRow kSinExtraEntities[] = {
+	packExtend("worldspawn", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "SiN adds script file hooks, soundtrack, and rain/weather keys.")),
+	packKey("script", KType::String, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Companion SiN .scr script file executed on map load.")),
+	packKey("music", KType::Sound, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Background music track.")),
 	packPoint("monster_grunt", {1.0f, 0.2f, 0.2f}, kMonsterBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "SinTEK infantry trooper.")),
 	packUses(kMonsterBase),
 	packPoint("monster_merc", {1.0f, 0.3f, 0.2f}, kMonsterBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "SinTEK mercenary soldier.")),
@@ -468,27 +498,58 @@ constexpr PackEntityRow kSinExtraEntities[] = {
 	packUses(kMonsterBase),
 	packPoint("monster_gunner", {0.9f, 0.2f, 0.2f}, kMonsterBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Heavy chaingun soldier.")),
 	packUses(kMonsterBase),
+	packPoint("monster_chopper", {0.8f, 0.3f, 0.3f}, kLargeMonsterBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "SinTEK attack helicopter boss.")),
+	packUses(kMonsterBase),
 	packPoint("weapon_magnum", {0.9f, 0.7f, 0.2f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "High-calibre Magnum pistol.")),
+	packUses(kItemBase),
 	packPoint("weapon_assault", {0.9f, 0.7f, 0.2f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Assault rifle.")),
+	packUses(kItemBase),
 	packPoint("weapon_sniper", {0.9f, 0.7f, 0.2f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Scoped sniper rifle.")),
+	packUses(kItemBase),
 	packPoint("weapon_heligun", {0.9f, 0.7f, 0.2f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Heavy rotary chain gun.")),
+	packUses(kItemBase),
+	packPoint("weapon_rocketlauncher", {0.9f, 0.6f, 0.2f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "SiN multi-shot rocket launcher.")),
+	packUses(kItemBase),
+	packPoint("func_computer", {0.3f, 0.8f, 1.0f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Interactive SiN DOS-style terminal console.")),
+	packKey("program", KType::String, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Terminal script program executed when used.")),
+	packUses(kCommonTarget),
 	packBrush("func_ladder", {0.8f, 0.8f, 0.2f}, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Climbable ladder brush.")),
 	packBrush("func_breakable", {0.7f, 0.5f, 0.3f}, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Destructible brush object.")),
+	packKey("health", KType::Integer, "50", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Hit points before breaking.")),
+	packKey("material", KType::Choices, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Debris shard material.")),
+	packChoice("0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Glass")),
+	packChoice("1", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Wood")),
+	packChoice("2", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Metal")),
+	packChoice("3", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Concrete")),
 	packUses(kCommonTarget),
+	packBrush("trigger_script", {0.7f, 0.4f, 1.0f}, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Runs a named SiN script thread when triggered.")),
+	packNeeds("script_thread", KType::String, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Thread name in the map's .scr script.")),
+	packUses(kTriggerBase),
 };
 
 constexpr PackEntityRow kKingpinExtraEntities[] = {
+	packExtend("worldspawn", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Kingpin adds episode, soundtrack, and Bagman team keys.")),
+	packKey("episode", KType::Integer, "1", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Campaign episode number (1-5).")),
+	packKey("fog", KType::Real, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Noir street fog density.")),
 	packPoint("team_cash_spawn", {0.2f, 0.9f, 0.3f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Bagman multiplayer cash spawn point.")),
+	packKey("count", KType::Integer, "25", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Cash value dropped per cycle.")),
 	packPoint("dm_cashspawn", {0.2f, 0.9f, 0.3f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Deathmatch cash bag spawn.")),
 	packPoint("dm_safebag", {0.9f, 0.8f, 0.2f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Team vault safe for Bagman mode.")),
-	packKey("style", KType::Integer, "1", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Team index (1 Dragons, 2 Nikki's Boyz).")),
+	packKey("style", KType::Choices, "1", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Owning Bagman gang team.")),
+	packChoice("1", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Dragons (Team 1)")),
+	packChoice("2", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Nikki's Boyz (Team 2)")),
 	packPoint("cast_punk", {1.0f, 0.2f, 0.2f}, kMonsterBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Street gang punk NPC/enemy.")),
+	packKey("moral", KType::Integer, "3", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Bravery/morale level (0-7).")),
+	packKey("art_skins", KType::String, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Head/torso/legs skin triple.")),
 	packUses(kMonsterBase),
 	packPoint("cast_thug", {1.0f, 0.2f, 0.2f}, kMonsterBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Heavy street thug.")),
+	packKey("moral", KType::Integer, "5", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Bravery/morale level (0-7).")),
 	packUses(kMonsterBase),
 	packPoint("cast_runt", {1.0f, 0.3f, 0.2f}, kMonsterBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Small agile gang member.")),
 	packUses(kMonsterBase),
 	packPoint("cast_dog", {0.9f, 0.5f, 0.2f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Guard dog.")),
+	packUses(kMonsterBase),
+	packPoint("cast_bitch", {0.9f, 0.4f, 0.6f}, kMonsterBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Street gang female enforcer/NPC.")),
 	packUses(kMonsterBase),
 	packPoint("weapon_pipe", {0.9f, 0.7f, 0.2f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Lead pipe melee weapon.")),
 	packPoint("weapon_pistol", {0.9f, 0.7f, 0.2f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Semi-automatic pistol.")),
@@ -497,9 +558,21 @@ constexpr PackEntityRow kKingpinExtraEntities[] = {
 	packPoint("weapon_bazooka", {0.9f, 0.7f, 0.2f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Rocket bazooka.")),
 	packPoint("weapon_flamethrower", {0.9f, 0.7f, 0.2f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Flamethrower.")),
 	packPoint("item_cashroll", {0.2f, 0.9f, 0.3f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Roll of cash for Pawn-O-Matic upgrades.")),
+	packKey("count", KType::Integer, "10", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Dollar value granted on pickup.")),
+	packBrush("func_pawnomatic", {0.9f, 0.8f, 0.2f}, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Interactive Pawn-O-Matic weapon upgrade shop counter.")),
+	packUses(kCommonTarget),
+	packBrush("func_ladder", {0.8f, 0.8f, 0.2f}, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Climbable fire-escape or alley ladder.")),
 };
 
 constexpr PackEntityRow kDaikatanaExtraEntities[] = {
+	packExtend("worldspawn", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Daikatana adds episode era, palette, fog, and soundtrack keys.")),
+	packKey("episode", KType::Choices, "1", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Time-travel episode era.")),
+	packChoice("1", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Episode 1 — 2455 AD Japan")),
+	packChoice("2", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Episode 2 — 1200 BC Greece")),
+	packChoice("3", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Episode 3 — 560 AD Norway")),
+	packChoice("4", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Episode 4 — 2030 AD San Francisco")),
+	packKey("fog_value", KType::Integer, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Enable distance fog (0/1).")),
+	packKey("fog_color", KType::Color, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Distance fog RGB colour.")),
 	packPoint("info_sidekick_superfly", {0.2f, 0.8f, 1.0f}, kPlayerBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Superfly Johnson companion start.")),
 	packUses(kCommonTarget),
 	packPoint("info_sidekick_mikiko", {0.9f, 0.4f, 0.9f}, kPlayerBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Mikiko Ebihara companion start.")),
@@ -516,12 +589,30 @@ constexpr PackEntityRow kDaikatanaExtraEntities[] = {
 	packUses(kMonsterBase),
 	packPoint("monster_mishimaguard", {0.9f, 0.2f, 0.2f}, kMonsterBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Mishima Tower trooper.")),
 	packUses(kMonsterBase),
+	packPoint("weapon_daikatana", {1.0f, 0.8f, 0.2f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "The legendary Daikatana blade.")),
+	packUses(kItemBase),
+	packPoint("weapon_ionblaster", {0.3f, 0.9f, 0.6f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Ricocheting Ion Blaster.")),
+	packUses(kItemBase),
+	packPoint("weapon_c4vizatergo", {0.9f, 0.5f, 0.2f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "C4 Vizatergo sticky-bomb launcher.")),
+	packUses(kItemBase),
 	packPoint("node_node", {0.9f, 0.9f, 0.2f}, kSmallBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Sidekick and AI navigation node.")),
+	packKey("node_type", KType::Choices, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Navigation node behaviour.")),
+	packChoice("0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Ground waypoint")),
+	packChoice("1", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Water node")),
+	packChoice("2", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Door / switch node")),
 	packPoint("sound_ambient", {0.3f, 0.8f, 0.9f}, kSmallBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Ambient sound emitter.")),
+	packKey("sound", KType::Sound, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "WAV path played in a loop.")),
+	packKey("volume", KType::Real, "1.0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Playback volume (0 to 1).")),
+	packBrush("func_door_rotate", {0.0f, 0.5f, 0.9f}, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Hinged swinging door brush.")),
+	packUses(kMoverBase),
 };
 
 constexpr PackEntityRow kSofExtraEntities[] = {
+	packExtend("worldspawn", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Soldier of Fortune adds Roam/mission script, weather, and regional skin keys.")),
+	packKey("script", KType::String, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Mission .ds script file loaded with the map.")),
+	packKey("sky", KType::String, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Skybox texture prefix.")),
 	packPoint("m_x_mullins", {0.2f, 0.8f, 0.3f}, kPlayerBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "John Mullins scripted character reference.")),
+	packUses(kCommonTarget),
 	packPoint("m_nyc_punk", {1.0f, 0.2f, 0.2f}, kMonsterBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "New York gang enemy.")),
 	packUses(kMonsterBase),
 	packPoint("m_kos_grunt", {1.0f, 0.2f, 0.2f}, kMonsterBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Kosovo mercenary soldier.")),
@@ -531,12 +622,28 @@ constexpr PackEntityRow kSofExtraEntities[] = {
 	packPoint("m_sib_trooper", {0.7f, 0.8f, 1.0f}, kMonsterBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Winter base trooper.")),
 	packUses(kMonsterBase),
 	packPoint("item_weapon_pistol1", {0.9f, 0.7f, 0.2f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "9mm tactical pistol.")),
+	packUses(kItemBase),
 	packPoint("item_weapon_pistol2", {0.9f, 0.7f, 0.2f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", ".44 heavy pistol.")),
+	packUses(kItemBase),
 	packPoint("item_weapon_shotgun", {0.9f, 0.7f, 0.2f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Pump combat shotgun.")),
+	packUses(kItemBase),
 	packPoint("item_weapon_assault_rifle", {0.9f, 0.7f, 0.2f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Tactical assault rifle.")),
+	packUses(kItemBase),
 	packPoint("item_weapon_sniper_rifle", {0.9f, 0.7f, 0.2f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Scoped sniper rifle.")),
+	packUses(kItemBase),
 	packPoint("item_weapon_rocketlauncher", {0.9f, 0.7f, 0.2f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Heavy rocket launcher.")),
+	packUses(kItemBase),
 	packPoint("item_weapon_mpg", {0.4f, 0.8f, 1.0f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Microwave Pulse Gun.")),
+	packUses(kItemBase),
+	packPoint("item_equip_armor", {0.3f, 0.7f, 1.0f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Tactical Kevlar body armour.")),
+	packPoint("item_equip_flashpack", {1.0f, 0.9f, 0.5f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Concussive flashbang grenade pack.")),
+	packPoint("item_equip_c4", {1.0f, 0.4f, 0.2f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Demolition C4 explosive charge.")),
+	packBrush("func_breakable_brush", {0.7f, 0.5f, 0.3f}, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Destructible Ghoul/brush cover or glass.")),
+	packKey("health", KType::Integer, "40", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Damage required to shatter.")),
+	packUses(kCommonTarget),
+	packBrush("trigger_script", {0.7f, 0.4f, 1.0f}, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Executes a Soldier of Fortune .ds mission script event.")),
+	packNeeds("script_name", KType::String, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Script routine invoked when triggered.")),
+	packUses(kTriggerBase),
 };
 
 // ---------------------------------------------------------------------------
@@ -829,12 +936,212 @@ constexpr PackEntityRow kQuakeTeamFortressMod[] = {
 };
 
 constexpr PackEntityRow kQuakeDopaMod[] = {
-	packExtend("worldspawn", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Quake Enhanced / Dimension of the Machine adds sky, fog, music, and horde keys.")),
-	packKey("sky", KType::String, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Skybox prefix.")),
-	packKey("fog", KType::String, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Fog density and RGB.")),
+	packExtend("worldspawn", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Dimension of the Past (Episode 5) supports extended sky, fog, and BSP2 limits.")),
+	packKey("sky", KType::String, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Skybox texture prefix.")),
+	packKey("fog", KType::String, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Global fog parameters: density R G B.")),
+	packKey("music_track", KType::Integer, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "CD/digital music track index.")),
 	packPoint("misc_model", {0.4f, 0.8f, 0.5f}, kSmallBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Decorative prop model.")),
+	packKey("model", KType::Model, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "MDL file path.")),
 	packBrush("func_breakable", {0.7f, 0.5f, 0.3f}, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Breakable geometry.")),
+	packKey("health", KType::Integer, "1", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Damage required to break.")),
+	packUses(kCommonTarget),
 	packBrush("trigger_fog", {0.5f, 0.7f, 0.9f}, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Transitions fog parameters when crossed.")),
+	packKey("fog", KType::String, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Target fog density R G B.")),
+	packUses(kTriggerBase),
+};
+
+constexpr PackTagSpec kQuakeRereleaseTags[] = {
+	{QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Horde Spawns & Logic"), LevelFilterTagMatch::ClassName, "horde_manager,info_horde_*,info_monster_start,info_player_horde", ""},
+	{QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Fog & Dynamic Lights"), LevelFilterTagMatch::ClassName, "info_fog,trigger_fog,dynamiclight", ""},
+	{QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Hub Transitions"), LevelFilterTagMatch::ClassName, "hub_trigger_changelevel,trigger_changelevel", ""},
+};
+
+constexpr PackEntityRow kQuakeRereleaseMod[] = {
+	packExtend("worldspawn", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Quake (2021) Re-release (KEX) adds native fog, skybox, sunlight, liquid alpha, music, and bot navigation keys.")),
+	packKey("sky", KType::String, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Skybox texture prefix loaded by KEX.")),
+	packKey("skyfog", KType::Real, "0.5", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Fog blend factor over the skybox (0 to 1).")),
+	packKey("fog", KType::String, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Global exponential fog: density R G B.")),
+	packKey("fog_density", KType::Real, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "KEX exponential fog density.")),
+	packKey("fog_color", KType::Color, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "KEX fog RGB colour.")),
+	packKey("_sunlight", KType::Real, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Directional sunlight brightness for ericw-tools / SlopMap2.")),
+	packKey("_sun_mangle", KType::Vector, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Directional sunlight yaw pitch roll.")),
+	packKey("_sunlight_color", KType::Color, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Directional sunlight RGB colour.")),
+	packKey("wateralpha", KType::Real, "1.0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Water opacity (0 to 1).")),
+	packKey("lavaalpha", KType::Real, "1.0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Lava opacity (0 to 1).")),
+	packKey("slimealpha", KType::Real, "1.0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Slime opacity (0 to 1).")),
+	packKey("telealpha", KType::Real, "1.0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Teleporter surface opacity (0 to 1).")),
+	packKey("music", KType::Sound, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Override music track filename.")),
+	packKey("music_track", KType::Integer, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Soundtrack track number.")),
+	packPoint("info_fog", {0.5f, 0.7f, 0.9f}, kSmallBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "KEX engine distance/volumetric fog controller.")),
+	packKey("density", KType::Real, "0.02", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Fog density value.")),
+	packKey("color", KType::Color, "0.5 0.5 0.5", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Fog RGB colour.")),
+	packUses(kCommonTarget),
+	packPoint("dynamiclight", {1.0f, 0.9f, 0.5f}, kSmallBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "KEX real-time dynamic light source.")),
+	packKey("light", KType::Real, "250", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Dynamic light radius/intensity.")),
+	packKey("_color", KType::Color, "1 1 1", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Dynamic light RGB colour.")),
+	packKey("style", KType::Integer, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Light animation style index.")),
+	packFlag(0, "START_OFF", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Starts switched off until triggered.")),
+	packUses(kCommonTarget),
+	packPoint("ambient_generic", {0.3f, 0.8f, 0.9f}, kSmallBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "KEX looping or triggered ambient WAV emitter.")),
+	packNeeds("noise", KType::Sound, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Sound file path relative to sound/.")),
+	packKey("volume", KType::Real, "1.0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Playback volume (0 to 1).")),
+	packKey("attenuation", KType::Choices, "1", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Sound roll-off distance.")),
+	packChoice("0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "None (global)")),
+	packChoice("1", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Normal")),
+	packChoice("2", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Idle")),
+	packChoice("3", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Static")),
+	packUses(kCommonTarget),
+	packPoint("info_nav_point", {0.2f, 0.9f, 0.7f}, kSmallBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "KEX multiplayer bot navigation hint and jump waypoint.")),
+	packUses(kCommonTarget),
+	packPoint("horde_manager", {1.0f, 0.3f, 0.2f}, kSmallBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Quake Re-release Horde Mode central wave controller (place one per map).")),
+	packKey("waves", KType::Integer, "10", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Wave count per cycle before escalation.")),
+	packKey("target", KType::TargetDestination, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Entity triggered on wave completion.")),
+	packKey("message", KType::String, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Horde arena title shown on start.")),
+	packPoint("info_horde_spawn", {1.0f, 0.4f, 0.2f}, kMonsterBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Horde Mode wave monster spawn marker.")),
+	packKey("wave_min", KType::Integer, "1", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Earliest wave that may activate this spawner.")),
+	packUses(kCommonTarget),
+	packPoint("info_monster_start", {1.0f, 0.3f, 0.3f}, kMonsterBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Targeted or Horde wave monster spawn origin.")),
+	packUses(kCommonTarget),
+	packPoint("info_horde_ammo", {0.8f, 0.7f, 0.2f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Horde Mode dynamic ammo and supply drop marker.")),
+	packUses(kCommonTarget),
+	packPoint("info_player_horde", {0.2f, 0.9f, 0.4f}, kPlayerBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Player spawn point for Quake Re-release Horde Mode.")),
+	packUses(kCommonTarget),
+	packPoint("misc_model", {0.4f, 0.8f, 0.5f}, kSmallBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Static or animated MDL/MD5 prop.")),
+	packKey("model", KType::Model, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Model file path.")),
+	packKey("frame", KType::Integer, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Static animation frame.")),
+	packKey("skin", KType::Integer, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Model skin index.")),
+	packKey("scale", KType::Real, "1.0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Uniform visual scale factor.")),
+	packBrush("func_bob", {0.0f, 0.6f, 0.9f}, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Smoothly bobbing/oscillating KEX brush entity.")),
+	packKey("height", KType::Real, "32", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Oscillation amplitude in units.")),
+	packKey("speed", KType::Real, "4", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Oscillation period in seconds.")),
+	packUses(kCommonTarget),
+	packBrush("func_explode", {1.0f, 0.4f, 0.2f}, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Triggered or shootable exploding brush.")),
+	packKey("dmg", KType::Integer, "80", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Splash damage dealt on detonation.")),
+	packKey("health", KType::Integer, "1", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Damage required to detonate when shootable.")),
+	packUses(kCommonTarget),
+	packBrush("func_toss", {0.7f, 0.5f, 0.3f}, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Physics-tossed debris or moving brush.")),
+	packUses(kCommonTarget),
+	packBrush("trigger_fog", {0.5f, 0.7f, 0.9f}, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Smoothly transitions fog parameters while inside.")),
+	packKey("fog", KType::String, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Target fog density R G B.")),
+	packUses(kTriggerBase),
+	packBrush("trigger_setskill", {0.9f, 0.6f, 0.2f}, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Sets campaign difficulty (Easy, Normal, Hard, Nightmare).")),
+	packKey("message", KType::Choices, "1", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Skill level to activate.")),
+	packChoice("0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "0 — Easy")),
+	packChoice("1", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "1 — Normal")),
+	packChoice("2", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "2 — Hard")),
+	packChoice("3", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "3 — Nightmare")),
+	packExtendPrefix("monster_,item_,weapon_,func_,trigger_", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Supports Quake (2021) Re-release alpha, scale, and co-op visibility keys.")),
+	packKey("alpha", KType::Real, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Optional KEX translucency override (0.0 to 1.0).")),
+	packKey("scale", KType::Real, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Optional KEX visual scale multiplier.")),
+	packKey("coop_only", KType::Boolean, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "When 1, spawns only in cooperative multiplayer.")),
+};
+
+constexpr PackEntityRow kQuakeMg1Mod[] = {
+	packUses(kQuakeRereleaseMod),
+	packExtend("worldspawn", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Dimension of the Machine (mg1) adds multi-realm hub progression and Horde arena metadata.")),
+	packKey("hub_realm", KType::Choices, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Dimension of the Machine realm grouping.")),
+	packChoice("0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Hub — The Compass")),
+	packChoice("1", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Realm of the Machinists")),
+	packChoice("2", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Realm of the Blacksmiths")),
+	packChoice("3", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Realm of the Stonemasons")),
+	packChoice("4", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Realm of the Cultists")),
+	packChoice("5", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Realm of the Astrologers")),
+	packBrush("hub_trigger_changelevel", {0.4f, 0.8f, 1.0f}, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Dimension of the Machine hub portal transitioning between realms and returning to the hub.")),
+	packNeeds("map", KType::String, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Destination BSP map name (for example mgm1, mgm2, or start).")),
+	packKey("realm", KType::Integer, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Realm index associated with this hub portal.")),
+	packUses(kTriggerBase),
+	packBrush("trigger_counter", {0.9f, 0.7f, 0.2f}, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Fires targets after being activated count times.")),
+	packKey("count", KType::Integer, "2", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Trigger activations required before firing.")),
+	packFlag(0, "NOMESSAGE", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Suppresses remaining count messages.")),
+	packUses(kTriggerBase),
+	packBrush("trigger_heal", {0.3f, 0.9f, 0.5f}, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Gradually heals players inside the volume.")),
+	packKey("healamount", KType::Integer, "5", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Health restored per tick.")),
+	packKey("wait", KType::Real, "1.0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Seconds between healing ticks.")),
+	packUses(kCommonTarget),
+	packExtend("item_sigil", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "In Dimension of the Machine, collects the realm runes to unlock Chthon's final realm.")),
+};
+
+constexpr PackEntityRow kQuakeProgsDumpMod[] = {
+	packExtend("worldspawn", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "progs_dump adds fog, sky, gravity, and custom music/key support.")),
+	packKey("sky", KType::String, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Skybox texture prefix.")),
+	packKey("fog", KType::String, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Global fog density R G B.")),
+	packKey("gravity", KType::Real, "800", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Map gravity override.")),
+	packPoint("monster_ogre_marksman", {0.9f, 0.4f, 0.2f}, kLargeMonsterBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "progs_dump multi-grenade sniper Ogre.")),
+	packUses(kMonsterBase),
+	packPoint("item_key_custom", {1.0f, 0.9f, 0.2f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Custom-modelled progression key.")),
+	packKey("mdl", KType::Model, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Custom MDL path.")),
+	packKey("netname", KType::String, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Key name displayed on pickup.")),
+	packPoint("misc_model", {0.4f, 0.8f, 0.5f}, kSmallBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Static or animated MDL prop.")),
+	packKey("mdl", KType::Model, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Model path.")),
+	packKey("frame", KType::Integer, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Animation frame.")),
+	packKey("skin", KType::Integer, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Skin index.")),
+	packPoint("ambient_generic", {0.3f, 0.8f, 0.9f}, kSmallBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Custom looping WAV ambient sound.")),
+	packNeeds("noise", KType::Sound, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "WAV path.")),
+	packBrush("func_breakable", {0.7f, 0.5f, 0.3f}, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Destructible brush with debris style and sounds.")),
+	packKey("health", KType::Integer, "1", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Damage required to break.")),
+	packKey("style", KType::Choices, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Rubble material preset.")),
+	packChoice("0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Green / Metal")),
+	packChoice("1", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Red / Brick")),
+	packChoice("2", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Concrete / Stone")),
+	packChoice("3", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Wood")),
+	packChoice("4", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Glass")),
+	packUses(kCommonTarget),
+	packBrush("func_bob", {0.0f, 0.6f, 0.9f}, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Smoothly bobbing platform or hazard.")),
+	packUses(kMoverBase),
+	packBrush("func_fall", {0.6f, 0.4f, 0.3f}, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Collapsing floor brush that drops after being stepped on.")),
+	packKey("wait", KType::Real, "0.5", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Seconds before falling.")),
+	packUses(kCommonTarget),
+	packBrush("trigger_heal", {0.3f, 0.9f, 0.5f}, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Restores player health while standing inside.")),
+	packKey("healamount", KType::Integer, "5", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Health granted per tick.")),
+	packUses(kTriggerBase),
+	packBrush("trigger_ladder", {0.8f, 0.8f, 0.2f}, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Climbable ladder volume.")),
+};
+
+constexpr PackEntityRow kHexen2PortalsMod[] = {
+	packExtend("worldspawn", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Portal of Praevus adds Tibet/Blackmarsh hub weather and Demoness support.")),
+	packPoint("info_player_demoness", {0.9f, 0.3f, 0.7f}, kPlayerBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Demoness class spawn override (Portal of Praevus).")),
+	packUses(kCommonTarget),
+	packPoint("monster_yakman", {0.8f, 0.8f, 0.9f}, kLargeMonsterBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Frost-breathing Himalayan Yakman brute.")),
+	packUses(kMonsterBase),
+	packPoint("monster_pentacles", {0.9f, 0.2f, 0.4f}, kLargeMonsterBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Praevus dark-magic pentacle guardian.")),
+	packUses(kMonsterBase),
+	packPoint("monster_snow_golem", {0.7f, 0.9f, 1.0f}, kLargeMonsterBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Ice and snow temple golem.")),
+	packUses(kMonsterBase),
+	packPoint("monster_ice_imp", {0.5f, 0.8f, 1.0f}, kMonsterBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Winged frost-shard throwing Imp.")),
+	packUses(kMonsterBase),
+	packBrush("weather_snow", {0.8f, 0.9f, 1.0f}, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Falling snowfall weather volume for Tibet maps.")),
+	packKey("count", KType::Integer, "100", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Snowflake density.")),
+	packKey("wind", KType::Vector, "0 0 -40", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Snowfall velocity vector.")),
+};
+
+constexpr PackEntityRow kHlBshiftMod[] = {
+	packPoint("monster_rosenberg", {0.4f, 0.8f, 1.0f}, kHlPlayerBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Dr. Rosenberg allied scientist NPC (Blue Shift).")),
+	packUses(kCommonTarget),
+	packPoint("monster_otis", {0.3f, 0.7f, 1.0f}, kHlPlayerBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Allied Black Mesa security guard Otis.")),
+	packUses(kCommonTarget),
+	packPoint("monster_chumtoad", {0.7f, 0.4f, 0.9f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Hidden Xen Chumtoad Easter-egg creature.")),
+	packUses(kCommonTarget),
+	packPoint("info_teleporter_actors", {0.4f, 0.9f, 1.0f}, kSmallBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Focal-point teleporter destination for NPCs and players.")),
+	packUses(kCommonTarget),
+};
+
+constexpr PackEntityRow kHlDmcMod[] = {
+	packPoint("weapon_supershotgun", {0.9f, 0.7f, 0.2f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Deathmatch Classic double-barrelled Super Shotgun.")),
+	packPoint("weapon_nailgun", {0.9f, 0.7f, 0.2f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Deathmatch Classic Nailgun.")),
+	packPoint("weapon_supernailgun", {0.9f, 0.7f, 0.2f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Deathmatch Classic Super Nailgun.")),
+	packPoint("weapon_grenadelauncher", {0.9f, 0.7f, 0.2f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Deathmatch Classic Grenade Launcher.")),
+	packPoint("weapon_rocketlauncher", {0.9f, 0.7f, 0.2f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Deathmatch Classic Rocket Launcher.")),
+	packPoint("weapon_lightning", {0.3f, 0.8f, 1.0f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Deathmatch Classic Thunderbolt Lightning Gun.")),
+	packPoint("item_armor1", {0.2f, 0.9f, 0.3f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Green Armour (100 pts).")),
+	packPoint("item_armor2", {1.0f, 0.9f, 0.2f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Yellow Armour (150 pts).")),
+	packPoint("item_armor3", {1.0f, 0.2f, 0.2f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Red Armour (200 pts).")),
+	packPoint("item_artifact_super_damage", {0.3f, 0.5f, 1.0f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Quad Damage powerup.")),
+	packPoint("item_artifact_invulnerability", {1.0f, 0.2f, 0.2f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Pentagram of Protection.")),
+	packPoint("item_artifact_invisibility", {0.8f, 0.8f, 0.9f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Ring of Shadows.")),
+	packPoint("item_artifact_envirosuit", {0.3f, 0.9f, 0.4f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Biosuit.")),
+	packBrush("trigger_push", {0.4f, 0.9f, 1.0f}, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "DMC jump pad / wind tunnel push brush.")),
+	packKey("speed", KType::Real, "1000", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Push impulse speed.")),
+	packUses(kCommonTarget),
 };
 
 // ---------------------------------------------------------------------------
@@ -874,12 +1181,29 @@ constexpr PackEntityRow kHlTfcMod[] = {
 
 constexpr PackEntityRow kHlDodMod[] = {
 	packPoint("info_player_allies", {0.2f, 0.8f, 0.3f}, kHlPlayerBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Allied team spawn point.")),
+	packUses(kCommonTarget),
 	packPoint("info_player_axis", {0.9f, 0.2f, 0.2f}, kHlPlayerBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Axis team spawn point.")),
+	packUses(kCommonTarget),
 	packPoint("info_doddetect", {0.8f, 0.8f, 0.3f}, kSmallBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Day of Defeat map rules and weather controller.")),
+	packKey("detect_allies_country", KType::Choices, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Allied faction.")),
+	packChoice("0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "United States")),
+	packChoice("1", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "United Kingdom")),
+	packKey("detect_weather_type", KType::Choices, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Map weather preset.")),
+	packChoice("0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Clear")),
+	packChoice("1", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Rain")),
+	packChoice("2", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Snow")),
 	packPoint("dod_control_point", {1.0f, 0.7f, 0.2f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Capturable flag control point.")),
+	packKey("point_name", KType::String, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Objective display name.")),
+	packKey("point_default_owner", KType::Choices, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Starting owner at round start.")),
+	packChoice("0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Neutral")),
+	packChoice("1", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Allies")),
+	packChoice("2", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Axis")),
 	packPoint("dod_control_point_master", {1.0f, 0.8f, 0.3f}, kSmallBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Evaluates victory when all control points are captured.")),
 	packBrush("dod_capture_area", {1.0f, 0.7f, 0.2f}, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Volume players stand in to capture a dod_control_point.")),
+	packKey("area_time_to_cap", KType::Integer, "5", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Seconds required to capture.")),
+	packUses(kCommonTarget),
 	packBrush("func_mortar_field", {0.9f, 0.3f, 0.2f}, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Artillery strike zone.")),
+	packKey("m_flSpread", KType::Real, "128", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Shell dispersion radius.")),
 };
 
 constexpr PackEntityRow kHlOpforMod[] = {
@@ -1007,14 +1331,27 @@ constexpr PackEntityRow kQ2CtfMod[] = {
 	packPoint("misc_ctf_small_banner", {0.9f, 0.7f, 0.3f}, {{-4.0f, -4.0f, 0.0f}, {4.0f, 4.0f, 124.0f}}, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Small waving team banner.")),
 };
 
+constexpr PackTagSpec kQ2MuffModeTags[] = {
+	{QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Arena Rooms"), LevelFilterTagMatch::ClassName, "info_player_arena,info_arena", ""},
+	{QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Horde Spawns & Logic"), LevelFilterTagMatch::ClassName, "horde_manager,info_horde_*,trigger_horde_spawn", ""},
+	{QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Team / CTF Entities"), LevelFilterTagMatch::ClassName, "info_player_team*,item_flag_*,item_tech*,misc_ctf_*", ""},
+	{QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Jump Pads & Teleporters"), LevelFilterTagMatch::ClassName, "trigger_push,target_teleporter,misc_teleporter*", ""},
+};
+
 constexpr PackEntityRow kQ2RereleaseExtraMod[] = {
-	packExtend("worldspawn", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Quake II 2023 Re-release adds fog, heightfog, music, and Call of the Machine compass keys.")),
-	packKey("music", KType::String, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Music track filename.")),
+	packExtend("worldspawn", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Quake II (2023) Re-release adds exponential/height fog, shadowlights, soundtrack, and compass POI keys.")),
+	packKey("music", KType::Sound, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Music track filename.")),
 	packKey("fog_density", KType::Real, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Global exponential fog density.")),
 	packKey("fog_color", KType::Color, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Global fog RGB colour.")),
-	packPoint("monster_arachnid", {1.0f, 0.2f, 0.2f}, kLargeMonsterBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Heavy railgun spider mech (Call of the Machine).")),
+	packKey("fog_sky_factor", KType::Real, "0.5", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "How strongly global fog blends over the skybox (0 to 1).")),
+	packKey("heightfog_falloff", KType::Real, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Height fog vertical falloff rate.")),
+	packKey("heightfog_density", KType::Real, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Height fog base density.")),
+	packKey("heightfog_start_color", KType::Color, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Lower height fog RGB colour.")),
+	packKey("heightfog_end_color", KType::Color, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Upper height fog RGB colour.")),
+	packKey("_bouncecolorscale", KType::Real, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "SlopMap2/ericw-tools radiosity bounce saturation multiplier.")),
+	packPoint("monster_arachnid", {1.0f, 0.2f, 0.2f}, kLargeMonsterBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Heavy railgun spider mech (Call of the Machine / Q2RE).")),
 	packUses(kMonsterBase),
-	packPoint("monster_guncmdr", {1.0f, 0.3f, 0.2f}, kLargeMonsterBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Heavy Gunner Commander.")),
+	packPoint("monster_guncmdr", {1.0f, 0.3f, 0.2f}, kLargeMonsterBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Heavy Gunner Commander firing flechettes and grenades.")),
 	packUses(kMonsterBase),
 	packPoint("monster_guardian", {1.0f, 0.2f, 0.2f}, kLargeMonsterBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Quadruped laser/blaster Guardian boss.")),
 	packUses(kMonsterBase),
@@ -1023,18 +1360,192 @@ constexpr PackEntityRow kQ2RereleaseExtraMod[] = {
 	packPoint("target_autosave", {0.4f, 0.9f, 0.5f}, kSmallBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Triggers a clean checkpoint autosave.")),
 	packUses(kCommonTarget),
 	packPoint("target_poi", {0.3f, 0.9f, 1.0f}, kSmallBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Compass point-of-interest marker for navigation trail.")),
+	packKey("style", KType::Integer, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "POI icon or priority style.")),
+	packKey("image", KType::Texture, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Custom HUD compass icon image.")),
 	packUses(kCommonTarget),
 	packPoint("target_healthbar", {1.0f, 0.3f, 0.3f}, kSmallBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Shows a HUD boss health bar for targeted monsters.")),
+	packKey("message", KType::String, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Boss title shown above the health bar.")),
 	packUses(kCommonTarget),
 	packPoint("target_camera", {0.6f, 0.7f, 1.0f}, kSmallBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Scripted camera viewpoint.")),
+	packKey("wait", KType::Real, "5", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Seconds to hold camera view.")),
 	packUses(kCommonTarget),
 	packPoint("target_sky", {0.4f, 0.7f, 1.0f}, kSmallBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Changes skybox texture or rotation when triggered.")),
+	packKey("sky", KType::String, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "New skybox prefix.")),
+	packKey("skyrotate", KType::Real, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "New sky rotation speed in degrees/sec.")),
+	packUses(kCommonTarget),
+	packPoint("info_landmark", {0.3f, 0.9f, 0.8f}, kSmallBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Relative coordinate anchor for seamless level transitions.")),
+	packUses(kCommonTarget),
+	packPoint("dynamic_light", {1.0f, 0.9f, 0.5f}, kSmallBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "KEX real-time shadow-casting dynamic point or cone light.")),
+	packKey("light", KType::Real, "300", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Shadowlight radius in units.")),
+	packKey("_color", KType::Color, "1 1 1", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Light RGB colour.")),
+	packKey("style", KType::Choices, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Shadowlight projection type.")),
+	packChoice("0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Point light")),
+	packChoice("1", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Cone spotlight")),
+	packKey("cone_angle", KType::Real, "45", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Spotlight cone angle in degrees.")),
+	packFlag(0, "START_OFF", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Starts disabled until triggered.")),
 	packUses(kCommonTarget),
 	packPoint("misc_flare", {1.0f, 0.9f, 0.6f}, kSmallBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Additive light flare sprite.")),
-	packBrush("trigger_flashlight", {1.0f, 0.9f, 0.4f}, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Toggles the player's Re-release flashlight.")),
+	packKey("radius", KType::Real, "1.0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Visual flare scale.")),
+	packKey("rgba", KType::Color, "255 255 255", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Flare tint colour.")),
+	packKey("fade_start_dist", KType::Real, "96", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Distance where flare starts fading.")),
+	packKey("fade_end_dist", KType::Real, "384", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Distance where flare fully fades.")),
+	packBrush("func_eye", {0.9f, 0.4f, 0.7f}, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Animated organic tracking eye entity (Q2RE / Q2 64).")),
+	packUses(kCommonTarget),
+	packBrush("trigger_flashlight", {1.0f, 0.9f, 0.4f}, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Toggles or hints the player's Re-release flashlight.")),
+	packKey("style", KType::Choices, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Flashlight trigger mode.")),
+	packChoice("0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Hint / toggle")),
+	packChoice("1", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Force on")),
+	packChoice("2", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Force off")),
 	packBrush("trigger_fog", {0.5f, 0.7f, 0.9f}, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Smoothly blends level fog inside the volume.")),
+	packKey("fog_density", KType::Real, "0.02", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Target fog density.")),
+	packKey("fog_color", KType::Color, "0.4 0.4 0.4", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Target fog RGB colour.")),
+	packKey("delay", KType::Real, "1.0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Blend transition duration in seconds.")),
 	packBrush("trigger_safe_fall", {0.4f, 0.9f, 0.7f}, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Prevents falling damage when landing inside.")),
 	packBrush("func_spinning", {0.0f, 0.6f, 0.9f}, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Continuously spinning brush around any axis.")),
+	packKey("avelocity", KType::Vector, "0 90 0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Angular velocity in degrees/sec (pitch yaw roll).")),
+	packExtendPrefix("monster_,item_,weapon_,func_", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Supports Quake II (2023) Re-release scale, alpha, and co-op visibility keys.")),
+	packKey("scale", KType::Real, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Optional visual scale multiplier.")),
+	packKey("alpha", KType::Real, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Optional translucency override (0 to 1).")),
+	packKey("coop_only", KType::Boolean, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "When 1, spawns only in co-op.")),
+};
+
+constexpr PackEntityRow kQ2CotmMod[] = {
+	packUses(kQ2RereleaseExtraMod),
+	packExtend("worldspawn", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Call of the Machine (MG2) adds multi-unit hub progression and Strogg Disc tracking.")),
+	packKey("hub_unit", KType::Choices, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Call of the Machine campaign unit.")),
+	packChoice("0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Hub — Stroggos Entry")),
+	packChoice("1", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Laser Factory")),
+	packChoice("2", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Ruined Earth")),
+	packChoice("3", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Temple of the Creator")),
+	packChoice("4", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Data Mines")),
+	packChoice("5", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Waste Disposal")),
+	packChoice("6", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Darkest Hour / Machine Core")),
+	packPoint("item_key_strogg_disc", {1.0f, 0.8f, 0.2f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Call of the Machine Strogg Data Disc unlocking the final boss chamber.")),
+	packUses(kItemBase),
+};
+
+constexpr PackEntityRow kQ264Mod[] = {
+	packUses(kQ2RereleaseExtraMod),
+	packExtend("worldspawn", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Quake II 64 (Re-release) emphasises coloured dynamic lights, fog zones, and compact N64 progression.")),
+	packKey("q264_lighting", KType::Boolean, "1", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Hints coloured N64-style lighting and flare setup.")),
+	packPoint("misc_n64_teslacoil", {0.4f, 0.8f, 1.0f}, kSmallBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Quake II 64 electrical arc hazard prop.")),
+	packUses(kCommonTarget),
+};
+
+constexpr PackEntityRow kQ2MuffModeMod[] = {
+	packUses(kQ2RereleaseExtraMod),
+	packExtend("worldspawn", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Muff Mode (Q2RE) adds competitive/casual rulesets, multi-room Arena support, Horde config, and spawn-pad controls.")),
+	packKey("no_dm_spawnpads", KType::Boolean, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Disables deathmatch spawn pad decorations when set to 1.")),
+	packKey("gametype", KType::Choices, "ffa", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Primary Muff Mode gametype recommendation for this map.")),
+	packChoice("ffa", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Free For All (FFA)")),
+	packChoice("duel", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "1v1 Duel")),
+	packChoice("tdm", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Team Deathmatch (TDM)")),
+	packChoice("ctf", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Capture the Flag (CTF)")),
+	packChoice("ca", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Clan Arena (CA)")),
+	packChoice("ra2", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Rocket Arena 2 (Multi-Room Arena)")),
+	packChoice("ft", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Freeze Tag")),
+	packChoice("horde", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Horde Mode")),
+	packChoice("instagib", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Instagib")),
+	packChoice("nadefest", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "NadeFest")),
+	packChoice("redrover", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Red Rover")),
+	packKey("ruleset", KType::Choices, "q2re", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Default Muff Mode physics and weapon ruleset.")),
+	packChoice("q2re", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Quake II Re-release (Native)")),
+	packChoice("q2re_balanced", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Q2RE Balanced")),
+	packChoice("q3a", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Quake III Arena (Q3A)")),
+	packChoice("classic", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Classic Quake / Quake Champions")),
+	packKey("arena", KType::Integer, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Default active arena room count for RA2/multi-arena maps.")),
+	packKey("music_track", KType::String, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Optional soundtrack override.")),
+	// Arena Rooms & Multi-Room RA2 / CA / Red Rover / Practice
+	packPoint("info_arena", {0.9f, 0.7f, 0.2f}, kSmallBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Muff Mode / RA2 arena room metadata controller (defines room title, ruleset, and starting loadout).")),
+	packNeeds("arena", KType::Integer, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Arena room number (1, 2, 3…).")),
+	packKey("message", KType::String, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Human-readable room name shown in the Arena menu.")),
+	packKey("gametype", KType::Choices, "ra2", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Default mode for this arena room.")),
+	packChoice("ra2", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Rocket Arena")),
+	packChoice("ca", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Clan Arena")),
+	packChoice("redrover", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Red Rover")),
+	packChoice("practice", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Practice")),
+	packKey("health", KType::Integer, "100", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Starting player health in this arena room.")),
+	packKey("armor", KType::Integer, "200", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Starting player armour in this arena room.")),
+	packPoint("info_player_arena", {0.2f, 0.9f, 0.6f}, kPlayerBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Muff Mode multi-room Arena spawn point (RA2, Clan Arena, Red Rover, Practice).")),
+	packNeeds("arena", KType::Integer, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Arena room ID this spawn belongs to.")),
+	packKey("team", KType::Choices, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Optional team assignment inside the arena room.")),
+	packChoice("0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Any team")),
+	packChoice("1", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Red team")),
+	packChoice("2", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Blue team")),
+	packUses(kCommonTarget),
+	packPoint("info_player_spectator", {0.7f, 0.7f, 0.9f}, kSmallBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Dedicated spectator/intermission spawn point.")),
+	packKey("arena", KType::Integer, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Optional arena room ID for per-room spectator views.")),
+	packUses(kCommonTarget),
+	packPoint("info_eyecam", {0.5f, 0.8f, 1.0f}, kSmallBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Muff Mode EyeCam spectator camera vantage point.")),
+	packKey("arena", KType::Integer, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Optional arena room ID.")),
+	packUses(kCommonTarget),
+	packExtend("info_player_intermission", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "In Muff Mode, set arena to provide a dedicated intermission camera per arena room.")),
+	packKey("arena", KType::Integer, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Optional arena room ID.")),
+	// CTF, One-Flag & Q3A-ruleset items/powerups
+	packPoint("item_flag_neutral", {0.9f, 0.9f, 0.9f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Neutral centre flag for One-Flag CTF / Harvester variants.")),
+	packPoint("weapon_grapple", {0.4f, 0.9f, 0.6f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Muff Mode CTF / Arena grappling hook pickup.")),
+	packPoint("item_haste", {1.0f, 0.9f, 0.2f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Haste fire-rate and movement speed power-up (Q3A ruleset).")),
+	packPoint("item_regen", {0.3f, 1.0f, 0.5f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Regeneration health power-up (Q3A ruleset).")),
+	packPoint("item_invisibility", {0.8f, 0.8f, 1.0f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Invisibility power-up.")),
+	// Horde Mode (Paril's Q2 Horde integration in Muff Mode)
+	packPoint("horde_manager", {1.0f, 0.3f, 0.2f}, kSmallBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Muff Mode Horde wave controller and lobby configuration.")),
+	packKey("waves", KType::Integer, "10", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Number of waves before boss/cycle.")),
+	packKey("message", KType::String, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Horde arena subtitle.")),
+	packPoint("info_horde_spawn", {1.0f, 0.4f, 0.2f}, kMonsterBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Horde monster wave spawn point.")),
+	packKey("wave_min", KType::Integer, "1", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Minimum wave index to activate.")),
+	packUses(kCommonTarget),
+	packPoint("info_horde_boss", {1.0f, 0.1f, 0.2f}, kLargeMonsterBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Horde boss wave spawn point.")),
+	packUses(kCommonTarget),
+	packBrush("trigger_horde_spawn", {1.0f, 0.5f, 0.2f}, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Zone triggering or gating a Horde spawn wave.")),
+	packUses(kTriggerBase),
+	// Q3A-style jump pad & teleporter helpers
+	packBrush("trigger_push", {0.4f, 0.9f, 1.0f}, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Directional jump pad or push tunnel (target an info_notnull for ballistic Q3A arcs).")),
+	packKey("speed", KType::Real, "1000", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Push velocity when not targeting a landing point.")),
+	packFlag(0, "PUSH_ONCE", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Removes trigger after one push.")),
+	packFlag(1, "PUSH_PLUS", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Adds velocity instead of replacing.")),
+	packFlag(2, "PUSH_SILENT", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Suppresses wind/jump-pad sound.")),
+	packUses(kCommonTarget),
+	packPoint("target_teleporter", {0.7f, 0.3f, 0.9f}, kPlayerBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Triggered teleporter sending activator to target destination.")),
+	packUses(kCommonTarget),
+	// Universal Muff Mode conditional spawning & arena keys across spawns, items, weapons, triggers, and teleporters
+	packExtendPrefix("info_player_,item_,weapon_,ammo_,misc_teleporter,trigger_",
+		QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Supports Muff Mode conditional gametype and arena-room spawning keys.")),
+	packKey("gametype", KType::String, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Space-separated gametypes where this entity spawns (e.g. ffa duel tdm ctf ca ra2 horde).")),
+	packKey("not_gametype", KType::String, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Space-separated gametypes where this entity is suppressed.")),
+	packKey("arena", KType::Integer, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Assigns this entity to a specific multi-room Arena index.")),
+	packKey("notfree", KType::Boolean, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Suppresses entity in Free For All.")),
+	packKey("notteam", KType::Boolean, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Suppresses entity in team modes.")),
+	packKey("notduel", KType::Boolean, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Suppresses entity in 1v1 Duel.")),
+	packKey("notctf", KType::Boolean, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Suppresses entity in Capture the Flag.")),
+	packKey("notca", KType::Boolean, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Suppresses entity in Clan Arena.")),
+	packKey("nothorde", KType::Boolean, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Suppresses entity in Horde Mode.")),
+	packKey("notinsta", KType::Boolean, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Suppresses entity in Instagib.")),
+};
+
+constexpr PackEntityRow kQ2Ra2Mod[] = {
+	packExtend("worldspawn", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Rocket Arena 2 supports multi-arena maps indexed by the arena key.")),
+	packKey("arena", KType::Integer, "1", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Total number of arenas in the map.")),
+	packPoint("info_arena", {0.9f, 0.7f, 0.2f}, kSmallBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Rocket Arena 2 room metadata entity.")),
+	packNeeds("arena", KType::Integer, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Arena room number.")),
+	packKey("message", KType::String, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Arena room name.")),
+	packPoint("info_player_arena", {0.2f, 0.9f, 0.6f}, kPlayerBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Rocket Arena 2 room spawn point.")),
+	packNeeds("arena", KType::Integer, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Arena room number.")),
+	packUses(kCommonTarget),
+	packExtendPrefix("info_player_,misc_teleporter", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Set arena to assign to a Rocket Arena 2 room.")),
+	packKey("arena", KType::Integer, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Rocket Arena 2 room number (1..N).")),
+};
+
+constexpr PackEntityRow kSinWagesMod[] = {
+	packPoint("monster_mafia", {1.0f, 0.2f, 0.2f}, kMonsterBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Gianni Manero syndicate mobster (Wages of Sin).")),
+	packUses(kMonsterBase),
+	packPoint("monster_mutant_elite", {0.5f, 0.9f, 0.3f}, kLargeMonsterBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Heavy enhanced U4 mutant.")),
+	packUses(kMonsterBase),
+	packPoint("monster_manero", {1.0f, 0.1f, 0.2f}, kLargeMonsterBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Gianni Manero boss enemy.")),
+	packUses(kMonsterBase),
+	packPoint("weapon_dual_pistols", {0.9f, 0.7f, 0.2f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Twin high-rate syndicate pistols.")),
+	packUses(kItemBase),
+	packPoint("weapon_freezer", {0.4f, 0.8f, 1.0f}, kItemBox, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Cryogenic Freeze Cannon.")),
+	packUses(kItemBase),
 };
 
 constexpr PackEntityRow kQ2ActionQuake2Mod[] = {
@@ -1355,12 +1866,43 @@ void appendIdTech2ModPacks(QVector<LevelModPack>* mods)
 		{QStringLiteral("quake")}, QStringLiteral("fortress"), 1996, QStringLiteral("Robin Walker, John Cook & Ian Caughley"),
 		QCoreApplication::translate("SlopStudioGamePacks", "Class-based team warfare mod adding info_tfdetect, info_tfgoal, item_tfgoal, and team spawn entities."));
 
+	addMod(QStringLiteral("mod-quake-rerelease"),
+		QCoreApplication::translate("SlopStudioGamePacks", "Quake (2021) Re-release (KEX)"),
+		QCoreApplication::translate("SlopStudioGamePacks", "Q1 Re-release"),
+		{QStringLiteral("quake")}, QStringLiteral("rerelease"), 2021, QStringLiteral("Nightdive Studios / id Software"),
+		QCoreApplication::translate("SlopStudioGamePacks", "2021 Quake KEX Re-release adding native fog, dynamic lights, ambient_generic, bobbing/exploding brushes, bot navigation nodes, Horde Mode, and BSP2 map support."),
+		{QStringLiteral("rerelease/id1/pak0.pak")}, {QStringLiteral("-bsp2")});
+	mods->last().extraFilterTags = makePackFilterTags(kQuakeRereleaseTags, QStringLiteral("builtin:mod-quake-rerelease"));
+
+	addMod(QStringLiteral("mod-quake-mg1"),
+		QCoreApplication::translate("SlopStudioGamePacks", "Dimension of the Machine (MG1)"),
+		QCoreApplication::translate("SlopStudioGamePacks", "DotM (MG1)"),
+		{QStringLiteral("quake")}, QStringLiteral("mg1"), 2021, QStringLiteral("MachineGames"),
+		QCoreApplication::translate("SlopStudioGamePacks", "Official 2021 Quake Re-release expansion adding multi-realm hub portals (hub_trigger_changelevel), Horde Mode arenas (horde1–horde7), KEX fog/dynamic lights, and BSP2 maps."),
+		{QStringLiteral("mg1/pak0.pak")}, {QStringLiteral("-bsp2")});
+	mods->last().extraFilterTags = makePackFilterTags(kQuakeRereleaseTags, QStringLiteral("builtin:mod-quake-mg1"));
+
 	addMod(QStringLiteral("mod-quake-dopa"),
-		QCoreApplication::translate("SlopStudioGamePacks", "Dimension of the Past & Machine (Quake Enhanced)"),
-		QStringLiteral("DoPA/DotM"),
-		{QStringLiteral("quake")}, QStringLiteral("mg1"), 2021, QStringLiteral("MachineGames / Nightdive Studios"),
-		QCoreApplication::translate("SlopStudioGamePacks", "Official episodes and 2021 Quake Enhanced extensions including fog triggers, skyboxes, and BSP2 map support."),
-		{QStringLiteral("dopa/pak0.pak"), QStringLiteral("mg1/pak0.pak")}, {QStringLiteral("-bsp2")});
+		QCoreApplication::translate("SlopStudioGamePacks", "Dimension of the Past (Episode 5)"),
+		QStringLiteral("DoPA"),
+		{QStringLiteral("quake")}, QStringLiteral("dopa"), 2016, QStringLiteral("MachineGames"),
+		QCoreApplication::translate("SlopStudioGamePacks", "Official 20th-anniversary Episode 5 (e5m1–e5end) for Quake with fog, skybox, breakable, and BSP2 map support."),
+		{QStringLiteral("dopa/pak0.pak")}, {QStringLiteral("-bsp2")});
+
+	addMod(QStringLiteral("mod-quake-progsdump"),
+		QCoreApplication::translate("SlopStudioGamePacks", "progs_dump (Quake Mapping Kit)"),
+		QStringLiteral("progs_dump"),
+		{QStringLiteral("quake")}, QStringLiteral("progs_dump"), 2020, QCoreApplication::translate("SlopStudioGamePacks", "Dumptruck_ds & Quake Mapping Community"),
+		QCoreApplication::translate("SlopStudioGamePacks", "Widely used vanilla-friendly Quake mapping kit adding breakables, bobbing/falling brushes, custom keys, static models, heal/ladder triggers, and Ogre Marksmen."),
+		{}, {QStringLiteral("-bsp2")});
+
+	// Hexen II mods
+	addMod(QStringLiteral("mod-hexen2-portals"),
+		QCoreApplication::translate("SlopStudioGamePacks", "Hexen II: Portal of Praevus"),
+		QCoreApplication::translate("SlopStudioGamePacks", "Portal of Praevus"),
+		{QStringLiteral("hexen2")}, QStringLiteral("portals"), 1998, QStringLiteral("Raven Software"),
+		QCoreApplication::translate("SlopStudioGamePacks", "Official Hexen II expansion adding the Demoness player class, Tibet and Blackmarsh hubs, Yakman, Pentacles, Snow/Ice Golems, and snowfall weather volumes."),
+		{QStringLiteral("portals/pak3.pak")});
 
 	// Half-Life mods
 	addMod(QStringLiteral("mod-hl-cstrike"),
@@ -1386,6 +1928,18 @@ void appendIdTech2ModPacks(QVector<LevelModPack>* mods)
 		QStringLiteral("OpFor"),
 		{QStringLiteral("halflife")}, QStringLiteral("gearbox"), 1999, QStringLiteral("Gearbox Software"),
 		QCoreApplication::translate("SlopStudioGamePacks", "Official Half-Life expansion adding Race X enemies, allied HECU squadmates, Displacer, Shock Roach, and Spore Launcher."));
+
+	addMod(QStringLiteral("mod-hl-bshift"),
+		QCoreApplication::translate("SlopStudioGamePacks", "Half-Life: Blue Shift"),
+		QStringLiteral("Blue Shift"),
+		{QStringLiteral("halflife")}, QStringLiteral("bshift"), 2001, QStringLiteral("Gearbox Software"),
+		QCoreApplication::translate("SlopStudioGamePacks", "Official Half-Life expansion following Barney Calhoun with Dr. Rosenberg, Otis, Chumtoad, and focal-point teleporter entities."));
+
+	addMod(QStringLiteral("mod-hl-dmc"),
+		QCoreApplication::translate("SlopStudioGamePacks", "Deathmatch Classic"),
+		QStringLiteral("DMC"),
+		{QStringLiteral("halflife")}, QStringLiteral("dmc"), 2001, QStringLiteral("Valve"),
+		QCoreApplication::translate("SlopStudioGamePacks", "Official Valve GoldSrc tribute to Quake deathmatch with classic Quake weapons, armours, Quad/Pentagram artifacts, and jump-pad push volumes."));
 
 	addMod(QStringLiteral("mod-hl-sven"),
 		QCoreApplication::translate("SlopStudioGamePacks", "Sven Co-op"),
@@ -1416,11 +1970,39 @@ void appendIdTech2ModPacks(QVector<LevelModPack>* mods)
 		{QStringLiteral("ctf/pak0.pak")});
 
 	addMod(QStringLiteral("mod-q2-rerelease"),
-		QCoreApplication::translate("SlopStudioGamePacks", "Quake II 2023 Re-release / Call of the Machine"),
-		QCoreApplication::translate("SlopStudioGamePacks", "Re-release"),
-		{QStringLiteral("quake2")}, QStringLiteral("rerelease"), 2023, QStringLiteral("Nightdive Studios / MachineGames"),
-		QCoreApplication::translate("SlopStudioGamePacks", "Unifies base Quake II, The Reckoning, Ground Zero, and CTF with Call of the Machine monsters, compass POIs, fog/flashlight triggers, and Qbism extended BSP support."),
+		QCoreApplication::translate("SlopStudioGamePacks", "Quake II (2023) Re-release (KEX)"),
+		QCoreApplication::translate("SlopStudioGamePacks", "Q2RE"),
+		{QStringLiteral("quake2")}, QStringLiteral("rerelease"), 2023, QStringLiteral("Nightdive Studios / id Software"),
+		QCoreApplication::translate("SlopStudioGamePacks", "Unified Quake II Re-release DLL merging baseq2, Xatrix, Rogue, and CTF with compass POIs, dynamic shadowlights, height fog, flares, flashlight triggers, and Qbism BSP support."),
 		{}, {QStringLiteral("-qbism")});
+
+	addMod(QStringLiteral("mod-q2-cotm"),
+		QCoreApplication::translate("SlopStudioGamePacks", "Quake II: Call of the Machine (MG2)"),
+		QCoreApplication::translate("SlopStudioGamePacks", "CotM"),
+		{QStringLiteral("quake2")}, QStringLiteral("mg2"), 2023, QStringLiteral("MachineGames / Nightdive Studios"),
+		QCoreApplication::translate("SlopStudioGamePacks", "Official 2023 Quake II Re-release campaign expansion with Arachnid, Gunner Commander, Guardian, Shambler, hub units, Strogg Data Discs, and full Q2RE entity support."),
+		{}, {QStringLiteral("-qbism")});
+
+	addMod(QStringLiteral("mod-q2-64"),
+		QCoreApplication::translate("SlopStudioGamePacks", "Quake II 64 (Re-release)"),
+		QStringLiteral("Q2 64"),
+		{QStringLiteral("quake2")}, QStringLiteral("q264"), 1999, QStringLiteral("Midway / Nightdive Studios"),
+		QCoreApplication::translate("SlopStudioGamePacks", "Official Quake II 64 campaign bundled in Q2RE with coloured dynamic lights, fog transitions, organic eye entities, and Tesla coil props."),
+		{}, {QStringLiteral("-qbism")});
+
+	addMod(QStringLiteral("mod-q2-muffmode"),
+		QCoreApplication::translate("SlopStudioGamePacks", "Muff Mode (Q2RE)"),
+		QStringLiteral("Muff Mode"),
+		{QStringLiteral("quake2")}, QStringLiteral("muffmode"), 2024, QStringLiteral("DarkMatter Productions (themuffinator & ozy)"),
+		QCoreApplication::translate("SlopStudioGamePacks", "Enhanced Quake II Re-release multiplayer mod supporting Duel, TDM, CTF, Clan Arena, multi-room Rocket Arena (RA2), Horde, Instagib, NadeFest, EyeCam, Q2RE/Q3A/Classic rulesets, and conditional entity spawning."),
+		{}, {QStringLiteral("-qbism")});
+	mods->last().extraFilterTags = makePackFilterTags(kQ2MuffModeTags, QStringLiteral("builtin:mod-q2-muffmode"));
+
+	addMod(QStringLiteral("mod-q2-ra2"),
+		QCoreApplication::translate("SlopStudioGamePacks", "Rocket Arena 2"),
+		QStringLiteral("RA2"),
+		{QStringLiteral("quake2")}, QStringLiteral("arena"), 1998, QStringLiteral("David Wright"),
+		QCoreApplication::translate("SlopStudioGamePacks", "Classic multi-room arena mod adding info_arena, info_player_arena, and per-room arena indexing across spawns and teleporters."));
 
 	addMod(QStringLiteral("mod-q2-aq2"),
 		QCoreApplication::translate("SlopStudioGamePacks", "Action Quake 2"),
@@ -1433,6 +2015,14 @@ void appendIdTech2ModPacks(QVector<LevelModPack>* mods)
 		QStringLiteral("Zaero"),
 		{QStringLiteral("quake2")}, QStringLiteral("zaero"), 1998, QStringLiteral("Team Evolve"),
 		QCoreApplication::translate("SlopStudioGamePacks", "Commercial Quake II add-on introducing the Sonic Cannon, Flare Gun, Sniper Rifle, Visor, Sentien, Hound, and security barriers."));
+
+	// SiN mods
+	addMod(QStringLiteral("mod-sin-wages"),
+		QCoreApplication::translate("SlopStudioGamePacks", "SiN: Wages of Sin"),
+		QCoreApplication::translate("SlopStudioGamePacks", "Wages of Sin"),
+		{QStringLiteral("sin")}, QStringLiteral("wages"), 1999, QStringLiteral("2015 Inc. / Ritual Entertainment"),
+		QCoreApplication::translate("SlopStudioGamePacks", "Official SiN expansion pack adding Gianni Manero's syndicate mobsters, elite U4 mutants, dual pistols, and the Freeze Cannon."),
+		{QStringLiteral("wages/pak0.sin")});
 }
 
 bool buildIdTech2GameEntities(const QString& gamePackId, EntityDefinitionCatalogue* out)
@@ -1524,8 +2114,24 @@ bool applyIdTech2ModEntities(const QString& modPackId, EntityDefinitionCatalogue
 		applyPackEntityRows(into, kQuakeTeamFortressMod, source);
 		return true;
 	}
+	if (modPackId == QStringLiteral("mod-quake-rerelease")) {
+		applyPackEntityRows(into, kQuakeRereleaseMod, source);
+		return true;
+	}
+	if (modPackId == QStringLiteral("mod-quake-mg1")) {
+		applyPackEntityRows(into, kQuakeMg1Mod, source);
+		return true;
+	}
 	if (modPackId == QStringLiteral("mod-quake-dopa")) {
 		applyPackEntityRows(into, kQuakeDopaMod, source);
+		return true;
+	}
+	if (modPackId == QStringLiteral("mod-quake-progsdump")) {
+		applyPackEntityRows(into, kQuakeProgsDumpMod, source);
+		return true;
+	}
+	if (modPackId == QStringLiteral("mod-hexen2-portals")) {
+		applyPackEntityRows(into, kHexen2PortalsMod, source);
 		return true;
 	}
 	if (modPackId == QStringLiteral("mod-hl-cstrike")) {
@@ -1542,6 +2148,14 @@ bool applyIdTech2ModEntities(const QString& modPackId, EntityDefinitionCatalogue
 	}
 	if (modPackId == QStringLiteral("mod-hl-opfor")) {
 		applyPackEntityRows(into, kHlOpforMod, source);
+		return true;
+	}
+	if (modPackId == QStringLiteral("mod-hl-bshift")) {
+		applyPackEntityRows(into, kHlBshiftMod, source);
+		return true;
+	}
+	if (modPackId == QStringLiteral("mod-hl-dmc")) {
+		applyPackEntityRows(into, kHlDmcMod, source);
 		return true;
 	}
 	if (modPackId == QStringLiteral("mod-hl-sven")) {
@@ -1567,12 +2181,40 @@ bool applyIdTech2ModEntities(const QString& modPackId, EntityDefinitionCatalogue
 		applyPackEntityRows(into, kQ2RereleaseExtraMod, source);
 		return true;
 	}
+	if (modPackId == QStringLiteral("mod-q2-cotm")) {
+		applyPackEntityRows(into, kQ2XatrixMod, source);
+		applyPackEntityRows(into, kQ2RogueMod, source);
+		applyPackEntityRows(into, kQ2CtfMod, source);
+		applyPackEntityRows(into, kQ2CotmMod, source);
+		return true;
+	}
+	if (modPackId == QStringLiteral("mod-q2-64")) {
+		applyPackEntityRows(into, kQ2XatrixMod, source);
+		applyPackEntityRows(into, kQ2RogueMod, source);
+		applyPackEntityRows(into, kQ264Mod, source);
+		return true;
+	}
+	if (modPackId == QStringLiteral("mod-q2-muffmode")) {
+		applyPackEntityRows(into, kQ2XatrixMod, source);
+		applyPackEntityRows(into, kQ2RogueMod, source);
+		applyPackEntityRows(into, kQ2CtfMod, source);
+		applyPackEntityRows(into, kQ2MuffModeMod, source);
+		return true;
+	}
+	if (modPackId == QStringLiteral("mod-q2-ra2")) {
+		applyPackEntityRows(into, kQ2Ra2Mod, source);
+		return true;
+	}
 	if (modPackId == QStringLiteral("mod-q2-aq2")) {
 		applyPackEntityRows(into, kQ2ActionQuake2Mod, source);
 		return true;
 	}
 	if (modPackId == QStringLiteral("mod-q2-zaero")) {
 		applyPackEntityRows(into, kQ2ZaeroMod, source);
+		return true;
+	}
+	if (modPackId == QStringLiteral("mod-sin-wages")) {
+		applyPackEntityRows(into, kSinWagesMod, source);
 		return true;
 	}
 	return false;

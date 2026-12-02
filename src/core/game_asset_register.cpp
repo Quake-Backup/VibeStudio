@@ -330,15 +330,24 @@ QVector<GameStockPackage> gameStockPackageCandidates(const QString& gameKey)
 		const QString quake = QCoreApplication::translate("SlopStudioAssetRegister", "Quake");
 		add(QStringLiteral("id1/pak0.pak"), QStringLiteral("base"), quake);
 		add(QStringLiteral("id1/pak1.pak"), QStringLiteral("base"), quake);
+		add(QStringLiteral("rerelease/id1/pak0.pak"), QStringLiteral("base"), QCoreApplication::translate("SlopStudioAssetRegister", "Quake Re-release"));
 		add(QStringLiteral("hipnotic/pak0.pak"), QStringLiteral("expansion"), QCoreApplication::translate("SlopStudioAssetRegister", "Scourge of Armagon"));
 		add(QStringLiteral("rogue/pak0.pak"), QStringLiteral("expansion"), QCoreApplication::translate("SlopStudioAssetRegister", "Dissolution of Eternity"));
+		add(QStringLiteral("dopa/pak0.pak"), QStringLiteral("expansion"), QCoreApplication::translate("SlopStudioAssetRegister", "Dimension of the Past"));
+		add(QStringLiteral("rerelease/dopa/pak0.pak"), QStringLiteral("expansion"), QCoreApplication::translate("SlopStudioAssetRegister", "Dimension of the Past"));
+		add(QStringLiteral("mg1/pak0.pak"), QStringLiteral("expansion"), QCoreApplication::translate("SlopStudioAssetRegister", "Dimension of the Machine"));
+		add(QStringLiteral("rerelease/mg1/pak0.pak"), QStringLiteral("expansion"), QCoreApplication::translate("SlopStudioAssetRegister", "Dimension of the Machine"));
 	} else if (key == QStringLiteral("quake2")) {
 		const QString quake2 = QCoreApplication::translate("SlopStudioAssetRegister", "Quake II");
 		add(QStringLiteral("baseq2/pak0.pak"), QStringLiteral("base"), quake2);
 		add(QStringLiteral("baseq2/pak1.pak"), QStringLiteral("base"), quake2);
 		add(QStringLiteral("baseq2/pak2.pak"), QStringLiteral("base"), quake2);
+		add(QStringLiteral("rerelease/baseq2/pak0.pak"), QStringLiteral("base"), QCoreApplication::translate("SlopStudioAssetRegister", "Quake II Re-release"));
 		add(QStringLiteral("xatrix/pak0.pak"), QStringLiteral("expansion"), QCoreApplication::translate("SlopStudioAssetRegister", "The Reckoning"));
 		add(QStringLiteral("rogue/pak0.pak"), QStringLiteral("expansion"), QCoreApplication::translate("SlopStudioAssetRegister", "Ground Zero"));
+		add(QStringLiteral("ctf/pak0.pak"), QStringLiteral("expansion"), QCoreApplication::translate("SlopStudioAssetRegister", "Quake II CTF"));
+		add(QStringLiteral("rerelease/muffmode/*.pak"), QStringLiteral("mod"), QCoreApplication::translate("SlopStudioAssetRegister", "Muff Mode"));
+		add(QStringLiteral("muffmode/*.pak"), QStringLiteral("mod"), QCoreApplication::translate("SlopStudioAssetRegister", "Muff Mode"));
 	} else if (key == QStringLiteral("quake3")) {
 		const QString quake3 = QCoreApplication::translate("SlopStudioAssetRegister", "Quake III Arena");
 		for (int i = 0; i <= 8; ++i) {
@@ -369,8 +378,10 @@ QVector<GameStockPackage> gameStockPackageCandidates(const QString& gameKey)
 		// BFG Edition's .resources archives are not read.
 		add(QStringLiteral("base/*.pk4"), QStringLiteral("base"), QCoreApplication::translate("SlopStudioAssetRegister", "Doom 3"));
 		add(QStringLiteral("d3xp/*.pk4"), QStringLiteral("expansion"), QCoreApplication::translate("SlopStudioAssetRegister", "Resurrection of Evil"));
+		add(QStringLiteral("d3le/*.pk4"), QStringLiteral("expansion"), QCoreApplication::translate("SlopStudioAssetRegister", "The Lost Mission"));
 	} else if (key == QStringLiteral("quake4")) {
 		add(QStringLiteral("q4base/*.pk4"), QStringLiteral("base"), QCoreApplication::translate("SlopStudioAssetRegister", "Quake 4"));
+		add(QStringLiteral("q4xbase/*.pk4"), QStringLiteral("expansion"), QCoreApplication::translate("SlopStudioAssetRegister", "Quake 4: The Awakening"));
 	} else if (key == QStringLiteral("prey")) {
 		add(QStringLiteral("base/*.pk4"), QStringLiteral("base"), QCoreApplication::translate("SlopStudioAssetRegister", "Prey"));
 	} else if (key == QStringLiteral("darkmod")) {
@@ -416,6 +427,20 @@ QVector<GameStockPackage> gameStockPackageCandidates(const QString& gameKey)
 		add(QStringLiteral("data/*.pk3"), QStringLiteral("base"), QCoreApplication::translate("SlopStudioAssetRegister", "Xonotic"));
 	} else if (key == QStringLiteral("etqw")) {
 		add(QStringLiteral("base/*.pk4"), QStringLiteral("base"), QCoreApplication::translate("SlopStudioAssetRegister", "Enemy Territory: Quake Wars"));
+	} else if (key == QStringLiteral("doom64")) {
+		add(QStringLiteral("doom64.wad"), QStringLiteral("base"), QCoreApplication::translate("SlopStudioAssetRegister", "Doom 64"));
+	} else if (key == QStringLiteral("cod1")) {
+		add(QStringLiteral("main/*.pk3"), QStringLiteral("base"), QCoreApplication::translate("SlopStudioAssetRegister", "Call of Duty (2003)"));
+	} else if (key == QStringLiteral("ef2")) {
+		add(QStringLiteral("base/*.pk3"), QStringLiteral("base"), QCoreApplication::translate("SlopStudioAssetRegister", "Elite Force II"));
+	} else if (key == QStringLiteral("alice")) {
+		add(QStringLiteral("base/*.pk3"), QStringLiteral("base"), QCoreApplication::translate("SlopStudioAssetRegister", "American McGee's Alice"));
+	} else if (key == QStringLiteral("fakk2")) {
+		add(QStringLiteral("fakk/*.pk3"), QStringLiteral("base"), QCoreApplication::translate("SlopStudioAssetRegister", "Heavy Metal: F.A.K.K. 2"));
+	} else if (key == QStringLiteral("tremulous")) {
+		add(QStringLiteral("base/*.pk3"), QStringLiteral("base"), QCoreApplication::translate("SlopStudioAssetRegister", "Tremulous"));
+	} else if (key == QStringLiteral("wolf2009")) {
+		add(QStringLiteral("base/*.pk4"), QStringLiteral("base"), QCoreApplication::translate("SlopStudioAssetRegister", "Wolfenstein (2009)"));
 	}
 	return packages;
 }

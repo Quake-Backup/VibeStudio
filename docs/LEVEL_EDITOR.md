@@ -10,16 +10,23 @@ Changes must preserve the module-harmony rule in `AGENTS.md`.
 
 The level editor includes a unified, data-driven game and mod pack system
 (`core/level_game_packs.*`, `app/level_game_packs_dialog.*`,
-`app/level_game_packs_actions.cpp`, `cli/level_game_packs.*`) covering 31
-built-in idTech 1–4 games and 42 compatible mod packs. Packs layer entity
-definitions (including class extensions onto existing classes such as
-`worldspawn`), idTech 1 DoomEd things, linedef/sector specials with Hexen and
-UDMF argument labels, flag bitmasks, surface/content flags, smart filter tags,
-starter materials, compiler hints and `_tb_mod` mod directories. Users can
-import custom `.sloppack.json` packs or TrenchBroom `GameConfig.cfg` files, and
-export resolved packs to JSON, Valve `.fgd` or Radiant `.def`. Status: Partial
-(covered by core, UI and CLI smoke tests; real-project testing across every
-target game remains open).
+`app/level_game_packs_actions.cpp`, `cli/level_game_packs.*`) covering 38
+built-in idTech 1–4 games and 60 compatible mod packs (including Quake 2021
+Re-release & Dimension of the Machine, Quake II Re-release / Call of the
+Machine / Muff Mode, Quake 4: The Awakening, Doom 64, Call of Duty 2003,
+Tremulous and Wolfenstein 2009). Packs layer entity definitions (including
+per-class and prefix-based extensions onto existing classes such as
+`worldspawn`, spawns, items and triggers), idTech 1 DoomEd things,
+linedef/sector specials with Hexen and UDMF argument labels, flag bitmasks,
+surface/content flags, smart filter tags, starter materials, compiler hints and
+`_tb_mod` mod directories. The Entity Inspector renders Choice, Boolean, Angle,
+Colour, Target and Texture keys with typed controls and suggestions while
+keeping saved map values exact, and the Pack Browser exposes a live selected
+entity/thing schema inspector. Users can import custom `.sloppack.json` packs or
+TrenchBroom `GameConfig.cfg` files, and export resolved packs to JSON, Valve
+`.fgd` or `.def` (Radiant `/*QUAKED*/` for idTech 2–3 and native `entityDef`
+for idTech 4). Status: Partial (covered by core, UI and CLI smoke tests;
+real-project testing across every target game remains open).
 
 ## Generated levels
 

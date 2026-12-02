@@ -137,16 +137,16 @@ QVector<MaterialFlagDescriptor> q3BaseFlags(LevelFaceFlagWord word, std::span<co
 // ---------------------------------------------------------------------------
 
 constexpr PackEntityRow kQ3TargetKeys[] = {
-	packKey("targetname", K::TargetDestination, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Name targeted by other entities.")),
-	packKey("target", K::TargetSource, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Targetname of entities fired on activation.")),
+	packKey("targetname", K::TargetSource, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Name targeted by other entities.")),
+	packKey("target", K::TargetDestination, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Targetname of entities fired on activation.")),
 	packKey("notfree", K::Boolean, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Omit entity in Free For All.")),
 	packKey("notteam", K::Boolean, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Omit entity in team game types.")),
 	packKey("notsingle", K::Boolean, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Omit entity in single-player.")),
 };
 
 constexpr PackEntityRow kQ3ScriptKeys[] = {
-	packKey("targetname", K::TargetDestination, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Name referenced by other entities and triggers.")),
-	packKey("target", K::TargetSource, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Target fired when activated.")),
+	packKey("targetname", K::TargetSource, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Name referenced by other entities and triggers.")),
+	packKey("target", K::TargetDestination, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Target fired when activated.")),
 	packKey("scriptname", K::String, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Script block name inside the map's .script file.")),
 };
 
@@ -154,7 +154,7 @@ constexpr PackEntityRow kQ3ItemKeys[] = {
 	packKey("wait", K::Real, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Custom respawn interval in seconds.")),
 	packKey("random", K::Real, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Random variance added to respawn time.")),
 	packKey("team", K::String, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Item team name so only one item in the set spawns at a time.")),
-	packKey("target", K::TargetSource, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Entity triggered when picked up.")),
+	packKey("target", K::TargetDestination, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Entity triggered when picked up.")),
 	packKey("gametype", K::String, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Space-separated list of game types where this item spawns.")),
 	packFlag(0, "SUSPENDED", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Keep item floating at its placed height instead of dropping to the floor.")),
 };
@@ -220,14 +220,14 @@ constexpr PackEntityRow kQ3ExtraEntities[] = {
 	packKey("message", K::String, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Location name shown in team HUD.")),
 	packKey("count", K::Integer, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Location text colour index (0-7).")),
 	packPoint("misc_portal_surface", kColorFx, kBoxSmall, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Binds a mirror or portal shader surface to a misc_portal_camera.")),
-	packKey("target", K::TargetSource, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Targetname of misc_portal_camera (omit for a mirror).")),
+	packKey("target", K::TargetDestination, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Targetname of misc_portal_camera (omit for a mirror).")),
 	packPoint("misc_portal_camera", kColorFx, kBoxSmall, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Viewpoint rendered onto a linked misc_portal_surface.")),
 	packUses(kQ3TargetKeys),
 	packKey("roll", K::Real, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Camera roll angle in degrees.")),
 	packFlag(0, "SLOWROTATE", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Slowly sway camera angle.")),
 	packFlag(1, "FASTROTATE", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Quickly sway camera angle.")),
 	packPoint("misc_teleporter_dest", kColorTarget, kBoxPlayer, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Teleporter arrival point with facing angle.")),
-	packKey("targetname", K::TargetDestination, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Targeted by trigger_teleport.")),
+	packKey("targetname", K::TargetSource, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Targeted by trigger_teleport.")),
 	packKey("angle", K::Angle, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Exit facing yaw in degrees.")),
 	packPoint("shooter_rocket", kColorWeapon, kBoxSmall, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Fires a rocket toward its target when triggered.")),
 	packUses(kQ3TargetKeys),
@@ -270,9 +270,9 @@ constexpr PackEntityRow kQ3ExtraEntities[] = {
 	packKey("random", K::Real, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Random variance added to wait.")),
 	packFlag(0, "START_ON", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Begin firing immediately on map load.")),
 	packBrush("trigger_push", kColorTrigger, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Brush jump pad propelling players toward its target_position.")),
-	packKey("target", K::TargetSource, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Target apex position for the jump trajectory.")),
+	packKey("target", K::TargetDestination, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Target apex position for the jump trajectory.")),
 	packBrush("trigger_always", kColorTrigger, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Fires its targets automatically once the map starts.")),
-	packKey("target", K::TargetSource, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Targets fired at startup.")),
+	packKey("target", K::TargetDestination, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Targets fired at startup.")),
 };
 
 // ---------------------------------------------------------------------------
@@ -351,7 +351,7 @@ constexpr PackEntityRow kRtcwEntities[] = {
 	packPoint("ai_supersoldier", kColorMonster, kBoxLarge, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Armoured Uber-Soldat boss AI.")),
 	packUses(kQ3ScriptKeys),
 	packPoint("ai_marker", kColorTarget, kBoxSmall, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Navigation waypoint referenced by AI scripts.")),
-	packKey("targetname", K::TargetDestination, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Marker name referenced by gotomarker commands.")),
+	packKey("targetname", K::TargetSource, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Marker name referenced by gotomarker commands.")),
 	packPoint("dlight", kColorLight, kBoxSmall, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Dynamic flickering or switchable light.")),
 	packKey("style", K::Integer, "1", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Preset flicker animation index (1-19).")),
 	packKey("_color", K::Color, "1 1 1", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Dynamic light RGB colour.")),
@@ -376,10 +376,10 @@ constexpr PackEntityRow kWolfEtEntities[] = {
 	packFlag(2, "AXIS_CONSTRUCTIBLE", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Buildable by Axis engineers.")),
 	packFlag(3, "ALLIED_CONSTRUCTIBLE", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Buildable by Allied engineers.")),
 	packPoint("info_limbo_camera", kColorMisc, kBoxSmall, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Camera vantage shown in the Limbo deployment screen.")),
-	packKey("target", K::TargetSource, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Target entity the camera looks toward.")),
+	packKey("target", K::TargetDestination, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Target entity the camera looks toward.")),
 	packKey("objective", K::Integer, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Objective index associated with this camera.")),
 	packPoint("misc_commandmap_marker", kColorNeutral, kBoxSmall, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Places an objective icon on the tactical command map.")),
-	packKey("targetname", K::TargetDestination, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Referenced by trigger_objective_info.")),
+	packKey("targetname", K::TargetSource, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Referenced by trigger_objective_info.")),
 	packPoint("misc_cabinet_health", kColorHealth, kBoxLarge, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Refilling medkit cabinet.")),
 	packKey("healthtotal", K::Integer, "20", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Maximum health packs stored.")),
 	packKey("healthrate", K::Integer, "1", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Regeneration rate.")),
@@ -387,7 +387,7 @@ constexpr PackEntityRow kWolfEtEntities[] = {
 	packKey("ammototal", K::Integer, "20", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Maximum ammo packs stored.")),
 	packKey("ammorate", K::Integer, "1", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Regeneration rate.")),
 	packPoint("misc_constructiblemarker", kColorNeutral, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Blueprint crate showing where an engineer can build.")),
-	packKey("targetname", K::TargetDestination, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Linked to func_constructible.")),
+	packKey("targetname", K::TargetSource, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Linked to func_constructible.")),
 	packPoint("misc_landmine", kColorWeapon, kBoxSmall, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Pre-placed landmine hazard.")),
 	packBrush("trigger_heal", kColorHealth, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Volume that continuously heals players inside it.")),
 	packKey("healrate", K::Integer, "1", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Health restored per second.")),
@@ -400,11 +400,11 @@ constexpr PackEntityRow kWolfEtEntities[] = {
 	packKey("message", K::String, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Objective display name.")),
 	packKey("model", K::Model, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Carried item MD3 model.")),
 	packPoint("info_train_spline_main", kColorTarget, kBoxSmall, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Primary spline node guiding escort vehicles such as tanks and trucks.")),
-	packKey("targetname", K::TargetDestination, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Spline point identifier.")),
-	packKey("target", K::TargetSource, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Next spline node in sequence.")),
-	packKey("control", K::TargetSource, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Bezier control handle (info_train_spline_control).")),
+	packKey("targetname", K::TargetSource, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Spline point identifier.")),
+	packKey("target", K::TargetDestination, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Next spline node in sequence.")),
+	packKey("control", K::TargetDestination, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Bezier control handle (info_train_spline_control).")),
 	packPoint("info_train_spline_control", kColorTarget, kBoxSmall, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Curvature control handle for info_train_spline_main.")),
-	packKey("targetname", K::TargetDestination, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Control point name.")),
+	packKey("targetname", K::TargetSource, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Control point name.")),
 	packPoint("misc_gamemodel", kColorMisc, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Animated or script-controlled MD3/MDC model entity.")),
 	packUses(kQ3ScriptKeys),
 	packKey("model", K::Model, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Model file path.")),
@@ -444,9 +444,9 @@ constexpr PackEntityRow kJk2Entities[] = {
 	packPoint("NPC_ATST", kColorMonster, kBoxLarge, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Imperial AT-ST bipedal walker.")),
 	packUses(kQ3TargetKeys),
 	packPoint("waypoint_navgoal", kColorTarget, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "AI navigation node linked automatically for bot and NPC pathing.")),
-	packKey("targetname", K::TargetDestination, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Optional waypoint name for ICARUS scripts.")),
+	packKey("targetname", K::TargetSource, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Optional waypoint name for ICARUS scripts.")),
 	packPoint("ref_tag", kColorTarget, kBoxSmall, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Reference position and orientation tag used by ICARUS scripts and movers.")),
-	packKey("targetname", K::TargetDestination, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Tag name referenced in scripts.")),
+	packKey("targetname", K::TargetSource, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Tag name referenced in scripts.")),
 	packKey("angles", K::Vector, "0 0 0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Tag orientation in degrees.")),
 	packPoint("fx_runner", kColorFx, kBoxSmall, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Plays an .efx particle effect continuously or when triggered.")),
 	packUses(kQ3TargetKeys),
@@ -542,8 +542,17 @@ constexpr PackEntityRow kJaExtraEntities[] = {
 
 constexpr PackEntityRow kStvefEntities[] = {
 	packUses(kQ3Map2WorldspawnExtras),
+	packExtend("worldspawn", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Elite Force adds soundtrack, red-alert lighting, and Holomatch arena keys.")),
+	packKey("music", K::Sound, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Background music file.")),
+	packKey("soundSet", K::String, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Ambient Starfleet deck sound set.")),
 	packPoint("info_player_start", kColorPlayer, kBoxPlayer, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Single-player mission start.")),
+	packKey("angle", K::Angle, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Starting yaw.")),
+	packPoint("info_player_deathmatch", kColorNeutral, kBoxPlayer, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Holomatch free-for-all spawn point.")),
+	packKey("angle", K::Angle, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Facing yaw.")),
+	packPoint("team_CTF_redspawn", kColorTeamRed, kBoxPlayer, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Holomatch Red team spawn.")),
+	packPoint("team_CTF_bluespawn", kColorTeamBlue, kBoxPlayer, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Holomatch Blue team spawn.")),
 	packPoint("NPC_Borg", kColorMonster, kBoxNpc, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Adaptive Borg drone NPC.")),
+	packKey("NPC_targetname", K::TargetSource, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "ICARUS script NPC handle.")),
 	packUses(kQ3TargetKeys),
 	packPoint("NPC_Klingon", kColorMonster, kBoxNpc, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Klingon warrior NPC.")),
 	packUses(kQ3TargetKeys),
@@ -578,8 +587,13 @@ constexpr PackEntityRow kStvefEntities[] = {
 	packPoint("holdable_shield", kColorItem, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Portable personal forcefield.")),
 	packUses(kQ3ItemKeys),
 	packBrush("func_forcefield", kColorFx, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Toggleable Starfleet containment forcefield.")),
+	packKey("dmg", K::Integer, "10", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Shock damage when touched.")),
+	packFlag(0, "START_OFF", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Forcefield begins disabled until triggered.")),
+	packUses(kQ3TargetKeys),
+	packBrush("func_usable", kColorBrush, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Interactive LCARS panel, lift call switch, or destructible console.")),
 	packUses(kQ3TargetKeys),
 	packPoint("misc_turret", kColorMonster, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Automated ceiling or wall defence turret.")),
+	packKey("health", K::Integer, "100", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Turret hit points.")),
 	packUses(kQ3TargetKeys),
 };
 
@@ -596,10 +610,10 @@ constexpr PackEntityRow kSof2Entities[] = {
 	packFlag(0, "RED_TEAM", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Red team spawn.")),
 	packFlag(1, "BLUE_TEAM", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Blue team spawn.")),
 	packPoint("gametype_item", kColorNeutral, kBoxFlag, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "CTF flag, Infiltration briefcase, or Demolition bomb.")),
-	packKey("targetname", K::TargetDestination, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Item identifier referenced by the gametype script.")),
+	packKey("targetname", K::TargetSource, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Item identifier referenced by the gametype script.")),
 	packKey("gametype", K::String, "ctf inf dem", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Modes in which this item spawns.")),
 	packBrush("gametype_trigger", kColorTrigger, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Capture zone, extraction area, or bomb site volume.")),
-	packKey("targetname", K::TargetDestination, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Trigger name used by gametype logic.")),
+	packKey("targetname", K::TargetSource, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Trigger name used by gametype logic.")),
 	packKey("gametype", K::String, "ctf inf dem", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Modes in which this zone is active.")),
 	packPoint("misc_G2model", kColorMisc, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Ghoul2 animated or static map prop.")),
 	packKey("model", K::Model, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Ghoul2 .glm model path.")),
@@ -632,23 +646,23 @@ constexpr PackEntityRow kMohaaEntities[] = {
 	packKey("angle", K::Angle, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Facing yaw.")),
 	packPoint("info_player_deathmatch", kColorNeutral, kBoxPlayer, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Free-for-all multiplayer spawn point.")),
 	packPoint("info_splinepath", kColorTarget, kBoxSmall, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Camera and vehicle spline path node.")),
-	packKey("targetname", K::TargetDestination, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Spline node name.")),
-	packKey("target", K::TargetSource, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Next spline node.")),
+	packKey("targetname", K::TargetSource, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Spline node name.")),
+	packKey("target", K::TargetDestination, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Next spline node.")),
 	packPoint("script_skyorigin", kColorFx, kBoxSmall, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Origin of the 3D skybox portal room.")),
 	packPoint("script_origin", kColorTarget, kBoxSmall, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Scriptable position reference marker.")),
-	packKey("targetname", K::TargetDestination, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Name used in Morpheus .scr scripts.")),
+	packKey("targetname", K::TargetSource, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Name used in Morpheus .scr scripts.")),
 	packPoint("script_model", kColorMisc, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Script-controlled TIKI model prop.")),
 	packKey("model", K::Model, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "TIKI .tik model path.")),
-	packKey("targetname", K::TargetDestination, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Script reference name.")),
+	packKey("targetname", K::TargetSource, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Script reference name.")),
 	packBrush("script_object", kColorBrush, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Scriptable moving or destructible brush object.")),
-	packKey("targetname", K::TargetDestination, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Script reference name.")),
+	packKey("targetname", K::TargetSource, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Script reference name.")),
 	packBrush("func_ladder", kColorBrush, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Climbable ladder volume.")),
 	packBrush("func_exploder", kColorBrush, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Script-triggered explosive brush.")),
 	packBrush("trigger_use", kColorTrigger, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Player-activated Use trigger (radios, bombs, switches).")),
 	packUses(kQ3TargetKeys),
 	packPoint("info_vehiclepoint", kColorTarget, kBoxSmall, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Vehicle pathing node for tanks and halftracks.")),
-	packKey("targetname", K::TargetDestination, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Node name.")),
-	packKey("target", K::TargetSource, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Next vehicle point.")),
+	packKey("targetname", K::TargetSource, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Node name.")),
+	packKey("target", K::TargetDestination, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Next vehicle point.")),
 	packPoint("func_emitter", kColorFx, kBoxSmall, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Emitter playing a TIKI particle effect.")),
 	packKey("emitter", K::String, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Effect identifier.")),
 };
@@ -725,6 +739,178 @@ constexpr PackEntityRow kXonoticEntities[] = {
 };
 
 // ---------------------------------------------------------------------------
+// Call of Duty (2003) Entities (idTech 3 / Infinity Ward)
+// ---------------------------------------------------------------------------
+
+constexpr PackEntityRow kCod1Entities[] = {
+	packUses(kQ3Map2WorldspawnExtras),
+	packExtend("worldspawn", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Call of Duty (2003) adds compass northyaw, directional sunlight, and ambient atmosphere keys.")),
+	packKey("northyaw", K::Angle, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Compass north orientation in degrees.")),
+	packKey("sunlight", K::Real, "1.2", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Directional sun intensity.")),
+	packKey("suncolor", K::Color, "1 0.95 0.85", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Directional sun RGB colour.")),
+	packKey("sundirection", K::Vector, "-45 135 0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Directional sun pitch yaw roll.")),
+	packKey("ambient", K::Real, "0.2", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Base ambient light level.")),
+	packPoint("info_player_start", kColorPlayer, kBoxPlayer, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Single-player mission start.")),
+	packKey("angle", K::Angle, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Facing yaw.")),
+	packPoint("mp_deathmatch_spawn", kColorNeutral, kBoxPlayer, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Free-for-all Deathmatch spawn point.")),
+	packKey("angle", K::Angle, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Facing yaw.")),
+	packPoint("mp_teamdeathmatch_spawn", kColorTeamBlue, kBoxPlayer, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Team Deathmatch spawn point.")),
+	packKey("angle", K::Angle, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Facing yaw.")),
+	packPoint("mp_searchanddestroy_spawn_allied", kColorTeamBlue, kBoxPlayer, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Search & Destroy Allied spawn.")),
+	packPoint("mp_searchanddestroy_spawn_axis", kColorTeamRed, kBoxPlayer, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Search & Destroy Axis spawn.")),
+	packPoint("mp_retrieval_spawn_allied", kColorTeamBlue, kBoxPlayer, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Retrieval Allied spawn.")),
+	packPoint("mp_retrieval_spawn_axis", kColorTeamRed, kBoxPlayer, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Retrieval Axis spawn.")),
+	packPoint("mp_behind_enemy_lines_spawn", kColorNeutral, kBoxPlayer, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Behind Enemy Lines spawn point.")),
+	packPoint("mp_global_intermission", kColorNeutral, kBoxSmall, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Multiplayer lobby intermission camera.")),
+	packKey("angles", K::Vector, "0 0 0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Camera pitch yaw roll.")),
+	packPoint("actor_axis_wehrmacht_soldier", kColorMonster, kBoxNpc, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Axis Wehrmacht rifleman AI actor.")),
+	packUses(kQ3ScriptKeys),
+	packPoint("actor_ally_us_airborne", kColorTeamBlue, kBoxNpc, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Allied US Airborne squadmate AI actor.")),
+	packUses(kQ3ScriptKeys),
+	packPoint("node_cover_left", kColorTarget, kBoxSmall, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "AI left-peek corner cover node.")),
+	packKey("angle", K::Angle, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Cover facing direction.")),
+	packPoint("node_cover_right", kColorTarget, kBoxSmall, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "AI right-peek corner cover node.")),
+	packKey("angle", K::Angle, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Cover facing direction.")),
+	packPoint("node_cover_crouch", kColorTarget, kBoxSmall, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "AI low-wall crouch cover node.")),
+	packPoint("node_cover_stand", kColorTarget, kBoxSmall, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "AI standing cover node.")),
+	packPoint("info_grenade_hint", kColorFx, kBoxSmall, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "AI grenade throw hint target.")),
+	packPoint("script_origin", kColorTarget, kBoxSmall, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "GSC script spatial anchor.")),
+	packUses(kQ3TargetKeys),
+	packPoint("script_model", kColorMisc, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Scriptable XModel static/animated prop.")),
+	packKey("model", K::Model, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "XModel asset path.")),
+	packUses(kQ3TargetKeys),
+	packPoint("script_vehicle", kColorMisc, kBoxLarge, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Scripted tank, truck, or halftrack vehicle.")),
+	packKey("vehicletype", K::String, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Vehicle definition name.")),
+	packUses(kQ3TargetKeys),
+	packBrush("script_brushmodel", kColorBrush, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Script-moved or toggleable GSC brush model.")),
+	packUses(kQ3TargetKeys),
+	packBrush("trigger_use", kColorTrigger, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Player-activated Use trigger (plant bomb, radio, pickup).")),
+	packKey("cursorhint", K::String, "HINT_ACTIVATE", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "HUD interaction prompt icon.")),
+	packUses(kQ3TargetKeys),
+	packBrush("trigger_damage", kColorTrigger, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Fires GSC script when damaged by gunfire or explosives.")),
+	packUses(kQ3TargetKeys),
+};
+
+// ---------------------------------------------------------------------------
+// Star Trek: Elite Force II, American McGee's Alice, F.A.K.K. 2, Tremulous
+// ---------------------------------------------------------------------------
+
+constexpr PackEntityRow kEf2Entities[] = {
+	packUses(kQ3Map2WorldspawnExtras),
+	packExtend("worldspawn", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Elite Force II (UberTools) uses TIKI models and Morpheus .scr level scripts.")),
+	packKey("soundtrack", K::Sound, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Level music definition.")),
+	packPoint("info_player_start", kColorPlayer, kBoxPlayer, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Single-player mission start.")),
+	packPoint("info_ef2_spawn", kColorNeutral, kBoxPlayer, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Elite Force II multiplayer arena spawn.")),
+	packKey("angle", K::Angle, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Facing yaw.")),
+	packPoint("actor_exomorph", kColorMonster, kBoxNpc, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Exomorph alien warrior AI.")),
+	packUses(kQ3ScriptKeys),
+	packPoint("actor_borg_drone", kColorMonster, kBoxNpc, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Borg drone AI.")),
+	packUses(kQ3ScriptKeys),
+	packPoint("weapon_compressionrifle", kColorWeapon, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Federation Compression Rifle.")),
+	packPoint("weapon_quantumburst", kColorWeapon, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Quantum Burst launcher.")),
+	packPoint("weapon_tetryon", kColorWeapon, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Tetryon Gatling Gun.")),
+	packPoint("weapon_tricorder", kColorItem, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Starfleet scanning Tricorder.")),
+	packPoint("script_model", kColorMisc, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Scriptable TIKI model prop.")),
+	packKey("model", K::Model, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "TIKI .tik path.")),
+	packUses(kQ3TargetKeys),
+	packBrush("script_object", kColorBrush, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Scriptable brush mover or interactive console.")),
+	packUses(kQ3TargetKeys),
+	packBrush("func_door", kColorBrush, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Sliding Federation bulkhead door.")),
+	packUses(kQ3TargetKeys),
+};
+
+constexpr PackEntityRow kAliceEntities[] = {
+	packUses(kQ3Map2WorldspawnExtras),
+	packExtend("worldspawn", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "American McGee's Alice uses UberTools TIKI models and .scr level scripts.")),
+	packKey("soundtrack", K::Sound, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Wonderland area music.")),
+	packPoint("info_player_start", kColorPlayer, kBoxPlayer, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Alice level start point.")),
+	packKey("angle", K::Angle, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Facing yaw.")),
+	packPoint("actor_cardguard", kColorMonster, kBoxNpc, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Queen of Hearts Card Guard enemy.")),
+	packUses(kQ3ScriptKeys),
+	packPoint("actor_jabberwock", kColorMonster, kBoxLarge, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Jabberwock boss creature.")),
+	packUses(kQ3ScriptKeys),
+	packPoint("actor_cheshirecat", kColorTeamBlue, kBoxNpc, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Cheshire Cat guide NPC.")),
+	packUses(kQ3ScriptKeys),
+	packPoint("weapon_vorpalblade", kColorWeapon, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Vorpal Blade melee/throwing knife.")),
+	packPoint("weapon_cards", kColorWeapon, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Razor-sharp Playing Cards.")),
+	packPoint("weapon_jacks", kColorWeapon, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Seeking Jacks weapon.")),
+	packPoint("weapon_icewand", kColorWeapon, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Frost-casting Ice Wand.")),
+	packPoint("weapon_blunderbuss", kColorWeapon, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Jabberwock's Eye / Blunderbuss cannon.")),
+	packPoint("info_pathnode", kColorTarget, kBoxSmall, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "AI navigation path node.")),
+	packUses(kQ3TargetKeys),
+	packBrush("script_object", kColorBrush, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Scripted platform, puzzle gear, or moving obstacle.")),
+	packUses(kQ3TargetKeys),
+	packBrush("func_rotatingdoor", kColorBrush, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Swinging Wonderland door.")),
+	packUses(kQ3TargetKeys),
+};
+
+constexpr PackEntityRow kFakk2Entities[] = {
+	packUses(kQ3Map2WorldspawnExtras),
+	packExtend("worldspawn", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Heavy Metal: F.A.K.K. 2 uses Ritual UberTools TIKI models and .scr scripts.")),
+	packKey("soundtrack", K::Sound, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Area soundtrack.")),
+	packPoint("info_julie_start", kColorPlayer, kBoxPlayer, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Julie starting location.")),
+	packKey("angle", K::Angle, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Facing yaw.")),
+	packPoint("actor_gith", kColorMonster, kBoxNpc, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Gith invader warrior AI.")),
+	packUses(kQ3ScriptKeys),
+	packPoint("weapon_fakk_sword", kColorWeapon, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Right-hand melee blade pickup.")),
+	packPoint("weapon_uzi", kColorWeapon, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Rapid-fire dual-wield Uzi.")),
+	packPoint("weapon_flamethrower", kColorWeapon, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Heavy flamethrower.")),
+	packPoint("info_pathnode", kColorTarget, kBoxSmall, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "AI waypoint node.")),
+	packUses(kQ3TargetKeys),
+	packPoint("func_fakk_beam", kColorFx, kBoxSmall, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "UberTools energy beam emitter.")),
+	packUses(kQ3TargetKeys),
+	packBrush("script_object", kColorBrush, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Scriptable UberTools brush.")),
+	packUses(kQ3TargetKeys),
+};
+
+constexpr PackEntityRow kTremulousEntities[] = {
+	packUses(kQ3Map2WorldspawnExtras),
+	packExtend("worldspawn", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Tremulous / Unvanquished supports build-point budgets and alien/human base layouts.")),
+	packKey("humanBuildPoints", K::Integer, "100", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Default Human build-point budget.")),
+	packKey("alienBuildPoints", K::Integer, "100", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Default Alien build-point budget.")),
+	packKey("disabledEquipment", K::String, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Comma-separated human equipment disabled on this map.")),
+	packKey("disabledClasses", K::String, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Comma-separated alien classes disabled on this map.")),
+	packPoint("team_alien_spawn", kColorMonster, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Alien Egg spawn structure.")),
+	packKey("angle", K::Angle, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Facing yaw.")),
+	packPoint("team_alien_overmind", kColorMonster, kBoxLarge, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Alien Overmind central hive brain.")),
+	packPoint("team_alien_acid_tube", kColorMonster, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Automated Alien Acid Tube defence.")),
+	packPoint("team_alien_barricade", kColorMonster, kBoxLarge, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Alien Barricade defensive wall.")),
+	packPoint("team_alien_booster", kColorMonster, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Alien poison/regeneration Booster.")),
+	packPoint("team_alien_trapper", kColorMonster, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Wall/ceiling Alien Trapper turret.")),
+	packPoint("team_alien_hive", kColorMonster, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Alien insect-swarm Hive.")),
+	packPoint("team_human_spawn", kColorTeamBlue, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Human Telenode spawn pad.")),
+	packKey("angle", K::Angle, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Facing yaw.")),
+	packPoint("team_human_reactor", kColorTeamBlue, kBoxLarge, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Human Reactor central power core.")),
+	packPoint("team_human_mgturret", kColorTeamBlue, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Automated Human Machinegun Turret.")),
+	packPoint("team_human_tesla", kColorTeamBlue, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "High-voltage Human Tesla Generator.")),
+	packPoint("team_human_armoury", kColorTeamBlue, kBoxLarge, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Human Armoury weapon/upgrade terminal.")),
+	packPoint("team_human_medistat", kColorHealth, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Human Medistation healing pad.")),
+	packPoint("team_human_dcc", kColorTeamBlue, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Human Defence Computer.")),
+	packPoint("team_human_repeater", kColorTeamBlue, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Remote Human Reactor Power Repeater.")),
+	packPoint("pos_player_intermission", kColorNeutral, kBoxSmall, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Spectator / team-select intermission camera.")),
+	packPoint("pos_alien_intermission", kColorMonster, kBoxSmall, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Alien join-queue camera.")),
+	packPoint("pos_human_intermission", kColorTeamBlue, kBoxSmall, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Human join-queue camera.")),
+	packBrush("trigger_buildable", kColorTrigger, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Fires when a matching buildable structure is placed inside.")),
+	packKey("buildables", K::String, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Comma-separated buildable names.")),
+	packUses(kQ3TargetKeys),
+	packBrush("trigger_class", kColorTrigger, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Fires only for specified alien classes or humans.")),
+	packKey("classes", K::String, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Comma-separated class names.")),
+	packUses(kQ3TargetKeys),
+	packBrush("trigger_equipment", kColorTrigger, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Fires when a human carries specified equipment.")),
+	packUses(kQ3TargetKeys),
+	packPoint("trigger_stage", kColorTarget, kBoxSmall, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Fires targets when a team reaches the specified evolution stage (1-3).")),
+	packKey("team", K::Choices, "1", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Monitored team.")),
+	packChoice("1", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Aliens")),
+	packChoice("2", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Humans")),
+	packKey("stage", K::Integer, "2", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Required team stage (2 or 3).")),
+	packUses(kQ3TargetKeys),
+	packPoint("trigger_win", kColorNeutral, kBoxSmall, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Ends the match with victory for the specified team.")),
+	packKey("team", K::Choices, "1", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Winning team.")),
+	packChoice("1", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Aliens")),
+	packChoice("2", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Humans")),
+};
+
+// ---------------------------------------------------------------------------
 // idTech 3 Mod Entity Overlays
 // ---------------------------------------------------------------------------
 
@@ -749,6 +935,9 @@ constexpr PackEntityRow kQ3TeamArenaMod[] = {
 	packPoint("item_kamikaze", kColorWeapon, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Kamikaze shockwave holdable item.")),
 	packPoint("holdable_kamikaze", kColorWeapon, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Kamikaze holdable (alternate classname).")),
 	packPoint("holdable_invulnerability", kColorItem, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Stationary Invulnerability sphere holdable.")),
+	packExtendPrefix("info_player_,team_,item_,weapon_,ammo_,holdable_", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Supports Team Arena gametype filtering keys.")),
+	packKey("gametype", K::String, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Space-separated modes (ffa, tournament, single, team, ctf, oneflag, obelisk, harvester).")),
+	packKey("notq3a", K::Boolean, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Suppresses entity in vanilla Quake III Arena.")),
 };
 
 constexpr PackEntityRow kQ3CpmaMod[] = {
@@ -761,6 +950,10 @@ constexpr PackEntityRow kQ3CpmaMod[] = {
 	packPoint("item_backpack", kColorAmmo, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "CPMA backpack pickup.")),
 	packUses(kQ3ItemKeys),
 	packPoint("info_notnull_big", kColorTarget, kBoxSmall, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "CPMA positional helper for teleporters and spawn points.")),
+	packExtendPrefix("info_player_,team_,item_,weapon_,ammo_,holdable_", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Supports CPMA mode-specific gametype filtering.")),
+	packKey("gametype", K::String, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "CPMA modes where this entity spawns (ffa, 1v1, hm, tdm, ctf, ca, ft, da).")),
+	packKey("notfree", K::Boolean, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Omit in FFA/1v1.")),
+	packKey("notteam", K::Boolean, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Omit in team modes.")),
 };
 
 constexpr PackEntityRow kQ3DefragMod[] = {
@@ -827,7 +1020,7 @@ constexpr PackEntityRow kQ3QuakeLiveMod[] = {
 	packPoint("item_key_silver", kColorNeutral, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Quake Live tutorial/objective silver key.")),
 	packPoint("item_key_gold", kColorNeutral, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Quake Live tutorial/objective gold key.")),
 	packPoint("race_point", kColorNeutral, kBoxSmall, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Quake Live Race mode start/checkpoint/finish marker.")),
-	packKey("target", K::TargetSource, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Next race_point in sequence.")),
+	packKey("target", K::TargetDestination, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Next race_point in sequence.")),
 	packPoint("info_player_race", kColorPlayer, kBoxPlayer, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Quake Live Race spawn point.")),
 	packPoint("domination_point", kColorNeutral, kBoxFlag, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Quake Live Domination point.")),
 	packKey("message", K::String, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Point display label.")),
@@ -847,7 +1040,7 @@ constexpr PackEntityRow kQ3UrbanTerrorMod[] = {
 	packBrush("func_breakable", kColorBrush, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Breakable glass, crates, or vents.")),
 	packKey("health", K::Integer, "20", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Damage required to break.")),
 	packBrush("ut_jump_pad", kColorTrigger, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Urban Terror Jump Mode launch pad.")),
-	packKey("target", K::TargetSource, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Target apex position.")),
+	packKey("target", K::TargetDestination, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Target apex position.")),
 	packPoint("ut_jump_checkpoint", kColorNeutral, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Jump Mode checkpoint save pad.")),
 	packPoint("ut_jump_start", kColorPlayer, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Jump Mode timer start trigger.")),
 	packPoint("ut_jump_stop", kColorTeamRed, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Jump Mode timer stop trigger.")),
@@ -878,6 +1071,43 @@ constexpr PackEntityRow kJaMovieBattlesMod[] = {
 	packBrush("mb2_trigger_hack", kColorTrigger, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Timed hacking console zone for Movie Battles II objectives.")),
 	packUses(kQ3TargetKeys),
 	packKey("wait", K::Real, "10", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Seconds required to complete the hack.")),
+};
+
+constexpr PackEntityRow kQ3Ra3Mod[] = {
+	packExtend("worldspawn", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Rocket Arena 3 supports multiple independent arenas inside a single map.")),
+	packKey("arenacount", K::Integer, "1", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Total number of arenas in this Rocket Arena 3 map.")),
+	packPoint("info_player_arena", kColorPlayer, kBoxPlayer, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Rocket Arena 3 per-arena player spawn point.")),
+	packNeeds("arena", K::Integer, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Arena room number (1..N).")),
+	packKey("angle", K::Angle, "0", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Facing yaw.")),
+	packPoint("info_arena_selector", kColorNeutral, kBoxSmall, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Rocket Arena 3 room metadata and default mode marker.")),
+	packNeeds("arena", K::Integer, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Arena room number.")),
+	packKey("message", K::String, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Arena room name shown in the RA3 menu.")),
+	packExtendPrefix("info_player_,info_notnull,trigger_teleport,trigger_push", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Set arena to bind this entity to a Rocket Arena 3 room.")),
+	packKey("arena", K::Integer, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Arena room number (1..N).")),
+};
+
+constexpr PackEntityRow kEtLegacyMod[] = {
+	packUses(kEtProMod),
+	packExtend("worldspawn", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "ET: Legacy supports Lua map scripts, modern shader extensions, and high-res command maps.")),
+	packKey("lua_module", K::String, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Optional ET: Legacy Lua module companion script.")),
+	packPoint("misc_gamemodel_etlegacy", kColorMisc, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "ET: Legacy animated/LOD prop model.")),
+	packKey("model", K::Model, "", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "MD3/MDC model path.")),
+	packUses(kQ3ScriptKeys),
+};
+
+constexpr PackEntityRow kRtcwRealRtcwMod[] = {
+	packExtend("worldspawn", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "RealRTCW adds dynamic weather, survival wave logic, and expanded WWII arsenal support.")),
+	packKey("weather", K::Choices, "none", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "RealRTCW weather atmosphere preset.")),
+	packChoice("none", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Clear")),
+	packChoice("rain", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Rain")),
+	packChoice("snow", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Snow")),
+	packPoint("weapon_mp34", kColorWeapon, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "RealRTCW MP34 submachine gun.")),
+	packPoint("weapon_ppsh", kColorWeapon, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "RealRTCW PPSh-41 submachine gun.")),
+	packPoint("weapon_mosin", kColorWeapon, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "RealRTCW Mosin-Nagant rifle.")),
+	packPoint("weapon_m1garand", kColorWeapon, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "RealRTCW M1 Garand rifle.")),
+	packPoint("weapon_bar", kColorWeapon, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "RealRTCW Browning Automatic Rifle.")),
+	packPoint("weapon_mg34", kColorWeapon, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "RealRTCW MG34 light machine gun.")),
+	packPoint("ammo_survival_crate", kColorAmmo, kBoxItem, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "RealRTCW Survival Mode resupply crate.")),
 };
 
 LevelGamePack makeIdTech3Pack(const QString& id, const QString& displayName, const QString& shortName, const QString& variant, int year,
@@ -1028,6 +1258,51 @@ void appendIdTech3GamePacks(QVector<LevelGamePack>* games)
 		QStringLiteral("xonotic"), QStringLiteral("data"), {QStringLiteral("xonotic-maps.pk3")}, QStringLiteral("-game xonotic"),
 		QStringLiteral("// Game: Xonotic\n"), QStringLiteral("evil8_base/e8base1"), QStringLiteral("evil8_floor/e8floor1"),
 		QStringLiteral("evil8_trim/e8trim1"), QStringLiteral("info_player_deathmatch"), q3Surf, q3Cont));
+
+	games->push_back(makeIdTech3Pack(QStringLiteral("cod1"),
+		QCoreApplication::translate("SlopStudioGamePacks", "Call of Duty (2003)"),
+		QCoreApplication::translate("SlopStudioGamePacks", "Call of Duty"), QStringLiteral("idTech 3 (IW Engine)"), 2003,
+		QStringLiteral("Infinity Ward"),
+		QCoreApplication::translate("SlopStudioGamePacks", "Original idTech 3 Call of Duty campaign and multiplayer maps with GSC script_brushmodels, AI cover nodes, directional sunlight, and Search & Destroy / TDM spawns."),
+		QStringLiteral("cod1"), QStringLiteral("main"), {QStringLiteral("pak0.pk3")}, QStringLiteral("-game q3"),
+		QStringLiteral("// Game: Call of Duty\n"), QStringLiteral("common/concrete"), QStringLiteral("common/floor"),
+		QStringLiteral("common/ceiling"), QStringLiteral("mp_teamdeathmatch_spawn"), q3Surf, q3Cont));
+
+	games->push_back(makeIdTech3Pack(QStringLiteral("ef2"),
+		QCoreApplication::translate("SlopStudioGamePacks", "Star Trek: Elite Force II"),
+		QCoreApplication::translate("SlopStudioGamePacks", "Elite Force II"), QStringLiteral("idTech 3 (Ritual UberTools)"), 2003,
+		QStringLiteral("Ritual Entertainment"),
+		QCoreApplication::translate("SlopStudioGamePacks", "Ritual UberTools idTech 3 sequel with TIKI models, Morpheus .scr scripts, Exomorph and Borg actors, and Starfleet weapons."),
+		QStringLiteral("ef2"), QStringLiteral("base"), {QStringLiteral("pak0.pk3")}, QStringLiteral("-game ef"),
+		QStringLiteral("// Game: Elite Force 2\n"), QStringLiteral("common/concrete"), QStringLiteral("common/floor"),
+		QStringLiteral("common/ceiling"), QStringLiteral("info_player_start"), jediSurf, jediCont));
+
+	games->push_back(makeIdTech3Pack(QStringLiteral("alice"),
+		QCoreApplication::translate("SlopStudioGamePacks", "American McGee's Alice"),
+		QCoreApplication::translate("SlopStudioGamePacks", "Alice"), QStringLiteral("idTech 3 (Ritual UberTools)"), 2000,
+		QStringLiteral("Rogue Entertainment"),
+		QCoreApplication::translate("SlopStudioGamePacks", "Dark Wonderland action-adventure on idTech 3 / UberTools with TIKI actors, script_objects, Card Guards, Vorpal Blade, and Wonderland weapons."),
+		QStringLiteral("alice"), QStringLiteral("base"), {QStringLiteral("pak0.pk3")}, QStringLiteral("-game q3"),
+		QStringLiteral("// Game: Alice\n"), QStringLiteral("common/concrete"), QStringLiteral("common/floor"),
+		QStringLiteral("common/ceiling"), QStringLiteral("info_player_start"), q3Surf, q3Cont));
+
+	games->push_back(makeIdTech3Pack(QStringLiteral("fakk2"),
+		QCoreApplication::translate("SlopStudioGamePacks", "Heavy Metal: F.A.K.K. 2"),
+		QStringLiteral("F.A.K.K. 2"), QStringLiteral("idTech 3 (Ritual UberTools)"), 2000,
+		QStringLiteral("Ritual Entertainment"),
+		QCoreApplication::translate("SlopStudioGamePacks", "Ritual's UberTools idTech 3 action-adventure featuring Julie starts, dual-wield weapons, Gith enemies, beams, and TIKI scripted objects."),
+		QStringLiteral("fakk2"), QStringLiteral("fakk"), {QStringLiteral("pak0.pk3")}, QStringLiteral("-game q3"),
+		QStringLiteral("// Game: Heavy Metal FAKK 2\n"), QStringLiteral("common/concrete"), QStringLiteral("common/floor"),
+		QStringLiteral("common/ceiling"), QStringLiteral("info_julie_start"), q3Surf, q3Cont));
+
+	games->push_back(makeIdTech3Pack(QStringLiteral("tremulous"),
+		QCoreApplication::translate("SlopStudioGamePacks", "Tremulous / Unvanquished"),
+		QCoreApplication::translate("SlopStudioGamePacks", "Tremulous"), QStringLiteral("idTech 3 (ioquake3 / Daemon)"), 2006,
+		QStringLiteral("Dark Legion Development"),
+		QCoreApplication::translate("SlopStudioGamePacks", "Asymmetric Alien-vs-Human RTS/FPS on idTech 3 with Overmind, Reactor, Egg/Telenode spawns, turrets, stage triggers, and build-point budgets."),
+		QStringLiteral("tremulous"), QStringLiteral("base"), {QStringLiteral("data-1.1.0.pk3")}, QStringLiteral("-game tremulous"),
+		QStringLiteral("// Game: Tremulous\n"), QStringLiteral("common/concrete"), QStringLiteral("common/floor"),
+		QStringLiteral("common/ceiling"), QStringLiteral("pos_player_intermission"), q3Surf, q3Cont));
 }
 
 void appendIdTech3ModPacks(QVector<LevelModPack>* mods)
@@ -1104,6 +1379,24 @@ void appendIdTech3ModPacks(QVector<LevelModPack>* mods)
 		QCoreApplication::translate("SlopStudioGamePacks", "MBII"),
 		{QStringLiteral("ja")}, QStringLiteral("MBII"), 2003, QStringLiteral("Movie Battles II Team"),
 		QCoreApplication::translate("SlopStudioGamePacks", "Total conversion for Jedi Academy with class-based round objectives, hacking triggers, and tactical HUD markers."));
+
+	addMod(QStringLiteral("mod-q3-ra3"),
+		QCoreApplication::translate("SlopStudioGamePacks", "Rocket Arena 3"),
+		QStringLiteral("RA3"),
+		{QStringLiteral("quake3")}, QStringLiteral("arena"), 2000, QStringLiteral("Team Reaction / David Wright"),
+		QCoreApplication::translate("SlopStudioGamePacks", "Multi-arena competitive Quake III mod supporting multiple independent arenas per map via arena indexing, info_player_arena, and info_arena_selector."));
+
+	addMod(QStringLiteral("mod-et-legacy"),
+		QCoreApplication::translate("SlopStudioGamePacks", "ET: Legacy"),
+		QStringLiteral("ET: Legacy"),
+		{QStringLiteral("wolfet")}, QStringLiteral("legacy"), 2012, QStringLiteral("ET: Legacy Team"),
+		QCoreApplication::translate("SlopStudioGamePacks", "Modern open-source Wolfenstein: Enemy Territory engine and mod standard adding Lua mapscript hooks, ETPro compatibility, and extended model props."));
+
+	addMod(QStringLiteral("mod-rtcw-realrtcw"),
+		QCoreApplication::translate("SlopStudioGamePacks", "RealRTCW"),
+		QStringLiteral("RealRTCW"),
+		{QStringLiteral("rtcw")}, QStringLiteral("Main"), 2020, QStringLiteral("WolfETPlayer"),
+		QCoreApplication::translate("SlopStudioGamePacks", "Modern Return to Castle Wolfenstein overhaul adding weather presets, Survival Mode crates, and expanded WWII weaponry (MP34, PPSh-41, Mosin, M1 Garand, BAR, MG34)."));
 }
 
 bool buildIdTech3GameEntities(const QString& gamePackId, EntityDefinitionCatalogue* out)
@@ -1154,6 +1447,26 @@ bool buildIdTech3GameEntities(const QString& gamePackId, EntityDefinitionCatalog
 		applyPackEntityRows(out, kXonoticEntities, source);
 		return true;
 	}
+	if (gamePackId == QStringLiteral("cod1")) {
+		applyPackEntityRows(out, kCod1Entities, source);
+		return true;
+	}
+	if (gamePackId == QStringLiteral("ef2")) {
+		applyPackEntityRows(out, kEf2Entities, source);
+		return true;
+	}
+	if (gamePackId == QStringLiteral("alice")) {
+		applyPackEntityRows(out, kAliceEntities, source);
+		return true;
+	}
+	if (gamePackId == QStringLiteral("fakk2")) {
+		applyPackEntityRows(out, kFakk2Entities, source);
+		return true;
+	}
+	if (gamePackId == QStringLiteral("tremulous")) {
+		applyPackEntityRows(out, kTremulousEntities, source);
+		return true;
+	}
 	return false;
 }
 
@@ -1192,8 +1505,20 @@ bool applyIdTech3ModEntities(const QString& modPackId, EntityDefinitionCatalogue
 		applyPackEntityRows(into, kQ3UrbanTerrorMod, source);
 		return true;
 	}
+	if (modPackId == QStringLiteral("mod-q3-ra3")) {
+		applyPackEntityRows(into, kQ3Ra3Mod, source);
+		return true;
+	}
 	if (modPackId == QStringLiteral("mod-et-etpro")) {
 		applyPackEntityRows(into, kEtProMod, source);
+		return true;
+	}
+	if (modPackId == QStringLiteral("mod-et-legacy")) {
+		applyPackEntityRows(into, kEtLegacyMod, source);
+		return true;
+	}
+	if (modPackId == QStringLiteral("mod-rtcw-realrtcw")) {
+		applyPackEntityRows(into, kRtcwRealRtcwMod, source);
 		return true;
 	}
 	if (modPackId == QStringLiteral("mod-ja-moviebattles")) {

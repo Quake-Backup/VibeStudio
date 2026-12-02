@@ -45,6 +45,7 @@ private:
 	void rebuildModList(const QString& gamePackId, const QStringList& checkedModIds);
 	void refreshCompositionPreview();
 	void refreshEntitiesTab();
+	void refreshSelectedEntityDetails();
 	void refreshSpecialsAndFlagsTab();
 	void refreshTagsTab();
 	void importCustomPack();
@@ -75,6 +76,7 @@ private:
 	QLineEdit* m_entitiesFilter = nullptr;
 	QLabel* m_entitiesCount = nullptr;
 	QTreeWidget* m_entitiesTree = nullptr;
+	QTextBrowser* m_entityDetails = nullptr;
 	QTreeWidget* m_specialsTree = nullptr;
 	QTreeWidget* m_tagsTree = nullptr;
 

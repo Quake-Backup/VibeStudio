@@ -114,16 +114,18 @@ void mergeExternalCatalogue(EntityDefinitionCatalogue* into, const EntityDefinit
 	recountCatalogue(into);
 }
 
-void applyRowList(EntityClassDefinition* current, std::span<const detail::PackEntityRow> rows, bool overwriteDefaults)
+void applyRowList(EntityClassDefinition* current, std::span<const detail::PackEntityRow> rows, bool overwriteDefaults,
+	qsizetype* activeKeyIndex = nullptr)
 {
 	if (!current) {
 		return;
 	}
+	qsizetype localKeyIndex = activeKeyIndex ? *activeKeyIndex : (current->keys.isEmpty() ? -1 : current->keys.size() - 1);
 	for (const detail::PackEntityRow& row : rows) {
 		switch (row.kind) {
 		case detail::PackEntityRowKind::Shared:
 			if (row.rows && row.rowCount > 0) {
-				applyRowList(current, std::span<const detail::PackEntityRow>(row.rows, row.rowCount), overwriteDefaults);
+				applyRowList(current, std::span<const detail::PackEntityRow>(row.rows, row.rowCount), overwriteDefaults, &localKeyIndex);
 			}
 			break;
 		case detail::PackEntityRowKind::Key: {
@@ -131,6 +133,7 @@ void applyRowList(EntityClassDefinition* current, std::span<const detail::PackEn
 			auto existing = std::find_if(current->keys.begin(), current->keys.end(),
 				[&keyName](const EntityKeyDefinition& item) { return item.key.compare(keyName, Qt::CaseInsensitive) == 0; });
 			if (existing != current->keys.end()) {
+				localKeyIndex = static_cast<qsizetype>(std::distance(current->keys.begin(), existing));
 				if (overwriteDefaults) {
 					existing->type = row.type;
 					existing->typeId = entityKeyTypeId(row.type);
@@ -152,26 +155,33 @@ void applyRowList(EntityClassDefinition* current, std::span<const detail::PackEn
 			keyDef.defaultValue = QString::fromLatin1(row.value);
 			keyDef.description = translatePack(row.text);
 			keyDef.required = row.required;
+			localKeyIndex = current->keys.size();
 			current->keys.push_back(std::move(keyDef));
 			break;
 		}
 		case detail::PackEntityRowKind::Choice: {
-			if (!current->keys.isEmpty()) {
-				EntityKeyDefinition& lastKey = current->keys.last();
+			const qsizetype targetKeyIdx = (localKeyIndex >= 0 && localKeyIndex < current->keys.size())
+				? localKeyIndex
+				: (current->keys.isEmpty() ? -1 : current->keys.size() - 1);
+			if (targetKeyIdx >= 0) {
+				EntityKeyDefinition& targetKey = current->keys[targetKeyIdx];
 				const QString val = QString::fromLatin1(row.name);
-				const bool exists = std::any_of(lastKey.choices.cbegin(), lastKey.choices.cend(),
+				auto foundChoice = std::find_if(targetKey.choices.begin(), targetKey.choices.end(),
 					[&val](const EntityKeyChoice& choice) { return choice.value == val; });
-				if (!exists) {
-					lastKey.choices.push_back({val, translatePack(row.text)});
+				if (foundChoice == targetKey.choices.end()) {
+					targetKey.choices.push_back({val, translatePack(row.text)});
+				} else if (overwriteDefaults && row.text && row.text[0]) {
+					foundChoice->label = translatePack(row.text);
 				}
 			}
 			break;
 		}
 		case detail::PackEntityRowKind::Default: {
 			const QString keyName = QString::fromLatin1(row.name);
-			for (EntityKeyDefinition& item : current->keys) {
-				if (item.key.compare(keyName, Qt::CaseInsensitive) == 0) {
-					item.defaultValue = QString::fromLatin1(row.value);
+			for (qsizetype i = 0; i < current->keys.size(); ++i) {
+				if (current->keys[i].key.compare(keyName, Qt::CaseInsensitive) == 0) {
+					current->keys[i].defaultValue = QString::fromLatin1(row.value);
+					localKeyIndex = i;
 					break;
 				}
 			}
@@ -192,6 +202,8 @@ void applyRowList(EntityClassDefinition* current, std::span<const detail::PackEn
 			flagDef.name = QString::fromLatin1(row.name);
 			flagDef.description = translatePack(row.text);
 			current->spawnflags.push_back(std::move(flagDef));
+			std::sort(current->spawnflags.begin(), current->spawnflags.end(),
+				[](const EntitySpawnflagDefinition& left, const EntitySpawnflagDefinition& right) { return left.bit < right.bit; });
 			break;
 		}
 		case detail::PackEntityRowKind::SpawnClass:
@@ -202,13 +214,22 @@ void applyRowList(EntityClassDefinition* current, std::span<const detail::PackEn
 				current->defaultMaterial = QString::fromLatin1(row.value);
 			}
 			break;
+		case detail::PackEntityRowKind::ScriptObject:
+			if (row.name && row.name[0]) {
+				current->scriptObject = QString::fromLatin1(row.name);
+			}
+			break;
 		case detail::PackEntityRowKind::EditorFlags:
 			current->editorFlags |= static_cast<quint32>(row.bit);
 			break;
 		case detail::PackEntityRowKind::Class:
 		case detail::PackEntityRowKind::Extend:
+		case detail::PackEntityRowKind::ExtendPrefix:
 			break;
 		}
+	}
+	if (activeKeyIndex) {
+		*activeKeyIndex = localKeyIndex;
 	}
 }
 
@@ -368,8 +389,23 @@ QString firstMapHeaderPackId(const LevelMapDocument& document)
 			if (game.contains(QStringLiteral("jedi outcast")) || game.contains(QStringLiteral("jedi knight ii")) || game == QStringLiteral("jk2")) {
 				return QStringLiteral("jk2");
 			}
+			if (game.contains(QStringLiteral("elite force 2")) || game.contains(QStringLiteral("elite force ii")) || game == QStringLiteral("ef2")) {
+				return QStringLiteral("ef2");
+			}
 			if (game.contains(QStringLiteral("elite force")) || game == QStringLiteral("stvef")) {
 				return QStringLiteral("stvef");
+			}
+			if (game.contains(QStringLiteral("call of duty")) || game == QStringLiteral("cod") || game == QStringLiteral("cod1")) {
+				return QStringLiteral("cod1");
+			}
+			if (game.contains(QStringLiteral("alice"))) {
+				return QStringLiteral("alice");
+			}
+			if (game.contains(QStringLiteral("fakk")) || game.contains(QStringLiteral("heavy metal"))) {
+				return QStringLiteral("fakk2");
+			}
+			if (game.contains(QStringLiteral("tremulous")) || game.contains(QStringLiteral("unvanquished"))) {
+				return QStringLiteral("tremulous");
 			}
 			if (game.contains(QStringLiteral("medal of honor")) || game == QStringLiteral("mohaa")) {
 				return QStringLiteral("mohaa");
@@ -380,6 +416,9 @@ QString firstMapHeaderPackId(const LevelMapDocument& document)
 			if (game.contains(QStringLiteral("xonotic")) || game.contains(QStringLiteral("nexuiz"))) {
 				return QStringLiteral("xonotic");
 			}
+			if (game.contains(QStringLiteral("wolfenstein")) && game.contains(QStringLiteral("2009"))) {
+				return QStringLiteral("wolf2009");
+			}
 			if (game.contains(QStringLiteral("dark mod")) || game == QStringLiteral("darkmod") || game == QStringLiteral("tdm")) {
 				return QStringLiteral("darkmod");
 			}
@@ -388,6 +427,9 @@ QString firstMapHeaderPackId(const LevelMapDocument& document)
 			}
 			if (game.contains(QStringLiteral("prey"))) {
 				return QStringLiteral("prey");
+			}
+			if (game.contains(QStringLiteral("doom 64")) || game == QStringLiteral("doom64")) {
+				return QStringLiteral("doom64");
 			}
 			if (game.contains(QStringLiteral("doom 3")) || game == QStringLiteral("doom3")) {
 				return QStringLiteral("doom3");
@@ -445,6 +487,56 @@ bool hasAnyThing(const QSet<int>& set, std::initializer_list<int> types)
 		}
 	}
 	return false;
+}
+
+bool mapHasPropertyKey(const LevelMapDocument& document, std::initializer_list<const char*> keys)
+{
+	for (const LevelMapEntity& entity : document.entities) {
+		for (const LevelMapProperty& prop : entity.properties) {
+			for (const char* target : keys) {
+				if (prop.key.compare(QLatin1String(target), Qt::CaseInsensitive) == 0) {
+					return true;
+				}
+			}
+		}
+	}
+	return false;
+}
+
+bool isNumericLiteral(const QString& text)
+{
+	bool ok = false;
+	text.trimmed().toDouble(&ok);
+	return ok;
+}
+
+QString idTech4EditorKeyPrefix(EntityKeyType type)
+{
+	switch (type) {
+	case EntityKeyType::Integer:
+	case EntityKeyType::Flags:
+		return QStringLiteral("editor_int");
+	case EntityKeyType::Real:
+	case EntityKeyType::Angle:
+		return QStringLiteral("editor_float");
+	case EntityKeyType::Boolean:
+		return QStringLiteral("editor_bool");
+	case EntityKeyType::Color:
+		return QStringLiteral("editor_color");
+	case EntityKeyType::Texture:
+		return QStringLiteral("editor_mat");
+	case EntityKeyType::Model:
+		return QStringLiteral("editor_model");
+	case EntityKeyType::Sound:
+		return QStringLiteral("editor_snd");
+	case EntityKeyType::String:
+	case EntityKeyType::Choices:
+	case EntityKeyType::TargetSource:
+	case EntityKeyType::TargetDestination:
+	case EntityKeyType::Vector:
+		break;
+	}
+	return QStringLiteral("editor_var");
 }
 
 QString fgdEscaped(QString text)
@@ -725,9 +817,12 @@ QVector<LevelPackFlagBit> parseDoomFlagsJson(const QJsonArray& array)
 	return out;
 }
 
-EntityDefinitionCatalogue parseInlineEntitiesJson(const QJsonArray& array, const QString& sourcePath)
+EntityDefinitionCatalogue parseInlineEntitiesJson(const QJsonValue& value, const QString& sourcePath)
 {
 	EntityDefinitionCatalogue cat;
+	const QJsonArray array = value.isArray()
+		? value.toArray()
+		: (value.isObject() ? value.toObject().value(QStringLiteral("classes")).toArray() : QJsonArray());
 	if (array.isEmpty()) {
 		return cat;
 	}
@@ -745,8 +840,12 @@ EntityDefinitionCatalogue parseInlineEntitiesJson(const QJsonArray& array, const
 			: kindStr == QStringLiteral("base")       ? EntityClassKind::Base
 													  : EntityClassKind::Point;
 		def.description = obj.value(QStringLiteral("description")).toString();
-		def.modelHint = obj.value(QStringLiteral("model")).toString();
+		def.baseClasses = stringListFromJson(obj.value(QStringLiteral("baseClasses")));
+		def.modelHint = obj.value(QStringLiteral("model")).toString(obj.value(QStringLiteral("modelHint")).toString());
 		def.spawnClass = obj.value(QStringLiteral("spawnClass")).toString();
+		def.scriptObject = obj.value(QStringLiteral("scriptObject")).toString();
+		def.defaultMaterial = obj.value(QStringLiteral("defaultMaterial")).toString();
+		def.editorFlags = static_cast<quint32>(obj.value(QStringLiteral("editorFlags")).toInteger(0));
 		def.sourcePath = sourcePath;
 		const QJsonArray mins = obj.value(QStringLiteral("mins")).toArray();
 		const QJsonArray maxs = obj.value(QStringLiteral("maxs")).toArray();
@@ -772,23 +871,36 @@ EntityDefinitionCatalogue parseInlineEntitiesJson(const QJsonArray& array, const
 			}
 			EntityKeyDefinition keyDef;
 			keyDef.key = kName;
-			keyDef.displayName = kName;
-			const QString t = kObj.value(QStringLiteral("type")).toString(QStringLiteral("string")).trimmed().toLower();
-			keyDef.type = t == QStringLiteral("integer") || t == QStringLiteral("int") ? EntityKeyType::Integer
-				: t == QStringLiteral("real") || t == QStringLiteral("float")          ? EntityKeyType::Real
-				: t == QStringLiteral("boolean") || t == QStringLiteral("bool")        ? EntityKeyType::Boolean
-				: t == QStringLiteral("color")                                         ? EntityKeyType::Color
-				: t == QStringLiteral("vector")                                        ? EntityKeyType::Vector
-				: t == QStringLiteral("angle")                                         ? EntityKeyType::Angle
-				: t == QStringLiteral("choices")                                       ? EntityKeyType::Choices
-				: t == QStringLiteral("sound")                                         ? EntityKeyType::Sound
-				: t == QStringLiteral("model")                                         ? EntityKeyType::Model
-				: t == QStringLiteral("texture")                                       ? EntityKeyType::Texture
-																					   : EntityKeyType::String;
+			keyDef.displayName = kObj.value(QStringLiteral("displayName")).toString(kName);
+			const QString t = kObj.value(QStringLiteral("type")).toString(kObj.value(QStringLiteral("typeId")).toString(QStringLiteral("string"))).trimmed().toLower();
+			keyDef.type = t == QStringLiteral("integer") || t == QStringLiteral("int")                       ? EntityKeyType::Integer
+				: t == QStringLiteral("real") || t == QStringLiteral("float")                                ? EntityKeyType::Real
+				: t == QStringLiteral("boolean") || t == QStringLiteral("bool")                              ? EntityKeyType::Boolean
+				: t == QStringLiteral("color") || t == QStringLiteral("color255")                            ? EntityKeyType::Color
+				: t == QStringLiteral("vector")                                                              ? EntityKeyType::Vector
+				: t == QStringLiteral("angle")                                                               ? EntityKeyType::Angle
+				: t == QStringLiteral("choices")                                                             ? EntityKeyType::Choices
+				: t == QStringLiteral("flags")                                                               ? EntityKeyType::Flags
+				: t == QStringLiteral("target_source") || t == QStringLiteral("targetsource")                ? EntityKeyType::TargetSource
+				: t == QStringLiteral("target_destination") || t == QStringLiteral("targetdestination")      ? EntityKeyType::TargetDestination
+				: t == QStringLiteral("sound")                                                               ? EntityKeyType::Sound
+				: t == QStringLiteral("model") || t == QStringLiteral("studio")                              ? EntityKeyType::Model
+				: t == QStringLiteral("texture") || t == QStringLiteral("material")                          ? EntityKeyType::Texture
+																											 : EntityKeyType::String;
 			keyDef.typeId = entityKeyTypeId(keyDef.type);
 			keyDef.defaultValue = kObj.value(QStringLiteral("default")).toString(kObj.value(QStringLiteral("defaultValue")).toString());
 			keyDef.description = kObj.value(QStringLiteral("description")).toString();
 			keyDef.required = kObj.value(QStringLiteral("required")).toBool(false);
+			for (const QJsonValue& choiceVal : kObj.value(QStringLiteral("choices")).toArray()) {
+				const QJsonObject cObj = choiceVal.toObject();
+				const QString cVal = cObj.value(QStringLiteral("value")).isString()
+					? cObj.value(QStringLiteral("value")).toString()
+					: (cObj.value(QStringLiteral("value")).isDouble() ? QString::number(cObj.value(QStringLiteral("value")).toInt()) : QString());
+				const QString cLabel = cObj.value(QStringLiteral("label")).toString(cVal);
+				if (!cVal.isEmpty()) {
+					keyDef.choices.push_back({cVal, cLabel});
+				}
+			}
 			def.keys.push_back(std::move(keyDef));
 		}
 		for (const QJsonValue& flagVal : obj.value(QStringLiteral("spawnflags")).toArray()) {
@@ -797,6 +909,7 @@ EntityDefinitionCatalogue parseInlineEntitiesJson(const QJsonArray& array, const
 			fDef.bit = std::clamp(fObj.value(QStringLiteral("bit")).toInt(0), 0, 31);
 			fDef.name = fObj.value(QStringLiteral("name")).toString();
 			fDef.description = fObj.value(QStringLiteral("description")).toString();
+			fDef.defaultOn = fObj.value(QStringLiteral("defaultOn")).toBool(false);
 			if (!fDef.name.isEmpty()) {
 				def.spawnflags.push_back(std::move(fDef));
 			}
@@ -822,8 +935,18 @@ void applyPackEntityRows(EntityDefinitionCatalogue* catalogue, std::span<const P
 	for (qsizetype i = 0; i < catalogue->classes.size(); ++i) {
 		indexByName.insert(catalogue->classes.at(i).className.toLower(), i);
 	}
-	qsizetype currentIndex = -1;
+	QVector<qsizetype> activeTargets;
+	QVector<qsizetype> activeKeyIndices;
 	bool extending = false;
+	const auto setSingleTarget = [&](qsizetype idx, bool ext) {
+		activeTargets.clear();
+		activeKeyIndices.clear();
+		if (idx >= 0 && idx < catalogue->classes.size()) {
+			activeTargets.push_back(idx);
+			activeKeyIndices.push_back(catalogue->classes[idx].keys.isEmpty() ? -1 : catalogue->classes[idx].keys.size() - 1);
+		}
+		extending = ext;
+	};
 	const auto processRows = [&](auto&& self, std::span<const PackEntityRow> span) -> void {
 		for (const PackEntityRow& row : span) {
 			if (row.kind == PackEntityRowKind::Shared) {
@@ -859,34 +982,74 @@ void applyPackEntityRows(EntityDefinitionCatalogue* catalogue, std::span<const P
 				if (sourceFormat == EntityDefinitionFormat::Doom3EntityDef && def.spawnClass.isEmpty()) {
 					def.spawnClass = QStringLiteral("idEntity");
 				}
+				qsizetype targetIndex = -1;
 				if (found != indexByName.cend()) {
-					currentIndex = found.value();
-					catalogue->classes[currentIndex] = std::move(def);
+					targetIndex = found.value();
+					catalogue->classes[targetIndex] = std::move(def);
 				} else {
-					currentIndex = catalogue->classes.size();
-					indexByName.insert(lower, currentIndex);
+					targetIndex = catalogue->classes.size();
+					indexByName.insert(lower, targetIndex);
 					catalogue->classes.push_back(std::move(def));
 				}
-				extending = false;
+				setSingleTarget(targetIndex, false);
 			} else if (row.kind == PackEntityRowKind::Extend) {
 				const QString lower = QString::fromLatin1(row.name).toLower();
 				const auto found = indexByName.constFind(lower);
 				if (found != indexByName.cend()) {
-					currentIndex = found.value();
-					EntityClassDefinition& target = catalogue->classes[currentIndex];
+					const qsizetype targetIndex = found.value();
+					EntityClassDefinition& target = catalogue->classes[targetIndex];
 					if (row.text && row.text[0]) {
 						const QString note = translatePack(row.text);
 						if (!target.description.contains(note)) {
 							target.description = target.description.isEmpty() ? note : target.description + QStringLiteral(" ") + note;
 						}
 					}
-					extending = true;
+					setSingleTarget(targetIndex, true);
 				} else {
-					currentIndex = -1;
-					extending = false;
+					setSingleTarget(-1, false);
 				}
-			} else if (currentIndex >= 0 && currentIndex < catalogue->classes.size()) {
-				applyRowList(&catalogue->classes[currentIndex], std::span<const PackEntityRow>(&row, 1), extending);
+			} else if (row.kind == PackEntityRowKind::ExtendPrefix) {
+				activeTargets.clear();
+				activeKeyIndices.clear();
+				const QStringList prefixes = QString::fromLatin1(row.name).split(QLatin1Char(','), Qt::SkipEmptyParts);
+				const QString note = (row.text && row.text[0]) ? translatePack(row.text) : QString();
+				for (qsizetype i = 0; i < catalogue->classes.size(); ++i) {
+					const QString lower = catalogue->classes[i].className.toLower();
+					if (catalogue->classes[i].kind == EntityClassKind::Base) {
+						continue;
+					}
+					bool matches = false;
+					for (const QString& rawPrefix : prefixes) {
+						const QString prefix = rawPrefix.trimmed().toLower();
+						if (prefix == QStringLiteral("*")) {
+							if (lower != QStringLiteral("worldspawn")) {
+								matches = true;
+								break;
+							}
+						} else if (!prefix.isEmpty() && lower.startsWith(prefix)) {
+							matches = true;
+							break;
+						}
+					}
+					if (!matches) {
+						continue;
+					}
+					if (!note.isEmpty() && !catalogue->classes[i].description.contains(note)) {
+						catalogue->classes[i].description = catalogue->classes[i].description.isEmpty()
+							? note
+							: catalogue->classes[i].description + QStringLiteral(" ") + note;
+					}
+					activeTargets.push_back(i);
+					activeKeyIndices.push_back(catalogue->classes[i].keys.isEmpty() ? -1 : catalogue->classes[i].keys.size() - 1);
+				}
+				extending = true;
+			} else if (!activeTargets.isEmpty()) {
+				for (qsizetype t = 0; t < activeTargets.size(); ++t) {
+					const qsizetype idx = activeTargets[t];
+					if (idx >= 0 && idx < catalogue->classes.size()) {
+						applyRowList(&catalogue->classes[idx], std::span<const PackEntityRow>(&row, 1), extending, &activeKeyIndices[t]);
+					}
+				}
 			}
 		}
 	};
@@ -1477,6 +1640,14 @@ LevelPackDetectionResult detectLevelGamePackForMap(const LevelMapDocument& docum
 			result.reason = QCoreApplication::translate("SlopStudioGamePacks", "Matched Strife installation and Doom binary format.");
 			return result;
 		}
+		if (keyHint == QStringLiteral("doom64") || hasAnyThing(things, {2008, 3007, 4001, 4002, 4003})) {
+			if (keyHint == QStringLiteral("doom64") || hasAnyThing(things, {2008, 4001, 4002, 4003})) {
+				result.gamePackId = QStringLiteral("doom64");
+				result.confidencePercent = 90;
+				result.reason = QCoreApplication::translate("SlopStudioGamePacks", "Detected Doom 64 game key or thing types.");
+				return result;
+			}
+		}
 		if (keyHint == QStringLiteral("chex-quest")) {
 			result.gamePackId = QStringLiteral("chex-quest");
 			result.confidencePercent = 88;
@@ -1546,10 +1717,14 @@ LevelPackDetectionResult detectLevelGamePackForMap(const LevelMapDocument& docum
 			result.gamePackId = QStringLiteral("etqw");
 			result.confidencePercent = 94;
 			result.reason = QCoreApplication::translate("SlopStudioGamePacks", "Detected Enemy Territory: Quake Wars entity classes.");
+		} else if (hasAnyClass(classes, {"func_veil_wall", "trigger_veil", "weapon_tesla", "weapon_particle_cannon", "monster_veil_assassin", "monster_scribe"})) {
+			result.gamePackId = QStringLiteral("wolf2009");
+			result.confidencePercent = 94;
+			result.reason = QCoreApplication::translate("SlopStudioGamePacks", "Detected Wolfenstein (2009) entity classes.");
 		} else {
 			const QString hintKey = packIdForGameKey(!projectGameKey.isEmpty() ? projectGameKey : installationGameKey);
 			if (hintKey == QStringLiteral("quake4") || hintKey == QStringLiteral("prey") || hintKey == QStringLiteral("darkmod")
-				|| hintKey == QStringLiteral("etqw")) {
+				|| hintKey == QStringLiteral("etqw") || hintKey == QStringLiteral("wolf2009")) {
 				result.gamePackId = hintKey;
 				result.confidencePercent = 84;
 				result.reason = QCoreApplication::translate("SlopStudioGamePacks", "Matched active project or installation game.");
@@ -1568,6 +1743,17 @@ LevelPackDetectionResult detectLevelGamePackForMap(const LevelMapDocument& docum
 		if (result.gamePackId == QStringLiteral("doom3") && hasAnyClass(classes, {"env_probe", "env_cubemap"})
 			&& !result.modPackIds.contains(QStringLiteral("mod-d3-dhewm3-bfg"))) {
 			result.modPackIds << QStringLiteral("mod-d3-dhewm3-bfg");
+		}
+		if (result.gamePackId == QStringLiteral("quake4")) {
+			if ((hasAnyClass(classes, {"monster_valkaryne", "monster_pain_lord", "monster_wretch", "weapon_grapple", "weapon_gravity_turret", "weapon_concussion_gun", "weapon_core_cannon", "item_adrenaline", "vehicle_speeder_bike", "func_grapple_anchor", "char_marine_chase"})
+					|| mapHasPropertyKey(document, {"awakening_campaign", "grapple_swing"}))
+				&& !result.modPackIds.contains(QStringLiteral("mod-q4-awakening"))) {
+				result.modPackIds << QStringLiteral("mod-q4-awakening");
+			}
+			if ((hasAnyClass(classes, {"info_player_clanarena", "item_armor_green"}) || mapHasPropertyKey(document, {"q4max_ruleset"}))
+				&& !result.modPackIds.contains(QStringLiteral("mod-q4-q4max"))) {
+				result.modPackIds << QStringLiteral("mod-q4-q4max");
+			}
 		}
 		return result;
 	}
@@ -1606,6 +1792,27 @@ LevelPackDetectionResult detectLevelGamePackForMap(const LevelMapDocument& docum
 			result.gamePackId = QStringLiteral("mohaa");
 			result.confidencePercent = 94;
 			result.reason = QCoreApplication::translate("SlopStudioGamePacks", "Detected Medal of Honor: Allied Assault entity classes.");
+		} else if (hasAnyClass(classes, {"team_alien_spawn", "team_alien_overmind", "team_human_spawn", "team_human_reactor", "team_human_armoury", "pos_player_intermission"})) {
+			result.gamePackId = QStringLiteral("tremulous");
+			result.confidencePercent = 95;
+			result.reason = QCoreApplication::translate("SlopStudioGamePacks", "Detected Tremulous / Unvanquished entity classes.");
+		} else if (hasAnyClass(classes, {"mp_deathmatch_spawn", "mp_teamdeathmatch_spawn", "mp_searchanddestroy_spawn", "script_brushmodel", "node_cover_left", "info_grenade_hint"})
+			|| hasAnyClassPrefix(classes, {"actor_axis_", "actor_ally_"})) {
+			result.gamePackId = QStringLiteral("cod1");
+			result.confidencePercent = 95;
+			result.reason = QCoreApplication::translate("SlopStudioGamePacks", "Detected Call of Duty (2003) entity classes.");
+		} else if (hasAnyClass(classes, {"weapon_compressionrifle", "weapon_quantumburst", "actor_exomorph", "info_ef2_spawn"})) {
+			result.gamePackId = QStringLiteral("ef2");
+			result.confidencePercent = 94;
+			result.reason = QCoreApplication::translate("SlopStudioGamePacks", "Detected Star Trek: Elite Force II entity classes.");
+		} else if (hasAnyClass(classes, {"weapon_vorpalblade", "actor_cardguard", "actor_jabberwock", "actor_cheshirecat"})) {
+			result.gamePackId = QStringLiteral("alice");
+			result.confidencePercent = 94;
+			result.reason = QCoreApplication::translate("SlopStudioGamePacks", "Detected American McGee's Alice entity classes.");
+		} else if (hasAnyClass(classes, {"actor_gith", "weapon_fakk_sword", "info_julie_start", "func_fakk_beam"})) {
+			result.gamePackId = QStringLiteral("fakk2");
+			result.confidencePercent = 94;
+			result.reason = QCoreApplication::translate("SlopStudioGamePacks", "Detected Heavy Metal: F.A.K.K. 2 entity classes.");
 		} else if (hasAnyClass(classes, {"onslaught_generator", "dom_controlpoint", "trigger_race_checkpoint", "weapon_electro", "weapon_crylink"})) {
 			result.gamePackId = QStringLiteral("xonotic");
 			result.confidencePercent = 94;
@@ -1636,6 +1843,11 @@ LevelPackDetectionResult detectLevelGamePackForMap(const LevelMapDocument& docum
 			if (hasAnyClass(classes, {"team_redobelisk", "team_blueobelisk", "team_ctf_neutralflag", "weapon_nailgun", "weapon_prox_launcher", "item_kamikaze"})
 				&& !result.modPackIds.contains(QStringLiteral("mod-q3-teamarena"))) {
 				result.modPackIds << QStringLiteral("mod-q3-teamarena");
+			}
+			if (hasAnyClass(classes, {"info_player_arena", "info_arena_selector"}) || mapHasPropertyKey(document, {"arenacount"})) {
+				if (!result.modPackIds.contains(QStringLiteral("mod-q3-ra3"))) {
+					result.modPackIds << QStringLiteral("mod-q3-ra3");
+				}
 			}
 			if (hasAnyClass(classes, {"weapon_hmg", "ammo_hmg", "race_point", "info_player_race"})
 				&& !result.modPackIds.contains(QStringLiteral("mod-q3-quakelive"))) {
@@ -1701,6 +1913,19 @@ LevelPackDetectionResult detectLevelGamePackForMap(const LevelMapDocument& docum
 
 		result.modPackIds = matchLevelModPacksForFolders(result.gamePackId, enabledFolders);
 		if (result.gamePackId == QStringLiteral("quake")) {
+			if (hasAnyClass(classes, {"hub_trigger_changelevel", "horde_manager", "info_horde_ammo", "info_horde_spawn", "info_monster_start", "info_player_horde"})
+				&& !result.modPackIds.contains(QStringLiteral("mod-quake-mg1"))) {
+				result.modPackIds << QStringLiteral("mod-quake-mg1");
+			}
+			if ((hasAnyClass(classes, {"info_fog", "dynamiclight", "ambient_generic", "info_nav_point", "horde_manager", "func_bob", "func_explode", "func_toss"})
+					|| mapHasPropertyKey(document, {"fog_density", "fog_color", "skyfog"}))
+				&& !result.modPackIds.contains(QStringLiteral("mod-quake-rerelease"))) {
+				result.modPackIds << QStringLiteral("mod-quake-rerelease");
+			}
+			if (hasAnyClass(classes, {"func_breakable", "monster_ogre_marksman", "item_key_custom"})
+				&& !result.modPackIds.contains(QStringLiteral("mod-quake-progsdump"))) {
+				result.modPackIds << QStringLiteral("mod-quake-progsdump");
+			}
 			if (hasAnyClass(classes, {"monster_drole", "monster_fumigator", "monster_golem", "monster_minotaur", "misc_textbook", "weapon_upgrade_ssg", "trigger_entitystate_on"})
 				&& !result.modPackIds.contains(QStringLiteral("mod-quake-ad"))) {
 				result.modPackIds << QStringLiteral("mod-quake-ad");
@@ -1725,6 +1950,11 @@ LevelPackDetectionResult detectLevelGamePackForMap(const LevelMapDocument& docum
 				&& !result.modPackIds.contains(QStringLiteral("mod-quake-ctf"))) {
 				result.modPackIds << QStringLiteral("mod-quake-ctf");
 			}
+		} else if (result.gamePackId == QStringLiteral("hexen2")) {
+			if (hasAnyClass(classes, {"info_player_demoness", "monster_yakman", "monster_pentacles", "monster_snow_golem", "weather_snow"})
+				&& !result.modPackIds.contains(QStringLiteral("mod-hexen2-portals"))) {
+				result.modPackIds << QStringLiteral("mod-hexen2-portals");
+			}
 		} else if (result.gamePackId == QStringLiteral("halflife")) {
 			if (hasAnyClass(classes, {"func_bomb_target", "func_buyzone", "hostage_entity", "info_vip_start"})
 				&& !result.modPackIds.contains(QStringLiteral("mod-hl-cstrike"))) {
@@ -1742,11 +1972,25 @@ LevelPackDetectionResult detectLevelGamePackForMap(const LevelMapDocument& docum
 				&& !result.modPackIds.contains(QStringLiteral("mod-hl-opfor"))) {
 				result.modPackIds << QStringLiteral("mod-hl-opfor");
 			}
+			if (hasAnyClass(classes, {"monster_rosenberg", "monster_chumtoad", "monster_otis"})
+				&& !result.modPackIds.contains(QStringLiteral("mod-hl-bshift"))) {
+				result.modPackIds << QStringLiteral("mod-hl-bshift");
+			}
 		} else if (result.gamePackId == QStringLiteral("quake2")) {
-			if (hasAnyClass(classes, {"monster_arachnid", "monster_guncmdr", "monster_shambler", "trigger_flashlight", "target_poi", "target_autosave"})
+			const bool hasMuffMode = hasAnyClass(classes, {"info_eyecam", "info_player_spectator", "horde_manager", "info_horde_spawn", "info_horde_boss", "trigger_horde_spawn"})
+				|| mapHasPropertyKey(document, {"no_dm_spawnpads", "not_gametype", "ruleset"});
+			if (hasMuffMode) {
+				if (!result.modPackIds.contains(QStringLiteral("mod-q2-rerelease"))) {
+					result.modPackIds << QStringLiteral("mod-q2-rerelease");
+				}
+				if (!result.modPackIds.contains(QStringLiteral("mod-q2-muffmode"))) {
+					result.modPackIds << QStringLiteral("mod-q2-muffmode");
+				}
+			}
+			if (hasAnyClass(classes, {"monster_arachnid", "monster_guncmdr", "monster_shambler", "monster_guardian", "trigger_flashlight", "target_poi", "target_autosave", "misc_flare", "func_eye"})
 				&& !result.modPackIds.contains(QStringLiteral("mod-q2-rerelease"))) {
 				result.modPackIds << QStringLiteral("mod-q2-rerelease");
-			} else {
+			} else if (!hasMuffMode) {
 				if (hasAnyClass(classes, {"monster_gekk", "monster_fixbot", "monster_gladb", "weapon_phalanx", "weapon_boomer", "item_quadfire"})
 					&& !result.modPackIds.contains(QStringLiteral("mod-q2-xatrix"))) {
 					result.modPackIds << QStringLiteral("mod-q2-xatrix");
@@ -1759,6 +2003,10 @@ LevelPackDetectionResult detectLevelGamePackForMap(const LevelMapDocument& docum
 					&& !result.modPackIds.contains(QStringLiteral("mod-q2-ctf"))) {
 					result.modPackIds << QStringLiteral("mod-q2-ctf");
 				}
+			}
+			if (hasAnyClass(classes, {"info_player_arena", "info_arena"}) && !hasMuffMode
+				&& !result.modPackIds.contains(QStringLiteral("mod-q2-ra2"))) {
+				result.modPackIds << QStringLiteral("mod-q2-ra2");
 			}
 			if (hasAnyClass(classes, {"monster_sentien", "monster_handler", "weapon_soniccannon"})
 				&& !result.modPackIds.contains(QStringLiteral("mod-q2-zaero"))) {
@@ -1964,8 +2212,8 @@ bool loadCustomLevelPackFile(const QString& path, LevelGamePack* gameOut, LevelM
 			mod.compilerExtraArguments = stringListFromJson(root.value(QStringLiteral("compilerExtraArguments")));
 			mod.udmfNamespaceOverride = root.value(QStringLiteral("udmfNamespace")).toString().trimmed();
 			mod.externalDefinitionPaths = resolveRelativePaths(stringListFromJson(root.value(QStringLiteral("entityDefinitions"))));
-			if (root.value(QStringLiteral("entities")).isArray()) {
-				mod.customEntities = parseInlineEntitiesJson(root.value(QStringLiteral("entities")).toArray(), info.absoluteFilePath());
+			if (root.contains(QStringLiteral("entities"))) {
+				mod.customEntities = parseInlineEntitiesJson(root.value(QStringLiteral("entities")), info.absoluteFilePath());
 			}
 			if (root.contains(QStringLiteral("tags"))) {
 				QString tagError;
@@ -2037,8 +2285,8 @@ bool loadCustomLevelPackFile(const QString& path, LevelGamePack* gameOut, LevelM
 		pack.compiler.packageFormat = comp.value(QStringLiteral("packageFormat")).toString();
 		pack.compiler.modDirectoryFlag = comp.value(QStringLiteral("modDirectoryFlag")).toString();
 		pack.externalDefinitionPaths = resolveRelativePaths(stringListFromJson(root.value(QStringLiteral("entityDefinitions"))));
-		if (root.value(QStringLiteral("entities")).isArray()) {
-			pack.customEntities = parseInlineEntitiesJson(root.value(QStringLiteral("entities")).toArray(), info.absoluteFilePath());
+		if (root.contains(QStringLiteral("entities"))) {
+			pack.customEntities = parseInlineEntitiesJson(root.value(QStringLiteral("entities")), info.absoluteFilePath());
 		}
 		if (root.contains(QStringLiteral("tags"))) {
 			QString tagError;
@@ -2347,13 +2595,22 @@ QString exportLevelPackFgd(const LevelResolvedPack& resolved)
 			const QString typeStr = fgdKeyType(key.type);
 			out += QStringLiteral("\t%1(%2) : \"%3\"").arg(key.key, typeStr, fgdEscaped(key.description.isEmpty() ? key.key : key.description));
 			if (!key.defaultValue.isEmpty()) {
-				const bool numeric = key.type == EntityKeyType::Integer || key.type == EntityKeyType::Real || key.type == EntityKeyType::Boolean;
+				const bool numericType = key.type == EntityKeyType::Integer || key.type == EntityKeyType::Real || key.type == EntityKeyType::Boolean
+					|| key.type == EntityKeyType::Choices || key.type == EntityKeyType::Flags;
+				const bool numeric = numericType && isNumericLiteral(key.defaultValue);
 				out += numeric ? QStringLiteral(" : %1").arg(key.defaultValue) : QStringLiteral(" : \"%1\"").arg(fgdEscaped(key.defaultValue));
 			}
-			if (key.type == EntityKeyType::Choices && !key.choices.isEmpty()) {
+			if ((key.type == EntityKeyType::Choices || key.type == EntityKeyType::Flags) && !key.choices.isEmpty()) {
 				out += QStringLiteral(" =\n\t[\n");
 				for (const EntityKeyChoice& choice : key.choices) {
-					out += QStringLiteral("\t\t%1 : \"%2\"\n").arg(choice.value, fgdEscaped(choice.label));
+					const QString valExpr = isNumericLiteral(choice.value)
+						? choice.value
+						: QStringLiteral("\"%1\"").arg(fgdEscaped(choice.value));
+					if (key.type == EntityKeyType::Flags) {
+						out += QStringLiteral("\t\t%1 : \"%2\" : 0\n").arg(valExpr, fgdEscaped(choice.label));
+					} else {
+						out += QStringLiteral("\t\t%1 : \"%2\"\n").arg(valExpr, fgdEscaped(choice.label));
+					}
 				}
 				out += QStringLiteral("\t]");
 			}
@@ -2380,6 +2637,55 @@ QString exportLevelPackDef(const LevelResolvedPack& resolved)
 	QString out;
 	out += QStringLiteral("// Generated by SlopStudio Game & Mod Packs\n");
 	out += QStringLiteral("// Pack: %1\n\n").arg(resolved.compositeDisplayName());
+	if (resolved.game.engineFamily == GameEngineFamily::IdTech4) {
+		for (const EntityClassDefinition& def : resolved.entities.classes) {
+			if (def.kind == EntityClassKind::Base) {
+				continue;
+			}
+			const double r = def.hasColor ? def.color[0] / 255.0 : 0.8;
+			const double g = def.hasColor ? def.color[1] / 255.0 : 0.8;
+			const double b = def.hasColor ? def.color[2] / 255.0 : 0.8;
+			out += QStringLiteral("entityDef %1 {\n").arg(def.className);
+			out += QStringLiteral("\t\"editor_color\"\t\"%1 %2 %3\"\n").arg(r, 0, 'f', 2).arg(g, 0, 'f', 2).arg(b, 0, 'f', 2);
+			if (def.kind == EntityClassKind::Point && def.hasSize) {
+				out += QStringLiteral("\t\"editor_mins\"\t\"%1 %2 %3\"\n").arg(def.mins[0]).arg(def.mins[1]).arg(def.mins[2]);
+				out += QStringLiteral("\t\"editor_maxs\"\t\"%1 %2 %3\"\n").arg(def.maxs[0]).arg(def.maxs[1]).arg(def.maxs[2]);
+			} else {
+				out += QStringLiteral("\t\"editor_mins\"\t\"?\"\n\t\"editor_maxs\"\t\"?\"\n");
+			}
+			if (!def.description.isEmpty()) {
+				out += QStringLiteral("\t\"editor_usage\"\t\"%1\"\n").arg(fgdEscaped(def.description));
+			}
+			if (!def.spawnClass.isEmpty()) {
+				out += QStringLiteral("\t\"spawnclass\"\t\"%1\"\n").arg(fgdEscaped(def.spawnClass));
+			}
+			if (!def.scriptObject.isEmpty()) {
+				out += QStringLiteral("\t\"scriptobject\"\t\"%1\"\n").arg(fgdEscaped(def.scriptObject));
+			}
+			if (!def.defaultMaterial.isEmpty()) {
+				out += QStringLiteral("\t\"editor_material\"\t\"%1\"\n").arg(fgdEscaped(def.defaultMaterial));
+			}
+			if (!def.modelHint.isEmpty()) {
+				out += QStringLiteral("\t\"model\"\t\"%1\"\n").arg(fgdEscaped(def.modelHint));
+			}
+			for (const EntityKeyDefinition& key : def.keys) {
+				QString desc = key.description;
+				if (!key.choices.isEmpty()) {
+					QStringList opts;
+					for (const EntityKeyChoice& choice : key.choices) {
+						opts << QStringLiteral("%1=%2").arg(choice.value, choice.label);
+					}
+					desc = desc.isEmpty() ? opts.join(QStringLiteral(", ")) : QStringLiteral("%1 (%2)").arg(desc, opts.join(QStringLiteral(", ")));
+				}
+				out += QStringLiteral("\t\"%1 %2\"\t\"%3\"\n").arg(idTech4EditorKeyPrefix(key.type), key.key, fgdEscaped(desc));
+				if (!key.defaultValue.isEmpty()) {
+					out += QStringLiteral("\t\"%1\"\t\"%2\"\n").arg(key.key, fgdEscaped(key.defaultValue));
+				}
+			}
+			out += QStringLiteral("}\n\n");
+		}
+		return out;
+	}
 	for (const EntityClassDefinition& def : resolved.entities.classes) {
 		if (def.kind == EntityClassKind::Base) {
 			continue;
@@ -2423,7 +2729,19 @@ QString exportLevelPackDef(const LevelResolvedPack& resolved)
 			if (!key.defaultValue.isEmpty()) {
 				out += QStringLiteral(" (default %1)").arg(key.defaultValue);
 			}
+			if (!key.choices.isEmpty()) {
+				QStringList opts;
+				for (const EntityKeyChoice& choice : key.choices) {
+					opts << QStringLiteral("%1=%2").arg(choice.value, choice.label);
+				}
+				out += QStringLiteral(" [%1]").arg(opts.join(QStringLiteral(", ")));
+			}
 			out += QLatin1Char('\n');
+		}
+		for (const EntitySpawnflagDefinition& flag : def.spawnflags) {
+			if (flag.bit >= 8 && flag.bit < 32) {
+				out += QStringLiteral("spawnflag %1 (%2): %3\n").arg(1u << static_cast<unsigned>(flag.bit)).arg(flag.name, flag.description);
+			}
 		}
 		out += QStringLiteral("*/\n\n");
 	}

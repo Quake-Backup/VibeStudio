@@ -455,6 +455,80 @@ QVector<GameDetectionHint> gameDetectionHints()
 				QStringLiteral("etqw"),
 			},
 		},
+		{
+			QStringLiteral("doom64"),
+			{
+				QStringLiteral("DOOM 64"),
+				QStringLiteral("Doom 64"),
+			},
+			{
+				QStringLiteral("DOOM64_x64.exe"),
+				QStringLiteral("doom64ex.exe"),
+				QStringLiteral("doom64ex-plus.exe"),
+			},
+		},
+		{
+			QStringLiteral("cod1"),
+			{
+				QStringLiteral("Call of Duty"),
+			},
+			{
+				QStringLiteral("CoDSP.exe"),
+				QStringLiteral("CoDMP.exe"),
+			},
+		},
+		{
+			QStringLiteral("ef2"),
+			{
+				QStringLiteral("Star Trek Elite Force II"),
+				QStringLiteral("Elite Force II"),
+			},
+			{
+				QStringLiteral("EF2.exe"),
+			},
+		},
+		{
+			QStringLiteral("alice"),
+			{
+				QStringLiteral("American McGee's Alice"),
+				QStringLiteral("Alice"),
+			},
+			{
+				QStringLiteral("alice.exe"),
+			},
+		},
+		{
+			QStringLiteral("fakk2"),
+			{
+				QStringLiteral("Heavy Metal FAKK 2"),
+				QStringLiteral("FAKK2"),
+			},
+			{
+				QStringLiteral("fakk2.exe"),
+			},
+		},
+		{
+			QStringLiteral("tremulous"),
+			{
+				QStringLiteral("Tremulous"),
+				QStringLiteral("Unvanquished"),
+			},
+			{
+				QStringLiteral("tremulous.exe"),
+				QStringLiteral("daemon.exe"),
+				QStringLiteral("tremulous"),
+			},
+		},
+		{
+			QStringLiteral("wolf2009"),
+			{
+				QStringLiteral("Wolfenstein"),
+				QStringLiteral("Wolfenstein 2009"),
+			},
+			{
+				QStringLiteral("Wolf2.exe"),
+			},
+		},
 	};
 }
 
@@ -896,7 +970,8 @@ GameEngineFamily gameEngineFamilyFromId(const QString& id)
 	const QString normalized = normalizedId(id);
 	if (normalized == QStringLiteral("idtech1") || normalized == QStringLiteral("doom") || normalized == QStringLiteral("doom2")
 		|| normalized == QStringLiteral("heretic") || normalized == QStringLiteral("hexen") || normalized == QStringLiteral("heretic-hexen")
-		|| normalized == QStringLiteral("strife") || normalized == QStringLiteral("chex-quest") || normalized == QStringLiteral("doom-udmf")) {
+		|| normalized == QStringLiteral("strife") || normalized == QStringLiteral("chex-quest") || normalized == QStringLiteral("doom-udmf")
+		|| normalized == QStringLiteral("doom64")) {
 		return GameEngineFamily::IdTech1;
 	}
 	if (normalized == QStringLiteral("idtech2") || normalized == QStringLiteral("quake") || normalized == QStringLiteral("quake2")
@@ -908,11 +983,14 @@ GameEngineFamily gameEngineFamilyFromId(const QString& id)
 	if (normalized == QStringLiteral("idtech3") || normalized == QStringLiteral("quake3") || normalized == QStringLiteral("rtcw")
 		|| normalized == QStringLiteral("wolfet") || normalized == QStringLiteral("jk2") || normalized == QStringLiteral("ja")
 		|| normalized == QStringLiteral("stvef") || normalized == QStringLiteral("sof2") || normalized == QStringLiteral("mohaa")
-		|| normalized == QStringLiteral("openarena") || normalized == QStringLiteral("xonotic")) {
+		|| normalized == QStringLiteral("openarena") || normalized == QStringLiteral("xonotic") || normalized == QStringLiteral("cod1")
+		|| normalized == QStringLiteral("ef2") || normalized == QStringLiteral("alice") || normalized == QStringLiteral("fakk2")
+		|| normalized == QStringLiteral("tremulous")) {
 		return GameEngineFamily::IdTech3;
 	}
 	if (normalized == QStringLiteral("idtech4") || normalized == QStringLiteral("doom3") || normalized == QStringLiteral("quake4")
-		|| normalized == QStringLiteral("prey") || normalized == QStringLiteral("darkmod") || normalized == QStringLiteral("etqw")) {
+		|| normalized == QStringLiteral("prey") || normalized == QStringLiteral("darkmod") || normalized == QStringLiteral("etqw")
+		|| normalized == QStringLiteral("wolf2009")) {
 		return GameEngineFamily::IdTech4;
 	}
 	return GameEngineFamily::Unknown;
@@ -1223,6 +1301,71 @@ QVector<GameDefinition> knownGameDefinitions()
 		{
 			QStringLiteral("etqw"),
 			QCoreApplication::translate("SlopStudioGameInstallation", "Enemy Territory: Quake Wars"),
+			GameEngineFamily::IdTech4,
+			{},
+			QString(),
+			QStringLiteral("idtech4-dmap"),
+			QStringLiteral("base"),
+		},
+		{
+			QStringLiteral("doom64"),
+			QCoreApplication::translate("SlopStudioGameInstallation", "Doom 64"),
+			GameEngineFamily::IdTech1,
+			{
+				QStringLiteral("doom64.wad"),
+			},
+			QStringLiteral("doom"),
+			QStringLiteral("zdbsp"),
+			QString(),
+		},
+		{
+			QStringLiteral("cod1"),
+			QCoreApplication::translate("SlopStudioGameInstallation", "Call of Duty (2003)"),
+			GameEngineFamily::IdTech3,
+			{},
+			QStringLiteral("quake3"),
+			QStringLiteral("slopmap3"),
+			QStringLiteral("main"),
+		},
+		{
+			QStringLiteral("ef2"),
+			QCoreApplication::translate("SlopStudioGameInstallation", "Star Trek: Elite Force II"),
+			GameEngineFamily::IdTech3,
+			{},
+			QStringLiteral("quake3"),
+			QStringLiteral("slopmap3"),
+			QStringLiteral("base"),
+		},
+		{
+			QStringLiteral("alice"),
+			QCoreApplication::translate("SlopStudioGameInstallation", "American McGee's Alice"),
+			GameEngineFamily::IdTech3,
+			{},
+			QStringLiteral("quake3"),
+			QStringLiteral("slopmap3"),
+			QStringLiteral("base"),
+		},
+		{
+			QStringLiteral("fakk2"),
+			QCoreApplication::translate("SlopStudioGameInstallation", "Heavy Metal: F.A.K.K. 2"),
+			GameEngineFamily::IdTech3,
+			{},
+			QStringLiteral("quake3"),
+			QStringLiteral("slopmap3"),
+			QStringLiteral("fakk"),
+		},
+		{
+			QStringLiteral("tremulous"),
+			QCoreApplication::translate("SlopStudioGameInstallation", "Tremulous / Unvanquished"),
+			GameEngineFamily::IdTech3,
+			{},
+			QStringLiteral("quake3"),
+			QStringLiteral("slopmap3"),
+			QStringLiteral("base"),
+		},
+		{
+			QStringLiteral("wolf2009"),
+			QCoreApplication::translate("SlopStudioGameInstallation", "Wolfenstein (2009)"),
 			GameEngineFamily::IdTech4,
 			{},
 			QString(),

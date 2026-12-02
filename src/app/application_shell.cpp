@@ -1259,26 +1259,113 @@ constexpr int kColorKeyRole = Qt::UserRole + 10;
 // Set on a key row's Value column while several entities are selected and
 // they do not all hold the same value: any value typed there is a change.
 constexpr int kMultiValueRole = Qt::UserRole + 12;
+// Structured choices (raw values + human-readable labels) for Choices, Boolean,
+// and Angle keys so the inspector displays "value — Label" and edits via an
+// editable combo box while writing pure raw values back to the map document.
+constexpr int kChoiceValuesRole = Qt::UserRole + 13;
+constexpr int kChoiceLabelsRole = Qt::UserRole + 14;
 // On an inspector row that edits a record's field: which record and field,
 // as "sector:<id>:<field>", "linedef:<id>:<field>",
 // "side:<linedef>:<front|back>:<field>", "vertex:<id>:<x|y>", or
 // "face:<brush>:<face>:<field>"; on a face's group, "face:<brush>:<face>".
 constexpr int kFieldPathRole = Qt::UserRole + 11;
 
+void populateEntityKeyChoices(const EntityKeyDefinition& key, QStringList* values, QStringList* labels)
+{
+	values->clear();
+	labels->clear();
+	if (key.type == EntityKeyType::Choices && !key.choices.isEmpty()) {
+		for (const EntityKeyChoice& choice : key.choices) {
+			*values << choice.value;
+			*labels << (choice.label.isEmpty() ? choice.value : choice.label);
+		}
+		return;
+	}
+	if (key.type == EntityKeyType::Boolean) {
+		*values << QStringLiteral("0") << QStringLiteral("1");
+		*labels << ApplicationShell::tr("Off") << ApplicationShell::tr("On");
+		return;
+	}
+	if (key.type == EntityKeyType::Angle) {
+		*values << QStringLiteral("0") << QStringLiteral("45") << QStringLiteral("90") << QStringLiteral("135")
+				<< QStringLiteral("180") << QStringLiteral("225") << QStringLiteral("270") << QStringLiteral("315")
+				<< QStringLiteral("-1") << QStringLiteral("-2");
+		*labels << ApplicationShell::tr("East") << ApplicationShell::tr("North-East") << ApplicationShell::tr("North")
+				<< ApplicationShell::tr("North-West") << ApplicationShell::tr("West") << ApplicationShell::tr("South-West")
+				<< ApplicationShell::tr("South") << ApplicationShell::tr("South-East") << ApplicationShell::tr("Up")
+				<< ApplicationShell::tr("Down");
+	}
+}
+
+QString choiceLabelForRawValue(const QString& rawValue, const QStringList& values, const QStringList& labels)
+{
+	const QString trimmed = rawValue.trimmed();
+	if (trimmed.isEmpty()) {
+		return {};
+	}
+	for (qsizetype i = 0; i < values.size() && i < labels.size(); ++i) {
+		if (values.at(i).compare(trimmed, Qt::CaseInsensitive) == 0) {
+			return labels.at(i);
+		}
+	}
+	return {};
+}
+
 // Colour keys are read and written by core/level_entity_colour.h, shared
 // with Set Entity Colour and the `map entity-colour` command.
 
-// Only the Value column of a property row is editable. A row with
-// suggestions gets a completer that opens with all of them, so a target can be
-// picked from the names the map already uses.
+// Only the Value column of a property row is editable. Choice, Boolean, and
+// Angle rows display "raw — Label" while keeping the pure raw value in the
+// model and edit through an editable combo box. Other rows with suggestions
+// get a completer that opens with all of them, so targets and materials can be
+// picked from the map or package.
 class PropertyValueDelegate final : public QStyledItemDelegate {
 public:
 	using QStyledItemDelegate::QStyledItemDelegate;
+
+	void initStyleOption(QStyleOptionViewItem* option, const QModelIndex& index) const override
+	{
+		QStyledItemDelegate::initStyleOption(option, index);
+		if (index.column() != 1) {
+			return;
+		}
+		const QStringList choiceValues = index.data(kChoiceValuesRole).toStringList();
+		const QStringList choiceLabels = index.data(kChoiceLabelsRole).toStringList();
+		if (choiceValues.isEmpty() || choiceLabels.isEmpty()) {
+			return;
+		}
+		const QString raw = index.data(Qt::DisplayRole).toString();
+		const QString label = choiceLabelForRawValue(raw, choiceValues, choiceLabels);
+		if (!label.isEmpty() && label.compare(raw.trimmed(), Qt::CaseInsensitive) != 0) {
+			option->text = QStringLiteral("%1 — %2").arg(raw, label);
+		}
+	}
 
 	QWidget* createEditor(QWidget* parent, const QStyleOptionViewItem& option, const QModelIndex& index) const override
 	{
 		if (index.column() != 1) {
 			return nullptr;
+		}
+		const QStringList choiceValues = index.data(kChoiceValuesRole).toStringList();
+		const QStringList choiceLabels = index.data(kChoiceLabelsRole).toStringList();
+		if (!choiceValues.isEmpty() && choiceValues.size() == choiceLabels.size()) {
+			auto* combo = new QComboBox(parent);
+			combo->setObjectName(QStringLiteral("valueChoiceEditor"));
+			combo->setEditable(true);
+			combo->setInsertPolicy(QComboBox::NoInsert);
+			for (qsizetype i = 0; i < choiceValues.size(); ++i) {
+				const QString& val = choiceValues.at(i);
+				const QString& lbl = choiceLabels.at(i);
+				const QString text = lbl.compare(val, Qt::CaseInsensitive) == 0 ? val : QStringLiteral("%1 — %2").arg(val, lbl);
+				combo->addItem(text, val);
+			}
+			combo->setAccessibleDescription(ApplicationShell::tr("Choose a documented value or type a custom override."));
+			QTimer::singleShot(0, combo, [combo]() {
+				if (combo->hasFocus() || (combo->lineEdit() && combo->lineEdit()->hasFocus())) {
+					combo->showPopup();
+				}
+			});
+			return combo;
 		}
 		QWidget* editor = QStyledItemDelegate::createEditor(parent, option, index);
 		const QStringList suggestions = index.data(kValueSuggestionsRole).toStringList();
@@ -1298,6 +1385,41 @@ public:
 			});
 		}
 		return editor;
+	}
+
+	void setEditorData(QWidget* editor, const QModelIndex& index) const override
+	{
+		if (auto* combo = qobject_cast<QComboBox*>(editor)) {
+			const QString raw = index.data(Qt::EditRole).toString();
+			const int match = combo->findData(raw, Qt::UserRole, Qt::MatchFixedString);
+			if (match >= 0) {
+				combo->setCurrentIndex(match);
+			} else {
+				combo->setEditText(raw);
+			}
+			if (combo->lineEdit()) {
+				combo->lineEdit()->selectAll();
+			}
+			return;
+		}
+		QStyledItemDelegate::setEditorData(editor, index);
+	}
+
+	void setModelData(QWidget* editor, QAbstractItemModel* model, const QModelIndex& index) const override
+	{
+		if (auto* combo = qobject_cast<QComboBox*>(editor)) {
+			const QString typed = combo->currentText().trimmed();
+			QString raw = typed;
+			const int byText = combo->findText(typed, Qt::MatchFixedString);
+			if (byText >= 0) {
+				raw = combo->itemData(byText, Qt::UserRole).toString();
+			} else if (const qsizetype sep = typed.indexOf(QStringLiteral(" — ")); sep > 0) {
+				raw = typed.left(sep).trimmed();
+			}
+			model->setData(index, raw, Qt::EditRole);
+			return;
+		}
+		QStyledItemDelegate::setModelData(editor, model, index);
 	}
 };
 
@@ -8710,18 +8832,31 @@ QString ApplicationShell::selectedLevelMapObjectSelector() const
 
 QStringList ApplicationShell::entityValueSuggestions(const QString& className, const QString& key) const
 {
-	static const QStringList targetKeys {QStringLiteral("target"), QStringLiteral("killtarget"), QStringLiteral("pathtarget"),
-		QStringLiteral("combattarget"), QStringLiteral("deathtarget")};
+	static const QStringList targetKeys {QStringLiteral("target"), QStringLiteral("target2"), QStringLiteral("target3"), QStringLiteral("target4"),
+		QStringLiteral("killtarget"), QStringLiteral("pathtarget"), QStringLiteral("combattarget"), QStringLiteral("deathtarget"),
+		QStringLiteral("master"), QStringLiteral("changetarget"), QStringLiteral("used_by")};
 	const QString lowered = key.trimmed().toLower();
 	QStringList suggestions;
 	if (m_levelMapDocument.format == LevelMapFormat::DoomWad) {
 		return suggestions;
 	}
-	// idTech4 links point at entity names: target, target<N> and bind offer
-	// the names in the map; name offers names that something points at but no
-	// entity carries yet.
+	EntityKeyDefinition declared;
+	bool hasDeclared = false;
+	for (const EntityClassDefinition& definition : m_entityDefinitions.classes) {
+		if (definition.className.compare(className, Qt::CaseInsensitive) == 0) {
+			hasDeclared = definition.keyForName(key, &declared);
+			break;
+		}
+	}
+	const bool isDeclaredTargetDest = hasDeclared && declared.type == EntityKeyType::TargetDestination;
+	const bool isDeclaredTargetSrc = hasDeclared && declared.type == EntityKeyType::TargetSource;
+
+	// idTech4 links point at entity names: target, target<N>, bind, and any
+	// TargetDestination key offer the names in the map; name offers names that
+	// something points at but no entity carries yet.
 	if (levelMapIsIdTech4(m_levelMapDocument)
-		&& (!levelMapIdTech4LinkKind(lowered).isEmpty() || lowered == QLatin1String(kLevelMapIdTech4NameKey))) {
+		&& (isDeclaredTargetDest || isDeclaredTargetSrc || !levelMapIdTech4LinkKind(lowered).isEmpty()
+			|| lowered == QLatin1String(kLevelMapIdTech4NameKey))) {
 		QSet<QString> named;
 		QSet<QString> targeted;
 		for (const LevelMapEntity& entity : m_levelMapDocument.entities) {
@@ -8734,12 +8869,12 @@ QStringList ApplicationShell::entityValueSuggestions(const QString& className, c
 				}
 			}
 		}
-		const QSet<QString> pool = lowered == QLatin1String(kLevelMapIdTech4NameKey) ? targeted - named : named;
+		const QSet<QString> pool = (lowered == QLatin1String(kLevelMapIdTech4NameKey) || isDeclaredTargetSrc) ? targeted - named : named;
 		suggestions = QStringList(pool.cbegin(), pool.cend());
 		suggestions.sort(Qt::CaseInsensitive);
 		return suggestions;
 	}
-	if (targetKeys.contains(lowered) || lowered == QStringLiteral("targetname")) {
+	if (isDeclaredTargetDest || isDeclaredTargetSrc || targetKeys.contains(lowered) || lowered == QStringLiteral("targetname")) {
 		QSet<QString> named;
 		QSet<QString> targeted;
 		for (const LevelMapEntity& entity : m_levelMapDocument.entities) {
@@ -8749,7 +8884,7 @@ QStringList ApplicationShell::entityValueSuggestions(const QString& className, c
 					continue;
 				}
 				const QString propertyKey = property.key.toLower();
-				if (propertyKey == QStringLiteral("targetname")) {
+				if (propertyKey == QStringLiteral("targetname") || propertyKey == QStringLiteral("npc_targetname")) {
 					named.insert(value);
 				} else if (targetKeys.contains(propertyKey)) {
 					targeted.insert(value);
@@ -8758,22 +8893,26 @@ QStringList ApplicationShell::entityValueSuggestions(const QString& className, c
 		}
 		// A target picks a name that exists; a targetname picks a name that
 		// something already fires at but nothing carries yet.
-		const QSet<QString> pool = lowered == QStringLiteral("targetname") ? targeted - named : named;
+		const QSet<QString> pool = (lowered == QStringLiteral("targetname") || isDeclaredTargetSrc) ? targeted - named : named;
 		suggestions = QStringList(pool.cbegin(), pool.cend());
 		suggestions.sort(Qt::CaseInsensitive);
 		return suggestions;
 	}
-	for (const EntityClassDefinition& definition : m_entityDefinitions.classes) {
-		if (definition.className.compare(className, Qt::CaseInsensitive) != 0) {
-			continue;
+	if (hasDeclared) {
+		QStringList choiceValues;
+		QStringList choiceLabels;
+		populateEntityKeyChoices(declared, &choiceValues, &choiceLabels);
+		if (!choiceValues.isEmpty()) {
+			return choiceValues;
 		}
-		EntityKeyDefinition declared;
-		if (definition.keyForName(key, &declared)) {
-			for (const EntityKeyChoice& choice : declared.choices) {
-				suggestions << choice.value;
+		if (declared.type == EntityKeyType::Texture && !m_levelPackageTextureNames.isEmpty()) {
+			const qsizetype limit = std::min<qsizetype>(m_levelPackageTextureNames.size(), 200);
+			suggestions.reserve(limit);
+			for (qsizetype i = 0; i < limit; ++i) {
+				suggestions << m_levelPackageTextureNames.at(i);
 			}
+			return suggestions;
 		}
-		break;
 	}
 	return suggestions;
 }
@@ -26750,6 +26889,31 @@ void ApplicationShell::refreshEntityInspector(const QStringList* textureNames)
 	QTreeWidgetItem* keyGroup = propertyGroup(m_entityInspector, tr("Keys (%1)").arg(selected->properties.size()));
 	QTreeWidgetItem* current = nullptr;
 	QSet<QString> setKeys;
+	const auto attachKeyEditorMeta = [&](QTreeWidgetItem* row, const QString& keyName, const QString& currentVal, const EntityKeyDefinition* declared) {
+		if (declared) {
+			QStringList cVals;
+			QStringList cLabels;
+			populateEntityKeyChoices(*declared, &cVals, &cLabels);
+			if (!cVals.isEmpty()) {
+				row->setData(1, kChoiceValuesRole, cVals);
+				row->setData(1, kChoiceLabelsRole, cLabels);
+				const QString lbl = choiceLabelForRawValue(currentVal, cVals, cLabels);
+				if (!lbl.isEmpty()) {
+					row->setData(1, Qt::AccessibleTextRole, QStringLiteral("%1 — %2").arg(currentVal, lbl));
+				}
+			}
+		}
+		const bool colorKey = (declared && declared->type == EntityKeyType::Color) || isLevelEntityColourKeyName(keyName);
+		if (colorKey) {
+			row->setData(1, kColorKeyRole, true);
+			LevelEntityColour color;
+			const QString sample = !currentVal.trimmed().isEmpty() ? currentVal : (declared ? declared->defaultValue : QString());
+			if (parseLevelEntityColour(sample, &color)) {
+				row->setData(1, Qt::DecorationRole, color.color());
+			}
+			row->setToolTip(1, tr("%1\nDouble-click to pick the colour; Enter edits the numbers.").arg(row->toolTip(1)));
+		}
+	};
 	for (const LevelMapProperty& property : selected->properties) {
 		setKeys.insert(property.key.toLower());
 		const QString help = known ? entityKeyHelpText(definition, property.key) : QString();
@@ -26759,16 +26923,9 @@ void ApplicationShell::refreshEntityInspector(const QStringList* textureNames)
 		row->setData(0, Qt::UserRole, property.key);
 		row->setData(1, Qt::UserRole, property.value);
 		row->setData(1, kValueSuggestionsRole, entityValueSuggestions(selected->className, property.key));
-		// A colour key shows its colour beside the numbers.
 		EntityKeyDefinition declared;
-		const bool colorKey = (known && definition.keyForName(property.key, &declared) && declared.type == EntityKeyType::Color)
-			|| isLevelEntityColourKeyName(property.key);
-		LevelEntityColour color;
-		if (colorKey && parseLevelEntityColour(property.value, &color)) {
-			row->setData(1, Qt::DecorationRole, color.color());
-			row->setData(1, kColorKeyRole, true);
-			row->setToolTip(1, tr("%1\nDouble-click to pick the colour; Enter edits the numbers.").arg(row->toolTip(1)));
-		}
+		const bool hasDeclared = known && definition.keyForName(property.key, &declared);
+		attachKeyEditorMeta(row, property.key, property.value, hasDeclared ? &declared : nullptr);
 		// Set on the entity rather than a class default: Delete removes it.
 		row->setData(0, Qt::UserRole + 2, true);
 		if (property.key == previousKey) {
@@ -26777,24 +26934,40 @@ void ApplicationShell::refreshEntityInspector(const QStringList* textureNames)
 	}
 
 	// Keys the class declares but this entity leaves at their defaults; editing
-	// one sets it.
+	// one sets it. Missing required keys sort to the top and auto-expand the
+	// section so mappers see them immediately.
 	if (known) {
 		QVector<const EntityKeyDefinition*> available;
+		bool anyMissingRequired = false;
 		for (const EntityKeyDefinition& key : definition.keys) {
 			if (!setKeys.contains(key.key.toLower()) && key.key.compare(QStringLiteral("spawnflags"), Qt::CaseInsensitive) != 0) {
 				available.push_back(&key);
+				anyMissingRequired = anyMissingRequired || key.required;
 			}
 		}
+		std::stable_sort(available.begin(), available.end(), [](const EntityKeyDefinition* a, const EntityKeyDefinition* b) {
+			return a->required && !b->required;
+		});
 		if (!available.isEmpty()) {
 			QTreeWidgetItem* defaultsGroup = propertyGroup(m_entityInspector, tr("Defaults (%1)").arg(available.size()));
-			defaultsGroup->setExpanded(false);
+			defaultsGroup->setExpanded(anyMissingRequired);
 			for (const EntityKeyDefinition* key : available) {
-				QTreeWidgetItem* row = propertyRow(defaultsGroup, key->key, key->defaultValue,
-					key->description.isEmpty() ? tr("%1 (%2), not set").arg(key->key, key->typeId) : tr("%1 (%2), not set\n%3").arg(key->key, key->typeId, key->description));
+				QString tip = key->description.isEmpty()
+					? tr("%1 (%2), not set").arg(key->key, key->typeId)
+					: tr("%1 (%2), not set\n%3").arg(key->key, key->typeId, key->description);
+				if (!key->choices.isEmpty()) {
+					QStringList opts;
+					for (const EntityKeyChoice& choice : key->choices) {
+						opts << QStringLiteral("%1 = %2").arg(choice.value, choice.label);
+					}
+					tip += QStringLiteral("\n") + tr("Choices: %1").arg(opts.join(QStringLiteral(", ")));
+				}
+				QTreeWidgetItem* row = propertyRow(defaultsGroup, key->key, key->defaultValue, tip);
 				row->setFlags(row->flags() | Qt::ItemIsEditable);
 				row->setData(0, Qt::UserRole, key->key);
 				row->setData(1, Qt::UserRole, QString());
 				row->setData(1, kValueSuggestionsRole, entityValueSuggestions(selected->className, key->key));
+				attachKeyEditorMeta(row, key->key, key->defaultValue, key);
 				row->setForeground(0, muted);
 				row->setForeground(1, muted);
 				if (key->required) {
@@ -26945,6 +27118,16 @@ void ApplicationShell::refreshMultiEntityInspector(const QVector<int>& entityIds
 		row->setData(1, Qt::UserRole, uniform ? valueCounts.firstKey() : QString());
 		row->setData(1, kMultiValueRole, !uniform);
 		row->setData(1, kValueSuggestionsRole, entityValueSuggestions(primary->className, key));
+		EntityKeyDefinition declared;
+		if (known && definition.keyForName(key, &declared)) {
+			QStringList cVals;
+			QStringList cLabels;
+			populateEntityKeyChoices(declared, &cVals, &cLabels);
+			if (!cVals.isEmpty()) {
+				row->setData(1, kChoiceValuesRole, cVals);
+				row->setData(1, kChoiceLabelsRole, cLabels);
+			}
+		}
 		// Delete takes it off every one that sets it.
 		row->setData(0, Qt::UserRole + 2, true);
 		if (!uniform) {
@@ -26979,6 +27162,15 @@ void ApplicationShell::refreshMultiEntityInspector(const QVector<int>& entityIds
 				row->setData(0, Qt::UserRole, key->key);
 				row->setData(1, Qt::UserRole, QString());
 				row->setData(1, kValueSuggestionsRole, entityValueSuggestions(primary->className, key->key));
+				{
+					QStringList cVals;
+					QStringList cLabels;
+					populateEntityKeyChoices(*key, &cVals, &cLabels);
+					if (!cVals.isEmpty()) {
+						row->setData(1, kChoiceValuesRole, cVals);
+						row->setData(1, kChoiceLabelsRole, cLabels);
+					}
+				}
 				row->setForeground(0, muted);
 				row->setForeground(1, muted);
 				if (key->required) {

@@ -23,13 +23,15 @@ struct PackBox {
 
 enum class PackEntityRowKind {
 	Class,
-	Extend, // Overlay extra keys/flags/defaults onto an existing class (mods).
+	Extend,       // Overlay extra keys/flags/defaults onto an existing class (mods).
+	ExtendPrefix, // Overlay extra keys/flags/defaults onto all classes matching comma-separated prefixes ("*" = all non-worldspawn).
 	Key,
 	Choice,
 	Default,
 	Flag,
 	Shared,
 	SpawnClass,
+	ScriptObject,
 	EditorFlags,
 };
 
@@ -77,6 +79,15 @@ constexpr PackEntityRow packExtend(const char* name, const char* description = "
 	PackEntityRow row;
 	row.kind = PackEntityRowKind::Extend;
 	row.name = name;
+	row.text = description;
+	return row;
+}
+
+constexpr PackEntityRow packExtendPrefix(const char* prefixes, const char* description = "")
+{
+	PackEntityRow row;
+	row.kind = PackEntityRowKind::ExtendPrefix;
+	row.name = prefixes;
 	row.text = description;
 	return row;
 }
@@ -143,6 +154,14 @@ constexpr PackEntityRow packSpawnClass(const char* spawnClass, const char* defau
 	row.kind = PackEntityRowKind::SpawnClass;
 	row.name = spawnClass;
 	row.value = defaultMaterial;
+	return row;
+}
+
+constexpr PackEntityRow packScriptObject(const char* scriptObject)
+{
+	PackEntityRow row;
+	row.kind = PackEntityRowKind::ScriptObject;
+	row.name = scriptObject;
 	return row;
 }
 

@@ -74,19 +74,35 @@ int main(int argc, char** argv)
 	// 1. map packs --json
 	{
 		const CliRun r = runCli(binary, {QStringLiteral("map"), QStringLiteral("packs"), QStringLiteral("--json")});
-		ok &= expect(r.exitCode == 0 && r.json.value(QStringLiteral("gameCount")).toInt() >= 31
-				&& r.json.value(QStringLiteral("modCount")).toInt() >= 42,
-			"map packs --json reports all 31+ game packs and 42+ mod packs", QString::fromUtf8(r.stderrBytes));
+		ok &= expect(r.exitCode == 0 && r.json.value(QStringLiteral("gameCount")).toInt() >= 38
+				&& r.json.value(QStringLiteral("modCount")).toInt() >= 60,
+			"map packs --json reports all 38+ game packs and 60+ mod packs", QString::fromUtf8(r.stderrBytes));
 	}
 
 	// 2. map packs --engine idtech1 --json and --game quake --json
 	{
 		const CliRun r1 = runCli(binary, {QStringLiteral("map"), QStringLiteral("packs"), QStringLiteral("--engine"), QStringLiteral("idtech1"), QStringLiteral("--json")});
-		ok &= expect(r1.exitCode == 0 && r1.json.value(QStringLiteral("gameCount")).toInt() >= 7, "map packs --engine idtech1 lists 7+ games");
+		ok &= expect(r1.exitCode == 0 && r1.json.value(QStringLiteral("gameCount")).toInt() >= 8, "map packs --engine idtech1 lists 8+ games including Doom 64");
 
 		const CliRun r2 = runCli(binary, {QStringLiteral("map"), QStringLiteral("packs"), QStringLiteral("--game"), QStringLiteral("quake"), QStringLiteral("--json")});
-		ok &= expect(r2.exitCode == 0 && r2.json.value(QStringLiteral("gameCount")).toInt() == 1 && r2.json.value(QStringLiteral("modCount")).toInt() >= 9,
-			"map packs --game quake lists Quake and its compatible mods");
+		ok &= expect(r2.exitCode == 0 && r2.json.value(QStringLiteral("gameCount")).toInt() == 1 && r2.json.value(QStringLiteral("modCount")).toInt() >= 12,
+			"map packs --game quake lists Quake and its 12+ compatible mods (including Re-release & MG1)");
+
+		const CliRun r3 = runCli(binary, {
+			QStringLiteral("map"), QStringLiteral("pack-inspect"), QStringLiteral("quake2"),
+			QStringLiteral("--mods"), QStringLiteral("mod-q2-rerelease,mod-q2-muffmode"),
+			QStringLiteral("--class"), QStringLiteral("info_player_arena"), QStringLiteral("--json"),
+		});
+		ok &= expect(r3.exitCode == 0 && r3.json.value(QStringLiteral("className")).toString() == QStringLiteral("info_player_arena"),
+			"map pack-inspect --class resolves Muff Mode info_player_arena");
+
+		const CliRun r4 = runCli(binary, {
+			QStringLiteral("map"), QStringLiteral("pack-inspect"), QStringLiteral("quake4"),
+			QStringLiteral("--mods"), QStringLiteral("mod-q4-awakening"),
+			QStringLiteral("--class"), QStringLiteral("monster_valkaryne"), QStringLiteral("--json"),
+		});
+		ok &= expect(r4.exitCode == 0 && r4.json.value(QStringLiteral("className")).toString() == QStringLiteral("monster_valkaryne"),
+			"map pack-inspect --class resolves Quake 4: The Awakening monster_valkaryne");
 	}
 
 	// 3. map pack-inspect with stacked mods + class/thing queries + exports

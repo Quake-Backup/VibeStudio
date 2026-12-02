@@ -11,6 +11,7 @@
 #include <QPushButton>
 #include <QTabWidget>
 #include <QTemporaryDir>
+#include <QTextBrowser>
 #include <QToolButton>
 #include <QTranslator>
 #include <QTreeWidget>
@@ -79,17 +80,20 @@ int main(int argc, char** argv)
 		auto* mods = dialog.findChild<QListWidget*>(QStringLiteral("packBrowserMods"));
 		auto* tabs = dialog.findChild<QTabWidget*>(QStringLiteral("packBrowserPreviewTabs"));
 		auto* entitiesTree = dialog.findChild<QTreeWidget*>(QStringLiteral("packBrowserEntitiesTree"));
+		auto* entityDetails = dialog.findChild<QTextBrowser*>(QStringLiteral("packBrowserEntityDetails"));
 		auto* applyBtn = dialog.findChild<QPushButton*>(QStringLiteral("packBrowserApply"));
 
-		ok &= expect(filter && engine && tree && mods && tabs && entitiesTree && applyBtn, "pack browser core widgets exist");
-		if (!filter || !engine || !tree || !mods || !tabs || !entitiesTree || !applyBtn) {
+		ok &= expect(filter && engine && tree && mods && tabs && entitiesTree && entityDetails && applyBtn, "pack browser core widgets exist");
+		if (!filter || !engine || !tree || !mods || !tabs || !entitiesTree || !entityDetails || !applyBtn) {
 			return EXIT_FAILURE;
 		}
-		ok &= expect(!filter->accessibleName().isEmpty() && !tree->accessibleName().isEmpty() && !mods->accessibleName().isEmpty(),
+		ok &= expect(!filter->accessibleName().isEmpty() && !tree->accessibleName().isEmpty() && !mods->accessibleName().isEmpty()
+				&& !entityDetails->accessibleName().isEmpty(),
 			"pack browser controls expose accessible names");
 		ok &= expect(dialog.selectedGamePackId() == QStringLiteral("quake"), "initial game pack selected");
 		ok &= expect(dialog.selectedModPackIds().contains(QStringLiteral("mod-quake-ad")), "initial mod pack checked");
 		ok &= expect(entitiesTree->topLevelItemCount() > 50, "Quake + AD preview lists merged entities", QString::number(entitiesTree->topLevelItemCount()));
+		ok &= expect(!entityDetails->toPlainText().trimmed().isEmpty(), "entity details pane populates automatically for selected entity");
 
 		// Check a second compatible mod pack (Copper) live and verify composition updates.
 		for (int row = 0; row < mods->count(); ++row) {
@@ -138,10 +142,10 @@ int main(int argc, char** argv)
 		auto* marker = dialog.findChild<QLineEdit*>(QStringLiteral("newMapMarker"));
 		ok &= expect(game && mods && marker, "NewLevelMapDialog includes game, mods, and marker controls");
 		if (game && mods && marker) {
-			ok &= expect(game->count() >= 31, "NewLevelMapDialog offers all 31+ game packs", QString::number(game->count()));
+			ok &= expect(game->count() >= 38, "NewLevelMapDialog offers all 38+ game packs", QString::number(game->count()));
 			game->setCurrentIndex(game->findData(QStringLiteral("quake")));
 			app.processEvents();
-			ok &= expect(mods->isVisible() && mods->count() >= 8, "Quake displays compatible mod packs in New Map dialog");
+			ok &= expect(mods->isVisible() && mods->count() >= 12, "Quake displays compatible mod packs including Re-release and MG1 in New Map dialog");
 			for (int row = 0; row < mods->count(); ++row) {
 				if (mods->item(row)->data(Qt::UserRole).toString() == QStringLiteral("mod-quake-ad")) {
 					mods->item(row)->setCheckState(Qt::Checked);
@@ -230,6 +234,23 @@ int main(int argc, char** argv)
 		}
 		ok &= expect(paletteContains(QStringLiteral("Ettin")) && paletteContains(QStringLiteral("Korax")),
 			"shell palette switches to Hexen DoomEd things");
+
+		// Switch to Quake II + Muff Mode and verify Entity Inspector exposes Choices / Boolean key metadata cleanly.
+		ok &= expect(shell.saveLevelDocument(temp.filePath(QStringLiteral("hexen_test.wad")), true, &error),
+			"ApplicationShell saves Hexen document", error);
+		LevelMapCreateRequest muffReq;
+		muffReq.game = QStringLiteral("quake2");
+		muffReq.modPacks = {QStringLiteral("mod-q2-rerelease"), QStringLiteral("mod-q2-muffmode")};
+		muffReq.name = QStringLiteral("muff_arena");
+		muffReq.starterRoom = true;
+		ok &= expect(shell.createLevelDocument(muffReq, &error), "ApplicationShell creates Quake II + Muff Mode document", error);
+		app.processEvents();
+		if (badge) {
+			ok &= expect(badge->text().contains(QStringLiteral("Quake II")) && badge->text().contains(QStringLiteral("Muff Mode")),
+				"document bar badge reflects Quake II + Muff Mode", badge->text());
+		}
+		ok &= expect(paletteContains(QStringLiteral("info_player_arena")) && paletteContains(QStringLiteral("info_eyecam")),
+			"shell palette exposes Muff Mode entities (info_player_arena, info_eyecam)");
 	}
 
 	return ok ? EXIT_SUCCESS : EXIT_FAILURE;

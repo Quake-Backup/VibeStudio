@@ -44,10 +44,11 @@ project-aware game management.
   installation root, optional executable, base/mod package paths, palette
   default, compiler-profile default, read-only state, hidden state, and
   timestamps.
-- Known game keys include `custom`, `doom`, `heretic-hexen`, `strife`, `quake`,
-  `hexen2`, `halflife`, `quake2`, `heretic2`, `sin`, `kingpin`, `daikatana`,
-  `sof`, `quake3`, `rtcw`, `wolfet`, `jk2`, `ja`, `stvef`, `sof2`, `mohaa`,
-  `openarena`, `xonotic`, `doom3`, `quake4`, `prey`, `darkmod` and `etqw`.
+- Known game keys include `custom`, `doom`, `heretic-hexen`, `strife`, `doom64`,
+  `quake`, `hexen2`, `halflife`, `quake2`, `heretic2`, `sin`, `kingpin`,
+  `daikatana`, `sof`, `quake3`, `rtcw`, `wolfet`, `jk2`, `ja`, `stvef`, `ef2`,
+  `sof2`, `mohaa`, `cod1`, `alice`, `fakk2`, `openarena`, `xonotic`,
+  `tremulous`, `doom3`, `quake4`, `prey`, `darkmod`, `etqw` and `wolf2009`.
 - Validation is read-only: it checks the root path, optional executable, saved
   package paths, expected base package hints, and whether the engine family is
   still generic.

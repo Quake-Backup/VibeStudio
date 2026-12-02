@@ -749,6 +749,120 @@ constexpr PackDoomSpecialSpec kHexenSectorSpecials[] = {
 	{1024, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Secret (ZDoom/UDMF)"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Secrets"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Secret sector flag for Hexen/UDMF maps.")},
 };
 
+constexpr PackTagSpec kIdTech1SmartTags[] = {
+	{QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Sky Flats"), LevelFilterTagMatch::Texture, "f_sky*", "F_SKY1"},
+	{QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Liquids & Nukage"), LevelFilterTagMatch::Texture, "fwater*,nukage*,slime*,lava*,blood*,fltwawa*,fltlava*,fltsludge*", ""},
+	{QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Doors & Tracks"), LevelFilterTagMatch::Texture, "bigdoor*,door*,doortrak,exitdoor", ""},
+	{QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Switches"), LevelFilterTagMatch::Texture, "sw1*,sw2*", ""},
+	{QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Gates & Midtextures"), LevelFilterTagMatch::Texture, "mid*,step*,support*", ""},
+};
+
+constexpr PackFlagSpec kDoom64ThingFlags[] = {
+	{0x0001u, "skill12", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Skill 1-2 (Be Gentle / Bring It On)"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Appears on easy difficulties.")},
+	{0x0002u, "skill3", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Skill 3 (I Own Doom)"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Appears on normal difficulty.")},
+	{0x0004u, "skill45", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Skill 4-5 (Watch Me Die)"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Appears on hard difficulties.")},
+	{0x0008u, "ambush", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Ambush / Deaf"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Monster waits for line of sight.")},
+	{0x0010u, "multiplayer", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Multiplayer Only"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Appears only in multiplayer.")},
+	{0x0020u, "spawn-on-trigger", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Spawn on Trigger"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Remains absent until spawned by a macro or trigger matching its TID.")},
+	{0x0040u, "trigger-on-touch", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Trigger on Touch"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Fires linedef/macro special matching TID when touched or picked up.")},
+	{0x0080u, "trigger-on-death", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Trigger on Death"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Fires macro matching TID when all monsters with this TID die.")},
+	{0x0100u, "nightmare", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Nightmare Variant"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Renders translucent with doubled speed and health (Doom 64 Nightmare flag).")},
+};
+
+constexpr PackFlagSpec kDoom64LinedefFlags[] = {
+	{0x0001u, "impassable", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Impassable"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Blocks players and monsters.")},
+	{0x0002u, "block-monsters", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Block Monsters"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Blocks monsters while allowing players through.")},
+	{0x0004u, "two-sided", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Two-Sided"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Connects front and back sectors.")},
+	{0x0008u, "upper-unpegged", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Upper Unpegged"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Anchors upper wall texture from top.")},
+	{0x0010u, "lower-unpegged", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Lower Unpegged"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Anchors lower wall texture from bottom.")},
+	{0x0020u, "secret", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Secret"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Draws as solid wall on the automap.")},
+	{0x0040u, "block-sound", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Block Sound"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Second boundary stops monster sound propagation.")},
+	{0x0080u, "not-on-map", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Hidden on Automap"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Never drawn on the automap.")},
+	{0x0100u, "already-on-map", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Initially Shown on Automap"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Shown on automap from level start.")},
+	{0x0200u, "render-midtex", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Render Midtexture"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Draws midtexture across a two-sided linedef (Doom 64).")},
+	{0x0400u, "no-occlusion", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "No Occlusion"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Prevents closed doors/sky walls from occluding behind the line.")},
+	{0x0800u, "block-projectiles", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Block Projectiles"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Stops projectiles and hitscans.")},
+	{0x1000u, "mirror-horiz", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Mirror Horizontally"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Flips wall texture horizontally.")},
+	{0x2000u, "mirror-vert", QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Mirror Vertically"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Flips wall texture vertically.")},
+};
+
+constexpr PackDoomThingSpec kDoom64ExtraThings[] = {
+	{64, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Nightmare Imp"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Monsters"), 20, 56, 150, 90, 220, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Translucent high-speed purple Doom 64 Imp firing fast violet plasma bolts.")},
+	{2027, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Unmaker"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Weapons"), 20, 16, 255, 80, 80, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Ancient demonic laser weapon powered up by the three Demon Keys.")},
+	{3007, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Mother Demon"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Bosses"), 60, 110, 255, 50, 120, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Final boss of Doom 64 firing homing fireballs and ground flame waves.")},
+	{4001, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Orange Demon Key"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Artifacts"), 20, 24, 255, 160, 40, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "First Demon Artifact upgrading the Unmaker fire rate and closing Hectic/Absolution gates.")},
+	{4002, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Purple Demon Key"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Artifacts"), 20, 24, 190, 80, 255, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Second Demon Artifact splitting the Unmaker beam into twin streams.")},
+	{4003, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Cyan Demon Key"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Artifacts"), 20, 24, 70, 220, 255, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Third Demon Artifact firing triple-beam Unmaker lasers.")},
+	{899, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Macro Camera"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Doom 64 Logic"), 16, 16, 100, 210, 255, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Cutscene/macro viewpoint targeted by Doom 64 camera specials.")},
+	{900, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Dart Shooter"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Doom 64 Logic"), 16, 16, 255, 140, 60, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Wall trap spawning darts or fireballs when triggered by a Doom 64 macro.")},
+	{901, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Laser Emitter"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Doom 64 Logic"), 16, 16, 255, 60, 60, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Doom 64 laser beam trap source.")},
+};
+
+constexpr PackDoomSpecialSpec kDoom64LineSpecials[] = {
+	{200, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Modify Light Colour"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Doom 64 Lighting"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Copies Doom 64 RGB sector lighting from a control sector into the tagged sector.")},
+	{201, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Set Camera View"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Doom 64 Macros"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Switches player camera to the Macro Camera with matching TID.")},
+	{202, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Move Camera"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Doom 64 Macros"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Pans the active Doom 64 macro camera toward a target TID.")},
+	{204, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Spawn Thing by TID"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Doom 64 Macros"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Spawns hidden Spawn-on-Trigger things carrying the matching TID.")},
+	{214, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Fire Dart / Projectile"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Doom 64 Traps"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Fires a dart trap from Dart Shooters with the matching TID.")},
+	{218, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Modify Line Flags"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Doom 64 Macros"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Copies linedef blocking/rendering flags onto tagged lines.")},
+	{223, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Trigger Macro 1"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Doom 64 Macros"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Executes Doom 64 scripted macro sequence #1 (256+ selects additional macros).")},
+	{241, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Split Door Open"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Doom 64 Doors"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Opens a Doom 64 split floor-and-ceiling door simultaneously.")},
+	{242, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Split Door Raise"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Doom 64 Doors"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Opens a split door, waits, and closes floor and ceiling back together.")},
+};
+
+constexpr PackDoomSpecialSpec kDoom64SectorSpecials[] = {
+	{0, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Normal"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "General"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Standard Doom 64 RGB-lit sector.")},
+	{1, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Light Flicker (Random)"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Lighting"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Randomly flickers sector lighting.")},
+	{2, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Light Strobe (Fast)"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Lighting"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Fast strobe light pulse.")},
+	{3, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Light Strobe (Slow)"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Lighting"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Slow strobe light pulse.")},
+	{5, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Damage -10% Health"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Damage"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Medium damaging slime or lava sector.")},
+	{7, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Damage -5% Health"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Damage"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Light damaging nukage sector.")},
+	{8, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Light Glow"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Lighting"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Smoothly oscillates sector light level.")},
+	{9, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Secret"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Secrets"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Counts toward the level secret percentage.")},
+	{16, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Damage -20% Health"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Damage"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Heavy damaging lava floor.")},
+	{17, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Light Glow (256-unit)"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Lighting"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Wide-range Doom 64 pulsing glow.")},
+	{202, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Firelight Flicker"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Lighting"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Organic torch/firelight sector flicker.")},
+};
+
+constexpr PackDoomSpecialSpec kStrifeLineSpecials[] = {
+	{1, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "DR Door Open Wait Close"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Strife Doors"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Standard repeatable door.")},
+	{11, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "W1 Change Map (Hub Exit)"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Strife Hubs"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Transitions to the map number encoded in the tag.")},
+	{40, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "W1 Split Door Open"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Strife Doors"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Splits floor down and ceiling up simultaneously.")},
+	{144, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "DR Sliding Door"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Strife Doors"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Horizontally sliding Strife tech door.")},
+	{145, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "W1 Change Map (Tag Spot)"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Strife Hubs"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Hub exit selecting destination map and arrival spot.")},
+	{148, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "W1 Raise Alarm"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Strife Security"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Triggers Order base alarm and alerts nearby Acolytes and Turrets.")},
+	{150, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "W1 Raise Alarm (Noise)"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Strife Security"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Alerts guards and plays the base Klaxon siren.")},
+	{154, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "S1 Forcefield Deactivate"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Strife Security"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Disables lethal Order energy forcefields with the matching tag.")},
+	{174, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "W1 Split Door Open (Monsters)"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Strife Doors"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Monster-usable Strife split door.")},
+	{182, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "G1 Break Glass"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Strife Destructibles"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Shatters glass pane when shot and fires tagged sector.")},
+	{186, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "W1 Hub Exit (One-Way)"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Strife Hubs"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Transfers to next Strife map on front-side crossing.")},
+	{187, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "W1 Clear Forcefield (Quest)"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Strife Quests"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Clears tagged forcefield when the required quest token is held.")},
+	{188, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "W1 Open Door (Quest)"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Strife Quests"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Opens tagged door once the player holds the required quest item.")},
+	{196, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "W1 Trigger Dialogue / Log"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Strife Quests"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Plays Blackbird voice transmission and updates mission log.")},
+	{204, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "W1 Change Music"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Strife Audio"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Switches active level soundtrack.")},
+	{212, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "W1 Destroy Power Crystal"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Strife Quests"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Completes Power Station sabotage objective when triggered.")},
+	{227, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "W1 Close Door (Quest)"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Strife Quests"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Seals tagged door once quest state is active.")},
+	{230, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "W1 Open Door (Sigil)"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Strife Quests"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Opens final Order sanctuary doors when holding the Sigil.")},
+};
+
+constexpr PackDoomSpecialSpec kStrifeSectorSpecials[] = {
+	{0, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Normal"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "General"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Standard Strife sector.")},
+	{5, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Damage -10% Health"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Damage"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Medium damaging floor.")},
+	{9, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Secret"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Secrets"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Counts toward secrets.")},
+	{15, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Instant Death (Chasm / Crush)"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Strife Hazards"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Kills actors entering the sector.")},
+	{16, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Damage -20% Health (Order Core)"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Strife Hazards"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Heavy radiation/energy hazard.")},
+	{18, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Current East"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Strife Currents"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Pushes player eastward through water/sewers.")},
+};
+
+constexpr PackDoomSpecialSpec kId24ExtraLineSpecials[] = {
+	{2048, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "ID24 Offset Floor Texture"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "ID24 Visuals"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Offsets tagged sector floor flat by linedef length and direction.")},
+	{2049, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "ID24 Offset Ceiling Texture"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "ID24 Visuals"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Offsets tagged sector ceiling flat by linedef length and direction.")},
+	{2050, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "ID24 Rotate Floor Texture"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "ID24 Visuals"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Rotates tagged sector floor flat to match linedef angle.")},
+	{2051, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "ID24 Rotate Ceiling Texture"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "ID24 Visuals"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Rotates tagged sector ceiling flat to match linedef angle.")},
+	{2057, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "ID24 Set Sector Tint / Colourmap"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "ID24 Visuals"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Applies an ID24 colourmap tint to tagged sectors.")},
+	{2069, QT_TRANSLATE_NOOP("SlopStudioGamePacks", "ID24 Change Music (Repeatable)"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "ID24 Audio"), QT_TRANSLATE_NOOP("SlopStudioGamePacks", "Changes music track when crossed (ID24 extended special).")},
+};
+
 LevelGamePack makeBaseDoomPack(const QString& id, const QString& displayName, const QString& shortName, int year, const QString& developer,
 	const QString& description, const QString& gameKey, const QStringList& expectedWads, const QString& mapMarker, const QString& paletteId,
 	const QString& wall, const QString& floor, const QString& ceiling, const QString& sky)
@@ -782,6 +896,7 @@ LevelGamePack makeBaseDoomPack(const QString& id, const QString& displayName, co
 	pack.doomLinedefFlags = makePackDoomFlags(kDoomLinedefFlags);
 	pack.doomLineSpecials = makePackDoomSpecials(kDoomLineSpecials);
 	pack.doomSectorSpecials = makePackDoomSpecials(kDoomSectorSpecials);
+	pack.filterTags = makePackFilterTags(kIdTech1SmartTags, QStringLiteral("builtin:pack:%1").arg(id));
 	return pack;
 }
 
@@ -900,6 +1015,48 @@ void appendIdTech1GamePacks(QVector<LevelGamePack>* games)
 		pack.doomThingFlags = makePackDoomFlags(kStrifeThingFlags);
 		pack.doomLinedefFlags = makePackDoomFlags(kStrifeLinedefFlags);
 		pack.doomThings = makePackDoomThings(kStrifeThings);
+		pack.doomLineSpecials = makePackDoomSpecials(kStrifeLineSpecials);
+		pack.doomSectorSpecials = makePackDoomSpecials(kStrifeSectorSpecials);
+		games->push_back(std::move(pack));
+	}
+
+	// 6. Doom 64 / Remaster (Midway / Nightdive)
+	{
+		LevelGamePack pack = makeBaseDoomPack(QStringLiteral("doom64"),
+			QCoreApplication::translate("SlopStudioGamePacks", "Doom 64 / Remaster"),
+			QCoreApplication::translate("SlopStudioGamePacks", "Doom 64"),
+			1997,
+			QStringLiteral("Midway / Nightdive Studios"),
+			QCoreApplication::translate("SlopStudioGamePacks", "Atmospheric Doom 64 campaign and 2020 Remaster with RGB sector lighting, scripted macros, Nightmare Imp, Mother Demon, Unmaker, and Demon Keys."),
+			QStringLiteral("doom64"),
+			{QStringLiteral("doom64.wad")},
+			QStringLiteral("MAP01"),
+			QStringLiteral("doom"),
+			QStringLiteral("STN_01"),
+			QStringLiteral("FLAT01"),
+			QStringLiteral("FLAT02"),
+			QStringLiteral("F_SKY1"));
+		pack.engineVariant = QCoreApplication::translate("SlopStudioGamePacks", "idTech 1 (Doom 64 / KEX)");
+		pack.doomThingFlags = makePackDoomFlags(kDoom64ThingFlags);
+		pack.doomLinedefFlags = makePackDoomFlags(kDoom64LinedefFlags);
+		for (const LevelPackDoomThing& base : makePackDoomThings(kDoom1Things)) {
+			// Doom 64 omits the Spider Mastermind (7).
+			if (base.type == 7) {
+				continue;
+			}
+			pack.doomThings.push_back(base);
+		}
+		for (const LevelPackDoomThing& extra : makePackDoomThings(kDoom2ExtraThings)) {
+			// Doom 64 replaces Arch-Vile (64) with Nightmare Imp and omits Chaingunner/Revenant/Keen/SS/Icon of Sin.
+			if (extra.type == 64 || extra.type == 65 || extra.type == 66 || extra.type == 72 || extra.type == 84
+				|| extra.type == 87 || extra.type == 88 || extra.type == 89) {
+				continue;
+			}
+			pack.doomThings.push_back(extra);
+		}
+		pack.doomThings += makePackDoomThings(kDoom64ExtraThings);
+		pack.doomLineSpecials += makePackDoomSpecials(kDoom64LineSpecials);
+		pack.doomSectorSpecials = makePackDoomSpecials(kDoom64SectorSpecials);
 		games->push_back(std::move(pack));
 	}
 
@@ -991,6 +1148,7 @@ void appendIdTech1ModPacks(QVector<LevelModPack>* mods)
 		mod.extraDoomLinedefFlags = makePackDoomFlags(kBoomExtraLinedefFlags);
 		mod.extraDoomThings = makePackDoomThings(kId24Things, mod.id);
 		mod.extraDoomLineSpecials = makePackDoomSpecials(kBoomExtraLineSpecials, mod.id);
+		mod.extraDoomLineSpecials += makePackDoomSpecials(kId24ExtraLineSpecials, mod.id);
 		mod.extraDoomSectorSpecials = makePackDoomSpecials(kBoomExtraSectorSpecials, mod.id);
 		mods->push_back(std::move(mod));
 	}
@@ -1097,6 +1255,34 @@ void appendIdTech1ModPacks(QVector<LevelModPack>* mods)
 		mod.extraDoomThings = makePackDoomThings(kBoomMbf21Things, mod.id);
 		mod.extraDoomLineSpecials = makePackDoomSpecials(kBoomExtraLineSpecials, mod.id);
 		mod.extraDoomSectorSpecials = makePackDoomSpecials(kBoomExtraSectorSpecials, mod.id);
+		mods->push_back(std::move(mod));
+	}
+
+	// 10. Doom II: No Rest for the Living
+	{
+		LevelModPack mod;
+		mod.id = QStringLiteral("mod-doom2-nrftl");
+		mod.displayName = QCoreApplication::translate("SlopStudioGamePacks", "Doom II: No Rest for the Living");
+		mod.shortName = QCoreApplication::translate("SlopStudioGamePacks", "NRFTL");
+		mod.parentGamePackIds = {QStringLiteral("doom2")};
+		mod.releaseYear = 2010;
+		mod.author = QStringLiteral("Nerve Software");
+		mod.description = QCoreApplication::translate("SlopStudioGamePacks", "Official nine-map Doom II expansion episode (MAP01–MAP09 in nerve.wad) bundled with Doom 3 BFG Edition and Doom + Doom II.");
+		mod.extraPackages = {QStringLiteral("nerve.wad")};
+		mods->push_back(std::move(mod));
+	}
+
+	// 11. Doom 64: The Lost Levels
+	{
+		LevelModPack mod;
+		mod.id = QStringLiteral("mod-doom64-lost-levels");
+		mod.displayName = QCoreApplication::translate("SlopStudioGamePacks", "Doom 64: The Lost Levels");
+		mod.shortName = QCoreApplication::translate("SlopStudioGamePacks", "Lost Levels");
+		mod.parentGamePackIds = {QStringLiteral("doom64")};
+		mod.releaseYear = 2020;
+		mod.author = QStringLiteral("Nightdive Studios");
+		mod.description = QCoreApplication::translate("SlopStudioGamePacks", "Official seven-map 2020 remaster epilogue bridging Doom 64's Mother Demon finale into the modern Doom timeline.");
+		mod.extraPackages = {QStringLiteral("doom64.wad")};
 		mods->push_back(std::move(mod));
 	}
 }
