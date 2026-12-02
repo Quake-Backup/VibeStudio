@@ -15,24 +15,27 @@ across the project, and save your place as a workspace file.
 The Workspace page is the studio's start page. Choose **Workspace** on the left rail or press
 <kbd>Ctrl</kbd>+<kbd>1</kbd>. On macOS, press <kbd>Cmd</kbd> wherever this page says <kbd>Ctrl</kbd>.
 
-- The page header holds **Open Project**, **Initialize Manifest** and **Detect Installs**.
+- The page header holds **Open Project**, **Browse Assets** (opens the current project folder on
+  the Packages page), **Initialize Manifest** and **Detect Installs**, and shows the active
+  `.slopworkspace` file and Git branch or linked worktree when applicable.
 - A tile for each work page, from **Levels** to **Build**, says what that page holds now, such as the
   open map with its entity and brush counts. Select a tile to go to its page.
 - **Project Health** collects the open project's state in five tabs (see the table below).
 - **Recent Projects** and **Game Installations** list the folders and games SlopStudio remembers.
 - **Releases** shows the project's unreleased changes and latest releases, with **Record Change…** and
   **Package and Release…**. See [Package and release](releases.md).
-- **Workspace Details** shows the manifest and health details of the open or selected project.
+- **Workspace Details** shows the manifest, active workspace file, Git worktree status and health
+  details of the open or selected project.
 - **Recent Activity** charts recent tasks with their state and duration, those of earlier sessions
   included. Select one from this session to see its full log in the Activity Center; a task from an
   earlier session keeps its result, not its log.
 
 | Tab | What it shows |
 | --- | --- |
-| **Problems** | Health warnings and the next step for each. Press <kbd>Enter</kbd> on a row to open the file it names. |
-| **Search** | Project files and entries of the open package whose path contains what you type. **Reveal** opens the containing folder; **Copy Path** copies the project or package path. |
-| **Changes** | Files Git reports as changed or staged, when the project is a Git repository and Git is installed. |
-| **Graph** | A list of how the project links to its manifest, folders, game installation and compilers. |
+| **Problems** | Health warnings and the next step for each. Press <kbd>Enter</kbd> on a row to open the file it names or run its suggested fix, such as initialising the manifest, opening a package or indexing game assets. |
+| **Search** | Project files and entries of the open package whose path contains what you type, skipping build, temporary, release output and `.slopstudio` folders. **Reveal** opens the containing folder; **Copy Path** copies the project or package path. |
+| **Changes** | Branch, linked-worktree status and project-scoped Git changes (staged, modified, untracked, renamed or conflicted), loaded in the background when Git is installed, plus clickable **Switch to worktree** rows for sibling Git worktrees. |
+| **Graph** | A list of how the project links to its manifest, active workspace, Git worktree, folders, game installation and compilers. |
 | **Timeline** | Recent project, package, setup and task events. |
 
 ## Open a project
@@ -62,9 +65,11 @@ settings. The Workspace, Build and release pages and the command line read it.
 To create or refresh it, open the project and choose **Initialize Manifest** on the Workspace header,
 or **File** > **Initialize Project Manifest** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>I</kbd>). A new
 manifest treats the whole project folder as source, uses `build` as the output folder and keeps
-temporary files in `.slopstudio/tmp`. Refreshing an existing manifest keeps its folders and records
-the game installation and editor profile you are using now, and the game when the manifest names
-none.
+temporary files in `.slopstudio/tmp`. Saving the manifest also writes `.slopstudio/.gitignore` if
+none exists yet, so temporary caches, compiler run logs, backups and staged AI copies stay out of
+Git while `project.json` and release records remain trackable. Refreshing an existing manifest keeps
+its folders and records the game installation and editor profile you are using now, and the game
+when the manifest names none.
 
 The manifest is plain JSON that you can edit in any text editor, and the Workspace page refreshes when
 it changes on disk. Paths are relative to the project folder. This is the manifest of the Quake sample
@@ -167,8 +172,9 @@ engine binaries are included.
 
 Choose **Project** > **Validate Project** to run the health checks. SlopStudio switches to the
 Workspace page and lists anything that needs attention under **Problems**: a missing manifest or
-source folder, a newer manifest version, no linked game installation, or a game whose assets are not
-indexed or whose index is out of date. Activate the asset index problem to index the game. Output
+source folder, a newer manifest version, a missing `.slopstudio/.gitignore` in a Git repository, no
+linked game installation, or a game whose assets are not indexed or whose index is out of date.
+Activate the row to apply its fix, such as initialising the manifest or indexing the game. Output
 and temporary folders that do not exist yet are not problems: they are created when first needed.
 Warnings alone do not block your work. `slopstudio --cli project validate` exits with code 4 only for blocking problems, and with code 3
 when the folder has no manifest yet.
@@ -272,23 +278,28 @@ Open documents get the change as an unsaved edit you can undo; files that are no
 straight away, keeping their encoding and line endings. If a file changed since the preview, the whole
 batch is refused, and a failure part-way does not undo files already saved: the report lists them.
 
-Search skips untitled documents, package entries and folders such as `.git`, `.slopstudio`, `build`
-and `external`. See [Code and scripts](code.md) for the editor itself.
+Search skips untitled documents, package entries, `.sloppackage` drafts, and folders such as
+`.git`, `.slopstudio`, `build`, `external`, and the project manifest's configured output, temporary
+and release output folders. See [Code and scripts](code.md) for the editor itself.
 
 ## Save and restore a workspace
 
 A workspace file remembers what you were working on: the project, the open package or package draft,
-the map, the saved Code tabs, the editable model sources open in the Mesh Editor, **Design Prop** and
-**Assemble**, the selected texture, model and sound, and the page you were on.
+the map, the saved Code tabs (including split-pane tabs), the editable model sources open in the
+Mesh Editor, **Design Prop** and **Assemble**, the selected texture, model and sound, and the page
+you were on.
 
-- Choose **File** > **Save Workspace As…** to write a `.slopworkspace` file.
-- Choose **File** > **Open Workspace…**, drop the file on the window, or start SlopStudio with
-  `--open <file>` to restore it.
+- Choose **File** > **Save Workspace** to update the active `.slopworkspace` file (or prompt for a
+  file name when none is active), or **File** > **Save Workspace As…** to write a new one.
+- Choose **File** > **Open Workspace…**, pick a saved workspace from **File** > **Open Recent**
+  (under **Workspaces**) or Go to File (<kbd>Ctrl</kbd>+<kbd>P</kbd>), drop the file on the window,
+  or start SlopStudio with `--open <file>` to restore it.
 
 A workspace stores references, not contents: save your maps, packages and other documents first.
 It does not keep unsaved edits, undo history or camera positions, and opening one never runs a
 compiler, launches a game or installs anything. Paths are stored relative to the workspace file, so
-you can move a folder that contains both.
+you can move a folder that contains both. Opening a different project or choosing **File** > **Close
+Project** detaches the active workspace file so you do not overwrite another project's workspace.
 
 ## Bring your work over from VibeStudio
 
@@ -321,6 +332,7 @@ Two things are not carried over:
 | Create or refresh a manifest | `slopstudio --cli project init <folder>` |
 | Show the manifest and health | `slopstudio --cli project info <folder>` |
 | Check health | `slopstudio --cli project validate <folder>` |
+| Inspect Git worktrees and hygiene | `slopstudio --cli project worktrees <folder>` |
 | List project files | `slopstudio --cli project files <folder> --where "kind=image"` |
 | List, detect or add installations | `slopstudio --cli install list`, `install detect`, `install add <root>` |
 | Use, check or remove a profile | `slopstudio --cli install select <id>`, `install validate <id>`, `install remove <id>` |

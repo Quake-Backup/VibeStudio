@@ -1,7 +1,9 @@
 #include "app/application_shell.h"
 #include "core/legacy_names.h"
+#include "core/project_manifest.h"
 #include "core/workspace_document.h"
 
+#include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QListWidget>
@@ -27,6 +29,16 @@ bool ApplicationShell::saveWorkspaceTo(const QString& path, bool overwrite, QStr
 	document.projectPath = m_settings.currentProjectPath(); document.packagePath = session.packagePath;
 	document.mapPath = session.mapPath; document.mapName = session.mapName;
 	document.codeFiles = session.codeFiles; document.currentCodeFile = session.currentCodeFile;
+	for (const StudioSession::CodeView& view : session.codeViews) {
+		if (view.group == 1 && !view.path.isEmpty() && !document.secondCodeFiles.contains(view.path)) {
+			document.secondCodeFiles << view.path;
+		}
+	}
+	if (!document.secondCodeFiles.isEmpty()) {
+		document.currentSecondCodeFile = document.secondCodeFiles.contains(session.currentSecondCodeFile)
+			? session.currentSecondCodeFile : document.secondCodeFiles.first();
+		document.activeCodeGroup = session.activeCodeGroup == 1 ? 1 : 0;
+	}
 	document.activeModule = moduleId(currentMode()); document.extensions = m_workspaceExtensions;
 	document.modelSources = openModelSourcePaths();
 	if (!document.packagePath.isEmpty()) {
@@ -47,7 +59,13 @@ bool ApplicationShell::saveWorkspaceTo(const QString& path, bool overwrite, QStr
 	QByteArray revision;
 	if (!writeWorkspaceDocument(path, document, expected, &revision, error)) { return false; }
 	m_workspaceDocumentPath = QFileInfo(path).absoluteFilePath(); m_workspaceRevision = revision;
-	statusBar()->showMessage(tr("Workspace saved. Unsaved editor content remains in its document and recovery store."));
+	m_settings.recordRecentFile(QStringLiteral("workspace"), m_workspaceDocumentPath);
+	m_settings.sync();
+	refreshWorkspaceDashboard();
+	refreshSurfaceStates();
+	scheduleStatusChipRefresh();
+	refreshCommandEnablement();
+	statusBar()->showMessage(tr("Workspace saved: %1. Unsaved editor content remains in its document and recovery store.").arg(QFileInfo(m_workspaceDocumentPath).fileName()));
 	return true;
 }
 
@@ -75,6 +93,21 @@ bool ApplicationShell::openWorkspaceFrom(const QString& path, QString* error)
 	StudioSession session;
 	session.packagePath = document.packagePath; session.mapPath = document.mapPath; session.mapName = document.mapName;
 	session.codeFiles = document.codeFiles; session.currentCodeFile = document.currentCodeFile;
+	if (!document.secondCodeFiles.isEmpty()) {
+		for (const QString& file : std::as_const(document.codeFiles)) {
+			if (!document.secondCodeFiles.contains(file) || file == document.currentCodeFile) {
+				StudioSession::CodeView view; view.path = file; view.group = 0;
+				session.codeViews << view;
+			}
+		}
+		for (const QString& file : std::as_const(document.secondCodeFiles)) {
+			if (!session.codeFiles.contains(file)) { session.codeFiles << file; }
+			StudioSession::CodeView view; view.path = file; view.group = 1;
+			session.codeViews << view;
+		}
+		session.currentSecondCodeFile = document.currentSecondCodeFile;
+		session.activeCodeGroup = document.activeCodeGroup;
+	}
 	// Reuse each decision only while its exact document remains unchanged.
 	// Loading a package can service events before the map is replaced.
 	reopenSession(session,
@@ -96,6 +129,12 @@ bool ApplicationShell::openWorkspaceFrom(const QString& path, QString* error)
 	}
 	setMode(moduleMode(document.activeModule));
 	m_workspaceDocumentPath = QFileInfo(path).absoluteFilePath(); m_workspaceRevision = revision; m_workspaceExtensions = document.extensions;
+	m_settings.recordRecentFile(QStringLiteral("workspace"), m_workspaceDocumentPath);
+	m_settings.sync();
+	refreshWorkspaceDashboard();
+	refreshSurfaceStates();
+	scheduleStatusChipRefresh();
+	refreshCommandEnablement();
 	const auto missing = workspaceMissingReferences(document);
 	QStringList status{tr("Workspace opened: %1.").arg(QFileInfo(path).fileName())};
 	if (!restoreStatus.isEmpty() && !session.isEmpty()) { status << restoreStatus; }
@@ -106,16 +145,37 @@ bool ApplicationShell::openWorkspaceFrom(const QString& path, QString* error)
 
 void ApplicationShell::openWorkspaceFile()
 {
-	const auto path = QFileDialog::getOpenFileName(this, tr("Open Workspace"), m_workspaceDocumentPath,
+	const QString initial = !m_workspaceDocumentPath.isEmpty() ? m_workspaceDocumentPath : projectDialogDirectory();
+	const auto path = QFileDialog::getOpenFileName(this, tr("Open Workspace"), initial,
 		tr("SlopStudio workspace (*.slopworkspace)") + QStringLiteral(";;") + tr("VibeStudio workspace (*.vibeworkspace)"));
 	if (path.isEmpty()) { return; }
 	QString error;
 	if (!openWorkspaceFrom(path, &error)) { QMessageBox::warning(this, tr("Workspace Open Failed"), error); }
 }
 
+void ApplicationShell::saveCurrentWorkspaceFile()
+{
+	if (m_workspaceDocumentPath.isEmpty()) {
+		saveWorkspaceFile();
+		return;
+	}
+	QString error;
+	if (!saveWorkspaceTo(m_workspaceDocumentPath, false, &error)) {
+		QMessageBox::warning(this, tr("Workspace Save Failed"), error);
+	}
+}
+
 void ApplicationShell::saveWorkspaceFile()
 {
-	auto path = QFileDialog::getSaveFileName(this, tr("Save Workspace As"), m_workspaceDocumentPath, tr("SlopStudio workspace (*.slopworkspace)"));
+	QString initial = m_workspaceDocumentPath;
+	if (initial.isEmpty()) {
+		const QString dir = projectDialogDirectory();
+		const QString projectPath = m_settings.currentProjectPath();
+		QString slug = releaseSlug(QFileInfo(projectPath).fileName());
+		if (slug.isEmpty()) { slug = QStringLiteral("workspace"); }
+		initial = dir.isEmpty() ? (slug + QStringLiteral(".slopworkspace")) : QDir(dir).filePath(slug + QStringLiteral(".slopworkspace"));
+	}
+	auto path = QFileDialog::getSaveFileName(this, tr("Save Workspace As"), initial, tr("SlopStudio workspace (*.slopworkspace)"));
 	if (path.isEmpty()) { return; }
 	if (QFileInfo(path).suffix().isEmpty()) { path += QStringLiteral(".slopworkspace"); }
 	QString error;

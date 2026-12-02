@@ -155,8 +155,20 @@ bool loadProjectContext(const Arguments& args, const QString& projectArgument, P
 	context->gameKey = args.has(QStringLiteral("--game")) ? normalizedGameKey(args.value(QStringLiteral("--game")))
 		: effectiveProjectGameKey(context->manifest, context->hasInstallation ? &context->installation : nullptr);
 	context->release = effectiveProjectReleaseSettings(context->manifest, context->gameKey);
+	if (args.has(QStringLiteral("--release-version")) && args.has(QStringLiteral("--bump"))) {
+		*error = failure(2, QCoreApplication::translate("SlopStudioReleaseCli", "Pass either --release-version or --bump, not both."));
+		return false;
+	}
 	if (args.has(QStringLiteral("--release-version"))) {
 		context->release.version = args.value(QStringLiteral("--release-version"));
+	} else if (args.has(QStringLiteral("--bump"))) {
+		const QString bump = args.value(QStringLiteral("--bump")).trimmed().toLower();
+		static const QStringList parts {QStringLiteral("patch"), QStringLiteral("minor"), QStringLiteral("major"), QStringLiteral("prerelease")};
+		if (!parts.contains(bump)) {
+			*error = failure(2, QCoreApplication::translate("SlopStudioReleaseCli", "--bump must be patch, minor, major or prerelease."));
+			return false;
+		}
+		context->release.version = nextUnreleasedVersion(context->root, context->release.version, bump, true);
 	}
 	if (args.has(QStringLiteral("--title"))) {
 		context->release.title = args.value(QStringLiteral("--title"));
@@ -382,8 +394,10 @@ ReleaseCliResult runPlan(const Arguments& args, const QString& action)
 	}
 	const QString recordPath = releaseRecordPath(context.root, plan.release.version);
 	if (!args.has(QStringLiteral("--overwrite")) && !recordPath.isEmpty() && QFileInfo::exists(recordPath)) {
+		const QString suggested = nextUnreleasedVersion(context.root, plan.release.version,
+			isPrereleaseVersion(plan.release.version) ? QStringLiteral("prerelease") : QStringLiteral("patch"), true);
 		return failure(2, QCoreApplication::translate("SlopStudioReleaseCli", "Version %1 has already been released. Pass --release-version %2 for the next release, or --overwrite to replace it.")
-			.arg(plan.release.version, bumpReleaseVersion(plan.release.version, QStringLiteral("patch"))));
+			.arg(plan.release.version, suggested));
 	}
 	ReleasePublishRequest publish;
 	publish.plan = plan;
@@ -483,7 +497,7 @@ ReleaseCliResult runHistory(const Arguments& args)
 	const QVector<ReleaseRecord> records = listReleaseRecords(context.root, &warnings);
 	QJsonArray releases;
 	for (const ReleaseRecord& record : records) {
-		releases.append(QJsonObject {
+		QJsonObject item {
 			{QStringLiteral("version"), record.version},
 			{QStringLiteral("title"), record.title},
 			{QStringLiteral("publishedUtc"), record.publishedUtc.toString(Qt::ISODate)},
@@ -493,9 +507,22 @@ ReleaseCliResult runHistory(const Arguments& args)
 			{QStringLiteral("files"), int(record.files.size())},
 			{QStringLiteral("maps"), jsonStrings(record.maps)},
 			{QStringLiteral("record"), QDir::toNativeSeparators(record.recordPath)},
-		});
-		result.lines << QStringLiteral("%1  %2  %3  %4").arg(record.version, record.publishedUtc.toLocalTime().toString(Qt::ISODate), record.packageFileName,
+		};
+		if (!record.gitBranch.isEmpty() || !record.gitCommit.isEmpty()) {
+			item.insert(QStringLiteral("git"), QJsonObject {
+				{QStringLiteral("branch"), record.gitBranch},
+				{QStringLiteral("commit"), record.gitCommit},
+				{QStringLiteral("dirty"), record.gitDirty},
+			});
+		}
+		releases.append(item);
+		QString line = QStringLiteral("%1  %2  %3  %4").arg(record.version, record.publishedUtc.toLocalTime().toString(Qt::ISODate), record.packageFileName,
 			QCoreApplication::translate("SlopStudioReleaseCli", "%1 file(s)").arg(record.files.size()));
+		if (!record.gitBranch.isEmpty() || !record.gitCommit.isEmpty()) {
+			const QString ref = record.gitCommit.isEmpty() ? record.gitBranch : QStringLiteral("%1@%2").arg(record.gitBranch, record.gitCommit);
+			line += QStringLiteral("  [%1%2]").arg(ref, record.gitDirty ? QStringLiteral("*") : QString());
+		}
+		result.lines << line;
 	}
 	if (records.isEmpty()) {
 		result.lines << QCoreApplication::translate("SlopStudioReleaseCli", "No releases have been published from this project yet.");
@@ -561,9 +588,9 @@ ReleaseCliResult runReleaseCommand(const QStringList& arguments)
 	};
 	static const QSet<QString> options {
 		QStringLiteral("--scope"), QStringLiteral("--map"), QStringLiteral("--model"), QStringLiteral("--texture"), QStringLiteral("--format"),
-		QStringLiteral("--installation"), QStringLiteral("--register"), QStringLiteral("--game"), QStringLiteral("--release-version"), QStringLiteral("--title"),
-		QStringLiteral("--package-name"), QStringLiteral("--output"), QStringLiteral("--notes-file"), QStringLiteral("--compression"), QStringLiteral("--date"),
-		QStringLiteral("--add"), QStringLiteral("--category"),
+		QStringLiteral("--installation"), QStringLiteral("--register"), QStringLiteral("--game"), QStringLiteral("--release-version"), QStringLiteral("--bump"),
+		QStringLiteral("--title"), QStringLiteral("--package-name"), QStringLiteral("--output"), QStringLiteral("--notes-file"), QStringLiteral("--compression"),
+		QStringLiteral("--date"), QStringLiteral("--add"), QStringLiteral("--category"),
 	};
 	static const QSet<QString> repeatable {QStringLiteral("--map"), QStringLiteral("--model"), QStringLiteral("--texture")};
 	const Arguments args = parseArguments(arguments, flags, options, repeatable);
@@ -587,6 +614,9 @@ ReleaseCliResult runReleaseCommand(const QStringList& arguments)
 		if (args.has(key) && action != QStringLiteral("changelog")) {
 			return failure(2, QCoreApplication::translate("SlopStudioReleaseCli", "%1 applies only to release changelog.").arg(key));
 		}
+	}
+	if (args.has(QStringLiteral("--bump")) && action != QStringLiteral("plan") && action != QStringLiteral("notes") && action != QStringLiteral("publish")) {
+		return failure(2, QCoreApplication::translate("SlopStudioReleaseCli", "--bump applies only to release plan, notes and publish."));
 	}
 	if (args.has(QStringLiteral("--readme")) && action != QStringLiteral("notes")) {
 		return failure(2, QCoreApplication::translate("SlopStudioReleaseCli", "--readme applies only to release notes."));

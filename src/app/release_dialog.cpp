@@ -6,6 +6,7 @@
 #include "app/ui_primitives.h"
 
 #include "core/deflate.h"
+#include "core/git_worktree.h"
 #include "core/studio_settings.h"
 
 #include <QApplication>
@@ -617,6 +618,13 @@ void ReleaseDialog::setSelection(ReleaseScope scope, const QStringList& items)
 void ReleaseDialog::reload()
 {
 	m_loaded = true;
+	m_catalogLoaded = false;
+	m_catalog = {};
+	m_stock = {};
+	m_extraItems.clear();
+	m_notesEdited = false;
+	m_readmeEdited = false;
+	m_defaultOutput.clear();
 	m_manifest = m_hooks.project ? m_hooks.project() : ProjectManifest {};
 	m_hasInstallation = m_hooks.installation && m_hooks.installation(&m_installation);
 	m_gameKey = effectiveProjectGameKey(m_manifest, m_hasInstallation ? &m_installation : nullptr);
@@ -631,8 +639,17 @@ void ReleaseDialog::reload()
 		m_useOpenPackage->setChecked(false);
 	}
 	const QString project = m_manifest.rootPath.isEmpty() ? tr("No project open") : m_manifest.displayName;
-	m_context->setText(tr("%1  ·  %2  ·  %3").arg(project, gameDefinitionForKey(m_gameKey).displayName,
-		m_hasInstallation ? m_installation.displayName : tr("no installation linked")));
+	QStringList contextParts {project, gameDefinitionForKey(m_gameKey).displayName,
+		m_hasInstallation ? m_installation.displayName : tr("no installation linked")};
+	if (!m_manifest.rootPath.isEmpty()) {
+		const GitWorktreeInfo git = inspectGitWorktreeLocal(m_manifest.rootPath);
+		if (git.isGitRepository) {
+			contextParts << (git.isLinkedWorktree
+					? tr("Git: %1 (linked worktree)").arg(git.branchDisplayName())
+					: tr("Git: %1").arg(git.branchDisplayName()));
+		}
+	}
+	m_context->setText(contextParts.join(QStringLiteral("  ·  ")));
 	m_context->setToolTip(nativePath(m_manifest.rootPath));
 	startPlan();
 }
@@ -642,11 +659,12 @@ void ReleaseDialog::loadProjectFields()
 	const ProjectReleaseSettings release = effectiveProjectReleaseSettings(m_manifest, m_gameKey);
 	m_settingText = true;
 	m_title->setText(release.title);
-	QString version = release.version;
-	// Offer the next version when this one has already shipped.
-	if (!m_manifest.rootPath.isEmpty() && QFileInfo::exists(releaseRecordPath(m_manifest.rootPath, version))) {
-		version = bumpReleaseVersion(version, QStringLiteral("patch"));
-	}
+	// Offer the next unreleased version when this one has already shipped,
+	// preserving pre-release channels (e.g. 0.1.0-alpha.5 -> 0.1.0-alpha.6).
+	const QString version = m_manifest.rootPath.isEmpty()
+		? release.version
+		: nextUnreleasedVersion(m_manifest.rootPath, release.version,
+			isPrereleaseVersion(release.version) ? QStringLiteral("prerelease") : QStringLiteral("patch"), false);
 	m_version->setText(version);
 	m_authors->setText(release.authors.join(QStringLiteral(", ")));
 	m_description->setPlainText(release.description);
@@ -660,8 +678,12 @@ void ReleaseDialog::loadProjectFields()
 	m_format->clear();
 	m_format->addItem(tr("Automatic"), QString());
 	const bool doom = m_gameKey == QStringLiteral("doom") || m_gameKey == QStringLiteral("heretic-hexen");
+	const bool idTech4 = gameDefinitionForKey(m_gameKey).engineFamily == GameEngineFamily::IdTech4;
 	if (m_gameKey == QStringLiteral("quake3")) {
 		m_format->addItem(tr("PK3 package"), QStringLiteral("pk3"));
+		m_format->addItem(tr("ZIP of loose files"), QStringLiteral("zip"));
+	} else if (idTech4) {
+		m_format->addItem(tr("PK4 package"), QStringLiteral("pk4"));
 		m_format->addItem(tr("ZIP of loose files"), QStringLiteral("zip"));
 	} else if (m_gameKey == QStringLiteral("quake") || m_gameKey == QStringLiteral("quake2")) {
 		m_format->addItem(tr("ZIP of loose files"), QStringLiteral("zip"));
@@ -1238,11 +1260,27 @@ void ReleaseDialog::refreshUnreleased()
 void ReleaseDialog::refreshVersionState()
 {
 	const QString version = m_version->text().trimmed();
+	const QString base = version.isEmpty() ? QStringLiteral("1.0.0") : version;
+	const bool pre = isPrereleaseVersion(base);
 	QMenu* menu = m_nextVersion->menu();
 	menu->clear();
-	for (const auto& [part, label] : {std::pair {QStringLiteral("patch"), tr("Patch: %1")}, std::pair {QStringLiteral("minor"), tr("Minor: %1")},
-			 std::pair {QStringLiteral("major"), tr("Major: %1")}}) {
-		const QString next = bumpReleaseVersion(version.isEmpty() ? QStringLiteral("1.0.0") : version, part);
+	const QVector<QPair<QString, QString>> options = pre
+		? QVector<QPair<QString, QString>> {
+			{QStringLiteral("prerelease"), tr("Pre-release: %1")},
+			{QStringLiteral("patch"), tr("Release: %1")},
+			{QStringLiteral("minor"), tr("Minor: %1")},
+			{QStringLiteral("major"), tr("Major: %1")},
+		}
+		: QVector<QPair<QString, QString>> {
+			{QStringLiteral("patch"), tr("Patch: %1")},
+			{QStringLiteral("minor"), tr("Minor: %1")},
+			{QStringLiteral("major"), tr("Major: %1")},
+			{QStringLiteral("prerelease"), tr("Pre-release: %1")},
+		};
+	for (const auto& [part, label] : options) {
+		const QString next = m_manifest.rootPath.isEmpty()
+			? bumpReleaseVersion(base, part)
+			: nextUnreleasedVersion(m_manifest.rootPath, base, part, true);
 		menu->addAction(label.arg(next), this, [this, next]() {
 			m_version->setText(next);
 			refreshVersionState();

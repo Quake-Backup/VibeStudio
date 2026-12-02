@@ -178,6 +178,11 @@ struct ReleasePlan {
 	// Whether a game asset register took part.
 	bool stockChecked = false;
 	QString stockDescription;
+	// Optional Git worktree state recorded when the project lives in a Git repository.
+	QString gitBranch;
+	QString gitCommit;
+	bool gitDirty = false;
+	int gitChangeCount = 0;
 	bool complete = true;
 	bool cancelled = false;
 	QDateTime plannedUtc;

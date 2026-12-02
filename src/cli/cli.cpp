@@ -1,4 +1,5 @@
 #include "cli/cli.h"
+#include "core/git_worktree.h"
 #include "core/legacy_names.h"
 #include "core/entity_builtin_idtech4.h"
 #include "cli/audio_session.h"
@@ -333,6 +334,7 @@ QVector<CliCommandDescriptor> cliCommandDescriptors()
 		{QStringLiteral("project"), QStringLiteral("files"), QStringLiteral("List source files, media, maps, packages and studio documents using the Go to File catalog."), {QStringLiteral("slopstudio --cli project files ./mymod --where \"kind=image\" --json")}},
 		{QStringLiteral("project"), QStringLiteral("info"), QStringLiteral("Print project manifest and health summary."), {QStringLiteral("slopstudio --cli project info ./mymod --json")}},
 		{QStringLiteral("project"), QStringLiteral("validate"), QStringLiteral("Validate project health and return validation-failed for blocking issues."), {QStringLiteral("slopstudio --cli project validate ./mymod")}},
+		{QStringLiteral("project"), QStringLiteral("worktrees"), QStringLiteral("Inspect Git branch, linked worktrees, project-scoped uncommitted changes and .slopstudio/.gitignore hygiene."), {QStringLiteral("slopstudio --cli project worktrees ./mymod --json")}},
 		{QStringLiteral("package"), QStringLiteral("info"), QStringLiteral("Print package/archive summary (250,000-record, 128-component and 64 MiB metadata/fingerprint indexing limits)."), {QStringLiteral("slopstudio --cli package info ./id1/pak0.pak")}},
 		{QStringLiteral("package"), QStringLiteral("list"), QStringLiteral("List package entries, or with --where only those a query matches, as the Packages filter reads it (ext=wav size>1mb)."), {QStringLiteral("slopstudio --cli package list ./baseq3/pak0.pk3 --json"), QStringLiteral("slopstudio --cli package list ./baseq3/pak0.pk3 --where \"ext=tga size>256kb\"")}},
 		{QStringLiteral("package"), QStringLiteral("preview"), QStringLiteral("Preview a package path or an exact --entry-index from list --json, including repeated names. JSON includes exact byte counts and bounded audio metadata."), {QStringLiteral("slopstudio --cli package preview ./pak0.pak maps/start.bsp"), QStringLiteral("slopstudio --cli package preview ./maps.wad --entry-index 3 --json")}},
@@ -575,7 +577,7 @@ QVector<CliCommandDescriptor> cliCommandDescriptors()
 		{QStringLiteral("install"), QStringLiteral("remove"), QStringLiteral("Remove a saved installation profile without touching game files."), {QStringLiteral("slopstudio --cli install remove quake-games-quake --dry-run")}, true, true, true},
 		{QStringLiteral("install"), QStringLiteral("register"), QStringLiteral("Index a game installation's stock packages so releases leave the game's own files out: build, info, check or export the index."), {QStringLiteral("slopstudio --cli install register build quake3-games-quake3 --json"), QStringLiteral("slopstudio --cli install register check quake3-games-quake3 textures/base_wall/basewall01.tga"), QStringLiteral("slopstudio --cli install register export quake3-games-quake3 --output ./quake3.register.json")}, true, true, true},
 		{QStringLiteral("release"), QStringLiteral("plan"), QStringLiteral("Work out what a project, map, model or texture release ships and what the game already provides; exit 4 when something blocks publishing."), {QStringLiteral("slopstudio --cli release plan ./mymod --map maps/arena1.map --json")}},
-		{QStringLiteral("release"), QStringLiteral("publish"), QStringLiteral("Write the package, readme, release notes, distribution archive and release record, and move the changelog's Unreleased changes under the new version."), {QStringLiteral("slopstudio --cli release publish ./mymod --map maps/arena1.map --release-version 1.0.0 --dry-run --json")}, true, true, true},
+		{QStringLiteral("release"), QStringLiteral("publish"), QStringLiteral("Write the package, readme, release notes, distribution archive and release record, and move the changelog's Unreleased changes under the new version. Supports --release-version or --bump patch|minor|major|prerelease."), {QStringLiteral("slopstudio --cli release publish ./mymod --map maps/arena1.map --release-version 1.0.0 --dry-run --json")}, true, true, true},
 		{QStringLiteral("release"), QStringLiteral("notes"), QStringLiteral("Print the generated release notes as Markdown, or the plain-text readme with --readme."), {QStringLiteral("slopstudio --cli release notes ./mymod --map maps/arena1.map --readme")}},
 		{QStringLiteral("release"), QStringLiteral("changelog"), QStringLiteral("Show the project's unreleased changes, or record one with --add and --category."), {QStringLiteral("slopstudio --cli release changelog ./mymod --add \"New arena: The Pit\" --category added")}, true, true, true},
 		{QStringLiteral("release"), QStringLiteral("history"), QStringLiteral("List the project's published releases with their packages and hashes."), {QStringLiteral("slopstudio --cli release history ./mymod --json")}},
@@ -6143,9 +6145,49 @@ int runProjectInfoCommand(const QString& commandName, const QString& path, CliOu
 		QJsonObject object = cliResultJson(commandName);
 		object.insert(QStringLiteral("manifest"), projectManifestJson(manifest));
 		object.insert(QStringLiteral("health"), projectHealthJson(buildProjectHealthSummary(manifest)));
+		object.insert(QStringLiteral("worktree"), gitWorktreeInfoJson(inspectGitWorktreeLocal(manifest.rootPath)));
 		printJson(object);
 	} else {
 		printProjectInfo(manifest);
+	}
+	return exitCodeValue(CliExitCode::Success);
+}
+
+int runProjectWorktreesCommand(const QString& commandName, const QString& path, CliOutputFormat format)
+{
+	if (path.isEmpty()) {
+		return printCliError(commandName, CliExitCode::Usage, QStringLiteral("%1 requires a project folder path.").arg(commandName), format);
+	}
+	const QString root = normalizedProjectRootPath(path);
+	if (!QFileInfo(root).isDir()) {
+		return printCliError(commandName, CliExitCode::NotFound, QStringLiteral("Project folder not found: %1").arg(nativePath(root)), format);
+	}
+	const GitWorktreeInfo info = inspectGitWorktree(root);
+	const bool hasGitignore = hasProjectMetadataGitignore(root);
+	if (format == CliOutputFormat::Json) {
+		QJsonObject object = cliResultJson(commandName);
+		object.insert(QStringLiteral("project"), nativePath(root));
+		object.insert(QStringLiteral("metadataGitignore"), hasGitignore);
+		object.insert(QStringLiteral("worktree"), gitWorktreeInfoJson(info));
+		printJson(object);
+	} else {
+		std::cout << "Project: " << text(nativePath(root)) << "\n";
+		std::cout << "Git: " << text(gitWorktreeSummaryText(info)) << "\n";
+		std::cout << "Metadata .gitignore: " << (hasGitignore ? "present" : "missing") << "\n";
+		if (!info.worktrees.isEmpty()) {
+			std::cout << "Worktrees:\n";
+			for (const GitWorktreeEntry& entry : info.worktrees) {
+				std::cout << "  " << (entry.current ? "* " : "  ")
+						  << text(entry.branch.isEmpty() ? (entry.detached ? QStringLiteral("(detached)") : QStringLiteral("(bare)")) : entry.branch)
+						  << "  " << text(nativePath(entry.projectExists ? entry.projectPath : entry.rootPath)) << "\n";
+			}
+		}
+		if (!info.changes.isEmpty()) {
+			std::cout << "Changes (" << info.changes.size() << "):\n";
+			for (const GitWorktreeChange& change : info.changes) {
+				std::cout << "  [" << text(change.code) << "] " << text(change.displayPath) << " (" << text(change.statusLabel) << ")\n";
+			}
+		}
 	}
 	return exitCodeValue(CliExitCode::Success);
 }
@@ -17377,6 +17419,9 @@ int runSubcommand(const QStringList& args)
 		}
 		if (action == QStringLiteral("validate")) {
 			return runProjectValidateCommand(QStringLiteral("project validate"), tokens.value(2), format);
+		}
+		if (action == QStringLiteral("worktrees")) {
+			return runProjectWorktreesCommand(QStringLiteral("project worktrees"), tokens.value(2), format);
 		}
 	}
 

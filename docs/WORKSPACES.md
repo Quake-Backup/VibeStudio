@@ -1,10 +1,20 @@
 # Portable Workspaces
 
-**File → Save Workspace As…** writes a `.slopworkspace` file. **File → Open
-Workspace…**, drag and drop, and a command-line file argument restore it.
-Both actions are available through the command palette. The file joins the
-current project, package or package draft, map (including its WAD map name),
-saved code tabs, selected texture/model/audio entries, and active studio module.
+**File → Save Workspace** saves back to the active `.slopworkspace` file (or
+prompts for a destination when none is active), and **File → Save Workspace
+As…** writes a new `.slopworkspace` file. **File → Open Workspace…**,
+**File → Open Recent** (under **Workspaces**), Go to File (`Ctrl+P`), drag and
+drop, and a command-line file argument restore it. All workspace actions are
+available through the command palette. The file joins the current project,
+package or package draft, map (including its WAD map name), saved code tabs
+(including split-pane code tabs), selected texture/model/audio entries, and
+active studio module.
+
+Switching to another project or choosing **File → Close Project** clears the
+active workspace path and revision so a later **Save Workspace** does not
+accidentally overwrite an unrelated project's workspace file. The Workspace
+page header, **Workspace Details**, **Graph** tab and status-bar project chip
+show the active workspace file when one is loaded.
 
 This is a versioned UTF-8 JSON format owned by SlopStudio. It references saved
 work; it does not contain asset payloads or replace editor saves. Save a texture
@@ -68,8 +78,12 @@ The reader admits at most 1 MiB, 128 code files, 4096 characters per path and
 64 characters in `mapName`. It validates types and rejects unsupported versions
 and unknown top-level fields. Custom metadata belongs in `extensions`, whose
 JSON object is retained through load/save and Save As. No extension is executed.
-The same size bound includes extension data. Failed parsing leaves the caller's
-previous document untouched.
+When the Code editor has a split pane open, saved split-pane tabs, active
+split-pane file and active group (`1` or `2`) are stored under
+`extensions["slopstudio.codeSplit"]` using workspace-relative paths so v1
+readers stay backwards-compatible; missing split-pane files are included in
+`missingReferences`. The same size bound includes extension data. Failed
+parsing leaves the caller's previous document untouched.
 
 Saves take a destination lock and check the previously reviewed SHA-256
 revision. New files publish without replacing an existing destination;

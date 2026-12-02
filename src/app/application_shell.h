@@ -11,6 +11,7 @@
 #include "core/deflate.h"
 #include "core/document_watch.h"
 #include "core/entity_definitions.h"
+#include "core/git_worktree.h"
 #include "core/idtech_image.h"
 #include "core/level_camera_render.h"
 #include "core/level_editor_controls.h"
@@ -271,7 +272,11 @@ public:
 	bool saveWorkspaceTo(const QString& path, bool overwrite = false, QString* error = nullptr);
 	bool openWorkspaceFrom(const QString& path, QString* error = nullptr);
 	void openWorkspaceFile();
+	void saveCurrentWorkspaceFile();
 	void saveWorkspaceFile();
+	[[nodiscard]] QString activeWorkspacePath() const { return m_workspaceDocumentPath; }
+	void openProjectAsPackage();
+	[[nodiscard]] QString projectDialogDirectory() const;
 	// Export the currently displayed frame through the shared cancellable model
 	// service. The selected mesh and package protection are immutable snapshots.
 	bool exportSelectedModelTo(const QString& path, bool overwrite, QString* error = nullptr);
@@ -2678,9 +2683,11 @@ private:
 	QLineEdit* m_workspaceSearch = nullptr;
 	QListWidget* m_workspaceSearchResults = nullptr;
 	QListWidget* m_changedFiles = nullptr;
-	// Git status runs asynchronously; a newer request makes older results stale.
-	QProcess* m_gitStatusProcess = nullptr;
+	// Git status and worktree inspection run asynchronously; a newer request makes older results stale.
+	QPointer<QThread> m_gitWorktreeThread;
 	int m_gitStatusGeneration = 0;
+	GitWorktreeInfo m_projectGitWorktree;
+	void applyGitWorktreeResult(const GitWorktreeInfo& info);
 	QListWidget* m_dependencyGraph = nullptr;
 	QListWidget* m_recentActivityTimeline = nullptr;
 	ActivityTimelineChart* m_activityTimelineChart = nullptr;

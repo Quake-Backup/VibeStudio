@@ -427,6 +427,14 @@ bool runChangelogAndVersions()
 	ok &= expect(bumpReleaseVersion(QStringLiteral("1.2.3"), QStringLiteral("minor")) == QStringLiteral("1.3.0"), "minor bump");
 	ok &= expect(bumpReleaseVersion(QStringLiteral("1.2.3"), QStringLiteral("major")) == QStringLiteral("2.0.0"), "major bump");
 	ok &= expect(bumpReleaseVersion(QStringLiteral("1.0.0-beta.2"), QStringLiteral("patch")) == QStringLiteral("1.0.0"), "a pre-release bumps to its release");
+	ok &= expect(bumpReleaseVersion(QStringLiteral("0.1.0-alpha.5"), QStringLiteral("prerelease")) == QStringLiteral("0.1.0-alpha.6"), "a pre-release increments its numeric identifier");
+	ok &= expect(bumpReleaseVersion(QStringLiteral("1.0.0-beta"), QStringLiteral("prerelease")) == QStringLiteral("1.0.0-beta.1"), "a bare pre-release gains .1");
+	ok &= expect(bumpReleaseVersion(QStringLiteral("1.0.0"), QStringLiteral("prerelease")) == QStringLiteral("1.0.1-alpha.1"), "a stable version starts the next alpha pre-release");
+	ok &= expect(isPrereleaseVersion(QStringLiteral("0.1.0-alpha.5")) && !isPrereleaseVersion(QStringLiteral("1.0.0+build.1")), "pre-release detection distinguishes build metadata");
+	ok &= expect(compareReleaseVersions(QStringLiteral("0.1.0-alpha.2"), QStringLiteral("0.1.0-alpha.10")) < 0
+			&& compareReleaseVersions(QStringLiteral("0.1.0-alpha.10"), QStringLiteral("0.1.0")) < 0
+			&& compareReleaseVersions(QStringLiteral("1.2.0"), QStringLiteral("1.10.0")) < 0,
+		"SemVer precedence orders pre-releases and multi-digit numbers correctly");
 	ok &= expect(bumpReleaseVersion(QStringLiteral("v2"), QStringLiteral("patch")) == QStringLiteral("v2.0.1"), "a short v-prefixed version keeps its prefix");
 	ok &= expect(bumpReleaseVersion(QStringLiteral("beta"), QStringLiteral("patch")) == QStringLiteral("beta.1"), "a free-text version gains a number");
 	ok &= expect(isSemanticVersion(QStringLiteral("1.0.0+build.5")) && !isSemanticVersion(QStringLiteral("1.0")), "Semantic Versioning is recognised");

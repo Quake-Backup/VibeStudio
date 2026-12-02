@@ -58,6 +58,15 @@ QJsonObject workspaceDocumentJson(const WorkspaceDocument& document, const QStri
 		for (const auto& file : document.modelSources) { models.append(portable(file, path)); }
 		extensions.insert(QStringLiteral("slopstudio.modelSources"), models);
 	}
+	if (!document.secondCodeFiles.isEmpty()) {
+		QJsonArray secondFiles;
+		for (const auto& file : document.secondCodeFiles) { secondFiles.append(portable(file, path)); }
+		QJsonObject split {{QStringLiteral("files"), secondFiles}, {QStringLiteral("activeGroup"), document.activeCodeGroup == 1 ? 1 : 0}};
+		if (!document.currentSecondCodeFile.isEmpty()) {
+			split.insert(QStringLiteral("currentFile"), portable(document.currentSecondCodeFile, path));
+		}
+		extensions.insert(QStringLiteral("slopstudio.codeSplit"), split);
+	}
 	return {{"format", QStringLiteral("slopstudio-workspace")}, {"version", 1},
 		{"project", portable(document.projectPath, path)}, {"package", portable(document.packagePath, path)},
 		{"map", portable(document.mapPath, path)}, {"mapName", document.mapName}, {"codeFiles", code},
@@ -152,6 +161,40 @@ bool parseWorkspaceDocument(const QByteArray& bytes, const QString& path, Worksp
 				if (!parsed.modelSources.contains(file)) { parsed.modelSources << file; }
 			}
 		}
+		// Split Code view state, kept in extensions for v1 backwards compatibility.
+		const auto splitValue = parsed.extensions.take(QStringLiteral("slopstudio.codeSplit"));
+		if (!splitValue.isUndefined()) {
+			if (!splitValue.isObject()) { return fail(error, QT_TRANSLATE_NOOP("SlopStudioWorkspace", "Invalid workspace split code layout.")); }
+			const auto split = splitValue.toObject();
+			const auto files = split.value(QStringLiteral("files"));
+			if (!files.isArray() || files.toArray().size() > 128) { return fail(error, QT_TRANSLATE_NOOP("SlopStudioWorkspace", "Invalid workspace split code files.")); }
+			for (const auto& entry : files.toArray()) {
+				if (!validText(entry) || entry.toString().isEmpty() || !localReference(entry.toString())) {
+					return fail(error, QT_TRANSLATE_NOOP("SlopStudioWorkspace", "Invalid workspace split code file reference."));
+				}
+				const auto file = QDir::cleanPath(QDir(QFileInfo(path).absolutePath()).absoluteFilePath(QDir::fromNativeSeparators(entry.toString())));
+				if (!parsed.secondCodeFiles.contains(file)) { parsed.secondCodeFiles << file; }
+			}
+			if (split.contains(QStringLiteral("currentFile"))) {
+				const auto current = split.value(QStringLiteral("currentFile"));
+				if (!validText(current) || !localReference(current.toString())) {
+					return fail(error, QT_TRANSLATE_NOOP("SlopStudioWorkspace", "Invalid workspace active split code file."));
+				}
+				if (!current.toString().isEmpty()) {
+					parsed.currentSecondCodeFile = QDir::cleanPath(QDir(QFileInfo(path).absolutePath()).absoluteFilePath(QDir::fromNativeSeparators(current.toString())));
+					if (!parsed.secondCodeFiles.contains(parsed.currentSecondCodeFile)) {
+						return fail(error, QT_TRANSLATE_NOOP("SlopStudioWorkspace", "The active split code file must belong to the split code files."));
+					}
+				}
+			}
+			if (split.contains(QStringLiteral("activeGroup"))) {
+				const auto groupValue = split.value(QStringLiteral("activeGroup"));
+				if (!groupValue.isDouble() || (groupValue.toDouble() != 0 && groupValue.toDouble() != 1)) {
+					return fail(error, QT_TRANSLATE_NOOP("SlopStudioWorkspace", "Invalid workspace active code group."));
+				}
+				parsed.activeCodeGroup = int(groupValue.toDouble());
+			}
+		}
 	}
 	*document = std::move(parsed); return true;
 }
@@ -208,7 +251,7 @@ bool writeWorkspaceDocument(const QString& path, const WorkspaceDocument& docume
 
 QStringList workspaceMissingReferences(const WorkspaceDocument& document)
 {
-	QStringList paths = document.codeFiles + document.modelSources;
+	QStringList paths = document.codeFiles + document.secondCodeFiles + document.modelSources;
 	paths << document.projectPath << document.packagePath << document.mapPath;
 	QStringList missing;
 	for (const auto& path : paths) { if (!path.isEmpty() && !QFileInfo::exists(path) && !missing.contains(path)) { missing << path; } }

@@ -102,6 +102,7 @@
 #include "core/ai_image_transport.h"
 #include "core/ai_harness.h"
 #include "core/ai_workflows.h"
+#include "core/code_files.h"
 #include "core/compiler_profiles.h"
 #include "core/compiler_registry.h"
 #include "core/compiler_runner.h"
@@ -786,20 +787,6 @@ QString workspaceVirtualPath(const QString& rootPath, const QString& absolutePat
 	return relative == QStringLiteral(".") ? QString() : relative;
 }
 
-QString findGitRoot(const QString& startPath)
-{
-	QDir dir(startPath);
-	while (!dir.path().isEmpty()) {
-		if (QFileInfo::exists(dir.filePath(QStringLiteral(".git")))) {
-			return dir.absolutePath();
-		}
-		if (!dir.cdUp()) {
-			break;
-		}
-	}
-	return {};
-}
-
 QString quoteCliPart(const QString& part)
 {
 	if (part.isEmpty()) {
@@ -867,22 +854,6 @@ CompilerRegistryOptions compilerRegistryOptionsForProject(const QString& project
 		options.executableOverrides = effectiveProjectCompilerToolOverrides(*manifest, options.executableOverrides);
 	}
 	return options;
-}
-
-QString statusPathFromGitLine(const QString& line)
-{
-	if (line.size() < 4) {
-		return {};
-	}
-	QString path = line.mid(3).trimmed();
-	const int renameArrow = path.indexOf(QStringLiteral(" -> "));
-	if (renameArrow >= 0) {
-		path = path.mid(renameArrow + 4).trimmed();
-	}
-	if (path.startsWith('"') && path.endsWith('"') && path.size() > 1) {
-		path = path.mid(1, path.size() - 2);
-	}
-	return path;
 }
 
 QListWidgetItem* disabledListItem(const QString& text)
@@ -1063,10 +1034,9 @@ ApplicationShell::~ApplicationShell()
 		m_buildPipelineThread->wait(15000);
 		m_buildPipelineThread = nullptr;
 	}
-	if (m_gitStatusProcess) {
-		m_gitStatusProcess->disconnect(this);
-		m_gitStatusProcess->kill();
-		m_gitStatusProcess->waitForFinished(1000);
+	if (m_gitWorktreeThread) {
+		m_gitWorktreeThread->disconnect(this);
+		m_gitWorktreeThread->wait(3000);
 	}
 	// The installation scan holds nothing of the shell, but its thread must
 	// not be left running: it stops at the next folder.
@@ -2082,6 +2052,15 @@ QWidget* ApplicationShell::buildWorkspacePage()
 		initializeCurrentProjectManifest();
 	});
 	header->addActionWidget(initManifest);
+
+	auto* browseAssets = createButton(tr("Browse Assets"), QStringLiteral("package"), QStringLiteral("ghost"));
+	browseAssets->setObjectName(QStringLiteral("workspaceBrowseAssets"));
+	browseAssets->setAccessibleName(tr("Browse project assets as a folder package"));
+	browseAssets->setToolTip(tr("Mount the open project's package or root folder in Packages, Textures, Models and Audio."));
+	connect(browseAssets, &QPushButton::clicked, this, [this]() {
+		openProjectAsPackage();
+	});
+	header->addActionWidget(browseAssets);
 
 	auto* openProject = createButton(tr("Open Project"), QStringLiteral("folder-open"), QStringLiteral("primary"));
 	openProject->setAccessibleName(tr("Open project folder"));
@@ -7061,6 +7040,7 @@ void ApplicationShell::refreshWorkspaceDashboard()
 	const AccessibilityPreferences preferences = m_settings.accessibilityPreferences();
 	m_workspaceState->setReducedMotion(preferences.reducedMotion);
 	if (projectPath.isEmpty()) {
+		m_projectGitWorktree = {};
 		m_workspaceState->setTitle(tr("No Project Open"));
 		m_workspaceState->setDetail(tr("Open a project folder to create or inspect its SlopStudio manifest."));
 		m_workspaceState->setState(OperationState::Idle, tr("Idle"));
@@ -7071,6 +7051,9 @@ void ApplicationShell::refreshWorkspaceDashboard()
 		refreshWorkspaceContextPanels();
 		refreshReleaseCard();
 		return;
+	}
+	if (!sameFilePath(m_projectGitWorktree.projectPath, projectPath)) {
+		m_projectGitWorktree = inspectGitWorktreeLocal(projectPath);
 	}
 
 	ProjectManifest manifest;
@@ -7118,6 +7101,14 @@ void ApplicationShell::refreshWorkspaceDashboard()
 
 	QStringList rawLines;
 	rawLines << tr("Current project path: %1").arg(nativePath(projectPath));
+	if (!m_workspaceDocumentPath.isEmpty()) {
+		rawLines << tr("Active workspace file: %1").arg(nativePath(m_workspaceDocumentPath));
+	}
+	if (m_projectGitWorktree.isGitRepository) {
+		rawLines << tr("Git worktree: %1").arg(gitWorktreeSummaryText(m_projectGitWorktree));
+		rawLines << tr("Git root: %1").arg(nativePath(m_projectGitWorktree.repoRoot));
+		rawLines << tr("Metadata .gitignore: %1").arg(hasProjectMetadataGitignore(projectPath) ? tr("present") : tr("missing"));
+	}
 	rawLines << tr("Manifest path: %1").arg(nativePath(projectManifestPath(projectPath)));
 	rawLines << tr("Manifest loaded: %1").arg(manifestLoaded ? tr("yes") : tr("no"));
 	rawLines << tr("Health ready: %1").arg(health.readyCount);
@@ -7594,9 +7585,50 @@ void ApplicationShell::removeSelectedGameInstallation()
 	statusBar()->showMessage(tr("Game installation removed: %1").arg(id));
 }
 
+QString ApplicationShell::projectDialogDirectory() const
+{
+	const QString projectPath = m_settings.currentProjectPath();
+	if (!projectPath.isEmpty() && QFileInfo(projectPath).isDir()) {
+		return projectPath;
+	}
+	if (m_packageArchive.isOpen()) {
+		const QFileInfo pkg(m_packageArchive.sourcePath());
+		if (pkg.isDir()) { return pkg.absoluteFilePath(); }
+		if (!pkg.absolutePath().isEmpty()) { return pkg.absolutePath(); }
+	}
+	return QDir::homePath();
+}
+
+void ApplicationShell::openProjectAsPackage()
+{
+	const QString projectPath = m_settings.currentProjectPath();
+	if (projectPath.isEmpty() || !QFileInfo(projectPath).isDir()) {
+		statusBar()->showMessage(tr("Open a project folder before browsing its assets."));
+		return;
+	}
+	if (!confirmStagedPackageChangesHandled()) {
+		return;
+	}
+	QString target = projectPath;
+	ProjectManifest manifest;
+	if (loadProjectManifest(projectPath, &manifest)) {
+		for (const QString& folder : std::as_const(manifest.packageFolders)) {
+			const QString candidate = QDir::isAbsolutePath(folder) ? QDir::cleanPath(folder) : QDir::cleanPath(QDir(projectPath).absoluteFilePath(folder));
+			if (QFileInfo(candidate).isDir()) {
+				target = candidate;
+				break;
+			}
+		}
+	}
+	loadPackagePath(target);
+	setMode(StudioMode::Packages);
+}
+
 void ApplicationShell::openProjectFolder()
 {
-	const QString path = QFileDialog::getExistingDirectory(this, tr("Open Project Folder"));
+	const QString current = m_settings.currentProjectPath();
+	const QString initial = !current.isEmpty() ? QFileInfo(current).absolutePath() : QDir::homePath();
+	const QString path = QFileDialog::getExistingDirectory(this, tr("Open Project Folder"), initial);
 	if (path.isEmpty()) {
 		return;
 	}
@@ -7609,7 +7641,7 @@ void ApplicationShell::openPackageFile()
 	const QString path = QFileDialog::getOpenFileName(
 		this,
 		tr("Open Package"),
-		QString(),
+		projectDialogDirectory(),
 		assetPackageOpenFilter());
 	if (path.isEmpty() || !confirmStagedPackageChangesHandled()) {
 		return;
@@ -7619,7 +7651,7 @@ void ApplicationShell::openPackageFile()
 
 void ApplicationShell::openPackageFolder()
 {
-	const QString path = QFileDialog::getExistingDirectory(this, tr("Open Folder Package"));
+	const QString path = QFileDialog::getExistingDirectory(this, tr("Open Folder Package"), projectDialogDirectory());
 	if (path.isEmpty() || !confirmStagedPackageChangesHandled()) {
 		return;
 	}
@@ -7837,8 +7869,15 @@ void ApplicationShell::refreshProjectProblemsPanel()
 
 	if (projectPath.isEmpty()) {
 		addProblem(tr("No project open"), tr("Open a project folder to activate project health, package roots, and next actions."), OperationState::Idle);
-		addProblem(tr("No install selected"), tr("Add or detect a game installation profile when you are ready."), OperationState::Warning);
-		addProblem(tr("No package mounted"), tr("Open a folder, PAK, WAD, ZIP, or PK3 to inspect package context."), OperationState::Idle);
+		m_projectProblems->item(m_projectProblems->count() - 1)->setData(Qt::UserRole + 40, QStringLiteral("project.open"));
+		if (m_settings.gameInstallations().isEmpty()) {
+			addProblem(tr("No install selected"), tr("Add or detect a game installation profile when you are ready."), OperationState::Warning);
+			m_projectProblems->item(m_projectProblems->count() - 1)->setData(Qt::UserRole + 40, QStringLiteral("game.detectInstallations"));
+		}
+		if (!m_packageArchive.isOpen()) {
+			addProblem(tr("No package mounted"), tr("Open a folder, PAK, WAD, ZIP, PK3, or PK4 to inspect package context."), OperationState::Idle);
+			m_projectProblems->item(m_projectProblems->count() - 1)->setData(Qt::UserRole + 40, QStringLiteral("package.open"));
+		}
 		addProblem(tr("Compiler discovery"), tr("%1 of %2 executables found.").arg(compilerRegistry.executableAvailableCount).arg(compilerRegistry.tools.size()), compilerRegistry.overallState());
 		return;
 	}
@@ -7849,6 +7888,7 @@ void ApplicationShell::refreshProjectProblemsPanel()
 	if (!loaded) {
 		manifest = defaultProjectManifest(projectPath);
 		addProblem(tr("Project manifest"), tr("Initialize .slopstudio/project.json: %1").arg(error), OperationState::Warning, projectManifestPath(projectPath));
+		m_projectProblems->item(m_projectProblems->count() - 1)->setData(Qt::UserRole + 40, QStringLiteral("project.initializeManifest"));
 	}
 
 	const ProjectHealthSummary health = buildProjectHealthSummary(manifest, m_settings.selectedGameInstallationId());
@@ -7856,11 +7896,25 @@ void ApplicationShell::refreshProjectProblemsPanel()
 		if (check.state == OperationState::Completed || check.state == OperationState::Idle) {
 			continue;
 		}
+		// Avoid duplicating the missing-manifest warning already added above.
+		if (!loaded && check.id == QStringLiteral("manifest")) {
+			continue;
+		}
 		QString filePath;
-		if (check.id.contains(QStringLiteral("folder")) || check.id == QStringLiteral("manifest") || check.id == QStringLiteral("root")) {
-			filePath = check.id == QStringLiteral("manifest") ? projectManifestPath(projectPath) : QFileInfo(check.detail).absoluteFilePath();
+		if (check.id == QStringLiteral("manifest")) {
+			filePath = projectManifestPath(projectPath);
+		} else if (check.id == QStringLiteral("root")) {
+			filePath = projectPath;
+		} else if (check.id.contains(QStringLiteral("folder"))) {
+			const QString raw = QDir::fromNativeSeparators(check.detail);
+			filePath = QFileInfo(raw).isAbsolute() ? QDir::cleanPath(raw) : QDir::cleanPath(QDir(projectPath).absoluteFilePath(raw));
 		}
 		addProblem(check.title, check.detail, check.state, filePath, workspaceVirtualPath(projectPath, filePath));
+		if (check.id == QStringLiteral("manifest") || check.id == QStringLiteral("worktree-hygiene")) {
+			m_projectProblems->item(m_projectProblems->count() - 1)->setData(Qt::UserRole + 40, QStringLiteral("project.initializeManifest"));
+		} else if (check.id == QStringLiteral("installation")) {
+			m_projectProblems->item(m_projectProblems->count() - 1)->setData(Qt::UserRole + 40, QStringLiteral("game.detectInstallations"));
+		}
 	}
 
 	GameInstallationProfile installation;
@@ -7911,17 +7965,36 @@ void ApplicationShell::refreshWorkspaceSearch()
 	};
 
 	if (!projectPath.isEmpty() && QFileInfo(projectPath).isDir()) {
-		QDirIterator iterator(projectPath, QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
-		while (iterator.hasNext() && resultCount < kMaximumResults) {
-			const QString absolutePath = iterator.next();
-			const QString virtualPath = workspaceVirtualPath(projectPath, absolutePath);
-			if (virtualPath.isEmpty() || virtualPath.startsWith(QStringLiteral(".git/")) || virtualPath.startsWith(QStringLiteral(".slopstudio/tmp/"))) {
+		const QStringList excludedPaths = projectExcludedDirectoryPaths(projectPath);
+		QStringList pending {projectPath};
+		int visited = 0;
+		constexpr int kMaximumEntries = 20000;
+		while (!pending.isEmpty() && resultCount < kMaximumResults && visited < kMaximumEntries) {
+			const QString directory = pending.takeLast();
+			const QFileInfo dirInfo(directory);
+			if (dirInfo.isSymLink() || dirInfo.isJunction() || !dirInfo.isReadable()) {
 				continue;
 			}
-			if (!virtualPath.toCaseFolded().contains(query)) {
-				continue;
+			QDirIterator iterator(directory, QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot);
+			while (iterator.hasNext() && resultCount < kMaximumResults && visited < kMaximumEntries) {
+				++visited;
+				const QString absolutePath = iterator.next();
+				const QFileInfo entry = iterator.fileInfo();
+				if (entry.isSymLink() || entry.isJunction()) {
+					continue;
+				}
+				if (entry.isDir()) {
+					if (isExcludedProjectDirectory(absolutePath, excludedPaths)) {
+						continue;
+					}
+					pending << absolutePath;
+				}
+				const QString virtualPath = workspaceVirtualPath(projectPath, absolutePath);
+				if (virtualPath.isEmpty() || !virtualPath.toCaseFolded().contains(query)) {
+					continue;
+				}
+				addResult(tr("Project: %1").arg(virtualPath), nativePath(absolutePath), absolutePath, virtualPath, QStringLiteral("project"));
 			}
-			addResult(tr("Project: %1").arg(virtualPath), nativePath(absolutePath), absolutePath, virtualPath, QStringLiteral("project"));
 		}
 	}
 
@@ -7955,79 +8028,106 @@ void ApplicationShell::refreshChangedFilesPanel()
 	m_changedFiles->clear();
 	const QString projectPath = m_settings.currentProjectPath();
 	if (projectPath.isEmpty()) {
+		m_projectGitWorktree = {};
 		m_changedFiles->addItem(disabledListItem(tr("No project open.")));
 		return;
 	}
 
-	const QString gitRoot = findGitRoot(projectPath);
-	if (gitRoot.isEmpty()) {
+	const GitWorktreeInfo local = inspectGitWorktreeLocal(projectPath);
+	if (!local.isGitRepository) {
+		m_projectGitWorktree = local;
 		m_changedFiles->addItem(disabledListItem(tr("No Git repository detected for the active project.")));
 		return;
 	}
 
-	// Git runs off the UI thread: a large repository can take seconds to report,
-	// and the panel must never freeze the studio while it does.
-	if (m_gitStatusProcess) {
-		m_gitStatusProcess->disconnect(this);
-		m_gitStatusProcess->kill();
-		// Reaping the killed process first keeps QProcess from warning that it
-		// was destroyed while running.
-		m_gitStatusProcess->waitForFinished(500);
-		m_gitStatusProcess->deleteLater();
-		m_gitStatusProcess = nullptr;
-	}
-	m_changedFiles->addItem(disabledListItem(tr("Reading Git status...")));
-	auto* git = new QProcess(this);
-	m_gitStatusProcess = git;
+	// Git status and worktree listing run off the UI thread so a large
+	// repository can never stall the studio.
+	m_projectGitWorktree = local;
+	m_changedFiles->addItem(disabledListItem(tr("Reading Git worktree status (%1)…").arg(local.branchDisplayName())));
 	const int generation = ++m_gitStatusGeneration;
-	auto finish = [this, git, generation, gitRoot](bool succeeded) {
-		git->deleteLater();
-		if (generation != m_gitStatusGeneration) {
+	auto result = std::make_shared<GitWorktreeInfo>();
+	auto* thread = QThread::create([projectPath, result]() {
+		*result = inspectGitWorktree(projectPath, 8000);
+	});
+	m_gitWorktreeThread = thread;
+	const QPointer<ApplicationShell> shell(this);
+	connect(thread, &QThread::finished, this, [shell, thread, generation, result]() {
+		thread->deleteLater();
+		if (!shell || generation != shell->m_gitStatusGeneration) {
 			return;
 		}
-		m_gitStatusProcess = nullptr;
-		if (!m_changedFiles) {
-			return;
+		if (shell->m_gitWorktreeThread == thread) {
+			shell->m_gitWorktreeThread = nullptr;
 		}
-		m_changedFiles->clear();
-		if (!succeeded) {
-			m_changedFiles->addItem(disabledListItem(tr("Git status is unavailable.")));
-			return;
-		}
-		const QString output = QString::fromLocal8Bit(git->readAllStandardOutput());
-		const QStringList lines = output.split('\n', Qt::SkipEmptyParts);
-		if (lines.isEmpty()) {
-			m_changedFiles->addItem(disabledListItem(tr("No changed or staged files.")));
-			return;
-		}
-		for (const QString& line : lines) {
-			const QString relativePath = statusPathFromGitLine(line);
-			const QString absolutePath = QDir(gitRoot).absoluteFilePath(relativePath);
-			auto* item = new QListWidgetItem(QStringLiteral("%1\n%2").arg(line.left(2).trimmed().isEmpty() ? tr("modified") : line.left(2), relativePath));
-			item->setData(Qt::UserRole, absolutePath);
-			item->setData(Qt::UserRole + 1, workspaceVirtualPath(gitRoot, absolutePath));
+		shell->applyGitWorktreeResult(*result);
+	});
+	connect(qApp, &QCoreApplication::aboutToQuit, thread, [thread]() {
+		thread->wait(3000);
+	});
+	thread->start();
+}
+
+void ApplicationShell::applyGitWorktreeResult(const GitWorktreeInfo& info)
+{
+	m_projectGitWorktree = info;
+	if (!m_changedFiles) {
+		return;
+	}
+	m_changedFiles->clear();
+	if (!info.isGitRepository) {
+		m_changedFiles->addItem(disabledListItem(tr("No Git repository detected for the active project.")));
+		return;
+	}
+	const QString summaryText = gitWorktreeSummaryText(info);
+	auto* headerItem = new QListWidgetItem(
+		studioIcon(info.conflictCount > 0 ? QStringLiteral("error") : (info.isDirty() ? QStringLiteral("edit") : QStringLiteral("check")),
+			info.conflictCount > 0 ? StudioIconTone::Danger : (info.isDirty() ? StudioIconTone::Warning : StudioIconTone::Success)),
+		tr("%1\n%2").arg(summaryText, nativePath(info.repoRoot)));
+	headerItem->setFlags(Qt::ItemIsEnabled);
+	headerItem->setToolTip(tr("Repository root: %1").arg(nativePath(info.repoRoot)));
+	headerItem->setData(Qt::AccessibleTextRole, summaryText);
+	m_changedFiles->addItem(headerItem);
+
+	if (!info.statusAvailable) {
+		m_changedFiles->addItem(disabledListItem(info.error.isEmpty() ? tr("Git status is unavailable.") : tr("Git status is unavailable: %1").arg(info.error)));
+	} else if (info.changes.isEmpty()) {
+		m_changedFiles->addItem(disabledListItem(tr("Working tree is clean for this project.")));
+	} else {
+		for (const GitWorktreeChange& change : info.changes) {
+			const StudioIconTone tone = change.conflict ? StudioIconTone::Danger
+				: (change.staged ? StudioIconTone::Success : (change.untracked ? StudioIconTone::Accent : StudioIconTone::Warning));
+			const QString iconName = change.conflict ? QStringLiteral("error")
+				: (change.untracked ? QStringLiteral("add") : QStringLiteral("edit"));
+			auto* item = new QListWidgetItem(studioIcon(iconName, tone),
+				QStringLiteral("%1\n%2").arg(change.statusLabel, change.displayPath));
+			item->setData(Qt::UserRole, change.absolutePath);
+			item->setData(Qt::UserRole + 1, change.displayPath);
 			item->setData(Qt::UserRole + 2, QStringLiteral("git"));
+			item->setToolTip(tr("%1 [%2]\n%3").arg(change.statusLabel, change.code.trimmed().isEmpty() ? QStringLiteral("M") : change.code, nativePath(change.absolutePath)));
+			item->setData(Qt::AccessibleTextRole, tr("%1: %2").arg(change.statusLabel, change.displayPath));
 			m_changedFiles->addItem(item);
 		}
-	};
-	connect(git, &QProcess::finished, this, [git, finish](int exitCode, QProcess::ExitStatus status) {
-		Q_UNUSED(git);
-		finish(status == QProcess::NormalExit && exitCode == 0);
-	});
-	connect(git, &QProcess::errorOccurred, this, [git, finish](QProcess::ProcessError error) {
-		// A crash or timeout also emits finished(); only a failed start is
-		// reported here, since nothing else will follow it.
-		if (error == QProcess::FailedToStart) {
-			Q_UNUSED(git);
-			finish(false);
+	}
+
+	for (const GitWorktreeEntry& entry : info.worktrees) {
+		if (entry.current || entry.bare || !entry.projectExists) {
+			continue;
 		}
-	});
-	QTimer::singleShot(15000, git, [git]() {
-		if (git->state() != QProcess::NotRunning) {
-			git->kill();
-		}
-	});
-	git->start(QStringLiteral("git"), {QStringLiteral("-C"), gitRoot, QStringLiteral("status"), QStringLiteral("--short")});
+		const QString branchLabel = entry.branch.isEmpty()
+			? (entry.detached ? tr("detached @ %1").arg(entry.headCommit) : tr("worktree"))
+			: entry.branch;
+		auto* item = new QListWidgetItem(studioIcon(QStringLiteral("folder"), StudioIconTone::Muted),
+			tr("Switch to worktree: %1\n%2").arg(branchLabel, nativePath(entry.projectPath)));
+		item->setData(Qt::UserRole, entry.projectPath);
+		item->setData(Qt::UserRole + 1, entry.branch);
+		item->setData(Qt::UserRole + 2, QStringLiteral("worktree"));
+		item->setToolTip(tr("Open sibling Git worktree on branch %1 (%2).").arg(branchLabel, nativePath(entry.projectPath)));
+		item->setData(Qt::AccessibleTextRole, tr("Switch to worktree %1, %2").arg(branchLabel, nativePath(entry.projectPath)));
+		m_changedFiles->addItem(item);
+	}
+	refreshProjectDependencyGraph();
+	refreshSurfaceStates();
+	scheduleStatusChipRefresh();
 }
 
 void ApplicationShell::refreshProjectDependencyGraph()
@@ -8090,6 +8190,23 @@ void ApplicationShell::refreshProjectDependencyGraph()
 		}
 	}
 	addNode(tr("Workspace > Mounted Package"), m_packageArchive.isOpen() ? nativePath(m_packageArchive.summary().sourcePath) : tr("No package mounted."), m_packageArchive.isOpen() ? m_packageArchive.summary().sourcePath : QString());
+	if (!m_workspaceDocumentPath.isEmpty()) {
+		addNode(tr("Workspace > File"), nativePath(m_workspaceDocumentPath), m_workspaceDocumentPath);
+	}
+	if (m_projectGitWorktree.isGitRepository) {
+		addNode(tr("Project > Git Worktree"), gitWorktreeSummaryText(m_projectGitWorktree), m_projectGitWorktree.repoRoot);
+		for (const GitWorktreeEntry& entry : std::as_const(m_projectGitWorktree.worktrees)) {
+			if (entry.current || entry.bare || !entry.projectExists) {
+				continue;
+			}
+			const QString label = entry.branch.isEmpty() ? tr("detached @ %1").arg(entry.headCommit) : entry.branch;
+			auto* item = new QListWidgetItem(QStringLiteral("%1\n%2").arg(tr("Git > Sibling Worktree (%1)").arg(label), nativePath(entry.projectPath)));
+			item->setData(Qt::UserRole, entry.projectPath);
+			item->setData(Qt::UserRole + 1, entry.branch);
+			item->setData(Qt::UserRole + 2, QStringLiteral("worktree"));
+			m_dependencyGraph->addItem(item);
+		}
+	}
 	addNode(tr("Workspace > Compiler Registry"), tr("%1 of %2 executables discovered.").arg(compilerRegistry.executableAvailableCount).arg(compilerRegistry.tools.size()));
 }
 
@@ -14515,11 +14632,14 @@ void ApplicationShell::saveStagedPackageAs()
 		return;
 	}
 
+	const QString initialSavePath = m_packageStaging.sourcePath().isEmpty()
+		? QDir(projectDialogDirectory()).filePath(QStringLiteral("package.%1").arg(packageArchiveFormatId(m_packageStaging.sourceFormat())))
+		: m_packageStaging.sourcePath();
 	const QString outputPath = QFileDialog::getSaveFileName(
 		this,
 		tr("Save Staged Package As"),
-		m_packageStaging.sourcePath().isEmpty() ? QDir(m_settings.currentProjectPath()).filePath(QStringLiteral("package.%1").arg(packageArchiveFormatId(m_packageStaging.sourceFormat()))) : QString(),
-		tr("Package Archives (*.pak *.pk3 *.zip *.wad);;PAK Packages (*.pak);;PK3 Packages (*.pk3);;ZIP Packages (*.zip);;WAD Packages (*.wad);;All Files (*)"));
+		initialSavePath,
+		tr("Package Archives (*.pak *.pk3 *.pk4 *.zip *.wad);;PAK Packages (*.pak);;PK3 Packages (*.pk3);;PK4 Packages (*.pk4);;ZIP Packages (*.zip);;WAD Packages (*.wad);;All Files (*)"));
 	if (outputPath.isEmpty()) {
 		return;
 	}
@@ -14705,6 +14825,19 @@ void ApplicationShell::openProjectPath(const QString& path)
 		statusBar()->showMessage(tr("Project folder not found: %1").arg(nativePath(path)));
 		return;
 	}
+	const QString previousProject = normalizedProjectPath(m_settings.currentProjectPath());
+	const bool switchedProject = !previousProject.isEmpty() && !sameFilePath(previousProject, normalized);
+	if (switchedProject) {
+		// Switching projects detaches any previous project's workspace file and
+		// prepared build snapshot so later saves never target the old project.
+		m_workspaceDocumentPath.clear();
+		m_workspaceRevision.clear();
+		m_workspaceExtensions = {};
+		if (m_levelBuildWorkspace && !m_buildPipelineThread) {
+			m_levelBuildWorkspace.reset();
+		}
+	}
+	m_projectGitWorktree = inspectGitWorktreeLocal(normalized);
 	m_settings.recordRecentProject(normalized);
 	if (m_quickOpen && m_quickOpen->isVisible()) { m_quickOpen->reject(); }
 	m_settings.setCurrentProjectPath(normalized);
@@ -14712,6 +14845,9 @@ void ApplicationShell::openProjectPath(const QString& path)
 	m_settings.sync();
 	if (!(m_assistantClient && m_assistantClient->busy())) {
 		loadAssistantSessions();
+	}
+	if (m_releaseDialog && !m_releaseDialog->busy()) {
+		m_releaseDialog->reload();
 	}
 	// Until a map is chosen, the Build page offers the project's game's
 	// compilers rather than whichever pipeline comes first.
@@ -14755,11 +14891,21 @@ void ApplicationShell::closeProject()
 		return;
 	}
 	if (m_quickOpen && m_quickOpen->isVisible()) { m_quickOpen->reject(); }
+	m_workspaceDocumentPath.clear();
+	m_workspaceRevision.clear();
+	m_workspaceExtensions = {};
+	m_projectGitWorktree = {};
+	if (m_levelBuildWorkspace && !m_buildPipelineThread) {
+		m_levelBuildWorkspace.reset();
+	}
 	m_settings.setCurrentProjectPath(QString());
 	invalidateDefinitionIndex();
 	m_settings.sync();
 	if (!(m_assistantClient && m_assistantClient->busy())) {
 		loadAssistantSessions();
+	}
+	if (m_releaseDialog && !m_releaseDialog->busy()) {
+		m_releaseDialog->reload();
 	}
 	// Without the project, its palette override no longer applies.
 	invalidatePaletteResolution();
@@ -14818,6 +14964,7 @@ void ApplicationShell::rebuildRecentMenu()
 		projects << project.path;
 	}
 	addSection(tr("Projects"), projects, QStringLiteral("project"));
+	addSection(tr("Workspaces"), m_settings.recentFiles(QStringLiteral("workspace")), QStringLiteral("workspace"));
 	addSection(tr("Packages"), m_settings.recentFiles(QStringLiteral("package")), QStringLiteral("package"));
 	addSection(tr("Maps"), m_settings.recentFiles(QStringLiteral("map")), QStringLiteral("map"));
 	addSection(tr("Code Files"), m_settings.recentFiles(QStringLiteral("code")), QStringLiteral("code"));
@@ -16548,6 +16695,9 @@ void ApplicationShell::buildCommands()
 	add(QStringLiteral("workspace.open"), StudioCommandGroup::File, tr("Open Workspace…"),
 		tr("Restore saved project, package, map, code tabs and asset selections."), QStringLiteral("folder-open"), false, false, false,
 		[this]() { openWorkspaceFile(); });
+	add(QStringLiteral("workspace.saveCurrent"), StudioCommandGroup::File, tr("Save &Workspace"),
+		tr("Update the active workspace file, or choose where to save a new one."), QStringLiteral("save"), false, false, false,
+		[this]() { saveCurrentWorkspaceFile(); });
 	add(QStringLiteral("workspace.save"), StudioCommandGroup::File, tr("Save Workspace As…"),
 		tr("Save portable references to the current work. Save editor documents separately."), QStringLiteral("save"), false, false, false,
 		[this]() { saveWorkspaceFile(); });
@@ -17335,6 +17485,9 @@ void ApplicationShell::buildCommands()
 	add(QStringLiteral("project.validate"), StudioCommandGroup::Project, tr("&Validate Project"),
 		tr("Run the project health checks and show what blocks a build."), QStringLiteral("validate"), false, true, false,
 		[this]() { validateProject(); });
+	add(QStringLiteral("project.openAsPackage"), StudioCommandGroup::Project, tr("&Browse Project Assets"),
+		tr("Mount the open project's package or root folder on Packages and the asset browsers."), QStringLiteral("package"), false, true, false,
+		[this]() { openProjectAsPackage(); });
 	add(QStringLiteral("game.detectInstallations"), StudioCommandGroup::Project, tr("&Detect Game Installations"),
 		tr("Scan common Steam and GOG roots for confirmable installation candidates."), QStringLiteral("search"), false, false, false,
 		[this]() { detectGameInstallationProfiles(); });
@@ -19673,15 +19826,32 @@ void ApplicationShell::refreshStatusChips()
 	const bool projectManifestLoaded = !projectPath.isEmpty() && loadProjectManifest(projectPath, &projectManifest);
 	if (projectPath.isEmpty()) {
 		setStatusChip(m_projectChip, operationStateId(OperationState::Idle), tr("No project"),
-			tr("No project folder is open. Use File > Open Project Folder."));
+			m_workspaceDocumentPath.isEmpty()
+				? tr("No project folder is open. Use File > Open Project Folder.")
+				: tr("No project folder is open.\nWorkspace: %1").arg(nativePath(m_workspaceDocumentPath)));
 	} else {
-		const ProjectManifest& manifest = projectManifest;
 		const bool loaded = projectManifestLoaded;
-		const ProjectHealthSummary health = buildProjectHealthSummary(manifest, m_settings.selectedGameInstallationId());
-		const OperationState state = loaded ? health.overallState() : OperationState::Warning;
-		setStatusChip(m_projectChip, operationStateId(state), QFileInfo(projectPath).fileName(),
-			loaded ? tr("Project: %1\n%2").arg(localizedOperationStateName(state), health.detail)
-				   : tr("No project manifest yet: %1").arg(nativePath(projectPath)));
+		OperationState state = OperationState::Warning;
+		QString tip;
+		if (loaded) {
+			const ProjectHealthSummary health = buildProjectHealthSummary(projectManifest, m_settings.selectedGameInstallationId());
+			state = health.overallState();
+			tip = tr("Project: %1\n%2").arg(localizedOperationStateName(state), health.detail);
+		} else {
+			tip = tr("No project manifest yet: %1").arg(nativePath(projectPath));
+		}
+		const QString folderName = QFileInfo(projectPath).fileName();
+		if (loaded && !projectManifest.displayName.trimmed().isEmpty()
+			&& projectManifest.displayName.trimmed() != folderName) {
+			tip = projectManifest.displayName.trimmed() + QLatin1Char('\n') + tip;
+		}
+		if (!m_workspaceDocumentPath.isEmpty()) {
+			tip += QLatin1Char('\n') + tr("Workspace: %1").arg(nativePath(m_workspaceDocumentPath));
+		}
+		if (m_projectGitWorktree.isGitRepository) {
+			tip += QLatin1Char('\n') + tr("Git: %1").arg(gitWorktreeSummaryText(m_projectGitWorktree));
+		}
+		setStatusChip(m_projectChip, operationStateId(state), folderName, tip);
 	}
 
 	if (!m_packageArchive.isOpen()) {
@@ -19706,12 +19876,14 @@ void ApplicationShell::refreshStatusChips()
 		setStatusChip(m_installChip, operationStateId(OperationState::Idle), tr("No game"),
 			tr("No game installation is configured. Use Project > Detect Game Installations."));
 	} else {
-		const QString selectedId = m_settings.selectedGameInstallationId();
 		GameInstallationProfile selected = installations.first();
-		for (const GameInstallationProfile& profile : installations) {
-			if (sameGameInstallationId(profile.id, selectedId)) {
-				selected = profile;
-				break;
+		if (!releaseGameInstallation(&selected)) {
+			const QString selectedId = m_settings.selectedGameInstallationId();
+			for (const GameInstallationProfile& profile : installations) {
+				if (sameGameInstallationId(profile.id, selectedId)) {
+					selected = profile;
+					break;
+				}
 			}
 		}
 		const GameInstallationValidation validation = validateGameInstallationProfile(selected);
@@ -20197,9 +20369,39 @@ void ApplicationShell::refreshSurfaceStates()
 	const QString packageName = hasPackage ? QFileInfo(packageSummary.sourcePath).fileName() : QString();
 
 	if (PageHeader* header = headerFor(StudioMode::Workspace)) {
-		header->setSubtitle(projectPath.isEmpty()
-			? tr("No project open. Open a project folder to track its health, packages, and builds.")
-			: QFileInfo(projectPath).fileName() + separator + nativePath(projectPath));
+		if (projectPath.isEmpty()) {
+			header->setSubtitle(m_workspaceDocumentPath.isEmpty()
+				? tr("No project open. Open a project folder to track its health, packages, and builds.")
+				: tr("Workspace: %1").arg(QFileInfo(m_workspaceDocumentPath).fileName()));
+			header->setToolTip(m_workspaceDocumentPath.isEmpty() ? QString() : nativePath(m_workspaceDocumentPath));
+		} else {
+			QStringList parts;
+			QStringList tipLines;
+			ProjectManifest manifest;
+			const QString folderName = QFileInfo(projectPath).fileName();
+			const QString name = loadProjectManifest(projectPath, &manifest) && !manifest.displayName.trimmed().isEmpty()
+				? manifest.displayName.trimmed()
+				: folderName;
+			parts << name;
+			if (!folderName.isEmpty() && folderName != name) {
+				parts << folderName;
+			}
+			tipLines << nativePath(projectPath);
+			if (!m_workspaceDocumentPath.isEmpty()) {
+				parts << tr("Workspace: %1").arg(QFileInfo(m_workspaceDocumentPath).fileName());
+				tipLines << nativePath(m_workspaceDocumentPath);
+			}
+			if (m_projectGitWorktree.isGitRepository) {
+				parts << (m_projectGitWorktree.isLinkedWorktree
+					? tr("Git: %1 (worktree)").arg(m_projectGitWorktree.branchDisplayName())
+					: tr("Git: %1").arg(m_projectGitWorktree.branchDisplayName()));
+				tipLines << gitWorktreeSummaryText(m_projectGitWorktree);
+			} else if (m_workspaceDocumentPath.isEmpty()) {
+				parts << nativePath(projectPath);
+			}
+			header->setSubtitle(parts.join(separator));
+			header->setToolTip(tipLines.join(QLatin1Char('\n')));
+		}
 	}
 
 	// Levels: the viewport workbench only appears once a map is loaded; a
@@ -20402,7 +20604,7 @@ void ApplicationShell::showQuickOpen()
 	if (!m_quickOpen) { return; }
 	QuickOpenRequest request;
 	request.rootPath = m_settings.currentProjectPath();
-	for (const QString& kind : {QStringLiteral("map"), QStringLiteral("code"), QStringLiteral("package"), QStringLiteral("model")}) {
+	for (const QString& kind : {QStringLiteral("workspace"), QStringLiteral("map"), QStringLiteral("code"), QStringLiteral("package"), QStringLiteral("model")}) {
 		request.recentPaths += m_settings.recentFiles(kind);
 	}
 	if (packageViewArchive().isOpen()) {
@@ -20837,6 +21039,11 @@ void ApplicationShell::openWorkspaceRow(const QListWidgetItem* item)
 	// Timeline rows name a task.
 	if (item->listWidget() == m_recentActivityTimeline && !source.isEmpty()) {
 		activateActivityTask(source);
+		return;
+	}
+	if (source == QStringLiteral("worktree") && !filePath.isEmpty() && QFileInfo(filePath).isDir()) {
+		openProjectPath(filePath);
+		setMode(StudioMode::Workspace);
 		return;
 	}
 	if (source == QStringLiteral("package") && !virtualPath.isEmpty() && m_packageArchive.isOpen()
@@ -22164,6 +22371,7 @@ void ApplicationShell::refreshCommandEnablement()
 	m_commands->setEnabled(QStringLiteral("build.publishPrepared"), preparedLevelBuildWorkspaceActive() && !m_buildPipelineThread);
 	m_commands->setEnabled(QStringLiteral("build.deployPrepared"), preparedLevelBuildWorkspaceActive() && !m_buildPipelineThread && preparedLevelBuildCanLaunch());
 	if (auto* button = findChild<QToolButton*>(QStringLiteral("buildPrepareWorkspace"))) { button->setEnabled(canPrepareBuild); }
+	if (auto* button = findChild<QPushButton*>(QStringLiteral("workspaceBrowseAssets"))) { button->setEnabled(!m_settings.currentProjectPath().isEmpty()); }
 	m_commands->setEnabled(QStringLiteral("compiler.run"), m_compilerRunThread == nullptr);
 	refreshBuildRerunCommands();
 	refreshLevelCameraPlacementTools();

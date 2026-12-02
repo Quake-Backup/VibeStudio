@@ -1,4 +1,5 @@
 #include "core/project_manifest.h"
+#include "core/git_worktree.h"
 #include "core/legacy_names.h"
 #include "core/game_installation.h"
 
@@ -616,6 +617,9 @@ bool saveProjectManifest(const ProjectManifest& manifest, QString* error)
 		}
 		return false;
 	}
+	// Keep local caches, prepared builds and backups out of version control
+	// when the project lives in a Git repository or worktree.
+	ensureProjectMetadataGitignore(normalized.rootPath);
 	return true;
 }
 
@@ -854,6 +858,13 @@ ProjectHealthSummary buildProjectHealthSummary(const ProjectManifest& manifest, 
 	addCheck(&summary, QStringLiteral("compiler-overrides"), QCoreApplication::translate("SlopStudioProjectManifest", "Compiler Overrides"), manifest.compilerToolOverrides.isEmpty() ? QCoreApplication::translate("SlopStudioProjectManifest", "No project-local compiler executable overrides configured.") : QCoreApplication::translate("SlopStudioProjectManifest", "Compiler executable overrides configured: %1").arg(manifest.compilerToolOverrides.size()), manifest.compilerToolOverrides.isEmpty() ? OperationState::Idle : OperationState::Completed);
 	addCheck(&summary, QStringLiteral("registered-outputs"), QCoreApplication::translate("SlopStudioProjectManifest", "Registered Outputs"), manifest.registeredOutputPaths.isEmpty() ? QCoreApplication::translate("SlopStudioProjectManifest", "No compiler outputs registered yet.") : QCoreApplication::translate("SlopStudioProjectManifest", "Compiler outputs registered: %1").arg(manifest.registeredOutputPaths.size()), manifest.registeredOutputPaths.isEmpty() ? OperationState::Idle : OperationState::Completed);
 	addCheck(&summary, QStringLiteral("settings-overrides"), QCoreApplication::translate("SlopStudioProjectManifest", "Project Settings Overrides"), manifest.settingsOverrides.isEmpty() ? QCoreApplication::translate("SlopStudioProjectManifest", "No project-local overrides configured.") : QCoreApplication::translate("SlopStudioProjectManifest", "Project-local overrides are active."), manifest.settingsOverrides.isEmpty() ? OperationState::Idle : OperationState::Completed);
+	if (!findGitWorktreeRoot(manifest.rootPath).isEmpty()) {
+		const bool hasIgnore = hasProjectMetadataGitignore(manifest.rootPath);
+		addCheck(&summary, QStringLiteral("worktree-hygiene"), QCoreApplication::translate("SlopStudioProjectManifest", "Git Worktree Hygiene"),
+			hasIgnore ? QCoreApplication::translate("SlopStudioProjectManifest", ".slopstudio/.gitignore keeps local caches, builds and backups out of Git.")
+					  : QCoreApplication::translate("SlopStudioProjectManifest", ".slopstudio/.gitignore is missing; local caches, prepared builds and backups may clutter Git status. Initialize the manifest to add it."),
+			hasIgnore ? OperationState::Completed : OperationState::Warning);
+	}
 	return summary;
 }
 

@@ -69,6 +69,29 @@ int main(int argc, char** argv)
 		models.modelSources.size() == 2 && models.extensions.isEmpty(), "model sources parse back out of extensions", error);
 	cli = cli::runWorkspaceCommand({"slopstudio", "workspace", "create", absent, "--model", "notes.txt", "--dry-run", "--json"});
 	ok &= expect(cli.exitCode == 2, "only editable model sources are kept");
+	// Split Code view round-trips via extensions without breaking v1 schemas.
+	WorkspaceDocument splitSource = source;
+	splitSource.secondCodeFiles = {source.projectPath + QStringLiteral("/second.qc")};
+	splitSource.currentSecondCodeFile = splitSource.secondCodeFiles.first();
+	splitSource.activeCodeGroup = 1;
+	const auto splitPath = original + QStringLiteral("/split.slopworkspace");
+	ok &= expect(writeWorkspaceDocument(splitPath, splitSource, {}, nullptr, &error), "save split workspace", error);
+	WorkspaceDocument splitRestored;
+	ok &= expect(readWorkspaceDocument(splitPath, &splitRestored, nullptr, &error)
+			&& splitRestored.secondCodeFiles == splitSource.secondCodeFiles
+			&& splitRestored.currentSecondCodeFile == splitSource.currentSecondCodeFile
+			&& splitRestored.activeCodeGroup == 1
+			&& splitRestored.extensions == source.extensions,
+		"split code view round-trips cleanly out of extensions", error);
+	// Invalid split active file outside secondCodeFiles is rejected.
+	auto badSplit = workspaceDocumentJson(splitSource, splitPath);
+	auto badSplitExt = badSplit.value(QStringLiteral("extensions")).toObject();
+	auto badSplitObj = badSplitExt.value(QStringLiteral("slopstudio.codeSplit")).toObject();
+	badSplitObj.insert(QStringLiteral("currentFile"), QStringLiteral("not-in-split.qc"));
+	badSplitExt.insert(QStringLiteral("slopstudio.codeSplit"), badSplitObj);
+	badSplit.insert(QStringLiteral("extensions"), badSplitExt);
+	ok &= expect(!parseWorkspaceDocument(QJsonDocument(badSplit).toJson(), splitPath, &splitRestored, &error),
+		"invalid split active file rejected");
 	cli = cli::runWorkspaceCommand({"slopstudio", "workspace", "inspect", path, "--overwrite"});
 	ok &= expect(cli.exitCode == 2, "inspection rejects mutation options");
 	cli = cli::runWorkspaceCommand({"slopstudio", "workspace", "inspect", path, "--json"});

@@ -24,6 +24,7 @@
 #include <QFileInfo>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QTabBar>
@@ -267,6 +268,19 @@ int main(int argc, char** argv)
 	version->setText(bumpReleaseVersion(QStringLiteral("1.0.0"), QStringLiteral("patch")));
 	emit version->textEdited(version->text());
 	expect(waitIdle(dialog) && publish->isEnabled(), "the next version can publish");
+	auto* nextVersionBtn = dialog->findChild<QToolButton*>(QStringLiteral("releaseNextVersion"));
+	expect(nextVersionBtn && nextVersionBtn->menu() && nextVersionBtn->menu()->actions().size() == 4,
+		"Next version menu offers Patch, Minor, Major and Pre-release options");
+	// Pre-release versions offer pre-release increment and graduation in Next menu.
+	version->setText(QStringLiteral("0.1.0-alpha.5"));
+	emit version->textEdited(version->text());
+	expect(waitIdle(dialog), "pre-release review settles");
+	QStringList preActions;
+	for (QAction* act : nextVersionBtn->menu()->actions()) {
+		preActions << act->text();
+	}
+	expect(preActions.size() == 4 && preActions.at(0).contains(QStringLiteral("0.1.0-alpha.6")) && preActions.at(1).contains(QStringLiteral("0.1.0")),
+		"Next menu offers pre-release increment and release graduation", preActions.join(QStringLiteral(" | ")));
 
 	// Every control a keyboard reaches says what it is.
 	QStringList unnamed;
@@ -300,6 +314,25 @@ int main(int argc, char** argv)
 		expect(waitIdle(second) && indexed == 1 && second->plan().stockChecked && !secondNotice->isVisible(), "indexing from the notice reviews again against the game");
 	}
 	delete second;
+
+	// An idTech4 project offers PK4 and ZIP formats rather than invalid PK3.
+	{
+		const QString doom3Project = QDir(temp.path()).filePath(QStringLiteral("d3mod"));
+		expect(fixtures::writeManifest(doom3Project, QStringLiteral("doom3"), QJsonObject {}), "doom3 manifest written");
+		ReleaseDialogHooks d3Hooks;
+		d3Hooks.project = [&doom3Project]() {
+			ProjectManifest manifest;
+			loadProjectManifest(doom3Project, &manifest);
+			return manifest;
+		};
+		auto* d3Dialog = new ReleaseDialog(nullptr, d3Hooks);
+		d3Dialog->show();
+		expect(waitIdle(d3Dialog), "doom3 review finishes");
+		auto* fmt = d3Dialog->findChild<QComboBox*>(QStringLiteral("releaseFormat"));
+		expect(fmt && fmt->findData(QStringLiteral("pk4")) >= 0 && fmt->findData(QStringLiteral("pk3")) < 0,
+			"idTech4 project offers PK4 format and excludes PK3");
+		delete d3Dialog;
+	}
 
 	if (failures > 0) {
 		std::cerr << failures << " failure(s)\n";

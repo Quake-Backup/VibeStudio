@@ -81,8 +81,16 @@ bool releaseProjectChangelog(ProjectChangelog* changelog, const QString& version
 
 // Versions: Semantic Versioning when the text is X.Y.Z, otherwise free text.
 bool isSemanticVersion(const QString& version);
-// "patch", "minor" or "major"; a non-SemVer version gains ".1".
+// True when a SemVer-like version carries a pre-release suffix (e.g. 0.1.0-alpha.5).
+bool isPrereleaseVersion(const QString& version);
+// "patch", "minor", "major" or "prerelease"; a non-SemVer version gains ".1".
 QString bumpReleaseVersion(const QString& version, const QString& part);
+// SemVer 2.0 precedence (< 0, 0, > 0) with case-insensitive fallback for free text.
+int compareReleaseVersions(const QString& left, const QString& right);
+// Finds the next version with no existing release record in projectRoot.
+// When forceBump is false and baseVersion has not been released yet, returns baseVersion.
+QString nextUnreleasedVersion(const QString& projectRoot, const QString& baseVersion,
+	const QString& part = QStringLiteral("patch"), bool forceBump = false);
 // Characters a version may hold: letters, digits, '.', '-', '+' and '_'.
 bool isValidReleaseVersion(const QString& version);
 
@@ -108,6 +116,10 @@ struct ReleaseRecord {
 	QVector<ReleaseRecordFile> files;
 	QString notes;
 	QString studioVersion;
+	// Optional Git provenance recorded when the project lives in a Git worktree.
+	QString gitBranch;
+	QString gitCommit;
+	bool gitDirty = false;
 	// The release folder: relative to the project when inside it.
 	QString outputDirectory;
 	// Where the record lives; not serialized.

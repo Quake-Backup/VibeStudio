@@ -294,6 +294,7 @@ AssetTextSearchReport findReplaceProjectText(const AssetTextSearchRequest& reque
 		return normalized;
 #endif
 	};
+	const QStringList excludedProjectPaths = projectExcludedDirectoryPaths(report.rootPath);
 	const auto eligible = [&](const QString& path) {
 		const QFileInfo info(path);
 		const QString relative = QDir(report.rootPath).relativeFilePath(info.absoluteFilePath());
@@ -302,7 +303,8 @@ AssetTextSearchReport findReplaceProjectText(const AssetTextSearchRequest& reque
 		if ((!includes.isEmpty() && !matchesGlobs(includes, relative, info.fileName())) || matchesGlobs(excludes, relative, info.fileName())) { return false; }
 		QString parent = QFileInfo(relative).path();
 		while (parent != QStringLiteral(".") && !parent.isEmpty()) {
-			if (isExcludedCodeDirectory(parent) || matchesGlobs(excludes, parent + QLatin1Char('/'), QFileInfo(parent).fileName())) { return false; }
+			const QString parentAbs = QDir(report.rootPath).absoluteFilePath(parent);
+			if (isExcludedProjectDirectory(parentAbs, excludedProjectPaths) || matchesGlobs(excludes, parent + QLatin1Char('/'), QFileInfo(parent).fileName())) { return false; }
 			parent = QFileInfo(parent).path();
 		}
 		return true;
@@ -523,7 +525,7 @@ AssetTextSearchReport findReplaceProjectText(const AssetTextSearchRequest& reque
 			if (linked(info)) { ++report.filesSkipped; continue; }
 			const QString relative = QDir(report.rootPath).relativeFilePath(info.absoluteFilePath());
 			if (info.isDir()) {
-				if (!isExcludedCodeDirectory(info.fileName()) && !matchesGlobs(excludes, relative + QLatin1Char('/'), info.fileName())) { directories << info.absoluteFilePath(); }
+				if (!isExcludedProjectDirectory(info.absoluteFilePath(), excludedProjectPaths) && !matchesGlobs(excludes, relative + QLatin1Char('/'), info.fileName())) { directories << info.absoluteFilePath(); }
 			} else if (info.isFile()) { processFile(info.absoluteFilePath(), nullptr); }
 		}
 	}

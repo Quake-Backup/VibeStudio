@@ -460,6 +460,9 @@ ReleasePublishResult publishRelease(const ReleasePublishRequest& request)
 		record.files = result.inventory;
 		record.notes = notesText;
 		record.studioVersion = versionString();
+		record.gitBranch = plan.gitBranch;
+		record.gitCommit = plan.gitCommit;
+		record.gitDirty = plan.gitDirty;
 		const QString relativeOutput = QDir(request.projectRoot).relativeFilePath(result.outputDirectory);
 		record.outputDirectory = relativeOutput.startsWith(QStringLiteral("..")) || QDir::isAbsolutePath(relativeOutput) ? result.outputDirectory : relativeOutput;
 		result.recordPath = releaseRecordPath(request.projectRoot, record.version);

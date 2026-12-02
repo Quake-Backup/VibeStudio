@@ -56,6 +56,12 @@ QStringList codeFileLanguagePatterns(const QString& languageId);
 bool isCodeFileCandidate(const QString& path);
 QString projectFileKindId(const QString& path);
 bool isExcludedCodeDirectory(const QString& path);
+// Manifest-configured generated/output folders under rootPath (outputFolder,
+// tempFolder, release.outputFolder) that Code tree, Quick Open, Workspace
+// Search and Project Search all skip congruently. Never excludes rootPath
+// itself or an explicit source/package folder.
+QStringList projectExcludedDirectoryPaths(const QString& rootPath);
+bool isExcludedProjectDirectory(const QString& path, const QStringList& excludedPaths);
 StudioQueryProperties codeFileQueryProperties(const CodeFileEntry& file);
 CodeFilesResult listCodeFiles(const CodeFilesRequest& request);
 

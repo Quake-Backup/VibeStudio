@@ -1066,12 +1066,17 @@ recovery copy.
 - [x] `--project-validate <path>` scaffold project health validation.
 - [ ] `project create`
 - [x] `project init`
-- [x] `project info`
+- [x] `project info` (includes a `worktree` summary in `--json` when the
+  project sits inside a Git repository or linked worktree)
 - [x] `project files <project-root> [--where <query>] [--max-files <count>]`: bounded
   Go to File discovery of source and media candidates. Metadata includes `kind`;
   `--json` returns `projectFiles`, and partial catalogs return exit 4.
   See [Code Editor](CODE_EDITOR.md#go-to-file-across-the-studio).
 - [x] `project validate`
+- [x] `project worktrees <project-root>`: read-only Git worktree and
+  clean-worktree hygiene inspection. Reports the current worktree root, branch,
+  commit, linked-worktree status, project-scoped porcelain changes, sibling
+  worktrees and `.slopstudio/.gitignore` status in text or `--json` (`worktree`).
 - [ ] `project set-install`
 - [ ] `project list-mounts`
 
@@ -1399,9 +1404,14 @@ slopstudio --cli release history ./mymod --json
   folders a project can release.
 
 Every planning command accepts `--installation <id>`, `--register <file>` (an exported index, which
-wins over the installation's), `--no-stock`, `--game <key>`, `--release-version`, `--title`,
-`--format pk3|pak|wad|zip`, `--package-name` and `--include-sources`. The project's linked
-installation is used by default, then any saved installation of the project's game. Options that
+wins over the installation's), `--no-stock`, `--game <key>`, `--release-version`,
+`--bump patch|minor|major|prerelease` (mutually exclusive with `--release-version`,
+choosing the next unreleased version from the manifest and `.slopstudio/releases`), `--title`,
+`--format pk3|pk4|pak|wad|zip`, `--package-name` and `--include-sources`. The project's linked
+installation is used by default, then any saved installation of the project's game. When the
+project lives in a Git worktree, `release plan` reports Git provenance under `plan.git` and
+emits a non-blocking `dirty-worktree` advisory if uncommitted changes exist; `release publish`
+records `git` provenance in the release record and `release history` surfaces it. Options that
 only one command reads are refused by the others with exit 2. See
 [Project releases](PROJECT_RELEASES.md).
 

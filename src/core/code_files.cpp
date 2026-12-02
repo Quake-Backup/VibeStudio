@@ -1,7 +1,9 @@
 #include "core/code_files.h"
 #include "core/asset_formats.h"
 #include "core/asset_tools.h"
+#include "core/legacy_names.h"
 #include "core/package_archive.h"
+#include "core/project_manifest.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -158,11 +160,99 @@ bool isExcludedCodeDirectory(const QString& path)
 {
 	static const QSet<QString> excluded {
 		QStringLiteral(".git"), QStringLiteral(".hg"), QStringLiteral(".svn"), QStringLiteral(".agents"),
-		QStringLiteral(".slopstudio"), QStringLiteral("node_modules"), QStringLiteral("__pycache__"),
+		QStringLiteral(".slopstudio"), QStringLiteral(".vibestudio"), QStringLiteral("node_modules"), QStringLiteral("__pycache__"),
+		QStringLiteral("__macosx"), QStringLiteral("$recycle.bin"), QStringLiteral("system volume information"),
 		QStringLiteral("build"), QStringLiteral("dist"), QStringLiteral("external")
 	};
 	const QString name = QFileInfo(path).fileName().toLower();
-	return excluded.contains(name) || name.startsWith(QStringLiteral("builddir"));
+	return excluded.contains(name) || name.startsWith(QStringLiteral("builddir")) || isPackageDraftPath(name);
+}
+
+QStringList projectExcludedDirectoryPaths(const QString& rootPath)
+{
+	const QString root = rootPath.trimmed().isEmpty() ? QString() : QDir::cleanPath(QFileInfo(rootPath).absoluteFilePath());
+	if (root.isEmpty()) {
+		return {};
+	}
+	// Read only an existing .slopstudio/project.json without triggering legacy
+	// folder renames during a read-only file listing or search.
+	const QString manifestFile = QDir(root).filePath(QStringLiteral("%1/%2").arg(projectManifestDirectoryName(), projectManifestFileName()));
+	if (!QFileInfo(manifestFile).isFile()) {
+		return {};
+	}
+	ProjectManifest manifest;
+	if (!loadProjectManifest(root, &manifest)) {
+		return {};
+	}
+	const Qt::CaseSensitivity sensitivity =
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
+		Qt::CaseInsensitive;
+#else
+		Qt::CaseSensitive;
+#endif
+	const auto sameOrInside = [](const QString& folder, const QString& candidate) {
+		return candidate.compare(folder, sensitivity) == 0 || candidate.startsWith(folder + QLatin1Char('/'), sensitivity);
+	};
+	const auto resolve = [&root](const QString& value) -> QString {
+		const QString trimmed = value.trimmed();
+		if (trimmed.isEmpty()) {
+			return {};
+		}
+		const QFileInfo info(trimmed);
+		return QDir::cleanPath(info.isAbsolute() ? info.absoluteFilePath() : QDir(root).absoluteFilePath(trimmed));
+	};
+	QStringList protectedFolders;
+	for (const QString& folder : manifest.sourceFolders + manifest.packageFolders) {
+		const QString resolved = resolve(folder);
+		if (!resolved.isEmpty() && resolved.compare(root, sensitivity) != 0) {
+			protectedFolders << resolved;
+		}
+	}
+	QStringList candidates {manifest.outputFolder, manifest.tempFolder, manifest.release.outputFolder};
+	if (manifest.release.outputFolder.trimmed().isEmpty() && !manifest.outputFolder.trimmed().isEmpty()) {
+		candidates << (QDir::fromNativeSeparators(manifest.outputFolder.trimmed()) + QStringLiteral("/releases"));
+	}
+	QStringList excluded;
+	for (const QString& folder : std::as_const(candidates)) {
+		const QString resolved = resolve(folder);
+		if (resolved.isEmpty() || resolved.compare(root, sensitivity) == 0 || !sameOrInside(root, resolved)) {
+			continue;
+		}
+		bool overlapsProtected = false;
+		for (const QString& kept : std::as_const(protectedFolders)) {
+			if (sameOrInside(resolved, kept)) {
+				overlapsProtected = true;
+				break;
+			}
+		}
+		if (!overlapsProtected && !excluded.contains(resolved, sensitivity)) {
+			excluded << resolved;
+		}
+	}
+	return excluded;
+}
+
+bool isExcludedProjectDirectory(const QString& path, const QStringList& excludedPaths)
+{
+	if (isExcludedCodeDirectory(path)) {
+		return true;
+	}
+	if (excludedPaths.isEmpty()) {
+		return false;
+	}
+	const QString clean = QDir::cleanPath(QFileInfo(path).absoluteFilePath());
+	const Qt::CaseSensitivity sensitivity =
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
+		Qt::CaseInsensitive;
+#else
+		Qt::CaseSensitive;
+#endif
+	for (const QString& excluded : excludedPaths) {
+		if (clean.compare(excluded, sensitivity) == 0 || clean.startsWith(excluded + QLatin1Char('/'), sensitivity)) {
+			return true;
+		}
+	}
+	return false;
 }
 
 StudioQueryProperties codeFileQueryProperties(const CodeFileEntry& file)
@@ -200,6 +290,7 @@ CodeFilesResult listCodeFiles(const CodeFilesRequest& request)
 		const QString relative = QDir(canonical).relativeFilePath(path);
 		return !QDir::isAbsolutePath(relative) && relative != QStringLiteral("..") && !relative.startsWith(QStringLiteral("../"));
 	};
+	const QStringList excludedPaths = projectExcludedDirectoryPaths(result.rootPath);
 	bool stopped = false;
 	QStringList pending {result.rootPath};
 	while (!pending.isEmpty() && !stopped && !cancel()) {
@@ -221,7 +312,7 @@ CodeFilesResult listCodeFiles(const CodeFilesRequest& request)
 			const QFileInfo entry = iterator.fileInfo();
 			if (entry.isSymLink() || entry.isJunction()) { ++result.linksExcluded; }
 			else if (entry.isDir()) {
-				if (isExcludedCodeDirectory(entry.filePath())) { ++result.directoriesExcluded; }
+				if (isExcludedProjectDirectory(entry.filePath(), excludedPaths)) { ++result.directoriesExcluded; }
 				else { pending << entry.filePath(); }
 			} else if (entry.isFile() && (request.includeAssets ? !projectFileKindId(entry.fileName()).isEmpty() : isCodeFileCandidate(entry.fileName()))) {
 				if (!inside(entry.canonicalFilePath())) {

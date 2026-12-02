@@ -1684,8 +1684,19 @@ The current scaffold contains:
   output registration data.
 - `src/core/project_manifest.*`: project manifest schema, project-local
   settings/compiler overrides, registered compiler outputs, the project's game
-  and release settings, JSON load/save that keeps unknown keys, and health
-  summary checks for the workspace dashboard and CLI.
+  and release settings, JSON load/save that keeps unknown keys and scaffolds
+  `.slopstudio/.gitignore` for transient studio caches, and health summary
+  checks (including Git worktree hygiene) for the workspace dashboard and CLI.
+- `src/core/git_worktree.*`: read-only Git repository and linked worktree
+  inspection (handling both `.git` directories and linked worktree gitfiles,
+  project-scoped porcelain status, sibling worktree enumeration, and
+  `.slopstudio/.gitignore` hygiene helpers) shared by the Workspace page,
+  project health checks, release provenance/advisories and `project worktrees`.
+- `src/core/code_files.*`: shared project directory exclusions (respecting
+  manifest `outputFolder`, `tempFolder` and `release.outputFolder`, plus
+  `.slopstudio`, `.vibestudio`, `.git`, build folders and `*.sloppackage`
+  drafts) used across code file listing, project text search and Workspace
+  search.
 - `src/core/game_asset_register.*`: the read-only game asset index of an
   installation's stock packages, with freshness checks and a cached status.
 - `src/core/project_content.*`: project folders presented as a package reader,

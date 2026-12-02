@@ -242,17 +242,23 @@ Every candidate file is checked against the merged register:
 Problems carry a kind, the reference and what needs it. Blocking kinds stop
 **Publish**: `empty`, `format` (for example a WAD for a Quake game),
 `missing`, `ambiguous`, `unreadable`, `unsafe`, `unbuilt-map` and
-`outside-project`. Advisories do not: `unverified`, `stale-map`, some
+`outside-project`. Advisories do not: `unverified`, `stale-map`, `dirty-worktree`
+(when the project lives inside a Git worktree with uncommitted changes), some
 `incomplete` scans, and the names in game code and scripts that nothing
 provides (`unresolved`) or that the release leaves out (`left-out`). Warnings
 explain choices, such as a Quake map released as a numbered PAK, which would
 clash with other releases.
+
+When the project sits inside a Git repository or linked worktree, `planRelease`
+also records the current branch, short commit hash, dirty state and change
+count (`git` in `release plan --json`).
 
 ### Package formats
 
 | Game | Automatic format |
 |---|---|
 | Quake III Arena | PK3 |
+| Doom 3, Quake 4, Prey, The Dark Mod | PK4 |
 | Quake, Quake II | PAK for a whole project; ZIP of loose files otherwise |
 | Doom, Heretic, Hexen | WAD |
 | Others | ZIP |
@@ -272,11 +278,14 @@ Categories are Added, Changed, Deprecated, Removed, Fixed and Security.
 
 Every published release writes `.slopstudio/releases/<version>.json` with the
 title, version, game, scope, format, package name, SHA-256 and size, the maps,
-the notes, the output folder (relative to the project when inside it) and an
-inventory of every file with its role, size and CRC-32. The next release
-diffs its inventory with the latest earlier record; with nothing recorded in
-the changelog, the diff suggests entries such as "Maps added: arena2" or
-"Textures updated: 3", and the first release suggests "First release.".
+the notes, the output folder (relative to the project when inside it), optional
+Git provenance (`git`: branch, short commit and dirty flag when inside a Git
+worktree) and an inventory of every file with its role, size and CRC-32. The
+next release diffs its inventory with the latest earlier record (sorted by
+publish date, with SemVer 2.0 version precedence as tie-breaker); with nothing
+recorded in the changelog, the diff suggests entries such as "Maps added:
+arena2" or "Textures updated: 3", and the first release suggests "First
+release.".
 
 `releaseNotesMarkdown` writes the title and version, the description, a table
 of game, version, date, authors, package and hash, **What's new** from the
@@ -291,8 +300,14 @@ replaces once the package exists, so edited notes still get the real hash.
 
 `isValidReleaseVersion` accepts letters, digits, `.`, `-`, `+` and `_`;
 `bumpReleaseVersion` follows [Semantic Versioning](https://semver.org/) when
-the version is one (a pre-release such as `2.0.0-beta` bumps to `2.0.0`),
-keeps a leading `v`, and otherwise appends `.1`.
+the version is one (`patch` graduates a pre-release such as `2.0.0-beta` to
+`2.0.0`, while `prerelease` increments `0.1.0-alpha.5` to `0.1.0-alpha.6`,
+`1.0.0-beta` to `1.0.0-beta.1`, or `1.0.0` to `1.0.1-alpha.1`), keeps a
+leading `v`, and otherwise appends `.1`. `compareReleaseVersions` implements
+SemVer 2.0 precedence, and `nextUnreleasedVersion` skips versions that already
+have release records in `.slopstudio/releases/`. Both the **Next** version
+menu in **Package and Release** and `--bump patch|minor|major|prerelease` in
+`release plan`, `release notes` and `release publish` use these helpers.
 
 ## Publishing
 

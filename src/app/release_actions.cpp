@@ -517,7 +517,12 @@ void ApplicationShell::refreshReleaseCard()
 		const QString folder = record.outputDirectory.isEmpty() ? QString()
 			: QDir::isAbsolutePath(record.outputDirectory) ? record.outputDirectory : QDir(manifest.rootPath).absoluteFilePath(record.outputDirectory);
 		item->setData(Qt::UserRole, folder);
-		item->setToolTip(tr("%1 %2\nSHA-256 %3\n%4").arg(record.title, record.version, record.packageSha256, nativeReleasePath(folder)));
+		QString tip = tr("%1 %2\nSHA-256 %3\n%4").arg(record.title, record.version, record.packageSha256, nativeReleasePath(folder));
+		if (!record.gitBranch.isEmpty() || !record.gitCommit.isEmpty()) {
+			const QString ref = record.gitCommit.isEmpty() ? record.gitBranch : QStringLiteral("%1 @ %2").arg(record.gitBranch, record.gitCommit);
+			tip += QLatin1Char('\n') + (record.gitDirty ? tr("Git: %1 (uncommitted changes)").arg(ref) : tr("Git: %1").arg(ref));
+		}
+		item->setToolTip(tip);
 		item->setData(Qt::AccessibleTextRole, tr("Release %1, %2, %3, %4").arg(record.version, record.packageFileName, when, size));
 		m_releaseHistory->addItem(item);
 	}

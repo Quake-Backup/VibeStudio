@@ -11,6 +11,11 @@ struct WorkspaceDocument {
 	QString projectPath, packagePath, mapPath, mapName;
 	QStringList codeFiles;
 	QString currentCodeFile;
+	// Split Code editor state (optional). Stored in extensions under
+	// "slopstudio.codeSplit" so version-1 readers without it stay compatible.
+	QStringList secondCodeFiles;
+	QString currentSecondCodeFile;
+	int activeCodeGroup = 0;
 	QString activeModule = QStringLiteral("workspace");
 	QJsonObject assetSelections; // textures/models/audio -> package virtual path
 	// Editable model sources open in the modeller (.mesh.json, .model.json,

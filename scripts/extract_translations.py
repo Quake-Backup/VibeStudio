@@ -613,7 +613,7 @@ def merge_unsupported_catalog(lupdate: Path, root: Path, catalog: Path) -> None:
     original_bytes = catalog.read_bytes()
     original = ET.ElementTree(ET.fromstring(original_bytes))
     original_messages = catalog_messages(original)
-    with tempfile.TemporaryDirectory(prefix="slopstudio-lupdate-merge-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="slopstudio-lupdate-merge-", dir=catalog.parent) as temporary:
         target = Path(temporary) / catalog.name
         source_only = copy.deepcopy(original)
         for translation in source_only.iter("translation"):

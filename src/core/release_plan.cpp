@@ -5,6 +5,7 @@
 #include "core/bsp_inspect.h"
 #include "core/deflate.h"
 #include "core/game_installation.h"
+#include "core/git_worktree.h"
 #include "core/level_build_workspace.h"
 #include "core/level_idtech4.h"
 #include "core/level_map.h"
@@ -145,7 +146,7 @@ FileClass classifyFile(const QString& virtualPath, const QString& gameKey)
 		QStringLiteral("ma"), QStringLiteral("mb"), QStringLiteral("ms3d"), QStringLiteral("3ds"), QStringLiteral("c4d"), QStringLiteral("spp"),
 		QStringLiteral("sbsar"), QStringLiteral("sbs"), QStringLiteral("aseprite"), QStringLiteral("pdn"), QStringLiteral("afphoto"),
 		QStringLiteral("vprefab"), QStringLiteral("vtexture"), QStringLiteral("vsaudio"), QStringLiteral("vsfx"), QStringLiteral("slopworkspace"),
-		QStringLiteral("qc"), QStringLiteral("qh"), QStringLiteral("src"),
+		QStringLiteral("vibeworkspace"), QStringLiteral("qc"), QStringLiteral("qh"), QStringLiteral("src"),
 	};
 	static const QSet<QString> intermediates {
 		QStringLiteral("prt"), QStringLiteral("lin"), QStringLiteral("pts"), QStringLiteral("srf"), QStringLiteral("log"), QStringLiteral("bak"),
@@ -450,6 +451,21 @@ public:
 		}
 		if (m_request.scope != ReleaseScope::Project && m_request.items.isEmpty()) {
 			addProblem(QStringLiteral("empty"), QString(), QCoreApplication::translate("SlopStudioReleasePlan", "Choose at least one item to release."), {}, true);
+		}
+		if (!m_projectRoot.isEmpty() && !m_plan.cancelled && !findGitWorktreeRoot(m_projectRoot).isEmpty()) {
+			const GitWorktreeInfo worktree = inspectGitWorktree(m_projectRoot, 4000);
+			if (worktree.isGitRepository) {
+				m_plan.gitBranch = worktree.branchDisplayName();
+				m_plan.gitCommit = worktree.headCommit;
+				m_plan.gitDirty = worktree.statusAvailable && worktree.isDirty();
+				m_plan.gitChangeCount = worktree.changeCount();
+				if (m_plan.gitDirty) {
+					addProblem(QStringLiteral("dirty-worktree"), m_plan.gitBranch,
+						QCoreApplication::translate("SlopStudioReleasePlan", "Git worktree (%1) has %n uncommitted change(s) in this project. Commit or review changes before shipping a versioned release.", nullptr, m_plan.gitChangeCount)
+							.arg(m_plan.gitBranch),
+						{}, false);
+				}
+			}
 		}
 		return finish();
 	}
@@ -2989,7 +3005,7 @@ QJsonObject releasePlanJson(const ReleasePlan& plan)
 		}
 		scriptReferences.append(object);
 	}
-	return {
+	QJsonObject object {
 		{QStringLiteral("schemaVersion"), 1},
 		{QStringLiteral("game"), plan.gameKey},
 		{QStringLiteral("scope"), releaseScopeId(plan.scope)},
@@ -3020,6 +3036,15 @@ QJsonObject releasePlanJson(const ReleasePlan& plan)
 		{QStringLiteral("warnings"), jsonStrings(plan.warnings)},
 		{QStringLiteral("limitations"), jsonStrings(plan.limitations)},
 	};
+	if (!plan.gitBranch.isEmpty() || !plan.gitCommit.isEmpty()) {
+		object.insert(QStringLiteral("git"), QJsonObject {
+			{QStringLiteral("branch"), plan.gitBranch},
+			{QStringLiteral("commit"), plan.gitCommit},
+			{QStringLiteral("dirty"), plan.gitDirty},
+			{QStringLiteral("changeCount"), plan.gitChangeCount},
+		});
+	}
+	return object;
 }
 
 QString releasePlanText(const ReleasePlan& plan)
@@ -3034,6 +3059,12 @@ QString releasePlanText(const ReleasePlan& plan)
 								: QCoreApplication::translate("SlopStudioReleasePlan", "The game's own files were not checked."));
 	if (!plan.stockDescription.isEmpty()) {
 		lines << QCoreApplication::translate("SlopStudioReleasePlan", "Checked against: %1").arg(plan.stockDescription);
+	}
+	if (!plan.gitBranch.isEmpty() || !plan.gitCommit.isEmpty()) {
+		const QString ref = plan.gitCommit.isEmpty() ? plan.gitBranch : QStringLiteral("%1 @ %2").arg(plan.gitBranch, plan.gitCommit);
+		lines << QCoreApplication::translate("SlopStudioReleasePlan", "Git worktree: %1 (%2)")
+					 .arg(ref, plan.gitDirty ? QCoreApplication::translate("SlopStudioReleasePlan", "%n uncommitted change(s)", nullptr, plan.gitChangeCount)
+											 : QCoreApplication::translate("SlopStudioReleasePlan", "clean"));
 	}
 	for (const ReleaseMapInfo& map : plan.maps) {
 		lines << QCoreApplication::translate("SlopStudioReleasePlan", "Map %1%2: %3").arg(map.name, map.title.isEmpty() ? QString() : QStringLiteral(" (\"%1\")").arg(map.title),

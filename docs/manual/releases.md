@@ -90,10 +90,11 @@ The review beside the options updates as you change them:
   line in each.
 - **From the Game** lists the references the game provides and which of its packages holds each.
 - **Problems** lists what blocks publishing first, such as a missing texture or a map that has not
-  been built, then advisories, such as a sound that a script names but neither the project nor the
-  game has. Activate an unbuilt or out-of-date map to open it on the Build page. A model exported
-  or staged from a source that has changed since is listed too; refresh it from the Mesh Editor's
-  **Outputs** or with `model outputs --refresh stale`.
+  been built, then advisories, such as uncommitted Git worktree changes (`dirty-worktree`) or a
+  sound that a script names but neither the project nor the game has. Activate an unbuilt or
+  out-of-date map to open it on the Build page. A model exported or staged from a source that has
+  changed since is listed too; refresh it from the Mesh Editor's **Outputs** or with
+  `model outputs --refresh stale`.
 - **Details** is the whole plan as text.
 
 ## Files that game code and scripts load
@@ -153,6 +154,7 @@ The **Release** card holds the **Title**, **Version**, **Authors**, **Descriptio
 | Game | Automatic format |
 | --- | --- |
 | Quake III Arena | PK3 |
+| Doom 3, Quake 4, Prey and The Dark Mod | PK4 |
 | Quake and Quake II | PAK for a whole project; a ZIP of loose files for maps, models and textures, because the engines only load numbered PAK files and a new one could clash with other releases |
 | Doom, Heretic and Hexen | WAD, with other files, such as a readme or native code, beside it |
 | Other games | ZIP of loose files |
@@ -162,7 +164,9 @@ that holds `/`, `\` or `:`, starts with a dot, or ends with a dot or a space is 
 **Problems** and blocks publishing, because both names become part of the paths the release
 writes. Everything a release writes stays inside its output folder.
 
-**Next** beside the version offers the next patch, minor or major version. A version that has
+**Next** beside the version offers the next unreleased version: for pre-release versions (such as
+`0.1.0-alpha.5`), it offers the next pre-release, graduating to the release version, minor or major;
+for stable versions, it offers patch, minor, major or starting a new pre-release. A version that has
 already been released cannot be published again unless you tick **Replace an earlier release of this
 version**.
 
@@ -205,9 +209,10 @@ The output folder receives:
 | `<name>-<version>.zip` | The distribution archive: the package, the readme and any files that ship beside the package, in the layout players extract into the game folder. |
 
 SlopStudio also records the release in the project's `.slopstudio/releases/<version>.json`, with the
-package's hash and a list of every file, and moves the changelog's unreleased changes under the new
-version. Nothing is written into the game installation, and an existing release is never overwritten
-unless you choose to replace it; replaced files are kept with `.bak` added to their names.
+package's hash, optional Git branch/commit provenance when inside a Git worktree, and a list of
+every file, and moves the changelog's unreleased changes under the new version. Nothing is written
+into the game installation, and an existing release is never overwritten unless you choose to replace
+it; replaced files are kept with `.bak` added to their names.
 
 When it finishes, **Show Folder** opens the output folder and **Open Package** opens the package on
 the Packages page. The version field then says the version has been released: choose **Next** to
@@ -258,7 +263,7 @@ ones use the project's and game's defaults. Publishing from the window saves the
 | `title`, `version`, `description`, `website`, `license` | How the release is described. The title defaults to the project name, the version to `1.0.0`. |
 | `authors` | A list such as `["Ada <ada@example.com>"]`; the readme splits names from email addresses. |
 | `packageName` | The package file name without its extension: a single name, not a path. Defaults to a short form of the title. |
-| `packageFormat` | `pk3`, `pak`, `wad` or `zip`. Empty chooses automatically. |
+| `packageFormat` | `pk3`, `pk4`, `pak`, `wad` or `zip`. Empty chooses automatically. |
 | `gameFolder` | The folder players install into, such as `baseq3`, `id1` or a mod folder: a single folder name, not a path. |
 | `stockSources` | The game's packages that count as provided. Empty uses the base game. |
 | `requires` | Content a release needs but does not ship: `name`, `path` and `url`. |
@@ -280,7 +285,7 @@ ones use the project's and game's defaults. Publishing from the window saves the
 | Review a release | `slopstudio --cli release plan <project> --map <map>` |
 | Print the notes or readme | `slopstudio --cli release notes <project> --map <map>`, add `--readme` for the readme |
 | Show or record changes | `slopstudio --cli release changelog <project>`, `--add "<change>" --category added` |
-| Publish | `slopstudio --cli release publish <project> --map <map> --release-version <version>` |
+| Publish | `slopstudio --cli release publish <project> --map <map> --release-version <version>` (or `--bump patch\|minor\|major\|prerelease`) |
 | List published releases | `slopstudio --cli release history <project>` |
 | Check a map against the game | `slopstudio --cli map dependencies <map> --package <project> --installation <installation>` |
 

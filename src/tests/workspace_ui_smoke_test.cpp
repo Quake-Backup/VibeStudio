@@ -50,9 +50,16 @@ int main(int argc, char** argv)
 		const auto mode = [&] { return StudioMode(shell.findChild<QStackedWidget*>(QStringLiteral("modeStack"))->currentIndex()); };
 		const auto* open = shell.findChild<QAction*>(QStringLiteral("workspace.open"));
 		const auto* save = shell.findChild<QAction*>(QStringLiteral("workspace.save"));
-		ok &= expect(open && save && open->isEnabled() && save->isEnabled() && !open->text().isEmpty() && !save->statusTip().isEmpty(), "translated menu and command actions");
+		const auto* saveCurrent = shell.findChild<QAction*>(QStringLiteral("workspace.saveCurrent"));
+		const auto* browseAssets = shell.findChild<QAction*>(QStringLiteral("project.openAsPackage"));
+		ok &= expect(open && save && saveCurrent && browseAssets && open->isEnabled() && save->isEnabled() && saveCurrent->isEnabled()
+				&& !open->text().isEmpty() && !save->statusTip().isEmpty(),
+			"translated menu and command actions");
 		ok &= expect(shell.openWorkspaceFrom(workspace, &error) && mode() == StudioMode::Textures, "workspace opens on the saved module", error);
 		ok &= expect(StudioSettings().currentProjectPath() == document.projectPath, "shared project context restored");
+		ok &= expect(shell.activeWorkspacePath() == QFileInfo(workspace).absoluteFilePath(), "active workspace path tracked");
+		ok &= expect(StudioSettings().recentFiles(QStringLiteral("workspace")).contains(QDir::cleanPath(QFileInfo(workspace).absoluteFilePath())),
+			"opened workspace recorded in recent workspaces");
 		const auto saved = temp.filePath(QStringLiteral("saved.slopworkspace"));
 		ok &= expect(shell.saveWorkspaceTo(saved, false, &error), "shell capture", error);
 		WorkspaceDocument captured; QByteArray revision;
@@ -65,6 +72,11 @@ int main(int argc, char** argv)
 		// Command-line and drop routing use the same public opening path.
 		shell.openPathFromCommandLine(workspace);
 		ok &= expect(mode() == StudioMode::Textures, "workspace path routing");
+		// Closing the project clears stale workspace identity so later saves cannot target an old project.
+		if (auto* closeAction = shell.findChild<QAction*>(QStringLiteral("project.close"))) {
+			closeAction->trigger();
+			ok &= expect(shell.activeWorkspacePath().isEmpty(), "closing project clears active workspace path");
+		}
 	}
 	app.removeTranslator(&expansion);
 	return ok ? 0 : 1;

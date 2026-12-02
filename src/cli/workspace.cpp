@@ -78,6 +78,15 @@ WorkspaceCliResult runWorkspaceCommand(const QStringList& arguments)
 			StudioSettings settings; const auto session = settings.lastSession();
 			document.projectPath = settings.currentProjectPath(); document.packagePath = session.packagePath;
 			document.mapPath = session.mapPath; document.mapName = session.mapName; document.codeFiles = session.codeFiles; document.currentCodeFile = session.currentCodeFile;
+			for (const StudioSession::CodeView& view : session.codeViews) {
+				if (view.group == 1 && !view.path.isEmpty() && !document.secondCodeFiles.contains(view.path)) {
+					document.secondCodeFiles << view.path;
+				}
+			}
+			if (!document.secondCodeFiles.isEmpty()) {
+				document.currentSecondCodeFile = document.secondCodeFiles.contains(session.currentSecondCodeFile) ? session.currentSecondCodeFile : document.secondCodeFiles.first();
+				document.activeCodeGroup = session.activeCodeGroup == 1 ? 1 : 0;
+			}
 		}
 		const auto setPath = [&](const char* key, QString* target) { if (values.contains(QLatin1String(key))) { *target = QFileInfo(values.value(QLatin1String(key))).absoluteFilePath(); } };
 		setPath("--project", &document.projectPath); setPath("--package", &document.packagePath); setPath("--map", &document.mapPath); setPath("--current-code", &document.currentCodeFile);

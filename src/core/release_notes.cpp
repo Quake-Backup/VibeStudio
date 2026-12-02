@@ -530,6 +530,16 @@ bool isSemanticVersion(const QString& version)
 	return expression.match(version.trimmed()).hasMatch();
 }
 
+bool isPrereleaseVersion(const QString& version)
+{
+	QString text = version.trimmed();
+	if (text.startsWith(QLatin1Char('v'), Qt::CaseInsensitive) && text.size() > 1 && text[1].isDigit()) {
+		text = text.mid(1);
+	}
+	static const QRegularExpression expression(QStringLiteral("^\\d+(?:\\.\\d+)?(?:\\.\\d+)?-([0-9A-Za-z.-]+)(?:\\+[0-9A-Za-z.-]+)?$"));
+	return expression.match(text).hasMatch();
+}
+
 bool isValidReleaseVersion(const QString& version)
 {
 	static const QRegularExpression expression(QStringLiteral("^[0-9A-Za-z][0-9A-Za-z._+-]{0,31}$"));
@@ -544,15 +554,47 @@ QString bumpReleaseVersion(const QString& version, const QString& part)
 		prefix = text.left(1);
 		text = text.mid(1);
 	}
-	static const QRegularExpression numbers(QStringLiteral("^(\\d+)(?:\\.(\\d+))?(?:\\.(\\d+))?(-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$"));
+	static const QRegularExpression numbers(QStringLiteral("^(\\d+)(?:\\.(\\d+))?(?:\\.(\\d+))?(?:-([0-9A-Za-z.-]+))?(?:\\+[0-9A-Za-z.-]+)?$"));
 	const QRegularExpressionMatch match = numbers.match(text);
 	if (!match.hasMatch()) {
-		return text.isEmpty() ? QStringLiteral("1.0.0") : prefix + text + QStringLiteral(".1");
+		if (text.isEmpty()) {
+			return part == QStringLiteral("prerelease") ? QStringLiteral("0.1.0-alpha.1") : QStringLiteral("1.0.0");
+		}
+		return prefix + text + QStringLiteral(".1");
 	}
 	qulonglong major = match.captured(1).toULongLong();
 	qulonglong minor = match.captured(2).isEmpty() ? 0 : match.captured(2).toULongLong();
 	qulonglong patch = match.captured(3).isEmpty() ? 0 : match.captured(3).toULongLong();
-	const bool prerelease = !match.captured(4).isEmpty();
+	const QString pre = match.captured(4);
+	const bool prerelease = !pre.isEmpty();
+	if (part == QStringLiteral("prerelease")) {
+		if (prerelease) {
+			QStringList parts = pre.split(QLatin1Char('.'), Qt::KeepEmptyParts);
+			bool ok = false;
+			if (!parts.isEmpty()) {
+				const qulonglong number = parts.last().toULongLong(&ok);
+				if (ok) {
+					parts.last() = QString::number(number + 1);
+					return prefix + QStringLiteral("%1.%2.%3-%4").arg(major).arg(minor).arg(patch).arg(parts.join(QLatin1Char('.')));
+				}
+			}
+			// Handle compact suffixes like "alpha1" -> "alpha2", else append ".1".
+			static const QRegularExpression trailingDigits(QStringLiteral("^(.*?)(\\d+)$"));
+			const QRegularExpressionMatch suffixMatch = trailingDigits.match(parts.isEmpty() ? pre : parts.last());
+			if (suffixMatch.hasMatch() && !suffixMatch.captured(1).isEmpty()) {
+				const qulonglong number = suffixMatch.captured(2).toULongLong(&ok);
+				if (ok) {
+					if (parts.isEmpty()) {
+						return prefix + QStringLiteral("%1.%2.%3-%4%5").arg(major).arg(minor).arg(patch).arg(suffixMatch.captured(1)).arg(number + 1);
+					}
+					parts.last() = suffixMatch.captured(1) + QString::number(number + 1);
+					return prefix + QStringLiteral("%1.%2.%3-%4").arg(major).arg(minor).arg(patch).arg(parts.join(QLatin1Char('.')));
+				}
+			}
+			return prefix + QStringLiteral("%1.%2.%3-%4.1").arg(major).arg(minor).arg(patch).arg(pre);
+		}
+		return prefix + QStringLiteral("%1.%2.%3-alpha.1").arg(major).arg(minor).arg(patch + 1);
+	}
 	if (part == QStringLiteral("major")) {
 		if (!(prerelease && minor == 0 && patch == 0)) {
 			++major;
@@ -568,6 +610,106 @@ QString bumpReleaseVersion(const QString& version, const QString& part)
 		++patch;
 	}
 	return prefix + QStringLiteral("%1.%2.%3").arg(major).arg(minor).arg(patch);
+}
+
+int compareReleaseVersions(const QString& left, const QString& right)
+{
+	const auto parse = [](QString text, qulonglong* major, qulonglong* minor, qulonglong* patch, QString* pre) {
+		text = text.trimmed();
+		if (text.startsWith(QLatin1Char('v'), Qt::CaseInsensitive) && text.size() > 1 && text[1].isDigit()) {
+			text = text.mid(1);
+		}
+		static const QRegularExpression numbers(QStringLiteral("^(\\d+)(?:\\.(\\d+))?(?:\\.(\\d+))?(?:-([0-9A-Za-z.-]+))?(?:\\+[0-9A-Za-z.-]+)?$"));
+		const QRegularExpressionMatch match = numbers.match(text);
+		if (!match.hasMatch()) {
+			return false;
+		}
+		*major = match.captured(1).toULongLong();
+		*minor = match.captured(2).isEmpty() ? 0 : match.captured(2).toULongLong();
+		*patch = match.captured(3).isEmpty() ? 0 : match.captured(3).toULongLong();
+		*pre = match.captured(4);
+		return true;
+	};
+	qulonglong lMaj = 0, lMin = 0, lPat = 0, rMaj = 0, rMin = 0, rPat = 0;
+	QString lPre, rPre;
+	const bool lOk = parse(left, &lMaj, &lMin, &lPat, &lPre);
+	const bool rOk = parse(right, &rMaj, &rMin, &rPat, &rPre);
+	if (!lOk || !rOk) {
+		const int cmp = left.compare(right, Qt::CaseInsensitive);
+		return cmp < 0 ? -1 : cmp > 0 ? 1 : 0;
+	}
+	if (lMaj != rMaj) { return lMaj < rMaj ? -1 : 1; }
+	if (lMin != rMin) { return lMin < rMin ? -1 : 1; }
+	if (lPat != rPat) { return lPat < rPat ? -1 : 1; }
+	if (lPre.isEmpty() && rPre.isEmpty()) { return 0; }
+	if (lPre.isEmpty()) { return 1; }
+	if (rPre.isEmpty()) { return -1; }
+	const QStringList lParts = lPre.split(QLatin1Char('.'));
+	const QStringList rParts = rPre.split(QLatin1Char('.'));
+	const qsizetype shared = std::min(lParts.size(), rParts.size());
+	for (qsizetype i = 0; i < shared; ++i) {
+		bool lNumOk = false, rNumOk = false;
+		const qulonglong lNum = lParts[i].toULongLong(&lNumOk);
+		const qulonglong rNum = rParts[i].toULongLong(&rNumOk);
+		if (lNumOk && rNumOk) {
+			if (lNum != rNum) { return lNum < rNum ? -1 : 1; }
+		} else if (lNumOk != rNumOk) {
+			// SemVer 2.0 §11.4.3: numeric identifiers always have lower precedence.
+			return lNumOk ? -1 : 1;
+		} else {
+			const int cmp = lParts[i].compare(rParts[i], Qt::CaseSensitive);
+			if (cmp != 0) { return cmp < 0 ? -1 : 1; }
+		}
+	}
+	return lParts.size() < rParts.size() ? -1 : lParts.size() > rParts.size() ? 1 : 0;
+}
+
+QString nextUnreleasedVersion(const QString& projectRoot, const QString& baseVersion, const QString& part, bool forceBump)
+{
+	QString candidate = baseVersion.trimmed().isEmpty() ? QStringLiteral("1.0.0") : baseVersion.trimmed();
+	const QString bumpPart = part.trimmed().isEmpty()
+		? (isPrereleaseVersion(candidate) ? QStringLiteral("prerelease") : QStringLiteral("patch"))
+		: part.trimmed().toLower();
+	QSet<QString> released;
+	QString highestReleased;
+	if (!projectRoot.trimmed().isEmpty()) {
+		const QVector<ReleaseRecord> records = listReleaseRecords(projectRoot);
+		for (const ReleaseRecord& record : records) {
+			released.insert(record.version.toCaseFolded());
+			if (highestReleased.isEmpty() || compareReleaseVersions(highestReleased, record.version) < 0) {
+				highestReleased = record.version;
+			}
+		}
+	}
+	const auto isTaken = [&](const QString& value) {
+		if (released.contains(value.toCaseFolded())) {
+			return true;
+		}
+		const QString path = releaseRecordPath(projectRoot, value);
+		return !path.isEmpty() && QFileInfo::exists(path);
+	};
+	if (!forceBump && !isTaken(candidate)) {
+		return candidate;
+	}
+	// If the starting version was already released, advance from the latest
+	// released version so a stale manifest never re-proposes an older release.
+	if (isTaken(candidate) && !highestReleased.isEmpty() && compareReleaseVersions(candidate, highestReleased) < 0) {
+		candidate = highestReleased;
+	}
+	const QString nextPart = (bumpPart == QStringLiteral("major") || bumpPart == QStringLiteral("minor") || bumpPart == QStringLiteral("prerelease"))
+		? bumpPart : QStringLiteral("patch");
+	candidate = bumpReleaseVersion(candidate, nextPart);
+	for (int attempt = 0; attempt < 256 && isTaken(candidate); ++attempt) {
+		const QString step = (nextPart == QStringLiteral("major") || nextPart == QStringLiteral("minor"))
+			? nextPart
+			: (isPrereleaseVersion(candidate) ? QStringLiteral("prerelease") : QStringLiteral("patch"));
+		const QString advanced = bumpReleaseVersion(candidate, step);
+		if (advanced == candidate) {
+			break;
+		}
+		candidate = advanced;
+	}
+	return candidate;
 }
 
 QString releaseRecordDirectory(const QString& projectRoot)
@@ -589,7 +731,7 @@ QJsonObject releaseRecordJson(const ReleaseRecord& record)
 	for (const ReleaseRecordFile& file : record.files) {
 		files.append(QJsonArray {file.path, file.role, double(file.sizeBytes), QStringLiteral("%1").arg(file.crc32, 8, 16, QLatin1Char('0'))});
 	}
-	return {
+	QJsonObject object {
 		{QStringLiteral("format"), QStringLiteral("slopstudio-release-record")},
 		{QStringLiteral("version"), ReleaseRecord::kFormatVersion},
 		{QStringLiteral("release"), record.version},
@@ -607,6 +749,14 @@ QJsonObject releaseRecordJson(const ReleaseRecord& record)
 		{QStringLiteral("studioVersion"), record.studioVersion},
 		{QStringLiteral("output"), QDir::fromNativeSeparators(record.outputDirectory)},
 	};
+	if (!record.gitBranch.isEmpty() || !record.gitCommit.isEmpty()) {
+		object.insert(QStringLiteral("git"), QJsonObject {
+			{QStringLiteral("branch"), record.gitBranch},
+			{QStringLiteral("commit"), record.gitCommit},
+			{QStringLiteral("dirty"), record.gitDirty},
+		});
+	}
+	return object;
 }
 
 bool parseReleaseRecord(const QJsonObject& object, ReleaseRecord* record, QString* error)
@@ -659,6 +809,12 @@ bool parseReleaseRecord(const QJsonObject& object, ReleaseRecord* record, QStrin
 	parsed.notes = object.value(QStringLiteral("notes")).toString();
 	parsed.studioVersion = object.value(QStringLiteral("studioVersion")).toString();
 	parsed.outputDirectory = object.value(QStringLiteral("output")).toString();
+	if (object.value(QStringLiteral("git")).isObject()) {
+		const QJsonObject git = object.value(QStringLiteral("git")).toObject();
+		parsed.gitBranch = git.value(QStringLiteral("branch")).toString();
+		parsed.gitCommit = git.value(QStringLiteral("commit")).toString();
+		parsed.gitDirty = git.value(QStringLiteral("dirty")).toBool(false);
+	}
 	if (record) {
 		*record = std::move(parsed);
 	}
@@ -734,7 +890,7 @@ QVector<ReleaseRecord> listReleaseRecords(const QString& projectRoot, QStringLis
 		if (left.publishedUtc != right.publishedUtc) {
 			return left.publishedUtc < right.publishedUtc;
 		}
-		return left.version < right.version;
+		return compareReleaseVersions(left.version, right.version) < 0;
 	});
 	return records;
 }

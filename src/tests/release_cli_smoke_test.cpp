@@ -228,6 +228,17 @@ int main(int argc, char** argv)
 	const QJsonArray releases = history.json.value(QStringLiteral("releases")).toArray();
 	expect(history.exitCode == 0 && releases.size() == 2 && releases.last().toObject().value(QStringLiteral("version")).toString() == QStringLiteral("1.0.1"),
 		"history lists both releases", describe(history));
+	// --bump computes the next unreleased version automatically from history.
+	Run bumpPlan = run(QStringList {QStringLiteral("release"), QStringLiteral("plan"), project} + map
+		+ QStringList {QStringLiteral("--installation"), id, QStringLiteral("--bump"), QStringLiteral("patch"), QStringLiteral("--json")});
+	expect(bumpPlan.exitCode == 0 && bumpPlan.json.value(QStringLiteral("plan")).toObject().value(QStringLiteral("version")).toString() == QStringLiteral("1.0.2"),
+		"--bump patch advances past all already-released versions", describe(bumpPlan));
+	Run bumpPre = run(QStringList {QStringLiteral("release"), QStringLiteral("plan"), project} + map
+		+ QStringList {QStringLiteral("--installation"), id, QStringLiteral("--bump"), QStringLiteral("prerelease"), QStringLiteral("--json")});
+	expect(bumpPre.exitCode == 0 && bumpPre.json.value(QStringLiteral("plan")).toObject().value(QStringLiteral("version")).toString() == QStringLiteral("1.0.2-alpha.1"),
+		"--bump prerelease starts the next pre-release channel", describe(bumpPre));
+	Run bumpConflict = run({QStringLiteral("release"), QStringLiteral("plan"), project, QStringLiteral("--release-version"), QStringLiteral("2.0.0"), QStringLiteral("--bump"), QStringLiteral("minor")});
+	expect(bumpConflict.exitCode == 2, "--bump and --release-version cannot be combined", describe(bumpConflict));
 	Run catalog = run({QStringLiteral("release"), QStringLiteral("catalog"), project, QStringLiteral("--json")});
 	const QJsonArray maps = catalog.json.value(QStringLiteral("maps")).toArray();
 	expect(catalog.exitCode == 0 && maps.size() == 1 && maps.first().toObject().value(QStringLiteral("built")).toBool(), "the catalog lists the built map", describe(catalog));

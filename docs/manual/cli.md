@@ -1119,12 +1119,16 @@ slopstudio --cli code editorconfig ./progs/client.qc
 slopstudio --cli code editorconfig ./progs/new.qc --json
 ```
 
-Index a game's own files once, then review and publish a map release with only your own files:
+Index a game's own files once, then review and publish a map release with only your own files (or
+use `--bump patch|minor|major|prerelease` to pick the next unreleased version automatically), and
+inspect Git worktree status and hygiene with `project worktrees`:
 
 ```sh
+slopstudio --cli project worktrees ./mymod --json
 slopstudio --cli install register build quake3-games-quake3
 slopstudio --cli release plan ./mymod --map maps/arena1.map
 slopstudio --cli release publish ./mymod --map maps/arena1.map --release-version 1.0.0
+slopstudio --cli release publish ./mymod --bump prerelease --dry-run
 ```
 
 Plan a build without running anything, then run it with live progress:
