@@ -93,6 +93,7 @@ QWidget* ApplicationShell::buildLevelBrushTools()
 		const QSignalBlocker blocker(m_levelMaterialTool);
 		m_levelMaterialTool->setCurrentIndex(active ? 3 : int(m_levelMap3D->surfaceTool()));
 		if (m_commands) { if (auto* action = m_commands->action(QStringLiteral("map.drawBrush"))) { action->setChecked(active); } }
+		updateLevelMaterialToolsVisibility();
 	});
 	connect(m_levelMap3D,&ModelViewport::brushDrawPreviewChanged,this,[this] {
 		const QSignalBlocker blocker(m_levelBrushDepth); m_levelBrushDepth->setValue(m_levelMap3D->brushDrawDepth());

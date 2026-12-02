@@ -14,6 +14,8 @@
 #include "app/audio_recording_dialog.h"
 #include "app/audio_tempo_dialog.h"
 #include "app/studio_icons.h"
+#include "app/studio_layout.h"
+#include "app/studio_sidebar.h"
 #include "core/studio_settings.h"
 
 #include <QAction>
@@ -130,15 +132,11 @@ AudioSessionDialog::AudioSessionDialog(QWidget *parent, AudioStreamDeviceFactory
 	setWindowTitle(tr("Multitrack Session[*]"));
 	setAccessibleName(tr("Multitrack audio session"));
 	setAttribute(Qt::WA_DeleteOnClose);
-	resize(1180, 840);
+	resize(1180, 820);
 	auto *outer = new QVBoxLayout(this);
-	auto *bodyScroll = new QScrollArea;
-	bodyScroll->setWidgetResizable(true);
-	bodyScroll->setAccessibleName(tr("Session editing controls"));
-	auto *body = new QWidget;
-	auto *layout = new QVBoxLayout(body);
-	bodyScroll->setWidget(body);
-	outer->addWidget(bodyScroll, 1);
+	outer->setContentsMargins(6, 4, 6, 4);
+	outer->setSpacing(4);
+	auto *layout = outer;
 	auto *files = new QToolBar(tr("Session document commands"));
 	files->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
 	layout->addWidget(files);
@@ -204,8 +202,7 @@ AudioSessionDialog::AudioSessionDialog(QWidget *parent, AudioStreamDeviceFactory
 	m_summary->setTextFormat(Qt::PlainText);
 	m_summary->setAccessibleName(tr("Session summary"));
 	layout->addWidget(m_summary);
-	auto *split = new QSplitter;
-	split->setAccessibleName(tr("Session tracks and arrangement"));
+	auto *split = createSplitter(Qt::Horizontal, QStringLiteral("audioSessionSplit"), tr("Session tracks and arrangement"));
 	layout->addWidget(split, 1);
 	m_tracks = new QTreeWidget;
 	m_tracks->setObjectName("sessionTracks");
@@ -378,17 +375,18 @@ AudioSessionDialog::AudioSessionDialog(QWidget *parent, AudioStreamDeviceFactory
 	m_linkedGroups->setChecked(true);
 	m_linkedGroups->setToolTip(tr("Arrangement commands include all members of selected groups, across tracks. The "
 	                              "Clip inspector edits only the focused clip."));
-	layout->addWidget(m_linkedGroups);
 	m_selectionStatus = new QLabel;
 	m_selectionStatus->setObjectName("sessionClipSelection");
 	m_selectionStatus->setWordWrap(true);
 	m_selectionStatus->setAccessibleName(tr("Clip selection"));
-	layout->addWidget(m_selectionStatus);
 	connect(m_linkedGroups, &QCheckBox::toggled, this, &AudioSessionDialog::refreshClipSelection);
-	auto *range = new QFormLayout;
+	auto *rangeWidget = new QWidget;
+	auto *range = new QFormLayout(rangeWidget);
+	range->setContentsMargins(0, 0, 0, 0);
 	range->setRowWrapPolicy(QFormLayout::WrapLongRows);
 	range->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-	layout->addLayout(range);
+	range->addRow(m_linkedGroups);
+	range->addRow(m_selectionStatus);
 	m_cursor = numberBox(tr("Cursor frame"), 0, double(AudioSessionFrameLimit), 0);
 	m_cursor->setObjectName("sessionCursor");
 	m_first = numberBox(tr("Range start frame"), 0, double(AudioSessionFrameLimit), 0);
@@ -620,13 +618,11 @@ AudioSessionDialog::AudioSessionDialog(QWidget *parent, AudioStreamDeviceFactory
 	m_recoveryEnabled->setToolTip(tr("Checkpoint unsaved sessions and waveform edits on this device. Copies contain "
 	                                 "embedded audio. Turning this off retains existing copies."));
 	m_recoveryEnabled->setChecked(StudioSettings().audioRecoveryEnabled());
-	layout->addWidget(m_recoveryEnabled);
 	m_recoveryStatus = new QLabel;
 	m_recoveryStatus->setObjectName(QStringLiteral("sessionRecoveryStatus"));
 	m_recoveryStatus->setAccessibleName(tr("Session recovery status"));
 	m_recoveryStatus->setTextFormat(Qt::PlainText);
 	m_recoveryStatus->setWordWrap(true);
-	layout->addWidget(m_recoveryStatus);
 	m_recovery->finished = [this](const QString &path, const QString &error) {
 		m_recoveryStatus->setText(error.isEmpty() ? tr("Recovery copy updated.")
 		                                          : tr("Recovery failed: %1").arg(error));
@@ -652,7 +648,26 @@ AudioSessionDialog::AudioSessionDialog(QWidget *parent, AudioStreamDeviceFactory
 	});
 	auto *recover = new QPushButton(tr("Review Audio Recoveries…"));
 	recover->setAccessibleName(tr("Review waveform and session recovery copies"));
-	layout->addWidget(recover);
+	auto *recoveryBox = new QWidget;
+	auto *recoveryLayout = new QVBoxLayout(recoveryBox);
+	recoveryLayout->setContentsMargins(0, 0, 0, 0);
+	recoveryLayout->setSpacing(6);
+	recoveryLayout->addWidget(m_recoveryEnabled);
+	recoveryLayout->addWidget(m_recoveryStatus);
+	recoveryLayout->addWidget(recover);
+
+	auto *sessionSidebar = new StudioSidebar(tr("Session inspector"), StudioSidebar::TabEdge::Leading, this);
+	sessionSidebar->setObjectName(QStringLiteral("audioSessionSidebar"));
+	auto *inspectorPage = new SidebarPage(QStringLiteral("inspector"), QStringLiteral("properties"), tr("Session"), tr("Timing, range, output device, and recovery settings."));
+	inspectorPage->setScrollable(true);
+	inspectorPage->addSection(QStringLiteral("timing"), tr("Timing, Range and Output"), rangeWidget);
+	inspectorPage->addSection(QStringLiteral("recovery"), tr("Recovery"), recoveryBox);
+	sessionSidebar->addPage(inspectorPage);
+	split->addWidget(sessionSidebar);
+	split->setStretchFactor(0, 0);
+	split->setStretchFactor(1, 1);
+	split->setStretchFactor(2, 0);
+	split->setSizes({260, 620, 300});
 	connect(recover, &QPushButton::clicked, this, [this] {
 		auto *dialog = new AudioRecoveryDialog(m_recoveryDirectory, this);
 		dialog->restore = [this](const QString &path, const QByteArray &digest, AudioRecoveryKind kind) {

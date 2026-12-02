@@ -30,8 +30,9 @@ one. The viewport draws with your graphics card through OpenGL or Vulkan
 cannot draw):
 
 - Choose **Textured**, **Flat shaded** or **Wireframe**, and tick **Grid**,
-  **Axes**, **Edges** or **Cull backfaces** (turn culling off for single-sided
-  models such as flags).
+  **Axes**, **Edges** or **Cull** (turn backface culling off for single-sided
+  models such as flags). Click an axis on the **3D Orientation Gizmo** in the
+  upper corner to snap the camera to that axis.
 - The view orbits, pans and zooms with the controls of your modeller profile
   (see [Choose your controls](#choose-your-controls)); hover over the view to
   see them. With the viewport focused, arrow keys orbit, <kbd>Shift</kbd>+arrow
@@ -885,9 +886,9 @@ is not offered, as its strokes or keys would no longer match.
 
 The oldest mesh copies beyond 32, or beyond 2 GiB in all, are removed at
 startup, never one a running studio is still writing. Turn the notice off with
-**Offer mesh and assembly copies at startup** under **Settings → Getting
-Started → Model Recovery**; the copies stay, and **Model > Recover…** still lists
-them.
+**Offer mesh and assembly copies at startup** under **Settings** > **Appearance
+and Language** > **Startup and Recovery**; the copies stay, and **Model** >
+**Recover…** still lists them.
 
 **Edge → Edge Slide** moves selected chains or loops along surrounding quad
 faces. Follow the preview rails or type a signed fraction, then confirm or

@@ -13,6 +13,7 @@
 #include "app/studio_actions.h"
 #include "app/studio_icons.h"
 #include "app/studio_layout.h"
+#include "app/studio_sidebar.h"
 #include "app/syntax_highlight.h"
 #include "core/code_files.h"
 #include "core/game_asset_register.h"
@@ -714,7 +715,11 @@ void ApplicationShell::revealCodeFileInFiles()
 		return;
 	}
 	setMode(StudioMode::Code);
-	if (auto* tabs = findChild<QTabWidget*>(QStringLiteral("codeSideTabs"))) { tabs->setCurrentWidget(m_codeFilesPanel); }
+	if (m_codeLeadingSidebar) {
+		m_codeLeadingSidebar->showPage(QStringLiteral("files"));
+	} else if (auto* tabs = findChild<QTabWidget*>(QStringLiteral("codeSideTabs"))) {
+		tabs->setCurrentWidget(m_codeFilesPanel);
+	}
 	m_codeFilesPanel->setCurrentPath(m_codeFilePath);
 	if (m_codeFilesPanel->busy()) {
 		// The scan marks the file's row when it is done.

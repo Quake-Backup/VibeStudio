@@ -368,6 +368,7 @@ void ApplicationShell::cancelLevelSurfaceEdits()
 	if (m_levelSurfaceTools) { m_levelSurfaceTools->setStatus(message, false); }
 	if (wasPasting) { showLevelMaterialPaintMessage(message); }
 	refreshLevelSurfaceTools();
+	updateLevelMaterialToolsVisibility();
 }
 
 void ApplicationShell::levelSurfaceQueueTargets(bool cameraTargets, QVector<LevelSurfaceFace>* faces, QVector<int>* patches) const

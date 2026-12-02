@@ -7,6 +7,8 @@
 #include "app/audio_recovery_dialog.h"
 #include "app/audio_waveform_view.h"
 #include "app/studio_icons.h"
+#include "app/studio_layout.h"
+#include "app/studio_sidebar.h"
 #include "core/audio_resample.h"
 #include "core/studio_settings.h"
 #include "slopstudio_config.h"
@@ -40,6 +42,7 @@
 #include <QSignalBlocker>
 #include <QSlider>
 #include <QSpinBox>
+#include <QSplitter>
 #include <QStandardPaths>
 #include <QThread>
 #include <QTimer>
@@ -183,17 +186,11 @@ AudioEditorDialog::AudioEditorDialog(QWidget* parent, std::unique_ptr<AudioPlayb
 	setWindowTitle(tr("Audio Editor[*]"));
 	setAccessibleName(tr("Audio editor"));
 	setAttribute(Qt::WA_DeleteOnClose);
-	resize(980, 900);
+	resize(1060, 760);
 	auto* outer = new QVBoxLayout(this);
-	auto* scroll = new QScrollArea;
-	scroll->setWidgetResizable(true);
-	scroll->setFrameShape(QFrame::NoFrame);
-	scroll->setAccessibleName(tr("Audio document controls"));
-	auto* contents = new QWidget;
-	auto* layout = new QVBoxLayout(contents);
-	layout->setContentsMargins(0, 0, 0, 0);
-	scroll->setWidget(contents);
-	outer->addWidget(scroll, 1);
+	outer->setContentsMargins(6, 4, 6, 4);
+	outer->setSpacing(4);
+	auto* layout = outer;
 	m_source = new QLabel(tr("Open WAV, MP3, FLAC, Ogg Vorbis or digital Doom DMX audio."));
 	m_source->setTextFormat(Qt::PlainText);
 	m_source->setWordWrap(true);
@@ -344,9 +341,17 @@ AudioEditorDialog::AudioEditorDialog(QWidget* parent, std::unique_ptr<AudioPlayb
 	m_summary->setWordWrap(true);
 	m_summary->setAccessibleName(tr("Edited sound format and peak level"));
 	layout->addWidget(m_summary);
+
+	auto* mainSplit = createSplitter(Qt::Horizontal, QStringLiteral("audioEditorSplit"), tr("Waveform and properties"));
+	auto* wavePane = new QWidget;
+	auto* waveLayout = new QVBoxLayout(wavePane);
+	waveLayout->setContentsMargins(0, 0, 0, 0);
+	waveLayout->setSpacing(4);
+
 	m_waveform = new AudioWaveformView;
 	m_waveform->setObjectName(QStringLiteral("audioEditorWaveform"));
 	m_viewControls = new QToolBar(tr("Waveform view commands"));
+	m_viewControls->setObjectName(QStringLiteral("viewportToolBar"));
 	m_viewControls->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
 	const auto viewAction = [&](const QString& text, const QString& name, const QString& icon,
 	                            const QKeySequence& shortcut, auto callback) {
@@ -365,17 +370,17 @@ AudioEditorDialog::AudioEditorDialog(QWidget* parent, std::unique_ptr<AudioPlayb
 	m_zoomSelection =
 	    viewAction(tr("Fit Selection"), QStringLiteral("audioZoomSelection"), QStringLiteral("selection"), {},
 	               [this]() { m_waveform->zoomToSelection(); });
-	layout->addWidget(m_viewControls);
-	layout->addWidget(m_waveform, 1);
+	waveLayout->addWidget(m_viewControls);
+	waveLayout->addWidget(m_waveform, 1);
 	m_pan = new QScrollBar(Qt::Horizontal);
 	m_pan->setObjectName(QStringLiteral("audioWaveformPan"));
 	m_pan->setAccessibleName(tr("Waveform first visible frame"));
 	m_pan->setLayoutDirection(Qt::LeftToRight);
-	layout->addWidget(m_pan);
+	waveLayout->addWidget(m_pan);
 	m_viewRange = new QLabel;
 	m_viewRange->setWordWrap(true);
 	m_viewRange->setAccessibleName(tr("Visible audio frame range"));
-	layout->addWidget(m_viewRange);
+	waveLayout->addWidget(m_viewRange);
 	connect(m_pan, &QScrollBar::valueChanged, this,
 	        [this](int first) { m_waveform->panFrames(first - m_waveform->visibleStart()); });
 	connect(m_waveform, &AudioWaveformView::viewChanged, this, [this]() { refreshView(); });
@@ -395,7 +400,9 @@ AudioEditorDialog::AudioEditorDialog(QWidget* parent, std::unique_ptr<AudioPlayb
 		refreshPlayback();
 	});
 
-	auto* range = new QFormLayout;
+	auto* rangeWidget = new QWidget;
+	auto* range = new QFormLayout(rangeWidget);
+	range->setContentsMargins(0, 0, 0, 0);
 	range->setRowWrapPolicy(QFormLayout::WrapLongRows);
 	m_first = new QSpinBox;
 	m_end = new QSpinBox;
@@ -409,7 +416,6 @@ AudioEditorDialog::AudioEditorDialog(QWidget* parent, std::unique_ptr<AudioPlayb
 	m_end->setGroupSeparatorShown(true);
 	range->addRow(tr("&Start frame"), m_first);
 	range->addRow(tr("&End frame (exclusive)"), m_end);
-	layout->addLayout(range);
 	connect(m_first, &QSpinBox::valueChanged, this,
 	        [this](int value) { setSelection(value, std::max<qint64>(value, m_state.end)); });
 	connect(m_end, &QSpinBox::valueChanged, this,
@@ -441,8 +447,8 @@ AudioEditorDialog::AudioEditorDialog(QWidget* parent, std::unique_ptr<AudioPlayb
 	m_clock->setObjectName(QStringLiteral("audioPlaybackPosition"));
 	m_clock->setWordWrap(true);
 	m_clock->setAccessibleName(tr("Edited audio playback position"));
-	layout->addWidget(transport);
-	layout->addWidget(m_clock);
+	waveLayout->addWidget(transport);
+	waveLayout->addWidget(m_clock);
 	auto* seekRow = new QHBoxLayout;
 	m_seek = new QSlider(Qt::Horizontal);
 	m_seek->setObjectName(QStringLiteral("audioPlaybackSeek"));
@@ -464,7 +470,7 @@ AudioEditorDialog::AudioEditorDialog(QWidget* parent, std::unique_ptr<AudioPlayb
 	auto* seekLabel = new QLabel(tr("Playback &frame"));
 	seekLabel->setBuddy(m_seekFrame);
 	seekForm->addRow(seekLabel, seekRow);
-	layout->addLayout(seekForm);
+	waveLayout->addLayout(seekForm);
 	m_playback = new AudioPlayback(this, std::move(playbackBackend));
 	connect(m_playback, &AudioPlayback::changed, this, &AudioEditorDialog::refreshPlayback);
 	connect(m_playback, &AudioPlayback::positionChanged, this, [this](qint64 frame) {
@@ -543,7 +549,46 @@ AudioEditorDialog::AudioEditorDialog(QWidget* parent, std::unique_ptr<AudioPlayb
 	connect(m_stageAndPlace, &QAction::triggered, this, [this]() { stage(true); });
 	connect(placeButton, &QPushButton::clicked, m_stageAndPlace, &QAction::trigger);
 	packageLayout->addRow(placeButton);
-	layout->addWidget(package);
+
+	m_recoveryEnabled = new QCheckBox(tr("Keep local recovery copies"));
+	m_recoveryEnabled->setObjectName(QStringLiteral("audioRecoveryEnabled"));
+	m_recoveryEnabled->setAccessibleName(m_recoveryEnabled->text());
+	m_recoveryEnabled->setToolTip(tr("Checkpoint unsaved audio on this device. "
+	                                 "Turning this off keeps existing copies."));
+	m_recoveryEnabled->setChecked(StudioSettings().audioRecoveryEnabled());
+	m_recoveryStatus = new QLabel;
+	m_recoveryStatus->setObjectName(QStringLiteral("audioRecoveryStatus"));
+	m_recoveryStatus->setTextFormat(Qt::PlainText);
+	m_recoveryStatus->setWordWrap(true);
+	m_recoveryStatus->setAccessibleName(tr("Local audio recovery status"));
+	auto* recoveryBox = new QWidget;
+	auto* recoveryLayout = new QVBoxLayout(recoveryBox);
+	recoveryLayout->setContentsMargins(0, 0, 0, 0);
+	recoveryLayout->setSpacing(4);
+	recoveryLayout->addWidget(m_recoveryEnabled);
+	recoveryLayout->addWidget(m_recoveryStatus);
+
+	auto* sidebar = new StudioSidebar(tr("Audio inspector"), StudioSidebar::TabEdge::Leading, this);
+	sidebar->setObjectName(QStringLiteral("audioEditorSidebar"));
+	auto* inspectorPage = new SidebarPage(QStringLiteral("inspector"), QStringLiteral("properties"), tr("Properties"), tr("Selection range, package handoff, and recovery."));
+	inspectorPage->setScrollable(true);
+	inspectorPage->addSection(QStringLiteral("range"), tr("Selection Range"), rangeWidget);
+	inspectorPage->addSection(QStringLiteral("handoff"), tr("Package Handoff"), package);
+	inspectorPage->addSection(QStringLiteral("recovery"), tr("Recovery"), recoveryBox);
+	sidebar->addPage(inspectorPage);
+
+	auto* waveScroll = new QScrollArea;
+	waveScroll->setObjectName(QStringLiteral("audioEditorWaveScroll"));
+	waveScroll->setWidgetResizable(true);
+	waveScroll->setFrameShape(QFrame::NoFrame);
+	waveScroll->setWidget(wavePane);
+
+	mainSplit->addWidget(waveScroll);
+	mainSplit->addWidget(sidebar);
+	mainSplit->setStretchFactor(0, 1);
+	mainSplit->setStretchFactor(1, 0);
+	mainSplit->setSizes({720, 320});
+	outer->addWidget(mainSplit, 1);
 
 	m_status = new QLabel;
 	m_status->setObjectName(QStringLiteral("audioEditorStatus"));
@@ -551,19 +596,6 @@ AudioEditorDialog::AudioEditorDialog(QWidget* parent, std::unique_ptr<AudioPlayb
 	m_status->setTextFormat(Qt::PlainText);
 	m_status->setAccessibleName(tr("Audio operation status"));
 	outer->addWidget(m_status);
-	m_recoveryEnabled = new QCheckBox(tr("Keep local recovery copies"));
-	m_recoveryEnabled->setObjectName(QStringLiteral("audioRecoveryEnabled"));
-	m_recoveryEnabled->setAccessibleName(m_recoveryEnabled->text());
-	m_recoveryEnabled->setToolTip(tr("Checkpoint unsaved audio on this device. "
-	                                 "Turning this off keeps existing copies."));
-	m_recoveryEnabled->setChecked(StudioSettings().audioRecoveryEnabled());
-	layout->addWidget(m_recoveryEnabled);
-	m_recoveryStatus = new QLabel;
-	m_recoveryStatus->setObjectName(QStringLiteral("audioRecoveryStatus"));
-	m_recoveryStatus->setTextFormat(Qt::PlainText);
-	m_recoveryStatus->setWordWrap(true);
-	m_recoveryStatus->setAccessibleName(tr("Local audio recovery status"));
-	layout->addWidget(m_recoveryStatus);
 	m_recoveryDirectory = audioRecoveryDirectory();
 	m_recoveryId = QUuid::createUuid().toString(QUuid::WithoutBraces);
 	m_recovery = new AudioRecoveryWriter(m_recoveryDirectory, this);
@@ -599,10 +631,33 @@ AudioEditorDialog::AudioEditorDialog(QWidget* parent, std::unique_ptr<AudioPlayb
 	auto* close = new QDialogButtonBox(QDialogButtonBox::Close);
 	connect(close, &QDialogButtonBox::rejected, this, &QDialog::close);
 	outer->addWidget(close);
+	// Hide the standalone Close row when embedded in the Studio shell tab host.
+	class EmbeddedCloseHider final : public QObject {
+	public:
+		EmbeddedCloseHider(QWidget* owner, QWidget* closeBox) : QObject(owner), m_owner(owner), m_closeBox(closeBox)
+		{
+			owner->installEventFilter(this);
+			sync();
+		}
+		bool eventFilter(QObject* watched, QEvent* event) override
+		{
+			if (watched == m_owner && (event->type() == QEvent::DynamicPropertyChange || event->type() == QEvent::Show)) {
+				sync();
+			}
+			return QObject::eventFilter(watched, event);
+		}
+	private:
+		void sync() { m_closeBox->setVisible(!m_owner->property("studioEmbeddedEditor").toBool()); }
+		QWidget* m_owner;
+		QWidget* m_closeBox;
+	};
+	new EmbeddedCloseHider(this, close);
 	// Toolbars otherwise create mouse-only buttons on some platforms.
 	for (auto* button : findChildren<QToolButton*>()) {
 		button->setFocusPolicy(Qt::StrongFocus);
-		button->setAccessibleName(button->text());
+		if (button->accessibleName().isEmpty() && !button->text().isEmpty()) {
+			button->setAccessibleName(button->text());
+		}
 		if (auto* command = button->defaultAction()) {
 			connect(command, &QAction::changed, button,
 			        [button, command]() { button->setAccessibleName(command->text()); });

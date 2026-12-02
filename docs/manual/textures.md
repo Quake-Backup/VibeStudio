@@ -106,10 +106,11 @@ change the map in memory; save it in **Levels** afterwards (see
    an image and choose **Edit Selected** to edit the mip level or sprite frame
    on screen, keeping its name, WAL flags or patch offsets for export.
    **Open…** in the editor imports a loose image file instead.
-2. Pick a tool from the **Drawing tools** strip beside the canvas, and a
-   section from the editor's inspector list: **Paint**, **Transform**,
-   **Selection**, **Palette**, **Layers**, **Package**, **Export**,
-   **Recovery**, **Adjust** or **Frames**.
+2. Pick a tool from the icon-only **Drawing tools** strip beside the canvas, and
+   choose a section from the foldable inspector rail (or its section list):
+   **Paint**, **Transform**, **Selection**, **Palette**, **Layers**,
+   **Package**, **Export**, **Recovery**, **Adjust** or **Frames**. Click the
+   active rail icon again to fold the inspector and give the canvas full width.
 3. Edit the image, then choose **Save Project** to keep a layered `.vtexture`
    file.
 

@@ -1028,6 +1028,8 @@ void ModelEditorTools::buildHeader()
 	m_radius->setRange(0.01, 100000);
 	m_radius->setDecimals(2);
 	m_radius->setValue(32);
+	m_radius->setButtonSymbols(QAbstractSpinBox::NoButtons);
+	m_radius->setMaximumWidth(74);
 	m_radius->setLayoutDirection(Qt::LeftToRight);
 	row->addWidget(m_radius);
 	m_snapElement = new QComboBox;
@@ -1038,8 +1040,10 @@ void ModelEditorTools::buildHeader()
 									   "every moving vertex onto the faces behind it. Rotate and Scale turn or stretch the nearest vertex "
 									   "onto the target about the pivot, Extrude reaches the target's depth, and Pivot at Target Under "
 									   "Pointer moves the pivot there."));
-	m_snapElement->addItems({Text::tr("Snap: Increment"), Text::tr("Snap: Vertex"), Text::tr("Snap: Edge Midpoint"), Text::tr("Snap: Face"),
-							 Text::tr("Snap: Face Project"), Text::tr("Snap: Edge")});
+	m_snapElement->addItems({Text::tr("Increment"), Text::tr("Vertex"), Text::tr("Edge Mid"), Text::tr("Face"),
+							 Text::tr("Face Proj"), Text::tr("Edge")});
+	m_snapElement->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+	m_snapElement->setMinimumContentsLength(8);
 	m_connected = new QCheckBox(Text::tr("Connected"));
 	m_connected->setObjectName(QStringLiteral("meshProportionalConnected"));
 	m_connected->setToolTip(Text::tr("Measure the falloff along the mesh instead of straight through space."));
@@ -1060,8 +1064,6 @@ void ModelEditorTools::buildHeader()
 	auto *divider3 = new QFrame;
 	divider3->setFrameShape(QFrame::VLine);
 	row->addWidget(divider3);
-	auto *symmetry = new QLabel(Text::tr("Symmetry"));
-	row->addWidget(symmetry);
 	for (int axis = 0; axis < 3; ++axis)
 	{
 		const QString name = QStringLiteral("XYZ").mid(axis, 1);

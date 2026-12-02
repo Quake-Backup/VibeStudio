@@ -44,10 +44,11 @@ stays open.
 
 The page has three columns. **Folders** on the left is the package's folder tree. The entry list in
 the middle shows the current folder, with back, forward and up buttons and a clickable folder path
-above it. The inspector on the right has four tabs:
+above it. The foldable inspector sidebar on the right has four tabs (click the active tab again to
+fold it out of the way):
 
-- **Details**: what is known about the selected entry, such as image size, model frames or sound format.
 - **Preview**: the decoded pixels of an image, sprite or texture, or the text of a text entry.
+- **Details**: what is known about the selected entry, such as image size, model frames or sound format.
 - **Staging**: your staged changes, described in [Stage changes](#stage-changes).
 - **Overview**: **Composition By Type**, a chart of how the package divides by type and size.
   Select a slice to filter the list to that type.

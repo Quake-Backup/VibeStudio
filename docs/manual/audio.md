@@ -92,9 +92,9 @@ sound as it was.
   copy.
 - With **Keep local recovery copies** ticked, unsaved work is checkpointed in
   the background. **Recoveries…** in the editor, or **File** >
-  **Recover Audio…**, restores a copy as an unsaved draft. Settings >
-  **Getting Started** > **Audio Recovery** controls checkpoints and the offer
-  at start-up.
+  **Recover Audio…**, restores a copy as an unsaved draft. **Settings** >
+  **Appearance and Language** > **Startup and Recovery** controls checkpoints
+  and the offer at start-up.
 - **Export Audio…** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>) writes WAV
   as 8, 16, 24 or 32-bit PCM or 32-bit float, with optional dither for integer
   output. Exporting does not mark the project as saved.

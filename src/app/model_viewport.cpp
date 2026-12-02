@@ -2288,6 +2288,197 @@ ModelViewport::FlagsKey ModelViewport::currentFlagsKey() const
 	return key;
 }
 
+void ModelViewport::setShowOrientationGizmo(bool show)
+{
+	if (m_showOrientationGizmo == show) {
+		return;
+	}
+	m_showOrientationGizmo = show;
+	m_gizmoHoverAxis = -1;
+	update();
+}
+
+QRectF ModelViewport::orientationGizmoRect() const
+{
+	if (!m_showOrientationGizmo || m_overlayPainter || width() < 140 || height() < 120) {
+		return {};
+	}
+	const double scale = std::clamp(currentStudioTheme().textScalePercent, 50, 200) / 100.0;
+	const double size = std::clamp(68.0 * scale, 56.0, 96.0);
+	const double margin = 10.0;
+	const bool rtl = layoutDirection() == Qt::RightToLeft;
+	QRectF box(rtl ? margin : (width() - margin - size), margin, size, size);
+	if (m_hasMesh) {
+		const auto hud = hudLayout();
+		for (const QRectF& obstacle : {hud.leading.bounds, hud.trailing.bounds}) {
+			if (!obstacle.isEmpty() && box.intersects(obstacle.adjusted(-6.0, -6.0, 6.0, 6.0))) {
+				box.moveTop(obstacle.bottom() + 6.0);
+			}
+		}
+	}
+	if (box.bottom() > height() - margin) {
+		return {};
+	}
+	return box;
+}
+
+int ModelViewport::orientationGizmoHit(const QPointF& point, bool* positiveOut) const
+{
+	const QRectF bounds = orientationGizmoRect();
+	if (bounds.isEmpty() || !bounds.adjusted(-6.0, -6.0, 6.0, 6.0).contains(point)) {
+		return -1;
+	}
+	const Camera cam = buildCamera();
+	const QPointF centre = bounds.center();
+	const double arm = bounds.width() * 0.34;
+	const double bubbleR = std::max(9.0, bounds.width() * 0.14);
+	const ModelVec3 worldAxes[3] = {
+		makeVec(1.0, 0.0, 0.0),
+		makeVec(0.0, 1.0, 0.0),
+		makeVec(0.0, 0.0, 1.0),
+	};
+	int bestAxis = -1;
+	bool bestPos = true;
+	double bestDepth = -1e9;
+	for (int axis = 0; axis < 3; ++axis) {
+		const double sx = dotVec(worldAxes[axis], cam.right);
+		const double sy = -dotVec(worldAxes[axis], cam.up);
+		const double sz = dotVec(worldAxes[axis], cam.eye);
+		for (const bool positive : {true, false}) {
+			const double s = positive ? 1.0 : -1.0;
+			const QPointF at = centre + QPointF(sx * arm * s, sy * arm * s);
+			const double depth = sz * s;
+			if (QLineF(at, point).length() <= bubbleR + 2.0 && depth > bestDepth) {
+				bestDepth = depth;
+				bestAxis = axis;
+				bestPos = positive;
+			}
+		}
+	}
+	if (bestAxis >= 0 && positiveOut) {
+		*positiveOut = bestPos;
+	}
+	return bestAxis;
+}
+
+void ModelViewport::snapCameraToAxis(int axis, bool positive)
+{
+	// In Z-up coordinates: yaw=0 looks along +X, yaw=90 along +Y, pitch=+89 down from +Z.
+	double targetYaw = 0.0;
+	double targetPitch = 0.0;
+	if (axis == 0) {
+		targetYaw = positive ? 180.0 : 0.0;
+		targetPitch = 0.0;
+	} else if (axis == 1) {
+		targetYaw = positive ? -90.0 : 90.0;
+		targetPitch = 0.0;
+	} else {
+		targetYaw = 0.0;
+		targetPitch = positive ? -89.0 : 89.0;
+	}
+	if (m_perspective) {
+		const ModelVec3 focus = makeVec(
+			m_eye.x + viewDirection().x * m_focusDistance,
+			m_eye.y + viewDirection().y * m_focusDistance,
+			m_eye.z + viewDirection().z * m_focusDistance);
+		const double yawRad = targetYaw * (3.14159265358979323846 / 180.0);
+		const double pitchRad = targetPitch * (3.14159265358979323846 / 180.0);
+		const ModelVec3 dir = makeVec(
+			std::cos(pitchRad) * std::cos(yawRad),
+			std::cos(pitchRad) * std::sin(yawRad),
+			std::sin(pitchRad));
+		const ModelVec3 newEye = makeVec(
+			focus.x - dir.x * m_focusDistance,
+			focus.y - dir.y * m_focusDistance,
+			focus.z - dir.z * m_focusDistance);
+		setCameraView(newEye, targetYaw, targetPitch);
+	} else {
+		// Orbit angles define camera eye direction: +X puts eye at +X (yaw=0), +Y at +Y (yaw=90), +Z above (pitch=89).
+		const double orbitYaw = axis == 0 ? (positive ? 0.0 : 180.0) : axis == 1 ? (positive ? 90.0 : -90.0) : 0.0;
+		const double orbitPitch = axis == 2 ? (positive ? 89.0 : -89.0) : 0.0;
+		setOrbit(orbitYaw, orbitPitch);
+	}
+}
+
+void ModelViewport::paintOrientationGizmo(QPainter& painter, const Palette& palette) const
+{
+	const QRectF bounds = orientationGizmoRect();
+	if (bounds.isEmpty()) {
+		return;
+	}
+	const Camera cam = buildCamera();
+	const QPointF centre = bounds.center();
+	const double arm = bounds.width() * 0.34;
+	const double r = std::max(8.5, bounds.width() * 0.135);
+	const ModelVec3 worldAxes[3] = {
+		makeVec(1.0, 0.0, 0.0),
+		makeVec(0.0, 1.0, 0.0),
+		makeVec(0.0, 0.0, 1.0),
+	};
+	const QColor colors[3] = {palette.axisX, palette.axisY, palette.axisZ};
+	struct Bubble {
+		int axis;
+		bool positive;
+		QPointF at;
+		double depth;
+	};
+	QVector<Bubble> bubbles;
+	bubbles.reserve(6);
+	for (int axis = 0; axis < 3; ++axis) {
+		const double sx = dotVec(worldAxes[axis], cam.right);
+		const double sy = -dotVec(worldAxes[axis], cam.up);
+		const double sz = dotVec(worldAxes[axis], cam.eye);
+		for (const bool positive : {true, false}) {
+			const double s = positive ? 1.0 : -1.0;
+			bubbles.append({axis, positive, centre + QPointF(sx * arm * s, sy * arm * s), sz * s});
+		}
+	}
+	// Back-to-front draw order (higher dot(v, cam.eye) is closer to viewer).
+	std::sort(bubbles.begin(), bubbles.end(), [](const Bubble& a, const Bubble& b) {
+		return a.depth < b.depth;
+	});
+
+	painter.save();
+	painter.setRenderHint(QPainter::Antialiasing, true);
+
+	// Subtle circular translucent backdrop (solid ring in high contrast).
+	const StudioThemeTokens& theme = currentStudioTheme();
+	QColor backdrop = theme.colors.panel;
+	backdrop.setAlpha(theme.highContrast ? 220 : 105);
+	painter.setPen(theme.highContrast ? QPen(theme.colors.border, 1.5) : QPen(QColor(255, 255, 255, 22), 1.0));
+	painter.setBrush(backdrop);
+	painter.drawEllipse(bounds);
+
+	QFont font = viewportHudFont(this->font());
+	font.setBold(true);
+	if (font.pointSizeF() > 0.0) {
+		font.setPointSizeF(std::max(7.0, std::min(font.pointSizeF(), r * 0.95)));
+	}
+	painter.setFont(font);
+
+	for (const Bubble& b : bubbles) {
+		const bool hovered = (m_gizmoHoverAxis == b.axis && m_gizmoHoverPositive == b.positive);
+		QColor color = colors[b.axis];
+		if (b.positive) {
+			painter.setPen(QPen(color, hovered ? 2.6 : 1.8));
+			painter.drawLine(centre, b.at);
+			painter.setPen(hovered ? QPen(theme.colors.text, 1.5) : Qt::NoPen);
+			painter.setBrush(hovered ? color.lighter(115) : color);
+			const double br = hovered ? (r + 1.0) : r;
+			painter.drawEllipse(b.at, br, br);
+			painter.setPen(theme.light && !theme.highContrast ? Qt::white : Qt::black);
+			painter.drawText(QRectF(b.at.x() - br, b.at.y() - br, br * 2.0, br * 2.0), Qt::AlignCenter, QStringLiteral("XYZ").mid(b.axis, 1));
+		} else {
+			color.setAlpha(hovered ? 230 : 155);
+			painter.setPen(QPen(hovered ? theme.colors.text : color, hovered ? 1.8 : 1.2));
+			painter.setBrush(color.darker(155));
+			const double br = hovered ? (r * 0.85) : (r * 0.72);
+			painter.drawEllipse(b.at, br, br);
+		}
+	}
+	painter.restore();
+}
+
 void ModelViewport::paintOverlay(QPainter& painter, const Palette& palette) const
 {
 	painter.setRenderHint(QPainter::Antialiasing, true);
@@ -2300,6 +2491,7 @@ void ModelViewport::paintOverlay(QPainter& painter, const Palette& palette) cons
 			painter.drawPolygon(outline);
 		}
 	}
+	paintOrientationGizmo(painter, palette);
 
 	if (hasFocus()) {
 		painter.setBrush(Qt::NoBrush);
@@ -2515,6 +2707,16 @@ void ModelViewport::mousePressEvent(QMouseEvent* event)
 	rememberCommandPointer(event->position());
 	// A new press speaks for itself; a click still waiting for its frame is dropped.
 	m_pendingPick = {};
+	if (m_showOrientationGizmo && !m_overlayPainter && event->button() == Qt::LeftButton && event->modifiers() == Qt::NoModifier && !m_looking) {
+		bool positive = true;
+		const int axis = orientationGizmoHit(event->position(), &positive);
+		if (axis >= 0) {
+			setFocus(Qt::MouseFocusReason);
+			snapCameraToAxis(axis, positive);
+			event->accept();
+			return;
+		}
+	}
 	if (m_skinPaintHandler && !m_skinPainting && event->button() == Qt::LeftButton && event->modifiers() == Qt::NoModifier && !m_looking) {
 		setFocus(Qt::MouseFocusReason);
 		m_skinPainting = m_skinPaintHandler(ModelViewportStrokePhase::Begin, event->position());
@@ -2645,6 +2847,24 @@ void ModelViewport::mouseMoveEvent(QMouseEvent* event)
 {
 	const QPointF position = event->position();
 	rememberCommandPointer(position);
+	if (m_showOrientationGizmo && !m_overlayPainter && event->buttons() == Qt::NoButton && m_pressButton == Qt::NoButton && !m_looking) {
+		bool positive = true;
+		const int axis = orientationGizmoHit(position, &positive);
+		if (axis != m_gizmoHoverAxis || (axis >= 0 && positive != m_gizmoHoverPositive)) {
+			m_gizmoHoverAxis = axis;
+			m_gizmoHoverPositive = positive;
+			if (axis >= 0) {
+				setCursor(Qt::PointingHandCursor);
+			} else if (cursor().shape() == Qt::PointingHandCursor) {
+				unsetCursor();
+			}
+			update();
+		}
+		if (axis >= 0) {
+			event->accept();
+			return;
+		}
+	}
 	if (m_skinPainting) {
 		// A release the view never saw, such as one over a popup, leaves the
 		// button up: the stroke ends as Escape ends it rather than painting on hover.
@@ -3194,6 +3414,10 @@ void ModelViewport::leaveEvent(QEvent* event)
 {
 	m_hasCommandPointer = false;
 	m_vertexInsertion->clearHover();
+	if (m_gizmoHoverAxis >= 0) {
+		m_gizmoHoverAxis = -1;
+		update();
+	}
 	if (m_hover.valid) {
 		m_hover = ModelViewportHit();
 		update();

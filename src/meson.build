@@ -1255,6 +1255,7 @@ app_sources = files(
   'app/studio_sound_cues.cpp',
   'app/studio_speech.cpp',
   'app/studio_theme.cpp',
+  'app/studio_widgets.cpp',
   'app/syntax_highlight.cpp',
   'app/ui_primitives.cpp',
   'app/property_grid.cpp',
@@ -1336,6 +1337,7 @@ app_moc_headers = files(
   'app/studio_sidebar.h',
   'app/studio_sound_cues.h',
   'app/studio_splash.h',
+  'app/studio_widgets.h',
   'app/syntax_highlight.h',
   'app/tile_grid.h',
 )
@@ -4041,6 +4043,10 @@ test('startup-progress-smoke', startup_progress_smoke_test, env: ui_primitives_t
 studio_sidebar_smoke_test = executable('studio_sidebar_smoke_test', ['tests/studio_sidebar_smoke_test.cpp'],
   include_directories: slopstudio_includes, dependencies: [slopstudio_app_dep], install: false)
 test('studio-sidebar-smoke', studio_sidebar_smoke_test, env: ui_primitives_test_env, timeout: 90)
+
+studio_layout_budget_ui_smoke_test = executable('studio_layout_budget_ui_smoke_test', ['tests/studio_layout_budget_ui_smoke_test.cpp'],
+  include_directories: slopstudio_includes, dependencies: [slopstudio_app_dep], install: false)
+test('studio-layout-budget-ui-smoke', studio_layout_budget_ui_smoke_test, env: ui_primitives_test_env, timeout: 180)
 
 document_watch_smoke_test = executable(
   'document_watch_smoke_test',

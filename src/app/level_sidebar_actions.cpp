@@ -345,9 +345,12 @@ void ApplicationShell::buildLevelSidebars(const LevelSidebarContent& content)
 				refreshLevelMapSettings();
 			}
 		});
-		connect(sidebar, &StudioSidebar::foldedChanged, this, [this]() {
+		connect(sidebar, &StudioSidebar::foldedChanged, this, [this, sidebar](bool folded) {
 			saveLevelSidebarState();
 			refreshLevelSurfacesToggle();
+			if (!folded) {
+				fitLevelSidebarsToWidth(sidebar);
+			}
 		});
 		connect(sidebar, &StudioSidebar::tabMenuRequested, this, [this, sidebar](const QString& pageId, const QPoint& global) {
 			showLevelSidebarTabMenu(sidebar, pageId, global);
@@ -795,6 +798,74 @@ void ApplicationShell::restoreLevelSidebarState()
 				sizes[centre] = std::max(0, sizes.at(centre) - (sidebar->expandedWidth() - sizes.at(self)));
 				sizes[self] = sidebar->expandedWidth();
 				splitter->setSizes(sizes);
+			}
+		}
+	}
+	fitLevelSidebarsToWidth();
+}
+
+void ApplicationShell::fitLevelSidebarsToWidth(StudioSidebar* opened)
+{
+	if (m_fittingLevelSidebars || !m_levelLeadingSidebar || !m_levelTrailingSidebar) {
+		return;
+	}
+	auto* splitter = qobject_cast<QSplitter*>(m_levelLeadingSidebar->parentWidget());
+	if (!splitter || !splitter->isVisible() || splitter->width() <= 0) {
+		return;
+	}
+	const auto targetSidebarWidth = [](StudioSidebar* sidebar, bool trailing) {
+		const double scale = std::clamp(currentStudioTheme().textScalePercent, 50, 400) / 100.0;
+		const double base = trailing ? 304.0 : 276.0;
+		const double factor = scale > 1.0 ? std::pow(scale, 0.72) : std::sqrt(scale);
+		return static_cast<int>(std::lround(base * factor)) + sidebar->foldedWidth() + 16;
+	};
+	const int leadTarget = targetSidebarWidth(m_levelLeadingSidebar, false);
+	const int trailTarget = targetSidebarWidth(m_levelTrailingSidebar, true);
+	const int total = splitter->width();
+	const int handles = 2 * splitter->handleWidth();
+
+	const QScopedValueRollback<bool> fitting(m_fittingLevelSidebars, true);
+	const QScopedValueRollback<bool> restoring(m_restoringLevelSidebars, true);
+
+	if (!m_levelLeadingSidebar->isFolded() && !m_levelTrailingSidebar->isFolded()) {
+		const int leadingW = std::max(m_levelLeadingSidebar->width(), std::max(m_levelLeadingSidebar->expandedWidth(), leadTarget));
+		const int trailingW = std::max(m_levelTrailingSidebar->width(), std::max(m_levelTrailingSidebar->expandedWidth(), trailTarget));
+		const double scale = std::clamp(currentStudioTheme().textScalePercent, 50, 400) / 100.0;
+		const int minCanvas = std::max(static_cast<int>(std::lround(480.0 * scale)), total * 60 / 100);
+		if (total - leadingW - trailingW - handles < minCanvas) {
+			// Preserve whichever sidebar the user just opened; otherwise fold the
+			// leading browser column so the viewport keeps at least 60% of the width.
+			StudioSidebar* toFold = (opened == m_levelLeadingSidebar) ? m_levelTrailingSidebar : m_levelLeadingSidebar;
+			if (toFold && !toFold->isFolded()) {
+				const int preserveW = std::max(toFold->expandedWidth(), toFold == m_levelTrailingSidebar ? trailTarget : leadTarget);
+				toFold->setFolded(true);
+				if (toFold->expandedWidth() < preserveW) {
+					toFold->setExpandedWidth(preserveW);
+				}
+			}
+		}
+	}
+
+	// Ensure whichever sidebar is open has enough room for the current text
+	// scale (e.g. after switching 100% -> 200% or unfolding from a pre-layout fold).
+	StudioSidebar* active = (opened && !opened->isFolded()) ? opened
+		: (!m_levelTrailingSidebar->isFolded() ? m_levelTrailingSidebar
+		: (!m_levelLeadingSidebar->isFolded() ? m_levelLeadingSidebar : nullptr));
+	if (active) {
+		const int desired = active == m_levelTrailingSidebar ? trailTarget : leadTarget;
+		const int selfIdx = splitter->indexOf(active);
+		const int centreIdx = 1;
+		QList<int> sizes = splitter->sizes();
+		if (selfIdx >= 0 && selfIdx < sizes.size() && sizes.size() == 3 && sizes.at(selfIdx) < desired) {
+			const int otherW = sizes.at(selfIdx == 0 ? 2 : 0);
+			const int maxAllowed = std::max(desired, total - otherW - handles - 240);
+			const int clamped = std::min(desired, std::max(sizes.at(selfIdx), maxAllowed));
+			const int delta = clamped - sizes.at(selfIdx);
+			if (delta > 0 && sizes.at(centreIdx) - delta >= 200) {
+				sizes[centreIdx] -= delta;
+				sizes[selfIdx] = clamped;
+				splitter->setSizes(sizes);
+				active->setExpandedWidth(clamped);
 			}
 		}
 	}

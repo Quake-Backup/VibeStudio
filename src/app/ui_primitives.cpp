@@ -515,7 +515,7 @@ void LoadingPane::refresh()
 	// A finished or idle pane has nothing to measure, so the bar only takes
 	// space while work is queued or running.
 	m_progress->setVisible(busy);
-	m_placeholderHost->setVisible(busy);
+	m_placeholderHost->setVisible(busy && !property("suppressPlaceholders").toBool());
 }
 
 void LoadingPane::paintEvent(QPaintEvent* event)

@@ -3,6 +3,7 @@
 #include "app/level_palette_tree.h"
 #include "app/level_entity_property_delegate.h"
 #include "app/studio_sidebar.h"
+#include "app/studio_widgets.h"
 #include "app/editor_profile_dialog.h"
 #include "app/wrapping_action_button.h"
 #include "app/studio_accessibility.h"
@@ -1665,7 +1666,8 @@ void syncStatusStrip(LoadingPane* pane)
 {
 	if (!pane) { return; }
 	const auto state = pane->state();
-	const bool show = state != OperationState::Idle && state != OperationState::Completed;
+	const bool suppressWarning = state == OperationState::Warning && pane->property("suppressRoutineWarning").toBool();
+	const bool show = state != OperationState::Idle && state != OperationState::Completed && !suppressWarning;
 	auto* host = pane->parentWidget();
 	if (host && host->objectName() == QStringLiteral("statusStrip")) { host->setVisible(show); }
 	else { pane->setVisible(show); }
@@ -2198,7 +2200,6 @@ QWidget* ApplicationShell::buildWorkspacePage()
 	m_recentActivityTimeline->setAccessibleName(tr("Recent activity timeline"));
 	m_recentActivityTimeline->setAccessibleDescription(tr("Recent project, package, setup, and task events."));
 	markFlat(m_recentActivityTimeline);
-	workspaceTabs->addTab(m_recentActivityTimeline, studioIcon(QStringLiteral("clock")), tr("Timeline"));
 	workspaceTabs->setMinimumHeight(240);
 	contextCard->bodyLayout()->addWidget(workspaceTabs, 1);
 	// Every row in these panels names a file, a package entry, or a task, and
@@ -2285,8 +2286,9 @@ QWidget* ApplicationShell::buildWorkspacePage()
 		refreshInspectorDrawerForSettings();
 	});
 	installCard->bodyLayout()->addWidget(m_gameInstallations, 1);
-	auto* installActions = new QHBoxLayout;
-	installActions->setSpacing(6);
+	auto* installActionsHost = new QWidget;
+	auto* installActions = new WrapFlowLayout(installActionsHost, 6, 6);
+	installActions->setContentsMargins(0, 0, 0, 0);
 	auto* addInstall = createButton(tr("Add"), QStringLiteral("plus"));
 	addInstall->setAccessibleName(tr("Add game installation"));
 	addInstall->setToolTip(tr("Create a manual, read-only installation profile from a selected folder."));
@@ -2318,7 +2320,6 @@ QWidget* ApplicationShell::buildWorkspacePage()
 		setSelectedInstallationTestMaps(checked);
 	});
 	installActions->addWidget(m_installTestMaps);
-	installActions->addStretch(1);
 	auto* selectInstall = createButton(tr("Use"), QStringLiteral("check"));
 	selectInstall->setAccessibleName(tr("Select game installation"));
 	selectInstall->setToolTip(tr("Use the selected installation profile as the current default."));
@@ -2333,7 +2334,7 @@ QWidget* ApplicationShell::buildWorkspacePage()
 		removeSelectedGameInstallation();
 	});
 	installActions->addWidget(removeInstall);
-	installCard->bodyLayout()->addLayout(installActions);
+	installCard->bodyLayout()->addWidget(installActionsHost);
 	listsColumn->addWidget(installCard);
 
 	// Releases: what is waiting to ship, and what already has.
@@ -2381,7 +2382,10 @@ QWidget* ApplicationShell::buildWorkspacePage()
 	connect(m_activityTimelineChart, &ActivityTimelineChart::eventActivated, this, [this](const QString& taskId) {
 		activateActivityTask(taskId);
 	});
-	activityCard->bodyLayout()->addWidget(m_activityTimelineChart, 1);
+	auto* activityTabs = createPanelTabs(tr("Recent activity views"));
+	activityTabs->addTab(m_activityTimelineChart, studioIcon(QStringLiteral("clock")), tr("Chart"));
+	activityTabs->addTab(m_recentActivityTimeline, studioIcon(QStringLiteral("list")), tr("Event Log"));
+	activityCard->bodyLayout()->addWidget(activityTabs, 1);
 	for (QWidget* card : {static_cast<QWidget*>(contextCard), listsWidget, static_cast<QWidget*>(m_workspaceDrawer), static_cast<QWidget*>(activityCard)}) {
 		cards->addItem(card);
 	}
@@ -2457,11 +2461,163 @@ QWidget* ApplicationShell::buildLevelsPage()
 	auto* header = new PageHeader(QStringLiteral("map"), tr("Levels"));
 	header->setAccessibleName(tr("Level editor header"));
 	m_pageHeaders.insert(static_cast<int>(StudioMode::Levels), header);
+
+	// Map context popover: path, engine hint, game pack, compile profile, and secondary map actions
+	// live cleanly in one anchored popover instead of a permanent 59px document toolbar.
+	m_levelMapContextPill = createToolButton(QStringLiteral("map"), tr("Map settings"),
+		tr("Inspect map path, engine hint, game pack, compiler profile, dependencies, and AI tools."), true);
+	m_levelMapContextPill->setObjectName(QStringLiteral("mapContextPill"));
+	m_levelMapContextPill->setAccessibleName(tr("Map context and settings"));
+	m_levelMapContextPill->setCheckable(true);
+	m_levelMapContextPill->setAutoRaise(false);
+	header->addStatusWidget(m_levelMapContextPill);
+
+	m_levelMapContextPopover = new StudioPopover(this);
+	m_levelMapContextPopover->setObjectName(QStringLiteral("levelMapContextPopover"));
+	m_levelMapContextPopover->setAccessibleName(tr("Map context and tools"));
+	m_levelMapContextPopover->setMinimumWidth(420);
+	m_levelMapContextPopover->attachToButton(m_levelMapContextPill);
+	QVBoxLayout* contextLayout = m_levelMapContextPopover->contentLayout();
+
+	m_levelMapContextPopover->addSectionTitle(tr("Map Source"));
+	auto* sourceRow = new QHBoxLayout;
+	sourceRow->setContentsMargins(0, 0, 0, 0);
+	sourceRow->setSpacing(6);
+	m_levelMapPath = new QLineEdit;
+	m_levelMapPath->setObjectName(QStringLiteral("levelMapPath"));
+	m_levelMapPath->setAccessibleName(tr("Level map path"));
+	m_levelMapPath->setAccessibleDescription(tr("Absolute or relative path to a Doom WAD map or Quake-family .map file."));
+	m_levelMapPath->setPlaceholderText(tr("Map source path"));
+	m_levelMapPath->setMinimumWidth(240);
+	m_levelMapPath->addAction(studioIcon(QStringLiteral("file"), StudioIconTone::Muted), QLineEdit::LeadingPosition);
+	connect(m_levelMapPath, &QLineEdit::returnPressed, this, [this]() {
+		if (confirmLevelMapEditsHandled(tr("Save before loading another map?"))) {
+			loadLevelMapPath(m_levelMapPath->text());
+		}
+	});
+	sourceRow->addWidget(m_levelMapPath, 1);
+	auto* inspectLevelMap = createToolButton(QStringLiteral("refresh"), tr("Reload"), tr("Load the map at this path and refresh entities, textures, validation, and preview state."));
+	inspectLevelMap->setAccessibleName(tr("Inspect level map"));
+	connect(inspectLevelMap, &QToolButton::clicked, this, [this]() {
+		if (confirmLevelMapEditsHandled(tr("Reloading reads the map from disk again. Save the edits to a new map file first?"))) {
+			loadLevelMapPath(m_levelMapPath ? m_levelMapPath->text() : QString());
+		}
+	});
+	sourceRow->addWidget(inspectLevelMap);
+	contextLayout->addLayout(sourceRow);
+
+	// A WAD holds many maps; this lists them directly in the header whenever a WAD is open.
+	m_levelMapName = new QComboBox;
+	m_levelMapName->setObjectName(QStringLiteral("levelMapName"));
+	m_levelMapName->setEditable(true);
+	m_levelMapName->setInsertPolicy(QComboBox::NoInsert);
+	m_levelMapName->setAccessibleName(tr("Map in the WAD"));
+	m_levelMapName->setAccessibleDescription(tr("Which map of the WAD to open, such as MAP01 or E1M1. Choosing one opens it."));
+	m_levelMapName->setToolTip(tr("The maps in this WAD. Choose one to open it, or type a map name."));
+	m_levelMapName->lineEdit()->setPlaceholderText(tr("MAP01 / E1M1"));
+	m_levelMapName->setMinimumContentsLength(8);
+	m_levelMapName->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+	m_levelMapName->hide();
+	header->addStatusWidget(m_levelMapName);
+	auto openChosenMap = [this]() {
+		const QString name = m_levelMapName->currentText().trimmed();
+		if (name.isEmpty() || (m_levelMapDocument.format == LevelMapFormat::DoomWad
+				&& name.compare(m_levelMapDocument.mapName, Qt::CaseInsensitive) == 0)) {
+			return;
+		}
+		if (confirmLevelMapEditsHandled(tr("Save before opening another map?"))) {
+			loadLevelMapPath(m_levelMapPath ? m_levelMapPath->text() : QString());
+		} else {
+			// Kept edits keep their map: put its name back.
+			const QSignalBlocker blocker(m_levelMapName);
+			m_levelMapName->setEditText(m_levelMapDocument.mapName);
+		}
+	};
+	connect(m_levelMapName, &QComboBox::activated, this, openChosenMap);
+	connect(m_levelMapName->lineEdit(), &QLineEdit::returnPressed, this, openChosenMap);
+	connect(m_levelMapPath, &QLineEdit::textChanged, this, [this]() {
+		refreshLevelMapNameChoices();
+	});
+
+	auto* engineRow = new QHBoxLayout;
+	engineRow->setContentsMargins(0, 0, 0, 0);
+	engineRow->setSpacing(6);
+	m_levelMapEngine = new QComboBox;
+	m_levelMapEngine->setAccessibleName(tr("Level map engine hint"));
+	m_levelMapEngine->setAccessibleDescription(tr("Optional parser hint for Doom, Quake, Quake III, or Doom 3 map sources."));
+	m_levelMapEngine->setToolTip(tr("Engine family used to parse the map. Auto detects it from the file."));
+	m_levelMapEngine->addItem(tr("Auto"), QString());
+	m_levelMapEngine->addItem(tr("idTech1"), QStringLiteral("idtech1"));
+	m_levelMapEngine->addItem(tr("idTech2"), QStringLiteral("idtech2"));
+	m_levelMapEngine->addItem(tr("idTech3"), QStringLiteral("idtech3"));
+	m_levelMapEngine->addItem(tr("idTech4"), QStringLiteral("idtech4"));
+	engineRow->addWidget(m_levelMapEngine, 1);
+
+	m_levelMapPackButton = createToolButton(QStringLiteral("gamepad"), tr("Game Pack"),
+		tr("Active idTech 1-4 game pack and mod packs. Click to browse, switch, or layer mods."), true);
+	m_levelMapPackButton->setObjectName(QStringLiteral("levelMapPackButton"));
+	m_levelMapPackButton->setAccessibleName(tr("Active game and mod pack"));
+	connect(m_levelMapPackButton, &QToolButton::clicked, this, [this]() {
+		if (m_levelMapContextPopover) { m_levelMapContextPopover->hide(); }
+		openLevelGamePacksDialog();
+	});
+	engineRow->addWidget(m_levelMapPackButton);
+	contextLayout->addLayout(engineRow);
+
+	contextLayout->addWidget(createDivider());
+	m_levelMapContextPopover->addSectionTitle(tr("Compile Profile"));
+	auto* compileRow = new QHBoxLayout;
+	compileRow->setContentsMargins(0, 0, 0, 0);
+	compileRow->setSpacing(6);
+	m_levelMapCompilerProfile = new QComboBox;
+	m_levelMapCompilerProfile->setAccessibleName(tr("Level compiler profile"));
+	m_levelMapCompilerProfile->setAccessibleDescription(tr("Compiler profile used for map compile-plan review."));
+	m_levelMapCompilerProfile->setToolTip(tr("Compiler profile used by Run Profile."));
+	// Only the profiles that can take the open map: QuakeC's take a progs.src.
+	for (const CompilerProfileDescriptor& profile : compilerProfileDescriptors()) {
+		if (compilerProfileTakesLevelMap(profile)) {
+			m_levelMapCompilerProfile->addItem(profile.displayName, profile.id);
+		}
+	}
+	m_levelMapCompilerProfile->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+	m_levelMapCompilerProfile->setMinimumContentsLength(14);
+	compileRow->addWidget(m_levelMapCompilerProfile, 1);
+
+	auto* runProfile = createToolButton(QStringLiteral("play"), tr("Run Profile"), tr("Build a reviewable compiler plan for the loaded map, then run it when the selected profile is runnable."));
+	m_levelMapPlanCompile = runProfile;
+	m_levelMapPlanCompile->setAccessibleName(tr("Run level map compiler profile"));
+	connect(runProfile, &QToolButton::clicked, this, [this]() {
+		if (m_levelMapContextPopover) { m_levelMapContextPopover->hide(); }
+		planLevelMapCompile();
+	});
+	compileRow->addWidget(runProfile);
+
+	auto* copyCli = createToolButton(QStringLiteral("terminal"), tr("Copy CLI"), tr("Copy the slopstudio --cli command that reproduces this compile."), false);
+	m_levelMapCopyCli = copyCli;
+	m_levelMapCopyCli->setAccessibleName(tr("Copy level map CLI command"));
+	connect(copyCli, &QToolButton::clicked, this, [this]() {
+		copyLevelMapCliEquivalent();
+	});
+	compileRow->addWidget(copyCli);
+	contextLayout->addLayout(compileRow);
+
+	contextLayout->addWidget(createDivider());
+	m_levelMapContextPopover->addSectionTitle(tr("Map Tools"));
+	auto* toolsWrapHost = new QWidget;
+	auto* toolsWrap = new WrapFlowLayout(toolsWrapHost, 6, 6);
+	auto* newMap = createButton(tr("New Map"), QStringLiteral("add"));
+	newMap->setAccessibleName(tr("New level map")); newMap->setObjectName(QStringLiteral("newLevelMapButton"));
+	connect(newMap, &QPushButton::clicked, this, [this]() {
+		if (m_levelMapContextPopover) { m_levelMapContextPopover->hide(); }
+		newLevelMapFromUi();
+	});
+	toolsWrap->addWidget(newMap);
 	auto* dependencies = createButton(tr("Dependencies"), QStringLiteral("search"));
 	dependencies->setObjectName(QStringLiteral("inspectLevelDependencies"));
 	dependencies->setAccessibleName(tr("Inspect level asset dependencies"));
 	dependencies->setToolTip(tr("Check textures, shader images, models, and sounds against the open package, then export resolved assets."));
 	connect(dependencies, &QPushButton::clicked, this, [this]() {
+		if (m_levelMapContextPopover) { m_levelMapContextPopover->hide(); }
 		if (m_levelMapDocument.format == LevelMapFormat::Unknown) {
 			statusBar()->showMessage(tr("Open a map before checking its dependencies."));
 			return;
@@ -2531,14 +2687,28 @@ QWidget* ApplicationShell::buildLevelsPage()
 			}
 		}, options);
 	});
-	header->addActionWidget(dependencies);
+	toolsWrap->addWidget(dependencies);
 	auto* packageMap = createButton(tr("Package Map"), QStringLiteral("rocket"));
 	packageMap->setObjectName(QStringLiteral("packageLevelMap"));
 	packageMap->setAccessibleName(tr("Package and release this map"));
 	packageMap->setToolTip(tr("Release the map with its build and every custom asset it uses, leaving the game's own files out."));
 	bindCommandButton(packageMap, m_commands->action(QStringLiteral("release.packageMap")));
-	header->addActionWidget(packageMap);
+	toolsWrap->addWidget(packageMap);
+	auto* generateLevel = createButton(tr("Generate"), QStringLiteral("sparkle"));
+	generateLevel->setObjectName(QStringLiteral("generateLevelButton"));
+	generateLevel->setAccessibleName(tr("Generate a level"));
+	generateLevel->setToolTip(tr("Plan and build a sealed level from a description, by the rules or with your text model."));
+	bindCommandButton(generateLevel, m_commands->action(QStringLiteral("map.generate")));
+	toolsWrap->addWidget(generateLevel);
+	auto* aiEditLevel = createButton(tr("Edit with AI"), QStringLiteral("sparkle"));
+	aiEditLevel->setObjectName(QStringLiteral("aiEditLevelButton"));
+	aiEditLevel->setAccessibleName(tr("Edit the open map with AI"));
+	aiEditLevel->setToolTip(tr("Say what should change; review the edits your text model proposes before any is made."));
+	bindCommandButton(aiEditLevel, m_commands->action(QStringLiteral("map.aiEdit")));
+	toolsWrap->addWidget(aiEditLevel);
+	contextLayout->addWidget(toolsWrapHost);
 
+	// Primary header actions stay calm and uncluttered: Save and Open Map.
 	m_levelMapSaveAs = createButton(tr("Save"), QStringLiteral("save"));
 	m_levelMapSaveAs->setObjectName(QStringLiteral("saveLevelMapButton"));
 	m_levelMapSaveAs->setAccessibleName(tr("Save level map"));
@@ -2547,22 +2717,6 @@ QWidget* ApplicationShell::buildLevelsPage()
 		saveLevelMapFromUi();
 	});
 	header->addActionWidget(m_levelMapSaveAs);
-	auto* newMap = createButton(tr("New Map"), QStringLiteral("add"));
-	newMap->setAccessibleName(tr("New level map")); newMap->setObjectName(QStringLiteral("newLevelMapButton"));
-	connect(newMap, &QPushButton::clicked, this, &ApplicationShell::newLevelMapFromUi);
-	header->addActionWidget(newMap);
-	auto* generateLevel = createButton(tr("Generate"), QStringLiteral("sparkle"));
-	generateLevel->setObjectName(QStringLiteral("generateLevelButton"));
-	generateLevel->setAccessibleName(tr("Generate a level"));
-	generateLevel->setToolTip(tr("Plan and build a sealed level from a description, by the rules or with your text model."));
-	bindCommandButton(generateLevel, m_commands->action(QStringLiteral("map.generate")));
-	header->addActionWidget(generateLevel);
-	auto* aiEditLevel = createButton(tr("Edit with AI"), QStringLiteral("sparkle"));
-	aiEditLevel->setObjectName(QStringLiteral("aiEditLevelButton"));
-	aiEditLevel->setAccessibleName(tr("Edit the open map with AI"));
-	aiEditLevel->setToolTip(tr("Say what should change; review the edits your text model proposes before any is made."));
-	bindCommandButton(aiEditLevel, m_commands->action(QStringLiteral("map.aiEdit")));
-	header->addActionWidget(aiEditLevel);
 
 	auto* openLevelMap = createButton(tr("Open Map"), QStringLiteral("folder-open"), QStringLiteral("primary"));
 	openLevelMap->setAccessibleName(tr("Open level map"));
@@ -2572,113 +2726,9 @@ QWidget* ApplicationShell::buildLevelsPage()
 	});
 	header->addActionWidget(openLevelMap);
 
-	// Document bar: the source being edited and how to compile it.
-	auto* toolBar = createPageToolBar(tr("Level document tools"));
-	m_levelMapPath = new QLineEdit;
-	m_levelMapPath->setObjectName(QStringLiteral("levelMapPath"));
-	m_levelMapPath->setAccessibleName(tr("Level map path"));
-	m_levelMapPath->setAccessibleDescription(tr("Absolute or relative path to a Doom WAD map or Quake-family .map file."));
-	m_levelMapPath->setPlaceholderText(tr("Map source path"));
-	m_levelMapPath->setMinimumWidth(220);
-	m_levelMapPath->addAction(studioIcon(QStringLiteral("file"), StudioIconTone::Muted), QLineEdit::LeadingPosition);
-	connect(m_levelMapPath, &QLineEdit::returnPressed, this, [this]() {
-		if (confirmLevelMapEditsHandled(tr("Save before loading another map?"))) {
-			loadLevelMapPath(m_levelMapPath->text());
-		}
-	});
-	toolBar->addWidget(m_levelMapPath);
-
-	// A WAD holds many maps; this lists them, and choosing one opens it.
-	m_levelMapName = new QComboBox;
-	m_levelMapName->setObjectName(QStringLiteral("levelMapName"));
-	m_levelMapName->setEditable(true);
-	m_levelMapName->setInsertPolicy(QComboBox::NoInsert);
-	m_levelMapName->setAccessibleName(tr("Map in the WAD"));
-	m_levelMapName->setAccessibleDescription(tr("Which map of the WAD to open, such as MAP01 or E1M1. Choosing one opens it."));
-	m_levelMapName->setToolTip(tr("The maps in this WAD. Choose one to open it, or type a map name."));
-	m_levelMapName->lineEdit()->setPlaceholderText(tr("MAP01 / E1M1"));
-	m_levelMapName->setMinimumContentsLength(8);
-	m_levelMapName->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-	m_levelMapNameAction = toolBar->addWidget(m_levelMapName);
-	auto openChosenMap = [this]() {
-		const QString name = m_levelMapName->currentText().trimmed();
-		if (name.isEmpty() || (m_levelMapDocument.format == LevelMapFormat::DoomWad
-				&& name.compare(m_levelMapDocument.mapName, Qt::CaseInsensitive) == 0)) {
-			return;
-		}
-		if (confirmLevelMapEditsHandled(tr("Save before opening another map?"))) {
-			loadLevelMapPath(m_levelMapPath ? m_levelMapPath->text() : QString());
-		} else {
-			// Kept edits keep their map: put its name back.
-			const QSignalBlocker blocker(m_levelMapName);
-			m_levelMapName->setEditText(m_levelMapDocument.mapName);
-		}
-	};
-	connect(m_levelMapName, &QComboBox::activated, this, openChosenMap);
-	connect(m_levelMapName->lineEdit(), &QLineEdit::returnPressed, this, openChosenMap);
-	connect(m_levelMapPath, &QLineEdit::textChanged, this, [this]() {
-		refreshLevelMapNameChoices();
-	});
-
-	m_levelMapEngine = new QComboBox;
-	m_levelMapEngine->setAccessibleName(tr("Level map engine hint"));
-	m_levelMapEngine->setAccessibleDescription(tr("Optional parser hint for Doom, Quake, Quake III, or Doom 3 map sources."));
-	m_levelMapEngine->setToolTip(tr("Engine family used to parse the map. Auto detects it from the file."));
-	m_levelMapEngine->addItem(tr("Auto"), QString());
-	m_levelMapEngine->addItem(tr("idTech1"), QStringLiteral("idtech1"));
-	m_levelMapEngine->addItem(tr("idTech2"), QStringLiteral("idtech2"));
-	m_levelMapEngine->addItem(tr("idTech3"), QStringLiteral("idtech3"));
-	m_levelMapEngine->addItem(tr("idTech4"), QStringLiteral("idtech4"));
-	toolBar->addWidget(m_levelMapEngine);
-
-	m_levelMapPackButton = createToolButton(QStringLiteral("gamepad"), tr("Game Pack"),
-		tr("Active idTech 1-4 game pack and mod packs. Click to browse, switch, or layer mods."), true);
-	m_levelMapPackButton->setObjectName(QStringLiteral("levelMapPackButton"));
-	m_levelMapPackButton->setAccessibleName(tr("Active game and mod pack"));
-	connect(m_levelMapPackButton, &QToolButton::clicked, this, [this]() { openLevelGamePacksDialog(); });
-	toolBar->addWidget(m_levelMapPackButton);
-
-	auto* inspectLevelMap = createToolButton(QStringLiteral("refresh"), tr("Reload"), tr("Load the map at this path and refresh entities, textures, validation, and preview state."));
-	inspectLevelMap->setAccessibleName(tr("Inspect level map"));
-	connect(inspectLevelMap, &QToolButton::clicked, this, [this]() {
-		if (confirmLevelMapEditsHandled(tr("Reloading reads the map from disk again. Save the edits to a new map file first?"))) {
-			loadLevelMapPath(m_levelMapPath ? m_levelMapPath->text() : QString());
-		}
-	});
-	toolBar->addWidget(inspectLevelMap);
-	toolBar->addSeparator();
-
-	m_levelMapCompilerProfile = new QComboBox;
-	m_levelMapCompilerProfile->setAccessibleName(tr("Level compiler profile"));
-	m_levelMapCompilerProfile->setAccessibleDescription(tr("Compiler profile used for map compile-plan review."));
-	m_levelMapCompilerProfile->setToolTip(tr("Compiler profile used by Run Profile."));
-	// Only the profiles that can take the open map: QuakeC's take a progs.src.
-	for (const CompilerProfileDescriptor& profile : compilerProfileDescriptors()) {
-		if (compilerProfileTakesLevelMap(profile)) {
-			m_levelMapCompilerProfile->addItem(profile.displayName, profile.id);
-		}
-	}
-	m_levelMapCompilerProfile->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-	m_levelMapCompilerProfile->setMinimumContentsLength(14);
-	toolBar->addWidget(m_levelMapCompilerProfile);
-
-	auto* runProfile = createToolButton(QStringLiteral("play"), tr("Run Profile"), tr("Build a reviewable compiler plan for the loaded map, then run it when the selected profile is runnable."));
-	m_levelMapPlanCompile = runProfile;
-	m_levelMapPlanCompile->setAccessibleName(tr("Run level map compiler profile"));
-	connect(runProfile, &QToolButton::clicked, this, [this]() {
-		planLevelMapCompile();
-	});
-	toolBar->addWidget(runProfile);
-
-	auto* copyCli = createToolButton(QStringLiteral("terminal"), tr("Copy CLI"), tr("Copy the slopstudio --cli command that reproduces this compile."), false);
-	m_levelMapCopyCli = copyCli;
-	m_levelMapCopyCli->setAccessibleName(tr("Copy level map CLI command"));
-	connect(copyCli, &QToolButton::clicked, this, [this]() {
-		copyLevelMapCliEquivalent();
-	});
-	toolBar->addWidget(copyCli);
-
 	m_levelMapState = new LoadingPane;
+	m_levelMapState->setProperty("suppressRoutineWarning", true);
+	m_levelMapState->setProperty("suppressPlaceholders", true);
 	m_levelMapState->setAccessibleName(tr("Level map loading state"));
 	m_levelMapState->setTitle(tr("Level Map"));
 	m_levelMapState->setDetail(tr("Open a Doom WAD map or Quake-family .map source to inspect and edit."));
@@ -2949,8 +2999,53 @@ QWidget* ApplicationShell::buildLevelsPage()
 	auto* showButton = createToolButton(QStringLiteral("eye"), tr("Show"), tr("Choose what the map view draws: markers, sector fill, grid, grid coordinates, block grid, vertices, labels, target links and linked groups."), true);
 	showButton->setObjectName(QStringLiteral("levelMapShowButton"));
 	showButton->setAccessibleName(tr("Map display options"));
-	showButton->setMenu(showMenu);
-	showButton->setPopupMode(QToolButton::InstantPopup);
+	showButton->setCheckable(true);
+	m_levelShowPopover = new StudioPopover(this);
+	m_levelShowPopover->setObjectName(QStringLiteral("levelShowPopover"));
+	m_levelShowPopover->setAccessibleName(tr("Map viewport display overlays"));
+	m_levelShowPopover->attachToButton(showButton);
+	{
+		m_levelShowPopover->addSectionTitle(tr("Viewport Overlays"));
+		auto* grid = new QGridLayout;
+		grid->setContentsMargins(0, 0, 0, 0);
+		grid->setHorizontalSpacing(14);
+		grid->setVerticalSpacing(4);
+		const QList<QAction*> showActions = {
+			m_levelMapShowGrid, m_levelMapShowCoordinates,
+			m_levelMapShowBlockGrid, m_levelMapShowSoftBounds,
+			m_levelMapShowLightRadii, m_levelMapShowEntityAngles,
+			m_levelMapShowThings, m_levelMapShowSectors,
+			m_levelMapShowVertices, m_levelMapShowLabels,
+			m_levelMapShowLinks, m_levelMapShowLinkedGroups,
+		};
+		for (int i = 0; i < showActions.size(); ++i) {
+			QAction* act = showActions.at(i);
+			auto* box = new QCheckBox;
+			box->setObjectName(act->objectName() + QStringLiteral("Check"));
+			box->setFocusPolicy(Qt::TabFocus);
+			const auto syncFromAction = [box, act]() {
+				const QSignalBlocker blocker(box);
+				QString label = act->text();
+				label.remove(QLatin1Char('&'));
+				box->setText(label);
+				box->setToolTip(act->toolTip());
+				box->setAccessibleDescription(act->toolTip());
+				box->setChecked(act->isChecked());
+				box->setEnabled(act->isEnabled());
+				box->setVisible(act->isVisible());
+			};
+			syncFromAction();
+			connect(act, &QAction::changed, box, syncFromAction);
+			connect(act, &QAction::toggled, box, syncFromAction);
+			connect(box, &QCheckBox::toggled, this, [act](bool checked) {
+				if (act->isChecked() != checked) {
+					act->setChecked(checked);
+				}
+			});
+			grid->addWidget(box, i / 2, i % 2);
+		}
+		m_levelShowPopover->contentLayout()->addLayout(grid);
+	}
 	viewportBar->addWidget(showButton);
 	viewportBar->addSeparator();
 
@@ -3048,7 +3143,7 @@ QWidget* ApplicationShell::buildLevelsPage()
 	m_levelViewLinks = m_settings.levelViewLinks();
 	refreshLevelViewLinkActions();
 	viewportBar->addWidget(m_levelViewLayoutButton);
-	m_levelBookmarksButton = createToolButton(QStringLiteral("map"), tr("Saved Views"), tr("Save and restore named camera and plan views for this map."));
+	m_levelBookmarksButton = createToolButton(QStringLiteral("map"), tr("Views"), tr("Save and restore named camera and plan views for this map."));
 	m_levelBookmarksButton->setObjectName(QStringLiteral("levelBookmarksButton"));
 	m_levelBookmarksButton->setAccessibleName(tr("Saved level views"));
 	m_levelBookmarksButton->setPopupMode(QToolButton::InstantPopup);
@@ -3069,6 +3164,7 @@ QWidget* ApplicationShell::buildLevelsPage()
 	// The level camera and Models share geometry, material images and rendering.
 	m_levelMap3D = new ModelViewport;
 	m_levelMap3D->setLevelCameraMode(true);
+	m_levelMap3D->setShowOrientationGizmo(true);
 	m_levelMap3D->installEventFilter(this);
 	m_levelMap3D->setObjectName(QStringLiteral("mapPreview3D"));
 	m_levelMap3D->setAccessibleName(tr("Map 3D preview"));
@@ -3167,16 +3263,63 @@ QWidget* ApplicationShell::buildLevelsPage()
 	m_levelMapLowerViews->hide();
 	m_levelMap3D->hide();
 
+	// Host the viewport splitters inside a plain container so contextual material/brush
+	// tools float over the top edge without resizing the 3D viewport on tool changes.
+	auto* viewsHost = new QWidget;
+	viewsHost->setObjectName(QStringLiteral("levelMapViewsHost"));
+	auto* viewsHostLayout = new QVBoxLayout(viewsHost);
+	viewsHostLayout->setContentsMargins(0, 0, 0, 0);
+	viewsHostLayout->setSpacing(0);
+	viewsHostLayout->addWidget(m_levelMapViews, 1);
+
+	QWidget* materialTools = buildLevelMaterialTools();
+	materialTools->setParent(viewsHost);
+	materialTools->hide();
+	class MaterialOverlayFitter final : public QObject {
+	public:
+		MaterialOverlayFitter(QWidget* host, QWidget* overlay)
+			: QObject(host)
+			, m_host(host)
+			, m_overlay(overlay)
+		{
+			host->installEventFilter(this);
+			overlay->installEventFilter(this);
+		}
+		bool eventFilter(QObject* watched, QEvent* event) override
+		{
+			if ((watched == m_host && (event->type() == QEvent::Resize || event->type() == QEvent::Show))
+				|| (watched == m_overlay && (event->type() == QEvent::Show || event->type() == QEvent::LayoutRequest))) {
+				if (m_overlay->isVisible() && m_host->width() > 0) {
+					const int height = std::min(std::max(1, m_host->height()), std::max(28, m_overlay->sizeHint().height()));
+					m_overlay->setGeometry(0, 0, m_host->width(), height);
+					m_overlay->raise();
+				}
+			}
+			return QObject::eventFilter(watched, event);
+		}
+	private:
+		QWidget* m_host;
+		QWidget* m_overlay;
+	};
+	new MaterialOverlayFitter(viewsHost, materialTools);
+
+	// Combine the viewport hover readout and 3D preview status into one slim footer row.
+	auto* viewportFooter = new QWidget;
+	viewportFooter->setObjectName(QStringLiteral("levelViewportFooter"));
+	auto* footerLayout = new QHBoxLayout(viewportFooter);
+	footerLayout->setContentsMargins(8, 2, 8, 2);
+	footerLayout->setSpacing(10);
+	footerLayout->addWidget(m_levelMapHover, 1);
+	footerLayout->addWidget(buildLevelPreviewStatus(), 0);
+
 	auto* centre = new QWidget;
 	auto* centreLayout = new QVBoxLayout(centre);
 	centreLayout->setContentsMargins(0, 0, 0, 0);
 	centreLayout->setSpacing(0);
 	centreLayout->addWidget(viewportBar);
 	centreLayout->addWidget(buildLevelAuthoringBar());
-	centreLayout->addWidget(buildLevelPreviewStatus());
-	centreLayout->addWidget(buildLevelMaterialTools());
-	centreLayout->addWidget(m_levelMapViews, 1);
-	centreLayout->addWidget(m_levelMapHover);
+	centreLayout->addWidget(viewsHost, 1);
+	centreLayout->addWidget(viewportFooter);
 
 	// The inspector: entity summary header card, live property filter,
 	// grouped property grid, inline quick-add key bar, and contextual key help.
@@ -3202,13 +3345,14 @@ QWidget* ApplicationShell::buildLevelsPage()
 	m_entityInspectorTitle->setObjectName(QStringLiteral("entityInspectorTitle"));
 	m_entityInspectorTitle->setTextFormat(Qt::PlainText);
 	m_entityInspectorTitle->setWordWrap(true);
+	m_entityInspectorTitle->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
 	m_entityInspectorTitle->setTextInteractionFlags(Qt::TextSelectableByMouse);
 	headerTop->addWidget(m_entityInspectorTitle, 1);
 	m_entityInspectorChangeClass = new QToolButton;
 	m_entityInspectorChangeClass->setObjectName(QStringLiteral("entityInspectorChangeClass"));
 	m_entityInspectorChangeClass->setText(tr("Class…"));
 	m_entityInspectorChangeClass->setIcon(studioIcon(QStringLiteral("edit")));
-	m_entityInspectorChangeClass->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+	m_entityInspectorChangeClass->setToolButtonStyle(Qt::ToolButtonIconOnly);
 	m_entityInspectorChangeClass->setAutoRaise(true);
 	m_entityInspectorChangeClass->setFocusPolicy(Qt::TabFocus);
 	m_entityInspectorChangeClass->setToolTip(tr("Change the classname of the selected entity (or all selected entities)."));
@@ -3295,7 +3439,8 @@ QWidget* ApplicationShell::buildLevelsPage()
 	m_entityInspector->header()->setSectionResizeMode(1, QHeaderView::Stretch);
 	m_entityInspector->header()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
 	m_entityInspector->header()->setSectionResizeMode(0, QHeaderView::Interactive);
-	m_entityInspector->setColumnWidth(0, 132);
+	m_entityInspector->setMinimumWidth(0);
+	m_entityInspector->setColumnWidth(0, 104);
 	m_entityInspector->installEventFilter(this);
 	connect(m_entityInspector, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem*, QTreeWidgetItem*) {
 		refreshEntityInspectorKeyHelp();
@@ -3493,7 +3638,8 @@ QWidget* ApplicationShell::buildLevelsPage()
 	m_entityInspectorAddKey->setEditable(true);
 	m_entityInspectorAddKey->setInsertPolicy(QComboBox::NoInsert);
 	m_entityInspectorAddKey->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-	m_entityInspectorAddKey->setMinimumContentsLength(8);
+	m_entityInspectorAddKey->setMinimumContentsLength(4);
+	m_entityInspectorAddKey->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
 	m_entityInspectorAddKey->setAccessibleName(tr("New entity key name"));
 	m_entityInspectorAddKey->setToolTip(tr("Choose a documented key or type a custom key name."));
 	if (m_entityInspectorAddKey->lineEdit()) {
@@ -3504,7 +3650,8 @@ QWidget* ApplicationShell::buildLevelsPage()
 	m_entityInspectorAddValue->setEditable(true);
 	m_entityInspectorAddValue->setInsertPolicy(QComboBox::NoInsert);
 	m_entityInspectorAddValue->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-	m_entityInspectorAddValue->setMinimumContentsLength(8);
+	m_entityInspectorAddValue->setMinimumContentsLength(4);
+	m_entityInspectorAddValue->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
 	m_entityInspectorAddValue->setAccessibleName(tr("New entity key value"));
 	m_entityInspectorAddValue->setToolTip(tr("Enter or choose a value, then press Enter or click Add."));
 	if (m_entityInspectorAddValue->lineEdit()) {
@@ -3717,11 +3864,37 @@ QWidget* ApplicationShell::buildLevelsPage()
 	workbench->setStretchFactor(0, 0);
 	workbench->setStretchFactor(1, 1);
 	workbench->setStretchFactor(2, 0);
-	// Each sidebar's pages get the width the old side columns had; the tab
-	// column and the page margins come on top.
-	workbench->setSizes({scaledPane(310) + m_levelLeadingSidebar->foldedWidth() + 16, 760,
-		scaledPane(340) + m_levelTrailingSidebar->foldedWidth() + 16});
+	// Compact sidebar defaults leave >= 42% viewport area at 1280x720 and >= 50%
+	// at 1440x900 once the responsive fitter folds the inactive sidebar; at 200%
+	// text scale fitLevelSidebarsToWidth() widens the active sidebar so every
+	// page fits without horizontal scrolling.
+	const int leadDefault = scaledPane(276) + m_levelLeadingSidebar->foldedWidth() + 16;
+	const int trailDefault = scaledPane(304) + m_levelTrailingSidebar->foldedWidth() + 16;
+	m_levelLeadingSidebar->setExpandedWidth(leadDefault);
+	m_levelTrailingSidebar->setExpandedWidth(trailDefault);
+	workbench->setSizes({leadDefault, 820, trailDefault});
 	m_layoutSplitters.insert(workbench->objectName(), workbench);
+	class WorkbenchResizeFitter final : public QObject {
+	public:
+		WorkbenchResizeFitter(QWidget* watched, std::function<void()> onResize)
+			: QObject(watched)
+			, m_watched(watched)
+			, m_onResize(std::move(onResize))
+		{
+			watched->installEventFilter(this);
+		}
+		bool eventFilter(QObject* obj, QEvent* event) override
+		{
+			if (obj == m_watched && (event->type() == QEvent::Resize || event->type() == QEvent::Show)) {
+				m_onResize();
+			}
+			return QObject::eventFilter(obj, event);
+		}
+	private:
+		QWidget* m_watched;
+		std::function<void()> m_onResize;
+	};
+	new WorkbenchResizeFitter(workbench, [this]() { fitLevelSidebarsToWidth(); });
 
 	auto* body = new QWidget;
 	auto* bodyLayout = new LevelsPageColumn(body);
@@ -3834,7 +4007,7 @@ QWidget* ApplicationShell::buildLevelsPage()
 			 m_levelMapShowLinks, m_levelMapShowLinkedGroups}) {
 		connect(toggle, &QAction::toggled, this, saveViewState);
 	}
-	return assembleStudioPage(header, toolBar, stack);
+	return assembleStudioPage(header, nullptr, stack);
 }
 
 void ApplicationShell::restoreLevelMapViewState()
@@ -3976,7 +4149,7 @@ QWidget* ApplicationShell::buildPackagesPage()
 				       "ext, folder, type, storage, size, and packed size, all together: ext=wav size>1mb, folder:textures. "
 				       "Sizes take k, m, and g. Down lists the queries used before."));
 	m_packageFilter->setClearButtonEnabled(true);
-	m_packageFilter->setMinimumWidth(200);
+	m_packageFilter->setMinimumWidth(150);
 	m_packageFilter->addAction(studioIcon(QStringLiteral("filter"), StudioIconTone::Muted), QLineEdit::LeadingPosition);
 	connect(m_packageFilter, &QLineEdit::textChanged, this, [this]() {
 		filterPackageEntries();
@@ -4029,8 +4202,6 @@ QWidget* ApplicationShell::buildPackagesPage()
 	makePackageTool(&m_packageWadGroups, QStringLiteral("package"), tr("WAD Groups"), tr("Review WAD group edits"),
 		tr("Review map renames and complete group deletions, including GL companions and namespace boundaries."), false, [this]() { editPackageWadGroups(); });
 	m_packageWadGroups->setObjectName(QStringLiteral("packageWadGroups"));
-	auto* stageLabel = new QLabel(tr("Stage"));
-	toolBar->addWidget(stageLabel);
 	makePackageTool(&m_packageStageAdd, QStringLiteral("plus"), tr("Add"), tr("Stage package add"),
 		tr("Stage a local file as a new virtual package entry."), false, [this]() { stagePackageAddFile(); });
 	makePackageTool(&m_packageStageReplace, QStringLiteral("refresh"), tr("Replace"), tr("Stage package replace"),
@@ -4039,7 +4210,7 @@ QWidget* ApplicationShell::buildPackagesPage()
 		tr("Stage a rename for the selected package entry."), false, [this]() { stagePackageRenameSelected(); });
 	makePackageTool(&m_packageStageDelete, QStringLiteral("trash"), tr("Delete"), tr("Stage package delete"),
 		tr("Stage deletion for the selected package entries."), false, [this]() { stagePackageDeleteSelected(); });
-	makePackageTool(&m_packageReview, QStringLiteral("compare"), tr("Review Changes"), tr("Review staged package changes"),
+	makePackageTool(&m_packageReview, QStringLiteral("compare"), tr("Review"), tr("Review staged package changes"),
 		tr("Compare the source package with the staged result before saving."), true, [this]() { comparePackageWithFile(true); });
 	m_packageReview->setObjectName(QStringLiteral("packageReviewChanges"));
 	makePackageTool(&m_packageUndo, QStringLiteral("undo"), tr("Undo"), tr("Undo package edit"),
@@ -4056,14 +4227,11 @@ QWidget* ApplicationShell::buildPackagesPage()
 	m_packageCompression = new QComboBox;
 	m_packageCompression->setAccessibleName(tr("Package compression level"));
 	m_packageCompression->setToolTip(tr("DEFLATE effort for ZIP and PK3 output. Every level measures each block as stored, fixed, and dynamic Huffman and keeps the smallest, so the levels trade search time for size, never correctness. PAK and WAD output is always stored."));
-	m_packageCompression->addItem(tr("Store (no compression)"), QStringLiteral("store"));
+	m_packageCompression->addItem(tr("Store"), QStringLiteral("store"));
 	m_packageCompression->addItem(tr("Fast"), QStringLiteral("fast"));
 	m_packageCompression->addItem(tr("Default"), QStringLiteral("default"));
 	m_packageCompression->addItem(tr("Best"), QStringLiteral("best"));
 	m_packageCompression->setCurrentIndex(2);
-	auto* compressionLabel = new QLabel(tr("Compression"));
-	compressionLabel->setBuddy(m_packageCompression);
-	toolBar->addWidget(compressionLabel);
 	toolBar->addWidget(m_packageCompression);
 	auto* saveButton = makePackageTool(&m_packageStageSaveAs, QStringLiteral("save"), tr("Save As"), tr("Save staged package as"),
 		tr("Write the staged package to a new PAK, ZIP, PK3, or tested PWAD path without overwriting by default."), true, [this]() { saveStagedPackageAs(); });
@@ -4243,12 +4411,30 @@ QWidget* ApplicationShell::buildPackagesPage()
 	previewLayout->setSpacing(8);
 	previewLayout->addWidget(m_packagePreviewStack, 1);
 
-	auto* detailTabs = createPanelTabs(tr("Package entry inspector"), QTabWidget::South);
-	detailTabs->setMinimumWidth(250);
-	detailTabs->addTab(m_packageDrawer, studioIcon(QStringLiteral("details")), tr("Details"));
-	detailTabs->addTab(previewPanel, studioIcon(QStringLiteral("eye")), tr("Preview"));
-	detailTabs->addTab(stagingPanel, studioIcon(QStringLiteral("layers")), tr("Staging"));
-	detailTabs->addTab(overview, studioIcon(QStringLiteral("report")), tr("Overview"));
+	m_packageTrailingSidebar = new StudioSidebar(tr("Package entry inspector"), StudioSidebar::TabEdge::Leading, this);
+	m_packageTrailingSidebar->setObjectName(QStringLiteral("packageTrailingSidebar"));
+	{
+		auto* previewPage = new SidebarPage(QStringLiteral("preview"), QStringLiteral("eye"), tr("Preview"), tr("Image and text preview for the selected package entry."));
+		previewPage->setScrollable(false);
+		previewPage->addWidget(previewPanel, 1);
+		m_packageTrailingSidebar->addPage(previewPage);
+
+		auto* detailsPage = new SidebarPage(QStringLiteral("details"), QStringLiteral("details"), tr("Details"), tr("Metadata, source path, and size details for the selected entry."));
+		detailsPage->setScrollable(false);
+		detailsPage->addWidget(m_packageDrawer, 1);
+		m_packageTrailingSidebar->addPage(detailsPage);
+
+		auto* stagingPage = new SidebarPage(QStringLiteral("staging"), QStringLiteral("layers"), tr("Staging"), tr("Pending additions, replacements, renames, and deletions."));
+		stagingPage->setScrollable(false);
+		stagingPage->addWidget(stagingPanel, 1);
+		m_packageTrailingSidebar->addPage(stagingPage);
+
+		auto* overviewPage = new SidebarPage(QStringLiteral("overview"), QStringLiteral("report"), tr("Overview"), tr("Composition breakdown by content type and byte size."));
+		overviewPage->setScrollable(false);
+		overviewPage->addWidget(overview, 1);
+		m_packageTrailingSidebar->addPage(overviewPage);
+		m_packageTrailingSidebar->setCurrentIndex(0);
+	}
 
 	auto* workbench = createSplitter(Qt::Horizontal, QStringLiteral("packagesWorkbench"), tr("Package tree and entry list"));
 	workbench->addWidget(padded(captionedPanel(tr("Folders"), m_packageTree), 10, 8, 10));
@@ -4302,6 +4488,7 @@ QWidget* ApplicationShell::buildPackagesPage()
 	m_packagePreviewStatus->setObjectName(QStringLiteral("packagePreviewStatus"));
 	m_packagePreviewStatus->setTextFormat(Qt::PlainText);
 	m_packagePreviewStatus->setWordWrap(true);
+	m_packagePreviewStatus->setContentsMargins(8, 4, 8, 2);
 	m_packagePreviewStatus->setAccessibleName(tr("Package preview status"));
 	m_packagePreviewProgress = new QProgressBar;
 	m_packagePreviewProgress->setObjectName(QStringLiteral("packagePreviewProgress"));
@@ -4324,13 +4511,31 @@ QWidget* ApplicationShell::buildPackagesPage()
 	inspectorLayout->addWidget(m_packagePreviewStatus);
 	inspectorLayout->addWidget(m_packagePreviewProgress);
 	inspectorLayout->addWidget(m_packagePreviewCancel);
-	inspectorLayout->addWidget(detailTabs, 1);
+	inspectorLayout->addWidget(m_packageTrailingSidebar, 1);
 	m_packagePreviewStatus->hide(); m_packagePreviewProgress->hide(); m_packagePreviewCancel->hide();
-	workbench->addWidget(padded(inspector, 10, 8, 10));
+	workbench->addWidget(inspector);
+	connect(m_packageTrailingSidebar, &StudioSidebar::foldedChanged, this, [workbench, inspector, sidebar = m_packageTrailingSidebar](bool folded) {
+		if (folded) {
+			const int target = sidebar->foldedWidth();
+			inspector->setMinimumWidth(target);
+			inspector->setMaximumWidth(target);
+		} else {
+			inspector->setMinimumWidth(0);
+			inspector->setMaximumWidth(QWIDGETSIZE_MAX);
+			const int restore = sidebar->expandedWidth() > sidebar->foldedWidth() + 40 ? sidebar->expandedWidth() : 340;
+			QList<int> sizes = workbench->sizes();
+			if (sizes.size() == 3) {
+				const int delta = std::max(0, restore - sizes[2]);
+				sizes[1] = std::max(120, sizes[1] - delta);
+				sizes[2] = restore;
+				workbench->setSizes(sizes);
+			}
+		}
+	});
 	workbench->setStretchFactor(0, 0);
 	workbench->setStretchFactor(1, 1);
 	workbench->setStretchFactor(2, 0);
-	workbench->setSizes({scaledPane(260), 640, scaledPane(380)});
+	workbench->setSizes({scaledPane(220), 700, scaledPane(300) + m_packageTrailingSidebar->foldedWidth() + 8});
 	m_layoutSplitters.insert(workbench->objectName(), workbench);
 
 	auto* body = new QWidget;
@@ -4426,7 +4631,7 @@ QWidget* ApplicationShell::buildBuildPage()
 	m_buildPipelineChoice->setObjectName(QStringLiteral("buildPipelineChoice"));
 	m_buildPipelineChoice->setAccessibleName(tr("Build pipeline"));
 	m_buildPipelineChoice->setAccessibleDescription(tr("Chained compile stages run in order, each feeding the next stage's input."));
-	m_buildPipelineChoice->setMinimumContentsLength(18);
+	m_buildPipelineChoice->setMinimumContentsLength(14);
 	m_buildPipelineChoice->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
 	pipelineLabel->setBuddy(m_buildPipelineChoice);
 	toolBar->addWidget(m_buildPipelineChoice);
@@ -4442,7 +4647,7 @@ QWidget* ApplicationShell::buildBuildPage()
 	m_buildPipelineInput->setObjectName(QStringLiteral("buildPipelineInput"));
 	m_buildPipelineInput->setAccessibleName(tr("Build pipeline input"));
 	m_buildPipelineInput->setPlaceholderText(tr("Source map or progs.src path"));
-	m_buildPipelineInput->setMinimumWidth(240);
+	m_buildPipelineInput->setMinimumWidth(180);
 	inputLabel->setBuddy(m_buildPipelineInput);
 	toolBar->addWidget(m_buildPipelineInput);
 	auto* browsePipelineInput = createToolButton(QStringLiteral("folder-open"), tr("Browse"), tr("Choose the pipeline's input: a source map, or a QuakeC progs.src."), false);
@@ -4491,7 +4696,7 @@ QWidget* ApplicationShell::buildBuildPage()
 		refreshBuildSurface();
 	});
 	toolBar->addWidget(m_buildUseOpenMap);
-	auto* prepareWorkspace = createToolButton(QStringLiteral("package"), tr("Prepare Workspace…"), tr("Capture the current Quake III map and package assets for a reproducible build."), false);
+	auto* prepareWorkspace = createToolButton(QStringLiteral("package"), tr("Prepare…"), tr("Capture the current Quake III map and package assets for a reproducible build."), false);
 	prepareWorkspace->setObjectName(QStringLiteral("buildPrepareWorkspace"));
 	prepareWorkspace->setAccessibleName(tr("Prepare a build workspace from the current map and package"));
 	connect(prepareWorkspace, &QToolButton::clicked, this, [this]() { prepareLevelBuildWorkspaceFromUi(); });
@@ -4592,8 +4797,9 @@ QWidget* ApplicationShell::buildBuildPage()
 
 	auto* pipelinePage = new QWidget;
 	auto* pipelineLayout = new QVBoxLayout(pipelinePage);
-	pipelineLayout->setContentsMargins(0, 10, 0, 0);
-	pipelineLayout->setSpacing(10);
+	pipelineLayout->setContentsMargins(0, 4, 0, 0);
+	pipelineLayout->setSpacing(8);
+	pipelineLayout->addWidget(toolBar);
 	pipelineLayout->addWidget(m_buildPipelineState);
 	pipelineLayout->addWidget(m_buildPipelineChart);
 	pipelineLayout->addWidget(stageSplit, 1);
@@ -4831,7 +5037,7 @@ QWidget* ApplicationShell::buildBuildPage()
 	connect(m_launchDeploy, &QCheckBox::toggled, this, [this]() {
 		refreshBuildSurface();
 	});
-	return assembleStudioPage(header, toolBar, padded(sections, 14, 8, 12));
+	return assembleStudioPage(header, nullptr, padded(sections, 10, 6, 8));
 }
 
 namespace {
@@ -4981,8 +5187,6 @@ QWidget* ApplicationShell::buildSettingsPage()
 	setupActions->addWidget(m_setupStartResume);
 	setupLayout->addLayout(setupActions);
 	setupContentLayout->addWidget(setupPanel);
-	setupContentLayout->addWidget(buildAudioRecoveryPreferences());
-	setupContentLayout->addWidget(buildModelRecoveryPreferences());
 	addCategory(QStringLiteral("getting-started"), QStringLiteral("check"), tr("Getting Started"), setupContent);
 
 	// Appearance, language and region, editing, and startup.
@@ -5201,6 +5405,8 @@ QWidget* ApplicationShell::buildSettingsPage()
 	m_crashReports->setToolTip(tr("If the studio closes unexpectedly, write what it was doing to a report beside the session log, for the next start to offer. Reports never leave this machine unless you copy them."));
 	startupLayout->addRow(QString(), m_crashReports);
 	appearanceLayout->addWidget(startupPanel);
+	appearanceLayout->addWidget(buildAudioRecoveryPreferences());
+	appearanceLayout->addWidget(buildModelRecoveryPreferences());
 	appearanceLayout->addStretch(1);
 	addCategory(QStringLiteral("appearance"), QStringLiteral("palette"), tr("Appearance and Language"), appearanceContent);
 	addCategory(QStringLiteral("accessibility"), QStringLiteral("accessibility"), tr("Accessibility"), buildAccessibilitySettings());
@@ -5575,6 +5781,7 @@ QWidget* ApplicationShell::buildShadersPage()
 	header->addActionWidget(browseShader);
 
 	auto* toolBar = createPageToolBar(tr("Shader tools"));
+	m_shaderToolBar = toolBar;
 	m_advancedShaderPath = new QLineEdit;
 	m_advancedShaderPath->setAccessibleName(tr("Shader script path"));
 	m_advancedShaderPath->setAccessibleDescription(tr("Path to an idTech3 shader script for graph parsing, preview, edits, and package validation."));
@@ -5594,6 +5801,7 @@ QWidget* ApplicationShell::buildShadersPage()
 	toolBar->addWidget(inspect);
 
 	m_advancedStudioState = new LoadingPane;
+	m_advancedStudioState->setProperty("suppressRoutineWarning", true);
 	m_advancedStudioState->setAccessibleName(tr("Advanced studio state"));
 	m_advancedStudioState->setTitle(tr("Advanced Studio"));
 	m_advancedStudioState->setDetail(tr("Shader graph, sprite creator, code IDE, AI creation, and extension system."));
@@ -5659,20 +5867,29 @@ QWidget* ApplicationShell::buildShadersPage()
 	workbench->setStretchFactor(1, 2);
 	m_layoutSplitters.insert(workbench->objectName(), workbench);
 
+	// Keep the script-path toolbar and parse status strip inside Script Outline so
+	// the primary Materials workbench keeps 100% of its vertical height for preview and graph.
+	auto* scriptOutlinePage = new QWidget;
+	auto* scriptOutlineLayout = new QVBoxLayout(scriptOutlinePage);
+	scriptOutlineLayout->setContentsMargins(0, 0, 0, 0);
+	scriptOutlineLayout->setSpacing(6);
+	scriptOutlineLayout->addWidget(toolBar);
+	scriptOutlineLayout->addWidget(statusStripHost(m_advancedStudioState));
+	scriptOutlineLayout->addWidget(workbench, 1);
+
 	// Materials first: every texture, shader and material of the open package
 	// with its live preview and editors; the script outline is the parsed
 	// tree of one shader script.
 	m_shaderPageTabs = createPanelTabs(tr("Materials views"));
 	m_shaderPageTabs->setObjectName(QStringLiteral("shaderPageTabs"));
 	m_shaderPageTabs->addTab(buildMaterialWorkbench(), studioIcon(QStringLiteral("shaders")), tr("Materials"));
-	m_shaderPageTabs->addTab(workbench, studioIcon(QStringLiteral("tree")), tr("Script Outline"));
+	m_shaderPageTabs->addTab(scriptOutlinePage, studioIcon(QStringLiteral("tree")), tr("Script Outline"));
 
 	auto* body = new QWidget;
 	auto* bodyLayout = new QVBoxLayout(body);
 	bodyLayout->setContentsMargins(0, 0, 0, 0);
 	bodyLayout->setSpacing(0);
-	bodyLayout->addWidget(statusStripHost(m_advancedStudioState));
-	bodyLayout->addWidget(padded(m_shaderPageTabs, 14, 10, 12), 1);
+	bodyLayout->addWidget(padded(m_shaderPageTabs, 10, 6, 8), 1);
 
 	auto* empty = new EmptyStateView(QStringLiteral("layers"), tr("No materials yet"),
 		tr("Open a package, folder or WAD to browse its textures, shaders and materials with a live preview, or open a .shader or .mtr script."));
@@ -5683,7 +5900,7 @@ QWidget* ApplicationShell::buildShadersPage()
 	stack->addWidget(body);
 	m_surfaceStacks.insert(static_cast<int>(StudioMode::Shaders), stack);
 	m_emptyStates.insert(static_cast<int>(StudioMode::Shaders), empty);
-	return assembleStudioPage(header, toolBar, stack);
+	return assembleStudioPage(header, nullptr, stack);
 }
 
 QWidget* ApplicationShell::buildTexturesPage()
@@ -5834,12 +6051,13 @@ QWidget* ApplicationShell::buildTexturesPage()
 
 	m_textureState = new LoadingPane;
 	m_textureState->setObjectName(QStringLiteral("textureBrowserState"));
+	m_textureState->setProperty("suppressPlaceholders", true);
 	m_textureState->setAccessibleName(tr("Texture browser state"));
 	m_textureState->setTitle(tr("Textures"));
 	m_textureState->setDetail(tr("Decoded idTech textures, flats, sprites, and palettes from the open package."));
 	m_textureState->setPlaceholderRows({
-		tr("Texture list"),
-		tr("Decoded preview"),
+		tr("Image list"),
+		tr("Preview"),
 		tr("Palette"),
 	});
 
@@ -5984,20 +6202,34 @@ QWidget* ApplicationShell::buildTexturesPage()
 	m_advancedSpriteSequence->setAccessibleDescription(tr("Doom and Quake sprite frame naming, palette, and package staging lines."));
 	spriteLayout->addWidget(m_advancedSpriteSequence, 1);
 
-	auto* inspectorTabs = createPanelTabs(tr("Texture inspector"), QTabWidget::South);
-	inspectorTabs->setMinimumWidth(250);
-	inspectorTabs->addTab(m_textureDrawer, studioIcon(QStringLiteral("details")), tr("Details"));
-	inspectorTabs->addTab(palettePanel, studioIcon(QStringLiteral("palette")), tr("Palette"));
-	inspectorTabs->addTab(spritePanel, studioIcon(QStringLiteral("sprite")), tr("Sprite Creator"));
+	m_textureTrailingSidebar = new StudioSidebar(tr("Texture inspector"), StudioSidebar::TabEdge::Leading, this);
+	m_textureTrailingSidebar->setObjectName(QStringLiteral("textureTrailingSidebar"));
+	{
+		auto* palettePage = new SidebarPage(QStringLiteral("palette"), QStringLiteral("palette"), tr("Palette"), tr("Active 256-colour palette swatches."));
+		palettePage->setScrollable(false);
+		palettePage->addWidget(palettePanel, 1);
+		m_textureTrailingSidebar->addPage(palettePage);
+
+		auto* detailsPage = new SidebarPage(QStringLiteral("details"), QStringLiteral("details"), tr("Details"), tr("Texture dimensions, format, mip levels, and metadata."));
+		detailsPage->setScrollable(false);
+		detailsPage->addWidget(m_textureDrawer, 1);
+		m_textureTrailingSidebar->addPage(detailsPage);
+
+		auto* spritePage = new SidebarPage(QStringLiteral("sprite"), QStringLiteral("sprite"), tr("Sprite Creator"), tr("Frame naming and staging plans for Doom and Quake sprites."));
+		spritePage->setScrollable(false);
+		spritePage->addWidget(spritePanel, 1);
+		m_textureTrailingSidebar->addPage(spritePage);
+		m_textureTrailingSidebar->setCurrentIndex(0);
+	}
 
 	auto* workbench = createSplitter(Qt::Horizontal, QStringLiteral("texturesWorkbench"), tr("Texture browser layout"));
 	workbench->addWidget(padded(captionedPanel(tr("Images"), m_textureEntries), 10, 8, 10));
 	workbench->addWidget(centre);
-	workbench->addWidget(padded(inspectorTabs, 10, 8, 10));
+	workbench->addWidget(m_textureTrailingSidebar);
 	workbench->setStretchFactor(0, 0);
 	workbench->setStretchFactor(1, 1);
 	workbench->setStretchFactor(2, 0);
-	workbench->setSizes({scaledPane(400), 580, scaledPane(320)});
+	workbench->setSizes({scaledPane(300), 680, scaledPane(260) + m_textureTrailingSidebar->foldedWidth() + 8});
 	m_layoutSplitters.insert(workbench->objectName(), workbench);
 
 	auto* body = new QWidget;
@@ -6066,6 +6298,8 @@ QWidget* ApplicationShell::buildModelsPage()
 
 	m_modelState = new LoadingPane;
 	m_modelState->setProperty("modelBrowserState", true);
+	m_modelState->setProperty("suppressRoutineWarning", true);
+	m_modelState->setProperty("suppressPlaceholders", true);
 	m_modelState->setAccessibleName(tr("Model browser state"));
 	m_modelState->setTitle(tr("Models"));
 	m_modelState->setDetail(tr("Every model format the studio reads, with skin and material dependencies."));
@@ -6108,7 +6342,7 @@ QWidget* ApplicationShell::buildModelsPage()
 	m_modelAnimation = new QComboBox;
 	m_modelAnimation->setAccessibleName(tr("Model animation"));
 	m_modelAnimation->setToolTip(tr("Animations are inferred from frame names, which is how MDL and MD2 store them."));
-	m_modelAnimation->setMinimumContentsLength(14);
+	m_modelAnimation->setMinimumContentsLength(10);
 	m_modelAnimation->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
 	connect(m_modelAnimation, &QComboBox::currentIndexChanged, this, [this]() {
 		if (m_modelViewport && m_modelAnimation && m_modelAnimation->currentIndex() >= 0) {
@@ -6130,11 +6364,12 @@ QWidget* ApplicationShell::buildModelsPage()
 	speed->setAccessibleName(tr("Playback speed"));
 	speed->setToolTip(tr("Preview frames per second. Selecting a clip uses its saved rate when specified; this control does not change the source."));
 	speed->setAccessibleDescription(speed->toolTip());
-	speed->setDecimals(6);
+	speed->setDecimals(1);
 	speed->setRange(.001, 1000);
 	speed->setKeyboardTracking(false);
 	speed->setValue(10);
 	speed->setSuffix(tr(" fps"));
+	speed->setMaximumWidth(scaledPane(84));
 	viewportBar->addWidget(speed);
 	viewportBar->addSeparator();
 	auto* modelFrameView = createToolButton(QStringLiteral("frame"), tr("Frame Model"), tr("Fit the model in the viewport."), false);
@@ -6165,6 +6400,7 @@ QWidget* ApplicationShell::buildModelsPage()
 	m_modelViewport->setAccessibleName(tr("Model viewport"));
 	m_modelViewport->setAccessibleDescription(tr("3D view of the selected model, drawn with OpenGL or Vulkan. Drag to orbit, wheel to zoom, Space to play, Page Up and Page Down to step frames."));
 	m_modelViewport->setMinimumSize(320, 260);
+	m_modelViewport->setShowOrientationGizmo(true);
 	// The combo box opens on its first mode; the viewport must start there too
 	// rather than at its own default, or the two disagree until the user picks.
 	m_modelViewport->setRenderMode(static_cast<ModelViewportRenderMode>(m_modelRenderMode->currentData().toInt()));
@@ -6182,7 +6418,7 @@ QWidget* ApplicationShell::buildModelsPage()
 		[this](bool on) { m_modelViewport->setShowAxes(on); })->setObjectName(QStringLiteral("modelShowAxes"));
 	addDisplayToggle(tr("Edges"), tr("Show triangle edges"), tr("Outline every triangle over the shading."), m_modelViewport->showEdges(),
 		[this](bool on) { m_modelViewport->setShowEdges(on); })->setObjectName(QStringLiteral("modelShowEdges"));
-	addDisplayToggle(tr("Cull backfaces"), tr("Hide back faces"), tr("Hide triangles that face away. Turn it off for single-sided models such as flags and flames."),
+	addDisplayToggle(tr("Cull"), tr("Hide back faces"), tr("Hide triangles that face away. Turn it off for single-sided models such as flags and flames."),
 		m_modelViewport->backfaceCulling(), [this](bool on) { m_modelViewport->setBackfaceCulling(on); })->setObjectName(QStringLiteral("modelCullBackfaces"));
 	viewportBar->insertSeparator(frameAction);
 	connect(m_modelViewport, &ModelViewport::hoverChanged, this, [this](const QString& summary) {
@@ -6325,6 +6561,7 @@ QWidget* ApplicationShell::buildAudioPage()
 
 	m_audioState = new LoadingPane;
 	m_audioState->setObjectName(QStringLiteral("audioBrowserState"));
+	m_audioState->setProperty("suppressPlaceholders", true);
 	m_audioState->setAccessibleName(tr("Audio browser state"));
 	m_audioState->setTitle(tr("Audio"));
 	m_audioState->setDetail(tr("WAV, Ogg, MP3, FLAC, and Doom DMX metadata with a decoded waveform where samples are readable."));
@@ -6374,7 +6611,7 @@ QWidget* ApplicationShell::buildAudioPage()
 	transport->addSeparator();
 	m_audioTimeLabel = new QLabel;
 	m_audioTimeLabel->setObjectName(QStringLiteral("audioTime"));
-	m_audioTimeLabel->setWordWrap(true);
+	m_audioTimeLabel->setWordWrap(false);
 	m_audioTimeLabel->setAccessibleName(tr("Playhead position"));
 	m_audioTimeLabel->setToolTip(tr("Playhead position and length of the selected sound."));
 	m_audioTimeLabel->setContentsMargins(6, 0, 6, 0);
@@ -6416,33 +6653,6 @@ QWidget* ApplicationShell::buildAudioPage()
 	m_audioDrawer->setSubtitle(tr("Format metadata, export support, and raw header details."));
 	m_audioDrawer->setEmbedded(true);
 
-	auto* inspectorTabs = createPanelTabs(tr("Audio inspector"), QTabWidget::South);
-	inspectorTabs->addTab(m_audioDetails, studioIcon(QStringLiteral("waveform")), tr("Format"));
-	inspectorTabs->addTab(m_audioDrawer, studioIcon(QStringLiteral("details")), tr("Metadata"));
-
-	auto* detailSplit = createSplitter(Qt::Vertical, QStringLiteral("audioDetailSplit"), tr("Waveform and details"));
-	detailSplit->addWidget(padded(m_audioWaveform, 10, 8, 4));
-	detailSplit->addWidget(padded(inspectorTabs, 10, 4, 10));
-	detailSplit->setStretchFactor(0, 3);
-	detailSplit->setStretchFactor(1, 2);
-	m_layoutSplitters.insert(detailSplit->objectName(), detailSplit);
-
-	auto* workbench = createSplitter(Qt::Horizontal, QStringLiteral("audioWorkbench"), tr("Audio browser layout"));
-	m_audioFilter = createFilterField(tr("Filter sounds"), tr("Sound filter"));
-	m_audioFilter->setObjectName(QStringLiteral("audioFilter"));
-	m_audioFilter->setToolTip(tr("Words search names and paths. key=value, key:text, key<n, and key>n test each sound's name, ext, folder, "
-				     "type, and size: ext=wav size>1mb, folder:sound/ambience. Down lists the queries used before."));
-	rememberFilterQueries(m_audioFilter, QStringLiteral("sounds"));
-	connect(m_audioFilter, &QLineEdit::textChanged, this, [this]() {
-		filterEntryList(m_audioEntries, m_audioFilter);
-	});
-	workbench->addWidget(padded(captionedPanel(tr("Sounds"), withFilter(m_audioFilter, m_audioEntries)), 10, 8, 10));
-	workbench->addWidget(detailSplit);
-	workbench->setStretchFactor(0, 0);
-	workbench->setStretchFactor(1, 1);
-	workbench->setSizes({scaledPane(280), 900});
-	m_layoutSplitters.insert(workbench->objectName(), workbench);
-
 	auto* seekRow = new QWidget;
 	auto* seekLayout = new QHBoxLayout(seekRow);
 	seekLayout->setContentsMargins(10, 4, 10, 4);
@@ -6462,12 +6672,51 @@ QWidget* ApplicationShell::buildAudioPage()
 		seekAudioPlayback(position);
 	});
 
+	auto* waveformPane = new QWidget;
+	auto* waveformPaneLayout = new QVBoxLayout(waveformPane);
+	waveformPaneLayout->setContentsMargins(0, 0, 0, 0);
+	waveformPaneLayout->setSpacing(0);
+	waveformPaneLayout->addWidget(seekRow);
+	waveformPaneLayout->addWidget(padded(m_audioWaveform, 10, 4, 10), 1);
+
+	m_audioTrailingSidebar = new StudioSidebar(tr("Audio inspector"), StudioSidebar::TabEdge::Leading, this);
+	m_audioTrailingSidebar->setObjectName(QStringLiteral("audioTrailingSidebar"));
+	{
+		auto* formatPage = new SidebarPage(QStringLiteral("format"), QStringLiteral("waveform"), tr("Format"), tr("Codec, sample rate, channels, bit depth, and duration."));
+		formatPage->setScrollable(false);
+		formatPage->addWidget(m_audioDetails, 1);
+		m_audioTrailingSidebar->addPage(formatPage);
+
+		auto* metadataPage = new SidebarPage(QStringLiteral("metadata"), QStringLiteral("details"), tr("Metadata"), tr("Header fields, export support, and raw metadata."));
+		metadataPage->setScrollable(false);
+		metadataPage->addWidget(m_audioDrawer, 1);
+		m_audioTrailingSidebar->addPage(metadataPage);
+		m_audioTrailingSidebar->setCurrentIndex(0);
+	}
+
+	auto* workbench = createSplitter(Qt::Horizontal, QStringLiteral("audioWorkbench"), tr("Audio browser layout"));
+	m_audioFilter = createFilterField(tr("Filter sounds"), tr("Sound filter"));
+	m_audioFilter->setObjectName(QStringLiteral("audioFilter"));
+	m_audioFilter->setToolTip(tr("Words search names and paths. key=value, key:text, key<n, and key>n test each sound's name, ext, folder, "
+				     "type, and size: ext=wav size>1mb, folder:sound/ambience. Down lists the queries used before."));
+	rememberFilterQueries(m_audioFilter, QStringLiteral("sounds"));
+	connect(m_audioFilter, &QLineEdit::textChanged, this, [this]() {
+		filterEntryList(m_audioEntries, m_audioFilter);
+	});
+	workbench->addWidget(padded(captionedPanel(tr("Sounds"), withFilter(m_audioFilter, m_audioEntries)), 10, 8, 10));
+	workbench->addWidget(waveformPane);
+	workbench->addWidget(m_audioTrailingSidebar);
+	workbench->setStretchFactor(0, 0);
+	workbench->setStretchFactor(1, 1);
+	workbench->setStretchFactor(2, 0);
+	workbench->setSizes({scaledPane(260), 680, scaledPane(260) + m_audioTrailingSidebar->foldedWidth() + 8});
+	m_layoutSplitters.insert(workbench->objectName(), workbench);
+
 	auto* body = new QWidget;
 	auto* bodyLayout = new QVBoxLayout(body);
 	bodyLayout->setContentsMargins(0, 0, 0, 0);
 	bodyLayout->setSpacing(0);
 	bodyLayout->addWidget(statusStripHost(m_audioState));
-	bodyLayout->addWidget(seekRow);
 	bodyLayout->addWidget(workbench, 1);
 
 	auto* empty = new EmptyStateView(QStringLiteral("waveform"), tr("No sounds to show"),
@@ -6494,20 +6743,13 @@ QWidget* ApplicationShell::buildCodePage()
 	header->setAccessibleName(tr("Code workbench header"));
 	m_pageHeaders.insert(static_cast<int>(StudioMode::Code), header);
 
-	m_advancedCodeIndexButton = createButton(tr("Index Code"), QStringLiteral("hash"));
-	m_advancedCodeIndexButton->setAccessibleName(tr("Index code workspace"));
-	m_advancedCodeIndexButton->setToolTip(tr("Scan the project for languages, symbols, problems and build entry points."));
-	connect(m_advancedCodeIndexButton, &QPushButton::clicked, this, [this]() {
-		indexAdvancedCodeWorkspace();
-	});
-	header->addActionWidget(m_advancedCodeIndexButton);
-
-	auto* toolBar = createPageToolBar(tr("Code tools"));
-	auto* newCode = createToolButton(QStringLiteral("add"), tr("New Text File"), tr("Start an untitled text document."), false);
+	auto* newCode = createToolButton(QStringLiteral("add"), tr("New"), tr("Start an untitled text document."), false);
 	newCode->setObjectName(QStringLiteral("newCodeDocument"));
+	newCode->setAccessibleName(tr("New Text File"));
 	connect(newCode, &QToolButton::clicked, this, &ApplicationShell::createCodeDocument);
-	toolBar->addWidget(newCode);
-	auto* refreshTree = createToolButton(QStringLiteral("refresh"), tr("Refresh Tree"), tr("Rescan the project for editable files."), false);
+	header->addActionWidget(newCode);
+
+	auto* refreshTree = createToolButton(QStringLiteral("refresh"), tr("Refresh"), tr("Rescan the project for editable files."), false);
 	refreshTree->setObjectName(QStringLiteral("codeFilesRefresh"));
 	refreshTree->setAccessibleName(tr("Refresh source tree"));
 	connect(refreshTree, &QToolButton::clicked, this, [this]() {
@@ -6516,25 +6758,43 @@ QWidget* ApplicationShell::buildCodePage()
 		// The user's own rescan, so an Activity task.
 		if (m_codeFilesPanel) { m_codeFilesPanel->refresh(); }
 	});
-	toolBar->addWidget(refreshTree);
-	auto* saveCode = createToolButton(QStringLiteral("save"), tr("Save"), tr("Save the file open in the editor."));
+	header->addActionWidget(refreshTree);
+
+	auto* saveCode = createToolButton(QStringLiteral("save"), tr("Save"), tr("Save the file open in the editor."), true);
 	saveCode->setAccessibleName(tr("Save edited file"));
 	connect(saveCode, &QToolButton::clicked, this, [this]() {
 		saveCodeFile();
 	});
-	toolBar->addWidget(saveCode);
-	addCodeBuildTools(toolBar);
-	toolBar->addSeparator();
+	header->addActionWidget(saveCode);
+
+	auto* buildCode = createToolButton(QStringLiteral("hammer"), tr("Build"),
+		tr("Compile the QuakeC progs.src nearest above the open file without leaving this page. F4 then steps through its problems."), true);
+	buildCode->setObjectName(QStringLiteral("codeBuild"));
+	buildCode->setAccessibleName(tr("Build QuakeC progs"));
+	buildCode->setAccessibleDescription(tr("Compiles the progs.src nearest above the open file in the background with the Build page's QuakeC pipeline."));
+	connect(buildCode, &QToolButton::clicked, this, [this]() {
+		runCodeBuild();
+	});
+	header->addActionWidget(buildCode);
+
 	m_codeSearchPanel = new ProjectSearchPanel;
 	m_codeSearchPanel->setRootPath(m_settings.currentProjectPath());
 	m_codeFind = m_codeSearchPanel->findField();
 	m_codeReplace = m_codeSearchPanel->replaceField();
-	auto* runFind = createToolButton(QStringLiteral("search"), tr("Find in Project"), tr("Search saved project files and review replacements before writing."));
+	auto* runFind = createToolButton(QStringLiteral("search"), tr("Find in Project"), tr("Search saved project files and review replacements before writing."), true);
 	runFind->setAccessibleName(tr("Run project find and replace"));
 	connect(runFind, &QToolButton::clicked, this, [this]() {
 		runCodeFindReplace();
 	});
-	toolBar->addWidget(runFind);
+	header->addActionWidget(runFind);
+
+	m_advancedCodeIndexButton = createButton(tr("Index Code"), QStringLiteral("hash"));
+	m_advancedCodeIndexButton->setAccessibleName(tr("Index code workspace"));
+	m_advancedCodeIndexButton->setToolTip(tr("Scan the project for languages, symbols, problems and build entry points."));
+	connect(m_advancedCodeIndexButton, &QPushButton::clicked, this, [this]() {
+		indexAdvancedCodeWorkspace();
+	});
+	header->addActionWidget(m_advancedCodeIndexButton);
 
 	m_codeTree = new QTreeWidget;
 	m_codeTree->setObjectName("codeTree");
@@ -6693,11 +6953,21 @@ QWidget* ApplicationShell::buildCodePage()
 	m_codeOutputTabs = bottomTabs;
 
 	auto* editorSplit = createSplitter(Qt::Vertical, QStringLiteral("codeEditorSplit"), tr("Editor and output"));
+	m_codeOutputDrawer = new CollapsibleDrawer(tr("Output"), padded(bottomTabs, 8, 4, 6), editorSplit);
+	m_codeOutputDrawer->setObjectName(QStringLiteral("codeOutputDrawer"));
+	m_codeOutputDrawer->setAccessibleName(tr("Code output drawer"));
 	editorSplit->addWidget(editorPane);
-	editorSplit->addWidget(padded(bottomTabs, 10, 6, 8));
-	editorSplit->setStretchFactor(0, 3);
-	editorSplit->setStretchFactor(1, 1);
-	editorSplit->setSizes({500, 300});
+	editorSplit->addWidget(m_codeOutputDrawer);
+	editorSplit->setStretchFactor(0, 1);
+	editorSplit->setStretchFactor(1, 0);
+	m_codeOutputDrawer->setPreferredHeight(220);
+	m_codeOutputDrawer->attachToSplitter(editorSplit);
+	m_codeOutputDrawer->setExpanded(false);
+	connect(m_codeOutputTabs, &QTabWidget::currentChanged, this, [this](int) {
+		if (m_codeOutputDrawer && !m_codeOutputDrawer->isExpanded()) {
+			m_codeOutputDrawer->setExpanded(true);
+		}
+	});
 	m_layoutSplitters.insert(editorSplit->objectName(), editorSplit);
 
 	auto* workbench = createSplitter(Qt::Horizontal, QStringLiteral("codeWorkbench"), tr("Code workbench layout"));
@@ -6737,8 +7007,8 @@ QWidget* ApplicationShell::buildCodePage()
 		m_codeOutlineTimer->start();
 	});
 	connect(m_codeEditor, &QPlainTextEdit::cursorPositionChanged, this, &ApplicationShell::followCodeOutline);
-	auto* codeSideTabs = createPanelTabs(tr("Code side panels"), QTabWidget::South);
-	codeSideTabs->setObjectName(QStringLiteral("codeSideTabs"));
+	m_codeLeadingSidebar = new StudioSidebar(tr("Code side panels"), StudioSidebar::TabEdge::Trailing, this);
+	m_codeLeadingSidebar->setObjectName(QStringLiteral("codeSideTabs"));
 	m_codeFilesPanel = new CodeFilesPanel(m_codeTree, m_codeTreeFilter);
 	m_codeFilesPanel->operationStarted = [this]() {
 		m_codeFilesActivityId = m_activity.createTask(tr("Scan Project Files"), nativePath(m_settings.currentProjectPath()), QStringLiteral("code"), OperationState::Running, true);
@@ -6756,13 +7026,23 @@ QWidget* ApplicationShell::buildCodePage()
 		persistActivityTask(m_codeFilesActivityId);
 		refreshActivityCenter(m_codeFilesActivityId);
 	};
-	codeSideTabs->addTab(m_codeFilesPanel, studioIcon(QStringLiteral("folder")), tr("Files"));
-	codeSideTabs->addTab(withFilter(m_codeOutlineFilter, m_codeOutline), studioIcon(QStringLiteral("list")), tr("Outline"));
-	workbench->addWidget(padded(codeSideTabs, 10, 8, 10));
+	{
+		auto* filesPage = new SidebarPage(QStringLiteral("files"), QStringLiteral("folder"), tr("Files"), tr("Editable files and scripts in the open project."));
+		filesPage->setScrollable(false);
+		filesPage->addWidget(m_codeFilesPanel, 1);
+		m_codeLeadingSidebar->addPage(filesPage);
+
+		auto* outlinePage = new SidebarPage(QStringLiteral("outline"), QStringLiteral("list"), tr("Outline"), tr("Functions, shaders, and classes in the active file."));
+		outlinePage->setScrollable(false);
+		outlinePage->addWidget(withFilter(m_codeOutlineFilter, m_codeOutline), 1);
+		m_codeLeadingSidebar->addPage(outlinePage);
+		m_codeLeadingSidebar->setCurrentIndex(0);
+	}
+	workbench->addWidget(m_codeLeadingSidebar);
 	workbench->addWidget(editorSplit);
 	workbench->setStretchFactor(0, 0);
 	workbench->setStretchFactor(1, 1);
-	workbench->setSizes({scaledPane(270), 1000});
+	workbench->setSizes({scaledPane(230) + m_codeLeadingSidebar->foldedWidth() + 8, 1040});
 	m_layoutSplitters.insert(workbench->objectName(), workbench);
 
 	auto* empty = new EmptyStateView(QStringLiteral("code"), tr("No project open"),
@@ -6778,7 +7058,7 @@ QWidget* ApplicationShell::buildCodePage()
 	stack->addWidget(workbench);
 	m_surfaceStacks.insert(static_cast<int>(StudioMode::Code), stack);
 	m_emptyStates.insert(static_cast<int>(StudioMode::Code), empty);
-	return assembleStudioPage(header, toolBar, stack);
+	return assembleStudioPage(header, nullptr, stack);
 }
 
 QWidget* ApplicationShell::buildSidePanel()
@@ -6949,6 +7229,20 @@ QWidget* ApplicationShell::buildSidePanel()
 		connect(m_inspectorDock, &QDockWidget::visibilityChanged, this, [this](bool) {
 			if (m_inspectorToggle) {
 				m_inspectorToggle->setChecked(m_inspectorDock->isVisible());
+			}
+		});
+	}
+	if (m_assistantToggle && m_assistantDock) {
+		connect(m_assistantToggle, &QToolButton::clicked, this, [this]() {
+			const bool show = !m_assistantDock->isVisible();
+			m_assistantDock->setVisible(show);
+			if (show) {
+				m_assistantDock->raise();
+			}
+		});
+		connect(m_assistantDock, &QDockWidget::visibilityChanged, this, [this](bool) {
+			if (m_assistantToggle) {
+				m_assistantToggle->setChecked(m_assistantDock->isVisible());
 			}
 		});
 	}
@@ -8439,7 +8733,10 @@ void ApplicationShell::refreshLevelMapNameChoices()
 	const bool wad = QFileInfo(path).suffix().compare(QStringLiteral("wad"), Qt::CaseInsensitive) == 0;
 	if (m_levelMapNameAction) {
 		m_levelMapNameAction->setVisible(wad);
+	} else {
+		m_levelMapName->setVisible(wad);
 	}
+	refreshLevelMapContextPill();
 	// Loading a map owns all file I/O. Editing its path must never read the WAD
 	// on the GUI thread; the editable marker field also accepts an explicit name.
 	if (sameFilePath(path, m_levelMapNamesPath)) {
@@ -8452,6 +8749,43 @@ void ApplicationShell::refreshLevelMapNameChoices()
 		m_levelMapName->addItems(levelMapNamesInWadDocument(m_levelMapDocument));
 		m_levelMapName->setEditText(m_levelMapDocument.mapName);
 	}
+}
+
+void ApplicationShell::refreshLevelMapContextPill()
+{
+	if (!m_levelMapContextPill) {
+		return;
+	}
+	const bool open = m_levelMapDocument.format != LevelMapFormat::Unknown;
+	if (!open) {
+		m_levelMapContextPill->setText(tr("Map settings"));
+		m_levelMapContextPill->setToolTip(tr("Inspect map path, engine hint, game pack, compiler profile, dependencies, and AI tools."));
+		m_levelMapContextPill->setAccessibleName(tr("Map context and settings"));
+		return;
+	}
+	QString name = QFileInfo(m_levelMapDocument.sourcePath).fileName();
+	if (name.isEmpty()) {
+		name = tr("Untitled map");
+	}
+	if (m_levelMapDocument.format == LevelMapFormat::DoomWad && !m_levelMapDocument.mapName.isEmpty()) {
+		name += QStringLiteral(" (%1)").arg(m_levelMapDocument.mapName);
+	}
+	if (levelMapHasUnsavedEdits()) {
+		name += QStringLiteral(" *");
+	}
+	const QString pack = m_activeLevelPack.valid ? m_activeLevelPack.badgeText() : QString();
+	const QString label = pack.isEmpty() ? name : QStringLiteral("%1 · %2").arg(name, pack);
+	m_levelMapContextPill->setText(label);
+	QStringList tipLines;
+	if (!m_levelMapDocument.sourcePath.isEmpty()) {
+		tipLines << m_levelMapDocument.sourcePath;
+	}
+	if (m_activeLevelPack.valid) {
+		tipLines << tr("Game pack: %1").arg(m_activeLevelPack.compositeDisplayName());
+	}
+	tipLines << tr("Click to configure map path, engine hint, game pack, compiler profile, dependencies, and AI tools.");
+	m_levelMapContextPill->setToolTip(tipLines.join(QLatin1Char('\n')));
+	m_levelMapContextPill->setAccessibleName(tr("Map context: %1").arg(label));
 }
 
 void ApplicationShell::filterLevelMapObjects()
@@ -8872,6 +9206,7 @@ void ApplicationShell::refreshLevelMapWorkbench()
 		m_levelScenePanel->refresh();
 	}
 	refreshLevelBookmarkContext();
+	refreshLevelMapContextPill();
 	refreshLevelMaterialTools(&textureUses);
 	if (m_audioEditorDialog) { m_audioEditorDialog->refreshContext(); }
 	// Linked groups an edit could not update say so here, after any edit.
@@ -13055,6 +13390,7 @@ void ApplicationShell::createAdvancedSpritePlan()
 void ApplicationShell::indexAdvancedCodeWorkspace()
 {
 	startCodeIndex();
+	if (m_codeOutputDrawer) { m_codeOutputDrawer->setExpanded(true); }
 	if (m_codeOutputTabs && m_codeIndexPanel) { m_codeOutputTabs->setCurrentWidget(m_codeIndexPanel); }
 }
 
@@ -17469,6 +17805,13 @@ void ApplicationShell::buildCommands()
 	add(QStringLiteral("shell.resetLayout"), StudioCommandGroup::View, tr("Reset &Layout"),
 		tr("Restore every panel split to its default proportions and close the side panels."), QStringLiteral("grid"), false, false, false,
 		[this]() { resetLayout(); });
+	add(QStringLiteral("shell.focusWorkspace"), StudioCommandGroup::View, tr("Focus &Workspace"),
+		tr("Fold open sidebars and docks to maximise the active workspace canvas. Run again to restore."), QStringLiteral("maximize"), false, false, false,
+		[this]() { toggleFocusWorkspace(); });
+	if (QAction* focusAction = m_commands->action(QStringLiteral("shell.focusWorkspace"))) {
+		focusAction->setCheckable(true);
+		focusAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+Alt+Space")));
+	}
 	add(QStringLiteral("shell.navigateBack"), StudioCommandGroup::View, tr("Go &Back"),
 		tr("Return to the page and place you were at before the last page change or jump."), QStringLiteral("chevron-left"), false, false, false,
 		[this]() { navigateBack(); }, true);
@@ -19802,6 +20145,8 @@ void ApplicationShell::buildStatusBar()
 	m_activityToggle = makePanelToggle(QStringLiteral("activity"), tr("Activity"), m_activityToggleToolTip);
 	connect(&studioWorkTracker(), &WorkTracker::changed, this, &ApplicationShell::refreshWorkIndicator);
 	m_inspectorToggle = makePanelToggle(trailingPanelGlyph(layoutDirection()), tr("Inspector"), tr("Show or hide the inspector panel: settings, setup, and project diagnostics."));
+	m_assistantToggle = makePanelToggle(QStringLiteral("sparkle"), tr("Assistant"), tr("Show or hide the Assistant panel."));
+	m_assistantToggle->setObjectName(QStringLiteral("assistantPanelToggle"));
 	auto* divider = createDivider(Qt::Vertical);
 	divider->setFixedHeight(16);
 	statusBar()->addPermanentWidget(divider);
@@ -19812,7 +20157,7 @@ void ApplicationShell::buildStatusBar()
 	m_aiChip = makeChip(tr("AI status"), QStringLiteral("sparkle"));
 	// Short of room for a message, the panel toggles fold first, then the
 	// chips, the project's last.
-	fitStatusBarToMessages(statusBar(), {m_activityToggle, m_inspectorToggle, m_aiChip, m_compilerChip, m_installChip, m_packageChip, m_projectChip});
+	fitStatusBarToMessages(statusBar(), {m_assistantToggle, m_activityToggle, m_inspectorToggle, m_aiChip, m_compilerChip, m_installChip, m_packageChip, m_projectChip});
 }
 
 void ApplicationShell::refreshStatusChips()
@@ -20283,13 +20628,15 @@ void ApplicationShell::resetLayout()
 		}
 		m_settings.setShellLayoutState(it.key(), QByteArray());
 	}
-	// The Levels sidebars open again at the widths the layout gives them.
+	// The Levels sidebars open again at the widths the layout gives them, then
+	// adapt if the current window is narrower than a dual-sidebar canvas budget.
 	for (StudioSidebar* sidebar : {m_levelLeadingSidebar, m_levelTrailingSidebar}) {
 		if (sidebar) {
 			sidebar->setExpandedWidth(0);
 			sidebar->setFolded(false);
 		}
 	}
+	fitLevelSidebarsToWidth();
 	// Every panel goes back to the trailing side, wherever it was moved.
 	const Qt::DockWidgetArea panelArea = trailingDockArea(layoutDirection());
 	if (m_activityDock) {
@@ -20321,7 +20668,68 @@ void ApplicationShell::resetLayout()
 			m_railBehaviourCombo->setCurrentIndex(std::max(0, m_railBehaviourCombo->findData(railBehaviourId(RailBehaviour::Automatic))));
 		}
 	}
+	if (m_workspaceFocused) {
+		m_workspaceFocused = false;
+		m_focusFoldedSidebars.clear();
+		if (m_commands) {
+			if (QAction* focusAction = m_commands->action(QStringLiteral("shell.focusWorkspace"))) {
+				focusAction->setChecked(false);
+			}
+		}
+	}
 	statusBar()->showMessage(tr("Layout reset to the default arrangement."), 4000);
+}
+
+void ApplicationShell::toggleFocusWorkspace()
+{
+	const bool enter = !m_workspaceFocused;
+	m_workspaceFocused = enter;
+	if (m_commands) {
+		if (QAction* focusAction = m_commands->action(QStringLiteral("shell.focusWorkspace"))) {
+			focusAction->setChecked(enter);
+		}
+	}
+	if (enter) {
+		m_focusFoldedSidebars.clear();
+		m_focusSavedActivity = m_activityDock && m_activityDock->isVisible();
+		m_focusSavedInspector = m_inspectorDock && m_inspectorDock->isVisible();
+		m_focusSavedAssistant = m_assistantDock && m_assistantDock->isVisible();
+		if (m_activityDock) {
+			m_activityDock->hide();
+		}
+		if (m_inspectorDock) {
+			m_inspectorDock->hide();
+		}
+		if (m_assistantDock) {
+			m_assistantDock->hide();
+		}
+		if (QWidget* page = m_modeStack ? m_modeStack->currentWidget() : nullptr) {
+			for (StudioSidebar* sidebar : page->findChildren<StudioSidebar*>()) {
+				if (sidebar && !sidebar->isFolded()) {
+					sidebar->setFolded(true);
+					m_focusFoldedSidebars.append(sidebar);
+				}
+			}
+		}
+		statusBar()->showMessage(tr("Workspace focused — press Ctrl+Alt+Space to restore panels."), 4000);
+	} else {
+		for (const QPointer<StudioSidebar>& sidebar : std::as_const(m_focusFoldedSidebars)) {
+			if (sidebar) {
+				sidebar->setFolded(false);
+			}
+		}
+		m_focusFoldedSidebars.clear();
+		if (m_activityDock && m_focusSavedActivity) {
+			m_activityDock->show();
+		}
+		if (m_inspectorDock && m_focusSavedInspector) {
+			m_inspectorDock->show();
+		}
+		if (m_assistantDock && m_focusSavedAssistant) {
+			m_assistantDock->show();
+		}
+		statusBar()->showMessage(tr("Workspace panels restored."), 3000);
+	}
 }
 
 void ApplicationShell::refreshSurfaceStates()
@@ -26529,6 +26937,7 @@ void ApplicationShell::runCodeFindReplace()
 {
 	if (!m_codeSearchPanel || !m_codeOutputTabs) { return; }
 	m_codeSearchPanel->setRootPath(m_settings.currentProjectPath());
+	if (m_codeOutputDrawer) { m_codeOutputDrawer->setExpanded(true); }
 	m_codeOutputTabs->setCurrentWidget(m_codeSearchPanel);
 	m_codeFind->setFocus(Qt::ShortcutFocusReason);
 	if (!m_codeFind->text().isEmpty()) { m_codeSearchPanel->startSearch(); }

@@ -451,10 +451,12 @@ void MaterialWorkbench::buildUi()
 	m_editorSplitter->addWidget(buildPreviewPanel());
 	m_editorSplitter->addWidget(buildEditorTabs());
 	m_editorSplitter->setStretchFactor(0, 3);
-	m_editorSplitter->setStretchFactor(1, 4);
+	m_editorSplitter->setStretchFactor(1, 5);
+	m_editorSplitter->setSizes({220, 440});
 	m_mainSplitter->addWidget(m_editorSplitter);
-	m_mainSplitter->setStretchFactor(0, 2);
-	m_mainSplitter->setStretchFactor(1, 5);
+	m_mainSplitter->setStretchFactor(0, 0);
+	m_mainSplitter->setStretchFactor(1, 1);
+	m_mainSplitter->setSizes({240, 920});
 	root->addWidget(m_mainSplitter, 1);
 	for (QSplitter* splitter : {m_mainSplitter, m_editorSplitter, m_graphSplitter}) {
 		connect(splitter, &QSplitter::splitterMoved, this, &MaterialWorkbench::scheduleStateSave);
@@ -747,6 +749,7 @@ QWidget* MaterialWorkbench::buildEditorTabs()
 	m_graphSplitter = graphSplitter;
 	m_graph = new MaterialGraphView(graphSplitter);
 	m_properties = new MaterialPropertyPanel(graphSplitter);
+	m_properties->setVisible(false);
 	graphSplitter->addWidget(m_graph);
 	graphSplitter->addWidget(m_properties);
 	graphSplitter->setStretchFactor(0, 3);
@@ -912,7 +915,9 @@ QWidget* MaterialWorkbench::buildEditorTabs()
 	connect(m_save, &QToolButton::clicked, this, &MaterialWorkbench::saveCurrent);
 	connect(m_revert, &QToolButton::clicked, this, &MaterialWorkbench::revert);
 	connect(m_graph, &MaterialGraphView::selectionChanged, this, [this](const QString& id) {
-		m_properties->setNode(m_graph->graph().node(id), m_graph->isReadOnly());
+		const MaterialGraphNode* node = m_graph->graph().node(id);
+		m_properties->setNode(node, m_graph->isReadOnly());
+		m_properties->setVisible(node != nullptr);
 	});
 	connect(m_graph, &MaterialGraphView::editRequested, this, [this](const MaterialGraphEdit& edit) { applyGraphEdit(edit); });
 	connect(m_graph, &MaterialGraphView::nodeActivated, this, [this](const QString&) { m_properties->focusFirstField(); });
@@ -1601,6 +1606,7 @@ void MaterialWorkbench::applyLibrary(std::shared_ptr<MaterialLibrary> library, c
 																	: tr("Open a package or a .shader or .mtr script to see its materials."));
 		m_graph->clearGraph(tr("No material selected."));
 		m_properties->setNode(nullptr, true);
+		m_properties->setVisible(false);
 	}
 	m_visibleTimer->start();
 	if (m_usageStale && (m_tabs->currentIndex() == kMapsTab || m_proxy->order() == MaterialLibraryFilter::Order::MostUsed)) {
@@ -2653,6 +2659,7 @@ void MaterialWorkbench::updateGraph()
 	if (m_definition.name.isEmpty() && m_materialName.isEmpty()) {
 		m_graph->clearGraph(tr("No material selected."));
 		m_properties->setNode(nullptr, true);
+		m_properties->setVisible(false);
 		return;
 	}
 	const MaterialTextKind kind = m_document.kind == MaterialTextKind::None ? defaultMaterialTextKind(m_definition) : m_document.kind;
@@ -2662,7 +2669,9 @@ void MaterialWorkbench::updateGraph()
 	m_graph->setReadOnly(readOnly);
 	m_graph->setNodeTemplates(templates);
 	m_graph->setGraph(graph, m_materialName);
-	m_properties->setNode(m_graph->graph().node(m_graph->selectedNode()), readOnly);
+	const MaterialGraphNode* selected = m_graph->graph().node(m_graph->selectedNode());
+	m_properties->setNode(selected, readOnly);
+	m_properties->setVisible(selected != nullptr);
 	rebuildAddNodeMenu(templates);
 }
 

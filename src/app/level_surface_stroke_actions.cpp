@@ -74,6 +74,7 @@ void ApplicationShell::beginLevelSurfaceStroke()
 		};
 	}
 	m_levelMaterialStrokeCancel->setEnabled(true);
+	updateLevelMaterialToolsVisibility();
 	m_levelSurfaceTools->setStatus(tr("Surface stroke active · Release to apply; Escape cancels."), true);
 	showLevelMaterialPaintMessage(tr("Surface stroke active · Drag across faces; change modifiers to switch transfer modes. Release to apply; Escape cancels."));
 	refreshLevelSurfaceTools();
@@ -120,6 +121,7 @@ void ApplicationShell::cancelLevelSurfaceStroke()
 	if (m_levelSurfaceStrokePreview) { m_levelSurfaceStrokePreview->reset(); }
 	if (m_levelMap3D) { m_levelMap3D->finishMaterialStroke(false); m_levelMap3D->clearMaterialStrokePreview(); }
 	if (m_levelMaterialStrokeCancel) { m_levelMaterialStrokeCancel->setEnabled(false); }
+	updateLevelMaterialToolsVisibility();
 	// Restore the current document after a package/filter/context change too.
 	m_levelPreviewRequestKey.clear();
 	QTimer::singleShot(0, this, [this] { if (!m_levelSurfaceStroke) { refreshLevelMap3D(); } });
@@ -187,6 +189,7 @@ void ApplicationShell::completeLevelSurfaceStroke(LevelSurfaceResult result)
 	}
 	m_levelSurfaceStroke.reset(); m_levelSurfaceStrokePreview->reset(); m_levelSurfaceCurrent = {}; m_levelSurfacePasting = false;
 	m_levelMaterialStrokeCancel->setEnabled(false); m_levelMap3D->clearMaterialStrokePreview();
+	updateLevelMaterialToolsVisibility();
 	if (result.nextClipboard.ready()) {
 		m_levelSurfaceClipboard = std::move(result.nextClipboard); m_levelSurfaceClipboardArchive = std::move(result.nextClipboardArchive);
 		m_levelSurfaceClipboardStaging = std::move(result.nextClipboardStaging); m_levelSurfaceClipboardPalette = std::move(result.nextClipboardPalette);

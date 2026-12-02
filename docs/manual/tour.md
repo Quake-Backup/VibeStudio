@@ -147,24 +147,28 @@ start closed, so every page gets the full width.
   **View** > **Inspector Panel**.
 - **Assistant** sends questions about your work to an AI model, with the
   context you choose. Until you opt in to AI, it explains what to turn on. Open
-  it with **Tools** > **Assistant**, **View** > **Assistant Panel**, or the AI
-  item in the status bar. See [AI assistant](ai.md).
+  it with the **Assistant** button in the status bar, **Tools** > **Assistant**,
+  **View** > **Assistant Panel**, or the AI item in the status bar. See
+  [AI assistant](ai.md).
 
 Drag a panel by its title bar to move it to the other side or the bottom, or
 use its buttons to float or close it. Open panels return at their saved width
-when space permits; long Activity rows shorten to fit. **View** > **Reset Layout**
-restores the default proportions and closes the side panels.
+when space permits; long Activity rows shorten to fit. Choose **View** >
+**Focus Workspace** (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Space</kbd>) to fold
+open sidebars and close open docks so the active canvas takes the window; press
+it again to restore them. **View** > **Reset Layout** restores the default
+proportions and closes the side panels.
 
 ## The status bar
 
 The status bar reports what just happened on its left. On its right:
 
-- The **Activity** and **Inspector** buttons open and close those panels.
-  While anything in the window is busy (a package being scanned, a compile, a
-  preview being drawn) a turning ring appears beside the **Activity** button,
-  the button's label counts the running tasks, and its tooltip names them. The
-  ring fills instead of turning when the work knows how far along it is, and
-  stands still under **Reduce motion**.
+- The **Activity**, **Inspector** and **Assistant** buttons open and close those
+  panels. While anything in the window is busy (a package being scanned, a
+  compile, a preview being drawn) a turning ring appears beside the **Activity**
+  button, the button's label counts the running tasks, and its tooltip names
+  them. The ring fills instead of turning when the work knows how far along it
+  is, and stands still under **Reduce motion**.
 - Five items name the state of your work in words as well as colour: the
   project (**No project** until you open one), the package (**No package**),
   the game installation (**No game**), the compilers (**No compilers**, or how
@@ -186,6 +190,7 @@ opens **Packages**, the compilers item opens the **Build** page's
 | Switch to a page | <kbd>Ctrl</kbd>+<kbd>1</kbd> to <kbd>Ctrl</kbd>+<kbd>9</kbd>, and <kbd>Ctrl</kbd>+<kbd>0</kbd> for Settings |
 | Go back or forward | <kbd>Alt</kbd>+<kbd>Left</kbd>, <kbd>Alt</kbd>+<kbd>Right</kbd> |
 | Preferences (**Appearance and Language**) | <kbd>Ctrl</kbd>+<kbd>,</kbd> |
+| Focus Workspace (hide or restore sidebars and docks) | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Space</kbd> |
 | Run Build Pipeline | <kbd>F7</kbd> |
 | Build and Launch | <kbd>F5</kbd> (in the NetRadiant Custom and NetRadiant profiles, <kbd>F5</kbd> is Run Last Build) |
 | Next or previous build problem | <kbd>F4</kbd>, <kbd>Shift</kbd>+<kbd>F4</kbd> |

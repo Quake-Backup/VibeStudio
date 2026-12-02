@@ -2,6 +2,7 @@
 
 #include "app/code_editor.h"
 #include "app/project_search_panel.h"
+#include "app/studio_widgets.h"
 #include "core/language_completion.h"
 
 #include <QDir>
@@ -161,6 +162,7 @@ void ApplicationShell::configureCodeProjectSearch()
 
 	m_codeSearchPanel->operationStarted = [this](bool applying) {
 		m_codeProjectReplaceRunning = applying;
+		if (m_codeOutputDrawer) { m_codeOutputDrawer->setExpanded(true); }
 		if (m_codeOutputTabs) { m_codeOutputTabs->setCurrentWidget(m_codeSearchPanel); }
 		m_codeSearchActivityId = m_activity.createTask(!m_codeSearchPanel->report().codeActionTitle.isEmpty() ? tr("Code Action") : m_codeSearchPanel->report().semanticRename ? tr("Rename Symbol") : m_codeSearchPanel->referencesActive() ? tr("Find References") : applying ? tr("Project Replace") : tr("Project Find"),
 			m_codeFind->text(), QStringLiteral("code"), OperationState::Running, true);

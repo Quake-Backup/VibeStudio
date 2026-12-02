@@ -3,6 +3,9 @@
 #include "app/texture_preview_worker.h"
 
 #include "app/asset_views.h"
+#include "app/studio_icons.h"
+#include "app/studio_layout.h"
+#include "app/studio_widgets.h"
 #include "app/texture_canvas.h"
 #include "app/texture_recovery.h"
 #include "app/texture_export_panel.h"
@@ -74,49 +77,51 @@ TextureEditorDialog::TextureEditorDialog(QWidget* parent) : QDialog(parent)
 	m_palette.palette = generatedIdTechPalette(QStringLiteral("quake"));
 	auto* layout = new QVBoxLayout(this);
 	m_tools = new QToolBar(QCoreApplication::translate("SlopStudioTextureEditor", "Texture actions"));
-	m_tools->setAccessibleName(m_tools->windowTitle()); m_tools->setToolButtonStyle(Qt::ToolButtonTextOnly);
-	const auto action = [&](const QString& label, const QString& id, auto callback, QKeySequence shortcut = {}) {
-		auto* result = m_tools->addAction(label); result->setObjectName(id);
+	m_tools->setAccessibleName(m_tools->windowTitle()); m_tools->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+	const auto action = [&](const QString& icon, const QString& label, const QString& id, auto callback, QKeySequence shortcut = {}) {
+		auto* result = m_tools->addAction(studioIcon(icon), label); result->setObjectName(id);
 		connect(result, &QAction::triggered, this, callback);
 		if (!shortcut.isEmpty()) { result->setShortcut(shortcut); result->setShortcutContext(Qt::WidgetWithChildrenShortcut); addAction(result); }
 		return result;
 	};
-	action(QCoreApplication::translate("SlopStudioTextureEditor", "New"), QStringLiteral("newTexture"), [this]() { newTexture(); }, QKeySequence::New);
-	action(QCoreApplication::translate("SlopStudioTextureEditor", "Open…"), QStringLiteral("openTexture"), [this]() { openFile(); }, QKeySequence::Open);
-	action(QCoreApplication::translate("SlopStudioTextureEditor", "Save Project"), QStringLiteral("saveTexture"), [this]() {
+	action(QStringLiteral("plus"), QCoreApplication::translate("SlopStudioTextureEditor", "New"), QStringLiteral("newTexture"), [this]() { newTexture(); }, QKeySequence::New);
+	action(QStringLiteral("folder-open"), QCoreApplication::translate("SlopStudioTextureEditor", "Open…"), QStringLiteral("openTexture"), [this]() { openFile(); }, QKeySequence::Open);
+	action(QStringLiteral("save"), QCoreApplication::translate("SlopStudioTextureEditor", "Save Project"), QStringLiteral("saveTexture"), [this]() {
 		if (m_projectIdentity.path.isEmpty()) { saveAs(); } else { saveProjectToPath(m_projectIdentity.path, true); }
 	}, QKeySequence::Save);
 	auto saveAsShortcut = QKeySequence(QKeySequence::SaveAs);
 	// Some platform themes provide no binding for this standard key.
 	if (saveAsShortcut.isEmpty()) { saveAsShortcut = QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S); }
-	action(QCoreApplication::translate("SlopStudioTextureEditor", "Save Project As…"), QStringLiteral("saveTextureAs"), [this]() { saveAs(); }, saveAsShortcut);
-	action(QCoreApplication::translate("SlopStudioTextureEditor", "Export…"), QStringLiteral("exportTexture"), [this]() {
+	action(QStringLiteral("save"), QCoreApplication::translate("SlopStudioTextureEditor", "Save As…"), QStringLiteral("saveTextureAs"), [this]() { saveAs(); }, saveAsShortcut);
+	action(QStringLiteral("export"), QCoreApplication::translate("SlopStudioTextureEditor", "Export…"), QStringLiteral("exportTexture"), [this]() {
 		findChild<QComboBox*>(QStringLiteral("texturePropertySection"))->setCurrentIndex(7); previewExport();
 	});
 	m_tools->addSeparator();
-	m_undo = action(QCoreApplication::translate("SlopStudioTextureEditor", "Undo"), QStringLiteral("undoTexture"), [this]() { undo(); }, QKeySequence::Undo);
-	m_redo = action(QCoreApplication::translate("SlopStudioTextureEditor", "Redo"), QStringLiteral("redoTexture"), [this]() { redo(); }, QKeySequence::Redo);
+	m_undo = action(QStringLiteral("undo"), QCoreApplication::translate("SlopStudioTextureEditor", "Undo"), QStringLiteral("undoTexture"), [this]() { undo(); }, QKeySequence::Undo);
+	m_redo = action(QStringLiteral("redo"), QCoreApplication::translate("SlopStudioTextureEditor", "Redo"), QStringLiteral("redoTexture"), [this]() { redo(); }, QKeySequence::Redo);
 	m_tools->addSeparator();
-	m_stage = action(QCoreApplication::translate("SlopStudioTextureEditor", "Stage Export"), QStringLiteral("stageTexture"), [this]() { stage(); });
-	m_apply = action(QCoreApplication::translate("SlopStudioTextureEditor", "Stage and Apply"), QStringLiteral("applyTexture"), [this]() { stage(true); });
+	m_stage = action(QStringLiteral("package"), QCoreApplication::translate("SlopStudioTextureEditor", "Stage Export"), QStringLiteral("stageTexture"), [this]() { stage(); });
+	m_apply = action(QStringLiteral("map"), QCoreApplication::translate("SlopStudioTextureEditor", "Stage and Apply"), QStringLiteral("applyTexture"), [this]() { stage(true); });
 	m_stage->setToolTip(QCoreApplication::translate("SlopStudioTextureEditor", "Encode the selected export profile into the package plan. Review its preview and warnings. Save the package separately."));
 	m_apply->setToolTip(QCoreApplication::translate("SlopStudioTextureEditor", "Stage a PNG or TGA and apply its texture path to the selection in a Quake III map. Map and package saves remain separate."));
 	layout->addWidget(m_tools);
 	m_contextLabel = new QLabel; m_contextLabel->setTextFormat(Qt::PlainText); m_contextLabel->setWordWrap(true);
 	m_contextLabel->setAccessibleName(QCoreApplication::translate("SlopStudioTextureEditor", "Texture project context")); layout->addWidget(m_contextLabel);
-	auto* splitter = new QSplitter;
-	auto* canvasPanel = new QWidget; auto* canvasLayout = new QVBoxLayout(canvasPanel); canvasLayout->setContentsMargins(0, 0, 0, 0);
+	auto* splitter = createSplitter(Qt::Horizontal, QStringLiteral("textureEditorSplitter"), QCoreApplication::translate("SlopStudioTextureEditor", "Canvas and inspector"));
+	auto* canvasPanel = new QWidget; auto* canvasLayout = new QVBoxLayout(canvasPanel); canvasLayout->setContentsMargins(0, 0, 0, 0); canvasLayout->setSpacing(0);
 	auto* view = new QToolBar(QCoreApplication::translate("SlopStudioTextureEditor", "Canvas view"));
+	view->setObjectName(QStringLiteral("viewportToolBar"));
 	view->setAccessibleName(QCoreApplication::translate("SlopStudioTextureEditor", "Canvas view"));
+	view->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
 	m_canvas = new TextureCanvas(&m_document);
-	connect(view->addAction(QCoreApplication::translate("SlopStudioTextureEditor", "Fit")), &QAction::triggered, this, [this]() { m_canvas->fit(); });
+	connect(view->addAction(studioIcon(QStringLiteral("frame")), QCoreApplication::translate("SlopStudioTextureEditor", "Fit")), &QAction::triggered, this, [this]() { m_canvas->fit(); });
 	connect(view->addAction(QStringLiteral("1:1")), &QAction::triggered, this, [this]() { m_canvas->setZoom(1); });
-	connect(view->addAction(QCoreApplication::translate("SlopStudioTextureEditor", "Zoom In")), &QAction::triggered, this, [this]() { m_canvas->setZoom(m_canvas->zoom() * 1.25); });
-	connect(view->addAction(QCoreApplication::translate("SlopStudioTextureEditor", "Zoom Out")), &QAction::triggered, this, [this]() { m_canvas->setZoom(m_canvas->zoom() / 1.25); });
-	auto* tiles = view->addAction(QCoreApplication::translate("SlopStudioTextureEditor", "Tile Preview")); tiles->setCheckable(true);
+	connect(view->addAction(studioIcon(QStringLiteral("plus")), QCoreApplication::translate("SlopStudioTextureEditor", "Zoom In")), &QAction::triggered, this, [this]() { m_canvas->setZoom(m_canvas->zoom() * 1.25); });
+	connect(view->addAction(studioIcon(QStringLiteral("minus")), QCoreApplication::translate("SlopStudioTextureEditor", "Zoom Out")), &QAction::triggered, this, [this]() { m_canvas->setZoom(m_canvas->zoom() / 1.25); });
+	auto* tiles = view->addAction(studioIcon(QStringLiteral("grid")), QCoreApplication::translate("SlopStudioTextureEditor", "Tile Preview")); tiles->setCheckable(true);
 	tiles->setToolTip(QCoreApplication::translate("SlopStudioTextureEditor", "Preview seams in a 3 × 3 repeat. Enable Wrap painting to edit across the repeated tiles."));
 	connect(tiles, &QAction::toggled, this, [this](bool checked) { m_canvas->setTiled(checked); m_canvas->fit(); });
-	auto* grid = view->addAction(QCoreApplication::translate("SlopStudioTextureEditor", "Pixel Grid")); grid->setCheckable(true); grid->setChecked(true);
+	auto* grid = view->addAction(studioIcon(QStringLiteral("hash")), QCoreApplication::translate("SlopStudioTextureEditor", "Pixel Grid")); grid->setCheckable(true); grid->setChecked(true);
 	connect(grid, &QAction::toggled, this, [this](bool checked) { m_canvas->setGrid(checked); });
 	m_zoomLabel = new QLabel; m_zoomLabel->setObjectName(QStringLiteral("textureZoomLevel"));
 	m_zoomLabel->setAccessibleName(QCoreApplication::translate("SlopStudioTextureEditor", "Zoom level")); view->addSeparator(); view->addWidget(m_zoomLabel);
@@ -126,8 +131,13 @@ TextureEditorDialog::TextureEditorDialog(QWidget* parent) : QDialog(parent)
 	// the inspector's fields and combo boxes keep their keyboard search.
 	m_toolStrip = new QToolBar(QCoreApplication::translate("SlopStudioTextureEditor", "Drawing tools"));
 	m_toolStrip->setObjectName(QStringLiteral("textureToolStrip")); m_toolStrip->setAccessibleName(m_toolStrip->windowTitle());
-	m_toolStrip->setOrientation(Qt::Vertical); m_toolStrip->setToolButtonStyle(Qt::ToolButtonTextOnly);
+	m_toolStrip->setOrientation(Qt::Vertical); m_toolStrip->setToolButtonStyle(Qt::ToolButtonIconOnly);
+	m_toolStrip->setIconSize(QSize(18, 18));
 	m_toolActions = new QActionGroup(this); m_toolActions->setExclusive(true);
+	const QStringList toolIcons{
+		QStringLiteral("edit"), QStringLiteral("trash"), QStringLiteral("paint"), QStringLiteral("eyedropper"),
+		QStringLiteral("select-box"), QStringLiteral("palette"), QStringLiteral("clip"), QStringLiteral("shapes"),
+		QStringLiteral("shape-sphere"), QStringLiteral("layers"), QStringLiteral("copy")};
 	const QList<QPair<QString, QKeySequence>> toolKeys{
 		{QCoreApplication::translate("SlopStudioTextureEditor", "Pencil"), QKeySequence(Qt::Key_P)}, {QCoreApplication::translate("SlopStudioTextureEditor", "Eraser"), QKeySequence(Qt::Key_E)},
 		{QCoreApplication::translate("SlopStudioTextureEditor", "Fill"), QKeySequence(Qt::Key_G)}, {QCoreApplication::translate("SlopStudioTextureEditor", "Eyedropper"), QKeySequence(Qt::Key_I)},
@@ -136,23 +146,31 @@ TextureEditorDialog::TextureEditorDialog(QWidget* parent) : QDialog(parent)
 		{QCoreApplication::translate("SlopStudioTextureEditor", "Ellipse"), QKeySequence(Qt::Key_O)}, {QCoreApplication::translate("SlopStudioTextureEditor", "Gradient"), QKeySequence(Qt::SHIFT | Qt::Key_G)},
 		{QCoreApplication::translate("SlopStudioTextureEditor", "Clone Stamp"), QKeySequence(Qt::Key_S)}};
 	for (int index = 0; index < toolKeys.size(); ++index) {
-		auto* toolAction = m_toolStrip->addAction(toolKeys[index].first); toolAction->setCheckable(true); toolAction->setActionGroup(m_toolActions);
+		auto* toolAction = m_toolStrip->addAction(studioIcon(toolIcons[index]), toolKeys[index].first); toolAction->setCheckable(true); toolAction->setActionGroup(m_toolActions);
 		toolAction->setObjectName(QStringLiteral("textureToolAction%1").arg(index)); toolAction->setData(index);
 		toolAction->setShortcut(toolKeys[index].second); toolAction->setShortcutContext(Qt::WidgetShortcut); m_canvas->addAction(toolAction);
 		toolAction->setToolTip(QCoreApplication::translate("SlopStudioTextureEditor", "%1 (%2 while the canvas has focus)").arg(toolKeys[index].first, toolKeys[index].second.toString(QKeySequence::NativeText)));
 		connect(toolAction, &QAction::triggered, this, [this, index]() { m_tool->setCurrentIndex(index); });
 	}
 	m_toolStrip->addSeparator();
-	auto* swap = m_toolStrip->addAction(QCoreApplication::translate("SlopStudioTextureEditor", "Swap Colors")); swap->setObjectName(QStringLiteral("swapTextureColors"));
+	auto* swap = m_toolStrip->addAction(studioIcon(QStringLiteral("repeat")), QCoreApplication::translate("SlopStudioTextureEditor", "Swap Colors")); swap->setObjectName(QStringLiteral("swapTextureColors"));
 	swap->setShortcut(QKeySequence(Qt::Key_X)); swap->setShortcutContext(Qt::WidgetShortcut); m_canvas->addAction(swap);
 	swap->setToolTip(QCoreApplication::translate("SlopStudioTextureEditor", "Exchange the paint and secondary colors (X while the canvas has focus). Right-click paints with the secondary color."));
 	connect(swap, &QAction::triggered, this, &TextureEditorDialog::swapColors);
 	canvasLayout->addWidget(view);
-	auto* canvasRow = new QHBoxLayout; canvasRow->setContentsMargins(0, 0, 0, 0);
+	auto* canvasRow = new QHBoxLayout; canvasRow->setContentsMargins(0, 0, 0, 0); canvasRow->setSpacing(0);
 	canvasRow->addWidget(m_toolStrip); canvasRow->addWidget(m_canvas, 1); canvasLayout->addLayout(canvasRow, 1);
+	auto* canvasFooter = new QWidget;
+	canvasFooter->setObjectName(QStringLiteral("textureCanvasFooter"));
+	auto* canvasFooterLayout = new QHBoxLayout(canvasFooter);
+	canvasFooterLayout->setContentsMargins(8, 3, 8, 3);
+	canvasFooterLayout->setSpacing(12);
 	m_dimensions = new QLabel; m_dimensions->setAccessibleName(QCoreApplication::translate("SlopStudioTextureEditor", "Texture dimensions and save state"));
 	m_pixelLabel = new QLabel; m_pixelLabel->setAccessibleName(QCoreApplication::translate("SlopStudioTextureEditor", "Pixel cursor and color"));
-	canvasLayout->addWidget(m_dimensions); canvasLayout->addWidget(m_pixelLabel); splitter->addWidget(canvasPanel);
+	canvasFooterLayout->addWidget(m_dimensions);
+	canvasFooterLayout->addWidget(m_pixelLabel, 1);
+	canvasLayout->addWidget(canvasFooter);
+	splitter->addWidget(canvasPanel);
 	auto* properties = new QTabWidget; m_properties = properties;
 	properties->setObjectName(QStringLiteral("textureProperties"));
 	properties->setAccessibleName(QCoreApplication::translate("SlopStudioTextureEditor", "Texture properties"));
@@ -274,11 +292,29 @@ TextureEditorDialog::TextureEditorDialog(QWidget* parent) : QDialog(parent)
 	m_color = new QLineEdit(QStringLiteral("#ffffffff")); m_color->setObjectName(QStringLiteral("textureColor"));
 	m_color->setAccessibleName(QCoreApplication::translate("SlopStudioTextureEditor", "Paint color"));
 	m_color->setToolTip(QCoreApplication::translate("SlopStudioTextureEditor", "A color name, #RRGGBB, or #AARRGGBB. Alpha comes first. Pencil and Fill replace RGBA; Brush and shapes use the Paint mode."));
-	form->addRow(QCoreApplication::translate("SlopStudioTextureEditor", "Color"), m_color);
-	connect(m_color, &QLineEdit::textChanged, this, [this](const QString& text) {
-		const QColor color(text); if (color.isValid()) { m_canvas->setColor(color); }
+	auto* primarySwatch = new ColorSwatchButton;
+	primarySwatch->setColor(QColor(Qt::white));
+	primarySwatch->setObjectName(QStringLiteral("textureColorSwatch"));
+	primarySwatch->setAccessibleName(QCoreApplication::translate("SlopStudioTextureEditor", "Paint color swatch"));
+	primarySwatch->setShowHexLabel(false);
+	primarySwatch->setToolTip(QCoreApplication::translate("SlopStudioTextureEditor", "Click to pick the paint color."));
+	auto* primaryColorRow = new QWidget;
+	auto* primaryColorLayout = new QHBoxLayout(primaryColorRow);
+	primaryColorLayout->setContentsMargins(0, 0, 0, 0); primaryColorLayout->setSpacing(6);
+	primaryColorLayout->addWidget(primarySwatch); primaryColorLayout->addWidget(m_color, 1);
+	form->addRow(QCoreApplication::translate("SlopStudioTextureEditor", "Color"), primaryColorRow);
+	connect(m_color, &QLineEdit::textChanged, this, [this, primarySwatch](const QString& text) {
+		const QColor color(text);
+		if (color.isValid()) {
+			m_canvas->setColor(color);
+			primarySwatch->setColor(color);
+		}
 		updateCanvasEnabled();
 		if (!color.isValid()) { setStatus(QCoreApplication::translate("SlopStudioTextureEditor", "Enter a valid color before painting.")); }
+	});
+	connect(primarySwatch, &QAbstractButton::clicked, this, [this]() {
+		const auto color = QColorDialog::getColor(QColor(m_color->text()), this, QCoreApplication::translate("SlopStudioTextureEditor", "Paint color"), QColorDialog::ShowAlphaChannel);
+		if (color.isValid()) { m_color->setText(color.name(QColor::HexArgb)); }
 	});
 	updateCanvasEnabled();
 	button(QCoreApplication::translate("SlopStudioTextureEditor", "Choose Color…"), QStringLiteral("chooseTextureColor"), [this]() {
@@ -288,8 +324,28 @@ TextureEditorDialog::TextureEditorDialog(QWidget* parent) : QDialog(parent)
 	m_secondaryColor = new QLineEdit(QStringLiteral("#ff000000")); m_secondaryColor->setObjectName(QStringLiteral("textureSecondaryColor"));
 	m_secondaryColor->setAccessibleName(QCoreApplication::translate("SlopStudioTextureEditor", "Secondary color"));
 	m_secondaryColor->setToolTip(QCoreApplication::translate("SlopStudioTextureEditor", "Right-click painting, gradient end and Shift+Space use this color. Right-click with the Eyedropper picks it."));
-	form->addRow(QCoreApplication::translate("SlopStudioTextureEditor", "Secondary color"), m_secondaryColor);
-	connect(m_secondaryColor, &QLineEdit::textChanged, this, [this](const QString& text) { const QColor color(text); if (color.isValid()) { m_canvas->setSecondaryColor(color); } });
+	auto* secondarySwatch = new ColorSwatchButton;
+	secondarySwatch->setColor(QColor(Qt::black));
+	secondarySwatch->setObjectName(QStringLiteral("textureSecondaryColorSwatch"));
+	secondarySwatch->setAccessibleName(QCoreApplication::translate("SlopStudioTextureEditor", "Secondary color swatch"));
+	secondarySwatch->setShowHexLabel(false);
+	secondarySwatch->setToolTip(QCoreApplication::translate("SlopStudioTextureEditor", "Click to pick the secondary color."));
+	auto* secondaryColorRow = new QWidget;
+	auto* secondaryColorLayout = new QHBoxLayout(secondaryColorRow);
+	secondaryColorLayout->setContentsMargins(0, 0, 0, 0); secondaryColorLayout->setSpacing(6);
+	secondaryColorLayout->addWidget(secondarySwatch); secondaryColorLayout->addWidget(m_secondaryColor, 1);
+	form->addRow(QCoreApplication::translate("SlopStudioTextureEditor", "Secondary color"), secondaryColorRow);
+	connect(m_secondaryColor, &QLineEdit::textChanged, this, [this, secondarySwatch](const QString& text) {
+		const QColor color(text);
+		if (color.isValid()) {
+			m_canvas->setSecondaryColor(color);
+			secondarySwatch->setColor(color);
+		}
+	});
+	connect(secondarySwatch, &QAbstractButton::clicked, this, [this]() {
+		const auto color = QColorDialog::getColor(QColor(m_secondaryColor->text()), this, QCoreApplication::translate("SlopStudioTextureEditor", "Secondary color"), QColorDialog::ShowAlphaChannel);
+		if (color.isValid()) { m_secondaryColor->setText(color.name(QColor::HexArgb)); }
+	});
 	button(QCoreApplication::translate("SlopStudioTextureEditor", "Swap Colors"), QStringLiteral("swapTextureColorsButton"), [this]() { swapColors(); });
 	m_recentColors = new QWidget; m_recentColors->setObjectName(QStringLiteral("textureRecentColors"));
 	m_recentColors->setAccessibleName(QCoreApplication::translate("SlopStudioTextureEditor", "Recent colors"));
@@ -521,7 +577,7 @@ TextureEditorDialog::TextureEditorDialog(QWidget* parent) : QDialog(parent)
 		if (!path.isEmpty()) { restoreRecovery(path); }
 	});
 	m_recoveryStatus = new QLabel; m_recoveryStatus->setObjectName(QStringLiteral("textureRecoveryStatus")); m_recoveryStatus->setTextFormat(Qt::PlainText); m_recoveryStatus->setWordWrap(true);
-	m_recoveryStatus->setAccessibleName(QCoreApplication::translate("SlopStudioTextureEditor", "Texture recovery status")); canvasLayout->addWidget(m_recoveryStatus);
+	m_recoveryStatus->setAccessibleName(QCoreApplication::translate("SlopStudioTextureEditor", "Texture recovery status")); canvasFooterLayout->addWidget(m_recoveryStatus);
 	m_recoveryTimer = new QTimer(this); m_recoveryTimer->setInterval(interval->value() * 1000);
 	connect(m_recoveryTimer, &QTimer::timeout, this, &TextureEditorDialog::checkpointRecovery);
 	connect(interval, &QSpinBox::valueChanged, this, [this](int seconds) {
@@ -642,15 +698,80 @@ TextureEditorDialog::TextureEditorDialog(QWidget* parent) : QDialog(parent)
 	connect(properties, &QTabWidget::currentChanged, this, [this]() { refreshFrames(); });
 	properties->setMinimumWidth(std::max(300, fontMetrics().horizontalAdvance(m_dither->text()) + 80));
 	for (auto* toolbar : {m_toolStrip}) { for (auto* toolButton : toolbar->findChildren<QToolButton*>()) { toolButton->setFocusPolicy(Qt::StrongFocus); } }
-	auto* propertyPanel = new QWidget; auto* propertyLayout = new QVBoxLayout(propertyPanel); propertyLayout->setContentsMargins(0, 0, 0, 0);
+	auto* propertyPanel = new QWidget;
+	auto* propertyOuter = new QHBoxLayout(propertyPanel);
+	propertyOuter->setContentsMargins(0, 0, 0, 0);
+	propertyOuter->setSpacing(0);
+	auto* sectionRail = new QToolBar(QCoreApplication::translate("SlopStudioTextureEditor", "Inspector tabs"));
+	sectionRail->setObjectName(QStringLiteral("textureInspectorRail"));
+	sectionRail->setAccessibleName(sectionRail->windowTitle());
+	sectionRail->setOrientation(Qt::Vertical);
+	sectionRail->setToolButtonStyle(Qt::ToolButtonIconOnly);
+	sectionRail->setIconSize(QSize(18, 18));
+	auto* propertyBody = new QWidget;
+	auto* propertyLayout = new QVBoxLayout(propertyBody);
+	propertyLayout->setContentsMargins(4, 0, 0, 0);
+	propertyLayout->setSpacing(4);
 	auto* section = new QComboBox; section->setObjectName(QStringLiteral("texturePropertySection"));
 	section->setAccessibleName(QCoreApplication::translate("SlopStudioTextureEditor", "Inspector section"));
-	for (int i = 0; i < properties->count(); ++i) { section->addItem(properties->tabText(i)); }
-	connect(section, &QComboBox::currentIndexChanged, properties, &QTabWidget::setCurrentIndex);
-	connect(properties, &QTabWidget::currentChanged, section, &QComboBox::setCurrentIndex);
+	const QStringList sectionIcons{
+		QStringLiteral("paint"), QStringLiteral("transform"), QStringLiteral("palette"), QStringLiteral("package"),
+		QStringLiteral("layers"), QStringLiteral("select-box"), QStringLiteral("clock"), QStringLiteral("export"),
+		QStringLiteral("settings"), QStringLiteral("film")};
+	auto* railGroup = new QActionGroup(sectionRail);
+	railGroup->setExclusive(true);
+	QVector<QAction*> railActions;
+	for (int i = 0; i < properties->count(); ++i) {
+		const QString label = properties->tabText(i);
+		section->addItem(label);
+		const QString icon = i < sectionIcons.size() ? sectionIcons[i] : QStringLiteral("settings");
+		auto* tabAction = sectionRail->addAction(studioIcon(icon), label);
+		tabAction->setCheckable(true);
+		tabAction->setToolTip(label);
+		tabAction->setActionGroup(railGroup);
+		railActions.push_back(tabAction);
+		connect(tabAction, &QAction::triggered, this, [properties, propertyBody, splitter, i]() {
+			if (properties->currentIndex() == i && propertyBody->isVisible()) {
+				propertyBody->hide();
+			} else {
+				propertyBody->show();
+				properties->setCurrentIndex(i);
+				QList<int> sizes = splitter->sizes();
+				if (sizes.size() == 2 && sizes[1] < properties->minimumWidth()) {
+					sizes[0] = std::max(240, sizes[0] - (properties->minimumWidth() - sizes[1]));
+					sizes[1] = properties->minimumWidth() + 40;
+					splitter->setSizes(sizes);
+				}
+			}
+		});
+	}
+	if (!railActions.isEmpty()) { railActions.first()->setChecked(true); }
+	connect(section, &QComboBox::currentIndexChanged, this, [properties, propertyBody, railActions](int index) {
+		propertyBody->show();
+		if (properties->currentIndex() != index) { properties->setCurrentIndex(index); }
+		if (index >= 0 && index < railActions.size()) {
+			const QSignalBlocker blocker(railActions[index]);
+			railActions[index]->setChecked(true);
+		}
+	});
+	connect(properties, &QTabWidget::currentChanged, this, [section, railActions](int index) {
+		if (section->currentIndex() != index) {
+			const QSignalBlocker blocker(section);
+			section->setCurrentIndex(index);
+		}
+		if (index >= 0 && index < railActions.size()) {
+			const QSignalBlocker blocker(railActions[index]);
+			railActions[index]->setChecked(true);
+		}
+	});
 	connect(section, &QComboBox::currentIndexChanged, this, [this](int index) { if (index == 6 && !m_recoveryScanned && !m_busy) { refreshRecoveries(); } });
-	properties->tabBar()->hide(); propertyLayout->addWidget(section); propertyLayout->addWidget(properties, 1); m_properties = propertyPanel;
-	splitter->addWidget(propertyPanel); splitter->setStretchFactor(0, 1); splitter->setSizes({800, properties->minimumWidth()}); layout->addWidget(splitter, 1);
+	properties->tabBar()->hide();
+	propertyLayout->addWidget(section);
+	propertyLayout->addWidget(properties, 1);
+	propertyOuter->addWidget(sectionRail);
+	propertyOuter->addWidget(propertyBody, 1);
+	m_properties = propertyPanel;
+	splitter->addWidget(propertyPanel); splitter->setStretchFactor(0, 1); splitter->setSizes({800, properties->minimumWidth() + 36}); layout->addWidget(splitter, 1);
 	m_progress = new QProgressBar; m_progress->setObjectName(QStringLiteral("textureOperationProgress")); m_progress->setRange(0, 0); m_progress->setAccessibleName(QCoreApplication::translate("SlopStudioTextureEditor", "Texture operation progress")); m_progress->hide(); layout->addWidget(m_progress);
 	m_progressTimer = new QTimer(this); m_progressTimer->setInterval(50);
 	connect(m_progressTimer, &QTimer::timeout, this, [this]() {
@@ -692,10 +813,12 @@ TextureEditorDialog::TextureEditorDialog(QWidget* parent) : QDialog(parent)
 	m_canvas->selectionChanged = [this](QRect rect) { m_crop[0]->setValue(rect.x()); m_crop[1]->setValue(rect.y()); m_crop[2]->setValue(rect.width()); m_crop[3]->setValue(rect.height()); refreshTransforms(); };
 	connect(m_virtualPath, &QLineEdit::textChanged, this, [this]() { refresh(); });
 	setPaletteResolution(m_palette); m_savedMetadata = projectMetadata(); refresh();
-	for (auto* toolbar : {m_tools, view, m_toolStrip}) {
+	for (auto* toolbar : {m_tools, view, m_toolStrip, sectionRail}) {
 		for (auto* button : toolbar->findChildren<QToolButton*>()) {
 			button->setFocusPolicy(Qt::StrongFocus);
-			if (!button->defaultAction()) {
+			if (auto* act = button->defaultAction(); act && button->accessibleName().isEmpty()) {
+				button->setAccessibleName(act->text());
+			} else if (!button->defaultAction()) {
 				const auto name = QCoreApplication::translate("SlopStudioTextureEditor", "More %1").arg(toolbar->accessibleName());
 				button->setAccessibleName(name); button->setToolTip(name);
 			}

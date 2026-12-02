@@ -15,7 +15,11 @@ scripts and checks the textures they use.
 ## Open files
 
 Choose **Code** on the rail, or press <kbd>Ctrl</kbd>+<kbd>7</kbd>
-(<kbd>Cmd</kbd> on macOS). With a project open:
+(<kbd>Cmd</kbd> on macOS). The page header holds **New File**, **Refresh
+Tree**, **Save**, **Build**, **Find in Project** and **Index Code**, while the
+left sidebar folds down to its **Files** and **Outline** icon tabs and the
+**Output** drawer along the foot stays collapsed until diagnostics, search
+results or quick info need it. With a project open:
 
 - The **Files** tab lists the project's source and text files. The list fills
   in the background; **Refresh Tree** scans again after you add files outside

@@ -2,6 +2,9 @@
 
 #include "app/dialog_screen_fit.h"
 #include "app/model_viewport.h"
+#include "app/studio_icons.h"
+#include "app/studio_layout.h"
+#include "app/studio_widgets.h"
 #include "core/model_file_io.h"
 
 #include <QAction>
@@ -44,22 +47,22 @@ ModelDesignDialog::ModelDesignDialog(QWidget* parent) : QDialog(parent)
 	auto* layout = new QVBoxLayout(this);
 	auto* tools = new QToolBar(QCoreApplication::translate("SlopStudioModelDesignDialog", "Model design actions"));
 	tools->setAccessibleName(QCoreApplication::translate("SlopStudioModelDesignDialog", "Model design actions"));
-	tools->setToolButtonStyle(Qt::ToolButtonTextOnly);
-	const auto action = [&](const QString& text, const QString& name, auto callback) {
-		auto* result = tools->addAction(text);
+	tools->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+	const auto action = [&](const QString& icon, const QString& text, const QString& name, auto callback) {
+		auto* result = tools->addAction(studioIcon(icon), text);
 		result->setObjectName(name);
 		connect(result, &QAction::triggered, this, callback);
 		return result;
 	};
-	action(QCoreApplication::translate("SlopStudioModelDesignDialog", "Open Design…"), QStringLiteral("openModelDesign"),
+	action(QStringLiteral("folder-open"), QCoreApplication::translate("SlopStudioModelDesignDialog", "Open Design…"), QStringLiteral("openModelDesign"),
 	       [this]() { openDesign(); });
-	action(QCoreApplication::translate("SlopStudioModelDesignDialog", "Save Design…"), QStringLiteral("saveModelDesign"),
+	action(QStringLiteral("save"), QCoreApplication::translate("SlopStudioModelDesignDialog", "Save Design…"), QStringLiteral("saveModelDesign"),
 	       [this]() { saveDesign(); });
 	tools->addSeparator();
 	m_undoAction =
-	    action(QCoreApplication::translate("SlopStudioModelDesignDialog", "Undo"), QStringLiteral("undoModelDesign"), [this]() { undo(); });
+	    action(QStringLiteral("undo"), QCoreApplication::translate("SlopStudioModelDesignDialog", "Undo"), QStringLiteral("undoModelDesign"), [this]() { undo(); });
 	m_redoAction =
-	    action(QCoreApplication::translate("SlopStudioModelDesignDialog", "Redo"), QStringLiteral("redoModelDesign"), [this]() { redo(); });
+	    action(QStringLiteral("redo"), QCoreApplication::translate("SlopStudioModelDesignDialog", "Redo"), QStringLiteral("redoModelDesign"), [this]() { redo(); });
 	m_undoAction->setShortcut(QKeySequence::Undo);
 	m_redoAction->setShortcut(QKeySequence::Redo);
 	m_undoAction->setShortcutContext(Qt::WidgetWithChildrenShortcut);
@@ -67,13 +70,13 @@ ModelDesignDialog::ModelDesignDialog(QWidget* parent) : QDialog(parent)
 	addAction(m_undoAction);
 	addAction(m_redoAction);
 	tools->addSeparator();
-	m_exportMd3 = action(QCoreApplication::translate("SlopStudioModelDesignDialog", "Export MD3…"), QStringLiteral("exportDesignMd3"),
+	m_exportMd3 = action(QStringLiteral("export"), QCoreApplication::translate("SlopStudioModelDesignDialog", "Export MD3…"), QStringLiteral("exportDesignMd3"),
 	                     [this]() { exportDesign(QStringLiteral("md3")); });
-	m_exportObj = action(QCoreApplication::translate("SlopStudioModelDesignDialog", "Export OBJ…"), QStringLiteral("exportDesignObj"),
+	m_exportObj = action(QStringLiteral("export"), QCoreApplication::translate("SlopStudioModelDesignDialog", "Export OBJ…"), QStringLiteral("exportDesignObj"),
 	                     [this]() { exportDesign(QStringLiteral("obj")); });
-	m_stageAction = action(QCoreApplication::translate("SlopStudioModelDesignDialog", "Stage in Package"),
+	m_stageAction = action(QStringLiteral("package"), QCoreApplication::translate("SlopStudioModelDesignDialog", "Stage in Package"),
 	                       QStringLiteral("stageModelDesign"), [this]() { stage(false); });
-	m_placeAction = action(QCoreApplication::translate("SlopStudioModelDesignDialog", "Stage and Place"),
+	m_placeAction = action(QStringLiteral("map"), QCoreApplication::translate("SlopStudioModelDesignDialog", "Stage and Place"),
 	                       QStringLiteral("placeModelDesign"), [this]() { stage(true); });
 	m_stageAction->setToolTip(QCoreApplication::translate("SlopStudioModelDesignDialog",
 	                                                      "Add the generated MD3 to the package plan. Save the package separately."));
@@ -81,7 +84,7 @@ ModelDesignDialog::ModelDesignDialog(QWidget* parent) : QDialog(parent)
 	    "SlopStudioModelDesignDialog",
 	    "Stage the MD3 and add one undoable misc_model entity to the current Quake III map. Save the map and package separately."));
 	layout->addWidget(tools);
-	auto* bake = tools->addAction(QCoreApplication::translate("SlopStudioModelDesignDialog", "Edit as Mesh"));
+	auto* bake = tools->addAction(studioIcon(QStringLiteral("cube")), QCoreApplication::translate("SlopStudioModelDesignDialog", "Edit as Mesh"));
 	bake->setObjectName(QStringLiteral("editDesignAsMesh"));
 	bake->setToolTip(QCoreApplication::translate("SlopStudioModelDesignDialog", "Open a baked copy in the mesh editor. Primitive parameters stay in this design source."));
 	connect(bake, &QAction::triggered, this, [this]() { if (editMesh) { editMesh(buildModelDesignMesh(m_design)); } });
@@ -90,7 +93,7 @@ ModelDesignDialog::ModelDesignDialog(QWidget* parent) : QDialog(parent)
 	m_contextLabel->setTextFormat(Qt::PlainText);
 	m_contextLabel->setAccessibleName(QCoreApplication::translate("SlopStudioModelDesignDialog", "Model design project context"));
 	layout->addWidget(m_contextLabel);
-	auto* splitter = new QSplitter;
+	auto* splitter = createSplitter(Qt::Horizontal, QStringLiteral("designWorkbench"), QCoreApplication::translate("SlopStudioModelDesignDialog", "Model design layout"));
 	auto* partPanel = new QWidget;
 	auto* partLayout = new QVBoxLayout(partPanel);
 	partLayout->setContentsMargins(0, 0, 0, 0);
@@ -102,21 +105,24 @@ ModelDesignDialog::ModelDesignDialog(QWidget* parent) : QDialog(parent)
 	partLayout->addWidget(m_parts, 1);
 	auto* partTools = new QToolBar(QCoreApplication::translate("SlopStudioModelDesignDialog", "Part actions"));
 	partTools->setAccessibleName(QCoreApplication::translate("SlopStudioModelDesignDialog", "Part actions"));
+	partTools->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
 	const QStringList primitiveIds{QStringLiteral("box"), QStringLiteral("cylinder"), QStringLiteral("plane")};
+	const QStringList primitiveIcons{QStringLiteral("cube"), QStringLiteral("shape-cylinder"), QStringLiteral("patch-plane")};
 	const QStringList primitiveNames{QCoreApplication::translate("SlopStudioModelDesignDialog", "Box"),
 	                                 QCoreApplication::translate("SlopStudioModelDesignDialog", "Cylinder"),
 	                                 QCoreApplication::translate("SlopStudioModelDesignDialog", "Plane")};
 	for (int i = 0; i < primitiveIds.size(); ++i) {
-		auto* add = partTools->addAction(primitiveNames[i]);
+		auto* add = partTools->addAction(studioIcon(primitiveIcons[i]), primitiveNames[i]);
 		add->setToolTip(QCoreApplication::translate("SlopStudioModelDesignDialog", "Add a %1 part").arg(primitiveNames[i]));
 		connect(add, &QAction::triggered, this, [this, id = primitiveIds[i]]() { addPart(id); });
 	}
 	partLayout->addWidget(partTools);
 	auto* editTools = new QToolBar(QCoreApplication::translate("SlopStudioModelDesignDialog", "Part management"));
 	editTools->setAccessibleName(QCoreApplication::translate("SlopStudioModelDesignDialog", "Part management"));
-	connect(editTools->addAction(QCoreApplication::translate("SlopStudioModelDesignDialog", "Duplicate")), &QAction::triggered, this,
+	editTools->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+	connect(editTools->addAction(studioIcon(QStringLiteral("copy")), QCoreApplication::translate("SlopStudioModelDesignDialog", "Duplicate")), &QAction::triggered, this,
 	        [this]() { duplicatePart(); });
-	connect(editTools->addAction(QCoreApplication::translate("SlopStudioModelDesignDialog", "Remove")), &QAction::triggered, this,
+	connect(editTools->addAction(studioIcon(QStringLiteral("trash")), QCoreApplication::translate("SlopStudioModelDesignDialog", "Remove")), &QAction::triggered, this,
 	        [this]() { removePart(); });
 	partLayout->addWidget(editTools);
 	splitter->addWidget(partPanel);
@@ -134,12 +140,13 @@ ModelDesignDialog::ModelDesignDialog(QWidget* parent) : QDialog(parent)
 	renderMode->setToolTip(QCoreApplication::translate(
 	    "SlopStudioModelDesignDialog", "Inspect texture tiling with a generated checker; project materials are not loaded here."));
 	previewTools->addWidget(renderMode);
-	auto* frame = previewTools->addAction(QCoreApplication::translate("SlopStudioModelDesignDialog", "Frame Design"));
+	auto* frame = previewTools->addAction(studioIcon(QStringLiteral("frame")), QCoreApplication::translate("SlopStudioModelDesignDialog", "Frame Design"));
 	frame->setToolTip(QCoreApplication::translate("SlopStudioModelDesignDialog", "Fit the model design in the preview"));
 	previewLayout->addWidget(previewTools);
 	m_preview = new ModelViewport;
 	m_preview->setObjectName(QStringLiteral("designPreview"));
 	m_preview->setAccessibleName(QCoreApplication::translate("SlopStudioModelDesignDialog", "Model design preview"));
+	m_preview->setShowOrientationGizmo(true);
 	m_preview->setReducedMotion(true);
 	m_preview->setControlsHelp(QCoreApplication::translate(
 	    "SlopStudioModelDesignDialog", "Click a part to select it, or use the parts list. Drag to orbit and use the wheel to zoom."));
@@ -211,10 +218,11 @@ ModelDesignDialog::ModelDesignDialog(QWidget* parent) : QDialog(parent)
 		auto* row = new QWidget;
 		auto* rowLayout = new QVBoxLayout(row);
 		rowLayout->setContentsMargins(0, 0, 0, 0);
+		rowLayout->setSpacing(3);
+		const QStringList axisKeys{QStringLiteral("x"), QStringLiteral("y"), QStringLiteral("z")};
 		for (int i = 0; i < 3; ++i) {
 			auto* spin = new QDoubleSpinBox;
 			fields[i] = spin;
-			spin->setDecimals(6);
 			spin->setRange(minimum, maximum);
 			spin->setSingleStep(8);
 			const QString axis = QStringList{QStringLiteral("X"), QStringLiteral("Y"), QStringLiteral("Z")}[i];
@@ -223,6 +231,7 @@ ModelDesignDialog::ModelDesignDialog(QWidget* parent) : QDialog(parent)
 			spin->setToolTip(label + QLatin1Char(' ') + axis);
 			spin->setPrefix(axis + QLatin1Char(' '));
 			spin->setKeyboardTracking(false);
+			styleAxisSpinBox(spin, axisKeys[i], QString(), 2);
 			rowLayout->addWidget(spin);
 		}
 		form->addRow(label, row);
@@ -233,7 +242,7 @@ ModelDesignDialog::ModelDesignDialog(QWidget* parent) : QDialog(parent)
 	const auto scalar = [&](const QString& label, const QString& id, double minimum, double maximum, double step) {
 		auto* spin = new QDoubleSpinBox;
 		spin->setObjectName(id);
-		spin->setDecimals(6);
+		spin->setDecimals(2);
 		spin->setRange(minimum, maximum);
 		spin->setSingleStep(step);
 		spin->setKeyboardTracking(false);

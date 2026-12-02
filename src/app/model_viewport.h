@@ -164,6 +164,11 @@ public:
 	[[nodiscard]] bool showGrid() const;
 	void setShowAxes(bool show);
 	[[nodiscard]] bool showAxes() const;
+	// Compact interactive Blender-style RGB orientation triad in the top-trailing
+	// corner. Clicking an axis snaps the camera along it. Off by default so
+	// editors with their own navigation gizmo (Mesh Editor) never double-draw.
+	void setShowOrientationGizmo(bool show);
+	[[nodiscard]] bool showOrientationGizmo() const { return m_showOrientationGizmo; }
 	void setShowEdges(bool show);
 	[[nodiscard]] bool showEdges() const;
 	// For meshes made of polygon fans, such as a map preview: an edge two
@@ -1048,6 +1053,10 @@ private:
 	void paintNoGeometryState(QPainter& painter, const Palette& palette) const;
 	void paintGround(QPainter& painter, const Palette& palette) const;
 	void paintAxes(QPainter& painter, const Palette& palette) const;
+	[[nodiscard]] QRectF orientationGizmoRect() const;
+	[[nodiscard]] int orientationGizmoHit(const QPointF& point, bool* positiveOut = nullptr) const;
+	void paintOrientationGizmo(QPainter& painter, const Palette& palette) const;
+	void snapCameraToAxis(int axis, bool positive);
 	void paintTriangles(QPainter& painter, const Palette& palette);
 	[[nodiscard]] GeometryKey currentGeometryKey(bool textured, bool moving) const;
 	[[nodiscard]] FlagsKey currentFlagsKey() const;
@@ -1353,6 +1362,9 @@ private:
 	void cancelSkinPaintStroke();
 	// Hidden views do not tick playback; showing them resumes it in place.
 	bool m_playbackHidden = false;
+	bool m_showOrientationGizmo = false;
+	int m_gizmoHoverAxis = -1;
+	bool m_gizmoHoverPositive = true;
 	// The source image each converted surface, Game preview and glow image
 	// came from, so unchanged images are not converted again.
 	QHash<int, qint64> m_surfaceSkinSources, m_gameSkinSources, m_gameGlowSources;

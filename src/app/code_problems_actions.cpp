@@ -9,6 +9,7 @@
 #include "app/code_index_worker.h"
 #include "app/studio_icons.h"
 #include "app/studio_layout.h"
+#include "app/studio_widgets.h"
 #include "app/syntax_highlight.h"
 #include "core/advanced_studio.h"
 #include "core/build_pipeline.h"
@@ -238,6 +239,9 @@ void ApplicationShell::refreshCodeDiagnostics()
 	if (m_codeProblems) {
 		m_codeProblems->setVisible(false);
 	}
+	if (m_codeOutputDrawer) {
+		m_codeOutputDrawer->setTitle(tr("Output"));
+	}
 	const bool project = m_codeProblemsScope == CodeProblemsScope::Project;
 	if (project && m_codeIndexWorker && m_codeIndexWorker->busy() && m_codeProblemsIndexWait) {
 		m_codeProblemsIndexWait->start();
@@ -289,11 +293,17 @@ void ApplicationShell::refreshCodeDiagnostics()
 		m_codeProblemMarks.push_back({marker.line, marker.column, marker.length, marker.message});
 	}
 	// The count beside the readout, shown while there is something to count.
+	const int count = static_cast<int>(markers.size());
 	if (m_codeProblems) {
-		const int count = static_cast<int>(markers.size());
 		m_codeProblems->setText(tr("%n problem(s)", nullptr, count));
 		m_codeProblems->setAccessibleDescription(m_codeProblems->text());
 		m_codeProblems->setVisible(count > 0);
+	}
+	if (m_codeOutputDrawer) {
+		m_codeOutputDrawer->setTitle(count > 0 ? tr("Output · %n problem(s)", nullptr, count) : tr("Output"));
+		if (count > 0 && !m_codeOutputDrawer->isExpanded()) {
+			m_codeOutputDrawer->setExpanded(true);
+		}
 	}
 	if (project) { appendCodeProjectProblems(); }
 	restorePlace();

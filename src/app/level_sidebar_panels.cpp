@@ -15,6 +15,7 @@
 #include "app/studio_layout.h"
 #include "app/studio_sidebar.h"
 #include "app/studio_theme.h"
+#include "app/studio_widgets.h"
 #include "core/level_entity_colour.h"
 #include "core/level_idtech4.h"
 #include "core/entity_builtin_catalogue.h"
@@ -1184,9 +1185,9 @@ QWidget* ApplicationShell::buildLevelTransformPanel()
 		spin->setRange(size ? 0.0 : -131072.0, 131072.0);
 		spin->setDecimals(2);
 		spin->setKeyboardTracking(false);
-		spin->setButtonSymbols(QAbstractSpinBox::NoButtons);
 		spin->setAlignment(Qt::AlignRight);
 		spin->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+		styleAxisSpinBox(spin, QStringList {QStringLiteral("x"), QStringLiteral("y"), QStringLiteral("z")}.at(axis), QString(), 2);
 		const QString axisName = QStringList {tr("X"), tr("Y"), tr("Z")}.at(axis);
 		spin->setAccessibleName(size ? tr("Size along %1").arg(axisName) : tr("Centre %1").arg(axisName));
 		spin->setToolTip(size ? tr("The selection's size along %1, in map units. A new size keeps its lower corner where it is.").arg(axisName)

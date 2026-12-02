@@ -325,6 +325,7 @@ void ApplicationShell::refreshLevelGamePackControls()
 		const bool quakeFamily = m_levelMapDocument.format == LevelMapFormat::QuakeMap || m_levelMapDocument.format == LevelMapFormat::Quake3Map;
 		m_levelMapSyncModsButton->setEnabled(quakeFamily && m_activeLevelPack.valid);
 	}
+	refreshLevelMapContextPill();
 }
 
 void ApplicationShell::setActiveLevelGamePack(const QString& gamePackId, const QStringList& modPackIds, bool syncMapMods, bool userChosen)

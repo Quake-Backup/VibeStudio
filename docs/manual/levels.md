@@ -100,10 +100,9 @@ dhewm3 / RBDOOM-3-BFG Extensions, Quake 4: The Awakening (`q4xbase`) and Q4Max).
 
 | Area | What it holds |
 | --- | --- |
-| Header | **Dependencies**, **Package Map**, **Save**, **New Map**, **Generate**, **Edit with AI**, **Open Map** |
-| Document bar | The map path, the WAD's map list, the engine list, **Reload**, the compiler profile, **Run Profile**, **Copy CLI** |
-| Left sidebar | **Outliner**, **Shapes**, **Entities**, **Textures**, **Models**, **Sounds**, **Prefabs** |
-| Centre | The view toolbar; the tool bar (**Select**, **Translate**, **Rotate**, **Draw Brush**, **Clip**, **Paint**, **Sample**, **UV**, **Draw Sector**) with the grouped authoring menus; the material strip; the 2D and 3D views; and a readout of what is under the pointer |
+| Header | Map context button (click for map path, engine, game packs, compiler profile, **Reload**, **Run Profile**, **Copy CLI**, **Dependencies**, **Package Map**, **New Map**, **Generate** and **Edit with AI**), WAD map list (when a Doom WAD is open), **Save** and **Open Map** |
+| Left sidebar | **Outliner**, **Shapes**, **Entities**, **Textures**, **Models**, **Sounds**, **Prefabs** (folds automatically on narrower windows so the viewport keeps the room) |
+| Centre | The view toolbar (with the multi-toggle **Show** popover); the tool bar (**Select**, **Translate**, **Rotate**, **Draw Brush**, **Clip**, **Paint**, **Sample**, **UV**, **Draw Sector**) with the grouped authoring menus; the 2D and 3D views (with the contextual material strip overlaying the top only while painting, sampling or drawing brushes, and an interactive **3D Orientation Gizmo** in the 3D corner); and a single footer showing the pointer readout and 3D preview status |
 | Right sidebar | **Inspector**, **Tools**, **Surfaces**, **Map**, **View**, **Health**, **History** |
 
 ### Use the sidebars

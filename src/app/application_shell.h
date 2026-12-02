@@ -145,11 +145,13 @@ struct ModelOutputRecord;
 class AudioBrowserWorker;
 struct AudioBrowserResult;
 class CodeFindBar;
+class CollapsibleDrawer;
 class CommandPaletteDialog;
 class CompositionChart;
 class DetailDrawer;
 class ElidedLabel;
 class EmptyStateView;
+class StudioPopover;
 class ImagePreviewView;
 class TexturePreviewWorker;
 class PackagePreviewWorker;
@@ -2435,6 +2437,13 @@ private:
 	QLabel* m_aiSoundStatus = nullptr;
 	QToolButton* m_activityToggle = nullptr;
 	QToolButton* m_inspectorToggle = nullptr;
+	QToolButton* m_assistantToggle = nullptr;
+	bool m_workspaceFocused = false;
+	QList<QPointer<StudioSidebar>> m_focusFoldedSidebars;
+	bool m_focusSavedActivity = false;
+	bool m_focusSavedInspector = false;
+	bool m_focusSavedAssistant = false;
+	void toggleFocusWorkspace();
 	QMenu* m_viewMenu = nullptr;
 	QMenu* m_recentMenu = nullptr;
 	// Filters for the lists that had none: each hides rows as the user types.
@@ -2696,6 +2705,20 @@ private:
 	// The toolbar holds the WAD map chooser through this action; it shows only
 	// for a WAD path.
 	QAction* m_levelMapNameAction = nullptr;
+	QToolButton* m_levelMapContextPill = nullptr;
+	StudioPopover* m_levelMapContextPopover = nullptr;
+	StudioPopover* m_levelShowPopover = nullptr;
+	QToolButton* m_levelMaterialTargetsToggle = nullptr;
+	bool m_fittingLevelSidebars = false;
+	void refreshLevelMapContextPill();
+	void fitLevelSidebarsToWidth(StudioSidebar* opened = nullptr);
+	void updateLevelMaterialToolsVisibility();
+	CollapsibleDrawer* m_codeOutputDrawer = nullptr;
+	StudioSidebar* m_codeLeadingSidebar = nullptr;
+	QToolBar* m_shaderToolBar = nullptr;
+	StudioSidebar* m_packageTrailingSidebar = nullptr;
+	StudioSidebar* m_textureTrailingSidebar = nullptr;
+	StudioSidebar* m_audioTrailingSidebar = nullptr;
 	// The WAD whose maps the chooser lists, so it is read once per WAD.
 	QString m_levelMapNamesPath;
 	QComboBox* m_levelMapEngine = nullptr;

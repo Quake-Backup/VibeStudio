@@ -903,9 +903,9 @@ QToolBar QToolButton:pressed { background: @accentSubtle; color: @selectionText;
 QToolBar QToolButton:checked { background: @accentSubtle; color: @selectionText; border-color: @accent; }
 QToolBar QToolButton:focus { border: @fw solid @focus; @barToolFocusPad}
 QToolBar QToolButton:disabled { color: @textFaint; }
-QToolBar#pageToolBar { background: @surface; border-bottom: 1px solid @borderSubtle; padding: 4px 14px; spacing: 4px; }
+QToolBar#pageToolBar { background: @surface; border-bottom: 1px solid @borderSubtle; padding: 2px 10px; spacing: 3px; }
 QToolBar QLabel { color: @textMuted; padding: 0 4px; }
-QToolBar#studioToolBar { padding: 3px 8px 3px 4px; spacing: 1px; }
+QToolBar#studioToolBar { padding: 2px 6px 2px 4px; spacing: 1px; }
 QToolBar#studioToolBar QMenuBar { background: transparent; border: none; padding: 0px; }
 QToolBar#studioToolBar QToolButton[runCommand="true"] { padding: 4px 10px 4px 8px; }
 QToolBar#studioToolBar QToolButton[runCommand="true"][layoutDirection="1"] { padding: 4px 8px 4px 10px; }
@@ -977,14 +977,24 @@ QToolButton:pressed { background: @accentSubtle; }
 QToolButton:checked { background: @accentSubtle; color: @selectionText; border-color: @accent; }
 QToolButton:focus { border: @fw solid @focus; @toolFocusPad}
 QToolButton:disabled { color: @textFaint; }
+QToolButton[popupMode="1"] { padding-right: 18px; }
+QToolButton::menu-button { background: transparent; border: none; border-left: 1px solid @borderSubtle; width: 16px; border-top-right-radius: @radiusSmall; border-bottom-right-radius: @radiusSmall; }
+QToolButton::menu-button:hover { background: @panelRaised; }
 QToolButton#qt_toolbar_ext_button { padding: 0px; margin: 0px; }
 QToolButton[segment="true"] { background: @input; border: @bw solid @border; border-radius: 0px; padding: 3px 10px; }
 QToolButton[segment="true"]:hover { background: @rowHover; }
 QToolButton[segment="true"]:checked { background: @accentSubtle; color: @selectionText; border-color: @accent; }
 QToolButton[segmentPosition="first"] { border-top-left-radius: @radiusSmall; border-bottom-left-radius: @radiusSmall; }
 QToolButton[segmentPosition="last"] { border-top-right-radius: @radiusSmall; border-bottom-right-radius: @radiusSmall; }
+QToolButton[segmentPosition="only"] { border-radius: @radiusSmall; }
+QToolButton#mapContextPill { background: @input; color: @text; border: @bw solid @border; border-radius: @radiusSmall; padding: 2px 8px; }
+QToolButton#mapContextPill:hover { background: @panelRaised; border-color: @borderStrong; }
+QToolButton#mapContextPill:checked { background: @accentSubtle; border-color: @accent; color: @selectionText; }
 
 QLineEdit, QAbstractSpinBox { background: @input; color: @text; border: @bw solid @border; border-radius: @radiusSmall; padding: @padV 8px; min-height: @controlContent; selection-background-color: @accent; selection-color: @accentText; }
+QAbstractSpinBox[axis="x"] { border-left: 3px solid @danger; padding-left: 6px; }
+QAbstractSpinBox[axis="y"] { border-left: 3px solid @stateSuccess; padding-left: 6px; }
+QAbstractSpinBox[axis="z"] { border-left: 3px solid @stateInfo; padding-left: 6px; }
 QPlainTextEdit, QTextEdit { background: @input; color: @text; border: @bw solid @borderSubtle; border-radius: @radiusSmall; selection-background-color: @accent; selection-color: @accentText; }
 QLineEdit:hover, QAbstractSpinBox:hover { border-color: @borderStrong; }
 QLineEdit:focus, QAbstractSpinBox:focus { border: @fw solid @focus; @fieldFocusPad}
@@ -1126,7 +1136,14 @@ QLabel#noticeText { color: @text; }
 
 QPlainTextEdit#codeEditor { border: none; border-radius: 0px; }
 
-QToolBar#viewportToolBar { background: @panel; border-bottom: 1px solid @borderSubtle; padding: 3px 8px; }
+QToolBar#viewportToolBar { background: @panel; border-bottom: 1px solid @borderSubtle; padding: 2px 6px; spacing: 2px; }
+QWidget#levelMaterialTools { background: @panel; border-bottom: 1px solid @border; }
+QWidget#levelViewportFooter { background: @appBackground; border-top: 1px solid @borderSubtle; }
+QFrame#studioPopover { background: @panel; border: @bw solid @borderStrong; border-radius: @radius; }
+QFrame#studioPopover[floatingPanel="true"] { background: transparent; border: none; }
+QWidget#collapsibleDrawerBar { background: @appBackground; border-top: 1px solid @borderSubtle; border-bottom: 1px solid @borderSubtle; }
+QToolButton#collapsibleDrawerToggle { background: transparent; color: @textMuted; border: @bw solid transparent; border-radius: @radiusSmall; padding: 2px 6px; font-weight: 600; }
+QToolButton#collapsibleDrawerToggle:hover { background: @panelRaised; color: @text; }
 QToolButton#commandSearchButton { background: @input; color: @textMuted; border: @bw solid @borderSubtle; border-radius: @radius; padding: 3px 8px 3px 10px; text-align: left; }
 QToolButton#commandSearchButton:hover { background: @rowHover; border-color: @border; color: @text; }
 QToolButton#commandSearchButton:focus { border: @fw solid @focus; }

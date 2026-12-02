@@ -1018,8 +1018,8 @@ PageHeader::PageHeader(const QString& iconName, const QString& title, QWidget* p
 	// state and actions. The rail already says where the user is, so the
 	// header stays a slim context bar rather than a two-line banner.
 	auto* root = new QHBoxLayout(this);
-	root->setContentsMargins(14, 7, 12, 7);
-	root->setSpacing(10);
+	root->setContentsMargins(12, 4, 10, 4);
+	root->setSpacing(8);
 
 	m_icon = new QLabel;
 	m_icon->setObjectName(QStringLiteral("pageIcon"));
@@ -1192,6 +1192,51 @@ void setActionFolded(QPushButton* button, bool folded)
 	}
 }
 
+bool isFoldableToolAction(const QToolButton* button)
+{
+	if (!button || button->icon().isNull() || button->isHidden()) {
+		return false;
+	}
+	return button->property("unfoldedStyle").isValid() || button->toolButtonStyle() != Qt::ToolButtonIconOnly;
+}
+
+int foldedToolWidth(const QToolButton* button)
+{
+	QStyleOptionToolButton option;
+	option.initFrom(button);
+	option.icon = button->icon();
+	option.iconSize = button->iconSize();
+	option.toolButtonStyle = Qt::ToolButtonIconOnly;
+	return button->style()->sizeFromContents(QStyle::CT_ToolButton, &option, button->iconSize(), button).width();
+}
+
+void setToolActionFolded(QToolButton* button, bool folded)
+{
+	if (!button->property("unfoldedStyle").isValid() && button->toolButtonStyle() != Qt::ToolButtonIconOnly) {
+		button->setProperty("unfoldedStyle", static_cast<int>(button->toolButtonStyle()));
+	}
+	const auto unfolded = static_cast<Qt::ToolButtonStyle>(
+		button->property("unfoldedStyle").isValid() ? button->property("unfoldedStyle").toInt() : static_cast<int>(Qt::ToolButtonTextBesideIcon));
+	const Qt::ToolButtonStyle target = folded ? Qt::ToolButtonIconOnly : unfolded;
+	if (button->toolButtonStyle() != target) {
+		button->setToolButtonStyle(target);
+	}
+	const QString label = withoutMnemonic(button->text());
+	if (folded) {
+		if (!button->property("tipBeforeFold").isValid()) {
+			button->setProperty("tipBeforeFold", button->toolTip());
+		}
+		const QString tip = button->property("tipBeforeFold").toString();
+		button->setToolTip(tip.isEmpty() || tip == label ? label : QStringLiteral("%1\n%2").arg(label, tip));
+	} else if (button->property("tipBeforeFold").isValid()) {
+		button->setToolTip(button->property("tipBeforeFold").toString());
+		button->setProperty("tipBeforeFold", QVariant());
+	}
+	if (button->accessibleName().isEmpty() && !label.isEmpty()) {
+		button->setAccessibleName(label);
+	}
+}
+
 } // namespace
 
 QVector<QPushButton*> PageHeader::foldableActions() const
@@ -1215,6 +1260,12 @@ QSize PageHeader::minimumSizeHint() const
 			hint.rwidth() -= std::max(0, button->minimumSizeHint().width() - foldedActionWidth(button));
 		}
 	}
+	for (int index = 0; index < m_actionLayout->count(); ++index) {
+		auto* tool = qobject_cast<QToolButton*>(m_actionLayout->itemAt(index)->widget());
+		if (isFoldableToolAction(tool) && tool->toolButtonStyle() != Qt::ToolButtonIconOnly) {
+			hint.rwidth() -= std::max(0, tool->minimumSizeHint().width() - foldedToolWidth(tool));
+		}
+	}
 	return hint;
 }
 
@@ -1231,6 +1282,13 @@ void PageHeader::fitActions()
 	}
 	m_fitting = true;
 	const QVector<QPushButton*> buttons = foldableActions();
+	QVector<QToolButton*> tools;
+	for (int index = 0; index < m_actionLayout->count(); ++index) {
+		auto* tool = qobject_cast<QToolButton*>(m_actionLayout->itemAt(index)->widget());
+		if (isFoldableToolAction(tool)) {
+			tools << tool;
+		}
+	}
 	const auto fits = [this]() {
 		m_actionLayout->invalidate();
 		layout()->invalidate();
@@ -1241,7 +1299,13 @@ void PageHeader::fitActions()
 	for (QPushButton* button : buttons) {
 		setActionFolded(button, false);
 	}
+	for (QToolButton* tool : tools) {
+		setToolActionFolded(tool, false);
+	}
 	if (!fits()) {
+		for (QToolButton* tool : tools) {
+			setToolActionFolded(tool, true);
+		}
 		for (QPushButton* button : buttons) {
 			if (button->property("variant").toString() != QStringLiteral("primary")) {
 				setActionFolded(button, true);
@@ -2387,25 +2451,34 @@ private:
 		if (!m_bar || !m_leading || !m_centre || !m_bar->isVisible() || !m_leading->isVisible()) {
 			return;
 		}
-		// The widgets after the centre one keep their own widths; what lies
-		// between the end of the leading items and the start of the trailing
-		// ones is shared by the gap and the centre widget.
+		// Measure every action after the centre widget from its sizeHint rather
+		// than its current visibility, because QToolBar hides overflowed items
+		// and skipping them would keep the trailing buttons trapped behind '>'.
 		int trailingWidth = 0;
-		const int centreStart = leadingEdgeOf(m_centre);
-		for (QWidget* child : m_bar->findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly)) {
-			if (!child->isVisible() || child == m_centre || child == m_leading || leadingEdgeOf(child) <= centreStart
-				|| (child->sizePolicy().horizontalPolicy() & QSizePolicy::ExpandFlag)) {
+		bool afterCentre = false;
+		for (QAction* action : m_bar->actions()) {
+			if (!action || !action->isVisible()) {
 				continue;
 			}
-			trailingWidth += child->width() + 2;
+			QWidget* widget = m_bar->widgetForAction(action);
+			if (widget == m_centre) {
+				afterCentre = true;
+				continue;
+			}
+			if (!afterCentre || !widget || widget == m_leading
+				|| (widget->sizePolicy().horizontalPolicy() & QSizePolicy::ExpandFlag)) {
+				continue;
+			}
+			trailingWidth += std::max(widget->sizeHint().width(), widget->minimumSizeHint().width()) + 3;
 		}
 		const int start = leadingEdgeOf(m_leading);
-		const int available = m_bar->width() - start - trailingWidth - 2 * kGap;
+		const int available = m_bar->width() - start - trailingWidth - 2 * kGap - 10;
 		const double scale = std::clamp(currentStudioTheme().textScalePercent, 50, 400) / 100.0;
 		const int minimum = m_centre->minimumSizeHint().width();
-		const int preferred = std::max(m_centre->sizeHint().width(), static_cast<int>(m_bar->width() * 0.30));
-		const int widest = std::max(minimum, static_cast<int>(520 * scale));
-		const int width = std::max(minimum, std::min({preferred, widest, available}));
+		const int preferred = std::min(m_centre->sizeHint().width(), static_cast<int>(m_bar->width() * 0.25));
+		const int widest = std::max(minimum, static_cast<int>(440 * scale));
+		const int clampedAvailable = std::max(minimum, available);
+		const int width = std::max(minimum, std::min({std::max(minimum, preferred), widest, clampedAvailable}));
 		const int centred = (m_bar->width() - width) / 2;
 		const int gap = std::clamp(centred - start, kGap, std::max(kGap, available + kGap - width));
 		if (m_centre->width() != width || m_centre->minimumWidth() != width) {
@@ -2485,9 +2558,77 @@ QPushButton* createButton(const QString& text, const QString& iconName, const QS
 	return button;
 }
 
+namespace {
+
+// A 6-pixel interactive splitter handle that paints as a crisp 1-pixel Blender-style
+// hairline until hovered or dragged, eliminating thick visual gutters between panes.
+class StudioSplitterHandle final : public QSplitterHandle {
+public:
+	StudioSplitterHandle(Qt::Orientation orientation, QSplitter* parent)
+		: QSplitterHandle(orientation, parent)
+	{
+		setAttribute(Qt::WA_Hover, true);
+	}
+
+protected:
+	void enterEvent(QEnterEvent* event) override
+	{
+		m_hovered = true;
+		update();
+		QSplitterHandle::enterEvent(event);
+	}
+
+	void leaveEvent(QEvent* event) override
+	{
+		m_hovered = false;
+		update();
+		QSplitterHandle::leaveEvent(event);
+	}
+
+	void paintEvent(QPaintEvent*) override
+	{
+		const StudioThemeTokens& theme = currentStudioTheme();
+		const StudioThemeColors& c = theme.colors;
+		QPainter painter(this);
+		const bool active = m_hovered || underMouse();
+		if (active) {
+			QColor highlight = c.accent;
+			if (!theme.highContrast) {
+				highlight.setAlpha(155);
+			}
+			painter.fillRect(rect(), highlight);
+			return;
+		}
+		const QColor line = theme.highContrast ? c.border : c.borderSubtle;
+		if (orientation() == Qt::Horizontal) {
+			const int x = width() / 2;
+			painter.fillRect(QRect(x, 0, theme.highContrast ? 2 : 1, height()), line);
+		} else {
+			const int y = height() / 2;
+			painter.fillRect(QRect(0, y, width(), theme.highContrast ? 2 : 1), line);
+		}
+	}
+
+private:
+	bool m_hovered = false;
+};
+
+class StudioSplitter final : public QSplitter {
+public:
+	using QSplitter::QSplitter;
+
+protected:
+	QSplitterHandle* createHandle() override
+	{
+		return new StudioSplitterHandle(orientation(), this);
+	}
+};
+
+} // namespace
+
 QSplitter* createSplitter(Qt::Orientation orientation, const QString& objectName, const QString& accessibleName)
 {
-	auto* splitter = new QSplitter(orientation);
+	auto* splitter = new StudioSplitter(orientation);
 	splitter->setObjectName(objectName);
 	splitter->setAccessibleName(accessibleName);
 	splitter->setChildrenCollapsible(false);

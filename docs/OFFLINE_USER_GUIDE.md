@@ -933,24 +933,28 @@ start closed, so every page gets the full width.
   **View** > **Inspector Panel**.
 - **Assistant** sends questions about your work to an AI model, with the
   context you choose. Until you opt in to AI, it explains what to turn on. Open
-  it with **Tools** > **Assistant**, **View** > **Assistant Panel**, or the AI
-  item in the status bar. See [AI assistant](manual/ai.md).
+  it with the **Assistant** button in the status bar, **Tools** > **Assistant**,
+  **View** > **Assistant Panel**, or the AI item in the status bar. See
+  [AI assistant](manual/ai.md).
 
 Drag a panel by its title bar to move it to the other side or the bottom, or
 use its buttons to float or close it. Open panels return at their saved width
-when space permits; long Activity rows shorten to fit. **View** > **Reset Layout**
-restores the default proportions and closes the side panels.
+when space permits; long Activity rows shorten to fit. Choose **View** >
+**Focus Workspace** (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Space</kbd>) to fold
+open sidebars and close open docks so the active canvas takes the window; press
+it again to restore them. **View** > **Reset Layout** restores the default
+proportions and closes the side panels.
 
 ### The status bar
 
 The status bar reports what just happened on its left. On its right:
 
-- The **Activity** and **Inspector** buttons open and close those panels.
-  While anything in the window is busy (a package being scanned, a compile, a
-  preview being drawn) a turning ring appears beside the **Activity** button,
-  the button's label counts the running tasks, and its tooltip names them. The
-  ring fills instead of turning when the work knows how far along it is, and
-  stands still under **Reduce motion**.
+- The **Activity**, **Inspector** and **Assistant** buttons open and close those
+  panels. While anything in the window is busy (a package being scanned, a
+  compile, a preview being drawn) a turning ring appears beside the **Activity**
+  button, the button's label counts the running tasks, and its tooltip names
+  them. The ring fills instead of turning when the work knows how far along it
+  is, and stands still under **Reduce motion**.
 - Five items name the state of your work in words as well as colour: the
   project (**No project** until you open one), the package (**No package**),
   the game installation (**No game**), the compilers (**No compilers**, or how
@@ -972,6 +976,7 @@ opens **Packages**, the compilers item opens the **Build** page's
 | Switch to a page | <kbd>Ctrl</kbd>+<kbd>1</kbd> to <kbd>Ctrl</kbd>+<kbd>9</kbd>, and <kbd>Ctrl</kbd>+<kbd>0</kbd> for Settings |
 | Go back or forward | <kbd>Alt</kbd>+<kbd>Left</kbd>, <kbd>Alt</kbd>+<kbd>Right</kbd> |
 | Preferences (**Appearance and Language**) | <kbd>Ctrl</kbd>+<kbd>,</kbd> |
+| Focus Workspace (hide or restore sidebars and docks) | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Space</kbd> |
 | Run Build Pipeline | <kbd>F7</kbd> |
 | Build and Launch | <kbd>F5</kbd> (in the NetRadiant Custom and NetRadiant profiles, <kbd>F5</kbd> is Run Last Build) |
 | Next or previous build problem | <kbd>F4</kbd>, <kbd>Shift</kbd>+<kbd>F4</kbd> |
@@ -1485,10 +1490,9 @@ dhewm3 / RBDOOM-3-BFG Extensions, Quake 4: The Awakening (`q4xbase`) and Q4Max).
 
 | Area | What it holds |
 | --- | --- |
-| Header | **Dependencies**, **Package Map**, **Save**, **New Map**, **Generate**, **Edit with AI**, **Open Map** |
-| Document bar | The map path, the WAD's map list, the engine list, **Reload**, the compiler profile, **Run Profile**, **Copy CLI** |
-| Left sidebar | **Outliner**, **Shapes**, **Entities**, **Textures**, **Models**, **Sounds**, **Prefabs** |
-| Centre | The view toolbar; the tool bar (**Select**, **Translate**, **Rotate**, **Draw Brush**, **Clip**, **Paint**, **Sample**, **UV**, **Draw Sector**) with the grouped authoring menus; the material strip; the 2D and 3D views; and a readout of what is under the pointer |
+| Header | Map context button (click for map path, engine, game packs, compiler profile, **Reload**, **Run Profile**, **Copy CLI**, **Dependencies**, **Package Map**, **New Map**, **Generate** and **Edit with AI**), WAD map list (when a Doom WAD is open), **Save** and **Open Map** |
+| Left sidebar | **Outliner**, **Shapes**, **Entities**, **Textures**, **Models**, **Sounds**, **Prefabs** (folds automatically on narrower windows so the viewport keeps the room) |
+| Centre | The view toolbar (with the multi-toggle **Show** popover); the tool bar (**Select**, **Translate**, **Rotate**, **Draw Brush**, **Clip**, **Paint**, **Sample**, **UV**, **Draw Sector**) with the grouped authoring menus; the 2D and 3D views (with the contextual material strip overlaying the top only while painting, sampling or drawing brushes, and an interactive **3D Orientation Gizmo** in the 3D corner); and a single footer showing the pointer readout and 3D preview status |
 | Right sidebar | **Inspector**, **Tools**, **Surfaces**, **Map**, **View**, **Health**, **History** |
 
 #### Use the sidebars
@@ -6712,10 +6716,11 @@ stays open.
 
 The page has three columns. **Folders** on the left is the package's folder tree. The entry list in
 the middle shows the current folder, with back, forward and up buttons and a clickable folder path
-above it. The inspector on the right has four tabs:
+above it. The foldable inspector sidebar on the right has four tabs (click the active tab again to
+fold it out of the way):
 
-- **Details**: what is known about the selected entry, such as image size, model frames or sound format.
 - **Preview**: the decoded pixels of an image, sprite or texture, or the text of a text entry.
+- **Details**: what is known about the selected entry, such as image size, model frames or sound format.
 - **Staging**: your staged changes, described in [Stage changes](manual/packages.md#stage-changes).
 - **Overview**: **Composition By Type**, a chart of how the package divides by type and size.
   Select a slice to filter the list to that type.
@@ -7320,10 +7325,11 @@ change the map in memory; save it in **Levels** afterwards (see
    an image and choose **Edit Selected** to edit the mip level or sprite frame
    on screen, keeping its name, WAL flags or patch offsets for export.
    **Open…** in the editor imports a loose image file instead.
-2. Pick a tool from the **Drawing tools** strip beside the canvas, and a
-   section from the editor's inspector list: **Paint**, **Transform**,
-   **Selection**, **Palette**, **Layers**, **Package**, **Export**,
-   **Recovery**, **Adjust** or **Frames**.
+2. Pick a tool from the icon-only **Drawing tools** strip beside the canvas, and
+   choose a section from the foldable inspector rail (or its section list):
+   **Paint**, **Transform**, **Selection**, **Palette**, **Layers**,
+   **Package**, **Export**, **Recovery**, **Adjust** or **Frames**. Click the
+   active rail icon again to fold the inspector and give the canvas full width.
 3. Edit the image, then choose **Save Project** to keep a layered `.vtexture`
    file.
 
@@ -8008,8 +8014,9 @@ one. The viewport draws with your graphics card through OpenGL or Vulkan
 cannot draw):
 
 - Choose **Textured**, **Flat shaded** or **Wireframe**, and tick **Grid**,
-  **Axes**, **Edges** or **Cull backfaces** (turn culling off for single-sided
-  models such as flags).
+  **Axes**, **Edges** or **Cull** (turn backface culling off for single-sided
+  models such as flags). Click an axis on the **3D Orientation Gizmo** in the
+  upper corner to snap the camera to that axis.
 - The view orbits, pans and zooms with the controls of your modeller profile
   (see [Choose your controls](manual/models.md#choose-your-controls)); hover over the view to
   see them. With the viewport focused, arrow keys orbit, <kbd>Shift</kbd>+arrow
@@ -8863,9 +8870,9 @@ is not offered, as its strokes or keys would no longer match.
 
 The oldest mesh copies beyond 32, or beyond 2 GiB in all, are removed at
 startup, never one a running studio is still writing. Turn the notice off with
-**Offer mesh and assembly copies at startup** under **Settings → Getting
-Started → Model Recovery**; the copies stay, and **Model > Recover…** still lists
-them.
+**Offer mesh and assembly copies at startup** under **Settings** > **Appearance
+and Language** > **Startup and Recovery**; the copies stay, and **Model** >
+**Recover…** still lists them.
 
 **Edge → Edge Slide** moves selected chains or loops along surrounding quad
 faces. Follow the preview rails or type a signed fraction, then confirm or
@@ -9839,9 +9846,9 @@ sound as it was.
   copy.
 - With **Keep local recovery copies** ticked, unsaved work is checkpointed in
   the background. **Recoveries…** in the editor, or **File** >
-  **Recover Audio…**, restores a copy as an unsaved draft. Settings >
-  **Getting Started** > **Audio Recovery** controls checkpoints and the offer
-  at start-up.
+  **Recover Audio…**, restores a copy as an unsaved draft. **Settings** >
+  **Appearance and Language** > **Startup and Recovery** controls checkpoints
+  and the offer at start-up.
 - **Export Audio…** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>) writes WAV
   as 8, 16, 24 or 32-bit PCM or 32-bit float, with optional dither for integer
   output. Exporting does not mark the project as saved.
@@ -9971,7 +9978,11 @@ scripts and checks the textures they use.
 ### Open files
 
 Choose **Code** on the rail, or press <kbd>Ctrl</kbd>+<kbd>7</kbd>
-(<kbd>Cmd</kbd> on macOS). With a project open:
+(<kbd>Cmd</kbd> on macOS). The page header holds **New File**, **Refresh
+Tree**, **Save**, **Build**, **Find in Project** and **Index Code**, while the
+left sidebar folds down to its **Files** and **Outline** icon tabs and the
+**Output** drawer along the foot stays collapsed until diagnostics, search
+results or quick info need it. With a project open:
 
 - The **Files** tab lists the project's source and text files. The list fills
   in the background; **Refresh Tree** scans again after you add files outside

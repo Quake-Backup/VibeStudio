@@ -5,6 +5,7 @@
 #include "app/code_editor.h"
 #include "app/code_language_panel.h"
 #include "app/syntax_highlight.h"
+#include "app/studio_widgets.h"
 #include "app/ui_primitives.h"
 
 #include <QCryptographicHash>
@@ -95,7 +96,11 @@ bool ApplicationShell::requestCodeQuickInfo(int offset, bool persistent, const Q
 	if (!m_codeEditor || !m_codeQuickInfo || !hasCodeDocument() || currentMode() != StudioMode::Code) { return false; }
 	if (!persistent && m_codeQuickInfoRequest >= 0 && m_codeQuickInfoPersistent) { return false; }
 	retireCodeQuickInfo({}, false);
-	if (persistent) { m_codeOutputTabs->setCurrentWidget(m_codeQuickInfo); m_codeQuickInfo->view()->setFocus(Qt::ShortcutFocusReason); }
+	if (persistent) {
+		if (m_codeOutputDrawer) { m_codeOutputDrawer->setExpanded(true); }
+		m_codeOutputTabs->setCurrentWidget(m_codeQuickInfo);
+		m_codeQuickInfo->view()->setFocus(Qt::ShortcutFocusReason);
+	}
 	if (!m_codeLanguagePanel || !m_codeLanguagePanel->client()->ready() || !m_codeLanguagePanel->client()->supportsHover()
 		|| !m_codeLanguagePanel->synchronizeNow() || m_codeLanguagePanel->client()->documentVersion(m_codeFilePath) == 0) {
 		// No server shares this file: the project index's declaration and

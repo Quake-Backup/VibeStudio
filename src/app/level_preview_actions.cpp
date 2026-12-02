@@ -30,11 +30,12 @@ QWidget *ApplicationShell::buildLevelPreviewStatus()
 	m_levelPreviewStatus = new QWidget;
 	m_levelPreviewStatus->setObjectName(QStringLiteral("levelPreviewStatus"));
 	auto *layout = new QHBoxLayout(m_levelPreviewStatus);
-	layout->setContentsMargins(6, 3, 6, 3);
-	m_levelPreviewLabel = new QLabel(tr("Open a package or asset folder for material previews."));
+	layout->setContentsMargins(0, 0, 0, 0);
+	layout->setSpacing(6);
+	m_levelPreviewLabel = new ElidedLabel(tr("Open a package or asset folder for material previews."));
 	m_levelPreviewLabel->setObjectName(QStringLiteral("levelPreviewLabel"));
 	m_levelPreviewLabel->setAccessibleName(tr("Level material preview status"));
-	m_levelPreviewLabel->setWordWrap(true);
+	m_levelPreviewLabel->setMinimumWidth(1);
 	layout->addWidget(m_levelPreviewLabel, 1);
 	m_levelPreviewProgress = new QProgressBar;
 	m_levelPreviewProgress->setAccessibleName(tr("Loading level materials"));

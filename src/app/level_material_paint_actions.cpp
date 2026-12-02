@@ -20,8 +20,10 @@ QWidget* ApplicationShell::buildLevelMaterialTools()
 {
 	m_levelMaterialTools = new QWidget;
 	m_levelMaterialTools->setObjectName(QStringLiteral("levelMaterialTools"));
+	m_levelMaterialTools->setAutoFillBackground(true);
+	m_levelMaterialTools->setAttribute(Qt::WA_StyledBackground, true);
 	auto* layout = new QVBoxLayout(m_levelMaterialTools);
-	layout->setContentsMargins(6, 3, 6, 3);
+	layout->setContentsMargins(8, 4, 8, 4);
 	layout->setSpacing(3);
 	auto* row = new QHBoxLayout;
 	layout->addLayout(row);
@@ -49,6 +51,7 @@ QWidget* ApplicationShell::buildLevelMaterialTools()
 	targets->setAccessibleName(tr("Show explicit material targets"));
 	targets->setToolTip(tr("Paint or sample exact faces, patches, walls and flats using the keyboard."));
 	targets->setCheckable(true);
+	m_levelMaterialTargetsToggle = targets;
 	row->addWidget(targets);
 	auto* explicitTargets = new QWidget;
 	auto* explicitLayout = new QHBoxLayout(explicitTargets);
@@ -68,7 +71,10 @@ QWidget* ApplicationShell::buildLevelMaterialTools()
 	auto* sample = button(QStringLiteral("levelSampleTarget"), tr("Sample Target"));
 	layout->addWidget(explicitTargets);
 	explicitTargets->hide();
-	connect(targets, &QToolButton::toggled, explicitTargets, &QWidget::setVisible);
+	connect(targets, &QToolButton::toggled, this, [this, explicitTargets](bool checked) {
+		explicitTargets->setVisible(checked);
+		updateLevelMaterialToolsVisibility();
+	});
 	const auto run = [this](bool sampling) {
 		QVector<LevelMaterialTarget> selected;
 		QString error;
@@ -118,6 +124,7 @@ QWidget* ApplicationShell::buildLevelMaterialTools()
 		const QSignalBlocker blocker(m_levelMaterialTool);
 		m_levelMaterialTool->setCurrentIndex(m_levelMap3D->brushDrawTool() ? 3 : static_cast<int>(m_levelMap3D->surfaceTool()));
 		refreshLevelToolShelf();
+		updateLevelMaterialToolsVisibility();
 	});
 	connect(m_levelMap3D, &ModelViewport::surfaceSampleRequested, this, [this](int triangle) {
 		if (triangle < 0 || triangle >= m_levelPreviewMaterialTargets.size()) { return; }
@@ -221,6 +228,7 @@ void ApplicationShell::setLevelMaterialTool(int tool)
 			m_levelMaterialTool->setCurrentIndex(3);
 		}
 		refreshLevelToolShelf();
+		updateLevelMaterialToolsVisibility();
 		showLevelMaterialPaintMessage(tr("Draw Brush · Drag a footprint; wheel changes depth. Release creates the brush; Escape cancels.")); return;
 	}
 	m_levelMap3D->setSurfaceTool(static_cast<ModelViewportSurfaceTool>(tool));
@@ -228,8 +236,33 @@ void ApplicationShell::setLevelMaterialTool(int tool)
 		const QSignalBlocker blocker(m_levelMaterialTool);
 		m_levelMaterialTool->setCurrentIndex(tool);
 	}
+	updateLevelMaterialToolsVisibility();
 	showLevelMaterialPaintMessage(tool == 1 ? tr("Paint %1 · Drag across surfaces; release to apply. Escape cancels.").arg(m_levelPaintMaterial)
 		: tool == 2 ? tr("Sample a surface to choose its material.") : tr("Camera navigation follows your editor profile."));
+}
+
+void ApplicationShell::updateLevelMaterialToolsVisibility()
+{
+	if (!m_levelMaterialTools) { return; }
+	const bool udmfEditable = m_levelMapDocument.format == LevelMapFormat::DoomWad
+		&& m_levelMapDocument.doomFormat == LevelMapDoomFormat::Udmf && m_levelMapDocument.doomUdmf != nullptr;
+	const bool editable = m_levelMapDocument.format == LevelMapFormat::QuakeMap
+		|| m_levelMapDocument.format == LevelMapFormat::Quake3Map || levelMapDoomEditable() || udmfEditable;
+	const bool toolActive = m_levelMap3D && (m_levelMap3D->surfaceTool() != ModelViewportSurfaceTool::None
+		|| m_levelMap3D->brushDrawTool() || m_levelMap3D->surfaceStrokeActive() || m_levelMap3D->materialStrokeActive());
+	const bool targetsOpen = m_levelMaterialTargetsToggle && m_levelMaterialTargetsToggle->isChecked();
+	const bool show = editable && (toolActive || m_levelMaterialStroke || bool(m_levelSurfaceStroke) || targetsOpen);
+	m_levelMaterialTools->setVisible(show);
+	if (show) {
+		if (QWidget* host = m_levelMaterialTools->parentWidget(); host && host->width() > 0) {
+			if (QLayout* layout = m_levelMaterialTools->layout()) {
+				layout->activate();
+			}
+			const int height = std::min(std::max(1, host->height()), std::max(28, m_levelMaterialTools->sizeHint().height()));
+			m_levelMaterialTools->setGeometry(0, 0, host->width(), height);
+		}
+		m_levelMaterialTools->raise();
+	}
 }
 
 void ApplicationShell::refreshLevelMaterialTools(const QVector<LevelMapTextureUse>* textureUses)
@@ -239,10 +272,6 @@ void ApplicationShell::refreshLevelMaterialTools(const QVector<LevelMapTextureUs
 		&& m_levelMapDocument.doomFormat == LevelMapDoomFormat::Udmf && m_levelMapDocument.doomUdmf != nullptr;
 	const bool editable = m_levelMapDocument.format == LevelMapFormat::QuakeMap
 		|| m_levelMapDocument.format == LevelMapFormat::Quake3Map || levelMapDoomEditable() || udmfEditable;
-	// The row stays up while the map is editable: showing it only for some
-	// tools would resize the camera on every tool change and cancel a held
-	// gesture, as a changing status line would.
-	m_levelMaterialTools->setVisible(editable);
 	m_levelMap3D->setMaterialGesturesEnabled(editable);
 	if (m_levelPaintContextSerial != m_levelMapLoadSerial) {
 		m_levelPaintContextSerial = m_levelMapLoadSerial;
@@ -253,6 +282,7 @@ void ApplicationShell::refreshLevelMaterialTools(const QVector<LevelMapTextureUs
 	if (m_levelMaterialStroke && (m_levelStrokeSerial != m_levelMapLoadSerial || m_levelStrokeRevision != m_levelMapDocument.revision)) {
 		m_levelMap3D->finishSurfaceStroke(false);
 	}
+	updateLevelMaterialToolsVisibility();
 	const QSignalBlocker blocker(m_levelMaterialPicker);
 	m_levelMaterialPicker->clear();
 	QStringList choices = m_recentMapTextures;
@@ -329,6 +359,7 @@ void ApplicationShell::beginLevelMaterialStroke()
 	m_levelStrokeMaterial = m_levelPaintMaterial;
 	m_levelMaterialStroke = true;
 	m_levelMaterialStrokeCancel->setEnabled(true);
+	updateLevelMaterialToolsVisibility();
 	showLevelMaterialPaintMessage(tr("Material stroke pending · Release to apply; Escape cancels."));
 }
 
@@ -357,6 +388,7 @@ void ApplicationShell::finishLevelMaterialStroke(bool commit)
 	const bool current = m_levelMaterialStroke && m_levelStrokeSerial == m_levelMapLoadSerial && m_levelStrokeRevision == m_levelMapDocument.revision;
 	m_levelMaterialStroke = false;
 	m_levelMaterialStrokeCancel->setEnabled(false);
+	updateLevelMaterialToolsVisibility();
 	const QVector<LevelMaterialTarget> targets(m_levelStrokeTargets.cbegin(), m_levelStrokeTargets.cend());
 	m_levelStrokeTargets.clear(); m_levelStrokeTriangles.clear();
 	if (!commit || !current) { showLevelMaterialPaintMessage(tr("Material stroke cancelled; the map was not changed.")); return; }
