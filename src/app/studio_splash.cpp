@@ -50,7 +50,7 @@ QString loadWordmarkFamily()
 } // namespace
 
 StudioSplash::StudioSplash(QWidget* parent)
-	: QWidget(parent, Qt::SplashScreen | Qt::FramelessWindowHint)
+	: QWidget(parent, Qt::SplashScreen | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint)
 {
 	setObjectName(QStringLiteral("studioSplash"));
 	setAttribute(Qt::WA_DeleteOnClose, false);

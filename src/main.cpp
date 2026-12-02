@@ -420,6 +420,9 @@ int main(int argc, char** argv)
 
 	slopstudio::ApplicationShell shell;
 	shell.show();
+	if (splash) {
+		splash->raise();
+	}
 
 #ifndef QT_NO_SESSIONMANAGER
 	// Logging off or shutting the system down ends the process without a close

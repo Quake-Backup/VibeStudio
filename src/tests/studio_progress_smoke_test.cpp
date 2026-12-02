@@ -321,6 +321,7 @@ bool checkSplash(QApplication& app)
 		splash->present();
 		app.processEvents();
 		ok &= expect(splash->isVisible(), "the splash shows");
+		ok &= expect(splash->windowFlags().testFlag(Qt::WindowStaysOnTopHint), "the splash stays above the studio window until finished");
 		ok &= expect(splash->versionText().contains(QStringLiteral("Pre-alpha")), "the splash states the pre-alpha status");
 		reportStartupStage(QStringLiteral("Building the Levels page"));
 		ok &= expect(splash->stageLabel() == QStringLiteral("Building the Levels page") && splash->completedStages() == 1, "the splash hears reported stages");

@@ -70,9 +70,9 @@ QByteArray onOff(bool on)
 
 // A check box that shows and drives a checkable action, so the sidebar, the
 // menus and the command search never disagree about a setting.
-QCheckBox* actionCheckBox(QAction* action, const QString& objectName, QWidget* owner)
+QCheckBox* actionCheckBox(QAction* action, const QString& objectName, QWidget* owner, QWidget* parent)
 {
-	auto* box = new QCheckBox;
+	auto* box = new QCheckBox(parent);
 	box->setObjectName(objectName);
 	box->setFocusPolicy(Qt::TabFocus);
 	const auto sync = [box, action]() {
@@ -84,7 +84,9 @@ QCheckBox* actionCheckBox(QAction* action, const QString& objectName, QWidget* o
 		box->setAccessibleDescription(action->toolTip());
 		box->setChecked(action->isChecked());
 		box->setEnabled(action->isEnabled());
-		box->setVisible(action->isVisible());
+		if (box->parentWidget() || !action->isVisible()) {
+			box->setVisible(action->isVisible());
+		}
 	};
 	sync();
 	QObject::connect(action, &QAction::changed, owner, sync);
@@ -327,9 +329,9 @@ void ApplicationShell::buildLevelSidebars(const LevelSidebarContent& content)
 	}
 	history->addWidget(content.history, 1);
 
-	m_levelLeadingSidebar = new StudioSidebar(tr("Level browsers"), StudioSidebar::TabEdge::Trailing);
+	m_levelLeadingSidebar = new StudioSidebar(tr("Level browsers"), StudioSidebar::TabEdge::Trailing, this);
 	m_levelLeadingSidebar->setObjectName(QStringLiteral("levelLeadingSidebar"));
-	m_levelTrailingSidebar = new StudioSidebar(tr("Level properties"), StudioSidebar::TabEdge::Leading);
+	m_levelTrailingSidebar = new StudioSidebar(tr("Level properties"), StudioSidebar::TabEdge::Leading, this);
 	m_levelTrailingSidebar->setObjectName(QStringLiteral("levelTrailingSidebar"));
 	for (StudioSidebar* sidebar : {m_levelLeadingSidebar, m_levelTrailingSidebar}) {
 		connect(sidebar, &StudioSidebar::currentPageChanged, this, [this](const QString& pageId) {
@@ -382,31 +384,31 @@ QWidget* ApplicationShell::buildLevelViewOptions()
 	};
 	for (const auto& [action, name] : toggles) {
 		if (action) {
-			layout->addWidget(actionCheckBox(action, name, this));
+			layout->addWidget(actionCheckBox(action, name, this, panel));
 		}
 	}
 	if (QAction* wireframe = m_commands ? m_commands->action(QStringLiteral("map.previewWireframe")) : nullptr) {
-		layout->addWidget(actionCheckBox(wireframe, QStringLiteral("levelViewWireframe"), this));
+		layout->addWidget(actionCheckBox(wireframe, QStringLiteral("levelViewWireframe"), this, panel));
 	}
 	// Brush and patch outlines over the camera's faces (level_camera_render_actions.cpp).
 	if (QAction* edges = m_commands ? m_commands->action(QStringLiteral("map.previewEdges")) : nullptr) {
-		layout->addWidget(actionCheckBox(edges, QStringLiteral("levelViewEdges"), this));
+		layout->addWidget(actionCheckBox(edges, QStringLiteral("levelViewEdges"), this, panel));
 	}
 	// Shading, fog with its distances, and the grid on brush faces
 	// (level_camera_render_actions.cpp).
 	if (QAction* shading = m_commands ? m_commands->action(QStringLiteral("map.previewShading")) : nullptr) {
-		layout->addWidget(actionCheckBox(shading, QStringLiteral("levelViewShading"), this));
+		layout->addWidget(actionCheckBox(shading, QStringLiteral("levelViewShading"), this, panel));
 	}
 	if (QAction* fog = m_commands ? m_commands->action(QStringLiteral("map.previewFog")) : nullptr) {
-		layout->addWidget(actionCheckBox(fog, QStringLiteral("levelViewFog"), this));
+		layout->addWidget(actionCheckBox(fog, QStringLiteral("levelViewFog"), this, panel));
 		layout->addWidget(buildLevelCameraFogRange());
 	}
 	if (QAction* faceGrid = m_commands ? m_commands->action(QStringLiteral("map.previewFaceGrid")) : nullptr) {
-		layout->addWidget(actionCheckBox(faceGrid, QStringLiteral("levelViewFaceGrid"), this));
+		layout->addWidget(actionCheckBox(faceGrid, QStringLiteral("levelViewFaceGrid"), this, panel));
 	}
 	// The far clip with its draw distance (level_camera_render_actions.cpp).
 	if (QAction* farClip = m_commands ? m_commands->action(QStringLiteral("map.previewFarClip")) : nullptr) {
-		layout->addWidget(actionCheckBox(farClip, QStringLiteral("levelViewFarClip"), this));
+		layout->addWidget(actionCheckBox(farClip, QStringLiteral("levelViewFarClip"), this, panel));
 		layout->addWidget(buildLevelCameraFarClipRange());
 	}
 
@@ -471,7 +473,7 @@ QWidget* ApplicationShell::buildLevelViewOptions()
 	if (m_commands) {
 		for (const auto& id : {QStringLiteral("map.textureLock"), QStringLiteral("map.textureScaleLock")}) {
 			if (QAction* action = m_commands->action(id)) {
-				layout->addWidget(actionCheckBox(action, QStringLiteral("levelView-") + id.section(QLatin1Char('.'), 1), this));
+				layout->addWidget(actionCheckBox(action, QStringLiteral("levelView-") + id.section(QLatin1Char('.'), 1), this, panel));
 			}
 		}
 	}
@@ -535,7 +537,7 @@ QWidget* ApplicationShell::buildLevelLayoutOptions()
 	// layouts and for the last shown pane (app/level_plan_pane_actions.cpp).
 	for (const auto& id : {QStringLiteral("map.showTopView"), QStringLiteral("map.showFrontView"), QStringLiteral("map.showSideView")}) {
 		if (QAction* action = m_commands->action(id)) {
-			layout->addWidget(actionCheckBox(action, QStringLiteral("levelLayoutPane-") + id.section(QLatin1Char('.'), 1), this));
+			layout->addWidget(actionCheckBox(action, QStringLiteral("levelLayoutPane-") + id.section(QLatin1Char('.'), 1), this, panel));
 		}
 	}
 	// One per line, as in Navigation: side by side they outgrow a narrow sidebar.
@@ -559,7 +561,7 @@ QWidget* ApplicationShell::buildLevelNavigationOptions()
 	}
 	for (const auto& id : {QStringLiteral("map.linkPlanCenters"), QStringLiteral("map.linkPlanZoom"), QStringLiteral("map.followCamera")}) {
 		if (QAction* action = m_commands->action(id)) {
-			layout->addWidget(actionCheckBox(action, QStringLiteral("levelNavigation-") + id.section(QLatin1Char('.'), 1), this));
+			layout->addWidget(actionCheckBox(action, QStringLiteral("levelNavigation-") + id.section(QLatin1Char('.'), 1), this, panel));
 		}
 	}
 	for (const auto& id : {QStringLiteral("map.centerPlansOnCamera"), QStringLiteral("map.manageViews")}) {
@@ -649,7 +651,9 @@ void ApplicationShell::arrangeLevelSidebars(const LevelSidebarArrangement& reque
 		}
 		const int index = sidebar->indexOfPage(current);
 		sidebar->setCurrentIndex(index >= 0 ? index : 0);
-		sidebar->setVisible(sidebar->count() > 0);
+		if (sidebar->parentWidget() || sidebar->count() == 0) {
+			sidebar->setVisible(sidebar->count() > 0);
+		}
 	};
 	place(m_levelLeadingSidebar, arrangement.leading, arrangement.leadingCurrent);
 	place(m_levelTrailingSidebar, arrangement.trailing, arrangement.trailingCurrent);

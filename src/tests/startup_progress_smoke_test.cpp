@@ -11,6 +11,7 @@
 #include <QApplication>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QEvent>
 #include <QEventLoop>
 #include <QFrame>
 #include <QListWidget>
@@ -44,6 +45,22 @@ void pump(int milliseconds)
 	}
 }
 
+class TopLevelShowWatcher final : public QObject {
+public:
+	QStringList shownTopLevelWidgets;
+
+	bool eventFilter(QObject* watched, QEvent* event) override
+	{
+		if (event->type() == QEvent::Show) {
+			if (auto* widget = qobject_cast<QWidget*>(watched); widget && widget->isWindow()) {
+				const QString name = widget->objectName().isEmpty() ? QString::fromLatin1(widget->metaObject()->className()) : widget->objectName();
+				shownTopLevelWidgets << name;
+			}
+		}
+		return QObject::eventFilter(watched, event);
+	}
+};
+
 } // namespace
 
 int main(int argc, char** argv)
@@ -68,8 +85,14 @@ int main(int argc, char** argv)
 		labels << label;
 		counts << completed;
 	});
+	TopLevelShowWatcher topLevelWatcher;
+	app.installEventFilter(&topLevelWatcher);
 	ApplicationShell shell;
+	app.removeEventFilter(&topLevelWatcher);
 	setStartupStageListener({});
+	ok &= expect(topLevelWatcher.shownTopLevelWidgets.isEmpty(),
+		QStringLiteral("no top-level widgets show during shell construction (would cover or displace the splash): %1")
+			.arg(topLevelWatcher.shownTopLevelWidgets.join(QStringLiteral(", "))));
 	ok &= expect(labels.size() == ApplicationShell::startupStageCount(),
 		QStringLiteral("the shell reports the %1 stages it declares, not %2").arg(ApplicationShell::startupStageCount()).arg(labels.size()));
 	ok &= expect(QSet<QString>(labels.cbegin(), labels.cend()).size() == labels.size(), "every stage has its own label");
