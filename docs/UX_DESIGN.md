@@ -3,7 +3,10 @@
 SlopStudio should feel modern and powerful without making users guess what is
 happening. The design principle is simple: think like the user. At every point,
 the user should understand what the app is doing, whether it is safe to act,
-where results will appear, and how to inspect more detail.
+where results will appear, and how to inspect more detail. For the Blender-inspired
+spatial layout targets, chrome budgets, and modern widget grammar, see
+[UI layout design](UI_LAYOUT_DESIGN.md) and the
+[holistic UI layout audit](plans/ui-layout-audit.md).
 
 ## Core Principles
 - The user should never wonder whether SlopStudio is frozen, busy, waiting, done, or blocked. Work is always visible: see [Visible Work](#visible-work).
