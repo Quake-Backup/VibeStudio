@@ -572,6 +572,31 @@ void quake3TexCoords(const MaterialStage& stage, const Vertex& vertex, const Cam
 			// Enemy Territory RB_CalcSwapTexCoords.
 			std::swap(*s, *t);
 			break;
+		case MaterialTexModKind::EntityTranslate: {
+			const double os = frame.options ? frame.options->eval.parms[4] * time : 0.0;
+			const double ot = frame.options ? frame.options->eval.parms[5] * time : 0.0;
+			*s += os - std::floor(os);
+			*t += ot - std::floor(ot);
+			break;
+		}
+		case MaterialTexModKind::Offset:
+			*s += mod.values[0];
+			*t += mod.values[1];
+			break;
+		case MaterialTexModKind::Page: {
+			// DarkPlaces / Xonotic sprite sheet: tcMod page <cols> <rows> <fps>.
+			const int cols = std::max(1, static_cast<int>(std::round(mod.values[0])));
+			const int rows = std::max(1, static_cast<int>(std::round(mod.values[1])));
+			const int total = cols * rows;
+			const int frameIndex = total > 1 && mod.values[2] > 0.0
+				? static_cast<int>(std::max(0LL, static_cast<long long>(std::floor(time * mod.values[2]))) % total)
+				: 0;
+			const int col = frameIndex % cols;
+			const int row = frameIndex / cols;
+			*s = (*s + col) / cols;
+			*t = (*t + row) / rows;
+			break;
+		}
 		default:
 			break;
 		}
@@ -707,6 +732,13 @@ Color quake3VertexColor(const MaterialDefinition& definition, const MaterialStag
 		color.a = std::clamp(distance / std::max(1.0, stage.alphaGen.portalRange), 0.0, 1.0);
 		break;
 	}
+	case MaterialColorSource::Dot:
+	case MaterialColorSource::OneMinusDot: {
+		const Vec3 viewer = (camera.eye - vertex.position).normalized();
+		const double facing = std::clamp(std::abs(vertex.normal.dot(viewer)), 0.0, 1.0);
+		color.a = stage.alphaGen.source == MaterialColorSource::Dot ? facing : (1.0 - facing);
+		break;
+	}
 	default:
 		color.a = 1.0;
 		break;
@@ -744,8 +776,9 @@ MaterialTexturePtr quake3StageTexture(const MaterialStage& stage, const Material
 			return {};
 		}
 		// R_BindAnimatedImage: (int)(time * fps * 1024) >> 10, at least 0;
-		// Jedi Knight's one-shot animations hold the last frame.
-		const double scaled = time * stage.animationFrequency * kQuake3FunctionTableSize;
+		// Jedi Knight's one-shot animations hold the last frame; UberTools
+		// animMapPhase offsets the cycle by animationPhase.
+		const double scaled = (time * stage.animationFrequency + stage.animationPhase) * kQuake3FunctionTableSize;
 		long long index = std::isfinite(scaled) ? static_cast<long long>(std::clamp(scaled, -9.0e18, 9.0e18)) >> 10 : 0;
 		index = stage.animationOnce ? std::clamp(index, 0LL, static_cast<long long>(stage.animationFrames.size() - 1))
 									: std::max(0LL, index) % stage.animationFrames.size();
@@ -896,6 +929,32 @@ void cloudTexMods(const MaterialStage& stage, const Quake3Frame& frame, Material
 			m[1][0] = 1;
 			m[1][1] = 0;
 			break;
+		case MaterialTexModKind::EntityTranslate: {
+			double os = frame.options ? frame.options->eval.parms[4] * time : 0.0;
+			double ot = frame.options ? frame.options->eval.parms[5] * time : 0.0;
+			m[0][2] = os - std::floor(os);
+			m[1][2] = ot - std::floor(ot);
+			break;
+		}
+		case MaterialTexModKind::Offset:
+			m[0][2] = mod.values[0];
+			m[1][2] = mod.values[1];
+			break;
+		case MaterialTexModKind::Page: {
+			const int cols = std::max(1, static_cast<int>(std::round(mod.values[0])));
+			const int rows = std::max(1, static_cast<int>(std::round(mod.values[1])));
+			const int total = cols * rows;
+			const int frameIndex = total > 1 && mod.values[2] > 0.0
+				? static_cast<int>(std::max(0LL, static_cast<long long>(std::floor(time * mod.values[2]))) % total)
+				: 0;
+			const int col = frameIndex % cols;
+			const int row = frameIndex / cols;
+			m[0][0] = 1.0 / cols;
+			m[0][2] = static_cast<double>(col) / cols;
+			m[1][1] = 1.0 / rows;
+			m[1][2] = static_cast<double>(row) / rows;
+			break;
+		}
 		default:
 			continue;
 		}
@@ -929,7 +988,13 @@ void drawQuake3Sky(MaterialGpuFrame* gpu, const MaterialDefinition& definition, 
 	}
 	const double height = definition.sky.cloudHeight > 0 ? definition.sky.cloudHeight : 512.0;
 	const bool bilinear = frame.options->filtering != MaterialFiltering::Nearest;
-	for (const MaterialStage& stage : definition.stages) {
+	const bool soloActive = frame.options->soloStage >= 0 && frame.options->soloStage < definition.stages.size();
+	int cloudsDrawn = 0;
+	for (int stageIdx = 0; stageIdx < definition.stages.size(); ++stageIdx) {
+		if (soloActive && (frame.options->soloStageUpTo ? (stageIdx > frame.options->soloStage) : (stageIdx != frame.options->soloStage))) {
+			continue;
+		}
+		const MaterialStage& stage = definition.stages.at(stageIdx);
 		const MaterialTexturePtr texture = quake3StageTexture(stage, images, frame.time);
 		if (!texture || !texture->usable()) {
 			continue;
@@ -960,7 +1025,7 @@ void drawQuake3Sky(MaterialGpuFrame* gpu, const MaterialDefinition& definition, 
 		u.setParam(4, height, source);
 		cloudTexMods(stage, frame, &u);
 		GpuDraw textures;
-		gpu->bind(&textures, &u, 0, gpu->texture(texture), stage.clamp ? Wrap::Clamp : Wrap::Repeat, definition.noMipMaps ? 1 : 0);
+		gpu->bind(&textures, &u, 0, gpu->texture(texture), stage.clamp ? Wrap::Clamp : Wrap::Repeat, (definition.noMipMaps || stage.noMipMaps) ? 1 : 0);
 		GpuState state = coverage;
 		state.blend = !stage.blend.isOpaqueReplace();
 		state.sourceColor = gpuBlendFactor(stage.blend.source);
@@ -968,8 +1033,9 @@ void drawQuake3Sky(MaterialGpuFrame* gpu, const MaterialDefinition& definition, 
 		state.sourceAlpha = state.sourceColor == GpuBlend::SourceAlphaSaturate ? GpuBlend::One : state.sourceColor;
 		state.destinationAlpha = state.destinationColor;
 		gpu->draw(GpuProgram::MaterialQuake3, u, state, vertices, textures);
+		++cloudsDrawn;
 	}
-	result->stagesDrawn = static_cast<int>(definition.stages.size()) + (box ? 1 : 0);
+	result->stagesDrawn = cloudsDrawn + (box ? 1 : 0);
 	if (box && !box->note.isEmpty()) {
 		result->notes << box->note;
 	}
@@ -1020,6 +1086,9 @@ MaterialRenderResult renderQuake3Material(const MaterialDefinition& source, cons
 		}
 	}
 	const MaterialDefinition& definition = *chosen;
+	if (definition.hasClampTime) {
+		frame.time = std::min(options.time, definition.clampTime);
+	}
 
 	const QSize imageSize = mainImageSize(definition, images);
 	// Quake III maps default to a texture scale of 0.5: two texels a unit.
@@ -1041,6 +1110,57 @@ MaterialRenderResult renderQuake3Material(const MaterialDefinition& source, cons
 	gpu.setMeshStatic(definition.deforms.isEmpty());
 	gpu.background(options.background, options.checker, frame.identityLight);
 
+	const CullMode cull = cullModeFor(definition.cull);
+	const bool soloActive = options.soloStage >= 0 && options.soloStage < definition.stages.size();
+	if (options.channel == MaterialPreviewChannel::Normal) {
+		MaterialUniforms u = gpu.uniforms();
+		u.mode[0] = 7;
+		u.viewport[3] = static_cast<float>(frame.identityLight);
+		gpu.draw(GpuProgram::MaterialQuake3, u, stageState(MaterialBlend(), GpuCompare::GreaterOrEqual, true, cull), gpu.vertices(), GpuDraw());
+		result.stagesDrawn = 1;
+		gpu.finish(frame.displayScale, &result, cancelled);
+		return result;
+	}
+	if (options.channel == MaterialPreviewChannel::UvGrid) {
+		const MaterialStage* uvStage = soloActive ? &definition.stages.at(options.soloStage) : nullptr;
+		if (!uvStage) {
+			for (const MaterialStage& candidate : definition.stages) {
+				if (candidate.imageKind != MaterialImageKind::Lightmap && candidate.imageKind != MaterialImageKind::None) {
+					uvStage = &candidate;
+					break;
+				}
+			}
+		}
+		int vertexBuffer = gpu.vertices();
+		if (uvStage) {
+			QVector<StageVertex> perVertex(mesh.vertices.size());
+			for (int index = 0; index < mesh.vertices.size(); ++index) {
+				quake3TexCoords(*uvStage, mesh.vertices.at(index), camera, frame, &perVertex[index].s, &perVertex[index].t);
+			}
+			vertexBuffer = gpu.vertices(&perVertex);
+		}
+		MaterialUniforms u = gpu.uniforms();
+		u.mode[0] = 8;
+		u.viewport[3] = static_cast<float>(frame.identityLight);
+		gpu.draw(GpuProgram::MaterialQuake3, u, stageState(MaterialBlend(), GpuCompare::GreaterOrEqual, true, cull), vertexBuffer, GpuDraw());
+		result.stagesDrawn = 1;
+		gpu.finish(frame.displayScale, &result, cancelled);
+		return result;
+	}
+	if (options.channel == MaterialPreviewChannel::Specular) {
+		QVector<StageVertex> black(mesh.vertices.size());
+		for (int index = 0; index < mesh.vertices.size(); ++index) {
+			black[index].color = {0.0, 0.0, 0.0, 1.0};
+		}
+		MaterialUniforms u = gpu.uniforms();
+		u.mode[0] = 2;
+		u.viewport[3] = static_cast<float>(frame.identityLight);
+		gpu.draw(GpuProgram::MaterialQuake3, u, stageState(MaterialBlend(), GpuCompare::GreaterOrEqual, true, cull), gpu.vertices(&black), GpuDraw());
+		result.notes << Text::tr("Quake III shaders do not have a separate specular map stage.");
+		gpu.finish(frame.displayScale, &result, cancelled);
+		return result;
+	}
+
 	if (definition.isSky()) {
 		drawQuake3Sky(&gpu, definition, images, mesh, camera, frame, &result);
 		gpu.finish(frame.displayScale, &result, cancelled);
@@ -1052,19 +1172,23 @@ MaterialRenderResult renderQuake3Material(const MaterialDefinition& source, cons
 		result.notes << Text::tr("Fog is shown from inside the volume: opaque at %1 units.").arg(definition.fog.distanceToOpaque);
 		return result;
 	}
-	const CullMode cull = cullModeFor(definition.cull);
 	const bool bilinear = options.filtering != MaterialFiltering::Nearest;
 	const MaterialTexturePtr defaultBox = quake3DefaultTexture();
-	// nomipmaps loads the images without mip levels.
-	const int mipLimit = definition.noMipMaps ? 1 : 0;
+	const bool unlitChannel = options.channel == MaterialPreviewChannel::Diffuse || options.channel == MaterialPreviewChannel::Unlit;
+	const bool alphaChannel = options.channel == MaterialPreviewChannel::Alpha;
+	const bool singleSolo = soloActive && !options.soloStageUpTo;
 	QVector<StageVertex> perVertex;
 	int stageNumber = 0;
-	for (const MaterialStage& stage : definition.stages) {
+	for (int stageIdx = 0; stageIdx < definition.stages.size(); ++stageIdx) {
+		const MaterialStage& stage = definition.stages.at(stageIdx);
 		if (cancelled && cancelled()) {
 			result.cancelled = true;
 			return result;
 		}
 		if (++stageNumber > 8 || stage.imageKind == MaterialImageKind::None) {
+			continue;
+		}
+		if (soloActive && (options.soloStageUpTo ? (stageIdx > options.soloStage) : (stageIdx != options.soloStage))) {
 			continue;
 		}
 		if (stage.surfaceSprites) {
@@ -1075,6 +1199,9 @@ MaterialRenderResult renderQuake3Material(const MaterialDefinition& source, cons
 			result.notes << Text::tr("Stage %1 also glows in game (bloom), which the preview does not add.").arg(stage.index + 1);
 		}
 		const bool lightmap = stage.imageKind == MaterialImageKind::Lightmap;
+		if (lightmap && (unlitChannel || alphaChannel) && !singleSolo) {
+			continue;
+		}
 		MaterialTexturePtr texture;
 		if (stage.imagePath == QStringLiteral("$quake3default")) {
 			texture = defaultBox;
@@ -1092,12 +1219,18 @@ MaterialRenderResult renderQuake3Material(const MaterialDefinition& source, cons
 			StageVertex& values = perVertex[index];
 			quake3TexCoords(stage, vertex, camera, frame, &values.s, &values.t);
 			values.color = quake3VertexColor(definition, stage, vertex, mesh, camera, frame);
+			if (unlitChannel && !lightmap) {
+				values.color.r = frame.identityLight;
+				values.color.g = frame.identityLight;
+				values.color.b = frame.identityLight;
+			}
 		}
 		const double texelsPerUnit = texture ? texture->width / std::max(1.0, mesh.repeatS) : 1.0;
+		const int mipLimit = (definition.noMipMaps || stage.noMipMaps) ? 1 : 0;
 		MaterialUniforms u = gpu.uniforms();
 		u.mode[0] = lightmap ? (noLightmap ? 2 : 1) : 0;
-		u.mode[1] = alphaTestCode(stage.alphaTest);
-		u.mode[2] = bilinear ? 1 : 0;
+		u.mode[1] = alphaChannel ? 0 : alphaTestCode(stage.alphaTest);
+		u.mode[2] = (bilinear ? 1 : 0) | (alphaChannel ? 2 : 0);
 		u.lighting[1] = static_cast<float>(frame.shift);
 		u.lighting[3] = static_cast<float>(texelsPerUnit);
 		u.viewport[3] = static_cast<float>(frame.identityLight);
@@ -1105,10 +1238,23 @@ MaterialRenderResult renderQuake3Material(const MaterialDefinition& source, cons
 		if (!lightmap) {
 			gpu.bind(&textures, &u, 0, gpu.texture(texture), stage.clamp ? Wrap::Clamp : Wrap::Repeat, mipLimit);
 		}
+		const bool filterBlend = (stage.blend.source == MaterialBlendFactor::DestinationColor && stage.blend.destination == MaterialBlendFactor::Zero)
+			|| (stage.blend.source == MaterialBlendFactor::Zero && stage.blend.destination == MaterialBlendFactor::SourceColor);
+		MaterialBlend blend = stage.blend;
+		GpuCompare depth = stage.depthFunc == MaterialDepthFunc::Equal ? GpuCompare::Equal : GpuCompare::GreaterOrEqual;
+		bool depthWrite = stage.depthWrite;
+		if (alphaChannel || singleSolo || (unlitChannel && filterBlend && result.stagesDrawn == 0)) {
+			if (alphaChannel || filterBlend) {
+				blend = MaterialBlend();
+			}
+			if (singleSolo || alphaChannel) {
+				depth = GpuCompare::GreaterOrEqual;
+				depthWrite = true;
+			}
+		}
 		// Equal-depth stages line up exactly: every pass draws the same
 		// positions with the same (invariant) transform.
-		const GpuCompare depth = stage.depthFunc == MaterialDepthFunc::Equal ? GpuCompare::Equal : GpuCompare::GreaterOrEqual;
-		gpu.draw(GpuProgram::MaterialQuake3, u, stageState(stage.blend, depth, stage.depthWrite, cull), gpu.vertices(&perVertex), textures);
+		gpu.draw(GpuProgram::MaterialQuake3, u, stageState(blend, depth, depthWrite, cull), gpu.vertices(&perVertex), textures);
 		++result.stagesDrawn;
 	}
 	gpu.finish(frame.displayScale, &result, cancelled);
@@ -1220,6 +1366,78 @@ bool materialFilteringFromId(const QString& id, MaterialFiltering* filtering)
 		}
 	}
 	return false;
+}
+
+QString materialPreviewChannelId(MaterialPreviewChannel channel)
+{
+	switch (channel) {
+	case MaterialPreviewChannel::Final:
+		return QStringLiteral("final");
+	case MaterialPreviewChannel::Diffuse:
+		return QStringLiteral("diffuse");
+	case MaterialPreviewChannel::Normal:
+		return QStringLiteral("normal");
+	case MaterialPreviewChannel::Specular:
+		return QStringLiteral("specular");
+	case MaterialPreviewChannel::Alpha:
+		return QStringLiteral("alpha");
+	case MaterialPreviewChannel::Unlit:
+		return QStringLiteral("unlit");
+	case MaterialPreviewChannel::UvGrid:
+		return QStringLiteral("uv");
+	}
+	return QStringLiteral("final");
+}
+
+QString materialPreviewChannelDisplayName(MaterialPreviewChannel channel)
+{
+	switch (channel) {
+	case MaterialPreviewChannel::Final:
+		return QCoreApplication::translate("SlopStudioMaterials", "Final");
+	case MaterialPreviewChannel::Diffuse:
+		return QCoreApplication::translate("SlopStudioMaterials", "Diffuse / Albedo");
+	case MaterialPreviewChannel::Normal:
+		return QCoreApplication::translate("SlopStudioMaterials", "Normals");
+	case MaterialPreviewChannel::Specular:
+		return QCoreApplication::translate("SlopStudioMaterials", "Specular");
+	case MaterialPreviewChannel::Alpha:
+		return QCoreApplication::translate("SlopStudioMaterials", "Alpha");
+	case MaterialPreviewChannel::Unlit:
+		return QCoreApplication::translate("SlopStudioMaterials", "Unlit");
+	case MaterialPreviewChannel::UvGrid:
+		return QCoreApplication::translate("SlopStudioMaterials", "UV Grid");
+	}
+	return QString();
+}
+
+bool materialPreviewChannelFromId(const QString& id, MaterialPreviewChannel* channel)
+{
+	const QString key = id.trimmed().toLower();
+	if (key == QStringLiteral("albedo")) {
+		*channel = MaterialPreviewChannel::Diffuse;
+		return true;
+	}
+	if (key == QStringLiteral("normals") || key == QStringLiteral("bump")) {
+		*channel = MaterialPreviewChannel::Normal;
+		return true;
+	}
+	if (key == QStringLiteral("uvgrid") || key == QStringLiteral("uv-grid")) {
+		*channel = MaterialPreviewChannel::UvGrid;
+		return true;
+	}
+	for (MaterialPreviewChannel candidate : materialPreviewChannels()) {
+		if (materialPreviewChannelId(candidate) == key) {
+			*channel = candidate;
+			return true;
+		}
+	}
+	return false;
+}
+
+QVector<MaterialPreviewChannel> materialPreviewChannels()
+{
+	return {MaterialPreviewChannel::Final, MaterialPreviewChannel::Diffuse, MaterialPreviewChannel::Normal, MaterialPreviewChannel::Specular,
+		MaterialPreviewChannel::Alpha, MaterialPreviewChannel::Unlit, MaterialPreviewChannel::UvGrid};
 }
 
 MaterialPreviewShape defaultMaterialPreviewShape(const MaterialDefinition& definition)
@@ -1335,6 +1553,11 @@ double materialCycleSeconds(const MaterialDefinition& definition, const Material
 	for (const MaterialStage& stage : definition.stages) {
 		if (!stage.animationFrames.isEmpty() && stage.animationFrequency > 0.0) {
 			cycle = std::max(cycle, stage.animationFrames.size() / stage.animationFrequency);
+		}
+		for (const MaterialTexMod& mod : stage.tcMods) {
+			if (mod.kind == MaterialTexModKind::Page && mod.values[0] > 0.0 && mod.values[1] > 0.0 && mod.values[2] > 0.0) {
+				cycle = std::max(cycle, (mod.values[0] * mod.values[1]) / mod.values[2]);
+			}
 		}
 		if (stage.imageKind == MaterialImageKind::Video) {
 			if (const MaterialVideoPtr video = images.findVideo(stage.imagePath)) {

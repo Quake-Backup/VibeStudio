@@ -127,6 +127,14 @@ enum class MaterialImageExtensionRule {
 	// Jedi Knight II and Jedi Academy (OpenJK): the name as written when it
 	// is a jpg, tga or png, then jpg, tga and png.
 	JediKnight,
+	// Ritual UberTools (MOHAA, FAKK2, Alice, EF2): written extension first,
+	// then tga, jpg, ftx and png.
+	UberTools,
+	// DarkPlaces / Xonotic / Nexuiz: written extension first, then tga, png,
+	// jpg, dds and pcx.
+	DarkPlaces,
+	// Call of Duty (2003): written extension first, then dds, tga and jpg.
+	CallOfDuty,
 };
 
 // The rule a dialect's game uses; Automatic and Quake3 give Ioquake3.
@@ -158,11 +166,31 @@ struct MaterialImageSource {
 	MaterialImageCache* cache = nullptr;
 };
 
+struct MaterialImageLeaf {
+	int width = 0;
+	int height = 0;
+	QString reference;
+	QString path;
+	QString status;
+	QString note;
+	// Small preview thumbnail for UI lists; never retains full-resolution pixels.
+	QImage thumbnail;
+
+	[[nodiscard]] bool isValid() const { return width > 0 && height > 0; }
+	[[nodiscard]] bool usable() const
+	{
+		return isValid() && status != QStringLiteral("missing") && status != QStringLiteral("unreadable");
+	}
+};
+
 struct MaterialImageSet {
 	QHash<QString, MaterialTexturePtr> textures;
 	QHash<QString, MaterialCubeTexturePtr> cubes;
 	// videoMap stages' videos; their first frame is also in textures.
 	QHash<QString, MaterialVideoPtr> videos;
+	// Lightweight metadata for images read only as leaves of Doom 3 image
+	// programs (not charged against the decoded texture memory budget).
+	QHash<QString, MaterialImageLeaf> programLeaves;
 	// The palette paletted images were decoded with, and whether it is a
 	// generated stand-in.
 	QVector<QRgb> palette;
@@ -181,6 +209,7 @@ struct MaterialImageSet {
 	[[nodiscard]] MaterialTexturePtr find(const QString& reference) const;
 	[[nodiscard]] MaterialCubeTexturePtr findCube(const QString& reference) const;
 	[[nodiscard]] MaterialVideoPtr findVideo(const QString& reference) const;
+	[[nodiscard]] const MaterialImageLeaf* findProgramLeaf(const QString& reference) const;
 	// References that resolved to nothing usable, sorted.
 	[[nodiscard]] QStringList missing() const;
 	[[nodiscard]] int readyCount() const;

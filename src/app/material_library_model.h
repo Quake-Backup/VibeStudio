@@ -125,6 +125,17 @@ public:
 		MostUsed,
 	};
 
+	enum class TraitFilter {
+		All,
+		Animated,
+		Sky,
+		Light,
+		Fog,
+		Translucent,
+		Guides,
+		Problems,
+	};
+
 	explicit MaterialLibraryFilter(QObject* parent = nullptr);
 
 	void setOrder(Order order);
@@ -136,6 +147,8 @@ public:
 	[[nodiscard]] QString queryText() const { return m_text; }
 	void setEngine(MaterialEngine engine);
 	[[nodiscard]] MaterialEngine engine() const { return m_engine; }
+	void setTraitFilter(TraitFilter filter);
+	[[nodiscard]] TraitFilter traitFilter() const { return m_traitFilter; }
 	void setShowShadowed(bool show);
 	[[nodiscard]] bool showShadowed() const { return m_showShadowed; }
 	// Keys the query tests that no material has: a likely typo.
@@ -153,6 +166,7 @@ private:
 	QString m_text;
 	StudioQuery m_query;
 	MaterialEngine m_engine = MaterialEngine::Unknown;
+	TraitFilter m_traitFilter = TraitFilter::All;
 	bool m_showShadowed = true;
 };
 

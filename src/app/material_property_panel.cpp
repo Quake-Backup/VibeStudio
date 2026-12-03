@@ -1,10 +1,12 @@
 #include "app/material_property_panel.h"
 
+#include "app/studio_widgets.h"
 #include "core/material_script.h"
 
 #include <QAccessible>
 #include <QApplication>
 #include <QCheckBox>
+#include <QColorDialog>
 #include <QComboBox>
 #include <QCompleter>
 #include <QEvent>
@@ -13,12 +15,15 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPushButton>
+#include <QRegularExpression>
 #include <QScrollArea>
 #include <QSpinBox>
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <utility>
@@ -74,6 +79,40 @@ protected:
 	}
 };
 
+QColor parseNormalizedRgb(const QString& text)
+{
+	const QStringList parts = text.trimmed().split(QRegularExpression(QStringLiteral("[\\s,()]+")), Qt::SkipEmptyParts);
+	if (parts.size() < 3) {
+		return Qt::white;
+	}
+	bool okR = false;
+	bool okG = false;
+	bool okB = false;
+	const double r = parts.at(0).toDouble(&okR);
+	const double g = parts.at(1).toDouble(&okG);
+	const double b = parts.at(2).toDouble(&okB);
+	if (!okR || !okG || !okB) {
+		return Qt::white;
+	}
+	const double scale = (r > 1.0 || g > 1.0 || b > 1.0) ? (1.0 / 255.0) : 1.0;
+	return QColor::fromRgbF(std::clamp(r * scale, 0.0, 1.0), std::clamp(g * scale, 0.0, 1.0), std::clamp(b * scale, 0.0, 1.0));
+}
+
+QString formatNormalizedRgb(const QColor& color)
+{
+	const auto fmt = [](double value) {
+		QString text = QString::number(std::round(value * 1000.0) / 1000.0, 'f', 3);
+		while (text.endsWith(QLatin1Char('0'))) {
+			text.chop(1);
+		}
+		if (text.endsWith(QLatin1Char('.'))) {
+			text.chop(1);
+		}
+		return text;
+	};
+	return QStringLiteral("%1 %2 %3").arg(fmt(color.redF()), fmt(color.greenF()), fmt(color.blueF()));
+}
+
 } // namespace
 
 MaterialPropertyPanel::MaterialPropertyPanel(QWidget* parent)
@@ -117,6 +156,34 @@ MaterialPropertyPanel::MaterialPropertyPanel(QWidget* parent)
 void MaterialPropertyPanel::setImageChoices(const QStringList& images)
 {
 	m_images = images;
+}
+
+void MaterialPropertyPanel::setExpressionEvaluator(std::function<QString(const QString&)> evaluator)
+{
+	m_expressionEvaluator = std::move(evaluator);
+	refreshExpressionReadouts();
+}
+
+void MaterialPropertyPanel::refreshExpressionReadouts()
+{
+	if (!m_expressionEvaluator) {
+		return;
+	}
+	for (auto it = m_evalLabels.cbegin(); it != m_evalLabels.cend(); ++it) {
+		QLabel* badge = it.value();
+		QWidget* editor = m_editors.value(it.key());
+		if (!badge || !editor) {
+			continue;
+		}
+		QLineEdit* field = qobject_cast<QLineEdit*>(editor);
+		if (!field) {
+			field = editor->findChild<QLineEdit*>();
+		}
+		const QString expr = field ? field->text().trimmed() : QString();
+		const QString value = expr.isEmpty() ? QString() : m_expressionEvaluator(expr);
+		badge->setText(value.isEmpty() ? QString() : QStringLiteral("= %1").arg(value));
+		badge->setVisible(!value.isEmpty());
+	}
 }
 
 QString MaterialPropertyPanel::signature(const MaterialGraphNode& node) const
@@ -183,6 +250,7 @@ void MaterialPropertyPanel::rebuild()
 	const bool hadFocus = !focused.isEmpty() || (m_formHost && m_formHost->isAncestorOf(QApplication::focusWidget()));
 	m_editors.clear();
 	m_problems.clear();
+	m_evalLabels.clear();
 	// The old controls may be the ones whose signal brought us here: they are
 	// taken out now and deleted later, never under their own feet. The new
 	// host is in place first, so anything the old ones send on the way out
@@ -234,8 +302,16 @@ void MaterialPropertyPanel::rebuild()
 			m_editors.insert(property.id, editor);
 			m_problems.insert(property.id, problem);
 		}
+		if (m_node.kind == QStringLiteral("output") && m_node.property(QStringLiteral("guideExpanded")) && !m_readOnly) {
+			auto* expandButton = new QPushButton(tr("Expand Guide Inline"), m_formHost);
+			expandButton->setObjectName(QStringLiteral("materialPropertyExpandGuide"));
+			expandButton->setToolTip(tr("Replace this guide reference with its full editable material block."));
+			connect(expandButton, &QPushButton::clicked, this, &MaterialPropertyPanel::expandGuideRequested);
+			m_form->addRow(QString(), expandButton);
+		}
 	}
 	m_scroll->setWidget(m_formHost);
+	refreshExpressionReadouts();
 	if (!m_hasNode || !hadFocus) {
 		return;
 	}
@@ -351,16 +427,33 @@ QWidget* MaterialPropertyPanel::createEditor(const MaterialGraphProperty& proper
 		break;
 	}
 	case MaterialGraphPropertyType::Expression: {
-		auto* field = new QLineEdit(property.value, m_formHost);
+		auto* host = new QWidget(m_formHost);
+		auto* row = new QHBoxLayout(host);
+		row->setContentsMargins(0, 0, 0, 0);
+		row->setSpacing(4);
+		auto* field = new QLineEdit(property.value, host);
 		field->setReadOnly(m_readOnly);
+		field->setAccessibleName(property.label);
 		field->setLayoutDirection(Qt::LeftToRight);
-		const auto check = [this, id, field]() {
+		auto* readout = new QLabel(host);
+		readout->setForegroundRole(QPalette::PlaceholderText);
+		readout->setToolTip(tr("Evaluated value at the current preview time and shader parameters."));
+		readout->setVisible(false);
+		m_evalLabels.insert(id, readout);
+		const auto check = [this, id, field, readout]() {
 			QVector<MaterialExpressionNode> nodes;
 			QString error;
 			const bool ok = parseMaterialExpression(field->text(), &nodes, &error) >= 0;
 			if (QLabel* problem = m_problems.value(id)) {
 				problem->setText(ok ? QString() : tr("Not an expression: %1").arg(error));
 				problem->setVisible(!ok);
+			}
+			if (ok && m_expressionEvaluator) {
+				const QString evaluated = m_expressionEvaluator(field->text().trimmed());
+				readout->setText(evaluated.isEmpty() ? QString() : QStringLiteral("= %1").arg(evaluated));
+				readout->setVisible(!evaluated.isEmpty());
+			} else {
+				readout->setVisible(false);
 			}
 			field->setAccessibleDescription(ok ? QString() : error);
 			return ok;
@@ -372,7 +465,10 @@ QWidget* MaterialPropertyPanel::createEditor(const MaterialGraphProperty& proper
 				commit(field, id, field->text().trimmed());
 			}
 		});
-		editor = field;
+		row->addWidget(field, 1);
+		row->addWidget(readout);
+		host->setFocusProxy(field);
+		editor = host;
 		break;
 	}
 	case MaterialGraphPropertyType::Image: {
@@ -416,6 +512,50 @@ QWidget* MaterialPropertyPanel::createEditor(const MaterialGraphProperty& proper
 		break;
 	}
 	case MaterialGraphPropertyType::Text: {
+		const bool rgbColor = id == QStringLiteral("color")
+			|| (id == QStringLiteral("value") && m_node.kind == QStringLiteral("rgbgen"));
+		if (rgbColor) {
+			auto* host = new QWidget(m_formHost);
+			host->setLayoutDirection(Qt::LeftToRight);
+			auto* row = new QHBoxLayout(host);
+			row->setContentsMargins(0, 0, 0, 0);
+			row->setSpacing(4);
+			auto* swatch = new ColorSwatchButton(host);
+			swatch->setColor(parseNormalizedRgb(property.value));
+			swatch->setEnabled(!m_readOnly);
+			swatch->setAccessibleName(tr("Pick %1").arg(property.label));
+			swatch->setToolTip(tr("Choose a colour (written as normalised r g b)."));
+			auto* field = new QLineEdit(property.value, host);
+			field->setReadOnly(m_readOnly);
+			field->setAccessibleName(property.label);
+			field->setLayoutDirection(Qt::LeftToRight);
+			connect(field, &QLineEdit::textEdited, this, [swatch](const QString& text) { swatch->setColor(parseNormalizedRgb(text)); });
+			connect(field, &QLineEdit::editingFinished, this, [this, id, field, swatch]() {
+				swatch->setColor(parseNormalizedRgb(field->text()));
+				const MaterialGraphProperty* current = m_node.property(id);
+				if (!current || field->text() != current->value) {
+					commit(field, id, field->text());
+				}
+			});
+			connect(swatch, &ColorSwatchButton::clicked, this, [this, id, field, swatch]() {
+				if (m_readOnly) {
+					return;
+				}
+				const QColor chosen = QColorDialog::getColor(swatch->color(), this, tr("Choose Colour"));
+				if (!chosen.isValid()) {
+					return;
+				}
+				const QString formatted = formatNormalizedRgb(chosen);
+				swatch->setColor(chosen);
+				field->setText(formatted);
+				commit(field, id, formatted);
+			});
+			row->addWidget(swatch);
+			row->addWidget(field, 1);
+			host->setFocusProxy(field);
+			editor = host;
+			break;
+		}
 		auto* field = new QLineEdit(property.value, m_formHost);
 		field->setReadOnly(m_readOnly);
 		if (technical) {
@@ -468,11 +608,16 @@ void MaterialPropertyPanel::refreshValues()
 		} else if (auto* field = editor->findChild<QLineEdit*>()) {
 			const QSignalBlocker inner(field);
 			field->setText(property.value);
+			if (auto* swatch = editor->findChild<ColorSwatchButton*>()) {
+				const QSignalBlocker swatchBlock(swatch);
+				swatch->setColor(parseNormalizedRgb(property.value));
+			}
 		}
 		if (QLabel* problem = m_problems.value(property.id)) {
 			problem->setVisible(false);
 		}
 	}
+	refreshExpressionReadouts();
 }
 
 void MaterialPropertyPanel::scheduleStep(const QString& propertyId)

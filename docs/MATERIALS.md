@@ -98,14 +98,18 @@ unmatched `{` still runs to the end of the file, as in both engines.
   and blending: skies sort as `sky`, a shader with no stages as `fog`, and the
   first blended stage decides the rest. Waves use the engine's 1024-entry
   tables, noise its seeded
-  table, and every tcMod, deform, tcGen and colour generator its formula; a
-  zero `deformVertexes wave` spread is 100, an explicit tcGen beats
-  `map $lightmap`'s default, `skyParms` needs all three parameters, and
-  `nomipmaps` draws without mip levels.
+  table, and every tcMod (`scroll`, `scale`, `rotate`, `stretch`, `turb`,
+  `transform`, `swap`, `entityTranslate`, `offset`, `page`), deform, tcGen and
+  colour/alpha generator (including `alphaGen dot` and `oneMinusDot`) uses its
+  formula; `clampTime` caps stage animation time, `animMapPhase` offsets
+  animated frames, a zero `deformVertexes wave` spread is 100, an explicit
+  tcGen beats `map $lightmap`'s default, `skyParms` needs all three
+  parameters, and `nomipmaps` (material-level or stage-level) draws without
+  mip levels.
   Overbright lighting halves stages and doubles the display. Within one file
   the first definition wins; across files the alphabetically last script
   wins (ioquake3 reads scripts in reverse order).
-- **Doom 3** parses expressions right-associatively at every level, as
+- **Doom 3 and idTech 4** parse expressions right-associatively at every level, as
   `idMaterial` does, with tables appending their first value and the `%`
   operator truncating. An unknown keyword, an unknown blend factor, `sort`
   with no value, `vertexParm` outside 0-3, `fragmentMap` outside 0-7 or a
@@ -122,10 +126,21 @@ unmatched `{` still runs to the end of the file, as in both engines.
   conditioned off, or there are no stages, nothing is drawn; a perforated
   surface with no active alpha-tested stage fills solid. The material-level
   `clamp`, `zeroclamp` and `alphazeroclamp` are every stage's default,
-  lighting stages included, and a stage's own repeat keyword overrides it;
+  lighting stages included, and a stage's own repeat keyword or stage-level
+  `nomipmaps` overrides it;
   `zeroclamp` borders are opaque black and `alphazeroclamp` white with no
-  alpha. Built-in images (`_white`, `_currentRender` and the rest) are not
-  listed among a material's images. The first decl of a name wins.
+  alpha. `soundMap` stages draw a procedural oscilloscope texture driven by
+  the preview's sound amplitude. Image programs evaluate `heightmap`,
+  `addnormals`, `smoothnormals`, `add`, `scale`, `bias`, `downsize`,
+  `invertalpha`, `invertcolor`, `makeintensity`, `makealpha`, `desaturate`,
+  `combinealpha` and `alpha`. Image lookup tries TGA, JPG, PNG and JPEG, plus
+  direct `.dds` and idTech 4's precompressed `dds/<stem>.dds` mirror tree
+  (implicit textures under `dds/textures/` are also scanned). Quake 4 and
+  Wolfenstein (2009) `guides/*.guide` templates and ET: Quake Wars
+  `template`/`useTemplate` definitions expand automatically across the library
+  and can be expanded inline into editable material blocks. Built-in images
+  (`_white`, `_currentRender` and the rest) are not listed among a material's
+  images. The first decl of a name wins.
 - **Doom** composes wall textures from patches, keeps flats as indices, and
   shades through `COLORMAP` by sector light, distance and fake contrast.
   Walls and flats are separate namespaces, so a wall and a flat of one name
@@ -144,41 +159,63 @@ unmatched `{` still runs to the end of the file, as in both engines.
 - **Quake II** follows the WAL next-frame chain at 2 Hz, flowing and warping
   surfaces, `trans33`/`trans66`, the `intensity` setting and env sky boxes.
 
-## Quake III Dialects
+## idTech 3 And idTech 4 Dialects
 
-Quake III's derivatives read the same script format but each loads its own
-keywords, and any keyword a game does not know drops the shader. The library
-reads every Quake III script of a package as one game, the **dialect**:
+Derivatives of Quake III and Doom 3 read the same core script formats but each
+adds its own keywords, surface types, decl directives and image lookup rules.
+The library resolves one **dialect** per engine family across a package's
+scripts (`MaterialLibrary::dialect` for idTech 3, `MaterialLibrary::doom3Dialect`
+for idTech 4):
 
-| Dialect | Adds | Which script wins a name |
+### idTech 3 Dialects
+
+| Dialect (`--dialect`) | Games covered | Adds | Which script wins a name |
+|---|---|---|---|
+| `quake3` | Quake III Arena (ioquake3), OpenArena, Quake Live, Tremulous, Unvanquished | Base ioquake3 + renderer2 `stage` / specular keywords | The alphabetically last |
+| `quake3-1.32` | Quake III Arena 1.32 | Strict 1.32 rules | The alphabetically first (shader text hash) |
+| `rtcw` | Return to Castle Wolfenstein (iortcw, RealRTCW) | Fog, sun, light grid and compression keywords; `nomipmap`; stage `map16`, `map32`, `mapcomp`, `mapnocomp`, `animmapcomp`, `animmapnocomp`, `fog` | The alphabetically last |
+| `et` | Wolfenstein: Enemy Territory, ET: Legacy | Wolfenstein's, plus `distanceCull`, `implicitMap`, `implicitMask`, `implicitBlend`, the `lightmap` stage and `tcMod swap` | The alphabetically last |
+| `jediknight` | Raven idTech 3 (Jedi Knight II, Jedi Academy, Elite Force, Soldier of Fortune II) | `material`, `sun`, `surfacelight`, `lightColor`, `deform`, `noglfog`, `noTC`, `hitLocation`, `hitMaterial`, `clampTime`; stage `clampanimMap`, `oneshotanimMap`, `glow`, `alphaGen dot`/`oneMinusDot`, `surfaceSprites` and `ss` options | The alphabetically last |
+| `ubertools` | Ritual UberTools (Medal of Honor: Allied Assault, FAKK 2, American McGee's Alice, Elite Force II) | `surfaceColor`, `surfaceAngle`, `surfaceCreases`, `spriteGen`, `spriteScale`, `noEntityMerge`, `force32bit`; stage `nextbundle`, `animMapPhase`, `animMapOnce`, `clampAnimMapOnce`, `tcMod offset`/`waveTranS`/`waveTranT`, `rgbGen lightingSpherical`/`fromEntity`/`fromClient`, `alphaGen distFade`/`heightFade`, `blendFunc alphaadd` | The alphabetically last |
+| `darkplaces` | DarkPlaces, Xonotic, Nexuiz | `dpglossintensitymod`, `dpglossexponentmod`, `dpreflectcube`, `dpwater`, `dprefract`, `dpcamera`, `dppolygonoffset`, `dpnoshadow`, `dpnomipmaps`, `dpnopicmip`, `dp_*`, `tcMod page`, `.dds` image lookup | The alphabetically last |
+| `cod1` | Call of Duty (2003) | Surface types (`bark`, `asphalt`, `mantleOn`, `mantleOver`, `plaster`, `brick`), `sun`, `lightmap`, `.dds` image lookup | The alphabetically last |
+
+### idTech 4 Dialects
+
+| Dialect (`--dialect`) | Games covered | Adds |
 |---|---|---|
-| Quake III Arena (ioquake3) | Nothing | The alphabetically last |
-| Quake III Arena 1.32 | Nothing | The alphabetically first (its shader text hash) |
-| Return to Castle Wolfenstein (iortcw) | Fog, sun, light grid and compression keywords; `nomipmap`; stage `map16`, `map32`, `mapcomp`, `mapnocomp`, `animmapcomp`, `animmapnocomp`, `fog` | The alphabetically last |
-| Wolfenstein: Enemy Territory | Wolfenstein's, plus `distanceCull`, `implicitMap`, `implicitMask`, `implicitBlend`, the `lightmap` stage and `tcMod swap` | The alphabetically last |
-| Jedi Knight II and Jedi Academy (OpenJK) | `material`, `sun`, `surfacelight`, `lightColor`, `deform`, `noglfog`, `noTC`, `hitLocation`, `hitMaterial`; stage `clampanimMap`, `oneshotanimMap`, `glow`, `surfaceSprites` and its `ss` options | The alphabetically last |
+| `doom3` | Doom 3 (1.3.1, RoE, Lost Mission, dhewm3) | Strict Doom 3 1.3.1 `idMaterial` rules |
+| `doom3-bfg` | Doom 3 BFG Edition, RBDOOM-3-BFG | `rmaomap`, `roughnessmap`, `metallicmap`, `aomap`, `parallaxmap`, `stereoDepth`, `ambientRimColor`, `subsurface`, `env_probe`, `glslProgram` |
+| `quake4` | Quake 4, OpenQ4 | `guides/*.guide` templates and `guide` instances, `materialType`, `materialImage`, `hitEffect`, `impactEffect`, `potCorrection`, `vehicleClip`/`flyClip`/`shotClip`/`sightClip`, `newStage`, `fragmentParm`, `glowMap`, `specularExp` |
+| `prey` | Prey (2006) | `matter_*` surface types, `wallwalk`, `spiritwalk`, `spiritproxy`, `deathwalk`, `skybox_portal`, `portalRenderMap`, `skyboxRenderMap`, `deform corona`/`beam`/`jitter` |
+| `darkmod` | The Dark Mod | `ambientCubicLight`, `cubicLight`, `lightFalloffCubeMap`, `isLightGemSurf`, `frobStage`/`frobbable`/`frobHighlight`, surface types (`squeakboard`, `brokeglass`, `armor_*`) |
+| `etqw` | Enemy Territory: Quake Wars | `template` / `useTemplate` expansion, `parameters < ... >`, `surfaceType`, `surfaceTypeMap`, `megaTexture`, `detailTexture`, `detailMap`, `bumpScale`, `climate`, `atmosphere_*`, `occluder`, `minSpec` |
+| `wolf2009` | Wolfenstein (2009) | Quake 4 keywords and `.guide` templates plus `veil`, `veilMaterial`, `veilOnly`, `realWorldOnly`, `glowMap`, `emissiveMap`, `havokMaterial` |
 
-Each dialect also loads its own image files, and a stage whose image the
-game cannot load drops the shader:
+Each idTech 3 dialect also loads its own image files, and a stage whose image
+the game cannot load drops the shader:
 
 | Dialect | Image files tried |
 |---|---|
 | Quake III Arena (ioquake3), Wolfenstein (iortcw) | The written name, then `.tga`, `.jpg`, `.jpeg`, `.png`, `.pcx`, `.bmp` |
 | Quake III Arena 1.32, Enemy Territory | `.tga` (retried as `.jpg`), and `.jpg`, `.pcx` and `.bmp` as written; anything else loads nothing |
-| Jedi Knight II and Jedi Academy | `.jpg`, `.tga`, `.png` |
+| Raven idTech 3 (Jedi Knight, Elite Force, SoF2) | `.jpg`, `.tga`, `.png` |
+| Ritual UberTools (MoHAA, FAKK 2, Alice, EF2) | The written name, then `.tga`, `.jpg`, `.jpeg`, `.ftx`, `.pcx`, `.bmp`, `.png` |
+| DarkPlaces / Xonotic | The written name, then `.tga`, `.png`, `.jpg`, `.jpeg`, `.dds`, `.pcx`, `.bmp` |
+| Call of Duty (2003) | The written name, then `.dds`, `.tga`, `.jpg`, `.jpeg`, `.png`, `.bmp` |
+| Doom 3 and all idTech 4 dialects | The written name, then `.tga`, `.jpg`, `.png`, `.jpeg`, `.dds`, and `dds/<stem>.dds` |
 
 Sky box faces follow the same rule (`materialImageExtensionRule`).
 
-**Automatic** (the default) picks the dialect from the scripts themselves,
-ignoring comments:
-Enemy Territory's own keywords first, then whichever of Jedi Knight's and
-Wolfenstein's appear more often, else Quake III Arena. A keyword from another
-game is reported with the game it belongs to. The preview draws what a 32-bit
-display without texture compression would (`map32`, `mapnocomp`), plays
-`oneshotanimMap` once and holds the last frame, applies `tcMod swap`, and
-names what it leaves out: surface-sprite stages and the glow (bloom) pass.
-Keywords that act on the map rather than the surface (fog, sun, light grid,
-distance culling, hit materials) are read and not drawn.
+**Automatic** (the default) picks each engine's dialect from its scripts'
+keywords, ignoring comments. A keyword belonging only to another derivative is
+reported with the game it belongs to. The preview draws what a 32-bit display
+without texture compression would (`map32`, `mapnocomp`), plays
+`oneshotanimMap` once and holds the last frame, applies `tcMod swap`, `offset`,
+`entityTranslate` and `page`, evaluates `alphaGen dot`/`oneMinusDot`, clamps
+time with `clampTime`, draws `soundMap` procedurally, and names what it leaves
+out (surface-sprite stages, bloom glow, non-stock ARB/GLSL programs, map-wide
+keywords).
 
 ## Base Packages
 
@@ -299,19 +336,22 @@ names whole Doom 3 materials, `textures/base_wall/lfwall13f3`, and Levels
 reads them the way the game's decl manager does (`src/core/idtech4_decls.*`):
 
 - **Decl files.** `scanIdTech4Decls` reads each registered folder
-  (`materials/*.mtr`, `skins/*.skin`, `sound/*.sndshd`, `def/*.def`,
-  `fx/*.fx`, `particles/*.prt`, `af/*.af`, `newpdas/*.pda`): the folder's own
-  files, not its subfolders, in case-insensitive sorted order, a path the
-  package holds hiding the base game's file of that path. A decl is
-  `[type] name { ... }`, the type defaulting to the folder's; Quake 4's
-  `guide` instances count as materials. Names are canonical (lower case,
-  forward slashes, the extension from the last dot dropped) and the first decl
-  of a type and name parsed wins, so a mod replaces a game material by
-  replacing its file, or by declaring it in a file that sorts first.
-- **Faces.** `resolveLevelPreviewAssets` reads the material decls through the
-  bounded reader and takes the image `materialDeclaredDisplayImage` gives:
-  `qer_editorimage`, else the diffuse map, else the first stage image. A name
-  no decl defines is the image of its own name (TGA, then JPG, PNG and JPEG).
+  (`materials/*.mtr`, `guides/*.guide`, `skins/*.skin`, `sound/*.sndshd`,
+  `def/*.def`, `fx/*.fx`, `particles/*.prt`, `af/*.af`, `newpdas/*.pda`): the
+  folder's own files, not its subfolders, in case-insensitive sorted order, a
+  path the package holds hiding the base game's file of that path. A decl is
+  `[type] name { ... }`, the type defaulting to the folder's; Quake 4 /
+  Wolfenstein (2009) `guide` instances and ET: Quake Wars `template` /
+  `useTemplate` materials expand against loaded guide templates so their real
+  editor and stage images resolve. Names are canonical (lower case, forward
+  slashes, the extension from the last dot dropped) and the first decl of a
+  type and name parsed wins, so a mod replaces a game material by replacing its
+  file, or by declaring it in a file that sorts first.
+- **Faces.** `resolveLevelPreviewAssets` reads the material decls and guide
+  templates through the bounded reader and takes the image
+  `materialDeclaredDisplayImage` gives: `qer_editorimage`, else the diffuse
+  map, else the first stage image. A name no decl defines is the image of its
+  own name (TGA, JPG, PNG, JPEG, DDS and `dds/<stem>.dds`).
   `textures/common/*`, `textures/editor/*` and names starting with `_` are
   engine-handled: drawn when the base packages define them, built in
   otherwise. An MD5 mesh's shaders, and every placed model's materials, are
@@ -358,18 +398,25 @@ CLI's `--where` reads. Choosing one shows:
 
 - a live preview, playing by itself when the material animates (unless
   reduced motion is on), with play, restart, speed, a time scrubber, the
-  preview shape, and the engine's own view options (overbright, lightmap
-  brightness and surface type for Quake III; sector light, distance, fake
-  contrast, Boom wrapping and switch state for Doom; renderer, light style and
-  alternate frames for Quake; intensity for Quake II; interaction shading,
-  light orbit, specular, ambient light, light colour and the developer
-  `_default` for Doom 3). Dragging orbits, Shift+drag moves the light, the
-  wheel zooms; the arrow keys, plus, minus, Home, Space, comma and full stop
-  do the same from the keyboard. Frames resize to keep playback near 30
-  frames a second;
+  preview shape, **Channel** inspection (**Final**, **Diffuse**, **Normals**,
+  **Specular**, **Alpha**, **Unlit**, **UV Grid**), **Stages** soloing (**Solo
+  Stage** or **Up to Stage**, with a non-colour-only HUD indicator chip), and
+  the engine's own view options (overbright, lightmap brightness and surface
+  type for Quake III; sector light, distance, fake contrast, Boom wrapping and
+  switch state for Doom; renderer, light style and alternate frames for Quake;
+  intensity for Quake II; interaction shading, light orbit, specular, ambient
+  light, light colour, **Frob highlight (`parm11 = 1`)** for The Dark Mod and
+  the developer `_default` for Doom 3). Dragging orbits, Shift+drag moves the
+  light, the wheel zooms; the arrow keys, plus, minus, Home, Space, comma and
+  full stop do the same from the keyboard. Frames resize to keep playback near
+  30 frames a second;
 - the **Nodes** tab: the graph and the selected node's properties, with Add
   Node by category, Remove (Delete), Move Earlier and Later (Alt+Up and
-  Alt+Down), operator and image-function wrapping for Doom 3, and Enter to
+  Alt+Down), stage soloing (`S`, **Solo Stage in Preview**, **Preview Up to
+  This Stage**, with a **SOLO** / **UP TO** badge on the active stage),
+  operator and image-function wrapping for Doom 3, **Expand Guide Inline** for
+  Quake 4 / Wolfenstein (2009) guide materials, inline colour swatches, live
+  evaluated Doom 3 expression readouts in the property panel, and Enter to
   edit. The graph lays itself out as a tree growing from the output, each
   input in its own band, so nodes never overlap (**Reset Layout** returns
   dragged ones); **Fit Graph** keeps node text readable and centres on the
@@ -379,12 +426,16 @@ CLI's `--where` reads. Choosing one shows:
   unless that control has focus, and a held Up or Down key is one edit. After
   Remove the selection moves to the node that fed the removed one, after Add
   to the new node;
-- the **Text** tab: the script with highlighting and the parser's problems
-  underlined;
+- the **Text** tab: the script with dialect-aware highlighting, the parser's
+  problems underlined, a one-line keyword reference bar tracking the cursor,
+  and Ctrl+Space completions for dialect keywords, surfaceparms, blend factors,
+  tables, guide templates and images (including `dds/`-mirrored textures);
 - **Images**: every image the material reads, where the engine found it, and
   what is missing;
 - **Problems**: what the engine would warn about or reject, with the line;
-- **Details**: the summary and the other materials sharing its images.
+- **Details**: the summary (including resolved game dialect, guide template
+  status, referenced Doom 3 tables, live evaluated stage expressions) and the
+  other materials sharing its images.
 
 Saving writes a loose script in place, or stages the change into the open
 package through the package staging model, so it joins the package's review,
@@ -466,8 +517,8 @@ arrow keys mirror. All text is translatable.
 
 - Renders are approximations on preview shapes: no real lightmaps or
   bump-mapped geometry from a map, no Doom 3 GLSL or ARB fragment programs
-  beyond the interaction, and no RoQ/CIN video (a moving placeholder stands
-  in).
+  beyond the interaction (and stock heat haze / `bumpyEnvironment`
+  approximations), and procedural approximation for `soundMap`.
 - Previews, swatches and `material render` need a working 3D renderer. Where
   neither OpenGL nor Vulkan starts, the preview says why (and points to
   **Settings** > **Appearance and Language** > **3D Rendering**), swatches stay
@@ -476,20 +527,19 @@ arrow keys mirror. All text is translatable.
   triangle edges, and OpenGL and Vulkan match each other.
 - Quake III dialects: keywords that act on the map, not the surface (fog,
   sun, light grid, distance culling, surface materials), surface sprites and
-  the glow pass are read and named, not drawn.
+  the bloom glow pass are read and named, not drawn.
 - Doom 3 ARB programs other than the stock heat haze family and
   `bumpyEnvironment` draw the stage's image plainly; those two are
   approximations of the programs' effect.
 - Quake II `.cin` cinematics are not decoded; they are not shader videos.
-- ANIMDEFS `rand` frame durations are continuous rather than whole tics, and
-  Doom 3 stage-level `nomipmaps` is not read.
-- The image file orders for Wolfenstein (taken as ioquake3's) and Jedi Knight
-  follow those games' public sources but are untested on game data.
+- ANIMDEFS `rand` frame durations are continuous rather than whole tics.
+- The image file orders for Wolfenstein, Raven, UberTools, DarkPlaces and Call
+  of Duty follow those games' public sources and documented rules but are
+  untested on commercial game data.
 - The older `shader inspect` and `shader set-stage` commands still use the
   earlier `ShaderDocument` parser, without dialects, engine rejection or base
   packages; `material validate` and `material edit` are the engine-accurate
   commands.
-- The page's preview shape and playback speed are not kept between sessions.
 - A Doom wall and flat of one name are told apart on the page, but **Show in
   Materials** from Levels does not yet say which one a face uses (the wall is
   tried first), and the **Maps** tab counts their uses together.
@@ -498,14 +548,14 @@ arrow keys mirror. All text is translatable.
 - In the Levels camera, animated faces show the face-on frame of their
   material (no lightmaps or vertex deforms of the map), and Doom faces do
   not animate.
-- idTech4 support is Partial and untested on real Doom 3, Quake 4, Prey or
-  The Dark Mod data. The material view filters read decls through the
-  material library, which also reads `.mtr` files outside `materials/`; skins
-  are not applied to placed models in the camera; cube-map and video stages
-  are not listed as dependencies; what GUI files, entityDefs and scripts name
-  in turn is not reviewed; and the texture browser reads the decls on a
-  worker, within a 32 MiB budget, once per package and base set, filling in
-  when the read finishes.
+- idTech4 support is Partial and untested on real Doom 3, Doom 3 BFG, Quake 4,
+  Prey, The Dark Mod, ET: Quake Wars or Wolfenstein (2009) data. The material
+  view filters read decls through the material library, which also reads
+  `.mtr` files outside `materials/`; skins are not applied to placed models in
+  the camera; cube-map and video stages are not listed as dependencies; what
+  GUI files, entityDefs and scripts name in turn is not reviewed; and the
+  texture browser reads the decls on a worker, within a 32 MiB budget, once
+  per package and base set, filling in when the read finishes.
 - Dependency review, build and packaging read the package alone by design:
   they list and ship what the package itself must carry, and the game
   supplies its base packages. `map preview` and the other CLI commands read

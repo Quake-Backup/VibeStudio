@@ -493,6 +493,11 @@ void MaterialLibraryFilter::setEngine(MaterialEngine engine)
 	refilter([&]() { m_engine = engine; });
 }
 
+void MaterialLibraryFilter::setTraitFilter(TraitFilter filter)
+{
+	refilter([&]() { m_traitFilter = filter; });
+}
+
 void MaterialLibraryFilter::setShowShadowed(bool show)
 {
 	refilter([&]() { m_showShadowed = show; });
@@ -517,6 +522,45 @@ bool MaterialLibraryFilter::filterAcceptsRow(int sourceRow, const QModelIndex& s
 	}
 	if (!m_showShadowed && entry.shadowed) {
 		return false;
+	}
+	switch (m_traitFilter) {
+	case TraitFilter::All:
+		break;
+	case TraitFilter::Animated:
+		if (!entry.animated) {
+			return false;
+		}
+		break;
+	case TraitFilter::Sky:
+		if (!entry.sky) {
+			return false;
+		}
+		break;
+	case TraitFilter::Light:
+		if (!entry.light) {
+			return false;
+		}
+		break;
+	case TraitFilter::Fog:
+		if (!entry.fog) {
+			return false;
+		}
+		break;
+	case TraitFilter::Translucent:
+		if (!entry.translucent) {
+			return false;
+		}
+		break;
+	case TraitFilter::Guides:
+		if (entry.kind != QStringLiteral("guide")) {
+			return false;
+		}
+		break;
+	case TraitFilter::Problems:
+		if (!entry.rejected && entry.errors == 0 && entry.warnings == 0) {
+			return false;
+		}
+		break;
 	}
 	return m_query.isEmpty() || studioQueryMatches(m_query, model->properties(sourceRow), entry.name);
 }

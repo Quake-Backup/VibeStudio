@@ -119,6 +119,58 @@ void checkQuake3Rules()
 	const MaterialDefinition constant = parsed(text, MaterialEngine::Quake3, QStringLiteral("t/entityconst"));
 	const Color entity = quake3VertexColor(constant, constant.stages.value(0), vertex, mesh, camera, frame);
 	expect(near(entity.a, 0.25), "alphaGen entity reads parm3 beside rgbGen const");
+
+	// idTech 3 derivative features: tcMod offset/entityTranslate/page, alphaGen dot/oneMinusDot.
+	const auto parsedDialect = [](const QString& src, MaterialDialect dialect, const QString& name) {
+		const MaterialScript script = parseMaterialScript(src, MaterialEngine::Quake3, QStringLiteral("scripts/t.shader"), dialect);
+		const MaterialDefinition* def = script.find(name);
+		expect(def != nullptr, "material " + name.toStdString() + " parses");
+		return def ? *def : MaterialDefinition();
+	};
+	const MaterialDefinition offsetDef = parsedDialect(
+		QStringLiteral("t/offset\n{\n\t{\n\t\tmap t/a.tga\n\t\ttcMod offset 0.25 0.5\n\t}\n}\n"),
+		MaterialDialect::UberTools, QStringLiteral("t/offset"));
+	const auto offset = coordinates(offsetDef, 0.25, 0.25);
+	expect(near(offset.first, 0.5) && near(offset.second, 0.75), "tcMod offset shifts texture coordinates");
+	const MaterialDefinition entTransDef = parsedDialect(
+		QStringLiteral("t/enttrans\n{\n\t{\n\t\tmap t/a.tga\n\t\ttcMod entityTranslate\n\t}\n}\n"),
+		MaterialDialect::Quake3, QStringLiteral("t/enttrans"));
+	MaterialRenderOptions entOpts = options;
+	entOpts.eval.parms[4] = 0.3;
+	entOpts.eval.parms[5] = 0.2;
+	{
+		Vertex v;
+		v.s = 0.5;
+		v.t = 0.5;
+		Quake3Frame ef = frame;
+		ef.options = &entOpts;
+		double os = 0.0, ot = 0.0;
+		quake3TexCoords(entTransDef.stages.value(0), v, camera, ef, &os, &ot);
+		expect(near(os, 0.8) && near(ot, 0.7), "tcMod entityTranslate shifts by parms 4 and 5");
+	}
+	const MaterialDefinition pageDef = parsedDialect(
+		QStringLiteral("t/page\n{\n\t{\n\t\tmap t/a.tga\n\t\ttcMod page 2 2 1\n\t}\n}\n"),
+		MaterialDialect::DarkPlaces, QStringLiteral("t/page"));
+	const auto p0 = coordinates(pageDef, 0.0, 0.0, 0.0);
+	const auto p1 = coordinates(pageDef, 0.0, 0.0, 1.0);
+	const auto p2 = coordinates(pageDef, 0.0, 0.0, 2.0);
+	expect(near(p0.first, 0.0) && near(p0.second, 0.0) && near(p1.first, 0.5) && near(p1.second, 0.0)
+			&& near(p2.first, 0.0) && near(p2.second, 0.5),
+		"tcMod page 2 2 1 advances across sprite sheet cells");
+	expect(near(materialCycleSeconds(pageDef, MaterialImageSet()), 4.0), "tcMod page 2 2 1 reports a 4-second cycle");
+	Vertex facing;
+	facing.normal = {1.0, 0.0, 0.0};
+	const MaterialDefinition dotDef = parsedDialect(
+		QStringLiteral("t/dot\n{\n\t{\n\t\tmap t/a.tga\n\t\talphaGen dot 0.1 0.9\n\t}\n}\n"),
+		MaterialDialect::JediKnight, QStringLiteral("t/dot"));
+	const MaterialDefinition invDotDef = parsedDialect(
+		QStringLiteral("t/invdot\n{\n\t{\n\t\tmap t/a.tga\n\t\talphaGen oneMinusDot 0.1 0.9\n\t}\n}\n"),
+		MaterialDialect::JediKnight, QStringLiteral("t/invdot"));
+	const Color dotColor = quake3VertexColor(dotDef, dotDef.stages.value(0), facing, mesh, camera, frame);
+	const Color invDotColor = quake3VertexColor(invDotDef, invDotDef.stages.value(0), facing, mesh, camera, frame);
+	expect(dotColor.a >= 0.1 - 1e-3 && dotColor.a <= 0.9 + 1e-3 && invDotColor.a >= 0.1 - 1e-3 && invDotColor.a <= 0.9 + 1e-3
+			&& dotColor.a > invDotColor.a,
+		"alphaGen dot and oneMinusDot compute clamped view-angle alpha");
 }
 
 // --- Safe indices and noise --------------------------------------------------
@@ -423,14 +475,16 @@ void checkDrawing(const QString& root)
 		"textures/t/red\n{\n\t{\n\t\tmap textures/t/red.tga\n\t\trgbGen identity\n\t}\n}\n"
 		"textures/t/green\n{\n\t{\n\t\tmap textures/t/green.tga\n\t\trgbGen identity\n\t}\n}\n"
 		"textures/t/mipped\n{\n\t{\n\t\tmap textures/t/checker.tga\n\t\trgbGen identity\n\t}\n}\n"
-		"textures/t/unmipped\n{\n\tnomipmaps\n\t{\n\t\tmap textures/t/checker.tga\n\t\trgbGen identity\n\t}\n}\n"));
+		"textures/t/unmipped\n{\n\tnomipmaps\n\t{\n\t\tmap textures/t/checker.tga\n\t\trgbGen identity\n\t}\n}\n"
+		"textures/t/twostage\n{\n\t{\n\t\tmap textures/t/red.tga\n\t\trgbGen identity\n\t}\n\t{\n\t\tmap textures/t/green.tga\n\t\tblendFunc add\n\t\trgbGen identity\n\t}\n}\n"));
 	writeFile(root + QStringLiteral("/materials/t.mtr"), QByteArray(
 		"textures/t/bumped\n{\n\tbumpmap _flat\n}\n"
 		"textures/t/litglass\n{\n\ttranslucent\n\tdiffusemap textures/t/red\n}\n"
 		"textures/t/fence\n{\n\t{\n\t\tblend diffusemap\n\t\tmap textures/t/cutout\n\t\talphaTest 0.5\n\t\tif parm7\n\t}\n}\n"
 		"textures/t/screen\n{\n\t{\n\t\tblend add\n\t\tmap textures/t/red\n\t\tif parm7\n\t}\n}\n"
 		"textures/t/filtered\n{\n\ttranslucent\n\t{\n\t\tblend filter\n\t\tmap textures/t/red\n\t\talphazeroclamp\n\t\ttranslate 0, 1\n\t}\n}\n"
-		"textures/t/zeroed\n{\n\ttranslucent\n\t{\n\t\tblend filter\n\t\tmap textures/t/red\n\t\tzeroclamp\n\t\ttranslate 0, 1\n\t}\n}\n"));
+		"textures/t/zeroed\n{\n\ttranslucent\n\t{\n\t\tblend filter\n\t\tmap textures/t/red\n\t\tzeroclamp\n\t\ttranslate 0, 1\n\t}\n}\n"
+		"textures/t/soundscope\n{\n\t{\n\t\tblend add\n\t\tsoundMap\n\t}\n}\n"));
 	PackageArchive archive;
 	QString error;
 	if (!expect(archive.load(root, &error), "the test folder loads")) {
@@ -547,6 +601,61 @@ void checkDrawing(const QString& root)
 	expect(quadrants(filtered, isRed) == 1 && quadrants(filtered, isWhite) == 3, "alphazeroclamp leaves the colour beyond the image under blend filter");
 	const QImage zeroed = render(QStringLiteral("textures/t/zeroed"), MaterialEngine::Doom3, white).image;
 	expect(quadrants(zeroed, isRed) == 1 && quadrants(zeroed, isBlack) == 3, "zeroclamp is opaque black beyond the image");
+
+	// Preview inspection channels and stage soloing.
+	{
+		MaterialRenderOptions normalOpts = flat;
+		normalOpts.channel = MaterialPreviewChannel::Normal;
+		const QRgb flatNormal = centre(render(QStringLiteral("textures/t/bumped"), MaterialEngine::Doom3, normalOpts).image);
+		expect(qBlue(flatNormal) > 220 && std::abs(qRed(flatNormal) - 128) <= 16 && std::abs(qGreen(flatNormal) - 128) <= 16,
+			"Normal inspection channel draws flat tangent normals near (128, 128, 255)");
+
+		MaterialRenderOptions uvOpts = flat;
+		uvOpts.channel = MaterialPreviewChannel::UvGrid;
+		const QImage uvD3 = render(QStringLiteral("textures/t/litglass"), MaterialEngine::Doom3, uvOpts).image;
+		const QImage uvQ3 = render(QStringLiteral("textures/t/red"), MaterialEngine::Quake3, uvOpts).image;
+		expect(!uvD3.isNull() && !uvQ3.isNull() && uvD3 != render(QStringLiteral("textures/t/litglass"), MaterialEngine::Doom3, flat).image
+				&& uvQ3 != red1,
+			"UV Grid inspection channel draws diagnostic UV grid on Doom 3 and Quake 3");
+
+		MaterialRenderOptions alphaOpts = flat;
+		alphaOpts.channel = MaterialPreviewChannel::Alpha;
+		const QRgb alphaPx = centre(render(QStringLiteral("textures/t/red"), MaterialEngine::Quake3, alphaOpts).image);
+		expect(std::abs(qRed(alphaPx) - qGreen(alphaPx)) <= 4 && std::abs(qGreen(alphaPx) - qBlue(alphaPx)) <= 4 && qRed(alphaPx) > 200,
+			"Alpha inspection channel displays alpha as greyscale");
+
+		// Stage soloing on a 2-stage Quake III shader (stage 0 red + stage 1 green additive -> yellow combined).
+		const QRgb combined = centre(render(QStringLiteral("textures/t/twostage"), MaterialEngine::Quake3, flat).image);
+		expect(qRed(combined) > 220 && qGreen(combined) > 220, "two-stage additive shader combines red and green into yellow");
+		MaterialRenderOptions solo0 = flat;
+		solo0.soloStage = 0;
+		const QRgb s0 = centre(render(QStringLiteral("textures/t/twostage"), MaterialEngine::Quake3, solo0).image);
+		expect(qRed(s0) > 220 && qGreen(s0) < 20, "soloStage 0 isolates only the red stage");
+		MaterialRenderOptions solo1 = flat;
+		solo1.soloStage = 1;
+		const QRgb s1 = centre(render(QStringLiteral("textures/t/twostage"), MaterialEngine::Quake3, solo1).image);
+		expect(qGreen(s1) > 220 && qRed(s1) < 20, "soloStage 1 isolates only the green stage");
+		MaterialRenderOptions upTo1 = flat;
+		upTo1.soloStage = 1;
+		upTo1.soloStageUpTo = true;
+		const QRgb u1 = centre(render(QStringLiteral("textures/t/twostage"), MaterialEngine::Quake3, upTo1).image);
+		expect(qRed(u1) > 220 && qGreen(u1) > 220, "soloStageUpTo draws stages 0 through 1 together");
+
+		// Procedural Doom 3 soundMap oscilloscope texture.
+		MaterialRenderOptions soundOpts = flat;
+		soundOpts.eval.sound = 0.85;
+		const QImage soundImg = render(QStringLiteral("textures/t/soundscope"), MaterialEngine::Doom3, soundOpts).image;
+		bool litPixel = false;
+		for (int y = 0; y < soundImg.height() && !litPixel; ++y) {
+			for (int x = 0; x < soundImg.width(); ++x) {
+				if (qGreen(soundImg.pixel(x, y)) > 80) {
+					litPixel = true;
+					break;
+				}
+			}
+		}
+		expect(litPixel, "Doom 3 soundMap renders procedural waveform when sound > 0");
+	}
 }
 
 } // namespace

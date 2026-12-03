@@ -1277,6 +1277,130 @@ int main(int argc, char** argv)
 	expect(idle(), "the animated shader loads");
 	expect(!workbench.preview()->isPlaying(), "with reduced motion an animated material waits to be played");
 
+	// Preview inspection channels, stage soloing, library trait filter, keyword hint bar, and Quake 4 guide expansion.
+	{
+		const QString q4 = root.filePath(QStringLiteral("q4"));
+		writeFile(q4 + QStringLiteral("/guides/generic.guide"),
+			"guide generic_metal( Base )\n{\n\tqer_editorimage Base\n\tdiffusemap Base\n\tbumpmap heightmap( Base_h, 4 )\n\tspecularmap Base_s\n}\n");
+		writeFile(q4 + QStringLiteral("/materials/q4.mtr"),
+			"table pulseWave { { 0.2, 0.9, 0.4, 1.0 } }\n\n"
+			"guide textures/q4/plate generic_metal( \"textures/q4/plate\" )\n\n"
+			"textures/q4/console\n{\n\tqer_editorimage textures/q4/plate\n\tdiffusemap textures/q4/plate\n"
+			"\tbumpmap heightmap( textures/q4/plate_h, 6 )\n\tspecularmap textures/q4/plate_s\n"
+			"\t{\n\t\tblend add\n\t\tmap textures/q4/glow\n\t\trgb pulseWave[ time * 0.5 ]\n\t}\n}\n");
+		writeFile(q4 + QStringLiteral("/textures/q4/plate.tga"), tga(qRgb(120, 145, 165), qRgb(70, 88, 104), 64));
+		writeFile(q4 + QStringLiteral("/textures/q4/plate_h.tga"), tga(qRgb(220, 220, 220), qRgb(40, 40, 40), 64));
+		writeFile(q4 + QStringLiteral("/textures/q4/plate_s.tga"), tga(qRgb(190, 200, 210), qRgb(50, 55, 65), 64));
+		writeFile(q4 + QStringLiteral("/textures/q4/glow.tga"), tga(qRgb(245, 145, 35), qRgb(35, 20, 10), 64));
+
+		workbench.setPackage(openPackage(q4), q4, QStringLiteral("q4-1"));
+		expect(idle(), "the Quake 4 guide package scans");
+		expect(workbench.doom3Dialect() == MaterialDialect::Quake4, "workbench detects Quake 4 dialect",
+			materialDialectId(workbench.doom3Dialect()));
+
+		// Trait filter: Guides shows only the guide entry, then All restores all entries.
+		const int allCount = workbench.libraryView()->model()->rowCount();
+		if (auto* filter = dynamic_cast<MaterialLibraryFilter*>(workbench.libraryView()->model())) {
+			filter->setTraitFilter(MaterialLibraryFilter::TraitFilter::Guides);
+			expect(filter->rowCount() == 1, "Guides trait filter isolates guide materials", QString::number(filter->rowCount()));
+			filter->setTraitFilter(MaterialLibraryFilter::TraitFilter::All);
+			expect(filter->rowCount() == allCount, "All trait filter restores full library");
+		}
+
+		// Guide expansion inline.
+		workbench.selectMaterial(QStringLiteral("textures/q4/plate"));
+		expect(idle(), "the Quake 4 guide material loads");
+		expect(workbench.graphView()->graph().node(QStringLiteral("stage/0")) != nullptr, "expanded guide shows its stages in the node graph");
+		QString expandError;
+		expect(workbench.expandCurrentGuide(&expandError), "Expand Guide Inline converts guide into editable material block", expandError);
+		expect(workbench.currentText().contains(QStringLiteral("diffusemap textures/q4/plate"))
+				&& !workbench.currentText().contains(QStringLiteral("guide textures/q4/plate")),
+			"expanded guide text replaces the guide line", workbench.currentText());
+		workbench.discardUnsavedChanges();
+
+		// Preview inspection channels and stage soloing.
+		workbench.selectMaterial(QStringLiteral("textures/q4/console"));
+		expect(idle(), "the Quake 4 console material loads");
+		workbench.setPreviewChannel(MaterialPreviewChannel::Normal);
+		expect(workbench.previewChannel() == MaterialPreviewChannel::Normal
+				&& workbench.preview()->accessibleDescription().contains(QStringLiteral("Normals"), Qt::CaseInsensitive),
+			"Normal inspection channel updates preview options and accessible description", workbench.preview()->accessibleDescription());
+		workbench.setPreviewChannel(MaterialPreviewChannel::UvGrid);
+		expect(workbench.previewChannel() == MaterialPreviewChannel::UvGrid, "UV Grid inspection channel sets cleanly");
+		workbench.setPreviewChannel(MaterialPreviewChannel::Final);
+
+		workbench.setSoloStage(3, false);
+		expect(workbench.soloStage() == 3 && !workbench.soloStageUpTo() && workbench.graphView()->soloStage() == 3,
+			"stage solo syncs workbench and graph view");
+		workbench.setSoloStage(2, true);
+		expect(workbench.soloStage() == 2 && workbench.soloStageUpTo() && workbench.graphView()->soloStageUpTo(),
+			"up-to-stage solo syncs workbench and graph view");
+		workbench.setSoloStage(-1);
+
+		// Keyword hint bar updates when moving the cursor over a keyword on the Text tab.
+		auto* tabs = workbench.findChild<QTabWidget*>(QStringLiteral("materialEditorTabs"));
+		auto* hint = workbench.findChild<QLabel*>(QStringLiteral("materialKeywordHint"));
+		expect(hint != nullptr, "the keyword hint bar exists");
+		if (tabs && hint) {
+			tabs->setCurrentIndex(1);
+			QTextCursor cursor = workbench.editor()->textCursor();
+			const qsizetype pos = workbench.editor()->toPlainText().indexOf(QStringLiteral("diffusemap"));
+			if (pos >= 0) {
+				cursor.setPosition(static_cast<int>(pos) + 2);
+				workbench.editor()->setTextCursor(cursor);
+				QCoreApplication::processEvents();
+			}
+			expect(!hint->text().isEmpty() && hint->text().contains(QStringLiteral("diffusemap"), Qt::CaseInsensitive),
+				"keyword hint bar explains the keyword at the text cursor", hint->text());
+			tabs->setCurrentIndex(0);
+		}
+
+		// Capture showcase screenshots when SLOPSTUDIO_TEST_SNAPSHOTS is set.
+		const QString snapshots = qEnvironmentVariable("SLOPSTUDIO_TEST_SNAPSHOTS");
+		if (!snapshots.isEmpty()) {
+			workbench.resize(1440, 900);
+			workbench.selectMaterial(QStringLiteral("textures/q4/console"));
+			idle();
+			if (tabs) {
+				tabs->setCurrentIndex(0);
+			}
+			workbench.setPreviewChannel(MaterialPreviewChannel::Final);
+			workbench.setSoloStage(3, false);
+			workbench.graphView()->selectNode(QStringLiteral("stage/3/color"));
+			rendered();
+			QCoreApplication::processEvents();
+			workbench.grab().save(QDir(snapshots).filePath(QStringLiteral("material-workbench-idtech4-nodes-solo.png")));
+
+			workbench.setSoloStage(-1);
+			workbench.setPreviewChannel(MaterialPreviewChannel::Normal);
+			if (tabs) {
+				tabs->setCurrentIndex(4);
+			}
+			rendered();
+			QCoreApplication::processEvents();
+			workbench.grab().save(QDir(snapshots).filePath(QStringLiteral("material-workbench-normals-details.png")));
+
+			workbench.setPreviewChannel(MaterialPreviewChannel::UvGrid);
+			if (tabs) {
+				tabs->setCurrentIndex(1);
+			}
+			QTextCursor cursor = workbench.editor()->textCursor();
+			const qsizetype pos = workbench.editor()->toPlainText().indexOf(QStringLiteral("bumpmap"));
+			if (pos >= 0) {
+				cursor.setPosition(static_cast<int>(pos) + 2);
+				workbench.editor()->setTextCursor(cursor);
+			}
+			rendered();
+			QCoreApplication::processEvents();
+			workbench.grab().save(QDir(snapshots).filePath(QStringLiteral("material-workbench-uvgrid-text.png")));
+
+			workbench.setPreviewChannel(MaterialPreviewChannel::Final);
+			if (tabs) {
+				tabs->setCurrentIndex(0);
+			}
+		}
+	}
+
 	// Every control a screen reader meets has a name.
 	for (QWidget* widget : workbench.findChildren<QWidget*>()) {
 		if (!widget->isVisibleTo(&workbench) || widget->focusPolicy() == Qt::NoFocus) {

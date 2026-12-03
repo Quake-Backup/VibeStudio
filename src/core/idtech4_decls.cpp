@@ -44,6 +44,7 @@ const QHash<QString, QString>& declTypeSpellings()
 		{QStringLiteral("audio"), QStringLiteral("audio")},
 		{QStringLiteral("model"), QStringLiteral("model")},
 		{QStringLiteral("export"), QStringLiteral("export")},
+		{QStringLiteral("template"), QStringLiteral("template")},
 	};
 	return types;
 }
@@ -187,6 +188,7 @@ QVector<IdTech4DeclFolder> idTech4DeclFolders()
 {
 	return {
 		{QStringLiteral("materials"), QStringLiteral(".mtr"), QStringLiteral("material")},
+		{QStringLiteral("guides"), QStringLiteral(".guide"), QStringLiteral("guide")},
 		{QStringLiteral("skins"), QStringLiteral(".skin"), QStringLiteral("skin")},
 		{QStringLiteral("sound"), QStringLiteral(".sndshd"), QStringLiteral("sound")},
 		{QStringLiteral("def"), QStringLiteral(".def"), QStringLiteral("entitydef")},
@@ -258,6 +260,23 @@ void IdTech4DeclIndex::addFile(IdTech4DeclFile file, const QString& defaultType)
 		}
 		decls.push_back(std::move(decl));
 	};
+	// Quake 4 / Wolfenstein 2009 `guides/*.guide` files hold guide templates
+	// (`guide name( params ) { ... }`), not material decls.
+	if (defaultType == QLatin1String("guide")) {
+		const MaterialScript parsed = parseMaterialScript(text, MaterialEngine::Doom3, stored.path, MaterialDialect::Quake4);
+		guides.addAll(parsed.guides);
+		for (const MaterialGuideTemplate& tpl : parsed.guides) {
+			IdTech4Decl decl;
+			decl.type = QStringLiteral("guide");
+			decl.name = tpl.name;
+			decl.start = tpl.span.start;
+			decl.end = tpl.span.end;
+			decl.line = tpl.span.line;
+			decl.typed = true;
+			record(decl);
+		}
+		return;
+	}
 	while (std::optional<Token> token = scanner.next()) {
 		if (token->isOpen()) {
 			warn(token->line, Text::tr("A brace appears where a decl name was expected."));
@@ -271,28 +290,43 @@ void IdTech4DeclIndex::addFile(IdTech4DeclFile file, const QString& defaultType)
 		const qsizetype declStart = token->start;
 		QString type = token->quoted ? QString() : token->text.toLower();
 		bool typed = declTypeSpellings().contains(type);
-		// Quake 4's guide instances name a material from a template:
-		// `guide name template( arguments )`, without braces.
+		// Quake 4 / Wolfenstein 2009 guide instances name a material from a template:
+		// `guide name template( arguments )`, without braces. Inline guide templates
+		// (`guide name( params ) { ... }`) also occur in some .mtr files.
 		if (type == QLatin1String("guide")) {
 			const std::optional<Token> name = scanner.next();
 			if (!name || name->isOpen() || name->isClose()) {
 				break;
 			}
 			qsizetype end = name->end;
+			bool inlineTemplate = false;
 			while (std::optional<Token> part = scanner.next()) {
 				end = part->end;
-				if (part->isOpen() || part->isClose() || part->text.contains(QLatin1Char(')'))) {
+				if (part->isOpen()) {
+					inlineTemplate = true;
+					scanner.skipSection();
+					end = scanner.position();
+					break;
+				}
+				if (part->isClose()) {
+					break;
+				}
+				if (part->text.contains(QLatin1Char(')'))) {
 					break;
 				}
 			}
 			IdTech4Decl decl;
-			decl.type = QStringLiteral("material");
+			decl.type = inlineTemplate ? QStringLiteral("guide") : QStringLiteral("material");
 			decl.name = name->text;
 			decl.start = declStart;
 			decl.end = end;
 			decl.line = name->line;
 			decl.typed = true;
 			record(decl);
+			if (inlineTemplate) {
+				const MaterialScript parsed = parseMaterialScript(this->text(decls.last()), MaterialEngine::Doom3, stored.path, MaterialDialect::Quake4);
+				guides.addAll(parsed.guides);
+			}
 			continue;
 		}
 		std::optional<Token> name = token;
@@ -339,6 +373,10 @@ void IdTech4DeclIndex::addFile(IdTech4DeclFile file, const QString& defaultType)
 		decl.line = name->line;
 		decl.typed = typed;
 		record(decl);
+		if (type == QLatin1String("template")) {
+			const MaterialScript parsed = parseMaterialScript(this->text(decls.last()), MaterialEngine::Doom3, stored.path, MaterialDialect::QuakeWars);
+			guides.addAll(parsed.guides);
+		}
 		if (!closed) {
 			break;
 		}
@@ -416,14 +454,17 @@ IdTech4DeclIndex scanIdTech4Decls(const PackageArchiveReader& reader, const IdTe
 	return index;
 }
 
-MaterialDefinition idTech4MaterialDefinition(const IdTech4DeclIndex& index, const IdTech4Decl& decl, bool* ok)
+MaterialDefinition idTech4MaterialDefinition(const IdTech4DeclIndex& index, const IdTech4Decl& decl, bool* ok, MaterialDialect dialect)
 {
 	const IdTech4DeclFile* file = index.fileOf(decl);
-	const MaterialScript script = parseMaterialScript(index.text(decl), MaterialEngine::Doom3, file ? file->path : QString());
+	const MaterialScript script = parseMaterialScript(index.text(decl), MaterialEngine::Doom3, file ? file->path : QString(), dialect);
 	if (ok) {
 		*ok = !script.materials.isEmpty();
 	}
 	MaterialDefinition definition = script.materials.isEmpty() ? MaterialDefinition() : script.materials.first();
+	if (!script.materials.isEmpty() && !index.guides.isEmpty()) {
+		expandMaterialGuide(&definition, index.guides, dialect);
+	}
 	if (file) {
 		definition.sourcePath = file->path;
 		definition.sourceLayer = file->layer;
@@ -474,7 +515,8 @@ QStringList idTech4ImageCandidates(const QString& image)
 	const QString name = cleanPath(image);
 	QStringList paths {name};
 	const QString suffix = suffixOf(name);
-	static const QStringList extensions {QStringLiteral("tga"), QStringLiteral("jpg"), QStringLiteral("png"), QStringLiteral("jpeg")};
+	static const QStringList extensions {QStringLiteral("tga"), QStringLiteral("jpg"), QStringLiteral("png"), QStringLiteral("jpeg"),
+		QStringLiteral("dds")};
 	QString stem = name;
 	if (extensions.contains(suffix)) {
 		stem = withoutSuffix(name);
@@ -485,6 +527,13 @@ QStringList idTech4ImageCandidates(const QString& image)
 		const QString path = stem + QLatin1Char('.') + extension;
 		if (!paths.contains(path, Qt::CaseInsensitive)) {
 			paths << path;
+		}
+	}
+	// idTech 4 precompressed DDS mirror (`dds/<stem>.dds`).
+	if (!stem.startsWith(QLatin1String("dds/"), Qt::CaseInsensitive)) {
+		const QString ddsMirror = QStringLiteral("dds/") + stem + QStringLiteral(".dds");
+		if (!paths.contains(ddsMirror, Qt::CaseInsensitive)) {
+			paths << ddsMirror;
 		}
 	}
 	return paths;
@@ -519,7 +568,7 @@ QString idTech4EngineHandledMaterialReason(const QString& name)
 QVector<IdTech4PackageMaterial> idTech4PackageMaterials(const PackageArchiveReader& reader, const IdTech4DeclScanOptions& options, bool* complete)
 {
 	IdTech4DeclScanOptions materialsOnly = options;
-	materialsOnly.folders = {QStringLiteral("materials")};
+	materialsOnly.folders = {QStringLiteral("materials"), QStringLiteral("guides")};
 	const IdTech4DeclIndex index = scanIdTech4Decls(reader, materialsOnly);
 	if (complete) {
 		*complete = index.complete;
@@ -529,7 +578,7 @@ QVector<IdTech4PackageMaterial> idTech4PackageMaterials(const PackageArchiveRead
 	QVector<const PackageEntry*> textureImages;
 	const QVector<PackageEntry> entries = reader.entries();
 	static const QStringList imageSuffixes {QStringLiteral("tga"), QStringLiteral("jpg"), QStringLiteral("jpeg"), QStringLiteral("png"),
-		QStringLiteral("pcx"), QStringLiteral("bmp")};
+		QStringLiteral("pcx"), QStringLiteral("bmp"), QStringLiteral("dds")};
 	for (const PackageEntry& entry : entries) {
 		if (entry.kind != PackageEntryKind::File) {
 			continue;
@@ -540,7 +589,8 @@ QVector<IdTech4PackageMaterial> idTech4PackageMaterials(const PackageArchiveRead
 		}
 		images.insert(path.toLower(), entry.virtualPath);
 		imageBase.insert(path.toLower(), entry.layerId.startsWith(QLatin1String("base:")));
-		if (path.startsWith(QLatin1String("textures/"), Qt::CaseInsensitive)) {
+		if (path.startsWith(QLatin1String("textures/"), Qt::CaseInsensitive)
+			|| path.startsWith(QLatin1String("dds/textures/"), Qt::CaseInsensitive)) {
 			textureImages.push_back(&entry);
 		}
 	}
@@ -586,7 +636,10 @@ QVector<IdTech4PackageMaterial> idTech4PackageMaterials(const PackageArchiveRead
 	}
 	QSet<QString> implicit;
 	for (const PackageEntry* entry : std::as_const(textureImages)) {
-		const QString stem = withoutSuffix(cleanPath(entry->virtualPath));
+		QString stem = withoutSuffix(cleanPath(entry->virtualPath));
+		if (stem.startsWith(QLatin1String("dds/"), Qt::CaseInsensitive)) {
+			stem = stem.mid(4);
+		}
 		const QString key = idTech4CanonicalDeclName(stem);
 		if (declared.contains(key) || implicit.contains(key) || isIdTech4CompanionImage(stem)) {
 			continue;

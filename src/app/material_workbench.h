@@ -120,11 +120,21 @@ public:
 	// first. Read with the package; an unreadable one is reported and skipped.
 	void setBasePackages(const QStringList& paths);
 	[[nodiscard]] QStringList basePackages() const { return m_basePaths; }
-	// The Quake III game scripts are read for; Automatic works it out.
+	// The Quake III / idTech 4 game scripts are read for; Automatic works it out.
 	void setDialect(MaterialDialect dialect);
 	[[nodiscard]] MaterialDialect dialectChoice() const { return m_dialectChoice; }
-	// The dialect the library was read with.
+	// The Quake III / idTech 4 dialect the library was read with.
 	[[nodiscard]] MaterialDialect dialect() const;
+	[[nodiscard]] MaterialDialect doom3Dialect() const;
+	// Preview inspection channel (Final, Diffuse, Normal, Specular, Alpha, Unlit, UvGrid).
+	void setPreviewChannel(MaterialPreviewChannel channel);
+	[[nodiscard]] MaterialPreviewChannel previewChannel() const;
+	// Isolate one stage (0-based) or stages 0..stage (-1 draws all).
+	void setSoloStage(int stage, bool upTo = false);
+	[[nodiscard]] int soloStage() const;
+	[[nodiscard]] bool soloStageUpTo() const;
+	// Expand a Quake 4 / Wolfenstein (2009) guide instance inline into an editable material block.
+	bool expandCurrentGuide(QString* error = nullptr);
 	// Lists base materials, or only the package's own.
 	void setShowBaseMaterials(bool show);
 	// Stops reading the library (the state pane's Cancel); the library read
@@ -353,8 +363,15 @@ private:
 	void updateNotes();
 	void updateTimeline();
 	void rebuildLightingMenu();
+	void rebuildChannelMenu();
+	void rebuildStageSoloMenu();
+	void rebuildTraitFilterMenu();
 	void rebuildLibraryMenu();
 	void rebuildMoreMenu();
+	void refreshChannelButton();
+	void refreshStageSoloButton();
+	void refreshTraitFilterButton();
+	void updateKeywordHint();
 	void showLibraryContextMenu(const QPoint& position);
 	void showLibraryContextMenuFor(const QModelIndex& index, const QPoint& position);
 	void buildPreviewSettings(bool focusReset);
@@ -515,6 +532,8 @@ private:
 	LoadingPane* m_state = nullptr;
 	QLineEdit* m_filter = nullptr;
 	QComboBox* m_engineFilter = nullptr;
+	QToolButton* m_traitFilter = nullptr;
+	QMenu* m_traitFilterMenu = nullptr;
 	QToolButton* m_viewMode = nullptr;
 	QToolButton* m_animateSwatches = nullptr;
 	QToolButton* m_libraryOptions = nullptr;
@@ -538,6 +557,10 @@ private:
 	QSlider* m_timeline = nullptr;
 	QLabel* m_timeLabel = nullptr;
 	QComboBox* m_shape = nullptr;
+	QToolButton* m_channel = nullptr;
+	QMenu* m_channelMenu = nullptr;
+	QToolButton* m_stageSolo = nullptr;
+	QMenu* m_stageSoloMenu = nullptr;
 	QToolButton* m_lighting = nullptr;
 	QMenu* m_lightingMenu = nullptr;
 	QLabel* m_notes = nullptr;
@@ -549,6 +572,7 @@ private:
 	QMenu* m_addNodeMenu = nullptr;
 	QLabel* m_documentLabel = nullptr;
 	StudioCodeEditor* m_editor = nullptr;
+	QLabel* m_keywordHint = nullptr;
 	CodeFindBar* m_findBar = nullptr;
 	MaterialScriptHighlighter* m_highlighter = nullptr;
 	QTreeWidget* m_imageList = nullptr;

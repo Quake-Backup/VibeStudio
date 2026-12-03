@@ -40,7 +40,8 @@ QStringList imageCandidates(const QString &name)
 	QStringList paths{name};
 	QString base = name;
 	const QString extension = QFileInfo(name).suffix().toLower();
-	const QStringList extensions{QStringLiteral("tga"), QStringLiteral("jpg"), QStringLiteral("png"), QStringLiteral("jpeg")};
+	const QStringList extensions{QStringLiteral("tga"), QStringLiteral("jpg"), QStringLiteral("png"), QStringLiteral("jpeg"),
+		QStringLiteral("dds")};
 	if (extensions.contains(extension)) {
 		base.chop(extension.size() + 1);
 	} else if (!extension.isEmpty()) {
@@ -448,13 +449,14 @@ LevelPreviewAssets resolvePreviewAssets(const LevelMapDocument &document, const 
 			}
 		}
 	}
-	// Doom 3's material decls, in the decl manager's order: materials/*.mtr
-	// files sorted, a path the package holds hiding the base game's, and the
-	// first decl of a name parsed winning.
+	// Doom 3 / idTech 4 material decls and Quake 4 / Wolfenstein 2009 guide
+	// templates, in the decl manager's order: materials/*.mtr and guides/*.guide
+	// sorted, a path the package holds hiding the base game's, and the first
+	// decl of a name parsed winning.
 	IdTech4DeclIndex materialDecls;
 	if (idTech4 && !requests.isEmpty()) {
 		IdTech4DeclScanOptions declOptions;
-		declOptions.folders = {QStringLiteral("materials")};
+		declOptions.folders = {QStringLiteral("materials"), QStringLiteral("guides")};
 		declOptions.maximumFiles = 2048;
 		declOptions.maximumFileBytes = 4 * 1024 * 1024;
 		declOptions.maximumTotalBytes = 32 * 1024 * 1024;
@@ -478,12 +480,27 @@ LevelPreviewAssets resolvePreviewAssets(const LevelMapDocument &document, const 
 				  "Shader scripts are unreadable, ambiguous, malformed, or exceed the scan budget. "
 				  "Material previews are withheld until shader lookup is reliable."));
 	}
-	// Each shader is read as the Materials page reads it, for one Quake III
-	// game across the package's scripts, so a face shows the same image.
-	const MaterialDialect dialect = options.materialDialect == MaterialDialect::Automatic && !scriptTexts.isEmpty()
-		? detectMaterialDialect(scriptTexts)
-		: options.materialDialect;
+	// Each shader/material is read as the Materials page reads it, for one
+	// game dialect across the package's scripts, so a face shows the same image.
+	const MaterialDialect dialect = (options.materialDialect != MaterialDialect::Automatic
+			&& materialDialectEngine(options.materialDialect) == MaterialEngine::Quake3)
+		? options.materialDialect
+		: (!scriptTexts.isEmpty() ? detectMaterialDialect(scriptTexts, MaterialEngine::Quake3) : MaterialDialect::Automatic);
 	scriptTexts.clear();
+	MaterialDialect idTech4Dialect = MaterialDialect::Automatic;
+	if (idTech4) {
+		if (options.materialDialect != MaterialDialect::Automatic
+			&& materialDialectEngine(options.materialDialect) == MaterialEngine::Doom3) {
+			idTech4Dialect = options.materialDialect;
+		} else if (!materialDecls.files.isEmpty()) {
+			QStringList declTexts;
+			declTexts.reserve(materialDecls.files.size());
+			for (const IdTech4DeclFile &file : materialDecls.files) {
+				declTexts << file.text;
+			}
+			idTech4Dialect = detectMaterialDialect(declTexts, MaterialEngine::Doom3);
+		}
+	}
 	report.requestedMaterials = static_cast<int>(requests.size());
 	total = completed + report.requestedMaterials;
 	QHash<QString, LevelPreviewMaterial> decodedImages;
@@ -556,7 +573,7 @@ LevelPreviewAssets resolvePreviewAssets(const LevelMapDocument &document, const 
 				const IdTech4DeclFile *file = materialDecls.fileOf(*decl);
 				material.shaderPath = file ? file->path : QString();
 				bool parsed = false;
-				const MaterialDefinition definition = idTech4MaterialDefinition(materialDecls, *decl, &parsed);
+				const MaterialDefinition definition = idTech4MaterialDefinition(materialDecls, *decl, &parsed, idTech4Dialect);
 				const QString imageName = parsed ? materialDeclaredDisplayImage(definition) : QString();
 				if (!definition.engineRejection.isEmpty()) {
 					shaderWarnings << QCoreApplication::translate("SlopStudioLevelMaterials",

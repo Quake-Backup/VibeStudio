@@ -355,11 +355,21 @@ void MaterialLibrary::replaceScript(int scriptIndex, const MaterialScript& scrip
 	scripts[scriptIndex] = script;
 	if (script.engine == MaterialEngine::Doom3) {
 		MaterialTableSet rebuilt;
+		MaterialGuideSet rebuiltGuides;
 		for (const MaterialScript& each : std::as_const(scripts)) {
 			rebuilt.addAll(each.tables);
+			rebuiltGuides.addAll(each.guides);
 		}
 		rebuilt.addStandIns();
 		tables = rebuilt;
+		guides = rebuiltGuides;
+		if (!guides.isEmpty()) {
+			for (MaterialScript& each : scripts) {
+				if (each.engine == MaterialEngine::Doom3) {
+					expandMaterialGuides(&each, guides);
+				}
+			}
+		}
 		checkLibraryTables(&scripts, tables);
 	}
 	rebuildEntries();
@@ -370,6 +380,14 @@ int MaterialLibrary::addScript(const MaterialScript& script)
 	scripts.push_back(script);
 	if (script.engine == MaterialEngine::Doom3) {
 		tables.addAll(script.tables);
+		guides.addAll(script.guides);
+		if (!guides.isEmpty()) {
+			for (MaterialScript& each : scripts) {
+				if (each.engine == MaterialEngine::Doom3) {
+					expandMaterialGuides(&each, guides);
+				}
+			}
+		}
 		checkLibraryTables(&scripts, tables);
 	}
 	rebuildEntries();
@@ -432,7 +450,10 @@ void MaterialLibrary::rebuildEntries()
 	}
 	implicitDefinitions.clear();
 	for (const QString& image : std::as_const(implicitImages)) {
-		const QString name = withoutSuffix(image);
+		QString name = withoutSuffix(image);
+		if (implicitEngine == MaterialEngine::Doom3 && name.startsWith(QStringLiteral("dds/"), Qt::CaseInsensitive)) {
+			name = name.mid(4);
+		}
 		if (defined.contains(materialLookupKey(name))) {
 			continue;
 		}
@@ -516,7 +537,7 @@ MaterialEngine detectMaterialEngine(const PackageArchiveReader& reader)
 		const QString lower = entry.virtualPath.toLower();
 		if (suffix == QStringLiteral("shader")) {
 			++shaders;
-		} else if (suffix == QStringLiteral("mtr")) {
+		} else if (suffix == QStringLiteral("mtr") || suffix == QStringLiteral("guide")) {
 			++mtr;
 		} else if (suffix == QStringLiteral("wal")) {
 			++wal;
@@ -526,6 +547,8 @@ MaterialEngine detectMaterialEngine(const PackageArchiveReader& reader)
 			++flats;
 		} else if (lower == QStringLiteral("texture1") || lower == QStringLiteral("pnames") || lower == QStringLiteral("playpal")) {
 			++doomLumps;
+		} else if (lower.startsWith(QStringLiteral("dds/textures/")) && suffix == QStringLiteral("dds")) {
+			++mtr;
 		} else if (lower.startsWith(QStringLiteral("textures/")) && isImageSuffix(suffix)) {
 			++truecolor;
 		}
@@ -640,6 +663,7 @@ MaterialLibrary scanMaterialLibrary(const PackageArchiveReader& reader, const Ma
 	};
 	QVector<ScriptText> texts;
 	QStringList quake3Texts;
+	QStringList doom3Texts;
 	for (int position = 0; position < scriptEntries.size(); ++position) {
 		if (!report(position, static_cast<int>(scriptEntries.size()), scriptsPhase)) {
 			return library;
@@ -658,22 +682,40 @@ MaterialLibrary scanMaterialLibrary(const PackageArchiveReader& reader, const Ma
 		}
 		totalBytes += bytes.size();
 		texts.push_back({scriptEntries.at(position), decodeText(bytes)});
-		if (materialEngineForScriptPath(entry.virtualPath) == MaterialEngine::Quake3) {
+		const MaterialEngine scriptEngine = materialEngineForScriptPath(entry.virtualPath);
+		if (scriptEngine == MaterialEngine::Quake3) {
 			quake3Texts << texts.last().text;
+		} else if (scriptEngine == MaterialEngine::Doom3) {
+			doom3Texts << texts.last().text;
 		}
 	}
-	library.dialect = options.dialect != MaterialDialect::Automatic ? options.dialect : detectMaterialDialect(quake3Texts);
+	library.dialect = (options.dialect != MaterialDialect::Automatic && materialDialectEngine(options.dialect) == MaterialEngine::Quake3)
+		? options.dialect
+		: detectMaterialDialect(quake3Texts, MaterialEngine::Quake3);
+	library.doom3Dialect = (options.dialect != MaterialDialect::Automatic && materialDialectEngine(options.dialect) == MaterialEngine::Doom3)
+		? options.dialect
+		: detectMaterialDialect(doom3Texts, MaterialEngine::Doom3);
 	for (const ScriptText& item : std::as_const(texts)) {
 		const PackageEntry& entry = entries.at(item.entry);
-		MaterialScript script = parseMaterialScript(item.text, MaterialEngine::Unknown, entry.virtualPath, library.dialect);
+		const MaterialEngine scriptEngine = materialEngineForScriptPath(entry.virtualPath);
+		const MaterialDialect scriptDialect = scriptEngine == MaterialEngine::Doom3 ? library.doom3Dialect : library.dialect;
+		MaterialScript script = parseMaterialScript(item.text, scriptEngine, entry.virtualPath, scriptDialect);
 		const QString layer = entry.layerId.isEmpty() ? entry.sourceArchiveId : entry.layerId;
 		for (MaterialDefinition& definition : script.materials) {
 			definition.sourceLayer = layer;
 		}
 		if (script.engine == MaterialEngine::Doom3) {
 			library.tables.addAll(script.tables);
+			library.guides.addAll(script.guides);
 		}
 		library.scripts.push_back(script);
+	}
+	if (!library.guides.isEmpty()) {
+		for (MaterialScript& script : library.scripts) {
+			if (script.engine == MaterialEngine::Doom3) {
+				expandMaterialGuides(&script, library.guides);
+			}
+		}
 	}
 	library.tables.addStandIns();
 	checkLibraryTables(&library.scripts, library.tables);
@@ -683,24 +725,39 @@ MaterialLibrary scanMaterialLibrary(const PackageArchiveReader& reader, const Ma
 	if (options.includeImplicit && (detected == MaterialEngine::Quake3 || detected == MaterialEngine::Doom3) && wanted(detected)) {
 		library.implicitEngine = detected;
 		QSet<QString> seen;
-		for (const PackageEntry& entry : entries) {
-			if (entry.kind != PackageEntryKind::File || !entry.virtualPath.startsWith(QStringLiteral("textures/"), Qt::CaseInsensitive)) {
-				continue;
+		const bool allowDds = detected == MaterialEngine::Doom3 || library.dialect == MaterialDialect::DarkPlaces
+			|| library.dialect == MaterialDialect::CallOfDuty;
+		// Prefer uncompressed textures/ over dds/textures/ when both exist.
+		for (int pass = 0; pass < (detected == MaterialEngine::Doom3 ? 2 : 1); ++pass) {
+			for (const PackageEntry& entry : entries) {
+				if (entry.kind != PackageEntryKind::File) {
+					continue;
+				}
+				const bool ddsMirror = pass == 1;
+				if (!ddsMirror && !entry.virtualPath.startsWith(QStringLiteral("textures/"), Qt::CaseInsensitive)) {
+					continue;
+				}
+				if (ddsMirror && !entry.virtualPath.startsWith(QStringLiteral("dds/textures/"), Qt::CaseInsensitive)) {
+					continue;
+				}
+				const QString suffix = suffixOf(entry.virtualPath);
+				if (!isImageSuffix(suffix) || (suffix == QStringLiteral("dds") && !allowDds)) {
+					continue;
+				}
+				QString base = withoutSuffix(entry.virtualPath);
+				if (ddsMirror) {
+					base = base.mid(4); // strip leading "dds/"
+				}
+				if (detected == MaterialEngine::Doom3 && isDoom3CompanionImage(base)) {
+					continue;
+				}
+				const QString key = materialLookupKey(base);
+				if (seen.contains(key)) {
+					continue;
+				}
+				seen.insert(key);
+				library.implicitImages << entry.virtualPath;
 			}
-			const QString suffix = suffixOf(entry.virtualPath);
-			if (!isImageSuffix(suffix) || suffix == QStringLiteral("dds")) {
-				continue;
-			}
-			const QString base = withoutSuffix(entry.virtualPath);
-			if (detected == MaterialEngine::Doom3 && isDoom3CompanionImage(base)) {
-				continue;
-			}
-			const QString key = materialLookupKey(base);
-			if (seen.contains(key)) {
-				continue;
-			}
-			seen.insert(key);
-			library.implicitImages << entry.virtualPath;
 		}
 		std::sort(library.implicitImages.begin(), library.implicitImages.end(), [](const QString& a, const QString& b) {
 			return a.compare(b, Qt::CaseInsensitive) < 0;
@@ -943,6 +1000,12 @@ QJsonObject materialLibraryJson(const MaterialLibrary& library, bool includeEntr
 	if (std::any_of(library.scripts.cbegin(), library.scripts.cend(), [](const MaterialScript& script) { return script.engine == MaterialEngine::Quake3; })) {
 		object.insert(QStringLiteral("dialect"), materialDialectId(library.dialect));
 	}
+	if (std::any_of(library.scripts.cbegin(), library.scripts.cend(), [](const MaterialScript& script) { return script.engine == MaterialEngine::Doom3; })) {
+		object.insert(QStringLiteral("doom3Dialect"), materialDialectId(library.doom3Dialect));
+	}
+	if (!library.guides.isEmpty()) {
+		object.insert(QStringLiteral("guides"), library.guides.all().size());
+	}
 	if (library.baseCount > 0) {
 		object.insert(QStringLiteral("basePackages"), library.baseCount);
 	}
@@ -991,6 +1054,12 @@ QStringList materialLibrarySummaryLines(const MaterialLibrary& library)
 		if (std::any_of(library.scripts.cbegin(), library.scripts.cend(), [](const MaterialScript& script) { return script.engine == MaterialEngine::Quake3; })) {
 			lines << Text::tr("Shaders read as %1").arg(materialDialectDisplayName(library.dialect));
 		}
+		if (std::any_of(library.scripts.cbegin(), library.scripts.cend(), [](const MaterialScript& script) { return script.engine == MaterialEngine::Doom3; })) {
+			lines << Text::tr("Materials read as %1").arg(materialDialectDisplayName(library.doom3Dialect));
+		}
+	}
+	if (!library.guides.isEmpty()) {
+		lines << Text::tr("%n guide template(s)", nullptr, static_cast<int>(library.guides.all().size()));
 	}
 	if (library.baseCount > 0) {
 		lines << Text::tr("%n base package(s) beneath the package", nullptr, library.baseCount);

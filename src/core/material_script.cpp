@@ -524,16 +524,86 @@ const QStringList& quake3SurfaceParms()
 		QStringLiteral("noimpact"), QStringLiteral("nomarks"), QStringLiteral("ladder"), QStringLiteral("nodamage"),
 		QStringLiteral("metalsteps"), QStringLiteral("flesh"), QStringLiteral("nosteps"), QStringLiteral("nodraw"),
 		QStringLiteral("pointlight"), QStringLiteral("nolightmap"), QStringLiteral("nodlight"), QStringLiteral("dust"),
-		QStringLiteral("botclip"), QStringLiteral("antiportal"), QStringLiteral("skip"),
+		QStringLiteral("botclip"), QStringLiteral("antiportal"), QStringLiteral("skip"), QStringLiteral("lightgrid"),
+		QStringLiteral("nobuild"), QStringLiteral("no_build"), QStringLiteral("no_steps"),
 	};
 	return parms;
 }
 
+const QStringList& dialectExtraSurfaceParms(MaterialDialect dialect)
+{
+	static const QStringList wolfEt {
+		QStringLiteral("clipshot"), QStringLiteral("clipmissile"), QStringLiteral("ai_nosight"), QStringLiteral("ai_nopass"),
+		QStringLiteral("ai_nopasslarge"), QStringLiteral("monsterlick"), QStringLiteral("woodsteps"), QStringLiteral("grasssteps"),
+		QStringLiteral("gravelsteps"), QStringLiteral("roofsteps"), QStringLiteral("snowsteps"), QStringLiteral("rubble"),
+		QStringLiteral("carpetsteps"), QStringLiteral("ceramic"), QStringLiteral("glass"), QStringLiteral("landmine"),
+		QStringLiteral("splashdamage"), QStringLiteral("metal"), QStringLiteral("wood"), QStringLiteral("stone"),
+		QStringLiteral("snow"), QStringLiteral("sand"), QStringLiteral("mud"), QStringLiteral("gravel"),
+		QStringLiteral("dirt"), QStringLiteral("foliage"), QStringLiteral("plastic"), QStringLiteral("cloth"),
+		QStringLiteral("ice"),
+	};
+	static const QStringList raven {
+		QStringLiteral("shotclip"), QStringLiteral("forcefield"), QStringLiteral("inside"), QStringLiteral("outside"),
+		QStringLiteral("opaque"), QStringLiteral("glass"), QStringLiteral("metal"), QStringLiteral("wood"),
+		QStringLiteral("stone"), QStringLiteral("snow"), QStringLiteral("sand"), QStringLiteral("mud"),
+		QStringLiteral("gravel"), QStringLiteral("dirt"), QStringLiteral("foliage"), QStringLiteral("plastic"),
+		QStringLiteral("cloth"), QStringLiteral("ice"), QStringLiteral("carpet"), QStringLiteral("concrete"),
+	};
+	static const QStringList uberTools {
+		QStringLiteral("wood"), QStringLiteral("metal"), QStringLiteral("rock"), QStringLiteral("stone"),
+		QStringLiteral("dirt"), QStringLiteral("grill"), QStringLiteral("grass"), QStringLiteral("mud"),
+		QStringLiteral("puddle"), QStringLiteral("glass"), QStringLiteral("gravel"), QStringLiteral("sand"),
+		QStringLiteral("foliage"), QStringLiteral("snow"), QStringLiteral("carpet"), QStringLiteral("paper"),
+		QStringLiteral("cloth"), QStringLiteral("duct"), QStringLiteral("heavy"), QStringLiteral("weaponclip"),
+		QStringLiteral("bulletclip"), QStringLiteral("fence"), QStringLiteral("cameranoclip"), QStringLiteral("noentitymerge"),
+	};
+	static const QStringList darkPlaces {
+		QStringLiteral("metalsteps"), QStringLiteral("woodsteps"), QStringLiteral("grasssteps"), QStringLiteral("gravelsteps"),
+		QStringLiteral("snowsteps"), QStringLiteral("nomarks"), QStringLiteral("noshadow"), QStringLiteral("nodlight"),
+	};
+	static const QStringList callOfDuty {
+		QStringLiteral("bark"), QStringLiteral("brick"), QStringLiteral("carpet"), QStringLiteral("cloth"),
+		QStringLiteral("concrete"), QStringLiteral("dirt"), QStringLiteral("foliage"), QStringLiteral("glass"),
+		QStringLiteral("grass"), QStringLiteral("gravel"), QStringLiteral("ice"), QStringLiteral("metal"),
+		QStringLiteral("mud"), QStringLiteral("paper"), QStringLiteral("plaster"), QStringLiteral("rock"),
+		QStringLiteral("sand"), QStringLiteral("snow"), QStringLiteral("wood"), QStringLiteral("asphalt"),
+		QStringLiteral("mantleon"), QStringLiteral("mantleover"), QStringLiteral("climbable"), QStringLiteral("vehicleclip"),
+		QStringLiteral("missileclip"), QStringLiteral("aiclip"), QStringLiteral("canShootClip"),
+	};
+	static const QStringList empty;
+	switch (dialect) {
+	case MaterialDialect::Wolfenstein:
+	case MaterialDialect::EnemyTerritory:
+		return wolfEt;
+	case MaterialDialect::JediKnight:
+		return raven;
+	case MaterialDialect::UberTools:
+		return uberTools;
+	case MaterialDialect::DarkPlaces:
+		return darkPlaces;
+	case MaterialDialect::CallOfDuty:
+		return callOfDuty;
+	default:
+		return empty;
+	}
+}
+
+bool quake3DialectKnowsSurfaceParm(MaterialDialect dialect, const QString& name)
+{
+	if (quake3SurfaceParms().contains(name)) {
+		return true;
+	}
+	if (dialect == MaterialDialect::JediKnight && name.startsWith(QStringLiteral("mat_"))) {
+		return true;
+	}
+	return dialectExtraSurfaceParms(dialect).contains(name);
+}
+
 // The keywords each Quake III derivative adds to ParseShader (general) and
-// ParseStage, from their GPL releases' tr_shader.c: iortcw (MP), id's Enemy
-// Territory and OpenJK (rd-vanilla). Quake III Arena drops a shader using
-// any of them. Jedi Knight also takes every stage keyword starting "ss" (the
-// surface-sprite options).
+// ParseStage, from their GPL releases' tr_shader.c and public shader specs:
+// iortcw (MP), id's Enemy Territory, OpenJK / Raven (JK2, JA, EF, SoF2),
+// Ritual UberTools (MoHAA, FAKK 2, Alice, EF2), DarkPlaces / Xonotic, and
+// Call of Duty (2003). Quake III Arena drops a shader using any of them.
 const QStringList& wolfensteinGlobalKeywords()
 {
 	static const QStringList keywords {
@@ -588,6 +658,73 @@ const QStringList& jediKnightStageKeywords()
 	return keywords;
 }
 
+const QStringList& uberToolsGlobalKeywords()
+{
+	static const QStringList keywords {
+		QStringLiteral("surfacecolor"), QStringLiteral("surfaceangle"), QStringLiteral("surfacecreases"), QStringLiteral("subdivisions"),
+		QStringLiteral("spritegen"), QStringLiteral("spritescale"), QStringLiteral("notrans"), QStringLiteral("force32bit"),
+		QStringLiteral("noentitymerge"), QStringLiteral("nodraw"),
+	};
+	return keywords;
+}
+
+const QStringList& uberToolsStageKeywords()
+{
+	static const QStringList keywords {
+		QStringLiteral("nextbundle"), QStringLiteral("animmapphase"), QStringLiteral("animmaponce"), QStringLiteral("clampanimmap"),
+		QStringLiteral("clampanimmaponce"), QStringLiteral("nodepthtest"), QStringLiteral("maskcolor"), QStringLiteral("nomipmaps"),
+		QStringLiteral("nopicmip"), QStringLiteral("force32bit"),
+	};
+	return keywords;
+}
+
+const QStringList& darkPlacesGlobalKeywords()
+{
+	static const QStringList keywords {
+		QStringLiteral("dpglossintensitymod"), QStringLiteral("dpglossexponentmod"), QStringLiteral("dpreflectcube"), QStringLiteral("dpwater"),
+		QStringLiteral("dprefract"), QStringLiteral("dpcamera"), QStringLiteral("dppolygonoffset"), QStringLiteral("dpnoshadow"),
+		QStringLiteral("dpnomipmaps"), QStringLiteral("dpnopicmip"), QStringLiteral("dp_water"), QStringLiteral("dp_reflect"),
+		QStringLiteral("dp_refract"), QStringLiteral("dp_camera"), QStringLiteral("dpoffsetmapping"), QStringLiteral("dptexcoord"),
+		QStringLiteral("dp_tesssize"), QStringLiteral("dptransparentsort"), QStringLiteral("dpcustomsurfaceparm"), QStringLiteral("dplightstyle"),
+	};
+	return keywords;
+}
+
+const QStringList& darkPlacesStageKeywords()
+{
+	static const QStringList keywords {
+		QStringLiteral("nomipmaps"), QStringLiteral("nopicmip"),
+	};
+	return keywords;
+}
+
+const QStringList& callOfDutyGlobalKeywords()
+{
+	static const QStringList keywords {
+		QStringLiteral("sun"), QStringLiteral("nocompress"), QStringLiteral("allowcompress"), QStringLiteral("nomipmap"),
+		QStringLiteral("nofog"),
+	};
+	return keywords;
+}
+
+const QStringList& callOfDutyStageKeywords()
+{
+	static const QStringList keywords {
+		QStringLiteral("lightmap"), QStringLiteral("mapcomp"), QStringLiteral("mapnocomp"), QStringLiteral("map16"), QStringLiteral("map32"),
+	};
+	return keywords;
+}
+
+// ioquake3 renderer2 / Daemon / Unvanquished stage extensions.
+const QStringList& ioquake3Renderer2StageKeywords()
+{
+	static const QStringList keywords {
+		QStringLiteral("stage"), QStringLiteral("specularreflectance"), QStringLiteral("specularexponent"),
+		QStringLiteral("normalscale"), QStringLiteral("parallaxdepth"), QStringLiteral("parallaxbias"), QStringLiteral("vertexlit"),
+	};
+	return keywords;
+}
+
 bool dialectHasGlobalKeyword(MaterialDialect dialect, const QString& key)
 {
 	switch (dialect) {
@@ -598,6 +735,12 @@ bool dialectHasGlobalKeyword(MaterialDialect dialect, const QString& key)
 		return enemyTerritoryGlobalKeywords().contains(key) || key.startsWith(QStringLiteral("implicit"));
 	case MaterialDialect::JediKnight:
 		return jediKnightGlobalKeywords().contains(key);
+	case MaterialDialect::UberTools:
+		return uberToolsGlobalKeywords().contains(key);
+	case MaterialDialect::DarkPlaces:
+		return darkPlacesGlobalKeywords().contains(key) || key.startsWith(QStringLiteral("dp_"));
+	case MaterialDialect::CallOfDuty:
+		return callOfDutyGlobalKeywords().contains(key);
 	default:
 		return false;
 	}
@@ -606,12 +749,20 @@ bool dialectHasGlobalKeyword(MaterialDialect dialect, const QString& key)
 bool dialectHasStageKeyword(MaterialDialect dialect, const QString& key)
 {
 	switch (dialect) {
+	case MaterialDialect::Quake3:
+		return ioquake3Renderer2StageKeywords().contains(key);
 	case MaterialDialect::Wolfenstein:
 		return wolfensteinStageKeywords().contains(key);
 	case MaterialDialect::EnemyTerritory:
 		return enemyTerritoryStageKeywords().contains(key);
 	case MaterialDialect::JediKnight:
 		return jediKnightStageKeywords().contains(key) || key.startsWith(QStringLiteral("ss"));
+	case MaterialDialect::UberTools:
+		return uberToolsStageKeywords().contains(key);
+	case MaterialDialect::DarkPlaces:
+		return darkPlacesStageKeywords().contains(key) || ioquake3Renderer2StageKeywords().contains(key);
+	case MaterialDialect::CallOfDuty:
+		return callOfDutyStageKeywords().contains(key);
 	default:
 		return false;
 	}
@@ -621,7 +772,8 @@ bool dialectHasStageKeyword(MaterialDialect dialect, const QString& key)
 // Automatic when none has it.
 MaterialDialect dialectOwningKeyword(const QString& key, bool stage)
 {
-	for (MaterialDialect dialect : {MaterialDialect::Wolfenstein, MaterialDialect::EnemyTerritory, MaterialDialect::JediKnight}) {
+	for (MaterialDialect dialect : {MaterialDialect::Wolfenstein, MaterialDialect::EnemyTerritory, MaterialDialect::JediKnight,
+			 MaterialDialect::UberTools, MaterialDialect::DarkPlaces, MaterialDialect::CallOfDuty}) {
 		if (stage ? dialectHasStageKeyword(dialect, key) : dialectHasGlobalKeyword(dialect, key)) {
 			return dialect;
 		}
@@ -640,6 +792,26 @@ QString dialectShortName(MaterialDialect dialect)
 		return Text::tr("Enemy Territory");
 	case MaterialDialect::JediKnight:
 		return Text::tr("Jedi Knight");
+	case MaterialDialect::UberTools:
+		return Text::tr("UberTools");
+	case MaterialDialect::DarkPlaces:
+		return Text::tr("DarkPlaces");
+	case MaterialDialect::CallOfDuty:
+		return Text::tr("Call of Duty");
+	case MaterialDialect::Doom3:
+		return Text::tr("Doom 3");
+	case MaterialDialect::Doom3Bfg:
+		return Text::tr("Doom 3 BFG");
+	case MaterialDialect::Quake4:
+		return Text::tr("Quake 4");
+	case MaterialDialect::Prey:
+		return Text::tr("Prey");
+	case MaterialDialect::TheDarkMod:
+		return Text::tr("The Dark Mod");
+	case MaterialDialect::QuakeWars:
+		return Text::tr("ET: Quake Wars");
+	case MaterialDialect::Wolfenstein2009:
+		return Text::tr("Wolfenstein (2009)");
 	default:
 		return Text::tr("Quake III");
 	}
@@ -999,7 +1171,10 @@ private:
 			}
 			skipRestOfLine(definition, -1);
 		} else if (key == QStringLiteral("clamptime")) {
-			takeOnLine();
+			if (const Token* value = takeOnLine()) {
+				definition->clampTime = toNumber(value->text);
+				definition->hasClampTime = true;
+			}
 		} else if (key == QStringLiteral("surfaceparm")) {
 			const Token* parm = takeOnLine();
 			if (!parm) {
@@ -1007,9 +1182,9 @@ private:
 					Text::tr("surfaceparm needs a parameter name."), &keyword);
 			} else {
 				const QString name = parm->text.toLower();
-				if (!quake3SurfaceParms().contains(name)) {
+				if (!quake3DialectKnowsSurfaceParm(m_dialect, name)) {
 					diagnose(definition, MaterialDiagnosticSeverity::Warning, QStringLiteral("unknown-surfaceparm"),
-						Text::tr("Unknown surface parameter '%1'; Quake III and q3map2 ignore it.").arg(parm->text), parm);
+						Text::tr("Unknown surface parameter '%1'; %2 and q3map2 ignore it.").arg(parm->text, dialectShortName(m_dialect)), parm);
 				} else if (!definition->surfaceParms.contains(name)) {
 					definition->surfaceParms << name;
 				}
@@ -1132,16 +1307,43 @@ private:
 			// Jedi Knight's other spelling of deformVertexes.
 			parseDeform(definition, keywordIndex);
 		} else if (key == QStringLiteral("material")) {
-			// Jedi Knight surface material: footsteps, impacts, decals.
+			// Jedi Knight / Raven surface material: footsteps, impacts, decals.
 			if (const Token* type = takeOnLine()) {
 				definition->surfaceType = type->text;
 			}
 			skipRestOfLine(definition, -1);
 			*previewIgnored = true;
+		} else if (key == QStringLiteral("dpnomipmaps")) {
+			definition->noMipMaps = true;
+			definition->noPicMip = true;
+		} else if (key == QStringLiteral("dpnopicmip")) {
+			definition->noPicMip = true;
+		} else if (key == QStringLiteral("dppolygonoffset")) {
+			definition->polygonOffset = true;
+			definition->polygonOffsetValue = 1.0;
+			skipRestOfLine(definition, -1);
+		} else if (key == QStringLiteral("spritegen")) {
+			// Ritual UberTools billboard sprites.
+			const Token* mode = takeOnLine();
+			MaterialDeform deform;
+			deform.directive = definition->directives.size();
+			deform.kind = (mode && mode->text.compare(QStringLiteral("parallel_upright"), Qt::CaseInsensitive) == 0)
+				? MaterialDeformKind::Autosprite2
+				: MaterialDeformKind::Autosprite;
+			if (definition->deforms.size() < 3) {
+				definition->deforms.push_back(deform);
+			}
+			skipRestOfLine(definition, -1);
+		} else if (key == QStringLiteral("nodraw")) {
+			if (!definition->surfaceParms.contains(QStringLiteral("nodraw"))) {
+				definition->surfaceParms << QStringLiteral("nodraw");
+			}
+			skipRestOfLine(definition, -1);
+			*previewIgnored = true;
 		} else {
 			// Fog, sun, light grid, texture compression, distance culling,
-			// surface lights and hit materials act on the map or the game, not
-			// on how the surface itself looks.
+			// surface lights, DarkPlaces surface hints and UberTools metadata
+			// act on the map or the game, not on how the surface itself looks.
 			skipRestOfLine(definition, -1);
 			*previewIgnored = true;
 		}
@@ -1189,6 +1391,13 @@ private:
 		} else if (type.startsWith(QStringLiteral("text"))) {
 			// Q_stricmpn( token, "text", 4 ): any digit after it, 0 otherwise.
 			deform.kind = MaterialDeformKind::Text;
+		} else if ((type == QStringLiteral("flap") || type == QStringLiteral("lightglow"))
+			&& (m_dialect == MaterialDialect::UberTools || m_dialect == MaterialDialect::JediKnight)) {
+			deform.kind = type == QStringLiteral("lightglow") ? MaterialDeformKind::Autosprite : MaterialDeformKind::Wave;
+			if (type == QStringLiteral("flap")) {
+				deform.spread = 0.01;
+				parseWave(words, 2, &deform.wave);
+			}
 		} else {
 			diagnose(definition, MaterialDiagnosticSeverity::Warning, QStringLiteral("bad-arguments"),
 				Text::tr("Unknown deformVertexes type '%1'; Quake III ignores it.").arg(words.value(0)), &keyword);
@@ -1241,6 +1450,17 @@ private:
 					const int nestedClose = closingBrace(keywordIndex);
 					m_position = nestedClose >= 0 ? nestedClose + 1 : m_limit;
 					stage.directives.push_back(directiveFrom(keywordIndex, keywordIndex + 1));
+					continue;
+				}
+				if (m_dialect == MaterialDialect::UberTools && token->is("nextbundle")) {
+					// Ritual UberTools multitexture bundle: finishes the current
+					// stage and opens a chained stage inside the same braces.
+					stage.span = spanOf(open.start, token->start);
+					finishStage(&stage, blendSeen);
+					definition->stages.push_back(std::move(stage));
+					stage = MaterialStage();
+					stage.index = static_cast<int>(definition->stages.size());
+					blendSeen = false;
 					continue;
 				}
 				parseStageKeyword(definition, &stage, keywordIndex, &blendSeen);
@@ -1307,6 +1527,11 @@ private:
 				stage->depthFunc = MaterialDepthFunc::Equal;
 			} else if (function->text.compare(QStringLiteral("lequal"), Qt::CaseInsensitive) == 0) {
 				stage->depthFunc = MaterialDepthFunc::LessEqual;
+			} else if (m_dialect == MaterialDialect::UberTools
+				&& (function->text.compare(QStringLiteral("less"), Qt::CaseInsensitive) == 0
+					|| function->text.compare(QStringLiteral("greater"), Qt::CaseInsensitive) == 0
+					|| function->text.compare(QStringLiteral("gequal"), Qt::CaseInsensitive) == 0)) {
+				stage->depthFunc = MaterialDepthFunc::LessEqual;
 			} else {
 				diagnose(definition, MaterialDiagnosticSeverity::Warning, QStringLiteral("bad-arguments"),
 					Text::tr("Unknown depthFunc '%1'; use lequal or equal.").arg(function->text), function, stageIndex);
@@ -1325,7 +1550,8 @@ private:
 			const QStringList words = takeLineWords();
 			const QString source = words.value(0).toLower();
 			stage->tcGen.explicitlySet = true;
-			if (source == QStringLiteral("environment")) {
+			if (source == QStringLiteral("environment")
+				|| (m_dialect == MaterialDialect::UberTools && source == QStringLiteral("environmentmodel"))) {
 				stage->tcGen.source = MaterialTexCoordSource::Environment;
 			} else if (source == QStringLiteral("lightmap")) {
 				stage->tcGen.source = MaterialTexCoordSource::Lightmap;
@@ -1440,10 +1666,56 @@ private:
 			if (!stage->tcGen.explicitlySet) {
 				stage->tcGen.source = MaterialTexCoordSource::Lightmap;
 			}
-		} else if (key == QStringLiteral("clampanimmap") || key == QStringLiteral("oneshotanimmap")) {
+		} else if (key == QStringLiteral("clampanimmap") || key == QStringLiteral("oneshotanimmap")
+			|| key == QStringLiteral("animmaponce") || key == QStringLiteral("clampanimmaponce")) {
 			parseAnimMap(definition, stage, keyword);
-			stage->clamp = key == QStringLiteral("clampanimmap");
-			stage->animationOnce = key == QStringLiteral("oneshotanimmap");
+			stage->clamp = key == QStringLiteral("clampanimmap") || key == QStringLiteral("clampanimmaponce");
+			stage->animationOnce = key == QStringLiteral("oneshotanimmap") || key == QStringLiteral("animmaponce")
+				|| key == QStringLiteral("clampanimmaponce");
+		} else if (key == QStringLiteral("animmapphase")) {
+			// Ritual UberTools: animMapPhase <frequency> <phase> <frames...>
+			const Token* frequency = takeOnLine();
+			const Token* phase = takeOnLine();
+			if (!frequency || !phase) {
+				reject(definition, Text::tr("Missing parameter for '%1'; %2 drops this shader.").arg(keyword.text, dialectShortName(m_dialect)),
+					&keyword, stage->index);
+			} else {
+				stage->imageKind = MaterialImageKind::Animation;
+				stage->animationFrequency = toNumber(frequency->text);
+				stage->animationPhase = toNumber(phase->text);
+				while (nextOnLine()) {
+					const Token* frame = take();
+					if (stage->animationFrames.size() < 8) {
+						stage->animationFrames << frame->text;
+					}
+				}
+				if (stage->animationFrames.isEmpty()) {
+					stage->imageKind = MaterialImageKind::None;
+				}
+			}
+		} else if (key == QStringLiteral("nomipmaps")) {
+			stage->noMipMaps = true;
+		} else if (key == QStringLiteral("nodepthtest")) {
+			stage->depthFunc = MaterialDepthFunc::Always;
+		} else if (key == QStringLiteral("maskcolor")) {
+			stage->maskRed = stage->maskGreen = stage->maskBlue = true;
+		} else if (key == QStringLiteral("stage")) {
+			// ioquake3 renderer2 / Daemon PBR stage role hint.
+			if (const Token* role = takeOnLine()) {
+				const QString value = role->text.toLower();
+				if (value == QStringLiteral("diffusemap")) {
+					stage->role = MaterialStageRole::Diffuse;
+				} else if (value == QStringLiteral("normalmap") || value == QStringLiteral("normalparallaxmap")
+					|| value == QStringLiteral("parallaxmap")) {
+					stage->role = MaterialStageRole::Bump;
+				} else if (value == QStringLiteral("specularmap") || value == QStringLiteral("physicalmap")) {
+					stage->role = MaterialStageRole::Specular;
+				} else if (value == QStringLiteral("glowmap")) {
+					stage->glow = true;
+				}
+			}
+			takeLineWords();
+			*previewIgnored = true;
 		} else if (key == QStringLiteral("glow")) {
 			stage->glow = true;
 			*previewIgnored = true;
@@ -1452,7 +1724,7 @@ private:
 			takeLineWords();
 			*previewIgnored = true;
 		} else {
-			// fog on/off and the surface-sprite options.
+			// fog on/off, surface-sprite options, nopicmip, force32bit, renderer2 hints.
 			takeLineWords();
 			*previewIgnored = true;
 		}
@@ -1487,6 +1759,13 @@ private:
 			stage->blend.explicitBlend = true;
 			stage->blend.source = MaterialBlendFactor::SourceAlpha;
 			stage->blend.destination = MaterialBlendFactor::OneMinusSourceAlpha;
+			stage->blend.written = first->text;
+			return true;
+		}
+		if (shorthand == QStringLiteral("alphaadd") && m_dialect == MaterialDialect::UberTools) {
+			stage->blend.explicitBlend = true;
+			stage->blend.source = MaterialBlendFactor::SourceAlpha;
+			stage->blend.destination = MaterialBlendFactor::One;
 			stage->blend.written = first->text;
 			return true;
 		}
@@ -1591,6 +1870,31 @@ private:
 				gen.portalRange = toNumber(words.at(1));
 			}
 			definition->portal = true;
+		} else if (alpha && (m_dialect == MaterialDialect::JediKnight || m_dialect == MaterialDialect::UberTools)
+			&& (source == QStringLiteral("dot") || source == QStringLiteral("dotview")
+				|| source == QStringLiteral("oneminusdot") || source == QStringLiteral("oneminusdotview"))) {
+			gen.source = source.startsWith(QStringLiteral("oneminus")) ? MaterialColorSource::OneMinusDot : MaterialColorSource::Dot;
+		} else if (!alpha && (m_dialect == MaterialDialect::JediKnight || m_dialect == MaterialDialect::UberTools)
+			&& (source == QStringLiteral("lightingdiffuseentity") || source == QStringLiteral("lightingspherical"))) {
+			gen.source = MaterialColorSource::LightingDiffuse;
+		} else if (m_dialect == MaterialDialect::UberTools
+			&& (source == QStringLiteral("fromentity") || source == QStringLiteral("fromclient"))) {
+			gen.source = MaterialColorSource::Entity;
+		} else if (!alpha && m_dialect == MaterialDialect::UberTools && source == QStringLiteral("colorwave")) {
+			gen.source = MaterialColorSource::Wave;
+			if (!parseWave(words, 1, &gen.wave)) {
+				bad();
+			}
+		} else if (m_dialect == MaterialDialect::UberTools
+			&& (source == QStringLiteral("static") || source == QStringLiteral("sconstant")
+				|| source == QStringLiteral("globalcolor") || source == QStringLiteral("globalalpha"))) {
+			gen.source = MaterialColorSource::Identity;
+		} else if (alpha && m_dialect == MaterialDialect::UberTools && source == QStringLiteral("spec")) {
+			gen.source = MaterialColorSource::LightingSpecular;
+		} else if (alpha && m_dialect == MaterialDialect::UberTools
+			&& (source == QStringLiteral("distfade") || source == QStringLiteral("oneminusdistfade") || source == QStringLiteral("heightfade"))) {
+			gen.source = MaterialColorSource::Portal;
+			gen.portalRange = words.size() >= 2 ? std::max(1.0, toNumber(words.at(1))) : 256.0;
 		} else {
 			gen.explicitlySet = false;
 			diagnose(definition, MaterialDiagnosticSeverity::Warning, QStringLiteral("bad-arguments"),
@@ -1654,6 +1958,24 @@ private:
 			mod.kind = MaterialTexModKind::EntityTranslate;
 		} else if (type == QStringLiteral("swap") && m_dialect == MaterialDialect::EnemyTerritory) {
 			mod.kind = MaterialTexModKind::Swap;
+		} else if (type == QStringLiteral("page") && m_dialect == MaterialDialect::DarkPlaces) {
+			// DarkPlaces / Xonotic: tcMod page <columns> <rows> <fps>
+			mod.kind = MaterialTexModKind::Page;
+			ok = words.size() >= 4;
+			mod.values[0] = std::max(1.0, toNumber(words.value(1)));
+			mod.values[1] = std::max(1.0, toNumber(words.value(2)));
+			mod.values[2] = toNumber(words.value(3));
+		} else if (type == QStringLiteral("offset") && m_dialect == MaterialDialect::UberTools) {
+			mod.kind = MaterialTexModKind::Offset;
+			ok = words.size() >= 3;
+			mod.values[0] = toNumber(words.value(1));
+			mod.values[1] = toNumber(words.value(2));
+		} else if (m_dialect == MaterialDialect::UberTools
+			&& (type == QStringLiteral("wavetrans") || type == QStringLiteral("wavetrant")
+				|| type == QStringLiteral("parallax") || type == QStringLiteral("bulge"))) {
+			mod.kind = MaterialTexModKind::Offset;
+			mod.values[0] = 0.0;
+			mod.values[1] = 0.0;
 		} else {
 			diagnose(definition, MaterialDiagnosticSeverity::Warning, QStringLiteral("bad-arguments"),
 				Text::tr("Unknown tcMod '%1'; Quake III ignores it.").arg(words.first()), &keyword, stage->index);
@@ -1786,13 +2108,218 @@ const QStringList& doom3GlobalFlags()
 	return flags;
 }
 
+// Per-game idTech 4 extensions: Doom 3 BFG / RBDOOM-3-BFG, Quake 4, Prey (2006),
+// The Dark Mod, Enemy Territory: Quake Wars, and Wolfenstein (2009).
+const QStringList& doom3BfgGlobalKeywords()
+{
+	static const QStringList keywords {
+		QStringLiteral("rmaomap"), QStringLiteral("roughnessmap"), QStringLiteral("metallicmap"), QStringLiteral("aomap"),
+		QStringLiteral("parallaxmap"), QStringLiteral("stereodepth"), QStringLiteral("ambientrimcolor"), QStringLiteral("subsurface"),
+		QStringLiteral("env_probe"), QStringLiteral("radiance"), QStringLiteral("irradiance"), QStringLiteral("frobhighlight"),
+		QStringLiteral("decals"), QStringLiteral("cubemapsize"),
+	};
+	return keywords;
+}
+
+const QStringList& doom3BfgStageKeywords()
+{
+	static const QStringList keywords {
+		QStringLiteral("glslprogram"), QStringLiteral("fragmentparm"), QStringLiteral("srgb"), QStringLiteral("potcorrection"),
+		QStringLiteral("downsize"),
+	};
+	return keywords;
+}
+
+const QStringList& quake4GlobalKeywords()
+{
+	static const QStringList keywords {
+		QStringLiteral("materialtype"), QStringLiteral("materialimage"), QStringLiteral("hiteffect"), QStringLiteral("impacteffect"),
+		QStringLiteral("footstep"), QStringLiteral("nocarve"), QStringLiteral("lighthole"), QStringLiteral("nolight"),
+		QStringLiteral("nodynamicinteractions"), QStringLiteral("needcurrentrender"), QStringLiteral("vehicleclip"), QStringLiteral("flyclip"),
+		QStringLiteral("shotclip"), QStringLiteral("sightclip"), QStringLiteral("glow"), QStringLiteral("bloom"),
+		QStringLiteral("sky"), QStringLiteral("skybox"), QStringLiteral("bounce"), QStringLiteral("nodrop"),
+		QStringLiteral("detail"), QStringLiteral("structural"), QStringLiteral("hint"), QStringLiteral("skip"),
+		QStringLiteral("origin"), QStringLiteral("clusterportal"), QStringLiteral("special"), QStringLiteral("noclip"),
+		QStringLiteral("decals"), QStringLiteral("glowmap"), QStringLiteral("emissivemap"), QStringLiteral("heightmap"),
+		QStringLiteral("usetemplate"),
+	};
+	return keywords;
+}
+
+const QStringList& quake4StageKeywords()
+{
+	static const QStringList keywords {
+		QStringLiteral("fragmentparm"), QStringLiteral("vertexparm2"), QStringLiteral("glslprogram"), QStringLiteral("potcorrection"),
+		QStringLiteral("downsize"), QStringLiteral("picmip"), QStringLiteral("highres"), QStringLiteral("nocompression"),
+		QStringLiteral("allowcompression"), QStringLiteral("mipmaps"), QStringLiteral("glow"), QStringLiteral("depthfunc"),
+		QStringLiteral("stencil"), QStringLiteral("draw"), QStringLiteral("newstage"), QStringLiteral("specularexp"),
+	};
+	return keywords;
+}
+
+const QStringList& preyMatterTypes()
+{
+	static const QStringList types {
+		QStringLiteral("matter_flesh"), QStringLiteral("matter_stone"), QStringLiteral("matter_metal"), QStringLiteral("matter_wood"),
+		QStringLiteral("matter_glass"), QStringLiteral("matter_cardboard"), QStringLiteral("matter_liquid"), QStringLiteral("matter_plastic"),
+		QStringLiteral("matter_ricochet"), QStringLiteral("matter_pipe"), QStringLiteral("matter_wallwalk"), QStringLiteral("matter_altmetal"),
+		QStringLiteral("matter_forcefield"), QStringLiteral("matter_chaff"), QStringLiteral("matter_spirit"),
+		QStringLiteral("matter_glass_unbreakable"),
+	};
+	return types;
+}
+
+const QStringList& preyGlobalKeywords()
+{
+	static const QStringList keywords = preyMatterTypes()
+		+ QStringList {QStringLiteral("wallwalk"), QStringLiteral("spiritwalk"), QStringLiteral("spiritproxy"), QStringLiteral("deathwalk"),
+			QStringLiteral("portal"), QStringLiteral("portal_sky"), QStringLiteral("skybox_portal"), QStringLiteral("vehicleclip"),
+			QStringLiteral("forcefield"), QStringLiteral("glow"), QStringLiteral("lightscale"), QStringLiteral("noambient"),
+			QStringLiteral("specular"), QStringLiteral("sky"), QStringLiteral("subview"), QStringLiteral("spirit")};
+	return keywords;
+}
+
+const QStringList& preyStageKeywords()
+{
+	static const QStringList keywords {
+		QStringLiteral("highres"), QStringLiteral("glow"), QStringLiteral("portalrendermap"), QStringLiteral("skyboxrendermap"),
+		QStringLiteral("specularexp"), QStringLiteral("fragmentparm"), QStringLiteral("nocompression"), QStringLiteral("allowcompression"),
+		QStringLiteral("mipmaps"),
+	};
+	return keywords;
+}
+
+const QStringList& darkModSurfaceTypes()
+{
+	static const QStringList types {
+		QStringLiteral("squeakboard"), QStringLiteral("climbable"), QStringLiteral("brokeglass"), QStringLiteral("twigs"),
+		QStringLiteral("paper"), QStringLiteral("cloth"), QStringLiteral("dirt"), QStringLiteral("gravel"),
+		QStringLiteral("grass"), QStringLiteral("foliage"), QStringLiteral("snow"), QStringLiteral("ice"),
+		QStringLiteral("mud"), QStringLiteral("sand"), QStringLiteral("straw"), QStringLiteral("carpet"),
+		QStringLiteral("tile"), QStringLiteral("puddle"), QStringLiteral("moss"), QStringLiteral("armor_leath"),
+		QStringLiteral("armor_chain"), QStringLiteral("armor_plate"),
+	};
+	return types;
+}
+
+const QStringList& darkModGlobalKeywords()
+{
+	static const QStringList keywords = darkModSurfaceTypes()
+		+ QStringList {QStringLiteral("ambientcubiclight"), QStringLiteral("cubiclight"), QStringLiteral("lightfalloffcubemap"),
+			QStringLiteral("frobbable"), QStringLiteral("frobstage"), QStringLiteral("frobhighlight"), QStringLiteral("materialtype"),
+			QStringLiteral("decals"), QStringLiteral("forcehighquality"), QStringLiteral("uncompressed"), QStringLiteral("highquality"),
+			QStringLiteral("nopicmip"), QStringLiteral("nomipmaps")};
+	return keywords;
+}
+
+const QStringList& darkModStageKeywords()
+{
+	static const QStringList keywords {
+		QStringLiteral("glslprogram"), QStringLiteral("fragmentparm"), QStringLiteral("srgb"), QStringLiteral("highres"),
+		QStringLiteral("nocompression"), QStringLiteral("allowcompression"), QStringLiteral("mipmaps"),
+	};
+	return keywords;
+}
+
+const QStringList& quakeWarsGlobalKeywords()
+{
+	static const QStringList keywords {
+		QStringLiteral("usetemplate"), QStringLiteral("surfacetype"), QStringLiteral("surfacetypemap"), QStringLiteral("megatexture"),
+		QStringLiteral("detailtexture"), QStringLiteral("detailmap"), QStringLiteral("climate"), QStringLiteral("atmosphere"),
+		QStringLiteral("atmosphere_inside"), QStringLiteral("atmosphere_outside"), QStringLiteral("foliage"), QStringLiteral("occluder"),
+		QStringLiteral("shadow"), QStringLiteral("coverage"), QStringLiteral("shadowonly"), QStringLiteral("nodraw"),
+		QStringLiteral("isportal"), QStringLiteral("imposter"), QStringLiteral("decal"), QStringLiteral("minspec"),
+		QStringLiteral("vehicleclip"), QStringLiteral("flyclip"), QStringLiteral("shotclip"), QStringLiteral("sightclip"),
+		QStringLiteral("noclip"), QStringLiteral("sky"), QStringLiteral("parameters"), QStringLiteral("detail"),
+	};
+	return keywords;
+}
+
+const QStringList& quakeWarsStageKeywords()
+{
+	static const QStringList keywords {
+		QStringLiteral("fragmentparm"), QStringLiteral("glslprogram"), QStringLiteral("detailmap"), QStringLiteral("depthfunc"),
+		QStringLiteral("stencil"), QStringLiteral("draw"), QStringLiteral("bumpscale"), QStringLiteral("specularexp"),
+		QStringLiteral("highres"), QStringLiteral("nocompression"), QStringLiteral("allowcompression"), QStringLiteral("mipmaps"),
+		QStringLiteral("potcorrection"), QStringLiteral("downsize"), QStringLiteral("picmip"),
+	};
+	return keywords;
+}
+
+const QStringList& wolf2009GlobalKeywords()
+{
+	static const QStringList keywords = quake4GlobalKeywords()
+		+ QStringList {QStringLiteral("veil"), QStringLiteral("veilmaterial"), QStringLiteral("veilonly"), QStringLiteral("realworldonly"),
+			QStringLiteral("parallax"), QStringLiteral("parallaxmap"), QStringLiteral("havok"), QStringLiteral("havokmaterial"),
+			QStringLiteral("physics"), QStringLiteral("rmaomap")};
+	return keywords;
+}
+
+const QStringList& wolf2009StageKeywords()
+{
+	static const QStringList keywords = quake4StageKeywords();
+	return keywords;
+}
+
+bool doom3DialectHasGlobalKeyword(MaterialDialect dialect, const QString& key)
+{
+	switch (dialect) {
+	case MaterialDialect::Doom3Bfg:
+		return doom3BfgGlobalKeywords().contains(key);
+	case MaterialDialect::Quake4:
+		return quake4GlobalKeywords().contains(key);
+	case MaterialDialect::Prey:
+		return preyGlobalKeywords().contains(key);
+	case MaterialDialect::TheDarkMod:
+		return darkModGlobalKeywords().contains(key);
+	case MaterialDialect::QuakeWars:
+		return quakeWarsGlobalKeywords().contains(key);
+	case MaterialDialect::Wolfenstein2009:
+		return wolf2009GlobalKeywords().contains(key);
+	default:
+		return false;
+	}
+}
+
+bool doom3DialectHasStageKeyword(MaterialDialect dialect, const QString& key)
+{
+	switch (dialect) {
+	case MaterialDialect::Doom3Bfg:
+		return doom3BfgStageKeywords().contains(key);
+	case MaterialDialect::Quake4:
+		return quake4StageKeywords().contains(key);
+	case MaterialDialect::Prey:
+		return preyStageKeywords().contains(key);
+	case MaterialDialect::TheDarkMod:
+		return darkModStageKeywords().contains(key);
+	case MaterialDialect::QuakeWars:
+		return quakeWarsStageKeywords().contains(key);
+	case MaterialDialect::Wolfenstein2009:
+		return wolf2009StageKeywords().contains(key);
+	default:
+		return false;
+	}
+}
+
+MaterialDialect doom3DialectOwningKeyword(const QString& key, bool stage)
+{
+	for (MaterialDialect dialect : {MaterialDialect::Quake4, MaterialDialect::Prey, MaterialDialect::TheDarkMod, MaterialDialect::QuakeWars,
+			 MaterialDialect::Wolfenstein2009, MaterialDialect::Doom3Bfg}) {
+		if (stage ? doom3DialectHasStageKeyword(dialect, key) : doom3DialectHasGlobalKeyword(dialect, key)) {
+			return dialect;
+		}
+	}
+	return MaterialDialect::Automatic;
+}
+
 const QStringList& doom3GlobalKeywordList()
 {
 	static const QStringList keywords = [] {
-		QStringList list {QStringLiteral("qer_editorimage"), QStringLiteral("description"), QStringLiteral("polygonoffset"),
-			QStringLiteral("lightfalloffimage"), QStringLiteral("guisurf"), QStringLiteral("sort"), QStringLiteral("spectrum"),
-			QStringLiteral("deform"), QStringLiteral("decalinfo"), QStringLiteral("renderbump"), QStringLiteral("diffusemap"),
-			QStringLiteral("specularmap"), QStringLiteral("bumpmap"), QStringLiteral("decal_macro")};
+		QStringList list {QStringLiteral("qer_editorimage"), QStringLiteral("qer_trans"), QStringLiteral("qer_alphafunc"),
+			QStringLiteral("description"), QStringLiteral("polygonoffset"), QStringLiteral("lightfalloffimage"), QStringLiteral("guisurf"),
+			QStringLiteral("sort"), QStringLiteral("spectrum"), QStringLiteral("deform"), QStringLiteral("decalinfo"),
+			QStringLiteral("renderbump"), QStringLiteral("renderbumpflat"), QStringLiteral("diffusemap"), QStringLiteral("specularmap"),
+			QStringLiteral("bumpmap"), QStringLiteral("decal_macro"), QStringLiteral("glass_macro"), QStringLiteral("twosided_decal_macro")};
 		list += doom3GlobalFlags();
 		list += doom3SurfaceParms();
 		return list;
@@ -1808,9 +2335,9 @@ const QStringList& doom3StageKeywordList()
 		QStringLiteral("cameracubemap"), QStringLiteral("ignorealphatest"), QStringLiteral("nearest"), QStringLiteral("linear"),
 		QStringLiteral("clamp"), QStringLiteral("noclamp"), QStringLiteral("zeroclamp"), QStringLiteral("alphazeroclamp"),
 		QStringLiteral("uncompressed"), QStringLiteral("highquality"), QStringLiteral("forcehighquality"), QStringLiteral("nopicmip"),
-		QStringLiteral("vertexcolor"), QStringLiteral("inversevertexcolor"), QStringLiteral("privatepolygonoffset"),
-		QStringLiteral("texgen"), QStringLiteral("scroll"), QStringLiteral("translate"), QStringLiteral("scale"),
-		QStringLiteral("centerscale"), QStringLiteral("shear"), QStringLiteral("rotate"), QStringLiteral("maskred"),
+		QStringLiteral("nomipmaps"), QStringLiteral("nomipmap"), QStringLiteral("vertexcolor"), QStringLiteral("inversevertexcolor"),
+		QStringLiteral("privatepolygonoffset"), QStringLiteral("texgen"), QStringLiteral("scroll"), QStringLiteral("translate"),
+		QStringLiteral("scale"), QStringLiteral("centerscale"), QStringLiteral("shear"), QStringLiteral("rotate"), QStringLiteral("maskred"),
 		QStringLiteral("maskgreen"), QStringLiteral("maskblue"), QStringLiteral("maskalpha"), QStringLiteral("maskcolor"),
 		QStringLiteral("maskdepth"), QStringLiteral("alphatest"), QStringLiteral("colored"), QStringLiteral("color"),
 		QStringLiteral("red"), QStringLiteral("green"), QStringLiteral("blue"), QStringLiteral("alpha"), QStringLiteral("rgb"),
@@ -1820,14 +2347,14 @@ const QStringList& doom3StageKeywordList()
 	return keywords;
 }
 
-// Doom 3 decl types other than material and table that may appear in a decl
-// file; their bodies are skipped.
+// Doom 3 decl types other than material, table, guide and template that may
+// appear in a decl file; their bodies are skipped.
 const QStringList& doom3OtherDeclTypes()
 {
 	static const QStringList types {QStringLiteral("skin"), QStringLiteral("sound"), QStringLiteral("entitydef"),
 		QStringLiteral("mapdef"), QStringLiteral("fx"), QStringLiteral("particle"), QStringLiteral("articulatedfigure"),
 		QStringLiteral("pda"), QStringLiteral("video"), QStringLiteral("audio"), QStringLiteral("email"), QStringLiteral("model"),
-		QStringLiteral("export")};
+		QStringLiteral("export"), QStringLiteral("materialtype"), QStringLiteral("surfacetype")};
 	return types;
 }
 
@@ -1835,7 +2362,8 @@ const QStringList& doom3ImageFunctions()
 {
 	static const QStringList functions {QStringLiteral("heightmap"), QStringLiteral("addnormals"), QStringLiteral("smoothnormals"),
 		QStringLiteral("add"), QStringLiteral("scale"), QStringLiteral("invertalpha"), QStringLiteral("invertcolor"),
-		QStringLiteral("makeintensity"), QStringLiteral("makealpha")};
+		QStringLiteral("makeintensity"), QStringLiteral("makealpha"), QStringLiteral("downsize"), QStringLiteral("bias"),
+		QStringLiteral("desaturate"), QStringLiteral("combinealpha"), QStringLiteral("alpha")};
 	return functions;
 }
 
@@ -1866,6 +2394,8 @@ class Doom3Parser final : public ParserBase {
 public:
 	using ParserBase::ParserBase;
 
+	void setDialect(MaterialDialect dialect) { m_dialect = dialect; }
+
 	void parse()
 	{
 		lex(lexDoom3(m_text));
@@ -1888,6 +2418,8 @@ public:
 			const QString key = token->text.toLower();
 			if (key == QStringLiteral("table")) {
 				parseTable(startIndex);
+			} else if (key == QStringLiteral("template")) {
+				parseTemplateDecl(startIndex);
 			} else if (key == QStringLiteral("material")) {
 				const int nameIndex = m_position;
 				if (!take()) {
@@ -1939,7 +2471,7 @@ private:
 		if (m_lastReason.isEmpty()) {
 			m_lastReason = reason;
 		}
-		reject(definition, Text::tr("%1 Doom 3 marks the material as defaulted.").arg(reason), at, stage);
+		reject(definition, Text::tr("%1 %2 marks the material as defaulted.").arg(reason, dialectShortName(m_dialect)), at, stage);
 	}
 
 	// Expressions and image programs are read by recursion: brackets, table
@@ -2037,6 +2569,7 @@ public:
 	}
 
 private:
+	MaterialDialect m_dialect = MaterialDialect::Doom3;
 	QString m_lastReason;
 
 	// A float that may be written with a leading minus (idLexer::ParseFloat).
@@ -2161,12 +2694,104 @@ private:
 		}
 	}
 
-	// Quake 4: `guide <name> <template>( args )`.
+	// ET: Quake Wars `template <name> { parameters < P1, P2 > ... }`.
+	void parseTemplateDecl(int startIndex)
+	{
+		const Token& keyword = m_tokens.at(startIndex);
+		const Token* name = take();
+		if (!name) {
+			return;
+		}
+		MaterialGuideTemplate tpl;
+		tpl.name = name->text;
+		tpl.sourcePath = m_script->path;
+		tpl.isTemplate = true;
+		while (!atEnd() && !peek()->isBrace(QLatin1Char('{'))) {
+			take();
+		}
+		if (atEnd()) {
+			return;
+		}
+		const int openIndex = m_position;
+		const Token* open = take();
+		const int close = closingBrace(openIndex);
+		const int end = close >= 0 ? m_tokens.at(close).end : (m_tokens.isEmpty() ? open->end : m_tokens.last().end);
+		const int bodyStart = open->end;
+		const int bodyEnd = close >= 0 ? m_tokens.at(close).start : m_text.size();
+		QString rawBody = m_text.mid(bodyStart, std::max(0, bodyEnd - bodyStart));
+		// Extract `parameters < ... >` from the top of the template body.
+		static const QRegularExpression paramsRe(
+			QStringLiteral("\\bparameters\\s*<([^>]*)>"), QRegularExpression::CaseInsensitiveOption);
+		const QRegularExpressionMatch match = paramsRe.match(rawBody);
+		if (match.hasMatch()) {
+			for (const QString& piece : match.captured(1).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+				const QString trimmed = piece.trimmed().section(QRegularExpression(QStringLiteral("\\s+")), -1);
+				if (!trimmed.isEmpty()) {
+					tpl.parameters << trimmed;
+				}
+			}
+			rawBody.remove(match.capturedStart(0), match.capturedLength(0));
+		}
+		tpl.body = rawBody.trimmed();
+		tpl.span = spanOf(keyword.start, end);
+		m_position = close >= 0 ? close + 1 : m_limit;
+		m_script->guides.push_back(std::move(tpl));
+	}
+
+	// Quake 4 / Wolfenstein 2009:
+	// - Guide template definition (`guides/*.guide` or inline):
+	//     `guide <templateName>( Param1, Param2 ) { ... }`
+	// - Guide material instance (`materials/*.mtr`):
+	//     `guide <materialName> <templateName>( arg1, arg2 )`
 	void parseGuide(int startIndex)
 	{
 		const Token& keyword = m_tokens.at(startIndex);
 		const Token* name = take();
 		if (!name) {
+			return;
+		}
+		// Template definition: `guide <name>( ... ) { ... }` or `guide <name> { ... }`.
+		if (peek() && (peek()->text == QStringLiteral("(") || peek()->isBrace(QLatin1Char('{')))) {
+			MaterialGuideTemplate tpl;
+			tpl.name = name->text;
+			tpl.sourcePath = m_script->path;
+			if (peek()->text == QStringLiteral("(")) {
+				take();
+				QString current;
+				while (!atEnd()) {
+					const Token* token = take();
+					if (token->text == QStringLiteral(")")) {
+						break;
+					}
+					if (token->text == QStringLiteral(",")) {
+						if (!current.trimmed().isEmpty()) {
+							tpl.parameters << current.trimmed();
+						}
+						current.clear();
+						continue;
+					}
+					current = token->text;
+				}
+				if (!current.trimmed().isEmpty()) {
+					tpl.parameters << current.trimmed();
+				}
+			}
+			while (!atEnd() && !peek()->isBrace(QLatin1Char('{'))) {
+				take();
+			}
+			if (atEnd()) {
+				return;
+			}
+			const int openIndex = m_position;
+			const Token* open = take();
+			const int close = closingBrace(openIndex);
+			const int end = close >= 0 ? m_tokens.at(close).end : (m_tokens.isEmpty() ? open->end : m_tokens.last().end);
+			const int bodyStart = open->end;
+			const int bodyEnd = close >= 0 ? m_tokens.at(close).start : m_text.size();
+			tpl.body = m_text.mid(bodyStart, std::max(0, bodyEnd - bodyStart));
+			tpl.span = spanOf(keyword.start, end);
+			m_position = close >= 0 ? close + 1 : m_limit;
+			m_script->guides.push_back(std::move(tpl));
 			return;
 		}
 		MaterialDefinition definition;
@@ -2181,9 +2806,19 @@ private:
 			definition.guideTemplate = templateName->text;
 			end = templateName->end;
 			if (peek() && peek()->text == QStringLiteral("(")) {
-				take();
-				QString argument;
+				const Token* openParen = take();
+				int argStart = openParen->end;
 				int depth = 1;
+				const auto pushArg = [&](int from, int to) {
+					QString raw = m_text.mid(from, std::max(0, to - from)).trimmed();
+					if (raw.size() >= 2 && ((raw.startsWith(QLatin1Char('"')) && raw.endsWith(QLatin1Char('"')))
+						|| (raw.startsWith(QLatin1Char('\'')) && raw.endsWith(QLatin1Char('\''))))) {
+						raw = raw.mid(1, raw.size() - 2);
+					}
+					if (!raw.isEmpty() || !definition.guideArguments.isEmpty()) {
+						definition.guideArguments << raw;
+					}
+				};
 				while (!atEnd()) {
 					const Token* token = take();
 					end = token->end;
@@ -2191,17 +2826,17 @@ private:
 						++depth;
 					} else if (token->text == QStringLiteral(")")) {
 						if (--depth == 0) {
+							pushArg(argStart, token->start);
 							break;
 						}
 					} else if (token->text == QStringLiteral(",") && depth == 1) {
-						definition.guideArguments << argument.trimmed();
-						argument.clear();
-						continue;
+						pushArg(argStart, token->start);
+						argStart = token->end;
 					}
-					argument += (argument.isEmpty() ? QString() : QStringLiteral(" ")) + token->text;
 				}
-				if (!argument.trimmed().isEmpty()) {
-					definition.guideArguments << argument.trimmed();
+				// Drop a lone trailing empty argument from `foo()`.
+				if (definition.guideArguments.size() == 1 && definition.guideArguments.first().isEmpty()) {
+					definition.guideArguments.clear();
 				}
 			}
 		}
@@ -2301,12 +2936,21 @@ private:
 		if (token->type != TokenType::String && doom3ImageFunctions().contains(function) && peek() && peek()->text == QStringLiteral("(")) {
 			take();
 			node.function = function;
-			const int childLimit = (function == QStringLiteral("addnormals") || function == QStringLiteral("add")) ? 2 : 1;
+			const int childLimit = (function == QStringLiteral("addnormals") || function == QStringLiteral("add")
+				|| function == QStringLiteral("combinealpha") || function == QStringLiteral("alpha"))
+				? 2
+				: 1;
 			int numbers = 0;
-			if (function == QStringLiteral("heightmap")) {
+			int optionalNumbers = 0;
+			if (function == QStringLiteral("heightmap") || function == QStringLiteral("downsize")) {
 				numbers = 1;
 			} else if (function == QStringLiteral("scale")) {
 				numbers = 4;
+			} else if (function == QStringLiteral("bias")) {
+				numbers = 1;
+				optionalNumbers = 3;
+			} else if (function == QStringLiteral("desaturate")) {
+				optionalNumbers = 1;
 			}
 			for (int child = 0; child < childLimit; ++child) {
 				if (child > 0 && !expect(definition, ",", token)) {
@@ -2322,6 +2966,15 @@ private:
 				if (!expect(definition, ",", token)) {
 					return -1;
 				}
+				const std::optional<double> value = parseFloat();
+				if (!value) {
+					defaulted(definition, Text::tr("%1() expects a number.").arg(token->text), peek() ? peek() : token, stage);
+					return -1;
+				}
+				node.numbers << *value;
+			}
+			for (int extra = 0; extra < optionalNumbers && peek() && peek()->text == QStringLiteral(","); ++extra) {
+				take();
 				const std::optional<double> value = parseFloat();
 				if (!value) {
 					defaulted(definition, Text::tr("%1() expects a number.").arg(token->text), peek() ? peek() : token, stage);
@@ -2525,6 +3178,19 @@ private:
 			while (nextOnLine()) {
 				take();
 			}
+		} else if (key == QStringLiteral("qer_trans")) {
+			previewIgnored = true;
+			if (const std::optional<double> value = parseFloat()) {
+				definition->editorTransparency = *value;
+			}
+			while (nextOnLine()) {
+				take();
+			}
+		} else if (key == QStringLiteral("qer_alphafunc")) {
+			previewIgnored = true;
+			while (nextOnLine()) {
+				take();
+			}
 		} else if (key == QStringLiteral("description")) {
 			previewIgnored = true;
 			if (const Token* text = takeOnLine()) {
@@ -2565,15 +3231,22 @@ private:
 			} else {
 				static const QHash<QString, double> sorts {
 					{QStringLiteral("subview"), -3},
+					{QStringLiteral("gui"), -2},
+					{QStringLiteral("bad"), -1},
 					{QStringLiteral("opaque"), 0},
+					{QStringLiteral("portalsky"), 1},
+					{QStringLiteral("sky"), 1},
+					{QStringLiteral("portal"), 1},
 					{QStringLiteral("decal"), 2},
 					{QStringLiteral("far"), 3},
 					{QStringLiteral("medium"), 4},
 					{QStringLiteral("close"), 5},
 					{QStringLiteral("almostnearest"), 6},
 					{QStringLiteral("nearest"), 7},
+					{QStringLiteral("afterfog"), 8},
+					{QStringLiteral("pregui"), 99},
 					{QStringLiteral("postprocess"), 100},
-					{QStringLiteral("portalsky"), 1},
+					{QStringLiteral("last"), 101},
 				};
 				definition->sort = value->text;
 				const auto named = sorts.constFind(value->text.toLower());
@@ -2595,7 +3268,7 @@ private:
 			}
 			definition->decalInfo = words.join(QLatin1Char(' '));
 			previewIgnored = true;
-		} else if (key == QStringLiteral("renderbump")) {
+		} else if (key == QStringLiteral("renderbump") || key == QStringLiteral("renderbumpflat")) {
 			while (nextOnLine()) {
 				take();
 			}
@@ -2612,16 +3285,27 @@ private:
 			const int endIndex = m_position;
 			stage.span = spanOf(keyword.start, endIndex > keywordIndex + 1 ? m_tokens.at(endIndex - 1).end : keyword.end);
 			definition->stages.push_back(stage);
-		} else if (key == QStringLiteral("decal_macro")) {
+		} else if (key == QStringLiteral("decal_macro") || key == QStringLiteral("twosided_decal_macro")) {
 			definition->polygonOffset = true;
 			definition->polygonOffsetValue = 1.0;
 			definition->sort = QStringLiteral("decal");
 			definition->sortValue = 2;
+			if (key == QStringLiteral("twosided_decal_macro")) {
+				definition->cull = MaterialCull::None;
+			}
 			for (const QString& flag : {QStringLiteral("discrete"), QStringLiteral("noshadows")}) {
 				if (!definition->flags.contains(flag)) {
 					definition->flags << flag;
 				}
 			}
+		} else if (key == QStringLiteral("glass_macro")) {
+			definition->translucent = true;
+			for (const QString& flag : {QStringLiteral("translucent"), QStringLiteral("noshadows"), QStringLiteral("twosided")}) {
+				if (!definition->flags.contains(flag)) {
+					definition->flags << flag;
+				}
+			}
+			definition->cull = MaterialCull::None;
 		} else if (doom3GlobalFlags().contains(key)) {
 			if (!definition->flags.contains(key)) {
 				definition->flags << key;
@@ -2642,14 +3326,196 @@ private:
 				definition->sort = QStringLiteral("subview");
 				definition->sortValue = -3;
 			}
+		} else if (doom3DialectHasGlobalKeyword(m_dialect, key)) {
+			parseDialectGlobal(definition, keywordIndex, &previewIgnored);
 		} else {
 			recognised = false;
-			defaulted(definition, Text::tr("Unknown general material parameter '%1'.").arg(keyword.text), &keyword);
+			const MaterialDialect owner = doom3DialectOwningKeyword(key, false);
+			defaulted(definition,
+				owner != MaterialDialect::Automatic
+					? Text::tr("'%1' is a %2 keyword; %3 does not recognise it.").arg(keyword.text, dialectShortName(owner), dialectShortName(m_dialect))
+					: Text::tr("Unknown general material parameter '%1'.").arg(keyword.text),
+				&keyword);
 		}
 		MaterialDirective directive = directiveFrom(keywordIndex, m_position);
 		directive.recognised = recognised;
 		directive.previewIgnored = previewIgnored;
 		definition->directives.push_back(directive);
+	}
+
+	void parseDialectGlobal(MaterialDefinition* definition, int keywordIndex, bool* previewIgnored)
+	{
+		const Token& keyword = m_tokens.at(keywordIndex);
+		const QString key = keyword.text.toLower();
+		if (key == QStringLiteral("materialtype") || key == QStringLiteral("surfacetype")) {
+			if (const Token* type = takeOnLine()) {
+				definition->surfaceType = type->text;
+			}
+			while (nextOnLine()) {
+				take();
+			}
+			*previewIgnored = true;
+		} else if (preyMatterTypes().contains(key)) {
+			definition->surfaceType = key.mid(7); // strip "matter_"
+			if (!definition->surfaceParms.contains(key)) {
+				definition->surfaceParms << key;
+			}
+			*previewIgnored = true;
+		} else if (darkModSurfaceTypes().contains(key)) {
+			definition->surfaceType = key;
+			if (!definition->surfaceParms.contains(key)) {
+				definition->surfaceParms << key;
+			}
+			*previewIgnored = true;
+		} else if (key == QStringLiteral("ambientcubiclight")) {
+			definition->ambientCubicLight = true;
+			definition->ambientLight = true;
+			if (!definition->flags.contains(key)) {
+				definition->flags << key;
+			}
+		} else if (key == QStringLiteral("cubiclight")) {
+			definition->cubicLight = true;
+			if (!definition->flags.contains(key)) {
+				definition->flags << key;
+			}
+		} else if (key == QStringLiteral("lightfalloffcubemap")) {
+			const int program = parseImageProgram(definition, &keyword, -1);
+			if (program >= 0) {
+				definition->lightFalloffImage = materialImageProgramText(definition->imagePrograms, program);
+				definition->cubicLight = true;
+			}
+		} else if (key == QStringLiteral("glowmap") || key == QStringLiteral("emissivemap")) {
+			// Quake 4 / Wolfenstein 2009 additive glow shorthand stage.
+			MaterialStage stage;
+			stage.index = definition->stages.size();
+			stage.role = MaterialStageRole::Regular;
+			stage.blend.explicitBlend = true;
+			stage.blend.source = MaterialBlendFactor::One;
+			stage.blend.destination = MaterialBlendFactor::One;
+			stage.blend.written = QStringLiteral("add");
+			stage.glow = true;
+			stage.shorthandDirective = definition->directives.size();
+			const int program = parseImageProgram(definition, &keyword, stage.index);
+			setStageImage(definition, &stage, program);
+			const int endIndex = m_position;
+			stage.span = spanOf(keyword.start, endIndex > keywordIndex + 1 ? m_tokens.at(endIndex - 1).end : keyword.end);
+			definition->stages.push_back(stage);
+		} else if (key == QStringLiteral("rmaomap") || key == QStringLiteral("roughnessmap") || key == QStringLiteral("metallicmap")
+			|| key == QStringLiteral("aomap")) {
+			// RBDOOM-3-BFG PBR map shorthands: keep image references resolved and
+			// treat rmaoMap as a specular interaction fallback for previewing.
+			MaterialStage stage;
+			stage.index = definition->stages.size();
+			stage.role = key == QStringLiteral("rmaomap") ? MaterialStageRole::Specular : MaterialStageRole::Regular;
+			stage.shorthandDirective = definition->directives.size();
+			const int program = parseImageProgram(definition, &keyword, stage.index);
+			setStageImage(definition, &stage, program);
+			const int endIndex = m_position;
+			stage.span = spanOf(keyword.start, endIndex > keywordIndex + 1 ? m_tokens.at(endIndex - 1).end : keyword.end);
+			if (key == QStringLiteral("rmaomap")) {
+				definition->stages.push_back(stage);
+			} else {
+				*previewIgnored = true;
+			}
+		} else if (key == QStringLiteral("parallaxmap") || key == QStringLiteral("heightmap") || key == QStringLiteral("detailmap")
+			|| key == QStringLiteral("detailtexture") || key == QStringLiteral("materialimage") || key == QStringLiteral("surfacetypemap")
+			|| key == QStringLiteral("megatexture")) {
+			parseImageProgram(definition, &keyword, -1);
+			while (nextOnLine()) {
+				take();
+			}
+			*previewIgnored = true;
+		} else if (key == QStringLiteral("usetemplate")) {
+			// ET: Quake Wars `useTemplate <templateName>< arg1, arg2, ... >`.
+			const Token* tplName = take();
+			if (tplName) {
+				if (definition->guideTemplate.isEmpty()) {
+					definition->guideTemplate = tplName->text;
+				}
+				if (peek() && (peek()->text == QStringLiteral("<") || peek()->text == QStringLiteral("("))) {
+					const QString openDelim = peek()->text;
+					const QString closeDelim = openDelim == QStringLiteral("<") ? QStringLiteral(">") : QStringLiteral(")");
+					const Token* openTok = take();
+					int argStart = openTok->end;
+					int depth = 1;
+					const auto pushArg = [&](int from, int to) {
+						QString raw = m_text.mid(from, std::max(0, to - from)).trimmed();
+						if (raw.size() >= 2 && ((raw.startsWith(QLatin1Char('"')) && raw.endsWith(QLatin1Char('"')))
+							|| (raw.startsWith(QLatin1Char('\'')) && raw.endsWith(QLatin1Char('\''))))) {
+							raw = raw.mid(1, raw.size() - 2);
+						}
+						if (definition->guideTemplate == tplName->text) {
+							definition->guideArguments << raw;
+						}
+					};
+					while (!atEnd()) {
+						const Token* token = take();
+						if (token->text == openDelim) {
+							++depth;
+						} else if (token->text == closeDelim) {
+							if (--depth == 0) {
+								pushArg(argStart, token->start);
+								break;
+							}
+						} else if (token->text == QStringLiteral(",") && depth == 1) {
+							pushArg(argStart, token->start);
+							argStart = token->end;
+						}
+					}
+					if (definition->guideTemplate == tplName->text && definition->guideArguments.size() == 1
+						&& definition->guideArguments.first().isEmpty()) {
+						definition->guideArguments.clear();
+					}
+				}
+			}
+		} else if (key == QStringLiteral("parameters")) {
+			if (peek() && peek()->text == QStringLiteral("<")) {
+				take();
+				while (!atEnd() && peek()->text != QStringLiteral(">")) {
+					take();
+				}
+				if (!atEnd()) {
+					take();
+				}
+			}
+			*previewIgnored = true;
+		} else if (key == QStringLiteral("frobstage") || key == QStringLiteral("frobbable") || key == QStringLiteral("frobhighlight")
+			|| key == QStringLiteral("wallwalk") || key == QStringLiteral("spiritwalk") || key == QStringLiteral("spiritproxy")
+			|| key == QStringLiteral("deathwalk") || key == QStringLiteral("veil") || key == QStringLiteral("veilonly")
+			|| key == QStringLiteral("realworldonly") || key == QStringLiteral("vehicleclip") || key == QStringLiteral("flyclip")
+			|| key == QStringLiteral("shotclip") || key == QStringLiteral("sightclip") || key == QStringLiteral("nodynamicinteractions")
+			|| key == QStringLiteral("needcurrentrender") || key == QStringLiteral("lighthole") || key == QStringLiteral("nolight")
+			|| key == QStringLiteral("glow") || key == QStringLiteral("bloom") || key == QStringLiteral("sky")
+			|| key == QStringLiteral("skybox") || key == QStringLiteral("portal_sky") || key == QStringLiteral("skybox_portal")
+			|| key == QStringLiteral("forcefield") || key == QStringLiteral("occluder") || key == QStringLiteral("shadowonly")
+			|| key == QStringLiteral("nodraw") || key == QStringLiteral("isportal") || key == QStringLiteral("imposter")
+			|| key == QStringLiteral("nomipmaps") || key == QStringLiteral("nopicmip") || key == QStringLiteral("uncompressed")
+			|| key == QStringLiteral("highquality") || key == QStringLiteral("forcehighquality")) {
+			if (!definition->flags.contains(key)) {
+				definition->flags << key;
+			}
+			if (key == QStringLiteral("nomipmaps")) {
+				definition->noMipMaps = true;
+			} else if (key == QStringLiteral("nopicmip")) {
+				definition->noPicMip = true;
+			} else if (key == QStringLiteral("portal_sky") || key == QStringLiteral("skybox_portal")) {
+				if (!definition->flags.contains(QStringLiteral("portalsky"))) {
+					definition->flags << QStringLiteral("portalsky");
+				}
+			}
+			while (nextOnLine() && !peek()->isBrace(QLatin1Char('{')) && !peek()->isBrace(QLatin1Char('}'))) {
+				take();
+			}
+			*previewIgnored = true;
+		} else {
+			if (!definition->flags.contains(key)) {
+				definition->flags << key;
+			}
+			while (nextOnLine() && !peek()->isBrace(QLatin1Char('{')) && !peek()->isBrace(QLatin1Char('}'))) {
+				take();
+			}
+			*previewIgnored = true;
+		}
 	}
 
 	void parseDeform(MaterialDefinition* definition, const Token& keyword)
@@ -2698,6 +3564,18 @@ private:
 				return;
 			}
 			deform.name = decl->text;
+		} else if (m_dialect == MaterialDialect::Prey
+			&& (key == QStringLiteral("corona") || key == QStringLiteral("beam") || key == QStringLiteral("jitter"))) {
+			deform.kind = key == QStringLiteral("corona") ? MaterialDeformKind::Corona
+				: key == QStringLiteral("beam")           ? MaterialDeformKind::Beam
+														  : MaterialDeformKind::Jitter;
+			definition->cull = MaterialCull::None;
+			if (!definition->flags.contains(QStringLiteral("noshadows"))) {
+				definition->flags << QStringLiteral("noshadows");
+			}
+			if (nextOnLine() && !peek()->isBrace(QLatin1Char('{')) && !peek()->isBrace(QLatin1Char('}'))) {
+				deform.expressions[0] = parseExpression(definition, type, -1);
+			}
 		} else {
 			defaulted(definition, Text::tr("Bad deform type '%1'.").arg(type->text), type);
 			return;
@@ -2868,6 +3746,8 @@ private:
 		} else if (key == QStringLiteral("uncompressed") || key == QStringLiteral("highquality") || key == QStringLiteral("forcehighquality")
 			|| key == QStringLiteral("nopicmip")) {
 			previewIgnored = true;
+		} else if (key == QStringLiteral("nomipmaps") || key == QStringLiteral("nomipmap")) {
+			stage->noMipMaps = true;
 		} else if (key == QStringLiteral("vertexcolor")) {
 			stage->vertexColor = MaterialVertexColor::Vertex;
 		} else if (key == QStringLiteral("inversevertexcolor")) {
@@ -3030,7 +3910,8 @@ private:
 				&& QStringList {QStringLiteral("cubemap"), QStringLiteral("cameracubemap"), QStringLiteral("nearest"), QStringLiteral("linear"),
 					   QStringLiteral("clamp"), QStringLiteral("noclamp"), QStringLiteral("zeroclamp"), QStringLiteral("alphazeroclamp"),
 					   QStringLiteral("forcehighquality"), QStringLiteral("uncompressed"), QStringLiteral("highquality"),
-					   QStringLiteral("nopicmip")}
+					   QStringLiteral("nopicmip"), QStringLiteral("nomipmaps"), QStringLiteral("nomipmap"), QStringLiteral("highres"),
+					   QStringLiteral("srgb")}
 					   .contains(peek()->text.toLower())) {
 				const QString option = take()->text.toLower();
 				cube = option == QStringLiteral("cubemap") ? 1 : option == QStringLiteral("cameracubemap") ? 2 : cube;
@@ -3045,14 +3926,96 @@ private:
 				stage->fragmentMapCubes[unit] = cube;
 			}
 			previewIgnored = true;
+		} else if (doom3DialectHasStageKeyword(m_dialect, key)) {
+			parseDialectStage(definition, stage, keyword, &previewIgnored);
 		} else {
 			recognised = false;
-			defaulted(definition, Text::tr("Unknown stage keyword '%1'.").arg(keyword.text), &keyword, stageIndex);
+			const MaterialDialect owner = doom3DialectOwningKeyword(key, true);
+			defaulted(definition,
+				owner != MaterialDialect::Automatic
+					? Text::tr("'%1' is a %2 stage keyword; %3 does not recognise it.").arg(keyword.text, dialectShortName(owner), dialectShortName(m_dialect))
+					: Text::tr("Unknown stage keyword '%1'.").arg(keyword.text),
+				&keyword, stageIndex);
 		}
 		MaterialDirective directive = directiveFrom(keywordIndex, m_position);
 		directive.recognised = recognised;
 		directive.previewIgnored = previewIgnored;
 		stage->directives.push_back(directive);
+	}
+
+	void parseDialectStage(MaterialDefinition* definition, MaterialStage* stage, const Token& keyword, bool* previewIgnored)
+	{
+		const QString key = keyword.text.toLower();
+		const int stageIndex = stage->index;
+		if (key == QStringLiteral("glslprogram")) {
+			if (const Token* name = takeOnLine()) {
+				stage->vertexProgram = name->text;
+				stage->fragmentProgram = name->text;
+			}
+			*previewIgnored = true;
+			diagnose(definition, MaterialDiagnosticSeverity::Info, QStringLiteral("not-simulated"),
+				Text::tr("Custom GLSL programs run on the graphics card in game; the preview draws the stage's image without them."),
+				&keyword, stageIndex);
+		} else if (key == QStringLiteral("fragmentparm") || key == QStringLiteral("vertexparm2")) {
+			const Token* number = takeOnLine();
+			const bool numeric = number && number->type == TokenType::Number;
+			const int parm = numeric ? static_cast<int>(toNumber(number->text)) : -1;
+			if (!numeric || parm < 0 || parm >= 8) {
+				defaulted(definition, Text::tr("%1 needs a register number from 0 to 7.").arg(keyword.text), number ? number : &keyword, stageIndex);
+			} else {
+				std::array<int, 4> expressions {-1, -1, -1, -1};
+				expressions[0] = parseExpression(definition, &keyword, stageIndex);
+				int count = 1;
+				while (count < 4 && peek() && !peek()->newlineBefore && peek()->text == QStringLiteral(",")) {
+					take();
+					expressions[static_cast<size_t>(count)] = parseExpression(definition, &keyword, stageIndex);
+					++count;
+				}
+				if (count == 1) {
+					expressions[1] = expressions[2] = expressions[3] = expressions[0];
+				}
+				if (key == QStringLiteral("fragmentparm")) {
+					if (stage->fragmentParms.size() <= parm) {
+						stage->fragmentParms.resize(parm + 1, {-1, -1, -1, -1});
+					}
+					stage->fragmentParms[parm] = expressions;
+				}
+			}
+			*previewIgnored = true;
+		} else if (key == QStringLiteral("portalrendermap") || key == QStringLiteral("skyboxrendermap")) {
+			parseFloat();
+			parseFloat();
+			stage->imageKind = MaterialImageKind::RenderTarget;
+			stage->imagePath = key;
+			stage->tcGen.source = MaterialTexCoordSource::Screen;
+		} else if (key == QStringLiteral("glow")) {
+			stage->glow = true;
+			*previewIgnored = true;
+		} else if (key == QStringLiteral("depthfunc")) {
+			if (const Token* fn = takeOnLine()) {
+				if (fn->text.compare(QStringLiteral("equal"), Qt::CaseInsensitive) == 0) {
+					stage->depthFunc = MaterialDepthFunc::Equal;
+				} else if (fn->text.compare(QStringLiteral("always"), Qt::CaseInsensitive) == 0) {
+					stage->depthFunc = MaterialDepthFunc::Always;
+				} else {
+					stage->depthFunc = MaterialDepthFunc::LessEqual;
+				}
+			}
+		} else if (key == QStringLiteral("detailmap")) {
+			const int program = parseImageProgram(definition, &keyword, stageIndex);
+			if (stage->imageKind == MaterialImageKind::None && program >= 0) {
+				setStageImage(definition, stage, program);
+			}
+			*previewIgnored = true;
+		} else {
+			// potCorrection, downsize, picmip, highres, nocompression,
+			// allowcompression, mipmaps, srgb, stencil, draw, newStage,
+			// specularexp, bumpScale.
+			while (nextOnLine() && !peek()->isBrace(QLatin1Char('{')) && !peek()->isBrace(QLatin1Char('}'))) {
+				take();
+			}
+			*previewIgnored = true;
+		}
 	}
 
 	void parseBlend(MaterialDefinition* definition, MaterialStage* stage, const Token& keyword)
@@ -3083,6 +4046,10 @@ private:
 			stage->role = MaterialStageRole::Diffuse;
 		} else if (key == QStringLiteral("specularmap")) {
 			stage->role = MaterialStageRole::Specular;
+		} else if (m_dialect == MaterialDialect::Doom3Bfg
+			&& (key == QStringLiteral("rmaomap") || key == QStringLiteral("roughnessmap") || key == QStringLiteral("metallicmap")
+				|| key == QStringLiteral("aomap") || key == QStringLiteral("parallaxmap"))) {
+			stage->role = key == QStringLiteral("parallaxmap") ? MaterialStageRole::Bump : MaterialStageRole::Specular;
 		} else {
 			// NameToSrcBlendMode / NameToDstBlendMode: an unknown factor
 			// warns, uses GL_ONE and defaults the material.
@@ -3611,7 +4578,7 @@ MaterialEngine materialEngineForScriptPath(const QString& path)
 	if (suffix == QStringLiteral("shader")) {
 		return MaterialEngine::Quake3;
 	}
-	if (suffix == QStringLiteral("mtr")) {
+	if (suffix == QStringLiteral("mtr") || suffix == QStringLiteral("guide")) {
 		return MaterialEngine::Doom3;
 	}
 	return MaterialEngine::Unknown;
@@ -3622,22 +4589,13 @@ bool isMaterialScriptPath(const QString& path)
 	return materialEngineForScriptPath(path) != MaterialEngine::Unknown;
 }
 
-MaterialDialect detectMaterialDialect(const QStringList& texts)
+bool isMaterialGuidePath(const QString& path)
 {
-	// Keywords at the start of a line (after indentation), so shader names
-	// such as textures/base/glow do not count; comments are skipped.
-	static const QRegularExpression enemyTerritory(
-		QStringLiteral("^[ \\t]*(implicitmap|implicitmask|implicitblend|distancecull|lightmap[ \\t]+\\S|tcmod[ \\t]+swap)\\b"),
-		QRegularExpression::CaseInsensitiveOption | QRegularExpression::MultilineOption);
-	static const QRegularExpression jediKnight(
-		QStringLiteral("^[ \\t]*(surfacesprites|ss(fademax|fadescale|variance|hangdown|anyangle|faceup|wind|windidle|vertskew|fxduration|fxgrow|"
-					   "fxalpharange|fxweather)|glow|clampanimmap|oneshotanimmap|material|q3map_material|hitlocation|hitmaterial|notc|noglfog|"
-					   "surfacelight|deform)\\b"),
-		QRegularExpression::CaseInsensitiveOption | QRegularExpression::MultilineOption);
-	static const QRegularExpression wolfenstein(
-		QStringLiteral("^[ \\t]*(fogvars|skyfogvars|waterfogvars|sunshader|lightgridmulamb|lightgridmuldir|nofog|allowcompress|nocompress|"
-					   "nomipmap|map16|map32|mapcomp|mapnocomp|animmapcomp|animmapnocomp|fog[ \\t]+(on|off))\\b"),
-		QRegularExpression::CaseInsensitiveOption | QRegularExpression::MultilineOption);
+	return QFileInfo(path).suffix().toLower() == QStringLiteral("guide");
+}
+
+MaterialDialect detectMaterialDialect(const QStringList& texts, MaterialEngine engine)
+{
 	// Comments become spaces (line breaks kept), so keywords inside them
 	// never count.
 	const auto withoutComments = [](const QString& text) {
@@ -3680,12 +4638,116 @@ MaterialDialect detectMaterialDialect(const QStringList& texts)
 		}
 		return result;
 	};
+
+	if (engine == MaterialEngine::Doom3) {
+		static const QRegularExpression preyRe(
+			QStringLiteral("^[ \\t]*(matter_(flesh|stone|metal|wood|glass|cardboard|liquid|plastic|ricochet|pipe|wallwalk|altmetal|"
+						   "forcefield|chaff|spirit|glass_unbreakable)|wallwalk|spiritwalk|spiritproxy|deathwalk|skybox_portal|"
+						   "portalrendermap|skyboxrendermap|deform[ \\t]+(corona|beam|jitter))\\b"),
+			QRegularExpression::CaseInsensitiveOption | QRegularExpression::MultilineOption);
+		static const QRegularExpression quakeWarsRe(
+			QStringLiteral("^[ \\t]*(usetemplate|template[ \\t]+\\S+|surfacetypemap|surfacetype[ \\t]+\\S+|atmosphere_inside|"
+						   "atmosphere_outside|climate|occluder|shadowonly|minspec|detailtexture)\\b"),
+			QRegularExpression::CaseInsensitiveOption | QRegularExpression::MultilineOption);
+		static const QRegularExpression wolf2009Re(
+			QStringLiteral("^[ \\t]*(veilmaterial|veilonly|realworldonly|glowmap|emissivemap|havokmaterial)\\b"),
+			QRegularExpression::CaseInsensitiveOption | QRegularExpression::MultilineOption);
+		static const QRegularExpression darkModRe(
+			QStringLiteral("^[ \\t]*(islightgemsurf|ambientcubiclight|cubiclight|lightfalloffcubemap|frobstage|frobbable|frobhighlight|"
+						   "squeakboard|brokeglass|armor_leath|armor_chain|armor_plate)\\b"),
+			QRegularExpression::CaseInsensitiveOption | QRegularExpression::MultilineOption);
+		static const QRegularExpression quake4Re(
+			QStringLiteral("^[ \\t]*(guide[ \\t]+\\S+|materialtype|materialimage|hiteffect|impacteffect|potcorrection|vehicleclip|"
+						   "flyclip|shotclip|sightclip|needcurrentrender|nodynamicinteractions|lighthole|newstage|fragmentparm)\\b"),
+			QRegularExpression::CaseInsensitiveOption | QRegularExpression::MultilineOption);
+		static const QRegularExpression doom3BfgRe(
+			QStringLiteral("^[ \\t]*(rmaomap|roughnessmap|metallicmap|aomap|parallaxmap|stereodepth|ambientrimcolor|subsurface|"
+						   "env_probe|glslprogram)\\b"),
+			QRegularExpression::CaseInsensitiveOption | QRegularExpression::MultilineOption);
+		const auto countMatches = [](const QRegularExpression& re, const QString& text) {
+			int count = 0;
+			for (auto match = re.globalMatch(text); match.hasNext(); match.next()) {
+				++count;
+			}
+			return count;
+		};
+		int prey = 0, etqw = 0, wolf09 = 0, tdm = 0, q4 = 0, bfg = 0;
+		for (const QString& source : texts) {
+			const QString text = withoutComments(source);
+			prey += countMatches(preyRe, text);
+			etqw += countMatches(quakeWarsRe, text);
+			wolf09 += countMatches(wolf2009Re, text);
+			tdm += countMatches(darkModRe, text);
+			q4 += countMatches(quake4Re, text);
+			bfg += countMatches(doom3BfgRe, text);
+		}
+		if (prey > 0 && prey >= etqw && prey >= wolf09 && prey >= tdm && prey >= q4) {
+			return MaterialDialect::Prey;
+		}
+		if (etqw > 0 && etqw >= wolf09 && etqw >= tdm && etqw >= q4) {
+			return MaterialDialect::QuakeWars;
+		}
+		if (wolf09 > 0 && wolf09 >= tdm) {
+			return MaterialDialect::Wolfenstein2009;
+		}
+		if (tdm > 0 && tdm >= q4) {
+			return MaterialDialect::TheDarkMod;
+		}
+		if (q4 > 0) {
+			return MaterialDialect::Quake4;
+		}
+		if (bfg > 0) {
+			return MaterialDialect::Doom3Bfg;
+		}
+		return MaterialDialect::Doom3;
+	}
+
+	// idTech 3: keywords at the start of a line (after indentation), so shader
+	// names such as textures/base/glow do not count; comments are skipped.
+	static const QRegularExpression enemyTerritory(
+		QStringLiteral("^[ \\t]*(implicitmap|implicitmask|implicitblend|distancecull|lightmap[ \\t]+\\S+|tcmod[ \\t]+swap)\\b"),
+		QRegularExpression::CaseInsensitiveOption | QRegularExpression::MultilineOption);
+	static const QRegularExpression uberToolsRe(
+		QStringLiteral("^[ \\t]*(nextbundle|surfacecolor|surfaceangle|surfacecreases|spritegen|spritescale|animmapphase|animmaponce|"
+					   "clampanimmaponce|force32bit|noentitymerge|tcmod[ \\t]+(offset|wavetrans|wavetrant)|"
+					   "rgbgen[ \\t]+(lightingspherical|fromentity|fromclient)|alphagen[ \\t]+(distfade|heightfade)|"
+					   "blendfunc[ \\t]+alphaadd)\\b"),
+		QRegularExpression::CaseInsensitiveOption | QRegularExpression::MultilineOption);
+	static const QRegularExpression darkPlacesRe(
+		QStringLiteral("^[ \\t]*(dpglossintensitymod|dpglossexponentmod|dpreflectcube|dpwater|dprefract|dpcamera|dppolygonoffset|"
+					   "dpnoshadow|dpnomipmaps|dpnopicmip|dp_water|dp_reflect|dp_refract|dp_camera|dpoffsetmapping|dptexcoord|"
+					   "tcmod[ \\t]+page)\\b"),
+		QRegularExpression::CaseInsensitiveOption | QRegularExpression::MultilineOption);
+	static const QRegularExpression codRe(
+		QStringLiteral("^[ \\t]*surfaceparm[ \\t]+(bark|asphalt|mantleon|mantleover|plaster|brick)\\b"),
+		QRegularExpression::CaseInsensitiveOption | QRegularExpression::MultilineOption);
+	static const QRegularExpression jediKnight(
+		QStringLiteral("^[ \\t]*(surfacesprites|ss(fademax|fadescale|variance|hangdown|anyangle|faceup|wind|windidle|vertskew|fxduration|fxgrow|"
+					   "fxalpharange|fxweather)|glow|clampanimmap|oneshotanimmap|material|q3map_material|hitlocation|hitmaterial|notc|noglfog|"
+					   "surfacelight|deform)\\b"),
+		QRegularExpression::CaseInsensitiveOption | QRegularExpression::MultilineOption);
+	static const QRegularExpression wolfenstein(
+		QStringLiteral("^[ \\t]*(fogvars|skyfogvars|waterfogvars|sunshader|lightgridmulamb|lightgridmuldir|nofog|allowcompress|nocompress|"
+					   "nomipmap|map16|map32|mapcomp|mapnocomp|animmapcomp|animmapnocomp|fog[ \\t]+(on|off))\\b"),
+		QRegularExpression::CaseInsensitiveOption | QRegularExpression::MultilineOption);
 	int jedi = 0;
 	int wolf = 0;
+	int uber = 0;
+	int dp = 0;
+	int cod = 0;
 	bool et = false;
 	for (const QString& source : texts) {
 		const QString text = withoutComments(source);
 		et = et || enemyTerritory.match(text).hasMatch();
+		for (auto match = uberToolsRe.globalMatch(text); match.hasNext(); match.next()) {
+			++uber;
+		}
+		for (auto match = darkPlacesRe.globalMatch(text); match.hasNext(); match.next()) {
+			++dp;
+		}
+		for (auto match = codRe.globalMatch(text); match.hasNext(); match.next()) {
+			++cod;
+		}
 		for (auto match = jediKnight.globalMatch(text); match.hasNext(); match.next()) {
 			++jedi;
 		}
@@ -3696,15 +4758,178 @@ MaterialDialect detectMaterialDialect(const QStringList& texts)
 	if (et) {
 		return MaterialDialect::EnemyTerritory;
 	}
+	if (uber > 0 && uber >= jedi && uber >= wolf && uber >= dp) {
+		return MaterialDialect::UberTools;
+	}
+	if (dp > 0 && dp >= jedi && dp >= wolf) {
+		return MaterialDialect::DarkPlaces;
+	}
+	if (cod > 0 && cod >= jedi && cod >= wolf) {
+		return MaterialDialect::CallOfDuty;
+	}
 	if (jedi > 0 || wolf > 0) {
 		return jedi >= wolf ? MaterialDialect::JediKnight : MaterialDialect::Wolfenstein;
 	}
 	return MaterialDialect::Quake3;
 }
 
-MaterialDialect detectMaterialDialect(const QString& text)
+MaterialDialect detectMaterialDialect(const QString& text, MaterialEngine engine)
 {
-	return detectMaterialDialect(QStringList {text});
+	return detectMaterialDialect(QStringList {text}, engine);
+}
+
+void MaterialGuideSet::add(const MaterialGuideTemplate& guide)
+{
+	const QString key = guide.name.trimmed().toLower();
+	if (!key.isEmpty()) {
+		m_guides.insert(key, guide);
+	}
+}
+
+void MaterialGuideSet::addAll(const QVector<MaterialGuideTemplate>& guides)
+{
+	for (const MaterialGuideTemplate& guide : guides) {
+		add(guide);
+	}
+}
+
+const MaterialGuideTemplate* MaterialGuideSet::find(const QString& name) const
+{
+	const auto found = m_guides.constFind(name.trimmed().toLower());
+	return found == m_guides.constEnd() ? nullptr : &found.value();
+}
+
+QVector<MaterialGuideTemplate> MaterialGuideSet::all() const
+{
+	QVector<MaterialGuideTemplate> result;
+	result.reserve(m_guides.size());
+	for (auto it = m_guides.cbegin(); it != m_guides.cend(); ++it) {
+		result.push_back(it.value());
+	}
+	std::sort(result.begin(), result.end(),
+		[](const MaterialGuideTemplate& a, const MaterialGuideTemplate& b) { return a.name.compare(b.name, Qt::CaseInsensitive) < 0; });
+	return result;
+}
+
+namespace {
+
+QString substituteGuideBody(const MaterialGuideTemplate& tpl, const QStringList& arguments)
+{
+	QVector<std::pair<QString, QString>> bindings;
+	bindings.reserve(tpl.parameters.size());
+	for (int index = 0; index < tpl.parameters.size(); ++index) {
+		const QString param = tpl.parameters.at(index).trimmed();
+		if (param.isEmpty()) {
+			continue;
+		}
+		const QString value = index < arguments.size() ? arguments.at(index) : QString();
+		bindings.push_back({param, value});
+	}
+	// Longest parameter names first so Param10 matches before Param1.
+	std::sort(bindings.begin(), bindings.end(),
+		[](const auto& a, const auto& b) { return a.first.size() > b.first.size(); });
+	QString body = tpl.body;
+	for (const auto& [param, value] : bindings) {
+		const QString escaped = QRegularExpression::escape(param);
+		// Match quoted "Param1", standalone Param1, or Quake 4 suffix joins
+		// such as Param1_local / Param1_s / Param1_d.
+		const QRegularExpression quotedRe(QStringLiteral("\"") + escaped + QStringLiteral("\""), QRegularExpression::CaseInsensitiveOption);
+		body.replace(quotedRe, value.contains(QLatin1Char(' ')) ? QStringLiteral("\"%1\"").arg(value) : value);
+		const QRegularExpression identRe(QStringLiteral("(?<![A-Za-z0-9_])") + escaped + QStringLiteral("(?![A-Za-z0-9])"),
+			QRegularExpression::CaseInsensitiveOption);
+		body.replace(identRe, value);
+	}
+	return body;
+}
+
+} // namespace
+
+bool expandMaterialGuide(MaterialDefinition* definition, const MaterialGuideSet& guides, MaterialDialect dialect)
+{
+	if (!definition || definition->engine != MaterialEngine::Doom3 || definition->guideTemplate.isEmpty()) {
+		return false;
+	}
+	const MaterialGuideTemplate* tpl = guides.find(definition->guideTemplate);
+	if (!tpl) {
+		return false;
+	}
+	const QString expandedBody = substituteGuideBody(*tpl, definition->guideArguments);
+	QString materialText;
+	if (definition->kind == QStringLiteral("guide")) {
+		materialText = QStringLiteral("material %1\n{\n%2\n}\n").arg(definition->name, expandedBody.trimmed());
+	} else {
+		// ETQW `useTemplate` inside an existing material block: splice the
+		// template body before any explicit directives/stages the material kept.
+		QString extra;
+		for (const MaterialDirective& directive : std::as_const(definition->directives)) {
+			if (directive.keyword.compare(QStringLiteral("usetemplate"), Qt::CaseInsensitive) == 0) {
+				continue;
+			}
+			extra += QLatin1Char('\t') + directiveText(directive.keyword, directive.argumentText) + QLatin1Char('\n');
+		}
+		materialText = QStringLiteral("material %1\n{\n%2\n%3}\n").arg(definition->name, expandedBody.trimmed(), extra);
+	}
+	const MaterialDialect resolvedDialect = dialect == MaterialDialect::Automatic || materialDialectEngine(dialect) != MaterialEngine::Doom3
+		? (tpl->isTemplate ? MaterialDialect::QuakeWars : MaterialDialect::Quake4)
+		: dialect;
+	const MaterialScript expanded = parseMaterialScript(materialText, MaterialEngine::Doom3, definition->sourcePath, resolvedDialect);
+	const MaterialDefinition* parsed = expanded.find(definition->name);
+	if (!parsed) {
+		return false;
+	}
+	// Keep the original definition's source provenance & guide metadata while
+	// adopting the expanded semantics so preview, graph, images and validation work.
+	const QString origKind = definition->kind;
+	const QString origSourcePath = definition->sourcePath;
+	const QString origSourceLayer = definition->sourceLayer;
+	const MaterialSourceSpan origSpan = definition->span;
+	const MaterialSourceSpan origNameSpan = definition->nameSpan;
+	const MaterialSourceSpan origBodySpan = definition->bodySpan;
+	const QString origTemplate = definition->guideTemplate;
+	const QStringList origArgs = definition->guideArguments;
+
+	*definition = *parsed;
+	definition->kind = origKind;
+	definition->sourcePath = origSourcePath;
+	definition->sourceLayer = origSourceLayer;
+	definition->span = origSpan;
+	definition->nameSpan = origNameSpan;
+	definition->bodySpan = origBodySpan;
+	definition->guideTemplate = origTemplate;
+	definition->guideArguments = origArgs;
+	definition->guideExpanded = true;
+	definition->guideSourceText = materialText;
+	// Synthetic stage spans from expanded guide text do not map to the guide
+	// line itself: clear spans so direct directive patching does not corrupt
+	// the guide line (the user can Expand Guide Inline to edit stages).
+	if (origKind == QStringLiteral("guide")) {
+		for (MaterialDirective& directive : definition->directives) {
+			directive.span = {};
+		}
+		for (MaterialStage& stage : definition->stages) {
+			stage.span = {};
+			for (MaterialDirective& directive : stage.directives) {
+				directive.span = {};
+			}
+		}
+	}
+	return true;
+}
+
+int expandMaterialGuides(MaterialScript* script, const MaterialGuideSet& guides)
+{
+	if (!script || script->engine != MaterialEngine::Doom3 || guides.isEmpty()) {
+		return 0;
+	}
+	int count = 0;
+	for (MaterialDefinition& definition : script->materials) {
+		if (!definition.guideTemplate.isEmpty() && !definition.guideExpanded) {
+			if (expandMaterialGuide(&definition, guides, script->dialect)) {
+				++count;
+			}
+		}
+	}
+	return count;
 }
 
 MaterialScript parseMaterialScript(const QString& text, MaterialEngine engine, const QString& path, MaterialDialect dialect)
@@ -3717,10 +4942,22 @@ MaterialScript parseMaterialScript(const QString& text, MaterialEngine engine, c
 		script.engine = MaterialEngine::Quake3;
 	}
 	if (script.engine == MaterialEngine::Doom3) {
+		script.dialect = (dialect == MaterialDialect::Automatic || materialDialectEngine(dialect) != MaterialEngine::Doom3)
+			? detectMaterialDialect(text, MaterialEngine::Doom3)
+			: dialect;
 		Doom3Parser parser(script.text, &script);
+		parser.setDialect(script.dialect);
 		parser.parse();
+		// Expand any guide/template instances whose template is in this same file.
+		if (!script.guides.isEmpty()) {
+			MaterialGuideSet localGuides;
+			localGuides.addAll(script.guides);
+			expandMaterialGuides(&script, localGuides);
+		}
 	} else {
-		script.dialect = dialect == MaterialDialect::Automatic ? detectMaterialDialect(text) : dialect;
+		script.dialect = (dialect == MaterialDialect::Automatic || materialDialectEngine(dialect) != MaterialEngine::Quake3)
+			? detectMaterialDialect(text, MaterialEngine::Quake3)
+			: dialect;
 		Quake3Parser parser(script.text, &script);
 		parser.setDialect(script.dialect);
 		parser.parse();
@@ -3845,42 +5082,148 @@ QStringList materialImageProgramImages(const QVector<MaterialImageProgramNode>& 
 
 QStringList materialGlobalKeywords(MaterialEngine engine, MaterialDialect dialect)
 {
+	const auto appendUnique = [](QStringList* out, const QStringList& extra) {
+		for (const QString& item : extra) {
+			if (!out->contains(item)) {
+				out->push_back(item);
+			}
+		}
+	};
 	if (engine == MaterialEngine::Doom3) {
-		return doom3GlobalKeywordList();
+		QStringList keywords = doom3GlobalKeywordList();
+		if (dialect == MaterialDialect::Doom3Bfg || dialect == MaterialDialect::Automatic) {
+			appendUnique(&keywords, doom3BfgGlobalKeywords());
+		}
+		if (dialect == MaterialDialect::Quake4 || dialect == MaterialDialect::Automatic) {
+			appendUnique(&keywords, quake4GlobalKeywords());
+		}
+		if (dialect == MaterialDialect::Prey || dialect == MaterialDialect::Automatic) {
+			appendUnique(&keywords, preyGlobalKeywords());
+		}
+		if (dialect == MaterialDialect::TheDarkMod || dialect == MaterialDialect::Automatic) {
+			appendUnique(&keywords, darkModGlobalKeywords());
+		}
+		if (dialect == MaterialDialect::QuakeWars || dialect == MaterialDialect::Automatic) {
+			appendUnique(&keywords, quakeWarsGlobalKeywords());
+		}
+		if (dialect == MaterialDialect::Wolfenstein2009 || dialect == MaterialDialect::Automatic) {
+			appendUnique(&keywords, wolf2009GlobalKeywords());
+		}
+		return keywords;
 	}
 	if (engine != MaterialEngine::Quake3) {
 		return {};
 	}
 	QStringList keywords = quake3GlobalKeywordList();
 	if (dialect == MaterialDialect::Wolfenstein) {
-		keywords += wolfensteinGlobalKeywords();
+		appendUnique(&keywords, wolfensteinGlobalKeywords());
 	} else if (dialect == MaterialDialect::EnemyTerritory || dialect == MaterialDialect::Automatic) {
-		keywords += enemyTerritoryGlobalKeywords();
+		appendUnique(&keywords, enemyTerritoryGlobalKeywords());
 	}
 	if (dialect == MaterialDialect::JediKnight || dialect == MaterialDialect::Automatic) {
-		keywords += jediKnightGlobalKeywords();
+		appendUnique(&keywords, jediKnightGlobalKeywords());
+	}
+	if (dialect == MaterialDialect::UberTools || dialect == MaterialDialect::Automatic) {
+		appendUnique(&keywords, uberToolsGlobalKeywords());
+	}
+	if (dialect == MaterialDialect::DarkPlaces || dialect == MaterialDialect::Automatic) {
+		appendUnique(&keywords, darkPlacesGlobalKeywords());
+	}
+	if (dialect == MaterialDialect::CallOfDuty || dialect == MaterialDialect::Automatic) {
+		appendUnique(&keywords, callOfDutyGlobalKeywords());
 	}
 	return keywords;
 }
 
 QStringList materialStageKeywords(MaterialEngine engine, MaterialDialect dialect)
 {
+	const auto appendUnique = [](QStringList* out, const QStringList& extra) {
+		for (const QString& item : extra) {
+			if (!out->contains(item)) {
+				out->push_back(item);
+			}
+		}
+	};
 	if (engine == MaterialEngine::Doom3) {
-		return doom3StageKeywordList();
+		QStringList keywords = doom3StageKeywordList();
+		if (dialect == MaterialDialect::Doom3Bfg || dialect == MaterialDialect::Automatic) {
+			appendUnique(&keywords, doom3BfgStageKeywords());
+		}
+		if (dialect == MaterialDialect::Quake4 || dialect == MaterialDialect::Automatic) {
+			appendUnique(&keywords, quake4StageKeywords());
+		}
+		if (dialect == MaterialDialect::Prey || dialect == MaterialDialect::Automatic) {
+			appendUnique(&keywords, preyStageKeywords());
+		}
+		if (dialect == MaterialDialect::TheDarkMod || dialect == MaterialDialect::Automatic) {
+			appendUnique(&keywords, darkModStageKeywords());
+		}
+		if (dialect == MaterialDialect::QuakeWars || dialect == MaterialDialect::Automatic) {
+			appendUnique(&keywords, quakeWarsStageKeywords());
+		}
+		if (dialect == MaterialDialect::Wolfenstein2009 || dialect == MaterialDialect::Automatic) {
+			appendUnique(&keywords, wolf2009StageKeywords());
+		}
+		return keywords;
 	}
 	if (engine != MaterialEngine::Quake3) {
 		return {};
 	}
 	QStringList keywords = quake3StageKeywordList();
+	if (dialect == MaterialDialect::Quake3 || dialect == MaterialDialect::DarkPlaces || dialect == MaterialDialect::Automatic) {
+		appendUnique(&keywords, ioquake3Renderer2StageKeywords());
+	}
 	if (dialect == MaterialDialect::Wolfenstein) {
-		keywords += wolfensteinStageKeywords();
+		appendUnique(&keywords, wolfensteinStageKeywords());
 	} else if (dialect == MaterialDialect::EnemyTerritory || dialect == MaterialDialect::Automatic) {
-		keywords += enemyTerritoryStageKeywords();
+		appendUnique(&keywords, enemyTerritoryStageKeywords());
 	}
 	if (dialect == MaterialDialect::JediKnight || dialect == MaterialDialect::Automatic) {
-		keywords += jediKnightStageKeywords();
+		appendUnique(&keywords, jediKnightStageKeywords());
+	}
+	if (dialect == MaterialDialect::UberTools || dialect == MaterialDialect::Automatic) {
+		appendUnique(&keywords, uberToolsStageKeywords());
+	}
+	if (dialect == MaterialDialect::DarkPlaces || dialect == MaterialDialect::Automatic) {
+		appendUnique(&keywords, darkPlacesStageKeywords());
+	}
+	if (dialect == MaterialDialect::CallOfDuty || dialect == MaterialDialect::Automatic) {
+		appendUnique(&keywords, callOfDutyStageKeywords());
 	}
 	return keywords;
+}
+
+QStringList materialSurfaceParms(MaterialEngine engine, MaterialDialect dialect)
+{
+	const auto appendUnique = [](QStringList* out, const QStringList& extra) {
+		for (const QString& item : extra) {
+			if (!out->contains(item)) {
+				out->push_back(item);
+			}
+		}
+	};
+	if (engine == MaterialEngine::Quake3) {
+		QStringList parms = quake3SurfaceParms();
+		if (dialect == MaterialDialect::Automatic) {
+			for (MaterialDialect each : materialDialects(MaterialEngine::Quake3)) {
+				appendUnique(&parms, dialectExtraSurfaceParms(each));
+			}
+		} else {
+			appendUnique(&parms, dialectExtraSurfaceParms(dialect));
+		}
+		return parms;
+	}
+	if (engine == MaterialEngine::Doom3) {
+		QStringList parms = doom3SurfaceParms();
+		if (dialect == MaterialDialect::Prey || dialect == MaterialDialect::Automatic) {
+			appendUnique(&parms, preyMatterTypes());
+		}
+		if (dialect == MaterialDialect::TheDarkMod || dialect == MaterialDialect::Automatic) {
+			appendUnique(&parms, darkModSurfaceTypes());
+		}
+		return parms;
+	}
+	return {};
 }
 
 namespace {
@@ -4077,6 +5420,93 @@ const KeywordHelp kKeywordHelp[] = {
 	{MaterialEngine::Doom3, true, "fragmentmap", QT_TRANSLATE_NOOP("SlopStudioMaterials", "A program image 0-7, with options such as cubeMap before the image.")},
 	{MaterialEngine::Doom3, true, "megatexture", QT_TRANSLATE_NOOP("SlopStudioMaterials", "A megatexture file drawn by its own program.")},
 	{MaterialEngine::Doom3, true, "name", QT_TRANSLATE_NOOP("SlopStudioMaterials", "A name for the stage; the game ignores it.")},
+	// Additional idTech 3 derivative keywords (ioquake3 renderer2, UberTools, DarkPlaces, Call of Duty).
+	{MaterialEngine::Quake3, true, "stage", QT_TRANSLATE_NOOP("SlopStudioMaterials", "ioquake3 renderer2 / Daemon: marks a stage as diffuseMap, normalMap, specularMap or parallaxMap.")},
+	{MaterialEngine::Quake3, true, "specularreflectance", QT_TRANSLATE_NOOP("SlopStudioMaterials", "ioquake3 renderer2: specular reflectance value for physically based lighting.")},
+	{MaterialEngine::Quake3, true, "specularexponent", QT_TRANSLATE_NOOP("SlopStudioMaterials", "ioquake3 renderer2: specular gloss exponent.")},
+	{MaterialEngine::Quake3, true, "normalscale", QT_TRANSLATE_NOOP("SlopStudioMaterials", "ioquake3 renderer2: normal map XY strength scale.")},
+	{MaterialEngine::Quake3, true, "parallaxdepth", QT_TRANSLATE_NOOP("SlopStudioMaterials", "ioquake3 renderer2: parallax occlusion height depth.")},
+	{MaterialEngine::Quake3, true, "parallaxbias", QT_TRANSLATE_NOOP("SlopStudioMaterials", "ioquake3 renderer2: parallax height bias offset.")},
+	{MaterialEngine::Quake3, true, "vertexlit", QT_TRANSLATE_NOOP("SlopStudioMaterials", "ioquake3 renderer2: forces vertex lighting for the stage.")},
+	{MaterialEngine::Quake3, false, "surfacecolor", QT_TRANSLATE_NOOP("SlopStudioMaterials", "UberTools: sets the surface's radiosity bounce colour.")},
+	{MaterialEngine::Quake3, false, "surfaceangle", QT_TRANSLATE_NOOP("SlopStudioMaterials", "UberTools: smoothing threshold angle for curved surfaces.")},
+	{MaterialEngine::Quake3, false, "surfacecreases", QT_TRANSLATE_NOOP("SlopStudioMaterials", "UberTools: marks creases along surface joins.")},
+	{MaterialEngine::Quake3, false, "subdivisions", QT_TRANSLATE_NOOP("SlopStudioMaterials", "UberTools: subdivision step size for curved surfaces.")},
+	{MaterialEngine::Quake3, false, "spritegen", QT_TRANSLATE_NOOP("SlopStudioMaterials", "UberTools: orients a sprite surface towards the camera (parallel, oriented, parallel_upright).")},
+	{MaterialEngine::Quake3, false, "spritescale", QT_TRANSLATE_NOOP("SlopStudioMaterials", "UberTools: scales sprite geometry.")},
+	{MaterialEngine::Quake3, false, "notrans", QT_TRANSLATE_NOOP("SlopStudioMaterials", "UberTools: prevents translucent surface sorting.")},
+	{MaterialEngine::Quake3, false, "force32bit", QT_TRANSLATE_NOOP("SlopStudioMaterials", "UberTools: keeps the texture in 32-bit colour.")},
+	{MaterialEngine::Quake3, false, "noentitymerge", QT_TRANSLATE_NOOP("SlopStudioMaterials", "UberTools: keeps entities using this shader separate during batching.")},
+	{MaterialEngine::Quake3, false, "nodraw", QT_TRANSLATE_NOOP("SlopStudioMaterials", "UberTools: skips drawing this surface.")},
+	{MaterialEngine::Quake3, true, "nextbundle", QT_TRANSLATE_NOOP("SlopStudioMaterials", "UberTools: starts the next multitexture bundle within the same stage block.")},
+	{MaterialEngine::Quake3, true, "animmapphase", QT_TRANSLATE_NOOP("SlopStudioMaterials", "UberTools: animMap with a starting phase offset.")},
+	{MaterialEngine::Quake3, true, "animmaponce", QT_TRANSLATE_NOOP("SlopStudioMaterials", "UberTools: plays animation frames once and holds the last.")},
+	{MaterialEngine::Quake3, true, "clampanimmaponce", QT_TRANSLATE_NOOP("SlopStudioMaterials", "UberTools: clamped animMap played once.")},
+	{MaterialEngine::Quake3, true, "nodepthtest", QT_TRANSLATE_NOOP("SlopStudioMaterials", "UberTools: draws the stage without depth testing.")},
+	{MaterialEngine::Quake3, true, "maskcolor", QT_TRANSLATE_NOOP("SlopStudioMaterials", "UberTools: masks RGB colour writes for the stage.")},
+	{MaterialEngine::Quake3, true, "nomipmaps", QT_TRANSLATE_NOOP("SlopStudioMaterials", "Disables mipmaps on this stage's texture.")},
+	{MaterialEngine::Quake3, true, "nopicmip", QT_TRANSLATE_NOOP("SlopStudioMaterials", "Keeps this stage's texture at full resolution.")},
+	{MaterialEngine::Quake3, true, "force32bit", QT_TRANSLATE_NOOP("SlopStudioMaterials", "UberTools: keeps this stage's image in 32-bit colour.")},
+	{MaterialEngine::Quake3, false, "dpglossintensitymod", QT_TRANSLATE_NOOP("SlopStudioMaterials", "DarkPlaces / Xonotic: scales specular gloss brightness.")},
+	{MaterialEngine::Quake3, false, "dpglossexponentmod", QT_TRANSLATE_NOOP("SlopStudioMaterials", "DarkPlaces / Xonotic: scales specular gloss sharpness.")},
+	{MaterialEngine::Quake3, false, "dpreflectcube", QT_TRANSLATE_NOOP("SlopStudioMaterials", "DarkPlaces / Xonotic: cube map reflected by the surface.")},
+	{MaterialEngine::Quake3, false, "dpwater", QT_TRANSLATE_NOOP("SlopStudioMaterials", "DarkPlaces / Xonotic: reflective and refractive water shader parameters.")},
+	{MaterialEngine::Quake3, false, "dprefract", QT_TRANSLATE_NOOP("SlopStudioMaterials", "DarkPlaces / Xonotic: screen-space refraction parameters.")},
+	{MaterialEngine::Quake3, false, "dpcamera", QT_TRANSLATE_NOOP("SlopStudioMaterials", "DarkPlaces / Xonotic: marks a portal camera surface.")},
+	{MaterialEngine::Quake3, false, "dppolygonoffset", QT_TRANSLATE_NOOP("SlopStudioMaterials", "DarkPlaces / Xonotic: polygon offset factor and units.")},
+	{MaterialEngine::Quake3, false, "dpnoshadow", QT_TRANSLATE_NOOP("SlopStudioMaterials", "DarkPlaces / Xonotic: prevents real-time shadow casting.")},
+	{MaterialEngine::Quake3, false, "dpnomipmaps", QT_TRANSLATE_NOOP("SlopStudioMaterials", "DarkPlaces / Xonotic: disables mipmaps for this shader.")},
+	{MaterialEngine::Quake3, false, "dpnopicmip", QT_TRANSLATE_NOOP("SlopStudioMaterials", "DarkPlaces / Xonotic: ignores r_picmip for this shader.")},
+	{MaterialEngine::Quake3, false, "dp_water", QT_TRANSLATE_NOOP("SlopStudioMaterials", "DarkPlaces / Xonotic: water reflection, refraction and tint parameters.")},
+	{MaterialEngine::Quake3, false, "dp_reflect", QT_TRANSLATE_NOOP("SlopStudioMaterials", "DarkPlaces / Xonotic: planar reflection surface parameters.")},
+	{MaterialEngine::Quake3, false, "dp_refract", QT_TRANSLATE_NOOP("SlopStudioMaterials", "DarkPlaces / Xonotic: planar refraction surface parameters.")},
+	{MaterialEngine::Quake3, false, "dp_camera", QT_TRANSLATE_NOOP("SlopStudioMaterials", "DarkPlaces / Xonotic: camera portal surface.")},
+	{MaterialEngine::Quake3, false, "dpoffsetmapping", QT_TRANSLATE_NOOP("SlopStudioMaterials", "DarkPlaces / Xonotic: parallax / relief offset mapping parameters.")},
+	{MaterialEngine::Quake3, false, "dptexcoord", QT_TRANSLATE_NOOP("SlopStudioMaterials", "DarkPlaces / Xonotic: custom texture coordinate projection.")},
+	{MaterialEngine::Quake3, false, "dp_tesssize", QT_TRANSLATE_NOOP("SlopStudioMaterials", "DarkPlaces / Xonotic: tessellation spacing override.")},
+	{MaterialEngine::Quake3, false, "dptransparentsort", QT_TRANSLATE_NOOP("SlopStudioMaterials", "DarkPlaces / Xonotic: transparent surface sort group.")},
+	{MaterialEngine::Quake3, false, "dpcustomsurfaceparm", QT_TRANSLATE_NOOP("SlopStudioMaterials", "DarkPlaces / Xonotic: custom surface flag bit.")},
+	{MaterialEngine::Quake3, false, "dplightstyle", QT_TRANSLATE_NOOP("SlopStudioMaterials", "DarkPlaces / Xonotic: light style index for the surface.")},
+	// Additional idTech 4 keywords (Doom 3 BFG, Quake 4, Prey, The Dark Mod, ETQW, Wolfenstein 2009).
+	{MaterialEngine::Doom3, false, "qer_trans", QT_TRANSLATE_NOOP("SlopStudioMaterials", "Editor transparency for the preview image, from 0 to 1.")},
+	{MaterialEngine::Doom3, false, "qer_alphafunc", QT_TRANSLATE_NOOP("SlopStudioMaterials", "Editor alpha test comparison for the preview image.")},
+	{MaterialEngine::Doom3, false, "renderbumpflat", QT_TRANSLATE_NOOP("SlopStudioMaterials", "Options for the renderbumpflat tool; ignored in game.")},
+	{MaterialEngine::Doom3, false, "glass_macro", QT_TRANSLATE_NOOP("SlopStudioMaterials", "Translucent, two-sided and no-shadows flags in one macro.")},
+	{MaterialEngine::Doom3, false, "twosided_decal_macro", QT_TRANSLATE_NOOP("SlopStudioMaterials", "Two-sided decal macro with polygon offset, discrete and noShadows.")},
+	{MaterialEngine::Doom3, true, "nomipmaps", QT_TRANSLATE_NOOP("SlopStudioMaterials", "Uses no mip levels for this stage's image.")},
+	{MaterialEngine::Doom3, true, "nomipmap", QT_TRANSLATE_NOOP("SlopStudioMaterials", "Alias of noMipMaps on a stage.")},
+	{MaterialEngine::Doom3, true, "glslprogram", QT_TRANSLATE_NOOP("SlopStudioMaterials", "The Dark Mod / RBDOOM-3-BFG: custom GLSL shader program for the stage.")},
+	{MaterialEngine::Doom3, true, "fragmentparm", QT_TRANSLATE_NOOP("SlopStudioMaterials", "Quake 4 / TDM / ETQW / Wolfenstein: fragment shader uniform parameter 0-7.")},
+	{MaterialEngine::Doom3, true, "vertexparm2", QT_TRANSLATE_NOOP("SlopStudioMaterials", "Quake 4: secondary vertex program parameter.")},
+	{MaterialEngine::Doom3, true, "srgb", QT_TRANSLATE_NOOP("SlopStudioMaterials", "RBDOOM-3-BFG / TDM: decodes this stage's texture in sRGB colour space.")},
+	{MaterialEngine::Doom3, true, "potcorrection", QT_TRANSLATE_NOOP("SlopStudioMaterials", "Quake 4 / ETQW: adjusts coordinates for non-power-of-two textures.")},
+	{MaterialEngine::Doom3, true, "downsize", QT_TRANSLATE_NOOP("SlopStudioMaterials", "Quake 4 / ETQW: downsamples this stage's texture by the given factor.")},
+	{MaterialEngine::Doom3, true, "picmip", QT_TRANSLATE_NOOP("SlopStudioMaterials", "Quake 4 / ETQW: explicit picmip bias for this stage.")},
+	{MaterialEngine::Doom3, true, "highres", QT_TRANSLATE_NOOP("SlopStudioMaterials", "Quake 4 / Prey / TDM / ETQW: keeps this stage's texture at high resolution.")},
+	{MaterialEngine::Doom3, true, "nocompression", QT_TRANSLATE_NOOP("SlopStudioMaterials", "Disables texture compression on this stage.")},
+	{MaterialEngine::Doom3, true, "allowcompression", QT_TRANSLATE_NOOP("SlopStudioMaterials", "Permits texture compression on this stage.")},
+	{MaterialEngine::Doom3, true, "mipmaps", QT_TRANSLATE_NOOP("SlopStudioMaterials", "Enables mipmaps on this stage's texture.")},
+	{MaterialEngine::Doom3, true, "glow", QT_TRANSLATE_NOOP("SlopStudioMaterials", "Quake 4 / Prey / Wolfenstein: stage contributes to the post-process glow pass.")},
+	{MaterialEngine::Doom3, true, "depthfunc", QT_TRANSLATE_NOOP("SlopStudioMaterials", "Quake 4 / ETQW: depth comparison function (lequal, equal, always).")},
+	{MaterialEngine::Doom3, true, "stencil", QT_TRANSLATE_NOOP("SlopStudioMaterials", "Quake 4 / ETQW: stencil buffer test or operation for this stage.")},
+	{MaterialEngine::Doom3, true, "draw", QT_TRANSLATE_NOOP("SlopStudioMaterials", "Quake 4 / ETQW: stage draw pass directive.")},
+	{MaterialEngine::Doom3, true, "newstage", QT_TRANSLATE_NOOP("SlopStudioMaterials", "Quake 4: marks a modern shader-program stage.")},
+	{MaterialEngine::Doom3, true, "specularexp", QT_TRANSLATE_NOOP("SlopStudioMaterials", "Quake 4 / Prey / ETQW: specular highlight exponent for this stage.")},
+	{MaterialEngine::Doom3, true, "portalrendermap", QT_TRANSLATE_NOOP("SlopStudioMaterials", "Prey: live portal render target image.")},
+	{MaterialEngine::Doom3, true, "skyboxrendermap", QT_TRANSLATE_NOOP("SlopStudioMaterials", "Prey: live 3D skybox render target image.")},
+	{MaterialEngine::Doom3, true, "detailmap", QT_TRANSLATE_NOOP("SlopStudioMaterials", "ET: Quake Wars: high-frequency detail texture for the stage.")},
+	{MaterialEngine::Doom3, true, "bumpscale", QT_TRANSLATE_NOOP("SlopStudioMaterials", "ET: Quake Wars: scales normal map relief strength.")},
+	{MaterialEngine::Doom3, false, "materialtype", QT_TRANSLATE_NOOP("SlopStudioMaterials", "Quake 4 / Wolfenstein / TDM: surface impact and footstep material type.")},
+	{MaterialEngine::Doom3, false, "surfacetype", QT_TRANSLATE_NOOP("SlopStudioMaterials", "ET: Quake Wars: surface physics and impact type.")},
+	{MaterialEngine::Doom3, false, "ambientcubiclight", QT_TRANSLATE_NOOP("SlopStudioMaterials", "The Dark Mod: ambient light sampled from an environment cube map.")},
+	{MaterialEngine::Doom3, false, "cubiclight", QT_TRANSLATE_NOOP("SlopStudioMaterials", "The Dark Mod: projected light sampled from a cube map.")},
+	{MaterialEngine::Doom3, false, "lightfalloffcubemap", QT_TRANSLATE_NOOP("SlopStudioMaterials", "The Dark Mod: cube map used for cubic light projection.")},
+	{MaterialEngine::Doom3, false, "glowmap", QT_TRANSLATE_NOOP("SlopStudioMaterials", "Quake 4 / Wolfenstein (2009): shorthand for an additive emissive glow stage.")},
+	{MaterialEngine::Doom3, false, "emissivemap", QT_TRANSLATE_NOOP("SlopStudioMaterials", "Wolfenstein (2009): shorthand for an emissive glow stage.")},
+	{MaterialEngine::Doom3, false, "rmaomap", QT_TRANSLATE_NOOP("SlopStudioMaterials", "RBDOOM-3-BFG: packed roughness, metallic and ambient-occlusion PBR map.")},
+	{MaterialEngine::Doom3, false, "usetemplate", QT_TRANSLATE_NOOP("SlopStudioMaterials", "ET: Quake Wars: instantiates a material template inside this material.")},
+	{MaterialEngine::Doom3, false, "wallwalk", QT_TRANSLATE_NOOP("SlopStudioMaterials", "Prey: allows walking on this surface with gravity shift.")},
+	{MaterialEngine::Doom3, false, "veilmaterial", QT_TRANSLATE_NOOP("SlopStudioMaterials", "Wolfenstein (2009): alternate material shown while in the Veil.")},
 };
 
 } // namespace
@@ -4116,7 +5546,8 @@ bool isValidMaterialName(MaterialEngine engine, const QString& name, QString* er
 	}
 	if (doom3) {
 		const QString key = name.toLower();
-		if (key == QStringLiteral("material") || key == QStringLiteral("table") || key == QStringLiteral("guide") || doom3OtherDeclTypes().contains(key)) {
+		if (key == QStringLiteral("material") || key == QStringLiteral("table") || key == QStringLiteral("guide")
+			|| key == QStringLiteral("template") || doom3OtherDeclTypes().contains(key)) {
 			return fail(Text::tr("'%1' is a Doom 3 decl type; it cannot name a material.").arg(name));
 		}
 	}
@@ -4756,6 +6187,18 @@ QVector<MaterialTemplate> materialTemplates(MaterialEngine engine)
 		add("q3-decal", MaterialEngine::Quake3, QT_TRANSLATE_NOOP("SlopStudioMaterials", "Decal"),
 			QT_TRANSLATE_NOOP("SlopStudioMaterials", "A stain or marking drawn on top of walls without flicker."),
 			"%1\n{\n\tqer_editorimage %2\n\tsurfaceparm nonsolid\n\tsurfaceparm nomarks\n\tsurfaceparm trans\n\tpolygonOffset\n\t{\n\t\tmap %2\n\t\tblendFunc filter\n\t\trgbGen identity\n\t}\n}\n");
+		add("q3-et-implicit", MaterialEngine::Quake3, QT_TRANSLATE_NOOP("SlopStudioMaterials", "Enemy Territory implicit grate"),
+			QT_TRANSLATE_NOOP("SlopStudioMaterials", "Uses Enemy Territory's implicitMask shorthand for a two-sided alpha-tested surface."),
+			"%1\n{\n\tqer_editorimage %2\n\tsurfaceparm alphashadow\n\tsurfaceparm metalsteps\n\timplicitMask %2\n}\n");
+		add("q3-jk-glow", MaterialEngine::Quake3, QT_TRANSLATE_NOOP("SlopStudioMaterials", "Jedi Knight / Raven glow panel"),
+			QT_TRANSLATE_NOOP("SlopStudioMaterials", "A lightmapped Raven surface with an additive bloom-enabled glow stage."),
+			"%1\n{\n\tqer_editorimage %2\n\tmaterial metal\n\t{\n\t\tmap $lightmap\n\t\trgbGen identity\n\t}\n\t{\n\t\tmap %2\n\t\tblendFunc filter\n\t\trgbGen identity\n\t}\n\t{\n\t\tmap %2\n\t\tblendFunc add\n\t\tglow\n\t\trgbGen wave sin 0.7 0.3 0 0.5\n\t}\n}\n");
+		add("q3-xonotic-gloss", MaterialEngine::Quake3, QT_TRANSLATE_NOOP("SlopStudioMaterials", "DarkPlaces / Xonotic glossy surface"),
+			QT_TRANSLATE_NOOP("SlopStudioMaterials", "A DarkPlaces / Xonotic surface tuned with gloss intensity and exponent modifiers."),
+			"%1\n{\n\tqer_editorimage %2\n\tdpglossintensitymod 1.4\n\tdpglossexponentmod 1.2\n\t{\n\t\tmap $lightmap\n\t\trgbGen identity\n\t}\n\t{\n\t\tmap %2\n\t\tblendFunc filter\n\t\trgbGen identity\n\t}\n}\n");
+		add("q3-uber-blend", MaterialEngine::Quake3, QT_TRANSLATE_NOOP("SlopStudioMaterials", "Ritual UberTools blended surface"),
+			QT_TRANSLATE_NOOP("SlopStudioMaterials", "An UberTools shader (MoHAA / FAKK 2 / Alice / EF2) with a subtle scrolling accent bundle."),
+			"%1\n{\n\tqer_editorimage %2\n\tsurfacecolor 0.8 0.8 0.8\n\t{\n\t\tmap %2\n\t\trgbGen identity\n\t\tnextbundle\n\t\tmap $lightmap\n\t\tblendFunc filter\n\t}\n}\n");
 		add("d3-standard", MaterialEngine::Doom3, QT_TRANSLATE_NOOP("SlopStudioMaterials", "Lit surface"),
 			QT_TRANSLATE_NOOP("SlopStudioMaterials", "Diffuse, normal and specular maps lit by the scene's lights."),
 			"%1\n{\n\tqer_editorimage %2\n\tdiffusemap %2\n\tbumpmap addnormals( %2_local, heightmap( %2_h, 4 ) )\n\tspecularmap %2_s\n}\n");
@@ -4780,6 +6223,24 @@ QVector<MaterialTemplate> materialTemplates(MaterialEngine engine)
 		add("d3-decal", MaterialEngine::Doom3, QT_TRANSLATE_NOOP("SlopStudioMaterials", "Decal"),
 			QT_TRANSLATE_NOOP("SlopStudioMaterials", "A marking drawn over walls, fading after a while."),
 			"%1\n{\n\tqer_editorimage %2\n\tDECAL_MACRO\n\tdecalInfo 10 2 ( 1 1 1 1 ) ( 0 0 0 0 )\n\t{\n\t\tblend filter\n\t\tmap %2\n\t\tvertexColor\n\t}\n}\n");
+		add("d3-bfg-pbr", MaterialEngine::Doom3, QT_TRANSLATE_NOOP("SlopStudioMaterials", "RBDOOM-3-BFG PBR surface"),
+			QT_TRANSLATE_NOOP("SlopStudioMaterials", "A Doom 3 BFG / RBDOOM-3-BFG material with diffuse, bump and packed RMAO maps."),
+			"%1\n{\n\tqer_editorimage %2\n\tdiffusemap %2\n\tbumpmap %2_local\n\trmaoMap %2_rmao\n}\n");
+		add("d3-q4-surface", MaterialEngine::Doom3, QT_TRANSLATE_NOOP("SlopStudioMaterials", "Quake 4 lit surface"),
+			QT_TRANSLATE_NOOP("SlopStudioMaterials", "A Quake 4 material with materialType, diffuse, bump, specular and additive glow."),
+			"%1\n{\n\tqer_editorimage %2\n\tmaterialType metal\n\tdiffusemap %2\n\tbumpmap %2_local\n\tspecularmap %2_s\n\t{\n\t\tblend add\n\t\tmap %2_glow\n\t\tglow\n\t}\n}\n");
+		add("d3-prey-wallwalk", MaterialEngine::Doom3, QT_TRANSLATE_NOOP("SlopStudioMaterials", "Prey wallwalk surface"),
+			QT_TRANSLATE_NOOP("SlopStudioMaterials", "A Prey (2006) wallwalk material with matter_metal surface type."),
+			"%1\n{\n\tqer_editorimage %2\n\tmatter_metal\n\twallwalk\n\tdiffusemap %2\n\tbumpmap %2_local\n\tspecularmap %2_s\n}\n");
+		add("d3-tdm-frobbable", MaterialEngine::Doom3, QT_TRANSLATE_NOOP("SlopStudioMaterials", "The Dark Mod frobbable surface"),
+			QT_TRANSLATE_NOOP("SlopStudioMaterials", "A Dark Mod lit surface with a parm11 frob highlight stage."),
+			"%1\n{\n\tqer_editorimage %2\n\tsurftype15\n\tdescription \"wood\"\n\tdiffusemap %2\n\tbumpmap %2_local\n\tspecularmap %2_s\n\t{\n\t\tif ( parm11 > 0 )\n\t\tblend gl_dst_color, gl_one\n\t\tmap _white\n\t\trgb 0.40 * parm11\n\t}\n\t{\n\t\tif ( parm11 > 0 )\n\t\tblend add\n\t\tmap %2\n\t\trgb 0.15 * parm11\n\t}\n}\n");
+		add("d3-etqw-surface", MaterialEngine::Doom3, QT_TRANSLATE_NOOP("SlopStudioMaterials", "ET: Quake Wars lit surface"),
+			QT_TRANSLATE_NOOP("SlopStudioMaterials", "An Enemy Territory: Quake Wars material with surfaceType and diffuse, bump and specular stages."),
+			"%1\n{\n\tqer_editorimage %2\n\tsurfaceType concrete\n\tdiffusemap %2\n\tbumpmap %2_local\n\tspecularmap %2_s\n}\n");
+		add("d3-wolf09-glow", MaterialEngine::Doom3, QT_TRANSLATE_NOOP("SlopStudioMaterials", "Wolfenstein (2009) glowing surface"),
+			QT_TRANSLATE_NOOP("SlopStudioMaterials", "A Wolfenstein (2009) material with materialType and glowMap shorthand."),
+			"%1\n{\n\tqer_editorimage %2\n\tmaterialType stone\n\tdiffusemap %2\n\tbumpmap %2_local\n\tspecularmap %2_s\n\tglowMap %2_glow\n}\n");
 		return list;
 	}();
 	QVector<MaterialTemplate> all;

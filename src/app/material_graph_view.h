@@ -40,6 +40,10 @@ public:
 	void setReadOnly(bool readOnly);
 	// Offers Edit Image in Texture Editor on image nodes.
 	void setImageEditing(bool available) { m_imageEditing = available; }
+	// Highlights the stage currently soloed (or previewed up to) in the preview.
+	void setSoloStage(int stage, bool upTo);
+	[[nodiscard]] int soloStage() const { return m_soloStage; }
+	[[nodiscard]] bool soloStageUpTo() const { return m_soloStageUpTo; }
 	[[nodiscard]] bool isReadOnly() const { return m_readOnly; }
 
 	[[nodiscard]] QString selectedNode() const;
@@ -86,6 +90,8 @@ Q_SIGNALS:
 	void showTextRequested(int line);
 	// Edit Image in Texture Editor on an image node.
 	void editImageRequested(const QString& reference);
+	// Solo a stage (-1 shows all stages) in the material preview.
+	void soloStageRequested(int stage, bool upTo);
 
 protected:
 	void paintEvent(QPaintEvent* event) override;
@@ -153,6 +159,8 @@ private:
 	QString m_message;
 	bool m_readOnly = false;
 	bool m_imageEditing = false;
+	int m_soloStage = -1;
+	bool m_soloStageUpTo = false;
 	int m_selected = -1;
 	int m_hover = -1;
 	QPointF m_pan;

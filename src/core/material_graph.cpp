@@ -112,7 +112,7 @@ QStringList quake3ImageKeywords()
 {
 	return {QStringLiteral("map"), QStringLiteral("clampmap"), QStringLiteral("animmap"), QStringLiteral("videomap"), QStringLiteral("map32"),
 		QStringLiteral("mapnocomp"), QStringLiteral("animmapnocomp"), QStringLiteral("lightmap"), QStringLiteral("clampanimmap"),
-		QStringLiteral("oneshotanimmap")};
+		QStringLiteral("oneshotanimmap"), QStringLiteral("animmapphase"), QStringLiteral("animmaponce"), QStringLiteral("clampanimmaponce")};
 }
 
 int quake3ImageDirective(const MaterialStage& stage)
@@ -244,6 +244,9 @@ void buildQuake3Graph(const MaterialDefinition& definition, MaterialGraph* graph
 	output.properties.push_back(property(QStringLiteral("portal"), Text::tr("Portal"), MaterialGraphPropertyType::Bool, boolText(definition.portal)));
 	output.properties.push_back(property(QStringLiteral("tessSize"), Text::tr("Tessellation size"), MaterialGraphPropertyType::Number,
 		definition.tessSize > 0 ? numberText(definition.tessSize) : QString()));
+	output.properties.push_back(property(QStringLiteral("clampTime"), Text::tr("Clamp time"), MaterialGraphPropertyType::Number,
+		definition.hasClampTime ? numberText(definition.clampTime) : QString(), {},
+		materialKeywordHelp(MaterialEngine::Quake3, QStringLiteral("clamptime"), false)));
 	output.inputs.push_back(port(QStringLiteral("geometry"), Text::tr("Geometry"), MaterialGraphPortType::Geometry));
 	for (int index = 0; index < definition.stages.size(); ++index) {
 		output.inputs.push_back(port(QStringLiteral("stage%1").arg(index), Text::tr("Stage %1").arg(index + 1), MaterialGraphPortType::Stage));
@@ -340,13 +343,19 @@ void buildQuake3Graph(const MaterialDefinition& definition, MaterialGraph* graph
 			node.outputs.push_back(port(QStringLiteral("coords"), Text::tr("Coordinates"), MaterialGraphPortType::Coordinates));
 			node.properties.push_back(property(QStringLiteral("type"), Text::tr("Type"), MaterialGraphPropertyType::Enum, materialTexModKindId(mod.kind),
 				{QStringLiteral("scroll"), QStringLiteral("scale"), QStringLiteral("rotate"), QStringLiteral("stretch"), QStringLiteral("turb"),
-					QStringLiteral("transform"), QStringLiteral("entityTranslate")},
+					QStringLiteral("transform"), QStringLiteral("entityTranslate"), QStringLiteral("swap"), QStringLiteral("offset"), QStringLiteral("page")},
 				materialKeywordHelp(MaterialEngine::Quake3, QStringLiteral("tcmod"), true)));
 			switch (mod.kind) {
 			case MaterialTexModKind::Scroll:
 			case MaterialTexModKind::Scale:
+			case MaterialTexModKind::Offset:
 				node.properties.push_back(property(QStringLiteral("s"), Text::tr("S"), MaterialGraphPropertyType::Number, numberText(mod.values[0])));
 				node.properties.push_back(property(QStringLiteral("t"), Text::tr("T"), MaterialGraphPropertyType::Number, numberText(mod.values[1])));
+				break;
+			case MaterialTexModKind::Page:
+				node.properties.push_back(property(QStringLiteral("columns"), Text::tr("Columns"), MaterialGraphPropertyType::Number, numberText(mod.values[0])));
+				node.properties.push_back(property(QStringLiteral("rows"), Text::tr("Rows"), MaterialGraphPropertyType::Number, numberText(mod.values[1])));
+				node.properties.push_back(property(QStringLiteral("fps"), Text::tr("Frames a second"), MaterialGraphPropertyType::Number, numberText(mod.values[2])));
 				break;
 			case MaterialTexModKind::Rotate:
 				node.properties.push_back(property(QStringLiteral("speed"), Text::tr("Degrees a second"), MaterialGraphPropertyType::Number,
@@ -395,7 +404,7 @@ void buildQuake3Graph(const MaterialDefinition& definition, MaterialGraph* graph
 			const QStringList sources = alpha
 				? QStringList {QStringLiteral("identity"), QStringLiteral("const"), QStringLiteral("wave"), QStringLiteral("entity"),
 					  QStringLiteral("oneMinusEntity"), QStringLiteral("vertex"), QStringLiteral("oneMinusVertex"), QStringLiteral("lightingSpecular"),
-					  QStringLiteral("portal")}
+					  QStringLiteral("portal"), QStringLiteral("dot"), QStringLiteral("oneMinusDot")}
 				: QStringList {QStringLiteral("identity"), QStringLiteral("identityLighting"), QStringLiteral("const"), QStringLiteral("wave"),
 					  QStringLiteral("entity"), QStringLiteral("oneMinusEntity"), QStringLiteral("vertex"), QStringLiteral("exactVertex"),
 					  QStringLiteral("oneMinusVertex"), QStringLiteral("lightingDiffuse")};
@@ -458,6 +467,8 @@ void buildQuake3Graph(const MaterialDefinition& definition, MaterialGraph* graph
 		stageNode.properties.push_back(property(QStringLiteral("depthWrite"), Text::tr("Write depth"), MaterialGraphPropertyType::Bool,
 			boolText(stage.depthWriteExplicit), {}, materialKeywordHelp(MaterialEngine::Quake3, QStringLiteral("depthwrite"), true)));
 		stageNode.properties.push_back(property(QStringLiteral("detail"), Text::tr("Detail"), MaterialGraphPropertyType::Bool, boolText(stage.detail)));
+		stageNode.properties.push_back(property(QStringLiteral("glow"), Text::tr("Glow"), MaterialGraphPropertyType::Bool, boolText(stage.glow), {},
+			materialKeywordHelp(MaterialEngine::Quake3, QStringLiteral("glow"), true)));
 		graph->nodes.push_back(stageNode);
 		link(graph, image.id, QStringLiteral("image"), stageId, QStringLiteral("image"));
 		link(graph, coordsFrom, QStringLiteral("coords"), stageId, QStringLiteral("coords"));
@@ -568,11 +579,13 @@ QStringList expressionOperatorLabels()
 		Text::tr("Equal (==)"), Text::tr("Not equal (!=)"), Text::tr("And (&&)"), Text::tr("Or (||)")};
 }
 
-// Doom 3's image program functions (idImageManager's R_ParseImageProgram).
+// idTech 4 image program functions (idImageManager's R_ParseImageProgram + Quake 4 / ETQW extensions).
 QStringList imageProgramFunctions()
 {
 	return {QStringLiteral("heightmap"), QStringLiteral("addnormals"), QStringLiteral("smoothnormals"), QStringLiteral("add"), QStringLiteral("scale"),
-		QStringLiteral("invertalpha"), QStringLiteral("invertcolor"), QStringLiteral("makeintensity"), QStringLiteral("makealpha")};
+		QStringLiteral("bias"), QStringLiteral("downsize"), QStringLiteral("invertalpha"), QStringLiteral("invertcolor"),
+		QStringLiteral("makeintensity"), QStringLiteral("makealpha"), QStringLiteral("desaturate"), QStringLiteral("combinealpha"),
+		QStringLiteral("alpha")};
 }
 
 QString expressionTitle(const MaterialExpressionNode& node)
@@ -694,11 +707,15 @@ QString addProgramNodes(MaterialGraph* graph, const MaterialDefinition& definiti
 	if (source.function == QStringLiteral("heightmap")) {
 		node.properties.push_back(property(QStringLiteral("scale"), Text::tr("Bump scale"), MaterialGraphPropertyType::Number,
 			numberText(source.numbers.value(0, 1.0))));
-	} else if (source.function == QStringLiteral("scale")) {
+	} else if (source.function == QStringLiteral("downsize")) {
+		node.properties.push_back(property(QStringLiteral("factor"), Text::tr("Downsize factor"), MaterialGraphPropertyType::Number,
+			numberText(source.numbers.value(0, 2.0))));
+	} else if (source.function == QStringLiteral("scale") || source.function == QStringLiteral("bias")) {
 		const QStringList channels {QStringLiteral("r"), QStringLiteral("g"), QStringLiteral("b"), QStringLiteral("a")};
+		const double fallback = source.function == QStringLiteral("bias") ? 0.0 : 1.0;
 		for (int channel = 0; channel < 4; ++channel) {
 			node.properties.push_back(property(channels.at(channel), channels.at(channel), MaterialGraphPropertyType::Number,
-				numberText(source.numbers.value(channel, 1.0))));
+				numberText(source.numbers.value(channel, fallback))));
 		}
 	}
 	for (int child = 0; child < source.children.size(); ++child) {
@@ -752,11 +769,25 @@ void buildDoom3Graph(const MaterialDefinition& definition, MaterialGraph* graph)
 	output.id = QStringLiteral("material");
 	output.kind = QStringLiteral("output");
 	output.title = definition.name;
-	output.subtitle = definition.isLight() ? Text::tr("Doom 3 light") : Text::tr("Doom 3 material");
+	output.subtitle = !definition.guideTemplate.isEmpty() ? Text::tr("Guide: %1").arg(definition.guideTemplate)
+		: definition.isLight()                            ? Text::tr("idTech 4 light")
+														  : Text::tr("idTech 4 material");
 	output.line = definition.span.line;
 	output.imageReference = definition.editorImage;
 	output.properties.push_back(property(QStringLiteral("name"), Text::tr("Name"), MaterialGraphPropertyType::Text, definition.name, {},
 		Text::tr("The material's name; maps, models and entities refer to it by this.")));
+	if (!definition.guideTemplate.isEmpty()) {
+		output.properties.push_back(property(QStringLiteral("guideTemplate"), Text::tr("Guide template"), MaterialGraphPropertyType::ReadOnly,
+			definition.guideTemplate));
+		if (!definition.guideArguments.isEmpty()) {
+			output.properties.push_back(property(QStringLiteral("guideArgs"), Text::tr("Guide arguments"), MaterialGraphPropertyType::ReadOnly,
+				definition.guideArguments.join(QStringLiteral(", "))));
+		}
+		if (!definition.guideSourceText.isEmpty()) {
+			output.properties.push_back(property(QStringLiteral("guideExpanded"), Text::tr("Guide expansion"), MaterialGraphPropertyType::ReadOnly,
+				Text::tr("Expand this guide inline to edit its stages directly.")));
+		}
+	}
 	const auto flag = [&](const char* id, const QString& label) {
 		output.properties.push_back(property(QString::fromLatin1(id), label, MaterialGraphPropertyType::Bool,
 			boolText(definition.hasFlag(QString::fromLatin1(id).toLower()))));
@@ -783,12 +814,16 @@ void buildDoom3Graph(const MaterialDefinition& definition, MaterialGraph* graph)
 		output.properties.push_back(property(QStringLiteral("lightFalloffImage"), Text::tr("Falloff image"), MaterialGraphPropertyType::Text,
 			definition.lightFalloffImage, {}, materialKeywordHelp(MaterialEngine::Doom3, QStringLiteral("lightfalloffimage"), false)));
 		output.properties.push_back(labelledProperty(QStringLiteral("lightKind"), Text::tr("Light kind"),
-			definition.fogLight ? QStringLiteral("fogLight")
-				: definition.blendLight ? QStringLiteral("blendLight")
-				: definition.ambientLight ? QStringLiteral("ambientLight")
-										: QStringLiteral("normal"),
-			{QStringLiteral("normal"), QStringLiteral("ambientLight"), QStringLiteral("blendLight"), QStringLiteral("fogLight")},
-			{Text::tr("Normal light"), QStringLiteral("ambientLight"), QStringLiteral("blendLight"), QStringLiteral("fogLight")}));
+			definition.fogLight              ? QStringLiteral("fogLight")
+				: definition.blendLight      ? QStringLiteral("blendLight")
+				: definition.ambientCubicLight ? QStringLiteral("ambientCubicLight")
+				: definition.cubicLight      ? QStringLiteral("cubicLight")
+				: definition.ambientLight    ? QStringLiteral("ambientLight")
+											 : QStringLiteral("normal"),
+			{QStringLiteral("normal"), QStringLiteral("ambientLight"), QStringLiteral("blendLight"), QStringLiteral("fogLight"),
+				QStringLiteral("ambientCubicLight"), QStringLiteral("cubicLight")},
+			{Text::tr("Normal light"), QStringLiteral("ambientLight"), QStringLiteral("blendLight"), QStringLiteral("fogLight"),
+				QStringLiteral("ambientCubicLight"), QStringLiteral("cubicLight")}));
 	}
 	if (!definition.engineRejection.isEmpty()) {
 		output.properties.push_back(property(QStringLiteral("rejected"), Text::tr("In game"), MaterialGraphPropertyType::ReadOnly, definition.engineRejection));
@@ -804,7 +839,7 @@ void buildDoom3Graph(const MaterialDefinition& definition, MaterialGraph* graph)
 		const bool shorthand = stage.shorthandDirective >= 0;
 		const int imageDirective = shorthand ? stage.shorthandDirective
 											 : findDirective(stage.directives, {QStringLiteral("map"), QStringLiteral("cubemap"), QStringLiteral("cameracubemap"),
-												   QStringLiteral("videomap")});
+												   QStringLiteral("videomap"), QStringLiteral("soundmap")});
 		MaterialGraphNode stageNode;
 		stageNode.id = stageId;
 		stageNode.kind = QStringLiteral("stage");
@@ -858,11 +893,13 @@ void buildDoom3Graph(const MaterialDefinition& definition, MaterialGraph* graph)
 				boolText(stage.maskRed && stage.maskGreen && stage.maskBlue)));
 			stageNode.properties.push_back(property(QStringLiteral("maskAlpha"), Text::tr("Mask alpha"), MaterialGraphPropertyType::Bool, boolText(stage.maskAlpha)));
 			stageNode.properties.push_back(property(QStringLiteral("maskDepth"), Text::tr("Mask depth"), MaterialGraphPropertyType::Bool, boolText(stage.maskDepth)));
+			stageNode.properties.push_back(property(QStringLiteral("nomipmaps"), Text::tr("No mipmaps"), MaterialGraphPropertyType::Bool,
+				boolText(stage.noMipMaps), {}, materialKeywordHelp(MaterialEngine::Doom3, QStringLiteral("nomipmaps"), true)));
 		}
 		graph->nodes.push_back(stageNode);
 		link(graph, stageId, QStringLiteral("stage"), output.id, QStringLiteral("stage%1").arg(stageIndex));
 
-		// Image (program tree), cube map or video.
+		// Image (program tree), cube map, sound map or video.
 		QString imageId;
 		if (stage.imageProgram >= 0 && stage.imageKind != MaterialImageKind::CubeMap) {
 			imageId = addProgramNodes(graph, definition, stage.imageProgram, stageId + QStringLiteral("/image"), stageIndex, imageDirective);
@@ -871,15 +908,22 @@ void buildDoom3Graph(const MaterialDefinition& definition, MaterialGraph* graph)
 			node.id = stageId + QStringLiteral("/image");
 			node.kind = stage.imageKind == MaterialImageKind::CubeMap ? QStringLiteral("cube")
 				: stage.imageKind == MaterialImageKind::Video         ? QStringLiteral("video")
+				: stage.imageKind == MaterialImageKind::SoundMap      ? QStringLiteral("soundmap")
 																	  : QStringLiteral("image");
 			node.title = stage.imageKind == MaterialImageKind::CubeMap ? (stage.cameraCubeMap ? Text::tr("Camera cube map") : Text::tr("Cube map"))
 				: stage.imageKind == MaterialImageKind::Video          ? Text::tr("Video")
+				: stage.imageKind == MaterialImageKind::SoundMap       ? Text::tr("Sound map")
 																	   : Text::tr("Image");
-			node.subtitle = stage.imagePath;
+			node.subtitle = stage.imageKind == MaterialImageKind::SoundMap ? QStringLiteral("soundMap") : stage.imagePath;
 			node.stage = stageIndex;
 			node.directive = imageDirective;
 			node.outputs.push_back(port(QStringLiteral("image"), Text::tr("Image"), MaterialGraphPortType::Image));
-			node.properties.push_back(property(QStringLiteral("path"), Text::tr("Image"), MaterialGraphPropertyType::Text, stage.imagePath));
+			if (stage.imageKind == MaterialImageKind::SoundMap) {
+				node.properties.push_back(property(QStringLiteral("soundMap"), Text::tr("Source"), MaterialGraphPropertyType::ReadOnly,
+					Text::tr("Procedural audio waveform driven by sound.")));
+			} else {
+				node.properties.push_back(property(QStringLiteral("path"), Text::tr("Image"), MaterialGraphPropertyType::Text, stage.imagePath));
+			}
 			graph->nodes.push_back(node);
 			imageId = node.id;
 		}
@@ -1482,11 +1526,13 @@ QVector<MaterialGraphNodeTemplate> materialGraphNodeTemplates(MaterialEngine eng
 		add("q3.stage.lightmap", stages, Text::tr("Lightmap stage"), Text::tr("map $lightmap with rgbGen identity."), false);
 		add("q3.stage.add", stages, Text::tr("Additive stage"), Text::tr("An image added over what is drawn (blendFunc add)."), false);
 		add("q3.stage.filter", stages, Text::tr("Filter stage"), Text::tr("An image multiplied into what is drawn (blendFunc filter)."), false);
+		add("q3.stage.glow", stages, Text::tr("Glow stage (Jedi Knight)"), Text::tr("An additive emissive stage with the glow keyword."), false);
 		add("q3.tcmod.scroll", coordinates, Text::tr("Scroll"), Text::tr("tcMod scroll: move the image steadily."), true);
 		add("q3.tcmod.scale", coordinates, Text::tr("Scale"), Text::tr("tcMod scale: repeat the image more or less often."), true);
 		add("q3.tcmod.rotate", coordinates, Text::tr("Rotate"), Text::tr("tcMod rotate: spin about the image centre."), true);
 		add("q3.tcmod.turb", coordinates, Text::tr("Turbulence"), Text::tr("tcMod turb: a liquid wobble."), true);
 		add("q3.tcmod.stretch", coordinates, Text::tr("Stretch"), Text::tr("tcMod stretch: pulse the image's size with a wave."), true);
+		add("q3.tcmod.page", coordinates, Text::tr("Sprite sheet (page)"), Text::tr("tcMod page: step across a grid of animation frames (DarkPlaces / Xonotic)."), true);
 		add("q3.tcgen.environment", coordinates, Text::tr("Environment map"), Text::tr("tcGen environment: a fake reflection."), true);
 		add("q3.rgbgen.wave", color, Text::tr("Colour wave"), Text::tr("rgbGen wave: brightness follows a waveform."), true);
 		add("q3.rgbgen.const", color, Text::tr("Constant colour"), Text::tr("rgbGen const: tint the stage."), true);
@@ -1505,6 +1551,7 @@ QVector<MaterialGraphNodeTemplate> materialGraphNodeTemplates(MaterialEngine eng
 		add("d3.stage.diffuse", stages, Text::tr("Diffuse stage"), Text::tr("The colour the lights illuminate."), false);
 		add("d3.stage.bump", stages, Text::tr("Bump stage"), Text::tr("A normal map for the lights."), false);
 		add("d3.stage.specular", stages, Text::tr("Specular stage"), Text::tr("How shiny the surface is to the lights."), false);
+		add("d3.stage.soundmap", stages, Text::tr("Sound map stage"), Text::tr("An additive procedural waveform driven by the sound level."), false);
 		add("d3.transform.scroll", coordinates, Text::tr("Scroll"), Text::tr("scroll time * 0.1, 0"), true);
 		add("d3.transform.scale", coordinates, Text::tr("Scale"), Text::tr("scale 2, 2"), true);
 		add("d3.transform.centerscale", coordinates, Text::tr("Centre scale"), Text::tr("centerScale 1, 1"), true);
@@ -1548,6 +1595,8 @@ QString materialGraphEditKindId(MaterialGraphEditKind kind)
 		return QStringLiteral("unwrap");
 	case MaterialGraphEditKind::ExpandShorthand:
 		return QStringLiteral("expand");
+	case MaterialGraphEditKind::ExpandGuide:
+		return QStringLiteral("expand-guide");
 	case MaterialGraphEditKind::RenameMaterial:
 		return QStringLiteral("rename");
 	}
@@ -1558,7 +1607,7 @@ bool materialGraphEditKindFromId(const QString& id, MaterialGraphEditKind* kind)
 {
 	for (MaterialGraphEditKind candidate : {MaterialGraphEditKind::SetProperty, MaterialGraphEditKind::AddNode, MaterialGraphEditKind::RemoveNode,
 			 MaterialGraphEditKind::MoveNode, MaterialGraphEditKind::WrapExpression, MaterialGraphEditKind::UnwrapExpression,
-			 MaterialGraphEditKind::ExpandShorthand, MaterialGraphEditKind::RenameMaterial}) {
+			 MaterialGraphEditKind::ExpandShorthand, MaterialGraphEditKind::ExpandGuide, MaterialGraphEditKind::RenameMaterial}) {
 		if (materialGraphEditKindId(candidate) == id.trimmed().toLower()) {
 			*kind = candidate;
 			return true;
@@ -2113,12 +2162,35 @@ QString programText(const ProgramTree& tree)
 
 int programChildren(const QString& function)
 {
-	return function == QStringLiteral("addnormals") || function == QStringLiteral("add") ? 2 : 1;
+	return (function == QStringLiteral("addnormals") || function == QStringLiteral("add") || function == QStringLiteral("combinealpha")
+			   || function == QStringLiteral("alpha"))
+		? 2
+		: 1;
 }
 
 int programNumbers(const QString& function)
 {
-	return function == QStringLiteral("heightmap") ? 1 : function == QStringLiteral("scale") ? 4 : 0;
+	if (function == QStringLiteral("heightmap") || function == QStringLiteral("downsize")) {
+		return 1;
+	}
+	if (function == QStringLiteral("scale") || function == QStringLiteral("bias")) {
+		return 4;
+	}
+	return 0;
+}
+
+double programDefaultNumber(const QString& function)
+{
+	if (function == QStringLiteral("heightmap")) {
+		return 4.0;
+	}
+	if (function == QStringLiteral("downsize")) {
+		return 2.0;
+	}
+	if (function == QStringLiteral("bias")) {
+		return 0.0;
+	}
+	return 1.0;
 }
 
 bool programEdit(const MaterialDefinition& definition, const MaterialGraph& graph, const MaterialGraphEdit& edit, QVector<MaterialEdit>* edits,
@@ -2172,13 +2244,14 @@ bool programEdit(const MaterialDefinition& definition, const MaterialGraph& grap
 			target->numbers.resize(programNumbers(function));
 			for (double& number : target->numbers) {
 				if (number == 0.0) {
-					number = function == QStringLiteral("heightmap") ? 4.0 : 1.0;
+					number = programDefaultNumber(function);
 				}
 			}
 		} else {
-			const QStringList numbers = target->function == QStringLiteral("scale")
+			const QStringList numbers = (target->function == QStringLiteral("scale") || target->function == QStringLiteral("bias"))
 				? QStringList {QStringLiteral("r"), QStringLiteral("g"), QStringLiteral("b"), QStringLiteral("a")}
-				: QStringList {QStringLiteral("scale")};
+				: target->function == QStringLiteral("downsize") ? QStringList {QStringLiteral("factor")}
+																 : QStringList {QStringLiteral("scale")};
 			const int at = static_cast<int>(numbers.indexOf(edit.property));
 			bool ok = false;
 			const double value = edit.value.toDouble(&ok);
@@ -2204,7 +2277,7 @@ bool programEdit(const MaterialDefinition& definition, const MaterialGraph& grap
 		}
 		wrapper->numbers.resize(programNumbers(wrapper->function));
 		for (double& number : wrapper->numbers) {
-			number = wrapper->function == QStringLiteral("heightmap") ? 4.0 : 1.0;
+			number = programDefaultNumber(wrapper->function);
 		}
 		*slot = std::move(wrapper);
 	} else if (edit.kind == MaterialGraphEditKind::RemoveNode || edit.kind == MaterialGraphEditKind::UnwrapExpression) {
@@ -2296,6 +2369,12 @@ bool quake3PropertyEdit(const MaterialDefinition& definition, const MaterialGrap
 			} else {
 				setOrAdd(edits, material, -1, directives, QStringLiteral("tessSize"), value);
 			}
+		} else if (edit.property == QStringLiteral("clampTime")) {
+			if (value.isEmpty()) {
+				removeAll(edits, material, -1, directives, {QStringLiteral("clamptime")});
+			} else {
+				setOrAdd(edits, material, -1, directives, QStringLiteral("clampTime"), value);
+			}
 		} else {
 			*error = Text::tr("Unknown shader property '%1'.").arg(edit.property);
 			return false;
@@ -2361,7 +2440,8 @@ bool quake3PropertyEdit(const MaterialDefinition& definition, const MaterialGrap
 			} else {
 				setOrAdd(edits, material, stageIndex, directives, QStringLiteral("depthFunc"), value);
 			}
-		} else if (edit.property == QStringLiteral("depthWrite") || edit.property == QStringLiteral("detail")) {
+		} else if (edit.property == QStringLiteral("depthWrite") || edit.property == QStringLiteral("detail")
+			|| edit.property == QStringLiteral("glow")) {
 			setBool(edits, material, stageIndex, directives, edit.property, isTrue(value));
 		} else {
 			*error = Text::tr("Unknown stage property '%1'.").arg(edit.property);
@@ -2438,9 +2518,12 @@ bool quake3PropertyEdit(const MaterialDefinition& definition, const MaterialGrap
 	if (node.kind == QStringLiteral("tcmod")) {
 		const QString type = propertyValue(node, QStringLiteral("type"));
 		QString arguments = type;
-		if (type == QStringLiteral("scroll") || type == QStringLiteral("scale")) {
+		if (type == QStringLiteral("scroll") || type == QStringLiteral("scale") || type == QStringLiteral("offset")) {
 			arguments += QStringLiteral(" %1 %2").arg(propertyValue(node, QStringLiteral("s"), type == QStringLiteral("scale") ? QStringLiteral("1") : QStringLiteral("0")),
 				propertyValue(node, QStringLiteral("t"), type == QStringLiteral("scale") ? QStringLiteral("1") : QStringLiteral("0")));
+		} else if (type == QStringLiteral("page")) {
+			arguments += QStringLiteral(" %1 %2 %3").arg(propertyValue(node, QStringLiteral("columns"), QStringLiteral("4")),
+				propertyValue(node, QStringLiteral("rows"), QStringLiteral("4")), propertyValue(node, QStringLiteral("fps"), QStringLiteral("8")));
 		} else if (type == QStringLiteral("rotate")) {
 			arguments += QLatin1Char(' ') + propertyValue(node, QStringLiteral("speed"), QStringLiteral("30"));
 		} else if (type == QStringLiteral("stretch")) {
@@ -2551,7 +2634,9 @@ bool doom3PropertyEdit(const MaterialDefinition& definition, const MaterialGraph
 				setOrAdd(edits, material, -1, directives, QStringLiteral("lightFalloffImage"), value);
 			}
 		} else if (edit.property == QStringLiteral("lightKind")) {
-			removeAll(edits, material, -1, directives, {QStringLiteral("foglight"), QStringLiteral("blendlight"), QStringLiteral("ambientlight")});
+			removeAll(edits, material, -1, directives,
+				{QStringLiteral("foglight"), QStringLiteral("blendlight"), QStringLiteral("ambientlight"), QStringLiteral("ambientcubiclight"),
+					QStringLiteral("cubiclight")});
 			if (value != QStringLiteral("normal")) {
 				edits->push_back(addEdit(material, -1, value, QString()));
 			}
@@ -2604,7 +2689,8 @@ bool doom3PropertyEdit(const MaterialDefinition& definition, const MaterialGraph
 				edits->push_back(addEdit(material, stageIndex, value, QString()));
 			}
 		} else if (edit.property == QStringLiteral("ignoreAlphaTest") || edit.property == QStringLiteral("maskAlpha")
-			|| edit.property == QStringLiteral("maskDepth") || edit.property == QStringLiteral("maskColor")) {
+			|| edit.property == QStringLiteral("maskDepth") || edit.property == QStringLiteral("maskColor")
+			|| edit.property == QStringLiteral("nomipmaps")) {
 			setBool(edits, material, stageIndex, directives, edit.property, isTrue(value));
 		} else {
 			*error = Text::tr("Unknown stage property '%1'.").arg(edit.property);
@@ -2707,6 +2793,9 @@ bool addNodeEdits(const MaterialDefinition& definition, const MaterialGraphEdit&
 	if (id == QStringLiteral("q3.stage.filter")) {
 		return addStage(QStringLiteral("map %1\nblendFunc filter\nrgbGen identity").arg(image));
 	}
+	if (id == QStringLiteral("q3.stage.glow")) {
+		return addStage(QStringLiteral("map %1\nblendFunc add\nglow").arg(image));
+	}
 	// Adds or replaces a stage directive and selects the node it makes
 	// (`node` below the stage; empty selects the stage itself).
 	const auto stageDirective = [&](const QString& keyword, const QString& arguments, bool replace, const QString& node) {
@@ -2752,6 +2841,9 @@ bool addNodeEdits(const MaterialDefinition& definition, const MaterialGraphEdit&
 	}
 	if (id == QStringLiteral("q3.tcmod.stretch")) {
 		return tcMod(QStringLiteral("stretch sin 1 0.1 0 0.5"));
+	}
+	if (id == QStringLiteral("q3.tcmod.page")) {
+		return tcMod(QStringLiteral("page 4 4 8"));
 	}
 	if (id == QStringLiteral("q3.tcgen.environment")) {
 		return stageDirective(QStringLiteral("tcGen"), QStringLiteral("environment"), true, QStringLiteral("tcgen"));
@@ -2818,6 +2910,9 @@ bool addNodeEdits(const MaterialDefinition& definition, const MaterialGraphEdit&
 	}
 	if (id == QStringLiteral("d3.stage.specular")) {
 		return addStage(QStringLiteral("blend specularmap\nmap _white"));
+	}
+	if (id == QStringLiteral("d3.stage.soundmap")) {
+		return addStage(QStringLiteral("blend add\nsoundMap"));
 	}
 	if (id == QStringLiteral("d3.transform.scroll")) {
 		return stageDirective(QStringLiteral("scroll"), QStringLiteral("time * 0.1, 0"), false, nextMod("transform"));
@@ -3723,6 +3818,21 @@ MaterialGraphEditResult applyMaterialGraphEdit(const MaterialScript& script, Mat
 		add.text = QStringLiteral("blend %1\nmap %2").arg(directive.keyword.toLower(), directive.argumentText);
 		edits.push_back(add);
 		focus = QStringLiteral("stage/%1").arg(stageIndex);
+		ok = true;
+		break;
+	}
+	case MaterialGraphEditKind::ExpandGuide: {
+		const QString expanded = edit.value.trimmed().isEmpty() ? subject.guideSourceText.trimmed() : edit.value.trimmed();
+		if (subject.guideTemplate.isEmpty() || expanded.isEmpty()) {
+			error = Text::tr("Only guide materials with a loaded .guide template can be expanded inline.");
+			break;
+		}
+		MaterialEdit replace;
+		replace.kind = MaterialEditKind::ReplaceDefinition;
+		replace.material = subject.name;
+		replace.text = expanded;
+		edits.push_back(replace);
+		focus = QStringLiteral("material");
 		ok = true;
 		break;
 	}

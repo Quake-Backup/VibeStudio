@@ -7604,27 +7604,43 @@ is copied into a script the game reads after its own
 (`scripts/zz_slopstudio_overrides.shader`), where your copy wins. Save to stage
 it into the package.
 
-#### Which Quake III game
+#### Game dialects (idTech 3 and idTech 4)
 
-Return to Castle Wolfenstein, Enemy Territory and the Jedi Knight games read
-Quake III shader scripts with keywords of their own, and each drops a shader
-that uses a keyword it does not know. The page works out the game from the
-scripts' keywords; to choose it, use **Library Options** > **Quake III Game**
-or **Engine View** > **Game**. The choice also decides which of two scripts
-defining one name wins (Quake III Arena 1.32 keeps the first), and which image
-files a stage can use: Quake III Arena 1.32 and Enemy Territory load only
-`.tga`, `.jpg`, `.pcx` and `.bmp` images, so a stage whose image exists only
-as a `.png` shows as missing for them.
+Quake III and Doom 3 derivatives each extend the script language with their own
+keywords, surface types, guide templates and image rules, and drop a material
+that uses an unknown keyword:
 
-Type in the filter to search names; the list updates after a short pause and
-the open material stays open. Terms test what the material is, as in
+- **idTech 3**: Quake III Arena (ioquake3, OpenArena, Quake Live, Tremulous,
+  Unvanquished), Quake III Arena 1.32, Return to Castle Wolfenstein,
+  Wolfenstein: Enemy Territory, Raven idTech 3 (Jedi Knight II, Jedi Academy,
+  Elite Force, Soldier of Fortune II), Ritual UberTools (Medal of Honor: Allied
+  Assault, FAKK 2, Alice, Elite Force II), DarkPlaces / Xonotic and Call of
+  Duty (2003).
+- **idTech 4**: Doom 3 (1.3.1 / dhewm3), Doom 3 BFG / RBDOOM-3-BFG, Quake 4,
+  Prey (2006), The Dark Mod, Enemy Territory: Quake Wars and Wolfenstein
+  (2009).
+
+The page works out each engine's game dialect from the scripts' keywords; to
+choose it yourself, use **Library Options** > **idTech 3 Game** or **idTech 4
+Game** (also under **Engine View** > **Game**). The choice also sets which of
+two scripts defining one name wins (Quake III Arena 1.32 keeps the first), and
+which image files resolve (for example `.dds` and Doom 3's precompressed
+`dds/<stem>.dds` mirror tree for idTech 4, DarkPlaces and Call of Duty, or
+`.tga`/`.jpg`/`.pcx`/`.bmp` only for Quake III 1.32 and Enemy Territory).
+Quake 4 and Wolfenstein (2009) `guides/*.guide` templates and ET: Quake Wars
+`template`/`useTemplate` declarations expand automatically across the package.
+
+Type in the filter to search names, or use **Filter by Trait** beside the
+search box to narrow the library to **Animated**, **Sky**, **Light**, **Fog**,
+**Translucent**, **Guides** or **Problems**. The list updates after a short
+pause and the open material stays open. Terms test what the material is, as in
 the command line's `--where`:
 
 | Term | Keeps |
 | --- | --- |
 | `animated=yes` | Materials that change over time |
 | `engine=doom3` | One engine's materials (`doom`, `quake`, `quake2`, `quake3`, `doom3`) |
-| `kind=implicit` | Quake III and Doom 3 images no script names, which the game draws with its default material |
+| `kind=implicit`, `kind=guide` | Implicit image materials or Quake 4 / Wolfenstein (2009) guide materials |
 | `errors>0`, `rejected=yes` | Materials with problems, or ones the game would refuse |
 | `surfaceparm=nolightmap`, `sky=yes` | Surface parameters and traits |
 | `shadowed=yes` | Definitions another one with the same name overrides |
@@ -7644,10 +7660,18 @@ material.
   speed menu and the time bar control the clock. <kbd>,</kbd> and
   <kbd>.</kbd> step a tenth of a second.
 - The shape menu draws the material on a wall, floor, cube, sphere,
-  cylinder or the inside of a room (used for skies and fog).
+  cylinder or the inside of a room (used for skies and fog); your shape and
+  playback speed are kept between sessions.
+- The **Channel** menu switches the preview between **Final**, **Diffuse**,
+  **Normals**, **Specular**, **Alpha**, **Unlit** and **UV Grid** so you can
+  inspect individual maps, tangent normals, alpha channels and UV tiling.
+- The **Stages** menu isolates one stage (**Solo Stage**) or draws stages in
+  order up to a point (**Up to Stage**); an indicator chip appears in the
+  preview while an inspection channel or stage solo is active.
 - Drag to turn the shape, Shift+drag (or drag with the right button) to move
   the light, and scroll to zoom. The arrow keys, <kbd>+</kbd>, <kbd>-</kbd>
-  and <kbd>Home</kbd> do the same from the keyboard; double-click resets.
+  and <kbd>Home</kbd> do the same from the keyboard; double-click or choose
+  **Engine View** > **Reset Camera** to reset.
 - **Engine View** holds the game's own drawing choices: overbright and
   lightmap brightness for Quake III, sector light, distance shading, fake
   contrast and Boom wrapping for Doom, the renderer and light style for
@@ -7656,9 +7680,10 @@ material.
 - **Engine View** > **Preview Settings** sets everything else as you watch:
   tiling, field of view, a face-on view, the background, the Quake III entity
   colour and light grid, Doom's extra light, Quake's lightmap level, the sky
-  that sky surfaces show, and for Doom 3 the light's radius, angle and orbit
-  time, the sound level and the shader parms and globals that drive
-  expressions.
+  that sky surfaces show, and for Doom 3 / idTech 4 the light's radius, angle
+  and orbit time, the sound level (also driving `soundMap` stages), **Frob
+  highlight (`parm11 = 1`)** for The Dark Mod, and the shader parms and
+  globals that drive expressions.
 
 In **Levels**, **View** > **Camera Display** > **Animate Materials in Camera**
 plays scrolling, pulsing and animated materials on the camera's faces the same
@@ -7714,9 +7739,17 @@ Select a node to edit its properties beside the graph.
   <kbd>Alt</kbd>+<kbd>Up</kbd> or <kbd>Alt</kbd>+<kbd>Down</kbd> moves a stage
   or texture modifier earlier or later.
 - The arrow keys follow the wires from node to node; <kbd>Enter</kbd> moves to
-  the node's properties. Right-click for more, such as wrapping a Doom 3
-  expression in an operator or a table lookup, wrapping a Doom 3 image in an
-  image function, or expanding a `diffusemap` shorthand into a full stage.
+  the node's properties, and <kbd>S</kbd> on a stage node solos that stage in
+  the preview (marking it with a **SOLO** or **UP TO** badge and dimming other
+  stages). Right-click for more, such as **Solo Stage in Preview**, **Preview
+  Up to This Stage**, wrapping a Doom 3 expression in an operator or a table
+  lookup, wrapping a Doom 3 image in an image function (including `downsize`,
+  `bias`, `desaturate`, `combinealpha` and `alpha`), expanding a `diffusemap`
+  shorthand into a full stage, or **Expand Guide Inline** to turn a Quake 4 or
+  Wolfenstein (2009) guide instance into an editable material block.
+- Colour properties show an inline swatch button that opens a colour picker,
+  and Doom 3 expression fields display their live evaluated value at the
+  current preview time, parms and sound level.
 - The graph lays itself out so nodes never overlap; drag nodes where you like,
   and **Reset Layout** on the context menu puts them back. **Fit Graph**
   (<kbd>F</kbd> or <kbd>Ctrl</kbd>+<kbd>0</kbd>) keeps node text readable,
@@ -7758,11 +7791,16 @@ scripts the text is the form their tools use:
 | Quake | None: the name sets animation (`+0`), liquids (`*`) and skies | Read only |
 
 <kbd>Ctrl</kbd>+<kbd>F</kbd> finds text and <kbd>Ctrl</kbd>+<kbd>H</kbd>
-replaces it; <kbd>Ctrl</kbd>+<kbd>Space</kbd> completes keywords of the
-material's engine and game, and the package's image paths.
+replaces it; a one-line keyword reference bar beneath the editor explains the
+keyword under the cursor, and <kbd>Ctrl</kbd>+<kbd>Space</kbd> completes
+keywords of the material's engine and game dialect, surface parameters, blend
+factors, loaded tables, guide templates and image paths (including
+`dds/`-mirrored textures).
 
-**New Material** starts a Quake III shader or Doom 3 material from a
-template, such as a pulsing glow, rippling liquid, sky or flickering light.
+**New Material** starts a Quake III / idTech 3 or Doom 3 / idTech 4 material
+from a template, including game-specific templates for Raven, UberTools,
+DarkPlaces, Doom 3 BFG, Quake 4, Prey, The Dark Mod, ET: Quake Wars and
+Wolfenstein (2009).
 
 ### Check and save
 
@@ -7882,7 +7920,7 @@ folder or WAD, or a loose `.shader` or `.mtr` script, given first or with
 | --- | --- |
 | `--package <path>` | The folder or package a loose script's images and tables come from |
 | `--base <paths>` | The game's own packages beneath the source, lowest first. Separate several with `;` on Windows (quote the value in PowerShell) and `:` on macOS and Linux |
-| `--dialect <id>` | `auto`, `quake3`, `quake3-1.32`, `rtcw`, `et` or `jediknight`: which game reads the Quake III scripts |
+| `--dialect <id>` | `auto`, `quake3`, `quake3-1.32`, `rtcw`, `et`, `jediknight`, `ubertools`, `darkplaces`, `cod1`, `doom3`, `doom3-bfg`, `quake4`, `prey`, `darkmod`, `etqw` or `wolf2009`: which game reads the idTech 3 or idTech 4 scripts |
 | `--material <name>` | The material; leave it out when the source defines only one |
 | `--engine <id>` | `doom`, `quake`, `quake2`, `quake3` or `doom3` |
 | `--palette <id>` | `auto`, `quake`, `quake2`, `doom`, `heretic`, `hexen` or `generic`, for paletted images when the package has none |
@@ -7894,7 +7932,7 @@ folder or WAD, or a loose `.shader` or `.mtr` script, given first or with
 | `list` | `--where <query>`, `--limit N`, `--include-base` |
 | `inspect` | `--show-source`, `--no-images`, `--sky <name>`, `--developer-default` |
 | `validate` | `--strict` (fail on warnings), `--no-images`, `--where`, `--include-base`, `--sky`, `--developer-default` |
-| `render` | `--output <png>` or `--dry-run`, `--overwrite`, `--renderer`; framing `--shape`, `--size WxH`, `--time`, `--yaw`, `--pitch`, `--zoom`, `--fov`, `--orthographic`, `--tiling`, `--swatch`; sheets `--frames`, `--fps` or `--cycle`, `--columns`; lighting as in **Preview Settings** (`--lightmap`, `--flat-lightmap`, `--no-overbright`, `--context`, `--grid-ambient`, `--grid-directed`, `--entity-color`, `--doom-light`, `--doom-extralight`, `--no-doom-distance`, `--no-fake-contrast`, `--boom-wrapping`, `--quake-renderer`, `--quake-style`, `--quake-lightmap`, `--alternate`, `--quake2-intensity`, `--light-color`, `--light-angle`, `--light-radius`, `--orbit-seconds`, `--ambient`, `--no-specular`, `--doom3-shading`, `--parms`, `--globals`, `--sound`, `--seed`, `--sky`); `--filter`, `--background`, `--no-checker`, `--editor-image`, `--ignore-rejection`, `--developer-default` |
+| `render` | `--output <png>` or `--dry-run`, `--overwrite`, `--renderer`; inspection `--channel <final\|diffuse\|normal\|specular\|alpha\|unlit\|uv>`, `--solo-stage N`, `--up-to-stage N` (1-based); framing `--shape`, `--size WxH`, `--time`, `--yaw`, `--pitch`, `--zoom`, `--fov`, `--orthographic`, `--tiling`, `--swatch`; sheets `--frames`, `--fps` or `--cycle`, `--columns`; lighting as in **Preview Settings** (`--lightmap`, `--flat-lightmap`, `--no-overbright`, `--context`, `--grid-ambient`, `--grid-directed`, `--entity-color`, `--doom-light`, `--doom-extralight`, `--no-doom-distance`, `--no-fake-contrast`, `--boom-wrapping`, `--quake-renderer`, `--quake-style`, `--quake-lightmap`, `--alternate`, `--quake2-intensity`, `--light-color`, `--light-angle`, `--light-radius`, `--orbit-seconds`, `--ambient`, `--no-specular`, `--doom3-shading`, `--parms`, `--globals`, `--sound`, `--seed`, `--sky`); `--filter`, `--background`, `--no-checker`, `--editor-image`, `--ignore-rejection`, `--developer-default` |
 | `graph` | `--edits <json>`, `--output` or `--dry-run`, `--overwrite`, `--text-kind` |
 | `edit` | `--edits <json>` or `--rename`, `--duplicate`, `--remove`; `--script <path>`, `--output` or `--dry-run`, `--overwrite`, `--strict` |
 | `templates` | `--engine` |
@@ -7959,6 +7997,7 @@ not an array.
 | `wrap` | Doom 3: puts an operator (`value`, such as `multiply`) above an expression node, or an image function above an image | `node`, `value` |
 | `unwrap` | Doom 3: replaces an operator node by its first operand | `node` |
 | `expand` | Doom 3: turns a `diffusemap`, `bumpmap` or `specularmap` line into a stage block | `node` |
+| `expand-guide` | Quake 4 / Wolfenstein (2009): replaces a `guide` material line with its expanded block | `node`, optional `value` |
 | `rename` | Renames the material to `value` (setting the `material` node's `name` does the same) | `value` |
 
 Node ids, property ids and template ids come from

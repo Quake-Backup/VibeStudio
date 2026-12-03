@@ -166,17 +166,58 @@ MaterialEngine materialEngineFromId(const QString& id)
 		{QStringLiteral("quakeiii"), MaterialEngine::Quake3},
 		{QStringLiteral("quake3arena"), MaterialEngine::Quake3},
 		{QStringLiteral("q3a"), MaterialEngine::Quake3},
+		{QStringLiteral("ioq3"), MaterialEngine::Quake3},
+		{QStringLiteral("ioquake3"), MaterialEngine::Quake3},
+		{QStringLiteral("quakelive"), MaterialEngine::Quake3},
+		{QStringLiteral("openarena"), MaterialEngine::Quake3},
+		{QStringLiteral("tremulous"), MaterialEngine::Quake3},
+		{QStringLiteral("unvanquished"), MaterialEngine::Quake3},
 		{QStringLiteral("idtech3"), MaterialEngine::Quake3},
 		{QStringLiteral("rtcw"), MaterialEngine::Quake3},
+		{QStringLiteral("realrtcw"), MaterialEngine::Quake3},
+		{QStringLiteral("iortcw"), MaterialEngine::Quake3},
 		{QStringLiteral("et"), MaterialEngine::Quake3},
+		{QStringLiteral("wolfet"), MaterialEngine::Quake3},
+		{QStringLiteral("etlegacy"), MaterialEngine::Quake3},
 		{QStringLiteral("jk2"), MaterialEngine::Quake3},
+		{QStringLiteral("ja"), MaterialEngine::Quake3},
 		{QStringLiteral("jka"), MaterialEngine::Quake3},
+		{QStringLiteral("openjk"), MaterialEngine::Quake3},
+		{QStringLiteral("stvef"), MaterialEngine::Quake3},
+		{QStringLiteral("eliteforce"), MaterialEngine::Quake3},
+		{QStringLiteral("sof2"), MaterialEngine::Quake3},
+		{QStringLiteral("mohaa"), MaterialEngine::Quake3},
+		{QStringLiteral("fakk2"), MaterialEngine::Quake3},
+		{QStringLiteral("alice"), MaterialEngine::Quake3},
+		{QStringLiteral("ef2"), MaterialEngine::Quake3},
+		{QStringLiteral("ubertools"), MaterialEngine::Quake3},
+		{QStringLiteral("xonotic"), MaterialEngine::Quake3},
+		{QStringLiteral("nexuiz"), MaterialEngine::Quake3},
+		{QStringLiteral("darkplaces"), MaterialEngine::Quake3},
+		{QStringLiteral("cod1"), MaterialEngine::Quake3},
+		{QStringLiteral("cod"), MaterialEngine::Quake3},
 		{QStringLiteral("doom3"), MaterialEngine::Doom3},
 		{QStringLiteral("d3"), MaterialEngine::Doom3},
+		{QStringLiteral("d3xp"), MaterialEngine::Doom3},
+		{QStringLiteral("d3le"), MaterialEngine::Doom3},
+		{QStringLiteral("dhewm3"), MaterialEngine::Doom3},
+		{QStringLiteral("doom3bfg"), MaterialEngine::Doom3},
+		{QStringLiteral("bfg"), MaterialEngine::Doom3},
+		{QStringLiteral("rbdoom3bfg"), MaterialEngine::Doom3},
 		{QStringLiteral("idtech4"), MaterialEngine::Doom3},
 		{QStringLiteral("quake4"), MaterialEngine::Doom3},
 		{QStringLiteral("q4"), MaterialEngine::Doom3},
+		{QStringLiteral("q4xbase"), MaterialEngine::Doom3},
+		{QStringLiteral("openq4"), MaterialEngine::Doom3},
 		{QStringLiteral("prey"), MaterialEngine::Doom3},
+		{QStringLiteral("darkmod"), MaterialEngine::Doom3},
+		{QStringLiteral("thedarkmod"), MaterialEngine::Doom3},
+		{QStringLiteral("tdm"), MaterialEngine::Doom3},
+		{QStringLiteral("etqw"), MaterialEngine::Doom3},
+		{QStringLiteral("quakewars"), MaterialEngine::Doom3},
+		{QStringLiteral("wolf2009"), MaterialEngine::Doom3},
+		{QStringLiteral("wolf09"), MaterialEngine::Doom3},
+		{QStringLiteral("wolfenstein2009"), MaterialEngine::Doom3},
 	};
 	return aliases.value(key, MaterialEngine::Unknown);
 }
@@ -201,6 +242,26 @@ QString materialDialectId(MaterialDialect dialect)
 		return QStringLiteral("et");
 	case MaterialDialect::JediKnight:
 		return QStringLiteral("jediknight");
+	case MaterialDialect::UberTools:
+		return QStringLiteral("ubertools");
+	case MaterialDialect::DarkPlaces:
+		return QStringLiteral("darkplaces");
+	case MaterialDialect::CallOfDuty:
+		return QStringLiteral("cod1");
+	case MaterialDialect::Doom3:
+		return QStringLiteral("doom3");
+	case MaterialDialect::Doom3Bfg:
+		return QStringLiteral("doom3-bfg");
+	case MaterialDialect::Quake4:
+		return QStringLiteral("quake4");
+	case MaterialDialect::Prey:
+		return QStringLiteral("prey");
+	case MaterialDialect::TheDarkMod:
+		return QStringLiteral("darkmod");
+	case MaterialDialect::QuakeWars:
+		return QStringLiteral("etqw");
+	case MaterialDialect::Wolfenstein2009:
+		return QStringLiteral("wolf2009");
 	}
 	return QStringLiteral("auto");
 }
@@ -219,7 +280,27 @@ QString materialDialectDisplayName(MaterialDialect dialect)
 	case MaterialDialect::EnemyTerritory:
 		return Text::tr("Wolfenstein: Enemy Territory");
 	case MaterialDialect::JediKnight:
-		return Text::tr("Jedi Knight II and Jedi Academy");
+		return Text::tr("Raven idTech 3 (Jedi Knight, Elite Force, SoF2)");
+	case MaterialDialect::UberTools:
+		return Text::tr("Ritual UberTools (MoHAA, FAKK 2, Alice, EF2)");
+	case MaterialDialect::DarkPlaces:
+		return Text::tr("DarkPlaces / Xonotic");
+	case MaterialDialect::CallOfDuty:
+		return Text::tr("Call of Duty (2003)");
+	case MaterialDialect::Doom3:
+		return Text::tr("Doom 3 (1.3.1 / dhewm3)");
+	case MaterialDialect::Doom3Bfg:
+		return Text::tr("Doom 3 BFG / RBDOOM-3-BFG");
+	case MaterialDialect::Quake4:
+		return Text::tr("Quake 4");
+	case MaterialDialect::Prey:
+		return Text::tr("Prey (2006)");
+	case MaterialDialect::TheDarkMod:
+		return Text::tr("The Dark Mod");
+	case MaterialDialect::QuakeWars:
+		return Text::tr("Enemy Territory: Quake Wars");
+	case MaterialDialect::Wolfenstein2009:
+		return Text::tr("Wolfenstein (2009)");
 	}
 	return QString();
 }
@@ -234,42 +315,131 @@ bool materialDialectFromId(const QString& id, MaterialDialect* dialect)
 		{QStringLiteral("q3a"), MaterialDialect::Quake3},
 		{QStringLiteral("ioq3"), MaterialDialect::Quake3},
 		{QStringLiteral("ioquake3"), MaterialDialect::Quake3},
+		{QStringLiteral("openarena"), MaterialDialect::Quake3},
+		{QStringLiteral("quakelive"), MaterialDialect::Quake3},
+		{QStringLiteral("tremulous"), MaterialDialect::Quake3},
+		{QStringLiteral("unvanquished"), MaterialDialect::Quake3},
 		{QStringLiteral("quake3-1.32"), MaterialDialect::Quake3Original},
 		{QStringLiteral("quake3-original"), MaterialDialect::Quake3Original},
 		{QStringLiteral("q3-1.32"), MaterialDialect::Quake3Original},
 		{QStringLiteral("rtcw"), MaterialDialect::Wolfenstein},
+		{QStringLiteral("realrtcw"), MaterialDialect::Wolfenstein},
 		{QStringLiteral("wolf"), MaterialDialect::Wolfenstein},
 		{QStringLiteral("iortcw"), MaterialDialect::Wolfenstein},
 		{QStringLiteral("et"), MaterialDialect::EnemyTerritory},
 		{QStringLiteral("wolfet"), MaterialDialect::EnemyTerritory},
 		{QStringLiteral("etlegacy"), MaterialDialect::EnemyTerritory},
 		{QStringLiteral("jediknight"), MaterialDialect::JediKnight},
+		{QStringLiteral("raven"), MaterialDialect::JediKnight},
 		{QStringLiteral("jk"), MaterialDialect::JediKnight},
 		{QStringLiteral("jk2"), MaterialDialect::JediKnight},
+		{QStringLiteral("ja"), MaterialDialect::JediKnight},
 		{QStringLiteral("jka"), MaterialDialect::JediKnight},
 		{QStringLiteral("openjk"), MaterialDialect::JediKnight},
+		{QStringLiteral("stvef"), MaterialDialect::JediKnight},
+		{QStringLiteral("eliteforce"), MaterialDialect::JediKnight},
+		{QStringLiteral("sof2"), MaterialDialect::JediKnight},
+		{QStringLiteral("ubertools"), MaterialDialect::UberTools},
+		{QStringLiteral("ritual"), MaterialDialect::UberTools},
+		{QStringLiteral("mohaa"), MaterialDialect::UberTools},
+		{QStringLiteral("fakk2"), MaterialDialect::UberTools},
+		{QStringLiteral("alice"), MaterialDialect::UberTools},
+		{QStringLiteral("ef2"), MaterialDialect::UberTools},
+		{QStringLiteral("darkplaces"), MaterialDialect::DarkPlaces},
+		{QStringLiteral("xonotic"), MaterialDialect::DarkPlaces},
+		{QStringLiteral("nexuiz"), MaterialDialect::DarkPlaces},
+		{QStringLiteral("cod1"), MaterialDialect::CallOfDuty},
+		{QStringLiteral("cod"), MaterialDialect::CallOfDuty},
+		{QStringLiteral("doom3"), MaterialDialect::Doom3},
+		{QStringLiteral("d3"), MaterialDialect::Doom3},
+		{QStringLiteral("d3xp"), MaterialDialect::Doom3},
+		{QStringLiteral("d3le"), MaterialDialect::Doom3},
+		{QStringLiteral("dhewm3"), MaterialDialect::Doom3},
+		{QStringLiteral("doom3-bfg"), MaterialDialect::Doom3Bfg},
+		{QStringLiteral("doom3bfg"), MaterialDialect::Doom3Bfg},
+		{QStringLiteral("bfg"), MaterialDialect::Doom3Bfg},
+		{QStringLiteral("rbdoom3bfg"), MaterialDialect::Doom3Bfg},
+		{QStringLiteral("rbdoom-3-bfg"), MaterialDialect::Doom3Bfg},
+		{QStringLiteral("quake4"), MaterialDialect::Quake4},
+		{QStringLiteral("q4"), MaterialDialect::Quake4},
+		{QStringLiteral("q4xbase"), MaterialDialect::Quake4},
+		{QStringLiteral("openq4"), MaterialDialect::Quake4},
+		{QStringLiteral("prey"), MaterialDialect::Prey},
+		{QStringLiteral("darkmod"), MaterialDialect::TheDarkMod},
+		{QStringLiteral("thedarkmod"), MaterialDialect::TheDarkMod},
+		{QStringLiteral("tdm"), MaterialDialect::TheDarkMod},
+		{QStringLiteral("etqw"), MaterialDialect::QuakeWars},
+		{QStringLiteral("quakewars"), MaterialDialect::QuakeWars},
+		{QStringLiteral("wolf2009"), MaterialDialect::Wolfenstein2009},
+		{QStringLiteral("wolf09"), MaterialDialect::Wolfenstein2009},
+		{QStringLiteral("wolfenstein2009"), MaterialDialect::Wolfenstein2009},
 	};
 	const auto found = aliases.constFind(id.trimmed().toLower());
 	if (found == aliases.constEnd()) {
 		return false;
 	}
-	*dialect = *found;
+	if (dialect) {
+		*dialect = *found;
+	}
 	return true;
 }
 
-QVector<MaterialDialect> materialDialects()
+MaterialEngine materialDialectEngine(MaterialDialect dialect)
 {
-	return {MaterialDialect::Quake3, MaterialDialect::Quake3Original, MaterialDialect::Wolfenstein, MaterialDialect::EnemyTerritory,
-		MaterialDialect::JediKnight};
+	switch (dialect) {
+	case MaterialDialect::Automatic:
+		return MaterialEngine::Unknown;
+	case MaterialDialect::Quake3:
+	case MaterialDialect::Quake3Original:
+	case MaterialDialect::Wolfenstein:
+	case MaterialDialect::EnemyTerritory:
+	case MaterialDialect::JediKnight:
+	case MaterialDialect::UberTools:
+	case MaterialDialect::DarkPlaces:
+	case MaterialDialect::CallOfDuty:
+		return MaterialEngine::Quake3;
+	case MaterialDialect::Doom3:
+	case MaterialDialect::Doom3Bfg:
+	case MaterialDialect::Quake4:
+	case MaterialDialect::Prey:
+	case MaterialDialect::TheDarkMod:
+	case MaterialDialect::QuakeWars:
+	case MaterialDialect::Wolfenstein2009:
+		return MaterialEngine::Doom3;
+	}
+	return MaterialEngine::Unknown;
+}
+
+QVector<MaterialDialect> materialDialects(MaterialEngine engine)
+{
+	static const QVector<MaterialDialect> q3 {
+		MaterialDialect::Quake3, MaterialDialect::Quake3Original, MaterialDialect::Wolfenstein,
+		MaterialDialect::EnemyTerritory, MaterialDialect::JediKnight, MaterialDialect::UberTools,
+		MaterialDialect::DarkPlaces, MaterialDialect::CallOfDuty,
+	};
+	static const QVector<MaterialDialect> d3 {
+		MaterialDialect::Doom3, MaterialDialect::Doom3Bfg, MaterialDialect::Quake4,
+		MaterialDialect::Prey, MaterialDialect::TheDarkMod, MaterialDialect::QuakeWars,
+		MaterialDialect::Wolfenstein2009,
+	};
+	if (engine == MaterialEngine::Quake3) {
+		return q3;
+	}
+	if (engine == MaterialEngine::Doom3) {
+		return d3;
+	}
+	QVector<MaterialDialect> all = q3;
+	all += d3;
+	return all;
 }
 
 MaterialDialect materialDialectForGameKey(const QString& gameKey)
 {
 	MaterialDialect dialect = MaterialDialect::Automatic;
 	const QString key = gameKey.trimmed().toLower();
-	// A plain "quake3" install may still run a derivative's mod; only the
-	// derivatives' own keys decide.
-	if (key == QStringLiteral("quake3") || !materialDialectFromId(key, &dialect)) {
+	// Plain "quake3" or "doom3" installs may still run a derivative's mod;
+	// only a specific derivative's own key pins the dialect automatically.
+	if (key == QStringLiteral("quake3") || key == QStringLiteral("doom3") || !materialDialectFromId(key, &dialect)) {
 		return MaterialDialect::Automatic;
 	}
 	return dialect;
@@ -421,6 +591,10 @@ QString materialColorSourceId(MaterialColorSource source)
 		return QStringLiteral("lightingSpecular");
 	case MaterialColorSource::Portal:
 		return QStringLiteral("portal");
+	case MaterialColorSource::Dot:
+		return QStringLiteral("dot");
+	case MaterialColorSource::OneMinusDot:
+		return QStringLiteral("oneMinusDot");
 	case MaterialColorSource::Skip:
 		return QStringLiteral("skip");
 	}
@@ -475,6 +649,10 @@ QString materialTexModKindId(MaterialTexModKind kind)
 		return QStringLiteral("entityTranslate");
 	case MaterialTexModKind::Swap:
 		return QStringLiteral("swap");
+	case MaterialTexModKind::Page:
+		return QStringLiteral("page");
+	case MaterialTexModKind::Offset:
+		return QStringLiteral("offset");
 	case MaterialTexModKind::Translate:
 		return QStringLiteral("translate");
 	case MaterialTexModKind::ScaleExpression:
@@ -615,6 +793,12 @@ QString materialDeformKindId(MaterialDeformKind kind)
 		return QStringLiteral("particle");
 	case MaterialDeformKind::Particle2:
 		return QStringLiteral("particle2");
+	case MaterialDeformKind::Corona:
+		return QStringLiteral("corona");
+	case MaterialDeformKind::Beam:
+		return QStringLiteral("beam");
+	case MaterialDeformKind::Jitter:
+		return QStringLiteral("jitter");
 	}
 	return QStringLiteral("wave");
 }
@@ -828,7 +1012,7 @@ bool MaterialDefinition::isLight() const
 	}
 	const QString key = materialLookupKey(name);
 	return key.startsWith(QStringLiteral("lights/")) || key.startsWith(QStringLiteral("fogs/"))
-		|| !lightFalloffImage.isEmpty() || fogLight || blendLight || ambientLight;
+		|| !lightFalloffImage.isEmpty() || fogLight || blendLight || ambientLight || ambientCubicLight || cubicLight;
 }
 
 bool MaterialDefinition::isSky() const
@@ -894,6 +1078,8 @@ bool MaterialDefinition::isAnimated() const
 		case MaterialDeformKind::Tube:
 		case MaterialDeformKind::Flare:
 		case MaterialDeformKind::EyeBall:
+		case MaterialDeformKind::Corona:
+		case MaterialDeformKind::Beam:
 		case MaterialDeformKind::Expand:
 		case MaterialDeformKind::MoveExpression:
 			break;
@@ -907,7 +1093,8 @@ bool MaterialDefinition::isAnimated() const
 		}
 	}
 	for (const MaterialStage& stage : stages) {
-		if (stage.imageKind == MaterialImageKind::Animation || stage.imageKind == MaterialImageKind::Video) {
+		if (stage.imageKind == MaterialImageKind::Animation || stage.imageKind == MaterialImageKind::Video
+			|| stage.imageKind == MaterialImageKind::SoundMap) {
 			return true;
 		}
 		if (stage.rgbGen.source == MaterialColorSource::Wave || stage.alphaGen.source == MaterialColorSource::Wave) {
@@ -919,6 +1106,7 @@ bool MaterialDefinition::isAnimated() const
 			case MaterialTexModKind::Rotate:
 			case MaterialTexModKind::Stretch:
 			case MaterialTexModKind::Turbulent:
+			case MaterialTexModKind::Page:
 				return true;
 			default:
 				break;
@@ -1042,6 +1230,17 @@ const MaterialTable* MaterialScript::findTable(const QString& tableName) const
 	return nullptr;
 }
 
+const MaterialGuideTemplate* MaterialScript::findGuide(const QString& guideName) const
+{
+	const QString key = guideName.trimmed().toLower();
+	for (const MaterialGuideTemplate& guide : guides) {
+		if (guide.name.toLower() == key) {
+			return &guide;
+		}
+	}
+	return nullptr;
+}
+
 QVector<MaterialDiagnostic> MaterialScript::allDiagnostics() const
 {
 	QVector<MaterialDiagnostic> all = diagnostics;
@@ -1117,6 +1316,19 @@ QJsonObject materialDefinitionJson(const MaterialDefinition& definition, bool in
 	}
 	if (!definition.lightFalloffImage.isEmpty()) {
 		object.insert(QStringLiteral("lightFalloffImage"), definition.lightFalloffImage);
+	}
+	if (!definition.surfaceType.isEmpty()) {
+		object.insert(QStringLiteral("surfaceType"), definition.surfaceType);
+	}
+	if (definition.hasClampTime) {
+		object.insert(QStringLiteral("clampTime"), definition.clampTime);
+	}
+	if (!definition.guideTemplate.isEmpty()) {
+		QJsonObject guide;
+		guide.insert(QStringLiteral("template"), definition.guideTemplate);
+		guide.insert(QStringLiteral("arguments"), stringsJson(definition.guideArguments));
+		guide.insert(QStringLiteral("expanded"), definition.guideExpanded);
+		object.insert(QStringLiteral("guide"), guide);
 	}
 	if (definition.sky.present) {
 		QJsonObject sky;
@@ -1305,7 +1517,7 @@ QJsonObject materialScriptJson(const MaterialScript& script, bool includeDirecti
 	QJsonObject object;
 	object.insert(QStringLiteral("path"), script.path);
 	object.insert(QStringLiteral("engine"), materialEngineId(script.engine));
-	if (script.engine == MaterialEngine::Quake3) {
+	if (script.engine == MaterialEngine::Quake3 || script.engine == MaterialEngine::Doom3) {
 		object.insert(QStringLiteral("dialect"), materialDialectId(script.dialect));
 	}
 	QJsonArray materials;
@@ -1326,6 +1538,18 @@ QJsonObject materialScriptJson(const MaterialScript& script, bool includeDirecti
 	if (!tables.isEmpty()) {
 		object.insert(QStringLiteral("tables"), tables);
 	}
+	QJsonArray guides;
+	for (const MaterialGuideTemplate& guide : script.guides) {
+		QJsonObject item;
+		item.insert(QStringLiteral("name"), guide.name);
+		item.insert(QStringLiteral("parameters"), stringsJson(guide.parameters));
+		item.insert(QStringLiteral("template"), guide.isTemplate);
+		item.insert(QStringLiteral("line"), guide.span.line);
+		guides.append(item);
+	}
+	if (!guides.isEmpty()) {
+		object.insert(QStringLiteral("guides"), guides);
+	}
 	QJsonArray diagnostics;
 	for (const MaterialDiagnostic& diagnostic : script.diagnostics) {
 		diagnostics.append(materialDiagnosticJson(diagnostic));
@@ -1344,6 +1568,14 @@ QStringList materialDefinitionSummaryLines(const MaterialDefinition& definition)
 		lines << QCoreApplication::translate("SlopStudioMaterials", "Source: %1, line %2").arg(definition.sourcePath).arg(definition.span.line);
 	} else if (!definition.sourcePath.isEmpty()) {
 		lines << QCoreApplication::translate("SlopStudioMaterials", "Source: %1").arg(definition.sourcePath);
+	}
+	if (!definition.guideTemplate.isEmpty()) {
+		const QString args = definition.guideArguments.join(QStringLiteral(", "));
+		lines << QCoreApplication::translate("SlopStudioMaterials", "Guide: %1(%2) (%3)")
+					 .arg(definition.guideTemplate, args,
+						 definition.guideExpanded
+							 ? QCoreApplication::translate("SlopStudioMaterials", "expanded")
+							 : QCoreApplication::translate("SlopStudioMaterials", "template not loaded"));
 	}
 	QStringList traits;
 	if (definition.isAnimated()) {
@@ -1384,6 +1616,8 @@ QStringList materialDefinitionSummaryLines(const MaterialDefinition& definition)
 						.arg(stage.animationFrames.join(QLatin1Char(' ')));
 		} else if (stage.imageKind == MaterialImageKind::Program) {
 			image = materialImageProgramText(definition.imagePrograms, stage.imageProgram);
+		} else if (stage.imageKind == MaterialImageKind::SoundMap) {
+			image = QStringLiteral("soundMap");
 		}
 		lines << QCoreApplication::translate("SlopStudioMaterials", "  Stage %1 (%2): %3, blend %4 %5")
 					 .arg(stage.index + 1)

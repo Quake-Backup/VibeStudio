@@ -108,6 +108,28 @@ QVector<CompiledTexMod> compileTexMods(const QVector<MaterialTexMod>& mods, doub
 			out.b = mod.wave.amplitude;
 			compiled.append(out);
 			break;
+		case MaterialTexModKind::Swap:
+			compiled.append(out);
+			break;
+		case MaterialTexModKind::Offset:
+			out.a = mod.values[0];
+			out.b = mod.values[1];
+			compiled.append(out);
+			break;
+		case MaterialTexModKind::Page: {
+			const int cols = std::max(1, static_cast<int>(std::round(mod.values[0])));
+			const int rows = std::max(1, static_cast<int>(std::round(mod.values[1])));
+			const int total = cols * rows;
+			const int frameIndex = total > 1 && mod.values[2] > 0.0
+				? static_cast<int>(std::max(0LL, static_cast<long long>(std::floor(time * mod.values[2]))) % total)
+				: 0;
+			out.a = 1.0 / cols;
+			out.b = 1.0 / rows;
+			out.c = static_cast<double>(frameIndex % cols) / cols;
+			out.d = static_cast<double>(frameIndex / cols) / rows;
+			compiled.append(out);
+			break;
+		}
 		default:
 			break;
 		}
@@ -152,6 +174,17 @@ void applyCompiledTexMods(const QVector<CompiledTexMod>& mods, double* s, double
 			*t += std::sin(t0 * (0.0625 * 2.0 * kPi) + mod.a) * mod.b;
 			break;
 		}
+		case MaterialTexModKind::Swap:
+			std::swap(*s, *t);
+			break;
+		case MaterialTexModKind::Offset:
+			*s += mod.a;
+			*t += mod.b;
+			break;
+		case MaterialTexModKind::Page:
+			*s = *s * mod.a + mod.c;
+			*t = *t * mod.b + mod.d;
+			break;
 		default:
 			break;
 		}

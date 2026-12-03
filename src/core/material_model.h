@@ -51,31 +51,49 @@ QString materialEngineGeneration(MaterialEngine engine);
 MaterialEngine materialEngineFromId(const QString& id);
 QVector<MaterialEngine> materialEngines();
 
-// Which idTech 3 game reads a Quake III shader script. They share the
-// format but not the keywords: each game drops a shader that uses a keyword
-// it does not know (tr_shader.c ParseShader and ParseStage of each GPL
-// release). They also differ in which of two scripts defining one name wins.
+// Which idTech 3 or idTech 4 game reads a shader or material script. Each
+// engine generation shares its script grammar across games, while individual
+// games add keywords, surface types, macros and image-loading rules.
 enum class MaterialDialect {
-	Automatic,      // worked out from the scripts' keywords
-	Quake3,         // Quake III Arena as ioquake3 runs it
-	Quake3Original, // Quake III Arena 1.32 as id Software released it
-	Wolfenstein,    // Return to Castle Wolfenstein (iortcw)
-	EnemyTerritory, // Wolfenstein: Enemy Territory
-	JediKnight,     // Jedi Knight II and Jedi Academy (OpenJK)
+	Automatic,       // worked out from the scripts' keywords (or the game install)
+	// idTech 3
+	Quake3,          // Quake III Arena (ioquake3, OpenArena, Quake Live, Tremulous)
+	Quake3Original,  // Quake III Arena 1.32 as id Software released it
+	Wolfenstein,     // Return to Castle Wolfenstein (iortcw / RealRTCW)
+	EnemyTerritory,  // Wolfenstein: Enemy Territory (ET: Legacy)
+	JediKnight,      // Raven idTech 3: Jedi Knight II, Jedi Academy, Elite Force, SoF2
+	UberTools,       // Ritual UberTools: MoHAA, FAKK 2, Alice, Elite Force II
+	DarkPlaces,      // DarkPlaces / Xonotic / Nexuiz
+	CallOfDuty,      // Call of Duty (2003) / United Offensive
+	// idTech 4
+	Doom3,           // Doom 3 (1.3.1 / dhewm3)
+	Doom3Bfg,        // Doom 3 BFG Edition / RBDOOM-3-BFG
+	Quake4,          // Quake 4 (OpenQ4)
+	Prey,            // Prey (2006)
+	TheDarkMod,      // The Dark Mod
+	QuakeWars,       // Enemy Territory: Quake Wars
+	Wolfenstein2009, // Wolfenstein (2009)
 };
 
-// "auto", "quake3", "quake3-1.32", "rtcw", "et", "jediknight".
+// "auto", "quake3", "quake3-1.32", "rtcw", "et", "jediknight", "ubertools",
+// "darkplaces", "cod1", "doom3", "doom3-bfg", "quake4", "prey", "darkmod",
+// "etqw", "wolf2009".
 QString materialDialectId(MaterialDialect dialect);
 QString materialDialectDisplayName(MaterialDialect dialect);
-// Accepts the ids above plus ioq3, q3a, wolf, wolfet, jk2, jka, openjk.
+// Accepts the ids above plus game keys and common aliases (ioq3, q3a, wolf,
+// wolfet, jk2, ja, jka, stvef, sof2, mohaa, fakk2, alice, ef2, xonotic, cod,
+// d3, bfg, rbdoom3bfg, q4, tdm, quakewars, wolf09, ...).
 bool materialDialectFromId(const QString& id, MaterialDialect* dialect);
-// Every dialect but Automatic.
-QVector<MaterialDialect> materialDialects();
-// The dialect a game installation key names (rtcw, et, jk2, jka, quake3),
-// Automatic when it names none.
+// Quake3 for idTech 3 dialects, Doom3 for idTech 4 dialects, Unknown for Automatic.
+MaterialEngine materialDialectEngine(MaterialDialect dialect);
+// Every dialect but Automatic, optionally filtered to one engine (Quake3 or Doom3).
+QVector<MaterialDialect> materialDialects(MaterialEngine engine = MaterialEngine::Unknown);
+// The dialect a game installation key names (rtcw, wolfet, jk2, ja, stvef,
+// sof2, mohaa, xonotic, cod1, doom3, quake4, prey, darkmod, etqw, wolf2009...),
+// Automatic when it names a generic/base install or none.
 MaterialDialect materialDialectForGameKey(const QString& gameKey);
 // True when the alphabetically last script defining a name wins (every
-// engine that concatenates scripts in reverse and finds the first match);
+// idTech 3 engine that concatenates scripts in reverse and finds the first match);
 // false for Quake III 1.32, whose shader text hash finds the first.
 bool materialDialectLastScriptWins(MaterialDialect dialect);
 
@@ -197,6 +215,8 @@ enum class MaterialColorSource {
 	LightingDiffuse,
 	LightingSpecular,
 	Portal,
+	Dot,
+	OneMinusDot,
 	Skip,
 };
 
@@ -249,6 +269,10 @@ enum class MaterialTexModKind {
 	EntityTranslate,
 	// Enemy Territory: swaps s and t.
 	Swap,
+	// DarkPlaces / Xonotic: sprite-sheet page (cols, rows, fps in values[0..2]).
+	Page,
+	// Ritual UberTools: static offset (s, t in values[0..1]).
+	Offset,
 	// Doom 3 stage transforms (expression arguments).
 	Translate, // also "scroll"
 	ScaleExpression,
@@ -345,11 +369,13 @@ struct MaterialStage {
 	QString imagePath;
 	QStringList animationFrames;
 	double animationFrequency = 0.0;
+	double animationPhase = 0.0;
 	int imageProgram = -1;
 	bool clamp = false;
 	bool zeroClamp = false;
 	bool alphaZeroClamp = false;
 	bool nearest = false;
+	bool noMipMaps = false;
 	bool videoLoop = false;
 	bool cameraCubeMap = false;
 	// Jedi Knight oneshotanimMap: the frames play once and hold the last.
@@ -393,6 +419,8 @@ struct MaterialStage {
 	// unused) and fragmentMap n's image program (-1 unset), by n, with
 	// whether each map is a cube map (1) or a camera cube map (2).
 	QVector<std::array<int, 4>> vertexParms;
+	// Quake 4 / Wolfenstein 2009 / ETQW / TDM fragmentParm inputs.
+	QVector<std::array<int, 4>> fragmentParms;
 	QVector<int> fragmentMaps;
 	QVector<int> fragmentMapCubes;
 	// Doom 3 `diffusemap x` and friends make a stage from one global
@@ -428,6 +456,10 @@ enum class MaterialDeformKind {
 	EyeBall,
 	Particle,
 	Particle2,
+	// Prey (2006) deforms.
+	Corona,
+	Beam,
+	Jitter,
 };
 
 QString materialDeformKindId(MaterialDeformKind kind);
@@ -517,6 +549,19 @@ struct MaterialTable {
 	// True for the procedural stand-ins used when the game's tables.mtr is
 	// not mounted.
 	bool generated = false;
+};
+
+// Quake 4 / Wolfenstein 2009 `guide` templates (`guides/*.guide`) and
+// ET: Quake Wars `template` blocks (`useTemplate <name>< args >`).
+struct MaterialGuideTemplate {
+	QString name;
+	QStringList parameters;
+	// Body inside `{ ... }` (without outer braces).
+	QString body;
+	QString sourcePath;
+	MaterialSourceSpan span;
+	// False for Quake 4 / Wolfenstein 2009 `guide`, true for ETQW `template`.
+	bool isTemplate = false;
 };
 
 // What idTech 1 and 2 know about a texture: animations, switches, flags and
@@ -636,14 +681,18 @@ struct MaterialDefinition {
 	bool noPicMip = false;
 	bool noMipMaps = false;
 	double tessSize = 0.0;
+	double clampTime = 0.0;
+	bool hasClampTime = false;
 	// Recognised boolean keywords such as "noshadows" or "translucent",
 	// lower case.
 	QStringList flags;
-	// Doom 3 lights.
+	// Doom 3 / idTech 4 lights.
 	QString lightFalloffImage;
 	bool fogLight = false;
 	bool blendLight = false;
 	bool ambientLight = false;
+	bool ambientCubicLight = false;
+	bool cubicLight = false;
 	bool translucent = false;
 	// Doom 3 coverage: "opaque", "perforated" or "translucent".
 	QString coverage;
@@ -658,9 +707,12 @@ struct MaterialDefinition {
 	// missing image and draws its default shader instead; Doom 3 marks a
 	// material with an unknown keyword as defaulted. The preview follows.
 	QString engineRejection;
-	// A Quake 4 guide instance: the template's name and its arguments.
+	// A Quake 4 / Wolfenstein 2009 guide instance: template name, arguments,
+	// whether a loaded guide expanded it, and the expanded material text.
 	QString guideTemplate;
 	QStringList guideArguments;
+	bool guideExpanded = false;
+	QString guideSourceText;
 
 	[[nodiscard]] bool hasFlag(const QString& flag) const;
 	// A Doom 3 light shader: its name starts with lights/ or fogs/, or it
@@ -681,18 +733,19 @@ struct MaterialDefinition {
 struct MaterialScript {
 	QString path;
 	MaterialEngine engine = MaterialEngine::Unknown;
-	// The Quake III game the script was read for; never Automatic once
-	// parsed. Doom 3 scripts keep Quake3.
+	// The game dialect the script was read for; never Automatic once parsed.
 	MaterialDialect dialect = MaterialDialect::Quake3;
 	QString text;
 	QVector<MaterialDefinition> materials;
 	QVector<MaterialTable> tables;
+	QVector<MaterialGuideTemplate> guides;
 	// Script-level problems; per-material ones live on each definition.
 	QVector<MaterialDiagnostic> diagnostics;
 
 	[[nodiscard]] int indexOf(const QString& materialName) const;
 	[[nodiscard]] const MaterialDefinition* find(const QString& materialName) const;
 	[[nodiscard]] const MaterialTable* findTable(const QString& tableName) const;
+	[[nodiscard]] const MaterialGuideTemplate* findGuide(const QString& guideName) const;
 	// Every diagnostic, script-level first, then each material's.
 	[[nodiscard]] QVector<MaterialDiagnostic> allDiagnostics() const;
 };

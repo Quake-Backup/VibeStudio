@@ -217,20 +217,25 @@ QByteArray sharedGeneratedColormap(const QString& kind, const QVector<QRgb>& pal
 	return colormap;
 }
 
-// Doom 3 image program functions, matched once per node instead of per pixel.
+// Doom 3 / idTech 4 image program functions, matched once per node instead of per pixel.
 enum class ProgramFunction {
 	Other,
 	Scale,
+	Bias,
 	InvertAlpha,
 	InvertColor,
 	MakeIntensity,
 	MakeAlpha,
+	Desaturate,
 };
 
 ProgramFunction programFunction(const QString& function)
 {
 	if (function == QStringLiteral("scale")) {
 		return ProgramFunction::Scale;
+	}
+	if (function == QStringLiteral("bias")) {
+		return ProgramFunction::Bias;
 	}
 	if (function == QStringLiteral("invertalpha")) {
 		return ProgramFunction::InvertAlpha;
@@ -243,6 +248,9 @@ ProgramFunction programFunction(const QString& function)
 	}
 	if (function == QStringLiteral("makealpha")) {
 		return ProgramFunction::MakeAlpha;
+	}
+	if (function == QStringLiteral("desaturate")) {
+		return ProgramFunction::Desaturate;
 	}
 	return ProgramFunction::Other;
 }
@@ -849,7 +857,16 @@ QImage Resolver::evaluateProgram(int nodeIndex, QString* status, QString* note, 
 	if (function == QStringLiteral("heightmap")) {
 		return doom3HeightmapToNormalMap(first, node.numbers.value(0, 1.0));
 	}
-	if (function == QStringLiteral("addnormals") || function == QStringLiteral("add")) {
+	if (function == QStringLiteral("downsize")) {
+		const int factor = std::max(1, static_cast<int>(std::round(node.numbers.value(0, 2.0))));
+		if (factor > 1) {
+			return first.scaled(std::max(1, first.width() / factor), std::max(1, first.height() / factor), Qt::IgnoreAspectRatio,
+				Qt::SmoothTransformation);
+		}
+		return first;
+	}
+	if (function == QStringLiteral("addnormals") || function == QStringLiteral("add") || function == QStringLiteral("combinealpha")
+		|| function == QStringLiteral("alpha")) {
 		QImage second = evaluateProgram(node.children.value(1, -1), status, note, depth + 1);
 		if (second.isNull()) {
 			return {};
@@ -858,11 +875,32 @@ QImage Resolver::evaluateProgram(int nodeIndex, QString* status, QString* note, 
 		if (function == QStringLiteral("addnormals")) {
 			return doom3AddNormalMaps(first, second);
 		}
-		// R_ImageAdd: a saturating add per channel, the second image point
-		// sampled to the first's size.
 		if (second.size() != first.size()) {
 			second = second.scaled(first.size(), Qt::IgnoreAspectRatio, Qt::FastTransformation);
 		}
+		if (function == QStringLiteral("combinealpha") || function == QStringLiteral("alpha")) {
+			bool hasVaryingAlpha = false;
+			for (int y = 0; y < second.height() && !hasVaryingAlpha; ++y) {
+				const auto* b = reinterpret_cast<const QRgb*>(second.constScanLine(y));
+				for (int x = 0; x < second.width(); ++x) {
+					if (qAlpha(b[x]) != 255) {
+						hasVaryingAlpha = true;
+						break;
+					}
+				}
+			}
+			for (int y = 0; y < first.height(); ++y) {
+				auto* a = reinterpret_cast<QRgb*>(first.scanLine(y));
+				const auto* b = reinterpret_cast<const QRgb*>(second.constScanLine(y));
+				for (int x = 0; x < first.width(); ++x) {
+					const int alpha = hasVaryingAlpha ? qAlpha(b[x]) : (qRed(b[x]) + qGreen(b[x]) + qBlue(b[x])) / 3;
+					a[x] = rgba(qRed(a[x]), qGreen(a[x]), qBlue(a[x]), alpha);
+				}
+			}
+			return first;
+		}
+		// R_ImageAdd: a saturating add per channel, the second image point
+		// sampled to the first's size.
 		for (int y = 0; y < first.height(); ++y) {
 			auto* a = reinterpret_cast<QRgb*>(first.scanLine(y));
 			const auto* b = reinterpret_cast<const QRgb*>(second.constScanLine(y));
@@ -880,6 +918,12 @@ QImage Resolver::evaluateProgram(int nodeIndex, QString* status, QString* note, 
 		return first;
 	}
 	const double scales[4] = {node.numbers.value(0, 1.0), node.numbers.value(1, 1.0), node.numbers.value(2, 1.0), node.numbers.value(3, 1.0)};
+	const bool uniformBias = node.numbers.size() == 1;
+	const double biases[4] = {node.numbers.value(0, 0.0) * 255.0,
+		(uniformBias ? node.numbers.value(0, 0.0) : node.numbers.value(1, 0.0)) * 255.0,
+		(uniformBias ? node.numbers.value(0, 0.0) : node.numbers.value(2, 0.0)) * 255.0,
+		(uniformBias ? 0.0 : node.numbers.value(3, 0.0)) * 255.0};
+	const double desaturateAmount = std::clamp(node.numbers.value(0, 1.0), 0.0, 1.0);
 	// R_ImageScale casts to a byte before clamping, so values above 255 wrap.
 	const auto scaled = [&scales](int value, int at) {
 		return static_cast<int>(static_cast<unsigned char>(static_cast<int>(value * scales[at])));
@@ -891,6 +935,10 @@ QImage Resolver::evaluateProgram(int nodeIndex, QString* status, QString* note, 
 			switch (kind) {
 			case ProgramFunction::Scale:
 				line[x] = qRgba(scaled(qRed(c), 0), scaled(qGreen(c), 1), scaled(qBlue(c), 2), scaled(qAlpha(c), 3));
+				break;
+			case ProgramFunction::Bias:
+				line[x] = rgba(qRed(c) + static_cast<int>(std::round(biases[0])), qGreen(c) + static_cast<int>(std::round(biases[1])),
+					qBlue(c) + static_cast<int>(std::round(biases[2])), qAlpha(c) + static_cast<int>(std::round(biases[3])));
 				break;
 			case ProgramFunction::InvertAlpha:
 				line[x] = qRgba(qRed(c), qGreen(c), qBlue(c), 255 - qAlpha(c));
@@ -904,6 +952,14 @@ QImage Resolver::evaluateProgram(int nodeIndex, QString* status, QString* note, 
 			case ProgramFunction::MakeAlpha:
 				line[x] = qRgba(255, 255, 255, (qRed(c) + qGreen(c) + qBlue(c)) / 3);
 				break;
+			case ProgramFunction::Desaturate: {
+				const double grey = 0.299 * qRed(c) + 0.587 * qGreen(c) + 0.114 * qBlue(c);
+				const int r = static_cast<int>(std::round(qRed(c) + (grey - qRed(c)) * desaturateAmount));
+				const int g = static_cast<int>(std::round(qGreen(c) + (grey - qGreen(c)) * desaturateAmount));
+				const int b = static_cast<int>(std::round(qBlue(c) + (grey - qBlue(c)) * desaturateAmount));
+				line[x] = rgba(r, g, b, qAlpha(c));
+				break;
+			}
 			case ProgramFunction::Other:
 				break;
 			}
@@ -997,10 +1053,36 @@ void Resolver::resolveDoom3()
 			store(reference, loadDoom3LeafTexture(node.path));
 			return;
 		}
+		const auto recordProgramLeaves = [&]() {
+			// Record lightweight metadata for resolved program leaves so the
+			// Images tab and `material inspect` show their resolved path and
+			// dimensions without charging full-resolution leaf pixels against
+			// the decoded texture memory budget.
+			for (const QString& leaf : materialImageProgramImages(m_definition.imagePrograms, program)) {
+				const QString leafKey = materialImageKey(leaf);
+				if (leaf.isEmpty() || leaf.startsWith(QLatin1Char('_')) || m_set->textures.contains(leafKey)
+					|| m_set->programLeaves.contains(leafKey)) {
+					continue;
+				}
+				const MaterialTexturePtr leafTexture = loadDoom3LeafTexture(leaf);
+				if (leafTexture && leafTexture->usable()) {
+					MaterialImageLeaf info;
+					info.width = leafTexture->width;
+					info.height = leafTexture->height;
+					info.reference = leaf;
+					info.path = leafTexture->path;
+					info.status = leafTexture->status;
+					info.note = leafTexture->note;
+					info.thumbnail = leafTexture->toImage().scaled(32, 32, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+					m_set->programLeaves.insert(leafKey, info);
+				}
+			}
+		};
 		// Program results are cached like images, under their program text.
 		const QString cacheName = QStringLiteral("program:") + reference;
 		if (const MaterialTexturePtr hit = cached(cacheName)) {
 			store(reference, hit);
+			recordProgramLeaves();
 			return;
 		}
 		QString status = QStringLiteral("program");
@@ -1022,6 +1104,7 @@ void Resolver::resolveDoom3()
 		texture->buildMips();
 		remember(cacheName, texture);
 		store(reference, texture);
+		recordProgramLeaves();
 	};
 	for (const MaterialStage& stage : m_definition.stages) {
 		if (cancelled()) {
@@ -1597,6 +1680,12 @@ MaterialVideoPtr MaterialImageSet::findVideo(const QString& reference) const
 	return videos.value(materialImageKey(reference));
 }
 
+const MaterialImageLeaf* MaterialImageSet::findProgramLeaf(const QString& reference) const
+{
+	const auto found = programLeaves.constFind(materialImageKey(reference));
+	return found != programLeaves.constEnd() ? &found.value() : nullptr;
+}
+
 QStringList materialVideoCandidates(const QString& reference)
 {
 	QString name = reference.trimmed();
@@ -1658,9 +1747,22 @@ MaterialImageExtensionRule materialImageExtensionRule(MaterialDialect dialect)
 		return MaterialImageExtensionRule::Quake3Original;
 	case MaterialDialect::JediKnight:
 		return MaterialImageExtensionRule::JediKnight;
+	case MaterialDialect::UberTools:
+		return MaterialImageExtensionRule::UberTools;
+	case MaterialDialect::DarkPlaces:
+		return MaterialImageExtensionRule::DarkPlaces;
+	case MaterialDialect::CallOfDuty:
+		return MaterialImageExtensionRule::CallOfDuty;
 	case MaterialDialect::Automatic:
 	case MaterialDialect::Quake3:
 	case MaterialDialect::Wolfenstein:
+	case MaterialDialect::Doom3:
+	case MaterialDialect::Doom3Bfg:
+	case MaterialDialect::Quake4:
+	case MaterialDialect::Prey:
+	case MaterialDialect::TheDarkMod:
+	case MaterialDialect::QuakeWars:
+	case MaterialDialect::Wolfenstein2009:
 		break;
 	}
 	return MaterialImageExtensionRule::Ioquake3;
@@ -1678,13 +1780,27 @@ QStringList materialImageCandidates(MaterialEngine engine, const QString& refere
 	const QString suffix = suffixOf(path);
 	const QString base = suffix.isEmpty() ? path : withoutSuffix(path);
 	if (engine == MaterialEngine::Doom3) {
-		// R_LoadImage: lower case, .tga by default with a .jpg retry.
+		// idTech 4 R_LoadImage: lower case, .tga with a .jpg retry, plus the
+		// precompressed dds/<path>.dds mirror used by Doom 3, Quake 4, Prey,
+		// The Dark Mod, ETQW and Wolfenstein (2009), and .dds / .png ports.
 		const QString lower = path.toLower();
+		const QString lowerBase = base.toLower();
+		const QString ddsMirror = lowerBase.startsWith(QStringLiteral("dds/"))
+			? lowerBase + QStringLiteral(".dds")
+			: QStringLiteral("dds/") + lowerBase + QStringLiteral(".dds");
 		if (suffix.isEmpty() || suffix == QStringLiteral("tga")) {
-			add(base.toLower() + QStringLiteral(".tga"));
-			add(base.toLower() + QStringLiteral(".jpg"));
+			add(lowerBase + QStringLiteral(".tga"));
+			add(lowerBase + QStringLiteral(".jpg"));
+			add(ddsMirror);
+			add(lowerBase + QStringLiteral(".dds"));
+			add(lowerBase + QStringLiteral(".png"));
 		} else {
 			add(lower);
+			add(ddsMirror);
+			add(lowerBase + QStringLiteral(".dds"));
+			add(lowerBase + QStringLiteral(".tga"));
+			add(lowerBase + QStringLiteral(".jpg"));
+			add(lowerBase + QStringLiteral(".png"));
 		}
 		return candidates;
 	}
@@ -1706,6 +1822,34 @@ QStringList materialImageCandidates(MaterialEngine engine, const QString& refere
 				add(path);
 			}
 			for (const QString& extension : loaders) {
+				add(base + QLatin1Char('.') + extension);
+			}
+			return candidates;
+		}
+		case MaterialImageExtensionRule::UberTools: {
+			if (!suffix.isEmpty()) {
+				add(path);
+			}
+			for (const QString& extension : {QStringLiteral("tga"), QStringLiteral("jpg"), QStringLiteral("ftx"), QStringLiteral("png")}) {
+				add(base + QLatin1Char('.') + extension);
+			}
+			return candidates;
+		}
+		case MaterialImageExtensionRule::DarkPlaces: {
+			if (!suffix.isEmpty()) {
+				add(path);
+			}
+			for (const QString& extension :
+				{QStringLiteral("tga"), QStringLiteral("png"), QStringLiteral("jpg"), QStringLiteral("dds"), QStringLiteral("pcx")}) {
+				add(base + QLatin1Char('.') + extension);
+			}
+			return candidates;
+		}
+		case MaterialImageExtensionRule::CallOfDuty: {
+			if (!suffix.isEmpty()) {
+				add(path);
+			}
+			for (const QString& extension : {QStringLiteral("dds"), QStringLiteral("tga"), QStringLiteral("jpg")}) {
 				add(base + QLatin1Char('.') + extension);
 			}
 			return candidates;

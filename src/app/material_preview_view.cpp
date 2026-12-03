@@ -301,6 +301,7 @@ void MaterialPreviewView::paintEvent(QPaintEvent*)
 		}
 		painter.drawText(area, Qt::AlignCenter | Qt::TextWordWrap, text);
 	}
+	int topChipY = 8;
 	if (m_hasMaterial && m_result.fallback) {
 		// The engine would not draw this material; say so on the image, not
 		// by colour alone.
@@ -311,7 +312,7 @@ void MaterialPreviewView::paintEvent(QPaintEvent*)
 		const QFontMetrics metrics(font);
 		const int pad = 6;
 		QRect chip(0, 0, metrics.horizontalAdvance(text) + pad * 2 + 14, metrics.height() + pad);
-		chip.moveTopLeft(layoutDirection() == Qt::RightToLeft ? QPoint(width() - chip.width() - 8, 8) : QPoint(8, 8));
+		chip.moveTopLeft(layoutDirection() == Qt::RightToLeft ? QPoint(width() - chip.width() - 8, topChipY) : QPoint(8, topChipY));
 		painter.setRenderHint(QPainter::Antialiasing, true);
 		painter.setPen(Qt::NoPen);
 		painter.setBrush(colors.panelRaised);
@@ -323,6 +324,38 @@ void MaterialPreviewView::paintEvent(QPaintEvent*)
 		painter.drawText(chip.adjusted(layoutDirection() == Qt::RightToLeft ? pad : pad + 14, 0,
 							 layoutDirection() == Qt::RightToLeft ? -(pad + 14) : -pad, 0),
 			Qt::AlignVCenter | Qt::AlignLeading, text);
+		topChipY = chip.bottom() + 6;
+	}
+	if (m_hasMaterial && (m_options.channel != MaterialPreviewChannel::Final || m_options.soloStage >= 0)) {
+		QStringList parts;
+		if (m_options.channel != MaterialPreviewChannel::Final) {
+			parts << tr("Channel: %1").arg(materialPreviewChannelDisplayName(m_options.channel));
+		}
+		if (m_options.soloStage >= 0) {
+			parts << (m_options.soloStageUpTo ? tr("Stages 1-%1").arg(m_options.soloStage + 1) : tr("Solo: Stage %1").arg(m_options.soloStage + 1));
+		}
+		const QString text = parts.join(QStringLiteral(" · "));
+		QFont font = painter.font();
+		font.setBold(true);
+		painter.setFont(font);
+		const QFontMetrics metrics(font);
+		const int pad = 6;
+		const int maxWidth = std::max(40, width() - 16);
+		const QString shown = metrics.elidedText(text, Qt::ElideRight, std::max(24, maxWidth - pad * 2 - 14));
+		QRect chip(0, 0, std::min(maxWidth, metrics.horizontalAdvance(shown) + pad * 2 + 14), metrics.height() + pad);
+		chip.moveTopLeft(layoutDirection() == Qt::RightToLeft ? QPoint(width() - chip.width() - 8, topChipY) : QPoint(8, topChipY));
+		painter.setRenderHint(QPainter::Antialiasing, true);
+		painter.setPen(QPen(colors.borderStrong, 1));
+		painter.setBrush(colors.panelRaised);
+		painter.drawRoundedRect(QRectF(chip).adjusted(0.5, 0.5, -0.5, -0.5), 4, 4);
+		painter.setPen(Qt::NoPen);
+		painter.setBrush(colors.accent);
+		const QRect mark(layoutDirection() == Qt::RightToLeft ? chip.right() - pad - 8 : chip.left() + pad, chip.center().y() - 4, 8, 8);
+		painter.drawRect(mark);
+		painter.setPen(colors.text);
+		painter.drawText(chip.adjusted(layoutDirection() == Qt::RightToLeft ? pad : pad + 14, 0,
+							 layoutDirection() == Qt::RightToLeft ? -(pad + 14) : -pad, 0),
+			Qt::AlignVCenter | Qt::AlignLeading, shown);
 	}
 	if (hasFocus()) {
 		const StudioThemeTokens& tokens = currentStudioTheme();
@@ -507,6 +540,14 @@ void MaterialPreviewView::refreshAccessibleDescription()
 								: tr("%1 (%2) on a %3 shape, paused at %4 seconds.")
 									  .arg(m_definition.name, materialEngineDisplayName(m_definition.engine), shape)
 									  .arg(m_time, 0, 'f', 1);
+		if (m_options.channel != MaterialPreviewChannel::Final) {
+			description += QLatin1Char(' ') + tr("Inspecting %1 channel.").arg(materialPreviewChannelDisplayName(m_options.channel));
+		}
+		if (m_options.soloStage >= 0) {
+			description += QLatin1Char(' ')
+				+ (m_options.soloStageUpTo ? tr("Previewing stages 1 through %1.").arg(m_options.soloStage + 1)
+										   : tr("Soloing stage %1.").arg(m_options.soloStage + 1));
+		}
 		if (!m_result.renderer.isEmpty()) {
 			description += QLatin1Char(' ') + tr("Drawn with %1.").arg(m_result.renderer);
 		}

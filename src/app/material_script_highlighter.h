@@ -24,6 +24,8 @@ public:
 
 	void setTextKind(MaterialTextKind kind);
 	[[nodiscard]] MaterialTextKind textKind() const { return m_kind; }
+	void setDialect(MaterialDialect dialect);
+	[[nodiscard]] MaterialDialect dialect() const { return m_dialect; }
 	void setTheme(const StudioSyntaxTheme& theme);
 	// Problems by 1-based line; a column of 0 marks the whole line.
 	void setDiagnostics(const QVector<MaterialDiagnostic>& diagnostics);
@@ -32,6 +34,7 @@ protected:
 	void highlightBlock(const QString& text) override;
 
 private:
+	void rebuildKeywords();
 	void rebuildFormats();
 	void highlightScript(const QString& text);
 	void highlightSwantbls(const QString& text);
@@ -40,6 +43,7 @@ private:
 	void underlineDiagnostics(const QString& text);
 
 	MaterialTextKind m_kind = MaterialTextKind::None;
+	MaterialDialect m_dialect = MaterialDialect::Automatic;
 	StudioSyntaxTheme m_theme;
 	QSet<QString> m_global;
 	QSet<QString> m_stage;

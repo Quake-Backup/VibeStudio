@@ -8,8 +8,11 @@
 //      mode.w alpha-tested stages in samplerInfo 0..3 passes (params[k].x is its
 //      threshold, params[k].y its colour's alpha)
 //   1  an interaction (see interaction() for its flags)
-//   2  a regular stage (see stage())
+//   2  a regular stage (see stage(); flag 1024 outputs alpha as greyscale)
 //   3  a light material's stage over the test surface
+//   4  UV grid inspection (flag 1 applies matrix 6)
+//   5  normal map inspection (flag 4 samples tangent-space bump in slot 0 / matrix 0;
+//      flag 8 shows world/geometry normal; otherwise flat tangent normal)
 
 #include "material_common.glsl"
 
@@ -246,7 +249,41 @@ vec4 stage()
 	if (flag(8)) {
 		fragment = vec4(0.0);
 	}
+	if (flag(1024)) {
+		float alpha = clamp(fragment.a, 0.0, 1.0);
+		return vec4(alpha, alpha, alpha, 1.0);
+	}
 	return fragment;
+}
+
+vec4 uvGrid()
+{
+	vec2 uv = flag(1) ? applyMatrix(6, vTexCoord.xy) : vTexCoord.xy;
+	vec2 cell = fract(uv * 4.0);
+	bool minor = wrapIndex(int(floor(uv.x * 4.0)) + int(floor(uv.y * 4.0)), 2) == 0;
+	bool major = wrapIndex(int(floor(uv.x)) + int(floor(uv.y)), 2) == 0;
+	float gridLine = (cell.x < 0.05 || cell.y < 0.05) ? 1.0 : 0.0;
+	vec2 tile = fract(uv);
+	float tileEdge = (tile.x < 0.025 || tile.y < 0.025) ? 1.0 : 0.0;
+	vec3 base = minor ? (major ? vec3(0.74, 0.77, 0.82) : vec3(0.64, 0.68, 0.74))
+					  : (major ? vec3(0.28, 0.31, 0.36) : vec3(0.21, 0.24, 0.28));
+	base = mix(base, vec3(tile.x, tile.y, 0.35), 0.26);
+	base = mix(base, vec3(0.12, 0.14, 0.17), gridLine * 0.45);
+	base = mix(base, vec3(0.91, 0.52, 0.10), tileEdge);
+	return vec4(base, 1.0);
+}
+
+vec4 normalView()
+{
+	if (flag(4)) {
+		vec3 sampled = sampleSlot(0, applyMatrix(0, vTexCoord.xy), flag(1), 0.0).rgb * 2.0 - 1.0;
+		vec3 n = length(sampled) > 1.0e-5 ? normalize(sampled) : vec3(0.0, 0.0, 1.0);
+		return vec4(n * 0.5 + 0.5, 1.0);
+	}
+	if (flag(8)) {
+		return vec4(normalize(vNormal) * 0.5 + 0.5, 1.0);
+	}
+	return vec4(0.5, 0.5, 1.0, 1.0);
 }
 
 // Flags: 1 projection image, 2 falloff image, 4 an ambient light (no
@@ -301,6 +338,14 @@ void main()
 	}
 	if (program == 2) {
 		outColor = stage();
+		return;
+	}
+	if (program == 4) {
+		outColor = uvGrid();
+		return;
+	}
+	if (program == 5) {
+		outColor = normalView();
 		return;
 	}
 	outColor = lightStage();

@@ -45,35 +45,58 @@ void MaterialScriptHighlighter::setTextKind(MaterialTextKind kind)
 		return;
 	}
 	m_kind = kind;
+	rebuildKeywords();
+	rehighlight();
+}
+
+void MaterialScriptHighlighter::setDialect(MaterialDialect dialect)
+{
+	if (dialect == m_dialect) {
+		return;
+	}
+	m_dialect = dialect;
+	if (m_kind == MaterialTextKind::Quake3Shader || m_kind == MaterialTextKind::Doom3Material) {
+		rebuildKeywords();
+		rehighlight();
+	}
+}
+
+void MaterialScriptHighlighter::rebuildKeywords()
+{
 	m_global.clear();
 	m_stage.clear();
 	m_values.clear();
-	const MaterialEngine engine = kind == MaterialTextKind::Doom3Material ? MaterialEngine::Doom3 : MaterialEngine::Quake3;
-	if (kind == MaterialTextKind::Quake3Shader || kind == MaterialTextKind::Doom3Material) {
-		for (const QString& word : materialGlobalKeywords(engine)) {
+	const MaterialEngine engine = m_kind == MaterialTextKind::Doom3Material ? MaterialEngine::Doom3 : MaterialEngine::Quake3;
+	if (m_kind == MaterialTextKind::Quake3Shader || m_kind == MaterialTextKind::Doom3Material) {
+		for (const QString& word : materialGlobalKeywords(engine, m_dialect)) {
 			m_global.insert(word.toLower());
 		}
-		for (const QString& word : materialStageKeywords(engine)) {
+		for (const QString& word : materialStageKeywords(engine, m_dialect)) {
 			m_stage.insert(word.toLower());
 		}
-		static const QStringList values {QStringLiteral("add"), QStringLiteral("filter"), QStringLiteral("blend"), QStringLiteral("sin"),
-			QStringLiteral("square"), QStringLiteral("triangle"), QStringLiteral("sawtooth"), QStringLiteral("inversesawtooth"),
-			QStringLiteral("noise"), QStringLiteral("identity"), QStringLiteral("identitylighting"), QStringLiteral("vertex"),
-			QStringLiteral("exactvertex"), QStringLiteral("lightingdiffuse"), QStringLiteral("lightingspecular"), QStringLiteral("wave"),
-			QStringLiteral("const"), QStringLiteral("entity"), QStringLiteral("oneminusentity"), QStringLiteral("portal"),
+		static const QStringList values {QStringLiteral("add"), QStringLiteral("filter"), QStringLiteral("blend"), QStringLiteral("alphaadd"),
+			QStringLiteral("sin"), QStringLiteral("square"), QStringLiteral("triangle"), QStringLiteral("sawtooth"),
+			QStringLiteral("inversesawtooth"), QStringLiteral("noise"), QStringLiteral("identity"), QStringLiteral("identitylighting"),
+			QStringLiteral("vertex"), QStringLiteral("exactvertex"), QStringLiteral("lightingdiffuse"), QStringLiteral("lightingdiffuseentity"),
+			QStringLiteral("lightingspecular"), QStringLiteral("wave"), QStringLiteral("const"), QStringLiteral("entity"),
+			QStringLiteral("oneminusentity"), QStringLiteral("portal"), QStringLiteral("dot"), QStringLiteral("oneminusdot"),
 			QStringLiteral("environment"), QStringLiteral("base"), QStringLiteral("lightmap"), QStringLiteral("scroll"), QStringLiteral("scale"),
-			QStringLiteral("rotate"), QStringLiteral("stretch"), QStringLiteral("transform"), QStringLiteral("turb"), QStringLiteral("none"),
-			QStringLiteral("twosided"), QStringLiteral("back"), QStringLiteral("front"), QStringLiteral("disable"), QStringLiteral("gt0"),
-			QStringLiteral("lt128"), QStringLiteral("ge128"), QStringLiteral("equal"), QStringLiteral("lequal"), QStringLiteral("time"),
-			QStringLiteral("diffusemap"), QStringLiteral("bumpmap"), QStringLiteral("specularmap"), QStringLiteral("modulate"),
-			QStringLiteral("normal"), QStringLiteral("reflect"), QStringLiteral("skybox"), QStringLiteral("wobblesky"), QStringLiteral("clamp"),
-			QStringLiteral("zeroclamp"), QStringLiteral("alphazeroclamp"), QStringLiteral("nearest"), QStringLiteral("linear"),
-			QStringLiteral("snap"), QStringLiteral("highquality"), QStringLiteral("forcehighquality"), QStringLiteral("nopicmip")};
+			QStringLiteral("rotate"), QStringLiteral("stretch"), QStringLiteral("transform"), QStringLiteral("turb"), QStringLiteral("swap"),
+			QStringLiteral("offset"), QStringLiteral("page"), QStringLiteral("entitytranslate"), QStringLiteral("none"), QStringLiteral("twosided"),
+			QStringLiteral("back"), QStringLiteral("front"), QStringLiteral("disable"), QStringLiteral("gt0"), QStringLiteral("lt128"),
+			QStringLiteral("ge128"), QStringLiteral("equal"), QStringLiteral("lequal"), QStringLiteral("time"), QStringLiteral("diffusemap"),
+			QStringLiteral("bumpmap"), QStringLiteral("specularmap"), QStringLiteral("modulate"), QStringLiteral("normal"), QStringLiteral("reflect"),
+			QStringLiteral("skybox"), QStringLiteral("wobblesky"), QStringLiteral("clamp"), QStringLiteral("zeroclamp"),
+			QStringLiteral("alphazeroclamp"), QStringLiteral("nearest"), QStringLiteral("linear"), QStringLiteral("snap"),
+			QStringLiteral("highquality"), QStringLiteral("forcehighquality"), QStringLiteral("nopicmip"), QStringLiteral("nomipmaps"),
+			QStringLiteral("soundmap"), QStringLiteral("heightmap"), QStringLiteral("addnormals"), QStringLiteral("smoothnormals"),
+			QStringLiteral("invertalpha"), QStringLiteral("invertcolor"), QStringLiteral("makeintensity"), QStringLiteral("makealpha"),
+			QStringLiteral("downsize"), QStringLiteral("bias"), QStringLiteral("desaturate"), QStringLiteral("combinealpha"), QStringLiteral("alpha"),
+			QStringLiteral("corona"), QStringLiteral("beam"), QStringLiteral("jitter")};
 		for (const QString& value : values) {
 			m_values.insert(value);
 		}
 	}
-	rehighlight();
 }
 
 void MaterialScriptHighlighter::setTheme(const StudioSyntaxTheme& theme)
@@ -227,13 +250,17 @@ void MaterialScriptHighlighter::highlightScript(const QString& text)
 		if (isNumber(token)) {
 			setFormat(i, end - i, m_number);
 		} else if (depth == 0) {
-			// Outside braces: material names and Doom 3 decl kinds.
-			const bool decl = doom3 && (lower == QStringLiteral("table") || lower == QStringLiteral("material") || lower == QStringLiteral("guide"));
+			// Outside braces: material names and idTech 4 decl kinds.
+			const bool decl = doom3
+				&& (lower == QStringLiteral("table") || lower == QStringLiteral("material") || lower == QStringLiteral("guide")
+					|| lower == QStringLiteral("template"));
 			setFormat(i, end - i, decl ? m_keyword : m_name);
-		} else if (firstWord && depth == 1 && (m_global.contains(lower) || lower.startsWith(QStringLiteral("q3map_"))
-						|| lower.startsWith(QStringLiteral("qer_")))) {
+		} else if (firstWord && depth == 1
+			&& (m_global.contains(lower) || lower.startsWith(QStringLiteral("q3map_")) || lower.startsWith(QStringLiteral("qer_"))
+				|| lower.startsWith(QStringLiteral("dp_")) || lower.startsWith(QStringLiteral("matter_"))
+				|| lower.startsWith(QStringLiteral("surftype")) || lower == QStringLiteral("parameters") || lower == QStringLiteral("usetemplate"))) {
 			setFormat(i, end - i, m_keyword);
-		} else if (firstWord && depth >= 2 && m_stage.contains(lower)) {
+		} else if (firstWord && depth >= 2 && (m_stage.contains(lower) || lower == QStringLiteral("nextbundle"))) {
 			setFormat(i, end - i, m_stageKeyword);
 		} else if (m_values.contains(lower) || lower.startsWith(QStringLiteral("gl_")) || lower.startsWith(QLatin1Char('$'))
 			|| (lower.startsWith(QLatin1Char('_')) && lower.size() > 1)) {

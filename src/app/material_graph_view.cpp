@@ -87,7 +87,7 @@ QColor portColor(MaterialGraphPortType type, const StudioThemeColors& colors)
 QColor kindColor(const QString& kind, const StudioThemeColors& colors)
 {
 	static const QStringList images {QStringLiteral("image"), QStringLiteral("animmap"), QStringLiteral("lightmap"), QStringLiteral("video"),
-		QStringLiteral("cube"), QStringLiteral("program"), QStringLiteral("frame"), QStringLiteral("patch")};
+		QStringLiteral("cube"), QStringLiteral("soundmap"), QStringLiteral("program"), QStringLiteral("frame"), QStringLiteral("patch")};
 	static const QStringList coordinates {QStringLiteral("tcgen"), QStringLiteral("tcmod"), QStringLiteral("transform"), QStringLiteral("texgen")};
 	static const QStringList colours {QStringLiteral("rgbgen"), QStringLiteral("alphagen"), QStringLiteral("color"), QStringLiteral("alphatest"),
 		QStringLiteral("condition")};
@@ -138,6 +138,9 @@ QString kindName(const QString& kind)
 	}
 	if (kind == QStringLiteral("cube")) {
 		return MaterialGraphView::tr("cube map");
+	}
+	if (kind == QStringLiteral("soundmap")) {
+		return MaterialGraphView::tr("sound map");
 	}
 	if (kind == QStringLiteral("program")) {
 		return MaterialGraphView::tr("image function");
@@ -559,6 +562,16 @@ void MaterialGraphView::setReadOnly(bool readOnly)
 	m_readOnly = readOnly;
 }
 
+void MaterialGraphView::setSoloStage(int stage, bool upTo)
+{
+	if (m_soloStage == stage && m_soloStageUpTo == upTo) {
+		return;
+	}
+	m_soloStage = stage;
+	m_soloStageUpTo = stage >= 0 && upTo;
+	update();
+}
+
 QString MaterialGraphView::selectedNode() const
 {
 	return m_selected >= 0 && m_selected < m_graph.nodes.size() ? m_graph.nodes.at(m_selected).id : QString();
@@ -826,6 +839,9 @@ QString MaterialGraphView::nodeAccessibleDescription(int index) const
 	if (node.inactive) {
 		parts << tr("Not drawn by the engine.");
 	}
+	if (m_soloStage >= 0 && node.kind == QStringLiteral("stage") && node.stage == m_soloStage) {
+		parts << (m_soloStageUpTo ? tr("Previewed up to this stage.") : tr("Soloed in preview."));
+	}
 	if (!m_readOnly) {
 		if (node.removable && node.reorderable) {
 			parts << tr("Delete removes it; Alt+Up and Alt+Down move it in the draw order.");
@@ -1060,9 +1076,14 @@ void MaterialGraphView::paintEvent(QPaintEvent* event)
 			visible.push_back(index);
 			const MaterialGraphNode& node = m_graph.nodes.at(index);
 			const NodeText& text = m_texts.at(index);
-			painter.setOpacity(node.inactive ? 0.6 : 1.0);
-			QPen outline(index == m_selected ? colors.focus : (index == m_hover ? colors.borderStrong : colors.border),
-				index == m_selected ? std::max(2.0, tokens.metrics.focusWidth * 2.0) : 1.0);
+			const bool soloMatch = m_soloStage >= 0 && node.kind == QStringLiteral("stage") && node.stage == m_soloStage;
+			const bool soloDimmed = m_soloStage >= 0 && node.stage >= 0 && (m_soloStageUpTo ? (node.stage > m_soloStage) : (node.stage != m_soloStage));
+			painter.setOpacity((node.inactive || soloDimmed) ? 0.55 : 1.0);
+			const QColor outlineColor = index == m_selected ? colors.focus
+				: soloMatch                                 ? colors.accent
+				: index == m_hover                          ? colors.borderStrong
+															: colors.border;
+			QPen outline(outlineColor, index == m_selected ? std::max(2.0, tokens.metrics.focusWidth * 2.0) : (soloMatch ? 2.0 : 1.0));
 			outline.setCosmetic(true);
 			if (node.inactive) {
 				outline.setStyle(Qt::DashLine);
@@ -1072,10 +1093,31 @@ void MaterialGraphView::paintEvent(QPaintEvent* event)
 			painter.drawRoundedRect(box, 6, 6);
 			// The kind's colour as a strip on the leading edge.
 			painter.setPen(Qt::NoPen);
-			painter.setBrush(kindColor(node.kind, colors));
+			painter.setBrush(soloMatch ? colors.accent : kindColor(node.kind, colors));
 			painter.drawRoundedRect(QRectF(rtl ? box.right() - 6 : box.left() + 2, box.top() + 5, 4, kMaterialGraphHeader - 10), 2, 2);
 
-			const QRectF titleBox = box.adjusted(rtl ? 8 : 12, 0, rtl ? -12 : -8, 0);
+			QRectF titleBox = box.adjusted(rtl ? 8 : 12, 0, rtl ? -12 : -8, 0);
+			if (detailed && soloMatch) {
+				const QString badge = m_soloStageUpTo ? tr("UP TO") : tr("SOLO");
+				QFont badgeFont = body;
+				badgeFont.setBold(true);
+				badgeFont.setPixelSize(9);
+				const QFontMetricsF badgeMetrics(badgeFont);
+				const double badgeW = badgeMetrics.horizontalAdvance(badge) + 10.0;
+				const double badgeH = 15.0;
+				const QRectF badgeRect(rtl ? box.left() + 6.0 : box.right() - badgeW - 6.0, box.top() + (kMaterialGraphHeader - badgeH) / 2.0, badgeW, badgeH);
+				painter.setPen(Qt::NoPen);
+				painter.setBrush(colors.accent);
+				painter.drawRoundedRect(badgeRect, 3.0, 3.0);
+				painter.setFont(badgeFont);
+				painter.setPen(colors.accentText);
+				painter.drawText(badgeRect, Qt::AlignCenter, badge);
+				if (rtl) {
+					titleBox.setLeft(badgeRect.right() + 4.0);
+				} else {
+					titleBox.setRight(badgeRect.left() - 4.0);
+				}
+			}
 			if (detailed) {
 				painter.setFont(title);
 				painter.setPen(colors.text);
@@ -1384,6 +1426,9 @@ void MaterialGraphView::requestEdit(MaterialGraphEditKind kind, const QString& n
 	case MaterialGraphEditKind::ExpandShorthand:
 		summary = tr("Expanded %1 into a stage block.").arg(label);
 		break;
+	case MaterialGraphEditKind::ExpandGuide:
+		summary = tr("Expanded guide %1 inline.").arg(label);
+		break;
 	default:
 		break;
 	}
@@ -1482,6 +1527,17 @@ void MaterialGraphView::keyPressEvent(QKeyEvent* event)
 		break;
 	case Qt::Key_Minus:
 		zoomBy(1.0 / 1.15);
+		break;
+	case Qt::Key_S:
+		if (!control && !alt && node && node->stage >= 0
+			&& (m_graph.engine == MaterialEngine::Quake3 || m_graph.engine == MaterialEngine::Doom3)) {
+			const bool clearing = m_soloStage == node->stage && !m_soloStageUpTo;
+			Q_EMIT soloStageRequested(clearing ? -1 : node->stage, false);
+			announce(clearing ? tr("Showing all stages in preview.") : tr("Soloed stage %1 in preview.").arg(node->stage + 1));
+		} else {
+			QWidget::keyPressEvent(event);
+			return;
+		}
 		break;
 	default:
 		QWidget::keyPressEvent(event);
@@ -1598,8 +1654,8 @@ void MaterialGraphView::showMenu(const QPoint& globalPosition, int index)
 			// names are the keywords written to the text.
 			QMenu* wrap = menu.addMenu(tr("Wrap In Image Function"));
 			wrap->setObjectName(QStringLiteral("materialGraphWrapImage"));
-			for (const char* function : {"heightmap", "addnormals", "smoothnormals", "add", "scale", "invertalpha", "invertcolor", "makeintensity",
-					 "makealpha"}) {
+			for (const char* function : {"heightmap", "addnormals", "smoothnormals", "add", "scale", "bias", "downsize", "invertalpha", "invertcolor",
+					 "makeintensity", "makealpha", "desaturate", "combinealpha"}) {
 				const QString name = QString::fromLatin1(function);
 				QAction* action = wrap->addAction(name);
 				action->setData(name);
@@ -1614,8 +1670,30 @@ void MaterialGraphView::showMenu(const QPoint& globalPosition, int index)
 			QAction* expand = menu.addAction(tr("Expand to Stage Block"));
 			connect(expand, &QAction::triggered, this, [this, nodeId]() { requestEdit(MaterialGraphEditKind::ExpandShorthand, nodeId); });
 		}
+		if (node->kind == QStringLiteral("output") && node->property(QStringLiteral("guideExpanded"))) {
+			QAction* expandGuide = menu.addAction(tr("Expand Guide Inline"));
+			expandGuide->setToolTip(tr("Replace this guide line with its full editable material block."));
+			connect(expandGuide, &QAction::triggered, this, [this, nodeId]() { requestEdit(MaterialGraphEditKind::ExpandGuide, nodeId); });
+		}
 	}
 	if (node) {
+		if (node->stage >= 0 && (m_graph.engine == MaterialEngine::Quake3 || m_graph.engine == MaterialEngine::Doom3)) {
+			if (!menu.isEmpty()) {
+				menu.addSeparator();
+			}
+			const int stage = node->stage;
+			const bool isSoloed = m_soloStage == stage && !m_soloStageUpTo;
+			const bool isUpTo = m_soloStage == stage && m_soloStageUpTo;
+			QAction* solo = menu.addAction(isSoloed ? tr("Stop Soloing Stage %1").arg(stage + 1) : tr("Solo Stage %1 in Preview").arg(stage + 1));
+			solo->setShortcut(QKeySequence(Qt::Key_S));
+			connect(solo, &QAction::triggered, this, [this, stage, isSoloed]() { Q_EMIT soloStageRequested(isSoloed ? -1 : stage, false); });
+			QAction* upTo = menu.addAction(isUpTo ? tr("Show All Stages") : tr("Preview Up to Stage %1").arg(stage + 1));
+			connect(upTo, &QAction::triggered, this, [this, stage, isUpTo]() { Q_EMIT soloStageRequested(isUpTo ? -1 : stage, !isUpTo); });
+			if (m_soloStage >= 0 && !isSoloed && !isUpTo) {
+				QAction* all = menu.addAction(tr("Show All Stages"));
+				connect(all, &QAction::triggered, this, [this]() { Q_EMIT soloStageRequested(-1, false); });
+			}
+		}
 		if (!menu.isEmpty()) {
 			menu.addSeparator();
 		}

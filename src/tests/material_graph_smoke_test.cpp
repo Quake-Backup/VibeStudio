@@ -525,6 +525,53 @@ void checkClassicGraph()
 		"an ANIMDEFS range ends at the last picture with the same name");
 }
 
+void checkIdTech3And4GraphAdditions()
+{
+	// Quake 4 guide inline expansion edit.
+	const QString guideMtr = QStringLiteral("guide textures/q4/metal generic_shader( \"textures/q4/metal\" )\n");
+	MaterialGraphEdit expand;
+	expand.kind = MaterialGraphEditKind::ExpandGuide;
+	expand.node = QStringLiteral("material");
+	expand.value = QStringLiteral("textures/q4/metal\n{\n\tdiffusemap textures/q4/metal\n\tspecularmap textures/q4/metal_s\n}");
+	MaterialGraphEditResult result = applyMaterialGraphEdit(guideMtr, MaterialTextKind::Doom3Material, QStringLiteral("textures/q4/metal"), expand,
+		QStringLiteral("materials/q4.mtr"), MaterialDialect::Quake4);
+	MaterialScript expanded;
+	const MaterialDefinition* expandedDef = parsed(result.text, MaterialEngine::Doom3, &expanded);
+	expect(result.ok && expandedDef && expandedDef->stages.size() == 2 && !result.text.contains(QStringLiteral("guide ")),
+		"ExpandGuide replaces a Quake 4 guide line with its expanded block");
+
+	// JSON parsing of expand-guide edit.
+	QVector<MaterialGraphEdit> jsonEdits;
+	QString error;
+	expect(parseMaterialGraphEditsJson(QByteArray(R"([{"op":"expand-guide"}])"), &jsonEdits, &error)
+			&& jsonEdits.size() == 1 && jsonEdits.first().kind == MaterialGraphEditKind::ExpandGuide,
+		"expand-guide graph edit parses from JSON");
+
+	// New Doom 3 image programs and soundMap node/template.
+	const QString d3 = QStringLiteral("textures/test/d3\n{\n\tdiffusemap textures/test/d3\n}\n");
+	result = apply(d3, MaterialTextKind::Doom3Material, QStringLiteral("textures/test/d3"), MaterialGraphEditKind::WrapExpression,
+		QStringLiteral("stage/0/image"), {}, QStringLiteral("desaturate"));
+	expect(result.ok && result.text.contains(QStringLiteral("desaturate( textures/test/d3 )")),
+		"wrapping an image in desaturate");
+	result = apply(d3, MaterialTextKind::Doom3Material, QStringLiteral("textures/test/d3"), MaterialGraphEditKind::AddNode,
+		QStringLiteral("material"), {}, {}, QStringLiteral("d3.stage.soundmap"));
+	MaterialScript withSound;
+	const MaterialDefinition* soundDef = parsed(result.text, MaterialEngine::Doom3, &withSound);
+	const MaterialGraph soundGraph = soundDef ? buildMaterialGraph(*soundDef) : MaterialGraph();
+	expect(result.ok && soundDef && soundDef->stages.size() == 2 && soundGraph.node(QStringLiteral("stage/1/image"))
+			&& soundGraph.node(QStringLiteral("stage/1/image"))->kind == QStringLiteral("soundmap"),
+		"d3.stage.soundmap template adds a soundmap node");
+
+	// New Quake III templates: q3.stage.glow and q3.tcmod.page.
+	const QString q3 = QStringLiteral("textures/test/q3\n{\n\t{\n\t\tmap textures/test/q3.tga\n\t}\n}\n");
+	result = apply(q3, MaterialTextKind::Quake3Shader, QStringLiteral("textures/test/q3"), MaterialGraphEditKind::AddNode,
+		QStringLiteral("material"), {}, {}, QStringLiteral("q3.stage.glow"));
+	expect(result.ok && result.text.contains(QStringLiteral("glow")), "q3.stage.glow template adds a glow stage");
+	result = apply(q3, MaterialTextKind::Quake3Shader, QStringLiteral("textures/test/q3"), MaterialGraphEditKind::AddNode,
+		QStringLiteral("stage/0"), {}, {}, QStringLiteral("q3.tcmod.page"));
+	expect(result.ok && result.text.contains(QStringLiteral("tcMod page")), "q3.tcmod.page template adds a tcMod page node");
+}
+
 } // namespace
 
 int main(int argc, char** argv)
@@ -535,6 +582,7 @@ int main(int argc, char** argv)
 	checkDoom3Graph();
 	checkDoom3Edits();
 	checkClassicGraph();
+	checkIdTech3And4GraphAdditions();
 	if (failures > 0) {
 		std::cerr << failures << " graph check(s) failed\n";
 		return 1;

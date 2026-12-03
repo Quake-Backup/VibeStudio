@@ -17,6 +17,8 @@
 #include <QPointer>
 #include <QWidget>
 
+#include <functional>
+
 class QFormLayout;
 class QLabel;
 class QLineEdit;
@@ -38,6 +40,9 @@ public:
 	[[nodiscard]] QString nodeId() const { return m_hasNode ? m_node.id : QString(); }
 	// Image paths the image fields complete from.
 	void setImageChoices(const QStringList& images);
+	// Optional live evaluator for Doom 3 expression fields (returns formatted scalar, or empty).
+	void setExpressionEvaluator(std::function<QString(const QString&)> evaluator);
+	void refreshExpressionReadouts();
 	// Moves keyboard focus to the first editable control.
 	void focusFirstField();
 	[[nodiscard]] QWidget* editorFor(const QString& propertyId) const;
@@ -49,6 +54,7 @@ public:
 Q_SIGNALS:
 	void propertyEdited(const QString& nodeId, const QString& propertyId, const QString& value);
 	void showImageRequested(const QString& reference);
+	void expandGuideRequested();
 
 protected:
 	void changeEvent(QEvent* event) override;
@@ -81,8 +87,10 @@ private:
 	bool m_hasNode = false;
 	bool m_readOnly = false;
 	QStringList m_images;
+	std::function<QString(const QString&)> m_expressionEvaluator;
 	QHash<QString, QPointer<QWidget>> m_editors;
 	QHash<QString, QPointer<QLabel>> m_problems;
+	QHash<QString, QPointer<QLabel>> m_evalLabels;
 };
 
 } // namespace slopstudio

@@ -9,8 +9,10 @@
 //      (the fog curve itself is material_screen.frag)
 //   5  the sky box: tex0..tex5 are its rt bk lf ft up dn faces
 //   6  a cloud stage over the sky, coordinates and colours per pixel
+//   7  surface normal inspection (world normal mapped to 0..1)
+//   8  UV grid inspection (tile boundaries + checker + S/T gradient)
 // mode.y: alpha test (0 none, 1 GT0, 2 LT128, 3 GE128).
-// mode.z: bit 0 bilinear filtering.
+// mode.z: bit 0 bilinear filtering, bit 1 output alpha channel as greyscale.
 
 #include "material_common.glsl"
 
@@ -122,6 +124,27 @@ void main()
 		outColor = fragment;
 		return;
 	}
+	if (program == 7) {
+		vec3 n = normalize(vNormal) * 0.5 + 0.5;
+		outColor = vec4(n * viewport.w, 1.0);
+		return;
+	}
+	if (program == 8) {
+		vec2 uv = vTexCoord.xy;
+		vec2 cell = fract(uv * 4.0);
+		bool minor = wrapIndex(int(floor(uv.x * 4.0)) + int(floor(uv.y * 4.0)), 2) == 0;
+		bool major = wrapIndex(int(floor(uv.x)) + int(floor(uv.y)), 2) == 0;
+		float gridLine = (cell.x < 0.05 || cell.y < 0.05) ? 1.0 : 0.0;
+		vec2 tile = fract(uv);
+		float tileEdge = (tile.x < 0.025 || tile.y < 0.025) ? 1.0 : 0.0;
+		vec3 base = minor ? (major ? vec3(0.74, 0.77, 0.82) : vec3(0.64, 0.68, 0.74))
+						  : (major ? vec3(0.28, 0.31, 0.36) : vec3(0.21, 0.24, 0.28));
+		base = mix(base, vec3(tile.x, tile.y, 0.35), 0.26);
+		base = mix(base, vec3(0.12, 0.14, 0.17), gridLine * 0.45);
+		base = mix(base, vec3(0.91, 0.52, 0.10), tileEdge);
+		outColor = vec4(base * viewport.w, 1.0);
+		return;
+	}
 	vec4 fragment;
 	if (program == 1) {
 		fragment = quake3Lightmap(previewLight(vPosition, normalize(vNormal)));
@@ -136,6 +159,11 @@ void main()
 	fragment *= vColor;
 	if (!alphaPasses(mode.y, fragment.a)) {
 		discard;
+	}
+	if ((mode.z & 2) != 0) {
+		float alpha = clamp(fragment.a, 0.0, 1.0) * viewport.w;
+		outColor = vec4(alpha, alpha, alpha, 1.0);
+		return;
 	}
 	outColor = fragment;
 }

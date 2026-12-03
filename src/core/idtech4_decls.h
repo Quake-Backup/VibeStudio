@@ -30,6 +30,7 @@
 
 #include "core/level_map.h"
 #include "core/material_model.h"
+#include "core/material_script.h"
 
 #include <QHash>
 #include <QString>
@@ -89,6 +90,8 @@ struct IdTech4DeclIndex {
 	// Decl files read, in the order the game parses them.
 	QVector<IdTech4DeclFile> files;
 	QVector<IdTech4Decl> decls;
+	// Quake 4 / Wolfenstein 2009 `guide` templates and ETQW `template` definitions.
+	MaterialGuideSet guides;
 	QStringList warnings;
 	// False when a file was unreadable, ambiguous or over budget.
 	bool complete = true;
@@ -131,15 +134,17 @@ struct IdTech4DeclScanOptions {
 
 // --- Materials --------------------------------------------------------------
 
-// A Doom 3 material read from its decl, with `ok` false when the decl does not
-// parse as one.
-[[nodiscard]] MaterialDefinition idTech4MaterialDefinition(const IdTech4DeclIndex& index, const IdTech4Decl& decl, bool* ok = nullptr);
+// A Doom 3 / idTech 4 material read from its decl (expanding Quake 4 /
+// Wolfenstein 2009 guides and ETQW templates when loaded into `index.guides`),
+// with `ok` false when the decl does not parse as one.
+[[nodiscard]] MaterialDefinition idTech4MaterialDefinition(const IdTech4DeclIndex& index, const IdTech4Decl& decl, bool* ok = nullptr,
+	MaterialDialect dialect = MaterialDialect::Automatic);
 // The images the game reads for a material's stages: stage maps, animation
 // frames and image-program leaves, without the editor image, cube maps,
 // videos, render targets and the engine's own images (_white, _black, ...).
 [[nodiscard]] QStringList idTech4MaterialStageImages(const MaterialDefinition& definition);
-// Paths to try for an image name: the name, then TGA, JPG, PNG and JPEG
-// spellings of it (R_LoadImage tries TGA then JPG; source ports add PNG).
+// Paths to try for an image name: the name, then TGA, JPG, PNG, JPEG, DDS
+// and the idTech 4 precompressed `dds/<stem>.dds` mirror.
 [[nodiscard]] QStringList idTech4ImageCandidates(const QString& image);
 // Companion maps (_local, _h, _s, _d, _bmp, _norm, _spec, _add, _glow, _fx)
 // are inputs to a material, not materials.

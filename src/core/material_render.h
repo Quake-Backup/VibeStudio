@@ -81,6 +81,21 @@ enum class MaterialFiltering {
 QString materialFilteringId(MaterialFiltering filtering);
 bool materialFilteringFromId(const QString& id, MaterialFiltering* filtering);
 
+enum class MaterialPreviewChannel {
+	Final,
+	Diffuse,
+	Normal,
+	Specular,
+	Alpha,
+	Unlit,
+	UvGrid,
+};
+
+QString materialPreviewChannelId(MaterialPreviewChannel channel);
+QString materialPreviewChannelDisplayName(MaterialPreviewChannel channel);
+bool materialPreviewChannelFromId(const QString& id, MaterialPreviewChannel* channel);
+QVector<MaterialPreviewChannel> materialPreviewChannels();
+
 struct MaterialPreviewLighting {
 	// Quake III and Quake II lightmaps: 1.0 shows the texture at full
 	// brightness; above 1 is overbright.
@@ -143,6 +158,12 @@ struct MaterialRenderOptions {
 	bool checker = true;
 	// Draw the editor image instead of the stages.
 	bool editorImage = false;
+	// Inspection channel: Final draws the engine's normal view; Diffuse, Normal,
+	// Specular, Alpha, Unlit and UvGrid isolate individual maps or geometry.
+	MaterialPreviewChannel channel = MaterialPreviewChannel::Final;
+	// Isolate a single stage (0-based) or all stages up to it (-1 draws all).
+	int soloStage = -1;
+	bool soloStageUpTo = false;
 	// Draw what the engine draws when it drops the material (default shader,
 	// _default), rather than the stages.
 	bool honourRejection = true;

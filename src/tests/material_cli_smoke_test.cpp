@@ -887,6 +887,58 @@ int main(int argc, char** argv)
 	run({QStringLiteral("usage"), jedi});
 	expect(lastExit == 2, "usage needs a package with maps, not a loose script", lastOutput);
 
+	// idTech 4 guides, DDS mirror lookup, new dialects, inspection channels and stage soloing.
+	{
+		const QString q4 = root.filePath(QStringLiteral("q4cli"));
+		writeFile(q4 + QStringLiteral("/guides/generic.guide"),
+			"guide q4_wall( Base )\n{\n\tqer_editorimage Base\n\tdiffusemap Base\n\tspecularmap Base_s\n}\n");
+		writeFile(q4 + QStringLiteral("/materials/q4.mtr"),
+			"guide textures/q4/wall q4_wall( \"textures/q4/wall\" )\n");
+		writeFile(q4 + QStringLiteral("/textures/q4/wall.tga"), tga(checker(16, qRgb(200, 60, 40), qRgb(100, 30, 20), 4)));
+		writeFile(q4 + QStringLiteral("/textures/q4/wall_s.tga"), tga(checker(16, qRgb(180, 180, 180), qRgb(80, 80, 80), 4)));
+
+		result = run({QStringLiteral("list"), q4, QStringLiteral("--dialect"), QStringLiteral("quake4")});
+		expect(lastExit == 0 && result.value(QStringLiteral("doom3Dialect")).toString() == QStringLiteral("quake4")
+				&& result.value(QStringLiteral("guides")).toInt() == 1,
+			"list reports doom3Dialect and guide count for Quake 4", lastOutput);
+
+		result = run({QStringLiteral("validate"), q4, QStringLiteral("--dialect"), QStringLiteral("quake4")});
+		expect(lastExit == 0 && result.value(QStringLiteral("passed")).toBool(),
+			"validate passes on an expanded Quake 4 guide material", lastOutput);
+
+		const QString expandJson = root.filePath(QStringLiteral("expand_guide.json"));
+		writeFile(expandJson, R"([{"op": "expand-guide"}])");
+		const QString expandedMtr = root.filePath(QStringLiteral("expanded_q4.mtr"));
+		result = run({QStringLiteral("graph"), q4, QStringLiteral("--material"), QStringLiteral("textures/q4/wall"),
+			QStringLiteral("--edits"), expandJson, QStringLiteral("--output"), expandedMtr});
+		expect(lastExit == 0 && readFile(expandedMtr).contains("diffusemap textures/q4/wall")
+				&& !readFile(expandedMtr).contains("guide textures/q4/wall"),
+			"graph --edits expand-guide expands a Quake 4 guide inline", lastOutput);
+
+		// Render inspection channels and stage soloing.
+		const QString normalOut = root.filePath(QStringLiteral("normal.png"));
+		result = run({QStringLiteral("render"), q4, QStringLiteral("--material"), QStringLiteral("textures/q4/wall"),
+			QStringLiteral("--channel"), QStringLiteral("normal"), QStringLiteral("--solo-stage"), QStringLiteral("1"),
+			QStringLiteral("--size"), QStringLiteral("64x64"), QStringLiteral("--output"), normalOut});
+		expect(lastExit == 0 || lastExit == 5, "render --channel normal --solo-stage 1 accepts new options", lastOutput);
+		if (lastExit == 0) {
+			expect(result.value(QStringLiteral("channel")).toString() == QStringLiteral("normal")
+					&& result.value(QStringLiteral("soloStage")).toInt() == 1
+					&& !result.value(QStringLiteral("soloStageUpTo")).toBool(),
+				"render JSON reports channel and soloStage", lastOutput);
+		}
+		run({QStringLiteral("render"), q4, QStringLiteral("--material"), QStringLiteral("textures/q4/wall"),
+			QStringLiteral("--solo-stage"), QStringLiteral("1"), QStringLiteral("--up-to-stage"), QStringLiteral("2"),
+			QStringLiteral("--dry-run")});
+		expect(lastExit == 2, "--solo-stage and --up-to-stage together are a usage error", lastOutput);
+		run({QStringLiteral("render"), q4, QStringLiteral("--material"), QStringLiteral("textures/q4/wall"),
+			QStringLiteral("--solo-stage"), QStringLiteral("9"), QStringLiteral("--dry-run")});
+		expect(lastExit == 2, "out-of-range --solo-stage is a usage error", lastOutput);
+		run({QStringLiteral("render"), q4, QStringLiteral("--material"), QStringLiteral("textures/q4/wall"),
+			QStringLiteral("--channel"), QStringLiteral("bogus"), QStringLiteral("--dry-run")});
+		expect(lastExit == 2, "unknown --channel is a usage error", lastOutput);
+	}
+
 	// usage
 	run({QStringLiteral("render")});
 	expect(lastExit == 2, "render without a source is a usage error", lastOutput);

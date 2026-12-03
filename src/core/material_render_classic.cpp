@@ -299,6 +299,22 @@ MaterialRenderResult renderQuakeFamily(const MaterialDefinition& definition, con
 MaterialRenderResult renderClassicMaterial(const MaterialDefinition& definition, const MaterialImageSet& images, const MaterialRenderOptions& options,
 	const std::function<bool()>& cancelled)
 {
+	if (options.channel == MaterialPreviewChannel::UvGrid || options.channel == MaterialPreviewChannel::Normal) {
+		MaterialRenderResult result;
+		const QSize size = mainImageSize(definition, images);
+		const double tiling = options.tiling > 0 ? options.tiling : 2.0;
+		const Mesh mesh = buildMesh(options.shape, std::max(8, size.width()), std::max(8, size.height()), tiling, 32.0);
+		MaterialGpuFrame gpu(makeCamera(mesh, options), mesh, options);
+		gpu.setMeshStatic(true);
+		gpu.background(options.background, options.checker, 1.0);
+		MaterialUniforms u = gpu.uniforms();
+		u.mode[0] = options.channel == MaterialPreviewChannel::Normal ? 7 : 8;
+		u.viewport[3] = 1.0f;
+		gpu.draw(GpuProgram::MaterialQuake3, u, stageState(MaterialBlend(), GpuCompare::GreaterOrEqual, true, CullMode::Front), gpu.vertices(), GpuDraw());
+		result.stagesDrawn = 1;
+		gpu.finish(1.0, &result, cancelled);
+		return result;
+	}
 	if (definition.engine == MaterialEngine::Doom) {
 		return renderDoom(definition, images, options, cancelled);
 	}

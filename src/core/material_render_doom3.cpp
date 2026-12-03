@@ -364,11 +364,47 @@ bool bumpyEnvironmentProgram(const MaterialStage& stage)
 	return stage.fragmentProgram.section(QLatin1Char('.'), 0, 0).toLower().startsWith(QStringLiteral("bumpyenvironment"));
 }
 
-MaterialTexturePtr stageTexture(const MaterialDefinition& definition, const MaterialStage& stage, const MaterialImageSet& images, double time)
+// A live oscilloscope texture for idTech 4 soundMap stages driven by sound level and time.
+MaterialTexturePtr proceduralSoundMap(double sound, double time)
+{
+	constexpr int width = 64;
+	constexpr int height = 32;
+	auto texture = std::make_shared<MaterialTexture>();
+	texture->width = width;
+	texture->height = height;
+	texture->pixels.resize(width * height);
+	const double amplitude = std::clamp(0.08 + std::abs(sound) * 0.85, 0.08, 0.95);
+	for (int y = 0; y < height; ++y) {
+		const double ny = (y + 0.5) / height * 2.0 - 1.0;
+		for (int x = 0; x < width; ++x) {
+			const double nx = static_cast<double>(x) / width;
+			const double wave = std::sin(nx * 6.0 * kPi + time * 14.0) * 0.55 + std::sin(nx * 17.0 * kPi - time * 23.0) * 0.30
+				+ std::cos(nx * 29.0 * kPi + time * 31.0) * 0.15;
+			const double dist = std::abs(ny - wave * amplitude);
+			const double trace = std::exp(-dist * dist * 42.0);
+			const double glow = std::exp(-dist * dist * 8.0) * 0.35;
+			const double level = std::clamp(trace + glow, 0.0, 1.0);
+			const int r = static_cast<int>(std::round(level * 90.0));
+			const int g = static_cast<int>(std::round(level * 240.0));
+			const int b = static_cast<int>(std::round(level * 185.0));
+			texture->pixels[y * width + x] = qRgba(r, g, b, 255);
+		}
+	}
+	texture->reference = QStringLiteral("$soundMap");
+	texture->path = QStringLiteral("$soundMap");
+	texture->status = QStringLiteral("generated");
+	texture->buildMips();
+	return texture;
+}
+
+MaterialTexturePtr stageTexture(const MaterialDefinition& definition, const MaterialStage& stage, const MaterialImageSet& images, double time,
+	double sound = 0.0)
 {
 	switch (stage.imageKind) {
 	case MaterialImageKind::White:
 		return materialBuiltinTexture(QStringLiteral("_white"));
+	case MaterialImageKind::SoundMap:
+		return proceduralSoundMap(sound, time);
 	case MaterialImageKind::Video:
 		// idCinematic: a looping video wraps, another holds its last frame.
 		if (const MaterialVideoPtr video = images.findVideo(stage.imagePath)) {
@@ -395,7 +431,7 @@ MaterialTexturePtr stageTexture(const MaterialDefinition& definition, const Mate
 }
 
 void applyDoom3Deforms(const MaterialDefinition& definition, Mesh* mesh, const Camera& camera, const Registers& registers, const MaterialTableSet& tables,
-	QStringList* notes)
+	double time, QStringList* notes)
 {
 	for (const MaterialDeform& deform : definition.deforms) {
 		switch (deform.kind) {
@@ -434,14 +470,17 @@ void applyDoom3Deforms(const MaterialDefinition& definition, Mesh* mesh, const C
 		}
 		case MaterialDeformKind::Sprite:
 		case MaterialDeformKind::Tube:
-		case MaterialDeformKind::Flare: {
-			// The quad turns to face the viewer (tube about its long axis).
+		case MaterialDeformKind::Flare:
+		case MaterialDeformKind::Corona:
+		case MaterialDeformKind::Beam: {
+			// The quad turns to face the viewer (tube/beam about its long axis).
+			const bool axial = deform.kind == MaterialDeformKind::Tube || deform.kind == MaterialDeformKind::Beam;
 			Vec3 forward = camera.eye - mesh->center;
-			if (deform.kind == MaterialDeformKind::Tube) {
+			if (axial) {
 				forward.z = 0;
 			}
 			forward = forward.normalized();
-			const Vec3 up = deform.kind == MaterialDeformKind::Tube || std::abs(forward.z) > 0.95 ? Vec3 {0, 0, 1} : camera.up;
+			const Vec3 up = axial || std::abs(forward.z) > 0.95 ? Vec3 {0, 0, 1} : camera.up;
 			const Vec3 right = up.cross(forward).normalized() * -1.0;
 			const Vec3 trueUp = forward.cross(right).normalized() * -1.0;
 			for (Vertex& vertex : mesh->vertices) {
@@ -449,8 +488,21 @@ void applyDoom3Deforms(const MaterialDefinition& definition, Mesh* mesh, const C
 				vertex.position = mesh->center + right * local.y + trueUp * local.z;
 				vertex.normal = forward;
 			}
-			if (deform.kind == MaterialDeformKind::Flare) {
-				notes->push_back(Text::tr("deform flare is shown as a camera-facing quad without its glow ring."));
+			if (deform.kind == MaterialDeformKind::Flare || deform.kind == MaterialDeformKind::Corona) {
+				notes->push_back(Text::tr("deform %1 is shown as a camera-facing quad without its glow ring.").arg(materialDeformKindId(deform.kind)));
+			}
+			break;
+		}
+		case MaterialDeformKind::Jitter: {
+			const double amount = std::clamp(registers.at(deform.expressions[0], 1.5), 0.1, 16.0);
+			const double phase = std::floor(time * 24.0);
+			for (int index = 0; index < mesh->vertices.size(); ++index) {
+				Vertex& vertex = mesh->vertices[index];
+				const double seed = static_cast<double>(index) * 12.9898 + phase * 78.233;
+				const double jx = (fract(std::sin(seed) * 43758.5453) - 0.5) * 2.0;
+				const double jy = (fract(std::sin(seed + 1.7) * 43758.5453) - 0.5) * 2.0;
+				const double jz = (fract(std::sin(seed + 3.1) * 43758.5453) - 0.5) * 2.0;
+				vertex.position = vertex.position + Vec3 {jx, jy, jz} * amount;
 			}
 			break;
 		}
@@ -590,7 +642,7 @@ MaterialRenderResult renderDoom3Material(const MaterialDefinition& source, const
 	Mesh mesh = buildMesh(shape, light ? 128.0 : repeatS, light ? 128.0 : repeatT, tiling, 32.0);
 	MaterialRenderOptions cameraOptions = options;
 	const Camera camera = makeCamera(mesh, cameraOptions);
-	applyDoom3Deforms(definition, &mesh, camera, registers, tables, &result.notes);
+	applyDoom3Deforms(definition, &mesh, camera, registers, tables, options.time, &result.notes);
 
 	MaterialGpuFrame gpu(camera, mesh, options);
 	gpu.setMeshStatic(definition.deforms.isEmpty());
@@ -611,6 +663,167 @@ MaterialRenderResult renderDoom3Material(const MaterialDefinition& source, const
 	addState.depthTest = true;
 	addState.depthCompare = GpuCompare::Equal;
 
+	const bool soloActive = options.soloStage >= 0 && options.soloStage < definition.stages.size();
+	const bool singleSolo = soloActive && !options.soloStageUpTo;
+	const bool defaultBilinear = options.filtering != MaterialFiltering::Nearest;
+
+	const auto drawDirectStage = [&](const MaterialStage& stage, bool alphaOnly, bool opaqueReplace) -> bool {
+		const MaterialTexturePtr texture = stageTexture(definition, stage, images, options.time, eval.sound);
+		const MaterialCubeTexturePtr cube = stage.imageKind == MaterialImageKind::CubeMap ? images.findCube(stage.imagePath) : MaterialCubeTexturePtr();
+		if (!cube && (!texture || !texture->usable())) {
+			return false;
+		}
+		MaterialUniforms u = gpu.uniforms();
+		u.mode[0] = 2;
+		GpuDraw textures;
+		const bool bilinear = defaultBilinear && !stage.nearest;
+		int flags = (bilinear ? 1 : 0) | (alphaOnly ? 1024 : 0);
+		if (cube) {
+			for (int face = 0; face < 6; ++face) {
+				const MaterialTexturePtr& faceTexture = cube->faces[size_t(face)];
+				gpu.bind(&textures, &u, face, faceTexture && faceTexture->usable() ? gpu.texture(faceTexture) : -1, Wrap::Clamp);
+			}
+			flags |= 2;
+		} else {
+			gpu.bind(&textures, &u, 0, gpu.texture(texture), doom3StageWrap(stage, definition), stage.noMipMaps ? 1 : 0);
+			flags |= 16;
+			u.lighting[3] = static_cast<float>(texture->width / std::max(1.0, mesh.repeatS));
+		}
+		u.mode[2] = flags;
+		u.mode[3] = 0;
+		const Color color = stageColor(stage, registers);
+		u.setColor(alphaOnly ? Color {1.0, 1.0, 1.0, color.a} : color);
+		setMatrix(&u, 6, doom3StageMatrix(stage, registers, tables));
+		const MaterialBlend blend = opaqueReplace ? MaterialBlend() : stage.blend;
+		GpuState state = stageState(blend, GpuCompare::GreaterOrEqual, opaqueReplace, cull);
+		gpu.draw(GpuProgram::MaterialDoom3, u, state, vertices, textures);
+		++result.stagesDrawn;
+		return true;
+	};
+
+	if (options.channel == MaterialPreviewChannel::UvGrid) {
+		MaterialUniforms u = gpu.uniforms();
+		u.mode[0] = 4;
+		if (soloActive) {
+			setMatrix(&u, 6, doom3StageMatrix(definition.stages.at(options.soloStage), registers, tables));
+			u.mode[2] = 1;
+		}
+		gpu.draw(GpuProgram::MaterialDoom3, u, stageState(MaterialBlend(), GpuCompare::GreaterOrEqual, true, cull), vertices, GpuDraw());
+		result.stagesDrawn = 1;
+		gpu.finish(1.0, &result, cancelled);
+		return result;
+	}
+
+	if (options.channel == MaterialPreviewChannel::Normal
+		|| (singleSolo && !light && definition.stages.at(options.soloStage).role == MaterialStageRole::Bump)) {
+		const MaterialStage* bumpStage = nullptr;
+		if (singleSolo && definition.stages.at(options.soloStage).role == MaterialStageRole::Bump) {
+			bumpStage = &definition.stages.at(options.soloStage);
+		} else {
+			for (int index = 0; index < definition.stages.size(); ++index) {
+				if (soloActive && options.soloStageUpTo && index > options.soloStage) {
+					break;
+				}
+				const MaterialStage& candidate = definition.stages.at(index);
+				if (candidate.role == MaterialStageRole::Bump && doom3StageActive(candidate, registers)) {
+					bumpStage = &candidate;
+					break;
+				}
+			}
+		}
+		MaterialUniforms u = gpu.uniforms();
+		u.mode[0] = 5;
+		GpuDraw textures;
+		int flags = defaultBilinear ? 1 : 0;
+		if (bumpStage) {
+			const MaterialTexturePtr texture = stageTexture(definition, *bumpStage, images, options.time, eval.sound);
+			if (texture && texture->usable()) {
+				gpu.bind(&textures, &u, 0, gpu.texture(texture), doom3StageWrap(*bumpStage, definition), bumpStage->noMipMaps ? 1 : 0);
+				setMatrix(&u, 0, doom3StageMatrix(*bumpStage, registers, tables));
+				flags |= 4;
+			}
+		} else {
+			result.notes << Text::tr("No bump stage: showing flat tangent-space normal (_flat).");
+		}
+		u.mode[2] = flags;
+		gpu.draw(GpuProgram::MaterialDoom3, u, stageState(MaterialBlend(), GpuCompare::GreaterOrEqual, true, cull), vertices, textures);
+		result.stagesDrawn = 1;
+		gpu.finish(1.0, &result, cancelled);
+		return result;
+	}
+
+	if (!light
+		&& (options.channel == MaterialPreviewChannel::Diffuse || options.channel == MaterialPreviewChannel::Specular
+			|| options.channel == MaterialPreviewChannel::Alpha)) {
+		QVector<const MaterialStage*> picked;
+		const MaterialStage implicitDiffuse = doom3ImplicitDiffuseStage();
+		for (int index = 0; index < definition.stages.size(); ++index) {
+			if (soloActive && (options.soloStageUpTo ? (index > options.soloStage) : (index != options.soloStage))) {
+				continue;
+			}
+			const MaterialStage& stage = definition.stages.at(index);
+			if (!doom3StageActive(stage, registers) && !singleSolo) {
+				continue;
+			}
+			if (options.channel == MaterialPreviewChannel::Diffuse && stage.role == MaterialStageRole::Diffuse) {
+				picked << &stage;
+			} else if (options.channel == MaterialPreviewChannel::Specular && stage.role == MaterialStageRole::Specular) {
+				picked << &stage;
+			} else if (options.channel == MaterialPreviewChannel::Alpha && stage.role == MaterialStageRole::Diffuse) {
+				picked << &stage;
+			}
+		}
+		if (picked.isEmpty() && options.channel == MaterialPreviewChannel::Diffuse && doom3NeedsImplicitDiffuse(definition) && !singleSolo) {
+			picked << &implicitDiffuse;
+		}
+		if (picked.isEmpty() && (options.channel == MaterialPreviewChannel::Diffuse || options.channel == MaterialPreviewChannel::Alpha)) {
+			for (int index = 0; index < definition.stages.size(); ++index) {
+				if (soloActive && (options.soloStageUpTo ? (index > options.soloStage) : (index != options.soloStage))) {
+					continue;
+				}
+				const MaterialStage& stage = definition.stages.at(index);
+				if (stage.role == MaterialStageRole::Regular && (doom3StageActive(stage, registers) || singleSolo)) {
+					picked << &stage;
+					if (options.channel == MaterialPreviewChannel::Alpha) {
+						break;
+					}
+				}
+			}
+		}
+		if (picked.isEmpty()) {
+			MaterialUniforms u = gpu.uniforms();
+			u.mode[0] = 0;
+			GpuState state = fillState;
+			state.cull = gpuCull(cull);
+			gpu.draw(GpuProgram::MaterialDoom3, u, state, vertices, GpuDraw());
+			if (options.channel == MaterialPreviewChannel::Specular) {
+				result.notes << Text::tr("This material has no specular stage.");
+			} else if (options.channel == MaterialPreviewChannel::Diffuse) {
+				result.notes << Text::tr("This material has no diffuse stage.");
+			} else {
+				result.notes << Text::tr("This material has no stage with an alpha channel to inspect.");
+			}
+		} else {
+			for (int i = 0; i < picked.size(); ++i) {
+				drawDirectStage(*picked.at(i), options.channel == MaterialPreviewChannel::Alpha, i == 0 || options.channel == MaterialPreviewChannel::Alpha);
+			}
+		}
+		gpu.finish(1.0, &result, cancelled);
+		return result;
+	}
+
+	if (singleSolo && !light
+		&& (definition.stages.at(options.soloStage).role == MaterialStageRole::Diffuse
+			|| definition.stages.at(options.soloStage).role == MaterialStageRole::Specular)) {
+		const MaterialStage& stage = definition.stages.at(options.soloStage);
+		if (!doom3StageActive(stage, registers)) {
+			result.notes << Text::tr("Stage %1 is conditioned off at the current parameters, shown soloed anyway.").arg(options.soloStage + 1);
+		}
+		drawDirectStage(stage, false, true);
+		gpu.finish(1.0, &result, cancelled);
+		return result;
+	}
+
 	if (light) {
 		// A light material lights a neutral test surface: each light stage
 		// that passes its condition is a pass, coloured 2 x its RGB,
@@ -623,7 +836,11 @@ MaterialRenderResult renderDoom3Material(const MaterialDefinition& source, const
 			gpu.draw(GpuProgram::MaterialDoom3, u, state, vertices, GpuDraw());
 		}
 		const MaterialTexturePtr falloff = definition.lightFalloffImage.isEmpty() ? MaterialTexturePtr() : images.find(definition.lightFalloffImage);
-		for (const MaterialStage& stage : definition.stages) {
+		for (int stageIdx = 0; stageIdx < definition.stages.size(); ++stageIdx) {
+			if (soloActive && (options.soloStageUpTo ? (stageIdx > options.soloStage) : (stageIdx != options.soloStage))) {
+				continue;
+			}
+			const MaterialStage& stage = definition.stages.at(stageIdx);
 			if (cancelled && cancelled()) {
 				result.cancelled = true;
 				return result;
@@ -638,16 +855,17 @@ MaterialRenderResult renderDoom3Material(const MaterialDefinition& source, const
 				continue;
 			}
 			preview.color = {2.0 * rgb.r, 2.0 * rgb.g, 2.0 * rgb.b, 1.0};
-			const MaterialTexturePtr projection = stageTexture(definition, stage, images, options.time);
+			const MaterialTexturePtr projection = stageTexture(definition, stage, images, options.time, eval.sound);
 			const bool projected = projection && projection->usable();
 			const bool fades = falloff && falloff->usable();
 			MaterialUniforms u = gpu.uniforms();
 			u.mode[0] = 3;
-			u.mode[2] = (projected ? 1 : 0) | (fades ? 2 : 0) | (definition.ambientLight ? 4 : 0) | (definition.blendLight ? 8 : 0);
+			u.mode[2] = (projected ? 1 : 0) | (fades ? 2 : 0) | ((definition.ambientLight || definition.ambientCubicLight) ? 4 : 0)
+				| (definition.blendLight ? 8 : 0);
 			setLight(&u, preview);
 			setMatrix(&u, 3, doom3StageMatrix(stage, registers, tables));
 			GpuDraw textures;
-			gpu.bind(&textures, &u, 3, projected ? gpu.texture(projection) : -1, doom3StageWrap(stage, definition));
+			gpu.bind(&textures, &u, 3, projected ? gpu.texture(projection) : -1, doom3StageWrap(stage, definition), stage.noMipMaps ? 1 : 0);
 			// lightFalloffImage loads with TR_CLAMP; the shader ends it at the
 			// light's box.
 			gpu.bind(&textures, &u, 4, fades ? gpu.texture(falloff) : -1, Wrap::Clamp);
@@ -671,11 +889,20 @@ MaterialRenderResult renderDoom3Material(const MaterialDefinition& source, const
 
 	const QString coverage = definition.coverage.isEmpty() ? QStringLiteral("opaque") : definition.coverage;
 	const bool translucent = coverage == QStringLiteral("translucent");
-	const QVector<int> order = doom3SortedStageOrder(definition);
+	QVector<int> order = doom3SortedStageOrder(definition);
+	if (soloActive) {
+		QVector<int> filtered;
+		for (int index : order) {
+			if (options.soloStageUpTo ? (index <= options.soloStage) : (index == options.soloStage)) {
+				filtered << index;
+			}
+		}
+		order = filtered;
+	}
 
 	// RB_T_FillDepthBuffer leaves a surface whose stages are all
 	// conditioned off out entirely: no depth, no light, no stages.
-	if (!doom3AnyStageActive(definition, registers)) {
+	if (!singleSolo && !doom3AnyStageActive(definition, registers)) {
 		if (definition.stages.isEmpty()) {
 			result.notes << Text::tr("The material has no stages, so Doom 3 does not draw it.");
 		} else {
@@ -687,7 +914,7 @@ MaterialRenderResult renderDoom3Material(const MaterialDefinition& source, const
 
 	// 1. The depth fill: opaque surfaces become black; perforated ones only
 	// where an alpha-tested stage passes, or solid when none was tried.
-	if (!translucent) {
+	if (!translucent && !singleSolo) {
 		MaterialUniforms u = gpu.uniforms();
 		u.mode[0] = 0;
 		GpuDraw textures;
@@ -706,7 +933,7 @@ MaterialRenderResult renderDoom3Material(const MaterialDefinition& source, const
 				if (alpha <= 0.0 || tested >= 4) {
 					continue;
 				}
-				MaterialTexturePtr texture = stageTexture(definition, stage, images, options.time);
+				MaterialTexturePtr texture = stageTexture(definition, stage, images, options.time, eval.sound);
 				if (!texture || !texture->usable()) {
 					// An image that did not load binds _default.
 					texture = materialBuiltinTexture(QStringLiteral("_default"), options.developerDefault);
@@ -714,7 +941,7 @@ MaterialRenderResult renderDoom3Material(const MaterialDefinition& source, const
 				if (!texture || !texture->usable()) {
 					continue;
 				}
-				gpu.bind(&textures, &u, tested, gpu.texture(texture), doom3StageWrap(stage, definition));
+				gpu.bind(&textures, &u, tested, gpu.texture(texture), doom3StageWrap(stage, definition), stage.noMipMaps ? 1 : 0);
 				setMatrix(&u, tested, doom3StageMatrix(stage, registers, tables));
 				u.setParam(tested, registers.at(stage.alphaTestExpression, 0.5), alpha);
 				++tested;
@@ -736,47 +963,57 @@ MaterialRenderResult renderDoom3Material(const MaterialDefinition& source, const
 	// GLS_DEPTHFUNC_LESS (less or equal) over what is there.
 	bool implicitBump = false;
 	const MaterialStage implicitDiffuse = doom3ImplicitDiffuseStage();
-	const bool whiteDiffuse = doom3NeedsImplicitDiffuse(definition);
-	const QVector<Interaction> interactions = doom3PairInteractions(definition, order, registers, whiteDiffuse ? &implicitDiffuse : nullptr, &implicitBump);
+	const bool whiteDiffuse = doom3NeedsImplicitDiffuse(definition) && !soloActive;
+	const QVector<Interaction> interactions = singleSolo
+		? QVector<Interaction>()
+		: doom3PairInteractions(definition, order, registers, whiteDiffuse ? &implicitDiffuse : nullptr, &implicitBump);
 	if (!interactions.isEmpty()) {
-		const PreviewLight preview = defaultLight(mesh, options);
-		for (const Interaction& interaction : interactions) {
-			MaterialUniforms u = gpu.uniforms();
-			u.mode[0] = 1;
-			setLight(&u, preview);
-			GpuDraw textures;
-			int flags = 0;
-			const auto bindStage = [&](const MaterialStage* stage, int slot, int bit) {
-				if (!stage) {
-					return;
+		if (options.channel == MaterialPreviewChannel::Unlit) {
+			for (int i = 0; i < interactions.size(); ++i) {
+				if (interactions.at(i).diffuse) {
+					drawDirectStage(*interactions.at(i).diffuse, false, i == 0 && !translucent);
 				}
-				const MaterialTexturePtr texture = stageTexture(definition, *stage, images, options.time);
-				if (!texture || !texture->usable()) {
-					return;
-				}
-				gpu.bind(&textures, &u, slot, gpu.texture(texture), doom3StageWrap(*stage, definition));
-				setMatrix(&u, slot, doom3StageMatrix(*stage, registers, tables));
-				flags |= bit;
-			};
-			bindStage(interaction.bump, 0, 4);
-			bindStage(interaction.diffuse, 1, 8);
-			bindStage(interaction.specular, 2, 16);
-			flags |= options.lighting.doom3Specular ? 32 : 0;
-			flags |= options.lighting.doom3Shading == MaterialDoom3Shading::Bfg ? 64 : 0;
-			flags |= interaction.vertexColor == MaterialVertexColor::InverseVertex ? 128 : 0;
-			flags |= options.lighting.doom3Ambient > 0.0 ? 256 : 0;
-			u.mode[2] = flags;
-			u.setParam(2, interaction.diffuseColor.r, interaction.diffuseColor.g, interaction.diffuseColor.b, interaction.diffuseColor.a);
-			u.setParam(3, interaction.specularColor.r, interaction.specularColor.g, interaction.specularColor.b, interaction.specularColor.a);
-			u.setParam(4, options.lighting.doom3Ambient);
-			GpuState state = addState;
-			state.cull = gpuCull(cull);
-			if (translucent) {
-				state.depthCompare = GpuCompare::GreaterOrEqual;
 			}
-			gpu.draw(GpuProgram::MaterialDoom3, u, state, vertices, textures);
+		} else {
+			const PreviewLight preview = defaultLight(mesh, options);
+			for (const Interaction& interaction : interactions) {
+				MaterialUniforms u = gpu.uniforms();
+				u.mode[0] = 1;
+				setLight(&u, preview);
+				GpuDraw textures;
+				int flags = 0;
+				const auto bindStage = [&](const MaterialStage* stage, int slot, int bit) {
+					if (!stage) {
+						return;
+					}
+					const MaterialTexturePtr texture = stageTexture(definition, *stage, images, options.time, eval.sound);
+					if (!texture || !texture->usable()) {
+						return;
+					}
+					gpu.bind(&textures, &u, slot, gpu.texture(texture), doom3StageWrap(*stage, definition), stage->noMipMaps ? 1 : 0);
+					setMatrix(&u, slot, doom3StageMatrix(*stage, registers, tables));
+					flags |= bit;
+				};
+				bindStage(interaction.bump, 0, 4);
+				bindStage(interaction.diffuse, 1, 8);
+				bindStage(interaction.specular, 2, 16);
+				flags |= options.lighting.doom3Specular ? 32 : 0;
+				flags |= options.lighting.doom3Shading == MaterialDoom3Shading::Bfg ? 64 : 0;
+				flags |= interaction.vertexColor == MaterialVertexColor::InverseVertex ? 128 : 0;
+				flags |= options.lighting.doom3Ambient > 0.0 ? 256 : 0;
+				u.mode[2] = flags;
+				u.setParam(2, interaction.diffuseColor.r, interaction.diffuseColor.g, interaction.diffuseColor.b, interaction.diffuseColor.a);
+				u.setParam(3, interaction.specularColor.r, interaction.specularColor.g, interaction.specularColor.b, interaction.specularColor.a);
+				u.setParam(4, options.lighting.doom3Ambient);
+				GpuState state = addState;
+				state.cull = gpuCull(cull);
+				if (translucent) {
+					state.depthCompare = GpuCompare::GreaterOrEqual;
+				}
+				gpu.draw(GpuProgram::MaterialDoom3, u, state, vertices, textures);
+			}
+			result.stagesDrawn += static_cast<int>(interactions.size());
 		}
-		result.stagesDrawn += static_cast<int>(interactions.size());
 		if (whiteDiffuse) {
 			result.notes << Text::tr("No diffuse map: Doom 3 lights this material with _white.");
 		}
@@ -789,13 +1026,16 @@ MaterialRenderResult renderDoom3Material(const MaterialDefinition& source, const
 			return result;
 		}
 		const MaterialStage& stage = definition.stages.at(index);
-		if (stage.role != MaterialStageRole::Regular || !doom3StageActive(stage, registers) || stage.blend.writesNothing()) {
+		if (stage.role != MaterialStageRole::Regular || (!doom3StageActive(stage, registers) && !singleSolo) || stage.blend.writesNothing()) {
 			continue;
+		}
+		if (singleSolo && !doom3StageActive(stage, registers)) {
+			result.notes << Text::tr("Stage %1 is conditioned off at the current parameters, shown soloed anyway.").arg(index + 1);
 		}
 		const Color color = stageColor(stage, registers);
 		// RB_STD_T_RenderShaderPasses skips an add that would be black.
-		if (stage.blend.source == MaterialBlendFactor::One && stage.blend.destination == MaterialBlendFactor::One && color.r <= 0 && color.g <= 0
-			&& color.b <= 0) {
+		if (!singleSolo && stage.blend.source == MaterialBlendFactor::One && stage.blend.destination == MaterialBlendFactor::One && color.r <= 0
+			&& color.g <= 0 && color.b <= 0) {
 			continue;
 		}
 		const TextureMatrix matrix = doom3StageMatrix(stage, registers, tables);
@@ -872,7 +1112,7 @@ MaterialRenderResult renderDoom3Material(const MaterialDefinition& source, const
 			result.notes << Text::tr("Stage %1 approximates %2: the cube map reflected about its normal map.").arg(index + 1).arg(stage.fragmentProgram);
 			continue;
 		}
-		const MaterialTexturePtr texture = stageTexture(definition, stage, images, options.time);
+		const MaterialTexturePtr texture = stageTexture(definition, stage, images, options.time, eval.sound);
 		const MaterialCubeTexturePtr cube = stage.imageKind == MaterialImageKind::CubeMap ? images.findCube(stage.imagePath) : MaterialCubeTexturePtr();
 		const bool renderTarget = stage.imageKind == MaterialImageKind::RenderTarget;
 		if (!renderTarget && !cube && (!texture || !texture->usable())) {
@@ -928,7 +1168,7 @@ MaterialRenderResult renderDoom3Material(const MaterialDefinition& source, const
 			}
 			flags |= 2;
 		} else {
-			gpu.bind(&textures, &u, 0, gpu.texture(texture), doom3StageWrap(stage, definition));
+			gpu.bind(&textures, &u, 0, gpu.texture(texture), doom3StageWrap(stage, definition), stage.noMipMaps ? 1 : 0);
 			flags |= 16;
 			u.lighting[3] = static_cast<float>(texture->width / std::max(1.0, mesh.repeatS));
 		}
@@ -937,8 +1177,11 @@ MaterialRenderResult renderDoom3Material(const MaterialDefinition& source, const
 		u.mode[3] = source;
 		u.setColor(color);
 		setMatrix(&u, 6, matrix);
-		const GpuCompare depth = translucent || stage.ignoreAlphaTest ? GpuCompare::GreaterOrEqual : GpuCompare::Equal;
-		GpuState state = stageState(stage.blend, depth, translucent && stage.blend.isOpaqueReplace() && !stage.maskDepth, cull);
+		const bool filterBlend = (stage.blend.source == MaterialBlendFactor::DestinationColor && stage.blend.destination == MaterialBlendFactor::Zero)
+			|| (stage.blend.source == MaterialBlendFactor::Zero && stage.blend.destination == MaterialBlendFactor::SourceColor);
+		const MaterialBlend effectiveBlend = (singleSolo && filterBlend) ? MaterialBlend() : stage.blend;
+		const GpuCompare depth = (singleSolo || translucent || stage.ignoreAlphaTest) ? GpuCompare::GreaterOrEqual : GpuCompare::Equal;
+		GpuState state = stageState(effectiveBlend, depth, (singleSolo || (translucent && stage.blend.isOpaqueReplace())) && !stage.maskDepth, cull);
 		state.colorMask = quint8((stage.maskRed ? 0 : 1) | (stage.maskGreen ? 0 : 2) | (stage.maskBlue ? 0 : 4) | (stage.maskAlpha ? 0 : 8));
 		gpu.draw(GpuProgram::MaterialDoom3, u, state, vertices, textures);
 		++result.stagesDrawn;

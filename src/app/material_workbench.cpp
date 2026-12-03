@@ -11,6 +11,7 @@
 #include "app/studio_layout.h"
 #include "app/studio_progress.h"
 #include "app/studio_theme.h"
+#include "app/studio_widgets.h"
 #include "app/syntax_highlight.h"
 #include "app/ui_primitives.h"
 #include "core/material_eval.h"
@@ -504,6 +505,14 @@ QWidget* MaterialWorkbench::buildLibraryPanel()
 	row->setSpacing(4);
 	m_engineFilter = new QComboBox(panel);
 	m_engineFilter->setObjectName(QStringLiteral("materialEngineFilter"));
+	m_traitFilter = createToolButton(QStringLiteral("filter"), QString(), QString(), false);
+	m_traitFilter->setObjectName(QStringLiteral("materialTraitFilter"));
+	m_traitFilter->setCheckable(true);
+	m_traitFilterMenu = new QMenu(m_traitFilter);
+	m_traitFilterMenu->setToolTipsVisible(true);
+	m_traitFilter->setMenu(m_traitFilterMenu);
+	m_traitFilter->setPopupMode(QToolButton::InstantPopup);
+	connect(m_traitFilterMenu, &QMenu::aboutToShow, this, &MaterialWorkbench::rebuildTraitFilterMenu);
 	m_viewMode = createToolButton(QStringLiteral("list"), QString(), QString(), false);
 	m_viewMode->setObjectName(QStringLiteral("materialViewMode"));
 	m_viewMode->setCheckable(true);
@@ -518,6 +527,7 @@ QWidget* MaterialWorkbench::buildLibraryPanel()
 	m_libraryOptions->setPopupMode(QToolButton::InstantPopup);
 	connect(m_libraryMenu, &QMenu::aboutToShow, this, &MaterialWorkbench::rebuildLibraryMenu);
 	row->addWidget(m_engineFilter, 1);
+	row->addWidget(m_traitFilter);
 	row->addWidget(m_viewMode);
 	row->addWidget(m_animateSwatches);
 	row->addWidget(m_libraryOptions);
@@ -634,6 +644,21 @@ QWidget* MaterialWorkbench::buildPreviewPanel()
 	for (MaterialPreviewShape shape : materialPreviewShapes()) {
 		m_shape->addItem(QString(), static_cast<int>(shape));
 	}
+	m_channel = createToolButton(QStringLiteral("layers"), QString(), QString(), true);
+	m_channel->setObjectName(QStringLiteral("materialChannel"));
+	m_channelMenu = new QMenu(m_channel);
+	m_channelMenu->setToolTipsVisible(true);
+	m_channel->setMenu(m_channelMenu);
+	m_channel->setPopupMode(QToolButton::InstantPopup);
+	connect(m_channelMenu, &QMenu::aboutToShow, this, &MaterialWorkbench::rebuildChannelMenu);
+	m_stageSolo = createToolButton(QStringLiteral("eye"), QString(), QString(), true);
+	m_stageSolo->setObjectName(QStringLiteral("materialStageSolo"));
+	m_stageSoloMenu = new QMenu(m_stageSolo);
+	m_stageSoloMenu->setToolTipsVisible(true);
+	m_stageSolo->setMenu(m_stageSoloMenu);
+	m_stageSolo->setPopupMode(QToolButton::InstantPopup);
+	m_stageSolo->setVisible(false);
+	connect(m_stageSoloMenu, &QMenu::aboutToShow, this, &MaterialWorkbench::rebuildStageSoloMenu);
 	m_lighting = createToolButton(QStringLiteral("settings"), QString(), QString(), true);
 	m_lighting->setObjectName(QStringLiteral("materialEngineView"));
 	m_lightingMenu = new QMenu(m_lighting);
@@ -648,6 +673,8 @@ QWidget* MaterialWorkbench::buildPreviewPanel()
 	controls->addWidget(m_timeline, 1);
 	controls->addWidget(m_timeLabel);
 	controls->addWidget(m_shape);
+	controls->addWidget(m_channel);
+	controls->addWidget(m_stageSolo);
 	controls->addWidget(m_lighting);
 	layout->addLayout(controls);
 
@@ -675,7 +702,10 @@ QWidget* MaterialWorkbench::buildPreviewPanel()
 
 	connect(m_play, &QToolButton::clicked, this, [this]() { m_preview->setPlaying(!m_preview->isPlaying()); });
 	connect(m_restart, &QToolButton::clicked, this, [this]() { m_preview->setTime(0.0); });
-	connect(m_speed, &QComboBox::activated, this, [this](int) { m_preview->setSpeed(m_speed->currentData().toDouble()); });
+	connect(m_speed, &QComboBox::activated, this, [this](int) {
+		m_preview->setSpeed(m_speed->currentData().toDouble());
+		scheduleStateSave();
+	});
 	connect(m_timeline, &QSlider::valueChanged, this, [this](int value) {
 		if (m_timeline->isSliderDown() || m_timeline->hasFocus()) {
 			m_preview->setTime(value / 1000.0 * cycleSeconds());
@@ -684,6 +714,7 @@ QWidget* MaterialWorkbench::buildPreviewPanel()
 	connect(m_shape, &QComboBox::activated, this, [this](int) {
 		m_shapeChosen = true;
 		m_preview->setShape(static_cast<MaterialPreviewShape>(m_shape->currentData().toInt()));
+		scheduleStateSave();
 	});
 	connect(m_preview, &MaterialPreviewView::playingChanged, this, [this](bool) {
 		refreshPlayButton();
@@ -782,9 +813,17 @@ QWidget* MaterialWorkbench::buildEditorTabs()
 		}
 	}
 	m_findBar->setObjectName(QStringLiteral("materialFindBar"));
+	m_keywordHint = new QLabel(text);
+	m_keywordHint->setObjectName(QStringLiteral("materialKeywordHint"));
+	m_keywordHint->setForegroundRole(QPalette::PlaceholderText);
+	m_keywordHint->setTextInteractionFlags(Qt::TextSelectableByMouse);
+	m_keywordHint->setWordWrap(true);
+	m_keywordHint->setVisible(false);
 	textLayout->addWidget(m_documentLabel);
 	textLayout->addWidget(m_findBar);
 	textLayout->addWidget(m_editor, 1);
+	textLayout->addWidget(m_keywordHint);
+	connect(m_editor, &QPlainTextEdit::cursorPositionChanged, this, &MaterialWorkbench::updateKeywordHint);
 	auto* find = new QShortcut(QKeySequence::Find, text);
 	find->setContext(Qt::WidgetWithChildrenShortcut);
 	connect(find, &QShortcut::activated, this, [this]() { m_findBar->activate(); });
@@ -798,24 +837,56 @@ QWidget* MaterialWorkbench::buildEditorTabs()
 			Q_EMIT statusMessage(tr("No keyword or image starts with what is typed here."));
 		}
 	});
-	// Keywords of the material's engine (and Quake III game), then the
-	// package's images.
+	// Keywords of the material's engine and dialect, surfaceparms, blend
+	// factors, loaded tables and guides, then the package's images.
 	m_editor->completionsFor = [this](const QString& prefix) {
 		QStringList names;
+		const auto add = [&](const QString& candidate) {
+			if (candidate.startsWith(prefix, Qt::CaseInsensitive) && !names.contains(candidate, Qt::CaseInsensitive) && names.size() < 400) {
+				names << candidate;
+			}
+		};
 		const MaterialEngine engine = m_document.engine;
-		for (const QString& keyword : materialGlobalKeywords(engine, scriptDialect(engine)) + materialStageKeywords(engine, scriptDialect(engine))) {
-			if (keyword.startsWith(prefix, Qt::CaseInsensitive) && !names.contains(keyword)) {
-				names << keyword;
+		const MaterialDialect active = scriptDialect(engine);
+		for (const QString& keyword : materialGlobalKeywords(engine, active) + materialStageKeywords(engine, active)) {
+			add(keyword);
+		}
+		if (engine == MaterialEngine::Quake3) {
+			for (const QString& parm : materialSurfaceParms(engine, active)) {
+				add(parm);
+			}
+		}
+		if (engine == MaterialEngine::Quake3 || engine == MaterialEngine::Doom3) {
+			for (const QString& factor : {QStringLiteral("GL_ONE"), QStringLiteral("GL_ZERO"), QStringLiteral("GL_SRC_COLOR"),
+					 QStringLiteral("GL_ONE_MINUS_SRC_COLOR"), QStringLiteral("GL_DST_COLOR"), QStringLiteral("GL_ONE_MINUS_DST_COLOR"),
+					 QStringLiteral("GL_SRC_ALPHA"), QStringLiteral("GL_ONE_MINUS_SRC_ALPHA"), QStringLiteral("GL_DST_ALPHA"),
+					 QStringLiteral("GL_ONE_MINUS_DST_ALPHA"), QStringLiteral("GL_SRC_ALPHA_SATURATE")}) {
+				add(factor);
+			}
+		}
+		if (engine == MaterialEngine::Doom3) {
+			if (m_tables) {
+				for (const QString& table : m_tables->names()) {
+					add(table);
+				}
+			}
+			if (m_library) {
+				for (const MaterialGuideTemplate& guide : m_library->guides.all()) {
+					add(guide.name);
+				}
 			}
 		}
 		for (const QString& image : packageImages()) {
 			QString stem = image;
-			const QString suffix = QFileInfo(image).suffix();
+			if (engine == MaterialEngine::Doom3 && stem.startsWith(QStringLiteral("dds/"), Qt::CaseInsensitive)) {
+				stem = stem.mid(4);
+			}
+			const QString suffix = QFileInfo(stem).suffix();
 			if (!suffix.isEmpty()) {
 				stem.chop(suffix.size() + 1);
 			}
 			if ((stem.startsWith(prefix, Qt::CaseInsensitive) || QFileInfo(stem).fileName().startsWith(prefix, Qt::CaseInsensitive))
-				&& names.size() < 400) {
+				&& !names.contains(stem, Qt::CaseInsensitive) && names.size() < 400) {
 				names << stem;
 			}
 		}
@@ -936,6 +1007,7 @@ QWidget* MaterialWorkbench::buildEditorTabs()
 			m_host.editImage(texture && !texture->path.isEmpty() ? texture->path : reference);
 		}
 	});
+	connect(m_graph, &MaterialGraphView::soloStageRequested, this, [this](int stage, bool upTo) { setSoloStage(stage, upTo); });
 	connect(m_properties, &MaterialPropertyPanel::propertyEdited, this, [this](const QString& node, const QString& property, const QString& value) {
 		MaterialGraphEdit edit;
 		edit.kind = MaterialGraphEditKind::SetProperty;
@@ -948,6 +1020,27 @@ QWidget* MaterialWorkbench::buildEditorTabs()
 		if (m_host.showTexture) {
 			m_host.showTexture(reference);
 		}
+	});
+	connect(m_properties, &MaterialPropertyPanel::expandGuideRequested, this, [this]() { expandCurrentGuide(); });
+	m_properties->setExpressionEvaluator([this](const QString& expression) -> QString {
+		if (m_definition.engine != MaterialEngine::Doom3) {
+			return {};
+		}
+		MaterialDefinition probe;
+		probe.engine = MaterialEngine::Doom3;
+		QString parseError;
+		const int root = parseMaterialExpression(expression, &probe.expressions, &parseError);
+		if (root < 0) {
+			return {};
+		}
+		MaterialEvalContext context = m_preview->renderOptions().eval;
+		context.time = m_preview->time();
+		static const MaterialTableSet emptyTables;
+		const QVector<double> values = evaluateMaterialExpressions(probe, m_tables ? *m_tables : emptyTables, context);
+		if (root >= values.size() || !std::isfinite(values.at(root))) {
+			return {};
+		}
+		return QString::number(values.at(root), 'g', 4);
 	});
 	connect(m_editor, &QPlainTextEdit::textChanged, this, [this]() {
 		// Highlighting changes formats and fires textChanged too, but leaves
@@ -1026,12 +1119,13 @@ void MaterialWorkbench::retranslate()
 							"surface parameters and flags too: animated=yes, engine=doom3, surfaceparm=nolightmap."));
 	m_engineFilter->setAccessibleName(tr("Engine"));
 	m_engineFilter->setToolTip(tr("Show the materials of one engine."));
+	refreshTraitFilterButton();
 	refreshViewModeButton();
 	m_animateSwatches->setText(tr("Animate Swatches"));
 	m_animateSwatches->setToolTip(tr("Play animated materials in the library while they are on screen."));
 	m_animateSwatches->setAccessibleName(tr("Animate swatches"));
 	m_libraryOptions->setText(tr("Library Options"));
-	m_libraryOptions->setToolTip(tr("Sort, swatch size, base game materials and the Quake III game the scripts are read for."));
+	m_libraryOptions->setToolTip(tr("Sort, swatch size, base game materials and the idTech 3 or idTech 4 game the scripts are read for."));
 	m_libraryOptions->setAccessibleName(tr("Library options"));
 	m_libraryView->setAccessibleName(tr("Material library"));
 	m_libraryView->setAccessibleDescription(tr("Every texture, shader and material in the open package. Arrow keys choose one; "
@@ -1054,8 +1148,10 @@ void MaterialWorkbench::retranslate()
 	}
 	m_shape->setAccessibleName(tr("Preview shape"));
 	m_shape->setToolTip(tr("The surface the material is drawn on."));
+	refreshChannelButton();
+	refreshStageSoloButton();
 	m_lighting->setText(tr("Engine View"));
-	m_lighting->setToolTip(tr("Lighting and drawing choices of the material's engine: overbright, sector light, light styles, renderer, "
+	m_lighting->setToolTip(tr("Lighting, game dialect and drawing choices of the material's engine: overbright, sector light, light styles, renderer, "
 							  "the Doom 3 light."));
 	m_lighting->setAccessibleName(tr("Engine view options"));
 	m_notes->setAccessibleName(tr("Preview notes"));
@@ -1083,6 +1179,7 @@ void MaterialWorkbench::retranslate()
 	m_findBar->setAccessibleName(tr("Find in material text"));
 	m_editor->setAccessibleName(tr("Material text"));
 	m_editor->setAccessibleDescription(tr("The script the graph shows. Every change updates the preview and the graph."));
+	m_keywordHint->setAccessibleName(tr("Keyword reference"));
 	m_imageList->setHeaderLabels({tr("Image"), tr("Status"), tr("Size"), tr("Read from")});
 	m_imageList->setAccessibleName(tr("Material images"));
 	m_imageList->setAccessibleDescription(tr("Every image the material reads and how the engine finds it. Enter shows one on the Textures page."));
@@ -1255,6 +1352,67 @@ MaterialDialect MaterialWorkbench::dialect() const
 	return m_library ? m_library->dialect : MaterialDialect::Quake3;
 }
 
+MaterialDialect MaterialWorkbench::doom3Dialect() const
+{
+	return m_library ? m_library->doom3Dialect : MaterialDialect::Doom3;
+}
+
+void MaterialWorkbench::setPreviewChannel(MaterialPreviewChannel channel)
+{
+	MaterialRenderOptions options = m_preview->renderOptions();
+	if (options.channel == channel) {
+		return;
+	}
+	options.channel = channel;
+	m_preview->setRenderOptions(options);
+	refreshChannelButton();
+	updateNotes();
+}
+
+MaterialPreviewChannel MaterialWorkbench::previewChannel() const
+{
+	return m_preview->renderOptions().channel;
+}
+
+void MaterialWorkbench::setSoloStage(int stage, bool upTo)
+{
+	MaterialRenderOptions options = m_preview->renderOptions();
+	const int clamped = (stage >= 0 && stage < m_definition.stages.size()) ? stage : -1;
+	const bool effectiveUpTo = clamped >= 0 && upTo;
+	if (options.soloStage == clamped && options.soloStageUpTo == effectiveUpTo) {
+		return;
+	}
+	options.soloStage = clamped;
+	options.soloStageUpTo = effectiveUpTo;
+	m_preview->setRenderOptions(options);
+	m_graph->setSoloStage(clamped, effectiveUpTo);
+	refreshStageSoloButton();
+	updateNotes();
+}
+
+int MaterialWorkbench::soloStage() const
+{
+	return m_preview->renderOptions().soloStage;
+}
+
+bool MaterialWorkbench::soloStageUpTo() const
+{
+	return m_preview->renderOptions().soloStageUpTo;
+}
+
+bool MaterialWorkbench::expandCurrentGuide(QString* error)
+{
+	MaterialGraphEdit edit;
+	edit.kind = MaterialGraphEditKind::ExpandGuide;
+	edit.node = QStringLiteral("material");
+	edit.value = m_definition.guideSourceText;
+	const bool ok = applyGraphEdit(edit, error);
+	if (ok) {
+		Q_EMIT statusMessage(tr("Expanded guide %1 inline into a full material block; Undo reverts it.").arg(m_definition.guideTemplate));
+	}
+	return ok;
+}
+
 void MaterialWorkbench::setShowBaseMaterials(bool show)
 {
 	if (show == m_showBase) {
@@ -1267,17 +1425,23 @@ void MaterialWorkbench::setShowBaseMaterials(bool show)
 
 MaterialDialect MaterialWorkbench::scriptDialect(MaterialEngine engine) const
 {
-	if (engine != MaterialEngine::Quake3) {
-		return MaterialDialect::Automatic;
+	if (engine == MaterialEngine::Quake3) {
+		if (m_dialectChoice != MaterialDialect::Automatic && materialDialectEngine(m_dialectChoice) == MaterialEngine::Quake3) {
+			return m_dialectChoice;
+		}
+		const bool packageShaders = m_library && std::any_of(m_library->scripts.cbegin(), m_library->scripts.cend(),
+			[](const MaterialScript& script) { return script.engine == MaterialEngine::Quake3; });
+		return packageShaders ? m_library->dialect : MaterialDialect::Automatic;
 	}
-	// The library's dialect covers the package's scripts; a loose script with
-	// no package says its own.
-	const bool packageShaders = m_library && std::any_of(m_library->scripts.cbegin(), m_library->scripts.cend(),
-		[](const MaterialScript& script) { return script.engine == MaterialEngine::Quake3; });
-	if (m_dialectChoice != MaterialDialect::Automatic) {
-		return m_dialectChoice;
+	if (engine == MaterialEngine::Doom3) {
+		if (m_dialectChoice != MaterialDialect::Automatic && materialDialectEngine(m_dialectChoice) == MaterialEngine::Doom3) {
+			return m_dialectChoice;
+		}
+		const bool packageMaterials = m_library && std::any_of(m_library->scripts.cbegin(), m_library->scripts.cend(),
+			[](const MaterialScript& script) { return script.engine == MaterialEngine::Doom3; });
+		return packageMaterials ? m_library->doom3Dialect : MaterialDialect::Automatic;
 	}
-	return packageShaders ? m_library->dialect : MaterialDialect::Automatic;
+	return MaterialDialect::Automatic;
 }
 
 bool MaterialWorkbench::openScript(const QString& path, QString* error)
@@ -1285,7 +1449,7 @@ bool MaterialWorkbench::openScript(const QString& path, QString* error)
 	const QFileInfo info(path);
 	if (!info.isFile() || !isMaterialScriptPath(path)) {
 		if (error) {
-			*error = tr("%1 is not a .shader or .mtr script.").arg(QDir::toNativeSeparators(path));
+			*error = tr("%1 is not a .shader, .mtr or .guide script.").arg(QDir::toNativeSeparators(path));
 		}
 		return false;
 	}
@@ -1476,17 +1640,24 @@ void MaterialWorkbench::startScan()
 		if (!looseFile.isEmpty()) {
 			MaterialScript script;
 			// Read as the package's game reads its scripts.
-			const bool packageShaders = std::any_of(library->scripts.cbegin(), library->scripts.cend(),
-				[](const MaterialScript& each) { return each.engine == MaterialEngine::Quake3; });
+			const MaterialEngine looseEngine = materialEngineForScriptPath(looseFile);
+			const bool packageMatches = std::any_of(library->scripts.cbegin(), library->scripts.cend(),
+				[looseEngine](const MaterialScript& each) { return each.engine == looseEngine; });
 			MaterialDialect dialect = options.dialect;
-			if (dialect == MaterialDialect::Automatic && packageShaders) {
-				dialect = library->dialect;
+			if (dialect == MaterialDialect::Automatic && packageMatches) {
+				dialect = looseEngine == MaterialEngine::Doom3 ? library->doom3Dialect : library->dialect;
 			}
 			if (loadMaterialScript(looseFile, &script, nullptr, MaterialEngine::Unknown, dialect)) {
+				if (script.engine == MaterialEngine::Doom3) {
+					library->guides.addAll(script.guides);
+					expandMaterialGuides(&script, library->guides);
+				}
 				const QString root = reader ? reader->sourcePath() : QString();
 				loose = library->adoptScript(script, reader ? materialScriptVirtualPath(looseFile, root, script.engine) : QString());
-				if (!packageShaders && script.engine == MaterialEngine::Quake3) {
+				if (!packageMatches && script.engine == MaterialEngine::Quake3) {
 					library->dialect = script.dialect;
+				} else if (!packageMatches && script.engine == MaterialEngine::Doom3) {
+					library->doom3Dialect = script.dialect;
 				}
 			}
 		}
@@ -1722,6 +1893,37 @@ void MaterialWorkbench::updateLibraryCount()
 		const QStringList unknown = m_proxy->unknownKeys();
 		if (shown == 0 && !unknown.isEmpty()) {
 			text += QLatin1Char(' ') + tr("No material has %1.").arg(unknown.join(QStringLiteral(", ")));
+		}
+	}
+	if (m_proxy->traitFilter() != MaterialLibraryFilter::TraitFilter::All) {
+		QString trait;
+		switch (m_proxy->traitFilter()) {
+		case MaterialLibraryFilter::TraitFilter::Animated:
+			trait = tr("Animated");
+			break;
+		case MaterialLibraryFilter::TraitFilter::Sky:
+			trait = tr("Skies");
+			break;
+		case MaterialLibraryFilter::TraitFilter::Light:
+			trait = tr("Lights");
+			break;
+		case MaterialLibraryFilter::TraitFilter::Fog:
+			trait = tr("Fog");
+			break;
+		case MaterialLibraryFilter::TraitFilter::Translucent:
+			trait = tr("Translucent");
+			break;
+		case MaterialLibraryFilter::TraitFilter::Guides:
+			trait = tr("Guides");
+			break;
+		case MaterialLibraryFilter::TraitFilter::Problems:
+			trait = tr("Problems");
+			break;
+		case MaterialLibraryFilter::TraitFilter::All:
+			break;
+		}
+		if (!trait.isEmpty()) {
+			text += QStringLiteral(" · ") + trait;
 		}
 	}
 	m_libraryCount->setText(text);
@@ -2014,6 +2216,10 @@ void MaterialWorkbench::revealMaterial(const QString& name, std::function<bool(c
 	if (wanted.isEmpty()) {
 		return;
 	}
+	if (m_proxy->traitFilter() != MaterialLibraryFilter::TraitFilter::All) {
+		applyFilter([this]() { m_proxy->setTraitFilter(MaterialLibraryFilter::TraitFilter::All); });
+		refreshTraitFilterButton();
+	}
 	setFilterText(QString());
 	if (m_scanning || m_scanPending) {
 		m_requestedName = wanted;
@@ -2239,6 +2445,9 @@ bool MaterialWorkbench::switchDocument(const Document& document)
 	// editor's.
 	m_editor->setTabStopDistance(QFontMetricsF(m_editor->font()).horizontalAdvance(QLatin1Char(' ')) * 4.0);
 	m_highlighter = highlighterOf(next);
+	if (m_highlighter) {
+		highlightQuietly([this]() { m_highlighter->setDialect(scriptDialect(m_document.engine)); });
+	}
 	m_textRevision = next->revision();
 	// A new text is highlighted now, while its change signals are ignored,
 	// rather than by the highlighter's own deferred pass.
@@ -2283,6 +2492,7 @@ QTextDocument* MaterialWorkbench::createTextDocument(MaterialTextKind kind, cons
 	auto* highlighter = new MaterialScriptHighlighter(nullptr);
 	highlighter->setParent(document);
 	highlighter->setTextKind(kind);
+	highlighter->setDialect(scriptDialect(kind == MaterialTextKind::Doom3Material ? MaterialEngine::Doom3 : MaterialEngine::Quake3));
 	const StudioThemeTokens& tokens = currentStudioTheme();
 	highlighter->setTheme(studioSyntaxTheme(tokens.light, tokens.highContrast));
 	highlighter->setDocument(document);
@@ -2378,8 +2588,7 @@ const MaterialScript* MaterialWorkbench::lastParseOf(const QString& text) const
 {
 	if (!m_hasLastParse || m_lastParseKey != m_document.key
 		|| (m_document.kind != MaterialTextKind::Quake3Shader && m_document.kind != MaterialTextKind::Doom3Material)
-		|| m_lastParse.engine != m_document.engine
-		|| (m_document.engine == MaterialEngine::Quake3 && m_lastParseDialect != scriptDialect(m_document.engine)) || m_lastParse.text != text) {
+		|| m_lastParse.engine != m_document.engine || m_lastParseDialect != scriptDialect(m_document.engine) || m_lastParse.text != text) {
 		return nullptr;
 	}
 	return &m_lastParse;
@@ -2452,10 +2661,13 @@ void MaterialWorkbench::reparse(bool scrollToDefinition)
 		}
 		if (!unchanged) {
 			tables = tablesFor(parsed);
-			// Doom 3 table lookups against every table the game would see, as
-			// the library checks its own scripts: Problems lists the undefined
-			// ones (an unchanged library script was checked with the library).
+			// Expand Quake 4 / Wolfenstein (2009) guide instances and ETQW
+			// templates using the library's .guide files plus any templates
+			// defined right in this script, then check table lookups.
 			if (parsed.engine == MaterialEngine::Doom3) {
+				MaterialGuideSet combinedGuides = m_library ? m_library->guides : MaterialGuideSet();
+				combinedGuides.addAll(parsed.guides);
+				expandMaterialGuides(&parsed, combinedGuides);
 				const std::shared_ptr<const MaterialTableSet> lookup = tables;
 				for (MaterialDefinition& each : parsed.materials) {
 					checkMaterialTables(&each, [&lookup](const QString& name) { return lookup->find(name); });
@@ -2544,14 +2756,32 @@ void MaterialWorkbench::reparse(bool scrollToDefinition)
 
 void MaterialWorkbench::updateViews(bool materialChanged, bool scrollToDefinition)
 {
+	if (materialChanged && m_preview->renderOptions().soloStage >= 0) {
+		MaterialRenderOptions next = m_preview->renderOptions();
+		next.soloStage = -1;
+		next.soloStageUpTo = false;
+		m_preview->setRenderOptions(next);
+		m_graph->setSoloStage(-1, false);
+	} else if (m_preview->renderOptions().soloStage >= m_definition.stages.size()) {
+		setSoloStage(-1, false);
+	}
 	QString title = m_definition.name.isEmpty() ? m_materialName : m_definition.name;
 	if (!title.isEmpty()) {
-		title = tr("%1 · %2").arg(title, materialEngineDisplayName(m_definition.engine));
+		QString engineLabel = materialEngineDisplayName(m_definition.engine);
+		if (m_definition.engine == MaterialEngine::Quake3 || m_definition.engine == MaterialEngine::Doom3) {
+			const MaterialDialect active = scriptDialect(m_definition.engine);
+			if (active != MaterialDialect::Automatic && active != MaterialDialect::Quake3 && active != MaterialDialect::Doom3) {
+				engineLabel = tr("%1 (%2)").arg(engineLabel, materialDialectDisplayName(active));
+			}
+		}
+		title = tr("%1 · %2").arg(title, engineLabel);
 	}
 	m_materialTitle->setText(title);
+	refreshStageSoloButton();
 	updateGraph();
 	resolveImages(materialChanged);
 	updateDetails();
+	updateKeywordHint();
 	if (materialChanged) {
 		rebuildLightingMenu();
 		// Preview Settings shows the rows of the material's engine.
@@ -2781,6 +3011,16 @@ void MaterialWorkbench::updateImagesTab()
 			item->setText(1, cube->isValid() ? tr("Cube map") : tr("Cube map with missing faces"));
 			item->setText(3, cube->note);
 			item->setIcon(0, studioIcon(cube->isValid() ? QStringLiteral("cube") : QStringLiteral("warning")));
+		} else if (const MaterialImageLeaf* leaf = m_images ? m_images->findProgramLeaf(reference) : nullptr) {
+			item->setText(1, imageStatusName(leaf->status));
+			item->setText(2, leaf->isValid() ? tr("%1 x %2").arg(leaf->width).arg(leaf->height) : QString());
+			item->setText(3, leaf->note.isEmpty() ? leaf->path : (leaf->path.isEmpty() ? leaf->note : leaf->path + QStringLiteral(" · ") + leaf->note));
+			item->setToolTip(3, leaf->note);
+			if (leaf->usable() && !leaf->thumbnail.isNull()) {
+				item->setIcon(0, QIcon(QPixmap::fromImage(leaf->thumbnail)));
+			} else {
+				item->setIcon(0, studioIcon(leaf->usable() ? QStringLiteral("image") : QStringLiteral("warning")));
+			}
 		} else {
 			item->setText(1, m_images ? imageStatusName(QStringLiteral("missing")) : tr("Reading..."));
 			item->setIcon(0, studioIcon(m_images ? QStringLiteral("warning") : QStringLiteral("clock")));
@@ -2802,6 +3042,87 @@ void MaterialWorkbench::updateDetails()
 		return;
 	}
 	QStringList lines = materialDefinitionSummaryLines(m_definition);
+	if (m_definition.engine == MaterialEngine::Quake3 || m_definition.engine == MaterialEngine::Doom3) {
+		const MaterialDialect active = scriptDialect(m_definition.engine);
+		const MaterialDialect resolved = active == MaterialDialect::Automatic
+			? (m_definition.engine == MaterialEngine::Doom3 ? doom3Dialect() : dialect())
+			: active;
+		lines << tr("Game dialect: %1").arg(materialDialectDisplayName(resolved));
+	}
+	if (!m_definition.guideTemplate.isEmpty()) {
+		const MaterialGuideTemplate* guide = m_library ? m_library->guides.find(m_definition.guideTemplate) : nullptr;
+		lines << QString() << tr("Guide template: %1(%2)").arg(m_definition.guideTemplate, m_definition.guideArguments.join(QStringLiteral(", ")));
+		if (guide && !guide->sourcePath.isEmpty()) {
+			lines << tr("Guide source: %1").arg(guide->sourcePath);
+		}
+		lines << (m_definition.guideExpanded ? tr("Guide expansion: expanded (%n stage(s))", nullptr, static_cast<int>(m_definition.stages.size()))
+											 : tr("Guide expansion: template not loaded."));
+	}
+	if (m_definition.engine == MaterialEngine::Doom3) {
+		// Referenced tables and live evaluated expressions.
+		QStringList tableNames;
+		for (const MaterialExpressionNode& expr : m_definition.expressions) {
+			if (expr.op == MaterialExpressionOp::Table && !expr.name.isEmpty() && !tableNames.contains(expr.name, Qt::CaseInsensitive)) {
+				tableNames << expr.name;
+			}
+		}
+		for (const MaterialDeform& deform : m_definition.deforms) {
+			if (deform.kind == MaterialDeformKind::Turbulent && !deform.name.isEmpty() && !tableNames.contains(deform.name, Qt::CaseInsensitive)) {
+				tableNames << deform.name;
+			}
+		}
+		if (!tableNames.isEmpty()) {
+			tableNames.sort(Qt::CaseInsensitive);
+			lines << QString() << tr("Tables referenced:");
+			for (const QString& name : std::as_const(tableNames)) {
+				const MaterialTable* table = m_tables ? m_tables->find(name) : nullptr;
+				if (!table) {
+					lines << tr("  %1: not loaded (reads 0)").arg(name);
+				} else {
+					QStringList flags;
+					if (table->clamp) {
+						flags << QStringLiteral("clamp");
+					}
+					if (table->snap) {
+						flags << QStringLiteral("snap");
+					}
+					const QString state = table->generated ? tr("generated stand-in") : tr("loaded");
+					const QString extra = flags.isEmpty() ? QString() : QStringLiteral(", ") + flags.join(QStringLiteral(", "));
+					lines << tr("  %1: %2 (%n value(s)%3)", nullptr, static_cast<int>(table->values.size())).arg(name, state, extra);
+				}
+			}
+		}
+		if (!m_definition.expressions.isEmpty()) {
+			MaterialEvalContext eval = m_preview->renderOptions().eval;
+			eval.time = m_preview->time();
+			static const MaterialTableSet emptyTables;
+			const QVector<double> regs = evaluateMaterialExpressions(m_definition, m_tables ? *m_tables : emptyTables, eval);
+			const auto reg = [&](int idx) -> QString {
+				return (idx >= 0 && idx < regs.size() && std::isfinite(regs.at(idx))) ? QString::number(regs.at(idx), 'f', 3) : QStringLiteral("1.000");
+			};
+			lines << QString() << tr("Live expression values at t = %1 s (sound = %2):").arg(eval.time, 0, 'f', 2).arg(eval.sound, 0, 'f', 2);
+			for (int index = 0; index < m_definition.stages.size(); ++index) {
+				const MaterialStage& stage = m_definition.stages.at(index);
+				QStringList stageValues;
+				if (stage.conditionExpression >= 0) {
+					const bool on = stage.conditionExpression < regs.size() && regs.at(stage.conditionExpression) != 0.0;
+					stageValues << tr("if = %1 (%2)").arg(reg(stage.conditionExpression), on ? tr("drawn") : tr("skipped"));
+				}
+				if (stage.alphaTestExpression >= 0) {
+					stageValues << tr("alphaTest = %1").arg(reg(stage.alphaTestExpression));
+				}
+				const bool hasColor = std::any_of(stage.colorExpressions.cbegin(), stage.colorExpressions.cend(), [](int e) { return e >= 0; });
+				if (hasColor) {
+					stageValues << tr("rgba = (%1, %2, %3, %4)")
+									   .arg(reg(stage.colorExpressions[0]), reg(stage.colorExpressions[1]), reg(stage.colorExpressions[2]),
+										   reg(stage.colorExpressions[3]));
+				}
+				if (!stageValues.isEmpty()) {
+					lines << tr("  Stage %1 (%2): %3").arg(index + 1).arg(materialStageRoleDisplayName(stage.role), stageValues.join(QStringLiteral("; ")));
+				}
+			}
+		}
+	}
 	if (!m_definition.engineRejection.isEmpty()) {
 		lines << QString() << tr("The engine drops this material: %1").arg(m_definition.engineRejection);
 	}
@@ -2897,6 +3218,9 @@ void MaterialWorkbench::updateTimeline()
 	if (m_timeline->accessibleDescription() != description) {
 		m_timeline->setAccessibleDescription(description);
 	}
+	if (m_properties && m_properties->isVisible() && m_definition.engine == MaterialEngine::Doom3) {
+		m_properties->refreshExpressionReadouts();
+	}
 }
 
 void MaterialWorkbench::rebuildLightingMenu()
@@ -2955,15 +3279,17 @@ void MaterialWorkbench::rebuildLightingMenu()
 		auto* games = new QActionGroup(game);
 		games->setExclusive(true);
 		QVector<MaterialDialect> dialects {MaterialDialect::Automatic};
-		dialects += materialDialects();
+		dialects += materialDialects(MaterialEngine::Quake3);
 		for (MaterialDialect each : std::as_const(dialects)) {
 			const QString label = each == MaterialDialect::Automatic ? tr("Automatic (%1)").arg(materialDialectDisplayName(dialect()))
 																	 : materialDialectDisplayName(each);
 			QAction* action = game->addAction(label);
 			action->setCheckable(true);
-			action->setChecked(each == m_dialectChoice);
-			action->setToolTip(tr("Read every shader script as this game does: keywords it does not know drop the shader, and it decides which "
-								  "of two scripts defining a name wins."));
+			action->setChecked(each == m_dialectChoice
+				|| (each == MaterialDialect::Automatic && m_dialectChoice != MaterialDialect::Automatic
+					&& materialDialectEngine(m_dialectChoice) != MaterialEngine::Quake3));
+			action->setToolTip(tr("Read every idTech 3 shader script as this game does: keywords it does not know drop the shader, and it decides "
+								  "which of two scripts defining a name wins."));
 			games->addAction(action);
 			connect(action, &QAction::triggered, this, [this, each]() { setDialect(each); });
 		}
@@ -3048,6 +3374,24 @@ void MaterialWorkbench::rebuildLightingMenu()
 			change([on](MaterialRenderOptions& o) { o.developerDefault = on; });
 			resolveImages(true);
 		});
+		QMenu* game = m_lightingMenu->addMenu(tr("Game"));
+		game->setToolTipsVisible(true);
+		auto* games = new QActionGroup(game);
+		games->setExclusive(true);
+		QVector<MaterialDialect> dialects {MaterialDialect::Automatic};
+		dialects += materialDialects(MaterialEngine::Doom3);
+		for (MaterialDialect each : std::as_const(dialects)) {
+			const QString label = each == MaterialDialect::Automatic ? tr("Automatic (%1)").arg(materialDialectDisplayName(doom3Dialect()))
+																	 : materialDialectDisplayName(each);
+			QAction* action = game->addAction(label);
+			action->setCheckable(true);
+			action->setChecked(each == m_dialectChoice
+				|| (each == MaterialDialect::Automatic && m_dialectChoice != MaterialDialect::Automatic
+					&& materialDialectEngine(m_dialectChoice) != MaterialEngine::Doom3));
+			action->setToolTip(tr("Read every idTech 4 material script as this game does: enables its dialect keywords and guides."));
+			games->addAction(action);
+			connect(action, &QAction::triggered, this, [this, each]() { setDialect(each); });
+		}
 		break;
 	}
 	case MaterialEngine::Unknown:
@@ -3066,11 +3410,218 @@ void MaterialWorkbench::rebuildLightingMenu()
 		[](MaterialRenderOptions& o, bool on) { o.honourRejection = on; })
 		->setToolTip(tr("When the engine would drop the material, draw its fallback (the default shader, _default) rather than the stages."));
 	toggle(m_lightingMenu, tr("Checkerboard Behind"), options.checker, [](MaterialRenderOptions& o, bool on) { o.checker = on; });
+	QAction* resetView = m_lightingMenu->addAction(tr("Reset Camera"));
+	resetView->setToolTip(tr("Return the preview orbit and zoom to the default angle (Home or 0 in the preview)."));
+	connect(resetView, &QAction::triggered, m_preview, &MaterialPreviewView::resetCamera);
 	m_lightingMenu->addSeparator();
 	QAction* settings = m_lightingMenu->addAction(tr("Preview Settings..."));
 	settings->setToolTip(tr("Every preview choice: tiling, field of view, background, entity colour, shader parms, sound level, light and sky."));
 	connect(settings, &QAction::triggered, this, &MaterialWorkbench::showPreviewSettings);
 	m_lightingMenu->setToolTipsVisible(true);
+}
+
+void MaterialWorkbench::refreshChannelButton()
+{
+	if (!m_channel) {
+		return;
+	}
+	const MaterialPreviewChannel channel = m_preview ? m_preview->renderOptions().channel : MaterialPreviewChannel::Final;
+	const QString label = channel == MaterialPreviewChannel::Final ? tr("Channel") : materialPreviewChannelDisplayName(channel);
+	m_channel->setText(label);
+	m_channel->setToolTip(tr("Inspect the final render or an individual channel: Diffuse, Normals, Specular, Alpha, Unlit or UV Grid."));
+	m_channel->setAccessibleName(tr("Preview channel: %1").arg(materialPreviewChannelDisplayName(channel)));
+}
+
+void MaterialWorkbench::rebuildChannelMenu()
+{
+	m_channelMenu->clear();
+	auto* group = new QActionGroup(m_channelMenu);
+	group->setExclusive(true);
+	const MaterialPreviewChannel current = m_preview->renderOptions().channel;
+	for (MaterialPreviewChannel channel : materialPreviewChannels()) {
+		QAction* action = m_channelMenu->addAction(materialPreviewChannelDisplayName(channel));
+		action->setCheckable(true);
+		action->setChecked(channel == current);
+		group->addAction(action);
+		connect(action, &QAction::triggered, this, [this, channel]() { setPreviewChannel(channel); });
+	}
+}
+
+void MaterialWorkbench::refreshStageSoloButton()
+{
+	if (!m_stageSolo) {
+		return;
+	}
+	const bool show = (m_definition.engine == MaterialEngine::Quake3 || m_definition.engine == MaterialEngine::Doom3)
+		&& !m_definition.stages.isEmpty();
+	m_stageSolo->setVisible(show);
+	const int solo = m_preview ? m_preview->renderOptions().soloStage : -1;
+	const bool upTo = m_preview && m_preview->renderOptions().soloStageUpTo;
+	if (solo < 0) {
+		m_stageSolo->setText(tr("Stages"));
+		m_stageSolo->setAccessibleName(tr("Stage isolation: showing all stages"));
+	} else if (upTo) {
+		m_stageSolo->setText(tr("1-%1").arg(solo + 1));
+		m_stageSolo->setAccessibleName(tr("Stage isolation: showing stages 1 through %1").arg(solo + 1));
+	} else {
+		m_stageSolo->setText(tr("Solo %1").arg(solo + 1));
+		m_stageSolo->setAccessibleName(tr("Stage isolation: soloing stage %1").arg(solo + 1));
+	}
+	m_stageSolo->setToolTip(tr("Isolate one stage or preview stages 1 through N (press S on a stage node in the graph to toggle)."));
+}
+
+void MaterialWorkbench::rebuildStageSoloMenu()
+{
+	m_stageSoloMenu->clear();
+	auto* group = new QActionGroup(m_stageSoloMenu);
+	group->setExclusive(true);
+	const int current = m_preview->renderOptions().soloStage;
+	const bool currentUpTo = m_preview->renderOptions().soloStageUpTo;
+	QAction* all = m_stageSoloMenu->addAction(tr("All Stages"));
+	all->setCheckable(true);
+	all->setChecked(current < 0);
+	group->addAction(all);
+	connect(all, &QAction::triggered, this, [this]() { setSoloStage(-1, false); });
+	if (m_definition.stages.isEmpty()) {
+		return;
+	}
+	m_stageSoloMenu->addSeparator();
+	for (int index = 0; index < m_definition.stages.size(); ++index) {
+		const MaterialStage& stage = m_definition.stages.at(index);
+		QString detail;
+		if (m_definition.engine == MaterialEngine::Doom3) {
+			detail = materialStageRoleDisplayName(stage.role);
+		} else if (stage.imageKind == MaterialImageKind::Lightmap) {
+			detail = tr("lightmap");
+		} else if (!stage.blend.written.isEmpty()) {
+			detail = stage.blend.written;
+		} else {
+			detail = tr("opaque");
+		}
+		QAction* solo = m_stageSoloMenu->addAction(tr("Solo Stage %1 (%2)").arg(index + 1).arg(detail));
+		solo->setCheckable(true);
+		solo->setChecked(current == index && !currentUpTo);
+		group->addAction(solo);
+		connect(solo, &QAction::triggered, this, [this, index]() { setSoloStage(index, false); });
+	}
+	if (m_definition.stages.size() > 1) {
+		QMenu* upToMenu = m_stageSoloMenu->addMenu(tr("Preview Up To"));
+		for (int index = 0; index < m_definition.stages.size(); ++index) {
+			QAction* upTo = upToMenu->addAction(tr("Stages 1-%1").arg(index + 1));
+			upTo->setCheckable(true);
+			upTo->setChecked(current == index && currentUpTo);
+			group->addAction(upTo);
+			connect(upTo, &QAction::triggered, this, [this, index]() { setSoloStage(index, true); });
+		}
+	}
+}
+
+void MaterialWorkbench::refreshTraitFilterButton()
+{
+	if (!m_traitFilter) {
+		return;
+	}
+	const auto filter = m_proxy ? m_proxy->traitFilter() : MaterialLibraryFilter::TraitFilter::All;
+	const bool active = filter != MaterialLibraryFilter::TraitFilter::All;
+	{
+		const QSignalBlocker block(m_traitFilter);
+		m_traitFilter->setChecked(active);
+	}
+	m_traitFilter->setText(tr("Filter by Trait"));
+	m_traitFilter->setToolTip(tr("Filter the material library by trait: Animated, Skies, Lights, Fog, Translucent, Guides or Problems."));
+	m_traitFilter->setAccessibleName(active ? tr("Trait filter active") : tr("Filter by trait"));
+}
+
+void MaterialWorkbench::rebuildTraitFilterMenu()
+{
+	m_traitFilterMenu->clear();
+	auto* group = new QActionGroup(m_traitFilterMenu);
+	group->setExclusive(true);
+	using Trait = MaterialLibraryFilter::TraitFilter;
+	const QVector<std::pair<Trait, QString>> items {
+		{Trait::All, tr("All Materials")},
+		{Trait::Animated, tr("Animated")},
+		{Trait::Sky, tr("Skies")},
+		{Trait::Light, tr("Lights")},
+		{Trait::Fog, tr("Fog")},
+		{Trait::Translucent, tr("Translucent")},
+		{Trait::Guides, tr("Guides (Quake 4 / Wolf 2009)")},
+		{Trait::Problems, tr("With Problems")},
+	};
+	for (const auto& [trait, label] : items) {
+		QAction* action = m_traitFilterMenu->addAction(label);
+		action->setCheckable(true);
+		action->setChecked(m_proxy->traitFilter() == trait);
+		group->addAction(action);
+		connect(action, &QAction::triggered, this, [this, trait = trait]() {
+			applyFilter([this, trait]() { m_proxy->setTraitFilter(trait); });
+			refreshTraitFilterButton();
+		});
+	}
+}
+
+void MaterialWorkbench::updateKeywordHint()
+{
+	if (!m_keywordHint || !m_editor) {
+		return;
+	}
+	if (m_document.kind != MaterialTextKind::Quake3Shader && m_document.kind != MaterialTextKind::Doom3Material) {
+		m_keywordHint->setVisible(false);
+		return;
+	}
+	const QTextCursor cursor = m_editor->textCursor();
+	const QTextBlock block = cursor.block();
+	const QString lineText = block.text();
+	// Count brace depth up to this block to know whether we are inside a stage.
+	int depth = 0;
+	for (QTextBlock b = m_editor->document()->begin(); b.isValid() && b != block; b = b.next()) {
+		const QString t = b.text();
+		for (int i = 0; i < t.size(); ++i) {
+			if (t.at(i) == QLatin1Char('/') && i + 1 < t.size() && t.at(i + 1) == QLatin1Char('/')) {
+				break;
+			}
+			if (t.at(i) == QLatin1Char('{')) {
+				++depth;
+			} else if (t.at(i) == QLatin1Char('}')) {
+				depth = std::max(0, depth - 1);
+			}
+		}
+	}
+	const bool inStage = depth >= 2;
+	QString word;
+	// Try word under cursor first, then the first keyword on the line.
+	const int col = cursor.positionInBlock();
+	auto isWordChar = [](QChar c) { return c.isLetterOrNumber() || c == QLatin1Char('_'); };
+	int start = std::clamp(col, 0, static_cast<int>(lineText.size()));
+	while (start > 0 && isWordChar(lineText.at(start - 1))) {
+		--start;
+	}
+	int end = start;
+	while (end < lineText.size() && isWordChar(lineText.at(end))) {
+		++end;
+	}
+	word = lineText.mid(start, end - start);
+	QString help = word.isEmpty() ? QString() : materialKeywordHelp(m_document.engine, word, inStage);
+	if (help.isEmpty()) {
+		const QString trimmed = lineText.trimmed();
+		int firstEnd = 0;
+		while (firstEnd < trimmed.size() && isWordChar(trimmed.at(firstEnd))) {
+			++firstEnd;
+		}
+		word = trimmed.left(firstEnd);
+		if (!word.isEmpty()) {
+			help = materialKeywordHelp(m_document.engine, word, inStage);
+			if (help.isEmpty()) {
+				help = materialKeywordHelp(m_document.engine, word, !inStage);
+			}
+		}
+	}
+	if (help.isEmpty()) {
+		m_keywordHint->setVisible(false);
+		return;
+	}
+	m_keywordHint->setText(tr("%1 — %2").arg(word, help));
+	m_keywordHint->setVisible(true);
 }
 
 void MaterialWorkbench::showLine(int line)
@@ -3168,6 +3719,9 @@ bool MaterialWorkbench::applyGraphEdit(const MaterialGraphEdit& requested, QStri
 	}
 	if (addsRange && edit.value.isEmpty()) {
 		edit.value = m_baseDefinition.kind == QStringLiteral("doom-flat") ? QStringLiteral("flat") : QStringLiteral("texture");
+	}
+	if (edit.kind == MaterialGraphEditKind::ExpandGuide && edit.value.isEmpty()) {
+		edit.value = m_definition.guideSourceText;
 	}
 	MaterialGraphEditResult result;
 	if (problem.isEmpty()) {
@@ -4457,14 +5011,14 @@ void MaterialWorkbench::buildPreviewSettings(bool focusReset)
 		return box;
 	};
 	const auto colour = [&](const QString& label, const QString& accessible, const QColor& value, const std::function<void(MaterialRenderOptions&, const QColor&)>& apply) {
-		auto* button = new QPushButton(dialog);
+		auto* button = new ColorSwatchButton(dialog);
 		button->setAccessibleName(accessible);
-		const auto show = [button](const QColor& shown) { button->setText(shown.name(QColor::HexArgb).toUpper()); };
-		show(value);
-		connect(button, &QPushButton::clicked, this, [this, button, change, apply, show, label]() {
-			const QColor chosen = QColorDialog::getColor(QColor(button->text()), this, label, QColorDialog::ShowAlphaChannel);
+		button->setShowHexLabel(true);
+		button->setColor(value);
+		connect(button, &ColorSwatchButton::clicked, this, [this, button, change, apply, label]() {
+			const QColor chosen = QColorDialog::getColor(button->color(), this, label, QColorDialog::ShowAlphaChannel);
 			if (chosen.isValid()) {
-				show(chosen);
+				button->setColor(chosen);
 				change([&](MaterialRenderOptions& o) { apply(o, chosen); });
 			}
 		});
@@ -4512,6 +5066,11 @@ void MaterialWorkbench::buildPreviewSettings(bool focusReset)
 			[](MaterialRenderOptions& o, double v) { o.lighting.lightOrbitSeconds = v; });
 		number(tr("Sound level"), tr("Entity sound amplitude for the sound expression"), 0, 1, 0.05, 2, options.eval.sound,
 			[](MaterialRenderOptions& o, double v) { o.eval.sound = v; });
+		QDoubleSpinBox* parm11Box = nullptr;
+		auto* frobBox = new QCheckBox(tr("Frob highlight (parm11 = 1, The Dark Mod)"), dialog);
+		frobBox->setChecked(options.eval.parms[11] > 0.5);
+		frobBox->setToolTip(tr("Sets shader parm11 to 1 so The Dark Mod frob highlight stages preview immediately."));
+		form->addRow(QString(), frobBox);
 		auto* parms = new QWidget(dialog);
 		auto* grid = new QGridLayout(parms);
 		grid->setContentsMargins(0, 0, 0, 0);
@@ -4523,11 +5082,23 @@ void MaterialWorkbench::buildPreviewSettings(bool focusReset)
 			box->setValue(options.eval.parms[static_cast<size_t>(parm)]);
 			box->setAccessibleName(tr("Shader parm %1").arg(parm));
 			box->setToolTip(tr("parm%1").arg(parm));
-			connect(box, &QDoubleSpinBox::valueChanged, this, [change, parm](double v) {
+			if (parm == 11) {
+				parm11Box = box;
+			}
+			connect(box, &QDoubleSpinBox::valueChanged, this, [change, parm, frobBox](double v) {
+				if (parm == 11 && frobBox) {
+					const QSignalBlocker block(frobBox);
+					frobBox->setChecked(v > 0.5);
+				}
 				change([&](MaterialRenderOptions& o) { o.eval.parms[static_cast<size_t>(parm)] = v; });
 			});
 			grid->addWidget(box, parm / 4, parm % 4);
 		}
+		connect(frobBox, &QCheckBox::toggled, this, [parm11Box](bool on) {
+			if (parm11Box) {
+				parm11Box->setValue(on ? 1.0 : 0.0);
+			}
+		});
 		form->addRow(tr("Shader parms 0-11"), parms);
 		auto* globals = new QWidget(dialog);
 		auto* globalGrid = new QGridLayout(globals);
@@ -4664,19 +5235,44 @@ void MaterialWorkbench::rebuildLibraryMenu()
 	shadowed->setCheckable(true);
 	shadowed->setChecked(m_proxy->showShadowed());
 	connect(shadowed, &QAction::toggled, this, [this](bool show) { applyFilter([this, show]() { m_proxy->setShowShadowed(show); }); });
-	if (m_library && std::any_of(m_library->scripts.cbegin(), m_library->scripts.cend(),
-						 [](const MaterialScript& script) { return script.engine == MaterialEngine::Quake3; })) {
-		QMenu* game = m_libraryMenu->addMenu(tr("Quake III Game"));
+	const bool hasQuake3 = m_library
+		&& std::any_of(m_library->scripts.cbegin(), m_library->scripts.cend(),
+			[](const MaterialScript& script) { return script.engine == MaterialEngine::Quake3; });
+	const bool hasDoom3 = m_library
+		&& std::any_of(m_library->scripts.cbegin(), m_library->scripts.cend(),
+			[](const MaterialScript& script) { return script.engine == MaterialEngine::Doom3; });
+	if (hasQuake3 || hasDoom3) {
+		QMenu* game = m_libraryMenu->addMenu(hasQuake3 && hasDoom3 ? tr("Game Dialect") : (hasDoom3 ? tr("idTech 4 Game") : tr("idTech 3 Game")));
 		auto* games = new QActionGroup(game);
-		QVector<MaterialDialect> dialects {MaterialDialect::Automatic};
-		dialects += materialDialects();
-		for (MaterialDialect each : std::as_const(dialects)) {
-			QAction* action = game->addAction(each == MaterialDialect::Automatic ? tr("Automatic (%1)").arg(materialDialectDisplayName(dialect()))
-																				 : materialDialectDisplayName(each));
-			action->setCheckable(true);
-			action->setChecked(each == m_dialectChoice);
-			games->addAction(action);
-			connect(action, &QAction::triggered, this, [this, each]() { setDialect(each); });
+		const MaterialDialect detected = hasDoom3 && !hasQuake3 ? doom3Dialect() : dialect();
+		QAction* autoAction = game->addAction(tr("Automatic (%1)").arg(materialDialectDisplayName(detected)));
+		autoAction->setCheckable(true);
+		autoAction->setChecked(m_dialectChoice == MaterialDialect::Automatic);
+		games->addAction(autoAction);
+		connect(autoAction, &QAction::triggered, this, [this]() { setDialect(MaterialDialect::Automatic); });
+		if (hasQuake3) {
+			if (hasDoom3) {
+				game->addSection(tr("idTech 3"));
+			}
+			for (MaterialDialect each : materialDialects(MaterialEngine::Quake3)) {
+				QAction* action = game->addAction(materialDialectDisplayName(each));
+				action->setCheckable(true);
+				action->setChecked(each == m_dialectChoice);
+				games->addAction(action);
+				connect(action, &QAction::triggered, this, [this, each]() { setDialect(each); });
+			}
+		}
+		if (hasDoom3) {
+			if (hasQuake3) {
+				game->addSection(tr("idTech 4"));
+			}
+			for (MaterialDialect each : materialDialects(MaterialEngine::Doom3)) {
+				QAction* action = game->addAction(materialDialectDisplayName(each));
+				action->setCheckable(true);
+				action->setChecked(each == m_dialectChoice);
+				games->addAction(action);
+				connect(action, &QAction::triggered, this, [this, each]() { setDialect(each); });
+			}
 		}
 	}
 }
@@ -4756,6 +5352,12 @@ void MaterialWorkbench::rebuildMoreMenu()
 	override->setEnabled(currentIsBase() && m_reader);
 	override->setToolTip(tr("Copy this base game material into the package, where it wins over the base game's."));
 	connect(override, &QAction::triggered, this, [this]() { overrideInPackage(); });
+	if (!m_definition.guideTemplate.isEmpty() && !m_definition.guideSourceText.isEmpty()) {
+		QAction* expandGuide = m_moreMenu->addAction(tr("Expand Guide Inline"));
+		expandGuide->setEnabled(script && named);
+		expandGuide->setToolTip(tr("Replace this guide reference with its expanded editable material block."));
+		connect(expandGuide, &QAction::triggered, this, [this]() { expandCurrentGuide(); });
+	}
 	m_moreMenu->addSeparator();
 	QAction* copyName = m_moreMenu->addAction(tr("Copy Name"));
 	copyName->setEnabled(named);
@@ -4914,6 +5516,10 @@ QByteArray MaterialWorkbench::saveState() const
 	preview.insert(QStringLiteral("doom3Specular"), options.lighting.doom3Specular);
 	preview.insert(QStringLiteral("doom3Bfg"), options.lighting.doom3Shading == MaterialDoom3Shading::Bfg);
 	preview.insert(QStringLiteral("honourRejection"), options.honourRejection);
+	preview.insert(QStringLiteral("speed"), m_preview->speed());
+	if (m_shapeChosen) {
+		preview.insert(QStringLiteral("shape"), materialPreviewShapeId(options.shape));
+	}
 	state.insert(QStringLiteral("preview"), preview);
 	return QJsonDocument(state).toJson(QJsonDocument::Compact);
 }
@@ -4976,7 +5582,30 @@ void MaterialWorkbench::restoreState(const QByteArray& bytes)
 	options.lighting.doom3Specular = preview.value(QStringLiteral("doom3Specular")).toBool(options.lighting.doom3Specular);
 	options.lighting.doom3Shading = preview.value(QStringLiteral("doom3Bfg")).toBool() ? MaterialDoom3Shading::Bfg : MaterialDoom3Shading::Vanilla;
 	options.honourRejection = preview.value(QStringLiteral("honourRejection")).toBool(options.honourRejection);
+	MaterialPreviewShape savedShape = options.shape;
+	if (materialPreviewShapeFromId(preview.value(QStringLiteral("shape")).toString(), &savedShape)) {
+		options.shape = savedShape;
+		m_shapeChosen = true;
+		const int shapeIdx = m_shape->findData(static_cast<int>(savedShape));
+		if (shapeIdx >= 0) {
+			const QSignalBlocker block(m_shape);
+			m_shape->setCurrentIndex(shapeIdx);
+		}
+	}
+	if (preview.contains(QStringLiteral("speed"))) {
+		const double savedSpeed = std::clamp(preview.value(QStringLiteral("speed")).toDouble(1.0), 0.25, 4.0);
+		m_preview->setSpeed(savedSpeed);
+		for (int idx = 0; idx < m_speed->count(); ++idx) {
+			if (std::abs(m_speed->itemData(idx).toDouble() - savedSpeed) < 0.01) {
+				const QSignalBlocker block(m_speed);
+				m_speed->setCurrentIndex(idx);
+				break;
+			}
+		}
+	}
 	m_preview->setRenderOptions(options);
+	refreshChannelButton();
+	refreshStageSoloButton();
 	m_restoringState = false;
 }
 

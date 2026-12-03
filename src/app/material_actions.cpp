@@ -146,6 +146,7 @@ QString pathModificationStamp(const QString& path)
 	if (info.isDir()) {
 		static const QStringList subdirs {
 			QStringLiteral("textures"), QStringLiteral("scripts"), QStringLiteral("materials"),
+			QStringLiteral("guides"), QStringLiteral("dds"),
 			QStringLiteral("models"), QStringLiteral("sound"), QStringLiteral("sprites"), QStringLiteral("progs"),
 		};
 		const QDir dir(path);

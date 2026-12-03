@@ -579,6 +579,168 @@ void checkDeepNesting()
 	}
 }
 
+// All idTech 3 and idTech 4 game dialects, guides, templates and image programs.
+void checkIdTech3And4Dialects()
+{
+	// idTech 3 derivatives: Ritual UberTools, DarkPlaces/Xonotic, Call of Duty, Raven.
+	{
+		const QString uberText = QStringLiteral(
+			"textures/mohaa/water\n{\n\tsurfaceColor 0.2 0.4 0.6\n\t{\n\t\tanimMapPhase 4 0.5 textures/a.tga textures/b.tga\n"
+			"\t\ttcMod offset 0.25 0.5\n\t\trgbGen lightingSpherical\n\t\talphaGen distFade 64 512\n\t\tblendFunc alphaadd\n"
+			"\t\tnextbundle\n\t\tmap textures/detail.tga\n\t}\n}\n");
+		expect(detectMaterialDialect(uberText, MaterialEngine::Quake3) == MaterialDialect::UberTools,
+			"UberTools keywords detect UberTools dialect");
+		const MaterialScript script = parseMaterialScript(uberText, MaterialEngine::Quake3, QStringLiteral("scripts/uber.shader"),
+			MaterialDialect::Automatic);
+		const MaterialDefinition* def = script.find(QStringLiteral("textures/mohaa/water"));
+		expect(def && def->engineRejection.isEmpty() && def->errorCount() == 0 && !def->stages.isEmpty()
+				&& near(def->stages.first().animationPhase, 0.5)
+				&& !def->stages.first().tcMods.isEmpty() && def->stages.first().tcMods.first().kind == MaterialTexModKind::Offset,
+			"UberTools shader parses animMapPhase, tcMod offset, nextbundle and lightingSpherical cleanly");
+	}
+	{
+		const QString dpText = QStringLiteral(
+			"textures/xon/glass\n{\n\tdpglossintensitymod 1.5\n\tdpreflectcube env/room\n\tdp_water 0.1 1.2 1.5 0.5 0.8 0.9 1.0 0.5 0.7 0.8 0.3\n"
+			"\t{\n\t\tmap textures/xon/glass.tga\n\t\ttcMod page 2 2 1\n\t}\n}\n");
+		expect(detectMaterialDialect(dpText, MaterialEngine::Quake3) == MaterialDialect::DarkPlaces,
+			"DarkPlaces keywords detect DarkPlaces dialect");
+		const MaterialScript script = parseMaterialScript(dpText, MaterialEngine::Quake3, QStringLiteral("scripts/dp.shader"),
+			MaterialDialect::Automatic);
+		const MaterialDefinition* def = script.find(QStringLiteral("textures/xon/glass"));
+		expect(def && def->engineRejection.isEmpty() && def->errorCount() == 0 && def->stages.size() == 1
+				&& !def->stages.first().tcMods.isEmpty() && def->stages.first().tcMods.first().kind == MaterialTexModKind::Page,
+			"DarkPlaces shader parses dp* directives and tcMod page cleanly");
+	}
+	{
+		const QString codText = QStringLiteral(
+			"textures/cod/brickwall\n{\n\tsurfaceparm brick\n\tsurfaceparm mantleOn\n\t{\n\t\tmap textures/cod/brick.dds\n\t}\n}\n");
+		expect(detectMaterialDialect(codText, MaterialEngine::Quake3) == MaterialDialect::CallOfDuty,
+			"Call of Duty surfaceparms detect CallOfDuty dialect");
+		const MaterialScript script = parseMaterialScript(codText, MaterialEngine::Quake3, QStringLiteral("scripts/cod.shader"),
+			MaterialDialect::Automatic);
+		const MaterialDefinition* def = script.find(QStringLiteral("textures/cod/brickwall"));
+		expect(def && def->engineRejection.isEmpty() && def->errorCount() == 0
+				&& def->surfaceParms.contains(QStringLiteral("brick")),
+			"Call of Duty shader parses surfaceparm brick and mantleOn cleanly");
+	}
+	{
+		const QString ravenText = QStringLiteral(
+			"textures/jk/shield\n{\n\tclampTime 2.5\n\t{\n\t\tmap textures/jk/shield.tga\n\t\tglow\n\t\talphaGen dot 0.2 0.8\n\t\tblendFunc add\n\t}\n"
+			"\t{\n\t\tmap textures/jk/rim.tga\n\t\talphaGen oneMinusDot 0.1 0.9\n\t\tblendFunc add\n\t}\n}\n");
+		const MaterialScript script = quake3(ravenText, MaterialDialect::JediKnight);
+		const MaterialDefinition* def = script.find(QStringLiteral("textures/jk/shield"));
+		expect(def && def->engineRejection.isEmpty() && def->hasClampTime && near(def->clampTime, 2.5)
+				&& def->stages.size() == 2 && def->stages.at(0).alphaGen.source == MaterialColorSource::Dot
+				&& def->stages.at(1).alphaGen.source == MaterialColorSource::OneMinusDot,
+			"Raven idTech 3 shader parses clampTime, glow, alphaGen dot and alphaGen oneMinusDot");
+	}
+
+	// idTech 4 derivatives: Doom 3 BFG, Quake 4 (with .guide expansion), Prey, The Dark Mod, ETQW (template/useTemplate), Wolfenstein (2009).
+	{
+		const QString bfgText = QStringLiteral(
+			"textures/bfg/metal\n{\n\tdiffusemap textures/bfg/metal_d\n\trmaomap textures/bfg/metal_rmao\n\tparallaxmap textures/bfg/metal_h\n\tambientRimColor 0.2 0.3 0.4\n}\n");
+		expect(detectMaterialDialect(bfgText, MaterialEngine::Doom3) == MaterialDialect::Doom3Bfg,
+			"RBDOOM-3-BFG keywords detect Doom3Bfg dialect");
+		const MaterialScript script = parseMaterialScript(bfgText, MaterialEngine::Doom3, QStringLiteral("materials/bfg.mtr"),
+			MaterialDialect::Automatic);
+		const MaterialDefinition* def = script.find(QStringLiteral("textures/bfg/metal"));
+		expect(def && def->engineRejection.isEmpty() && def->errorCount() == 0,
+			"Doom 3 BFG material parses rmaomap, parallaxmap and ambientRimColor cleanly");
+	}
+	{
+		const QString guideText = QStringLiteral(
+			"guide generic_shader( TextureParm )\n{\n\tqer_editorimage TextureParm\n\tdiffusemap TextureParm\n\tbumpmap TextureParm_local\n\tspecularmap TextureParm_s\n}\n");
+		const QString mtrText = QStringLiteral(
+			"guide textures/q4/wall generic_shader( \"textures/q4/wall\" )\n");
+		expect(detectMaterialDialect(mtrText, MaterialEngine::Doom3) == MaterialDialect::Quake4,
+			"Quake 4 guide instance detects Quake4 dialect");
+		const MaterialScript guideScript = parseMaterialScript(guideText, MaterialEngine::Doom3, QStringLiteral("guides/generic.guide"),
+			MaterialDialect::Quake4);
+		MaterialScript mtrScript = parseMaterialScript(mtrText, MaterialEngine::Doom3, QStringLiteral("materials/q4.mtr"),
+			MaterialDialect::Automatic);
+		MaterialGuideSet guides;
+		guides.addAll(guideScript.guides);
+		const int expanded = expandMaterialGuides(&mtrScript, guides);
+		const MaterialDefinition* def = mtrScript.find(QStringLiteral("textures/q4/wall"));
+		expect(expanded == 1 && def && def->guideExpanded && def->stages.size() == 3
+				&& def->editorImage == QStringLiteral("textures/q4/wall")
+				&& !def->guideSourceText.isEmpty() && def->engineRejection.isEmpty(),
+			"Quake 4 guide template parses and expands into stages and guideSourceText");
+	}
+	{
+		const QString preyText = QStringLiteral(
+			"textures/prey/portal\n{\n\tmatter_metal\n\twallwalk\n\tdeform corona\n\tdeform beam\n\tdeform jitter\n\tdiffusemap textures/prey/p\n}\n");
+		expect(detectMaterialDialect(preyText, MaterialEngine::Doom3) == MaterialDialect::Prey,
+			"Prey keywords detect Prey dialect");
+		const MaterialScript script = parseMaterialScript(preyText, MaterialEngine::Doom3, QStringLiteral("materials/prey.mtr"),
+			MaterialDialect::Automatic);
+		const MaterialDefinition* def = script.find(QStringLiteral("textures/prey/portal"));
+		expect(def && def->engineRejection.isEmpty() && def->deforms.size() == 3
+				&& def->deforms.at(0).kind == MaterialDeformKind::Corona
+				&& def->deforms.at(1).kind == MaterialDeformKind::Beam
+				&& def->deforms.at(2).kind == MaterialDeformKind::Jitter,
+			"Prey material parses matter_metal, wallwalk and corona/beam/jitter deforms");
+		// Vanilla Doom 3 rejects Prey-only keywords cleanly.
+		const MaterialScript strict = parseMaterialScript(preyText, MaterialEngine::Doom3, QStringLiteral("materials/prey.mtr"),
+			MaterialDialect::Doom3);
+		expect(!strict.materials.isEmpty() && !strict.materials.first().engineRejection.isEmpty(),
+			"vanilla Doom 3 still rejects Prey-only keywords");
+	}
+	{
+		const QString tdmText = QStringLiteral(
+			"lights/tdm/ambient\n{\n\tambientCubicLight\n\tlightFalloffCubeMap env/gen1\n\t{\n\t\tforceHighQuality\n\t\tcameraCubeMap env/gen1\n\t}\n}\n"
+			"textures/tdm/crate\n{\n\tsqueakboard\n\tdiffusemap textures/tdm/crate_d\n\t{\n\t\tif ( parm11 > 0 )\n\t\tblend add\n\t\tmap textures/tdm/crate_d\n\t\trgb 0.15 * parm11\n\t}\n}\n");
+		expect(detectMaterialDialect(tdmText, MaterialEngine::Doom3) == MaterialDialect::TheDarkMod,
+			"The Dark Mod keywords detect TheDarkMod dialect");
+		const MaterialScript script = parseMaterialScript(tdmText, MaterialEngine::Doom3, QStringLiteral("materials/tdm.mtr"),
+			MaterialDialect::Automatic);
+		const MaterialDefinition* light = script.find(QStringLiteral("lights/tdm/ambient"));
+		const MaterialDefinition* crate = script.find(QStringLiteral("textures/tdm/crate"));
+		expect(light && light->ambientCubicLight && light->engineRejection.isEmpty()
+				&& crate && crate->engineRejection.isEmpty(),
+			"The Dark Mod cubic light and frob surface parse cleanly");
+	}
+	{
+		const QString etqwText = QStringLiteral(
+			"template templates/lit_surface\n{\n\tparameters < DIFF >\n\tdiffusemap DIFF\n}\n"
+			"textures/etqw/ground\n{\n\tsurfaceType concrete\n\tuseTemplate templates/lit_surface< \"textures/etqw/ground_d\" >\n}\n");
+		expect(detectMaterialDialect(etqwText, MaterialEngine::Doom3) == MaterialDialect::QuakeWars,
+			"ET: Quake Wars template/useTemplate/surfaceType detects QuakeWars dialect");
+		MaterialScript script = parseMaterialScript(etqwText, MaterialEngine::Doom3, QStringLiteral("materials/etqw.mtr"),
+			MaterialDialect::Automatic);
+		const MaterialDefinition* def = script.find(QStringLiteral("textures/etqw/ground"));
+		expect(def && def->guideExpanded && def->engineRejection.isEmpty() && def->stages.size() == 1
+				&& def->stages.first().imagePath == QStringLiteral("textures/etqw/ground_d"),
+			"ET: Quake Wars template/useTemplate expands into diffuse stage");
+	}
+	{
+		const QString wolf09Text = QStringLiteral(
+			"textures/wolf09/veil\n{\n\tveilMaterial\n\tdiffusemap textures/wolf09/veil_d\n\tglowMap textures/wolf09/veil_g\n}\n");
+		expect(detectMaterialDialect(wolf09Text, MaterialEngine::Doom3) == MaterialDialect::Wolfenstein2009,
+			"Wolfenstein (2009) veilMaterial/glowMap detects Wolfenstein2009 dialect");
+		const MaterialScript script = parseMaterialScript(wolf09Text, MaterialEngine::Doom3, QStringLiteral("materials/wolf09.mtr"),
+			MaterialDialect::Automatic);
+		const MaterialDefinition* def = script.find(QStringLiteral("textures/wolf09/veil"));
+		expect(def && def->engineRejection.isEmpty() && def->stages.size() == 2,
+			"Wolfenstein (2009) veilMaterial and glowMap shorthand create two stages cleanly");
+	}
+
+	// New idTech 4 image programs: downsize, bias, desaturate, combinealpha, alpha.
+	{
+		const QString progText = QStringLiteral(
+			"textures/test/programs\n{\n"
+			"\tdiffusemap desaturate( bias( downsize( textures/a, 2 ), 0.5 ), 0.5 )\n"
+			"\tspecularmap combinealpha( textures/a, textures/b )\n"
+			"\t{\n\t\tblend add\n\t\tmap alpha( textures/a, textures/b )\n\t}\n"
+			"}\n");
+		const MaterialScript script = doom3(progText);
+		const MaterialDefinition* def = script.find(QStringLiteral("textures/test/programs"));
+		expect(def && def->engineRejection.isEmpty() && def->errorCount() == 0 && def->stages.size() == 3
+				&& materialImageProgramText(def->imagePrograms, def->stages.at(0).imageProgram).contains(QStringLiteral("desaturate(")),
+			"downsize, bias, desaturate, combinealpha and alpha image programs parse and print cleanly");
+	}
+}
+
 } // namespace
 
 int main(int argc, char** argv)
@@ -595,6 +757,7 @@ int main(int argc, char** argv)
 	checkLargeScript();
 	checkDeepNesting();
 	checkDirectiveValues();
+	checkIdTech3And4Dialects();
 	if (failures > 0) {
 		std::cerr << failures << " material script rules check(s) failed\n";
 		return 1;

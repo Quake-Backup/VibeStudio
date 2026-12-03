@@ -885,6 +885,108 @@ void checkLookup(const QDir& root)
 		"entriesUsingImage matches with or without the extension, ignoring case");
 }
 
+// Minimal uncompressed 32-bit BGRA DDS image for testing idTech 4 dds/ mirror lookup.
+QByteArray ddsBgra(QRgb color, int size = 8)
+{
+	QByteArray bytes;
+	bytes.append("DDS ", 4);
+	put32(&bytes, 124); // dwSize
+	put32(&bytes, 0x00001007u); // DDSD_CAPS | DDSD_HEIGHT | DDSD_WIDTH | DDSD_PIXELFORMAT
+	put32(&bytes, static_cast<quint32>(size));
+	put32(&bytes, static_cast<quint32>(size));
+	put32(&bytes, static_cast<quint32>(size * 4));
+	put32(&bytes, 0); // dwDepth
+	put32(&bytes, 1); // dwMipMapCount
+	bytes.append(QByteArray(11 * 4, '\0'));
+	put32(&bytes, 32); // ddspf.dwSize
+	put32(&bytes, 0x00000041u); // DDPF_RGB | DDPF_ALPHAPIXELS
+	put32(&bytes, 0); // dwFourCC
+	put32(&bytes, 32); // dwRGBBitCount
+	put32(&bytes, 0x00FF0000u); // R
+	put32(&bytes, 0x0000FF00u); // G
+	put32(&bytes, 0x000000FFu); // B
+	put32(&bytes, 0xFF000000u); // A
+	put32(&bytes, 0x00001000u); // DDSCAPS_TEXTURE
+	bytes.append(QByteArray(4 * 4, '\0'));
+	QByteArray pixel;
+	pixel.append(static_cast<char>(qBlue(color)));
+	pixel.append(static_cast<char>(qGreen(color)));
+	pixel.append(static_cast<char>(qRed(color)));
+	pixel.append(static_cast<char>(qAlpha(color)));
+	bytes += pixel.repeated(size * size);
+	return bytes;
+}
+
+void checkIdTech3And4Assets(const QDir& root)
+{
+	using Rule = MaterialImageExtensionRule;
+	expect(materialImageExtensionRule(MaterialDialect::UberTools) == Rule::UberTools
+			&& materialImageExtensionRule(MaterialDialect::DarkPlaces) == Rule::DarkPlaces
+			&& materialImageExtensionRule(MaterialDialect::CallOfDuty) == Rule::CallOfDuty,
+		"UberTools, DarkPlaces and CallOfDuty map to their own image extension rules");
+	expect(materialImageCandidates(MaterialEngine::Quake3, QStringLiteral("textures/a/b.tga"), Rule::DarkPlaces)
+			.contains(QStringLiteral("textures/a/b.dds")),
+		"DarkPlaces candidates include .dds");
+	expect(materialImageCandidates(MaterialEngine::Quake3, QStringLiteral("textures/a/b.tga"), Rule::CallOfDuty)
+			.contains(QStringLiteral("textures/a/b.dds")),
+		"Call of Duty candidates include .dds");
+	const QStringList doom3Candidates = materialImageCandidates(MaterialEngine::Doom3, QStringLiteral("textures/q4/wall_d"));
+	expect(doom3Candidates.contains(QStringLiteral("dds/textures/q4/wall_d.dds"))
+			&& doom3Candidates.contains(QStringLiteral("textures/q4/wall_d.dds")),
+		"Doom 3 image candidates include dds/<stem>.dds mirror and <stem>.dds", doom3Candidates.join(QLatin1Char(' ')));
+
+	// Quake 4 package with guides/*.guide, dds/ mirror textures, implicit DDS texture and new image programs.
+	const QString folder = root.filePath(QStringLiteral("idtech4_dds"));
+	writeFile(folder + QStringLiteral("/guides/generic.guide"),
+		"guide q4_metal( Base )\n{\n\tqer_editorimage Base\n\tdiffusemap Base\n\tspecularmap Base_s\n}\n");
+	writeFile(folder + QStringLiteral("/materials/q4.mtr"),
+		"guide textures/q4/plate q4_metal( \"textures/q4/plate\" )\n"
+		"textures/q4/prog\n{\n\tdiffusemap desaturate( textures/q4/plate, 1 )\n\tspecularmap combinealpha( textures/q4/plate, textures/q4/plate_s )\n}\n");
+	writeFile(folder + QStringLiteral("/dds/textures/q4/plate.dds"), ddsBgra(qRgba(240, 40, 40, 255), 8));
+	writeFile(folder + QStringLiteral("/dds/textures/q4/plate_s.dds"), ddsBgra(qRgba(100, 100, 100, 128), 8));
+	writeFile(folder + QStringLiteral("/dds/textures/q4/implicit_dds.dds"), ddsBgra(qRgba(20, 200, 40, 255), 8));
+
+	auto archive = std::make_shared<PackageArchive>();
+	QString error;
+	if (!expect(archive->load(folder, &error), "the idTech 4 DDS/guide folder opens", error)) {
+		return;
+	}
+	const MaterialLibrary library = scanMaterialLibrary(std::shared_ptr<const PackageArchiveReader>(archive));
+	expect(library.doom3Dialect == MaterialDialect::Quake4 && !library.guides.isEmpty(),
+		"library detects Quake 4 dialect and loads guides/*.guide");
+	const int plateIndex = library.indexOf(QStringLiteral("textures/q4/plate"), MaterialEngine::Doom3);
+	const int implicitIndex = library.indexOf(QStringLiteral("textures/q4/implicit_dds"), MaterialEngine::Doom3);
+	expect(plateIndex >= 0 && implicitIndex >= 0, "guide material and implicit dds/textures/*.dds material are listed");
+	if (plateIndex >= 0) {
+		const MaterialDefinition plate = library.definition(plateIndex);
+		expect(plate.guideExpanded && plate.stages.size() == 2, "guide material expands inside scanMaterialLibrary");
+		MaterialImageSource source;
+		source.archive = library.reader;
+		const MaterialImageSet images = resolveMaterialImages(plate, source);
+		const MaterialTexturePtr diffuse = images.find(QStringLiteral("textures/q4/plate"));
+		expect(images.complete && diffuse && diffuse->usable() && diffuse->path.endsWith(QStringLiteral("dds/textures/q4/plate.dds"), Qt::CaseInsensitive)
+				&& !diffuse->pixels.isEmpty() && qRed(diffuse->pixels.first()) > 220 && qGreen(diffuse->pixels.first()) < 60,
+			"Doom 3 image resolver finds and decodes dds/<stem>.dds mirror", diffuse ? diffuse->path + QLatin1Char(' ') + diffuse->note : QString());
+	}
+	const int progIndex = library.indexOf(QStringLiteral("textures/q4/prog"), MaterialEngine::Doom3);
+	if (expect(progIndex >= 0, "image program test material is listed")) {
+		const MaterialDefinition prog = library.definition(progIndex);
+		if (expect(prog.stages.size() == 2 && prog.engineRejection.isEmpty(), "image program material has 2 valid stages", prog.engineRejection)) {
+			MaterialImageSource source;
+			source.archive = library.reader;
+			const MaterialImageSet images = resolveMaterialImages(prog, source);
+			const MaterialTexturePtr desat = images.find(materialImageProgramText(prog.imagePrograms, prog.stages.at(0).imageProgram));
+			const MaterialTexturePtr combined = images.find(materialImageProgramText(prog.imagePrograms, prog.stages.at(1).imageProgram));
+			const QRgb dpx = (desat && !desat->pixels.isEmpty()) ? desat->pixels.first() : 0u;
+			const QRgb cpx = (combined && !combined->pixels.isEmpty()) ? combined->pixels.first() : 0u;
+			expect(desat && desat->usable() && std::abs(qRed(dpx) - qGreen(dpx)) <= 2 && std::abs(qGreen(dpx) - qBlue(dpx)) <= 2,
+				"desaturate(..., 1) produces neutral greyscale pixels");
+			expect(combined && combined->usable() && qRed(cpx) > 220 && std::abs(qAlpha(cpx) - 128) <= 6,
+				"combinealpha copies RGB from first image and alpha from second");
+		}
+	}
+}
+
 } // namespace
 
 int main(int argc, char** argv)
@@ -906,6 +1008,7 @@ int main(int argc, char** argv)
 	checkUsage(root);
 	checkMalformedClassic();
 	checkLookup(root);
+	checkIdTech3And4Assets(root);
 	if (failures > 0) {
 		std::cerr << failures << " material asset rules check(s) failed\n";
 		return 1;

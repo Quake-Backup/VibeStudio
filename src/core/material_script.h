@@ -19,28 +19,52 @@
 
 #include "core/material_model.h"
 
+#include <QHash>
+
 #include <functional>
 
 namespace slopstudio {
 
-// Quake III for .shader, Doom 3 for .mtr; Unknown otherwise.
+// Quake III for .shader, Doom 3 / idTech 4 for .mtr and .guide; Unknown otherwise.
 MaterialEngine materialEngineForScriptPath(const QString& path);
 bool isMaterialScriptPath(const QString& path);
+// True for Quake 4 / Wolfenstein 2009 guide template files (.guide).
+bool isMaterialGuidePath(const QString& path);
 
-// Quake III scripts are read as `dialect`'s game reads them; Automatic
-// detects it from the script's own keywords (detectMaterialDialect).
+// Scripts are read as `dialect`'s game reads them; Automatic detects the
+// game dialect from the script's own keywords (detectMaterialDialect).
 MaterialScript parseMaterialScript(const QString& text, MaterialEngine engine, const QString& path = QString(),
 	MaterialDialect dialect = MaterialDialect::Automatic);
 bool loadMaterialScript(const QString& path, MaterialScript* script, QString* error = nullptr,
 	MaterialEngine engine = MaterialEngine::Unknown, MaterialDialect dialect = MaterialDialect::Automatic);
 
-// The Quake III game whose keywords a script uses: Enemy Territory's implicit
-// keywords, distanceCull, the lightmap stage or tcMod swap; Jedi Knight's
-// surface sprites, glow, material or one-shot animations; Wolfenstein's fog,
-// sun, light grid and compression keywords; otherwise Quake III Arena. Several
-// texts (a package's scripts) are read together, so one dialect covers them.
-MaterialDialect detectMaterialDialect(const QString& text);
-MaterialDialect detectMaterialDialect(const QStringList& texts);
+// Detects the game dialect whose keywords a script (or set of scripts) uses
+// for `engine` (Quake3 or Doom3). Several texts (a package's scripts) are
+// read together, so one dialect covers them.
+MaterialDialect detectMaterialDialect(const QString& text, MaterialEngine engine = MaterialEngine::Quake3);
+MaterialDialect detectMaterialDialect(const QStringList& texts, MaterialEngine engine = MaterialEngine::Quake3);
+
+// Loaded Quake 4 / Wolfenstein 2009 `guide` templates and ET: Quake Wars
+// `template` definitions, keyed case-insensitively by name.
+class MaterialGuideSet {
+public:
+	void add(const MaterialGuideTemplate& guide);
+	void addAll(const QVector<MaterialGuideTemplate>& guides);
+	[[nodiscard]] const MaterialGuideTemplate* find(const QString& name) const;
+	[[nodiscard]] QVector<MaterialGuideTemplate> all() const;
+	[[nodiscard]] bool isEmpty() const { return m_guides.isEmpty(); }
+
+private:
+	QHash<QString, MaterialGuideTemplate> m_guides;
+};
+
+// Expands a Quake 4 / Wolfenstein 2009 `guide` material instance (or ETQW
+// `useTemplate` directives inside a material) using `guides`. On success the
+// definition holds the parsed stages, directives, expressions and
+// `guideSourceText` ready for rendering, graph display or inline expansion.
+bool expandMaterialGuide(MaterialDefinition* definition, const MaterialGuideSet& guides,
+	MaterialDialect dialect = MaterialDialect::Automatic);
+int expandMaterialGuides(MaterialScript* script, const MaterialGuideSet& guides);
 
 // Parses a Doom 3 expression on its own, for the graph editor and the CLI.
 // Nodes are appended to `nodes`; returns the root or -1 with `error` set.
@@ -58,6 +82,7 @@ QStringList materialImageProgramImages(const QVector<MaterialImageProgramNode>& 
 // Automatic adds every derivative's.
 QStringList materialGlobalKeywords(MaterialEngine engine, MaterialDialect dialect = MaterialDialect::Automatic);
 QStringList materialStageKeywords(MaterialEngine engine, MaterialDialect dialect = MaterialDialect::Automatic);
+QStringList materialSurfaceParms(MaterialEngine engine, MaterialDialect dialect = MaterialDialect::Automatic);
 // One-line help for a keyword, translated; empty when unknown.
 QString materialKeywordHelp(MaterialEngine engine, const QString& keyword, bool stage);
 

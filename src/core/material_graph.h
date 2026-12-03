@@ -179,6 +179,9 @@ enum class MaterialGraphEditKind {
 	UnwrapExpression,
 	// Doom 3: turn a diffusemap/bumpmap/specularmap shorthand into a block.
 	ExpandShorthand,
+	// Quake 4 / Wolfenstein (2009): expand a guide instance inline into a
+	// standalone editable material block.
+	ExpandGuide,
 	// Rename the material (value: the new name). Setting the material node's
 	// "name" property does the same.
 	RenameMaterial,

@@ -508,7 +508,7 @@ QVector<CliCommandDescriptor> cliCommandDescriptors()
 		{QStringLiteral("material"), QStringLiteral("list"), QCoreApplication::translate("MaterialsCli", "List every material a package, folder, WAD or script defines across Doom, Quake, Quake II, Quake III and Doom 3, with --where filters and the definitions the game shadows."), {QStringLiteral("slopstudio --cli material list ./baseq3 --where \"engine=quake3 animated=yes\" --json")}},
 		{QStringLiteral("material"), QStringLiteral("inspect"), QCoreApplication::translate("MaterialsCli", "Show one material's stages, images and how they resolve, diagnostics, node graph and source text."), {QStringLiteral("slopstudio --cli material inspect ./baseq3 --material textures/liquids/lavahell --show-source")}},
 		{QStringLiteral("material"), QStringLiteral("validate"), QCoreApplication::translate("MaterialsCli", "Check materials the way each engine loads them: syntax, keywords it rejects, missing images and shadowed definitions. Exits 4 on errors, or on warnings with --strict."), {QStringLiteral("slopstudio --cli material validate ./mymod --base ./baseq3 --json")}},
-		{QStringLiteral("material"), QStringLiteral("render"), QCoreApplication::translate("MaterialsCli", "Render a material the way its engine draws it, on a wall, floor, cube, sphere, cylinder or room, at one moment or as an animation sheet."), {QStringLiteral("slopstudio --cli material render ./baseq3 --material textures/sfx/fire_ctfblue --frames 8 --fps 10 --size 256x256 --output fire.png")}, true, true, true},
+		{QStringLiteral("material"), QStringLiteral("render"), QCoreApplication::translate("MaterialsCli", "Render a material the way its engine draws it, on a wall, floor, cube, sphere, cylinder or room, at one moment or as an animation sheet; supports --channel (final, diffuse, normal, specular, alpha, unlit, uv), --solo-stage and --up-to-stage."), {QStringLiteral("slopstudio --cli material render ./baseq3 --material textures/sfx/fire_ctfblue --frames 8 --fps 10 --size 256x256 --output fire.png")}, true, true, true},
 		{QStringLiteral("material"), QStringLiteral("graph"), QCoreApplication::translate("MaterialsCli", "Print a material's node graph, or apply graph edits from JSON and write the edited text."), {QStringLiteral("slopstudio --cli material graph ./scripts/mymod.shader --material textures/mymod/glow --edits graph-edits.json --output ./scripts/mymod.shader --overwrite")}, true, true, true},
 		{QStringLiteral("material"), QStringLiteral("edit"), QCoreApplication::translate("MaterialsCli", "Apply directive and stage edits from JSON to a Quake III shader or Doom 3 material script."), {QStringLiteral("slopstudio --cli material edit ./materials/mymod.mtr --edits edits.json --output ./materials/mymod.mtr --overwrite")}, true, true, true},
 		{QStringLiteral("material"), QStringLiteral("templates"), QCoreApplication::translate("MaterialsCli", "List the starting points material new can write, by engine."), {QStringLiteral("slopstudio --cli material templates --engine doom3")}},
@@ -15465,8 +15465,12 @@ int runMapMaterialsCommand(const QString& path, const QStringList& args, CliOutp
 	// package (--base, separated as in PATH, the first lowest) and the Quake III
 	// game its shaders are read for.
 	if (hasOption(args, QStringLiteral("--dialect")) && !materialDialectFromId(optionValue(args, QStringLiteral("--dialect")), &options.materialDialect)) {
+		QStringList ids;
+		for (MaterialDialect each : materialDialects()) {
+			ids << materialDialectId(each);
+		}
 		return printCliError(commandName, CliExitCode::Usage,
-			QStringLiteral("Unknown dialect %1; use auto, quake3, quake3-1.32, rtcw, et or jediknight.").arg(optionValue(args, QStringLiteral("--dialect"))), format);
+			QStringLiteral("Unknown dialect %1; use %2.").arg(optionValue(args, QStringLiteral("--dialect")), ids.join(QStringLiteral(", "))), format);
 	}
 	QVector<std::shared_ptr<const PackageArchiveReader>> bases;
 	for (const QString& basePath : optionValue(args, QStringLiteral("--base")).split(QDir::listSeparator(), Qt::SkipEmptyParts)) {

@@ -134,12 +134,15 @@ public:
 	QVector<MaterialScript> scripts;
 	QVector<MaterialLibraryEntry> entries;
 	MaterialTableSet tables;
+	MaterialGuideSet guides;
 	std::shared_ptr<const DoomMaterialCatalog> doomCatalog;
 	QStringList warnings;
 	bool complete = true;
 	bool cancelled = false;
-	// The Quake III game the scripts were read for (never Automatic).
+	// The Quake III / idTech 3 game dialect the scripts were read for (never Automatic).
 	MaterialDialect dialect = MaterialDialect::Quake3;
+	// The Doom 3 / idTech 4 game dialect the scripts were read for (never Automatic).
+	MaterialDialect doom3Dialect = MaterialDialect::Doom3;
 	// What images are read from: the package, or the package over its base
 	// packages (MaterialLayeredReader). Null for a library of loose scripts.
 	std::shared_ptr<const PackageArchiveReader> reader;

@@ -297,7 +297,7 @@ QString looseScriptRoot(const QFileInfo& script)
 {
 	QDir folder = script.absoluteDir();
 	const QString name = folder.dirName().toLower();
-	if ((name == QStringLiteral("scripts") || name == QStringLiteral("materials")) && folder.cdUp()) {
+	if ((name == QStringLiteral("scripts") || name == QStringLiteral("materials") || name == QStringLiteral("guides")) && folder.cdUp()) {
 		return folder.absolutePath();
 	}
 	return {};
@@ -343,7 +343,11 @@ int openSource(const Arguments& args, const QString& path, MaterialSource* sourc
 	}
 	MaterialDialect dialect = MaterialDialect::Automatic;
 	if (args.hasValue(QStringLiteral("--dialect")) && !materialDialectFromId(args.value(QStringLiteral("--dialect")), &dialect)) {
-		*error = Text::tr("Unknown dialect %1; use auto, quake3, quake3-1.32, rtcw, et or jediknight.").arg(args.value(QStringLiteral("--dialect")));
+		QStringList ids;
+		for (MaterialDialect each : materialDialects()) {
+			ids << materialDialectId(each);
+		}
+		*error = Text::tr("Unknown dialect %1; use %2.").arg(args.value(QStringLiteral("--dialect")), ids.join(QStringLiteral(", ")));
 		return kUsage;
 	}
 	// Several base packages are separated as in PATH; the first is lowest.
@@ -382,14 +386,32 @@ int openSource(const Arguments& args, const QString& path, MaterialSource* sourc
 	// A loose script is read as its package's game reads the rest.
 	const bool packageShaders = std::any_of(source->library.scripts.cbegin(), source->library.scripts.cend(),
 		[](const MaterialScript& each) { return each.engine == MaterialEngine::Quake3; });
+	const bool packageMaterials = std::any_of(source->library.scripts.cbegin(), source->library.scripts.cend(),
+		[](const MaterialScript& each) { return each.engine == MaterialEngine::Doom3; });
+	const MaterialEngine looseEngine = materialEngineForScriptPath(source->path);
+	MaterialDialect looseDialect = MaterialDialect::Automatic;
+	if (dialect != MaterialDialect::Automatic && (looseEngine == MaterialEngine::Unknown || materialDialectEngine(dialect) == looseEngine)) {
+		looseDialect = dialect;
+	} else if (looseEngine == MaterialEngine::Quake3 && packageShaders) {
+		looseDialect = source->library.dialect;
+	} else if (looseEngine == MaterialEngine::Doom3 && packageMaterials) {
+		looseDialect = source->library.doom3Dialect;
+	}
 	MaterialScript parsed;
-	if (!loadMaterialScript(source->path, &parsed, &loadError, MaterialEngine::Unknown,
-			dialect != MaterialDialect::Automatic ? dialect : (packageShaders ? source->library.dialect : MaterialDialect::Automatic))) {
+	if (!loadMaterialScript(source->path, &parsed, &loadError, MaterialEngine::Unknown, looseDialect)) {
 		*error = loadError;
 		return kFailure;
 	}
-	if (source->library.scripts.isEmpty() && parsed.engine == MaterialEngine::Quake3) {
+	if (parsed.engine == MaterialEngine::Quake3 && !packageShaders) {
 		source->library.dialect = parsed.dialect;
+	} else if (parsed.engine == MaterialEngine::Doom3 && !packageMaterials) {
+		source->library.doom3Dialect = parsed.dialect;
+	}
+	if (parsed.engine == MaterialEngine::Doom3) {
+		source->library.guides.addAll(parsed.guides);
+		if (!source->library.guides.isEmpty()) {
+			expandMaterialGuides(&parsed, source->library.guides);
+		}
 	}
 	source->looseScriptFile = source->path;
 	// The script joins the package where the game would read it, replacing a
@@ -679,6 +701,26 @@ QJsonArray imageReport(const MaterialDefinition& definition, const MaterialImage
 				item.insert(QStringLiteral("note"), cube->note);
 			}
 			*lines << QStringLiteral("  %1: %2 %3").arg(reference, cube->status, cube->isValid() ? Text::tr("cube") : Text::tr("incomplete cube"));
+		} else if (const MaterialImageLeaf* leaf = images.findProgramLeaf(reference)) {
+			item.insert(QStringLiteral("status"), leaf->status);
+			item.insert(QStringLiteral("path"), leaf->path);
+			item.insert(QStringLiteral("width"), leaf->width);
+			item.insert(QStringLiteral("height"), leaf->height);
+			item.insert(QStringLiteral("paletted"), false);
+			if (!leaf->note.isEmpty()) {
+				item.insert(QStringLiteral("note"), leaf->note);
+			}
+			QString line = QStringLiteral("  %1: %2").arg(reference, leaf->status);
+			if (leaf->isValid()) {
+				line += QStringLiteral(" %1x%2").arg(leaf->width).arg(leaf->height);
+			}
+			if (!leaf->path.isEmpty() && leaf->path != reference) {
+				line += QStringLiteral(" <- %1").arg(leaf->path);
+			}
+			if (!leaf->note.isEmpty()) {
+				line += QStringLiteral(" (%1)").arg(leaf->note);
+			}
+			*lines << line;
 		} else {
 			// The status id, as in the lines above, with a translated note.
 			item.insert(QStringLiteral("status"), QStringLiteral("missing"));
@@ -1353,6 +1395,14 @@ int readRenderOptions(const Arguments& args, MaterialRenderOptions* options, QSt
 		*error = Text::tr("Unknown filter %1; use engine, nearest or bilinear.").arg(args.value(QStringLiteral("--filter")));
 		return kUsage;
 	}
+	if (args.hasValue(QStringLiteral("--channel")) && !materialPreviewChannelFromId(args.value(QStringLiteral("--channel")), &options->channel)) {
+		QStringList ids;
+		for (MaterialPreviewChannel each : materialPreviewChannels()) {
+			ids << materialPreviewChannelId(each);
+		}
+		*error = Text::tr("Unknown channel %1; use %2.").arg(args.value(QStringLiteral("--channel")), ids.join(QStringLiteral(", ")));
+		return kUsage;
+	}
 	// Quake III's entity colour (rgbGen entity, alphaGen entity) is parm0-3.
 	if (args.hasValue(QStringLiteral("--entity-color"))) {
 		QColor color;
@@ -1406,7 +1456,7 @@ MaterialsCliResult renderCommand(const QStringList& arguments)
 		QStringLiteral("--doom3-shading"), QStringLiteral("--ambient"), QStringLiteral("--parms"), QStringLiteral("--sound"), QStringLiteral("--filter"),
 		QStringLiteral("--background"), QStringLiteral("--seed"), QStringLiteral("--sky"), QStringLiteral("--renderer"), QStringLiteral("--grid-ambient"),
 		QStringLiteral("--grid-directed"), QStringLiteral("--light-radius"), QStringLiteral("--orbit-seconds"), QStringLiteral("--globals"),
-		QStringLiteral("--entity-color")});
+		QStringLiteral("--entity-color"), QStringLiteral("--channel"), QStringLiteral("--solo-stage"), QStringLiteral("--up-to-stage")});
 	const QSet<QString> flags {QStringLiteral("--dry-run"), QStringLiteral("--overwrite"), QStringLiteral("--swatch"), QStringLiteral("--orthographic"),
 		QStringLiteral("--flat-lightmap"), QStringLiteral("--no-overbright"), QStringLiteral("--no-doom-distance"), QStringLiteral("--no-fake-contrast"),
 		QStringLiteral("--boom-wrapping"), QStringLiteral("--no-specular"), QStringLiteral("--alternate"), QStringLiteral("--editor-image"),
@@ -1440,6 +1490,21 @@ MaterialsCliResult renderCommand(const QStringList& arguments)
 	if (cycle && args.hasValue(QStringLiteral("--fps"))) {
 		return fail(kUsage, Text::tr("--cycle spreads the frames over one loop of the material; leave out --fps."));
 	}
+	if (args.hasValue(QStringLiteral("--solo-stage")) && args.hasValue(QStringLiteral("--up-to-stage"))) {
+		return fail(kUsage, Text::tr("Give --solo-stage or --up-to-stage, not both."));
+	}
+	int soloStageOneBased = 0;
+	bool soloStageUpTo = false;
+	if (args.hasValue(QStringLiteral("--solo-stage"))) {
+		if (!readInteger(args, QStringLiteral("--solo-stage"), 1, 1024, &soloStageOneBased, &error)) {
+			return fail(kUsage, error);
+		}
+	} else if (args.hasValue(QStringLiteral("--up-to-stage"))) {
+		if (!readInteger(args, QStringLiteral("--up-to-stage"), 1, 1024, &soloStageOneBased, &error)) {
+			return fail(kUsage, error);
+		}
+		soloStageUpTo = true;
+	}
 	const bool swatch = args.has(QStringLiteral("--swatch"));
 	if (swatch) {
 		QStringList refused;
@@ -1466,6 +1531,17 @@ MaterialsCliResult renderCommand(const QStringList& arguments)
 	render.shape = defaultMaterialPreviewShape(definition);
 	if (const int code = readRenderOptions(args, &render, &error)) {
 		return fail(code, error);
+	}
+	if (soloStageOneBased > 0) {
+		const int stageCount = static_cast<int>(definition.stages.size());
+		if (stageCount == 0) {
+			return fail(kValidationFailed, Text::tr("%1 has no stages to isolate.").arg(definition.name));
+		}
+		if (soloStageOneBased > stageCount) {
+			return fail(kUsage, Text::tr("%1 has %n stage(s); choose a 1-based stage from 1 to %2.", nullptr, stageCount).arg(definition.name).arg(stageCount));
+		}
+		render.soloStage = soloStageOneBased - 1;
+		render.soloStageUpTo = soloStageUpTo;
 	}
 	if (!applyRendererChoice(arguments, &error)) {
 		return fail(kUsage, error);
@@ -1540,6 +1616,11 @@ MaterialsCliResult renderCommand(const QStringList& arguments)
 	payload.insert(QStringLiteral("material"), definition.name);
 	payload.insert(QStringLiteral("engine"), materialEngineId(definition.engine));
 	payload.insert(QStringLiteral("shape"), swatch ? QStringLiteral("swatch") : materialPreviewShapeId(render.shape));
+	payload.insert(QStringLiteral("channel"), materialPreviewChannelId(render.channel));
+	if (render.soloStage >= 0) {
+		payload.insert(QStringLiteral("soloStage"), render.soloStage + 1);
+		payload.insert(QStringLiteral("soloStageUpTo"), render.soloStageUpTo);
+	}
 	payload.insert(QStringLiteral("width"), sheet.width());
 	payload.insert(QStringLiteral("height"), sheet.height());
 	payload.insert(QStringLiteral("frameWidth"), frameSize.width());
@@ -1695,10 +1776,14 @@ MaterialsCliResult graphCommand(const QStringList& arguments)
 	}
 	QString focus;
 	QString materialName = definition.name;
+	const MaterialDialect activeDialect = kind == MaterialTextKind::Doom3Material ? source.library.doom3Dialect : source.library.dialect;
 	for (int number = 0; number < edits.size(); ++number) {
 		MaterialGraphEdit edit = edits.at(number);
 		if (edit.related.isEmpty()) {
 			edit.related = related;
+		}
+		if (edit.kind == MaterialGraphEditKind::ExpandGuide && edit.value.isEmpty() && definition.guideExpanded && !definition.guideSourceText.isEmpty()) {
+			edit.value = definition.guideSourceText;
 		}
 		const bool addsRange = edit.kind == MaterialGraphEditKind::AddNode
 			&& (edit.nodeTemplate == QStringLiteral("doom.range") || edit.nodeTemplate == QStringLiteral("doom.animdefs.range"));
@@ -1710,7 +1795,7 @@ MaterialsCliResult graphCommand(const QStringList& arguments)
 		if (addsRange) {
 			edit.related = doomNamespaceFrom(source, definition);
 		}
-		const MaterialGraphEditResult applied = applyMaterialGraphEdit(text.text, kind, materialName, edit, text.path, source.library.dialect);
+		const MaterialGraphEditResult applied = applyMaterialGraphEdit(text.text, kind, materialName, edit, text.path, activeDialect);
 		if (!applied.ok) {
 			return fail(kValidationFailed, Text::tr("Edit %1 (%2 %3): %4")
 											   .arg(number + 1)
@@ -1737,8 +1822,11 @@ MaterialsCliResult graphCommand(const QStringList& arguments)
 	// What the edited text says about this material now.
 	QJsonArray diagnostics;
 	if (kind == MaterialTextKind::Quake3Shader || kind == MaterialTextKind::Doom3Material) {
-		const MaterialScript edited = parseMaterialScript(text.text, kind == MaterialTextKind::Doom3Material ? MaterialEngine::Doom3 : MaterialEngine::Quake3,
-			text.path, source.library.dialect);
+		MaterialScript edited = parseMaterialScript(text.text, kind == MaterialTextKind::Doom3Material ? MaterialEngine::Doom3 : MaterialEngine::Quake3,
+			text.path, activeDialect);
+		if (kind == MaterialTextKind::Doom3Material && !source.library.guides.isEmpty()) {
+			expandMaterialGuides(&edited, source.library.guides);
+		}
 		if (const MaterialDefinition* changed = edited.find(materialName)) {
 			for (const MaterialDiagnostic& diagnostic : changed->diagnostics) {
 				diagnostics.append(materialDiagnosticJson(diagnostic));
@@ -2508,8 +2596,9 @@ MaterialsCliResult overrideCommand(const QStringList& arguments)
 		return fail(kValidationFailed,
 			Text::tr("%1 is already the package's own material (%2); only a base game material is copied.").arg(entry.name, entryLocation(source, entry)));
 	}
+	const MaterialDialect activeDialect = entry.engine == MaterialEngine::Doom3 ? source.library.doom3Dialect : source.library.dialect;
 	MaterialOverride copy;
-	if (!materialOverrideForEntry(source.library, index, source.library.dialect, &copy, &error)) {
+	if (!materialOverrideForEntry(source.library, index, activeDialect, &copy, &error)) {
 		return fail(kValidationFailed, error);
 	}
 	// Package paths are relative and stay inside the folder.
@@ -2536,13 +2625,13 @@ MaterialsCliResult overrideCommand(const QStringList& arguments)
 		QString existing;
 		if (targetInfo.exists()) {
 			MaterialScript script;
-			if (!loadMaterialScript(target, &script, &error, copy.engine, source.library.dialect)) {
+			if (!loadMaterialScript(target, &script, &error, copy.engine, activeDialect)) {
 				return fail(kFailure, error);
 			}
 			existing = script.text;
 		}
 		QString text;
-		if (!materialOverrideScriptText(existing, copy, source.library.dialect, &text, &error)) {
+		if (!materialOverrideScriptText(existing, copy, activeDialect, &text, &error)) {
 			return fail(kValidationFailed, error);
 		}
 		appended = !existing.trimmed().isEmpty();
@@ -2566,7 +2655,7 @@ MaterialsCliResult overrideCommand(const QStringList& arguments)
 	result.payload.insert(QStringLiteral("copy"), copy.copiesFile() ? QStringLiteral("file") : QStringLiteral("definition"));
 	if (!copy.copiesFile()) {
 		result.payload.insert(QStringLiteral("text"), copy.definitionText);
-		result.payload.insert(QStringLiteral("dialect"), materialDialectId(source.library.dialect));
+		result.payload.insert(QStringLiteral("dialect"), materialDialectId(activeDialect));
 	}
 	result.payload.insert(QStringLiteral("bytes"), static_cast<qint64>(bytes.size()));
 	result.payload.insert(QStringLiteral("appended"), appended);
