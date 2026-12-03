@@ -49,6 +49,7 @@ class ModelLodDialog final : public QDialog
 	bool store(QString *error = nullptr);
 	// Writes the reviewed set beside `basePath` (an MD3).
 	bool exportTo(const QString &basePath, QString *error = nullptr);
+	void reject() override;
 
   protected:
 	void done(int result) override;

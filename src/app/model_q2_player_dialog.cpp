@@ -117,14 +117,21 @@ void ModelAssemblyDialog::chooseQ2PlayerBundle()
 		auto *rowLayout = new QHBoxLayout(row);
 		rowLayout->setContentsMargins(0, 0, 0, 0);
 		auto *edit = new QLineEdit;
+		edit->setObjectName(QString::fromLatin1(id));
+		edit->setAccessibleName(label);
+		edit->setAccessibleDescription(description);
+		edit->setToolTip(description);
 		edit->setLayoutDirection(Qt::LeftToRight);
 		auto *browse = new QPushButton(Text::tr("Browse…"));
 		browse->setAutoDefault(false);
 		browse->setAccessibleName(Text::tr("Browse for %1").arg(label));
 		rowLayout->addWidget(edit, 1);
 		rowLayout->addWidget(browse);
-		field(edit, id, label, description);
-		form->addRow(row);
+		auto *text = new QLabel(label);
+		text->setTextFormat(Qt::PlainText);
+		text->setWordWrap(true);
+		text->setBuddy(edit);
+		form->addRow(text, row);
 		connect(browse, &QPushButton::clicked, &dialog, [&dialog, edit, label, filter] {
 			const auto chosen = QFileDialog::getOpenFileName(&dialog, label, edit->text(), filter);
 			if (!chosen.isEmpty())
@@ -233,6 +240,8 @@ void ModelAssemblyDialog::chooseQ2PlayerBundle()
 	connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
 	std::optional<ModelQ2PlayerBundle> prepared;
 	connect(review, &QPushButton::clicked, &dialog, [&] {
+		if (m_working)
+			return;
 		prepared.reset();
 		files->clear();
 		details->clear();
@@ -266,7 +275,7 @@ void ModelAssemblyDialog::chooseQ2PlayerBundle()
 		status->setText(Text::tr("Review ready: %Ln file(s). Export writes exactly these bytes.", nullptr, int(prepared->package.files.size())));
 	});
 	connect(publish, &QPushButton::clicked, &dialog, [&] {
-		if (!prepared)
+		if (m_working || !prepared)
 			return;
 		const auto path = QFileDialog::getSaveFileName(&dialog, Text::tr("Export Quake II Player Package"), {},
 													   Text::tr("Quake II package (*.pak);;Zip package (*.pk2 *.zip)"));

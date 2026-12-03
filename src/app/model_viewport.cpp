@@ -457,6 +457,14 @@ void ModelViewport::setMesh(const ModelMesh& mesh, bool keepView)
 	m_mesh = mesh;
 	m_texCoordBackup.clear();
 	++m_meshRevision;
+	if (!keepCamera) {
+		m_gameSkins.clear();
+		m_gameGlows.clear();
+		m_gameSkinAlpha.clear();
+		m_gameSkinSources.clear();
+		m_gameGlowSources.clear();
+		m_gameNearest = false;
+	}
 	m_nativeMdl = false;
 	m_mdlPlaybackSkins.clear();
 	m_mdlSample = {};
@@ -613,6 +621,12 @@ void ModelViewport::clearMesh()
 	m_mesh = ModelMesh();
 	m_texCoordBackup.clear();
 	++m_meshRevision;
+	m_gameSkins.clear();
+	m_gameGlows.clear();
+	m_gameSkinAlpha.clear();
+	m_gameSkinSources.clear();
+	m_gameGlowSources.clear();
+	m_gameNearest = false;
 	m_nativeMdl = false;
 	m_mdlPlaybackSkins.clear();
 	m_mdlSample = {};
@@ -675,7 +689,7 @@ void ModelViewport::setSkin(const QImage& skin)
 
 void ModelViewport::clearSkin()
 {
-	if (m_skin.isNull() && m_surfaceSkins.isEmpty()) {
+	if (m_skin.isNull() && m_surfaceSkins.isEmpty() && m_gameSkins.isEmpty()) {
 		return;
 	}
 	m_skin = QImage();
@@ -683,6 +697,13 @@ void ModelViewport::clearSkin()
 	m_skinHasAlpha = false;
 	m_surfaceSkins.clear();
 	m_surfaceSkinAlpha.clear();
+	m_surfaceSkinSources.clear();
+	m_gameSkins.clear();
+	m_gameGlows.clear();
+	m_gameSkinAlpha.clear();
+	m_gameSkinSources.clear();
+	m_gameGlowSources.clear();
+	m_gameNearest = false;
 	invalidateProjection();
 	setAccessibleDescription(accessibleSummary());
 	update();
@@ -690,7 +711,7 @@ void ModelViewport::clearSkin()
 
 bool ModelViewport::hasSkin() const
 {
-	return (m_nativeMdl && m_mdlSkinVisible) || !m_skin.isNull() || !m_surfaceSkins.isEmpty();
+	return (m_nativeMdl && m_mdlSkinVisible) || !m_skin.isNull() || !m_surfaceSkins.isEmpty() || !m_gameSkins.isEmpty();
 }
 
 QSize ModelViewport::skinSize() const
@@ -1413,7 +1434,7 @@ void ModelViewport::setGameSkins(const QHash<int, QImage>& skins, const QHash<in
 		changed = true;
 	}
 	if (sameSet && changed) { invalidateRaster(false); }
-	if (!sameSet || changed) { update(); }
+	if (!sameSet || changed) { setAccessibleDescription(accessibleSummary()); update(); }
 }
 
 void ModelViewport::updateSurfaceSkinImages(const QHash<int, QImage>& skins)
@@ -1981,8 +2002,12 @@ void ModelViewport::paintTriangles(QPainter &painter, const Palette &palette)
 		work->size = target;
 		work->pixelRatio = ratio;
 		work->logicalSize = size();
-		work->tags = projectTagOverlays();
-		work->collision = projectCollisionOverlays();
+		work->reuseBase = m_presentedRaster && m_presentedRaster->baseRevision == m_baseRasterRevision;
+		if (!work->reuseBase)
+		{
+			work->tags = projectTagOverlays();
+			work->collision = projectCollisionOverlays();
+		}
 		work->showJoints = m_showJoints;
 		work->xrayJoints = m_xrayJoints;
 		work->editJoint = m_editJoint;
@@ -2074,10 +2099,24 @@ void ModelViewport::paintTriangles(QPainter &painter, const Palette &palette)
 		{
 			work->flags = m_gpuFlags;
 		}
-		work->reuseBase = m_presentedRaster && m_presentedRaster->baseRevision == m_baseRasterRevision;
 		if (work->reuseBase)
 		{
 			work->result = m_raster;
+			work->visibleTriangles = m_visibleTriangles;
+			work->culledTriangles = m_culledTriangles;
+			work->tags = m_rasterTags;
+			work->collision = m_rasterCollision;
+			work->joints = m_rasterJoints;
+			work->jointError = m_jointPreviewError;
+			work->deviceSummary = m_renderDeviceSummary;
+			if (!work->geometry)
+			{
+				work->geometry = m_presentedRaster->geometry;
+			}
+			if (!work->flags)
+			{
+				work->flags = m_presentedRaster->flags;
+			}
 			if (m_rasterVertices && m_rasterVertices->surface == m_editSurface)
 			{
 				work->vertices = m_rasterVertices;
@@ -2107,9 +2146,16 @@ void ModelViewport::paintTriangles(QPainter &painter, const Palette &palette)
 			{
 				try
 				{
-					prepareJointPreview(*work);
-					renderGpu(*work);
-					renderJointOverlays(*work);
+					if (!work->reuseBase)
+					{
+						prepareJointPreview(*work);
+						renderGpu(*work);
+						renderJointOverlays(*work);
+					}
+					else
+					{
+						work->success = true;
+					}
 					renderVertexOverlay(*work);
 				}
 				catch (const std::bad_alloc &)
@@ -2631,11 +2677,11 @@ void ModelViewport::paintEvent(QPaintEvent*)
 		palette.axisZ = c.info;
 		palette.wire = c.text;
 		palette.edge = c.input;
-		palette.hover = c.info;
+		palette.hover = QColor(255, 255, 0);
 		palette.text = c.text;
 		palette.subtleText = c.textMuted;
 		palette.focus = c.focus;
-		palette.highlight = c.accent;
+		palette.highlight = QColor(255, 0, 255);
 	} else if (current.light) {
 		const auto& c = current.colors;
 		palette.background = c.input;
@@ -3408,6 +3454,27 @@ void ModelViewport::keyPressEvent(QKeyEvent* event)
 		case Qt::Key_0:
 			if (!m_levelCameraMode) {
 				resetView();
+				event->accept();
+				return;
+			}
+			break;
+		case Qt::Key_Space:
+			if (!m_levelCameraMode) {
+				togglePlayback();
+				event->accept();
+				return;
+			}
+			break;
+		case Qt::Key_PageDown:
+			if (!m_levelCameraMode) {
+				stepFrame(1);
+				event->accept();
+				return;
+			}
+			break;
+		case Qt::Key_PageUp:
+			if (!m_levelCameraMode) {
+				stepFrame(-1);
 				event->accept();
 				return;
 			}

@@ -72,8 +72,9 @@ ModelImportRepairCliResult runModelImportRepair(const QStringList &arguments)
 			return fail(1, Text::tr("A repaired copy requires a new destination. The input and existing files cannot be replaced."));
 		if (dry)
 		{
-			if (serializeEditableModel(plan.mesh, &error).isEmpty())
-				return fail(4, error);
+			ModelDocument document;
+			if (!document.setMesh(plan.mesh, &error) || !document.save(output, false, &error, {}, true))
+				return fail(1, error);
 		}
 		else
 		{

@@ -1,5 +1,6 @@
 #include "app/model_skin_variants_dialog.h"
 
+#include "app/dialog_screen_fit.h"
 #include "app/model_editor_dialog.h"
 #include "core/model_material_slots.h"
 #include "core/model_skin_bindings.h"
@@ -183,8 +184,8 @@ ModelSkinVariantsDialog::ModelSkinVariantsDialog(ModelEditorDialog *editor)
 			m_name->setText(m_variants[index].name);
 		showVariant();
 	});
-	connect(m_name, &QLineEdit::textChanged, this, [this] { refreshControls(); });
-	connect(m_material, &QLineEdit::textChanged, this, [this] { refreshControls(); });
+	connect(m_name, &QLineEdit::textChanged, this, [this] { refreshButtons(); });
+	connect(m_material, &QLineEdit::textChanged, this, [this] { refreshButtons(); });
 	connect(m_modelPath, &QLineEdit::textChanged, this, [this] { refreshControls(); });
 	connect(m_surfaces, &QTableWidget::itemSelectionChanged, this, [this] {
 		const int index = current();
@@ -194,7 +195,7 @@ ModelSkinVariantsDialog::ModelSkinVariantsDialog(ModelEditorDialog *editor)
 			const QSignalBlocker blocker(m_material);
 			m_material->setText(row->text());
 		}
-		refreshControls();
+		refreshButtons();
 	});
 	connect(m_add, &QPushButton::clicked, this, [this] {
 		ModelSkinVariantEdit edit;
@@ -250,7 +251,7 @@ ModelSkinVariantsDialog::ModelSkinVariantsDialog(ModelEditorDialog *editor)
 	connect(m_exportQ3, &QPushButton::clicked, this, [exportTo] { exportTo(false); });
 	connect(m_exportDoom3, &QPushButton::clicked, this, [exportTo] { exportTo(true); });
 	populate(m_variants.isEmpty() ? QString() : m_variants.first().name);
-	resize(fontMetrics().averageCharWidth() * 90, fontMetrics().lineSpacing() * 40);
+	fitDialogToScreen(this, QSize(fontMetrics().averageCharWidth() * 90, fontMetrics().lineSpacing() * 40));
 	m_list->setFocus(Qt::OtherFocusReason);
 }
 
@@ -353,7 +354,31 @@ void ModelSkinVariantsDialog::showVariant()
 	refreshControls();
 }
 
-void ModelSkinVariantsDialog::refreshControls()
+ModelMesh ModelSkinVariantsDialog::metadataMesh() const
+{
+	// Skin-file formatting and validation read only format/MDL flags, surface
+	// names/skinPaths, and tags; avoid copying animated vertex/frame buffers on
+	// every UI refresh.
+	const auto &document = m_editor->m_document.mesh();
+	ModelMesh meta;
+	meta.geometryAvailable = document.geometryAvailable;
+	meta.format = document.format;
+	meta.mdl.enabled = document.mdl.enabled;
+	meta.embeddedSkins.resize(document.embeddedSkins.size());
+	meta.tags = document.tags;
+	meta.skinVariants = m_variants;
+	meta.surfaces.reserve(document.surfaces.size());
+	for (const auto &source : document.surfaces)
+	{
+		ModelSurface surface;
+		surface.name = source.name;
+		surface.skinPaths = source.skinPaths;
+		meta.surfaces.append(std::move(surface));
+	}
+	return meta;
+}
+
+void ModelSkinVariantsDialog::refreshButtons()
 {
 	if (!m_apply)
 		return;
@@ -372,9 +397,18 @@ void ModelSkinVariantsDialog::refreshControls()
 	m_apply->setEnabled(modified());
 	m_exportQ3->setEnabled(supported);
 	m_exportDoom3->setEnabled(supported && index >= 0);
+}
+
+void ModelSkinVariantsDialog::refreshControls()
+{
+	if (!m_apply)
+		return;
+	refreshButtons();
+	const auto &document = m_editor->m_document.mesh();
+	const int index = current();
+	const bool supported = supportsModelMaterialSlots(document);
 	QStringList lines;
-	auto mesh = document;
-	mesh.skinVariants = m_variants;
+	const ModelMesh mesh = metadataMesh();
 	if (!supported)
 		lines << Text::tr("This model's skins are embedded; skin variants name external materials. Use its skin groups instead.");
 	else if (index < 0)
@@ -494,6 +528,16 @@ bool ModelSkinVariantsDialog::exportSkin(const QString &path, bool doom3, QStrin
 	m_summary->setText(message);
 	m_editor->m_status->setText(message);
 	return ready;
+}
+
+void ModelSkinVariantsDialog::reject()
+{
+	if (m_editor->operationBusy())
+	{
+		m_editor->cancelOperation();
+		return;
+	}
+	QDialog::reject();
 }
 
 void ModelSkinVariantsDialog::done(int result)

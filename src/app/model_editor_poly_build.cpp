@@ -48,7 +48,10 @@ bool ModelEditorTools::addPolyBuildPoint(const QPointF &point, Qt::KeyboardModif
 	if (surfaceIndex >= mesh.surfaces.size())
 		return false;
 	const auto &surface = mesh.surfaces[surfaceIndex];
-	const int frame = std::clamp(m_editor->m_frame->currentIndex(), 0, std::max(0, int(surface.frames.size()) - 1));
+	if (surface.frames.isEmpty())
+		return false;
+	const int frame = std::clamp(m_editor->m_frame->currentIndex(), 0, int(surface.frames.size()) - 1);
+	const auto &framePositions = surface.frames[frame].positions;
 	const auto forward = m_viewport->viewForward();
 	m.pointer = m.lastActual = point;
 	if (modifiers & Qt::ControlModifier)
@@ -67,9 +70,9 @@ bool ModelEditorTools::addPolyBuildPoint(const QPointF &point, Qt::KeyboardModif
 		{
 			for (int v : {edge.first, edge.second})
 			{
-				if (v < 0 || v >= surface.vertexCount)
+				if (v < 0 || v >= framePositions.size())
 					continue;
-				const auto p = surface.frames[frame].positions[v];
+				const auto p = framePositions[v];
 				x += p.x;
 				y += p.y;
 				z += p.z;

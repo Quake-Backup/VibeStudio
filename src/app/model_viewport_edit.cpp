@@ -185,7 +185,7 @@ bool ModelViewport::tagPose(const QString &name, ModelTag *result) const
 	{
 		return false;
 	}
-	*result = m_editMoveActive && name == m_editTag ? transformedModelTag(*tag, m_editTransform) : *tag;
+	*result = (m_editMoveActive || m_mirroredJointPreview) && name == m_editTag ? transformedModelTag(*tag, m_editTransform) : *tag;
 	if (m_frameBlend > 0)
 	{
 		const auto next = findModelTag(m_mesh, name, m_blendFrame);
@@ -206,19 +206,42 @@ QString ModelViewport::tagAt(const QPointF &point, double tolerance)
 	{
 		return {};
 	}
+	ensureProjection();
 	QString result;
 	double nearest = tolerance * tolerance;
-	for (const auto &tag : std::as_const(m_mesh.tags))
+	QHash<QString, const ModelTag *> blendByName;
+	if (m_frameBlend > 0)
 	{
-		if (tag.frameIndex != m_frame)
+		for (const auto &other : std::as_const(m_mesh.tags))
+		{
+			if (other.frameIndex == m_blendFrame)
+			{
+				blendByName.insert(other.name, &other);
+			}
+		}
+	}
+	for (const auto &source : std::as_const(m_mesh.tags))
+	{
+		if (source.frameIndex != m_frame)
 		{
 			continue;
 		}
-		const auto at = tagScreenPosition(tag.name);
+		ModelTag tag = (m_editMoveActive || m_mirroredJointPreview) && source.name == m_editTag
+			? transformedModelTag(source, m_editTransform)
+			: source;
+		if (m_frameBlend > 0)
+		{
+			const auto next = blendByName.constFind(source.name);
+			if (next == blendByName.cend() || !interpolateModelTag(source, **next, m_frameBlend, &tag))
+			{
+				continue;
+			}
+		}
+		const auto at = projectPoint(m_camera, tag.origin, nullptr);
 		if (finite(at) && rect().contains(at.toPoint()) && squared(at - point) < nearest)
 		{
 			nearest = squared(at - point);
-			result = tag.name;
+			result = source.name;
 		}
 	}
 	return result;
@@ -308,14 +331,26 @@ void ModelViewport::setTransformAxes(const ModelTransformBasis &basis, const QSt
 }
 ModelVec3 ModelViewport::editVertexPosition(int surface, int vertex) const
 {
+	if (surface < 0 || surface >= m_mesh.surfaces.size())
+	{
+		return {};
+	}
 	const auto &part = m_mesh.surfaces.at(surface);
+	if (part.frames.isEmpty())
+	{
+		return {};
+	}
 	const auto &pose = part.frames[std::min(m_frame, int(part.frames.size()) - 1)];
+	if (vertex < 0 || vertex >= pose.positions.size())
+	{
+		return {};
+	}
 	auto point = pose.positions[vertex];
-	if (m_frameBlend > 0 && m_blendFrame < part.frames.size() && part.frames[m_blendFrame].positions.size() == pose.positions.size())
+	if (m_frameBlend > 0 && m_blendFrame >= 0 && m_blendFrame < part.frames.size() && part.frames[m_blendFrame].positions.size() == pose.positions.size())
 	{
 		point = interpolateModelPosition(point, part.frames[m_blendFrame].positions[vertex], m_frameBlend);
 	}
-	return m_editMoveActive &&
+	return (m_editMoveActive || m_mirroredJointPreview) &&
 				   (m_editSurfaces.contains(surface) || (surface == m_editSurface && (m_editVertices.contains(vertex) || m_editPieces.moves(vertex))))
 		? m_editPieces.apply(previewEditTransform(), surface, vertex, point)
 		: point;
@@ -519,9 +554,20 @@ std::array<QPointF, 4> ModelViewport::gizmoHandles(std::array<QPolygonF, 3> *rin
 		const auto built = rotationGizmoRings();
 		for (int axis = 0; axis < 3; ++axis)
 		{
-			if (built[axis].size() > 12)
+			if (built[axis].size() > 12 && finite(built[axis][12]))
 			{
 				result[axis] = built[axis][12];
+			}
+			else
+			{
+				for (const auto &pt : built[axis])
+				{
+					if (finite(pt))
+					{
+						result[axis] = pt;
+						break;
+					}
+				}
 			}
 		}
 		if (rings)
@@ -912,7 +958,7 @@ void ModelViewport::finishEditTransform(bool commit)
 	m_pressButton = Qt::NoButton;
 	m_dragAction = DragAction::None;
 	m_dragStarted = false;
-	unsetCursor();
+	restoreIdleCursor();
 	invalidateProjection();
 	// A cancelled preview must not stay on show: the frame presenting it is
 	// retired at once. A gesture that never moved anything showed no preview,
@@ -963,16 +1009,41 @@ QVector<ModelViewport::TagOverlay> ModelViewport::projectTagOverlays() const
 	{
 		return result;
 	}
-	for (const auto &source : m_mesh.tags)
+	const bool useJointTags = (m_editMoveActive || m_mirroredJointPreview) && !m_editJoint.isEmpty() && m_presentedRaster
+		&& m_presentedRaster->editJoint == m_editJoint && m_presentedRaster->frame == m_frame;
+	const auto &tagList = useJointTags ? m_presentedRaster->mesh.tags : m_mesh.tags;
+	QHash<QString, const ModelTag *> blendByName;
+	if (!useJointTags && m_frameBlend > 0)
+	{
+		for (const auto &other : m_mesh.tags)
+		{
+			if (other.frameIndex == m_blendFrame)
+			{
+				blendByName.insert(other.name, &other);
+			}
+		}
+	}
+	for (const auto &source : tagList)
 	{
 		if (source.frameIndex != m_frame)
 		{
 			continue;
 		}
-		ModelTag tag;
-		if (!tagPose(source.name, &tag))
+		ModelTag tag = source;
+		if (!useJointTags)
 		{
-			continue;
+			if ((m_editMoveActive || m_mirroredJointPreview) && source.name == m_editTag)
+			{
+				tag = transformedModelTag(source, m_editTransform);
+			}
+			if (m_frameBlend > 0)
+			{
+				const auto next = blendByName.constFind(source.name);
+				if (next == blendByName.cend() || !interpolateModelTag(source, **next, m_frameBlend, &tag))
+				{
+					continue;
+				}
+			}
 		}
 		TagOverlay projected;
 		projected.name = source.name;
@@ -1100,7 +1171,8 @@ void ModelViewport::paintEditOverlays(QPainter &painter)
 		}
 		for (int axis = 0; axis < 3; ++axis)
 		{
-			if (!finite(handles[axis]))
+			const bool hasHandle = finite(handles[axis]);
+			if (!hasHandle && m_transformTool != ModelTransformTool::Rotate)
 			{
 				continue;
 			}
@@ -1122,6 +1194,10 @@ void ModelViewport::paintEditOverlays(QPainter &painter)
 				{
 					painter.drawLine(handles[3], handles[axis]);
 				}
+			}
+			if (!hasHandle)
+			{
+				continue;
 			}
 			const auto direction = handles[axis] - handles[3];
 			const double length = std::sqrt(squared(direction));
@@ -1178,9 +1254,12 @@ void ModelViewport::paintEditOverlays(QPainter &painter)
 			}
 			if (displaced)
 			{
+				const QPointF anchor(std::clamp(handles[axis].x(), box.left(), box.right()),
+									 std::clamp(handles[axis].y(), box.top(), box.bottom()));
+				painter.setPen(QPen(Qt::black, 3));
+				painter.drawLine(handles[axis], anchor);
 				painter.setPen(QPen(Qt::white, 1));
-				painter.drawLine(handles[axis], QPointF(std::clamp(handles[axis].x(), box.left(), box.right()),
-														std::clamp(handles[axis].y(), box.top(), box.bottom())));
+				painter.drawLine(handles[axis], anchor);
 			}
 			occupied << box.adjusted(-3, -3, 3, 3);
 			painter.fillRect(box, Qt::black);
@@ -1244,9 +1323,12 @@ void ModelViewport::paintEditOverlays(QPainter &painter)
 			continue;
 		}
 		occupied << box.adjusted(-2, -2, 2, 2);
+		const QPointF anchor(std::clamp(annotation.anchor.x(), box.left(), box.right()),
+							 std::clamp(annotation.anchor.y(), box.top(), box.bottom()));
+		painter.setPen(QPen(Qt::black, 3));
+		painter.drawLine(annotation.anchor, anchor);
 		painter.setPen(QPen(Qt::white, 1, Qt::DotLine));
-		painter.drawLine(annotation.anchor, QPointF(std::clamp(annotation.anchor.x(), box.left(), box.right()),
-													std::clamp(annotation.anchor.y(), box.top(), box.bottom())));
+		painter.drawLine(annotation.anchor, anchor);
 		painter.fillRect(box, Qt::black);
 		painter.setPen(QPen(annotation.priority == 0 ? accent : QColor(Qt::white), annotation.priority == 0 ? 2 : 1));
 		painter.setBrush(Qt::NoBrush);

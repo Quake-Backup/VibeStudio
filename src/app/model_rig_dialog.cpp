@@ -1,6 +1,7 @@
 #include "app/model_rig_dialog.h"
 #include "app/locale_number.h"
 #include "app/dialog_screen_fit.h"
+#include "app/studio_widgets.h"
 #include "core/model_skeleton.h"
 
 #include <QComboBox>
@@ -28,7 +29,7 @@ struct Text
 };
 void accessible(QWidget *widget, const QString &name, const QString &description)
 {
-	widget->setAccessibleName(name);
+	widget->setAccessibleName(QString(name).remove(QLatin1Char('&')));
 	widget->setAccessibleDescription(description);
 	widget->setToolTip(description);
 }
@@ -96,14 +97,14 @@ ModelRigDialog::ModelRigDialog(const ModelMesh &mesh, const ModelSelection &sele
 	m_origin = new QWidget;
 	auto *originLayout = new QVBoxLayout(m_origin);
 	originLayout->setContentsMargins(0, 0, 0, 0);
+	const QString axisIds[3]{QStringLiteral("x"), QStringLiteral("y"), QStringLiteral("z")};
 	for (int axis = 0; axis < 3; ++axis)
 	{
 		auto *spin = new QDoubleSpinBox;
 		spin->setObjectName(QStringLiteral("rigOrigin%1").arg(axis));
 		spin->setRange(-1000000, 1000000);
-		spin->setDecimals(4);
 		const auto label = QString(QChar('X' + axis));
-		spin->setPrefix(label + QLatin1Char(' '));
+		styleAxisSpinBox(spin, axisIds[axis], label + QLatin1Char(' '), 4);
 		accessible(spin, Text::tr("Joint origin %1").arg(label), Text::tr("Model-space bind origin for the new joint, in model units."));
 		originLayout->addWidget(spin);
 		m_axes[axis] = spin;
@@ -151,11 +152,9 @@ ModelRigDialog::ModelRigDialog(const ModelMesh &mesh, const ModelSelection &sele
 			auto *spin = new QDoubleSpinBox;
 			spin->setObjectName(QStringLiteral("rigLimit%1%2").arg(bound ? QStringLiteral("Max") : QStringLiteral("Min")).arg(axis));
 			spin->setRange(-180, 180);
-			spin->setDecimals(2);
 			spin->setValue(bound ? 180 : -180);
-			spin->setLayoutDirection(Qt::LeftToRight);
 			const auto label = QString(QChar('X' + axis));
-			spin->setPrefix(label + QLatin1Char(' '));
+			styleAxisSpinBox(spin, axisIds[axis], label + QLatin1Char(' '), 2);
 			spin->setSuffix(QStringLiteral("°"));
 			accessible(spin, Text::tr("%1 %2 angle").arg(bounds[bound], label),
 					   Text::tr("Degrees about %1, applied X then Y then Z, relative to the joint's bind pose.").arg(label));
@@ -302,17 +301,21 @@ void ModelRigDialog::refresh()
 					  .arg(m_selection.edges.size())
 					  .arg(m_selection.faces.size());
 		const int joint = modelJointIndex(m_mesh.skeleton, m_joint->currentData().toString(), Qt::CaseSensitive);
-		if (joint >= 0 && !m_selection.vertices.isEmpty())
+		if (joint >= 0 && !m_selection.vertices.isEmpty() && m_selection.surface >= 0 && m_selection.surface < m_mesh.surfaces.size())
 		{
 			const auto &skinning = m_mesh.surfaces[m_selection.surface].skinning;
 			double minimum = 1, maximum = 0;
 			for (int vertex : m_selection.vertices)
 			{
 				double value = 0;
-				if (!skinning.isEmpty())
-					for (int i = skinning.first[vertex]; i < skinning.first[vertex] + skinning.count[vertex]; ++i)
+				if (!skinning.isEmpty() && vertex >= 0 && vertex < skinning.first.size() && vertex < skinning.count.size())
+				{
+					const int begin = std::max(0, skinning.first[vertex]);
+					const int end = std::min(int(skinning.influences.size()), begin + std::max(0, skinning.count[vertex]));
+					for (int i = begin; i < end; ++i)
 						if (skinning.influences[i].joint == joint)
 							value += skinning.influences[i].weight;
+				}
 				minimum = std::min(minimum, value);
 				maximum = std::max(maximum, value);
 			}

@@ -123,12 +123,13 @@ ModelGameSkinCliResult runModelGameSkin(const QStringList &arguments)
 	if (const int surfaceCount = int(mesh.surfaces.size()); surface >= surfaceCount)
 		return fail(2, Text::tr("The model has %n surface(s); --surface %1 does not exist.", nullptr, surfaceCount).arg(surface));
 	// Quake III shaders come from --package, read only.
+	std::shared_ptr<PackageArchive> archive;
 	MaterialDefinition definition;
 	MaterialImageSet images;
 	bool haveShader = false;
 	if (values.contains("--package"))
 	{
-		auto archive = std::make_shared<PackageArchive>();
+		archive = std::make_shared<PackageArchive>();
 		QString error;
 		if (!archive->load(values.value("--package"), &error))
 			return fail(3, error);
@@ -152,15 +153,16 @@ ModelGameSkinCliResult runModelGameSkin(const QStringList &arguments)
 	// Outputs are new files unless --overwrite; never the model or package.
 	const QStringList outputs{values.value("--output"), values.value("--glow-output")};
 	// The base and glow layers are two images: one file cannot hold both.
-	if (!outputs[1].isEmpty() && QFileInfo(outputs[0]).absoluteFilePath().compare(QFileInfo(outputs[1]).absoluteFilePath(), Qt::CaseInsensitive) == 0)
+	if (!outputs[1].isEmpty() && modelPathsReferToSameFile(outputs[0], outputs[1]))
 		return fail(2, Text::tr("Write the glow layer to another file than --output."));
 	for (const QString &output : outputs)
 	{
 		if (output.isEmpty())
 			continue;
 		const QFileInfo target(output);
-		if (target.absoluteFilePath().compare(QFileInfo(input).absoluteFilePath(), Qt::CaseInsensitive) == 0 ||
-			(values.contains("--package") && target.absoluteFilePath().compare(QFileInfo(values.value("--package")).absoluteFilePath(), Qt::CaseInsensitive) == 0))
+		if (modelPathsReferToSameFile(output, input) ||
+			(values.contains("--package") && (modelPathsReferToSameFile(output, values.value("--package")) ||
+											  (archive && archive->protectsInputPath(output)))))
 			return fail(2, Text::tr("Write the preview to another file; the model and the package are never overwritten."));
 		if (target.exists() && !seen.contains("--overwrite"))
 			return fail(1, Text::tr("%1 exists; add --overwrite to replace it.").arg(QDir::toNativeSeparators(output)));
@@ -206,6 +208,8 @@ ModelGameSkinCliResult runModelGameSkin(const QStringList &arguments)
 		{"shader", haveShader ? definition.name : QString()},
 		{"output", QFileInfo(values.value("--output")).absoluteFilePath()},
 		{"notes", QJsonArray::fromStringList(skin.notes)}};
+	if (!values.value("--glow-output").isEmpty())
+		result.payload.insert("glowOutput", QFileInfo(values.value("--glow-output")).absoluteFilePath());
 	result.lines << Text::tr("Wrote the Game preview of surface %1 (%2 x %3) to %4.")
 						.arg(surface)
 						.arg(skin.base.width())

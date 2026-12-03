@@ -227,7 +227,8 @@ ModelCollisionCliResult runModelCollision(const QStringList &arguments)
 	if ((values.contains("--instance") && !entitySelector("--instance", &instanceId)) ||
 		(values.contains("--group") && !entitySelector("--group", &groupId)))
 		return fail(2, Text::tr("Name entities as entity:N, as map inspect lists them."));
-	if ((operation == "freeze" || operation == "inspect" || exportMap || place) && values.contains("--frame") && frame < 0)
+	if ((operation == "freeze" || operation == "inspect" || exportMap || place || exportAse || exportClip || exportCm) &&
+		values.contains("--frame") && frame < 0)
 		return fail(2, Text::tr("This operation requires one stored frame, not all."));
 	if (operation == "freeze" && frame < 0)
 		return fail(2, Text::tr("Freeze requires --frame N to select the retained pose."));
@@ -426,7 +427,6 @@ ModelCollisionCliResult runModelCollision(const QStringList &arguments)
 				result.lines << Text::tr("Shaped separately in %n stored frame(s).", nullptr, int(frames.size()));
 			}
 		}
-		bytes = serializeEditableModel(document.mesh(), &error);
 	}
 	else if (exportMap || place)
 	{
@@ -646,7 +646,7 @@ ModelCollisionCliResult runModelCollision(const QStringList &arguments)
 	{
 		return result;
 	}
-	if (bytes.isEmpty() || !error.isEmpty())
+	if (!edit && (bytes.isEmpty() || !error.isEmpty()))
 	{
 		return fail(4, error);
 	}

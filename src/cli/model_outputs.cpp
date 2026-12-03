@@ -39,7 +39,7 @@ ModelToolsCliResult runModelOutputs(const QStringList &arguments)
 	for (int i = 1; i < arguments.size(); ++i)
 	{
 		const auto arg = arguments[i];
-		if (!arg.startsWith(QStringLiteral("--")))
+		if (!arg.startsWith(QLatin1Char('-')))
 		{
 			positional << arg;
 			continue;
@@ -70,6 +70,8 @@ ModelToolsCliResult runModelOutputs(const QStringList &arguments)
 		return fail(2, Text::tr("--dry-run applies to --refresh and --forget."));
 	if (seen.contains(QStringLiteral("--assembly")) && !seen.contains(QStringLiteral("--receipt")))
 		return fail(2, Text::tr("--assembly applies to --receipt."));
+	if (seen.contains(QStringLiteral("--receipt")) && (!source.isEmpty() || seen.contains(QStringLiteral("--project"))))
+		return fail(2, Text::tr("--receipt inspects a package directly; omit SOURCE and --project."));
 	const bool dryRun = seen.contains(QStringLiteral("--dry-run"));
 	ModelWorkControl control = cliModelWorkControl(seen.contains(QStringLiteral("--progress")));
 
@@ -147,8 +149,10 @@ ModelToolsCliResult runModelOutputs(const QStringList &arguments)
 		{
 			if (cliCancellationRequested())
 				return fail(cliCancelledExitCode, Text::tr("Cancelled; outputs not yet refreshed are unchanged."));
+			if (!allStale && !matches(record, wanted))
+				continue;
 			const auto status = modelOutputStatus(record, nullptr, control.cancelled);
-			if (allStale ? !modelOutputStateIsStale(status.state) : !matches(record, wanted))
+			if (allStale && !modelOutputStateIsStale(status.state))
 				continue;
 			const auto refresh = refreshModelOutput(record, dryRun, control);
 			auto item = modelOutputStatusJson(record, status, projectRoot);

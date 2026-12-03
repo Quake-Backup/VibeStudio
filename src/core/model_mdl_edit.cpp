@@ -21,6 +21,19 @@ bool fail(QString *error, const QString &message)
 	return false;
 }
 bool durationValid(double duration) { return std::isfinite(duration) && duration >= .000001 && duration <= 3600; }
+bool intervalsStrictlyIncreasing(const QVector<float> &times)
+{
+	float previous = 0;
+	for (float value : times)
+	{
+		if (!std::isfinite(value) || value <= previous)
+		{
+			return false;
+		}
+		previous = value;
+	}
+	return true;
+}
 void setDuration(QVector<float> *times, int member, double duration)
 {
 	const double previous = member ? times->at(member - 1) : 0;
@@ -258,6 +271,12 @@ bool applyModelMdlEdit(ModelMesh *mesh, const ModelEdit &edit, QString *error, c
 		skin.groupFrameCount = 1;
 		skin.indexedFrames = {edit.mdlSkin.pixels};
 		skin.image = modelMdlSkinImage(edit.mdlSkin.pixels, mesh->mdl.skinSize, mesh->mdl.palette, control);
+		if (skin.image.isNull())
+		{
+			return modelWorkCheckpoint(control, ModelWorkPhase::Editing, 0, 0, error)
+					   ? fail(error, QCoreApplication::translate("SlopStudioModelMdl", "Could not build the MDL skin preview image."))
+					   : false;
+		}
 		mesh->embeddedSkins << std::move(skin);
 	}
 	else if (edit.kind == ModelEditKind::SetMdlHeader)
@@ -282,7 +301,17 @@ bool applyModelMdlEdit(ModelMesh *mesh, const ModelEdit &edit, QString *error, c
 			{
 				return false;
 			}
+			if (skin.indexedFrames.isEmpty())
+			{
+				return fail(error, QCoreApplication::translate("SlopStudioModelMdl", "Each MDL skin needs at least one indexed skin member."));
+			}
 			skin.image = modelMdlSkinImage(skin.indexedFrames[0], mesh->mdl.skinSize, mesh->mdl.palette, control);
+			if (skin.image.isNull())
+			{
+				return modelWorkCheckpoint(control, ModelWorkPhase::Editing, 0, 0, error)
+						   ? fail(error, QCoreApplication::translate("SlopStudioModelMdl", "Could not build the MDL skin preview image."))
+						   : false;
+			}
 		}
 	}
 	else if (edit.kind == ModelEditKind::GroupMdlFrames || edit.kind == ModelEditKind::UngroupMdlFrames)
@@ -352,7 +381,14 @@ bool applyModelMdlEdit(ModelMesh *mesh, const ModelEdit &edit, QString *error, c
 			}
 			else
 			{
-				setDuration(&group.intervals, edit.frame - group.firstFrame, edit.mdlDuration);
+				auto updated = group.intervals;
+				setDuration(&updated, edit.frame - group.firstFrame, edit.mdlDuration);
+				if (!intervalsStrictlyIncreasing(updated))
+				{
+					return fail(error, QCoreApplication::translate("SlopStudioModelMdl",
+																   "Native MDL group timing must remain strictly increasing in 32-bit precision."));
+				}
+				group.intervals = std::move(updated);
 			}
 			break;
 		}
@@ -374,11 +410,18 @@ bool applyModelMdlEdit(ModelMesh *mesh, const ModelEdit &edit, QString *error, c
 			{
 				return fail(error, QCoreApplication::translate("SlopStudioModelMdl", "An MDL skin group supports at most 256 members."));
 			}
-			if (skin.intervals.isEmpty())
+			auto updated = skin.intervals;
+			if (updated.isEmpty())
 			{
-				skin.intervals = {float(edit.mdlDuration)};
+				updated = {float(edit.mdlDuration)};
 			}
-			skin.intervals << float(double(skin.intervals.last()) + edit.mdlDuration);
+			updated << float(double(updated.last()) + edit.mdlDuration);
+			if (!intervalsStrictlyIncreasing(updated))
+			{
+				return fail(error, QCoreApplication::translate("SlopStudioModelMdl",
+															   "Native MDL skin group timing must remain strictly increasing in 32-bit precision."));
+			}
+			skin.intervals = std::move(updated);
 			skin.indexedFrames << edit.mdlSkin.pixels;
 			skin.groupFrameCount = skin.indexedFrames.size();
 		}
@@ -412,12 +455,25 @@ bool applyModelMdlEdit(ModelMesh *mesh, const ModelEdit &edit, QString *error, c
 				}
 				else
 				{
-					setDuration(&skin.intervals, edit.mdlSkinMember, edit.mdlDuration);
+					auto updated = skin.intervals;
+					setDuration(&updated, edit.mdlSkinMember, edit.mdlDuration);
+					if (!intervalsStrictlyIncreasing(updated))
+					{
+						return fail(error, QCoreApplication::translate("SlopStudioModelMdl",
+																	   "Native MDL skin group timing must remain strictly increasing in 32-bit precision."));
+					}
+					skin.intervals = std::move(updated);
 				}
 			}
 			if (imageEdit || edit.kind == ModelEditKind::RemoveMdlSkinMember)
 			{
 				skin.image = modelMdlSkinImage(skin.indexedFrames[0], mesh->mdl.skinSize, mesh->mdl.palette, control);
+				if (skin.image.isNull())
+				{
+					return modelWorkCheckpoint(control, ModelWorkPhase::Editing, 0, 0, error)
+							   ? fail(error, QCoreApplication::translate("SlopStudioModelMdl", "Could not build the MDL skin preview image."))
+							   : false;
+				}
 			}
 		}
 	}

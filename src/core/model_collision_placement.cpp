@@ -132,6 +132,9 @@ QVector<ModelCollisionRecord> levelCollisionRecords(const LevelMapDocument &map,
 {
 	QVector<ModelCollisionRecord> records;
 	const auto fingerprint = mesh ? modelCollisionFingerprint(*mesh) : QByteArray();
+	QHash<int, int> brushCounts;
+	for (const auto &brush : map.brushes)
+		brushCounts[brush.entityId] += 1;
 	for (const auto &entity : map.entities)
 	{
 		if (entity.className.compare(QStringLiteral("func_group"), Qt::CaseInsensitive) != 0 ||
@@ -154,8 +157,7 @@ QVector<ModelCollisionRecord> levelCollisionRecords(const LevelMapDocument &map,
 			record.transform[i] = values[i].toDouble(&transformValid);
 			transformValid = transformValid && std::isfinite(record.transform[i]);
 		}
-		for (const auto &brush : map.brushes)
-			record.brushCount += brush.entityId == entity.id ? 1 : 0;
+		record.brushCount = brushCounts.value(entity.id, 0);
 		const bool targetValid = record.target == QStringLiteral("quake") || record.target == QStringLiteral("quake2") ||
 								 record.target == QStringLiteral("quake3");
 		if (record.revision.size() != 32 || !frameValid || record.frame < -1 || !transformValid || !targetValid)
@@ -217,13 +219,20 @@ ModelCollisionRecordHealth levelCollisionRecordHealth(const LevelMapDocument &ma
 	QHash<QString, std::optional<QByteArray>> fingerprints;
 	for (auto record : levelCollisionRecords(map))
 	{
+		if (control.cancelled && control.cancelled())
+			break;
 		if (record.status != ModelCollisionRecordStatus::Invalid)
 		{
 			std::optional<QByteArray> fingerprint;
 			if (!record.resolvedSource.isEmpty())
 			{
 				if (!fingerprints.contains(record.resolvedSource))
-					fingerprints.insert(record.resolvedSource, sourceFingerprint(record.resolvedSource, control));
+				{
+					const auto computed = sourceFingerprint(record.resolvedSource, control);
+					if (control.cancelled && control.cancelled())
+						break;
+					fingerprints.insert(record.resolvedSource, computed);
+				}
 				fingerprint = fingerprints.value(record.resolvedSource);
 			}
 			if (!fingerprint)

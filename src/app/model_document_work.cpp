@@ -8,6 +8,7 @@
 #include <QDialogButtonBox>
 #include <QEventLoop>
 #include <QLabel>
+#include <QPointer>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QThread>
@@ -160,15 +161,33 @@ bool runModelTask(QWidget *parent, const QString &title, ModelTask task, QString
 				workReporter().end(token);
 		}
 	} reported{workReporter().begin ? workReporter().begin(title) : 0};
-	ProgressDialog progress(parent, title, work);
+	const QPointer<QWidget> guardedParent(parent);
+	// Heap-allocated with a guarded owner so destroying `parent` during the
+	// nested event loop never double-frees a stack object.
+	QPointer<ProgressDialog> progress(new ProgressDialog(parent, title, work));
+	struct ProgressGuard
+	{
+		QPointer<ProgressDialog> &dialog;
+		~ProgressGuard()
+		{
+			if (dialog)
+				delete dialog.data();
+		}
+	} progressGuard{progress};
 	QEventLoop loop;
 	QTimer delay, updates;
 	delay.setSingleShot(true);
-	QObject::connect(&delay, &QTimer::timeout, &progress, &QDialog::show);
-	QObject::connect(&updates, &QTimer::timeout, &progress,
-					 [&progress, &work, token = reported.token]
+	QObject::connect(&delay, &QTimer::timeout, progress,
+					 [progress, guardedParent, hadParent = parent != nullptr]
 					 {
-						 progress.refresh();
+						 if (progress && (!hadParent || guardedParent))
+							 progress->show();
+					 });
+	QObject::connect(&updates, &QTimer::timeout, progress,
+					 [progress, &work, token = reported.token]
+					 {
+						 if (progress)
+							 progress->refresh();
 						 if (token == 0 || !workReporter().progress)
 							 return;
 						 // Per mille keeps large counts in an int; -1 while there is no total.
@@ -213,15 +232,16 @@ bool runModelTask(QWidget *parent, const QString &title, ModelTask task, QString
 	delete thread;
 	// Only while the progress surface itself holds activation: a user who
 	// moved to another application or window during the work keeps it.
-	const bool hadActivation = progress.isVisible() && QApplication::activeWindow() == &progress;
-	progress.hide();
+	const bool hadActivation = progress && progress->isVisible() && QApplication::activeWindow() == progress.data();
+	if (progress)
+		progress->hide();
 	// Closing the progress surface can leave no window active (the offscreen
 	// platform and some window managers do not hand activation back to its
 	// parent), and keyboard focus would then go nowhere. Return activation
 	// to the window that ran the work, so the caller's focus comes back.
-	if (hadActivation && parent && parent->window()->isVisible() && !parent->window()->isActiveWindow())
+	if (hadActivation && guardedParent && guardedParent->window() && guardedParent->window()->isVisible() && !guardedParent->window()->isActiveWindow())
 	{
-		parent->window()->activateWindow();
+		guardedParent->window()->activateWindow();
 	}
 	if (cancelAction)
 	{

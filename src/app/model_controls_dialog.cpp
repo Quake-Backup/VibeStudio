@@ -71,7 +71,7 @@ ModelControlsDialog::ModelControlsDialog(const ModelEditorControls &controls, QW
 	tabs->addTab(buildMouse(), Text::tr("Mouse"));
 	tabs->addTab(buildTransforms(), Text::tr("Transforms and Layout"));
 	layout->addWidget(tabs, 1);
-	m_problems = new QLabel;
+	m_problems = new LiveStatusLabel;
 	m_problems->setObjectName(QStringLiteral("modelControlsProblems"));
 	m_problems->setWordWrap(true);
 	m_problems->setTextFormat(Qt::PlainText);
@@ -259,8 +259,7 @@ ModelControlsDialog::Gesture ModelControlsDialog::gestureField(const QString &na
 	gesture.button->addItem(Text::tr("Middle button"), int(Qt::MiddleButton));
 	gesture.button->addItem(Text::tr("Right button"), int(Qt::RightButton));
 	gesture.modifiers = modifierField(name + QStringLiteral("Keys"));
-	for (auto *combo : {gesture.button, gesture.modifiers})
-		connect(combo, &QComboBox::currentIndexChanged, this, [this] { store(); });
+	connect(gesture.button, &QComboBox::currentIndexChanged, this, [this] { store(); });
 	return gesture;
 }
 
@@ -536,7 +535,8 @@ void ModelControlsDialog::refreshProblems()
 	auto problems = modelEditorControlProblems(m_controls);
 	if (!m_refusal.isEmpty())
 		problems.prepend(m_refusal);
-	m_problems->setText(problems.isEmpty() ? Text::tr("No conflicts.") : problems.join(QLatin1Char('\n')));
+	m_problems->setText(problems.isEmpty() ? Text::tr("No conflicts.") : problems.join(QLatin1Char('\n')),
+						problems.isEmpty() ? LiveStatus::Result : LiveStatus::Problem);
 	m_problems->setProperty("state", problems.isEmpty() ? QStringLiteral("ok") : QStringLiteral("warning"));
 }
 } // namespace slopstudio

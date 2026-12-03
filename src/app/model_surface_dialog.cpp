@@ -168,6 +168,12 @@ ModelEdit ModelSurfaceDialog::edit() const
 }
 void ModelSurfaceDialog::refresh(bool operationChanged)
 {
+	if (m_selection.surface < 0 || m_selection.surface >= m_mesh.surfaces.size())
+	{
+		if (m_apply)
+			m_apply->setEnabled(false);
+		return;
+	}
 	const auto kind = ModelEditKind(m_operation->currentData().toInt());
 	const auto &source = m_mesh.surfaces[m_selection.surface];
 	const bool separate = kind == ModelEditKind::SeparateFaces, move = kind == ModelEditKind::MoveFacesToSurface;
@@ -219,15 +225,22 @@ void ModelSurfaceDialog::refresh(bool operationChanged)
 		problem = Text::tr("The last surface cannot be deleted.");
 	if (move || join)
 	{
-		const auto incoming = move ? QSet<int>{m_selection.surface} : request.surfaces;
-		const auto &target = m_mesh.surfaces[request.targetSurface];
-		for (int i : incoming)
-			if (!request.adoptTargetMaterials && m_mesh.surfaces[i].skinPaths != target.skinPaths)
-				problem = Text::tr("Material bindings differ. Choose target materials to replace incoming bindings.");
-		summary = Text::tr("Target: %1\nTarget materials: %2\n%3")
-					  .arg(target.name, target.skinPaths.join(", "),
-						   request.adoptTargetMaterials ? Text::tr("Incoming material bindings will be replaced.")
-														: Text::tr("All ordered material bindings must match."));
+		if (request.targetSurface < 0 || request.targetSurface >= m_mesh.surfaces.size())
+		{
+			problem = Text::tr("Choose a valid target surface.");
+		}
+		else
+		{
+			const auto incoming = move ? QSet<int>{m_selection.surface} : request.surfaces;
+			const auto &target = m_mesh.surfaces[request.targetSurface];
+			for (int i : incoming)
+				if (i >= 0 && i < m_mesh.surfaces.size() && !request.adoptTargetMaterials && m_mesh.surfaces[i].skinPaths != target.skinPaths)
+					problem = Text::tr("Material bindings differ. Choose target materials to replace incoming bindings.");
+			summary = Text::tr("Target: %1\nTarget materials: %2\n%3")
+						  .arg(target.name, target.skinPaths.join(", "),
+							   request.adoptTargetMaterials ? Text::tr("Incoming material bindings will be replaced.")
+															: Text::tr("All ordered material bindings must match."));
+		}
 	}
 	if (separate)
 		summary = all ? Text::tr("Every face is selected: rename the existing surface without creating an empty surface.")

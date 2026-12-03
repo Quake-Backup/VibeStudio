@@ -9,7 +9,10 @@ ModelSessionDraftWriter::ModelSessionDraftWriter(QString directory, QObject *par
 
 ModelSessionDraftWriter::~ModelSessionDraftWriter()
 {
+	finished = {};
 	m_pending.reset();
+	if (m_thread)
+		m_thread->requestInterruption();
 	waitForActive();
 }
 
@@ -63,13 +66,16 @@ void ModelSessionDraftWriter::startNext()
 			QString error;
 			for (int attempt = 0; attempt < 5; ++attempt)
 			{
+				if (QThread::currentThread()->isInterruptionRequested())
+					break;
 				if (writeModelSessionDraft(directory, draft, &error))
 				{
 					result->path = modelSessionDraftPath(directory, draft.ownerId, draft.kind);
 					error.clear();
 					break;
 				}
-				QThread::msleep(50);
+				for (int slice = 0; slice < 5 && !QThread::currentThread()->isInterruptionRequested(); ++slice)
+					QThread::msleep(10);
 			}
 			result->error = error;
 		});

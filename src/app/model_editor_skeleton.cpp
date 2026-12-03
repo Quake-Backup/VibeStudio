@@ -150,6 +150,8 @@ void ModelEditorDialog::addSkeletonControls(QFormLayout *form)
 	connect(editRig, &QPushButton::clicked, this, [this] {
 		if (m_working)
 			return;
+		m_preview->finishEditTransform(false);
+		m_preview->pause();
 		const auto revision = m_document.revisionFingerprint();
 		const auto *item = m_skeletonTree->currentItem();
 		ModelRigDialog dialog(m_document.mesh(), m_document.selection(), item ? item->text(0) : QString(), this);
@@ -335,6 +337,8 @@ void ModelEditorDialog::addSkeletonControls(QFormLayout *form)
 	editPoses->setToolTip(editPoses->accessibleDescription());
 	connect(editPoses, &QPushButton::clicked, this, [this] {
 		if (m_working) return;
+		m_preview->finishEditTransform(false);
+		m_preview->pause();
 		const auto revision = m_document.revisionFingerprint();
 		const auto *item = m_skeletonTree->currentItem();
 		ModelSkeletalDialog dialog(m_document.mesh(), m_document.selection(), item ? item->text(0) : QString(), m_preview->frame(), this);
@@ -365,8 +369,11 @@ void ModelEditorDialog::addSkeletonControls(QFormLayout *form)
 		auto edit = dialog.edit();
 		edit.selection = m_document.selection();
 		QString error;
-		if (!applyEdit(edit, &error)) m_status->setText(error);
-		else m_status->setText(Text::tr("Imported clip %1.").arg(m_document.mesh().skeleton.clips.last().name));
+		if (!applyEdit(edit, &error)) m_status->setText(error, LiveStatus::Problem);
+		else if (!m_document.mesh().skeleton.clips.isEmpty())
+			m_status->setText(Text::tr("Imported clip %1.").arg(m_document.mesh().skeleton.clips.last().name), LiveStatus::Result);
+		else
+			m_status->setText(Text::tr("Imported clip."), LiveStatus::Result);
 	});
 	form->addRow(importClip);
 	auto *events = new WrappingActionButton(Text::tr("Animation Events…"), 2);

@@ -41,6 +41,7 @@ class ModelSkinVariantsDialog final : public QDialog
 	bool exportSkin(const QString &path, bool doom3, QString *error = nullptr);
 	// Shows variant `index` (-1: the primary materials) in the viewport.
 	void previewVariant(int index);
+	void reject() override;
 
   protected:
 	void done(int result) override;
@@ -59,9 +60,11 @@ class ModelSkinVariantsDialog final : public QDialog
 	QPushButton *m_add = nullptr, *m_rename = nullptr, *m_remove = nullptr, *m_set = nullptr, *m_clear = nullptr, *m_apply = nullptr,
 				*m_exportQ3 = nullptr, *m_exportDoom3 = nullptr;
 	[[nodiscard]] int current() const;
+	[[nodiscard]] ModelMesh metadataMesh() const;
 	bool change(const ModelSkinVariantEdit &edit, const QString &select);
 	void populate(const QString &select);
 	void showVariant();
+	void refreshButtons();
 	void refreshControls();
 };
 } // namespace slopstudio

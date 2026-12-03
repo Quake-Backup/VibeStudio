@@ -40,6 +40,7 @@ class ModelWorkProgress
 		return (m_completed & 255) != 0 || check();
 	}
 	bool check() const { return modelWorkCheckpoint(m_control, m_phase, m_completed, 0, m_error); }
+	[[nodiscard]] const ModelWorkControl &control() const { return m_control; }
 
   private:
 	const ModelWorkControl &m_control;

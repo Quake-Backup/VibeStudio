@@ -264,11 +264,15 @@ bool overlaps(const UvTriangle &a, const UvTriangle &b)
 bool validateAtlas(const QVector<ModelTexCoord> &uv, const QVector<uint32_t> &indices, QString *error, const ModelWorkControl &control)
 {
 	ModelWorkProgress work(control, ModelWorkPhase::Validating, error);
-	for (int i = 0; i < indices.size(); i += 3)
+	for (int i = 0; i + 2 < indices.size(); i += 3)
 	{
 		if (!work.step())
 		{
 			return false;
+		}
+		if (indices[i] >= uint32_t(uv.size()) || indices[i + 1] >= uint32_t(uv.size()) || indices[i + 2] >= uint32_t(uv.size()))
+		{
+			return fail(error, QCoreApplication::translate("SlopStudioModelUvAtlas", "UV mapping references an out-of-range vertex."));
 		}
 		const auto a = uv[indices[i]], b = uv[indices[i + 1]], c = uv[indices[i + 2]];
 		const double area = (double(b.u) - a.u) * (double(c.v) - a.v) - (double(b.v) - a.v) * (double(c.u) - a.u);
@@ -301,6 +305,10 @@ bool validateAtlas(const QVector<ModelTexCoord> &uv, const QVector<uint32_t> &in
 bool findModelUvOverlaps(const QVector<ModelTexCoord> &uv, const QVector<uint32_t> &indices, const QVector<bool> &skip, int maxPairs,
 						 quint64 maxComparisons, ModelUvOverlapScan *scan, QString *error, const ModelWorkControl &control)
 {
+	if (!scan)
+	{
+		return fail(error, QCoreApplication::translate("SlopStudioModelUvAtlas", "UV overlap scan requires an output report."));
+	}
 	ModelWorkProgress work(control, ModelWorkPhase::Validating, error);
 	QVector<UvTriangle> triangles;
 	triangles.reserve(indices.size() / 3);
@@ -317,6 +325,10 @@ bool findModelUvOverlaps(const QVector<ModelTexCoord> &uv, const QVector<uint32_
 		UvTriangle t;
 		for (int j = 0; j < 3; ++j)
 		{
+			if (indices[i + j] >= uint32_t(uv.size()))
+			{
+				return fail(error, QCoreApplication::translate("SlopStudioModelUvAtlas", "UV mapping references an out-of-range vertex."));
+			}
 			t.p[j] = uv[indices[i + j]];
 		}
 		const auto a = t.p[0], b = t.p[1], c = t.p[2];
@@ -896,10 +908,17 @@ bool modelUvSurfacesShareMaterial(const ModelSurface &a, const ModelSurface &b)
 {
 	QSet<QString> materials;
 	for (const auto &path : a.skinPaths)
-		if (!path.isEmpty())
-			materials.insert(materialKey(path));
+	{
+		const auto key = materialKey(path);
+		if (!key.isEmpty())
+			materials.insert(key);
+	}
 	return std::any_of(b.skinPaths.cbegin(), b.skinPaths.cend(),
-					   [&](const QString &path) { return !path.isEmpty() && materials.contains(materialKey(path)); });
+					   [&](const QString &path)
+					   {
+						   const auto key = materialKey(path);
+						   return !key.isEmpty() && materials.contains(key);
+					   });
 }
 
 bool atlasModelUvSurfaces(const ModelMesh &mesh, int surface, const QSet<int> &faces, const QSet<int> &others, int frame,

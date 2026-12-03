@@ -164,6 +164,8 @@ bool readReference(const ModelAssemblyContext &context, const ModelPlayerReferen
 	}
 	else
 	{
+		if (!context.archive || !context.archive->isOpen())
+			return fail(error, Text::tr("Open a package archive before reading package references."));
 		if (!resolveModelSkinSource(*context.archive, {reference.source, reference.entryIndex}, &result.entryIndex, error))
 			return false;
 		result.path = context.archive->entries()[result.entryIndex].virtualPath;
@@ -552,7 +554,13 @@ bool prepareModelPlayerBundle(const ModelAssembly &assembly, const ModelAssembly
 			ownMaterials[skin][role] = own;
 			origin.insert("role", roles[role]);
 			skinRoles[skin].append(origin);
-			materials.surfaces += appearance.surfaces;
+			for (const auto &surface : appearance.surfaces)
+			{
+				ModelSurface metadata;
+				metadata.name = surface.name;
+				metadata.skinPaths = surface.skinPaths;
+				materials.surfaces << std::move(metadata);
+			}
 		}
 		candidate.notes += exportReport.notes;
 		QJsonObject receipt{{"part", part->id},

@@ -39,7 +39,10 @@ bool sameTriangles(const QVector<ModelTriangle> &a, const QVector<ModelTriangle>
 	if (a.constData() == b.constData())
 		return true;
 	return std::equal(a.cbegin(), a.cend(), b.cbegin(),
-					  [](const ModelTriangle &x, const ModelTriangle &y) { return x.a == y.a && x.b == y.b && x.c == y.c; });
+					  [](const ModelTriangle &x, const ModelTriangle &y)
+					  {
+						  return (x.a == y.a && x.b == y.b && x.c == y.c) || (x.a == y.a && x.b == y.c && x.c == y.b);
+					  });
 }
 } // namespace
 

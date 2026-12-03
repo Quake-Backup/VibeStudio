@@ -4,9 +4,11 @@
 // runTool, so it is one undo step with Adjust Last Operation and Repeat Last.
 #include "app/model_editor_tools.h"
 
+#include "app/dialog_screen_fit.h"
 #include "app/locale_number.h"
 #include "app/model_editor_dialog.h"
 #include "app/model_viewport.h"
+#include "app/studio_widgets.h"
 #include "core/model_align.h"
 #include "core/model_geometric_topology.h"
 #include "core/model_targets.h"
@@ -66,16 +68,16 @@ class TransformModelDialog final : public QDialog
 			auto *widget = new QWidget;
 			auto *layout = new QHBoxLayout(widget);
 			layout->setContentsMargins(0, 0, 0, 0);
+			const QString axisIds[3]{QStringLiteral("x"), QStringLiteral("y"), QStringLiteral("z")};
 			for (int axis = 0; axis < 3; ++axis)
 			{
 				const QString axisName = QStringLiteral("XYZ").mid(axis, 1);
 				auto *spin = new QDoubleSpinBox;
 				spin->setObjectName(name + axisName);
 				spin->setRange(low, high);
-				spin->setDecimals(4);
 				spin->setValue(value);
-				spin->setPrefix(axisName + QLatin1Char(' '));
-				spin->setLayoutDirection(Qt::LeftToRight);
+				spin->setKeyboardTracking(false);
+				styleAxisSpinBox(spin, axisIds[axis], axisName + QLatin1Char(' '), 4);
 				spin->setAccessibleName(QStringLiteral("%1 %2").arg(label, axisName));
 				layout->addWidget(spin);
 				fields[axis] = spin;
@@ -100,6 +102,7 @@ class TransformModelDialog final : public QDialog
 		connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
 		connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 		form->addRow(buttons);
+		fitDialogToScreen(this, QSize(520, 320));
 	}
 	// Calls `changed` whenever a value changes, for the live preview.
 	void onChange(const std::function<void()> &changed)
@@ -322,7 +325,11 @@ bool ModelEditorTools::placeVertex()
 		return false;
 	}
 	const int vertex = *groups.cbegin();
-	const int frame = std::clamp(m_editor->m_frame->currentIndex(), 0, std::max(0, int(surface.frames.size()) - 1));
+	if (surface.frames.isEmpty())
+		return false;
+	const int frame = std::clamp(m_editor->m_frame->currentIndex(), 0, int(surface.frames.size()) - 1);
+	if (vertex < 0 || vertex >= surface.frames[frame].positions.size())
+		return false;
 	const auto at = surface.frames[frame].positions[vertex];
 	QDialog dialog(m_editor);
 	dialog.setObjectName(QStringLiteral("meshPlaceVertexDialog"));
@@ -330,15 +337,16 @@ bool ModelEditorTools::placeVertex()
 	auto *form = new QFormLayout(&dialog);
 	QDoubleSpinBox *fields[3]{};
 	const float values[3]{at.x, at.y, at.z};
+	const QString axisIds[3]{QStringLiteral("x"), QStringLiteral("y"), QStringLiteral("z")};
 	for (int axis = 0; axis < 3; ++axis)
 	{
 		const QString name = QStringLiteral("XYZ").mid(axis, 1);
 		auto *spin = new QDoubleSpinBox;
 		spin->setObjectName(QStringLiteral("meshPlaceVertex%1").arg(name));
 		spin->setRange(-1000000, 1000000);
-		spin->setDecimals(4);
 		spin->setValue(values[axis]);
-		spin->setLayoutDirection(Qt::LeftToRight);
+		spin->setKeyboardTracking(false);
+		styleAxisSpinBox(spin, axisIds[axis], QString(), 4);
 		spin->setAccessibleName(Text::tr("Vertex position %1").arg(name));
 		form->addRow(name, spin);
 		fields[axis] = spin;
@@ -347,6 +355,7 @@ bool ModelEditorTools::placeVertex()
 	connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
 	connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
 	form->addRow(buttons);
+	fitDialogToScreen(&dialog, QSize(340, 220));
 	if (dialog.exec() != QDialog::Accepted)
 		return false;
 	auto edit = toolEdit(ModelEditKind::SetVertexPositions);
@@ -886,17 +895,16 @@ void ModelEditorTools::buildAlignRow()
 	// a narrow sidebar at large text sizes keeps its width.
 	auto *layout = new QVBoxLayout(row);
 	layout->setContentsMargins(0, 0, 0, 0);
+	const QString axisIds[3]{QStringLiteral("x"), QStringLiteral("y"), QStringLiteral("z")};
 	for (int axis = 0; axis < 3; ++axis)
 	{
 		auto *spin = new QDoubleSpinBox;
 		const QString name = QStringLiteral("XYZ").mid(axis, 1);
 		spin->setObjectName(QStringLiteral("meshSelectionPosition%1").arg(name));
 		spin->setRange(-1000000, 1000000);
-		spin->setDecimals(4);
 		spin->setKeyboardTracking(false);
-		spin->setLayoutDirection(Qt::LeftToRight);
+		styleAxisSpinBox(spin, axisIds[axis], QString(), 4);
 		spin->setMinimumWidth(0);
-		spin->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 		spin->setAccessibleName(Text::tr("Selection position %1").arg(name));
 		spin->setAccessibleDescription(Text::tr("The median of the selection in the displayed pose. Enter a value to move the selection, "
 												"keeping its shape, until its median %1 is that value, as one undo step that follows the Apply "

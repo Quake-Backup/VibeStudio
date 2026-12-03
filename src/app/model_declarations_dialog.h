@@ -50,7 +50,7 @@ class ModelDeclarationsDialog final : public QDialog
   private:
 	ModelMesh m_mesh;
 	QString m_sourceName, m_text;
-	bool m_busy = false;
+	bool m_busy = false, m_closeAfter = false;
 	std::function<void()> m_cancel;
 	QComboBox *m_target = nullptr;
 	QFormLayout *m_form = nullptr;

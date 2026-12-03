@@ -181,14 +181,17 @@ void ModelEditorDialog::refreshIntersections()
 	if (selected)
 	{
 		const auto &finding = m_intersections.findings[row];
+		const auto &surfaces = m_document.mesh().surfaces;
+		const QString firstName = (finding.firstSurface >= 0 && finding.firstSurface < surfaces.size()) ? surfaces[finding.firstSurface].name : QString();
+		const QString secondName = (finding.secondSurface >= 0 && finding.secondSurface < surfaces.size()) ? surfaces[finding.secondSurface].name : QString();
 		m_intersectionDetail->setText(Text::tr("Pose %1 · %2\nFirst: surface %3 (%4), face %5\nSecond: surface %6 (%7), face %8")
 										  .arg(finding.frame)
 										  .arg(contactText(finding.kind))
 										  .arg(finding.firstSurface)
-										  .arg(m_document.mesh().surfaces[finding.firstSurface].name)
+										  .arg(firstName)
 										  .arg(finding.firstFace)
 										  .arg(finding.secondSurface)
-										  .arg(m_document.mesh().surfaces[finding.secondSurface].name)
+										  .arg(secondName)
 										  .arg(finding.secondFace));
 	}
 	else
@@ -199,14 +202,19 @@ void ModelEditorDialog::refreshIntersections()
 void ModelEditorDialog::selectIntersectionFace(bool second)
 {
 	refreshIntersections();
-	if (m_working || !m_intersectionFirst->isEnabled())
+	const int row = m_intersectionFinding->currentIndex();
+	if (m_working || !m_intersectionFirst->isEnabled() || row < 0 || row >= m_intersections.findings.size())
 		return;
-	const auto finding = m_intersections.findings[m_intersectionFinding->currentIndex()];
+	const auto finding = m_intersections.findings[row];
 	ModelSelection selection;
 	selection.surface = second ? finding.secondSurface : finding.firstSurface;
 	selection.faces.insert(second ? finding.secondFace : finding.firstFace);
 	m_refreshing = true;
 	m_preview->pause();
+	{
+		const QSignalBlocker blocker(m_selectionMode);
+		m_selectionMode->setCurrentIndex(0);
+	}
 	m_document.setSelection(selection);
 	m_preview->setFrame(finding.frame);
 	m_frame->setCurrentIndex(finding.frame);

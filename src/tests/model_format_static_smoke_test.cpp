@@ -1035,6 +1035,55 @@ void runDecodeIssueSmoke()
 	const ModelDecodeIssue* mip = issueWithId(voxels.issues, "kvx-mip-end");
 	expect(mip && mip->severity == ModelDecodeIssueSeverity::Advisory && modelDecodeBlockingIssues(voxels).isEmpty(),
 		"KVX engine notes are advisories");
+
+	// Concave LWO2 polygon where the first three vertices form a reflex corner:
+	// Newell's normal must keep outward winding and exact area (no inverted triangles).
+	{
+		QByteArray pnts;
+		// Arrow/chevron in XY (Z = 0 in Doom 3 => LightWave X=x, Y=0, Z=y -> wait: LWO swaps (x,y,z)->(x,z,y) or similar; use XY in LWO -> XZ in idTech).
+		// Vertices in order: reflex corner at (0,0,0), (4,0,-4), (0,0,8), (-4,0,-4) in LWO XZ plane (Y = 0).
+		// Exact 2D area = 0.5 * (base 8 * height 12 - base 8 * height 4) = 48 - 16 = 32.
+		const float verts[4][3] = {
+			{0.0f, 0.0f, 0.0f},
+			{4.0f, 0.0f, -4.0f},
+			{0.0f, 0.0f, 8.0f},
+			{-4.0f, 0.0f, -4.0f},
+		};
+		for (const auto& v : verts) {
+			putF32BE(pnts, v[0]);
+			putF32BE(pnts, v[1]);
+			putF32BE(pnts, v[2]);
+		}
+		QByteArray tags;
+		putS0(tags, "chevron");
+		QByteArray pols("FACE");
+		putU16BE(pols, 4);
+		for (quint32 i = 0; i < 4; ++i)
+			putVX(pols, i);
+		QByteArray ptag("SURF");
+		putVX(ptag, 0);
+		putU16BE(ptag, 0);
+		QByteArray surf;
+		putS0(surf, "chevron");
+		putS0(surf, "");
+		QByteArray body("LWO2");
+		body += chunk("TAGS", tags);
+		body += chunk("PNTS", pnts);
+		body += chunk("POLS", pols);
+		body += chunk("PTAG", ptag);
+		body += chunk("SURF", surf);
+		body += chunk("SURF", surf); // Duplicate SURF must merge cleanly without duplicating surfaces.
+		const QByteArray lwoBytes = chunk("FORM", body);
+		const ModelMesh chevron = decodeModelMesh(QStringLiteral("models/test/chevron.lwo"), lwoBytes);
+		if (expect(chevron.error.isEmpty() && chevron.surfaces.size() == 1 && chevron.surfaces[0].triangles.size() == 2,
+				"concave LWO2 n-gon and duplicate SURF decode into one two-triangle surface")) {
+			const ModelSurface& s = chevron.surfaces[0];
+			const float totalArea = faceArea(s, s.triangles[0]) + faceArea(s, s.triangles[1]);
+			const float aligned = dot(faceCross(s, s.triangles[0]), faceCross(s, s.triangles[1]));
+			expect(nearly(totalArea, 32.0f, 1e-2f) && aligned > 0.0f,
+				"concave LWO2 n-gon keeps consistent winding and exact area via Newell normal");
+		}
+	}
 }
 
 int main(int argc, char** argv)

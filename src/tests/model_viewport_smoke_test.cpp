@@ -381,6 +381,13 @@ bool gameSkinsKeepTheFrame()
 	ok &= expect(tests::settleModelViewport(view), "the repainted skin renders");
 	view.render(&image);
 	ok &= expect(red(image, {128, 128}), "the frame shows the new pixels");
+	// hasSkin() reflects game skins even without a fallback skin, and clearSkin/clearMesh clears them.
+	view.clearSkin();
+	ok &= expect(!view.hasSkin() && !view.gameSkinsActive(), "clearSkin clears game skins as well");
+	view.setGameSkins({{0, painted}}, {}, false);
+	ok &= expect(view.hasSkin() && view.gameSkinsActive(), "hasSkin reports active game skins");
+	view.clearMesh();
+	ok &= expect(!view.hasSkin() && !view.gameSkinsActive(), "clearMesh clears game skins");
 	return ok;
 }
 

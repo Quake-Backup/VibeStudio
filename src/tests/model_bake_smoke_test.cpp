@@ -363,6 +363,8 @@ int main(int argc, char **argv)
 		process.start(program, {"--cli", "model", "bake", quakeSource, "--type", "ao", "--surface", "0", "--size", "32x32", "--samples", "64", "--model-output",
 								   quakeOutput, "--json"});
 		expect(process.waitForFinished(180000) && process.exitCode() == 0, "model bake --model-output runs");
+		handed = QJsonDocument::fromJson(process.readAllStandardOutput()).object();
+		expect(handed.value("written").toBool(), "model bake --model-output reports written true when --output is omitted");
 		QFile written(quakeOutput);
 		ModelMesh reparsed;
 		if (expect(written.open(QIODevice::ReadOnly) && parseEditableModel(written.readAll(), &reparsed, &error), "the shaded model parses"))
@@ -378,6 +380,15 @@ int main(int argc, char **argv)
 				}
 			expect(darker > 0 && lowRange, "the corner's occlusion darkens the MDL skin and never brightens it");
 		}
+		// Dry-run validates --model-output without writing, and empty --surface lists fail with usage error 2.
+		const QString quakeDryOut = temporary.filePath("quake-dry.mesh.json");
+		QProcess dryModel;
+		dryModel.start(program, {"--cli", "model", "bake", quakeSource, "--type", "ao", "--surface", "0", "--size", "16x16", "--samples", "16",
+								 "--model-output", quakeDryOut, "--dry-run", "--json"});
+		expect(dryModel.waitForFinished(180000) && dryModel.exitCode() == 0 && !QFileInfo::exists(quakeDryOut),
+			   "model bake --model-output --dry-run validates without writing");
+		expect(run({"--type", "ao", "--surface", ",", "--output", temporary.filePath("bad-surf.png")}, &dry) == 2,
+			   "model bake rejects empty --surface list");
 		QProcess normals;
 		normals.start(program, {"--cli", "model", "bake", quakeSource, "--type", "normal", "--model-output", temporary.filePath("n.mesh.json")});
 		expect(normals.waitForFinished(180000) && normals.exitCode() == 2 && !QFileInfo::exists(temporary.filePath("n.mesh.json")),

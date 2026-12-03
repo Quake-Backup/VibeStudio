@@ -32,7 +32,7 @@ class ModelEventsDialog final : public QDialog
 	QComboBox *m_clip = nullptr;
 	QTableWidget *m_table = nullptr;
 	LiveStatusLabel *m_status = nullptr;
-	QPushButton *m_apply = nullptr, *m_remove = nullptr;
+	QPushButton *m_add = nullptr, *m_apply = nullptr, *m_remove = nullptr;
 	void load();
 	void validate();
 	[[nodiscard]] bool skeletal() const;

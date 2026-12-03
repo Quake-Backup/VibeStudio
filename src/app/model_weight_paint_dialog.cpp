@@ -488,7 +488,7 @@ bool ModelWeightPaintDialog::beginStroke(QPointF point)
 		m_status->setText(Text::tr("Choose a bound surface and joint, then wait for the preview."));
 		return false;
 	}
-	if (m_document.mesh().surfaces[s.surface].skinning.isEmpty())
+	if (s.surface < 0 || s.surface >= m_document.mesh().surfaces.size() || m_document.mesh().surfaces[s.surface].skinning.isEmpty())
 	{
 		m_status->setText(Text::tr("Bind this surface before painting weights."));
 		return false;
@@ -661,7 +661,7 @@ void ModelWeightPaintDialog::reject()
 void ModelWeightPaintDialog::probe(QPointF point)
 {
 	const auto projection = m_preview->editVertexProjection();
-	if (!projection)
+	if (!projection || projection->surface < 0 || projection->surface >= m_document.mesh().surfaces.size())
 		return;
 	const int v = pickModelVertex(*projection, point, 10, m_through->isChecked());
 	if (v >= 0)
@@ -674,7 +674,8 @@ void ModelWeightPaintDialog::probe(QPointF point)
 void ModelWeightPaintDialog::paintOverlay(QPainter &painter)
 {
 	const auto projection = m_projection ? m_projection : m_preview->editVertexProjection();
-	if (!projection || projection->surface != m_surface->currentIndex() || m_document.mesh().surfaces.isEmpty())
+	if (!projection || projection->surface != m_surface->currentIndex() || projection->surface < 0 ||
+		projection->surface >= m_document.mesh().surfaces.size())
 		return;
 	const auto &surface = m_document.mesh().surfaces[projection->surface];
 	const QRect area = m_preview->rect();

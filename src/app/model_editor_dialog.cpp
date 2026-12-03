@@ -36,6 +36,7 @@
 
 #include <QAbstractTableModel>
 #include <QAction>
+#include <QApplication>
 #include <QCheckBox>
 #include <QClipboard>
 #include <QCloseEvent>
@@ -1843,9 +1844,15 @@ bool ModelEditorDialog::performWork(const QString &title, ModelDocumentJob job, 
 		m_editingControls->setUpdatesEnabled(false);
 	m_editingControls->setEnabled(false);
 	m_recoveryEnabled->setEnabled(false);
+	QWidget *activeModal = QApplication::activeModalWidget();
+	const QPointer<QWidget> childModal = (activeModal && activeModal != this && isAncestorOf(activeModal)) ? activeModal : nullptr;
+	if (childModal)
+		childModal->setEnabled(false);
 	m_status->setText(title);
-	const bool success = runModelDocumentWork(this, title, &m_document, std::move(job), error, durableWrite, &m_cancelWork);
+	const bool success = runModelDocumentWork(childModal ? childModal.data() : static_cast<QWidget *>(this), title, &m_document, std::move(job), error, durableWrite, &m_cancelWork);
 	m_working = false;
+	if (childModal)
+		childModal->setEnabled(true);
 	for (const auto &[action, enabled] : actionStates)
 	{
 		action->setEnabled(enabled);
@@ -1885,6 +1892,79 @@ bool ModelEditorDialog::performWork(const QString &title, ModelDocumentJob job, 
 	{
 		m_closeAfterWork = false;
 		// Let the calling action finish refreshing before any deferred deletion.
+		QTimer::singleShot(0, this, [this] { close(); });
+	}
+	return success;
+}
+bool ModelEditorDialog::performTask(const QString &title, ModelTask task, QString *error, bool durableWrite)
+{
+	if (m_working)
+	{
+		const auto busy = QCoreApplication::translate("SlopStudioModelEditor", "Wait for the current model operation to finish.");
+		if (error)
+		{
+			*error = busy;
+		}
+		announceStatus(m_status, busy, LiveStatus::Problem);
+		return false;
+	}
+	m_working = true;
+	QElapsedTimer elapsed;
+	elapsed.start();
+	m_uv->finishMove(false);
+	m_preview->pause();
+	const QPointer<QWidget> previousFocus = focusWidget();
+	const bool recoveryTimerActive = m_recoveryTimer->isActive();
+	m_recoveryTimer->stop();
+	QVector<QPair<QAction *, bool>> actionStates;
+	for (auto *action : std::as_const(m_documentActions))
+	{
+		actionStates.append({action, action->isEnabled()});
+		action->setEnabled(false);
+	}
+	const bool freezePainting = m_editingControls->updatesEnabled();
+	if (freezePainting)
+		m_editingControls->setUpdatesEnabled(false);
+	m_editingControls->setEnabled(false);
+	m_recoveryEnabled->setEnabled(false);
+	QWidget *activeModal = QApplication::activeModalWidget();
+	const QPointer<QWidget> childModal = (activeModal && activeModal != this && isAncestorOf(activeModal)) ? activeModal : nullptr;
+	if (childModal)
+		childModal->setEnabled(false);
+	m_status->setText(title);
+	const bool success = runModelTask(childModal ? childModal.data() : static_cast<QWidget *>(this), title, std::move(task), error, durableWrite, &m_cancelWork);
+	m_working = false;
+	if (childModal)
+		childModal->setEnabled(true);
+	for (const auto &[action, enabled] : actionStates)
+	{
+		action->setEnabled(enabled);
+	}
+	m_editingControls->setEnabled(true);
+	if (freezePainting)
+		m_editingControls->setUpdatesEnabled(true);
+	m_recoveryEnabled->setEnabled(true);
+	if (previousFocus && previousFocus->isEnabled() && !m_closeAfterWork)
+	{
+		previousFocus->setFocus(Qt::OtherFocusReason);
+	}
+	if (recoveryTimerActive)
+	{
+		m_recoveryTimer->start();
+	}
+	refreshContextControls();
+	if (m_materialRefreshPending)
+	{
+		m_materialRefreshPending = false;
+		refreshMaterial();
+	}
+	if (!success && error && !error->isEmpty())
+		announceStatus(m_status, *error, LiveStatus::Problem);
+	else if (success && elapsed.elapsed() >= 1500)
+		announceStatus(m_status, QCoreApplication::translate("SlopStudioModelEditor", "%1 finished.").arg(title), LiveStatus::Finished);
+	if (m_closeAfterWork)
+	{
+		m_closeAfterWork = false;
 		QTimer::singleShot(0, this, [this] { close(); });
 	}
 	return success;

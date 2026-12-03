@@ -122,7 +122,7 @@ bool prepareModelWeaponBundle(const ModelAssembly &assembly, const ModelAssembly
 	QSet<QString> used;
 	for (const auto &role : roles)
 	{
-		if (!partNamed(assembly, role.part) || used.contains(role.part))
+		if (!partNamed(assembly, role.part) || !inputNamed(resolved, role.part) || used.contains(role.part))
 			return fail(error, Text::tr("Choose distinct existing parts for the weapon roles; %1 is missing or repeated.").arg(role.part));
 		used.insert(role.part);
 	}

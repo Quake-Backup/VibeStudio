@@ -100,7 +100,12 @@ class ModelSkinTable final : public QAbstractTableModel
 			return issues(vertex, m_report.hasBindFrame);
 		QStringList weights;
 		for (const auto &w : vertex.weights)
-			weights << QStringLiteral("\u2066%1: %2\u2069").arg(m_mesh.skeleton.joints[w.joint].name, localeNumber(w.weight, 8));
+		{
+			const QString jointName = (w.joint >= 0 && w.joint < m_mesh.skeleton.joints.size())
+				? m_mesh.skeleton.joints[w.joint].name
+				: Text::tr("Joint %1").arg(w.joint);
+			weights << QStringLiteral("\u2066%1: %2\u2069").arg(jointName, localeNumber(w.weight, 8));
+		}
 		return weights.isEmpty() ? Text::tr("None") : weights.join(QStringLiteral("; "));
 	}
 
@@ -248,8 +253,11 @@ ModelSkinningDialog::ModelSkinningDialog(const ModelMesh &mesh, const ModelSelec
 			   Text::tr("Inspect the bind frame and retained animation samples before applying the reviewed binding."));
 	for (int f = 0; f < mesh.frames.size(); ++f)
 		m_frame->addItem(QStringLiteral("\u2066%1: %2\u2069").arg(f).arg(mesh.frames[f].name), f);
-	m_frame->setCurrentIndex(std::clamp(frame, 0, int(mesh.frames.size()) - 1));
-	m_preview->setFrame(m_frame->currentIndex());
+	if (!mesh.frames.isEmpty())
+	{
+		m_frame->setCurrentIndex(std::clamp(frame, 0, int(mesh.frames.size()) - 1));
+		m_preview->setFrame(m_frame->currentIndex());
+	}
 	previewLayout->addWidget(m_frame);
 	tabs->addTab(previewPage, Text::tr("Preview"));
 	m_table = new QTableView;

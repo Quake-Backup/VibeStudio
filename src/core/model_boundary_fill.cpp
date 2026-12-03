@@ -385,13 +385,51 @@ bool findModelBoundaryLoops(const ModelSurface &source, const QSet<ModelEdge> &s
 bool validateModelBoundaryFaces(const ModelSurface &source, const QVector<ModelTriangle> &added, ModelBoundaryWork &work)
 {
 	auto *error = work.error;
+	struct TriBox
+	{
+		float lo[3], hi[3];
+		int index = 0;
+	};
+	struct BvhNode
+	{
+		float lo[3], hi[3];
+		int left = -1, right = -1;
+		int first = 0, count = 0;
+	};
+	const auto makeBox = [](const ModelFrameGeometry &pose, const ModelTriangle &t, int index) -> TriBox
+	{
+		const auto &a = pose.positions[t.a], &b = pose.positions[t.b], &c = pose.positions[t.c];
+		return {{std::min({a.x, b.x, c.x}), std::min({a.y, b.y, c.y}), std::min({a.z, b.z, c.z})},
+				{std::max({a.x, b.x, c.x}), std::max({a.y, b.y, c.y}), std::max({a.z, b.z, c.z})},
+				index};
+	};
+	const auto boxesOverlap = [](const float aLo[3], const float aHi[3], const float bLo[3], const float bHi[3])
+	{
+		return aLo[0] <= bHi[0] && aHi[0] >= bLo[0] && aLo[1] <= bHi[1] && aHi[1] >= bLo[1] && aLo[2] <= bHi[2] && aHi[2] >= bLo[2];
+	};
+	const bool useBvh = added.size() >= 32;
+	QVector<TriBox> boxes;
+	QVector<TriBox> addedBoxes;
+	QVector<BvhNode> nodes;
+	QVector<int> stack;
+	addedBoxes.reserve(added.size());
+	if (useBvh)
+		stack.reserve(64);
+	else
+		boxes.reserve(source.triangles.size());
+
 	for (int frame = 0; frame < source.frames.size(); ++frame)
 	{
 		const auto &pose = source.frames[frame];
+		addedBoxes.clear();
+		float addedLo[3]{std::numeric_limits<float>::infinity(), std::numeric_limits<float>::infinity(),
+						 std::numeric_limits<float>::infinity()};
+		float addedHi[3]{-std::numeric_limits<float>::infinity(), -std::numeric_limits<float>::infinity(),
+						 -std::numeric_limits<float>::infinity()};
 		for (int face = 0; face < added.size(); ++face)
 		{
 			const auto cap = triangle(pose, added[face]);
-			if (length(cross(cap[1] - cap[0], cap[2] - cap[0])) < 1e-10)
+			if (!(length(cross(cap[1] - cap[0], cap[2] - cap[0])) >= 1e-10))
 			{
 				return fail(work.error,
 							QCoreApplication::translate(
@@ -400,14 +438,158 @@ bool validateModelBoundaryFaces(const ModelSurface &source, const QVector<ModelT
 								.arg(source.triangles.size() + face)
 								.arg(frame));
 			}
-			for (int other = 0; other < source.triangles.size() + face; ++other)
+			const TriBox box = makeBox(pose, added[face], int(source.triangles.size()) + face);
+			for (int a = 0; a < 3; ++a)
+			{
+				addedLo[a] = std::min(addedLo[a], box.lo[a]);
+				addedHi[a] = std::max(addedHi[a], box.hi[a]);
+			}
+			addedBoxes.append(box);
+		}
+
+		boxes.clear();
+		nodes.clear();
+		if (useBvh)
+		{
+			for (int i = 0; i < source.triangles.size(); ++i)
 			{
 				if (!work.step())
-				{
 					return false;
+				const TriBox box = makeBox(pose, source.triangles[i], i);
+				if (boxesOverlap(addedLo, addedHi, box.lo, box.hi))
+					boxes.append(box);
+			}
+			nodes.reserve(std::max<qsizetype>(1, boxes.size() / 4));
+			const auto build = [&](auto &&self, int first, int count) -> int
+			{
+				const int id = int(nodes.size());
+				nodes.append(BvhNode{});
+				float lo[3]{boxes[first].lo[0], boxes[first].lo[1], boxes[first].lo[2]};
+				float hi[3]{boxes[first].hi[0], boxes[first].hi[1], boxes[first].hi[2]};
+				double cLo[3]{double(boxes[first].lo[0]) + boxes[first].hi[0], double(boxes[first].lo[1]) + boxes[first].hi[1],
+							  double(boxes[first].lo[2]) + boxes[first].hi[2]};
+				double cHi[3]{cLo[0], cLo[1], cLo[2]};
+				for (int i = first + 1; i < first + count; ++i)
+					for (int a = 0; a < 3; ++a)
+					{
+						lo[a] = std::min(lo[a], boxes[i].lo[a]);
+						hi[a] = std::max(hi[a], boxes[i].hi[a]);
+						const double c = double(boxes[i].lo[a]) + boxes[i].hi[a];
+						cLo[a] = std::min(cLo[a], c);
+						cHi[a] = std::max(cHi[a], c);
+					}
+				for (int a = 0; a < 3; ++a)
+				{
+					nodes[id].lo[a] = lo[a];
+					nodes[id].hi[a] = hi[a];
 				}
-				const auto &t = other < source.triangles.size() ? source.triangles[other] : added[other - source.triangles.size()];
-				const auto addedFace = added[face];
+				int axis = 0;
+				if (cHi[1] - cLo[1] > cHi[axis] - cLo[axis])
+					axis = 1;
+				if (cHi[2] - cLo[2] > cHi[axis] - cLo[axis])
+					axis = 2;
+				if (count <= 8 || !(cHi[axis] > cLo[axis]))
+				{
+					nodes[id].first = first;
+					nodes[id].count = count;
+					return id;
+				}
+				const int mid = first + count / 2;
+				std::nth_element(boxes.begin() + first, boxes.begin() + mid, boxes.begin() + first + count,
+								 [axis](const TriBox &l, const TriBox &r)
+								 { return (double(l.lo[axis]) + l.hi[axis]) < (double(r.lo[axis]) + r.hi[axis]); });
+				const int left = self(self, first, mid - first);
+				const int right = self(self, mid, first + count - mid);
+				nodes[id].left = left;
+				nodes[id].right = right;
+				return id;
+			};
+			if (!boxes.isEmpty())
+				build(build, 0, int(boxes.size()));
+		}
+		else
+		{
+			for (int i = 0; i < source.triangles.size(); ++i)
+				boxes.append(makeBox(pose, source.triangles[i], i));
+		}
+
+		for (int face = 0; face < added.size(); ++face)
+		{
+			const auto addedFace = added[face];
+			const TriBox &queryBox = addedBoxes[face];
+			if (useBvh)
+			{
+				if (!nodes.isEmpty())
+				{
+					stack.clear();
+					stack.append(0);
+					while (!stack.isEmpty())
+					{
+						const auto &node = nodes[stack.takeLast()];
+						if (!boxesOverlap(queryBox.lo, queryBox.hi, node.lo, node.hi))
+							continue;
+						if (node.count > 0)
+						{
+							for (int i = node.first; i < node.first + node.count; ++i)
+							{
+								if (!work.step())
+									return false;
+								if (!boxesOverlap(queryBox.lo, queryBox.hi, boxes[i].lo, boxes[i].hi))
+									continue;
+								const int other = boxes[i].index;
+								const auto &t = source.triangles[other];
+								if (modelTriangleContact({pose.positions[addedFace.a], pose.positions[addedFace.b], pose.positions[addedFace.c]},
+														 {pose.positions[t.a], pose.positions[t.b], pose.positions[t.c]}) != ModelTriangleContact::None)
+								{
+									return fail(
+										error,
+										QCoreApplication::translate(
+											"SlopStudioModelBoundaryFill",
+											"Proposed face %1 intersects face %2 in frame %3. Adjust the selected boundaries or obstructing geometry.")
+											.arg(source.triangles.size() + face)
+											.arg(other)
+											.arg(frame));
+								}
+							}
+						}
+						else
+						{
+							stack.append(node.left);
+							stack.append(node.right);
+						}
+					}
+				}
+			}
+			else
+			{
+				for (int other = 0; other < boxes.size(); ++other)
+				{
+					if (!work.step())
+						return false;
+					if (!boxesOverlap(queryBox.lo, queryBox.hi, boxes[other].lo, boxes[other].hi))
+						continue;
+					const auto &t = source.triangles[other];
+					if (modelTriangleContact({pose.positions[addedFace.a], pose.positions[addedFace.b], pose.positions[addedFace.c]},
+											 {pose.positions[t.a], pose.positions[t.b], pose.positions[t.c]}) != ModelTriangleContact::None)
+					{
+						return fail(
+							error,
+							QCoreApplication::translate(
+								"SlopStudioModelBoundaryFill",
+								"Proposed face %1 intersects face %2 in frame %3. Adjust the selected boundaries or obstructing geometry.")
+								.arg(source.triangles.size() + face)
+								.arg(other)
+								.arg(frame));
+					}
+				}
+			}
+			for (int prev = 0; prev < face; ++prev)
+			{
+				if (!work.step())
+					return false;
+				if (!boxesOverlap(queryBox.lo, queryBox.hi, addedBoxes[prev].lo, addedBoxes[prev].hi))
+					continue;
+				const auto &t = added[prev];
 				if (modelTriangleContact({pose.positions[addedFace.a], pose.positions[addedFace.b], pose.positions[addedFace.c]},
 										 {pose.positions[t.a], pose.positions[t.b], pose.positions[t.c]}) != ModelTriangleContact::None)
 				{
@@ -417,7 +599,7 @@ bool validateModelBoundaryFaces(const ModelSurface &source, const QVector<ModelT
 							"SlopStudioModelBoundaryFill",
 							"Proposed face %1 intersects face %2 in frame %3. Adjust the selected boundaries or obstructing geometry.")
 							.arg(source.triangles.size() + face)
-							.arg(other)
+							.arg(source.triangles.size() + prev)
 							.arg(frame));
 				}
 			}

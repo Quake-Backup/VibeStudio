@@ -202,6 +202,8 @@ bool ModelAssemblyDocument::save(const QString &path, bool overwrite, QString *e
 	m_savedHash = savedHash;
 	m_sourceHash = sourceHash;
 	m_recovered = false;
+	m_recoverySource.clear();
+	m_recoveryResolvedSource.clear();
 	return true;
 }
 void ModelAssemblyDocument::commit(State next)

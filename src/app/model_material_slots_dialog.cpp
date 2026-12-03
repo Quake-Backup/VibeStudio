@@ -65,7 +65,7 @@ ModelMaterialSlotsDialog::ModelMaterialSlotsDialog(const ModelMesh &mesh, const 
 		auto *control = new QPushButton(label);
 		control->setObjectName(name);
 		control->setAutoDefault(false);
-		accessible(control, label, description);
+		accessible(control, QString(label).remove(QLatin1Char('&')), description);
 		actions->addWidget(control, row, column);
 		connect(control, &QPushButton::clicked, this, callback);
 		return control;
@@ -108,7 +108,10 @@ ModelMaterialSlotsDialog::ModelMaterialSlotsDialog(const ModelMesh &mesh, const 
 	connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 	layout->addWidget(buttons);
 	connect(m_list, &QListWidget::currentRowChanged, this, [this](int row) {
-		m_path->setText(m_materials.value(row));
+		{
+			const QSignalBlocker pathBlock(m_path);
+			m_path->setText(m_materials.value(row));
+		}
 		refresh();
 	});
 	connect(m_path, &QLineEdit::textChanged, this, [this] { refresh(); });
@@ -135,7 +138,10 @@ void ModelMaterialSlotsDialog::populate(int selected)
 	}
 	selected = m_materials.isEmpty() ? -1 : std::clamp(selected, 0, int(m_materials.size()) - 1);
 	m_list->setCurrentRow(selected);
-	m_path->setText(m_materials.value(selected));
+	{
+		const QSignalBlocker pathBlock(m_path);
+		m_path->setText(m_materials.value(selected));
+	}
 	refresh();
 }
 void ModelMaterialSlotsDialog::change(ModelMaterialSlotAction action)

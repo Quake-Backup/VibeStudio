@@ -288,6 +288,8 @@ bool applyModelFrameImportEdit(ModelMesh *candidate, const ModelEdit &edit, QStr
 	{
 		const auto &source = o.sources[s];
 		const auto name = o.sourceNames.value(s, Text::tr("Source %1").arg(s + 1));
+		if (source.frames.isEmpty())
+			return fail(error, Text::tr("%1 contains no frames to import.").arg(name));
 		QVector<QVector<int>> maps;
 		for (int t = 0; t < candidate->surfaces.size(); ++t)
 		{
@@ -300,8 +302,15 @@ bool applyModelFrameImportEdit(ModelMesh *candidate, const ModelEdit &edit, QStr
 				match = t;
 			if (match < 0)
 				return fail(error, Text::tr("%1 has no surface named %2, and its surface count differs from the model's.").arg(name, target.name));
+			const auto &matchedSurface = source.surfaces[match];
+			if (matchedSurface.vertexCount < 0 || matchedSurface.texCoords.size() != matchedSurface.vertexCount ||
+				matchedSurface.frames.size() != source.frames.size())
+				return fail(error, Text::tr("%1, surface %2 has incomplete vertex or pose arrays.").arg(name, matchedSurface.name));
+			for (const auto &pose : matchedSurface.frames)
+				if (pose.positions.size() != matchedSurface.vertexCount || pose.normals.size() != matchedSurface.vertexCount)
+					return fail(error, Text::tr("%1, surface %2 has incomplete pose positions or normals.").arg(name, matchedSurface.name));
 			QVector<int> map;
-			if (!matchSurface(target, source.surfaces[match], o, o.referenceFrame, name, &map, error, work))
+			if (!matchSurface(target, matchedSurface, o, o.referenceFrame, name, &map, error, work))
 				return false;
 			// Keep the source surface index in front of the vertex map.
 			map.prepend(match);

@@ -130,13 +130,23 @@ ModelToolsCliResult runModelIk(const QStringList &args)
 		QString problem;
 		if (!readModelFile(values["--targets"], &bytes, &problem))
 			return fail(1, problem);
-		const auto points = QJsonDocument::fromJson(bytes).array();
+		QJsonParseError jsonError;
+		const auto doc = QJsonDocument::fromJson(bytes, &jsonError);
+		if (jsonError.error != QJsonParseError::NoError || !doc.isArray())
+			return fail(2, Text::tr("A targets file is a JSON array of [x, y, z] points, one per sample from --first to --last."));
+		const auto points = doc.array();
 		for (const auto &point : points)
 		{
+			if (!point.isArray())
+				return fail(2, Text::tr("A targets file is a JSON array of [x, y, z] points, one per sample from --first to --last."));
 			const auto xyz = point.toArray();
 			if (xyz.size() != 3 || !xyz[0].isDouble() || !xyz[1].isDouble() || !xyz[2].isDouble())
 				return fail(2, Text::tr("A targets file is a JSON array of [x, y, z] points, one per sample from --first to --last."));
-			o.targets.append({float(xyz[0].toDouble()), float(xyz[1].toDouble()), float(xyz[2].toDouble())});
+			const double x = xyz[0].toDouble(), y = xyz[1].toDouble(), z = xyz[2].toDouble();
+			if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) ||
+				std::abs(x) > 1000000 || std::abs(y) > 1000000 || std::abs(z) > 1000000)
+				return fail(2, Text::tr("Targets must be finite model-space coordinates within one million units."));
+			o.targets.append({float(x), float(y), float(z)});
 		}
 		if (o.targets.isEmpty())
 			return fail(2, Text::tr("A targets file is a JSON array of [x, y, z] points, one per sample from --first to --last."));

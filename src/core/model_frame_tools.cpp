@@ -1,5 +1,6 @@
 #include "core/model_frame_tools.h"
 
+#include "core/model_animation_events.h"
 #include "core/model_collision.h"
 #include "core/model_document.h"
 #include "core/model_mdl.h"
@@ -319,6 +320,50 @@ bool remapModelFrames(ModelMesh *mesh, const ModelFrameRemap &remap, QString *er
 		setModelCollisionFrames(&result.collisionBoxes[b], std::move(poses));
 	}
 	result.animations = remap.animations;
+	for (auto &anchor : result.tagAnchors)
+	{
+		int mappedRef = -1;
+		for (int r = 0; r < after; ++r)
+		{
+			if (remap.order[r] == anchor.referenceFrame)
+			{
+				mappedRef = r;
+				break;
+			}
+		}
+		if (mappedRef < 0)
+		{
+			anchor.removed = true;
+			anchor.referenceFrame = std::clamp(anchor.referenceFrame, 0, after - 1);
+		}
+		else
+			anchor.referenceFrame = mappedRef;
+		if (anchor.first >= 0 && anchor.last >= anchor.first)
+		{
+			int newFirst = after, newLast = -1, keptCount = 0;
+			for (int r = 0; r < after; ++r)
+			{
+				if (remap.order[r] >= anchor.first && remap.order[r] <= anchor.last)
+				{
+					newFirst = std::min(newFirst, r);
+					newLast = std::max(newLast, r);
+					++keptCount;
+				}
+			}
+			const int oldCount = anchor.last - anchor.first + 1;
+			if (keptCount < oldCount || newLast - newFirst + 1 != keptCount)
+			{
+				anchor.removed = true;
+				anchor.first = -1;
+				anchor.last = -1;
+			}
+			else
+			{
+				anchor.first = newFirst;
+				anchor.last = newLast;
+			}
+		}
+	}
 	if (mesh->mdl.enabled)
 	{
 		result.mdl.frameGroups = remap.explicitMdlGroups ? remap.mdlGroups : derivedMdlGroups(*mesh, remap.order);
@@ -632,6 +677,28 @@ bool applyModelFrameRangeEdit(ModelMesh *candidate, const ModelEdit &edit, QStri
 		break;
 	case ModelEditKind::ReverseFrameRange:
 		remap.animations = options.pingPong ? clipsInsertedAfter(candidate->animations, last, n - 2) : candidate->animations;
+		if (!options.pingPong)
+		{
+			for (auto &animation : remap.animations)
+			{
+				if (animation.events.isEmpty())
+					continue;
+				const int animStart = animation.firstFrame, animEnd = animation.firstFrame + animation.frameCount - 1;
+				if (first > animEnd || last < animStart)
+					continue;
+				if (first < animStart || last > animEnd)
+					return fail(error, Text::tr("Reversing frames across the boundary of animation %1 would move its events out of range. "
+												"Remove its events first, then add them again.")
+										   .arg(animation.name));
+				for (auto &event : animation.events)
+				{
+					const int absolute = animStart + event.frame;
+					if (absolute >= first && absolute <= last)
+						event.frame = (first + last - absolute) - animStart;
+				}
+				animation.events = sortedModelAnimationEvents(animation.events);
+			}
+		}
 		break;
 	default:
 		break;

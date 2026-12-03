@@ -545,14 +545,18 @@ bool modelTransformWeights(const ModelSurface &surface, const ModelGeometricTopo
 			if (topology.group(v) == v)
 				grid[cellOf(at(surface, reference, v))].append(v);
 		}
-		const auto weightedGroups = weights;
-		for (auto it = weightedGroups.cbegin(); it != weightedGroups.cend(); ++it)
+		auto weightedKeys = weights.keys();
+		std::sort(weightedKeys.begin(), weightedKeys.end());
+		for (int key : std::as_const(weightedKeys))
 		{
+			if (!work.step())
+				return false;
+			const double weightValue = weights.value(key);
 			for (int axes = 1; axes <= 7; ++axes)
 			{
 				if ((axes & ~options.mirrorAxes) != 0)
 					continue;
-				const P3 target = reflected(at(surface, reference, it.key()), axes);
+				const P3 target = reflected(at(surface, reference, key), axes);
 				int match = -1;
 				double best = tolerance;
 				const auto centre = cellOf(target);
@@ -579,10 +583,10 @@ bool modelTransformWeights(const ModelSurface &surface, const ModelGeometricTopo
 				}
 				if (match < 0 || weights.contains(match) || mirrored.contains(match))
 					continue;
-				if (match == it.key())
+				if (match == key)
 					continue;
-				mirrored.insert(match, {axes, it.value()});
-				groupPiece.insert(match, groupPiece.value(it.key()));
+				mirrored.insert(match, {axes, weightValue});
+				groupPiece.insert(match, groupPiece.value(key));
 			}
 		}
 	}

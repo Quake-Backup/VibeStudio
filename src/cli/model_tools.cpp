@@ -434,7 +434,8 @@ ModelToolsCliResult runModelTool(const QStringList &arguments)
 							   QStringLiteral("--verbose"), QStringLiteral("--dry-run"),		  QStringLiteral("--overwrite"),
 							   QStringLiteral("--input"),   QStringLiteral("--output"),		  QStringLiteral("--tool"),
 							   QStringLiteral("--surface"), QStringLiteral("--reference-frame"), QStringLiteral("--settings-file"),
-							   QStringLiteral("--locale"),  QStringLiteral("--catalog-root"), QStringLiteral("--refuse-intersections")};
+							   QStringLiteral("--locale"),  QStringLiteral("--catalog-root"), QStringLiteral("--refuse-intersections"),
+							   QStringLiteral("--progress")};
 	auto allowed = accepted.value(toolName);
 	// Live symmetry on topology and shape tools, with a joint map for skinned surfaces.
 	if (modelSymmetrySupported(kind))
@@ -911,6 +912,8 @@ ModelToolsCliResult runModelTool(const QStringList &arguments)
 		edit.pivotMode = args.values.contains(QStringLiteral("--pivot")) ? ModelTransformPivot::Custom : ModelTransformPivot::SelectionCentre;
 	if (args.values.contains(QStringLiteral("--pivot")) && edit.pivotMode != ModelTransformPivot::Custom)
 		return fail(2, Text::tr("--pivot requires --pivot-mode custom."));
+	if (args.values.contains(QStringLiteral("--pivot-mode")) && edit.pivotMode == ModelTransformPivot::Custom && !args.values.contains(QStringLiteral("--pivot")))
+		return fail(2, Text::tr("--pivot-mode custom requires --pivot X,Y,Z."));
 	if (args.values.contains(QStringLiteral("--primitive")))
 	{
 		const QHash<QString, ModelPrimitive> primitives{
@@ -1006,10 +1009,26 @@ ModelToolsCliResult runModelTool(const QStringList &arguments)
 	if (!parseModelTransformAxesOptions(args.values, int(mesh.frames.size()), &edit, &error))
 		return fail(2, error);
 	// The editor's Detect Pairs: the same name patterns, keeping only pairs
-	// that mirror across this plane and involve a joint of this surface.
+	// that mirror across this plane (or planes for --symmetry) and involve a joint of this surface.
 	if (detectJoints)
-		tool.mirrorJoints = modelMirrorJointPairsForAxis(mesh, detectModelMirrorJointPairs(mesh.skeleton), tool.axis, surfaceIndex,
-			std::max(tool.mergeThreshold, 1e-4));
+	{
+		const auto detected = detectModelMirrorJointPairs(mesh.skeleton);
+		const double tol = std::max(tool.mergeThreshold, 1e-4);
+		if (tool.symmetryAxes != 0)
+		{
+			tool.mirrorJoints.clear();
+			for (int axis = 0; axis < 3; ++axis)
+			{
+				if (!(tool.symmetryAxes & (1 << axis)))
+					continue;
+				const auto axisPairs = modelMirrorJointPairsForAxis(mesh, detected, axis, surfaceIndex, tol);
+				for (auto it = axisPairs.cbegin(); it != axisPairs.cend(); ++it)
+					tool.mirrorJoints.insert(it.key(), it.value());
+			}
+		}
+		else
+			tool.mirrorJoints = modelMirrorJointPairsForAxis(mesh, detected, tool.axis, surfaceIndex, tol);
+	}
 	const auto jointMap = tool.mirrorJoints;
 	ModelEditReport report;
 	if (!document.edit(edit, &error, control, &report))
@@ -1160,6 +1179,31 @@ ModelToolsCliResult runModelSelect(const QStringList &arguments)
 	}
 	ModelSelectRequest request;
 	request.operation = operations.value(operationName);
+	const QSet<QString> sharedSelect{QStringLiteral("--cli"),		  QStringLiteral("--json"),		 QStringLiteral("--quiet"),
+									 QStringLiteral("--verbose"),	  QStringLiteral("--input"),	 QStringLiteral("--select"),
+									 QStringLiteral("--mode"),		  QStringLiteral("--surface"),	 QStringLiteral("--frame"),
+									 QStringLiteral("--faces"),		  QStringLiteral("--vertices"),	 QStringLiteral("--edges"),
+									 QStringLiteral("--extend"),	  QStringLiteral("--settings-file"), QStringLiteral("--locale"),
+									 QStringLiteral("--catalog-root")};
+	const QHash<ModelSelectOperation, QSet<QString>> specificSelect{
+		{ModelSelectOperation::Linked,
+		 {QStringLiteral("--delimit-seams"), QStringLiteral("--delimit-sharp"), QStringLiteral("--delimit-angle")}},
+		{ModelSelectOperation::Loop, {QStringLiteral("--edge"), QStringLiteral("--angle")}},
+		{ModelSelectOperation::Ring, {QStringLiteral("--edge"), QStringLiteral("--angle")}},
+		{ModelSelectOperation::ShortestPath, {QStringLiteral("--from"), QStringLiteral("--to")}},
+		{ModelSelectOperation::Similar, {QStringLiteral("--similar"), QStringLiteral("--threshold")}},
+		{ModelSelectOperation::Sharp, {QStringLiteral("--threshold")}},
+		{ModelSelectOperation::Random, {QStringLiteral("--ratio"), QStringLiteral("--seed")}},
+		{ModelSelectOperation::Checker, {QStringLiteral("--nth"), QStringLiteral("--offset")}},
+		{ModelSelectOperation::Side, {QStringLiteral("--axis"), QStringLiteral("--negative"), QStringLiteral("--threshold")}},
+		{ModelSelectOperation::Facing, {QStringLiteral("--axis"), QStringLiteral("--negative"), QStringLiteral("--threshold")}},
+		{ModelSelectOperation::Mirror, {QStringLiteral("--axis")}}};
+	const auto allowedSelect = specificSelect.value(request.operation);
+	for (const auto &key : std::as_const(args.seen))
+	{
+		if (!sharedSelect.contains(key) && !allowedSelect.contains(key))
+			return fail(2, Text::tr("--select %1 does not accept %2.").arg(operationName, key));
+	}
 	const auto modeText = args.values.value(QStringLiteral("--mode"), QStringLiteral("faces"));
 	if (modeText == QStringLiteral("faces"))
 		request.mode = ModelSelectionMode::Faces;
@@ -1586,8 +1630,10 @@ ModelToolsCliResult runModelPrepare(const QStringList &arguments)
 		return fail(2, Text::tr("model prepare needs --format mdl, md2, md3, iqm, md5mesh or md5anim: the export the model is prepared for."));
 	const bool dry = args.seen.contains(QStringLiteral("--dry-run")), overwrite = args.seen.contains(QStringLiteral("--overwrite"));
 	const auto output = args.values.value(QStringLiteral("--output"));
-	if (!dry && !output.endsWith(QStringLiteral(".mesh.json"), Qt::CaseInsensitive))
+	if ((!dry || !output.isEmpty()) && !output.endsWith(QStringLiteral(".mesh.json"), Qt::CaseInsensitive))
 		return fail(2, Text::tr("model prepare writes an editable source: give --output <name.mesh.json>, or --dry-run to review only."));
+	if (!output.isEmpty() && modelPathsReferToSameFile(output, source))
+		return fail(2, Text::tr("Choose an output separate from the source."));
 	ModelTargetPrepareOptions prepareOptions;
 	if (args.values.contains(QStringLiteral("--skip")) && !skipModelTargetFixes(args.values.value(QStringLiteral("--skip")), &prepareOptions, &error))
 		return fail(2, error);
@@ -1605,12 +1651,12 @@ ModelToolsCliResult runModelPrepare(const QStringList &arguments)
 		return fail(1, error);
 	ModelToolsCliResult result;
 	bool written = false;
-	if (!dry)
+	if (!output.isEmpty())
 	{
 		ModelDocument prepared;
-		if (!prepared.setMesh(preparation.mesh, &error) || !prepared.save(output, overwrite, &error))
-			return fail(output.isEmpty() || QFileInfo::exists(output) ? 2 : 1, error);
-		written = true;
+		if (!prepared.setMesh(preparation.mesh, &error) || !prepared.save(output, overwrite, &error, {}, dry))
+			return fail(1, error);
+		written = !dry;
 	}
 	result.lines += modelTargetPreparationLines(preparation);
 	result.lines << (dry ? Text::tr("Reviewed only; nothing was written.") : Text::tr("Wrote %1.").arg(output));
@@ -1867,13 +1913,14 @@ ModelToolsCliResult runModelLod(const QStringList &arguments)
 	// The recipe goes into the source before any detail file is written, so a
 	// set on disk never claims a recipe the source does not have.
 	bool recipeSaved = false;
-	if (saveRecipe && !dry)
+	if (saveRecipe)
 	{
 		auto mesh = document.mesh();
 		mesh.detailLevels = recipe;
-		if (!document.adopt(mesh, document.selection(), document.revisionFingerprint(), &error) || !document.save(source, false, &error))
+		if (!document.adopt(mesh, document.selection(), document.revisionFingerprint(), &error) ||
+			!document.save(source, false, &error, control, dry))
 			return fail(1, error);
-		recipeSaved = true;
+		recipeSaved = !dry;
 	}
 	result.payload.insert(QStringLiteral("recipeSaved"), recipeSaved);
 	if (output.isEmpty())

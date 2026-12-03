@@ -1,5 +1,7 @@
 #include "app/model_audit_dialog.h"
 
+#include "app/dialog_screen_fit.h"
+#include "app/studio_accessibility.h"
 #include "core/model_decode_issues.h"
 
 #include <QCheckBox>
@@ -51,7 +53,9 @@ ModelAuditDialog::ModelAuditDialog(const QString &path, QWidget *parent) : QDial
 	pathRow->addWidget(m_path, 1);
 	pathRow->addWidget(m_browsePackage);
 	pathRow->addWidget(m_browseFolder);
-	form->addRow(QCoreApplication::translate("SlopStudioModelAudit", "&Source"), pathRow);
+	auto *sourceLabel = new QLabel(QCoreApplication::translate("SlopStudioModelAudit", "&Source"));
+	sourceLabel->setBuddy(m_path);
+	form->addRow(sourceLabel, pathRow);
 	m_formats = new QLineEdit;
 	m_formats->setObjectName(QStringLiteral("modelAuditFormats"));
 	m_formats->setPlaceholderText(QCoreApplication::translate("SlopStudioModelAudit", "Every format, or ids such as mdl,md3"));
@@ -160,10 +164,10 @@ ModelAuditDialog::ModelAuditDialog(const QString &path, QWidget *parent) : QDial
 		if (!chosen.isEmpty())
 			m_path->setText(QDir::toNativeSeparators(chosen));
 	});
-	connect(m_show, &QComboBox::currentIndexChanged, this, [this] { showReport(); });
+	connect(m_show, &QComboBox::currentIndexChanged, this, [this] { showEntries(); });
 	connect(m_entries, &QTreeWidget::currentItemChanged, this, [this] { showEntry(); });
 	setRunning(false);
-	resize(900, 640);
+	fitDialogToScreen(this, QSize(900, 640));
 }
 
 ModelAuditDialog::~ModelAuditDialog()
@@ -226,8 +230,9 @@ bool ModelAuditDialog::start()
 	m_summary->setRowCount(0);
 	m_entries->clear();
 	m_details->clear();
-	m_progress->setRange(0, 0);
-	m_status->setText(QCoreApplication::translate("SlopStudioModelAudit", "Opening %1…").arg(path));
+	const auto opening = QCoreApplication::translate("SlopStudioModelAudit", "Opening %1…").arg(path);
+	setBusyProgress(m_progress, studioReducedMotion(), opening);
+	m_status->setText(opening);
 	setRunning(true);
 	const auto cancelled = m_cancelled;
 	m_thread = QThread::create([self, path, options, cancelled] {
@@ -235,7 +240,15 @@ bool ModelAuditDialog::start()
 		control.cancelled = [cancelled] { return cancelled->load(); };
 		auto report = std::make_shared<ModelAuditReport>();
 		QString error;
-		const bool ok = auditModels(path, options, report.get(), &error, control);
+		bool ok = false;
+		try
+		{
+			ok = auditModels(path, options, report.get(), &error, control);
+		}
+		catch (const std::bad_alloc &)
+		{
+			error = QCoreApplication::translate("SlopStudioModelAudit", "Not enough memory to finish auditing models.");
+		}
 		QMetaObject::invokeMethod(
 			qApp, [self, report, error, ok] {
 				if (self)
@@ -301,6 +314,7 @@ void ModelAuditDialog::completed(const ModelAuditReport &report, const QString &
 
 void ModelAuditDialog::showReport()
 {
+	m_summary->setUpdatesEnabled(false);
 	m_summary->setRowCount(int(m_report.formats.size()));
 	const QLocale locale;
 	for (int row = 0; row < m_report.formats.size(); ++row)
@@ -320,8 +334,17 @@ void ModelAuditDialog::showReport()
 		for (int column = 0; column < cells.size(); ++column)
 			m_summary->setItem(row, column, new QTableWidgetItem(cells.at(column)));
 	}
+	m_summary->setUpdatesEnabled(true);
+	showEntries();
+}
+
+void ModelAuditDialog::showEntries()
+{
+	m_entries->setUpdatesEnabled(false);
 	m_entries->clear();
 	const bool everything = m_show->currentIndex() == 1;
+	QList<QTreeWidgetItem *> items;
+	items.reserve(m_report.entries.size());
 	for (int index = 0; index < m_report.entries.size(); ++index)
 	{
 		const auto &entry = m_report.entries.at(index);
@@ -342,12 +365,15 @@ void ModelAuditDialog::showReport()
 			verdict = QCoreApplication::translate("SlopStudioModelAudit", "Does not decode");
 		else if (entry.verdict == QStringLiteral("skipped"))
 			verdict = QCoreApplication::translate("SlopStudioModelAudit", "Skipped");
-		auto *item = new QTreeWidgetItem(m_entries, {entry.path, entry.format, verdict,
+		auto *item = new QTreeWidgetItem({entry.path, entry.format, verdict,
 			entry.editable ? QCoreApplication::translate("SlopStudioModelAudit", "Yes") : QCoreApplication::translate("SlopStudioModelAudit", "No")});
 		item->setData(0, Qt::UserRole, index);
 		item->setToolTip(0, entry.container);
+		items.append(item);
 	}
+	m_entries->addTopLevelItems(items);
 	m_entries->resizeColumnToContents(0);
+	m_entries->setUpdatesEnabled(true);
 	if (m_entries->topLevelItemCount() > 0)
 		m_entries->setCurrentItem(m_entries->topLevelItem(0));
 	else
@@ -404,8 +430,11 @@ void ModelAuditDialog::saveReport()
 	if (path.isEmpty())
 		return;
 	const QFileInfo target(path), source(m_report.source);
-	if (source.isDir() ? target.absoluteFilePath().startsWith(source.absoluteFilePath() + QLatin1Char('/'), Qt::CaseInsensitive)
-					   : target.absoluteFilePath().compare(source.absoluteFilePath(), Qt::CaseInsensitive) == 0)
+	const QString targetPath = QDir::cleanPath(target.absoluteFilePath());
+	const QString sourcePath = QDir::cleanPath(source.absoluteFilePath());
+	if (source.isDir() ? (targetPath.compare(sourcePath, Qt::CaseInsensitive) == 0 ||
+						  targetPath.startsWith(sourcePath + QLatin1Char('/'), Qt::CaseInsensitive))
+					   : targetPath.compare(sourcePath, Qt::CaseInsensitive) == 0)
 	{
 		m_status->setText(QCoreApplication::translate("SlopStudioModelAudit", "Save the report outside the audited source; the audit never writes into it."));
 		return;

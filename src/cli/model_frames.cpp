@@ -54,10 +54,9 @@ bool vector(const QString &text, ModelVec3 *value)
 	*value = {float(v[0]), float(v[1]), float(v[2])};
 	return true;
 }
-QJsonArray clipChecksJson(const ModelMesh &mesh)
+QJsonArray clipChecksJson(const ModelMesh &mesh, const QVector<ModelNativeClipCheck> &checks)
 {
 	QJsonArray clips;
-	const auto checks = modelNativeClipRoundTrip(mesh);
 	for (const auto &check : checks)
 	{
 		const auto &clip = mesh.animations[check.clip];
@@ -361,6 +360,8 @@ ModelToolsCliResult runModelFrames(const QStringList &args)
 			const auto pivot = values.value("--pivot-mode", seen.contains("--pivot") ? "custom" : "selection");
 			if (pivot != "origin" && pivot != "selection" && pivot != "custom")
 				return fail(2, Text::tr("--pivot-mode takes origin, selection or custom."));
+			if ((pivot == "custom") != seen.contains("--pivot"))
+				return fail(2, Text::tr("--pivot-mode custom requires --pivot x,y,z; other pivot modes take none."));
 			edit.pivotMode = pivot == "origin" ? ModelTransformPivot::Origin : pivot == "custom" ? ModelTransformPivot::Custom : ModelTransformPivot::SelectionCentre;
 			if (!readInt("--pivot-frame", &edit.pivotFrame, false))
 				return fail(2, Text::tr("--pivot-frame needs a zero-based frame index."));
@@ -491,8 +492,8 @@ ModelToolsCliResult runModelFrames(const QStringList &args)
 		names.append(frame.name);
 	result.payload.insert("frames", int(after.frames.size()));
 	result.payload.insert("frameNames", names);
-	result.payload.insert("clips", clipChecksJson(after));
 	const auto checks = modelNativeClipRoundTrip(after);
+	result.payload.insert("clips", clipChecksJson(after, checks));
 	const auto summary = modelNativeClipSummary(checks);
 	result.payload.insert("nativeClipSummary", summary);
 	const int frameCount = int(after.frames.size());

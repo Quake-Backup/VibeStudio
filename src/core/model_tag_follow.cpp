@@ -214,6 +214,8 @@ bool solveModelTagFollow(const ModelMesh &mesh, const ModelSelection &selection,
 		!selection.joint.isEmpty() || !selection.surfaces.isEmpty())
 		return fail(error, Text::tr("Select the vertices, edges or faces the tag should follow."));
 	const auto &surface = mesh.surfaces[selection.surface];
+	if (surface.frames.size() < frames)
+		return fail(error, Text::tr("The selected surface does not contain every model frame."));
 	const auto chosen = model_tools::selectedVertexSet(surface, selection);
 	auto vertices = chosen.values();
 	std::sort(vertices.begin(), vertices.end());
@@ -223,6 +225,35 @@ bool solveModelTagFollow(const ModelMesh &mesh, const ModelSelection &selection,
 	std::sort(faces.begin(), faces.end());
 	if (options.mode == ModelTagFollowMode::Surface && faces.isEmpty())
 		return fail(error, Text::tr("Surface following needs selected faces."));
+	for (int face : faces)
+	{
+		if (face < 0 || face >= surface.triangles.size())
+			return fail(error, Text::tr("A selected face is outside the surface."));
+		const auto &t = surface.triangles[face];
+		for (int corner : {t.a, t.b, t.c})
+			if (corner < 0 || corner >= surface.vertexCount)
+				return fail(error, Text::tr("A selected face references a vertex outside the surface."));
+	}
+	const auto checkFrameVertices = [&](int frame)
+	{
+		const int count = int(surface.frames[frame].positions.size());
+		for (int v : vertices)
+			if (v < 0 || v >= count)
+				return false;
+		for (int face : faces)
+		{
+			const auto &t = surface.triangles[face];
+			if (t.a >= count || t.b >= count || t.c >= count)
+				return false;
+		}
+		return true;
+	};
+	const int reference = options.referenceFrame;
+	if (!checkFrameVertices(reference))
+		return fail(error, Text::tr("A selected vertex is outside the surface in reference frame %1.").arg(reference));
+	for (int frame = first; frame <= last; ++frame)
+		if (!checkFrameVertices(frame))
+			return fail(error, Text::tr("A selected vertex is outside the surface in frame %1.").arg(frame));
 	const auto centroid = [&](int frame)
 	{
 		Vec sum{};
@@ -230,7 +261,6 @@ bool solveModelTagFollow(const ModelMesh &mesh, const ModelSelection &selection,
 			sum = add(sum, vec(surface.frames[frame].positions[v]));
 		return scaled(sum, 1.0 / vertices.size());
 	};
-	const int reference = options.referenceFrame;
 	const Vec origin = centroid(reference);
 	QVector<Vec> referencePoints;
 	for (int v : vertices)
@@ -514,6 +544,15 @@ bool remapAnchor(const ModelMesh &before, const ModelMesh &after, const QHash<in
 	{
 		// Tools that report face provenance say exactly what each face became.
 		const bool reported = target == s && sourceFaces.contains(target) && sourceFaces[target].size() == surface.triangles.size();
+		QHash<int, QVector<int>> imagesOf;
+		if (reported)
+		{
+			const auto &from = sourceFaces[target];
+			imagesOf.reserve(from.size());
+			for (int t = 0; t < from.size(); ++t)
+				if (from[t] >= 0)
+					imagesOf[from[t]].append(t);
+		}
 		// Otherwise a face is the triangle whose corners are its corners'
 		// survivors in the same winding, or the triangles cut from it.
 		QHash<int, QVector<int>> touching;
@@ -532,10 +571,8 @@ bool remapAnchor(const ModelMesh &before, const ModelMesh &after, const QHash<in
 			QSet<int> images;
 			if (reported)
 			{
-				const auto &from = sourceFaces[target];
-				for (int t = 0; t < from.size(); ++t)
-					if (from[t] == f)
-						images.insert(t);
+				for (int t : imagesOf.value(f))
+					images.insert(t);
 			}
 			else
 			{
@@ -750,15 +787,18 @@ bool applyModelTagFollowEdit(ModelMesh *candidate, const ModelEdit &edit, QStrin
 	if (edit.frame != -1)
 		return fail(error, Text::tr("Tag following uses its frame range, not one frame."));
 	auto &tags = candidate->tags;
+	QHash<QPair<QString, int>, int> tagIndex;
+	tagIndex.reserve(tags.size());
+	for (int i = 0; i < tags.size(); ++i)
+		tagIndex.insert({tags[i].name, tags[i].frameIndex}, i);
 	const auto write = [&](const ModelTagFollowResult &result)
 	{
 		for (const auto &pose : std::as_const(result.poses))
 		{
-			const auto found = std::find_if(tags.begin(), tags.end(),
-											[&](const ModelTag &tag) { return tag.name == pose.name && tag.frameIndex == pose.frameIndex; });
-			if (found == tags.end())
+			const auto it = tagIndex.constFind({pose.name, pose.frameIndex});
+			if (it == tagIndex.cend())
 				return fail(error, Text::tr("Attachment tag %1 is missing in frame %2.").arg(pose.name).arg(pose.frameIndex));
-			*found = pose;
+			tags[it.value()] = pose;
 		}
 		return true;
 	};
@@ -800,6 +840,7 @@ bool applyModelTagFollowEdit(ModelMesh *candidate, const ModelEdit &edit, QStrin
 		{
 			auto tag = result.start;
 			tag.frameIndex = frame;
+			tagIndex.insert({tag.name, tag.frameIndex}, int(tags.size()));
 			tags.append(tag);
 		}
 	}

@@ -67,7 +67,7 @@ QJsonObject constraintJson(const ModelClipConstraint &c, int index)
 
 ModelToolsCliResult runModelConstraints(const QStringList &arguments)
 {
-	const QSet<QString> flags{"--cli", "--json", "--quiet", "--verbose", "--dry-run", "--overwrite", "--no-pole", "--disabled"};
+	const QSet<QString> flags{"--cli", "--json", "--quiet", "--verbose", "--dry-run", "--overwrite", "--no-pole", "--disabled", "--enabled"};
 	const QSet<QString> options{"--input", "--output", "--operation", "--clip", "--index", "--kind", "--joint", "--root-joint", "--target",
 								"--point", "--pole", "--axis", "--first", "--last", "--weight", "--name", "--layer", "--mode",
 								"--settings-file", "--locale", "--catalog-root", "--weight-keys", "--limits"};
@@ -126,16 +126,20 @@ ModelToolsCliResult runModelConstraints(const QStringList &arguments)
 		allowed.insert("--clip");
 	if (constraint)
 		allowed.unite({"--kind", "--joint", "--root-joint", "--target", "--point", "--pole", "--no-pole", "--axis", "--first", "--last", "--weight",
-					   "--name", "--disabled", "--weight-keys", "--limits"});
+					   "--name", "--disabled", "--enabled", "--weight-keys", "--limits"});
 	if (layerEdit)
-		allowed.unite({"--layer", "--mode", "--weight", "--name", "--disabled", "--weight-keys"});
+		allowed.unite({"--layer", "--mode", "--weight", "--name", "--disabled", "--enabled", "--weight-keys"});
 	for (const auto &key : required)
 		if (!seen.contains(key))
 			return fail(2, Text::tr("Operation %1 requires %2.").arg(operation, key));
 	for (const auto &key : seen)
 		if ((!flags.contains(key) && !allowed.contains(key)) || (list && (key == "--dry-run" || key == "--overwrite")) ||
-			((key == "--no-pole" || key == "--disabled") && !allowed.contains(key)))
+			((key == "--no-pole" || key == "--disabled" || key == "--enabled") && !allowed.contains(key)))
 			return fail(2, Text::tr("Option %1 does not apply to %2.").arg(key, operation));
+	if (seen.contains("--pole") && seen.contains("--no-pole"))
+		return fail(2, Text::tr("Use either --pole or --no-pole, not both."));
+	if (seen.contains("--enabled") && seen.contains("--disabled"))
+		return fail(2, Text::tr("Use either --enabled or --disabled, not both."));
 	if (!list && !values.value("--output").endsWith(".mesh.json", Qt::CaseInsensitive))
 		return fail(2, Text::tr("Constraint edits require an output ending in .mesh.json."));
 	ModelDocument document;
@@ -176,6 +180,8 @@ ModelToolsCliResult runModelConstraints(const QStringList &arguments)
 					*field.second = values.value(field.first) == "-" ? QString() : values.value(field.first);
 			if ((seen.contains("--point") && !triple(values.value("--point"), &c.point)) || (seen.contains("--pole") && !triple(values.value("--pole"), &c.pole)))
 				return fail(2, Text::tr("Points and poles require three comma-separated numbers."));
+			if (seen.contains("--pole"))
+				c.usePole = true;
 			if (seen.contains("--no-pole"))
 				c.usePole = false;
 			if (seen.contains("--axis"))
@@ -193,6 +199,8 @@ ModelToolsCliResult runModelConstraints(const QStringList &arguments)
 				c.last = -1;
 			if (seen.contains("--disabled"))
 				c.enabled = false;
+			if (seen.contains("--enabled"))
+				c.enabled = true;
 			if (seen.contains("--limits"))
 			{
 				if (values.value("--limits") != "yes" && values.value("--limits") != "no")
@@ -231,6 +239,8 @@ ModelToolsCliResult runModelConstraints(const QStringList &arguments)
 				l.name = values.value("--name");
 			if (seen.contains("--disabled"))
 				l.enabled = false;
+			if (seen.contains("--enabled"))
+				l.enabled = true;
 		}
 		if (seen.contains("--weight"))
 		{

@@ -203,7 +203,27 @@ bool renderModelVertexOverlay(const ModelVertexProjection &projection, QSize siz
 			square(point, width, color);
 		}
 	}
-	const int offset = scaled(2), dot = scaled(1);
+	const int offset = scaled(2), dot = scaled(1), outer = offset + dot;
+	// Draw a crisp black outer rim before the white hollow ring so hidden X-ray
+	// vertices stay legible on light and High-Contrast Light backgrounds while
+	// keeping the centre transparent.
+	for (const auto point : hidden)
+	{
+		if (stopped(cancelled))
+		{
+			return false;
+		}
+		for (const int step : {-outer, -offset, 0, offset, outer})
+		{
+			square(point + QPoint(step, -outer), dot, qRgb(0, 0, 0));
+			square(point + QPoint(step, outer), dot, qRgb(0, 0, 0));
+		}
+		for (const int side : {-offset, 0, offset})
+		{
+			square(point + QPoint(-outer, side), dot, qRgb(0, 0, 0));
+			square(point + QPoint(outer, side), dot, qRgb(0, 0, 0));
+		}
+	}
 	for (const auto point : hidden)
 	{
 		if (stopped(cancelled))

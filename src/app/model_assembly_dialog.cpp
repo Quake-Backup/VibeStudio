@@ -10,6 +10,7 @@
 #include "core/studio_settings.h"
 
 #include <QAction>
+#include <QApplication>
 #include <QCheckBox>
 #include <QCloseEvent>
 #include <QComboBox>
@@ -602,6 +603,10 @@ bool ModelAssemblyDialog::performWork(const QString &title, ModelTask task, QStr
 	}
 	m_working = true;
 	const QPointer<QWidget> focus = focusWidget();
+	QWidget *activeModal = QApplication::activeModalWidget();
+	const QPointer<QWidget> childModal = (activeModal && activeModal != this && isAncestorOf(activeModal)) ? activeModal : nullptr;
+	if (childModal)
+		childModal->setEnabled(false);
 	m_toolbar->setEnabled(false);
 	m_inspector->setEnabled(false);
 	m_tree->setEnabled(false);
@@ -609,8 +614,10 @@ bool ModelAssemblyDialog::performWork(const QString &title, ModelTask task, QStr
 	m_recoveryEnabled->setEnabled(false);
 	QString failure;
 	report(title);
-	const bool success = runModelTask(this, title, std::move(task), &failure, durableWrite, &m_cancelWork);
+	const bool success = runModelTask(childModal ? childModal.data() : static_cast<QWidget *>(this), title, std::move(task), &failure, durableWrite, &m_cancelWork);
 	m_working = false;
+	if (childModal)
+		childModal->setEnabled(true);
 	m_toolbar->setEnabled(true);
 	m_inspector->setEnabled(true);
 	m_tree->setEnabled(true);

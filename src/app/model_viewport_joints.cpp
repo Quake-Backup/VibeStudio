@@ -316,27 +316,54 @@ void ModelViewport::renderJointOverlays(RasterWork &work)
 			QPointF a, b;
 			if (work.projectSegment(parent, origin, &a, &b) && finite(a) && finite(b))
 			{
-				// Bound both work and output for very long/offscreen bones. Sample
-				// visibility along the world segment; only visible runs are pickable.
-				const int steps = std::clamp(int(std::min(1024., std::ceil(QLineF(a, b).length() / 2))), 1, 1024);
-				QPointF previous;
-				bool wasVisible = false;
-				for (int step = 0; step <= steps; ++step)
+				if (work.xrayJoints || work.wireframe)
 				{
-					if ((step & 255) == 0 && work.cancelled.load())
-						return;
-					const auto position = interpolateModelPosition(parent, origin, double(step) / steps);
-					const auto screen = project(work, position);
-					const bool isVisible = visible(work, position, screen);
-					if (wasVisible && isVisible)
+					// X-ray and wireframe bones are never occluded: emit the
+					// near-clipped screen segment directly instead of stepping.
+					overlay.segments.append(QLineF(a, b));
+				}
+				else
+				{
+					// Clip the 3D segment to the perspective near plane so steps
+					// cover only the visible half-space instead of dropping the
+					// portion ahead of the camera.
+					ModelVec3 start = parent, end = origin;
+					if (work.perspective)
 					{
-						if (!overlay.segments.isEmpty() && overlay.segments.last().p2() == previous)
-							overlay.segments.last().setP2(screen);
-						else
-							overlay.segments.append(QLineF(previous, screen));
+						double sx, sy, sz, ex, ey, ez;
+						work.toView(start, &sx, &sy, &sz);
+						work.toView(end, &ex, &ey, &ez);
+						if (sz < kNearPlane && ez >= kNearPlane)
+						{
+							start = interpolateModelPosition(start, end, (kNearPlane - sz) / (ez - sz));
+						}
+						else if (ez < kNearPlane && sz >= kNearPlane)
+						{
+							end = interpolateModelPosition(end, start, (kNearPlane - ez) / (sz - ez));
+						}
 					}
-					previous = screen;
-					wasVisible = isVisible;
+					// Bound both work and output for very long/offscreen bones. Sample
+					// visibility along the world segment; only visible runs are pickable.
+					const int steps = std::clamp(int(std::min(1024., std::ceil(QLineF(a, b).length() / 2))), 1, 1024);
+					QPointF previous;
+					bool wasVisible = false;
+					for (int step = 0; step <= steps; ++step)
+					{
+						if ((step & 255) == 0 && work.cancelled.load())
+							return;
+						const auto position = interpolateModelPosition(start, end, double(step) / steps);
+						const auto screen = project(work, position);
+						const bool isVisible = visible(work, position, screen);
+						if (wasVisible && isVisible)
+						{
+							if (!overlay.segments.isEmpty() && overlay.segments.last().p2() == previous)
+								overlay.segments.last().setP2(screen);
+							else
+								overlay.segments.append(QLineF(previous, screen));
+						}
+						previous = screen;
+						wasVisible = isVisible;
+					}
 				}
 			}
 		}

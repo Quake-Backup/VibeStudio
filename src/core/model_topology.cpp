@@ -375,6 +375,20 @@ bool weldModelSurface(ModelSurface *surface, const QSet<int> &vertices, double d
 			if (!work.step()) return false;
 			identity = root(identity);
 		}
+		if (!surface->sharpEdges.isEmpty())
+		{
+			QSet<QPair<int, int>> remappedSharp;
+			remappedSharp.reserve(surface->sharpEdges.size());
+			for (const auto &edge : std::as_const(surface->sharpEdges))
+			{
+				if (edge.first < 0 || edge.first >= roots.size() || edge.second < 0 || edge.second >= roots.size())
+					continue;
+				const int a = root(edge.first), b = root(edge.second);
+				if (a != b)
+					remappedSharp.insert({std::min(a, b), std::max(a, b)});
+			}
+			surface->sharpEdges = std::move(remappedSharp);
+		}
 	}
 	if (!work.check()) return false;
 	// A skinned anchor that absorbs vertices with other weights takes their

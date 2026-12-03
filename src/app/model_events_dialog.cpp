@@ -76,13 +76,13 @@ ModelEventsDialog::ModelEventsDialog(const ModelMesh &mesh, int frame, QWidget *
 						"sound_body snd_footstep."));
 	layout->addWidget(m_table, 1);
 	auto *rowButtons = new QHBoxLayout;
-	auto *add = new QPushButton(Text::tr("&Add Event"));
-	add->setObjectName("eventsAdd");
-	accessible(add, Text::tr("Add event"), Text::tr("Add an event at the frame shown in the editor. Then type its command."));
+	m_add = new QPushButton(Text::tr("&Add Event"));
+	m_add->setObjectName("eventsAdd");
+	accessible(m_add, Text::tr("Add event"), Text::tr("Add an event at the frame shown in the editor. Then type its command."));
 	m_remove = new QPushButton(Text::tr("&Remove Event"));
 	m_remove->setObjectName("eventsRemove");
 	accessible(m_remove, Text::tr("Remove event"), Text::tr("Remove the selected events."));
-	rowButtons->addWidget(add);
+	rowButtons->addWidget(m_add);
 	rowButtons->addWidget(m_remove);
 	rowButtons->addStretch(1);
 	layout->addLayout(rowButtons);
@@ -99,7 +99,7 @@ ModelEventsDialog::ModelEventsDialog(const ModelMesh &mesh, int frame, QWidget *
 	layout->addWidget(buttons);
 	connect(m_apply, &QPushButton::clicked, this, &QDialog::accept);
 	connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-	connect(add, &QPushButton::clicked, this, &ModelEventsDialog::addEvent);
+	connect(m_add, &QPushButton::clicked, this, &ModelEventsDialog::addEvent);
 	connect(m_remove, &QPushButton::clicked, this,
 			[this]
 			{
@@ -114,6 +114,8 @@ ModelEventsDialog::ModelEventsDialog(const ModelMesh &mesh, int frame, QWidget *
 			});
 	connect(m_clip, &QComboBox::currentIndexChanged, this, [this] { load(); });
 	connect(m_table, &QTableWidget::itemChanged, this, [this] { validate(); });
+	connect(m_table, &QTableWidget::itemSelectionChanged, this,
+			[this] { m_remove->setEnabled(m_clip->currentIndex() >= 0 && !m_table->selectedRanges().isEmpty()); });
 	fitDialogToScreen(this, QSize(std::max(560, fontMetrics().averageCharWidth() * 70), 520));
 	load();
 }
@@ -202,8 +204,10 @@ bool ModelEventsDialog::tableEvents(QVector<ModelAnimationEvent> *events) const
 
 void ModelEventsDialog::validate()
 {
-	m_remove->setEnabled(m_table->rowCount() > 0);
-	if (m_clip->currentIndex() < 0)
+	const bool hasClip = m_clip->currentIndex() >= 0;
+	m_add->setEnabled(hasClip);
+	m_remove->setEnabled(hasClip && !m_table->selectedRanges().isEmpty());
+	if (!hasClip)
 	{
 		m_status->setText(skeletal() ? Text::tr("Add a skeletal clip before adding events.") : Text::tr("Add an animation before adding events."));
 		m_apply->setEnabled(false);

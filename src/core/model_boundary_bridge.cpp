@@ -313,6 +313,28 @@ bool bridgeModelBoundaries(const ModelSurface &source, const QSet<ModelEdge> &se
 		(options.tileSize > 0 && options.tileSize < 0.001) || options.tileSize > 1000000 || (options.openChains && twist != 0))
 		return fail(error, QCoreApplication::translate("ModelBoundaryBridge",
 			"Use 0–64 bridge segments and zero or 0.001–1,000,000 units per UV repeat; twist applies to closed loops only."));
+	if (selected.isEmpty() || source.frames.isEmpty() || source.vertexCount < 3 || source.texCoords.size() != source.vertexCount)
+		return fail(error, QCoreApplication::translate("ModelBoundaryBridge", "Select boundary edges on a valid surface."));
+	for (const auto &frame : source.frames)
+	{
+		if (frame.positions.size() != source.vertexCount || frame.normals.size() != source.vertexCount)
+			return fail(error, QCoreApplication::translate("ModelBoundaryBridge", "Every pose must contain all boundary positions and normals."));
+		for (const auto &p : frame.positions)
+		{
+			if (!work.step())
+				return false;
+			if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z))
+				return fail(error, QCoreApplication::translate("ModelBoundaryBridge", "Boundary positions must be finite."));
+		}
+	}
+	for (const auto &t : source.triangles)
+	{
+		if (!work.step())
+			return false;
+		if (t.a < 0 || t.b < 0 || t.c < 0 || t.a >= source.vertexCount || t.b >= source.vertexCount || t.c >= source.vertexCount ||
+			t.a == t.b || t.b == t.c || t.c == t.a)
+			return fail(error, QCoreApplication::translate("ModelBoundaryBridge", "The surface contains an invalid triangle."));
+	}
 	QVector<int> a, b;
 	QSet<ModelEdge> existing;
 	QVector<ModelEdge> boundaryEdges;

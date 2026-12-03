@@ -87,6 +87,7 @@ void ModelViewport::mirrorDisplayFrom(const ModelViewport& source)
 	take(m_fogStart, source.m_fogStart);
 	take(m_fogEnd, source.m_fogEnd);
 	take(m_fogStrength, source.m_fogStrength);
+	take(m_farClip, source.m_farClip);
 	take(m_faceGrid, source.m_faceGrid);
 	if (m_faceGridTriangles != source.m_faceGridTriangles) {
 		m_faceGridTriangles = source.m_faceGridTriangles;
@@ -178,8 +179,15 @@ void ModelViewport::mirrorDisplayFrom(const ModelViewport& source)
 		return;
 	}
 	invalidateProjection();
-	// Keep the last image until the new one is ready, so syncing never flickers.
-	invalidateRaster(false);
+	if (!m_hasMesh || m_meshTriangles.isEmpty()) {
+		invalidateRaster(true);
+		m_raster.clear();
+		m_gpuGeometry.reset();
+		m_gpuFlags.reset();
+	} else {
+		// Keep the last image until the new one is ready, so syncing never flickers.
+		invalidateRaster(false);
+	}
 	update();
 }
 

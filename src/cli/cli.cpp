@@ -1362,6 +1362,34 @@ QStringList commandTokens(const QStringList& args)
 	return tokens;
 }
 
+QStringList normalizeModelFamilyAlias(const QStringList& args)
+{
+	const QSet<QString>& booleanFlags = cliBooleanFlags();
+	const QSet<QString>& valueFlags = cliValueFlags();
+	QStringList normalized = args;
+	QStringList tokens;
+	for (int i = 1; i < normalized.size(); ++i) {
+		const QString token = normalized.at(i);
+		if (isCommandSwitch(tokens, token) || booleanFlags.contains(token)) {
+			continue;
+		}
+		if (valueFlags.contains(token)) {
+			if (i + 1 < normalized.size() && !isRegisteredOption(normalized.at(i + 1))) {
+				++i;
+			}
+			continue;
+		}
+		const qsizetype equals = token.indexOf(QLatin1Char('='));
+		if (token.startsWith(QStringLiteral("--")) && equals > 2
+			&& (booleanFlags.contains(token.left(equals)) || valueFlags.contains(token.left(equals)))) {
+			continue;
+		}
+		normalized[i] = QStringLiteral("model");
+		break;
+	}
+	return normalized;
+}
+
 // The global --about flag, in any form, unless the command is map shear,
 // whose own --about names the line a shear keeps in place and checks its
 // value itself.
@@ -18158,8 +18186,9 @@ int runSubcommand(const QStringList& args)
 	}
 
 	if (family == QStringLiteral("model") || family == QStringLiteral("models") || family == QStringLiteral("mesh")) {
+		const QStringList modelArgs = family == QStringLiteral("model") ? args : normalizeModelFamilyAlias(args);
 		if (action == QStringLiteral("collision")) {
-			const auto result = runModelCollision(args);
+			const auto result = runModelCollision(modelArgs);
 			if (result.exitCode != 0) { return printCliError(QStringLiteral("model collision"), static_cast<CliExitCode>(result.exitCode), result.error, format); }
 			if (format == CliOutputFormat::Json) {
 				auto output = cliResultJson(QStringLiteral("model collision"));
@@ -18169,7 +18198,7 @@ int runSubcommand(const QStringList& args)
 			return 0;
 		}
 		if (action == QStringLiteral("assembly")) {
-			const auto result = runModelAssembly(args);
+			const auto result = runModelAssembly(modelArgs);
 			if (result.exitCode != 0) {
 				if (format == CliOutputFormat::Json && !result.payload.isEmpty()) {
 					auto output = cliResultJson(QStringLiteral("model assembly"), static_cast<CliExitCode>(result.exitCode));
@@ -18187,7 +18216,7 @@ int runSubcommand(const QStringList& args)
 			return 0;
 		}
 		if (action == QStringLiteral("mdl")) {
-			const auto result = runModelMdl(args);
+			const auto result = runModelMdl(modelArgs);
 			if (result.exitCode != 0) { return printCliError(QStringLiteral("model mdl"), static_cast<CliExitCode>(result.exitCode), result.error, format); }
 			if (format == CliOutputFormat::Json) {
 				auto output = cliResultJson(QStringLiteral("model mdl"));
@@ -18197,7 +18226,7 @@ int runSubcommand(const QStringList& args)
 			return 0;
 		}
 		if (action == QStringLiteral("weight-paint")) {
-			const auto result = runModelWeightPaint(args);
+			const auto result = runModelWeightPaint(modelArgs);
 			if (result.exitCode != 0) { return printCliError(QStringLiteral("model weight-paint"), static_cast<CliExitCode>(result.exitCode), result.error, format); }
 			if (format == CliOutputFormat::Json) {
 				auto output = cliResultJson(QStringLiteral("model weight-paint"));
@@ -18207,7 +18236,7 @@ int runSubcommand(const QStringList& args)
 			return 0;
 		}
 		if (action == QStringLiteral("curve-keys")) {
-			const auto result = runModelCurveKeys(args);
+			const auto result = runModelCurveKeys(modelArgs);
 			if (result.exitCode != 0) { return printCliError(QStringLiteral("model curve-keys"), static_cast<CliExitCode>(result.exitCode), result.error, format); }
 			if (format == CliOutputFormat::Json) {
 				auto output = cliResultJson(QStringLiteral("model curve-keys"));
@@ -18217,7 +18246,7 @@ int runSubcommand(const QStringList& args)
 			return 0;
 		}
 		if (action == QStringLiteral("frames")) {
-			const auto result = runModelFrames(args);
+			const auto result = runModelFrames(modelArgs);
 			if (result.exitCode != 0) { return printCliError(QStringLiteral("model frames"), static_cast<CliExitCode>(result.exitCode), result.error, format); }
 			if (format == CliOutputFormat::Json) {
 				auto output = cliResultJson(QStringLiteral("model frames"));
@@ -18228,7 +18257,7 @@ int runSubcommand(const QStringList& args)
 		}
 		if (action == QStringLiteral("uv-layout") || action == QStringLiteral("skin-transfer")) {
 			const auto name = QStringLiteral("model ") + action;
-			const auto result = action == QStringLiteral("uv-layout") ? runModelUvLayout(args) : runModelSkinTransfer(args);
+			const auto result = action == QStringLiteral("uv-layout") ? runModelUvLayout(modelArgs) : runModelSkinTransfer(modelArgs);
 			if (result.exitCode != 0) { return printCliError(name, static_cast<CliExitCode>(result.exitCode), result.error, format); }
 			if (format == CliOutputFormat::Json) {
 				auto output = cliResultJson(name);
@@ -18238,7 +18267,7 @@ int runSubcommand(const QStringList& args)
 			return 0;
 		}
 		if (action == QStringLiteral("uv-density")) {
-			const auto result = runModelUvDensity(args);
+			const auto result = runModelUvDensity(modelArgs);
 			if (result.exitCode != 0) { return printCliError(QStringLiteral("model uv-density"), static_cast<CliExitCode>(result.exitCode), result.error, format); }
 			if (format == CliOutputFormat::Json) {
 				auto output = cliResultJson(QStringLiteral("model uv-density"));
@@ -18249,9 +18278,9 @@ int runSubcommand(const QStringList& args)
 		}
 		if (action == QStringLiteral("events") || action == QStringLiteral("declarations") || action == QStringLiteral("constraints")) {
 			const auto name = QStringLiteral("model ") + action;
-			const auto result = action == QStringLiteral("events") ? runModelEvents(args)
-								: action == QStringLiteral("constraints") ? runModelConstraints(args)
-																		  : runModelDeclarations(args);
+			const auto result = action == QStringLiteral("events") ? runModelEvents(modelArgs)
+								: action == QStringLiteral("constraints") ? runModelConstraints(modelArgs)
+																		  : runModelDeclarations(modelArgs);
 			if (result.exitCode != 0) { return printCliError(name, static_cast<CliExitCode>(result.exitCode), result.error, format); }
 			if (format == CliOutputFormat::Json) {
 				auto output = cliResultJson(name);
@@ -18261,7 +18290,7 @@ int runSubcommand(const QStringList& args)
 			return 0;
 		}
 		if (action == QStringLiteral("curve-transfer")) {
-			const auto result = runModelCurveTransfer(args);
+			const auto result = runModelCurveTransfer(modelArgs);
 			if (result.exitCode != 0) { return printCliError(QStringLiteral("model curve-transfer"), static_cast<CliExitCode>(result.exitCode), result.error, format); }
 			if (format == CliOutputFormat::Json) {
 				auto output = cliResultJson(QStringLiteral("model curve-transfer"));
@@ -18271,7 +18300,7 @@ int runSubcommand(const QStringList& args)
 			return 0;
 		}
 		if (action == QStringLiteral("curves")) {
-			const auto result = runModelCurves(args);
+			const auto result = runModelCurves(modelArgs);
 			if (result.exitCode != 0) { return printCliError(QStringLiteral("model curves"), static_cast<CliExitCode>(result.exitCode), result.error, format); }
 			if (format == CliOutputFormat::Json) {
 				auto output = cliResultJson(QStringLiteral("model curves"));
@@ -18281,7 +18310,7 @@ int runSubcommand(const QStringList& args)
 			return 0;
 		}
 		if (action == QStringLiteral("ik")) {
-			const auto result = runModelIk(args);
+			const auto result = runModelIk(modelArgs);
 			if (result.exitCode != 0) { return printCliError(QStringLiteral("model ik"), static_cast<CliExitCode>(result.exitCode), result.error, format); }
 			if (format == CliOutputFormat::Json) {
 				auto output = cliResultJson(QStringLiteral("model ik"));
@@ -18291,7 +18320,7 @@ int runSubcommand(const QStringList& args)
 			return 0;
 		}
 		if (action == QStringLiteral("weight-transfer")) {
-			const auto result = runModelWeightTransfer(args);
+			const auto result = runModelWeightTransfer(modelArgs);
 			if (result.exitCode != 0) { return printCliError(QStringLiteral("model weight-transfer"), static_cast<CliExitCode>(result.exitCode), result.error, format); }
 			if (format == CliOutputFormat::Json) {
 				auto output = cliResultJson(QStringLiteral("model weight-transfer"));
@@ -18301,7 +18330,7 @@ int runSubcommand(const QStringList& args)
 			return 0;
 		}
 		if (action == QStringLiteral("skinning")) {
-			const auto result = runModelSkinning(args);
+			const auto result = runModelSkinning(modelArgs);
 			if (result.exitCode != 0) { return printCliError(QStringLiteral("model skinning"), static_cast<CliExitCode>(result.exitCode), result.error, format); }
 			if (format == CliOutputFormat::Json) {
 				auto output = cliResultJson(QStringLiteral("model skinning"));
@@ -18311,7 +18340,7 @@ int runSubcommand(const QStringList& args)
 			return 0;
 		}
 		if (action == QStringLiteral("pose")) {
-			const auto result = runModelPose(args);
+			const auto result = runModelPose(modelArgs);
 			if (result.exitCode != 0) { return printCliError(QStringLiteral("model pose"), static_cast<CliExitCode>(result.exitCode), result.error, format); }
 			if (format == CliOutputFormat::Json) {
 				auto output = cliResultJson(QStringLiteral("model pose"));
@@ -18321,7 +18350,7 @@ int runSubcommand(const QStringList& args)
 			return 0;
 		}
 		if (action == QStringLiteral("rig")) {
-			const auto result = runModelRig(args);
+			const auto result = runModelRig(modelArgs);
 			if (result.exitCode != 0) { return printCliError(QStringLiteral("model rig"), static_cast<CliExitCode>(result.exitCode), result.error, format); }
 			if (format == CliOutputFormat::Json) {
 				auto output = cliResultJson(QStringLiteral("model rig"));
@@ -18331,7 +18360,7 @@ int runSubcommand(const QStringList& args)
 			return 0;
 		}
 		if (action == QStringLiteral("slots")) {
-			const auto result = runModelMaterialSlots(args);
+			const auto result = runModelMaterialSlots(modelArgs);
 			if (result.exitCode != 0) { return printCliError(QStringLiteral("model slots"), static_cast<CliExitCode>(result.exitCode), result.error, format); }
 			if (format == CliOutputFormat::Json) {
 				auto output = cliResultJson(QStringLiteral("model slots"));
@@ -18342,7 +18371,7 @@ int runSubcommand(const QStringList& args)
 		}
 		if (action == QStringLiteral("tool")) {
 			installCliCancellation();
-			const auto result = runModelTool(args);
+			const auto result = runModelTool(modelArgs);
 			if (result.exitCode == cliCancelledExitCode) { return printCliCancelled(QStringLiteral("model tool"), format); }
 			if (result.exitCode != 0) { return printCliError(QStringLiteral("model tool"), static_cast<CliExitCode>(result.exitCode), result.error, format); }
 			if (format == CliOutputFormat::Json) {
@@ -18354,7 +18383,7 @@ int runSubcommand(const QStringList& args)
 		}
 		if (action == QStringLiteral("lod")) {
 			installCliCancellation();
-			const auto result = runModelLod(args);
+			const auto result = runModelLod(modelArgs);
 			if (result.exitCode == cliCancelledExitCode) { return printCliCancelled(QStringLiteral("model lod"), format); }
 			// A publication that stops part way still reports each file's commit
 			// state, and an inspection that fails still lists its findings.
@@ -18371,7 +18400,7 @@ int runSubcommand(const QStringList& args)
 			return exitCodeValue(static_cast<CliExitCode>(result.exitCode));
 		}
 		if (action == QStringLiteral("prepare")) {
-			const auto result = runModelPrepare(args);
+			const auto result = runModelPrepare(modelArgs);
 			// A prepared model that is still blocked reports what was written and what remains.
 			if (result.exitCode != 0 && result.payload.isEmpty()) { return printCliError(QStringLiteral("model prepare"), static_cast<CliExitCode>(result.exitCode), result.error, format); }
 			if (format == CliOutputFormat::Json) {
@@ -18386,7 +18415,7 @@ int runSubcommand(const QStringList& args)
 			return exitCodeValue(static_cast<CliExitCode>(result.exitCode));
 		}
 		if (action == QStringLiteral("targets")) {
-			const auto result = runModelTargets(args);
+			const auto result = runModelTargets(modelArgs);
 			// A named target that is not ready still prints its report.
 			if (result.exitCode != 0 && result.payload.isEmpty()) { return printCliError(QStringLiteral("model targets"), static_cast<CliExitCode>(result.exitCode), result.error, format); }
 			if (format == CliOutputFormat::Json) {
@@ -18401,7 +18430,7 @@ int runSubcommand(const QStringList& args)
 			return exitCodeValue(static_cast<CliExitCode>(result.exitCode));
 		}
 		if (action == QStringLiteral("profiles")) {
-			const auto result = runModelProfiles(args);
+			const auto result = runModelProfiles(modelArgs);
 			if (result.exitCode != 0) { return printCliError(QStringLiteral("model profiles"), static_cast<CliExitCode>(result.exitCode), result.error, format); }
 			if (format == CliOutputFormat::Json) {
 				auto output = cliResultJson(QStringLiteral("model profiles"));
@@ -18411,7 +18440,7 @@ int runSubcommand(const QStringList& args)
 			return 0;
 		}
 		if (action == QStringLiteral("controls")) {
-			const auto result = runModelControls(args);
+			const auto result = runModelControls(modelArgs);
 			// --check with colliding controls still prints the controls and the problems.
 			if (result.exitCode != 0 && result.payload.isEmpty()) { return printCliError(QStringLiteral("model controls"), static_cast<CliExitCode>(result.exitCode), result.error, format); }
 			if (format == CliOutputFormat::Json) {
@@ -18426,7 +18455,7 @@ int runSubcommand(const QStringList& args)
 			return exitCodeValue(static_cast<CliExitCode>(result.exitCode));
 		}
 		if (action == QStringLiteral("formats")) {
-			const auto result = runModelFormats(args);
+			const auto result = runModelFormats(modelArgs);
 			if (result.exitCode != 0) { return printCliError(QStringLiteral("model formats"), static_cast<CliExitCode>(result.exitCode), result.error, format); }
 			if (format == CliOutputFormat::Json) {
 				auto output = cliResultJson(QStringLiteral("model formats"));
@@ -18436,7 +18465,7 @@ int runSubcommand(const QStringList& args)
 			return 0;
 		}
 		if (action == QStringLiteral("select")) {
-			const auto result = runModelSelect(args);
+			const auto result = runModelSelect(modelArgs);
 			if (result.exitCode != 0) { return printCliError(QStringLiteral("model select"), static_cast<CliExitCode>(result.exitCode), result.error, format); }
 			if (format == CliOutputFormat::Json) {
 				auto output = cliResultJson(QStringLiteral("model select"));
@@ -18446,7 +18475,7 @@ int runSubcommand(const QStringList& args)
 			return 0;
 		}
 		if (action == QStringLiteral("surfaces")) {
-			const auto result = runModelSurfaces(args);
+			const auto result = runModelSurfaces(modelArgs);
 			if (result.exitCode != 0) { return printCliError(QStringLiteral("model surfaces"), static_cast<CliExitCode>(result.exitCode), result.error, format); }
 			if (format == CliOutputFormat::Json) {
 				auto output = cliResultJson(QStringLiteral("model surfaces"));
@@ -18456,7 +18485,7 @@ int runSubcommand(const QStringList& args)
 			return 0;
 		}
 		if (action == QStringLiteral("paint-skin")) {
-			const auto result = runModelSkinPaint(args);
+			const auto result = runModelSkinPaint(modelArgs);
 			if (result.exitCode != 0) { return printCliError(QStringLiteral("model paint-skin"), static_cast<CliExitCode>(result.exitCode), result.error, format); }
 			if (format == CliOutputFormat::Json) {
 				auto output = cliResultJson(QStringLiteral("model paint-skin"));
@@ -18466,7 +18495,7 @@ int runSubcommand(const QStringList& args)
 			return 0;
 		}
 		if (action == QStringLiteral("bake")) {
-			const auto result = runModelBake(args);
+			const auto result = runModelBake(modelArgs);
 			if (result.exitCode != 0) { return printCliError(QStringLiteral("model bake"), static_cast<CliExitCode>(result.exitCode), result.error, format); }
 			if (format == CliOutputFormat::Json) {
 				auto output = cliResultJson(QStringLiteral("model bake"));
@@ -18476,7 +18505,7 @@ int runSubcommand(const QStringList& args)
 			return 0;
 		}
 		if (action == QStringLiteral("game-skin")) {
-			const auto result = runModelGameSkin(args);
+			const auto result = runModelGameSkin(modelArgs);
 			if (result.exitCode != 0) { return printCliError(QStringLiteral("model game-skin"), static_cast<CliExitCode>(result.exitCode), result.error, format); }
 			if (format == CliOutputFormat::Json) {
 				auto output = cliResultJson(QStringLiteral("model game-skin"));
@@ -18487,7 +18516,7 @@ int runSubcommand(const QStringList& args)
 		}
 		if (action == QStringLiteral("audit")) {
 			// The report is printed even when --strict fails the run.
-			const auto result = runModelAudit(args);
+			const auto result = runModelAudit(modelArgs);
 			if (result.payload.isEmpty()) { return printCliError(QStringLiteral("model audit"), static_cast<CliExitCode>(result.exitCode), result.error, format); }
 			if (format == CliOutputFormat::Json) {
 				auto output = cliResultJson(QStringLiteral("model audit"), static_cast<CliExitCode>(result.exitCode));
@@ -18502,7 +18531,7 @@ int runSubcommand(const QStringList& args)
 		}
 		if (action == QStringLiteral("skin-variants") || action == QStringLiteral("skin-export")) {
 			const auto name = QStringLiteral("model ") + action;
-			const auto result = action == QStringLiteral("skin-variants") ? runModelSkinVariants(args) : runModelSkinExport(args);
+			const auto result = action == QStringLiteral("skin-variants") ? runModelSkinVariants(modelArgs) : runModelSkinExport(modelArgs);
 			if (result.exitCode != 0) { return printCliError(name, static_cast<CliExitCode>(result.exitCode), result.error, format); }
 			if (format == CliOutputFormat::Json) {
 				auto output = cliResultJson(name);
@@ -18512,7 +18541,7 @@ int runSubcommand(const QStringList& args)
 			return 0;
 		}
 		if (action == QStringLiteral("skin")) {
-			const auto result = runModelSkinBindings(args);
+			const auto result = runModelSkinBindings(modelArgs);
 			if (result.exitCode != 0) { return printCliError(QStringLiteral("model skin"), static_cast<CliExitCode>(result.exitCode), result.error, format); }
 			if (format == CliOutputFormat::Json) {
 				auto output = cliResultJson(QStringLiteral("model skin"));
@@ -18521,10 +18550,10 @@ int runSubcommand(const QStringList& args)
 			} else { std::cout << text(result.lines.join(QLatin1Char('\n'))) << '\n'; }
 			return 0;
 		}
-		if (action == QStringLiteral("materials")) { return runModelMaterialsCommand(hasOption(args, QStringLiteral("--input")) ? optionValue(args, QStringLiteral("--input")) : tokens.value(2), args, format); }
-		if (action == QStringLiteral("topology")) { return runModelTopologyCommand(hasOption(args, QStringLiteral("--input")) ? optionValue(args, QStringLiteral("--input")) : tokens.value(2), args, format); }
+		if (action == QStringLiteral("materials")) { return runModelMaterialsCommand(hasOption(modelArgs, QStringLiteral("--input")) ? optionValue(modelArgs, QStringLiteral("--input")) : tokens.value(2), modelArgs, format); }
+		if (action == QStringLiteral("topology")) { return runModelTopologyCommand(hasOption(modelArgs, QStringLiteral("--input")) ? optionValue(modelArgs, QStringLiteral("--input")) : tokens.value(2), modelArgs, format); }
 		if (action == QStringLiteral("repair-import")) {
-			const auto result = runModelImportRepair(args);
+			const auto result = runModelImportRepair(modelArgs);
 			if (result.exitCode != 0) { return printCliError(QStringLiteral("model repair-import"), static_cast<CliExitCode>(result.exitCode), result.error, format); }
 			if (format == CliOutputFormat::Json) {
 				auto output = cliResultJson(QStringLiteral("model repair-import"));
@@ -18534,7 +18563,7 @@ int runSubcommand(const QStringList& args)
 			return 0;
 		}
 		if (action == QStringLiteral("intersections")) {
-			const auto result = runModelIntersections(args);
+			const auto result = runModelIntersections(modelArgs);
 			if (result.exitCode != 0) { return printCliError(QStringLiteral("model intersections"), static_cast<CliExitCode>(result.exitCode), result.error, format); }
 			if (format == CliOutputFormat::Json) {
 				auto output = cliResultJson(QStringLiteral("model intersections"));
@@ -18543,8 +18572,8 @@ int runSubcommand(const QStringList& args)
 			} else { std::cout << text(result.lines.join(QLatin1Char('\n'))) << '\n'; }
 			return 0;
 		}
-		if (action == QStringLiteral("uv") && hasOption(args, QStringLiteral("--health"))) {
-			const auto result = runModelUvHealth(args);
+		if (action == QStringLiteral("uv") && hasOption(modelArgs, QStringLiteral("--health"))) {
+			const auto result = runModelUvHealth(modelArgs);
 			if (result.exitCode != 0 && result.payload.isEmpty()) { return printCliError(QStringLiteral("model uv"), static_cast<CliExitCode>(result.exitCode), result.error, format); }
 			if (format == CliOutputFormat::Json) {
 				auto output = cliResultJson(QStringLiteral("model uv"), static_cast<CliExitCode>(result.exitCode));
@@ -18557,14 +18586,14 @@ int runSubcommand(const QStringList& args)
 			}
 			return result.exitCode;
 		}
-		if (action == QStringLiteral("uv")) { return runModelTopologyCommand(hasOption(args, QStringLiteral("--input")) ? optionValue(args, QStringLiteral("--input")) : tokens.value(2), args, format, true); }
-		if (action == QStringLiteral("tags")) { return runModelTagsCommand(hasOption(args, QStringLiteral("--input")) ? optionValue(args, QStringLiteral("--input")) : tokens.value(2), args, format); }
-		if (action == QStringLiteral("animations")) { return runModelAnimationsCommand(hasOption(args, QStringLiteral("--input")) ? optionValue(args, QStringLiteral("--input")) : tokens.value(2), args, format); }
-		if (action == QStringLiteral("recoveries")) { return runModelRecoveriesCommand(args, format); }
-		if (action == QStringLiteral("stage")) { return runModelStageCommand(hasOption(args, QStringLiteral("--input")) ? optionValue(args, QStringLiteral("--input")) : tokens.value(2), args, format); }
+		if (action == QStringLiteral("uv")) { return runModelTopologyCommand(hasOption(modelArgs, QStringLiteral("--input")) ? optionValue(modelArgs, QStringLiteral("--input")) : tokens.value(2), modelArgs, format, true); }
+		if (action == QStringLiteral("tags")) { return runModelTagsCommand(hasOption(modelArgs, QStringLiteral("--input")) ? optionValue(modelArgs, QStringLiteral("--input")) : tokens.value(2), modelArgs, format); }
+		if (action == QStringLiteral("animations")) { return runModelAnimationsCommand(hasOption(modelArgs, QStringLiteral("--input")) ? optionValue(modelArgs, QStringLiteral("--input")) : tokens.value(2), modelArgs, format); }
+		if (action == QStringLiteral("recoveries")) { return runModelRecoveriesCommand(modelArgs, format); }
+		if (action == QStringLiteral("stage")) { return runModelStageCommand(hasOption(modelArgs, QStringLiteral("--input")) ? optionValue(modelArgs, QStringLiteral("--input")) : tokens.value(2), modelArgs, format); }
 		if (action == QStringLiteral("outputs")) {
 			installCliCancellation();
-			const auto result = runModelOutputs(args);
+			const auto result = runModelOutputs(modelArgs);
 			if (cliCancellationRequested()) { return printCliCancelled(QStringLiteral("model outputs"), format); }
 			if (result.exitCode != 0 && result.payload.isEmpty()) { return printCliError(QStringLiteral("model outputs"), static_cast<CliExitCode>(result.exitCode), result.error, format); }
 			if (format == CliOutputFormat::Json) {

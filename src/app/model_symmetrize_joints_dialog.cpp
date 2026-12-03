@@ -90,10 +90,10 @@ ModelSymmetrizeJointsDialog::ModelSymmetrizeJointsDialog(const ModelMesh &mesh, 
 	accessible(m_status, Text::tr("Joint map status"), Text::tr("How many off-centre joints still need a mirror joint."));
 	layout->addWidget(m_status);
 	auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-	auto *apply = buttons->button(QDialogButtonBox::Ok);
-	apply->setObjectName(QStringLiteral("symmetrizeJointsApply"));
-	apply->setText(Text::tr("&Symmetrize"));
-	accessible(apply, Text::tr("Symmetrize"), Text::tr("Run Symmetrize with this joint map as one undoable edit."));
+	m_apply = buttons->button(QDialogButtonBox::Ok);
+	m_apply->setObjectName(QStringLiteral("symmetrizeJointsApply"));
+	m_apply->setText(Text::tr("&Symmetrize"));
+	accessible(m_apply, Text::tr("Symmetrize"), Text::tr("Run Symmetrize with this joint map as one undoable edit."));
 	layout->addWidget(buttons);
 	connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
 	connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
@@ -152,13 +152,17 @@ void ModelSymmetrizeJointsDialog::refreshStatus()
 																					: Text::tr("%1 mirrors to %2").arg(joint, mirror));
 		}
 	}
+	const bool blocked = missing > 0 && !m_keep->isChecked();
+	if (m_apply)
+		m_apply->setEnabled(!blocked);
 	if (m_table->rowCount() == 0)
-		m_status->setText(Text::tr("Every joint that weights this surface lies on the mirror plane."));
+		m_status->setText(Text::tr("Every joint that weights this surface lies on the mirror plane."), LiveStatus::Result);
 	else if (missing == 0)
-		m_status->setText(Text::tr("Every off-centre joint has a mirror joint."));
+		m_status->setText(Text::tr("Every off-centre joint has a mirror joint."), LiveStatus::Result);
 	else if (m_keep->isChecked())
-		m_status->setText(Text::tr("%n off-centre joint(s) keep their names on the mirrored half.", nullptr, missing));
+		m_status->setText(Text::tr("%n off-centre joint(s) keep their names on the mirrored half.", nullptr, missing), LiveStatus::Result);
 	else
-		m_status->setText(Text::tr("%n off-centre joint(s) have no mirror joint. Detect Pairs, enter them, or keep joint names.", nullptr, missing));
+		m_status->setText(Text::tr("%n off-centre joint(s) have no mirror joint. Detect Pairs, enter them, or keep joint names.", nullptr, missing),
+						  LiveStatus::Problem);
 }
 } // namespace slopstudio

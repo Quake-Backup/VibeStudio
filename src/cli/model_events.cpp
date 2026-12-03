@@ -159,6 +159,8 @@ ModelToolsCliResult runModelEvents(const QStringList &arguments)
 	for (const auto &key : seen)
 		if ((!flags.contains(key) && !allowed.contains(key)) || (list && (key == "--dry-run" || key == "--overwrite")))
 			return fail(2, Text::tr("Option %1 does not apply to %2.").arg(key, operation));
+	if (seen.contains("--clip") && seen.contains("--animation"))
+		return fail(2, Text::tr("Choose either --clip or --animation, not both."));
 	if (!list && seen.contains("--clip") == seen.contains("--animation"))
 		return fail(2, Text::tr("Choose a skeletal clip with --clip or a vertex animation with --animation."));
 	if (!list && !values.value("--output").endsWith(".mesh.json", Qt::CaseInsensitive))
@@ -180,6 +182,13 @@ ModelToolsCliResult runModelEvents(const QStringList &arguments)
 	ModelDocument document;
 	if (!document.load(input, &error))
 		return fail(1, error);
+	if (list)
+	{
+		if (seen.contains("--clip") && (o.clip < 0 || o.clip >= document.mesh().skeleton.clips.size()))
+			return fail(2, Text::tr("Clip %1 does not exist.").arg(o.clip));
+		if (seen.contains("--animation") && (!document.mesh().skeleton.isEmpty() || o.animation < 0 || o.animation >= document.mesh().animations.size()))
+			return fail(2, Text::tr("Animation %1 does not exist.").arg(o.animation));
+	}
 	if (operation == "replace")
 	{
 		if (modelPathsReferToSameFile(values.value("--events"), values.value("--output")))
@@ -268,8 +277,9 @@ ModelToolsCliResult runModelDeclarations(const QStringList &arguments)
 		{"gzdoom", {"--actor", "--path", "--model", "--skin", "--scale", "--offset", "--sprite", "--angle-offset"}},
 		{"gzdoom-voxeldef", {"--sprites", "--path", "--scale", "--angle-offset", "--spin", "--placed-spin", "--dropped-spin", "--override-palette"}}};
 	for (const auto &key : seen)
-		if (!flags.contains(key) && !QSet<QString>{"--input", "--target", "--output", "--settings-file", "--locale", "--catalog-root"}.contains(key) &&
-			!specific.value(target).contains(key))
+		if ((key == "--override-palette" && !specific.value(target).contains(key)) ||
+			(!flags.contains(key) && !QSet<QString>{"--input", "--target", "--output", "--settings-file", "--locale", "--catalog-root"}.contains(key) &&
+			 !specific.value(target).contains(key)))
 			return fail(2, Text::tr("Option %1 does not apply to --target %2.").arg(key, target));
 	if (seen.contains("--set") && seen.contains("--output"))
 		return fail(2, Text::tr("Write either one declaration with --output or the whole model set with --set."));

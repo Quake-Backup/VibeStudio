@@ -118,6 +118,8 @@ ModelEditorTools::ModelEditorTools(ModelEditorDialog *editor) : QObject(editor),
 	buildHeader();
 	buildOverlays();
 	makeToolBarKeyboardReachable(m_shelf);
+	if (auto *uvBar = m_editor->findChild<QToolBar *>(QStringLiteral("meshUvToolBar")))
+		makeToolBarKeyboardReachable(uvBar);
 	m_viewport->setMouseTracking(true);
 	m_viewport->installEventFilter(this);
 	m_viewport->setOverlayPainter([this](QPainter &painter) { paintOverlay(painter); });

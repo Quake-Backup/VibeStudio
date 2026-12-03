@@ -217,13 +217,20 @@ bool prepare(const ModelMesh &mesh, int surfaceIndex, const QSet<int> &faces, in
 	}
 	QSet<QString> materials;
 	for (const auto &path : surface.skinPaths)
-		if (!path.isEmpty())
-			materials.insert(materialId(path));
+	{
+		const auto id = materialId(path);
+		if (!id.isEmpty())
+			materials.insert(id);
+	}
 	for (int s = 0; s < mesh.surfaces.size(); ++s)
 	{
 		const auto &other = mesh.surfaces[s];
 		if (s != surfaceIndex && std::none_of(other.skinPaths.cbegin(), other.skinPaths.cend(),
-											  [&](const QString &path) { return !path.isEmpty() && materials.contains(materialId(path)); }))
+											  [&](const QString &path)
+											  {
+												  const auto id = materialId(path);
+												  return !id.isEmpty() && materials.contains(id);
+											  }))
 			continue;
 		if (s != surfaceIndex)
 			++report->relatedSurfaces;
@@ -238,7 +245,7 @@ bool prepare(const ModelMesh &mesh, int surfaceIndex, const QSet<int> &faces, in
 			for (int j = 0; j < 3; ++j)
 			{
 				const auto uv = other.texCoords[c[j]];
-				if (uv.u < 0 || uv.v < 0 || uv.u > 1 || uv.v > 1)
+				if (!(uv.u >= 0 && uv.u <= 1 && uv.v >= 0 && uv.v <= 1))
 					return fail(work.error, Text::tr("Fixed UVs on surface %1, face %2 extend outside the atlas tile. Repeating or "
 													 "multi-tile regions require separate authoring.")
 												.arg(s)
@@ -276,12 +283,38 @@ bool arrange(const QVector<Chart> &charts, const QVector<int> &order, const Bitm
 		}
 		if (!mask.count || mask.count > quint64(board.width) * board.height - board.count)
 			return false;
+		// Locate the first occupied pixel of `mask` so occupied runs in `board`
+		// can be skipped 64 bits at a time instead of calling clearAt per pixel.
+		int firstRow = -1, firstCol = 0;
+		for (int my = 0; my < mask.height && firstRow < 0; ++my)
+			for (int mx = 0; mx < mask.stride; ++mx)
+				if (const quint64 word = mask.words[my * mask.stride + mx])
+				{
+					firstRow = my;
+					firstCol = mx * 64 + std::countr_zero(word);
+					break;
+				}
 		bool placed = false;
-		for (int y = padding; !placed && y <= board.height - padding - mask.height; ++y)
-			for (int x = padding; x <= board.width - padding - mask.width; ++x)
+		const int maxX = board.width - padding - mask.width;
+		const int maxY = board.height - padding - mask.height;
+		for (int y = padding; !placed && y <= maxY; ++y)
+		{
+			const int boardRowOffset = (y + firstRow) * board.stride;
+			for (int x = padding; x <= maxX;)
 			{
 				if (!work.step())
 					return false;
+				if (firstRow >= 0)
+				{
+					const int bx = x + firstCol;
+					const int bit = bx & 63;
+					const quint64 shifted = board.words[boardRowOffset + (bx >> 6)] >> bit;
+					if (shifted & 1ULL)
+					{
+						x += std::min(64 - bit, std::countr_one(shifted));
+						continue;
+					}
+				}
 				if (clearAt(mask, board, x, y, work))
 				{
 					(*placements)[index] = {x, y};
@@ -292,7 +325,9 @@ bool arrange(const QVector<Chart> &charts, const QVector<int> &order, const Bitm
 				}
 				if (work.failed)
 					return false;
+				++x;
 			}
+		}
 		if (!placed)
 			return false;
 	}

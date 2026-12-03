@@ -230,6 +230,18 @@ bool transformModelCollisionBox(const ModelCollisionBox &box, const ModelTransfo
 	}
 	candidate.size = {box.size.x * std::abs(transform.scale.x), box.size.y * std::abs(transform.scale.y),
 					  box.size.z * std::abs(transform.scale.z)};
+	if (transform.scale.x < 0 || transform.scale.y < 0 || transform.scale.z < 0)
+	{
+		for (auto &point : candidate.hull)
+		{
+			if (transform.scale.x < 0)
+				point.x = -point.x;
+			if (transform.scale.y < 0)
+				point.y = -point.y;
+			if (transform.scale.z < 0)
+				point.z = -point.z;
+		}
+	}
 	ModelMesh validation;
 	validation.collisionBoxes = {candidate};
 	const auto errors = validateModelCollision(validation);
@@ -243,8 +255,13 @@ bool transformModelCollisionBox(const ModelCollisionBox &box, const ModelTransfo
 bool composeModelCollisionVolume(const ModelCollisionBox &volume, const ModelTag &basis, double scale, ModelCollisionBox *result,
 								 QString *error)
 {
-	if (!result || !volume.framePoses.isEmpty() || !std::isfinite(scale) || scale <= 0)
+	const auto finiteVec = [](const ModelVec3 &v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); };
+	if (!result || !volume.framePoses.isEmpty() || !std::isfinite(scale) || scale <= 0 || !finiteVec(basis.origin) ||
+		!finiteVec(volume.centre) || !finiteVec(volume.size) || !finiteVec(volume.rotation))
 		return fail(error, Text::tr("Sample one collision pose and use a positive scale before composing it."));
+	for (const auto &point : volume.hull)
+		if (!finiteVec(point))
+			return fail(error, Text::tr("Collision hull coordinates must be finite."));
 	double axes[3][3];
 	for (int row = 0; row < 3; ++row)
 		for (int column = 0; column < 3; ++column)
@@ -450,7 +467,7 @@ bool applyModelCollisionEdit(ModelMesh *candidate, const ModelEdit &edit, ModelS
 					!transformModelCollisionBox(pose, transform, &transformed, error))
 					return false;
 				auto moved = values(transformed);
-				moved.hull = poses[frame].hull;
+				moved.hull = transformed.hull;
 				poses[frame] = moved;
 			}
 			setModelCollisionFrames(&box, std::move(poses));
@@ -562,6 +579,8 @@ bool applyModelCollisionEdit(ModelMesh *candidate, const ModelEdit &edit, ModelS
 		}
 		if (track)
 		{
+			if (poses.isEmpty())
+				return fail(error, Text::tr("Add at least one frame before fitting an animated collision hull."));
 			box = {name, poses[0].centre, poses[0].size, poses[0].rotation, {}, poses[0].hull};
 			setModelCollisionFrames(&box, std::move(poses));
 		}
@@ -569,6 +588,8 @@ bool applyModelCollisionEdit(ModelMesh *candidate, const ModelEdit &edit, ModelS
 	if (kind == ModelEditKind::FitCollisionBox || kind == ModelEditKind::FitAnimatedCollisionBox)
 	{
 		const bool components = !edit.selection.vertices.isEmpty() || !edit.selection.edges.isEmpty() || !edit.selection.faces.isEmpty();
+		if (components && (edit.selection.surface < 0 || edit.selection.surface >= candidate->surfaces.size()))
+			return fail(error, Text::tr("Select components of an existing surface."));
 		QSet<int> selected = edit.selection.vertices;
 		for (auto edge : edit.selection.edges)
 		{
@@ -576,12 +597,16 @@ bool applyModelCollisionEdit(ModelMesh *candidate, const ModelEdit &edit, ModelS
 		}
 		for (int face : edit.selection.faces)
 		{
+			if (face < 0 || face >= candidate->surfaces[edit.selection.surface].triangles.size())
+				continue;
 			const auto t = candidate->surfaces[edit.selection.surface].triangles[face];
 			selected << t.a << t.b << t.c;
 		}
 		const float inf = std::numeric_limits<float>::infinity();
 		const bool track = kind == ModelEditKind::FitAnimatedCollisionBox;
 		const int count = track ? int(candidate->frames.size()) : 1;
+		if (count <= 0)
+			return fail(error, Text::tr("Add at least one frame before fitting a collision box."));
 		QVector<ModelVec3> lows(count, {inf, inf, inf}), highs(count, {-inf, -inf, -inf});
 		for (int s = 0; s < candidate->surfaces.size(); ++s)
 		{
@@ -593,6 +618,10 @@ bool applyModelCollisionEdit(ModelMesh *candidate, const ModelEdit &edit, ModelS
 			for (int f = 0; f < surface.frames.size(); ++f)
 			{
 				if (edit.frame >= 0 && f != edit.frame)
+				{
+					continue;
+				}
+				if (track && f >= count)
 				{
 					continue;
 				}
@@ -609,6 +638,10 @@ bool applyModelCollisionEdit(ModelMesh *candidate, const ModelEdit &edit, ModelS
 						continue;
 					}
 					const auto p = positions[v];
+					if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z))
+					{
+						continue;
+					}
 					lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
 					hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
 				}
@@ -620,6 +653,8 @@ bool applyModelCollisionEdit(ModelMesh *candidate, const ModelEdit &edit, ModelS
 			if (!work.step())
 				return false;
 			const auto lo = lows[frame], hi = highs[frame];
+			if (!std::isfinite(lo.x) || !std::isfinite(hi.x))
+				return fail(error, Text::tr("No finite vertices matched to fit a collision box."));
 			poses << ModelCollisionPose{{(lo.x + hi.x) * .5f, (lo.y + hi.y) * .5f, (lo.z + hi.z) * .5f},
 										{std::max(1.f, hi.x - lo.x), std::max(1.f, hi.y - lo.y), std::max(1.f, hi.z - lo.z)},
 										{}};

@@ -87,8 +87,8 @@ bool projectUvs(ModelMesh *mesh, const ModelEdit &edit, ModelSelection *selectio
 	const QSize skin = modelUvSnapSize(*mesh);
 	if (frontBack && (options.axis < 0 || options.axis > 2))
 		return fail(error, Text::tr("Choose the X, Y or Z axis the model faces along."));
-	if (frontBack && (skin.width() < 8 || skin.width() % 4 != 0 || skin.height() < 2))
-		return fail(error, Text::tr("Quake loads skins whose width is a multiple of 4. Set the MDL or MD2 skin size to a width such as %1 "
+	if (frontBack && (skin.width() < 8 || skin.width() % 4 != 0 || skin.height() < 4))
+		return fail(error, Text::tr("Quake loads skins whose width is a multiple of 4 and height is at least 4. Set the MDL or MD2 skin size to a width such as %1 "
 									"before laying out the front and back halves.")
 							   .arg(std::max(8, (skin.width() + 3) / 4 * 4)));
 	const P3 facing = options.axis == 0 ? P3{1, 0, 0} : options.axis == 1 ? P3{0, 1, 0} : P3{0, 0, 1};
@@ -201,6 +201,7 @@ bool projectUvs(ModelMesh *mesh, const ModelEdit &edit, ModelSelection *selectio
 		for (int i = 0; i < mappings.size(); ++i)
 			corner.insert({it.key(), mappings[i]}, i == 0 ? it.key() : -1);
 	}
+	QSet<int> intermediateCopies;
 	for (int face : faces)
 	{
 		if (!work.step())
@@ -211,7 +212,10 @@ bool projectUvs(ModelMesh *mesh, const ModelEdit &edit, ModelSelection *selectio
 		{
 			auto &index = corner[{*v, mapping}];
 			if (index < 0)
+			{
 				index = appendCopy(&surface, *v);
+				intermediateCopies.insert(index);
+			}
 			*v = index;
 		}
 		surface.triangles[face] = t;
@@ -267,6 +271,7 @@ bool projectUvs(ModelMesh *mesh, const ModelEdit &edit, ModelSelection *selectio
 	{
 		// Faces across the wrap use copies shifted one repeat to the right.
 		QHash<int, int> wrapped;
+		QHash<int, QVector<int>> polarCopies;
 		const auto onAxis = [&](int v) { return radial(position(surface, frame, v)) <= polarTolerance; };
 		for (int face : faces)
 		{
@@ -315,11 +320,33 @@ bool projectUvs(ModelMesh *mesh, const ModelEdit &edit, ModelSelection *selectio
 				{
 					if (!onAxis(*v))
 						continue;
-					*v = appendCopy(&surface, *v);
+					const int sourceVertex = *v;
+					*v = appendCopy(&surface, sourceVertex);
 					surface.texCoords[*v].u = float(sum / count);
+					polarCopies[sourceVertex].append(*v);
 				}
 			}
 			surface.triangles[face] = t;
+		}
+		if (!surface.uvSeams.isEmpty() && (!wrapped.isEmpty() || !polarCopies.isEmpty()))
+		{
+			QHash<int, int> originOf;
+			for (auto it = wrapped.cbegin(); it != wrapped.cend(); ++it)
+				originOf.insert(it.value(), it.key());
+			for (auto it = polarCopies.cbegin(); it != polarCopies.cend(); ++it)
+				for (int copy : it.value())
+					originOf.insert(copy, it.key());
+			const auto roundSeams = surface.uvSeams;
+			for (int face : faces)
+			{
+				const auto &t = surface.triangles[face];
+				for (const auto &[a, b] : {std::pair{t.a, t.b}, std::pair{t.b, t.c}, std::pair{t.c, t.a}})
+				{
+					const int oa = originOf.value(a, a), ob = originOf.value(b, b);
+					if ((oa != a || ob != b) && roundSeams.contains(modelEdge(oa, ob)))
+						surface.uvSeams.insert(modelEdge(a, b));
+				}
+			}
 		}
 	}
 	if (options.uvFit && !frontBack)
@@ -347,7 +374,7 @@ bool projectUvs(ModelMesh *mesh, const ModelEdit &edit, ModelSelection *selectio
 		}
 	}
 	// Axis corners left unused once every face has its own copy are dropped.
-	QSet<int> spare;
+	QSet<int> spare = intermediateCopies;
 	for (auto it = users.cbegin(); it != users.cend(); ++it)
 		spare.insert(it.key());
 	pruneSeams(&surface);

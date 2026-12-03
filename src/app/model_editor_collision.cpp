@@ -1,5 +1,6 @@
 #include "app/model_editor_dialog.h"
 #include "app/model_viewport.h"
+#include "app/studio_widgets.h"
 #include "app/wrapping_action_button.h"
 #include "app/wrapping_check_box.h"
 #include "core/model_collision_hull.h"
@@ -74,15 +75,14 @@ void ModelEditorDialog::addCollisionControls(QFormLayout *form)
 	m_collisionName->setText("collision_1");
 	form->addRow(Text::tr("Name"), m_collisionName);
 	const auto axes = [&](const QString &label, const char *name, QDoubleSpinBox **fields, double low, double high, double initial) {
+		const QString axisIds[3]{QStringLiteral("x"), QStringLiteral("y"), QStringLiteral("z")};
 		for (int axis = 0; axis < 3; ++axis)
 		{
 			auto *field = new QDoubleSpinBox;
-			field->setDecimals(4);
 			field->setRange(low, high);
 			field->setValue(initial);
-			field->setLayoutDirection(Qt::LeftToRight);
+			styleAxisSpinBox(field, axisIds[axis], QString(), 4);
 			field->setMinimumWidth(0);
-			field->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 			field->setObjectName(QString::fromLatin1(name) + QString::number(axis));
 			const auto title = Text::tr("%1 %2").arg(label, QString(QChar('X' + axis)));
 			field->setAccessibleName(title);

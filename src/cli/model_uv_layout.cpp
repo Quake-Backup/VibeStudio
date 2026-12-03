@@ -334,7 +334,10 @@ ModelToolsCliResult runModelSkinTransfer(const QStringList &args)
 		ModelMdlSkinInput skin;
 		if (!decodeModelMdlSkin(values["--texture"], textureBytes, generatedIdTechPalette(QStringLiteral("quake")), &skin, &error))
 			return fail(4, error);
+		const qint64 expectedPixels = qint64(skin.size.width()) * skin.size.height();
 		texture = QImage(skin.size, QImage::Format_Indexed8);
+		if (texture.isNull() || expectedPixels <= 0 || skin.pixels.size() < expectedPixels)
+			return fail(4, Text::tr("The skin image could not be allocated."));
 		IdTechPalette palette;
 		parseIdTechPaletteBytes(skin.palette, QStringLiteral("quake"), &palette);
 		QVector<QRgb> table(palette.colors.cbegin(), palette.colors.cend());

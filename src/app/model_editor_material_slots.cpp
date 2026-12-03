@@ -1,5 +1,6 @@
 #include "app/model_editor_dialog.h"
 #include "app/model_material_slots_dialog.h"
+#include "app/model_viewport.h"
 #include "app/wrapping_action_button.h"
 #include <QComboBox>
 #include <QCoreApplication>
@@ -53,6 +54,8 @@ void ModelEditorDialog::addMaterialSlotControls(QFormLayout *surface)
 	connect(m_manageMaterialSlots, &QPushButton::clicked, this, [this] {
 		if (m_working || !supportsModelMaterialSlots(m_document.mesh()))
 			return;
+		m_preview->finishEditTransform(false);
+		m_preview->pause();
 		const auto revision = m_document.revisionFingerprint();
 		ModelMaterialSlotsDialog dialog(m_document.mesh(), m_document.selection(), this);
 		if (dialog.exec() != QDialog::Accepted)
@@ -90,7 +93,17 @@ void ModelEditorDialog::refreshMaterialSlots()
 		if (external && !surface.skinPaths.isEmpty())
 			retained.insert(surface.name, std::clamp(m_previewMaterialSlots.value(surface.name, 0), 0, int(surface.skinPaths.size()) - 1));
 	m_previewMaterialSlots = std::move(retained);
-	const auto &surface = mesh.surfaces[m_document.selection().surface];
+	const int surfaceIndex = m_document.selection().surface;
+	if (surfaceIndex < 0 || surfaceIndex >= mesh.surfaces.size())
+	{
+		const QSignalBlocker block(m_materialSlot);
+		m_materialSlot->clear();
+		m_materialSlot->setEnabled(false);
+		m_manageMaterialSlots->setEnabled(false);
+		m_skinVariants->setEnabled(false);
+		return;
+	}
+	const auto &surface = mesh.surfaces[surfaceIndex];
 	const QSignalBlocker block(m_materialSlot);
 	m_materialSlot->clear();
 	if (!external)

@@ -41,7 +41,7 @@ bool parse(const QStringList &arguments, const QSet<QString> &flags, const QSet<
 	for (int i = 1; i < arguments.size(); ++i)
 	{
 		const QString arg = arguments.at(i);
-		if (!arg.startsWith(QStringLiteral("--")))
+		if (!arg.startsWith(QLatin1Char('-')))
 		{
 			parsed->positional.append(arg);
 			continue;
@@ -137,7 +137,7 @@ ModelToolsCliResult runModelProfiles(const QStringList &arguments)
 	QString error;
 	if (!parse(arguments, commonFlags(), commonOptions(), &args, &error))
 		return fail(2, error);
-	if (args.positional.size() > 1 && args.positional.at(1) != QStringLiteral("profiles"))
+	if (args.positional.size() != 2 || args.positional.at(0) != QStringLiteral("model") || args.positional.at(1) != QStringLiteral("profiles"))
 		return fail(2, Text::tr("model profiles takes no positional arguments."));
 	const QString current = StudioSettings(StudioSettings::AccessMode::ReadOnly).modelEditorProfileId();
 	ModelToolsCliResult result;
@@ -169,7 +169,7 @@ ModelToolsCliResult runModelControls(const QStringList &arguments)
 	QString error;
 	if (!parse(arguments, flags, options, &args, &error))
 		return fail(2, error);
-	if (args.positional.size() > 1 && args.positional.at(1) != QStringLiteral("controls"))
+	if (args.positional.size() != 2 || args.positional.at(0) != QStringLiteral("model") || args.positional.at(1) != QStringLiteral("controls"))
 		return fail(2, Text::tr("model controls takes no positional arguments; choose a profile with --profile."));
 	const bool importing = args.values.contains(QStringLiteral("--import"));
 	const bool writes = importing || args.flags.contains(QStringLiteral("--select")) || args.flags.contains(QStringLiteral("--reset"));
@@ -181,6 +181,8 @@ ModelToolsCliResult runModelControls(const QStringList &arguments)
 		QFile file(args.values.value(QStringLiteral("--import")));
 		if (!file.open(QIODevice::ReadOnly))
 			return fail(1, Text::tr("Cannot read %1: %2").arg(file.fileName(), file.errorString()));
+		if (file.size() > modelDocumentMaxSourceBytes)
+			return fail(1, Text::tr("The controls file exceeds 64 MiB: %1").arg(file.fileName()));
 		if (!parseModelEditorControlsFile(file.readAll(), &profileId, &importedOverrides, &error))
 			return fail(4, error);
 	}
@@ -199,6 +201,13 @@ ModelToolsCliResult runModelControls(const QStringList &arguments)
 		QStringLiteral("keys")};
 	if (!section.isEmpty() && !sections.contains(section))
 		return fail(2, Text::tr("Use --section %1.").arg(sections.join(QLatin1Char('|'))));
+	// Refuse overwriting an existing --export destination before mutating settings.
+	if (args.values.contains(QStringLiteral("--export")))
+	{
+		const QString path = args.values.value(QStringLiteral("--export"));
+		if (QFileInfo::exists(path) && !args.flags.contains(QStringLiteral("--overwrite")))
+			return fail(2, Text::tr("%1 exists; pass --overwrite to replace it.").arg(path));
+	}
 
 	ModelToolsCliResult result;
 	if (args.flags.contains(QStringLiteral("--reset")))
@@ -291,7 +300,7 @@ ModelToolsCliResult runModelFormats(const QStringList &arguments)
 	QString error;
 	if (!parse(arguments, commonFlags(), commonOptions(), &args, &error))
 		return fail(2, error);
-	if (args.positional.size() > 1 && args.positional.at(1) != QStringLiteral("formats"))
+	if (args.positional.size() != 2 || args.positional.at(0) != QStringLiteral("model") || args.positional.at(1) != QStringLiteral("formats"))
 		return fail(2, Text::tr("model formats takes no positional arguments."));
 	ModelToolsCliResult result;
 	QJsonArray formats;

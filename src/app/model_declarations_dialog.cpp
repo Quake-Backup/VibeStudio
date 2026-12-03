@@ -217,13 +217,19 @@ void ModelDeclarationsDialog::refresh()
 		return;
 	const int target = m_target->currentIndex();
 	const bool doom3Target = target == 0, gzdoom = target == 3, voxel = target == 4;
+	m_target->setEnabled(!m_busy);
+	m_path->setEnabled(!m_busy);
 	for (auto *field : {m_model, m_sprite})
-		field->setEnabled(gzdoom);
-	m_skin->setEnabled(doom3Target || gzdoom);
-	m_name->setEnabled(!voxel);
+		field->setEnabled(gzdoom && !m_busy);
+	m_skin->setEnabled((doom3Target || gzdoom) && !m_busy);
+	m_name->setEnabled(!voxel && !m_busy);
 	for (QWidget *field : std::initializer_list<QWidget *>{m_sprites, m_scale, m_angle, m_spin, m_palette})
+	{
 		m_form->setRowVisible(field, voxel);
+		field->setEnabled(voxel && !m_busy);
+	}
 	m_form->setRowVisible(m_replace, doom3Target && bool(m_stager));
+	m_replace->setEnabled(!m_busy);
 	m_set->setEnabled(doom3Target && !m_busy);
 	m_stage->setVisible(bool(m_stager));
 	m_stage->setEnabled(doom3Target && !m_busy);
@@ -268,20 +274,22 @@ void ModelDeclarationsDialog::refresh()
 		m_text = modelGzdoomModeldefText(m_mesh, o, &error);
 	}
 	m_preview->setPlainText(m_text);
-	m_copy->setEnabled(!m_text.isEmpty());
-	m_save->setEnabled(!m_text.isEmpty());
+	m_copy->setEnabled(!m_busy && !m_text.isEmpty());
+	m_save->setEnabled(!m_busy && !m_text.isEmpty());
 	if (m_text.isEmpty())
 	{
 		m_set->setEnabled(false);
 		m_stage->setEnabled(false);
 		m_status->setText(error, LiveStatus::Problem);
 	}
-	else
+	else if (!m_busy)
 		m_status->setText(Text::tr("Generated. Copy it, save it, or export the model set."), LiveStatus::Result);
 }
 
 bool ModelDeclarationsDialog::saveText(const QString &path)
 {
+	if (m_busy)
+		return false;
 	const auto target = inspectModelWriteTarget(path);
 	QString error = target.error;
 	if (m_text.isEmpty() || !target.isValid() || !writeModelFile(target, m_text.toUtf8(), &error))
@@ -302,7 +310,8 @@ bool ModelDeclarationsDialog::exportModelSet(const QString &folder)
 	QVector<ModelGameFile> files;
 	QString error;
 	m_busy = true;
-	m_set->setEnabled(false);
+	m_closeAfter = false;
+	refresh();
 	m_status->setText(Text::tr("Writing the model set…"));
 	const bool ok = runModelTask(
 		this, Text::tr("Export Model Set"),
@@ -344,7 +353,13 @@ bool ModelDeclarationsDialog::exportModelSet(const QString &folder)
 		},
 		&error, true, &m_cancel);
 	m_busy = false;
-	m_set->setEnabled(true);
+	refresh();
+	if (m_closeAfter)
+	{
+		m_closeAfter = false;
+		QDialog::reject();
+		return ok;
+	}
 	if (!ok)
 	{
 		m_status->setText(error, LiveStatus::Problem);
@@ -368,6 +383,7 @@ bool ModelDeclarationsDialog::stageModelSet()
 	QVector<ModelGameFile> files;
 	QString error;
 	m_busy = true;
+	m_closeAfter = false;
 	refresh();
 	m_status->setText(Text::tr("Preparing the model set…"));
 	const bool ok = runModelTask(
@@ -375,6 +391,12 @@ bool ModelDeclarationsDialog::stageModelSet()
 		{ return modelDoom3ModelSet(mesh, options, &files, failure, control); }, &error, false, &m_cancel);
 	m_busy = false;
 	refresh();
+	if (m_closeAfter)
+	{
+		m_closeAfter = false;
+		QDialog::reject();
+		return false;
+	}
 	if (!ok || !m_stager(files, m_replace->isChecked(), &error))
 	{
 		m_status->setText(error, LiveStatus::Problem);
@@ -388,6 +410,7 @@ void ModelDeclarationsDialog::reject()
 {
 	if (m_busy)
 	{
+		m_closeAfter = true;
 		if (m_cancel)
 			m_cancel();
 		return;

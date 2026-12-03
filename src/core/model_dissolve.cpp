@@ -64,7 +64,7 @@ struct FillScorer
 		return worst;
 	}
 	// The quad view's pairing (core/model_geometric_topology.cpp), on this fill.
-	int quads(const Fill &fill) const
+	int quads(const Fill &fill, ModelWorkProgress &work) const
 	{
 		const double maxAngle = 40 * std::numbers::pi / 180;
 		struct Candidate
@@ -72,40 +72,54 @@ struct FillScorer
 			double score;
 			int first, second;
 		};
+		const auto edgeKey = [](int a, int b) -> quint64 { return (quint64(quint32(a)) << 32) | quint32(b); };
+		QHash<quint64, QPair<int, int>> directed;
+		directed.reserve(fill.size() * 3);
+		for (int x = 0; x < fill.size(); ++x)
+		{
+			if (!work.step())
+				return -1;
+			for (int k = 0; k < 3; ++k)
+				directed.insert(edgeKey(fill[x][k], fill[x][(k + 1) % 3]), {x, k});
+		}
 		QVector<Candidate> candidates;
 		for (int x = 0; x < fill.size(); ++x)
-			for (int y = x + 1; y < fill.size(); ++y)
-				for (int k = 0; k < 3; ++k)
-					for (int m = 0; m < 3; ++m)
-					{
-						const int a = fill[x][k], b = fill[x][(k + 1) % 3];
-						if (fill[y][m] != b || fill[y][(m + 1) % 3] != a)
-							continue;
-						const int c = fill[x][(k + 2) % 3], d = fill[y][(m + 2) % 3];
-						const P3 nf = cross(spatial[b] - spatial[a], spatial[c] - spatial[a]), ng = cross(spatial[a] - spatial[b], spatial[d] - spatial[b]);
-						const double normalAngle = std::acos(std::clamp(dot(unit(nf), unit(ng)), -1.0, 1.0));
-						if (normalAngle > maxAngle + 1e-12)
-							continue;
-						const std::array<P3, 4> q{spatial[a], spatial[d], spatial[b], spatial[c]};
-						const P3 axis = unit(unit(nf) + unit(ng));
-						double scale = 0;
-						for (int i = 0; i < 4; ++i)
-							scale = std::max(scale, length(q[(i + 1) % 4] - q[i]));
-						bool convex = scale > 0 && length(axis) > 0;
-						double shapeError = 0;
-						for (int i = 0; i < 4 && convex; ++i)
-						{
-							const P3 previous = q[(i + 3) % 4] - q[i], next = q[(i + 1) % 4] - q[i];
-							if (dot(cross(next, previous), axis) <= 1e-9 * scale * scale)
-								convex = false;
-							shapeError += std::abs(std::acos(std::clamp(dot(unit(previous), unit(next)), -1.0, 1.0)) - std::numbers::pi / 2);
-						}
-						if (!convex)
-							continue;
-						const bool longest = length(q[2] - q[0]) + 1e-9 * scale >=
-											 std::max({length(q[3] - q[0]), length(q[3] - q[2]), length(q[1] - q[0]), length(q[1] - q[2])});
-						candidates.append({normalAngle / maxAngle + shapeError / (2 * std::numbers::pi) + (longest ? 0 : 0.5), x, y});
-					}
+		{
+			if (!work.step())
+				return -1;
+			for (int k = 0; k < 3; ++k)
+			{
+				const int a = fill[x][k], b = fill[x][(k + 1) % 3];
+				const auto found = directed.constFind(edgeKey(b, a));
+				if (found == directed.cend() || found->first <= x)
+					continue;
+				const int y = found->first, m = found->second;
+				const int c = fill[x][(k + 2) % 3], d = fill[y][(m + 2) % 3];
+				const P3 nf = cross(spatial[b] - spatial[a], spatial[c] - spatial[a]), ng = cross(spatial[a] - spatial[b], spatial[d] - spatial[b]);
+				const double normalAngle = std::acos(std::clamp(dot(unit(nf), unit(ng)), -1.0, 1.0));
+				if (normalAngle > maxAngle + 1e-12)
+					continue;
+				const std::array<P3, 4> q{spatial[a], spatial[d], spatial[b], spatial[c]};
+				const P3 axis = unit(unit(nf) + unit(ng));
+				double scale = 0;
+				for (int i = 0; i < 4; ++i)
+					scale = std::max(scale, length(q[(i + 1) % 4] - q[i]));
+				bool convex = scale > 0 && length(axis) > 0;
+				double shapeError = 0;
+				for (int i = 0; i < 4 && convex; ++i)
+				{
+					const P3 previous = q[(i + 3) % 4] - q[i], next = q[(i + 1) % 4] - q[i];
+					if (dot(cross(next, previous), axis) <= 1e-9 * scale * scale)
+						convex = false;
+					shapeError += std::abs(std::acos(std::clamp(dot(unit(previous), unit(next)), -1.0, 1.0)) - std::numbers::pi / 2);
+				}
+				if (!convex)
+					continue;
+				const bool longest = length(q[2] - q[0]) + 1e-9 * scale >=
+									 std::max({length(q[3] - q[0]), length(q[3] - q[2]), length(q[1] - q[0]), length(q[1] - q[2])});
+				candidates.append({normalAngle / maxAngle + shapeError / (2 * std::numbers::pi) + (longest ? 0 : 0.5), x, y});
+			}
+		}
 		std::sort(candidates.begin(), candidates.end(), [](const Candidate &l, const Candidate &r)
 				  { return l.score != r.score ? l.score < r.score : std::pair(l.first, l.second) < std::pair(r.first, r.second); });
 		QVector<bool> paired(fill.size(), false);
@@ -123,19 +137,16 @@ struct FillScorer
 
 // Every triangulation of the pending chains (each closed by the chord from its
 // first to its last corner), skipping triangles that face the wrong way.
-void everyFill(const FillScorer &scorer, QVector<QVector<int>> pending, Fill &current, const std::function<void(const Fill &)> &visit)
+bool everyFill(const FillScorer &scorer, QVector<QVector<int>> pending, Fill &current, const std::function<bool(const Fill &)> &visit,
+			   ModelWorkProgress &work)
 {
+	if (!work.step())
+		return false;
 	if (pending.isEmpty())
-	{
-		visit(current);
-		return;
-	}
+		return visit(current);
 	const auto chain = pending.takeLast();
 	if (chain.size() < 3)
-	{
-		everyFill(scorer, pending, current, visit);
-		return;
-	}
+		return everyFill(scorer, pending, current, visit, work);
 	for (int k = 1; k + 1 < chain.size(); ++k)
 	{
 		const std::array<int, 3> t{chain.first(), chain[k], chain.last()};
@@ -145,17 +156,21 @@ void everyFill(const FillScorer &scorer, QVector<QVector<int>> pending, Fill &cu
 		auto next = pending;
 		next.append(chain.mid(0, k + 1));
 		next.append(chain.mid(k));
-		everyFill(scorer, next, current, visit);
+		const bool ok = everyFill(scorer, next, current, visit, work);
 		current.removeLast();
+		if (!ok)
+			return false;
 	}
+	return true;
 }
 
-bool fillPreferringQuads(const ModelSurface &surface, int frame, const QVector<int> &corners, P3 normal, QVector<ModelTriangle> *result)
+bool fillPreferringQuads(const ModelSurface &surface, int frame, const QVector<int> &corners, P3 normal, QVector<ModelTriangle> *result,
+						 ModelWorkProgress &work)
 {
 	const int n = corners.size();
 	normal = unit(normal);
 	QVector<ModelTriangle> ears;
-	if (!triangulatePolygon(surface, frame, corners, normal, &ears))
+	if (!triangulatePolygon(surface, frame, corners, normal, &ears, &work))
 		return false;
 	if (n < 5 || n > 4096 || length(normal) <= 0)
 	{
@@ -171,6 +186,8 @@ bool fillPreferringQuads(const ModelSurface &surface, int frame, const QVector<i
 	QHash<int, int> local;
 	for (int i = 0; i < n; ++i)
 	{
+		if (!work.step())
+			return false;
 		scorer.spatial[i] = position(surface, frame, corners[i]);
 		scorer.points[i] = {dot(scorer.spatial[i], u), dot(scorer.spatial[i], v)};
 		scale = std::max({scale, std::abs(scorer.points[i].x), std::abs(scorer.points[i].y)});
@@ -180,13 +197,19 @@ bool fillPreferringQuads(const ModelSurface &surface, int frame, const QVector<i
 	Fill best;
 	for (const auto &t : std::as_const(ears))
 		best.append(std::array<int, 3>{local.value(t.a), local.value(t.b), local.value(t.c)});
-	int bestQuads = scorer.quads(best);
+	int bestQuads = scorer.quads(best, work);
+	if (bestQuads < 0)
+		return false;
 	double bestQuality = scorer.quality(best);
-	const auto consider = [&](const Fill &fill)
+	const auto consider = [&](const Fill &fill) -> bool
 	{
+		if (!work.step())
+			return false;
 		if (int(fill.size()) != n - 2 || !scorer.valid(fill))
-			return;
-		const int quads = scorer.quads(fill);
+			return true;
+		const int quads = scorer.quads(fill, work);
+		if (quads < 0)
+			return false;
 		const double quality = scorer.quality(fill);
 		if (quads > bestQuads || (quads == bestQuads && quality > bestQuality + 1e-12))
 		{
@@ -194,20 +217,25 @@ bool fillPreferringQuads(const ModelSurface &surface, int frame, const QVector<i
 			bestQuads = quads;
 			bestQuality = quality;
 		}
+		return true;
 	};
 	if (n <= 10)
 	{
 		QVector<int> all(n);
 		std::iota(all.begin(), all.end(), 0);
 		Fill current;
-		everyFill(scorer, {all}, current, consider);
+		if (!everyFill(scorer, {all}, current, consider, work))
+			return false;
 	}
 	else
 		for (int start = 0; start < n; ++start)
 			for (bool other : {false, true})
 			{
+				if (!work.step())
+					return false;
 				const auto at = [&](int k) { return (start + k) % n; };
 				Fill fill;
+				fill.reserve(n - 2);
 				for (int i = 0, j = n - 1; j - i >= 2; ++i, --j)
 				{
 					if (j - i == 2)
@@ -226,7 +254,8 @@ bool fillPreferringQuads(const ModelSurface &surface, int frame, const QVector<i
 						fill.append(std::array<int, 3>{at(i), at(j - 1), at(j)});
 					}
 				}
-				consider(fill);
+				if (!consider(fill))
+					return false;
 			}
 	result->clear();
 	for (const auto &t : std::as_const(best))
@@ -256,7 +285,7 @@ bool dissolveRegions(ModelMesh *mesh, ModelSelection *selection, const Dissolve 
 {
 	auto &surface = mesh->surfaces[selection->surface];
 	ModelGeometricTopology topology;
-	if (!buildModelGeometricTopology(surface, &topology, error))
+	if (!buildModelGeometricTopology(surface, &topology, error, work.control()))
 		return false;
 	QHash<ModelEdge, QVector<int>> uses;
 	for (int face = 0; face < surface.triangles.size(); ++face)
@@ -353,18 +382,30 @@ bool dissolveRegions(ModelMesh *mesh, ModelSelection *selection, const Dissolve 
 			merging.insert(face);
 	// Neighbours of each removable group along the polygons' borders.
 	QHash<int, QSet<int>> borderNeighbours;
-	for (const auto &polygon : std::as_const(polygons))
+	QVector<int> remainingCorners(polygons.size(), 0);
+	QHash<int, QVector<QPair<int, int>>> groupPolygonCounts;
+	for (int p = 0; p < polygons.size(); ++p)
 	{
+		const auto &polygon = polygons[p];
 		const int n = int(polygon.corners.size());
+		remainingCorners[p] = n;
+		QHash<int, int> counts;
 		for (int i = 0; i < n; ++i)
 		{
 			const int group = topology.group(polygon.corners[i]);
 			if (request.removable.contains(group))
+			{
 				borderNeighbours[group] << topology.group(polygon.corners[(i + n - 1) % n]) << topology.group(polygon.corners[(i + 1) % n]);
+				counts[group] += 1;
+			}
 		}
+		for (auto it = counts.cbegin(); it != counts.cend(); ++it)
+			groupPolygonCounts[it.key()].append({p, it.value()});
 	}
 	QSet<int> removed;
-	for (int group : request.removable)
+	auto removableList = request.removable.values();
+	std::sort(removableList.begin(), removableList.end());
+	for (int group : std::as_const(removableList))
 	{
 		if (group < 0 || group >= topology.copies.size() || topology.copies[group].isEmpty())
 			continue;
@@ -383,6 +424,22 @@ bool dissolveRegions(ModelMesh *mesh, ModelSelection *selection, const Dissolve 
 			const double bend = 180 - std::acos(std::clamp(dot(unit(a), unit(b)), -1.0, 1.0)) * 180 / std::numbers::pi;
 			if (bend > request.angle + 1e-9)
 				continue;
+		}
+		if (request.skipInvalid)
+		{
+			bool wouldCollapse = false;
+			for (const auto &[p, count] : groupPolygonCounts.value(group))
+			{
+				if (remainingCorners[p] - count < 3)
+				{
+					wouldCollapse = true;
+					break;
+				}
+			}
+			if (wouldCollapse)
+				continue;
+			for (const auto &[p, count] : groupPolygonCounts.value(group))
+				remainingCorners[p] -= count;
 		}
 		removed.insert(group);
 	}
@@ -403,11 +460,19 @@ bool dissolveRegions(ModelMesh *mesh, ModelSelection *selection, const Dissolve 
 		if (corners.size() < 3)
 			return fail(error, Text::tr("Dissolving would leave a face with fewer than three corners."));
 		QVector<ModelTriangle> fill;
-		if (!fillPreferringQuads(surface, frame, corners, polygon.normal, &fill))
+		if (!fillPreferringQuads(surface, frame, corners, polygon.normal, &fill, work))
+		{
+			if (!work.check())
+				return false;
 			return fail(error, Text::tr("A merged polygon folds over itself in the reference pose and cannot be filled again."));
+		}
 		for (const auto &t : std::as_const(fill))
+		{
+			if (!work.step())
+				return false;
 			if (collapsedInAnyFrame(surface, t))
 				return fail(error, Text::tr("A dissolved face would collapse in an animation pose."));
+		}
 		added += fill;
 	}
 	QVector<ModelTriangle> triangles;

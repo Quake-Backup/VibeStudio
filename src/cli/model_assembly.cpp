@@ -174,7 +174,8 @@ ModelAssemblyCliResult runModelAssembly(const QStringList &arguments)
 		{
 			const int equal = int(item.indexOf('='));
 			const auto files = item.mid(equal + 1).split(',');
-			if (equal <= 0 || files.size() > 2 || files[0].isEmpty())
+			if (equal <= 0 || files.size() > 2 || files[0].trimmed().isEmpty() ||
+				(files.size() == 2 && files[1].trimmed().isEmpty()))
 				return fail(2, QCoreApplication::translate("ModelAssemblyCli", "Write --q2-skin as NAME=IMAGE or NAME=IMAGE,ICON."));
 			q2.skins.append({item.left(equal), input(files[0]), files.size() == 2 ? input(files[1]) : QString()});
 		}
@@ -182,7 +183,7 @@ ModelAssemblyCliResult runModelAssembly(const QStringList &arguments)
 			for (const auto &item : repeated.value(key))
 			{
 				const int equal = int(item.indexOf('='));
-				if (equal <= 0)
+				if (equal <= 0 || equal + 1 >= item.size() || item.mid(equal + 1).trimmed().isEmpty())
 					return fail(2, QCoreApplication::translate("ModelAssemblyCli", "Write %1 as NAME=PATH.").arg(key));
 				target->append({item.left(equal), input(item.mid(equal + 1))});
 			}
@@ -539,7 +540,8 @@ ModelAssemblyCliResult runModelAssembly(const QStringList &arguments)
 			playerOptions.lodLevels = values.value("--lod-levels").toInt(&levelsValid);
 			if (values.contains("--lod-ratio"))
 				playerOptions.lodRatio = values.value("--lod-ratio").toDouble(&ratioValid);
-			if (!levelsValid || !ratioValid)
+			if (!levelsValid || playerOptions.lodLevels < 1 || playerOptions.lodLevels > 2 ||
+				!ratioValid || !std::isfinite(playerOptions.lodRatio) || playerOptions.lodRatio < 0.05 || playerOptions.lodRatio > 0.95)
 				return fail(2, QCoreApplication::translate("ModelAssemblyCli", "--lod-levels takes 1 or 2 and --lod-ratio 0.05 to 0.95."));
 		}
 	}
@@ -853,7 +855,8 @@ ModelAssemblyCliResult runModelAssembly(const QStringList &arguments)
 			weaponOptions.lodLevels = values.value("--lod-levels").toInt(&levelsValid);
 			if (values.contains("--lod-ratio"))
 				weaponOptions.lodRatio = values.value("--lod-ratio").toDouble(&ratioValid);
-			if (!levelsValid || !ratioValid)
+			if (!levelsValid || weaponOptions.lodLevels < 1 || weaponOptions.lodLevels > 2 ||
+				!ratioValid || !std::isfinite(weaponOptions.lodRatio) || weaponOptions.lodRatio < 0.05 || weaponOptions.lodRatio > 0.95)
 				return fail(2, QCoreApplication::translate("ModelAssemblyCli", "--lod-levels takes 1 or 2 and --lod-ratio 0.05 to 0.95."));
 		}
 		ModelWeaponBundle bundle;

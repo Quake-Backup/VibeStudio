@@ -736,6 +736,7 @@ class ModelEditorDialog final : public QDialog
 	};
 	bool performWork(const QString &title, ModelDocumentJob job, QString *error, bool durableWrite = false,
 					 WorkKind kind = WorkKind::Operation);
+	bool performTask(const QString &title, ModelTask task, QString *error, bool durableWrite = false);
 	void chooseRecovery();
 	void retireRecovery(const QString &preservedId = {});
 	void refresh(bool keepView = true);

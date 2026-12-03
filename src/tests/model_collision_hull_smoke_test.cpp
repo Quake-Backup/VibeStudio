@@ -352,6 +352,33 @@ int main(int argc, char **argv)
 					 "Quickhull ignores non-finite samples and fits a closed hull on a larger cloud", error);
 	}
 
+	// Negative-scale transform on a collision hull mirrors vertices while keeping valid outward orientation.
+	{
+		ModelDocument mirrorDoc;
+		ok &= expect(mirrorDoc.setMesh(octahedronModel(), &error), "load mirror hull fixture", error);
+		ModelEdit fitMirror;
+		fitMirror.kind = ModelEditKind::FitCollisionHull;
+		fitMirror.collisionBox.name = QStringLiteral("mirrored_hull");
+		fitMirror.collisionHullProfile = QStringLiteral("doom3-trace");
+		fitMirror.selection = mirrorDoc.selection();
+		ok &= expect(mirrorDoc.edit(fitMirror, &error), "fit hull before mirroring", error);
+		ModelEdit flip;
+		flip.kind = ModelEditKind::TransformCollisionBox;
+		flip.selection = mirrorDoc.selection();
+		flip.selection.collision = QStringLiteral("mirrored_hull");
+		flip.scale = {-1, 1, 1};
+		flip.pivotMode = ModelTransformPivot::Origin;
+		ok &= expect(mirrorDoc.edit(flip, &error), "negative-scale collision hull transform succeeds", error);
+		const auto *mirrored = findModelCollisionBox(mirrorDoc.mesh(), "mirrored_hull");
+		ModelCollisionHullShape mirroredShape;
+		QVector<ModelSurface> mirroredSurfaces;
+		ok &= expect(mirrored && modelCollisionHullShape(mirrored->hull, &mirroredShape, &error) &&
+						 closedConvex(mirroredShape) &&
+						 modelCollisionSurfaces(mirrorDoc.mesh(), {}, &mirroredSurfaces, &error) &&
+						 !mirroredSurfaces.isEmpty(),
+					 "mirrored collision hull stays closed, convex and exportable", error);
+	}
+
 	if (argc > 1)
 	{
 		ok &= expect(write(path("prop.mesh.json"), serializeEditableModel(octahedronModel(), &error)), "CLI fixture written", error);

@@ -4,6 +4,7 @@
 #include "app/model_editor_dialog.h"
 #include "app/model_editor_frames.h"
 #include "app/model_viewport.h"
+#include "app/studio_theme.h"
 #include "app/viewport_hud.h"
 #include "core/model_bvh.h"
 #include "core/model_collision.h"
@@ -2359,9 +2360,11 @@ void ModelEditorTools::paintOverlay(QPainter &painter)
 	{
 		const QPointF centre = gizmo.bounds.center();
 		const double r = gizmo.bubbleRadius;
-		QColor backdrop = m_viewport->palette().window().color();
-		backdrop.setAlpha(90);
-		painter.setPen(Qt::NoPen);
+		const StudioThemeTokens &theme = currentStudioTheme();
+		const bool highContrast = m_viewport->highContrast() || theme.highContrast;
+		QColor backdrop = theme.colors.panel;
+		backdrop.setAlpha(highContrast ? 225 : 105);
+		painter.setPen(highContrast ? QPen(theme.colors.border, 1.5) : QPen(QColor(255, 255, 255, 22), 1.0));
 		painter.setBrush(backdrop);
 		painter.drawEllipse(centre, gizmo.bounds.width() / 2, gizmo.bounds.height() / 2);
 		QFont font = viewportHudFont(m_viewport->font());
@@ -2377,7 +2380,15 @@ void ModelEditorTools::paintOverlay(QPainter &painter)
 			else
 				font.setPixelSize(std::max(8, int(font.pixelSize() * (r * 2 - 6) / letters)));
 		}
-		painter.setFont(font);
+		QFont negFont = font;
+		if (negFont.pointSizeF() > 0)
+			negFont.setPointSizeF(std::max(6.0, font.pointSizeF() * 0.78));
+		else if (negFont.pixelSize() > 0)
+			negFont.setPixelSize(std::max(8, int(std::round(font.pixelSize() * 0.78))));
+		const auto contrastText = [](const QColor &fill) -> QColor {
+			const double luma = 0.2126 * fill.redF() + 0.7152 * fill.greenF() + 0.0722 * fill.blueF();
+			return luma < 0.48 ? QColor(Qt::white) : QColor(Qt::black);
+		};
 		for (const auto &bubble : gizmo.bubbles)
 		{
 			const bool hovered = m_hoveredGizmo == bubble.axis * 2 + int(bubble.positive);
@@ -2388,19 +2399,26 @@ void ModelEditorTools::paintOverlay(QPainter &painter)
 			{
 				painter.setPen(QPen(colour, hovered ? 2.5 : 2.0));
 				painter.drawLine(centre, bubble.at);
-				painter.setPen(hovered ? QPen(Qt::white, 1.5) : Qt::NoPen);
+				painter.setPen(hovered ? QPen(theme.colors.text, 1.5) : Qt::NoPen);
 				painter.setBrush(colour);
 				painter.drawEllipse(bubble.at, r, r);
-				painter.setPen(Qt::black);
+				painter.setFont(font);
+				painter.setPen(contrastText(colour));
 				painter.drawText(QRectF(bubble.at - QPointF(r, r), QSizeF(r * 2, r * 2)), Qt::AlignCenter, QStringLiteral("XYZ").mid(bubble.axis, 1));
 			}
 			else
 			{
-				// The far end of an axis: smaller and darker, the same target size.
-				colour.setAlpha(hovered ? 220 : 150);
-				painter.setPen(QPen(hovered ? Qt::white : colour, 1.5));
-				painter.setBrush(hovered ? colour : colour.darker(160));
-				painter.drawEllipse(bubble.at, r * 0.75, r * 0.75);
+				// The far end of an axis: smaller and darker, with a labelled -X/-Y/-Z target.
+				colour.setAlpha(hovered ? 235 : 185);
+				const QColor fill = hovered ? colour : colour.darker(155);
+				const double br = hovered ? r * 0.90 : r * 0.80;
+				painter.setPen(QPen(hovered ? theme.colors.text : colour, hovered ? 1.8 : 1.2));
+				painter.setBrush(fill);
+				painter.drawEllipse(bubble.at, br, br);
+				painter.setFont(negFont);
+				painter.setPen(contrastText(fill));
+				painter.drawText(QRectF(bubble.at - QPointF(br, br), QSizeF(br * 2, br * 2)), Qt::AlignCenter,
+								 QString(QChar(0x2212)) + QStringLiteral("XYZ").mid(bubble.axis, 1));
 			}
 		}
 	}

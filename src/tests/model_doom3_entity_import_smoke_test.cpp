@@ -216,6 +216,32 @@ int main(int argc, char **argv)
 				 "an entity without an md5mesh body is refused", error);
 	ok &= expect(!importModelDoom3Entity(*archive, "nobody", &imported, &error), "an unknown entity is refused");
 
+	// def_head naming an entityDef (which itself names the head's model declaration).
+	{
+		QDir(temporary.path()).mkpath("pkg2/def");
+		QDir(temporary.path()).mkpath("pkg2/models/md5/test");
+		ok &= expect(write(path("pkg2/models/md5/test/body.md5mesh"), kBody) &&
+						 write(path("pkg2/models/md5/test/head.md5mesh"), kPart) &&
+						 write(path("pkg2/def/head_entity.def"),
+							   "model char_body { mesh models/md5/test/body.md5mesh }\n"
+							   "model head_model_decl { mesh models/md5/test/head.md5mesh }\n"
+							   "entityDef head_def_wrapper { \"model\" \"head_model_decl\" }\n"
+							   "entityDef actor_entity_head {\n"
+							   "\t\"model\" \"char_body\"\n"
+							   "\t\"head_joint\" \"Head\"\n"
+							   "\t\"def_head\" \"head_def_wrapper\"\n"
+							   "}\n"),
+					 "write def_head entityDef fixture");
+		auto headPkg = std::make_shared<PackageArchive>();
+		ModelDoom3EntityImport headImport;
+		ok &= expect(headPkg->load(path("pkg2"), &error) &&
+						 importModelDoom3Entity(*headPkg, "actor_entity_head", &headImport, &error) &&
+						 headImport.assembly.parts.size() == 2 &&
+						 headImport.assembly.parts[1].source == "models/md5/test/head.md5mesh" &&
+						 headImport.assembly.parts[1].tag == "joint:Head",
+					 "def_head resolves through an entityDef to its model mesh", error);
+	}
+
 	if (argc > 1)
 	{
 		QJsonObject output;

@@ -577,6 +577,7 @@ bool parseMd5MeshText(const QByteArray& bytes, Md5MeshFile* out, QString* error,
 	if (!reader.expect("joints") || !reader.expect("{")) {
 		return false;
 	}
+	out->joints.reserve(int(jointCount));
 	for (int index = 0; index < int(jointCount); ++index) {
 		if (!reader.step()) {
 			return false;
@@ -632,6 +633,9 @@ bool parseMd5MeshText(const QByteArray& bytes, Md5MeshFile* out, QString* error,
 			return reader.fail(QCoreApplication::translate("SlopStudioModelMesh", "The MD5 mesh holds more vertices than can be decoded."));
 		}
 		totalVertices += vertexCount;
+		record.texCoords.reserve(int(vertexCount));
+		record.firstWeight.reserve(int(vertexCount));
+		record.weightCount.reserve(int(vertexCount));
 		for (int vertex = 0; vertex < int(vertexCount); ++vertex) {
 			if (!reader.step()) {
 				return false;
@@ -671,6 +675,7 @@ bool parseMd5MeshText(const QByteArray& bytes, Md5MeshFile* out, QString* error,
 			return reader.fail(QCoreApplication::translate("SlopStudioModelMesh", "Mesh %1 declares %2 triangles; up to %3 are supported.")
 				.arg(meshIndex).arg(triangleCount).arg(kMaxSurfaceTriangles));
 		}
+		record.triangles.reserve(int(triangleCount));
 		for (int triangle = 0; triangle < int(triangleCount); ++triangle) {
 			if (!reader.step()) {
 				return false;
@@ -700,6 +705,7 @@ bool parseMd5MeshText(const QByteArray& bytes, Md5MeshFile* out, QString* error,
 			return reader.fail(QCoreApplication::translate("SlopStudioModelMesh", "Mesh %1 declares %2 weights; up to %3 are supported.")
 				.arg(meshIndex).arg(weightCount).arg(kMaxVertexSlots));
 		}
+		record.weights.reserve(int(weightCount));
 		for (int weight = 0; weight < int(weightCount); ++weight) {
 			if (!reader.step()) {
 				return false;
@@ -831,6 +837,7 @@ bool parseMd5AnimText(const QByteArray& bytes, Md5AnimFile* out, QString* error,
 	if (!reader.expect("hierarchy") || !reader.expect("{")) {
 		return false;
 	}
+	out->joints.reserve(int(jointCount));
 	for (int index = 0; index < int(jointCount); ++index) {
 		if (!reader.step()) {
 			return false;
@@ -860,9 +867,10 @@ bool parseMd5AnimText(const QByteArray& bytes, Md5AnimFile* out, QString* error,
 		// Doom 3 also range-checks the first component of joints that animate
 		// nothing; those never read it, so only animated joints are held to it.
 		const int bits = countBits(joint.flags);
-		if (bits > 0 && (first < 0 || first + bits > componentCount)) {
+		if (bits > 0 && (first < 0 || first > componentCount - bits)) {
+			const qint64 lastComponent = first <= std::numeric_limits<qint64>::max() - (bits - 1) ? first + bits - 1 : std::numeric_limits<qint64>::max();
 			return reader.fail(QCoreApplication::translate("SlopStudioModelMesh", "Joint %1 (%2) reads components %3 to %4, but each frame holds %5.")
-				.arg(QString::number(index), joint.name, QString::number(first), QString::number(first + bits - 1), QString::number(componentCount)));
+				.arg(QString::number(index), joint.name, QString::number(first), QString::number(lastComponent), QString::number(componentCount)));
 		}
 		joint.firstComponent = bits > 0 ? int(first) : 0;
 		out->joints.append(joint);
@@ -875,6 +883,8 @@ bool parseMd5AnimText(const QByteArray& bytes, Md5AnimFile* out, QString* error,
 	if (!reader.expect("bounds") || !reader.expect("{")) {
 		return false;
 	}
+	out->frameMins.reserve(int(frameCount));
+	out->frameMaxs.reserve(int(frameCount));
 	for (int frame = 0; frame < int(frameCount); ++frame) {
 		if (!reader.step()) {
 			return false;
@@ -894,6 +904,9 @@ bool parseMd5AnimText(const QByteArray& bytes, Md5AnimFile* out, QString* error,
 	QVector<ModelVec3> basePositions;
 	QVector<ModelVec3> baseRotations;
 	QVector<ModelJointMatrix> baseLocal;
+	basePositions.reserve(int(jointCount));
+	baseRotations.reserve(int(jointCount));
+	baseLocal.reserve(int(jointCount));
 	if (!reader.expect("baseframe") || !reader.expect("{")) {
 		return false;
 	}
@@ -919,6 +932,7 @@ bool parseMd5AnimText(const QByteArray& bytes, Md5AnimFile* out, QString* error,
 	}
 
 	QVector<float> components(int(componentCount), 0.0f);
+	out->frames.reserve(int(frameCount));
 	for (int frame = 0; frame < int(frameCount); ++frame) {
 		if (!reader.step()) {
 			return false;
@@ -1295,7 +1309,10 @@ bool applyModelDeclarations(const QString& path, ModelMesh* mesh, const ModelWor
 			continue;
 		}
 		QStringList warnings;
-		const QVector<Doom3ModelDecl> parsed = parseDoom3ModelDecls(QString::fromLatin1(bytes), &warnings);
+		const QVector<Doom3ModelDecl> parsed = parseDoom3ModelDecls(QString::fromLatin1(bytes), &warnings, control);
+		if (!work.check()) {
+			return false;
+		}
 		readFiles.append(file);
 		fileWarnings.append(warnings);
 		for (const Doom3ModelDecl& decl : parsed) {
@@ -1403,6 +1420,14 @@ QVector<ModelVec3> weldedFaceNormals(const ModelSurface& surface, const QVector<
 	}
 	std::vector<int> order(static_cast<size_t>(count));
 	std::iota(order.begin(), order.end(), 0);
+	const auto isFiniteVec = [](const ModelVec3& p) {
+		return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z);
+	};
+	for (int index = 0; index < count; ++index) {
+		if (!isFiniteVec(positions.at(index))) {
+			return QVector<ModelVec3>(count, ModelVec3{0.0f, 0.0f, 1.0f});
+		}
+	}
 	const auto less = [&positions](int left, int right) {
 		const ModelVec3& a = positions.at(left);
 		const ModelVec3& b = positions.at(right);
@@ -2399,17 +2424,21 @@ QByteArray exportModelMd5Anim(const ModelMesh& mesh, int clipIndex, const ModelM
 // Doom 3 model declarations
 // ---------------------------------------------------------------------------
 
-QVector<Doom3ModelDecl> parseDoom3ModelDecls(const QString& text, QStringList* warnings)
+QVector<Doom3ModelDecl> parseDoom3ModelDecls(const QString& text, QStringList* warnings, const ModelWorkControl& control)
 {
 	QVector<Doom3ModelDecl> decls;
 	const QByteArray bytes = text.toUtf8();
 	Md5Lexer lexer(bytes);
-	const auto warn = [warnings](const QString& message) {
-		if (warnings) {
+	ModelWorkProgress work(control, ModelWorkPhase::Validating, nullptr);
+	const auto warn = [warnings, &work](const QString& message) {
+		if (warnings && work.check()) {
 			warnings->append(message);
 		}
 	};
 	const auto nextToken = [&]() {
+		if (!work.step()) {
+			return Md5Token{};
+		}
 		const Md5Token token = lexer.next();
 		switch (lexer.problem()) {
 		case Md5Lexer::Problem::None:
@@ -2578,6 +2607,13 @@ QVector<Doom3ModelDecl> parseDoom3ModelDecls(const QString& text, QStringList* w
 						}
 						qint64 number = 0;
 						const Md5Token frame = nextToken();
+						if (frame.isPunct('}') || frame.isPunct('{')) {
+							lexer.unread(frame);
+							warn(QCoreApplication::translate("SlopStudioModelMesh", "Line %1: the frame command in anim \"%2\" of model \"%3\" is not "
+																		   "kept: give a frame from 1 and a command.")
+									 .arg(QString::number(token.line), alias, decl.name));
+							continue;
+						}
 						QStringList words;
 						while (!lexer.peek().isEnd() && lexer.peek().line == token.line && !lexer.peek().isPunct('}') && !lexer.peek().isPunct('{')) {
 							const Md5Token word = nextToken();

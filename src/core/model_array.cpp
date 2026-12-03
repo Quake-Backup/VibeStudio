@@ -5,6 +5,7 @@
 #include <cmath>
 #include <numbers>
 #include <numeric>
+#include <unordered_map>
 
 // Array copies the selected faces along a per-copy transform, the edit-mode
 // counterpart of Blender's Array modifier (count, constant and relative
@@ -121,6 +122,11 @@ bool arrayFaces(ModelMesh *mesh, const ModelEdit &edit, ModelSelection *selectio
 	QSet<int> touched;
 	QSet<int> resultFaces(selection->faces);
 	const int firstCopyFace = int(surface.triangles.size());
+	const auto initialSharp = surface.sharpEdges;
+	QVector<QHash<int, int>> identityLayers(copies + 1);
+	for (int v : corners)
+		if (v >= 0 && v < surface.topologyVertices.size())
+			identityLayers[0].insert(surface.topologyVertices[v], surface.topologyVertices[v]);
 	for (int copy = 1; copy <= copies; ++copy)
 	{
 		QHash<int, int> layer, identities;
@@ -133,11 +139,30 @@ bool arrayFaces(ModelMesh *mesh, const ModelEdit &edit, ModelSelection *selectio
 			detachModelVertexIdentity(&surface, added, &identities);
 			for (auto &frame : surface.frames)
 			{
-				frame.positions[added] = vec(place(point(frame.positions[previous])));
+				const P3 placed = place(point(frame.positions[previous]));
+				if (!std::isfinite(placed.x) || !std::isfinite(placed.y) || !std::isfinite(placed.z) ||
+					std::abs(placed.x) > 1000000 || std::abs(placed.y) > 1000000 || std::abs(placed.z) > 1000000)
+					return fail(error, ArrayText::tr("Array placement moves vertices outside ±1,000,000 units."));
+				frame.positions[added] = vec(placed);
 				frame.normals[added] = vec(unit(rotateXyz(point(frame.normals[previous]), rotation)));
 			}
 			layer.insert(v, added);
 			touched.insert(added);
+		}
+		if (!initialSharp.isEmpty() && !surface.topologyVertices.isEmpty())
+		{
+			for (auto it = identityLayers[copy - 1].cbegin(); it != identityLayers[copy - 1].cend(); ++it)
+				if (identities.contains(it.value()))
+					identityLayers[copy].insert(it.key(), identities.value(it.value()));
+			for (const auto &edge : initialSharp)
+			{
+				if (identityLayers[copy].contains(edge.first) && identityLayers[copy].contains(edge.second))
+				{
+					const int a = identityLayers[copy].value(edge.first), b = identityLayers[copy].value(edge.second);
+					if (a != b)
+						surface.sharpEdges.insert({std::min(a, b), std::max(a, b)});
+				}
+			}
 		}
 		for (int face : faces)
 		{
@@ -160,31 +185,64 @@ bool arrayFaces(ModelMesh *mesh, const ModelEdit &edit, ModelSelection *selectio
 	// pair shares one identity and position; their UVs stay their own.
 	if (options.arrayMerge > 0)
 	{
+		struct Cell
+		{
+			qint64 x, y, z;
+			bool operator==(const Cell &o) const = default;
+		};
+		const auto cellHash = [](const Cell &c) -> size_t { return qHashMulti(0, c.x, c.y, c.z); };
+		const double invCell = 1.0 / options.arrayMerge;
+		const auto cellOf = [invCell](const P3 &p) -> Cell
+		{
+			return {qint64(std::floor(p.x * invCell)), qint64(std::floor(p.y * invCell)), qint64(std::floor(p.z * invCell))};
+		};
 		for (int copy = 1; copy <= copies; ++copy)
 		{
+			std::unordered_map<Cell, QVector<int>, decltype(cellHash)> grid(0, cellHash);
+			for (auto h = groupCorners.cbegin(); h != groupCorners.cend(); ++h)
+			{
+				if (!work.step())
+					return false;
+				const int candidate = layers[copy - 1].value(h.value().first());
+				grid[cellOf(position(surface, reference, candidate))].append(candidate);
+			}
 			for (auto g = groupCorners.cbegin(); g != groupCorners.cend(); ++g)
 			{
 				if (!work.step())
 					return false;
 				const int moving = layers[copy].value(g.value().first());
 				const auto here = position(surface, reference, moving);
+				const Cell baseCell = cellOf(here);
 				int target = -1;
 				double best = options.arrayMerge;
-				for (auto h = groupCorners.cbegin(); h != groupCorners.cend(); ++h)
-				{
-					const int candidate = layers[copy - 1].value(h.value().first());
-					const double d = length(position(surface, reference, candidate) - here);
-					if (d <= best)
-					{
-						best = d;
-						target = candidate;
-					}
-				}
+				for (qint64 dx = -1; dx <= 1; ++dx)
+					for (qint64 dy = -1; dy <= 1; ++dy)
+						for (qint64 dz = -1; dz <= 1; ++dz)
+						{
+							const auto it = grid.find(Cell{baseCell.x + dx, baseCell.y + dy, baseCell.z + dz});
+							if (it == grid.end())
+								continue;
+							for (int candidate : it->second)
+							{
+								if (!work.step())
+									return false;
+								const double d = length(position(surface, reference, candidate) - here);
+								if (d < best || (d == best && (target < 0 || candidate < target)))
+								{
+									best = d;
+									target = candidate;
+								}
+							}
+						}
 				if (target < 0)
 					continue;
 				bool everyPose = true;
 				for (int frame = 0; frame < surface.frames.size() && everyPose; ++frame)
+				{
+					if (!work.step())
+						return false;
 					everyPose = length(position(surface, frame, target) - position(surface, frame, moving)) <= options.arrayMerge;
+				}
 				if (!everyPose)
 					continue;
 				for (int v : g.value())
@@ -203,6 +261,8 @@ bool arrayFaces(ModelMesh *mesh, const ModelEdit &edit, ModelSelection *selectio
 	// A merge can leave a copy's face with no area; refuse rather than keep it.
 	for (int face = firstCopyFace; face < surface.triangles.size(); ++face)
 	{
+		if (!work.step())
+			return false;
 		if (collapsedInAnyFrame(surface, surface.triangles[face]))
 			return fail(error, ArrayText::tr("Merging the copies collapses a face. Lower the merge distance or change the offset."));
 	}

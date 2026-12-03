@@ -285,6 +285,33 @@ int main(int argc, char **argv)
 		action->trigger();
 		std::cout << "Player UI scenario " << scenario << ": direct publish\n";
 		ok &= expect(reviewed && picked, "complete real dialog review and image selection exercised");
+		// Quake II Player Package dialog: each file row keeps its input beside Browse… on one row.
+		if (auto *q2Action = editor.findChild<QAction *>("assemblyQ2Player"))
+		{
+			bool q2Checked = false;
+			QTimer::singleShot(0, &editor, [&] {
+				auto *dialog = editor.findChild<QDialog *>("q2PlayerDialog");
+				if (!dialog)
+					return;
+				app.processEvents();
+				bool rowsIntact = true;
+				for (const char *id : {"q2PlayerBody", "q2PlayerWeapon", "q2PlayerWeaponSkin"})
+				{
+					auto *edit = dialog->findChild<QLineEdit *>(id);
+					auto *row = edit ? edit->parentWidget() : nullptr;
+					auto *browse = row ? row->findChild<QPushButton *>() : nullptr;
+					rowsIntact &= edit && browse && edit->isVisible() && browse->isVisible() &&
+								  !edit->geometry().intersects(browse->geometry()) &&
+								  std::abs(edit->geometry().center().y() - browse->geometry().center().y()) <= 4;
+				}
+				ok &= expect(rowsIntact && render(*dialog, QStringLiteral("q2-player-%1").arg(scenario)),
+							 "Quake II player dialog keeps each file input beside its Browse button");
+				q2Checked = true;
+				dialog->reject();
+			});
+			q2Action->trigger();
+			ok &= expect(q2Checked, "Quake II player dialog exercised");
+		}
 		ModelPlayerBundle prepared;
 		ok &= expect(editor.preparePlayerBundle(fixture.options, &prepared, &error), "public GUI workflow prepares reviewed package");
 		PackageWriteReport written;

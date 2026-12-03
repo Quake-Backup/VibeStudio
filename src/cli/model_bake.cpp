@@ -26,7 +26,7 @@ ModelBakeCliResult fail(int code, const QString &message)
 	return {code, message, {}, {}};
 }
 // An editable source, or any native model with its companions.
-bool loadModel(const QString &path, ModelMesh *mesh, QString *error)
+bool loadModel(const QString &path, ModelMesh *mesh, QString *error, QByteArray *rawBytes = nullptr)
 {
 	QFile file(path);
 	if (!file.open(QIODevice::ReadOnly) || file.size() > modelDocumentMaxSourceBytes)
@@ -35,6 +35,8 @@ bool loadModel(const QString &path, ModelMesh *mesh, QString *error)
 		return false;
 	}
 	const QByteArray bytes = file.readAll();
+	if (rawBytes)
+		*rawBytes = bytes;
 	if (path.endsWith(".mesh.json", Qt::CaseInsensitive))
 		return parseEditableModel(bytes, mesh, error);
 	*mesh = decodeModelMesh(QFileInfo(path).absoluteFilePath(), bytes, nullptr, {}, modelCompanionsFromFileSystem(QFileInfo(path).absoluteFilePath()));
@@ -114,18 +116,19 @@ ModelBakeCliResult runModelBake(const QStringList &arguments)
 	QVector<int> surfaces;
 	if (values.contains("--surface"))
 	{
-		for (const QString &part : values.value("--surface").split(',', Qt::SkipEmptyParts))
+		for (const QString &part : values.value("--surface").split(','))
 		{
-			const int surface = part.toInt(&ok);
-			if (!ok || surface < 0)
+			const int surface = part.trimmed().toInt(&ok);
+			if (part.trimmed().isEmpty() || !ok || surface < 0)
 				return fail(2, Text::tr("--surface takes zero-based surface indexes separated by commas."));
 			surfaces << surface;
 		}
 	}
 	const QString input = positional[2];
 	ModelMesh mesh, high;
+	QByteArray inputBytes;
 	QString error;
-	if (!loadModel(input, &mesh, &error))
+	if (!loadModel(input, &mesh, &error, &inputBytes))
 		return fail(3, error);
 	if (values.contains("--high") && !loadModel(values.value("--high"), &high, &error))
 		return fail(3, error);
@@ -137,7 +140,7 @@ ModelBakeCliResult runModelBake(const QStringList &arguments)
 		if (suffix != "png" && suffix != "tga")
 			return fail(2, Text::tr("--output writes a .png or .tga image."));
 		for (const QString &source : {input, values.value("--high")})
-			if (!source.isEmpty() && QFileInfo(source).absoluteFilePath().compare(target.absoluteFilePath(), Qt::CaseInsensitive) == 0)
+			if (!source.isEmpty() && modelPathsReferToSameFile(source, output))
 				return fail(2, Text::tr("Write the map to another file; the models are never overwritten."));
 		if (target.exists() && !seen.contains("--overwrite"))
 			return fail(1, Text::tr("%1 exists; add --overwrite to replace it.").arg(QDir::toNativeSeparators(output)));
@@ -157,32 +160,44 @@ ModelBakeCliResult runModelBake(const QStringList &arguments)
 			return fail(2, Text::tr("--model-output shades the skin with an ao or lighting map."));
 		if (modelSkinPaintMdlSlot(mesh, shadedSurface) < 0)
 			return fail(2, Text::tr("--model-output shades a model's MDL skin; surface %1 has none.").arg(shadedSurface));
-		if (QFileInfo(modelOutput).absoluteFilePath().compare(QFileInfo(input).absoluteFilePath(), Qt::CaseInsensitive) == 0)
-			return fail(2, Text::tr("Write the map and model to other files; the models are never overwritten."));
+		if (!output.isEmpty() && modelPathsReferToSameFile(output, modelOutput))
+			return fail(2, Text::tr("Write the map and model to separate files."));
+		for (const QString &source : {input, values.value("--high")})
+			if (!source.isEmpty() && modelPathsReferToSameFile(source, modelOutput))
+				return fail(2, Text::tr("Write the map and model to other files; the models are never overwritten."));
 		if (QFileInfo::exists(modelOutput) && !seen.contains("--overwrite"))
 			return fail(1, Text::tr("%1 exists; add --overwrite to replace it.").arg(QDir::toNativeSeparators(modelOutput)));
 	}
 	ModelBakeResult baked;
 	if (!bakeModelMaps(mesh, surfaces, frame, values.contains("--high") ? &high : nullptr, options, &baked, &error))
 		return fail(4, error);
-	if (!dryRun && !modelOutput.isEmpty())
+	QByteArray modelSourceBytes;
+	if (!modelOutput.isEmpty())
 	{
 		ModelMesh editable = mesh;
-		if (!input.endsWith(".mesh.json", Qt::CaseInsensitive))
-		{
-			QFile source(input);
-			if (!source.open(QIODevice::ReadOnly) || !importEditableModel(QFileInfo(input).absoluteFilePath(), source.readAll(), &editable, &error))
-				return fail(4, error);
-		}
+		if (!input.endsWith(".mesh.json", Qt::CaseInsensitive) &&
+			!importEditableModel(QFileInfo(input).absoluteFilePath(), inputBytes, &editable, &error))
+			return fail(4, error);
 		QImage shaded;
 		ModelEdit edit;
 		if (!multiplyModelBakeIntoSkin(modelSurfaceIndexedSkin(editable, shadedSurface), baked.image, options.type, strength, 224, &shaded, &error) ||
 			!modelSkinPaintMdlEdit(editable, shadedSurface, shaded, &edit, &error) || !applyModelEdit(&editable, edit, nullptr, &error))
 			return fail(4, error);
-		const QByteArray source = serializeEditableModel(editable, &error);
+		modelSourceBytes = serializeEditableModel(editable, &error);
+		if (modelSourceBytes.isEmpty())
+			return fail(1, error.isEmpty() ? Text::tr("The model could not be serialised for %1.").arg(QDir::toNativeSeparators(modelOutput)) : error);
+		if (dryRun)
+		{
+			const auto target = inspectModelWriteTarget(modelOutput);
+			if (!target.isValid() || !validateModelWriteTarget(target, &error))
+				return fail(1, target.isValid() ? error : target.error);
+		}
+	}
+	if (!dryRun && !modelOutput.isEmpty())
+	{
 		QSaveFile written(modelOutput);
-		if (source.isEmpty() || !written.open(QIODevice::WriteOnly) || written.write(source) != source.size() || !written.commit())
-			return fail(1, error.isEmpty() ? Text::tr("The model could not be written to %1.").arg(QDir::toNativeSeparators(modelOutput)) : error);
+		if (!written.open(QIODevice::WriteOnly) || written.write(modelSourceBytes) != modelSourceBytes.size() || !written.commit())
+			return fail(1, Text::tr("The model could not be written to %1.").arg(QDir::toNativeSeparators(modelOutput)));
 	}
 	if (!dryRun && !output.isEmpty())
 	{
@@ -205,7 +220,7 @@ ModelBakeCliResult runModelBake(const QStringList &arguments)
 	ModelBakeCliResult result;
 	result.payload = modelBakeResultJson(baked, options);
 	result.payload.insert("dryRun", dryRun);
-	result.payload.insert("written", !dryRun && !output.isEmpty());
+	result.payload.insert("written", !dryRun && (!output.isEmpty() || !modelOutput.isEmpty()));
 	result.payload.insert("output", output.isEmpty() ? QString() : QFileInfo(output).absoluteFilePath());
 	result.payload.insert("high", values.contains("--high"));
 	if (!modelOutput.isEmpty())
@@ -218,12 +233,17 @@ ModelBakeCliResult runModelBake(const QStringList &arguments)
 							.arg(modelBakeTypeDisplayName(options.type))
 							.arg(baked.image.width())
 							.arg(baked.image.height());
-	else
+	else if (!output.isEmpty())
 		result.lines << Text::tr("Baked %1 (%2 x %3, %n texel(s)) to %4.", nullptr, baked.texels)
 							.arg(modelBakeTypeDisplayName(options.type))
 							.arg(baked.image.width())
 							.arg(baked.image.height())
 							.arg(QDir::toNativeSeparators(output));
+	else
+		result.lines << Text::tr("Baked %1 (%2 x %3, %n texel(s)).", nullptr, baked.texels)
+							.arg(modelBakeTypeDisplayName(options.type))
+							.arg(baked.image.width())
+							.arg(baked.image.height());
 	if (!dryRun && !modelOutput.isEmpty())
 		result.lines << Text::tr("Wrote the model with its MDL skin shaded by the map to %1.").arg(QDir::toNativeSeparators(modelOutput));
 	result.lines += baked.notes;

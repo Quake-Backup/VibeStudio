@@ -2,6 +2,7 @@
 #include "core/model_player_import.h"
 #include "app/locale_number.h"
 #include "app/dialog_screen_fit.h"
+#include "app/studio_widgets.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -159,8 +160,11 @@ ModelQ3AnimationDialog::ModelQ3AnimationDialog(const ModelAssembly &assembly, co
 	form->addRow(use);
 	connect(use, &QPushButton::clicked, this, [this] { useSourceClip(); });
 	m_footsteps = combo();
-	for (const auto &value : {"normal", "boot", "flesh", "mech", "energy"})
-		m_footsteps->addItem(QString::fromLatin1(value), QString::fromLatin1(value));
+	m_footsteps->addItem(QCoreApplication::translate("ModelQ3AnimationDialog", "Normal"), QStringLiteral("normal"));
+	m_footsteps->addItem(QCoreApplication::translate("ModelQ3AnimationDialog", "Boot"), QStringLiteral("boot"));
+	m_footsteps->addItem(QCoreApplication::translate("ModelQ3AnimationDialog", "Flesh"), QStringLiteral("flesh"));
+	m_footsteps->addItem(QCoreApplication::translate("ModelQ3AnimationDialog", "Mech"), QStringLiteral("mech"));
+	m_footsteps->addItem(QCoreApplication::translate("ModelQ3AnimationDialog", "Energy"), QStringLiteral("energy"));
 	field(m_footsteps, "q3Footsteps", QCoreApplication::translate("ModelQ3AnimationDialog", "Footsteps"));
 	m_sex = combo();
 	m_sex->addItem(QCoreApplication::translate("ModelQ3AnimationDialog", "Male"), "m");
@@ -168,16 +172,16 @@ ModelQ3AnimationDialog::ModelQ3AnimationDialog(const ModelAssembly &assembly, co
 	m_sex->addItem(QCoreApplication::translate("ModelQ3AnimationDialog", "Neuter"), "n");
 	field(m_sex, "q3Sex", QCoreApplication::translate("ModelQ3AnimationDialog", "Voice set"));
 	const char *headIds[]{"q3HeadX", "q3HeadY", "q3HeadZ"};
+	const QString axisIds[]{QStringLiteral("x"), QStringLiteral("y"), QStringLiteral("z")};
 	const QString headNames[]{QCoreApplication::translate("ModelQ3AnimationDialog", "Head offset X"),
 							  QCoreApplication::translate("ModelQ3AnimationDialog", "Head offset Y"),
 							  QCoreApplication::translate("ModelQ3AnimationDialog", "Head offset Z")};
 	for (int i = 0; i < 3; ++i)
 	{
 		m_head[i] = new QDoubleSpinBox;
-		m_head[i]->setDecimals(12);
 		m_head[i]->setRange(-1000000, 1000000);
 		m_head[i]->setKeyboardTracking(false);
-		m_head[i]->setLayoutDirection(Qt::LeftToRight);
+		styleAxisSpinBox(m_head[i], axisIds[i], QString(), 12);
 		field(m_head[i], headIds[i], headNames[i]);
 	}
 	m_fixedLegs = new QCheckBox(QCoreApplication::translate("ModelQ3AnimationDialog", "Fixed legs"));
@@ -291,10 +295,10 @@ void ModelQ3AnimationDialog::refresh()
 	m_refreshing = true;
 	m_lower->setCurrentIndex(std::max(0, m_lower->findData(m_binding.lowerPart)));
 	m_upper->setCurrentIndex(std::max(0, m_upper->findData(m_binding.upperPart)));
-	m_lowerClip->setCurrentIndex(m_lowerClip->findData(m_binding.lowerAnimation));
-	m_upperClip->setCurrentIndex(m_upperClip->findData(m_binding.upperAnimation));
-	m_footsteps->setCurrentIndex(m_footsteps->findData(m_binding.config.footsteps));
-	m_sex->setCurrentIndex(m_sex->findData(m_binding.config.sex));
+	m_lowerClip->setCurrentIndex(std::max(0, m_lowerClip->findData(m_binding.lowerAnimation)));
+	m_upperClip->setCurrentIndex(std::max(0, m_upperClip->findData(m_binding.upperAnimation)));
+	m_footsteps->setCurrentIndex(std::max(0, m_footsteps->findData(m_binding.config.footsteps)));
+	m_sex->setCurrentIndex(std::max(0, m_sex->findData(m_binding.config.sex)));
 	m_head[0]->setValue(m_binding.config.headOffset.x);
 	m_head[1]->setValue(m_binding.config.headOffset.y);
 	m_head[2]->setValue(m_binding.config.headOffset.z);
@@ -360,7 +364,8 @@ void ModelQ3AnimationDialog::updateStatus()
 												   "upper clips. Game aiming, movement and transition blends are not simulated.")
 					 : QCoreApplication::translate("ModelQ3AnimationDialog",
 												   "Apply to remove native animation. Ordinary per-part playback settings will be used."))
-			  : error);
+			  : error,
+		valid ? LiveStatus::Update : LiveStatus::Problem);
 }
 bool ModelQ3AnimationDialog::setConfigBytes(const QByteArray &bytes, QString *error)
 {
@@ -413,7 +418,7 @@ bool ModelQ3AnimationDialog::importPackageEntry(const QString &path, qsizetype e
 						  QLatin1Char(' ') + m_status->text());
 		return true;
 	}
-	m_status->setText(failure);
+	m_status->setText(failure, LiveStatus::Problem);
 	if (error)
 		*error = failure;
 	return false;
@@ -445,7 +450,8 @@ void ModelQ3AnimationDialog::chooseImportPackage()
 					   : entries[index].virtualPath);
 	if (labels.isEmpty())
 	{
-		m_status->setText(QCoreApplication::translate("ModelQ3AnimationDialog", "The package has no animation.cfg entries."));
+		m_status->setText(QCoreApplication::translate("ModelQ3AnimationDialog", "The package has no animation.cfg entries."),
+						  LiveStatus::Problem);
 		return;
 	}
 	bool accepted = false;
@@ -470,7 +476,8 @@ void ModelQ3AnimationDialog::useSourceClip()
 			{
 				m_status->setText(QCoreApplication::translate("ModelQ3AnimationDialog",
 															  "LEGS_WALKCR must start at the same model frame as TORSO_GESTURE. Adjust the "
-															  "torso anchor before assigning this clip."));
+															  "torso anchor before assigning this clip."),
+								  LiveStatus::Problem);
 				return;
 			}
 			auto &clip = m_binding.config.clips[m_slot];
@@ -479,7 +486,8 @@ void ModelQ3AnimationDialog::useSourceClip()
 			if (source.firstFrame + offset < 0 || source.firstFrame + offset > 1000000)
 			{
 				m_status->setText(QCoreApplication::translate(
-					"ModelQ3AnimationDialog", "This model clip would exceed the native first-frame range. Adjust the leg offset first."));
+					"ModelQ3AnimationDialog", "This model clip would exceed the native first-frame range. Adjust the leg offset first."),
+								  LiveStatus::Problem);
 				return;
 			}
 			clip.firstFrame = source.firstFrame + offset;
@@ -502,7 +510,8 @@ void ModelQ3AnimationDialog::finish(bool exporting)
 	if (exporting && !animation())
 	{
 		m_status->setText(
-			QCoreApplication::translate("ModelQ3AnimationDialog", "Enable native animation before exporting a configuration."));
+			QCoreApplication::translate("ModelQ3AnimationDialog", "Enable native animation before exporting a configuration."),
+			LiveStatus::Problem);
 		return;
 	}
 	m_exportRequested = exporting;

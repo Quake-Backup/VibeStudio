@@ -70,6 +70,8 @@ bool readIndex(const PackageArchiveReader &archive, Index *index, QString *error
 	const auto entries = archive.entries();
 	for (qsizetype i = 0; i < entries.size(); ++i)
 	{
+		if (entries[i].kind != PackageEntryKind::File)
+			continue;
 		const auto &path = entries[i].virtualPath;
 		if (!path.startsWith(QStringLiteral("def/"), Qt::CaseInsensitive) || !path.endsWith(QStringLiteral(".def"), Qt::CaseInsensitive))
 			continue;
@@ -88,9 +90,11 @@ bool readIndex(const PackageArchiveReader &archive, Index *index, QString *error
 			index->entities.insert(key, std::move(entity));
 		}
 		QStringList warnings;
-		for (const auto &decl : parseDoom3ModelDecls(text, &warnings))
+		for (const auto &decl : parseDoom3ModelDecls(text, &warnings, control))
 			if (!index->models.contains(decl.name.toLower()))
 				index->models.insert(decl.name.toLower(), decl);
+		if (!modelWorkCheckpoint(control, ModelWorkPhase::Reading, i, entries.size(), error))
+			return false;
 		for (const auto &warning : std::as_const(warnings))
 			index->warnings << QStringLiteral("%1: %2").arg(path, warning);
 	}
@@ -104,6 +108,9 @@ bool resolved(const Index &index, const QString &name, ModelDoom3EntityDef *resu
 	if (!entity)
 		return fail(error, Text::tr("No entityDef named %1 is in the package's def/ files.").arg(name));
 	*result = *entity;
+	QSet<QString> present;
+	for (const auto &[key, value] : result->keys)
+		present.insert(key.toLower());
 	QSet<QString> seen{name.toLower()};
 	QString parent = entity->value(QStringLiteral("inherit"));
 	while (!parent.isEmpty())
@@ -115,9 +122,23 @@ bool resolved(const Index &index, const QString &name, ModelDoom3EntityDef *resu
 		const auto *base = inherited != index.entities.cend() ? &inherited.value() : nullptr;
 		if (!base)
 			return fail(error, Text::tr("EntityDef %1 inherits %2, which no def/ file defines.").arg(name, parent));
-		for (const auto &[key, value] : base->keys)
-			if (key.compare(QStringLiteral("inherit"), Qt::CaseInsensitive) != 0 && result->value(key).isNull())
-				result->keys.append({key, value});
+		QVector<QPair<QString, QString>> added;
+		QSet<QString> baseAdded;
+		for (qsizetype i = base->keys.size() - 1; i >= 0; --i)
+		{
+			const auto &[key, value] = base->keys[i];
+			const auto lowered = key.toLower();
+			if (lowered != QStringLiteral("inherit") && !present.contains(lowered) && !baseAdded.contains(lowered))
+			{
+				baseAdded.insert(lowered);
+				added.append({key, value});
+			}
+		}
+		for (qsizetype i = added.size() - 1; i >= 0; --i)
+		{
+			present.insert(added[i].first.toLower());
+			result->keys.append(added[i]);
+		}
 		parent = base->value(QStringLiteral("inherit"));
 	}
 	return true;
@@ -231,8 +252,11 @@ bool listModelDoom3Entities(const PackageArchiveReader &archive, QVector<ModelDo
 	if (!readIndex(archive, &index, error, control))
 		return false;
 	QVector<ModelDoom3EntityListing> result;
-	for (const auto &name : std::as_const(index.order))
+	for (qsizetype i = 0; i < index.order.size(); ++i)
 	{
+		if (!modelWorkCheckpoint(control, ModelWorkPhase::Validating, i, index.order.size(), error))
+			return false;
+		const auto &name = index.order[i];
 		ModelDoom3EntityDef entity;
 		if (!resolved(index, name, &entity, nullptr))
 			continue;
@@ -326,7 +350,11 @@ bool importModelDoom3Entity(const PackageArchiveReader &archive, const QString &
 			return fail(error, Text::tr("EntityDef %1 has def_head but no head_joint; Doom 3 stops with an error.").arg(entity.name));
 		if (!jointFrame(jointText, &joint, frame))
 			return fail(error, Text::tr("The body %1 has no joint %2 for the head of %3.").arg(bodyPath, jointText, entity.name));
-		const auto headPath = modelPathFor(index.models, head, nullptr, nullptr);
+		QString headModel = head;
+		ModelDoom3EntityDef headEntity;
+		if (resolved(index, head, &headEntity, nullptr) && !headEntity.value(QStringLiteral("model")).isEmpty())
+			headModel = headEntity.value(QStringLiteral("model"));
+		const auto headPath = modelPathFor(index.models, headModel, nullptr, nullptr);
 		if (headPath.isEmpty())
 			notes << Text::tr("The head %1 names no model declaration or model file in the package, so it is left out.").arg(head);
 		else
@@ -389,6 +417,8 @@ bool importModelDoom3Entity(const PackageArchiveReader &archive, const QString &
 					  "attachments with the placement they have when the actor spawns.");
 	notes.prepend(Text::tr("Opened entityDef %1 from %2: %n part(s) from the package.", nullptr, int(assembly.parts.size()))
 					  .arg(entity.name, entity.sourcePath));
+	if (!validateModelAssembly(assembly, error))
+		return false;
 	result->entity = entity.name;
 	result->assembly = std::move(assembly);
 	result->notes = notes;

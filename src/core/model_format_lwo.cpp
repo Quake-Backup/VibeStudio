@@ -48,6 +48,7 @@
 
 #include <QCoreApplication>
 #include <QHash>
+#include <QSet>
 
 #include <algorithm>
 #include <array>
@@ -296,6 +297,7 @@ struct LwObject {
 	QVector<LwUvMap> uvMaps;
 	QStringList tags;
 	QVector<LwSurfaceSlot> surfaceChunks;
+	QSet<QString> surfaceChunkNames;
 	int pointOffset = 0;
 	int polygonOffset = 0;
 	int tagOffset = 0;
@@ -482,7 +484,7 @@ void fillStaticFrame(ModelMesh* mesh)
 			frame.maxs.x = std::max(frame.maxs.x, p.x);
 			frame.maxs.y = std::max(frame.maxs.y, p.y);
 			frame.maxs.z = std::max(frame.maxs.z, p.z);
-			radius = std::max(radius, std::sqrt(dotF(p, p)));
+			radius = std::max(radius, float(std::sqrt(double(p.x) * p.x + double(p.y) * p.y + double(p.z) * p.z)));
 		}
 	}
 	frame.radius = radius;
@@ -862,14 +864,13 @@ private:
 			}
 			cursor.position = std::min(subEnd + (size & 1), cursor.end);
 		}
-		for (const LwSurfaceSlot& existing : m_object.surfaceChunks) {
-			if (existing.name == slot.name) {
-				return true;
-			}
+		if (m_object.surfaceChunkNames.contains(slot.name)) {
+			return true;
 		}
 		if (m_object.surfaceChunks.size() >= kMaxLwTags) {
 			return fail(QCoreApplication::translate("SlopStudioModelMesh", "The LightWave object declares more surfaces than can be decoded."));
 		}
+		m_object.surfaceChunkNames.insert(slot.name);
 		m_object.surfaceChunks.append(slot);
 		return true;
 	}
@@ -900,20 +901,20 @@ private:
 				.arg(object.narrowUvMaps));
 		}
 
-		// Polygon normals in LightWave space: the cross product of the first
-		// and last edges (lwGetPolyNormals).
+		// Polygon normals in LightWave space: cross product for triangles
+		// (lwGetPolyNormals), and Newell's normal for n-gons so concave
+		// polygons with a reflex vertex 0 stay consistently outward-facing.
 		for (LwPolygon& polygon : object.polygons) {
 			if (!m_work.step()) { return; }
 			if (polygon.count < 3) {
 				continue;
 			}
-			const Vec3d p0 = toD(object.points.at(object.corners.at(polygon.first)));
-			const Vec3d p1 = toD(object.points.at(object.corners.at(polygon.first + 1)));
-			const Vec3d pn = toD(object.points.at(object.corners.at(polygon.first + polygon.count - 1)));
-			polygon.normal = normalisedF(crossD(subD(p1, p0), subD(pn, p0)));
-			if (dotF(polygon.normal, polygon.normal) <= 0.0f && polygon.count > 3) {
-				// Straight first and last edges: use the Newell normal instead, so
-				// the polygon can still be triangulated.
+			if (polygon.count == 3) {
+				const Vec3d p0 = toD(object.points.at(object.corners.at(polygon.first)));
+				const Vec3d p1 = toD(object.points.at(object.corners.at(polygon.first + 1)));
+				const Vec3d pn = toD(object.points.at(object.corners.at(polygon.first + 2)));
+				polygon.normal = normalisedF(crossD(subD(p1, p0), subD(pn, p0)));
+			} else {
 				Vec3d newell;
 				for (int corner = 0; corner < polygon.count; ++corner) {
 					const ModelVec3& a = object.points.at(object.corners.at(polygon.first + corner));

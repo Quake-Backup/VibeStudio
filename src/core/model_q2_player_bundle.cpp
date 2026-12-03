@@ -73,7 +73,7 @@ struct Inputs
 		if (!resolveModelSkinSource(*archive, {reference.source, -1}, &index, error))
 			return false;
 		*label = archive->entries()[index].virtualPath;
-		return ModelArchiveReader(*archive, control).readEntryAt(index, bytes, error, qint64(256) * 1024 * 1024);
+		return ModelArchiveReader(*archive, control).readEntryAt(index, bytes, error, modelFileByteLimit);
 	}
 	bool model(const QString &text, ModelMesh *mesh, QByteArray *sha256, QString *error) const
 	{
@@ -280,6 +280,8 @@ bool prepareModelQ2PlayerBundle(const ModelQ2PlayerOptions &options, const QStri
 			return false;
 		// View weapons share the player's weapon skin.
 		mesh.surfaces[0].skinPaths = {folder + QStringLiteral("weapon.pcx")};
+		if (!options.weaponSkin.isEmpty())
+			mesh.md2SkinSize = weapon.md2SkinSize;
 		if (!md2(mesh, folder + QStringLiteral("w_%1.md2").arg(view.name), QStringLiteral("view-weapon"), hash, view.name))
 			return false;
 	}

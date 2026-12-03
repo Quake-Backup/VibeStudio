@@ -1,4 +1,5 @@
 #include "app/model_primitive_binding_dialog.h"
+#include "app/dialog_screen_fit.h"
 
 #include "core/model_skeleton.h"
 
@@ -57,7 +58,8 @@ ModelPrimitiveBindingDialog::ModelPrimitiveBindingDialog(const ModelMesh &mesh, 
 	for (const auto &existing : mesh.surfaces)
 		m_surfaceNames << existing.name;
 	const QString surfaceName = mesh.surfaces.value(surface).name;
-	auto *layout = new QVBoxLayout(this);
+	auto *outer = new QVBoxLayout(this);
+	auto *layout = addScrollingDialogBody(outer);
 	auto *intro = new QLabel(Text::tr("Surface %1 follows the skeleton. New vertices have no vertex to take weights from, so choose how "
 									  "they follow it.")
 								 .arg(surfaceName));
@@ -102,6 +104,7 @@ ModelPrimitiveBindingDialog::ModelPrimitiveBindingDialog(const ModelMesh &mesh, 
 	for (auto *button : {m_rigid, m_nearest, m_separate})
 		choices->addButton(button);
 	auto *form = new QFormLayout;
+	form->setRowWrapPolicy(QFormLayout::WrapLongRows);
 	form->addRow(m_rigid);
 	form->addRow(Text::tr("Joint"), m_joint);
 	form->addRow(m_nearest);
@@ -120,7 +123,7 @@ ModelPrimitiveBindingDialog::ModelPrimitiveBindingDialog(const ModelMesh &mesh, 
 	m_apply->setObjectName(QStringLiteral("primitiveBindingApply"));
 	m_apply->setText(Text::tr("&Add Primitive"));
 	accessible(m_apply, Text::tr("Add Primitive"), Text::tr("Add the primitive with this binding as one undoable edit."));
-	layout->addWidget(buttons);
+	outer->addWidget(buttons);
 	(binding == ModelNewGeometryBinding::None ? m_separate : binding == ModelNewGeometryBinding::NearestBones ? m_nearest : m_rigid)->setChecked(true);
 	m_ownSurface->setChecked(newSurface);
 	connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
@@ -130,6 +133,20 @@ ModelPrimitiveBindingDialog::ModelPrimitiveBindingDialog(const ModelMesh &mesh, 
 	connect(m_name, &QLineEdit::textChanged, this, [this] { refreshState(); });
 	connect(m_ownSurface, &QCheckBox::toggled, this, [this] { refreshState(); });
 	refreshState();
+	if (auto *body = findChild<QWidget *>(QStringLiteral("dialogBody")))
+	{
+		body->ensurePolished();
+		const QMargins margins = outer->contentsMargins();
+		const int preferredWidth = std::max(560, body->sizeHint().width() + margins.left() + margins.right() + 32);
+		const int contentWidth = std::max(1, preferredWidth - margins.left() - margins.right() - 24);
+		const int bodyHeight = body->hasHeightForWidth() ? body->heightForWidth(contentWidth) : body->sizeHint().height();
+		const int preferredHeight = std::max(440, bodyHeight + buttons->sizeHint().height() + outer->spacing() + margins.top() + margins.bottom() + 24);
+		fitDialogToScreen(this, QSize(preferredWidth, preferredHeight));
+	}
+	else
+	{
+		fitDialogToScreen(this, QSize(560, 440));
+	}
 }
 
 ModelNewGeometryBinding ModelPrimitiveBindingDialog::binding() const
@@ -162,12 +179,12 @@ void ModelPrimitiveBindingDialog::refreshState()
 	bool ready = true;
 	if (separate && name.isEmpty())
 	{
-		m_status->setText(Text::tr("Enter a name for the new surface."));
+		m_status->setText(Text::tr("Enter a name for the new surface."), LiveStatus::Problem);
 		ready = false;
 	}
 	else if (separate && m_surfaceNames.contains(name))
 	{
-		m_status->setText(Text::tr("A surface named %1 already exists. Choose another name.").arg(name));
+		m_status->setText(Text::tr("A surface named %1 already exists. Choose another name.").arg(name), LiveStatus::Problem);
 		ready = false;
 	}
 	else if (unskinned)

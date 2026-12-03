@@ -192,6 +192,8 @@ void ModelEditorTools::focusPanel(bool forward)
 {
 	if (m_shelf)
 		refreshToolBarStop(m_shelf);
+	if (auto *uvBar = m_editor->findChild<QToolBar *>(QStringLiteral("meshUvToolBar")))
+		refreshToolBarStop(uvBar);
 	const auto panels = focusPanels();
 	const int count = int(panels.size()) + 1;
 	const auto panelOf = [&panels, count](const QWidget *widget)
@@ -246,6 +248,7 @@ void ModelEditorTools::makeToolBarKeyboardReachable(QToolBar *bar)
 {
 	if (!bar)
 		return;
+	bar->setProperty("keyboardReachable", true);
 	for (auto *action : bar->actions())
 	{
 		if (auto *button = qobject_cast<QToolButton *>(bar->widgetForAction(action)))
@@ -294,7 +297,7 @@ bool ModelEditorTools::handleControlKey(QObject *watched, QEvent *event)
 	const bool field = m_lastFields && m_lastFields->isAncestorOf(widget);
 	auto *button = qobject_cast<QToolButton *>(widget);
 	auto *bar = button ? qobject_cast<QToolBar *>(button->parentWidget()) : nullptr;
-	const bool barButton = bar && bar == m_shelf;
+	const bool barButton = bar && (bar == m_shelf || bar->property("keyboardReachable").toBool());
 	if (!field && !barButton)
 		return false;
 	if (type == QEvent::FocusIn && barButton)

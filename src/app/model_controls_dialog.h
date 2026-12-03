@@ -5,6 +5,7 @@
 // The editor saves the result as overrides of the profile, so every setting
 // the user leaves alone keeps following the profile.
 
+#include "app/live_status_label.h"
 #include "core/model_editor_controls.h"
 
 #include <QDialog>
@@ -12,7 +13,6 @@
 class QCheckBox;
 class QComboBox;
 class QKeySequenceEdit;
-class QLabel;
 class QLineEdit;
 class QTableWidget;
 
@@ -37,7 +37,7 @@ class ModelControlsDialog final : public QDialog
 	// Keys the key field cannot record: Tab and Shift+Tab move focus out of
 	// it and Esc ends recording, so they are picked here instead.
 	QComboBox *m_specialKey = nullptr;
-	QLabel *m_problems = nullptr;
+	LiveStatusLabel *m_problems = nullptr;
 	// Why the last key change was refused (a reserved focus key), if it was.
 	QString m_refusal;
 	struct Gesture

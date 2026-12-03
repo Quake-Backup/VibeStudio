@@ -136,7 +136,7 @@ bool splitFans(ModelSurface *surface, const ModelGeometricTopology &topology, co
 				int target = corner;
 				for (int other : corners)
 					if (other < target && surface->texCoords[other].u == surface->texCoords[corner].u &&
-						surface->texCoords[other].v == surface->texCoords[corner].v)
+						surface->texCoords[other].v == surface->texCoords[corner].v && sameModelSkinWeights(*surface, other, corner))
 						target = other;
 				if (target != corner)
 				{
@@ -188,18 +188,39 @@ bool splitFans(ModelSurface *surface, const ModelGeometricTopology &topology, co
 	}
 	for (int v : std::as_const(touched))
 		markModelVertexOriginNormals(surface, v);
-	// Seam marks follow split copies onto the edges they now form.
-	if (mark && !surface->uvSeams.isEmpty())
+	// Seam marks follow split or welded copies onto the edges they now form.
+	if (!surface->uvSeams.isEmpty())
 	{
-		QHash<int, int> original;
-		for (const auto &remap : std::as_const(remaps))
-			for (auto it = remap.cbegin(); it != remap.cend(); ++it)
-				original.insert(it.value(), it.key());
-		const auto seams = surface->uvSeams;
-		for (const auto &t : std::as_const(surface->triangles))
-			for (const auto &[p, q] : {std::pair{t.a, t.b}, std::pair{t.b, t.c}, std::pair{t.c, t.a}})
-				if ((original.contains(p) || original.contains(q)) && seams.contains(modelEdge(original.value(p, p), original.value(q, q))))
-					surface->uvSeams.insert(modelEdge(p, q));
+		if (mark)
+		{
+			QHash<int, int> original;
+			for (const auto &remap : std::as_const(remaps))
+				for (auto it = remap.cbegin(); it != remap.cend(); ++it)
+					original.insert(it.value(), it.key());
+			const auto seams = surface->uvSeams;
+			for (const auto &t : std::as_const(surface->triangles))
+				for (const auto &[p, q] : {std::pair{t.a, t.b}, std::pair{t.b, t.c}, std::pair{t.c, t.a}})
+					if ((original.contains(p) || original.contains(q)) && seams.contains(modelEdge(original.value(p, p), original.value(q, q))))
+						surface->uvSeams.insert(modelEdge(p, q));
+		}
+		else
+		{
+			QHash<int, int> replaced;
+			for (const auto &remap : std::as_const(remaps))
+				for (auto it = remap.cbegin(); it != remap.cend(); ++it)
+					replaced.insert(it.key(), it.value());
+			if (!replaced.isEmpty())
+			{
+				const auto seams = surface->uvSeams;
+				for (const auto &edge : seams)
+				{
+					const int a = replaced.value(edge.first, edge.first);
+					const int b = replaced.value(edge.second, edge.second);
+					if (a != b && (a != edge.first || b != edge.second))
+						surface->uvSeams.insert(modelEdge(a, b));
+				}
+			}
+		}
 	}
 	pruneSeams(surface);
 	return work.check();

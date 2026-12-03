@@ -77,19 +77,26 @@ class RecoveryDialog final : public QDialog
 		fitDialogToScreen(this, QSize(std::max(720, fontMetrics().averageCharWidth() * 70), std::max(480, fontMetrics().lineSpacing() * 24)));
 		auto result = std::make_shared<ModelRecoveryScan>();
 		auto states = std::make_shared<QVector<ModelRecoverySourceState>>();
+		auto drafts = std::make_shared<QVector<QVector<ModelSessionDraft>>>();
 		start(
 			QCoreApplication::translate("SlopStudioModelRecovery", "Reading local recovery copies…"),
-			[result, states, directory = m_directory]
+			[result, states, drafts, directory = m_directory]
 			{
 				*result = listModelRecoveries(directory, interrupted);
-				// Whether each copy's source still holds what the copy started from.
+				// Whether each copy's source still holds what the copy started from,
+				// plus any staged session drafts beside each copy.
 				for (const auto &record : std::as_const(result->records))
+				{
 					states->append(modelRecoverySourceState(record, interrupted));
+					drafts->append(interrupted() ? QVector<ModelSessionDraft>{}
+												 : inspectModelSessionDrafts(QFileInfo(record.path).absolutePath(), record.id));
+				}
 			},
-			[this, result, states]
+			[this, result, states, drafts]
 			{
 				m_records = result->records;
 				m_states = *states;
+				m_drafts = *drafts;
 				for (int i = 0; i < m_records.size(); ++i)
 				{
 					const auto &record = m_records.at(i);
@@ -153,6 +160,7 @@ class RecoveryDialog final : public QDialog
 	QString m_directory;
 	QVector<ModelRecoveryRecord> m_records;
 	QVector<ModelRecoverySourceState> m_states;
+	QVector<QVector<ModelSessionDraft>> m_drafts;
 	QListWidget *m_list = nullptr;
 	QPlainTextEdit *m_details = nullptr;
 	QProgressBar *m_progress = nullptr;
@@ -238,10 +246,13 @@ class RecoveryDialog final : public QDialog
 		const int row = m_list->currentItem() ? m_list->currentItem()->data(Qt::UserRole).toInt() : -1;
 		QString state = row >= 0 && row < m_states.size() ? modelRecoverySourceStateText(m_states.at(row)) : QString();
 		// Weight strokes or curves staged when the studio stopped (core/model_session_draft.h).
-		for (const auto &draft : inspectModelSessionDrafts(QFileInfo(record->path).absolutePath(), record->id))
-			state += QLatin1Char('\n') + QCoreApplication::translate("SlopStudioModelRecovery",
-																	 "Staged but not applied: %1. Restoring offers it for review.")
-											  .arg(modelSessionDraftSummary(draft));
+		if (row >= 0 && row < m_drafts.size())
+		{
+			for (const auto &draft : m_drafts.at(row))
+				state += QLatin1Char('\n') + QCoreApplication::translate("SlopStudioModelRecovery",
+																		 "Staged but not applied: %1. Restoring offers it for review.")
+												  .arg(modelSessionDraftSummary(draft));
+		}
 		m_details->setPlainText(
 			record->isValid()
 				? QCoreApplication::translate(

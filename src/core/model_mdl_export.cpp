@@ -89,40 +89,102 @@ struct Layout
 };
 bool buildLayout(const ModelMesh &mesh, Layout *layout, ModelExportReport *report, QString *error, ModelWorkProgress &work)
 {
+	if (mesh.surfaces.isEmpty() || mesh.frames.isEmpty())
+	{
+		failure(error, QCoreApplication::translate("SlopStudioModelMdl", "The MDL layout needs at least one surface and one frame."));
+		return false;
+	}
 	const auto &surface = mesh.surfaces.first();
 	const int width = mesh.mdl.skinSize.width(), height = mesh.mdl.skinSize.height();
-	QHash<QByteArray, int> identities, coordinates;
+	if (surface.vertexCount < 0 || surface.texCoords.size() != surface.vertexCount || surface.frames.size() != mesh.frames.size())
+	{
+		failure(error, QCoreApplication::translate("SlopStudioModelMdl", "The MDL surface arrays do not match its vertex or frame count."));
+		return false;
+	}
+	for (const auto &frame : surface.frames)
+	{
+		if (frame.positions.size() != surface.vertexCount || frame.normals.size() != surface.vertexCount)
+		{
+			failure(error, QCoreApplication::translate("SlopStudioModelMdl", "The MDL surface pose arrays do not match its vertex count."));
+			return false;
+		}
+	}
+	for (const auto &triangle : surface.triangles)
+	{
+		if (triangle.a < 0 || triangle.a >= surface.vertexCount || triangle.b < 0 || triangle.b >= surface.vertexCount ||
+			triangle.c < 0 || triangle.c >= surface.vertexCount)
+		{
+			failure(error, QCoreApplication::translate("SlopStudioModelMdl", "An MDL triangle references a vertex outside the surface."));
+			return false;
+		}
+	}
+	const auto hashFloat = [](quint64 h, float value) -> quint64
+	{
+		quint32 bits = 0;
+		std::memcpy(&bits, &value, sizeof(bits));
+		return (h ^ bits) * 1099511628211ULL;
+	};
+	const auto hashVec = [&](quint64 h, const ModelVec3 &vec) -> quint64
+	{
+		h = hashFloat(h, vec.x);
+		h = hashFloat(h, vec.y);
+		return hashFloat(h, vec.z);
+	};
+	const auto sameVecBits = [](const ModelVec3 &a, const ModelVec3 &b)
+	{
+		return std::memcmp(&a, &b, sizeof(ModelVec3)) == 0;
+	};
+	const auto sameVertexTrack = [&](int a, int b)
+	{
+		for (int f = 0; f < mesh.frames.size(); ++f)
+		{
+			if (!sameVecBits(surface.frames[f].positions[a], surface.frames[f].positions[b]) ||
+				!sameVecBits(surface.frames[f].normals[a], surface.frames[f].normals[b]))
+			{
+				return false;
+			}
+		}
+		return true;
+	};
+	QHash<quint64, QVector<QPair<int, int>>> identityBuckets;
+	int identityCount = 0;
+	QHash<QByteArray, int> coordinates;
 	QVector<Corner> corners;
 	QVector<int> sourceCorner;
+	sourceCorner.reserve(surface.vertexCount);
 	for (int v = 0; v < surface.vertexCount; ++v)
 	{
 		if (!work.step())
 		{
 			return false;
 		}
-		QByteArray key(mesh.frames.size() * 24, '\0');
+		quint64 hash = 14695981039346656037ULL;
 		for (int f = 0; f < mesh.frames.size(); ++f)
 		{
 			if (!work.step())
 			{
 				return false;
 			}
-			vector(key, f * 24, surface.frames[f].positions[v]);
-			vector(key, f * 24 + 12, surface.frames[f].normals[v]);
+			hash = hashVec(hash, surface.frames[f].positions[v]);
+			hash = hashVec(hash, surface.frames[f].normals[v]);
 		}
-		int identity;
-		const auto found = identities.constFind(key);
-		if (found == identities.cend())
+		int identity = -1;
+		auto &bucket = identityBuckets[hash];
+		for (const auto &entry : std::as_const(bucket))
 		{
-			identity = identities.size();
-			identities.insert(key, identity);
+			if (sameVertexTrack(entry.first, v))
+			{
+				identity = entry.second;
+				break;
+			}
 		}
-		else
+		if (identity < 0)
 		{
-			identity = found.value();
+			identity = identityCount++;
+			bucket.append({v, identity});
 		}
 		const auto uv = surface.texCoords[v];
-		if (uv.u < 0 || uv.u > 1 || uv.v < 0 || uv.v > 1)
+		if (!std::isfinite(uv.u) || !std::isfinite(uv.v) || uv.u < 0 || uv.u > 1 || uv.v < 0 || uv.v > 1)
 		{
 			failure(error, QCoreApplication::translate("SlopStudioModelMdl", "MDL UV vertex %1 lies outside the 0–1 skin tile.").arg(v));
 			return false;
@@ -235,7 +297,7 @@ std::array<double, 3> faceNormal(ModelVec3 a, ModelVec3 b, ModelVec3 c)
 
 bool modelMdlVertexCounts(const ModelMesh &mesh, int *stored, int *render, QString *error, const ModelWorkControl &control)
 {
-	if (!mesh.mdl.enabled || mesh.surfaces.size() != 1 || mesh.mdl.skinSize.width() < 1 || mesh.mdl.skinSize.height() < 1)
+	if (!stored || !render || !mesh.mdl.enabled || mesh.surfaces.size() != 1 || mesh.mdl.skinSize.width() < 1 || mesh.mdl.skinSize.height() < 1)
 	{
 		failure(error, QCoreApplication::translate("SlopStudioModelMdl", "The MDL layout needs MDL settings and one surface."));
 		return false;

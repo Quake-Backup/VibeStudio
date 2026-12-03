@@ -72,6 +72,7 @@ struct Doom3ModelDecl {
 // (entityDef, skin, ...) are skipped; frame commands inside anim blocks
 // become animation events, one per `frame` line (the command and the words
 // after it on that line). Problems go to `warnings` with their line numbers.
-[[nodiscard]] QVector<Doom3ModelDecl> parseDoom3ModelDecls(const QString& text, QStringList* warnings = nullptr);
+[[nodiscard]] QVector<Doom3ModelDecl> parseDoom3ModelDecls(const QString& text, QStringList* warnings = nullptr,
+	const ModelWorkControl& control = {});
 
 } // namespace slopstudio

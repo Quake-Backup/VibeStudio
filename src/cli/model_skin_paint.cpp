@@ -104,6 +104,16 @@ ModelSkinPaintCliResult runModelSkinPaint(const QStringList &arguments)
 	if (!document.isObject() ||
 		!parseModelSkinPaintStrokes(document.object(), &camera, &strokes, &error, QFileInfo(values.value("--strokes")).absolutePath()))
 		return fail(2, error.isEmpty() ? Text::tr("The strokes file is not a JSON object.") : error);
+	// Validate --size even when --texture or an embedded skin overrides it.
+	QSize blankSize(256, 256);
+	if (values.contains("--size"))
+	{
+		const auto parts = values.value("--size").toLower().split('x');
+		bool w = false, h = false;
+		blankSize = parts.size() == 2 ? QSize(parts[0].toInt(&w), parts[1].toInt(&h)) : QSize();
+		if (!w || !h || blankSize.width() < 1 || blankSize.height() < 1 || blankSize.width() > 4096 || blankSize.height() > 4096)
+			return fail(2, Text::tr("--size takes WIDTHxHEIGHT up to 4096x4096."));
+	}
 	// The skin: --texture, else the model's own indexed skin, else blank.
 	QImage skin;
 	if (values.contains("--texture"))
@@ -117,27 +127,23 @@ ModelSkinPaintCliResult runModelSkinPaint(const QStringList &arguments)
 	}
 	else
 	{
-		QSize size(256, 256);
-		if (values.contains("--size"))
-		{
-			const auto parts = values.value("--size").toLower().split('x');
-			bool w = false, h = false;
-			size = parts.size() == 2 ? QSize(parts[0].toInt(&w), parts[1].toInt(&h)) : QSize();
-			if (!w || !h || size.width() < 1 || size.height() < 1 || size.width() > 4096 || size.height() > 4096)
-				return fail(2, Text::tr("--size takes WIDTHxHEIGHT up to 4096x4096."));
-		}
-		skin = QImage(size, QImage::Format_ARGB32);
+		skin = QImage(blankSize, QImage::Format_ARGB32);
 		skin.fill(Qt::white);
 	}
 	const QString output = values.value("--output");
 	const QFileInfo target(output);
+	const QString outputSuffix = target.suffix().toLower();
+	if (outputSuffix != QStringLiteral("png") && outputSuffix != QStringLiteral("tga"))
+		return fail(2, Text::tr("--output writes a .png or .tga image."));
 	const QString modelOutput = values.value("--model-output");
+	if (!modelOutput.isEmpty() && modelPathsReferToSameFile(output, modelOutput))
+		return fail(2, Text::tr("Write the painted skin and model to separate files."));
 	for (const QString &written : {output, modelOutput})
 	{
 		if (written.isEmpty())
 			continue;
 		for (const QString &source : {input, values.value("--strokes"), values.value("--texture")})
-			if (!source.isEmpty() && QFileInfo(source).absoluteFilePath().compare(QFileInfo(written).absoluteFilePath(), Qt::CaseInsensitive) == 0)
+			if (!source.isEmpty() && modelPathsReferToSameFile(source, written))
 				return fail(2, Text::tr("Write the painted skin and model to other files; the inputs are never overwritten."));
 		if (QFileInfo::exists(written) && !seen.contains("--overwrite"))
 			return fail(1, Text::tr("%1 exists; add --overwrite to replace it.").arg(QDir::toNativeSeparators(written)));
@@ -178,7 +184,9 @@ ModelSkinPaintCliResult runModelSkinPaint(const QStringList &arguments)
 		texels += painted.texels;
 		dirty = dirty.united(painted.dirty);
 	}
-	// Back into the model: the MDL skin member replaced as one edit.
+	// Prepare both payloads before committing either file so an encoding error
+	// never leaves a half-updated output pair on disk.
+	QByteArray modelSource;
 	if (!modelOutput.isEmpty())
 	{
 		ModelMesh editable = mesh;
@@ -188,13 +196,12 @@ ModelSkinPaintCliResult runModelSkinPaint(const QStringList &arguments)
 		ModelEdit edit;
 		if (!modelSkinPaintMdlEdit(editable, surface, skin, &edit, &error) || !applyModelEdit(&editable, edit, nullptr, &error))
 			return fail(4, error);
-		const QByteArray source = serializeEditableModel(editable, &error);
-		QSaveFile savedModel(modelOutput);
-		if (source.isEmpty() || !savedModel.open(QIODevice::WriteOnly) || savedModel.write(source) != source.size() || !savedModel.commit())
-			return fail(1, error.isEmpty() ? Text::tr("The model could not be written to %1.").arg(QDir::toNativeSeparators(modelOutput)) : error);
+		modelSource = serializeEditableModel(editable, &error);
+		if (modelSource.isEmpty())
+			return fail(1, error.isEmpty() ? Text::tr("The model could not be serialised for %1.").arg(QDir::toNativeSeparators(modelOutput)) : error);
 	}
 	QByteArray encoded;
-	if (target.suffix().compare("tga", Qt::CaseInsensitive) == 0)
+	if (outputSuffix == QStringLiteral("tga"))
 	{
 		TextureExportOptions options;
 		options.format = TextureExportFormat::Targa;
@@ -204,8 +211,22 @@ ModelSkinPaintCliResult runModelSkinPaint(const QStringList &arguments)
 		encoded = result.bytes;
 	}
 	QSaveFile saved(output);
-	if (!saved.open(QIODevice::WriteOnly) || !(encoded.isEmpty() ? skin.save(&saved, "PNG") : saved.write(encoded) == encoded.size()) || !saved.commit())
+	if (!saved.open(QIODevice::WriteOnly) || !(encoded.isEmpty() ? skin.save(&saved, "PNG") : saved.write(encoded) == encoded.size()))
 		return fail(1, Text::tr("The painted skin could not be written to %1.").arg(QDir::toNativeSeparators(output)));
+	QSaveFile savedModel(modelOutput);
+	if (!modelOutput.isEmpty() && (!savedModel.open(QIODevice::WriteOnly) || savedModel.write(modelSource) != modelSource.size()))
+	{
+		saved.cancelWriting();
+		return fail(1, Text::tr("The model could not be written to %1.").arg(QDir::toNativeSeparators(modelOutput)));
+	}
+	if (!saved.commit())
+	{
+		if (!modelOutput.isEmpty())
+			savedModel.cancelWriting();
+		return fail(1, Text::tr("The painted skin could not be written to %1.").arg(QDir::toNativeSeparators(output)));
+	}
+	if (!modelOutput.isEmpty() && !savedModel.commit())
+		return fail(1, Text::tr("The model could not be written to %1.").arg(QDir::toNativeSeparators(modelOutput)));
 	ModelSkinPaintCliResult result;
 	result.payload = QJsonObject{{"surface", surface},
 		{"frame", frame},

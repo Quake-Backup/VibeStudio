@@ -1,4 +1,5 @@
 #include "app/model_skeletal_working_set_dialog.h"
+#include "app/dialog_screen_fit.h"
 
 #include <QComboBox>
 #include <QCoreApplication>
@@ -194,7 +195,7 @@ ModelSkeletalWorkingSetDialog::ModelSkeletalWorkingSetDialog(const ModelMesh &me
 		m_showDetails->setAccessibleName(QString(m_showDetails->text()).remove(QLatin1Char('&')));
 	});
 	refresh();
-	resize(std::max(640, fontMetrics().averageCharWidth() * 80), 560);
+	fitDialogToScreen(this, QSize(std::max(640, fontMetrics().averageCharWidth() * 80), 560));
 }
 
 QVector<int> ModelSkeletalWorkingSetDialog::checkedClips() const

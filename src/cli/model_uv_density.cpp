@@ -242,7 +242,7 @@ ModelToolsCliResult runModelUvDensity(const QStringList &args)
 						.arg(edit.selection.surface)
 						.arg(before.density, 0, 'g', 9)
 						.arg(before.islands.size())
-						.arg(width)
+						.arg(o.textureSize.width())
 						.arg(o.textureSize.height())
 						.arg(o.referenceFrame);
 	for (int i = 0; i < before.islands.size(); ++i)

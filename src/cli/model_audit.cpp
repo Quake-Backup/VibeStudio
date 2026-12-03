@@ -1,5 +1,6 @@
 #include "cli/model_audit.h"
 #include "core/model_audit.h"
+#include "core/model_file_io.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -69,10 +70,10 @@ ModelAuditCliResult runModelAudit(const QStringList &arguments)
 				ids << capability.id;
 			return ids;
 		}();
-		for (const QString &format : values.value("--formats").split(',', Qt::SkipEmptyParts))
+		for (const QString &format : values.value("--formats").split(','))
 		{
 			const auto id = format.trimmed().toLower();
-			if (!known.contains(id))
+			if (id.isEmpty() || !known.contains(id))
 				return fail(2, Text::tr("Unknown model format %1; model formats lists them.").arg(format));
 			options.formats << id;
 		}
@@ -96,9 +97,18 @@ ModelAuditCliResult runModelAudit(const QStringList &arguments)
 	if (!reportPath.isEmpty())
 	{
 		const QFileInfo target(reportPath), source(path);
-		const QString targetPath = target.absoluteFilePath(), sourcePath = source.absoluteFilePath();
-		if (targetPath.compare(sourcePath, Qt::CaseInsensitive) == 0 ||
-			(source.isDir() && targetPath.startsWith(sourcePath + QLatin1Char('/'), Qt::CaseInsensitive)))
+		const QString resolvedSource = source.canonicalFilePath().isEmpty() ? QDir::cleanPath(source.absoluteFilePath()) : QDir::cleanPath(source.canonicalFilePath());
+		QString resolvedTarget = target.canonicalFilePath();
+		if (resolvedTarget.isEmpty())
+		{
+			const QFileInfo parentDir(target.absolutePath());
+			const QString parentCanon = parentDir.canonicalFilePath();
+			resolvedTarget = QDir::cleanPath((parentCanon.isEmpty() ? target.absolutePath() : parentCanon) + QLatin1Char('/') + target.fileName());
+		}
+		const QString sourcePrefix = resolvedSource.endsWith(QLatin1Char('/')) ? resolvedSource : resolvedSource + QLatin1Char('/');
+		if (modelPathsReferToSameFile(reportPath, path) ||
+			(source.isDir() && (resolvedTarget.compare(resolvedSource, Qt::CaseInsensitive) == 0 ||
+								resolvedTarget.startsWith(sourcePrefix, Qt::CaseInsensitive))))
 			return fail(2, Text::tr("Write the --report outside the audited package or folder; the audit never writes into its source."));
 		if (target.exists() && !seen.contains("--overwrite"))
 			return fail(1, Text::tr("%1 exists; add --overwrite to replace it.").arg(QDir::toNativeSeparators(reportPath)));

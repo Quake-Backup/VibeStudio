@@ -1,5 +1,6 @@
 #include "app/model_lod_dialog.h"
 
+#include "app/dialog_screen_fit.h"
 #include "app/locale_number.h"
 #include "app/model_editor_dialog.h"
 #include "app/model_editor_tools.h"
@@ -170,7 +171,7 @@ ModelLodDialog::ModelLodDialog(ModelEditorDialog *editor) : QDialog(editor), m_e
 			});
 	const auto stored = document.mesh().detailLevels;
 	setRecipe(stored.isEmpty() ? modelLodGeneratedRecipe(std::min(2, loaded), 0.5) : stored);
-	resize(760, 720);
+	fitDialogToScreen(this, QSize(760, 720));
 	m_count->setFocus(Qt::OtherFocusReason);
 }
 
@@ -211,18 +212,22 @@ QVector<ModelLodRecipeLevel> ModelLodDialog::recipe() const
 
 void ModelLodDialog::setRecipe(const QVector<ModelLodRecipeLevel> &recipe)
 {
-	m_count->setValue(std::min(int(recipe.size()), m_count->maximum()));
-	for (int index = 0; index < recipe.size() && index < m_rows.size(); ++index)
 	{
-		const auto &level = recipe.at(index);
-		auto &row = m_rows[index];
-		row.mode->setCurrentIndex(!level.generated ? HandMade : level.targetTriangles > 0 ? Triangles : Ratio);
-		if (level.generated && level.targetTriangles == 0)
-			row.ratio->setValue(level.ratio);
-		if (level.targetTriangles > 0)
-			row.triangles->setValue(level.targetTriangles);
-		row.source->setText(!m_baseDirectory.isEmpty() && QFileInfo(level.source).isAbsolute() ? QDir(m_baseDirectory).relativeFilePath(level.source)
-																							   : level.source);
+		const QSignalBlocker countBlock(m_count);
+		m_count->setValue(std::min(int(recipe.size()), m_count->maximum()));
+		for (int index = 0; index < recipe.size() && index < m_rows.size(); ++index)
+		{
+			const auto &level = recipe.at(index);
+			auto &row = m_rows[index];
+			const QSignalBlocker modeBlock(row.mode), ratioBlock(row.ratio), triBlock(row.triangles), srcBlock(row.source);
+			row.mode->setCurrentIndex(!level.generated ? HandMade : level.targetTriangles > 0 ? Triangles : Ratio);
+			if (level.generated && level.targetTriangles == 0)
+				row.ratio->setValue(level.ratio);
+			if (level.targetTriangles > 0)
+				row.triangles->setValue(level.targetTriangles);
+			row.source->setText(!m_baseDirectory.isEmpty() && QFileInfo(level.source).isAbsolute() ? QDir(m_baseDirectory).relativeFilePath(level.source)
+																								   : level.source);
+		}
 	}
 	controlsChanged();
 }
@@ -411,6 +416,16 @@ bool ModelLodDialog::exportTo(const QString &basePath, QString *error)
 	}
 	previewLevel(0);
 	return m_editor->tools()->exportDetailLevels(basePath, m_reviewedRecipe, error);
+}
+
+void ModelLodDialog::reject()
+{
+	if (m_editor->operationBusy())
+	{
+		m_editor->cancelOperation();
+		return;
+	}
+	QDialog::reject();
 }
 
 void ModelLodDialog::done(int result)

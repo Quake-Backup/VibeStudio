@@ -425,6 +425,24 @@ void checkCli(const QString &executable, const QString &directory)
 	for (const auto *id : {"mdl", "md2", "md3", "mdc", "mds", "mdm", "mdx", "mdr", "glm", "gla", "iqm", "md5mesh", "md5anim", "lwo", "ase", "studio-mdl",
 						   "hexen2-mdl", "fm", "kvx", "obj"})
 		expect(ids.contains(QString::fromLatin1(id)), "model formats lists every format");
+	// Family aliases (`models`, `mesh`), strict option/positional parsing, and pre-mutation --export overwrite check.
+	const auto aliasProfiles = run({QStringLiteral("models"), QStringLiteral("profiles"), QStringLiteral("--json")}, &code);
+	expect(code == 0 && aliasProfiles.value(QStringLiteral("profiles")).toArray().size() == 4, "models alias dispatches model profiles");
+	const auto meshControls = run({QStringLiteral("mesh"), QStringLiteral("controls"), QStringLiteral("--profile"), QStringLiteral("blender"), QStringLiteral("--json")}, &code);
+	expect(code == 0 && meshControls.value(QStringLiteral("profile")).toObject().value(QStringLiteral("id")).toString() == QStringLiteral("blender"),
+		   "mesh alias dispatches model controls");
+	run({QStringLiteral("model"), QStringLiteral("profiles"), QStringLiteral("-x")}, &code);
+	expect(code == 2, "model profiles rejects unknown single-dash flag");
+	run({QStringLiteral("model"), QStringLiteral("profiles"), QStringLiteral("extra")}, &code);
+	expect(code == 2, "model profiles rejects extra positional arguments");
+	run({QStringLiteral("model"), QStringLiteral("controls"), QStringLiteral("--profile"), QStringLiteral("blender"), QStringLiteral("--select")}, &code);
+	expect(code == 0 && StudioSettings(settings, StudioSettings::AccessMode::ReadOnly).modelEditorProfileId() == QStringLiteral("blender"),
+		   "select blender before export overwrite check");
+	run({QStringLiteral("model"), QStringLiteral("controls"), QStringLiteral("--profile"), QStringLiteral("3ds-max"), QStringLiteral("--select"),
+		 QStringLiteral("--export"), exported},
+		&code);
+	expect(code == 2 && StudioSettings(settings, StudioSettings::AccessMode::ReadOnly).modelEditorProfileId() == QStringLiteral("blender"),
+		   "refused --export overwrite does not mutate selected profile");
 }
 } // namespace
 

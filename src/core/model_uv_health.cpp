@@ -394,8 +394,10 @@ bool inspectModelUvHealth(const ModelMesh &mesh, int surface, const ModelUvHealt
 					for (int v : {t.a, t.b, t.c})
 					{
 						const auto uv = source.texCoords[v];
-						const int s = std::clamp(int(std::floor(double(uv.u) * width)), 0, width - 1);
-						const int r = std::clamp(int(std::floor(double(uv.v) * height)), 0, height - 1);
+						if (!std::isfinite(uv.u) || !std::isfinite(uv.v) || uv.u < 0 || uv.u > 1 || uv.v < 0 || uv.v > 1)
+							continue;
+						const int s = int(std::clamp(std::floor(double(uv.u) * width), 0.0, double(width - 1)));
+						const int r = int(std::clamp(std::floor(double(uv.v) * height), 0.0, double(height - 1)));
 						usedTexel[r * width + s] = true;
 					}
 					rasterizeModelUvTriangle(modelUvPixel(source.texCoords[t.a], width, height),

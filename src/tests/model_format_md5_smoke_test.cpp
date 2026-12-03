@@ -896,6 +896,13 @@ void testMalformed()
 		}
 	}
 	expect(inconsistent == 0, "random damage yields an error or a consistent mesh");
+
+	// Huge numAnimatedComponents / numFrames product must fail cleanly (int64 overflow check).
+	{
+		const QByteArray overflowAnim = replaced(kWalkAnim, "numAnimatedComponents 4", "numAnimatedComponents 2147483647");
+		const ModelMesh rejected = decodeModelMesh(animPath, overflowAnim);
+		expect(!rejected.error.isEmpty() && !rejected.geometryAvailable, "md5anim rejects numFrames * numAnimatedComponents overflow");
+	}
 }
 
 void testDeclarations()

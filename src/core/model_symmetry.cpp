@@ -41,10 +41,10 @@ const char *axisName(int axis)
 }
 // Every face of the pieces (faces joined through shared geometric vertices)
 // that contain one of the seed faces.
-QSet<int> pieceFaces(const ModelSurface &surface, const QSet<int> &seeds)
+QSet<int> pieceFaces(const ModelSurface &surface, const QSet<int> &seeds, const ModelWorkControl &control = {})
 {
 	ModelGeometricTopology topology;
-	if (!buildModelGeometricTopology(surface, &topology))
+	if (!buildModelGeometricTopology(surface, &topology, nullptr, control))
 		return {};
 	QSet<int> faces, groups;
 	QVector<int> stack(seeds.cbegin(), seeds.cend());
@@ -426,7 +426,7 @@ bool mirrorFaces(ModelMesh *mesh, const ModelEdit &edit, ModelSelection *selecti
 		return fail(error, SymmetryText::tr("Mirror skinned faces across the model's own planes: put the mirror point (the 3D cursor) on the %1 = 0 plane.")
 							   .arg(QLatin1String(axisName(axis))));
 	ModelGeometricTopology topology;
-	if (!buildModelGeometricTopology(surface, &topology, error))
+	if (!buildModelGeometricTopology(surface, &topology, error, work.control()))
 		return false;
 	QSet<int> groups;
 	for (int face : selection->faces)

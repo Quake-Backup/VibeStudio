@@ -14,7 +14,7 @@ void ModelViewport::setSkinPaintHandler(std::function<bool(ModelViewportStrokePh
 	}
 	m_skinPainting = false;
 	m_skinPaintHandler = std::move(handler);
-	setCursor(m_skinPaintHandler ? Qt::CrossCursor : Qt::ArrowCursor);
+	restoreIdleCursor();
 }
 
 void ModelViewport::cancelSkinPaintStroke()

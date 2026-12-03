@@ -46,6 +46,7 @@ QWidget *ModelEditorDialog::createUvView()
 	auto *layout = new QVBoxLayout(page);
 	layout->setContentsMargins(0, 0, 0, 0);
 	auto *tools = new QToolBar;
+	tools->setObjectName(QStringLiteral("meshUvToolBar"));
 	tools->setAccessibleName(QCoreApplication::translate("SlopStudioModelEditor", "UV view controls"));
 	m_uv = new ModelUvView;
 	m_uv->setObjectName(QStringLiteral("meshUvPreview"));
@@ -287,7 +288,7 @@ QWidget *ModelEditorDialog::createUvView()
 				QString error;
 				if (!applyEdit(edit, &error))
 				{
-					m_status->setText(error);
+					m_status->setText(error, LiveStatus::Problem);
 				}
 			});
 	return page;
@@ -340,6 +341,7 @@ void ModelEditorDialog::addUvControls(QFormLayout *surface)
 	{
 		if (m_uvAtlasSquare->isChecked())
 		{
+			const QSignalBlocker block(m_uvAtlasHeight);
 			m_uvAtlasHeight->setValue(m_uvAtlasResolution->value());
 		}
 		m_uvAtlasHeight->setEnabled(!m_uvAtlasSquare->isChecked());
@@ -999,6 +1001,12 @@ void ModelEditorDialog::selectUvIslands()
 			[](ModelDocument &candidate, QString *failure, const ModelWorkControl &control)
 			{
 				auto selected = candidate.selection();
+				if (selected.surface < 0 || selected.surface >= candidate.mesh().surfaces.size())
+				{
+					if (failure)
+						*failure = QCoreApplication::translate("SlopStudioModelEditor", "Select a surface first.");
+					return false;
+				}
 				const auto &surface = candidate.mesh().surfaces[selected.surface];
 				ModelUvTopology topology;
 				QSet<int> faces;

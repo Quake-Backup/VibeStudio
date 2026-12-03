@@ -155,13 +155,16 @@ void cylinder(Built &b, double sx, double sy, double sz, int n, bool cone)
 void uvSphere(Built &b, double hx, double hy, double hz, int n, int rings)
 {
 	const int first = b.positions.size();
+	QVector<int> rowStart(rings + 1);
 	for (int j = 0; j <= rings; ++j)
 	{
+		rowStart[j] = b.positions.size();
 		const double phi = pi * j / rings;
-		for (int i = 0; i <= n; ++i)
+		const bool pole = j == 0 || j == rings;
+		const int cols = pole ? n : n + 1;
+		for (int i = 0; i < cols; ++i)
 		{
 			const double theta = 2 * pi * (i % n) / n;
-			const bool pole = j == 0 || j == rings;
 			// Poles sit exactly on the axis; sin(pi) is not exactly zero.
 			const double ring = pole ? 0.0 : std::sin(phi), height = j == 0 ? 1.0 : j == rings ? -1.0 : std::cos(phi);
 			const P3 p{ring * std::cos(theta) * hx, ring * std::sin(theta) * hy, height * hz};
@@ -169,7 +172,8 @@ void uvSphere(Built &b, double hx, double hy, double hz, int n, int rings)
 			b.add(p, normal, pole ? (i + 0.5) / n : double(i) / n, double(j) / rings);
 		}
 	}
-	const auto at = [&](int i, int j) { return first + j * (n + 1) + i; };
+	Q_UNUSED(first);
+	const auto at = [&](int i, int j) { return rowStart[j] + i; };
 	for (int j = 0; j < rings; ++j)
 	{
 		for (int i = 0; i < n; ++i)

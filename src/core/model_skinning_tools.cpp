@@ -51,9 +51,10 @@ bool targets(const ModelMesh &mesh, const ModelSelection &selection, QMap<int, Q
 		const auto edges = selection.edges.isEmpty() ? QVector<QPair<int, int>>{} : modelSurfaceEdges(surface);
 		for (auto edge : selection.edges)
 		{
-			if (!std::binary_search(edges.cbegin(), edges.cend(), edge))
+			const auto canonical = modelEdge(edge.first, edge.second);
+			if (!std::binary_search(edges.cbegin(), edges.cend(), canonical))
 				return fail(error, Text::tr("A selected skinning edge no longer exists."));
-			vertices.unite({edge.first, edge.second});
+			vertices.unite({canonical.first, canonical.second});
 		}
 		if (vertices.isEmpty())
 			for (int v = 0; v < surface.vertexCount; ++v)
@@ -253,7 +254,7 @@ bool applyModelSkinEdit(ModelMesh *mesh, const ModelEdit &edit, QString *error, 
 		(!prune && o.minimumWeight != .001) || ((!bind && !prune) && o.maxInfluences != 4) ||
 		(bind && o.method == ModelSkinBindingMethod::Rigid && (o.maxInfluences != 4 || o.falloff != 2)))
 		return fail(error, Text::tr("The skinning options do not apply to this operation or are outside their limits."));
-	if (!validateModelSkeleton(*mesh, error))
+	if (!validateModelSkeleton(*mesh, error, control))
 		return false;
 	QMap<int, QSet<int>> selected;
 	if (!targets(*mesh, edit.selection, &selected, error))

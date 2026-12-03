@@ -497,7 +497,7 @@ QHash<QString, QByteArray> readStagedModelFiles(const PackageStagingModel& stagi
 		}
 		QByteArray bytes;
 		if (!staging.entryBytes(entry, &bytes, nullptr, modelFileByteLimit)) {
-			bytes.clear();
+			continue;
 		}
 		files.insert(entry.virtualPath, bytes);
 	}

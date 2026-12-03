@@ -162,14 +162,20 @@ void ApplicationShell::refreshModelAppearanceControls()
 			m_modelAppearanceSlot->addItem(QStringLiteral("\u2066%1: %2\u2069").arg(slot).arg(skinPaths[slot]), slot);
 			m_modelAppearanceSlot->setItemData(slot, skinPaths[slot], Qt::ToolTipRole);
 		}
-		m_modelAppearanceSlot->setCurrentIndex(m_modelAppearance.materialSlots.value(surface, 0));
+		m_modelAppearanceSlot->setCurrentIndex(
+			m_modelAppearanceSlot->count() > 0
+				? std::clamp(m_modelAppearance.materialSlots.value(surface, 0), 0, m_modelAppearanceSlot->count() - 1)
+				: -1);
 	}
 	m_modelAppearanceSlot->setEnabled(external && !busy && !m_modelAppearance.skin && m_modelAppearanceSlot->count() > 0);
 	m_modelAppearanceMdlSkin->clear();
 	for (int skin = 0; skin < m_modelMesh.embeddedSkins.size(); ++skin) {
 		m_modelAppearanceMdlSkin->addItem(QStringLiteral("\u2066%1: %2\u2069").arg(skin).arg(m_modelMesh.embeddedSkins[skin].name), skin);
 	}
-	m_modelAppearanceMdlSkin->setCurrentIndex(std::max(0, m_modelAppearance.mdlSkin));
+	m_modelAppearanceMdlSkin->setCurrentIndex(
+		m_modelAppearanceMdlSkin->count() > 0
+			? std::clamp(m_modelAppearance.mdlSkin, 0, m_modelAppearanceMdlSkin->count() - 1)
+			: -1);
 	m_modelAppearanceMdlSkin->setEnabled(embedded && !busy);
 	m_modelAppearanceMdlMember->clear();
 	const int skin = m_modelAppearanceMdlSkin->currentIndex();
@@ -177,7 +183,10 @@ void ApplicationShell::refreshModelAppearanceControls()
 		for (int member = 0; member < m_modelMesh.embeddedSkins[skin].indexedFrames.size(); ++member) {
 			m_modelAppearanceMdlMember->addItem(QString::number(member), member);
 		}
-		m_modelAppearanceMdlMember->setCurrentIndex(std::max(0, m_modelAppearance.mdlMember));
+		m_modelAppearanceMdlMember->setCurrentIndex(
+			m_modelAppearanceMdlMember->count() > 0
+				? std::clamp(m_modelAppearance.mdlMember, 0, m_modelAppearanceMdlMember->count() - 1)
+				: -1);
 	}
 	m_modelAppearanceMdlMember->setEnabled(embedded && !busy);
 	m_modelAppearanceChoose->setEnabled(external && !busy);

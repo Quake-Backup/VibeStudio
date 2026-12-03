@@ -81,7 +81,7 @@ bool bisectFaces(ModelMesh *mesh, const ModelEdit &edit, ModelSelection *selecti
 	auto &surface = mesh->surfaces[selection->surface];
 	const int frame = options.referenceFrame;
 	ModelGeometricTopology topology;
-	if (!buildModelGeometricTopology(surface, &topology, error))
+	if (!buildModelGeometricTopology(surface, &topology, error, work.control()))
 		return false;
 	const double epsilon = modelScale(surface, frame) * 1e-6;
 	const auto distance = [&](int v)
@@ -172,7 +172,7 @@ bool symmetrize(ModelMesh *mesh, const ModelEdit &edit, ModelSelection *selectio
 	auto &surface = mesh->surfaces[selection->surface];
 	const double threshold = std::max(options.mergeThreshold, modelScale(surface, frame) * 1e-9);
 	ModelGeometricTopology topology;
-	if (!buildModelGeometricTopology(surface, &topology, error))
+	if (!buildModelGeometricTopology(surface, &topology, error, work.control()))
 		return false;
 	const auto coordinate = [&](int v)
 	{
@@ -311,6 +311,26 @@ bool symmetrize(ModelMesh *mesh, const ModelEdit &edit, ModelSelection *selectio
 		if (a && b)
 			surface.uvSeams.insert(modelEdge(mirror.value(seam.first, seam.first), mirror.value(seam.second, seam.second)));
 	}
+	if (!surface.sharpEdges.isEmpty() && !surface.topologyVertices.isEmpty())
+	{
+		QSet<int> centreIdentities;
+		for (int v : std::as_const(centre))
+			if (v >= 0 && v < surface.topologyVertices.size())
+				centreIdentities.insert(surface.topologyVertices[v]);
+		const auto sharp = surface.sharpEdges;
+		for (const auto &edge : sharp)
+		{
+			const bool a = mirrorIdentities.contains(edge.first) || centreIdentities.contains(edge.first);
+			const bool b = mirrorIdentities.contains(edge.second) || centreIdentities.contains(edge.second);
+			if (a && b)
+			{
+				const int ma = mirrorIdentities.value(edge.first, edge.first);
+				const int mb = mirrorIdentities.value(edge.second, edge.second);
+				if (ma != mb)
+					surface.sharpEdges.insert({std::min(ma, mb), std::max(ma, mb)});
+			}
+		}
+	}
 	ModelSelection result{selection->surface, {}, {}};
 	for (int face : std::as_const(source))
 		result.faces.insert(face);
@@ -346,7 +366,7 @@ bool loopCut(ModelMesh *mesh, const ModelEdit &edit, ModelSelection *selection, 
 	auto &surface = mesh->surfaces[selection->surface];
 	const int frame = options.referenceFrame;
 	ModelQuadTopology quads;
-	if (!buildModelQuadTopology(surface, frame, options.maxAngle, &quads, error))
+	if (!buildModelQuadTopology(surface, frame, options.maxAngle, &quads, error, work.control()))
 		return false;
 	const auto &geometry = quads.geometry;
 	const auto seed = *selection->edges.cbegin();
@@ -473,6 +493,7 @@ bool loopCut(ModelMesh *mesh, const ModelEdit &edit, ModelSelection *selection, 
 	if (!closed)
 	{
 		const QSet<int> ringElements(elements.cbegin(), elements.cend());
+		QMap<int, QMap<int, QVector<int>>> endSplitSides; // element -> (side -> interior points along corner[side] -> corner[side+1])
 		for (int end : {0, m - 1})
 		{
 			for (const auto &[element, side] : quads.sideUses.value(ring[end]))
@@ -482,19 +503,50 @@ bool loopCut(ModelMesh *mesh, const ModelEdit &edit, ModelSelection *selection, 
 				const auto &e = quads.elements[element];
 				if (e.quad())
 					return fail(error, Text::tr("The loop cut would end at a branching edge and leave a gap."));
-				const int u = e.corners[side], v = e.corners[(side + 1) % 3], w = e.corners[(side + 2) % 3];
-				// Points on this index edge from u to v.
+				const int u = e.corners[side], v = e.corners[(side + 1) % 3];
 				QVector<int> chain;
 				const bool upward = geometry.group(u) == bottom[end];
 				for (int k = 1; k <= cuts; ++k)
 					chain.append(pointAt(u, v, end, upward ? k : cuts + 1 - k));
+				QVector<int> full{u};
+				full += chain;
+				full.append(v);
+				sideChains.insert(modelEdge(u, v), full);
+				endSplitSides[element].insert(side, chain);
+			}
+		}
+		for (auto it = endSplitSides.cbegin(); it != endSplitSides.cend(); ++it)
+		{
+			if (!work.step())
+				return false;
+			const auto &e = quads.elements[it.key()];
+			const auto &sides = it.value();
+			if (sides.size() == 1)
+			{
+				const int side = sides.cbegin().key();
+				const int u = e.corners[side], v = e.corners[(side + 1) % 3], w = e.corners[(side + 2) % 3];
 				QVector<int> fan{u};
-				fan += chain;
+				fan += sides.cbegin().value();
 				fan.append(v);
 				for (int k = 0; k + 1 < fan.size(); ++k)
 					added.append({fan[k], fan[k + 1], w});
-				removed[e.faces[0]] = true;
 			}
+			else
+			{
+				QVector<int> boundary;
+				for (int side = 0; side < 3; ++side)
+				{
+					boundary.append(e.corners[side]);
+					if (sides.contains(side))
+						boundary += sides.value(side);
+				}
+				QVector<ModelTriangle> endFill;
+				const P3 faceNormal = faceCross(surface, frame, surface.triangles[e.faces[0]]);
+				if (!triangulatePolygon(surface, frame, boundary, faceNormal, &endFill, &work))
+					return fail(error, Text::tr("The triangle at the open loop cut's end could not be retriangulated."));
+				added += endFill;
+			}
+			removed[e.faces[0]] = true;
 		}
 	}
 	for (auto it = sideChains.cbegin(); it != sideChains.cend(); ++it)
@@ -527,7 +579,7 @@ bool bevelVertices(ModelMesh *mesh, const ModelEdit &edit, ModelSelection *selec
 		return fail(error, Text::tr("Bevel needs a positive width."));
 	const int frame = edit.tool.referenceFrame;
 	ModelGeometricTopology topology;
-	if (!buildModelGeometricTopology(surface, &topology, error))
+	if (!buildModelGeometricTopology(surface, &topology, error, work.control()))
 		return false;
 	const auto targets =
 		expandToCopies(topology, selection->vertices.isEmpty() ? selectedVertexSet(surface, *selection) : selection->vertices);
@@ -555,7 +607,7 @@ bool bevelVertices(ModelMesh *mesh, const ModelEdit &edit, ModelSelection *selec
 			return false;
 		for (int v : std::as_const(created))
 			midpoints.insert(v);
-		if (!buildModelGeometricTopology(surface, &topology, error))
+		if (!buildModelGeometricTopology(surface, &topology, error, work.control()))
 			return false;
 	}
 	// Cut every edge at a bevelled vertex at the bevel width from that vertex.

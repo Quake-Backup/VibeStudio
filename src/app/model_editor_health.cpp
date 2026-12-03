@@ -229,9 +229,11 @@ void ModelEditorDialog::selectHealthFinding()
 	}
 	ModelSelection selection;
 	selection.surface = m_healthSurface;
+	int mode = 0;
 	switch (m_healthFinding->currentIndex())
 	{
 	case 0:
+		mode = 0;
 		for (const auto &group : m_health.duplicateFaces)
 		{
 			for (int face : group)
@@ -241,25 +243,34 @@ void ModelEditorDialog::selectHealthFinding()
 		}
 		break;
 	case 1:
+		mode = 1;
 		selection.vertices = QSet<int>(m_health.unusedVertices.begin(), m_health.unusedVertices.end());
 		break;
 	case 2:
+		mode = 1;
 		for (const auto &fan : m_health.disconnectedFans)
 		{
 			selection.vertices.insert(fan.vertex);
 		}
 		break;
 	case 3:
+		mode = 2;
 		selection.edges = QSet<ModelEdge>(m_health.windingEdges.begin(), m_health.windingEdges.end());
 		break;
 	case 4:
+		mode = 2;
 		selection.edges = QSet<ModelEdge>(m_health.nonmanifoldEdges.begin(), m_health.nonmanifoldEdges.end());
 		break;
 	case 5:
+		mode = 2;
 		selection.edges = QSet<ModelEdge>(m_health.boundaryEdges.begin(), m_health.boundaryEdges.end());
 		break;
 	default:
 		return;
+	}
+	{
+		const QSignalBlocker blocker(m_selectionMode);
+		m_selectionMode->setCurrentIndex(mode);
 	}
 	m_document.setSelection(selection);
 	refresh();
@@ -273,8 +284,13 @@ void ModelEditorDialog::repairHealthFinding()
 	}
 	constexpr std::array operations{ModelEditKind::RemoveDuplicateFaces, ModelEditKind::RemoveUnusedVertices,
 									ModelEditKind::SplitDisconnectedFans, ModelEditKind::OrientFaces, ModelEditKind::SplitNonmanifoldEdges};
+	const int index = m_healthFinding->currentIndex();
+	if (index < 0 || index >= int(operations.size()))
+	{
+		return;
+	}
 	ModelEdit edit;
-	edit.kind = operations[m_healthFinding->currentIndex()];
+	edit.kind = operations[size_t(index)];
 	edit.selection = m_document.selection();
 	QString error;
 	if (!applyEdit(edit, &error))

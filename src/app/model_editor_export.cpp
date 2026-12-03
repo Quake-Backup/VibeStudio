@@ -7,6 +7,7 @@
 #include "app/dialog_screen_fit.h"
 #include "app/model_editor_tools.h"
 #include "app/model_md5_export_dialog.h"
+#include "app/model_viewport.h"
 #include "app/wrapping_check_box.h"
 #include "core/model_file_io.h"
 #include "core/model_lod.h"
@@ -306,6 +307,8 @@ bool ModelEditorDialog::checkDeliveryTargets(QVector<ModelTargetReport> *reports
 		connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
 		layout->addWidget(buttons);
 		fitDialogToScreen(&dialog, QSize(760, 460));
+		m_preview->finishEditTransform(false);
+		m_preview->pause();
 		text->setFocus(Qt::OtherFocusReason);
 		dialog.exec();
 	}
@@ -569,6 +572,8 @@ bool ModelEditorDialog::chooseMd5Animation(bool allClips, const QString &preferr
 	{
 		current = std::max(0, modelSkeletalClipForFrame(mesh, m_frame->currentIndex()));
 	}
+	m_preview->finishEditTransform(false);
+	m_preview->pause();
 	const auto revision = m_document.revisionFingerprint();
 	ModelMd5ExportDialog chooser(mesh, current, allClips, this);
 	if (chooser.exec() != QDialog::Accepted)

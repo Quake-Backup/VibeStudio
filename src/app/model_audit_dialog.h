@@ -51,6 +51,7 @@ class ModelAuditDialog final : public QDialog
 	void progress(int done, int total, const QString &label);
 	void completed(const ModelAuditReport &report, const QString &error, bool ok);
 	void showReport();
+	void showEntries();
 	void showEntry();
 	void saveReport();
 	void setRunning(bool running);

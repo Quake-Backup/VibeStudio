@@ -1,5 +1,6 @@
 #include "app/model_uv_layout_dialog.h"
 
+#include "app/dialog_screen_fit.h"
 #include "app/locale_number.h"
 #include "app/model_document_work.h"
 #include "app/model_editor_dialog.h"
@@ -148,9 +149,18 @@ ModelUvLayoutDialog::ModelUvLayoutDialog(const ModelMesh &mesh, int surface, QSi
 	form->addRow(Text::tr("Path"), pathRow);
 	connect(m_browse, &QPushButton::clicked, this, &ModelUvLayoutDialog::browse);
 	connect(m_destination, &QComboBox::currentIndexChanged, this, [this](int index) { m_browse->setEnabled(index == 0); });
-	connect(m_path, &QLineEdit::textEdited, this, [this] { m_overwrite = false; });
+	connect(m_path, &QLineEdit::textEdited, this, [this] {
+		m_overwrite = false;
+		if (m_status && problem().isEmpty())
+			m_status->clear();
+	});
 	const auto name = mesh.surfaces.value(surface).name;
 	m_path->setText((name.isEmpty() ? QStringLiteral("skin") : name) + QStringLiteral("_uv.png"));
+	m_status = new LiveStatusLabel;
+	m_status->setObjectName(QStringLiteral("uvLayoutStatus"));
+	m_status->setWordWrap(true);
+	m_status->setAccessibleName(Text::tr("UV layout export status"));
+	layout->addWidget(m_status);
 	auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
 	auto *ok = buttons->button(QDialogButtonBox::Ok);
 	ok->setText(Text::tr("Export"));
@@ -159,6 +169,7 @@ ModelUvLayoutDialog::ModelUvLayoutDialog(const ModelMesh &mesh, int surface, QSi
 	layout->addWidget(buttons);
 	connect(buttons, &QDialogButtonBox::accepted, this, &ModelUvLayoutDialog::accept);
 	connect(buttons, &QDialogButtonBox::rejected, this, &ModelUvLayoutDialog::reject);
+	fitDialogToScreen(this, QSize(560, 520));
 }
 
 void ModelUvLayoutDialog::browse()
@@ -170,6 +181,8 @@ void ModelUvLayoutDialog::browse()
 	m_path->setText(path);
 	// The save dialog already asked before replacing an existing file.
 	m_overwrite = true;
+	if (m_status && problem().isEmpty())
+		m_status->clear();
 }
 
 QString ModelUvLayoutDialog::problem() const
@@ -185,6 +198,7 @@ void ModelUvLayoutDialog::accept()
 	const auto message = problem();
 	if (!message.isEmpty())
 	{
+		m_status->setText(message, LiveStatus::Problem);
 		m_path->setToolTip(message);
 		m_path->setAccessibleDescription(message);
 		m_path->setFocus(Qt::OtherFocusReason);
@@ -224,18 +238,26 @@ void ModelEditorDialog::exportUvLayout()
 {
 	if (m_working || m_document.mesh().surfaces.isEmpty())
 		return;
+	const auto revision = m_document.revisionFingerprint();
 	const int surface = m_document.selection().surface;
+	if (surface < 0 || surface >= m_document.mesh().surfaces.size())
+		return;
 	ModelUvLayoutDialog dialog(m_document.mesh(), surface, uvSkinSize(surface), bool(stageFile), this);
 	if (dialog.exec() != QDialog::Accepted)
 		return;
+	if (m_working || revision != m_document.revisionFingerprint())
+	{
+		m_status->setText(QCoreApplication::translate("ModelUvLayoutDialog", "The model changed while configuring UV layout export. Try again."), LiveStatus::Problem);
+		return;
+	}
 	const auto request = dialog.request();
 	const auto mesh = m_document.mesh();
 	QByteArray bytes;
 	ModelUvLayoutReport report;
 	QString error;
 	const auto title = QCoreApplication::translate("ModelUvLayoutDialog", "Export UV Layout");
-	const bool ok = runModelTask(
-		this, title,
+	const bool ok = performTask(
+		title,
 		[&](QString *failure, const ModelWorkControl &control)
 		{
 			QImage image;

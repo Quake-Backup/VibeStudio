@@ -194,7 +194,9 @@ ModelToolsCliResult runModelSkinning(const QStringList &arguments)
 		if (!document.save(values["--output"], seen.contains("--overwrite"), &error, {}, dry))
 			return fail(1, error);
 	}
-	if (!inspectModelSkinning(document.mesh(), edit.selection, edit.skin.maxInfluences, &after, &error))
+	if (read)
+		after = before;
+	else if (!inspectModelSkinning(document.mesh(), edit.selection, edit.skin.maxInfluences, &after, &error))
 		return fail(4, error);
 	ModelToolsCliResult result;
 	result.payload = {{"source", QFileInfo(source).absoluteFilePath()},

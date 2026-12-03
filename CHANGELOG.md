@@ -593,6 +593,8 @@ release is cut; [docs/RELEASING.md](docs/RELEASING.md) explains how.
 - Levels: added .tga, .png, .jpg, .jpeg and .pcx texture fallbacks for Quake/Quake II maps (such as Quake II Remastered) and automatically mounted a loose map's parent asset folder when opened without an open package or game installation.
 - **Workspace:** Clear stale active workspace paths, idle level build state and open release dialogs when switching or closing projects, fix status-bar installation chip and Problems tab checks, and fix **Package and Release** reload state.
 - **Models:** Hardened legacy and modern model format parsers, companion I/O, exports, Quickhull collision fitting, rigging, IK, constraints, animation curves, UV editing, texture baking, skin painting, game-shader preview, mesh tools, 4-view camera preservation, modal transforms and asynchronous assembly playback.
+- **Models:** Hardened MD5, LWO, MDL, LOD, collision, player/weapon bundle and core mesh/UV/tag tools against overflow, out-of-bounds indices and quadratic bottlenecks; optimised boundary-fill validation and base-raster viewport reuse; guarded worker lifetimes and busy modal dialogs; added high-contrast labelled negative axis targets to both orientation gizmos, axis-coded XYZ fields across inspectors and dialogs, keyboard-reachable UV toolbar navigation, and fixed Quake II player package file rows.
+- **Command line:** Enabled `models` and `mesh` family aliases across all model commands, canonicalised same-file overwrite checks and dual-output staging, added `--enabled` to `model constraints`, and tightened dry-run, flag-conflict and parameter validation across model CLI subcommands.
 
 ### Security
 

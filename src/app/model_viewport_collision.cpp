@@ -63,7 +63,7 @@ bool ModelViewport::collisionPose(const QString &name, ModelCollisionBox *result
 	ModelCollisionBox pose;
 	if (!sampleModelCollisionBox(*box, m_frame, m_blendFrame, m_frameBlend, &pose))
 		return false;
-	if (m_editMoveActive && name == m_editCollision)
+	if ((m_editMoveActive || m_mirroredJointPreview) && name == m_editCollision)
 	{
 		return transformModelCollisionBox(pose, m_editTransform, result);
 	}
@@ -72,17 +72,21 @@ bool ModelViewport::collisionPose(const QString &name, ModelCollisionBox *result
 }
 QString ModelViewport::collisionAt(const QPointF &point, double tolerance) const
 {
-	if (!m_collisionPicking || !m_showCollision || !std::isfinite(point.x()) || !std::isfinite(point.y()) || !std::isfinite(tolerance) ||
-		tolerance <= 0 || tolerance > 64 || !QRectF(rect()).contains(point) || isRendering() || m_editMoveActive)
+	if (!m_collisionPicking || !m_showCollision || m_raster.image.isNull() || !std::isfinite(point.x()) || !std::isfinite(point.y()) ||
+		!std::isfinite(tolerance) || tolerance <= 0 || tolerance > 64 || !QRectF(rect()).contains(point) || isRendering() ||
+		m_editMoveActive)
 	{
 		return {};
 	}
 	QString result;
 	double nearest = tolerance * tolerance;
+	const double sx = double(width()) / std::max(1, m_rasterLogicalSize.width());
+	const double sy = double(height()) / std::max(1, m_rasterLogicalSize.height());
 	for (const auto &box : m_rasterCollision)
 	{
-		for (const auto &line : collisionScreenEdges(box.name))
+		for (const auto &raw : box.edges)
 		{
+			const QLineF line({raw.x1() * sx, raw.y1() * sy}, {raw.x2() * sx, raw.y2() * sy});
 			const auto delta = line.p2() - line.p1();
 			const auto length = QPointF::dotProduct(delta, delta);
 			const auto t = length > 1e-12 ? std::clamp(QPointF::dotProduct(point - line.p1(), delta) / length, 0.0, 1.0) : 0;
@@ -110,13 +114,22 @@ QVector<ModelViewport::CollisionOverlay> ModelViewport::projectCollisionOverlays
 		{
 			break;
 		}
-		CollisionOverlay projected;
-		projected.name = box.name;
 		ModelCollisionBox pose;
-		if (!collisionPose(box.name, &pose))
+		if (!sampleModelCollisionBox(box, m_frame, m_blendFrame, m_frameBlend, &pose))
 		{
 			continue;
 		}
+		if ((m_editMoveActive || m_mirroredJointPreview) && box.name == m_editCollision)
+		{
+			ModelCollisionBox transformed;
+			if (!transformModelCollisionBox(pose, m_editTransform, &transformed))
+			{
+				continue;
+			}
+			pose = std::move(transformed);
+		}
+		CollisionOverlay projected;
+		projected.name = box.name;
 		// Box edges, or a convex hull's edges (core/model_collision_hull.h).
 		for (const auto &edge : modelCollisionEdges(pose))
 		{
@@ -155,16 +168,28 @@ QVector<QLineF> ModelViewport::collisionScreenEdges(const QString &name) const
 }
 void ModelViewport::paintCollisionOverlays(QPainter &painter) const
 {
-	if (!m_showCollision)
+	if (!m_showCollision || m_raster.image.isNull())
 	{
 		return;
 	}
 	painter.save();
 	painter.setClipRect(rect());
 	painter.setRenderHint(QPainter::Antialiasing, true);
+	const double sx = double(width()) / std::max(1, m_rasterLogicalSize.width());
+	const double sy = double(height()) / std::max(1, m_rasterLogicalSize.height());
+	QVector<QLineF> lines;
 	for (const auto &box : m_rasterCollision)
 	{
-		const auto lines = collisionScreenEdges(box.name);
+		lines.clear();
+		lines.reserve(box.edges.size());
+		for (const auto &raw : box.edges)
+		{
+			lines << QLineF({raw.x1() * sx, raw.y1() * sy}, {raw.x2() * sx, raw.y2() * sy});
+		}
+		if (lines.isEmpty())
+		{
+			continue;
+		}
 		const bool selected = box.name == m_editCollision;
 		const auto style = selected ? Qt::SolidLine : Qt::DashLine;
 		const auto colour = selected ? QColor(255, 225, 100) : QColor(100, 245, 230);

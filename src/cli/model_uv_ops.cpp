@@ -14,11 +14,12 @@ struct Text
 	Q_DECLARE_TR_FUNCTIONS(ModelUvOpsCli)
 };
 // The value of an option given once as "--name value" or "--name=value";
-// `count` receives how often it appears.
-QString value(const QStringList &args, const QString &name, int *count)
+// `count` receives how often it appears, and `inlineValue` whether `=` was used.
+QString value(const QStringList &args, const QString &name, int *count, bool *inlineValue)
 {
 	QString found;
 	*count = 0;
+	*inlineValue = false;
 	for (int i = 0; i < args.size(); ++i)
 	{
 		if (args[i] == name)
@@ -29,6 +30,7 @@ QString value(const QStringList &args, const QString &name, int *count)
 		else if (args[i].startsWith(name + QLatin1Char('=')))
 		{
 			++*count;
+			*inlineValue = true;
 			found = args[i].mid(name.size() + 1);
 		}
 	}
@@ -79,10 +81,12 @@ bool readModelUvToolOptions(const QStringList &args, ModelEdit *edit, QString *e
 	for (const auto &option : options)
 	{
 		int count = 0;
-		const auto text = value(args, option.name, &count);
+		bool inlineValue = false;
+		const auto text = value(args, option.name, &count, &inlineValue);
 		if (!count)
 			continue;
-		if (!option.allowed || count > 1 || (!option.flag && (text.isEmpty() || text.startsWith(QStringLiteral("--")))))
+		if (!option.allowed || count > 1 || (option.flag && inlineValue) ||
+			(!option.flag && (text.isEmpty() || text.startsWith(QStringLiteral("--")))))
 			return fail(error, Text::tr("%1 is given more than once, has no value, or does not apply to this operation. Weld takes "
 										"--uv-weld-tolerance; align --uv-align; snap-texels --uv-snap and --uv-snap-size; unwrap "
 										"--uv-method, --uv-pins, --no-pack and --uv-allow-rotation; pack --uv-allow-rotation and "

@@ -636,6 +636,10 @@ std::shared_ptr<const ModelViewport::GpuFlags> ModelViewport::buildGpuFlags(cons
 
 void ModelViewport::renderGpu(RasterWork& work)
 {
+	if (work.reuseBase) {
+		work.success = true;
+		return;
+	}
 	const int triangleCount = static_cast<int>(work.meshTriangles.size());
 	if (!work.geometry && work.texCoordBase && work.texCoordBase->vertices.size() == qsizetype(triangleCount) * 3 * kCornerBytes) {
 		// Only previewed texture coordinates changed since the last upload:

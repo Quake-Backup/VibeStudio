@@ -1440,6 +1440,15 @@ void linkedLimitChecks(const QString &path)
 		   run.error);
 	run = select({QStringLiteral("--delimit-angle"), QStringLiteral("181")});
 	expect(run.exitCode == 2, "model select refuses --delimit-angle 181");
+	run = cli::runModelSelect({QStringLiteral("slopstudio"), QStringLiteral("model"), QStringLiteral("select"), path,
+							   QStringLiteral("--select"), QStringLiteral("all"), QStringLiteral("--nth"), QStringLiteral("2")});
+	expect(run.exitCode == 2, "model select refuses options belonging to other operations");
+	const auto progressOut = QDir(QFileInfo(path).absolutePath()).filePath(QStringLiteral("progress.mesh.json"));
+	const auto progressRun = cli::runModelTool({QStringLiteral("slopstudio"), QStringLiteral("model"), QStringLiteral("tool"), path,
+												QStringLiteral("--tool"), QStringLiteral("align"), QStringLiteral("--axis"), QStringLiteral("x"),
+												QStringLiteral("--value"), QStringLiteral("0"), QStringLiteral("--vertices"), QStringLiteral("0"),
+												QStringLiteral("--output"), progressOut, QStringLiteral("--dry-run"), QStringLiteral("--progress")});
+	expect(progressRun.exitCode == 0, "model tool accepts --progress", progressRun.error);
 }
 
 // ---- Intersection guard -------------------------------------------------------

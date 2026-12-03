@@ -3,6 +3,7 @@
 // strict setting saved with the open project (core/model_delivery.h).
 #include "app/model_editor_dialog.h"
 
+#include "app/dialog_screen_fit.h"
 #include "app/model_editor_tools.h"
 #include "app/model_viewport.h"
 #include "core/model_target_prepare.h"
@@ -136,7 +137,7 @@ bool ModelEditorDialog::saveDeliveryTargetsToProject(QString *error)
 	if (!saveDeliveryPreferences || m_deliveryContext.projectRoot.isEmpty())
 	{
 		*error = Text::tr("Open a project to save delivery targets with it.");
-		m_status->setText(*error);
+		m_status->setText(*error, LiveStatus::Problem);
 		return false;
 	}
 	auto preferences = m_deliveryContext.project;
@@ -146,7 +147,7 @@ bool ModelEditorDialog::saveDeliveryTargetsToProject(QString *error)
 	preferences.strict = strictExport();
 	if (!saveDeliveryPreferences(preferences, error))
 	{
-		m_status->setText(*error);
+		m_status->setText(*error, LiveStatus::Problem);
 		return false;
 	}
 	// The choices now come from the project.
@@ -155,7 +156,8 @@ bool ModelEditorDialog::saveDeliveryTargetsToProject(QString *error)
 	m_deliveryContextKey.clear();
 	syncDeliveryContext();
 	const int saved = int(preferences.targets.size());
-	m_status->setText(Text::tr("Saved %n delivery target(s) and the strict-export setting with the project %1.", nullptr, saved).arg(m_deliveryContext.projectRoot));
+	m_status->setText(Text::tr("Saved %n delivery target(s) and the strict-export setting with the project %1.", nullptr, saved).arg(m_deliveryContext.projectRoot),
+					  LiveStatus::Result);
 	if (m_tools)
 		m_tools->documentChanged();
 	return true;
@@ -187,7 +189,7 @@ bool ModelEditorDialog::prepareForTarget(const QString &format, bool review, QSt
 	if (!findModelTargetProfile(format, deliveryTarget(format), &profile))
 	{
 		*error = Text::tr("%1 has no delivery targets.").arg(format.toUpper());
-		m_status->setText(*error);
+		m_status->setText(*error, LiveStatus::Problem);
 		return false;
 	}
 	const auto base = m_document.revisionFingerprint();
@@ -207,7 +209,7 @@ bool ModelEditorDialog::prepareForTarget(const QString &format, bool review, QSt
 	ModelTargetPrepareOptions options;
 	if (!run(options))
 	{
-		m_status->setText(*error);
+		m_status->setText(*error, LiveStatus::Problem);
 		return false;
 	}
 	if (review)
@@ -269,7 +271,7 @@ bool ModelEditorDialog::prepareForTarget(const QString &format, bool review, QSt
 			};
 			connect(box, &QCheckBox::toggled, &dialog, changed);
 		}
-		dialog.resize(720, 460);
+		fitDialogToScreen(&dialog, QSize(720, 460));
 		(kinds.isEmpty() ? static_cast<QWidget *>(text) : kinds.first().second)->setFocus(Qt::OtherFocusReason);
 		if (dialog.exec() != QDialog::Accepted)
 		{

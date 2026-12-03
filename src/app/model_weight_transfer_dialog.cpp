@@ -46,14 +46,21 @@ void row(QFormLayout *form, const QString &text, QWidget *widget)
 }
 QString weights(const ModelSurface &s, int vertex, const ModelSkeleton &skeleton)
 {
-	if (s.skinning.isEmpty())
+	if (s.skinning.isEmpty() || vertex < 0 || vertex >= s.skinning.first.size() || vertex >= s.skinning.count.size())
 		return Text::tr("Unbound");
 	QMap<int, double> values;
-	for (int i = s.skinning.first[vertex]; i < s.skinning.first[vertex] + s.skinning.count[vertex]; ++i)
+	const int begin = std::max(0, s.skinning.first[vertex]);
+	const int end = std::min(int(s.skinning.influences.size()), begin + std::max(0, s.skinning.count[vertex]));
+	for (int i = begin; i < end; ++i)
 		values[s.skinning.influences[i].joint] += s.skinning.influences[i].weight;
 	QStringList result;
 	for (auto it = values.cbegin(); it != values.cend(); ++it)
-		result << QStringLiteral("\u2066%1: %2\u2069").arg(skeleton.joints[it.key()].name, localeNumber(it.value(), 17));
+	{
+		const QString name = (it.key() >= 0 && it.key() < skeleton.joints.size())
+			? skeleton.joints[it.key()].name
+			: Text::tr("Joint %1").arg(it.key());
+		result << QStringLiteral("\u2066%1: %2\u2069").arg(name, localeNumber(it.value(), 17));
+	}
 	return result.join(QStringLiteral("; "));
 }
 } // namespace
@@ -71,7 +78,7 @@ class ModelTransferTable final : public QAbstractTableModel
 	}
 	int rowCount(const QModelIndex &parent = {}) const override
 	{
-		return parent.isValid() || m_after.surfaces.isEmpty() ? 0 : m_after.surfaces[m_surface].vertexCount;
+		return parent.isValid() || m_surface < 0 || m_surface >= m_after.surfaces.size() ? 0 : m_after.surfaces[m_surface].vertexCount;
 	}
 	int columnCount(const QModelIndex &parent = {}) const override
 	{
@@ -91,6 +98,8 @@ class ModelTransferTable final : public QAbstractTableModel
 		if (index.column() == 0)
 			return index.row();
 		const auto &mesh = index.column() == 1 ? m_before : m_after;
+		if (m_surface < 0 || m_surface >= mesh.surfaces.size())
+			return {};
 		return weights(mesh.surfaces[m_surface], index.row(), mesh.skeleton);
 	}
 
@@ -175,6 +184,7 @@ ModelWeightTransferDialog::ModelWeightTransferDialog(const ModelMesh &mesh, cons
 		w->setDecimals(6);
 		w->setRange(min, max);
 		w->setValue(value);
+		w->setKeyboardTracking(false);
 		w->setLayoutDirection(Qt::LeftToRight);
 		accessible(w, name, description);
 		row(form, name, w);
@@ -270,7 +280,8 @@ ModelWeightTransferDialog::ModelWeightTransferDialog(const ModelMesh &mesh, cons
 	accessible(m_frame, Text::tr("Preview frame"), Text::tr("Inspect the bind frame and retained animation samples before applying."));
 	for (const auto &f : mesh.frames)
 		m_frame->addItem(f.name);
-	m_frame->setCurrentIndex(std::clamp(frame, 0, int(mesh.frames.size()) - 1));
+	if (!mesh.frames.isEmpty())
+		m_frame->setCurrentIndex(std::clamp(frame, 0, int(mesh.frames.size()) - 1));
 	previewLayout->addWidget(m_frame);
 	m_view = new QComboBox;
 	m_view->setObjectName("transferView");
@@ -282,7 +293,8 @@ ModelWeightTransferDialog::ModelWeightTransferDialog(const ModelMesh &mesh, cons
 	m_preview->setObjectName("transferPreview");
 	m_preview->setMinimumSize(240, 220);
 	m_preview->setMesh(mesh, true);
-	m_preview->setFrame(m_frame->currentIndex());
+	if (m_frame->currentIndex() >= 0)
+		m_preview->setFrame(m_frame->currentIndex());
 	previewLayout->addWidget(m_preview, 1);
 	m_tabs->addTab(previewPage, Text::tr("&Preview"));
 	auto *weightPage = new QWidget;

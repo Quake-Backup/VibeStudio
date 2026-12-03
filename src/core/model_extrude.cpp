@@ -39,9 +39,9 @@ bool extrudeFaces(ModelMesh *mesh, const ModelEdit &edit, ModelSelection *select
 	const double distance = options.offset, tile = options.extrudeTileSize;
 	if (!std::isfinite(distance) || distance == 0 || std::abs(distance) > 1000000)
 		return fail(error, ExtrudeText::tr("Extrude needs a nonzero distance within ±1,000,000 units."));
-	if (!std::isfinite(tile) || tile < 0 || tile > 1000000 || int(options.extrudeMode) < 0 ||
+	if (!std::isfinite(tile) || tile < 0 || (tile > 0 && tile < 0.001) || tile > 1000000 || int(options.extrudeMode) < 0 ||
 		int(options.extrudeMode) > int(ModelExtrudeMode::Individual))
-		return fail(error, ExtrudeText::tr("Choose region, along normals or individual extrusion, and zero or a positive UV tile size."));
+		return fail(error, ExtrudeText::tr("Choose region, along normals or individual extrusion, and zero or 0.001–1,000,000 units per UV repeat."));
 	const auto faces = sortedFaces(selection->faces);
 	if (faces.isEmpty())
 		return fail(error, ExtrudeText::tr("Select the faces to extrude."));
@@ -124,6 +124,7 @@ bool extrudeFaces(ModelMesh *mesh, const ModelEdit &edit, ModelSelection *select
 	QHash<int, QVector<ModelEdge>> seamsAt;
 	for (const auto edge : std::as_const(surface.uvSeams))
 		seamsAt[std::min(edge.first, edge.second)].append(edge);
+	const auto initialSharp = surface.sharpEdges;
 	for (int r = 0; r < regions.size(); ++r)
 	{
 		const auto &region = regions[r];
@@ -223,6 +224,18 @@ bool extrudeFaces(ModelMesh *mesh, const ModelEdit &edit, ModelSelection *select
 			{
 				if (copyOf.contains(edge.first) && copyOf.contains(edge.second))
 					surface.uvSeams.insert(modelEdge(copyOf.value(edge.first), copyOf.value(edge.second)));
+			}
+		}
+		if (!initialSharp.isEmpty())
+		{
+			for (const auto &edge : initialSharp)
+			{
+				if (identities.contains(edge.first) && identities.contains(edge.second))
+				{
+					const int a = identities.value(edge.first), b = identities.value(edge.second);
+					if (a != b)
+						surface.sharpEdges.insert({std::min(a, b), std::max(a, b)});
+				}
 			}
 		}
 		const auto &border = borders[r];

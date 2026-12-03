@@ -59,12 +59,15 @@ bool reduceLevel(const ModelMesh &previous, int level, double ratio, int targetT
 	}
 	for (int surface = 0; surface < next->mesh.surfaces.size(); ++surface)
 	{
+		if (!modelWorkCheckpoint(control, ModelWorkPhase::Editing, surface, next->mesh.surfaces.size(), error))
+			return false;
 		const int faces = int(next->mesh.surfaces[surface].triangles.size());
 		if (faces == 0)
 			continue;
 		ModelEdit edit;
 		edit.kind = ModelEditKind::Decimate;
 		edit.selection.surface = surface;
+		edit.selection.faces.reserve(faces);
 		for (int face = 0; face < faces; ++face)
 			edit.selection.faces.insert(face);
 		if (targetTriangles > 0)
@@ -228,13 +231,16 @@ bool parseModelLodRecipe(const QJsonValue &value, QVector<ModelLodRecipeLevel> *
 		level.generated = mode == QStringLiteral("generated");
 		if (level.generated)
 		{
+			const bool hasRatio = object.contains(QStringLiteral("ratio"));
+			const bool hasTarget = object.contains(QStringLiteral("targetTriangles"));
 			const auto ratio = object.value(QStringLiteral("ratio")), target = object.value(QStringLiteral("targetTriangles"));
 			const auto boundary = object.value(QStringLiteral("preserveBoundary"));
-			if (object.contains(QStringLiteral("source")) || ratio.isDouble() == target.isDouble() || (!boundary.isUndefined() && !boundary.isBool()) ||
-				(target.isDouble() && target.toDouble() != target.toInt(-1)))
+			if (object.contains(QStringLiteral("source")) || hasRatio == hasTarget || (hasRatio && !ratio.isDouble()) ||
+				(hasTarget && (!target.isDouble() || target.toDouble() != target.toInt(-1) || target.toInt() < 1)) ||
+				(!boundary.isUndefined() && !boundary.isBool()))
 				return malformed();
-			level.ratio = ratio.isDouble() ? ratio.toDouble() : 0.5;
-			level.targetTriangles = target.isDouble() ? target.toInt() : 0;
+			level.ratio = hasRatio ? ratio.toDouble() : 0.5;
+			level.targetTriangles = hasTarget ? target.toInt() : 0;
 			level.preserveBoundary = boundary.isBool() ? boundary.toBool() : level.level == 1;
 		}
 		else
@@ -493,13 +499,25 @@ QVector<ModelLodSurfaceRow> modelLodSurfaceTable(const ModelMesh &base, const QV
 		columns = std::max(columns, columnOf(index) + 1);
 	for (const auto &surface : base.surfaces)
 	{
-		ModelLodSurfaceRow row{surface.name, QVector<int>(columns, -1)};
-		row.triangles[0] = int(surface.triangles.size());
-		rowOf.insert(engineSurfaceName(surface.name), int(rows.size()));
-		rows.append(row);
+		const auto key = engineSurfaceName(surface.name);
+		if (rowOf.contains(key))
+		{
+			auto &cell = rows[rowOf.value(key)].triangles[0];
+			cell = std::max(cell, 0) + int(surface.triangles.size());
+		}
+		else
+		{
+			ModelLodSurfaceRow row{surface.name, QVector<int>(columns, -1)};
+			row.triangles[0] = int(surface.triangles.size());
+			rowOf.insert(key, int(rows.size()));
+			rows.append(row);
+		}
 	}
 	for (int level = 0; level < levels.size(); ++level)
 	{
+		const int column = columnOf(level);
+		if (column < 1 || column >= columns)
+			continue;
 		for (const auto &surface : levels.at(level).surfaces)
 		{
 			const auto key = engineSurfaceName(surface.name);
@@ -508,7 +526,7 @@ QVector<ModelLodSurfaceRow> modelLodSurfaceTable(const ModelMesh &base, const QV
 				rowOf.insert(key, int(rows.size()));
 				rows.append({surface.name, QVector<int>(columns, -1)});
 			}
-			auto &cell = rows[rowOf.value(key)].triangles[columnOf(level)];
+			auto &cell = rows[rowOf.value(key)].triangles[column];
 			cell = std::max(cell, 0) + int(surface.triangles.size());
 		}
 	}
@@ -932,15 +950,17 @@ QVector<double> modelQuake3LodSwitchDistances(double radius, int loadedModels, c
 	// therefore starts at depth radius * lodscale / (tan(fov_y / 2) * (1 - k / n)).
 	const int n = std::max(1, loadedModels);
 	QVector<double> distances(n, 0.0);
-	if (n < 2 || radius <= 0)
+	if (n < 2 || !std::isfinite(radius) || radius <= 0 || !std::isfinite(view.fovX) || !std::isfinite(view.aspect) || !std::isfinite(view.lodScale))
 		return distances;
 	const double pi = 3.14159265358979323846;
 	const double tanHalfY = std::tan(std::clamp(view.fovX, 1.0, 179.0) * pi / 360.0) / std::max(0.01, view.aspect);
+	if (!std::isfinite(tanHalfY) || tanHalfY <= 0)
+		return distances;
 	const double lodScale = std::min(view.lodScale, 20.0);
 	for (int level = 1; level < n; ++level)
 	{
 		// The unbiased level that shows as `level` once r_lodbias is added.
-		const int raw = level - view.lodBias;
+		const qint64 raw = qint64(level) - qint64(view.lodBias);
 		if (raw <= 0)
 			distances[level] = 0;
 		else if (raw >= n || lodScale <= 0)

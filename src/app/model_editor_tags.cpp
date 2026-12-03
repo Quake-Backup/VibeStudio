@@ -2,6 +2,7 @@
 #include "app/locale_number.h"
 
 #include "app/model_viewport.h"
+#include "app/studio_widgets.h"
 #include "app/wrapping_action_button.h"
 #include "core/model_tags.h"
 
@@ -74,15 +75,14 @@ void ModelEditorDialog::addTagControls(QFormLayout *animation)
 	connect(m_tagFrameScope, &QComboBox::currentIndexChanged, m_frameScope, &QComboBox::setCurrentIndex);
 	connect(m_frameScope, &QComboBox::currentIndexChanged, m_tagFrameScope, &QComboBox::setCurrentIndex);
 	form->addRow(QCoreApplication::translate("SlopStudioModelEditor", "Pose scope"), m_tagFrameScope);
+	const QString axisIds[3]{QStringLiteral("x"), QStringLiteral("y"), QStringLiteral("z")};
 	for (int axis = 0; axis < 3; ++axis)
 	{
 		auto *field = new QDoubleSpinBox;
 		field->setObjectName(QStringLiteral("meshTagOrigin%1").arg(axis));
-		field->setDecimals(6);
 		field->setRange(-1000000, 1000000);
+		styleAxisSpinBox(field, axisIds[axis], QString(), 6);
 		field->setMinimumWidth(0);
-		field->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-		field->setLayoutDirection(Qt::LeftToRight);
 		const auto label = QCoreApplication::translate("SlopStudioModelEditor", "Origin %1").arg(QChar('X' + axis));
 		field->setAccessibleName(label);
 		m_tagOrigin[axis] = field;
@@ -97,7 +97,22 @@ void ModelEditorDialog::addTagControls(QFormLayout *animation)
 			[this]
 			{
 				const auto &selection = m_document.selection();
-				const auto &surface = m_document.mesh().surfaces[selection.surface];
+				const auto &mesh = m_document.mesh();
+				if (selection.surface < 0 || selection.surface >= mesh.surfaces.size())
+				{
+					m_status->setText(QCoreApplication::translate("SlopStudioModelEditor",
+																  "Select mesh components to use their centre as the tag origin."),
+									  LiveStatus::Problem);
+					return;
+				}
+				const auto &surface = mesh.surfaces[selection.surface];
+				if (surface.frames.isEmpty())
+				{
+					m_status->setText(QCoreApplication::translate("SlopStudioModelEditor",
+																  "The active surface has no frame geometry."),
+									  LiveStatus::Problem);
+					return;
+				}
 				auto vertices = selection.vertices;
 				for (const auto& edge : selection.edges)
 				{
@@ -105,15 +120,19 @@ void ModelEditorDialog::addTagControls(QFormLayout *animation)
 				}
 				for (int face : selection.faces)
 				{
+					if (face < 0 || face >= surface.triangles.size())
+						continue;
 					const auto triangle = surface.triangles[face];
 					vertices << triangle.a << triangle.b << triangle.c;
 				}
+				const int frameIndex = std::clamp(m_frame->currentIndex(), 0, int(surface.frames.size()) - 1);
 				ModelVec3 origin;
-				if (!modelTransformPivot(surface.frames[m_frame->currentIndex()].positions, vertices, ModelTransformPivot::SelectionCentre,
+				if (!modelTransformPivot(surface.frames[frameIndex].positions, vertices, ModelTransformPivot::SelectionCentre,
 										 {}, &origin))
 				{
 					m_status->setText(QCoreApplication::translate("SlopStudioModelEditor",
-																  "Select mesh components to use their centre as the tag origin."));
+																  "Select mesh components to use their centre as the tag origin."),
+									  LiveStatus::Problem);
 					return;
 				}
 				const float coordinates[]{origin.x, origin.y, origin.z};
@@ -202,7 +221,7 @@ void ModelEditorDialog::executeTag(ModelEditKind kind)
 	QString error;
 	if (!applyEdit(edit, &error))
 	{
-		m_status->setText(error);
+		m_status->setText(error, LiveStatus::Problem);
 	}
 }
 } // namespace slopstudio

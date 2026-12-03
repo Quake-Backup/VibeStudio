@@ -43,5 +43,6 @@ class ModelSymmetrizeJointsDialog final : public QDialog
 	QCheckBox *m_keep = nullptr;
 	LiveStatusLabel *m_status = nullptr;
 	QPushButton *m_detect = nullptr;
+	QPushButton *m_apply = nullptr;
 };
 } // namespace slopstudio

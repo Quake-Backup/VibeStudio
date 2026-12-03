@@ -1,5 +1,6 @@
 #include "core/model_skeletal_edit.h"
 #include "core/model_animation_constraints.h"
+#include "core/model_animation_events.h"
 #include "core/model_collision.h"
 #include "core/model_document.h"
 #include "core/model_joint_tools.h"
@@ -771,11 +772,10 @@ bool applyModelSkeletalEdit(ModelMesh *mesh, const ModelEdit &edit, QString *err
 									   .arg(clip.name)
 									   .arg(o.frameCount));
 		}
+		if (!clip.events.isEmpty() && !validModelAnimationEvents(clip.events, o.frameCount, error))
+			return false;
 		const auto last = frames.last();
 		frames.resize(o.frameCount, last);
-		clip.events.erase(
-			std::remove_if(clip.events.begin(), clip.events.end(), [&](const ModelAnimationEvent &ev) { return ev.frame >= o.frameCount; }),
-			clip.events.end());
 		if (!clips[o.clip].isEmpty())
 		{
 			const auto source = clips[o.clip].last();

@@ -76,8 +76,11 @@ bool surfaceFor(const ModelMesh &mesh, const ModelCollisionBox &box, int shapeFr
 	}
 	result.vertexCount = int(corners.size());
 	result.texCoords.fill({0, 0}, result.vertexCount);
+	result.frames.reserve(mesh.frames.size());
 	for (int frame = 0; frame < mesh.frames.size(); ++frame)
 	{
+		if (!modelWorkCheckpoint(control, ModelWorkPhase::Serializing, frame, mesh.frames.size(), error))
+			return false;
 		ModelCollisionBox pose;
 		if (!sampleModelCollisionBox(box, frame, frame, 0, &pose))
 			return fail(error, Text::tr("The collision pose for frame %1 is unavailable.").arg(frame));
@@ -266,9 +269,10 @@ bool exportModelDoom3CollisionModelFile(const ModelMesh &mesh, const QString &mo
 	QVector<QPair<int, int>> edges{{0, 0}}; // edge 0 is the dummy every edge number skips
 	QVector<int> users{0};
 	QStringList polygons;
+	int boxIndex = 0;
 	for (const auto &box : mesh.collisionBoxes)
 	{
-		if (!modelWorkCheckpoint(control, ModelWorkPhase::Serializing, polygons.size(), mesh.collisionBoxes.size(), error))
+		if (!modelWorkCheckpoint(control, ModelWorkPhase::Serializing, boxIndex++, mesh.collisionBoxes.size(), error))
 			return false;
 		ModelCollisionBox pose;
 		if (!sampleModelCollisionBox(box, request.frame, request.frame, 0, &pose))
@@ -278,7 +282,12 @@ bool exportModelDoom3CollisionModelFile(const ModelMesh &mesh, const QString &mo
 			return false;
 		const int base = int(vertices.size());
 		for (const auto &point : shape.vertices)
-			vertices << world(pose, point);
+		{
+			const auto w = world(pose, point);
+			if (!std::isfinite(w.x) || !std::isfinite(w.y) || !std::isfinite(w.z))
+				return fail(error, Text::tr("Collision volume %1 has non-finite coordinates.").arg(box.name));
+			vertices << w;
+		}
 		// Each undirected edge once: the first face to use it stores it in its own
 		// direction and the neighbour refers to it negated (reversed).
 		QHash<QPair<int, int>, int> known;

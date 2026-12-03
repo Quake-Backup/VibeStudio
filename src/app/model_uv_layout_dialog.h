@@ -1,5 +1,6 @@
 #pragma once
 
+#include "app/live_status_label.h"
 #include "core/model_uv_layout.h"
 
 #include <QDialog>
@@ -48,6 +49,7 @@ class ModelUvLayoutDialog final : public QDialog
 	QCheckBox *m_tints = nullptr, *m_seams = nullptr, *m_antialias = nullptr, *m_wrap = nullptr;
 	QLineEdit *m_path = nullptr;
 	QPushButton *m_browse = nullptr;
+	LiveStatusLabel *m_status = nullptr;
 	void browse();
 	[[nodiscard]] QString problem() const;
 };

@@ -494,8 +494,31 @@ bool connectModelEdges(ModelMesh *candidate, const ModelEdit &edit, ModelSelecti
 		for (int face : topology.edgeFaces.value(it.key()))
 			if (!taskFaces.contains(face))
 				neighbours.insert(face);
-	if (!reserveCapacity(*candidate, selection->surface, qint64(fractions.size()) * count * 2,
-						 qint64(tasks.size()) * (2 * count) + qint64(neighbours.size()) * count * 2, error))
+	QSet<ModelEdge> splitIndexEdges;
+	for (const auto &task : tasks)
+	{
+		const auto &element = quads.elements[task.element];
+		const int s = task.side, o = task.side + 2;
+		splitIndexEdges.insert(modelEdge(element.corners[s], element.corners[s + 1]));
+		splitIndexEdges.insert(modelEdge(element.corners[o], element.corners[(o + 1) % 4]));
+	}
+	qint64 neighbourAddedTriangles = 0;
+	for (int face : std::as_const(neighbours))
+	{
+		const auto &t = surface.triangles[face];
+		int splitSides = 0;
+		for (const auto &[from, to] : {std::pair{t.a, t.b}, std::pair{t.b, t.c}, std::pair{t.c, t.a}})
+		{
+			if (fractions.contains(topology.geometricEdge(from, to)))
+			{
+				splitIndexEdges.insert(modelEdge(from, to));
+				++splitSides;
+			}
+		}
+		neighbourAddedTriangles += qint64(splitSides) * count;
+	}
+	if (!reserveCapacity(*candidate, selection->surface, qint64(splitIndexEdges.size()) * count,
+						 qint64(tasks.size()) * (2 * count) + neighbourAddedTriangles, error))
 		return false;
 	// One vertex per index edge and fraction; seam copies on other index
 	// edges of the same geometric edge share its position and identity.
@@ -578,7 +601,7 @@ bool connectModelEdges(ModelMesh *candidate, const ModelEdit &edit, ModelSelecti
 				polygon += pointsAlong(from, to);
 		}
 		QVector<ModelTriangle> triangles;
-		if (!triangulatePolygon(surface, reference, polygon, unit(faceCross(surface, reference, t)), &triangles))
+		if (!triangulatePolygon(surface, reference, polygon, unit(faceCross(surface, reference, t)), &triangles, &work))
 			return fail(error, Text::tr("A face beside the connected edges cannot take the new points. Connect fewer edges."));
 		replacements.append(qMakePair(face, triangles));
 	}
@@ -586,6 +609,8 @@ bool connectModelEdges(ModelMesh *candidate, const ModelEdit &edit, ModelSelecti
 	for (const auto &[face, triangles] : std::as_const(replacements))
 		for (const auto &triangle : triangles)
 		{
+			if (!work.step())
+				return false;
 			bool bad = collapsedInAnyFrame(surface, triangle);
 			if (quadOf.contains(face))
 			{

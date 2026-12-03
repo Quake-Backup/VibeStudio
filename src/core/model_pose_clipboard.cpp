@@ -419,9 +419,11 @@ int detectModelPoseMirrorAxis(const ModelMesh &mesh, QMap<QString, QString> *pai
 
 bool parseModelJointMapJson(const QByteArray &bytes, QMap<QString, QString> *map, QString *error)
 {
+	if (bytes.size() > 65536)
+		return fail(error, Text::tr("A joint map is a JSON object of at most 64 KiB mapping exact source names to destination names."));
 	QJsonParseError parse;
 	const auto document = QJsonDocument::fromJson(bytes, &parse);
-	if (bytes.size() > 65536 || parse.error != QJsonParseError::NoError || !document.isObject())
+	if (parse.error != QJsonParseError::NoError || !document.isObject())
 		return fail(error, Text::tr("A joint map is a JSON object of at most 64 KiB mapping exact source names to destination names."));
 	QMap<QString, QString> result;
 	const auto object = document.object();

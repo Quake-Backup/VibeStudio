@@ -129,11 +129,16 @@ bool encodeSkin(const QImage &image, const QString &path, QByteArray *bytes, QSt
 
 bool ModelEditorDialog::exportMdlSkinMember(const QString &path, QString *error)
 {
+	if (m_working)
+		return false;
 	const int skin = m_mdlSkin->currentIndex(), member = std::max(0, m_mdlMember->currentIndex());
 	const auto format = QFileInfo(path).suffix().toLower();
 	const auto mesh = m_document.mesh();
-	const bool ok = runModelTask(
-		this, Text::tr("Export Skin Member"),
+	QString localError;
+	if (!error)
+		error = &localError;
+	const bool ok = performTask(
+		Text::tr("Export Skin Member"),
 		[&](QString *failure, const ModelWorkControl &control)
 		{
 			QByteArray bytes;
@@ -154,7 +159,7 @@ bool ModelEditorDialog::exportMdlSkinMember(const QString &path, QString *error)
 							  .arg(member)
 							  .arg(QDir::toNativeSeparators(path)),
 						  LiveStatus::Result);
-	else if (error)
+	else
 		m_status->setText(*error, LiveStatus::Problem);
 	return ok;
 }
@@ -249,8 +254,8 @@ bool ModelEditorDialog::editSurfaceSkin(QString *error)
 	// The project holds the skin and, on a locked layer above it, the
 	// surface's UVs drawn at the skin's size.
 	const auto source = mesh;
-	if (!runModelTask(
-			this, Text::tr("Edit Skin"),
+	if (!performTask(
+			Text::tr("Edit Skin"),
 			[&](QString *failure, const ModelWorkControl &control)
 			{
 				if (!QDir().mkpath(directory))
@@ -267,13 +272,13 @@ bool ModelEditorDialog::editSurfaceSkin(QString *error)
 			},
 			&problem, true))
 		return fail(problem);
+	if (!editSkinFile(path, &problem))
+		return fail(problem.isEmpty() ? Text::tr("The skin could not be opened in Textures.") : problem);
 	if (!m_skinWatch)
 		m_skinWatch = std::make_unique<DocumentWatcher>();
 	m_skinWatch->registerPath(path, DocumentWatchRole::Auxiliary, QStringLiteral("model-skin"));
 	m_skinLinks.insert(key, link);
 	m_skinWatchTimer->start();
-	if (!editSkinFile(path, &problem))
-		return fail(problem.isEmpty() ? Text::tr("The skin could not be opened in Textures.") : problem);
 	m_status->setText(Text::tr("Opened the skin in Textures with a UV guide layer: %1. Save the texture project there to bring the skin back to the model.")
 						  .arg(QFileInfo(path).fileName()),
 					  LiveStatus::Result);
@@ -342,8 +347,8 @@ void ModelEditorDialog::checkSkinRoundTrips(bool flush)
 		QImage image;
 		ModelSkinRoundTripLink link;
 		QString problem;
-		const bool read = runModelTask(
-			this, Text::tr("Read Skin from Textures"),
+		const bool read = performTask(
+			Text::tr("Read Skin from Textures"),
 			[&](QString *failure, const ModelWorkControl &control) { return readModelSkinRoundTrip(event.path, &image, &link, failure, control); },
 			&problem);
 		m_skinWatch->refreshBaseline(event.path);
@@ -406,7 +411,7 @@ bool ModelEditorDialog::applySkinFromTextures(QString *error)
 	QString problem;
 	if (link.isMdlMember())
 	{
-		if (!mesh.mdl.enabled || link.mdlSkin >= mesh.embeddedSkins.size())
+		if (!mesh.mdl.enabled || link.mdlSkin < 0 || link.mdlSkin >= mesh.embeddedSkins.size())
 			return fail(Text::tr("The model no longer has skin %1.").arg(link.mdlSkin));
 		ModelEdit edit;
 		edit.kind = ModelEditKind::ReplaceMdlSkinMember;
@@ -432,13 +437,13 @@ bool ModelEditorDialog::applySkinFromTextures(QString *error)
 			return fail(Text::tr("Open a package in the studio to stage the edited skin."));
 		const auto mismatch = modelMd2SkinSizeMismatch(mesh, image.size(), locale());
 		QByteArray bytes;
-		if (!runModelTask(
-				this, Text::tr("Apply Skin from Textures"),
+		if (!performTask(
+				Text::tr("Apply Skin from Textures"),
 				[&](QString *failure, const ModelWorkControl &control) { return encodeSkin(image, link.imagePath, &bytes, failure, control); },
 				&problem) ||
 			!stageFile(link.imagePath, bytes, true, &problem))
 			return fail(problem);
-		if (link.surface >= 0 && link.surface < mesh.surfaces.size())
+		if (link.surface >= 0 && link.surface < m_document.mesh().surfaces.size())
 			m_surfaceImages.insert(link.surface, image.convertToFormat(QImage::Format_ARGB32));
 		refresh();
 		m_status->setText(mismatch.isEmpty() ? Text::tr("Staged the skin saved in Textures over %1. Save the package to keep it.").arg(link.imagePath)
@@ -459,8 +464,14 @@ void ModelEditorDialog::transferSkin()
 		m_status->setText(Text::tr("Transfer Skin works straight after a UV edit on a surface with a skin."), LiveStatus::Problem);
 		return;
 	}
+	const auto revision = m_document.revisionFingerprint();
 	const auto mesh = m_document.mesh();
 	const int surface = m_uvTransferSurface;
+	if (surface < 0 || surface >= mesh.surfaces.size())
+	{
+		m_status->setText(Text::tr("The surface is no longer present in the model."), LiveStatus::Problem);
+		return;
+	}
 	const bool mdl = mesh.mdl.enabled && !mesh.embeddedSkins.isEmpty();
 	const int skin = mdl ? m_mdlSkin->currentIndex() : -1, member = mdl ? std::max(0, m_mdlMember->currentIndex()) : -1;
 	QImage source;
@@ -567,6 +578,11 @@ void ModelEditorDialog::transferSkin()
 	connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
 	if (dialog.exec() != QDialog::Accepted)
 		return;
+	if (m_working || revision != m_document.revisionFingerprint() || !canTransferSkin() || surface >= m_document.mesh().surfaces.size())
+	{
+		m_status->setText(Text::tr("The model changed while choosing skin transfer settings. Try Transfer Skin again."), LiveStatus::Problem);
+		return;
+	}
 	ModelSkinTransferOptions options;
 	options.filter = filter->currentIndex() == 1 ? ModelSkinTransferFilter::Bilinear : ModelSkinTransferFilter::Nearest;
 	options.padding = padding->value();
@@ -581,8 +597,8 @@ void ModelEditorDialog::transferSkin()
 	QByteArray bytes;
 	ModelSkinTransferReport report;
 	QString error;
-	if (!runModelTask(
-			this, Text::tr("Transfer Skin"),
+	if (!performTask(
+			Text::tr("Transfer Skin"),
 			[&](QString *failure, const ModelWorkControl &control)
 			{
 				if (!transferModelSkin(before, after, source, size, options, &result, &report, failure, control))
@@ -618,7 +634,7 @@ void ModelEditorDialog::transferSkin()
 		edit.selection = m_document.selection();
 		edit.mdlSkinSlot = skin;
 		edit.mdlSkinMember = member;
-		if (!modelMdlSkinInputFromImage(mesh, result, TextureFullbrightMode::Preserve, &edit.mdlSkin, &error) || !applyEdit(edit, &error))
+		if (!modelMdlSkinInputFromImage(m_document.mesh(), result, TextureFullbrightMode::Preserve, &edit.mdlSkin, &error) || !applyEdit(edit, &error))
 		{
 			m_status->setText(error, LiveStatus::Problem);
 			return;

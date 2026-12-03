@@ -423,7 +423,9 @@ void ModelEditorDialog::refreshMdlControls()
 		if (skinValid && member >= 0)
 		{
 			const auto &times = mesh.embeddedSkins[slot].intervals;
-			m_mdlSkinDuration->setValue(times.isEmpty() ? .1 : double(times[member]) - (member ? times[member - 1] : 0));
+			m_mdlSkinDuration->setValue(times.isEmpty() || member >= times.size()
+											? .1
+											: double(times[member]) - (member ? times[member - 1] : 0));
 		}
 	}
 	for (auto *value : m_mdlEnabledButtons)
@@ -494,7 +496,9 @@ void ModelEditorDialog::refreshMdlControls()
 			}
 			const int index = pose - native.firstFrame;
 			m_mdlPoseDuration->setValue(
-				native.intervals.isEmpty() ? .1 : double(native.intervals[index]) - (index ? native.intervals[index - 1] : 0));
+				native.intervals.isEmpty() || index < 0 || index >= native.intervals.size()
+					? .1
+					: double(native.intervals[index]) - (index ? native.intervals[index - 1] : 0));
 			break;
 		}
 	}
@@ -633,14 +637,30 @@ void ModelEditorDialog::previewMdlSkin()
 				const auto &mesh = candidate.mesh();
 				if (slot < 0 || slot >= mesh.embeddedSkins.size() || member < 0 || member >= mesh.embeddedSkins[slot].indexedFrames.size())
 				{
+					if (failure)
+					{
+						*failure = QCoreApplication::translate("SlopStudioModelEditor", "Select an embedded MDL skin and member to preview.");
+					}
 					return false;
 				}
 				image = modelMdlSkinImage(mesh.embeddedSkins[slot].indexedFrames[member], mesh.mdl.skinSize, mesh.mdl.palette, control);
-				return modelWorkCheckpoint(control, ModelWorkPhase::Reading, 1, 1, failure) && !image.isNull();
+				if (!modelWorkCheckpoint(control, ModelWorkPhase::Reading, 1, 1, failure))
+				{
+					return false;
+				}
+				if (image.isNull())
+				{
+					if (failure)
+					{
+						*failure = QCoreApplication::translate("SlopStudioModelEditor", "The selected MDL skin member could not be rendered.");
+					}
+					return false;
+				}
+				return true;
 			},
 			&error))
 	{
-		m_status->setText(error);
+		m_status->setText(error, LiveStatus::Problem);
 		return;
 	}
 	m_mdlPreview = image;
