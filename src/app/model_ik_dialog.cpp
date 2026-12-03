@@ -4,6 +4,7 @@
 #include "app/model_document_work.h"
 #include "app/model_skeletal_working_set_dialog.h"
 #include "app/model_viewport.h"
+#include "core/model_animation_constraints.h"
 #include "core/model_joint_tools.h"
 #include "core/model_skeleton.h"
 #include <QAbstractTableModel>
@@ -635,11 +636,16 @@ void ModelIkDialog::endChanged()
 void ModelIkDialog::usePose()
 {
 	const auto o = request().ik;
-	if (o.clip < 0 || m_end->currentIndex() < 0)
+	if (o.clip < 0 || o.clip >= m_source.skeleton.clips.size() || m_end->currentIndex() < 0)
+		return;
+	const auto &samples = modelClipEditableSamples(m_source.skeleton.clips[o.clip]);
+	if (o.first < 0 || o.first >= samples.size())
 		return;
 	const int end = m_end->currentData().toInt(), middle = m_source.skeleton.joints[end].parent,
-			  root = m_source.skeleton.joints[middle].parent;
-	const auto &pose = m_source.skeleton.clips[o.clip].frames[o.first];
+			  root = middle >= 0 ? m_source.skeleton.joints[middle].parent : -1;
+	if (middle < 0 || root < 0)
+		return;
+	const auto &pose = samples[o.first];
 	const auto convert = [](ModelVec3 p) { return QVector3D(p.x, p.y, p.z); };
 	const auto a = convert(modelJointTranslation(pose[root])), b = convert(modelJointTranslation(pose[middle])),
 			   c = convert(modelJointTranslation(pose[end]));
@@ -695,9 +701,31 @@ void ModelIkDialog::showPreview()
 {
 	// Clips outside the working set preview one skinned sample at a time.
 	const int clip = m_clip->currentIndex() < 0 ? -1 : m_clip->currentData().toInt();
-	int frame = -1;
-	m_preview->setMesh(modelSkeletalSamplePreview(m_ready && m_view->currentIndex() == 0 ? m_result : m_source, clip, m_sample->value(), &frame), true);
-	m_preview->setFrame(std::max(0, frame));
+	const int sample = m_sample->value();
+	const bool showResult = m_ready && m_view->currentIndex() == 0;
+	const auto &mesh = showResult ? m_result : m_source;
+	const auto &map = mesh.skeleton.bakedClipForFrame;
+	const int first = clip >= 0 && map.size() == mesh.frames.size() ? int(map.indexOf(clip)) : -1;
+	if (first >= 0 && sample >= 0 && first + sample < map.size() && map.at(first + sample) == clip)
+	{
+		if (!m_previewBaked || m_previewShowingResult != showResult || m_previewClip != clip)
+		{
+			m_preview->setMesh(mesh, true);
+			m_previewBaked = true;
+			m_previewShowingResult = showResult;
+			m_previewClip = clip;
+		}
+		m_preview->setFrame(first + sample);
+	}
+	else
+	{
+		int frame = -1;
+		m_preview->setMesh(modelSkeletalSamplePreview(mesh, clip, sample, &frame), true);
+		m_preview->setFrame(std::max(0, frame));
+		m_previewBaked = false;
+		m_previewShowingResult = showResult;
+		m_previewClip = clip;
+	}
 	m_preview->setEditJoint(m_end->currentText());
 	updateHandle();
 }
@@ -746,6 +774,7 @@ void ModelIkDialog::review()
 	m_result = std::move(candidate);
 	m_reviewed = operation;
 	m_ready = true;
+	m_previewBaked = false;
 	m_apply->setEnabled(true);
 	int reached = 0;
 	double residual = 0;

@@ -239,7 +239,8 @@ bool applyModelWholeTransform(ModelMesh *candidate, const ModelEdit &edit, QStri
 	const Vector pivot = vectorOf(edit.pivot), turned = multiply(affine.linear, pivot);
 	affine.translation = {pivot[0] + edit.translation.x - turned[0], pivot[1] + edit.translation.y - turned[1], pivot[2] + edit.translation.z - turned[2]};
 	const double det = determinant(affine.linear);
-	if (!std::isfinite(det) || std::abs(det) < 1e-12)
+	if (std::abs(edit.scale.x) < 1e-6f || std::abs(edit.scale.y) < 1e-6f || std::abs(edit.scale.z) < 1e-6f ||
+		!std::isfinite(det) || std::abs(det) < 1e-18)
 		return fail(error, Text::tr("Transform Model needs a nonzero scale on every axis."));
 	const bool mirrored = det < 0;
 	const auto normals = normalMatrix(affine.linear);

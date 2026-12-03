@@ -166,6 +166,23 @@ int main(int argc, char **argv)
 	};
 	ok &= expect(modelStateFingerprint(large, &error, control).isEmpty() && cancelled && !error.isEmpty(),
 				 "streamed geometry hashing acknowledges cancellation without returning a partial identity");
+	// Cached metadata hashing matches fresh hashing across geometry edits and invalidates on metadata changes.
+	{
+		ModelStateBlocks blocks;
+		const auto expected = modelStateFingerprint(mesh);
+		const auto first = summarizeModelState(mesh, &error, {}, &blocks);
+		ok &= expect(first.fingerprint == expected && !blocks.metadataBytes.isEmpty(), "first summary populates metadata cache");
+		auto moved = mesh;
+		moved.surfaces[0].frames[0].positions[0].x += 0.5f;
+		const auto second = summarizeModelState(moved, &error, {}, &blocks);
+		ok &= expect(second.fingerprint == modelStateFingerprint(moved) && second.fingerprint != expected,
+					 "cached metadata path matches uncached fingerprint after geometry edit");
+		auto pinned = moved;
+		pinned.surfaces[0].uvPins.insert(0);
+		const auto third = summarizeModelState(pinned, &error, {}, &blocks);
+		ok &= expect(third.fingerprint == modelStateFingerprint(pinned) && third.fingerprint != second.fingerprint,
+					 "metadata cache invalidates when UV pins change");
+	}
 	std::cout << "Fingerprint field changes checked: " << std::size(changes) + std::size(nativeChanges) << '\n';
 	return ok ? EXIT_SUCCESS : EXIT_FAILURE;
 }

@@ -209,8 +209,8 @@ QStringList ModelFrameTimeline::eventsAt(int frame) const
 
 bool ModelFrameTimeline::event(QEvent *event)
 {
-	// Hovering an event marker names its commands; elsewhere the usual tooltip.
-	if (event->type() == QEvent::ToolTip && !m_events.isEmpty())
+	// Hovering any frame reports its frame number, name, clips and events.
+	if (event->type() == QEvent::ToolTip)
 	{
 		const auto *help = static_cast<QHelpEvent *>(event);
 		const int frame = frameAt(help->pos().x());
@@ -220,6 +220,11 @@ bool ModelFrameTimeline::event(QEvent *event)
 							   QCoreApplication::translate("SlopStudioModelEditor", "Events at frame %1: %2")
 								   .arg(QLocale().toString(frame), here.join(QStringLiteral("; "))),
 							   this);
+			return true;
+		}
+		if (!m_names.isEmpty())
+		{
+			QToolTip::showText(help->globalPos(), frameDescription(frame), this);
 			return true;
 		}
 	}
@@ -297,7 +302,7 @@ void ModelFrameTimeline::paintEvent(QPaintEvent *)
 		{
 			const auto label = locale.toString(frame);
 			const int w = metrics.horizontalAdvance(label);
-			const double left = std::clamp(x - w / 2.0, 0.0, double(width() - w));
+			const double left = std::clamp(x - w / 2.0, 0.0, std::max(0.0, double(width() - w)));
 			painter.drawText(QPointF(left, labelTop + metrics.ascent()), label);
 		}
 	}
@@ -457,6 +462,11 @@ void ModelFrameTimeline::mouseMoveEvent(QMouseEvent *event)
 
 void ModelFrameTimeline::mouseReleaseEvent(QMouseEvent *event)
 {
+	if (event->button() != Qt::LeftButton)
+	{
+		QAbstractSlider::mouseReleaseEvent(event);
+		return;
+	}
 	if (m_dragging && m_extending)
 		selectRange(m_rangeFirst, m_rangeLast, true);
 	m_dragging = false;

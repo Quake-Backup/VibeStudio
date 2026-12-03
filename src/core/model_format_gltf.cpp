@@ -423,11 +423,91 @@ private:
 		const int buffer = view.value(QStringLiteral("buffer")).toInt(-1);
 		const qint64 offset = jsonInteger(view.value(QStringLiteral("byteOffset")), 0);
 		const qint64 length = jsonInteger(view.value(QStringLiteral("byteLength")), -1);
-		*stride = view.value(QStringLiteral("byteStride")).toInt(0);
-		if (buffer < 0 || buffer >= m_buffers.size() || length < 0 || offset < 0 || !rangeOk(m_buffers.at(buffer), offset, length) || *stride < 0 || *stride > 252) {
+		const qint64 rawStride = view.contains(QStringLiteral("byteStride")) ? jsonInteger(view.value(QStringLiteral("byteStride")), -1) : 0;
+		if (buffer < 0 || buffer >= m_buffers.size() || length < 0 || offset < 0 || !rangeOk(m_buffers.at(buffer), offset, length) || rawStride < 0 || rawStride > 252) {
 			return fail(QCoreApplication::translate("SlopStudioModelMesh", "glTF buffer view %1 lies outside its buffer.").arg(index));
 		}
+		*stride = int(rawStride);
 		*data = QByteArray::fromRawData(m_buffers.at(buffer).constData() + qsizetype(offset), qsizetype(length));
+		return true;
+	}
+
+	static qint64 readUnsignedIndex(const QByteArray& data, qint64 offset, int componentType)
+	{
+		switch (componentType) {
+		case 5121: return qint64(readU8(data, offset));
+		case 5123: return qint64(readU16(data, offset));
+		case 5125: return qint64(readU32(data, offset));
+		default: return -1;
+		}
+	}
+
+	// Reads an unsigned integer scalar accessor directly without float precision loss.
+	bool readIndexAccessor(int index, QVector<int>* out)
+	{
+		const QJsonArray accessors = m_root.value(QStringLiteral("accessors")).toArray();
+		if (index < 0 || index >= accessors.size() || accessors.size() > kMaxAccessors) {
+			return fail(QCoreApplication::translate("SlopStudioModelMesh", "glTF accessor %1 does not exist.").arg(index));
+		}
+		const QJsonObject accessor = accessors.at(index).toObject();
+		const int componentType = accessor.value(QStringLiteral("componentType")).toInt();
+		const int components = componentCount(accessor.value(QStringLiteral("type")).toString());
+		const int size = componentType == 5121 ? 1 : componentType == 5123 ? 2 : componentType == 5125 ? 4 : 0;
+		const qint64 count = jsonInteger(accessor.value(QStringLiteral("count")), -1);
+		const bool normalized = accessor.value(QStringLiteral("normalized")).toBool(false);
+		const qint64 accessorOffset = jsonInteger(accessor.value(QStringLiteral("byteOffset")), 0);
+		if (size == 0 || components != 1 || count < 1 || count > kMaxAccessorValues || accessorOffset < 0 || normalized) {
+			return fail(QCoreApplication::translate("SlopStudioModelMesh", "glTF accessor %1 has an unsupported type, count or normalisation.").arg(index));
+		}
+		if (!charge(count)) {
+			return false;
+		}
+		out->assign(int(count), 0);
+		if (accessor.contains(QStringLiteral("bufferView"))) {
+			QByteArray data;
+			int stride = 0;
+			if (!viewBytes(accessor.value(QStringLiteral("bufferView")).toInt(-1), &data, &stride)) {
+				return false;
+			}
+			const qint64 step = stride > 0 ? stride : size;
+			if (step < size || !rangeOk(data, accessorOffset, (count - 1) * step + size)) {
+				return fail(QCoreApplication::translate("SlopStudioModelMesh", "glTF accessor %1 runs past the end of its buffer view.").arg(index));
+			}
+			for (qint64 item = 0; item < count; ++item) {
+				if (!m_work.step()) { return false; }
+				const qint64 v = readUnsignedIndex(data, accessorOffset + item * step, componentType);
+				(*out)[int(item)] = v >= 0 && v <= std::numeric_limits<int>::max() ? int(v) : -1;
+			}
+		}
+		if (accessor.contains(QStringLiteral("sparse"))) {
+			const QJsonObject sparse = accessor.value(QStringLiteral("sparse")).toObject();
+			const qint64 sparseCount = jsonInteger(sparse.value(QStringLiteral("count")), -1);
+			const QJsonObject indices = sparse.value(QStringLiteral("indices")).toObject();
+			const QJsonObject values = sparse.value(QStringLiteral("values")).toObject();
+			const int indexType = indices.value(QStringLiteral("componentType")).toInt();
+			const int indexSize = indexType == 5121 ? 1 : indexType == 5123 ? 2 : indexType == 5125 ? 4 : 0;
+			QByteArray indexData, valueData;
+			int unusedStride = 0;
+			if (sparseCount < 1 || sparseCount > count || indexSize == 0
+				|| !viewBytes(indices.value(QStringLiteral("bufferView")).toInt(-1), &indexData, &unusedStride)
+				|| !viewBytes(values.value(QStringLiteral("bufferView")).toInt(-1), &valueData, &unusedStride)) {
+				return m_mesh->error.isEmpty() ? fail(QCoreApplication::translate("SlopStudioModelMesh", "glTF accessor %1 has malformed sparse storage.").arg(index)) : false;
+			}
+			const qint64 indexOffset = jsonInteger(indices.value(QStringLiteral("byteOffset")), 0);
+			const qint64 valueOffset = jsonInteger(values.value(QStringLiteral("byteOffset")), 0);
+			if (!rangeOk(indexData, indexOffset, sparseCount * indexSize) || !rangeOk(valueData, valueOffset, sparseCount * size)) {
+				return fail(QCoreApplication::translate("SlopStudioModelMesh", "glTF accessor %1 has sparse storage past the end of its buffer views.").arg(index));
+			}
+			for (qint64 item = 0; item < sparseCount; ++item) {
+				if (!m_work.step()) { return false; }
+				const qint64 target = readUnsignedIndex(indexData, indexOffset + item * indexSize, indexType);
+				if (target < 0 || target >= count) {
+					return fail(QCoreApplication::translate("SlopStudioModelMesh", "glTF accessor %1 has a sparse index outside the accessor.").arg(index));
+				}
+				const qint64 v = readUnsignedIndex(valueData, valueOffset + item * size, componentType);
+				(*out)[int(target)] = v >= 0 && v <= std::numeric_limits<int>::max() ? int(v) : -1;
+			}
+		}
 		return true;
 	}
 
@@ -435,6 +515,16 @@ private:
 	// component counts the caller accepts (empty accepts any).
 	bool readAccessor(int index, std::initializer_list<int> expected, Accessor* out)
 	{
+		if (const auto cached = m_accessorCache.constFind(index); cached != m_accessorCache.cend()) {
+			if (expected.size() > 0 && std::find(expected.begin(), expected.end(), cached->components) == expected.end()) {
+				return fail(QCoreApplication::translate("SlopStudioModelMesh", "glTF accessor %1 has the wrong number of components for its use.").arg(index));
+			}
+			if (!charge(qint64(cached->count) * cached->components)) {
+				return false;
+			}
+			*out = *cached;
+			return true;
+		}
 		const QJsonArray accessors = m_root.value(QStringLiteral("accessors")).toArray();
 		if (index < 0 || index >= accessors.size() || accessors.size() > kMaxAccessors) {
 			return fail(QCoreApplication::translate("SlopStudioModelMesh", "glTF accessor %1 does not exist.").arg(index));
@@ -499,7 +589,7 @@ private:
 			}
 			for (qint64 item = 0; item < sparseCount; ++item) {
 				if (!m_work.step()) { return false; }
-				const qint64 target = qint64(component(indexData, indexOffset + item * indexSize, indexType, false));
+				const qint64 target = readUnsignedIndex(indexData, indexOffset + item * indexSize, indexType);
 				if (target < 0 || target >= count) {
 					return fail(QCoreApplication::translate("SlopStudioModelMesh", "glTF accessor %1 has a sparse index outside the accessor.").arg(index));
 				}
@@ -508,6 +598,7 @@ private:
 				}
 			}
 		}
+		m_accessorCache.insert(index, *out);
 		return true;
 	}
 
@@ -544,6 +635,9 @@ private:
 						node.matrix.m[row * 4 + column] = float(values.at(column * 4 + row).toDouble());
 					}
 				}
+				if (!isFinite(node.matrix)) {
+					return fail(QCoreApplication::translate("SlopStudioModelMesh", "glTF node %1 has non-finite matrix values.").arg(index));
+				}
 			} else {
 				const QJsonArray t = object.value(QStringLiteral("translation")).toArray();
 				const QJsonArray r = object.value(QStringLiteral("rotation")).toArray();
@@ -557,9 +651,18 @@ private:
 				if (s.size() == 3) {
 					node.trs.scale = ModelVec3{float(s.at(0).toDouble(1.0)), float(s.at(1).toDouble(1.0)), float(s.at(2).toDouble(1.0))};
 				}
+				if (!isFinite(node.trs.translation) || !isFinite(node.trs.scale)
+					|| !std::isfinite(node.trs.rotation.x) || !std::isfinite(node.trs.rotation.y)
+					|| !std::isfinite(node.trs.rotation.z) || !std::isfinite(node.trs.rotation.w)) {
+					return fail(QCoreApplication::translate("SlopStudioModelMesh", "glTF node %1 has non-finite transform values.").arg(index));
+				}
 			}
 			for (const QJsonValue& weight : object.value(QStringLiteral("weights")).toArray()) {
-				node.weights.append(float(weight.toDouble()));
+				const float w = float(weight.toDouble());
+				if (!std::isfinite(w)) {
+					return fail(QCoreApplication::translate("SlopStudioModelMesh", "glTF node %1 has non-finite morph weights.").arg(index));
+				}
+				node.weights.append(w);
 			}
 			for (const QJsonValue& child : object.value(QStringLiteral("children")).toArray()) {
 				const int childIndex = child.toInt(-1);
@@ -855,17 +958,12 @@ private:
 		// Triangles: a list, a strip or a fan.
 		QVector<int> indices;
 		if (primitive.contains(QStringLiteral("indices"))) {
-			Accessor accessor;
-			if (!readAccessor(primitive.value(QStringLiteral("indices")).toInt(-1), {1}, &accessor)) {
+			if (!readIndexAccessor(primitive.value(QStringLiteral("indices")).toInt(-1), &indices)) {
 				return false;
 			}
-			// The indices, then at most three ints per index for the triangles.
-			if (!charge(qint64(accessor.count) * 4)) {
+			// At most three ints per index for the triangles.
+			if (!charge(qint64(indices.size()) * 3)) {
 				return false;
-			}
-			indices.resize(accessor.count);
-			for (int i = 0; i < accessor.count; ++i) {
-				indices[i] = int(accessor.values.at(i));
 			}
 		} else {
 			if (!charge(qint64(count) * 4)) {
@@ -994,6 +1092,11 @@ private:
 				for (int key = 0; key < parsed.times.size(); ++key) {
 					if (!std::isfinite(parsed.times.at(key)) || parsed.times.at(key) < 0.0f || (key > 0 && parsed.times.at(key) < parsed.times.at(key - 1))) {
 						return fail(QCoreApplication::translate("SlopStudioModelMesh", "glTF animation \"%1\" has key times that are not increasing.").arg(animation.name));
+					}
+				}
+				for (float outputValue : std::as_const(parsed.output.values)) {
+					if (!std::isfinite(outputValue)) {
+						return fail(QCoreApplication::translate("SlopStudioModelMesh", "glTF animation \"%1\" holds non-finite key values.").arg(animation.name));
 					}
 				}
 				const QString interpolation = sampler.value(QStringLiteral("interpolation")).toString(QStringLiteral("LINEAR"));
@@ -1126,6 +1229,9 @@ private:
 				trs[node].translation = modelJointTranslation(m);
 				trs[node].rotation = modelJointRotation(m);
 				trs[node].scale = modelJointScale(m);
+				if (determinant3(m) < 0.0) {
+					trs[node].scale.x = -trs[node].scale.x;
+				}
 			}
 		}
 		for (const Channel& channel : animation.channels) {
@@ -1316,9 +1422,9 @@ private:
 				if (determinant3(world) < 0.0) {
 					flip(&surface);
 				}
-				// A static mesh under a joint follows that joint rigidly.
+				// A static mesh on or under a joint follows that joint rigidly.
 				int jointAncestor = -1;
-				for (int ancestor = m_nodes.at(instance.node).parent; ancestor >= 0 && jointAncestor < 0; ancestor = m_nodes.at(ancestor).parent) {
+				for (int ancestor = instance.node; ancestor >= 0 && jointAncestor < 0; ancestor = m_nodes.at(ancestor).parent) {
 					jointAncestor = jointOfNode.value(ancestor, -1);
 				}
 				if (jointAncestor >= 0) {
@@ -1354,21 +1460,32 @@ private:
 				QCoreApplication::translate("SlopStudioModelMesh", "%n skinned glTF primitive(s) have morph targets; their default weights shape the bind pose, and morph animation is left out.", nullptr, morphOmitted));
 		}
 
-		// Clips: animations that move a joint.
+		// Clips: animations that move a joint or any ancestor of a joint.
+		QSet<int> jointAncestors = jointNodes;
+		for (const int node : std::as_const(jointNodes)) {
+			for (int ancestor = m_nodes.at(node).parent; ancestor >= 0 && !jointAncestors.contains(ancestor); ancestor = m_nodes.at(ancestor).parent) {
+				jointAncestors.insert(ancestor);
+			}
+		}
 		qint64 poses = 0;
 		int omitted = 0, untouched = 0;
 		QSet<QString> clipNames;
 		for (const Animation& animation : std::as_const(m_animations)) {
 			if (!m_work.step()) { return false; }
 			const bool movesJoint = std::any_of(animation.channels.cbegin(), animation.channels.cend(),
-				[&](const Channel& channel) { return channel.path != 3 && jointNodes.contains(channel.node); });
+				[&](const Channel& channel) { return channel.path != 3 && jointAncestors.contains(channel.node); });
 			if (!movesJoint) {
 				++untouched;
 				continue;
 			}
 			const int rate = frameRate(animation);
-			const qint64 frameCount = qint64(std::floor(double(animation.end - animation.start) * rate + 1e-3)) + 1;
-			if (frameCount > kMaxFrames || poses + frameCount * skeleton.joints.size() > kMaxJointPoses) {
+			const double spanFrames = std::floor(double(animation.end - animation.start) * rate + 1e-3) + 1.0;
+			if (!std::isfinite(spanFrames) || spanFrames < 1.0 || spanFrames > double(kMaxFrames)) {
+				++omitted;
+				continue;
+			}
+			const qint64 frameCount = qint64(spanFrames);
+			if (poses + frameCount * skeleton.joints.size() > kMaxJointPoses) {
 				++omitted;
 				continue;
 			}
@@ -1527,7 +1644,12 @@ private:
 		for (const Animation& animation : std::as_const(m_animations)) {
 			if (!m_work.step()) { return false; }
 			const int rate = frameRate(animation);
-			const qint64 frameCount = qint64(std::floor(double(animation.end - animation.start) * rate + 1e-3)) + 1;
+			const double spanFrames = std::floor(double(animation.end - animation.start) * rate + 1e-3) + 1.0;
+			if (!std::isfinite(spanFrames) || spanFrames < 1.0 || spanFrames > double(kMaxVertexFrames)) {
+				++omitted;
+				continue;
+			}
+			const qint64 frameCount = qint64(spanFrames);
 			if (m_mesh->frames.size() + frameCount > kMaxVertexFrames || vertices * (qint64(m_mesh->frames.size()) + frameCount) > kMaxVertexSlots) {
 				++omitted;
 				continue;
@@ -1573,6 +1695,7 @@ private:
 	qint64 m_decodedValues = 0;
 	qint64 m_instanceVertices = 0;
 	QVector<QByteArray> m_buffers;
+	QHash<int, Accessor> m_accessorCache;
 	QVector<Node> m_nodes;
 	QVector<int> m_order;
 	QVector<bool> m_drawn;

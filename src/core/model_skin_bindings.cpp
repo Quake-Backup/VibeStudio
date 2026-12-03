@@ -159,6 +159,24 @@ class Reader
 		token->text = QString::fromLatin1(value);
 		return true;
 	}
+	bool skipLine()
+	{
+		while (m_at < m_bytes.size())
+		{
+			const char c = m_bytes[m_at];
+			if (!m_work.step() || !character(c))
+			{
+				return false;
+			}
+			++m_at;
+			if (c == '\n')
+			{
+				++m_line;
+				break;
+			}
+		}
+		return true;
+	}
 	bool lineError(int line, const QString &message)
 	{
 		return fail(m_error, Text::tr("Skin line %1: %2").arg(line).arg(message));
@@ -226,9 +244,13 @@ bool planModelSkinBindings(const ModelMesh &mesh, const QByteArray &bytes, Model
 			return reader.lineError(surface.line, Text::tr("Expected surface,shader or an empty tag_ marker."));
 		}
 		const auto name = surface.text.toLower();
-		if (surface.text.contains(QStringLiteral("tag_")))
+		if (name.contains(QStringLiteral("tag_")))
 		{
 			candidate.ignoredTags.append(surface.text);
+			if (!reader.skipLine())
+			{
+				return false;
+			}
 			continue;
 		}
 		if (bindings.contains(name))

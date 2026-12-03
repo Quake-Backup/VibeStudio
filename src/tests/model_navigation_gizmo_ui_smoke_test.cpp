@@ -236,11 +236,59 @@ void run(QApplication &app, int variant, const QString &settingsPath)
 	}
 	viewport->setMinimumSize(0, 0);
 	viewport->setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
-	// The active pane of four views is smaller still.
+	// The gizmo stays valid even when the 3D cursor sits far behind the camera.
+	editor->tools()->setCursor3d({-10000, -10000, -10000});
+	auto cam = viewport->cameraControls();
+	cam.perspective = true;
+	viewport->setCameraControls(cam, false);
+	viewport->setCameraView({0, -100, 20}, 90, 0);
+	app.processEvents();
+	const auto offscreenCursorGizmo = editor->tools()->navigationGizmo();
+	expect(!offscreenCursorGizmo.bounds.isEmpty() && offscreenCursorGizmo.bubbles.size() == 6,
+		   pass + ": navigation gizmo stays valid when 3D cursor is behind camera");
+	cam.perspective = false;
+	viewport->setCameraControls(cam, false);
+	editor->tools()->setCursor3d({0, 0, 0});
+
+	// The active pane of four views is smaller still, and pane swaps / maximise preserve pane cameras.
 	editor->setViewLayout(ModelViewLayout::FourViews);
 	app.processEvents();
 	expect(until([&] { return viewport->width() < 900; }), pass + ": four views give the active pane a quarter");
 	tests::settleModelViewport(*viewport);
+	// Perspective pane: dollying via zoomIn() is preserved across pane switches and maximise/restore.
+	const auto eyeBefore = viewport->cameraPosition();
+	viewport->zoomIn();
+	viewport->zoomIn();
+	app.processEvents();
+	const auto eyeZoomed = viewport->cameraPosition();
+	const int perspectivePane = editor->activePane();
+	editor->stepActivePane(1);
+	app.processEvents();
+	// Orthographic pane: orthographic zoom is preserved across pane switches and maximise/restore.
+	const int orthoPane = editor->activePane();
+	const double zoomBefore = viewport->zoom();
+	viewport->zoomIn();
+	viewport->zoomIn();
+	app.processEvents();
+	const double zoomed = viewport->zoom();
+	editor->stepActivePane(-1);
+	app.processEvents();
+	const auto eyeRestored = viewport->cameraPosition();
+	const double eyeMove = std::abs(eyeZoomed.x - eyeBefore.x) + std::abs(eyeZoomed.y - eyeBefore.y) + std::abs(eyeZoomed.z - eyeBefore.z);
+	const double eyeDrift = std::abs(eyeRestored.x - eyeZoomed.x) + std::abs(eyeRestored.y - eyeZoomed.y) + std::abs(eyeRestored.z - eyeZoomed.z);
+	expect(editor->activePane() == perspectivePane && eyeMove > 1e-4 && eyeDrift < 1e-4,
+		   pass + " four views: switching active panes preserves perspective camera position");
+	editor->stepActivePane(1);
+	app.processEvents();
+	expect(editor->activePane() == orthoPane && std::abs(zoomed - zoomBefore) > 1e-6 && std::abs(viewport->zoom() - zoomed) < 1e-6,
+		   pass + " four views: switching active panes preserves orthographic camera zoom");
+	editor->toggleMaximisedView();
+	app.processEvents();
+	editor->toggleMaximisedView();
+	app.processEvents();
+	expect(std::abs(viewport->zoom() - zoomed) < 1e-6, pass + " four views: maximising and restoring preserves custom camera zoom");
+	editor->stepActivePane(-1);
+	app.processEvents();
 	const auto gizmo = editor->tools()->navigationGizmo();
 	const auto hud = viewport->hudLayout();
 	expect(gizmo.bounds.isEmpty() || (QRectF(viewport->rect()).contains(gizmo.bounds) && clear(gizmo.bounds, hud.leading.bounds) &&

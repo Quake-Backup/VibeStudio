@@ -143,6 +143,16 @@ inline bool isFinite(const ModelVec3& value)
 	return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
 }
 
+inline bool isFinite(const ModelJointMatrix& value)
+{
+	for (float entry : value.m) {
+		if (!std::isfinite(entry)) {
+			return false;
+		}
+	}
+	return true;
+}
+
 // The folder part of a '/' path, without the trailing slash; empty at the root.
 QString pathDirectory(const QString& path);
 // The file name without its folder or last suffix.

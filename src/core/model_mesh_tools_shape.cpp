@@ -614,6 +614,7 @@ bool shadeFaces(ModelMesh *mesh, const ModelEdit &edit, ModelSelection *selectio
 		ModelSelection kept = *selection;
 		if (!compactUnused(&surface, candidates, &kept, work))
 			return false;
+		*selection = kept;
 		ModelGeometricTopology after;
 		if (!buildModelGeometricTopology(surface, &after, error))
 			return false;
@@ -676,47 +677,51 @@ bool shadeFaces(ModelMesh *mesh, const ModelEdit &edit, ModelSelection *selectio
 		}
 	}
 	// Fan of a corner: faces around the same position reached through smooth geometric edges.
-	const auto fanOf = [&](int face, int vertex)
+	QHash<QPair<int, int>, QVector<int>> groupFans; // (group, face) -> fan
+	const auto fanOf = [&](int face, int vertex) -> const QVector<int> &
 	{
 		const int group = topology.group(vertex);
+		const QPair<int, int> key{group, face};
+		if (const auto it = groupFans.constFind(key); it != groupFans.cend())
+			return it.value();
 		QSet<int> fan{face};
 		QVector<int> stack{face};
-		const auto around = topology.groupFaces[group];
 		while (!stack.isEmpty())
 		{
 			const int current = stack.takeLast();
 			const auto &t = surface.triangles[current];
-			for (int other : around)
+			const int g[3]{topology.group(t.a), topology.group(t.b), topology.group(t.c)};
+			for (int i = 0; i < 3; ++i)
 			{
-				if (fan.contains(other) || !smoothAcross(current, other))
+				const int ga = g[i], gb = g[(i + 1) % 3];
+				if (ga != group && gb != group)
 					continue;
-				const auto &o = surface.triangles[other];
-				// Neighbours share a geometric edge at this position.
-				int shared = 0;
-				for (int x : {t.a, t.b, t.c})
+				for (int other : topology.edgeFaces.value(modelEdge(ga, gb)))
 				{
-					for (int y : {o.a, o.b, o.c})
-						shared += topology.group(x) == topology.group(y);
-				}
-				if (shared >= 2)
-				{
-					fan.insert(other);
-					stack.append(other);
+					if (!fan.contains(other) && smoothAcross(current, other))
+					{
+						fan.insert(other);
+						stack.append(other);
+					}
 				}
 			}
 		}
 		auto list = fan.values().toVector();
 		std::sort(list.begin(), list.end());
-		return list;
+		for (int member : std::as_const(list))
+			groupFans.insert({group, member}, list);
+		return groupFans[key];
 	};
 	qint64 splits = 0;
 	QHash<QPair<int, int>, QVector<int>> fans; // (vertex, face) -> fan
 	for (auto it = cornerFaces.cbegin(); it != cornerFaces.cend(); ++it)
 	{
+		if (!work.step())
+			return false;
 		QSet<QVector<int>> distinct;
 		for (int face : it.value())
 		{
-			const auto fan = fanOf(face, it.key());
+			const auto &fan = fanOf(face, it.key());
 			fans.insert({it.key(), face}, fan);
 			distinct.insert(fan);
 		}
@@ -733,17 +738,19 @@ bool shadeFaces(ModelMesh *mesh, const ModelEdit &edit, ModelSelection *selectio
 	{
 		if (!work.step())
 			return false;
+		const int group = topology.group(vertex);
 		QHash<QVector<int>, int> indexForFan;
 		for (int face : cornerFaces.value(vertex))
 		{
 			const auto fan = fans.value({vertex, face});
 			int index = indexForFan.value(fan, -1);
-			if (index < 0)
+			const bool firstInFan = index < 0;
+			if (firstInFan)
 			{
 				index = indexForFan.isEmpty() ? vertex : appendCopy(&surface, vertex);
 				indexForFan.insert(fan, index);
 				if (index != vertex)
-					appendedGroup.insert(index, topology.group(vertex));
+					appendedGroup.insert(index, group);
 			}
 			auto &t = surface.triangles[face];
 			if (t.a == vertex)
@@ -752,17 +759,19 @@ bool shadeFaces(ModelMesh *mesh, const ModelEdit &edit, ModelSelection *selectio
 				t.b = index;
 			else if (t.c == vertex)
 				t.c = index;
-			const int group = topology.group(vertex);
-			for (int frame = 0; frame < surface.frames.size(); ++frame)
+			if (firstInFan)
 			{
-				P3 sum{0, 0, 0};
-				for (int member : fan)
-					sum = sum + matchingCornerNormal(surface, frame, surface.triangles[member], [&](int v)
-													 { return v < topology.vertexGroup.size() ? topology.group(v) == group : appendedGroup.value(v, -1) == group; });
-				if (length(sum) > 1e-12)
-					surface.frames[frame].normals[index] = vec(unit(sum));
+				for (int frame = 0; frame < surface.frames.size(); ++frame)
+				{
+					P3 sum{0, 0, 0};
+					for (int member : fan)
+						sum = sum + matchingCornerNormal(surface, frame, surface.triangles[member], [&](int v)
+														 { return v < topology.vertexGroup.size() ? topology.group(v) == group : appendedGroup.value(v, -1) == group; });
+					if (length(sum) > 1e-12)
+						surface.frames[frame].normals[index] = vec(unit(sum));
+				}
+				markModelVertexOriginNormals(&surface, index);
 			}
-			markModelVertexOriginNormals(&surface, index);
 		}
 	}
 	pruneSeams(&surface);
@@ -801,7 +810,20 @@ bool solidify(ModelMesh *mesh, const ModelEdit &edit, ModelSelection *selection,
 				borders.append({from, to});
 		}
 	}
-	if (!reserveCapacity(*mesh, selection->surface, vertices.size() + qint64(borders.size()) * 4,
+	const bool outward = thickness < 0;
+	QSet<int> outsideUses;
+	if (outward)
+	{
+		for (int face = 0; face < surface.triangles.size(); ++face)
+		{
+			if (!region.contains(face))
+			{
+				const auto &t = surface.triangles[face];
+				outsideUses << t.a << t.b << t.c;
+			}
+		}
+	}
+	if (!reserveCapacity(*mesh, selection->surface, vertices.size() * (outward ? 2 : 1) + qint64(borders.size()) * 4,
 						 faces.size() + qint64(borders.size()) * 2, error))
 		return false;
 	// Each corner moves back along the shell's angle-weighted normal.
@@ -834,7 +856,7 @@ bool solidify(ModelMesh *mesh, const ModelEdit &edit, ModelSelection *selection,
 		}
 		offsets.insert(v, perFrame);
 	}
-	QHash<int, int> back;
+	QHash<int, int> back, baseCopy;
 	QHash<int, int> backIdentities;
 	for (int v : sortedValues(vertices))
 	{
@@ -846,25 +868,46 @@ bool solidify(ModelMesh *mesh, const ModelEdit &edit, ModelSelection *selection,
 		{
 			auto &pose = surface.frames[frame];
 			pose.positions[copy] = vec(position(surface, frame, v) + offsets[v][frame]);
-			pose.normals[copy] = vec(point(pose.normals[v]) * -1.0);
+			if (!outward)
+				pose.normals[copy] = vec(point(pose.normals[v]) * -1.0);
 		}
+		if (!outward)
+			markModelVertexOriginNormals(&surface, copy);
 		back.insert(v, copy);
+		if (outward)
+		{
+			// Negative thickness offsets in front of the selected faces, so the
+			// original faces become the back of the shell and flip outward.
+			const int flipped = outsideUses.contains(v) ? appendCopy(&surface, v) : v;
+			for (int frame = 0; frame < surface.frames.size(); ++frame)
+				surface.frames[frame].normals[flipped] = vec(point(surface.frames[frame].normals[flipped]) * -1.0);
+			markModelVertexOriginNormals(&surface, flipped);
+			baseCopy.insert(v, flipped);
+		}
 	}
 	QSet<int> result(faces.cbegin(), faces.cend());
 	for (int face : faces)
 	{
 		const auto t = surface.triangles[face];
 		result.insert(surface.triangles.size());
-		surface.triangles.append({back[t.a], back[t.c], back[t.b]});
+		if (outward)
+		{
+			surface.triangles[face] = {baseCopy[t.a], baseCopy[t.c], baseCopy[t.b]};
+			surface.triangles.append({back[t.a], back[t.b], back[t.c]});
+		}
+		else
+			surface.triangles.append({back[t.a], back[t.c], back[t.b]});
 	}
 	// The rim gets its own corners so its flat normals give a crisp edge.
 	for (const auto &[from, to] : std::as_const(borders))
 	{
 		if (!work.step())
 			return false;
-		const int topFrom = appendCopy(&surface, from), topTo = appendCopy(&surface, to);
+		const int topFrom = appendCopy(&surface, outward ? baseCopy[from] : from);
+		const int topTo = appendCopy(&surface, outward ? baseCopy[to] : to);
 		const int backFrom = appendCopy(&surface, back[from]), backTo = appendCopy(&surface, back[to]);
-		const ModelTriangle first{topTo, topFrom, backFrom}, second{topTo, backFrom, backTo};
+		const ModelTriangle first = outward ? ModelTriangle{topFrom, topTo, backTo} : ModelTriangle{topTo, topFrom, backFrom};
+		const ModelTriangle second = outward ? ModelTriangle{topFrom, backTo, backFrom} : ModelTriangle{topTo, backFrom, backTo};
 		result.insert(surface.triangles.size());
 		surface.triangles.append(first);
 		result.insert(surface.triangles.size());

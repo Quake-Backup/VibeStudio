@@ -390,7 +390,10 @@ std::shared_ptr<const ModelViewport::GpuGeometry> ModelViewport::buildGpuGeometr
 {
 	auto geometry = std::make_shared<GpuGeometry>();
 	geometry->key = work.geometryKey;
-	geometry->cacheKey = nextUploadKey.fetch_add(1);
+	// Active drags produce one-off frames; mark them transient so they do not
+	// churn the GPU VBO cache, while static poses keep reusable cache keys.
+	const bool transient = work.editMoveActive || work.moving || work.resizingSelection;
+	geometry->cacheKey = transient ? 0 : nextUploadKey.fetch_add(1);
 	const int count = static_cast<int>(work.meshTriangles.size());
 	geometry->vertices = QByteArray(qsizetype(count) * 3 * kCornerBytes, Qt::Uninitialized);
 	geometry->planes.resize(count);
@@ -627,7 +630,7 @@ void ModelViewport::renderGpu(RasterWork& work)
 		// rather than rebuilding every corner of the mesh.
 		auto patched = std::make_shared<GpuGeometry>(*work.texCoordBase);
 		patched->key = work.geometryKey;
-		patched->cacheKey = nextUploadKey.fetch_add(1);
+		patched->cacheKey = 0;
 		char* output = patched->vertices.data();
 		for (const int index : std::as_const(work.texCoordTriangles)) {
 			if (index < 0 || index >= triangleCount || !patched->valid.testBit(index)) {
@@ -788,7 +791,7 @@ void ModelViewport::renderGpu(RasterWork& work)
 		if (frame >= 0) {
 			for (const auto& edge : std::as_const(work.selectedEdges)) {
 				const int vertexCount = part.frames[frame].positions.size();
-				if (edge.first < 0 || edge.second >= vertexCount) {
+				if (edge.first < 0 || edge.first >= vertexCount || edge.second < 0 || edge.second >= vertexCount) {
 					continue;
 				}
 				Segment segment {work.vertexPosition(work.edgeSelectionSurface, edge.first), work.vertexPosition(work.edgeSelectionSurface, edge.second)};

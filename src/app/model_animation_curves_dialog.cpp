@@ -9,16 +9,20 @@
 #include "core/model_joint_tools.h"
 #include "core/model_pose_clipboard.h"
 #include "core/model_rotation_tracks.h"
+#include <QAbstractSpinBox>
 #include <QAbstractTableModel>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
+#include <QEvent>
 #include <QFormLayout>
 #include <QHeaderView>
+#include <QKeyEvent>
 #include <QKeySequence>
 #include <QLabel>
+#include <QLineEdit>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSignalBlocker>
@@ -34,6 +38,26 @@ namespace
 struct Text
 {
 	Q_DECLARE_TR_FUNCTIONS(ModelAnimationCurvesDialog)
+};
+// Let focused line edits and spinboxes keep Ctrl+C / Ctrl+V for text editing
+// instead of firing the dialog's key copy/paste shortcuts.
+class TextClipboardGuard final : public QObject
+{
+  public:
+	explicit TextClipboardGuard(QObject *parent) : QObject(parent) {}
+	bool eventFilter(QObject *watched, QEvent *event) override
+	{
+		if (event->type() == QEvent::ShortcutOverride)
+		{
+			auto *key = static_cast<QKeyEvent *>(event);
+			if (key->matches(QKeySequence::Copy) || key->matches(QKeySequence::Paste))
+			{
+				event->accept();
+				return false;
+			}
+		}
+		return QObject::eventFilter(watched, event);
+	}
 };
 void accessible(QWidget *w, const QString &name, const QString &description)
 {
@@ -267,6 +291,11 @@ ModelAnimationCurvesDialog::ModelAnimationCurvesDialog(const ModelMesh &mesh, co
 						 Text::tr("Paste copied keys or a copied pose from the key sample on (Ctrl+V), replacing the keys in the pasted span. "
 								  "One copied channel lands on this channel; several land on their own channels; a pose keys all nine."));
 	m_pasteKeys->setShortcut(QKeySequence::Paste);
+	auto *clipboardGuard = new TextClipboardGuard(this);
+	for (auto *edit : findChildren<QLineEdit *>())
+		edit->installEventFilter(clipboardGuard);
+	for (auto *spin : findChildren<QAbstractSpinBox *>())
+		spin->installEventFilter(clipboardGuard);
 	clipboardButtons->addWidget(m_copyKeys);
 	clipboardButtons->addWidget(m_pasteKeys);
 	m_bake =
@@ -606,9 +635,9 @@ void ModelAnimationCurvesDialog::commitKey(int oldFrame, const ModelPoseCurveKey
 				return;
 			}
 			auto moved = moving == rotation.cend() ? ModelPoseQuatKey{} : *moving;
-			ok = moving != rotation.cend() && removeModelQuatKey(&next.group, oldFrame, &error);
 			moved.frame = key.frame;
-			ok = ok && setModelQuatKey(&next.group, moved, frameCount(), &error);
+			ok = moving != rotation.cend() && setModelQuatKey(&next.group, moved, frameCount(), &error) &&
+				 removeModelQuatKey(&next.group, oldFrame, &error);
 		}
 		ok = ok && setModelQuatKeyAxis(&next.group, key.frame, axis, key.value, key.interpolation, frameCount(), &error);
 		if (!ok)

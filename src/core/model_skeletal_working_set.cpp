@@ -340,6 +340,10 @@ ModelMesh modelSkeletalSamplePreview(const ModelMesh& mesh, int clip, int sample
 	shown.frameMins = sample < shown.frameMins.size() ? QVector<ModelVec3>{shown.frameMins.at(sample)} : QVector<ModelVec3>{};
 	shown.frameMaxs = sample < shown.frameMaxs.size() ? QVector<ModelVec3>{shown.frameMaxs.at(sample)} : QVector<ModelVec3>{};
 	shown.curves.clear();
+	shown.base.clear();
+	shown.constraints.clear();
+	shown.layers.clear();
+	shown.events.clear();
 	preview.skeleton.clips = {shown};
 	preview.collisionBoxes.clear();
 	if (preview.mdl.enabled) {

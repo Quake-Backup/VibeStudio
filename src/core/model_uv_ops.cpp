@@ -248,6 +248,7 @@ bool weld(ModelSurface *surface, const QSet<int> &seeds, double tolerance, Model
 		if (bucket.first() != v || bucket.size() < 2 || !seeded.contains(keys[v]))
 			continue;
 		QVector<int> anchors;
+		QHash<int, QVector<int>> bucketGroups;
 		for (int member : bucket)
 		{
 			const auto uv = surface->texCoords[member];
@@ -264,9 +265,21 @@ bool weld(ModelSurface *surface, const QSet<int> &seeds, double tolerance, Model
 			if (anchor < 0)
 				anchors.append(member);
 			else
+				bucketGroups[anchor].append(member);
+		}
+		// Only weld clusters that include at least one selected corner so
+		// unselected split copies at another UV location are left untouched.
+		for (auto it = bucketGroups.cbegin(); it != bucketGroups.cend(); ++it)
+		{
+			bool touchesSelection = seeds.contains(it.key());
+			for (int member : it.value())
+				touchesSelection = touchesSelection || seeds.contains(member);
+			if (!touchesSelection)
+				continue;
+			for (int member : it.value())
 			{
-				mapping[member] = anchor;
-				members[anchor].append(member);
+				mapping[member] = it.key();
+				members[it.key()].append(member);
 			}
 		}
 	}
@@ -492,25 +505,99 @@ bool stitch(const ModelMesh &mesh, ModelSurface *surface, ModelSelection *select
 		int(std::min<qint64>(modelDocumentMaxVertices, modelDocumentMaxFrameVertices / std::max<qint64>(1, mesh.frames.size())) - others);
 	if (vertexLimit < surface->vertexCount)
 		return fail(error, Text::tr("Stitching would exceed the vertex or animation storage limit."));
-	ModelSurface moved = *surface;
+	// Apply all rigid island transforms in a single pass rather than rebuilding
+	// topology and copying every frame once per island.
+	QSet<int> rootSet(roots.cbegin(), roots.cend());
+	QSet<int> orderSet(order.cbegin(), order.cend());
+	QVector<int> owners(surface->vertexCount, -1);
+	for (int face = 0; face < surface->triangles.size(); ++face)
+	{
+		const int owner = topology.faceIsland[face];
+		if (!rootSet.contains(owner) && orderSet.contains(owner))
+			continue;
+		const auto t = surface->triangles[face];
+		owners[t.a] = owners[t.b] = owners[t.c] = -2;
+	}
+	int extraVertices = 0;
 	for (int island : order)
 	{
-		if (std::find(roots.cbegin(), roots.cend(), island) != roots.cend())
+		if (rootSet.contains(island))
+			continue;
+		for (int vertex : topology.islands[island].vertices)
+			if (owners[vertex] == -1)
+				owners[vertex] = island;
+			else if (owners[vertex] != island)
+				++extraVertices;
+	}
+	if (surface->vertexCount + extraVertices > vertexLimit)
+		return fail(error, Text::tr("Stitching would exceed the vertex or animation storage limit."));
+	ModelSurface moved = *surface;
+	QVector<int> mapped(surface->vertexCount, -1);
+	for (int island : order)
+	{
+		if (rootSet.contains(island))
 			continue;
 		const auto &fit = placement[island];
-		// transformModelUvIslands turns about the island's bounds centre c:
-		// R(x - c) + c + offset = R x + t, so offset = t + R c - c.
 		const auto &shape = topology.islands[island];
-		const double cu = (double(shape.mins.u) + shape.maxs.u) / 2, cv = (double(shape.mins.v) + shape.maxs.v) / 2;
-		ModelUvIslandTransform transform;
-		transform.rotation = std::atan2(fit.sine, fit.cosine) * 180 / std::numbers::pi;
-		transform.offset = {float(fit.tu + (fit.cosine * cu - fit.sine * cv) - cu), float(fit.tv + (fit.sine * cu + fit.cosine * cv) - cv)};
-		transform.vertexLimit = vertexLimit;
-		const QSet<int> faces(shape.faces.cbegin(), shape.faces.cend());
-		ModelSurface next;
-		if (!transformModelUvIslands(moved, faces, transform, &next, error, control))
-			return false;
-		moved = std::move(next);
+		for (int vertex : shape.vertices)
+		{
+			if (!work.step())
+				return false;
+			int target = vertex;
+			if (owners[vertex] != island)
+			{
+				target = moved.texCoords.size();
+				moved.texCoords.append(surface->texCoords[vertex]);
+				if (!surface->topologyVertices.isEmpty())
+					moved.topologyVertices.append(surface->topologyVertices[vertex]);
+				if (surface->uvPins.contains(vertex))
+					moved.uvPins.insert(target);
+				appendModelVertexOriginCopy(&moved, vertex);
+				if (!surface->skinning.isEmpty())
+				{
+					moved.skinning.first.append(moved.skinning.influences.size());
+					moved.skinning.count.append(surface->skinning.count[vertex]);
+					for (int n = 0; n < surface->skinning.count[vertex]; ++n)
+						moved.skinning.influences.append(surface->skinning.influences[surface->skinning.first[vertex] + n]);
+				}
+				for (int frame = 0; frame < surface->frames.size(); ++frame)
+				{
+					if (!work.step())
+						return false;
+					moved.frames[frame].positions.append(surface->frames[frame].positions[vertex]);
+					moved.frames[frame].normals.append(surface->frames[frame].normals[vertex]);
+				}
+			}
+			mapped[vertex] = target;
+			const auto uv = surface->texCoords[vertex];
+			const double newU = fit.cosine * uv.u - fit.sine * uv.v + fit.tu;
+			const double newV = fit.sine * uv.u + fit.cosine * uv.v + fit.tv;
+			if (!std::isfinite(newU) || !std::isfinite(newV) || std::abs(newU) > 1000000 || std::abs(newV) > 1000000)
+				return fail(error, Text::tr("Stitched UVs exceed the supported coordinate range."));
+			moved.texCoords[target] = {float(newU), float(newV)};
+		}
+		for (int face : shape.faces)
+		{
+			if (!work.step())
+				return false;
+			const auto t = surface->triangles[face];
+			moved.triangles[face] = {mapped[t.a], mapped[t.b], mapped[t.c]};
+		}
+	}
+	if (extraVertices > 0)
+	{
+		moved.uvSeams.clear();
+		for (int face = 0; face < surface->triangles.size(); ++face)
+		{
+			if (!work.step())
+				return false;
+			const auto before = std::array<int, 3>{surface->triangles[face].a, surface->triangles[face].b, surface->triangles[face].c};
+			const auto after = std::array<int, 3>{moved.triangles[face].a, moved.triangles[face].b, moved.triangles[face].c};
+			for (int i = 0; i < 3; ++i)
+				if (surface->uvSeams.contains(modelEdge(before[i], before[(i + 1) % 3])))
+					moved.uvSeams.insert(modelEdge(after[i], after[(i + 1) % 3]));
+		}
+		moved.vertexCount = moved.texCoords.size();
 	}
 	// Later islands' corners meet the earlier ones exactly, in placement
 	// order so a corner copies a UV that is already final; corners that

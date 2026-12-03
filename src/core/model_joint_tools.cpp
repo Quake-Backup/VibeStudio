@@ -4,6 +4,7 @@
 
 #include <QCoreApplication>
 #include <QHash>
+#include <QSet>
 #include <algorithm>
 #include <cmath>
 
@@ -207,8 +208,30 @@ bool previewModelJointTransform(const ModelMesh &mesh, int frame, const QString 
 	if (!result || frame < 0 || frame >= mesh.frames.size())
 		return fail(error, Text::tr("Choose an existing preview frame."));
 	ModelJointFrame source;
-	if (!validateModelSkeleton(mesh, error) || !modelJointFrame(mesh, frame, &source, error))
+	const auto &skeleton = mesh.skeleton;
+	if (skeleton.joints.isEmpty())
+		return fail(error, Text::tr("The model has no joints."));
+	QSet<QString> jointNames;
+	for (int i = 0; i < skeleton.joints.size(); ++i)
+	{
+		const auto &j = skeleton.joints[i];
+		if (j.name.trimmed().isEmpty() || j.parent >= i || j.parent < -1 || !modelJointMatrixIsFinite(j.bind))
+			return fail(error, Text::tr("The skeleton joint hierarchy is invalid."));
+		const QString key = j.name.toLower();
+		if (jointNames.contains(key))
+			return fail(error, Text::tr("The skeleton contains duplicate joint names."));
+		jointNames.insert(key);
+	}
+	for (const auto &tag : skeleton.tags)
+		if (tag.joint < 0 || tag.joint >= skeleton.joints.size() || !modelJointMatrixIsFinite(tag.offset))
+			return fail(error, Text::tr("A skeletal attachment is invalid."));
+	if (!modelJointFrame(mesh, frame, &source, error))
 		return false;
+	if (source.pose.size() != skeleton.joints.size())
+		return fail(error, Text::tr("The preview frame's pose does not match the skeleton's joints."));
+	for (const auto &m : source.pose)
+		if (!modelJointMatrixIsFinite(m))
+			return fail(error, Text::tr("The preview frame has a non-finite joint pose."));
 	ModelJointPreview candidate;
 	candidate.pose = source.pose;
 	if (!applyModelJointDelta(&candidate.pose, mesh.skeleton, modelJointIndex(mesh.skeleton, joint, Qt::CaseSensitive), delta, descendants,

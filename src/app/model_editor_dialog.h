@@ -23,6 +23,7 @@
 #include <QHash>
 #include <QPointer>
 
+#include <atomic>
 #include <functional>
 #include <memory>
 
@@ -31,6 +32,7 @@ class QBoxLayout;
 class QCheckBox;
 class QGridLayout;
 class QFrame;
+class QThread;
 class QToolButton;
 class QTreeWidget;
 class QComboBox;
@@ -458,6 +460,8 @@ class ModelEditorDialog final : public QDialog
 	QTimer *m_gameTimer = nullptr;
 	QElapsedTimer m_gameClock;
 	std::shared_ptr<GameShaders> m_gameShaders;
+	std::shared_ptr<std::atomic_bool> m_gameShaderCancel;
+	QList<QPair<QThread *, int>> m_gameShaderThreads;
 	struct GameSkinCache;
 	std::shared_ptr<GameSkinCache> m_gameSkinCache;
 	// The Game preview's time while the editor is hidden (-1 while shown), the
@@ -465,6 +469,7 @@ class ModelEditorDialog final : public QDialog
 	double m_gameHeldTime = -1, m_gameShownTime = 0;
 	void addGamePreviewControls(QBoxLayout *row);
 	void resolveGameShaders();
+	void stopGameShaderWorkers();
 	void refreshGamePreview();
 	QComboBox *m_healthFinding = nullptr;
 	QPushButton *m_healthInspect = nullptr, *m_healthSelect = nullptr, *m_healthRepair = nullptr;
@@ -708,7 +713,7 @@ class ModelEditorDialog final : public QDialog
 	StudioSidebar *m_viewsFitOpened = nullptr;
 	void saveSidebarState();
 	void refreshProfileControls();
-	void placePanes();
+	void placePanes(bool resetMirrors = false);
 	void configurePane(ModelViewport *pane, ModelPaneView view, bool frame);
 	void addSkeletonControls(QFormLayout *form);
 	void refreshSkeleton();

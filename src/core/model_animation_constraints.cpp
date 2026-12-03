@@ -184,7 +184,8 @@ bool readWeightKeys(const QJsonValue &value, int frames, QVector<ModelPoseCurveK
 	for (const auto &entry : value.toArray())
 	{
 		const auto key = entry.toArray();
-		if (key.size() != 6 || !key[0].isDouble() || std::floor(key[0].toDouble()) != key[0].toDouble() || !key[1].isDouble() ||
+		if (key.size() != 6 || !key[0].isDouble() || !std::isfinite(key[0].toDouble()) || key[0].toDouble() < 0 ||
+			key[0].toDouble() >= frames || std::floor(key[0].toDouble()) != key[0].toDouble() || !key[1].isDouble() ||
 			!key[4].isDouble() || !key[5].isDouble())
 			return false;
 		const int mode = weightModes().indexOf(key[2].toString()), tangent = weightTangents().indexOf(key[3].toString());
@@ -206,7 +207,12 @@ bool layer(const ModelSkeleton &skeleton, const ModelClipLayer &layer, int frame
 	const auto before = *pose;
 	QVector<int> group(pose->size(), -1);
 	for (int g = 0; g < layer.curves.size(); ++g)
-		group[modelJointIndex(skeleton, layer.curves[g].joint, Qt::CaseSensitive)] = g;
+	{
+		const int jointIndex = modelJointIndex(skeleton, layer.curves[g].joint, Qt::CaseSensitive);
+		if (jointIndex < 0 || jointIndex >= group.size())
+			return fail(error, Text::tr("Layer %1 keys joint %2, which is not a joint of this rig.").arg(layer.name, layer.curves[g].joint));
+		group[jointIndex] = g;
+	}
 	// Parents come first: keyed joints take the layer's local pose, the others
 	// keep theirs and follow.
 	for (int j = 0; j < pose->size(); ++j)
@@ -265,8 +271,17 @@ bool constrain(const ModelSkeleton &skeleton, const ModelClipConstraint &c, QVec
 			break;
 	}
 	const auto lockAt = modelJointTranslation((*poses)[first][joint]);
-	const auto childOffset = target < 0 ? modelJointIdentity()
-										: modelJointMultiply(modelJointInverse((*poses)[first][target]), (*poses)[first][joint]);
+	ModelJointMatrix childOffset = modelJointIdentity();
+	if (c.kind == ModelClipConstraintKind::ChildOf && target >= 0)
+	{
+		bool invertible = true;
+		const auto inverseTarget = modelJointInverse((*poses)[first][target], &invertible);
+		if (!invertible)
+			return fail(error, Text::tr("Constraint %1: target joint %2 has a singular pose at sample %3.")
+								   .arg(c.name.isEmpty() ? modelClipConstraintKindId(c.kind) : c.name, c.target)
+								   .arg(first));
+		childOffset = modelJointMultiply(inverseTarget, (*poses)[first][joint]);
+	}
 	for (int f = first; f <= last; ++f)
 	{
 		if (!work.step())
@@ -307,7 +322,13 @@ bool constrain(const ModelSkeleton &skeleton, const ModelClipConstraint &c, QVec
 				const D wanted = d(vec(c.pole)) - aimed * d(vec(c.pole)).dot(aimed);
 				const D current = up - aimed * up.dot(aimed);
 				if (wanted.length() > 1e-9 && current.length() > 1e-9)
-					turn = modelQuatMultiply(arc(current, wanted), turn);
+				{
+					const D cn = current * (1 / current.length()), wn = wanted * (1 / wanted.length());
+					const ModelQuat twist = cn.dot(wn) < -1.0 + 1e-12
+												? modelQuatNormalized({float(aimed.x), float(aimed.y), float(aimed.z), 0.0f})
+												: arc(current, wanted);
+					turn = modelQuatMultiply(twist, turn);
+				}
 			}
 			pose[joint] = turned(pose[joint], turn);
 			break;
@@ -517,6 +538,44 @@ bool validModelClipStack(const ModelSkeleton &skeleton, const ModelSkeletalClip 
 											"branch.")
 									   .arg(title, c.target));
 		}
+	}
+	// Detect multi-constraint cycles where constraint i targets a joint driven
+	// by constraint j, forming a closed loop across constraints.
+	const int constraintCount = int(clip.constraints.size());
+	if (constraintCount > 1)
+	{
+		QVector<QVector<bool>> affectedList;
+		QVector<int> targets;
+		affectedList.reserve(constraintCount);
+		targets.reserve(constraintCount);
+		for (const auto &c : clip.constraints)
+		{
+			affectedList.append(modelClipConstraintAffectedJoints(skeleton, c));
+			targets.append(c.target.isEmpty() ? -1 : modelJointIndex(skeleton, c.target, Qt::CaseSensitive));
+		}
+		QVector<int> state(constraintCount, 0); // 0 unvisited, 1 visiting, 2 done
+		auto hasCycle = [&](auto &&self, int i) -> bool
+		{
+			state[i] = 1;
+			const int t = targets[i];
+			if (t >= 0)
+			{
+				for (int j = 0; j < constraintCount; ++j)
+				{
+					if (j == i || !affectedList[j][t])
+						continue;
+					if (state[j] == 1 || (state[j] == 0 && self(self, j)))
+						return true;
+				}
+			}
+			state[i] = 2;
+			return false;
+		};
+		for (int i = 0; i < constraintCount; ++i)
+			if (state[i] == 0 && hasCycle(hasCycle, i))
+				return fail(error, Text::tr("Clip %1's constraints form a dependency cycle. Break the loop so no two constraints follow each "
+											"other's driven joints.")
+									   .arg(clip.name));
 	}
 	for (const auto &l : clip.layers)
 	{

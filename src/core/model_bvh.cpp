@@ -103,15 +103,9 @@ ModelBvhHit ModelBvh::query(const ModelVec3& origin, const ModelVec3& direction,
 		1.0 / (direction.z != 0.0f ? direction.z : 1e-30)};
 	const double o[3] = {origin.x, origin.y, origin.z};
 	double limit = maxDistance;
-	int stack[128];
-	int top = 0;
-	stack[top++] = 0;
-	while (top > 0) {
-		const Node& node = m_nodes.at(stack[--top]);
-		// Slab test.
+	const auto slab = [&](const Node& node, double* enterOut) {
 		double enter = minDistance, leave = limit;
-		bool missed = false;
-		for (int axis = 0; axis < 3 && !missed; ++axis) {
+		for (int axis = 0; axis < 3; ++axis) {
 			double t0 = (node.low[axis] - o[axis]) * inverse[axis];
 			double t1 = (node.high[axis] - o[axis]) * inverse[axis];
 			if (t0 > t1) {
@@ -119,15 +113,53 @@ ModelBvhHit ModelBvh::query(const ModelVec3& origin, const ModelVec3& direction,
 			}
 			enter = std::max(enter, t0);
 			leave = std::min(leave, t1);
-			missed = enter > leave;
+			if (enter > leave) {
+				return false;
+			}
 		}
-		if (missed) {
+		if (enterOut) {
+			*enterOut = enter;
+		}
+		return true;
+	};
+	double rootEnter = minDistance;
+	if (!slab(m_nodes.at(0), &rootEnter)) {
+		return best;
+	}
+	int stack[128];
+	double stackEnter[128];
+	int top = 0;
+	stack[top] = 0;
+	stackEnter[top++] = rootEnter;
+	while (top > 0) {
+		const int nodeIndex = stack[--top];
+		if (stackEnter[top] > limit) {
 			continue;
 		}
+		const Node& node = m_nodes.at(nodeIndex);
 		if (node.count == 0) {
-			if (top + 2 <= 128) {
-				stack[top++] = node.first;
-				stack[top++] = node.first + 1;
+			const int left = node.first, right = node.first + 1;
+			double enterL = 0.0, enterR = 0.0;
+			const bool hitL = slab(m_nodes.at(left), &enterL);
+			const bool hitR = slab(m_nodes.at(right), &enterR);
+			if (hitL && hitR) {
+				// Push farther child first so the nearer child pops first and tightens `limit`.
+				const int firstPush = enterL <= enterR ? right : left;
+				const int secondPush = enterL <= enterR ? left : right;
+				const double firstEnter = enterL <= enterR ? enterR : enterL;
+				const double secondEnter = enterL <= enterR ? enterL : enterR;
+				if (top + 2 <= 128) {
+					stack[top] = firstPush;
+					stackEnter[top++] = firstEnter;
+					stack[top] = secondPush;
+					stackEnter[top++] = secondEnter;
+				}
+			} else if (hitL && top < 128) {
+				stack[top] = left;
+				stackEnter[top++] = enterL;
+			} else if (hitR && top < 128) {
+				stack[top] = right;
+				stackEnter[top++] = enterR;
 			}
 			continue;
 		}

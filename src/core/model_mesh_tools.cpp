@@ -421,7 +421,8 @@ void removeDuplicateFaces(ModelSurface *surface, const QSet<int> &touchedVertice
 	surface->triangles = std::move(kept);
 }
 
-bool triangulatePolygon(const ModelSurface &surface, int frame, const QVector<int> &polygon, P3 normal, QVector<ModelTriangle> *result)
+bool triangulatePolygon(const ModelSurface &surface, int frame, const QVector<int> &polygon, P3 normal, QVector<ModelTriangle> *result,
+						ModelWorkProgress *work)
 {
 	result->clear();
 	const int count = polygon.size();
@@ -442,6 +443,8 @@ bool triangulatePolygon(const ModelSurface &surface, int frame, const QVector<in
 	QVector<P3> spatial(count);
 	for (int i = 0; i < count; ++i)
 	{
+		if (work && !work->step())
+			return false;
 		spatial[i] = position(surface, frame, polygon[i]);
 		points[i] = {dot(spatial[i], u), dot(spatial[i], v)};
 	}
@@ -469,12 +472,16 @@ bool triangulatePolygon(const ModelSurface &surface, int frame, const QVector<in
 		const int size = remaining.size();
 		for (int i = 0; i < size; ++i)
 		{
+			if (work && !work->step())
+				return false;
 			const int a = remaining[(i + size - 1) % size], b = remaining[i], c = remaining[(i + 1) % size];
 			if (orient(points[a], points[b], points[c]) <= epsilon)
 				continue;
 			bool ear = true;
 			for (int j = 0; j < size && ear; ++j)
 			{
+				if (work && !work->step())
+					return false;
 				const int p = remaining[j];
 				if (p != a && p != b && p != c && inside(a, b, c, p))
 					ear = false;
@@ -773,9 +780,31 @@ bool rotateEdges(ModelMesh *mesh, const ModelEdit &edit, ModelSelection *selecti
 		{
 			return fail(error, Text::tr("Edge %1–%2 cannot rotate: a new face would collapse in an animation pose.").arg(edge.first).arg(edge.second));
 		}
+		const auto oldFirst = surface.triangles[quad.first], oldSecond = surface.triangles[quad.second];
 		setFace(&surface, &directed, &edgeUses, quad.first, first);
 		setFace(&surface, &directed, &edgeUses, quad.second, second);
+		const auto updateEdgeFaces = [&](int face, const ModelTriangle &beforeFace, const ModelTriangle &afterFace)
+		{
+			for (const auto e : {topology.geometricEdge(beforeFace.a, beforeFace.b), topology.geometricEdge(beforeFace.b, beforeFace.c),
+								 topology.geometricEdge(beforeFace.c, beforeFace.a)})
+			{
+				auto it = topology.edgeFaces.find(e);
+				if (it != topology.edgeFaces.end())
+				{
+					it.value().removeAll(face);
+					if (it.value().isEmpty())
+						topology.edgeFaces.erase(it);
+				}
+			}
+			for (const auto e : {topology.geometricEdge(afterFace.a, afterFace.b), topology.geometricEdge(afterFace.b, afterFace.c),
+								 topology.geometricEdge(afterFace.c, afterFace.a)})
+				topology.edgeFaces[e].append(face);
+		};
+		updateEdgeFaces(quad.first, oldFirst, first);
+		updateEdgeFaces(quad.second, oldSecond, second);
 		surface.uvSeams.remove(modelEdge(quad.x, quad.y));
+		if (!surface.topologyVertices.isEmpty() && !surface.sharpEdges.isEmpty())
+			surface.sharpEdges.remove(modelEdge(surface.topologyVertices[quad.x], surface.topologyVertices[quad.y]));
 		rotated.remove(modelEdge(quad.x, quad.y));
 		rotated.insert(modelEdge(quad.c, quad.d));
 		touched << quad.x << quad.y << quad.c << quad.d;
@@ -859,6 +888,9 @@ bool beautifyFaces(ModelMesh *mesh, const ModelEdit &edit, ModelSelection *selec
 				return false;
 			if (surface.uvSeams.contains(edge))
 				continue;
+			if (!surface.topologyVertices.isEmpty() && !surface.sharpEdges.isEmpty() &&
+				surface.sharpEdges.contains(modelEdge(surface.topologyVertices[edge.first], surface.topologyVertices[edge.second])))
+				continue;
 			EdgeQuad quad;
 			if (!edgeQuad(surface, directed, edgeUses, edge, &quad) && !edgeQuad(surface, directed, edgeUses, {edge.second, edge.first}, &quad))
 				continue;
@@ -881,8 +913,28 @@ bool beautifyFaces(ModelMesh *mesh, const ModelEdit &edit, ModelSelection *selec
 			const ModelTriangle first{quad.x, quad.d, quad.c}, second{quad.d, quad.y, quad.c};
 			if (collapsedInAnyFrame(surface, first) || collapsedInAnyFrame(surface, second))
 				continue;
+			const auto oldFirst = surface.triangles[quad.first], oldSecond = surface.triangles[quad.second];
 			setFace(&surface, &directed, &edgeUses, quad.first, first);
 			setFace(&surface, &directed, &edgeUses, quad.second, second);
+			const auto updateEdgeFaces = [&](int face, const ModelTriangle &beforeFace, const ModelTriangle &afterFace)
+			{
+				for (const auto e : {topology.geometricEdge(beforeFace.a, beforeFace.b), topology.geometricEdge(beforeFace.b, beforeFace.c),
+									 topology.geometricEdge(beforeFace.c, beforeFace.a)})
+				{
+					auto it = topology.edgeFaces.find(e);
+					if (it != topology.edgeFaces.end())
+					{
+						it.value().removeAll(face);
+						if (it.value().isEmpty())
+							topology.edgeFaces.erase(it);
+					}
+				}
+				for (const auto e : {topology.geometricEdge(afterFace.a, afterFace.b), topology.geometricEdge(afterFace.b, afterFace.c),
+									 topology.geometricEdge(afterFace.c, afterFace.a)})
+					topology.edgeFaces[e].append(face);
+			};
+			updateEdgeFaces(quad.first, oldFirst, first);
+			updateEdgeFaces(quad.second, oldSecond, second);
 			changed << quad.first << quad.second;
 			touched << quad.x << quad.y << quad.c << quad.d;
 			++flips;

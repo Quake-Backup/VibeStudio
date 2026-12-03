@@ -83,13 +83,30 @@ bool weldIndices(ModelMesh *mesh, int surfaceIndex, const QHash<int, int> &remap
 		seams.insert(modelEdge(remap.value(seam.first, seam.first), remap.value(seam.second, seam.second)));
 	surface.uvSeams = seams;
 	pruneSeams(&surface);
+	if (!surface.topologyVertices.isEmpty() && !surface.sharpEdges.isEmpty())
+	{
+		QHash<int, int> identityRemap;
+		for (auto it = remap.cbegin(); it != remap.cend(); ++it)
+			identityRemap.insert(surface.topologyVertices[it.key()], surface.topologyVertices[it.value()]);
+		QSet<ModelEdge> sharp;
+		for (const auto &edge : std::as_const(surface.sharpEdges))
+		{
+			const int a = identityRemap.value(edge.first, edge.first);
+			const int b = identityRemap.value(edge.second, edge.second);
+			if (a != b)
+				sharp.insert(modelEdge(a, b));
+		}
+		surface.sharpEdges = std::move(sharp);
+	}
 	// Welds must keep each edge between at most two faces.
 	ModelGeometricTopology after;
 	if (!buildModelGeometricTopology(surface, &after, error))
 		return false;
+	QSet<int> touchedGroups;
+	for (int v : std::as_const(touched))
+		touchedGroups.insert(after.group(v));
 	for (auto it = after.edgeFaces.cbegin(); it != after.edgeFaces.cend(); ++it)
-		if (it.value().size() > 2 && (touched.contains(it.key().first) || touched.contains(it.key().second) ||
-									  std::any_of(touched.cbegin(), touched.cend(), [&](int v) { return after.group(v) == it.key().first || after.group(v) == it.key().second; })))
+		if (it.value().size() > 2 && (touchedGroups.contains(it.key().first) || touchedGroups.contains(it.key().second)))
 			return fail(error, Text::tr("Welding would join more than two faces at one edge. Weld onto a vertex on the other side of the gap."));
 	ModelSelection result{surfaceIndex, {}, {}};
 	for (auto it = remap.cbegin(); it != remap.cend(); ++it)

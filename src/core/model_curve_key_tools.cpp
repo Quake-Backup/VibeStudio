@@ -210,8 +210,11 @@ bool editModelCurveKeys(QVector<ModelPoseCurves> *groups, int frameCount, const 
 	}
 	qint64 total = 0;
 	for (const auto &group : candidate)
+	{
 		for (const auto &channel : group.channels)
 			total += channel.size();
+		total += group.rotation.size();
+	}
 	if (total > modelCurveMaxKeys)
 		return fail(error, Text::tr("The result exceeds the 1,048,576 animation key budget."));
 	if (!work.check())

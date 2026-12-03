@@ -38,6 +38,7 @@ struct ModelUvPinState
 	struct Surface
 	{
 		int index = -1;
+		QString name;
 		int vertexCount = 0;
 		QVector<ModelTriangle> triangles;
 		QVector<ModelTexCoord> texCoords;

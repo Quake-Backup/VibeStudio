@@ -35,6 +35,7 @@ ModelPreviewWorker::~ModelPreviewWorker()
 bool ModelPreviewWorker::busy() const { return m_thread || m_pending.has_value(); }
 void ModelPreviewWorker::reset()
 {
+	const bool hadPending = m_pending.has_value();
 	++m_serial;
 	m_timer->stop();
 	m_pending.reset();
@@ -42,10 +43,21 @@ void ModelPreviewWorker::reset()
 	{
 		m_thread->requestInterruption();
 	}
+	else if (hadPending && settled)
+	{
+		settled();
+	}
 }
 void ModelPreviewWorker::cancel()
 {
-	reset();
+	const bool wasBusy = busy();
+	++m_serial;
+	m_timer->stop();
+	m_pending.reset();
+	if (m_thread)
+	{
+		m_thread->requestInterruption();
+	}
 	ModelPreviewResult result;
 	result.key = m_key;
 	result.path = m_path;
@@ -53,6 +65,10 @@ void ModelPreviewWorker::cancel()
 	if (completed)
 	{
 		completed(result);
+	}
+	if (!m_thread && wasBusy && settled)
+	{
+		settled();
 	}
 }
 void ModelPreviewWorker::request(ModelMaterialSource source, QString path, QString key, ModelAppearance appearance)

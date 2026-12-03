@@ -350,7 +350,13 @@ class SpinBuilder
 		if (!m_surface.topologyVertices.isEmpty())
 		{
 			const int original = m_before.topologyVertices[source];
-			if (!m_options.spinDuplicate && (step == 0 || (m_closed && step == m_options.spinSteps) || samePoint(source, result)))
+			bool coincides = false;
+			if (!m_options.spinDuplicate && step != 0 && !(m_closed && step == m_options.spinSteps))
+			{
+				if (!samePoint(source, result, &coincides))
+					return -1;
+			}
+			if (!m_options.spinDuplicate && (step == 0 || (m_closed && step == m_options.spinSteps) || coincides))
 				m_surface.topologyVertices[result] = original;
 			else
 			{
@@ -361,7 +367,7 @@ class SpinBuilder
 		}
 		return result;
 	}
-	bool samePoint(int a, int b)
+	bool samePoint(int a, int b, bool *equal)
 	{
 		for (const auto &frame : m_surface.frames)
 		{
@@ -369,16 +375,27 @@ class SpinBuilder
 				return false;
 			const auto x = frame.positions[a], y = frame.positions[b];
 			if (x.x != y.x || x.y != y.y || x.z != y.z)
-				return false;
+			{
+				*equal = false;
+				return true;
+			}
 		}
+		*equal = true;
 		return true;
 	}
 	bool addTriangle(ModelTriangle triangle, int source, bool poleAllowed = false)
 	{
 		if (!m_work.step())
 			return false;
-		if (poleAllowed && (samePoint(triangle.a, triangle.b) || samePoint(triangle.a, triangle.c) || samePoint(triangle.b, triangle.c)))
-			return m_work.check();
+		if (poleAllowed)
+		{
+			bool ab = false, ac = false, bc = false;
+			if (!samePoint(triangle.a, triangle.b, &ab) || (!ab && !samePoint(triangle.a, triangle.c, &ac)) ||
+				(!ab && !ac && !samePoint(triangle.b, triangle.c, &bc)))
+				return false;
+			if (ab || ac || bc)
+				return m_work.check();
+		}
 		for (const auto &frame : m_surface.frames)
 		{
 			if (!m_work.step())
@@ -437,7 +454,10 @@ class SpinBuilder
 			{
 				const int vertex = columns.last()[side], start = columns.first()[side];
 				m_surface.texCoords[vertex] = {float(path[side] * step / m_options.spinSteps), float(side * span)};
-				m_normalGroups[vertex] = samePoint(start, vertex) ? start : vertex;
+				bool coincides = false;
+				if (!samePoint(start, vertex, &coincides))
+					return false;
+				m_normalGroups[vertex] = coincides ? start : vertex;
 			}
 			if (step > 0)
 			{
@@ -535,32 +555,37 @@ class SpinBuilder
 	bool compact()
 	{
 		const auto used = usedVertices(m_surface), oldUsed = usedVertices(m_before);
-		QVector<int> mapping(m_surface.vertexCount, -1);
-		ModelSurface result = m_surface;
-		result.texCoords.clear();
-		result.topologyVertices.clear();
-		result.skinning = {};
-		for (auto &frame : result.frames)
-		{
-			frame.positions.clear();
-			frame.normals.clear();
-		}
+		QVector<int> mapping(m_surface.vertexCount, -1), retained;
+		retained.reserve(m_surface.vertexCount);
 		for (int v = 0; v < m_surface.vertexCount; ++v)
 		{
 			if (!m_work.step())
 				return false;
 			if (!used.contains(v) && (v >= m_before.vertexCount || oldUsed.contains(v)))
 				continue;
-			mapping[v] = result.texCoords.size();
+			mapping[v] = int(retained.size());
+			retained.append(v);
+		}
+		ModelSurface result = m_surface;
+		result.texCoords.clear();
+		result.texCoords.reserve(retained.size());
+		result.topologyVertices.clear();
+		if (!m_surface.topologyVertices.isEmpty())
+			result.topologyVertices.reserve(retained.size());
+		result.skinning = {};
+		if (!m_surface.skinning.isEmpty())
+		{
+			result.skinning.first.reserve(retained.size());
+			result.skinning.count.reserve(retained.size());
+			result.skinning.influences.reserve(m_surface.skinning.influences.size());
+		}
+		for (int v : std::as_const(retained))
+		{
+			if (!m_work.step())
+				return false;
 			result.texCoords.append(m_surface.texCoords[v]);
-			if (!m_surface.topologyVertices.isEmpty()) result.topologyVertices.append(m_surface.topologyVertices[v]);
-			for (int frame = 0; frame < result.frames.size(); ++frame)
-			{
-				if (!m_work.step())
-					return false;
-				result.frames[frame].positions.append(m_surface.frames[frame].positions[v]);
-				result.frames[frame].normals.append(m_surface.frames[frame].normals[v]);
-			}
+			if (!m_surface.topologyVertices.isEmpty())
+				result.topologyVertices.append(m_surface.topologyVertices[v]);
 			if (!m_surface.skinning.isEmpty())
 			{
 				const int first = m_surface.skinning.first[v], count = m_surface.skinning.count[v];
@@ -572,6 +597,22 @@ class SpinBuilder
 						return false;
 					result.skinning.influences.append(m_surface.skinning.influences[i]);
 				}
+			}
+		}
+		for (int frame = 0; frame < result.frames.size(); ++frame)
+		{
+			const auto &sourceFrame = m_surface.frames[frame];
+			auto &targetFrame = result.frames[frame];
+			targetFrame.positions.clear();
+			targetFrame.normals.clear();
+			targetFrame.positions.reserve(retained.size());
+			targetFrame.normals.reserve(retained.size());
+			for (int v : std::as_const(retained))
+			{
+				if (!m_work.step())
+					return false;
+				targetFrame.positions.append(sourceFrame.positions[v]);
+				targetFrame.normals.append(sourceFrame.normals[v]);
 			}
 		}
 		for (auto &t : result.triangles)

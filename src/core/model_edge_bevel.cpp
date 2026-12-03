@@ -582,11 +582,19 @@ class BevelBuilder
 				const double t = (w.value(axis) - a.value(axis)) / span;
 				if (t <= 1e-10 || t >= 1 - 1e-10)
 					continue;
-				auto all = components;
-				all.unite(QSet<int>(w.keyBegin(), w.keyEnd()));
 				bool collinear = true;
-				for (int component : all)
-					collinear &= std::abs(w.value(component) - (a.value(component) * (1 - t) + b.value(component) * t)) < 1e-10;
+				for (auto wi = w.cbegin(); wi != w.cend() && collinear; ++wi)
+				{
+					if (std::abs(wi.value() - (a.value(wi.key()) * (1 - t) + b.value(wi.key()) * t)) >= 1e-10)
+						collinear = false;
+				}
+				for (int component : orderedComponents)
+				{
+					if (!collinear)
+						break;
+					if (!w.contains(component) && std::abs(a.value(component) * (1 - t) + b.value(component) * t) >= 1e-10)
+						collinear = false;
+				}
 				if (collinear)
 					splits[edge].append({t, point});
 			}
@@ -793,7 +801,15 @@ class BevelBuilder
 					normals[corners[corner]] = normals.value(corners[corner], {0, 0, 0}) + cornerNormal(m_surface, frame, t, corner);
 			}
 			for (auto i = normals.cbegin(); i != normals.cend(); ++i)
+			{
+				if (length(i.value()) < 1e-12)
+				{
+					if (length(point(m_surface.frames[frame].normals[i.key()])) < 1e-6)
+						return refuse(BevelText::tr("The bevel produces an ambiguous vertex normal. Reduce its width, segments or selection."));
+					continue;
+				}
 				m_surface.frames[frame].normals[i.key()] = vec(unit(i.value()));
+			}
 		}
 		return true;
 	}
@@ -937,6 +953,9 @@ bool bevelEdges(ModelMesh *mesh, const ModelEdit &edit, ModelSelection *selectio
 	// Clamp: the requested width when it fits, else the widest width that
 	// does, found by halving the interval between them (overlap limiting, as
 	// Blender's Clamp Overlap does; behaviour only).
+	bool wasCancelled = false;
+	ModelWorkControl workControl = control;
+	workControl.cancelled = [&] { return wasCancelled = wasCancelled || (control.cancelled && control.cancelled()); };
 	const auto attempt = [&](double width, ModelMesh *result, ModelSelection *chosen, QString *why)
 	{
 		ModelMesh candidate = *mesh;
@@ -944,13 +963,13 @@ bool bevelEdges(ModelMesh *mesh, const ModelEdit &edit, ModelSelection *selectio
 		ModelEdit trial = edit;
 		trial.tool.bevelWidth = width;
 		trial.tool.bevelClamp = false;
-		if (!BevelBuilder(candidate, trial, selected, why, control).run())
+		if (!BevelBuilder(candidate, trial, selected, why, workControl).run())
 			return false;
 		*result = std::move(candidate);
 		*chosen = std::move(selected);
 		return true;
 	};
-	const auto cancelled = [&] { return control.cancelled && control.cancelled(); };
+	const auto cancelled = [&] { return workControl.cancelled(); };
 	ModelMesh best;
 	ModelSelection bestSelection;
 	QString refusal;
@@ -965,6 +984,8 @@ bool bevelEdges(ModelMesh *mesh, const ModelEdit &edit, ModelSelection *selectio
 	double low = 0, high = edit.tool.bevelWidth, found = 0;
 	for (int step = 0; step < 24 && high - low > edit.tool.bevelWidth * 1e-4; ++step)
 	{
+		if (cancelled())
+			return fail(error, refusal);
 		const double middle = (low + high) / 2;
 		ModelMesh trial;
 		ModelSelection trialSelection;

@@ -325,6 +325,71 @@ int main(int argc, char **argv)
 	const auto aimAxis = modelQuatRotate(rotation, {0, 1, 0});
 	expect(length > 3.9 && near(aimAxis, {1, 0, 0}, 1e-3), "an aim constraint points the joint's axis at the target");
 
+	// Aim antipodal target (180-degree opposite of bind +Y -> -Y) stays orthonormal and aims cleanly.
+	{
+		ModelEdit anti;
+		anti.kind = ModelEditKind::EditClipStack;
+		anti.animation.stack.action = ModelClipStackAction::AddConstraint;
+		anti.animation.stack.clip = 0;
+		auto &c = anti.animation.stack.constraint;
+		c.name = "aim-back";
+		c.kind = ModelClipConstraintKind::Aim;
+		c.joint = "r_arm";
+		c.axis = 1; // +Y
+		c.point = {0, -20, 8};
+		c.pole = {0, 0, 1};
+		c.usePole = true;
+		auto antiMesh = mesh;
+		expect(applyModelEdit(&antiMesh, anti, nullptr, &error), "add an antipodal aim constraint");
+		const auto rot = modelJointRotation(antiMesh.skeleton.clips[0].frames[0][4]);
+		const auto aimedDir = modelQuatRotate(rot, {0, 1, 0});
+		expect(near(aimedDir, {0, -1, 0}, 1e-3), "antipodal aim constraint flips 180 degrees cleanly");
+	}
+
+	// Multi-constraint cycle (r_hand -> l_hand -> r_hand) is refused.
+	{
+		auto cyclic = mesh;
+		ModelEdit c1;
+		c1.kind = ModelEditKind::EditClipStack;
+		c1.animation.stack.action = ModelClipStackAction::AddConstraint;
+		c1.animation.stack.clip = 0;
+		c1.animation.stack.constraint.name = "c1";
+		c1.animation.stack.constraint.kind = ModelClipConstraintKind::CopyTransform;
+		c1.animation.stack.constraint.joint = "r_hand";
+		c1.animation.stack.constraint.target = "l_hand";
+		expect(applyModelEdit(&cyclic, c1, nullptr, &error), "first copy-transform constraint adds");
+		ModelEdit c2 = c1;
+		c2.animation.stack.constraint.name = "c2";
+		c2.animation.stack.constraint.joint = "l_hand";
+		c2.animation.stack.constraint.target = "r_hand";
+		expect(!applyModelEdit(&cyclic, c2, nullptr, &error), "multi-constraint cycle across two joints is refused");
+	}
+
+	// Updating joint limits re-evaluates stacked clips that have IK limits enabled.
+	{
+		auto limMesh = mesh;
+		ModelEdit ikAdd;
+		ikAdd.kind = ModelEditKind::EditClipStack;
+		ikAdd.animation.stack.action = ModelClipStackAction::AddConstraint;
+		ikAdd.animation.stack.clip = 0;
+		ikAdd.animation.stack.constraint.name = "arm-ik";
+		ikAdd.animation.stack.constraint.kind = ModelClipConstraintKind::Ik;
+		ikAdd.animation.stack.constraint.joint = "l_hand";
+		ikAdd.animation.stack.constraint.point = {4, 4, 4};
+		ikAdd.animation.stack.constraint.pole = {0, 4, 16};
+		ikAdd.animation.stack.constraint.limits = true;
+		expect(applyModelEdit(&limMesh, ikAdd, nullptr, &error), "add limit-aware IK constraint");
+		ModelEdit setLim;
+		setLim.kind = ModelEditKind::SetJointLimits;
+		setLim.animation.limits.joint = "l_arm";
+		setLim.animation.limits.limits.enabled = true;
+		setLim.animation.limits.limits.minimum = {-5, -5, -5};
+		setLim.animation.limits.limits.maximum = {5, 5, 5};
+		expect(applyModelEdit(&limMesh, setLim, nullptr, &error) && validateEditableModel(limMesh).isEmpty() &&
+				   modelPoseWithinJointLimits(limMesh.skeleton, limMesh.skeleton.clips[0].frames[0], 1e-2),
+			   "SetJointLimits re-evaluates stacked IK clip within updated limits");
+	}
+
 	// CLI.
 	const auto source = QDir(tmp.path()).filePath("rig.mesh.json"), out = QDir(tmp.path()).filePath("out.mesh.json");
 	ModelDocument cliSource;

@@ -142,6 +142,14 @@ bool setWeights(ModelMesh *mesh, const ModelEdit &edit, int joint, QString *erro
 											"use an unmodified skeletal source."));
 	}
 	const auto &geometry = surface.frames[bindFrame];
+	ModelJointMatrix jointInverse = modelJointIdentity();
+	if (edit.rig.weight > 0)
+	{
+		bool invertible = false;
+		jointInverse = modelJointInverse(bind[joint], &invertible);
+		if (!invertible)
+			return fail(error, Text::tr("The selected joint has a singular bind transform."));
+	}
 	ModelSurfaceSkinning skinning;
 	for (int vertex = 0; vertex < surface.vertexCount; ++vertex)
 	{
@@ -188,14 +196,8 @@ bool setWeights(ModelMesh *mesh, const ModelEdit &edit, int joint, QString *erro
 				}
 			}
 			if (edit.rig.weight > 0)
-			{
-				bool invertible = false;
-				const auto inverse = modelJointInverse(bind[joint], &invertible);
-				if (!invertible)
-					return fail(error, Text::tr("The selected joint has a singular bind transform."));
-				skinning.influences.append({joint, float(edit.rig.weight), modelJointTransformPoint(inverse, geometry.positions[vertex]),
-											hasNormals ? modelJointTransformVector(inverse, geometry.normals[vertex]) : ModelVec3{}});
-			}
+				skinning.influences.append({joint, float(edit.rig.weight), modelJointTransformPoint(jointInverse, geometry.positions[vertex]),
+											hasNormals ? modelJointTransformVector(jointInverse, geometry.normals[vertex]) : ModelVec3{}});
 		}
 		skinning.count.append(skinning.influences.size() - skinning.first.last());
 		if (skinning.count.last() > 64)
@@ -336,6 +338,10 @@ bool applyModelRigEdit(ModelMesh *mesh, const ModelEdit &edit, QString *error, c
 		for (const auto &tag : skeleton.tags)
 			if (tag.joint == joint)
 				return fail(error, Text::tr("This joint drives an attachment and cannot be deleted."));
+		for (const auto &clip : skeleton.clips)
+			for (const auto &group : clip.curves)
+				if (group.joint == skeleton.joints[joint].name)
+					return fail(error, Text::tr("Bake or remove this joint's animation curves before deleting it."));
 		for (const auto &surface : mesh->surfaces)
 			for (const auto &influence : surface.skinning.influences)
 			{

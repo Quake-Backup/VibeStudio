@@ -22,6 +22,8 @@ struct ModelIntersectionOptions
 	qint64 pairLimit = modelIntersectionMaxPairs;
 	qint64 nodeLimit = modelIntersectionMaxNodeChecks;
 	int findingLimit = modelIntersectionMaxFindings;
+	// Internal callers that already validated `mesh` may skip repeating full document validation.
+	bool meshValidated = false;
 };
 struct ModelIntersectionFinding
 {

@@ -7,13 +7,16 @@
 #include "app/model_viewport.h"
 #include "core/model_joint_tools.h"
 #include "core/model_pose_clipboard.h"
+#include <QAbstractSpinBox>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
+#include <QEvent>
 #include <QFormLayout>
 #include <QHeaderView>
+#include <QKeyEvent>
 #include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
@@ -33,6 +36,24 @@ namespace
 struct Text
 {
 	Q_DECLARE_TR_FUNCTIONS(ModelCurveKeysDialog)
+};
+class TextClipboardGuard final : public QObject
+{
+  public:
+	explicit TextClipboardGuard(QObject *parent) : QObject(parent) {}
+	bool eventFilter(QObject *watched, QEvent *event) override
+	{
+		if (event->type() == QEvent::ShortcutOverride)
+		{
+			auto *key = static_cast<QKeyEvent *>(event);
+			if (key->matches(QKeySequence::Copy))
+			{
+				event->accept();
+				return false;
+			}
+		}
+		return QObject::eventFilter(watched, event);
+	}
 };
 void accessible(QWidget *w, const QString &name, const QString &description)
 {
@@ -295,6 +316,11 @@ ModelCurveKeysDialog::ModelCurveKeysDialog(const ModelMesh &mesh, const QString 
 	accessible(m_review, Text::tr("Review animation keys"),
 			   Text::tr("Prepare selected key edits, continuous change reports and sampled poses in a cancellable worker."));
 	outer->addWidget(buttons);
+	auto *clipboardGuard = new TextClipboardGuard(this);
+	for (auto *edit : findChildren<QLineEdit *>())
+		edit->installEventFilter(clipboardGuard);
+	for (auto *spin : findChildren<QAbstractSpinBox *>())
+		spin->installEventFilter(clipboardGuard);
 	ModelJointFrame current;
 	if (modelJointFrame(mesh, frame, &current))
 		m_clip->setCurrentIndex(std::max(0, m_clip->findData(current.clip)));

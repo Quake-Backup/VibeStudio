@@ -43,6 +43,8 @@ class ModelCurveTransferDialog final : public QDialog
 	ModelMesh m_source, m_result;
 	ModelEdit m_reviewed;
 	bool m_ready = false, m_busy = false, m_closing = false, m_updating = false;
+	bool m_previewBaked = false, m_previewShowingResult = false;
+	int m_previewClip = -2;
 	std::function<void()> m_cancel;
 	QComboBox *m_from = nullptr, *m_to = nullptr, *m_view = nullptr;
 	QSpinBox *m_first = nullptr, *m_last = nullptr, *m_targetFirst = nullptr, *m_sample = nullptr;

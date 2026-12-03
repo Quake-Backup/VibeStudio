@@ -298,6 +298,11 @@ bool parseGla(const QByteArray& bytes, GlaSkeleton* out, QString* error, ModelWo
 		used.insert(unique.toLower());
 		joint.name = unique;
 		const ModelJointMatrix pose = readBoneMatrix(bytes, base + 72);
+		if (!isFinite(pose)) {
+			*error = QCoreApplication::translate("SlopStudioModelMesh", "Bone %1 (%2) of the GLA holds non-finite transform values.")
+				.arg(index).arg(unique);
+			return false;
+		}
 		basePose.append(pose);
 		joint.bind = modelJointMultiply(root, pose);
 		out->joints.append(joint);
@@ -450,6 +455,8 @@ void decodeGlm(const QString& path, const QByteArray& bytes, ModelMesh* mesh, co
 
 	QVector<GlmSurface> surfaces;
 	surfaces.reserve(surfaceCount);
+	qint64 totalVertices = 0;
+	qint64 totalTriangles = 0;
 	for (int index = 0; index < surfaceCount; ++index) {
 		if (!work.step()) { return; }
 		GlmSurface surface;
@@ -497,11 +504,14 @@ void decodeGlm(const QString& path, const QByteArray& bytes, ModelMesh* mesh, co
 		const int referenceCount = readI32(bytes, base + 28);
 		const int referenceOffset = readI32(bytes, base + 32);
 		if (vertexCount < 0 || vertexCount > kMaxSurfaceVertices || triangleCount < 0 || triangleCount > kMaxSurfaceTriangles
-			|| referenceCount < 0 || referenceCount > kMaxJoints) {
+			|| referenceCount < 0 || referenceCount > kMaxJoints
+			|| totalVertices + vertexCount > kMaxVertexSlots || totalTriangles + triangleCount > kMaxVertexSlots) {
 			mesh->error = QCoreApplication::translate("SlopStudioModelMesh", "GLM surface \"%1\" declares counts outside the supported range.")
 				.arg(surface.name);
 			return;
 		}
+		totalVertices += vertexCount;
+		totalTriangles += triangleCount;
 		const auto blockOk = [&](int blockOffset, qint64 length) {
 			return length == 0 || (blockOffset >= 0 && rangeOk(bytes, base + blockOffset, length));
 		};
@@ -534,6 +544,14 @@ void decodeGlm(const QString& path, const QByteArray& bytes, ModelMesh* mesh, co
 			GlmVertex parsed;
 			readVec3(bytes, at, &parsed.normal);
 			readVec3(bytes, at + 12, &parsed.position);
+			if (!isFinite(parsed.position)) {
+				mesh->error = QCoreApplication::translate("SlopStudioModelMesh", "Vertex %1 of GLM surface \"%2\" is not finite.")
+					.arg(vertex).arg(surface.name);
+				return;
+			}
+			if (!isFinite(parsed.normal)) {
+				parsed.normal = ModelVec3{0.0f, 0.0f, 0.0f};
+			}
 			// G2_GetVertWeights, G2_GetVertBoneIndex, G2_GetVertBoneWeight.
 			const quint32 packed = readU32(bytes, at + 24);
 			parsed.count = int(packed >> 30) + 1;
@@ -548,7 +566,7 @@ void decodeGlm(const QString& path, const QByteArray& bytes, ModelMesh* mesh, co
 				}
 				parsed.reference[weight] = reference;
 				if (weight == parsed.count - 1) {
-					parsed.weight[weight] = 1.0f - total;
+					parsed.weight[weight] = std::max(0.0f, 1.0f - total);
 				} else {
 					const quint32 value = quint32(readU8(bytes, at + 28 + weight))
 						| ((packed >> (kWeightTopBitsShift + weight * 2)) & kWeightTopBitsMask);
@@ -560,6 +578,11 @@ void decodeGlm(const QString& path, const QByteArray& bytes, ModelMesh* mesh, co
 			ModelTexCoord coord;
 			coord.u = readF32(bytes, texCoordBase + qint64(vertex) * kGlmTexCoordBytes);
 			coord.v = readF32(bytes, texCoordBase + qint64(vertex) * kGlmTexCoordBytes + 4);
+			if (!std::isfinite(coord.u) || !std::isfinite(coord.v)) {
+				mesh->error = QCoreApplication::translate("SlopStudioModelMesh", "Texture coordinates of GLM surface \"%1\" are not finite.")
+					.arg(surface.name);
+				return;
+			}
 			surface.texCoords.append(coord);
 		}
 

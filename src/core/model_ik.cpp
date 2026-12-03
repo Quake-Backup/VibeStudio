@@ -260,16 +260,27 @@ ModelQuat quatFromEuler(const std::array<double, 3> &angles)
 	};
 	return modelQuatNormalized(modelQuatMultiply(axis(angles[2], 2), modelQuatMultiply(axis(angles[1], 1), axis(angles[0], 0))));
 }
-ModelJointMatrix bindLocal(const ModelSkeleton &skeleton, int joint)
+ModelJointMatrix bindLocal(const ModelSkeleton &skeleton, int joint, bool *ok = nullptr)
 {
 	const int parent = skeleton.joints[joint].parent;
-	return parent < 0 ? skeleton.joints[joint].bind
-					  : modelJointMultiply(modelJointInverse(skeleton.joints[parent].bind), skeleton.joints[joint].bind);
+	if (parent < 0)
+	{
+		if (ok)
+			*ok = true;
+		return skeleton.joints[joint].bind;
+	}
+	return modelJointMultiply(modelJointInverse(skeleton.joints[parent].bind, ok), skeleton.joints[joint].bind);
 }
-ModelJointMatrix localPose(const ModelSkeleton &skeleton, const QVector<ModelJointMatrix> &pose, int joint)
+ModelJointMatrix localPose(const ModelSkeleton &skeleton, const QVector<ModelJointMatrix> &pose, int joint, bool *ok = nullptr)
 {
 	const int parent = skeleton.joints[joint].parent;
-	return parent < 0 ? pose[joint] : modelJointMultiply(modelJointInverse(pose[parent]), pose[joint]);
+	if (parent < 0)
+	{
+		if (ok)
+			*ok = true;
+		return pose[joint];
+	}
+	return modelJointMultiply(modelJointInverse(pose[parent], ok), pose[joint]);
 }
 // Swing-twist limits: the relative rotation q = swing * twist, where twist
 // turns about the joint's own axis `twistAxis` and swing moves that axis. The
@@ -366,10 +377,15 @@ std::array<double, 3> clampLimitCoordinates(const ModelJointLimits &limits, std:
 		const double r = (c[u] / a) * (c[u] / a) + (c[v] / b) * (c[v] / b);
 		if (r > 1)
 		{
-			c[u] /= std::sqrt(r);
-			c[v] /= std::sqrt(r);
+			const double s = std::sqrt(r);
+			c[u] /= s;
+			c[v] /= s;
 		}
 	}
+	else if (a > 0)
+		c[u] = std::clamp(c[u], limits.minimum[u], limits.maximum[u]);
+	else if (b > 0)
+		c[v] = std::clamp(c[v], limits.minimum[v], limits.maximum[v]);
 	return c;
 }
 bool rigid(const ModelJointMatrix &matrix)
@@ -381,13 +397,18 @@ bool rigid(const ModelJointMatrix &matrix)
 	return modelJointMatrixDistance(matrix, rebuilt) <= .0001 * largest;
 }
 // Turns the joint back inside its limits, carrying its subtree.
-bool clampJoint(const ModelSkeleton &skeleton, QVector<ModelJointMatrix> *pose, int joint, const QVector<bool> &inside, QString *error)
+bool clampJoint(const ModelSkeleton &skeleton, QVector<ModelJointMatrix> *pose, int joint, const QVector<bool> &inside, QString *error,
+				const QVector<int> *chainJoints = nullptr, int chainIndex = 0)
 {
 	const auto &limits = skeleton.joints[joint].limits;
 	if (!limits.enabled)
 		return true;
-	const auto local = localPose(skeleton, *pose, joint);
-	const auto bind = modelJointRotation(bindLocal(skeleton, joint));
+	bool localOk = true, bindOk = true;
+	const auto local = localPose(skeleton, *pose, joint, &localOk);
+	const auto bindMatrix = bindLocal(skeleton, joint, &bindOk);
+	if (!localOk || !bindOk)
+		return fail(error, Text::tr("Joint %1's parent has a singular pose.").arg(skeleton.joints[joint].name));
+	const auto bind = modelJointRotation(bindMatrix);
 	const auto relative = modelQuatMultiply(modelQuatConjugate(bind), modelJointRotation(local));
 	const auto angles = limitCoordinates(limits, relative);
 	const auto clamped = clampLimitCoordinates(limits, angles);
@@ -406,9 +427,20 @@ bool clampJoint(const ModelSkeleton &skeleton, QVector<ModelJointMatrix> *pose, 
 	const auto delta = modelJointMultiply(updated, modelJointInverse((*pose)[joint], &ok));
 	if (!ok)
 		return fail(error, Text::tr("Joint %1 has a singular pose.").arg(skeleton.joints[joint].name));
-	for (int j = joint; j < pose->size(); ++j)
-		if (inside[j])
+	if (chainJoints)
+	{
+		for (int m = chainIndex; m < chainJoints->size(); ++m)
+		{
+			const int j = (*chainJoints)[m];
 			(*pose)[j] = j == joint ? updated : modelJointMultiply(delta, (*pose)[j]);
+		}
+	}
+	else
+	{
+		for (int j = joint; j < pose->size(); ++j)
+			if (inside[j])
+				(*pose)[j] = j == joint ? updated : modelJointMultiply(delta, (*pose)[j]);
+	}
 	return true;
 }
 
@@ -423,7 +455,8 @@ struct Chain
 };
 // Places the chain's joint origins at `points` by swinging each bone in turn;
 // subtrees follow rigidly.
-void place(const ModelSkeleton &, QVector<ModelJointMatrix> *pose, const Chain &chain, const QVector<V> &points, V hint)
+void place(const ModelSkeleton &, QVector<ModelJointMatrix> *pose, const Chain &chain, const QVector<V> &points, V hint,
+		   bool chainOnly = false)
 {
 	for (int k = 0; k + 1 < chain.joints.size(); ++k)
 	{
@@ -432,9 +465,20 @@ void place(const ModelSkeleton &, QVector<ModelJointMatrix> *pose, const Chain &
 		if (from.length() < 1e-12 || to.length() < 1e-12)
 			continue;
 		const auto rotation = swing(from, to, hint);
-		for (int j = chain.joints[k]; j < pose->size(); ++j)
-			if (chain.inside[k][j])
+		if (chainOnly)
+		{
+			for (int m = k; m < chain.joints.size(); ++m)
+			{
+				const int j = chain.joints[m];
 				(*pose)[j] = moved((*pose)[j], rotation, a, points[k]);
+			}
+		}
+		else
+		{
+			for (int j = chain.joints[k]; j < pose->size(); ++j)
+				if (chain.inside[k][j])
+					(*pose)[j] = moved((*pose)[j], rotation, a, points[k]);
+		}
 	}
 }
 QVector<V> origins(const QVector<ModelJointMatrix> &pose, const Chain &chain)
@@ -513,6 +557,61 @@ bool solveChain(const ModelSkeleton &skeleton, QVector<ModelJointMatrix> *pose, 
 		}
 	}
 	const V hint = usePole ? pole - root : V{0, 0, 1};
+	// Precompute each chain joint's initial rigid local translation/scale and
+	// inverse world matrix so multi-iteration solves do not accumulate float32
+	// scale/length drift and off-chain descendants transform cleanly once.
+	QVector<ModelJointMatrix> beforeChainInv(n + 1);
+	QVector<ModelVec3> chainLocalPos(n + 1), chainLocalScale(n + 1);
+	QVector<bool> chainLocalRigid(n + 1, false);
+	bool deferSubtree = true;
+	const auto uniformScale = [](const ModelVec3 &s)
+	{
+		return std::abs(s.x - s.y) <= 1e-5 * std::max(1.0f, std::abs(s.x)) &&
+			   std::abs(s.y - s.z) <= 1e-5 * std::max(1.0f, std::abs(s.y));
+	};
+	for (int k = 0; k <= n; ++k)
+	{
+		bool invOk = false;
+		beforeChainInv[k] = modelJointInverse(before[chain.joints[k]], &invOk);
+		deferSubtree = deferSubtree && invOk;
+		bool locOk = false;
+		const auto loc = localPose(skeleton, before, chain.joints[k], &locOk);
+		const int parent = skeleton.joints[chain.joints[k]].parent;
+		const bool parentUniform = parent < 0 || (rigid(before[parent]) && uniformScale(modelJointScale(before[parent])));
+		if (locOk && rigid(loc) && parentUniform)
+		{
+			chainLocalPos[k] = modelJointTranslation(loc);
+			chainLocalScale[k] = modelJointScale(loc);
+			chainLocalRigid[k] = true;
+		}
+	}
+	const auto reanchorChain = [&]()
+	{
+		if (!deferSubtree)
+			return;
+		QVector<ModelQuat> rots(n + 1);
+		QVector<bool> update(n + 1, false);
+		for (int k = 0; k <= n; ++k)
+		{
+			if (!chainLocalRigid[k])
+				continue;
+			bool ok = false;
+			const auto loc = localPose(skeleton, *pose, chain.joints[k], &ok);
+			if (!ok || !rigid(loc))
+				continue;
+			rots[k] = modelQuatNormalized(modelJointRotation(loc));
+			update[k] = true;
+		}
+		for (int k = 0; k <= n; ++k)
+		{
+			if (!update[k])
+				continue;
+			const auto cleanLocal = modelJointMatrix(rots[k], chainLocalPos[k], chainLocalScale[k]);
+			const int parent = skeleton.joints[chain.joints[k]].parent;
+			(*pose)[chain.joints[k]] = parent < 0 ? cleanLocal : modelJointMultiply((*pose)[parent], cleanLocal);
+		}
+	};
+	const QVector<int> *chainOnlyJoints = deferSubtree ? &chain.joints : nullptr;
 	double error2 = (points[n] - target).length();
 	for (int iteration = 0; iteration < o.iterations && (error2 > tol || iteration == 0); ++iteration)
 	{
@@ -540,35 +639,71 @@ bool solveChain(const ModelSkeleton &skeleton, QVector<ModelJointMatrix> *pose, 
 				bendTowards(&points, pole);
 			if (o.limits)
 			{
-				place(skeleton, pose, chain, points, hint);
+				place(skeleton, pose, chain, points, hint, deferSubtree);
 				for (int k = 0; k < n; ++k)
-					if (!clampJoint(skeleton, pose, chain.joints[k], chain.inside[k], error))
+					if (!clampJoint(skeleton, pose, chain.joints[k], chain.inside[k], error, chainOnlyJoints, k))
 						return false;
+				reanchorChain();
 				points = origins(*pose, chain);
 			}
 		}
 		else
 		{
 			if (iteration == 0)
-				place(skeleton, pose, chain, points, hint);
+				place(skeleton, pose, chain, points, hint, deferSubtree);
 			for (int k = n - 1; k >= 0; --k)
 			{
 				const V a = origin((*pose)[chain.joints[k]]), end = origin((*pose)[chain.joints[n]]);
 				if ((end - a).length() < 1e-12 || (target - a).length() < 1e-12)
 					continue;
 				const auto rotation = swing(end - a, target - a, hint);
-				for (int j = chain.joints[k]; j < pose->size(); ++j)
-					if (chain.inside[k][j])
+				if (deferSubtree)
+				{
+					for (int m = k; m <= n; ++m)
+					{
+						const int j = chain.joints[m];
 						(*pose)[j] = moved((*pose)[j], rotation, a, a);
-				if (o.limits && !clampJoint(skeleton, pose, chain.joints[k], chain.inside[k], error))
+					}
+				}
+				else
+				{
+					for (int j = chain.joints[k]; j < pose->size(); ++j)
+						if (chain.inside[k][j])
+							(*pose)[j] = moved((*pose)[j], rotation, a, a);
+				}
+				if (o.limits && !clampJoint(skeleton, pose, chain.joints[k], chain.inside[k], error, chainOnlyJoints, k))
 					return false;
 			}
+			reanchorChain();
 			points = origins(*pose, chain);
 		}
 		error2 = (points[n] - target).length();
 	}
 	if (o.solver == ModelIkSolver::Fabrik && !o.limits)
-		place(skeleton, pose, chain, points, hint);
+	{
+		place(skeleton, pose, chain, points, hint, deferSubtree);
+		reanchorChain();
+	}
+	if (deferSubtree)
+	{
+		QVector<int> chainPos(pose->size(), -1);
+		for (int k = 0; k <= n; ++k)
+			chainPos[chain.joints[k]] = k;
+		QVector<int> anchor(pose->size(), -1);
+		for (int j = 0; j < pose->size(); ++j)
+		{
+			if (chainPos[j] >= 0)
+				anchor[j] = chainPos[j];
+			else if (skeleton.joints[j].parent >= 0)
+				anchor[j] = anchor[skeleton.joints[j].parent];
+		}
+		QVector<ModelJointMatrix> deltas(n + 1);
+		for (int k = 0; k <= n; ++k)
+			deltas[k] = modelJointMultiply((*pose)[chain.joints[k]], beforeChainInv[k]);
+		for (int j = 0; j < pose->size(); ++j)
+			if (chainPos[j] < 0 && anchor[j] >= 0)
+				(*pose)[j] = modelJointMultiply(deltas[anchor[j]], before[j]);
+	}
 	const auto solved = origins(*pose, chain);
 	error2 = (solved[n] - target).length();
 	if (error2 > tol && !o.nearestReachable)

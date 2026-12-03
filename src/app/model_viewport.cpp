@@ -1536,22 +1536,50 @@ ModelViewportEdgeHit ModelViewport::edgeAt(const QPointF& point, double toleranc
 	ensureProjection();
 	ModelViewportEdgeHit result;
 	if (!std::isfinite(tolerance) || tolerance < 0 || tolerance > 64 || isRendering() || m_editMoveActive) { return result; }
-	const auto hit = hitTest(point);
-	if (!hit.valid) { return result; }
-	const auto triangle = m_meshTriangles[hit.triangle];
 	double closest = tolerance * tolerance;
-	for (auto edge : {qMakePair(triangle.a, triangle.b), qMakePair(triangle.b, triangle.c), qMakePair(triangle.c, triangle.a)}) {
-		QPointF a, b;
-		if (!projectSegment(editVertexPosition(triangle.surface, edge.first), editVertexPosition(triangle.surface, edge.second), &a, &b)) { continue; }
-		const auto delta = b - a;
-		const double length = QPointF::dotProduct(delta, delta);
-		if (length <= 1e-12) { continue; }
-		const double t = std::clamp(QPointF::dotProduct(point - a, delta) / length, 0.0, 1.0);
-		const auto offset = point - (a + t * delta);
-		const double distance = QPointF::dotProduct(offset, offset);
-		const auto canonical = qMakePair(std::min(edge.first, edge.second), std::max(edge.first, edge.second));
-		if (distance < closest || (distance == closest && (!result.valid || canonical < qMakePair(result.a, result.b)))) {
-			closest = distance; result = {true, triangle.surface, canonical.first, canonical.second};
+	const auto testTriangle = [&](int triangleIndex) {
+		if (triangleIndex < 0 || triangleIndex >= m_meshTriangles.size()) { return; }
+		const auto& triangle = m_meshTriangles[triangleIndex];
+		for (auto edge : {qMakePair(triangle.a, triangle.b), qMakePair(triangle.b, triangle.c), qMakePair(triangle.c, triangle.a)}) {
+			QPointF a, b;
+			if (!projectSegment(editVertexPosition(triangle.surface, edge.first), editVertexPosition(triangle.surface, edge.second), &a, &b)) { continue; }
+			const auto delta = b - a;
+			const double length = QPointF::dotProduct(delta, delta);
+			if (length <= 1e-12) { continue; }
+			const double t = std::clamp(QPointF::dotProduct(point - a, delta) / length, 0.0, 1.0);
+			const auto offset = point - (a + t * delta);
+			const double distance = QPointF::dotProduct(offset, offset);
+			const auto canonical = qMakePair(std::min(edge.first, edge.second), std::max(edge.first, edge.second));
+			if (distance < closest || (distance == closest && (!result.valid || canonical < qMakePair(result.a, result.b)))) {
+				closest = distance; result = {true, triangle.surface, canonical.first, canonical.second};
+			}
+		}
+	};
+	const auto hit = hitTest(point);
+	if (hit.valid) {
+		testTriangle(hit.triangle);
+		return result;
+	}
+	if (m_sceneStale || !presentedFrameCurrent() || !m_hasMesh || tolerance <= 0) { return result; }
+	// Silhouette edges: check visible triangles in the ID buffer within tolerance.
+	const int radius = int(std::ceil(tolerance));
+	const int step = radius > 12 ? 2 : 1;
+	QSet<int> nearby;
+	for (int dy = -radius; dy <= radius; dy += step) {
+		for (int dx = -radius; dx <= radius; dx += step) {
+			if (dx * dx + dy * dy > radius * radius) { continue; }
+			const QPointF sample(point.x() + dx, point.y() + dy);
+			if (sample.x() < 0 || sample.y() < 0 || sample.x() >= width() || sample.y() >= height()) { continue; }
+			const int tri = triangleIdAt(m_presentedRaster->result, sample);
+			if (tri >= 0 && tri < m_meshTriangles.size()) { nearby.insert(tri); }
+		}
+	}
+	for (int tri : std::as_const(nearby)) { testTriangle(tri); }
+	// Wireframe views have no filled triangle IDs: fall back to projected edges.
+	if (!result.valid && m_renderMode == ModelViewportRenderMode::Wireframe) {
+		for (int tri = 0; tri < m_meshTriangles.size(); ++tri) {
+			if (m_editSurface >= 0 && m_meshTriangles[tri].surface != m_editSurface) { continue; }
+			testTriangle(tri);
 		}
 	}
 	return result;

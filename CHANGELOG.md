@@ -375,6 +375,7 @@ release is cut; [docs/RELEASING.md](docs/RELEASING.md) explains how.
 - **Workspace:** Add direct **Save Workspace** and **Browse Project Assets** actions, preserve split Code editor panes in `.slopworkspace` files, start file dialogs in project-aware folders, and unify excluded build, temporary, release and draft directories across code listing, project search and Workspace search.
 - **Releases:** Support SemVer 2.0 pre-release increments and precedence in **Package and Release** and `release plan|notes|publish --bump`, record optional Git branch and commit provenance in release records with a non-blocking dirty-worktree advisory, and offer PK4 packages for idTech 4 projects and new packages.
 - **Studio:** Streamlined workspace chrome across Levels, Code, Materials, Packages, Models, Textures, Audio, Build, Workspace and Settings: consolidated the Levels header into a Map Context popover, converted Show into a multi-toggle popover, overlaid the Levels material strip only when active, auto-folded inactive sidebars on narrower windows, unified Code, Packages, Textures, Audio and embedded editors onto foldable sidebars and collapsible drawers, eliminated 1440p toolbar overflow and busy skeleton jumps, and moved Audio and Model recovery settings under Appearance and Language > Startup and Recovery.
+- **Models:** Optimised model state fingerprinting, mesh and topology tools, BVH and skin-paint workflows, and live GPU previews; refined the Mesh Editor, Model Design and Model Assembly interfaces with axis-coded vector fields, icons, tooltips, orientation gizmos and stronger keyboard navigation.
 
 ### Removed
 
@@ -586,6 +587,7 @@ release is cut; [docs/RELEASING.md](docs/RELEASING.md) explains how.
 - Level Editor: **Reset Texture Alignment** and other mapping-replacement surface operations now repair faces with legacy zero scale (
 - Levels: added .tga, .png, .jpg, .jpeg and .pcx texture fallbacks for Quake/Quake II maps (such as Quake II Remastered) and automatically mounted a loose map's parent asset folder when opened without an open package or game installation.
 - **Workspace:** Clear stale active workspace paths, idle level build state and open release dialogs when switching or closing projects, fix status-bar installation chip and Problems tab checks, and fix **Package and Release** reload state.
+- **Models:** Hardened legacy and modern model format parsers, companion I/O, exports, Quickhull collision fitting, rigging, IK, constraints, animation curves, UV editing, texture baking, skin painting, game-shader preview, mesh tools, 4-view camera preservation, modal transforms and asynchronous assembly playback.
 
 ### Security
 

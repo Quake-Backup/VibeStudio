@@ -9,7 +9,10 @@
 #include <QJsonArray>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <thread>
+#include <vector>
 
 namespace slopstudio {
 
@@ -128,6 +131,76 @@ QRgb gray(double value)
 {
 	const int v = std::clamp(int(std::lround(value * 255.0)), 0, 255);
 	return qRgba(v, v, v, 255);
+}
+
+// Projects a low-poly texel onto a high-poly BVH along `-normal` starting at
+// `position + normal * cage`, preferring front-facing triangles (within the
+// cage span) over back-facing shells.
+bool projectOntoHighPoly(const ModelBvh& high, const ModelMesh& highPoly, const Vec& position, const Vec& normal, double cage, double epsilon,
+	Vec* outPosition, Vec* outNormal, Vec* outFace)
+{
+	const Vec start = add(position, mul(normal, cage));
+	const Vec dir = mul(normal, -1.0);
+	const double span = cage * 2.0;
+	const auto sampleHit = [&](const ModelBvhHit& hit, Vec* pOut, Vec* nOut, Vec* fOut) {
+		const ModelBvhTriangle& triangle = high.triangles().at(hit.index);
+		const ModelSurface& surface = highPoly.surfaces.at(triangle.surface);
+		const ModelTriangle& source = surface.triangles.at(triangle.triangle);
+		const auto& highNormals = surface.frames.first().normals;
+		const Vec c0 = vec(triangle.corners[0]), c1 = vec(triangle.corners[1]), c2 = vec(triangle.corners[2]);
+		const Vec face = normalized(cross(sub(c1, c0), sub(c2, c0)));
+		const double w0 = 1.0 - hit.u - hit.v;
+		if (pOut) {
+			*pOut = add(add(mul(c0, w0), mul(c1, hit.u)), mul(c2, hit.v));
+		}
+		Vec n = face;
+		if (highNormals.size() == surface.frames.first().positions.size() && source.a < highNormals.size() && source.b < highNormals.size()
+			&& source.c < highNormals.size()) {
+			n = normalized(add(add(mul(vec(highNormals.at(source.a)), w0), mul(vec(highNormals.at(source.b)), hit.u)),
+							   mul(vec(highNormals.at(source.c)), hit.v)),
+				face);
+		}
+		if (nOut) {
+			*nOut = n;
+		}
+		if (fOut) {
+			*fOut = dot(face, n) < 0.0 ? mul(face, -1.0) : face;
+		}
+		return dot(n, normal) >= 0.0;
+	};
+	ModelBvhHit first = high.nearest(model(start), model(dir), 0.0, span);
+	if (!first.hit) {
+		return false;
+	}
+	Vec p, n, f;
+	if (sampleHit(first, &p, &n, &f)) {
+		if (outPosition) { *outPosition = p; }
+		if (outNormal) { *outNormal = n; }
+		if (outFace) { *outFace = f; }
+		return true;
+	}
+	// If the nearest hit faces away, scan forward for a front-facing surface
+	// within the cage (bounded probes to prevent pathological loops).
+	double minT = first.distance + std::max(epsilon, 1e-6);
+	for (int probe = 0; probe < 8 && minT < span; ++probe) {
+		const ModelBvhHit next = high.nearest(model(start), model(dir), minT, span);
+		if (!next.hit) {
+			break;
+		}
+		Vec np, nn, nf;
+		if (sampleHit(next, &np, &nn, &nf)) {
+			if (outPosition) { *outPosition = np; }
+			if (outNormal) { *outNormal = nn; }
+			if (outFace) { *outFace = nf; }
+			return true;
+		}
+		minT = next.distance + std::max(epsilon, 1e-6);
+	}
+	// Fall back to the closest hit if only back-facing geometry was inside the cage.
+	if (outPosition) { *outPosition = p; }
+	if (outNormal) { *outNormal = n; }
+	if (outFace) { *outFace = f; }
+	return true;
 }
 
 } // namespace
@@ -250,6 +323,38 @@ bool bakeModelMaps(const ModelMesh& target, const QVector<int>& surfaces, int fr
 		}
 		const auto& positions = surface.frames.at(frame).positions;
 		const auto& normals = surface.frames.at(frame).normals;
+		// Accumulate area-weighted per-vertex tangents & bitangents so tangent-
+		// space normal maps stay smooth across shared vertices (Doom 3's +s/+t).
+		QVector<Vec> vertTangents(positions.size()), vertBitangents(positions.size());
+		for (const ModelTriangle& tri : surface.triangles) {
+			const int corner[3] = {tri.a, tri.b, tri.c};
+			bool valid = true;
+			for (int c : corner) {
+				valid = valid && c >= 0 && c < positions.size() && c < surface.texCoords.size() && std::isfinite(surface.texCoords.at(c).u)
+					&& std::isfinite(surface.texCoords.at(c).v);
+			}
+			if (!valid) {
+				continue;
+			}
+			const Vec p0 = vec(positions.at(tri.a)), p1 = vec(positions.at(tri.b)), p2 = vec(positions.at(tri.c));
+			const double s1 = double(surface.texCoords.at(tri.b).u) - surface.texCoords.at(tri.a).u;
+			const double t1 = double(surface.texCoords.at(tri.b).v) - surface.texCoords.at(tri.a).v;
+			const double s2 = double(surface.texCoords.at(tri.c).u) - surface.texCoords.at(tri.a).u;
+			const double t2 = double(surface.texCoords.at(tri.c).v) - surface.texCoords.at(tri.a).v;
+			const double area = s1 * t2 - s2 * t1;
+			if (std::abs(area) <= 1e-20) {
+				continue;
+			}
+			const double sign = area > 0.0 ? 1.0 : -1.0;
+			const Vec e1 = sub(p1, p0), e2 = sub(p2, p0);
+			const double faceArea = std::sqrt(dot(cross(e1, e2), cross(e1, e2)));
+			const Vec ft = mul(normalized(mul(sub(mul(e1, t2), mul(e2, t1)), sign)), faceArea);
+			const Vec fb = mul(normalized(mul(sub(mul(e2, s1), mul(e1, s2)), sign)), faceArea);
+			for (int c : corner) {
+				vertTangents[c] = add(vertTangents[c], ft);
+				vertBitangents[c] = add(vertBitangents[c], fb);
+			}
+		}
 		for (const ModelTriangle& tri : surface.triangles) {
 			if (!work.step()) {
 				return false;
@@ -264,7 +369,7 @@ bool bakeModelMaps(const ModelMesh& target, const QVector<int>& surfaces, int fr
 				continue;
 			}
 			double px[3], py[3];
-			Vec p[3], n[3];
+			Vec p[3], n[3], vt[3], vb[3];
 			for (int i = 0; i < 3; ++i) {
 				px[i] = double(surface.texCoords.at(corner[i]).u) * width;
 				py[i] = double(surface.texCoords.at(corner[i]).v) * height;
@@ -275,15 +380,19 @@ bool bakeModelMaps(const ModelMesh& target, const QVector<int>& surfaces, int fr
 			for (Vec& normal : n) {
 				normal = normalized(normal, face);
 			}
-			// Doom 3's per-triangle tangents from the s and t gradients.
+			// Doom 3's per-triangle tangents as fallback when vertex accumulation cancels.
 			const double s1 = (px[1] - px[0]) / width, t1 = (py[1] - py[0]) / height;
 			const double s2 = (px[2] - px[0]) / width, t2 = (py[2] - py[0]) / height;
 			const double area = s1 * t2 - s2 * t1;
-			Vec tangent{1, 0, 0}, bitangent{0, 1, 0};
+			Vec faceTangent{1, 0, 0}, faceBitangent{0, 1, 0};
 			if (std::abs(area) > 1e-20) {
 				const double inverse = 1.0 / area;
-				tangent = mul(sub(mul(sub(p[1], p[0]), t2), mul(sub(p[2], p[0]), t1)), inverse);
-				bitangent = mul(sub(mul(sub(p[2], p[0]), s1), mul(sub(p[1], p[0]), s2)), inverse);
+				faceTangent = normalized(mul(sub(mul(sub(p[1], p[0]), t2), mul(sub(p[2], p[0]), t1)), inverse));
+				faceBitangent = normalized(mul(sub(mul(sub(p[2], p[0]), s1), mul(sub(p[1], p[0]), s2)), inverse));
+			}
+			for (int i = 0; i < 3; ++i) {
+				vt[i] = normalized(vertTangents.at(corner[i]), faceTangent);
+				vb[i] = normalized(vertBitangents.at(corner[i]), faceBitangent);
 			}
 			const double uvArea = (px[1] - px[0]) * (py[2] - py[0]) - (px[2] - px[0]) * (py[1] - py[0]);
 			if (std::abs(uvArea) < 1e-12) {
@@ -313,8 +422,12 @@ bool bakeModelMaps(const ModelMesh& target, const QVector<int>& surfaces, int fr
 					// The face's own normal on the side its shading normal faces,
 					// whatever the winding: rays leave the surface on that side.
 					texel.face = dot(face, texel.normal) < 0.0 ? mul(face, -1.0) : face;
-					const Vec t = normalized(sub(tangent, mul(texel.normal, dot(texel.normal, tangent))), Vec{1, 0, 0});
-					const Vec b = normalized(sub(sub(bitangent, mul(texel.normal, dot(texel.normal, bitangent))), mul(t, dot(t, bitangent))), cross(texel.normal, t));
+					const Vec interpT = add(add(mul(vt[0], w0), mul(vt[1], w1)), mul(vt[2], w2));
+					const Vec interpB = add(add(mul(vb[0], w0), mul(vb[1], w1)), mul(vb[2], w2));
+					const Vec fallbackT = std::abs(texel.normal.x) < 0.9 ? normalized(cross(Vec{1, 0, 0}, texel.normal))
+																		 : normalized(cross(Vec{0, 1, 0}, texel.normal));
+					const Vec t = normalized(sub(interpT, mul(texel.normal, dot(texel.normal, interpT))), fallbackT);
+					const Vec b = normalized(sub(sub(interpB, mul(texel.normal, dot(texel.normal, interpB))), mul(t, dot(t, interpB))), cross(texel.normal, t));
 					texel.tangent = t;
 					texel.bitangent = b;
 					return true;
@@ -339,125 +452,255 @@ bool bakeModelMaps(const ModelMesh& target, const QVector<int>& surfaces, int fr
 																		: gray(options.ambient);
 	image.fill(background);
 	const Vec light = normalized(vec(options.lightDirection));
-	int misses = 0;
-	for (int y = 0; y < height; ++y) {
-		auto* line = reinterpret_cast<QRgb*>(image.scanLine(y));
-		for (int x = 0; x < width; ++x) {
-			const Texel& texel = texels.at(qsizetype(y) * width + x);
-			if (!texel.covered) {
-				continue;
+	// Parallel scanline evaluation: every texel's SplitMix64 sequence depends
+	// only on (seed, x, y, sample), so output is bit-exact across thread counts.
+	std::atomic<int> nextRow{0};
+	std::atomic<int> rowsDone{0};
+	std::atomic<int> atomicMisses{0};
+	std::atomic<bool> cancelled{false};
+	const auto isCancelled = [&]() {
+		if (cancelled.load(std::memory_order_relaxed)) {
+			return true;
+		}
+		if (control.cancelled && control.cancelled()) {
+			cancelled.store(true, std::memory_order_relaxed);
+			return true;
+		}
+		return false;
+	};
+	const int rowChunk = std::max(1, std::min(4, height));
+	const auto runBand = [&]() {
+		int localMisses = 0;
+		for (;;) {
+			if (isCancelled()) {
+				return;
 			}
-			if (!work.step()) {
-				return false;
-			}
-			// Rays start just off the face itself, not along the smoothed
-			// normal, so they cannot begin behind their own triangle.
-			const Vec origin = add(texel.position, mul(texel.face, epsilon));
-			switch (options.type) {
-			case ModelBakeType::AmbientOcclusion: {
-				// Cosine-weighted directions around the normal.
-				const Vec helper = std::abs(texel.normal.z) < 0.9 ? Vec{0, 0, 1} : Vec{1, 0, 0};
-				const Vec u = normalized(cross(helper, texel.normal));
-				const Vec v = cross(texel.normal, u);
-				int hits = 0;
-				for (int sample = 0; sample < options.samples; ++sample) {
-					const double r1 = random01(options.seed, x, y, sample * 2), r2 = random01(options.seed, x, y, sample * 2 + 1);
-					const double phi = 2.0 * kPi * r1, r = std::sqrt(r2);
-					Vec direction = normalized(add(add(mul(u, r * std::cos(phi)), mul(v, r * std::sin(phi))), mul(texel.normal, std::sqrt(std::max(0.0, 1.0 - r2)))));
-					// Where the smoothed normal leans away from the face, part of
-					// its hemisphere lies below the face's plane and would hit
-					// the surface itself: mirror those directions back above it.
-					const double below = dot(direction, texel.face);
-					if (below <= 0.0) {
-						direction = normalized(sub(direction, mul(texel.face, 2.0 * below)));
-					}
-					direction = aboveFace(direction, texel.face);
-					if (occluders.occluded(model(origin), model(direction), 0.0, maxDistance)) {
-						++hits;
-					}
-				}
-				line[x] = gray(1.0 - double(hits) / options.samples);
+			const int startY = nextRow.fetch_add(rowChunk, std::memory_order_relaxed);
+			if (startY >= height) {
 				break;
 			}
-			case ModelBakeType::ObjectNormal:
-			case ModelBakeType::TangentNormal: {
-				Vec normal = texel.normal;
-				if (projecting) {
-					const Vec start = add(texel.position, mul(texel.normal, cage));
-					const ModelBvhHit hit = high.nearest(model(start), model(mul(texel.normal, -1.0)), 0.0, cage * 2.0);
-					if (hit.hit) {
-						const ModelBvhTriangle& triangle = high.triangles().at(hit.index);
-						const ModelSurface& surface = highPoly->surfaces.at(triangle.surface);
-						const ModelTriangle& source = surface.triangles.at(triangle.triangle);
-						const auto& highNormals = surface.frames.first().normals;
-						const Vec face = normalized(cross(sub(vec(triangle.corners[1]), vec(triangle.corners[0])), sub(vec(triangle.corners[2]), vec(triangle.corners[0]))));
-						if (highNormals.size() == surface.frames.first().positions.size() && source.a < highNormals.size() && source.b < highNormals.size()
-							&& source.c < highNormals.size()) {
-							normal = normalized(add(add(mul(vec(highNormals.at(source.a)), 1.0 - hit.u - hit.v), mul(vec(highNormals.at(source.b)), hit.u)),
-													mul(vec(highNormals.at(source.c)), hit.v)),
-								face);
-						} else {
-							normal = face;
+			const int endY = std::min(height, startY + rowChunk);
+			for (int y = startY; y < endY; ++y) {
+				if (isCancelled()) {
+					return;
+				}
+				auto* line = reinterpret_cast<QRgb*>(image.scanLine(y));
+				for (int x = 0; x < width; ++x) {
+					const Texel& texel = texels.at(qsizetype(y) * width + x);
+					if (!texel.covered) {
+						continue;
+					}
+					if ((x & 63) == 0 && isCancelled()) {
+						return;
+					}
+					// Rays start just off the face itself, not along the smoothed
+					// normal, so they cannot begin behind their own triangle.
+					const Vec origin = add(texel.position, mul(texel.face, epsilon));
+					switch (options.type) {
+					case ModelBakeType::AmbientOcclusion: {
+						Vec sampleOrigin = origin, sampleNormal = texel.normal, sampleFace = texel.face;
+						if (highPoly) {
+							Vec hpPos, hpNormal, hpFace;
+							if (projectOntoHighPoly(occluders, *highPoly, texel.position, texel.normal, cage, epsilon, &hpPos, &hpNormal, &hpFace)) {
+								sampleOrigin = add(hpPos, mul(hpFace, epsilon));
+								sampleNormal = hpNormal;
+								sampleFace = hpFace;
+							} else {
+								++localMisses;
+							}
 						}
-					} else {
-						++misses;
+						// Cosine-weighted directions around the normal.
+						const Vec helper = std::abs(sampleNormal.z) < 0.9 ? Vec{0, 0, 1} : Vec{1, 0, 0};
+						const Vec u = normalized(cross(helper, sampleNormal));
+						const Vec v = cross(sampleNormal, u);
+						int hits = 0;
+						for (int sample = 0; sample < options.samples; ++sample) {
+							const double r1 = random01(options.seed, x, y, sample * 2), r2 = random01(options.seed, x, y, sample * 2 + 1);
+							const double phi = 2.0 * kPi * r1, r = std::sqrt(r2);
+							Vec direction = normalized(add(add(mul(u, r * std::cos(phi)), mul(v, r * std::sin(phi))),
+								mul(sampleNormal, std::sqrt(std::max(0.0, 1.0 - r2)))));
+							// Where the smoothed normal leans away from the face, part of
+							// its hemisphere lies below the face's plane and would hit
+							// the surface itself: mirror those directions back above it.
+							const double below = dot(direction, sampleFace);
+							if (below <= 0.0) {
+								direction = normalized(sub(direction, mul(sampleFace, 2.0 * below)));
+							}
+							direction = aboveFace(direction, sampleFace);
+							if (occluders.occluded(model(sampleOrigin), model(direction), 0.0, maxDistance)) {
+								++hits;
+							}
+						}
+						line[x] = gray(1.0 - double(hits) / options.samples);
+						break;
+					}
+					case ModelBakeType::ObjectNormal:
+					case ModelBakeType::TangentNormal: {
+						Vec normal = texel.normal;
+						if (projecting) {
+							if (!projectOntoHighPoly(high, *highPoly, texel.position, texel.normal, cage, epsilon, nullptr, &normal, nullptr)) {
+								++localMisses;
+							}
+						}
+						line[x] = options.type == ModelBakeType::ObjectNormal
+							? encodeNormal(normal)
+							: encodeNormal(normalized(Vec{dot(normal, texel.tangent), dot(normal, texel.bitangent), dot(normal, texel.normal)}));
+						break;
+					}
+					case ModelBakeType::Lighting: {
+						const double lambert = std::max(0.0, dot(texel.normal, light));
+						// A light the smoothed normal faces but the face itself turns
+						// from would shadow every face along the terminator by its own
+						// neighbours; its shadow ray grazes the face instead.
+						const bool shadowed = lambert > 0.0 && occluders.occluded(model(origin), model(aboveFace(light, texel.face)), 0.0, radius * 4.0);
+						line[x] = gray(options.ambient + (1.0 - options.ambient) * (shadowed ? 0.0 : lambert));
+						break;
+					}
 					}
 				}
-				line[x] = options.type == ModelBakeType::ObjectNormal
-					? encodeNormal(normal)
-					: encodeNormal(normalized(Vec{dot(normal, texel.tangent), dot(normal, texel.bitangent), dot(normal, texel.normal)}));
-				break;
 			}
-			case ModelBakeType::Lighting: {
-				const double lambert = std::max(0.0, dot(texel.normal, light));
-				// A light the smoothed normal faces but the face itself turns
-				// from would shadow every face along the terminator by its own
-				// neighbours; its shadow ray grazes the face instead.
-				const bool shadowed = lambert > 0.0 && occluders.occluded(model(origin), model(aboveFace(light, texel.face)), 0.0, radius * 4.0);
-				line[x] = gray(options.ambient + (1.0 - options.ambient) * (shadowed ? 0.0 : lambert));
-				break;
-			}
+			const int done = rowsDone.fetch_add(endY - startY, std::memory_order_relaxed) + (endY - startY);
+			if (control.progress) {
+				control.progress(ModelWorkPhase::Editing, done, height);
 			}
 		}
+		atomicMisses.fetch_add(localMisses, std::memory_order_relaxed);
+	};
+	const int hardware = int(std::thread::hardware_concurrency());
+	const int threadCount = (covered >= 256 && hardware > 1) ? std::min({hardware, 16, std::max(1, height / 4)}) : 1;
+	if (threadCount <= 1) {
+		runBand();
+	} else {
+		std::vector<std::thread> workers;
+		workers.reserve(size_t(threadCount - 1));
+		for (int i = 1; i < threadCount; ++i) {
+			workers.emplace_back(runBand);
+		}
+		runBand();
+		for (auto& worker : workers) {
+			worker.join();
+		}
 	}
+	if (cancelled.load(std::memory_order_relaxed) || !work.check()) {
+		if (error && error->isEmpty()) {
+			*error = QCoreApplication::translate("SlopStudioModelBake", "The bake was cancelled.");
+		}
+		return false;
+	}
+	const int misses = atomicMisses.load(std::memory_order_relaxed);
 
-	// Padding: each pass gives every empty texel next to a filled one the
-	// average of its filled neighbours.
-	QVector<bool> filled(texels.size());
-	for (qsizetype i = 0; i < texels.size(); ++i) {
-		filled[i] = texels.at(i).covered;
-	}
-	for (int pass = 0; pass < options.padding; ++pass) {
-		if (!work.check()) {
-			return false;
-		}
-		QVector<bool> next = filled;
-		const QImage before = image;
+	// Padding: BFS frontier dilation over empty pixels touching filled ones,
+	// avoiding full-image copies per ring and re-normalising normal maps.
+	if (options.padding > 0) {
+		const qsizetype count = texels.size();
+		QVector<quint8> filled(count, 0), queued(count, 0);
+		QVector<int> frontier;
 		for (int y = 0; y < height; ++y) {
 			for (int x = 0; x < width; ++x) {
-				if (filled.at(qsizetype(y) * width + x)) {
+				const qsizetype idx = qsizetype(y) * width + x;
+				if (texels.at(idx).covered) {
+					filled[idx] = 1;
+				}
+			}
+		}
+		for (int y = 0; y < height; ++y) {
+			for (int x = 0; x < width; ++x) {
+				const qsizetype idx = qsizetype(y) * width + x;
+				if (!filled.at(idx)) {
 					continue;
 				}
-				int r = 0, g = 0, b = 0, count = 0;
 				for (int dy = -1; dy <= 1; ++dy) {
+					const int ny = y + dy;
+					if (ny < 0 || ny >= height) {
+						continue;
+					}
 					for (int dx = -1; dx <= 1; ++dx) {
-						const int nx = x + dx, ny = y + dy;
-						if ((dx || dy) && nx >= 0 && ny >= 0 && nx < width && ny < height && filled.at(qsizetype(ny) * width + nx)) {
-							const QRgb c = before.pixel(nx, ny);
+						const int nx = x + dx;
+						if ((dx == 0 && dy == 0) || nx < 0 || nx >= width) {
+							continue;
+						}
+						const qsizetype nidx = qsizetype(ny) * width + nx;
+						if (!filled.at(nidx) && !queued.at(nidx)) {
+							queued[nidx] = 1;
+							frontier.append(int(nidx));
+						}
+					}
+				}
+			}
+		}
+		const bool isNormalMap = options.type == ModelBakeType::ObjectNormal || options.type == ModelBakeType::TangentNormal;
+		QVector<QRgb> ringColors;
+		QVector<int> nextFrontier;
+		for (int pass = 0; pass < options.padding && !frontier.isEmpty(); ++pass) {
+			if (!work.check()) {
+				return false;
+			}
+			ringColors.resize(frontier.size());
+			for (qsizetype i = 0; i < frontier.size(); ++i) {
+				if ((i & 255) == 0 && !work.step()) {
+					return false;
+				}
+				const int idx = frontier.at(i);
+				const int x = idx % width, y = idx / width;
+				int r = 0, g = 0, b = 0, nCount = 0;
+				for (int dy = -1; dy <= 1; ++dy) {
+					const int ny = y + dy;
+					if (ny < 0 || ny >= height) {
+						continue;
+					}
+					const auto* row = reinterpret_cast<const QRgb*>(image.constScanLine(ny));
+					for (int dx = -1; dx <= 1; ++dx) {
+						const int nx = x + dx;
+						if ((dx == 0 && dy == 0) || nx < 0 || nx >= width) {
+							continue;
+						}
+						if (filled.at(qsizetype(ny) * width + nx)) {
+							const QRgb c = row[nx];
 							r += qRed(c);
 							g += qGreen(c);
 							b += qBlue(c);
-							++count;
+							++nCount;
 						}
 					}
 				}
-				if (count > 0) {
-					image.setPixel(x, y, qRgba(r / count, g / count, b / count, 255));
-					next[qsizetype(y) * width + x] = true;
+				if (nCount > 0) {
+					if (isNormalMap) {
+						const Vec avg = normalized(Vec{r / double(nCount) / 127.5 - 1.0, g / double(nCount) / 127.5 - 1.0,
+													   b / double(nCount) / 127.5 - 1.0});
+						ringColors[i] = encodeNormal(avg);
+					} else {
+						ringColors[i] = qRgba(r / nCount, g / nCount, b / nCount, 255);
+					}
+				} else {
+					ringColors[i] = background;
 				}
 			}
+			nextFrontier.clear();
+			for (qsizetype i = 0; i < frontier.size(); ++i) {
+				const int idx = frontier.at(i);
+				const int x = idx % width, y = idx / width;
+				reinterpret_cast<QRgb*>(image.scanLine(y))[x] = ringColors.at(i);
+				filled[idx] = 1;
+				for (int dy = -1; dy <= 1; ++dy) {
+					const int ny = y + dy;
+					if (ny < 0 || ny >= height) {
+						continue;
+					}
+					for (int dx = -1; dx <= 1; ++dx) {
+						const int nx = x + dx;
+						if ((dx == 0 && dy == 0) || nx < 0 || nx >= width) {
+							continue;
+						}
+						const qsizetype nidx = qsizetype(ny) * width + nx;
+						if (!filled.at(nidx) && !queued.at(nidx)) {
+							queued[nidx] = 1;
+							nextFrontier.append(int(nidx));
+						}
+					}
+				}
+			}
+			frontier.swap(nextFrontier);
 		}
-		filled = std::move(next);
 	}
 	if (!work.check()) {
 		return false;

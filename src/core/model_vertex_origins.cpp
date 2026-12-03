@@ -406,8 +406,18 @@ void mirrorModelVertexOrigin(ModelSurface *surface, int vertex, int axis)
 	auto &origins = surface->editOrigins;
 	if (!origins.tracked || vertex < 0 || vertex >= origins.first.size() || axis < 0 || axis > 2)
 		return;
-	for (int i = origins.first[vertex]; i < origins.first[vertex] + origins.count[vertex]; ++i)
-		origins.sources[i].mirror ^= quint8(1 << axis);
+	// Merged targets may share a slice in `sources`; copy before toggling mirror flags.
+	const int oldFirst = origins.first[vertex];
+	const int count = origins.count[vertex];
+	const int newFirst = origins.sources.size();
+	origins.sources.reserve(newFirst + count);
+	for (int i = 0; i < count; ++i)
+	{
+		auto entry = origins.sources[oldFirst + i];
+		entry.mirror ^= quint8(1 << axis);
+		origins.sources.append(entry);
+	}
+	origins.first[vertex] = newFirst;
 	origins.flags[vertex] |= ModelVertexOriginCreated;
 }
 
@@ -1408,6 +1418,14 @@ bool reconcileModelSkinningFromOrigins(const ModelMesh &before, ModelMesh *after
 		}
 		if (report)
 			report->insert(index, provenance);
+		if (provenance.bound || provenance.rebound || provenance.merged || provenance.mirrored || provenance.interpolated)
+		{
+			for (auto &clip : after->skeleton.clips)
+			{
+				clip.frameMins.clear();
+				clip.frameMaxs.clear();
+			}
+		}
 	}
 	QString problem;
 	if (!validateModelSkeleton(*after, &problem, control))

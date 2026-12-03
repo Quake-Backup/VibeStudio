@@ -206,15 +206,16 @@ ModelSkinPaintDialog *ModelEditorTools::openSkinPaint()
 	// edit that moved the UVs or the surface, or another change to the skin
 	// since (an applied bake), makes Apply refuse rather than undo it.
 	const int surfaceCount = int(mesh.surfaces.size());
-	const auto fits = [editor, guard, surface, surfaceCount](QString *error)
+	const ModelSurface openedSurface = mesh.surfaces[surface];
+	const auto fits = [editor, surface, surfaceCount, openedSurface](QString *error)
 	{
 		const auto &now = editor->document().mesh();
-		const auto *painted = guard ? &guard->mesh() : nullptr;
-		if (painted && surface < now.surfaces.size() && surface < painted->surfaces.size() && now.surfaces.size() == surfaceCount &&
-			sameSurfaceLayout(painted->surfaces[surface], now.surfaces[surface]))
+		if (surface < now.surfaces.size() && now.surfaces.size() == surfaceCount &&
+			sameSurfaceLayout(openedSurface, now.surfaces[surface]))
 			return true;
-		*error = QCoreApplication::translate("SlopStudioModelSkinPaint",
-			"The surface or its UVs changed since Paint Skin opened, so the painting no longer lines up with the model. Close Paint Skin and open it again.");
+		if (error)
+			*error = QCoreApplication::translate("SlopStudioModelSkinPaint",
+				"The surface or its UVs changed since Paint Skin opened, so the painting no longer lines up with the model. Close Paint Skin and open it again.");
 		return false;
 	};
 	const auto skinChanged = []
@@ -292,7 +293,7 @@ ModelSkinPaintDialog *ModelEditorTools::openSkinPaint()
 		if (guard && guard->paintingInView())
 			show(painted);
 	};
-	dialog->paintInView = [editor, guard, view, show](bool on)
+	dialog->paintInView = [editor, guard, view, show, fits](bool on)
 	{
 		if (!view || !guard)
 			return;
@@ -308,7 +309,7 @@ ModelSkinPaintDialog *ModelEditorTools::openSkinPaint()
 			editor->m_renderMode->setCurrentIndex(3);
 		show(guard->skin());
 		view->setSkinPaintHandler(
-			[editor, guard, view](ModelViewportStrokePhase phase, const QPointF &point)
+			[editor, guard, view, fits](ModelViewportStrokePhase phase, const QPointF &point)
 			{
 				if (!guard || !view)
 					return false;
@@ -323,10 +324,15 @@ ModelSkinPaintDialog *ModelEditorTools::openSkinPaint()
 							"Paint Skin paints frame %1; show it in the view to paint there.").arg(guard->frame()), LiveStatus::Problem);
 						return false;
 					}
+					QString error;
+					if (!fits(&error))
+					{
+						editor->m_status->setText(error, LiveStatus::Problem);
+						return false;
+					}
 					guard->updateModel(editor->document().mesh());
 					ModelSkinPaintProjection projection;
 					ModelSkinPaintView paintView;
-					QString error;
 					if (!view->skinPaintProjection(&projection) || !buildModelSkinPaintView(guard->mesh(), guard->frame(), projection, &paintView, &error))
 					{
 						editor->m_status->setText(error, LiveStatus::Problem);

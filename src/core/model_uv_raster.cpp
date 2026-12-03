@@ -9,6 +9,11 @@ namespace
 {
 double orient(QPointF a, QPointF b, QPointF p)
 {
+	// Canonicalize endpoint order so shared edges (a, b) and (b, a) evaluate
+	// identically with negated sign, avoiding floating-point seam pinholes or
+	// false double-coverage overlaps.
+	if (b.y() < a.y() || (b.y() == a.y() && b.x() < a.x()))
+		return -((a.x() - b.x()) * (p.y() - b.y()) - (a.y() - b.y()) * (p.x() - b.x()));
 	return (b.x() - a.x()) * (p.y() - a.y()) - (b.y() - a.y()) * (p.x() - a.x());
 }
 // With positive-area corner order, an edge lying exactly through a texel
@@ -40,8 +45,12 @@ bool rasterizeModelUvTriangle(QPointF a, QPointF b, QPointF c, int width, int he
 		return true;
 	const double minX = std::min({a.x(), b.x(), c.x()}), maxX = std::max({a.x(), b.x(), c.x()});
 	const double minY = std::min({a.y(), b.y(), c.y()}), maxY = std::max({a.y(), b.y(), c.y()});
-	const int x0 = int(std::max(0.0, std::ceil(std::max(-1e9, minX) - .5))), x1 = int(std::min(double(width - 1), std::floor(std::min(1e9, maxX) - .5)));
-	const int y0 = int(std::max(0.0, std::ceil(std::max(-1e9, minY) - .5))), y1 = int(std::min(double(height - 1), std::floor(std::min(1e9, maxY) - .5)));
+	if (maxX < 0.5 || minX > width - 0.5 || maxY < 0.5 || minY > height - 0.5)
+		return true;
+	const int x0 = int(std::clamp(std::ceil(std::clamp(minX, 0.0, double(width)) - .5), 0.0, double(width - 1)));
+	const int x1 = int(std::clamp(std::floor(std::clamp(maxX, 0.0, double(width)) - .5), 0.0, double(width - 1)));
+	const int y0 = int(std::clamp(std::ceil(std::clamp(minY, 0.0, double(height)) - .5), 0.0, double(height - 1)));
+	const int y1 = int(std::clamp(std::floor(std::clamp(maxY, 0.0, double(height)) - .5), 0.0, double(height - 1)));
 	const bool ownA = owns(b, c), ownB = owns(c, a), ownC = owns(a, b);
 	for (int y = y0; y <= y1; ++y)
 	{

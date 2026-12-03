@@ -76,7 +76,7 @@ ModelVec3 rotateModelVector(ModelVec3 p, ModelVec3 degrees)
 ModelVec3 transformModelPoint(ModelVec3 p, const ModelTransform &t)
 {
 	const auto delta = modelBasisToWorld(t.translation, t.basis);
-	if (!t.basis.world && t.scale.x == 1 && t.scale.y == 1 && t.scale.z == 1 &&
+	if (t.scale.x == 1 && t.scale.y == 1 && t.scale.z == 1 &&
 		t.rotation.x == 0 && t.rotation.y == 0 && t.rotation.z == 0)
 		return {p.x + delta.x, p.y + delta.y, p.z + delta.z};
 	p = modelBasisFromWorld({p.x - t.pivot.x, p.y - t.pivot.y, p.z - t.pivot.z}, t.basis);
@@ -86,11 +86,17 @@ ModelVec3 transformModelPoint(ModelVec3 p, const ModelTransform &t)
 }
 ModelVec3 transformModelNormal(ModelVec3 n, const ModelTransform &t)
 {
-	if (t.basis.world || t.scale.x != 1 || t.scale.y != 1 || t.scale.z != 1 ||
+	if (t.scale.x != 1 || t.scale.y != 1 || t.scale.z != 1 ||
 		t.rotation.x != 0 || t.rotation.y != 0 || t.rotation.z != 0)
 	{
+		const auto invScale = [](float component, float s) -> float
+		{
+			if (std::abs(s) > 1e-20f)
+				return component / s;
+			return component == 0.0f ? 0.0f : std::copysign(1e20f, component);
+		};
 		n = modelBasisFromWorld(n, t.basis);
-		n = rotateModelVector({n.x / t.scale.x, n.y / t.scale.y, n.z / t.scale.z}, t.rotation);
+		n = rotateModelVector({invScale(n.x, t.scale.x), invScale(n.y, t.scale.y), invScale(n.z, t.scale.z)}, t.rotation);
 		n = modelBasisToWorld(n, t.basis);
 	}
 	const double length = std::sqrt(double(n.x) * n.x + double(n.y) * n.y + double(n.z) * n.z);
@@ -131,7 +137,7 @@ ModelVec3 modelBasisFromWorld(ModelVec3 p, const ModelTransformBasis &basis)
 }
 ModelVec3 rotateModelTransformVector(ModelVec3 p, const ModelTransform &t)
 {
-	if (!t.basis.world && t.rotation.x == 0 && t.rotation.y == 0 && t.rotation.z == 0)
+	if (t.rotation.x == 0 && t.rotation.y == 0 && t.rotation.z == 0)
 		return p;
 	return modelBasisToWorld(rotateModelVector(modelBasisFromWorld(p, t.basis), t.rotation), t.basis);
 }

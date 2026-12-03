@@ -19,6 +19,7 @@
 #include <QThread>
 #include <QTimer>
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 
@@ -88,7 +89,11 @@ QString gameSkinTimeKey(const ModelMesh &mesh, int surface, const MaterialDefini
 	QStringList frames;
 	for (const auto &stage : definition->stages)
 	{
-		if (!stage.tcMods.isEmpty() || stage.rgbGen.source == MaterialColorSource::Wave || stage.alphaGen.source == MaterialColorSource::Wave)
+		const bool animatedTexMod = std::any_of(stage.tcMods.cbegin(), stage.tcMods.cend(), [](const MaterialTexMod &mod) {
+			return mod.kind == MaterialTexModKind::Scroll || mod.kind == MaterialTexModKind::Rotate ||
+				   mod.kind == MaterialTexModKind::Stretch || mod.kind == MaterialTexModKind::Turbulent;
+		});
+		if (animatedTexMod || stage.rgbGen.source == MaterialColorSource::Wave || stage.alphaGen.source == MaterialColorSource::Wave)
 		{
 			// Tenths of a second, the timer's tick: a pick between ticks reuses it.
 			*animated = true;
@@ -195,19 +200,29 @@ void ModelEditorDialog::resolveGameShaders()
 	// as a whole, so a half-read set never shows.
 	const auto source = m_materialSource;
 	const QPointer<ModelEditorDialog> self(this);
-	auto *thread = QThread::create([self, source, names, key] {
+	if (m_gameShaderCancel)
+		m_gameShaderCancel->store(true, std::memory_order_relaxed);
+	auto cancel = std::make_shared<std::atomic_bool>(false);
+	m_gameShaderCancel = cancel;
+	auto *thread = QThread::create([self, source, names, key, cancel] {
+		if (cancel->load(std::memory_order_relaxed))
+			return;
 		auto shaders = std::make_shared<GameShaders>();
 		shaders->key = key;
 		shaders->generation = nextGameShadersGeneration();
 		MaterialLibraryOptions options;
 		options.engines = {MaterialEngine::Quake3};
 		const MaterialLibrary library = scanMaterialLibrary(*source.archive, options);
+		if (cancel->load(std::memory_order_relaxed))
+			return;
 		MaterialImageSource images;
 		images.archive = source.archive;
 		images.revision = source.revision;
 		images.paletteId = source.paletteId;
 		images.maximumDimension = 512;
 		for (int surface = 0; surface < names.size(); ++surface) {
+			if (cancel->load(std::memory_order_relaxed))
+				return;
 			if (names.at(surface).isEmpty())
 				continue;
 			const int entry = library.indexOf(names.at(surface), MaterialEngine::Quake3);
@@ -216,6 +231,8 @@ void ModelEditorDialog::resolveGameShaders()
 			shaders->definitions.insert(surface, definition);
 			shaders->images.insert(surface, resolveMaterialImages(definition, images));
 		}
+		if (cancel->load(std::memory_order_relaxed))
+			return;
 		QMetaObject::invokeMethod(
 			qApp, [self, shaders] {
 				if (self && self->m_gameShaders && self->m_gameShaders->key == shaders->key) {
@@ -225,12 +242,30 @@ void ModelEditorDialog::resolveGameShaders()
 			},
 			Qt::QueuedConnection);
 	});
-	connect(thread, &QThread::finished, thread, &QObject::deleteLater);
-	// The scan counts in the window's activity until it ends, even when the
-	// editor closes first.
 	const int token = studioWorkTracker().begin(QCoreApplication::translate("SlopStudioModelEditor", "Reading Game preview shaders"));
-	connect(thread, &QThread::finished, qApp, [token] { studioWorkTracker().end(token); });
+	m_gameShaderThreads.append({thread, token});
+	connect(thread, &QThread::finished, this, [this, thread, token] {
+		m_gameShaderThreads.removeOne({thread, token});
+		studioWorkTracker().end(token);
+		thread->deleteLater();
+	});
 	thread->start();
+}
+
+void ModelEditorDialog::stopGameShaderWorkers()
+{
+	if (m_gameShaderCancel)
+		m_gameShaderCancel->store(true, std::memory_order_relaxed);
+	const auto threads = m_gameShaderThreads;
+	m_gameShaderThreads.clear();
+	for (const auto &[thread, token] : threads) {
+		if (thread) {
+			thread->disconnect(this);
+			thread->wait();
+			delete thread;
+		}
+		studioWorkTracker().end(token);
+	}
 }
 
 void ModelEditorDialog::refreshGamePreview()

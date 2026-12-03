@@ -4,14 +4,17 @@
 #include "core/model_pose_clipboard.h"
 #include "core/model_skeleton.h"
 
+#include <QAbstractSpinBox>
 #include <QAction>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
+#include <QEvent>
 #include <QFormLayout>
 #include <QHeaderView>
+#include <QKeyEvent>
 #include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
@@ -30,6 +33,24 @@ namespace
 struct Text
 {
 	Q_DECLARE_TR_FUNCTIONS(ModelSkeletalDialog)
+};
+class TextClipboardGuard final : public QObject
+{
+  public:
+	explicit TextClipboardGuard(QObject *parent) : QObject(parent) {}
+	bool eventFilter(QObject *watched, QEvent *event) override
+	{
+		if (event->type() == QEvent::ShortcutOverride)
+		{
+			auto *key = static_cast<QKeyEvent *>(event);
+			if (key->matches(QKeySequence::Copy) || key->matches(QKeySequence::Paste))
+			{
+				event->accept();
+				return false;
+			}
+		}
+		return QObject::eventFilter(watched, event);
+	}
 };
 void accessible(QWidget *widget, const QString &label, const QString &description)
 {
@@ -296,7 +317,13 @@ ModelSkeletalDialog::ModelSkeletalDialog(const ModelMesh &mesh, const ModelSelec
 	pasteKey->setShortcutContext(Qt::WidgetWithChildrenShortcut);
 	addAction(pasteKey);
 	connect(pasteKey, &QAction::triggered, this,
-			[this] { m_operation->setCurrentIndex(m_operation->findData(int(ModelEditKind::PastePose))); });
+			[this]
+			{
+				QWidget *focused = focusWidget();
+				if (qobject_cast<QLineEdit *>(focused) || qobject_cast<QAbstractSpinBox *>(focused))
+					return;
+				m_operation->setCurrentIndex(m_operation->findData(int(ModelEditKind::PastePose)));
+			});
 	m_apply = buttons->button(QDialogButtonBox::Apply);
 	m_apply->setObjectName("applySkeletalEdit");
 	accessible(m_apply, Text::tr("Apply skeletal edit"),
@@ -323,6 +350,12 @@ ModelSkeletalDialog::ModelSkeletalDialog(const ModelMesh &mesh, const ModelSelec
 	connect(m_clip, &QComboBox::currentIndexChanged, this, [this] { refresh(true); });
 	connect(m_sourceClip, &QComboBox::currentIndexChanged, this, [this] { refresh(false); });
 	connect(m_name, &QLineEdit::textChanged, this, [this] { refresh(false); });
+	connect(m_mirror, &QCheckBox::toggled, this, [this] { refresh(false); });
+	auto *clipboardGuard = new TextClipboardGuard(this);
+	for (auto *edit : findChildren<QLineEdit *>())
+		edit->installEventFilter(clipboardGuard);
+	for (auto *spin : findChildren<QAbstractSpinBox *>())
+		spin->installEventFilter(clipboardGuard);
 	fitDialogToScreen(this, QSize(std::max(640, fontMetrics().averageCharWidth() * 75), 700));
 }
 void ModelSkeletalDialog::refresh(bool resetFields)
@@ -432,19 +465,27 @@ void ModelSkeletalDialog::refresh(bool resetFields)
 		summary = Text::tr("Add the model's first joint in Edit Skeleton before "
 						   "authoring skeletal animation.");
 	bool mapped = true;
+	bool clipboardReady = true;
+	bool mirrorReady = true;
 	if (paste)
 	{
 		ModelPoseClipboard clipboard;
 		const auto bytes = modelPoseClipboardFromSystem();
-		summary += QLatin1Char(' ') + (parseModelPoseClipboard(bytes, &clipboard) ? Text::tr("Clipboard: %1").arg(modelPoseClipboardSummary(clipboard))
-																				  : Text::tr("The clipboard holds no copied pose or keys."));
+		clipboardReady = parseModelPoseClipboard(bytes, &clipboard);
+		summary += QLatin1Char(' ') + (clipboardReady ? Text::tr("Clipboard: %1").arg(modelPoseClipboardSummary(clipboard))
+													  : Text::tr("The clipboard holds no copied pose or keys."));
 		static_cast<void>(jointMap(&mapped));
 		if (!mapped)
 			summary += QLatin1Char(' ') + Text::tr("Choose a joint of this model for every copied joint in the joint map.");
+		if (m_mirror->isChecked() && detectModelPoseMirrorAxis(m_mesh) < 0)
+		{
+			mirrorReady = false;
+			summary += QLatin1Char(' ') + Text::tr("No mirror plane could be detected for this skeleton's joint pairs.");
+		}
 	}
 	m_summary->setText(summary);
 	m_apply->setEnabled(!m_mesh.skeleton.isEmpty() && (add || bind || clip >= 0) &&
-						(!(add || rename || duplicate) || !m_name->text().isEmpty()) && mapped);
+						(!(add || rename || duplicate) || !m_name->text().isEmpty()) && mapped && clipboardReady && mirrorReady);
 }
 void ModelSkeletalDialog::fillJointMap()
 {

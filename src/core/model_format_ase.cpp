@@ -303,7 +303,8 @@ private:
 	{
 		bool ok = false;
 		const double parsed = m_lexer.text(token).toDouble(&ok);
-		if (!ok || !std::isfinite(parsed) || (token.kind != AseKind::Word && token.kind != AseKind::String)) {
+		if (!ok || !std::isfinite(parsed) || std::abs(parsed) > double(std::numeric_limits<float>::max())
+			|| (token.kind != AseKind::Word && token.kind != AseKind::String)) {
 			return fail(QCoreApplication::translate("SlopStudioModelMesh", "The ASE value \"%1\" on line %2 is not a number.").arg(tokenString(token)).arg(token.line));
 		}
 		*value = parsed;
@@ -962,7 +963,10 @@ void fillStaticFrame(ModelMesh* mesh)
 			frame.maxs.x = std::max(frame.maxs.x, p.x);
 			frame.maxs.y = std::max(frame.maxs.y, p.y);
 			frame.maxs.z = std::max(frame.maxs.z, p.z);
-			radius = std::max(radius, std::sqrt(dotF(p, p)));
+			const double len = std::hypot(double(p.x), double(p.y), double(p.z));
+			if (std::isfinite(len)) {
+				radius = std::max(radius, float(std::min(len, double(std::numeric_limits<float>::max()))));
+			}
 		}
 	}
 	frame.radius = radius;
@@ -1475,8 +1479,15 @@ QByteArray exportModelAse(const ModelMesh& mesh, int frameIndex, QString* error,
 	for (int index = 0; index < surfaces.size(); ++index) {
 		if (!work.step()) { return {}; }
 		const QString& material = materialNames.at(index);
-		const QString fileName = material.mid(material.lastIndexOf(QLatin1Char('/')) + 1);
-		const QString bitmap = QStringLiteral("/base/") + material + (fileName.contains(QLatin1Char('.')) ? QString() : QStringLiteral(".tga"));
+		QString bitmapMaterial = material;
+		while (bitmapMaterial.startsWith(QLatin1Char('/'))) {
+			bitmapMaterial.remove(0, 1);
+		}
+		if (bitmapMaterial.startsWith(QStringLiteral("base/"), Qt::CaseInsensitive)) {
+			bitmapMaterial = bitmapMaterial.mid(5);
+		}
+		const QString fileName = bitmapMaterial.mid(bitmapMaterial.lastIndexOf(QLatin1Char('/')) + 1);
+		const QString bitmap = QStringLiteral("/base/") + bitmapMaterial + (fileName.contains(QLatin1Char('.')) ? QString() : QStringLiteral(".tga"));
 		out += QStringLiteral("\t*MATERIAL %1 {").arg(index) + newline;
 		out += QStringLiteral("\t\t*MATERIAL_NAME ") + quoted(material) + newline;
 		out += QStringLiteral("\t\t*MATERIAL_CLASS \"Standard\"") + newline;

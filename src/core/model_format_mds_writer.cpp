@@ -126,10 +126,29 @@ QByteArray exportModelMds(const ModelMesh& mesh, const ModelMdsExportOptions& op
 		fail(error, QCoreApplication::translate("SlopStudioModelMds", "The torso parent must be a bone of the skeleton."));
 		return {};
 	}
+	for (int bone = 0; bone < boneCount; ++bone) {
+		const int parent = skeleton.joints.at(bone).parent;
+		if (parent < -1 || parent >= bone) {
+			fail(error, QCoreApplication::translate("SlopStudioModelMds", "Bone %1 names a parent that does not precede it.").arg(skeleton.joints.at(bone).name));
+			return {};
+		}
+	}
+	for (const ModelSkeletalTag& tag : skeleton.tags) {
+		if (tag.joint < 0 || tag.joint >= boneCount) {
+			fail(error, QCoreApplication::translate("SlopStudioModelMds", "Tag %1 references a bone outside the skeleton.").arg(tag.name));
+			return {};
+		}
+	}
 	ModelWorkProgress work(control, ModelWorkPhase::Serializing, error);
 	// The frames: every clip in order, or the bind pose alone.
 	QVector<QVector<ModelJointMatrix>> frames;
 	for (const ModelSkeletalClip& clip : skeleton.clips) {
+		for (const auto& pose : clip.frames) {
+			if (pose.size() != boneCount) {
+				fail(error, QCoreApplication::translate("SlopStudioModelMds", "Clip %1 has a pose whose bone count does not match the skeleton.").arg(clip.name));
+				return {};
+			}
+		}
 		frames += clip.frames;
 	}
 	if (frames.isEmpty()) {
@@ -139,21 +158,33 @@ QByteArray exportModelMds(const ModelMesh& mesh, const ModelMdsExportOptions& op
 	// that moves no vertex keeps them as columns, as the decoder reads it.
 	QVector<bool> weighted(boneCount, false), tagged(boneCount, false);
 	for (const ModelSurface& surface : mesh.surfaces) {
-		if (surface.skinning.isEmpty()) {
+		if (surface.skinning.isEmpty() || surface.skinning.first.size() < surface.vertexCount || surface.skinning.count.size() < surface.vertexCount) {
 			fail(error, QCoreApplication::translate("SlopStudioModelMds", "Surface %1 does not follow the skeleton; every MDS vertex needs a bone.").arg(surface.name));
 			return {};
 		}
-		for (int v = 0; v < surface.skinning.count.size(); ++v) {
-			if (surface.skinning.count.at(v) > options.maxInfluences) {
+		for (int v = 0; v < surface.vertexCount; ++v) {
+			const int first = surface.skinning.first.at(v);
+			const int count = surface.skinning.count.at(v);
+			if (count < 1) {
+				fail(error, QCoreApplication::translate("SlopStudioModelMds", "Vertex %1 of surface %2 has no bone weight.").arg(QString::number(v), surface.name));
+				return {};
+			}
+			if (count > options.maxInfluences) {
 				fail(error, QCoreApplication::translate("SlopStudioModelMds", "Vertex %1 of surface %2 has %3 bone weights; MDS export keeps at most %4.")
-					.arg(QString::number(v), surface.name, QString::number(surface.skinning.count.at(v)), QString::number(options.maxInfluences)));
+					.arg(QString::number(v), surface.name, QString::number(count), QString::number(options.maxInfluences)));
+				return {};
+			}
+			if (first < 0 || first + count > surface.skinning.influences.size()) {
+				fail(error, QCoreApplication::translate("SlopStudioModelMds", "Vertex %1 of surface %2 references influences outside the surface.").arg(QString::number(v), surface.name));
 				return {};
 			}
 		}
 		for (const ModelJointInfluence& influence : surface.skinning.influences) {
-			if (influence.joint >= 0 && influence.joint < boneCount) {
-				weighted[influence.joint] = true;
+			if (influence.joint < 0 || influence.joint >= boneCount) {
+				fail(error, QCoreApplication::translate("SlopStudioModelMds", "Surface %1 is weighted to a bone outside the skeleton.").arg(surface.name));
+				return {};
 			}
+			weighted[influence.joint] = true;
 		}
 	}
 	for (const ModelSkeletalTag& tag : skeleton.tags) {
@@ -207,12 +238,23 @@ QByteArray exportModelMds(const ModelMesh& mesh, const ModelMdsExportOptions& op
 				left[i] = columnAxes.at(bone) ? m.m[i * 4 + 1] : m.m[1 * 4 + i];
 				up[i] = columnAxes.at(bone) ? m.m[i * 4 + 2] : m.m[2 * 4 + i];
 			}
+			const auto dot3 = [](const double a[3], const double b[3]) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };
+			const double det = fwd[0] * (left[1] * up[2] - left[2] * up[1])
+				- fwd[1] * (left[0] * up[2] - left[2] * up[0])
+				+ fwd[2] * (left[0] * up[1] - left[1] * up[0]);
+			if (std::abs(dot3(fwd, left)) > 1e-3 || std::abs(dot3(fwd, up)) > 1e-3 || std::abs(dot3(left, up)) > 1e-3 || det <= 0.0) {
+				fail(error, QCoreApplication::translate("SlopStudioModelMds", "Bone %1 shears or mirrors in frame %2; MDS bones only rotate.")
+					.arg(skeleton.joints.at(bone).name, QString::number(f)));
+				return {};
+			}
 			const Angles angles = anglesFromAxes(fwd, left, up);
 			const qint16 pitch = angleToShort(angles.pitch), yaw = angleToShort(angles.yaw), roll = angleToShort(angles.roll);
-			// How far rounding turned the bone: compare the rebuilt axes.
+			// How far rounding turned the bone: compare all three rebuilt axes.
 			const ModelJointMatrix check = modelJointFromQuakeAngles(float(shortToAngle(pitch)), float(shortToAngle(yaw)), float(shortToAngle(roll)), {});
 			for (int i = 0; i < 3; ++i) {
 				worstRotation = std::max(worstRotation, std::abs(double(check.m[i * 4 + 0]) - fwd[i]));
+				worstRotation = std::max(worstRotation, std::abs(double(check.m[i * 4 + 1]) - left[i]));
+				worstRotation = std::max(worstRotation, std::abs(double(check.m[i * 4 + 2]) - up[i]));
 			}
 			const ModelVec3 translation = modelJointTranslation(m);
 			const int parent = skeleton.joints.at(bone).parent;
@@ -357,13 +399,18 @@ QByteArray exportModelMds(const ModelMesh& mesh, const ModelMdsExportOptions& op
 		}
 		const qint64 ofsVerts = kSurfaceBytes, ofsTriangles = ofsVerts + vertices.size(), ofsCollapse = ofsTriangles + triangles.size(),
 					 ofsReferences = ofsCollapse + collapse.size(), ofsEnd = ofsReferences + references.size();
+		const qint64 surfaceOffset = surfaceStart + surfaceBlock.size();
+		if (surfaceOffset + ofsEnd > std::numeric_limits<qint32>::max()) {
+			fail(error, QCoreApplication::translate("SlopStudioModelMds", "The MDS file exceeds the 32-bit offset limit."));
+			return {};
+		}
 		QByteArray header;
 		putI32(&header, 0);
 		putName(&header, surface.name);
 		putName(&header, surface.skinPaths.value(0));
 		putI32(&header, 0); // shaderIndex, set when loaded
 		putI32(&header, surface.vertexCount); // minLod: nothing collapses
-		putI32(&header, qint32(-(surfaceStart + surfaceBlock.size())));
+		putI32(&header, qint32(-surfaceOffset));
 		putI32(&header, surface.vertexCount);
 		putI32(&header, qint32(ofsVerts));
 		putI32(&header, int(surface.triangles.size()));
@@ -438,6 +485,10 @@ QByteArray exportModelMds(const ModelMesh& mesh, const ModelMdsExportOptions& op
 	putI32(&bytes, 0); // ofsEnd
 	const qint64 ofsFrames = kHeaderBytes, ofsBones = ofsFrames + frameBlock.size(), ofsSurfaces = ofsBones + boneBlock.size(),
 				 ofsTags = ofsSurfaces + surfaceBlock.size(), ofsEnd = ofsTags + tagBlock.size();
+	if (ofsEnd > std::numeric_limits<qint32>::max()) {
+		fail(error, QCoreApplication::translate("SlopStudioModelMds", "The MDS file exceeds the 32-bit offset limit."));
+		return {};
+	}
 	setI32(&bytes, 88, qint32(ofsFrames));
 	setI32(&bytes, 92, qint32(ofsBones));
 	setI32(&bytes, 104, qint32(ofsSurfaces));

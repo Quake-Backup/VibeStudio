@@ -675,7 +675,7 @@ bool assessMd2(const ModelMesh &mesh, Assessor &a, ModelTargetDepth depth, QStri
 	QStringList badPaths;
 	for (const auto &path : surface.skinPaths)
 	{
-		if (!printableName(path, 64) || !path.endsWith(QStringLiteral(".pcx")))
+		if (!printableName(path, 64) || !path.endsWith(QStringLiteral(".pcx"), Qt::CaseInsensitive))
 		{
 			badPaths << path;
 		}

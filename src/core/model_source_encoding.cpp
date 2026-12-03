@@ -80,7 +80,23 @@ bool unpackBytes(const QJsonValue &value, qsizetype itemBytes, qint64 limit, QBy
 	{
 		return false;
 	}
-	const auto encoded = value.toString().toLatin1();
+	const QString text = value.toString();
+	if (text.size() % 4 != 0 || text.size() > modelSourcePackedLength(limit * itemBytes))
+	{
+		return false;
+	}
+	QByteArray encoded(text.size(), Qt::Uninitialized);
+	const QChar *src = text.constData();
+	char *dst = encoded.data();
+	for (qsizetype i = 0; i < text.size(); ++i)
+	{
+		const ushort ch = src[i].unicode();
+		if (ch > 127)
+		{
+			return false;
+		}
+		dst[i] = char(ch);
+	}
 	auto decoded = QByteArray::fromBase64Encoding(encoded, QByteArray::AbortOnBase64DecodingErrors);
 	if (decoded.decodingStatus != QByteArray::Base64DecodingStatus::Ok || decoded.decoded.size() % itemBytes != 0 ||
 		decoded.decoded.size() / itemBytes > limit || encoded.size() != modelSourcePackedLength(decoded.decoded.size()))
@@ -145,6 +161,14 @@ qint64 vectorsLength(const QVector<ModelVec3> &values)
 
 double modelSourceNumber(float value)
 {
+	if (value == 0.0f)
+	{
+		return 0.0;
+	}
+	if (std::isfinite(value) && std::trunc(value) == value && std::abs(value) <= 16777216.0f)
+	{
+		return double(value);
+	}
 	char text[32];
 	const auto written = std::to_chars(text, text + sizeof(text), value);
 	if (written.ec == std::errc{})
@@ -291,6 +315,10 @@ qint64 modelSourceReadableBulkLength(const ModelMesh &mesh, qint64 stopAbove)
 		{
 			length += integerLength(seam.first) + integerLength(seam.second) + 4;
 		}
+		for (const auto &sharp : surface.sharpEdges)
+		{
+			length += integerLength(sharp.first) + integerLength(sharp.second) + 4;
+		}
 		for (int identity : surface.topologyVertices)
 		{
 			length += integerLength(identity) + 1;
@@ -318,6 +346,21 @@ qint64 modelSourceReadableBulkLength(const ModelMesh &mesh, qint64 stopAbove)
 	for (const auto &clip : mesh.skeleton.clips)
 	{
 		for (const auto &pose : clip.frames)
+		{
+			length += 3;
+			for (const auto &matrix : pose)
+			{
+				for (float value : matrix.m)
+				{
+					length += modelSourceNumberLength(value) + 1;
+				}
+			}
+			if (length > stopAbove)
+			{
+				return length;
+			}
+		}
+		for (const auto &pose : clip.base)
 		{
 			length += 3;
 			for (const auto &matrix : pose)
@@ -432,6 +475,15 @@ bool modelSourceReadableBulkDelta(const ModelMesh &mesh, qint64 *result, QString
 			items += integerLength(seam.first) + integerLength(seam.second) + 3;
 		}
 		delta += arrayLength(surface.uvSeams.size(), items) - packedString(surface.uvSeams.size() * 8);
+		if (!surface.sharpEdges.isEmpty())
+		{
+			items = 0;
+			for (const auto &sharp : surface.sharpEdges)
+			{
+				items += integerLength(sharp.first) + integerLength(sharp.second) + 3;
+			}
+			delta += arrayLength(surface.sharpEdges.size(), items) - packedString(surface.sharpEdges.size() * 8);
+		}
 		if (!surface.topologyVertices.isEmpty())
 		{
 			delta += integersDelta(surface.topologyVertices);
@@ -484,6 +536,26 @@ bool modelSourceReadableBulkDelta(const ModelMesh &mesh, qint64 *result, QString
 			matrices += pose.size();
 		}
 		delta += arrayLength(clip.frames.size(), poses) - packedString(matrices * qint64(sizeof(ModelJointMatrix)));
+		if (!clip.base.isEmpty())
+		{
+			qint64 basePoses = 0, baseMatrices = 0;
+			for (const auto &pose : clip.base)
+			{
+				for (const auto &matrix : pose)
+				{
+					for (float value : matrix.m)
+					{
+						if (!numbers.add(value))
+						{
+							return false;
+						}
+					}
+				}
+				basePoses += arrayLength(12 * qint64(pose.size()), numbers.take());
+				baseMatrices += pose.size();
+			}
+			delta += arrayLength(clip.base.size(), basePoses) - packedString(baseMatrices * qint64(sizeof(ModelJointMatrix)));
+		}
 		if (!clip.frameMins.isEmpty() &&
 			(!vectorsDelta(clip.frameMins, numbers, &delta) || !vectorsDelta(clip.frameMaxs, numbers, &delta)))
 		{

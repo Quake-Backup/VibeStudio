@@ -279,6 +279,39 @@ void checkSkeletal()
 					   modelJointMatrixDistance(evaluateModelPoseCurves(result.curves[0], last), lastLocal[arm]) < 1e-4,
 				   QStringLiteral("closing a loop keeps the curves and keys the first pose at the end: ") + error);
 		}
+		// Quaternion rotation tracks survive resampling and loop closing intact.
+		auto quatMesh = mesh;
+		ModelPoseCurves qCurves = armCurves;
+		for (int c = 3; c < 6; ++c)
+		{
+			ModelPoseCurveKey zero;
+			zero.frame = 0;
+			zero.value = 0;
+			qCurves.channels[c] = {zero};
+		}
+		const auto q0 = modelJointRotation(modelJointsToLocalSpace(parents, quatMesh.skeleton.clips[0].frames[0])[arm]);
+		const auto q1 = modelJointRotation(modelJointsToLocalSpace(parents, quatMesh.skeleton.clips[0].frames[1])[arm]);
+		qCurves.rotation = {ModelPoseQuatKey{0, {q0.x, q0.y, q0.z, q0.w}}, ModelPoseQuatKey{1, {q1.x, q1.y, q1.z, q1.w}}};
+		quatMesh.skeleton.clips[0].curves = {qCurves};
+		ModelDocument qDoc;
+		ModelEdit qResample;
+		qResample.kind = ModelEditKind::ResampleSkeletalClip;
+		qResample.resample.clip = 0;
+		qResample.resample.targetFrames = 5;
+		expect(qDoc.setMesh(quatMesh, &error) && qDoc.edit(qResample, &error) &&
+				   qDoc.mesh().skeleton.clips[0].curves.size() == 1 &&
+				   qDoc.mesh().skeleton.clips[0].curves[0].rotation.size() == 2 &&
+				   qDoc.mesh().skeleton.clips[0].curves[0].rotation.last().frame == 4 &&
+				   qDoc.mesh().skeleton.clips[0].curves[0].channels[3].size() == 1,
+			   QStringLiteral("resampling preserves quaternion rotation tracks and Euler placeholders: ") + error);
+		ModelEdit qClose;
+		qClose.kind = ModelEditKind::CloseSkeletalLoop;
+		qClose.resample.clip = 0;
+		qClose.resample.loopClose = ModelLoopClose::AppendFirst;
+		expect(qDoc.edit(qClose, &error) && qDoc.mesh().skeleton.clips[0].curves.size() == 1 &&
+				   !qDoc.mesh().skeleton.clips[0].curves[0].rotation.isEmpty() &&
+				   qDoc.mesh().skeleton.clips[0].curves[0].rotation.last().frame == 5,
+			   QStringLiteral("closing a loop preserves quaternion rotation tracks: ") + error);
 	}
 	ModelEdit loop;
 	loop.kind = ModelEditKind::CloseSkeletalLoop;

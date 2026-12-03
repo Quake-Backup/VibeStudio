@@ -4,6 +4,8 @@
 #include "core/model_design.h"
 
 #include <QDialog>
+#include <QElapsedTimer>
+#include <QPointer>
 #include <functional>
 
 class QAction;
@@ -65,9 +67,9 @@ class ModelDesignDialog final : public QDialog
 	void changeEvent(QEvent* event) override;
 
   private:
-	void commit(ModelDesign next, int selected, bool refreshFields = true);
+	void commit(ModelDesign next, int selected, bool refreshFields = true, QObject* coalescedField = nullptr);
 	void refreshParts(int selected);
-	void loadPart();
+	void loadPart(bool rebuildPreview = false);
 	void editPart(QObject* field);
 	void refreshPreview();
 	void refreshSelection();
@@ -84,6 +86,9 @@ class ModelDesignDialog final : public QDialog
 		int selected = 0;
 	};
 	QVector<HistoryEntry> m_undo, m_redo;
+	QPointer<QObject> m_lastTextField;
+	int m_lastTextPart = -1;
+	QElapsedTimer m_lastTextTime;
 	QJsonObject m_savedDesign;
 	QString m_path;
 	QString m_contextKey;

@@ -167,7 +167,8 @@ bool recalculateModelOutside(ModelMesh *candidate, const ModelEdit &edit, ModelS
 		}
 		if (!closed)
 		{
-			// Ray parity, from at most 512 faces spread over the piece.
+			// Ray parity, from at most 512 faces spread over the piece, using
+			// a compact AABB tree so each line tests only overlapping triangles.
 			QVector<std::array<P3, 3>> corners;
 			corners.reserve(members.size());
 			double scale = 0;
@@ -179,8 +180,92 @@ bool recalculateModelOutside(ModelMesh *candidate, const ModelEdit &edit, ModelS
 					scale = std::max({scale, std::abs(p.x), std::abs(p.y), std::abs(p.z)});
 			}
 			const double epsilon = std::max(1e-9, scale * 1e-7);
+			struct BoxNode
+			{
+				double lo[3], hi[3];
+				int left = -1, right = -1, first = 0, count = 0;
+			};
+			QVector<std::array<double, 6>> triBoxes(corners.size());
+			QVector<std::array<double, 3>> centroids(corners.size());
+			QVector<int> order(corners.size());
+			for (int i = 0; i < corners.size(); ++i)
+			{
+				order[i] = i;
+				const auto &c = corners[i];
+				triBoxes[i] = {std::min({c[0].x, c[1].x, c[2].x}) - epsilon, std::min({c[0].y, c[1].y, c[2].y}) - epsilon,
+							   std::min({c[0].z, c[1].z, c[2].z}) - epsilon, std::max({c[0].x, c[1].x, c[2].x}) + epsilon,
+							   std::max({c[0].y, c[1].y, c[2].y}) + epsilon, std::max({c[0].z, c[1].z, c[2].z}) + epsilon};
+				centroids[i] = {(c[0].x + c[1].x + c[2].x) / 3.0, (c[0].y + c[1].y + c[2].y) / 3.0, (c[0].z + c[1].z + c[2].z) / 3.0};
+			}
+			QVector<BoxNode> nodes;
+			nodes.reserve(std::max(qsizetype(1), corners.size() / 2));
+			auto buildNode = [&](auto &self, int begin, int end) -> int
+			{
+				const int idx = int(nodes.size());
+				nodes.append(BoxNode{{1e300, 1e300, 1e300}, {-1e300, -1e300, -1e300}, -1, -1, begin, end - begin});
+				double cLo[3]{1e300, 1e300, 1e300}, cHi[3]{-1e300, -1e300, -1e300};
+				for (int k = begin; k < end; ++k)
+				{
+					const auto &b = triBoxes[order[k]];
+					const auto &m = centroids[order[k]];
+					for (int a = 0; a < 3; ++a)
+					{
+						nodes[idx].lo[a] = std::min(nodes[idx].lo[a], b[a]);
+						nodes[idx].hi[a] = std::max(nodes[idx].hi[a], b[a + 3]);
+						cLo[a] = std::min(cLo[a], m[a]);
+						cHi[a] = std::max(cHi[a], m[a]);
+					}
+				}
+				if (end - begin <= 8)
+					return idx;
+				int axis = 0;
+				if (cHi[1] - cLo[1] > cHi[axis] - cLo[axis])
+					axis = 1;
+				if (cHi[2] - cLo[2] > cHi[axis] - cLo[axis])
+					axis = 2;
+				if (cHi[axis] - cLo[axis] <= 1e-12)
+					return idx;
+				const int mid = begin + (end - begin) / 2;
+				std::nth_element(order.begin() + begin, order.begin() + mid, order.begin() + end,
+								 [&](int a, int b) { return centroids[a][axis] < centroids[b][axis]; });
+				const int left = self(self, begin, mid);
+				const int right = self(self, mid, end);
+				nodes[idx].left = left;
+				nodes[idx].right = right;
+				nodes[idx].count = 0;
+				return idx;
+			};
+			if (!corners.isEmpty())
+				buildNode(buildNode, 0, int(corners.size()));
+			const auto lineHitsBox = [](const P3 &o, const P3 &d, const BoxNode &node) -> bool
+			{
+				const double orig[3]{o.x, o.y, o.z}, dir[3]{d.x, d.y, d.z};
+				double tmin = -1e300, tmax = 1e300;
+				for (int a = 0; a < 3; ++a)
+				{
+					if (std::abs(dir[a]) < 1e-15)
+					{
+						if (orig[a] < node.lo[a] || orig[a] > node.hi[a])
+							return false;
+					}
+					else
+					{
+						double t0 = (node.lo[a] - orig[a]) / dir[a];
+						double t1 = (node.hi[a] - orig[a]) / dir[a];
+						if (t0 > t1)
+							std::swap(t0, t1);
+						tmin = std::max(tmin, t0);
+						tmax = std::min(tmax, t1);
+						if (tmin > tmax)
+							return false;
+					}
+				}
+				return true;
+			};
 			const int stride = std::max(1, int(corners.size() / 512));
 			double parity = 0;
+			QVector<int> stack;
+			stack.reserve(64);
 			for (int i = 0; i < corners.size(); i += stride)
 			{
 				const auto &own = corners[i];
@@ -193,17 +278,35 @@ bool recalculateModelOutside(ModelMesh *candidate, const ModelEdit &edit, ModelS
 				const P3 o = own[0] * 0.2113 + own[1] * 0.3247 + own[2] * 0.464, d = n * (1 / twice);
 				int front = 0, back = 0;
 				bool grazed = false;
-				for (int j = 0; j < corners.size() && !grazed; ++j)
+				stack.clear();
+				if (!nodes.isEmpty())
+					stack.append(0);
+				while (!stack.isEmpty() && !grazed)
 				{
 					if (!work.step())
 						return false;
-					double t = 0;
-					bool grazing = false;
-					if (j != i && lineHit(o, d, corners[j], &t, &grazing))
+					const auto &node = nodes[stack.takeLast()];
+					if (!lineHitsBox(o, d, node))
+						continue;
+					if (node.count > 0)
 					{
-						grazed = grazing && std::abs(t) > epsilon;
-						front += t > epsilon;
-						back += t < -epsilon;
+						for (int k = node.first; k < node.first + node.count && !grazed; ++k)
+						{
+							const int j = order[k];
+							double t = 0;
+							bool grazing = false;
+							if (j != i && lineHit(o, d, corners[j], &t, &grazing))
+							{
+								grazed = grazing && std::abs(t) > epsilon;
+								front += t > epsilon;
+								back += t < -epsilon;
+							}
+						}
+					}
+					else
+					{
+						stack.append(node.left);
+						stack.append(node.right);
 					}
 				}
 				// A line through an edge or corner is not counted.

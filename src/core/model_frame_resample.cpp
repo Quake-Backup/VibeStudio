@@ -7,6 +7,7 @@
 #include "core/model_document.h"
 #include "core/model_mdl.h"
 #include "core/model_pose.h"
+#include "core/model_rotation_tracks.h"
 #include "core/model_skeletal_edit.h"
 #include "core/model_skeleton.h"
 #include "core/model_tags.h"
@@ -377,13 +378,41 @@ bool resampleSkeletalClip(ModelMesh *mesh, const ModelEdit &edit, QString *error
 		{
 			ModelPoseCurves scaled;
 			scaled.joint = group.joint;
+			const bool quaternion = modelPoseCurvesUseQuaternion(group);
 			for (int channel = 0; channel < 9; ++channel)
 			{
+				if (quaternion && channel >= 3 && channel <= 5)
+				{
+					scaled.channels[channel] = {ModelPoseCurveKey{0, 0.0}};
+					continue;
+				}
 				QString why;
 				if (!sliceModelCurve(group.channels[channel], 0, n - 1, 0, factor, false, m, &scaled.channels[channel], &why, control))
 					return fail(error, Text::tr("A key of joint %1 would land between frames of the resampled clip. Choose a frame count "
 												"that maps every key to a whole frame, or choose Bake curves.")
 										   .arg(group.joint));
+			}
+			if (quaternion)
+			{
+				for (const auto &key : group.rotation)
+				{
+					const double mapped = key.frame * factor;
+					const int targetFrame = int(std::llround(mapped));
+					if (std::abs(mapped - targetFrame) > 1e-6 || targetFrame < 0 || targetFrame >= m)
+						return fail(error, Text::tr("A key of joint %1 would land between frames of the resampled clip. Choose a frame count "
+													"that maps every key to a whole frame, or choose Bake curves.")
+											   .arg(group.joint));
+					if (!scaled.rotation.isEmpty() && scaled.rotation.last().frame == targetFrame)
+						return fail(error, Text::tr("Two rotation keys of joint %1 would land on the same frame of the resampled clip. Choose a "
+													"different frame count, or choose Bake curves.")
+											   .arg(group.joint));
+					ModelPoseQuatKey moved = key;
+					moved.frame = targetFrame;
+					scaled.rotation.append(moved);
+				}
+				QString why;
+				if (!validateModelCurveGroup(scaled, m, &why))
+					return fail(error, Text::tr("Resampling the curves of joint %1 failed: %2").arg(group.joint, why));
 			}
 			curves.append(scaled);
 		}
@@ -476,8 +505,11 @@ bool closeSkeletalLoop(ModelMesh *mesh, const ModelEdit &edit, QString *error, c
 		const int count = int(samples.size());
 		for (auto group : clip.curves)
 		{
+			const bool quaternion = modelPoseCurvesUseQuaternion(group);
 			for (int channel = 0; channel < 9; ++channel)
 			{
+				if (quaternion && channel >= 3 && channel <= 5)
+					continue;
 				auto &keys = group.channels[channel];
 				const double start = evaluateModelCurve(keys, 0);
 				// Rotation channels close to the equivalent angle nearest the
@@ -509,6 +541,83 @@ bool closeSkeletalLoop(ModelMesh *mesh, const ModelEdit &edit, QString *error, c
 					{
 						const double value = values[k - 1], amount = double(k) / (o.blendFrames + 1);
 						setKey(n - 1 - o.blendFrames + k, value + (target(value) - value) * amount);
+					}
+				}
+			}
+			if (quaternion)
+			{
+				auto &rotations = group.rotation;
+				const auto start = sampleModelQuatTrack(rotations, 0);
+				const auto interpAt = [&](int frame)
+				{
+					const int clamped = std::min(frame, n - 1);
+					auto it = std::upper_bound(rotations.cbegin(), rotations.cend(), clamped,
+											   [](int f, const ModelPoseQuatKey &k) { return f < k.frame; });
+					return it == rotations.cbegin() ? rotations.first().interpolation : std::prev(it)->interpolation;
+				};
+				const auto slerpDouble = [](const std::array<double, 4> &a, std::array<double, 4> b, double t)
+				{
+					double d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
+					if (d < 0)
+					{
+						d = -d;
+						for (double &c : b)
+							c = -c;
+					}
+					d = std::clamp(d, -1.0, 1.0);
+					std::array<double, 4> out{};
+					if (d > 0.9999995)
+					{
+						for (int i = 0; i < 4; ++i)
+							out[i] = a[i] + (b[i] - a[i]) * t;
+					}
+					else
+					{
+						const double angle = std::acos(d), s = std::sin(angle);
+						const double wa = std::sin((1 - t) * angle) / s, wb = std::sin(t * angle) / s;
+						for (int i = 0; i < 4; ++i)
+							out[i] = a[i] * wa + b[i] * wb;
+					}
+					const double len = std::sqrt(out[0] * out[0] + out[1] * out[1] + out[2] * out[2] + out[3] * out[3]);
+					if (len > 0)
+						for (double &c : out)
+							c /= len;
+					else
+						out = {0, 0, 0, 1};
+					return out;
+				};
+				const auto setQuat = [&](int frame, const std::array<double, 4> &value, ModelCurveInterpolation interp)
+				{
+					ModelPoseQuatKey key;
+					key.frame = frame;
+					key.value = value;
+					key.interpolation = interp;
+					const auto at = std::lower_bound(rotations.begin(), rotations.end(), frame,
+													 [](const ModelPoseQuatKey &existing, int f) { return existing.frame < f; });
+					if (at != rotations.end() && at->frame == frame)
+						*at = key;
+					else
+						rotations.insert(at, key);
+				};
+				if (o.loopClose == ModelLoopClose::ReplaceLast)
+					setQuat(n - 1, start, interpAt(n - 1));
+				else if (o.loopClose == ModelLoopClose::AppendFirst)
+					setQuat(n, start, interpAt(n - 1));
+				else
+				{
+					QVector<std::array<double, 4>> values;
+					QVector<ModelCurveInterpolation> interps;
+					for (int k = 1; k <= o.blendFrames; ++k)
+					{
+						const int frame = n - 1 - o.blendFrames + k;
+						values.append(sampleModelQuatTrack(rotations, frame));
+						interps.append(interpAt(frame));
+					}
+					for (int k = 1; k <= o.blendFrames; ++k)
+					{
+						const int frame = n - 1 - o.blendFrames + k;
+						const double amount = double(k) / (o.blendFrames + 1);
+						setQuat(frame, slerpDouble(values[k - 1], start, amount), interps[k - 1]);
 					}
 				}
 			}

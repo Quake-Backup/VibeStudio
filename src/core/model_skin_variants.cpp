@@ -67,8 +67,11 @@ QString doom3MaterialKey(const QString &name)
 	int lastDot = -1;
 	for (const QChar c : name)
 	{
-		if (c == QLatin1Char('\\'))
+		if (c == QLatin1Char('\\') || c == QLatin1Char('/'))
+		{
 			key += QLatin1Char('/');
+			lastDot = -1;
+		}
 		else
 		{
 			if (c == QLatin1Char('.'))
@@ -485,7 +488,11 @@ bool parseModelDoom3Skins(const QByteArray &bytes, QVector<ModelDoom3Skin> *skin
 		}
 		const auto start = at;
 		while (at < bytes.size() && !QByteArrayView(" \t\r\n{}\"").contains(bytes[at]))
+		{
+			if (bytes[at] == '/' && at + 1 < bytes.size() && (bytes[at + 1] == '/' || bytes[at + 1] == '*'))
+				break;
 			++at;
+		}
 		tokens << QString::fromLatin1(bytes.mid(start, at - start));
 		quotedTokens << false;
 	}

@@ -147,6 +147,24 @@ QRgb lerpRgb(QRgb from, QRgb to, double amount)
 	return qRgba(mix(qRed(from), qRed(to)), mix(qGreen(from), qGreen(to)), mix(qBlue(from), qBlue(to)), mix(qAlpha(from), qAlpha(to)));
 }
 
+// Premultiplied-alpha linear blend so smudging near transparent texels does
+// not bleed dark RGB(0,0,0) fringes; identical to lerpRgb for opaque pixels.
+QRgb lerpPremulRgb(QRgb from, QRgb to, double amount)
+{
+	if (qAlpha(from) == 255 && qAlpha(to) == 255) {
+		return lerpRgb(from, to, amount);
+	}
+	const double a0 = qAlpha(from) / 255.0, a1 = qAlpha(to) / 255.0;
+	const double alpha = a0 + (a1 - a0) * amount;
+	if (alpha <= 1e-9) {
+		return qRgba(0, 0, 0, 0);
+	}
+	const double w0 = (1.0 - amount) * a0, w1 = amount * a1;
+	const auto mix = [&](int c0, int c1) { return std::clamp(int(std::lround((c0 * w0 + c1 * w1) / alpha)), 0, 255); };
+	return qRgba(mix(qRed(from), qRed(to)), mix(qGreen(from), qGreen(to)), mix(qBlue(from), qBlue(to)),
+		std::clamp(int(std::lround(alpha * 255.0)), 0, 255));
+}
+
 // An opaque colour at coverage `amount` over `under`, straight alpha: a
 // transparent texel takes the colour itself at that coverage instead of a
 // blend towards its own (meaningless) colour channels. Over an opaque texel
@@ -294,7 +312,9 @@ struct ModelSkinPaintSession::State {
 		}
 		const Corners& c = corners.at(id);
 		double w0 = 0, w1 = 0, w2 = 0;
-		barycentric(c.screen[0], c.screen[1], c.screen[2], point.x(), point.y(), &w0, &w1, &w2);
+		if (!barycentric(c.screen[0], c.screen[1], c.screen[2], point.x(), point.y(), &w0, &w1, &w2)) {
+			return false;
+		}
 		if (perspective && c.w[0] > 0 && c.w[1] > 0 && c.w[2] > 0) {
 			// Perspective-correct: weights over W, renormalised.
 			w0 /= c.w[0];
@@ -459,7 +479,7 @@ bool ModelSkinPaintSession::State::smudge(qsizetype from, ModelWorkProgress& wor
 					writes.append({at, there});
 				}
 			} else {
-				const QRgb after = lerpRgb(QRgb(here), QRgb(there), weight);
+				const QRgb after = lerpPremulRgb(QRgb(here), QRgb(there), weight);
 				if (after != here) {
 					writes.append({at, uint(after)});
 				}
@@ -648,9 +668,39 @@ bool buildModelSkinPaintView(const ModelMesh& mesh, int frame, const ModelSkinPa
 	ModelSkinPaintView result;
 	result.size = projection.size;
 	result.projection = projection;
-	result.tolerance = bounds.radius * 0.01;
+	result.tolerance = bounds.radius * 0.005;
 	result.ids = QVector<qint32>(qsizetype(width) * height, -1);
 	result.depth = QVector<float>(qsizetype(width) * height, -std::numeric_limits<float>::max());
+	const auto& pm = projection.matrix;
+	struct ClipVertex {
+		double u = 0, v = 0, z = 0, w = 1;
+	};
+	const auto clipOf = [&](const ModelVec3& pt) -> ClipVertex {
+		return {pm[0] * pt.x + pm[1] * pt.y + pm[2] * pt.z + pm[3], pm[4] * pt.x + pm[5] * pt.y + pm[6] * pt.z + pm[7],
+			pm[8] * pt.x + pm[9] * pt.y + pm[10] * pt.z + pm[11], pm[12] * pt.x + pm[13] * pt.y + pm[14] * pt.z + pm[15]};
+	};
+	const auto rasterClipTri = [&](const ClipVertex& a, const ClipVertex& b, const ClipVertex& c, int id) {
+		const QPointF p[3] = {{a.u / a.w, a.v / a.w}, {b.u / b.w, b.v / b.w}, {c.u / c.w, c.v / c.w}};
+		const double z[3] = {a.z / a.w, b.z / b.w, c.z / c.w};
+		const int x0 = std::max(0, int(std::floor(std::min({p[0].x(), p[1].x(), p[2].x()}))));
+		const int x1 = std::min(width - 1, int(std::ceil(std::max({p[0].x(), p[1].x(), p[2].x()}))));
+		const int y0 = std::max(0, int(std::floor(std::min({p[0].y(), p[1].y(), p[2].y()}))));
+		const int y1 = std::min(height - 1, int(std::ceil(std::max({p[0].y(), p[1].y(), p[2].y()}))));
+		for (int y = y0; y <= y1; ++y) {
+			for (int x = x0; x <= x1; ++x) {
+				double w0 = 0, w1 = 0, w2 = 0;
+				if (!barycentric(p[0], p[1], p[2], x + 0.5, y + 0.5, &w0, &w1, &w2)) {
+					continue;
+				}
+				const float depth = float(w0 * z[0] + w1 * z[1] + w2 * z[2]);
+				const qsizetype at = qsizetype(y) * width + x;
+				if (depth > result.depth.at(at)) {
+					result.depth[at] = depth;
+					result.ids[at] = id;
+				}
+			}
+		}
+	};
 	for (int s = 0; s < mesh.surfaces.size(); ++s) {
 		const ModelSurface& surface = mesh.surfaces.at(s);
 		if (frame >= surface.frames.size()) {
@@ -667,29 +717,33 @@ bool buildModelSkinPaintView(const ModelMesh& mesh, int frame, const ModelSkinPa
 			}
 			const int id = int(result.triangles.size());
 			result.triangles.append({s, t});
-			double z[3], w[3];
-			const QPointF p[3] = {result.project(positions.at(tri.a), &z[0], &w[0]), result.project(positions.at(tri.b), &z[1], &w[1]),
-				result.project(positions.at(tri.c), &z[2], &w[2])};
-			// A triangle reaching behind a perspective camera is left out.
-			if (w[0] <= 1e-6 || w[1] <= 1e-6 || w[2] <= 1e-6) {
-				continue;
-			}
-			const int x0 = std::max(0, int(std::floor(std::min({p[0].x(), p[1].x(), p[2].x()}))));
-			const int x1 = std::min(width - 1, int(std::ceil(std::max({p[0].x(), p[1].x(), p[2].x()}))));
-			const int y0 = std::max(0, int(std::floor(std::min({p[0].y(), p[1].y(), p[2].y()}))));
-			const int y1 = std::min(height - 1, int(std::ceil(std::max({p[0].y(), p[1].y(), p[2].y()}))));
-			for (int y = y0; y <= y1; ++y) {
-				for (int x = x0; x <= x1; ++x) {
-					double w0 = 0, w1 = 0, w2 = 0;
-					if (!barycentric(p[0], p[1], p[2], x + 0.5, y + 0.5, &w0, &w1, &w2)) {
-						continue;
+			const ClipVertex cv[3] = {clipOf(positions.at(tri.a)), clipOf(positions.at(tri.b)), clipOf(positions.at(tri.c))};
+			constexpr double kNearW = 1e-6;
+			const bool in0 = cv[0].w > kNearW, in1 = cv[1].w > kNearW, in2 = cv[2].w > kNearW;
+			if (in0 && in1 && in2) {
+				rasterClipTri(cv[0], cv[1], cv[2], id);
+			} else if (in0 || in1 || in2) {
+				// Sutherland-Hodgman clip against w >= kNearW so triangles
+				// straddling the perspective near plane still paint cleanly.
+				ClipVertex poly[4];
+				int count = 0;
+				for (int i = 0; i < 3; ++i) {
+					const ClipVertex& cur = cv[i];
+					const ClipVertex& nxt = cv[(i + 1) % 3];
+					const bool curIn = cur.w > kNearW, nxtIn = nxt.w > kNearW;
+					if (curIn) {
+						poly[count++] = cur;
 					}
-					const float depth = float(w0 * z[0] + w1 * z[1] + w2 * z[2]);
-					const qsizetype at = qsizetype(y) * width + x;
-					if (depth > result.depth.at(at)) {
-						result.depth[at] = depth;
-						result.ids[at] = id;
+					if (curIn != nxtIn) {
+						const double frac = (kNearW - cur.w) / (nxt.w - cur.w);
+						poly[count++] = {cur.u + (nxt.u - cur.u) * frac, cur.v + (nxt.v - cur.v) * frac, cur.z + (nxt.z - cur.z) * frac, kNearW};
 					}
+				}
+				if (count >= 3) {
+					rasterClipTri(poly[0], poly[1], poly[2], id);
+				}
+				if (count == 4) {
+					rasterClipTri(poly[0], poly[2], poly[3], id);
 				}
 			}
 		}
@@ -812,7 +866,19 @@ bool ModelSkinPaintSession::begin(const ModelMesh& mesh, int surfaceIndex, int f
 		}
 		const qsizetype at = qsizetype(y) * viewWidth + x;
 		const int shown = view.ids.at(at);
-		return shown >= 0 && (shown == id || view.depthVisible(depth, double(view.depth.at(at))));
+		if (shown < 0) {
+			return false;
+		}
+		if (shown == id) {
+			return true;
+		}
+		const double surfaceDepth = double(view.depth.at(at));
+		if (id == -2) {
+			// Mirrored sample must sit on the visible surface within tolerance
+			// on both sides, not floating in front of an unrelated back surface.
+			return view.depthVisible(depth, surfaceDepth) && view.depthVisible(surfaceDepth, depth);
+		}
+		return view.depthVisible(depth, surfaceDepth);
 	};
 	// Every texel each triangle covers, wrapped into the skin when its UVs
 	// leave 0-1, placed in 3D and in the view. A texel several triangles
@@ -1146,6 +1212,43 @@ ModelSkinPaintPreviewMap modelSkinPaintPreviewMap(const ModelMesh& mesh, int fra
 	map.texels = QVector<qint32>(pixels, -1);
 	map.shades = QVector<double>(pixels, 0.0);
 	const Vec eye = normalized({view.projection.eye.x, view.projection.eye.y, view.projection.eye.z}, {0, 0, 1});
+	struct CachedTri {
+		int surface = -1;
+		QPointF a, b, c;
+		double wa = 1, wb = 1, wc = 1;
+		double shade = 0.45;
+		bool hasUv = false;
+		ModelTexCoord uv[3];
+		int skinWidth = 0, skinHeight = 0;
+	};
+	QVector<CachedTri> cache(view.triangles.size());
+	for (int id = 0; id < view.triangles.size(); ++id) {
+		const auto [s, t] = view.triangles.at(id);
+		const ModelSurface& surface = mesh.surfaces.at(s);
+		const ModelTriangle& tri = surface.triangles.at(t);
+		const auto& positions = surface.frames.at(frame).positions;
+		CachedTri& c = cache[id];
+		c.surface = s;
+		c.a = view.project(positions.at(tri.a), nullptr, &c.wa);
+		c.b = view.project(positions.at(tri.b), nullptr, &c.wb);
+		c.c = view.project(positions.at(tri.c), nullptr, &c.wc);
+		const Vec n = normalized(cross(Vec{double(positions.at(tri.b).x) - positions.at(tri.a).x, double(positions.at(tri.b).y) - positions.at(tri.a).y,
+										   double(positions.at(tri.b).z) - positions.at(tri.a).z},
+									 Vec{double(positions.at(tri.c).x) - positions.at(tri.a).x, double(positions.at(tri.c).y) - positions.at(tri.a).y,
+										 double(positions.at(tri.c).z) - positions.at(tri.a).z}),
+			{0, 0, 1});
+		c.shade = 0.45 + 0.55 * std::abs(dot(n, eye));
+		const auto size = skinSizes.constFind(s);
+		if (size != skinSizes.cend() && !size->isEmpty() && tri.a < surface.texCoords.size() && tri.b < surface.texCoords.size()
+			&& tri.c < surface.texCoords.size()) {
+			c.hasUv = true;
+			c.uv[0] = surface.texCoords.at(tri.a);
+			c.uv[1] = surface.texCoords.at(tri.b);
+			c.uv[2] = surface.texCoords.at(tri.c);
+			c.skinWidth = size->width();
+			c.skinHeight = size->height();
+		}
+	}
 	for (int y = 0; y < view.size.height(); ++y) {
 		for (int x = 0; x < view.size.width(); ++x) {
 			const qsizetype at = qsizetype(y) * view.size.width() + x;
@@ -1153,19 +1256,13 @@ ModelSkinPaintPreviewMap modelSkinPaintPreviewMap(const ModelMesh& mesh, int fra
 			if (id < 0) {
 				continue;
 			}
-			const auto [s, t] = view.triangles.at(id);
-			const ModelSurface& surface = mesh.surfaces.at(s);
-			const ModelTriangle& tri = surface.triangles.at(t);
-			const auto& positions = surface.frames.at(frame).positions;
-			double wa = 1, wb = 1, wc = 1;
-			const QPointF a = view.project(positions.at(tri.a), nullptr, &wa), b = view.project(positions.at(tri.b), nullptr, &wb),
-						  c = view.project(positions.at(tri.c), nullptr, &wc);
+			const CachedTri& c = cache.at(id);
 			double w0 = 0, w1 = 0, w2 = 0;
-			barycentric(a, b, c, x + 0.5, y + 0.5, &w0, &w1, &w2);
-			if (view.projection.perspective && wa > 0 && wb > 0 && wc > 0) {
-				w0 /= wa;
-				w1 /= wb;
-				w2 /= wc;
+			barycentric(c.a, c.b, c.c, x + 0.5, y + 0.5, &w0, &w1, &w2);
+			if (view.projection.perspective && c.wa > 0 && c.wb > 0 && c.wc > 0) {
+				w0 /= c.wa;
+				w1 /= c.wb;
+				w2 /= c.wc;
 				const double sum = w0 + w1 + w2;
 				if (std::abs(sum) > 1e-12) {
 					w0 /= sum;
@@ -1173,20 +1270,13 @@ ModelSkinPaintPreviewMap modelSkinPaintPreviewMap(const ModelMesh& mesh, int fra
 					w2 /= sum;
 				}
 			}
-			const Vec n = normalized(cross(Vec{double(positions.at(tri.b).x) - positions.at(tri.a).x, double(positions.at(tri.b).y) - positions.at(tri.a).y,
-											   double(positions.at(tri.b).z) - positions.at(tri.a).z},
-										 Vec{double(positions.at(tri.c).x) - positions.at(tri.a).x, double(positions.at(tri.c).y) - positions.at(tri.a).y,
-											 double(positions.at(tri.c).z) - positions.at(tri.a).z}),
-				{0, 0, 1});
-			map.surfaces[at] = s;
-			map.shades[at] = 0.45 + 0.55 * std::abs(dot(n, eye));
-			const auto size = skinSizes.constFind(s);
-			if (size != skinSizes.cend() && !size->isEmpty() && tri.a < surface.texCoords.size() && tri.b < surface.texCoords.size()
-				&& tri.c < surface.texCoords.size()) {
-				const double u = w0 * surface.texCoords.at(tri.a).u + w1 * surface.texCoords.at(tri.b).u + w2 * surface.texCoords.at(tri.c).u;
-				const double v = w0 * surface.texCoords.at(tri.a).v + w1 * surface.texCoords.at(tri.b).v + w2 * surface.texCoords.at(tri.c).v;
-				if (std::isfinite(u * size->width()) && std::isfinite(v * size->height())) {
-					map.texels[at] = wrapTexel(v * size->height(), size->height()) * size->width() + wrapTexel(u * size->width(), size->width());
+			map.surfaces[at] = c.surface;
+			map.shades[at] = c.shade;
+			if (c.hasUv) {
+				const double u = w0 * c.uv[0].u + w1 * c.uv[1].u + w2 * c.uv[2].u;
+				const double v = w0 * c.uv[0].v + w1 * c.uv[1].v + w2 * c.uv[2].v;
+				if (std::isfinite(u * c.skinWidth) && std::isfinite(v * c.skinHeight)) {
+					map.texels[at] = wrapTexel(v * c.skinHeight, c.skinHeight) * c.skinWidth + wrapTexel(u * c.skinWidth, c.skinWidth);
 				}
 			}
 		}

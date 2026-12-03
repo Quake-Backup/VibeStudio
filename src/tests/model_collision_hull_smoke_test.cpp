@@ -330,6 +330,28 @@ int main(int argc, char **argv)
 	ok &= expect(document.undo() && document.undo() && document.undo() && !findModelCollisionBox(document.mesh(), "stride"),
 				 "undo removes the animated hull");
 
+	// Quickhull: filters non-finite inputs and handles larger point clouds cleanly.
+	{
+		QVector<ModelVec3> cloud;
+		cloud.append({std::numeric_limits<float>::quiet_NaN(), 0, 0});
+		cloud.append({std::numeric_limits<float>::infinity(), -std::numeric_limits<float>::infinity(), 1});
+		for (int i = 0; i < 180; ++i)
+		{
+			const double a = i * 0.61803398875 * 6.28318530718;
+			const double z = -1.0 + 2.0 * (i + 0.5) / 180.0;
+			const double r = std::sqrt(std::max(0.0, 1.0 - z * z));
+			cloud.append({float(16.0 * r * std::cos(a)), float(16.0 * r * std::sin(a)), float(16.0 * z)});
+		}
+		ModelCollisionHullBudget sphereBudget;
+		ModelCollisionHullFit sphereFit;
+		ModelCollisionHullShape sphereShape;
+		ok &= expect(modelCollisionHullBudget("doom3-trace", 16, &sphereBudget, &error) &&
+						 fitModelCollisionHull(cloud, sphereBudget, &sphereFit, &error) &&
+						 modelCollisionHullShape(sphereFit.vertices, &sphereShape, &error) &&
+						 closedConvex(sphereShape) && sphereFit.faces >= 4 && sphereFit.faces <= 16,
+					 "Quickhull ignores non-finite samples and fits a closed hull on a larger cloud", error);
+	}
+
 	if (argc > 1)
 	{
 		ok &= expect(write(path("prop.mesh.json"), serializeEditableModel(octahedronModel(), &error)), "CLI fixture written", error);

@@ -112,7 +112,7 @@ QByteArray md2(const ModelMesh &mesh, const ModelTargetLimits &limits, QString *
 	}
 	for (const auto &path : surface.skinPaths)
 	{
-		if (!asciiName(path, 64) || !path.endsWith(QStringLiteral(".pcx")))
+		if (!asciiName(path, 64) || !path.endsWith(QStringLiteral(".pcx"), Qt::CaseInsensitive))
 		{
 			return failure(error, QCoreApplication::translate("SlopStudioModelDocument",
 															  "MD2 skin slots must reference package-relative PCX paths of at most 63 "
@@ -827,18 +827,34 @@ bool appendSourceNotes(const ModelMesh &mesh, const QString &format, int clip, M
 {
 	const bool md5mesh = format == QStringLiteral("md5mesh"), md5anim = format == QStringLiteral("md5anim");
 	const bool iqm = format == QStringLiteral("iqm"), ase = format == QStringLiteral("ase");
+	const bool mds = format == QStringLiteral("mds");
 	const QString title = formatTitle(format);
 	const auto &skeleton = mesh.skeleton;
 	if (!md5anim)
 	{
 		QStringList tags;
-		for (const auto &tag : skeleton.tags)
+		if (mds)
 		{
-			if (!tags.contains(tag.name)) { tags << tag.name; }
+			QSet<QString> keptTags;
+			for (const auto &tag : skeleton.tags)
+			{
+				keptTags.insert(tag.name);
+			}
+			for (const auto &tag : mesh.tags)
+			{
+				if (!keptTags.contains(tag.name) && !tags.contains(tag.name)) { tags << tag.name; }
+			}
 		}
-		for (const auto &tag : mesh.tags)
+		else
 		{
-			if (!tags.contains(tag.name)) { tags << tag.name; }
+			for (const auto &tag : skeleton.tags)
+			{
+				if (!tags.contains(tag.name)) { tags << tag.name; }
+			}
+			for (const auto &tag : mesh.tags)
+			{
+				if (!tags.contains(tag.name)) { tags << tag.name; }
+			}
 		}
 		if (!tags.isEmpty())
 		{
@@ -852,13 +868,17 @@ bool appendSourceNotes(const ModelMesh &mesh, const QString &format, int clip, M
 																 "IQM has no attachment tags, so these stay in the editable source (%n): %1. Attach "
 																 "to joints in the game code, or export MD3 to keep the tags.",
 																 nullptr, count)
+						   : mds   ? QCoreApplication::translate("SlopStudioModelDocument",
+																 "MDS writes skeletal tags bound to joints, so these non-skeletal attachment tags stay "
+																 "in the editable source (%n): %1. Export MD3 to keep them.",
+																 nullptr, count)
 								   : QCoreApplication::translate("SlopStudioModelDocument",
 																 "ASE stores static geometry only, so its attachment tags stay in the editable "
 																 "source (%n): %1. Export MD3 to keep the tags.",
 																 nullptr, count))
 							 .arg(listed(tags)));
 		}
-		if (!mesh.collisionBoxes.isEmpty())
+		if (!mds && !mesh.collisionBoxes.isEmpty())
 		{
 			omit(report, modelCollisionOmissionNote());
 		}
@@ -1136,11 +1156,26 @@ QByteArray exportNative(const ModelMesh &mesh, const QString &format, const Mode
 		// RTCW skeletal MDS (core/model_mds.h), from the edited bind pose.
 		ModelMesh prepared = mesh;
 		const int bindFrame = modelBindPoseFrame(prepared);
+		int rebound = 0;
 		if (!prepared.skeleton.isEmpty() && bindFrame >= 0)
 		{
-			rebindModelSkinning(&prepared, bindFrame);
+			rebound = rebindModelSkinning(&prepared, bindFrame);
 		}
-		return exportModelMds(prepared, ModelMdsExportOptions{}, error, control, report);
+		auto result = exportModelMds(prepared, ModelMdsExportOptions{}, error, control, report);
+		if (!result.isEmpty())
+		{
+			if (rebound > 0 && report)
+			{
+				report->notes << QCoreApplication::translate("SlopStudioModelDocument",
+															 "%n vertex(es) were rebound to their joints from the edited bind pose before exporting.",
+															 nullptr, rebound);
+			}
+			if (!appendSourceNotes(mesh, id, -1, report, error, control))
+			{
+				return {};
+			}
+		}
+		return result;
 	}
 	if (id == QStringLiteral("ase"))
 	{

@@ -370,7 +370,7 @@ bool decodeSequence(const QByteArray& file, const Sequence& sequence, int sequen
 					}
 					valid = readU8(file, run);
 					const int total = readU8(file, run + 1);
-					if (total == 0) {
+					if (total == 0 || valid == 0) {
 						*error = QCoreApplication::translate("SlopStudioModelMesh", "The animation of sequence %1 (%2) holds a value run that covers no frames.")
 							.arg(sequenceIndex).arg(sequence.label);
 						return false;
@@ -387,7 +387,13 @@ bool decodeSequence(const QByteArray& file, const Sequence& sequence, int sequen
 						.arg(sequenceIndex).arg(sequence.label);
 					return false;
 				}
-				values[frame] = info.value[channel] + float(readI16(file, at)) * info.scale[channel];
+				const float decoded = info.value[channel] + float(readI16(file, at)) * info.scale[channel];
+				if (!std::isfinite(decoded)) {
+					*error = QCoreApplication::translate("SlopStudioModelMesh", "The animation of sequence %1 (%2) holds a non-finite value.")
+						.arg(sequenceIndex).arg(sequence.label);
+					return false;
+				}
+				values[frame] = decoded;
 				++frameInRun;
 			}
 		}
@@ -547,11 +553,20 @@ void decodeStudioModel(const QString& path, const QByteArray& fileBytes, ModelMe
 		}
 		texturesAvailable = true;
 	} else if (header.bodyParts > 0) {
-		const QString texturePath = joinPath(pathDirectory(path), pathStem(path) + QStringLiteral("T.mdl"));
+		QString texturePath = joinPath(pathDirectory(path), pathStem(path) + QStringLiteral("T.mdl"));
 		textureSource = texturePath;
 		QByteArray textureFile;
 		QString problem;
-		if (!companions.canRead() || !companions.read(texturePath, &textureFile, &problem)) {
+		bool readOk = companions.canRead() && companions.read(texturePath, &textureFile, &problem);
+		if (!readOk && companions.canRead() && !companions.exhausted()) {
+			const QString lowerPath = joinPath(pathDirectory(path), pathStem(path) + QStringLiteral("t.mdl"));
+			if (companions.read(lowerPath, &textureFile, &problem)) {
+				texturePath = lowerPath;
+				textureSource = texturePath;
+				readOk = true;
+			}
+		}
+		if (!readOk) {
 			noteModelDecodeIssue(mesh, ModelDecodeIssueSeverity::Omission, QStringLiteral("studio-textures-unreadable"), QCoreApplication::translate("SlopStudioModelMesh", "The textures live in %1, which could not be read; the model is shown untextured.").arg(texturePath));
 		} else if (!rangeOk(textureFile, 0, kHeaderBytes) || textureFile.left(4) != QByteArrayLiteral("IDST") || readI32(textureFile, 4) != kStudioVersion
 			|| readI32(textureFile, 72) < kHeaderBytes || readI32(textureFile, 72) > textureFile.size()) {
@@ -588,6 +603,8 @@ void decodeStudioModel(const QString& path, const QByteArray& fileBytes, ModelMe
 
 	// Body parts (mstudiobodyparts_t, 76 bytes): name[64], nummodels, base,
 	// modelindex. Body value 0 selects model 0 of every part.
+	qint64 totalCorners = 0;
+	qint64 totalTriangles = 0;
 	for (int part = 0; part < header.bodyParts; ++part) {
 		if (!work.step()) { return; }
 		const qint64 partBase = header.bodyPartOffset + qint64(part) * kBodyPartBytes;
@@ -666,6 +683,10 @@ void decodeStudioModel(const QString& path, const QByteArray& fileBytes, ModelMe
 		// mstudiomesh_t, 20 bytes: numtris, triindex, skinref, numnorms, normindex.
 		for (int meshIndex = 0; meshIndex < meshCount; ++meshIndex) {
 			if (!work.step()) { return; }
+			if (mesh->surfaces.size() >= kMaxSurfaces) {
+				mesh->error = QCoreApplication::translate("SlopStudioModelMesh", "The Half-Life model holds more meshes than can be decoded.");
+				return;
+			}
 			const qint64 meshBase = meshOffset + qint64(meshIndex) * kMeshBytes;
 			const qint64 commandOffset = readI32(bytes, meshBase + 4);
 			const int skinReference = readI32(bytes, meshBase + 8);
@@ -739,10 +760,11 @@ void decodeStudioModel(const QString& path, const QByteArray& fileBytes, ModelMe
 						corner = found.value();
 					} else {
 						corner = int(cornerVertex.size());
-						if (corner >= kMaxSurfaceVertices) {
+						if (corner >= kMaxSurfaceVertices || totalCorners >= kMaxVertexSlots) {
 							mesh->error = QCoreApplication::translate("SlopStudioModelMesh", "Mesh %1 holds more corners or triangles than can be decoded.").arg(surface.name);
 							return;
 						}
+						++totalCorners;
 						cornerForKey.insert(key, corner);
 						cornerVertex.append(vertex);
 						cornerNormal.append(normal);
@@ -750,6 +772,9 @@ void decodeStudioModel(const QString& path, const QByteArray& fileBytes, ModelMe
 						if (halfFloatUv) {
 							coord.u = halfToFloat(s);
 							coord.v = halfToFloat(t);
+							if (!std::isfinite(coord.u) || !std::isfinite(coord.v)) {
+								coord = {};
+							}
 						} else {
 							coord.u = float(qint16(s)) / width;
 							coord.v = float(qint16(t)) / height;
@@ -774,10 +799,11 @@ void decodeStudioModel(const QString& path, const QByteArray& fileBytes, ModelMe
 					if (commandVertex.at(a) == commandVertex.at(b) || commandVertex.at(b) == commandVertex.at(c) || commandVertex.at(a) == commandVertex.at(c)) {
 						continue;
 					}
-					if (surface.triangles.size() >= kMaxSurfaceTriangles) {
+					if (surface.triangles.size() >= kMaxSurfaceTriangles || totalTriangles >= kMaxVertexSlots) {
 						mesh->error = QCoreApplication::translate("SlopStudioModelMesh", "Mesh %1 holds more corners or triangles than can be decoded.").arg(surface.name);
 						return;
 					}
+					++totalTriangles;
 					ModelTriangle triangle;
 					triangle.a = command.at(a);
 					triangle.b = command.at(c);

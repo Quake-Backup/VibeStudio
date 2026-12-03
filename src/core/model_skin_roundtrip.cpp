@@ -116,7 +116,7 @@ bool writeModelSkinRoundTrip(const QString &path, const QImage &skin, const QIma
 		palette.requestedPaletteId = QStringLiteral("skin");
 		palette.palette.id = QStringLiteral("skin");
 		palette.palette.colors = skin.colorTable();
-		palette.palette.colors.resize(256);
+		palette.palette.colors.resize(256, qRgb(0, 0, 0));
 		metadata.insert(QStringLiteral("palette"), texturePaletteMetadata(palette));
 		options.format = TextureExportFormat::Pcx;
 		options.alpha = TextureExportAlpha::Matte;

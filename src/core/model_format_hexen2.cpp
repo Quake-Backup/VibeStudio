@@ -430,6 +430,11 @@ void decodeHexen2Mdl(const QByteArray& bytes, const IdTechPalette& palette, Mode
 				scale.z * float(readU8(bytes, offset + 2)) + translate.z};
 			pose.maxs = ModelVec3{scale.x * float(readU8(bytes, offset + 4)) + translate.x, scale.y * float(readU8(bytes, offset + 5)) + translate.y,
 				scale.z * float(readU8(bytes, offset + 6)) + translate.z};
+			if (!isFinite(pose.mins) || !isFinite(pose.maxs)
+				|| !isFinite(ModelVec3{scale.x * 255.0f + translate.x, scale.y * 255.0f + translate.y, scale.z * 255.0f + translate.z})) {
+				mesh->error = QCoreApplication::translate("SlopStudioModelMesh", "The Hexen II MDL scale overflows finite coordinates.");
+				return;
+			}
 			pose.name = readFixedName(bytes, offset + 8, kFrameNameBytes);
 			pose.vertexOffset = offset + 8 + kFrameNameBytes;
 			poses.append(pose);

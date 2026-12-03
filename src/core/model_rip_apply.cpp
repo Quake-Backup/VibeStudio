@@ -155,9 +155,15 @@ class RipBuilder
 					const int v = m_mapping.value(qMakePair(source, fan));
 					if (!first.contains(fan))
 						first.insert(fan, v);
-					else if (!samePoint(first.value(fan), v))
-						return refuse(
-							RipText::tr("Skin bindings separate copies of a rip seam in another pose. Repair the binding before ripping."));
+					else
+					{
+						bool same = false;
+						if (!samePoint(first.value(fan), v, &same))
+							return false;
+						if (!same)
+							return refuse(
+								RipText::tr("Skin bindings separate copies of a rip seam in another pose. Repair the binding before ripping."));
+					}
 				}
 		}
 		for (int f = 0; f < m_surface.triangles.size(); ++f)
@@ -352,7 +358,7 @@ class RipBuilder
 		}
 		return m_work.check();
 	}
-	bool samePoint(int a, int b)
+	bool samePoint(int a, int b, bool *equal)
 	{
 		for (const auto &frame : m_surface.frames)
 		{
@@ -360,8 +366,12 @@ class RipBuilder
 				return false;
 			const auto x = frame.positions[a], y = frame.positions[b];
 			if (x.x != y.x || x.y != y.y || x.z != y.z)
-				return false;
+			{
+				*equal = false;
+				return true;
+			}
 		}
+		*equal = true;
 		return true;
 	}
 	bool fillGap(int a, int b, int ma, int mb, int face)
@@ -379,12 +389,11 @@ class RipBuilder
 			if (!m_work.step())
 				return false;
 			const int x = sources[corners[0]], y = sources[corners[1]], z = sources[corners[2]];
-			if (samePoint(x, y) || samePoint(x, z) || samePoint(y, z))
-			{
-				if (!m_work.check())
-					return false;
+			bool xy = false, xz = false, yz = false;
+			if (!samePoint(x, y, &xy) || (!xy && !samePoint(x, z, &xz)) || (!xy && !xz && !samePoint(y, z, &yz)))
+				return false;
+			if (xy || xz || yz)
 				continue;
-			}
 			for (const auto &pose : m_surface.frames)
 			{
 				if (!m_work.step())

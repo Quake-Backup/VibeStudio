@@ -182,7 +182,10 @@ bool localPose(const ModelSkeleton &skeleton, const QVector<ModelJointMatrix> &w
 			return fail(error, Text::tr("A parent pose is singular and cannot be interpolated."));
 		const auto &value = local->last();
 		const auto rebuilt = modelJointMatrix(modelJointRotation(value), modelJointTranslation(value), modelJointScale(value));
-		if (modelJointMatrixDistance(value, rebuilt) > 0.0001)
+		double largest = 1;
+		for (float entry : value.m)
+			largest = std::max(largest, double(std::abs(entry)));
+		if (modelJointMatrixDistance(value, rebuilt) > 0.0001 * largest)
 			return fail(error, Text::tr("Pose interpolation cannot discard shear or reflected scale. Use compatible endpoint poses."));
 	}
 	return true;
@@ -750,11 +753,29 @@ bool applyModelSkeletalEdit(ModelMesh *mesh, const ModelEdit &edit, QString *err
 	}
 	else if (resize)
 	{
-		auto &frames = mesh->skeleton.clips[o.clip].frames;
+		auto &clip = mesh->skeleton.clips[o.clip];
+		auto &frames = clip.frames;
 		if (frames.isEmpty())
 			return fail(error, Text::tr("An empty imported clip cannot supply poses for resizing."));
+		for (const auto &group : clip.curves)
+		{
+			bool pastEnd = false;
+			for (const auto &channel : group.channels)
+				if (!channel.isEmpty() && channel.last().frame >= o.frameCount)
+					pastEnd = true;
+			if (!group.rotation.isEmpty() && group.rotation.last().frame >= o.frameCount)
+				pastEnd = true;
+			if (pastEnd)
+				return fail(error, Text::tr("Clip %1 has animation curve keys at or past sample %2. Bake or remove those keys before shortening "
+											"the clip.")
+									   .arg(clip.name)
+									   .arg(o.frameCount));
+		}
 		const auto last = frames.last();
 		frames.resize(o.frameCount, last);
+		clip.events.erase(
+			std::remove_if(clip.events.begin(), clip.events.end(), [&](const ModelAnimationEvent &ev) { return ev.frame >= o.frameCount; }),
+			clip.events.end());
 		if (!clips[o.clip].isEmpty())
 		{
 			const auto source = clips[o.clip].last();

@@ -420,6 +420,7 @@ class ModelEditorTools final : public QObject
 	// Where the gizmo was last painted, so overlay moves repaint the view only
 	// when the gizmo has to move with them.
 	QRectF m_paintedGizmo;
+	int m_hoveredGizmo = -1;
 	// Region selection gesture state.
 	Region m_region = Region::None;
 	bool m_regionArmed = false, m_regionDragging = false, m_circleMode = false;

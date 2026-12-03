@@ -267,8 +267,17 @@ void ModelEditorDialog::recordDeliveredOutput(const QString &format, const Model
 	const QByteArray sourceSha256 = m_document.isModified() ? QByteArray() : m_document.sourceFingerprint();
 	const auto record = modelExportOutputRecord(m_document.path(), sourceSha256, format, options, output, bytes);
 	QString error;
-	if (!recordOutput(record, &error) && !error.isEmpty())
-		m_exportReport->setToolTip(m_exportReport->toolTip() + QLatin1Char('\n') + error);
+	if (!recordOutput(record, &error))
+	{
+		if (m_outputs)
+			m_outputs->problem = error;
+		if (!error.isEmpty())
+			m_exportReport->setToolTip(m_exportReport->toolTip() + QLatin1Char('\n') + error);
+	}
+	else if (m_outputs)
+	{
+		m_outputs->problem.clear();
+	}
 	refreshOutputs();
 }
 

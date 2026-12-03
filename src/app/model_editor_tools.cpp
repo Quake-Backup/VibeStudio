@@ -976,7 +976,11 @@ void ModelEditorTools::buildHeader()
 		button->setCheckable(true);
 		button->setAutoRaise(true);
 		button->setFocusPolicy(Qt::TabFocus);
-		row->addWidget(button);
+		if (auto *overflowAction = bar->addWidget(button))
+		{
+			overflowAction->setText(title);
+			overflowAction->setIcon(button->icon());
+		}
 		m_keyHints.append({button, command, title, detail});
 		return button;
 	};
@@ -1413,6 +1417,8 @@ ModelSelection ModelEditorTools::selectionFor(ModelEditKind kind) const
 		ModelSelection edges{selection.surface, {}, {}};
 		for (int face : std::as_const(selection.faces))
 		{
+			if (face < 0 || face >= surface.triangles.size())
+				continue;
 			const auto &t = surface.triangles[face];
 			edges.edges << modelEdge(t.a, t.b) << modelEdge(t.b, t.c) << modelEdge(t.c, t.a);
 		}
@@ -1694,7 +1700,10 @@ void ModelEditorTools::applySelection(const ModelSelection &selection)
 	m_editor->refresh();
 	// An empty or edge result must not silently change the chosen mode.
 	if (selection.faces.isEmpty() && selection.vertices.isEmpty() && selection.edges.isEmpty() && selectionMode() != mode)
+	{
+		const QSignalBlocker block(m_editor->m_selectionMode);
 		m_editor->m_selectionMode->setCurrentIndex(mode);
+	}
 	refreshHeader();
 }
 
@@ -1705,26 +1714,29 @@ bool ModelEditorTools::selectionCentre(ModelVec3 *centre) const
 	if (selection.surface < 0 || selection.surface >= mesh.surfaces.size())
 		return false;
 	const auto &surface = mesh.surfaces[selection.surface];
+	if (surface.frames.isEmpty())
+		return false;
 	QSet<int> vertices = selection.vertices;
 	for (auto edge : selection.edges)
 		vertices << edge.first << edge.second;
 	for (int face : selection.faces)
 	{
-		if (face < surface.triangles.size())
+		if (face >= 0 && face < surface.triangles.size())
 		{
 			const auto &t = surface.triangles[face];
 			vertices << t.a << t.b << t.c;
 		}
 	}
 	const int frame = std::clamp(m_editor->m_frame->currentIndex(), 0, int(surface.frames.size()) - 1);
-	if (vertices.isEmpty() || frame < 0)
+	if (vertices.isEmpty())
 		return false;
+	const auto &positions = surface.frames[frame].positions;
 	double low[3]{INFINITY, INFINITY, INFINITY}, high[3]{-INFINITY, -INFINITY, -INFINITY};
 	for (int v : vertices)
 	{
-		if (v < 0 || v >= surface.vertexCount)
+		if (v < 0 || v >= positions.size())
 			continue;
-		const auto p = surface.frames[frame].positions[v];
+		const auto p = positions[v];
 		const double values[3]{p.x, p.y, p.z};
 		for (int axis = 0; axis < 3; ++axis)
 		{
@@ -1749,21 +1761,36 @@ void ModelEditorTools::frameSelection()
 		return;
 	}
 	const auto &surface = mesh.surfaces[selection.surface];
+	if (surface.frames.isEmpty())
+	{
+		m_viewport->frameModel();
+		return;
+	}
 	const int frame = std::clamp(m_editor->m_frame->currentIndex(), 0, int(surface.frames.size()) - 1);
+	const auto &positions = surface.frames[frame].positions;
 	QSet<int> vertices = selection.vertices;
 	for (auto edge : selection.edges)
 		vertices << edge.first << edge.second;
 	for (int face : selection.faces)
 	{
+		if (face < 0 || face >= surface.triangles.size())
+			continue;
 		const auto &t = surface.triangles[face];
 		vertices << t.a << t.b << t.c;
 	}
 	ModelVec3 low{INFINITY, INFINITY, INFINITY}, high{-INFINITY, -INFINITY, -INFINITY};
 	for (int v : vertices)
 	{
-		const auto p = surface.frames[frame].positions[v];
+		if (v < 0 || v >= positions.size())
+			continue;
+		const auto p = positions[v];
 		low = {std::min(low.x, p.x), std::min(low.y, p.y), std::min(low.z, p.z)};
 		high = {std::max(high.x, p.x), std::max(high.y, p.y), std::max(high.z, p.z)};
+	}
+	if (!std::isfinite(low.x))
+	{
+		m_viewport->frameModel();
+		return;
 	}
 	m_viewport->frameBounds(low, high);
 }
@@ -1796,7 +1823,7 @@ bool ModelEditorTools::placeCursor(const QPointF &point)
 	const auto ray = m_viewport->viewRay(point);
 	const auto hit = m_viewport->hitAt(point);
 	const auto &mesh = m_editor->m_document.mesh();
-	const int frame = std::clamp(m_editor->m_frame->currentIndex(), 0, int(mesh.frames.size()) - 1);
+	const int frame = mesh.frames.isEmpty() ? -1 : std::clamp(m_editor->m_frame->currentIndex(), 0, int(mesh.frames.size()) - 1);
 	const auto dot = [](ModelVec3 a, ModelVec3 b) { return double(a.x) * b.x + double(a.y) * b.y + double(a.z) * b.z; };
 	const auto sub = [](ModelVec3 a, ModelVec3 b) { return ModelVec3{a.x - b.x, a.y - b.y, a.z - b.z}; };
 	ModelVec3 planePoint = m_cursor, normal = m_viewport->viewForward();
@@ -2030,9 +2057,13 @@ bool ModelEditorTools::selectRegion(const QPolygonF &region, bool extend, bool s
 	if (mode > 2 || region.size() < 3)
 		return false;
 	const auto &mesh = m_editor->m_document.mesh();
+	if (mesh.surfaces.isEmpty())
+		return false;
 	auto current = m_editor->m_document.selection();
 	const int surfaceIndex = std::clamp(current.surface, 0, int(mesh.surfaces.size()) - 1);
 	const auto &surface = mesh.surfaces[surfaceIndex];
+	if (surface.frames.isEmpty())
+		return false;
 	const int frame = std::clamp(m_editor->m_frame->currentIndex(), 0, int(surface.frames.size()) - 1);
 	const bool xray = m_xray->isChecked() || m_editor->m_renderMode->currentIndex() == 1;
 	const auto projection = m_viewport->editVertexProjection();

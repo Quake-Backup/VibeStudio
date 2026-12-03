@@ -95,8 +95,11 @@ bool applyModelCurveTransfer(ModelMesh *mesh, const ModelEdit &edit, QString *er
 	qint64 total = 0;
 	for (const auto &clip : mesh->skeleton.clips)
 		for (const auto &group : clip.curves)
+		{
 			for (const auto &channel : group.channels)
 				total += channel.size();
+			total += group.rotation.size();
+		}
 	const int targetFrames = int(mesh->skeleton.clips[o.targetClip].frames.size());
 	const int end = int(std::round(o.targetFirst + (o.last - o.first) * o.factor));
 	for (const auto &joint : joints)
@@ -114,6 +117,7 @@ bool applyModelCurveTransfer(ModelMesh *mesh, const ModelEdit &edit, QString *er
 			result.append(target);
 			for (const auto &channel : target.channels)
 				total += channel.size();
+			total += target.rotation.size();
 		}
 		for (int c : channels)
 		{

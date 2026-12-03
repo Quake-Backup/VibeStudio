@@ -48,6 +48,15 @@ bool applyModelUvMapping(const ModelSurface &source, const QVector<int> &faces, 
 			if (source.uvPins.contains(old))
 				candidate.uvPins.insert(index);
 			appendModelVertexOriginCopy(&candidate, old);
+			if (!source.skinning.isEmpty() && old < source.skinning.first.size() && old < source.skinning.count.size())
+			{
+				candidate.skinning.first.append(candidate.skinning.influences.size());
+				const int count = source.skinning.count[old];
+				candidate.skinning.count.append(count);
+				const int first = source.skinning.first[old];
+				for (int n = 0; n < count && first + n < source.skinning.influences.size(); ++n)
+					candidate.skinning.influences.append(source.skinning.influences[first + n]);
+			}
 			for (int f = 0; f < candidate.frames.size(); ++f)
 			{
 				if (!work.step())

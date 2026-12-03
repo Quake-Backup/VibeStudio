@@ -173,6 +173,8 @@ bool transformModelUvIslands(const ModelSurface &source, const QSet<int> &faces,
 				candidate.texCoords.append(source.texCoords[vertex]);
 				if (!source.topologyVertices.isEmpty())
 					candidate.topologyVertices.append(source.topologyVertices[vertex]);
+				if (source.uvPins.contains(vertex))
+					candidate.uvPins.insert(target);
 				appendModelVertexOriginCopy(&candidate, vertex);
 				if (!source.skinning.isEmpty())
 				{

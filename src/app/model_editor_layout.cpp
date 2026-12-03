@@ -525,6 +525,8 @@ void ModelEditorDialog::showEvent(QShowEvent *event)
 void ModelEditorDialog::hideEvent(QHideEvent *event)
 {
 	QDialog::hideEvent(event);
+	if (m_gameHeldTime < 0)
+		m_gameHeldTime = m_gameShownTime;
 	if (m_gameTimer)
 		m_gameTimer->stop();
 }
@@ -594,7 +596,8 @@ void ModelEditorDialog::applyProfile(const QString &profileId, bool save)
 
 void ModelEditorDialog::applyControls(const ModelEditorControls &controls)
 {
-	const bool familyChanged = controls.layout.family != m_controls.layout.family || m_sidebarPages.value(QStringLiteral("outliner"))->parentWidget() == nullptr;
+	const auto *outliner = m_sidebarPages.value(QStringLiteral("outliner"));
+	const bool familyChanged = controls.layout.family != m_controls.layout.family || !outliner || outliner->parentWidget() == nullptr;
 	const bool layoutChanged = controls.layout.layout != m_controls.layout.layout || controls.layout.panes != m_controls.layout.panes || m_paneViews.isEmpty();
 	m_controls = controls;
 	if (m_paneViews.size() != 4 || layoutChanged)
@@ -628,7 +631,7 @@ void ModelEditorDialog::applyControls(const ModelEditorControls &controls)
 		{
 			const QSignalBlocker blocker(m_viewPreset);
 			m_viewPreset->setCurrentIndex(m_controls.layout.startInPerspective ? 4 : 0);
-			configurePane(m_preview, m_controls.layout.startInPerspective ? ModelPaneView::Perspective : ModelPaneView::Perspective, false);
+			configurePane(m_preview, ModelPaneView::Perspective, false);
 			if (!m_controls.layout.startInPerspective)
 			{
 				auto camera = m_preview->cameraControls();
@@ -878,7 +881,7 @@ void ModelEditorDialog::configurePane(ModelViewport *pane, ModelPaneView view, b
 		pane->frameModel();
 }
 
-void ModelEditorDialog::placePanes()
+void ModelEditorDialog::placePanes(bool resetMirrors)
 {
 	if (!m_paneLayout)
 		return;
@@ -891,22 +894,47 @@ void ModelEditorDialog::placePanes()
 			mirror->setObjectName(QStringLiteral("meshMirrorPane%1").arg(m_mirrors.size()));
 			mirror->setMinimumSize(paneMinimum);
 			mirror->setBackfaceCulling(false);
-			mirror->setFocusPolicy(Qt::ClickFocus);
+			mirror->setFocusPolicy(Qt::NoFocus);
 			mirror->installEventFilter(this);
 			connect(mirror, &ModelViewport::playbackRefused, this, [this](const QString &reason) { m_status->setText(reason); });
 			m_mirrors.append(mirror);
 		}
-		int next = 0;
+		// Keep mirrors already seated in non-active quadrants so switching
+		// active panes or maximising never discards their cameras.
+		QVector<ModelViewport *> freeMirrors;
+		for (auto *mirror : std::as_const(m_mirrors))
+		{
+			bool seated = false;
+			for (int quadrant = 0; quadrant < 4; ++quadrant)
+			{
+				if (quadrant != m_activePane && mirror->parentWidget() == m_paneFrames[quadrant])
+				{
+					seated = true;
+					break;
+				}
+			}
+			if (!seated)
+				freeMirrors.append(mirror);
+		}
+		int nextFree = 0;
 		for (int quadrant = 0; quadrant < 4; ++quadrant)
 		{
 			if (quadrant == m_activePane)
 				continue;
-			auto *mirror = m_mirrors[next++];
-			if (mirror->parentWidget() != m_paneFrames[quadrant])
+			auto *mirror = m_paneFrames[quadrant]->findChild<ModelViewport *>(QString(), Qt::FindDirectChildrenOnly);
+			bool newlyPlaced = false;
+			if (!mirror || mirror == m_preview)
+			{
+				if (nextFree >= freeMirrors.size())
+					continue;
+				mirror = freeMirrors[nextFree++];
 				m_paneFrames[quadrant]->layout()->addWidget(mirror);
+				newlyPlaced = true;
+			}
 			mirror->show();
 			mirror->mirrorDisplayFrom(*m_preview);
-			configurePane(mirror, m_paneViews.value(quadrant), true);
+			if (newlyPlaced || resetMirrors)
+				configurePane(mirror, m_paneViews.value(quadrant), true);
 		}
 	}
 	if (m_preview->parentWidget() != m_paneFrames[m_activePane])
@@ -931,7 +959,7 @@ void ModelEditorDialog::setViewLayout(ModelViewLayout layout)
 	}
 	m_viewLayout = layout;
 	m_maximised = false;
-	placePanes();
+	placePanes(layout == ModelViewLayout::FourViews);
 	configurePane(m_preview, layout == ModelViewLayout::FourViews ? m_paneViews.value(m_activePane) : ModelPaneView::Perspective,
 				  layout == ModelViewLayout::FourViews);
 	refreshProfileControls();
@@ -949,7 +977,7 @@ void ModelEditorDialog::toggleMaximisedView()
 	{
 		// 3ds Max's Alt+W: the active view fills the area, then returns.
 		m_maximised = !m_maximised;
-		placePanes();
+		placePanes(false);
 		return;
 	}
 	// One view: Blender's Ctrl+Space hides the panels around it.
@@ -981,8 +1009,10 @@ void ModelEditorDialog::activatePane(int quadrant, Qt::FocusReason reason)
 	m_preview->restoreNavigationState(mirrorState);
 	mirror->restoreNavigationState(previewState);
 	mirror->mirrorDisplayFrom(*m_preview);
-	placePanes();
+	placePanes(false);
 	m_paneLayout->activate();
+	m_paneFrames[quadrant]->layout()->activate();
+	m_paneFrames[previous]->layout()->activate();
 	m_preview->setFocus(reason);
 }
 

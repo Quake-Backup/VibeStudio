@@ -38,6 +38,7 @@ class ModelConstraintsDialog final : public QDialog
 	// Layer draft keys: channels 0-8 of a joint (tx ... sz), or 9 for the
 	// layer's weight keys (any joint). False with the reason shown.
 	bool setLayerKey(const QString &joint, int channel, int sample, double value);
+	bool setLayerKey(const QString &joint, int channel, const ModelPoseCurveKey &key);
 	bool removeLayerKey(const QString &joint, int channel, int sample);
 	[[nodiscard]] const ModelClipLayer &layerDraft() const
 	{

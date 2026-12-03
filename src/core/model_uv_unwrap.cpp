@@ -3,6 +3,7 @@
 #include "core/model_geometry_helpers.h"
 #include "core/model_uv.h"
 #include "core/model_uv_mapping.h"
+#include "core/model_uv_obstacles.h"
 
 #include <QCoreApplication>
 #include <QJsonArray>
@@ -265,15 +266,22 @@ bool unwrapModelUvConformal(const ModelSurface &source, const QSet<int> &faces, 
 		std::sort(boundary.begin(), boundary.end());
 		boundary.erase(std::unique(boundary.begin(), boundary.end()), boundary.end());
 		// Pins: the user's, else the two boundary corners farthest apart.
+		// If a pinned vertex was cut by an internal seam into multiple fans in
+		// the same chart, pin only its first fan so the cut can still open.
 		QVector<int> pinned;
 		QSet<QPair<float, float>> pinnedAt;
+		QSet<int> pinnedSources;
 		for (auto u = unknown.cbegin(); u != unknown.cend(); ++u)
-			if (pins.contains(fanSource[u.key()]))
+		{
+			const int sourceVertex = fanSource[u.key()];
+			if (pins.contains(sourceVertex) && !pinnedSources.contains(sourceVertex))
 			{
+				pinnedSources.insert(sourceVertex);
 				pinned.append(u.key());
-				const auto at = pins.value(fanSource[u.key()]);
+				const auto at = pins.value(sourceVertex);
 				pinnedAt.insert({at.u, at.v});
 			}
+		}
 		// One pin alone cannot fix an island's turn and scale; it is ignored.
 		// A pinned vertex on a seam inside the island has a corner on each
 		// side, both held at its one pinned UV: that is still one place.
@@ -536,8 +544,44 @@ bool unwrapModelUvConformal(const ModelSurface &source, const QSet<int> &faces, 
 		if (!loose.isEmpty())
 		{
 			ModelSurface packed;
-			if (!atlasModelUv(mapped, loose, options.frame, false, options.atlas, &packed, error, control))
-				return false;
+			bool packedAround = false;
+			if (loose.size() < count)
+			{
+				// Keep pinned islands in place and pack loose islands into the
+				// remaining free space when pinned UVs lie inside [0, 1].
+				bool pinnedInUnit = true;
+				for (int face = 0; face < mapped.triangles.size() && pinnedInUnit; ++face)
+				{
+					if (loose.contains(face))
+						continue;
+					const auto &t = mapped.triangles[face];
+					for (int corner : {t.a, t.b, t.c})
+					{
+						const auto uv = mapped.texCoords[corner];
+						if (uv.u < 0.0f || uv.u > 1.0f || uv.v < 0.0f || uv.v > 1.0f)
+							pinnedInUnit = false;
+					}
+				}
+				if (pinnedInUnit)
+				{
+					ModelMesh temporary;
+					temporary.geometryAvailable = true;
+					temporary.surfaces = {mapped};
+					temporary.frames.resize(mapped.frames.size());
+					ModelUvObstacleOptions obstacleOptions;
+					obstacleOptions.atlas = options.atlas;
+					QString aroundError;
+					if (packModelUvAround(temporary, 0, loose, obstacleOptions, &packed, &aroundError, control))
+						packedAround = true;
+					else if (!work.check())
+						return false;
+				}
+			}
+			if (!packedAround)
+			{
+				if (!atlasModelUv(mapped, loose, options.frame, false, options.atlas, &packed, error, control))
+					return false;
+			}
 			mapped = std::move(packed);
 		}
 	}

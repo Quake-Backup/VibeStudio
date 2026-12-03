@@ -25,6 +25,8 @@
 #include <QThread>
 #include <QVBoxLayout>
 
+#include <algorithm>
+
 namespace slopstudio
 {
 
@@ -224,9 +226,32 @@ bool ModelBakeDialog::start()
 	const auto cancelled = m_cancelled;
 	const ModelMesh mesh = m_mesh;
 	const int frame = m_frame;
-	m_thread = QThread::create([self, mesh, frame, surfaces, highPath, options, cancelled] {
+	const int workToken = m_workToken;
+	auto lastReported = std::make_shared<std::atomic_int>(-1);
+	m_thread = QThread::create([self, mesh, frame, surfaces, highPath, options, cancelled, workToken, lastReported] {
 		ModelWorkControl control;
 		control.cancelled = [cancelled] { return cancelled->load(); };
+		control.progress = [self, workToken, lastReported](ModelWorkPhase, int done, int total) {
+			if (total <= 0)
+				return;
+			const int perMille = std::clamp(int(qint64(done) * 1000 / total), 0, 1000);
+			int expected = lastReported->load(std::memory_order_relaxed);
+			if (perMille < 1000 && perMille - expected < 10)
+				return;
+			if (!lastReported->compare_exchange_strong(expected, perMille, std::memory_order_relaxed))
+				return;
+			QMetaObject::invokeMethod(
+				qApp, [self, workToken, perMille] {
+					if (self && self->m_workToken == workToken && self->m_thread)
+					{
+						if (self->m_progress->maximum() != 1000)
+							self->m_progress->setRange(0, 1000);
+						self->m_progress->setValue(perMille);
+						studioWorkTracker().setProgress(workToken, OperationProgress{perMille, 1000});
+					}
+				},
+				Qt::QueuedConnection);
+		};
 		auto result = std::make_shared<ModelBakeResult>();
 		QString error;
 		bool ok = true;

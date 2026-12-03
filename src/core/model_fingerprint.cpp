@@ -75,12 +75,138 @@ class GeometryHash
 	qint64 m_completed = 0;
 };
 
+bool sameFloat(float a, float b)
+{
+	return canonicalFloat(a) == canonicalFloat(b);
+}
+bool sameVec3(const ModelVec3 &a, const ModelVec3 &b)
+{
+	return sameFloat(a.x, b.x) && sameFloat(a.y, b.y) && sameFloat(a.z, b.z);
+}
+bool sameMatrix(const ModelJointMatrix &a, const ModelJointMatrix &b)
+{
+	for (int i = 0; i < 12; ++i)
+		if (!sameFloat(a.m[i], b.m[i]))
+			return false;
+	return true;
+}
+template <typename T, typename Eq>
+bool sameVec(const QVector<T> &a, const QVector<T> &b, Eq eq)
+{
+	if (a.size() != b.size())
+		return false;
+	if (a.constData() == b.constData())
+		return true;
+	for (qsizetype i = 0; i < a.size(); ++i)
+		if (!eq(a.at(i), b.at(i)))
+			return false;
+	return true;
+}
+bool sameSkinning(const ModelSurfaceSkinning &a, const ModelSurfaceSkinning &b)
+{
+	return sameVec(a.first, b.first, std::equal_to<int>{}) && sameVec(a.count, b.count, std::equal_to<int>{}) &&
+		   sameVec(a.influences, b.influences, [](const ModelJointInfluence &x, const ModelJointInfluence &y) {
+			   return x.joint == y.joint && sameFloat(x.weight, y.weight) && sameVec3(x.offset, y.offset) &&
+					  sameVec3(x.normalOffset, y.normalOffset);
+		   });
+}
+bool sameMetadataMesh(const ModelMesh &a, const ModelMesh &b)
+{
+	if (a.md2SkinSize != b.md2SkinSize || a.sourcePath != b.sourcePath || a.surfaces.size() != b.surfaces.size() ||
+		a.frames.size() != b.frames.size() || a.animations.size() != b.animations.size() || a.tags.size() != b.tags.size() ||
+		a.embeddedSkins.size() != b.embeddedSkins.size() || a.collisionBoxes.size() != b.collisionBoxes.size() ||
+		a.detailLevels != b.detailLevels || a.skinVariants != b.skinVariants || a.tagAnchors != b.tagAnchors || a.issues != b.issues)
+		return false;
+	if (a.mdl.enabled != b.mdl.enabled)
+		return false;
+	if (a.mdl.enabled)
+	{
+		if (a.mdl.skinSize != b.mdl.skinSize || a.mdl.palette != b.mdl.palette || a.mdl.paletteGenerated != b.mdl.paletteGenerated ||
+			!sameVec3(a.mdl.eyePosition, b.mdl.eyePosition) || a.mdl.flags != b.mdl.flags || a.mdl.syncType != b.mdl.syncType ||
+			!sameFloat(a.mdl.size, b.mdl.size) ||
+			!sameVec(a.mdl.frameGroups, b.mdl.frameGroups, [](const ModelMdlFrameGroup &x, const ModelMdlFrameGroup &y) {
+				return x.firstFrame == y.firstFrame && sameVec(x.intervals, y.intervals, sameFloat);
+			}))
+			return false;
+	}
+	for (qsizetype i = 0; i < a.surfaces.size(); ++i)
+	{
+		const auto &sa = a.surfaces.at(i), &sb = b.surfaces.at(i);
+		if (sa.name != sb.name || sa.skinPaths != sb.skinPaths || !sameVec(sa.topologyVertices, sb.topologyVertices, std::equal_to<int>{}) ||
+			sa.sharpEdges != sb.sharpEdges || sa.uvPins != sb.uvPins || !sameSkinning(sa.skinning, sb.skinning))
+			return false;
+	}
+	if (!sameVec(a.frames, b.frames, [](const ModelFrameInfo &x, const ModelFrameInfo &y) {
+			return x.name == y.name && sameVec3(x.origin, y.origin);
+		}))
+		return false;
+	if (!sameVec(a.animations, b.animations, [](const ModelAnimation &x, const ModelAnimation &y) {
+			return x.name == y.name && x.firstFrame == y.firstFrame && x.frameCount == y.frameCount &&
+				   x.framesPerSecond == y.framesPerSecond && x.events == y.events;
+		}))
+		return false;
+	if (!sameVec(a.tags, b.tags, [](const ModelTag &x, const ModelTag &y) {
+			if (x.name != y.name || x.frameIndex != y.frameIndex || !sameVec3(x.origin, y.origin))
+				return false;
+			for (int k = 0; k < 9; ++k)
+				if (!sameFloat(x.axis[k], y.axis[k]))
+					return false;
+			return true;
+		}))
+		return false;
+	if (!sameVec(a.embeddedSkins, b.embeddedSkins, [&](const ModelEmbeddedSkin &x, const ModelEmbeddedSkin &y) {
+			if (x.name != y.name)
+				return false;
+			if (a.mdl.enabled)
+				return x.groupFrameCount == y.groupFrameCount && x.indexedFrames == y.indexedFrames &&
+					   sameVec(x.intervals, y.intervals, sameFloat);
+			return x.image.cacheKey() == y.image.cacheKey();
+		}))
+		return false;
+	if (!sameVec(a.collisionBoxes, b.collisionBoxes, [](const ModelCollisionBox &x, const ModelCollisionBox &y) {
+			return x.name == y.name && sameVec3(x.centre, y.centre) && sameVec3(x.size, y.size) && sameVec3(x.rotation, y.rotation) &&
+				   sameVec(x.hull, y.hull, sameVec3) &&
+				   sameVec(x.framePoses, y.framePoses, [](const ModelCollisionPose &px, const ModelCollisionPose &py) {
+					   return sameVec3(px.centre, py.centre) && sameVec3(px.size, py.size) && sameVec3(px.rotation, py.rotation) &&
+							  sameVec(px.hull, py.hull, sameVec3);
+				   });
+		}))
+		return false;
+	const auto &ska = a.skeleton, &skb = b.skeleton;
+	if (ska.isEmpty() != skb.isEmpty())
+		return false;
+	if (!ska.isEmpty())
+	{
+		if (ska.sourceFormat != skb.sourceFormat || !sameVec(ska.bakedClipForFrame, skb.bakedClipForFrame, std::equal_to<int>{}) ||
+			!sameVec(ska.joints, skb.joints, [](const ModelJoint &x, const ModelJoint &y) {
+				return x.name == y.name && x.parent == y.parent && sameMatrix(x.bind, y.bind) && x.flags == y.flags && x.limits == y.limits;
+			}) ||
+			!sameVec(ska.tags, skb.tags, [](const ModelSkeletalTag &x, const ModelSkeletalTag &y) {
+				return x.name == y.name && x.joint == y.joint && sameMatrix(x.offset, y.offset);
+			}) ||
+			!sameVec(ska.clips, skb.clips, [](const ModelSkeletalClip &x, const ModelSkeletalClip &y) {
+				const auto samePoses = [](const QVector<QVector<ModelJointMatrix>> &pa, const QVector<QVector<ModelJointMatrix>> &pb) {
+					return sameVec(pa, pb, [](const QVector<ModelJointMatrix> &fa, const QVector<ModelJointMatrix> &fb) {
+						return sameVec(fa, fb, sameMatrix);
+					});
+				};
+				return x.name == y.name && x.sourcePath == y.sourcePath && x.framesPerSecond == y.framesPerSecond && x.loops == y.loops &&
+					   samePoses(x.frames, y.frames) && sameVec(x.frameMins, y.frameMins, sameVec3) &&
+					   sameVec(x.frameMaxs, y.frameMaxs, sameVec3) && x.curves == y.curves && x.events == y.events &&
+					   x.layers == y.layers && x.constraints == y.constraints && samePoses(x.base, y.base);
+			}))
+			return false;
+	}
+	return true;
+}
+
 // Keep metadata identity tied to the source serializer, including MDL
 // settings, indexed skins, material paths, poses, clips and attachment tags.
 // The packed form keeps skeletal clips and influences in a few strings.
 // Geometry is hashed separately: constructing millions of tiny JSON arrays
 // merely to detect an edit is unnecessary allocation and latency.
-QByteArray metadataBytes(const ModelMesh &mesh, QString *error, const ModelWorkControl &control)
+QByteArray metadataBytes(const ModelMesh &mesh, QString *error, const ModelWorkControl &control, const ModelStateBlocks *known = nullptr,
+						 ModelMesh *strippedOut = nullptr)
 {
 	ModelMesh metadata = mesh;
 	for (auto &surface : metadata.surfaces)
@@ -90,8 +216,17 @@ QByteArray metadataBytes(const ModelMesh &mesh, QString *error, const ModelWorkC
 		surface.uvSeams.clear();
 		surface.frames.clear();
 	}
+	if (known && !known->metadataBytes.isEmpty() && sameMetadataMesh(metadata, known->metadataMesh))
+	{
+		if (strippedOut)
+			*strippedOut = std::move(metadata);
+		return known->metadataBytes;
+	}
 	const auto json = editableModelJson(metadata, error, control, ModelSourceEncoding::Packed);
-	return json.isEmpty() ? QByteArray() : QJsonDocument(json).toJson(QJsonDocument::Compact);
+	const auto bytes = json.isEmpty() ? QByteArray() : QJsonDocument(json).toJson(QJsonDocument::Compact);
+	if (strippedOut && !bytes.isEmpty())
+		*strippedOut = std::move(metadata);
+	return bytes;
 }
 
 qint64 packedSourceBytes(const ModelMesh &mesh, qsizetype metadata)
@@ -364,7 +499,8 @@ QByteArray modelStateFingerprint(const ModelMesh &mesh, QString *error, const Mo
 
 ModelStateSummary summarizeModelState(const ModelMesh &mesh, QString *error, const ModelWorkControl &control, ModelStateBlocks *blocks)
 {
-	const auto bytes = metadataBytes(mesh, error, control);
+	ModelMesh strippedMetadata;
+	const auto bytes = metadataBytes(mesh, error, control, blocks, blocks ? &strippedMetadata : nullptr);
 	if (bytes.isEmpty())
 	{
 		return {};
@@ -457,6 +593,8 @@ ModelStateSummary summarizeModelState(const ModelMesh &mesh, QString *error, con
 	if (blocks)
 	{
 		*blocks = plan.take();
+		blocks->metadataMesh = std::move(strippedMetadata);
+		blocks->metadataBytes = bytes;
 	}
 	return summary;
 }

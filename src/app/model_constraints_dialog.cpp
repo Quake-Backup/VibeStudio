@@ -218,6 +218,7 @@ ModelConstraintsDialog::ModelConstraintsDialog(const ModelMesh &mesh, int frame,
 	m_layerWeight->setRange(0, 1);
 	m_layerWeight->setDecimals(3);
 	m_layerWeight->setSingleStep(.1);
+	m_layerWeight->setValue(1);
 	accessible(m_layerWeight, Text::tr("Layer weight"), Text::tr("How much of the layer applies, from 0 to 1."));
 	form->addRow(Text::tr("Layer weight"), m_layerWeight);
 	m_layerEnabled = new QCheckBox(Text::tr("Layer enabled"));
@@ -318,9 +319,13 @@ ModelConstraintsDialog::ModelConstraintsDialog(const ModelMesh &mesh, int frame,
 		const auto joint = m_layerJoint->currentData().toString();
 		const int channel = m_layerChannel->currentIndex();
 		const auto before = m_layerDraft;
-		if (old >= 0 && old != key.frame && !removeLayerKey(joint, channel, old))
+		if (!setLayerKey(joint, channel, key))
+		{
+			m_layerDraft = before;
+			showLayerCurve();
 			return;
-		if (!setLayerKey(joint, channel, key.frame, key.value))
+		}
+		if (old >= 0 && old != key.frame && !removeLayerKey(joint, channel, old))
 		{
 			m_layerDraft = before;
 			showLayerCurve();
@@ -332,8 +337,20 @@ ModelConstraintsDialog::ModelConstraintsDialog(const ModelMesh &mesh, int frame,
 	connect(m_clip, &QComboBox::currentIndexChanged, this, [this] { loadClip(); });
 	connect(m_constraints, &QListWidget::currentRowChanged, this, [this] { loadConstraint(); });
 	connect(m_layers, &QListWidget::currentRowChanged, this, [this] { loadLayer(); });
-	for (auto *field : {m_kind, m_joint, m_root, m_target, m_axis})
+	for (auto *field : {m_kind, m_joint, m_root, m_target, m_axis, m_layerMode})
 		connect(field, &QComboBox::currentIndexChanged, this, [this] { refresh(); });
+	for (auto *spin : {m_first, m_last})
+		connect(spin, &QSpinBox::valueChanged, this, [this] { refresh(); });
+	for (auto *spin : {m_weight, m_layerWeight})
+		connect(spin, &QDoubleSpinBox::valueChanged, this, [this] { refresh(); });
+	for (int i = 0; i < 3; ++i)
+	{
+		connect(m_point[i], &QDoubleSpinBox::valueChanged, this, [this] { refresh(); });
+		connect(m_pole[i], &QDoubleSpinBox::valueChanged, this, [this] { refresh(); });
+	}
+	for (auto *box : {m_usePole, m_enabled, m_layerEnabled})
+		connect(box, &QCheckBox::toggled, this, [this] { refresh(); });
+	connect(m_name, &QLineEdit::textChanged, this, [this] { refresh(); });
 	fitDialogToScreen(this, QSize(std::max(640, fontMetrics().averageCharWidth() * 80), 760));
 	loadClip();
 }
@@ -471,7 +488,12 @@ bool ModelConstraintsDialog::layerGroup(const QString &joint, ModelPoseCurves *g
 }
 bool ModelConstraintsDialog::setLayerKey(const QString &joint, int channel, int sample, double value)
 {
+	return setLayerKey(joint, channel, ModelPoseCurveKey{sample, value});
+}
+bool ModelConstraintsDialog::setLayerKey(const QString &joint, int channel, const ModelPoseCurveKey &key)
+{
 	const int frames = frameCount();
+	const int sample = key.frame;
 	if (clip() < 0 || channel < 0 || channel > 9 || sample < 0 || sample >= frames)
 		return false;
 	QString error;
@@ -480,9 +502,9 @@ bool ModelConstraintsDialog::setLayerKey(const QString &joint, int channel, int 
 		auto keys = m_layerDraft.weightKeys;
 		auto at = std::lower_bound(keys.begin(), keys.end(), sample, [](const ModelPoseCurveKey &k, int f) { return k.frame < f; });
 		if (at != keys.end() && at->frame == sample)
-			at->value = value;
+			*at = key;
 		else
-			keys.insert(at, ModelPoseCurveKey{sample, value});
+			keys.insert(at, key);
 		if (!validModelWeightKeys(keys, frames, &error))
 		{
 			m_status->setText(error, LiveStatus::Problem);
@@ -503,7 +525,7 @@ bool ModelConstraintsDialog::setLayerKey(const QString &joint, int channel, int 
 		o.joint = joint;
 		o.channel = channel;
 		o.frame = sample;
-		o.key = ModelPoseCurveKey{sample, value};
+		o.key = key;
 		if (!editModelCurveGroup(&group, frames, o, &error))
 		{
 			m_status->setText(error, LiveStatus::Problem);

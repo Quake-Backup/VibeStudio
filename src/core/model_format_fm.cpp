@@ -359,7 +359,12 @@ void decodeHereticFm(const QByteArray& bytes, ModelMesh* mesh, const ModelWorkCo
 		info.mins = frameTranslate.at(frame);
 		info.maxs = ModelVec3{frameScale.at(frame).x * 255.0f + info.mins.x, frameScale.at(frame).y * 255.0f + info.mins.y,
 			frameScale.at(frame).z * 255.0f + info.mins.z};
-		info.origin = ModelVec3{(info.mins.x + info.maxs.x) * 0.5f, (info.mins.y + info.maxs.y) * 0.5f, (info.mins.z + info.maxs.z) * 0.5f};
+		if (!isFinite(info.maxs)) {
+			mesh->error = QCoreApplication::translate("SlopStudioModelMesh", "A Heretic II FM frame scale overflows finite coordinates.");
+			return;
+		}
+		info.origin = ModelVec3{float((double(info.mins.x) + double(info.maxs.x)) * 0.5), float((double(info.mins.y) + double(info.maxs.y)) * 0.5),
+			float((double(info.mins.z) + double(info.maxs.z)) * 0.5)};
 		mesh->frames.append(info);
 	}
 

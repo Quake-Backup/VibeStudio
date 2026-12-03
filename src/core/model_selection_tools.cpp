@@ -754,23 +754,41 @@ bool selectModelComponents(const ModelMesh &mesh, const ModelSelection &current,
 				}
 				return angleDegrees(n, seed.cross) <= request.threshold;
 			};
+			QVector<double> sortedAreas;
+			if (similarity == ModelSimilarity::Area)
+			{
+				sortedAreas.reserve(faceSeeds.size());
+				for (const auto &seed : std::as_const(faceSeeds))
+					sortedAreas.append(seed.area);
+				std::sort(sortedAreas.begin(), sortedAreas.end());
+			}
+			const double ratio = request.threshold / 100.0;
 			for (int face = 0; face < surface.triangles.size(); ++face)
 			{
 				if (!work.step())
 					return false;
 				const P3 n = c.faceCross(face);
-				const double area = length(n);
+				if (similarity == ModelSimilarity::Area)
+				{
+					const double area = length(n);
+					const double low = area / (1.0 + ratio);
+					const auto it = std::lower_bound(sortedAreas.cbegin(), sortedAreas.cend(), low);
+					bool match = false;
+					if (it != sortedAreas.cend() && std::abs(area - *it) <= *it * ratio)
+						match = true;
+					else if (it != sortedAreas.cbegin() && std::abs(area - *(it - 1)) <= *(it - 1) * ratio)
+						match = true;
+					if (match)
+						selected.faces.insert(face);
+					continue;
+				}
 				const P3 faceUnit = unitVector(n);
 				const P3 centre = similarity == ModelSimilarity::Coplanar ? c.centroid(face) : P3{0, 0, 0};
 				for (const auto &seed : std::as_const(faceSeeds))
 				{
-					bool match = false;
-					if (similarity == ModelSimilarity::Normal)
-						match = withinAngle(n, faceUnit, seed);
-					else if (similarity == ModelSimilarity::Area)
-						match = std::abs(area - seed.area) <= seed.area * request.threshold / 100;
-					else
-						match = withinAngle(n, faceUnit, seed) && std::abs(dot(seed.unit, centre - seed.centroid)) <= tolerance;
+					const bool match = similarity == ModelSimilarity::Normal
+										   ? withinAngle(n, faceUnit, seed)
+										   : (withinAngle(n, faceUnit, seed) && std::abs(dot(seed.unit, centre - seed.centroid)) <= tolerance);
 					if (match)
 					{
 						selected.faces.insert(face);
@@ -812,7 +830,13 @@ bool selectModelComponents(const ModelMesh &mesh, const ModelSelection &current,
 				{
 					EdgeSeed measured;
 					std::array<double, 6> key{};
-					if (similarity == ModelSimilarity::Length || similarity == ModelSimilarity::Direction)
+					if (similarity == ModelSimilarity::Length)
+					{
+						measured.direction = c.position(seed.second) - c.position(seed.first);
+						measured.length = length(measured.direction);
+						key[0] = measured.length;
+					}
+					else if (similarity == ModelSimilarity::Direction)
 					{
 						measured.direction = c.position(seed.second) - c.position(seed.first);
 						measured.length = length(measured.direction);
@@ -826,31 +850,68 @@ bool selectModelComponents(const ModelMesh &mesh, const ModelSelection &current,
 						edgeSeeds.append(measured);
 				}
 			}
+			QVector<double> sortedScalar;
+			bool hasNegativeAngle = false;
+			if (similarity == ModelSimilarity::Length)
+			{
+				sortedScalar.reserve(edgeSeeds.size());
+				for (const auto &seed : std::as_const(edgeSeeds))
+					sortedScalar.append(seed.length);
+				std::sort(sortedScalar.begin(), sortedScalar.end());
+			}
+			else if (similarity == ModelSimilarity::FaceAngle)
+			{
+				sortedScalar.reserve(edgeSeeds.size());
+				for (const auto &seed : std::as_const(edgeSeeds))
+				{
+					if (seed.angle < 0)
+						hasNegativeAngle = true;
+					else
+						sortedScalar.append(seed.angle);
+				}
+				std::sort(sortedScalar.begin(), sortedScalar.end());
+			}
+			const double ratio = request.threshold / 100.0;
 			QSet<ModelEdge> matched;
 			for (auto it = c.indexEdges.cbegin(); it != c.indexEdges.cend(); ++it)
 			{
 				if (!work.step())
 					return false;
 				const auto e = it.key();
-				const P3 d = c.position(e.second) - c.position(e.first);
-				const double edgeLength = length(d);
-				const double angle = similarity == ModelSimilarity::FaceAngle ? dihedral(e) : 0;
+				if (similarity == ModelSimilarity::Length)
+				{
+					const double edgeLength = length(c.position(e.second) - c.position(e.first));
+					const double low = edgeLength / (1.0 + ratio);
+					const auto pos = std::lower_bound(sortedScalar.cbegin(), sortedScalar.cend(), low);
+					if ((pos != sortedScalar.cend() && std::abs(edgeLength - *pos) <= *pos * ratio) ||
+						(pos != sortedScalar.cbegin() && std::abs(edgeLength - *(pos - 1)) <= *(pos - 1) * ratio))
+						matched.insert(e);
+					continue;
+				}
+				if (similarity == ModelSimilarity::FaceAngle)
+				{
+					const double angle = dihedral(e);
+					if (angle < 0)
+					{
+						if (hasNegativeAngle)
+							matched.insert(e);
+					}
+					else
+					{
+						const auto pos = std::lower_bound(sortedScalar.cbegin(), sortedScalar.cend(), angle - request.threshold);
+						if (pos != sortedScalar.cend() && std::abs(angle - *pos) <= request.threshold)
+							matched.insert(e);
+					}
+					continue;
+				}
+				const P3 d = similarity == ModelSimilarity::Direction ? (c.position(e.second) - c.position(e.first)) : P3{0, 0, 0};
 				const bool seam = similarity == ModelSimilarity::Seam && seamed(e);
 				for (const auto &seed : std::as_const(edgeSeeds))
 				{
 					const P3 sd = seed.direction;
-					bool match = false;
-					if (similarity == ModelSimilarity::Length)
-						match = std::abs(edgeLength - seed.length) <= seed.length * request.threshold / 100;
-					else if (similarity == ModelSimilarity::Direction)
-						match = std::min(angleDegrees(d, sd), angleDegrees(d, sd * -1.0)) <= request.threshold;
-					else if (similarity == ModelSimilarity::FaceAngle)
-					{
-						const double a = angle, b = seed.angle;
-						match = (a < 0) == (b < 0) && std::abs(a - b) <= request.threshold;
-					}
-					else
-						match = seam == seed.seam;
+					const bool match = similarity == ModelSimilarity::Direction
+										   ? std::min(angleDegrees(d, sd), angleDegrees(d, sd * -1.0)) <= request.threshold
+										   : (seam == seed.seam);
 					if (match)
 					{
 						matched.insert(e);
@@ -890,6 +951,12 @@ bool selectModelComponents(const ModelMesh &mesh, const ModelSelection &current,
 						vertexSeeds.append(measured);
 				}
 			}
+			QSet<qsizetype> wantedValences;
+			if (!byNormal)
+			{
+				for (const auto &seed : std::as_const(vertexSeeds))
+					wantedValences.insert(seed.valence);
+			}
 			QSet<int> matched;
 			for (int g = 0; g < surface.vertexCount; ++g)
 			{
@@ -897,12 +964,16 @@ bool selectModelComponents(const ModelMesh &mesh, const ModelSelection &current,
 					return false;
 				if (topology.group(g) != g)
 					continue;
-				const P3 normal = byNormal ? c.groupNormal(g) : P3{0, 0, 0};
-				const qsizetype valence = byNormal ? 0 : adjacency.value(g).size();
+				if (!byNormal)
+				{
+					if (wantedValences.contains(adjacency.value(g).size()))
+						matched.insert(g);
+					continue;
+				}
+				const P3 normal = c.groupNormal(g);
 				for (const auto &seed : std::as_const(vertexSeeds))
 				{
-					const bool match = byNormal ? angleDegrees(normal, seed.normal) <= request.threshold : valence == seed.valence;
-					if (match)
+					if (angleDegrees(normal, seed.normal) <= request.threshold)
 					{
 						matched.insert(g);
 						break;

@@ -13,11 +13,13 @@
 #include <algorithm>
 #include <cmath>
 
-// Retargeting transfers each mapped joint's parent-local rotation relative to
-// its bind, R_t = Rbind_t * Rbind_s^-1 * R_s, the common bind-compensated
-// rotation transfer (as described for example in the Blender and Maya
-// retargeting documentation); destination bone lengths come from its bind and
-// only the root's motion is carried, scaled. Original SlopStudio code.
+// Retargeting transfers each mapped joint's world-space rotation delta from
+// its bind pose via bind-space conjugation,
+// R_d = P_d^-1 * (P_s * R_s * B_s^-1 * P_s^-1) * P_d * B_d,
+// preserving world rotation axes across rigs with differing bind orientations
+// (reducing to R_d = R_s when bind orientations match); destination bone
+// lengths come from its bind and only the root's motion is carried, scaled.
+// Original SlopStudio code.
 
 namespace slopstudio
 {
@@ -47,6 +49,19 @@ double height(const ModelJointMatrix &bind)
 {
 	const auto t = modelJointTranslation(bind);
 	return std::sqrt(double(t.x) * t.x + double(t.y) * t.y + double(t.z) * t.z);
+}
+double spanZ(const QVector<ModelJointMatrix> &binds)
+{
+	if (binds.isEmpty())
+		return 0;
+	double low = modelJointTranslation(binds.first()).z, high = low;
+	for (const auto &bind : binds)
+	{
+		const double z = modelJointTranslation(bind).z;
+		low = std::min(low, z);
+		high = std::max(high, z);
+	}
+	return high - low;
 }
 struct Prepared
 {
@@ -164,7 +179,20 @@ bool prepare(const ModelMesh &mesh, const ModelClipImportOptions &o, Prepared *r
 	}
 	if (o.retarget && p.root >= 0)
 	{
-		const double sourceHeight = height(p.clip.rig[p.source[p.root]].bind), destinationHeight = height(skeleton.joints[p.root].bind);
+		double sourceHeight = height(p.clip.rig[p.source[p.root]].bind);
+		double destinationHeight = height(skeleton.joints[p.root].bind);
+		if (sourceHeight <= 1e-6 || destinationHeight <= 1e-6)
+		{
+			QVector<ModelJointMatrix> sourceBinds, destBinds;
+			sourceBinds.reserve(p.clip.rig.size());
+			for (const auto &j : p.clip.rig)
+				sourceBinds.append(j.bind);
+			destBinds.reserve(skeleton.joints.size());
+			for (const auto &j : skeleton.joints)
+				destBinds.append(j.bind);
+			sourceHeight = spanZ(sourceBinds);
+			destinationHeight = spanZ(destBinds);
+		}
 		p.rootScale = o.rootScale > 0 ? o.rootScale : sourceHeight > 1e-6 && destinationHeight > 1e-6 ? destinationHeight / sourceHeight : 1;
 	}
 	if (plan)
@@ -214,8 +242,15 @@ bool samples(const ModelSkeleton &skeleton, const ModelClipImportOptions &o, con
 				continue;
 			}
 			const auto sourceBind = bindLocal(p.clip.rig, p.sourceIndex, p.source[d]);
-			const auto rotation = modelQuatNormalized(modelQuatMultiply(
-				modelJointRotation(destinationBind[d]), modelQuatMultiply(modelQuatConjugate(modelJointRotation(sourceBind)), modelJointRotation(copied))));
+			const auto &sourceParentName = p.clip.rig[p.source[d]].parent;
+			const int sourceParentIdx = sourceParentName.isEmpty() ? -1 : p.sourceIndex.value(sourceParentName, -1);
+			const int destParentIdx = skeleton.joints[d].parent;
+			const ModelQuat sourceParentRot = sourceParentIdx < 0 ? ModelQuat{} : modelJointRotation(p.clip.rig[sourceParentIdx].bind);
+			const ModelQuat destParentRot = destParentIdx < 0 ? ModelQuat{} : modelJointRotation(skeleton.joints[destParentIdx].bind);
+			const ModelQuat sourceDeltaLocal = modelQuatMultiply(modelJointRotation(copied), modelQuatConjugate(modelJointRotation(sourceBind)));
+			const ModelQuat worldDelta = modelQuatMultiply(sourceParentRot, modelQuatMultiply(sourceDeltaLocal, modelQuatConjugate(sourceParentRot)));
+			const ModelQuat destDeltaLocal = modelQuatMultiply(modelQuatConjugate(destParentRot), modelQuatMultiply(worldDelta, destParentRot));
+			const auto rotation = modelQuatNormalized(modelQuatMultiply(destDeltaLocal, modelJointRotation(destinationBind[d])));
 			auto translation = modelJointTranslation(destinationBind[d]);
 			if (p.translation[d])
 				translation = modelJointTranslation(copied);

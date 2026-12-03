@@ -364,6 +364,8 @@ bool ModelSkinPaintDialog::beginStroke(QPointF point)
 	m_pending = {};
 	m_pending.brush = brush();
 	m_pending.samples = {point};
+	m_pending.hasProjection = true;
+	m_pending.projection = m_view.projection;
 	repaintStroke({});
 	return true;
 }
@@ -418,8 +420,11 @@ void ModelSkinPaintDialog::repaintStroke(const QVector<QPointF> &added)
 		return;
 	}
 	m_skin = m_session.skin();
-	m_canvas->image = preview();
-	m_canvas->update();
+	if (!m_viewStroke)
+	{
+		m_canvas->image = preview();
+		m_canvas->update();
+	}
 	if (skinChanged)
 		skinChanged(m_skin);
 }
@@ -444,6 +449,15 @@ bool ModelSkinPaintDialog::finishStroke(bool commit)
 	m_strokes.append(m_pending);
 	m_redo.clear();
 	m_redoStrokes.clear();
+	constexpr qint64 kUndoByteBudget = 128LL * 1024 * 1024;
+	qint64 undoBytes = 0;
+	for (const QImage &entry : std::as_const(m_undo))
+		undoBytes += entry.sizeInBytes();
+	while (m_undo.size() > 1 && undoBytes > kUndoByteBudget)
+	{
+		undoBytes -= m_undo.first().sizeInBytes();
+		m_undo.removeFirst();
+	}
 	refresh();
 	return true;
 }

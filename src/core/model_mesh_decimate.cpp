@@ -204,13 +204,22 @@ bool decimate(ModelMesh *mesh, const ModelEdit &edit, ModelSelection *selection,
 			else
 				movedFaces.append(face);
 		}
-		if (removedFaces.isEmpty() || opposite.size() != removedFaces.size())
+		if (removedFaces.isEmpty() || opposite.size() != removedFaces.size() || int(live.size()) <= removedFaces.size())
 			continue;
 		const auto shared = neighbours[u] & neighbours[v];
 		if (shared != opposite)
 			continue;
 		bool valid = true;
 		QVector<ModelTriangle> replacements;
+		replacements.reserve(movedFaces.size());
+		const auto frameOk = [&](int frame, const ModelTriangle &before, const ModelTriangle &after) -> bool
+		{
+			const auto &pos = surface.frames[frame].positions;
+			if (collapsedTriangle(pos[after.a], pos[after.b], pos[after.c]))
+				return false;
+			const P3 oldNormal = unit(faceCross(surface, frame, before)), newNormal = unit(faceCross(surface, frame, after));
+			return dot(oldNormal, newNormal) > 0.05;
+		};
 		for (int face : std::as_const(movedFaces))
 		{
 			const auto before = surface.triangles[face];
@@ -221,17 +230,28 @@ bool decimate(ModelMesh *mesh, const ModelEdit &edit, ModelSelection *selection,
 				after.b = v;
 			else
 				after.c = v;
-			if (live.count(sortedCorners(after)) || collapsedInAnyFrame(surface, after))
+			if (live.count(sortedCorners(after)))
 			{
 				valid = false;
 				break;
 			}
-			for (int frame = 0; frame < frameCount && valid; ++frame)
+			// Fail fast on frame 0 and endpoints before checking every frame.
+			if (!frameOk(0, before, after) || (frameCount > 1 && !frameOk(frameCount - 1, before, after)) ||
+				(frameCount > 2 && !frameOk(frameCount / 2, before, after)))
 			{
-				const P3 oldNormal = unit(faceCross(surface, frame, before)), newNormal = unit(faceCross(surface, frame, after));
-				if (dot(oldNormal, newNormal) <= 0.05)
+				valid = false;
+				break;
+			}
+			const int mid = frameCount / 2;
+			for (int frame = 1; frame + 1 < frameCount && valid; ++frame)
+			{
+				if (frame == mid)
+					continue;
+				if (!frameOk(frame, before, after))
 					valid = false;
 			}
+			if (!valid)
+				break;
 			replacements.append(after);
 		}
 		if (!valid)

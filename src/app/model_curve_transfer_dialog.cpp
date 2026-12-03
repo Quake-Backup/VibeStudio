@@ -337,9 +337,32 @@ void ModelCurveTransferDialog::controls()
 void ModelCurveTransferDialog::showPreview()
 {
 	// Clips outside the working set preview one skinned sample at a time.
-	int frame = -1;
-	m_preview->setMesh(modelSkeletalSamplePreview(m_ready && m_view->currentIndex() == 0 ? m_result : m_source, to(), m_sample->value(), &frame), true);
-	m_preview->setFrame(std::max(0, frame));
+	const int clip = to();
+	const int sample = m_sample->value();
+	const bool showResult = m_ready && m_view->currentIndex() == 0;
+	const auto &mesh = showResult ? m_result : m_source;
+	const auto &map = mesh.skeleton.bakedClipForFrame;
+	const int first = clip >= 0 && map.size() == mesh.frames.size() ? int(map.indexOf(clip)) : -1;
+	if (first >= 0 && sample >= 0 && first + sample < map.size() && map.at(first + sample) == clip)
+	{
+		if (!m_previewBaked || m_previewShowingResult != showResult || m_previewClip != clip)
+		{
+			m_preview->setMesh(mesh, true);
+			m_previewBaked = true;
+			m_previewShowingResult = showResult;
+			m_previewClip = clip;
+		}
+		m_preview->setFrame(first + sample);
+	}
+	else
+	{
+		int frame = -1;
+		m_preview->setMesh(modelSkeletalSamplePreview(mesh, clip, sample, &frame), true);
+		m_preview->setFrame(std::max(0, frame));
+		m_previewBaked = false;
+		m_previewShowingResult = showResult;
+		m_previewClip = clip;
+	}
 }
 void ModelCurveTransferDialog::review()
 {
@@ -391,6 +414,7 @@ void ModelCurveTransferDialog::review()
 	m_result = std::move(candidate);
 	m_reviewed = std::move(operation);
 	m_ready = true;
+	m_previewBaked = false;
 	m_report->setReport(report);
 	if (m_report->rowCount())
 		m_results->setCurrentIndex(m_report->index(0, 0));

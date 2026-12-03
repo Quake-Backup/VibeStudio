@@ -301,6 +301,11 @@ bool setModelQuatKey(ModelPoseCurves *group, const ModelPoseQuatKey &key, int fr
 {
 	if (!group || !modelPoseCurvesUseQuaternion(*group))
 		return fail(error, Text::tr("Convert the joint's rotation to quaternion keys before setting quaternion keys."));
+	for (double component : key.value)
+		if (!std::isfinite(component))
+			return fail(error, Text::tr("Quaternion rotation keys must be finite."));
+	if (!(dot(key.value, key.value) > 1e-24))
+		return fail(error, Text::tr("Quaternion rotation keys must be nonzero."));
 	auto candidate = *group;
 	auto normalisedKey = key;
 	normalisedKey.value = normalised(key.value);
@@ -362,10 +367,13 @@ bool modelQuatKeysFromJson(const QJsonValue &value, int frameCount, QVector<Mode
 	for (const auto &entry : value.toArray())
 	{
 		const auto key = entry.toArray();
-		if (key.size() != 6 || !key[0].isDouble() || std::floor(key[0].toDouble()) != key[0].toDouble())
+		if (key.size() != 6 || !key[0].isDouble())
+			return false;
+		const double frame = key[0].toDouble();
+		if (!std::isfinite(frame) || frame < 0 || frame >= frameCount || std::floor(frame) != frame)
 			return false;
 		ModelPoseQuatKey parsed;
-		parsed.frame = key[0].toInt();
+		parsed.frame = int(frame);
 		for (int i = 0; i < 4; ++i)
 		{
 			if (!key[1 + i].isDouble())

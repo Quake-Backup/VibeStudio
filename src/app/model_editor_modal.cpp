@@ -270,6 +270,8 @@ bool ModelEditorTools::beginModal(ModelModalOperator op, const QPointF &pointer,
 		return true;
 	}
 	const auto &mesh = m_editor->m_document.mesh();
+	if (mesh.frames.isEmpty() || mesh.surfaces.isEmpty())
+		return false;
 	auto modal = std::make_unique<Modal>();
 	modal->op = op;
 	modal->start = modal->pointer = modal->lastActual = pointer;
@@ -349,28 +351,36 @@ bool ModelEditorTools::beginModal(ModelModalOperator op, const QPointF &pointer,
 	{
 		modal->selection = selectionFor(ModelEditKind::SlideEdges);
 		ModelEdgeSlidePlan plan;
-		const auto &surface = mesh.surfaces[modal->selection.surface];
-		if (planModelEdgeSlide(surface, modal->selection.edges, frame, ModelMeshToolOptions{}.maxAngle, &plan, &refusal))
+		if (modal->selection.surface < 0 || modal->selection.surface >= mesh.surfaces.size())
+			refusal = Text::tr("Choose a valid surface before sliding edges.");
+		else
 		{
-			double longest = 0;
-			for (const auto &entry : plan.vertices)
+			const auto &surface = mesh.surfaces[modal->selection.surface];
+			if (frame < surface.frames.size() &&
+				planModelEdgeSlide(surface, modal->selection.edges, frame, ModelMeshToolOptions{}.maxAngle, &plan, &refusal))
 			{
-				QPointF origin;
-				if (!m_viewport->projectToView(surface.frames[frame].positions[entry.vertex], &origin))
-					continue;
-				for (int side = 0; side < 2; ++side)
+				const auto &positions = surface.frames[frame].positions;
+				double longest = 0;
+				for (const auto &entry : plan.vertices)
 				{
-					QPointF target;
-					if (entry.rails[side] < 0 || !m_viewport->projectToView(surface.frames[frame].positions[entry.rails[side]], &target))
+					QPointF origin;
+					if (entry.vertex < 0 || entry.vertex >= positions.size() || !m_viewport->projectToView(positions[entry.vertex], &origin))
 						continue;
-					modal->guides.append(QLineF(origin, target));
-					const QPointF direction = (target - origin) * (side == 0 ? 1 : -1);
-					const double pixels = std::hypot(direction.x(), direction.y());
-					if (pixels > longest && pixels > 4)
+					for (int side = 0; side < 2; ++side)
 					{
-						longest = pixels;
-						modal->slideVector = direction / pixels;
-						modal->slidePixels = std::max(32.0, pixels);
+						QPointF target;
+						if (entry.rails[side] < 0 || entry.rails[side] >= positions.size() ||
+							!m_viewport->projectToView(positions[entry.rails[side]], &target))
+							continue;
+						modal->guides.append(QLineF(origin, target));
+						const QPointF direction = (target - origin) * (side == 0 ? 1 : -1);
+						const double pixels = std::hypot(direction.x(), direction.y());
+						if (pixels > longest && pixels > 4)
+						{
+							longest = pixels;
+							modal->slideVector = direction / pixels;
+							modal->slidePixels = std::max(32.0, pixels);
+						}
 					}
 				}
 			}
@@ -837,8 +847,20 @@ void ModelEditorTools::typeModal(const QString &text)
 	if (m.op == ModelModalOperator::Knife && !m.knifeAngle) return;
 	if (m.op == ModelModalOperator::LoopCut)
 	{
+		if (text == QStringLiteral("\b"))
+			m.typed.chop(1);
+		else
+		{
+			for (QChar c : text)
+			{
+				if (c.isDigit())
+					m.typed += c;
+			}
+		}
+		if (m.typed.size() > 4)
+			m.typed = m.typed.right(4);
 		bool ok = false;
-		const int cuts = text.toInt(&ok);
+		const int cuts = m.typed.toInt(&ok);
 		if (ok && cuts > 0)
 			m.cuts = std::clamp(cuts, 1, 64);
 		updateModalPreview();
@@ -910,6 +932,8 @@ void ModelEditorTools::updateModalPreview()
 	}
 	auto &m = *m_modal;
 	const auto &mesh = m_editor->m_document.mesh();
+	if (mesh.frames.isEmpty())
+		return;
 	const int frame = std::clamp(m_editor->m_frame->currentIndex(), 0, int(mesh.frames.size()) - 1);
 	const bool snapping = m_editor->m_snapTranslation->isChecked() != held(m.modifiers, m_controls.transform.snapModifiers);
 	bool typedOk = false;
@@ -924,8 +948,20 @@ void ModelEditorTools::updateModalPreview()
 		*ok = true;
 		if (hasTyped)
 		{
-			const int axis = m.axis >= 0 ? (m.plane ? (m.axis + 1) % 3 : m.axis) : 0;
-			return scale(axisDirection(axis), typed);
+			if (m.axis >= 0)
+			{
+				const int axis = m.plane ? (m.axis + 1) % 3 : m.axis;
+				return scale(axisDirection(axis), typed);
+			}
+			V a, b;
+			if (planeHit(startRay, m.pivot, freeNormal, &a) && planeHit(ray, m.pivot, freeNormal, &b))
+			{
+				const V dragged = sub(b, a);
+				const double dist = length(dragged);
+				if (dist > 1e-6)
+					return scale(dragged, typed / dist);
+			}
+			return scale(axisDirection(0), typed);
 		}
 		if (m.axis >= 0 && !m.plane)
 		{
@@ -1146,7 +1182,8 @@ void ModelEditorTools::updateModalPreview()
 		else if (m.op == ModelModalOperator::Rotate)
 		{
 			double degrees = hasTyped ? typed : m.angle * 180 / std::numbers::pi;
-			V axis = m.axis >= 0 && !m.plane ? axisDirection(m.axis) : scale(forward, -1);
+			// Rotating in the plane perpendicular to an axis (Shift+X/Y/Z) turns about that axis.
+			V axis = m.axis >= 0 ? axisDirection(m.axis) : scale(forward, -1);
 			if (!hasTyped && dot(axis, forward) > 0)
 				degrees = -degrees;
 			V target{};
@@ -1162,9 +1199,7 @@ void ModelEditorTools::updateModalPreview()
 			}
 			else if (snapping)
 				degrees = snapValue(degrees, m_editor->m_rotationGrid->value());
-			if (m.axis >= 0 && !m.plane && !m.local)
-				(m.axis == 0 ? edit.rotation.x : m.axis == 1 ? edit.rotation.y : edit.rotation.z) = float(degrees);
-			else if (m.axis >= 0 && !m.plane && m.local)
+			if (m.axis >= 0)
 				(m.axis == 0 ? edit.rotation.x : m.axis == 1 ? edit.rotation.y : edit.rotation.z) = float(degrees);
 			else
 			{
@@ -1750,7 +1785,7 @@ bool ModelEditorTools::handleModalKey(QKeyEvent *event)
 		constrainModal(key - Qt::Key_X, modifiers & Qt::ShiftModifier);
 	else if (key == Qt::Key_Backspace)
 		typeModal(QStringLiteral("\b"));
-	else if (key == Qt::Key_Minus && m_modal->op != ModelModalOperator::LoopCut)
+	else if (key == Qt::Key_Minus && m_modal->op != ModelModalOperator::LoopCut && m_modal->op != ModelModalOperator::BevelEdges)
 		typeModal(QStringLiteral("-"));
 	else if ((key == Qt::Key_Plus || key == Qt::Key_Equal || key == Qt::Key_PageUp) && m_modal)
 		adjustModal(1);
@@ -2008,8 +2043,23 @@ bool ModelEditorTools::handleMouse(QMouseEvent *event)
 			m_viewport->update();
 			return true;
 		}
-		if (m_circleMode || m_modal || m_showGizmo)
+		if (m_circleMode || m_modal)
 			m_viewport->update();
+		else if (m_showGizmo)
+		{
+			bool positive = true;
+			const int axis = m_paintedGizmo.contains(point) ? gizmoAxisAt(point, &positive) : -1;
+			const int hovered = axis >= 0 ? axis * 2 + int(positive) : -1;
+			if (hovered != m_hoveredGizmo)
+			{
+				m_hoveredGizmo = hovered;
+				if (hovered >= 0)
+					m_viewport->setCursor(Qt::PointingHandCursor);
+				else
+					m_viewport->unsetCursor();
+				m_viewport->update();
+			}
+		}
 		return false;
 	}
 	case QEvent::MouseButtonRelease:
@@ -2122,8 +2172,7 @@ bool ModelEditorTools::handleMouse(QMouseEvent *event)
 ModelNavigationGizmo ModelEditorTools::navigationGizmo()
 {
 	ModelNavigationGizmo gizmo;
-	QPointF origin;
-	if (!m_showGizmo || !m_viewport->hasMesh() || !m_viewport->projectToView(m_cursor, &origin))
+	if (!m_showGizmo || !m_viewport->hasMesh())
 		return gizmo;
 	// The heads-up font sets the size, so the gizmo grows with the text; the
 	// letters fit inside their bubbles.
@@ -2179,15 +2228,16 @@ ModelNavigationGizmo ModelEditorTools::navigationGizmo()
 	const QPointF centre = gizmo.bounds.center();
 	const double arm = gizmo.bubbleRadius * 3;
 	const auto forward = m_viewport->viewForward();
+	ModelVec3 right{}, up{};
+	m_viewport->viewAxes(&right, &up);
 	for (int axis = 0; axis < 3; ++axis)
 	{
-		QPointF tip;
-		if (!m_viewport->projectToView(add(m_cursor, scale(axisVector(axis), worldPerPixel(m_cursor) * 40)), &tip))
-			continue;
-		// About a unit long for an axis across the view, shorter as it turns away.
-		const QPointF direction = (tip - origin) / 40.0;
+		const V v = axisVector(axis);
+		// Project world axes onto the camera basis so the gizmo stays upright
+		// and undistorted regardless of where the 3D cursor sits.
+		const QPointF direction(dot(v, right), -dot(v, up));
 		for (const bool positive : {true, false})
-			gizmo.bubbles.append({axis, positive, centre + direction * arm * (positive ? 1 : -1), dot(axisVector(axis), forward) * (positive ? 1 : -1)});
+			gizmo.bubbles.append({axis, positive, centre + direction * arm * (positive ? 1 : -1), dot(v, forward) * (positive ? 1 : -1)});
 	}
 	std::sort(gizmo.bubbles.begin(), gizmo.bubbles.end(), [](const auto &a, const auto &b) { return a.depth > b.depth; });
 	return gizmo;
@@ -2215,11 +2265,12 @@ void ModelEditorTools::paintOverlay(QPainter &painter)
 	painter.setRenderHint(QPainter::Antialiasing, true);
 	const QColor accent = m_viewport->palette().highlight().color();
 	// Region selection gestures.
-	if (m_regionDragging && m_pressButton == Qt::LeftButton)
+	if (m_regionDragging && (m_pressButton == Qt::LeftButton || m_subtractDragging))
 	{
-		QPen pen(accent, 1.5, Qt::DashLine);
+		const QColor boxColour = m_subtractDragging ? QColor(220, 80, 70) : accent;
+		QPen pen(boxColour, 1.5, Qt::DashLine);
 		painter.setPen(pen);
-		QColor fill = accent;
+		QColor fill = boxColour;
 		fill.setAlpha(36);
 		painter.setBrush(fill);
 		painter.drawRect(QRectF(m_pressPoint, m_pointer).normalized());
@@ -2329,12 +2380,15 @@ void ModelEditorTools::paintOverlay(QPainter &painter)
 		painter.setFont(font);
 		for (const auto &bubble : gizmo.bubbles)
 		{
+			const bool hovered = m_hoveredGizmo == bubble.axis * 2 + int(bubble.positive);
 			QColor colour = axisColours[bubble.axis];
+			if (hovered)
+				colour = colour.lighter(120);
 			if (bubble.positive)
 			{
-				painter.setPen(QPen(colour, 2));
+				painter.setPen(QPen(colour, hovered ? 2.5 : 2.0));
 				painter.drawLine(centre, bubble.at);
-				painter.setPen(Qt::NoPen);
+				painter.setPen(hovered ? QPen(Qt::white, 1.5) : Qt::NoPen);
 				painter.setBrush(colour);
 				painter.drawEllipse(bubble.at, r, r);
 				painter.setPen(Qt::black);
@@ -2343,9 +2397,9 @@ void ModelEditorTools::paintOverlay(QPainter &painter)
 			else
 			{
 				// The far end of an axis: smaller and darker, the same target size.
-				colour.setAlpha(150);
-				painter.setPen(QPen(colour, 1.5));
-				painter.setBrush(colour.darker(160));
+				colour.setAlpha(hovered ? 220 : 150);
+				painter.setPen(QPen(hovered ? Qt::white : colour, 1.5));
+				painter.setBrush(hovered ? colour : colour.darker(160));
 				painter.drawEllipse(bubble.at, r * 0.75, r * 0.75);
 			}
 		}

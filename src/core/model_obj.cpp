@@ -663,8 +663,97 @@ class Reader
 	}
 	QString sourceDirectory() const
 	{
-		const auto slash = mesh.sourcePath.lastIndexOf(QLatin1Char('/'));
-		return slash < 0 ? QString() : mesh.sourcePath.left(slash);
+		QString normalized = mesh.sourcePath;
+		normalized.replace(QLatin1Char('\\'), QLatin1Char('/'));
+		const auto slash = normalized.lastIndexOf(QLatin1Char('/'));
+		return slash < 0 ? QString() : normalized.left(slash);
+	}
+	// Splits the first whitespace-delimited key and trimmed remainder (supports spaces and tabs).
+	static void splitMtlStatement(const QString &line, QString *key, QString *value)
+	{
+		qsizetype split = 0;
+		while (split < line.size() && !line.at(split).isSpace())
+		{
+			++split;
+		}
+		*key = line.left(split);
+		*value = line.mid(split).trimmed();
+	}
+	// Strips leading MTL texture options (-s, -o, -t, -mm, -bm, -clamp, etc.)
+	// while preserving spaces inside the trailing texture path.
+	static QString extractMtlMapPath(const QString &value)
+	{
+		qsizetype pos = 0;
+		const auto skipSpaces = [&]() {
+			while (pos < value.size() && value.at(pos).isSpace())
+			{
+				++pos;
+			}
+		};
+		const auto nextToken = [&]() -> QString {
+			skipSpaces();
+			const qsizetype start = pos;
+			while (pos < value.size() && !value.at(pos).isSpace())
+			{
+				++pos;
+			}
+			return value.mid(start, pos - start);
+		};
+		const auto isNumberToken = [](const QString &tok) {
+			bool ok = false;
+			tok.toDouble(&ok);
+			return ok;
+		};
+		skipSpaces();
+		while (pos < value.size() && value.at(pos) == QLatin1Char('-'))
+		{
+			const qsizetype saved = pos;
+			const QString opt = nextToken();
+			if (opt == QLatin1String("-o") || opt == QLatin1String("-s") || opt == QLatin1String("-t"))
+			{
+				// 1 to 3 numeric arguments
+				int consumed = 0;
+				while (consumed < 3)
+				{
+					const qsizetype before = pos;
+					const QString arg = nextToken();
+					if (arg.isEmpty() || !isNumberToken(arg))
+					{
+						pos = before;
+						break;
+					}
+					++consumed;
+				}
+				if (consumed == 0)
+				{
+					pos = saved;
+					break;
+				}
+			}
+			else if (opt == QLatin1String("-mm"))
+			{
+				nextToken();
+				nextToken();
+			}
+			else if (opt == QLatin1String("-blendu") || opt == QLatin1String("-blendv") || opt == QLatin1String("-cc") ||
+					 opt == QLatin1String("-clamp") || opt == QLatin1String("-bm") || opt == QLatin1String("-boost") ||
+					 opt == QLatin1String("-texres") || opt == QLatin1String("-imfchan"))
+			{
+				nextToken();
+			}
+			else
+			{
+				pos = saved;
+				break;
+			}
+			skipSpaces();
+		}
+		QString path = value.mid(pos).trimmed();
+		if (path.size() >= 2 && path.front() == QLatin1Char('"') && path.back() == QLatin1Char('"'))
+		{
+			path = path.mid(1, path.size() - 2).trimmed();
+		}
+		return path;
 	}
 	// Reads one material library through the companions, keeping each
 	// material's diffuse map. Shading parameters are not representable.
@@ -707,16 +796,19 @@ class Reader
 			{
 				continue;
 			}
-			const auto key = text.section(QLatin1Char(' '), 0, 0, QString::SectionSkipEmpty);
-			const auto value = text.section(QLatin1Char(' '), 1, -1, QString::SectionSkipEmpty).trimmed();
+			QString key, value;
+			splitMtlStatement(text, &key, &value);
 			if (key == QLatin1String("newmtl"))
 			{
 				current = value;
 			}
 			else if (key == QLatin1String("map_Kd") && !current.isEmpty() && !value.isEmpty())
 			{
-				// Options such as -s 1 1 1 precede the file name, which is last.
-				diffuseMaps.insert(current, value.section(QLatin1Char(' '), -1, -1, QString::SectionSkipEmpty));
+				const QString mapPath = extractMtlMapPath(value);
+				if (!mapPath.isEmpty())
+				{
+					diffuseMaps.insert(current, mapPath);
+				}
 			}
 			else
 			{

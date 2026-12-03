@@ -51,7 +51,7 @@ bool modelPoseCurvesFromJson(const QJsonObject &object, int frameCount, ModelPos
 	result.joint = object["joint"].toString();
 	if (quaternion && !modelQuatKeysFromJson(object["rotation"], frameCount, &result.rotation))
 		return fail(error);
-	qint64 count = 0;
+	qint64 count = result.rotation.size();
 	for (int c = 0; c < 9; ++c)
 	{
 		const auto value = channels[modelCurveChannelId(c)];
@@ -66,9 +66,9 @@ bool modelPoseCurvesFromJson(const QJsonObject &object, int frameCount, ModelPos
 			if (!valueKey.isArray())
 				return fail(error);
 			const auto key = valueKey.toArray();
-			if (key.size() != 6 || !key[0].isDouble() || key[0].toDouble() < 0 || key[0].toDouble() >= frameCount ||
-				std::floor(key[0].toDouble()) != key[0].toDouble() || !key[1].isDouble() || !key[2].isString() || !key[3].isString() ||
-				!key[4].isDouble() || !key[5].isDouble())
+			if (key.size() != 6 || !key[0].isDouble() || !std::isfinite(key[0].toDouble()) || key[0].toDouble() < 0 ||
+				key[0].toDouble() >= frameCount || std::floor(key[0].toDouble()) != key[0].toDouble() || !key[1].isDouble() ||
+				!key[2].isString() || !key[3].isString() || !key[4].isDouble() || !key[5].isDouble())
 				return fail(error);
 			const int mode = modes().indexOf(key[2].toString()), tangent = tangents().indexOf(key[3].toString());
 			if (mode < 0 || tangent < 0)
@@ -111,6 +111,7 @@ bool modelClipCurvesFromJson(const QJsonValue &value, int frameCount, QVector<Mo
 		names.insert(group.joint);
 		for (const auto &channel : group.channels)
 			count += channel.size();
+		count += group.rotation.size();
 		if (count > modelCurveMaxKeys)
 			return fail(error);
 		result.append(std::move(group));

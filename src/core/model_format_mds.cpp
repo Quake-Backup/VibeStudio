@@ -204,6 +204,10 @@ bool readWolfFrames(const QByteArray& bytes, const QString& format, qint64 offse
 		readVec3(bytes, base, &mins);
 		readVec3(bytes, base + 12, &maxs);
 		readVec3(bytes, base + 40, &parentOffset);
+		if (!isFinite(mins) || !isFinite(maxs) || !isFinite(parentOffset)) {
+			*error = QCoreApplication::translate("SlopStudioModelMesh", "Frame %1 of %2 holds non-finite bounds or origin.").arg(frame).arg(format);
+			return false;
+		}
 		QVector<ModelJointMatrix> pose(boneCount);
 		for (int index = 0; index < boneCount; ++index) {
 			if (!work.step()) { return false; }
@@ -247,6 +251,9 @@ bool readWolfSurfaces(const QByteArray& bytes, const QString& format, bool mdm, 
 		*highestBone = std::max(*highestBone, bone);
 		return true;
 	};
+	qint64 totalVertices = 0;
+	qint64 totalTriangles = 0;
+	qint64 totalInfluences = 0;
 	for (int index = 0; index < count; ++index) {
 		if (!work.step()) { return false; }
 		if (!rangeOk(bytes, offset, kWolfSurfaceBytes)) {
@@ -264,13 +271,24 @@ bool readWolfSurfaces(const QByteArray& bytes, const QString& format, bool mdm, 
 		const int referenceOffset = readI32(bytes, offset + 168);
 		const int endOffset = readI32(bytes, offset + 172);
 		if (vertexCount < 0 || vertexCount > kMaxSurfaceVertices || triangleCount < 0 || triangleCount > kMaxSurfaceTriangles
-			|| referenceCount < 0 || referenceCount > kMaxJoints) {
+			|| referenceCount < 0 || referenceCount > kMaxJoints
+			|| totalVertices + vertexCount > kMaxVertexSlots || totalTriangles + triangleCount > kMaxVertexSlots) {
 			*error = QCoreApplication::translate("SlopStudioModelMesh", "%1 surface %2 declares counts outside the supported range.")
 				.arg(format).arg(index);
 			return false;
 		}
+		totalVertices += vertexCount;
+		totalTriangles += triangleCount;
+		const bool hasBound = index + 1 < count;
+		if (hasBound && (endOffset < kWolfSurfaceBytes || !rangeOk(bytes, offset, endOffset))) {
+			*error = QCoreApplication::translate("SlopStudioModelMesh", "%1 surface %2 declares an end offset outside the file.")
+				.arg(format).arg(index);
+			return false;
+		}
+		const qint64 surfaceLimit = hasBound ? offset + qint64(endOffset) : qint64(bytes.size());
 		const auto blockOk = [&](int blockOffset, qint64 length) {
-			return length == 0 || (blockOffset >= 0 && rangeOk(bytes, offset + blockOffset, length));
+			return length == 0
+				|| (blockOffset >= 0 && rangeOk(bytes, offset + blockOffset, length) && offset + qint64(blockOffset) + length <= surfaceLimit);
 		};
 		if (!blockOk(triangleOffset, qint64(triangleCount) * kWolfTriangleBytes) || !blockOk(referenceOffset, qint64(referenceCount) * 4)
 			|| !blockOk(vertexOffset, qint64(vertexCount) * vertexBytes)) {
@@ -305,16 +323,24 @@ bool readWolfSurfaces(const QByteArray& bytes, const QString& format, bool mdm, 
 		qint64 cursor = offset + vertexOffset;
 		for (int vertex = 0; vertex < vertexCount; ++vertex) {
 			if (!work.step()) { return false; }
-			if (!rangeOk(bytes, cursor, vertexBytes)) {
+			if (!rangeOk(bytes, cursor, vertexBytes) || cursor + vertexBytes > surfaceLimit) {
 				*error = QCoreApplication::translate("SlopStudioModelMesh", "The vertices of %1 surface \"%2\" run past the end of the file.")
 					.arg(format, surface.name);
 				return false;
 			}
 			ModelVec3 normal;
 			readVec3(bytes, cursor, &normal);
+			if (!isFinite(normal)) {
+				normal = ModelVec3{0.0f, 0.0f, 0.0f};
+			}
 			ModelTexCoord coord;
 			coord.u = readF32(bytes, cursor + 12);
 			coord.v = readF32(bytes, cursor + 16);
+			if (!std::isfinite(coord.u) || !std::isfinite(coord.v)) {
+				*error = QCoreApplication::translate("SlopStudioModelMesh", "Texture coordinates of %1 surface \"%2\" are not finite.")
+					.arg(format, surface.name);
+				return false;
+			}
 			surface.texCoords.append(coord);
 			const int weightCount = readI32(bytes, cursor + 20);
 			if (weightCount < 1 || weightCount > kMaxInfluencesPerVertex) {
@@ -322,8 +348,14 @@ bool readWolfSurfaces(const QByteArray& bytes, const QString& format, bool mdm, 
 					.arg(QString::number(vertex), format, surface.name, QString::number(weightCount));
 				return false;
 			}
+			if (totalInfluences + weightCount > kMaxVertexSlots * 4) {
+				*error = QCoreApplication::translate("SlopStudioModelMesh", "%1 holds more skin influences than can be decoded.").arg(format);
+				return false;
+			}
+			totalInfluences += weightCount;
 			const qint64 weightBase = cursor + vertexBytes;
-			if (!rangeOk(bytes, weightBase, qint64(weightCount) * kWolfWeightBytes)) {
+			if (!rangeOk(bytes, weightBase, qint64(weightCount) * kWolfWeightBytes)
+				|| weightBase + qint64(weightCount) * kWolfWeightBytes > surfaceLimit) {
 				*error = QCoreApplication::translate("SlopStudioModelMesh", "The vertices of %1 surface \"%2\" run past the end of the file.")
 					.arg(format, surface.name);
 				return false;
@@ -341,6 +373,11 @@ bool readWolfSurfaces(const QByteArray& bytes, const QString& format, bool mdm, 
 				}
 				influence.weight = readF32(bytes, base + 4);
 				readVec3(bytes, base + 8, &influence.offset);
+				if (!std::isfinite(influence.weight) || !isFinite(influence.offset)) {
+					*error = QCoreApplication::translate("SlopStudioModelMesh", "Vertex %1 of %2 surface \"%3\" holds non-finite skin weights.")
+						.arg(vertex).arg(format, surface.name);
+					return false;
+				}
 				// RB_SurfaceAnim rotates the normal by the first weight's bone.
 				if (weight == 0) {
 					influence.normalOffset = normal;
@@ -709,6 +746,10 @@ void decodeMdm(const QString& path, const QByteArray& bytes, ModelMesh* mesh, co
 		}
 		tag.bone = readI32(bytes, tagCursor + 100);
 		readVec3(bytes, tagCursor + 104, &tag.offset);
+		if (!isFinite(tag.axis[0]) || !isFinite(tag.axis[1]) || !isFinite(tag.axis[2]) || !isFinite(tag.offset)) {
+			mesh->error = QCoreApplication::translate("SlopStudioModelMesh", "MDM tag \"%1\" holds non-finite transform values.").arg(tag.name);
+			return;
+		}
 		const int referenceCount = readI32(bytes, tagCursor + 116);
 		const int referenceOffset = readI32(bytes, tagCursor + 120);
 		const int endOffset = readI32(bytes, tagCursor + 124);

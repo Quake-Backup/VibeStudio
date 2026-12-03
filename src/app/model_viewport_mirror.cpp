@@ -147,15 +147,17 @@ void ModelViewport::mirrorDisplayFrom(const ModelViewport& source)
 	take(m_showCollision, source.m_showCollision);
 	take(m_collisionPicking, source.m_collisionPicking);
 	take(m_editCollision, source.m_editCollision);
-	if (meshChanged && !hadMesh && m_hasMesh) {
+	if (meshChanged && m_hasMesh) {
 		m_center = source.m_center;
 		m_radius = source.m_radius;
-		frameModel();
+		if (!hadMesh) {
+			frameModel();
+		}
 	}
 	// Framing a newly opened mirror cancels local gestures. Copy the shared
-	// joint preview afterwards so its first image has the same pose.
-	const bool jointPreview = (source.m_editMoveActive || source.m_mirroredJointPreview) && !source.m_editJoint.isEmpty();
-	const ModelTransform transform = jointPreview ? source.m_editTransform : ModelTransform{};
+	// active edit preview afterwards so mirrors stay in sync during drags.
+	const bool editPreview = source.m_editMoveActive || source.m_mirroredJointPreview;
+	const ModelTransform transform = editPreview ? source.m_editTransform : ModelTransform{};
 	const auto sameVector = [](const ModelVec3& a, const ModelVec3& b) { return a.x == b.x && a.y == b.y && a.z == b.z; };
 	bool sameTransform = sameVector(m_editTransform.translation, transform.translation) && sameVector(m_editTransform.rotation, transform.rotation)
 		&& sameVector(m_editTransform.scale, transform.scale) && sameVector(m_editTransform.pivot, transform.pivot)
@@ -163,9 +165,13 @@ void ModelViewport::mirrorDisplayFrom(const ModelViewport& source)
 	for (size_t axis = 0; sameTransform && axis < 3; ++axis) {
 		sameTransform = sameVector(m_editTransform.basis.axes[axis], transform.basis.axes[axis]);
 	}
-	if (m_mirroredJointPreview != jointPreview || !sameTransform) {
-		m_mirroredJointPreview = jointPreview;
+	const bool weightsChanged = m_editPreviewWeights != source.m_editPreviewWeights;
+	const bool piecesChanged = !(m_editPieces == source.m_editPieces);
+	if (m_mirroredJointPreview != editPreview || !sameTransform || weightsChanged || piecesChanged) {
+		m_mirroredJointPreview = editPreview;
 		m_editTransform = transform;
+		m_editPreviewWeights = source.m_editPreviewWeights;
+		m_editPieces = source.m_editPieces;
 		changed = true;
 	}
 	if (!changed) {

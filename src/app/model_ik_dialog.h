@@ -68,6 +68,8 @@ class ModelIkDialog final : public QDialog
 	ModelMesh m_source, m_result;
 	ModelEdit m_reviewed;
 	bool m_ready = false, m_busy = false, m_closeAfter = false;
+	bool m_previewBaked = false, m_previewShowingResult = false;
+	int m_previewClip = -2;
 	std::function<void()> m_cancel;
 	QComboBox *m_clip = nullptr, *m_end = nullptr, *m_reach = nullptr, *m_orientation = nullptr, *m_view = nullptr, *m_handle = nullptr;
 	// Chain solves and target sources.

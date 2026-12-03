@@ -444,6 +444,19 @@ bool renderModelUv(const ModelUvRenderRequest &r, ModelUvRenderResult *result, Q
 	// cross, distinct by shape as well as colour from selected vertices.
 	if (!r.surface.uvPins.isEmpty())
 	{
+		QHash<int, int> movingFaceOfPin;
+		if (r.moving && !r.selection.faces.isEmpty())
+		{
+			for (int face : r.selection.faces)
+			{
+				if (face < 0 || face >= r.surface.triangles.size())
+					continue;
+				const auto &t = r.surface.triangles[face];
+				for (int v : {t.a, t.b, t.c})
+					if (r.surface.uvPins.contains(v) && !movingFaceOfPin.contains(v))
+						movingFaceOfPin.insert(v, face);
+			}
+		}
 		painter.begin(&candidate.image);
 		painter.setRenderHint(QPainter::Antialiasing, true);
 		auto pins = r.surface.uvPins.values();
@@ -454,7 +467,7 @@ bool renderModelUv(const ModelUvRenderRequest &r, ModelUvRenderResult *result, Q
 				return false;
 			if (vertex < 0 || vertex >= r.surface.vertexCount)
 				continue;
-			const auto p = point(-1, vertex);
+			const auto p = point(movingFaceOfPin.value(vertex, -1), vertex);
 			if (!area.contains(p))
 				continue;
 			const double radius = 5;

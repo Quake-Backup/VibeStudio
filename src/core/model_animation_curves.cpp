@@ -119,6 +119,9 @@ int modelAnimationCurveVersion(const ModelMesh &mesh)
 				for (const auto &key : channel)
 					if (key.interpolation == ModelCurveInterpolation::StepNext)
 						return 10;
+			for (const auto &key : group.rotation)
+				if (key.interpolation == ModelCurveInterpolation::StepNext)
+					return 10;
 		}
 	return version;
 }
@@ -139,6 +142,7 @@ bool validateModelAnimationCurves(const ModelMesh &mesh, QString *error, const M
 			names.insert(group.joint);
 			for (const auto &channel : group.channels)
 				count += channel.size();
+			count += group.rotation.size();
 			if (count > modelCurveMaxKeys)
 				return fail(error, Text::tr("The model exceeds the 1,048,576 animation key budget."));
 			for (int frame = 0; frame < clip.frames.size(); ++frame)

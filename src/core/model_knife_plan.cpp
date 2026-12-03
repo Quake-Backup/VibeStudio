@@ -26,6 +26,7 @@ struct Face
 	P3 points[3], normal;
 	double plane = 0;
 	QVector<P2> outline;
+	double loX = 0, hiX = 0, loY = 0, hiY = 0;
 	bool target = false;
 };
 struct Span
@@ -221,11 +222,13 @@ bool planModelKnife(const ModelMesh &mesh, int surface, int frame, const QSet<in
 		const auto &source = mesh.surfaces[s];
 		if (frame >= source.frames.size())
 			return fail(Text::tr("A surface is missing the knife reference pose."));
+		const auto hiddenIt = o.hiddenFaces.constFind(s);
+		const QSet<int> *hidden = hiddenIt != o.hiddenFaces.cend() ? &hiddenIt.value() : nullptr;
 		for (int f = 0; f < source.triangles.size(); ++f)
 		{
 			if (!work.step())
 				return false;
-			if (o.hiddenFaces.value(s).contains(f))
+			if (hidden && hidden->contains(f))
 				continue;
 			Face face;
 			face.surface = s;
@@ -267,6 +270,15 @@ bool planModelKnife(const ModelMesh &mesh, int surface, int frame, const QSet<in
 				face.outline.append(o.perspective ? P2{p.x / p.z, p.y / p.z} : P2{p.x, p.y});
 			if (std::abs(area(face.outline)) <= 1e-20)
 				continue;
+			face.loX = face.hiX = face.outline[0].x;
+			face.loY = face.hiY = face.outline[0].y;
+			for (int k = 1; k < face.outline.size(); ++k)
+			{
+				face.loX = std::min(face.loX, face.outline[k].x);
+				face.hiX = std::max(face.hiX, face.outline[k].x);
+				face.loY = std::min(face.loY, face.outline[k].y);
+				face.hiY = std::max(face.hiY, face.outline[k].y);
+			}
 			faces.append(std::move(face));
 		}
 	}
@@ -274,14 +286,19 @@ bool planModelKnife(const ModelMesh &mesh, int surface, int frame, const QSet<in
 	for (const auto &segment : o.segments)
 	{
 		const P2 a = vector(segment.a), b = vector(segment.b);
+		const double segLoX = std::min(a.x, b.x) - tolerance, segHiX = std::max(a.x, b.x) + tolerance;
+		const double segLoY = std::min(a.y, b.y) - tolerance, segHiY = std::max(a.y, b.y) + tolerance;
 		Envelope spans;
 		for (int i = 0; i < faces.size(); ++i)
 		{
 			if (!work.step())
 				return false;
+			const auto &face = faces[i];
+			if (face.hiX < segLoX || face.loX > segHiX || face.hiY < segLoY || face.loY > segHiY)
+				continue;
 			Span span;
 			span.face = i;
-			if (interval(faces[i], a, b, o.perspective, &span))
+			if (interval(face, a, b, o.perspective, &span))
 				spans.append(span);
 		}
 		if (!o.through && !spans.isEmpty())

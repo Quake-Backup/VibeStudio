@@ -47,7 +47,11 @@ class ModelClipImportDialog final : public QDialog
   private:
 	ModelMesh m_mesh, m_source, m_result;
 	QString m_sourcePath;
-	bool m_ready = false, m_busy = false, m_previewed = false;
+	ModelClipImportOptions m_cachedClipOptions;
+	int m_cachedClipIndex = -1;
+	int m_sourcePreviewClip = -2, m_resultPreviewClip = -2;
+	bool m_sourcePreviewBaked = false, m_resultPreviewBaked = false;
+	bool m_ready = false, m_busy = false, m_previewed = false, m_closeAfter = false;
 	std::function<void()> m_cancel;
 	QLineEdit *m_path = nullptr, *m_name = nullptr;
 	QComboBox *m_clip = nullptr, *m_mode = nullptr;

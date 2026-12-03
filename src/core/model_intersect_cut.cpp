@@ -186,18 +186,24 @@ bool closed(const ModelSurface &surface, const ModelGeometricTopology &topology,
 class FaceGrid
 {
   public:
-	FaceGrid(const QVector<std::array<double, 6>> &boxes, const QVector<int> &faces, double minimumCell)
+	bool build(const QVector<std::array<double, 6>> &boxes, const QVector<int> &faces, double minimumCell, ModelWorkProgress &work)
 	{
 		double extent = 0;
 		for (int f : faces)
+		{
+			if (!work.step())
+				return false;
 			extent += std::max({boxes[f][3] - boxes[f][0], boxes[f][4] - boxes[f][1], boxes[f][5] - boxes[f][2]});
+		}
 		m_cell = std::max(faces.isEmpty() ? 1.0 : extent / faces.size(), minimumCell);
 		for (int f : faces)
 		{
+			if (!work.step())
+				return false;
 			const auto low = cellOf(boxes[f][0], boxes[f][1], boxes[f][2]), high = cellOf(boxes[f][3], boxes[f][4], boxes[f][5]);
 			// A face spanning very many cells is tested against everything.
-			const qint64 span = (high[0] - low[0] + 1) * (high[1] - low[1] + 1) * (high[2] - low[2] + 1);
-			if (span > 512)
+			const qint64 dx = high[0] - low[0] + 1, dy = high[1] - low[1] + 1, dz = high[2] - low[2] + 1;
+			if (dx < 1 || dy < 1 || dz < 1 || dx > 512 || dy > 512 || dz > 512 || dx * dy > 512 || dx * dy * dz > 512)
 			{
 				m_large << f;
 				continue;
@@ -207,14 +213,15 @@ class FaceGrid
 					for (qint64 z = low[2]; z <= high[2]; ++z)
 						m_cells[key(x, y, z)] << f;
 		}
+		return work.check();
 	}
 	// Faces whose cells overlap the box, ascending and without repeats.
 	QVector<int> near(const std::array<double, 6> &box) const
 	{
 		QVector<int> result = m_large;
 		const auto low = cellOf(box[0], box[1], box[2]), high = cellOf(box[3], box[4], box[5]);
-		const qint64 span = (high[0] - low[0] + 1) * (high[1] - low[1] + 1) * (high[2] - low[2] + 1);
-		if (span > 4096)
+		const qint64 dx = high[0] - low[0] + 1, dy = high[1] - low[1] + 1, dz = high[2] - low[2] + 1;
+		if (dx < 1 || dy < 1 || dz < 1 || dx > 4096 || dy > 4096 || dz > 4096 || dx * dy > 4096 || dx * dy * dz > 4096)
 		{
 			for (const auto &list : m_cells)
 				result += list;
@@ -255,7 +262,8 @@ class RayParity
 {
   public:
 	static constexpr int rays = 5;
-	RayParity(const ModelSurface &surface, int frame, const QVector<int> &faces) : m_surface(surface), m_frame(frame)
+	RayParity(const ModelSurface &surface, int frame) : m_surface(surface), m_frame(frame) {}
+	bool build(const QVector<int> &faces, ModelWorkProgress &work)
 	{
 		// Five skewed rays vote, so a ray that grazes an edge or a vertex of
 		// the other part (and counts it twice or not at all) cannot decide alone.
@@ -269,10 +277,13 @@ class RayParity
 			axis.u = unit(cross(axis.direction, helper));
 			axis.v = cross(axis.direction, axis.u);
 			QVector<std::array<double, 4>> boxes;
+			boxes.reserve(faces.size());
 			double extent = 0;
 			for (int f : faces)
 			{
-				const auto t = triangleAt(surface, frame, surface.triangles[f]);
+				if (!work.step())
+					return false;
+				const auto t = triangleAt(m_surface, m_frame, m_surface.triangles[f]);
 				std::array<double, 4> box{1e300, 1e300, -1e300, -1e300};
 				for (const auto &p : t)
 				{
@@ -285,10 +296,13 @@ class RayParity
 			axis.cell = std::max(faces.isEmpty() ? 1.0 : extent / faces.size(), 1e-6);
 			for (int i = 0; i < faces.size(); ++i)
 			{
+				if (!work.step())
+					return false;
 				const auto &box = boxes[i];
 				const qint64 x0 = qint64(std::floor(box[0] / axis.cell)), y0 = qint64(std::floor(box[1] / axis.cell));
 				const qint64 x1 = qint64(std::floor(box[2] / axis.cell)), y1 = qint64(std::floor(box[3] / axis.cell));
-				if ((x1 - x0 + 1) * (y1 - y0 + 1) > 1024)
+				const qint64 dx = x1 - x0 + 1, dy = y1 - y0 + 1;
+				if (dx < 1 || dy < 1 || dx > 1024 || dy > 1024 || dx * dy > 1024)
 				{
 					axis.large << faces[i];
 					continue;
@@ -298,6 +312,7 @@ class RayParity
 						axis.cells[key(x, y)] << faces[i];
 			}
 		}
+		return work.check();
 	}
 	// Whether the point lies inside the part: a majority of rays cross it an odd number of times.
 	bool inside(P3 point) const
@@ -407,7 +422,9 @@ bool intersectCut(ModelMesh *mesh, const ModelEdit &edit, ModelSelection *select
 		if (across || !selectedSet.contains(b))
 			pool << b;
 	}
-	const FaceGrid grid(otherBoxes, pool, epsilon * 1000);
+	FaceGrid grid;
+	if (!grid.build(otherBoxes, pool, epsilon * 1000, work))
+		return false;
 	// Same surface: one list of cuts in pair order. Across: one per surface.
 	QVector<ModelKnifeCut> cuts, otherCuts;
 	QSet<int> partners;
@@ -441,14 +458,42 @@ bool intersectCut(ModelMesh *mesh, const ModelEdit &edit, ModelSelection *select
 			const auto contact = intersect(first, second, epsilon, &from, &to);
 			if (contact == Contact::Coplanar)
 			{
-				// Coplanar faces that only touch are fine; overlapping ones cannot be cut.
-				const auto within = [&](const Triangle &outer, P3 p)
+				// Coplanar faces that only touch at a point or along an edge are fine;
+				// faces whose 2D projections share nonzero area cannot be cut.
+				const P3 n = unit(cross(first[1] - first[0], first[2] - first[0]));
+				const P3 helper = std::abs(n.x) < 0.9 ? P3{1, 0, 0} : P3{0, 1, 0};
+				const P3 u = unit(cross(n, helper)), v = cross(n, u);
+				const auto proj = [&](P3 p) -> P2 { return {dot(p - first[0], u), dot(p - first[0], v)}; };
+				QVector<P2> poly{proj(first[0]), proj(first[1]), proj(first[2])};
+				P2 clip[3]{proj(second[0]), proj(second[1]), proj(second[2])};
+				if (orient(clip[0], clip[1], clip[2]) < 0)
+					std::swap(clip[1], clip[2]);
+				const double areaA = 0.5 * std::abs(orient(poly[0], poly[1], poly[2]));
+				const double areaB = 0.5 * std::abs(orient(clip[0], clip[1], clip[2]));
+				for (int e = 0; e < 3 && !poly.isEmpty(); ++e)
 				{
-					const auto w = barycentric(outer, p);
-					return length(outer[0] + (outer[1] - outer[0]) * w[0] + (outer[2] - outer[0]) * w[1] - p) <= epsilon;
-				};
-				const P3 centreA = (first[0] + first[1] + first[2]) * (1.0 / 3), centreB = (second[0] + second[1] + second[2]) * (1.0 / 3);
-				if (within(first, centreB) || within(second, centreA))
+					const P2 ea = clip[e], eb = clip[(e + 1) % 3];
+					QVector<P2> next;
+					for (int i = 0; i < poly.size(); ++i)
+					{
+						const P2 cur = poly[i], nxt = poly[(i + 1) % poly.size()];
+						const double d0 = orient(ea, eb, cur), d1 = orient(ea, eb, nxt);
+						if (d0 >= 0)
+							next.append(cur);
+						if ((d0 > 0 && d1 < 0) || (d0 < 0 && d1 > 0))
+						{
+							const double t = d0 / (d0 - d1);
+							next.append({cur.x + (nxt.x - cur.x) * t, cur.y + (nxt.y - cur.y) * t});
+						}
+					}
+					poly = std::move(next);
+				}
+				double overlapArea = 0;
+				for (int i = 1; i + 1 < poly.size(); ++i)
+					overlapArea += orient(poly[0], poly[i], poly[i + 1]);
+				overlapArea = 0.5 * std::abs(overlapArea);
+				const double areaTol = std::max(epsilon * epsilon * 0.25, std::min(areaA, areaB) * 1e-6);
+				if (overlapArea > areaTol)
 					return fail(error, IntersectText::tr("Faces %1 and %2 overlap in one plane. Move one part slightly before intersecting.").arg(a).arg(b));
 				continue;
 			}
@@ -570,7 +615,9 @@ bool intersectCut(ModelMesh *mesh, const ModelEdit &edit, ModelSelection *select
 		const auto t = triangleAt(part, frame, part.triangles[face]);
 		return (t[0] + t[1] + t[2]) * (1.0 / 3);
 	};
-	const RayParity insideA(surface, frame, partA), insideB(otherSurface, frame, partB);
+	RayParity insideA(surface, frame), insideB(otherSurface, frame);
+	if (!insideA.build(partA, work) || !insideB.build(partB, work))
+		return false;
 	QVector<bool> drop(surface.triangles.size(), false), flip(surface.triangles.size(), false);
 	QVector<bool> otherDrop(across ? otherSurface.triangles.size() : 0, false), otherFlip(across ? otherSurface.triangles.size() : 0, false);
 	auto &dropB = across ? otherDrop : drop;
@@ -608,7 +655,10 @@ bool intersectCut(ModelMesh *mesh, const ModelEdit &edit, ModelSelection *select
 			auto t = part.triangles[face];
 			candidates << t.a << t.b << t.c;
 			if (dropped[face])
+			{
+				touched << t.a << t.b << t.c;
 				continue;
+			}
 			if (flipped[face])
 			{
 				std::swap(t.b, t.c);

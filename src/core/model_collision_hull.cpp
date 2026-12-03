@@ -143,52 +143,189 @@ bool exactHull(const QVector<P> &points, double tolerance, QVector<Triangle> *re
 	if (d < 0)
 		return degenerate();
 	const P inside = (points[a] + points[b] + points[c] + points[d]) * .25;
-	QVector<Triangle> triangles;
+	struct HullFace
+	{
+		Triangle tri;
+		bool alive = true;
+		double insideGap = 0; // tri.offset - dot(tri.normal, inside) > 0
+		QVector<int> outside;
+		int farthest = -1;
+		double farthestDistance = 0;
+	};
+	QVector<HullFace> faces;
+	faces.reserve(64);
+	const auto makeFace = [&](int i0, int i1, int i2, HullFace *out) {
+		if (!triangleFor(points, i0, i1, i2, &out->tri))
+			return false;
+		if (dot(out->tri.normal, inside) > out->tri.offset)
+		{
+			if (!triangleFor(points, i0, i2, i1, &out->tri))
+				return false;
+		}
+		out->alive = true;
+		out->insideGap = out->tri.offset - dot(out->tri.normal, inside);
+		out->outside.clear();
+		out->farthest = -1;
+		out->farthestDistance = 0;
+		return true;
+	};
 	for (const auto &face : {std::array<int, 3>{a, b, c}, std::array<int, 3>{a, d, b}, std::array<int, 3>{a, c, d},
 							 std::array<int, 3>{b, d, c}})
 	{
-		Triangle t;
-		triangleFor(points, face[0], face[1], face[2], &t);
-		if (dot(t.normal, inside) > t.offset)
-			triangleFor(points, face[0], face[2], face[1], &t);
-		triangles << t;
+		HullFace hf;
+		if (!makeFace(face[0], face[1], face[2], &hf))
+			return degenerate();
+		faces << std::move(hf);
 	}
 	ModelWorkProgress work(control, ModelWorkPhase::Editing, error);
+	// Assign a point to the unique face in `candidates` pierced by the ray
+	// from `inside` to `points[p]`, if `points[p]` lies more than `tolerance`
+	// outside that face.
+	const auto assignTo = [&](int p, const QVector<int> &candidates) {
+		const P dir = points[p] - inside;
+		int bestFace = -1;
+		double bestT = std::numeric_limits<double>::infinity();
+		double bestDist = 0;
+		for (int fi : candidates)
+		{
+			const HullFace &hf = faces[fi];
+			if (!hf.alive)
+				continue;
+			const double denom = dot(hf.tri.normal, dir);
+			if (denom <= 1e-18)
+				continue;
+			const double t = hf.insideGap / denom;
+			if (t < bestT)
+			{
+				bestT = t;
+				bestFace = fi;
+				bestDist = dot(hf.tri.normal, points[p]) - hf.tri.offset;
+			}
+		}
+		if (bestFace >= 0 && bestDist > tolerance)
+		{
+			HullFace &hf = faces[bestFace];
+			hf.outside << p;
+			if (hf.farthest < 0 || bestDist > hf.farthestDistance || (bestDist == hf.farthestDistance && p < hf.farthest))
+			{
+				hf.farthest = p;
+				hf.farthestDistance = bestDist;
+			}
+		}
+	};
+	QVector<int> initialCandidates{0, 1, 2, 3};
 	for (int i = 0; i < points.size(); ++i)
 	{
 		if (i == a || i == b || i == c || i == d)
 			continue;
 		if (!work.step())
 			return false;
-		QVector<Triangle> kept;
-		kept.reserve(triangles.size() + 8);
-		std::map<std::pair<int, int>, int> directed;
-		bool visible = false;
-		for (const auto &t : triangles)
+		assignTo(i, initialCandidates);
+	}
+	QVector<int> activeFaces;
+	activeFaces.reserve(64);
+	for (int fi = 0; fi < faces.size(); ++fi)
+	{
+		if (!faces[fi].outside.isEmpty())
+			activeFaces << fi;
+	}
+	QVector<int> orphans;
+	QVector<int> newFaceIndices;
+	QHash<quint64, int> directed;
+	const auto edgeKey = [](int from, int to) -> quint64 {
+		return (quint64(quint32(from)) << 32) | quint64(quint32(to));
+	};
+	while (!activeFaces.isEmpty())
+	{
+		if (!work.step())
+			return false;
+		// Pick the live active face with the farthest outside point for
+		// deterministic, fast Quickhull expansion.
+		int bestActiveSlot = -1;
+		double bestDist = -1;
+		int eye = -1;
+		for (int slot = int(activeFaces.size()) - 1; slot >= 0; --slot)
 		{
-			if (dot(t.normal, points[i]) - t.offset <= tolerance)
+			const int fi = activeFaces[slot];
+			if (!faces[fi].alive || faces[fi].outside.isEmpty())
 			{
-				kept << t;
+				activeFaces[slot] = activeFaces.back();
+				activeFaces.pop_back();
 				continue;
 			}
-			visible = true;
-			for (const auto &[from, to] : {std::pair{t.a, t.b}, std::pair{t.b, t.c}, std::pair{t.c, t.a}})
-				directed[{from, to}] += 1;
+			const double d = faces[fi].farthestDistance;
+			const int candidate = faces[fi].farthest;
+			if (bestActiveSlot < 0 || d > bestDist || (d == bestDist && candidate < eye))
+			{
+				bestActiveSlot = slot;
+				bestDist = d;
+				eye = candidate;
+			}
 		}
-		if (!visible)
-			continue;
+		if (bestActiveSlot < 0)
+			break;
+		directed.clear();
+		orphans.clear();
+		for (int fi = 0; fi < faces.size(); ++fi)
+		{
+			HullFace &hf = faces[fi];
+			if (!hf.alive)
+				continue;
+			if (dot(hf.tri.normal, points[eye]) - hf.tri.offset <= tolerance)
+				continue;
+			hf.alive = false;
+			for (const auto &[from, to] : {std::pair{hf.tri.a, hf.tri.b}, std::pair{hf.tri.b, hf.tri.c}, std::pair{hf.tri.c, hf.tri.a}})
+				directed[edgeKey(from, to)] += 1;
+			for (int p : std::as_const(hf.outside))
+			{
+				if (p != eye)
+					orphans << p;
+			}
+			hf.outside.clear();
+		}
 		// A horizon edge belongs to one visible triangle only; keep its direction
 		// so the new triangle faces outwards like the one it replaces.
-		for (const auto &[edge, count] : directed)
+		newFaceIndices.clear();
+		QVector<std::pair<int, int>> horizon;
+		horizon.reserve(directed.size());
+		for (auto it = directed.cbegin(); it != directed.cend(); ++it)
 		{
-			if (directed.count({edge.second, edge.first}))
+			const int from = int(quint32(it.key() >> 32));
+			const int to = int(quint32(it.key() & 0xffffffffu));
+			if (directed.contains(edgeKey(to, from)))
 				continue;
-			Triangle t;
-			if (!triangleFor(points, edge.first, edge.second, i, &t))
-				return fail(error, Text::tr("The hull could not be built reliably from these points."));
-			kept << t;
+			horizon << std::pair{from, to};
 		}
-		triangles = std::move(kept);
+		std::sort(horizon.begin(), horizon.end());
+		for (const auto &[from, to] : std::as_const(horizon))
+		{
+			HullFace hf;
+			if (!triangleFor(points, from, to, eye, &hf.tri))
+				return fail(error, Text::tr("The hull could not be built reliably from these points."));
+			hf.alive = true;
+			hf.insideGap = hf.tri.offset - dot(hf.tri.normal, inside);
+			const int newIndex = int(faces.size());
+			faces << std::move(hf);
+			newFaceIndices << newIndex;
+		}
+		for (int p : std::as_const(orphans))
+		{
+			if (!work.step())
+				return false;
+			assignTo(p, newFaceIndices);
+		}
+		for (int fi : std::as_const(newFaceIndices))
+		{
+			if (!faces[fi].outside.isEmpty())
+				activeFaces << fi;
+		}
+	}
+	QVector<Triangle> triangles;
+	triangles.reserve(faces.size());
+	for (const HullFace &hf : std::as_const(faces))
+	{
+		if (hf.alive)
+			triangles << hf.tri;
 	}
 	*result = std::move(triangles);
 	return true;
@@ -298,7 +435,10 @@ QVector<P> deduplicated(const QVector<ModelVec3> &input)
 	QVector<P> points;
 	points.reserve(input.size());
 	for (const auto &v : input)
-		points << point(v);
+	{
+		if (std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z))
+			points << point(v);
+	}
 	std::sort(points.begin(), points.end());
 	points.erase(std::unique(points.begin(), points.end(), [](const P &a, const P &b) { return a.x == b.x && a.y == b.y && a.z == b.z; }),
 				 points.end());

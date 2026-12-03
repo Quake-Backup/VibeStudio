@@ -162,6 +162,10 @@ void decodeMdr(const QByteArray& bytes, ModelMesh* mesh, const ModelWorkControl&
 		ModelVec3 mins, maxs;
 		readVec3(data, base, &mins);
 		readVec3(data, base + 12, &maxs);
+		if (!isFinite(mins) || !isFinite(maxs)) {
+			mesh->error = QCoreApplication::translate("SlopStudioModelMesh", "MDR frame %1 holds non-finite bounds.").arg(frameIndex);
+			return;
+		}
 		clip.frameMins.append(mins);
 		clip.frameMaxs.append(maxs);
 		if (!compressed) {
@@ -177,6 +181,11 @@ void decodeMdr(const QByteArray& bytes, ModelMesh* mesh, const ModelWorkControl&
 			const qint64 boneBase = base + kMdrFrameHeaderBytes + (qint64(bone) * kMdrBoneBytes);
 			for (int index = 0; index < 12; ++index) {
 				pose[bone].m[index] = readF32(data, boneBase + (qint64(index) * 4));
+			}
+			if (!isFinite(pose[bone])) {
+				mesh->error = QCoreApplication::translate("SlopStudioModelMesh", "MDR frame %1 bone %2 holds non-finite transform values.")
+					.arg(frameIndex).arg(bone);
+				return;
 			}
 		}
 		clip.frames.append(pose);
@@ -311,7 +320,15 @@ void decodeMdr(const QByteArray& bytes, ModelMesh* mesh, const ModelWorkControl&
 					}
 					ModelVec3 normal;
 					readVec3(data, surfaceBase + cursor, &normal);
+					if (!isFinite(normal)) {
+						normal = ModelVec3{0.0f, 0.0f, 0.0f};
+					}
 					const ModelTexCoord texCoord{readF32(data, surfaceBase + cursor + 12), readF32(data, surfaceBase + cursor + 16)};
+					if (!std::isfinite(texCoord.u) || !std::isfinite(texCoord.v)) {
+						mesh->error = QCoreApplication::translate("SlopStudioModelMesh", "Vertex %1 of MDR surface %2 holds non-finite texture coordinates.")
+							.arg(vertex).arg(walked);
+						return;
+					}
 					const qint32 weightCount = readI32(data, surfaceBase + cursor + 20);
 					if (weightCount < 0 || weightCount > kMaxInfluencesPerVertex
 						|| !inRecord(cursor + kMdrVertexBytes, qint64(weightCount) * kMdrWeightBytes)) {
@@ -333,6 +350,11 @@ void decodeMdr(const QByteArray& bytes, ModelMesh* mesh, const ModelWorkControl&
 						// The renderer sums raw weights, so they are kept as stored.
 						influence.weight = readF32(data, weightBase + 4);
 						readVec3(data, weightBase + 8, &influence.offset);
+						if (!std::isfinite(influence.weight) || !isFinite(influence.offset)) {
+							mesh->error = QCoreApplication::translate("SlopStudioModelMesh", "Vertex %1 of MDR surface %2 holds non-finite skin weights.")
+								.arg(vertex).arg(walked);
+							return;
+						}
 						influence.normalOffset = normal;
 						surface.skinning.influences.append(influence);
 					}

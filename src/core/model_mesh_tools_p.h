@@ -97,7 +97,8 @@ void removeDuplicateFaces(ModelSurface *surface, const QSet<int> &touchedVertice
 
 // Ear clipping in the plane perpendicular to `normal`. The polygon lists
 // vertex indices in winding order (counter-clockwise about the normal).
-bool triangulatePolygon(const ModelSurface &surface, int frame, const QVector<int> &polygon, P3 normal, QVector<ModelTriangle> *result);
+bool triangulatePolygon(const ModelSurface &surface, int frame, const QVector<int> &polygon, P3 normal, QVector<ModelTriangle> *result,
+						ModelWorkProgress *work = nullptr);
 
 // Inserts one vertex per listed canonical index edge at t, measured from the
 // edge's lower group to its higher group so coincident seam edges agree.

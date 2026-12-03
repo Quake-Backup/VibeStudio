@@ -224,7 +224,7 @@ class Index
 			const auto delta = minus(p, point);
 			const double distance = dot(delta, delta);
 			const double eps = 1e-12 * std::max(1., std::min(distance, hit->distance));
-			if (distance > hit->limit || distance > hit->distance + eps)
+			if (distance > hit->limit + 1e-12 * std::max(1., hit->limit) || distance > hit->distance + eps)
 				continue;
 			const double length = std::sqrt(dot(normal, normal) * dot(sn, sn));
 			if (filter && (length <= 1e-20 || dot(normal, sn) / length < cosine - 1e-12))
@@ -259,7 +259,8 @@ class Index
 	}
 };
 bool assign(ModelMesh *mesh, int surfaceIndex, int bind, int vertex, const Weights &sample, const ModelWeightTransferOptions &options,
-			const QSet<int> &locks, ModelSurfaceSkinning *output, bool *changed, QString *error)
+			const QSet<int> &locks, const QVector<ModelJointMatrix> &inverseBind, const QVector<bool> &inverseOk,
+			ModelSurfaceSkinning *output, bool *changed, QString *error)
 {
 	const auto &surface = mesh->surfaces[surfaceIndex];
 	const bool bound = !surface.skinning.isEmpty();
@@ -324,12 +325,12 @@ bool assign(ModelMesh *mesh, int surfaceIndex, int bind, int vertex, const Weigh
 		for (auto it = result.cbegin(); it != result.cend(); ++it)
 			if (it.value() > 0 && old.value(it.key()) <= 0 && !locks.contains(it.key()))
 			{
-				bool ok = false;
-				const auto inverse = modelJointInverse(mesh->skeleton.joints[it.key()].bind, &ok);
-				if (!ok || !modelJointMatrixIsFinite(inverse))
+				const int j = it.key();
+				if (j < 0 || j >= inverseOk.size() || !inverseOk[j])
 					return fail(error, Text::tr("A destination joint has a singular bind transform."));
+				const auto &inverse = inverseBind[j];
 				output->influences.append(
-					{it.key(), float(it.value()), modelJointTransformPoint(inverse, surface.frames[bind].positions[vertex]),
+					{j, float(it.value()), modelJointTransformPoint(inverse, surface.frames[bind].positions[vertex]),
 					 hasNormals ? modelJointTransformVector(inverse, surface.frames[bind].normals[vertex]) : ModelVec3{}});
 			}
 	const int count = output->influences.size() - start;
@@ -411,10 +412,16 @@ bool applyModelWeightTransfer(ModelMesh *mesh, const ModelEdit &edit, QString *e
 			s.vertices = {t.a, t.b, t.c};
 			s.count = 3;
 		}
-		bool eligible = true;
+		bool allOnSide = true;
+		bool anyStrictlyOnSide = false;
 		for (int k = 0; k < s.count; ++k)
-			eligible &= sourceSide(s.vertices[k]);
-		if (!eligible)
+		{
+			const int v = s.vertices[k];
+			allOnSide &= sourceSide(v);
+			if (o.side != ModelWeightTransferSide::All && sign * (vec(geometry.positions[v])[o.mirrorAxis] - o.plane) > o.centreTolerance)
+				anyStrictlyOnSide = true;
+		}
+		if (!allOnSide && !anyStrictlyOnSide)
 			continue;
 		s.low = s.high = vec(geometry.positions[s.vertices[0]]);
 		for (int k = 1; k < s.count; ++k)
@@ -459,6 +466,16 @@ bool applyModelWeightTransfer(ModelMesh *mesh, const ModelEdit &edit, QString *e
 	for (int v : selected)
 		if (v < 0 || v >= destination.vertexCount)
 			return fail(error, Text::tr("A destination vertex does not exist."));
+	QVector<ModelJointMatrix> inverseBind(mesh->skeleton.joints.size());
+	QVector<bool> inverseOk(mesh->skeleton.joints.size(), false);
+	for (int j = 0; j < mesh->skeleton.joints.size(); ++j)
+	{
+		bool ok = false;
+		const auto inv = modelJointInverse(mesh->skeleton.joints[j].bind, &ok);
+		inverseOk[j] = ok && modelJointMatrixIsFinite(inv);
+		if (inverseOk[j])
+			inverseBind[j] = inv;
+	}
 	ModelSurfaceSkinning output;
 	bool changed = false;
 	int targets = 0, matched = 0;
@@ -492,7 +509,7 @@ bool applyModelWeightTransfer(ModelMesh *mesh, const ModelEdit &edit, QString *e
 		if (hit.sample >= 0)
 		{
 			++matched;
-			if (!assign(mesh, target, skin.bindFrame, v, hit.weights, o, locks, &output, &changed, error))
+			if (!assign(mesh, target, skin.bindFrame, v, hit.weights, o, locks, inverseBind, inverseOk, &output, &changed, error))
 				return false;
 		}
 		else

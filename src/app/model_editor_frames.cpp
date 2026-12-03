@@ -25,6 +25,7 @@
 #include <QSet>
 #include <QSignalBlocker>
 #include <QSpinBox>
+#include <QTimer>
 #include <QAction>
 #include <QToolBar>
 
@@ -250,6 +251,8 @@ void ModelEditorAnimationPanel::buildResample(QFormLayout *animation, int *row)
 							0, 1000, 3);
 	m_targetFps->setSpecialValueText(QCoreApplication::translate("SlopStudioModelEditor", "By count"));
 	m_targetFps->setValue(10);
+	connect(m_targetFps, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, [this] { refresh(); });
+	connect(m_sourceFps, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, [this] { refresh(); });
 	m_targetFrames = spinBox(this, form, "meshResampleTargetFrames", QCoreApplication::translate("SlopStudioModelEditor", "New frame count"),
 							 QCoreApplication::translate("SlopStudioModelEditor", "The number of frames the clip gets, when New FPS is By count."),
 							 0, modelDocumentMaxFrames, [this] { refresh(); });
@@ -694,7 +697,14 @@ void ModelEditorAnimationPanel::paintOnion(QPainter &painter, ModelViewport *vie
 	if (!m_viewport || !view || m_viewport->isPlaying() || !m_onion->isChecked())
 		return;
 	if (view == m_viewport)
-		syncOnionPanes();
+	{
+		QVector<QPointer<ModelViewport>> panes;
+		for (auto *pane : m_editor->panes())
+			if (pane)
+				panes.append(pane);
+		if (panes != m_onionPanes)
+			QTimer::singleShot(0, this, [this] { syncOnionPanes(); });
+	}
 	const auto &mesh = m_editor->m_document.mesh();
 	const auto revision = m_editor->m_document.revisionFingerprint();
 	if (revision != m_edgeRevision)

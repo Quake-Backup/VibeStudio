@@ -134,10 +134,11 @@ void ModelUvView::setSource(const ModelSurface &surface, const ModelSelection &s
 	const bool topologyChanged = !m_hasSource || m_surface.triangles.constData() != surface.triangles.constData() ||
 								 m_surface.texCoords.constData() != surface.texCoords.constData() || m_surface.uvSeams != surface.uvSeams ||
 								 m_surface.vertexCount != surface.vertexCount;
+	const bool pinsChanged = m_surface.uvPins != surface.uvPins;
 	const bool selectionChanged = m_selection.surface != selection.surface || m_selection.faces != selection.faces ||
 								  m_selection.vertices != selection.vertices || m_selection.edges != selection.edges;
 	const bool imageChanged = m_texture.cacheKey() != texture.cacheKey();
-	if (!topologyChanged && !selectionChanged && !imageChanged && m_surface.name == surface.name)
+	if (!topologyChanged && !pinsChanged && !selectionChanged && !imageChanged && m_surface.name == surface.name)
 	{
 		return;
 	}
@@ -567,16 +568,17 @@ ModelUvHit ModelUvView::hitAt(QPointF point, double tolerance) const
 	else
 	{
 		const auto uv = m_camera.inverted().map(point);
+		const double px = uv.x(), py = uv.y();
 		for (int face = m_surface.triangles.size() - 1; face >= 0; --face)
 		{
 			const auto t = m_surface.triangles[face];
-			QPolygonF polygon;
-			for (int vertex : {t.a, t.b, t.c})
-			{
-				const auto p = m_surface.texCoords[vertex];
-				polygon << QPointF(p.u, p.v);
-			}
-			if (polygon.containsPoint(uv, Qt::OddEvenFill))
+			const auto a = m_surface.texCoords[t.a], b = m_surface.texCoords[t.b], c = m_surface.texCoords[t.c];
+			const double d1 = (double(b.u) - a.u) * (py - a.v) - (double(b.v) - a.v) * (px - a.u);
+			const double d2 = (double(c.u) - b.u) * (py - b.v) - (double(c.v) - b.v) * (px - b.u);
+			const double d3 = (double(a.u) - c.u) * (py - c.v) - (double(a.v) - c.v) * (px - c.u);
+			const bool hasNeg = (d1 < 0) || (d2 < 0) || (d3 < 0);
+			const bool hasPos = (d1 > 0) || (d2 > 0) || (d3 > 0);
+			if (!(hasNeg && hasPos) && (d1 != 0 || d2 != 0 || d3 != 0))
 			{
 				return {m_mode, face, -1};
 			}

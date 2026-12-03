@@ -261,6 +261,20 @@ int main(int argc, char **argv)
 		   "tcMod scroll moves the texture between t = 0 and t = 0.5");
 	expect(composeModelQuake3Skin(scrolling, images, q3, &late, &error) && early.base == late.base, "the same time composes the same image");
 
+	// Quake III blendFunc filter (GL_DST_COLOR GL_ZERO) modulates the lit base stage.
+	QImage halfTint = solid(8, 8, qRgba(128, 64, 255, 255));
+	addTexture(&images, "models/test/tint.tga", halfTint);
+	const MaterialDefinition filtered = shader("models/test/filtered\n{\n\t{\n\t\tmap models/test/base.tga\n\t\trgbGen lightingDiffuse\n\t}\n"
+											   "\t{\n\t\tmap models/test/tint.tga\n\t\tblendFunc filter\n\t\trgbGen identity\n\t}\n}\n");
+	ModelGameSkin filteredSkin;
+	if (expect(filtered.stages.size() == 2 && composeModelQuake3Skin(filtered, images, q3, &filteredSkin, &error),
+			   "a Quake III blendFunc filter shader composes"))
+	{
+		const QRgb px = filteredSkin.base.pixel(4, 4);
+		expect(std::abs(qRed(px) - 50) <= 2 && std::abs(qGreen(px) - 25) <= 2 && std::abs(qBlue(px) - 100) <= 2,
+			   "blendFunc filter multiplies the underlying lit colour instead of leaving it unchanged");
+	}
+
 	// The command: a rich MDL with a skin group and a fullbright row.
 	const auto root = qEnvironmentVariable("SLOPSTUDIO_TEST_TMP_ROOT");
 	if (argc == 2 && !root.isEmpty() && QDir().mkpath(root))

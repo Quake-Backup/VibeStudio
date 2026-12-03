@@ -19,12 +19,16 @@ double distance(P2 a, P2 b) { return std::hypot(a.x - b.x, a.y - b.y); }
 double parameter(P2 p, P2 a, P2 b)
 {
 	const double x = b.x - a.x, y = b.y - a.y;
-	return ((p.x - a.x) * x + (p.y - a.y) * y) / (x * x + y * y);
+	const double d2 = x * x + y * y;
+	return d2 > 0 ? ((p.x - a.x) * x + (p.y - a.y) * y) / d2 : 0.0;
 }
 bool onSegment(P2 p, P2 a, P2 b)
 {
+	const double len = distance(a, b);
+	if (len <= epsilon)
+		return distance(p, a) <= epsilon;
 	const double t = parameter(p, a, b);
-	return t >= -epsilon && t <= 1 + epsilon && std::abs(orient(a, b, p)) <= epsilon * distance(a, b);
+	return t >= -epsilon && t <= 1 + epsilon && std::abs(orient(a, b, p)) <= epsilon * len;
 }
 bool crosses(P2 a, P2 b, P2 c, P2 d)
 {
@@ -156,23 +160,35 @@ class FaceTriangulation
 		}
 		auto ordered = constraints.values();
 		std::sort(ordered.begin(), ordered.end());
+		QMap<ModelEdge, QVector<int>> uses;
+		for (int f = 0; f < triangles.size(); ++f)
+		{
+			const auto c = corners(triangles[f]);
+			for (int k = 0; k < 3; ++k)
+				uses[modelEdge(c[k], c[(k + 1) % 3])].append(f);
+		}
+		const auto replaceUses = [&](int f, const ModelTriangle &beforeT, const ModelTriangle &afterT)
+		{
+			const auto bc = corners(beforeT);
+			for (int k = 0; k < 3; ++k)
+			{
+				auto it = uses.find(modelEdge(bc[k], bc[(k + 1) % 3]));
+				if (it != uses.end())
+				{
+					it.value().removeAll(f);
+					if (it.value().isEmpty())
+						uses.erase(it);
+				}
+			}
+			const auto ac = corners(afterT);
+			for (int k = 0; k < 3; ++k)
+				uses[modelEdge(ac[k], ac[(k + 1) % 3])].append(f);
+		};
 		QSet<ModelEdge> locked;
 		for (auto wanted : ordered)
 		{
 			if (!work.step())
 				return false;
-			const auto adjacency = [&]
-			{
-				QMap<ModelEdge, QVector<int>> result;
-				for (int f = 0; f < triangles.size(); ++f)
-				{
-					const auto c = corners(triangles[f]);
-					for (int k = 0; k < 3; ++k)
-						result[modelEdge(c[k], c[(k + 1) % 3])].append(f);
-				}
-				return result;
-			};
-			auto uses = adjacency();
 			std::deque<ModelEdge> queue;
 			for (auto i = uses.cbegin(); i != uses.cend(); ++i)
 				if (crosses(points[wanted.first], points[wanted.second], points[i.key().first], points[i.key().second]))
@@ -214,9 +230,11 @@ class FaceTriangulation
 					std::swap(ta.a, ta.b);
 				if (orient(points[tb.a], points[tb.b], points[tb.c]) < 0)
 					std::swap(tb.a, tb.b);
+				const ModelTriangle old0 = triangles[incident[0]], old1 = triangles[incident[1]];
 				triangles[incident[0]] = ta;
 				triangles[incident[1]] = tb;
-				uses = adjacency();
+				replaceUses(incident[0], old0, ta);
+				replaceUses(incident[1], old1, tb);
 				if (crosses(points[wanted.first], points[wanted.second], points[a], points[b]))
 					queue.push_back(modelEdge(a, b));
 			}

@@ -4,6 +4,7 @@
 #include "core/model_clip_import.h"
 #include "core/model_document.h"
 #include "core/model_ik.h"
+#include "core/model_skeletal_edit.h"
 #include "core/model_skeleton.h"
 
 #include <QCoreApplication>
@@ -23,7 +24,7 @@ bool fail(QString *error, const QString &message)
 		*error = message;
 	return false;
 }
-bool setJointLimits(ModelMesh *mesh, const ModelEdit &edit, QString *error)
+bool setJointLimits(ModelMesh *mesh, const ModelEdit &edit, QString *error, const ModelWorkControl &control)
 {
 	const auto &o = edit.animation.limits;
 	if (!defaultModelSkeletalOptions(edit.skeletal))
@@ -34,6 +35,24 @@ bool setJointLimits(ModelMesh *mesh, const ModelEdit &edit, QString *error)
 	if (o.limits.enabled && !validModelJointLimits(o.limits, error))
 		return false;
 	mesh->skeleton.joints[joint].limits = o.limits.enabled ? o.limits : ModelJointLimits{};
+	for (int c = 0; c < mesh->skeleton.clips.size(); ++c)
+	{
+		const auto &clip = mesh->skeleton.clips[c];
+		if (!modelClipHasStack(clip))
+			continue;
+		const bool usesLimits = std::any_of(clip.constraints.cbegin(), clip.constraints.cend(),
+											[](const ModelClipConstraint &constraint)
+											{
+												return constraint.enabled && constraint.limits &&
+													   (constraint.kind == ModelClipConstraintKind::Ik ||
+														constraint.kind == ModelClipConstraintKind::FootLock);
+											});
+		if (!usesLimits)
+			continue;
+		const auto base = clip.base;
+		if (!replaceModelSkeletalSamples(mesh, c, 0, base, error, control))
+			return false;
+	}
 	return true;
 }
 } // namespace
@@ -71,7 +90,7 @@ bool applyModelAnimationAuthoringEdit(ModelMesh *candidate, const ModelEdit &edi
 	case ModelEditKind::SolveChainIk:
 		return applyModelIk(candidate, edit, error, control);
 	case ModelEditKind::SetJointLimits:
-		return setJointLimits(candidate, edit, error);
+		return setJointLimits(candidate, edit, error, control);
 	case ModelEditKind::ImportSkeletalClip:
 		return applyModelClipImport(candidate, edit, error, control);
 	case ModelEditKind::EditAnimationEvents:

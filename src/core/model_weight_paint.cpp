@@ -152,6 +152,8 @@ bool stroke(ModelMesh *mesh, const ModelWeightStroke &s, int bind, PaintSurface 
 	};
 	QVector<ModelJointInfluence> painted;
 	QVector<Replacement> replaced;
+	QVector<ModelJointMatrix> inverseBind(mesh->skeleton.joints.size());
+	QVector<int> inverseState(mesh->skeleton.joints.size(), 0);
 	bool changed = false;
 	for (auto covered = coverage.cbegin(); covered != coverage.cend(); ++covered)
 	{
@@ -232,10 +234,21 @@ bool stroke(ModelMesh *mesh, const ModelWeightStroke &s, int bind, PaintSurface 
 			}
 			const auto add = [&](int j, double amount)
 			{
-				bool invertible = false;
-				const auto inverse = modelJointInverse(mesh->skeleton.joints[j].bind, &invertible);
-				if (!invertible || !modelJointMatrixIsFinite(inverse))
+				if (inverseState[j] == 0)
+				{
+					bool invertible = false;
+					const auto inv = modelJointInverse(mesh->skeleton.joints[j].bind, &invertible);
+					if (invertible && modelJointMatrixIsFinite(inv))
+					{
+						inverseBind[j] = inv;
+						inverseState[j] = 1;
+					}
+					else
+						inverseState[j] = -1;
+				}
+				if (inverseState[j] < 0)
 					return fail(error, Text::tr("A painted joint has a singular bind transform."));
+				const auto &inverse = inverseBind[j];
 				painted.append({j, float(amount), modelJointTransformPoint(inverse, surface.frames[bind].positions[v]),
 								normalOffsets ? modelJointTransformVector(inverse, surface.frames[bind].normals[v]) : ModelVec3{}});
 				return true;

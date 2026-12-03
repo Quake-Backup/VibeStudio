@@ -96,7 +96,7 @@ ModelUvPinState captureModelUvPins(const ModelMesh &mesh)
 		if (surface.uvPins.isEmpty())
 			continue;
 		// Implicitly shared: nothing is copied unless the edit detaches it.
-		state.surfaces.append({s, surface.vertexCount, surface.triangles, surface.texCoords,
+		state.surfaces.append({s, surface.name, surface.vertexCount, surface.triangles, surface.texCoords,
 							   surface.frames.isEmpty() ? QVector<ModelVec3>{} : surface.frames.first().positions, surface.topologyVertices,
 							   surface.uvPins});
 	}
@@ -109,9 +109,23 @@ void carryModelUvPins(const ModelUvPinState &before, ModelMesh *mesh)
 		return;
 	for (const auto &old : before.surfaces)
 	{
-		if (old.index < 0 || old.index >= mesh->surfaces.size())
+		int targetIndex = old.index;
+		if (targetIndex < 0 || targetIndex >= mesh->surfaces.size() ||
+			(!old.name.isEmpty() && mesh->surfaces[targetIndex].name != old.name))
+		{
+			targetIndex = -1;
+			for (int i = 0; i < mesh->surfaces.size(); ++i)
+			{
+				if (mesh->surfaces[i].name == old.name)
+				{
+					targetIndex = i;
+					break;
+				}
+			}
+		}
+		if (targetIndex < 0)
 			continue;
-		auto &surface = mesh->surfaces[old.index];
+		auto &surface = mesh->surfaces[targetIndex];
 		const auto inRange = [&]
 		{
 			for (auto it = surface.uvPins.begin(); it != surface.uvPins.end();)

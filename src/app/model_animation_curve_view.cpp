@@ -368,9 +368,8 @@ void ModelAnimationCurveView::mouseMoveEvent(QMouseEvent *event)
 	}
 	else
 	{
-		const double dt = p.x() - m_pending.frame;
-		if (std::abs(dt) < .00001)
-			return;
+		const double rawDt = p.x() - m_pending.frame;
+		const double dt = m_drag == 2 ? std::min(rawDt, -0.05) : std::max(rawDt, 0.05);
 		const auto slopes = modelCurveSlopes(m_keys, m_selected);
 		m_pending.tangent = ModelCurveTangent::Free;
 		m_pending.inSlope = slopes.first;

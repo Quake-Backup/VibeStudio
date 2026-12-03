@@ -204,6 +204,9 @@ ModelVec3 modelJointScale(const ModelJointMatrix& a)
 ModelQuat modelJointRotation(const ModelJointMatrix& a)
 {
 	ModelVec3 scale = modelJointScale(a);
+	if (scale.x <= 1e-12f && scale.y <= 1e-12f && scale.z <= 1e-12f) {
+		return {0.0f, 0.0f, 0.0f, 1.0f};
+	}
 	if (determinant3(a) < 0) {
 		scale.x = -scale.x;
 	}
@@ -460,6 +463,16 @@ bool validateModelSkeleton(const ModelMesh& mesh, QString* error, const ModelWor
 		if ((!clip.frameMins.isEmpty() && clip.frameMins.size() != clip.frames.size())
 			|| (!clip.frameMaxs.isEmpty() && clip.frameMaxs.size() != clip.frames.size())) {
 			return fail(QCoreApplication::translate("SlopStudioModelSkeleton", "Clip \"%1\" has bounds for a different number of frames than it holds.").arg(clip.name));
+		}
+		for (const ModelVec3& bound : clip.frameMins) {
+			if (!finite(bound)) {
+				return fail(QCoreApplication::translate("SlopStudioModelSkeleton", "Clip \"%1\" has frame bounds that are not finite numbers.").arg(clip.name));
+			}
+		}
+		for (const ModelVec3& bound : clip.frameMaxs) {
+			if (!finite(bound)) {
+				return fail(QCoreApplication::translate("SlopStudioModelSkeleton", "Clip \"%1\" has frame bounds that are not finite numbers.").arg(clip.name));
+			}
 		}
 	}
 	for (const ModelSkeletalTag& tag : skeleton.tags) {
@@ -923,6 +936,12 @@ int rebindModelSkinning(ModelMesh* mesh, int frame, double tolerance)
 			}
 			rebindModelSkinVertex(&skinning, vertex, inverse, target.positions.at(vertex), normal);
 			++rebound;
+		}
+	}
+	if (rebound > 0) {
+		for (ModelSkeletalClip& clip : mesh->skeleton.clips) {
+			clip.frameMins.clear();
+			clip.frameMaxs.clear();
 		}
 	}
 	return rebound;

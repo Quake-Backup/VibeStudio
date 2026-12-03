@@ -143,9 +143,12 @@ bool inspectModelIntersections(const ModelMesh &mesh, const ModelIntersectionOpt
 	if (triangles > modelDocumentMaxTriangles || triangles * frames > modelIntersectionMaxFacePoses)
 		return fail(error, Text::tr("The intersection scan exceeds %1 face poses. Scan one pose or reduce the model complexity.")
 							   .arg(modelIntersectionMaxFacePoses));
-	const auto problems = validateEditableModel(mesh, control);
-	if (!problems.isEmpty())
-		return fail(error, problems.join(QLatin1Char('\n')));
+	if (!options.meshValidated)
+	{
+		const auto problems = validateEditableModel(mesh, control);
+		if (!problems.isEmpty())
+			return fail(error, problems.join(QLatin1Char('\n')));
+	}
 	ModelIntersectionReport report;
 	const int firstFrame = options.frame < 0 ? 0 : options.frame;
 	for (int frame = firstFrame; frame < firstFrame + frames; ++frame)
@@ -186,7 +189,8 @@ bool inspectModelIntersections(const ModelMesh &mesh, const ModelIntersectionOpt
 			const auto &a = faces[first];
 			if (!chosen(a))
 				continue;
-			stack = {0};
+			stack.clear();
+			stack.append(0);
 			while (!stack.isEmpty())
 			{
 				if (!work.step())

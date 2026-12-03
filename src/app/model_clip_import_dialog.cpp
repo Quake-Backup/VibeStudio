@@ -22,6 +22,7 @@
 #include <QLineEdit>
 #include <QLocale>
 #include <QPushButton>
+#include <QSet>
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QTableWidget>
@@ -194,13 +195,16 @@ ModelClipImportDialog::ModelClipImportDialog(const ModelMesh &mesh, QWidget *par
 	connect(m_clip, &QComboBox::currentIndexChanged, this,
 			[this]
 			{
-				ModelClipImportOptions base;
+				m_cachedClipIndex = -1;
+				m_cachedClipOptions = {};
 				const int clip = m_clip->currentData().toInt();
-				if (clip >= 0 && clip < m_source.skeleton.clips.size() && modelClipImportFromSource(m_source, clip, QFileInfo(m_sourcePath).fileName(), &base))
+				if (clip >= 0 && clip < m_source.skeleton.clips.size() &&
+					modelClipImportFromSource(m_source, clip, QFileInfo(m_sourcePath).fileName(), &m_cachedClipOptions))
 				{
+					m_cachedClipIndex = clip;
 					const QSignalBlocker blockName(m_name), blockFps(m_fps);
-					m_name->setText(base.name);
-					m_fps->setValue(base.framesPerSecond);
+					m_name->setText(m_cachedClipOptions.name);
+					m_fps->setValue(m_cachedClipOptions.framesPerSecond);
 				}
 				changed();
 			});
@@ -248,6 +252,11 @@ bool ModelClipImportDialog::loadSource(const QString &path)
 		},
 		&error, false, &m_cancel);
 	m_busy = false;
+	if (m_closeAfter)
+	{
+		QDialog::reject();
+		return false;
+	}
 	if (!ok || decoded.skeleton.clips.isEmpty())
 	{
 		m_status->setText(ok ? Text::tr("The file %1 has no skeletal clips.").arg(QFileInfo(path).fileName()) : error, LiveStatus::Problem);
@@ -255,6 +264,10 @@ bool ModelClipImportDialog::loadSource(const QString &path)
 	}
 	m_source = std::move(decoded);
 	m_sourcePath = path;
+	m_cachedClipIndex = -1;
+	m_cachedClipOptions = {};
+	m_sourcePreviewClip = -2;
+	m_sourcePreviewBaked = false;
 	m_path->setText(QDir::toNativeSeparators(path));
 	fillMapping();
 	{
@@ -295,9 +308,13 @@ void ModelClipImportDialog::fillMapping()
 
 ModelClipImportOptions ModelClipImportDialog::options() const
 {
-	ModelClipImportOptions o;
 	const int clip = m_clip->currentData().toInt();
-	if (m_source.skeleton.isEmpty() || clip < 0 || !modelClipImportFromSource(m_source, clip, QFileInfo(m_sourcePath).fileName(), &o))
+	if (m_source.skeleton.isEmpty() || clip < 0)
+		return {};
+	ModelClipImportOptions o;
+	if (clip == m_cachedClipIndex && !m_cachedClipOptions.clip.isEmpty())
+		o = m_cachedClipOptions;
+	else if (!modelClipImportFromSource(m_source, clip, QFileInfo(m_sourcePath).fileName(), &o))
 		return {};
 	o.name = m_name->text();
 	o.framesPerSecond = m_fps->value();
@@ -339,6 +356,11 @@ bool ModelClipImportDialog::updatePreview()
 		&error, false, &m_cancel);
 	m_busy = false;
 	m_preview->setEnabled(true);
+	if (m_closeAfter)
+	{
+		QDialog::reject();
+		return false;
+	}
 	if (!ok)
 	{
 		m_previewed = false;
@@ -347,6 +369,8 @@ bool ModelClipImportDialog::updatePreview()
 	}
 	m_result = std::move(candidate);
 	m_previewed = true;
+	m_resultPreviewClip = -2;
+	m_resultPreviewBaked = false;
 	m_sample->setRange(0, std::max(0, int(m_result.skeleton.clips.last().frames.size()) - 1));
 	showSamples();
 	m_status->setText(Text::tr("Preview updated: the source on the left, this model with the imported clip on the right."), LiveStatus::Result);
@@ -354,18 +378,54 @@ bool ModelClipImportDialog::updatePreview()
 }
 void ModelClipImportDialog::showSamples()
 {
+	const int sample = m_sample->value();
 	const int sourceClip = m_clip->currentData().toInt();
 	if (sourceClip >= 0 && sourceClip < m_source.skeleton.clips.size())
 	{
-		int frame = -1;
-		m_sourceView->setMesh(modelSkeletalSamplePreview(m_source, sourceClip, m_sample->value(), &frame), true);
-		m_sourceView->setFrame(std::max(0, frame));
+		const auto &map = m_source.skeleton.bakedClipForFrame;
+		const int first = map.size() == m_source.frames.size() ? int(map.indexOf(sourceClip)) : -1;
+		if (first >= 0 && first + sample < map.size() && map.at(first + sample) == sourceClip)
+		{
+			if (!m_sourcePreviewBaked || m_sourcePreviewClip != sourceClip)
+			{
+				m_sourceView->setMesh(m_source, true);
+				m_sourcePreviewBaked = true;
+				m_sourcePreviewClip = sourceClip;
+			}
+			m_sourceView->setFrame(first + sample);
+		}
+		else
+		{
+			int frame = -1;
+			m_sourceView->setMesh(modelSkeletalSamplePreview(m_source, sourceClip, sample, &frame), true);
+			m_sourceView->setFrame(std::max(0, frame));
+			m_sourcePreviewBaked = false;
+			m_sourcePreviewClip = sourceClip;
+		}
 	}
 	if (m_previewed && !m_result.skeleton.clips.isEmpty())
 	{
-		int frame = -1;
-		m_resultView->setMesh(modelSkeletalSamplePreview(m_result, int(m_result.skeleton.clips.size()) - 1, m_sample->value(), &frame), true);
-		m_resultView->setFrame(std::max(0, frame));
+		const int resultClip = int(m_result.skeleton.clips.size()) - 1;
+		const auto &map = m_result.skeleton.bakedClipForFrame;
+		const int first = map.size() == m_result.frames.size() ? int(map.indexOf(resultClip)) : -1;
+		if (first >= 0 && first + sample < map.size() && map.at(first + sample) == resultClip)
+		{
+			if (!m_resultPreviewBaked || m_resultPreviewClip != resultClip)
+			{
+				m_resultView->setMesh(m_result, true);
+				m_resultPreviewBaked = true;
+				m_resultPreviewClip = resultClip;
+			}
+			m_resultView->setFrame(first + sample);
+		}
+		else
+		{
+			int frame = -1;
+			m_resultView->setMesh(modelSkeletalSamplePreview(m_result, resultClip, sample, &frame), true);
+			m_resultView->setFrame(std::max(0, frame));
+			m_resultPreviewBaked = false;
+			m_resultPreviewClip = resultClip;
+		}
 	}
 }
 
@@ -389,6 +449,28 @@ void ModelClipImportDialog::changed()
 	if (m_source.skeleton.isEmpty())
 	{
 		m_status->setText(Text::tr("Choose a file with skeletal animation to import."));
+		m_apply->setEnabled(false);
+		return;
+	}
+	QSet<QString> mappedSources;
+	QString duplicateSource;
+	for (int row = 0; row < m_mapping->rowCount(); ++row)
+	{
+		const auto *combo = qobject_cast<QComboBox *>(m_mapping->cellWidget(row, 1));
+		const auto source = combo ? combo->currentData().toString() : QString();
+		if (source.isEmpty())
+			continue;
+		if (mappedSources.contains(source))
+		{
+			duplicateSource = source;
+			break;
+		}
+		mappedSources.insert(source);
+	}
+	if (!duplicateSource.isEmpty())
+	{
+		m_status->setText(Text::tr("Source joint %1 is mapped to more than one destination joint. Assign each source joint once.").arg(duplicateSource),
+						  LiveStatus::Problem);
 		m_apply->setEnabled(false);
 		return;
 	}
@@ -434,6 +516,7 @@ void ModelClipImportDialog::reject()
 {
 	if (m_busy)
 	{
+		m_closeAfter = true;
 		if (m_cancel)
 			m_cancel();
 		return;

@@ -25,6 +25,7 @@
 #include "app/studio_icons.h"
 #include "app/studio_layout.h"
 #include "app/studio_progress.h"
+#include "app/studio_widgets.h"
 #include "app/wrapping_action_button.h"
 #include "app/wrapping_check_box.h"
 #include "core/model_tags.h"
@@ -302,9 +303,18 @@ class ModelComponentTable final : public QAbstractTableModel
 		{
 			return index.row();
 		}
+		if (m_surface < 0 || m_surface >= m_mesh.surfaces.size())
+		{
+			return {};
+		}
 		const auto &surface = m_mesh.surfaces[m_surface];
 		if (m_mode == 1)
 		{
+			if (m_frame < 0 || m_frame >= surface.frames.size() || index.row() < 0 ||
+				index.row() >= surface.frames[m_frame].positions.size() || index.row() >= surface.texCoords.size())
+			{
+				return {};
+			}
 			const auto p = surface.frames[m_frame].positions[index.row()];
 			const auto uv = surface.texCoords[index.row()];
 			const float values[] = {p.x, p.y, p.z, uv.u, uv.v};
@@ -312,6 +322,10 @@ class ModelComponentTable final : public QAbstractTableModel
 		}
 		if (m_mode == 2)
 		{
+			if (index.row() < 0 || index.row() >= m_edges.size())
+			{
+				return {};
+			}
 			const auto edge = m_edges[index.row()];
 			if (index.column() == 1)
 			{
@@ -325,8 +339,17 @@ class ModelComponentTable final : public QAbstractTableModel
 			{
 				return m_edgeUses.value(edge);
 			}
+			if (m_frame < 0 || m_frame >= surface.frames.size() || edge.first < 0 || edge.second < 0 ||
+				edge.first >= surface.frames[m_frame].positions.size() || edge.second >= surface.frames[m_frame].positions.size())
+			{
+				return {};
+			}
 			const auto a = surface.frames[m_frame].positions[edge.first], b = surface.frames[m_frame].positions[edge.second];
 			return std::hypot(double(a.x) - b.x, double(a.y) - b.y, double(a.z) - b.z);
+		}
+		if (index.row() < 0 || index.row() >= surface.triangles.size())
+		{
+			return {};
 		}
 		const auto t = surface.triangles[index.row()];
 		const int values[] = {t.a, t.b, t.c};
@@ -784,8 +807,13 @@ ModelEditorDialog::ModelEditorDialog(QWidget *parent) : QDialog(parent)
 	m_frame->setObjectName(QStringLiteral("meshFrame"));
 	m_frame->setAccessibleName(QCoreApplication::translate("SlopStudioModelEditor", "Animation frame"));
 	timeline->addWidget(m_frame);
-	m_play = timeline->addAction(QCoreApplication::translate("SlopStudioModelEditor", "Play / Pause"));
+	m_play = timeline->addAction(studioIcon(QStringLiteral("play")), QCoreApplication::translate("SlopStudioModelEditor", "Play / Pause"));
 	m_play->setObjectName(QStringLiteral("meshTimelinePlay"));
+	timeline->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+	if (auto *playButton = timeline->widgetForAction(m_play))
+	{
+		playButton->setFocusPolicy(Qt::StrongFocus);
+	}
 	connect(m_play, &QAction::triggered, m_preview, &ModelViewport::togglePlayback);
 	centreLayout->addWidget(timeline);
 	splitter->addWidget(centre);
@@ -799,8 +827,11 @@ ModelEditorDialog::ModelEditorDialog(QWidget *parent) : QDialog(parent)
 		auto *row = new QWidget;
 		auto *rowLayout = new QVBoxLayout(row);
 		rowLayout->setContentsMargins(0, 0, 0, 0);
+		rowLayout->setSpacing(3);
 		const QStringList axes = count == 2 ? QStringList{QStringLiteral("U"), QStringLiteral("V")}
 											: QStringList{QStringLiteral("X"), QStringLiteral("Y"), QStringLiteral("Z")};
+		const QStringList axisIds = count == 3 ? QStringList{QStringLiteral("x"), QStringLiteral("y"), QStringLiteral("z")}
+											   : QStringList{QString(), QString()};
 		for (int i = 0; i < count; ++i)
 		{
 			auto *column = new QWidget;
@@ -808,14 +839,12 @@ ModelEditorDialog::ModelEditorDialog(QWidget *parent) : QDialog(parent)
 			columnLayout->setContentsMargins(0, 0, 0, 0);
 			columnLayout->setSpacing(2);
 			auto *spin = new QDoubleSpinBox;
-			spin->setDecimals(6);
-			spin->setLayoutDirection(Qt::LeftToRight);
 			spin->setRange(-10000, 10000);
 			spin->setValue(initial);
 			spin->setObjectName(name + QString::number(i));
 			spin->setAccessibleName(label + QLatin1Char(' ') + axes[i]);
+			styleAxisSpinBox(spin, axisIds[i], QString(), 6);
 			spin->setMinimumWidth(0);
-			spin->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 			auto *axis = new QLabel(axes[i]);
 			axis->setBuddy(spin);
 			columnLayout->addWidget(axis);
@@ -1862,6 +1891,7 @@ bool ModelEditorDialog::performWork(const QString &title, ModelDocumentJob job, 
 }
 ModelEditorDialog::~ModelEditorDialog()
 {
+	stopGameShaderWorkers();
 	cancelOutputsWork();
 	delete m_materialLoader;
 	m_materialLoader = nullptr;
@@ -2015,7 +2045,7 @@ void ModelEditorDialog::refresh(bool keepView)
 	m_md2Height->setValue(mesh.md2SkinSize.height());
 	refreshMdlControls();
 	const auto selected = m_document.selection();
-	const int frame = std::clamp(m_frame->currentIndex(), 0, int(mesh.frames.size()) - 1);
+	const int frame = mesh.frames.isEmpty() ? 0 : std::clamp(m_frame->currentIndex(), 0, int(mesh.frames.size()) - 1);
 	if (!selected.joint.isEmpty())
 	{
 		m_selectionMode->setCurrentIndex(6);
@@ -2303,7 +2333,6 @@ void ModelEditorDialog::selectFromTable()
 }
 void ModelEditorDialog::refreshSelection()
 {
-	++m_recoveryRevision;
 	if (!m_document.isModified() && m_recoveryActive && !m_sessionDraftActive)
 	{
 		retireRecovery();
@@ -2316,6 +2345,7 @@ void ModelEditorDialog::refreshSelection()
 	}
 	if (m_highlightedRevision != m_document.revisionFingerprint() || m_highlightedSelection != selected)
 	{
+		++m_recoveryRevision;
 		int base = 0;
 		for (int s = 0; s < selected.surface; ++s)
 		{
@@ -2335,8 +2365,10 @@ void ModelEditorDialog::refreshSelection()
 			QBitArray moving(surface.vertexCount);
 			for (auto edge : selected.edges)
 			{
-				moving.setBit(edge.first);
-				moving.setBit(edge.second);
+				if (edge.first >= 0 && edge.first < surface.vertexCount)
+					moving.setBit(edge.first);
+				if (edge.second >= 0 && edge.second < surface.vertexCount)
+					moving.setBit(edge.second);
 			}
 			for (int face : selected.faces)
 			{
@@ -3056,6 +3088,10 @@ void ModelEditorDialog::stage(bool place)
 			m_status->setText(error, LiveStatus::Problem);
 			return;
 		}
+		ModelOutputFile staged;
+		staged.package = package;
+		staged.entry = normalizePackageVirtualPath(path, false).normalizedPath;
+		recordDeliveredOutput(suffix, options, staged, bytes);
 		const int more = int(files.size()) - 1;
 		presentExportReport((place ? QCoreApplication::translate("SlopStudioModelEditor", "Model and %n more file(s) staged and placed. Save the package and level separately.", nullptr, more)
 								   : QCoreApplication::translate("SlopStudioModelEditor", "Model and %n more file(s) staged as one package step. Review and save the package plan.", nullptr, more)) +
@@ -3070,12 +3106,16 @@ void ModelEditorDialog::stage(bool place)
 			files.append({file.path, file.bytes});
 		if (!handoffFiles(files, place, origin, replaceChosen, &error))
 		{
-			m_status->setText(error);
+			m_status->setText(error, LiveStatus::Problem);
 			return;
 		}
-		const int staged = int(files.size());
-		presentExportReport((place ? QCoreApplication::translate("SlopStudioModelEditor", "Model and %n detail level(s) staged and placed. Save the package and level separately.", nullptr, staged - 1)
-								   : QCoreApplication::translate("SlopStudioModelEditor", "Model and %n detail level(s) staged as one package step. Review and save the package plan.", nullptr, staged - 1)) +
+		ModelOutputFile staged;
+		staged.package = package;
+		staged.entry = normalizePackageVirtualPath(path, false).normalizedPath;
+		recordDeliveredOutput(suffix, options, staged, bytes);
+		const int stagedCount = int(files.size());
+		presentExportReport((place ? QCoreApplication::translate("SlopStudioModelEditor", "Model and %n detail level(s) staged and placed. Save the package and level separately.", nullptr, stagedCount - 1)
+								   : QCoreApplication::translate("SlopStudioModelEditor", "Model and %n detail level(s) staged as one package step. Review and save the package plan.", nullptr, stagedCount - 1)) +
 								siblingStatus + nativeUvStatus(),
 							report);
 		return;

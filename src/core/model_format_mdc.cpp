@@ -189,6 +189,10 @@ void decodeMdc(const QByteArray& bytes, ModelMesh* mesh, const ModelWorkControl&
 		readVec3(data, base + 12, &info.maxs);
 		readVec3(data, base + 24, &info.origin);
 		info.radius = readF32(data, base + 36);
+		if (!isFinite(info.mins) || !isFinite(info.maxs) || !isFinite(info.origin) || !std::isfinite(info.radius)) {
+			mesh->error = QCoreApplication::translate("SlopStudioModelMesh", "MDC frame %1 holds non-finite bounds or origin.").arg(index);
+			return;
+		}
 		info.name = readFixedName(data, base + 40, 16);
 		mesh->frames.append(info);
 	}
@@ -324,7 +328,12 @@ void decodeMdc(const QByteArray& bytes, ModelMesh* mesh, const ModelWorkControl&
 		for (int index = 0; index < vertexCount; ++index) {
 			if (!work.step()) { return; }
 			const qint64 base = offset + stOffset + (qint64(index) * kMdcStBytes);
-			surface.texCoords.append(ModelTexCoord{readF32(data, base), readF32(data, base + 4)});
+			const ModelTexCoord uv{readF32(data, base), readF32(data, base + 4)};
+			if (!std::isfinite(uv.u) || !std::isfinite(uv.v)) {
+				mesh->error = QCoreApplication::translate("SlopStudioModelMesh", "MDC surface %1 holds non-finite texture coordinates.").arg(walked);
+				return;
+			}
+			surface.texCoords.append(uv);
 		}
 
 		// md3Triangle_t. MDC is MD3 lineage and draws through the same

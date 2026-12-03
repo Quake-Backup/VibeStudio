@@ -178,8 +178,9 @@ class ModelAssemblyDialog final : public QDialog
 	// blocking operation's disabled controls, so Pause and the tree stay live.
 	// A sample that arrives after playback stopped, restarted or the recipe
 	// changed (m_playbackGeneration) is dropped.
-	QPointer<QThread> m_playbackThread;
-	std::shared_ptr<std::atomic_bool> m_playbackCancel;
+	QVector<QPointer<QThread>> m_playbackThreads;
+	QVector<std::shared_ptr<std::atomic_bool>> m_playbackCancels;
+	QHash<int, qint64> m_appliedSurfaceSkinKeys;
 	bool m_playbackPending = false;
 	quint64 m_playbackGeneration = 0;
 	void samplePlayback(double seconds);

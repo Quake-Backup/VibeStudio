@@ -50,10 +50,18 @@ Point operator-(Point a, Point b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
 Point operator+(Point a, Point b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
 Point operator*(Point a, double s) { return {a.x * s, a.y * s, a.z * s}; }
 double dot(Point a, Point b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+Point cross(Point a, Point b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
+Point faceNormal(const std::array<Point, 3> &t)
+{
+	const Point n = cross(t[1] - t[0], t[2] - t[0]);
+	const double len = std::sqrt(dot(n, n));
+	return len > 1e-18 ? n * (1.0 / len) : Point{0, 0, 0};
+}
 struct Nearest
 {
 	int face = -1;
 	double distance2 = std::numeric_limits<double>::max();
+	double normalDot = -2.0;
 	// Barycentric weights of the nearest point on `face`.
 	double w0 = 1, w1 = 0, w2 = 0;
 };
@@ -106,16 +114,20 @@ class FaceTree
   public:
 	FaceTree(const QVector<std::array<Point, 3>> &corners, const QVector<int> &faces) : m_corners(corners)
 	{
+		m_normals.resize(corners.size());
+		for (int f = 0; f < corners.size(); ++f)
+			m_normals[f] = faceNormal(corners[f]);
 		m_items = faces;
 		if (!m_items.isEmpty())
 			build(0, int(m_items.size()));
 	}
 	[[nodiscard]] bool isEmpty() const { return m_items.isEmpty(); }
-	Nearest nearest(Point p) const
+	Nearest nearest(Point p, Point queryNormal = {}) const
 	{
 		Nearest best;
 		if (m_nodes.isEmpty())
 			return best;
+		const bool useNormal = dot(queryNormal, queryNormal) > 0.25;
 		// Called once per texel: the stack stays on the call stack for any
 		// tree up to about 60 levels deep and moves to the heap beyond that.
 		QVarLengthArray<int, 64> stack;
@@ -125,7 +137,8 @@ class FaceTree
 			const int top = stack.last();
 			stack.removeLast();
 			const auto &node = m_nodes[top];
-			if (boxDistance2(node, p) > best.distance2)
+			const double eps = 1e-12 * std::max(1.0, best.distance2);
+			if (boxDistance2(node, p) > best.distance2 + eps)
 				continue;
 			if (node.count > 0)
 			{
@@ -137,10 +150,24 @@ class FaceTree
 					closestOnTriangle(p, t[0], t[1], t[2], &w0, &w1, &w2);
 					const Point q = t[0] * w0 + t[1] * w1 + t[2] * w2;
 					const double d = dot(q - p, q - p);
-					// Ties go to the lower face index, so results never depend
-					// on traversal order.
-					if (d < best.distance2 || (d == best.distance2 && face < best.face))
-						best = {face, d, w0, w1, w2};
+					const double nDot = useNormal ? dot(m_normals[face], queryNormal) : 0.0;
+					const double tol = 1e-12 * std::max(1.0, std::min(d, best.distance2));
+					bool better = false;
+					if (best.face < 0 || d < best.distance2 - tol)
+						better = true;
+					else if (d <= best.distance2 + tol)
+					{
+						// On coincident/double-sided shells, prefer normal-agreeing
+						// faces before falling back to lower face index.
+						const bool oldAgrees = best.normalDot > 0.0;
+						const bool newAgrees = nDot > 0.0;
+						if (useNormal && newAgrees != oldAgrees)
+							better = newAgrees;
+						else if (d < best.distance2 || (d == best.distance2 && face < best.face))
+							better = true;
+					}
+					if (better)
+						best = {face, d, nDot, w0, w1, w2};
 				}
 				continue;
 			}
@@ -166,6 +193,7 @@ class FaceTree
 		Point mins, maxs;
 		int left = -1, right = -1, first = 0, count = 0;
 	};
+	QVector<Point> m_normals;
 	static double boxDistance2(const Node &node, Point p)
 	{
 		const auto axis = [](double value, double low, double high) { return value < low ? low - value : value > high ? value - high : 0.0; };
@@ -334,30 +362,35 @@ bool transferModelSkin(const ModelSurface &before, const ModelSurface &after, co
 			const int px = texel(x, sw, options.wrap), py = texel(y, sh, options.wrap);
 			if (indexed)
 			{
-				*index = source.pixelIndex(px, py);
+				*index = source.constScanLine(py)[px];
 				return table.value(*index);
 			}
-			return colours.pixel(px, py);
+			return reinterpret_cast<const QRgb *>(colours.constScanLine(py))[px];
 		}
-		// Bilinear between the four texel centres around the point.
+		// Premultiplied bilinear between the four texel centres around the point
+		// so transparent margins do not bleed dark fringes into opaque islands.
 		const double fx = x - .5, fy = y - .5;
 		const int x0 = int(std::floor(fx)), y0 = int(std::floor(fy));
 		const double tx = fx - x0, ty = fy - y0;
-		double channel[4]{};
-		for (int j = 0; j < 2; ++j)
-			for (int i = 0; i < 2; ++i)
-			{
-				const int px = options.wrap ? wrapIndex(x0 + i, sw) : std::clamp(x0 + i, 0, sw - 1);
-				const int py = options.wrap ? wrapIndex(y0 + j, sh) : std::clamp(y0 + j, 0, sh - 1);
-				const QRgb c = colours.pixel(px, py);
-				const double w = (i ? tx : 1 - tx) * (j ? ty : 1 - ty);
-				channel[0] += qRed(c) * w;
-				channel[1] += qGreen(c) * w;
-				channel[2] += qBlue(c) * w;
-				channel[3] += qAlpha(c) * w;
-			}
-		const QRgb blended = qRgba(int(std::lround(channel[0])), int(std::lround(channel[1])), int(std::lround(channel[2])),
-								   int(std::lround(channel[3])));
+		const int px0 = options.wrap ? wrapIndex(x0, sw) : std::clamp(x0, 0, sw - 1);
+		const int px1 = options.wrap ? wrapIndex(x0 + 1, sw) : std::clamp(x0 + 1, 0, sw - 1);
+		const int py0 = options.wrap ? wrapIndex(y0, sh) : std::clamp(y0, 0, sh - 1);
+		const int py1 = options.wrap ? wrapIndex(y0 + 1, sh) : std::clamp(y0 + 1, 0, sh - 1);
+		const auto *row0 = reinterpret_cast<const QRgb *>(colours.constScanLine(py0));
+		const auto *row1 = reinterpret_cast<const QRgb *>(colours.constScanLine(py1));
+		const QRgb c00 = row0[px0], c10 = row0[px1], c01 = row1[px0], c11 = row1[px1];
+		const double w00 = (1 - tx) * (1 - ty), w10 = tx * (1 - ty), w01 = (1 - tx) * ty, w11 = tx * ty;
+		const double a00 = qAlpha(c00) / 255.0, a10 = qAlpha(c10) / 255.0, a01 = qAlpha(c01) / 255.0, a11 = qAlpha(c11) / 255.0;
+		const double alpha = a00 * w00 + a10 * w10 + a01 * w01 + a11 * w11;
+		QRgb blended = qRgba(0, 0, 0, 0);
+		if (alpha > 1e-9)
+		{
+			const double p00 = w00 * a00, p10 = w10 * a10, p01 = w01 * a01, p11 = w11 * a11;
+			const auto ch = [&](int r00, int r10, int r01, int r11)
+			{ return std::clamp(int(std::lround((r00 * p00 + r10 * p10 + r01 * p01 + r11 * p11) / alpha)), 0, 255); };
+			blended = qRgba(ch(qRed(c00), qRed(c10), qRed(c01), qRed(c11)), ch(qGreen(c00), qGreen(c10), qGreen(c01), qGreen(c11)),
+							ch(qBlue(c00), qBlue(c10), qBlue(c01), qBlue(c11)), std::clamp(int(std::lround(alpha * 255.0)), 0, 255));
+		}
 		if (indexed)
 			*index = nearestCached(blended);
 		return blended;
@@ -391,6 +424,7 @@ bool transferModelSkin(const ModelSurface &before, const ModelSurface &after, co
 		if (!byIndex)
 			summary.projectedFaces.append(face);
 		++summary.faces;
+		const Point newFaceN = !byIndex ? faceNormal(newCorners[face]) : Point{};
 		bool stopped = false;
 		rasterizeModelUvTriangle(modelUvPixel(n[0], width, height), modelUvPixel(n[1], width, height), modelUvPixel(n[2], width, height),
 								 width, height,
@@ -408,7 +442,7 @@ bool transferModelSkin(const ModelSurface &before, const ModelSurface &after, co
 										 // The texel's point on the new face, then the
 										 // nearest point of the old surface.
 										 const auto &c = newCorners[face];
-										 const auto hit = tree.nearest(c[0] * w0 + c[1] * w1 + c[2] * w2);
+										 const auto hit = tree.nearest(c[0] * w0 + c[1] * w1 + c[2] * w2, newFaceN);
 										 const auto g = before.triangles[hit.face];
 										 const auto a = before.texCoords[g.a], b = before.texCoords[g.b], d = before.texCoords[g.c];
 										 u = hit.w0 * a.u + hit.w1 * b.u + hit.w2 * d.u;
@@ -428,11 +462,12 @@ bool transferModelSkin(const ModelSurface &before, const ModelSurface &after, co
 		if (stopped)
 			return false;
 	}
-	// Padding: each ring takes the colour of its first covered neighbour,
-	// left, right, above, then below.
-	for (int ring = 0; ring < options.padding; ++ring)
+	// Padding: BFS frontier dilation — each ring takes the colour of its first
+	// covered neighbour (left, right, above, then below) in O(padded texels).
+	if (options.padding > 0)
 	{
-		auto next = covered;
+		QVector<quint8> queued(width * height, 0);
+		QVector<int> frontier;
 		for (int y = 0; y < height; ++y)
 		{
 			if (!work.step())
@@ -440,24 +475,77 @@ bool transferModelSkin(const ModelSurface &before, const ModelSurface &after, co
 			for (int x = 0; x < width; ++x)
 			{
 				const int at = y * width + x;
-				if (covered[at])
+				if (!covered[at])
 					continue;
 				const std::array<std::array<int, 2>, 4> around{{{x - 1, y}, {x + 1, y}, {x, y - 1}, {x, y + 1}}};
 				for (const auto &n : around)
 				{
-					if (n[0] < 0 || n[1] < 0 || n[0] >= width || n[1] >= height || !covered[n[1] * width + n[0]])
+					if (n[0] < 0 || n[1] < 0 || n[0] >= width || n[1] >= height)
 						continue;
-					const int from = n[1] * width + n[0];
-					pixels[at] = pixels[from];
-					if (indexed)
-						indices[at] = indices[from];
-					next[at] = true;
-					++summary.paddedTexels;
-					break;
+					const int nat = n[1] * width + n[0];
+					if (!covered[nat] && !queued[nat])
+					{
+						queued[nat] = 1;
+						frontier.append(nat);
+					}
 				}
 			}
 		}
-		covered = std::move(next);
+		QVector<QRgb> ringPixels;
+		QVector<int> ringIndices;
+		QVector<int> nextFrontier;
+		for (int ring = 0; ring < options.padding && !frontier.isEmpty(); ++ring)
+		{
+			if (!work.check())
+				return false;
+			ringPixels.resize(frontier.size());
+			if (indexed)
+				ringIndices.resize(frontier.size());
+			for (qsizetype i = 0; i < frontier.size(); ++i)
+			{
+				if ((i & 255) == 0 && !work.step())
+					return false;
+				const int at = frontier[i];
+				const int x = at % width, y = at / width;
+				const std::array<std::array<int, 2>, 4> around{{{x - 1, y}, {x + 1, y}, {x, y - 1}, {x, y + 1}}};
+				for (const auto &n : around)
+				{
+					if (n[0] < 0 || n[1] < 0 || n[0] >= width || n[1] >= height)
+						continue;
+					const int from = n[1] * width + n[0];
+					if (!covered[from])
+						continue;
+					ringPixels[i] = pixels[from];
+					if (indexed)
+						ringIndices[i] = indices[from];
+					break;
+				}
+			}
+			nextFrontier.clear();
+			for (qsizetype i = 0; i < frontier.size(); ++i)
+			{
+				const int at = frontier[i];
+				pixels[at] = ringPixels[i];
+				if (indexed)
+					indices[at] = ringIndices[i];
+				covered[at] = true;
+				++summary.paddedTexels;
+				const int x = at % width, y = at / width;
+				const std::array<std::array<int, 2>, 4> around{{{x - 1, y}, {x + 1, y}, {x, y - 1}, {x, y + 1}}};
+				for (const auto &n : around)
+				{
+					if (n[0] < 0 || n[1] < 0 || n[0] >= width || n[1] >= height)
+						continue;
+					const int nat = n[1] * width + n[0];
+					if (!covered[nat] && !queued[nat])
+					{
+						queued[nat] = 1;
+						nextFrontier.append(nat);
+					}
+				}
+			}
+			frontier.swap(nextFrontier);
+		}
 	}
 	QImage image;
 	if (indexed)

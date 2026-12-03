@@ -249,10 +249,14 @@ QString listedKey(const QString& path)
 ModelCompanionSource modelCompanionsFromFileSystem(const QString& modelPath)
 {
 	const QString modelDirectory = QFileInfo(modelPath).absolutePath();
+	const QString canonicalModelDirectory = [&]() {
+		const QString canonical = QFileInfo(modelDirectory).canonicalFilePath();
+		return canonical.isEmpty() ? QDir::cleanPath(modelDirectory) : canonical;
+	}();
 	ModelCompanionSource source;
 	auto state = std::make_shared<FileSystemCompanionState>();
 	const qint64 maxBytes = source.maxBytes;
-	source.read = [modelDirectory, state, maxBytes](const QString& path, QByteArray* bytes, QString* error) {
+	source.read = [modelDirectory, canonicalModelDirectory, state, maxBytes](const QString& path, QByteArray* bytes, QString* error) {
 		const auto refuse = [error, &path] {
 			if (error) {
 				*error = QCoreApplication::translate("SlopStudioModelMesh", "The companion file name %1 points outside the model's folders and was not read.").arg(path);
@@ -264,10 +268,22 @@ ModelCompanionSource modelCompanionsFromFileSystem(const QString& modelPath)
 			return refuse();
 		}
 		// 0 found and read, 1 not there, 2 there but refused (error set).
-		const auto readFile = [bytes, error, state, maxBytes](const QString& file) {
+		const auto readFile = [bytes, error, state, maxBytes, &refuse](const QString& file, const QString& allowedRoot) {
 			const QFileInfo info(file);
 			if (!info.isFile()) {
 				return 1;
+			}
+			if (info.isSymLink() || info.isJunction()) {
+				refuse();
+				return 2;
+			}
+			if (!allowedRoot.isEmpty()) {
+				const QString canonicalFile = info.canonicalFilePath();
+				const QString canonicalRoot = QFileInfo(allowedRoot).canonicalFilePath();
+				if (!canonicalFile.isEmpty() && !canonicalRoot.isEmpty() && !pathIsInside(canonicalFile, canonicalRoot)) {
+					refuse();
+					return 2;
+				}
 			}
 			qint64 remaining = 0;
 			{
@@ -315,20 +331,21 @@ ModelCompanionSource modelCompanionsFromFileSystem(const QString& modelPath)
 			if (!wasListed && !pathIsInside(QDir::fromNativeSeparators(path), modelDirectory)) {
 				return refuse();
 			}
-			const int result = readFile(path);
+			const int result = readFile(path, wasListed ? QString() : canonicalModelDirectory);
 			if (result != 1) {
 				return result == 0;
 			}
 		} else {
 			// A game-relative path: try it against the model's folder and every
-			// folder above it, so "models/x.gla" resolves from the game folder.
+			// folder above it (stopping short of the filesystem root), so
+			// "models/x.gla" resolves from the game folder.
 			QDir folder(modelDirectory);
 			for (int depth = 0; depth < 32; ++depth) {
-				const int result = readFile(folder.filePath(path));
+				const int result = readFile(folder.filePath(path), folder.absolutePath());
 				if (result != 1) {
 					return result == 0;
 				}
-				if (!folder.cdUp()) {
+				if (!folder.cdUp() || folder.isRoot()) {
 					break;
 				}
 			}
@@ -336,24 +353,49 @@ ModelCompanionSource modelCompanionsFromFileSystem(const QString& modelPath)
 		if (error) { *error = QCoreApplication::translate("SlopStudioModelMesh", "Companion file not found: %1").arg(path); }
 		return false;
 	};
-	source.list = [modelDirectory, state](const QString& directory, const QStringList& suffixes) {
+	source.list = [modelDirectory, canonicalModelDirectory, state](const QString& directory, const QStringList& suffixes) {
 		bool absoluteDirectory = false;
 		if (!directory.isEmpty() && !companionNameIsSafe(directory, &absoluteDirectory)) {
 			return QStringList();
 		}
 		// A game-relative folder ("def") is looked for beside the model and in
-		// every folder above it, as reads are.
-		QDir folder(QFileInfo(directory).isAbsolute() ? directory : QDir(modelDirectory).filePath(directory));
-		if (!QFileInfo(directory).isAbsolute()) {
+		// every folder above it (stopping short of the filesystem root), as reads are.
+		QDir folder;
+		QString allowedRoot;
+		if (absoluteDirectory) {
+			const QFileInfo dirInfo(directory);
+			if (dirInfo.isSymLink() || dirInfo.isJunction()) {
+				return QStringList();
+			}
+			const QString canonicalDir = dirInfo.canonicalFilePath();
+			const QString normalizedDir = canonicalDir.isEmpty() ? QDir::fromNativeSeparators(directory) : canonicalDir;
+			if (!pathIsInside(normalizedDir, canonicalModelDirectory)) {
+				return QStringList();
+			}
+			folder = QDir(directory);
+			allowedRoot = canonicalModelDirectory;
+		} else {
 			QDir ancestor(modelDirectory);
+			bool found = false;
 			for (int depth = 0; depth < 32; ++depth) {
-				if (QDir(ancestor.filePath(directory)).exists()) {
-					folder = QDir(ancestor.filePath(directory));
+				const QString candidatePath = directory.isEmpty() ? ancestor.absolutePath() : ancestor.filePath(directory);
+				const QFileInfo candidateInfo(candidatePath);
+				if (candidateInfo.exists() && candidateInfo.isDir() && !candidateInfo.isSymLink() && !candidateInfo.isJunction()) {
+					const QString canonicalCandidate = candidateInfo.canonicalFilePath();
+					const QString canonicalAncestor = QFileInfo(ancestor.absolutePath()).canonicalFilePath();
+					if (canonicalCandidate.isEmpty() || canonicalAncestor.isEmpty() || pathIsInside(canonicalCandidate, canonicalAncestor)) {
+						folder = QDir(candidatePath);
+						allowedRoot = canonicalCandidate.isEmpty() ? candidatePath : canonicalCandidate;
+						found = true;
+						break;
+					}
+				}
+				if (directory.isEmpty() || !ancestor.cdUp() || ancestor.isRoot()) {
 					break;
 				}
-				if (!ancestor.cdUp()) {
-					break;
-				}
+			}
+			if (!found) {
+				return QStringList();
 			}
 		}
 		QStringList filters;
@@ -364,6 +406,13 @@ ModelCompanionSource modelCompanionsFromFileSystem(const QString& modelPath)
 		QStringList paths;
 		const QFileInfoList files = folder.entryInfoList(filters, QDir::Files, QDir::Name | QDir::IgnoreCase);
 		for (const QFileInfo& file : files) {
+			if (file.isSymLink() || file.isJunction()) {
+				continue;
+			}
+			const QString canonicalFile = file.canonicalFilePath();
+			if (!canonicalFile.isEmpty() && !allowedRoot.isEmpty() && !pathIsInside(canonicalFile, allowedRoot)) {
+				continue;
+			}
 			if (suffixes.contains(file.suffix().toLower()) && !paths.contains(file.absoluteFilePath().replace(QLatin1Char('\\'), QLatin1Char('/')))) {
 				QString path = file.absoluteFilePath();
 				path.replace(QLatin1Char('\\'), QLatin1Char('/'));

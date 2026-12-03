@@ -855,6 +855,27 @@ void checkBevelAndSolidify()
 	for (const auto &p : t.frames[0].positions)
 		lowest = std::min(lowest, double(p.z));
 	expect(near(lowest, -2), "the back faces sit one thickness behind");
+
+	// Negative thickness solidifies outward with positive signed volume (outward normals).
+	ModelDocument outwardSheet;
+	expect(outwardSheet.setMesh(gridMesh(2, 2), &error), "negative solidify sheet loads");
+	auto outwardSolid = toolEdit(ModelEditKind::Solidify, {0, {}, allFaces(outwardSheet.mesh())});
+	outwardSolid.tool.solidifyThickness = -2;
+	expect(outwardSheet.edit(outwardSolid, &error), "solidify with negative thickness");
+	const auto &ot = outwardSheet.mesh().surfaces[0];
+	double highest = -1e9, signedVol6 = 0;
+	for (const auto &p : ot.frames[0].positions)
+		highest = std::max(highest, double(p.z));
+	for (const auto &tri : ot.triangles)
+	{
+		const auto &a = ot.frames[0].positions[tri.a], &b = ot.frames[0].positions[tri.b], &c = ot.frames[0].positions[tri.c];
+		const double cx = double(b.y) * c.z - double(b.z) * c.y;
+		const double cy = double(b.z) * c.x - double(b.x) * c.z;
+		const double cz = double(b.x) * c.y - double(b.y) * c.x;
+		signedVol6 += double(a.x) * cx + double(a.y) * cy + double(a.z) * cz;
+	}
+	expect(closedManifold(ot) && near(highest, 2) && signedVol6 > 0,
+		   "negative solidify faces outward with positive signed volume");
 }
 
 void checkLods()

@@ -5,6 +5,7 @@
 #include "app/studio_icons.h"
 #include "app/studio_layout.h"
 #include "app/studio_widgets.h"
+#include "core/model_document.h"
 #include "core/model_file_io.h"
 
 #include <QAction>
@@ -88,6 +89,14 @@ ModelDesignDialog::ModelDesignDialog(QWidget* parent) : QDialog(parent)
 	bake->setObjectName(QStringLiteral("editDesignAsMesh"));
 	bake->setToolTip(QCoreApplication::translate("SlopStudioModelDesignDialog", "Open a baked copy in the mesh editor. Primitive parameters stay in this design source."));
 	connect(bake, &QAction::triggered, this, [this]() { if (editMesh) { editMesh(buildModelDesignMesh(m_design)); } });
+	const auto makeToolbarFocusable = [](QToolBar* bar) {
+		for (QAction* act : bar->actions()) {
+			if (auto* widget = bar->widgetForAction(act)) {
+				widget->setFocusPolicy(Qt::StrongFocus);
+			}
+		}
+	};
+	makeToolbarFocusable(tools);
 	m_contextLabel = new QLabel;
 	m_contextLabel->setWordWrap(true);
 	m_contextLabel->setTextFormat(Qt::PlainText);
@@ -117,6 +126,7 @@ ModelDesignDialog::ModelDesignDialog(QWidget* parent) : QDialog(parent)
 		connect(add, &QAction::triggered, this, [this, id = primitiveIds[i]]() { addPart(id); });
 	}
 	partLayout->addWidget(partTools);
+	makeToolbarFocusable(partTools);
 	auto* editTools = new QToolBar(QCoreApplication::translate("SlopStudioModelDesignDialog", "Part management"));
 	editTools->setAccessibleName(QCoreApplication::translate("SlopStudioModelDesignDialog", "Part management"));
 	editTools->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
@@ -125,6 +135,7 @@ ModelDesignDialog::ModelDesignDialog(QWidget* parent) : QDialog(parent)
 	connect(editTools->addAction(studioIcon(QStringLiteral("trash")), QCoreApplication::translate("SlopStudioModelDesignDialog", "Remove")), &QAction::triggered, this,
 	        [this]() { removePart(); });
 	partLayout->addWidget(editTools);
+	makeToolbarFocusable(editTools);
 	splitter->addWidget(partPanel);
 	auto* previewPanel = new QWidget;
 	auto* previewLayout = new QVBoxLayout(previewPanel);
@@ -142,12 +153,12 @@ ModelDesignDialog::ModelDesignDialog(QWidget* parent) : QDialog(parent)
 	previewTools->addWidget(renderMode);
 	auto* frame = previewTools->addAction(studioIcon(QStringLiteral("frame")), QCoreApplication::translate("SlopStudioModelDesignDialog", "Frame Design"));
 	frame->setToolTip(QCoreApplication::translate("SlopStudioModelDesignDialog", "Fit the model design in the preview"));
+	makeToolbarFocusable(previewTools);
 	previewLayout->addWidget(previewTools);
 	m_preview = new ModelViewport;
 	m_preview->setObjectName(QStringLiteral("designPreview"));
 	m_preview->setAccessibleName(QCoreApplication::translate("SlopStudioModelDesignDialog", "Model design preview"));
 	m_preview->setShowOrientationGizmo(true);
-	m_preview->setReducedMotion(true);
 	m_preview->setControlsHelp(QCoreApplication::translate(
 	    "SlopStudioModelDesignDialog", "Click a part to select it, or use the parts list. Drag to orbit and use the wheel to zoom."));
 	m_preview->setMinimumSize(240, 250);
@@ -234,7 +245,9 @@ ModelDesignDialog::ModelDesignDialog(QWidget* parent) : QDialog(parent)
 			styleAxisSpinBox(spin, axisKeys[i], QString(), 2);
 			rowLayout->addWidget(spin);
 		}
-		form->addRow(label, row);
+		auto* rowLabel = new QLabel(label);
+		rowLabel->setBuddy(fields[0]);
+		form->addRow(rowLabel, row);
 	};
 	vector(QCoreApplication::translate("SlopStudioModelDesignDialog", "Dimensions"), QStringLiteral("designSize"), m_size, 1.0 / 64, 1000);
 	vector(QCoreApplication::translate("SlopStudioModelDesignDialog", "Part position"), QStringLiteral("designOrigin"), m_origin, -10000,
@@ -378,6 +391,8 @@ bool ModelDesignDialog::setDesign(const ModelDesign& design, QString* error)
 	m_path.clear();
 	m_undo.clear();
 	m_redo.clear();
+	m_lastTextField.clear();
+	m_lastTextPart = -1;
 	m_dirty = false;
 	m_preview->clearMesh();
 	refreshParts(0);
@@ -396,14 +411,26 @@ QString ModelDesignDialog::uniqueName(const QString& prefix) const
 		}
 	}
 }
-void ModelDesignDialog::commit(ModelDesign next, int selected, bool refreshFields)
+void ModelDesignDialog::commit(ModelDesign next, int selected, bool refreshFields, QObject* coalescedField)
 {
 	if (modelDesignJson(next) == modelDesignJson(m_design)) {
 		return;
 	}
-	m_undo << HistoryEntry{m_design, m_parts->currentRow()};
-	if (m_undo.size() > 100) {
-		m_undo.removeFirst();
+	const bool coalesce = coalescedField != nullptr && coalescedField == m_lastTextField && selected == m_lastTextPart
+	                      && !m_undo.isEmpty() && m_lastTextTime.isValid() && m_lastTextTime.elapsed() < 1000;
+	if (!coalesce) {
+		m_undo << HistoryEntry{m_design, m_parts->currentRow()};
+		if (m_undo.size() > 100) {
+			m_undo.removeFirst();
+		}
+	}
+	if (coalescedField != nullptr) {
+		m_lastTextField = coalescedField;
+		m_lastTextPart = selected;
+		m_lastTextTime.restart();
+	} else {
+		m_lastTextField.clear();
+		m_lastTextPart = -1;
 	}
 	m_redo.clear();
 	m_design = std::move(next);
@@ -462,6 +489,8 @@ void ModelDesignDialog::removePart()
 void ModelDesignDialog::undo()
 {
 	if (!m_undo.isEmpty()) {
+		m_lastTextField.clear();
+		m_lastTextPart = -1;
 		m_redo << HistoryEntry{m_design, m_parts->currentRow()};
 		const auto entry = m_undo.takeLast();
 		m_design = entry.design;
@@ -471,6 +500,8 @@ void ModelDesignDialog::undo()
 void ModelDesignDialog::redo()
 {
 	if (!m_redo.isEmpty()) {
+		m_lastTextField.clear();
+		m_lastTextPart = -1;
 		m_undo << HistoryEntry{m_design, m_parts->currentRow()};
 		const auto entry = m_redo.takeLast();
 		m_design = entry.design;
@@ -484,14 +515,16 @@ void ModelDesignDialog::refreshParts(int selected)
 	for (const auto& part : m_design.parts) {
 		m_parts->addItem(part.name);
 	}
-	m_parts->setCurrentRow(std::clamp(selected, 0, int(m_design.parts.size()) - 1));
+	if (!m_design.parts.isEmpty()) {
+		m_parts->setCurrentRow(std::clamp(selected, 0, int(m_design.parts.size()) - 1));
+	}
 	m_refreshing = false;
-	loadPart();
+	loadPart(true);
 }
-void ModelDesignDialog::loadPart()
+void ModelDesignDialog::loadPart(bool rebuildPreview)
 {
 	const int index = m_parts->currentRow();
-	if (index < 0) {
+	if (index < 0 || index >= m_design.parts.size()) {
 		return;
 	}
 	m_refreshing = true;
@@ -515,7 +548,12 @@ void ModelDesignDialog::loadPart()
 		m_origin[i]->setValue(origins[i]);
 	}
 	m_refreshing = false;
-	refreshPreview();
+	if (rebuildPreview || !m_preview->hasMesh()) {
+		refreshPreview();
+	} else {
+		m_segments->setEnabled(m_primitive->currentData() == QStringLiteral("cylinder"));
+		refreshSelection();
+	}
 }
 void ModelDesignDialog::editPart(QObject* field)
 {
@@ -576,7 +614,8 @@ void ModelDesignDialog::editPart(QObject* field)
 	if (field == m_uvOffset[1]) {
 		p.uvOffset.v = float(m_uvOffset[1]->value());
 	}
-	commit(next, index, false);
+	const bool isTextEdit = field == m_name || field == m_partName || field == m_material;
+	commit(next, index, false, isTextEdit ? field : nullptr);
 }
 void ModelDesignDialog::refreshPreview()
 {
@@ -584,7 +623,8 @@ void ModelDesignDialog::refreshPreview()
 	setWindowModified(m_dirty);
 	const auto mesh = buildModelDesignMesh(m_design);
 	QString md3Error;
-	const bool md3 = !exportModelDesign(m_design, QStringLiteral("md3"), &md3Error).isEmpty();
+	const bool md3 = mesh.error.isEmpty() && mesh.geometryAvailable
+	                 && !exportEditableModel(mesh, QStringLiteral("md3"), 0, &md3Error).isEmpty();
 	if (mesh.geometryAvailable) {
 		m_preview->setMesh(mesh, m_preview->hasMesh());
 	} else {

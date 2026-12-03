@@ -448,24 +448,42 @@ QStringList validateEditableModel(const ModelMesh &mesh, const ModelWorkControl 
 												  "frame vertices.");
 			return errors;
 		}
-		QString identityError;
-		if (!validateModelVertexIdentities(surface, &identityError, control))
-			return {identityError};
-		for (const auto &t : surface.triangles)
+		const ModelSurface *baselineSurface = nullptr;
+		if (const auto index = qsizetype(&surface - mesh.surfaces.constData()); validBaseline && index < validBaseline->surfaces.size())
 		{
-			if (!work.step())
+			const auto &other = validBaseline->surfaces.at(index);
+			if (other.vertexCount == surface.vertexCount)
 			{
-				return {cancelError};
-			}
-			if (t.a < 0 || t.b < 0 || t.c < 0 || t.a >= surface.vertexCount || t.b >= surface.vertexCount || t.c >= surface.vertexCount ||
-				t.a == t.b || t.b == t.c || t.c == t.a)
-			{
-				errors << QCoreApplication::translate("SlopStudioModelDocument", "Surface %1 contains an invalid triangle index.")
-							  .arg(surface.name);
-				return errors;
+				baselineSurface = &other;
 			}
 		}
-		if (!surface.uvSeams.isEmpty())
+		const bool sameIdentities = baselineSurface && sharedArray(baselineSurface->topologyVertices, surface.topologyVertices) &&
+									baselineSurface->sharpEdges == surface.sharpEdges;
+		if (!sameIdentities)
+		{
+			QString identityError;
+			if (!validateModelVertexIdentities(surface, &identityError, control))
+				return {identityError};
+		}
+		const bool sameTriangles = baselineSurface && sharedArray(baselineSurface->triangles, surface.triangles);
+		if (!sameTriangles)
+		{
+			for (const auto &t : surface.triangles)
+			{
+				if (!work.step())
+				{
+					return {cancelError};
+				}
+				if (t.a < 0 || t.b < 0 || t.c < 0 || t.a >= surface.vertexCount || t.b >= surface.vertexCount || t.c >= surface.vertexCount ||
+					t.a == t.b || t.b == t.c || t.c == t.a)
+				{
+					errors << QCoreApplication::translate("SlopStudioModelDocument", "Surface %1 contains an invalid triangle index.")
+								  .arg(surface.name);
+					return errors;
+				}
+			}
+		}
+		if (!surface.uvSeams.isEmpty() && !(sameTriangles && baselineSurface->uvSeams == surface.uvSeams))
 		{
 			const auto edges = modelSurfaceEdges(surface, control);
 			if (!work.check())
@@ -486,18 +504,42 @@ QStringList validateEditableModel(const ModelMesh &mesh, const ModelWorkControl 
 				}
 			}
 		}
-		// A pose that still shares its arrays, and the surface's triangles and
-		// texture coordinates, with a baseline that passed gives the same answer.
-		const ModelSurface *known = nullptr;
-		if (const auto index = qsizetype(&surface - mesh.surfaces.constData()); validBaseline && index < validBaseline->surfaces.size())
+		if (!surface.uvPins.isEmpty() && !(baselineSurface && baselineSurface->uvPins == surface.uvPins))
 		{
-			const auto &other = validBaseline->surfaces.at(index);
-			if (other.vertexCount == surface.vertexCount && sharedArray(other.triangles, surface.triangles) &&
-				sharedArray(other.texCoords, surface.texCoords))
+			for (int pin : surface.uvPins)
 			{
-				known = &other;
+				if (!work.step())
+				{
+					return {cancelError};
+				}
+				if (pin < 0 || pin >= surface.vertexCount)
+				{
+					errors << QCoreApplication::translate("SlopStudioModelDocument", "UV pins must refer to existing vertices.");
+					return errors;
+				}
 			}
 		}
+		if (!(baselineSurface && sharedArray(baselineSurface->texCoords, surface.texCoords)))
+		{
+			for (int i = 0; i < surface.vertexCount; ++i)
+			{
+				if (!work.step())
+				{
+					return {cancelError};
+				}
+				if (!finite(surface.texCoords[i].u) || !finite(surface.texCoords[i].v))
+				{
+					errors << QCoreApplication::translate("SlopStudioModelDocument",
+														  "Coordinates must be finite and within ±1,000,000; normals must "
+														  "be nonzero.");
+					return errors;
+				}
+			}
+		}
+		// A pose that still shares its arrays, and the surface's triangles,
+		// with a baseline that passed gives the same answer. Texture
+		// coordinates are validated once per surface above.
+		const ModelSurface *known = sameTriangles ? baselineSurface : nullptr;
 		for (qsizetype pose = 0; pose < surface.frames.size(); ++pose)
 		{
 			const auto &frame = surface.frames.at(pose);
@@ -522,8 +564,7 @@ QStringList validateEditableModel(const ModelMesh &mesh, const ModelWorkControl 
 				{
 					return {cancelError};
 				}
-				if (!finite(frame.positions[i]) || !finite(frame.normals[i]) || lengthSquared(frame.normals[i]) < 1e-12 ||
-					!finite(surface.texCoords[i].u) || !finite(surface.texCoords[i].v))
+				if (!finite(frame.positions[i]) || !finite(frame.normals[i]) || lengthSquared(frame.normals[i]) < 1e-12)
 				{
 					errors << QCoreApplication::translate("SlopStudioModelDocument",
 														  "Coordinates must be finite and within ±1,000,000; normals must "
@@ -1547,7 +1588,9 @@ bool decodeSourceWithMember(const QByteArray &bytes, ModelMesh *mesh, QString *e
 		}
 		else
 		{
-			for (const auto &coord : coordsValue.toArray())
+			const auto coordsArray = coordsValue.toArray();
+			surface.texCoords.reserve(coordsArray.size());
+			for (const auto &coord : coordsArray)
 			{
 				if (!work.step())
 				{
@@ -1561,6 +1604,7 @@ bool decodeSourceWithMember(const QByteArray &bytes, ModelMesh *mesh, QString *e
 				surface.texCoords << ModelTexCoord{n[0], n[1]};
 			}
 		}
+		const auto trianglesArray = trianglesValue.isArray() ? trianglesValue.toArray() : QJsonArray{};
 		if (trianglesValue.isString())
 		{
 			if (!unpackModelSourceTriangles(trianglesValue, modelDocumentMaxTriangles, &surface.triangles))
@@ -1568,12 +1612,12 @@ bool decodeSourceWithMember(const QByteArray &bytes, ModelMesh *mesh, QString *e
 				return malformed();
 			}
 		}
-		else if (trianglesValue.toArray().size() > modelDocumentMaxTriangles)
+		else if (trianglesArray.size() > modelDocumentMaxTriangles)
 		{
 			return malformed();
 		}
 		vertexCount += surface.texCoords.size();
-		triangleCount += trianglesValue.isString() ? surface.triangles.size() : trianglesValue.toArray().size();
+		triangleCount += trianglesValue.isString() ? surface.triangles.size() : trianglesArray.size();
 		if (vertexCount > modelDocumentMaxVertices || triangleCount > modelDocumentMaxTriangles ||
 			vertexCount * frames.size() > modelDocumentMaxFrameVertices || poses.size() != frames.size())
 		{
@@ -1592,7 +1636,9 @@ bool decodeSourceWithMember(const QByteArray &bytes, ModelMesh *mesh, QString *e
 			}
 			else
 			{
-				for (const auto &value : identities.toArray())
+				const auto identityArray = identities.toArray();
+				labels.reserve(identityArray.size());
+				for (const auto &value : identityArray)
 				{
 					if (!work.step()) return false;
 					const int identity = value.toInt(-1);
@@ -1610,9 +1656,10 @@ bool decodeSourceWithMember(const QByteArray &bytes, ModelMesh *mesh, QString *e
 		if (!pinsValue.isUndefined() && (result.version < 17 || !parseModelUvPins(pinsValue, surface.vertexCount, &surface.uvPins)))
 			return malformed();
 		const auto seamsValue = object.value(QStringLiteral("uvSeams"));
-		const qint64 triangles = trianglesValue.isString() ? surface.triangles.size() : trianglesValue.toArray().size();
+		const qint64 triangles = trianglesValue.isString() ? surface.triangles.size() : trianglesArray.size();
+		const auto seamsArray = seamsValue.isArray() ? seamsValue.toArray() : QJsonArray{};
 		if ((result.version >= 2 && !bulk(seamsValue)) || (!seamsValue.isUndefined() && !bulk(seamsValue)) ||
-			(seamsValue.isArray() && seamsValue.toArray().size() > triangles * 3))
+			(seamsValue.isArray() && seamsArray.size() > triangles * 3))
 		{
 			return malformed();
 		}
@@ -1624,18 +1671,22 @@ bool decodeSourceWithMember(const QByteArray &bytes, ModelMesh *mesh, QString *e
 				return malformed();
 			}
 		}
-		for (const auto &seam : seamsValue.toArray())
+		else if (!seamsArray.isEmpty())
 		{
-			if (!work.step())
+			seamEdges.reserve(seamsArray.size());
+			for (const auto &seam : seamsArray)
 			{
-				return false;
+				if (!work.step())
+				{
+					return false;
+				}
+				const auto edge = seam.toArray();
+				if (edge.size() != 2 || edge[0] != QJsonValue(edge[0].toInt(-1)) || edge[1] != QJsonValue(edge[1].toInt(-1)))
+				{
+					return malformed();
+				}
+				seamEdges.append({edge[0].toInt(), edge[1].toInt()});
 			}
-			const auto edge = seam.toArray();
-			if (edge.size() != 2 || edge[0] != QJsonValue(edge[0].toInt(-1)) || edge[1] != QJsonValue(edge[1].toInt(-1)))
-			{
-				return malformed();
-			}
-			seamEdges.append({edge[0].toInt(), edge[1].toInt()});
 		}
 		for (const auto &edge : seamEdges)
 		{
@@ -1658,16 +1709,21 @@ bool decodeSourceWithMember(const QByteArray &bytes, ModelMesh *mesh, QString *e
 		if (!sharpValue.isUndefined())
 		{
 			QVector<QPair<int, int>> sharp;
+			const auto sharpArray = sharpValue.isArray() ? sharpValue.toArray() : QJsonArray{};
 			if (result.version < 16 || surface.topologyVertices.isEmpty() || !bulk(sharpValue) ||
 				(sharpValue.isString() && !unpackModelSourceEdges(sharpValue, triangles * 3, &sharp)) ||
-				(sharpValue.isArray() && sharpValue.toArray().size() > triangles * 3))
+				(sharpValue.isArray() && sharpArray.size() > triangles * 3))
 				return malformed();
-			for (const auto &pair : sharpValue.toArray())
+			if (!sharpArray.isEmpty())
 			{
-				const auto edge = pair.toArray();
-				if (edge.size() != 2 || edge[0] != QJsonValue(edge[0].toInt(-1)) || edge[1] != QJsonValue(edge[1].toInt(-1)))
-					return malformed();
-				sharp.append({edge[0].toInt(), edge[1].toInt()});
+				sharp.reserve(sharpArray.size());
+				for (const auto &pair : sharpArray)
+				{
+					const auto edge = pair.toArray();
+					if (edge.size() != 2 || edge[0] != QJsonValue(edge[0].toInt(-1)) || edge[1] != QJsonValue(edge[1].toInt(-1)))
+						return malformed();
+					sharp.append({edge[0].toInt(), edge[1].toInt()});
+				}
 			}
 			for (const auto &edge : std::as_const(sharp))
 			{
@@ -1676,32 +1732,37 @@ bool decodeSourceWithMember(const QByteArray &bytes, ModelMesh *mesh, QString *e
 				surface.sharpEdges.insert(edge);
 			}
 		}
-		for (const auto &triangle : trianglesValue.toArray())
+		if (!trianglesArray.isEmpty())
 		{
-			if (!work.step())
-			{
-				return false;
-			}
-			const auto a = triangle.toArray();
-			if (a.size() != 3)
-			{
-				return malformed();
-			}
-			int indices[3];
-			for (int i = 0; i < 3; ++i)
+			surface.triangles.reserve(trianglesArray.size());
+			for (const auto &triangle : trianglesArray)
 			{
 				if (!work.step())
 				{
 					return false;
 				}
-				indices[i] = a[i].toInt(-1);
-				if (QJsonValue(indices[i]) != a[i])
+				const auto a = triangle.toArray();
+				if (a.size() != 3)
 				{
 					return malformed();
 				}
+				int indices[3];
+				for (int i = 0; i < 3; ++i)
+				{
+					if (!work.step())
+					{
+						return false;
+					}
+					indices[i] = a[i].toInt(-1);
+					if (QJsonValue(indices[i]) != a[i])
+					{
+						return malformed();
+					}
+				}
+				surface.triangles << ModelTriangle{indices[0], indices[1], indices[2]};
 			}
-			surface.triangles << ModelTriangle{indices[0], indices[1], indices[2]};
 		}
+		surface.frames.reserve(poses.size());
 		for (const auto &valuePose : poses)
 		{
 			if (!work.step())
@@ -1736,6 +1797,7 @@ bool decodeSourceWithMember(const QByteArray &bytes, ModelMesh *mesh, QString *e
 				{
 					return malformed();
 				}
+				target.reserve(array.size());
 				for (const auto &item : array)
 				{
 					if (!work.step())
@@ -1750,9 +1812,11 @@ bool decodeSourceWithMember(const QByteArray &bytes, ModelMesh *mesh, QString *e
 					target << p;
 				}
 			}
-			surface.frames << frame;
+			surface.frames << std::move(frame);
 		}
-		for (const auto &material : object.value(QStringLiteral("materials")).toArray())
+		const auto materialsArray = object.value(QStringLiteral("materials")).toArray();
+		surface.skinPaths.reserve(materialsArray.size());
+		for (const auto &material : materialsArray)
 		{
 			if (!work.step())
 			{
@@ -3572,7 +3636,8 @@ bool ModelDocument::load(const QString &path, QString *error, const ModelWorkCon
 	}
 	ModelMesh candidate;
 	ModelDocument loaded;
-	if (!parseEditableModel(bytes, &candidate, error, control) || !modelWorkCheckpoint(control, ModelWorkPhase::Validating, 0, 0, error))
+	if (!decodeSourceWithMember(bytes, &candidate, error, control, nullptr, nullptr) || !modelWorkCheckpoint(control, ModelWorkPhase::Reading, 1, 1, error) ||
+		!modelWorkCheckpoint(control, ModelWorkPhase::Validating, 0, 0, error))
 	{
 		return false;
 	}
@@ -3804,7 +3869,7 @@ bool ModelDocument::adopt(const ModelMesh &mesh, const ModelSelection &selection
 	}
 	// The selection must name components of the adopted model; otherwise the
 	// adopted model keeps an empty selection of its first surface.
-	bool selectionFits = selection.surface >= 0 && selection.surface < candidate.mesh.surfaces.size() && selection.edges.isEmpty() &&
+	bool selectionFits = selection.surface >= 0 && selection.surface < candidate.mesh.surfaces.size() &&
 						 validModelSurfaceSelection(candidate.mesh, selection) && validModelTagSelection(candidate.mesh, selection) &&
 						 validModelCollisionSelection(candidate.mesh, selection) && validModelJointSelection(candidate.mesh, selection);
 	if (selectionFits)
@@ -3812,6 +3877,16 @@ bool ModelDocument::adopt(const ModelMesh &mesh, const ModelSelection &selection
 		const auto &surface = candidate.mesh.surfaces.at(selection.surface);
 		selectionFits = std::none_of(selection.vertices.cbegin(), selection.vertices.cend(), [&](int i) { return i < 0 || i >= surface.vertexCount; }) &&
 						std::none_of(selection.faces.cbegin(), selection.faces.cend(), [&](int i) { return i < 0 || i >= surface.triangles.size(); });
+		if (selectionFits && !selection.edges.isEmpty())
+		{
+			const auto edges = modelSurfaceEdges(surface, control);
+			if (!modelWorkCheckpoint(control, ModelWorkPhase::Validating, 0, 0, error))
+				return false;
+			selectionFits = std::all_of(selection.edges.cbegin(), selection.edges.cend(), [&](const QPair<int, int> &edge) {
+				return edge.first >= 0 && edge.first < edge.second && edge.second < surface.vertexCount &&
+					   std::binary_search(edges.cbegin(), edges.cend(), edge);
+			});
+		}
 	}
 	if (!selectionFits)
 	{

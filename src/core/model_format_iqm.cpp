@@ -497,6 +497,11 @@ void decodeIqm(const QByteArray& bytes, ModelMesh* mesh, const ModelWorkControl&
 		readVec3(data, base + 8, &translate);
 		const ModelQuat rotate{readF32(data, base + 20), readF32(data, base + 24), readF32(data, base + 28), readF32(data, base + 32)};
 		readVec3(data, base + 36, &scale);
+		if (!isFinite(translate) || !isFinite(scale)
+			|| !std::isfinite(rotate.x) || !std::isfinite(rotate.y) || !std::isfinite(rotate.z) || !std::isfinite(rotate.w)) {
+			mesh->error = QCoreApplication::translate("SlopStudioModelMesh", "IQM joint %1 holds non-finite transform values.").arg(index);
+			return;
+		}
 		ModelJoint joint;
 		const QString unique = iqmUniqueJointName(name, int(index), &usedNames);
 		if (!name.isEmpty() && unique != name) {
@@ -551,6 +556,10 @@ void decodeIqm(const QByteArray& bytes, ModelMesh* mesh, const ModelWorkControl&
 				for (int channel = 0; channel < 10; ++channel) {
 					pose.offset[channel] = readF32(data, base + 8 + (qint64(channel) * 4));
 					pose.scale[channel] = readF32(data, base + 48 + (qint64(channel) * 4));
+					if (!std::isfinite(pose.offset[channel]) || !std::isfinite(pose.scale[channel])) {
+						mesh->error = QCoreApplication::translate("SlopStudioModelMesh", "IQM pose %1 holds non-finite channel values.").arg(index);
+						return;
+					}
 					if ((pose.mask & (1u << channel)) != 0) {
 						++channelCount;
 					}
@@ -578,6 +587,10 @@ void decodeIqm(const QByteArray& bytes, ModelMesh* mesh, const ModelWorkControl&
 							channels[channel] += float(readU16(data, cursor)) * pose.scale[channel];
 							cursor += 2;
 						}
+						if (!std::isfinite(channels[channel])) {
+							mesh->error = QCoreApplication::translate("SlopStudioModelMesh", "IQM frame %1 holds non-finite pose values.").arg(frame);
+							return;
+						}
 					}
 					local[index] = modelJointMatrix(ModelQuat{channels[3], channels[4], channels[5], channels[6]},
 						ModelVec3{channels[0], channels[1], channels[2]}, ModelVec3{channels[7], channels[8], channels[9]});
@@ -597,6 +610,10 @@ void decodeIqm(const QByteArray& bytes, ModelMesh* mesh, const ModelWorkControl&
 			ModelVec3 mins, maxs;
 			readVec3(data, base, &mins);
 			readVec3(data, base + 12, &maxs);
+			if (!isFinite(mins) || !isFinite(maxs)) {
+				mesh->error = QCoreApplication::translate("SlopStudioModelMesh", "IQM frame %1 holds non-finite bounds.").arg(frame);
+				return;
+			}
 			boundsMins.append(mins);
 			boundsMaxs.append(maxs);
 		}
@@ -729,7 +746,12 @@ void decodeIqm(const QByteArray& bytes, ModelMesh* mesh, const ModelWorkControl&
 			}
 			if (arrays[IqmTexCoord].present) {
 				const IqmArray& texCoord = arrays[IqmTexCoord];
-				surface.texCoords[int(vertex)] = ModelTexCoord{float(component(texCoord, source, 0)), float(component(texCoord, source, 1))};
+				const ModelTexCoord uv{float(component(texCoord, source, 0)), float(component(texCoord, source, 1))};
+				if (!std::isfinite(uv.u) || !std::isfinite(uv.v)) {
+					mesh->error = QCoreApplication::translate("SlopStudioModelMesh", "IQM mesh %1 has non-finite texture coordinates.").arg(meshIndex);
+					return;
+				}
+				surface.texCoords[int(vertex)] = uv;
 			}
 		}
 
@@ -1009,17 +1031,35 @@ QByteArray exportModelIqm(const ModelMesh& mesh, const ModelTargetLimits& limits
 			return fail(QCoreApplication::translate("SlopStudioModelMesh", "The joint hierarchy could not be written as IQM poses."));
 		}
 		for (int joint = 0; joint < jointCount; ++joint) {
-			decomposeJoint(local.at(joint), channels.data() + ((frame * jointCount + joint) * 10));
+			float* dst = channels.data() + ((frame * jointCount + joint) * 10);
+			decomposeJoint(local.at(joint), dst);
+			if (frame > 0) {
+				// Keep each joint's quaternion in the same hemisphere as the
+				// previous frame so rotations crossing 180 degrees do not flip
+				// sign and halve 16-bit precision or pop during interpolation.
+				const float* prev = channels.constData() + (((frame - 1) * jointCount + joint) * 10);
+				const double dot = double(prev[3]) * dst[3] + double(prev[4]) * dst[4] + double(prev[5]) * dst[5] + double(prev[6]) * dst[6];
+				if (dot < 0.0) {
+					dst[3] = -dst[3];
+					dst[4] = -dst[4];
+					dst[5] = -dst[5];
+					dst[6] = -dst[6];
+				}
+			}
 		}
 	}
 	// Per joint and channel, offset = the smallest value and scale = the range
-	// over 65535 steps, as the reference exporter quantizes them.
+	// over 65535 steps, as the reference exporter quantizes them. Channels with
+	// zero range are omitted from the pose mask so static bones cost no frame data.
 	QVector<float> channelOffset(jointCount * 10, 0.0f);
 	QVector<float> channelScale(jointCount * 10, 0.0f);
+	QVector<quint32> poseMask(jointCount, 0u);
+	qint64 activeFrameChannels = 0;
 	// The channel values a reader rebuilds from the 16-bit steps.
 	QVector<float> restoredChannels(channels.size(), 0.0f);
 	if (frameCount > 0) {
 		for (int joint = 0; joint < jointCount; ++joint) {
+			quint32 mask = 0u;
 			for (int channel = 0; channel < 10; ++channel) {
 				float low = std::numeric_limits<float>::max();
 				float high = std::numeric_limits<float>::lowest();
@@ -1033,8 +1073,14 @@ QByteArray exportModelIqm(const ModelMesh& mesh, const ModelTargetLimits& limits
 				}
 				channelOffset[joint * 10 + channel] = low;
 				const double range = double(high) - double(low);
-				channelScale[joint * 10 + channel] = range >= 1e-10 ? float(range / 65535.0) : 0.0f;
+				const float scale = range >= 1e-10 ? float(range / 65535.0) : 0.0f;
+				channelScale[joint * 10 + channel] = scale;
+				if (scale > 0.0f) {
+					mask |= (1u << channel);
+					++activeFrameChannels;
+				}
 			}
+			poseMask[joint] = mask;
 		}
 	}
 
@@ -1332,7 +1378,7 @@ QByteArray exportModelIqm(const ModelMesh& mesh, const ModelTargetLimits& limits
 			headerField(16, quint32(out.size()));
 			for (int joint = 0; joint < jointCount; ++joint) {
 				appendU32(out, quint32(qint32(parents.at(joint))));
-				appendU32(out, kIqmFullChannelMask);
+				appendU32(out, poseMask.at(joint));
 				for (int channel = 0; channel < 10; ++channel) {
 					appendF32(out, channelOffset.at(joint * 10 + channel));
 				}
@@ -1355,23 +1401,26 @@ QByteArray exportModelIqm(const ModelMesh& mesh, const ModelTargetLimits& limits
 
 			alignTo4(out);
 			headerField(19, quint32(frameCount));
-			headerField(20, quint32(jointCount * 10));
+			headerField(20, quint32(activeFrameChannels));
 			headerField(21, quint32(out.size()));
 			for (qint64 frame = 0; frame < frameCount; ++frame) {
 				if (!work.step()) { return fail(problem); }
 				for (int joint = 0; joint < jointCount; ++joint) {
+					const quint32 mask = poseMask.at(joint);
 					float stored[10];
 					float restored[10];
 					for (int channel = 0; channel < 10; ++channel) {
 						const float scale = channelScale.at(joint * 10 + channel);
 						const float value = channels.at(int((frame * jointCount + joint) * 10 + channel));
-						const double steps = scale > 0.0f ? (double(value) - double(channelOffset.at(joint * 10 + channel))) / double(scale) : 0.0;
-						const quint16 step = quint16(std::clamp<long>(std::lround(steps), 0, 65535));
-						appendU16(out, step);
-						// The value a reader rebuilds, as the decoder and ioquake3 do.
 						stored[channel] = value;
 						restored[channel] = channelOffset.at(joint * 10 + channel);
-						restored[channel] += float(step) * scale;
+						if ((mask & (1u << channel)) != 0u) {
+							const double steps = (double(value) - double(restored[channel])) / double(scale);
+							const quint16 step = quint16(std::clamp<long>(std::lround(steps), 0, 65535));
+							appendU16(out, step);
+							// The value a reader rebuilds, as the decoder and ioquake3 do.
+							restored[channel] += float(step) * scale;
+						}
 						restoredChannels[int((frame * jointCount + joint) * 10 + channel)] = restored[channel];
 					}
 					const double translation = std::sqrt(std::pow(double(restored[0]) - stored[0], 2) + std::pow(double(restored[1]) - stored[1], 2)
@@ -1424,15 +1473,18 @@ QByteArray exportModelIqm(const ModelMesh& mesh, const ModelTargetLimits& limits
 				int worstVertex = -1, worstFrame = -1, layoutVertex = -1, layoutFrame = -1;
 				for (qint64 frame = 0; frame < frameCount && boundsOk; ++frame) {
 					if (!work.step()) { return fail(problem); }
-					QVector<ModelJointMatrix> local(jointCount), exactLocal(jointCount);
-					for (int joint = 0; joint < jointCount; ++joint) {
-						const float* c = restoredChannels.constData() + (frame * jointCount + joint) * 10;
-						local[joint] = modelJointMatrix(ModelQuat{c[3], c[4], c[5], c[6]}, ModelVec3{c[0], c[1], c[2]}, ModelVec3{c[7], c[8], c[9]});
-						const float* e = channels.constData() + (frame * jointCount + joint) * 10;
-						exactLocal[joint] = modelJointMatrix(ModelQuat{e[3], e[4], e[5], e[6]}, ModelVec3{e[0], e[1], e[2]}, ModelVec3{e[7], e[8], e[9]});
+					QVector<ModelJointMatrix> rebuilt, exact;
+					if (report) {
+						QVector<ModelJointMatrix> local(jointCount), exactLocal(jointCount);
+						for (int joint = 0; joint < jointCount; ++joint) {
+							const float* c = restoredChannels.constData() + (frame * jointCount + joint) * 10;
+							local[joint] = modelJointMatrix(ModelQuat{c[3], c[4], c[5], c[6]}, ModelVec3{c[0], c[1], c[2]}, ModelVec3{c[7], c[8], c[9]});
+							const float* e = channels.constData() + (frame * jointCount + joint) * 10;
+							exactLocal[joint] = modelJointMatrix(ModelQuat{e[3], e[4], e[5], e[6]}, ModelVec3{e[0], e[1], e[2]}, ModelVec3{e[7], e[8], e[9]});
+						}
+						rebuilt = modelJointsToModelSpace(parents, local);
+						exact = modelJointsToModelSpace(parents, exactLocal);
 					}
-					const QVector<ModelJointMatrix> rebuilt = modelJointsToModelSpace(parents, local);
-					const QVector<ModelJointMatrix> exact = modelJointsToModelSpace(parents, exactLocal);
 					bool have = false;
 					ModelVec3 mins{0.0f, 0.0f, 0.0f}, maxs{0.0f, 0.0f, 0.0f};
 					double xyRadius = 0.0, radius = 0.0;
@@ -1446,30 +1498,32 @@ QByteArray exportModelIqm(const ModelMesh& mesh, const ModelTargetLimits& limits
 								break;
 							}
 							positions = &posed.positions;
-							const auto distance = [&posed](const ModelFrameGeometry& reader, int vertex) {
-								const ModelVec3& a = posed.positions.at(vertex);
-								const ModelVec3& b = reader.positions.at(vertex);
-								return std::sqrt(std::pow(double(a.x) - b.x, 2) + std::pow(double(a.y) - b.y, 2) + std::pow(double(a.z) - b.z, 2));
-							};
-							ModelFrameGeometry reader;
-							if (rebuilt.size() == jointCount && skinModelSurface(readBack.at(entryIndex), rebuilt, &reader)) {
-								for (int vertex = 0; vertex < posed.positions.size() && vertex < reader.positions.size(); ++vertex) {
-									if (const double moved = distance(reader, vertex); moved > result.maxPositionError) {
-										result.maxPositionError = moved;
-										worstSurface = entry.surface->name;
-										worstVertex = vertex;
-										worstFrame = int(frame);
+							if (report) {
+								const auto distance = [&posed](const ModelFrameGeometry& reader, int vertex) {
+									const ModelVec3& a = posed.positions.at(vertex);
+									const ModelVec3& b = reader.positions.at(vertex);
+									return std::sqrt(std::pow(double(a.x) - b.x, 2) + std::pow(double(a.y) - b.y, 2) + std::pow(double(a.z) - b.z, 2));
+								};
+								ModelFrameGeometry reader;
+								if (rebuilt.size() == jointCount && skinModelSurface(readBack.at(entryIndex), rebuilt, &reader)) {
+									for (int vertex = 0; vertex < posed.positions.size() && vertex < reader.positions.size(); ++vertex) {
+										if (const double moved = distance(reader, vertex); moved > result.maxPositionError) {
+											result.maxPositionError = moved;
+											worstSurface = entry.surface->name;
+											worstVertex = vertex;
+											worstFrame = int(frame);
+										}
 									}
 								}
-							}
-							ModelFrameGeometry unrounded;
-							if (exact.size() == jointCount && skinModelSurface(exactBack.at(entryIndex), exact, &unrounded)) {
-								for (int vertex = 0; vertex < posed.positions.size() && vertex < unrounded.positions.size(); ++vertex) {
-									if (const double moved = distance(unrounded, vertex); moved > result.maxLayoutError) {
-										result.maxLayoutError = moved;
-										layoutSurface = entry.surface->name;
-										layoutVertex = vertex;
-										layoutFrame = int(frame);
+								ModelFrameGeometry unrounded;
+								if (exact.size() == jointCount && skinModelSurface(exactBack.at(entryIndex), exact, &unrounded)) {
+									for (int vertex = 0; vertex < posed.positions.size() && vertex < unrounded.positions.size(); ++vertex) {
+										if (const double moved = distance(unrounded, vertex); moved > result.maxLayoutError) {
+											result.maxLayoutError = moved;
+											layoutSurface = entry.surface->name;
+											layoutVertex = vertex;
+											layoutFrame = int(frame);
+										}
 									}
 								}
 							}
@@ -1542,6 +1596,9 @@ QByteArray exportModelIqm(const ModelMesh& mesh, const ModelTargetLimits& limits
 	}
 
 	alignTo4(out);
+	if (qint64(out.size()) > qint64(std::numeric_limits<quint32>::max())) {
+		return fail(QCoreApplication::translate("SlopStudioModelMesh", "The IQM file exceeds the 32-bit size limit."));
+	}
 	headerField(1, quint32(out.size()));
 	if (!work.check()) {
 		return fail(problem);

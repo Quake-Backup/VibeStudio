@@ -909,6 +909,11 @@ void decodeQuakeMdl(const QByteArray& bytes, const IdTechPalette& palette, Model
 			pose.maxs = makeVec3((scale.x * static_cast<float>(readU8(bytes, offset + 4))) + translate.x,
 				(scale.y * static_cast<float>(readU8(bytes, offset + 5))) + translate.y,
 				(scale.z * static_cast<float>(readU8(bytes, offset + 6))) + translate.z);
+			if (!isFinite(pose.mins) || !isFinite(pose.maxs)
+				|| !isFinite(makeVec3(scale.x * 255.0f + translate.x, scale.y * 255.0f + translate.y, scale.z * 255.0f + translate.z))) {
+				mesh->error = QCoreApplication::translate("SlopStudioModelMesh", "The MDL scale overflows finite coordinates.");
+				return;
+			}
 			pose.name = readFixedName(bytes, offset + 8, kMdlFrameNameBytes);
 			pose.vertexOffset = offset + 8 + kMdlFrameNameBytes;
 			poses.append(pose);
@@ -1156,7 +1161,12 @@ void decodeQuake2Md2(const QByteArray& bytes, ModelMesh* mesh, const ModelWorkCo
 		info.name = name;
 		info.mins = translate;
 		info.maxs = makeVec3((scale.x * 255.0f) + translate.x, (scale.y * 255.0f) + translate.y, (scale.z * 255.0f) + translate.z);
-		info.origin = makeVec3((info.mins.x + info.maxs.x) * 0.5f, (info.mins.y + info.maxs.y) * 0.5f, (info.mins.z + info.maxs.z) * 0.5f);
+		if (!isFinite(info.maxs)) {
+			mesh->error = QCoreApplication::translate("SlopStudioModelMesh", "An MD2 frame scale overflows finite coordinates.");
+			return;
+		}
+		info.origin = makeVec3(float((double(info.mins.x) + double(info.maxs.x)) * 0.5), float((double(info.mins.y) + double(info.maxs.y)) * 0.5),
+			float((double(info.mins.z) + double(info.maxs.z)) * 0.5));
 		mesh->frames.append(info);
 	}
 
@@ -1248,6 +1258,10 @@ void decodeQuake3Md3(const QByteArray& bytes, ModelMesh* mesh, const ModelWorkCo
 		readVec3(bytes, base + 12, &info.maxs);
 		readVec3(bytes, base + 24, &info.origin);
 		info.radius = readF32(bytes, base + 36);
+		if (!isFinite(info.mins) || !isFinite(info.maxs) || !isFinite(info.origin) || !std::isfinite(info.radius)) {
+			mesh->error = QCoreApplication::translate("SlopStudioModelMesh", "MD3 frame %1 holds non-finite bounds or origin.").arg(index);
+			return;
+		}
 		info.name = readFixedName(bytes, base + 40, 16);
 		mesh->frames.append(info);
 	}
@@ -1261,12 +1275,20 @@ void decodeQuake3Md3(const QByteArray& bytes, ModelMesh* mesh, const ModelWorkCo
 			tag.name = readFixedName(bytes, base, kMd3NameBytes);
 			tag.frameIndex = frameIndex;
 			readVec3(bytes, base + kMd3NameBytes, &tag.origin);
+			bool tagFinite = isFinite(tag.origin);
 			for (int row = 0; row < 3; ++row) {
 				if (!work.step()) { return; }
 				for (int column = 0; column < 3; ++column) {
 					if (!work.step()) { return; }
-					tag.axis[(row * 3) + column] = readF32(bytes, base + kMd3NameBytes + 12 + (static_cast<qint64>((row * 3) + column) * 4));
+					const float value = readF32(bytes, base + kMd3NameBytes + 12 + (static_cast<qint64>((row * 3) + column) * 4));
+					tag.axis[(row * 3) + column] = value;
+					tagFinite = tagFinite && std::isfinite(value);
 				}
+			}
+			if (!tagFinite) {
+				mesh->error = QCoreApplication::translate("SlopStudioModelMesh", "MD3 tag \"%1\" in frame %2 holds non-finite transform values.")
+					.arg(tag.name).arg(frameIndex);
+				return;
 			}
 			mesh->tags.append(tag);
 		}
@@ -1380,6 +1402,10 @@ void decodeQuake3Md3(const QByteArray& bytes, ModelMesh* mesh, const ModelWorkCo
 			ModelTexCoord coord;
 			coord.u = readF32(bytes, base);
 			coord.v = readF32(bytes, base + 4);
+			if (!std::isfinite(coord.u) || !std::isfinite(coord.v)) {
+				mesh->error = QCoreApplication::translate("SlopStudioModelMesh", "MD3 surface \"%1\" holds non-finite texture coordinates.").arg(surface.name);
+				return;
+			}
 			surface.texCoords.append(coord);
 		}
 

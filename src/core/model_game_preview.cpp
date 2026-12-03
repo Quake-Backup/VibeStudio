@@ -51,51 +51,105 @@ Rgba sampleTexture(const MaterialTexture& texture, double s, double t, bool clam
 	return Rgba{mix(a.r, b.r, c.r, d.r), mix(a.g, b.g, c.g, d.g), mix(a.b, b.b, c.b, d.b), mix(a.a, b.a, c.a, d.a)};
 }
 
-// Quake III's tcMod evaluation (tr_shade_calc.c RB_Calc*TexCoords), applied
-// in the order written. Turb needs a vertex position; the texture position
-// stands in for it.
-void applyTexMods(const QVector<MaterialTexMod>& mods, double time, double* s, double* t)
+struct CompiledTexMod {
+	MaterialTexModKind kind = MaterialTexModKind::Scroll;
+	double a = 0, b = 0, c = 0, d = 0, e = 0, f = 0;
+};
+
+QVector<CompiledTexMod> compileTexMods(const QVector<MaterialTexMod>& mods, double time)
 {
+	QVector<CompiledTexMod> compiled;
+	compiled.reserve(mods.size());
 	for (const MaterialTexMod& mod : mods) {
+		CompiledTexMod out;
+		out.kind = mod.kind;
 		switch (mod.kind) {
 		case MaterialTexModKind::Scroll: {
 			double ds = mod.values[0] * time, dt = mod.values[1] * time;
-			ds -= std::floor(ds);
-			dt -= std::floor(dt);
-			*s += ds;
-			*t += dt;
+			out.a = ds - std::floor(ds);
+			out.b = dt - std::floor(dt);
+			compiled.append(out);
 			break;
 		}
 		case MaterialTexModKind::Scale:
-			*s *= mod.values[0];
-			*t *= mod.values[1];
+			out.a = mod.values[0];
+			out.b = mod.values[1];
+			compiled.append(out);
 			break;
 		case MaterialTexModKind::Rotate: {
 			const double radians = -mod.values[0] * time * kPi / 180.0;
 			const double sine = std::sin(radians), cosine = std::cos(radians);
-			const double s0 = *s, t0 = *t;
-			*s = s0 * cosine + t0 * -sine + (0.5 - 0.5 * cosine + 0.5 * sine);
-			*t = s0 * sine + t0 * cosine + (0.5 - 0.5 * sine - 0.5 * cosine);
+			out.a = cosine;
+			out.b = sine;
+			out.c = 0.5 - 0.5 * cosine + 0.5 * sine;
+			out.d = 0.5 - 0.5 * sine - 0.5 * cosine;
+			compiled.append(out);
 			break;
 		}
 		case MaterialTexModKind::Stretch: {
 			const double wave = evaluateQuake3Wave(mod.wave, time);
 			const double p = std::abs(wave) > 1e-9 ? 1.0 / wave : 1.0;
-			*s = *s * p + (0.5 - 0.5 * p);
-			*t = *t * p + (0.5 - 0.5 * p);
+			out.a = p;
+			out.b = 0.5 - 0.5 * p;
+			compiled.append(out);
 			break;
 		}
+		case MaterialTexModKind::Transform:
+			out.a = mod.values[0];
+			out.b = mod.values[1];
+			out.c = mod.values[2];
+			out.d = mod.values[3];
+			out.e = mod.values[4];
+			out.f = mod.values[5];
+			compiled.append(out);
+			break;
+		case MaterialTexModKind::Turbulent:
+			out.a = (mod.wave.phase + time * mod.wave.frequency) * 2.0 * kPi;
+			out.b = mod.wave.amplitude;
+			compiled.append(out);
+			break;
+		default:
+			break;
+		}
+	}
+	return compiled;
+}
+
+// Quake III's tcMod evaluation (tr_shade_calc.c RB_Calc*TexCoords), applied
+// in the order written. Turb needs a vertex position; the texture position
+// stands in for it.
+void applyCompiledTexMods(const QVector<CompiledTexMod>& mods, double* s, double* t)
+{
+	for (const CompiledTexMod& mod : mods) {
+		switch (mod.kind) {
+		case MaterialTexModKind::Scroll:
+			*s += mod.a;
+			*t += mod.b;
+			break;
+		case MaterialTexModKind::Scale:
+			*s *= mod.a;
+			*t *= mod.b;
+			break;
+		case MaterialTexModKind::Rotate: {
+			const double s0 = *s, t0 = *t;
+			*s = s0 * mod.a + t0 * -mod.b + mod.c;
+			*t = s0 * mod.b + t0 * mod.a + mod.d;
+			break;
+		}
+		case MaterialTexModKind::Stretch:
+			*s = *s * mod.a + mod.b;
+			*t = *t * mod.a + mod.b;
+			break;
 		case MaterialTexModKind::Transform: {
 			const double s0 = *s, t0 = *t;
-			*s = s0 * mod.values[0] + t0 * mod.values[2] + mod.values[4];
-			*t = s0 * mod.values[1] + t0 * mod.values[3] + mod.values[5];
+			*s = s0 * mod.a + t0 * mod.c + mod.e;
+			*t = s0 * mod.b + t0 * mod.d + mod.f;
 			break;
 		}
 		case MaterialTexModKind::Turbulent: {
-			const double now = mod.wave.phase + time * mod.wave.frequency;
 			const double s0 = *s, t0 = *t;
-			*s += std::sin(((s0 * 64.0) / 128.0 * 0.125 + now) * 2.0 * kPi) * mod.wave.amplitude;
-			*t += std::sin(((t0 * 64.0) / 128.0 * 0.125 + now) * 2.0 * kPi) * mod.wave.amplitude;
+			*s += std::sin(s0 * (0.0625 * 2.0 * kPi) + mod.a) * mod.b;
+			*t += std::sin(t0 * (0.0625 * 2.0 * kPi) + mod.a) * mod.b;
 			break;
 		}
 		default:
@@ -395,11 +449,18 @@ bool composeModelQuake3Skin(const MaterialDefinition& definition, const Material
 			break;
 		}
 		const bool replace = stage.blend.isOpaqueReplace();
+		const QVector<CompiledTexMod> compiledMods = compileTexMods(stage.tcMods, options.time);
+		const bool filterMul = (stage.blend.source == MaterialBlendFactor::DestinationColor && stage.blend.destination == MaterialBlendFactor::Zero)
+			|| (stage.blend.source == MaterialBlendFactor::Zero && stage.blend.destination == MaterialBlendFactor::SourceColor);
+		const bool doubleFilterMul = stage.blend.source == MaterialBlendFactor::DestinationColor
+			&& stage.blend.destination == MaterialBlendFactor::SourceColor;
 		++drawn;
 		for (int y = 0; y < height; ++y) {
 			for (int x = 0; x < width; ++x) {
 				double s = (x + 0.5) / width, t = (y + 0.5) / height;
-				applyTexMods(stage.tcMods, options.time, &s, &t);
+				if (!compiledMods.isEmpty()) {
+					applyCompiledTexMods(compiledMods, &s, &t);
+				}
 				const Rgba texel = sampleTexture(*texture, s, t, stage.clamp, stage.nearest);
 				const double alpha = texel.a * alphaScale;
 				const bool pass = stage.alphaTest == MaterialAlphaTest::None || (stage.alphaTest == MaterialAlphaTest::Greater0 && alpha > 0.0)
@@ -415,12 +476,22 @@ bool composeModelQuake3Skin(const MaterialDefinition& definition, const Material
 				double* dl[3] = {&l.r, &l.g, &l.b};
 				double* du[3] = {&u.r, &u.g, &u.b};
 				const double destinationAlpha = coverage.at(at);
-				for (int c = 0; c < 3; ++c) {
-					const double destination = std::min(1.0, *dl[c] + *du[c]);
-					const double sf = factor(stage.blend.source, src[c], alpha, destination, destinationAlpha);
-					const double df = factor(stage.blend.destination, src[c], alpha, destination, destinationAlpha);
-					*dl[c] = (shaded ? src[c] * sf : 0.0) + *dl[c] * df;
-					*du[c] = (shaded ? 0.0 : src[c] * sf) + *du[c] * df;
+				if (filterMul || doubleFilterMul) {
+					// Multiplicative filter stages modulate both lit and unlit layers in place
+					// rather than moving lit destination colour into the fullbright unlit layer.
+					const double gain = doubleFilterMul ? 2.0 : 1.0;
+					for (int c = 0; c < 3; ++c) {
+						*dl[c] *= src[c] * gain;
+						*du[c] *= src[c] * gain;
+					}
+				} else {
+					for (int c = 0; c < 3; ++c) {
+						const double destination = std::min(1.0, *dl[c] + *du[c]);
+						const double sf = factor(stage.blend.source, src[c], alpha, destination, destinationAlpha);
+						const double df = factor(stage.blend.destination, src[c], alpha, destination, destinationAlpha);
+						*dl[c] = (shaded ? src[c] * sf : 0.0) + *dl[c] * df;
+						*du[c] = (shaded ? 0.0 : src[c] * sf) + *du[c] * df;
+					}
 				}
 				// How much of what is behind the model the stage covers: an
 				// opaque stage all of it, a blend its alpha, an add none.

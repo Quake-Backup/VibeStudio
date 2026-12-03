@@ -4,6 +4,8 @@
 #include "app/model_assembly_recovery_dialog.h"
 #include "app/model_assembly_recovery_writer.h"
 #include "app/model_viewport.h"
+#include "app/studio_icons.h"
+#include "app/studio_widgets.h"
 #include "core/model_document.h"
 #include "core/studio_settings.h"
 
@@ -69,12 +71,14 @@ QWidget *vectorFields(QDoubleSpinBox **values, const QString &name, const char *
 	auto *row = new QWidget;
 	auto *layout = new QVBoxLayout(row);
 	layout->setContentsMargins(0, 0, 0, 0);
+	layout->setSpacing(3);
+	const QStringList axisIds{QStringLiteral("x"), QStringLiteral("y"), QStringLiteral("z")};
 	for (int i = 0; i < 3; ++i)
 	{
 		values[i] = number(-1000000, 1000000, 0);
 		values[i]->setObjectName(QString::fromLatin1(prefix) + QString::number(i));
 		values[i]->setAccessibleName(name + QLatin1Char(' ') + QString::fromLatin1("XYZ").mid(i, 1));
-		values[i]->setPrefix(QString::fromLatin1("XYZ").mid(i, 1) + QLatin1Char(' '));
+		styleAxisSpinBox(values[i], axisIds[i], QString::fromLatin1("XYZ").mid(i, 1) + QLatin1Char(' '), 3);
 		values[i]->setMinimumWidth(0);
 		layout->addWidget(values[i]);
 	}
@@ -105,28 +109,37 @@ ModelAssemblyDialog::ModelAssemblyDialog(QWidget *parent) : QDialog(parent)
 	m_toolbar = new QToolBar;
 	m_toolbar->setObjectName(QStringLiteral("assemblyToolbar"));
 	m_toolbar->setAccessibleName(QCoreApplication::translate("ModelAssemblyDialog", "Assembly actions"));
+	m_toolbar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
 	layout->addWidget(m_toolbar);
-	const auto action = [&](const QString &title, const char *id, auto callback, const QKeySequence &shortcut = QKeySequence()) {
-		auto *a = m_toolbar->addAction(title);
+	const auto action = [&](const QString &title, const char *id, auto callback, const QKeySequence &shortcut = QKeySequence(),
+							const QString &iconName = QString()) {
+		auto *a = iconName.isEmpty() ? m_toolbar->addAction(title) : m_toolbar->addAction(studioIcon(iconName), title);
 		a->setObjectName(QString::fromLatin1(id));
 		a->setShortcut(shortcut);
 		a->setShortcutContext(Qt::WidgetWithChildrenShortcut);
 		addAction(a);
 		connect(a, &QAction::triggered, this, callback);
+		if (auto *button = m_toolbar->widgetForAction(a))
+			button->setFocusPolicy(Qt::StrongFocus);
 		return a;
 	};
-	action(QCoreApplication::translate("ModelAssemblyDialog", "Open…"), "assemblyOpen", [this] { chooseOpen(); }, QKeySequence::Open);
-	action(QCoreApplication::translate("ModelAssemblyDialog", "Open Player…"), "assemblyOpenPlayer", [this] { choosePlayer(); })
+	action(QCoreApplication::translate("ModelAssemblyDialog", "Open…"), "assemblyOpen", [this] { chooseOpen(); }, QKeySequence::Open,
+		   QStringLiteral("folder-open"));
+	action(QCoreApplication::translate("ModelAssemblyDialog", "Open Player…"), "assemblyOpenPlayer", [this] { choosePlayer(); }, {},
+		   QStringLiteral("folder-open"))
 		->setToolTip(QCoreApplication::translate("ModelAssemblyDialog",
 												 "Open a Quake III player of the current package or folder as a new assembly. The package is not changed."));
-	action(QCoreApplication::translate("ModelAssemblyDialog", "Open Doom 3 Entity…"), "assemblyOpenDoom3Entity", [this] { chooseDoom3Entity(); })
+	action(QCoreApplication::translate("ModelAssemblyDialog", "Open Doom 3 Entity…"), "assemblyOpenDoom3Entity",
+		   [this] { chooseDoom3Entity(); }, {}, QStringLiteral("layers"))
 		->setToolTip(QCoreApplication::translate("ModelAssemblyDialog", "Open a Doom 3 entityDef's body, head and attachments from the current "
 																		"package's def files as a new assembly. The package is not changed."));
-	action(QCoreApplication::translate("ModelAssemblyDialog", "Recoveries…"), "assemblyRecoveries", [this] { chooseRecovery(); });
-	action(QCoreApplication::translate("ModelAssemblyDialog", "Save"), "assemblySave", [this] { chooseSave(); }, QKeySequence::Save);
+	action(QCoreApplication::translate("ModelAssemblyDialog", "Recoveries…"), "assemblyRecoveries", [this] { chooseRecovery(); }, {},
+		   QStringLiteral("refresh"));
+	action(QCoreApplication::translate("ModelAssemblyDialog", "Save"), "assemblySave", [this] { chooseSave(); }, QKeySequence::Save,
+		   QStringLiteral("save"));
 	action(
 		QCoreApplication::translate("ModelAssemblyDialog", "Save As…"), "assemblySaveAs", [this] { chooseSave(true); },
-		QKeySequence::SaveAs);
+		QKeySequence::SaveAs, QStringLiteral("save"));
 	m_toolbar->addSeparator();
 	m_undo = action(
 		QCoreApplication::translate("ModelAssemblyDialog", "Undo"), "assemblyUndo",
@@ -134,41 +147,48 @@ ModelAssemblyDialog::ModelAssemblyDialog(QWidget *parent) : QDialog(parent)
 			QString e;
 			undo(&e);
 		},
-		QKeySequence::Undo);
+		QKeySequence::Undo, QStringLiteral("undo"));
 	m_redo = action(
 		QCoreApplication::translate("ModelAssemblyDialog", "Redo"), "assemblyRedo",
 		[this] {
 			QString e;
 			redo(&e);
 		},
-		QKeySequence::Redo);
-	action(QCoreApplication::translate("ModelAssemblyDialog", "Add Part"), "assemblyAdd", [this] { newPart(); });
+		QKeySequence::Redo, QStringLiteral("redo"));
+	action(QCoreApplication::translate("ModelAssemblyDialog", "Add Part"), "assemblyAdd", [this] { newPart(); }, {},
+		   QStringLiteral("plus"));
 	m_remove = action(QCoreApplication::translate("ModelAssemblyDialog", "Remove Branch"), "assemblyRemove", [this] {
 		QString e;
 		removeBranch(m_document.selectedPart(), &e);
-	});
+	}, {}, QStringLiteral("trash"));
 	m_remove->setToolTip(QCoreApplication::translate("ModelAssemblyDialog",
 													 "Remove the selected part and its descendants. Undo restores the complete branch."));
 	action(QCoreApplication::translate("ModelAssemblyDialog", "Reload Inputs"), "assemblyReload", [this] {
 		QString e;
 		reloadInputs(&e);
-	});
-	m_bake = action(QCoreApplication::translate("ModelAssemblyDialog", "Bake Pose to Mesh"), "assemblyBake", [this] { bake(); });
-	m_export = action(QCoreApplication::translate("ModelAssemblyDialog", "Export Pose…"), "assemblyExport", [this] { chooseExport(); });
+	}, {}, QStringLiteral("refresh"));
+	m_bake = action(QCoreApplication::translate("ModelAssemblyDialog", "Bake Pose to Mesh"), "assemblyBake", [this] { bake(); }, {},
+					QStringLiteral("cube"));
+	m_export = action(QCoreApplication::translate("ModelAssemblyDialog", "Export Pose…"), "assemblyExport", [this] { chooseExport(); }, {},
+					  QStringLiteral("export"));
 	m_bakeAnimation = action(QCoreApplication::translate("ModelAssemblyDialog", "Bake Animation…"), "assemblyBakeAnimation",
-							 [this] { chooseAnimationBake(false); });
+							 [this] { chooseAnimationBake(false); }, {}, QStringLiteral("film"));
 	m_exportAnimation = action(QCoreApplication::translate("ModelAssemblyDialog", "Export Animation…"), "assemblyExportAnimation",
-							   [this] { chooseAnimationBake(true); });
-	action(QCoreApplication::translate("ModelAssemblyDialog", "Native Animation…"), "assemblyQ3Animation", [this] { chooseQ3Animation(); });
-	action(QCoreApplication::translate("ModelAssemblyDialog", "Player Package…"), "assemblyPlayerBundle", [this] { choosePlayerBundle(); });
-	action(QCoreApplication::translate("ModelAssemblyDialog", "Quake II Player…"), "assemblyQ2Player", [this] { chooseQ2PlayerBundle(); })
+							   [this] { chooseAnimationBake(true); }, {}, QStringLiteral("export"));
+	action(QCoreApplication::translate("ModelAssemblyDialog", "Native Animation…"), "assemblyQ3Animation", [this] { chooseQ3Animation(); }, {},
+		   QStringLiteral("film"));
+	action(QCoreApplication::translate("ModelAssemblyDialog", "Player Package…"), "assemblyPlayerBundle", [this] { choosePlayerBundle(); }, {},
+		   QStringLiteral("package"));
+	action(QCoreApplication::translate("ModelAssemblyDialog", "Quake II Player…"), "assemblyQ2Player", [this] { chooseQ2PlayerBundle(); }, {},
+		   QStringLiteral("package"))
 		->setToolTip(QCoreApplication::translate("ModelAssemblyDialog", "Review and publish a Quake II player: tris.md2, weapon.md2, PCX "
 																		"skins and icons, sounds and view weapons."));
-	action(QCoreApplication::translate("ModelAssemblyDialog", "Weapon Package…"), "assemblyWeaponBundle", [this] { chooseWeaponBundle(); })
+	action(QCoreApplication::translate("ModelAssemblyDialog", "Weapon Package…"), "assemblyWeaponBundle", [this] { chooseWeaponBundle(); }, {},
+		   QStringLiteral("package"))
 		->setToolTip(QCoreApplication::translate("ModelAssemblyDialog", "Review and publish a Quake III weapon set: the weapon with its hand, "
 																		"barrel and flash models."));
 	auto *details = action(QCoreApplication::translate("ModelAssemblyDialog", "Details"), "assemblyDetails",
-						   [this](bool checked) { m_details->setVisible(checked); });
+						   [this](bool checked) { m_details->setVisible(checked); }, {}, QStringLiteral("info"));
 	details->setCheckable(true);
 
 	auto *splitter = new QSplitter;
@@ -189,6 +209,7 @@ ModelAssemblyDialog::ModelAssemblyDialog(QWidget *parent) : QDialog(parent)
 	m_preview = new ModelViewport;
 	m_preview->setObjectName(QStringLiteral("assemblyPreview"));
 	m_preview->setAccessibleName(QCoreApplication::translate("ModelAssemblyDialog", "Assembly preview"));
+	m_preview->setShowOrientationGizmo(true);
 	// Small enough that, with the playback and attachment rows below it, the
 	// dialog still fits a 1280x720 screen at 200% text; it grows with the window.
 	m_preview->setMinimumSize(240, 150);
@@ -198,9 +219,12 @@ ModelAssemblyDialog::ModelAssemblyDialog(QWidget *parent) : QDialog(parent)
 	timeline->setContentsMargins(0, 0, 0, 0);
 	auto *playbar = new QToolBar;
 	playbar->setAccessibleName(QCoreApplication::translate("ModelAssemblyDialog", "Assembly playback"));
-	m_play = playbar->addAction(QCoreApplication::translate("ModelAssemblyDialog", "Play"));
+	playbar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+	m_play = playbar->addAction(studioIcon(QStringLiteral("play")), QCoreApplication::translate("ModelAssemblyDialog", "Play"));
 	m_play->setObjectName(QStringLiteral("assemblyPlay"));
 	m_play->setCheckable(true);
+	if (auto *playBtn = playbar->widgetForAction(m_play))
+		playBtn->setFocusPolicy(Qt::StrongFocus);
 	connect(m_play, &QAction::toggled, this, [this](bool enabled) { play(enabled); });
 	timeline->addWidget(playbar, 0, 0);
 	m_time = number(0, 1000000, 0, 4);
@@ -322,7 +346,10 @@ ModelAssemblyDialog::ModelAssemblyDialog(QWidget *parent) : QDialog(parent)
 				const auto name = entry.virtualPath.toLower();
 				if (entry.kind == PackageEntryKind::File &&
 					(name.endsWith(".mesh.json") || name.endsWith(".obj") || name.endsWith(".mdl") || name.endsWith(".md2") ||
-					 name.endsWith(".md3") || name.endsWith(".md5mesh") || name.endsWith(".iqm")))
+					 name.endsWith(".md3") || name.endsWith(".mdc") || name.endsWith(".mdr") || name.endsWith(".mds") ||
+					 name.endsWith(".mdm") || name.endsWith(".md5mesh") || name.endsWith(".glm") || name.endsWith(".iqm") ||
+					 name.endsWith(".ase") || name.endsWith(".lwo") || name.endsWith(".fm") || name.endsWith(".kvx") ||
+					 name.endsWith(".gltf") || name.endsWith(".glb")))
 				{
 					models << entry.virtualPath;
 				}
@@ -346,7 +373,9 @@ ModelAssemblyDialog::ModelAssemblyDialog(QWidget *parent) : QDialog(parent)
 		}
 		const auto path = QFileDialog::getOpenFileName(
 			this, QCoreApplication::translate("ModelAssemblyDialog", "Choose Assembly Model"), m_source->text(),
-			QCoreApplication::translate("ModelAssemblyDialog", "Models (*.mesh.json *.obj *.mdl *.md2 *.md3 *.md5mesh *.iqm)"));
+			QCoreApplication::translate(
+				"ModelAssemblyDialog",
+				"Models (*.mesh.json *.obj *.mdl *.md2 *.md3 *.mdc *.mdr *.mds *.mdm *.md5mesh *.glm *.iqm *.ase *.lwo *.fm *.kvx *.gltf *.glb)"));
 		if (!path.isEmpty())
 		{
 			m_kind->setCurrentIndex(0);
@@ -491,7 +520,10 @@ ModelAssemblyDialog::ModelAssemblyDialog(QWidget *parent) : QDialog(parent)
 		const int posed = m_displaySurfaces.value(surface, -1);
 		if (!m_working && posed >= 0 && posed < m_pose.surfaceParts.size())
 		{
-			selectPart(m_document.assembly().parts[m_pose.surfaceParts[posed]].id);
+			const int partIndex = m_pose.surfaceParts[posed];
+			const auto &parts = m_document.assembly().parts;
+			if (partIndex >= 0 && partIndex < parts.size())
+				selectPart(parts[partIndex].id);
 		}
 	});
 	m_materialWorker = new ModelMaterialWorker(this);
@@ -531,15 +563,19 @@ ModelAssemblyDialog::ModelAssemblyDialog(QWidget *parent) : QDialog(parent)
 ModelAssemblyDialog::~ModelAssemblyDialog()
 {
 	m_recoveryTimer->stop();
-	// A playback sample reports to this dialog: let it end first.
-	if (m_playbackCancel)
+	// Playback samples report to this dialog: cancel and wait for every live thread.
+	for (const auto &cancel : std::as_const(m_playbackCancels))
 	{
-		*m_playbackCancel = true;
+		if (cancel)
+			*cancel = true;
 	}
-	if (m_playbackThread)
+	for (const auto &thread : std::as_const(m_playbackThreads))
 	{
-		m_playbackThread->wait();
+		if (thread)
+			thread->wait();
 	}
+	m_playbackThreads.clear();
+	m_playbackCancels.clear();
 	if (!m_approvedClose)
 	{
 		checkpointRecovery();
@@ -809,27 +845,39 @@ bool ModelAssemblyDialog::setTime(double seconds, QString *error)
 }
 void ModelAssemblyDialog::samplePlayback(double seconds)
 {
+	// Prune completed playback threads before spawning another.
+	for (int i = int(m_playbackThreads.size()) - 1; i >= 0; --i)
+	{
+		if (!m_playbackThreads[i] || m_playbackThreads[i]->isFinished())
+		{
+			m_playbackThreads.removeAt(i);
+			m_playbackCancels.removeAt(i);
+		}
+	}
 	const auto assembly = m_document.assembly();
 	const auto resolved = m_resolved;
 	const quint64 generation = m_playbackGeneration;
 	auto cancel = std::make_shared<std::atomic_bool>(false);
-	m_playbackCancel = cancel;
 	m_playbackPending = true;
-	// The destructor waits for this thread, so `this` outlives it.
-	auto *thread = QThread::create([this, assembly, resolved, seconds, generation, cancel] {
+	const QPointer<ModelAssemblyDialog> self(this);
+	auto *thread = QThread::create([self, assembly, resolved, seconds, generation, cancel] {
 		ModelAssemblyPose pose;
 		QString failure;
 		ModelWorkControl control;
 		control.cancelled = [cancel] { return cancel->load(); };
 		const bool ok = sampleModelAssembly(assembly, resolved, seconds, &pose, &failure, control);
+		if (!self)
+			return;
 		QMetaObject::invokeMethod(
-			this,
-			[this, generation, seconds, ok, pose = std::move(pose), failure]() mutable {
-				finishPlaybackSample(generation, seconds, ok, std::move(pose), failure);
+			self.data(),
+			[self, generation, seconds, ok, pose = std::move(pose), failure]() mutable {
+				if (self)
+					self->finishPlaybackSample(generation, seconds, ok, std::move(pose), failure);
 			},
 			Qt::QueuedConnection);
 	});
-	m_playbackThread = thread;
+	m_playbackThreads.append(thread);
+	m_playbackCancels.append(cancel);
 	connect(thread, &QThread::finished, thread, &QObject::deleteLater);
 	thread->start();
 }
@@ -1188,12 +1236,14 @@ void ModelAssemblyDialog::refreshSelection()
 {
 	QVector<int> triangles;
 	int offset = 0;
+	const auto &parts = m_document.assembly().parts;
 	for (const int surface : std::as_const(m_displaySurfaces))
 	{
-		if (surface >= m_pose.mesh.surfaces.size() || surface >= m_pose.surfaceParts.size())
+		if (surface < 0 || surface >= m_pose.mesh.surfaces.size() || surface >= m_pose.surfaceParts.size())
 			break;
 		const auto count = m_pose.mesh.surfaces[surface].triangles.size();
-		if (m_document.assembly().parts[m_pose.surfaceParts[surface]].id == m_document.selectedPart())
+		const int partIndex = m_pose.surfaceParts[surface];
+		if (partIndex >= 0 && partIndex < parts.size() && parts[partIndex].id == m_document.selectedPart())
 		{
 			for (int i = 0; i < count; ++i)
 			{
@@ -1341,10 +1391,21 @@ void ModelAssemblyDialog::applyMaterialImages()
 	}
 	// Images are keyed by pose surface; the preview may leave some out.
 	QHash<int, QImage> shown;
+	QHash<int, qint64> shownKeys;
 	for (int surface = 0; surface < m_displaySurfaces.size(); ++surface)
+	{
 		if (images.contains(m_displaySurfaces[surface]))
-			shown.insert(surface, images.value(m_displaySurfaces[surface]));
-	m_preview->setSurfaceSkins(shown);
+		{
+			const auto image = images.value(m_displaySurfaces[surface]);
+			shown.insert(surface, image);
+			shownKeys.insert(surface, image.cacheKey());
+		}
+	}
+	if (shownKeys != m_appliedSurfaceSkinKeys)
+	{
+		m_appliedSurfaceSkinKeys = std::move(shownKeys);
+		m_preview->setSurfaceSkins(shown);
+	}
 	m_preview->setRenderMode(m_render->currentIndex() == 0	 ? ModelViewportRenderMode::FlatShaded
 							 : m_render->currentIndex() == 1 ? ModelViewportRenderMode::Wireframe
 															 : ModelViewportRenderMode::Textured);
@@ -1365,9 +1426,10 @@ void ModelAssemblyDialog::play(bool playing)
 	const bool enabled = playing && previewReady() && !m_reducedMotion;
 	// A sample still running belongs to the playback before this call.
 	++m_playbackGeneration;
-	if (m_playbackCancel)
+	for (const auto &cancel : std::as_const(m_playbackCancels))
 	{
-		*m_playbackCancel = true;
+		if (cancel)
+			*cancel = true;
 	}
 	const QSignalBlocker block(m_play);
 	m_play->setChecked(enabled);
@@ -1427,10 +1489,14 @@ void ModelAssemblyDialog::chooseOpen()
 		return;
 	}
 	play(false);
+	if (!maybeSave())
+	{
+		return;
+	}
 	const auto path =
 		QFileDialog::getOpenFileName(this, QCoreApplication::translate("ModelAssemblyDialog", "Open Assembly"), m_document.path(),
 									 QCoreApplication::translate("ModelAssemblyDialog", "Model assemblies (*.assembly.json)"));
-	if (path.isEmpty() || !maybeSave())
+	if (path.isEmpty())
 	{
 		return;
 	}

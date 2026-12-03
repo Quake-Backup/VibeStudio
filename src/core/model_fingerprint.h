@@ -41,12 +41,20 @@ struct ModelStateBlocks
 	QHash<const void *, Block<ModelVec3>> vectors;
 	QHash<const void *, Block<ModelTriangle>> triangles;
 	QHash<const void *, Block<ModelTexCoord>> texCoords;
-	[[nodiscard]] bool isEmpty() const { return vectors.isEmpty() && triangles.isEmpty() && texCoords.isEmpty(); }
+	// Cached packed metadata JSON (everything except per-surface triangles,
+	// UVs, seams and pose geometry) paired with the geometry-stripped mesh
+	// snapshot it was serialized from, avoiding PNG re-encoding and skeletal
+	// base64 packing on frame-local or UV-only edits.
+	ModelMesh metadataMesh;
+	QByteArray metadataBytes;
+	[[nodiscard]] bool isEmpty() const { return vectors.isEmpty() && triangles.isEmpty() && texCoords.isEmpty() && metadataBytes.isEmpty(); }
 	void clear()
 	{
 		vectors.clear();
 		triangles.clear();
 		texCoords.clear();
+		metadataMesh = {};
+		metadataBytes.clear();
 	}
 };
 // `blocks`, when given, supplies the digests of arrays already hashed and

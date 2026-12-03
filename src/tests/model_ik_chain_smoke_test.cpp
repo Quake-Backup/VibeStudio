@@ -234,6 +234,27 @@ int main(int argc, char **argv)
 				   reread.mesh().skeleton.joints[1].limits == swung.mesh().skeleton.joints[1].limits &&
 				   reread.mesh().skeleton.joints[1].limits.swingTwist,
 			   "swing-twist limits survive save and reload");
+
+		// 1-axis swing-twist limit (zero span on one swing axis) clamps the zero-span axis to zero.
+		ModelDocument hinge;
+		expect(hinge.setMesh(mesh, &error), "open chain for 1-axis swing-twist limit");
+		for (const auto *name : {"j0", "j1", "j2", "j3"})
+		{
+			auto set = limit;
+			set.animation.limits.joint = QString::fromLatin1(name);
+			set.animation.limits.limits = swing;
+			set.animation.limits.limits.minimum = {0, -20, 0};
+			set.animation.limits.limits.maximum = {0, 20, 0};
+			expect(hinge.edit(set, &error), "set 1-axis swing-twist limits");
+		}
+		auto hingeIk = constrained;
+		hingeIk.ik.target = {4, 3, 2};
+		if (!expect(hinge.edit(hingeIk, &error), "chain IK solves with 1-axis swing-twist limits"))
+			std::cerr << qPrintable(error) << '\n';
+		bool hingeInside = true;
+		for (const auto &solved : hinge.mesh().skeleton.clips[0].frames)
+			hingeInside = hingeInside && modelPoseWithinJointLimits(hinge.mesh().skeleton, solved, 1e-2, &error);
+		expect(hingeInside && lengthsKept(hinge.mesh(), joints), "1-axis swing-twist limits clamp the zero-span swing axis");
 	}
 
 	// Keyed targets and poles: samples between keys follow a straight line.

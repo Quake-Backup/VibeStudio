@@ -267,48 +267,60 @@ QString writeModelRecovery(const ModelRecoverySnapshot &snapshot, const QString 
 	// selection is not model data.
 	// The automatic form first; the other one when that passes the limit, as
 	// short decimals can beat packed arrays.
-	ModelSourceEncoding encoding = ModelSourceEncoding::Automatic;
-	bool packed = false;
-	const auto payloadFor = [&](bool components) -> QByteArray
+	const auto selectionObject = [&](bool components) -> QJsonObject
 	{
-		auto object = editableModelJson(snapshot.mesh, error, control, encoding);
+		return QJsonObject{{QStringLiteral("surface"), snapshot.selection.surface},
+						   {QStringLiteral("surfaces"), components ? indices(snapshot.selection.surfaces) : QJsonArray{}},
+						   {QStringLiteral("vertices"), components ? indices(snapshot.selection.vertices) : QJsonArray{}},
+						   {QStringLiteral("faces"), components ? indices(snapshot.selection.faces) : QJsonArray{}},
+						   {QStringLiteral("edges"), components ? edgeIndices(snapshot.selection.edges) : QJsonArray{}},
+						   {QStringLiteral("tag"), snapshot.selection.tag},
+						   {QStringLiteral("collision"), snapshot.selection.collision},
+						   {QStringLiteral("joint"), snapshot.selection.joint}};
+	};
+	const auto buildPayload = [&](ModelSourceEncoding form, bool components, QJsonObject *keptObject, bool *wasPacked) -> QByteArray
+	{
+		auto object = editableModelJson(snapshot.mesh, error, control, form);
 		if (object.isEmpty())
 		{
 			return {};
 		}
-		// Packed sources carry "packedArrays"; their version names the newest feature.
-		packed = object.contains(QStringLiteral("packedArrays"));
-		object.insert(QStringLiteral("recoverySelection"),
-					  QJsonObject{{QStringLiteral("surface"), snapshot.selection.surface},
-								  {QStringLiteral("surfaces"), components ? indices(snapshot.selection.surfaces) : QJsonArray{}},
-								  {QStringLiteral("vertices"), components ? indices(snapshot.selection.vertices) : QJsonArray{}},
-								  {QStringLiteral("faces"), components ? indices(snapshot.selection.faces) : QJsonArray{}},
-								  {QStringLiteral("edges"), components ? edgeIndices(snapshot.selection.edges) : QJsonArray{}},
-								  {QStringLiteral("tag"), snapshot.selection.tag},
-								  {QStringLiteral("collision"), snapshot.selection.collision},
-								  {QStringLiteral("joint"), snapshot.selection.joint}});
-		return QJsonDocument(object).toJson(QJsonDocument::Compact);
+		if (wasPacked)
+		{
+			*wasPacked = object.contains(QStringLiteral("packedArrays"));
+		}
+		object.insert(QStringLiteral("recoverySelection"), selectionObject(components));
+		const auto bytes = QJsonDocument(object).toJson(QJsonDocument::Compact);
+		if (keptObject)
+		{
+			*keptObject = std::move(object);
+		}
+		return bytes;
 	};
-	auto payload = payloadFor(true);
+	bool firstPacked = false;
+	QJsonObject bestObject;
+	auto payload = buildPayload(ModelSourceEncoding::Automatic, true, &bestObject, &firstPacked);
 	if (!payload.isEmpty() && payload.size() > modelDocumentMaxSourceBytes)
 	{
-		const bool first = packed;
-		const auto firstSize = payload.size();
-		payload.clear();
-		encoding = first ? ModelSourceEncoding::Readable : ModelSourceEncoding::Packed;
-		payload = payloadFor(true);
-		if (!payload.isEmpty() && payload.size() > firstSize)
+		QJsonObject altObject;
+		const auto altEncoding = firstPacked ? ModelSourceEncoding::Readable : ModelSourceEncoding::Packed;
+		auto altPayload = buildPayload(altEncoding, true, &altObject, nullptr);
+		if (altPayload.isEmpty())
 		{
-			// Neither fits; keep the smaller form for the selection fallback.
-			encoding = first ? ModelSourceEncoding::Packed : ModelSourceEncoding::Readable;
-			payload = payloadFor(true);
+			return {};
+		}
+		if (altPayload.size() < payload.size())
+		{
+			payload = std::move(altPayload);
+			bestObject = std::move(altObject);
 		}
 	}
 	if (!payload.isEmpty() && payload.size() > modelDocumentMaxSourceBytes &&
 		(!snapshot.selection.vertices.isEmpty() || !snapshot.selection.faces.isEmpty() || !snapshot.selection.edges.isEmpty() ||
 		 !snapshot.selection.surfaces.isEmpty()))
 	{
-		payload = payloadFor(false);
+		bestObject.insert(QStringLiteral("recoverySelection"), selectionObject(false));
+		payload = QJsonDocument(bestObject).toJson(QJsonDocument::Compact);
 	}
 	if (payload.isEmpty())
 	{
