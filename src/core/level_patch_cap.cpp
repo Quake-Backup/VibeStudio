@@ -1,4 +1,6 @@
 #include "core/level_patch_cap.h"
+#include "core/level_history_p.h"
+#include "core/level_idtech4.h"
 #include "core/level_patch_tools.h"
 #include "core/level_scene_locks.h"
 #include "core/level_visibility.h"
@@ -130,7 +132,8 @@ bool buildRadial(const LevelMapPatch &source, LevelPatchBoundary edge, const Lev
 	cap.entityId = source.entityId;
 	cap.width = static_cast<int>(indices.size());
 	cap.height = 3;
-	cap.textureName = request.texture.isEmpty() ? source.textureName : levelPatchMaterialToken(request.texture, source.fixedSubdivisions);
+	cap.textureName = request.texture.isEmpty() ? source.textureName
+		: levelPatchMaterialToken(request.texture, source.fixedSubdivisions || request.keepTexturePrefix);
 	cap.fixedSubdivisions = source.fixedSubdivisions;
 	cap.subdivisionsX =
 		source.fixedSubdivisions
@@ -277,7 +280,8 @@ bool buildSeam(const LevelMapPatch &source, LevelPatchBoundary edge, const Level
 		return fail(error, QT_TRANSLATE_NOOP("LevelPatchCap", "Choose a cap style."));
 	}
 	cap.entityId = source.entityId;
-	cap.textureName = request.texture.isEmpty() ? source.textureName : levelPatchMaterialToken(request.texture, source.fixedSubdivisions);
+	cap.textureName = request.texture.isEmpty() ? source.textureName
+		: levelPatchMaterialToken(request.texture, source.fixedSubdivisions || request.keepTexturePrefix);
 	cap.fixedSubdivisions = source.fixedSubdivisions;
 	const int along =
 		(edge == LevelPatchBoundary::FirstRow || edge == LevelPatchBoundary::LastRow) ? source.subdivisionsX : source.subdivisionsY;
@@ -428,8 +432,10 @@ bool capLevelMapPatch(LevelMapDocument *document, int patchId, const LevelPatchC
 	if (source == document->patches.cend()) {
 		return fail(error, QT_TRANSLATE_NOOP("LevelPatchCap", "The source patch no longer exists."));
 	}
+	LevelPatchCapRequest adjusted = request;
+	adjusted.keepTexturePrefix = adjusted.keepTexturePrefix || levelMapIsIdTech4(*document);
 	LevelPatchCapResult prepared;
-	if (!prepareLevelPatchCaps(*source, request, &prepared, error)) {
+	if (!prepareLevelPatchCaps(*source, adjusted, &prepared, error)) {
 		return false;
 	}
 	QVector<int> ids;
@@ -474,9 +480,11 @@ bool capLevelMapPatches(LevelMapDocument *document, const QVector<int> &patchIds
 	if (wanted.size() != patchIds.size()) {
 		return fail(error, QT_TRANSLATE_NOOP("LevelPatchCap", "A patch was chosen more than once."));
 	}
+	LevelPatchCapRequest adjusted = request;
+	adjusted.keepTexturePrefix = adjusted.keepTexturePrefix || levelMapIsIdTech4(*document);
 	const QSet<QString> hidden = levelMapHiddenObjects(*document);
 	LevelPatchCapResult prepared;
-	prepared.style = request.style;
+	prepared.style = adjusted.style;
 	// Caps go in their source's entity: each owner's caps, by index.
 	QMap<int, QVector<int>> byOwner;
 	int found = 0;
@@ -491,7 +499,7 @@ bool capLevelMapPatches(LevelMapDocument *document, const QVector<int> &patchIds
 		}
 		LevelPatchCapResult one;
 		QString problem;
-		if (!prepareLevelPatchCaps(patch, request, &one, &problem)) {
+		if (!prepareLevelPatchCaps(patch, adjusted, &one, &problem)) {
 			prepared.skipped << QCoreApplication::translate("LevelPatchCap", "Patch %1: %2").arg(patch.id).arg(problem);
 			continue;
 		}
@@ -520,28 +528,31 @@ bool capLevelMapPatches(LevelMapDocument *document, const QVector<int> &patchIds
 	}
 	LevelMapDocument working = *document;
 	QVector<int> ids(prepared.caps.size(), -1);
-	int steps = 0;
-	for (auto owner = byOwner.cbegin(); owner != byOwner.cend(); ++owner) {
-		for (qsizetype start = 0; start < owner.value().size(); start += 64) {
-			const QVector<int> chunk = owner.value().mid(start, 64);
-			QVector<LevelMapPatch> caps;
-			for (int index : chunk) {
-				caps << prepared.caps[index];
+	{
+		detail::LevelMapHistoryScope history(working);
+		int steps = 0;
+		for (auto owner = byOwner.cbegin(); owner != byOwner.cend(); ++owner) {
+			for (qsizetype start = 0; start < owner.value().size(); start += 64) {
+				const QVector<int> chunk = owner.value().mid(start, 64);
+				QVector<LevelMapPatch> caps;
+				for (int index : chunk) {
+					caps << prepared.caps[index];
+				}
+				QVector<int> added;
+				if (!addLevelMapPatches(&working, caps, owner.key(), &added, error)) {
+					return false;
+				}
+				for (qsizetype i = 0; i < chunk.size() && i < added.size(); ++i) {
+					ids[chunk[i]] = added[i];
+				}
+				++steps;
 			}
-			QVector<int> added;
-			if (!addLevelMapPatches(&working, caps, owner.key(), &added, error)) {
-				return false;
-			}
-			for (qsizetype i = 0; i < chunk.size() && i < added.size(); ++i) {
-				ids[chunk[i]] = added[i];
-			}
-			++steps;
 		}
-	}
-	const int capped = static_cast<int>(QSet<int>(prepared.sources.cbegin(), prepared.sources.cend()).size());
-	if (steps > 1 && !collapseLevelMapUndoSteps(&working, steps, QCoreApplication::translate("LevelPatchCap", "Cap %n patch(es)", nullptr, capped),
-												QCoreApplication::translate("LevelPatchCap", "Remove the patch caps"), error)) {
-		return false;
+		const int capped = static_cast<int>(QSet<int>(prepared.sources.cbegin(), prepared.sources.cend()).size());
+		if (steps > 1 && !collapseLevelMapUndoSteps(&working, steps, QCoreApplication::translate("LevelPatchCap", "Cap %n patch(es)", nullptr, capped),
+													QCoreApplication::translate("LevelPatchCap", "Remove the patch caps"), error)) {
+			return false;
+		}
 	}
 	QVector<LevelMapSelectionRef> selection;
 	for (int i = 0; i < ids.size(); ++i) {

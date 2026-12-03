@@ -278,7 +278,8 @@ void ApplicationShell::buildLevelSidebars(const LevelSidebarContent& content)
 	if (m_levelSurfaceTools) {
 		for (SidebarSection* section : m_levelSurfaceTools->sections()) {
 			surfaces->adoptSection(section);
-			restoreLevelSidebarSection(section, true);
+			const bool defaultOpen = section->sectionId() != QLatin1String("surfaces.flags");
+			restoreLevelSidebarSection(section, defaultOpen);
 		}
 	}
 

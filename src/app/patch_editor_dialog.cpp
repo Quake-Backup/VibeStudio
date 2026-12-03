@@ -3,6 +3,7 @@
 #include "core/level_shapes.h"
 
 #include "app/model_viewport.h"
+#include "app/studio_theme.h"
 #include "core/map_geometry.h"
 #include "core/map_preview_mesh.h"
 #include "core/studio_settings.h"
@@ -498,7 +499,8 @@ PatchEditorDialog::PatchEditorDialog(const LevelMapPatch& patch, bool creating, 
 	m_preview->setAccessibleName(tr("Patch surface preview with UV checker"));
 	m_preview->setBackfaceCulling(false);
 	const auto preferences = StudioSettings().accessibilityPreferences();
-	m_preview->setHighContrast(preferences.theme == StudioTheme::HighContrastDark || preferences.theme == StudioTheme::HighContrastLight);
+	const StudioTheme resolvedTheme = effectiveStudioTheme(preferences.theme);
+	m_preview->setHighContrast(resolvedTheme == StudioTheme::HighContrastDark || resolvedTheme == StudioTheme::HighContrastLight);
 	m_preview->setReducedMotion(preferences.reducedMotion);
 	m_preview->setRenderMode(ModelViewportRenderMode::Textured);
 	m_preview->setShowEdges(true);

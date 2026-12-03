@@ -665,6 +665,17 @@ void ApplicationShell::shearLevelMapSelectionFromViewport(int axis, int along, d
 		}
 		unlocked = true;
 	}
+	{
+		LevelLastOperation op;
+		op.kind = LevelLastOperationKind::Shear;
+		op.title = tr("Shear Selection");
+		op.shearAxis = axis;
+		op.shearAlong = along;
+		op.shearFactor = factor;
+		op.shearAnchor = anchor;
+		op.shearTextures = unlocked ? LevelMapTextureLockOptions {false, false} : textures;
+		recordLevelLastOperation(std::move(op));
+	}
 	recordActivity(tr("Level map selection sheared"), QString::number(m_levelMapDocument.selection.size()), QStringLiteral("level-map"),
 		OperationState::Completed, tr("Unsaved map edit"));
 	refreshLevelMapWorkbench();
@@ -692,6 +703,9 @@ void ApplicationShell::setLevelTextureDragMode(bool enabled)
 	}
 	m_levelTextureDragMode = enabled;
 	m_levelTextureDrag.reset();
+	if (m_levelMap3D) {
+		m_levelMap3D->setExternalToolHudTag(enabled ? tr("Drag Textures") : QString());
+	}
 	if (QAction* tool = m_commands ? m_commands->action(QStringLiteral("map.dragCameraTextures")) : nullptr) {
 		const QSignalBlocker blocker(tool);
 		tool->setChecked(enabled);
@@ -727,6 +741,13 @@ bool ApplicationShell::handleLevelTextureDragEvent(QEvent* event)
 	switch (event->type()) {
 	case QEvent::MouseButtonPress: {
 		const auto* mouse = static_cast<QMouseEvent*>(event);
+		if (m_levelTextureDrag) {
+			if (mouse->button() != Qt::LeftButton) {
+				restore();
+				statusBar()->showMessage(tr("The texture is back where it was."), 3000);
+			}
+			return true;
+		}
 		if (mouse->button() != Qt::LeftButton || mouse->modifiers() != Qt::NoModifier || m_levelMap3D->isRendering()) {
 			return false;
 		}
@@ -778,6 +799,10 @@ bool ApplicationShell::handleLevelTextureDragEvent(QEvent* event)
 			return false;
 		}
 		const auto* mouse = static_cast<QMouseEvent*>(event);
+		if (!mouse->buttons().testFlag(Qt::LeftButton)) {
+			restore();
+			return false;
+		}
 		// Where the pointer's ray meets the wall's plane.
 		const ModelPickRay ray = m_levelMap3D->viewRay(mouse->position());
 		const auto& o = m_levelTextureDrag->origin;
@@ -787,6 +812,9 @@ bool ApplicationShell::handleLevelTextureDragEvent(QEvent* event)
 			return true;
 		}
 		const double t = ((o[0] - ray.origin.x) * n[0] + (o[1] - ray.origin.y) * n[1] + (o[2] - ray.origin.z) * n[2]) / facing;
+		if (!(t > 0.0) || !std::isfinite(t)) {
+			return true;
+		}
 		const double dx = ray.origin.x + t * ray.direction.x - o[0];
 		const double dy = ray.origin.y + t * ray.direction.y - o[1];
 		const double dz = ray.origin.z + t * ray.direction.z - o[2];
@@ -852,6 +880,16 @@ bool ApplicationShell::handleLevelTextureDragEvent(QEvent* event)
 		}
 		return true;
 	}
+	case QEvent::FocusOut:
+	case QEvent::WindowDeactivate:
+	case QEvent::UngrabMouse:
+	case QEvent::Hide:
+	case QEvent::EnabledChange:
+		if (m_levelTextureDrag) {
+			restore();
+			statusBar()->showMessage(tr("The texture is back where it was."), 3000);
+		}
+		return false;
 	default:
 		return false;
 	}

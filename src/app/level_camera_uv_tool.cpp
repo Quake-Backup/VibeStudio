@@ -8,6 +8,7 @@
 #include "app/level_camera_uv_tool.h"
 
 #include "app/model_viewport.h"
+#include "app/studio_theme.h"
 
 #include <QFontMetricsF>
 #include <QLineF>
@@ -431,6 +432,7 @@ bool LevelCameraUvTool::beginDrag(const Hit& hit, QPointF screen)
 	}
 	m_drag = hit;
 	m_press = screen;
+	m_lastScreen = screen;
 	m_startTexel = start;
 	m_moved = false;
 	m_edit = {};
@@ -449,6 +451,7 @@ bool LevelCameraUvTool::updateDrag(QPointF screen, Qt::KeyboardModifiers modifie
 	if (!dragging()) {
 		return false;
 	}
+	m_lastScreen = screen;
 	// A click is not a drag: snapping alone must never edit.
 	if (!m_moved && QLineF(m_press, screen).length() < 3) {
 		return false;
@@ -524,6 +527,14 @@ bool LevelCameraUvTool::updateDrag(QPointF screen, Qt::KeyboardModifiers modifie
 	}
 	m_previewReady = previewLevelUvToolEdit(m_layout, m_edit, &m_preview, &m_previewError);
 	return true;
+}
+
+bool LevelCameraUvTool::updateDragModifiers(Qt::KeyboardModifiers modifiers)
+{
+	if (!dragging() || !m_moved) {
+		return false;
+	}
+	return updateDrag(m_lastScreen, modifiers);
 }
 
 void LevelCameraUvTool::cancelDrag()
@@ -650,8 +661,11 @@ void LevelCameraUvTool::paint(QPainter& painter) const
 	const QVector<QPointF>& uv = previewing ? m_preview.uv : m_layout.uv;
 	const QPointF pivotTexelNow = content.texelAt(m_pivot);
 	const LevelUvToolGrid grid = previewing ? levelUvToolGrid(uv, levelUvToolRepeat(m_layout), pivotTexelNow) : m_grid;
-	const QColor highlight = m_camera->palette().color(QPalette::Highlight);
-	const QColor light(255, 255, 255, 200), dark(0, 0, 0, 160);
+	const auto& theme = currentStudioTheme();
+	const bool hc = m_camera->highContrast();
+	const QColor highlight = hc ? (theme.light ? theme.colors.selection : theme.colors.accent) : theme.colors.accent;
+	const QColor light = theme.light ? QColor(20, 22, 27, 210) : QColor(255, 255, 255, 200);
+	const QColor dark = theme.light ? QColor(255, 255, 255, 195) : QColor(0, 0, 0, 160);
 	const Hit& active = dragging() ? m_drag : m_hover;
 	painter.save();
 	painter.setRenderHint(QPainter::Antialiasing, true);
@@ -705,15 +719,19 @@ void LevelCameraUvTool::paint(QPainter& painter) const
 					line(content.worldAt(uv[r * columns + c]), content.worldAt(uv[(r + 1) * columns + c]), highlight, held ? 3.0 : 1.5);
 				}
 			}
-			const QColor base = m_camera->palette().color(QPalette::Base);
+			const QColor base = theme.colors.input;
+			QSet<int> heldPoints;
+			if (active.handle == LevelUvToolHandle::PatchPoint || active.handle == LevelUvToolHandle::PatchRow
+				|| active.handle == LevelUvToolHandle::PatchColumn) {
+				const QVector<int> pts = levelUvToolPatchPoints(m_layout, active.handle, active.index);
+				heldPoints = QSet<int>(pts.cbegin(), pts.cend());
+			}
 			for (qsizetype i = 0; i < uv.size(); ++i) {
 				QPointF at;
 				if (!screenPoint(content.worldAt(uv[i]), &at)) {
 					continue;
 				}
-				const bool held = (active.handle == LevelUvToolHandle::PatchPoint || active.handle == LevelUvToolHandle::PatchRow
-									  || active.handle == LevelUvToolHandle::PatchColumn)
-					&& levelUvToolPatchPoints(m_layout, active.handle, active.index).contains(static_cast<int>(i));
+				const bool held = heldPoints.contains(static_cast<int>(i));
 				painter.setBrush(held ? QBrush(highlight) : QBrush(base));
 				twice(highlight, 1.5, [&] { painter.drawRect(QRectF(at.x() - 4.5, at.y() - 4.5, 9, 9)); });
 				painter.setBrush(Qt::NoBrush);

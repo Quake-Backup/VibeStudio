@@ -1,6 +1,7 @@
 #include "core/level_surface.h"
 #include "core/level_camera_texture.h"
 #include "core/level_clipper.h"
+#include "core/level_idtech4.h"
 #include "core/level_patch.h"
 #include "core/level_patch_tools.h"
 #include "core/level_scene.h"
@@ -1259,8 +1260,8 @@ bool prepareLevelTextureReset(const LevelMapDocument &document, const LevelTextu
 	if (const QString problem = levelTextureNameBracketProblem(name); !problem.isEmpty()) {
 		return fail(error, problem);
 	}
-	if (name.contains(QStringLiteral("//"))) {
-		return fail(error, SurfaceText::tr("A texture name cannot contain //, which starts a comment."));
+	if (name.contains(QStringLiteral("//")) || name.contains(QStringLiteral("/*")) || name.contains(QStringLiteral("*/"))) {
+		return fail(error, SurfaceText::tr("A texture name cannot contain comment delimiters (//, /* or */)."));
 	}
 	QVector<LevelSurfaceFace> faces;
 	QVector<int> patches;
@@ -1345,6 +1346,7 @@ bool prepareLevelTextureReset(const LevelMapDocument &document, const LevelTextu
 	}
 	if (!name.isEmpty()) {
 		const QSet<int> wanted(patches.cbegin(), patches.cend());
+		const bool idTech4 = levelMapIsIdTech4(document);
 		for (const auto &patch : document.patches) {
 			if (cancelled && cancelled()) {
 				return fail(error, SurfaceText::tr("Reset Textures cancelled."));
@@ -1353,7 +1355,7 @@ bool prepareLevelTextureReset(const LevelMapDocument &document, const LevelTextu
 				continue;
 			}
 			auto after = patch;
-			after.textureName = levelPatchMaterialToken(name, patch.fixedSubdivisions);
+			after.textureName = levelPatchMaterialToken(name, patch.fixedSubdivisions || idTech4);
 			if (after.textureName == patch.textureName) {
 				continue;
 			}

@@ -8,6 +8,7 @@
 // (GPL-3.0-or-later). Original Qt implementation; see docs/CREDITS.md.
 
 #include "app/model_viewport.h"
+#include "app/studio_theme.h"
 #include "app/viewport_hud.h"
 
 #include <QAccessible>
@@ -68,7 +69,7 @@ void ModelViewport::setBrushAssembleTool(bool enabled)
 	if (enabled) {
 		setCursor(Qt::CrossCursor);
 	} else {
-		unsetCursor();
+		restoreIdleCursor();
 	}
 	setAccessibleDescription(accessibleSummary());
 	update();
@@ -379,8 +380,9 @@ void ModelViewport::paintBrushAssemble(QPainter& painter)
 	ensureProjection();
 	painter.save();
 	painter.setBrush(Qt::NoBrush);
-	const QColor handle = m_highContrast ? QColor(Qt::yellow) : QColor(255, 190, 65);
-	const QColor wire = m_highContrast ? QColor(Qt::cyan) : QColor(120, 225, 255);
+	const auto& theme = currentStudioTheme();
+	const QColor handle = m_highContrast ? (theme.light ? theme.colors.selection : QColor(Qt::yellow)) : (theme.light ? theme.colors.accent : QColor(255, 190, 65));
+	const QColor wire = m_highContrast ? (theme.light ? theme.colors.info : QColor(Qt::cyan)) : (theme.light ? theme.colors.info : QColor(120, 225, 255));
 	// The flat outline Shift-drag picks, filled while it can be picked.
 	if ((m_assembleHoverOutline || m_assembleGesture == Extrude) && m_assembleOutline.shape == LevelBrushAssembleShape::Polygon) {
 		QPolygonF polygon;

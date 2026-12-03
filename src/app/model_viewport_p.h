@@ -85,6 +85,7 @@ struct ModelViewport::GeometryKey {
 	double frameBlend = 0;
 	bool textured = false;
 	bool highContrast = false;
+	bool lightTheme = false;
 	bool polygonEdges = false;
 	// Which triangles carry the face grid (their info bit 5).
 	quint64 faceGrid = 0;
@@ -160,7 +161,7 @@ struct ModelViewport::RasterWork {
 	QVector<MeshTriangle> meshTriangles;
 	Camera camera;
 	ModelVec3 center, eye, moveOffset;
-	bool perspective = false, backfaceCulling = true, textured = false, wireframe = false, highContrast = false;
+	bool perspective = false, backfaceCulling = true, textured = false, wireframe = false, highContrast = false, lightTheme = false;
 	bool showEdges = false;
 	bool polygonEdges = false;
 	bool faceShading = true;
@@ -209,6 +210,7 @@ struct ModelViewport::RasterWork {
 	// the triangles whose uvs the worker rewrites in a copy of it.
 	std::shared_ptr<const GpuGeometry> texCoordBase;
 	QSet<int> texCoordTriangles;
+	bool texCoordPreviewActive = false;
 	FlagsKey flagsKey;
 	std::shared_ptr<const GpuFlags> flags;
 	QString error;
@@ -226,10 +228,19 @@ struct ModelViewport::RasterWork {
 
 	ModelVec3 vertexPosition(int surface, int vertex) const
 	{
+		if (surface < 0 || surface >= mesh.surfaces.size()) {
+			return {};
+		}
 		const auto& part = mesh.surfaces[surface];
+		if (part.frames.isEmpty()) {
+			return {};
+		}
 		const auto& pose = part.frames[std::min(frame, int(part.frames.size()) - 1)];
+		if (vertex < 0 || vertex >= pose.positions.size()) {
+			return {};
+		}
 		auto point = pose.positions[vertex];
-		if (frameBlend > 0 && blendFrame < part.frames.size() && part.frames[blendFrame].positions.size() == pose.positions.size()) {
+		if (frameBlend > 0 && blendFrame >= 0 && blendFrame < part.frames.size() && part.frames[blendFrame].positions.size() == pose.positions.size()) {
 			point = interpolateModelPosition(point, part.frames[blendFrame].positions[vertex], frameBlend);
 		}
 		return editMoveActive && (editSurfaces.contains(surface) || (surface == editSurface && (editVertices.contains(vertex) || editPieces.moves(vertex))))
@@ -289,7 +300,7 @@ struct ModelViewport::RasterWork {
 };
 
 // The flat colour of a surface, as the viewport has always drawn it.
-QColor modelSurfaceBaseColor(int surfaceIndex, bool highContrast);
+QColor modelSurfaceBaseColor(int surfaceIndex, bool highContrast, bool lightTheme = false);
 // Whether any pixel of an image is not fully opaque.
 bool modelSkinHasAlpha(const QImage& image);
 

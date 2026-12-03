@@ -4,6 +4,7 @@
 #include <QCoreApplication>
 #include <QHash>
 #include <QList>
+#include <QVarLengthArray>
 
 #include <algorithm>
 #include <cmath>
@@ -129,63 +130,66 @@ QVector<LevelMapVec3> baseWindingForPlane(const MapPlane& plane)
 // interior, because map brush face normals point outward). Use numerical
 // precision here, not the larger diagnostic tolerance: keeping a point 0.01
 // off a shallow plane can separate adjacent face windings by several units.
-QVector<LevelMapVec3> clipWinding(const QVector<LevelMapVec3>& winding, const MapPlane& plane)
+void clipWindingInPlace(QVector<LevelMapVec3>* winding, const MapPlane& plane, QVector<LevelMapVec3>* scratch)
 {
 	constexpr double clipEpsilon = 1e-7;
-	if (winding.size() < 3) {
-		return {};
+	if (!winding || winding->size() < 3) {
+		if (winding) {
+			winding->clear();
+		}
+		return;
 	}
-	enum class Side { Back, On, Front };
-	QVector<double> distances;
-	QVector<Side> sides;
-	distances.reserve(winding.size());
-	sides.reserve(winding.size());
+	enum class Side : unsigned char { Back, On, Front };
+	const qsizetype count = winding->size();
+	QVarLengthArray<double, 64> distances(count);
+	QVarLengthArray<Side, 64> sides(count);
 	bool anyFront = false;
 	bool anyBack = false;
-	for (const LevelMapVec3& point : winding) {
-		const double distance = planeDistanceToPoint(plane, point);
-		distances.append(distance);
+	for (qsizetype index = 0; index < count; ++index) {
+		const double distance = planeDistanceToPoint(plane, winding->at(index));
+		distances[index] = distance;
 		if (distance > clipEpsilon) {
-			sides.append(Side::Front);
+			sides[index] = Side::Front;
 			anyFront = true;
 		} else if (distance < -clipEpsilon) {
-			sides.append(Side::Back);
+			sides[index] = Side::Back;
 			anyBack = true;
 		} else {
-			sides.append(Side::On);
+			sides[index] = Side::On;
 		}
 	}
 	if (!anyFront) {
-		return winding;
+		return;
 	}
 	if (!anyBack) {
-		return {};
+		winding->clear();
+		return;
 	}
 
-	QVector<LevelMapVec3> result;
-	result.reserve(winding.size() + 4);
-	for (int index = 0; index < winding.size(); ++index) {
-		const int nextIndex = (index + 1) % winding.size();
-		const LevelMapVec3& current = winding.at(index);
-		const LevelMapVec3& next = winding.at(nextIndex);
-		const Side currentSide = sides.at(index);
-		const Side nextSide = sides.at(nextIndex);
+	scratch->clear();
+	scratch->reserve(count + 4);
+	for (qsizetype index = 0; index < count; ++index) {
+		const qsizetype nextIndex = (index + 1) % count;
+		const LevelMapVec3& current = winding->at(index);
+		const LevelMapVec3& next = winding->at(nextIndex);
+		const Side currentSide = sides[index];
+		const Side nextSide = sides[nextIndex];
 		if (currentSide != Side::Front) {
-			result.append(current);
+			scratch->append(current);
 		}
 		if (currentSide == Side::On || nextSide == Side::On || currentSide == nextSide) {
 			continue;
 		}
-		const double currentDistance = distances.at(index);
-		const double nextDistance = distances.at(nextIndex);
+		const double currentDistance = distances[index];
+		const double nextDistance = distances[nextIndex];
 		const double denominator = currentDistance - nextDistance;
 		if (std::abs(denominator) < 1e-12) {
 			continue;
 		}
 		const double fraction = currentDistance / denominator;
-		result.append(vecAdd(current, vecScale(vecSub(next, current), fraction)));
+		scratch->append(vecAdd(current, vecScale(vecSub(next, current), fraction)));
 	}
-	return result;
+	winding->swap(*scratch);
 }
 
 bool pointsAreClose(const LevelMapVec3& a, const LevelMapVec3& b, double epsilon)
@@ -530,6 +534,8 @@ MapBrushGeometry solveBrushGeometry(const QVector<LevelMapBrushFace>& faces, int
 	double maxZ = std::numeric_limits<double>::lowest();
 
 	if (validPlaneCount >= 4) {
+		QVector<LevelMapVec3> scratch;
+		scratch.reserve(32);
 		for (int index = 0; index < planes.size(); ++index) {
 			if (cancelled()) { return geometry; }
 			if (!planes.at(index).valid) {
@@ -541,7 +547,7 @@ MapBrushGeometry solveBrushGeometry(const QVector<LevelMapBrushFace>& faces, int
 				if (other == index || !planes.at(other).valid) {
 					continue;
 				}
-				winding = clipWinding(winding, planes.at(other));
+				clipWindingInPlace(&winding, planes.at(other), &scratch);
 			}
 			winding = tidyWinding(winding, precision);
 			if (winding.isEmpty()) {

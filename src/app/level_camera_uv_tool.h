@@ -71,6 +71,8 @@ class LevelCameraUvTool final {
 	bool beginDrag(const Hit& hit, QPointF screen);
 	// Follows the pointer; false while it has not left the press.
 	bool updateDrag(QPointF screen, Qt::KeyboardModifiers modifiers);
+	// Re-evaluates the drag at the last pointer position when Shift or Ctrl toggles.
+	bool updateDragModifiers(Qt::KeyboardModifiers modifiers);
 	void cancelDrag();
 	// Ends the drag; true when it moved, so its edit (or pivot) stands.
 	bool finishDrag();
@@ -112,7 +114,7 @@ class LevelCameraUvTool final {
 	double m_angleStep = 15;
 	bool m_allowValve220 = false;
 	Hit m_hover, m_drag;
-	QPointF m_press, m_startTexel;
+	QPointF m_press, m_lastScreen, m_startTexel;
 	bool m_moved = false;
 	LevelUvToolEdit m_edit;
 	LevelUvToolResult m_preview;

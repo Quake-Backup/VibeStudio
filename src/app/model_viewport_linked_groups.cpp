@@ -1,5 +1,6 @@
 #include "app/model_viewport.h"
 #include "app/model_viewport_p.h"
+#include "app/studio_theme.h"
 #include "app/viewport_hud.h"
 
 #include <QFontMetricsF>
@@ -63,8 +64,9 @@ void ModelViewport::paintLinkedGroups(QPainter& painter, const Palette& palette)
 	const QSet<QString> links = levelLinkedSetsInUse(display.boxes, display.inUse);
 	// The plan views' colours: their link colour, and their warning colour
 	// for a group out of sync.
-	const QColor linkColour = m_highContrast ? QColor(0x6a, 0xb7, 0xff) : QColor(214, 140, 224);
-	const QColor warningColour = m_highContrast ? QColor(0xff, 0xd8, 0x00) : QColor(240, 140, 80);
+	const StudioThemeTokens& theme = currentStudioTheme();
+	const QColor linkColour = m_highContrast ? (theme.light ? theme.colors.info : QColor(0x6a, 0xb7, 0xff)) : QColor(214, 140, 224);
+	const QColor warningColour = m_highContrast ? (theme.light ? theme.colors.warning : QColor(0xff, 0xd8, 0x00)) : QColor(240, 140, 80);
 	// A closed group dragged with the selection takes its box and arrows with
 	// it; an open one stays, since only part of it moves.
 	const bool dragging = isMovingSelection();

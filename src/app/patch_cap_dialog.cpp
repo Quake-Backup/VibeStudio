@@ -1,5 +1,6 @@
 #include "app/patch_cap_dialog.h"
 #include "app/model_viewport.h"
+#include "app/studio_theme.h"
 #include "core/level_patch_tools.h"
 #include "core/level_visibility.h"
 #include "core/studio_settings.h"
@@ -183,7 +184,8 @@ PatchCapDialog::PatchCapDialog(const LevelMapDocument &source, std::shared_ptr<c
 	m_preview->setShowEdges(true);
 	StudioSettings settings;
 	const auto prefs = settings.accessibilityPreferences();
-	m_preview->setHighContrast(prefs.theme == StudioTheme::HighContrastDark || prefs.theme == StudioTheme::HighContrastLight);
+	const StudioTheme resolvedTheme = effectiveStudioTheme(prefs.theme);
+	m_preview->setHighContrast(resolvedTheme == StudioTheme::HighContrastDark || resolvedTheme == StudioTheme::HighContrastLight);
 	m_preview->setReducedMotion(prefs.reducedMotion);
 	connect(frame, &QPushButton::clicked, m_preview, &ModelViewport::frameModel);
 	updateControlWidth();

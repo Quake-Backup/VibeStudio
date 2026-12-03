@@ -271,7 +271,7 @@ ModelViewport::ModelViewport(QWidget* parent)
 		setAccessibleDescription(accessibleSummary());
 		if (m_objectGizmo->active()) { Q_EMIT hoverChanged(m_objectGizmo->summary()); }
 		// The move cursor goes when the drag that set it ends.
-		if (*wasActive && !m_objectGizmo->active() && !m_looking) { unsetCursor(); }
+		if (*wasActive && !m_objectGizmo->active() && !m_looking) { restoreIdleCursor(); }
 		*wasActive = m_objectGizmo->active();
 		update();
 	});
@@ -282,7 +282,7 @@ ModelViewport::ModelViewport(QWidget* parent)
 		if (m_planeDrag->active()) { Q_EMIT hoverChanged(m_planeDrag->summary()); }
 		update();
 	});
-	connect(m_planeDrag,&LevelPlaneDragController::activeChanged,this,[this](bool active) { if (!active && !m_looking) { unsetCursor(); } });
+	connect(m_planeDrag,&LevelPlaneDragController::activeChanged,this,[this](bool active) { if (!active && !m_looking) { restoreIdleCursor(); } });
 	m_vertexInsertion = new LevelVertexInsertion(this);
 	connect(m_vertexInsertion,&LevelVertexInsertion::changed,this,[this] {
 		setAccessibleDescription(accessibleSummary()); Q_EMIT hoverChanged(componentSummary()); update();
@@ -351,6 +351,17 @@ bool ModelViewport::presentedFrameCurrent() const
 	return !m_projectionDirty && m_presentedRaster && m_presentedRaster->projectionRevision == m_projectionRevision;
 }
 
+void ModelViewport::restoreIdleCursor()
+{
+	if (m_looking) {
+		setCursor(Qt::BlankCursor);
+	} else if (m_assembleTool || m_skinPaintHandler) {
+		setCursor(Qt::CrossCursor);
+	} else {
+		unsetCursor();
+	}
+}
+
 void ModelViewport::setSceneStale(bool stale)
 {
 	if (m_sceneStale == stale) { return; }
@@ -360,8 +371,14 @@ void ModelViewport::setSceneStale(bool stale)
 		// disabled for the rebuild and lost the focus with it. Looking, flying,
 		// orbiting and panning are the camera's own and carry on.
 		finishClipPoint(false);
+		finishBrushAssemble(false);
+		finishBrushDraw(false);
+		finishSelectionResize(false);
 		finishComponentMove(false);
 		m_componentBanding = false;
+		m_objectGizmo->finish(false);
+		m_planeDrag->finish(false);
+		m_planeDragClick = false;
 		finishMaterialStroke(false);
 		finishSurfaceStroke(false);
 		finishEditTransform(false);
@@ -450,7 +467,7 @@ void ModelViewport::setMesh(const ModelMesh& mesh, bool keepView)
 	m_hover = ModelViewportHit();
 	m_orbiting = false;
 	m_panning = false;
-	unsetCursor();
+	restoreIdleCursor();
 
 	// The frame count that can actually be drawn is the smallest thing every
 	// surface agrees on; a truncated file can leave a surface short.
@@ -620,7 +637,7 @@ void ModelViewport::clearMesh()
 	m_pan = QPointF();
 	m_visibleTriangles = 0;
 	m_culledTriangles = 0;
-	unsetCursor();
+	restoreIdleCursor();
 	updatePlaybackTimer();
 	invalidateProjection();
 	setAccessibleDescription(accessibleSummary());
@@ -919,7 +936,7 @@ void ModelViewport::resetView()
 	m_pan = QPointF();
 	m_orbiting = false;
 	m_panning = false;
-	unsetCursor();
+	restoreIdleCursor();
 	if (m_perspective) {
 		// Looking down on the scene from its south-west corner.
 		m_lookYaw = 45.0;
@@ -1288,6 +1305,9 @@ void ModelViewport::rebuildMeshTriangles()
 		// A surface with no frame geometry cannot be drawn at all; a surface
 		// whose indices run past its vertex list is malformed, and those
 		// triangles are dropped rather than trusted.
+		if (surface.frames.isEmpty()) {
+			continue;
+		}
 		int vertexLimit = surface.vertexCount;
 		for (const ModelFrameGeometry& geometry : surface.frames) {
 			vertexLimit = std::max(vertexLimit, static_cast<int>(geometry.positions.size()));
@@ -1522,7 +1542,6 @@ void ModelViewport::ensureProjection()
 	if (!m_projectionDirty) { return; }
 	m_projectionDirty = false;
 	m_camera = buildCamera();
-	update();
 }
 
 ModelViewportHit ModelViewport::hitAt(const QPointF& point)
@@ -1540,6 +1559,13 @@ ModelViewportEdgeHit ModelViewport::edgeAt(const QPointF& point, double toleranc
 	const auto testTriangle = [&](int triangleIndex) {
 		if (triangleIndex < 0 || triangleIndex >= m_meshTriangles.size()) { return; }
 		const auto& triangle = m_meshTriangles[triangleIndex];
+		if (triangle.surface < 0 || triangle.surface >= m_mesh.surfaces.size()) { return; }
+		const auto& part = m_mesh.surfaces.at(triangle.surface);
+		if (part.frames.isEmpty()) { return; }
+		const int vertexCount = int(part.frames[std::min(m_frame, int(part.frames.size()) - 1)].positions.size());
+		if (triangle.a < 0 || triangle.a >= vertexCount || triangle.b < 0 || triangle.b >= vertexCount || triangle.c < 0 || triangle.c >= vertexCount) {
+			return;
+		}
 		for (auto edge : {qMakePair(triangle.a, triangle.b), qMakePair(triangle.b, triangle.c), qMakePair(triangle.c, triangle.a)}) {
 			QPointF a, b;
 			if (!projectSegment(editVertexPosition(triangle.surface, edge.first), editVertexPosition(triangle.surface, edge.second), &a, &b)) { continue; }
@@ -1558,7 +1584,9 @@ ModelViewportEdgeHit ModelViewport::edgeAt(const QPointF& point, double toleranc
 	const auto hit = hitTest(point);
 	if (hit.valid) {
 		testTriangle(hit.triangle);
-		return result;
+		if (result.valid) {
+			return result;
+		}
 	}
 	if (m_sceneStale || !presentedFrameCurrent() || !m_hasMesh || tolerance <= 0) { return result; }
 	// Silhouette edges: check visible triangles in the ID buffer within tolerance.
@@ -1972,6 +2000,7 @@ void ModelViewport::paintTriangles(QPainter &painter, const Palette &palette)
 		work->textured = m_renderMode == ModelViewportRenderMode::Textured && hasSkin();
 		work->wireframe = m_renderMode == ModelViewportRenderMode::Wireframe;
 		work->highContrast = m_highContrast;
+		work->lightTheme = currentStudioTheme().light;
 		work->showEdges = m_showEdges;
 		work->polygonEdges = m_polygonEdges;
 		work->faceShading = m_faceShading;
@@ -2007,7 +2036,9 @@ void ModelViewport::paintTriangles(QPainter &painter, const Palette &palette)
 		// pointing at another triangle never renders the view again.
 		work->hover = -1;
 		work->palette = palette;
-		work->skin = m_nativeMdl && m_mdlSkinVisible ? m_mdlPlaybackSkins.at(m_mdlSample.skinMember) : m_skin;
+		work->skin = m_nativeMdl && m_mdlSkinVisible && m_mdlSample.skinMember >= 0 && m_mdlSample.skinMember < m_mdlPlaybackSkins.size()
+			? m_mdlPlaybackSkins.at(m_mdlSample.skinMember)
+			: m_skin;
 		work->skinHasAlpha = !m_nativeMdl && m_skinHasAlpha;
 		if (!m_nativeMdl)
 		{
@@ -2025,6 +2056,7 @@ void ModelViewport::paintTriangles(QPainter &painter, const Palette &palette)
 		// Uploads made for an earlier frame of the same pose and selection are
 		// reused: a camera move only re-runs the GPU.
 		work->geometryKey = currentGeometryKey(work->textured, work->moving);
+		work->texCoordPreviewActive = !m_texCoordBackup.isEmpty();
 		if (m_gpuGeometry && m_gpuGeometry->key.matches(work->geometryKey))
 		{
 			work->geometry = m_gpuGeometry;
@@ -2272,6 +2304,7 @@ ModelViewport::GeometryKey ModelViewport::currentGeometryKey(bool textured, bool
 	key.frameBlend = m_frameBlend;
 	key.textured = textured;
 	key.highContrast = m_highContrast;
+	key.lightTheme = currentStudioTheme().light;
 	key.polygonEdges = m_polygonEdges;
 	key.faceGrid = m_faceGridRevision;
 	key.editMoveActive = m_editMoveActive || m_mirroredJointPreview;
@@ -2326,9 +2359,18 @@ void ModelViewport::setShowOrientationGizmo(bool show)
 	update();
 }
 
+void ModelViewport::setExternalToolHudTag(const QString& tag)
+{
+	if (m_externalToolHudTag == tag) {
+		return;
+	}
+	m_externalToolHudTag = tag;
+	update();
+}
+
 QRectF ModelViewport::orientationGizmoRect() const
 {
-	if (!m_showOrientationGizmo || m_overlayPainter || width() < 140 || height() < 120) {
+	if (!m_showOrientationGizmo || width() < 140 || height() < 120) {
 		return {};
 	}
 	const double scale = std::clamp(currentStudioTheme().textScalePercent, 50, 200) / 100.0;
@@ -2471,37 +2513,56 @@ void ModelViewport::paintOrientationGizmo(QPainter& painter, const Palette& pale
 
 	// Subtle circular translucent backdrop (solid ring in high contrast).
 	const StudioThemeTokens& theme = currentStudioTheme();
+	const bool highContrast = m_highContrast || theme.highContrast;
 	QColor backdrop = theme.colors.panel;
-	backdrop.setAlpha(theme.highContrast ? 220 : 105);
-	painter.setPen(theme.highContrast ? QPen(theme.colors.border, 1.5) : QPen(QColor(255, 255, 255, 22), 1.0));
+	backdrop.setAlpha(highContrast ? 225 : 105);
+	painter.setPen(highContrast ? QPen(theme.colors.border, 1.5) : QPen(QColor(255, 255, 255, 22), 1.0));
 	painter.setBrush(backdrop);
 	painter.drawEllipse(bounds);
 
-	QFont font = viewportHudFont(this->font());
-	font.setBold(true);
-	if (font.pointSizeF() > 0.0) {
-		font.setPointSizeF(std::max(7.0, std::min(font.pointSizeF(), r * 0.95)));
+	QFont posFont = viewportHudFont(this->font());
+	posFont.setBold(true);
+	if (posFont.pointSizeF() > 0.0) {
+		posFont.setPointSizeF(std::max(7.0, std::min(posFont.pointSizeF(), r * 0.95)));
+	} else if (posFont.pixelSize() > 0) {
+		posFont.setPixelSize(std::max(9, std::min(posFont.pixelSize(), int(std::round(r * 1.15)))));
 	}
-	painter.setFont(font);
+	QFont negFont = posFont;
+	if (negFont.pointSizeF() > 0.0) {
+		negFont.setPointSizeF(std::max(6.0, posFont.pointSizeF() * 0.78));
+	} else if (negFont.pixelSize() > 0) {
+		negFont.setPixelSize(std::max(8, int(std::round(posFont.pixelSize() * 0.78))));
+	}
+	const auto contrastText = [](const QColor& fill) -> QColor {
+		const double luma = 0.2126 * fill.redF() + 0.7152 * fill.greenF() + 0.0722 * fill.blueF();
+		return luma < 0.48 ? QColor(Qt::white) : QColor(Qt::black);
+	};
 
 	for (const Bubble& b : bubbles) {
 		const bool hovered = (m_gizmoHoverAxis == b.axis && m_gizmoHoverPositive == b.positive);
 		QColor color = colors[b.axis];
 		if (b.positive) {
+			const QColor fill = hovered ? color.lighter(115) : color;
 			painter.setPen(QPen(color, hovered ? 2.6 : 1.8));
 			painter.drawLine(centre, b.at);
 			painter.setPen(hovered ? QPen(theme.colors.text, 1.5) : Qt::NoPen);
-			painter.setBrush(hovered ? color.lighter(115) : color);
+			painter.setBrush(fill);
 			const double br = hovered ? (r + 1.0) : r;
 			painter.drawEllipse(b.at, br, br);
-			painter.setPen(theme.light && !theme.highContrast ? Qt::white : Qt::black);
+			painter.setFont(posFont);
+			painter.setPen(contrastText(fill));
 			painter.drawText(QRectF(b.at.x() - br, b.at.y() - br, br * 2.0, br * 2.0), Qt::AlignCenter, QStringLiteral("XYZ").mid(b.axis, 1));
 		} else {
-			color.setAlpha(hovered ? 230 : 155);
+			color.setAlpha(hovered ? 235 : 185);
+			const QColor fill = color.darker(155);
 			painter.setPen(QPen(hovered ? theme.colors.text : color, hovered ? 1.8 : 1.2));
-			painter.setBrush(color.darker(155));
-			const double br = hovered ? (r * 0.85) : (r * 0.72);
+			painter.setBrush(fill);
+			const double br = hovered ? (r * 0.92) : (r * 0.80);
 			painter.drawEllipse(b.at, br, br);
+			painter.setFont(negFont);
+			painter.setPen(contrastText(fill));
+			painter.drawText(QRectF(b.at.x() - br, b.at.y() - br, br * 2.0, br * 2.0), Qt::AlignCenter,
+				QString(QChar(0x2212)) + QStringLiteral("XYZ").mid(b.axis, 1));
 		}
 	}
 	painter.restore();
@@ -2558,19 +2619,23 @@ void ModelViewport::paintEvent(QPaintEvent*)
 		palette.focus = c.focus;
 		palette.highlight = c.accent;
 	} else if (m_highContrast) {
-		palette.background = QColor(0, 0, 0);
+		const auto theme = current.highContrast
+			? current
+			: studioThemeTokens(StudioTheme::HighContrastDark, current.density, current.textScalePercent);
+		const auto& c = theme.colors;
+		palette.background = c.input;
 		palette.grid = QColor(72, 72, 72);
 		palette.gridMajor = QColor(140, 140, 140);
-		palette.axisX = QColor(255, 80, 80);
-		palette.axisY = QColor(80, 255, 80);
-		palette.axisZ = QColor(120, 160, 255);
-		palette.wire = QColor(255, 255, 255);
-		palette.edge = QColor(0, 0, 0);
-		palette.hover = QColor(255, 255, 0);
-		palette.text = QColor(255, 255, 255);
-		palette.subtleText = QColor(220, 220, 220);
-		palette.focus = QColor(255, 255, 0);
-		palette.highlight = QColor(255, 0, 255);
+		palette.axisX = c.danger;
+		palette.axisY = c.success;
+		palette.axisZ = c.info;
+		palette.wire = c.text;
+		palette.edge = c.input;
+		palette.hover = c.info;
+		palette.text = c.text;
+		palette.subtleText = c.textMuted;
+		palette.focus = c.focus;
+		palette.highlight = c.accent;
 	} else if (current.light) {
 		const auto& c = current.colors;
 		palette.background = c.input;
@@ -2698,6 +2763,9 @@ ViewportHudLayout ModelViewport::hudLayoutFor(const QPaintDevice* device) const
 	if (m_farClip > 0.0) { left << isolated(tr("Far clip %1 units").arg(localeNumber(m_farClip, 0, 'f'))); }
 	if (m_dragStarted && m_dragAction == DragAction::Move) { left << moveDragSummary(); }
 	if (isResizingSelection()) { left << selectionResizeSummary(false); }
+	else if (m_selectionShearMode) { left << tr("Shear"); }
+	if (m_buildMode) { left << tr("Build"); }
+	if (!m_externalToolHudTag.isEmpty()) { left << m_externalToolHudTag; }
 	if (m_brushDrawTool) { left << brushDrawSummary(false); }
 	if (m_assembleTool) { left << brushAssembleSummary(false); }
 	if (m_componentMode) { left << (isMovingComponents() ? componentSummary() : tr("%n component(s) picked",nullptr,m_componentPicks.size())); }
@@ -2735,7 +2803,7 @@ void ModelViewport::mousePressEvent(QMouseEvent* event)
 	rememberCommandPointer(event->position());
 	// A new press speaks for itself; a click still waiting for its frame is dropped.
 	m_pendingPick = {};
-	if (m_showOrientationGizmo && !m_overlayPainter && event->button() == Qt::LeftButton && event->modifiers() == Qt::NoModifier && !m_looking) {
+	if (m_showOrientationGizmo && event->button() == Qt::LeftButton && event->modifiers() == Qt::NoModifier && !m_looking) {
 		bool positive = true;
 		const int axis = orientationGizmoHit(event->position(), &positive);
 		if (axis >= 0) {
@@ -2810,8 +2878,7 @@ void ModelViewport::mousePressEvent(QMouseEvent* event)
 	if (planeDragMousePress(event)) { return; }
 	// TrenchBroom's Shear Tool also takes a face with Alt held: up and down.
 	const bool shearAlt = m_selectionShearMode && (event->modifiers() & ~Qt::KeypadModifier) == Qt::AltModifier;
-	if (button == Qt::LeftButton && (event->modifiers() == Qt::NoModifier || shearAlt) && beginSelectionResize(event->position())) {
-		if (shearAlt) { updateSelectionResizeModifiers(Qt::AltModifier); }
+	if (button == Qt::LeftButton && (event->modifiers() == Qt::NoModifier || shearAlt) && beginSelectionResize(event->position(), event->modifiers())) {
 		m_pressButton = button; setCursor(Qt::SizeAllCursor); event->accept(); return;
 	}
 	if (m_surfaceStrokeActive) { finishSurfaceStroke(false); }
@@ -2875,7 +2942,7 @@ void ModelViewport::mouseMoveEvent(QMouseEvent* event)
 {
 	const QPointF position = event->position();
 	rememberCommandPointer(position);
-	if (m_showOrientationGizmo && !m_overlayPainter && event->buttons() == Qt::NoButton && m_pressButton == Qt::NoButton && !m_looking) {
+	if (m_showOrientationGizmo && event->buttons() == Qt::NoButton && m_pressButton == Qt::NoButton && !m_looking) {
 		bool positive = true;
 		const int axis = orientationGizmoHit(position, &positive);
 		if (axis != m_gizmoHoverAxis || (axis >= 0 && positive != m_gizmoHoverPositive)) {
@@ -2884,11 +2951,16 @@ void ModelViewport::mouseMoveEvent(QMouseEvent* event)
 			if (axis >= 0) {
 				setCursor(Qt::PointingHandCursor);
 			} else if (cursor().shape() == Qt::PointingHandCursor) {
-				unsetCursor();
+				restoreIdleCursor();
 			}
 			update();
 		}
 		if (axis >= 0) {
+			if (m_hover.valid) {
+				m_hover = ModelViewportHit();
+				Q_EMIT hoverChanged(hoverSummary());
+				update();
+			}
 			event->accept();
 			return;
 		}
@@ -2905,7 +2977,10 @@ void ModelViewport::mouseMoveEvent(QMouseEvent* event)
 		else if (!m_vertexInsertion->releasePending()) { m_vertexInsertion->updateDrag(position,event->modifiers()); }
 		event->accept(); return;
 	}
-	if (event->buttons() == Qt::NoButton && hoverVertexInsertion(position,event->modifiers())) { event->accept(); return; }
+	if (event->buttons() == Qt::NoButton && hoverVertexInsertion(position,event->modifiers())) {
+		if (m_hover.valid) { m_hover = ModelViewportHit(); update(); }
+		event->accept(); return;
+	}
 	if (m_componentGizmo->active()) {
 		if (!m_componentGizmo->releasePending() && event->buttons() != Qt::LeftButton) { m_componentGizmo->finish(false); }
 		else if (!m_componentGizmo->releasePending()) { m_componentGizmo->updateDrag(position); }
@@ -2922,6 +2997,7 @@ void ModelViewport::mouseMoveEvent(QMouseEvent* event)
 		// Where a box handle and the Scale manipulator overlap, the box
 		// handle takes the press, so it speaks for the spot too.
 		&& !(m_objectGizmo->tool() == LevelComponentTool::Scale && selectionResizeHandleAt(position) >= 0)) {
+		if (m_hover.valid) { m_hover = ModelViewportHit(); update(); }
 		Q_EMIT hoverChanged(m_objectGizmo->summary()); event->accept(); return;
 	}
 	if (isAssemblingBrush()) {
@@ -3102,7 +3178,7 @@ void ModelViewport::mouseReleaseEvent(QMouseEvent* event)
 	m_panning = false;
 	rebuildKeyMotions();
 	if (!m_looking) {
-		unsetCursor();
+		restoreIdleCursor();
 	}
 	const QPointF travel = event->position() - m_pressPoint;
 	if (!dragged && std::hypot(travel.x(), travel.y()) < kDragThreshold) {
@@ -3160,9 +3236,10 @@ void ModelViewport::wheelEvent(QWheelEvent* event)
 
 void ModelViewport::keyPressEvent(QKeyEvent* event)
 {
-	if (m_skinPainting && event->key() == Qt::Key_Escape) {
-		m_skinPainting = false;
-		if (m_skinPaintHandler) { m_skinPaintHandler(ModelViewportStrokePhase::Cancel, commandPosition()); }
+	if (m_skinPainting) {
+		if (event->key() == Qt::Key_Escape) {
+			cancelSkinPaintStroke();
+		}
 		event->accept(); return;
 	}
 	// Every key belongs to an object manipulator drag: Escape calls it off,
@@ -3643,6 +3720,9 @@ void ModelViewport::moveCamera(double forward, double right, double up, bool gro
 
 void ModelViewport::turnCamera(double yawDegrees, double pitchDegrees)
 {
+	if (!std::isfinite(yawDegrees) || !std::isfinite(pitchDegrees)) {
+		return;
+	}
 	if (!m_perspective) {
 		applyOrbitDelta(yawDegrees, pitchDegrees);
 		return;
@@ -3659,7 +3739,11 @@ void ModelViewport::setLooking(bool looking)
 	if (!looking) { endPointerDrive(); }
 	// An edit keeps ownership through release; toggling navigation cannot
 	// swallow a paint/sample release or strand a transform preview.
-	if (looking && (m_pointerDriving || m_surfaceToolPressed || m_surfaceStrokeActive || m_editMoveActive || m_pressButton != Qt::NoButton)) { return; }
+	const bool editBusy = m_pointerDriving || m_surfaceToolPressed || m_surfaceStrokeActive || m_editMoveActive
+		|| m_pressButton != Qt::NoButton || m_skinPainting || m_objectGizmo->active() || m_planeDrag->active()
+		|| isMovingComponents() || m_componentBanding || m_componentNativeArmed || m_clipGrabbed >= 0
+		|| isAssemblingBrush() || materialStrokeActive();
+	if (looking && editBusy) { return; }
 	if (!looking) { m_lookHoldActive = false; m_lookBeforeHold = false; }
 	if (!m_perspective) {
 		looking = false;
@@ -3676,7 +3760,7 @@ void ModelViewport::setLooking(bool looking)
 		m_warpPointer = true;
 		recentreLookCursor(QPointF(width() * 0.5, height() * 0.5));
 	} else {
-		unsetCursor();
+		restoreIdleCursor();
 	}
 	// Radiant's fly keys only fly while looking.
 	rebuildKeyMotions();
@@ -3689,8 +3773,11 @@ void ModelViewport::setTemporaryLooking(bool looking)
 {
 	const bool wasHeld = m_lookHoldActive;
 	if (looking) {
-		if (m_lookHoldActive || m_pointerDriving || !m_perspective || m_controls.lookHoldKey.isEmpty()
-			|| m_pressButton != Qt::NoButton || m_editMoveActive || m_surfaceToolPressed || m_surfaceStrokeActive) { return; }
+		const bool editBusy = m_pointerDriving || m_pressButton != Qt::NoButton || m_editMoveActive
+			|| m_surfaceToolPressed || m_surfaceStrokeActive || m_skinPainting || m_objectGizmo->active()
+			|| m_planeDrag->active() || isMovingComponents() || m_componentBanding || m_componentNativeArmed
+			|| m_clipGrabbed >= 0 || isAssemblingBrush() || materialStrokeActive();
+		if (m_lookHoldActive || !m_perspective || m_controls.lookHoldKey.isEmpty() || editBusy) { return; }
 		const bool previous = m_looking;
 		setLooking(true);
 		m_lookBeforeHold = previous;
@@ -3729,11 +3816,16 @@ QPointF ModelViewport::fromView(double x, double y, double z) const
 	return QPointF(m_camera.origin.x() + m_camera.focal * x / depth, m_camera.origin.y() - m_camera.focal * y / depth);
 }
 
-bool ModelViewport::projectSegment(const ModelVec3& a, const ModelVec3& b, QPointF* screenA, QPointF* screenB) const
+bool ModelViewport::projectSegment(const ModelVec3& a, const ModelVec3& b, QPointF* screenA, QPointF* screenB, bool clipFar) const
 {
+	ModelVec3 p0 = a;
+	ModelVec3 p1 = b;
+	if (clipFar && m_farClip > 0.0 && !clipSegmentToFarClip(&p0, &p1)) {
+		return false;
+	}
 	if (!m_perspective) {
-		*screenA = projectPoint(m_camera, a, nullptr);
-		*screenB = projectPoint(m_camera, b, nullptr);
+		*screenA = projectPoint(m_camera, p0, nullptr);
+		*screenB = projectPoint(m_camera, p1, nullptr);
 		return true;
 	}
 	double ax = 0.0;
@@ -3742,8 +3834,8 @@ bool ModelViewport::projectSegment(const ModelVec3& a, const ModelVec3& b, QPoin
 	double bx = 0.0;
 	double by = 0.0;
 	double bz = 0.0;
-	toView(a, &ax, &ay, &az);
-	toView(b, &bx, &by, &bz);
+	toView(p0, &ax, &ay, &az);
+	toView(p1, &bx, &by, &bz);
 	if (az < kNearPlane && bz < kNearPlane) {
 		return false;
 	}
@@ -4230,7 +4322,14 @@ void ModelViewport::paintMoveReadout(QPainter& painter, const Palette& palette) 
 	painter.setFont(pillFont);
 	const QFontMetricsF metrics(pillFont);
 	const QSizeF size(metrics.horizontalAdvance(text) + 14.0, metrics.height() + 8.0);
-	const QRectF area = QRectF(rect()).adjusted(8.0, 8.0, -8.0, -8.0);
+	const auto hud = hudLayout();
+	double topLimit = 8.0;
+	for (const QRectF& box : {hud.leading.bounds, hud.trailing.bounds}) {
+		if (!box.isEmpty()) {
+			topLimit = std::max(topLimit, box.bottom() + 6.0);
+		}
+	}
+	const QRectF area = QRectF(rect()).adjusted(8.0, topLimit, -8.0, -8.0);
 	QPointF topLeft(m_moveCursor.x() + 18.0, m_moveCursor.y() - size.height() - 14.0);
 	if (topLeft.x() + size.width() > area.right()) {
 		topLeft.setX(m_moveCursor.x() - size.width() - 18.0);
@@ -4283,7 +4382,7 @@ void ModelViewport::updateMove(const QPointF& viewPoint)
 		return;
 	}
 	m_moveOffset = offset;
-	invalidateProjection();
+	invalidateRaster();
 	update();
 	Q_EMIT hoverChanged(m_moveDuplicate
 		? tr("Duplicating the selection by %1").arg(localeNumberList({dx, dy, dz}, 8))
@@ -4292,15 +4391,18 @@ void ModelViewport::updateMove(const QPointF& viewPoint)
 
 void ModelViewport::cancelMove()
 {
+	const bool hadOffset = m_moveOffset.x != 0.0f || m_moveOffset.y != 0.0f || m_moveOffset.z != 0.0f;
 	m_moveOffset = makeVec(0.0, 0.0, 0.0);
 	m_moveDuplicate = false;
 	m_moveVertical = false;
 	m_dragStarted = false;
 	m_dragAction = DragAction::None;
 	if (!m_looking) {
-		unsetCursor();
+		restoreIdleCursor();
 	}
-	invalidateProjection();
+	if (hadOffset) {
+		invalidateRaster();
+	}
 	update();
 }
 
@@ -4339,7 +4441,7 @@ void ModelViewport::keyReleaseEvent(QKeyEvent* event)
 	QWidget::keyReleaseEvent(event);
 }
 
-void ModelViewport::focusOutEvent(QFocusEvent* event)
+void ModelViewport::cancelAllInteractions(bool includeSurfaceStroke)
 {
 	m_pendingPick = {};
 	cancelSkinPaintStroke();
@@ -4347,13 +4449,19 @@ void ModelViewport::focusOutEvent(QFocusEvent* event)
 	finishBrushAssemble(false);
 	finishBrushDraw(false);
 	finishSelectionResize(false);
-	finishComponentMove(false); m_componentBanding = false;
+	finishComponentMove(false);
+	m_componentBanding = false;
 	m_objectGizmo->finish(false);
-	m_planeDrag->finish(false); m_planeDragClick = false;
-	finishMaterialStroke(false);
+	m_planeDrag->finish(false);
+	m_planeDragClick = false;
 	m_materialGestureButtons = {};
+	if (includeSurfaceStroke || materialStrokeActive()) {
+		finishMaterialStroke(false);
+	}
 	endPointerDrive();
-	finishSurfaceStroke(false);
+	if (includeSurfaceStroke) {
+		finishSurfaceStroke(false);
+	}
 	finishEditTransform(false);
 	// A key let go elsewhere never arrives here, so nothing stays held.
 	m_heldKeys.clear();
@@ -4366,6 +4474,11 @@ void ModelViewport::focusOutEvent(QFocusEvent* event)
 		setLooking(false);
 	}
 	rebuildKeyMotions();
+}
+
+void ModelViewport::focusOutEvent(QFocusEvent* event)
+{
+	cancelAllInteractions(true);
 	QWidget::focusOutEvent(event);
 }
 
@@ -4404,22 +4517,12 @@ bool ModelViewport::event(QEvent* event)
 	}
 	if (event->type() == QEvent::WindowDeactivate || event->type() == QEvent::UngrabMouse
 		|| event->type() == QEvent::Hide || (event->type() == QEvent::EnabledChange && !isEnabled())) {
-		cancelSkinPaintStroke();
-		finishClipPoint(false);
-		finishBrushAssemble(false);
-		finishBrushDraw(false);
-		finishSelectionResize(false);
-		finishComponentMove(false); m_componentBanding = false;
-		m_objectGizmo->finish(false);
-		m_planeDrag->finish(false); m_planeDragClick = false;
-		m_materialGestureButtons = {};
-		if (event->type() != QEvent::UngrabMouse || materialStrokeActive()) { finishMaterialStroke(false); }
-		endPointerDrive();
+		cancelAllInteractions(event->type() != QEvent::UngrabMouse);
 	}
 	if (event->type() == QEvent::ShortcutOverride) {
 		const auto* key = static_cast<QKeyEvent*>(event);
 		if (key->key() == Qt::Key_Escape && key->modifiers() == Qt::NoModifier
-			&& (m_brushDrawTool || m_surfaceTool != ModelViewportSurfaceTool::None || m_editMoveActive || isResizingSelection()
+			&& (m_skinPainting || m_brushDrawTool || m_surfaceTool != ModelViewportSurfaceTool::None || m_editMoveActive || isResizingSelection()
 				|| (m_dragStarted && m_dragAction == DragAction::Move) || m_looking || m_lookHoldActive
 				|| m_selectionShearMode || m_buildMode || (m_objectGizmo && m_objectGizmo->objectToolOn())
 				|| m_texturedSurfaceCount > 0)) {
@@ -4427,8 +4530,17 @@ bool ModelViewport::event(QEvent* event)
 			return true;
 		}
 	}
-	if (event->type() == QEvent::PaletteChange && m_vertexPicking) { invalidateVertexOverlay(); update(); }
-	if (event->type() == QEvent::Hide || (event->type() == QEvent::EnabledChange && !isEnabled())) { finishSurfaceStroke(false); }
+	if (event->type() == QEvent::DevicePixelRatioChange) {
+		invalidateProjection();
+		update();
+	}
+	if (event->type() == QEvent::PaletteChange || event->type() == QEvent::ApplicationPaletteChange) {
+		invalidateRaster();
+		if (m_vertexPicking) {
+			invalidateVertexOverlay();
+		}
+		update();
+	}
 	// A hidden view keeps its place in playback but stops ticking; shown
 	// again, it carries on from the frame it showed rather than jumping ahead.
 	if (event->type() == QEvent::Hide && !m_playbackHidden) {
@@ -4438,16 +4550,6 @@ bool ModelViewport::event(QEvent* event)
 		m_playbackHidden = false;
 		resetPlaybackClock();
 		updatePlaybackTimer();
-	}
-	if (event->type() == QEvent::Hide || (event->type() == QEvent::EnabledChange && !isEnabled())) {
-		m_heldKeys.clear();
-		m_flyTimer->stop();
-		m_pressButton = Qt::NoButton;
-		cancelMove();
-		m_orbiting = false;
-		m_panning = false;
-		setLooking(false);
-		rebuildKeyMotions();
 	}
 	if (event->type() == QEvent::ShortcutOverride && m_surfaceTool != ModelViewportSurfaceTool::None && static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape) {
 		event->accept(); return true;

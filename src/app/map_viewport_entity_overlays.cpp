@@ -283,4 +283,69 @@ void MapViewport::paintEntityLabelPill(QPainter& painter, const Palette& palette
 	painter.restore();
 }
 
+void MapViewport::setHealthHighlights(const QVector<HealthHighlight>& highlights)
+{
+	m_healthHighlights = highlights;
+	update();
+}
+
+void MapViewport::paintHealthHighlights(QPainter& painter, const Palette& palette) const
+{
+	if (m_healthHighlights.isEmpty()) {
+		return;
+	}
+	painter.save();
+	painter.setRenderHint(QPainter::Antialiasing, true);
+	const QRectF viewBounds(rect());
+	const QFont glyphFont = viewportHudFont(font());
+	painter.setFont(glyphFont);
+	for (const HealthHighlight& item : std::as_const(m_healthHighlights)) {
+		if (!item.mins.valid || !item.maxs.valid) {
+			continue;
+		}
+		const QPointF minW = projectPoint(item.mins);
+		const QPointF maxW = projectPoint(item.maxs);
+		const QRectF worldBox(QPointF(std::min(minW.x(), maxW.x()), std::min(minW.y(), maxW.y())),
+			QPointF(std::max(minW.x(), maxW.x()), std::max(minW.y(), maxW.y())));
+		QRectF viewBox = QRectF(worldToView(worldBox.left(), worldBox.bottom()), worldToView(worldBox.right(), worldBox.top())).normalized();
+		const bool pointLike = viewBox.width() < 8.0 && viewBox.height() < 8.0;
+		if (pointLike) {
+			const QPointF c = viewBox.center();
+			viewBox = QRectF(c.x() - 10.0, c.y() - 10.0, 20.0, 20.0);
+		} else {
+			viewBox.adjust(-3.0, -3.0, 3.0, 3.0);
+		}
+		if (!viewBox.intersects(viewBounds.adjusted(-32.0, -32.0, 32.0, 32.0))) {
+			continue;
+		}
+		const bool isError = item.severity == LevelMapIssueSeverity::Error;
+		const bool isInfo = item.severity == LevelMapIssueSeverity::Info;
+		const QColor stroke = isError ? palette.leak : (isInfo ? palette.focus : palette.warning);
+		QColor fill = stroke;
+		fill.setAlpha(m_highContrast ? 56 : 36);
+		painter.setBrush(fill);
+		painter.setPen(QPen(palette.background, m_highContrast ? 4.4 : 3.4, Qt::SolidLine));
+		if (pointLike) {
+			const QPointF c = viewBox.center();
+			const QPolygonF diamond {c + QPointF(0, -11), c + QPointF(11, 0), c + QPointF(0, 11), c + QPointF(-11, 0)};
+			painter.drawPolygon(diamond);
+			painter.setPen(QPen(stroke, m_highContrast ? 2.4 : 1.8, isError ? Qt::SolidLine : Qt::DashLine));
+			painter.drawPolygon(diamond);
+		} else {
+			painter.drawRect(viewBox);
+			painter.setPen(QPen(stroke, m_highContrast ? 2.4 : 1.8, isError ? Qt::SolidLine : Qt::DashLine));
+			painter.drawRect(viewBox);
+		}
+		// Non-color-only severity glyph badge at the top-leading corner.
+		const QString glyph = isError ? QStringLiteral("!") : (isInfo ? QStringLiteral("i") : QStringLiteral("?"));
+		const QRectF badge(viewBox.left() - 6.0, viewBox.top() - 6.0, 14.0, 14.0);
+		painter.setBrush(stroke);
+		painter.setPen(QPen(palette.background, 1.2));
+		painter.drawRoundedRect(badge, 3.0, 3.0);
+		painter.setPen(palette.background);
+		painter.drawText(badge, Qt::AlignCenter, glyph);
+	}
+	painter.restore();
+}
+
 } // namespace slopstudio

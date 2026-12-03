@@ -799,9 +799,14 @@ void LevelComponentGizmo::paintTranslate(QPainter& painter,const LevelComponentG
 {
 	const auto all = handles(frame); if (all.isEmpty()) { return; }
 	painter.save(); painter.setRenderHint(QPainter::Antialiasing,true);
-	const QColor selected = highContrast ? QColor(Qt::yellow) : QColor(255,190,65);
-	const std::array<QColor,3> colours{QColor(255,110,110),QColor(120,255,150),QColor(140,180,255)};
-	const QColor screen = highContrast ? QColor(Qt::white) : QColor(120,220,255);
+	const auto& theme = currentStudioTheme();
+	const QColor selected = highContrast ? (theme.light ? theme.colors.selection : QColor(Qt::yellow)) : (theme.light ? theme.colors.accent : QColor(255,190,65));
+	const std::array<QColor,3> colours{theme.light ? theme.colors.danger : QColor(255,110,110),
+		theme.light ? theme.colors.success : QColor(120,255,150),
+		theme.light ? theme.colors.info : QColor(140,180,255)};
+	const QColor screen = highContrast ? theme.colors.text : (theme.light ? theme.colors.info : QColor(120,220,255));
+	const QColor outline = theme.light ? Qt::white : Qt::black;
+	const QColor chipBg = theme.light ? theme.colors.input : QColor(Qt::black);
 	const double scale = handleScale(frame);
 	// The move so far, from where the drag began: a dashed trace, as the
 	// component moves draw theirs.
@@ -814,16 +819,16 @@ void LevelComponentGizmo::paintTranslate(QPainter& painter,const LevelComponentG
 		if (handle.id <= 2) {
 			const QColor colour = hot ? selected : colours[static_cast<size_t>(handle.axis)];
 			const auto a = handle.points[0], b = handle.points[1];
-			painter.setPen(QPen(Qt::black,5)); painter.drawLine(a,b);
+			painter.setPen(QPen(outline,5)); painter.drawLine(a,b);
 			painter.setPen(QPen(colour,highContrast ? 3 : 2)); painter.drawLine(a,b);
 			const auto unit = (b-a)/std::sqrt(squared(b-a)); const QPointF side(-unit.y(),unit.x());
 			const QPolygonF head{b+unit*9*scale,b-unit*3*scale+side*5*scale,b-unit*3*scale-side*5*scale};
-			painter.setPen(QPen(Qt::black,1.5)); painter.setBrush(colour); painter.drawPolygon(head);
-			const auto rect = labelRect(handle.label,painter.font(),handle.text); painter.setBrush(Qt::black); painter.setPen(QPen(colour,1.5));
+			painter.setPen(QPen(outline,1.5)); painter.setBrush(colour); painter.drawPolygon(head);
+			const auto rect = labelRect(handle.label,painter.font(),handle.text); painter.setBrush(chipBg); painter.setPen(QPen(colour,1.5));
 			painter.drawRect(rect); painter.drawText(rect,Qt::AlignCenter|Qt::TextForceLeftToRight,handle.text);
 		} else if (handle.id == 3) {
 			painter.setBrush(Qt::NoBrush);
-			painter.setPen(QPen(Qt::black,5)); painter.drawPolyline(handle.points);
+			painter.setPen(QPen(outline,5)); painter.drawPolyline(handle.points);
 			painter.setPen(QPen(hot ? selected : screen,highContrast ? 3 : 2)); painter.drawPolyline(handle.points);
 		} else {
 			paintPivotPoint(painter,handle.label,hot,m_customPivot,highContrast,scale,selected);
@@ -835,9 +840,14 @@ void LevelComponentGizmo::paintObjectRotate(QPainter& painter,const LevelCompone
 {
 	const auto all = handles(frame); if (all.isEmpty()) { return; }
 	painter.save(); painter.setRenderHint(QPainter::Antialiasing,true);
-	const QColor selected = highContrast ? QColor(Qt::yellow) : QColor(255,190,65);
-	const std::array<QColor,3> colours{QColor(255,110,110),QColor(120,255,150),QColor(140,180,255)};
-	const QColor screen = highContrast ? QColor(Qt::white) : QColor(120,220,255);
+	const auto& theme = currentStudioTheme();
+	const QColor selected = highContrast ? (theme.light ? theme.colors.selection : QColor(Qt::yellow)) : (theme.light ? theme.colors.accent : QColor(255,190,65));
+	const std::array<QColor,3> colours{theme.light ? theme.colors.danger : QColor(255,110,110),
+		theme.light ? theme.colors.success : QColor(120,255,150),
+		theme.light ? theme.colors.info : QColor(140,180,255)};
+	const QColor screen = highContrast ? theme.colors.text : (theme.light ? theme.colors.info : QColor(120,220,255));
+	const QColor outline = theme.light ? Qt::white : Qt::black;
+	const QColor chipBg = theme.light ? theme.colors.input : QColor(Qt::black);
 	const double scale = handleScale(frame);
 	paintObjectWire(painter,frame,highContrast);
 	const auto polyline = [&painter](const QPolygonF& points,const QPen& pen) {
@@ -849,14 +859,14 @@ void LevelComponentGizmo::paintObjectRotate(QPainter& painter,const LevelCompone
 		const bool hot = m_active && handle.id == m_handle;
 		if (handle.id == 5) {
 			// The free turn's sphere: a quiet outline, brighter while it turns.
-			QColor outline = hot ? selected : screen; outline.setAlpha(hot || highContrast ? 255 : 110);
-			polyline(handle.points,QPen(outline,highContrast ? 1.5 : 1,hot ? Qt::SolidLine : Qt::DotLine));
+			QColor outlineColour = hot ? selected : screen; outlineColour.setAlpha(hot || highContrast ? 255 : 110);
+			polyline(handle.points,QPen(outlineColour,highContrast ? 1.5 : 1,hot ? Qt::SolidLine : Qt::DotLine));
 		} else if (handle.id <= 3) {
 			const QColor colour = hot ? selected : handle.id == 3 ? screen : colours[static_cast<size_t>(handle.axis)];
-			polyline(handle.points,QPen(Qt::black,5));
+			polyline(handle.points,QPen(outline,5));
 			polyline(handle.points,QPen(colour,highContrast ? 3 : 2));
 			if (!handle.text.isEmpty() && finite(handle.label)) {
-				const auto rect = labelRect(handle.label,painter.font(),handle.text); painter.setBrush(Qt::black); painter.setPen(QPen(colour,1.5));
+				const auto rect = labelRect(handle.label,painter.font(),handle.text); painter.setBrush(chipBg); painter.setPen(QPen(colour,1.5));
 				painter.drawRect(rect); painter.drawText(rect,Qt::AlignCenter|Qt::TextForceLeftToRight,handle.text); painter.setBrush(Qt::NoBrush);
 			}
 		}
@@ -875,7 +885,9 @@ void LevelComponentGizmo::paintObjectWire(QPainter& painter,const LevelComponent
 	LevelTextureAffine matrix;
 	if (!m_active || !m_travelled || !m_valid || objectPivotHandle() || m_objectEdges.isEmpty() || !levelComponentTransformMatrix(m_request,m_pivot,&matrix)) { return; }
 	painter.save();
-	painter.setPen(QPen(highContrast ? QColor(Qt::yellow) : QColor(255,190,65),highContrast ? 2.0 : 1.2,Qt::DashLine)); painter.setBrush(Qt::NoBrush);
+	const auto& theme = currentStudioTheme();
+	const QColor wire = highContrast ? (theme.light ? theme.colors.selection : QColor(Qt::yellow)) : (theme.light ? theme.colors.accent : QColor(255,190,65));
+	painter.setPen(QPen(wire,highContrast ? 2.0 : 1.2,Qt::DashLine)); painter.setBrush(Qt::NoBrush);
 	for (const auto& edge : m_objectEdges) {
 		const auto a = frame.project(transformedLevelComponentPoint(edge.first,matrix)), b = frame.project(transformedLevelComponentPoint(edge.second,matrix));
 		if (finite(a) && finite(b)) { painter.drawLine(a,b); }
@@ -887,9 +899,14 @@ void LevelComponentGizmo::paintObjectScale(QPainter& painter,const LevelComponen
 	const auto all = handles(frame); if (all.isEmpty()) { return; }
 	painter.save(); painter.setRenderHint(QPainter::Antialiasing,true);
 	paintObjectWire(painter,frame,highContrast);
-	const QColor selected = highContrast ? QColor(Qt::yellow) : QColor(255,190,65);
-	const std::array<QColor,3> colours{QColor(255,110,110),QColor(120,255,150),QColor(140,180,255)};
-	const QColor screen = highContrast ? QColor(Qt::white) : QColor(120,220,255);
+	const auto& theme = currentStudioTheme();
+	const QColor selected = highContrast ? (theme.light ? theme.colors.selection : QColor(Qt::yellow)) : (theme.light ? theme.colors.accent : QColor(255,190,65));
+	const std::array<QColor,3> colours{theme.light ? theme.colors.danger : QColor(255,110,110),
+		theme.light ? theme.colors.success : QColor(120,255,150),
+		theme.light ? theme.colors.info : QColor(140,180,255)};
+	const QColor screen = highContrast ? theme.colors.text : (theme.light ? theme.colors.info : QColor(120,220,255));
+	const QColor outline = theme.light ? Qt::white : Qt::black;
+	const QColor chipBg = theme.light ? theme.colors.input : QColor(Qt::black);
 	const double scale = handleScale(frame);
 	for (const auto& handle : all) {
 		const bool hot = m_active && handle.id == m_handle;
@@ -897,11 +914,11 @@ void LevelComponentGizmo::paintObjectScale(QPainter& painter,const LevelComponen
 			// A line ending in a filled square, unlike Translate's arrowheads.
 			const QColor colour = hot ? selected : colours[static_cast<size_t>(handle.axis)];
 			const auto a = handle.points[0], b = handle.points[1];
-			painter.setPen(QPen(Qt::black,5)); painter.drawLine(a,b);
+			painter.setPen(QPen(outline,5)); painter.drawLine(a,b);
 			painter.setPen(QPen(colour,highContrast ? 3 : 2)); painter.drawLine(a,b);
-			painter.setPen(QPen(Qt::black,1.5)); painter.setBrush(colour);
+			painter.setPen(QPen(outline,1.5)); painter.setBrush(colour);
 			painter.drawRect(QRectF(b-QPointF(4.5,4.5)*scale,QSizeF(9,9)*scale));
-			const auto rect = labelRect(handle.label,painter.font(),handle.text); painter.setBrush(Qt::black); painter.setPen(QPen(colour,1.5));
+			const auto rect = labelRect(handle.label,painter.font(),handle.text); painter.setBrush(chipBg); painter.setPen(QPen(colour,1.5));
 			painter.drawRect(rect); painter.drawText(rect,Qt::AlignCenter|Qt::TextForceLeftToRight,handle.text);
 		} else if (handle.id == 3) {
 			painter.setBrush(Qt::NoBrush);
@@ -1085,8 +1102,10 @@ void LevelComponentGizmo::paintObjectTransform(QPainter& painter,const LevelComp
 	painter.save(); painter.setRenderHint(QPainter::Antialiasing,true);
 	const auto kind = transformKind();
 	if (kind != LevelObjectTransformKind::Move) { paintObjectWire(painter,frame,highContrast); }
-	const QColor selected = highContrast ? QColor(Qt::yellow) : QColor(255,190,65);
-	const QColor screen = highContrast ? QColor(Qt::white) : QColor(120,220,255);
+	const auto& theme = currentStudioTheme();
+	const QColor selected = highContrast ? (theme.light ? theme.colors.selection : QColor(Qt::yellow)) : (theme.light ? theme.colors.accent : QColor(255,190,65));
+	const QColor screen = highContrast ? theme.colors.text : (theme.light ? theme.colors.info : QColor(120,220,255));
+	const QColor outline = theme.light ? Qt::white : Qt::black;
 	// Markers shrink with their pointer targets on a box small on screen.
 	const auto shift = kind == LevelObjectTransformKind::Move && m_valid ? m_request.delta : LevelMapVec3{0,0,0,true};
 	const auto targets = transformTargets(plus(m_mins,shift),plus(m_maxs,shift),frame);
@@ -1098,13 +1117,13 @@ void LevelComponentGizmo::paintObjectTransform(QPainter& painter,const LevelComp
 		// A skew lights its own line, a scale the sides it moves.
 		const auto line = skewLine(handle.id);
 		const bool hot = m_active && (handle.id == m_handle || (kind == LevelObjectTransformKind::Scale && m_transformSides[static_cast<size_t>(line.by)] == line.side));
-		painter.setPen(QPen(Qt::black,4)); painter.drawLine(handle.points[0],handle.points[1]);
+		painter.setPen(QPen(outline,4)); painter.drawLine(handle.points[0],handle.points[1]);
 		painter.setPen(QPen(hot ? selected : screen,highContrast ? 2.5 : 1.5)); painter.drawLine(handle.points[0],handle.points[1]);
 	}
 	for (const auto& handle : all) {
 		if (transformKindOf(handle.id) != LevelObjectTransformKind::Rotate) { continue; }
 		const double size = cornerSize;
-		painter.setPen(QPen(Qt::black,1.5)); painter.setBrush(m_active && handle.id == m_handle ? selected : screen);
+		painter.setPen(QPen(outline,1.5)); painter.setBrush(m_active && handle.id == m_handle ? selected : screen);
 		painter.drawRect(QRectF(handle.label-QPointF(size,size),QSizeF(size*2,size*2)));
 	}
 	for (const auto& handle : all) {
@@ -1125,18 +1144,23 @@ void LevelComponentGizmo::paint(QPainter& painter,const LevelComponentGizmoFrame
 	if (m_objects && m_tool == LevelComponentTool::Scale) { paintObjectScale(painter,frame,highContrast); return; }
 	if (m_objects && m_tool == LevelComponentTool::Transform) { paintObjectTransform(painter,frame,highContrast); return; }
 	painter.save();
-	const QColor selected = highContrast ? QColor(Qt::yellow) : QColor(255,190,65);
+	const auto& theme = currentStudioTheme();
+	const QColor selected = highContrast ? (theme.light ? theme.colors.selection : QColor(Qt::yellow)) : (theme.light ? theme.colors.accent : QColor(255,190,65));
+	const QColor outline = theme.light ? Qt::white : Qt::black;
+	const QColor chipBg = theme.light ? theme.colors.input : QColor(Qt::black);
 	painter.setPen(QPen(selected,highContrast ? 2.5 : 1.5,Qt::DashLine));
 	for (const auto& edge : m_edges) { const auto a = frame.project(edge.first),b = frame.project(edge.second); if (finite(a) && finite(b)) { painter.drawLine(a,b); } }
-	const std::array<QColor,4> colours{QColor(255,110,110),QColor(120,255,150),QColor(140,180,255),selected};
+	const std::array<QColor,4> colours{theme.light ? theme.colors.danger : QColor(255,110,110),
+		theme.light ? theme.colors.success : QColor(120,255,150),
+		theme.light ? theme.colors.info : QColor(140,180,255),selected};
 	for (const auto& handle : handles(frame)) {
 		for (int i = 1; i < handle.points.size(); ++i) {
 			if (!finite(handle.points[i-1]) || !finite(handle.points[i])) { continue; }
-			painter.setPen(QPen(Qt::black,5)); painter.drawLine(handle.points[i-1],handle.points[i]);
+			painter.setPen(QPen(outline,5)); painter.drawLine(handle.points[i-1],handle.points[i]);
 			painter.setPen(QPen(m_active && handle.id == m_handle ? selected : colours[handle.axis],highContrast ? 3 : 2)); painter.drawLine(handle.points[i-1],handle.points[i]);
 		}
 		if (finite(handle.label)) {
-			const auto rect = labelRect(handle.label,painter.font(),handle.text); painter.setBrush(Qt::black); painter.setPen(QPen(colours[handle.axis],1.5));
+			const auto rect = labelRect(handle.label,painter.font(),handle.text); painter.setBrush(chipBg); painter.setPen(QPen(colours[handle.axis],1.5));
 			painter.drawRect(rect); painter.drawText(rect,Qt::AlignCenter|Qt::TextForceLeftToRight,handle.text);
 		}
 	}

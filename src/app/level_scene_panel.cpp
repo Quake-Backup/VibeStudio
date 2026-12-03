@@ -1,4 +1,5 @@
 #include "app/level_scene_panel.h"
+#include "app/studio_layout.h"
 #include "core/level_visibility.h"
 #include "core/level_linked_groups.h"
 #include "core/level_scene.h"
@@ -102,32 +103,38 @@ LevelScenePanel::LevelScenePanel(LevelMapDocument* document, QWidget* parent) : 
 		edit([&](QString* error) { return setLevelSceneOmitFromExport(m_document, currentId(), omit, error); });
 	});
 	auto* actions = new QWidget(this);
-	auto* grid = new QGridLayout(actions);
-	grid->setContentsMargins(0, 0, 0, 0);
-	const auto button = [&](const QString& label, const char* name, int row, int column) {
+	auto* flow = new WrapFlowLayout(actions, 4, 4);
+	flow->setContentsMargins(0, 0, 0, 0);
+	const auto button = [&](const QString& label, const char* name) {
 		auto* item = new QPushButton(label, actions);
 		item->setObjectName(QString::fromLatin1(name));
 		item->setAccessibleName(label);
-		grid->addWidget(item, row, column);
+		item->setFocusPolicy(Qt::TabFocus);
+		flow->addWidget(item);
 		return item;
 	};
-	auto* layer = button(tr("New layer"), "levelSceneNewLayer", 0, 0);
-	auto* group = button(tr("New group"), "levelSceneNewGroup", 0, 1);
-	m_rename = button(tr("Rename"), "levelSceneRename", 1, 0);
-	m_move = button(tr("Move to parent"), "levelSceneMove", 1, 1);
-	m_assign = button(tr("Assign selection"), "levelSceneAssign", 2, 0);
-	m_remove = button(tr("Remove node"), "levelSceneRemove", 2, 1);
+	auto* layer = button(tr("New layer"), "levelSceneNewLayer");
+	auto* group = button(tr("New group"), "levelSceneNewGroup");
+	m_rename = button(tr("Rename"), "levelSceneRename");
+	m_move = button(tr("Move to parent"), "levelSceneMove");
+	m_assign = button(tr("Assign selection"), "levelSceneAssign");
+	m_remove = button(tr("Remove node"), "levelSceneRemove");
 	m_remove->setToolTip(tr("Move members and child groups to the parent. Undo restores the node."));
-	m_linkCopy = button(tr("Linked duplicate"), "levelSceneLinkCopy", 3, 0);
+	m_remove->setAccessibleDescription(m_remove->toolTip());
+	m_linkCopy = button(tr("Linked duplicate"), "levelSceneLinkCopy");
 	m_linkCopy->setToolTip(tr("Create Linked Duplicate: duplicate this group beside itself and link the two. An edit inside either is made "
 							  "to the other, while moving, turning, mirroring or scaling a whole group changes only that one."));
-	m_unlink = button(tr("Separate"), "levelSceneUnlink", 3, 1);
+	m_linkCopy->setAccessibleDescription(m_linkCopy->toolTip());
+	m_unlink = button(tr("Separate"), "levelSceneUnlink");
 	m_unlink->setToolTip(tr("Separate Linked Groups: take this group out of its link set; it keeps its content."));
-	m_updateLinks = button(tr("Update linked"), "levelSceneUpdateLinks", 4, 0);
+	m_unlink->setAccessibleDescription(m_unlink->toolTip());
+	m_updateLinks = button(tr("Update linked"), "levelSceneUpdateLinks");
 	m_updateLinks->setToolTip(tr("Update Linked Groups: make every other unlocked group linked with this one match it now, such as groups "
 								 "out of sync."));
-	m_selectLinks = button(tr("Select linked"), "levelSceneSelectLinks", 4, 1);
+	m_updateLinks->setAccessibleDescription(m_updateLinks->toolTip());
+	m_selectLinks = button(tr("Select linked"), "levelSceneSelectLinks");
 	m_selectLinks->setToolTip(tr("Select Linked Groups: select the visible members of every group linked with this one."));
+	m_selectLinks->setAccessibleDescription(m_selectLinks->toolTip());
 	form->addRow(actions);
 	m_creation = new QComboBox(this);
 	m_creation->setObjectName(QStringLiteral("levelSceneCreation"));

@@ -29,6 +29,7 @@ public:
 private:
 	int arrange(const QRect& rect, bool apply) const;
 	int matrixWidth() const;
+	int compact3Width() const;
 	int fieldWidth() const;
 	int axisWidth() const;
 	QVector<QLayoutItem*> m_items;

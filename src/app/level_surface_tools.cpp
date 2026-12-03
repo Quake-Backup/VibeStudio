@@ -2,6 +2,7 @@
 #include "app/level_uv_view.h"
 #include "app/studio_actions.h"
 #include "app/studio_sidebar.h"
+#include "app/studio_widgets.h"
 #include <QComboBox>
 #include <QCheckBox>
 #include <QAccessible>
@@ -12,24 +13,52 @@
 #include <QIntValidator>
 #include <QLabel>
 #include <QLineEdit>
+#include <QLocale>
 #include <QProgressBar>
 #include <QScopedValueRollback>
 #include <QSignalBlocker>
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <tuple>
 #include <utility>
 
 namespace slopstudio {
 namespace {
+QString formatSpinClean(const QLocale& locale, double value, int decimals)
+{
+	if (std::abs(value) < 1e-12) {
+		value = 0.0;
+	}
+	QString text = locale.toString(value, 'f', decimals);
+	const QString dec = locale.decimalPoint();
+	if (!dec.isEmpty() && text.contains(dec)) {
+		const QString zero = locale.zeroDigit();
+		while (!zero.isEmpty() && text.endsWith(zero)) {
+			text.chop(zero.size());
+		}
+		if (text.endsWith(dec)) {
+			text.chop(dec.size());
+		}
+	}
+	return text;
+}
+
+class CleanStepSpinBox final : public QDoubleSpinBox {
+  public:
+	using QDoubleSpinBox::QDoubleSpinBox;
+	QString textFromValue(double value) const override { return formatSpinClean(locale(), value, decimals()); }
+};
+
 // A Face section field. "Mixed" sits below every value as a marker, not a
 // number: the arrows, Up, Down and the wheel do nothing from it, and a typed
 // value replaces it.
 class FaceValueSpinBox final : public QDoubleSpinBox {
   public:
 	using QDoubleSpinBox::QDoubleSpinBox;
+	QString textFromValue(double value) const override { return formatSpinClean(locale(), value, decimals()); }
 	void stepBy(int steps) override
 	{
 		if (!showsMixed()) {
@@ -144,7 +173,7 @@ LevelSurfaceTools::LevelSurfaceTools(QWidget* parent) : QScrollArea(parent)
 	});
 	const auto step = [&](const QString& title, const QString& id, double value, double maximum, const QString& suffix) {
 		auto* label = new QLabel(title); label->setWordWrap(true); adjust->addWidget(label);
-		auto* control = new QDoubleSpinBox;
+		auto* control = new CleanStepSpinBox;
 		control->setObjectName(id); control->setAccessibleName(title);
 		control->setAccessibleDescription(tr("Amount used by the surface buttons and their keyboard shortcuts."));
 		control->setLayoutDirection(Qt::LeftToRight); control->setRange(0.001, maximum);
@@ -290,7 +319,7 @@ LevelSurfaceTools::LevelSurfaceTools(QWidget* parent) : QScrollArea(parent)
 	m_faceView->setHandlesEnabled(true);
 	m_faceView->setSnapStep(1);
 	m_faceView->setAngleStep(m_rotation->value());
-	m_faceView->setMinimumSize(120, 160);
+	m_faceView->setMinimumSize(120, 64);
 	m_faceView->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
 	m_faceView->handleEdited = [this](const LevelFaceAttributesEdit& edit) {
 		if (faceAttributesEdited) { faceAttributesEdited(edit, true); }
@@ -324,6 +353,13 @@ LevelSurfaceTools::LevelSurfaceTools(QWidget* parent) : QScrollArea(parent)
 			field->setDecimals(4); field->setRange(-limits[i] - 1, limits[i]); field->setSingleStep(steps[i]);
 			field->setKeyboardTracking(false); field->setSpecialValueText(tr("Mixed"));
 			field->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+			if (i == 0 || i == 2) {
+				styleAxisSpinBox(field, QStringLiteral("x"), QString(), 4);
+			} else if (i == 1 || i == 3) {
+				styleAxisSpinBox(field, QStringLiteral("y"), QString(), 4);
+			} else if (i == 4) {
+				field->setSuffix(QStringLiteral("°"));
+			}
 			label->setBuddy(field);
 			grid->addWidget(label, (i / 2) * 2, i % 2); grid->addWidget(field, (i / 2) * 2 + 1, i % 2);
 			m_faceFields[i] = field;
@@ -363,8 +399,16 @@ bool LevelSurfaceTools::eventFilter(QObject* watched, QEvent* event)
 }
 void LevelSurfaceTools::updateRows()
 {
-	// The Face section's view keeps room for a face at any text size.
-	if (m_faceView) { m_faceView->setFixedHeight(std::max(180, m_faceView->fontMetrics().height() * 12)); }
+	// Keep full height when inspecting a single face, and collapse cleanly when
+	// showing only the multi-face / empty placeholder message.
+	if (m_faceView) {
+		const int targetHeight = m_faceView->hasSource()
+			? std::max(180, m_faceView->fontMetrics().height() * 12)
+			: std::max(64, m_faceView->fontMetrics().height() * 4);
+		if (m_faceView->minimumHeight() != targetHeight || m_faceView->maximumHeight() != targetHeight) {
+			m_faceView->setFixedHeight(targetHeight);
+		}
+	}
 	// The rows sit in sections, inset by each section's frame and margins.
 	const int width = viewport()->width() - 18;
 	// What a button needs for its whole label, whatever it shows now.
@@ -458,10 +502,11 @@ void LevelSurfaceTools::layoutFlagBoxes()
 		}
 	}
 	const int columnWidth = std::max(1, (width - spacing * (columns - 1)) / columns);
+	const Qt::TextElideMode elideMode = layoutDirection() == Qt::RightToLeft ? Qt::ElideLeft : Qt::ElideRight;
 	for (const auto* boxes : {&m_surfaceBoxes, &m_contentBoxes}) {
 		for (QCheckBox* box : *boxes) {
 			const int chrome = box->sizeHint().width() - box->fontMetrics().horizontalAdvance(box->text());
-			const QString shown = box->fontMetrics().elidedText(box->property("fullText").toString(), Qt::ElideRight, std::max(1, columnWidth - chrome));
+			const QString shown = box->fontMetrics().elidedText(box->property("fullText").toString(), elideMode, std::max(1, columnWidth - chrome));
 			if (box->text() != shown) { box->setText(shown); }
 		}
 	}
@@ -681,6 +726,7 @@ void LevelSurfaceTools::setFaceLayout(const LevelUvLayout* layout, const QImage&
 	if (!layout) {
 		if (m_faceView->hasSource() || m_faceView->summary() != message) { m_faceView->clearSource(message); }
 		m_faceLayoutKey.clear();
+		updateRows();
 		return;
 	}
 	// Only a changed face, image or image size goes to the view again, so
@@ -693,6 +739,7 @@ void LevelSurfaceTools::setFaceLayout(const LevelUvLayout* layout, const QImage&
 	const bool same = m_faceView->hasSource() && m_faceView->layout().target == layout->target;
 	m_faceView->setSource(*layout, image, same);
 	m_faceLayoutKey = key;
+	updateRows();
 }
 void LevelSurfaceTools::applyFaceField(int field)
 {

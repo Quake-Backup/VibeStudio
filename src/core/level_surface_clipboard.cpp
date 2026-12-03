@@ -1,4 +1,5 @@
 #include "core/level_surface_clipboard.h"
+#include "core/level_idtech4.h"
 #include "core/level_texture_mapping.h"
 #include "core/map_geometry.h"
 #include "core/level_patch.h"
@@ -441,12 +442,13 @@ bool prepareLevelSurfaceTransfer(const LevelMapDocument& document, const QVector
 		}
 		if (result.m_faceCount > 16384) { return fail(error, Text::tr("Surface paste and map-wide conversion exceed 16,384 changed faces.")); }
 	}
+	const bool idTech4 = levelMapIsIdTech4(document);
 	for (const auto& patch : document.patches) {
 		if (cancelled && cancelled()) { return fail(error, Text::tr("Surface paste cancelled.")); }
 		if (!patchTargets.remove(patch.id)) { continue; }
 		if (options.mappingOnly && !nativeProject) { continue; } // Value paste leaves patch UVs unchanged.
 		auto after = patch;
-		if (!options.mappingOnly) { after.textureName = levelPatchMaterialToken(source.textureName, patch.fixedSubdivisions); }
+		if (!options.mappingOnly) { after.textureName = levelPatchMaterialToken(source.textureName, patch.fixedSubdivisions || idTech4); }
 		if (nativeProject) {
 			if (!validateLevelPatch(patch, error)) { return false; }
 			// NRC Patch::ProjectTexture evaluates the copied world projection at

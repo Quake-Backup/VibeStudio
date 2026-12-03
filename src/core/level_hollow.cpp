@@ -349,14 +349,15 @@ bool offsetLevelMapSelectionFaces(LevelMapDocument* document, double offset, con
 			continue;
 		}
 		// Every face that bounded the brush must still bound it.
-		const MapBrushGeometry after = solveBrushGeometry(moved.faces, brush.id, brush.entityId);
-		bool whole = after.solved && after.faces.size() == before.faces.size();
+		LevelBrushTopology topology;
+		QString problem;
+		const bool validTopology = levelBrushTopology(moved, &topology, &problem);
+		const MapBrushGeometry& after = topology.geometry;
+		bool whole = validTopology && after.solved && after.faces.size() == before.faces.size();
 		for (int index = 0; whole && index < before.faces.size(); ++index) {
 			whole = !before.faces.at(index).isValid() || after.faces.at(index).isValid();
 		}
-		LevelBrushTopology topology;
-		QString problem;
-		if (!whole || !levelBrushTopology(moved, &topology, &problem)) {
+		if (!whole) {
 			skipped << (offset < 0.0
 					? QCoreApplication::translate("SlopStudioLevelMap", "Brush %1 is too thin to shrink by %2 units.").arg(brush.id).arg(amount)
 					: QCoreApplication::translate("SlopStudioLevelMap", "Brush %1 would lose a face if expanded by %2 units.").arg(brush.id).arg(amount));

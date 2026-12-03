@@ -688,6 +688,14 @@ void ApplicationShell::hollowLevelMapTouchingFromUi()
 		statusBar()->showMessage(tr("Could not hollow: %1").arg(error));
 		return;
 	}
+	{
+		LevelLastOperation op;
+		op.kind = LevelLastOperationKind::Hollow;
+		op.title = tr("Hollow Touching");
+		op.hollowThickness = thickness;
+		op.hollowMode = LevelMapHollowMode::Touch;
+		recordLevelLastOperation(std::move(op));
+	}
 	recordActivity(tr("Level map brushes hollowed"), tr("%n wall(s)", nullptr, static_cast<int>(m_levelMapDocument.selection.size())),
 		QStringLiteral("level-map"), OperationState::Completed, tr("Unsaved map edit"));
 	refreshLevelMapWorkbench();
@@ -715,6 +723,15 @@ void ApplicationShell::makeLevelRoomFromUi()
 	if (!hollowLevelMapSelection(&m_levelMapDocument, grid, LevelMapHollowMode::Room, options, &report, &error)) {
 		statusBar()->showMessage(tr("Could not make the room: %1").arg(error));
 		return;
+	}
+	{
+		LevelLastOperation op;
+		op.kind = LevelLastOperationKind::Hollow;
+		op.title = tr("Make Room");
+		op.hollowThickness = grid;
+		op.hollowMode = LevelMapHollowMode::Room;
+		op.hollowOptions = options;
+		recordLevelLastOperation(std::move(op));
 	}
 	recordActivity(tr("Level map rooms made"), tr("%n brush(es)", nullptr, report.hollowed), QStringLiteral("level-map"), OperationState::Warning,
 		tr("Unsaved map edit"));

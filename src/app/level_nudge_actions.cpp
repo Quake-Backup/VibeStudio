@@ -125,6 +125,7 @@ void ApplicationShell::registerLevelNudgeCommands()
 		m_commands->registerCommand(command);
 	}
 	registerLevelDuplicateMoveCommands();
+	registerLevelLastOperationCommand();
 }
 
 void ApplicationShell::refreshLevelNudgeCommands()

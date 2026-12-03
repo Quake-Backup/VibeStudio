@@ -9,9 +9,11 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMetaObject>
+#include <QScrollBar>
 #include <QSignalBlocker>
 #include <QToolButton>
 #include <QTreeWidget>
+#include <QTreeWidgetItemIterator>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -157,6 +159,13 @@ void LevelVisibilityTree::setData(const LevelVisibilityTreeData& data)
 {
 	m_populating = true;
 	const QSignalBlocker blocker(m_tree);
+	int savedRowType = -1;
+	QString savedRowId;
+	if (const QTreeWidgetItem* cur = m_tree->currentItem()) {
+		savedRowType = cur->data(0, kRowTypeRole).toInt();
+		savedRowId = cur->data(0, kRowIdRole).toString();
+	}
+	const int savedScroll = m_tree->verticalScrollBar() ? m_tree->verticalScrollBar()->value() : 0;
 	m_tree->clear();
 
 	const bool hasMap = data.document && data.document->format != LevelMapFormat::Unknown;
@@ -180,7 +189,7 @@ void LevelVisibilityTree::setData(const LevelVisibilityTreeData& data)
 		cat->setText(0, title);
 		cat->setIcon(0, icon);
 		cat->setText(1, QString::number(count));
-		cat->setTextAlignment(1, Qt::AlignRight | Qt::AlignVCenter);
+		cat->setTextAlignment(1, Qt::AlignTrailing | Qt::AlignVCenter);
 		cat->setData(0, kRowTypeRole, RowCategory);
 		cat->setData(0, kRowIdRole, key);
 		cat->setData(0, kRowSearchRole, title);
@@ -201,7 +210,7 @@ void LevelVisibilityTree::setData(const LevelVisibilityTreeData& data)
 		defItem->setText(0, tr("Default Layer"));
 		defItem->setIcon(0, studioIcon(QStringLiteral("layers")));
 		defItem->setText(1, QString::number(defCount));
-		defItem->setTextAlignment(1, Qt::AlignRight | Qt::AlignVCenter);
+		defItem->setTextAlignment(1, Qt::AlignTrailing | Qt::AlignVCenter);
 		defItem->setText(2, tr("Base"));
 		defItem->setData(0, kRowTypeRole, RowSceneNode);
 		defItem->setData(0, kRowIdRole, QString());
@@ -246,7 +255,7 @@ void LevelVisibilityTree::setData(const LevelVisibilityTreeData& data)
 			row->setIcon(0, studioIcon(isLayer ? QStringLiteral("layers") : QStringLiteral("cube")));
 			row->setCheckState(0, node->visible ? Qt::Checked : Qt::Unchecked);
 			row->setText(1, QString::number(count));
-			row->setTextAlignment(1, Qt::AlignRight | Qt::AlignVCenter);
+			row->setTextAlignment(1, Qt::AlignTrailing | Qt::AlignVCenter);
 			row->setText(2, stateParts.isEmpty() ? tr("Unlocked") : stateParts.join(QStringLiteral(", ")));
 			row->setCheckState(2, node->locked ? Qt::Checked : Qt::Unchecked);
 			row->setData(0, kRowTypeRole, RowSceneNode);
@@ -272,7 +281,7 @@ void LevelVisibilityTree::setData(const LevelVisibilityTreeData& data)
 			row->setText(0, filter.title);
 			row->setCheckState(0, shown ? Qt::Checked : Qt::Unchecked);
 			row->setText(1, QString::number(count));
-			row->setTextAlignment(1, Qt::AlignRight | Qt::AlignVCenter);
+			row->setTextAlignment(1, Qt::AlignTrailing | Qt::AlignVCenter);
 			row->setText(2, shown ? tr("Shown") : tr("Filtered"));
 			row->setData(0, kRowTypeRole, RowFilterKind);
 			row->setData(0, kRowIdRole, filter.id);
@@ -298,7 +307,7 @@ void LevelVisibilityTree::setData(const LevelVisibilityTreeData& data)
 			row->setText(0, cls.className);
 			row->setCheckState(0, shown ? Qt::Checked : Qt::Unchecked);
 			row->setText(1, QString::number(cls.count));
-			row->setTextAlignment(1, Qt::AlignRight | Qt::AlignVCenter);
+			row->setTextAlignment(1, Qt::AlignTrailing | Qt::AlignVCenter);
 			row->setText(2, shown ? tr("Shown") : tr("Filtered"));
 			row->setData(0, kRowTypeRole, RowFilterClass);
 			row->setData(0, kRowIdRole, filterId);
@@ -321,18 +330,32 @@ void LevelVisibilityTree::setData(const LevelVisibilityTreeData& data)
 			row->setText(0, tag.name);
 			row->setCheckState(0, shown ? Qt::Checked : Qt::Unchecked);
 			row->setText(1, QString::number(count));
-			row->setTextAlignment(1, Qt::AlignRight | Qt::AlignVCenter);
+			row->setTextAlignment(1, Qt::AlignTrailing | Qt::AlignVCenter);
 			row->setText(2, shown ? tr("Shown") : tr("Filtered"));
 			row->setData(0, kRowTypeRole, RowFilterTag);
 			row->setData(0, kRowIdRole, tag.id);
 			row->setData(0, kRowSearchRole, tag.name + QLatin1Char(' ') + tag.id);
 			row->setToolTip(0, levelFilterTagDescription(tag));
+			row->setData(0, Qt::AccessibleTextRole, tr("%1, %n object(s), %2", nullptr, count)
+				.arg(tag.name, shown ? tr("shown") : tr("filtered out")));
 			row->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable);
 		}
 	}
 
 	m_populating = false;
 	applySearchFilter();
+	if (savedRowType >= 0) {
+		for (QTreeWidgetItemIterator it(m_tree); *it; ++it) {
+			if ((*it)->data(0, kRowTypeRole).toInt() == savedRowType
+				&& (*it)->data(0, kRowIdRole).toString() == savedRowId) {
+				m_tree->setCurrentItem(*it);
+				break;
+			}
+		}
+	}
+	if (m_tree->verticalScrollBar()) {
+		m_tree->verticalScrollBar()->setValue(savedScroll);
+	}
 }
 
 void LevelVisibilityTree::applySearchFilter()

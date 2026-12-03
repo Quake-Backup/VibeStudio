@@ -1978,11 +1978,13 @@ clipping, hollowing, component editing and patch tools. Unsupported actions are 
   removing selected objects for **Inside** and keeping them for **Touching**. The default profile uses combined
   bounds and retains geometry. See [Select by brush volume](manual/levels.md#select-by-brush-volume) before using a consuming command.
 - The **Transform** section at the top of the **Inspector** tab shows where the selection's centre is and how big it
-  is. Type a new centre to move it there, or a new size to resize it, keeping its lower corner; point entities
-  move but have no size to change. Narrow sidebars and larger text stack the axis fields so the complete numeric
-  range stays readable. Widen the sidebar to restore the compact matrix. Reflow preserves pending edits and focus;
-  the tab order is Centre X/Y/Z, then Size X/Y/Z in either layout. If a pane is narrower than a native control's
-  minimum size, a horizontal scrollbar keeps its contents reachable.
+  is, with compact three-column X, Y and Z fields and colour-coded axis stripes at default sidebar widths (supporting
+  inline arithmetic expressions such as `128/2` or `64+16`). Type a new centre to move it there, or a new size to
+  resize it, keeping its lower corner; point entities move but have no size to change. Very narrow sidebars and larger
+  text stack the axis fields so the complete numeric range stays readable, while wider sidebars expand to the inline
+  four-column matrix. Reflow preserves pending edits and focus; the tab order is Centre X/Y/Z, then Size X/Y/Z in every
+  layout. If a pane is narrower than a native control's minimum size, a horizontal scrollbar keeps its contents
+  reachable.
 - The **Inspector** tab lists the selection's keys and values. Double-click a value, or press <kbd>Enter</kbd>, to
   edit it; colour keys open a colour picker and spawnflags show as check boxes. Right-click a row for **Find Objects
   With This Value** or **Copy Value**. A selected brush lists its faces with texture, shift, rotation and scale; click a
@@ -3368,6 +3370,17 @@ The dashed draft appears in the camera and plan views. <kbd>Esc</kbd> or **Cance
 one undo step. Changing the camera, plane, direction, grid, selection, material or tool also cancels a draft. Choosing
 **Use Camera Surface** discards any current draft before sampling the new plane.
 
+#### Adjust Last Operation
+
+**Status: Partial.** After creating or replacing a shape, bevelling brushes, hollowing or making a room, or running a
+move, rotate, scale or shear operation, a compact **Adjust** pill appears in the bottom-leading corner of the viewport
+area. Click it or press <kbd>F9</kbd> (<kbd>Shift</kbd>+<kbd>F9</kbd> in Hammer, J.A.C.K., Sledge, Doom Builder and
+Ultimate Doom Builder profiles, where <kbd>F9</kbd> runs **Build and Launch**) to expand the **Adjust Last Operation**
+card and tweak parameters live — such as cylinder sides, arch sweep, bevel distance and segments, hollow wall thickness
+and mode, or exact transform values. Each adjustment atomically undoes and replays that single operation on a candidate
+copy of the map, keeping the edit as one undo step without leaving the viewport. Press <kbd>Escape</kbd> to collapse
+the card and return focus to the active viewport; any subsequent edit or undo retires the card automatically.
+
 #### Build with shapes
 
 The **Shapes** tab chooses what brush drawing makes, as the object bar does in Hammer and J.A.C.K.: **Box**,
@@ -3375,9 +3388,9 @@ The **Shapes** tab chooses what brush drawing makes, as the object bar does in H
 several. A shape fills the box you draw, in the map's own face format and the material chosen on the **Textures**
 tab, and is one undo step that selects its brushes.
 
-On a Quake III map the tab also offers patch shapes, as Radiant's Patch menu makes them: **Patch Plane**, **Patch
-Cylinder**, **Square Patch Cylinder**, **Patch Cone**, **Classic Patch Cone**, **Patch Sphere**, **Patch Bevel** and
-**Patch End Cap**. Each is one patch filling the box, mapped as Radiant maps a new patch (see
+On a Quake III map the tab adds a dedicated **Patch Shapes** section below **Shape** with compact three-column tiles,
+as Radiant's Patch menu makes them: **Patch Plane**, **Patch Cylinder**, **Square Patch Cylinder**, **Patch Cone**,
+**Classic Patch Cone**, **Patch Sphere**, **Patch Bevel** and **Patch End Cap**. Each is one patch filling the box, mapped as Radiant maps a new patch (see
 [Add Radiant's patch shapes](manual/levels.md#add-radiants-patch-shapes)). Patch shapes have their own settings, which start at
 Radiant's sizes: **Segments** (4, a nine-column ring) sets how many spans go round a cylinder, cone or sphere,
 **Bands** (2, five rows) a sphere's spans from pole to pole, **Columns** and **Rows** (3 each) a patch plane's
@@ -4083,16 +4096,20 @@ added to worldspawn still shifts the numbers of brushes in later entities.
 
 ### Check maps and entities
 
-- **Health tab.** Lists map problems, geometric and structural health checks, entity problems, leaks and compiler checks.
-  With a package open, it also checks every texture the map uses. On Quake-family maps, checks detect duplicate
-  brushes, micro or degenerate brushes, duplicate or redundant planes, off-grid vertices, broken texture axes, mixed
-  brush content flags, empty brush entities, empty scene groups, and objects outside soft bounds. On Doom, Hexen and
-  UDMF maps, checks detect unclosed sectors, inverted sector heights, zero-length linedefs, missing wall textures,
-  unused vertices and unused sectors. Press <kbd>Enter</kbd>
-  on a row to select the object or open its group in the **Outliner**. Use **Fix**, **Fix All** (all fixable, selected
-  kind, or current selection), **Ignore**/**Unignore**, and **Ignored** above the list, or choose **Tools** > **Repair
-  Map Health Issues**; each repair is one undo step and ignored issue IDs are saved on Quake-family worldspawn
-  (`_slopstudio_ignored_issues`). The same checks and repairs are available through `slopstudio --cli map repair`.
+- **Health tab.** Lists map problems, geometric and structural health checks, entity problems, leaks and compiler checks,
+  with its tab badge reflecting active health, entity, leak, texture and script problems. With a package open, it also
+  checks every texture the map uses. On Quake-family maps, checks detect duplicate brushes, micro or degenerate brushes,
+  duplicate or redundant planes (with hull-preserving redundant-plane pruning), off-grid vertices, broken texture axes,
+  mixed brush content flags, empty brush entities, empty scene groups, and objects outside soft bounds. On Doom, Hexen
+  and UDMF maps, checks detect unclosed sectors, inverted sector heights, zero-length linedefs, two-sided linedef flag
+  mismatches (binary `0x0004` and UDMF `twosided`), missing wall textures (exempting double-sky ceilings), unused
+  vertices and unused sectors. Filter the list with the **All**, **Errors**, **Warnings** and **Fixable** chips or the
+  search box. Selecting a row highlights its affected bounds in both the 2D views and the 3D camera; press
+  <kbd>Enter</kbd> or double-click to select all affected objects and frame them, or open the group in the **Outliner**.
+  Use **Fix**, **Fix All** (all fixable, selected kind, or current selection), **Ignore**/**Unignore**, and **Ignored**
+  above the list, or choose **Tools** > **Repair Map Health Issues**; each repair is one undo step and ignored issue IDs
+  are saved on Quake-family worldspawn (`_slopstudio_ignored_issues`). The same checks and repairs are available through
+  `slopstudio --cli map repair`.
 - **Map tab.** **Worldspawn** edits the map's own keys; **Add Key…** suggests the ones its definition knows.
   **Checklist** shows what a build needs and what is missing, such as a player start, lights, a title, a `wad` key
   for Quake or deathmatch starts for Doom, and placed model collision that is out of date with its model; press

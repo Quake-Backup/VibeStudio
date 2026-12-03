@@ -1,5 +1,6 @@
 #include "app/level_wrap_dialog.h"
 #include "app/model_viewport.h"
+#include "app/studio_theme.h"
 #include "core/studio_settings.h"
 #include <QComboBox>
 #include <QDialogButtonBox>
@@ -69,7 +70,8 @@ LevelWrapDialog::LevelWrapDialog(const LevelMapDocument& source,const LevelWrapR
 	m_preview = new ModelViewport(splitter); m_preview->setObjectName(QStringLiteral("wrapPreview")); m_preview->setAccessibleName(tr("Wrapped brush preview"));
 	m_preview->setShowEdges(true); m_preview->setRenderMode(ModelViewportRenderMode::Textured);
 	const auto preferences = StudioSettings().accessibilityPreferences(); m_preview->setReducedMotion(preferences.reducedMotion);
-	m_preview->setHighContrast(preferences.theme == StudioTheme::HighContrastDark || preferences.theme == StudioTheme::HighContrastLight);
+	const StudioTheme resolvedTheme = effectiveStudioTheme(preferences.theme);
+	m_preview->setHighContrast(resolvedTheme == StudioTheme::HighContrastDark || resolvedTheme == StudioTheme::HighContrastLight);
 	m_progress->setRange(0,preferences.reducedMotion ? 1 : 0);
 	connect(frame,&QPushButton::clicked,m_preview,&ModelViewport::frameModel); connect(m_view,&QComboBox::currentIndexChanged,this,[this] { showMesh(); });
 	splitter->setStretchFactor(0,0); splitter->setStretchFactor(1,1); scroll->setMinimumWidth(std::max(360,controls->minimumSizeHint().width()+24));

@@ -44,7 +44,11 @@ int LevelTransformLayout::matrixWidth() const
 	const int caption = std::max(m_rows[0]->fontMetrics().horizontalAdvance(m_rows[0]->text()),m_rows[1]->fontMetrics().horizontalAdvance(m_rows[1]->text()));
 	return caption + 3 * std::max(fieldWidth(),axisWidth()) + 3 * spacing();
 }
-QSize LevelTransformLayout::sizeHint() const { const int width = matrixWidth(); return {width,heightForWidth(width)}; }
+int LevelTransformLayout::compact3Width() const
+{
+	return 3 * std::max(fieldWidth(), axisWidth()) + 2 * spacing();
+}
+QSize LevelTransformLayout::sizeHint() const { const int width = compact3Width(); return {width,heightForWidth(width)}; }
 QSize LevelTransformLayout::minimumSize() const
 {
 	// A narrow column can put each axis above its editor. Do not let the
@@ -61,10 +65,11 @@ int LevelTransformLayout::arrange(const QRect& rect, bool apply) const
 	const auto bounds = rect.marginsRemoved(contentsMargins());
 	const int width = std::max(1,bounds.width()), gap = spacing();
 	const bool matrix = width >= matrixWidth();
+	const bool compact3 = !matrix && width >= compact3Width();
 	const auto place = [&](QWidget* widget, int x, int y, int w, int h) {
 		if (apply) { widget->setGeometry(QStyle::visualRect(parentWidget()->layoutDirection(),bounds,{bounds.x()+x,bounds.y()+y,w,h})); }
 	};
-	if (apply) { for (auto* label : m_axes[1]) { label->setVisible(!matrix); } }
+	if (apply) { for (auto* label : m_axes[1]) { label->setVisible(!matrix && !compact3); } }
 	int y = 0;
 	if (matrix) {
 		const int caption = std::max(m_rows[0]->fontMetrics().horizontalAdvance(m_rows[0]->text()),m_rows[1]->fontMetrics().horizontalAdvance(m_rows[1]->text()));
@@ -79,6 +84,21 @@ int LevelTransformLayout::arrange(const QRect& rect, bool apply) const
 			place(m_rows[row],0,y,caption,height);
 			for (int axis = 0; axis < 3; ++axis) { place(m_fields[row][axis],caption+gap+axis*(field+gap),y,field,height); }
 			y += height+gap;
+		}
+	} else if (compact3) {
+		const int field = (width - 2 * gap) / 3;
+		int heading = 0;
+		for (const auto* label : m_axes[0]) { heading = std::max(heading, labelHeight(label, field)); }
+		for (int axis = 0; axis < 3; ++axis) { place(m_axes[0][axis], axis * (field + gap), y, field, heading); }
+		y += heading + 2;
+		for (int row = 0; row < 2; ++row) {
+			const int captionHeight = labelHeight(m_rows[row], width);
+			place(m_rows[row], 0, y, width, captionHeight);
+			y += captionHeight + 2;
+			int height = 0;
+			for (const auto* widget : m_fields[row]) { height = std::max(height, widget->sizeHint().height()); }
+			for (int axis = 0; axis < 3; ++axis) { place(m_fields[row][axis], axis * (field + gap), y, field, height); }
+			y += height + gap;
 		}
 	} else {
 		const int axisWidth = this->axisWidth();

@@ -1,4 +1,5 @@
 #include "app/level_plane_drag_controller.h"
+#include "app/studio_theme.h"
 
 #include <QPainter>
 #include <QPen>
@@ -308,8 +309,11 @@ void LevelPlaneDragController::paint(QPainter& painter, const LevelComponentGizm
 	painter.save();
 	painter.setRenderHint(QPainter::Antialiasing, true);
 	painter.setBrush(Qt::NoBrush);
-	const QColor picked = highContrast ? QColor(Qt::yellow) : QColor(255, 170, 40);
-	const QColor result = highContrast ? QColor(Qt::cyan) : QColor(120, 235, 210);
+	const StudioThemeTokens& theme = currentStudioTheme();
+	const QColor picked = highContrast ? (theme.light ? QColor(145, 70, 0) : QColor(Qt::yellow))
+									   : (theme.light ? QColor(175, 92, 0) : QColor(255, 170, 40));
+	const QColor result = highContrast ? (theme.light ? QColor(0, 95, 145) : QColor(Qt::cyan))
+									   : (theme.light ? QColor(0, 122, 118) : QColor(120, 235, 210));
 	const auto draw = [&](const QVector<QPair<LevelMapVec3, LevelMapVec3>>& edges) {
 		for (const auto& edge : edges) {
 			const QPointF a = frame.project(edge.first), b = frame.project(edge.second);

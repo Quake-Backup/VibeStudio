@@ -924,6 +924,15 @@ bool sameChange(const LevelMapDocument& document, const LevelSceneNode& a, const
 	const auto pointsMatch = [&](const LevelMapVec3& pa, const LevelMapVec3& pb) {
 		return samePoint(apply(*inverseA, pa), apply(*inverseB, pb));
 	};
+	QHash<int, const LevelMapEntity*> entityById;
+	entityById.reserve(document.entities.size());
+	for (const LevelMapEntity& e : document.entities) { entityById.insert(e.id, &e); }
+	QHash<int, const LevelMapBrush*> brushById;
+	brushById.reserve(document.brushes.size());
+	for (const LevelMapBrush& b : document.brushes) { brushById.insert(b.id, &b); }
+	QHash<int, const LevelMapPatch*> patchById;
+	patchById.reserve(document.patches.size());
+	for (const LevelMapPatch& p : document.patches) { patchById.insert(p.id, &p); }
 	for (auto it = a.linkObjects.cbegin(); it != a.linkObjects.cend(); ++it) {
 		const QString other = counterpart.value(it.value());
 		if (other.isEmpty() || other.section(QLatin1Char(':'), 0, 0) != it.key().section(QLatin1Char(':'), 0, 0)) {
@@ -932,21 +941,21 @@ bool sameChange(const LevelMapDocument& document, const LevelSceneNode& a, const
 		const int idA = it.key().section(QLatin1Char(':'), 1).toInt();
 		const int idB = other.section(QLatin1Char(':'), 1).toInt();
 		if (it.key().startsWith(QLatin1String("entity:"))) {
-			const auto ea = std::find_if(document.entities.cbegin(), document.entities.cend(), [idA](const auto& e) { return e.id == idA; });
-			const auto eb = std::find_if(document.entities.cbegin(), document.entities.cend(), [idB](const auto& e) { return e.id == idB; });
+			const LevelMapEntity* ea = entityById.value(idA, nullptr);
+			const LevelMapEntity* eb = entityById.value(idB, nullptr);
 			QStringList skipped;
 			if (local) {
 				skipped = document.scene.protectedProperties.value(it.key()) + document.scene.protectedProperties.value(other);
 			}
-			if (ea == document.entities.cend() || eb == document.entities.cend() || ea->className != eb->className
+			if (!ea || !eb || ea->className != eb->className
 				|| comparedKeys(*ea, skipped) != comparedKeys(*eb, skipped) || ea->origin.valid != eb->origin.valid
 				|| (ea->origin.valid && !pointsMatch(ea->origin, eb->origin))) {
 				return false;
 			}
 		} else if (it.key().startsWith(QLatin1String("brush:"))) {
-			const auto ba = std::find_if(document.brushes.cbegin(), document.brushes.cend(), [idA](const auto& x) { return x.id == idA; });
-			const auto bb = std::find_if(document.brushes.cbegin(), document.brushes.cend(), [idB](const auto& x) { return x.id == idB; });
-			if (ba == document.brushes.cend() || bb == document.brushes.cend() || ba->faces.size() != bb->faces.size()) {
+			const LevelMapBrush* ba = brushById.value(idA, nullptr);
+			const LevelMapBrush* bb = brushById.value(idB, nullptr);
+			if (!ba || !bb || ba->faces.size() != bb->faces.size()) {
 				return false;
 			}
 			for (int face = 0; face < ba->faces.size(); ++face) {
@@ -985,9 +994,9 @@ bool sameChange(const LevelMapDocument& document, const LevelSceneNode& a, const
 				}
 			}
 		} else if (it.key().startsWith(QLatin1String("patch:"))) {
-			const auto pa = std::find_if(document.patches.cbegin(), document.patches.cend(), [idA](const auto& x) { return x.id == idA; });
-			const auto pb = std::find_if(document.patches.cbegin(), document.patches.cend(), [idB](const auto& x) { return x.id == idB; });
-			if (pa == document.patches.cend() || pb == document.patches.cend() || pa->textureName != pb->textureName || pa->width != pb->width
+			const LevelMapPatch* pa = patchById.value(idA, nullptr);
+			const LevelMapPatch* pb = patchById.value(idB, nullptr);
+			if (!pa || !pb || pa->textureName != pb->textureName || pa->width != pb->width
 				|| pa->height != pb->height || pa->controlPoints.size() != pb->controlPoints.size()) {
 				return false;
 			}
@@ -1119,36 +1128,25 @@ bool levelLinkedGroupBounds(const LevelMapDocument& document, const QStringList&
 	};
 	const LevelLinkedContent content = levelLinkedContent(document, members);
 	QSet<int> entities;
+	QSet<int> rootBrushes;
+	QSet<int> rootPatches;
 	for (const LevelMapSelectionRef& root : content.roots) {
 		if (root.kind == LevelMapSelectionKind::Entity) {
 			entities.insert(root.objectId);
-		}
-	}
-	for (const LevelMapSelectionRef& root : content.roots) {
-		if (root.kind == LevelMapSelectionKind::QuakeBrush) {
-			for (const LevelMapBrush& brush : document.brushes) {
-				if (brush.id == root.objectId) {
-					grow(brush.mins);
-					grow(brush.maxs);
-				}
-			}
+		} else if (root.kind == LevelMapSelectionKind::QuakeBrush) {
+			rootBrushes.insert(root.objectId);
 		} else if (root.kind == LevelMapSelectionKind::QuakePatch) {
-			for (const LevelMapPatch& patch : document.patches) {
-				if (patch.id == root.objectId) {
-					grow(patch.mins);
-					grow(patch.maxs);
-				}
-			}
+			rootPatches.insert(root.objectId);
 		}
 	}
 	for (const LevelMapBrush& brush : document.brushes) {
-		if (entities.contains(brush.entityId)) {
+		if (rootBrushes.contains(brush.id) || entities.contains(brush.entityId)) {
 			grow(brush.mins);
 			grow(brush.maxs);
 		}
 	}
 	for (const LevelMapPatch& patch : document.patches) {
-		if (entities.contains(patch.entityId)) {
+		if (rootPatches.contains(patch.id) || entities.contains(patch.entityId)) {
 			grow(patch.mins);
 			grow(patch.maxs);
 		}

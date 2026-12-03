@@ -293,9 +293,22 @@ GpuSampler skinSampler(bool nearest = false)
 
 } // namespace
 
-QColor modelSurfaceBaseColor(int surfaceIndex, bool highContrast)
+QColor modelSurfaceBaseColor(int surfaceIndex, bool highContrast, bool lightTheme)
 {
 	if (highContrast) {
+		if (lightTheme) {
+			// High-contrast dark saturated hues (>= 4.5:1 against white HC Light canvas).
+			static const QColor kLightColors[] = {
+				QColor(24, 24, 32),
+				QColor(0, 51, 170),
+				QColor(150, 20, 20),
+				QColor(0, 102, 42),
+				QColor(115, 30, 150),
+				QColor(145, 72, 0),
+			};
+			const int count = static_cast<int>(sizeof(kLightColors) / sizeof(kLightColors[0]));
+			return kLightColors[((surfaceIndex % count) + count) % count];
+		}
 		// Maximally separated hues at full value; surfaces also carry their name
 		// in the hover readout, so colour is never the only distinction.
 		static const QColor kColors[] = {
@@ -310,7 +323,7 @@ QColor modelSurfaceBaseColor(int surfaceIndex, bool highContrast)
 		return kColors[((surfaceIndex % count) + count) % count];
 	}
 	const int hue = ((surfaceIndex * 47 + 205) % 360 + 360) % 360;
-	return QColor::fromHsv(hue, 92, 214);
+	return QColor::fromHsv(hue, lightTheme ? 105 : 92, lightTheme ? 176 : 214);
 }
 
 bool modelSkinHasAlpha(const QImage& image)
@@ -361,7 +374,7 @@ bool ModelViewport::GeometryKey::matchesButTexCoords(const GeometryKey& other) c
 bool ModelViewport::GeometryKey::matches(const GeometryKey& other) const
 {
 	if (mesh != other.mesh || texCoords != other.texCoords || frame != other.frame || blendFrame != other.blendFrame || frameBlend != other.frameBlend || textured != other.textured
-		|| highContrast != other.highContrast || polygonEdges != other.polygonEdges || faceGrid != other.faceGrid || editMoveActive != other.editMoveActive
+		|| highContrast != other.highContrast || lightTheme != other.lightTheme || polygonEdges != other.polygonEdges || faceGrid != other.faceGrid || editMoveActive != other.editMoveActive
 		|| moving != other.moving || resizing != other.resizing) {
 		return false;
 	}
@@ -462,7 +475,7 @@ std::shared_ptr<const ModelViewport::GpuGeometry> ModelViewport::buildGpuGeometr
 					pose = &surface.frames.at(frameIndex);
 				}
 			}
-			const QColor color = modelSurfaceBaseColor(std::clamp(currentSurface, 0, surfaceCount - 1), work.highContrast);
+			const QColor color = modelSurfaceBaseColor(std::clamp(currentSurface, 0, surfaceCount - 1), work.highContrast, work.lightTheme);
 			surfaceColor = {quint8(color.red()), quint8(color.green()), quint8(color.blue()), 255};
 		}
 		const auto invalid = [&]() {
@@ -630,7 +643,10 @@ void ModelViewport::renderGpu(RasterWork& work)
 		// rather than rebuilding every corner of the mesh.
 		auto patched = std::make_shared<GpuGeometry>(*work.texCoordBase);
 		patched->key = work.geometryKey;
-		patched->cacheKey = 0;
+		// Active previews churn once per drag tick; once cleared back to the
+		// mesh's own UVs, assign a reusable GPU VBO cache key again.
+		const bool transient = work.texCoordPreviewActive || work.editMoveActive || work.moving || work.resizingSelection;
+		patched->cacheKey = transient ? 0 : nextUploadKey.fetch_add(1);
 		char* output = patched->vertices.data();
 		for (const int index : std::as_const(work.texCoordTriangles)) {
 			if (index < 0 || index >= triangleCount || !patched->valid.testBit(index)) {

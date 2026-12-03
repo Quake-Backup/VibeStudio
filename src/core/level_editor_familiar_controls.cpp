@@ -400,6 +400,7 @@ static LevelEditorControls familiarLevelControlsWithoutNudges(const QString& id)
 		key(controls, "map.toggleSnap", {QStringLiteral("Shift+W")});
 		key(controls, "map.maximizeView", {QStringLiteral("Shift+Z")});
 		key(controls, "build.runAndLaunch", {QStringLiteral("F9")});
+		key(controls, "map.adjustLastOperation", {QStringLiteral("Shift+F9")});
 		return controls;
 	}
 	if (id == QLatin1String("hammer") || id == QLatin1String("jack")) {
@@ -426,6 +427,7 @@ static LevelEditorControls familiarLevelControlsWithoutNudges(const QString& id)
 		// Hammer 3.4 Hotkey Reference; J.A.C.K. 1.1 Reference Manual.
 		key(controls, "map.maximizeView", {QStringLiteral("Shift+Z")});
 		key(controls, "build.runAndLaunch", {QStringLiteral("F9")});
+		key(controls, "map.adjustLastOperation", {QStringLiteral("Shift+F9")});
 		if (id == QLatin1String("jack")) {
 			// J.A.C.K. differs from classic Hammer here. Ctrl+H hides the
 			// unselected objects; it must never unexpectedly hollow geometry.
@@ -517,6 +519,7 @@ static LevelEditorControls familiarLevelControlsWithoutNudges(const QString& id)
 		key(controls, "map.drawSector", {QStringLiteral("Ctrl+D")});
 		key(controls, "map.duplicateSelection", {});
 		key(controls, "build.runAndLaunch", {QStringLiteral("F9")});
+		key(controls, "map.adjustLastOperation", {QStringLiteral("Shift+F9")});
 		return controls;
 	}
 	if (id == QLatin1String("slade")) {

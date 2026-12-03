@@ -1,5 +1,6 @@
 #include "core/level_shapes.h"
 #include "core/level_clipper.h"
+#include "core/level_history_p.h"
 #include "core/level_idtech4.h"
 
 #include "core/level_patch.h"
@@ -534,6 +535,16 @@ bool levelMapBrushesBounds(const LevelMapDocument& document, const QVector<int>&
 bool replaceLevelMapBrushesWithShape(LevelMapDocument* document, const QVector<int>& brushIds, const LevelShapeRequest& request,
 	QVector<int>* newBrushIds, QString* error)
 {
+	QVector<int> staged;
+	if (const auto guarded = guardLevelSceneEdit(document, error, [&](LevelMapDocument* candidate) {
+			return replaceLevelMapBrushesWithShape(candidate, brushIds, request, &staged, error);
+		});
+		guarded.has_value()) {
+		if (*guarded && newBrushIds) {
+			*newBrushIds = staged;
+		}
+		return *guarded;
+	}
 	if (error) {
 		error->clear();
 	}
@@ -544,6 +555,7 @@ bool replaceLevelMapBrushesWithShape(LevelMapDocument* document, const QVector<i
 	if (!levelMapBrushesBounds(*document, brushIds, &fitted.mins, &fitted.maxs, error)) {
 		return false;
 	}
+	detail::LevelMapHistoryScope history(*document);
 	const quint64 revision = document->revision;
 	const QVector<LevelMapSelectionRef> selection = document->selection;
 	QVector<int> added;
@@ -560,14 +572,16 @@ bool replaceLevelMapBrushesWithShape(LevelMapDocument* document, const QVector<i
 		if (undoLevelMapEdit(document, &ignored) && !document->redoStack.isEmpty()) {
 			document->redoStack.removeLast();
 		}
-		document->selection = selection;
+		setLevelMapSelection(document, selection);
 		return false;
 	}
 	const int count = static_cast<int>(brushIds.size());
 	const QString label = levelShapeLabel(fitted.shape);
-	collapseLevelMapUndoSteps(document, static_cast<int>(document->revision - revision),
-		QCoreApplication::translate("SlopStudioLevelShapes", "Replace %n brush(es) with a shape: %1", nullptr, count).arg(label),
-		QCoreApplication::translate("SlopStudioLevelShapes", "Restore %n replaced brush(es)", nullptr, count));
+	if (!collapseLevelMapUndoSteps(document, static_cast<int>(document->revision - revision),
+			QCoreApplication::translate("SlopStudioLevelShapes", "Replace %n brush(es) with a shape: %1", nullptr, count).arg(label),
+			QCoreApplication::translate("SlopStudioLevelShapes", "Restore %n replaced brush(es)", nullptr, count), error)) {
+		return false;
+	}
 	QVector<LevelMapSelectionRef> chosen;
 	const auto kind = levelShapeIsPatch(fitted.shape) ? LevelMapSelectionKind::QuakePatch : LevelMapSelectionKind::QuakeBrush;
 	for (const int id : std::as_const(added)) {
@@ -660,6 +674,7 @@ bool replaceLevelMapSelectionWithPatch(LevelMapDocument* document, const LevelMa
 			}
 		}
 	}
+	detail::LevelMapHistoryScope history(*document);
 	const quint64 revision = document->revision;
 	const QVector<LevelMapSelectionRef> selection = document->selection;
 	QVector<int> added;
@@ -680,13 +695,15 @@ bool replaceLevelMapSelectionWithPatch(LevelMapDocument* document, const LevelMa
 			if (undoLevelMapEdit(document, &ignored) && !document->redoStack.isEmpty()) {
 				document->redoStack.removeLast();
 			}
-			document->selection = selection;
+			setLevelMapSelection(document, selection);
 			return false;
 		}
 		const int count = static_cast<int>(replaced.size());
-		collapseLevelMapUndoSteps(document, static_cast<int>(document->revision - revision),
-			QCoreApplication::translate("SlopStudioLevelShapes", "Replace %n object(s) with patch %1", nullptr, count).arg(added.value(0)),
-			QCoreApplication::translate("SlopStudioLevelShapes", "Restore %n object(s) replaced by a patch", nullptr, count));
+		if (!collapseLevelMapUndoSteps(document, static_cast<int>(document->revision - revision),
+				QCoreApplication::translate("SlopStudioLevelShapes", "Replace %n object(s) with patch %1", nullptr, count).arg(added.value(0)),
+				QCoreApplication::translate("SlopStudioLevelShapes", "Restore %n object(s) replaced by a patch", nullptr, count), error)) {
+			return false;
+		}
 	}
 	setLevelMapSelection(document, {{LevelMapSelectionKind::QuakePatch, added.value(0)}});
 	if (patchId) {
@@ -706,7 +723,11 @@ bool replaceLevelMapSelectionWithPatchShape(LevelMapDocument* document, const Le
 	}
 	LevelPatchCreateRequest create;
 	LevelMapPatch patch;
-	if (!levelShapePatchRequest(request, &create, error) || !createLevelPatch(create, &patch, error)) {
+	if (!levelShapePatchRequest(request, &create, error)) {
+		return false;
+	}
+	create.keepTexturePrefix = document && levelMapIsIdTech4(*document);
+	if (!createLevelPatch(create, &patch, error)) {
 		return false;
 	}
 	return replaceLevelMapSelectionWithPatch(document, patch, patchId, error, replaced);

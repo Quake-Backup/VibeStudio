@@ -16,6 +16,7 @@
 #include "app/studio_icons.h"
 #include "app/studio_layout.h"
 #include "app/studio_sidebar.h"
+#include "app/studio_theme.h"
 #include "core/asset_tools.h"
 #include "core/level_idtech4.h"
 #include "core/level_materials.h"
@@ -288,7 +289,7 @@ void ApplicationShell::buildLevelModelBrowser(SidebarPage* page)
 	m_levelModelPreview->setAccessibleName(tr("Model preview"));
 	m_levelModelPreview->setAccessibleDescription(tr("The chosen model, shaded with its skin. Drag to turn it; the wheel zooms."));
 	m_levelModelPreview->setMinimumWidth(160);
-	m_levelModelPreview->setFixedHeight(scaledIconSize(QSize(200, 200)).height());
+	m_levelModelPreview->setFixedHeight(std::min(280, scaledIconSize(QSize(200, 200)).height()));
 	m_levelModelPreview->setRenderMode(ModelViewportRenderMode::Textured);
 	previewLayout->addWidget(m_levelModelPreview, 1);
 	m_levelModelInfo = browserHint(QStringLiteral("levelModelInfo"));
@@ -300,8 +301,9 @@ void ApplicationShell::buildLevelModelBrowser(SidebarPage* page)
 	auto* placeLayout = new QVBoxLayout(place);
 	placeLayout->setContentsMargins(0, 0, 0, 0);
 	placeLayout->setSpacing(6);
-	auto* buttons = new QVBoxLayout;
-	buttons->setSpacing(6);
+	auto* buttonsHost = new QWidget(place);
+	auto* buttons = new WrapFlowLayout(buttonsHost, 6, 6);
+	buttons->setContentsMargins(0, 0, 0, 0);
 	auto* placeButton = browserButton(QStringLiteral("levelModelPlace"), tr("Place in View"), QStringLiteral("crosshair"),
 		tr("Add a model entity for the chosen model in the middle of the active view."));
 	auto* assignButton = browserButton(QStringLiteral("levelModelAssign"), tr("Give to Selection"), QStringLiteral("edit"),
@@ -310,7 +312,7 @@ void ApplicationShell::buildLevelModelBrowser(SidebarPage* page)
 	m_levelModelAssign = assignButton;
 	buttons->addWidget(placeButton);
 	buttons->addWidget(assignButton);
-	placeLayout->addLayout(buttons);
+	placeLayout->addWidget(buttonsHost);
 	m_levelModelPlaceHint = browserHint(QStringLiteral("levelModelPlaceHint"));
 	placeLayout->addWidget(m_levelModelPlaceHint);
 	addLevelSidebarSection(page, QStringLiteral("models.place"), tr("Place"), place);
@@ -370,8 +372,9 @@ void ApplicationShell::buildLevelSoundBrowser(SidebarPage* page)
 	auto* placeLayout = new QVBoxLayout(place);
 	placeLayout->setContentsMargins(0, 0, 0, 0);
 	placeLayout->setSpacing(6);
-	auto* buttons = new QVBoxLayout;
-	buttons->setSpacing(6);
+	auto* buttonsHost = new QWidget(place);
+	auto* buttons = new WrapFlowLayout(buttonsHost, 6, 6);
+	buttons->setContentsMargins(0, 0, 0, 0);
 	auto* placeButton = browserButton(QStringLiteral("levelSoundPlace"), tr("Place in View"), QStringLiteral("crosshair"),
 		tr("Add a speaker entity playing the chosen sound in the middle of the active view."));
 	auto* assignButton = browserButton(QStringLiteral("levelSoundAssign"), tr("Give to Selection"), QStringLiteral("edit"),
@@ -380,7 +383,7 @@ void ApplicationShell::buildLevelSoundBrowser(SidebarPage* page)
 	m_levelSoundAssign = assignButton;
 	buttons->addWidget(placeButton);
 	buttons->addWidget(assignButton);
-	placeLayout->addLayout(buttons);
+	placeLayout->addWidget(buttonsHost);
 	m_levelSoundPlaceHint = browserHint(QStringLiteral("levelSoundPlaceHint"));
 	placeLayout->addWidget(m_levelSoundPlaceHint);
 	addLevelSidebarSection(page, QStringLiteral("sounds.place"), tr("Place"), place);
@@ -647,7 +650,8 @@ void ApplicationShell::showLevelModelPreview()
 			}
 			m_levelModelPreview->setSurfaceSkins(images);
 			const auto preferences = m_settings.accessibilityPreferences();
-			m_levelModelPreview->setHighContrast(preferences.theme == StudioTheme::HighContrastDark || preferences.theme == StudioTheme::HighContrastLight);
+			const StudioTheme resolvedTheme = effectiveStudioTheme(preferences.theme);
+			m_levelModelPreview->setHighContrast(resolvedTheme == StudioTheme::HighContrastDark || resolvedTheme == StudioTheme::HighContrastLight);
 			m_levelModelPreview->setReducedMotion(preferences.reducedMotion);
 			m_levelModelPreview->frameModel();
 			showHint(m_levelModelInfo, result.mesh.geometryAvailable

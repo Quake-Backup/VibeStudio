@@ -99,6 +99,16 @@ bool ModelViewport::projectSegmentToView(const ModelVec3 &a, const ModelVec3 &b,
 
 void ModelViewport::setTexCoordPreview(const QVector<int> &triangles, const std::function<QPointF(const ModelVec3 &)> &texCoordAt)
 {
+	if (!texCoordAt)
+	{
+		setTexCoordPreview(triangles, std::function<QPointF(int, int, const ModelVec3 &)>{});
+		return;
+	}
+	setTexCoordPreview(triangles, [texCoordAt](int, int, const ModelVec3 &position) { return texCoordAt(position); });
+}
+
+void ModelViewport::setTexCoordPreview(const QVector<int> &triangles, const std::function<QPointF(int, int, const ModelVec3 &)> &texCoordAt)
+{
 	// Back to the mesh's own coordinates first, so previews never compound.
 	for (auto it = m_texCoordBackup.cbegin(); it != m_texCoordBackup.cend(); ++it)
 	{
@@ -115,8 +125,9 @@ void ModelViewport::setTexCoordPreview(const QVector<int> &triangles, const std:
 	}
 	if (texCoordAt)
 	{
-		for (const int index : triangles)
+		for (int offset = 0; offset < triangles.size(); ++offset)
 		{
+			const int index = triangles.at(offset);
 			if (index < 0 || index >= m_meshTriangles.size())
 				continue;
 			const MeshTriangle &triangle = m_meshTriangles[index];
@@ -128,12 +139,14 @@ void ModelViewport::setTexCoordPreview(const QVector<int> &triangles, const std:
 			ModelSurface &surface = m_mesh.surfaces[triangle.surface];
 			if (surface.frames.isEmpty())
 				continue;
-			for (const int vertex : {triangle.a, triangle.b, triangle.c})
+			const int corners[3] = {triangle.a, triangle.b, triangle.c};
+			for (int corner = 0; corner < 3; ++corner)
 			{
+				const int vertex = corners[corner];
 				const qint64 key = (qint64(triangle.surface) << 32) | qint64(vertex);
 				if (vertex < 0 || vertex >= surface.texCoords.size() || vertex >= surface.frames.first().positions.size() || m_texCoordBackup.contains(key))
 					continue;
-				const QPointF uv = texCoordAt(surface.frames.first().positions[vertex]);
+				const QPointF uv = texCoordAt(offset, corner, surface.frames.first().positions[vertex]);
 				if (!std::isfinite(uv.x()) || !std::isfinite(uv.y()))
 					continue;
 				m_texCoordBackup.insert(key, surface.texCoords[vertex]);
@@ -153,6 +166,6 @@ void ModelViewport::setTexCoordPreview(const QVector<int> &triangles, const std:
 
 void ModelViewport::clearTexCoordPreview()
 {
-	setTexCoordPreview({}, {});
+	setTexCoordPreview({}, std::function<QPointF(int, int, const ModelVec3 &)>{});
 }
 } // namespace slopstudio

@@ -74,18 +74,27 @@ void ApplicationShell::applyLevelTextureAudit()
 			insertion = i; delete m_levelMapValidation->takeItem(i);
 		}
 	}
-	const auto add = [&](const QString& text, OperationState state, const QString& tooltip = QString()) {
+	const auto add = [&](const QString& text, OperationState state, const QString& tooltip = QString(), bool header = false) {
 		auto* item = new QListWidgetItem(text);
 		item->setData(role, tag); item->setData(Qt::UserRole + 2, operationStateId(state));
 		item->setData(Qt::AccessibleTextRole, text); item->setToolTip(tooltip);
+		if (header) {
+			item->setData(Qt::UserRole + 14, true);
+			item->setFlags(Qt::ItemIsEnabled);
+		}
 		m_levelMapValidation->insertItem(insertion++, item);
 	};
-	if (m_levelMapDocument.format == LevelMapFormat::Unknown) { return; }
+	if (m_levelMapDocument.format == LevelMapFormat::Unknown) {
+		refreshLevelSidebarBadges();
+		return;
+	}
 	const auto& result = m_levelTextureAudit->result();
 	if (!result) {
 		if (m_levelTextureAudit->state() == OperationState::Failed) {
-			add(tr("TEXTURE CHECK [Unavailable]\n%1").arg(m_levelTextureAudit->error()), OperationState::Failed);
+			add(tr("TEXTURE CHECK [Unavailable]\n%1").arg(m_levelTextureAudit->error()), OperationState::Failed, QString(), true);
 		}
+		applyLevelHealthListFilter();
+		refreshLevelSidebarBadges();
 		return;
 	}
 	const auto& audit = *result;
@@ -93,7 +102,7 @@ void ApplicationShell::applyLevelTextureAudit()
 	const QString source = audit.packageSource.isEmpty() ? tr("Untitled Package") : QFileInfo(audit.packageSource).fileName();
 	if (audit.missingCount > 0) {
 		add(tr("MISSING TEXTURES [%1]\n%n name(s) referenced by this map are not in %2.", nullptr, audit.missingCount)
-			.arg(operationStateDisplayName(OperationState::Warning), source), OperationState::Warning);
+			.arg(operationStateDisplayName(OperationState::Warning), source), OperationState::Warning, QString(), true);
 		int shown = 0;
 		for (const auto& reference : audit.references) {
 			if (!reference.isMissing()) { continue; }
@@ -105,10 +114,12 @@ void ApplicationShell::applyLevelTextureAudit()
 		}
 	} else if (audit.complete && audit.uniqueCount > 0) {
 		add(tr("TEXTURES [%1]\nAll %n referenced name(s) resolve against %2.", nullptr, audit.uniqueCount)
-			.arg(operationStateDisplayName(OperationState::Completed), source), OperationState::Completed);
+			.arg(operationStateDisplayName(OperationState::Completed), source), OperationState::Completed, QString(), true);
 	}
 	for (qsizetype at = 0; at < qMin<qsizetype>(audit.warnings.size(), 10); ++at) { add(audit.warnings.at(at), OperationState::Warning); }
 	if (audit.warnings.size() > 10) { add(tr("%n further texture warning(s) not listed.", nullptr, audit.warnings.size() - 10), OperationState::Warning); }
+	applyLevelHealthListFilter();
+	refreshLevelSidebarBadges();
 }
 
 } // namespace slopstudio

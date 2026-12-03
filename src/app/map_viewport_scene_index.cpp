@@ -39,6 +39,7 @@ void MapViewportSceneIndex::rebuild(const LevelMapDocument& document)
 		grid.cells.clear();
 		grid.large.clear();
 	}
+	m_unsolvedBrushes.clear();
 	m_hasBrushGrid = false;
 	m_objects.reserve(document.entities.size() + document.brushes.size() + document.patches.size()
 		+ document.doomVertices.size() + document.doomLinedefs.size() + document.doomThings.size() + document.doomSectors.size());
@@ -64,6 +65,7 @@ void MapViewportSceneIndex::rebuildGeometry(const QVector<MapBrushGeometry>& bru
 		grid.cells.clear();
 		grid.large.clear();
 	}
+	m_unsolvedBrushes.clear();
 	m_brushes.reserve(brushes.size()); m_sectors.reserve(sectors.size());
 	m_hasBrushGrid = brushes.size() >= kBrushGridThreshold;
 	const std::array<MapViewportProjection, 3> projections {
@@ -73,7 +75,11 @@ void MapViewportSceneIndex::rebuildGeometry(const QVector<MapBrushGeometry>& bru
 		const auto& brush = brushes.at(offset);
 		const auto id = brush.brushId;
 		if (id >= 0 && !m_brushes.contains(id)) { m_brushes.insert(id, offset); }
-		if (!m_hasBrushGrid || !brush.solved) { continue; }
+		if (!m_hasBrushGrid) { continue; }
+		if (!brush.solved) {
+			m_unsolvedBrushes.append(offset);
+			continue;
+		}
 		for (int slot = 0; slot < 3; ++slot) {
 			const QRectF bounds = mapViewportBounds(projections[slot], brush.mins, brush.maxs);
 			if (!std::isfinite(bounds.left()) || !std::isfinite(bounds.right())
@@ -107,6 +113,7 @@ QVector<qsizetype> MapViewportSceneIndex::brushesInRect(MapViewportProjection pr
 {
 	const auto& grid = m_brushGrids[projectionSlot(projection)];
 	QVector<qsizetype> offsets = grid.large;
+	offsets += m_unsolvedBrushes;
 	const QRectF normalized = rect.normalized();
 	if (std::isfinite(normalized.left()) && std::isfinite(normalized.right())
 		&& std::isfinite(normalized.top()) && std::isfinite(normalized.bottom())) {

@@ -108,7 +108,9 @@ bool ModelViewport::updatePaletteDropPreview(const QPointF& viewPoint)
 	} else {
 		ensureProjection();
 		const ModelVec3 direction = pickDirection(viewPoint);
-		const double distance = std::clamp(m_focusDistance > 1.0 ? m_focusDistance : 256.0, 64.0, 512.0);
+		// Match dropLevelPaletteItemInCamera()'s working distance so the drop
+		// preview reticle and coordinate pill agree with the actual drop origin.
+		const double distance = 256.0;
 		double x = static_cast<double>(m_eye.x) + static_cast<double>(direction.x) * distance;
 		double y = static_cast<double>(m_eye.y) + static_cast<double>(direction.y) * distance;
 		double z = static_cast<double>(m_eye.z) + static_cast<double>(direction.z) * distance;
@@ -300,7 +302,14 @@ void ModelViewport::paintDropPreview(QPainter& painter, const Palette& palette) 
 	painter.setFont(pillFont);
 	const QFontMetricsF metrics(pillFont);
 	const QSizeF textSize(metrics.horizontalAdvance(pillText) + 14.0, metrics.height() + 8.0);
-	const QRectF area = QRectF(rect()).adjusted(8.0, 8.0, -8.0, -8.0);
+	const auto hud = hudLayout();
+	double topLimit = 8.0;
+	for (const QRectF& hbox : {hud.leading.bounds, hud.trailing.bounds}) {
+		if (!hbox.isEmpty()) {
+			topLimit = std::max(topLimit, hbox.bottom() + 6.0);
+		}
+	}
+	const QRectF area = QRectF(rect()).adjusted(8.0, topLimit, -8.0, -8.0);
 	QPointF topLeft(anchor.x() + 18.0, anchor.y() - textSize.height() - 12.0);
 	if (topLeft.x() + textSize.width() > area.right()) {
 		topLeft.setX(anchor.x() - textSize.width() - 18.0);

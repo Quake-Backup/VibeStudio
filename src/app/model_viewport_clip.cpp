@@ -1,4 +1,5 @@
 #include "app/model_viewport.h"
+#include "app/studio_theme.h"
 #include "app/viewport_hud.h"
 #include "core/level_clip_camera.h"
 #include "core/level_component_drag.h"
@@ -203,27 +204,44 @@ QString ModelViewport::clipSummary() const
 void ModelViewport::paintClip(QPainter& painter)
 {
 	if (!m_clipMode) { return; }
-	painter.save(); painter.setFont(viewportHudFont(font())); const auto colour = m_highContrast ? QColor(Qt::yellow) : QColor(255,190,65);
-	painter.setPen(QPen(m_highContrast ? QColor(Qt::cyan) : QColor(120,225,255),m_highContrast ? 3 : 2.5,Qt::DashLine));
+	painter.save();
+	const auto& theme = currentStudioTheme();
+	const QFont hudFont = viewportHudFont(font());
+	painter.setFont(hudFont);
+	const QColor colour = m_highContrast ? (theme.light ? theme.colors.selection : QColor(Qt::yellow)) : (theme.light ? theme.colors.accent : QColor(255,190,65));
+	const QColor previewColour = m_highContrast ? (theme.light ? theme.colors.info : QColor(Qt::cyan)) : (theme.light ? theme.colors.info : QColor(120,225,255));
+	const QColor pillBg = theme.light ? theme.colors.input : QColor(20, 22, 27, m_highContrast ? 245 : 220);
+	const QColor pillFg = theme.colors.text;
+	const auto drawPill = [&](const QPointF& anchor, const QString& text) {
+		const QFontMetricsF metrics(hudFont);
+		const QSizeF sz(metrics.horizontalAdvance(text) + 10.0, metrics.height() + 4.0);
+		const QRectF box(anchor, sz);
+		painter.setBrush(pillBg);
+		painter.setPen(QPen(colour, m_highContrast ? 1.5 : 1.0));
+		painter.drawRoundedRect(box, 3.0, 3.0);
+		painter.setPen(pillFg);
+		painter.drawText(box, Qt::AlignCenter, text);
+	};
+	painter.setPen(QPen(previewColour,m_highContrast ? 3 : 2.5,Qt::DashLine));
 	for (const auto& edge : m_clipPreview.edges) {
-		QPointF a,b; if (projectSegment(model(edge.first),model(edge.second),&a,&b)) { painter.drawLine(a,b); }
+		QPointF a,b; if (projectSegment(model(edge.first),model(edge.second),&a,&b,false)) { painter.drawLine(a,b); }
 	}
 	LevelMapVec3 a,b,c;
 	if (m_clipState.plane(&a,&b,&c)) {
 		painter.setPen(QPen(colour,2));
 		for (const auto& edge : {qMakePair(a,b),qMakePair(b,c),qMakePair(c,a)}) {
-			QPointF x,y; if (projectSegment(model(edge.first),model(edge.second),&x,&y)) { painter.drawLine(x,y); }
+			QPointF x,y; if (projectSegment(model(edge.first),model(edge.second),&x,&y,false)) { painter.drawLine(x,y); }
 		}
 		const auto plane = planeFromPoints(b,a,c); auto tip = a;
 		tip.x += plane.normalX*32; tip.y += plane.normalY*32; tip.z += plane.normalZ*32;
-		QPointF x,y; if (projectSegment(model(a),model(tip),&x,&y)) { painter.drawLine(x,y); painter.drawText(y,tr("Front")); }
+		QPointF x,y; if (projectSegment(model(a),model(tip),&x,&y,false)) { painter.drawLine(x,y); drawPill(y + QPointF(4, -10), tr("Front")); }
 	}
 	for (int i = 0; i < m_clipState.points.size(); ++i) {
 		const auto p = clipPointPosition(i); if (!finite(p)) { continue; }
-		painter.setPen(QPen(Qt::white,2)); painter.setBrush(Qt::black); painter.drawEllipse(p,6,6);
+		painter.setPen(QPen(theme.light ? theme.colors.text : QColor(Qt::white),2)); painter.setBrush(theme.light ? theme.colors.input : QColor(Qt::black)); painter.drawEllipse(p,6,6);
 		int stacked = 0;
 		for (int j = 0; j < i; ++j) { if (QLineF(p,clipPointPosition(j)).length() < 12) { ++stacked; } }
-		painter.drawText(p+QPointF(10,-10-stacked*QFontMetricsF(painter.font()).height()),QString::number(i+1));
+		drawPill(p + QPointF(10, -14 - stacked * (QFontMetricsF(hudFont).height() + 6)), QString::number(i+1));
 	}
 	painter.restore();
 }

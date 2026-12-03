@@ -76,6 +76,11 @@ bool replaceLevelMapBrushGeometry(LevelMapDocument *document, int brushId, const
 // selected objects, and preserves undo limits and save points.
 bool replaceLevelMapComponentGeometry(LevelMapDocument* document, const QMap<int,LevelMapBrush>& brushes,
 	const QMap<int,LevelMapPatch>& patches, const QString& description, QString* error = nullptr);
+// Replaces brushes whose original face lists contain duplicate or clipped-away
+// planes with pruned equivalents, verifying that each pruned brush is a clean
+// closed solid preserving the original solved hull vertices.
+bool pruneLevelMapBrushPlanes(LevelMapDocument* document, const QMap<int,LevelMapBrush>& brushes,
+	const QString& description, QString* error = nullptr);
 
 // Components of one brush (ids as levelBrushTopology() numbers them for
 // `kind`) or control points of one patch (row * width + column), for moving

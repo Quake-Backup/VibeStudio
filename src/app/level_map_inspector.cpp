@@ -269,11 +269,13 @@ LevelMapPropertiesEditor::LevelMapPropertiesEditor(QWidget* parent)
 	m_min->setAccessibleName(tr("Minimum corner"));
 	m_min->setAccessibleDescription(tr("Three numbers, x y z, or one number for all three."));
 	m_min->setPlaceholderText(tr("x y z, or one number"));
+	m_min->setLayoutDirection(Qt::LeftToRight);
 	m_max = new QLineEdit(this);
 	m_max->setObjectName(QStringLiteral("levelMapSoftBoundsMax"));
 	m_max->setAccessibleName(tr("Maximum corner"));
 	m_max->setAccessibleDescription(m_min->accessibleDescription());
 	m_max->setPlaceholderText(m_min->placeholderText());
+	m_max->setLayoutDirection(Qt::LeftToRight);
 	corners->addRow(tr("Minimum"), m_min);
 	corners->addRow(tr("Maximum"), m_max);
 	layout->addLayout(corners);

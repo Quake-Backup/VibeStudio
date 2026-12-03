@@ -30,6 +30,8 @@ struct LevelPatchConvertRequest {
 	// An empty or missing answer counts as 64 by 64, NetRadiant Custom's
 	// missing-texture size. Brush-primitive faces count repeats already.
 	std::function<QSize(const QString& material)> imageSize;
+	// Retain leading textures/ prefix for idTech4 patchDef2 materials.
+	bool keepTexturePrefix = false;
 };
 
 struct LevelPatchConvertReport {

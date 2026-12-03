@@ -350,10 +350,6 @@ DoomPreviewGeometry buildDoomPreviewGeometry(const LevelMapDocument& document, c
 					lowB = std::max(lowB, anchor - height); highB = std::min(highB, anchor);
 				}
 				if (highA <= lowA && highB <= lowB) { return; }
-				// Handle slopes where one endpoint pinches to zero height cleanly.
-				if (highA < lowA) { lowA = highA = 0.5 * (lowA + highA); }
-				if (highB < lowB) { lowB = highB = 0.5 * (lowB + highB); }
-				if (highA <= lowA && highB <= lowB) { return; }
 				DoomPreviewPolygon polygon;
 				polygon.material = key;
 				const auto uvAt = [&](double along, double z) -> QPointF {
@@ -363,11 +359,25 @@ DoomPreviewGeometry buildDoomPreviewGeometry(const LevelMapDocument& document, c
 					polygon.points = {{from->x, from->y, lowA, true}, {to->x, to->y, lowB, true}, {to->x, to->y, highB, true}, {from->x, from->y, highA, true}};
 					polygon.uv = {uvAt(0.0, lowA), uvAt(length, lowB), uvAt(length, highB), uvAt(0.0, highA)};
 				} else if (highA > lowA) {
-					polygon.points = {{from->x, from->y, lowA, true}, {to->x, to->y, lowB, true}, {from->x, from->y, highA, true}};
-					polygon.uv = {uvAt(0.0, lowA), uvAt(length, lowB), uvAt(0.0, highA)};
+					// When sloped planes cross along the linedef (highB < lowB), clip at the
+					// exact crossing parameter t instead of stretching the triangle to `to`.
+					const double dA = highA - lowA;
+					const double dB = lowB - highB;
+					const double t = (dB > 0.0 && (dA + dB) > 1e-9) ? std::clamp(dA / (dA + dB), 0.0, 1.0) : 1.0;
+					const double crossX = from->x + (to->x - from->x) * t;
+					const double crossY = from->y + (to->y - from->y) * t;
+					const double crossZ = lowA + (lowB - lowA) * t;
+					polygon.points = {{from->x, from->y, lowA, true}, {crossX, crossY, crossZ, true}, {from->x, from->y, highA, true}};
+					polygon.uv = {uvAt(0.0, lowA), uvAt(length * t, crossZ), uvAt(0.0, highA)};
 				} else {
-					polygon.points = {{from->x, from->y, lowA, true}, {to->x, to->y, lowB, true}, {to->x, to->y, highB, true}};
-					polygon.uv = {uvAt(0.0, lowA), uvAt(length, lowB), uvAt(length, highB)};
+					const double dA = lowA - highA;
+					const double dB = highB - lowB;
+					const double t = (dA > 0.0 && (dA + dB) > 1e-9) ? std::clamp(dA / (dA + dB), 0.0, 1.0) : 0.0;
+					const double crossX = from->x + (to->x - from->x) * t;
+					const double crossY = from->y + (to->y - from->y) * t;
+					const double crossZ = lowA + (lowB - lowA) * t;
+					polygon.points = {{crossX, crossY, crossZ, true}, {to->x, to->y, lowB, true}, {to->x, to->y, highB, true}};
+					polygon.uv = {uvAt(length * t, crossZ), uvAt(length, lowB), uvAt(length, highB)};
 				}
 				polygon.normal = {(to->y - from->y) / length, -(to->x - from->x) / length, 0, true};
 				polygon.owner = {LevelMapSelectionKind::DoomLinedef, line.id}; polygon.target = {kind, side.id};

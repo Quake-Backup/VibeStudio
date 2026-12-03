@@ -558,7 +558,11 @@ void validateDoomGeometry(LevelMapDocument* document, const LevelMapLoadRequest*
 			const LevelMapDoomSector* frontSector = sectorForSidedef(*document, linedef.frontSidedef);
 			const LevelMapDoomSector* backSector = sectorForSidedef(*document, linedef.backSidedef);
 			if (frontSector && backSector) {
-				if (frontSector->ceilingHeight != backSector->ceilingHeight) {
+				const auto isSkyFlat = [](const QString& name) {
+					const QString u = name.trimmed().toUpper();
+					return u == QLatin1String("F_SKY1") || u == QLatin1String("F_SKY");
+				};
+				if (frontSector->ceilingHeight != backSector->ceilingHeight && !(isSkyFlat(frontSector->ceilingTexture) && isSkyFlat(backSector->ceilingTexture))) {
 					const int higherSide = frontSector->ceilingHeight > backSector->ceilingHeight ? linedef.frontSidedef : linedef.backSidedef;
 					if (isEmptyTextureName(document->doomSidedefs.at(higherSide).upperTexture)) {
 						addIssue(document, LevelMapIssueSeverity::Warning, QStringLiteral("linedef-missing-upper"), QCoreApplication::translate("SlopStudioLevelMap", "Two-sided linedef has no upper texture where ceiling heights differ."), linedefObjectId(linedef.id));
@@ -9378,7 +9382,7 @@ bool addLevelMapPatches(LevelMapDocument* document, const QVector<LevelMapPatch>
 namespace {
 
 bool prepareReplaceBrushGeometryCommand(const LevelMapDocument* document, int brushId, const LevelMapBrush& replacement,
-	LevelMapUndoCommand* outCommand, bool* hasChange, QString* error)
+	LevelMapUndoCommand* outCommand, bool* hasChange, QString* error, bool allowRedundantBefore = false)
 {
 	if (error) { error->clear(); }
 	if (hasChange) { *hasChange = false; }
@@ -9392,7 +9396,30 @@ bool prepareReplaceBrushGeometryCommand(const LevelMapDocument* document, int br
 	const auto* before = brushById(document,brushId);
 	if (!before) { return fail(QT_TRANSLATE_NOOP("SlopStudioLevelMap", "The brush no longer exists.")); }
 	LevelBrushTopology topology;
-	if (!levelBrushTopology(*before,&topology,error) || !levelBrushTopology(replacement,&topology,error)) { return false; }
+	if (allowRedundantBefore) {
+		const MapBrushGeometry solvedBefore = solveBrushGeometry(before->faces, before->id, before->entityId);
+		if (!solvedBefore.solved) {
+			return fail(QT_TRANSLATE_NOOP("SlopStudioLevelMap", "The brush is not a closed solid."));
+		}
+		if (!levelBrushTopology(replacement,&topology,error)) { return false; }
+		// Ensure every solved vertex of the original brush stays on the pruned solid's boundary.
+		for (const MapFacePolygon& face : solvedBefore.faces) {
+			for (const LevelMapVec3& pt : face.points) {
+				bool matched = false;
+				for (const LevelMapVec3& v : topology.vertices) {
+					if (std::abs(v.x - pt.x) <= 1e-2 && std::abs(v.y - pt.y) <= 1e-2 && std::abs(v.z - pt.z) <= 1e-2) {
+						matched = true;
+						break;
+					}
+				}
+				if (!matched) {
+					return fail(QT_TRANSLATE_NOOP("SlopStudioLevelMap", "Pruning planes would alter the brush's solved shape."));
+				}
+			}
+		}
+	} else {
+		if (!levelBrushTopology(*before,&topology,error) || !levelBrushTopology(replacement,&topology,error)) { return false; }
+	}
 	if (!objectOwnsItsLines(*document,before->startLine,before->endLine) || !entityAcceptsCopies(document,before->entityId)) {
 		return fail(QT_TRANSLATE_NOOP("SlopStudioLevelMap", "Put this brush's and its entity's braces on separate lines before editing components."));
 	}
@@ -9623,6 +9650,40 @@ bool replaceLevelMapComponentGeometry(LevelMapDocument* document, const QMap<int
 		if (!applyLevelMapCommand(document,batch,true)) {
 			*document = before;
 			if (error) { *error = QCoreApplication::translate("LevelComponents","The component geometry could not be applied."); } return false;
+		}
+		pushUndo(document,std::move(batch));
+	} catch (...) { *document = before; throw; }
+	return true;
+}
+
+bool pruneLevelMapBrushPlanes(LevelMapDocument* document, const QMap<int,LevelMapBrush>& brushes,
+	const QString& description, QString* error)
+{
+	if (const auto guarded = guardLevelSceneEdit(document,error,[&](auto* candidate) {
+		return pruneLevelMapBrushPlanes(candidate,brushes,description,error);
+	}); guarded.has_value()) { return *guarded; }
+	if (error) { error->clear(); }
+	if (!document) {
+		if (error) { *error = QCoreApplication::translate("SlopStudioLevelMap","Open a map to prune brush planes."); } return false;
+	}
+	LevelMapUndoCommand batch;
+	batch.commandKind = QStringLiteral("batch");
+	batch.description = description;
+	batch.undoDescription = QCoreApplication::translate("SlopStudioLevelMap","Restore pruned brush planes");
+	for (auto it = brushes.cbegin(); it != brushes.cend(); ++it) {
+		detail::placementCancellationCheckpoint();
+		LevelMapUndoCommand child;
+		bool hasChange = false;
+		if (!prepareReplaceBrushGeometryCommand(document, it.key(), it.value(), &child, &hasChange, error, true)) { return false; }
+		if (hasChange) { batch.children.push_back(std::move(child)); }
+	}
+	if (batch.children.empty()) { return true; }
+	detail::placementCheckpoint(LevelPlacementPhase::Finalizing);
+	const auto before = *document;
+	try {
+		if (!applyLevelMapCommand(document,batch,true)) {
+			*document = before;
+			if (error) { *error = QCoreApplication::translate("SlopStudioLevelMap","The pruned brush planes could not be applied."); } return false;
 		}
 		pushUndo(document,std::move(batch));
 	} catch (...) { *document = before; throw; }
@@ -12105,6 +12166,35 @@ bool transformLevelMapSelection(LevelMapDocument* document, const SelectionTrans
 		}
 		if (idTech4 && transform.direction && !transform.mirror && !transform.individualOffsets && !primitiveOwners.contains(entity.id)
 			&& !isWorldspawnEntity(entity)) {
+			// Apply direction transforms to idTech4 point-entity `rotation` only when
+			// the linear part is an orthonormal rotation; scale, resize and shear
+			// must leave orthonormal rotation matrices intact.
+			const LevelMapVec3 ex = transform.direction({1.0, 0.0, 0.0, true});
+			const LevelMapVec3 ey = transform.direction({0.0, 1.0, 0.0, true});
+			const LevelMapVec3 ez = transform.direction({0.0, 0.0, 1.0, true});
+			const auto finiteVec = [](const LevelMapVec3& v) {
+				return v.valid && std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+			};
+			const auto dot3 = [](const LevelMapVec3& a, const LevelMapVec3& b) {
+				return a.x * b.x + a.y * b.y + a.z * b.z;
+			};
+			const double det = ex.x * (ey.y * ez.z - ey.z * ez.y)
+				- ex.y * (ey.x * ez.z - ey.z * ez.x)
+				+ ex.z * (ey.x * ez.y - ey.y * ez.x);
+			const bool orthonormalRotation = finiteVec(ex) && finiteVec(ey) && finiteVec(ez)
+				&& std::abs(dot3(ex, ex) - 1.0) <= 1e-4
+				&& std::abs(dot3(ey, ey) - 1.0) <= 1e-4
+				&& std::abs(dot3(ez, ez) - 1.0) <= 1e-4
+				&& std::abs(dot3(ex, ey)) <= 1e-4
+				&& std::abs(dot3(ex, ez)) <= 1e-4
+				&& std::abs(dot3(ey, ez)) <= 1e-4
+				&& det > 0.999;
+			if (!orthonormalRotation) {
+				command.entitySnapshots.push_back(entity);
+				command.entityResults.push_back(moved);
+				affineObjects.insert(levelMapSelectionRefId({LevelMapSelectionKind::Entity, entity.id}));
+				continue;
+			}
 			// The rows of the axis are the entity's axes in the world, so the
 			// transform's turn applies to each row.
 			const LevelMapIdTech4Axis axis = levelMapIdTech4EntityAxis(entity);
@@ -12301,6 +12391,13 @@ bool transformLevelMapSelection(LevelMapDocument* document, const SelectionTrans
 		command.patchResults.push_back(moved);
 		affineObjects.insert(levelMapSelectionRefId({LevelMapSelectionKind::QuakePatch, patch.id}));
 	}
+	QHash<int, const LevelMapEntity*> entityMap;
+	if (!document->doomThings.isEmpty()) {
+		entityMap.reserve(document->entities.size());
+		for (const LevelMapEntity& entity : std::as_const(document->entities)) {
+			entityMap.insert(entity.id, &entity);
+		}
+	}
 	for (const LevelMapDoomThing& thing : document->doomThings) {
 		checkpoint();
 		if (!included(QStringLiteral("thing"), thing.id, thingIds)) {
@@ -12329,7 +12426,7 @@ bool transformLevelMapSelection(LevelMapDocument* document, const SelectionTrans
 		command.udmfNodeInputsChanged |= polyobjectControl && (moved.x != thing.x || moved.y != thing.y);
 		command.thingSnapshots.push_back(thing);
 		command.thingResults.push_back(moved);
-		if (const LevelMapEntity* mirror = entityById(document, thing.id)) {
+		if (const LevelMapEntity* mirror = entityMap.value(thing.id, nullptr)) {
 			command.entitySnapshots.push_back(*mirror);
 			command.entityResults.push_back(doomThingMirror(moved));
 		}
@@ -12354,7 +12451,18 @@ bool transformLevelMapSelection(LevelMapDocument* document, const SelectionTrans
 		command.vertexSnapshots.push_back(vertex); command.vertexResults.push_back(moved);
 	}
 	if (!movedVertices.isEmpty()) {
-		const auto vertexAt = [&](int id) { return movedVertices.contains(id) ? movedVertices[id] : document->doomVertices.value(indexOfObjectId(document->doomVertices, id)); };
+		QHash<int, const LevelMapDoomVertex*> baseVertices;
+		baseVertices.reserve(document->doomVertices.size());
+		for (const auto& vertex : std::as_const(document->doomVertices)) {
+			baseVertices.insert(vertex.id, &vertex);
+		}
+		const auto vertexAt = [&](int id) -> LevelMapDoomVertex {
+			if (const auto it = movedVertices.constFind(id); it != movedVertices.cend()) {
+				return *it;
+			}
+			const auto* base = baseVertices.value(id, nullptr);
+			return base ? *base : LevelMapDoomVertex{};
+		};
 		for (const auto& line : document->doomLinedefs) {
 			if (!movedVertices.contains(line.startVertex) && !movedVertices.contains(line.endVertex)) { continue; }
 			const auto a = vertexAt(line.startVertex), b = vertexAt(line.endVertex);
@@ -12385,11 +12493,16 @@ bool transformLevelMapSelection(LevelMapDocument* document, const SelectionTrans
 		}
 	}
 	if (convertsClassic) {
+		QHash<int, int> resultIndexById;
+		resultIndexById.reserve(command.brushResults.size());
+		for (int i = 0; i < command.brushResults.size(); ++i) {
+			resultIndexById.insert(command.brushResults.at(i).id, i);
+		}
 		for (const auto& brush : document->brushes) {
 			for (const auto& face : brush.faces) {
 				if (face.explicitTextureMatrix) { return fail(QCoreApplication::translate("SlopStudioLevelMap", "Valve 220 conversion cannot be mixed with brush-primitive matrices in the same map.")); }
 			}
-			int index = indexOfObjectId(command.brushResults, brush.id);
+			const int index = resultIndexById.value(brush.id, -1);
 			auto converted = index < 0 ? brush : command.brushResults[index];
 			const auto source = brushTextNow(*document, brush);
 			bool changed = false;
@@ -12812,18 +12925,22 @@ bool extrudeLevelMapFaces(LevelMapDocument* document, const QVector<LevelMapComp
 		if (!draft.changed) { made.faces.append(set); continue; }
 		QVector<LevelMapBrush> pieces;
 		for (int i = 0; i < draft.brushes.size(); ++i) {
-			// The normal geometry writer validates native source bindings and
-			// mapping round trips on an isolated document. Only the final combined
-			// replacement below becomes user history or propagates linked copies.
-			auto copy = *document;
-			if (!replaceLevelMapBrushGeometry(&copy,before->id,draft.brushes[i],&problem)) {
+			// Prepare the rewritten brush directly against the read-only source
+			// document without deep-cloning the whole map or running linked-group
+			// propagation per brush.
+			LevelMapUndoCommand prepared;
+			bool hasChange = false;
+			if (!prepareReplaceBrushGeometryCommand(document, before->id, draft.brushes[i], &prepared, &hasChange, &problem)) {
 				if (error) { *error = QCoreApplication::translate("LevelBrushExtrusion","Brush %1: %2").arg(before->id).arg(problem); } return false;
 			}
-			const auto* written = brushById(&copy,before->id);
-			auto parsed = written ? parsedNewBrush(copy,brushTextNow(copy,*written)) : std::nullopt;
+			std::optional<LevelMapBrush> parsed = hasChange && !prepared.brushResults.isEmpty()
+				? std::optional<LevelMapBrush>(prepared.brushResults.first())
+				: parsedNewBrush(*document, brushTextNow(*document, *before));
 			if (!parsed || !levelBrushTopology(*parsed,&topology,&problem)) { return failExtrusion(QT_TRANSLATE_NOOP("LevelBrushExtrusion","The extruded brush could not round-trip its native geometry.")); }
 			if (i && nextId > std::numeric_limits<int>::max()) { return failExtrusion(QT_TRANSLATE_NOOP("LevelBrushExtrusion","No brush identifiers remain for a split extrusion.")); }
 			parsed->id = i == 0 ? before->id : static_cast<int>(nextId++); parsed->entityId = before->entityId;
+			parsed->selected = false;
+			if (i > 0) { parsed->spliceLine = 0; parsed->spliceBrushId = -1; }
 			if (i == draft.activeBrush) {
 				// Native writers may insert a new cap beside its donor source line.
 				// Resolve the selected plane after that round trip, not by its old
@@ -17342,14 +17459,16 @@ bool commitLevelSceneState(LevelMapDocument* document, const LevelSceneState& st
 }
 
 detail::LevelMapHistoryScope::LevelMapHistoryScope(LevelMapDocument& document)
-	: m_document(document), m_limit(document.undoLimit)
+	: m_document(document), m_limit(document.undoLimit), m_budget(document.undoMemoryBudgetBytes)
 {
 	m_document.undoLimit = std::numeric_limits<int>::max();
+	m_document.undoMemoryBudgetBytes = 0;
 }
 
 detail::LevelMapHistoryScope::~LevelMapHistoryScope()
 {
 	m_document.undoLimit = m_limit;
+	m_document.undoMemoryBudgetBytes = m_budget;
 	trimUndoHistory(&m_document);
 }
 
@@ -17621,6 +17740,7 @@ QString classNameProblem(const QString& name)
 bool runAsOneStep(LevelMapDocument* document, const QString& description, const QString& undoDescription,
 	const QVector<std::function<bool(QString*)>>& steps, QString* error)
 {
+	detail::LevelMapHistoryScope scope(*document);
 	const quint64 revision = document->revision;
 	int done = 0;
 	for (const auto& step : steps) {
@@ -19157,7 +19277,7 @@ bool levelMapUsesFaceFlags(const LevelMapDocument& document)
 	if (document.format != LevelMapFormat::QuakeMap) {
 		return false;
 	}
-	if (document.originalText.section(QLatin1Char('\n'), 0, 0).trimmed() == QString::fromLatin1(kQuake2MapTargetHeader).trimmed()) {
+	if (quakeMapDeclaredGame(document.originalText) == QuakeMapDeclaredGame::Quake2) {
 		return true;
 	}
 	for (const LevelMapBrush& brush : document.brushes) {
@@ -19419,6 +19539,10 @@ bool intersectLevelMapSelection(LevelMapDocument* document, QString* error)
 	for (const LevelMapBrush& brush : document->brushes) {
 		nextId = std::max(nextId, brush.id + 1);
 	}
+	MapBrushGeometry shape = solveBrushGeometry(current.faces, current.id, current.entityId);
+	if (!shape.solved) {
+		return fail(QCoreApplication::translate("SlopStudioLevelMap", "The selected brushes do not overlap."));
+	}
 	for (int step = 1; step < order.size(); ++step) {
 		const LevelMapBrush& other = document->brushes.at(order.at(step));
 		const MapBrushGeometry cutter = solveBrushGeometry(other.faces, other.id, other.entityId);
@@ -19428,10 +19552,6 @@ bool intersectLevelMapSelection(LevelMapDocument* document, QString* error)
 		for (const MapFacePolygon& polygon : cutter.faces) {
 			if (!polygon.isValid() || polygon.faceIndex < 0 || polygon.faceIndex >= other.faces.size()) {
 				continue;
-			}
-			const MapBrushGeometry shape = solveBrushGeometry(current.faces, current.id, current.entityId);
-			if (!shape.solved) {
-				return fail(QCoreApplication::translate("SlopStudioLevelMap", "The selected brushes do not overlap."));
 			}
 			// Corners beyond the cutting plane decide: none means it does not cut,
 			// all means nothing is left.
@@ -19462,6 +19582,10 @@ bool intersectLevelMapSelection(LevelMapDocument* document, QString* error)
 			cut->id = nextId++;
 			cut->entityId = entityId;
 			current = *cut;
+			shape = solveBrushGeometry(current.faces, current.id, current.entityId);
+			if (!shape.solved) {
+				return fail(QCoreApplication::translate("SlopStudioLevelMap", "The selected brushes do not overlap."));
+			}
 			cutAny = true;
 		}
 	}
@@ -19550,6 +19674,16 @@ bool contains(const LevelMapVec3& low, const LevelMapVec3& high, const LevelMapV
 
 bool alignLevelMapSelection(LevelMapDocument* document, int axis, LevelMapAlignEdge edge, int* moved, QString* error)
 {
+	int stagedMoved = 0;
+	if (const auto guarded = guardLevelSceneEdit(document, error, [&](LevelMapDocument* candidate) {
+			return alignLevelMapSelection(candidate, axis, edge, &stagedMoved, error);
+		});
+		guarded.has_value()) {
+		if (*guarded && moved) {
+			*moved = stagedMoved;
+		}
+		return *guarded;
+	}
 	if (error) {
 		error->clear();
 	}
@@ -19566,7 +19700,8 @@ bool alignLevelMapSelection(LevelMapDocument* document, int axis, LevelMapAlignE
 		return fail(QT_TRANSLATE_NOOP("SlopStudioLevelMap", "Align along X, Y or Z."));
 	}
 	const bool doom = document->format == LevelMapFormat::DoomWad;
-	if (doom && axis == 2) {
+	const bool udmf = doom && document->doomFormat == LevelMapDoomFormat::Udmf;
+	if (doom && document->doomFormat == LevelMapDoomFormat::Doom && axis == 2) {
 		return fail(QT_TRANSLATE_NOOP("SlopStudioLevelMap", "Doom things have no height to align."));
 	}
 	struct Item {
@@ -19633,8 +19768,8 @@ bool alignLevelMapSelection(LevelMapDocument* document, int axis, LevelMapAlignE
 		const double current = edge == LevelMapAlignEdge::Minimum
 			? coordinateOf(item.mins, axis)
 			: (edge == LevelMapAlignEdge::Maximum ? coordinateOf(item.maxs, axis) : (coordinateOf(item.mins, axis) + coordinateOf(item.maxs, axis)) / 2.0);
-		// Doom keeps whole units.
-		const double delta = doom ? std::round(target - current) : target - current;
+		// Binary Doom/Hexen keeps whole units; UDMF keeps fractional coordinates.
+		const double delta = (doom && !udmf) ? std::round(target - current) : target - current;
 		if (std::abs(delta) < 1e-9) {
 			continue;
 		}
@@ -19648,7 +19783,7 @@ bool alignLevelMapSelection(LevelMapDocument* document, int axis, LevelMapAlignE
 	if (count > 0
 		&& !runAsOneStep(document, QCoreApplication::translate("SlopStudioLevelMap", "Align %n object(s)", nullptr, count),
 			QCoreApplication::translate("SlopStudioLevelMap", "Put %n aligned object(s) back", nullptr, count), steps, error)) {
-		document->selection = selection;
+		setLevelMapSelection(document, selection);
 		return false;
 	}
 	setLevelMapSelection(document, selection);

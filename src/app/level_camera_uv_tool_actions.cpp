@@ -27,8 +27,8 @@
 #include <QSignalBlocker>
 #include <QStatusBar>
 
+#include <array>
 #include <cmath>
-#include <cstring>
 #include <limits>
 
 namespace slopstudio {
@@ -42,16 +42,6 @@ bool quakeFamily(const LevelMapDocument& document)
 QString materialKey(QString name)
 {
 	return name.trimmed().replace(QLatin1Char('\\'), QLatin1Char('/')).toCaseFolded();
-}
-
-// A camera vertex's exact position, to find the patch point it came from.
-QByteArray positionKey(const ModelVec3& p)
-{
-	QByteArray key(12, Qt::Uninitialized);
-	std::memcpy(key.data(), &p.x, 4);
-	std::memcpy(key.data() + 4, &p.y, 4);
-	std::memcpy(key.data() + 8, &p.z, 4);
-	return key;
 }
 
 } // namespace
@@ -128,6 +118,7 @@ void ApplicationShell::setLevelCameraUvTool(bool enabled)
 	// The UV tool replaces the camera's resize box while it is on.
 	refreshLevelCameraResize();
 	if (m_levelMap3D) {
+		m_levelMap3D->setExternalToolHudTag(m_levelUvToolOn ? tr("UV Tool") : QString());
 		m_levelMap3D->setControlsHelp(levelCameraControlsHelp());
 		m_levelMap3D->update();
 	}
@@ -153,6 +144,7 @@ void ApplicationShell::refreshLevelCameraUvTool()
 		}
 		if (m_levelMap3D) {
 			m_levelMap3D->clearTexCoordPreview();
+			m_levelMap3D->setExternalToolHudTag({});
 			m_levelMap3D->setControlsHelp(levelCameraControlsHelp());
 		}
 	}
@@ -240,6 +232,7 @@ void ApplicationShell::refreshLevelCameraUvTool()
 		}
 	}
 	if (m_levelMap3D) {
+		m_levelMap3D->setExternalToolHudTag(m_levelUvToolOn ? tr("UV Tool") : QString());
 		m_levelMap3D->setControlsHelp(levelCameraControlsHelp());
 		m_levelMap3D->update();
 	}
@@ -317,15 +310,36 @@ void ApplicationShell::previewLevelCameraUvToolDrag()
 	if (layout.isPatch()) {
 		const QVector<QVector<LevelMapVec3>> grid = tessellatePatchMesh(preview.patch, 3);
 		const QVector<QVector<QPointF>> uv = tessellatePatchTexCoords(preview.patch, 3);
-		QHash<QByteArray, QPointF> lookup;
-		for (qsizetype row = 0; row < grid.size() && row < uv.size(); ++row) {
-			for (qsizetype column = 0; column < grid[row].size() && column < uv[row].size(); ++column) {
-				const LevelMapVec3& p = grid[row][column];
-				lookup.insert(positionKey({static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z)}), uv[row][column]);
+		// Emit per-triangle UV corners in the exact quad triangulation order used by
+		// buildLevelPreviewMesh() (map_preview_mesh.cpp), so seams where two corners
+		// share a 3D coordinate keep distinct UVs instead of smearing.
+		QVector<std::array<QPointF, 3>> triangleUvs;
+		if (grid.size() >= 2 && uv.size() == grid.size()) {
+			triangleUvs.reserve(m_levelUvToolTriangles.size());
+			for (qsizetype row = 0; row + 1 < grid.size(); ++row) {
+				const qsizetype columns = std::min(grid.at(row).size(), grid.at(row + 1).size());
+				const bool rowValid = uv.at(row).size() == grid.at(row).size() && uv.at(row + 1).size() == grid.at(row + 1).size();
+				for (qsizetype column = 0; column + 1 < columns; ++column) {
+					if (rowValid) {
+						const QPointF c0 = uv.at(row).at(column);
+						const QPointF c1 = uv.at(row).at(column + 1);
+						const QPointF c2 = uv.at(row + 1).at(column + 1);
+						const QPointF c3 = uv.at(row + 1).at(column);
+						triangleUvs.append({c0, c1, c2});
+						triangleUvs.append({c0, c2, c3});
+					} else {
+						const QPointF nan(std::numeric_limits<double>::quiet_NaN(), 0);
+						triangleUvs.append({nan, nan, nan});
+						triangleUvs.append({nan, nan, nan});
+					}
+				}
 			}
 		}
-		m_levelMap3D->setTexCoordPreview(m_levelUvToolTriangles, [lookup](const ModelVec3& position) {
-			return lookup.value(positionKey(position), QPointF(std::numeric_limits<double>::quiet_NaN(), 0));
+		m_levelMap3D->setTexCoordPreview(m_levelUvToolTriangles, [triangleUvs](int triangleOffset, int cornerIndex, const ModelVec3&) {
+			if (triangleOffset >= 0 && triangleOffset < triangleUvs.size() && cornerIndex >= 0 && cornerIndex < 3) {
+				return triangleUvs.at(triangleOffset)[static_cast<size_t>(cornerIndex)];
+			}
+			return QPointF(std::numeric_limits<double>::quiet_NaN(), 0);
 		});
 	} else {
 		const LevelTextureProjection projection = levelTextureProjection(preview.face);
@@ -410,10 +424,25 @@ bool ApplicationShell::handleLevelCameraUvToolEvent(QEvent* event)
 		return false;
 	}
 	LevelCameraUvTool& tool = *m_levelUvTool;
+	const auto cancelActiveDrag = [&]() {
+		if (!tool.dragging()) {
+			return;
+		}
+		tool.cancelDrag();
+		m_levelMap3D->clearTexCoordPreview();
+		m_levelMap3D->update();
+	};
 	switch (event->type()) {
 	case QEvent::MouseButtonPress: {
 		const auto* mouse = static_cast<QMouseEvent*>(event);
-		if (mouse->button() != Qt::LeftButton || tool.dragging() || m_levelMap3D->isLooking()) {
+		if (tool.dragging()) {
+			if (mouse->button() != Qt::LeftButton) {
+				cancelActiveDrag();
+				statusBar()->showMessage(tr("The UV tool put the texture back."), 4000);
+			}
+			return true;
+		}
+		if (mouse->button() != Qt::LeftButton || m_levelMap3D->isLooking()) {
 			return false;
 		}
 		// Alt skews; other modifiers keep the camera's own gestures.
@@ -454,12 +483,16 @@ bool ApplicationShell::handleLevelCameraUvToolEvent(QEvent* event)
 	case QEvent::MouseMove: {
 		const auto* mouse = static_cast<QMouseEvent*>(event);
 		if (tool.dragging()) {
+			if (!mouse->buttons().testFlag(Qt::LeftButton)) {
+				cancelActiveDrag();
+				return false;
+			}
 			if (tool.updateDrag(mouse->position(), mouse->modifiers())) {
 				previewLevelCameraUvToolDrag();
 			}
 			return true;
 		}
-		if (mouse->buttons() == Qt::NoButton) {
+		if (mouse->buttons() == Qt::NoButton && !m_levelMap3D->isLooking()) {
 			const LevelCameraUvTool::Hit hit = tool.hitAt(mouse->position(), mouse->modifiers() & ~Qt::KeypadModifier);
 			if (!(hit == tool.hover())) {
 				tool.setHover(hit);
@@ -487,9 +520,27 @@ bool ApplicationShell::handleLevelCameraUvToolEvent(QEvent* event)
 			m_levelMap3D->update();
 		}
 		return false;
+	case QEvent::FocusOut:
+	case QEvent::WindowDeactivate:
+	case QEvent::UngrabMouse:
+	case QEvent::Hide:
+	case QEvent::EnabledChange:
+		cancelActiveDrag();
+		if (tool.hover().handle != LevelUvToolHandle::None) {
+			tool.setHover({});
+			m_levelMap3D->update();
+		}
+		return false;
 	case QEvent::ShortcutOverride:
 	case QEvent::KeyPress: {
 		auto* key = static_cast<QKeyEvent*>(event);
+		if (event->type() == QEvent::KeyPress && tool.dragging()
+			&& (key->key() == Qt::Key_Shift || key->key() == Qt::Key_Control)) {
+			if (tool.updateDragModifiers(key->modifiers())) {
+				previewLevelCameraUvToolDrag();
+			}
+			return false;
+		}
 		if (key->key() != Qt::Key_Escape || key->modifiers() != Qt::NoModifier) {
 			return false;
 		}
@@ -497,15 +548,22 @@ bool ApplicationShell::handleLevelCameraUvToolEvent(QEvent* event)
 		if (event->type() == QEvent::KeyPress) {
 			if (tool.dragging()) {
 				// Escape puts the texture back and leaves no step.
-				tool.cancelDrag();
-				m_levelMap3D->clearTexCoordPreview();
-				m_levelMap3D->update();
+				cancelActiveDrag();
 				statusBar()->showMessage(tr("The UV tool put the texture back."), 4000);
 			} else {
 				chooseLevelTool(QStringLiteral("select"));
 			}
 		}
 		return true;
+	}
+	case QEvent::KeyRelease: {
+		const auto* key = static_cast<QKeyEvent*>(event);
+		if (tool.dragging() && (key->key() == Qt::Key_Shift || key->key() == Qt::Key_Control)) {
+			if (tool.updateDragModifiers(key->modifiers())) {
+				previewLevelCameraUvToolDrag();
+			}
+		}
+		return false;
 	}
 	default:
 		break;

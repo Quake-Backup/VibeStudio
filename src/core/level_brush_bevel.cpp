@@ -183,6 +183,12 @@ bool pruneAndValidateBrush(LevelMapBrush* brush, LevelBrushTopology* outTopology
 	brush->maxs = topology.geometry.maxs;
 	brush->boundsSolved = true;
 	brush->faceCount = static_cast<int>(brush->faces.size());
+	brush->textureNames.clear();
+	for (const LevelMapBrushFace& face : std::as_const(brush->faces)) {
+		if (!face.textureName.trimmed().isEmpty() && !brush->textureNames.contains(face.textureName)) {
+			brush->textureNames.push_back(face.textureName);
+		}
+	}
 	brush->geometryDirty = true;
 	if (outTopology) {
 		*outTopology = std::move(topology);

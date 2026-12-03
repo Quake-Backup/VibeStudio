@@ -39,6 +39,7 @@ enum class LevelHealthIssueKind {
 	MissingWallTexture,
 	UnusedVertex,
 	UnusedSector,
+	LinedefFlagMismatch,
 };
 
 struct LevelHealthIssue {
@@ -86,18 +87,20 @@ struct LevelHealthReport {
 struct LevelHealthRepairReport {
 	int fixedIssues = 0;
 	int deletedObjects = 0;
+	int prunedBrushes = 0;
 	int roundedObjects = 0;
 	int resetFaces = 0;
 	int unifiedBrushes = 0;
 	int removedGroups = 0;
 	int repairedSectors = 0;
 	int repairedTextures = 0;
+	int repairedLinedefs = 0;
 	QStringList summaryLines;
 	QStringList skipped;
 	[[nodiscard]] bool changed() const
 	{
-		return fixedIssues > 0 || deletedObjects > 0 || roundedObjects > 0 || resetFaces > 0 || unifiedBrushes > 0 || removedGroups > 0
-			|| repairedSectors > 0 || repairedTextures > 0;
+		return fixedIssues > 0 || deletedObjects > 0 || prunedBrushes > 0 || roundedObjects > 0 || resetFaces > 0 || unifiedBrushes > 0
+			|| removedGroups > 0 || repairedSectors > 0 || repairedTextures > 0 || repairedLinedefs > 0;
 	}
 };
 

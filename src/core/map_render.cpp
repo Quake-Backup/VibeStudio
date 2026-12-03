@@ -622,7 +622,6 @@ void collectQuakeScene(const LevelMapDocument& document, const MapRenderOptions&
 			ownsGeometry.insert(brush.entityId, true);
 		}
 		for (const LevelMapPatch& patch : document.patches) {
-		if (hidden.contains(levelMapSelectionRefId({LevelMapSelectionKind::QuakePatch, patch.id}))) { continue; }
 			ownsGeometry.insert(patch.entityId, true);
 		}
 		for (const LevelMapEntity& entity : document.entities) {
@@ -837,10 +836,13 @@ QString renderLevelMapSvg(const LevelMapDocument& document, const MapRenderOptio
 	const RenderPalette palette = paletteFor(options.darkBackground, options.highContrast);
 
 	RenderScene scene;
+	const bool isDoom = document.format == LevelMapFormat::DoomWad;
 	if (documentHasDoomGeometry(document)) {
 		collectDoomScene(document, options, &scene);
 	}
-	if (!document.brushes.isEmpty() || !document.patches.isEmpty() || !document.entities.isEmpty()) {
+	// Doom documents mirror doomThings into document.entities for property/editor
+	// lookups; never re-collect them as Quake point entities in SVG exports.
+	if (!isDoom && (!document.brushes.isEmpty() || !document.patches.isEmpty() || !document.entities.isEmpty())) {
 		collectQuakeScene(document, options, &scene);
 	}
 	if (scene.unprojectedBrushCount > 0) {
@@ -1086,11 +1088,21 @@ QString renderLevelMapSvg(const LevelMapDocument& document, const MapRenderOptio
 	// Target links, under the entity markers so each arrowhead stops at one.
 	// A dashed line removes its target (killtarget); a solid one fires it.
 	if (options.showTargetLinks) {
+		const QSet<QString> hidden = levelMapHiddenObjects(document);
 		QString links;
 		const double linkWidth = 1.4 * contrastBoost;
 		for (const LevelMapTargetLink& link : levelMapTargetLinks(document)) {
-			const QPointF from = view.toPixel(projectVec3(link.from, options.projection));
-			const QPointF to = view.toPixel(projectVec3(link.to, options.projection));
+			if (hidden.contains(levelMapSelectionRefId({LevelMapSelectionKind::Entity, link.sourceEntityId}))
+				|| hidden.contains(levelMapSelectionRefId({LevelMapSelectionKind::Entity, link.targetEntityId}))) {
+				continue;
+			}
+			const QPointF fromWorld = projectVec3(link.from, options.projection);
+			const QPointF toWorld = projectVec3(link.to, options.projection);
+			if (!finitePoint(fromWorld) || !finitePoint(toWorld)) {
+				continue;
+			}
+			const QPointF from = view.toPixel(fromWorld);
+			const QPointF to = view.toPixel(toWorld);
 			const QPointF span = to - from;
 			const double length = std::hypot(span.x(), span.y());
 			if (length < 12.0) {

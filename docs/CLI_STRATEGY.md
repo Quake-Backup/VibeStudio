@@ -4135,3 +4135,23 @@ shortcut are not yet wired; this route remains Partial. See the
   preserve unrelated bits, classname tags honour their configured texture,
   and one undo transaction contains the change and linked updates. JSON
   reports the tag, choices, enable/disable state and safe-save result.
+
+### Map health repair, brush bevels, and patch split/merge
+
+- `map repair <map> [--grid N] [--kind KIND ...] [--include-ignored] [--ignore ID ...] [--unignore ID ...] [--output <path>] [--dry-run] [--overwrite] [--json]`
+  runs the shared Map Health validators and one-undo auto-fixes (`core/level_map_health`),
+  including duplicate/micro/degenerate brushes, redundant-plane pruning,
+  off-grid vertices, broken texture axes, mixed brush content flags, empty brush
+  entities, empty groups, objects outside soft bounds, and Doom/Hexen/UDMF
+  two-sided linedef flag mismatches. Without `--output`, reports issues without
+  modifying the map; with `--output`, applies matching automatic fixes in one
+  undo transaction and saves.
+- `map bevel <map> --brush ID|--object brush:ID|entity:ID [--distance N] [--segments 1..6] [--corners] [--edge N ...] [--material <name>] --output <path> [--dry-run] [--overwrite] [--json]`
+  chamfers or rounds Quake-family brush edges through `bevelLevelMapBrushes`,
+  preserving the map's face dialect in one undo step.
+- `map split-patch <map> --patch ID|--object patch:ID|entity:ID [--axis rows|columns] [--index N] --output <path> [--dry-run] [--overwrite] [--json]`
+  splits a quadratic patch (`>= 5` control points on the split axis) along an
+  even seam into two exact patches in one undo step.
+- `map merge-patches <map> --patch ID ...|--object patch:ID ... [--tolerance N] --output <path> [--dry-run] [--overwrite] [--json]`
+  merges 2 to 16 adjacent patches sharing a boundary edge within tolerance
+  while preserving the first patch's facing and Quake III's 31-point limit.

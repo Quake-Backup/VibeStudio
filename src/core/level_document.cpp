@@ -309,6 +309,24 @@ bool createLevelMap(const LevelMapCreateRequest& request, LevelMapDocument* docu
 			if (!readLevelUdmfText(textMapBytes, &result, error)) {
 				return false;
 			}
+			result.entities.clear();
+			for (const LevelMapDoomThing& thing : std::as_const(result.doomThings)) {
+				LevelMapEntity entity;
+				entity.id = thing.id;
+				entity.className = QStringLiteral("thing:%1").arg(thing.type);
+				entity.origin = {thing.x, thing.y, thing.z, true};
+				entity.properties = {
+					{QStringLiteral("type"), QString::number(thing.type), 0},
+					{QStringLiteral("angle"), QString::number(thing.angle), 0},
+					{QStringLiteral("flags"), QString::number(thing.flags), 0},
+					{QStringLiteral("origin"),
+						QStringLiteral("%1 %2 %3").arg(QString::number(thing.x, 'g', 17), QString::number(thing.y, 'g', 17), QString::number(thing.z, 'g', 17)),
+						0},
+					{QStringLiteral("x"), QString::number(thing.x, 'g', 17), 0},
+					{QStringLiteral("y"), QString::number(thing.y, 'g', 17), 0},
+				};
+				result.entities.push_back(std::move(entity));
+			}
 		} else {
 			result.doomFormat = hexen ? LevelMapDoomFormat::Hexen : LevelMapDoomFormat::Doom;
 			result.doomArchiveLumps << LevelMapWadSourceLump{result.mapName, {}};

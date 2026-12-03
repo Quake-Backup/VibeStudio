@@ -1,5 +1,6 @@
 #include "app/level_vertex_insertion.h"
 #include "app/level_component_trace.h"
+#include "app/studio_theme.h"
 #include <QApplication>
 #include <QPainter>
 #include <cmath>
@@ -96,7 +97,11 @@ QString LevelVertexInsertion::summary() const
 void LevelVertexInsertion::paint(QPainter& painter,const LevelComponentGizmoFrame& frame,bool highContrast) const
 {
 	if (!m_hit.position.valid || !frame.project) { return; }
-	painter.save(); const QColor colour = highContrast ? QColor(Qt::yellow) : QColor(120,235,210);
+	painter.save();
+	const StudioThemeTokens& theme = currentStudioTheme();
+	const QColor colour = highContrast ? (theme.light ? QColor(145, 70, 0) : QColor(Qt::yellow))
+									   : (theme.light ? QColor(0, 122, 118) : QColor(120, 235, 210));
+	const QColor outline = theme.light ? QColor(255, 255, 255) : QColor(Qt::black);
 	painter.setPen(QPen(colour,highContrast ? 3 : 2,Qt::DashLine));
 	for (const auto& edge : m_edges) { const auto a = frame.project(edge.first),b = frame.project(edge.second); if (finite(a) && finite(b)) { painter.drawLine(a,b); } }
 	if (m_active) { paintLevelComponentTrace(painter,frame,m_frame.worldAxes ? m_axisDrag.traceOrigin() : m_hit.position,m_position,
@@ -104,7 +109,7 @@ void LevelVertexInsertion::paint(QPainter& painter,const LevelComponentGizmoFram
 	const auto point = frame.project(m_position);
 	if (finite(point)) {
 		const QPolygonF diamond{point+QPointF(0,-8),point+QPointF(8,0),point+QPointF(0,8),point+QPointF(-8,0)};
-		painter.setPen(QPen(Qt::black,5)); painter.setBrush(Qt::black); painter.drawPolygon(diamond);
+		painter.setPen(QPen(outline,5)); painter.setBrush(outline); painter.drawPolygon(diamond);
 		painter.setPen(QPen(colour,2)); painter.drawPolygon(diamond);
 		painter.drawLine(point+QPointF(-4,0),point+QPointF(4,0)); painter.drawLine(point+QPointF(0,-4),point+QPointF(0,4));
 		if (!m_error.isEmpty()) { painter.drawText(point+QPointF(12,4),QStringLiteral("!")); }

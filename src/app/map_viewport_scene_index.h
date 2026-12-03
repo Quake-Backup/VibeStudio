@@ -44,6 +44,7 @@ private:
 	QHash<int, qsizetype> m_brushes;
 	QHash<int, qsizetype> m_sectors;
 	std::array<BrushGrid, 3> m_brushGrids;
+	QVector<qsizetype> m_unsolvedBrushes;
 	bool m_hasBrushGrid = false;
 };
 

@@ -6,6 +6,7 @@
 #include "app/level_entity_property_delegate.h"
 #include "app/level_object_list.h"
 #include "app/level_object_model.h"
+#include "app/level_texture_audit_panel.h"
 #include "app/level_transform_layout.h"
 #include "app/level_visibility_tree.h"
 #include "app/map_viewport.h"
@@ -49,6 +50,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QLocale>
 #include <QPushButton>
 #include <QScopedValueRollback>
 #include <QShortcut>
@@ -68,6 +70,72 @@ namespace slopstudio {
 namespace {
 // On each Transform field: the value refreshLevelTransformPanel() gave it.
 constexpr char kLevelTransformShownProperty[] = "levelTransformShown";
+
+// Compact QDoubleSpinBox for XYZ transform inputs: hides spin arrows to fit
+// three columns at default sidebar width, strips redundant trailing zeros using
+// the widget's active locale (supporting Arabic/RTL locales), and evaluates
+// simple inline math expressions like "128/2" or "64+16".
+class CleanAxisSpinBox final : public QDoubleSpinBox {
+public:
+	explicit CleanAxisSpinBox(QWidget* parent = nullptr)
+		: QDoubleSpinBox(parent)
+	{
+		setButtonSymbols(QAbstractSpinBox::NoButtons);
+	}
+
+	QString textFromValue(double value) const override
+	{
+		if (std::abs(value) < 1e-12) {
+			value = 0.0;
+		}
+		QString text = locale().toString(value, 'f', decimals());
+		const QString dec = locale().decimalPoint();
+		if (!dec.isEmpty() && text.contains(dec)) {
+			const QString zero = locale().zeroDigit();
+			while (!zero.isEmpty() && text.endsWith(zero)) {
+				text.chop(zero.size());
+			}
+			if (text.endsWith(dec)) {
+				text.chop(dec.size());
+			}
+		}
+		return text;
+	}
+
+	QValidator::State validate(QString& input, int& pos) const override
+	{
+		const QValidator::State native = QDoubleSpinBox::validate(input, pos);
+		if (native != QValidator::Invalid) {
+			return native;
+		}
+		double evaluated = 0.0;
+		if (evaluateStudioMathExpression(input, &evaluated)) {
+			return QValidator::Acceptable;
+		}
+		for (const QChar ch : input) {
+			if (!ch.isDigit() && !ch.isSpace() && ch != QLatin1Char('+') && ch != QLatin1Char('-')
+				&& ch != QLatin1Char('*') && ch != QLatin1Char('/') && ch != QLatin1Char('(')
+				&& ch != QLatin1Char(')') && ch != QLatin1Char('.') && ch != QLatin1Char(',')) {
+				return QValidator::Invalid;
+			}
+		}
+		return QValidator::Intermediate;
+	}
+
+	double valueFromText(const QString& text) const override
+	{
+		bool ok = false;
+		const double parsed = locale().toDouble(text.trimmed(), &ok);
+		if (ok) {
+			return parsed;
+		}
+		double evaluated = 0.0;
+		if (evaluateStudioMathExpression(text, &evaluated)) {
+			return std::clamp(evaluated, minimum(), maximum());
+		}
+		return QDoubleSpinBox::valueFromText(text);
+	}
+};
 
 // Gives each row of a word-wrapped list the height of its text wrapped at
 // the list's width, and the list the height of its rows. The view's own
@@ -1180,7 +1248,7 @@ QWidget* ApplicationShell::buildLevelTransformPanel()
 	LevelTransformLayout::Labels headings;
 	LevelTransformLayout::Fields fields;
 	const auto field = [this](bool size, int axis) {
-		auto* spin = new QDoubleSpinBox;
+		auto* spin = new CleanAxisSpinBox;
 		spin->setObjectName(QStringLiteral("levelTransform%1%2").arg(size ? QStringLiteral("Size") : QStringLiteral("Centre")).arg(QChar(u'X' + axis)));
 		spin->setRange(size ? 0.0 : -131072.0, 131072.0);
 		spin->setDecimals(2);
@@ -1190,8 +1258,8 @@ QWidget* ApplicationShell::buildLevelTransformPanel()
 		styleAxisSpinBox(spin, QStringList {QStringLiteral("x"), QStringLiteral("y"), QStringLiteral("z")}.at(axis), QString(), 2);
 		const QString axisName = QStringList {tr("X"), tr("Y"), tr("Z")}.at(axis);
 		spin->setAccessibleName(size ? tr("Size along %1").arg(axisName) : tr("Centre %1").arg(axisName));
-		spin->setToolTip(size ? tr("The selection's size along %1, in map units. A new size keeps its lower corner where it is.").arg(axisName)
-							  : tr("Where the middle of the selection is along %1, in map units. A new value moves it there.").arg(axisName));
+		spin->setToolTip(size ? tr("The selection's size along %1, in map units (supports expressions like 128/2). A new size keeps its lower corner where it is.").arg(axisName)
+							  : tr("Where the middle of the selection is along %1, in map units (supports expressions like 64+16). A new value moves it there.").arg(axisName));
 		spin->setAccessibleDescription(spin->toolTip());
 		connect(spin, &QDoubleSpinBox::editingFinished, this, [this, size, axis]() { applyLevelTransformField(size, axis); });
 		(size ? m_levelSizeFields : m_levelPositionFields)[axis] = spin;
@@ -1260,9 +1328,13 @@ void ApplicationShell::refreshLevelTransformPanel()
 		size->setProperty(kLevelTransformShownProperty, size->value());
 	}
 	const int count = static_cast<int>(m_levelMapDocument.selection.size());
-	m_levelTransformNote->setText(!bounded ? tr("Select objects to see and set where they are and how big.")
-										   : (resizable ? tr("%n object(s). Type a centre to move them there, or a size to resize them.", nullptr, count)
-														: tr("%n object(s). Type a centre to move them there.", nullptr, count)));
+	m_levelTransformNote->setText(!bounded ? tr("Select objects to edit bounds.")
+										   : (resizable ? tr("%n object(s) selected", nullptr, count)
+														: tr("%n object(s) (position only)", nullptr, count)));
+	m_levelTransformNote->setToolTip(!bounded ? tr("Select objects to inspect and set their centre and size.")
+											  : (resizable ? tr("Type a centre to move the selection, or a size to resize it.")
+														   : tr("Type a centre to move the selection.")));
+	m_levelTransformNote->setAccessibleDescription(m_levelTransformNote->toolTip());
 	if (m_levelTransformSection) {
 		m_levelTransformSection->setBadge(bounded ? QString::number(count) : QString());
 	}
@@ -1327,8 +1399,19 @@ void ApplicationShell::refreshLevelSidebarBadges()
 	const bool hasMap = m_levelMapDocument.format != LevelMapFormat::Unknown;
 	badge(QStringLiteral("outliner"), hasMap && m_levelMapObjects ? m_levelMapObjects->objectModel()->objectCount() : 0);
 	int problems = 0;
+	if (!m_leakTrailPath.isEmpty()) {
+		++problems;
+	}
 	for (const LevelMapIssue& issue : std::as_const(m_levelMapDocument.issues)) {
 		problems += issue.severity != LevelMapIssueSeverity::Info ? 1 : 0;
+	}
+	for (const LevelHealthIssue& issue : std::as_const(m_levelHealthReport.issues)) {
+		if (!issue.ignored && issue.severity != LevelMapIssueSeverity::Info) {
+			++problems;
+		}
+	}
+	if (m_levelTextureAudit && m_levelTextureAudit->result().has_value()) {
+		problems += m_levelTextureAudit->result()->missingCount;
 	}
 	problems += m_entityDefinitions.isEmpty() ? 0 : m_entityValidation.issueCount;
 	problems += levelMapScriptProblemCount();

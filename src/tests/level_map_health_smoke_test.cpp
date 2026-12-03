@@ -1,3 +1,4 @@
+#include "core/level_document.h"
 #include "core/level_map.h"
 #include "core/level_map_health.h"
 #include "core/level_scene.h"
@@ -167,13 +168,15 @@ int main(int argc, char** argv)
 	ok &= expect(repairReport.roundedObjects >= 1, "rounded off-grid brush", QString::number(repairReport.roundedObjects));
 	ok &= expect(repairReport.resetFaces >= 1, "reset broken texture axis face", QString::number(repairReport.resetFaces));
 	ok &= expect(repairReport.unifiedBrushes >= 1, "unified mixed brush content flags", QString::number(repairReport.unifiedBrushes));
+	ok &= expect(repairReport.prunedBrushes >= 1, "pruned redundant brush planes", QString::number(repairReport.prunedBrushes));
 
 	const LevelHealthReport afterRepair = analyzeLevelMapHealth(doc);
 	const QSet<QString> remainingKinds = issueKinds(afterRepair);
 	ok &= expect(afterRepair.fixableCount == 0, "zero fixable issues remain after repair",
 		QStringList(remainingKinds.cbegin(), remainingKinds.cend()).join(QStringLiteral(", ")));
-	ok &= expect(remainingKinds.contains(QStringLiteral("redundant-planes")), "non-fixable redundant-planes still reported");
+	ok &= expect(!remainingKinds.contains(QStringLiteral("redundant-planes")), "redundant-planes were pruned by repair");
 	ok &= expect(remainingKinds.contains(QStringLiteral("outside-soft-bounds")), "non-fixable outside-soft-bounds still reported");
+	ok &= expect(!setLevelMapHealthIssueIgnored(nullptr, QStringLiteral("x"), true, &error), "null document rejected safely by setLevelMapHealthIssueIgnored");
 
 	// Undo restores every single issue; redo reapplies all fixes.
 	ok &= expect(undoLevelMapEdit(&doc, &error), "undo map health repair", error);
@@ -209,6 +212,40 @@ int main(int argc, char** argv)
 	ok &= expect(loadLevelMap({savedPath}, &reloaded, &error), "reload saved map", error);
 	ok &= expect(levelMapIgnoredHealthIssues(reloaded).contains(outsideId), "ignored health issue persists after save & reload");
 	ok &= expect(analyzeLevelMapHealth(reloaded).fixableCount == 0, "reloaded map stays clean of fixable issues");
+
+	// Doom binary & UDMF LinedefFlagMismatch validation and auto-fix.
+	{
+		LevelMapCreateRequest doomOpts;
+		doomOpts.game = QStringLiteral("doom2");
+		doomOpts.mapName = QStringLiteral("MAP01");
+		LevelMapDocument doomDoc;
+		ok &= expect(createLevelMap(doomOpts, &doomDoc, &error), "create starter Doom map for flag-mismatch check", error);
+		if (!doomDoc.doomLinedefs.isEmpty()) {
+			// Mark a 1-sided linedef with the two-sided flag (0x0004) so it mismatches.
+			ok &= expect(setLevelMapLinedefProperty(&doomDoc, doomDoc.doomLinedefs.first().id, QStringLiteral("flags"), QStringLiteral("4"), &error),
+				"inject stray two-sided flag on 1-sided linedef", error);
+			const LevelHealthReport doomReport = analyzeLevelMapHealth(doomDoc);
+			ok &= expect(issueKinds(doomReport).contains(QStringLiteral("linedef-flag-mismatch")),
+				"detected linedef-flag-mismatch on binary Doom map");
+			LevelHealthRepairReport doomRepair;
+			ok &= expect(repairLevelMapHealth(&doomDoc, doomReport.issues, {}, &doomRepair, &error),
+				"repair linedef-flag-mismatch on binary Doom map", error);
+			ok &= expect(doomRepair.repairedLinedefs >= 1, "repaired at least 1 mismatched linedef",
+				QString::number(doomRepair.repairedLinedefs));
+			ok &= expect(!issueKinds(analyzeLevelMapHealth(doomDoc)).contains(QStringLiteral("linedef-flag-mismatch")),
+				"linedef-flag-mismatch cleared after repair");
+			ok &= expect(undoLevelMapEdit(&doomDoc, &error) && issueKinds(analyzeLevelMapHealth(doomDoc)).contains(QStringLiteral("linedef-flag-mismatch")),
+				"undo restores linedef-flag-mismatch");
+		}
+		// UDMF creation mirrors doomThings into entities and supports twosided flag repair.
+		LevelMapCreateRequest udmfOpts;
+		udmfOpts.game = QStringLiteral("doom-udmf");
+		udmfOpts.mapName = QStringLiteral("MAP01");
+		LevelMapDocument udmfDoc;
+		ok &= expect(createLevelMap(udmfOpts, &udmfDoc, &error), "create starter UDMF map", error);
+		ok &= expect(udmfDoc.entities.size() == udmfDoc.doomThings.size() && !udmfDoc.entities.isEmpty(),
+			"new UDMF map mirrors doomThings into entities");
+	}
 
 	// CLI checks (if slopstudio binary passed in argv[1]).
 	if (argc >= 2 && QFileInfo::exists(QString::fromLocal8Bit(argv[1]))) {

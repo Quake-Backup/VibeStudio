@@ -1,4 +1,5 @@
 #include "app/application_shell.h"
+#include "app/studio_theme.h"
 #include "app/level_sweep_dialog.h"
 #include "app/map_viewport.h"
 #include "app/model_viewport.h"
@@ -680,7 +681,8 @@ void ApplicationShell::synchronizeLevelPlanViews(bool frame)
 		view->setShowEntityAngles(m_levelMapViewport->showEntityAngles());
 		view->setShowTargetLinks(m_levelMapViewport->showTargetLinks());
 		view->setShowLinkedGroups(m_levelMapViewport->showLinkedGroups());
-		view->setHighContrast(preferences.theme == StudioTheme::HighContrastDark || preferences.theme == StudioTheme::HighContrastLight);
+		const StudioTheme resolvedTheme = effectiveStudioTheme(preferences.theme);
+		view->setHighContrast(resolvedTheme == StudioTheme::HighContrastDark || resolvedTheme == StudioTheme::HighContrastLight);
 		view->setReducedMotion(preferences.reducedMotion);
 	}
 	// The object manipulators snap with the views' grid and Snap, so a change

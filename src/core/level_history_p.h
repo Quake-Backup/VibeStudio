@@ -28,6 +28,7 @@ class LevelMapHistoryScope
   private:
 	LevelMapDocument& m_document;
 	int m_limit;
+	qint64 m_budget;
 };
 } // namespace detail
 } // namespace slopstudio

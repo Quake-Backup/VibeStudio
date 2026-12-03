@@ -9,6 +9,7 @@
 #include "app/level_uv_view.h"
 #include "app/locale_number.h"
 #include "app/model_viewport.h"
+#include "app/studio_theme.h"
 #include "core/map_preview_mesh.h"
 #include "core/studio_settings.h"
 
@@ -91,7 +92,8 @@ LevelUvEditorDialog::LevelUvEditorDialog(const LevelMapDocument& document, const
 	m_preview->setBackfaceCulling(false);
 	m_preview->setRenderMode(ModelViewportRenderMode::Textured);
 	const auto preferences = StudioSettings().accessibilityPreferences();
-	m_preview->setHighContrast(preferences.theme == StudioTheme::HighContrastDark || preferences.theme == StudioTheme::HighContrastLight);
+	const StudioTheme resolvedTheme = effectiveStudioTheme(preferences.theme);
+	m_preview->setHighContrast(resolvedTheme == StudioTheme::HighContrastDark || resolvedTheme == StudioTheme::HighContrastLight);
 	m_preview->setReducedMotion(preferences.reducedMotion);
 
 	auto* scroll = new QScrollArea(side);

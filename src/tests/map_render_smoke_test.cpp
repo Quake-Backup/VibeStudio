@@ -306,6 +306,24 @@ bool runDoomRenderSmoke()
 	const QString frontSvg = renderLevelMapSvg(document, front, &frontReport);
 	ok &= expect(frontSvg.startsWith(QStringLiteral("<svg")), "Expected a valid SVG for the front projection.");
 	ok &= expect(!frontReport.warnings.isEmpty(), "Expected a flatness warning for a Doom map in the front projection.");
+
+	// Mirrored document.entities on a DoomWad map must not double-render things,
+	// and hiding thing:0 must omit it from the SVG output.
+	LevelMapDocument mirrored = document;
+	LevelMapEntity mirrorEntity;
+	mirrorEntity.id = 0;
+	mirrorEntity.className = QStringLiteral("thing_1");
+	mirrorEntity.origin = vec3(256.0, 256.0, 0.0);
+	mirrored.entities.push_back(mirrorEntity);
+	MapRenderReport mirrorReport;
+	const QString mirrorSvg = renderLevelMapSvg(mirrored, options, &mirrorReport);
+	ok &= expect(countOccurrences(mirrorSvg, QStringLiteral("<circle")) == 1 && mirrorReport.drawnThingCount == 1,
+		"Expected mirrored Doom entities not to double-render things.");
+	mirrored.hiddenObjects.insert(QStringLiteral("thing:0"));
+	MapRenderReport hiddenReport;
+	const QString hiddenSvg = renderLevelMapSvg(mirrored, options, &hiddenReport);
+	ok &= expect(countOccurrences(hiddenSvg, QStringLiteral("<circle")) == 0 && hiddenReport.drawnThingCount == 0,
+		"Expected hiding thing:0 to hide it in Doom SVG exports.");
 	return ok;
 }
 

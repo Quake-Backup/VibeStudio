@@ -44,7 +44,8 @@ void ModelViewport::syncObjectGizmoPreview()
 	const ModelVec3 offset {float(delta.x), float(delta.y), float(delta.z)};
 	if (offset.x == m_moveOffset.x && offset.y == m_moveOffset.y && offset.z == m_moveOffset.z) { return; }
 	m_moveOffset = offset;
-	invalidateProjection();
+	invalidateRaster();
+	update();
 }
 
 void ModelViewport::paintObjectGizmo(QPainter& painter)

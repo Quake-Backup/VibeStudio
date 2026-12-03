@@ -3014,9 +3014,9 @@ QWidget* ApplicationShell::buildLevelsPage()
 			m_levelMapShowGrid, m_levelMapShowCoordinates,
 			m_levelMapShowBlockGrid, m_levelMapShowSoftBounds,
 			m_levelMapShowLightRadii, m_levelMapShowEntityAngles,
-			m_levelMapShowThings, m_levelMapShowSectors,
 			m_levelMapShowVertices, m_levelMapShowLabels,
 			m_levelMapShowLinks, m_levelMapShowLinkedGroups,
+			m_levelMapShowThings, m_levelMapShowSectors,
 		};
 		for (int i = 0; i < showActions.size(); ++i) {
 			QAction* act = showActions.at(i);
@@ -3302,6 +3302,17 @@ QWidget* ApplicationShell::buildLevelsPage()
 		QWidget* m_overlay;
 	};
 	new MaterialOverlayFitter(viewsHost, materialTools);
+
+	m_levelLastOperationCard = new LevelLastOperationCard(viewsHost);
+	connect(m_levelLastOperationCard, &LevelLastOperationCard::operationAdjusted, this, &ApplicationShell::replayLevelLastOperation);
+	connect(m_levelLastOperationCard, &LevelLastOperationCard::dismissed, this, &ApplicationShell::clearLevelLastOperation);
+	connect(m_levelLastOperationCard, &LevelLastOperationCard::focusViewportRequested, this, [this]() {
+		if (m_levelMapViewport && m_levelMapViewport->isVisible()) {
+			m_levelMapViewport->setFocus(Qt::OtherFocusReason);
+		} else if (m_levelMap3D && m_levelMap3D->isVisible()) {
+			m_levelMap3D->setFocus(Qt::OtherFocusReason);
+		}
+	});
 
 	// Combine the viewport hover readout and 3D preview status into one slim footer row.
 	auto* viewportFooter = new QWidget;
@@ -3789,32 +3800,16 @@ QWidget* ApplicationShell::buildLevelsPage()
 	m_levelMapValidation->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 	m_levelMapValidation->setResizeMode(QListView::Adjust);
 	m_levelMapValidation->setTextElideMode(Qt::ElideNone);
-	// An entity or health issue selects the object (or opens its scene group) it is about.
+	m_levelMapValidation->setSpacing(2);
+	installLevelHealthDelegate();
+	// An entity or health issue selects all affected objects (or opens its scene group) and frames them.
 	connect(m_levelMapValidation, &QListWidget::itemActivated, this, [this](QListWidgetItem* item) {
-		const QString selector = item ? item->data(Qt::UserRole).toString() : QString();
-		if (selector == QStringLiteral("leak")) {
-			revealLeakTrail(m_leakTrailPath);
-			return;
-		}
-		if (openLevelMapScriptSelector(selector)) {
-			return;
-		}
-		if (selector.startsWith(QStringLiteral("group:"))) {
-			setMode(StudioMode::Levels);
-			showLevelSidebarPage(QStringLiteral("outliner"), QStringLiteral("outliner.scene"), false);
-			if (m_levelScenePanel) {
-				m_levelScenePanel->showNode(selector.mid(6));
-			}
-			return;
-		}
-		if (selector.isEmpty() || !selectLevelMapObjectBySelector(selector)) {
-			return;
-		}
-		if (m_levelMapViewport) {
-			m_levelMapViewport->setFocus(Qt::OtherFocusReason);
-		}
+		activateLevelHealthItem(item);
 	});
-	connect(m_levelMapValidation, &QListWidget::currentItemChanged, this, [this]() { updateLevelHealthActionBar(); });
+	connect(m_levelMapValidation, &QListWidget::currentItemChanged, this, [this]() {
+		updateLevelHealthActionBar();
+		syncLevelHealthViewportHighlights();
+	});
 
 	m_levelMapView = new QListWidget;
 	m_levelMapView->setAccessibleName(tr("Level map preview"));
@@ -9223,7 +9218,7 @@ void ApplicationShell::refreshLevelMapWorkbench()
 	refreshLevelRegionPanel();
 	refreshLevelToolsPage();
 	refreshLevelToolShelf();
-	refreshLevelSidebarBadges();
+	refreshLevelLastOperationCard();
 	if (levelMap3DShowing()) {
 		refreshLevelMap3D();
 	}
@@ -9234,6 +9229,7 @@ void ApplicationShell::refreshLevelMapWorkbench()
 		refreshBuildSurface();
 	}
 	if (!m_levelMapState || !m_levelMapObjects || !m_levelMapStatistics || !m_levelMapView || !m_levelMapValidation || !m_levelMapDrawer) {
+		refreshLevelSidebarBadges();
 		refreshEntityInspector();
 		refreshCommandEnablement();
 		return;
@@ -9277,6 +9273,7 @@ void ApplicationShell::refreshLevelMapWorkbench()
 	LevelMapStatistics stats;
 	if (!hasMap) {
 		refreshLevelTextureAudit();
+		m_entityValidation = {};
 		m_levelHealthReport = {};
 		updateLevelHealthActionBar();
 		m_levelMapState->setTitle(tr("Level Map"));
@@ -9348,6 +9345,8 @@ void ApplicationShell::refreshLevelMapWorkbench()
 							  .arg(localizedOperationStateName(m_entityValidation.state()))
 							  .arg(m_entityDefinitions.classes.size()));
 				header->setData(Qt::UserRole + 2, operationStateId(m_entityValidation.state()));
+				header->setData(Qt::UserRole + 14, true);
+				header->setFlags(Qt::ItemIsEnabled);
 				m_levelMapValidation->addItem(header);
 				int shown = 0;
 				for (const EntityValidationIssue& issue : m_entityValidation.issues) {
@@ -9367,18 +9366,28 @@ void ApplicationShell::refreshLevelMapWorkbench()
 					m_levelMapValidation->addItem(item);
 				}
 			} else if (m_entityValidation.entityCount > 0) {
-				m_levelMapValidation->addItem(tr("ENTITIES [%1]\nAll %n entit(y)(ies) match the loaded definitions.",
+				auto* okHeader = new QListWidgetItem(tr("ENTITIES [%1]\nAll %n entit(y)(ies) match the loaded definitions.",
 					nullptr, m_entityValidation.entityCount)
 					.arg(localizedOperationStateName(OperationState::Completed)));
+				okHeader->setData(Qt::UserRole + 2, operationStateId(OperationState::Completed));
+				okHeader->setData(Qt::UserRole + 14, true);
+				okHeader->setFlags(Qt::ItemIsEnabled);
+				m_levelMapValidation->addItem(okHeader);
 			}
-		} else if (!m_levelMapDocument.entities.isEmpty()) {
-			m_levelMapValidation->addItem(disabledListItem(
-				tr("Load entity definitions to check classnames, keys, spawnflags, and target references.")));
+		} else {
+			m_entityValidation = {};
+			if (!m_levelMapDocument.entities.isEmpty()) {
+				m_levelMapValidation->addItem(disabledListItem(
+					tr("Load entity definitions to check classnames, keys, spawnflags, and target references.")));
+			}
 		}
 		// An idTech4 map's script: the functions its entities call and the
 		// entities it names (core/level_map_script.h).
 		appendLevelMapScriptHealth();
 	}
+	applyLevelHealthListFilter();
+	syncLevelHealthViewportHighlights();
+	refreshLevelSidebarBadges();
 
 	const bool canEdit = hasMap && levelMapSelectionHasKeys();
 	const bool canMove = hasMap && m_levelMapDocument.selectionKind != LevelMapSelectionKind::None;
@@ -11570,6 +11579,14 @@ void ApplicationShell::hollowLevelMapSelectionFromUi()
 		return;
 	}
 	const int walls = static_cast<int>(m_levelMapDocument.selection.size());
+	{
+		LevelLastOperation op;
+		op.kind = LevelLastOperationKind::Hollow;
+		op.title = tr("Hollow");
+		op.hollowThickness = thickness;
+		op.hollowMode = LevelMapHollowMode::Overlap;
+		recordLevelLastOperation(std::move(op));
+	}
 	recordActivity(tr("Level map brushes hollowed"), tr("%n wall(s)", nullptr, walls), QStringLiteral("level-map"), OperationState::Warning,
 		tr("Unsaved map edit"));
 	refreshLevelMapWorkbench();
@@ -27045,8 +27062,9 @@ void ApplicationShell::refreshLevelMapViewport()
 	}
 
 	const AccessibilityPreferences preferences = m_settings.accessibilityPreferences();
-	m_levelMapViewport->setHighContrast(preferences.theme == StudioTheme::HighContrastDark
-		|| preferences.theme == StudioTheme::HighContrastLight);
+	const StudioTheme resolvedTheme = effectiveStudioTheme(preferences.theme);
+	m_levelMapViewport->setHighContrast(resolvedTheme == StudioTheme::HighContrastDark
+		|| resolvedTheme == StudioTheme::HighContrastLight);
 	m_levelMapViewport->setReducedMotion(preferences.reducedMotion);
 
 	// setDocument() replaces geometry and resets the view. Only hand it a
@@ -31626,9 +31644,10 @@ void ApplicationShell::applyPreferencesToWidgets()
 	// The text scale may have changed.
 	fitSettingsCategories();
 	const AccessibilityPreferences preferences = m_settings.accessibilityPreferences();
-	const bool highContrast = preferences.theme == StudioTheme::HighContrastDark
-		|| preferences.theme == StudioTheme::HighContrastLight;
-	const bool light = preferences.theme == StudioTheme::Light || preferences.theme == StudioTheme::HighContrastLight;
+	const StudioTheme resolvedTheme = effectiveStudioTheme(preferences.theme);
+	const bool highContrast = resolvedTheme == StudioTheme::HighContrastDark
+		|| resolvedTheme == StudioTheme::HighContrastLight;
+	const bool light = resolvedTheme == StudioTheme::Light || resolvedTheme == StudioTheme::HighContrastLight;
 
 	for (auto* view : m_levelPlanViews) {
 		view->setHighContrast(highContrast);

@@ -1,5 +1,6 @@
 #include "app/level_primitive_dialog.h"
 #include "app/model_viewport.h"
+#include "app/studio_theme.h"
 #include "core/level_placement.h"
 #include "core/studio_settings.h"
 
@@ -155,7 +156,8 @@ LevelPrimitiveDialog::LevelPrimitiveDialog(const LevelMapDocument &source, const
 	m_preview->setShowEdges(true);
 	m_preview->setRenderMode(ModelViewportRenderMode::Textured);
 	const auto prefs = StudioSettings().accessibilityPreferences();
-	m_preview->setHighContrast(prefs.theme == StudioTheme::HighContrastDark || prefs.theme == StudioTheme::HighContrastLight);
+	const StudioTheme resolvedTheme = effectiveStudioTheme(prefs.theme);
+	m_preview->setHighContrast(resolvedTheme == StudioTheme::HighContrastDark || resolvedTheme == StudioTheme::HighContrastLight);
 	m_preview->setReducedMotion(prefs.reducedMotion);
 	auto *frame = new QPushButton(tr("Frame brush"), m_controls);
 	frame->setAccessibleName(frame->text());

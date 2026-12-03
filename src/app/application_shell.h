@@ -41,6 +41,7 @@
 #include "core/text_document.h"
 #include "app/texture_thumbnail_cache.h"
 #include "app/audio_playback.h"
+#include "app/level_last_operation.h"
 
 #include <QElapsedTimer>
 #include <QHash>
@@ -855,11 +856,22 @@ private:
 	void showLevelMapInfo();
 	// Map Health quick-fix and ignore controls (level_health_actions.cpp).
 	QWidget* buildLevelHealthActionBar();
+	void installLevelHealthDelegate();
 	void appendLevelMapHealthIssues();
+	void applyLevelHealthListFilter();
 	void updateLevelHealthActionBar();
+	void syncLevelHealthViewportHighlights();
+	void activateLevelHealthItem(QListWidgetItem* item);
 	bool repairSelectedLevelHealthIssue();
 	bool repairLevelHealthIssues(const QString& onlyKind = QString(), bool selectionOnly = false);
 	bool toggleSelectedLevelHealthIssueIgnored();
+	// Floating Adjust Last Operation (F9) card for Levels (level_last_operation.cpp).
+	void registerLevelLastOperationCommand();
+	void recordLevelLastOperation(LevelLastOperation operation);
+	void clearLevelLastOperation();
+	void refreshLevelLastOperationCard();
+	void toggleLevelLastOperationCard();
+	void replayLevelLastOperation(const LevelLastOperation& modified);
 	QWidget* buildLevelFilterOptions();
 	QWidget* buildLevelVisibilityTree();
 	void refreshLevelVisibilityTree(bool force = false);
@@ -2486,6 +2498,8 @@ private:
 	// Shapes tab: the shape brush drawing makes, and its settings.
 	QLineEdit* m_levelToolsFilter = nullptr;
 	QHash<QString, SidebarSection*> m_levelToolSections;
+	QHash<QString, bool> m_levelToolSectionsPreFilter;
+	bool m_levelToolsFilterActive = false;
 	// The Tools tab's CSG Tool section body (buildLevelCsgToolPanel()).
 	QPointer<QWidget> m_levelCsgToolPanel;
 	QString m_levelShape = QStringLiteral("box");
@@ -2520,6 +2534,7 @@ private:
 	QPushButton* m_levelShapeDraw = nullptr;
 	QPushButton* m_levelShapeAdd = nullptr;
 	QPushButton* m_levelShapeReplace = nullptr;
+	SidebarSection* m_levelPatchShapesSection = nullptr;
 	SidebarSection* m_levelShapeSettingsSection = nullptr;
 	bool m_restoringLevelShape = false;
 	// The region: a box the views keep to, written as a map of its own for
@@ -2789,10 +2804,18 @@ private:
 	QListWidget* m_levelMapValidation = nullptr;
 	LevelHealthReport m_levelHealthReport;
 	bool m_levelHealthShowIgnored = false;
+	int m_levelHealthFilterMode = 0; // 0 All, 1 Errors, 2 Warnings, 3 Fixable
 	QToolButton* m_levelHealthFixSelected = nullptr;
 	QToolButton* m_levelHealthFixAll = nullptr;
 	QToolButton* m_levelHealthIgnore = nullptr;
 	QToolButton* m_levelHealthShowIgnoredButton = nullptr;
+	QToolButton* m_levelHealthFilterAll = nullptr;
+	QToolButton* m_levelHealthFilterErrors = nullptr;
+	QToolButton* m_levelHealthFilterWarnings = nullptr;
+	QToolButton* m_levelHealthFilterFixable = nullptr;
+	QLineEdit* m_levelHealthSearch = nullptr;
+	LevelLastOperationCard* m_levelLastOperationCard = nullptr;
+	LevelLastOperation m_levelLastOperation;
 	std::shared_ptr<LevelMapScriptReport> m_levelMapScriptReport;
 	QString m_levelMapScriptReportKey;
 	LevelTextureAuditPanel* m_levelTextureAudit = nullptr;

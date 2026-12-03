@@ -103,8 +103,12 @@ void ApplicationShell::buildLevelGamePackSection(SidebarPage* page)
 	m_levelMapModPackList->setAccessibleName(tr("Compatible mod packs"));
 	m_levelMapModPackList->setAccessibleDescription(tr("Check mod packs to layer their entities, things, specials, smart tags, and compiler flags onto the active game pack."));
 	m_levelMapModPackList->setAlternatingRowColors(true);
+	m_levelMapModPackList->setWordWrap(true);
+	m_levelMapModPackList->setResizeMode(QListView::Adjust);
+	m_levelMapModPackList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	m_levelMapModPackList->setTextElideMode(Qt::ElideNone);
 	m_levelMapModPackList->setMinimumHeight(68);
-	m_levelMapModPackList->setMaximumHeight(150);
+	m_levelMapModPackList->setMaximumHeight(168);
 	modsCaption->setBuddy(m_levelMapModPackList);
 	layout->addWidget(m_levelMapModPackList);
 
@@ -311,7 +315,7 @@ void ApplicationShell::refreshLevelGamePackControls()
 				item->setFlags(item->flags() | Qt::ItemIsUserCheckable | Qt::ItemIsEnabled | Qt::ItemIsSelectable);
 				item->setData(kModRowIdRole, mod.id);
 				item->setCheckState(activeMods.contains(mod.id, Qt::CaseInsensitive) ? Qt::Checked : Qt::Unchecked);
-				item->setToolTip(mod.description);
+				item->setToolTip(mod.description.isEmpty() ? label : QStringLiteral("%1\n%2").arg(label, mod.description));
 			}
 			m_levelMapModPackList->setEnabled(!mods.isEmpty());
 			if (mods.isEmpty()) {

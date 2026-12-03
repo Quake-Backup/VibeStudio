@@ -162,7 +162,7 @@ void ApplicationShell::refreshLevelMap3D()
 			m_levelMap3D->setSceneStale(true);
 			refreshCommandEnablement();
 			if (m_levelPreviewLabel) {
-				m_levelPreviewLabel->setText(tr("Loading level materials and geometry…"));
+				static_cast<ElidedLabel *>(m_levelPreviewLabel)->setText(tr("Loading level materials and geometry…"));
 				m_levelPreviewProgress->setRange(0, 0);
 				m_levelPreviewProgress->show();
 				m_levelPreviewCancel->show();
@@ -196,8 +196,9 @@ void ApplicationShell::refreshLevelMap3D()
 				refreshLevelMaterialAnimation(ModelMesh(), {});
 				m_levelMap3D->setSceneStale(false);
 				if (m_levelBookmarkCameraPending) { m_levelMap3D->restoreNavigationState(m_levelBookmarkCamera); }
-				m_levelPreviewLabel->setText(result.assets.cancelled ? tr("Level preview cancelled. Reload to try again.")
-																	 : tr("Level preview failed: %1").arg(result.error));
+				static_cast<ElidedLabel *>(m_levelPreviewLabel)->setText(result.assets.cancelled
+					? tr("Level preview cancelled. Reload to try again.")
+					: tr("Level preview failed: %1").arg(result.error));
 				refreshCommandEnablement();
 				return;
 			}
@@ -237,7 +238,7 @@ void ApplicationShell::refreshLevelMap3D()
 			if (result.preview.truncated) {
 				status += tr(" · First %1 triangles").arg(result.preview.triangles);
 			}
-			m_levelPreviewLabel->setText(status);
+			static_cast<ElidedLabel *>(m_levelPreviewLabel)->setText(status);
 			m_levelPreviewLabel->setToolTip(result.assets.sourcePath.isEmpty() ? tr("Open a package or asset folder for material previews.")
 																			   : result.assets.sourcePath);
 			refreshLevelMapTextures();

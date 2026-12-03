@@ -1,7 +1,9 @@
 #include "core/level_map_health.h"
 
+#include "core/level_brush.h"
 #include "core/level_face_flags.h"
 #include "core/level_grid_round.h"
+#include "core/level_history_p.h"
 #include "core/level_map_inspector.h"
 #include "core/level_material_paint.h"
 #include "core/level_scene.h"
@@ -80,10 +82,32 @@ double brushVolume(const MapBrushGeometry& geometry)
 	}
 	const LevelMapVec3 origin {(geometry.mins.x + geometry.maxs.x) * 0.5, (geometry.mins.y + geometry.maxs.y) * 0.5,
 		(geometry.mins.z + geometry.maxs.z) * 0.5, true};
+	struct UniquePlane {
+		double nx = 0.0;
+		double ny = 0.0;
+		double nz = 0.0;
+		double d = 0.0;
+	};
+	QVector<UniquePlane> seenPlanes;
+	seenPlanes.reserve(geometry.faces.size());
 	double volume6 = 0.0;
 	for (const MapFacePolygon& face : geometry.faces) {
 		if (face.points.size() < 3) {
 			continue;
+		}
+		if (face.plane.valid) {
+			bool duplicate = false;
+			for (const UniquePlane& prior : seenPlanes) {
+				const double dot = prior.nx * face.plane.normalX + prior.ny * face.plane.normalY + prior.nz * face.plane.normalZ;
+				if (dot > 0.99999 && std::abs(prior.d - face.plane.distance) < 0.05) {
+					duplicate = true;
+					break;
+				}
+			}
+			if (duplicate) {
+				continue;
+			}
+			seenPlanes.push_back({face.plane.normalX, face.plane.normalY, face.plane.normalZ, face.plane.distance});
 		}
 		const LevelMapVec3 p0 {face.points.at(0).x - origin.x, face.points.at(0).y - origin.y, face.points.at(0).z - origin.z, true};
 		for (int i = 1; i + 1 < face.points.size(); ++i) {
@@ -366,6 +390,8 @@ QString levelHealthKindId(LevelHealthIssueKind kind)
 		return QStringLiteral("unused-vertex");
 	case LevelHealthIssueKind::UnusedSector:
 		return QStringLiteral("unused-sector");
+	case LevelHealthIssueKind::LinedefFlagMismatch:
+		return QStringLiteral("linedef-flag-mismatch");
 	}
 	return QStringLiteral("duplicate-brush");
 }
@@ -403,6 +429,8 @@ bool levelHealthKindFromId(const QString& id, LevelHealthIssueKind* kind)
 		*kind = LevelHealthIssueKind::UnusedVertex;
 	} else if (key == QLatin1String("unused-sector")) {
 		*kind = LevelHealthIssueKind::UnusedSector;
+	} else if (key == QLatin1String("linedef-flag-mismatch")) {
+		*kind = LevelHealthIssueKind::LinedefFlagMismatch;
 	} else {
 		return false;
 	}
@@ -442,6 +470,8 @@ QString levelHealthKindDisplayName(LevelHealthIssueKind kind)
 		return Text::tr("Unused vertex");
 	case LevelHealthIssueKind::UnusedSector:
 		return Text::tr("Unused sector");
+	case LevelHealthIssueKind::LinedefFlagMismatch:
+		return Text::tr("Two-sided linedef flag mismatch");
 	}
 	return Text::tr("Map health issue");
 }
@@ -464,6 +494,7 @@ QStringList allLevelHealthKindIds()
 		QStringLiteral("missing-wall-texture"),
 		QStringLiteral("unused-vertex"),
 		QStringLiteral("unused-sector"),
+		QStringLiteral("linedef-flag-mismatch"),
 	};
 }
 
@@ -537,6 +568,9 @@ bool setLevelMapIgnoredHealthIssues(LevelMapDocument* document, const QStringLis
 
 bool setLevelMapHealthIssueIgnored(LevelMapDocument* document, const QString& issueId, bool ignored, QString* error)
 {
+	if (!document) {
+		return setLevelMapIgnoredHealthIssues(document, {}, error);
+	}
 	QStringList list = levelMapIgnoredHealthIssues(*document);
 	const QString trimmed = issueId.trimmed();
 	if (trimmed.isEmpty()) {
@@ -683,6 +717,7 @@ LevelHealthReport analyzeLevelMapHealth(const LevelMapDocument& document, const 
 			if (geom && geom->solved && kindAllowed(LevelHealthIssueKind::RedundantPlanes)) {
 				int clippedAway = 0;
 				int duplicatePlanes = 0;
+				QVector<int> redundantFaceIndices;
 				struct PlaneEntry {
 					LevelMapVec3 normal;
 					double distance = 0.0;
@@ -690,13 +725,14 @@ LevelHealthReport analyzeLevelMapHealth(const LevelMapDocument& document, const 
 				QVector<PlaneEntry> planes;
 				planes.reserve(brush.faces.size());
 				for (int faceIndex = 0; faceIndex < brush.faces.size(); ++faceIndex) {
-					if (faceIndex < geom->faces.size() && geom->faces.at(faceIndex).points.size() < 3) {
+					const bool clipped = faceIndex < geom->faces.size() && geom->faces.at(faceIndex).points.size() < 3;
+					if (clipped) {
 						++clippedAway;
 					}
+					bool dup = false;
 					LevelMapVec3 normal;
 					double distance = 0.0;
 					if (facePlaneNormalDistance(brush.faces.at(faceIndex), &normal, &distance)) {
-						bool dup = false;
 						for (const PlaneEntry& prior : planes) {
 							if (dotVec(prior.normal, normal) > 0.99999 && std::abs(prior.distance - distance) < 0.05) {
 								dup = true;
@@ -705,22 +741,30 @@ LevelHealthReport analyzeLevelMapHealth(const LevelMapDocument& document, const 
 						}
 						if (dup) {
 							++duplicatePlanes;
-						} else {
+						} else if (!clipped) {
 							planes.push_back({normal, distance});
 						}
 					}
+					if (clipped || dup) {
+						redundantFaceIndices.push_back(faceIndex);
+					}
 				}
-				if (clippedAway > 0 || duplicatePlanes > 0) {
+				if (!redundantFaceIndices.isEmpty()) {
+					const int remainingFaces = static_cast<int>(brush.faces.size()) - static_cast<int>(redundantFaceIndices.size());
 					LevelHealthIssue issue;
 					issue.kind = LevelHealthIssueKind::RedundantPlanes;
 					issue.severity = LevelMapIssueSeverity::Warning;
 					issue.id = QStringLiteral("redundant-planes:%1").arg(selector);
 					issue.title = Text::tr("Redundant planes on brush %1").arg(brush.id);
 					issue.message = duplicatePlanes > 0
-						? Text::tr("Brush %1 has %n duplicate or redundant plane(s).", nullptr, std::max(duplicatePlanes, clippedAway)).arg(brush.id)
+						? Text::tr("Brush %1 has %n duplicate or redundant plane(s).", nullptr, static_cast<int>(redundantFaceIndices.size())).arg(brush.id)
 						: Text::tr("Brush %1 has %n fully clipped-away face(s).", nullptr, clippedAway).arg(brush.id);
 					issue.selectors = {selector};
-					issue.fixable = false;
+					issue.faceIndices = redundantFaceIndices;
+					issue.fixable = remainingFaces >= 4;
+					if (issue.fixable) {
+						issue.fixLabel = Text::tr("Prune redundant planes");
+					}
 					pushIssue(std::move(issue));
 				}
 			}
@@ -945,6 +989,30 @@ LevelHealthReport analyzeLevelMapHealth(const LevelMapDocument& document, const 
 				}
 			}
 
+			// Two-sided linedef flag mismatch (0x0004).
+			if (!zeroLength && kindAllowed(LevelHealthIssueKind::LinedefFlagMismatch)) {
+				constexpr int kTwoSidedFlag = 0x0004;
+				const bool flaggedTwoSided = (line.flags & kTwoSidedFlag) != 0;
+				const bool hasBack = line.backSidedef >= 0;
+				if (flaggedTwoSided != hasBack) {
+					const QString selector = QStringLiteral("linedef:%1").arg(line.id);
+					LevelHealthIssue issue;
+					issue.kind = LevelHealthIssueKind::LinedefFlagMismatch;
+					issue.severity = flaggedTwoSided ? LevelMapIssueSeverity::Error : LevelMapIssueSeverity::Warning;
+					issue.id = QStringLiteral("linedef-flag-mismatch:%1").arg(selector);
+					issue.title = Text::tr("Two-sided flag mismatch on linedef %1").arg(line.id);
+					issue.message = flaggedTwoSided
+						? Text::tr("Linedef %1 is flagged two-sided but has no back sidedef.").arg(line.id)
+						: Text::tr("Linedef %1 has a back sidedef but is not flagged two-sided.").arg(line.id);
+					issue.selectors = {selector};
+					issue.fixable = canEditProperties;
+					if (canEditProperties) {
+						issue.fixLabel = flaggedTwoSided ? Text::tr("Clear two-sided flag") : Text::tr("Set two-sided flag");
+					}
+					pushIssue(std::move(issue));
+				}
+			}
+
 			// Missing wall textures on 1-sided middle and 2-sided stepped upper/lower walls.
 			if (!zeroLength && front && fs && kindAllowed(LevelHealthIssueKind::MissingWallTexture)) {
 				QStringList missingTargets;
@@ -1079,29 +1147,42 @@ LevelHealthReport analyzeLevelMapHealth(const LevelMapDocument& document, const 
 	}
 
 	if (kindAllowed(LevelHealthIssueKind::EmptyGroup)) {
+		// Single O(G) bottom-up pass: collect groups that own objects directly
+		// or have any descendant node, without invoking O(G + M) levelSceneMembers per group.
+		QHash<QString, QString> parentById;
+		parentById.reserve(document.scene.nodes.size());
 		QSet<QString> parentsWithChildren;
 		for (const LevelSceneNode& node : document.scene.nodes) {
+			parentById.insert(node.id, node.parentId);
 			if (!node.parentId.isEmpty()) {
 				parentsWithChildren.insert(node.parentId);
 			}
 		}
+		QSet<QString> nonEmptyNodes;
 		for (const LevelSceneNode& node : document.scene.nodes) {
-			if (node.kind != LevelSceneNodeKind::Group || parentsWithChildren.contains(node.id)) {
+			if (!node.objects.isEmpty()) {
+				QString current = node.id;
+				while (!current.isEmpty() && !nonEmptyNodes.contains(current)) {
+					nonEmptyNodes.insert(current);
+					current = parentById.value(current);
+				}
+			}
+		}
+		for (const LevelSceneNode& node : document.scene.nodes) {
+			if (node.kind != LevelSceneNodeKind::Group || parentsWithChildren.contains(node.id) || nonEmptyNodes.contains(node.id)) {
 				continue;
 			}
-			if (levelSceneMembers(document, node.id, true).isEmpty()) {
-				const QString selector = QStringLiteral("group:%1").arg(node.id);
-				LevelHealthIssue issue;
-				issue.kind = LevelHealthIssueKind::EmptyGroup;
-				issue.severity = LevelMapIssueSeverity::Info;
-				issue.id = QStringLiteral("empty-group:%1").arg(selector);
-				issue.title = Text::tr("Empty group “%1”").arg(node.name);
-				issue.message = Text::tr("Group “%1” has no objects or subgroups.").arg(node.name);
-				issue.selectors = {selector};
-				issue.fixable = true;
-				issue.fixLabel = Text::tr("Remove empty group");
-				pushIssue(std::move(issue));
-			}
+			const QString selector = QStringLiteral("group:%1").arg(node.id);
+			LevelHealthIssue issue;
+			issue.kind = LevelHealthIssueKind::EmptyGroup;
+			issue.severity = LevelMapIssueSeverity::Info;
+			issue.id = QStringLiteral("empty-group:%1").arg(selector);
+			issue.title = Text::tr("Empty group “%1”").arg(node.name);
+			issue.message = Text::tr("Group “%1” has no objects or subgroups.").arg(node.name);
+			issue.selectors = {selector};
+			issue.fixable = true;
+			issue.fixLabel = Text::tr("Remove empty group");
+			pushIssue(std::move(issue));
 		}
 	}
 
@@ -1137,6 +1218,10 @@ bool repairLevelMapHealth(LevelMapDocument* document, const QVector<LevelHealthI
 	QSet<int> sectorHeightSeen;
 	QVector<LevelMaterialTarget> doomTexturesToFill;
 	QSet<LevelMaterialTarget> doomTextureSeen;
+	QVector<int> brushesToPrune;
+	QSet<int> pruneSeen;
+	QVector<int> linedefsToFixFlag;
+	QSet<int> linedefFlagSeen;
 
 	for (const LevelHealthIssue& issue : targets) {
 		if (!issue.fixable) {
@@ -1218,6 +1303,23 @@ bool repairLevelMapHealth(LevelMapDocument* document, const QVector<LevelHealthI
 			}
 			break;
 		case LevelHealthIssueKind::RedundantPlanes:
+			for (const QString& selector : issue.selectors) {
+				LevelMapSelectionRef ref;
+				if (parseSelectorRef(selector, &ref) && ref.kind == LevelMapSelectionKind::QuakeBrush && !pruneSeen.contains(ref.objectId)) {
+					pruneSeen.insert(ref.objectId);
+					brushesToPrune.push_back(ref.objectId);
+				}
+			}
+			break;
+		case LevelHealthIssueKind::LinedefFlagMismatch:
+			for (const QString& selector : issue.selectors) {
+				LevelMapSelectionRef ref;
+				if (parseSelectorRef(selector, &ref) && ref.kind == LevelMapSelectionKind::DoomLinedef && !linedefFlagSeen.contains(ref.objectId)) {
+					linedefFlagSeen.insert(ref.objectId);
+					linedefsToFixFlag.push_back(ref.objectId);
+				}
+			}
+			break;
 		case LevelHealthIssueKind::OutsideSoftBounds:
 		case LevelHealthIssueKind::UnclosedSector:
 			break;
@@ -1225,7 +1327,7 @@ bool repairLevelMapHealth(LevelMapDocument* document, const QVector<LevelHealthI
 	}
 
 	if (toDelete.isEmpty() && groupsToRemove.isEmpty() && toRound.isEmpty() && facesToReset.isEmpty() && brushesToUnify.isEmpty()
-		&& sectorsToFixHeight.isEmpty() && doomTexturesToFill.isEmpty()) {
+		&& sectorsToFixHeight.isEmpty() && doomTexturesToFill.isEmpty() && brushesToPrune.isEmpty() && linedefsToFixFlag.isEmpty()) {
 		if (error) {
 			*error = Text::tr("None of the requested health issues have an automatic fix.");
 		}
@@ -1233,9 +1335,100 @@ bool repairLevelMapHealth(LevelMapDocument* document, const QVector<LevelHealthI
 	}
 
 	const auto originalSelection = document->selection;
-	const int undoStart = static_cast<int>(document->undoStack.size());
 	LevelHealthRepairReport result;
 	QString lastFailure;
+	{
+		detail::LevelMapHistoryScope history(*document);
+		const int undoStart = static_cast<int>(document->undoStack.size());
+
+	// 0. Prune duplicate or fully clipped-away brush planes (ID-preserving).
+	if (!brushesToPrune.isEmpty() && isQuakeFamily(*document)) {
+		QHash<int, const LevelMapBrush*> brushById;
+		brushById.reserve(document->brushes.size());
+		for (const LevelMapBrush& brush : std::as_const(document->brushes)) {
+			brushById.insert(brush.id, &brush);
+		}
+		QMap<int, LevelMapBrush> prunedMap;
+		for (int brushId : std::as_const(brushesToPrune)) {
+			if (deleteSeen.contains(QStringLiteral("brush:%1").arg(brushId))) {
+				continue;
+			}
+			const LevelMapBrush* brush = brushById.value(brushId, nullptr);
+			if (!brush) {
+				continue;
+			}
+			const MapBrushGeometry geom = solveBrushGeometry(brush->faces, brush->id, brush->entityId);
+			if (!geom.solved) {
+				continue;
+			}
+			struct PlaneEntry {
+				LevelMapVec3 normal;
+				double distance = 0.0;
+			};
+			QVector<PlaneEntry> keptPlanes;
+			keptPlanes.reserve(brush->faces.size());
+			LevelMapBrush pruned = *brush;
+			pruned.faces.clear();
+			pruned.faces.reserve(brush->faces.size());
+			for (int fi = 0; fi < brush->faces.size(); ++fi) {
+				if (fi < geom.faces.size() && geom.faces.at(fi).points.size() < 3) {
+					continue;
+				}
+				LevelMapVec3 normal;
+				double distance = 0.0;
+				bool dup = false;
+				if (facePlaneNormalDistance(brush->faces.at(fi), &normal, &distance)) {
+					for (const PlaneEntry& prior : keptPlanes) {
+						if (dotVec(prior.normal, normal) > 0.99999 && std::abs(prior.distance - distance) < 0.05) {
+							dup = true;
+							break;
+						}
+					}
+					if (!dup) {
+						keptPlanes.push_back({normal, distance});
+					}
+				}
+				if (!dup) {
+					pruned.faces.push_back(brush->faces.at(fi));
+				}
+			}
+			if (pruned.faces.size() >= 4 && pruned.faces.size() < brush->faces.size()) {
+				pruned.faceCount = static_cast<int>(pruned.faces.size());
+				prunedMap.insert(brushId, std::move(pruned));
+			}
+		}
+		if (!prunedMap.isEmpty()) {
+			const QString pruneDesc = Text::tr("Prune redundant planes on %n brush(es)", nullptr, static_cast<int>(prunedMap.size()));
+			QString stepError;
+			if (pruneLevelMapBrushPlanes(document, prunedMap, pruneDesc, &stepError)) {
+				const int count = static_cast<int>(prunedMap.size());
+				result.prunedBrushes += count;
+				result.fixedIssues += count;
+				result.summaryLines << Text::tr("Pruned redundant planes on %n brush(es).", nullptr, count);
+			} else if (prunedMap.size() > 1) {
+				// Retry individually so one locked or shared-line brush does not block the rest.
+				int count = 0;
+				for (auto it = prunedMap.cbegin(); it != prunedMap.cend(); ++it) {
+					QString itemError;
+					if (pruneLevelMapBrushPlanes(document, {{it.key(), it.value()}},
+							Text::tr("Prune redundant planes on brush %1").arg(it.key()), &itemError)) {
+						++count;
+					} else if (!itemError.isEmpty()) {
+						lastFailure = itemError;
+						result.skipped << itemError;
+					}
+				}
+				if (count > 0) {
+					result.prunedBrushes += count;
+					result.fixedIssues += count;
+					result.summaryLines << Text::tr("Pruned redundant planes on %n brush(es).", nullptr, count);
+				}
+			} else if (!stepError.isEmpty()) {
+				lastFailure = stepError;
+				result.skipped << stepError;
+			}
+		}
+	}
 
 	// 1. Round off-grid vertices/control points onto the grid (ID-preserving).
 	QVector<LevelMapSelectionRef> liveRound;
@@ -1436,6 +1629,74 @@ bool repairLevelMapHealth(LevelMapDocument* document, const QVector<LevelHealthI
 		}
 	}
 
+	// 3d. Fix Doom/Hexen/UDMF two-sided linedef flag mismatches (ID-preserving).
+	if (!linedefsToFixFlag.isEmpty() && document->format == LevelMapFormat::DoomWad) {
+		QHash<int, const LevelMapDoomLinedef*> linedefById;
+		linedefById.reserve(document->doomLinedefs.size());
+		for (const LevelMapDoomLinedef& line : std::as_const(document->doomLinedefs)) {
+			linedefById.insert(line.id, &line);
+		}
+		constexpr int kTwoSidedFlag = 0x0004;
+		if (document->doomFormat == LevelMapDoomFormat::Udmf) {
+			QVector<LevelUdmfPropertyEdit> edits;
+			for (int linedefId : std::as_const(linedefsToFixFlag)) {
+				if (deleteSeen.contains(QStringLiteral("linedef:%1").arg(linedefId))) {
+					continue;
+				}
+				const LevelMapDoomLinedef* line = linedefById.value(linedefId, nullptr);
+				if (!line) {
+					continue;
+				}
+				const bool hasBack = line->backSidedef >= 0;
+				const bool flagged = (line->flags & kTwoSidedFlag) != 0;
+				if (flagged != hasBack) {
+					edits.push_back({QStringLiteral("linedef:%1").arg(linedefId), QStringLiteral("twosided"),
+						hasBack ? QStringLiteral("true") : QStringLiteral("false"), false});
+				}
+			}
+			if (!edits.isEmpty()) {
+				QString stepError;
+				if (editLevelMapUdmfProperties(document, edits, &stepError)) {
+					result.repairedLinedefs += static_cast<int>(edits.size());
+					result.fixedIssues += static_cast<int>(edits.size());
+					result.summaryLines << Text::tr("Fixed two-sided flags on %n linedef(s).", nullptr, static_cast<int>(edits.size()));
+				} else if (!stepError.isEmpty()) {
+					lastFailure = stepError;
+					result.skipped << stepError;
+				}
+			}
+		} else {
+			int repairedLines = 0;
+			for (int linedefId : std::as_const(linedefsToFixFlag)) {
+				if (deleteSeen.contains(QStringLiteral("linedef:%1").arg(linedefId))) {
+					continue;
+				}
+				const LevelMapDoomLinedef* line = linedefById.value(linedefId, nullptr);
+				if (!line) {
+					continue;
+				}
+				const bool hasBack = line->backSidedef >= 0;
+				const bool flagged = (line->flags & kTwoSidedFlag) != 0;
+				if (flagged == hasBack) {
+					continue;
+				}
+				const int updatedFlags = hasBack ? (line->flags | kTwoSidedFlag) : (line->flags & ~kTwoSidedFlag);
+				QString stepError;
+				if (setLevelMapLinedefProperty(document, linedefId, QStringLiteral("flags"), QString::number(updatedFlags), &stepError)) {
+					++repairedLines;
+					++result.fixedIssues;
+				} else if (!stepError.isEmpty()) {
+					lastFailure = stepError;
+					result.skipped << stepError;
+				}
+			}
+			if (repairedLines > 0) {
+				result.repairedLinedefs += repairedLines;
+				result.summaryLines << Text::tr("Fixed two-sided flags on %n linedef(s).", nullptr, repairedLines);
+			}
+		}
+	}
+
 	// 4. Delete duplicate/micro brushes, empty entities, and binary Doom/Hexen
 	// degenerate linedefs/unused geometry last so ID renumbering never shifts
 	// targets of earlier in-place repairs.
@@ -1502,6 +1763,7 @@ bool repairLevelMapHealth(LevelMapDocument* document, const QVector<LevelHealthI
 	} else if (stepsAdded == 1 && !document->undoStack.isEmpty()) {
 		document->undoStack.last().description = Text::tr("Repair %n map health issue(s)", nullptr, std::max(1, result.fixedIssues));
 		document->undoStack.last().undoDescription = Text::tr("Undo map health repair");
+	}
 	}
 
 	if (report) {
@@ -1578,12 +1840,14 @@ QJsonObject levelHealthRepairReportJson(const LevelHealthRepairReport& report)
 	object.insert(QStringLiteral("changed"), report.changed());
 	object.insert(QStringLiteral("fixedIssues"), report.fixedIssues);
 	object.insert(QStringLiteral("deletedObjects"), report.deletedObjects);
+	object.insert(QStringLiteral("prunedBrushes"), report.prunedBrushes);
 	object.insert(QStringLiteral("roundedObjects"), report.roundedObjects);
 	object.insert(QStringLiteral("resetFaces"), report.resetFaces);
 	object.insert(QStringLiteral("unifiedBrushes"), report.unifiedBrushes);
 	object.insert(QStringLiteral("removedGroups"), report.removedGroups);
 	object.insert(QStringLiteral("repairedSectors"), report.repairedSectors);
 	object.insert(QStringLiteral("repairedTextures"), report.repairedTextures);
+	object.insert(QStringLiteral("repairedLinedefs"), report.repairedLinedefs);
 	object.insert(QStringLiteral("summaryLines"), QJsonArray::fromStringList(report.summaryLines));
 	object.insert(QStringLiteral("skipped"), QJsonArray::fromStringList(report.skipped));
 	return object;

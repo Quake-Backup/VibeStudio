@@ -200,6 +200,16 @@ public:
 	[[nodiscard]] int portalCount() const { return static_cast<int>(m_portals.size()); }
 	void clearLeakTrail();
 	[[nodiscard]] bool hasLeakTrail() const;
+	// Highlights for the currently focused Map Health issue: non-color-only
+	// severity outline + glyph markers drawn over affected bounds.
+	struct HealthHighlight {
+		LevelMapVec3 mins;
+		LevelMapVec3 maxs;
+		LevelMapIssueSeverity severity = LevelMapIssueSeverity::Warning;
+		QString label;
+	};
+	void setHealthHighlights(const QVector<HealthHighlight>& highlights);
+	[[nodiscard]] int healthHighlightCount() const { return static_cast<int>(m_healthHighlights.size()); }
 	// Frames the whole trail, like zoomToSelection() does for objects.
 	void zoomToLeakTrail();
 	void zoomIn();
@@ -621,6 +631,7 @@ private:
 	void paintIdTech4LightVolumes(QPainter& painter, const Palette& palette) const;
 	void paintSoftBounds(QPainter& painter, const Palette& palette) const;
 	void paintLightRadii(QPainter& painter, const Palette& palette) const;
+	void paintHealthHighlights(QPainter& painter, const Palette& palette) const;
 	void paintEntityHeadingArrow(QPainter& painter, const Palette& palette, const LevelMapEntity& entity, const QPointF& viewCenter) const;
 	void paintEntityLabelPill(QPainter& painter, const Palette& palette, const QPointF& anchor, const QString& text) const;
 	void paintTagLinks(QPainter& painter, const Palette& palette) const;
@@ -658,7 +669,7 @@ private:
 	// the top-left, what the map holds in the top-right.
 	void paintHud(QPainter& painter, const Palette& palette, const ViewportHudLayout& hud) const;
 	void paintSelectionMarkers(QPainter& painter, const Palette& palette, const ViewportHudLayout& hud) const;
-	void paintDragPreview(QPainter& painter, const Palette& palette) const;
+	void paintDragPreview(QPainter& painter, const Palette& palette, const ViewportHudLayout& hud) const;
 	void paintRubberBand(QPainter& painter, const Palette& palette) const;
 	void announceSelection();
 	// Profile gestures: panning from any button, the camera driven from the
@@ -732,7 +743,7 @@ private:
 	void updateResize(const QPointF& viewPoint, Qt::KeyboardModifiers modifiers = Qt::NoModifier);
 	void commitResize();
 	void paintResizeHandles(QPainter& painter, const Palette& palette) const;
-	void paintResizePreview(QPainter& painter, const Palette& palette) const;
+	void paintResizePreview(QPainter& painter, const Palette& palette, const ViewportHudLayout& hud) const;
 	[[nodiscard]] QString resizeSummary() const;
 	[[nodiscard]] QString resizeHandleSummary(int edges) const;
 	// Shows the resize cursor for the handle under the pointer, or puts the
@@ -1043,6 +1054,7 @@ private:
 	QPointF m_bandAnchorView;
 	QPointF m_bandCurrentView;
 	Qt::KeyboardModifiers m_bandModifiers = Qt::NoModifier;
+	QVector<HealthHighlight> m_healthHighlights;
 };
 
 QString mapViewportProjectionDisplayName(MapViewportProjection projection);

@@ -5,6 +5,8 @@
 
 #include "core/level_patch_convert.h"
 
+#include "core/level_history_p.h"
+#include "core/level_idtech4.h"
 #include "core/level_patch.h"
 #include "core/level_scene.h"
 #include "core/level_scene_locks.h"
@@ -120,7 +122,7 @@ bool facePatches(const LevelMapBrush& brush, const MapBrushGeometry& geometry, i
 	if (next + 1 == n - 1) {
 		pieces.push_back({corners[0], corners[next], corners[next + 1], corners[next + 1]});
 	}
-	const QString material = levelPatchMaterialToken(face.textureName, false);
+	const QString material = levelPatchMaterialToken(face.textureName, request.keepTexturePrefix);
 	for (auto corner : pieces) {
 		// Columns run from the first corner to the second, rows from the
 		// first to the fourth; their cross product is the side a patch shows.
@@ -229,6 +231,8 @@ bool convertLevelMapFacesToPatches(LevelMapDocument* document, const QVector<Lev
 	if (!document->openSceneGroups.isEmpty()) {
 		context = levelSceneSelectionContext(*document);
 	}
+	LevelPatchConvertRequest adjusted = request;
+	adjusted.keepTexturePrefix = adjusted.keepTexturePrefix || levelMapIsIdTech4(*document);
 	LevelPatchConvertReport result;
 	QHash<QString, QSize> sizes;
 	QMap<int, QVector<LevelMapPatch>> byOwner;
@@ -270,7 +274,7 @@ bool convertLevelMapFacesToPatches(LevelMapDocument* document, const QVector<Lev
 		for (const int index : std::as_const(indexes)) {
 			QVector<LevelMapPatch> made;
 			QString problem;
-			if (!facePatches(brush, geometry, index, inside, request, &sizes, &result.unsizedMaterials, &made, &problem)) {
+			if (!facePatches(brush, geometry, index, inside, adjusted, &sizes, &result.unsizedMaterials, &made, &problem)) {
 				// A face clipped away by the others has no area and nothing to lose.
 				const bool empty = index < geometry.faces.size() && geometry.faces[index].points.size() < 3;
 				if (!empty) {
@@ -294,28 +298,31 @@ bool convertLevelMapFacesToPatches(LevelMapDocument* document, const QVector<Lev
 		return fail(error, result.skipped.isEmpty() ? Text::tr("Nothing to convert.") : result.skipped.join(QLatin1Char('\n')));
 	}
 	LevelMapDocument working = *document;
-	const quint64 revision = working.revision;
-	for (auto owner = byOwner.cbegin(); owner != byOwner.cend(); ++owner) {
-		for (qsizetype start = 0; start < owner.value().size(); start += 64) {
-			QVector<int> added;
-			if (!addLevelMapPatches(&working, owner.value().mid(start, 64), owner.key(), &added, error)) {
+	{
+		detail::LevelMapHistoryScope history(working);
+		const quint64 revision = working.revision;
+		for (auto owner = byOwner.cbegin(); owner != byOwner.cend(); ++owner) {
+			for (qsizetype start = 0; start < owner.value().size(); start += 64) {
+				QVector<int> added;
+				if (!addLevelMapPatches(&working, owner.value().mid(start, 64), owner.key(), &added, error)) {
+					return false;
+				}
+				result.patchIds += added;
+			}
+		}
+		if (!removed.isEmpty()) {
+			if (!deleteLevelMapObjects(&working, removed, error)) {
 				return false;
 			}
-			result.patchIds += added;
+			result.brushesRemoved = static_cast<int>(removed.size());
 		}
-	}
-	if (!removed.isEmpty()) {
-		if (!deleteLevelMapObjects(&working, removed, error)) {
+		const int steps = static_cast<int>(working.revision - revision);
+		const int converted = result.faces;
+		if (steps > 1
+			&& !collapseLevelMapUndoSteps(&working, steps, Text::tr("Convert %n face(s) to patches", nullptr, converted),
+				Text::tr("Restore the faces converted to patches"), error)) {
 			return false;
 		}
-		result.brushesRemoved = static_cast<int>(removed.size());
-	}
-	const int steps = static_cast<int>(working.revision - revision);
-	const int converted = result.faces;
-	if (steps > 1
-		&& !collapseLevelMapUndoSteps(&working, steps, Text::tr("Convert %n face(s) to patches", nullptr, converted),
-			Text::tr("Restore the faces converted to patches"), error)) {
-		return false;
 	}
 	QVector<LevelMapSelectionRef> selection;
 	for (const int id : std::as_const(result.patchIds)) {

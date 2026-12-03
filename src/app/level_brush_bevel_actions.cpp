@@ -162,6 +162,15 @@ void ApplicationShell::bevelLevelBrushesFromUi()
 		statusBar()->showMessage(tr("Could not bevel brush: %1").arg(error), 8000);
 		return;
 	}
+	{
+		LevelLastOperation op;
+		op.kind = LevelLastOperationKind::BevelBrushes;
+		op.title = tr("Bevel Brushes");
+		op.bevelWholeBrushes = wholeBrushes;
+		op.bevelEdgeSets = edgeSets;
+		op.bevel = request;
+		recordLevelLastOperation(std::move(op));
+	}
 	recordActivity(tr("Brush bevelled"), tr("%n brush(es), +%1 faces", nullptr, report.brushesChanged).arg(report.facesAdded),
 		QStringLiteral("level-map"), OperationState::Warning, tr("Unsaved map edit"));
 	refreshLevelMapWorkbench();

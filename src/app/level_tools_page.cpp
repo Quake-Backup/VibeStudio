@@ -11,6 +11,7 @@
 #include <QCoreApplication>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QVBoxLayout>
 
 namespace slopstudio {
@@ -47,7 +48,7 @@ const QList<ToolGroup>& toolGroups()
 			{"map.translateTool", "map.rotateTool", "map.scaleTool", "map.rotateOrScaleTool", "map.transformTool", "map.selectOrTransformTool", "map.buildTool", "map.setObjectPivot", "map.resetObjectPivot", "map.moveSelection", "map.resizeSelection", "map.scaleSelection", "map.rotatePrecisely", "map.rotateLeft", "map.rotateRight", "map.rollClockwise",
 				"map.rollCounterclockwise", "map.pitchClockwise", "map.pitchCounterclockwise", "map.flipHorizontal",
 				"map.flipVertical", "map.flipX", "map.flipY", "map.flipZ", "map.rotateX", "map.rotateY", "map.rotateZ", "map.shearTool", "map.shearSelection", "map.snapToGrid", "map.roundToGrid", "map.dropToFloor", "map.duplicateWithOffset", "map.duplicateUnique",
-				"map.repeat", "map.clearRepeat", "map.copyRepeatRecipe", "map.repeatTransforms", "map.resetRepeatTransforms"}},
+				"map.repeat", "map.clearRepeat", "map.copyRepeatRecipe", "map.repeatTransforms", "map.resetRepeatTransforms", "map.adjustLastOperation"}},
 		{"nudge", QT_TRANSLATE_NOOP("SlopStudioLevelTools", "Nudge"),
 			{"map.nudgeLeft", "map.nudgeRight", "map.nudgeForward", "map.nudgeBack", "map.nudgeDepthUp", "map.nudgeDepthDown", "map.nudgeWorldUp",
 				"map.nudgeWorldDown"}},
@@ -161,6 +162,15 @@ void ApplicationShell::filterLevelToolsPage()
 	}
 	const QString query = m_levelToolsFilter ? m_levelToolsFilter->text().trimmed() : QString();
 	const bool filtering = !query.isEmpty();
+	if (filtering && !m_levelToolsFilterActive) {
+		m_levelToolSectionsPreFilter.clear();
+		for (auto it = m_levelToolSections.cbegin(); it != m_levelToolSections.cend(); ++it) {
+			if (it.value()) {
+				m_levelToolSectionsPreFilter.insert(it.key(), it.value()->isExpanded());
+			}
+		}
+		m_levelToolsFilterActive = true;
+	}
 	for (auto it = m_levelToolSections.cbegin(); it != m_levelToolSections.cend(); ++it) {
 		SidebarSection* section = it.value();
 		if (!section) {
@@ -185,8 +195,16 @@ void ApplicationShell::filterLevelToolsPage()
 		const bool showSection = allowed && (!filtering || (toolRows ? anyMatch : titleMatch));
 		section->setVisible(showSection);
 		if (filtering && showSection) {
+			const QSignalBlocker blocker(section);
 			section->setExpanded(true);
+		} else if (!filtering && m_levelToolsFilterActive && m_levelToolSectionsPreFilter.contains(it.key())) {
+			const QSignalBlocker blocker(section);
+			section->setExpanded(m_levelToolSectionsPreFilter.value(it.key()));
 		}
+	}
+	if (!filtering && m_levelToolsFilterActive) {
+		m_levelToolSectionsPreFilter.clear();
+		m_levelToolsFilterActive = false;
 	}
 }
 

@@ -133,6 +133,13 @@ std::array<QPointF,kBoxResizeHandles> ModelViewport::selectionResizeHandles()
 	if (!m_selectionResizeEnabled || !acceptsSceneInput() || !m_hasMesh || m_looking || m_brushDrawTool || m_surfaceTool != ModelViewportSurfaceTool::None) { return points; }
 	ensureProjection();
 	const auto box = selectionResizeBox();
+	const bool active = isResizingSelection();
+	if (m_resizeHandlesCacheValid && m_resizeHandlesCacheRevision == m_projectionRevision
+		&& m_resizeHandlesCacheAll == m_selectionResizeAllHandles && m_resizeHandlesCacheShear == m_selectionShearMode
+		&& m_resizeHandlesCacheActive == active && m_resizeHandlesCacheAxes == m_selectionResizeAxes
+		&& m_resizeHandlesCacheGrid == m_moveGrid && m_resizeHandlesCacheBox == box) {
+		return m_resizeHandlesCache;
+	}
 	const auto direction = coordinates(m_perspective ? m_camera.forward : ModelVec3{-m_camera.eye.x,-m_camera.eye.y,-m_camera.eye.z});
 	// Only the faces shear.
 	const int count = m_selectionResizeAllHandles && !m_selectionShearMode ? kBoxResizeHandles : kBoxResizeFaceHandles;
@@ -142,6 +149,18 @@ std::array<QPointF,kBoxResizeHandles> ModelViewport::selectionResizeHandles()
 		if (!boxResizeHandle(box,handle,&world)) { continue; }
 		const auto point = projectPoint(m_camera,modelPoint(world),nullptr);
 		if (!finite(point) || !QRectF(rect()).adjusted(8,8,-8,-8).contains(point)) { continue; }
+		if (m_selectionShearMode) {
+			const int axis = faceAxis(handle);
+			const auto ray = editRay(point);
+			const auto viewDir = m_perspective ? m_camera.forward : ModelVec3{-m_camera.eye.x,-m_camera.eye.y,-m_camera.eye.z};
+			ModelMoveDrag probe;
+			const bool ok = axis == 2
+				? beginModelMoveDrag(modelPoint(world),{0,0,1},ModelMoveConstraint::ViewPlane,ray,0,&probe)
+				: (beginModelMoveDrag(modelPoint(world),viewDir,ModelMoveConstraint(1-axis),ray,0,&probe)
+					|| beginModelMoveDrag(modelPoint(world),viewDir,ModelMoveConstraint::Z,ray,0,&probe));
+			if (ok) { points[handle] = point; }
+			continue;
+		}
 		BoxResizeDrag probe;
 		if (beginBoxResize(box,handle,direction,selectionResizeRay(point),m_moveGrid,&probe)) { points[handle] = point; }
 	}
@@ -162,13 +181,26 @@ std::array<QPointF,kBoxResizeHandles> ModelViewport::selectionResizeHandles()
 		}
 	}
 	for (int handle = kBoxResizeFaceHandles; handle < count; ++handle) { if (crowded[handle]) { points[handle] = absent(); } }
+	m_resizeHandlesCacheValid = true;
+	m_resizeHandlesCacheRevision = m_projectionRevision;
+	m_resizeHandlesCacheAll = m_selectionResizeAllHandles;
+	m_resizeHandlesCacheShear = m_selectionShearMode;
+	m_resizeHandlesCacheActive = active;
+	m_resizeHandlesCacheAxes = m_selectionResizeAxes;
+	m_resizeHandlesCacheGrid = m_moveGrid;
+	m_resizeHandlesCacheBox = box;
+	m_resizeHandlesCache = points;
 	return points;
 }
 
 std::array<QRectF,6> ModelViewport::selectionResizeLabels()
 {
+	return selectionResizeLabelsFor(selectionResizeHandles());
+}
+
+std::array<QRectF,6> ModelViewport::selectionResizeLabelsFor(const std::array<QPointF,kBoxResizeHandles>& handles) const
+{
 	std::array<QRectF,6> labels;
-	const auto handles = selectionResizeHandles();
 	const QFontMetricsF metrics(font());
 	const QRectF bounds = QRectF(rect()).adjusted(3,metrics.height()*2.5+8,-3,-3);
 	QPointF centre; int count = 0; QVector<QRectF> occupied;
@@ -211,25 +243,27 @@ int ModelViewport::selectionResizeHandleAt(const QPointF& point)
 		if (distance < nearest) { result = handle; nearest = distance; }
 	}
 	if (result >= 0) { return result; }
-	const auto labels = selectionResizeLabels();
+	const auto labels = selectionResizeLabelsFor(handles);
 	for (int handle = 0; handle < 6; ++handle) { if (labels[handle].contains(point)) { return handle; } }
 	return -1;
 }
 
-bool ModelViewport::beginSelectionResize(const QPointF& point)
+bool ModelViewport::beginSelectionResize(const QPointF& point, Qt::KeyboardModifiers modifiers)
 {
 	const int handle = selectionResizeHandleAt(point);
 	if (handle < 0 || m_pressButton != Qt::NoButton) { return false; }
+	const Qt::KeyboardModifiers activeModifiers = modifiers & (Qt::ShiftModifier | Qt::AltModifier);
 	if (m_selectionShearMode) {
 		if (handle >= kBoxResizeFaceHandles) { return false; }
 		m_selectionResizeHandle = handle; m_selectionShearBase = m_selectionShearOffset = {}; m_selectionShearEdges.clear();
-		if (!beginSelectionShearDrag(point,false)) { m_selectionResizeHandle = -1; return false; }
+		const bool vertical = activeModifiers.testFlag(Qt::AltModifier) && faceAxis(handle) != 2;
+		if (!beginSelectionShearDrag(point,vertical)) { m_selectionResizeHandle = -1; return false; }
 	} else {
 		const auto direction = coordinates(m_perspective ? m_camera.forward : ModelVec3{-m_camera.eye.x,-m_camera.eye.y,-m_camera.eye.z});
 		if (!beginBoxResize(m_selectionResizeBox,handle,direction,selectionResizeRay(point),m_moveGrid,&m_selectionResizeDrag)) { return false; }
 	}
 	m_selectionResizeHandle = handle; m_selectionResizePreview = m_selectionResizeBox; m_selectionResizeValid = true;
-	m_selectionResizePoint = point; m_selectionResizeModifiers = Qt::NoModifier;
+	m_selectionResizePoint = point; m_selectionResizeModifiers = activeModifiers;
 	m_heldKeys.clear(); m_flyTimer->stop();
 	setAccessibleDescription(accessibleSummary()); update();
 	QAccessibleEvent announcement(this,QAccessible::DescriptionChanged); QAccessible::updateAccessibility(&announcement);
@@ -299,7 +333,7 @@ void ModelViewport::finishSelectionResize(bool commit)
 		&& (shear ? offset[0] != 0 || offset[1] != 0 || offset[2] != 0 : box != m_selectionResizeBox);
 	m_selectionResizeHandle = -1; m_selectionResizeValid = false; m_pressButton = Qt::NoButton;
 	m_selectionShearOffset = m_selectionShearBase = {}; m_selectionShearVertical = false; m_selectionShearEdges.clear();
-	++m_projectionRevision; invalidateRaster(); unsetCursor();
+	++m_projectionRevision; invalidateRaster(); restoreIdleCursor();
 	setAccessibleDescription(accessibleSummary()); update();
 	QAccessibleEvent announcement(this,QAccessible::DescriptionChanged); QAccessible::updateAccessibility(&announcement);
 	Q_EMIT selectionResizeActiveChanged(false);
@@ -318,7 +352,7 @@ QString ModelViewport::selectionResizeSummary(bool describeControls) const
 			? tr("Shear unavailable at this pointer position. Releasing cancels the edit; Escape cancels.") : tr("Shear unavailable"); }
 		const auto slide = tr("Shear %1: the side slides %2, %3, %4")
 			.arg(QString(QChar(0x2066))+axisLabel(m_selectionResizeHandle)+QChar(0x2069))
-			.arg(m_selectionShearOffset[0],0,'g',8).arg(m_selectionShearOffset[1],0,'g',8).arg(m_selectionShearOffset[2],0,'g',8);
+			.arg(localeNumber(m_selectionShearOffset[0],8),localeNumber(m_selectionShearOffset[1],8),localeNumber(m_selectionShearOffset[2],8));
 		return describeControls ? slide + QStringLiteral(". ") + tr("Release applies one undo step; Escape cancels.") : slide;
 	}
 	if (!isResizingSelection()) {
@@ -330,9 +364,9 @@ QString ModelViewport::selectionResizeSummary(bool describeControls) const
 		? tr("Resize preview unavailable at this pointer position. Releasing cancels the edit; Escape cancels.") : tr("Resize unavailable"); }
 	const auto dimensions = tr("Resize %1: %2 × %3 × %4 units")
 		.arg(QString(QChar(0x2066))+axisLabel(m_selectionResizeHandle)+QChar(0x2069))
-		.arg(m_selectionResizePreview.maxs[0]-m_selectionResizePreview.mins[0],0,'g',8)
-		.arg(m_selectionResizePreview.maxs[1]-m_selectionResizePreview.mins[1],0,'g',8)
-		.arg(m_selectionResizePreview.maxs[2]-m_selectionResizePreview.mins[2],0,'g',8);
+		.arg(localeNumber(m_selectionResizePreview.maxs[0]-m_selectionResizePreview.mins[0],8),
+			localeNumber(m_selectionResizePreview.maxs[1]-m_selectionResizePreview.mins[1],8),
+			localeNumber(m_selectionResizePreview.maxs[2]-m_selectionResizePreview.mins[2],8));
 	return describeControls ? dimensions + QStringLiteral(". ") + tr("Release applies one undo step; Escape cancels.") : dimensions;
 }
 
@@ -340,7 +374,10 @@ void ModelViewport::paintSelectionResize(QPainter& painter)
 {
 	if (!m_selectionResizeEnabled || !acceptsSceneInput() || m_looking || m_brushDrawTool || m_surfaceTool != ModelViewportSurfaceTool::None) { return; }
 	const auto box = selectionResizeBox();
-	const QColor color = m_highContrast ? QColor(Qt::yellow) : QColor(255,205,70);
+	const auto& theme = currentStudioTheme();
+	const QColor color = m_highContrast ? (theme.light ? theme.colors.selection : QColor(Qt::yellow)) : (theme.light ? theme.colors.accent : QColor(255,205,70));
+	const QColor chipBg = m_highContrast ? (theme.light ? theme.colors.input : QColor(Qt::black)) : (theme.light ? theme.colors.input : QColor(Qt::black));
+	const QColor outlineBg = theme.light ? Qt::white : Qt::black;
 	painter.save(); painter.setBrush(Qt::NoBrush);
 	painter.setPen(QPen(color,m_highContrast ? 2.0 : 1.2,Qt::DashLine));
 	for (int corner = 0; corner < 8; ++corner) {
@@ -349,12 +386,12 @@ void ModelViewport::paintSelectionResize(QPainter& painter)
 		for (int axis = 0; axis < 3; ++axis) {
 			if (corner & (1<<axis)) { continue; }
 			auto to = from; to[axis] = box.maxs[axis]; QPointF a,b;
-			if (projectSegment(modelPoint(from),modelPoint(to),&a,&b)) { painter.drawLine(a,b); }
+			if (projectSegment(modelPoint(from),modelPoint(to),&a,&b,false)) { painter.drawLine(a,b); }
 		}
 	}
 	if (m_selectionShearMode && isResizingSelection()) {
 		// The box and the selection where the slide would take them.
-		const QColor slanted = m_highContrast ? QColor(Qt::white) : QColor(255,190,65);
+		const QColor slanted = m_highContrast ? theme.colors.text : (theme.light ? theme.colors.info : QColor(255,190,65));
 		painter.setPen(QPen(slanted,m_highContrast ? 2.0 : 1.4,Qt::DashLine));
 		const auto through = [&](const LevelMapVec3& p) {
 			const auto moved = shearedPoint(m_selectionResizeBox,m_selectionResizeHandle,m_selectionShearOffset,{p.x,p.y,p.z});
@@ -366,21 +403,21 @@ void ModelViewport::paintSelectionResize(QPainter& painter)
 			for (int axis = 0; axis < 3; ++axis) {
 				if (corner & (1<<axis)) { continue; }
 				auto to = from; (axis == 0 ? to.x : axis == 1 ? to.y : to.z) = box.maxs[static_cast<size_t>(axis)];
-				QPointF a,b; if (projectSegment(through(from),through(to),&a,&b)) { painter.drawLine(a,b); }
+				QPointF a,b; if (projectSegment(through(from),through(to),&a,&b,false)) { painter.drawLine(a,b); }
 			}
 		}
 		painter.setPen(QPen(slanted,m_highContrast ? 1.6 : 1.0,Qt::DotLine));
 		for (const auto& edge : std::as_const(m_selectionShearEdges)) {
-			QPointF a,b; if (projectSegment(through(edge.first),through(edge.second),&a,&b)) { painter.drawLine(a,b); }
+			QPointF a,b; if (projectSegment(through(edge.first),through(edge.second),&a,&b,false)) { painter.drawLine(a,b); }
 		}
 	}
-	const auto handles = selectionResizeHandles(); const auto labels = selectionResizeLabels();
+	const auto handles = selectionResizeHandles(); const auto labels = selectionResizeLabelsFor(handles);
 	// Edges as diamonds and corners as discs, under the faces' squares.
 	painter.setRenderHint(QPainter::Antialiasing,true);
 	for (int handle = kBoxResizeFaceHandles; handle < kBoxResizeHandles; ++handle) {
 		if (!finite(handles[handle])) { continue; }
 		const QPointF point = handles[handle]; const double size = m_highContrast ? 5.5 : 4.5;
-		painter.setPen(QPen(Qt::black,1)); painter.setBrush(handle == m_selectionResizeHandle ? QColor(Qt::white) : color);
+		painter.setPen(QPen(outlineBg,1)); painter.setBrush(handle == m_selectionResizeHandle ? theme.colors.text : color);
 		if (handle < 18) { painter.drawPolygon(QPolygonF{point+QPointF(0,-size),point+QPointF(size,0),point+QPointF(0,size),point+QPointF(-size,0)}); }
 		else { painter.drawEllipse(point,size-0.5,size-0.5); }
 	}
@@ -391,10 +428,10 @@ void ModelViewport::paintSelectionResize(QPainter& painter)
 		painter.setPen(QPen(color,1));
 		const auto text = labels[handle];
 		if (!text.isEmpty()) { painter.drawLine(point,QPointF(std::clamp(point.x(),text.left(),text.right()),std::clamp(point.y(),text.top(),text.bottom()))); }
-		painter.setPen(QPen(Qt::black,1)); painter.setBrush(color);
+		painter.setPen(QPen(outlineBg,1)); painter.setBrush(color);
 		painter.drawRect(QRectF(point-QPointF(4,4),QSizeF(8,8)));
 		if (text.isEmpty()) { continue; }
-		painter.setPen(QPen(color,1)); painter.setBrush(Qt::black); painter.drawRoundedRect(text,2,2);
+		painter.setPen(QPen(color,1)); painter.setBrush(chipBg); painter.drawRoundedRect(text,2,2);
 		painter.drawText(text,Qt::AlignCenter|Qt::TextForceLeftToRight,axisLabel(handle));
 	}
 	if (isResizingSelection() && m_levelCameraMode) {
@@ -422,7 +459,12 @@ void ModelViewport::paintSelectionResize(QPainter& painter)
 		painter.setFont(pillFont);
 		const QFontMetricsF metrics(pillFont);
 		const QSizeF size(metrics.horizontalAdvance(pillText) + 14.0, metrics.height() + 8.0);
-		const QRectF area = QRectF(rect()).adjusted(8.0, 8.0, -8.0, -8.0);
+		const auto hud = hudLayout();
+		double topLimit = 8.0;
+		for (const QRectF& hbox : {hud.leading.bounds, hud.trailing.bounds}) {
+			if (!hbox.isEmpty()) { topLimit = std::max(topLimit, hbox.bottom() + 6.0); }
+		}
+		const QRectF area = QRectF(rect()).adjusted(8.0, topLimit, -8.0, -8.0);
 		const QPointF anchor = finite(m_selectionResizePoint) ? m_selectionResizePoint : area.center();
 		QPointF topLeft(anchor.x() + 18.0, anchor.y() - size.height() - 14.0);
 		if (topLeft.x() + size.width() > area.right()) { topLeft.setX(anchor.x() - size.width() - 18.0); }
@@ -430,11 +472,10 @@ void ModelViewport::paintSelectionResize(QPainter& painter)
 		topLeft.setX(std::clamp(topLeft.x(), area.left(), std::max(area.left(), area.right() - size.width())));
 		topLeft.setY(std::clamp(topLeft.y(), area.top(), std::max(area.top(), area.bottom() - size.height())));
 		const QRectF pillRect(topLeft, size);
-		const auto& theme = currentStudioTheme();
 		QColor fill = m_highContrast ? (theme.light ? Qt::white : Qt::black) : (theme.light ? theme.colors.input : QColor(20, 22, 27));
 		fill.setAlpha(m_highContrast ? 245 : 225);
 		const QColor fg = m_highContrast ? (theme.light ? Qt::black : Qt::white) : theme.colors.text;
-		const QColor border = m_selectionResizeValid ? color : (m_highContrast ? QColor(255, 80, 80) : theme.colors.danger);
+		const QColor border = m_selectionResizeValid ? color : (m_highContrast ? theme.colors.danger : theme.colors.danger);
 		painter.setRenderHint(QPainter::Antialiasing, true);
 		painter.setBrush(fill);
 		painter.setPen(QPen(border, m_highContrast ? 2.0 : 1.2));

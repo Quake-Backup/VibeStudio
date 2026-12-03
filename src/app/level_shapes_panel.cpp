@@ -18,6 +18,7 @@
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QCoreApplication>
 #include <QFormLayout>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -82,12 +83,27 @@ QLabel* fieldLabel(const QString& text, QWidget* buddy)
 	return label;
 }
 
+QString shortPatchTileLabel(const QString& id, const QString& fallback)
+{
+	if (id == QLatin1String("patch-plane")) { return QCoreApplication::translate("SlopStudioLevelShapes", "Plane"); }
+	if (id == QLatin1String("patch-cylinder")) { return QCoreApplication::translate("SlopStudioLevelShapes", "Cylinder"); }
+	if (id == QLatin1String("patch-square-cylinder")) { return QCoreApplication::translate("SlopStudioLevelShapes", "Square"); }
+	if (id == QLatin1String("patch-cone")) { return QCoreApplication::translate("SlopStudioLevelShapes", "Cone"); }
+	if (id == QLatin1String("patch-classic-cone")) { return QCoreApplication::translate("SlopStudioLevelShapes", "Classic"); }
+	if (id == QLatin1String("patch-sphere")) { return QCoreApplication::translate("SlopStudioLevelShapes", "Sphere"); }
+	if (id == QLatin1String("patch-bevel")) { return QCoreApplication::translate("SlopStudioLevelShapes", "Bevel"); }
+	if (id == QLatin1String("patch-endcap")) { return QCoreApplication::translate("SlopStudioLevelShapes", "End Cap"); }
+	return fallback;
+}
+
 } // namespace
 
 void ApplicationShell::buildLevelShapesPage(SidebarPage* page)
 {
 	// The shapes as tiles, one chosen at a time: the brush shapes for Quake
-	// maps and, in their place on a Doom map, the sector shapes.
+	// maps and, in their place on a Doom map, the sector shapes. Quake III
+	// patch shapes live in their own compact 3-column section below so long
+	// patch names never collapse the brush tile grid to a single column.
 	auto* tiles = new QWidget;
 	tiles->setObjectName(QStringLiteral("levelShapeTiles"));
 	auto* column = new QVBoxLayout(tiles);
@@ -97,25 +113,39 @@ void ApplicationShell::buildLevelShapesPage(SidebarPage* page)
 	auto* grid = new TileGrid(3);
 	grid->setObjectName(QStringLiteral("levelShapeGrid"));
 	column->addWidget(grid);
+
+	auto* patchTiles = new QWidget;
+	patchTiles->setObjectName(QStringLiteral("levelPatchShapeTiles"));
+	auto* patchColumn = new QVBoxLayout(patchTiles);
+	patchColumn->setContentsMargins(0, 0, 0, 0);
+	patchColumn->setSpacing(4);
+	auto* patchGrid = new TileGrid(3);
+	patchGrid->setObjectName(QStringLiteral("levelPatchShapeGrid"));
+	patchColumn->addWidget(patchGrid);
+
 	m_levelShapeButtons = new QButtonGroup(tiles);
 	m_levelShapeButtons->setExclusive(true);
 	struct Tile {
 		QString id;
 		QString icon;
 		QString label;
+		QString caption;
 		QString description;
+		bool patch = false;
 	};
 	QVector<Tile> entries;
 	for (const QString& id : levelShapeIds()) {
-		entries.push_back({id, levelShapeIconName(id), levelShapeLabel(id), levelShapeDescription(id)});
+		const bool patch = levelShapeIsPatch(id);
+		const QString fullLabel = levelShapeLabel(id);
+		entries.push_back({id, levelShapeIconName(id), fullLabel, patch ? shortPatchTileLabel(id, fullLabel) : fullLabel, levelShapeDescription(id), patch});
 	}
-	entries.push_back({QString(kSectorRectangle), QStringLiteral("select-box"), tr("Rectangle"), tr("A four-sided sector as wide and deep as you set.")});
-	entries.push_back({QString(kSectorPolygon), QStringLiteral("polygon"), tr("Polygon"),
-		tr("A sector with equal sides around an ellipse as wide and deep as you set, for round rooms and pillars.")});
-	entries.push_back({QString(kSectorStairs), QStringLiteral("shape-stairs"), tr("Stairs"),
-		tr("A row of step sectors, each floor rising above the last, as Doom Builder's stair builder makes.")});
-	entries.push_back({QString(kSectorGrid), QStringLiteral("grid"), tr("Grid"),
-		tr("The footprint cut into columns and rows of sectors, as Doom Builder's grid drawing makes.")});
+	entries.push_back({QString(kSectorRectangle), QStringLiteral("select-box"), tr("Rectangle"), tr("Rectangle"), tr("A four-sided sector as wide and deep as you set."), false});
+	entries.push_back({QString(kSectorPolygon), QStringLiteral("polygon"), tr("Polygon"), tr("Polygon"),
+		tr("A sector with equal sides around an ellipse as wide and deep as you set, for round rooms and pillars."), false});
+	entries.push_back({QString(kSectorStairs), QStringLiteral("shape-stairs"), tr("Stairs"), tr("Stairs"),
+		tr("A row of step sectors, each floor rising above the last, as Doom Builder's stair builder makes."), false});
+	entries.push_back({QString(kSectorGrid), QStringLiteral("grid"), tr("Grid"), tr("Grid"),
+		tr("The footprint cut into columns and rows of sectors, as Doom Builder's grid drawing makes."), false});
 	for (int index = 0; index < entries.size(); ++index) {
 		const Tile& entry = entries.at(index);
 		auto* tile = new QToolButton;
@@ -127,18 +157,19 @@ void ApplicationShell::buildLevelShapesPage(SidebarPage* page)
 		tile->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
 		tile->setIcon(studioIcon(entry.icon));
 		setBaseIconSize(tile, QSize(24, 24));
-		tile->setText(entry.label);
-		tile->setToolTip(entry.description);
+		tile->setText(entry.caption);
+		tile->setToolTip(entry.patch ? tr("%1 — %2").arg(entry.label, entry.description) : entry.description);
 		tile->setAccessibleName(entry.label);
 		tile->setAccessibleDescription(entry.description);
 		tile->setMinimumWidth(48);
 		m_levelShapeButtons->addButton(tile);
-		grid->addTile(tile);
+		(entry.patch ? patchGrid : grid)->addTile(tile);
 		connect(tile, &QToolButton::clicked, this, [this, id = entry.id]() { chooseLevelShape(id); });
 	}
 	m_levelShapeAbout = shapeHint(QStringLiteral("levelShapeAbout"));
 	column->addWidget(m_levelShapeAbout);
 	addLevelSidebarSection(page, QStringLiteral("shapes.shape"), tr("Shape"), tiles);
+	m_levelPatchShapesSection = addLevelSidebarSection(page, QStringLiteral("shapes.patches"), tr("Patch Shapes"), patchTiles);
 
 	// The settings the chosen shape reads; the others are hidden.
 	auto* settings = new QWidget;
@@ -363,6 +394,9 @@ void ApplicationShell::refreshLevelShapesPanel()
 		button->setEnabled(quake || doom || !hasMap);
 		button->setChecked(id == current);
 	}
+	if (m_levelPatchShapesSection) {
+		m_levelPatchShapesSection->setVisible(quake3);
+	}
 	const bool sector = isSectorShape(current);
 	QStringList parameters = levelShapeParameters(current);
 	if (current == kSectorPolygon) {
@@ -548,6 +582,13 @@ bool ApplicationShell::addLevelShapeFromUi(const LevelMapVec3& mins, const Level
 	}
 	m_lastDrawnBrushTexture = request.texture;
 	rememberLevelMaterial(request.texture);
+	if (!levelShapeParameters(request.shape).isEmpty()) {
+		LevelLastOperation op;
+		op.kind = LevelLastOperationKind::AddShape;
+		op.title = tr("Add %1").arg(label);
+		op.shape = request;
+		recordLevelLastOperation(std::move(op));
+	}
 	const bool patch = levelShapeIsPatch(request.shape);
 	recordActivity(drawn ? tr("Level map shape drawn") : tr("Level map shape added"),
 		QStringLiteral("%1 %2:%3").arg(request.shape, patch ? QStringLiteral("patch") : QStringLiteral("brush")).arg(added.value(0)), QStringLiteral("level-map"),
@@ -601,6 +642,13 @@ void ApplicationShell::replaceLevelSelectionWithShape()
 			return;
 		}
 		rememberLevelMaterial(request.texture);
+		if (!levelShapeParameters(request.shape).isEmpty()) {
+			LevelLastOperation op;
+			op.kind = LevelLastOperationKind::ReplaceSelectionWithPatchShape;
+			op.title = tr("Replace with %1").arg(levelShapeLabel(request.shape));
+			op.shape = request;
+			recordLevelLastOperation(std::move(op));
+		}
 		recordActivity(tr("Selection replaced with a patch shape"), QStringLiteral("%1 patch:%2").arg(request.shape).arg(patchId), QStringLiteral("level-map"),
 			OperationState::Completed, tr("Unsaved map edit"));
 		refreshLevelMapWorkbench();
@@ -626,6 +674,14 @@ void ApplicationShell::replaceLevelSelectionWithShape()
 		return;
 	}
 	rememberLevelMaterial(request.texture);
+	if (!levelShapeParameters(request.shape).isEmpty()) {
+		LevelLastOperation op;
+		op.kind = LevelLastOperationKind::ReplaceBrushesWithShape;
+		op.title = tr("Replace with %1").arg(levelShapeLabel(request.shape));
+		op.shape = request;
+		op.replaceBrushes = brushes;
+		recordLevelLastOperation(std::move(op));
+	}
 	recordActivity(tr("Brushes replaced with a shape"), QStringLiteral("%1 brush:%2").arg(request.shape).arg(added.value(0)), QStringLiteral("level-map"),
 		OperationState::Completed, tr("Unsaved map edit"));
 	refreshLevelMapWorkbench();

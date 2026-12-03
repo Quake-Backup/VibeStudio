@@ -1,7 +1,10 @@
 #include "app/application_shell.h"
 #include "app/level_document_dialog.h"
+#include "app/level_last_operation.h"
+#include "app/map_viewport.h"
 #include "app/studio_theme.h"
 
+#include <QAbstractButton>
 #include <QAction>
 #include <QApplication>
 #include <QComboBox>
@@ -12,15 +15,18 @@
 #include <QImage>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QSpinBox>
 #include <QStatusBar>
 #include <QTemporaryDir>
 #include <QThread>
 #include <QTimer>
+#include <QToolButton>
 #include <QTranslator>
 
 #include <iostream>
@@ -283,15 +289,17 @@ int main(int argc, char** argv)
 			"saving the restored map retires its checkpoint", error);
 		ok &= expect(revertAction && revertAction->isEnabled() && shell.canRevertLevelMap(),
 			"Revert Map becomes enabled after saving to disk");
-		// Verify Health quick-fix bar controls and Revert Map after an unsaved edit.
+		// Verify Health quick-fix bar, filter chips, search, viewport highlights, and Fix All & Undo.
 		auto* fixSelected = shell.findChild<QAbstractButton*>(QStringLiteral("levelHealthFixSelected"));
 		auto* fixAll = shell.findChild<QAbstractButton*>(QStringLiteral("levelHealthFixAll"));
 		auto* ignoreBtn = shell.findChild<QAbstractButton*>(QStringLiteral("levelHealthIgnore"));
 		auto* showIgnored = shell.findChild<QAbstractButton*>(QStringLiteral("levelHealthShowIgnored"));
-		ok &= expect(fixSelected && fixAll && ignoreBtn && showIgnored
+		auto* filterFixable = shell.findChild<QAbstractButton*>(QStringLiteral("levelHealthFilterFixable"));
+		auto* healthSearch = shell.findChild<QLineEdit*>(QStringLiteral("levelHealthSearch"));
+		ok &= expect(fixSelected && fixAll && ignoreBtn && showIgnored && filterFixable && healthSearch
 			&& !fixSelected->accessibleName().isEmpty() && !fixAll->accessibleName().isEmpty()
 			&& !ignoreBtn->accessibleName().isEmpty() && !showIgnored->accessibleName().isEmpty(),
-			"Health quick-fix and ignore buttons exist with accessible names");
+			"Health quick-fix, ignore, and filter controls exist with accessible names");
 		const int brushCountBefore = static_cast<int>(shell.levelDocument().brushes.size());
 		// Modify disk copy with a worldspawn message, then revert cleanly and verify reload.
 		{
@@ -332,6 +340,20 @@ int main(int argc, char** argv)
 		shell.openPathFromCommandLine(healthMapPath);
 		ok &= expect(waitFor([&]() { return shell.levelDocument().brushes.size() == 2 && fixAll->isEnabled(); }),
 			"Health Fix All enables for map with duplicate brush");
+		if (auto* healthList = shell.findChild<QListWidget*>(QStringLiteral("levelMapHealth"))) {
+			if (auto* planView = shell.findChild<MapViewport*>(QStringLiteral("mapViewport"))) {
+				for (int row = 0; row < healthList->count(); ++row) {
+					QListWidgetItem* item = healthList->item(row);
+					if (item && item->flags().testFlag(Qt::ItemIsEnabled) && item->flags().testFlag(Qt::ItemIsSelectable)
+						&& !item->data(Qt::UserRole).toString().isEmpty()) {
+						healthList->setCurrentRow(row);
+						break;
+					}
+				}
+				ok &= expect(waitFor([&]() { return planView->healthHighlightCount() > 0; }),
+					"selecting a Health issue highlights its bounds in the 2D viewport");
+			}
+		}
 		fixAll->click();
 		ok &= expect(waitFor([&]() { return shell.levelDocument().brushes.size() == 1 && !fixAll->isEnabled(); }),
 			"Health Fix All removes duplicate brush and disables Fix All");
@@ -339,6 +361,45 @@ int main(int argc, char** argv)
 			undoAct->trigger();
 			ok &= expect(waitFor([&]() { return shell.levelDocument().brushes.size() == 2 && fixAll->isEnabled(); }),
 				"Undo restores duplicate brush and re-enables Health Fix All");
+		}
+		// Verify Levels Adjust Last Operation (F9) live undo-and-replay on Add Cylinder.
+		{
+			shell.show();
+			if (auto* levelsMode = shell.findChild<QAction*>(QStringLiteral("shell.mode.levels"))) {
+				levelsMode->trigger();
+			}
+			auto* card = shell.findChild<LevelLastOperationCard*>(QStringLiteral("levelLastOperationCard"));
+			auto* adjustAction = shell.findChild<QAction*>(QStringLiteral("map.adjustLastOperation"));
+			auto* cylBtn = shell.findChild<QToolButton*>(QStringLiteral("levelShape-cylinder"));
+			auto* addBtn = shell.findChild<QPushButton*>(QStringLiteral("levelShapeAdd"));
+			ok &= expect(card && adjustAction && cylBtn && addBtn, "Adjust Last Operation card and shape controls exist");
+			if (card && adjustAction && cylBtn && addBtn) {
+				const qsizetype undoBeforeShape = shell.levelDocument().undoStack.size();
+				cylBtn->click();
+				addBtn->click();
+				ok &= expect(waitFor([&]() { return card->hasOperation() && card->isVisible() && adjustAction->isEnabled(); }),
+					"adding a cylinder shows the Adjust Last Operation card");
+				const qsizetype undoAfterShape = shell.levelDocument().undoStack.size();
+				const int facesBefore = shell.levelDocument().brushes.last().faceCount;
+				adjustAction->trigger();
+				ok &= expect(waitFor([&]() { return card->isExpanded(); }), "map.adjustLastOperation expands the card");
+				auto* sidesSpin = card->findChild<QSpinBox*>(QStringLiteral("lastOpShapeSides"));
+				ok &= expect(sidesSpin != nullptr, "cylinder Adjust Last Operation exposes Sides spinbox");
+				if (sidesSpin) {
+					const int nextSides = sidesSpin->value() == 12 ? 10 : 12;
+					sidesSpin->setValue(nextSides);
+					ok &= expect(waitFor([&]() { return shell.levelDocument().brushes.last().faceCount == nextSides + 2; }),
+						"adjusting Sides live updates the cylinder via undo-and-replay",
+						QStringLiteral("faces %1 -> %2").arg(facesBefore).arg(shell.levelDocument().brushes.last().faceCount));
+					ok &= expect(shell.levelDocument().undoStack.size() == undoAfterShape && undoAfterShape == undoBeforeShape + 1,
+						"Adjust Last Operation replaces the single undo step instead of stacking extra steps");
+				}
+				if (auto* undoAct = shell.findChild<QAction*>(QStringLiteral("map.undo"))) {
+					undoAct->trigger();
+					ok &= expect(waitFor([&]() { return shell.levelDocument().undoStack.size() == undoBeforeShape && !card->isVisible(); }),
+						"undo removes the adjusted cylinder and clears the Adjust Last Operation card");
+				}
+			}
 		}
 		ok &= expect(shell.revertLevelDocument(false, &error), "Revert discards undo stack before closing", error);
 		ok &= expect(shell.close(), "the saved shell closes without a prompt");

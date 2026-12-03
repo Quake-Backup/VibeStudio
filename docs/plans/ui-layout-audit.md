@@ -593,9 +593,15 @@ and 200% High-Contrast RTL with +35% expanded text):
       `model-design-ui-smoke`, `model-editor-layout-ui-smoke`,
       `texture-editor-ui-smoke`, `audio-editor-ui-smoke`, and
       `audio-session-ui-smoke`).
+- [x] Wave 4 Levels **Adjust Last Operation** (`F9` / `Shift+F9`): floating
+      bottom-leading viewport card (`LevelLastOperationCard`) supporting live
+      atomic undo-and-replay for shapes, bevel, hollow/make room, move, rotate,
+      scale, and shear, alongside compact 3-column **Transform**, split Quake
+      III **Patch Shapes**, and upgraded **Health** delegate/filters/viewport
+      highlights.
 - [ ] Wave 4 follow-up: de-modalising Audio Session DAW mixer/effects/routing
-      dialogs and generalising `F9` **Adjust Last Operation** across Levels and
-      additional Modeller operations.
+      dialogs and extending `F9` **Adjust Last Operation** to additional
+      Modeller operations.
 
 ## 8. Verified Post-Remediation Scorecard (Waves 1–3)
 

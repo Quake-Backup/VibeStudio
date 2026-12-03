@@ -456,6 +456,11 @@ public:
 		QColor color;
 	};
 	void setGuideLines(const QVector<GuideLines>& guides);
+	// Health highlight wireframes drawn independently of scene guides (such as
+	// idTech4 lights/splines) so inspecting a health issue never clears them.
+	void setHealthHighlightGuides(const QVector<GuideLines>& guides);
+	// Optional active-tool HUD tag for external camera tools (e.g. UV Tool, Drag Textures).
+	void setExternalToolHudTag(const QString& tag);
 	// Segments the last paint drew, for tests and automation.
 	[[nodiscard]] int guideSegmentsPainted() const { return m_guideSegmentsPainted; }
 	void setTexturedSurfaceCount(int count);
@@ -557,7 +562,7 @@ public:
 	[[nodiscard]] std::array<QPointF,kBoxResizeHandles> selectionResizeHandles();
 	[[nodiscard]] std::array<QRectF,6> selectionResizeLabels();
 	[[nodiscard]] int selectionResizeHandleAt(const QPointF& point);
-	bool beginSelectionResize(const QPointF& point);
+	bool beginSelectionResize(const QPointF& point, Qt::KeyboardModifiers modifiers = Qt::NoModifier);
 	// Shift keeps the other axes' proportions and Alt resizes about the centre,
 	// as TrenchBroom's Scale tool does; a key change applies at once.
 	bool updateSelectionResize(const QPointF& point, Qt::KeyboardModifiers modifiers = Qt::NoModifier);
@@ -677,6 +682,7 @@ public:
 	// drops the preview. The triangles must own their corners, as a level
 	// mesh's polygons do: only their uvs are rewritten in the GPU corners.
 	void setTexCoordPreview(const QVector<int>& triangles, const std::function<QPointF(const ModelVec3&)>& texCoordAt);
+	void setTexCoordPreview(const QVector<int>& triangles, const std::function<QPointF(int triangleOffset, int cornerIndex, const ModelVec3&)>& texCoordAt);
 	void clearTexCoordPreview();
 	[[nodiscard]] bool texCoordPreviewActive() const { return !m_texCoordBackup.isEmpty(); }
 	[[nodiscard]] ModelVec3 viewForward();
@@ -860,6 +866,7 @@ private:
 	void paintComponents(QPainter& painter);
 	[[nodiscard]] QString componentSummary() const;
 	bool componentVisible(int index);
+	bool componentVisibleAt(int index, const QPointF& screen);
 	bool componentPivot(ModelVec3* result) const;
 	void announceComponentPicks();
 	int m_componentMode = 0;
@@ -990,10 +997,13 @@ private:
 	// near plane. projectSegment() works in both modes.
 	void toView(const ModelVec3& point, double* x, double* y, double* z) const;
 	[[nodiscard]] QPointF fromView(double x, double y, double z) const;
-	bool projectSegment(const ModelVec3& a, const ModelVec3& b, QPointF* screenA, QPointF* screenB) const;
+	bool projectSegment(const ModelVec3& a, const ModelVec3& b, QPointF* screenA, QPointF* screenB, bool clipFar = true) const;
 	// Cuts a world segment at the far clip, as the GPU frame does; false when
 	// all of it lies beyond. Leaves it alone without a far clip.
 	bool clipSegmentToFarClip(ModelVec3* a, ModelVec3* b) const;
+	// Cancels every in-flight navigation, edit, resize, gizmo, clip, brush and
+	// stroke gesture cleanly on focus/window/ungrab/hide/disable transitions.
+	void cancelAllInteractions(bool includeSurfaceStroke = true);
 	[[nodiscard]] ModelVec3 viewDirection() const;
 	// The world direction through a point of the widget.
 	[[nodiscard]] ModelVec3 pickDirection(const QPointF& viewPoint) const;
@@ -1081,6 +1091,8 @@ private:
 	[[nodiscard]] ViewportHudLayout hudLayoutFor(const QPaintDevice* device) const;
 	void paintEditOverlays(QPainter& painter);
 	void paintSelectionResize(QPainter& painter);
+	[[nodiscard]] std::array<QRectF, 6> selectionResizeLabelsFor(const std::array<QPointF, kBoxResizeHandles>& handles) const;
+	void restoreIdleCursor();
 	void paintLinkedGroups(QPainter& painter, const Palette& palette);
 	void paintGuideLines(QPainter& painter, const Palette& palette);
 	[[nodiscard]] BoxResizeRay selectionResizeRay(const QPointF& point) const;
@@ -1111,6 +1123,16 @@ private:
 	BoxResizePoint m_selectionShearOffset{}, m_selectionShearBase{};
 	ModelMoveDrag m_selectionShearDrag;
 	QVector<QPair<LevelMapVec3,LevelMapVec3>> m_selectionShearEdges;
+	// Cache for selectionResizeHandles() so one paintEvent never recomputes 26 ray probes 4x.
+	quint64 m_resizeHandlesCacheRevision = 0;
+	bool m_resizeHandlesCacheValid = false;
+	bool m_resizeHandlesCacheAll = false;
+	bool m_resizeHandlesCacheShear = false;
+	bool m_resizeHandlesCacheActive = false;
+	int m_resizeHandlesCacheAxes = 0;
+	double m_resizeHandlesCacheGrid = 0.0;
+	ResizeBox m_resizeHandlesCacheBox{};
+	std::array<QPointF, kBoxResizeHandles> m_resizeHandlesCache{};
 	bool beginSelectionShearDrag(const QPointF& point, bool vertical);
 	bool m_hasMesh = false;
 	QImage m_skin;
@@ -1347,6 +1369,8 @@ private:
 	quint64 m_texCoordRevision = 0;
 	LevelLinkedGroupDisplay m_linkedGroups;
 	QVector<GuideLines> m_guideLines;
+	QVector<GuideLines> m_healthGuides;
+	QString m_externalToolHudTag;
 	int m_guideSegmentsPainted = 0;
 	LinkedGroupPaint m_linkedGroupPaint;
 	// The hovered triangle's outline over a shaded or textured frame, drawn

@@ -1,5 +1,6 @@
 #include "app/level_prefab_dialog.h"
 #include "app/model_viewport.h"
+#include "app/studio_theme.h"
 #include "core/level_dependencies.h"
 #include "core/studio_settings.h"
 #include <QCheckBox>
@@ -192,7 +193,8 @@ LevelPrefabDialog::LevelPrefabDialog(const LevelMapDocument &source, LevelPrefab
 	m_preview->setRenderMode(ModelViewportRenderMode::Textured);
 	const auto prefs = StudioSettings().accessibilityPreferences();
 	m_preview->setReducedMotion(prefs.reducedMotion);
-	m_preview->setHighContrast(prefs.theme == StudioTheme::HighContrastDark || prefs.theme == StudioTheme::HighContrastLight);
+	const StudioTheme resolvedTheme = effectiveStudioTheme(prefs.theme);
+	m_preview->setHighContrast(resolvedTheme == StudioTheme::HighContrastDark || resolvedTheme == StudioTheme::HighContrastLight);
 	auto *frame = new QPushButton(tr("Frame prefab"), m_controls);
 	frame->setAccessibleName(frame->text());
 	connect(frame, &QPushButton::clicked, m_preview, &ModelViewport::frameModel);

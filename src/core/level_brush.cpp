@@ -863,13 +863,17 @@ bool snapLevelMapBrushVertices(LevelMapDocument *document, const QVector<int> &b
 	if (brushIds.isEmpty()) {
 		return fail(error, QT_TRANSLATE_NOOP("LevelBrush", "Select brushes to snap their vertices."));
 	}
-	LevelMapDocument working = *document;
-	const quint64 revision = working.revision;
+	QHash<int, const LevelMapBrush*> brushById;
+	brushById.reserve(document->brushes.size());
+	for (const LevelMapBrush& b : std::as_const(document->brushes)) {
+		brushById.insert(b.id, &b);
+	}
+	QMap<int, LevelMapBrush> replacements;
 	QStringList refusals;
 	int changed = 0;
 	for (const int id : brushIds) {
-		const auto found = std::find_if(working.brushes.cbegin(), working.brushes.cend(), [id](const auto &b) { return b.id == id; });
-		if (found == working.brushes.cend()) {
+		const LevelMapBrush* found = brushById.value(id, nullptr);
+		if (!found) {
 			refusals << QCoreApplication::translate("LevelBrush", "Brush %1 is no longer in the map.").arg(id);
 			continue;
 		}
@@ -883,15 +887,16 @@ bool snapLevelMapBrushVertices(LevelMapDocument *document, const QVector<int> &b
 		std::iota(all.begin(), all.end(), 0);
 		LevelMapBrush moved = *found;
 		LevelBrushEditReport edit;
-		if (!moveLevelBrushComponents(&moved, LevelBrushComponent::Vertex, all, {0, 0, 0, true}, grid, false, &edit, &problem)
-			|| (edit.changed && !replaceLevelMapBrushGeometry(&working, id, moved, &problem))) {
+		if (!moveLevelBrushComponents(&moved, LevelBrushComponent::Vertex, all, {0, 0, 0, true}, grid, false, &edit, &problem)) {
 			refusals << QCoreApplication::translate("LevelBrush", "Brush %1: %2").arg(id).arg(problem);
 			continue;
 		}
-		changed += edit.changed ? 1 : 0;
+		if (edit.changed) {
+			replacements.insert(id, std::move(moved));
+			++changed;
+		}
 	}
-	const int steps = static_cast<int>(working.revision - revision);
-	if (steps == 0) {
+	if (replacements.isEmpty()) {
 		if (changed == 0 && !refusals.isEmpty() && refusals.size() == brushIds.size()) {
 			if (error) {
 				*error = refusals.first();
@@ -903,13 +908,40 @@ bool snapLevelMapBrushVertices(LevelMapDocument *document, const QVector<int> &b
 		}
 		return true;
 	}
-	if (steps > 1
-		&& !collapseLevelMapUndoSteps(&working, steps,
-			QCoreApplication::translate("LevelBrush", "Snap the vertices of %n brush(es) to the grid", nullptr, changed),
-			QCoreApplication::translate("LevelBrush", "Put the brushes' vertices back"), error)) {
-		return false;
+	const QString description = QCoreApplication::translate("LevelBrush", "Snap the vertices of %n brush(es) to the grid", nullptr, changed);
+	// Try a single batched replacement first so snapping many brushes is one
+	// atomic undo step with a single linked-group sync; fall back per brush only
+	// when some brushes have non-rewritable source lines while others succeed.
+	QString batchError;
+	if (!replaceLevelMapComponentGeometry(document, replacements, {}, description, &batchError)) {
+		if (replacements.size() == 1) {
+			if (error) {
+				*error = batchError;
+			}
+			return false;
+		}
+		QMap<int, LevelMapBrush> valid;
+		for (auto it = replacements.cbegin(); it != replacements.cend(); ++it) {
+			LevelMapDocument probe = *document;
+			QString problem;
+			if (replaceLevelMapBrushGeometry(&probe, it.key(), it.value(), &problem)) {
+				valid.insert(it.key(), it.value());
+			} else {
+				refusals << QCoreApplication::translate("LevelBrush", "Brush %1: %2").arg(it.key()).arg(problem);
+			}
+		}
+		if (valid.isEmpty()) {
+			if (error) {
+				*error = refusals.isEmpty() ? batchError : refusals.first();
+			}
+			return false;
+		}
+		changed = static_cast<int>(valid.size());
+		if (!replaceLevelMapComponentGeometry(document, valid, {},
+				QCoreApplication::translate("LevelBrush", "Snap the vertices of %n brush(es) to the grid", nullptr, changed), error)) {
+			return false;
+		}
 	}
-	*document = std::move(working);
 	if (snapped) {
 		*snapped = changed;
 	}

@@ -1,5 +1,6 @@
 #include "app/level_sweep_dialog.h"
 #include "app/model_viewport.h"
+#include "app/studio_theme.h"
 #include "core/studio_settings.h"
 #include <QCheckBox>
 #include <QComboBox>
@@ -145,7 +146,8 @@ LevelSweepDialog::LevelSweepDialog(const LevelMapDocument& source, const LevelSw
 	m_preview->setRenderMode(ModelViewportRenderMode::Textured);
 	const auto preferences = StudioSettings().accessibilityPreferences();
 	m_preview->setReducedMotion(preferences.reducedMotion);
-	m_preview->setHighContrast(preferences.theme == StudioTheme::HighContrastDark || preferences.theme == StudioTheme::HighContrastLight);
+	const StudioTheme resolvedTheme = effectiveStudioTheme(preferences.theme);
+	m_preview->setHighContrast(resolvedTheme == StudioTheme::HighContrastDark || resolvedTheme == StudioTheme::HighContrastLight);
 	connect(frame, &QPushButton::clicked, m_preview, &ModelViewport::frameModel);
 	connect(m_view, &QComboBox::currentIndexChanged, this, [this] { showMesh(); });
 	splitter->setStretchFactor(0, 0);

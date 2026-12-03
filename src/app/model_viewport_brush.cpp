@@ -1,4 +1,6 @@
+#include "app/locale_number.h"
 #include "app/model_viewport.h"
+#include "app/studio_theme.h"
 #include <QAccessible>
 #include <QPainter>
 #include <QTimer>
@@ -59,12 +61,19 @@ bool ModelViewport::setBrushDrawPlaneFromSurface(const QPointF& point)
 	if (!acceptsSceneInput() || !m_brushDrawTool || m_brushDrawing || m_looking || isMovingSelection()
 		|| isResizingSelection() || m_editMoveActive || m_surfaceStrokeActive || !finite(point)) { return false; }
 	const auto hit = hitAt(point);
-	if (!hit.valid) {
+	if (!hit.valid || hit.triangle < 0 || hit.triangle >= m_meshTriangles.size()) {
 		Q_EMIT hoverChanged(isRendering() ? tr("The camera is still rendering. Try Use Camera Surface again when it finishes.")
 			: tr("No surface at the centre of the camera. Aim at a floor or wall, then use Camera Surface."));
 		return false;
 	}
 	const auto triangle = m_meshTriangles.at(hit.triangle);
+	if (triangle.surface < 0 || triangle.surface >= m_mesh.surfaces.size()) { return false; }
+	const auto& part = m_mesh.surfaces.at(triangle.surface);
+	if (part.frames.isEmpty()) { return false; }
+	const int vertexCount = int(part.frames[std::min(m_frame, int(part.frames.size()) - 1)].positions.size());
+	if (triangle.a < 0 || triangle.a >= vertexCount || triangle.b < 0 || triangle.b >= vertexCount || triangle.c < 0 || triangle.c >= vertexCount) {
+		return false;
+	}
 	const std::array<BoxResizePoint,3> vertices{coordinates(editVertexPosition(triangle.surface,triangle.a)),
 		coordinates(editVertexPosition(triangle.surface,triangle.b)),coordinates(editVertexPosition(triangle.surface,triangle.c))};
 	BoxDrawDrag plane;
@@ -85,6 +94,13 @@ bool ModelViewport::surfacePointAt(const QPointF& point, CameraSurfacePoint* sur
 	const auto hit = hitAt(point);
 	if (!hit.valid || hit.triangle < 0 || hit.triangle >= m_meshTriangles.size()) { return false; }
 	const auto triangle = m_meshTriangles.at(hit.triangle);
+	if (triangle.surface < 0 || triangle.surface >= m_mesh.surfaces.size()) { return false; }
+	const auto& part = m_mesh.surfaces.at(triangle.surface);
+	if (part.frames.isEmpty()) { return false; }
+	const int vertexCount = int(part.frames[std::min(m_frame, int(part.frames.size()) - 1)].positions.size());
+	if (triangle.a < 0 || triangle.a >= vertexCount || triangle.b < 0 || triangle.b >= vertexCount || triangle.c < 0 || triangle.c >= vertexCount) {
+		return false;
+	}
 	const std::array<BoxResizePoint,3> vertices{coordinates(editVertexPosition(triangle.surface,triangle.a)),
 		coordinates(editVertexPosition(triangle.surface,triangle.b)),coordinates(editVertexPosition(triangle.surface,triangle.c))};
 	if (!cameraSurfacePoint(selectionResizeRay(point),vertices,surface)) { return false; }
@@ -130,7 +146,7 @@ void ModelViewport::finishBrushDraw(bool commit)
 	if (!m_brushDrawing) { return; }
 	const bool apply = commit && m_brushDrawValid; const auto box = m_brushDrawBox;
 	m_brushDrawing = false; m_brushDrawValid = false; m_pressButton = Qt::NoButton; m_brushWheelRemainder = 0;
-	unsetCursor(); setAccessibleDescription(accessibleSummary()); update();
+	restoreIdleCursor(); setAccessibleDescription(accessibleSummary()); update();
 	QAccessibleEvent announcement(this,QAccessible::DescriptionChanged); QAccessible::updateAccessibility(&announcement);
 	Q_EMIT hoverChanged(brushDrawSummary(false)); Q_EMIT brushDrawActiveChanged(false);
 	if (apply) { Q_EMIT brushDrawRequested(box); }
@@ -141,13 +157,13 @@ QString ModelViewport::brushDrawSummary(bool describeControls) const
 	if (!m_brushDrawTool) { return {}; }
 	const auto plane = QString(QChar(0x2066)) + planeName(m_brushDraw.axis) + QChar(0x2069);
 	const auto direction = QString(QLatin1Char("XYZ"[m_brushDraw.axis])) + (m_brushDraw.direction > 0 ? QStringLiteral("+") : QStringLiteral("−"));
-	QString summary = tr("Draw Brush · %1 at %2 · Depth %3 · %4").arg(plane).arg(m_brushDraw.base,0,'g',8).arg(m_brushDraw.depth,0,'g',8)
-		.arg(QString(QChar(0x2066))+direction+QChar(0x2069));
+	QString summary = tr("Draw Brush · %1 at %2 · Depth %3 · %4").arg(plane,localeNumber(m_brushDraw.base,8),localeNumber(m_brushDraw.depth,8),
+		QString(QChar(0x2066))+direction+QChar(0x2069));
 	if (m_brushDrawing) {
 		summary = m_brushDrawValid ? tr("New brush · %1 × %2 × %3 units")
-			.arg(m_brushDrawBox.maxs[0]-m_brushDrawBox.mins[0],0,'g',8)
-			.arg(m_brushDrawBox.maxs[1]-m_brushDrawBox.mins[1],0,'g',8)
-			.arg(m_brushDrawBox.maxs[2]-m_brushDrawBox.mins[2],0,'g',8)
+			.arg(localeNumber(m_brushDrawBox.maxs[0]-m_brushDrawBox.mins[0],8),
+				localeNumber(m_brushDrawBox.maxs[1]-m_brushDrawBox.mins[1],8),
+				localeNumber(m_brushDrawBox.maxs[2]-m_brushDrawBox.mins[2],8))
 			: tr("No valid brush footprint · Releasing cancels");
 	}
 	if (describeControls) {
@@ -160,8 +176,10 @@ void ModelViewport::paintBrushDraw(QPainter& painter)
 {
 	if (!m_brushDrawTool) { return; }
 	ensureProjection(); painter.save(); painter.setBrush(Qt::NoBrush);
+	const auto& theme = currentStudioTheme();
 	const int axis = m_brushDraw.axis, u = (axis+1)%3, v = (axis+2)%3;
-	const QColor color = m_highContrast ? QColor(Qt::yellow) : QColor(95,220,240);
+	const QColor color = m_highContrast ? (theme.light ? theme.colors.selection : QColor(Qt::yellow)) : (theme.light ? theme.colors.info : QColor(95,220,240));
+	const QColor halo = theme.light ? theme.colors.input : (m_highContrast ? QColor(Qt::black) : QColor(20,24,29));
 	// A bounded construction grid costs the same for empty and large scenes.
 	const double spacing = std::max({16.0,m_moveGrid,std::pow(2.0,std::ceil(std::log2(std::max(1.0,m_focusDistance/24))))});
 	BoxResizePoint centre{m_center.x,m_center.y,m_center.z};
@@ -198,7 +216,7 @@ void ModelViewport::paintBrushDraw(QPainter& painter)
 	}
 	if (!m_brushDrawing) {
 		const QPointF aim(width()*0.5,height()*0.5);
-		painter.setPen(QPen(m_highContrast ? QColor(Qt::black) : QColor(20,24,29),4));
+		painter.setPen(QPen(halo,4));
 		painter.drawLine(aim-QPointF(8,0),aim+QPointF(8,0)); painter.drawLine(aim-QPointF(0,8),aim+QPointF(0,8));
 		painter.setPen(QPen(color,2));
 		painter.drawLine(aim-QPointF(8,0),aim+QPointF(8,0)); painter.drawLine(aim-QPointF(0,8),aim+QPointF(0,8));

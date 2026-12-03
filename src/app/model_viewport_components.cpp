@@ -1,4 +1,5 @@
 #include "app/model_viewport.h"
+#include "app/studio_theme.h"
 #include "core/level_brush.h"
 #include "app/level_component_trace.h"
 #include "app/locale_number.h"
@@ -112,7 +113,11 @@ QPointF ModelViewport::componentScreenPosition(int index)
 
 bool ModelViewport::componentVisible(int index)
 {
-	const auto screen = componentScreenPosition(index);
+	return componentVisibleAt(index, componentScreenPosition(index));
+}
+
+bool ModelViewport::componentVisibleAt(int index, const QPointF& screen)
+{
 	if (!finite(screen) || !QRectF(rect()).contains(screen)) { return false; }
 	if (m_componentXray || (isMovingComponents() && m_componentPicks.contains(index))) { return true; }
 	// Compare with the already rendered surface at this pixel. This is bounded
@@ -133,7 +138,7 @@ int ModelViewport::componentAt(const QPointF& point)
 	int result = -1; double nearest = 81, nearestDepth = -std::numeric_limits<double>::infinity();
 	for (int i = 0; i < m_componentPositions.size(); ++i) {
 		const auto screen = componentScreenPosition(i); const double distance = squared(screen-point);
-		if (!finite(screen) || distance > nearest || !componentVisible(i)) { continue; }
+		if (!finite(screen) || distance > nearest || !componentVisibleAt(i, screen)) { continue; }
 		double depth = 0; (void)projectPoint(m_camera,m_componentPositions[i],&depth);
 		if (std::abs(distance-nearest) < 0.5 && depth < nearestDepth) { continue; }
 		nearest = distance; nearestDepth = depth; result = i;
@@ -176,7 +181,8 @@ bool ModelViewport::pickComponentBand(const QRectF& band,LevelComponentPick oper
 	m_componentCycle.reset();
 	QSet<int> hits;
 	for (int i = 0; i < m_componentPositions.size(); ++i) {
-		if (!area.contains(componentScreenPosition(i)) || !componentVisible(i)) { continue; }
+		const auto screen = componentScreenPosition(i);
+		if (!area.contains(screen) || !componentVisibleAt(i, screen)) { continue; }
 		hits.insert(i);
 	}
 	m_componentPicks = selectLevelComponentHandles(m_componentPicks,hits,operation);
@@ -217,7 +223,7 @@ bool ModelViewport::cycleComponentAt(const QPointF& point,int steps)
 	QVector<LevelComponentCycleHit> hits;
 	for (int i = 0; i < m_componentPositions.size(); ++i) {
 		const auto screen = componentScreenPosition(i); const double distance = squared(screen-point);
-		if (!finite(screen) || distance > 81 || !componentVisible(i)) { continue; }
+		if (!finite(screen) || distance > 81 || !componentVisibleAt(i, screen)) { continue; }
 		double depth = 0; (void)projectPoint(m_camera,m_componentPositions[i],&depth);
 		hits << LevelComponentCycleHit{i,depth,distance,m_componentGeometryKeys.value(i)};
 	}
@@ -420,7 +426,7 @@ void ModelViewport::finishComponentMove(bool commit)
 	const bool apply = commit && m_componentValid && !same(delta,{});
 	const QString error = m_componentError;
 	m_componentMoving = m_componentPending = m_componentReleasePending = false; m_componentDelta = {};
-	m_componentPreviewEdges.clear(); m_pressButton = Qt::NoButton; unsetCursor();
+	m_componentPreviewEdges.clear(); m_pressButton = Qt::NoButton; restoreIdleCursor();
 	setAccessibleDescription(accessibleSummary()); update();
 	// The owner consumes the prepared draft before retiring the gesture context.
 	if (apply) { Q_EMIT componentMoveRequested(delta); }
@@ -458,16 +464,21 @@ void ModelViewport::paintComponents(QPainter& painter)
 {
 	if (!m_componentMode || !acceptsSceneInput() || m_looking) { return; }
 	painter.save();
-	const QColor chosen = m_highContrast ? QColor(Qt::yellow) : QColor(255,190,65);
+	const auto& theme = currentStudioTheme();
+	const QColor chosen = m_highContrast ? (theme.light ? theme.colors.selection : QColor(Qt::yellow)) : (theme.light ? theme.colors.accent : QColor(255,190,65));
+	const QColor outline = theme.light ? Qt::white : Qt::black;
+	const QColor unselectedStroke = m_highContrast ? theme.colors.text : QColor(Qt::white);
+	const QColor chipBg = theme.light ? theme.colors.input : QColor(Qt::black);
 	m_componentGizmo->paint(painter,componentGizmoFrame(),m_highContrast);
 	m_vertexInsertion->paint(painter,componentGizmoFrame(),m_highContrast);
 	painter.setPen(QPen(chosen,m_highContrast ? 2.5 : 1.5,Qt::DashLine));
-	for (const auto& edge : std::as_const(m_componentPreviewEdges)) { QPointF a,b; if (projectSegment(edge.first,edge.second,&a,&b)) { painter.drawLine(a,b); } }
+	for (const auto& edge : std::as_const(m_componentPreviewEdges)) { QPointF a,b; if (projectSegment(edge.first,edge.second,&a,&b,false)) { painter.drawLine(a,b); } }
 	if (!isRendering()) { for (bool selectedPass : {false,true}) { for (int i = 0; i < m_componentPositions.size(); ++i) {
 		if (m_componentPicks.contains(i) != selectedPass) { continue; }
-		if (!componentVisible(i)) { continue; }
-		const auto point = componentScreenPosition(i); const bool selected = m_componentPicks.contains(i);
-		painter.setPen(QPen(selected ? Qt::black : Qt::white,1.5)); painter.setBrush(selected ? chosen : QColor(35,38,45));
+		const auto point = componentScreenPosition(i);
+		if (!componentVisibleAt(i, point)) { continue; }
+		const bool selected = m_componentPicks.contains(i);
+		painter.setPen(QPen(selected ? outline : unselectedStroke,1.5)); painter.setBrush(selected ? chosen : (theme.light ? theme.colors.panelRaised : QColor(35,38,45)));
 		const double radius = selected ? 5 : 3.5;
 		if (m_componentMode == 1) { painter.drawEllipse(point,radius,radius); }
 		else if (m_componentMode == 2) { painter.drawPolygon(QPolygonF{point+QPointF(-radius,0),point+QPointF(0,-radius),point+QPointF(radius,0),point+QPointF(0,radius)}); }
@@ -475,15 +486,17 @@ void ModelViewport::paintComponents(QPainter& painter)
 	} } }
 	const auto gizmo = componentMoveHandles();
 	if (finite(gizmo[3])) {
-		const QColor colours[]{QColor(255,100,100),QColor(120,255,150),QColor(140,180,255)};
+		const QColor colours[]{theme.light ? theme.colors.danger : QColor(255,100,100),
+			theme.light ? theme.colors.success : QColor(120,255,150),
+			theme.light ? theme.colors.info : QColor(140,180,255)};
 		for (int axis = 0; axis < 3; ++axis) {
 			if (!finite(gizmo[axis])) { continue; }
-			painter.setPen(QPen(Qt::black,5)); painter.drawLine(gizmo[3],gizmo[axis]);
+			painter.setPen(QPen(outline,5)); painter.drawLine(gizmo[3],gizmo[axis]);
 			painter.setPen(QPen(colours[axis],2.5)); painter.drawLine(gizmo[3],gizmo[axis]);
 			const auto label = axisLabel(gizmo[axis],font());
-			painter.setBrush(Qt::black); painter.drawRect(label); painter.drawText(label,Qt::AlignCenter|Qt::TextForceLeftToRight,m_componentExtrusion ? QStringLiteral("N") : QString(QLatin1Char("XYZ"[axis])));
+			painter.setBrush(chipBg); painter.drawRect(label); painter.drawText(label,Qt::AlignCenter|Qt::TextForceLeftToRight,m_componentExtrusion ? QStringLiteral("N") : QString(QLatin1Char("XYZ"[axis])));
 		}
-		painter.setPen(QPen(Qt::black,2)); painter.setBrush(chosen); painter.drawRect(QRectF(gizmo[3]-QPointF(5,5),QSizeF(10,10)));
+		painter.setPen(QPen(outline,2)); painter.setBrush(chosen); painter.drawRect(QRectF(gizmo[3]-QPointF(5,5),QSizeF(10,10)));
 	}
 	if (m_componentMoving && !m_componentNumeric) {
 		const auto start = m_componentWorldDrag ? m_componentAxisDrag.origin() : LevelMapVec3{m_componentDrag.origin[0],m_componentDrag.origin[1],m_componentDrag.origin[2],true};

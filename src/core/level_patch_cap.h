@@ -44,6 +44,7 @@ struct LevelPatchCapRequest {
 	bool customCenter = false; // Radial with one boundary only; open arcs always close on their chord.
 	LevelMapVec3 center{0, 0, 0, true};
 	bool invert = false;
+	bool keepTexturePrefix = false; // Retain leading textures/ for idTech4 patchDef2.
 };
 
 struct LevelPatchCapResult {

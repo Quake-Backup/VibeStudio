@@ -659,6 +659,7 @@ void MapViewport::setDocument(const LevelMapDocument& document, const MapBrushGe
 	m_topologyRevision = document.doomTopologyRevision;
 	// A trail belongs to the map whose build wrote it.
 	m_leakTrail.clear();
+	m_healthHighlights.clear();
 	unsetCursor();
 	rebuildGeometry();
 	updateWorldBounds();
@@ -776,6 +777,7 @@ void MapViewport::clearDocument()
 	m_effectiveHiddenKeys.clear();
 	m_filtered.clear();
 	m_leakTrail.clear();
+	m_healthHighlights.clear();
 	m_targetLinks.clear();
 	m_tagLinks.clear();
 	m_hasWorkZone = false;
@@ -1730,9 +1732,7 @@ QString MapViewport::hoverSummary() const
 				planePointText(m_projection, band.bottomRight()))
 			.arg(objectsInWorldRect(band).size());
 	}
-	const QString coordinates = tr("x %1, y %2")
-					    .arg(m_hover.worldX, 0, 'f', 1)
-					    .arg(m_hover.worldY, 0, 'f', 1);
+	const QString coordinates = planePointText(m_projection, QPointF(m_hover.worldX, m_hover.worldY));
 	if (m_hover.kind == LevelMapSelectionKind::None || m_hover.label.isEmpty()) {
 		return tr("%1 - empty space").arg(coordinates);
 	}
@@ -2291,11 +2291,35 @@ MapViewportHit MapViewport::hitTest(const QPointF& viewPoint) const
 		if (!rectsOverlap(bounds, pickRect)) {
 			continue;
 		}
-		const QPointF view = worldToView(bounds.center().x(), bounds.center().y());
-		const QPointF corner = worldToView(bounds.right(), bounds.top());
-		const double radius = std::max(std::abs(corner.x() - view.x()), std::abs(corner.y() - view.y()));
-		const double distance = std::max(0.0,
-			std::hypot(viewPoint.x() - view.x(), viewPoint.y() - view.y()) - radius);
+		const QPolygonF boxOutline {
+			worldToView(bounds.left(), bounds.bottom()),
+			worldToView(bounds.right(), bounds.bottom()),
+			worldToView(bounds.right(), bounds.top()),
+			worldToView(bounds.left(), bounds.top()),
+		};
+		double distance = polygonEdgeDistance(viewPoint, boxOutline);
+		if (patch.width >= 2 && patch.height >= 2 && patch.controlPoints.size() == patch.width * patch.height) {
+			const auto patchViewPoint = [&](int row, int col) {
+				const QPointF projected = mapViewportProjectPoint(m_projection, patch.controlPoints.at(row * patch.width + col));
+				return worldToView(projected.x(), projected.y());
+			};
+			for (int row = 0; row < patch.height; ++row) {
+				QPointF previous = patchViewPoint(row, 0);
+				for (int col = 1; col < patch.width; ++col) {
+					const QPointF current = patchViewPoint(row, col);
+					distance = std::min(distance, pointSegmentDistance(viewPoint, previous, current));
+					previous = current;
+				}
+			}
+			for (int col = 0; col < patch.width; ++col) {
+				QPointF previous = patchViewPoint(0, col);
+				for (int row = 1; row < patch.height; ++row) {
+					const QPointF current = patchViewPoint(row, col);
+					distance = std::min(distance, pointSegmentDistance(viewPoint, previous, current));
+					previous = current;
+				}
+			}
+		}
 		consider(LevelMapSelectionKind::QuakePatch, patch.id, bounds.center(), distance);
 	}
 	return hit;
@@ -3326,7 +3350,7 @@ void MapViewport::paintResizeHandles(QPainter& painter, const Palette& palette) 
 	painter.setBrush(Qt::NoBrush);
 }
 
-void MapViewport::paintResizePreview(QPainter& painter, const Palette& palette) const
+void MapViewport::paintResizePreview(QPainter& painter, const Palette& palette, const ViewportHudLayout& hud) const
 {
 	const QRectF from = m_resizeFromPlane;
 	const QRectF box = resizedPlaneBox();
@@ -3371,7 +3395,7 @@ void MapViewport::paintResizePreview(QPainter& painter, const Palette& palette) 
 		.arg(planeAxisLetters(m_projection, true))
 		.arg(box.height(), 0, 'g', 8);
 	const auto label = layoutViewportLabel(rect(), QPointF(view.left(), view.top()), QFontMetricsF(painter.font(), painter.device()),
-		readout, layoutDirection(), ViewportHudLayout{});
+		readout, layoutDirection(), hud);
 	paintViewportLabel(painter, label, layoutDirection(), palette.text, palette.background, m_highContrast);
 }
 
@@ -3418,7 +3442,7 @@ void MapViewport::paintSelectionMarkers(QPainter& painter, const Palette& palett
 	paintViewportLabel(painter,label,layoutDirection(),palette.text,palette.background,m_highContrast);
 }
 
-void MapViewport::paintDragPreview(QPainter& painter, const Palette& palette) const
+void MapViewport::paintDragPreview(QPainter& painter, const Palette& palette, const ViewportHudLayout& hud) const
 {
 	const QPointF delta = snappedPlaneDelta();
 	QPen ghostPen(palette.hover, m_highContrast ? 2.0 : 1.4, Qt::DashLine, Qt::RoundCap, Qt::RoundJoin);
@@ -3457,7 +3481,7 @@ void MapViewport::paintDragPreview(QPainter& painter, const Palette& palette) co
 	painter.drawLine(from, to);
 	painter.drawEllipse(to, 3.0, 3.0);
 	const auto label = layoutViewportLabel(rect(), to, QFontMetricsF(painter.font(), painter.device()),
-		planePointText(m_projection, delta), layoutDirection(), ViewportHudLayout{});
+		planePointText(m_projection, delta), layoutDirection(), hud);
 	paintViewportLabel(painter, label, layoutDirection(), palette.text, palette.background, m_highContrast);
 }
 
@@ -3869,19 +3893,23 @@ void MapViewport::paintOverlay(QPainter& painter, const Palette& palette) const
 	}
 
 	if (m_hasDocument) {
+		paintHealthHighlights(painter, palette);
 		paintSelectionMarkers(painter, palette, hud);
 		// A dashed perimeter distinguishes independent surface picks from whole
 		// objects and manipulation handles, including in high-contrast themes.
 		if (!m_texturedFaceKeys.isEmpty()) {
 			painter.save(); painter.setBrush(Qt::NoBrush);
 			painter.setPen(QPen(palette.selection,m_highContrast ? 3.0 : 2.0,Qt::DashLine));
-			for (const auto& brush : m_brushGeometry) {
-				if (!brush.solved || isHidden(LevelMapSelectionKind::QuakeBrush,brush.brushId)) { continue; }
-				for (const auto& face : brush.faces) {
-					if (!m_texturedFaceKeys.contains({brush.brushId,face.faceIndex})) { continue; }
+			for (const QPair<int, int>& key : std::as_const(m_texturedFaceKeys)) {
+				if (isHidden(LevelMapSelectionKind::QuakeBrush, key.first)) { continue; }
+				const MapBrushGeometry* brush = m_sceneIndex.brush(m_brushGeometry, key.first);
+				if (!brush || !brush->solved) { continue; }
+				for (const auto& face : brush->faces) {
+					if (face.faceIndex != key.second) { continue; }
 					QPolygonF polygon;
 					for (const auto& point : face.points) { const auto p = projectPoint(point); polygon << worldToView(p.x(),p.y()); }
 					painter.drawPolygon(polygon);
+					break;
 				}
 			}
 			painter.restore();
@@ -3890,10 +3918,10 @@ void MapViewport::paintOverlay(QPainter& painter, const Palette& palette) const
 		paintObjectGizmo(painter, palette);
 		paintPlaneDrag(painter);
 		if (m_dragging) {
-			paintDragPreview(painter, palette);
+			paintDragPreview(painter, palette, hud);
 		}
 		if (m_resizing) {
-			paintResizePreview(painter, palette);
+			paintResizePreview(painter, palette, hud);
 		}
 		paintShearPreview(painter, palette);
 		paintResizeHandles(painter, palette);
@@ -3942,6 +3970,18 @@ QStringList MapViewport::hudTags() const
 	}
 	if (m_drawMode) {
 		leftParts << tr("Draw Sector");
+	}
+	if (m_makeSectorMode) {
+		leftParts << tr("Make Sector");
+	}
+	if (m_shapeDrawMode) {
+		leftParts << tr("Draw Shape");
+	}
+	if (m_shearMode) {
+		leftParts << (m_shearing ? shearSummary() : tr("Shear"));
+	}
+	if (m_handMode) {
+		leftParts << tr("Hand");
 	}
 	if (m_componentMode != ComponentMode::Off) {
 		leftParts << (isMovingComponents() || m_componentSplit || m_componentExtrusion ? componentSummary()
@@ -4109,10 +4149,14 @@ void MapViewport::paintEvent(QPaintEvent*)
 			c.input.greenF()+(c.text.greenF()-c.input.greenF())*amount,c.input.blueF()+(c.text.blueF()-c.input.blueF())*amount); };
 		palette.background = c.input;
 		palette.gridMinor = grid(0.28); palette.gridMajor = grid(0.48);
-		palette.axis = palette.oneSided = palette.brush = palette.hover = palette.text = c.text;
-		palette.twoSided = palette.subtleText = c.textMuted;
-		palette.vertex = palette.brushEntity = palette.selection = c.selection;
-		palette.thing = palette.entity = palette.link = c.info;
+		palette.oneSided = palette.brush = palette.text = c.text;
+		palette.axis = palette.twoSided = palette.subtleText = c.textMuted;
+		palette.hover = c.accent;
+		palette.selection = c.selection;
+		palette.vertex = theme.light ? QColor(0x7A, 0x3E, 0x00) : QColor(0xFF, 0xC6, 0x3A);
+		palette.brushEntity = theme.light ? QColor(0x00, 0x5A, 0x32) : QColor(0x6E, 0xF0, 0xA8);
+		palette.thing = palette.entity = c.info;
+		palette.link = theme.light ? QColor(0x6B, 0x1D, 0x7A) : QColor(0xE8, 0x9C, 0xFF);
 		palette.patch = c.success; palette.warning = c.warning; palette.leak = c.danger;
 		palette.focus = c.focus; palette.sectorDark = c.panelRaised; palette.sectorBright = c.textFaint;
 		palette.block = c.accent;

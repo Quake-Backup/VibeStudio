@@ -10,6 +10,7 @@
  */
 #include "core/level_patch_tools.h"
 
+#include "core/level_history_p.h"
 #include "core/level_scene.h"
 #include "core/level_scene_locks.h"
 #include "core/level_texture_mapping.h"
@@ -715,10 +716,12 @@ bool applyLevelMapPatchMatrixOperation(LevelMapDocument* document, const QVector
 	}
 	QMap<int, LevelMapPatch> replacements;
 	const QSet<int> wanted(patchIds.cbegin(), patchIds.cend());
+	int foundCount = 0;
 	for (const auto& patch : std::as_const(document->patches)) {
 		if (!wanted.contains(patch.id)) {
 			continue;
 		}
+		++foundCount;
 		LevelMapPatch after = patch;
 		QString problem;
 		if (!applyLevelPatchMatrixOperation(&after, operation, &problem)) {
@@ -730,16 +733,13 @@ bool applyLevelMapPatchMatrixOperation(LevelMapDocument* document, const QVector
 		const bool samePoints = std::equal(after.controlPoints.cbegin(), after.controlPoints.cend(), patch.controlPoints.cbegin(),
 			patch.controlPoints.cend(), [](const LevelMapVec3& a, const LevelMapVec3& b) { return a.x == b.x && a.y == b.y && a.z == b.z; });
 		if (after.width != patch.width || after.height != patch.height || !samePoints || after.controlU != patch.controlU
-			|| after.controlV != patch.controlV) {
+			|| after.controlV != patch.controlV || after.subdivisionsX != patch.subdivisionsX
+			|| after.subdivisionsY != patch.subdivisionsY) {
 			replacements.insert(patch.id, after);
 		}
 	}
-	if (replacements.isEmpty() && wanted.size() > 0) {
-		for (int id : patchIds) {
-			if (std::none_of(document->patches.cbegin(), document->patches.cend(), [id](const auto& patch) { return patch.id == id; })) {
-				return fail(error, QT_TRANSLATE_NOOP("SlopStudioLevelPatch", "The patch no longer exists."));
-			}
-		}
+	if (foundCount != wanted.size()) {
+		return fail(error, QT_TRANSLATE_NOOP("SlopStudioLevelPatch", "The patch no longer exists."));
 	}
 	if (changed) {
 		*changed = static_cast<int>(replacements.size());
@@ -793,22 +793,25 @@ bool thickenLevelMapPatches(LevelMapDocument* document, const QVector<int>& patc
 	}
 	LevelMapDocument working = *document;
 	QVector<int> ids;
-	int steps = 0;
-	for (auto owner = byOwner.cbegin(); owner != byOwner.cend(); ++owner) {
-		for (int start = 0; start < owner.value().size(); start += 64) {
-			QVector<int> added;
-			if (!addLevelMapPatches(&working, owner.value().mid(start, 64), owner.key(), &added, error)) {
-				return false;
+	{
+		detail::LevelMapHistoryScope history(working);
+		int steps = 0;
+		for (auto owner = byOwner.cbegin(); owner != byOwner.cend(); ++owner) {
+			for (int start = 0; start < owner.value().size(); start += 64) {
+				QVector<int> added;
+				if (!addLevelMapPatches(&working, owner.value().mid(start, 64), owner.key(), &added, error)) {
+					return false;
+				}
+				ids += added;
+				++steps;
 			}
-			ids += added;
-			++steps;
 		}
-	}
-	if (steps > 1
-		&& !collapseLevelMapUndoSteps(&working, steps,
-			QCoreApplication::translate("SlopStudioLevelPatch", "Thicken %n patch(es)", nullptr, found),
-			QCoreApplication::translate("SlopStudioLevelPatch", "Remove the thickened patches"), error)) {
-		return false;
+		if (steps > 1
+			&& !collapseLevelMapUndoSteps(&working, steps,
+				QCoreApplication::translate("SlopStudioLevelPatch", "Thicken %n patch(es)", nullptr, found),
+				QCoreApplication::translate("SlopStudioLevelPatch", "Remove the thickened patches"), error)) {
+			return false;
+		}
 	}
 	QVector<LevelMapSelectionRef> selection;
 	for (int id : std::as_const(ids)) {
@@ -1140,27 +1143,30 @@ bool splitLevelMapPatches(LevelMapDocument* document, const QVector<int>& patchI
 	}
 
 	LevelMapDocument working = *document;
-	const qsizetype undoBefore = working.undoStack.size();
 	QVector<int> ids;
-	for (auto owner = byOwner.cbegin(); owner != byOwner.cend(); ++owner) {
-		for (qsizetype start = 0; start < owner.value().size(); start += 64) {
-			QVector<int> added;
-			if (!addLevelMapPatches(&working, owner.value().mid(start, 64), owner.key(), &added, error)) {
-				return false;
+	{
+		detail::LevelMapHistoryScope history(working);
+		const qsizetype undoBefore = working.undoStack.size();
+		for (auto owner = byOwner.cbegin(); owner != byOwner.cend(); ++owner) {
+			for (qsizetype start = 0; start < owner.value().size(); start += 64) {
+				QVector<int> added;
+				if (!addLevelMapPatches(&working, owner.value().mid(start, 64), owner.key(), &added, error)) {
+					return false;
+				}
+				ids += added;
 			}
-			ids += added;
 		}
-	}
-	if (!deleteLevelMapObjects(&working, removed, error)) {
-		return false;
-	}
-	const int steps = static_cast<int>(working.undoStack.size() - undoBefore);
-	if (steps > 1
-		&& !collapseLevelMapUndoSteps(&working, steps,
-			splitRows ? QCoreApplication::translate("SlopStudioLevelPatch", "Split %n patch(es) along rows", nullptr, found)
-					  : QCoreApplication::translate("SlopStudioLevelPatch", "Split %n patch(es) along columns", nullptr, found),
-			QCoreApplication::translate("SlopStudioLevelPatch", "Restore the split patches"), error)) {
-		return false;
+		if (!deleteLevelMapObjects(&working, removed, error)) {
+			return false;
+		}
+		const int steps = static_cast<int>(working.undoStack.size() - undoBefore);
+		if (steps > 1
+			&& !collapseLevelMapUndoSteps(&working, steps,
+				splitRows ? QCoreApplication::translate("SlopStudioLevelPatch", "Split %n patch(es) along rows", nullptr, found)
+						  : QCoreApplication::translate("SlopStudioLevelPatch", "Split %n patch(es) along columns", nullptr, found),
+				QCoreApplication::translate("SlopStudioLevelPatch", "Restore the split patches"), error)) {
+			return false;
+		}
 	}
 	QVector<LevelMapSelectionRef> selection;
 	for (const int id : std::as_const(ids)) {
@@ -1395,25 +1401,28 @@ bool mergeLevelMapPatches(LevelMapDocument* document, const QVector<int>& patchI
 	}
 
 	LevelMapDocument working = *document;
-	const qsizetype undoBefore = working.undoStack.size();
 	QVector<int> added;
-	if (!addLevelMapPatches(&working, {current}, ownerEntityId, &added, error) || added.isEmpty()) {
-		return false;
-	}
-	QVector<LevelMapSelectionRef> removed;
-	removed.reserve(uniqueIds.size());
-	for (const int id : std::as_const(uniqueIds)) {
-		removed << LevelMapSelectionRef {LevelMapSelectionKind::QuakePatch, id};
-	}
-	if (!deleteLevelMapObjects(&working, removed, error)) {
-		return false;
-	}
-	const int steps = static_cast<int>(working.undoStack.size() - undoBefore);
-	if (steps > 1
-		&& !collapseLevelMapUndoSteps(&working, steps,
-			QCoreApplication::translate("SlopStudioLevelPatch", "Merge %n patches", nullptr, static_cast<int>(uniqueIds.size())),
-			QCoreApplication::translate("SlopStudioLevelPatch", "Restore the merged patches"), error)) {
-		return false;
+	{
+		detail::LevelMapHistoryScope history(working);
+		const qsizetype undoBefore = working.undoStack.size();
+		if (!addLevelMapPatches(&working, {current}, ownerEntityId, &added, error) || added.isEmpty()) {
+			return false;
+		}
+		QVector<LevelMapSelectionRef> removed;
+		removed.reserve(uniqueIds.size());
+		for (const int id : std::as_const(uniqueIds)) {
+			removed << LevelMapSelectionRef {LevelMapSelectionKind::QuakePatch, id};
+		}
+		if (!deleteLevelMapObjects(&working, removed, error)) {
+			return false;
+		}
+		const int steps = static_cast<int>(working.undoStack.size() - undoBefore);
+		if (steps > 1
+			&& !collapseLevelMapUndoSteps(&working, steps,
+				QCoreApplication::translate("SlopStudioLevelPatch", "Merge %n patches", nullptr, static_cast<int>(uniqueIds.size())),
+				QCoreApplication::translate("SlopStudioLevelPatch", "Restore the merged patches"), error)) {
+			return false;
+		}
 	}
 	setLevelMapSelection(&working, {LevelMapSelectionRef {LevelMapSelectionKind::QuakePatch, added.first()}});
 	*document = std::move(working);

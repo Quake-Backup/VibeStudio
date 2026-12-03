@@ -93,6 +93,7 @@ bool ApplicationShell::runLevelPlacementFromUi(const LevelPlacementRequest& requ
 		default: break;
 		}
 	}
+	const quint64 beforeRevision = m_levelMapDocument.revision;
 	const auto publish = levelPlacementCommitter();
 	const auto result = LevelPlacementTaskDialog::prepare(this, m_levelMapDocument, request);
 	if (!result.succeeded) {
@@ -101,7 +102,33 @@ bool ApplicationShell::runLevelPlacementFromUi(const LevelPlacementRequest& requ
 		}
 		return false;
 	}
-	return publish(result.document, error);
+	if (!publish(result.document, error)) {
+		return false;
+	}
+	if (m_levelMapDocument.revision != beforeRevision) {
+		LevelLastOperation op;
+		if (request.operation == LevelPlacementOperation::Move) {
+			op.kind = LevelLastOperationKind::Move;
+			op.title = tr("Move Selection");
+			op.placement = request;
+			if (request.snapMoveDelta) {
+				op.placement.offset = snapLevelMapPosition(request.offset, request.grid);
+				op.placement.snapMoveDelta = false;
+			}
+			recordLevelLastOperation(std::move(op));
+		} else if (request.operation == LevelPlacementOperation::Rotate) {
+			op.kind = LevelLastOperationKind::Rotate;
+			op.title = tr("Rotate Selection");
+			op.placement = request;
+			recordLevelLastOperation(std::move(op));
+		} else if (request.operation == LevelPlacementOperation::Scale) {
+			op.kind = LevelLastOperationKind::Scale;
+			op.title = tr("Scale Selection");
+			op.placement = request;
+			recordLevelLastOperation(std::move(op));
+		}
+	}
+	return true;
 }
 void ApplicationShell::placeLevelMapObjectsFromUi(bool paste) {
 	const bool textMap = m_levelMapDocument.format == LevelMapFormat::QuakeMap || m_levelMapDocument.format == LevelMapFormat::Quake3Map;
