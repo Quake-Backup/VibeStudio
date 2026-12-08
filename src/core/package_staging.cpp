@@ -69,6 +69,9 @@ constexpr int kPakRecordSize = 64;
 constexpr int kPakNameLimit = 56;
 constexpr int kSinRecordSize = 128;
 constexpr int kSinNameLimit = 120;
+constexpr int kAdatHeaderSize = 16;
+constexpr int kAdatRecordSize = 144;
+constexpr int kAdatNameLimit = 128;
 constexpr int kResourcesHeaderSize = 12;
 constexpr quint32 kResourcesMagicBe = 0xd000000du;
 
@@ -518,6 +521,76 @@ bool writePakStream(const QVector<PackageStagedEntry>& inputEntries, const Entry
 	return true;
 }
 
+bool writeAdatStream(const QVector<PackageStagedEntry>& inputEntries, const EntryStreamProvider& provider, ByteSink* sink, PackageWriteStats* stats, QString* error)
+{
+	QVector<PackageStagedEntry> entries = fileEntriesOnly(inputEntries);
+	sortStagedEntries(&entries);
+
+	struct Record {
+		QByteArray name;
+		quint32 offset = 0;
+		quint32 size = 0;
+	};
+
+	qint64 payloadTotal = 0;
+	for (const PackageStagedEntry& entry : entries) {
+		const QByteArray name = entry.virtualPath.toLatin1();
+		if (name.isEmpty() || name.size() > kAdatNameLimit || QString::fromLatin1(name) != entry.virtualPath) {
+			if (error) {
+				*error = QCoreApplication::translate("SlopStudioPackageStaging", "Anachronox ADAT entry path must be Latin-1 and at most %1 bytes: %2").arg(kAdatNameLimit).arg(entry.virtualPath);
+			}
+			return false;
+		}
+		if (!validateArchiveSize(static_cast<qint64>(entry.sizeBytes), error, QCoreApplication::translate("SlopStudioPackageStaging", "Anachronox ADAT entry size"))) {
+			return false;
+		}
+		payloadTotal += static_cast<qint64>(entry.sizeBytes);
+	}
+	if (!validateArchiveSize(kAdatHeaderSize + payloadTotal, error, QCoreApplication::translate("SlopStudioPackageStaging", "Anachronox ADAT directory offset"))
+		|| !validateArchiveSize(static_cast<qint64>(entries.size()) * kAdatRecordSize, error, QCoreApplication::translate("SlopStudioPackageStaging", "Anachronox ADAT directory"))) {
+		return false;
+	}
+
+	const quint32 dirOffset = static_cast<quint32>(kAdatHeaderSize + payloadTotal);
+	const quint32 dirLength = static_cast<quint32>(entries.size() * kAdatRecordSize);
+	QByteArray header;
+	header.append("ADAT", 4);
+	appendLe32(&header, dirOffset);
+	appendLe32(&header, dirLength);
+	appendLe32(&header, 9u);
+	if (!sink->append(header)) {
+		return sinkError(error);
+	}
+
+	QVector<Record> records;
+	records.reserve(entries.size());
+	for (const PackageStagedEntry& entry : entries) {
+		const quint32 offset = static_cast<quint32>(sink->size());
+		records.push_back({entry.virtualPath.toLatin1(), offset, static_cast<quint32>(entry.sizeBytes)});
+		if (!provider(entry, PackageWritePhase::Write, [sink](QByteArrayView bytes) { return sink->append(bytes.data(), bytes.size()); }, error)) return false;
+		if (stats) {
+			++stats->fileCount;
+			++stats->storedCount;
+			stats->uncompressedBytes += entry.sizeBytes;
+			stats->payloadBytes += entry.sizeBytes;
+		}
+	}
+
+	for (const Record& record : records) {
+		QByteArray directory;
+		directory.append(record.name);
+		while (directory.size() < kAdatNameLimit) {
+			directory.append('\0');
+		}
+		appendLe32(&directory, record.offset);
+		appendLe32(&directory, record.size);
+		appendLe32(&directory, 0u); // stored uncompressed
+		appendLe32(&directory, 0u);
+		if (!sink->append(directory)) return sinkError(error);
+	}
+	return true;
+}
+
 bool writeResourcesStream(const QVector<PackageStagedEntry>& inputEntries, const EntryStreamProvider& provider, ByteSink* sink, PackageWriteStats* stats, QString* error)
 {
 	QVector<PackageStagedEntry> entries = fileEntriesOnly(inputEntries);
@@ -900,6 +973,7 @@ bool admitWrittenIndex(const QVector<PackageStagedEntry>& entries, PackageArchiv
 	const bool zip = format == PackageArchiveFormat::Zip || format == PackageArchiveFormat::Pk3;
 	const bool wad = format == PackageArchiveFormat::Wad;
 	const bool sin = format == PackageArchiveFormat::Sin;
+	const bool adat = format == PackageArchiveFormat::Adat;
 	const bool resources = format == PackageArchiveFormat::Resources;
 	const bool textureWad = wad && (options->wadMagic == QStringLiteral("WAD2") || options->wadMagic == QStringLiteral("WAD3"));
 	const auto stopped = [&] { return request.isCancelled && request.isCancelled(); };
@@ -935,16 +1009,17 @@ bool admitWrittenIndex(const QVector<PackageStagedEntry>& entries, PackageArchiv
 			}
 			resourcesPayloadTotal += entry.sizeBytes;
 		} else if (!zip) {
-			const int nameLimit = wad ? (textureWad ? kTextureWadNameLimit : kDoomWadNameLimit) : (sin ? kSinNameLimit : kPakNameLimit);
+			const int nameLimit = wad ? (textureWad ? kTextureWadNameLimit : kDoomWadNameLimit) : (adat ? kAdatNameLimit : (sin ? kSinNameLimit : kPakNameLimit));
+			const QString nativeLabel = adat ? QStringLiteral("Anachronox ADAT") : (sin ? QStringLiteral("SiN SPAK") : QStringLiteral("PAK"));
 			if (wad ? !wadNameIsValid(name, nameLimit) : (encoded.isEmpty() || encoded.size() > nameLimit || QString::fromLatin1(encoded) != name)) {
 				if (error) { *error = wad
 					? QCoreApplication::translate("SlopStudioPackageStaging", "WAD lump names must be Latin-1, contain no folders, and be at most %1 characters: %2").arg(nameLimit).arg(entry.virtualPath)
-					: QCoreApplication::translate("SlopStudioPackageStaging", "%1 entry path must be Latin-1 and at most %2 bytes: %3").arg(sin ? QStringLiteral("SiN SPAK") : QStringLiteral("PAK")).arg(nameLimit).arg(entry.virtualPath); }
+					: QCoreApplication::translate("SlopStudioPackageStaging", "%1 entry path must be Latin-1 and at most %2 bytes: %3").arg(nativeLabel).arg(nameLimit).arg(entry.virtualPath); }
 				return false;
 			}
 			const auto size = qint64(qMin<quint64>(entry.sizeBytes, std::numeric_limits<qint64>::max()));
 			if (!validateArchiveSize(size, error, wad ? QCoreApplication::translate("SlopStudioPackageStaging", "WAD lump size")
-				: QCoreApplication::translate("SlopStudioPackageStaging", "%1 entry size").arg(sin ? QStringLiteral("SiN SPAK") : QStringLiteral("PAK")))) { return false; }
+				: QCoreApplication::translate("SlopStudioPackageStaging", "%1 entry size").arg(nativeLabel))) { return false; }
 			nativePayloadTotal += size; // Count and each size are already bounded.
 		}
 		const auto normalized = normalizePackageVirtualPath(name, false);
@@ -954,7 +1029,7 @@ bool admitWrittenIndex(const QVector<PackageStagedEntry>& entries, PackageArchiv
 			if (error) { *error = QCoreApplication::translate("SlopStudioPackageStaging", "The output entry path cannot be reopened without changing its name: %1").arg(entry.virtualPath); }
 			return false;
 		}
-		const qint64 directoryBytes = zip ? 46 + encoded.size() : resources ? 12 + encoded.size() : wad ? (textureWad ? 32 : 16) : (sin ? kSinRecordSize : kPakRecordSize);
+		const qint64 directoryBytes = zip ? 46 + encoded.size() : resources ? 12 + encoded.size() : wad ? (textureWad ? 32 : 16) : (adat ? kAdatRecordSize : (sin ? kSinRecordSize : kPakRecordSize));
 		if (!admitPackageIndex(&usage, request.indexLimits, 0, directoryBytes, error)
 			|| !admitPackageIndexPath(&usage, request.indexLimits, name, error)) { return false; }
 		PackageEntry item; item.virtualPath = expected; item.kind = entry.kind;
@@ -1974,9 +2049,9 @@ bool PackageStagingModel::createEmpty(PackageArchiveFormat format, const QString
 {
 	if (error) { error->clear(); }
 	const QString magic = wadMagic.isEmpty() ? QStringLiteral("PWAD") : wadMagic.trimmed().toUpper();
-	if (!(format == PackageArchiveFormat::Pak || format == PackageArchiveFormat::Sin || format == PackageArchiveFormat::Resources || format == PackageArchiveFormat::Zip || format == PackageArchiveFormat::Pk3 || format == PackageArchiveFormat::Wad)
+	if (!(format == PackageArchiveFormat::Pak || format == PackageArchiveFormat::Sin || format == PackageArchiveFormat::Adat || format == PackageArchiveFormat::Resources || format == PackageArchiveFormat::Zip || format == PackageArchiveFormat::Pk3 || format == PackageArchiveFormat::Wad)
 		|| (format == PackageArchiveFormat::Wad ? !wadMagicIsSupported(magic) : !wadMagic.isEmpty())) {
-		if (error) { *error = QCoreApplication::translate("SlopStudioPackageStaging", "Choose PAK, SiN SPAK, Doom 3 BFG resources, ZIP, PK3, or a supported WAD format for the new package."); }
+		if (error) { *error = QCoreApplication::translate("SlopStudioPackageStaging", "Choose PAK, SiN SPAK, Anachronox ADAT, Doom 3 BFG resources, ZIP, PK3, or a supported WAD format for the new package."); }
 		return false;
 	}
 	PackageStagingModel candidate(m_contentLimits, m_metadataLimits, m_planLimits, m_viewLimits);
@@ -3411,8 +3486,9 @@ PackageWriteReport PackageStagingModel::writeArchive(const PackageWriteRequest& 
 
 	const bool zipFamily = report.format == PackageArchiveFormat::Zip || report.format == PackageArchiveFormat::Pk3;
 	if (!(report.format == PackageArchiveFormat::Pak || report.format == PackageArchiveFormat::Sin
-		|| report.format == PackageArchiveFormat::Resources || zipFamily || report.format == PackageArchiveFormat::Wad)) {
-		report.blockedMessages.push_back(QCoreApplication::translate("SlopStudioPackageStaging", "Write-back supports PAK, SiN SPAK, Doom 3 BFG resources, ZIP, PK3, and WAD outputs."));
+		|| report.format == PackageArchiveFormat::Adat || report.format == PackageArchiveFormat::Resources
+		|| zipFamily || report.format == PackageArchiveFormat::Wad)) {
+		report.blockedMessages.push_back(QCoreApplication::translate("SlopStudioPackageStaging", "Write-back supports PAK, SiN SPAK, Anachronox ADAT, Doom 3 BFG resources, ZIP, PK3, and WAD outputs."));
 		return report;
 	}
 	if (request.quakeLiveEncrypted && !zipFamily) {
@@ -3504,6 +3580,9 @@ PackageWriteReport PackageStagingModel::writeArchive(const PackageWriteRequest& 
 		}
 		if (report.format == PackageArchiveFormat::Resources) {
 			return writeResourcesStream(entries, provider, sink, stats, writerError);
+		}
+		if (report.format == PackageArchiveFormat::Adat) {
+			return writeAdatStream(entries, provider, sink, stats, writerError);
 		}
 		if (report.format == PackageArchiveFormat::Wad) {
 			return writeWadStream(entries, provider, options, sink, stats, writerError);

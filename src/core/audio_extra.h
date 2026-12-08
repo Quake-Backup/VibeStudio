@@ -64,4 +64,25 @@ bool looksLikeVoc(const QByteArray& bytes);
 bool parseVocHeader(const QByteArray& bytes, VocInfo* info, QString* error = nullptr);
 AudioClipResult decodeVocClip(const QByteArray& bytes, const AudioWorkControl& control = {});
 
+// Doom DMX format-0 PC speaker lump (DP*) explicit square-wave PCM synthesizer.
+bool looksLikeDoomPcSpeaker(const QByteArray& bytes);
+AudioClipResult synthesizeDoomPcSpeakerClip(const QByteArray& bytes, int sampleRate = 22050, const AudioWorkControl& control = {});
+
+// Tracker module header inspection (ProTracker .mod, ScreamTracker 3 .s3m,
+// FastTracker II .xm, Impulse Tracker .it — widely used in idTech source ports).
+struct TrackerModuleInfo {
+	QString formatId;
+	QString formatName;
+	QString title;
+	int channels = 0;
+	int orderCount = 0;
+	int patternCount = 0;
+	int instrumentCount = 0;
+	int initialTempo = 0;
+	int initialSpeed = 0;
+	QStringList detailLines;
+};
+bool looksLikeTrackerModule(const QString& virtualPath, const QByteArray& bytes);
+bool inspectTrackerModule(const QString& virtualPath, const QByteArray& bytes, TrackerModuleInfo* info, QString* error = nullptr);
+
 } // namespace slopstudio

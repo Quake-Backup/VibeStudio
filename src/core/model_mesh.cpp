@@ -1814,7 +1814,12 @@ constexpr FormatRow kFormats[] = {
 	{ModelMeshFormat::Tan, "tan", "Ritual TAN", "tan", false, false},
 	{ModelMeshFormat::Skb, "skb", "Ritual SKB", "skb", true, false},
 	{ModelMeshFormat::Skd, "skd", "Ritual SKD", "skd", true, false},
-	{ModelMeshFormat::Blwo, "blwo", "Doom 3 BFG BLWO", "blwo", false, false},
+	{ModelMeshFormat::Blwo, "blwo", "Doom 3 BFG BLWO / BASE", "blwo|base", false, false},
+	{ModelMeshFormat::KingpinMdx, "kingpin-mdx", "Kingpin MDX", "mdx", false, false},
+	{ModelMeshFormat::DaikatanaDkm, "dkm", "Daikatana DKM", "dkm", false, false},
+	{ModelMeshFormat::DarkPlacesDpm, "dpm", "DarkPlaces DPM", "dpm", true, false},
+	{ModelMeshFormat::Bmd5Mesh, "bmd5mesh", "Doom 3 BFG BMD5 mesh", "bmd5mesh", true, false},
+	{ModelMeshFormat::Bmd5Anim, "bmd5anim", "Doom 3 BFG BMD5 animation", "bmd5anim", true, true},
 };
 
 const FormatRow* formatRow(ModelMeshFormat format)
@@ -1960,7 +1965,17 @@ constexpr CatalogEntry kCatalog[] = {
 	{ModelMeshFormat::Skd, "idtech3", "Medal of Honor: Allied Assault", "", "",
 		QT_TRANSLATE_NOOP("SlopStudioModelMesh", "Ritual skeletal meshes with morph data (SKMD v5/6); read only.")},
 	{ModelMeshFormat::Blwo, "idtech4", "Doom 3: BFG Edition|RBDOOM-3-BFG", "", "",
-		QT_TRANSLATE_NOOP("SlopStudioModelMesh", "Binary compiled static render models (BRM 108/110); read only.")},
+		QT_TRANSLATE_NOOP("SlopStudioModelMesh", "Binary compiled static render models (BRM 108/110, .blwo and .base); read only.")},
+	{ModelMeshFormat::KingpinMdx, "idtech2", "Kingpin: Life of Crime", "", "",
+		QT_TRANSLATE_NOOP("SlopStudioModelMesh", "Xatrix vertex-animated models (IDPX v4); distinguished from Enemy Territory MDX by magic; read only.")},
+	{ModelMeshFormat::DaikatanaDkm, "idtech2", "Daikatana", "", "",
+		QT_TRANSLATE_NOOP("SlopStudioModelMesh", "Ion Storm Daikatana models (DKMD v1/v2); read only.")},
+	{ModelMeshFormat::DarkPlacesDpm, "idtech2", "DarkPlaces|Xonotic|QFusion", "", "",
+		QT_TRANSLATE_NOOP("SlopStudioModelMesh", "Big-endian skeletal models (DARKPLACESMODEL type 2); read only.")},
+	{ModelMeshFormat::Bmd5Mesh, "idtech4", "Doom 3: BFG Edition|RBDOOM-3-BFG", "", "",
+		QT_TRANSLATE_NOOP("SlopStudioModelMesh", "Doom 3 BFG compiled binary MD5 skeletal meshes (.bmd5mesh); read only.")},
+	{ModelMeshFormat::Bmd5Anim, "idtech4", "Doom 3: BFG Edition|RBDOOM-3-BFG", "", "",
+		QT_TRANSLATE_NOOP("SlopStudioModelMesh", "Doom 3 BFG compiled binary MD5 skeletal animations (.bmd5anim); read only.")},
 };
 
 } // namespace
@@ -2016,6 +2031,9 @@ ModelMeshFormat detectModelMeshFormat(const QString& virtualPath, const QByteArr
 	if (bytes.size() >= 16 && bytes.startsWith(QByteArrayLiteral("INTERQUAKEMODEL"))) {
 		return ModelMeshFormat::Iqm;
 	}
+	if (bytes.size() >= 16 && bytes.startsWith(QByteArrayView("DARKPLACESMODEL", 15))) {
+		return ModelMeshFormat::DarkPlacesDpm;
+	}
 	// glTF 2.0: the GLB magic, or a .gltf JSON document.
 	if (bytes.startsWith(QByteArrayLiteral("glTF")) || suffix == QStringLiteral("gltf") || suffix == QStringLiteral("glb")) {
 		return ModelMeshFormat::Gltf;
@@ -2033,6 +2051,8 @@ ModelMeshFormat detectModelMeshFormat(const QString& virtualPath, const QByteArr
 			{"IDP3", ModelMeshFormat::Quake3Md3},
 			{"IDP4", ModelMeshFormat::Md4},
 			{"IDPC", ModelMeshFormat::Mdc},
+			{"IDPX", ModelMeshFormat::KingpinMdx},
+			{"DKMD", ModelMeshFormat::DaikatanaDkm},
 			{"RDM5", ModelMeshFormat::Mdr},
 			{"TAN ", ModelMeshFormat::Tan},
 			{"SKL ", ModelMeshFormat::Skb},
@@ -2059,6 +2079,9 @@ ModelMeshFormat detectModelMeshFormat(const QString& virtualPath, const QByteArr
 		if (magic.startsWith("BRM") && (quint8(magic.at(3)) == 108u || quint8(magic.at(3)) == 110u)) {
 			return ModelMeshFormat::Blwo;
 		}
+		if (magic.startsWith("MD5") && (suffix == QStringLiteral("bmd5mesh") || suffix == QStringLiteral("bmd5anim"))) {
+			return suffix == QStringLiteral("bmd5anim") ? ModelMeshFormat::Bmd5Anim : ModelMeshFormat::Bmd5Mesh;
+		}
 		// Heretic II's chunked flexible model opens with a "header" chunk.
 		if (bytes.size() >= 40 && bytes.startsWith(QByteArrayLiteral("header"))) {
 			return ModelMeshFormat::HereticFm;
@@ -2066,6 +2089,9 @@ ModelMeshFormat detectModelMeshFormat(const QString& virtualPath, const QByteArr
 	}
 	const QByteArray token = firstTextToken(bytes);
 	if (token == QByteArrayLiteral("MD5Version")) {
+		if (suffix == QStringLiteral("md5camera")) {
+			return ModelMeshFormat::Unknown;
+		}
 		if (suffix == QStringLiteral("md5anim")) {
 			return ModelMeshFormat::Md5Anim;
 		}
@@ -2083,7 +2109,8 @@ ModelMeshFormat detectModelMeshFormat(const QString& virtualPath, const QByteArr
 		return ModelMeshFormat::QuakeMdl;
 	}
 	for (const FormatRow& row : kFormats) {
-		if (row.format == ModelMeshFormat::HalfLifeMdl || row.format == ModelMeshFormat::Hexen2Mdl) {
+		if (row.format == ModelMeshFormat::HalfLifeMdl || row.format == ModelMeshFormat::Hexen2Mdl
+			|| row.format == ModelMeshFormat::KingpinMdx) {
 			continue;
 		}
 		if (QString::fromLatin1(row.suffixes).split(QLatin1Char('|')).contains(suffix)) {
@@ -2206,6 +2233,21 @@ ModelMesh decodeModelMesh(const QString& virtualPath, const QByteArray& bytes, c
 		break;
 	case ModelMeshFormat::Blwo:
 		model_formats::decodeBlwo(bytes, &mesh, control);
+		break;
+	case ModelMeshFormat::KingpinMdx:
+		model_formats::decodeKingpinMdx(bytes, &mesh, control);
+		break;
+	case ModelMeshFormat::DaikatanaDkm:
+		model_formats::decodeDaikatanaDkm(bytes, &mesh, control);
+		break;
+	case ModelMeshFormat::DarkPlacesDpm:
+		model_formats::decodeDarkPlacesDpm(bytes, &mesh, control);
+		break;
+	case ModelMeshFormat::Bmd5Mesh:
+		model_formats::decodeBmd5Mesh(bytes, &mesh, control);
+		break;
+	case ModelMeshFormat::Bmd5Anim:
+		model_formats::decodeBmd5Anim(bytes, &mesh, control);
 		break;
 	case ModelMeshFormat::Unknown:
 		break;

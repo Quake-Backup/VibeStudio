@@ -6,6 +6,7 @@
 #include "core/cinematic.h"
 #include "core/extra_image.h"
 #include "core/fontdat.h"
+#include "core/idtech_extra_images.h"
 #include "core/package_import_store.h"
 #include "core/package_staging.h"
 #include "core/texture_export.h"
@@ -175,6 +176,91 @@ QImage buildSampleTexture()
 	return img;
 }
 
+QByteArray buildSampleHexenStartup()
+{
+	// 640x480 4-bit planar EGA/VGA graphic (48-byte 6-bit DAC palette + 4 * 38,400 plane bytes = 153,648 bytes)
+	QByteArray out(48 + 4 * 38400, '\0');
+	const quint8 pal[16][3] = {
+		{4, 5, 8},     // 0: deep charcoal
+		{10, 12, 18},  // 1: slate dark
+		{18, 22, 30},  // 2: slate mid
+		{58, 33, 6},   // 3: Slop Orange
+		{63, 48, 16},  // 4: warm amber
+		{63, 63, 63},  // 5: white
+		{16, 42, 54},  // 6: cyan steel
+		{20, 48, 26},  // 7: emerald
+		{48, 16, 18},  // 8: crimson
+		{42, 24, 52},  // 9: violet
+		{32, 36, 44},  // 10: grey
+		{46, 48, 54},  // 11: light grey
+		{63, 24, 12},  // 12: bright orange
+		{24, 56, 63},  // 13: sky
+		{58, 56, 22},  // 14: gold
+		{8, 24, 34},   // 15: teal dark
+	};
+	for (int i = 0; i < 16; ++i) {
+		out[i * 3 + 0] = static_cast<char>(pal[i][0]);
+		out[i * 3 + 1] = static_cast<char>(pal[i][1]);
+		out[i * 3 + 2] = static_cast<char>(pal[i][2]);
+	}
+	auto setPix = [&](int x, int y, quint8 idx) {
+		const int byteIdx = y * 80 + (x >> 3);
+		const quint8 mask = static_cast<quint8>(0x80u >> (x & 7));
+		for (int plane = 0; plane < 4; ++plane) {
+			if (idx & (1u << plane)) {
+				out[48 + plane * 38400 + byteIdx] = static_cast<char>(static_cast<uchar>(out[48 + plane * 38400 + byteIdx]) | mask);
+			}
+		}
+	};
+	for (int y = 0; y < 480; ++y) {
+		for (int x = 0; x < 640; ++x) {
+			quint8 c = ((x / 32 + y / 32) & 1) ? 1 : 0;
+			if (x < 16 || x >= 624 || y < 16 || y >= 464) { c = 3; }
+			else if (x < 24 || x >= 616 || y < 24 || y >= 456) { c = 2; }
+			else if (y >= 64 && y < 128 && x >= 64 && x < 576) { c = 3; }
+			else if (y >= 156 && y < 340 && x >= 64 && x < 576) {
+				const int band = (x - 64) / 32;
+				c = static_cast<quint8>(band % 16);
+			} else if (y >= 372 && y < 412 && x >= 96 && x < 544) {
+				c = (x < 420) ? 4 : 2; // progress bar visual
+			}
+			setPix(x, y, c);
+		}
+	}
+	return out;
+}
+
+QByteArray buildSampleZDoomFon2()
+{
+	QByteArray fon2;
+	fon2.append("FON2", 4);
+	uchar b2[2];
+	qToLittleEndian<quint16>(16, b2); fon2.append(reinterpret_cast<const char*>(b2), 2); // charH = 16
+	fon2.append(char('A')); // firstChar
+	fon2.append(char('Z')); // lastChar (26 glyphs)
+	fon2.append(char(1)); // constant width
+	fon2.append(char(0)); // shading
+	fon2.append(char(3)); // palSize = 4 (0=transparent, 1=border, 2=orange, 3=highlight)
+	fon2.append(char(0)); // flags
+	qToLittleEndian<quint16>(12, b2); fon2.append(reinterpret_cast<const char*>(b2), 2); // width = 12
+	// 4-color RGB palette
+	fon2.append(QByteArray("\x00\x00\x00\x24\x2A\x36\xE8\x84\x1A\xFF\xE6\xA8", 12));
+	// Encode 26 glyphs * 12 * 16 pixels using PackBits RLE
+	for (int g = 0; g < 26; ++g) {
+		for (int y = 0; y < 16; ++y) {
+			QByteArray row(12, '\0');
+			for (int x = 0; x < 12; ++x) {
+				const bool frame = x == 1 || x == 10 || y == 1 || y == 14;
+				const bool fill = x >= 2 && x <= 9 && y >= 2 && y <= 13 && (((x + y + g) % 3) != 0);
+				row[x] = frame ? char(1) : (fill ? ((y < 6) ? char(3) : char(2)) : char(0));
+			}
+			fon2.append(char(11)); // literal run of 12 bytes
+			fon2.append(row);
+		}
+	}
+	return fon2;
+}
+
 } // namespace
 
 int main(int argc, char** argv)
@@ -284,7 +370,7 @@ int main(int argc, char** argv)
 		selectAndWait(QStringLiteral("video/intro.roq"), QStringLiteral("ui_packages_sin_roq.png"));
 	}
 
-	// 2. Open TextureEditorDialog and verify all 24 export profiles including our 6 new ones!
+	// 2. Open TextureEditorDialog and verify all 26 export profiles including Round 1 & Round 2 formats!
 	{
 		TextureEditorDialog editor;
 		editor.resize(1360, 860);
@@ -300,7 +386,8 @@ int main(int argc, char** argv)
 			sections->setCurrentIndex(7);
 			app.processEvents();
 			for (const QString& id : {QStringLiteral("quake-lmp"), QStringLiteral("heretic2-m8"),
-				QStringLiteral("heretic2-m32"), QStringLiteral("dds-dxt1"), QStringLiteral("dds-dxt5"), QStringLiteral("qoi")}) {
+				QStringLiteral("heretic2-m32"), QStringLiteral("dds-dxt1"), QStringLiteral("dds-dxt5"),
+				QStringLiteral("doom3-bfg-bimage"), QStringLiteral("quake-spr32"), QStringLiteral("qoi")}) {
 				ok &= expect(profile->findData(id) >= 0, "new profile present in TextureExportPanel combo");
 			}
 			profile->setCurrentIndex(profile->findData(QStringLiteral("dds-dxt5")));
@@ -308,7 +395,75 @@ int main(int argc, char** argv)
 			ok &= expect(settled(&editor) && !panel->previewImage().isNull(), "DDS DXT5 live export preview succeeds");
 			app.processEvents();
 			saveWidget(&editor, QStringLiteral("ui_texture_export_dxt5.png"));
+
+			profile->setCurrentIndex(profile->findData(QStringLiteral("doom3-bfg-bimage")));
+			editor.previewExport();
+			ok &= expect(settled(&editor) && !panel->previewImage().isNull(), "Doom 3 BFG BIMAGE live export preview succeeds");
+			app.processEvents();
+			saveWidget(&editor, QStringLiteral("ui_r2_texture_export_bimage.png"));
 		}
+	}
+
+	// 3. Round 2 showcase: Anachronox ADAT archive previewing Hexen STARTUP, ZDoom FON2, and Doom 3 BFG .bimage!
+	{
+		const QByteArray startupBytes = buildSampleHexenStartup();
+		const QByteArray fon2Bytes = buildSampleZDoomFon2();
+		const QByteArray bimageBytes = encodeDoom3Bimage({texImg, texImg.scaled(32, 32), texImg.scaled(16, 16)}, true);
+		QImage texImg2 = texImg;
+		texImg2.invertPixels();
+		const QByteArray spr32Bytes = encodeQuakeSprite32({texImg, texImg2}, {QPoint(-32, 32), QPoint(-32, 32)});
+
+		PackageStagingModel adatStage;
+		ok &= expect(adatStage.createEmpty(PackageArchiveFormat::Adat, {}, &err), "create empty ADAT staging");
+		ok &= expect(adatStage.addBytes(startupBytes, QStringLiteral("STARTUP"), &err), "stage Hexen STARTUP");
+		ok &= expect(adatStage.addBytes(fon2Bytes, QStringLiteral("fonts/BIGFONT.fon"), &err), "stage ZDoom FON2");
+		ok &= expect(adatStage.addBytes(bimageBytes, QStringLiteral("generated/images/panel.bimage"), &err), "stage Doom 3 BFG .bimage");
+		ok &= expect(adatStage.addBytes(spr32Bytes, QStringLiteral("progs/emblem.spr32"), &err), "stage DarkPlaces .spr32");
+
+		PackageWriteRequest adatReq;
+		adatReq.destinationPath = tmp.filePath(QStringLiteral("showcase_idtech14_r2.adat"));
+		adatReq.format = PackageArchiveFormat::Adat;
+		ok &= expect(adatStage.writeArchive(adatReq).succeeded(), "write Round 2 ADAT archive");
+
+		ApplicationShell shell;
+		shell.resize(1440, 900);
+		shell.show();
+		shell.openPathFromCommandLine(adatReq.destinationPath);
+		app.processEvents();
+
+		auto entries = tests::PackageRows(shell.findChild<PackageEntryView*>(QStringLiteral("packageEntries")));
+		auto* filter = shell.findChild<QLineEdit*>(QStringLiteral("packageFilter"));
+		auto* previewStack = shell.findChild<QStackedWidget*>(QStringLiteral("packagePreviewStack"));
+		ok &= expect(entries && filter && previewStack, "ADAT packages widgets present");
+		ok &= expect(until([&] { return entries && entries->count() >= 4; }), "ADAT entries populated in Packages UI");
+
+		auto selectAndWait = [&](const QString& path, const QString& screenshotName) {
+			if (!entries || !filter || !previewStack) { return; }
+			filter->setText(path);
+			ok &= expect(until([&] {
+				for (int row = 0; row < entries->count(); ++row) {
+					if (entries->item(row)->data(Qt::UserRole).toString() == path) { return true; }
+				}
+				return false;
+			}), "ADAT filtered entry appears");
+			entries->setCurrentItem(nullptr);
+			for (int row = 0; row < entries->count(); ++row) {
+				if (entries->item(row)->data(Qt::UserRole).toString() == path) {
+					entries->setCurrentItem(entries->item(row));
+					break;
+				}
+			}
+			ok &= expect(until([&] { return previewStack->currentIndex() == 1; }, 10000),
+				"inline image preview active for Round 2 entry");
+			QElapsedTimer t; t.start();
+			while (t.elapsed() < 150) { QCoreApplication::processEvents(); QThread::msleep(5); }
+			saveWidget(&shell, screenshotName);
+		};
+
+		selectAndWait(QStringLiteral("STARTUP"), QStringLiteral("ui_r2_adat_hexen_startup.png"));
+		selectAndWait(QStringLiteral("fonts/BIGFONT.fon"), QStringLiteral("ui_r2_adat_zdoom_fon2.png"));
+		selectAndWait(QStringLiteral("generated/images/panel.bimage"), QStringLiteral("ui_r2_adat_bfg_bimage.png"));
+		selectAndWait(QStringLiteral("progs/emblem.spr32"), QStringLiteral("ui_r2_adat_spr32.png"));
 	}
 
 	return ok ? EXIT_SUCCESS : EXIT_FAILURE;

@@ -84,7 +84,8 @@ int main(int argc, char** argv)
 			const bool fullChain = descriptor.format == TextureExportFormat::DdsMipmapped
 				|| descriptor.format == TextureExportFormat::DdsDxt1
 				|| descriptor.format == TextureExportFormat::DdsDxt5
-				|| descriptor.format == TextureExportFormat::Heretic2M32;
+				|| descriptor.format == TextureExportFormat::Heretic2M32
+				|| descriptor.format == TextureExportFormat::Doom3Bimage;
 			ok &= expect(mip->count() == (descriptor.mipmapped ? 4 : (fullChain ? 7 : 1)), "native preview exposes every encoded mip");
 		}
 		editor->setExportOptions(options); editor->previewExport(); ok &= expect(settled(editor), "WAL preview settles"); mip->setCurrentIndex(3);

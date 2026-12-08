@@ -111,9 +111,32 @@ bool looksLikeDoomMus(const QByteArray& bytes)
 	return bytes.size() >= 16 && bytes.startsWith("MUS\x1a");
 }
 
+bool looksLikeRiffMidi(const QByteArray& bytes)
+{
+	return bytes.size() >= 20 && bytes.startsWith("RIFF") && bytes.mid(8, 4) == "RMID";
+}
+
+QByteArray unwrapRiffMidi(const QByteArray& bytes)
+{
+	if (!looksLikeRiffMidi(bytes)) { return {}; }
+	qsizetype cursor = 12;
+	while (cursor + 8 <= bytes.size()) {
+		const QByteArray id = bytes.mid(cursor, 4);
+		const quint32 sz = qFromLittleEndian<quint32>(bytes.constData() + cursor + 4);
+		cursor += 8;
+		if (cursor + qsizetype(sz) > bytes.size()) { break; }
+		if (id == "data" && sz >= 14 && bytes.mid(cursor, 4) == "MThd") {
+			return bytes.mid(cursor, qsizetype(sz));
+		}
+		cursor += qsizetype(sz) + (sz & 1u);
+	}
+	return {};
+}
+
 bool looksLikeStandardMidi(const QByteArray& bytes)
 {
-	return bytes.size() >= 14 && bytes.startsWith("MThd");
+	if (bytes.size() >= 14 && bytes.startsWith("MThd")) { return true; }
+	return !unwrapRiffMidi(bytes).isEmpty();
 }
 
 bool inspectDoomMus(const QByteArray& bytes, MidiSequenceInfo* info, QString* error)
@@ -185,10 +208,12 @@ bool inspectDoomMus(const QByteArray& bytes, MidiSequenceInfo* info, QString* er
 	return true;
 }
 
-bool inspectStandardMidi(const QByteArray& bytes, MidiSequenceInfo* info, QString* error)
+bool inspectStandardMidi(const QByteArray& rawBytes, MidiSequenceInfo* info, QString* error)
 {
 	if (error) { error->clear(); }
 	const auto fail = [&](const QString& msg) { if (error) { *error = msg; } return false; };
+	const bool riffWrapped = looksLikeRiffMidi(rawBytes);
+	const QByteArray bytes = riffWrapped ? unwrapRiffMidi(rawBytes) : rawBytes;
 	if (!looksLikeStandardMidi(bytes) || bytes.size() > kMaxMidiBytes) {
 		return fail(QCoreApplication::translate("SlopStudioAudio", "Not a valid Standard MIDI File."));
 	}
@@ -379,10 +404,11 @@ QByteArray convertDoomMusToMidi(const QByteArray& musBytes, QString* error)
 	return midi;
 }
 
-QByteArray convertMidiToDoomMus(const QByteArray& midiBytes, QString* error)
+QByteArray convertMidiToDoomMus(const QByteArray& rawMidiBytes, QString* error)
 {
 	if (error) { error->clear(); }
 	const auto fail = [&](const QString& msg) { if (error) { *error = msg; } return QByteArray(); };
+	const QByteArray midiBytes = looksLikeRiffMidi(rawMidiBytes) ? unwrapRiffMidi(rawMidiBytes) : rawMidiBytes;
 	if (!looksLikeStandardMidi(midiBytes) || midiBytes.size() > kMaxMidiBytes) {
 		return fail(QCoreApplication::translate("SlopStudioAudio", "Input is not a valid Standard MIDI File."));
 	}

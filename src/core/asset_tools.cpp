@@ -10,7 +10,7 @@
 #include "core/fontdat.h"
 #include "core/font_atlas.h"
 #include "core/idtech_assets.h"
-
+#include "core/idtech_extra_images.h"
 #include "core/idtech_image.h"
 #include "core/script_tokenizer.h"
 
@@ -250,6 +250,10 @@ bool resolveTextureExportProfileForConversion(const QString& requested, TextureE
 		{QStringLiteral("hl-spr"), TextureExportFormat::HalfLifeSprite},
 		{QStringLiteral("sp2"), TextureExportFormat::Quake2Sprite},
 		{QStringLiteral("quake2-sp2"), TextureExportFormat::Quake2Sprite},
+		{QStringLiteral("bimage"), TextureExportFormat::Doom3Bimage},
+		{QStringLiteral("doom3-bfg-bimage"), TextureExportFormat::Doom3Bimage},
+		{QStringLiteral("spr32"), TextureExportFormat::QuakeSprite32},
+		{QStringLiteral("quake-spr32"), TextureExportFormat::QuakeSprite32},
 		{QStringLiteral("qoi"), TextureExportFormat::Qoi},
 	};
 	const auto it = aliases.constFind(id);
@@ -412,9 +416,10 @@ AssetAnalysis analyzeImage(const QString& virtualPath, const QByteArray& bytes, 
 	// really looks like an image; otherwise non-image payloads would never fall
 	// through to the audio, model and text analysers.
 	const bool imageExtension = assetPreviewKindForPath(virtualPath) == AssetPreviewKind::Image;
-	// A bare 320x200 screen is specific enough: Heretic's and Hexen's
-	// full-screen pictures have no extension to go by.
-	const bool fullscreen = bytes.size() == 320 * 200;
+	// A bare 320x200 screen or well-known raw idTech 1/2 lump (AUTOPAGE,
+	// TINTTAB, FOGMAP, conchars.lmp, colormap.lmp) is specific enough even
+	// without a dedicated image suffix.
+	const bool fullscreen = bytes.size() == 320 * 200 || looksLikeSpecialIdTechLumpImage(virtualPath, bytes);
 	if (detected != IdTechImageFormat::Unknown && detected != IdTechImageFormat::QtNative
 		&& (detected != IdTechImageFormat::Raw || imageExtension || fullscreen)) {
 		IdTechPalette resolved;
@@ -1391,15 +1396,43 @@ AssetAnalysis analyzeModel(const QString& virtualPath, const QByteArray& bytes, 
 		analysis.modelFrameCount = 1;
 		analysis.modelSurfaceCount = readLe32Signed(bytes, 72);
 		analysis.modelMaterialLines << QCoreApplication::translate("SlopStudioAssetTools", "Bones: %1").arg(readLe32Signed(bytes, 76));
+	} else if (bytes.size() >= 68 && bytes.mid(0, 4) == "IDPX") {
+		analysis.modelFormat = QStringLiteral("MDX (Kingpin)");
+		analysis.modelFamily = QStringLiteral("Kingpin MDX");
+		const int skinWidth = readLe32Signed(bytes, 8);
+		const int skinHeight = readLe32Signed(bytes, 12);
+		analysis.modelSkinCount = readLe32Signed(bytes, 20);
+		analysis.modelVertexCount = readLe32Signed(bytes, 24);
+		analysis.modelTriangleCount = readLe32Signed(bytes, 32);
+		analysis.modelFrameCount = readLe32Signed(bytes, 40);
+		analysis.modelSurfaceCount = std::max(1, readLe32Signed(bytes, 52));
+		analysis.modelMaterialLines << QCoreApplication::translate("SlopStudioAssetTools", "Skin size: %1 x %2").arg(skinWidth).arg(skinHeight);
+	} else if (bytes.size() >= 112 && bytes.mid(0, 4) == "DKMD") {
+		const int version = readLe32Signed(bytes, 4);
+		analysis.modelFormat = QStringLiteral("DKM");
+		analysis.modelFamily = QStringLiteral("Daikatana DKM v%1").arg(version);
+		analysis.modelSkinCount = readLe32Signed(bytes, 24);
+		analysis.modelVertexCount = readLe32Signed(bytes, 28);
+		analysis.modelTriangleCount = readLe32Signed(bytes, 36);
+		analysis.modelFrameCount = readLe32Signed(bytes, 44);
+		analysis.modelSurfaceCount = readLe32Signed(bytes, 52);
+	} else if (bytes.size() >= 64 && bytes.startsWith("DARKPLACESMODEL")) {
+		analysis.modelFormat = QStringLiteral("DPM");
+		analysis.modelFamily = QStringLiteral("DarkPlaces DPM");
+		const int boneCount = int(qFromBigEndian<quint32>(bytes.constData() + 32));
+		analysis.modelSurfaceCount = int(qFromBigEndian<quint32>(bytes.constData() + 36));
+		analysis.modelFrameCount = int(qFromBigEndian<quint32>(bytes.constData() + 40));
+		analysis.modelMaterialLines << QCoreApplication::translate("SlopStudioAssetTools", "Bones: %1").arg(boneCount);
 	} else if (bytes.size() >= 12 && bytes.startsWith("BRM") && (quint8(bytes[3]) == 108u || quint8(bytes[3]) == 110u)) {
-		analysis.modelFormat = QStringLiteral("BLWO");
-		analysis.modelFamily = QStringLiteral("Doom 3 BFG BLWO");
+		const bool isBase = ext == QStringLiteral("base");
+		analysis.modelFormat = isBase ? QStringLiteral("BASE") : QStringLiteral("BLWO");
+		analysis.modelFamily = isBase ? QStringLiteral("Doom 3 BFG BASE") : QStringLiteral("Doom 3 BFG BLWO");
 		analysis.modelFrameCount = 1;
 		analysis.modelSurfaceCount = int(qFromBigEndian<qint32>(bytes.constData() + 8));
 	} else if (!QStringList {QStringLiteral("mdl"), QStringLiteral("md2"), QStringLiteral("md3"), QStringLiteral("md4"), QStringLiteral("mdc"), QStringLiteral("mdr"), QStringLiteral("iqm"),
-			QStringLiteral("md5mesh"), QStringLiteral("md5anim"), QStringLiteral("mds"), QStringLiteral("mdm"), QStringLiteral("mdx"), QStringLiteral("glm"),
-			QStringLiteral("gla"), QStringLiteral("lwo"), QStringLiteral("blwo"), QStringLiteral("ase"), QStringLiteral("fm"), QStringLiteral("kvx"),
-			QStringLiteral("tan"), QStringLiteral("skb"), QStringLiteral("skd"), QStringLiteral("gltf"), QStringLiteral("glb")}.contains(ext)) {
+			QStringLiteral("md5mesh"), QStringLiteral("md5anim"), QStringLiteral("bmd5mesh"), QStringLiteral("bmd5anim"), QStringLiteral("mds"), QStringLiteral("mdm"), QStringLiteral("mdx"), QStringLiteral("glm"),
+			QStringLiteral("gla"), QStringLiteral("lwo"), QStringLiteral("blwo"), QStringLiteral("base"), QStringLiteral("ase"), QStringLiteral("fm"), QStringLiteral("kvx"),
+			QStringLiteral("dkm"), QStringLiteral("dpm"), QStringLiteral("tan"), QStringLiteral("skb"), QStringLiteral("skd"), QStringLiteral("gltf"), QStringLiteral("glb")}.contains(ext)) {
 		return {};
 	} else {
 		analysis.modelFormat = ext.toUpper();
@@ -1687,7 +1720,7 @@ bool textCheckReadsCLiterals(const QString& virtualPath)
 	static const QSet<QString> extensions {
 		QStringLiteral("qc"), QStringLiteral("qh"), QStringLiteral("c"), QStringLiteral("cc"), QStringLiteral("cpp"), QStringLiteral("cxx"),
 		QStringLiteral("h"), QStringLiteral("hh"), QStringLiteral("hpp"), QStringLiteral("hxx"), QStringLiteral("inl"), QStringLiteral("acs"),
-		QStringLiteral("zs"), QStringLiteral("zsc"), QStringLiteral("script"),
+		QStringLiteral("zs"), QStringLiteral("zsc"), QStringLiteral("script"), QStringLiteral("gsc"),
 	};
 	return extensions.contains(normalizedExtension(virtualPath));
 }
@@ -1910,6 +1943,66 @@ QStringList defaultTextExtensions()
 		QStringLiteral("ent"),
 		QStringLiteral("arena"),
 		QStringLiteral("skin"),
+		// idTech 1 / Doom / Boom / ZDoom
+		QStringLiteral("deh"),
+		QStringLiteral("bex"),
+		QStringLiteral("acs"),
+		QStringLiteral("dec"),
+		QStringLiteral("decorate"),
+		QStringLiteral("zs"),
+		QStringLiteral("zsc"),
+		QStringLiteral("udmf"),
+		// idTech 2 / Quake / Half-Life / Quake II / DarkPlaces
+		QStringLiteral("fgd"),
+		QStringLiteral("res"),
+		QStringLiteral("rc"),
+		QStringLiteral("loc"),
+		QStringLiteral("rtlights"),
+		QStringLiteral("pts"),
+		QStringLiteral("lin"),
+		QStringLiteral("src"),
+		// idTech 3 / Q3 / RtCW / ET / JK2 / JKA / FAKK2 / MoHAA / CoD
+		QStringLiteral("menu"),
+		QStringLiteral("bot"),
+		QStringLiteral("efx"),
+		QStringLiteral("sab"),
+		QStringLiteral("npc"),
+		QStringLiteral("veh"),
+		QStringLiteral("wpn"),
+		QStringLiteral("str"),
+		QStringLiteral("tik"),
+		QStringLiteral("scr"),
+		QStringLiteral("urc"),
+		QStringLiteral("ai"),
+		QStringLiteral("voice"),
+		QStringLiteral("weap"),
+		QStringLiteral("char"),
+		QStringLiteral("campaign"),
+		QStringLiteral("gsc"),
+		QStringLiteral("script"),
+		// idTech 4 / Doom 3 / Quake 4 / Prey / ETQW / Wolfenstein 2009 / TDM
+		QStringLiteral("mtr"),
+		QStringLiteral("sndshd"),
+		QStringLiteral("gui"),
+		QStringLiteral("pda"),
+		QStringLiteral("pd"),
+		QStringLiteral("prt"),
+		QStringLiteral("fx"),
+		QStringLiteral("af"),
+		QStringLiteral("lang"),
+		QStringLiteral("lip"),
+		QStringLiteral("lipsync"),
+		QStringLiteral("playback"),
+		QStringLiteral("reverb"),
+		QStringLiteral("dict"),
+		QStringLiteral("xd"),
+		QStringLiteral("vfp"),
+		QStringLiteral("vp"),
+		QStringLiteral("fp"),
+		QStringLiteral("arb"),
+		QStringLiteral("glsl"),
+		QStringLiteral("cg"),
+		QStringLiteral("md5camera"),
 	};
 }
 
@@ -1986,6 +2079,8 @@ bool nameIsDoomGraphic(const QString& lumpName)
 		QStringLiteral("VICTORY2"), QStringLiteral("BOSSBACK"), QStringLiteral("PFUB1"), QStringLiteral("PFUB2"),
 		QStringLiteral("END0"), QStringLiteral("END1"), QStringLiteral("END2"), QStringLiteral("END3"),
 		QStringLiteral("END4"), QStringLiteral("END5"), QStringLiteral("END6"),
+		QStringLiteral("AUTOPAGE"), QStringLiteral("TINTTAB"), QStringLiteral("XLATAB"), QStringLiteral("TRANMAP"),
+		QStringLiteral("FOGMAP"), QStringLiteral("CONFONT"), QStringLiteral("BIGFONT"), QStringLiteral("DBIGFONT"),
 	};
 	const QString upper = lumpName.toUpper();
 	if (exact.contains(upper)) {
@@ -2333,24 +2428,47 @@ AssetAnalysis analyzeExtraAudio(const QString& virtualPath, const QByteArray& by
 	if (looksLikeDoomMus(bytes) || looksLikeStandardMidi(bytes)) {
 		MidiSequenceInfo seq;
 		const bool mus = looksLikeDoomMus(bytes);
+		const bool rmi = !mus && looksLikeRiffMidi(bytes);
 		if (!(mus ? inspectDoomMus(bytes, &seq) : inspectStandardMidi(bytes, &seq))) { return {}; }
 		AssetAnalysis analysis;
 		analysis.kind = AssetPreviewKind::Audio;
 		analysis.kindId = assetPreviewKindId(analysis.kind);
 		analysis.title = mus ? QCoreApplication::translate("SlopStudioAssetTools", "Doom MUS sequence")
-		                     : QCoreApplication::translate("SlopStudioAssetTools", "Standard MIDI sequence");
-		analysis.audioFormat = mus ? QStringLiteral("MUS") : QStringLiteral("MIDI");
+		                     : (rmi ? QCoreApplication::translate("SlopStudioAssetTools", "RIFF MIDI sequence")
+		                            : QCoreApplication::translate("SlopStudioAssetTools", "Standard MIDI sequence"));
+		analysis.audioFormat = mus ? QStringLiteral("MUS") : (rmi ? QStringLiteral("RMI") : QStringLiteral("MIDI"));
 		analysis.audioCodec = mus ? QStringLiteral("DMX MUS") : QStringLiteral("SMF %1").arg(seq.smfFormat);
 		analysis.audioDurationMs = seq.durationMs;
 		analysis.summary = mus
 			? QCoreApplication::translate("SlopStudioAssetTools", "Doom MUS sequence, %1 note-on events (%2)").arg(seq.noteOnCount).arg(durationText(seq.durationMs))
-			: QCoreApplication::translate("SlopStudioAssetTools", "Standard MIDI (format %1), %2 track(s), %3 note-on events").arg(seq.smfFormat).arg(seq.trackCount).arg(seq.noteOnCount);
+			: (rmi ? QCoreApplication::translate("SlopStudioAssetTools", "RIFF MIDI (SMF %1), %2 track(s), %3 note-on events").arg(seq.smfFormat).arg(seq.trackCount).arg(seq.noteOnCount)
+			       : QCoreApplication::translate("SlopStudioAssetTools", "Standard MIDI (format %1), %2 track(s), %3 note-on events").arg(seq.smfFormat).arg(seq.trackCount).arg(seq.noteOnCount));
 		analysis.body = analysis.summary;
 		analysis.detailLines = seq.detailLines;
-		analysis.detailLines << QCoreApplication::translate("SlopStudioAssetTools", "Conversion: bidirectional Doom MUS ↔ Standard MIDI (.mid) supported.");
+		analysis.detailLines << QCoreApplication::translate("SlopStudioAssetTools", "Conversion: bidirectional Doom MUS ↔ Standard MIDI (.mid/.rmi) supported.");
 		analysis.detailLines << QCoreApplication::translate("SlopStudioAssetTools", "Bytes: %1").arg(sizeText(totalBytes));
 		analysis.rawLines = analysis.detailLines;
 		return analysis;
+	}
+	if (looksLikeTrackerModule(virtualPath, bytes)) {
+		TrackerModuleInfo modInfo;
+		if (inspectTrackerModule(virtualPath, bytes, &modInfo)) {
+			AssetAnalysis analysis;
+			analysis.kind = AssetPreviewKind::Audio;
+			analysis.kindId = assetPreviewKindId(analysis.kind);
+			analysis.title = QCoreApplication::translate("SlopStudioAssetTools", "%1 tracker module").arg(modInfo.formatId.toUpper());
+			analysis.audioFormat = modInfo.formatId.toUpper();
+			analysis.audioCodec = modInfo.formatName;
+			analysis.audioChannels = modInfo.channels;
+			analysis.summary = modInfo.title.isEmpty()
+				? QCoreApplication::translate("SlopStudioAssetTools", "%1 module, %2 channel(s), %3 order(s)").arg(modInfo.formatName).arg(modInfo.channels).arg(modInfo.orderCount)
+				: QCoreApplication::translate("SlopStudioAssetTools", "%1 module \"%2\", %3 channel(s)").arg(modInfo.formatName, modInfo.title).arg(modInfo.channels);
+			analysis.body = analysis.summary;
+			analysis.detailLines = modInfo.detailLines;
+			analysis.detailLines << QCoreApplication::translate("SlopStudioAssetTools", "Bytes: %1").arg(sizeText(totalBytes));
+			analysis.rawLines = analysis.detailLines;
+			return analysis;
+		}
 	}
 	if (looksLikeRoqCinematic(bytes) || looksLikeCinCinematic(virtualPath, bytes)) {
 		CinematicInfo cInfo;
@@ -2426,7 +2544,7 @@ AssetPreviewKind assetPreviewKindForEntry(const QString& virtualPath, const QStr
 	const QString suffix = file.suffix().toLower();
 	// WAD2 and WAD3 lumps are textures and pictures, and a Doom WAD's
 	// namespaces hold flats, sprites, and wall patches.
-	static const QStringList imageHints {QStringLiteral("wad-texture"), QStringLiteral("wad-flat"), QStringLiteral("wad-sprite"), QStringLiteral("wad-patch")};
+	static const QStringList imageHints {QStringLiteral("wad-texture"), QStringLiteral("wad-flat"), QStringLiteral("wad-sprite"), QStringLiteral("wad-patch"), QStringLiteral("wad-startup")};
 	if (imageHints.contains(typeHint)) {
 		return AssetPreviewKind::Image;
 	}
@@ -2441,11 +2559,26 @@ AssetPreviewKind assetPreviewKindForEntry(const QString& virtualPath, const QStr
 			|| file.fileName().toUpper().startsWith(QStringLiteral("D_")))) {
 		return AssetPreviewKind::Audio;
 	}
-	if (suffix.isEmpty() && isEndoomPath(file.fileName())) {
+	if (suffix.isEmpty() && (isEndoomPath(file.fileName())
+		|| (typeHint != QStringLiteral("wad-lump") && file.fileName().compare(QStringLiteral("STARTUP"), Qt::CaseInsensitive) == 0))) {
 		return AssetPreviewKind::Image;
 	}
 	if (typeHint == QStringLiteral("wad-lump") && suffix.isEmpty() && nameIsDoomGraphic(file.fileName())) {
 		return AssetPreviewKind::Image;
+	}
+	if (typeHint == QStringLiteral("wad-lump") && suffix.isEmpty()) {
+		static const QSet<QString> kWadTextLumps {
+			QStringLiteral("MAPINFO"), QStringLiteral("ZMAPINFO"), QStringLiteral("UMAPINFO"), QStringLiteral("EMAPINFO"),
+			QStringLiteral("DECORATE"), QStringLiteral("ZSCRIPT"), QStringLiteral("SNDINFO"), QStringLiteral("SNDSEQ"),
+			QStringLiteral("GLDEFS"), QStringLiteral("ANIMDEFS"), QStringLiteral("TEXTURES"), QStringLiteral("LOCKDEFS"),
+			QStringLiteral("KEYCONF"), QStringLiteral("LANGUAGE"), QStringLiteral("TERRAIN"), QStringLiteral("DECALDEF"),
+			QStringLiteral("MODELDEF"), QStringLiteral("SBARINFO"), QStringLiteral("MENUDEF"), QStringLiteral("GAMEINFO"),
+			QStringLiteral("DEHACKED"), QStringLiteral("DMXGUS"), QStringLiteral("DIALOGUE"), QStringLiteral("TEXTMAP"),
+			QStringLiteral("CVARINFO"), QStringLiteral("LOADACS"), QStringLiteral("FONTDEFS"), QStringLiteral("REVERBS"),
+		};
+		if (kWadTextLumps.contains(file.fileName().toUpper())) {
+			return AssetPreviewKind::Text;
+		}
 	}
 	// A PK3 keeps them under sounds/, bare or as .lmp.
 	const QString folder = file.path().toLower();
@@ -2574,6 +2707,7 @@ AssetAnalysis analyzeAssetSample(const QString& virtualPath, const QByteArray& b
 	if (specialized.recognized) {
 		const bool textStructured = specialized.formatId == QStringLiteral("proc")
 			|| specialized.formatId == QStringLiteral("cm")
+			|| specialized.formatId == QStringLiteral("md5camera")
 			|| (specialized.formatId == QStringLiteral("aas") && bytes.startsWith("DewmAAS"));
 		analysis.kind = textStructured ? AssetPreviewKind::Text : AssetPreviewKind::Binary;
 		analysis.kindId = specialized.formatId;

@@ -28,6 +28,7 @@ enum class PackageArchiveFormat {
 	Pk3,
 	Sin,
 	Resources,
+	Adat,
 };
 
 enum class PackageEntryKind {
@@ -286,6 +287,7 @@ private:
 	bool loadSin(const QString& path, QString* error);
 	bool loadPakLayout(const QString& path, bool sinLayout, QString* error);
 	bool loadResources(const QString& path, QString* error);
+	bool loadAdat(const QString& path, QString* error);
 	bool loadWad(const QString& path, QString* error);
 	bool loadZipFamily(const QString& path, PackageArchiveFormat format, QString* error);
 	bool readFileEntryBytes(const PackageEntry& entry, QByteArray* out, QString* error, qint64 maxBytes) const;

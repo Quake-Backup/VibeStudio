@@ -19,9 +19,9 @@ edited and exported. The user-facing summary is in the
 | Family | Games | Read | Write |
 | --- | --- | --- | --- |
 | idTech 1 (Doom source ports) | GZDoom, Zandronum, Eternity, ZDoom | KVX voxels (VOXELDEF), MD2 and MD3 (MODELDEF) | MD2, MD3 |
-| idTech 2 | Quake, Hexen II, Quake II, Heretic II, Half-Life (GoldSrc), Darkplaces, FTEQW | Quake MDL, Hexen II MDL, MD2, Heretic II FM, Half-Life MDL, MD3, IQM | MDL, MD2, MD3, IQM |
-| idTech 3 | Quake III Arena, Team Arena, Return to Castle Wolfenstein, Wolfenstein: Enemy Territory, Elite Force, Jedi Outcast, Jedi Academy, Soldier of Fortune II, FAKK2, Medal of Honor: Allied Assault, ioquake3 games | MD3, MD4, MDC, MDS, MDM with MDX, MDR, Ghoul 2 GLM with GLA, Ritual TAN/SKB/SKD, IQM; ASE and LWO for q3map2 `misc_model` | MD3, MDC, MDS, IQM, ASE, LWO |
-| idTech 4 | Doom 3, Doom 3 BFG Edition, Resurrection of Evil, Quake 4, Prey, Enemy Territory: Quake Wars, The Dark Mod | MD5 mesh and animation (with `.def` model declarations), LWO, BLWO (`BRM`), ASE | MD5 mesh, MD5 animation, ASE, LWO |
+| idTech 2 | Quake, Hexen II, Quake II, Heretic II, Kingpin, Daikatana, Half-Life (GoldSrc), DarkPlaces, FTEQW | Quake MDL, Hexen II MDL, MD2, Heretic II FM, Kingpin MDX (`IDPX`), Daikatana DKM (`DKMD`), DarkPlaces DPM, Half-Life MDL, MD3, IQM | MDL, MD2, MD3, IQM |
+| idTech 3 | Quake III Arena, Team Arena, Return to Castle Wolfenstein, Wolfenstein: Enemy Territory, Elite Force, Jedi Outcast, Jedi Academy, Soldier of Fortune II, FAKK2, Medal of Honor: Allied Assault, ioquake3 games | MD3, MD4, MDC, MDS, MDM with MDX (`MDXW`), MDR, Ghoul 2 GLM with GLA, Ritual TAN/SKB/SKD, IQM; ASE and LWO for q3map2 `misc_model` | MD3, MDC, MDS, IQM, ASE, LWO |
+| idTech 4 | Doom 3, Doom 3 BFG Edition, Resurrection of Evil, Quake 4, Prey, Enemy Territory: Quake Wars, The Dark Mod | MD5 mesh and animation (with `.def` model declarations), Doom 3 BFG `.bmd5mesh`/`.bmd5anim`, LWO, BLWO/BASE (`BRM`), ASE | MD5 mesh, MD5 animation, ASE, LWO |
 | Interchange | Any modeller | Wavefront OBJ, glTF 2.0 / GLB | OBJ (one frame), glTF 2.0 / GLB (static and skeletal with animations) |
 
 `slopstudio --cli model formats` prints the same catalogue, with each format's
@@ -39,6 +39,9 @@ Doom's own sprites and Quake's sprite files are handled by the
 | Hexen II MDL | `.mdl` | `RAPO`, version 50 | No | Poses, frame groups, skins, per-corner texture coordinates, model flags | No |
 | Quake II MD2 | `.md2` | `IDP2`, version 8 | No | Every pose, ordered skin names, skin size | Yes |
 | Heretic II FM | `.fm` | `header` chunk | No | Frames, skins, mesh nodes as surfaces | No |
+| Kingpin MDX | `.mdx` | `IDPX`, version 4 | No | GL-command UVs, sub-objects, skins and animated frames (magic-distinguished from Wolf:ET `MDXW`) | No |
+| Daikatana DKM | `.dkm` | `DKMD`, version 1 or 2 | No | Frames, skins, UVs and v2 11/10/11-bit packed vertex coordinates | No |
+| DarkPlaces DPM | `.dpm` | `DARKPLACESMODEL`, type 2 (big-endian) | Yes | Bones, weighted vertices, meshes and baked animation frames | No |
 | Quake III MD3 | `.md3` | `IDP3`, version 15 | No | Surfaces, shaders, every frame and tag | Yes, with the [detail levels](MODEL_LOD.md) its delivery target loads (`name_1.md3`, `name_2.md3`) |
 | Quake III MD4 | `.md4` | `IDP4`, version 1 | Yes | Per-frame bone matrices, first LOD surfaces, weights baked to skeleton & frames | No |
 | MDC | `.mdc` | `IDPC`, version 2 | No | Base and compressed frames, tags, shaders | Yes (base and compressed delta frames with tags) |
@@ -51,8 +54,9 @@ Doom's own sprites and Quake's sprite files are handled by the
 | Inter-Quake Model | `.iqm` | `INTERQUAKEMODEL`, version 2 | Yes | Meshes, joints, weights, poses, animations; static meshes too | Yes |
 | MD5 mesh | `.md5mesh` | `MD5Version 10` | Yes | Joints, meshes, weights, shaders | Yes |
 | MD5 animation | `.md5anim` | `MD5Version 10` with `numFrames` | Yes, animation only | Hierarchy, base frame, bounds, frames | Yes |
+| Doom 3 BFG BMD5 | `.bmd5mesh`, `.bmd5anim` | `MD5` binary v106/107 / big-endian frames | Yes | Binary joints, meshes, vertices, indices and animation frames | No |
 | LightWave object | `.lwo` | `FORM` with `LWO2`, `LWOB` or `LWLO` | No | The first layer: points, polygons, UV maps, surface names as materials | Yes (`LWO2` static layer with UVs and surfaces) |
-| Doom 3 BFG BLWO | `.blwo` | `BRM` version 108 or 110 | No | Binary render-model surfaces, half-float UVs, packed normals and materials | No |
+| Doom 3 BFG BLWO / BASE | `.blwo`, `.base` | `BRM` version 108 or 110 | No | Binary render-model surfaces, half-float UVs, packed normals and materials | No |
 | Ritual TAN | `.tan` | `TAN `, version 2 | No | Vertex-animated surfaces, frames, UVs and tags | No |
 | Ritual SKB / SKD | `.skb`, `.skd` | `SKL ` v3/4 (`SKB`), `SKMD` v5/6 (`SKD`) | Yes | Skeletal hierarchy, weighted vertices, surfaces and triangles | No |
 | ASCII Scene Export | `.ase` | `*3DSMAX_ASCIIEXPORT` | No | Objects, materials, mapping; the first mesh of each object | Yes (one frame) |

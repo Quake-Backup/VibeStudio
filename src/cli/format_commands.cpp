@@ -10,6 +10,7 @@
 #include "core/fontdat.h"
 #include "core/font_atlas.h"
 #include "core/idtech4_proc.h"
+#include "core/idtech_extra_images.h"
 #include "core/idtech_image.h"
 #include "core/level_map.h"
 #include "core/level_udmf_convert.h"
@@ -321,7 +322,7 @@ FormatCliResult runFontInspectCli(const QStringList& args)
 		? optionValue(args, QStringLiteral("--input")) : pos.value(2);
 	if (inputPath.isEmpty()) {
 		res.exitCode = 2;
-		res.error = QStringLiteral("asset font-inspect requires a .dat (Q3A/Doom 3), .fontdat, .fnt, .slopfont, .ttf, or .otf file path.");
+		res.error = QStringLiteral("asset font-inspect requires a .dat (Q3A/Doom 3), .fontdat, .fnt, .slopfont, .fon, .ttf, or .otf file path.");
 		return res;
 	}
 	QByteArray bytes;
@@ -367,13 +368,36 @@ FormatCliResult runFontInspectCli(const QStringList& args)
 		return res;
 	}
 
-	if (isFontDatPath(inputPath)) {
+	if (looksLikeZDoomFont(bytes)) {
+		const IdTechImageDecodeResult dec = decodeZDoomFont(bytes, {});
+		if (!dec.decoded) {
+			res.exitCode = 4;
+			res.error = dec.error.isEmpty() ? QStringLiteral("Unable to decode ZDoom FON1/FON2 font.") : dec.error;
+			return res;
+		}
+		res.payload.insert(QStringLiteral("format"), dec.formatId);
+		res.payload.insert(QStringLiteral("width"), dec.width);
+		res.payload.insert(QStringLiteral("height"), dec.height);
+		res.lines = dec.detailLines;
+		if (!previewPath.isEmpty() && !dec.image.isNull()) {
+			QByteArray pngBytes;
+			QBuffer buf(&pngBytes);
+			buf.open(QIODevice::WriteOnly);
+			dec.image.save(&buf, "PNG");
+			if (!writeGuardedFile(inputPath, previewPath, pngBytes, overwrite, dryRun, &res.error)) { res.exitCode = 4; return res; }
+			res.payload.insert(QStringLiteral("preview"), QFileInfo(previewPath).absoluteFilePath());
+			res.lines << QStringLiteral("Preview image: %1").arg(previewPath);
+		}
+		return res;
+	}
+
+	if (isFontDatPath(inputPath) || looksLikeQ3FontInfoBytes(inputPath, bytes)) {
 		const FontDatParseResult parsed = parseFontDatBytes(bytes);
 		if (!parsed.parsed) { res.exitCode = 4; res.error = parsed.error; return res; }
 		QImage atlas;
 		QString atlasPath = optionValue(args, QStringLiteral("--atlas")).trimmed();
 		if (atlasPath.isEmpty()) {
-			for (const QString& cand : fontDatAtlasCandidates(inputPath)) {
+			for (const QString& cand : fontDatAtlasCandidates(inputPath, &parsed.document)) {
 				if (QFileInfo::exists(cand)) { atlasPath = cand; break; }
 			}
 		}
@@ -385,7 +409,7 @@ FormatCliResult runFontInspectCli(const QStringList& args)
 				atlas = dec.decoded ? dec.image : QImage::fromData(atlasBytes);
 			}
 		}
-		res.payload.insert(QStringLiteral("format"), QStringLiteral("fontdat"));
+		res.payload.insert(QStringLiteral("format"), parsed.document.formatVariant.isEmpty() ? QStringLiteral("fontdat") : parsed.document.formatVariant);
 		res.payload.insert(QStringLiteral("glyphCount"), parsed.document.glyphs.size());
 		res.payload.insert(QStringLiteral("activeGlyphs"), parsed.document.activeGlyphCount());
 		res.payload.insert(QStringLiteral("pointSize"), parsed.document.pointSize);
@@ -460,21 +484,30 @@ FormatCliResult runAudioConvertCli(const QStringList& args)
 
 	QByteArray encoded;
 	if (fmt == QStringLiteral("mid") || fmt == QStringLiteral("midi")) {
-		if (!looksLikeDoomMus(bytes)) {
+		if (looksLikeDoomMus(bytes)) {
+			encoded = convertDoomMusToMidi(bytes, &res.error);
+		} else if (looksLikeRiffMidi(bytes)) {
+			encoded = unwrapRiffMidi(bytes);
+		} else {
 			res.exitCode = 4;
-			res.error = QStringLiteral("Converting to MIDI requires a Doom MUS input file.");
+			res.error = QStringLiteral("Converting to MIDI requires a Doom MUS or RIFF MIDI (.rmi) input file.");
 			return res;
 		}
-		encoded = convertDoomMusToMidi(bytes, &res.error);
 	} else if (fmt == QStringLiteral("mus")) {
 		if (!looksLikeStandardMidi(bytes)) {
 			res.exitCode = 4;
-			res.error = QStringLiteral("Converting to Doom MUS requires a Standard MIDI (.mid) input file.");
+			res.error = QStringLiteral("Converting to Doom MUS requires a Standard MIDI (.mid) or RIFF MIDI (.rmi) input file.");
 			return res;
 		}
 		encoded = convertMidiToDoomMus(bytes, &res.error);
 	} else {
-		const AudioClipResult decoded = decodeAudioClip(inputPath, bytes);
+		AudioClipResult decoded = decodeAudioClip(inputPath, bytes);
+		if (!decoded.succeeded() && looksLikeDoomPcSpeaker(bytes)) {
+			decoded = synthesizeDoomPcSpeakerClip(bytes);
+			if (decoded.succeeded()) {
+				res.payload.insert(QStringLiteral("synthesizedPcSpeaker"), true);
+			}
+		}
 		if (!decoded.succeeded()) {
 			res.exitCode = 4;
 			res.error = decoded.error;

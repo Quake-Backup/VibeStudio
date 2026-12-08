@@ -304,6 +304,72 @@ FamilyLayout makeQuake2Layout(const QString& variantId, const QString& variantNa
 	return layout;
 }
 
+// Call of Duty 1 / United Offensive IBSP v59 (33 lumps, idTech 3 derivative).
+FamilyLayout makeCod1Layout(int version)
+{
+	FamilyLayout layout;
+	layout.family = BspFamily::Quake3;
+	layout.variantId = QStringLiteral("cod1-ibsp%1").arg(version);
+	layout.variantName = QCoreApplication::translate("SlopStudioBspInspect", "Call of Duty IBSP v%1").arg(version);
+	layout.magic = QStringLiteral("IBSP");
+	layout.version = version;
+	layout.lumpTableOffset = 8;
+	layout.headerBytes = 8 + 33 * kLumpEntryBytes;
+	layout.plans = {
+		plan("materials", 72, true),
+		plan("lightmaps", 128 * 128 * 3),
+		plan("lightgridhash", 0),
+		plan("lightgridvalues", 0),
+		plan("planes", 16, true),
+		plan("brushsides", 8),
+		plan("brushes", 12),
+		plan("trianglesoups", 44),
+		plan("drawverts", 44, true),
+		plan("drawindexes", 2),
+		plan("cullgroups", 32),
+		plan("cullgroupindexes", 4),
+		plan("portalverts", 12),
+		plan("occluders", 0),
+		plan("occluderplanes", 0),
+		plan("occluderedges", 0),
+		plan("occludernodepolys", 0),
+		plan("occluderpolyverts", 0),
+		plan("occluderpolyedges", 0),
+		plan("portals", 0),
+		plan("lightgridpoints", 0),
+		plan("cells", 0),
+		plan("portals2", 0),
+		plan("nodes", 36, true),
+		plan("leafs", 48, true),
+		plan("leafbrushes", 4),
+		plan("leafsurfaces", 4),
+		plan("models", 48, true),
+		plan("visibility", 0),
+		plan("entities", 0, true),
+		plan("paths", 0),
+		plan("reflectionprobes", 0),
+		plan("layereddata", 0),
+	};
+	layout.entitiesLump = 29;
+	layout.textureLump = 0;
+	layout.planesLump = 4;
+	layout.nodesLump = 23;
+	layout.leafsLump = 24;
+	layout.modelsLump = 27;
+	layout.brushesLump = 6;
+	layout.verticesLump = 8;
+	layout.facesLump = 7;
+	layout.lightLump = 1;
+	layout.visLump = 28;
+	layout.vertexStride = 44;
+	layout.faceStride = 44;
+	layout.shaderStride = 72;
+	layout.surfaceShaderOffset = 0;
+	layout.lightmapEntrySize = 128 * 128 * 3;
+	layout.modelHasBounds = true;
+	return layout;
+}
+
 // Quake III IBSP v46/v47 (17 lumps) and Raven RBSP v1 (18 lumps).
 FamilyLayout makeQuake3Layout(const QString& variantId, const QString& variantName, const QString& magic, int version)
 {
@@ -375,16 +441,40 @@ bool detectLayout(const QByteArray& bytes, FamilyLayout* layout)
 
 	if (ident == "IBSP" && bytes.size() >= 8) {
 		const qint32 version = readI32(bytes, 4);
+		if (version == 59) {
+			*layout = makeCod1Layout(version);
+			return true;
+		}
 		if (version == 46) {
-			*layout = makeQuake3Layout(QStringLiteral("ibsp46"), QCoreApplication::translate("SlopStudioBspInspect", "Quake III IBSP v46"), QStringLiteral("IBSP"), version);
+			// Distinguish Soldier of Fortune (Quake II-family 20-lump IBSP v46,
+			// header 168 bytes) from Quake III (17-lump IBSP v46, header 144 bytes).
+			bool sofQ2Style = false;
+			if (bytes.size() >= 168) {
+				const qint32 off0 = readI32(bytes, 8);
+				const qint32 len0 = readI32(bytes, 12);
+				const qint32 off17 = readI32(bytes, 8 + 17 * 8);
+				const qint32 len17 = readI32(bytes, 12 + 17 * 8);
+				if (off0 >= 168 && len0 > 0 && off0 + len0 <= bytes.size()
+					&& off17 >= 168 && len17 > 0 && off17 + len17 <= bytes.size()) {
+					// Check whether lump 0 starts with Quake II entity brace '{' and lump 17 looks valid.
+					if (bytes.at(off0) == '{') {
+						sofQ2Style = true;
+					}
+				}
+			}
+			if (sofQ2Style) {
+				*layout = makeQuake2Layout(QStringLiteral("sof-ibsp46"), QCoreApplication::translate("SlopStudioBspInspect", "Soldier of Fortune IBSP v46"), QStringLiteral("IBSP"), version);
+			} else {
+				*layout = makeQuake3Layout(QStringLiteral("ibsp46"), QCoreApplication::translate("SlopStudioBspInspect", "Quake III IBSP v46"), QStringLiteral("IBSP"), version);
+			}
 			return true;
 		}
 		if (version == 47) {
-			*layout = makeQuake3Layout(QStringLiteral("ibsp47"), QCoreApplication::translate("SlopStudioBspInspect", "Quake Live IBSP v47"), QStringLiteral("IBSP"), version);
+			*layout = makeQuake3Layout(QStringLiteral("ibsp47"), QCoreApplication::translate("SlopStudioBspInspect", "RtCW / Wolf:ET / Quake Live IBSP v47"), QStringLiteral("IBSP"), version);
 			return true;
 		}
 		if (version == 41) {
-			*layout = makeQuake2Layout(QStringLiteral("ibsp41"), QCoreApplication::translate("SlopStudioBspInspect", "SiN IBSP v41"), QStringLiteral("IBSP"), version);
+			*layout = makeQuake2Layout(QStringLiteral("ibsp41"), QCoreApplication::translate("SlopStudioBspInspect", "SiN / Daikatana IBSP v41"), QStringLiteral("IBSP"), version);
 			return true;
 		}
 		*layout = makeQuake2Layout(QStringLiteral("ibsp%1").arg(version), QCoreApplication::translate("SlopStudioBspInspect", "Quake II IBSP v%1").arg(version), QStringLiteral("IBSP"), version);

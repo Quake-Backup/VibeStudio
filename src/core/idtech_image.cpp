@@ -4,6 +4,7 @@
 #include "core/fontdat.h"
 #include "core/font_atlas.h"
 #include "core/idtech_assets.h"
+#include "core/idtech_extra_images.h"
 #include <QHash>
 
 #include "core/package_archive.h"
@@ -2525,6 +2526,18 @@ QString idTechImageFormatId(IdTechImageFormat format)
 		return QStringLiteral("font");
 	case IdTechImageFormat::Endoom:
 		return QStringLiteral("endoom");
+	case IdTechImageFormat::Doom3Bimage:
+		return QStringLiteral("doom3-bfg-bimage");
+	case IdTechImageFormat::CodIwi:
+		return QStringLiteral("cod-iwi");
+	case IdTechImageFormat::DaikatanaWal:
+		return QStringLiteral("daikatana-wal");
+	case IdTechImageFormat::QuakeSprite32:
+		return QStringLiteral("quake-spr32");
+	case IdTechImageFormat::HexenStartup:
+		return QStringLiteral("hexen-startup");
+	case IdTechImageFormat::ZDoomFont:
+		return QStringLiteral("zdoom-font");
 	case IdTechImageFormat::FontAtlas:
 		return QStringLiteral("font-atlas");
 	case IdTechImageFormat::Unknown:
@@ -2583,6 +2596,18 @@ QString idTechImageFormatDisplayName(IdTechImageFormat format)
 		return QCoreApplication::translate("SlopStudioIdTechImage", "TrueType / OpenType font");
 	case IdTechImageFormat::Endoom:
 		return QCoreApplication::translate("SlopStudioIdTechImage", "Doom ENDOOM VGA screen");
+	case IdTechImageFormat::Doom3Bimage:
+		return QCoreApplication::translate("SlopStudioIdTechImage", "Doom 3 BFG .bimage texture");
+	case IdTechImageFormat::CodIwi:
+		return QCoreApplication::translate("SlopStudioIdTechImage", "Call of Duty .iwi texture");
+	case IdTechImageFormat::DaikatanaWal:
+		return QCoreApplication::translate("SlopStudioIdTechImage", "Daikatana .wal texture");
+	case IdTechImageFormat::QuakeSprite32:
+		return QCoreApplication::translate("SlopStudioIdTechImage", "DarkPlaces / Quake 32-bit sprite");
+	case IdTechImageFormat::HexenStartup:
+		return QCoreApplication::translate("SlopStudioIdTechImage", "Hexen STARTUP VGA screen");
+	case IdTechImageFormat::ZDoomFont:
+		return QCoreApplication::translate("SlopStudioIdTechImage", "ZDoom FON1/FON2 bitmap font");
 	case IdTechImageFormat::FontAtlas:
 		return QCoreApplication::translate("SlopStudioIdTechImage", "idTech / BMFont font atlas");
 	case IdTechImageFormat::Unknown:
@@ -2597,6 +2622,7 @@ bool idTechImageFormatIsPaletted(IdTechImageFormat format)
 	case IdTechImageFormat::QuakeLump:
 	case IdTechImageFormat::QuakeMipTexture:
 	case IdTechImageFormat::Quake2Wal:
+	case IdTechImageFormat::DaikatanaWal:
 	case IdTechImageFormat::Quake2M8:
 	case IdTechImageFormat::QuakeSprite:
 	case IdTechImageFormat::HalfLifeSprite:
@@ -2998,6 +3024,11 @@ IdTechImageFormat detectIdTechImageFormat(const QString& virtualPath, const QByt
 	}
 
 	if (bytes.startsWith("DDS ")) { return IdTechImageFormat::Dds; }
+	if (looksLikeDoom3Bimage(bytes) || pathSuffix(virtualPath) == QStringLiteral("bimage")) { return IdTechImageFormat::Doom3Bimage; }
+	if (looksLikeCodIwi(bytes) || pathSuffix(virtualPath) == QStringLiteral("iwi")) { return IdTechImageFormat::CodIwi; }
+	if (looksLikeQuakeSprite32(bytes) || pathSuffix(virtualPath) == QStringLiteral("spr32")) { return IdTechImageFormat::QuakeSprite32; }
+	if (looksLikeHexenStartup(virtualPath, bytes)) { return IdTechImageFormat::HexenStartup; }
+	if (looksLikeZDoomFont(bytes)) { return IdTechImageFormat::ZDoomFont; }
 	if (bytes.startsWith("qoif") || pathSuffix(virtualPath) == QStringLiteral("qoi")) { return IdTechImageFormat::Qoi; }
 	if (looksLikeRoqCinematic(bytes) || pathSuffix(virtualPath) == QStringLiteral("roq")) { return IdTechImageFormat::Roq; }
 	if (pathSuffix(virtualPath) == QStringLiteral("cin") && looksLikeCinCinematic(virtualPath, bytes)) { return IdTechImageFormat::Cin; }
@@ -3005,9 +3036,10 @@ IdTechImageFormat detectIdTechImageFormat(const QString& virtualPath, const QByt
 		|| looksLikeQ3FontDat(bytes)
 		|| (isBmFontPath(virtualPath) && looksLikeBmFontText(bytes))
 		|| looksLikeBmFontText(bytes)) { return IdTechImageFormat::FontAtlas; }
-	if (isFontDatPath(virtualPath)) { return IdTechImageFormat::FontDat; }
+	if (isFontDatPath(virtualPath) || looksLikeQ3FontInfoBytes(virtualPath, bytes)) { return IdTechImageFormat::FontDat; }
 	if (pathSuffix(virtualPath) == QStringLiteral("ttf") || pathSuffix(virtualPath) == QStringLiteral("otf") || looksLikeSfntFont(bytes)) { return IdTechImageFormat::Font; }
 	if (isEndoomPath(virtualPath) && bytes.size() == 4000) { return IdTechImageFormat::Endoom; }
+	if (looksLikeSpecialIdTechLumpImage(virtualPath, bytes)) { return IdTechImageFormat::Raw; }
 	// These formats have no magic. The suffix selects a strict bounded decoder.
 	if (pathSuffix(virtualPath) == QStringLiteral("dds")) { return IdTechImageFormat::Dds; }
 	if (pathSuffix(virtualPath) == QStringLiteral("ftx")) { return IdTechImageFormat::Ftx; }
@@ -3051,6 +3083,9 @@ IdTechImageFormat detectIdTechImageFormat(const QString& virtualPath, const QByt
 	}
 	if (m32LooksValid(bytes)) {
 		return IdTechImageFormat::Quake2M32;
+	}
+	if (looksLikeDaikatanaWal(bytes)) {
+		return IdTechImageFormat::DaikatanaWal;
 	}
 	if (walOk && (suffix == QStringLiteral("wal") || !mipOk)) {
 		return IdTechImageFormat::Quake2Wal;
@@ -3194,8 +3229,30 @@ IdTechImageDecodeResult decodeIdTechImage(const QString& virtualPath, const QByt
 	case IdTechImageFormat::DoomColormap:
 		decodeDoomColormapLump(bytes, effective, &result, budget);
 		break;
+	case IdTechImageFormat::Doom3Bimage:
+		result = decodeDoom3Bimage(bytes, context);
+		break;
+	case IdTechImageFormat::CodIwi:
+		result = decodeCodIwi(bytes, context);
+		break;
+	case IdTechImageFormat::DaikatanaWal:
+		result = decodeDaikatanaWal(bytes, effective, context);
+		break;
+	case IdTechImageFormat::QuakeSprite32:
+		result = decodeQuakeSprite32(bytes, context);
+		break;
+	case IdTechImageFormat::HexenStartup:
+		result = decodeHexenStartup(bytes, context);
+		break;
+	case IdTechImageFormat::ZDoomFont:
+		result = decodeZDoomFont(bytes, context);
+		break;
 	case IdTechImageFormat::Raw:
-		decodeRawIndexed(bytes, effective, &result, budget);
+		if (looksLikeSpecialIdTechLumpImage(virtualPath, bytes)) {
+			result = decodeSpecialIdTechLumpImage(virtualPath, bytes, effective, context);
+		} else {
+			decodeRawIndexed(bytes, effective, &result, budget);
+		}
 		break;
 	case IdTechImageFormat::Unknown:
 		result.error = QCoreApplication::translate("SlopStudioIdTechImage", "No idTech image decoder recognised this payload.");

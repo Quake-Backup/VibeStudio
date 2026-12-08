@@ -182,7 +182,7 @@ IdTechImageDecodeResult decodeExtraImage(IdTechImageFormat format, const QByteAr
 		QImage atlas;
 		QString atlasPath;
 		if (context.archive && !virtualPath.isEmpty()) {
-			const QStringList candidates = fontDatAtlasCandidates(virtualPath);
+			const QStringList candidates = fontDatAtlasCandidates(virtualPath, &parsed.document);
 			for (const QString& candidate : candidates) {
 				QByteArray atlasBytes;
 				QString readErr;

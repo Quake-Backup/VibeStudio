@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstring>
 
 namespace slopstudio {
@@ -750,21 +751,32 @@ IdTechAssetInspection inspectDoomTables(const QString& upperName, const QByteArr
 		qint32 count = 0;
 		readI32Le(bytes, 0, &count);
 		if (count >= 0 && count <= 65536 && 4 + static_cast<qint64>(count) * 4 <= bytes.size()) {
+			const bool strifeLayout = count > 0 && [&]() {
+				qint32 ofs0 = 0;
+				if (!readI32Le(bytes, 4, &ofs0) || ofs0 < 0 || ofs0 + 22 > bytes.size()) { return false; }
+				qint16 doomPatches = 0, strifePatches = 0;
+				readI16Le(bytes, ofs0 + 20, &doomPatches);
+				readI16Le(bytes, ofs0 + 16, &strifePatches);
+				return (doomPatches < 0 || doomPatches > 4096) && strifePatches >= 0 && strifePatches <= 4096;
+			}();
 			out.recognized = true;
 			out.formatId = upperName.toLower();
-			out.formatName = QCoreApplication::translate("SlopStudioIdTechAssets", "Doom Composite Texture Table (%1)").arg(upperName);
+			out.formatName = strifeLayout
+				? QCoreApplication::translate("SlopStudioIdTechAssets", "Strife Composite Texture Table (%1)").arg(upperName)
+				: QCoreApplication::translate("SlopStudioIdTechAssets", "Doom Composite Texture Table (%1)").arg(upperName);
 			out.title = out.formatName;
-			out.summary = QCoreApplication::translate("SlopStudioIdTechAssets", "Doom %1 table, %2 composite texture(s)").arg(upperName).arg(count);
+			out.summary = QCoreApplication::translate("SlopStudioIdTechAssets", "%1 table (%2), %3 composite texture(s)")
+				.arg(upperName, strifeLayout ? QStringLiteral("Strife") : QStringLiteral("Doom")).arg(count);
 			out.detailLines << out.summary;
 			for (int i = 0; i < std::min<int>(count, 12); ++i) {
 				qint32 ofs = 0;
 				readI32Le(bytes, 4 + i * 4, &ofs);
-				if (ofs >= 0 && ofs + 22 <= bytes.size()) {
+				if (ofs >= 0 && ofs + (strifeLayout ? 18 : 22) <= bytes.size()) {
 					const QString texName = fixedCString(bytes.constData() + ofs, 8);
 					qint16 w = 0, h = 0, patchCount = 0;
 					readI16Le(bytes, ofs + 12, &w);
 					readI16Le(bytes, ofs + 14, &h);
-					readI16Le(bytes, ofs + 20, &patchCount);
+					readI16Le(bytes, ofs + (strifeLayout ? 16 : 20), &patchCount);
 					out.detailLines << QStringLiteral("  [%1] %2 (%3x%4, %5 patches)").arg(i).arg(texName).arg(w).arg(h).arg(patchCount);
 				}
 			}
@@ -780,6 +792,310 @@ IdTechAssetInspection inspectDoomTables(const QString& upperName, const QByteArr
 		out.summary = QCoreApplication::translate("SlopStudioIdTechAssets", "Doom GENMIDI OPL2 bank (%1 bytes, %2 instrument slots)").arg(bytes.size()).arg(std::min(entries, 175));
 		out.detailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "Format: DMX GENMIDI (#OPL_II#)");
 		out.detailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "Expected layout: 175 instruments (128 melodic + 47 percussion)");
+		return out;
+	}
+	if (upperName == QStringLiteral("ANIMATED") && bytes.size() >= 23) {
+		int entries = 0;
+		QStringList rows;
+		for (qsizetype off = 0; off + 23 <= bytes.size() && entries < 1024; off += 23) {
+			const quint8 type = static_cast<quint8>(bytes.at(off));
+			if (type == 0xFFu) { break; }
+			const QString lastName = fixedCString(bytes.constData() + off + 1, 9);
+			const QString firstName = fixedCString(bytes.constData() + off + 10, 9);
+			qint32 speed = 0;
+			readI32Le(bytes, static_cast<int>(off + 19), &speed);
+			++entries;
+			if (rows.size() < 12) {
+				rows << QStringLiteral("  [%1] %2: %3 -> %4 (speed %5 tics)")
+					.arg(entries).arg((type & 1u) ? QStringLiteral("Texture") : QStringLiteral("Flat"), firstName, lastName).arg(speed);
+			}
+		}
+		if (entries > 0) {
+			out.recognized = true;
+			out.formatId = QStringLiteral("boom-animated");
+			out.formatName = QCoreApplication::translate("SlopStudioIdTechAssets", "Boom ANIMATED Lump");
+			out.title = out.formatName;
+			out.summary = QCoreApplication::translate("SlopStudioIdTechAssets", "Boom ANIMATED table, %1 animation sequence(s)").arg(entries);
+			out.detailLines << out.summary << rows;
+			return out;
+		}
+	}
+	if (upperName == QStringLiteral("SWITCHES") && bytes.size() >= 20) {
+		int entries = 0;
+		QStringList rows;
+		for (qsizetype off = 0; off + 20 <= bytes.size() && entries < 1024; off += 20) {
+			qint16 episode = 0;
+			readI16Le(bytes, static_cast<int>(off + 18), &episode);
+			if (episode == 0) { break; }
+			const QString offName = fixedCString(bytes.constData() + off, 9);
+			const QString onName = fixedCString(bytes.constData() + off + 9, 9);
+			++entries;
+			if (rows.size() < 12) {
+				rows << QStringLiteral("  [%1] %2 <-> %3 (episode %4)").arg(entries).arg(offName, onName).arg(episode);
+			}
+		}
+		if (entries > 0) {
+			out.recognized = true;
+			out.formatId = QStringLiteral("boom-switches");
+			out.formatName = QCoreApplication::translate("SlopStudioIdTechAssets", "Boom SWITCHES Lump");
+			out.title = out.formatName;
+			out.summary = QCoreApplication::translate("SlopStudioIdTechAssets", "Boom SWITCHES table, %1 switch pair(s)").arg(entries);
+			out.detailLines << out.summary << rows;
+			return out;
+		}
+	}
+	if (upperName == QStringLiteral("BLOCKMAP") && bytes.size() >= 8) {
+		qint16 ox = 0, oy = 0, cols = 0, rows = 0;
+		readI16Le(bytes, 0, &ox); readI16Le(bytes, 2, &oy);
+		readI16Le(bytes, 4, &cols); readI16Le(bytes, 6, &rows);
+		if (cols > 0 && rows > 0 && 8 + qint64(cols) * rows * 2 <= bytes.size()) {
+			out.recognized = true;
+			out.formatId = QStringLiteral("doom-blockmap");
+			out.formatName = QCoreApplication::translate("SlopStudioIdTechAssets", "Doom BLOCKMAP Lump");
+			out.title = out.formatName;
+			out.summary = QCoreApplication::translate("SlopStudioIdTechAssets", "Doom BLOCKMAP grid: %1 × %2 blocks at (%3, %4)")
+				.arg(cols).arg(rows).arg(ox).arg(oy);
+			out.detailLines << out.summary;
+			return out;
+		}
+	}
+	if (upperName == QStringLiteral("REJECT")) {
+		const int sectors = static_cast<int>(std::floor(std::sqrt(double(bytes.size()) * 8.0)));
+		out.recognized = true;
+		out.formatId = QStringLiteral("doom-reject");
+		out.formatName = QCoreApplication::translate("SlopStudioIdTechAssets", "Doom REJECT Visibility Matrix");
+		out.title = out.formatName;
+		out.summary = QCoreApplication::translate("SlopStudioIdTechAssets", "Doom REJECT bitmatrix (%1 bytes, up to ~%2 sectors)").arg(bytes.size()).arg(sectors);
+		out.detailLines << out.summary;
+		return out;
+	}
+	if (upperName == QStringLiteral("GL_VERT") || upperName == QStringLiteral("GL_SEGS")
+		|| upperName == QStringLiteral("GL_SSECT") || upperName == QStringLiteral("GL_NODES")
+		|| upperName == QStringLiteral("GL_PVS")) {
+		out.recognized = true;
+		out.formatId = QStringLiteral("gl-nodes");
+		out.formatName = QCoreApplication::translate("SlopStudioIdTechAssets", "Doom GL-Nodes Lump (%1)").arg(upperName);
+		out.title = out.formatName;
+		const QString magic = bytes.size() >= 4 ? QString::fromLatin1(bytes.left(4)) : QString();
+		const bool versioned = magic.startsWith(QStringLiteral("gNd"));
+		out.summary = versioned
+			? QCoreApplication::translate("SlopStudioIdTechAssets", "GL-Nodes %1 (%2, %3 bytes)").arg(upperName, magic).arg(bytes.size())
+			: QCoreApplication::translate("SlopStudioIdTechAssets", "GL-Nodes %1 (%2 bytes)").arg(upperName).arg(bytes.size());
+		out.detailLines << out.summary;
+		return out;
+	}
+	if (upperName.startsWith(QStringLiteral("SCRIPT")) && (bytes.size() % 1516 == 0 || bytes.size() % 1484 == 0) && bytes.size() >= 1484) {
+		const int recSize = (bytes.size() % 1516 == 0) ? 1516 : 1484;
+		const int count = static_cast<int>(bytes.size() / recSize);
+		out.recognized = true;
+		out.formatId = QStringLiteral("strife-script");
+		out.formatName = QCoreApplication::translate("SlopStudioIdTechAssets", "Strife Binary Dialogue Lump");
+		out.title = out.formatName;
+		out.summary = QCoreApplication::translate("SlopStudioIdTechAssets", "Strife %1 conversation table (%2 record(s), %3 bytes/record)")
+			.arg(upperName).arg(count).arg(recSize);
+		out.detailLines << out.summary;
+		for (int i = 0; i < std::min(count, 8); ++i) {
+			const int nameOff = (recSize == 1516) ? 16 : 12;
+			const QString speaker = fixedCString(bytes.constData() + i * recSize + nameOff, 16);
+			if (!speaker.isEmpty()) { out.detailLines << QStringLiteral("  [%1] %2").arg(i).arg(speaker); }
+		}
+		return out;
+	}
+	return out;
+}
+
+IdTechAssetInspection inspectDoomDemo(const QString& upperName, const QByteArray& bytes)
+{
+	IdTechAssetInspection out;
+	if (bytes.size() < 14) { return out; }
+	const quint8 ver = static_cast<quint8>(bytes[0]);
+	const bool doom19 = (ver >= 104 && ver <= 111) || (ver >= 200 && ver <= 214);
+	if (!doom19 && !upperName.startsWith(QStringLiteral("DEMO"))) { return out; }
+	const int skill = static_cast<quint8>(bytes[1]);
+	const int episode = static_cast<quint8>(bytes[2]);
+	const int map = static_cast<quint8>(bytes[3]);
+	const int mode = static_cast<quint8>(bytes[4]);
+	int activePlayers = 0;
+	for (int p = 0; p < 4 && 9 + p < bytes.size(); ++p) {
+		if (bytes[9 + p] != 0) { ++activePlayers; }
+	}
+	if (skill > 5 || activePlayers <= 0) { return out; }
+	const qsizetype ticStride = qsizetype(activePlayers) * 4;
+	qsizetype pos = 13;
+	int tics = 0;
+	while (pos < bytes.size()) {
+		if (static_cast<quint8>(bytes[pos]) == 0x80u) { break; }
+		if (pos + ticStride > bytes.size()) { break; }
+		pos += ticStride;
+		++tics;
+	}
+	out.recognized = true;
+	out.formatId = QStringLiteral("doom-demo");
+	out.formatName = QCoreApplication::translate("SlopStudioIdTechAssets", "Doom Engine Demo Lump");
+	out.title = out.formatName;
+	out.summary = QCoreApplication::translate("SlopStudioIdTechAssets", "Doom demo v%1.%2: E%3M%4 / MAP%4, skill %5, %6 player(s), %7 tics (%8 s)")
+		.arg(ver / 100).arg(ver % 100).arg(episode).arg(map).arg(skill + 1).arg(activePlayers).arg(tics).arg(double(tics) / 35.0, 0, 'f', 1);
+	out.detailLines << out.summary;
+	out.detailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "Mode: %1 (0=single/coop, 1=deathmatch, 2=altdeath)").arg(mode);
+	return out;
+}
+
+IdTechAssetInspection inspectIcarusIbi(const QByteArray& bytes)
+{
+	IdTechAssetInspection out;
+	out.formatId = QStringLiteral("icarus-ibi");
+	out.formatName = QCoreApplication::translate("SlopStudioIdTechAssets", "Raven ICARUS Compiled Script (.ibi)");
+	out.title = out.formatName;
+	if (bytes.size() < 8 || !bytes.startsWith(QByteArrayView("IBI\0", 4))) { return out; }
+	float version = 0.0f;
+	std::memcpy(&version, bytes.constData() + 4, 4);
+	int blocks = 0;
+	qsizetype pos = 8;
+	while (pos + 9 <= bytes.size() && blocks < 10000) {
+		++blocks;
+		qint32 members = 0;
+		readI32Le(bytes, static_cast<int>(pos + 4), &members);
+		pos += 9;
+		if (members < 0 || members > 256) { break; }
+		for (int m = 0; m < members && pos + 8 <= bytes.size(); ++m) {
+			qint32 mLen = 0;
+			readI32Le(bytes, static_cast<int>(pos + 4), &mLen);
+			pos += 8;
+			if (mLen < 0 || pos + mLen > bytes.size()) { pos = bytes.size(); break; }
+			pos += mLen;
+		}
+	}
+	out.recognized = true;
+	out.summary = QCoreApplication::translate("SlopStudioIdTechAssets", "Raven ICARUS bytecode v%1, %2 command block(s)")
+		.arg(version, 0, 'f', 2).arg(blocks);
+	out.detailLines << out.summary;
+	return out;
+}
+
+IdTechAssetInspection inspectBinkOrSmacker(const QByteArray& bytes)
+{
+	IdTechAssetInspection out;
+	if (bytes.size() >= 44 && (bytes.startsWith("BIK") || bytes.startsWith("KB2"))) {
+		const QString tag = QString::fromLatin1(bytes.left(4));
+		quint32 fileSize = 0, frames = 0, w = 0, h = 0, fpsNum = 0, fpsDen = 0, tracks = 0;
+		readU32Le(bytes, 4, &fileSize);
+		readU32Le(bytes, 8, &frames);
+		readU32Le(bytes, 20, &w);
+		readU32Le(bytes, 24, &h);
+		readU32Le(bytes, 28, &fpsNum);
+		readU32Le(bytes, 32, &fpsDen);
+		readU32Le(bytes, 40, &tracks);
+		const double fps = fpsDen > 0 ? double(fpsNum) / double(fpsDen) : 0.0;
+		out.recognized = true;
+		out.formatId = QStringLiteral("bink");
+		out.formatName = QCoreApplication::translate("SlopStudioIdTechAssets", "RAD Game Tools Bink Video (.bik)");
+		out.title = out.formatName;
+		out.summary = QCoreApplication::translate("SlopStudioIdTechAssets", "Bink (%1): %2 × %3, %4 frame(s) at %5 fps, %6 audio track(s)")
+			.arg(tag).arg(w).arg(h).arg(frames).arg(fps, 0, 'f', 2).arg(tracks);
+		out.detailLines << out.summary;
+		return out;
+	}
+	if (bytes.size() >= 36 && (bytes.startsWith("SMK2") || bytes.startsWith("SMK4"))) {
+		const QString tag = QString::fromLatin1(bytes.left(4));
+		quint32 w = 0, h = 0, frames = 0;
+		qint32 frameRate = 0;
+		readU32Le(bytes, 4, &w);
+		readU32Le(bytes, 8, &h);
+		readU32Le(bytes, 12, &frames);
+		readI32Le(bytes, 16, &frameRate);
+		const double fps = frameRate > 0 ? (1000.0 / double(frameRate)) : (frameRate < 0 ? (100000.0 / double(-frameRate)) : 10.0);
+		out.recognized = true;
+		out.formatId = QStringLiteral("smacker");
+		out.formatName = QCoreApplication::translate("SlopStudioIdTechAssets", "RAD Game Tools Smacker Video (.smk)");
+		out.title = out.formatName;
+		out.summary = QCoreApplication::translate("SlopStudioIdTechAssets", "Smacker (%1): %2 × %3, %4 frame(s) at %5 fps")
+			.arg(tag).arg(w).arg(h).arg(frames).arg(fps, 0, 'f', 2);
+		out.detailLines << out.summary;
+		return out;
+	}
+	return out;
+}
+
+IdTechAssetInspection inspectIdTech4Extras(const QString& ext, const QByteArray& bytes)
+{
+	IdTechAssetInspection out;
+	if (ext == QStringLiteral("bswf") || (bytes.size() >= 20 && bytes.startsWith("SWF"))) {
+		if (bytes.size() >= 20) {
+			const quint8 ver = static_cast<quint8>(bytes[3]);
+			const float frameW = [&]() { quint32 u = qFromBigEndian<quint32>(bytes.constData() + 12); float f = 0; std::memcpy(&f, &u, 4); return f; }();
+			const float frameH = [&]() { quint32 u = qFromBigEndian<quint32>(bytes.constData() + 16); float f = 0; std::memcpy(&f, &u, 4); return f; }();
+			out.recognized = true;
+			out.formatId = QStringLiteral("bswf");
+			out.formatName = QCoreApplication::translate("SlopStudioIdTechAssets", "Doom 3 BFG Binary SWF UI (.bswf)");
+			out.title = out.formatName;
+			out.summary = QCoreApplication::translate("SlopStudioIdTechAssets", "Doom 3 BFG idSWF v%1: stage %2 × %3")
+				.arg(ver).arg(frameW, 0, 'f', 0).arg(frameH, 0, 'f', 0);
+			out.detailLines << out.summary;
+			return out;
+		}
+	}
+	if (ext == QStringLiteral("mega") || (bytes.size() >= 16 && bytes.startsWith("MEGA"))) {
+		if (bytes.size() >= 16) {
+			quint32 version = 0, tileSize = 0, levels = 0;
+			readU32Le(bytes, 4, &version);
+			readU32Le(bytes, 8, &tileSize);
+			readU32Le(bytes, 12, &levels);
+			out.recognized = true;
+			out.formatId = QStringLiteral("etqw-mega");
+			out.formatName = QCoreApplication::translate("SlopStudioIdTechAssets", "ETQW MegaTexture (.mega)");
+			out.title = out.formatName;
+			out.summary = QCoreApplication::translate("SlopStudioIdTechAssets", "ETQW MegaTexture v%1: tile %2 px, %3 level(s)")
+				.arg(version).arg(tileSize).arg(levels);
+			out.detailLines << out.summary;
+			return out;
+		}
+	}
+	if (ext == QStringLiteral("md5camera") && bytes.contains("MD5Version")) {
+		const QString text = QString::fromUtf8(bytes.left(std::min<qsizetype>(bytes.size(), 65536)));
+		int frames = 0, fps = 0, cuts = 0;
+		for (const QString& rawLine : text.split(QLatin1Char('\n'))) {
+			const QString line = rawLine.trimmed();
+			if (line.startsWith(QStringLiteral("numFrames"))) { frames = line.section(QLatin1Char(' '), 1, 1, QString::SectionSkipEmpty).toInt(); }
+			else if (line.startsWith(QStringLiteral("frameRate"))) { fps = line.section(QLatin1Char(' '), 1, 1, QString::SectionSkipEmpty).toInt(); }
+			else if (line.startsWith(QStringLiteral("numCuts"))) { cuts = line.section(QLatin1Char(' '), 1, 1, QString::SectionSkipEmpty).toInt(); }
+		}
+		out.recognized = true;
+		out.formatId = QStringLiteral("md5camera");
+		out.formatName = QCoreApplication::translate("SlopStudioIdTechAssets", "idTech4 MD5 Camera Animation (.md5camera)");
+		out.title = out.formatName;
+		out.summary = QCoreApplication::translate("SlopStudioIdTechAssets", "idTech4 MD5 camera: %1 frame(s) at %2 fps, %3 cut(s)")
+			.arg(frames).arg(fps).arg(cuts);
+		out.detailLines << out.summary;
+		return out;
+	}
+	if ((ext == QStringLiteral("demo") || ext == QStringLiteral("netdemo")) && bytes.size() >= 8) {
+		out.recognized = true;
+		out.formatId = QStringLiteral("idtech4-demo");
+		out.formatName = QCoreApplication::translate("SlopStudioIdTechAssets", "idTech4 Demo Recording (.demo)");
+		out.title = out.formatName;
+		out.summary = QCoreApplication::translate("SlopStudioIdTechAssets", "idTech4 %1 stream (%2 bytes)").arg(ext.toUpper()).arg(bytes.size());
+		out.detailLines << out.summary;
+		return out;
+	}
+	if (ext == QStringLiteral("ghb") || bytes.startsWith("GBOL")) {
+		out.recognized = true;
+		out.formatId = QStringLiteral("sof-ghb");
+		out.formatName = QCoreApplication::translate("SlopStudioIdTechAssets", "Soldier of Fortune Ghoul 1 Model (.ghb)");
+		out.title = out.formatName;
+		qint32 ver = 0; readI32Le(bytes, 4, &ver);
+		out.summary = QCoreApplication::translate("SlopStudioIdTechAssets", "Raven Ghoul 1 binary model (v%1, %2 bytes)").arg(ver).arg(bytes.size());
+		out.detailLines << out.summary;
+		return out;
+	}
+	if (ext == QStringLiteral("sbm") || ext == QStringLiteral("sam") || bytes.startsWith("SBM ") || bytes.startsWith("SAM ")) {
+		out.recognized = true;
+		out.formatId = ext == QStringLiteral("sam") || bytes.startsWith("SAM ") ? QStringLiteral("sin-sam") : QStringLiteral("sin-sbm");
+		out.formatName = QCoreApplication::translate("SlopStudioIdTechAssets", "SiN Skeletal Model / Animation (.sbm/.sam)");
+		out.title = out.formatName;
+		qint32 ver = 0; readI32Le(bytes, 4, &ver);
+		out.summary = QCoreApplication::translate("SlopStudioIdTechAssets", "Ritual SiN %1 v%2 (%3 bytes)")
+			.arg(out.formatId.toUpper()).arg(ver).arg(bytes.size());
+		out.detailLines << out.summary;
 		return out;
 	}
 	return out;
@@ -893,9 +1209,18 @@ bool isKnownIdTechBinaryAssetPath(const QString& virtualPath)
 	const QString name = fi.fileName().toUpper();
 	if (isEndoomPath(virtualPath) || name == QStringLiteral("BEHAVIOR") || name == QStringLiteral("PNAMES")
 		|| name == QStringLiteral("TEXTURE1") || name == QStringLiteral("TEXTURE2")
-		|| name == QStringLiteral("GENMIDI") || name == QStringLiteral("PROGS.DAT")
+		|| name == QStringLiteral("GENMIDI") || name == QStringLiteral("ANIMATED")
+		|| name == QStringLiteral("SWITCHES") || name == QStringLiteral("BLOCKMAP")
+		|| name == QStringLiteral("REJECT") || name == QStringLiteral("GL_VERT")
+		|| name == QStringLiteral("GL_SEGS") || name == QStringLiteral("GL_SSECT")
+		|| name == QStringLiteral("GL_NODES") || name == QStringLiteral("GL_PVS")
+		|| name.startsWith(QStringLiteral("SCRIPT")) || name.startsWith(QStringLiteral("DEMO"))
+		|| name == QStringLiteral("PROGS.DAT")
 		|| name == QStringLiteral("CSPROGS.DAT") || name == QStringLiteral("MENU.DAT")
 		|| name == QStringLiteral("QWPROGS.DAT")) {
+		return true;
+	}
+	if (ext.startsWith(QStringLiteral("aas"))) {
 		return true;
 	}
 	static const QStringList kExts {
@@ -905,6 +1230,9 @@ bool isKnownIdTechBinaryAssetPath(const QString& virtualPath)
 		QStringLiteral("aas"), QStringLiteral("qvm"), QStringLiteral("tag"),
 		QStringLiteral("skc"), QStringLiteral("ska"), QStringLiteral("o"),
 		QStringLiteral("lit"), QStringLiteral("lux"), QStringLiteral("cm"), QStringLiteral("proc"),
+		QStringLiteral("ibi"), QStringLiteral("bswf"), QStringLiteral("mega"), QStringLiteral("md5camera"),
+		QStringLiteral("demo"), QStringLiteral("netdemo"), QStringLiteral("bik"), QStringLiteral("smk"),
+		QStringLiteral("ghb"), QStringLiteral("sbm"), QStringLiteral("sam"),
 	};
 	return kExts.contains(ext);
 }
@@ -975,7 +1303,7 @@ IdTechAssetInspection inspectIdTechAssetBytes(const QString& virtualPath, const 
 		const auto res = inspectBk(bytes);
 		if (res.recognized) { return finish(res); }
 	}
-	if (ext == QStringLiteral("aas") || bytes.startsWith("EAAS") || bytes.startsWith("DewmAAS")) {
+	if (ext.startsWith(QStringLiteral("aas")) || bytes.startsWith("EAAS") || bytes.startsWith("DewmAAS")) {
 		const auto res = inspectAas(bytes);
 		if (res.recognized) { return finish(res); }
 	}
@@ -1019,8 +1347,29 @@ IdTechAssetInspection inspectIdTechAssetBytes(const QString& virtualPath, const 
 	}
 	if (upperName == QStringLiteral("PNAMES") || upperName == QStringLiteral("TEXTURE1")
 		|| upperName == QStringLiteral("TEXTURE2") || upperName == QStringLiteral("GENMIDI")
+		|| upperName == QStringLiteral("ANIMATED") || upperName == QStringLiteral("SWITCHES")
+		|| upperName == QStringLiteral("BLOCKMAP") || upperName == QStringLiteral("REJECT")
+		|| upperName == QStringLiteral("GL_VERT") || upperName == QStringLiteral("GL_SEGS")
+		|| upperName == QStringLiteral("GL_SSECT") || upperName == QStringLiteral("GL_NODES")
+		|| upperName == QStringLiteral("GL_PVS") || upperName.startsWith(QStringLiteral("SCRIPT"))
 		|| bytes.startsWith("#OPL_II#")) {
 		const auto res = inspectDoomTables(upperName, bytes);
+		if (res.recognized) { return finish(res); }
+	}
+	if (upperName.startsWith(QStringLiteral("DEMO")) || (ext == QStringLiteral("lmp") && bytes.size() >= 14 && bytes.contains('\x80'))) {
+		const auto res = inspectDoomDemo(upperName, bytes);
+		if (res.recognized) { return finish(res); }
+	}
+	if (ext == QStringLiteral("ibi") || bytes.startsWith(QByteArrayView("IBI\0", 4))) {
+		const auto res = inspectIcarusIbi(bytes);
+		if (res.recognized) { return finish(res); }
+	}
+	if (ext == QStringLiteral("bik") || ext == QStringLiteral("smk") || bytes.startsWith("BIK") || bytes.startsWith("KB2") || bytes.startsWith("SMK2") || bytes.startsWith("SMK4")) {
+		const auto res = inspectBinkOrSmacker(bytes);
+		if (res.recognized) { return finish(res); }
+	}
+	{
+		const auto res = inspectIdTech4Extras(ext, bytes);
 		if (res.recognized) { return finish(res); }
 	}
 	if (ext == QStringLiteral("lit") || ext == QStringLiteral("lux") || bytes.startsWith("QLIT") || bytes.startsWith("QLUX")) {

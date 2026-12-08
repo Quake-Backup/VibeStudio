@@ -164,7 +164,7 @@ void ApplicationShell::undoPackageEdit(bool redo)
 void ApplicationShell::newPackage()
 {
 	if (m_packageReadRunning || m_packageSaveRunning || m_packageExtractionRunning) { return; }
-	const QStringList choices{tr("PK3 package"), tr("PK4 package (idTech 4)"), tr("ZIP archive"), tr("Quake PAK"), tr("SiN SPAK archive"), tr("Doom 3 BFG resources"), tr("Doom PWAD"), tr("Doom IWAD"), tr("Quake WAD2"), tr("Half-Life WAD3")};
+	const QStringList choices{tr("PK3 package"), tr("PK4 package (idTech 4)"), tr("ZIP archive"), tr("Quake PAK"), tr("SiN SPAK archive"), tr("Anachronox ADAT archive"), tr("Doom 3 BFG resources"), tr("Doom PWAD"), tr("Doom IWAD"), tr("Quake WAD2"), tr("Half-Life WAD3")};
 	bool accepted = false;
 	const QString choice = QInputDialog::getItem(this, tr("New Package"), tr("Package format:"), choices, 0, false, &accepted);
 	if (!accepted) { return; }
@@ -174,9 +174,10 @@ void ApplicationShell::newPackage()
 		: (index == 1 || index == 2) ? PackageArchiveFormat::Zip
 		: index == 3 ? PackageArchiveFormat::Pak
 		: index == 4 ? PackageArchiveFormat::Sin
-		: index == 5 ? PackageArchiveFormat::Resources
+		: index == 5 ? PackageArchiveFormat::Adat
+		: index == 6 ? PackageArchiveFormat::Resources
 		: PackageArchiveFormat::Wad;
-	const QString magic = index < 6 ? QString() : QStringList{QStringLiteral("PWAD"), QStringLiteral("IWAD"), QStringLiteral("WAD2"), QStringLiteral("WAD3")}.at(index - 6);
+	const QString magic = index < 7 ? QString() : QStringList{QStringLiteral("PWAD"), QStringLiteral("IWAD"), QStringLiteral("WAD2"), QStringLiteral("WAD3")}.at(index - 7);
 	PackageStagingModel next; QString error;
 	if (!next.createEmpty(format, magic, &error)) { statusBar()->showMessage(error); return; }
 	if (!confirmStagedPackageChangesHandled()) { return; }

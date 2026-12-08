@@ -26,6 +26,8 @@ struct MidiSequenceInfo {
 };
 
 bool looksLikeDoomMus(const QByteArray& bytes);
+bool looksLikeRiffMidi(const QByteArray& bytes);
+QByteArray unwrapRiffMidi(const QByteArray& bytes);
 bool looksLikeStandardMidi(const QByteArray& bytes);
 bool inspectDoomMus(const QByteArray& bytes, MidiSequenceInfo* info, QString* error = nullptr);
 bool inspectStandardMidi(const QByteArray& bytes, MidiSequenceInfo* info, QString* error = nullptr);

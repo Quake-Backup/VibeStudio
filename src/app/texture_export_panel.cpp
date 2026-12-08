@@ -157,7 +157,7 @@ void TextureExportPanel::updateFields()
 	const bool wal = profile.format == TextureExportFormat::Quake2Wal, patch = profile.format == TextureExportFormat::DoomPatch;
 	const bool swl = profile.format == TextureExportFormat::SinSwl, quake2Sprite = profile.format == TextureExportFormat::Quake2Sprite;
 	const bool m8 = profile.format == TextureExportFormat::Heretic2M8, m32 = profile.format == TextureExportFormat::Heretic2M32;
-	const bool halfLifeSprite = profile.format == TextureExportFormat::HalfLifeSprite, idspSprite = profile.format == TextureExportFormat::QuakeSprite || halfLifeSprite;
+	const bool halfLifeSprite = profile.format == TextureExportFormat::HalfLifeSprite, idspSprite = profile.format == TextureExportFormat::QuakeSprite || profile.format == TextureExportFormat::QuakeSprite32 || halfLifeSprite;
 	const bool ownPalette = swl || m8 || halfLifeSprite || profile.format == TextureExportFormat::HalfLifeMiptex || profile.format == TextureExportFormat::HalfLifeWad3;
 	m_description->setText(profile.description);
 	const auto visible = [this](QWidget* field, bool show) { m_form->setRowVisible(field, show); };
@@ -199,7 +199,8 @@ void TextureExportPanel::showResult(const TextureExportResult& result, const IdT
 	else if (options.format != TextureExportFormat::Png && options.format != TextureExportFormat::Targa && options.format != TextureExportFormat::Dds &&
 		options.format != TextureExportFormat::DdsMipmapped && options.format != TextureExportFormat::DdsDxt1 &&
 		options.format != TextureExportFormat::DdsDxt5 && options.format != TextureExportFormat::Ftx &&
-		options.format != TextureExportFormat::Heretic2M32 && options.format != TextureExportFormat::Qoi) {
+		options.format != TextureExportFormat::Heretic2M32 && options.format != TextureExportFormat::Qoi &&
+		options.format != TextureExportFormat::Doom3Bimage && options.format != TextureExportFormat::QuakeSprite32) {
 		lines << idTechPaletteSummaryLines(palette);
 		if (result.preservedIndices) { lines << QCoreApplication::translate("SlopStudioTextureExport", "Matching source indices preserved."); }
 	}

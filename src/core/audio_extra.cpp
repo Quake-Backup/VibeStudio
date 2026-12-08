@@ -883,4 +883,185 @@ AudioClipResult decodeVocClip(const QByteArray& bytes, const AudioWorkControl& c
 	return result;
 }
 
+// ---------------------------------------------------------------------------
+// Doom PC speaker (DMX format 0, DP*) explicit PCM synthesizer
+// Tone table matches Chocolate Doom's published pcsound_sdl.c DMX frequency
+// mapping (140 Hz ticks, tones 1..127 -> Hz, 0 = silence).
+// ---------------------------------------------------------------------------
+
+namespace {
+
+constexpr double kDoomPcSpeakerFrequencies[128] = {
+	0.00, 175.00, 180.02, 185.01, 190.02, 196.02, 202.02, 208.01, 214.02, 220.02,
+	226.02, 233.04, 240.02, 247.03, 254.03, 262.00, 269.03, 277.03, 285.04, 294.03,
+	302.07, 311.04, 320.05, 330.06, 339.06, 349.08, 359.06, 370.09, 381.08, 392.10,
+	403.10, 415.01, 427.05, 440.12, 453.16, 466.08, 480.15, 494.07, 508.16, 523.09,
+	539.16, 554.19, 571.17, 587.19, 604.14, 622.09, 640.11, 659.21, 679.10, 698.17,
+	719.21, 740.18, 762.41, 784.47, 807.29, 831.48, 855.32, 880.57, 906.67, 932.17,
+	960.69, 988.55, 1017.20, 1046.64, 1077.85, 1109.93, 1141.79, 1175.54, 1210.12, 1244.19,
+	1281.61, 1318.43, 1357.42, 1397.16, 1439.30, 1480.37, 1523.85, 1569.97, 1614.58, 1661.81,
+	1711.87, 1762.45, 1813.34, 1864.34, 1921.38, 1975.46, 2036.14, 2093.29, 2157.64, 2217.80,
+	2285.78, 2353.41, 2420.24, 2490.98, 2565.97, 2639.77, 2718.14, 2799.25, 2882.06, 2967.21,
+	3056.83, 3148.92, 3240.37, 3338.49, 3437.41, 3539.46, 3646.01, 3754.49, 3864.56, 3981.14,
+	4100.28, 4221.39, 4349.68, 4478.00, 4614.37, 4752.97, 4892.04, 5041.00, 5192.25, 5347.90,
+	5512.01, 5675.23, 5844.57, 6021.30, 6202.07, 6391.22, 6582.12, 6779.13
+};
+
+QString trimNullLatin1(const char* data, qsizetype len)
+{
+	qsizetype n = 0;
+	while (n < len && data[n] != '\0') { ++n; }
+	return QString::fromLatin1(data, n).trimmed();
+}
+
+} // namespace
+
+bool looksLikeDoomPcSpeaker(const QByteArray& bytes)
+{
+	if (bytes.size() < 5) { return false; }
+	const quint16 fmt = qFromLittleEndian<quint16>(bytes.constData());
+	const quint16 tones = qFromLittleEndian<quint16>(bytes.constData() + 2);
+	return fmt == 0 && tones > 0 && bytes.size() >= 4 + qsizetype(tones) && bytes.size() <= 4 + qsizetype(tones) + 4;
+}
+
+AudioClipResult synthesizeDoomPcSpeakerClip(const QByteArray& bytes, int sampleRate, const AudioWorkControl& control)
+{
+	AudioClipResult result;
+	if (!looksLikeDoomPcSpeaker(bytes)) {
+		result.error = QCoreApplication::translate("SlopStudioAudio", "Input is not a valid Doom PC speaker (DMX format 0) lump.");
+		return result;
+	}
+	sampleRate = std::clamp(sampleRate, 8000, 96000);
+	const quint16 toneCount = qFromLittleEndian<quint16>(bytes.constData() + 2);
+	const double samplesPerTick = double(sampleRate) / 140.0;
+	const qint64 totalFrames = std::min<qint64>(AudioSampleLimit, qint64(std::ceil(double(toneCount) * samplesPerTick)));
+
+	result.clip.channels = 1;
+	result.clip.sampleRate = sampleRate;
+	result.clip.samples.resize(qsizetype(totalFrames));
+
+	double phase = 0.0;
+	for (qint64 frame = 0; frame < totalFrames; ++frame) {
+		if ((frame & 4095) == 0 && control.cancelled && control.cancelled()) {
+			result.cancelled = true;
+			result.clip = {};
+			return result;
+		}
+		const int tick = std::min<int>(int(toneCount) - 1, int(double(frame) / samplesPerTick));
+		const quint8 tone = quint8(bytes.at(4 + tick)) & 0x7Fu;
+		const double freq = kDoomPcSpeakerFrequencies[tone];
+		if (freq <= 0.0) {
+			result.clip.samples[qsizetype(frame)] = 0.0f;
+			phase = 0.0;
+		} else {
+			result.clip.samples[qsizetype(frame)] = (phase < 0.5) ? 0.35f : -0.35f;
+			phase += freq / double(sampleRate);
+			phase -= std::floor(phase);
+		}
+	}
+	result.error = validateAudioClip(result.clip);
+	return result;
+}
+
+// ---------------------------------------------------------------------------
+// Tracker module header inspection (.mod, .s3m, .xm, .it)
+// ---------------------------------------------------------------------------
+
+bool looksLikeTrackerModule(const QString& virtualPath, const QByteArray& bytes)
+{
+	if (bytes.size() >= 60 && bytes.startsWith("Extended Module: ")) { return true; }
+	if (bytes.size() >= 192 && bytes.startsWith("IMPM")) { return true; }
+	if (bytes.size() >= 96 && bytes.mid(44, 4) == "SCRM") { return true; }
+	if (bytes.size() >= 1084) {
+		const QByteArray tag = bytes.mid(1080, 4);
+		if (tag == "M.K." || tag == "M!K!" || tag == "FLT4" || tag == "FLT8"
+			|| tag == "4CHN" || tag == "6CHN" || tag == "8CHN" || tag == "16CH" || tag == "32CH") {
+			return true;
+		}
+	}
+	Q_UNUSED(virtualPath);
+	return false;
+}
+
+bool inspectTrackerModule(const QString& virtualPath, const QByteArray& bytes, TrackerModuleInfo* info, QString* error)
+{
+	if (error) { error->clear(); }
+	const auto fail = [&](const QString& msg) { if (error) { *error = msg; } return false; };
+	TrackerModuleInfo out;
+	if (bytes.size() >= 60 && bytes.startsWith("Extended Module: ")) {
+		out.formatId = QStringLiteral("xm");
+		out.formatName = QStringLiteral("FastTracker II XM");
+		out.title = trimNullLatin1(bytes.constData() + 17, 20);
+		const quint16 ver = qFromLittleEndian<quint16>(bytes.constData() + 58);
+		if (bytes.size() >= 80) {
+			out.orderCount = qFromLittleEndian<quint16>(bytes.constData() + 64);
+			out.channels = qFromLittleEndian<quint16>(bytes.constData() + 68);
+			out.patternCount = qFromLittleEndian<quint16>(bytes.constData() + 70);
+			out.instrumentCount = qFromLittleEndian<quint16>(bytes.constData() + 72);
+			out.initialSpeed = qFromLittleEndian<quint16>(bytes.constData() + 76);
+			out.initialTempo = qFromLittleEndian<quint16>(bytes.constData() + 78);
+		}
+		out.detailLines << QCoreApplication::translate("SlopStudioAudio", "Tracker format: FastTracker II Extended Module (v%1.%2)")
+			.arg(ver >> 8).arg(ver & 0xFF, 2, 16, QLatin1Char('0'));
+	} else if (bytes.size() >= 192 && bytes.startsWith("IMPM")) {
+		out.formatId = QStringLiteral("it");
+		out.formatName = QStringLiteral("Impulse Tracker IT");
+		out.title = trimNullLatin1(bytes.constData() + 4, 26);
+		out.orderCount = qFromLittleEndian<quint16>(bytes.constData() + 32);
+		out.instrumentCount = qFromLittleEndian<quint16>(bytes.constData() + 34);
+		const quint16 sampleCount = qFromLittleEndian<quint16>(bytes.constData() + 36);
+		out.patternCount = qFromLittleEndian<quint16>(bytes.constData() + 38);
+		out.initialSpeed = quint8(bytes[50]);
+		out.initialTempo = quint8(bytes[51]);
+		int activeChannels = 0;
+		for (int ch = 0; ch < 64; ++ch) {
+			if ((quint8(bytes[64 + ch]) & 0x80u) == 0) { ++activeChannels; }
+		}
+		out.channels = activeChannels;
+		out.detailLines << QCoreApplication::translate("SlopStudioAudio", "Tracker format: Impulse Tracker (IT) · Samples: %1").arg(sampleCount);
+	} else if (bytes.size() >= 96 && bytes.mid(44, 4) == "SCRM") {
+		out.formatId = QStringLiteral("s3m");
+		out.formatName = QStringLiteral("ScreamTracker 3 S3M");
+		out.title = trimNullLatin1(bytes.constData(), 28);
+		out.orderCount = qFromLittleEndian<quint16>(bytes.constData() + 32);
+		out.instrumentCount = qFromLittleEndian<quint16>(bytes.constData() + 34);
+		out.patternCount = qFromLittleEndian<quint16>(bytes.constData() + 36);
+		out.initialSpeed = quint8(bytes[49]);
+		out.initialTempo = quint8(bytes[50]);
+		int activeChannels = 0;
+		for (int ch = 0; ch < 32; ++ch) {
+			if (quint8(bytes[64 + ch]) < 128) { ++activeChannels; }
+		}
+		out.channels = activeChannels;
+		out.detailLines << QCoreApplication::translate("SlopStudioAudio", "Tracker format: ScreamTracker 3 (S3M)");
+	} else if (bytes.size() >= 1084 && looksLikeTrackerModule(virtualPath, bytes)) {
+		out.formatId = QStringLiteral("mod");
+		out.formatName = QStringLiteral("ProTracker MOD");
+		out.title = trimNullLatin1(bytes.constData(), 20);
+		const QByteArray tag = bytes.mid(1080, 4);
+		out.channels = (tag == "6CHN") ? 6 : (tag == "8CHN" || tag == "FLT8") ? 8 : (tag == "16CH") ? 16 : (tag == "32CH") ? 32 : 4;
+		out.orderCount = quint8(bytes[950]);
+		int maxPat = 0;
+		for (int i = 0; i < 128; ++i) { maxPat = std::max(maxPat, int(quint8(bytes[952 + i]))); }
+		out.patternCount = maxPat + 1;
+		out.instrumentCount = 31;
+		out.initialSpeed = 6;
+		out.initialTempo = 125;
+		out.detailLines << QCoreApplication::translate("SlopStudioAudio", "Tracker format: ProTracker MOD (tag %1)").arg(QString::fromLatin1(tag));
+	} else {
+		return fail(QCoreApplication::translate("SlopStudioAudio", "Unrecognized tracker module format."));
+	}
+
+	if (!out.title.isEmpty()) {
+		out.detailLines << QCoreApplication::translate("SlopStudioAudio", "Title: %1").arg(out.title);
+	}
+	out.detailLines << QCoreApplication::translate("SlopStudioAudio", "Channels: %1 · Orders: %2 · Patterns: %3 · Instruments: %4")
+		.arg(out.channels).arg(out.orderCount).arg(out.patternCount).arg(out.instrumentCount);
+	if (out.initialTempo > 0) {
+		out.detailLines << QCoreApplication::translate("SlopStudioAudio", "Initial speed: %1 · Tempo: %2 BPM").arg(out.initialSpeed).arg(out.initialTempo);
+	}
+	if (info) { *info = std::move(out); }
+	return true;
+}
+
 } // namespace slopstudio

@@ -224,7 +224,14 @@ void decodeMd4(const QByteArray& bytes, ModelMesh* mesh, const ModelWorkControl&
 void decodeTan(const QByteArray& bytes, ModelMesh* mesh, const ModelWorkControl& control);
 void decodeSkb(const QByteArray& bytes, ModelMesh* mesh, const ModelWorkControl& control);
 void decodeSkd(const QByteArray& bytes, ModelMesh* mesh, const ModelWorkControl& control);
-// model_format_blwo.cpp: Doom 3 BFG binary render model (BRM 108/110).
+// model_format_blwo.cpp: Doom 3 BFG binary render model (BRM 108/110, .blwo / .base).
 void decodeBlwo(const QByteArray& bytes, ModelMesh* mesh, const ModelWorkControl& control);
+// model_format_idtech2_extra.cpp: Kingpin IDPX (.mdx), Daikatana DKMD (.dkm), DarkPlaces DPM (.dpm).
+void decodeKingpinMdx(const QByteArray& bytes, ModelMesh* mesh, const ModelWorkControl& control);
+void decodeDaikatanaDkm(const QByteArray& bytes, ModelMesh* mesh, const ModelWorkControl& control);
+void decodeDarkPlacesDpm(const QByteArray& bytes, ModelMesh* mesh, const ModelWorkControl& control);
+// model_format_bmd5.cpp: Doom 3 BFG binary MD5 mesh (.bmd5mesh) and animation (.bmd5anim).
+void decodeBmd5Mesh(const QByteArray& bytes, ModelMesh* mesh, const ModelWorkControl& control);
+void decodeBmd5Anim(const QByteArray& bytes, ModelMesh* mesh, const ModelWorkControl& control);
 
 } // namespace slopstudio::model_formats

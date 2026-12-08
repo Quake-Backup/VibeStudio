@@ -9,7 +9,7 @@ namespace slopstudio {
 // New formats are appended so stored ordinals and profile order stay stable.
 enum class TextureExportFormat { Png, IndexedPng, Targa, Dds, Ftx, Pcx, QuakeMiptex, QuakeWad2, Quake2Wal, DoomFlat, DoomPatch,
 	DdsMipmapped, SinSwl, HalfLifeMiptex, HalfLifeWad3, QuakeSprite, HalfLifeSprite, Quake2Sprite,
-	QuakeLmp, Heretic2M8, Heretic2M32, DdsDxt1, DdsDxt5, Qoi };
+	QuakeLmp, Heretic2M8, Heretic2M32, DdsDxt1, DdsDxt5, Qoi, Doom3Bimage, QuakeSprite32 };
 enum class TextureExportAlpha { Strict, Matte, Threshold };
 enum class TextureMipmapFilter { Box, Nearest };
 enum class TextureFullbrightMode { Preserve, Exclude, Allow };

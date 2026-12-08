@@ -68,7 +68,12 @@ enum class ModelMeshFormat {
 	Tan,            // TAN  version 2: Ritual / UberTools vertex-animated model (FAKK2, MoHAA)
 	Skb,            // SKL  versions 3-4: Ritual skeletal mesh (FAKK2, American McGee's Alice)
 	Skd,            // SKMD versions 5-6: Ritual skeletal mesh (MoHAA)
-	Blwo,           // BRM  108/110: Doom 3 BFG binary LightWave / static render model
+	Blwo,           // BRM  108/110: Doom 3 BFG binary LightWave / ASE static render model (.blwo / .base)
+	KingpinMdx,     // IDPX version 4: Kingpin: Life of Crime vertex-animated model (.mdx)
+	DaikatanaDkm,   // DKMD versions 1-2: Ion Storm Daikatana model (.dkm)
+	DarkPlacesDpm,  // DARKPLACESMODEL type 2: DarkPlaces skeletal model (.dpm)
+	Bmd5Mesh,       // MD5 binary mesh: Doom 3 BFG Edition (.bmd5mesh)
+	Bmd5Anim,       // MD5 binary animation: Doom 3 BFG Edition (.bmd5anim)
 };
 
 struct ModelVec3 {

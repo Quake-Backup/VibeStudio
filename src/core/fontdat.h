@@ -20,12 +20,16 @@ struct FontDatGlyph {
 	float t = 0.0f;
 	float s2 = 0.0f;
 	float t2 = 0.0f;
+	QString shaderName;
 
 	[[nodiscard]] bool hasPixels() const { return width > 0 && height > 0; }
 };
 
 struct FontDatDocument {
 	QVector<FontDatGlyph> glyphs;
+	QString formatVariant = QStringLiteral("openjk-fontdat");
+	QString fontName;
+	float glyphScale = 1.0f;
 	int pointSize = 0;
 	int height = 0;
 	int ascender = 0;
@@ -65,9 +69,11 @@ struct SfntFontInfo {
 };
 
 [[nodiscard]] bool isFontDatPath(const QString& virtualPath);
-[[nodiscard]] QStringList fontDatAtlasCandidates(const QString& fontDatPath);
+[[nodiscard]] bool looksLikeQ3FontInfoBytes(const QString& virtualPath, const QByteArray& bytes);
+[[nodiscard]] QStringList fontDatAtlasCandidates(const QString& fontDatPath, const FontDatDocument* document = nullptr);
 [[nodiscard]] FontDatParseResult parseFontDatBytes(const QByteArray& bytes);
 [[nodiscard]] QByteArray encodeFontDatBytes(const FontDatDocument& document, QString* error = nullptr);
+[[nodiscard]] QByteArray encodeQ3FontInfoBytes(const FontDatDocument& document, const QString& shaderName = {}, QString* error = nullptr);
 [[nodiscard]] QImage renderFontDatPreview(const FontDatDocument& document, const QImage& atlas = {}, int glyphScale = 2);
 [[nodiscard]] QStringList fontDatSummaryLines(const FontDatDocument& document, const QString& atlasName = {}, const QSize& atlasSize = {});
 

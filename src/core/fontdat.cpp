@@ -21,6 +21,11 @@ constexpr int kFontDatGlyphCount = 256;
 constexpr int kFontDatGlyphRecordBytes = 28;
 constexpr int kFontDatFooterBytes = 10;
 constexpr int kFontDatMinBytes = kFontDatGlyphCount * kFontDatGlyphRecordBytes + kFontDatFooterBytes;
+// Quake III / RtCW / Wolf:ET / Doom 3 / Quake 4 / Prey fontInfo_t:
+// 256 * glyphInfo_t (80 bytes each) + float glyphScale (4) + char name[64] = 20,548 bytes.
+constexpr int kQ3GlyphRecordBytes = 80;
+constexpr int kQ3FontInfoBytes = kFontDatGlyphCount * kQ3GlyphRecordBytes + 4 + 64;
+constexpr quint32 kBfgFontMagicBe = 0x464F4E2Au; // "FON*" (DOOM-3-BFG idFont)
 
 bool readI16Le(const QByteArray& bytes, int offset, qint16* out)
 {
@@ -301,7 +306,43 @@ bool isFontDatPath(const QString& virtualPath)
 	return QFileInfo(virtualPath).suffix().compare(QStringLiteral("fontdat"), Qt::CaseInsensitive) == 0;
 }
 
-QStringList fontDatAtlasCandidates(const QString& fontDatPath)
+bool looksLikeQ3FontInfoBytes(const QString& virtualPath, const QByteArray& bytes)
+{
+	const QString suffix = QFileInfo(virtualPath).suffix().toLower();
+	if (bytes.size() >= 12) {
+		quint32 magicBe = 0;
+		if (readU32Be(bytes, 0, &magicBe) && (magicBe == kBfgFontMagicBe || bytes.startsWith("FONT"))) {
+			return true;
+		}
+	}
+	if (bytes.size() == kQ3FontInfoBytes && (suffix == QStringLiteral("dat") || suffix.isEmpty())) {
+		float scale = 0.0f;
+		if (!readF32Le(bytes, kFontDatGlyphCount * kQ3GlyphRecordBytes, &scale)
+			|| !std::isfinite(scale) || scale <= 0.0f || scale > 32.0f) {
+			return false;
+		}
+		int active = 0;
+		for (int i = 32; i < 127; ++i) {
+			const int off = i * kQ3GlyphRecordBytes;
+			qint32 h = 0, xSkip = 0;
+			float s = 0.0f, t = 0.0f, s2 = 0.0f, t2 = 0.0f;
+			if (!readI32Le(bytes, off, &h) || !readI32Le(bytes, off + 16, &xSkip)
+				|| !readF32Le(bytes, off + 28, &s) || !readF32Le(bytes, off + 32, &t)
+				|| !readF32Le(bytes, off + 36, &s2) || !readF32Le(bytes, off + 40, &t2)) {
+				return false;
+			}
+			if (!metricInRange(h, 0, 1024) || !metricInRange(xSkip, -512, 1024)
+				|| !uvInRange(s) || !uvInRange(t) || !uvInRange(s2) || !uvInRange(t2)) {
+				return false;
+			}
+			if (h > 0 || xSkip > 0) { ++active; }
+		}
+		return active > 0;
+	}
+	return false;
+}
+
+QStringList fontDatAtlasCandidates(const QString& fontDatPath, const FontDatDocument* document)
 {
 	QString normalized = fontDatPath;
 	normalized.replace(QLatin1Char('\\'), QLatin1Char('/'));
@@ -312,19 +353,138 @@ QStringList fontDatAtlasCandidates(const QString& fontDatPath)
 	const QString base = info.completeBaseName().isEmpty() ? leaf : info.completeBaseName();
 
 	QStringList out;
+	if (document) {
+		for (const FontDatGlyph& glyph : document->glyphs) {
+			if (!glyph.shaderName.isEmpty()) {
+				QString sn = glyph.shaderName;
+				sn.replace(QLatin1Char('\\'), QLatin1Char('/'));
+				out.push_back(sn);
+				const QFileInfo sInfo(sn);
+				const QString sDir = sn.contains(QLatin1Char('/')) ? sn.left(sn.lastIndexOf(QLatin1Char('/')) + 1) : dir;
+				const QString sBase = sInfo.completeBaseName();
+				if (!sBase.isEmpty()) {
+					for (const QString& ext : {QStringLiteral("tga"), QStringLiteral("png"), QStringLiteral("dds"), QStringLiteral("bimage"), QStringLiteral("qoi")}) {
+						out.push_back(sDir + sBase + QLatin1Char('.') + ext);
+					}
+				}
+				break;
+			}
+		}
+	}
 	for (const QString& ext : {QStringLiteral("png"), QStringLiteral("tga"), QStringLiteral("jpg"),
-		QStringLiteral("jpeg"), QStringLiteral("dds"), QStringLiteral("qoi")}) {
+		QStringLiteral("jpeg"), QStringLiteral("dds"), QStringLiteral("bimage"), QStringLiteral("qoi")}) {
 		out.push_back(dir + base + QLatin1Char('.') + ext);
 	}
 	out.removeDuplicates();
 	return out;
 }
 
-// Derived from PakFu src/formats/fontdat_font.cpp (commit 13111e4, GPL-3.0) and
-// OpenJK code/qcommon/qfiles.h dfontdat_t / glyphInfo_t (256 records + footer).
+// Derived from PakFu src/formats/fontdat_font.cpp (commit 13111e4, GPL-3.0),
+// OpenJK code/qcommon/qfiles.h dfontdat_t, Quake III / Doom 3 fontInfo_t
+// (20,548 bytes), and DOOM-3-BFG idFont (.dat).
 FontDatParseResult parseFontDatBytes(const QByteArray& bytes)
 {
 	FontDatParseResult result;
+
+	// 1. Doom 3 BFG Edition idFont (.dat, big-endian "FON*" or "FONT").
+	if (bytes.size() >= 12) {
+		quint32 magicBe = 0;
+		if (readU32Be(bytes, 0, &magicBe) && (magicBe == kBfgFontMagicBe || bytes.startsWith("FONT"))) {
+			qint16 pt = 0, asc = 0, desc = 0, numGlyphs = 0;
+			if (!readI16Be(bytes, 4, &pt) || !readI16Be(bytes, 6, &asc)
+				|| !readI16Be(bytes, 8, &desc) || !readI16Be(bytes, 10, &numGlyphs)
+				|| numGlyphs <= 0 || numGlyphs > 4096) {
+				result.error = QCoreApplication::translate("SlopStudioFontDat", "Invalid Doom 3 BFG idFont header.");
+				return result;
+			}
+			result.document.formatVariant = QStringLiteral("doom3-bfg-idfont");
+			result.document.pointSize = pt;
+			result.document.ascender = asc;
+			result.document.descender = desc;
+			result.document.height = std::max<int>(1, int(asc) - int(desc));
+			result.document.glyphs.resize(kFontDatGlyphCount);
+			for (int i = 0; i < kFontDatGlyphCount; ++i) { result.document.glyphs[i].code = i; }
+			const int glyphTableOff = 12;
+			const int charIndexOff = glyphTableOff + numGlyphs * 10; // width,height,top,left,xSkip(5*u8+pad),s(u16),t(u16)
+			for (int g = 0; g < numGlyphs && glyphTableOff + (g + 1) * 10 <= bytes.size(); ++g) {
+				const int off = glyphTableOff + g * 10;
+				const int gw = quint8(bytes[off + 0]);
+				const int gh = quint8(bytes[off + 1]);
+				const int top = qint8(bytes[off + 2]);
+				const int left = qint8(bytes[off + 3]);
+				const int xSkip = quint8(bytes[off + 4]);
+				quint16 sPx = 0, tPx = 0;
+				readU16Be(bytes, off + 6, &sPx);
+				readU16Be(bytes, off + 8, &tPx);
+				quint32 code = quint32(g);
+				if (charIndexOff + (g + 1) * 4 <= bytes.size()) {
+					readU32Be(bytes, charIndexOff + g * 4, &code);
+				}
+				if (code < quint32(kFontDatGlyphCount)) {
+					auto& out = result.document.glyphs[int(code)];
+					out.width = gw; out.height = gh; out.baseline = top; out.horizOffset = left; out.horizAdvance = xSkip;
+					out.s = float(sPx) / 256.0f; out.t = float(tPx) / 256.0f;
+					out.s2 = float(sPx + gw) / 256.0f; out.t2 = float(tPx + gh) / 256.0f;
+				}
+			}
+			result.parsed = true;
+			return result;
+		}
+	}
+
+	// 2. Quake III / RtCW / Wolf:ET / Doom 3 / Quake 4 / Prey fontInfo_t (20,548 bytes).
+	if (bytes.size() == kQ3FontInfoBytes) {
+		float scale = 0.0f;
+		if (readF32Le(bytes, kFontDatGlyphCount * kQ3GlyphRecordBytes, &scale)
+			&& std::isfinite(scale) && scale > 0.0f && scale <= 32.0f) {
+			FontDatDocument doc;
+			doc.formatVariant = QStringLiteral("idtech34-fontinfo");
+			doc.glyphScale = scale;
+			doc.fontName = QString::fromLatin1(bytes.mid(kFontDatGlyphCount * kQ3GlyphRecordBytes + 4, 64).split('\0').first()).trimmed();
+			doc.glyphs.reserve(kFontDatGlyphCount);
+			int maxH = 0, maxTop = 0, minBot = 0;
+			bool ok = true;
+			for (int i = 0; i < kFontDatGlyphCount; ++i) {
+				const int off = i * kQ3GlyphRecordBytes;
+				qint32 h = 0, top = 0, bot = 0, pitch = 0, xSkip = 0, imgW = 0, imgH = 0;
+				float s = 0.0f, t = 0.0f, s2 = 0.0f, t2 = 0.0f;
+				if (!readI32Le(bytes, off + 0, &h) || !readI32Le(bytes, off + 4, &top) || !readI32Le(bytes, off + 8, &bot)
+					|| !readI32Le(bytes, off + 12, &pitch) || !readI32Le(bytes, off + 16, &xSkip)
+					|| !readI32Le(bytes, off + 20, &imgW) || !readI32Le(bytes, off + 24, &imgH)
+					|| !readF32Le(bytes, off + 28, &s) || !readF32Le(bytes, off + 32, &t)
+					|| !readF32Le(bytes, off + 36, &s2) || !readF32Le(bytes, off + 40, &t2)) {
+					ok = false; break;
+				}
+				if (!metricInRange(h, 0, 1024) || !metricInRange(imgW, 0, 1024) || !metricInRange(xSkip, -512, 1024)
+					|| !uvInRange(s) || !uvInRange(t) || !uvInRange(s2) || !uvInRange(t2)) {
+					ok = false; break;
+				}
+				FontDatGlyph glyph;
+				glyph.code = i;
+				glyph.width = imgW > 0 ? imgW : pitch;
+				glyph.height = imgH > 0 ? imgH : h;
+				glyph.horizAdvance = xSkip;
+				glyph.baseline = top;
+				glyph.s = s; glyph.t = t; glyph.s2 = s2; glyph.t2 = t2;
+				glyph.shaderName = QString::fromLatin1(bytes.mid(off + 48, 32).split('\0').first()).trimmed();
+				maxH = std::max(maxH, glyph.height);
+				maxTop = std::max(maxTop, top);
+				minBot = std::min(minBot, top - glyph.height);
+				doc.glyphs.push_back(glyph);
+			}
+			if (ok && doc.activeGlyphCount() > 0) {
+				doc.height = maxH;
+				doc.pointSize = maxH;
+				doc.ascender = maxTop;
+				doc.descender = minBot;
+				result.document = std::move(doc);
+				result.parsed = true;
+				return result;
+			}
+		}
+	}
+
+	// 3. OpenJK / Raven .fontdat (7,178+ bytes).
 	if (bytes.size() < kFontDatMinBytes) {
 		result.error = QCoreApplication::translate("SlopStudioFontDat", "FONTDAT file is too small (%1 bytes, expected at least %2).")
 			.arg(bytes.size()).arg(kFontDatMinBytes);
@@ -427,6 +587,40 @@ QByteArray encodeFontDatBytes(const FontDatDocument& document, QString* error)
 	writeI16Le(&out, static_cast<qint16>(document.ascender));
 	writeI16Le(&out, static_cast<qint16>(document.descender));
 	writeI16Le(&out, static_cast<qint16>(document.koreanHack));
+	return out;
+}
+
+QByteArray encodeQ3FontInfoBytes(const FontDatDocument& document, const QString& defaultShaderName, QString* error)
+{
+	if (document.glyphs.size() != kFontDatGlyphCount) {
+		if (error) {
+			*error = QCoreApplication::translate("SlopStudioFontDat", "Quake III / Doom 3 fontInfo_t encoding requires exactly 256 glyph entries.");
+		}
+		return {};
+	}
+	QByteArray out;
+	out.reserve(kQ3FontInfoBytes);
+	for (const FontDatGlyph& glyph : document.glyphs) {
+		writeI32Le(&out, glyph.height);
+		writeI32Le(&out, glyph.baseline);
+		writeI32Le(&out, std::max(0, glyph.height - glyph.baseline));
+		writeI32Le(&out, glyph.width);
+		writeI32Le(&out, glyph.horizAdvance);
+		writeI32Le(&out, glyph.width);
+		writeI32Le(&out, glyph.height);
+		writeF32Le(&out, glyph.s);
+		writeF32Le(&out, glyph.t);
+		writeF32Le(&out, glyph.s2);
+		writeF32Le(&out, glyph.t2);
+		writeI32Le(&out, 0); // runtime qhandle_t
+		QByteArray shader = (glyph.shaderName.isEmpty() ? defaultShaderName : glyph.shaderName).toLatin1().left(31);
+		shader.resize(32, '\0');
+		out.append(shader);
+	}
+	writeF32Le(&out, document.glyphScale > 0.0f ? document.glyphScale : 1.0f);
+	QByteArray name = document.fontName.toLatin1().left(63);
+	name.resize(64, '\0');
+	out.append(name);
 	return out;
 }
 

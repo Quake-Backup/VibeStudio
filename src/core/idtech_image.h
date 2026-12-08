@@ -70,6 +70,12 @@ enum class IdTechImageFormat {
 	FontDat,
 	Font,
 	Endoom,
+	Doom3Bimage,
+	CodIwi,
+	DaikatanaWal,
+	QuakeSprite32,
+	HexenStartup,
+	ZDoomFont,
 	FontAtlas,
 };
 
