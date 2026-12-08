@@ -18,6 +18,7 @@
 #include "app/model_viewport_p.h"
 
 #include "core/level_camera_render.h"
+#include "core/map_preview_mesh.h"
 #include "core/model_pose.h"
 #include "core/render_device.h"
 #include "core/render_shaders.h"
@@ -522,7 +523,11 @@ std::shared_ptr<const ModelViewport::GpuGeometry> ModelViewport::buildGpuGeometr
 					pose = &surface.frames.at(frameIndex);
 				}
 			}
-			const QColor color = modelSurfaceBaseColor(std::clamp(currentSurface, 0, surfaceCount - 1), work.highContrast, work.lightTheme);
+			QColor color;
+			if (!(currentSurface >= 0 && currentSurface < work.mesh.surfaces.size()
+					&& levelEntityBoxColorFromSurfaceName(work.mesh.surfaces.at(currentSurface).name, &color))) {
+				color = modelSurfaceBaseColor(std::clamp(currentSurface, 0, surfaceCount - 1), work.highContrast, work.lightTheme);
+			}
 			surfaceColor = {quint8(color.red()), quint8(color.green()), quint8(color.blue()), 255};
 		}
 		const auto invalid = [&]() {

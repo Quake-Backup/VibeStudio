@@ -27,6 +27,8 @@ struct LevelPreviewRequest {
 	quint64 loadSerial = 0;
 	// Faces the view filters hide one at a time; LevelMapPreviewMeshOptions.
 	QSet<QPair<int, int>> hiddenFaces;
+	// Emit coloured 3D editor boxes for point entities without a decoded model.
+	bool includePointEntityBoxes = false;
 };
 struct LevelPreviewResult {
 	LevelPreviewAssets assets;

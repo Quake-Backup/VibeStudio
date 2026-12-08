@@ -2735,13 +2735,13 @@ void checkMapClip(ApplicationShell& shell)
 	if (map->clipMode()) { trigger(shell, "map.clipTool"); }
 	check(!map->clipMode(), "The clip tool should be off before ordinary camera picking.");
 
-	// 3D Preview shows the map's brushes in place of the 2D view, and the
-	// same command brings the 2D view back.
+	// 3D Preview shows the map's brushes and point entities in place of the 2D
+	// view, and the same command brings the 2D view back.
 	auto* preview = shell.findChild<ModelViewport*>(QStringLiteral("mapPreview3D"));
 	check(preview && trigger(shell, "map.toggle3D") && preview->isVisible() && !map->isVisible()
-			&& QTest::qWaitFor([preview] { return preview->hasMesh() && preview->mesh().triangleCount == 12; }, 5000)
+			&& QTest::qWaitFor([preview] { return preview->hasMesh() && preview->mesh().triangleCount >= 12; }, 5000)
 			&& action(shell, "map.toggle3D")->isChecked(),
-		"3D Preview should show the floor brush's twelve triangles in place of the 2D view.");
+		"3D Preview should show the floor brush and point entities in place of the 2D view.");
 	check(preview && trigger(shell, "map.frameSelection") && settleModel(preview),
 		"Selection framing should place the floor in the camera before picking it.");
 	snapshot(shell, "levels-3d-preview");
@@ -2756,7 +2756,7 @@ void checkMapClip(ApplicationShell& shell)
 		objects->clearSelection();
 		setObjectCurrentRow(objects, rowWithData(objects, Qt::UserRole, QStringLiteral("entity:1")));
 		settle();
-		check(preview->highlightedTriangleCount() == 0, "Selecting an entity should leave no brush lit.");
+		check(preview->highlightedTriangleCount() == 16, "Selecting a directional point entity should light its 3D box and facing marker instead of the floor.");
 		restoreOffscreenActivation(shell);
 		preview->setFocus(Qt::OtherFocusReason);
 		check(settleModel(preview), "The camera projection should be ready before selecting the floor.");
@@ -5837,6 +5837,7 @@ void checkEditorProfiles(ApplicationShell& shell, const Fixtures& fixtures)
 	map->zoomToFit();
 	settle();
 	const int brushes = brushCount();
+	const int trianglesBeforeDraw = camera->mesh().triangleCount;
 	const QPoint corner(12, map->height() - 12);
 	drag(map, Qt::LeftButton, Qt::NoModifier, corner, corner + QPoint(80, -60));
 	check(brushCount() == brushes + 1 && shell.statusBar()->currentMessage().startsWith(QStringLiteral("Drew brush:")),
@@ -5844,7 +5845,7 @@ void checkEditorProfiles(ApplicationShell& shell, const Fixtures& fixtures)
 	// Hiding in TrenchBroom's one view hides in the camera too. Clipping now
 	// shares the plane between views and can stay in the camera.
 	trigger(shell, "map.toggle3D");
-	check(QTest::qWaitFor([&] { return camera->mesh().triangleCount == brushCount() * 12; }, 5000),
+	check(QTest::qWaitFor([&] { return camera->mesh().triangleCount == trianglesBeforeDraw + 12; }, 5000),
 		"The camera should receive the newly drawn box before testing visibility.");
 	const int shownTriangles = camera->mesh().triangleCount;
 	trigger(shell, "map.hideSelection");

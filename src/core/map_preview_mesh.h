@@ -13,12 +13,15 @@
 #include "core/level_map.h"
 #include "core/level_material_paint.h"
 #include "core/model_mesh.h"
+#include <QColor>
 #include <QSize>
 #include <functional>
+#include <memory>
 
 namespace slopstudio {
 
 class MapBrushGeometryCache;
+struct EntityDefinitionCatalogue;
 
 struct LevelMapPreviewMeshOptions {
 	// Past this many triangles the rest are left out, so a very large map
@@ -38,6 +41,13 @@ struct LevelMapPreviewMeshOptions {
 	// Brush faces to leave out, as (brush id, zero-based face) pairs: the
 	// faces the view filters hide one at a time (levelViewFilteredFaces).
 	QSet<QPair<int, int>> hiddenFaces;
+	// Optional entity definitions used for class-hint model placement and
+	// point-entity bounding boxes and colours.
+	std::shared_ptr<const EntityDefinitionCatalogue> entityDefinitions;
+	// When true, visible point entities without a decoded model mesh emit
+	// coloured 3D editor bounding boxes (and facing markers for directional
+	// entities) so every point entity is visible and pickable in 3D.
+	bool includePointEntityBoxes = false;
 };
 
 struct LevelMapPreviewMesh {
@@ -58,12 +68,15 @@ struct LevelMapPreviewMesh {
 	int ceilings = 0;
 	QStringList warnings;
 	int modelInstances = 0;
+	int pointEntityBoxes = 0;
 	int triangles = 0;
 	bool truncated = false;
 	bool cancelled = false;
 };
 
 QString levelModelSurfaceMaterialKey(const QString& modelPath, int surfaceIndex);
+QString levelEntityBoxSurfaceName(const QColor& color);
+bool levelEntityBoxColorFromSurfaceName(const QString& surfaceName, QColor* color = nullptr);
 LevelMapPreviewMesh buildLevelMapPreviewMesh(const LevelMapDocument& document, const LevelMapPreviewMeshOptions& options = {});
 
 } // namespace slopstudio

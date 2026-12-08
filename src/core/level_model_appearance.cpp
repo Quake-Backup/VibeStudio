@@ -1,5 +1,6 @@
 #include "core/level_model_appearance.h"
 
+#include "core/entity_definitions.h"
 #include "core/idtech4_decls.h"
 #include "core/level_idtech4.h"
 
@@ -92,7 +93,8 @@ bool parseSkin(QByteArray bytes, QVector<LevelModelRemap>* mappings, QString* er
 }
 } // namespace
 
-LevelModelAppearance levelModelAppearance(const LevelMapDocument& document, const LevelMapEntity& entity)
+LevelModelAppearance levelModelAppearance(const LevelMapDocument& document, const LevelMapEntity& entity,
+	const EntityDefinitionCatalogue* entityDefinitions)
 {
 	LevelModelAppearance result;
 	if (levelMapIsIdTech4(document)) {
@@ -116,6 +118,21 @@ LevelModelAppearance levelModelAppearance(const LevelMapDocument& document, cons
 	}
 	const auto rawPath = property(entity, QStringLiteral("model"));
 	result.modelPath = clean(rawPath.trimmed());
+	if (result.modelPath.isEmpty() && entityDefinitions && entity.origin.valid
+		&& !entity.className.trimmed().isEmpty()
+		&& entity.className.compare(QStringLiteral("worldspawn"), Qt::CaseInsensitive) != 0) {
+		EntityClassDefinition definition;
+		if (entityDefinitions->classForName(entity.className, &definition)
+			&& definition.kind == EntityClassKind::Point) {
+			const QString hint = clean(definition.modelHint.trimmed());
+			if (!hint.isEmpty() && !hint.endsWith(QStringLiteral(".bsp"), Qt::CaseInsensitive)) {
+				result.modelPath = hint;
+				result.cacheKey = hint.toCaseFolded();
+				result.fromClassHint = true;
+				return result;
+			}
+		}
+	}
 	result.cacheKey = result.modelPath.toCaseFolded();
 	result.compiler = document.format == LevelMapFormat::Quake3Map && entity.className.compare(QStringLiteral("misc_model"), Qt::CaseInsensitive) == 0;
 	if (result.modelPath.isEmpty() || result.modelPath.startsWith(QLatin1Char('*')) || !result.compiler) { return result; }

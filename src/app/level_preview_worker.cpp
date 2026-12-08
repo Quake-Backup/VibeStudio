@@ -2,6 +2,7 @@
 #include "app/studio_progress.h"
 #include "core/map_assets.h"
 #include "core/doom_preview_geometry.h"
+#include "core/entity_definitions.h"
 #include "core/level_model_appearance.h"
 #include "core/material_library.h"
 #include "core/package_staging.h"
@@ -29,6 +30,12 @@ QString materialKey(const LevelPreviewRequest &request)
 	add(request.baseKey);
 	add(request.document.engineFamily);
 	add(QString::number(static_cast<int>(request.document.format)));
+	if (request.options.entityDefinitions) {
+		add(QString::number(request.options.entityDefinitions->classes.size()));
+		for (const auto &source : request.options.entityDefinitions->sourcePaths) {
+			add(source);
+		}
+	}
 	for (const auto &use : levelMapTextureUsage(request.document)) {
 		add(use.name);
 	}
@@ -45,7 +52,7 @@ QString materialKey(const LevelPreviewRequest &request)
 	}
 	QStringList models;
 	for (const auto &entity : request.document.entities) {
-		const auto appearance = levelModelAppearance(request.document, entity);
+		const auto appearance = levelModelAppearance(request.document, entity, request.options.entityDefinitions.get());
 		// An idTech4 entity without a model key may draw its class's model,
 		// so its class key counts too.
 		if (!appearance.cacheKey.isEmpty()) {
@@ -226,6 +233,8 @@ void LevelPreviewWorker::startPending()
 			options.isCancelled = [work] { return work->cancelled.load(); };
 			options.brushGeometryCache = &work->geometryCache;
 			options.hiddenFaces = request.hiddenFaces;
+			options.entityDefinitions = request.options.entityDefinitions;
+			options.includePointEntityBoxes = request.includePointEntityBoxes;
 			work->result.preview = buildLevelMapPreviewMesh(request.document, options);
 			work->result.geometryCache = work->geometryCache.statistics();
 		} catch (const std::exception &error) {

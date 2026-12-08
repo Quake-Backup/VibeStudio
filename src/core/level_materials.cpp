@@ -17,6 +17,7 @@
 #include <QImageReader>
 #include <QJsonArray>
 #include <QMap>
+#include <QPainter>
 #include <QRegularExpression>
 
 #include <algorithm>
@@ -292,7 +293,7 @@ LevelPreviewAssets resolvePreviewAssets(const LevelMapDocument &document, const 
 		}
 	}
 	for (const auto &entity : document.entities) {
-		auto appearance = levelModelAppearance(document, entity);
+		auto appearance = levelModelAppearance(document, entity, options.entityDefinitions.get());
 		if (idTech4 && !appearance.cacheKey.isEmpty()) {
 			// A model decl wins over a file of the same name; an entity without
 			// a model key draws its entityDef's model; its own name is its
@@ -312,31 +313,55 @@ LevelPreviewAssets resolvePreviewAssets(const LevelMapDocument &document, const 
 			}
 			modelValues.insert(appearance.cacheKey, model.value);
 		}
+		if (appearance.fromClassHint && (!archive.isOpen() || !reader.files.contains(keyFor(appearance.modelPath)))) {
+			continue;
+		}
 		if (!appearance.modelPath.isEmpty() && !appearance.modelPath.startsWith(QLatin1Char('*'))) {
-			modelPaths.insert(appearance.cacheKey, appearance);
+			const auto existing = modelPaths.constFind(appearance.cacheKey);
+			if (existing == modelPaths.cend() || (existing->fromClassHint && !appearance.fromClassHint)) {
+				modelPaths.insert(appearance.cacheKey, appearance);
+			}
 			modelSelectors[appearance.cacheKey] << QStringLiteral("entity:%1").arg(entity.id);
 		}
 	}
-	report.requestedModels = static_cast<int>(modelPaths.size());
+	// Resolve explicit `model` entities before optional class-hint models so
+	// authored placements always win if modelLimit is reached.
+	QStringList modelOrder;
+	modelOrder.reserve(modelPaths.size());
+	for (auto it = modelPaths.cbegin(); it != modelPaths.cend(); ++it) {
+		if (!it.value().fromClassHint) {
+			modelOrder << it.key();
+		}
+	}
+	for (auto it = modelPaths.cbegin(); it != modelPaths.cend(); ++it) {
+		if (it.value().fromClassHint) {
+			modelOrder << it.key();
+		}
+	}
+	report.requestedModels = static_cast<int>(modelOrder.size());
 	total = report.requestedModels;
 	int attemptedModels = 0;
 	int modelVertices = 0, modelTriangles = 0;
 	QString decodedPath, decodeError, modelHash;
 	ModelMesh decoded;
 	ModelWorkControl control; control.cancelled = [&] { return !tick(); };
-	for (auto it = modelPaths.cbegin(); it != modelPaths.cend(); ++it) {
+	for (const QString &modelKey : std::as_const(modelOrder)) {
 		if (!tick()) {
 			return report;
 		}
 		++completed;
-		const auto& appearance = it.value();
+		const auto &appearance = modelPaths.constFind(modelKey).value();
 		QString error = appearance.error;
-		QJsonObject receipt{{QStringLiteral("key"), it.key()}, {QStringLiteral("modelPath"), appearance.modelPath},
+		QJsonObject receipt{{QStringLiteral("key"), modelKey}, {QStringLiteral("modelPath"), appearance.modelPath},
 			{QStringLiteral("frame"), appearance.frame}, {QStringLiteral("skin"), appearance.skin}, {QStringLiteral("skinPath"), appearance.skinPath}};
-		if (modelValues.contains(it.key())) {
-			receipt.insert(QStringLiteral("model"), modelValues.value(it.key()));
+		if (modelValues.contains(modelKey)) {
+			receipt.insert(QStringLiteral("model"), modelValues.value(modelKey));
 		}
 		if (++attemptedModels > std::max(0, options.modelLimit)) {
+			if (appearance.fromClassHint) {
+				--report.requestedModels;
+				continue;
+			}
 			report.complete = false;
 			error = QCoreApplication::translate("SlopStudioLevelMaterials", "Model preview count limit reached.");
 		} else if (error.isEmpty()) {
@@ -354,8 +379,8 @@ LevelPreviewAssets resolvePreviewAssets(const LevelMapDocument &document, const 
 			}
 			auto prepared = prepareLevelModelAppearance(decoded, appearance, reader, control);
 			receipt = prepared.receipt;
-			if (modelValues.contains(it.key())) {
-				receipt.insert(QStringLiteral("model"), modelValues.value(it.key()));
+			if (modelValues.contains(modelKey)) {
+				receipt.insert(QStringLiteral("model"), modelValues.value(modelKey));
 			}
 			receipt.insert(QStringLiteral("modelSha256"), modelHash);
 			error = decodeError.isEmpty() ? prepared.error : decodeError;
@@ -375,7 +400,7 @@ LevelPreviewAssets resolvePreviewAssets(const LevelMapDocument &document, const 
 						surface.frames = {surface.frames.first()};
 					}
 					Request request;
-					request.key = levelModelSurfaceMaterialKey(it.key(), surface.index);
+					request.key = levelModelSurfaceMaterialKey(modelKey, surface.index);
 					request.name = surface.skinPaths.value(0, model.skinPaths.value(0));
 					request.modelPath = appearance.modelPath;
 					if (const auto *skin = modelEmbeddedSkinForSurface(model, surface.index)) {
@@ -390,19 +415,23 @@ LevelPreviewAssets resolvePreviewAssets(const LevelMapDocument &document, const 
 				}
 				model.frameCount = 1;
 				model.embeddedSkins.clear();
-				receipt.insert(QStringLiteral("selectors"), QJsonArray::fromStringList(modelSelectors.value(it.key())));
+				receipt.insert(QStringLiteral("selectors"), QJsonArray::fromStringList(modelSelectors.value(modelKey)));
 				report.modelAppearances.append(receipt);
-				report.models.insert(it.key(), std::move(model));
+				report.models.insert(modelKey, std::move(model));
 				continue;
 			}
 			if (error.isEmpty()) { error = model.error.isEmpty() ? QCoreApplication::translate("SlopStudioLevelMaterials",
 																		"Model geometry is unsupported or exceeds the preview limit.")
 										  : model.error; }
 		}
+		if (appearance.fromClassHint) {
+			--report.requestedModels;
+			continue;
+		}
 		++report.unavailableModels;
 		report.complete = false;
 		receipt.insert(QStringLiteral("status"), QStringLiteral("unavailable")); receipt.insert(QStringLiteral("error"), error);
-		receipt.insert(QStringLiteral("selectors"), QJsonArray::fromStringList(modelSelectors.value(it.key())));
+		receipt.insert(QStringLiteral("selectors"), QJsonArray::fromStringList(modelSelectors.value(modelKey)));
 		report.modelAppearances.append(receipt);
 		report.warnings << QCoreApplication::translate("SlopStudioLevelMaterials", "%1: %2").arg(appearance.modelPath, error);
 	}
@@ -533,7 +562,18 @@ LevelPreviewAssets resolvePreviewAssets(const LevelMapDocument &document, const 
 				material.note = QCoreApplication::translate("SlopStudioModelDocument", "No material is assigned to this surface.");
 				return;
 			}
-			if (!isSafePackageVirtualPath(request.name)) {
+			const bool modelMaterial = request.authored || !request.modelPath.isEmpty();
+			const bool md2OrMd3Model = (authoredMesh && (authoredMesh->format == ModelMeshFormat::Quake2Md2 || authoredMesh->format == ModelMeshFormat::Quake3Md3))
+				|| request.modelPath.endsWith(QStringLiteral(".md2"), Qt::CaseInsensitive)
+				|| request.modelPath.endsWith(QStringLiteral(".md3"), Qt::CaseInsensitive);
+			QString effectiveName = request.name;
+			if (md2OrMd3Model) {
+				effectiveName.replace(QLatin1Char('\\'), QLatin1Char('/'));
+				while (effectiveName.startsWith(QLatin1Char('/'))) {
+					effectiveName.remove(0, 1);
+				}
+			}
+			if (!isSafePackageVirtualPath(effectiveName)) {
 				material.status = QStringLiteral("unreadable");
 				return;
 			}
@@ -542,25 +582,24 @@ LevelPreviewAssets resolvePreviewAssets(const LevelMapDocument &document, const 
 				material.note = report.warnings.last();
 				return;
 			}
-			const bool modelMaterial = request.authored || !request.modelPath.isEmpty();
 			QStringList candidates = !modelMaterial
-									 ? mapTextureCandidatePaths(request.name, document.format, document.engineFamily)
-									 : imageCandidates(request.name);
+									 ? mapTextureCandidatePaths(effectiveName, document.format, document.engineFamily)
+									 : imageCandidates(effectiveName);
 			if (idTech4 && modelMaterial) {
-				candidates = idTech4ImageCandidates(request.name);
+				candidates = idTech4ImageCandidates(effectiveName);
 			}
-			if (authoredMesh && (authoredMesh->format == ModelMeshFormat::Quake2Md2 || authoredMesh->format == ModelMeshFormat::Quake3Md3)) {
-				candidates = modelSkinCandidatePaths(request.name);
+			if (md2OrMd3Model) {
+				candidates = modelSkinCandidatePaths(effectiveName);
 			}
-			if (!request.modelPath.isEmpty() && !request.name.contains(QLatin1Char('/'))) {
+			if (!request.modelPath.isEmpty() && !effectiveName.contains(QLatin1Char('/'))) {
 				const auto relative = candidates;
 				for (const auto &path : relative) {
 					candidates << packageVirtualPathParent(request.modelPath) + QLatin1Char('/') + path;
 				}
 			}
 			const QStringList names = !modelMaterial
-										  ? mapTextureMaterialCandidates(request.name, document.format, document.engineFamily)
-										  : QStringList{request.name};
+										  ? mapTextureMaterialCandidates(effectiveName, document.format, document.engineFamily)
+										  : QStringList{effectiveName};
 			// A Doom 3 decl gives the image the editor shows for it:
 			// qer_editorimage, else the diffuse map, else the first stage image
 			// (core/material_lookup.h). A name no decl defines is the image of
@@ -796,6 +835,25 @@ QHash<QString, QSize> levelPreviewTextureSizes(const LevelPreviewAssets &assets)
 	}
 	return sizes;
 }
+namespace
+{
+QImage makeEntityBoxTexture(const QColor &color)
+{
+	constexpr int kSize = 32;
+	QImage image(kSize, kSize, QImage::Format_ARGB32_Premultiplied);
+	image.fill(color);
+	QPainter painter(&image);
+	const QColor border(std::max(10, color.red() / 3), std::max(10, color.green() / 3), std::max(10, color.blue() / 3));
+	painter.setPen(QPen(border, 2));
+	painter.setBrush(Qt::NoBrush);
+	painter.drawRect(1, 1, kSize - 2, kSize - 2);
+	const QColor highlight = color.lighter(132);
+	painter.setPen(QPen(highlight, 1));
+	painter.drawRect(2, 2, kSize - 5, kSize - 5);
+	return image;
+}
+} // namespace
+
 QHash<int, QImage> levelPreviewSurfaceImages(const ModelMesh &mesh, const LevelPreviewAssets &assets)
 {
 	QHash<QString, QImage> byName;
@@ -804,11 +862,21 @@ QHash<int, QImage> levelPreviewSurfaceImages(const ModelMesh &mesh, const LevelP
 			byName.insert(material.key, material.image);
 		}
 	}
+	QHash<QRgb, QImage> entityBoxTextures;
 	QHash<int, QImage> images;
 	for (const auto &surface : mesh.surfaces) {
 		const auto found = byName.constFind(keyFor(surface.name));
 		if (found != byName.cend()) {
 			images.insert(surface.index, *found);
+			continue;
+		}
+		QColor boxColor;
+		if (levelEntityBoxColorFromSurfaceName(surface.name, &boxColor)) {
+			auto cached = entityBoxTextures.constFind(boxColor.rgba());
+			if (cached == entityBoxTextures.cend()) {
+				cached = entityBoxTextures.insert(boxColor.rgba(), makeEntityBoxTexture(boxColor));
+			}
+			images.insert(surface.index, *cached);
 		}
 	}
 	return images;

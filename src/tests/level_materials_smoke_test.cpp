@@ -1,3 +1,5 @@
+#include "core/entity_definitions.h"
+#include "core/level_camera_render.h"
 #include "core/level_materials.h"
 #include "core/level_texture_mapping.h"
 #include "core/level_view_filters.h"
@@ -329,6 +331,97 @@ int main(int argc, char **argv)
 		ok &= missingImage.addBytes("textures/studio/broken {", QStringLiteral("scripts/broken.shader"), &error);
 		const auto malformed = resolveLevelPreviewAssets(document, PackageStagingArchive(missingImage));
 		ok &= expect(!malformed.complete && malformed.readyCount() == 0, "incomplete shader catalog is explicit");
+	}
+	{
+		// Entity definition class-hint models resolve from the package without
+		// needing an explicit `model` key; missing class-hint models and non-model
+		// point entities fall back cleanly to coloured 3D editor boxes without
+		// marking the asset report incomplete or adding face grid lines to entities.
+		auto catalogue = std::make_shared<EntityDefinitionCatalogue>();
+		EntityClassDefinition modelClass;
+		modelClass.className = QStringLiteral("monster_test");
+		modelClass.kind = EntityClassKind::Point;
+		modelClass.hasSize = true;
+		modelClass.mins[0] = -16; modelClass.mins[1] = -16; modelClass.mins[2] = -24;
+		modelClass.maxs[0] = 16; modelClass.maxs[1] = 16; modelClass.maxs[2] = 32;
+		modelClass.hasColor = true;
+		modelClass.color[0] = 255; modelClass.color[1] = 128; modelClass.color[2] = 0;
+		modelClass.modelHint = QStringLiteral("models/studio/prop.md3");
+		EntityClassDefinition missingModelClass = modelClass;
+		missingModelClass.className = QStringLiteral("monster_missing");
+		missingModelClass.modelHint = QStringLiteral("models/studio/does_not_exist.md2");
+		EntityClassDefinition spawnClass;
+		spawnClass.className = QStringLiteral("info_player_start");
+		spawnClass.kind = EntityClassKind::Point;
+		spawnClass.hasSize = true;
+		spawnClass.mins[0] = -16; spawnClass.mins[1] = -16; spawnClass.mins[2] = -24;
+		spawnClass.maxs[0] = 16; spawnClass.maxs[1] = 16; spawnClass.maxs[2] = 32;
+		spawnClass.hasColor = true;
+		spawnClass.color[0] = 255; spawnClass.color[1] = 0; spawnClass.color[2] = 0;
+		EntityClassDefinition lightClass;
+		lightClass.className = QStringLiteral("light");
+		lightClass.kind = EntityClassKind::Point;
+		lightClass.hasSize = true;
+		lightClass.hasColor = true;
+		lightClass.color[0] = 0; lightClass.color[1] = 255; lightClass.color[2] = 0;
+		catalogue->classes = {spawnClass, lightClass, missingModelClass, modelClass};
+		std::sort(catalogue->classes.begin(), catalogue->classes.end(),
+			[](const EntityClassDefinition &a, const EntityClassDefinition &b) {
+				return a.className.compare(b.className, Qt::CaseInsensitive) < 0;
+			});
+
+		LevelMapDocument entityMap = document;
+		ok &= addLevelMapEntity(&entityMap, QStringLiteral("monster_test"), {0, 40, 24, true},
+			{{QStringLiteral("angle"), QStringLiteral("90"), 0}}, nullptr, &error);
+		ok &= addLevelMapEntity(&entityMap, QStringLiteral("monster_missing"), {40, 40, 24, true},
+			{{QStringLiteral("angle"), QStringLiteral("180"), 0}}, nullptr, &error);
+		ok &= addLevelMapEntity(&entityMap, QStringLiteral("info_player_start"), {-40, 40, 24, true},
+			{{QStringLiteral("angle"), QStringLiteral("0"), 0}}, nullptr, &error);
+		ok &= addLevelMapEntity(&entityMap, QStringLiteral("light"), {0, 0, 64, true},
+			{{QStringLiteral("light"), QStringLiteral("300"), 0}, {QStringLiteral("_color"), QStringLiteral("1 0.5 0"), 0}}, nullptr, &error);
+
+		LevelPreviewAssetOptions hintOptions;
+		hintOptions.entityDefinitions = catalogue;
+		const auto hintAssets = resolveLevelPreviewAssets(entityMap, archive, hintOptions);
+		ok &= expect(hintAssets.complete && hintAssets.unavailableModels == 0 && hintAssets.models.contains(QStringLiteral("models/studio/prop.md3")),
+			"class-hint model resolves cleanly and missing hints do not fail report", levelPreviewAssetsText(hintAssets));
+
+		LevelMapPreviewMeshOptions boxOptions;
+		boxOptions.modelMeshes = hintAssets.models;
+		boxOptions.textureSizes = levelPreviewTextureSizes(hintAssets);
+		boxOptions.entityDefinitions = catalogue;
+		boxOptions.includePointEntityBoxes = true;
+		const auto boxPreview = buildLevelMapPreviewMesh(entityMap, boxOptions);
+		ok &= expect(boxPreview.modelInstances == 2 && boxPreview.pointEntityBoxes == 3,
+			"class-hint model placed and non-model point entities emit boxes");
+
+		const QHash<int, QImage> boxImages = levelPreviewSurfaceImages(boxPreview.mesh, hintAssets);
+		bool foundLightColorSurface = false;
+		bool foundSpawnColorSurface = false;
+		for (const auto &surface : boxPreview.mesh.surfaces) {
+			QColor parsed;
+			if (levelEntityBoxColorFromSurfaceName(surface.name, &parsed)) {
+				ok &= expect(boxImages.contains(surface.index) && !boxImages.value(surface.index).isNull(),
+					"entity box surface generates framed texture image");
+				if (parsed == QColor(255, 128, 0)) {
+					foundLightColorSurface = true;
+				}
+				if (parsed == QColor(255, 0, 0)) {
+					foundSpawnColorSurface = true;
+				}
+			}
+		}
+		ok &= expect(foundLightColorSurface && foundSpawnColorSurface,
+			"entity boxes preserve _color override and class definition colour");
+
+		const QBitArray faceGrid = levelCameraFaceGridTriangles(boxPreview);
+		bool entityHasFaceGrid = false;
+		for (int i = 0; i < boxPreview.owners.size(); ++i) {
+			if (boxPreview.owners.at(i).kind == LevelMapSelectionKind::Entity && faceGrid.testBit(i)) {
+				entityHasFaceGrid = true;
+			}
+		}
+		ok &= expect(!entityHasFaceGrid, "face grid marks brush faces only, never entity models or boxes");
 	}
 	limits.materialLimit = 1;
 	const auto limited = resolveLevelPreviewAssets(document, archive, limits);

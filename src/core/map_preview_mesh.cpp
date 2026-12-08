@@ -1,5 +1,8 @@
 #include "core/map_preview_mesh.h"
+#include "core/entity_definitions.h"
+#include "core/level_entity_colour.h"
 #include "core/level_visibility.h"
+#include "core/level_viewport_overlays.h"
 #include "core/level_model_appearance.h"
 #include "core/level_model_instance.h"
 #include "core/level_scene.h"
@@ -193,11 +196,195 @@ LevelMapVec3 windingNormal(const QVector<LevelMapVec3>& points)
 	return n;
 }
 
+QColor pointEntityBoxColor(const LevelMapEntity& entity, const EntityClassDefinition* definition)
+{
+	for (const char* key : {"_color", "color"}) {
+		for (const auto& property : entity.properties) {
+			if (property.key.compare(QLatin1String(key), Qt::CaseInsensitive) != 0) {
+				continue;
+			}
+			LevelEntityColour parsed;
+			if (parseLevelEntityColour(property.value, &parsed)) {
+				const QColor color = parsed.color();
+				if (color.isValid() && (color.red() + color.green() + color.blue()) > 0) {
+					return color;
+				}
+			}
+		}
+	}
+	if (definition && definition->hasColor) {
+		return QColor(std::clamp(definition->color[0], 0, 255),
+			std::clamp(definition->color[1], 0, 255),
+			std::clamp(definition->color[2], 0, 255));
+	}
+	const QString lower = entity.className.trimmed().toLower();
+	if (lower == QLatin1String("light") || lower.startsWith(QLatin1String("light_")) || lower.contains(QLatin1String("light"))) {
+		return QColor(255, 224, 96);
+	}
+	if (lower.startsWith(QLatin1String("info_"))) {
+		return QColor(110, 205, 130);
+	}
+	if (lower.startsWith(QLatin1String("target_"))) {
+		return QColor(235, 95, 95);
+	}
+	if (lower.startsWith(QLatin1String("trigger_"))) {
+		return QColor(170, 145, 210);
+	}
+	return QColor(225, 165, 85);
+}
+
+bool emitPointEntityBox(MeshBuilder& builder, const LevelMapEntity& entity, const EntityClassDefinition* definition)
+{
+	double mins[3] = {-8.0, -8.0, -8.0};
+	double maxs[3] = {8.0, 8.0, 8.0};
+	if (definition && definition->hasSize) {
+		for (int axis = 0; axis < 3; ++axis) {
+			double lo = definition->mins[axis];
+			double hi = definition->maxs[axis];
+			if (!std::isfinite(lo) || !std::isfinite(hi)) {
+				lo = -8.0;
+				hi = 8.0;
+			}
+			if (lo > hi) {
+				std::swap(lo, hi);
+			}
+			if (hi - lo < 4.0) {
+				const double mid = 0.5 * (lo + hi);
+				lo = mid - 2.0;
+				hi = mid + 2.0;
+			}
+			mins[axis] = lo;
+			maxs[axis] = hi;
+		}
+	}
+	const double x0 = entity.origin.x + mins[0];
+	const double x1 = entity.origin.x + maxs[0];
+	const double y0 = entity.origin.y + mins[1];
+	const double y1 = entity.origin.y + maxs[1];
+	const double z0 = entity.origin.z + mins[2];
+	const double z1 = entity.origin.z + maxs[2];
+	if (!std::isfinite(x0) || !std::isfinite(x1) || !std::isfinite(y0) || !std::isfinite(y1) || !std::isfinite(z0) || !std::isfinite(z1)) {
+		return true;
+	}
+	const QString surfaceName = levelEntityBoxSurfaceName(pointEntityBoxColor(entity, definition));
+	const LevelMapSelectionRef owner {LevelMapSelectionKind::Entity, entity.id};
+	const LevelMapVec3 p000 {x0, y0, z0, true};
+	const LevelMapVec3 p100 {x1, y0, z0, true};
+	const LevelMapVec3 p110 {x1, y1, z0, true};
+	const LevelMapVec3 p010 {x0, y1, z0, true};
+	const LevelMapVec3 p001 {x0, y0, z1, true};
+	const LevelMapVec3 p101 {x1, y0, z1, true};
+	const LevelMapVec3 p111 {x1, y1, z1, true};
+	const LevelMapVec3 p011 {x0, y1, z1, true};
+	const QVector<QPointF> quadUv {{0.0, 0.0}, {1.0, 0.0}, {1.0, 1.0}, {0.0, 1.0}};
+	const std::pair<QVector<LevelMapVec3>, LevelMapVec3> faces[6] = {
+		{{p000, p010, p110, p100}, {0.0, 0.0, -1.0, true}},
+		{{p001, p101, p111, p011}, {0.0, 0.0, 1.0, true}},
+		{{p000, p100, p101, p001}, {0.0, -1.0, 0.0, true}},
+		{{p110, p010, p011, p111}, {0.0, 1.0, 0.0, true}},
+		{{p010, p000, p001, p011}, {-1.0, 0.0, 0.0, true}},
+		{{p100, p110, p111, p101}, {1.0, 0.0, 0.0, true}},
+	};
+	for (const auto& [quad, normal] : faces) {
+		if (!builder.addPolygon(surfaceName, quad, normal, owner, -1, quadUv)) {
+			return false;
+		}
+	}
+	const LevelEntityHeading heading = levelMapEntityHeading(entity);
+	if (heading.valid) {
+		const LevelMapVec3 fwd = heading.forward;
+		const LevelMapVec3 upRef = std::abs(fwd.z) < 0.9 ? LevelMapVec3 {0.0, 0.0, 1.0, true} : LevelMapVec3 {1.0, 0.0, 0.0, true};
+		LevelMapVec3 right {
+			fwd.y * upRef.z - fwd.z * upRef.y,
+			fwd.z * upRef.x - fwd.x * upRef.z,
+			fwd.x * upRef.y - fwd.y * upRef.x,
+			true,
+		};
+		const double rLen = std::sqrt(right.x * right.x + right.y * right.y + right.z * right.z);
+		if (rLen > 1e-6) {
+			right.x /= rLen;
+			right.y /= rLen;
+			right.z /= rLen;
+			const LevelMapVec3 up {
+				right.y * fwd.z - right.z * fwd.y,
+				right.z * fwd.x - right.x * fwd.z,
+				right.x * fwd.y - right.y * fwd.x,
+				true,
+			};
+			const double dx = x1 - x0;
+			const double dy = y1 - y0;
+			const double dz = z1 - z0;
+			const LevelMapVec3 center {0.5 * (x0 + x1), 0.5 * (y0 + y1), 0.5 * (z0 + z1), true};
+			const double halfFwd = 0.5 * (std::abs(fwd.x) * dx + std::abs(fwd.y) * dy + std::abs(fwd.z) * dz);
+			const double baseHalf = std::clamp(std::min({dx, dy, dz}) * 0.22, 2.5, 6.0);
+			const double tipLen = std::clamp(halfFwd * 0.75, 8.0, 18.0);
+			const LevelMapVec3 baseCenter {
+				center.x + fwd.x * (halfFwd + 0.5),
+				center.y + fwd.y * (halfFwd + 0.5),
+				center.z + fwd.z * (halfFwd + 0.5),
+				true,
+			};
+			const LevelMapVec3 tip {
+				baseCenter.x + fwd.x * tipLen,
+				baseCenter.y + fwd.y * tipLen,
+				baseCenter.z + fwd.z * tipLen,
+				true,
+			};
+			const auto corner = [&](double sr, double su) -> LevelMapVec3 {
+				return {
+					baseCenter.x + right.x * (sr * baseHalf) + up.x * (su * baseHalf),
+					baseCenter.y + right.y * (sr * baseHalf) + up.y * (su * baseHalf),
+					baseCenter.z + right.z * (sr * baseHalf) + up.z * (su * baseHalf),
+					true,
+				};
+			};
+			const LevelMapVec3 b0 = corner(1.0, 1.0);
+			const LevelMapVec3 b1 = corner(-1.0, 1.0);
+			const LevelMapVec3 b2 = corner(-1.0, -1.0);
+			const LevelMapVec3 b3 = corner(1.0, -1.0);
+			const QVector<QPointF> triUv {{0.5, 0.5}, {0.5, 0.5}, {0.5, 0.5}};
+			const QVector<LevelMapVec3> sides[4] = {
+				{b0, tip, b1},
+				{b1, tip, b2},
+				{b2, tip, b3},
+				{b3, tip, b0},
+			};
+			for (const auto& tri : sides) {
+				if (!builder.addPolygon(surfaceName, tri, windingNormal(tri), owner, -1, triUv)) {
+					return false;
+				}
+			}
+		}
+	}
+	return true;
+}
+
 } // namespace
 
 QString levelModelSurfaceMaterialKey(const QString& modelPath, int surfaceIndex)
 {
 	return modelPath.trimmed().replace(QLatin1Char('\\'), QLatin1Char('/')).toCaseFolded() + QStringLiteral(":surface:%1").arg(surfaceIndex);
+}
+
+QString levelEntityBoxSurfaceName(const QColor& color)
+{
+	const QColor rgb = color.isValid() ? color.toRgb() : QColor(225, 165, 85);
+	return QStringLiteral("entity:") + rgb.name(QColor::HexRgb);
+}
+
+bool levelEntityBoxColorFromSurfaceName(const QString& surfaceName, QColor* color)
+{
+	if (surfaceName.size() != 14 || !surfaceName.startsWith(QLatin1String("entity:#"), Qt::CaseInsensitive)) {
+		return false;
+	}
+	const QColor parsed = QColor::fromString(surfaceName.mid(7));
+	if (!parsed.isValid()) {
+		return false;
+	}
+	if (color) {
+		*color = parsed;
+	}
+	return true;
 }
 
 LevelMapPreviewMesh buildLevelMapPreviewMesh(const LevelMapDocument& document, const LevelMapPreviewMeshOptions& options)
@@ -283,12 +470,21 @@ LevelMapPreviewMesh buildLevelMapPreviewMesh(const LevelMapDocument& document, c
 				}
 			}
 		}
+		QSet<int> entitiesWithPrimitives;
+		for (const auto& sourceBrush : document.brushes) {
+			entitiesWithPrimitives.insert(sourceBrush.entityId);
+		}
+		for (const LevelMapPatch& patch : document.patches) {
+			entitiesWithPrimitives.insert(patch.entityId);
+		}
+		QSet<int> entitiesWithModels;
 		for (const auto& entity : document.entities) {
 			if (hidden.contains(levelMapSelectionRefId({LevelMapSelectionKind::Entity, entity.id}))) { continue; }
 			if (!room || cancelled()) { break; }
-			const QString path = levelModelAppearance(document, entity).cacheKey;
+			const QString path = levelModelAppearance(document, entity, options.entityDefinitions.get()).cacheKey;
 			const auto found = options.modelMeshes.constFind(path);
 			if (found == options.modelMeshes.cend() || !found->geometryAvailable) { continue; }
+			entitiesWithModels.insert(entity.id);
 			// Shared with model collision placement (core/level_model_instance.h).
 			const QMatrix4x4 transform = levelModelInstanceMatrix(levelModelInstanceTransform(entity));
 			++preview.modelInstances;
@@ -310,6 +506,32 @@ LevelMapPreviewMesh buildLevelMapPreviewMesh(const LevelMapDocument& document, c
 					room = builder.addPolygon(levelModelSurfaceMaterialKey(path, surface.index), polygon, windingNormal(polygon), {LevelMapSelectionKind::Entity, entity.id}, -1, uv);
 					if (!room) { break; }
 				}
+			}
+		}
+		if (options.includePointEntityBoxes && room) {
+			for (const auto& entity : document.entities) {
+				if (!room || cancelled()) { break; }
+				if (!entity.origin.valid
+					|| entity.className.compare(QStringLiteral("worldspawn"), Qt::CaseInsensitive) == 0
+					|| entitiesWithPrimitives.contains(entity.id)
+					|| entitiesWithModels.contains(entity.id)
+					|| hidden.contains(levelMapSelectionRefId({LevelMapSelectionKind::Entity, entity.id}))) {
+					continue;
+				}
+				const LevelModelAppearance appearance = levelModelAppearance(document, entity, options.entityDefinitions.get());
+				if (!appearance.fromClassHint && !appearance.modelPath.isEmpty()) {
+					continue;
+				}
+				EntityClassDefinition definition;
+				const bool hasDef = options.entityDefinitions && options.entityDefinitions->classForName(entity.className, &definition);
+				if (hasDef && definition.kind == EntityClassKind::Brush) {
+					continue;
+				}
+				if (!emitPointEntityBox(builder, entity, hasDef ? &definition : nullptr)) {
+					room = false;
+					break;
+				}
+				++preview.pointEntityBoxes;
 			}
 		}
 	}

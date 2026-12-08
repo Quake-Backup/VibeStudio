@@ -3,6 +3,7 @@
 #include "app/map_viewport.h"
 #include "app/model_viewport.h"
 #include "app/studio_layout.h"
+#include "core/entity_definitions.h"
 #include "core/level_camera_render.h"
 #include "core/level_filter_tags.h"
 #include "core/level_view_filters.h"
@@ -246,10 +247,17 @@ void ApplicationShell::refreshLevelMap3D()
 		};
 	}
 	const bool filtered = m_levelMapViewport && (m_levelMapViewport->hiddenCount() > 0 || m_levelMapViewport->filteredCount() > 0);
+	const EntityDefinitionCatalogue entityCatalogue = levelEntityCatalogue();
 	LevelPreviewRequest request;
 	request.document = filtered ? m_levelMapViewport->displayDocument() : m_levelMapDocument;
 	request.options.paletteId = activePaletteId();
 	request.options.materialDialect = materialDialectChoice();
+	request.options.materialLimit = 512;
+	request.options.modelLimit = 64;
+	if (!entityCatalogue.isEmpty()) {
+		request.options.entityDefinitions = std::make_shared<EntityDefinitionCatalogue>(entityCatalogue);
+	}
+	request.includePointEntityBoxes = true;
 	// Faces read the game's base packages beneath the package, as on the
 	// Materials page and in the animated faces, once they have loaded.
 	refreshLevelBaseReaders();
@@ -263,8 +271,12 @@ void ApplicationShell::refreshLevelMap3D()
 	hash.addData((request.sourceKey + QLatin1Char('|') + request.document.sourcePath + QLatin1Char('|') + request.document.mapName +
 				  QLatin1Char('|') + QString::number(request.document.revision) + QLatin1Char('|') + request.assetKey + QLatin1Char('|') +
 				  request.options.paletteId + QLatin1Char('|') + materialDialectId(request.options.materialDialect) + QLatin1Char('|') +
-				  request.baseKey)
+				  request.baseKey + QLatin1Char('|') + QString::number(entityCatalogue.classes.size()))
 					 .toUtf8());
+	for (const QString &source : entityCatalogue.sourcePaths) {
+		hash.addData(source.toUtf8());
+		hash.addData(QByteArrayView("\0", 1));
+	}
 	// Hidden IDs, not only their count: two equally sized isolates differ.
 	// Doom keeps record arrays intact, so visible-array ids alone cannot
 	// distinguish temporary sector/line hiding. Include explicit session state.

@@ -9,9 +9,12 @@
 #include <QJsonObject>
 #include <QSize>
 #include <functional>
+#include <memory>
 
 namespace slopstudio
 {
+
+struct EntityDefinitionCatalogue;
 
 // Images for editing, not a simulation of an engine's shader stages or lighting.
 // Resolution uses the same package paths, shader catalogue and image/model
@@ -58,6 +61,9 @@ struct LevelPreviewAssetOptions {
 	// The Quake III game shaders are read for, as the Materials page reads
 	// them; Automatic works it out from the package's scripts together.
 	MaterialDialect materialDialect = levelPreviewDefaultDialect();
+	// Optional entity definitions used to resolve class-hint models when a
+	// point entity has no explicit `model` key.
+	std::shared_ptr<const EntityDefinitionCatalogue> entityDefinitions;
 };
 
 struct LevelPreviewAssets {
