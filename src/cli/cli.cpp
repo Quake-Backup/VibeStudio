@@ -74,6 +74,7 @@
 #include "cli/model_skin_paint.h"
 #include "cli/model_surfaces.h"
 #include "cli/materials.h"
+#include "cli/fx.h"
 #include "cli/render.h"
 #include "cli/model_tools.h"
 #include "cli/model_frames.h"
@@ -530,6 +531,15 @@ QVector<CliCommandDescriptor> cliCommandDescriptors()
 		{QStringLiteral("material"), QStringLiteral("wal"), QCoreApplication::translate("MaterialsCli", "Show a Quake II WAL header as a .wal_json sidecar (the ericw-tools format SlopMap2 reads), or rewrite its flags, value and next frame from one."), {QStringLiteral("slopstudio --cli material wal ./textures/e1u1/floor1_3.wal --metadata floor1_3.wal_json --output ./floor1_3.wal")}, true, true, true},
 		{QStringLiteral("material"), QStringLiteral("usage"), QCoreApplication::translate("MaterialsCli", "List the maps that use a material (.map sources, Quake to Quake III-family BSPs, Doom WAD and UDMF maps), every material's use count, or the materials no map uses with --unused."), {QStringLiteral("slopstudio --cli material usage ./baseq3 --material textures/base_wall/basewall01 --json")}},
 		{QStringLiteral("material"), QStringLiteral("override"), QCoreApplication::translate("MaterialsCli", "Copy a base game material into the package above it, as the Materials page's Override in Package does: a Quake III shader or Doom 3 material goes into the override script the game reads in the right order, a Quake II WAL is copied whole. Needs --base and --material; writes into the package folder or --output-dir."), {QStringLiteral("slopstudio --cli material override ./mymod --base ./baseq3 --material textures/base_wall/basewall01 --dry-run --json")}, true, true, true},
+		{QStringLiteral("fx"), QStringLiteral("list"), QCoreApplication::translate("SlopStudioFxCli", "List Doom 3 FX/PRT, Quake 4 BSE, Raven/CoD EFX and idTech 3 particle effects in a package, folder or script."), {QStringLiteral("slopstudio --cli fx list ./q4base --system quake4-bse --json")}},
+		{QStringLiteral("fx"), QStringLiteral("inspect"), QCoreApplication::translate("SlopStudioFxCli", "Inspect an effect's stages, timing, curves, asset references and validation diagnostics."), {QStringLiteral("slopstudio --cli fx inspect ./effects/blaster.fx --name effects/weapons/blaster/impact --json")}},
+		{QStringLiteral("fx"), QStringLiteral("validate"), QCoreApplication::translate("SlopStudioFxCli", "Validate FX declarations and check asset references against optional base packages. Exits 4 on errors, or warnings with --strict."), {QStringLiteral("slopstudio --cli fx validate ./mymod --base ./base --json")}},
+		{QStringLiteral("fx"), QStringLiteral("render"), QCoreApplication::translate("SlopStudioFxCli", "Render an effect in 3D on the GPU (Vulkan or OpenGL) at --time or as a multi-frame --frames contact sheet PNG."), {QStringLiteral("slopstudio --cli fx render ./effects/blaster.fx --time 0.35 --size 640x400 --output blaster.png")}, true, true, true},
+		{QStringLiteral("fx"), QStringLiteral("graph"), QCoreApplication::translate("SlopStudioFxCli", "Print an effect's deterministic node graph (nodes, ports, links and properties) as JSON."), {QStringLiteral("slopstudio --cli fx graph ./effects/blaster.fx --json")}},
+		{QStringLiteral("fx"), QStringLiteral("edit"), QCoreApplication::translate("SlopStudioFxCli", "Apply JSON node-graph edits (property changes, add/duplicate/move/remove/toggle stages, rename) to an FX script."), {QStringLiteral("slopstudio --cli fx edit ./effects/blaster.fx --edits edits.json --output ./effects/blaster_out.fx")}, true, true, true},
+		{QStringLiteral("fx"), QStringLiteral("convert"), QCoreApplication::translate("SlopStudioFxCli", "Convert an FX definition between Doom 3 FX/PRT, Quake 4 BSE, Raven EFX, CoD EFX and idTech 3 particle formats."), {QStringLiteral("slopstudio --cli fx convert ./effects/blaster.fx --to raven-efx --output ./effects/blaster.efx")}, true, true, true},
+		{QStringLiteral("fx"), QStringLiteral("templates"), QCoreApplication::translate("SlopStudioFxCli", "List built-in starter FX templates across all supported idTech 3 and idTech 4 FX systems."), {QStringLiteral("slopstudio --cli fx templates --json")}},
+		{QStringLiteral("fx"), QStringLiteral("new"), QCoreApplication::translate("SlopStudioFxCli", "Create a new FX script from a built-in template."), {QStringLiteral("slopstudio --cli fx new --template q4-blaster-impact --name effects/custom/blast --output ./effects/blast.fx")}, true, true, true},
 		{QStringLiteral("render"), QStringLiteral("backends"), QStringLiteral("Start each 3D renderer (OpenGL and Vulkan) and report its device, driver and version, or why it is unavailable, and which one 3D views use."), {QStringLiteral("slopstudio --cli render backends --json")}},
 		{QStringLiteral("render"), QStringLiteral("test"), QStringLiteral("Draw a known image on each available 3D renderer and check every pixel. Exits 4 when one draws wrongly and 5 when none can start."), {QStringLiteral("slopstudio --cli render test --renderer vulkan")}},
 		{QStringLiteral("render"), QStringLiteral("set"), QStringLiteral("Save the 3D renderer the studio and the CLI use: automatic, opengl or vulkan."), {QStringLiteral("slopstudio --cli render set opengl")}},
@@ -17470,6 +17480,10 @@ int runSubcommand(const QStringList& args)
 		const auto result = runMaterialCommand(action, args);
 		return printCliError(QStringLiteral("material"), static_cast<CliExitCode>(result.exitCode), result.error, format);
 	}
+	if (action.isEmpty() && (family == QStringLiteral("fx") || family == QStringLiteral("effects"))) {
+		const auto result = runFxCommand(action, args);
+		return printCliError(QStringLiteral("fx"), static_cast<CliExitCode>(result.exitCode), result.error, format);
+	}
 	if (action.isEmpty()) {
 		return printCliError(commandName, CliExitCode::Usage, QStringLiteral("Missing CLI subcommand. Run --cli --help."), format);
 	}
@@ -18914,6 +18928,28 @@ int runSubcommand(const QStringList& args)
 		}
 		if (format == CliOutputFormat::Json) {
 			auto output = cliResultJson(materialCommand);
+			for (auto it = result.payload.begin(); it != result.payload.end(); ++it) { output.insert(it.key(), it.value()); }
+			printJson(output);
+		} else if (!result.lines.isEmpty()) { std::cout << text(result.lines.join(QLatin1Char('\n'))) << '\n'; }
+		return 0;
+	}
+
+	if (family == QStringLiteral("fx") || family == QStringLiteral("effects")) {
+		const QString fxCommand = action.isEmpty() ? QStringLiteral("fx") : QStringLiteral("fx %1").arg(action);
+		const auto result = runFxCommand(action, args);
+		if (result.exitCode != 0) {
+			if (format == CliOutputFormat::Json && !result.payload.isEmpty()) {
+				auto output = cliResultJson(fxCommand, static_cast<CliExitCode>(result.exitCode));
+				for (auto it = result.payload.begin(); it != result.payload.end(); ++it) { output.insert(it.key(), it.value()); }
+				output.insert(QStringLiteral("message"), result.error);
+				printJson(output);
+				return result.exitCode;
+			}
+			if (format == CliOutputFormat::Text && !result.lines.isEmpty()) { std::cout << text(result.lines.join(QLatin1Char('\n'))) << '\n'; }
+			return printCliError(fxCommand, static_cast<CliExitCode>(result.exitCode), result.error, format);
+		}
+		if (format == CliOutputFormat::Json) {
+			auto output = cliResultJson(fxCommand);
 			for (auto it = result.payload.begin(); it != result.payload.end(); ++it) { output.insert(it.key(), it.value()); }
 			printJson(output);
 		} else if (!result.lines.isEmpty()) { std::cout << text(result.lines.join(QLatin1Char('\n'))) << '\n'; }

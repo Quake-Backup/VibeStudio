@@ -11,6 +11,7 @@
 // problem list; original Qt implementation over SlopStudio's pipelines.
 
 #include "app/application_shell.h"
+#include "app/fx_workbench.h"
 #include "app/material_workbench.h"
 #include "app/studio_actions.h"
 #include "app/studio_layout.h"
@@ -260,6 +261,10 @@ void ApplicationShell::noteCodeFileSavedForStudio(const QString& path)
 	// a file of the open folder package); an unchanged file costs a comparison.
 	if (m_materialWorkbench && (suffix == QStringLiteral("shader") || suffix == QStringLiteral("mtr") || folderPackage)) {
 		m_materialWorkbench->noteFileChanged(saved);
+	}
+	if (m_fxWorkbench && (suffix == QStringLiteral("fx") || suffix == QStringLiteral("efx") || suffix == QStringLiteral("prt")
+			|| suffix == QStringLiteral("particle") || folderPackage)) {
+		m_fxWorkbench->noteFileChanged(saved);
 	}
 
 	// The Script Outline, when it shows this script.

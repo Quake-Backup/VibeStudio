@@ -134,6 +134,21 @@ const std::array<GpuProgramInfo, static_cast<std::size_t>(GpuProgram::Count)>& p
 		screen.vertexSpirvWords = words(fullscreen_vert_spirv);
 		screen.fragmentSpirv = material_screen_frag_spirv;
 		screen.fragmentSpirvWords = words(material_screen_frag_spirv);
+
+		// Effects Studio 3D primitives: position, normal, uv, HDR RGBA colour.
+		GpuProgramInfo& fxStage = result[static_cast<std::size_t>(GpuProgram::FxStage)];
+		fxStage.name = "fx-stage";
+		fxStage.bindings[0] = binding(48, false,
+			{{0, GpuVertexFormat::Float3, 0}, {1, GpuVertexFormat::Float3, 12}, {2, GpuVertexFormat::Float2, 24},
+				{3, GpuVertexFormat::Float4, 32}});
+		fxStage.samplerCount = 1;
+		fxStage.uniformBytes = 272;
+		fxStage.vertexGlsl = fx_stage_vert_glsl;
+		fxStage.fragmentGlsl = fx_stage_frag_glsl;
+		fxStage.vertexSpirv = fx_stage_vert_spirv;
+		fxStage.vertexSpirvWords = words(fx_stage_vert_spirv);
+		fxStage.fragmentSpirv = fx_stage_frag_spirv;
+		fxStage.fragmentSpirvWords = words(fx_stage_frag_spirv);
 		return result;
 	}();
 	return table;

@@ -3407,6 +3407,19 @@ word to the engine's own script reader (exit 2 otherwise).
   every map was read.
 - [x] `material override <package> --base <game> --material <name>` copies a base game material into the package folder (or `--output-dir`), as the **Materials** page's **Override in Package** does, through the same core rule (`core/material_override`): a shader or Doom 3 material is appended to the override script the dialect reads last (`zz_`) or first (`00_`), a Quake II WAL is copied whole. `--output-dir` is required for an archive source and must exist; `--dry-run` reports it and `--overwrite` replaces an existing WAL copy. It exits 3 when the material is not found, 4 when it is already the package's own or the script already defines it.
 
+### Visual Effects (`fx`)
+The `fx` command family shares `core/fx_*` with the **Effects** page and covers Doom 3 `.fx`/`.prt`, Quake 4 BSE `effects/*.fx`, Raven/CoD `.efx` and later idTech 3 `.particle` systems:
+
+- [x] `fx list <source>` scans a package, folder or script (with optional `--base` layers and `--system <id>`) and lists every effect with its system, stage count, cycle length and diagnostics.
+- [x] `fx inspect <source>` prints an effect's stages, timing, curves, asset references and validation diagnostics (`--name`, `--json`).
+- [x] `fx validate <source>` validates FX scripts and checks referenced assets against optional `--base` packages; exits 4 on errors, or warnings with `--strict`.
+- [x] `fx render <source> --output <png>` renders an effect in 3D on the GPU (Vulkan or OpenGL) at `--time <sec>` or as a multi-frame `--frames <n>` contact sheet, with `--size`, `--yaw`, `--pitch`, `--distance`, `--motion`, `--backdrop` and `--bounds`.
+- [x] `fx graph <source>` prints the deterministic FX node graph (nodes, ports, links and properties) as JSON.
+- [x] `fx edit <source> --edits <json-or-file>` applies node-graph edits (`set`, `add-stage`, `duplicate-stage`, `remove-stage`, `move-stage`, `toggle-stage`, `rename`, `convert-system`) and writes the updated script (`--output`, `--dry-run`).
+- [x] `fx convert <source> --to <system>` translates an FX definition between `doom3-fx`, `doom3-prt`, `quake4-bse`, `raven-efx`, `cod-efx` and `idtech3-particle`.
+- [x] `fx templates` lists built-in starter templates across all supported FX systems (`--system`, `--json`).
+- [x] `fx new --template <id>` instantiates a starter FX script with optional `--name` and `--output`.
+
 ### 3D Rendering
 Every 3D view and material preview draws on the GPU through one renderer
 (`core/render_device`; design in `docs/ARCHITECTURE.md`) with an OpenGL and a

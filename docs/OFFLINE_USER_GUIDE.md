@@ -29,6 +29,7 @@ Release packages also include the manual as HTML: open
   - [Textures and sprites](#textures-and-sprites)
   - [Font atlases](#font-atlases)
   - [Materials and shaders](#materials-and-shaders)
+  - [Visual effects](#visual-effects)
   - [Models](#models)
   - [Audio](#audio)
   - [Code, scripts and shaders](#code-scripts-and-shaders)
@@ -273,6 +274,7 @@ exact limits.
 | Releases | A release finds what maps, models and shader scripts name, and what QuakeC, Quake III menus and configs, and DECORATE, ZScript, SNDINFO and MAPINFO name in full. Files that compiled game code loads, or whose names a script builds while the game runs, must be added with include patterns. Telling the game's files from yours needs the game indexed first. Not yet tried with real game installations. |
 | Code | Language-server support is an early client that some servers will not work with. |
 | Materials and shaders | The preview is an approximation on a single shape, without map lightmaps or Doom 3 fragment programs beyond the light interaction; videos show a placeholder. Return to Castle Wolfenstein, Enemy Territory and Jedi Knight shader keywords are read with a warning, but only Enemy Territory's implicit images are drawn. Not yet tried on real game packages. |
+| Visual effects | Real-time 3D GPU playback, stage timeline, node graph and script editing cover Doom 3 `.fx`/`.prt`, Quake 4 BSE, Raven/CoD `.efx` and idTech 3 `.particle` formats with automated tests on generated fixtures; not yet proven on full retail game packages, and custom engine shader programs or audio audition inside FX playback are approximated. |
 | Build and launch | SlopStudio does not include the compiler programs; you point it at your own. Its own SlopMap2 and SlopMap3 compilers have not yet been tested end to end inside SlopStudio. idTech4 maps are built by the game's own `dmap`, which some source ports leave out; the game opens its window while it compiles. Doom 3 BFG Edition's `.resources` files are not read. |
 | First-run setup | A checklist that opens the right settings; role presets, guided project creation and a toolchain check are not part of it yet. |
 | AI | Agentic workflows are not built. Cloud connectors need your own API keys. |
@@ -893,6 +895,7 @@ and choose **Navigation**: **Collapse to icons automatically** (the default),
 | **Packages** (<kbd>Ctrl</kbd>+<kbd>6</kbd>) | Browse, extract, stage and rebuild PAK, WAD, ZIP and PK3 packages | [Packages](manual/packages.md) |
 | **Code** (<kbd>Ctrl</kbd>+<kbd>7</kbd>) | Scripts, configs, shader scripts and QuakeC, with highlighting and project-wide search | [Code and scripts](manual/code.md) |
 | **Materials** (<kbd>Ctrl</kbd>+<kbd>8</kbd>) | Textures, Quake III shaders and Doom 3 materials with a live, animated preview, edited as text or as nodes | [Materials and shaders](manual/materials.md) |
+| **Effects** (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>E</kbd>) | Doom 3 FX/PRT, Quake 4 BSE and idTech 3 EFX visual effects with real-time 3D playback, a stage timeline and a node graph | [Visual effects](manual/effects.md) |
 | **Build** (<kbd>Ctrl</kbd>+<kbd>9</kbd>) | Compile pipelines, problems, artifacts, compiler tools and game launching | [Build and launch](manual/build-and-launch.md) |
 | **Settings** (<kbd>Ctrl</kbd>+<kbd>0</kbd>) | First-run setup, appearance, language, accessibility, AI and extensions | [First-run setup](manual/first-run.md) |
 
@@ -8194,6 +8197,91 @@ rewrites that WAL's header (flags, contents, value, next frame).
 See the [command-line reference](manual/cli.md) for the shared options and exit
 codes.
 
+## Visual effects
+
+The **Effects** page previews and edits visual effects scripts in real-time 3D
+and lets you switch seamlessly between an interactive **Node Graph**, a
+multi-stage **Timeline** and the live **Script** text. It covers Doom 3
+`.fx` and `.prt` declarations, Quake 4 BSE (`effects/*.fx`), Raven idTech 3
+`.efx` (Jedi Knight II, Jedi Academy / OpenJK, Soldier of Fortune II, Elite
+Force), Call of Duty `.efx`, and later idTech 3 `.particle` systems
+(Tremulous, Unvanquished).
+
+> [!NOTE]
+> **Status: Partial.** Real-time 3D GPU playback, the stage timeline, node-graph
+> and script editing, cross-system conversion and the `fx` command-line tools
+> have automated tests on generated scripts and packages, but have not yet been
+> proven against full retail game archives.
+
+### Open or create an effect
+
+Choose **Effects** on the mode rail, or press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>E</kbd>:
+
+- **Built-in Showcase & Templates** appear immediately in the **Effects
+  Library** on the left so you can preview and experiment in 3D before opening
+  any game package.
+- **New Effect** starts a fresh effect from a Doom 3 FX, Doom 3 Particle,
+  Quake 4 BSE, Raven EFX, Call of Duty EFX or idTech 3 Particle template.
+- **Open Script** (or dropping a `.fx`, `.efx`, `.particle` or `particles/*.prt`
+  file onto the window) opens a loose script.
+- When a package or folder package is open, **Effects Library** automatically
+  scans its scripts over any configured base packages; base effects appear
+  read-only and offer **Override in Package**.
+
+### Real-time 3D playback
+
+The 3D viewport runs on SlopStudio's GPU renderer (Vulkan or OpenGL) on a
+background lane so playback never blocks editing:
+
+- **Orbit**: drag with the left mouse button (or use arrow keys when focused).
+- **Pan**: hold <kbd>Shift</kbd> and drag (or drag with the middle mouse button).
+- **Zoom**: scroll the mouse wheel (or press <kbd>+</kbd> / <kbd>-</kbd>).
+- **Reset camera**: double-click the viewport or press <kbd>R</kbd>.
+- **Play / Pause** (<kbd>Space</kbd>), **Restart**, **Loop** and the **Speed**
+  selector (`0.25×` to `2×`) control playback. When **Reduce motion** is enabled
+  in Accessibility settings, effects do not auto-play and camera shake is
+  suppressed.
+- **Emitter motion** moves the emitter along **Stationary Origin**, **Projectile
+  Flight**, **Orbital Sweep** or **Bouncing Arc** so you can inspect trails,
+  velocity tails and locked-vs-world particles in motion.
+- **Stage backdrop** switches between **Studio Grid Floor**, **Floor + Impact
+  Wall**, **Scale Pedestal** and **Dark Void**; active dynamic lights illuminate
+  the floor, wall and 3D debris in real time.
+- **Bounds & Gizmos** draws 3D bounding boxes, dynamic light radius rings and
+  sound trigger ripples. **Export** writes the current 3D frame or a
+  multi-frame animation contact sheet to PNG.
+
+### Interactive timeline
+
+Below the 3D viewport, the **Timeline** lists every stage's start delay and
+duration across the effect cycle:
+
+- Click or drag the ruler to scrub to any exact moment in 3D.
+- Click a stage bar to select it in the **Node Graph** and **Properties**.
+- Drag a bar horizontally to shift its **delay**, or drag its right handle to
+  adjust its **duration** in real time.
+- Click **S** to solo a single stage in 3D, or **M** to mute it.
+
+### Node graph and script editing
+
+Both editors operate on one script text:
+
+- **Node Graph** displays **Appearance**, **Emission & Shape**, **Motion &
+  Physics**, **Size Curve** (with inline curve preview), **Colour & Alpha**
+  (with inline RGBA gradient ramp) and **Event** modules wired into each
+  **Stage** node and into the **Effect Output** node. Right-click or click
+  **Add Stage** to insert particles, oriented shockwave rings, velocity tails,
+  energy beams, motion trails, 3D cylinders, branching electricity arcs, dynamic
+  lights, surface decals, 3D models/debris, sound cues, camera shakes, screen
+  flashes or sub-effects.
+- **Properties** edits every parameter of the selected node live, including
+  clickable colour pickers and **Open in Materials Studio** handoffs.
+- **Script** provides syntax-highlighted editing, **Format**, **Convert System**
+  (to translate effects between Doom 3 FX/PRT, Quake 4 BSE, Raven EFX, CoD EFX
+  and idTech 3 Particle syntax), **Save / Stage** and **Open in Code**.
+- **Assets** lists every referenced material, model, sound and sub-effect with
+  package resolution status, and **Problems** lists live diagnostics.
+
 ## Models
 
 The **Models** page previews the models in a package and leads to three
@@ -12130,6 +12218,7 @@ list, and `--json` adds whether each command supports `--json`, `--dry-run` and 
 | `texture` | Decoding, creating, editing, exporting, staging and generating textures |
 | `shader` | Quake III shader scripts |
 | `material` | Textures, shaders and materials of idTech 1 to 4: list, check, render, edit |
+| `fx` | Visual effects (Doom 3 FX/PRT, Quake 4 BSE, Raven/CoD EFX, idTech 3 particles): list, inspect, validate, 3D render, node graph edit, convert |
 | `render` | The 3D renderers: what each one found, a drawing test, and which one to use |
 | `sprite` | Doom and Quake sprite plans |
 | `code` | Code file lists, local language servers and format-preserving text saves |

@@ -1,5 +1,19 @@
 # SlopStudio Architecture
 
+The Effects Studio (`core/fx_model`, `core/fx_script`, `core/fx_library`,
+`core/fx_graph`, `core/fx_sim`, `core/fx_render`, `core/shaders/fx_stage.*`,
+`app/fx_*`, `cli/fx.*`) previews in real-time 3D and edits visual effects
+scripts across Doom 3 `.fx`/`.prt`, Quake 4 / OpenQ4 BSE (`effects/*.fx`),
+Raven idTech 3 `.efx`, Call of Duty `.efx`, and later idTech 3 `.particle`
+systems. The script text is the single source of truth; the interactive node
+graph, property inspector and multi-stage timeline emit `FxGraphEdit`
+operations applied through `applyFxGraphEdit` as undoable text replacements.
+Deterministic seeded 3D simulation (`core/fx_sim`) drives offscreen HDR GPU
+rendering (`GpuProgram::FxStage`, `GpuProgram::ModelWire`,
+`GpuProgram::Composite`) over the shared Vulkan/OpenGL device, with package
+texture/model resolution, procedural fallback shapes, dynamic FX point lights,
+package staging and `fx` CLI automation. See [Effects Studio](EFFECTS.md).
+
 The Font Atlas Editor (`core/font_atlas`, `app/font_atlas_canvas`,
 `app/font_editor_dialog`, `app/font_editor_actions`, `cli/font_commands`)
 authors, inspects, edits, repacks, validates and exports bitmap font atlases

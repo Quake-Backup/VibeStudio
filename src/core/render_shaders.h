@@ -35,6 +35,8 @@ enum class GpuProgram : int {
 	MaterialDoom3,
 	// Material background and fog curve, over the whole image.
 	MaterialScreen,
+	// Effects Studio 3D stage, dynamic lights, particles, beams, decals and models.
+	FxStage,
 	Count,
 };
 

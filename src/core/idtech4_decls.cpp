@@ -193,6 +193,7 @@ QVector<IdTech4DeclFolder> idTech4DeclFolders()
 		{QStringLiteral("sound"), QStringLiteral(".sndshd"), QStringLiteral("sound")},
 		{QStringLiteral("def"), QStringLiteral(".def"), QStringLiteral("entitydef")},
 		{QStringLiteral("fx"), QStringLiteral(".fx"), QStringLiteral("fx")},
+		{QStringLiteral("effects"), QStringLiteral(".fx"), QStringLiteral("effect")},
 		{QStringLiteral("particles"), QStringLiteral(".prt"), QStringLiteral("particle")},
 		{QStringLiteral("af"), QStringLiteral(".af"), QStringLiteral("articulatedfigure")},
 		{QStringLiteral("newpdas"), QStringLiteral(".pda"), QStringLiteral("pda")},

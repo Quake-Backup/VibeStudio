@@ -1,5 +1,24 @@
 # SlopStudio Credits
 
+## Effects Studio format references (2026-12-08)
+
+The Effects Studio (`src/core/fx_*.cpp`, `src/core/shaders/fx_stage.*`,
+`src/app/fx_*.cpp`, `src/cli/fx.cpp`) is an original SlopStudio implementation.
+Format grammar and engine semantics were cross-checked against public source
+and specification references without copying upstream code:
+
+- **Doom 3 FX & Particles**: [id Software DOOM-3](https://github.com/id-Software/DOOM-3)
+  (`neo/framework/DeclFX.h`, `neo/framework/DeclFX.cpp`, `neo/framework/DeclParticle.h`,
+  `neo/framework/DeclParticle.cpp`, `neo/game/EntityFx.cpp`, GPL-3.0-or-later with
+  id's additional terms, revision `a9c49da5`).
+- **Raven idTech 3 EFX**: [JACoders OpenJK](https://github.com/JACoders/OpenJK)
+  (`code/cgame/FxParsing.cpp`, `code/cgame/FxTemplate.cpp`, `code/cgame/FxPrimitives.cpp`,
+  GPL-2.0-only, read-only behavioural reference for `.efx` block and millisecond rules).
+- **Quake 4 BSE**: Public Quake 4 SDK / [OpenQ4](https://github.com/OpenQ4/OpenQ4)
+  declaration syntax documentation for `effect` / `segment` / envelope blocks.
+- **Later idTech 3 Particles**: [Unvanquished](https://github.com/Unvanquished/Unvanquished)
+  / Tremulous GPL particle system script specification (`particleSystem` / `ejector`).
+
 ## Panic Protocol campaign (2026-10-28)
 
 The original three-map campaign, design drawings and authoring generator in

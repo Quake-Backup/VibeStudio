@@ -186,6 +186,7 @@ bool runShortcutSmoke()
 		QStringLiteral("shell.mode.packages"),
 		QStringLiteral("shell.mode.code"),
 		QStringLiteral("shell.mode.shaders"),
+		QStringLiteral("shell.mode.effects"),
 		QStringLiteral("shell.mode.build"),
 		QStringLiteral("shell.mode.settings"),
 		QStringLiteral("app.preferences"),

@@ -60,6 +60,9 @@
 #include "app/material_library_model.h"
 #include "app/material_preview_view.h"
 #include "app/material_workbench.h"
+#include "app/fx_preview_view.h"
+#include "app/fx_graph_view.h"
+#include "app/fx_workbench.h"
 #include "core/package_selection.h"
 
 #include "app/asset_views.h"
@@ -1013,6 +1016,7 @@ ApplicationShell::~ApplicationShell()
 	// The Materials page keeps its view through the shell's settings: save it
 	// now, while they exist, and let it call nothing back while it goes.
 	if (m_materialWorkbench) { m_materialWorkbench->detachHost(); }
+	if (m_fxWorkbench) { m_fxWorkbench->detachHost(); }
 	// Retire language callbacks while the shell's tabs and settings still exist.
 	retireCodeQuickInfo(tr("The studio is closing."), true);
 	retireCodeSignatureHelp();
@@ -1787,6 +1791,9 @@ void ApplicationShell::buildUi()
 	reportStartupStage(tr("Building the Shaders page"));
 	m_modeStack->addWidget(buildShadersPage());
 	timing.mark("shaders");
+	reportStartupStage(tr("Building the Effects page"));
+	m_modeStack->addWidget(buildEffectsPage());
+	timing.mark("effects");
 	reportStartupStage(tr("Building the Build page"));
 	m_modeStack->addWidget(buildBuildPage());
 	timing.mark("build");
@@ -8198,6 +8205,7 @@ bool ApplicationShell::confirmStagedPackageChangesHandled()
 	// Material texts are staged only when saved: asked about first, so the
 	// package question below covers what Save All stages.
 	if (!confirmMaterialEditsHandled(tr("Save them before continuing?"))) { return false; }
+	if (!confirmFxEditsHandled(tr("Save them before continuing?"))) { return false; }
 	if (!m_packageArchive.isOpen() || !m_packageStaging.isModified()) { return true; }
 	const auto answer = QMessageBox::question(this, tr("Save Package Draft?"),
 		tr("Package edits or undo history have changed. Save a draft before continuing?"),
@@ -8317,6 +8325,7 @@ void ApplicationShell::refreshPackageBrowser()
 	invalidatePaletteResolution();
 	m_packageBrowserKey = packageViewKey();
 	syncMaterialWorkbench();
+	syncFxWorkbench();
 
 	if (!m_packageArchive.isOpen()) {
 		m_packageSummary->setText(tr("No package loaded"));
@@ -17191,6 +17200,8 @@ QString modeIcon(StudioMode mode)
 		return QStringLiteral("code");
 	case StudioMode::Shaders:
 		return QStringLiteral("layers");
+	case StudioMode::Effects:
+		return QStringLiteral("effects");
 	case StudioMode::Build:
 		return QStringLiteral("hammer");
 	case StudioMode::Settings:
@@ -17218,6 +17229,8 @@ QString modeCommandId(StudioMode mode)
 		return QStringLiteral("shell.mode.code");
 	case StudioMode::Shaders:
 		return QStringLiteral("shell.mode.shaders");
+	case StudioMode::Effects:
+		return QStringLiteral("shell.mode.effects");
 	case StudioMode::Build:
 		return QStringLiteral("shell.mode.build");
 	case StudioMode::Settings:
@@ -17314,6 +17327,9 @@ QVector<StudioModeDescriptor> studioModeDescriptors()
 		{StudioMode::Shaders, ApplicationShell::tr("Materials"),
 			ApplicationShell::tr("Browse, preview and edit the textures, shaders and materials of idTech 1 to 4, as text or as nodes."),
 			modeIcon(StudioMode::Shaders)},
+		{StudioMode::Effects, ApplicationShell::tr("Effects"),
+			ApplicationShell::tr("Preview and edit Doom 3 FX/PRT, Quake 4 BSE and idTech 3 EFX effects in real-time 3D, with a stage timeline and node graph."),
+			modeIcon(StudioMode::Effects)},
 		{StudioMode::Build, ApplicationShell::tr("Build"),
 			ApplicationShell::tr("Run chained compiler pipelines, inspect artifacts, and launch the game."),
 			modeIcon(StudioMode::Build)},
@@ -18353,6 +18369,21 @@ void ApplicationShell::buildCommands()
 		[this]() {
 			if (m_materialWorkbench) {
 				m_materialWorkbench->chooseExportImage(false);
+			}
+		});
+	add(QStringLiteral("fx.new"), StudioCommandGroup::Tools, tr("New Visual E&ffect…"),
+		tr("Start a Doom 3 FX/PRT, Quake 4 BSE, Raven/CoD EFX or idTech 3 particle effect from a template."), QStringLiteral("effects"), false, false, false,
+		[this]() {
+			setMode(StudioMode::Effects);
+			if (m_fxWorkbench) {
+				m_fxWorkbench->showNewEffectDialog();
+			}
+		});
+	add(QStringLiteral("fx.exportPreview"), StudioCommandGroup::Tools, tr("Export FX 3D Preview…"),
+		tr("Render the active effect's 3D frame to a PNG."), QStringLiteral("export"), false, false, false,
+		[this]() {
+			if (m_fxWorkbench) {
+				m_fxWorkbench->chooseExportPreview(false);
 			}
 		});
 	registerLevelMaterialAnimationCommand();
@@ -20740,6 +20771,9 @@ void ApplicationShell::focusPagePrimaryWidget(StudioMode mode, bool leavingRail)
 	case StudioMode::Shaders:
 		target = m_advancedShaderGraph;
 		break;
+	case StudioMode::Effects:
+		target = m_fxWorkbench ? static_cast<QWidget*>(m_fxWorkbench->graphView()) : nullptr;
+		break;
 	case StudioMode::Build:
 		target = m_buildPipelineStages;
 		break;
@@ -20786,6 +20820,9 @@ void ApplicationShell::focusCurrentPageSearch()
 		break;
 	case StudioMode::Shaders:
 		field = m_shaderFilter;
+		break;
+	case StudioMode::Effects:
+		field = m_fxWorkbench ? m_fxWorkbench->filterField() : nullptr;
 		break;
 	case StudioMode::Settings:
 		field = m_settingsSearch;
@@ -21307,6 +21344,9 @@ void ApplicationShell::refreshSurfaceStates()
 		}
 	}
 	showContent(StudioMode::Shaders, hasShader || hasMaterials);
+	if (PageHeader* header = headerFor(StudioMode::Effects)) {
+		header->setSubtitle(m_fxWorkbench ? m_fxWorkbench->summary() : tr("No effect loaded"));
+	}
 
 	// Status strips only take space while they have something to say.
 	syncStatusStrip(m_levelMapState);
@@ -21835,6 +21875,8 @@ StudioMode ApplicationShell::modeForActivitySource(const QString& source) const
 		{QStringLiteral("package"), StudioMode::Packages},
 		{tr("package"), StudioMode::Packages},
 		{QStringLiteral("shader"), StudioMode::Shaders},
+		{QStringLiteral("effects"), StudioMode::Effects},
+		{QStringLiteral("fx"), StudioMode::Effects},
 		{QStringLiteral("sprite"), StudioMode::Textures},
 		{QStringLiteral("asset"), StudioMode::Textures},
 		{tr("asset"), StudioMode::Textures},
@@ -22060,6 +22102,8 @@ void ApplicationShell::redrawThreeDViews()
 			view->resetRendering();
 		} else if (auto* preview = qobject_cast<MaterialPreviewView*>(widget)) {
 			preview->resetRendering();
+		} else if (auto* fxPreview = qobject_cast<FxPreviewView*>(widget)) {
+			fxPreview->resetRendering();
 		}
 	}
 	const QList<MaterialLibraryModel*> models = findChildren<MaterialLibraryModel*>();
@@ -23879,6 +23923,12 @@ void ApplicationShell::openDroppedPath(const QString& path)
 	if (info.suffix().compare(QStringLiteral("mtr"), Qt::CaseInsensitive) == 0 && m_materialWorkbench) {
 		openMaterialScript(path);
 		setMode(StudioMode::Shaders);
+		return;
+	}
+	if ((suffix == QStringLiteral("fx") || suffix == QStringLiteral("efx") || suffix == QStringLiteral("particle")
+			|| (suffix == QStringLiteral("prt") && path.toLower().contains(QStringLiteral("particles"))))
+		&& m_fxWorkbench) {
+		openFxScript(path);
 		return;
 	}
 	openCodeFile(path);
@@ -32231,7 +32281,7 @@ void ApplicationShell::runSelfTest()
 	// up here rather than in front of a user.
 	const QVector<StudioMode> modes = {
 		StudioMode::Workspace, StudioMode::Levels, StudioMode::Models, StudioMode::Textures,
-		StudioMode::Audio, StudioMode::Packages, StudioMode::Code, StudioMode::Shaders,
+		StudioMode::Audio, StudioMode::Packages, StudioMode::Code, StudioMode::Shaders, StudioMode::Effects,
 		StudioMode::Build, StudioMode::Settings,
 	};
 	for (const StudioMode mode : modes) {

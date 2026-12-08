@@ -498,6 +498,19 @@ const QHash<QString, GlyphFunction>& glyphs()
 			p.line(19.0, 2.5, 19.0, 7.5);
 			p.line(16.5, 5.0, 21.5, 5.0);
 		});
+		g.insert(QStringLiteral("effects"), [](GlyphPainter& p) {
+			p.circle(12.0, 12.0, 3.2);
+			p.line(12.0, 3.0, 12.0, 6.2);
+			p.line(12.0, 17.8, 12.0, 21.0);
+			p.line(3.0, 12.0, 6.2, 12.0);
+			p.line(17.8, 12.0, 21.0, 12.0);
+			p.line(5.8, 5.8, 8.2, 8.2);
+			p.line(15.8, 15.8, 18.2, 18.2);
+			p.line(18.2, 5.8, 15.8, 8.2);
+			p.line(8.2, 15.8, 5.8, 18.2);
+			p.dot(19.5, 4.5, 1.15);
+			p.dot(4.5, 19.5, 1.15);
+		});
 		g.insert(QStringLiteral("palette"), [](GlyphPainter& p) {
 			QPainterPath blob;
 			blob.moveTo(12.0, 3.0);
@@ -1061,6 +1074,7 @@ QString canonicalIconName(const QString& name)
 		{QStringLiteral("report"), QStringLiteral("list")},
 		{QStringLiteral("inspector"), QStringLiteral("sidebar-right")},
 		{QStringLiteral("ai"), QStringLiteral("sparkle")},
+		{QStringLiteral("fx"), QStringLiteral("effects")},
 		{QStringLiteral("extension"), QStringLiteral("plugin")},
 		{QStringLiteral("zoom-fit"), QStringLiteral("frame")},
 		{QStringLiteral("fit"), QStringLiteral("frame")},

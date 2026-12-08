@@ -1190,6 +1190,13 @@ QVector<ShortcutDescriptor> shortcutDescriptors()
 			QStringLiteral("Ctrl+8"),
 			QCoreApplication::translate("SlopStudioSemantics", "Show the textures, shaders and materials surface.")),
 		shortcut(
+			QStringLiteral("mode-effects"),
+			QStringLiteral("shell.mode.effects"),
+			QCoreApplication::translate("SlopStudioSemantics", "Effects Mode"),
+			QStringLiteral("shell"),
+			QStringLiteral("Ctrl+Alt+E"),
+			QCoreApplication::translate("SlopStudioSemantics", "Show the visual effects studio with real-time 3D playback and node graph editing.")),
+		shortcut(
 			QStringLiteral("mode-build"),
 			QStringLiteral("shell.mode.build"),
 			QCoreApplication::translate("SlopStudioSemantics", "Build Mode"),

@@ -56,6 +56,8 @@ STAGES = [
     ("material_quake_frag", "material_quake.frag", "frag"),
     ("material_doom3_frag", "material_doom3.frag", "frag"),
     ("material_screen_frag", "material_screen.frag", "frag"),
+    ("fx_stage_vert", "fx_stage.vert", "vert"),
+    ("fx_stage_frag", "fx_stage.frag", "frag"),
 ]
 
 VULKAN_PREFIX = "#version 450\n#define SLOP_VULKAN 1\n"

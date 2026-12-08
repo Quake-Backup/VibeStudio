@@ -128,6 +128,7 @@ struct LevelShapeRequest;
 struct LevelBuildWorkspace;
 
 class MaterialWorkbench;
+class FxWorkbench;
 class LevelMaterialAnimator;
 struct MaterialMapUse;
 class MaterialTaskLane;
@@ -235,6 +236,7 @@ enum class StudioMode {
 	Packages,
 	Code,
 	Shaders,
+	Effects,
 	Build,
 	Settings,
 };
@@ -265,7 +267,7 @@ public:
 	// How many start-up stages the constructor reports through
 	// reportStartupStage() (app/studio_progress), so the start-up screen can
 	// show how far along it is. startup_progress_smoke_test keeps it honest.
-	[[nodiscard]] static constexpr int startupStageCount() { return 24; }
+	[[nodiscard]] static constexpr int startupStageCount() { return 25; }
 
 	// Opens a map, package, project folder, or text file the same way a drop
 	// onto the window would, so command-line paths behave like drag and drop.
@@ -478,6 +480,7 @@ private:
 	QWidget* buildPackagesPage();
 	QWidget* buildCodePage();
 	QWidget* buildShadersPage();
+	QWidget* buildEffectsPage();
 	QWidget* buildBuildPage();
 	QWidget* buildSettingsPage();
 	QWidget* buildSidePanel();
@@ -1770,6 +1773,11 @@ private:
 	void openMaterialScript(const QString& path);
 	void showMaterialsForImage(const QString& virtualPath);
 	void showMaterialNamed(const QString& name);
+	// Effects Studio workbench (app/fx_actions.cpp).
+	QWidget* buildFxWorkbench();
+	void syncFxWorkbench();
+	bool openFxScript(const QString& path);
+	bool confirmFxEditsHandled(const QString& question);
 	// The modeller's Show in Materials (app/model_browser_appearance.cpp): the
 	// shader or material a surface names, or its image in Textures when no
 	// material declares it.
@@ -2872,6 +2880,7 @@ private:
 	LoadingPane* m_advancedStudioState = nullptr;
 	QTreeWidget* m_advancedShaderGraph = nullptr;
 	MaterialWorkbench* m_materialWorkbench = nullptr;
+	FxWorkbench* m_fxWorkbench = nullptr;
 	LevelMaterialAnimator* m_levelMaterialAnimator = nullptr;
 	QString m_levelMaterialAnimatorKey;
 	// refreshLevelBaseReaders(): the loaded set, its key and the key loading.

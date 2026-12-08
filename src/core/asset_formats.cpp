@@ -56,6 +56,12 @@ const QVector<AssetFormatDescriptor>& assetFormats()
 			QT_TRANSLATE_NOOP("SlopStudioFormats", "Quake coloured lightmap (QLIT) and deluxemap (QLUX) header inspection."));
 		add("entity-definitions", "def,fgd,ent", "levels", K::Text, "text", "text");
 		add("shader", "shader", "shaders", K::Text, "text", "shader");
+		add("fx", "fx", "effects", K::Text, "document", "fx",
+			QT_TRANSLATE_NOOP("SlopStudioFormats", "Doom 3 FX declarations and Quake 4 BSE effect scripts with real-time 3D preview and node graph editing."));
+		add("efx", "efx", "effects", K::Text, "document", "efx",
+			QT_TRANSLATE_NOOP("SlopStudioFormats", "Raven idTech 3 (Jedi Knight II/Academy, SoF2) and Call of Duty EFX scripts with real-time 3D preview and node graph editing."));
+		add("idtech3-particle", "particle", "effects", K::Text, "document", "particle",
+			QT_TRANSLATE_NOOP("SlopStudioFormats", "Later idTech 3 particleSystem/ejector scripts (Tremulous, Unvanquished) with real-time 3D preview and node graph editing."));
 		for (const auto& entry : QVector<QPair<QByteArray, QStringList>>{
 			{"png", {"png"}}, {"jpeg", {"jpg", "jpeg"}}, {"bmp", {"bmp"}}, {"gif", {"gif"}},
 			{"tiff", {"tif", "tiff"}}, {"webp", {"webp"}}}) {

@@ -106,6 +106,7 @@ and choose **Navigation**: **Collapse to icons automatically** (the default),
 | **Packages** (<kbd>Ctrl</kbd>+<kbd>6</kbd>) | Browse, extract, stage and rebuild PAK, WAD, ZIP and PK3 packages | [Packages](packages.md) |
 | **Code** (<kbd>Ctrl</kbd>+<kbd>7</kbd>) | Scripts, configs, shader scripts and QuakeC, with highlighting and project-wide search | [Code and scripts](code.md) |
 | **Materials** (<kbd>Ctrl</kbd>+<kbd>8</kbd>) | Textures, Quake III shaders and Doom 3 materials with a live, animated preview, edited as text or as nodes | [Materials and shaders](materials.md) |
+| **Effects** (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>E</kbd>) | Doom 3 FX/PRT, Quake 4 BSE and idTech 3 EFX visual effects with real-time 3D playback, a stage timeline and a node graph | [Visual effects](effects.md) |
 | **Build** (<kbd>Ctrl</kbd>+<kbd>9</kbd>) | Compile pipelines, problems, artifacts, compiler tools and game launching | [Build and launch](build-and-launch.md) |
 | **Settings** (<kbd>Ctrl</kbd>+<kbd>0</kbd>) | First-run setup, appearance, language, accessibility, AI and extensions | [First-run setup](first-run.md) |
 

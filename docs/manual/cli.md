@@ -130,6 +130,7 @@ list, and `--json` adds whether each command supports `--json`, `--dry-run` and 
 | `texture` | Decoding, creating, editing, exporting, staging and generating textures |
 | `shader` | Quake III shader scripts |
 | `material` | Textures, shaders and materials of idTech 1 to 4: list, check, render, edit |
+| `fx` | Visual effects (Doom 3 FX/PRT, Quake 4 BSE, Raven/CoD EFX, idTech 3 particles): list, inspect, validate, 3D render, node graph edit, convert |
 | `render` | The 3D renderers: what each one found, a drawing test, and which one to use |
 | `sprite` | Doom and Quake sprite plans |
 | `code` | Code file lists, local language servers and format-preserving text saves |
