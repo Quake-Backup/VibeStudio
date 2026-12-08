@@ -46,7 +46,15 @@ The sidebar on the other side has four pages: **Summary** lists frames,
 surfaces, tags, vertex and triangle counts, animations and skin paths;
 **Skin** changes the preview's materials; **Metadata** shows header fields and
 raw details; and **Skeleton** lists the joints, skeletal clips and companion
-files of skeletal models.
+files of skeletal models. On narrower windows the **Models** browser sidebar
+folds automatically to its tab strip so the 3D viewport keeps room.
+
+When the **Mesh Editor** is open as a tab inside **Models**, its menus sit in
+a compact **Menu** button on the editor header, the **Outliner** includes a
+collapsible **Scene** tree (surfaces, frames, tags, collision and joints) above
+components, and **Assemble** groups its actions into **Open**, **Save**,
+**Bake & Export** and **Publish** menus beside a foldable **Part** / **Options**
+sidebar.
 
 ## Supported formats
 

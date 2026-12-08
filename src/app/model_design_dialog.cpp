@@ -23,6 +23,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPainter>
 #include <QPushButton>
@@ -32,6 +33,7 @@
 #include <QTabBar>
 #include <QTabWidget>
 #include <QToolBar>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -46,6 +48,8 @@ ModelDesignDialog::ModelDesignDialog(QWidget* parent) : QDialog(parent)
 	setAccessibleName(QCoreApplication::translate("SlopStudioModelDesignDialog", "Model design editor"));
 	setAttribute(Qt::WA_DeleteOnClose);
 	auto* layout = new QVBoxLayout(this);
+	layout->setContentsMargins(6, 4, 6, 4);
+	layout->setSpacing(4);
 	auto* tools = new QToolBar(QCoreApplication::translate("SlopStudioModelDesignDialog", "Model design actions"));
 	tools->setAccessibleName(QCoreApplication::translate("SlopStudioModelDesignDialog", "Model design actions"));
 	tools->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
@@ -71,10 +75,27 @@ ModelDesignDialog::ModelDesignDialog(QWidget* parent) : QDialog(parent)
 	addAction(m_undoAction);
 	addAction(m_redoAction);
 	tools->addSeparator();
-	m_exportMd3 = action(QStringLiteral("export"), QCoreApplication::translate("SlopStudioModelDesignDialog", "Export MD3…"), QStringLiteral("exportDesignMd3"),
-	                     [this]() { exportDesign(QStringLiteral("md3")); });
-	m_exportObj = action(QStringLiteral("export"), QCoreApplication::translate("SlopStudioModelDesignDialog", "Export OBJ…"), QStringLiteral("exportDesignObj"),
-	                     [this]() { exportDesign(QStringLiteral("obj")); });
+	m_exportMd3 = new QAction(studioIcon(QStringLiteral("export")), QCoreApplication::translate("SlopStudioModelDesignDialog", "Export MD3…"), this);
+	m_exportMd3->setObjectName(QStringLiteral("exportDesignMd3"));
+	connect(m_exportMd3, &QAction::triggered, this, [this]() { exportDesign(QStringLiteral("md3")); });
+	addAction(m_exportMd3);
+	m_exportObj = new QAction(studioIcon(QStringLiteral("export")), QCoreApplication::translate("SlopStudioModelDesignDialog", "Export OBJ…"), this);
+	m_exportObj->setObjectName(QStringLiteral("exportDesignObj"));
+	connect(m_exportObj, &QAction::triggered, this, [this]() { exportDesign(QStringLiteral("obj")); });
+	addAction(m_exportObj);
+	auto* exportButton = new QToolButton(tools);
+	exportButton->setObjectName(QStringLiteral("exportDesignMenu"));
+	exportButton->setIcon(studioIcon(QStringLiteral("export")));
+	exportButton->setText(QCoreApplication::translate("SlopStudioModelDesignDialog", "Export"));
+	exportButton->setAccessibleName(QCoreApplication::translate("SlopStudioModelDesignDialog", "Export model design"));
+	exportButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+	exportButton->setPopupMode(QToolButton::InstantPopup);
+	exportButton->setFocusPolicy(Qt::StrongFocus);
+	auto* exportMenu = new QMenu(exportButton);
+	exportMenu->addAction(m_exportMd3);
+	exportMenu->addAction(m_exportObj);
+	exportButton->setMenu(exportMenu);
+	tools->addWidget(exportButton);
 	m_stageAction = action(QStringLiteral("package"), QCoreApplication::translate("SlopStudioModelDesignDialog", "Stage in Package"),
 	                       QStringLiteral("stageModelDesign"), [this]() { stage(false); });
 	m_placeAction = action(QStringLiteral("map"), QCoreApplication::translate("SlopStudioModelDesignDialog", "Stage and Place"),
@@ -101,11 +122,13 @@ ModelDesignDialog::ModelDesignDialog(QWidget* parent) : QDialog(parent)
 	m_contextLabel->setWordWrap(true);
 	m_contextLabel->setTextFormat(Qt::PlainText);
 	m_contextLabel->setAccessibleName(QCoreApplication::translate("SlopStudioModelDesignDialog", "Model design project context"));
+	m_contextLabel->hide();
 	layout->addWidget(m_contextLabel);
 	auto* splitter = createSplitter(Qt::Horizontal, QStringLiteral("designWorkbench"), QCoreApplication::translate("SlopStudioModelDesignDialog", "Model design layout"));
 	auto* partPanel = new QWidget;
 	auto* partLayout = new QVBoxLayout(partPanel);
 	partLayout->setContentsMargins(0, 0, 0, 0);
+	partLayout->setSpacing(4);
 	m_parts = new QListWidget;
 	m_parts->setObjectName(QStringLiteral("designParts"));
 	m_parts->setAccessibleName(QCoreApplication::translate("SlopStudioModelDesignDialog", "Model parts"));
@@ -114,7 +137,7 @@ ModelDesignDialog::ModelDesignDialog(QWidget* parent) : QDialog(parent)
 	partLayout->addWidget(m_parts, 1);
 	auto* partTools = new QToolBar(QCoreApplication::translate("SlopStudioModelDesignDialog", "Part actions"));
 	partTools->setAccessibleName(QCoreApplication::translate("SlopStudioModelDesignDialog", "Part actions"));
-	partTools->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+	partTools->setToolButtonStyle(Qt::ToolButtonIconOnly);
 	const QStringList primitiveIds{QStringLiteral("box"), QStringLiteral("cylinder"), QStringLiteral("plane")};
 	const QStringList primitiveIcons{QStringLiteral("cube"), QStringLiteral("shape-cylinder"), QStringLiteral("patch-plane")};
 	const QStringList primitiveNames{QCoreApplication::translate("SlopStudioModelDesignDialog", "Box"),
@@ -125,17 +148,15 @@ ModelDesignDialog::ModelDesignDialog(QWidget* parent) : QDialog(parent)
 		add->setToolTip(QCoreApplication::translate("SlopStudioModelDesignDialog", "Add a %1 part").arg(primitiveNames[i]));
 		connect(add, &QAction::triggered, this, [this, id = primitiveIds[i]]() { addPart(id); });
 	}
+	partTools->addSeparator();
+	auto* dupAct = partTools->addAction(studioIcon(QStringLiteral("copy")), QCoreApplication::translate("SlopStudioModelDesignDialog", "Duplicate"));
+	dupAct->setToolTip(QCoreApplication::translate("SlopStudioModelDesignDialog", "Duplicate the selected part"));
+	connect(dupAct, &QAction::triggered, this, [this]() { duplicatePart(); });
+	auto* remAct = partTools->addAction(studioIcon(QStringLiteral("trash")), QCoreApplication::translate("SlopStudioModelDesignDialog", "Remove"));
+	remAct->setToolTip(QCoreApplication::translate("SlopStudioModelDesignDialog", "Remove the selected part"));
+	connect(remAct, &QAction::triggered, this, [this]() { removePart(); });
 	partLayout->addWidget(partTools);
 	makeToolbarFocusable(partTools);
-	auto* editTools = new QToolBar(QCoreApplication::translate("SlopStudioModelDesignDialog", "Part management"));
-	editTools->setAccessibleName(QCoreApplication::translate("SlopStudioModelDesignDialog", "Part management"));
-	editTools->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-	connect(editTools->addAction(studioIcon(QStringLiteral("copy")), QCoreApplication::translate("SlopStudioModelDesignDialog", "Duplicate")), &QAction::triggered, this,
-	        [this]() { duplicatePart(); });
-	connect(editTools->addAction(studioIcon(QStringLiteral("trash")), QCoreApplication::translate("SlopStudioModelDesignDialog", "Remove")), &QAction::triggered, this,
-	        [this]() { removePart(); });
-	partLayout->addWidget(editTools);
-	makeToolbarFocusable(editTools);
 	splitter->addWidget(partPanel);
 	auto* previewPanel = new QWidget;
 	auto* previewLayout = new QVBoxLayout(previewPanel);
@@ -232,7 +253,7 @@ ModelDesignDialog::ModelDesignDialog(QWidget* parent) : QDialog(parent)
 		rowLayout->setSpacing(3);
 		const QStringList axisKeys{QStringLiteral("x"), QStringLiteral("y"), QStringLiteral("z")};
 		for (int i = 0; i < 3; ++i) {
-			auto* spin = new QDoubleSpinBox;
+			auto* spin = new StudioCleanDoubleSpinBox;
 			fields[i] = spin;
 			spin->setRange(minimum, maximum);
 			spin->setSingleStep(8);
@@ -253,7 +274,7 @@ ModelDesignDialog::ModelDesignDialog(QWidget* parent) : QDialog(parent)
 	vector(QCoreApplication::translate("SlopStudioModelDesignDialog", "Part position"), QStringLiteral("designOrigin"), m_origin, -10000,
 	       10000);
 	const auto scalar = [&](const QString& label, const QString& id, double minimum, double maximum, double step) {
-		auto* spin = new QDoubleSpinBox;
+		auto* spin = new StudioCleanDoubleSpinBox;
 		spin->setObjectName(id);
 		spin->setDecimals(2);
 		spin->setRange(minimum, maximum);
@@ -265,10 +286,13 @@ ModelDesignDialog::ModelDesignDialog(QWidget* parent) : QDialog(parent)
 	};
 	m_roll = scalar(QCoreApplication::translate("SlopStudioModelDesignDialog", "X rotation (roll)"), QStringLiteral("designRoll"), -36000,
 	                36000, 15);
+	styleAxisSpinBox(m_roll, QStringLiteral("x"), QString(), 2);
 	m_pitch = scalar(QCoreApplication::translate("SlopStudioModelDesignDialog", "Y rotation (pitch)"), QStringLiteral("designPitch"),
 	                 -36000, 36000, 15);
+	styleAxisSpinBox(m_pitch, QStringLiteral("y"), QString(), 2);
 	m_yaw = scalar(QCoreApplication::translate("SlopStudioModelDesignDialog", "Z rotation (yaw)"), QStringLiteral("designYaw"), -36000,
 	               36000, 15);
+	styleAxisSpinBox(m_yaw, QStringLiteral("z"), QString(), 2);
 	for (auto* angle : {m_roll, m_pitch, m_yaw}) {
 		angle->setSuffix(QCoreApplication::translate("SlopStudioModelDesignDialog", "°"));
 		angle->setToolTip(
@@ -680,6 +704,7 @@ void ModelDesignDialog::refreshContext()
 	    QCoreApplication::translate("SlopStudioModelDesignDialog", "Package: %1 · Level: %2")
 	        .arg(state.packagePath.isEmpty() ? QCoreApplication::translate("SlopStudioModelDesignDialog", "none") : state.packagePath,
 	             state.mapPath.isEmpty() ? QCoreApplication::translate("SlopStudioModelDesignDialog", "none") : state.mapPath));
+	m_contextLabel->setVisible(!property("studioShellEmbedded").toBool() && (!state.packagePath.isEmpty() || !state.mapPath.isEmpty()));
 	m_stageAction->setEnabled(m_exportMd3->isEnabled() && state.canStage && bool(handoff));
 	m_placeAction->setEnabled(m_exportMd3->isEnabled() && state.canStage && state.canPlace && bool(handoff));
 	// Materials come from the open package; without one there is nothing to show.
@@ -696,7 +721,7 @@ void ModelDesignDialog::refreshContext()
 void ModelDesignDialog::changeEvent(QEvent* event)
 {
 	QDialog::changeEvent(event);
-	if (event->type() == QEvent::ActivationChange && isActiveWindow()) {
+	if ((event->type() == QEvent::ActivationChange && isActiveWindow()) || event->type() == QEvent::DynamicPropertyChange) {
 		refreshContext();
 	}
 }

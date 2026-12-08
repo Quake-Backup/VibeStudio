@@ -123,9 +123,16 @@ change the map in memory; save it in **Levels** afterwards (see
   it crosses the canvas and resumes where the pointer comes back.
   **Mirror** repeats strokes across the centre lines, and with a graphics
   tablet **Pen pressure sets brush width**.
-- **Colours**: the paint colour and a **Secondary color**, used by right-click
-  painting and as the gradient's end; **Swap Colors** exchanges them and
-  **Recent colors** keeps the last eight.
+- **Colours**: click any colour swatch (primary, **Secondary color**, or
+  **Color to replace** under **Adjust**) to open a non-blocking colour picker
+  popover with a 2D saturation/value plane, hue and alpha sliders, hex input,
+  **Recent colors**, sampled game-palette swatches, and a **System…** fallback.
+  **Swap Colors** exchanges the primary and secondary colours.
+- **Active layer footer**: the footer below the canvas displays the active
+  layer name and layer count; click it to jump straight to **Layers**.
+- **Texture Recovery**: configure automatic texture checkpoints and their
+  interval under **Recovery** in the editor or in **Settings** >
+  **Appearance and Language** > **Texture Recovery**.
 - **Adjust**: brightness, contrast, hue, saturation, lightness, gamma,
   posterize, invert and greyscale; **Blur**, **Sharpen**, **Add noise**,
   **Emboss** and **Find edges**; **Make Seamless** for tiling textures; and

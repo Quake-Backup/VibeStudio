@@ -196,12 +196,13 @@ AudioEditorDialog::AudioEditorDialog(QWidget* parent, std::unique_ptr<AudioPlayb
 	m_source->setWordWrap(true);
 	m_source->setAccessibleName(tr("Audio source"));
 	layout->addWidget(m_source);
-	auto* files = new QToolBar(tr("Audio file and history commands"));
+	auto* files = new QToolBar(tr("Audio file and editing commands"));
+	files->setObjectName(QStringLiteral("audioEditorCommandBar"));
 	files->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
 	layout->addWidget(files);
-	const auto action = [this](QToolBar* bar, const QString& label, const QString& name, const QString& icon,
-	                           const QKeySequence& shortcut, auto callback) {
-		auto* item = bar->addAction(studioIcon(icon), label);
+	const auto makeAction = [this](const QString& label, const QString& name, const QString& icon,
+	                               const QKeySequence& shortcut, auto callback) {
+		auto* item = new QAction(studioIcon(icon), label, this);
 		item->setObjectName(name);
 		item->setShortcut(shortcut);
 		item->setShortcutContext(Qt::WidgetWithChildrenShortcut);
@@ -209,62 +210,123 @@ AudioEditorDialog::AudioEditorDialog(QWidget* parent, std::unique_ptr<AudioPlayb
 		connect(item, &QAction::triggered, this, callback);
 		return item;
 	};
-	m_new = action(files, tr("New…"), QStringLiteral("audioEditorNew"), QStringLiteral("new"),
-	               QKeySequence::New, [this]() { chooseNew(); });
-	m_open = action(files, tr("Open…"), QStringLiteral("audioEditorOpen"), QStringLiteral("folder-open"),
-	                QKeySequence::Open, [this]() { chooseFile(); });
-	m_save = action(files, tr("Save Project"), QStringLiteral("audioEditorSave"), QStringLiteral("save"),
-	                QKeySequence::Save, [this]() { chooseProjectSave(); });
-	m_saveAs = action(files, tr("Save As…"), QStringLiteral("audioEditorSaveAs"), QStringLiteral("save-as"),
-	                  QKeySequence::SaveAs, [this]() { chooseProjectSave(true); });
-	m_export =
-	    action(files, tr("Export Audio…"), QStringLiteral("audioEditorExport"), QStringLiteral("export"),
-	           QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_E), [this]() { chooseExport(); });
+	const auto action = [&](QToolBar* bar, const QString& label, const QString& name, const QString& icon,
+	                        const QKeySequence& shortcut, auto callback) {
+		auto* item = makeAction(label, name, icon, shortcut, callback);
+		bar->addAction(item);
+		return item;
+	};
+	const auto addPopupButton = [&](QToolBar* bar, const QString& title, const QString& id, const QString& icon,
+	                                QAction* defaultAct, QToolButton::ToolButtonPopupMode mode) {
+		auto* button = new QToolButton(bar);
+		button->setObjectName(id);
+		button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+		button->setPopupMode(mode);
+		auto* popup = new QMenu(button);
+		if (defaultAct) {
+			button->setDefaultAction(defaultAct);
+		} else {
+			button->setText(title);
+			if (!icon.isEmpty()) {
+				button->setIcon(studioIcon(icon));
+			}
+		}
+		button->setAccessibleName(title);
+		button->setMenu(popup);
+		bar->addWidget(button);
+		return popup;
+	};
+
+	m_new = makeAction(tr("New…"), QStringLiteral("audioEditorNew"), QStringLiteral("new"), QKeySequence::New,
+	                   [this]() { chooseNew(); });
+	m_open = makeAction(tr("Open…"), QStringLiteral("audioEditorOpen"), QStringLiteral("folder-open"),
+	                    QKeySequence::Open, [this]() { chooseFile(); });
+	m_recover = makeAction(tr("Recoveries…"), QStringLiteral("audioEditorRecover"), QStringLiteral("history"), {},
+	                       [this]() { chooseRecovery(); });
+	auto* openMenu = addPopupButton(files, tr("Open"), QStringLiteral("audioEditorOpenMenu"),
+	                                QStringLiteral("folder-open"), m_open, QToolButton::MenuButtonPopup);
+	openMenu->addAction(m_new);
+	openMenu->addAction(m_open);
+	openMenu->addSeparator();
+	openMenu->addAction(m_recover);
+
+	m_save = makeAction(tr("Save Project"), QStringLiteral("audioEditorSave"), QStringLiteral("save"),
+	                    QKeySequence::Save, [this]() { chooseProjectSave(); });
+	m_saveAs = makeAction(tr("Save As…"), QStringLiteral("audioEditorSaveAs"), QStringLiteral("save-as"),
+	                      QKeySequence::SaveAs, [this]() { chooseProjectSave(true); });
+	auto* saveMenu = addPopupButton(files, tr("Save"), QStringLiteral("audioEditorSaveMenu"), QStringLiteral("save"),
+	                                m_save, QToolButton::MenuButtonPopup);
+	saveMenu->addAction(m_save);
+	saveMenu->addAction(m_saveAs);
+
+	m_export = action(files, tr("Export Audio…"), QStringLiteral("audioEditorExport"), QStringLiteral("export"),
+	                  QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_E), [this]() { chooseExport(); });
 	m_export->setToolTip(tr("Export WAV or a game sound preset. Review cue and "
 	                        "loop compatibility in the export settings."));
 	m_toSession = action(files, tr("To Session"), QStringLiteral("audioEditorToSession"), QStringLiteral("audio"), {},
-		[this]() { if (!isBusy() && clip().frameCount() > 0) { Q_EMIT sessionRequested(projectSnapshot()); } });
+	                     [this]() { if (!isBusy() && clip().frameCount() > 0) { Q_EMIT sessionRequested(projectSnapshot()); } });
 	m_toSession->setToolTip(tr("Add a copy of this document as an independently editable clip in the multitrack session."));
 	files->addSeparator();
 	m_undoAction = action(files, tr("Undo"), QStringLiteral("audioEditorUndo"), QStringLiteral("undo"),
 	                      QKeySequence::Undo, [this]() { undo(); });
 	m_redoAction = action(files, tr("Redo"), QStringLiteral("audioEditorRedo"), QStringLiteral("redo"),
 	                      QKeySequence::Redo, [this]() { redo(); });
-	m_recover = action(files, tr("Recoveries…"), QStringLiteral("audioEditorRecover"),
-	                   QStringLiteral("history"), {}, [this]() { chooseRecovery(); });
-
-	auto* edits = new QToolBar(tr("Audio editing commands"));
-	edits->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-	layout->addWidget(edits);
-	m_cut = action(edits, tr("Cut"), QStringLiteral("audioEditorCut"), QStringLiteral("cut"), {},
+	files->addSeparator();
+	m_cut = action(files, tr("Cut"), QStringLiteral("audioEditorCut"), QStringLiteral("cut"), {},
 	               [this]() { copySelection(true); });
-	m_copy = action(edits, tr("Copy"), QStringLiteral("audioEditorCopy"), QStringLiteral("copy"), {},
+	m_copy = action(files, tr("Copy"), QStringLiteral("audioEditorCopy"), QStringLiteral("copy"), {},
 	                [this]() { copySelection(); });
-	m_paste = action(edits, tr("Paste"), QStringLiteral("audioEditorPaste"), QStringLiteral("paste"), {},
+	m_paste = action(files, tr("Paste"), QStringLiteral("audioEditorPaste"), QStringLiteral("paste"), {},
 	                 [this]() { pasteSelection(); });
 	m_copy->setToolTip(tr("Copy selected float samples to the shared SlopStudio audio clipboard."));
 	m_paste->setToolTip(tr("Replace the selection, or insert at the cursor. Rate "
 	                       "and channel count must match."));
-	edits->addSeparator();
-	const auto edit = [this, edits](const QString& label, const QString& id) {
-		auto* item = edits->addAction(label);
+	files->addSeparator();
+	auto* editMenu = addPopupButton(files, tr("Edit"), QStringLiteral("audioEditorEditMenu"), QStringLiteral("edit"),
+	                                nullptr, QToolButton::InstantPopup);
+	const auto edit = [this, editMenu](const QString& label, const QString& id) {
+		auto* item = editMenu->addAction(label);
 		item->setObjectName(QStringLiteral("audioEdit-") + id);
 		item->setToolTip(tr("Apply %1 to the selected frames.").arg(label));
+		addAction(item);
 		connect(item, &QAction::triggered, this, [this, id]() { applyEdit(id); });
 		m_edits << item;
 	};
 	edit(tr("Trim"), QStringLiteral("trim"));
 	edit(tr("Delete"), QStringLiteral("delete"));
+	editMenu->addSeparator();
 	edit(tr("Fade In"), QStringLiteral("fade-in"));
 	edit(tr("Fade Out"), QStringLiteral("fade-out"));
-	auto* effects = new QToolButton;
+	editMenu->addSeparator();
+	edit(tr("Select All"), QStringLiteral("select-all"));
+	m_markers = makeAction(tr("Markers…"), QStringLiteral("audioEditorMarkers"), QStringLiteral("edit"), {},
+	                       [this]() { chooseMarkers(); });
+	m_markers->setToolTip(tr("Edit named cue positions and one forward loop. "
+	                         "Changes support undo and recovery."));
+	m_selectLoop = makeAction(tr("Select Loop"), QStringLiteral("audioEditorSelectLoop"), QStringLiteral("repeat"), {},
+	                          [this]() {
+		                          if (m_state.clip.markers.loop) {
+			                          setSelection(m_state.clip.markers.loop->first, m_state.clip.markers.loop->end);
+			                          m_waveform->zoomToSelection();
+		                          }
+	                          });
+	m_selectLoop->setToolTip(tr("Select and show the authored loop range. Play "
+	                            "and Loop audition this range."));
+	editMenu->addSeparator();
+	editMenu->addAction(m_markers);
+	editMenu->addAction(m_selectLoop);
+
+	auto* effects = new QToolButton(files);
 	effects->setText(tr("Effects"));
+	effects->setIcon(studioIcon(QStringLiteral("sliders")));
+	effects->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
 	effects->setAccessibleName(tr("Audio effects"));
 	effects->setPopupMode(QToolButton::InstantPopup);
 	auto* menu = new QMenu(effects);
 	const auto effect = [this, menu](const QString& label, const QString& id, bool parameter = false) {
 		auto* item = menu->addAction(label);
 		item->setObjectName(QStringLiteral("audioEdit-") + id);
+		addAction(item);
 		m_edits << item;
 		connect(item, &QAction::triggered, this, [this, id, label, parameter]() {
 			double value = 0;
@@ -293,15 +355,18 @@ AudioEditorDialog::AudioEditorDialog(QWidget* parent, std::unique_ptr<AudioPlayb
 	m_resample->setObjectName(QStringLiteral("audioEditorResample"));
 	m_resample->setToolTip(tr("Change the whole sound's sample rate while "
 	                          "preserving its pitch and duration."));
+	addAction(m_resample);
 	connect(m_resample, &QAction::triggered, this, &AudioEditorDialog::chooseSampleRate);
 	menu->addSeparator();
 	m_mix = menu->addAction(tr("Mix Clipboard at Selection Start"));
 	m_mix->setObjectName(QStringLiteral("audioEditorMix"));
 	m_mix->setToolTip(tr("Add every clipboard frame at the selection start; extend the sound "
 	                     "when needed. Float headroom is retained."));
+	addAction(m_mix);
 	connect(m_mix, &QAction::triggered, this, [this]() { pasteSelection(true); });
 	m_insertSilence = menu->addAction(tr("Insert Silence…"));
 	m_insertSilence->setObjectName(QStringLiteral("audioEditorInsertSilence"));
+	addAction(m_insertSilence);
 	connect(m_insertSilence, &QAction::triggered, this, [this]() {
 		bool accepted = false;
 		const int maximum = static_cast<int>(AudioSampleLimit / std::max(1, m_state.clip.channels) -
@@ -314,27 +379,12 @@ AudioEditorDialog::AudioEditorDialog(QWidget* parent, std::unique_ptr<AudioPlayb
 		}
 	});
 	effects->setMenu(menu);
-	edits->addWidget(effects);
-	edit(tr("Select All"), QStringLiteral("select-all"));
-	m_analyze = action(edits, tr("Analyze…"), QStringLiteral("audioEditorAnalyze"),
+	files->addWidget(effects);
+	m_analyze = action(files, tr("Analyze…"), QStringLiteral("audioEditorAnalyze"),
 	                   QStringLiteral("waveform"), {}, [this]() { reviewAnalysisChannels(); });
 	m_analyze->setToolTip(tr("Measure sample and true peak, integrated loudness, RMS, DC offset, and full-scale "
 	                         "samples for the selection, or the whole "
 	                         "sound when there is no selection."));
-	m_markers = action(edits, tr("Markers…"), QStringLiteral("audioEditorMarkers"), QStringLiteral("edit"),
-	                   {}, [this]() { chooseMarkers(); });
-	m_markers->setToolTip(tr("Edit named cue positions and one forward loop. "
-	                         "Changes support undo and recovery."));
-	m_selectLoop =
-	    action(edits, tr("Select Loop"), QStringLiteral("audioEditorSelectLoop"), QStringLiteral("repeat"),
-	           {}, [this]() {
-		           if (m_state.clip.markers.loop) {
-			           setSelection(m_state.clip.markers.loop->first, m_state.clip.markers.loop->end);
-			           m_waveform->zoomToSelection();
-		           }
-	           });
-	m_selectLoop->setToolTip(tr("Select and show the authored loop range. Play "
-	                            "and Loop audition this range."));
 
 	m_summary = new QLabel;
 	m_summary->setObjectName(QStringLiteral("audioEditorSummary"));
@@ -350,9 +400,30 @@ AudioEditorDialog::AudioEditorDialog(QWidget* parent, std::unique_ptr<AudioPlayb
 
 	m_waveform = new AudioWaveformView;
 	m_waveform->setObjectName(QStringLiteral("audioEditorWaveform"));
-	m_viewControls = new QToolBar(tr("Waveform view commands"));
+	m_viewControls = new QToolBar(tr("Waveform transport and view commands"));
 	m_viewControls->setObjectName(QStringLiteral("viewportToolBar"));
 	m_viewControls->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+	m_play = action(m_viewControls, tr("Play Selection"), QStringLiteral("audioEditorPlay"),
+	                QStringLiteral("play"), QKeySequence(Qt::Key_Space), [this]() { play(); });
+	// Space belongs to text fields and focused buttons elsewhere in the dialog.
+	removeAction(m_play);
+	m_waveform->addAction(m_play);
+	m_play->setShortcutContext(Qt::WidgetShortcut);
+	m_stop = action(m_viewControls, tr("Stop"), QStringLiteral("audioEditorStop"), QStringLiteral("stop"), {},
+	                [this]() { stopPlayback(); });
+	m_loop = new QCheckBox(tr("Loop"));
+	m_loop->setObjectName(QStringLiteral("audioPlaybackLoop"));
+	m_loop->setAccessibleName(tr("Loop edited playback"));
+	m_viewControls->addWidget(m_loop);
+	m_volume = new QSlider(Qt::Horizontal);
+	m_volume->setObjectName(QStringLiteral("audioPlaybackVolume"));
+	m_volume->setRange(0, 100);
+	m_volume->setValue(70);
+	m_volume->setMaximumWidth(110);
+	m_volume->setAccessibleName(tr("Edited audio playback volume"));
+	m_volume->setToolTip(tr("Playback volume in percent; does not change exported samples."));
+	m_viewControls->addWidget(m_volume);
+	m_viewControls->addSeparator();
 	const auto viewAction = [&](const QString& text, const QString& name, const QString& icon,
 	                            const QKeySequence& shortcut, auto callback) {
 		auto* item = action(m_viewControls, text, name, icon, shortcut, callback);
@@ -370,6 +441,11 @@ AudioEditorDialog::AudioEditorDialog(QWidget* parent, std::unique_ptr<AudioPlayb
 	m_zoomSelection =
 	    viewAction(tr("Fit Selection"), QStringLiteral("audioZoomSelection"), QStringLiteral("selection"), {},
 	               [this]() { m_waveform->zoomToSelection(); });
+	m_viewControls->addSeparator();
+	m_clock = new QLabel;
+	m_clock->setObjectName(QStringLiteral("audioPlaybackPosition"));
+	m_clock->setAccessibleName(tr("Edited audio playback position"));
+	m_viewControls->addWidget(m_clock);
 	waveLayout->addWidget(m_viewControls);
 	waveLayout->addWidget(m_waveform, 1);
 	m_pan = new QScrollBar(Qt::Horizontal);
@@ -377,10 +453,6 @@ AudioEditorDialog::AudioEditorDialog(QWidget* parent, std::unique_ptr<AudioPlayb
 	m_pan->setAccessibleName(tr("Waveform first visible frame"));
 	m_pan->setLayoutDirection(Qt::LeftToRight);
 	waveLayout->addWidget(m_pan);
-	m_viewRange = new QLabel;
-	m_viewRange->setWordWrap(true);
-	m_viewRange->setAccessibleName(tr("Visible audio frame range"));
-	waveLayout->addWidget(m_viewRange);
 	connect(m_pan, &QScrollBar::valueChanged, this,
 	        [this](int first) { m_waveform->panFrames(first - m_waveform->visibleStart()); });
 	connect(m_waveform, &AudioWaveformView::viewChanged, this, [this]() { refreshView(); });
@@ -421,35 +493,9 @@ AudioEditorDialog::AudioEditorDialog(QWidget* parent, std::unique_ptr<AudioPlayb
 	connect(m_end, &QSpinBox::valueChanged, this,
 	        [this](int value) { setSelection(std::min<qint64>(value, m_state.first), value); });
 
-	auto* transport = new QToolBar(tr("Edited audio playback"));
-	transport->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-	m_play = action(transport, tr("Play Selection"), QStringLiteral("audioEditorPlay"),
-	                QStringLiteral("play"), QKeySequence(Qt::Key_Space), [this]() { play(); });
-	// Space belongs to text fields and focused buttons elsewhere in the dialog.
-	removeAction(m_play);
-	m_waveform->addAction(m_play);
-	m_play->setShortcutContext(Qt::WidgetShortcut);
-	m_stop = action(transport, tr("Stop"), QStringLiteral("audioEditorStop"), QStringLiteral("stop"), {},
-	                [this]() { stopPlayback(); });
-	m_loop = new QCheckBox(tr("Loop"));
-	m_loop->setObjectName(QStringLiteral("audioPlaybackLoop"));
-	m_loop->setAccessibleName(tr("Loop edited playback"));
-	transport->addWidget(m_loop);
-	m_volume = new QSlider(Qt::Horizontal);
-	m_volume->setObjectName(QStringLiteral("audioPlaybackVolume"));
-	m_volume->setRange(0, 100);
-	m_volume->setValue(70);
-	m_volume->setMaximumWidth(130);
-	m_volume->setAccessibleName(tr("Edited audio playback volume"));
-	m_volume->setToolTip(tr("Playback volume in percent; does not change exported samples."));
-	transport->addWidget(m_volume);
-	m_clock = new QLabel;
-	m_clock->setObjectName(QStringLiteral("audioPlaybackPosition"));
-	m_clock->setWordWrap(true);
-	m_clock->setAccessibleName(tr("Edited audio playback position"));
-	waveLayout->addWidget(transport);
-	waveLayout->addWidget(m_clock);
 	auto* seekRow = new QHBoxLayout;
+	seekRow->setContentsMargins(0, 0, 0, 0);
+	seekRow->setSpacing(6);
 	m_seek = new QSlider(Qt::Horizontal);
 	m_seek->setObjectName(QStringLiteral("audioPlaybackSeek"));
 	m_seek->setAccessibleName(tr("Seek within the current audio audition"));
@@ -463,14 +509,16 @@ AudioEditorDialog::AudioEditorDialog(QWidget* parent, std::unique_ptr<AudioPlayb
 	m_seekFrame->setKeyboardTracking(false);
 	m_seekFrame->setGroupSeparatorShown(true);
 	m_seekFrame->setToolTip(m_seek->toolTip());
-	seekRow->addWidget(m_seek, 1);
-	seekRow->addWidget(m_seekFrame);
-	auto* seekForm = new QFormLayout;
-	seekForm->setRowWrapPolicy(QFormLayout::WrapLongRows);
 	auto* seekLabel = new QLabel(tr("Playback &frame"));
 	seekLabel->setBuddy(m_seekFrame);
-	seekForm->addRow(seekLabel, seekRow);
-	waveLayout->addLayout(seekForm);
+	m_viewRange = new QLabel;
+	m_viewRange->setWordWrap(true);
+	m_viewRange->setAccessibleName(tr("Visible audio frame range"));
+	seekRow->addWidget(seekLabel);
+	seekRow->addWidget(m_seek, 1);
+	seekRow->addWidget(m_seekFrame);
+	waveLayout->addLayout(seekRow);
+	waveLayout->addWidget(m_viewRange);
 	m_playback = new AudioPlayback(this, std::move(playbackBackend));
 	connect(m_playback, &AudioPlayback::changed, this, &AudioEditorDialog::refreshPlayback);
 	connect(m_playback, &AudioPlayback::positionChanged, this, [this](qint64 frame) {
@@ -496,8 +544,9 @@ AudioEditorDialog::AudioEditorDialog(QWidget* parent, std::unique_ptr<AudioPlayb
 	                      "and export remain available."));
 #endif
 
-	auto* package = new QGroupBox(tr("Package Handoff"));
+	auto* package = new QWidget;
 	auto* packageLayout = new QFormLayout(package);
+	packageLayout->setContentsMargins(0, 0, 0, 0);
 	packageLayout->setRowWrapPolicy(QFormLayout::WrapLongRows);
 	m_contextLabel = new QLabel;
 	m_contextLabel->setWordWrap(true);

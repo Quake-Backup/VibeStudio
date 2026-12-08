@@ -93,9 +93,14 @@ steps run from this page and from Code.
    or choose it with the folder button beside the field. Until a map is chosen, opening a project
    picks a **Pipeline** for the project's game.
 2. Choose a **Pipeline**.
-3. Choose **Run Pipeline** (<kbd>F7</kbd>).
-   The stages run in order, each feeding the next. **Pipeline Stages** shows their progress, and the
-   Activity Center keeps the log (its newest 20,000 lines for a very long build).
+3. Choose **Build and Launch** to compile and start the game when the build
+   succeeds, or **Run Pipeline** (<kbd>F7</kbd>) to compile only.
+   The stages run in order, each feeding the next. **Pipeline Stages** shows
+   their progress, the summary card beside the stage list outlines each stage's
+   status and output path, and the collapsible **Console & Raw Details** drawer
+   below it holds the full command manifest and compiler output (expanded
+   automatically on failure). The Activity Center also keeps the newest 20,000
+   lines of the log.
 
 If the map has unsaved edits, SlopStudio asks first, because the compilers read the file on disk:
 **Save** includes your edits, **Build Saved File** builds what is on disk, and **Cancel** stops.

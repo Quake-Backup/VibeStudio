@@ -16,6 +16,7 @@
 #include "app/studio_icons.h"
 #include "app/studio_layout.h"
 #include "app/studio_sidebar.h"
+#include "app/studio_widgets.h"
 #include "core/studio_settings.h"
 
 #include <QAction>
@@ -35,6 +36,7 @@
 #include <QJsonDocument>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QProgressBar>
@@ -49,6 +51,7 @@
 #include <QThread>
 #include <QTimer>
 #include <QToolBar>
+#include <QToolButton>
 #include <QTreeWidget>
 #include <QUuid>
 #include <QVBoxLayout>
@@ -138,11 +141,12 @@ AudioSessionDialog::AudioSessionDialog(QWidget *parent, AudioStreamDeviceFactory
 	outer->setSpacing(4);
 	auto *layout = outer;
 	auto *files = new QToolBar(tr("Session document commands"));
+	files->setObjectName(QStringLiteral("sessionCommandBar"));
 	files->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
 	layout->addWidget(files);
-	const auto action = [this](QToolBar *bar, const QString &text, const QString &name, const QString &icon,
-	                           const QKeySequence &shortcut, std::function<void()> callback) {
-		auto *result = bar->addAction(studioIcon(icon), text);
+	const auto makeAction = [this](const QString &text, const QString &name, const QString &icon,
+	                               const QKeySequence &shortcut, std::function<void()> callback) {
+		auto *result = new QAction(studioIcon(icon), text, this);
 		result->setObjectName(name);
 		result->setToolTip(text);
 		result->setShortcut(shortcut);
@@ -152,7 +156,34 @@ AudioSessionDialog::AudioSessionDialog(QWidget *parent, AudioStreamDeviceFactory
 		m_actions.append(result);
 		return result;
 	};
-	action(files, tr("New…"), "sessionNew", "new", QKeySequence::New, [this] {
+	const auto action = [&](QToolBar *bar, const QString &text, const QString &name, const QString &icon,
+	                        const QKeySequence &shortcut, std::function<void()> callback) {
+		auto *result = makeAction(text, name, icon, shortcut, std::move(callback));
+		bar->addAction(result);
+		return result;
+	};
+	const auto addPopupMenu = [&](QToolBar *bar, const QString &title, const QString &id, const QString &icon,
+	                              QAction *defaultAct, QToolButton::ToolButtonPopupMode mode) {
+		auto *button = new QToolButton(bar);
+		button->setObjectName(id);
+		button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+		button->setPopupMode(mode);
+		button->setFocusPolicy(Qt::StrongFocus);
+		auto *menu = new QMenu(button);
+		if (defaultAct) {
+			button->setDefaultAction(defaultAct);
+		} else {
+			button->setText(title);
+			if (!icon.isEmpty())
+				button->setIcon(studioIcon(icon));
+		}
+		button->setAccessibleName(title);
+		button->setMenu(menu);
+		bar->addWidget(button);
+		return menu;
+	};
+
+	auto *newAct = makeAction(tr("New…"), "sessionNew", "new", QKeySequence::New, [this] {
 		bool accepted = false;
 		const int rate =
 		    QInputDialog::getInt(this, tr("New Session"), tr("Sample rate (Hz)"), 48000, 1, 384000, 1, &accepted);
@@ -160,20 +191,20 @@ AudioSessionDialog::AudioSessionDialog(QWidget *parent, AudioStreamDeviceFactory
 			newSession(rate);
 		}
 	});
-	action(files, tr("Open…"), "sessionOpen", "folder-open", QKeySequence::Open, [this] {
+	auto *openAct = makeAction(tr("Open…"), "sessionOpen", "folder-open", QKeySequence::Open, [this] {
 		const auto path =
 		    QFileDialog::getOpenFileName(this, tr("Open Session"), {}, tr("Audio sessions (*.vssession)"));
 		if (!path.isEmpty()) {
 			openSession(path);
 		}
 	});
-	action(files, tr("Save"), "sessionSave", "save", QKeySequence::Save, [this] { chooseSave(); });
-	action(files, tr("Save As…"), "sessionSaveAs", "save-as", QKeySequence::SaveAs, [this] { chooseSave(true); });
-	action(files, tr("Import…"), "sessionImport", "import", {}, [this] { chooseImport(); });
-	action(files, tr("Media…"), "sessionMedia", "inspect", {}, [this] { editMedia(); });
-	action(files, tr("Record Tracks…"), "sessionRecordTracks", "audio", {}, [this] { openRecording(); });
-	action(files, tr("Single Take…"), "sessionRecordTake", "audio", {}, [this] { chooseTake(); });
-	action(files, tr("Add Track…"), "sessionAddTrack", "add", {}, [this] {
+	auto *saveAct = makeAction(tr("Save"), "sessionSave", "save", QKeySequence::Save, [this] { chooseSave(); });
+	auto *saveAsAct = makeAction(tr("Save As…"), "sessionSaveAs", "save-as", QKeySequence::SaveAs, [this] { chooseSave(true); });
+	auto *importAct = makeAction(tr("Import…"), "sessionImport", "import", {}, [this] { chooseImport(); });
+	auto *mediaAct = makeAction(tr("Media…"), "sessionMedia", "inspect", {}, [this] { editMedia(); });
+	auto *recordTracksAct = makeAction(tr("Record Tracks…"), "sessionRecordTracks", "audio", {}, [this] { openRecording(); });
+	auto *recordTakeAct = makeAction(tr("Single Take…"), "sessionRecordTake", "audio", {}, [this] { chooseTake(); });
+	auto *addTrackAct = makeAction(tr("Add Track…"), "sessionAddTrack", "add", {}, [this] {
 		bool accepted = false;
 		const auto name =
 		    QInputDialog::getText(this, tr("Add Track"), tr("Name"), QLineEdit::Normal, tr("Audio track"), &accepted);
@@ -184,8 +215,7 @@ AudioSessionDialog::AudioSessionDialog(QWidget *parent, AudioStreamDeviceFactory
 			applyEdit(edit, tr("Add track"));
 		}
 	});
-	m_undoAction = action(files, tr("Undo"), "sessionUndo", "undo", QKeySequence::Undo, [this] { undo(); });
-	action(files, tr("Add Bus…"), "sessionAddBus", "add", {}, [this] {
+	auto *addBusAct = makeAction(tr("Add Bus…"), "sessionAddBus", "add", {}, [this] {
 		bool accepted = false;
 		const auto name =
 		    QInputDialog::getText(this, tr("Add Bus"), tr("Name"), QLineEdit::Normal, tr("Audio bus"), &accepted);
@@ -196,7 +226,43 @@ AudioSessionDialog::AudioSessionDialog(QWidget *parent, AudioStreamDeviceFactory
 			applyEdit(edit, tr("Add bus"));
 		}
 	});
+
+	auto *fileMenu = addPopupMenu(files, tr("Session"), QStringLiteral("sessionFileMenu"), QStringLiteral("folder-open"),
+	                              openAct, QToolButton::MenuButtonPopup);
+	fileMenu->addAction(newAct);
+	fileMenu->addAction(openAct);
+	fileMenu->addSeparator();
+	fileMenu->addAction(saveAct);
+	fileMenu->addAction(saveAsAct);
+	fileMenu->addSeparator();
+	fileMenu->addAction(importAct);
+	fileMenu->addAction(mediaAct);
+
+	auto *saveMenu = addPopupMenu(files, tr("Save"), QStringLiteral("sessionSaveMenu"), QStringLiteral("save"),
+	                              saveAct, QToolButton::MenuButtonPopup);
+	saveMenu->addAction(saveAct);
+	saveMenu->addAction(saveAsAct);
+	files->addAction(importAct);
+	files->addSeparator();
+	m_undoAction = action(files, tr("Undo"), "sessionUndo", "undo", QKeySequence::Undo, [this] { undo(); });
 	m_redoAction = action(files, tr("Redo"), "sessionRedo", "redo", QKeySequence::Redo, [this] { redo(); });
+	files->addSeparator();
+
+	auto *addMenu = addPopupMenu(files, tr("Add"), QStringLiteral("sessionAddMenu"), QStringLiteral("add"),
+	                             nullptr, QToolButton::InstantPopup);
+	addMenu->addAction(addTrackAct);
+	addMenu->addAction(addBusAct);
+	addMenu->addSeparator();
+	addMenu->addAction(recordTracksAct);
+	addMenu->addAction(recordTakeAct);
+	addMenu->addAction(mediaAct);
+
+	auto *editMenu = addPopupMenu(files, tr("Edit"), QStringLiteral("sessionEditMenu"), QStringLiteral("edit"),
+	                              nullptr, QToolButton::InstantPopup);
+	auto *mixMenu = addPopupMenu(files, tr("Mix"), QStringLiteral("sessionMixMenu"), QStringLiteral("sliders"),
+	                             nullptr, QToolButton::InstantPopup);
+	auto *exportMenu = addPopupMenu(files, tr("Export"), QStringLiteral("sessionExportMenu"), QStringLiteral("export"),
+	                                nullptr, QToolButton::InstantPopup);
 	m_summary = new QLabel;
 	m_summary->setWordWrap(true);
 	m_summary->setTextFormat(Qt::PlainText);
@@ -287,20 +353,16 @@ AudioSessionDialog::AudioSessionDialog(QWidget *parent, AudioStreamDeviceFactory
 					        return;
 				        }
 	        });
-	auto *edits = new QToolBar(tr("Arrangement commands"));
-	action(edits, tr("Effects…"), "sessionEffects", "settings", {}, [this] { editEffects(false); });
-	action(edits, tr("Master Effects…"), "sessionMasterEffects", "settings", {}, [this] { editEffects(true); });
-	edits->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-	layout->addWidget(edits);
-	action(edits, tr("Track…"), "sessionTrackControls", "settings", {}, [this] { editTrack(); });
-	action(edits, tr("Clip…"), "sessionClipControls", "edit", {}, [this] {
-		editRegion();
-	})->setToolTip(tr("Edit only the focused clip, independently of group links."));
-	action(edits, tr("Selection…"), "sessionSelectionControls", "edit", {}, [this] { editSelection(); });
-	action(edits, tr("Range…"), "sessionRangeControls", "edit", {}, [this] { editRange(); });
-	action(edits, tr("Automation…"), "sessionAutomation", "settings", {}, [this] { editAutomation(); });
-	action(edits, tr("Routing / Sends…"), "sessionRouting", "settings", {}, [this] { editRouting(); });
-	action(edits, tr("Split at Cursor"), "sessionSplit", "cut", {}, [this] {
+	auto *effectsAct = makeAction(tr("Effects…"), "sessionEffects", "settings", {}, [this] { editEffects(false); });
+	auto *masterEffectsAct = makeAction(tr("Master Effects…"), "sessionMasterEffects", "settings", {}, [this] { editEffects(true); });
+	auto *trackCtrlAct = makeAction(tr("Track…"), "sessionTrackControls", "settings", {}, [this] { editTrack(); });
+	auto *clipCtrlAct = makeAction(tr("Clip…"), "sessionClipControls", "edit", {}, [this] { editRegion(); });
+	clipCtrlAct->setToolTip(tr("Edit only the focused clip, independently of group links."));
+	auto *selectionCtrlAct = makeAction(tr("Selection…"), "sessionSelectionControls", "edit", {}, [this] { editSelection(); });
+	auto *rangeCtrlAct = makeAction(tr("Range…"), "sessionRangeControls", "edit", {}, [this] { editRange(); });
+	auto *automationAct = makeAction(tr("Automation…"), "sessionAutomation", "settings", {}, [this] { editAutomation(); });
+	auto *routingAct = makeAction(tr("Routing / Sends…"), "sessionRouting", "settings", {}, [this] { editRouting(); });
+	auto *splitAct = makeAction(tr("Split at Cursor"), "sessionSplit", "cut", {}, [this] {
 		AudioArrangementEdit edit;
 		edit.operation = "split";
 		edit.regionIds = m_selection;
@@ -308,7 +370,7 @@ AudioSessionDialog::AudioSessionDialog(QWidget *parent, AudioStreamDeviceFactory
 		edit.position = qint64(m_cursor->value());
 		applyArrangement(edit, tr("Split selected clips"));
 	});
-	action(edits, tr("Duplicate"), "sessionDuplicate", "copy", {}, [this] {
+	auto *duplicateAct = makeAction(tr("Duplicate"), "sessionDuplicate", "copy", {}, [this] {
 		AudioArrangementEdit edit;
 		edit.operation = "duplicate";
 		edit.regionIds = m_selection;
@@ -324,7 +386,7 @@ AudioSessionDialog::AudioSessionDialog(QWidget *parent, AudioStreamDeviceFactory
 		edit.offset = std::max<qint64>(0, end - first);
 		applyArrangement(edit, tr("Duplicate selected clips"));
 	});
-	action(edits, tr("Remove"), "sessionRemove", "delete", {}, [this] {
+	auto *removeAct = makeAction(tr("Remove"), "sessionRemove", "delete", {}, [this] {
 		if (m_selection.isEmpty()) {
 			auto edit = selectedEdit(false);
 			edit.operation = "remove-track";
@@ -337,7 +399,7 @@ AudioSessionDialog::AudioSessionDialog(QWidget *parent, AudioStreamDeviceFactory
 			applyArrangement(edit, tr("Remove selected clips"));
 		}
 	});
-	action(edits, tr("Master Gain…"), "sessionMaster", "settings", {}, [this] {
+	auto *masterGainAct = makeAction(tr("Master Gain…"), "sessionMaster", "settings", {}, [this] {
 		bool accepted = false;
 		const auto gain = QInputDialog::getDouble(this, tr("Master Gain"), tr("Gain (dB)"), session().masterGainDb, -96,
 		                                          24, 2, &accepted);
@@ -348,10 +410,7 @@ AudioSessionDialog::AudioSessionDialog(QWidget *parent, AudioStreamDeviceFactory
 			applyEdit(edit, tr("Master gain"));
 		}
 	});
-	action(edits, tr("Fit"), "sessionFit", "zoom-fit", {}, [this] {
-		m_timeline->setVisibleRange(0, std::max<qint64>(session().sampleRate, audioSessionFrames(session())));
-	});
-	action(edits, tr("Tempo / Meter…"), "sessionTempoMap", "settings", {}, [this] {
+	auto *tempoMapAct = makeAction(tr("Tempo / Meter…"), "sessionTempoMap", "settings", {}, [this] {
 		AudioTempoDialog dialog(session().musicalTime, session().sampleRate, qint64(m_cursor->value()), this);
 		if (dialog.exec() == QDialog::Accepted && dialog.tempoMap() != session().musicalTime) {
 			AudioSessionEdit edit;
@@ -360,12 +419,33 @@ AudioSessionDialog::AudioSessionDialog(QWidget *parent, AudioStreamDeviceFactory
 			applyEdit(edit, tr("Tempo and meter map"));
 		}
 	});
-	action(edits, tr("Zoom In"), "sessionZoomIn", "zoom-in", {}, [this] {
+	editMenu->addAction(splitAct);
+	editMenu->addAction(duplicateAct);
+	editMenu->addAction(removeAct);
+	editMenu->addSeparator();
+	editMenu->addAction(clipCtrlAct);
+	editMenu->addAction(selectionCtrlAct);
+	editMenu->addAction(rangeCtrlAct);
+	editMenu->addSeparator();
+	editMenu->addAction(tempoMapAct);
+
+	mixMenu->addAction(trackCtrlAct);
+	mixMenu->addAction(effectsAct);
+	mixMenu->addAction(routingAct);
+	mixMenu->addAction(automationAct);
+	mixMenu->addSeparator();
+	mixMenu->addAction(masterGainAct);
+	mixMenu->addAction(masterEffectsAct);
+
+	auto *fitAct = makeAction(tr("Fit"), "sessionFit", "zoom-fit", {}, [this] {
+		m_timeline->setVisibleRange(0, std::max<qint64>(session().sampleRate, audioSessionFrames(session())));
+	});
+	auto *zoomInAct = makeAction(tr("Zoom In"), "sessionZoomIn", "zoom-in", {}, [this] {
 		const auto span = std::max<qint64>(1, (m_timeline->visibleEnd() - m_timeline->visibleFirst()) / 2);
 		const auto first = std::min(qint64(m_cursor->value()), AudioSessionFrameLimit - span);
 		m_timeline->setVisibleRange(first, first + span);
 	});
-	action(edits, tr("Zoom Out"), "sessionZoomOut", "zoom-out", {}, [this] {
+	auto *zoomOutAct = makeAction(tr("Zoom Out"), "sessionZoomOut", "zoom-out", {}, [this] {
 		const auto span = std::min(AudioSessionFrameLimit, (m_timeline->visibleEnd() - m_timeline->visibleFirst()) * 2);
 		const auto first = std::min(m_timeline->visibleFirst(), AudioSessionFrameLimit - span);
 		m_timeline->setVisibleRange(first, first + span);
@@ -439,17 +519,18 @@ AudioSessionDialog::AudioSessionDialog(QWidget *parent, AudioStreamDeviceFactory
 			m_playback->seek(qint64(frame));
 	});
 	connect(m_snap, qOverload<int>(&QComboBox::currentIndexChanged), this, &AudioSessionDialog::refreshSnap);
-	auto *transport = new QToolBar(tr("Session preview and delivery"));
+	auto *transport = new QToolBar(tr("Session playback and timeline view"));
+	transport->setObjectName(QStringLiteral("viewportToolBar"));
 	transport->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
 	layout->addWidget(transport);
 	m_play = action(transport, tr("Play Range"), "sessionPlay", "play", {}, [this] { prepareMix(true); });
 	m_stop = action(transport, tr("Stop"), "sessionStop", "stop", {}, [this] { stopPlayback(); });
-	action(transport, tr("Meters…"), "sessionMeters", "inspect", {}, [this] { showMeters(); });
 	m_loop = new QCheckBox(tr("Loop"));
 	m_loop->setAccessibleName(tr("Loop session range"));
 	transport->addWidget(m_loop);
-	action(transport, tr("Edit Mixdown"), "sessionEditMixdown", "edit", {}, [this] { prepareMix(false); });
-	action(transport, tr("Export WAV…"), "sessionExport", "export", {}, [this] {
+	action(transport, tr("Meters…"), "sessionMeters", "inspect", {}, [this] { showMeters(); });
+	auto *editMixdownAct = makeAction(tr("Edit Mixdown"), "sessionEditMixdown", "edit", {}, [this] { prepareMix(false); });
+	auto *exportWavAct = makeAction(tr("Export WAV…"), "sessionExport", "export", {}, [this] {
 		QDialog dialog(this);
 		auto *form = inspector(dialog, tr("Export Session Mixdown"));
 		auto *precision = new QComboBox;
@@ -482,12 +563,12 @@ AudioSessionDialog::AudioSessionDialog(QWidget *parent, AudioStreamDeviceFactory
 			exportMix(path, true, AudioWavFormat(precision->currentData().toInt()), dither->isChecked());
 		}
 	});
-	action(transport, tr("Export Stems…"), "sessionExportStems", "export", {}, [this] {
+	auto *exportStemsAct = makeAction(tr("Export Stems…"), "sessionExportStems", "export", {}, [this] {
 		AudioStemExportDialog dialog(session(), qint64(m_first->value()), qint64(m_end->value()), this);
 		if (dialog.exec() == QDialog::Accepted)
 			exportStems(dialog.request());
 	});
-	action(transport, tr("Delivery Report…"), "sessionDeliveryReport", "inspect", {}, [this] {
+	auto *deliveryReportAct = makeAction(tr("Delivery Report…"), "sessionDeliveryReport", "inspect", {}, [this] {
 		if (m_deliveryReport.isEmpty()) {
 			status(tr("Export stems to create a delivery report."));
 			return;
@@ -507,6 +588,11 @@ AudioSessionDialog::AudioSessionDialog(QWidget *parent, AudioStreamDeviceFactory
 		layout->addWidget(buttons);
 		dialog.exec();
 	});
+	exportMenu->addAction(editMixdownAct);
+	exportMenu->addSeparator();
+	exportMenu->addAction(exportWavAct);
+	exportMenu->addAction(exportStemsAct);
+	exportMenu->addAction(deliveryReportAct);
 	m_playbackFactory = deviceFactory;
 	m_playback = new AudioSessionPlayback(this, std::move(deviceFactory));
 	m_playback->setObjectName("sessionPlayback");
@@ -520,8 +606,12 @@ AudioSessionDialog::AudioSessionDialog(QWidget *parent, AudioStreamDeviceFactory
 	volume->setToolTip(tr("Audition volume; does not change exported samples."));
 	volume->setRange(0, 100);
 	volume->setValue(70);
-	volume->setMaximumWidth(140);
+	volume->setMaximumWidth(120);
 	transport->addWidget(volume);
+	transport->addSeparator();
+	transport->addAction(zoomInAct);
+	transport->addAction(zoomOutAct);
+	transport->addAction(fitAct);
 	connect(volume, &QSlider::valueChanged, m_playback,
 	        [this](int value) { m_playback->setVolume(float(value) / 100); });
 	m_output = new QComboBox;
@@ -594,6 +684,7 @@ AudioSessionDialog::AudioSessionDialog(QWidget *parent, AudioStreamDeviceFactory
 				m_transport->setText(transportText(snapshot));
 			}
 		}
+		updateMixerLevel(snapshot);
 		if (snapshot.state == State::Playing || snapshot.state == State::Paused || snapshot.state == State::Ended) {
 			// While it plays the timeline repaints only the cursor's strip and leaves
 			// its spoken description alone; a pause or the end describes the cursor.
@@ -658,6 +749,165 @@ AudioSessionDialog::AudioSessionDialog(QWidget *parent, AudioStreamDeviceFactory
 
 	auto *sessionSidebar = new StudioSidebar(tr("Session inspector"), StudioSidebar::TabEdge::Leading, this);
 	sessionSidebar->setObjectName(QStringLiteral("audioSessionSidebar"));
+
+	// Live non-blocking Mixer tab for the selected track and master channel.
+	auto *mixerPage = new SidebarPage(QStringLiteral("mixer"), QStringLiteral("sliders"), tr("Mixer"),
+	                                  tr("Live track gain, pan, mute, solo, master gain, and peak meter."));
+	mixerPage->setScrollable(true);
+	m_mixerTrackBody = new QWidget;
+	auto *trackMixLayout = new QVBoxLayout(m_mixerTrackBody);
+	trackMixLayout->setContentsMargins(0, 0, 0, 0);
+	trackMixLayout->setSpacing(6);
+	m_mixerTrackLabel = new QLabel(tr("Select a track to adjust its channel."));
+	m_mixerTrackLabel->setObjectName(QStringLiteral("sessionMixerTrackLabel"));
+	m_mixerTrackLabel->setWordWrap(true);
+	m_mixerTrackLabel->setProperty("secondary", true);
+	trackMixLayout->addWidget(m_mixerTrackLabel);
+	auto *toggleRow = new QHBoxLayout;
+	toggleRow->setContentsMargins(0, 0, 0, 0);
+	toggleRow->setSpacing(6);
+	m_mixerMute = new QToolButton;
+	m_mixerMute->setObjectName(QStringLiteral("sessionMixerMute"));
+	m_mixerMute->setText(tr("Mute"));
+	m_mixerMute->setCheckable(true);
+	m_mixerMute->setProperty("filterChip", true);
+	m_mixerMute->setAccessibleName(tr("Mute selected track"));
+	m_mixerMute->setFocusPolicy(Qt::StrongFocus);
+	m_mixerSolo = new QToolButton;
+	m_mixerSolo->setObjectName(QStringLiteral("sessionMixerSolo"));
+	m_mixerSolo->setText(tr("Solo"));
+	m_mixerSolo->setCheckable(true);
+	m_mixerSolo->setProperty("filterChip", true);
+	m_mixerSolo->setAccessibleName(tr("Solo selected track"));
+	m_mixerSolo->setFocusPolicy(Qt::StrongFocus);
+	toggleRow->addWidget(m_mixerMute, 1);
+	toggleRow->addWidget(m_mixerSolo, 1);
+	trackMixLayout->addLayout(toggleRow);
+	m_mixerGain = new StudioNumberField;
+	m_mixerGain->setObjectName(QStringLiteral("sessionMixerGain"));
+	m_mixerGain->setLabel(tr("Gain"));
+	m_mixerGain->setSuffix(tr(" dB"));
+	m_mixerGain->setRange(-96.0, 24.0);
+	m_mixerGain->setSingleStep(0.5);
+	m_mixerGain->setDecimals(1);
+	m_mixerGain->setBoundedFill(true);
+	m_mixerGain->setAccessibleName(tr("Selected track gain in decibels"));
+	trackMixLayout->addWidget(m_mixerGain);
+	m_mixerPan = new StudioNumberField;
+	m_mixerPan->setObjectName(QStringLiteral("sessionMixerPan"));
+	m_mixerPan->setLabel(tr("Pan"));
+	m_mixerPan->setSuffix(QStringLiteral("%"));
+	m_mixerPan->setRange(-100.0, 100.0);
+	m_mixerPan->setSingleStep(5.0);
+	m_mixerPan->setDecimals(0);
+	m_mixerPan->setBoundedFill(true);
+	m_mixerPan->setAccessibleName(tr("Selected track pan from -100 left to +100 right"));
+	trackMixLayout->addWidget(m_mixerPan);
+	auto *trackQuickRow = new QHBoxLayout;
+	trackQuickRow->setContentsMargins(0, 0, 0, 0);
+	trackQuickRow->setSpacing(4);
+	auto *fxBtn = new QPushButton(tr("Effects…"));
+	fxBtn->setAutoDefault(false);
+	connect(fxBtn, &QPushButton::clicked, this, [this] { editEffects(false); });
+	auto *routeBtn = new QPushButton(tr("Routing…"));
+	routeBtn->setAutoDefault(false);
+	connect(routeBtn, &QPushButton::clicked, this, [this] { editRouting(); });
+	auto *autoBtn = new QPushButton(tr("Automation…"));
+	autoBtn->setAutoDefault(false);
+	connect(autoBtn, &QPushButton::clicked, this, [this] { editAutomation(); });
+	trackQuickRow->addWidget(fxBtn, 1);
+	trackQuickRow->addWidget(routeBtn, 1);
+	trackQuickRow->addWidget(autoBtn, 1);
+	trackMixLayout->addLayout(trackQuickRow);
+
+	const auto commitTrackMixer = [this](const QString &description) {
+		if (isBusy() || m_track.isEmpty())
+			return;
+		auto edit = selectedEdit(false);
+		edit.gainDb = m_mixerGain->value();
+		edit.pan = std::clamp(m_mixerPan->value() / 100.0, -1.0, 1.0);
+		edit.muted = m_mixerMute->isChecked();
+		edit.solo = m_mixerSolo->isChecked();
+		applyEdit(edit, description);
+	};
+	connect(m_mixerMute, &QToolButton::clicked, this, [commitTrackMixer] { commitTrackMixer(tr("Toggle track mute")); });
+	connect(m_mixerSolo, &QToolButton::clicked, this, [commitTrackMixer] { commitTrackMixer(tr("Toggle track solo")); });
+	connect(m_mixerGain, &StudioNumberField::editingFinished, this, [commitTrackMixer] { commitTrackMixer(tr("Track gain")); });
+	connect(m_mixerPan, &StudioNumberField::editingFinished, this, [commitTrackMixer] { commitTrackMixer(tr("Track pan")); });
+
+	auto *trackSection = mixerPage->addSection(QStringLiteral("trackMixer"), tr("Track Channel"), m_mixerTrackBody);
+	trackSection->addResetButton(tr("Reset track gain to 0 dB and center pan"), [this] {
+		if (isBusy() || m_track.isEmpty())
+			return;
+		auto edit = selectedEdit(false);
+		edit.gainDb = 0.0;
+		edit.pan = 0.0;
+		edit.muted = false;
+		edit.solo = false;
+		applyEdit(edit, tr("Reset track mixer"));
+	});
+
+	auto *masterBody = new QWidget;
+	auto *masterLayout = new QVBoxLayout(masterBody);
+	masterLayout->setContentsMargins(0, 0, 0, 0);
+	masterLayout->setSpacing(6);
+	m_mixerMasterGain = new StudioNumberField;
+	m_mixerMasterGain->setObjectName(QStringLiteral("sessionMixerMasterGain"));
+	m_mixerMasterGain->setLabel(tr("Master"));
+	m_mixerMasterGain->setSuffix(tr(" dB"));
+	m_mixerMasterGain->setRange(-96.0, 24.0);
+	m_mixerMasterGain->setSingleStep(0.5);
+	m_mixerMasterGain->setDecimals(1);
+	m_mixerMasterGain->setBoundedFill(true);
+	m_mixerMasterGain->setAccessibleName(tr("Master output gain in decibels"));
+	connect(m_mixerMasterGain, &StudioNumberField::editingFinished, this, [this] {
+		if (isBusy())
+			return;
+		AudioSessionEdit edit;
+		edit.operation = "master";
+		edit.gainDb = m_mixerMasterGain->value();
+		applyEdit(edit, tr("Master gain"));
+	});
+	masterLayout->addWidget(m_mixerMasterGain);
+	auto *meterRow = new QHBoxLayout;
+	meterRow->setContentsMargins(0, 0, 0, 0);
+	meterRow->setSpacing(6);
+	m_mixerLevelBar = new QProgressBar;
+	m_mixerLevelBar->setObjectName(QStringLiteral("sessionMixerLevelBar"));
+	m_mixerLevelBar->setRange(0, 600);
+	m_mixerLevelBar->setValue(0);
+	m_mixerLevelBar->setTextVisible(false);
+	m_mixerLevelBar->setFixedHeight(10);
+	m_mixerLevelBar->setAccessibleName(tr("Master peak output meter"));
+	m_mixerLevelReadout = new QLabel(QStringLiteral("-inf dB"));
+	m_mixerLevelReadout->setObjectName(QStringLiteral("sessionMixerLevelReadout"));
+	m_mixerLevelReadout->setProperty("secondary", true);
+	meterRow->addWidget(m_mixerLevelBar, 1);
+	meterRow->addWidget(m_mixerLevelReadout);
+	masterLayout->addLayout(meterRow);
+	auto *masterQuickRow = new QHBoxLayout;
+	masterQuickRow->setContentsMargins(0, 0, 0, 0);
+	masterQuickRow->setSpacing(4);
+	auto *masterFxBtn = new QPushButton(tr("Master Effects…"));
+	masterFxBtn->setAutoDefault(false);
+	connect(masterFxBtn, &QPushButton::clicked, this, [this] { editEffects(true); });
+	auto *metersBtn = new QPushButton(tr("Meters…"));
+	metersBtn->setAutoDefault(false);
+	connect(metersBtn, &QPushButton::clicked, this, [this] { showMeters(); });
+	masterQuickRow->addWidget(masterFxBtn, 1);
+	masterQuickRow->addWidget(metersBtn, 1);
+	masterLayout->addLayout(masterQuickRow);
+	auto *masterSection = mixerPage->addSection(QStringLiteral("masterMixer"), tr("Master Output"), masterBody);
+	masterSection->addResetButton(tr("Reset master gain to 0 dB"), [this] {
+		if (isBusy())
+			return;
+		AudioSessionEdit edit;
+		edit.operation = "master";
+		edit.gainDb = 0.0;
+		applyEdit(edit, tr("Reset master gain"));
+	});
+	sessionSidebar->addPage(mixerPage);
+
 	auto *inspectorPage = new SidebarPage(QStringLiteral("inspector"), QStringLiteral("properties"), tr("Session"), tr("Timing, range, output device, and recovery settings."));
 	inspectorPage->setScrollable(true);
 	inspectorPage->addSection(QStringLiteral("timing"), tr("Timing, Range and Output"), rangeWidget);
@@ -667,7 +917,7 @@ AudioSessionDialog::AudioSessionDialog(QWidget *parent, AudioStreamDeviceFactory
 	split->setStretchFactor(0, 0);
 	split->setStretchFactor(1, 1);
 	split->setStretchFactor(2, 0);
-	split->setSizes({260, 620, 300});
+	split->setSizes({240, 640, 300});
 	connect(recover, &QPushButton::clicked, this, [this] {
 		auto *dialog = new AudioRecoveryDialog(m_recoveryDirectory, this);
 		dialog->restore = [this](const QString &path, const QByteArray &digest, AudioRecoveryKind kind) {
@@ -826,6 +1076,62 @@ void AudioSessionDialog::refreshClipSelection()
 	m_timeline->setSelection(targets);
 	m_selectionStatus->setText(tr("Selected clips: %1 · Edit targets: %2").arg(m_selection.size()).arg(targets.size()));
 	m_selectionStatus->setAccessibleDescription(m_selectionStatus->text());
+	refreshMixer();
+}
+
+void AudioSessionDialog::refreshMixer()
+{
+	if (!m_mixerGain || !m_mixerPan || !m_mixerMute || !m_mixerSolo || !m_mixerMasterGain)
+		return;
+	const bool busy = isBusy();
+	{
+		const QSignalBlocker blockMaster(m_mixerMasterGain);
+		m_mixerMasterGain->setValue(session().masterGainDb);
+		m_mixerMasterGain->setEnabled(!busy);
+	}
+	const AudioSessionTrack *selected = nullptr;
+	for (const auto &track : session().tracks) {
+		if (track.id == m_track) {
+			selected = &track;
+			break;
+		}
+	}
+	if (!selected && !session().tracks.isEmpty()) {
+		selected = &session().tracks.first();
+		m_track = selected->id;
+	}
+	const bool hasTrack = selected != nullptr;
+	m_mixerTrackBody->setEnabled(!busy && hasTrack);
+	if (!hasTrack) {
+		m_mixerTrackLabel->setText(tr("Select or add a track to adjust its channel."));
+		const QSignalBlocker b1(m_mixerMute), b2(m_mixerSolo), b3(m_mixerGain), b4(m_mixerPan);
+		m_mixerMute->setChecked(false);
+		m_mixerSolo->setChecked(false);
+		m_mixerGain->setValue(0.0);
+		m_mixerPan->setValue(0.0);
+		return;
+	}
+	m_mixerTrackLabel->setText(selected->routing.bus ? tr("Bus: %1").arg(selected->name) : selected->name);
+	const QSignalBlocker b1(m_mixerMute), b2(m_mixerSolo), b3(m_mixerGain), b4(m_mixerPan);
+	m_mixerMute->setChecked(selected->muted);
+	m_mixerSolo->setChecked(selected->solo);
+	m_mixerGain->setValue(selected->gainDb);
+	m_mixerPan->setValue(std::round(selected->pan * 100.0));
+}
+
+void AudioSessionDialog::updateMixerLevel(const AudioSessionPlaybackSnapshot &snapshot)
+{
+	if (!m_mixerLevelBar || !m_mixerLevelReadout)
+		return;
+	const float peak = std::max(snapshot.peak[0], snapshot.peak[1]);
+	if (snapshot.state != AudioSessionPlaybackSnapshot::State::Playing || peak <= 1e-6f) {
+		m_mixerLevelBar->setValue(0);
+		m_mixerLevelReadout->setText(QStringLiteral("-inf dB"));
+		return;
+	}
+	const double db = std::clamp(20.0 * std::log10(double(peak)), -60.0, 0.0);
+	m_mixerLevelBar->setValue(int(std::round((db + 60.0) * 10.0)));
+	m_mixerLevelReadout->setText(QStringLiteral("%1 dB").arg(db, 0, 'f', 1));
 }
 void AudioSessionDialog::editSelection()
 {
@@ -1079,6 +1385,7 @@ void AudioSessionDialog::refresh()
 	refreshSnap();
 	refreshMeters();
 	refreshTransport();
+	refreshMixer();
 }
 
 void AudioSessionDialog::refreshMeters()

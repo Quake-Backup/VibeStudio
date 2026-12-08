@@ -1,7 +1,9 @@
 #pragma once
 
+#include <QEvent>
 #include <QPushButton>
 #include <QPainter>
+#include <QResizeEvent>
 #include <QStyleOptionButton>
 
 namespace slopstudio {
@@ -35,6 +37,18 @@ public:
 	QSize minimumSizeHint() const override { return {qMin(sizeHint().width(), fontMetrics().averageCharWidth() * 12), sizeHint().height()}; }
 
 protected:
+	void resizeEvent(QResizeEvent* event) override
+	{
+		QPushButton::resizeEvent(event);
+		syncWrappedHeight(event->size().width());
+	}
+	void changeEvent(QEvent* event) override
+	{
+		QPushButton::changeEvent(event);
+		if (event->type() == QEvent::FontChange || event->type() == QEvent::StyleChange || event->type() == QEvent::LanguageChange) {
+			syncWrappedHeight(width());
+		}
+	}
 	void paintEvent(QPaintEvent*) override
 	{
 		QStyleOptionButton option; initStyleOption(&option); option.text.clear();
@@ -43,6 +57,16 @@ protected:
 		style()->drawItemText(&painter, content, Qt::AlignCenter | Qt::TextWordWrap | Qt::TextShowMnemonic, option.palette, isEnabled(), text(), QPalette::ButtonText);
 	}
 private:
+	void syncWrappedHeight(int w)
+	{
+		if (w <= 0) {
+			return;
+		}
+		const int needed = heightForWidth(w);
+		if (needed > 0 && needed != minimumHeight()) {
+			setMinimumHeight(needed);
+		}
+	}
 	int m_contentPadding;
 };
 

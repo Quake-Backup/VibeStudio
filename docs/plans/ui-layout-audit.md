@@ -8,9 +8,10 @@ the current `slopstudio` executable (`--ui-snapshot`) at **1440 × 900** and
 map, package, material, code, and embedded editor states.
 
 > [!NOTE]
-> **Status: Waves 1–3 core remediation landed (2026-12-02).** SlopStudio is
+> **Status: Rounds 1–2 remediation landed (2026-12-08).** SlopStudio is
 > pre-alpha. Section 1 preserves the original baseline measurements; Section 8
-> records the verified post-remediation scorecard and remaining Wave 4 work.
+> records Round 1 results and Section 9 records the verified Round 2 scrutiny
+> and refinement pass.
 
 ## 1. Executive Scorecard Against Layout Budgets
 
@@ -599,9 +600,26 @@ and 200% High-Contrast RTL with +35% expanded text):
       scale, and shear, alongside compact 3-column **Transform**, split Quake
       III **Patch Shapes**, and upgraded **Health** delegate/filters/viewport
       highlights.
-- [ ] Wave 4 follow-up: de-modalising Audio Session DAW mixer/effects/routing
-      dialogs and extending `F9` **Adjust Last Operation** to additional
-      Modeller operations.
+- [x] Round 2 refinements: High-Contrast WCAG AA checked chip/tile fix and RTL
+      spinbox/menu-button border mirroring; shared `StudioCleanDoubleSpinBox`,
+      non-blocking `StudioColorPopover`, and checkable/resettable `SidebarSection`;
+      embedded Mesh Editor chrome integration (`Menu` button, zero duplicate
+      menu/context bars, hierarchical **Scene** tree, automatic Outliner fold at
+      1440p, clean number formatting); Model Assembly foldable `StudioSidebar`
+      and grouped toolbar; Prop Designer clean numbers and RGB rotation stripes;
+      Texture Editor non-blocking colour popovers and active-layer footer chip;
+      Audio Editor two-bar consolidation; Audio Session two-bar consolidation and
+      live inline **Mixer** sidebar tab; Materials `PageHeader`
+      `SegmentedControl`, foldable **Library** sidebar, side-by-side preview
+      toggle, and non-blocking colour popovers; Build stage summary card and
+      collapsed **Console & Raw Details** drawer; Workspace/Activity/Inspector
+      collapsed detail drawers and Releases list word-wrapping; Code status bar
+      integration; Settings resizable splitter, **Texture Recovery** preferences,
+      and `SidebarSection` for planned AI connectors; Models Browser responsive
+      width folding; and **Focus Workspace** hiding the active `PageHeader`.
+- [ ] Remaining future work: extending inline Automation lanes directly onto
+      `AudioSessionTimeline` and expanding `F9` **Adjust Last Operation** to
+      additional Modeller operations.
 
 ## 8. Verified Post-Remediation Scorecard (Waves 1–3)
 
@@ -621,3 +639,19 @@ and per-surface chrome consolidation:
 | **Audio** | `31.0%` (full-width `Position` row + vertical split) | **~55%+** full-height waveform beside foldable **Format** `StudioSidebar` | **0** | Moved `Position` inside waveform pane; fixed time readout wrapping; moved Audio Editor & Session properties into foldable sidebars without outer double-scrollbars |
 | **Packages** | `33.3%` (`Save As` clipped at 1440p; text dump default) | Full toolbar with `Save As` visible; foldable **Preview**-first `StudioSidebar` | **0** (down from 1) | Removed filler toolbar labels; fixed `MenuButtonPopup` dropdown styling; switched inspector to foldable `StudioSidebar` leading with **Preview** |
 | **Build / Workspace / Settings** | Pinned Pipeline toolbar on Toolchain; clipped install buttons; scattered recovery settings | Tab-scoped Pipeline toolbar; `WrapFlowLayout` installs; consolidated **Startup and Recovery** | **0** | Removed duplicated Timeline tab on Workspace; consolidated Audio & Model recovery under **Appearance and Language > Startup and Recovery** |
+
+## 9. Round 2 Holistic Scrutiny & Refinement Pass (2026-12-08)
+
+A second deep scrutiny pass against the live `1440 × 900` and `1280 × 720`
+snapshots, high-contrast themes, RTL layouts, and every embedded editor resolved
+the remaining gaps from Round 1:
+
+| Area | Finding in Round 2 Scrutiny | Refinement Applied |
+| --- | --- | --- |
+| **Theme & Accessibility** | Duplicate `filterChip` QSS block left checked chips/tiles with ~1.4:1 contrast in High-Contrast Dark and ~2.2:1 in High-Contrast Light; `axis` stripes and split-button dividers did not mirror in RTL. | Removed duplicate QSS block, enforced `selectionText` on checked `filterChip`/`angleChip`/`shapeTile` (verified by `studio-theme-smoke` >= 4.5:1), and added `[layoutDirection="1"]` RTL border rules. |
+| **Shared Widget Kit** | Decimal spinboxes showed `0.000000` noise; colour picking across Texture Editor and Materials still blocked on modal `QColorDialog::getColor`; `SidebarSection` lacked checkable/reset headers; `CollapsibleDrawer` needed mnemonic `&` escaping. | Added `StudioCleanDoubleSpinBox`, non-blocking `StudioColorPopover` (SV plane, Hue/Alpha, hex, recent & palette swatches, OS fallback), `SidebarSection::setCheckable()` / `addResetButton()`, and `&` escaping in `CollapsibleDrawer`. |
+| **Embedded Mesh Editor** | Double `QMenuBar` + duplicate context status row; `meshToolHeader` overflowed behind `>`; `0.000000` spinbox noise; raw triangle-table-only Outliner; both sidebars open at 1440p. | Hid duplicate menu bar and context row when shell-embedded (`Menu` button on header); moved Proportional options into a `StudioPopover`; compacted search/combos; added collapsible **Scene** hierarchy tree; upgraded spinboxes to `StudioCleanDoubleSpinBox`; folded Outliner automatically at 1440p when embedded. |
+| **Model Assembly & Prop Designer** | Assembly had 19 overflowing toolbar buttons, a 5-row timeline grid, raw `QScrollArea` inspector, and 6-decimal spinboxes; Prop Designer stacked two part toolbars and lacked rotation axis stripes. | Consolidated Assembly toolbar into **Open**, **Save**, **Bake & Export**, and **Publish** menus; collapsed timeline to one playback bar; migrated inspector to foldable `StudioSidebar` (**Part** & **Options**); upgraded both editors to `StudioCleanDoubleSpinBox`; merged Prop Designer part bars and added RGB rotation stripes. |
+| **Texture Editor, Audio Editor & Audio Session** | Texture Editor blocked on `QColorDialog` and hid active layer name on Paint tab; Audio Editor stacked 4 toolbars + double-boxed `QGroupBox` inside `SidebarSection`; Audio Session stacked 37 buttons across 3 toolbars with modal-only Track Mixer. | Wired `StudioColorPopover` to Primary, Secondary, and Replace colours + added active-layer footer chip; collapsed Audio Editor to 2 bars and removed nested `QGroupBox`; collapsed Audio Session to 2 bars and added live inline **Mixer** tab (`StudioNumberField` gain/pan/master, Mute/Solo pills, peak meter, reset buttons). |
+| **Materials** | Double top tab bars (`Materials | Script Outline` over `materialEditorTabs`); stale "Advanced Studio" labels; non-foldable library; vertical-only preview split; modal colour picker. | Replaced outer tab bar with a `PageHeader` `SegmentedControl`; renamed to **Shader Script Outline**; wrapped library in foldable `StudioSidebar`; added **Dock preview beside editors** toggle; wired `StudioColorPopover` in `MaterialPropertyPanel`. |
+| **Build, Workspace, Docks, Code, Settings, Models & Focus** | Build showed permanent amber dry-run strip, duplicate primary button, and raw monospace wall; Workspace expanded Details by default and clipped Releases list; Activity/Inspector docks stacked `LoadingPane` + open raw drawers; Code spent a dedicated bar above the editor for status readouts; Settings lacked Texture Recovery and used fixed layout; Focus kept `PageHeader` visible. | Suppressed idle/dry-run warning strips; added Build stage summary card over collapsed **Console & Raw Details** drawer; demoted **Run Pipeline** under primary **Build and Launch**; collapsed Workspace, Activity, and Inspector raw drawers; fixed Releases list word-wrap; hosted Code readouts in `QStatusBar`; added Settings hairline splitter, **Texture Recovery**, and `SidebarSection` for planned AI connectors; added responsive sidebar folding in Models Browser; hid active `PageHeader` in **Focus Workspace**. |

@@ -6,6 +6,7 @@
 
 #include <QAccessible>
 #include <QAccessibleWidget>
+#include <QCheckBox>
 #include <QContextMenuEvent>
 #include <QEvent>
 #include <QHBoxLayout>
@@ -1018,6 +1019,46 @@ QToolButton* SidebarSection::addHeaderButton(const QString& iconName, const QStr
 	QToolButton* button = createHeaderButton(iconName, text, toolTip);
 	m_headerLayout->addWidget(button);
 	return button;
+}
+
+QCheckBox* SidebarSection::setCheckable(const QString& accessibleName, bool checked, bool autoCollapse)
+{
+	if (!m_checkBox) {
+		m_checkBox = new QCheckBox(this);
+		m_checkBox->setObjectName(QStringLiteral("sidebarSectionToggle"));
+		m_checkBox->setFocusPolicy(Qt::TabFocus);
+		m_headerLayout->insertWidget(0, m_checkBox);
+	}
+	m_checkBox->setAccessibleName(accessibleName.isEmpty() ? title() : accessibleName);
+	m_checkBox->setToolTip(m_checkBox->accessibleName());
+	m_checkBox->setChecked(checked);
+	if (autoCollapse) {
+		connect(m_checkBox, &QCheckBox::toggled, this, [this](bool on) {
+			if (!on) {
+				setExpanded(false);
+			}
+			if (m_body) {
+				m_body->setEnabled(on);
+			}
+		});
+		if (m_body) {
+			m_body->setEnabled(checked);
+		}
+		if (!checked) {
+			setExpanded(false);
+		}
+	}
+	return m_checkBox;
+}
+
+QToolButton* SidebarSection::addResetButton(const QString& toolTip, std::function<void()> onReset)
+{
+	QToolButton* btn = addHeaderButton(QStringLiteral("undo"), tr("Reset"), toolTip);
+	btn->setObjectName(QStringLiteral("sidebarSectionReset"));
+	if (onReset) {
+		connect(btn, &QToolButton::clicked, this, [fn = std::move(onReset)]() { fn(); });
+	}
+	return btn;
 }
 
 void SidebarSection::setExpanded(bool expanded)

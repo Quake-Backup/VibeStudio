@@ -29,9 +29,13 @@ in Materials**. From **Textures** the library lists the materials that read
 the image; from **Levels** it selects the material the map uses (Quake III
 maps leave out the `textures/` folder, which is added for you).
 
-The page reads the package the first time you show it, with progress in the
-strip at the top. **Cancel** beside the strip stops a long read and keeps the
-library as it was last read; **Read Again** reads it. The library on the left shows each material as a swatch:
+The page header switches between **Materials** (the live preview, node graph
+and script editor) and **Outline** (the parsed stage tree of a single
+script). The page reads the package the first time you show it, with progress in
+the strip at the top. **Cancel** beside the strip stops a long read and keeps
+the library as it was last read; **Read Again** reads it. The foldable
+**Library** sidebar on the left shows each material as a swatch (click its tab
+to fold it away for full-width preview and editing):
 a triangle marks animated materials, and an exclamation mark ones the game
 would refuse to draw. **Show as List** switches to a compact list, and
 **Animate Swatches** plays animated swatches while they are on screen.
@@ -126,7 +130,10 @@ material.
   lightmap brightness for Quake III, sector light, distance shading, fake
   contrast and Boom wrapping for Doom, the renderer and light style for
   Quake, intensity for Quake II, and the interaction style, light and
-  ambient light for Doom 3.
+  ambient light for Doom 3. Use the layout button beside it to dock the preview
+  beside the editors instead of above them.
+- In the node property panel, colour swatches open a non-blocking colour picker
+  popover for live RGB edits (with **System…** available for your OS picker).
 - **Engine View** > **Preview Settings** sets everything else as you watch:
   tiling, field of view, a face-on view, the background, the Quake III entity
   colour and light grid, Doom's extra light, Quake's lightmap level, the sky

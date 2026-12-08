@@ -12,6 +12,7 @@
 #include "core/model_editor_controls.h"
 #include "core/model_skeleton.h"
 
+#include <QEvent>
 #include <QHeaderView>
 #include <QLabel>
 #include <QSplitter>
@@ -19,6 +20,48 @@
 #include <QVBoxLayout>
 
 namespace slopstudio {
+
+namespace {
+
+// Automatically folds the leading Models browser sidebar when the workbench
+// becomes too narrow for both sidebars plus a generous 55% viewport canvas.
+class ModelSidebarWidthFitter final : public QObject {
+public:
+	ModelSidebarWidthFitter(QSplitter* splitter, StudioSidebar* browser, StudioSidebar* inspector)
+		: QObject(splitter), m_splitter(splitter), m_browser(browser), m_inspector(inspector)
+	{
+		splitter->installEventFilter(this);
+	}
+
+	bool eventFilter(QObject* watched, QEvent* event) override
+	{
+		if (watched == m_splitter && (event->type() == QEvent::Resize || event->type() == QEvent::Show)) {
+			fitWidth();
+		}
+		return QObject::eventFilter(watched, event);
+	}
+
+private:
+	void fitWidth()
+	{
+		if (!m_splitter || !m_browser || !m_inspector || m_splitter->width() <= 0) {
+			return;
+		}
+		if (!m_browser->isFolded() && !m_inspector->isFolded()) {
+			const int neededSidebars = m_browser->expandedWidth() + m_inspector->expandedWidth();
+			const int maxSidebars = (m_splitter->width() * 45) / 100;
+			if (neededSidebars > maxSidebars) {
+				m_browser->setFolded(true);
+			}
+		}
+	}
+
+	QSplitter* m_splitter = nullptr;
+	StudioSidebar* m_browser = nullptr;
+	StudioSidebar* m_inspector = nullptr;
+};
+
+} // namespace
 
 void ApplicationShell::buildModelSidebars(QSplitter* workbench, QWidget* browser, QWidget* centre, QWidget* appearance)
 {
@@ -63,6 +106,7 @@ void ApplicationShell::buildModelSidebars(QSplitter* workbench, QWidget* browser
 	workbench->setStretchFactor(1, 1);
 	workbench->setStretchFactor(2, 0);
 	workbench->setSizes({260, 720, 330});
+	new ModelSidebarWidthFitter(workbench, m_modelBrowserSidebar, m_modelInspectorSidebar);
 	applyModelViewportProfile();
 	refreshModelSkeletonPanel();
 }

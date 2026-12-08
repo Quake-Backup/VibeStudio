@@ -59,14 +59,14 @@ brings back the last files you closed, about twenty of them, at the caret and
 scroll position they had. **Revert File** discards a tab's unsaved changes and
 shows the file as last saved.
 
-The bar above the editor shows the file's folders; click a folder to open
-another file from it. At its right end, **Ln** and **Col** give the caret's
-line and column (a tab counts to the next tab stop) and how much is selected;
-click them to go to a line. Beside them is the file's language: click it, or
-use **View** > **Change Language Mode…**, to read the file as another
-language, which sets its highlighting, comments and checks. This is how an
-untitled document becomes QuakeC before it is saved. The choice is kept for
-the file in the session.
+The breadcrumb bar above the editor shows the open file's folders; click a
+folder to open another file from it. While **Code** is active, the encoding and
+save state, caret **Ln** and **Col** (click to go to a line), language mode
+(click, or use **View** > **Change Language Mode…**, to read the file as
+another language), file problem counter and zoom readout sit in the studio
+status bar along the foot of the window. This is how an untitled document
+becomes QuakeC before it is saved. The choice is kept for the file in the
+session.
 
 When SlopStudio starts again it reopens the files that were open, each at its
 caret, selection and scroll position, with the one that was in front in front.

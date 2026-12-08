@@ -10,6 +10,7 @@
 #include "app/studio_icons.h"
 #include "app/studio_layout.h"
 #include "app/studio_progress.h"
+#include "app/studio_sidebar.h"
 #include "app/studio_theme.h"
 #include "app/studio_widgets.h"
 #include "app/syntax_highlight.h"
@@ -447,7 +448,16 @@ void MaterialWorkbench::buildUi()
 	root->addLayout(stateRow);
 
 	m_mainSplitter = createSplitter(Qt::Horizontal, QStringLiteral("materialsSplitter"), tr("Materials layout"));
-	m_mainSplitter->addWidget(buildLibraryPanel());
+	auto* librarySidebar = new StudioSidebar(tr("Material library"), StudioSidebar::TabEdge::Trailing, this);
+	librarySidebar->setObjectName(QStringLiteral("materialLibrarySidebar"));
+	auto* libraryPage = new SidebarPage(QStringLiteral("library"), QStringLiteral("layers"), tr("Library"),
+	                                    tr("Textures, shaders, and materials in the open package. Click the tab to fold."));
+	libraryPage->setObjectName(QStringLiteral("materialLibraryPage"));
+	libraryPage->setScrollable(false);
+	libraryPage->addWidget(buildLibraryPanel(), 1);
+	librarySidebar->addPage(libraryPage);
+	librarySidebar->setExpandedWidth(260);
+	m_mainSplitter->addWidget(librarySidebar);
 	m_editorSplitter = createSplitter(Qt::Vertical, QStringLiteral("materialsEditorSplitter"), tr("Material preview and editors"));
 	m_editorSplitter->addWidget(buildPreviewPanel());
 	m_editorSplitter->addWidget(buildEditorTabs());
@@ -457,7 +467,7 @@ void MaterialWorkbench::buildUi()
 	m_mainSplitter->addWidget(m_editorSplitter);
 	m_mainSplitter->setStretchFactor(0, 0);
 	m_mainSplitter->setStretchFactor(1, 1);
-	m_mainSplitter->setSizes({240, 920});
+	m_mainSplitter->setSizes({260, 920});
 	root->addWidget(m_mainSplitter, 1);
 	for (QSplitter* splitter : {m_mainSplitter, m_editorSplitter, m_graphSplitter}) {
 		connect(splitter, &QSplitter::splitterMoved, this, &MaterialWorkbench::scheduleStateSave);
@@ -628,6 +638,8 @@ QWidget* MaterialWorkbench::buildPreviewPanel()
 	m_restart->setObjectName(QStringLiteral("materialRestart"));
 	m_speed = new QComboBox(panel);
 	m_speed->setObjectName(QStringLiteral("materialSpeed"));
+	m_speed->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+	m_speed->setMinimumContentsLength(4);
 	for (const double speed : {0.25, 0.5, 1.0, 2.0, 4.0}) {
 		m_speed->addItem(QString(), speed);
 	}
@@ -636,11 +648,14 @@ QWidget* MaterialWorkbench::buildPreviewPanel()
 	m_timeline->setObjectName(QStringLiteral("materialTimeline"));
 	m_timeline->setRange(0, 1000);
 	m_timeline->setPageStep(100);
+	m_timeline->setMinimumWidth(64);
 	m_timeLabel = new QLabel(panel);
 	m_timeLabel->setObjectName(QStringLiteral("materialTime"));
 	m_timeLabel->setAlignment(Qt::AlignVCenter | Qt::AlignTrailing);
 	m_shape = new QComboBox(panel);
 	m_shape->setObjectName(QStringLiteral("materialShape"));
+	m_shape->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+	m_shape->setMinimumContentsLength(7);
 	for (MaterialPreviewShape shape : materialPreviewShapes()) {
 		m_shape->addItem(QString(), static_cast<int>(shape));
 	}
@@ -667,6 +682,24 @@ QWidget* MaterialWorkbench::buildPreviewPanel()
 	// Built as it opens, so its checks match choices made elsewhere (Preview
 	// Settings, Shift+drag of the light).
 	connect(m_lightingMenu, &QMenu::aboutToShow, this, &MaterialWorkbench::rebuildLightingMenu);
+	m_previewOrientation = createToolButton(QStringLiteral("layout-camera-beside-plans"), QString(),
+	                                        tr("Dock the preview beside the editors instead of above them."), false);
+	m_previewOrientation->setObjectName(QStringLiteral("materialPreviewOrientation"));
+	m_previewOrientation->setAccessibleName(tr("Dock preview beside editors"));
+	m_previewOrientation->setCheckable(true);
+	connect(m_previewOrientation, &QToolButton::toggled, this, [this](bool sideBySide) {
+		if (!m_editorSplitter) {
+			return;
+		}
+		m_previewOrientation->setIcon(studioIcon(sideBySide ? QStringLiteral("layout-camera-above-plans") : QStringLiteral("layout-camera-beside-plans")));
+		m_editorSplitter->setOrientation(sideBySide ? Qt::Horizontal : Qt::Vertical);
+		if (sideBySide) {
+			m_editorSplitter->setSizes({360, 560});
+		} else {
+			m_editorSplitter->setSizes({220, 440});
+		}
+		scheduleStateSave();
+	});
 	controls->addWidget(m_play);
 	controls->addWidget(m_restart);
 	controls->addWidget(m_speed);
@@ -676,6 +709,7 @@ QWidget* MaterialWorkbench::buildPreviewPanel()
 	controls->addWidget(m_channel);
 	controls->addWidget(m_stageSolo);
 	controls->addWidget(m_lighting);
+	controls->addWidget(m_previewOrientation);
 	layout->addLayout(controls);
 
 	m_preview = new MaterialPreviewView(panel);

@@ -61,6 +61,7 @@ void ApplicationShell::showStudioEditor(StudioMode mode, QDialog* editor)
 		if (candidate && candidate->widget() == editor) { page = candidate; break; }
 	}
 	if (!page) { page = new StudioEditorPage(editor, tabs); }
+	editor->setProperty("studioShellEmbedded", true);
 	setMode(mode);
 	tabs->setCurrentWidget(page);
 	editor->show();

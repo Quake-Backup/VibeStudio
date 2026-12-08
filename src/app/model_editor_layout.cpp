@@ -451,11 +451,14 @@ void ModelEditorDialog::fitViewsToWidth()
 	// The shelf and margins beside the views stay; the views get the rest of
 	// the centre column.
 	const int beside = std::max(0, sizes[1] - m_paneGrid->width());
-	const int wanted = (width() * 45 + 99) / 100;
+	const bool bothOpen = m_leadingSidebar->isVisible() && !m_leadingSidebar->isFolded()
+		&& m_trailingSidebar->isVisible() && !m_trailingSidebar->isFolded();
+	const int targetPercent = (bothOpen && property("studioShellEmbedded").toBool()) ? 60 : 45;
+	const int wanted = (width() * targetPercent + 99) / 100;
 	if (sizes[1] - beside >= wanted)
 		return;
 	// The sidebars first give back what they hold beyond their minimum.
-	for (const int index : {2, 0})
+	for (const int index : {0, 2})
 	{
 		auto *sidebar = index == 0 ? m_leadingSidebar : m_trailingSidebar;
 		if (!sidebar->isVisible() || sidebar->isFolded())
@@ -468,10 +471,10 @@ void ModelEditorDialog::fitViewsToWidth()
 		}
 	}
 	splitter->setSizes(sizes);
-	// Then a sidebar folds to its tabs, as Blender's N folds the properties
-	// sidebar: that one, unless the user has just opened it, when the other
-	// folds instead. Any of its tabs opens it again.
-	auto *fold = opened == m_trailingSidebar ? m_leadingSidebar : m_trailingSidebar;
+	// Fold the inactive leading Outliner sidebar first so the 3D/UV canvas and
+	// trailing Inspector keep the majority of the width; if the user just opened
+	// the leading sidebar, fold the trailing one instead.
+	auto *fold = opened == m_leadingSidebar ? m_trailingSidebar : m_leadingSidebar;
 	if (sizes[1] - beside >= wanted || !fold->isVisible() || fold->isFolded() || fold->pageIds().isEmpty())
 		return;
 	foldSidebarForViews(fold, opened && opened != fold

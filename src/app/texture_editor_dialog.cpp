@@ -76,6 +76,8 @@ TextureEditorDialog::TextureEditorDialog(QWidget* parent) : QDialog(parent)
 	m_document.create({64, 64}, Qt::transparent); m_document.markSaved();
 	m_palette.palette = generatedIdTechPalette(QStringLiteral("quake"));
 	auto* layout = new QVBoxLayout(this);
+	layout->setContentsMargins(6, 4, 6, 4);
+	layout->setSpacing(4);
 	m_tools = new QToolBar(QCoreApplication::translate("SlopStudioTextureEditor", "Texture actions"));
 	m_tools->setAccessibleName(m_tools->windowTitle()); m_tools->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
 	const auto action = [&](const QString& icon, const QString& label, const QString& id, auto callback, QKeySequence shortcut = {}) {
@@ -107,6 +109,25 @@ TextureEditorDialog::TextureEditorDialog(QWidget* parent) : QDialog(parent)
 	layout->addWidget(m_tools);
 	m_contextLabel = new QLabel; m_contextLabel->setTextFormat(Qt::PlainText); m_contextLabel->setWordWrap(true);
 	m_contextLabel->setAccessibleName(QCoreApplication::translate("SlopStudioTextureEditor", "Texture project context")); layout->addWidget(m_contextLabel);
+	class TextureEmbeddedContextWatcher final : public QObject {
+	public:
+		TextureEmbeddedContextWatcher(QWidget* owner, QWidget* contextLabel)
+			: QObject(owner), m_owner(owner), m_contextLabel(contextLabel)
+		{
+			owner->installEventFilter(this);
+		}
+		bool eventFilter(QObject* watched, QEvent* event) override
+		{
+			if (watched == m_owner && (event->type() == QEvent::DynamicPropertyChange || event->type() == QEvent::Show)) {
+				m_contextLabel->setVisible(!m_owner->property("studioShellEmbedded").toBool());
+			}
+			return QObject::eventFilter(watched, event);
+		}
+	private:
+		QWidget* m_owner;
+		QWidget* m_contextLabel;
+	};
+	new TextureEmbeddedContextWatcher(this, m_contextLabel);
 	auto* splitter = createSplitter(Qt::Horizontal, QStringLiteral("textureEditorSplitter"), QCoreApplication::translate("SlopStudioTextureEditor", "Canvas and inspector"));
 	auto* canvasPanel = new QWidget; auto* canvasLayout = new QVBoxLayout(canvasPanel); canvasLayout->setContentsMargins(0, 0, 0, 0); canvasLayout->setSpacing(0);
 	auto* view = new QToolBar(QCoreApplication::translate("SlopStudioTextureEditor", "Canvas view"));
@@ -167,7 +188,21 @@ TextureEditorDialog::TextureEditorDialog(QWidget* parent) : QDialog(parent)
 	canvasFooterLayout->setSpacing(12);
 	m_dimensions = new QLabel; m_dimensions->setAccessibleName(QCoreApplication::translate("SlopStudioTextureEditor", "Texture dimensions and save state"));
 	m_pixelLabel = new QLabel; m_pixelLabel->setAccessibleName(QCoreApplication::translate("SlopStudioTextureEditor", "Pixel cursor and color"));
+	auto* activeLayerChip = new QToolButton;
+	activeLayerChip->setObjectName(QStringLiteral("textureActiveLayerChip"));
+	activeLayerChip->setProperty("filterChip", true);
+	activeLayerChip->setIcon(studioIcon(QStringLiteral("layers")));
+	activeLayerChip->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+	activeLayerChip->setFocusPolicy(Qt::StrongFocus);
+	activeLayerChip->setAccessibleName(QCoreApplication::translate("SlopStudioTextureEditor", "Active texture layer"));
+	activeLayerChip->setToolTip(QCoreApplication::translate("SlopStudioTextureEditor", "Jump to the Layers tab to switch, reorder, or adjust layers."));
+	connect(activeLayerChip, &QToolButton::clicked, this, [this]() {
+		if (auto* sectionCombo = findChild<QComboBox*>(QStringLiteral("texturePropertySection"))) {
+			sectionCombo->setCurrentIndex(4);
+		}
+	});
 	canvasFooterLayout->addWidget(m_dimensions);
+	canvasFooterLayout->addWidget(activeLayerChip);
 	canvasFooterLayout->addWidget(m_pixelLabel, 1);
 	canvasLayout->addWidget(canvasFooter);
 	splitter->addWidget(canvasPanel);
@@ -303,23 +338,31 @@ TextureEditorDialog::TextureEditorDialog(QWidget* parent) : QDialog(parent)
 	primaryColorLayout->setContentsMargins(0, 0, 0, 0); primaryColorLayout->setSpacing(6);
 	primaryColorLayout->addWidget(primarySwatch); primaryColorLayout->addWidget(m_color, 1);
 	form->addRow(QCoreApplication::translate("SlopStudioTextureEditor", "Color"), primaryColorRow);
-	connect(m_color, &QLineEdit::textChanged, this, [this, primarySwatch](const QString& text) {
+	auto* primaryPopover = new StudioColorPopover(this);
+	primaryPopover->setObjectName(QStringLiteral("texturePrimaryColorPopover"));
+	primaryPopover->setAlphaEnabled(true);
+	primaryPopover->setColor(QColor(Qt::white));
+	primaryPopover->attachToSwatch(primarySwatch);
+	connect(m_color, &QLineEdit::textChanged, this, [this, primarySwatch, primaryPopover](const QString& text) {
 		const QColor color(text);
 		if (color.isValid()) {
 			m_canvas->setColor(color);
 			primarySwatch->setColor(color);
+			primaryPopover->setColor(color);
 		}
 		updateCanvasEnabled();
 		if (!color.isValid()) { setStatus(QCoreApplication::translate("SlopStudioTextureEditor", "Enter a valid color before painting.")); }
 	});
-	connect(primarySwatch, &QAbstractButton::clicked, this, [this]() {
+	connect(primaryPopover, &StudioColorPopover::colorChanged, this, [this](const QColor& color) {
+		if (color.isValid()) { m_color->setText(color.name(QColor::HexArgb)); }
+	});
+	connect(primaryPopover, &StudioColorPopover::systemDialogRequested, this, [this]() {
 		const auto color = QColorDialog::getColor(QColor(m_color->text()), this, QCoreApplication::translate("SlopStudioTextureEditor", "Paint color"), QColorDialog::ShowAlphaChannel);
 		if (color.isValid()) { m_color->setText(color.name(QColor::HexArgb)); }
 	});
 	updateCanvasEnabled();
-	button(QCoreApplication::translate("SlopStudioTextureEditor", "Choose Color…"), QStringLiteral("chooseTextureColor"), [this]() {
-		const auto color = QColorDialog::getColor(QColor(m_color->text()), this, QCoreApplication::translate("SlopStudioTextureEditor", "Paint color"), QColorDialog::ShowAlphaChannel);
-		if (color.isValid()) { m_color->setText(color.name(QColor::HexArgb)); }
+	button(QCoreApplication::translate("SlopStudioTextureEditor", "Choose Color…"), QStringLiteral("chooseTextureColor"), [primaryPopover, primarySwatch]() {
+		primaryPopover->showAnchoredTo(primarySwatch);
 	});
 	m_secondaryColor = new QLineEdit(QStringLiteral("#ff000000")); m_secondaryColor->setObjectName(QStringLiteral("textureSecondaryColor"));
 	m_secondaryColor->setAccessibleName(QCoreApplication::translate("SlopStudioTextureEditor", "Secondary color"));
@@ -335,14 +378,23 @@ TextureEditorDialog::TextureEditorDialog(QWidget* parent) : QDialog(parent)
 	secondaryColorLayout->setContentsMargins(0, 0, 0, 0); secondaryColorLayout->setSpacing(6);
 	secondaryColorLayout->addWidget(secondarySwatch); secondaryColorLayout->addWidget(m_secondaryColor, 1);
 	form->addRow(QCoreApplication::translate("SlopStudioTextureEditor", "Secondary color"), secondaryColorRow);
-	connect(m_secondaryColor, &QLineEdit::textChanged, this, [this, secondarySwatch](const QString& text) {
+	auto* secondaryPopover = new StudioColorPopover(this);
+	secondaryPopover->setObjectName(QStringLiteral("textureSecondaryColorPopover"));
+	secondaryPopover->setAlphaEnabled(true);
+	secondaryPopover->setColor(QColor(Qt::black));
+	secondaryPopover->attachToSwatch(secondarySwatch);
+	connect(m_secondaryColor, &QLineEdit::textChanged, this, [this, secondarySwatch, secondaryPopover](const QString& text) {
 		const QColor color(text);
 		if (color.isValid()) {
 			m_canvas->setSecondaryColor(color);
 			secondarySwatch->setColor(color);
+			secondaryPopover->setColor(color);
 		}
 	});
-	connect(secondarySwatch, &QAbstractButton::clicked, this, [this]() {
+	connect(secondaryPopover, &StudioColorPopover::colorChanged, this, [this](const QColor& color) {
+		if (color.isValid()) { m_secondaryColor->setText(color.name(QColor::HexArgb)); }
+	});
+	connect(secondaryPopover, &StudioColorPopover::systemDialogRequested, this, [this]() {
 		const auto color = QColorDialog::getColor(QColor(m_secondaryColor->text()), this, QCoreApplication::translate("SlopStudioTextureEditor", "Secondary color"), QColorDialog::ShowAlphaChannel);
 		if (color.isValid()) { m_secondaryColor->setText(color.name(QColor::HexArgb)); }
 	});
@@ -662,7 +714,36 @@ TextureEditorDialog::TextureEditorDialog(QWidget* parent) : QDialog(parent)
 	auto* replaceFrom = new QLineEdit(QStringLiteral("#ff000000")); replaceFrom->setObjectName(QStringLiteral("textureReplaceFrom"));
 	replaceFrom->setAccessibleName(QCoreApplication::translate("SlopStudioTextureEditor", "Color to replace"));
 	replaceFrom->setToolTip(QCoreApplication::translate("SlopStudioTextureEditor", "A color name, #RRGGBB, or #AARRGGBB. Every matching pixel in the selection changes, connected or not."));
-	form->addRow(QCoreApplication::translate("SlopStudioTextureEditor", "Color to replace"), replaceFrom);
+	auto* replaceFromSwatch = new ColorSwatchButton;
+	replaceFromSwatch->setObjectName(QStringLiteral("textureReplaceFromSwatch"));
+	replaceFromSwatch->setColor(QColor(Qt::black));
+	replaceFromSwatch->setShowHexLabel(false);
+	replaceFromSwatch->setAccessibleName(QCoreApplication::translate("SlopStudioTextureEditor", "Color to replace swatch"));
+	replaceFromSwatch->setToolTip(QCoreApplication::translate("SlopStudioTextureEditor", "Click to pick the source color to replace."));
+	auto* replaceFromPopover = new StudioColorPopover(this);
+	replaceFromPopover->setObjectName(QStringLiteral("textureReplaceFromPopover"));
+	replaceFromPopover->setAlphaEnabled(true);
+	replaceFromPopover->setColor(QColor(Qt::black));
+	replaceFromPopover->attachToSwatch(replaceFromSwatch);
+	connect(replaceFrom, &QLineEdit::textChanged, this, [replaceFromSwatch, replaceFromPopover](const QString& text) {
+		const QColor color(text);
+		if (color.isValid()) {
+			replaceFromSwatch->setColor(color);
+			replaceFromPopover->setColor(color);
+		}
+	});
+	connect(replaceFromPopover, &StudioColorPopover::colorChanged, this, [replaceFrom](const QColor& color) {
+		if (color.isValid()) { replaceFrom->setText(color.name(QColor::HexArgb)); }
+	});
+	connect(replaceFromPopover, &StudioColorPopover::systemDialogRequested, this, [this, replaceFrom]() {
+		const auto color = QColorDialog::getColor(QColor(replaceFrom->text()), this, QCoreApplication::translate("SlopStudioTextureEditor", "Color to replace"), QColorDialog::ShowAlphaChannel);
+		if (color.isValid()) { replaceFrom->setText(color.name(QColor::HexArgb)); }
+	});
+	auto* replaceFromRow = new QWidget;
+	auto* replaceFromLayout = new QHBoxLayout(replaceFromRow);
+	replaceFromLayout->setContentsMargins(0, 0, 0, 0); replaceFromLayout->setSpacing(6);
+	replaceFromLayout->addWidget(replaceFromSwatch); replaceFromLayout->addWidget(replaceFrom, 1);
+	form->addRow(QCoreApplication::translate("SlopStudioTextureEditor", "Color to replace"), replaceFromRow);
 	auto* replaceTolerance = spin(QCoreApplication::translate("SlopStudioTextureEditor", "Replace tolerance"), QStringLiteral("textureReplaceTolerance"), 0, 255);
 	auto* keepAlpha = new QCheckBox(QCoreApplication::translate("SlopStudioTextureEditor", "Keep each pixel's alpha")); keepAlpha->setObjectName(QStringLiteral("textureReplaceKeepAlpha"));
 	keepAlpha->setAccessibleName(keepAlpha->text()); keepAlpha->setChecked(true); form->addRow(keepAlpha);
@@ -852,6 +933,15 @@ void TextureEditorDialog::setPaletteResolution(const IdTechPaletteResolution& re
 	const QSignalBlocker blocker(m_paletteChoice);
 	m_paletteChoice->setCurrentIndex(m_paletteChoice->findData(resolution.palette.id));
 	m_paletteLabel->setText(idTechPaletteSummaryLines(resolution).join(QLatin1Char('\n')));
+	QVector<QColor> sampled;
+	if (resolution.palette.isValid()) {
+		for (int i = 0; i < 16; ++i) {
+			sampled.push_back(QColor::fromRgba(resolution.palette.colorAt(i * 16 + 8)));
+		}
+	}
+	for (auto* popover : findChildren<StudioColorPopover*>()) {
+		popover->setPaletteColors(sampled);
+	}
 	if (!markChanged) { m_savedMetadata = projectMetadata(); }
 	refresh();
 }
@@ -957,6 +1047,7 @@ void TextureEditorDialog::refreshContext()
 	if (current.packageTargetKey != m_packageTargetKey) { m_packageTargetKey = current.packageTargetKey; m_export->invalidatePreview(); }
 	m_contextLabel->setText(current.packagePath.isEmpty() ? QCoreApplication::translate("SlopStudioTextureEditor", "No package open · export to a project asset folder.") :
 		QCoreApplication::translate("SlopStudioTextureEditor", "Package: %1 · Map: %2").arg(current.packagePath, current.mapPath.isEmpty() ? QCoreApplication::translate("SlopStudioTextureEditor", "none") : current.mapPath));
+	m_contextLabel->setVisible(!property("studioShellEmbedded").toBool());
 	m_stage->setEnabled(!m_busy && current.canStage && bool(handoff));
 	TextureExportOptions options;
 	QString problem;
@@ -1051,6 +1142,11 @@ void TextureEditorDialog::refreshLayers()
 	if (const auto* layer = m_document.activeLayer()) {
 		m_layerName->setText(layer->name); m_layerVisible->setChecked(layer->visible); m_layerLocked->setChecked(layer->locked);
 		m_layerOpacity->setValue(layer->opacity); m_layerBlend->setCurrentIndex(m_layerBlend->findData(textureBlendModeId(layer->blend)));
+		if (auto* chip = findChild<QToolButton*>(QStringLiteral("textureActiveLayerChip"))) {
+			chip->setText(QCoreApplication::translate("SlopStudioTextureEditor", "Layer: %1 (%2)")
+				.arg(layer->name)
+				.arg(m_document.layers().size()));
+		}
 	}
 }
 
@@ -1508,6 +1604,14 @@ void TextureEditorDialog::refreshRecentColors()
 			(QApplication::keyboardModifiers().testFlag(Qt::ShiftModifier) ? m_secondaryColor : m_color)->setText(name);
 		});
 		layout->insertWidget(index, swatch);
+	}
+	QVector<QColor> recentSwatches;
+	for (const QString& entry : m_recent) {
+		const QColor c(entry);
+		if (c.isValid()) { recentSwatches.push_back(c); }
+	}
+	for (auto* popover : findChildren<StudioColorPopover*>()) {
+		popover->setRecentColors(recentSwatches);
 	}
 }
 

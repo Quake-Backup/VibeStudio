@@ -2217,7 +2217,11 @@ QWidget* ApplicationShell::buildWorkspacePage()
 	m_workspaceDrawer->setAccessibleName(tr("Workspace dashboard details"));
 	m_workspaceDrawer->setTitle(tr("Workspace Details"));
 	m_workspaceDrawer->setSubtitle(tr("Open a project folder to inspect manifest and health details."));
-	m_workspaceDrawer->setMinimumHeight(280);
+	m_workspaceDrawer->setMinimumHeight(200);
+	m_workspaceDetailsDrawer = new CollapsibleDrawer(tr("Workspace Details"), m_workspaceDrawer);
+	m_workspaceDetailsDrawer->setObjectName(QStringLiteral("workspaceDetailsDrawer"));
+	m_workspaceDetailsDrawer->setPreferredHeight(260);
+	m_workspaceDetailsDrawer->setExpanded(false);
 
 	// Right column: recent projects, installations, and recent activity.
 	auto* recentCard = new CardFrame(tr("Recent Projects"));
@@ -2229,6 +2233,8 @@ QWidget* ApplicationShell::buildWorkspacePage()
 	m_recentProjects->setAccessibleDescription(tr("Project folders remembered from previous sessions."));
 	m_recentProjects->setSelectionMode(QAbstractItemView::SingleSelection);
 	m_recentProjects->setUniformItemSizes(false);
+	m_recentProjects->setWordWrap(true);
+	m_recentProjects->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 	m_recentProjects->setMinimumHeight(48);
 	m_recentProjects->setMaximumHeight(170);
 	markFlat(m_recentProjects);
@@ -2276,6 +2282,8 @@ QWidget* ApplicationShell::buildWorkspacePage()
 	m_gameInstallations->setAccessibleDescription(tr("Game installation profiles used by projects, packages, compilers, and launch workflows. Each is read-only unless test maps are allowed for it."));
 	m_gameInstallations->setSelectionMode(QAbstractItemView::SingleSelection);
 	m_gameInstallations->setUniformItemSizes(false);
+	m_gameInstallations->setWordWrap(true);
+	m_gameInstallations->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 	m_gameInstallations->setMinimumHeight(48);
 	m_gameInstallations->setMaximumHeight(150);
 	markFlat(m_gameInstallations);
@@ -2352,6 +2360,8 @@ QWidget* ApplicationShell::buildWorkspacePage()
 	m_releaseHistory->setAccessibleDescription(tr("Unreleased changes and the project's published releases. Activate a release to open its folder."));
 	m_releaseHistory->setSelectionMode(QAbstractItemView::SingleSelection);
 	m_releaseHistory->setUniformItemSizes(false);
+	m_releaseHistory->setWordWrap(true);
+	m_releaseHistory->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 	m_releaseHistory->setMinimumHeight(48);
 	m_releaseHistory->setMaximumHeight(170);
 	markFlat(m_releaseHistory);
@@ -2390,7 +2400,7 @@ QWidget* ApplicationShell::buildWorkspacePage()
 	activityTabs->addTab(m_activityTimelineChart, studioIcon(QStringLiteral("clock")), tr("Chart"));
 	activityTabs->addTab(m_recentActivityTimeline, studioIcon(QStringLiteral("list")), tr("Event Log"));
 	activityCard->bodyLayout()->addWidget(activityTabs, 1);
-	for (QWidget* card : {static_cast<QWidget*>(contextCard), listsWidget, static_cast<QWidget*>(m_workspaceDrawer), static_cast<QWidget*>(activityCard)}) {
+	for (QWidget* card : {static_cast<QWidget*>(contextCard), listsWidget, static_cast<QWidget*>(m_workspaceDetailsDrawer), static_cast<QWidget*>(activityCard)}) {
 		cards->addItem(card);
 	}
 
@@ -4603,7 +4613,7 @@ QWidget* ApplicationShell::buildBuildPage()
 	});
 	header->addActionWidget(m_buildPipelineCancel);
 
-	m_buildAndLaunch = createButton(tr("Build and Launch"), QStringLiteral("launch"));
+	m_buildAndLaunch = createButton(tr("Build and Launch"), QStringLiteral("launch"), QStringLiteral("primary"));
 	m_buildAndLaunch->setObjectName(QStringLiteral("buildAndLaunch"));
 	m_buildAndLaunch->setAccessibleName(tr("Build, then launch the game"));
 	// The key is the action's, which differs between editor profiles
@@ -4614,7 +4624,7 @@ QWidget* ApplicationShell::buildBuildPage()
 	});
 	header->addActionWidget(m_buildAndLaunch);
 
-	m_buildPipelineRun = createButton(tr("Run Pipeline"), QStringLiteral("play"), QStringLiteral("primary"));
+	m_buildPipelineRun = createButton(tr("Run Pipeline"), QStringLiteral("play"));
 	m_buildPipelineRun->setObjectName(QStringLiteral("buildPipelineRun"));
 	m_buildPipelineRun->setAccessibleName(tr("Run build pipeline"));
 	m_buildPipelineRun->setToolTip(tr("Run every enabled stage in order, capturing logs, diagnostics, hashes, and command manifests."));
@@ -4731,6 +4741,8 @@ QWidget* ApplicationShell::buildBuildPage()
 	toolBar->addWidget(m_buildExplain);
 
 	m_buildPipelineState = new LoadingPane;
+	m_buildPipelineState->setProperty("suppressRoutineWarning", true);
+	m_buildPipelineState->setProperty("suppressPlaceholders", true);
 	m_buildPipelineState->setAccessibleName(tr("Build pipeline state"));
 	m_buildPipelineState->setTitle(tr("Build Pipeline"));
 	m_buildPipelineState->setDetail(tr("Chained compile stages with per-stage logs, diagnostics, and output paths."));
@@ -4789,7 +4801,44 @@ QWidget* ApplicationShell::buildBuildPage()
 
 	auto* stageSplit = createSplitter(Qt::Horizontal, QStringLiteral("buildStageSplit"), tr("Stage list and build details"));
 	stageSplit->addWidget(m_buildResultTabs);
-	stageSplit->addWidget(m_buildPipelineDrawer);
+
+	auto* buildDetailSplit = createSplitter(Qt::Vertical, QStringLiteral("buildDetailSplit"), tr("Build summary and raw console details"));
+	m_buildStageSummaryCard = new QFrame;
+	m_buildStageSummaryCard->setObjectName(QStringLiteral("stageSummaryCard"));
+	m_buildStageSummaryCard->setAccessibleName(tr("Build stage summary"));
+	auto* summaryCardLayout = new QVBoxLayout(m_buildStageSummaryCard);
+	summaryCardLayout->setContentsMargins(12, 10, 12, 10);
+	summaryCardLayout->setSpacing(6);
+	m_buildStageSummaryTitle = new QLabel(tr("Ready to compile"));
+	m_buildStageSummaryTitle->setObjectName(QStringLiteral("buildStageSummaryTitle"));
+	QFont summaryTitleFont = m_buildStageSummaryTitle->font();
+	summaryTitleFont.setBold(true);
+	m_buildStageSummaryTitle->setFont(summaryTitleFont);
+	m_buildStageSummaryTitle->setWordWrap(true);
+	summaryCardLayout->addWidget(m_buildStageSummaryTitle);
+	m_buildStageSummaryMeta = new QLabel(tr("Select a pipeline and source map to review planned stages."));
+	m_buildStageSummaryMeta->setObjectName(QStringLiteral("buildStageSummaryMeta"));
+	m_buildStageSummaryMeta->setProperty("secondary", true);
+	m_buildStageSummaryMeta->setWordWrap(true);
+	summaryCardLayout->addWidget(m_buildStageSummaryMeta);
+	m_buildStageSummaryDetail = new QLabel;
+	m_buildStageSummaryDetail->setObjectName(QStringLiteral("buildStageSummaryDetail"));
+	m_buildStageSummaryDetail->setWordWrap(true);
+	m_buildStageSummaryDetail->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+	summaryCardLayout->addWidget(m_buildStageSummaryDetail);
+	summaryCardLayout->addStretch(1);
+
+	m_buildRawDetailsDrawer = new CollapsibleDrawer(tr("Console & Raw Details"), m_buildPipelineDrawer);
+	m_buildRawDetailsDrawer->setObjectName(QStringLiteral("buildRawDetailsDrawer"));
+	m_buildRawDetailsDrawer->setPreferredHeight(240);
+	m_buildRawDetailsDrawer->setExpanded(false);
+	buildDetailSplit->addWidget(m_buildStageSummaryCard);
+	buildDetailSplit->addWidget(m_buildRawDetailsDrawer);
+	buildDetailSplit->setStretchFactor(0, 1);
+	buildDetailSplit->setStretchFactor(1, 0);
+	m_buildRawDetailsDrawer->attachToSplitter(buildDetailSplit);
+
+	stageSplit->addWidget(buildDetailSplit);
 	stageSplit->setStretchFactor(0, 2);
 	stageSplit->setStretchFactor(1, 3);
 	m_layoutSplitters.insert(stageSplit->objectName(), stageSplit);
@@ -4799,7 +4848,7 @@ QWidget* ApplicationShell::buildBuildPage()
 	pipelineLayout->setContentsMargins(0, 4, 0, 0);
 	pipelineLayout->setSpacing(8);
 	pipelineLayout->addWidget(toolBar);
-	pipelineLayout->addWidget(m_buildPipelineState);
+	pipelineLayout->addWidget(statusStripHost(m_buildPipelineState));
 	pipelineLayout->addWidget(m_buildPipelineChart);
 	pipelineLayout->addWidget(stageSplit, 1);
 
@@ -5406,6 +5455,7 @@ QWidget* ApplicationShell::buildSettingsPage()
 	appearanceLayout->addWidget(startupPanel);
 	appearanceLayout->addWidget(buildAudioRecoveryPreferences());
 	appearanceLayout->addWidget(buildModelRecoveryPreferences());
+	appearanceLayout->addWidget(buildTextureRecoveryPreferences());
 	appearanceLayout->addStretch(1);
 	addCategory(QStringLiteral("appearance"), QStringLiteral("palette"), tr("Appearance and Language"), appearanceContent);
 	addCategory(QStringLiteral("accessibility"), QStringLiteral("accessibility"), tr("Accessibility"), buildAccessibilitySettings());
@@ -5471,21 +5521,10 @@ QWidget* ApplicationShell::buildSettingsPage()
 	m_aiLocalConnectorCombo = addAiConnectorCombo(connectorLayout, tr("Local"),
 		[](const AiConnectorDescriptor& connector) { return connector.capabilities.contains(QStringLiteral("local-offline")) && aiConnectorHasChatTransport(connector.id); },
 		tr("The connector text features use instead while cloud connectors are off: a runtime on this machine, or a GGUF model run inside SlopStudio."));
-	auto* plannedToggle = new QToolButton;
-	plannedToggle->setObjectName(QStringLiteral("aiPlannedConnectorsToggle"));
-	plannedToggle->setText(tr("Planned capabilities (5)"));
-	plannedToggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-	plannedToggle->setArrowType(Qt::RightArrow);
-	plannedToggle->setCheckable(true);
-	plannedToggle->setChecked(false);
-	plannedToggle->setAutoRaise(true);
-	plannedToggle->setAccessibleName(tr("Show planned connector capabilities"));
-	plannedToggle->setToolTip(tr("Show or hide connector preferences reserved for upcoming capabilities."));
-	connectorPanelLayout->addWidget(plannedToggle, 0, Qt::AlignLeft);
 	auto* plannedBox = new QWidget;
 	plannedBox->setObjectName(QStringLiteral("aiPlannedConnectors"));
 	auto* plannedLayout = new QFormLayout(plannedBox);
-	plannedLayout->setContentsMargins(12, 4, 0, 0);
+	plannedLayout->setContentsMargins(0, 4, 0, 0);
 	plannedLayout->setHorizontalSpacing(16);
 	plannedLayout->setVerticalSpacing(8);
 	plannedLayout->setFieldGrowthPolicy(QFormLayout::FieldsStayAtSizeHint);
@@ -5494,12 +5533,11 @@ QWidget* ApplicationShell::buildSettingsPage()
 	m_aiVoiceConnectorCombo = addAiConnectorCombo(plannedLayout, tr("Voice (planned)"), capable(QStringLiteral("voice")), tr("Planned: narration and speech. Nothing uses this yet."));
 	m_aiThreeDConnectorCombo = addAiConnectorCombo(plannedLayout, tr("3D (planned)"), capable(QStringLiteral("three-d")), tr("Planned: model and concept-to-asset generation. Nothing uses this yet."));
 	m_aiEmbeddingsConnectorCombo = addAiConnectorCombo(plannedLayout, tr("Embeddings (planned)"), capable(QStringLiteral("embeddings")), tr("Planned: semantic search and context ranking. Nothing uses this yet."));
-	plannedBox->setVisible(false);
-	connect(plannedToggle, &QToolButton::toggled, plannedBox, [plannedToggle, plannedBox](bool open) {
-		plannedToggle->setArrowType(open ? Qt::DownArrow : Qt::RightArrow);
-		plannedBox->setVisible(open);
-	});
-	connectorPanelLayout->addWidget(plannedBox);
+	auto* plannedSection = new SidebarSection(QStringLiteral("aiPlanned"), tr("Planned capabilities"), plannedBox);
+	plannedSection->setObjectName(QStringLiteral("aiPlannedConnectorsSection"));
+	plannedSection->setBadge(QStringLiteral("5"));
+	plannedSection->setExpanded(false);
+	connectorPanelLayout->addWidget(plannedSection);
 	aiLayout->addWidget(connectorPanel);
 
 	// The model every text feature uses (the Assistant, both level
@@ -5746,15 +5784,57 @@ QWidget* ApplicationShell::buildSettingsPage()
 	m_settingsNoMatch->setWordWrap(true);
 	m_settingsNoMatch->setVisible(false);
 	categoryLayout->addWidget(m_settingsNoMatch);
+	auto* settingsSplit = createSplitter(Qt::Horizontal, QStringLiteral("settingsWorkbench"), tr("Settings layout"));
+	settingsSplit->addWidget(categoryColumn);
+	settingsSplit->addWidget(pages);
+	settingsSplit->setStretchFactor(0, 0);
+	settingsSplit->setStretchFactor(1, 1);
+	m_layoutSplitters.insert(settingsSplit->objectName(), settingsSplit);
 	fitSettingsCategories();
+	return assembleStudioPage(header, nullptr, settingsSplit);
+}
 
-	auto* body = new QWidget;
-	auto* bodyLayout = new QHBoxLayout(body);
-	bodyLayout->setContentsMargins(0, 0, 0, 0);
-	bodyLayout->setSpacing(0);
-	bodyLayout->addWidget(categoryColumn);
-	bodyLayout->addWidget(pages, 1);
-	return assembleStudioPage(header, nullptr, body);
+QWidget* ApplicationShell::buildTextureRecoveryPreferences()
+{
+	auto* panel = new QGroupBox(tr("Texture Recovery"));
+	panel->setObjectName(QStringLiteral("textureRecoveryPreferences"));
+	panel->setAccessibleName(tr("Texture recovery preferences"));
+	auto* layout = new QFormLayout(panel);
+	layout->setRowWrapPolicy(QFormLayout::WrapLongRows);
+	m_textureRecoveryEnabled = new QCheckBox(tr("Keep local texture recovery checkpoints"));
+	m_textureRecoveryEnabled->setObjectName(QStringLiteral("setupTextureRecoveryEnabled"));
+	m_textureRecoveryEnabled->setAccessibleName(tr("Keep local texture recovery checkpoints"));
+	m_textureRecoveryEnabled->setToolTip(tr("Periodically save unsaved texture editor layers and palette settings into a local recovery folder. Turning this off retains existing checkpoints."));
+	m_textureRecoveryEnabled->setChecked(m_settings.textureRecoveryEnabled());
+	layout->addRow(m_textureRecoveryEnabled);
+	m_textureRecoveryInterval = new QSpinBox;
+	m_textureRecoveryInterval->setObjectName(QStringLiteral("setupTextureRecoveryInterval"));
+	m_textureRecoveryInterval->setAccessibleName(tr("Texture recovery checkpoint interval in seconds"));
+	m_textureRecoveryInterval->setRange(5, 600);
+	m_textureRecoveryInterval->setSuffix(tr(" s"));
+	m_textureRecoveryInterval->setValue(m_settings.textureRecoveryIntervalSeconds());
+	m_textureRecoveryInterval->setEnabled(m_textureRecoveryEnabled->isChecked());
+	layout->addRow(tr("Checkpoint interval"), m_textureRecoveryInterval);
+	const QString profile = StudioSettings::overrideFilePath();
+	const QString recoveryDir = QDir(profile.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) : QFileInfo(profile).absolutePath()).filePath(QStringLiteral("texture-recovery"));
+	auto* folder = new QLineEdit(QDir::toNativeSeparators(recoveryDir));
+	folder->setReadOnly(true);
+	folder->setAccessibleName(tr("Local texture recovery folder"));
+	folder->setToolTip(folder->text());
+	folder->setCursorPosition(0);
+	layout->addRow(tr("Folder"), folder);
+	connect(m_textureRecoveryEnabled, &QCheckBox::toggled, this, [this](bool enabled) {
+		m_settings.setTextureRecoveryEnabled(enabled);
+		m_settings.sync();
+		if (m_textureRecoveryInterval) {
+			m_textureRecoveryInterval->setEnabled(enabled);
+		}
+	});
+	connect(m_textureRecoveryInterval, &QSpinBox::valueChanged, this, [this](int seconds) {
+		m_settings.setTextureRecoveryIntervalSeconds(seconds);
+		m_settings.sync();
+	});
+	return panel;
 }
 
 QWidget* ApplicationShell::buildShadersPage()
@@ -5762,6 +5842,13 @@ QWidget* ApplicationShell::buildShadersPage()
 	auto* header = new PageHeader(QStringLiteral("layers"), tr("Materials"));
 	header->setAccessibleName(tr("Materials workbench header"));
 	m_pageHeaders.insert(static_cast<int>(StudioMode::Shaders), header);
+
+	auto* shaderSwitcher = new SegmentedControl(tr("Materials views"), header);
+	shaderSwitcher->setObjectName(QStringLiteral("shaderPageSwitcher"));
+	shaderSwitcher->addOption(0, tr("Materials"), QStringLiteral("shaders"), tr("Browse textures, shaders, and materials with live preview and node graph."));
+	shaderSwitcher->addOption(1, tr("Outline"), QStringLiteral("tree"), tr("Inspect the parsed stage tree of a single shader script."));
+	shaderSwitcher->setCurrentId(0);
+	header->addActionWidget(shaderSwitcher);
 
 	auto* browseShader = createButton(tr("Open Script"), QStringLiteral("folder-open"), QStringLiteral("primary"));
 	browseShader->setAccessibleName(tr("Open material script"));
@@ -5801,15 +5888,12 @@ QWidget* ApplicationShell::buildShadersPage()
 
 	m_advancedStudioState = new LoadingPane;
 	m_advancedStudioState->setProperty("suppressRoutineWarning", true);
-	m_advancedStudioState->setAccessibleName(tr("Advanced studio state"));
-	m_advancedStudioState->setTitle(tr("Advanced Studio"));
-	m_advancedStudioState->setDetail(tr("Shader graph, sprite creator, code IDE, AI creation, and extension system."));
+	m_advancedStudioState->setAccessibleName(tr("Shader script outline state"));
+	m_advancedStudioState->setTitle(tr("Shader Script Outline"));
+	m_advancedStudioState->setDetail(tr("Parsed shader stages, blend modes, and texture references for a single script."));
 	m_advancedStudioState->setPlaceholderRows({
-		tr("Shader graph"),
-		tr("Sprite sequence"),
-		tr("Code symbols"),
-		tr("AI proposal"),
-		tr("Extensions"),
+		tr("Shader stages"),
+		tr("Texture references"),
 	});
 
 	// Shader > stage > texture tree. Selecting a shader or a stage shows its
@@ -5846,9 +5930,9 @@ QWidget* ApplicationShell::buildShadersPage()
 	});
 
 	m_advancedStudioDrawer = new DetailDrawer;
-	m_advancedStudioDrawer->setAccessibleName(tr("Advanced studio detail drawer"));
-	m_advancedStudioDrawer->setTitle(tr("Advanced Studio Details"));
-	m_advancedStudioDrawer->setSubtitle(tr("Inspect shader, sprite, code, AI, and extension details."));
+	m_advancedStudioDrawer->setAccessibleName(tr("Shader script outline detail drawer"));
+	m_advancedStudioDrawer->setTitle(tr("Shader Script Details"));
+	m_advancedStudioDrawer->setSubtitle(tr("Inspect parsed shader directives, stages, and raw source text."));
 
 	auto* workbench = createSplitter(Qt::Horizontal, QStringLiteral("shadersWorkbench"), tr("Shader workbench"));
 	m_shaderFilter = createFilterField(tr("Filter shaders, stages, and textures"), tr("Shader filter"));
@@ -5883,12 +5967,23 @@ QWidget* ApplicationShell::buildShadersPage()
 	m_shaderPageTabs->setObjectName(QStringLiteral("shaderPageTabs"));
 	m_shaderPageTabs->addTab(buildMaterialWorkbench(), studioIcon(QStringLiteral("shaders")), tr("Materials"));
 	m_shaderPageTabs->addTab(scriptOutlinePage, studioIcon(QStringLiteral("tree")), tr("Script Outline"));
+	m_shaderPageTabs->tabBar()->hide();
+	connect(shaderSwitcher, &SegmentedControl::currentIdChanged, m_shaderPageTabs, [this](int id) {
+		if (m_shaderPageTabs && m_shaderPageTabs->currentIndex() != id) {
+			m_shaderPageTabs->setCurrentIndex(id);
+		}
+	});
+	connect(m_shaderPageTabs, &QTabWidget::currentChanged, shaderSwitcher, [shaderSwitcher](int index) {
+		if (shaderSwitcher->currentId() != index) {
+			shaderSwitcher->setCurrentId(index);
+		}
+	});
 
 	auto* body = new QWidget;
 	auto* bodyLayout = new QVBoxLayout(body);
 	bodyLayout->setContentsMargins(0, 0, 0, 0);
 	bodyLayout->setSpacing(0);
-	bodyLayout->addWidget(padded(m_shaderPageTabs, 10, 6, 8), 1);
+	bodyLayout->addWidget(padded(m_shaderPageTabs, 6, 4, 6), 1);
 
 	auto* empty = new EmptyStateView(QStringLiteral("layers"), tr("No materials yet"),
 		tr("Open a package, folder or WAD to browse its textures, shaders and materials with a live preview, or open a .shader or .mtr script."));
@@ -6900,10 +6995,11 @@ QWidget* ApplicationShell::buildCodePage()
 	m_codeBreadcrumb->setMinimumWidth(1);
 	m_codeBreadcrumb->setVisible(false);
 	m_codeStatus->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-	auto* statusRow = new QWidget;
-	auto* statusLayout = new QHBoxLayout(statusRow);
-	statusLayout->setContentsMargins(0, 0, 0, 0);
-	statusLayout->setSpacing(0);
+	m_codeStatusHost = new QWidget;
+	m_codeStatusHost->setObjectName(QStringLiteral("statusContextHost"));
+	auto* statusLayout = new QHBoxLayout(m_codeStatusHost);
+	statusLayout->setContentsMargins(4, 0, 4, 0);
+	statusLayout->setSpacing(4);
 	m_codeProblems = createToolButton(QStringLiteral("warning"), QString(), tr("Go to the next problem in this file (F8)."), true);
 	m_codeProblems->setObjectName(QStringLiteral("codeProblems"));
 	m_codeProblems->setAccessibleName(tr("Problems in this file"));
@@ -6915,17 +7011,20 @@ QWidget* ApplicationShell::buildCodePage()
 	// Where the caret is and what language the file is read as; a click goes
 	// to a line or chooses another language (app/code_tab_actions.cpp).
 	buildCodeStatusReadouts();
-	statusLayout->addWidget(m_codeBreadcrumb);
-	statusLayout->addWidget(m_codeStatus, 1);
+	statusLayout->addWidget(m_codeStatus);
 	statusLayout->addWidget(m_codeCaretReadout);
 	statusLayout->addWidget(m_codeLanguageReadout);
 	statusLayout->addWidget(m_codeProblems);
 	statusLayout->addWidget(m_codeZoomReadout);
+	m_codeStatusHost->setVisible(false);
+	if (statusBar()) {
+		statusBar()->addWidget(m_codeStatusHost);
+	}
 	refreshCodeZoomReadout();
 
-	// The tabs, then the readouts, parameter hints and snippet fields, then the
-	// editor: one group, or two side by side (code_split_actions.cpp).
-	QWidget* editorPane = buildCodeEditorArea({statusRow, buildCodeSignaturePanel(), buildCodeSnippetBar()});
+	// The tabs, then the breadcrumb (hidden when empty), parameter hints and
+	// snippet fields, then the editor: one group, or two side by side.
+	QWidget* editorPane = buildCodeEditorArea({m_codeBreadcrumb, buildCodeSignaturePanel(), buildCodeSnippetBar()});
 
 	// The Problems list and its This File / Project scope (code_problems_actions.cpp).
 	QWidget* problemsPanel = buildCodeProblemsPanel();
@@ -7089,7 +7188,12 @@ QWidget* ApplicationShell::buildSidePanel()
 			activateActivityTask(item->data(Qt::UserRole).toString());
 		}
 	});
-	activityLayout->addWidget(m_activityTasks, 2);
+	auto* activitySplit = createSplitter(Qt::Vertical, QStringLiteral("activityDockSplit"), tr("Activity tasks and details"));
+	auto* activityTop = new QWidget;
+	auto* activityTopLayout = new QVBoxLayout(activityTop);
+	activityTopLayout->setContentsMargins(0, 0, 0, 0);
+	activityTopLayout->setSpacing(6);
+	activityTopLayout->addWidget(m_activityTasks, 1);
 
 	auto* activityActions = new QHBoxLayout;
 	activityActions->setSpacing(6);
@@ -7106,23 +7210,42 @@ QWidget* ApplicationShell::buildSidePanel()
 		clearFinishedActivityTasks();
 	});
 	activityActions->addWidget(m_activityClearFinished);
-	activityLayout->addLayout(activityActions);
+	activityTopLayout->addLayout(activityActions);
 
 	m_activityState = new LoadingPane;
+	m_activityState->setProperty("suppressRoutineWarning", true);
+	m_activityState->setProperty("suppressPlaceholders", true);
 	m_activityState->setAccessibleName(tr("Selected activity state"));
 	m_activityState->setPlaceholderRows({
 		tr("Task context"),
 		tr("Result summary"),
 		tr("Structured log"),
 	});
-	activityLayout->addWidget(m_activityState);
+	activityTopLayout->addWidget(m_activityState);
+	syncStatusStrip(m_activityState);
+
+	m_activitySelectedSummary = new QLabel(tr("Select an activity to inspect its result and log."));
+	m_activitySelectedSummary->setObjectName(QStringLiteral("activitySelectedSummary"));
+	m_activitySelectedSummary->setProperty("secondary", true);
+	m_activitySelectedSummary->setWordWrap(true);
+	activityTopLayout->addWidget(m_activitySelectedSummary);
 
 	m_activityDrawer = new DetailDrawer;
 	m_activityDrawer->setAccessibleName(tr("Activity detail drawer"));
 	m_activityDrawer->setTitle(tr("Task Details"));
 	m_activityDrawer->setSubtitle(tr("Select an activity to inspect logs, warnings, timing, and raw task metadata."));
 	m_activityDrawer->setEmbedded(true);
-	activityLayout->addWidget(m_activityDrawer, 3);
+	m_activityDetailsDrawer = new CollapsibleDrawer(tr("Task Details & Log"), m_activityDrawer);
+	m_activityDetailsDrawer->setObjectName(QStringLiteral("activityDetailsDrawer"));
+	m_activityDetailsDrawer->setPreferredHeight(240);
+	m_activityDetailsDrawer->setExpanded(false);
+
+	activitySplit->addWidget(activityTop);
+	activitySplit->addWidget(m_activityDetailsDrawer);
+	activitySplit->setStretchFactor(0, 1);
+	activitySplit->setStretchFactor(1, 0);
+	m_activityDetailsDrawer->attachToSplitter(activitySplit);
+	activityLayout->addWidget(activitySplit, 1);
 
 	// Inspector: settings, setup, and project diagnostics for support work.
 	auto* inspectorPage = new QWidget;
@@ -7133,6 +7256,8 @@ QWidget* ApplicationShell::buildSidePanel()
 	inspectorLayout->setSpacing(8);
 
 	m_inspectorState = new LoadingPane;
+	m_inspectorState->setProperty("suppressRoutineWarning", true);
+	m_inspectorState->setProperty("suppressPlaceholders", true);
 	m_inspectorState->setAccessibleName(tr("Inspector state"));
 	m_inspectorState->setPlaceholderRows({
 		tr("Settings metadata"),
@@ -7140,22 +7265,32 @@ QWidget* ApplicationShell::buildSidePanel()
 		tr("Raw diagnostics"),
 	});
 	inspectorLayout->addWidget(m_inspectorState);
+	syncStatusStrip(m_inspectorState);
 
+	auto* inspectorSplit = createSplitter(Qt::Vertical, QStringLiteral("inspectorDockSplit"), tr("Inspector summary and raw diagnostics"));
 	m_inspector = new QTextEdit;
 	m_inspector->setObjectName("inspector");
 	m_inspector->setAccessibleName(tr("Inspector"));
 	m_inspector->setAccessibleDescription(tr("Shows settings, recent project, compiler, and project diagnostics."));
 	m_inspector->setReadOnly(true);
-	m_inspector->setMinimumHeight(120);
-	m_inspector->setMaximumHeight(220);
-	inspectorLayout->addWidget(m_inspector);
+	m_inspector->setMinimumHeight(140);
 
 	m_inspectorDrawer = new DetailDrawer;
 	m_inspectorDrawer->setAccessibleName(tr("Inspector detail drawer"));
 	m_inspectorDrawer->setTitle(tr("Inspector Details"));
 	m_inspectorDrawer->setSubtitle(tr("Settings, setup, and raw diagnostics."));
 	m_inspectorDrawer->setEmbedded(true);
-	inspectorLayout->addWidget(m_inspectorDrawer, 1);
+	m_inspectorDetailsDrawer = new CollapsibleDrawer(tr("Raw Diagnostics"), m_inspectorDrawer);
+	m_inspectorDetailsDrawer->setObjectName(QStringLiteral("inspectorDetailsDrawer"));
+	m_inspectorDetailsDrawer->setPreferredHeight(240);
+	m_inspectorDetailsDrawer->setExpanded(false);
+
+	inspectorSplit->addWidget(m_inspector);
+	inspectorSplit->addWidget(m_inspectorDetailsDrawer);
+	inspectorSplit->setStretchFactor(0, 1);
+	inspectorSplit->setStretchFactor(1, 0);
+	m_inspectorDetailsDrawer->attachToSplitter(inspectorSplit);
+	inspectorLayout->addWidget(inspectorSplit, 1);
 
 	m_activityDock = new QDockWidget(tr("Activity"), this);
 	m_activityDock->setObjectName(QStringLiteral("activityDock"));
@@ -10828,12 +10963,16 @@ void ApplicationShell::fitSettingsCategories()
 	// Icon, its gap, the row's padding, and the list's own frame and margin.
 	const int chrome = m_settingsCategories->iconSize().width() + 64;
 	const int width = std::max(scaledPane(220), widest + chrome);
-	m_settingsCategories->setFixedWidth(width);
-	// The search above and the no-match line below keep to the list's width.
+	const int floorWidth = std::min(width, scaledPane(180));
+	m_settingsCategories->setMinimumWidth(floorWidth);
 	for (QWidget* companion : {static_cast<QWidget*>(m_settingsSearch), static_cast<QWidget*>(m_settingsNoMatch)}) {
 		if (companion) {
-			companion->setFixedWidth(width);
+			companion->setMinimumWidth(floorWidth);
 		}
+	}
+	if (auto* split = m_layoutSplitters.value(QStringLiteral("settingsWorkbench"), nullptr)) {
+		const int total = std::max(split->width(), width + 520);
+		split->setSizes({width + 12, std::max(360, total - width - 12)});
 	}
 }
 
@@ -15931,6 +16070,13 @@ void ApplicationShell::refreshActivityDetails(const QString& taskId)
 		m_activityState->setDetail(tr("Choose an activity to inspect its progress, result, logs, and raw diagnostics."));
 		m_activityState->setState(OperationState::Idle);
 		m_activityState->setProgress({});
+		syncStatusStrip(m_activityState);
+		if (m_activitySelectedSummary) {
+			m_activitySelectedSummary->setText(tr("Select an activity to inspect its result and log."));
+		}
+		if (m_activityDetailsDrawer) {
+			m_activityDetailsDrawer->setBadge(QString());
+		}
 		m_activityDrawer->setTitle(tr("Task Details"));
 		m_activityDrawer->setSubtitle(tr("No activity is selected."));
 		m_activityDrawer->setSections({});
@@ -15949,6 +16095,18 @@ void ApplicationShell::refreshActivityDetails(const QString& taskId)
 	m_activityState->setDetail(QStringLiteral("%1 / %2").arg(task.source, task.resultSummary.isEmpty() ? task.detail : task.resultSummary));
 	m_activityState->setState(task.state, localizedOperationStateName(task.state));
 	m_activityState->setProgress(task.progress);
+	syncStatusStrip(m_activityState);
+	if (m_activitySelectedSummary) {
+		const QString detail = task.resultSummary.isEmpty() ? task.detail : task.resultSummary;
+		m_activitySelectedSummary->setText(detail.isEmpty()
+			? QStringLiteral("%1 · %2").arg(task.title, localizedOperationStateName(task.state))
+			: QStringLiteral("%1 · %2 — %3").arg(task.title, localizedOperationStateName(task.state), detail));
+	}
+	if (m_activityDetailsDrawer) {
+		m_activityDetailsDrawer->setBadge(task.warnings.isEmpty()
+			? (task.log.isEmpty() ? QString() : tr("%n lines", nullptr, task.log.size()))
+			: tr("%n warn", nullptr, task.warnings.size()));
+	}
 
 	// A log only grows, so the text already built for this task is kept and
 	// the new entries are added to it: formatting every line again for each
@@ -16239,6 +16397,7 @@ void ApplicationShell::refreshInspectorDrawerForSettings()
 	m_inspectorState->setDetail(tr("Persistent shell, setup, language, accessibility, project, and installation metadata."));
 	m_inspectorState->setState(settingsState, settingsStatusText(m_settings.status()));
 	m_inspectorState->setProgress({1, 1});
+	syncStatusStrip(m_inspectorState);
 	m_inspectorState->setPlaceholderRows({
 		tr("Settings metadata"),
 		tr("Setup status"),
@@ -16418,6 +16577,7 @@ void ApplicationShell::refreshInspectorDrawerForProject(const QString& path)
 	m_inspectorState->setDetail(nativePath(selectedProject.path));
 	m_inspectorState->setState(projectState, selectedProject.exists ? tr("Ready") : tr("Missing"));
 	m_inspectorState->setProgress({1, 1});
+	syncStatusStrip(m_inspectorState);
 	m_inspectorState->setPlaceholderRows({
 		tr("Project metadata"),
 		tr("Package roots"),
@@ -16520,6 +16680,15 @@ void ApplicationShell::refreshPreferenceControls()
 	if (m_crashReports) {
 		const QSignalBlocker crashBlocker(m_crashReports);
 		m_crashReports->setChecked(m_settings.crashReports());
+	}
+	if (m_textureRecoveryEnabled) {
+		const QSignalBlocker texRecBlocker(m_textureRecoveryEnabled);
+		m_textureRecoveryEnabled->setChecked(m_settings.textureRecoveryEnabled());
+	}
+	if (m_textureRecoveryInterval) {
+		const QSignalBlocker texIntBlocker(m_textureRecoveryInterval);
+		m_textureRecoveryInterval->setValue(m_settings.textureRecoveryIntervalSeconds());
+		m_textureRecoveryInterval->setEnabled(m_settings.textureRecoveryEnabled());
 	}
 	if (m_rendererCombo) {
 		const QSignalBlocker rendererBlocker(m_rendererCombo);
@@ -20348,6 +20517,21 @@ void ApplicationShell::setMode(StudioMode mode)
 	if (m_modeRail) {
 		m_modeRail->setCurrentId(index);
 	}
+	if (m_codeStatusHost) {
+		m_codeStatusHost->setVisible(mode == StudioMode::Code);
+	}
+	if (changed && m_workspaceFocused) {
+		if (m_focusHiddenHeader) {
+			m_focusHiddenHeader->show();
+			m_focusHiddenHeader.clear();
+		}
+		if (PageHeader* nextHeader = m_pageHeaders.value(index, nullptr)) {
+			if (nextHeader->isVisible()) {
+				nextHeader->hide();
+				m_focusHiddenHeader = nextHeader;
+			}
+		}
+	}
 	m_settings.setSelectedMode(index);
 	refreshModeAvailability();
 	refreshCommandEnablement();
@@ -20732,8 +20916,18 @@ void ApplicationShell::toggleFocusWorkspace()
 				}
 			}
 		}
+		if (PageHeader* activeHeader = m_pageHeaders.value(m_modeStack ? m_modeStack->currentIndex() : -1, nullptr)) {
+			if (activeHeader->isVisible()) {
+				activeHeader->hide();
+				m_focusHiddenHeader = activeHeader;
+			}
+		}
 		statusBar()->showMessage(tr("Workspace focused — press Ctrl+Alt+Space to restore panels."), 4000);
 	} else {
+		if (m_focusHiddenHeader) {
+			m_focusHiddenHeader->show();
+			m_focusHiddenHeader.clear();
+		}
 		for (const QPointer<StudioSidebar>& sidebar : std::as_const(m_focusFoldedSidebars)) {
 			if (sidebar) {
 				sidebar->setFolded(false);
@@ -20984,6 +21178,9 @@ void ApplicationShell::refreshSurfaceStates()
 	syncStatusStrip(m_modelState);
 	syncStatusStrip(m_audioState);
 	syncStatusStrip(m_advancedStudioState);
+	syncStatusStrip(m_buildPipelineState);
+	syncStatusStrip(m_activityState);
+	syncStatusStrip(m_inspectorState);
 	if (m_workspaceState) {
 		m_workspaceState->setVisible(!projectPath.isEmpty());
 	}
@@ -22431,11 +22628,28 @@ void ApplicationShell::showBuildStageDetails(const QString& stageId)
 	for (const DetailSection& section : m_buildPipelineDrawer->sections()) {
 		if (section.id == sectionId) {
 			m_buildPipelineDrawer->showSection(sectionId);
+			if (m_buildStageSummaryTitle) {
+				m_buildStageSummaryTitle->setText(section.title);
+			}
+			if (m_buildStageSummaryMeta) {
+				m_buildStageSummaryMeta->setText(section.summary);
+			}
+			if (m_buildStageSummaryDetail) {
+				const QStringList previewLines = section.content.split(QLatin1Char('\n')).mid(0, 6);
+				m_buildStageSummaryDetail->setText(previewLines.join(QLatin1Char('\n')));
+			}
+			if (m_buildRawDetailsDrawer) {
+				m_buildRawDetailsDrawer->setBadge(section.title);
+				m_buildRawDetailsDrawer->setExpanded(true);
+			}
 			return;
 		}
 	}
 	// Before a run there is only the plan, which covers every stage.
 	m_buildPipelineDrawer->showSection(QStringLiteral("plan"));
+	if (m_buildRawDetailsDrawer) {
+		m_buildRawDetailsDrawer->setBadge(tr("Plan"));
+	}
 }
 
 void ApplicationShell::exportSelectedAudio()
@@ -30041,6 +30255,49 @@ void ApplicationShell::refreshBuildSurface()
 				.arg(plan.finalOutputPath.isEmpty() ? tr("(tool default)") : nativePath(plan.finalOutputPath))
 			: plan.errors.join(QStringLiteral(" ")));
 	}
+	syncStatusStrip(m_buildPipelineState);
+
+	if (m_buildStageSummaryTitle && m_buildStageSummaryMeta && m_buildStageSummaryDetail) {
+		const QString outPath = (showRun ? m_lastBuildResult.finalOutputPath : plan.finalOutputPath);
+		const QString outText = outPath.isEmpty() ? tr("(tool default)") : nativePath(outPath);
+		if (awaitingInput) {
+			m_buildStageSummaryTitle->setText(plan.pipeline.displayName);
+			m_buildStageSummaryMeta->setText(tr("Waiting for source map · %n stage(s)", nullptr, plan.stages.size()));
+			QStringList lines;
+			for (const auto& stage : plan.stages) {
+				lines << tr("%1 — %2").arg(stage.stage.displayName,
+					stage.plan.executableAvailable ? tr("Ready") : tr("Tool not found"));
+			}
+			m_buildStageSummaryDetail->setText(lines.join(QLatin1Char('\n')));
+		} else if (showRun) {
+			m_buildStageSummaryTitle->setText(QStringLiteral("%1 · %2")
+				.arg(plan.pipeline.displayName, localizedOperationStateName(m_lastBuildResult.state)));
+			m_buildStageSummaryMeta->setText(tr("Output: %1").arg(outText));
+			QStringList lines;
+			for (const auto& stage : m_lastBuildResult.stages) {
+				lines << tr("%1 — %2").arg(stage.stage.displayName,
+					stage.skipped ? stage.skipReason : localizedOperationStateName(stage.state));
+			}
+			m_buildStageSummaryDetail->setText(lines.join(QLatin1Char('\n')));
+		} else {
+			m_buildStageSummaryTitle->setText(plan.pipeline.displayName);
+			m_buildStageSummaryMeta->setText(tr("%n stage(s) planned · Output: %1", nullptr, plan.plannedStageCount).arg(outText));
+			QStringList lines;
+			for (const auto& stage : plan.stages) {
+				lines << tr("%1 — %2").arg(stage.stage.displayName,
+					stage.skipped ? stage.skipReason
+					              : (stage.plan.executableAvailable ? tr("Ready") : tr("Tool not found")));
+			}
+			m_buildStageSummaryDetail->setText(lines.join(QLatin1Char('\n')));
+		}
+	}
+	if (m_buildRawDetailsDrawer) {
+		m_buildRawDetailsDrawer->setBadge(showRun ? localizedOperationStateName(m_lastBuildResult.state)
+			: tr("%n stages", nullptr, plan.stages.size()));
+		if (showRun && m_lastBuildResult.state == OperationState::Failed) {
+			m_buildRawDetailsDrawer->setExpanded(true);
+		}
+	}
 
 	if (m_buildPipelineDrawer) {
 		QVector<DetailSection> sections;
@@ -30306,6 +30563,7 @@ void ApplicationShell::runSelectedBuildPipeline()
 	refreshActivityCenter(taskId);
 	if (m_buildPipelineState) {
 		m_buildPipelineState->setState(OperationState::Running, tr("Running"));
+		syncStatusStrip(m_buildPipelineState);
 	}
 
 	const int stageCount = std::max(1, plan.plannedStageCount);

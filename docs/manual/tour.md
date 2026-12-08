@@ -136,15 +136,17 @@ start closed, so every page gets the full width.
 
 - **Activity** (the Activity Center) lists every task with its progress, log
   and result: opening packages, saves, builds and setup. Select a task to see
-  its details; the task you select stays selected as new tasks are added. A
-  task keeps the newest 20,000 lines of its log and says how many earlier
-  lines it let go. **Cancel** stops a task that can be stopped (<kbd>Esc</kbd> also
-  works while the panel has focus), and **Clear Finished** tidies the list.
-  Open it with the **Activity** button in the status bar or **View** >
-  **Activity Panel**.
+  its summary right below the list, and expand **Task Details & Log** for the
+  full log, warnings and raw task metadata; the task you select stays selected
+  as new tasks are added. A task keeps the newest 20,000 lines of its log and
+  says how many earlier lines it let go. **Cancel** stops a task that can be
+  stopped (<kbd>Esc</kbd> also works while the panel has focus), and **Clear
+  Finished** tidies the list. Open it with the **Activity** button in the status
+  bar or **View** > **Activity Panel**.
 - **Inspector** shows settings, setup progress and project diagnostics, with
-  the raw details. Open it with the **Inspector** button in the status bar or
-  **View** > **Inspector Panel**.
+  raw diagnostic sections tucked inside a collapsible **Raw Diagnostics**
+  drawer. Open it with the **Inspector** button in the status bar or **View** >
+  **Inspector Panel**.
 - **Assistant** sends questions about your work to an AI model, with the
   context you choose. Until you opt in to AI, it explains what to turn on. Open
   it with the **Assistant** button in the status bar, **Tools** > **Assistant**,
@@ -155,9 +157,9 @@ Drag a panel by its title bar to move it to the other side or the bottom, or
 use its buttons to float or close it. Open panels return at their saved width
 when space permits; long Activity rows shorten to fit. Choose **View** >
 **Focus Workspace** (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Space</kbd>) to fold
-open sidebars and close open docks so the active canvas takes the window; press
-it again to restore them. **View** > **Reset Layout** restores the default
-proportions and closes the side panels.
+open sidebars, hide the active page header, and close open docks so the active
+canvas takes the window; press it again to restore them. **View** > **Reset
+Layout** restores the default proportions and closes the side panels.
 
 ## The status bar
 

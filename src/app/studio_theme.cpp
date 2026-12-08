@@ -2,6 +2,7 @@
 
 #include "app/studio_icons.h"
 
+#include <QAbstractSpinBox>
 #include <QApplication>
 #include <QDir>
 #include <QEvent>
@@ -585,11 +586,18 @@ protected:
 		if (event->type() == QEvent::Polish || event->type() == QEvent::StyleChange) {
 			apply(watched);
 		} else if (event->type() == QEvent::LayoutDirectionChange) {
-			if (auto* button = qobject_cast<QToolButton*>(watched); button && button->property("runCommand").toBool()) {
-				button->style()->unpolish(button);
-				button->style()->polish(button);
-				button->updateGeometry();
-				button->update();
+			bool refresh = false;
+			if (auto* button = qobject_cast<QToolButton*>(watched)) {
+				refresh = button->property("runCommand").toBool() || button->popupMode() == QToolButton::MenuButtonPopup;
+			} else if (auto* spin = qobject_cast<QAbstractSpinBox*>(watched)) {
+				refresh = spin->property("axis").isValid();
+			}
+			if (refresh) {
+				auto* widget = static_cast<QWidget*>(watched);
+				widget->style()->unpolish(widget);
+				widget->style()->polish(widget);
+				widget->updateGeometry();
+				widget->update();
 			}
 		}
 		return false;
@@ -978,15 +986,20 @@ QToolButton:checked { background: @accentSubtle; color: @selectionText; border-c
 QToolButton:focus { border: @fw solid @focus; @toolFocusPad}
 QToolButton:disabled { color: @textFaint; }
 QToolButton[popupMode="1"] { padding-right: 18px; }
+QToolButton[popupMode="1"][layoutDirection="1"] { padding-right: 5px; padding-left: 18px; }
 QToolButton::menu-button { background: transparent; border: none; border-left: 1px solid @borderSubtle; width: 16px; border-top-right-radius: @radiusSmall; border-bottom-right-radius: @radiusSmall; }
+QToolButton[popupMode="1"][layoutDirection="1"]::menu-button { border-left: none; border-right: 1px solid @borderSubtle; border-top-right-radius: 0px; border-bottom-right-radius: 0px; border-top-left-radius: @radiusSmall; border-bottom-left-radius: @radiusSmall; }
 QToolButton::menu-button:hover { background: @panelRaised; }
 QToolButton[sidebarButton="true"][popupMode="1"] { background: @input; border: @bw solid @border; padding: 3px 20px 3px 8px; }
+QToolButton[sidebarButton="true"][popupMode="1"][layoutDirection="1"] { padding: 3px 8px 3px 20px; }
 QToolButton[sidebarButton="true"][popupMode="1"]:hover { background: @rowHover; border-color: @borderStrong; }
 QToolButton[sidebarButton="true"][popupMode="1"]:disabled { background: @panel; border-color: @borderSubtle; color: @textFaint; }
 QToolButton[sidebarButton="true"]::menu-button { border-left: 1px solid @border; width: 16px; }
-QToolButton[filterChip="true"] { background: @input; color: @textMuted; border: @bw solid @borderSubtle; border-radius: @radiusSmall; padding: 2px 7px; font-size: @smallPt; }
-QToolButton[filterChip="true"]:hover { background: @rowHover; color: @text; border-color: @border; }
-QToolButton[filterChip="true"]:checked { background: @accentSubtle; color: @selectionText; border-color: @accent; font-weight: 600; }
+QToolButton[sidebarButton="true"][popupMode="1"][layoutDirection="1"]::menu-button { border-left: none; border-right: 1px solid @border; }
+QToolButton[filterChip="true"] { background: @panel; color: @textMuted; border: @bw solid @borderSubtle; border-radius: @radiusSmall; padding: 2px 7px; font-size: @smallPt; }
+QToolButton[filterChip="true"]:hover { background: @panelRaised; color: @text; border-color: @border; }
+QToolButton[filterChip="true"]:checked { background: @accentSubtle; color: @selectionText; border: @bw solid @accent; font-weight: 600; }
+QToolButton[filterChip="true"]:focus { border: @fw solid @focus; }
 QToolButton#qt_toolbar_ext_button { padding: 0px; margin: 0px; }
 QToolButton[segment="true"] { background: @input; border: @bw solid @border; border-radius: 0px; padding: 3px 10px; }
 QToolButton[segment="true"]:hover { background: @rowHover; }
@@ -1002,12 +1015,18 @@ QLineEdit, QAbstractSpinBox { background: @input; color: @text; border: @bw soli
 QAbstractSpinBox[axis="x"] { border-left: 3px solid @danger; padding-left: 5px; padding-right: 4px; }
 QAbstractSpinBox[axis="y"] { border-left: 3px solid @stateSuccess; padding-left: 5px; padding-right: 4px; }
 QAbstractSpinBox[axis="z"] { border-left: 3px solid @stateInfo; padding-left: 5px; padding-right: 4px; }
+QAbstractSpinBox[axis="x"][layoutDirection="1"] { border-left: @bw solid @border; border-right: 3px solid @danger; padding-left: 4px; padding-right: 5px; }
+QAbstractSpinBox[axis="y"][layoutDirection="1"] { border-left: @bw solid @border; border-right: 3px solid @stateSuccess; padding-left: 4px; padding-right: 5px; }
+QAbstractSpinBox[axis="z"][layoutDirection="1"] { border-left: @bw solid @border; border-right: 3px solid @stateInfo; padding-left: 4px; padding-right: 5px; }
 QPlainTextEdit, QTextEdit { background: @input; color: @text; border: @bw solid @borderSubtle; border-radius: @radiusSmall; selection-background-color: @accent; selection-color: @accentText; }
 QLineEdit:hover, QAbstractSpinBox:hover { border-color: @borderStrong; }
 QLineEdit:focus, QAbstractSpinBox:focus { border: @fw solid @focus; @fieldFocusPad}
 QAbstractSpinBox[axis="x"]:focus { border-left: 3px solid @danger; padding-left: 5px; }
 QAbstractSpinBox[axis="y"]:focus { border-left: 3px solid @stateSuccess; padding-left: 5px; }
 QAbstractSpinBox[axis="z"]:focus { border-left: 3px solid @stateInfo; padding-left: 5px; }
+QAbstractSpinBox[axis="x"][layoutDirection="1"]:focus { border-left: @fw solid @focus; border-right: 3px solid @danger; padding-left: 4px; padding-right: 5px; }
+QAbstractSpinBox[axis="y"][layoutDirection="1"]:focus { border-left: @fw solid @focus; border-right: 3px solid @stateSuccess; padding-left: 4px; padding-right: 5px; }
+QAbstractSpinBox[axis="z"][layoutDirection="1"]:focus { border-left: @fw solid @focus; border-right: 3px solid @stateInfo; padding-left: 4px; padding-right: 5px; }
 QPlainTextEdit:focus, QTextEdit:focus { border: @fw solid @focus; }
 QLineEdit:disabled, QAbstractSpinBox:disabled { background: @panel; color: @textFaint; border-color: @borderSubtle; }
 QLineEdit[searchField="true"] { padding-left: 8px; }
@@ -1084,7 +1103,7 @@ QToolButton[sidebarButton="true"]:pressed { background: @accentSubtle; }
 QToolButton[sidebarButton="true"]:disabled { color: @textFaint; border-color: @borderSubtle; background: transparent; }
 QToolButton[shapeTile="true"] { padding: 6px 2px 4px 2px; border: @bw solid @borderSubtle; border-radius: @radius; background: @panel; color: @text; }
 QToolButton[shapeTile="true"]:hover { background: @panelRaised; }
-QToolButton[shapeTile="true"]:checked { border: @bw solid @accent; background: @accentSubtle; }
+QToolButton[shapeTile="true"]:checked { border: @bw solid @accent; background: @accentSubtle; color: @selectionText; }
 QToolButton[shapeTile="true"]:disabled { color: @textFaint; }
 
 QGroupBox { background: @panel; border: @bw solid @borderSubtle; border-radius: @radius; margin-top: 22px; padding: 14px 12px 12px 12px; }
@@ -1178,14 +1197,14 @@ QFrame#entityInspectorHeader, QFrame#entityInspectorKeyHelp { background: @panel
 QLabel#entityInspectorTitle, QLabel#entityInspectorKeyTitle { color: @text; font-weight: 600; }
 QLabel#entityInspectorMeta, QLabel#entityInspectorKeyDesc, QLabel#levelMapPaletteCount { color: @textMuted; font-size: @smallPt; }
 QTextBrowser#levelEntityClassInfo { background: @panel; color: @text; border: @bw solid @borderSubtle; border-radius: @radiusSmall; padding: 4px; }
-QToolButton[filterChip="true"] { background: @panel; color: @textMuted; border: @bw solid @borderSubtle; border-radius: @radiusSmall; padding: 2px 7px; font-size: @smallPt; }
-QToolButton[filterChip="true"]:hover { background: @panelRaised; color: @text; border-color: @border; }
-QToolButton[filterChip="true"]:checked { background: @accentSubtle; color: @text; border: @bw solid @accent; font-weight: 600; }
-QToolButton[filterChip="true"]:focus { border: @fw solid @focus; }
 QToolButton[angleChip="true"] { background: @input; color: @text; border: @bw solid @borderSubtle; border-radius: @radiusSmall; padding: 2px 5px; font-size: @smallPt; min-width: 24px; }
 QToolButton[angleChip="true"]:hover { background: @panelRaised; border-color: @border; }
-QToolButton[angleChip="true"]:checked { background: @accentSubtle; color: @text; border: @bw solid @accent; font-weight: 600; }
+QToolButton[angleChip="true"]:checked { background: @accentSubtle; color: @selectionText; border: @bw solid @accent; font-weight: 600; }
 QToolButton[angleChip="true"]:focus { border: @fw solid @focus; }
+QWidget#statusContextHost { background: transparent; border: none; }
+QWidget#statusContextHost QToolButton { padding: 1px 6px; font-size: @smallPt; }
+QFrame#stageSummaryCard { background: @panel; border: @bw solid @borderSubtle; border-radius: @radiusSmall; }
+QFrame#stageSummaryCard[activeStage="true"] { border-color: @accent; background: @panelRaised; }
 )");
 	// Status items sit flat on the bar; a state that wants attention (a
 	// warning or a failure) gains a quiet tint as well as its colour and the

@@ -8,10 +8,12 @@
 #include <QAccessibleWidget>
 #include <QApplication>
 #include <QButtonGroup>
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDoubleSpinBox>
 #include <QEnterEvent>
 #include <QFontMetrics>
+#include <QGridLayout>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QKeyEvent>
@@ -22,6 +24,8 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QScreen>
+#include <QSignalBlocker>
+#include <QSlider>
 #include <QSplitter>
 #include <QStyle>
 #include <QToolButton>
@@ -30,6 +34,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <limits>
 
 namespace slopstudio {
@@ -878,6 +883,67 @@ void VectorFieldGroup::refreshPositions()
 	}
 }
 
+// ---------------------------------------------------------------------------
+// StudioCleanDoubleSpinBox
+// ---------------------------------------------------------------------------
+
+StudioCleanDoubleSpinBox::StudioCleanDoubleSpinBox(QWidget* parent)
+	: QDoubleSpinBox(parent)
+{
+	setButtonSymbols(QAbstractSpinBox::NoButtons);
+	setAlignment(Qt::AlignRight);
+	setKeyboardTracking(false);
+}
+
+QString StudioCleanDoubleSpinBox::textFromValue(double value) const
+{
+	return formatCleanNumber(value, decimals());
+}
+
+double StudioCleanDoubleSpinBox::valueFromText(const QString& text) const
+{
+	QString stripped = text.trimmed();
+	if (!prefix().isEmpty() && stripped.startsWith(prefix())) {
+		stripped = stripped.mid(prefix().size()).trimmed();
+	}
+	if (!suffix().isEmpty() && stripped.endsWith(suffix())) {
+		stripped.chop(suffix().size());
+		stripped = stripped.trimmed();
+	}
+	double evaluated = 0.0;
+	if (evaluateStudioMathExpression(stripped, &evaluated)) {
+		return std::clamp(evaluated, minimum(), maximum());
+	}
+	return QDoubleSpinBox::valueFromText(text);
+}
+
+QValidator::State StudioCleanDoubleSpinBox::validate(QString& input, int& pos) const
+{
+	QString stripped = input.trimmed();
+	if (!prefix().isEmpty() && stripped.startsWith(prefix())) {
+		stripped = stripped.mid(prefix().size()).trimmed();
+	}
+	if (!suffix().isEmpty() && stripped.endsWith(suffix())) {
+		stripped.chop(suffix().size());
+		stripped = stripped.trimmed();
+	}
+	if (stripped.isEmpty()) {
+		return QValidator::Intermediate;
+	}
+	double evaluated = 0.0;
+	if (evaluateStudioMathExpression(stripped, &evaluated)) {
+		return QValidator::Acceptable;
+	}
+	for (const QChar ch : stripped) {
+		if (!ch.isDigit() && !ch.isSpace() && ch != QLatin1Char('.') && ch != QLatin1Char(',')
+			&& ch != QLatin1Char('+') && ch != QLatin1Char('-') && ch != QLatin1Char('*')
+			&& ch != QLatin1Char('/') && ch != QLatin1Char('(') && ch != QLatin1Char(')')) {
+			return QDoubleSpinBox::validate(input, pos);
+		}
+	}
+	return QValidator::Intermediate;
+}
+
 void styleAxisSpinBox(QDoubleSpinBox* spin, const QString& axisId, const QString& prefix, int decimals)
 {
 	if (!spin) {
@@ -1049,6 +1115,9 @@ SegmentedControl::SegmentedControl(const QString& accessibleName, QWidget* paren
 QToolButton* SegmentedControl::addOption(int id, const QString& label, const QString& iconName, const QString& toolTip)
 {
 	auto* button = createToolButton(iconName, label, toolTip, !label.isEmpty());
+	button->setObjectName(QStringLiteral("segmentOption%1").arg(id));
+	button->setAccessibleName(label);
+	button->setFocusPolicy(Qt::StrongFocus);
 	button->setCheckable(true);
 	button->setAutoRaise(false);
 	button->setProperty("segment", true);
@@ -1215,11 +1284,10 @@ CollapsibleDrawer::CollapsibleDrawer(const QString& title, QWidget* body, QWidge
 
 	m_toggle = new QToolButton(m_bar);
 	m_toggle->setObjectName(QStringLiteral("collapsibleDrawerToggle"));
-	m_toggle->setText(title);
 	m_toggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
 	m_toggle->setAutoRaise(true);
 	m_toggle->setFocusPolicy(Qt::TabFocus);
-	m_toggle->setAccessibleName(title);
+	setTitle(title);
 	setBaseIconSize(m_toggle, QSize(14, 14));
 	connect(m_toggle, &QToolButton::clicked, this, [this]() {
 		setExpanded(!m_expanded);
@@ -1246,7 +1314,9 @@ CollapsibleDrawer::CollapsibleDrawer(const QString& title, QWidget* body, QWidge
 
 void CollapsibleDrawer::setTitle(const QString& title)
 {
-	m_toggle->setText(title);
+	QString escaped = title;
+	escaped.replace(QLatin1Char('&'), QStringLiteral("&&"));
+	m_toggle->setText(escaped);
 	m_toggle->setAccessibleName(title);
 }
 
@@ -1286,7 +1356,7 @@ void CollapsibleDrawer::setExpanded(bool expanded)
 		setMinimumHeight(barH);
 		setMaximumHeight(barH);
 	} else {
-		setMinimumHeight(std::max(100, m_bar->sizeHint().height() + 72));
+		setMinimumHeight(m_splitter ? std::max(100, m_bar->sizeHint().height() + 72) : 0);
 		setMaximumHeight(QWIDGETSIZE_MAX);
 	}
 	refreshToggleIcon();
@@ -1346,6 +1416,403 @@ void CollapsibleDrawer::syncSplitterSizes()
 void CollapsibleDrawer::refreshToggleIcon()
 {
 	m_toggle->setIcon(studioIcon(m_expanded ? QStringLiteral("chevron-down") : QStringLiteral("chevron-right")));
+}
+
+// ---------------------------------------------------------------------------
+// StudioColorPopover
+// ---------------------------------------------------------------------------
+
+namespace {
+
+class ColorSvPlane final : public QWidget {
+public:
+	explicit ColorSvPlane(std::function<void(int, int)> onPick, QWidget* parent = nullptr)
+		: QWidget(parent)
+		, m_onPick(std::move(onPick))
+	{
+		setMinimumSize(188, 124);
+		setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+		setCursor(Qt::CrossCursor);
+		setFocusPolicy(Qt::TabFocus);
+		setAccessibleName(QCoreApplication::translate("SlopStudioWidgets", "Saturation and value colour plane"));
+	}
+
+	void setHsv(int h, int s, int v)
+	{
+		m_hue = std::clamp(h, 0, 359);
+		m_sat = std::clamp(s, 0, 255);
+		m_val = std::clamp(v, 0, 255);
+		update();
+	}
+
+protected:
+	void paintEvent(QPaintEvent*) override
+	{
+		QPainter painter(this);
+		painter.setRenderHint(QPainter::Antialiasing, true);
+		const QRect r = rect().adjusted(1, 1, -1, -1);
+		if (r.width() <= 2 || r.height() <= 2) {
+			return;
+		}
+		QLinearGradient satGrad(r.topLeft(), r.topRight());
+		satGrad.setColorAt(0.0, Qt::white);
+		satGrad.setColorAt(1.0, QColor::fromHsv(m_hue, 255, 255));
+		painter.fillRect(r, satGrad);
+
+		QLinearGradient valGrad(r.topLeft(), r.bottomLeft());
+		valGrad.setColorAt(0.0, QColor(0, 0, 0, 0));
+		valGrad.setColorAt(1.0, QColor(0, 0, 0, 255));
+		painter.fillRect(r, valGrad);
+
+		const StudioThemeTokens& theme = currentStudioTheme();
+		painter.setPen(QPen(hasFocus() ? theme.colors.focus : theme.colors.borderStrong, hasFocus() ? 2.0 : 1.0));
+		painter.setBrush(Qt::NoBrush);
+		painter.drawRect(r);
+
+		const qreal cx = r.left() + (m_sat / 255.0) * r.width();
+		const qreal cy = r.top() + (1.0 - m_val / 255.0) * r.height();
+		painter.setPen(QPen(Qt::black, 2.5));
+		painter.drawEllipse(QPointF(cx, cy), 5.5, 5.5);
+		painter.setPen(QPen(Qt::white, 1.5));
+		painter.drawEllipse(QPointF(cx, cy), 5.5, 5.5);
+	}
+
+	void mousePressEvent(QMouseEvent* event) override
+	{
+		if (event->button() == Qt::LeftButton) {
+			m_dragging = true;
+			pickAt(event->position());
+			event->accept();
+			return;
+		}
+		QWidget::mousePressEvent(event);
+	}
+
+	void mouseMoveEvent(QMouseEvent* event) override
+	{
+		if (m_dragging) {
+			pickAt(event->position());
+			event->accept();
+			return;
+		}
+		QWidget::mouseMoveEvent(event);
+	}
+
+	void mouseReleaseEvent(QMouseEvent* event) override
+	{
+		if (m_dragging && event->button() == Qt::LeftButton) {
+			m_dragging = false;
+			event->accept();
+			return;
+		}
+		QWidget::mouseReleaseEvent(event);
+	}
+
+	void keyPressEvent(QKeyEvent* event) override
+	{
+		const int step = event->modifiers().testFlag(Qt::ShiftModifier) ? 16 : 4;
+		if (event->key() == Qt::Key_Left) {
+			m_onPick(std::clamp(m_sat - step, 0, 255), m_val);
+			event->accept();
+			return;
+		}
+		if (event->key() == Qt::Key_Right) {
+			m_onPick(std::clamp(m_sat + step, 0, 255), m_val);
+			event->accept();
+			return;
+		}
+		if (event->key() == Qt::Key_Up) {
+			m_onPick(m_sat, std::clamp(m_val + step, 0, 255));
+			event->accept();
+			return;
+		}
+		if (event->key() == Qt::Key_Down) {
+			m_onPick(m_sat, std::clamp(m_val - step, 0, 255));
+			event->accept();
+			return;
+		}
+		QWidget::keyPressEvent(event);
+	}
+
+private:
+	void pickAt(const QPointF& pos)
+	{
+		const QRect r = rect().adjusted(1, 1, -1, -1);
+		const int s = std::clamp(static_cast<int>(std::lround((pos.x() - r.left()) / std::max(1, r.width()) * 255.0)), 0, 255);
+		const int v = std::clamp(static_cast<int>(std::lround((1.0 - (pos.y() - r.top()) / std::max(1, r.height())) * 255.0)), 0, 255);
+		m_onPick(s, v);
+	}
+
+	std::function<void(int, int)> m_onPick;
+	int m_hue = 0;
+	int m_sat = 0;
+	int m_val = 255;
+	bool m_dragging = false;
+};
+
+} // namespace
+
+StudioColorPopover::StudioColorPopover(QWidget* parent)
+	: StudioPopover(parent)
+{
+	setObjectName(QStringLiteral("studioColorPopover"));
+	setAccessibleName(tr("Colour picker"));
+
+	addSectionTitle(tr("Colour"));
+
+	auto* plane = new ColorSvPlane([this](int s, int v) {
+		setHsva(m_hue, s, v, m_alpha, true);
+	}, this);
+	m_svPlane = plane;
+	contentLayout()->addWidget(plane);
+
+	auto* hueRow = new QHBoxLayout;
+	hueRow->setContentsMargins(0, 0, 0, 0);
+	hueRow->setSpacing(6);
+	auto* hueLabel = new QLabel(tr("Hue"), this);
+	m_hueSlider = new QSlider(Qt::Horizontal, this);
+	m_hueSlider->setObjectName(QStringLiteral("colorPopoverHue"));
+	m_hueSlider->setAccessibleName(tr("Hue"));
+	m_hueSlider->setRange(0, 359);
+	m_hueSlider->setLayoutDirection(Qt::LeftToRight);
+	hueLabel->setBuddy(m_hueSlider);
+	connect(m_hueSlider, &QSlider::valueChanged, this, [this](int h) {
+		if (!m_syncing) {
+			setHsva(h, m_sat, m_val, m_alpha, true);
+		}
+	});
+	hueRow->addWidget(hueLabel);
+	hueRow->addWidget(m_hueSlider, 1);
+	contentLayout()->addLayout(hueRow);
+
+	m_alphaRow = new QWidget(this);
+	auto* alphaLayout = new QHBoxLayout(m_alphaRow);
+	alphaLayout->setContentsMargins(0, 0, 0, 0);
+	alphaLayout->setSpacing(6);
+	auto* alphaLabel = new QLabel(tr("Alpha"), m_alphaRow);
+	m_alphaSlider = new QSlider(Qt::Horizontal, m_alphaRow);
+	m_alphaSlider->setObjectName(QStringLiteral("colorPopoverAlpha"));
+	m_alphaSlider->setAccessibleName(tr("Alpha opacity"));
+	m_alphaSlider->setRange(0, 255);
+	m_alphaSlider->setValue(255);
+	m_alphaSlider->setLayoutDirection(Qt::LeftToRight);
+	alphaLabel->setBuddy(m_alphaSlider);
+	connect(m_alphaSlider, &QSlider::valueChanged, this, [this](int a) {
+		if (!m_syncing) {
+			setHsva(m_hue, m_sat, m_val, a, true);
+		}
+	});
+	alphaLayout->addWidget(alphaLabel);
+	alphaLayout->addWidget(m_alphaSlider, 1);
+	m_alphaRow->hide();
+	contentLayout()->addWidget(m_alphaRow);
+
+	auto* hexRow = new QHBoxLayout;
+	hexRow->setContentsMargins(0, 0, 0, 0);
+	hexRow->setSpacing(6);
+	m_previewSwatch = new ColorSwatchButton(this);
+	m_previewSwatch->setEnabled(false);
+	m_previewSwatch->setFixedWidth(28);
+	m_hexEdit = new QLineEdit(this);
+	m_hexEdit->setObjectName(QStringLiteral("colorPopoverHex"));
+	m_hexEdit->setAccessibleName(tr("Hex colour value"));
+	m_hexEdit->setPlaceholderText(QStringLiteral("#RRGGBB"));
+	connect(m_hexEdit, &QLineEdit::editingFinished, this, [this]() {
+		if (m_syncing) {
+			return;
+		}
+		QString text = m_hexEdit->text().trimmed();
+		if (!text.startsWith(QLatin1Char('#'))) {
+			text.prepend(QLatin1Char('#'));
+		}
+		const QColor parsed(text);
+		if (parsed.isValid()) {
+			QColor next = parsed;
+			if (!m_alphaEnabled) {
+				next.setAlpha(255);
+			}
+			setColor(next);
+			emit colorChanged(m_color);
+		} else {
+			syncControls();
+		}
+	});
+	auto* systemBtn = new QToolButton(this);
+	systemBtn->setObjectName(QStringLiteral("colorPopoverSystem"));
+	systemBtn->setText(tr("System…"));
+	systemBtn->setToolTip(tr("Open the system colour dialog."));
+	systemBtn->setAccessibleName(tr("Open system colour dialog"));
+	systemBtn->setFocusPolicy(Qt::TabFocus);
+	connect(systemBtn, &QToolButton::clicked, this, [this]() {
+		hide();
+		emit systemDialogRequested();
+	});
+	hexRow->addWidget(m_previewSwatch);
+	hexRow->addWidget(m_hexEdit, 1);
+	hexRow->addWidget(systemBtn);
+	contentLayout()->addLayout(hexRow);
+
+	m_recentHost = new QWidget(this);
+	m_recentHost->hide();
+	contentLayout()->addWidget(m_recentHost);
+
+	m_paletteHost = new QWidget(this);
+	m_paletteHost->hide();
+	contentLayout()->addWidget(m_paletteHost);
+
+	setColor(Qt::white);
+}
+
+void StudioColorPopover::setColor(const QColor& color)
+{
+	if (!color.isValid()) {
+		return;
+	}
+	QColor next = color;
+	if (!m_alphaEnabled) {
+		next.setAlpha(255);
+	}
+	m_color = next;
+	int h = 0;
+	int s = 0;
+	int v = 0;
+	int a = 255;
+	next.getHsv(&h, &s, &v, &a);
+	if (h >= 0) {
+		m_hue = h;
+	}
+	m_sat = s;
+	m_val = v;
+	m_alpha = m_alphaEnabled ? a : 255;
+	syncControls();
+}
+
+void StudioColorPopover::setAlphaEnabled(bool enabled)
+{
+	m_alphaEnabled = enabled;
+	if (m_alphaRow) {
+		m_alphaRow->setVisible(enabled);
+	}
+	if (!enabled) {
+		m_alpha = 255;
+		m_color.setAlpha(255);
+	}
+	syncControls();
+}
+
+void StudioColorPopover::setPaletteColors(const QVector<QColor>& palette)
+{
+	m_paletteColors = palette;
+	rebuildSwatches();
+}
+
+void StudioColorPopover::setRecentColors(const QVector<QColor>& recent)
+{
+	m_recentColors = recent;
+	rebuildSwatches();
+}
+
+void StudioColorPopover::attachToSwatch(ColorSwatchButton* swatch)
+{
+	if (!swatch) {
+		return;
+	}
+	connect(swatch, &QAbstractButton::clicked, this, [this, swatch]() {
+		if (isVisible()) {
+			hide();
+			return;
+		}
+		setColor(swatch->color());
+		showAnchoredTo(swatch);
+	});
+}
+
+void StudioColorPopover::setHsva(int h, int s, int v, int a, bool emitSignal)
+{
+	m_hue = std::clamp(h, 0, 359);
+	m_sat = std::clamp(s, 0, 255);
+	m_val = std::clamp(v, 0, 255);
+	m_alpha = m_alphaEnabled ? std::clamp(a, 0, 255) : 255;
+	m_color = QColor::fromHsv(m_hue, m_sat, m_val, m_alpha);
+	syncControls();
+	if (emitSignal) {
+		emit colorChanged(m_color);
+	}
+}
+
+void StudioColorPopover::syncControls()
+{
+	m_syncing = true;
+	if (auto* plane = static_cast<ColorSvPlane*>(m_svPlane)) {
+		plane->setHsv(m_hue, m_sat, m_val);
+	}
+	if (m_hueSlider) {
+		const QSignalBlocker blocker(m_hueSlider);
+		m_hueSlider->setValue(m_hue);
+	}
+	if (m_alphaSlider) {
+		const QSignalBlocker blocker(m_alphaSlider);
+		m_alphaSlider->setValue(m_alpha);
+	}
+	if (m_previewSwatch) {
+		m_previewSwatch->setColor(m_color);
+	}
+	if (m_hexEdit && !m_hexEdit->hasFocus()) {
+		const QSignalBlocker blocker(m_hexEdit);
+		m_hexEdit->setText(m_color.name(m_alphaEnabled ? QColor::HexArgb : QColor::HexRgb).toUpper());
+	}
+	m_syncing = false;
+}
+
+void StudioColorPopover::rebuildSwatches()
+{
+	const auto populate = [this](QWidget* host, const QString& heading, const QVector<QColor>& colors, int cols, int limit) {
+		if (!host) {
+			return;
+		}
+		if (QLayout* old = host->layout()) {
+			QLayoutItem* item = nullptr;
+			while ((item = old->takeAt(0)) != nullptr) {
+				delete item->widget();
+				delete item;
+			}
+			delete old;
+		}
+		if (colors.isEmpty()) {
+			host->hide();
+			return;
+		}
+		auto* outer = new QVBoxLayout(host);
+		outer->setContentsMargins(0, 4, 0, 0);
+		outer->setSpacing(3);
+		auto* title = new QLabel(heading, host);
+		title->setObjectName(QStringLiteral("sidebarHint"));
+		outer->addWidget(title);
+		auto* grid = new QGridLayout;
+		grid->setContentsMargins(0, 0, 0, 0);
+		grid->setSpacing(2);
+		const int count = std::min<int>(static_cast<int>(colors.size()), limit);
+		for (int i = 0; i < count; ++i) {
+			const QColor swatchColor = colors.at(i);
+			auto* sw = new ColorSwatchButton(host);
+			sw->setColor(swatchColor);
+			sw->setFixedSize(18, 18);
+			sw->setToolTip(swatchColor.name(m_alphaEnabled ? QColor::HexArgb : QColor::HexRgb).toUpper());
+			connect(sw, &QAbstractButton::clicked, this, [this, swatchColor]() {
+				QColor next = swatchColor;
+				if (!m_alphaEnabled) {
+					next.setAlpha(255);
+				}
+				setColor(next);
+				emit colorChanged(m_color);
+			});
+			grid->addWidget(sw, i / cols, i % cols);
+		}
+		outer->addLayout(grid);
+		host->show();
+	};
+	populate(m_recentHost, tr("Recent"), m_recentColors, 8, 8);
+	populate(m_paletteHost, tr("Palette"), m_paletteColors, 12, 36);
 }
 
 } // namespace slopstudio

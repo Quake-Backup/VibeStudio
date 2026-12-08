@@ -23,7 +23,10 @@
 #include <QVector>
 #include <QWidget>
 
+#include <functional>
+
 class QBoxLayout;
+class QCheckBox;
 class QHBoxLayout;
 class QLabel;
 class QScrollArea;
@@ -191,6 +194,12 @@ public:
 	[[nodiscard]] SidebarSectionHeader* header() const;
 	// A small icon-only button at the end of the header row.
 	QToolButton* addHeaderButton(const QString& iconName, const QString& text, const QString& toolTip);
+	// Optional inline checkbox before the title (Blender-style feature section).
+	// When autoCollapse is true, unchecking folds and disables the section body.
+	QCheckBox* setCheckable(const QString& accessibleName, bool checked, bool autoCollapse = true);
+	[[nodiscard]] QCheckBox* headerCheckBox() const { return m_checkBox; }
+	// Convenience reset-to-default icon button at the end of the header row.
+	QToolButton* addResetButton(const QString& toolTip, std::function<void()> onReset);
 
 	void setExpanded(bool expanded);
 	[[nodiscard]] bool isExpanded() const;
@@ -208,6 +217,7 @@ protected:
 private:
 	QString m_id;
 	SidebarSectionHeader* m_header = nullptr;
+	QCheckBox* m_checkBox = nullptr;
 	QHBoxLayout* m_headerLayout = nullptr;
 	QWidget* m_bodyFrame = nullptr;
 	QWidget* m_body = nullptr;

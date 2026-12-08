@@ -5,6 +5,8 @@
 #include "app/model_assembly_recovery_writer.h"
 #include "app/model_viewport.h"
 #include "app/studio_icons.h"
+#include "app/studio_layout.h"
+#include "app/studio_sidebar.h"
 #include "app/studio_widgets.h"
 #include "core/model_document.h"
 #include "core/studio_settings.h"
@@ -27,16 +29,19 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QLocale>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QSplitter>
 #include <QTimer>
 #include <QToolBar>
+#include <QToolButton>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
@@ -59,7 +64,7 @@ void field(QFormLayout *form, const QString &name, QWidget *widget, const char *
 }
 QDoubleSpinBox *number(double min, double max, double value, int decimals = 3)
 {
-	auto *box = new QDoubleSpinBox;
+	auto *box = new StudioCleanDoubleSpinBox;
 	box->setRange(min, max);
 	box->setDecimals(decimals);
 	box->setValue(value);
@@ -95,6 +100,46 @@ void setVector(QDoubleSpinBox **fields, ModelVec3 value)
 	fields[1]->setValue(value.y);
 	fields[2]->setValue(value.z);
 }
+void fitAssemblySidebarWidth(QWidget *inspector, QScrollArea *scroll)
+{
+	auto *sidebar = qobject_cast<StudioSidebar *>(inspector);
+	if (!sidebar || !scroll || !scroll->widget() || sidebar->isFolded())
+	{
+		return;
+	}
+	auto *splitter = qobject_cast<QSplitter *>(sidebar->parentWidget());
+	if (!splitter)
+	{
+		return;
+	}
+	QList<int> sizes = splitter->sizes();
+	if (sizes.size() != 3 || sizes[0] + sizes[1] + sizes[2] <= 0)
+	{
+		return;
+	}
+	const int contentMin = scroll->widget()->minimumSizeHint().width();
+	const int viewportW = scroll->viewport() ? scroll->viewport()->width() : 0;
+	const int scrollOverflow = scroll->horizontalScrollBar() ? scroll->horizontalScrollBar()->maximum() : 0;
+	const int chrome = (viewportW > 0 && sidebar->width() > viewportW)
+						   ? (sidebar->width() - viewportW)
+						   : (sidebar->foldedWidth() + scroll->verticalScrollBar()->sizeHint().width() + 20);
+	int needed = std::max(340, contentMin + chrome + 12);
+	if (scrollOverflow > 0)
+	{
+		needed = std::max(needed, sizes[2] + scrollOverflow + 12);
+	}
+	sidebar->setExpandedWidth(needed);
+	if (sizes[2] < needed)
+	{
+		const int give = std::min(needed - sizes[2], std::max(0, sizes[1] - 240));
+		if (give > 0)
+		{
+			sizes[2] += give;
+			sizes[1] -= give;
+			splitter->setSizes(sizes);
+		}
+	}
+}
 } // namespace
 
 ModelAssemblyDialog::ModelAssemblyDialog(QWidget *parent) : QDialog(parent)
@@ -107,40 +152,84 @@ ModelAssemblyDialog::ModelAssemblyDialog(QWidget *parent) : QDialog(parent)
 	empty.name = QCoreApplication::translate("ModelAssemblyDialog", "Assembly");
 	m_document.setAssembly(empty, QDir::currentPath());
 	auto *layout = new QVBoxLayout(this);
+	layout->setContentsMargins(6, 4, 6, 4);
+	layout->setSpacing(4);
 	m_toolbar = new QToolBar;
 	m_toolbar->setObjectName(QStringLiteral("assemblyToolbar"));
 	m_toolbar->setAccessibleName(QCoreApplication::translate("ModelAssemblyDialog", "Assembly actions"));
 	m_toolbar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
 	layout->addWidget(m_toolbar);
-	const auto action = [&](const QString &title, const char *id, auto callback, const QKeySequence &shortcut = QKeySequence(),
-							const QString &iconName = QString()) {
-		auto *a = iconName.isEmpty() ? m_toolbar->addAction(title) : m_toolbar->addAction(studioIcon(iconName), title);
+	const auto makeAction = [&](const QString &title, const char *id, auto callback, const QKeySequence &shortcut = QKeySequence(),
+								const QString &iconName = QString()) {
+		auto *a = iconName.isEmpty() ? new QAction(title, this) : new QAction(studioIcon(iconName), title, this);
 		a->setObjectName(QString::fromLatin1(id));
 		a->setShortcut(shortcut);
 		a->setShortcutContext(Qt::WidgetWithChildrenShortcut);
 		addAction(a);
 		connect(a, &QAction::triggered, this, callback);
+		return a;
+	};
+	const auto action = [&](const QString &title, const char *id, auto callback, const QKeySequence &shortcut = QKeySequence(),
+							const QString &iconName = QString()) {
+		auto *a = makeAction(title, id, callback, shortcut, iconName);
+		m_toolbar->addAction(a);
 		if (auto *button = m_toolbar->widgetForAction(a))
 			button->setFocusPolicy(Qt::StrongFocus);
 		return a;
 	};
-	action(QCoreApplication::translate("ModelAssemblyDialog", "Open…"), "assemblyOpen", [this] { chooseOpen(); }, QKeySequence::Open,
-		   QStringLiteral("folder-open"));
-	action(QCoreApplication::translate("ModelAssemblyDialog", "Open Player…"), "assemblyOpenPlayer", [this] { choosePlayer(); }, {},
-		   QStringLiteral("folder-open"))
-		->setToolTip(QCoreApplication::translate("ModelAssemblyDialog",
-												 "Open a Quake III player of the current package or folder as a new assembly. The package is not changed."));
-	action(QCoreApplication::translate("ModelAssemblyDialog", "Open Doom 3 Entity…"), "assemblyOpenDoom3Entity",
-		   [this] { chooseDoom3Entity(); }, {}, QStringLiteral("layers"))
-		->setToolTip(QCoreApplication::translate("ModelAssemblyDialog", "Open a Doom 3 entityDef's body, head and attachments from the current "
-																		"package's def files as a new assembly. The package is not changed."));
-	action(QCoreApplication::translate("ModelAssemblyDialog", "Recoveries…"), "assemblyRecoveries", [this] { chooseRecovery(); }, {},
-		   QStringLiteral("refresh"));
-	action(QCoreApplication::translate("ModelAssemblyDialog", "Save"), "assemblySave", [this] { chooseSave(); }, QKeySequence::Save,
-		   QStringLiteral("save"));
-	action(
-		QCoreApplication::translate("ModelAssemblyDialog", "Save As…"), "assemblySaveAs", [this] { chooseSave(true); },
-		QKeySequence::SaveAs, QStringLiteral("save"));
+	const auto addMenuButton = [&](const QString &title, const char *id, const QString &iconName, QAction *defaultAction,
+								   QToolButton::ToolButtonPopupMode mode) {
+		auto *button = new QToolButton(m_toolbar);
+		button->setObjectName(QString::fromLatin1(id));
+		button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+		button->setPopupMode(mode);
+		button->setFocusPolicy(Qt::StrongFocus);
+		auto *menu = new QMenu(button);
+		if (defaultAction)
+		{
+			button->setDefaultAction(defaultAction);
+		}
+		else
+		{
+			button->setText(title);
+			if (!iconName.isEmpty())
+				button->setIcon(studioIcon(iconName));
+		}
+		button->setAccessibleName(title);
+		button->setMenu(menu);
+		m_toolbar->addWidget(button);
+		return menu;
+	};
+
+	auto *openAction = makeAction(QCoreApplication::translate("ModelAssemblyDialog", "Open…"), "assemblyOpen", [this] { chooseOpen(); },
+								  QKeySequence::Open, QStringLiteral("folder-open"));
+	auto *openPlayerAction = makeAction(QCoreApplication::translate("ModelAssemblyDialog", "Open Player…"), "assemblyOpenPlayer",
+										[this] { choosePlayer(); }, {}, QStringLiteral("folder-open"));
+	openPlayerAction->setToolTip(QCoreApplication::translate(
+		"ModelAssemblyDialog", "Open a Quake III player of the current package or folder as a new assembly. The package is not changed."));
+	auto *openDoom3Action = makeAction(QCoreApplication::translate("ModelAssemblyDialog", "Open Doom 3 Entity…"), "assemblyOpenDoom3Entity",
+									   [this] { chooseDoom3Entity(); }, {}, QStringLiteral("layers"));
+	openDoom3Action->setToolTip(QCoreApplication::translate("ModelAssemblyDialog", "Open a Doom 3 entityDef's body, head and attachments from the current "
+																				   "package's def files as a new assembly. The package is not changed."));
+	auto *recoveriesAction = makeAction(QCoreApplication::translate("ModelAssemblyDialog", "Recoveries…"), "assemblyRecoveries",
+										[this] { chooseRecovery(); }, {}, QStringLiteral("refresh"));
+	auto *openMenu = addMenuButton(QCoreApplication::translate("ModelAssemblyDialog", "Open"), "assemblyOpenMenu",
+								   QStringLiteral("folder-open"), openAction, QToolButton::MenuButtonPopup);
+	openMenu->addAction(openAction);
+	openMenu->addAction(openPlayerAction);
+	openMenu->addAction(openDoom3Action);
+	openMenu->addSeparator();
+	openMenu->addAction(recoveriesAction);
+
+	auto *saveAction = makeAction(QCoreApplication::translate("ModelAssemblyDialog", "Save"), "assemblySave", [this] { chooseSave(); },
+								  QKeySequence::Save, QStringLiteral("save"));
+	auto *saveAsAction = makeAction(QCoreApplication::translate("ModelAssemblyDialog", "Save As…"), "assemblySaveAs",
+									[this] { chooseSave(true); }, QKeySequence::SaveAs, QStringLiteral("save"));
+	auto *saveMenu = addMenuButton(QCoreApplication::translate("ModelAssemblyDialog", "Save"), "assemblySaveMenu", QStringLiteral("save"),
+								   saveAction, QToolButton::MenuButtonPopup);
+	saveMenu->addAction(saveAction);
+	saveMenu->addAction(saveAsAction);
+
 	m_toolbar->addSeparator();
 	m_undo = action(
 		QCoreApplication::translate("ModelAssemblyDialog", "Undo"), "assemblyUndo",
@@ -156,6 +245,7 @@ ModelAssemblyDialog::ModelAssemblyDialog(QWidget *parent) : QDialog(parent)
 			redo(&e);
 		},
 		QKeySequence::Redo, QStringLiteral("redo"));
+	m_toolbar->addSeparator();
 	action(QCoreApplication::translate("ModelAssemblyDialog", "Add Part"), "assemblyAdd", [this] { newPart(); }, {},
 		   QStringLiteral("plus"));
 	m_remove = action(QCoreApplication::translate("ModelAssemblyDialog", "Remove Branch"), "assemblyRemove", [this] {
@@ -168,31 +258,49 @@ ModelAssemblyDialog::ModelAssemblyDialog(QWidget *parent) : QDialog(parent)
 		QString e;
 		reloadInputs(&e);
 	}, {}, QStringLiteral("refresh"));
-	m_bake = action(QCoreApplication::translate("ModelAssemblyDialog", "Bake Pose to Mesh"), "assemblyBake", [this] { bake(); }, {},
-					QStringLiteral("cube"));
-	m_export = action(QCoreApplication::translate("ModelAssemblyDialog", "Export Pose…"), "assemblyExport", [this] { chooseExport(); }, {},
-					  QStringLiteral("export"));
-	m_bakeAnimation = action(QCoreApplication::translate("ModelAssemblyDialog", "Bake Animation…"), "assemblyBakeAnimation",
-							 [this] { chooseAnimationBake(false); }, {}, QStringLiteral("film"));
-	m_exportAnimation = action(QCoreApplication::translate("ModelAssemblyDialog", "Export Animation…"), "assemblyExportAnimation",
-							   [this] { chooseAnimationBake(true); }, {}, QStringLiteral("export"));
-	action(QCoreApplication::translate("ModelAssemblyDialog", "Native Animation…"), "assemblyQ3Animation", [this] { chooseQ3Animation(); }, {},
-		   QStringLiteral("film"));
-	action(QCoreApplication::translate("ModelAssemblyDialog", "Player Package…"), "assemblyPlayerBundle", [this] { choosePlayerBundle(); }, {},
-		   QStringLiteral("package"));
-	action(QCoreApplication::translate("ModelAssemblyDialog", "Quake II Player…"), "assemblyQ2Player", [this] { chooseQ2PlayerBundle(); }, {},
-		   QStringLiteral("package"))
-		->setToolTip(QCoreApplication::translate("ModelAssemblyDialog", "Review and publish a Quake II player: tris.md2, weapon.md2, PCX "
-																		"skins and icons, sounds and view weapons."));
-	action(QCoreApplication::translate("ModelAssemblyDialog", "Weapon Package…"), "assemblyWeaponBundle", [this] { chooseWeaponBundle(); }, {},
-		   QStringLiteral("package"))
-		->setToolTip(QCoreApplication::translate("ModelAssemblyDialog", "Review and publish a Quake III weapon set: the weapon with its hand, "
-																		"barrel and flash models."));
+	m_toolbar->addSeparator();
+
+	m_bake = makeAction(QCoreApplication::translate("ModelAssemblyDialog", "Bake Pose to Mesh"), "assemblyBake", [this] { bake(); }, {},
+						QStringLiteral("cube"));
+	m_export = makeAction(QCoreApplication::translate("ModelAssemblyDialog", "Export Pose…"), "assemblyExport", [this] { chooseExport(); },
+						  {}, QStringLiteral("export"));
+	m_bakeAnimation = makeAction(QCoreApplication::translate("ModelAssemblyDialog", "Bake Animation…"), "assemblyBakeAnimation",
+								 [this] { chooseAnimationBake(false); }, {}, QStringLiteral("film"));
+	m_exportAnimation = makeAction(QCoreApplication::translate("ModelAssemblyDialog", "Export Animation…"), "assemblyExportAnimation",
+								   [this] { chooseAnimationBake(true); }, {}, QStringLiteral("export"));
+	auto *q3AnimAction = makeAction(QCoreApplication::translate("ModelAssemblyDialog", "Native Animation…"), "assemblyQ3Animation",
+									[this] { chooseQ3Animation(); }, {}, QStringLiteral("film"));
+	auto *bakeMenu = addMenuButton(QCoreApplication::translate("ModelAssemblyDialog", "Bake && Export"), "assemblyBakeMenu",
+								   QStringLiteral("export"), nullptr, QToolButton::InstantPopup);
+	bakeMenu->addAction(m_bake);
+	bakeMenu->addAction(m_export);
+	bakeMenu->addSeparator();
+	bakeMenu->addAction(m_bakeAnimation);
+	bakeMenu->addAction(m_exportAnimation);
+	bakeMenu->addAction(q3AnimAction);
+
+	auto *playerBundleAction = makeAction(QCoreApplication::translate("ModelAssemblyDialog", "Player Package…"), "assemblyPlayerBundle",
+										  [this] { choosePlayerBundle(); }, {}, QStringLiteral("package"));
+	auto *q2PlayerAction = makeAction(QCoreApplication::translate("ModelAssemblyDialog", "Quake II Player…"), "assemblyQ2Player",
+									  [this] { chooseQ2PlayerBundle(); }, {}, QStringLiteral("package"));
+	q2PlayerAction->setToolTip(QCoreApplication::translate("ModelAssemblyDialog", "Review and publish a Quake II player: tris.md2, weapon.md2, PCX "
+																				  "skins and icons, sounds and view weapons."));
+	auto *weaponBundleAction = makeAction(QCoreApplication::translate("ModelAssemblyDialog", "Weapon Package…"), "assemblyWeaponBundle",
+										  [this] { chooseWeaponBundle(); }, {}, QStringLiteral("package"));
+	weaponBundleAction->setToolTip(QCoreApplication::translate("ModelAssemblyDialog", "Review and publish a Quake III weapon set: the weapon with its hand, "
+																					  "barrel and flash models."));
+	auto *publishMenu = addMenuButton(QCoreApplication::translate("ModelAssemblyDialog", "Publish"), "assemblyPublishMenu",
+									  QStringLiteral("package"), nullptr, QToolButton::InstantPopup);
+	publishMenu->addAction(playerBundleAction);
+	publishMenu->addAction(q2PlayerAction);
+	publishMenu->addAction(weaponBundleAction);
+
 	auto *details = action(QCoreApplication::translate("ModelAssemblyDialog", "Details"), "assemblyDetails",
 						   [this](bool checked) { m_details->setVisible(checked); }, {}, QStringLiteral("info"));
 	details->setCheckable(true);
 
-	auto *splitter = new QSplitter;
+	auto *splitter = createSplitter(Qt::Horizontal, QStringLiteral("assemblyWorkbench"),
+									QCoreApplication::translate("ModelAssemblyDialog", "Assembly workspace layout"));
 	splitter->setChildrenCollapsible(false);
 	layout->addWidget(splitter, 1);
 	m_tree = new QTreeWidget;
@@ -201,24 +309,23 @@ ModelAssemblyDialog::ModelAssemblyDialog(QWidget *parent) : QDialog(parent)
 	m_tree->setAccessibleDescription(QCoreApplication::translate(
 		"ModelAssemblyDialog", "Parent and child attachment hierarchy. Select a part to edit its source, transform and animation."));
 	m_tree->setHeaderLabel(QCoreApplication::translate("ModelAssemblyDialog", "Parts"));
-	m_tree->setMinimumWidth(130);
+	m_tree->setMinimumWidth(140);
 	m_tree->setUniformRowHeights(true);
 	splitter->addWidget(m_tree);
 	auto *centre = new QWidget;
 	auto *centreLayout = new QVBoxLayout(centre);
 	centreLayout->setContentsMargins(0, 0, 0, 0);
+	centreLayout->setSpacing(4);
 	m_preview = new ModelViewport;
 	m_preview->setObjectName(QStringLiteral("assemblyPreview"));
 	m_preview->setAccessibleName(QCoreApplication::translate("ModelAssemblyDialog", "Assembly preview"));
 	m_preview->setShowOrientationGizmo(true);
-	// Small enough that, with the playback and attachment rows below it, the
-	// dialog still fits a 1280x720 screen at 200% text; it grows with the window.
+	// Small enough that, with the playback bar below it, the dialog still fits
+	// a 1280x720 screen at 200% text; it grows with the window.
 	m_preview->setMinimumSize(240, 150);
 	centreLayout->addWidget(m_preview, 1);
-	m_timeline = new QWidget;
-	auto *timeline = new QGridLayout(m_timeline);
-	timeline->setContentsMargins(0, 0, 0, 0);
 	auto *playbar = new QToolBar;
+	playbar->setObjectName(QStringLiteral("viewportToolBar"));
 	playbar->setAccessibleName(QCoreApplication::translate("ModelAssemblyDialog", "Assembly playback"));
 	playbar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
 	m_play = playbar->addAction(studioIcon(QStringLiteral("play")), QCoreApplication::translate("ModelAssemblyDialog", "Play"));
@@ -227,12 +334,16 @@ ModelAssemblyDialog::ModelAssemblyDialog(QWidget *parent) : QDialog(parent)
 	if (auto *playBtn = playbar->widgetForAction(m_play))
 		playBtn->setFocusPolicy(Qt::StrongFocus);
 	connect(m_play, &QAction::toggled, this, [this](bool enabled) { play(enabled); });
-	timeline->addWidget(playbar, 0, 0);
 	m_time = number(0, 1000000, 0, 4);
 	m_time->setObjectName(QStringLiteral("assemblyTime"));
 	m_time->setAccessibleName(QCoreApplication::translate("ModelAssemblyDialog", "Assembly time in seconds"));
 	m_time->setSuffix(QCoreApplication::translate("ModelAssemblyDialog", " s"));
-	timeline->addWidget(m_time, 0, 1);
+	playbar->addWidget(m_time);
+	playbar->addSeparator();
+	auto *frame = new QPushButton(QCoreApplication::translate("ModelAssemblyDialog", "Frame All"));
+	frame->setAutoDefault(false);
+	connect(frame, &QPushButton::clicked, m_preview, &ModelViewport::frameModel);
+	playbar->addWidget(frame);
 	m_render = new QComboBox;
 	m_render->setObjectName(QStringLiteral("assemblyRenderMode"));
 	m_render->setAccessibleName(QCoreApplication::translate("ModelAssemblyDialog", "Assembly render mode"));
@@ -241,57 +352,8 @@ ModelAssemblyDialog::ModelAssemblyDialog(QWidget *parent) : QDialog(parent)
 	m_render->addItems({QCoreApplication::translate("ModelAssemblyDialog", "Shaded"),
 						QCoreApplication::translate("ModelAssemblyDialog", "Wireframe"),
 						QCoreApplication::translate("ModelAssemblyDialog", "Materials")});
-	timeline->addWidget(m_render, 1, 1);
-	auto *frame = new QPushButton(QCoreApplication::translate("ModelAssemblyDialog", "Frame All"));
-	frame->setAutoDefault(false);
-	connect(frame, &QPushButton::clicked, m_preview, &ModelViewport::frameModel);
-	timeline->addWidget(frame, 1, 0);
-	auto *interpolationLabel = new QLabel(QCoreApplication::translate("ModelAssemblyDialog", "&Attachment blend"));
-	m_tagInterpolation = new QComboBox;
-	m_tagInterpolation->setObjectName(QStringLiteral("assemblyTagInterpolation"));
-	m_tagInterpolation->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-	m_tagInterpolation->setMinimumContentsLength(10);
-	m_tagInterpolation->addItem(QCoreApplication::translate("ModelAssemblyDialog", "Quake III renderer"),
-								int(ModelTagInterpolation::Quake3Renderer));
-	m_tagInterpolation->addItem(QCoreApplication::translate("ModelAssemblyDialog", "Shortest arc"), int(ModelTagInterpolation::ShortestArc));
-	m_tagInterpolation->setAccessibleName(QCoreApplication::translate("ModelAssemblyDialog", "Attachment tag interpolation"));
-	m_tagInterpolation->setAccessibleDescription(QCoreApplication::translate(
-		"ModelAssemblyDialog", "How attachment tags blend between stored frames in the preview and in bakes."));
-	m_tagInterpolation->setToolTip(QCoreApplication::translate(
-		"ModelAssemblyDialog", "Quake III renderer blends origin and each axis linearly, then normalises each axis, as the game does. "
-							   "Shortest arc rotates along the shortest path and keeps the basis rigid."));
-	interpolationLabel->setBuddy(m_tagInterpolation);
-	timeline->addWidget(interpolationLabel, 2, 0);
-	timeline->addWidget(m_tagInterpolation, 2, 1);
-	connect(m_tagInterpolation, &QComboBox::currentIndexChanged, this, [this] {
-		if (m_refreshing || m_working)
-			return;
-		QString error;
-		applyTagInterpolation(static_cast<ModelTagInterpolation>(m_tagInterpolation->currentData().toInt()), &error);
-	});
-	m_includeCollision = new QCheckBox(QCoreApplication::translate("ModelAssemblyDialog", "Include part collision in bakes"));
-	m_includeCollision->setObjectName(QStringLiteral("assemblyIncludeCollision"));
-	m_includeCollision->setAccessibleName(m_includeCollision->text());
-	m_includeCollision->setToolTip(QCoreApplication::translate(
-		"ModelAssemblyDialog", "Carry each part's collision boxes and hulls into Bake Pose to Mesh, Export Pose and the animation bakes, "
-							   "placed as the parts are and named part_volume. Animation bakes give each one a pose per sample."));
-	m_includeCollision->setAccessibleDescription(m_includeCollision->toolTip());
-	timeline->addWidget(m_includeCollision, 3, 0, 1, 2);
-	m_showFlash = new QCheckBox(QCoreApplication::translate("ModelAssemblyDialog", "Show muzzle flash"));
-	m_showFlash->setObjectName(QStringLiteral("assemblyShowFlash"));
-	m_showFlash->setChecked(true);
-	m_showFlash->setAccessibleName(m_showFlash->text());
-	m_showFlash->setToolTip(QCoreApplication::translate(
-		"ModelAssemblyDialog", "Draw parts attached to a tag_flash. Quake III shows a weapon's flash only for a moment after each shot; "
-							   "clear this to see the weapon between shots. Bakes and packages are not affected."));
-	m_showFlash->setAccessibleDescription(m_showFlash->toolTip());
-	timeline->addWidget(m_showFlash, 4, 0, 1, 2);
-	connect(m_showFlash, &QCheckBox::toggled, this, [this] {
-		if (m_refreshing)
-			return;
-		refresh(false);
-		applyMaterialImages();
-	});
+	playbar->addWidget(m_render);
+	m_timeline = playbar;
 	centreLayout->addWidget(m_timeline);
 	m_materialStatus = new QLabel;
 	m_materialStatus->setTextFormat(Qt::PlainText);
@@ -306,33 +368,42 @@ ModelAssemblyDialog::ModelAssemblyDialog(QWidget *parent) : QDialog(parent)
 	centreLayout->addWidget(m_details, 1);
 	splitter->addWidget(centre);
 
-	auto *scroll = new QScrollArea;
-	m_inspectorScroll = scroll;
-	scroll->setObjectName(QStringLiteral("assemblyInspectorScroll"));
-	scroll->setWidgetResizable(true);
-	scroll->setMinimumWidth(250);
-	m_inspector = new QWidget;
-	auto *form = new QFormLayout(m_inspector);
-	form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-	form->setRowWrapPolicy(QFormLayout::WrapAllRows);
+	auto *sidebar = new StudioSidebar(QCoreApplication::translate("ModelAssemblyDialog", "Assembly inspector"),
+									  StudioSidebar::TabEdge::Leading, this);
+	sidebar->setObjectName(QStringLiteral("assemblySidebar"));
+	m_inspector = sidebar;
+
+	auto *partPage = new SidebarPage(
+		QStringLiteral("part"), QStringLiteral("cube"), QCoreApplication::translate("ModelAssemblyDialog", "Part"),
+		QCoreApplication::translate("ModelAssemblyDialog", "Selected part source, materials, attachment transform, and playback."));
+	const auto makeSectionForm = []() {
+		auto *body = new QWidget;
+		auto *form = new QFormLayout(body);
+		form->setContentsMargins(0, 0, 0, 0);
+		form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+		form->setRowWrapPolicy(QFormLayout::WrapAllRows);
+		return std::pair{body, form};
+	};
+
+	auto [sourceBody, sourceForm] = makeSectionForm();
 	m_id = new QLineEdit;
 	m_id->setMaxLength(32);
 	m_id->setLayoutDirection(Qt::LeftToRight);
-	field(form, QCoreApplication::translate("ModelAssemblyDialog", "Part ID"), m_id, "assemblyPartId");
+	field(sourceForm, QCoreApplication::translate("ModelAssemblyDialog", "Part ID"), m_id, "assemblyPartId");
 	m_kind = new QComboBox;
 	m_kind->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
 	m_kind->setMinimumContentsLength(10);
 	m_kind->addItems({QCoreApplication::translate("ModelAssemblyDialog", "File"),
 					  QCoreApplication::translate("ModelAssemblyDialog", "Current package")});
-	field(form, QCoreApplication::translate("ModelAssemblyDialog", "Source kind"), m_kind, "assemblySourceKind");
+	field(sourceForm, QCoreApplication::translate("ModelAssemblyDialog", "Source kind"), m_kind, "assemblySourceKind");
 	m_source = new QLineEdit;
 	m_source->setMaxLength(4096);
 	m_source->setLayoutDirection(Qt::LeftToRight);
-	field(form, QCoreApplication::translate("ModelAssemblyDialog", "Model source"), m_source, "assemblySource");
+	field(sourceForm, QCoreApplication::translate("ModelAssemblyDialog", "Model source"), m_source, "assemblySource");
 	auto *browse = new QPushButton(QCoreApplication::translate("ModelAssemblyDialog", "Browse…"));
 	browse->setToolTip(QCoreApplication::translate("ModelAssemblyDialog", "Choose a model file or current-package entry."));
 	browse->setAutoDefault(false);
-	form->addRow(browse);
+	sourceForm->addRow(browse);
 	connect(browse, &QPushButton::clicked, this, [this] {
 		if (m_kind->currentIndex() == 1)
 		{
@@ -383,75 +454,141 @@ ModelAssemblyDialog::ModelAssemblyDialog(QWidget *parent) : QDialog(parent)
 			m_source->setText(path);
 		}
 	});
-	addSkinControls(form);
+	partPage->addSection(QStringLiteral("source"), QCoreApplication::translate("ModelAssemblyDialog", "Source"), sourceBody);
+
+	auto [skinBody, skinForm] = makeSectionForm();
+	addSkinControls(skinForm);
+	partPage->addSection(QStringLiteral("skin"), QCoreApplication::translate("ModelAssemblyDialog", "Materials & Skin"), skinBody);
+
+	auto [transformBody, transformForm] = makeSectionForm();
 	m_parent = new QComboBox;
 	m_parent->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
 	m_parent->setMinimumContentsLength(10);
-	field(form, QCoreApplication::translate("ModelAssemblyDialog", "Parent part"), m_parent, "assemblyParent");
+	field(transformForm, QCoreApplication::translate("ModelAssemblyDialog", "Parent part"), m_parent, "assemblyParent");
 	m_tag = new QComboBox;
 	m_tag->setEditable(true);
 	m_tag->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
 	m_tag->setMinimumContentsLength(10);
 	m_tag->lineEdit()->setMaxLength(63);
 	m_tag->lineEdit()->setLayoutDirection(Qt::LeftToRight);
-	field(form, QCoreApplication::translate("ModelAssemblyDialog", "Parent tag"), m_tag, "assemblyTag");
+	field(transformForm, QCoreApplication::translate("ModelAssemblyDialog", "Parent tag"), m_tag, "assemblyTag");
 	connect(m_parent, &QComboBox::currentIndexChanged, this, [this] {
 		if (!m_refreshing)
 		{
 			refreshTags();
 		}
 	});
-	field(form, QCoreApplication::translate("ModelAssemblyDialog", "Local translation"),
+	field(transformForm, QCoreApplication::translate("ModelAssemblyDialog", "Local translation"),
 		  vectorFields(m_translation, QCoreApplication::translate("ModelAssemblyDialog", "Local translation"), "assemblyTranslate"),
 		  "assemblyTranslation");
-	field(form, QCoreApplication::translate("ModelAssemblyDialog", "Local rotation in degrees"),
+	field(transformForm, QCoreApplication::translate("ModelAssemblyDialog", "Local rotation in degrees"),
 		  vectorFields(m_rotation, QCoreApplication::translate("ModelAssemblyDialog", "Local rotation"), "assemblyRotate"),
 		  "assemblyRotation");
 	m_scale = number(.000001, 1000, 1, 6);
-	field(form, QCoreApplication::translate("ModelAssemblyDialog", "Uniform scale"), m_scale, "assemblyScale");
+	field(transformForm, QCoreApplication::translate("ModelAssemblyDialog", "Uniform scale"), m_scale, "assemblyScale");
 	m_spin = number(-10000, 10000, 0, 2);
 	m_spin->setToolTip(QCoreApplication::translate("ModelAssemblyDialog", "Preview spin about the part's own X axis, as Quake III rolls a "
 																		 "weapon's barrel model. Native exports leave it out."));
-	field(form, QCoreApplication::translate("ModelAssemblyDialog", "Spin about X (rpm)"), m_spin, "assemblySpin");
+	field(transformForm, QCoreApplication::translate("ModelAssemblyDialog", "Spin about X (rpm)"), m_spin, "assemblySpin");
 	m_spin->setAccessibleDescription(m_spin->toolTip());
+	partPage->addSection(QStringLiteral("attachment"), QCoreApplication::translate("ModelAssemblyDialog", "Attachment & Transform"),
+						 transformBody);
+
+	auto [animBody, animForm] = makeSectionForm();
 	m_first = new QSpinBox;
 	m_first->setLayoutDirection(Qt::LeftToRight);
 	m_first->setRange(0, 1023);
-	field(form, QCoreApplication::translate("ModelAssemblyDialog", "First frame"), m_first, "assemblyFirstFrame");
+	field(animForm, QCoreApplication::translate("ModelAssemblyDialog", "First frame"), m_first, "assemblyFirstFrame");
 	m_last = new QSpinBox;
 	m_last->setLayoutDirection(Qt::LeftToRight);
 	m_last->setRange(-1, 1023);
 	m_last->setSpecialValueText(QCoreApplication::translate("ModelAssemblyDialog", "Last available"));
 	m_last->setValue(-1);
-	field(form, QCoreApplication::translate("ModelAssemblyDialog", "Last frame"), m_last, "assemblyLastFrame");
+	field(animForm, QCoreApplication::translate("ModelAssemblyDialog", "Last frame"), m_last, "assemblyLastFrame");
 	m_fps = number(0, 1000, 10);
-	field(form, QCoreApplication::translate("ModelAssemblyDialog", "Frames per second"), m_fps, "assemblyFps");
+	field(animForm, QCoreApplication::translate("ModelAssemblyDialog", "Frames per second"), m_fps, "assemblyFps");
 	m_phase = number(0, 1000000, 0);
-	field(form, QCoreApplication::translate("ModelAssemblyDialog", "Phase in frames"), m_phase, "assemblyPhase");
+	field(animForm, QCoreApplication::translate("ModelAssemblyDialog", "Phase in frames"), m_phase, "assemblyPhase");
 	m_loop = new QCheckBox;
-	field(form, QCoreApplication::translate("ModelAssemblyDialog", "Loop this part"), m_loop, "assemblyLoop");
+	field(animForm, QCoreApplication::translate("ModelAssemblyDialog", "Loop this part"), m_loop, "assemblyLoop");
 	m_interpolate = new QCheckBox;
-	field(form, QCoreApplication::translate("ModelAssemblyDialog", "Interpolate this part"), m_interpolate, "assemblyInterpolate");
+	field(animForm, QCoreApplication::translate("ModelAssemblyDialog", "Interpolate this part"), m_interpolate, "assemblyInterpolate");
+	partPage->addSection(QStringLiteral("animation"), QCoreApplication::translate("ModelAssemblyDialog", "Playback & Frames"), animBody);
+
 	auto *apply = new QPushButton(QCoreApplication::translate("ModelAssemblyDialog", "Apply"));
 	apply->setAccessibleName(QCoreApplication::translate("ModelAssemblyDialog", "Apply Part"));
 	apply->setToolTip(
 		QCoreApplication::translate("ModelAssemblyDialog", "Commit the part's source, attachment, transform and playback settings."));
 	apply->setObjectName(QStringLiteral("assemblyApplyPart"));
+	apply->setProperty("primary", true);
 	apply->setAutoDefault(false);
 	connect(apply, &QPushButton::clicked, this, [this] { applyInspector(); });
-	form->addRow(apply);
-	scroll->setWidget(m_inspector);
-	scroll->setMinimumWidth(m_inspector->minimumSizeHint().width() + 30);
-	splitter->addWidget(scroll);
-	splitter->setStretchFactor(1, 1);
-	splitter->setSizes({185, 630, 310});
-	m_status = new LiveStatusLabel;
-	m_status->setObjectName(QStringLiteral("assemblyStatus"));
-	m_status->setTextFormat(Qt::PlainText);
-	m_status->setWordWrap(true);
-	m_status->setAccessibleName(QCoreApplication::translate("ModelAssemblyDialog", "Assembly status"));
-	layout->addWidget(m_status);
-	auto *recoveryRow = new QHBoxLayout;
+	partPage->addWidget(apply);
+
+	m_inspectorScroll = partPage->findChild<QScrollArea *>();
+	if (m_inspectorScroll)
+	{
+		m_inspectorScroll->setObjectName(QStringLiteral("assemblyInspectorScroll"));
+	}
+	sidebar->addPage(partPage);
+
+	auto *optionsPage = new SidebarPage(
+		QStringLiteral("options"), QStringLiteral("sliders"), QCoreApplication::translate("ModelAssemblyDialog", "Options"),
+		QCoreApplication::translate("ModelAssemblyDialog", "Preview interpolation, bake collision, muzzle flash, and local recovery."));
+	auto [bakeOptBody, bakeOptForm] = makeSectionForm();
+	auto *interpolationLabel = new QLabel(QCoreApplication::translate("ModelAssemblyDialog", "&Attachment blend"));
+	interpolationLabel->setWordWrap(true);
+	m_tagInterpolation = new QComboBox;
+	m_tagInterpolation->setObjectName(QStringLiteral("assemblyTagInterpolation"));
+	m_tagInterpolation->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+	m_tagInterpolation->setMinimumContentsLength(10);
+	m_tagInterpolation->addItem(QCoreApplication::translate("ModelAssemblyDialog", "Quake III renderer"),
+								int(ModelTagInterpolation::Quake3Renderer));
+	m_tagInterpolation->addItem(QCoreApplication::translate("ModelAssemblyDialog", "Shortest arc"), int(ModelTagInterpolation::ShortestArc));
+	m_tagInterpolation->setAccessibleName(QCoreApplication::translate("ModelAssemblyDialog", "Attachment tag interpolation"));
+	m_tagInterpolation->setAccessibleDescription(QCoreApplication::translate(
+		"ModelAssemblyDialog", "How attachment tags blend between stored frames in the preview and in bakes."));
+	m_tagInterpolation->setToolTip(QCoreApplication::translate(
+		"ModelAssemblyDialog", "Quake III renderer blends origin and each axis linearly, then normalises each axis, as the game does. "
+							   "Shortest arc rotates along the shortest path and keeps the basis rigid."));
+	interpolationLabel->setBuddy(m_tagInterpolation);
+	bakeOptForm->addRow(interpolationLabel, m_tagInterpolation);
+	connect(m_tagInterpolation, &QComboBox::currentIndexChanged, this, [this] {
+		if (m_refreshing || m_working)
+			return;
+		QString error;
+		applyTagInterpolation(static_cast<ModelTagInterpolation>(m_tagInterpolation->currentData().toInt()), &error);
+	});
+	m_includeCollision = new QCheckBox(QCoreApplication::translate("ModelAssemblyDialog", "Include part collision in bakes"));
+	m_includeCollision->setObjectName(QStringLiteral("assemblyIncludeCollision"));
+	m_includeCollision->setAccessibleName(m_includeCollision->text());
+	m_includeCollision->setToolTip(QCoreApplication::translate(
+		"ModelAssemblyDialog", "Carry each part's collision boxes and hulls into Bake Pose to Mesh, Export Pose and the animation bakes, "
+							   "placed as the parts are and named part_volume. Animation bakes give each one a pose per sample."));
+	m_includeCollision->setAccessibleDescription(m_includeCollision->toolTip());
+	bakeOptForm->addRow(m_includeCollision);
+	m_showFlash = new QCheckBox(QCoreApplication::translate("ModelAssemblyDialog", "Show muzzle flash"));
+	m_showFlash->setObjectName(QStringLiteral("assemblyShowFlash"));
+	m_showFlash->setChecked(true);
+	m_showFlash->setAccessibleName(m_showFlash->text());
+	m_showFlash->setToolTip(QCoreApplication::translate(
+		"ModelAssemblyDialog", "Draw parts attached to a tag_flash. Quake III shows a weapon's flash only for a moment after each shot; "
+							   "clear this to see the weapon between shots. Bakes and packages are not affected."));
+	m_showFlash->setAccessibleDescription(m_showFlash->toolTip());
+	bakeOptForm->addRow(m_showFlash);
+	connect(m_showFlash, &QCheckBox::toggled, this, [this] {
+		if (m_refreshing)
+			return;
+		refresh(false);
+		applyMaterialImages();
+	});
+	optionsPage->addSection(QStringLiteral("previewBake"), QCoreApplication::translate("ModelAssemblyDialog", "Preview & Bake"),
+							bakeOptBody);
+
+	auto *recoveryBody = new QWidget;
+	auto *recoveryLayout = new QVBoxLayout(recoveryBody);
+	recoveryLayout->setContentsMargins(0, 0, 0, 0);
+	recoveryLayout->setSpacing(4);
 	m_recoveryEnabled = new QCheckBox(QCoreApplication::translate("ModelAssemblyDialog", "Keep local recovery copies"));
 	m_recoveryEnabled->setObjectName(QStringLiteral("assemblyRecoveryEnabled"));
 	m_recoveryEnabled->setAccessibleName(m_recoveryEnabled->text());
@@ -459,14 +596,28 @@ ModelAssemblyDialog::ModelAssemblyDialog(QWidget *parent) : QDialog(parent)
 		"ModelAssemblyDialog", "Keep committed assembly edits, selected part and timeline position locally. Model inputs are linked, not "
 							   "copied. This preference is shared with the Mesh Editor."));
 	m_recoveryEnabled->setChecked(StudioSettings().modelRecoveryEnabled());
-	recoveryRow->addWidget(m_recoveryEnabled);
+	recoveryLayout->addWidget(m_recoveryEnabled);
 	m_recoveryStatus = new QLabel;
 	m_recoveryStatus->setObjectName(QStringLiteral("assemblyRecoveryStatus"));
 	m_recoveryStatus->setAccessibleName(QCoreApplication::translate("ModelAssemblyDialog", "Assembly recovery status"));
 	m_recoveryStatus->setTextFormat(Qt::PlainText);
 	m_recoveryStatus->setWordWrap(true);
-	recoveryRow->addWidget(m_recoveryStatus, 1);
-	layout->addLayout(recoveryRow);
+	recoveryLayout->addWidget(m_recoveryStatus);
+	optionsPage->addSection(QStringLiteral("recovery"), QCoreApplication::translate("ModelAssemblyDialog", "Local Recovery"), recoveryBody);
+	sidebar->addPage(optionsPage);
+
+	const int contentMin = m_inspectorScroll && m_inspectorScroll->widget() ? m_inspectorScroll->widget()->minimumSizeHint().width() : 280;
+	const int initialSidebarWidth = std::max(340, contentMin + sidebar->foldedWidth() + 96);
+	sidebar->setExpandedWidth(initialSidebarWidth);
+	splitter->addWidget(sidebar);
+	splitter->setStretchFactor(1, 1);
+	splitter->setSizes({185, 630, initialSidebarWidth});
+	m_status = new LiveStatusLabel;
+	m_status->setObjectName(QStringLiteral("assemblyStatus"));
+	m_status->setTextFormat(Qt::PlainText);
+	m_status->setWordWrap(true);
+	m_status->setAccessibleName(QCoreApplication::translate("ModelAssemblyDialog", "Assembly status"));
+	layout->addWidget(m_status);
 	m_recoveryTimer = new QTimer(this);
 	m_recoveryTimer->setInterval(5000);
 	connect(m_recoveryTimer, &QTimer::timeout, this, [this] { checkpointRecovery(); });
@@ -1114,6 +1265,11 @@ void ModelAssemblyDialog::refresh(bool rebuildTree)
 	refreshSelection();
 	refreshDetails();
 	m_refreshing = false;
+	if (isVisible())
+	{
+		fitAssemblySidebarWidth(m_inspector, m_inspectorScroll);
+		QTimer::singleShot(0, this, [this] { fitAssemblySidebarWidth(m_inspector, m_inspectorScroll); });
+	}
 	report(!m_previewError.isEmpty() ? QCoreApplication::translate("ModelAssemblyDialog", "Preview unavailable: %1").arg(m_previewError)
 		   : m_document.assembly().parts.isEmpty()
 			   ? QCoreApplication::translate("ModelAssemblyDialog", "Add a root model to start an assembly.")
@@ -1644,7 +1800,7 @@ void ModelAssemblyDialog::changeEvent(QEvent *event)
 	if (m_inspectorScroll &&
 		(event->type() == QEvent::FontChange || event->type() == QEvent::StyleChange || event->type() == QEvent::LayoutDirectionChange))
 	{
-		QTimer::singleShot(0, this, [this] { m_inspectorScroll->setMinimumWidth(m_inspector->minimumSizeHint().width() + 30); });
+		QTimer::singleShot(0, this, [this] { fitAssemblySidebarWidth(m_inspector, m_inspectorScroll); });
 	}
 }
 } // namespace slopstudio

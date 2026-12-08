@@ -67,19 +67,20 @@ empty sound or a stretch of silence.
   <kbd>Shift</kbd> extends the selection; **Zoom In**, **Zoom Out**,
   **Fit Sound**, **Fit Selection** and <kbd>Ctrl</kbd>+wheel zoom down to single
   samples.
-- Edit: **Copy**, **Cut** and **Paste** move exact samples between audio
-  editors (sample rate and channels must match), and **Trim**, **Delete**,
-  **Silence**, **Fade In** and **Fade Out** work on the selection.
+- Edit: **Copy**, **Cut** and **Paste** sit on the top command bar alongside
+  **Edit** (**Trim**, **Delete**, **Fade In**, **Fade Out**, **Select All**,
+  **Markers…** and **Select Loop**), **Effects** and **Analyze…**. **Copy**,
+  **Cut** and **Paste** move exact samples between audio editors (sample rate
+  and channels must match).
 - **Effects**: **Insert Silence…**, **Mix Clipboard at Selection Start**,
   **Gain…** (-96 to +24 dB), **Normalize…** (to a peak, -1 dBFS by default),
   **Reverse**, **Convert to Mono**, **Convert Mono to Stereo**,
   **Invert Polarity**, **Remove DC Offset** and **Resample…**, which keeps
   pitch and duration.
-- **Markers…** sets named cues and one loop; **Select Loop** selects it for
-  playback.
-- **Play Selection**, or **Play From Cursor** when nothing is selected,
-  auditions your edits when playback is available; <kbd>Space</kbd> does the
-  same while the waveform has focus.
+- **Play Selection** (or **Play From Cursor** when nothing is selected),
+  **Stop**, **Loop**, **Volume** and the zoom controls share one docked
+  transport and view bar directly above the waveform; <kbd>Space</kbd>
+  auditions while the waveform has focus.
 
 Undo and redo name each edit and keep up to 32 steps. Long operations show
 their progress and can be cancelled; a cancelled or failed edit leaves the
@@ -139,11 +140,15 @@ play.
 ## Multitrack sessions and recording
 
 **Multitrack…** opens a `.vssession` session for arranging mono and stereo
-clips on tracks, with gain, pan, mute and solo, fades, automation, buses and
-sends, up to eight effects per track, **Tempo / Meter…**, **Range…** edits,
-and mixdown or **Export Stems…**. **To Session** in the waveform editor brings
-the current sound into a session. Sessions have undo, saves and recovery like
-the editor.
+clips on tracks, with fades, automation, buses and sends, up to eight effects
+per track, **Tempo / Meter…**, **Range…** edits, and mixdown or **Export
+Stems…**. The foldable right sidebar opens on a live **Mixer** tab for the
+selected track (**Mute**, **Solo**, scrubbable **Gain** and **Pan**, **Master**
+gain with a live peak meter, reset buttons, and quick links to **Effects…**,
+**Routing…**, **Automation…** and **Meters…**), beside a **Session** tab for
+timing, range, output device and recovery. **To Session** in the waveform
+editor brings the current sound into a session. Sessions have undo, saves and
+recovery like the editor.
 
 A session offers two ways to record:
 

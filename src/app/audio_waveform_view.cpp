@@ -494,7 +494,12 @@ void AudioWaveformView::paintEvent(QPaintEvent* event)
 	}
 	painter.setPen(QPen(text, m_highContrast ? 2 : 1, Qt::DashLine));
 	if (m_end > m_first) {
-		painter.drawRect(selected);
+		// Draw each edge independently so partial strip repaints keep the same
+		// dash phase as a full repaint regardless of viewport dimensions.
+		painter.drawLine(selected.topLeft(), selected.topRight());
+		painter.drawLine(selected.bottomLeft(), selected.bottomRight());
+		painter.drawLine(selected.topLeft(), selected.bottomLeft());
+		painter.drawLine(selected.topRight(), selected.bottomRight());
 	}
 	if (m_playhead >= m_visibleFirst && m_playhead <= m_visibleEnd) {
 		painter.setPen(QPen(text, 2));

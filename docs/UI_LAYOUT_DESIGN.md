@@ -9,12 +9,15 @@ profile records ([Editor profiles](EDITOR_PROFILES.md) and
 [Modeller profiles and layout](MODELLER_PROFILES.md)).
 
 > [!NOTE]
-> **Status: Design target.** SlopStudio is pre-alpha. Several primitives named
-> here (`ModeRail`, `StudioSidebar`, `ViewportHud`, `PipelineChart`, the Mesh
-> Editor's navigation gizmo and **Adjust Last Operation**) already exist in
-> parts of the studio, while others are planned refinements. See the
-> [holistic UI layout audit](plans/ui-layout-audit.md) for the exact gap
-> between this specification and the current build.
+> **Status: Design target (Rounds 1–2 remediation landed).** SlopStudio is
+> pre-alpha. Core primitives specified here (`ModeRail`, `StudioSidebar`,
+> `SidebarSection` with checkable/resettable headers, `StudioNumberField`,
+> `StudioCleanDoubleSpinBox`, `StudioPopover`, `StudioColorPopover`,
+> `SegmentedControl`, `CollapsibleDrawer`, `ViewportHud`, `PipelineChart`,
+> 3D orientation gizmos, and floating **Adjust Last Operation** (`F9`) cards)
+> are implemented across the studio; see the
+> [holistic UI layout audit](plans/ui-layout-audit.md) for verified
+> before/after measurements and remaining work.
 
 ## 1. Design Philosophy: Blender-Inspired Spatial Efficiency
 

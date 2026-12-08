@@ -1,5 +1,6 @@
 #include "app/application_shell.h"
 #include "app/material_property_panel.h"
+#include "app/model_editor_dialog.h"
 #include "app/model_viewport.h"
 #include "app/studio_sidebar.h"
 #include "app/studio_theme.h"
@@ -20,14 +21,18 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QMenuBar>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSplitter>
+#include <QStatusBar>
+#include <QTabBar>
 #include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QToolBar>
 #include <QToolButton>
+#include <QTreeWidget>
 #include <QVBoxLayout>
 #include <cmath>
 #include <iostream>
@@ -204,6 +209,54 @@ void testSharedWidgets()
 	settle();
 	expect(drawer->isExpanded() && drawer->height() >= 80, "CollapsibleDrawer expands when toggled open",
 		QStringLiteral("height=%1").arg(drawer->height()));
+
+	// Round 2 widgets: StudioCleanDoubleSpinBox, StudioColorPopover, checkable SidebarSection
+	auto* cleanSpin = new StudioCleanDoubleSpinBox(&host);
+	cleanSpin->setRange(-1000.0, 1000.0);
+	cleanSpin->setDecimals(6);
+	cleanSpin->setValue(0.0);
+	expect(cleanSpin->textFromValue(0.0) == QStringLiteral("0"), "StudioCleanDoubleSpinBox strips trailing zeros on zero");
+	expect(cleanSpin->textFromValue(1.5) == QStringLiteral("1.5"), "StudioCleanDoubleSpinBox trims trailing zeros cleanly");
+	expect(std::abs(cleanSpin->valueFromText(QStringLiteral("128/2")) - 64.0) < 1e-6, "StudioCleanDoubleSpinBox evaluates inline math");
+
+	auto* colorPopover = new StudioColorPopover(&host);
+	colorPopover->setAlphaEnabled(true);
+	colorPopover->setColor(QColor(0xE8, 0x84, 0x1A, 0xFF));
+	QColor liveColor;
+	QObject::connect(colorPopover, &StudioColorPopover::colorChanged, [&liveColor](const QColor& c) { liveColor = c; });
+	auto* hexField = colorPopover->findChild<QLineEdit*>(QStringLiteral("colorPopoverHex"));
+	expect(hexField != nullptr, "StudioColorPopover exposes hex input");
+	if (hexField) {
+		hexField->setText(QStringLiteral("#80336699"));
+		QMetaObject::invokeMethod(hexField, "editingFinished");
+		expect(liveColor.isValid() && liveColor.red() == 0x33 && liveColor.green() == 0x66 && liveColor.blue() == 0x99 && liveColor.alpha() == 0x80,
+			"StudioColorPopover hex edit emits live RGBA update");
+	}
+
+	auto* secBody = new QLabel(QStringLiteral("Feature body"));
+	SidebarSection checkSec(QStringLiteral("feat"), QStringLiteral("Feature"), secBody, &host);
+	auto* secCheck = checkSec.setCheckable(QStringLiteral("Enable feature"), true, true);
+	expect(secCheck != nullptr && checkSec.isExpanded() && secBody->isEnabled(), "checkable SidebarSection starts enabled and expanded");
+	secCheck->setChecked(false);
+	expect(!checkSec.isExpanded() && !secBody->isEnabled(), "unchecking SidebarSection folds and disables its body");
+
+	// Embedded Mesh Editor chrome integration
+	ModelEditorDialog embeddedMesh;
+	embeddedMesh.setAttribute(Qt::WA_DeleteOnClose, false);
+	embeddedMesh.setProperty("studioShellEmbedded", true);
+	embeddedMesh.resize(1440, 860);
+	embeddedMesh.show();
+	settle(8);
+	auto* meshMenuBar = embeddedMesh.findChild<QMenuBar*>(QStringLiteral("meshMenuBar"));
+	auto* meshEmbeddedMenus = embeddedMesh.findChild<QToolButton*>(QStringLiteral("meshEmbeddedMenus"));
+	auto* meshHeader = embeddedMesh.findChild<QToolBar*>(QStringLiteral("meshToolHeader"));
+	auto* meshSceneTree = embeddedMesh.findChild<QTreeWidget*>(QStringLiteral("meshSceneTree"));
+	expect(meshMenuBar && !meshMenuBar->isVisible(), "embedded Mesh Editor hides duplicate QMenuBar");
+	expect(meshEmbeddedMenus && meshEmbeddedMenus->isVisible(), "embedded Mesh Editor shows compact Menu button");
+	QString meshOffender;
+	expect(meshHeader && !hasVisibleOverflowChevron(meshHeader, &meshOffender), "embedded Mesh Editor header has zero overflow at 1440px", meshOffender);
+	expect(meshSceneTree && meshSceneTree->topLevelItemCount() >= 2, "Mesh Editor Outliner populates Scene hierarchy tree");
+	embeddedMesh.close();
 }
 
 } // namespace
@@ -340,17 +393,26 @@ int main(int argc, char** argv)
 	auto* codeEditor = shell.findChild<QPlainTextEdit*>(QStringLiteral("codeEditor"));
 	auto* codeDrawer = shell.findChild<CollapsibleDrawer*>(QStringLiteral("codeOutputDrawer"));
 	auto* codeSidebar = shell.findChild<StudioSidebar*>(QStringLiteral("codeSideTabs"));
+	auto* codeCaret = shell.findChild<QToolButton*>(QStringLiteral("codeCaretReadout"));
 	const double codeRatio = areaRatio(codeEditor, &shell);
 	expect(codeDrawer && !codeDrawer->isExpanded(), "Code output drawer starts collapsed with zero problems");
 	expect(codeSidebar != nullptr, "Code leading panel uses foldable StudioSidebar");
+	expect(codeCaret && shell.statusBar() && shell.statusBar()->isAncestorOf(codeCaret),
+		"Code status readouts are hosted in the shell QStatusBar");
 	expect(codeRatio >= 0.50, "Code editor area >= 50% at 1440x900",
 		QStringLiteral("ratio=%1%").arg(codeRatio * 100.0, 0, 'f', 1));
 
-	// 5. Materials workbench layout budget
+	// 5. Materials workbench layout budget & flattened navigation
 	shell.findChild<QAction*>(QStringLiteral("shell.mode.shaders"))->trigger();
 	settle(10);
 	auto* propPanel = shell.findChild<MaterialPropertyPanel*>();
+	auto* shaderSwitcher = shell.findChild<SegmentedControl*>(QStringLiteral("shaderPageSwitcher"));
+	auto* shaderTabs = shell.findChild<QTabWidget*>(QStringLiteral("shaderPageTabs"));
+	auto* matLibSidebar = shell.findChild<StudioSidebar*>(QStringLiteral("materialLibrarySidebar"));
 	expect(propPanel && !propPanel->isVisible(), "MaterialPropertyPanel hides when no node is selected");
+	expect(shaderSwitcher != nullptr && shaderTabs && shaderTabs->tabBar()->isHidden(),
+		"Materials uses PageHeader SegmentedControl instead of double top tab bars");
+	expect(matLibSidebar != nullptr, "Materials library wraps inside a foldable StudioSidebar");
 
 	// 6. Packages toolbar overflow & foldable inspector
 	shell.findChild<QAction*>(QStringLiteral("shell.mode.packages"))->trigger();
@@ -378,12 +440,24 @@ int main(int argc, char** argv)
 	settle(8);
 	expect(shell.findChild<StudioSidebar*>(QStringLiteral("audioTrailingSidebar")) != nullptr, "Audio browser uses foldable StudioSidebar");
 
-	// 9. Build page toolbar scoping
+	// 9. Build page toolbar scoping, collapsed raw details & Workspace/Docks/Settings checks
 	shell.findChild<QAction*>(QStringLiteral("shell.mode.build"))->trigger();
 	settle(8);
 	auto* buildTabs = shell.findChild<QTabWidget*>(QStringLiteral("buildSections"));
 	auto* buildInput = shell.findChild<QLineEdit*>(QStringLiteral("buildPipelineInput"));
+	auto* buildRawDrawer = shell.findChild<CollapsibleDrawer*>(QStringLiteral("buildRawDetailsDrawer"));
+	auto* buildSummaryCard = shell.findChild<QFrame*>(QStringLiteral("stageSummaryCard"));
+	auto* workspaceDrawer = shell.findChild<CollapsibleDrawer*>(QStringLiteral("workspaceDetailsDrawer"));
+	auto* activityDrawer = shell.findChild<CollapsibleDrawer*>(QStringLiteral("activityDetailsDrawer"));
+	auto* inspectorDrawer = shell.findChild<CollapsibleDrawer*>(QStringLiteral("inspectorDetailsDrawer"));
+	auto* texRecoveryPrefs = shell.findChild<QWidget*>(QStringLiteral("textureRecoveryPreferences"));
+	auto* settingsSplit = shell.findChild<QSplitter*>(QStringLiteral("settingsWorkbench"));
 	expect(buildTabs && buildInput && buildInput->isVisible(), "Build pipeline input visible on Pipeline tab");
+	expect(buildSummaryCard && buildRawDrawer && !buildRawDrawer->isExpanded(), "Build shows summary card with raw details collapsed");
+	expect(workspaceDrawer && !workspaceDrawer->isExpanded(), "Workspace Details drawer starts collapsed");
+	expect(activityDrawer && !activityDrawer->isExpanded(), "Activity dock details drawer starts collapsed");
+	expect(inspectorDrawer && !inspectorDrawer->isExpanded(), "Inspector dock raw diagnostics drawer starts collapsed");
+	expect(texRecoveryPrefs != nullptr && settingsSplit != nullptr, "Settings exposes Texture Recovery and resizable splitter");
 	if (buildTabs && buildInput) {
 		buildTabs->setCurrentIndex(1);
 		settle();

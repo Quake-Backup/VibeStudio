@@ -922,15 +922,17 @@ start closed, so every page gets the full width.
 
 - **Activity** (the Activity Center) lists every task with its progress, log
   and result: opening packages, saves, builds and setup. Select a task to see
-  its details; the task you select stays selected as new tasks are added. A
-  task keeps the newest 20,000 lines of its log and says how many earlier
-  lines it let go. **Cancel** stops a task that can be stopped (<kbd>Esc</kbd> also
-  works while the panel has focus), and **Clear Finished** tidies the list.
-  Open it with the **Activity** button in the status bar or **View** >
-  **Activity Panel**.
+  its summary right below the list, and expand **Task Details & Log** for the
+  full log, warnings and raw task metadata; the task you select stays selected
+  as new tasks are added. A task keeps the newest 20,000 lines of its log and
+  says how many earlier lines it let go. **Cancel** stops a task that can be
+  stopped (<kbd>Esc</kbd> also works while the panel has focus), and **Clear
+  Finished** tidies the list. Open it with the **Activity** button in the status
+  bar or **View** > **Activity Panel**.
 - **Inspector** shows settings, setup progress and project diagnostics, with
-  the raw details. Open it with the **Inspector** button in the status bar or
-  **View** > **Inspector Panel**.
+  raw diagnostic sections tucked inside a collapsible **Raw Diagnostics**
+  drawer. Open it with the **Inspector** button in the status bar or **View** >
+  **Inspector Panel**.
 - **Assistant** sends questions about your work to an AI model, with the
   context you choose. Until you opt in to AI, it explains what to turn on. Open
   it with the **Assistant** button in the status bar, **Tools** > **Assistant**,
@@ -941,9 +943,9 @@ Drag a panel by its title bar to move it to the other side or the bottom, or
 use its buttons to float or close it. Open panels return at their saved width
 when space permits; long Activity rows shorten to fit. Choose **View** >
 **Focus Workspace** (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Space</kbd>) to fold
-open sidebars and close open docks so the active canvas takes the window; press
-it again to restore them. **View** > **Reset Layout** restores the default
-proportions and closes the side panels.
+open sidebars, hide the active page header, and close open docks so the active
+canvas takes the window; press it again to restore them. **View** > **Reset
+Layout** restores the default proportions and closes the side panels.
 
 ### The status bar
 
@@ -7359,9 +7361,16 @@ change the map in memory; save it in **Levels** afterwards (see
   it crosses the canvas and resumes where the pointer comes back.
   **Mirror** repeats strokes across the centre lines, and with a graphics
   tablet **Pen pressure sets brush width**.
-- **Colours**: the paint colour and a **Secondary color**, used by right-click
-  painting and as the gradient's end; **Swap Colors** exchanges them and
-  **Recent colors** keeps the last eight.
+- **Colours**: click any colour swatch (primary, **Secondary color**, or
+  **Color to replace** under **Adjust**) to open a non-blocking colour picker
+  popover with a 2D saturation/value plane, hue and alpha sliders, hex input,
+  **Recent colors**, sampled game-palette swatches, and a **System…** fallback.
+  **Swap Colors** exchanges the primary and secondary colours.
+- **Active layer footer**: the footer below the canvas displays the active
+  layer name and layer count; click it to jump straight to **Layers**.
+- **Texture Recovery**: configure automatic texture checkpoints and their
+  interval under **Recovery** in the editor or in **Settings** >
+  **Appearance and Language** > **Texture Recovery**.
 - **Adjust**: brightness, contrast, hue, saturation, lightness, gamma,
   posterize, invert and greyscale; **Blur**, **Sharpen**, **Add noise**,
   **Emboss** and **Find edges**; **Make Seamless** for tiling textures; and
@@ -7596,9 +7605,13 @@ in Materials**. From **Textures** the library lists the materials that read
 the image; from **Levels** it selects the material the map uses (Quake III
 maps leave out the `textures/` folder, which is added for you).
 
-The page reads the package the first time you show it, with progress in the
-strip at the top. **Cancel** beside the strip stops a long read and keeps the
-library as it was last read; **Read Again** reads it. The library on the left shows each material as a swatch:
+The page header switches between **Materials** (the live preview, node graph
+and script editor) and **Outline** (the parsed stage tree of a single
+script). The page reads the package the first time you show it, with progress in
+the strip at the top. **Cancel** beside the strip stops a long read and keeps
+the library as it was last read; **Read Again** reads it. The foldable
+**Library** sidebar on the left shows each material as a swatch (click its tab
+to fold it away for full-width preview and editing):
 a triangle marks animated materials, and an exclamation mark ones the game
 would refuse to draw. **Show as List** switches to a compact list, and
 **Animate Swatches** plays animated swatches while they are on screen.
@@ -7693,7 +7706,10 @@ material.
   lightmap brightness for Quake III, sector light, distance shading, fake
   contrast and Boom wrapping for Doom, the renderer and light style for
   Quake, intensity for Quake II, and the interaction style, light and
-  ambient light for Doom 3.
+  ambient light for Doom 3. Use the layout button beside it to dock the preview
+  beside the editors instead of above them.
+- In the node property panel, colour swatches open a non-blocking colour picker
+  popover for live RGB edits (with **System…** available for your OS picker).
 - **Engine View** > **Preview Settings** sets everything else as you watch:
   tiling, field of view, a face-on view, the background, the Quake III entity
   colour and light grid, Doom's extra light, Quake's lightmap level, the sky
@@ -8086,7 +8102,15 @@ The sidebar on the other side has four pages: **Summary** lists frames,
 surfaces, tags, vertex and triangle counts, animations and skin paths;
 **Skin** changes the preview's materials; **Metadata** shows header fields and
 raw details; and **Skeleton** lists the joints, skeletal clips and companion
-files of skeletal models.
+files of skeletal models. On narrower windows the **Models** browser sidebar
+folds automatically to its tab strip so the 3D viewport keeps room.
+
+When the **Mesh Editor** is open as a tab inside **Models**, its menus sit in
+a compact **Menu** button on the editor header, the **Outliner** includes a
+collapsible **Scene** tree (surfaces, frames, tags, collision and joints) above
+components, and **Assemble** groups its actions into **Open**, **Save**,
+**Bake & Export** and **Publish** menus beside a foldable **Part** / **Options**
+sidebar.
 
 ### Supported formats
 
@@ -9877,19 +9901,20 @@ empty sound or a stretch of silence.
   <kbd>Shift</kbd> extends the selection; **Zoom In**, **Zoom Out**,
   **Fit Sound**, **Fit Selection** and <kbd>Ctrl</kbd>+wheel zoom down to single
   samples.
-- Edit: **Copy**, **Cut** and **Paste** move exact samples between audio
-  editors (sample rate and channels must match), and **Trim**, **Delete**,
-  **Silence**, **Fade In** and **Fade Out** work on the selection.
+- Edit: **Copy**, **Cut** and **Paste** sit on the top command bar alongside
+  **Edit** (**Trim**, **Delete**, **Fade In**, **Fade Out**, **Select All**,
+  **Markers…** and **Select Loop**), **Effects** and **Analyze…**. **Copy**,
+  **Cut** and **Paste** move exact samples between audio editors (sample rate
+  and channels must match).
 - **Effects**: **Insert Silence…**, **Mix Clipboard at Selection Start**,
   **Gain…** (-96 to +24 dB), **Normalize…** (to a peak, -1 dBFS by default),
   **Reverse**, **Convert to Mono**, **Convert Mono to Stereo**,
   **Invert Polarity**, **Remove DC Offset** and **Resample…**, which keeps
   pitch and duration.
-- **Markers…** sets named cues and one loop; **Select Loop** selects it for
-  playback.
-- **Play Selection**, or **Play From Cursor** when nothing is selected,
-  auditions your edits when playback is available; <kbd>Space</kbd> does the
-  same while the waveform has focus.
+- **Play Selection** (or **Play From Cursor** when nothing is selected),
+  **Stop**, **Loop**, **Volume** and the zoom controls share one docked
+  transport and view bar directly above the waveform; <kbd>Space</kbd>
+  auditions while the waveform has focus.
 
 Undo and redo name each edit and keep up to 32 steps. Long operations show
 their progress and can be cancelled; a cancelled or failed edit leaves the
@@ -9949,11 +9974,15 @@ play.
 ### Multitrack sessions and recording
 
 **Multitrack…** opens a `.vssession` session for arranging mono and stereo
-clips on tracks, with gain, pan, mute and solo, fades, automation, buses and
-sends, up to eight effects per track, **Tempo / Meter…**, **Range…** edits,
-and mixdown or **Export Stems…**. **To Session** in the waveform editor brings
-the current sound into a session. Sessions have undo, saves and recovery like
-the editor.
+clips on tracks, with fades, automation, buses and sends, up to eight effects
+per track, **Tempo / Meter…**, **Range…** edits, and mixdown or **Export
+Stems…**. The foldable right sidebar opens on a live **Mixer** tab for the
+selected track (**Mute**, **Solo**, scrubbable **Gain** and **Pan**, **Master**
+gain with a live peak meter, reset buttons, and quick links to **Effects…**,
+**Routing…**, **Automation…** and **Meters…**), beside a **Session** tab for
+timing, range, output device and recovery. **To Session** in the waveform
+editor brings the current sound into a session. Sessions have undo, saves and
+recovery like the editor.
 
 A session offers two ways to record:
 
@@ -10078,14 +10107,14 @@ brings back the last files you closed, about twenty of them, at the caret and
 scroll position they had. **Revert File** discards a tab's unsaved changes and
 shows the file as last saved.
 
-The bar above the editor shows the file's folders; click a folder to open
-another file from it. At its right end, **Ln** and **Col** give the caret's
-line and column (a tab counts to the next tab stop) and how much is selected;
-click them to go to a line. Beside them is the file's language: click it, or
-use **View** > **Change Language Mode…**, to read the file as another
-language, which sets its highlighting, comments and checks. This is how an
-untitled document becomes QuakeC before it is saved. The choice is kept for
-the file in the session.
+The breadcrumb bar above the editor shows the open file's folders; click a
+folder to open another file from it. While **Code** is active, the encoding and
+save state, caret **Ln** and **Col** (click to go to a line), language mode
+(click, or use **View** > **Change Language Mode…**, to read the file as
+another language), file problem counter and zoom readout sit in the studio
+status bar along the foot of the window. This is how an untitled document
+becomes QuakeC before it is saved. The choice is kept for the file in the
+session.
 
 When SlopStudio starts again it reopens the files that were open, each at its
 caret, selection and scroll position, with the one that was in front in front.
@@ -10736,9 +10765,14 @@ steps run from this page and from Code.
    or choose it with the folder button beside the field. Until a map is chosen, opening a project
    picks a **Pipeline** for the project's game.
 2. Choose a **Pipeline**.
-3. Choose **Run Pipeline** (<kbd>F7</kbd>).
-   The stages run in order, each feeding the next. **Pipeline Stages** shows their progress, and the
-   Activity Center keeps the log (its newest 20,000 lines for a very long build).
+3. Choose **Build and Launch** to compile and start the game when the build
+   succeeds, or **Run Pipeline** (<kbd>F7</kbd>) to compile only.
+   The stages run in order, each feeding the next. **Pipeline Stages** shows
+   their progress, the summary card beside the stage list outlines each stage's
+   status and output path, and the collapsible **Console & Raw Details** drawer
+   below it holds the full command manifest and compiler output (expanded
+   automatically on failure). The Activity Center also keeps the newest 20,000
+   lines of the log.
 
 If the map has unsaved edits, SlopStudio asks first, because the compilers read the file on disk:
 **Save** includes your edits, **Build Saved File** builds what is on disk, and **Cancel** stops.

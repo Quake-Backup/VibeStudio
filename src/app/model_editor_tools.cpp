@@ -9,6 +9,7 @@
 #include "app/model_viewport.h"
 #include "app/studio_icons.h"
 #include "app/studio_layout.h"
+#include "app/studio_widgets.h"
 #include "core/model_geometric_topology.h"
 #include "core/model_file_io.h"
 #include "core/model_lod.h"
@@ -25,6 +26,7 @@
 #include <QCoreApplication>
 #include <QCursor>
 #include <QDoubleSpinBox>
+#include <QDynamicPropertyChangeEvent>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
@@ -966,6 +968,64 @@ void ModelEditorTools::buildHeader()
 	auto *historyDivider = new QFrame;
 	historyDivider->setFrameShape(QFrame::VLine);
 	row->addWidget(historyDivider);
+	// When embedded inside ApplicationShell (which already shows the studio menu
+	// bar and status bar), hide the duplicate QMenuBar and expose all 9 editor
+	// menus from one compact Menu button on meshToolHeader.
+	auto *embeddedMenusBtn = new QToolButton;
+	embeddedMenusBtn->setObjectName(QStringLiteral("meshEmbeddedMenus"));
+	embeddedMenusBtn->setIcon(studioIcon(QStringLiteral("list")));
+	embeddedMenusBtn->setText(Text::tr("Menu"));
+	embeddedMenusBtn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+	embeddedMenusBtn->setPopupMode(QToolButton::InstantPopup);
+	embeddedMenusBtn->setAutoRaise(true);
+	embeddedMenusBtn->setFocusPolicy(Qt::TabFocus);
+	embeddedMenusBtn->setAccessibleName(Text::tr("Mesh editor menus"));
+	embeddedMenusBtn->setToolTip(Text::tr("Model, View, Select, Add, Mesh, Vertex, Edge, Face and UV commands."));
+	auto *embeddedMenuRoot = new QMenu(embeddedMenusBtn);
+	embeddedMenuRoot->setObjectName(QStringLiteral("meshEmbeddedMenusMenu"));
+	if (m_menuBar)
+	{
+		for (QAction *menuAct : m_menuBar->actions())
+		{
+			if (QMenu *sub = menuAct->menu())
+				embeddedMenuRoot->addMenu(sub);
+		}
+	}
+	embeddedMenusBtn->setMenu(embeddedMenuRoot);
+	QAction *embeddedMenusAction = bar->addWidget(embeddedMenusBtn);
+	const auto syncEmbeddedChrome = [this, embeddedMenusAction]() {
+		const bool shellEmbedded = m_editor->property("studioShellEmbedded").toBool();
+		if (m_menuBar)
+			m_menuBar->setVisible(!shellEmbedded);
+		if (embeddedMenusAction)
+			embeddedMenusAction->setVisible(shellEmbedded);
+		if (m_editor->m_context)
+			m_editor->m_context->setVisible(!shellEmbedded);
+		if (auto *div = m_editor->findChild<QWidget *>(QStringLiteral("meshContextDivider")))
+			div->setVisible(!shellEmbedded);
+	};
+	syncEmbeddedChrome();
+	class EmbeddedChromeWatcher final : public QObject {
+	public:
+		EmbeddedChromeWatcher(QObject *watched, std::function<void()> onSync)
+			: QObject(watched), m_sync(std::move(onSync))
+		{
+			watched->installEventFilter(this);
+		}
+		bool eventFilter(QObject *, QEvent *event) override
+		{
+			if (event->type() == QEvent::DynamicPropertyChange)
+			{
+				const auto *prop = static_cast<QDynamicPropertyChangeEvent *>(event);
+				if (prop->propertyName() == "studioShellEmbedded")
+					m_sync();
+			}
+			return false;
+		}
+	private:
+		std::function<void()> m_sync;
+	};
+	new EmbeddedChromeWatcher(m_editor, syncEmbeddedChrome);
 	// Tooltips and accessible descriptions name the command's keys in the
 	// current profile (refreshKeyHints); accessible names stay key-free.
 	const auto toolButton = [&](const QString &name, const QString &icon, const QString &title, const QString &detail, const QString &command)
@@ -1012,6 +1072,10 @@ void ModelEditorTools::buildHeader()
 	// Shading, the view preset and Frame Model follow the selection
 	// controls, so they stay in view before the proportional settings fold
 	// into the overflow menu.
+	m_editor->m_renderMode->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+	m_editor->m_renderMode->setMinimumContentsLength(6);
+	m_editor->m_viewPreset->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+	m_editor->m_viewPreset->setMinimumContentsLength(6);
 	row->addWidget(m_editor->m_renderMode);
 	row->addWidget(m_editor->m_viewPreset);
 	if (auto *frame = m_editor->findChild<QAction *>(QStringLiteral("meshFrameModel")))
@@ -1026,18 +1090,40 @@ void ModelEditorTools::buildHeader()
 	m_falloff->setAccessibleName(Text::tr("Proportional falloff"));
 	m_falloff->addItems({Text::tr("Smooth"), Text::tr("Sphere"), Text::tr("Root"), Text::tr("Inverse Square"), Text::tr("Sharp"),
 						 Text::tr("Linear"), Text::tr("Constant")});
-	row->addWidget(m_falloff);
-	m_radius = new QDoubleSpinBox;
+	m_radius = new StudioCleanDoubleSpinBox;
 	m_radius->setObjectName(QStringLiteral("meshProportionalRadius"));
 	m_radius->setAccessibleName(Text::tr("Proportional radius in model units"));
 	m_radius->setToolTip(Text::tr("Proportional radius. The mouse wheel or Page Up/Down changes it during a transform."));
 	m_radius->setRange(0.01, 100000);
 	m_radius->setDecimals(2);
 	m_radius->setValue(32);
-	m_radius->setButtonSymbols(QAbstractSpinBox::NoButtons);
-	m_radius->setMaximumWidth(74);
+	m_radius->setMaximumWidth(86);
 	m_radius->setLayoutDirection(Qt::LeftToRight);
-	row->addWidget(m_radius);
+	m_connected = new QCheckBox(Text::tr("Connected only"));
+	m_connected->setObjectName(QStringLiteral("meshProportionalConnected"));
+	m_connected->setToolTip(Text::tr("Measure the falloff along the mesh instead of straight through space."));
+	auto *propOptionsBtn = new QToolButton;
+	propOptionsBtn->setObjectName(QStringLiteral("meshProportionalOptions"));
+	propOptionsBtn->setIcon(studioIcon(QStringLiteral("chevron-down")));
+	propOptionsBtn->setToolButtonStyle(Qt::ToolButtonIconOnly);
+	propOptionsBtn->setCheckable(true);
+	propOptionsBtn->setAutoRaise(true);
+	propOptionsBtn->setFocusPolicy(Qt::TabFocus);
+	propOptionsBtn->setAccessibleName(Text::tr("Proportional editing options"));
+	propOptionsBtn->setToolTip(Text::tr("Choose proportional falloff, radius and connected-only reach."));
+	auto *propPopover = new StudioPopover(m_editor);
+	propPopover->setObjectName(QStringLiteral("meshProportionalPopover"));
+	propPopover->setAccessibleName(Text::tr("Proportional editing options"));
+	propPopover->addSectionTitle(Text::tr("Proportional Editing"));
+	auto *propForm = new QFormLayout;
+	propForm->setContentsMargins(0, 0, 0, 0);
+	propForm->setSpacing(6);
+	propForm->addRow(Text::tr("Falloff"), m_falloff);
+	propForm->addRow(Text::tr("Radius"), m_radius);
+	propForm->addRow(QString(), m_connected);
+	propPopover->contentLayout()->addLayout(propForm);
+	propPopover->attachToButton(propOptionsBtn);
+	row->addWidget(propOptionsBtn);
 	m_snapElement = new QComboBox;
 	m_snapElement->setObjectName(QStringLiteral("meshSnapElement"));
 	m_snapElement->setAccessibleName(Text::tr("Snap to"));
@@ -1049,11 +1135,7 @@ void ModelEditorTools::buildHeader()
 	m_snapElement->addItems({Text::tr("Increment"), Text::tr("Vertex"), Text::tr("Edge Mid"), Text::tr("Face"),
 							 Text::tr("Face Proj"), Text::tr("Edge")});
 	m_snapElement->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-	m_snapElement->setMinimumContentsLength(8);
-	m_connected = new QCheckBox(Text::tr("Connected"));
-	m_connected->setObjectName(QStringLiteral("meshProportionalConnected"));
-	m_connected->setToolTip(Text::tr("Measure the falloff along the mesh instead of straight through space."));
-	row->addWidget(m_connected);
+	m_snapElement->setMinimumContentsLength(6);
 	row->addWidget(m_snapElement);
 	connect(m_proportional, &QToolButton::toggled, this,
 			[this](bool on)
@@ -1109,7 +1191,7 @@ void ModelEditorTools::buildHeader()
 	auto *search = new QToolButton;
 	search->setObjectName(QStringLiteral("meshSearchButton"));
 	search->setDefaultAction(m_actions.value(QStringLiteral("meshOperatorSearch")));
-	search->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+	search->setToolButtonStyle(Qt::ToolButtonIconOnly);
 	search->setAutoRaise(true);
 	row->addWidget(search);
 	// The editing header heads the column of views, above material loading

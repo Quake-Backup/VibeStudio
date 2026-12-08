@@ -179,6 +179,7 @@ int main(int argc, char** argv)
 		// mark on a fill.
 		ok &= checkContrast(theme, "selection text", c.selectionText, c.selection, 4.5);
 		ok &= checkContrast(theme, "row selection text", c.selectionText, c.rowSelection, 4.5);
+		ok &= checkContrast(theme, "accentSubtle selection text", c.selectionText, c.accentSubtle, 4.5);
 		ok &= checkContrast(theme, "accent text", c.accentText, c.accent, 4.5);
 		// State colours are used as text in chips and list rows.
 		for (const QColor& state : {c.success, c.warning, c.danger}) {
@@ -202,6 +203,15 @@ int main(int argc, char** argv)
 				ok &= expect(!line.contains(QStringLiteral("border-left")) && !line.contains(QStringLiteral("border-right")),
 					themeName(theme) + ": notice and loading strips should paint their state edge, not set a one-sided border: "
 						+ line.trimmed().toStdString());
+			}
+			// Checked chips and tiles painted on accentSubtle must use selectionText,
+			// never plain text (which fails AA contrast in High Contrast themes).
+			if (tokens.highContrast && (line.contains(QStringLiteral("filterChip=\"true\"]:checked"))
+					|| line.contains(QStringLiteral("angleChip=\"true\"]:checked"))
+					|| line.contains(QStringLiteral("shapeTile=\"true\"]:checked")))) {
+				const QString selHex = c.selectionText.name(QColor::HexRgb);
+				ok &= expect(line.contains(QStringLiteral("color: ") + selHex, Qt::CaseInsensitive),
+					themeName(theme) + ": checked chip/tile on accentSubtle must use selectionText: " + line.trimmed().toStdString());
 			}
 		}
 	}

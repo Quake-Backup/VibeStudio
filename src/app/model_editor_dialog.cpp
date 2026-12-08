@@ -76,6 +76,7 @@
 #include <QTimer>
 #include <QToolBar>
 #include <QToolButton>
+#include <QTreeWidget>
 #include <QUuid>
 #include <QVBoxLayout>
 
@@ -588,9 +589,34 @@ ModelEditorDialog::ModelEditorDialog(QWidget *parent) : QDialog(parent)
 	m_context = context;
 	m_context->setObjectName(QStringLiteral("meshContext"));
 	m_context->setAccessibleName(QCoreApplication::translate("SlopStudioModelEditor", "Model project context"));
-	auto *splitter = new QSplitter;
+	auto *splitter = createSplitter(Qt::Horizontal, QStringLiteral("meshEditingControls"),
+									QCoreApplication::translate("SlopStudioModelEditor", "Model editor layout"));
 	m_editingControls = splitter;
-	splitter->setObjectName(QStringLiteral("meshEditingControls"));
+	auto *sceneTree = new QTreeWidget;
+	sceneTree->setObjectName(QStringLiteral("meshSceneTree"));
+	sceneTree->setAccessibleName(QCoreApplication::translate("SlopStudioModelEditor", "Model scene hierarchy"));
+	sceneTree->setAccessibleDescription(QCoreApplication::translate(
+		"SlopStudioModelEditor", "Hierarchical overview of surfaces, frames, tags, collision volumes, and joints. Activate an item to select it."));
+	sceneTree->setHeaderHidden(true);
+	sceneTree->setUniformRowHeights(true);
+	sceneTree->setMinimumHeight(92);
+	sceneTree->setMaximumHeight(168);
+	connect(sceneTree, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem *item, int) {
+		if (!item)
+			return;
+		const QString kind = item->data(0, Qt::UserRole).toString();
+		const int idx = item->data(0, Qt::UserRole + 1).toInt();
+		if (kind == QLatin1String("surface") && idx >= 0 && idx < m_surface->count())
+			m_surface->setCurrentIndex(idx);
+		else if (kind == QLatin1String("frame") && idx >= 0 && idx < m_frame->count())
+			m_frame->setCurrentIndex(idx);
+		else if (kind == QLatin1String("tags"))
+			m_selectionMode->setCurrentIndex(3);
+		else if (kind == QLatin1String("collision"))
+			m_selectionMode->setCurrentIndex(4);
+		else if (kind == QLatin1String("joints"))
+			m_selectionMode->setCurrentIndex(6);
+	});
 	auto *components = new QWidget;
 	auto *componentLayout = new QVBoxLayout(components);
 	componentLayout->setContentsMargins(0, 0, 0, 0);
@@ -645,6 +671,7 @@ ModelEditorDialog::ModelEditorDialog(QWidget *parent) : QDialog(parent)
 	m_leadingSidebar->setObjectName(QStringLiteral("meshLeadingSidebar"));
 	{
 		auto *outliner = createSidebarPage(QStringLiteral("outliner"));
+		outliner->addSection(QStringLiteral("outliner.scene"), QCoreApplication::translate("SlopStudioModelEditor", "Scene"), sceneTree);
 		outliner->addWidget(components, 1);
 		m_leadingSidebar->addPage(outliner);
 	}
@@ -724,7 +751,7 @@ ModelEditorDialog::ModelEditorDialog(QWidget *parent) : QDialog(parent)
 								 "the selected tool. Free rotation snaps its total angle while retaining its axis. Apply Transform "
 								 "snaps the numeric XYZ angles separately and uses all three steps; scale snaps relative to 1."));
 	moveTools->addWidget(m_snapTranslation);
-	m_translationGrid = new QDoubleSpinBox;
+	m_translationGrid = new StudioCleanDoubleSpinBox;
 	m_translationGrid->setObjectName(QStringLiteral("meshTranslationGrid"));
 	m_translationGrid->setDecimals(6);
 	m_translationGrid->setLayoutDirection(Qt::LeftToRight);
@@ -733,7 +760,7 @@ ModelEditorDialog::ModelEditorDialog(QWidget *parent) : QDialog(parent)
 	m_translationGrid->setEnabled(false);
 	m_translationGrid->setAccessibleName(QCoreApplication::translate("SlopStudioModelEditor", "Translation grid step in model units"));
 	moveTools->addWidget(labelled(QCoreApplication::translate("SlopStudioModelEditor", "Move step"), m_translationGrid));
-	m_rotationGrid = new QDoubleSpinBox;
+	m_rotationGrid = new StudioCleanDoubleSpinBox;
 	m_rotationGrid->setObjectName(QStringLiteral("meshRotationGrid"));
 	m_rotationGrid->setDecimals(6);
 	m_rotationGrid->setLayoutDirection(Qt::LeftToRight);
@@ -742,7 +769,7 @@ ModelEditorDialog::ModelEditorDialog(QWidget *parent) : QDialog(parent)
 	m_rotationGrid->setAccessibleName(QCoreApplication::translate("SlopStudioModelEditor", "Rotation snap step in degrees"));
 	m_rotationGrid->setSuffix(QStringLiteral("°"));
 	moveTools->addWidget(labelled(QCoreApplication::translate("SlopStudioModelEditor", "Rotate step"), m_rotationGrid));
-	m_scaleGrid = new QDoubleSpinBox;
+	m_scaleGrid = new StudioCleanDoubleSpinBox;
 	m_scaleGrid->setObjectName(QStringLiteral("meshScaleGrid"));
 	m_scaleGrid->setDecimals(6);
 	m_scaleGrid->setLayoutDirection(Qt::LeftToRight);
@@ -839,7 +866,7 @@ ModelEditorDialog::ModelEditorDialog(QWidget *parent) : QDialog(parent)
 			auto *columnLayout = new QHBoxLayout(column);
 			columnLayout->setContentsMargins(0, 0, 0, 0);
 			columnLayout->setSpacing(2);
-			auto *spin = new QDoubleSpinBox;
+			auto *spin = new StudioCleanDoubleSpinBox;
 			spin->setRange(-10000, 10000);
 			spin->setValue(initial);
 			spin->setObjectName(name + QString::number(i));
@@ -951,7 +978,7 @@ ModelEditorDialog::ModelEditorDialog(QWidget *parent) : QDialog(parent)
 		"Select edges from exactly two closed boundaries on one surface. Join unequal or equal loops with triangles chosen in the displayed pose. "
 		"Every pose is checked before one undo step. New faces stay selected for UV and normal finishing."));
 	bridgeBoundary->setAccessibleDescription(bridgeBoundary->toolTip());
-	m_weldDistance = new QDoubleSpinBox;
+	m_weldDistance = new StudioCleanDoubleSpinBox;
 	m_weldDistance->setObjectName(QStringLiteral("meshWeldDistance"));
 	m_weldDistance->setDecimals(6);
 	m_weldDistance->setRange(0, 1000000);
@@ -1165,9 +1192,13 @@ ModelEditorDialog::ModelEditorDialog(QWidget *parent) : QDialog(parent)
 	m_status->setAccessibleName(QCoreApplication::translate("SlopStudioModelEditor", "Mesh editor status"));
 	statusRow->addWidget(m_status, 3);
 	createSkinRoundTripRow(statusRow);
-	statusRow->addWidget(createDivider(Qt::Vertical));
+	auto *contextDivider = createDivider(Qt::Vertical);
+	contextDivider->setObjectName(QStringLiteral("meshContextDivider"));
+	statusRow->addWidget(contextDivider);
 	statusRow->addWidget(m_context, 2);
-	statusRow->addWidget(createDivider(Qt::Vertical));
+	auto *recoveryDivider = createDivider(Qt::Vertical);
+	recoveryDivider->setObjectName(QStringLiteral("meshRecoveryDivider"));
+	statusRow->addWidget(recoveryDivider);
 	m_recoveryEnabled = new QAction(QCoreApplication::translate("SlopStudioModelEditor", "Keep Local Recovery Copies"), this);
 	m_recoveryEnabled->setObjectName(QStringLiteral("meshRecoveryEnabled"));
 	m_recoveryEnabled->setCheckable(true);
@@ -2168,6 +2199,46 @@ void ModelEditorDialog::refresh(bool keepView)
 		for (int i = 0; i < mesh.frames.size(); ++i)
 		{
 			m_frame->addItem(QStringLiteral("%1 · %2").arg(i).arg(mesh.frames[i].name));
+		}
+		if (auto *sceneTree = findChild<QTreeWidget *>(QStringLiteral("meshSceneTree")))
+		{
+			sceneTree->clear();
+			auto *surfRoot = new QTreeWidgetItem(sceneTree, {QCoreApplication::translate("SlopStudioModelEditor", "Surfaces (%1)").arg(mesh.surfaces.size())});
+			surfRoot->setIcon(0, studioIcon(QStringLiteral("cube")));
+			for (int i = 0; i < mesh.surfaces.size(); ++i)
+			{
+				const auto &s = mesh.surfaces[i];
+				auto *child = new QTreeWidgetItem(surfRoot, {QStringLiteral("%1 (%2 tris)").arg(s.name).arg(s.triangles.size())});
+				child->setData(0, Qt::UserRole, QStringLiteral("surface"));
+				child->setData(0, Qt::UserRole + 1, i);
+			}
+			surfRoot->setExpanded(true);
+			auto *frameRoot = new QTreeWidgetItem(sceneTree, {QCoreApplication::translate("SlopStudioModelEditor", "Frames (%1)").arg(mesh.frames.size())});
+			frameRoot->setIcon(0, studioIcon(QStringLiteral("film")));
+			for (int i = 0; i < std::min<qsizetype>(mesh.frames.size(), 24); ++i)
+			{
+				auto *child = new QTreeWidgetItem(frameRoot, {QStringLiteral("%1 · %2").arg(i).arg(mesh.frames[i].name)});
+				child->setData(0, Qt::UserRole, QStringLiteral("frame"));
+				child->setData(0, Qt::UserRole + 1, i);
+			}
+			if (!mesh.tags.isEmpty())
+			{
+				auto *tagRoot = new QTreeWidgetItem(sceneTree, {QCoreApplication::translate("SlopStudioModelEditor", "Tags (%1)").arg(mesh.tags.size())});
+				tagRoot->setIcon(0, studioIcon(QStringLiteral("crosshair")));
+				tagRoot->setData(0, Qt::UserRole, QStringLiteral("tags"));
+			}
+			if (!mesh.collisionBoxes.isEmpty())
+			{
+				auto *colRoot = new QTreeWidgetItem(sceneTree, {QCoreApplication::translate("SlopStudioModelEditor", "Collision (%1)").arg(mesh.collisionBoxes.size())});
+				colRoot->setIcon(0, studioIcon(QStringLiteral("cube")));
+				colRoot->setData(0, Qt::UserRole, QStringLiteral("collision"));
+			}
+			if (!mesh.skeleton.joints.isEmpty())
+			{
+				auto *rigRoot = new QTreeWidgetItem(sceneTree, {QCoreApplication::translate("SlopStudioModelEditor", "Joints (%1)").arg(mesh.skeleton.joints.size())});
+				rigRoot->setIcon(0, studioIcon(QStringLiteral("link")));
+				rigRoot->setData(0, Qt::UserRole, QStringLiteral("joints"));
+			}
 		}
 	}
 	m_surface->setCurrentIndex(selected.surface);

@@ -72,7 +72,7 @@ class TransformModelDialog final : public QDialog
 			for (int axis = 0; axis < 3; ++axis)
 			{
 				const QString axisName = QStringLiteral("XYZ").mid(axis, 1);
-				auto *spin = new QDoubleSpinBox;
+				auto *spin = new StudioCleanDoubleSpinBox;
 				spin->setObjectName(name + axisName);
 				spin->setRange(low, high);
 				spin->setValue(value);
@@ -898,7 +898,7 @@ void ModelEditorTools::buildAlignRow()
 	const QString axisIds[3]{QStringLiteral("x"), QStringLiteral("y"), QStringLiteral("z")};
 	for (int axis = 0; axis < 3; ++axis)
 	{
-		auto *spin = new QDoubleSpinBox;
+		auto *spin = new StudioCleanDoubleSpinBox;
 		const QString name = QStringLiteral("XYZ").mid(axis, 1);
 		spin->setObjectName(QStringLiteral("meshSelectionPosition%1").arg(name));
 		spin->setRange(-1000000, 1000000);

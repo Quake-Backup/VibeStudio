@@ -23,6 +23,7 @@ class QProgressBar;
 class QPushButton;
 class QThread;
 class QTimer;
+class QToolButton;
 class QTreeWidget;
 
 namespace slopstudio
@@ -32,6 +33,7 @@ class AudioRecoveryWriter;
 class AudioTakeDialog;
 class AudioMeterDialog;
 class AudioRecordingDialog;
+class StudioNumberField;
 struct AudioRecordingImportResult;
 struct AudioSessionWork;
 class AudioSessionDialog final : public QDialog {
@@ -104,6 +106,8 @@ class AudioSessionDialog final : public QDialog {
 	void checkpointRecovery();
 	void retireRecovery();
 	void refreshClipSelection();
+	void refreshMixer();
+	void updateMixerLevel(const AudioSessionPlaybackSnapshot &snapshot);
 	void editSelection();
 	void editRange();
 	void editMedia();
@@ -154,6 +158,15 @@ class AudioSessionDialog final : public QDialog {
 	QStringList m_selection;
 	QCheckBox *m_linkedGroups = nullptr;
 	QLabel *m_selectionStatus = nullptr;
+	QLabel *m_mixerTrackLabel = nullptr;
+	QToolButton *m_mixerMute = nullptr;
+	QToolButton *m_mixerSolo = nullptr;
+	StudioNumberField *m_mixerGain = nullptr;
+	StudioNumberField *m_mixerPan = nullptr;
+	StudioNumberField *m_mixerMasterGain = nullptr;
+	QProgressBar *m_mixerLevelBar = nullptr;
+	QLabel *m_mixerLevelReadout = nullptr;
+	QWidget *m_mixerTrackBody = nullptr;
 	AudioSessionTimeline *m_timeline = nullptr;
 	QTreeWidget *m_tracks = nullptr;
 	QLabel *m_summary = nullptr;

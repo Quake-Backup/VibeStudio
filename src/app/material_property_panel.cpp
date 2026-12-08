@@ -529,15 +529,37 @@ QWidget* MaterialPropertyPanel::createEditor(const MaterialGraphProperty& proper
 			field->setReadOnly(m_readOnly);
 			field->setAccessibleName(property.label);
 			field->setLayoutDirection(Qt::LeftToRight);
-			connect(field, &QLineEdit::textEdited, this, [swatch](const QString& text) { swatch->setColor(parseNormalizedRgb(text)); });
-			connect(field, &QLineEdit::editingFinished, this, [this, id, field, swatch]() {
-				swatch->setColor(parseNormalizedRgb(field->text()));
+			auto* popover = new StudioColorPopover(host);
+			popover->setObjectName(QStringLiteral("materialColorPopover"));
+			popover->setAlphaEnabled(false);
+			popover->setColor(swatch->color());
+			if (!m_readOnly) {
+				popover->attachToSwatch(swatch);
+			}
+			connect(field, &QLineEdit::textEdited, this, [swatch, popover](const QString& text) {
+				const QColor parsed = parseNormalizedRgb(text);
+				swatch->setColor(parsed);
+				popover->setColor(parsed);
+			});
+			connect(field, &QLineEdit::editingFinished, this, [this, id, field, swatch, popover]() {
+				const QColor parsed = parseNormalizedRgb(field->text());
+				swatch->setColor(parsed);
+				popover->setColor(parsed);
 				const MaterialGraphProperty* current = m_node.property(id);
 				if (!current || field->text() != current->value) {
 					commit(field, id, field->text());
 				}
 			});
-			connect(swatch, &ColorSwatchButton::clicked, this, [this, id, field, swatch]() {
+			connect(popover, &StudioColorPopover::colorChanged, this, [this, id, field, swatch](const QColor& chosen) {
+				if (m_readOnly || !chosen.isValid()) {
+					return;
+				}
+				const QString formatted = formatNormalizedRgb(chosen);
+				swatch->setColor(chosen);
+				field->setText(formatted);
+				commit(field, id, formatted);
+			});
+			connect(popover, &StudioColorPopover::systemDialogRequested, this, [this, id, field, swatch, popover]() {
 				if (m_readOnly) {
 					return;
 				}
@@ -547,6 +569,7 @@ QWidget* MaterialPropertyPanel::createEditor(const MaterialGraphProperty& proper
 				}
 				const QString formatted = formatNormalizedRgb(chosen);
 				swatch->setColor(chosen);
+				popover->setColor(chosen);
 				field->setText(formatted);
 				commit(field, id, formatted);
 			});

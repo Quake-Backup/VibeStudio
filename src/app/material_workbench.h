@@ -563,6 +563,7 @@ private:
 	QMenu* m_stageSoloMenu = nullptr;
 	QToolButton* m_lighting = nullptr;
 	QMenu* m_lightingMenu = nullptr;
+	QToolButton* m_previewOrientation = nullptr;
 	QLabel* m_notes = nullptr;
 
 	QTabWidget* m_tabs = nullptr;

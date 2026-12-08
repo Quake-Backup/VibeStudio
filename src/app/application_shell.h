@@ -1845,6 +1845,7 @@ private:
 	void offerAudioRecoveryNotice();
 	// Model recovery at startup (app/model_recovery_actions.cpp).
 	QWidget* buildModelRecoveryPreferences();
+	QWidget* buildTextureRecoveryPreferences();
 	void discoverModelRecoveryAtStartup();
 	void offerModelRecoveryNotice();
 	void reviewModelRecoveries();
@@ -2452,6 +2453,7 @@ private:
 	QToolButton* m_assistantToggle = nullptr;
 	bool m_workspaceFocused = false;
 	QList<QPointer<StudioSidebar>> m_focusFoldedSidebars;
+	QPointer<QWidget> m_focusHiddenHeader;
 	bool m_focusSavedActivity = false;
 	bool m_focusSavedInspector = false;
 	bool m_focusSavedAssistant = false;
@@ -2729,8 +2731,20 @@ private:
 	void fitLevelSidebarsToWidth(StudioSidebar* opened = nullptr);
 	void updateLevelMaterialToolsVisibility();
 	CollapsibleDrawer* m_codeOutputDrawer = nullptr;
+	QPointer<QWidget> m_codeStatusHost;
 	StudioSidebar* m_codeLeadingSidebar = nullptr;
 	QToolBar* m_shaderToolBar = nullptr;
+	QFrame* m_buildStageSummaryCard = nullptr;
+	QLabel* m_buildStageSummaryTitle = nullptr;
+	QLabel* m_buildStageSummaryMeta = nullptr;
+	QLabel* m_buildStageSummaryDetail = nullptr;
+	CollapsibleDrawer* m_buildRawDetailsDrawer = nullptr;
+	CollapsibleDrawer* m_workspaceDetailsDrawer = nullptr;
+	QLabel* m_activitySelectedSummary = nullptr;
+	CollapsibleDrawer* m_activityDetailsDrawer = nullptr;
+	CollapsibleDrawer* m_inspectorDetailsDrawer = nullptr;
+	QCheckBox* m_textureRecoveryEnabled = nullptr;
+	QSpinBox* m_textureRecoveryInterval = nullptr;
 	StudioSidebar* m_packageTrailingSidebar = nullptr;
 	StudioSidebar* m_textureTrailingSidebar = nullptr;
 	StudioSidebar* m_audioTrailingSidebar = nullptr;

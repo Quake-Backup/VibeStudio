@@ -11,6 +11,7 @@
 
 #include <QAbstractButton>
 #include <QColor>
+#include <QDoubleSpinBox>
 #include <QFrame>
 #include <QPointer>
 #include <QString>
@@ -18,10 +19,10 @@
 #include <QWidget>
 
 class QButtonGroup;
-class QDoubleSpinBox;
 class QHBoxLayout;
 class QLabel;
 class QLineEdit;
+class QSlider;
 class QSplitter;
 class QToolButton;
 class QVBoxLayout;
@@ -152,6 +153,20 @@ private:
 	QVector<StudioNumberField*> m_fields;
 };
 
+// QDoubleSpinBox drop-in replacement that hides up/down arrows, formats values
+// cleanly without trailing zeros ("0", "1.5" instead of "0.000000"), evaluates
+// inline math expressions ("128/2", "+16"), and keeps full QDoubleSpinBox API.
+class StudioCleanDoubleSpinBox final : public QDoubleSpinBox {
+	Q_OBJECT
+
+public:
+	explicit StudioCleanDoubleSpinBox(QWidget* parent = nullptr);
+
+	[[nodiscard]] QString textFromValue(double value) const override;
+	[[nodiscard]] double valueFromText(const QString& text) const override;
+	[[nodiscard]] QValidator::State validate(QString& input, int& pos) const override;
+};
+
 // Styles an existing QDoubleSpinBox with compact precision, axis colour stripe
 // ("x", "y", "z"), and optional leading prefix without changing its class or objectName.
 void styleAxisSpinBox(QDoubleSpinBox* spin, const QString& axisId, const QString& prefix = QString(), int decimals = 1);
@@ -161,7 +176,7 @@ QWidget* createCompactAxisRow(const QVector<QDoubleSpinBox*>& spins, QWidget* pa
 
 // Frameless anchored popover panel that stays open across multi-checkbox edits,
 // dismisses on Escape or outside click, and clamps to the available screen geometry.
-class StudioPopover final : public QFrame {
+class StudioPopover : public QFrame {
 	Q_OBJECT
 
 public:
@@ -238,6 +253,57 @@ protected:
 private:
 	QColor m_color = Qt::white;
 	bool m_showHex = false;
+};
+
+// Non-blocking Blender-style colour popover anchored to a ColorSwatchButton or
+// any widget. Provides an interactive 2D Saturation/Value plane, Hue slider,
+// optional Alpha slider, editable hex input, optional game palette swatches,
+// recent colour swatches, and an optional system colour-dialog fallback.
+class StudioColorPopover final : public StudioPopover {
+	Q_OBJECT
+
+public:
+	explicit StudioColorPopover(QWidget* parent = nullptr);
+
+	void setColor(const QColor& color);
+	[[nodiscard]] QColor color() const { return m_color; }
+
+	void setAlphaEnabled(bool enabled);
+	[[nodiscard]] bool alphaEnabled() const { return m_alphaEnabled; }
+
+	void setPaletteColors(const QVector<QColor>& palette);
+	void setRecentColors(const QVector<QColor>& recent);
+
+	// Convenience helper that attaches the popover to a ColorSwatchButton,
+	// opening it on click and emitting colorChanged() on live edits.
+	void attachToSwatch(ColorSwatchButton* swatch);
+
+Q_SIGNALS:
+	void colorChanged(const QColor& color);
+	void systemDialogRequested();
+
+private:
+	void syncControls();
+	void setHsva(int h, int s, int v, int a, bool emitSignal);
+	void rebuildSwatches();
+
+	QColor m_color = Qt::white;
+	int m_hue = 0;
+	int m_sat = 0;
+	int m_val = 255;
+	int m_alpha = 255;
+	bool m_alphaEnabled = false;
+	bool m_syncing = false;
+	QWidget* m_svPlane = nullptr;
+	QSlider* m_hueSlider = nullptr;
+	QWidget* m_alphaRow = nullptr;
+	QSlider* m_alphaSlider = nullptr;
+	QLineEdit* m_hexEdit = nullptr;
+	ColorSwatchButton* m_previewSwatch = nullptr;
+	QWidget* m_recentHost = nullptr;
+	QWidget* m_paletteHost = nullptr;
+	QVector<QColor> m_recentColors;
+	QVector<QColor> m_paletteColors;
 };
 
 // Slim 26px collapsible bottom drawer wrapping a body widget inside a vertical QSplitter.
