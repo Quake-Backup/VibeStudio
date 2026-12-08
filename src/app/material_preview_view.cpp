@@ -5,6 +5,7 @@
 #include "core/render_device.h"
 
 #include <QAccessible>
+#include <QFocusEvent>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
@@ -20,6 +21,15 @@ namespace {
 
 constexpr int kFrameIntervalMs = 33;
 constexpr int kMaximumSide = 2048;
+
+double wrapDegrees(double degrees)
+{
+	double wrapped = std::fmod(degrees, 360.0);
+	if (wrapped < 0.0) {
+		wrapped += 360.0;
+	}
+	return wrapped;
+}
 
 const MaterialImageSet& emptyImages()
 {
@@ -37,14 +47,16 @@ const MaterialTableSet& emptyTables()
 
 MaterialPreviewView::MaterialPreviewView(QWidget* parent)
 	: QWidget(parent)
+	, m_mouseGrab(this)
 {
 	setObjectName(QStringLiteral("materialPreview"));
 	setFocusPolicy(Qt::StrongFocus);
+	setMouseTracking(true);
 	setMinimumSize(160, 120);
 	setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 	setAccessibleName(tr("Material preview"));
-	setToolTip(tr("Drag to orbit, Shift+drag to move the light, wheel to zoom, double-click to reset. "
-				  "Space plays or pauses; comma and full stop step time."));
+	setToolTip(tr("Drag to orbit, right-drag or Shift+drag to move the light, wheel to zoom, double-click or R to reset. "
+				  "Arrow keys orbit, Shift+left/right rotates the light, Space plays or pauses, comma and full stop step time."));
 	m_options.shape = MaterialPreviewShape::Wall;
 	m_timer = new QTimer(this);
 	m_timer->setInterval(kFrameIntervalMs);
@@ -61,6 +73,7 @@ MaterialPreviewView::MaterialPreviewView(QWidget* parent)
 
 MaterialPreviewView::~MaterialPreviewView()
 {
+	cancelInteraction();
 	// Wait for a frame in flight before the members it publishes into go.
 	delete m_lane;
 	m_lane = nullptr;
@@ -387,6 +400,7 @@ void MaterialPreviewView::showEvent(QShowEvent* event)
 
 void MaterialPreviewView::hideEvent(QHideEvent* event)
 {
+	cancelInteraction();
 	// A hidden preview costs nothing: the clock stops with it.
 	if (m_playing) {
 		m_time = time();
@@ -395,16 +409,50 @@ void MaterialPreviewView::hideEvent(QHideEvent* event)
 	QWidget::hideEvent(event);
 }
 
+void MaterialPreviewView::focusOutEvent(QFocusEvent* event)
+{
+	cancelInteraction();
+	QWidget::focusOutEvent(event);
+}
+
+bool MaterialPreviewView::event(QEvent* event)
+{
+	if (event->type() == QEvent::UngrabMouse) {
+		if (!m_mouseGrab.isReleasingGrab()) {
+			cancelInteraction();
+		}
+	} else if (event->type() == QEvent::WindowDeactivate
+		|| (event->type() == QEvent::EnabledChange && !isEnabled())) {
+		cancelInteraction();
+	}
+	return QWidget::event(event);
+}
+
+void MaterialPreviewView::cancelInteraction()
+{
+	const bool wasDragging = m_dragging || m_draggingLight || m_dragButton != Qt::NoButton || m_mouseGrab.active();
+	m_dragging = false;
+	m_draggingLight = false;
+	m_dragButton = Qt::NoButton;
+	m_mouseGrab.end(false);
+	if (wasDragging) {
+		unsetCursor();
+	}
+}
+
 void MaterialPreviewView::mousePressEvent(QMouseEvent* event)
 {
 	setFocus(Qt::MouseFocusReason);
+	if (m_dragButton != Qt::NoButton) {
+		event->accept();
+		return;
+	}
 	if (event->button() == Qt::LeftButton || event->button() == Qt::RightButton) {
 		m_dragging = true;
 		m_draggingLight = event->button() == Qt::RightButton || (event->modifiers() & Qt::ShiftModifier);
-		m_dragOrigin = event->position().toPoint();
-		m_dragYaw = m_options.yaw;
-		m_dragPitch = m_options.pitch;
-		m_dragLight = m_options.lighting.lightAngle;
+		m_dragButton = event->button();
+		setCursor(m_draggingLight ? Qt::SizeHorCursor : Qt::SizeAllCursor);
+		m_mouseGrab.beginContinuousDrag(event->position());
 		event->accept();
 		return;
 	}
@@ -417,13 +465,23 @@ void MaterialPreviewView::mouseMoveEvent(QMouseEvent* event)
 		QWidget::mouseMoveEvent(event);
 		return;
 	}
-	const QPoint delta = event->position().toPoint() - m_dragOrigin;
+	if (!event->buttons().testFlag(m_dragButton)) {
+		cancelInteraction();
+		requestRender(true);
+		event->accept();
+		return;
+	}
+	const QPointF delta = m_mouseGrab.consumeMove(event->position());
+	if (delta.isNull()) {
+		event->accept();
+		return;
+	}
 	if (m_draggingLight) {
 		m_options.lighting.lightOrbit = false;
-		m_options.lighting.lightAngle = std::fmod(m_dragLight + delta.x() * 0.6, 360.0);
+		m_options.lighting.lightAngle = wrapDegrees(m_options.lighting.lightAngle + delta.x() * 0.6);
 	} else {
-		m_options.yaw = std::fmod(m_dragYaw - delta.x() * 0.5, 360.0);
-		m_options.pitch = std::clamp(m_dragPitch + delta.y() * 0.4, -85.0, 85.0);
+		m_options.yaw = wrapDegrees(m_options.yaw - delta.x() * 0.5);
+		m_options.pitch = std::clamp(m_options.pitch + delta.y() * 0.4, -85.0, 85.0);
 	}
 	Q_EMIT cameraChanged();
 	requestRender(false);
@@ -432,9 +490,8 @@ void MaterialPreviewView::mouseMoveEvent(QMouseEvent* event)
 
 void MaterialPreviewView::mouseReleaseEvent(QMouseEvent* event)
 {
-	if (m_dragging) {
-		m_dragging = false;
-		m_draggingLight = false;
+	if (m_dragging && event->button() == m_dragButton) {
+		cancelInteraction();
 		requestRender(true);
 		event->accept();
 		return;
@@ -444,13 +501,18 @@ void MaterialPreviewView::mouseReleaseEvent(QMouseEvent* event)
 
 void MaterialPreviewView::mouseDoubleClickEvent(QMouseEvent* event)
 {
-	resetCamera();
-	event->accept();
+	if (event->button() == Qt::LeftButton) {
+		resetCamera();
+		event->accept();
+		return;
+	}
+	QWidget::mouseDoubleClickEvent(event);
 }
 
 void MaterialPreviewView::wheelEvent(QWheelEvent* event)
 {
-	const double steps = event->angleDelta().y() / 120.0;
+	const int rawDelta = event->angleDelta().y() != 0 ? event->angleDelta().y() : event->angleDelta().x();
+	const double steps = rawDelta / 120.0;
 	if (steps == 0.0) {
 		QWidget::wheelEvent(event);
 		return;
@@ -463,17 +525,28 @@ void MaterialPreviewView::wheelEvent(QWheelEvent* event)
 
 void MaterialPreviewView::keyPressEvent(QKeyEvent* event)
 {
+	const bool shift = event->modifiers().testFlag(Qt::ShiftModifier);
 	switch (event->key()) {
 	case Qt::Key_Space:
 		setPlaying(!m_playing);
 		break;
 	case Qt::Key_Left:
-		m_options.yaw = std::fmod(m_options.yaw + 10.0, 360.0);
+		if (shift) {
+			m_options.lighting.lightOrbit = false;
+			m_options.lighting.lightAngle = wrapDegrees(m_options.lighting.lightAngle - 15.0);
+		} else {
+			m_options.yaw = wrapDegrees(m_options.yaw + 10.0);
+		}
 		Q_EMIT cameraChanged();
 		requestRender(true);
 		break;
 	case Qt::Key_Right:
-		m_options.yaw = std::fmod(m_options.yaw - 10.0, 360.0);
+		if (shift) {
+			m_options.lighting.lightOrbit = false;
+			m_options.lighting.lightAngle = wrapDegrees(m_options.lighting.lightAngle + 15.0);
+		} else {
+			m_options.yaw = wrapDegrees(m_options.yaw - 10.0);
+		}
 		Q_EMIT cameraChanged();
 		requestRender(true);
 		break;
@@ -494,10 +567,12 @@ void MaterialPreviewView::keyPressEvent(QKeyEvent* event)
 		requestRender(true);
 		break;
 	case Qt::Key_Minus:
+	case Qt::Key_Underscore:
 		m_options.zoom = std::clamp(m_options.zoom / 1.12, 0.25, 6.0);
 		Q_EMIT cameraChanged();
 		requestRender(true);
 		break;
+	case Qt::Key_R:
 	case Qt::Key_Home:
 	case Qt::Key_0:
 		resetCamera();

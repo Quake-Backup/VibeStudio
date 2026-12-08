@@ -1165,6 +1165,7 @@ app_sources = files(
   'app/level_gesture_actions.cpp',
   'app/viewport_hud.cpp',
   'app/viewport_image.cpp',
+  'app/viewport_mouse_grab.cpp',
   'app/viewport_ring_cache.cpp',
   'app/map_grid.cpp',
   'app/model_viewport.cpp',
@@ -5292,6 +5293,15 @@ model_viewport_smoke_test = executable(
   install: false,
 )
 test('model-viewport-smoke', model_viewport_smoke_test, timeout: 90)
+
+viewport_mouse_grab_controls_ui_smoke_test = executable(
+  'viewport_mouse_grab_controls_ui_smoke_test',
+  ['tests/viewport_mouse_grab_controls_ui_smoke_test.cpp'],
+  include_directories: slopstudio_includes,
+  dependencies: [slopstudio_app_dep, qt6_test_dep],
+  install: false,
+)
+test('viewport-mouse-grab-controls-ui-smoke', viewport_mouse_grab_controls_ui_smoke_test, env: model_document_test_env, timeout: 180)
 
 model_viewport_latency_smoke_test = executable(
   'model_viewport_latency_smoke_test', ['tests/model_viewport_latency_smoke_test.cpp'],

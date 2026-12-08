@@ -4,6 +4,7 @@
 // Runs core/fx_render.h asynchronously on a dedicated MaterialTaskLane so
 // 60 FPS playback, scrubbing and camera orbiting never stall the GUI thread.
 
+#include "app/viewport_mouse_grab.h"
 #include "core/fx_model.h"
 #include "core/fx_render.h"
 #include "core/fx_sim.h"
@@ -62,6 +63,8 @@ public:
 	void resetCamera();
 	void setCameraPreset(double yaw, double pitch, double distance, const QVector3D& target = {0.0f, 0.0f, 24.0f});
 	[[nodiscard]] FxRenderOptions currentRenderOptions() const;
+	[[nodiscard]] bool isMouseGrabbed() const { return m_mouseGrab.active(); }
+	[[nodiscard]] ViewportMouseGrab::Mode mouseGrabMode() const { return m_mouseGrab.mode(); }
 	[[nodiscard]] QImage lastImage() const { return m_image; }
 	[[nodiscard]] const FxRenderResult& lastResult() const { return m_result; }
 	[[nodiscard]] bool renderPending() const;
@@ -80,6 +83,8 @@ protected:
 	void resizeEvent(QResizeEvent* event) override;
 	void showEvent(QShowEvent* event) override;
 	void hideEvent(QHideEvent* event) override;
+	void focusOutEvent(QFocusEvent* event) override;
+	bool event(QEvent* event) override;
 	void mousePressEvent(QMouseEvent* event) override;
 	void mouseMoveEvent(QMouseEvent* event) override;
 	void mouseReleaseEvent(QMouseEvent* event) override;
@@ -92,6 +97,7 @@ private:
 	void tick();
 	void requestRender(bool supersede);
 	void restartClock();
+	void cancelInteraction();
 	void refreshAccessibleDescription();
 
 	FxDefinition m_definition;
@@ -117,10 +123,8 @@ private:
 	bool m_dirty = false;
 	quint64 m_renderGeneration = 0;
 
-	QPoint m_dragOrigin;
-	double m_dragYaw = 0.0;
-	double m_dragPitch = 0.0;
-	QVector3D m_dragTarget;
+	ViewportMouseGrab m_mouseGrab;
+	Qt::MouseButton m_dragButton = Qt::NoButton;
 	bool m_orbiting = false;
 	bool m_panning = false;
 };

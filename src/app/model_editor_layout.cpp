@@ -55,6 +55,7 @@
 #include <QToolButton>
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 namespace slopstudio
@@ -645,8 +646,14 @@ void ModelEditorDialog::applyControls(const ModelEditorControls &controls)
 			m_preview->frameModel();
 		}
 	}
+	else if (m_viewLayout == ModelViewLayout::FourViews)
+	{
+		const auto all = panes();
+		for (int quadrant = 0; quadrant < all.size() && quadrant < m_paneViews.size(); ++quadrant)
+			configurePane(all[quadrant], m_paneViews.value(quadrant), false);
+	}
 	else
-		configurePane(m_preview, m_viewLayout == ModelViewLayout::FourViews ? m_paneViews.value(m_activePane) : ModelPaneView::Perspective, false);
+		configurePane(m_preview, ModelPaneView::Perspective, false);
 	refreshProfileControls();
 	// Arranging the sidebars opens them again: make room for the views.
 	if (isVisible())
@@ -846,6 +853,8 @@ void ModelEditorDialog::buildPaneGrid(QWidget *viewport)
 			});
 	connect(static_cast<ModelViewport *>(viewport), &ModelViewport::frameChanged, this, [this] { syncPanes(); });
 	connect(static_cast<ModelViewport *>(viewport), &ModelViewport::renderCompleted, this, [this] { syncPanes(); });
+	connect(static_cast<ModelViewport *>(viewport), &ModelViewport::viewChanged, this,
+			[this, pane = static_cast<ModelViewport *>(viewport)] { refreshPaneLabel(pane); });
 	placePanes();
 }
 
@@ -865,12 +874,21 @@ void ModelEditorDialog::configurePane(ModelViewport *pane, ModelPaneView view, b
 	if (!pane)
 		return;
 	const bool four = m_viewLayout == ModelViewLayout::FourViews;
-	auto camera = (four && view != ModelPaneView::Perspective) ? m_controls.navigation.orthographic : m_controls.navigation.view3D;
+	const bool orthoPane = four && view != ModelPaneView::Perspective;
+	auto camera = orthoPane ? m_controls.navigation.orthographic : m_controls.navigation.view3D;
 	camera.toggleModifiers = Qt::ShiftModifier;
 	camera.faceModifiers = Qt::NoModifier;
 	camera.perspective = four ? view == ModelPaneView::Perspective : pane->isPerspective();
+	camera.invertWheel = orthoPane ? false : m_controls.navigation.invertWheel3D;
+	camera.zoomDragButton = m_controls.navigation.zoomButton;
+	camera.zoomDragModifiers = m_controls.navigation.zoomModifiers;
+	if (orthoPane && !m_controls.navigation.orbitLeavesOrthographic)
+	{
+		camera.orbitButton = Qt::NoButton;
+		camera.orbitModifiers = Qt::NoModifier;
+	}
 	pane->setCameraControls(camera, !four);
-	if (four && view != ModelPaneView::Perspective)
+	if (orthoPane && frame)
 	{
 		double yaw = 0, pitch = 0;
 		paneAngles(view, &yaw, &pitch);
@@ -880,8 +898,46 @@ void ModelEditorDialog::configurePane(ModelViewport *pane, ModelPaneView view, b
 	// Each of the four panes names its view in the corner, as 3ds Max and
 	// MilkShape 3D do.
 	pane->setViewLabel(four ? modelPaneViewDisplayName(view) : QString());
+	refreshPaneLabel(pane);
 	if (frame)
 		pane->frameModel();
+}
+
+void ModelEditorDialog::refreshPaneLabel(ModelViewport *pane)
+{
+	if (!pane)
+		return;
+	if (m_viewLayout != ModelViewLayout::FourViews)
+	{
+		pane->setViewLabel(QString());
+		return;
+	}
+	int quadrant = -1;
+	for (int index = 0; index < 4; ++index)
+	{
+		if (m_paneFrames[index] && m_paneFrames[index]->isAncestorOf(pane))
+		{
+			quadrant = index;
+			break;
+		}
+	}
+	if (quadrant < 0 || quadrant >= m_paneViews.size())
+		return;
+	const ModelPaneView view = m_paneViews.value(quadrant);
+	if (view == ModelPaneView::Perspective || !m_controls.navigation.orbitLeavesOrthographic)
+	{
+		pane->setViewLabel(modelPaneViewDisplayName(view));
+		return;
+	}
+	double presetYaw = 0, presetPitch = 0;
+	paneAngles(view, &presetYaw, &presetPitch);
+	double yawDelta = std::fmod(pane->yaw() - presetYaw, 360.0);
+	if (yawDelta > 180.0)
+		yawDelta -= 360.0;
+	if (yawDelta < -180.0)
+		yawDelta += 360.0;
+	const bool aligned = !pane->isPerspective() && std::abs(yawDelta) < 0.25 && std::abs(pane->pitch() - presetPitch) < 0.25;
+	pane->setViewLabel(aligned ? modelPaneViewDisplayName(view) : Text::tr("User"));
 }
 
 void ModelEditorDialog::placePanes(bool resetMirrors)
@@ -900,6 +956,7 @@ void ModelEditorDialog::placePanes(bool resetMirrors)
 			mirror->setFocusPolicy(Qt::NoFocus);
 			mirror->installEventFilter(this);
 			connect(mirror, &ModelViewport::playbackRefused, this, [this](const QString &reason) { m_status->setText(reason); });
+			connect(mirror, &ModelViewport::viewChanged, this, [this, mirror] { refreshPaneLabel(mirror); });
 			m_mirrors.append(mirror);
 		}
 		// Keep mirrors already seated in non-active quadrants so switching
@@ -1011,6 +1068,8 @@ void ModelEditorDialog::activatePane(int quadrant, Qt::FocusReason reason)
 	configurePane(mirror, m_paneViews.value(previous), false);
 	m_preview->restoreNavigationState(mirrorState);
 	mirror->restoreNavigationState(previewState);
+	refreshPaneLabel(m_preview);
+	refreshPaneLabel(mirror);
 	mirror->mirrorDisplayFrom(*m_preview);
 	placePanes(false);
 	m_paneLayout->activate();
@@ -1083,10 +1142,15 @@ bool ModelEditorDialog::eventFilter(QObject *watched, QEvent *event)
 		const QPointF global = mouse->globalPosition();
 		QMouseEvent forwarded(mouse->type(), m_preview->mapFromGlobal(global), global, mouse->button(), mouse->buttons(), mouse->modifiers());
 		QCoreApplication::sendEvent(m_preview, &forwarded);
-		if (event->type() == QEvent::MouseButtonRelease && mouse->buttons() == Qt::NoButton)
+		if ((event->type() == QEvent::MouseButtonRelease || event->type() == QEvent::MouseMove) && mouse->buttons() == Qt::NoButton)
 			m_pressForwardSource.clear();
 		return true;
 	}
+	case QEvent::Hide:
+	case QEvent::UngrabMouse:
+		if (m_pressForwardSource == mirror)
+			m_pressForwardSource.clear();
+		return false;
 	default:
 		return false;
 	}

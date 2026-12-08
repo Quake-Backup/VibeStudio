@@ -6,6 +6,7 @@
 #include "app/model_viewport.h"
 #include "app/studio_theme.h"
 #include "app/viewport_hud.h"
+#include "app/viewport_mouse_grab.h"
 #include "core/model_bvh.h"
 #include "core/model_collision.h"
 #include "core/model_edge_slide.h"
@@ -224,7 +225,9 @@ double ModelEditorTools::worldPerPixel(const ModelVec3 &at)
 void ModelEditorTools::startModalAtPointer(ModelModalOperator op)
 {
 	const QPointF local = m_viewport->mapFromGlobal(QCursor::pos());
-	beginModal(op, pointerInViewport(), m_viewport->rect().contains(local.toPoint()));
+	if (beginModal(op, pointerInViewport(), m_viewport->rect().contains(local.toPoint())) && m_modal && m_modalGrab &&
+		op != ModelModalOperator::PolyBuild && op != ModelModalOperator::Knife)
+		m_modalGrab->beginWidgetGrab();
 }
 
 bool ModelEditorTools::loopCutSeed(ModelEdge *edge, int *surface) const
@@ -1634,6 +1637,8 @@ bool ModelEditorTools::finishModal(bool commit, QString *error)
 	}
 	auto modal = std::move(m_modal);
 	m_modal.reset();
+	if (m_modalGrab)
+		m_modalGrab->end(false);
 	m_viewport->update();
 	if (!commit || !modal->valid || !modal->editReady)
 	{
@@ -1736,11 +1741,54 @@ bool ModelEditorTools::eventFilter(QObject *watched, QEvent *event)
 		return false;
 	}
 	case QEvent::FocusOut:
-		if (m_modal)
-			finishModal(false);
+	case QEvent::WindowDeactivate:
+	case QEvent::Hide:
+		cancelTransientInteractions();
+		return false;
+	case QEvent::EnabledChange:
+		if (!m_viewport->isEnabled())
+			cancelTransientInteractions();
+		return false;
+	case QEvent::UngrabMouse:
+		if (m_modalGrab && m_modalGrab->active() && !m_modalGrab->isReleasingGrab())
+			cancelTransientInteractions();
 		return false;
 	default:
 		return false;
+	}
+}
+
+void ModelEditorTools::cancelTransientInteractions()
+{
+	if (m_modal)
+		finishModal(false);
+	if (m_modalGrab)
+		m_modalGrab->end(false);
+	if (m_pressButton == Qt::MiddleButton && m_viewportGuard)
+	{
+		m_forwarding = true;
+		QMouseEvent release(QEvent::MouseButtonRelease, m_pointer, m_viewport->mapToGlobal(m_pointer), Qt::MiddleButton, Qt::NoButton,
+							m_emulatedModifiers);
+		QCoreApplication::sendEvent(m_viewport, &release);
+		m_forwarding = false;
+	}
+	const bool hadOverlay = m_regionDragging || m_regionArmed || m_circleMode || m_region != Region::None || !m_lasso.isEmpty();
+	m_toolPressed = false;
+	m_toolDragging = false;
+	m_subtractDragging = false;
+	m_regionDragging = false;
+	m_regionArmed = false;
+	m_circleMode = false;
+	m_swallowRelease = false;
+	m_pressButton = Qt::NoButton;
+	m_pressModifiers = Qt::NoModifier;
+	m_emulatedModifiers = Qt::NoModifier;
+	m_region = Region::None;
+	m_lasso.clear();
+	if (hadOverlay && m_viewportGuard)
+	{
+		showBanner({});
+		m_viewport->update();
 	}
 }
 
@@ -1847,7 +1895,15 @@ bool ModelEditorTools::handleMouse(QMouseEvent *event)
 			return true;
 		}
 		if (event->type() == QEvent::MouseMove)
+		{
+			if (m_toolDragging && !(event->buttons() & Qt::LeftButton))
+			{
+				m_toolDragging = false;
+				finishModal(false);
+				return true;
+			}
 			moveModal(point, event->modifiers());
+		}
 		else if (event->type() == QEvent::MouseButtonRelease && m_toolDragging && event->button() == Qt::LeftButton)
 		{
 			// A tool drag commits on release, as 3ds Max and MilkShape do.
@@ -1895,15 +1951,6 @@ bool ModelEditorTools::handleMouse(QMouseEvent *event)
 	{
 	case QEvent::MouseButtonPress:
 	{
-		// Drag zoom belongs to the profile, whichever button it uses.
-		if (event->button() == m_controls.navigation.zoomButton && keys == m_controls.navigation.zoomModifiers &&
-			m_controls.navigation.zoomButton != Qt::NoButton)
-		{
-			m_zoomDragging = true;
-			m_zoomLast = point;
-			m_pressButton = event->button();
-			return true;
-		}
 		if (event->button() == Qt::LeftButton)
 		{
 			bool positive = true;
@@ -1917,13 +1964,15 @@ bool ModelEditorTools::handleMouse(QMouseEvent *event)
 			if (m_viewport->transformGizmoAt(point) >= 0 && keys == Qt::NoModifier)
 				return false;
 			// Navigation drags the profile puts on the left button (MilkShape's
-			// 3D view rotation, Ctrl+left pan) belong to the view.
-			if (cameraNavigationDrag(m_viewport->cameraControls(), Qt::LeftButton, keys) != CameraNavigationDrag::None &&
-				!(keys == Qt::AltModifier && m_controls.navigation.emulateMiddleButton))
+			// 3D view rotation, Ctrl+left pan) belong to the view. A left-button
+			// zoom drag (MilkShape's Shift+left) stays here until the drag
+			// threshold passes so short Shift+left clicks still add to selection.
+			const CameraNavigationDrag leftNav = cameraNavigationDrag(m_viewport->cameraControls(), Qt::LeftButton, keys);
+			if (leftNav != CameraNavigationDrag::None && leftNav != CameraNavigationDrag::Zoom)
 				return false;
 			// A lasting tool drags the selection it starts on.
-			const bool toolDrag = transform.style == ModelTransformStyle::ToolMode && m_lastingTool != LastingTool::None &&
-								  transform.dragSelectionTransforms &&
+			const bool toolDrag = leftNav != CameraNavigationDrag::Zoom && transform.style == ModelTransformStyle::ToolMode &&
+								  m_lastingTool != LastingTool::None && transform.dragSelectionTransforms &&
 								  (keys == Qt::NoModifier ||
 								   (m_lastingTool == LastingTool::Move && transform.duplicateDragModifiers != Qt::NoModifier &&
 									keys == transform.duplicateDragModifiers)) &&
@@ -1968,17 +2017,17 @@ bool ModelEditorTools::handleMouse(QMouseEvent *event)
 	}
 	case QEvent::MouseMove:
 	{
-		if (m_zoomDragging)
+		if (m_pressButton == Qt::LeftButton)
 		{
-			// Up zooms in: one notch per 24 pixels.
-			const double notches = (m_zoomLast.y() - point.y()) / 24.0;
-			if (std::abs(notches) > 1e-6)
-				zoomBy(notches, m_pressPoint.isNull() ? point : m_zoomLast);
-			m_zoomLast = point;
-			return true;
-		}
-		if (m_pressButton == Qt::LeftButton && (event->buttons() & Qt::LeftButton))
-		{
+			if (!(event->buttons() & Qt::LeftButton))
+			{
+				m_pressButton = Qt::NoButton;
+				m_toolPressed = false;
+				m_regionDragging = false;
+				m_region = Region::None;
+				m_viewport->update();
+				return false;
+			}
 			if (!m_regionDragging && QLineF(point, m_pressPoint).length() >= 4)
 			{
 				if (m_toolPressed)
@@ -1988,16 +2037,36 @@ bool ModelEditorTools::handleMouse(QMouseEvent *event)
 					beginToolDrag(point, m_pressModifiers != Qt::NoModifier);
 					return true;
 				}
-				if ((m_pressModifiers & Qt::AltModifier) && !m_regionArmed && m_controls.navigation.emulateMiddleButton)
+				if (!m_regionArmed &&
+					cameraNavigationDrag(m_viewport->cameraControls(), Qt::LeftButton, m_pressModifiers) == CameraNavigationDrag::Zoom)
 				{
-					// Alt+drag orbits, emulating a middle button (Blender's three-button emulation).
-					m_regionDragging = false;
-					m_pressButton = Qt::MiddleButton;
+					// Hand off left-button drag zoom (e.g. MilkShape Shift+left)
+					// to the viewport so it shares ContinuousDrag edge wrapping.
+					m_pressButton = Qt::NoButton;
 					m_forwarding = true;
-					QMouseEvent press(QEvent::MouseButtonPress, m_pressPoint, m_viewport->mapToGlobal(m_pressPoint), Qt::MiddleButton,
-									  Qt::MiddleButton, Qt::NoModifier);
+					QMouseEvent press(QEvent::MouseButtonPress, m_pressPoint, m_viewport->mapToGlobal(m_pressPoint), Qt::LeftButton,
+									  Qt::LeftButton, m_pressModifiers);
 					QCoreApplication::sendEvent(m_viewport, &press);
 					m_forwarding = false;
+					return false;
+				}
+				const Qt::KeyboardModifiers emulatedMods = m_pressModifiers & ~Qt::AltModifier;
+				if ((m_pressModifiers & Qt::AltModifier) && !m_regionArmed && m_controls.navigation.emulateMiddleButton &&
+					cameraNavigationDrag(m_viewport->cameraControls(), Qt::MiddleButton, emulatedMods) != CameraNavigationDrag::None)
+				{
+					// Alt+drag (plus Shift/Ctrl) stands in for the middle button
+					// (Blender's three-button emulation: orbit, pan and drag zoom).
+					m_regionDragging = false;
+					m_pressButton = Qt::MiddleButton;
+					m_emulatedModifiers = emulatedMods;
+					m_forwarding = true;
+					QMouseEvent press(QEvent::MouseButtonPress, m_pressPoint, m_viewport->mapToGlobal(m_pressPoint), Qt::MiddleButton,
+									  Qt::MiddleButton, m_emulatedModifiers);
+					QCoreApplication::sendEvent(m_viewport, &press);
+					QMouseEvent move(QEvent::MouseMove, point, event->globalPosition(), Qt::NoButton, Qt::MiddleButton, m_emulatedModifiers);
+					QCoreApplication::sendEvent(m_viewport, &move);
+					m_forwarding = false;
+					return true;
 				}
 				else if (selection.emptyDragBoxSelects || m_regionArmed)
 				{
@@ -2019,8 +2088,17 @@ bool ModelEditorTools::handleMouse(QMouseEvent *event)
 			m_viewport->update();
 			return true;
 		}
-		if (m_subtractDragging && (event->buttons() & m_pressButton))
+		if (m_subtractDragging)
 		{
+			if (!(event->buttons() & m_pressButton))
+			{
+				m_subtractDragging = false;
+				m_pressButton = Qt::NoButton;
+				m_regionDragging = false;
+				m_region = Region::None;
+				m_viewport->update();
+				return false;
+			}
 			if (!m_regionDragging && QLineF(point, m_pressPoint).length() >= 4)
 			{
 				m_regionDragging = true;
@@ -2029,16 +2107,34 @@ bool ModelEditorTools::handleMouse(QMouseEvent *event)
 			m_viewport->update();
 			return true;
 		}
-		if (m_pressButton == Qt::MiddleButton && (event->buttons() & Qt::LeftButton))
+		if (m_pressButton == Qt::MiddleButton)
 		{
+			if (!(event->buttons() & Qt::LeftButton))
+			{
+				m_forwarding = true;
+				QMouseEvent release(QEvent::MouseButtonRelease, point, event->globalPosition(), Qt::MiddleButton, Qt::NoButton, m_emulatedModifiers);
+				QCoreApplication::sendEvent(m_viewport, &release);
+				m_forwarding = false;
+				m_pressButton = Qt::NoButton;
+				m_emulatedModifiers = Qt::NoModifier;
+				return false;
+			}
 			m_forwarding = true;
-			QMouseEvent move(QEvent::MouseMove, point, event->globalPosition(), Qt::NoButton, Qt::MiddleButton, Qt::NoModifier);
+			QMouseEvent move(QEvent::MouseMove, point, event->globalPosition(), Qt::NoButton, Qt::MiddleButton, m_emulatedModifiers);
 			QCoreApplication::sendEvent(m_viewport, &move);
 			m_forwarding = false;
 			return true;
 		}
-		if (m_pressButton == selection.lassoButton && m_region == Region::Lasso && (event->buttons() & selection.lassoButton))
+		if (m_pressButton == selection.lassoButton && m_region == Region::Lasso)
 		{
+			if (!(event->buttons() & selection.lassoButton))
+			{
+				m_pressButton = Qt::NoButton;
+				m_region = Region::None;
+				m_lasso.clear();
+				m_viewport->update();
+				return false;
+			}
 			if (m_lasso.isEmpty() || QLineF(m_lasso.last(), point).length() > 3)
 				m_lasso << point;
 			m_viewport->update();
@@ -2065,19 +2161,14 @@ bool ModelEditorTools::handleMouse(QMouseEvent *event)
 	}
 	case QEvent::MouseButtonRelease:
 	{
-		if (m_zoomDragging && event->button() == m_pressButton)
-		{
-			m_zoomDragging = false;
-			m_pressButton = Qt::NoButton;
-			return true;
-		}
 		if (m_pressButton == Qt::MiddleButton && event->button() == Qt::LeftButton)
 		{
 			m_forwarding = true;
-			QMouseEvent release(QEvent::MouseButtonRelease, point, event->globalPosition(), Qt::MiddleButton, Qt::NoButton, Qt::NoModifier);
+			QMouseEvent release(QEvent::MouseButtonRelease, point, event->globalPosition(), Qt::MiddleButton, Qt::NoButton, m_emulatedModifiers);
 			QCoreApplication::sendEvent(m_viewport, &release);
 			m_forwarding = false;
 			m_pressButton = Qt::NoButton;
+			m_emulatedModifiers = Qt::NoModifier;
 			return true;
 		}
 		if (m_subtractDragging && event->button() == m_pressButton)

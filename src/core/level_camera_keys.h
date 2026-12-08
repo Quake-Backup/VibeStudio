@@ -40,6 +40,10 @@ bool cameraMotionModifiersAccepted(const CameraViewControls& controls, Qt::Keybo
 	Qt::MouseButton pressedButton = Qt::NoButton, Qt::KeyboardModifiers pressModifiers = Qt::NoModifier, bool looking = false);
 bool cameraLookToggleMatches(const CameraViewControls& controls, int key, Qt::KeyboardModifiers modifiers);
 bool navigationHoldKeyMatches(const QString& binding, int key, Qt::KeyboardModifiers modifiers);
+// Resolves shifted punctuation (e.g. Shift+` -> ~, Shift+, -> <) back to its
+// unshifted base key so Shift-modified toggles and Shift-accelerated camera
+// movement keys never mismatch or stick on release.
+[[nodiscard]] int cameraBaseKey(int key);
 // Reports camera and temporary-plan-navigation overlaps with command bindings.
 // Existing built-in navigation overlaps are omitted unless the command was
 // explicitly rebound by the user. Command registration/scopes stay unchanged.

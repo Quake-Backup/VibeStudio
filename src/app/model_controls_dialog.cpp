@@ -408,6 +408,8 @@ void ModelControlsDialog::load()
 	m_emulateMiddle->setChecked(n.emulateMiddleButton);
 	m_invertWheel->setChecked(n.invertWheel3D);
 	m_orbitLeavesOrtho->setChecked(n.orbitLeavesOrthographic);
+	m_planOrbit.button->setEnabled(n.orbitLeavesOrthographic);
+	m_planOrbit.modifiers->setEnabled(n.orbitLeavesOrthographic);
 	const auto &s = m_controls.selection;
 	selectData(m_extend, int(s.extendModifiers));
 	m_extendToggles->setChecked(s.extendToggles);
@@ -461,6 +463,13 @@ void ModelControlsDialog::store()
 	n.emulateMiddleButton = m_emulateMiddle->isChecked();
 	n.invertWheel3D = m_invertWheel->isChecked();
 	n.orbitLeavesOrthographic = m_orbitLeavesOrtho->isChecked();
+	m_planOrbit.button->setEnabled(n.orbitLeavesOrthographic);
+	m_planOrbit.modifiers->setEnabled(n.orbitLeavesOrthographic);
+	if (!n.orbitLeavesOrthographic)
+	{
+		n.orthographic.orbitButton = Qt::NoButton;
+		n.orthographic.orbitModifiers = Qt::NoModifier;
+	}
 	auto &s = m_controls.selection;
 	s.extendModifiers = modifiers(m_extend);
 	s.extendToggles = m_extendToggles->isChecked();

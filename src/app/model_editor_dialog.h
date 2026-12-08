@@ -715,6 +715,7 @@ class ModelEditorDialog final : public QDialog
 	void refreshProfileControls();
 	void placePanes(bool resetMirrors = false);
 	void configurePane(ModelViewport *pane, ModelPaneView view, bool frame);
+	void refreshPaneLabel(ModelViewport *pane);
 	void addSkeletonControls(QFormLayout *form);
 	void refreshSkeleton();
 	void selectJoint(const QString &name, bool toggle = false);

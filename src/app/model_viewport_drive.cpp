@@ -52,7 +52,10 @@ bool ModelViewport::driveCameraFromKey(int key, Qt::KeyboardModifiers modifiers,
 
 void ModelViewport::releaseCameraDriveKey(int key)
 {
-	if (m_heldKeys.remove(key) && m_heldKeys.isEmpty() && m_flyTimer) { m_flyTimer->stop(); }
+	const bool removedExact = m_heldKeys.remove(key);
+	const int base = cameraBaseKey(key);
+	const bool removedBase = (base != key) && m_heldKeys.remove(base);
+	if ((removedExact || removedBase) && m_heldKeys.isEmpty() && m_flyTimer) { m_flyTimer->stop(); }
 }
 
 void ModelViewport::releaseCameraDriveKeys()
@@ -83,6 +86,7 @@ bool ModelViewport::beginPointerDrive(const QPointF& point)
 	m_pointerDrivePoint = point;
 	if (m_pointerDriving) { return true; }
 	m_pointerDriving = true;
+	setCursor(Qt::SizeAllCursor);
 	rebuildKeyMotions();
 	m_driveClock.start(); m_driveTimer->start();
 	setAccessibleDescription(accessibleSummary()); update();
@@ -116,6 +120,7 @@ void ModelViewport::endPointerDrive()
 	if (m_dragAction == DragAction::Drive) {
 		m_pressButton = Qt::NoButton; m_dragAction = DragAction::None; m_dragStarted = false;
 	}
+	if (!m_looking) { restoreIdleCursor(); }
 	rebuildKeyMotions();
 	setAccessibleDescription(accessibleSummary()); update();
 	QAccessibleEvent change(this, QAccessible::DescriptionChanged); QAccessible::updateAccessibility(&change);

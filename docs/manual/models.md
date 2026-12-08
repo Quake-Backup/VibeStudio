@@ -639,10 +639,12 @@ dialog with more than fits scrolls.
 
 On the **View** page, **Layout** switches between **One view** and **Four
 views**, and each of the four panes can show Perspective, Top, Bottom, Front,
-Back, Left or Right, named in its corner. Click a pane to make it the one you
-work in, or press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Page Down</kbd> (**Next
-View**) or <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Page Up</kbd> (**Previous
-View**); it gets an accent border and keyboard focus.
+Back, Left or Right, named in its corner (orbiting an orthographic pane changes
+its label to **User** when your profile permits orbiting plan panes). Click a
+pane to make it the one you work in, or press
+<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Page Down</kbd> (**Next View**) or
+<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Page Up</kbd> (**Previous View**); it gets
+an accent border and keyboard focus.
 
 The navigation gizmo in the view's top corner (top right, or top left in a
 right-to-left layout) shows the axes; click one to look along it. It keeps

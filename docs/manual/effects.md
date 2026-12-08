@@ -35,13 +35,16 @@ The 3D viewport runs on SlopStudio's GPU renderer (Vulkan or OpenGL) on a
 background lane so playback never blocks editing:
 
 - **Orbit**: drag with the left mouse button (or use arrow keys when focused).
-- **Pan**: hold <kbd>Shift</kbd> and drag (or drag with the middle mouse button).
+- **Pan**: hold <kbd>Shift</kbd> and drag, drag with the middle mouse button, or
+  press <kbd>Shift</kbd>+arrow keys when focused.
 - **Zoom**: scroll the mouse wheel (or press <kbd>+</kbd> / <kbd>-</kbd>).
-- **Reset camera**: double-click the viewport or press <kbd>R</kbd>.
-- **Play / Pause** (<kbd>Space</kbd>), **Restart**, **Loop** and the **Speed**
-  selector (`0.25×` to `2×`) control playback. When **Reduce motion** is enabled
-  in Accessibility settings, effects do not auto-play and camera shake is
-  suppressed.
+- **Reset camera**: double-click the viewport or press <kbd>R</kbd>,
+  <kbd>Home</kbd> or <kbd>0</kbd>.
+- **Play / Pause** (<kbd>Space</kbd>), **Step** (<kbd>,</kbd> and
+  <kbd>.</kbd> step a tenth of a second), **Restart**, **Loop** and the
+  **Speed** selector (`0.25×` to `2×`) control playback. When **Reduce motion**
+  is enabled in Accessibility settings, effects do not auto-play and camera
+  shake is suppressed.
 - **Emitter motion** moves the emitter along **Stationary Origin**, **Projectile
   Flight**, **Orbital Sweep** or **Bouncing Arc** so you can inspect trails,
   velocity tails and locked-vs-world particles in motion.

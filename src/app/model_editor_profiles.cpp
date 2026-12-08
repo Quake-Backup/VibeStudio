@@ -45,10 +45,8 @@ bool ModelEditorTools::held(Qt::KeyboardModifiers current, Qt::KeyboardModifiers
 
 void ModelEditorTools::applyControls(const ModelEditorControls &controls)
 {
-	if (m_modal)
-		finishModal(false);
+	cancelTransientInteractions();
 	m_controls = controls;
-	m_zoomDragging = m_toolPressed = m_toolDragging = m_subtractDragging = false;
 	// Keys: every command takes the profile's keys; dialog commands too.
 	const auto keysFor = [](const QStringList &portable)
 	{
@@ -87,6 +85,9 @@ void ModelEditorTools::applyControls(const ModelEditorControls &controls)
 	camera.toggleModifiers = Qt::ShiftModifier;
 	camera.faceModifiers = Qt::NoModifier;
 	camera.perspective = m_viewport->isPerspective();
+	camera.invertWheel = m_controls.navigation.invertWheel3D;
+	camera.zoomDragButton = m_controls.navigation.zoomButton;
+	camera.zoomDragModifiers = m_controls.navigation.zoomModifiers;
 	m_viewport->setCameraControls(camera, true);
 	m_blenderNavigation = m_controls.navigation.view3D.orbitButton == Qt::MiddleButton &&
 						  m_controls.navigation.view3D.orbitModifiers == Qt::NoModifier;
@@ -235,11 +236,7 @@ void ModelEditorTools::clickSelect(const QMouseEvent &event, Qt::KeyboardModifie
 
 void ModelEditorTools::zoomBy(double notches, const QPointF &anchor)
 {
-	m_forwarding = true;
-	QWheelEvent wheel(anchor, m_viewport->mapToGlobal(anchor), QPoint(), QPoint(0, int(std::lround(notches * 120))), Qt::NoButton, Qt::NoModifier,
-					  Qt::NoScrollPhase, false);
-	QCoreApplication::sendEvent(m_viewport, &wheel);
-	m_forwarding = false;
+	m_viewport->zoomBy(notches, anchor);
 }
 
 // --- Hiding ----------------------------------------------------------------

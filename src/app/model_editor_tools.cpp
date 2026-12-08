@@ -7,6 +7,7 @@
 #include "app/model_primitive_binding_dialog.h"
 #include "app/model_symmetrize_joints_dialog.h"
 #include "app/model_viewport.h"
+#include "app/viewport_mouse_grab.h"
 #include "app/studio_icons.h"
 #include "app/studio_layout.h"
 #include "app/studio_widgets.h"
@@ -73,6 +74,8 @@ QString plain(QString text)
 
 ModelEditorTools::~ModelEditorTools()
 {
+	if (m_modalGrab)
+		m_modalGrab->end(false);
 	if (m_viewportGuard)
 	{
 		m_viewport->setOverlayPainter({});
@@ -80,7 +83,8 @@ ModelEditorTools::~ModelEditorTools()
 	}
 }
 
-ModelEditorTools::ModelEditorTools(ModelEditorDialog *editor) : QObject(editor), m_editor(editor), m_viewport(editor->m_preview)
+ModelEditorTools::ModelEditorTools(ModelEditorDialog *editor)
+	: QObject(editor), m_editor(editor), m_viewport(editor->m_preview), m_modalGrab(std::make_unique<ViewportMouseGrab>(editor->m_preview))
 {
 	setObjectName(QStringLiteral("meshEditorTools"));
 	m_viewportGuard = m_viewport;
@@ -670,7 +674,7 @@ void ModelEditorTools::buildActions()
 	addAction(QStringLiteral("meshViewTop"), Text::tr("Top"), QStringLiteral("Num+7"), [this] { alignView(2, true); });
 	addAction(QStringLiteral("meshViewBottom"), Text::tr("Bottom"), QStringLiteral("Ctrl+Num+7"), [this] { alignView(2, false); });
 	addAction(QStringLiteral("meshViewOpposite"), Text::tr("Opposite View"), QStringLiteral("Num+9"),
-			  [this] { m_viewport->setOrbit(m_viewport->yaw() + 180, -m_viewport->pitch()); });
+			  [this] { m_viewport->flipToOppositeView(); });
 	for (const auto &[name, key, yaw, pitch] :
 		 {std::tuple{QStringLiteral("meshOrbitLeft"), QStringLiteral("Num+4"), -15.0, 0.0},
 		  std::tuple{QStringLiteral("meshOrbitRight"), QStringLiteral("Num+6"), 15.0, 0.0},
@@ -681,7 +685,7 @@ void ModelEditorTools::buildActions()
 							 : name == QStringLiteral("meshOrbitRight") ? Text::tr("Orbit Right")
 							 : name == QStringLiteral("meshOrbitUp")	? Text::tr("Orbit Up")
 																		: Text::tr("Orbit Down");
-		addAction(name, text, key, [this, yaw, pitch] { m_viewport->setOrbit(m_viewport->yaw() + yaw, std::clamp(m_viewport->pitch() + pitch, -90.0, 90.0)); });
+		addAction(name, text, key, [this, yaw, pitch] { m_viewport->orbitBy(yaw, pitch); });
 	}
 	addAction(QStringLiteral("meshViewPerspective"), Text::tr("Perspective/Orthographic"), QStringLiteral("Num+5"),
 			  [this] { m_editor->m_viewPreset->setCurrentIndex(m_viewport->isPerspective() ? 0 : 4); });

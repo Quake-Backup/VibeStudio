@@ -7852,10 +7852,12 @@ material.
 - The **Stages** menu isolates one stage (**Solo Stage**) or draws stages in
   order up to a point (**Up to Stage**); an indicator chip appears in the
   preview while an inspection channel or stage solo is active.
-- Drag to turn the shape, Shift+drag (or drag with the right button) to move
-  the light, and scroll to zoom. The arrow keys, <kbd>+</kbd>, <kbd>-</kbd>
-  and <kbd>Home</kbd> do the same from the keyboard; double-click or choose
-  **Engine View** > **Reset Camera** to reset.
+- Drag to turn the shape, <kbd>Shift</kbd>+drag (or drag with the right button)
+  to move the light, and scroll to zoom. The arrow keys orbit,
+  <kbd>Shift</kbd>+<kbd>Left</kbd> / <kbd>Right</kbd> rotate the light,
+  <kbd>+</kbd> and <kbd>-</kbd> zoom, and <kbd>R</kbd>, <kbd>Home</kbd>,
+  <kbd>0</kbd>, a left double-click or **Engine View** > **Reset Camera** reset
+  the view.
 - **Engine View** holds the game's own drawing choices: overbright and
   lightmap brightness for Quake III, sector light, distance shading, fake
   contrast and Boom wrapping for Doom, the renderer and light style for
@@ -8245,13 +8247,16 @@ The 3D viewport runs on SlopStudio's GPU renderer (Vulkan or OpenGL) on a
 background lane so playback never blocks editing:
 
 - **Orbit**: drag with the left mouse button (or use arrow keys when focused).
-- **Pan**: hold <kbd>Shift</kbd> and drag (or drag with the middle mouse button).
+- **Pan**: hold <kbd>Shift</kbd> and drag, drag with the middle mouse button, or
+  press <kbd>Shift</kbd>+arrow keys when focused.
 - **Zoom**: scroll the mouse wheel (or press <kbd>+</kbd> / <kbd>-</kbd>).
-- **Reset camera**: double-click the viewport or press <kbd>R</kbd>.
-- **Play / Pause** (<kbd>Space</kbd>), **Restart**, **Loop** and the **Speed**
-  selector (`0.25×` to `2×`) control playback. When **Reduce motion** is enabled
-  in Accessibility settings, effects do not auto-play and camera shake is
-  suppressed.
+- **Reset camera**: double-click the viewport or press <kbd>R</kbd>,
+  <kbd>Home</kbd> or <kbd>0</kbd>.
+- **Play / Pause** (<kbd>Space</kbd>), **Step** (<kbd>,</kbd> and
+  <kbd>.</kbd> step a tenth of a second), **Restart**, **Loop** and the
+  **Speed** selector (`0.25×` to `2×`) control playback. When **Reduce motion**
+  is enabled in Accessibility settings, effects do not auto-play and camera
+  shake is suppressed.
 - **Emitter motion** moves the emitter along **Stationary Origin**, **Projectile
   Flight**, **Orbital Sweep** or **Bouncing Arc** so you can inspect trails,
   velocity tails and locked-vs-world particles in motion.
@@ -8934,10 +8939,12 @@ dialog with more than fits scrolls.
 
 On the **View** page, **Layout** switches between **One view** and **Four
 views**, and each of the four panes can show Perspective, Top, Bottom, Front,
-Back, Left or Right, named in its corner. Click a pane to make it the one you
-work in, or press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Page Down</kbd> (**Next
-View**) or <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Page Up</kbd> (**Previous
-View**); it gets an accent border and keyboard focus.
+Back, Left or Right, named in its corner (orbiting an orthographic pane changes
+its label to **User** when your profile permits orbiting plan panes). Click a
+pane to make it the one you work in, or press
+<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Page Down</kbd> (**Next View**) or
+<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Page Up</kbd> (**Previous View**); it gets
+an accent border and keyboard focus.
 
 The navigation gizmo in the view's top corner (top right, or top left in a
 right-to-left layout) shows the axes; click one to look along it. It keeps

@@ -122,10 +122,12 @@ material.
 - The **Stages** menu isolates one stage (**Solo Stage**) or draws stages in
   order up to a point (**Up to Stage**); an indicator chip appears in the
   preview while an inspection channel or stage solo is active.
-- Drag to turn the shape, Shift+drag (or drag with the right button) to move
-  the light, and scroll to zoom. The arrow keys, <kbd>+</kbd>, <kbd>-</kbd>
-  and <kbd>Home</kbd> do the same from the keyboard; double-click or choose
-  **Engine View** > **Reset Camera** to reset.
+- Drag to turn the shape, <kbd>Shift</kbd>+drag (or drag with the right button)
+  to move the light, and scroll to zoom. The arrow keys orbit,
+  <kbd>Shift</kbd>+<kbd>Left</kbd> / <kbd>Right</kbd> rotate the light,
+  <kbd>+</kbd> and <kbd>-</kbd> zoom, and <kbd>R</kbd>, <kbd>Home</kbd>,
+  <kbd>0</kbd>, a left double-click or **Engine View** > **Reset Camera** reset
+  the view.
 - **Engine View** holds the game's own drawing choices: overbright and
   lightmap brightness for Quake III, sector light, distance shading, fake
   contrast and Boom wrapping for Doom, the renderer and light style for

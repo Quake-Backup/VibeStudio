@@ -163,11 +163,43 @@ bool navigationHoldKeyMatches(const QString& binding, int key, Qt::KeyboardModif
 	return sequence.count() == 1 && sequence[0].keyboardModifiers() == Qt::NoModifier && sequence[0].key() == key;
 }
 
+int cameraBaseKey(int key)
+{
+	switch (key) {
+	case Qt::Key_AsciiTilde: return Qt::Key_QuoteLeft;
+	case Qt::Key_Exclam: return Qt::Key_1;
+	case Qt::Key_At: return Qt::Key_2;
+	case Qt::Key_NumberSign: return Qt::Key_3;
+	case Qt::Key_Dollar: return Qt::Key_4;
+	case Qt::Key_Percent: return Qt::Key_5;
+	case Qt::Key_AsciiCircum: return Qt::Key_6;
+	case Qt::Key_Ampersand: return Qt::Key_7;
+	case Qt::Key_Asterisk: return Qt::Key_8;
+	case Qt::Key_ParenLeft: return Qt::Key_9;
+	case Qt::Key_ParenRight: return Qt::Key_0;
+	case Qt::Key_Underscore: return Qt::Key_Minus;
+	case Qt::Key_Plus: return Qt::Key_Equal;
+	case Qt::Key_BraceLeft: return Qt::Key_BracketLeft;
+	case Qt::Key_BraceRight: return Qt::Key_BracketRight;
+	case Qt::Key_Bar: return Qt::Key_Backslash;
+	case Qt::Key_Colon: return Qt::Key_Semicolon;
+	case Qt::Key_QuoteDbl: return Qt::Key_Apostrophe;
+	case Qt::Key_Less: return Qt::Key_Comma;
+	case Qt::Key_Greater: return Qt::Key_Period;
+	case Qt::Key_Question: return Qt::Key_Slash;
+	default: return key;
+	}
+}
+
 bool cameraLookToggleMatches(const CameraViewControls& controls, int key, Qt::KeyboardModifiers modifiers)
 {
 	if (!controls.perspective || controls.lookToggleKey.isEmpty()) { return false; }
 	const auto sequence = QKeySequence::fromString(controls.lookToggleKey, QKeySequence::PortableText);
-	return sequence.count() == 1 && sequence[0].key() == key && sequence[0].keyboardModifiers() == modifiers;
+	if (sequence.count() != 1) { return false; }
+	const auto plainModifiers = modifiers & ~Qt::KeypadModifier;
+	if (sequence[0].keyboardModifiers() != plainModifiers) { return false; }
+	if (sequence[0].key() == key) { return true; }
+	return plainModifiers.testFlag(Qt::ShiftModifier) && cameraBaseKey(sequence[0].key()) == cameraBaseKey(key);
 }
 
 QHash<int, CameraKeyMotion> cameraKeyMotions(const CameraViewControls& controls, bool looking,
@@ -207,9 +239,11 @@ bool cameraKeyUsesFixedStep(const CameraViewControls& controls, int key, bool lo
 	Qt::MouseButton pressedButton, Qt::KeyboardModifiers pressModifiers, Qt::KeyboardModifiers modifiers)
 {
 	if (!controls.discreteDriveKeys || looking) { return false; }
+	const auto motions = cameraKeyMotions(controls, looking, pressedButton, pressModifiers, modifiers);
+	const int resolvedKey = motions.contains(key) ? key : (modifiers.testFlag(Qt::ShiftModifier) ? cameraBaseKey(key) : key);
 	auto flyOnly = controls; flyOnly.driveKeys = {};
-	return !cameraKeyMotions(flyOnly, looking, pressedButton, pressModifiers, modifiers).contains(key)
-		&& cameraKeyMotions(controls, looking, pressedButton, pressModifiers, modifiers).contains(key);
+	return !cameraKeyMotions(flyOnly, looking, pressedButton, pressModifiers, modifiers).contains(resolvedKey)
+		&& motions.contains(resolvedKey);
 }
 
 QStringList levelCameraShortcutWarnings(const EditorProfileDescriptor& profile, const LevelEditorControls& controls,

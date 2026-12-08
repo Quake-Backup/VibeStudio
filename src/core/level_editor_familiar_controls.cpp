@@ -623,6 +623,7 @@ CameraNavigationDrag cameraNavigationDrag(const CameraViewControls& controls, Qt
 	if (button == Qt::NoButton) { return CameraNavigationDrag::None; }
 	const auto keys = modifiers & (Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
 	if (controls.perspective && controls.driveButton == button && controls.driveModifiers == keys) { return CameraNavigationDrag::Drive; }
+	if (controls.zoomDragButton == button && controls.zoomDragModifiers == keys) { return CameraNavigationDrag::Zoom; }
 	// Specific gestures first. This also makes an unmodified middle orbit
 	// distinct from Shift+middle pan (Blender/Godot).
 	if (controls.orbitButton == button && controls.orbitModifiers == keys) { return CameraNavigationDrag::Orbit; }

@@ -37,6 +37,7 @@
 #include "app/level_clip_state.h"
 #include "app/level_brush_assemble_state.h"
 #include "app/viewport_hud.h"
+#include "app/viewport_mouse_grab.h"
 #include "core/level_clip_drag.h"
 
 #include <QBitArray>
@@ -373,10 +374,16 @@ public:
 	// Frames a model-space box, such as the selection, and orbits about its centre.
 	void frameBounds(const ModelVec3& low, const ModelVec3& high);
 	void setOrbit(double yawDegrees, double pitchDegrees);
+	// Orbits relative to the current view in either orthographic or perspective mode.
+	void orbitBy(double yawDegrees, double pitchDegrees);
+	// Looks from the opposite side of the current view target.
+	void flipToOppositeView();
 	[[nodiscard]] double yaw() const;
 	[[nodiscard]] double pitch() const;
 	void zoomIn();
 	void zoomOut();
+	// Direct zoom in wheel-notch units (positive zooms in; ignores invertWheel).
+	void zoomBy(double notches, const QPointF& anchor);
 	[[nodiscard]] double zoom() const;
 
 	// How the mouse, wheel, and keys drive the view (see
@@ -430,6 +437,9 @@ public:
 	void setTemporaryLooking(bool looking);
 	[[nodiscard]] bool isTemporarilyLooking() const;
 	[[nodiscard]] bool isLooking() const;
+	[[nodiscard]] bool isMouseGrabbed() const { return m_mouseGrab.active(); }
+	[[nodiscard]] ViewportMouseGrab::Mode mouseGrabMode() const { return m_mouseGrab.mode(); }
+	[[nodiscard]] bool isPointerLocked() const { return m_mouseGrab.isPointerLocked(); }
 	// The step a dragged selection snaps to, in mesh units; 0 moves freely.
 	void setMoveGrid(double units);
 	[[nodiscard]] bool isMovingSelection() const;
@@ -993,6 +1003,7 @@ private:
 		Look,
 		Pan,
 		Drive,
+		Zoom,
 		Move,
 	};
 	// One held key's share of a fly or drive step.
@@ -1027,6 +1038,7 @@ private:
 	void applyDrag(DragAction action, const QPointF& delta);
 	void orbitPerspective(double yawDelta, double pitchDelta);
 	void panPerspective(const QPointF& delta);
+	void zoomPerspective(double notches);
 	void dolly(double notches, const QPointF& anchor);
 	void pickAt(const QPointF& viewPoint, Qt::KeyboardModifiers modifiers);
 	// A frame is being drawn or is due: the camera, the pose or a colour changed.
@@ -1047,13 +1059,13 @@ private:
 	void paintMoveReadout(QPainter& painter, const Palette& palette) const;
 	void paintDropPreview(QPainter& painter, const Palette& palette) const;
 	void rebuildKeyMotions();
+	[[nodiscard]] int resolvedMotionKey(int key, Qt::KeyboardModifiers modifiers) const;
 	[[nodiscard]] bool claimsKey(int key, Qt::KeyboardModifiers modifiers) const;
 	[[nodiscard]] bool claimsLookToggle(int key, Qt::KeyboardModifiers modifiers) const;
 	void flyStep();
 	[[nodiscard]] double flySpeed() const;
 	[[nodiscard]] double automaticFlySpeed() const;
 	void frameModelPerspective();
-	void recentreLookCursor(const QPointF& position);
 	[[nodiscard]] QString accessibleSummaryWithoutHelp() const;
 	[[nodiscard]] ModelViewportHit hitTest(const QPointF& viewPoint) const;
 	// The presented frame's triangle at a point, exact to the point rather
@@ -1317,8 +1329,9 @@ private:
 	bool m_looking = false;
 	bool m_lookHoldActive = false;
 	bool m_lookBeforeHold = false;
-	QPointF m_lookAnchor;
-	bool m_warpPointer = true;
+	bool m_flewWhilePressed = false;
+	QPointF m_zoomAnchor;
+	ViewportMouseGrab m_mouseGrab;
 	QHash<int, KeyMotion> m_keyMotions;
 	Qt::KeyboardModifiers m_motionModifiers = Qt::NoModifier;
 	ModelVec3 m_moveStart;

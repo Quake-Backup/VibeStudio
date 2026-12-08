@@ -196,6 +196,12 @@ struct CameraViewControls {
 	// Ctrl). NoModifier: a left drag never pans.
 	Qt::KeyboardModifiers leftPanModifiers = Qt::ShiftModifier | Qt::ControlModifier;
 	CameraWheel wheel = CameraWheel::Zoom;
+	// Wheel up zooms out in this view (MilkShape 3D's 3D view).
+	bool invertWheel = false;
+	// A drag of this button with these keys zooms (up zooms in): Blender
+	// Ctrl+middle, 3ds Max Ctrl+Alt+middle, MilkShape Shift+left.
+	Qt::MouseButton zoomDragButton = Qt::NoButton;
+	Qt::KeyboardModifiers zoomDragModifiers = Qt::NoModifier;
 	// With these held the wheel changes the field of view instead.
 	Qt::KeyboardModifiers fieldOfViewWheelModifiers = Qt::NoModifier;
 	// Left clicks: replace the selection with the object under the pointer;
@@ -359,7 +365,7 @@ inline constexpr double kLevelEditorFinestGridUnits = 0.125;
 // Familiarity schemes with explicit adaptation notes on their descriptors.
 [[nodiscard]] LevelEditorControls familiarLevelControls(const QString& profileId);
 
-enum class CameraNavigationDrag { None, Orbit, Look, Pan, Drive };
+enum class CameraNavigationDrag { None, Orbit, Look, Pan, Drive, Zoom };
 enum class CameraMaterialGesture { None, Sample, Paint, PasteFace, PasteBrush, WrapFace, ValuesSelection, ValuesSelectionOnly, WrapFaceOnly, ProjectSelection, ProjectSelectionOnly };
 [[nodiscard]] CameraMaterialGesture cameraMaterialGesture(const CameraViewControls& controls,
 	Qt::MouseButton button, Qt::KeyboardModifiers modifiers);

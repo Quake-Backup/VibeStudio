@@ -343,6 +343,7 @@ int refinedTriangleAt(const ModelRenderFrame& frame, qsizetype triangleCount, co
 
 ModelViewport::ModelViewport(QWidget* parent)
 	: QWidget(parent)
+	, m_mouseGrab(this)
 {
 	m_componentGizmo = new LevelComponentGizmo(this);
 	m_objectGizmo = new LevelComponentGizmo(this);
@@ -422,6 +423,7 @@ ModelViewport::ModelViewport(QWidget* parent)
 
 ModelViewport::~ModelViewport()
 {
+	m_mouseGrab.end(false);
 	if (m_rasterWork) { m_rasterWork->cancelled.store(true); }
 	m_rasterPool.waitForDone();
 	releaseRenderCacheOwner(m_renderOwner);
@@ -454,7 +456,7 @@ bool ModelViewport::presentedFrameCurrent() const
 
 void ModelViewport::restoreIdleCursor()
 {
-	if (m_looking) {
+	if (m_looking || (m_dragStarted && m_dragAction == DragAction::Look)) {
 		setCursor(Qt::BlankCursor);
 	} else if (m_assembleTool || m_skinPaintHandler) {
 		setCursor(Qt::CrossCursor);
@@ -561,7 +563,8 @@ void ModelViewport::scheduleRasterDispatch()
 
 bool ModelViewport::isNavigatingContinuously() const
 {
-	return m_looking || m_pointerDriving || (m_flyTimer && m_flyTimer->isActive()) || m_orbiting || m_panning || m_rapidCameraMotion;
+	return m_looking || m_pointerDriving || (m_flyTimer && m_flyTimer->isActive()) || m_orbiting || m_panning
+		|| (m_dragStarted && (m_dragAction == DragAction::Look || m_dragAction == DragAction::Zoom)) || m_rapidCameraMotion;
 }
 
 void ModelViewport::scheduleIdsSettle()
@@ -654,6 +657,13 @@ void ModelViewport::setMesh(const ModelMesh& mesh, bool keepView)
 	m_animation.clear();
 	m_animationIndex = -1;
 	m_hover = ModelViewportHit();
+	if (!m_looking) {
+		m_mouseGrab.end(false);
+	}
+	m_pressButton = Qt::NoButton;
+	m_dragStarted = false;
+	m_dragAction = DragAction::None;
+	m_flewWhilePressed = false;
 	m_orbiting = false;
 	m_panning = false;
 	restoreIdleCursor();
@@ -834,6 +844,12 @@ void ModelViewport::clearMesh()
 	m_animationIndex = -1;
 	m_playing = false;
 	m_hover = ModelViewportHit();
+	setLooking(false);
+	m_mouseGrab.end(false);
+	m_pressButton = Qt::NoButton;
+	m_dragStarted = false;
+	m_dragAction = DragAction::None;
+	m_flewWhilePressed = false;
 	m_orbiting = false;
 	m_panning = false;
 	m_center = makeVec(0.0, 0.0, 0.0);
@@ -1176,6 +1192,13 @@ bool ModelViewport::reducedMotion() const
 void ModelViewport::resetView()
 {
 	endPointerDrive();
+	if (!m_looking) {
+		m_mouseGrab.end(false);
+	}
+	m_pressButton = Qt::NoButton;
+	m_dragStarted = false;
+	m_dragAction = DragAction::None;
+	m_flewWhilePressed = false;
 	m_yaw = 30.0;
 	m_pitch = 20.0;
 	m_pan = QPointF();
@@ -1263,6 +1286,37 @@ void ModelViewport::setOrbit(double yawDegrees, double pitchDegrees)
 	announceView();
 }
 
+void ModelViewport::orbitBy(double yawDegrees, double pitchDegrees)
+{
+	if (!std::isfinite(yawDegrees) || !std::isfinite(pitchDegrees)) {
+		return;
+	}
+	if (!m_perspective) {
+		applyOrbitDelta(yawDegrees, pitchDegrees);
+		return;
+	}
+	const ModelVec3 ahead = viewDirection();
+	m_pivot = makeVec(m_eye.x + ahead.x * m_focusDistance, m_eye.y + ahead.y * m_focusDistance, m_eye.z + ahead.z * m_focusDistance);
+	orbitPerspective(yawDegrees, pitchDegrees);
+}
+
+void ModelViewport::flipToOppositeView()
+{
+	if (!m_perspective) {
+		setOrbit(m_yaw + 180.0, -m_pitch);
+		return;
+	}
+	const ModelVec3 ahead = viewDirection();
+	const ModelVec3 focus = makeVec(m_eye.x + ahead.x * m_focusDistance, m_eye.y + ahead.y * m_focusDistance, m_eye.z + ahead.z * m_focusDistance);
+	const double yaw = wrapDegrees(m_lookYaw + 180.0);
+	const double pitch = std::clamp(-m_lookPitch, kMinPitch, kMaxPitch);
+	const double yawRad = yaw * kPi / 180.0;
+	const double pitchRad = pitch * kPi / 180.0;
+	const ModelVec3 dir = makeVec(std::cos(pitchRad) * std::cos(yawRad), std::cos(pitchRad) * std::sin(yawRad), std::sin(pitchRad));
+	const double distance = std::max(m_focusDistance, kNearPlane * 8.0);
+	setCameraView(makeVec(focus.x - dir.x * distance, focus.y - dir.y * distance, focus.z - dir.z * distance), yaw, pitch);
+}
+
 double ModelViewport::yaw() const
 {
 	return m_yaw;
@@ -1275,20 +1329,46 @@ double ModelViewport::pitch() const
 
 void ModelViewport::zoomIn()
 {
+	const QPointF centre(width() * 0.5, height() * 0.5);
 	if (m_perspective) {
-		dolly(1.0, QPointF(width() * 0.5, height() * 0.5));
+		if (m_controls.wheel == CameraWheel::Zoom) {
+			zoomPerspective(1.0);
+		} else {
+			dolly(1.0, centre);
+		}
 		return;
 	}
-	applyZoomFactor(1.25, QPointF(width() * 0.5, height() * 0.5));
+	applyZoomFactor(1.25, centre);
 }
 
 void ModelViewport::zoomOut()
 {
+	const QPointF centre(width() * 0.5, height() * 0.5);
 	if (m_perspective) {
-		dolly(-1.0, QPointF(width() * 0.5, height() * 0.5));
+		if (m_controls.wheel == CameraWheel::Zoom) {
+			zoomPerspective(-1.0);
+		} else {
+			dolly(-1.0, centre);
+		}
 		return;
 	}
-	applyZoomFactor(1.0 / 1.25, QPointF(width() * 0.5, height() * 0.5));
+	applyZoomFactor(1.0 / 1.25, centre);
+}
+
+void ModelViewport::zoomBy(double notches, const QPointF& anchor)
+{
+	if (!std::isfinite(notches) || notches == 0.0) {
+		return;
+	}
+	if (!m_perspective) {
+		applyZoomFactor(std::pow(1.2, notches), anchor);
+		return;
+	}
+	if (m_controls.wheel == CameraWheel::Zoom) {
+		zoomPerspective(notches);
+		return;
+	}
+	dolly(notches, m_controls.wheel == CameraWheel::DollyToPointer ? anchor : QPointF(width() * 0.5, height() * 0.5));
 }
 
 double ModelViewport::zoom() const
@@ -2923,7 +3003,9 @@ int ModelViewport::orientationGizmoHit(const QPointF& point, bool* positiveOut) 
 
 void ModelViewport::snapCameraToAxis(int axis, bool positive)
 {
-	// In Z-up coordinates: yaw=0 looks along +X, yaw=90 along +Y, pitch=+89 down from +Z.
+	// In Z-up coordinates: +X puts eye at +X looking along -X (yaw=180),
+	// +Y puts eye at +Y looking along -Y (yaw=-90), and +Z (Top) aligns +X right
+	// and +Y up (perspective yaw=90, pitch=-89; orthographic yaw=-90, pitch=89).
 	double targetYaw = 0.0;
 	double targetPitch = 0.0;
 	if (axis == 0) {
@@ -2933,7 +3015,7 @@ void ModelViewport::snapCameraToAxis(int axis, bool positive)
 		targetYaw = positive ? -90.0 : 90.0;
 		targetPitch = 0.0;
 	} else {
-		targetYaw = 0.0;
+		targetYaw = 90.0;
 		targetPitch = positive ? -89.0 : 89.0;
 	}
 	if (m_perspective) {
@@ -2941,8 +3023,8 @@ void ModelViewport::snapCameraToAxis(int axis, bool positive)
 			m_eye.x + viewDirection().x * m_focusDistance,
 			m_eye.y + viewDirection().y * m_focusDistance,
 			m_eye.z + viewDirection().z * m_focusDistance);
-		const double yawRad = targetYaw * (3.14159265358979323846 / 180.0);
-		const double pitchRad = targetPitch * (3.14159265358979323846 / 180.0);
+		const double yawRad = targetYaw * (kPi / 180.0);
+		const double pitchRad = targetPitch * (kPi / 180.0);
 		const ModelVec3 dir = makeVec(
 			std::cos(pitchRad) * std::cos(yawRad),
 			std::cos(pitchRad) * std::sin(yawRad),
@@ -2953,8 +3035,9 @@ void ModelViewport::snapCameraToAxis(int axis, bool positive)
 			focus.z - dir.z * m_focusDistance);
 		setCameraView(newEye, targetYaw, targetPitch);
 	} else {
-		// Orbit angles define camera eye direction: +X puts eye at +X (yaw=0), +Y at +Y (yaw=90), +Z above (pitch=89).
-		const double orbitYaw = axis == 0 ? (positive ? 0.0 : 180.0) : axis == 1 ? (positive ? 90.0 : -90.0) : 0.0;
+		// Orbit angles define camera eye direction: +X puts eye at +X (yaw=0),
+		// +Y at +Y (yaw=90), +Z above with +X right and +Y up (yaw=-90, pitch=89).
+		const double orbitYaw = axis == 0 ? (positive ? 0.0 : 180.0) : axis == 1 ? (positive ? 90.0 : -90.0) : -90.0;
 		const double orbitPitch = axis == 2 ? (positive ? 89.0 : -89.0) : 0.0;
 		setOrbit(orbitYaw, orbitPitch);
 	}
@@ -3480,14 +3563,45 @@ void ModelViewport::mousePressEvent(QMouseEvent* event)
 		QWidget::mousePressEvent(event);
 		return;
 	}
+	if (m_dragStarted && m_dragAction == DragAction::Move) {
+		// Another button cancels an in-progress selection move cleanly.
+		m_pressButton = Qt::NoButton;
+		cancelMove();
+		event->accept();
+		return;
+	}
+	if (m_pressButton != Qt::NoButton) {
+		// Keep the active navigation drag owned by its starting button.
+		event->accept();
+		return;
+	}
+	const Qt::KeyboardModifiers keys = event->modifiers() & (Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
+	if (m_looking) {
+		// In free look (without button-driven pan), a click on the look toggle
+		// button exits free look cleanly on release without starting a pan drag,
+		// and other clicks do not start invisible drags or pop up a menu.
+		if (m_perspective && button == m_controls.lookButton && m_controls.lookClickToggles && keys == m_controls.lookModifiers) {
+			m_pressButton = button;
+			m_pressModifiers = event->modifiers();
+			m_pressPoint = event->position();
+			m_dragAnchor = event->position();
+			m_dragStarted = false;
+			m_dragAction = DragAction::None;
+			m_flewWhilePressed = false;
+		}
+		event->accept();
+		return;
+	}
 	// What the press becomes is settled when it moves or lets go: a drag
-	// orbits, looks, or pans as the controls say; a click picks, opens the
-	// menu, or turns mouse look on or off.
+	// orbits, looks, pans, or zooms as the controls say; a click picks, opens
+	// the menu, or turns mouse look on or off.
 	m_pressButton = button;
 	m_pressModifiers = event->modifiers();
 	m_pressPoint = event->position();
 	m_dragAnchor = event->position();
+	m_zoomAnchor = event->position();
 	m_dragStarted = false;
+	m_flewWhilePressed = false;
 	m_dragAction = dragActionFor(button, event->modifiers());
 	if (m_dragAction == DragAction::Drive) {
 		m_dragStarted = beginPointerDrive(event->position());
@@ -3500,8 +3614,7 @@ void ModelViewport::mousePressEvent(QMouseEvent* event)
 	// A left drag that starts on the selection moves it, as TrenchBroom's
 	// and Radiant's cameras do; Alt moves it up and down, and Ctrl duplicates
 	// it at the dragged offset (without taking a plain Ctrl+click toggle away).
-	const Qt::KeyboardModifiers keys = event->modifiers() & (Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
-	if (m_dragAction == DragAction::None && !m_clipMode && !m_componentMode && m_perspective && m_controls.dragMovesSelection
+	if (m_dragAction == DragAction::None && !m_looking && !m_clipMode && !m_componentMode && m_perspective && m_controls.dragMovesSelection
 		&& button == Qt::LeftButton && (keys & ~(Qt::AltModifier | Qt::ControlModifier)) == Qt::NoModifier) {
 		ensureProjection();
 		// hitTest() answers only from a frame of this scene and camera, which
@@ -3614,11 +3727,48 @@ void ModelViewport::mouseMoveEvent(QMouseEvent* event)
 		else { updatePointerDrive(position); }
 		event->accept(); return;
 	}
-	if (isDrawingBrush()) { updateBrushDraw(position,event->modifiers()); event->accept(); return; }
-	if (isResizingSelection()) { updateSelectionResize(position,event->modifiers()); event->accept(); return; }
-	if (m_surfaceToolPressed || m_surfaceStrokeActive) { extendSurfaceStroke(position); event->accept(); return; }
-	if (m_editMoveActive) { updateEditTransform(position); event->accept(); return; }
+	if (isDrawingBrush()) {
+		if (!event->buttons().testFlag(Qt::LeftButton)) { finishBrushDraw(false); }
+		else { updateBrushDraw(position,event->modifiers()); }
+		event->accept(); return;
+	}
+	if (isResizingSelection()) {
+		if (!event->buttons().testFlag(Qt::LeftButton)) { finishSelectionResize(false); }
+		else { updateSelectionResize(position,event->modifiers()); }
+		event->accept(); return;
+	}
+	if (m_surfaceToolPressed || m_surfaceStrokeActive) {
+		if (!event->buttons().testFlag(Qt::LeftButton)) { finishSurfaceStroke(false); }
+		else { extendSurfaceStroke(position); }
+		event->accept(); return;
+	}
+	if (m_editMoveActive) {
+		if (!event->buttons().testFlag(Qt::LeftButton)) { finishEditTransform(false); }
+		else { updateEditTransform(position); }
+		event->accept(); return;
+	}
 	if (m_pressButton != Qt::NoButton) {
+		if (!event->buttons().testFlag(m_pressButton)) {
+			// A release was missed (e.g. over a popup): end cleanly so hover never drags.
+			const bool wasMove = m_dragStarted && m_dragAction == DragAction::Move;
+			if (!m_looking) {
+				m_mouseGrab.end(false);
+			}
+			m_pressButton = Qt::NoButton;
+			m_flewWhilePressed = false;
+			if (wasMove) {
+				cancelMove();
+			} else {
+				m_dragStarted = false;
+				m_dragAction = DragAction::None;
+				m_orbiting = false;
+				m_panning = false;
+				restoreIdleCursor();
+			}
+			rebuildKeyMotions();
+			event->accept();
+			return;
+		}
 		if (!m_dragStarted) {
 			const QPointF travel = position - m_pressPoint;
 			if (m_dragAction == DragAction::None || std::hypot(travel.x(), travel.y()) < kDragThreshold) {
@@ -3632,9 +3782,29 @@ void ModelViewport::mouseMoveEvent(QMouseEvent* event)
 				m_pivot = orbitPivotAt(m_pressPoint);
 			}
 			if (!m_looking) {
-				setCursor(m_dragAction == DragAction::Pan ? Qt::ClosedHandCursor
-					: (m_dragAction == DragAction::Move && m_moveDuplicate ? Qt::DragCopyCursor : Qt::SizeAllCursor));
+				if (m_dragAction == DragAction::Look) {
+					setCursor(Qt::BlankCursor);
+					m_mouseGrab.beginPointerLock(position, false);
+				} else if (m_dragAction == DragAction::Orbit || m_dragAction == DragAction::Pan || m_dragAction == DragAction::Zoom) {
+					setCursor(m_dragAction == DragAction::Pan ? Qt::ClosedHandCursor
+						: (m_dragAction == DragAction::Zoom ? Qt::SizeVerCursor : Qt::SizeAllCursor));
+					m_mouseGrab.beginContinuousDrag(position);
+				} else if (m_dragAction == DragAction::Move) {
+					setCursor(m_moveDuplicate ? Qt::DragCopyCursor : Qt::SizeAllCursor);
+				}
 			}
+			if (m_dragAction == DragAction::Move) {
+				m_moveCursor = position;
+				updateMoveModifiers(event->modifiers());
+				updateMove(position);
+				event->accept();
+				return;
+			}
+			// Apply the travel accrued before the drag threshold so no initial motion is lost.
+			applyDrag(m_dragAction, position - m_dragAnchor);
+			m_dragAnchor = position;
+			event->accept();
+			return;
 		}
 		if (m_dragAction == DragAction::Move) {
 			m_moveCursor = position;
@@ -3643,10 +3813,11 @@ void ModelViewport::mouseMoveEvent(QMouseEvent* event)
 			event->accept();
 			return;
 		}
-		// The travel before the drag counted is applied too, so nothing the
-		// pointer did is lost.
-		applyDrag(m_dragAction, position - m_dragAnchor);
+		const QPointF delta = m_mouseGrab.active() ? m_mouseGrab.consumeMove(position) : (position - m_dragAnchor);
 		m_dragAnchor = position;
+		if (!delta.isNull()) {
+			applyDrag(m_dragAction, delta);
+		}
 		event->accept();
 		return;
 	}
@@ -3654,7 +3825,7 @@ void ModelViewport::mouseMoveEvent(QMouseEvent* event)
 	if (m_looking) {
 		// Mouse look: the pointer turns the camera; Ctrl strafes and Shift
 		// moves along the view, as Radiant's camera does.
-		const QPointF delta = position - m_lookAnchor;
+		const QPointF delta = m_mouseGrab.consumeMove(position);
 		if (!delta.isNull()) {
 			const auto motion = cameraFreeLookMotion(m_controls, event->buttons(), event->modifiers());
 			if (motion == CameraFreeLookMotion::Pan) {
@@ -3665,7 +3836,6 @@ void ModelViewport::mouseMoveEvent(QMouseEvent* event)
 			} else {
 				turnCamera(-delta.x() * kLookDegreesPerPixel, -delta.y() * kLookDegreesPerPixel);
 			}
-			recentreLookCursor(position);
 		}
 		event->accept();
 		return;
@@ -3737,12 +3907,15 @@ void ModelViewport::mouseReleaseEvent(QMouseEvent* event)
 		return;
 	}
 	const bool dragged = m_dragStarted;
+	const bool flew = m_flewWhilePressed;
+	const DragAction finishedAction = m_dragAction;
 	const Qt::MouseButton button = m_pressButton;
 	const Qt::KeyboardModifiers modifiers = m_pressModifiers;
 	if (dragged && m_dragAction == DragAction::Move) {
 		const ModelVec3 offset = m_moveOffset;
 		const bool duplicate = m_moveDuplicate || event->modifiers().testFlag(Qt::ControlModifier);
 		m_pressButton = Qt::NoButton;
+		m_flewWhilePressed = false;
 		cancelMove();
 		if (offset.x != 0.0f || offset.y != 0.0f || offset.z != 0.0f) {
 			if (duplicate) {
@@ -3757,20 +3930,29 @@ void ModelViewport::mouseReleaseEvent(QMouseEvent* event)
 	m_pressButton = Qt::NoButton;
 	m_dragStarted = false;
 	m_dragAction = DragAction::None;
+	m_flewWhilePressed = false;
 	m_orbiting = false;
 	m_panning = false;
+	if (!m_looking && dragged && finishedAction != DragAction::Move) {
+		m_mouseGrab.end(true);
+	}
 	rebuildKeyMotions();
 	if (!m_looking) {
 		restoreIdleCursor();
 	}
+	if (m_looking && m_perspective && button == m_controls.lookButton && m_controls.lookClickToggles) {
+		setLooking(false);
+		event->accept();
+		return;
+	}
 	const QPointF travel = event->position() - m_pressPoint;
-	if (!dragged && std::hypot(travel.x(), travel.y()) < kDragThreshold) {
+	if (!dragged && !flew && std::hypot(travel.x(), travel.y()) < kDragThreshold) {
 		if (button == Qt::LeftButton) {
 			// A press that stayed put is a click on whatever lies under it.
 			pickAt(event->position(), modifiers);
 		} else if (m_perspective && button == m_controls.lookButton && m_controls.lookClickToggles) {
 			setLooking(!m_looking);
-		} else if (button == Qt::RightButton) {
+		} else if (button == Qt::RightButton && !m_looking) {
 			Q_EMIT contextMenuRequested(event->position().toPoint());
 		}
 	}
@@ -3798,8 +3980,11 @@ void ModelViewport::wheelEvent(QWheelEvent* event)
 		QWidget::wheelEvent(event);
 		return;
 	}
-	const double notches = static_cast<double>(delta) / 120.0;
-	if (!m_perspective || m_controls.wheel == CameraWheel::Zoom) {
+	double notches = static_cast<double>(delta) / 120.0;
+	if (m_controls.invertWheel) {
+		notches = -notches;
+	}
+	if (!m_perspective) {
 		applyZoomFactor(std::pow(1.2, notches), event->position());
 		event->accept();
 		return;
@@ -3810,6 +3995,11 @@ void ModelViewport::wheelEvent(QWheelEvent* event)
 		m_fov = std::clamp(m_fov * std::pow(0.93, notches), kMinFieldOfView, kMaxFieldOfView);
 		invalidateProjection();
 		announceView();
+		event->accept();
+		return;
+	}
+	if (m_controls.wheel == CameraWheel::Zoom) {
+		zoomPerspective(notches);
 		event->accept();
 		return;
 	}
@@ -3942,14 +4132,18 @@ void ModelViewport::keyPressEvent(QKeyEvent* event)
 			event->accept(); return;
 		}
 		if (claimsKey(event->key(), event->modifiers())) {
+			const int motionKey = resolvedMotionKey(event->key(), event->modifiers());
+			if (m_pressButton != Qt::NoButton) {
+				m_flewWhilePressed = true;
+			}
 			if (cameraKeyUsesFixedStep(m_controls, event->key(), m_looking, m_pressButton, m_pressModifiers, event->modifiers())) {
-				m_heldKeys.remove(event->key());
+				m_heldKeys.remove(motionKey);
 				if (m_heldKeys.isEmpty()) { m_flyTimer->stop(); }
-				stepCameraDrive(cameraKeyMotions(m_controls, false, m_pressButton, m_pressModifiers, event->modifiers()).value(event->key()));
+				stepCameraDrive(cameraKeyMotions(m_controls, false, m_pressButton, m_pressModifiers, event->modifiers()).value(motionKey));
 				event->accept(); return;
 			}
 			if (!event->isAutoRepeat()) {
-				m_heldKeys.insert(event->key());
+				m_heldKeys.insert(motionKey);
 				if (!m_flyTimer->isActive()) {
 					m_flyClock.start();
 					m_flyTimer->start();
@@ -3957,6 +4151,34 @@ void ModelViewport::keyPressEvent(QKeyEvent* event)
 			}
 			event->accept();
 			return;
+		}
+		if (!m_levelCameraMode) {
+			const bool pan = (event->modifiers() & (Qt::ShiftModifier | Qt::ControlModifier)) != 0;
+			const double panStep = 24.0;
+			switch (event->key()) {
+			case Qt::Key_Left:
+				if (pan) { panPerspective(QPointF(panStep, 0.0)); }
+				else { orbitBy(kKeyOrbitDegrees, 0.0); }
+				event->accept();
+				return;
+			case Qt::Key_Right:
+				if (pan) { panPerspective(QPointF(-panStep, 0.0)); }
+				else { orbitBy(-kKeyOrbitDegrees, 0.0); }
+				event->accept();
+				return;
+			case Qt::Key_Up:
+				if (pan) { panPerspective(QPointF(0.0, panStep)); }
+				else { orbitBy(0.0, kKeyOrbitDegrees); }
+				event->accept();
+				return;
+			case Qt::Key_Down:
+				if (pan) { panPerspective(QPointF(0.0, -panStep)); }
+				else { orbitBy(0.0, -kKeyOrbitDegrees); }
+				event->accept();
+				return;
+			default:
+				break;
+			}
 		}
 		switch (event->key()) {
 		case Qt::Key_Escape:
@@ -4114,6 +4336,7 @@ void ModelViewport::resizeEvent(QResizeEvent* event)
 		if (m_skinPaintHandler) { m_skinPaintHandler(ModelViewportStrokePhase::Cancel, commandPosition()); }
 	}
 	QWidget::resizeEvent(event);
+	m_mouseGrab.refreshConfinement();
 	// The projection is centred on the widget, so any resize invalidates it.
 	invalidateProjection();
 	Q_EMIT viewChanged();
@@ -4162,10 +4385,12 @@ void ModelViewport::setCameraControls(const CameraViewControls& controls, bool p
 	finishMaterialStroke(false); clearMaterialStrokePreview();
 	const bool wasPerspective = m_perspective;
 	// A new profile ends every old gesture, including held-button flight.
+	m_mouseGrab.end(false);
 	setLooking(false);
 	finishSurfaceStroke(false);
 	finishEditTransform(false);
 	m_pressButton = Qt::NoButton;
+	m_flewWhilePressed = false;
 	cancelMove();
 	m_orbiting = false;
 	m_panning = false;
@@ -4244,11 +4469,12 @@ CameraViewState ModelViewport::navigationState() const
 bool ModelViewport::restoreNavigationState(const CameraViewState& state)
 {
 	if (!validateCameraViewState(state)) { return false; }
+	m_mouseGrab.end(false);
 	setLooking(false);
 	cancelMove();
 	m_heldKeys.clear();
 	m_flyTimer->stop();
-	m_orbiting = m_panning = m_dragStarted = false;
+	m_orbiting = m_panning = m_dragStarted = m_flewWhilePressed = false;
 	m_dragAction = DragAction::None;
 	m_pressButton = Qt::NoButton;
 	m_perspective = state.perspective;
@@ -4361,9 +4587,9 @@ void ModelViewport::setLooking(bool looking)
 	if (looking) {
 		setFocus(Qt::OtherFocusReason);
 		setCursor(Qt::BlankCursor);
-		m_warpPointer = true;
-		recentreLookCursor(QPointF(width() * 0.5, height() * 0.5));
+		m_mouseGrab.beginPointerLock(QPointF(width() * 0.5, height() * 0.5), true);
 	} else {
+		m_mouseGrab.end(true);
 		restoreIdleCursor();
 	}
 	// Radiant's fly keys only fly while looking.
@@ -4546,6 +4772,7 @@ ModelViewport::DragAction ModelViewport::dragActionFor(Qt::MouseButton button, Q
 	case CameraNavigationDrag::Look: return DragAction::Look;
 	case CameraNavigationDrag::Pan: return DragAction::Pan;
 	case CameraNavigationDrag::Drive: return DragAction::Drive;
+	case CameraNavigationDrag::Zoom: return DragAction::Zoom;
 	case CameraNavigationDrag::None: break;
 	}
 	return DragAction::None;
@@ -4555,12 +4782,13 @@ void ModelViewport::applyDrag(DragAction action, const QPointF& delta)
 {
 	switch (action) {
 	case DragAction::Orbit:
-		// Dragging right turns the scene to the right, which means the
-		// camera's azimuth runs the other way.
+		// Dragging right turns the scene to the right (azimuth runs the other
+		// way); dragging down lifts the camera over the top so the front of the
+		// scene follows the pointer downward.
 		if (m_perspective) {
-			orbitPerspective(-delta.x() * kOrbitDegreesPerPixel, -delta.y() * kOrbitDegreesPerPixel);
+			orbitPerspective(-delta.x() * kOrbitDegreesPerPixel, delta.y() * kOrbitDegreesPerPixel);
 		} else {
-			applyOrbitDelta(-delta.x() * kOrbitDegreesPerPixel, -delta.y() * kOrbitDegreesPerPixel);
+			applyOrbitDelta(-delta.x() * kOrbitDegreesPerPixel, delta.y() * kOrbitDegreesPerPixel);
 		}
 		break;
 	case DragAction::Look:
@@ -4572,6 +4800,10 @@ void ModelViewport::applyDrag(DragAction action, const QPointF& delta)
 		} else {
 			applyPanDelta(delta);
 		}
+		break;
+	case DragAction::Zoom:
+		// Dragging up zooms in: one notch per 24 pixels.
+		zoomBy(-delta.y() / 24.0, m_zoomAnchor);
 		break;
 	case DragAction::Drive:
 	case DragAction::Move:
@@ -4594,12 +4826,14 @@ void ModelViewport::orbitPerspective(double yawDelta, double pitchDelta)
 	offset = rotateAbout(offset, up, yawDelta);
 	ahead = rotateAbout(ahead, up, yawDelta);
 	const ModelVec3 side = normalizeVec(crossVec(ahead, up), makeVec(0.0, -1.0, 0.0));
-	const ModelVec3 tiltedAhead = rotateAbout(ahead, side, -pitchDelta);
-	const double tiltedPitch = std::asin(std::clamp(static_cast<double>(tiltedAhead.z), -1.0, 1.0)) * 180.0 / kPi;
-	// Past straight up or down the view would flip; the tilt stops there.
-	if (tiltedPitch > kMinPitch && tiltedPitch < kMaxPitch) {
-		offset = rotateAbout(offset, side, -pitchDelta);
-		ahead = tiltedAhead;
+	// Clamp the pitch step smoothly so fast drags reach kMinPitch/kMaxPitch
+	// instead of stopping short.
+	const double currentPitch = std::asin(std::clamp(static_cast<double>(ahead.z), -1.0, 1.0)) * 180.0 / kPi;
+	const double targetPitch = std::clamp(currentPitch - pitchDelta, kMinPitch, kMaxPitch);
+	const double tiltDegrees = targetPitch - currentPitch;
+	if (std::abs(tiltDegrees) > 1e-9) {
+		offset = rotateAbout(offset, side, tiltDegrees);
+		ahead = rotateAbout(ahead, side, tiltDegrees);
 	}
 	m_eye = makeVec(m_pivot.x + offset.x, m_pivot.y + offset.y, m_pivot.z + offset.z);
 	m_lookYaw = wrapDegrees(std::atan2(static_cast<double>(ahead.y), static_cast<double>(ahead.x)) * 180.0 / kPi);
@@ -4620,6 +4854,25 @@ void ModelViewport::panPerspective(const QPointF& delta)
 	const double dx = -delta.x() * unitsPerPixel;
 	const double dy = delta.y() * unitsPerPixel;
 	m_eye = makeVec(m_eye.x + side.x * dx + up.x * dy, m_eye.y + side.y * dx + up.y * dy, m_eye.z + side.z * dx + up.z * dy);
+	m_perspectivePlaced = true;
+	invalidateProjection();
+	announceView();
+}
+
+void ModelViewport::zoomPerspective(double notches)
+{
+	if (!m_perspective || !std::isfinite(notches) || notches == 0.0) {
+		return;
+	}
+	const ModelVec3 ahead = viewDirection();
+	const double currentDistance = std::max(m_focusDistance, kNearPlane * 2.0);
+	const ModelVec3 focus = makeVec(m_eye.x + ahead.x * currentDistance, m_eye.y + ahead.y * currentDistance,
+		m_eye.z + ahead.z * currentDistance);
+	const double minDistance = std::max(kNearPlane * 2.0, m_radius * 0.01);
+	const double maxDistance = std::max(m_radius * 64.0, 4096.0);
+	const double nextDistance = std::clamp(currentDistance * std::pow(1.0 / 1.15, notches), minDistance, maxDistance);
+	m_eye = makeVec(focus.x - ahead.x * nextDistance, focus.y - ahead.y * nextDistance, focus.z - ahead.z * nextDistance);
+	m_focusDistance = nextDistance;
 	m_perspectivePlaced = true;
 	invalidateProjection();
 	announceView();
@@ -4728,9 +4981,34 @@ bool ModelViewport::claimsLookToggle(int key, Qt::KeyboardModifiers modifiers) c
 	return cameraLookToggleMatches(m_controls, key, modifiers);
 }
 
+int ModelViewport::resolvedMotionKey(int key, Qt::KeyboardModifiers modifiers) const
+{
+	if (!m_perspective) {
+		return key;
+	}
+	const auto motions = cameraKeyMotions(m_controls, m_looking, m_pressButton, m_pressModifiers, modifiers);
+	if (motions.contains(key)) {
+		return key;
+	}
+	if (modifiers.testFlag(Qt::ShiftModifier)) {
+		const int base = cameraBaseKey(key);
+		if (motions.contains(base)) {
+			return base;
+		}
+	}
+	return key;
+}
+
 bool ModelViewport::claimsKey(int key, Qt::KeyboardModifiers modifiers) const
 {
-	return m_perspective && cameraKeyMotions(m_controls, m_looking, m_pressButton, m_pressModifiers, modifiers).contains(key);
+	if (!m_perspective) {
+		return false;
+	}
+	const auto motions = cameraKeyMotions(m_controls, m_looking, m_pressButton, m_pressModifiers, modifiers);
+	if (motions.contains(key)) {
+		return true;
+	}
+	return modifiers.testFlag(Qt::ShiftModifier) && motions.contains(cameraBaseKey(key));
 }
 
 double ModelViewport::flySpeed() const
@@ -4801,27 +5079,6 @@ void ModelViewport::frameModelPerspective()
 	m_perspectivePlaced = true;
 	invalidateProjection();
 	announceView();
-}
-
-void ModelViewport::recentreLookCursor(const QPointF& position)
-{
-	// Offscreen rendering/semantic tests have no user pointer to capture.
-	if (QGuiApplication::platformName() == QLatin1String("offscreen") || QGuiApplication::platformName() == QLatin1String("minimal")) {
-		m_warpPointer = false; m_lookAnchor = position; return;
-	}
-	// The pointer goes back to the middle after each move, so looking never
-	// runs into the edge of the screen. Where the platform will not move the
-	// pointer (Wayland), the look runs on from where it is.
-	const QPoint centre(width() / 2, height() / 2);
-	if (m_warpPointer) {
-		QCursor::setPos(mapToGlobal(centre));
-		if (mapFromGlobal(QCursor::pos()) == centre) {
-			m_lookAnchor = centre;
-			return;
-		}
-		m_warpPointer = false;
-	}
-	m_lookAnchor = position;
 }
 
 void ModelViewport::setMoveGrid(double units)
@@ -5035,12 +5292,17 @@ void ModelViewport::keyReleaseEvent(QKeyEvent* event)
 	if (!event->isAutoRepeat() && m_lookHoldActive && navigationHoldKeyMatches(m_controls.lookHoldKey, event->key(), Qt::NoModifier)) {
 		setTemporaryLooking(false); event->accept(); return;
 	}
-	if (!event->isAutoRepeat() && m_heldKeys.remove(event->key())) {
-		if (m_heldKeys.isEmpty()) {
-			m_flyTimer->stop();
+	if (!event->isAutoRepeat()) {
+		const bool removedExact = m_heldKeys.remove(event->key());
+		const int base = cameraBaseKey(event->key());
+		const bool removedBase = (base != event->key()) && m_heldKeys.remove(base);
+		if (removedExact || removedBase) {
+			if (m_heldKeys.isEmpty()) {
+				m_flyTimer->stop();
+			}
+			event->accept();
+			return;
 		}
-		event->accept();
-		return;
 	}
 	QWidget::keyReleaseEvent(event);
 }
@@ -5068,9 +5330,11 @@ void ModelViewport::cancelAllInteractions(bool includeSurfaceStroke)
 	}
 	finishEditTransform(false);
 	// A key let go elsewhere never arrives here, so nothing stays held.
+	m_mouseGrab.end(false);
 	m_heldKeys.clear();
 	m_flyTimer->stop();
 	m_pressButton = Qt::NoButton;
+	m_flewWhilePressed = false;
 	cancelMove();
 	m_orbiting = false;
 	m_panning = false;
@@ -5119,9 +5383,13 @@ bool ModelViewport::event(QEvent* event)
 	if (event->type() == QEvent::ShortcutOverride && m_pointerDriving && static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape) {
 		event->accept(); return true;
 	}
-	if (event->type() == QEvent::WindowDeactivate || event->type() == QEvent::UngrabMouse
+	if (event->type() == QEvent::UngrabMouse) {
+		if (!m_mouseGrab.isReleasingGrab()) {
+			cancelAllInteractions(false);
+		}
+	} else if (event->type() == QEvent::WindowDeactivate
 		|| event->type() == QEvent::Hide || (event->type() == QEvent::EnabledChange && !isEnabled())) {
-		cancelAllInteractions(event->type() != QEvent::UngrabMouse);
+		cancelAllInteractions(true);
 	}
 	if (event->type() == QEvent::ShortcutOverride) {
 		const auto* key = static_cast<QKeyEvent*>(event);

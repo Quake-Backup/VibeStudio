@@ -3,6 +3,7 @@
 // The live preview: a material drawn by core/material_render.h the way its
 // engine draws it, animated in real time, on a shape the user can orbit.
 
+#include "app/viewport_mouse_grab.h"
 #include "core/material_eval.h"
 #include "core/material_images.h"
 #include "core/material_model.h"
@@ -51,6 +52,8 @@ public:
 	void resetCamera();
 	// Reduced motion: nothing starts playing by itself.
 	void setReducedMotion(bool reduced);
+	[[nodiscard]] bool isMouseGrabbed() const { return m_mouseGrab.active(); }
+	[[nodiscard]] ViewportMouseGrab::Mode mouseGrabMode() const { return m_mouseGrab.mode(); }
 
 	[[nodiscard]] QImage lastImage() const { return m_image; }
 	[[nodiscard]] const MaterialRenderResult& lastResult() const { return m_result; }
@@ -70,6 +73,8 @@ protected:
 	void resizeEvent(QResizeEvent* event) override;
 	void showEvent(QShowEvent* event) override;
 	void hideEvent(QHideEvent* event) override;
+	void focusOutEvent(QFocusEvent* event) override;
+	bool event(QEvent* event) override;
 	void mousePressEvent(QMouseEvent* event) override;
 	void mouseMoveEvent(QMouseEvent* event) override;
 	void mouseReleaseEvent(QMouseEvent* event) override;
@@ -82,6 +87,7 @@ private:
 	void tick();
 	void requestRender(bool supersede);
 	void restartClock();
+	void cancelInteraction();
 	void refreshAccessibleDescription();
 
 	MaterialDefinition m_definition;
@@ -112,10 +118,8 @@ private:
 	// change or restart draws again.
 	quint64 m_renderGeneration = 0;
 
-	QPoint m_dragOrigin;
-	double m_dragYaw = 0.0;
-	double m_dragPitch = 0.0;
-	double m_dragLight = 0.0;
+	ViewportMouseGrab m_mouseGrab;
+	Qt::MouseButton m_dragButton = Qt::NoButton;
 	bool m_dragging = false;
 	bool m_draggingLight = false;
 };

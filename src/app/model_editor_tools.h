@@ -59,6 +59,7 @@ class ModelBvh;
 class ModelEditorDialog;
 class ModelSkinPaintDialog;
 class ModelViewport;
+class ViewportMouseGrab;
 
 // The navigation gizmo as it is painted and clicked: in the view's trailing
 // top corner (the left one in a right-to-left layout), below the heads-up
@@ -384,18 +385,17 @@ class ModelEditorTools final : public QObject
 	QHash<QString, QAction *> m_actions;
 	QVector<KeyHint> m_keyHints;
 	std::unique_ptr<Modal> m_modal;
+	std::unique_ptr<ViewportMouseGrab> m_modalGrab;
 	ModelEditorControls m_controls = modelEditorControlsForProfile(defaultModelEditorProfileId());
 	LastingTool m_lastingTool = LastingTool::None;
 	int m_axisLock = -1;
 	bool m_planeLock = false;
-	// A drag zoom (Blender Ctrl+middle, 3ds Max Ctrl+Alt+middle, MilkShape
-	// Shift+left) in progress, and a tool drag started on the selection.
-	bool m_zoomDragging = false, m_toolPressed = false, m_toolDragging = false, m_subtractDragging = false;
+	// A tool drag started on the selection or a subtract-box drag in progress.
+	bool m_toolPressed = false, m_toolDragging = false, m_subtractDragging = false;
 	// 3ds Max Border and Element levels: clicks pick a whole boundary loop or piece.
 	bool m_borderMode = false, m_elementMode = false;
 	// The edit mode Tab returns to from object (surface) mode.
 	int m_lastEditMode = 1;
-	QPointF m_zoomLast;
 	QHash<int, QSet<int>> m_hiddenFaces;
 	// Each hidden surface's face count when it was hidden.
 	QHash<int, int> m_hiddenTriangleCounts;
@@ -427,6 +427,7 @@ class ModelEditorTools final : public QObject
 	double m_circleRadius = 32;
 	QPointF m_pressPoint, m_pointer;
 	Qt::KeyboardModifiers m_pressModifiers;
+	Qt::KeyboardModifiers m_emulatedModifiers = Qt::NoModifier;
 	Qt::MouseButton m_pressButton = Qt::NoButton;
 	QPolygonF m_lasso;
 	bool m_loopCutHover = false;
@@ -572,6 +573,7 @@ class ModelEditorTools final : public QObject
 	bool handleKey(QKeyEvent *event);
 	bool handleModalKey(QKeyEvent *event);
 	bool handleMouse(QMouseEvent *event);
+	void cancelTransientInteractions();
 	void forwardClick(const QMouseEvent &event, Qt::KeyboardModifiers modifiers);
 	// A click with the profile's extend and subtract rules applied.
 	void clickSelect(const QMouseEvent &event, Qt::KeyboardModifiers modifiers);

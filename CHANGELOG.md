@@ -8,6 +8,11 @@ release is cut; [docs/RELEASING.md](docs/RELEASING.md) explains how.
 
 ## [Unreleased]
 
+### Fixed
+
+- **3D Viewports:** Added a shared cross-platform mouse-grab, pointer-confinement and infinite cursor-wrapping controller (`ViewportMouseGrab`) across `ModelViewport`, `FxPreviewView`, `MaterialPreviewView`, and buttonless modal Mesh Editor transforms — with safe-box DPI-tolerant recentering for free-look and held-button camera look, cursor restoration on release, continuous edge-wrapping for orbit/pan/zoom/light drags, and clean cancellation on focus loss, window deactivation, hide, disable, ungrab and missed button releases.
+- **3D Viewport Controls:** Fixed perspective wheel zoom (`CameraWheel::Zoom` and MilkShape 3D `invertWheel3D`), vertical orbit drag direction and smooth pitch clamping, perspective numpad orbit (`Num+4`/`6`/`8`/`2`), opposite view (`Num+9`) and arrow/Shift+arrow navigation, orientation gizmo `+Z`/`-Z` alignment consistency, Blender <kbd>Shift</kbd>+<kbd>`</kbd> (`~`) free-look toggle and GtkRadiant shifted strafe key release, NetRadiant Custom right-click free-look exit under jitter, stray context menus after right-drag WASD flight, Studio three-button emulation for <kbd>Shift</kbd>+<kbd>Alt</kbd>+left pan and <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+left zoom, MilkShape 3D <kbd>Shift</kbd>+left click selection versus zoom drag, Four Views mirror-pane zoom and **User** view relabelling, `FxPreviewView` pitched screen-plane panning and keyboard controls, and `MaterialPreviewView` angle wrapping, left-only double-click reset and keyboard light/reset shortcuts.
+
 ### Added
 
 - **Font Atlas Editor:** Integrated bitmap font atlas authoring module (`FontEditorDialog` embedded in the **Textures** workspace + `asset font-generate`, `font-convert`, `font-validate`, `font-render`, and extended `font-inspect` CLI commands) supporting Quake III Arena and Doom 3 multi-page `fontInfo_t` `.dat` (including one-click Doom 3 12 / 24 / 48 pt sets), OpenJK `.fontdat`, fixed 16×16 `conchars`/`bigchars` grids, AngelCode BMFont `.fnt`, and lossless `.slopfont` projects, with interactive UV-box editing, channel inspection, TrueType/OpenType/system-font rasterisation (outline, drop shadow, multi-page bin packing), live `^0`–`^9` coloured text preview, engine-compatibility validation, Texture Editor page handoff, and atomic package staging.

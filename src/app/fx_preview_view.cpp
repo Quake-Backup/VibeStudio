@@ -4,6 +4,7 @@
 #include "app/studio_theme.h"
 #include "core/render_device.h"
 
+#include <QFocusEvent>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
@@ -22,14 +23,41 @@ namespace {
 
 constexpr int kTickIntervalMs = 16; // ~60 FPS real-time playback
 
+double wrapDegrees(double degrees)
+{
+	double wrapped = std::fmod(degrees, 360.0);
+	if (wrapped < 0.0) {
+		wrapped += 360.0;
+	}
+	return wrapped;
+}
+
+void fxCameraPanBasis(double yawDeg, double pitchDeg, QVector3D* outRight, QVector3D* outUp)
+{
+	const double yawRad = yawDeg * std::numbers::pi / 180.0;
+	const double pitchRad = std::clamp(pitchDeg, -85.0, 85.0) * std::numbers::pi / 180.0;
+	// Matches buildCanonicalViewProjection() in core/fx_render.cpp:
+	// eye - target = dist * (cos(p)*sin(y), -cos(p)*cos(y), sin(p))
+	// right = (cos(y), sin(y), 0)
+	// up = right x fwd = (-sin(y)*sin(p), cos(y)*sin(p), cos(p))
+	*outRight = QVector3D(static_cast<float>(std::cos(yawRad)), static_cast<float>(std::sin(yawRad)), 0.0f);
+	*outUp = QVector3D(static_cast<float>(-std::sin(yawRad) * std::sin(pitchRad)),
+		static_cast<float>(std::cos(yawRad) * std::sin(pitchRad)),
+		static_cast<float>(std::cos(pitchRad)));
+}
+
 } // namespace
 
 FxPreviewView::FxPreviewView(QWidget* parent)
 	: QWidget(parent)
+	, m_mouseGrab(this)
 {
 	setObjectName(QStringLiteral("fxPreview3D"));
 	setAccessibleName(tr("3D effects preview"));
+	setToolTip(tr("Drag to orbit, Shift+drag or middle-drag to pan, wheel to zoom, double-click to reset. "
+				  "Space plays or pauses; comma and full stop step time."));
 	setFocusPolicy(Qt::StrongFocus);
+	setMouseTracking(true);
 	setMinimumSize(260, 230);
 	setAttribute(Qt::WA_OpaquePaintEvent, true);
 
@@ -53,6 +81,7 @@ FxPreviewView::FxPreviewView(QWidget* parent)
 
 FxPreviewView::~FxPreviewView()
 {
+	cancelInteraction();
 	if (m_lane) {
 		m_lane->cancel();
 	}
@@ -504,25 +533,64 @@ void FxPreviewView::showEvent(QShowEvent* event)
 
 void FxPreviewView::hideEvent(QHideEvent* event)
 {
+	cancelInteraction();
 	QWidget::hideEvent(event);
 	m_timer->stop();
+}
+
+void FxPreviewView::focusOutEvent(QFocusEvent* event)
+{
+	cancelInteraction();
+	QWidget::focusOutEvent(event);
+}
+
+bool FxPreviewView::event(QEvent* event)
+{
+	if (event->type() == QEvent::UngrabMouse) {
+		if (!m_mouseGrab.isReleasingGrab()) {
+			cancelInteraction();
+		}
+	} else if (event->type() == QEvent::WindowDeactivate
+		|| (event->type() == QEvent::EnabledChange && !isEnabled())) {
+		cancelInteraction();
+	}
+	return QWidget::event(event);
+}
+
+void FxPreviewView::cancelInteraction()
+{
+	const bool wasDragging = m_orbiting || m_panning || m_dragButton != Qt::NoButton || m_mouseGrab.active();
+	m_orbiting = false;
+	m_panning = false;
+	m_dragButton = Qt::NoButton;
+	m_mouseGrab.end(false);
+	if (wasDragging) {
+		unsetCursor();
+	}
 }
 
 void FxPreviewView::mousePressEvent(QMouseEvent* event)
 {
 	setFocus(Qt::MouseFocusReason);
+	if (m_dragButton != Qt::NoButton) {
+		event->accept();
+		return;
+	}
 	if (event->button() == Qt::MiddleButton || (event->button() == Qt::LeftButton && (event->modifiers() & Qt::ShiftModifier))) {
 		m_panning = true;
-		m_dragOrigin = event->pos();
-		m_dragTarget = m_options.target;
+		m_orbiting = false;
+		m_dragButton = event->button();
+		setCursor(Qt::ClosedHandCursor);
+		m_mouseGrab.beginContinuousDrag(event->position());
 		event->accept();
 		return;
 	}
 	if (event->button() == Qt::LeftButton) {
 		m_orbiting = true;
-		m_dragOrigin = event->pos();
-		m_dragYaw = m_options.yaw;
-		m_dragPitch = m_options.pitch;
+		m_panning = false;
+		m_dragButton = event->button();
+		setCursor(Qt::SizeAllCursor);
+		m_mouseGrab.beginContinuousDrag(event->position());
 		event->accept();
 		return;
 	}
@@ -531,23 +599,31 @@ void FxPreviewView::mousePressEvent(QMouseEvent* event)
 
 void FxPreviewView::mouseMoveEvent(QMouseEvent* event)
 {
-	if (m_orbiting) {
-		const QPoint delta = event->pos() - m_dragOrigin;
-		m_options.yaw = m_dragYaw - delta.x() * 0.45;
-		m_options.pitch = std::clamp(m_dragPitch + delta.y() * 0.4, -85.0, 85.0);
+	if (m_orbiting || m_panning) {
+		if (!event->buttons().testFlag(m_dragButton)) {
+			cancelInteraction();
+			requestRender(true);
+			event->accept();
+			return;
+		}
+		const QPointF delta = m_mouseGrab.consumeMove(event->position());
+		if (delta.isNull()) {
+			event->accept();
+			return;
+		}
+		if (m_orbiting) {
+			m_options.yaw = wrapDegrees(m_options.yaw - delta.x() * 0.45);
+			m_options.pitch = std::clamp(m_options.pitch + delta.y() * 0.4, -85.0, 85.0);
+		} else {
+			QVector3D right;
+			QVector3D up;
+			fxCameraPanBasis(m_options.yaw, m_options.pitch, &right, &up);
+			const double halfFovRad = std::clamp(m_options.fieldOfView, 15.0, 120.0) * std::numbers::pi / 360.0;
+			const float scale = static_cast<float>(2.0 * m_options.distance * std::tan(halfFovRad) / std::max(1, height()));
+			m_options.target += -right * static_cast<float>(delta.x() * scale) + up * static_cast<float>(delta.y() * scale);
+		}
 		Q_EMIT cameraChanged();
-		requestRender(true);
-		event->accept();
-		return;
-	}
-	if (m_panning) {
-		const QPoint delta = event->pos() - m_dragOrigin;
-		const double yawRad = m_options.yaw * std::numbers::pi / 180.0;
-		const QVector3D right(static_cast<float>(std::cos(yawRad)), static_cast<float>(std::sin(yawRad)), 0.0f);
-		const float scale = static_cast<float>(m_options.distance * 0.0022);
-		m_options.target = m_dragTarget - right * (delta.x() * scale) + QVector3D(0.0f, 0.0f, delta.y() * scale);
-		Q_EMIT cameraChanged();
-		requestRender(true);
+		requestRender(false);
 		event->accept();
 		return;
 	}
@@ -556,9 +632,9 @@ void FxPreviewView::mouseMoveEvent(QMouseEvent* event)
 
 void FxPreviewView::mouseReleaseEvent(QMouseEvent* event)
 {
-	if (m_orbiting || m_panning) {
-		m_orbiting = false;
-		m_panning = false;
+	if ((m_orbiting || m_panning) && event->button() == m_dragButton) {
+		cancelInteraction();
+		requestRender(true);
 		event->accept();
 		return;
 	}
@@ -577,7 +653,8 @@ void FxPreviewView::mouseDoubleClickEvent(QMouseEvent* event)
 
 void FxPreviewView::wheelEvent(QWheelEvent* event)
 {
-	const double steps = event->angleDelta().y() / 120.0;
+	const int rawDelta = event->angleDelta().y() != 0 ? event->angleDelta().y() : event->angleDelta().x();
+	const double steps = rawDelta / 120.0;
 	if (std::abs(steps) > 1e-4) {
 		m_options.distance = std::clamp(m_options.distance * std::pow(0.86, steps), 24.0, 1400.0);
 		Q_EMIT cameraChanged();
@@ -590,44 +667,88 @@ void FxPreviewView::wheelEvent(QWheelEvent* event)
 
 void FxPreviewView::keyPressEvent(QKeyEvent* event)
 {
+	const bool shift = event->modifiers().testFlag(Qt::ShiftModifier);
+	const auto panBy = [&](double dx, double dy) {
+		QVector3D right;
+		QVector3D up;
+		fxCameraPanBasis(m_options.yaw, m_options.pitch, &right, &up);
+		const double halfFovRad = std::clamp(m_options.fieldOfView, 15.0, 120.0) * std::numbers::pi / 360.0;
+		const float step = static_cast<float>(2.0 * m_options.distance * std::tan(halfFovRad) * 0.08);
+		m_options.target += right * static_cast<float>(dx * step) + up * static_cast<float>(dy * step);
+		Q_EMIT cameraChanged();
+		requestRender(true);
+	};
 	switch (event->key()) {
 	case Qt::Key_Space:
 		setPlaying(!m_playing);
 		event->accept();
 		return;
 	case Qt::Key_R:
+	case Qt::Key_Home:
+	case Qt::Key_0:
 		resetCamera();
 		event->accept();
 		return;
 	case Qt::Key_Left:
-		m_options.yaw -= 10.0;
-		requestRender(true);
+		if (shift) {
+			panBy(-1.0, 0.0);
+		} else {
+			m_options.yaw = wrapDegrees(m_options.yaw - 10.0);
+			Q_EMIT cameraChanged();
+			requestRender(true);
+		}
 		event->accept();
 		return;
 	case Qt::Key_Right:
-		m_options.yaw += 10.0;
-		requestRender(true);
+		if (shift) {
+			panBy(1.0, 0.0);
+		} else {
+			m_options.yaw = wrapDegrees(m_options.yaw + 10.0);
+			Q_EMIT cameraChanged();
+			requestRender(true);
+		}
 		event->accept();
 		return;
 	case Qt::Key_Up:
-		m_options.pitch = std::clamp(m_options.pitch + 8.0, -85.0, 85.0);
-		requestRender(true);
+		if (shift) {
+			panBy(0.0, 1.0);
+		} else {
+			m_options.pitch = std::clamp(m_options.pitch + 8.0, -85.0, 85.0);
+			Q_EMIT cameraChanged();
+			requestRender(true);
+		}
 		event->accept();
 		return;
 	case Qt::Key_Down:
-		m_options.pitch = std::clamp(m_options.pitch - 8.0, -85.0, 85.0);
-		requestRender(true);
+		if (shift) {
+			panBy(0.0, -1.0);
+		} else {
+			m_options.pitch = std::clamp(m_options.pitch - 8.0, -85.0, 85.0);
+			Q_EMIT cameraChanged();
+			requestRender(true);
+		}
 		event->accept();
 		return;
 	case Qt::Key_Plus:
 	case Qt::Key_Equal:
 		m_options.distance = std::clamp(m_options.distance * 0.85, 24.0, 1400.0);
+		Q_EMIT cameraChanged();
 		requestRender(true);
 		event->accept();
 		return;
 	case Qt::Key_Minus:
+	case Qt::Key_Underscore:
 		m_options.distance = std::clamp(m_options.distance * 1.18, 24.0, 1400.0);
+		Q_EMIT cameraChanged();
 		requestRender(true);
+		event->accept();
+		return;
+	case Qt::Key_Comma:
+		stepTime(-0.1);
+		event->accept();
+		return;
+	case Qt::Key_Period:
+		stepTime(0.1);
 		event->accept();
 		return;
 	default:
@@ -650,7 +771,7 @@ void FxPreviewView::refreshAccessibleDescription()
 		setAccessibleDescription(tr("No effect loaded. Select an effect or template to start 3D playback."));
 		return;
 	}
-	setAccessibleDescription(tr("3D preview of %1 (%2) with %n stage(s). Press Space to play or pause, arrow keys to orbit, plus or minus to zoom, R to reset camera.",
+	setAccessibleDescription(tr("3D preview of %1 (%2) with %n stage(s). Press Space to play or pause, comma or full stop to step time, arrow keys to orbit, Shift+arrows to pan, plus or minus to zoom, R or Home to reset camera.",
 		nullptr, static_cast<int>(m_definition.stages.size()))
 			.arg(m_definition.name, fxSystemDisplayName(m_definition.system)));
 }
