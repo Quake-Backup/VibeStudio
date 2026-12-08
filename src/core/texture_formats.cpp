@@ -275,4 +275,262 @@ QByteArray encodeDdsMipmapped(const QVector<QImage>& mips, const TextureProgress
 	return bytes;
 }
 
+namespace {
+quint16 packRgb565(int r, int g, int b)
+{
+	const quint16 r5 = quint16(std::clamp((r * 31 + 127) / 255, 0, 31));
+	const quint16 g6 = quint16(std::clamp((g * 63 + 127) / 255, 0, 63));
+	const quint16 b5 = quint16(std::clamp((b * 31 + 127) / 255, 0, 31));
+	return quint16((r5 << 11) | (g6 << 5) | b5);
+}
+
+void unpackRgb565(quint16 c, int& r, int& g, int& b)
+{
+	r = (((c >> 11) & 0x1f) * 255 + 15) / 31;
+	g = (((c >> 5) & 0x3f) * 255 + 31) / 63;
+	b = ((c & 0x1f) * 255 + 15) / 31;
+}
+
+void encodeBc1ColorBlock(const QRgb block[16], uchar out[8], bool allowPunchThrough)
+{
+	bool hasTransparent = false;
+	int minR = 255, minG = 255, minB = 255;
+	int maxR = 0, maxG = 0, maxB = 0;
+	int opaqueCount = 0;
+	for (int i = 0; i < 16; ++i) {
+		if (allowPunchThrough && qAlpha(block[i]) < 128) {
+			hasTransparent = true;
+			continue;
+		}
+		const int r = qRed(block[i]), g = qGreen(block[i]), b = qBlue(block[i]);
+		minR = std::min(minR, r); minG = std::min(minG, g); minB = std::min(minB, b);
+		maxR = std::max(maxR, r); maxG = std::max(maxG, g); maxB = std::max(maxB, b);
+		++opaqueCount;
+	}
+	if (opaqueCount == 0) {
+		std::memset(out, 0, 4);
+		std::memset(out + 4, 0xff, 4); // c0 == c1 == 0, all indices = 3 (transparent)
+		return;
+	}
+	// Slight bounding-box inset improves perceptual endpoint fit on smooth gradients.
+	const int insetR = (maxR - minR) >> 4;
+	const int insetG = (maxG - minG) >> 4;
+	const int insetB = (maxB - minB) >> 4;
+	minR = std::min(255, minR + insetR); maxR = std::max(0, maxR - insetR);
+	minG = std::min(255, minG + insetG); maxG = std::max(0, maxG - insetG);
+	minB = std::min(255, minB + insetB); maxB = std::max(0, maxB - insetB);
+
+	quint16 c0 = packRgb565(maxR, maxG, maxB);
+	quint16 c1 = packRgb565(minR, minG, minB);
+	if (hasTransparent) {
+		if (c0 > c1) { std::swap(c0, c1); }
+	} else {
+		if (c0 < c1) { std::swap(c0, c1); }
+	}
+	int pal[4][3]{};
+	unpackRgb565(c0, pal[0][0], pal[0][1], pal[0][2]);
+	unpackRgb565(c1, pal[1][0], pal[1][1], pal[1][2]);
+	const int paletteCount = hasTransparent ? 3 : 4;
+	if (hasTransparent) {
+		for (int ch = 0; ch < 3; ++ch) { pal[2][ch] = (pal[0][ch] + pal[1][ch] + 1) / 2; }
+	} else {
+		for (int ch = 0; ch < 3; ++ch) {
+			pal[2][ch] = (2 * pal[0][ch] + pal[1][ch] + 1) / 3;
+			pal[3][ch] = (pal[0][ch] + 2 * pal[1][ch] + 1) / 3;
+		}
+	}
+	quint32 bits = 0;
+	for (int i = 0; i < 16; ++i) {
+		int best = 0;
+		if (hasTransparent && qAlpha(block[i]) < 128) {
+			best = 3;
+		} else if (c0 != c1) {
+			const int r = qRed(block[i]), g = qGreen(block[i]), b = qBlue(block[i]);
+			int bestDist = 0x7fffffff;
+			for (int k = 0; k < paletteCount; ++k) {
+				const int dr = r - pal[k][0], dg = g - pal[k][1], db = b - pal[k][2];
+				const int dist = 2 * dr * dr + 4 * dg * dg + 3 * db * db;
+				if (dist < bestDist) { bestDist = dist; best = k; }
+			}
+		}
+		bits |= quint32(best) << (i * 2);
+	}
+	qToLittleEndian(c0, out);
+	qToLittleEndian(c1, out + 2);
+	qToLittleEndian(bits, out + 4);
+}
+
+void encodeBc3AlphaBlock(const QRgb block[16], uchar out[8])
+{
+	int minA = 255, maxA = 0;
+	for (int i = 0; i < 16; ++i) {
+		const int a = qAlpha(block[i]);
+		minA = std::min(minA, a);
+		maxA = std::max(maxA, a);
+	}
+	out[0] = uchar(maxA);
+	out[1] = uchar(minA);
+	if (maxA == minA) {
+		std::memset(out + 2, 0, 6);
+		return;
+	}
+	int table[8]{maxA, minA};
+	for (int k = 2; k < 8; ++k) {
+		table[k] = ((8 - k) * maxA + (k - 1) * minA + 3) / 7;
+	}
+	quint64 bits = 0;
+	for (int i = 0; i < 16; ++i) {
+		const int a = qAlpha(block[i]);
+		int best = 0, bestDiff = 256;
+		for (int k = 0; k < 8; ++k) {
+			const int diff = std::abs(a - table[k]);
+			if (diff < bestDiff) { bestDiff = diff; best = k; }
+		}
+		bits |= quint64(best) << (i * 3);
+	}
+	for (int b = 0; b < 6; ++b) {
+		out[2 + b] = uchar((bits >> (b * 8)) & 0xffu);
+	}
+}
+
+QByteArray encodeDdsCompressed(const QVector<QImage>& mips, bool dxt5, const TextureProgress& progress)
+{
+	if (mips.isEmpty()) { return {}; }
+	const QImage& base = mips.first();
+	const int blockBytes = dxt5 ? 16 : 8;
+	const quint32 baseBlocksX = quint32(std::max(1, (base.width() + 3) / 4));
+	const quint32 baseBlocksY = quint32(std::max(1, (base.height() + 3) / 4));
+	QByteArray bytes(128, '\0');
+	std::memcpy(bytes.data(), "DDS ", 4);
+	put32(bytes, 4, 124);
+	// CAPS | HEIGHT | WIDTH | PIXELFORMAT | LINEARSIZE | (MIPMAPCOUNT when > 1)
+	put32(bytes, 8, mips.size() > 1 ? 0x000a1007u : 0x00081007u);
+	put32(bytes, 12, quint32(base.height()));
+	put32(bytes, 16, quint32(base.width()));
+	put32(bytes, 20, baseBlocksX * baseBlocksY * quint32(blockBytes));
+	put32(bytes, 28, quint32(mips.size()));
+	put32(bytes, 76, 32);
+	put32(bytes, 80, 0x04); // DDPF_FOURCC
+	std::memcpy(bytes.data() + 84, dxt5 ? "DXT5" : "DXT1", 4);
+	put32(bytes, 108, mips.size() > 1 ? 0x401008u : 0x1000u);
+
+	qint64 total = bytes.size();
+	for (const QImage& mip : mips) {
+		const qint64 bx = std::max(1, (mip.width() + 3) / 4);
+		const qint64 by = std::max(1, (mip.height() + 3) / 4);
+		total += bx * by * blockBytes;
+	}
+	bytes.reserve(qsizetype(total));
+	for (qsizetype level = 0; level < mips.size(); ++level) {
+		if (!report(progress, level, mips.size())) { return {}; }
+		const QImage image = mips[level].convertToFormat(QImage::Format_ARGB32);
+		const int blocksX = std::max(1, (image.width() + 3) / 4);
+		const int blocksY = std::max(1, (image.height() + 3) / 4);
+		const qsizetype start = bytes.size();
+		bytes.resize(start + qsizetype(blocksX) * blocksY * blockBytes);
+		auto* out = reinterpret_cast<uchar*>(bytes.data() + start);
+		for (int by = 0; by < blocksY; ++by) {
+			if (by % 32 == 0 && !report(progress, level, mips.size())) { return {}; }
+			for (int bx = 0; bx < blocksX; ++bx) {
+				QRgb block[16];
+				for (int dy = 0; dy < 4; ++dy) {
+					const int y = std::min(by * 4 + dy, image.height() - 1);
+					const auto* row = reinterpret_cast<const QRgb*>(image.constScanLine(y));
+					for (int dx = 0; dx < 4; ++dx) {
+						const int x = std::min(bx * 4 + dx, image.width() - 1);
+						block[dy * 4 + dx] = row[x];
+					}
+				}
+				if (dxt5) {
+					encodeBc3AlphaBlock(block, out);
+					encodeBc1ColorBlock(block, out + 8, false);
+				} else {
+					encodeBc1ColorBlock(block, out, true);
+				}
+				out += blockBytes;
+			}
+		}
+	}
+	return bytes;
+}
+} // namespace
+
+QByteArray encodeDdsDxt1(const QVector<QImage>& mips, const TextureProgress& progress)
+{
+	return encodeDdsCompressed(mips, false, progress);
+}
+
+QByteArray encodeDdsDxt5(const QVector<QImage>& mips, const TextureProgress& progress)
+{
+	return encodeDdsCompressed(mips, true, progress);
+}
+
+QByteArray encodeQuakeLmp(const QImage& indexed)
+{
+	if (indexed.isNull() || indexed.format() != QImage::Format_Indexed8) { return {}; }
+	QByteArray bytes(8, '\0');
+	put32(bytes, 0, quint32(indexed.width()));
+	put32(bytes, 4, quint32(indexed.height()));
+	bytes.reserve(8 + qsizetype(indexed.width()) * indexed.height());
+	appendRows(bytes, indexed);
+	return bytes;
+}
+
+QByteArray encodeM8(const QVector<QImage>& mips, const QVector<QRgb>& palette, const TextureExtendedMipFields& fields)
+{
+	if (mips.isEmpty()) { return {}; }
+	const int levels = int(std::min<qsizetype>(mips.size(), 16));
+	QByteArray bytes(1040, '\0');
+	put32(bytes, 0, 2u); // M8 version 2
+	putName(bytes, 4, fields.name, 32);
+	putName(bytes, 228, fields.animationNext, 32);
+	for (int index = 0; index < 256; ++index) {
+		const QRgb color = palette.value(index);
+		bytes[260 + index * 3 + 0] = char(qRed(color));
+		bytes[260 + index * 3 + 1] = char(qGreen(color));
+		bytes[260 + index * 3 + 2] = char(qBlue(color));
+	}
+	put32(bytes, 1028, fields.flags);
+	put32(bytes, 1032, fields.contents);
+	put32(bytes, 1036, quint32(fields.value));
+	for (int level = 0; level < levels; ++level) {
+		const QImage& mip = mips[level];
+		put32(bytes, 36 + level * 4, quint32(mip.width()));
+		put32(bytes, 100 + level * 4, quint32(mip.height()));
+		put32(bytes, 164 + level * 4, quint32(bytes.size()));
+		appendRows(bytes, mip);
+	}
+	return bytes;
+}
+
+QByteArray encodeM32(const QVector<QImage>& mips, const TextureExtendedMipFields& fields, const TextureProgress& progress)
+{
+	if (mips.isEmpty()) { return {}; }
+	const int levels = int(std::min<qsizetype>(mips.size(), 16));
+	QByteArray bytes(968, '\0');
+	put32(bytes, 0, 4u); // M32 version 4
+	putName(bytes, 4, fields.name, 128);
+	putName(bytes, 260, fields.animationNext, 128);
+	put32(bytes, 708, fields.flags);
+	put32(bytes, 712, fields.contents);
+	put32(bytes, 716, quint32(fields.value));
+	putFloat(bytes, 720, 1.0f); // scale_x
+	putFloat(bytes, 724, 1.0f); // scale_y
+	put32(bytes, 728, 0u);      // mip_scale
+	for (int level = 0; level < levels; ++level) {
+		if (!report(progress, level, levels)) { return {}; }
+		const QImage image = mips[level].convertToFormat(QImage::Format_RGBA8888);
+		put32(bytes, 516 + level * 4, quint32(image.width()));
+		put32(bytes, 580 + level * 4, quint32(image.height()));
+		put32(bytes, 644 + level * 4, quint32(bytes.size()));
+		const qsizetype start = bytes.size();
+		bytes.resize(start + qsizetype(image.width()) * image.height() * 4);
+		char* out = bytes.data() + start;
+		for (int y = 0; y < image.height(); ++y) {
+			std::memcpy(out + qsizetype(y) * image.width() * 4, image.constScanLine(y), size_t(image.width()) * 4);
+		}
+	}
+	return bytes;
+}
+
 } // namespace slopstudio

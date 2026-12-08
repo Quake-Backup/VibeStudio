@@ -349,6 +349,18 @@ PackagePreview buildPackageEntryPreviewAt(const PackageArchiveReader& archive, q
 		preview.assetKindId = analysis.kindId;
 		preview.assetDetailLines = analysis.detailLines;
 		preview.assetRawLines = analysis.rawLines;
+		if (!analysis.title.isEmpty() && analysis.kindId != QStringLiteral("binary")) {
+			preview.title = analysis.title;
+		}
+		if (!analysis.summary.isEmpty() && analysis.kindId != QStringLiteral("binary")) {
+			preview.summary = analysis.summary;
+		}
+		if (!analysis.detailLines.isEmpty() && analysis.kindId != QStringLiteral("binary")) {
+			preview.detailLines << analysis.detailLines;
+			preview.rawLines = preview.detailLines;
+			preview.rawLines << QCoreApplication::translate("SlopStudioPackagePreview", "Hex sample:");
+			preview.rawLines << preview.body;
+		}
 	}
 	return preview;
 }

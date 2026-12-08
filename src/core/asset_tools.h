@@ -156,6 +156,19 @@ struct AssetImageConversionRequest {
 	// empty a palette is picked from the source format and resolved against the
 	// package.
 	QString paletteId;
+	// Quality for lossy Qt formats (1..100, -1 for codec default).
+	int quality = -1;
+	bool dither = false;
+	int alphaThreshold = 128;
+	bool protectFullbright = true;
+	bool allowGeneratedPalette = true;
+	bool embedPalette = true;
+	bool extendedLimits = true;
+	// Optional mip level selection (0 = base surface) or export all decoded mips.
+	int mipLevel = 0;
+	bool exportAllMips = false;
+	// Optional explicit texture name override for WAL/SWL/MIP/M8/M32/SP2 outputs.
+	QString textureName;
 	bool dryRun = false;
 	bool overwriteExisting = false;
 };

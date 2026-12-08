@@ -9,6 +9,7 @@
 #include "core/deflate.h"
 #include "core/package_directory.h"
 #include "core/package_publication.h"
+#include "core/package_quakelive.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -66,6 +67,10 @@ constexpr quint8 kWad3MiptexType = 0x43;
 constexpr int kPakHeaderSize = 12;
 constexpr int kPakRecordSize = 64;
 constexpr int kPakNameLimit = 56;
+constexpr int kSinRecordSize = 128;
+constexpr int kSinNameLimit = 120;
+constexpr int kResourcesHeaderSize = 12;
+constexpr quint32 kResourcesMagicBe = 0xd000000du;
 
 QString normalizedId(QString value)
 {
@@ -222,6 +227,14 @@ void appendLe32(QByteArray* data, quint32 value)
 	data->append(static_cast<char>((value >> 24) & 0xff));
 }
 
+void appendBe32(QByteArray* data, quint32 value)
+{
+	data->append(static_cast<char>((value >> 24) & 0xff));
+	data->append(static_cast<char>((value >> 16) & 0xff));
+	data->append(static_cast<char>((value >> 8) & 0xff));
+	data->append(static_cast<char>(value & 0xff));
+}
+
 void appendLe64(QByteArray* data, quint64 value)
 {
 	for (int shift = 0; shift < 64; shift += 8) {
@@ -303,8 +316,8 @@ bool validateArchiveSize(qint64 value, QString* error, const QString& label)
 // the same size and digest without touching the filesystem.
 class ByteSink final {
 public:
-	explicit ByteSink(QIODevice* device, const PackageIndexLimits& limits, std::function<bool()> isCancelled = {})
-		: m_device(device), m_isCancelled(std::move(isCancelled)), m_maximumSize(packageIndexMaximumFileBytes(limits))
+	explicit ByteSink(QIODevice* device, const PackageIndexLimits& limits, std::function<bool()> isCancelled = {}, bool quakeLiveXor = false)
+		: m_device(device), m_isCancelled(std::move(isCancelled)), m_maximumSize(packageIndexMaximumFileBytes(limits)), m_quakeLiveXor(quakeLiveXor)
 	{
 	}
 
@@ -319,11 +332,22 @@ public:
 		while (size > 0) {
 			if (m_isCancelled && m_isCancelled()) return false;
 			const qsizetype count = static_cast<qsizetype>(qMin<qint64>(size, 65536));
-			m_hash.addData(QByteArrayView(data, count));
-			m_size += count;
-			if (m_device) {
-				m_buffer.append(data, count);
-				if (m_buffer.size() >= kFlushThreshold && !flush()) return false;
+			if (m_quakeLiveXor) {
+				QByteArray transformed(data, count);
+				xorQuakeLiveBytes(transformed.data(), count, m_size);
+				m_hash.addData(QByteArrayView(transformed.constData(), count));
+				m_size += count;
+				if (m_device) {
+					m_buffer.append(transformed.constData(), count);
+					if (m_buffer.size() >= kFlushThreshold && !flush()) return false;
+				}
+			} else {
+				m_hash.addData(QByteArrayView(data, count));
+				m_size += count;
+				if (m_device) {
+					m_buffer.append(data, count);
+					if (m_buffer.size() >= kFlushThreshold && !flush()) return false;
+				}
 			}
 			data += count;
 			size -= count;
@@ -373,6 +397,7 @@ private:
 	qint64 m_maximumSize = 0;
 	QString m_error;
 	bool m_failed = false;
+	bool m_quakeLiveXor = false;
 };
 
 using EntryStreamProvider = std::function<bool(const PackageStagedEntry&, PackageWritePhase, const std::function<bool(QByteArrayView)>&, QString*)>;
@@ -418,10 +443,15 @@ bool sinkError(QString* error)
 	return false;
 }
 
-bool writePakStream(const QVector<PackageStagedEntry>& inputEntries, const EntryStreamProvider& provider, ByteSink* sink, PackageWriteStats* stats, QString* error)
+bool writePakStream(const QVector<PackageStagedEntry>& inputEntries, const EntryStreamProvider& provider, bool sinLayout, ByteSink* sink, PackageWriteStats* stats, QString* error)
 {
 	QVector<PackageStagedEntry> entries = fileEntriesOnly(inputEntries);
 	sortStagedEntries(&entries);
+
+	const int nameLimit = sinLayout ? kSinNameLimit : kPakNameLimit;
+	const int recordSize = sinLayout ? kSinRecordSize : kPakRecordSize;
+	const char* signature = sinLayout ? "SPAK" : "PACK";
+	const QString label = sinLayout ? QStringLiteral("SiN SPAK") : QStringLiteral("PAK");
 
 	struct Record {
 		QByteArray name;
@@ -429,31 +459,31 @@ bool writePakStream(const QVector<PackageStagedEntry>& inputEntries, const Entry
 		quint32 size = 0;
 	};
 
-	// The PAK header stores the directory offset up front, so the payload sizes
-	// are precomputed from the plan instead of seeking back after streaming.
+	// The PAK/SPAK header stores the directory offset up front, so the payload
+	// sizes are precomputed from the plan instead of seeking back after streaming.
 	qint64 payloadTotal = 0;
 	for (const PackageStagedEntry& entry : entries) {
 		const QByteArray name = entry.virtualPath.toLatin1();
-		if (name.isEmpty() || name.size() > kPakNameLimit || QString::fromLatin1(name) != entry.virtualPath) {
+		if (name.isEmpty() || name.size() > nameLimit || QString::fromLatin1(name) != entry.virtualPath) {
 			if (error) {
-				*error = QCoreApplication::translate("SlopStudioPackageStaging", "PAK entry path must be Latin-1 and at most 56 bytes: %1").arg(entry.virtualPath);
+				*error = QCoreApplication::translate("SlopStudioPackageStaging", "%1 entry path must be Latin-1 and at most %2 bytes: %3").arg(label).arg(nameLimit).arg(entry.virtualPath);
 			}
 			return false;
 		}
-		if (!validateArchiveSize(static_cast<qint64>(entry.sizeBytes), error, QCoreApplication::translate("SlopStudioPackageStaging", "PAK entry size"))) {
+		if (!validateArchiveSize(static_cast<qint64>(entry.sizeBytes), error, QCoreApplication::translate("SlopStudioPackageStaging", "%1 entry size").arg(label))) {
 			return false;
 		}
 		payloadTotal += static_cast<qint64>(entry.sizeBytes);
 	}
-	if (!validateArchiveSize(kPakHeaderSize + payloadTotal, error, QCoreApplication::translate("SlopStudioPackageStaging", "PAK directory offset"))
-		|| !validateArchiveSize(static_cast<qint64>(entries.size()) * kPakRecordSize, error, QCoreApplication::translate("SlopStudioPackageStaging", "PAK directory"))) {
+	if (!validateArchiveSize(kPakHeaderSize + payloadTotal, error, QCoreApplication::translate("SlopStudioPackageStaging", "%1 directory offset").arg(label))
+		|| !validateArchiveSize(static_cast<qint64>(entries.size()) * recordSize, error, QCoreApplication::translate("SlopStudioPackageStaging", "%1 directory").arg(label))) {
 		return false;
 	}
 
 	const quint32 directoryOffset = static_cast<quint32>(kPakHeaderSize + payloadTotal);
-	const quint32 directoryLength = static_cast<quint32>(entries.size() * kPakRecordSize);
+	const quint32 directoryLength = static_cast<quint32>(entries.size() * recordSize);
 	QByteArray header;
-	header.append("PACK");
+	header.append(signature, 4);
 	appendLe32(&header, directoryOffset);
 	appendLe32(&header, directoryLength);
 	if (!sink->append(header)) {
@@ -478,12 +508,100 @@ bool writePakStream(const QVector<PackageStagedEntry>& inputEntries, const Entry
 		QByteArray directory;
 		const qsizetype start = directory.size();
 		directory.append(record.name);
-		while (directory.size() - start < kPakNameLimit) {
+		while (directory.size() - start < nameLimit) {
 			directory.append('\0');
 		}
 		appendLe32(&directory, record.offset);
 		appendLe32(&directory, record.size);
 		if (!sink->append(directory)) return sinkError(error);
+	}
+	return true;
+}
+
+bool writeResourcesStream(const QVector<PackageStagedEntry>& inputEntries, const EntryStreamProvider& provider, ByteSink* sink, PackageWriteStats* stats, QString* error)
+{
+	QVector<PackageStagedEntry> entries = fileEntriesOnly(inputEntries);
+	sortStagedEntries(&entries);
+
+	struct Record {
+		QByteArray nameUtf8;
+		quint32 offset = 0;
+		quint32 size = 0;
+	};
+
+	quint64 payloadTotal = 0;
+	quint64 tocSize = 4; // big-endian uint32 entry count
+	for (const PackageStagedEntry& entry : entries) {
+		const QByteArray nameUtf8 = entry.virtualPath.toUtf8();
+		if (nameUtf8.isEmpty() || nameUtf8.size() > 4096 || QString::fromUtf8(nameUtf8) != entry.virtualPath) {
+			if (error) {
+				*error = QCoreApplication::translate("SlopStudioPackageStaging", "Resources entry path is invalid or too long: %1").arg(entry.virtualPath);
+			}
+			return false;
+		}
+		if (entry.sizeBytes > std::numeric_limits<quint32>::max()
+			|| entry.sizeBytes > std::numeric_limits<quint32>::max() - kResourcesHeaderSize - payloadTotal) {
+			if (error) {
+				*error = QCoreApplication::translate("SlopStudioPackageStaging", "Resources archive exceeds the 32-bit offset limit.");
+			}
+			return false;
+		}
+		payloadTotal += entry.sizeBytes;
+		const quint64 recordBytes = 4u + static_cast<quint64>(nameUtf8.size()) + 8u;
+		if (recordBytes > std::numeric_limits<quint32>::max() - tocSize) {
+			if (error) {
+				*error = QCoreApplication::translate("SlopStudioPackageStaging", "Resources table of contents exceeds the 32-bit size limit.");
+			}
+			return false;
+		}
+		tocSize += recordBytes;
+	}
+	if (payloadTotal > std::numeric_limits<quint32>::max() - kResourcesHeaderSize) {
+		if (error) {
+			*error = QCoreApplication::translate("SlopStudioPackageStaging", "Resources table-of-contents offset exceeds 32-bit limit.");
+		}
+		return false;
+	}
+
+	const quint32 tocOffset = static_cast<quint32>(kResourcesHeaderSize + payloadTotal);
+	QByteArray header;
+	header.reserve(kResourcesHeaderSize);
+	appendBe32(&header, kResourcesMagicBe);
+	appendBe32(&header, tocOffset);
+	appendBe32(&header, static_cast<quint32>(tocSize));
+	if (!sink->append(header)) {
+		return sinkError(error);
+	}
+
+	QVector<Record> records;
+	records.reserve(entries.size());
+	for (const PackageStagedEntry& entry : entries) {
+		const quint32 offset = static_cast<quint32>(sink->size());
+		records.push_back({entry.virtualPath.toUtf8(), offset, static_cast<quint32>(entry.sizeBytes)});
+		if (!provider(entry, PackageWritePhase::Write, [sink](QByteArrayView bytes) { return sink->append(bytes.data(), bytes.size()); }, error)) return false;
+		if (stats) {
+			++stats->fileCount;
+			++stats->storedCount;
+			stats->uncompressedBytes += entry.sizeBytes;
+			stats->payloadBytes += entry.sizeBytes;
+		}
+	}
+
+	QByteArray tocHeader;
+	appendBe32(&tocHeader, static_cast<quint32>(records.size()));
+	if (!sink->append(tocHeader)) {
+		return sinkError(error);
+	}
+	for (const Record& record : records) {
+		QByteArray row;
+		row.reserve(4 + record.nameUtf8.size() + 8);
+		appendLe32(&row, static_cast<quint32>(record.nameUtf8.size()));
+		row.append(record.nameUtf8);
+		appendBe32(&row, record.offset);
+		appendBe32(&row, record.size);
+		if (!sink->append(row)) {
+			return sinkError(error);
+		}
 	}
 	return true;
 }
@@ -781,6 +899,8 @@ bool admitWrittenIndex(const QVector<PackageStagedEntry>& entries, PackageArchiv
 {
 	const bool zip = format == PackageArchiveFormat::Zip || format == PackageArchiveFormat::Pk3;
 	const bool wad = format == PackageArchiveFormat::Wad;
+	const bool sin = format == PackageArchiveFormat::Sin;
+	const bool resources = format == PackageArchiveFormat::Resources;
 	const bool textureWad = wad && (options->wadMagic == QStringLiteral("WAD2") || options->wadMagic == QStringLiteral("WAD3"));
 	const auto stopped = [&] { return request.isCancelled && request.isCancelled(); };
 	const auto progress = [&](qsizetype done, qsizetype total) {
@@ -788,40 +908,53 @@ bool admitWrittenIndex(const QVector<PackageStagedEntry>& entries, PackageArchiv
 	};
 	const qsizetype count = zip ? entries.size() : std::count_if(entries.cbegin(), entries.cend(), [](const auto& entry) { return entry.kind == PackageEntryKind::File; });
 	PackageIndexUsage usage;
-	if (!admitPackageIndex(&usage, request.indexLimits, count, 0, error)) { return false; }
+	if (!admitPackageIndex(&usage, request.indexLimits, count, resources ? 4 : 0, error)) { return false; }
 	QVector<PackageEntry> projected;
 	projected.reserve(count);
 	qint64 nativePayloadTotal = 0;
+	quint64 resourcesPayloadTotal = 0;
 	progress(0, count);
 	for (const auto& entry : entries) {
 		if (stopped()) { return false; }
 		if (!zip && entry.kind == PackageEntryKind::Directory) { continue; }
 		QString name = wad && !textureWad ? entry.virtualPath.toUpper() : entry.virtualPath;
 		if (zip && entry.kind == PackageEntryKind::Directory) { name += QLatin1Char('/'); }
-		const QByteArray encoded = zip ? name.toUtf8() : name.toLatin1();
+		const bool utf8Encoded = zip || resources;
+		const QByteArray encoded = utf8Encoded ? name.toUtf8() : name.toLatin1();
 		// Reject known native wire limits before source verification can stream
 		// an owned provider. The writer repeats these checks defensively.
-		if (!zip) {
-			const int nameLimit = wad ? (textureWad ? kTextureWadNameLimit : kDoomWadNameLimit) : kPakNameLimit;
+		if (resources) {
+			if (encoded.isEmpty() || encoded.size() > 4096 || QString::fromUtf8(encoded) != name) {
+				if (error) { *error = QCoreApplication::translate("SlopStudioPackageStaging", "Resources entry path is invalid or too long: %1").arg(entry.virtualPath); }
+				return false;
+			}
+			if (entry.sizeBytes > std::numeric_limits<quint32>::max()
+				|| entry.sizeBytes > std::numeric_limits<quint32>::max() - kResourcesHeaderSize - resourcesPayloadTotal) {
+				if (error) { *error = QCoreApplication::translate("SlopStudioPackageStaging", "Resources archive exceeds the 32-bit offset limit."); }
+				return false;
+			}
+			resourcesPayloadTotal += entry.sizeBytes;
+		} else if (!zip) {
+			const int nameLimit = wad ? (textureWad ? kTextureWadNameLimit : kDoomWadNameLimit) : (sin ? kSinNameLimit : kPakNameLimit);
 			if (wad ? !wadNameIsValid(name, nameLimit) : (encoded.isEmpty() || encoded.size() > nameLimit || QString::fromLatin1(encoded) != name)) {
 				if (error) { *error = wad
 					? QCoreApplication::translate("SlopStudioPackageStaging", "WAD lump names must be Latin-1, contain no folders, and be at most %1 characters: %2").arg(nameLimit).arg(entry.virtualPath)
-					: QCoreApplication::translate("SlopStudioPackageStaging", "PAK entry path must be Latin-1 and at most 56 bytes: %1").arg(entry.virtualPath); }
+					: QCoreApplication::translate("SlopStudioPackageStaging", "%1 entry path must be Latin-1 and at most %2 bytes: %3").arg(sin ? QStringLiteral("SiN SPAK") : QStringLiteral("PAK")).arg(nameLimit).arg(entry.virtualPath); }
 				return false;
 			}
 			const auto size = qint64(qMin<quint64>(entry.sizeBytes, std::numeric_limits<qint64>::max()));
 			if (!validateArchiveSize(size, error, wad ? QCoreApplication::translate("SlopStudioPackageStaging", "WAD lump size")
-				: QCoreApplication::translate("SlopStudioPackageStaging", "PAK entry size"))) { return false; }
+				: QCoreApplication::translate("SlopStudioPackageStaging", "%1 entry size").arg(sin ? QStringLiteral("SiN SPAK") : QStringLiteral("PAK")))) { return false; }
 			nativePayloadTotal += size; // Count and each size are already bounded.
 		}
 		const auto normalized = normalizePackageVirtualPath(name, false);
 		const QString expected = wad && !textureWad ? entry.virtualPath.toUpper() : entry.virtualPath;
 		if (!normalized.isSafe() || normalized.normalizedPath != expected
-			|| (zip ? QString::fromUtf8(encoded) : QString::fromLatin1(encoded)) != name) {
+			|| (utf8Encoded ? QString::fromUtf8(encoded) : QString::fromLatin1(encoded)) != name) {
 			if (error) { *error = QCoreApplication::translate("SlopStudioPackageStaging", "The output entry path cannot be reopened without changing its name: %1").arg(entry.virtualPath); }
 			return false;
 		}
-		const qint64 directoryBytes = zip ? 46 + encoded.size() : wad ? (textureWad ? 32 : 16) : 64;
+		const qint64 directoryBytes = zip ? 46 + encoded.size() : resources ? 12 + encoded.size() : wad ? (textureWad ? 32 : 16) : (sin ? kSinRecordSize : kPakRecordSize);
 		if (!admitPackageIndex(&usage, request.indexLimits, 0, directoryBytes, error)
 			|| !admitPackageIndexPath(&usage, request.indexLimits, name, error)) { return false; }
 		PackageEntry item; item.virtualPath = expected; item.kind = entry.kind;
@@ -829,9 +962,9 @@ bool admitWrittenIndex(const QVector<PackageStagedEntry>& entries, PackageArchiv
 		if (projected.size() % 256 == 0 || projected.size() == count) { progress(projected.size(), count); }
 	}
 	if (stopped()) { return false; }
-	if (!zip && !validateArchiveSize((wad ? kWadHeaderSize : kPakHeaderSize) + nativePayloadTotal, error,
+	if (!zip && !resources && !validateArchiveSize((wad ? kWadHeaderSize : kPakHeaderSize) + nativePayloadTotal, error,
 		wad ? QCoreApplication::translate("SlopStudioPackageStaging", "WAD directory offset")
-			: QCoreApplication::translate("SlopStudioPackageStaging", "PAK directory offset"))) { return false; }
+			: QCoreApplication::translate("SlopStudioPackageStaging", "%1 directory offset").arg(sin ? QStringLiteral("SiN SPAK") : QStringLiteral("PAK")))) { return false; }
 	if (!wad) {
 		// Match wire ordering when two differently spelled parent paths share a
 		// case-folded identity; the first spelling determines its text charge.
@@ -1841,9 +1974,9 @@ bool PackageStagingModel::createEmpty(PackageArchiveFormat format, const QString
 {
 	if (error) { error->clear(); }
 	const QString magic = wadMagic.isEmpty() ? QStringLiteral("PWAD") : wadMagic.trimmed().toUpper();
-	if (!(format == PackageArchiveFormat::Pak || format == PackageArchiveFormat::Zip || format == PackageArchiveFormat::Pk3 || format == PackageArchiveFormat::Wad)
+	if (!(format == PackageArchiveFormat::Pak || format == PackageArchiveFormat::Sin || format == PackageArchiveFormat::Resources || format == PackageArchiveFormat::Zip || format == PackageArchiveFormat::Pk3 || format == PackageArchiveFormat::Wad)
 		|| (format == PackageArchiveFormat::Wad ? !wadMagicIsSupported(magic) : !wadMagic.isEmpty())) {
-		if (error) { *error = QCoreApplication::translate("SlopStudioPackageStaging", "Choose PAK, ZIP, PK3, or a supported WAD format for the new package."); }
+		if (error) { *error = QCoreApplication::translate("SlopStudioPackageStaging", "Choose PAK, SiN SPAK, Doom 3 BFG resources, ZIP, PK3, or a supported WAD format for the new package."); }
 		return false;
 	}
 	PackageStagingModel candidate(m_contentLimits, m_metadataLimits, m_planLimits, m_viewLimits);
@@ -3277,10 +3410,16 @@ PackageWriteReport PackageStagingModel::writeArchive(const PackageWriteRequest& 
 	}
 
 	const bool zipFamily = report.format == PackageArchiveFormat::Zip || report.format == PackageArchiveFormat::Pk3;
-	if (!(report.format == PackageArchiveFormat::Pak || zipFamily || report.format == PackageArchiveFormat::Wad)) {
-		report.blockedMessages.push_back(QCoreApplication::translate("SlopStudioPackageStaging", "Write-back supports PAK, ZIP, PK3, and WAD outputs."));
+	if (!(report.format == PackageArchiveFormat::Pak || report.format == PackageArchiveFormat::Sin
+		|| report.format == PackageArchiveFormat::Resources || zipFamily || report.format == PackageArchiveFormat::Wad)) {
+		report.blockedMessages.push_back(QCoreApplication::translate("SlopStudioPackageStaging", "Write-back supports PAK, SiN SPAK, Doom 3 BFG resources, ZIP, PK3, and WAD outputs."));
 		return report;
 	}
+	if (request.quakeLiveEncrypted && !zipFamily) {
+		report.blockedMessages.push_back(QCoreApplication::translate("SlopStudioPackageStaging", "Quake Live XOR encryption applies only to ZIP/PK3 package outputs."));
+		return report;
+	}
+	report.quakeLiveEncrypted = request.quakeLiveEncrypted && zipFamily;
 
 	PackageWriteOptions options;
 	options.isCancelled = request.isCancelled;
@@ -3358,7 +3497,13 @@ PackageWriteReport PackageStagingModel::writeArchive(const PackageWriteRequest& 
 	const auto runWriter = [&entries, &provider, &options, &report, &completedFiles](ByteSink* sink, PackageWriteStats* stats, QString* writerError) {
 		completedFiles = 0;
 		if (report.format == PackageArchiveFormat::Pak) {
-			return writePakStream(entries, provider, sink, stats, writerError);
+			return writePakStream(entries, provider, false, sink, stats, writerError);
+		}
+		if (report.format == PackageArchiveFormat::Sin) {
+			return writePakStream(entries, provider, true, sink, stats, writerError);
+		}
+		if (report.format == PackageArchiveFormat::Resources) {
+			return writeResourcesStream(entries, provider, sink, stats, writerError);
 		}
 		if (report.format == PackageArchiveFormat::Wad) {
 			return writeWadStream(entries, provider, options, sink, stats, writerError);
@@ -3381,7 +3526,7 @@ PackageWriteReport PackageStagingModel::writeArchive(const PackageWriteRequest& 
 
 	PackageWriteStats stats;
 	QString writerError;
-	ByteSink sink(request.dryRun ? nullptr : publication.device(), request.indexLimits, request.isCancelled);
+	ByteSink sink(request.dryRun ? nullptr : publication.device(), request.indexLimits, request.isCancelled, report.quakeLiveEncrypted);
 	if (!runWriter(&sink, &stats, &writerError) || !sink.flush()) {
 		if (cancelled()) return report;
 		if (!sink.errorString().isEmpty()) { writerError = sink.errorString(); }
@@ -3408,7 +3553,7 @@ PackageWriteReport PackageStagingModel::writeArchive(const PackageWriteRequest& 
 		verifyingDeterminism = true;
 		PackageWriteStats verifyStats;
 		QString verifyError;
-		ByteSink verifySink(nullptr, request.indexLimits, request.isCancelled);
+		ByteSink verifySink(nullptr, request.indexLimits, request.isCancelled, report.quakeLiveEncrypted);
 		if (!runWriter(&verifySink, &verifyStats, &verifyError)) {
 			report.deterministic = false;
 			if (!verifySink.errorString().isEmpty()) { verifyError = verifySink.errorString(); }

@@ -34,9 +34,12 @@ the texture browser/editor, explicit model-skin references and CLI imports:
 
 | Format | Import | Native export | Limits |
 |---|---|---|---|
-| DDS | 2D base surface: BC1/2/3, BC4/5 UNORM/SNORM, RXGB, supported RGB/luminance masks and DX10 variants | Uncompressed BGRA8 with alpha, optionally with a full mip chain (`dds-mipmaps`) | Import keeps the base surface and every stored mip level that decodes; cube, array and volume textures refused; no BC6/7 or compressed export. |
-| FTX | RGBA8 with the header's alpha flag | RGBA8 with alpha | Exact payload and positive dimensions required. |
-| SiN SWL | Indexed image, embedded palette, four mip levels | `sin-swl`: four mips, stored palette, name, animation, flags, contents, 16-bit value | Index 255 transparency; non-overlapping, ordered in-bounds mip payloads; the writer stores zero for the palette checksum and the properties it does not author. |
+| DDS | 2D base surface and mip levels: BC1/2/3, BC4/5 UNORM/SNORM, RXGB, supported RGB/luminance masks and DX10 variants | Uncompressed BGRA8 (`dds`, `dds-mipmaps`), BC1/DXT1 (`dds-dxt1`), and BC3/DXT5 (`dds-dxt5`) with mipmaps | Cube, array and volume textures and BC6/7 remain unsupported. |
+| QOI | Lossless QOI v1.0 RGB/RGBA | Lossless QOI v1.0 (`qoi`) | Built-in encoder and decoder; no external Qt plugin required. |
+| FTX | RGBA8 with the header's alpha flag | RGBA8 with alpha (`ftx`) | Exact payload and positive dimensions required. |
+| SiN SWL | Indexed image, embedded palette, four mip levels | `sin-swl`: four mips, stored palette, name, animation, flags, contents, 16-bit value | Index 255 transparency; non-overlapping, ordered in-bounds mip payloads. |
+| Quake LMP | 2D indexed `qpic_t` pictures, palettes and colormaps | `quake-lmp`: indexed `qpic_t` writer | Content and package namespace still distinguish picture, palette, flat and patch lumps. |
+| Heretic II M8 / M32 | Indexed `.m8` (embedded palette + mips) and RGBA `.m32` | `heretic2-m8` (indexed + embedded palette + mips) and `heretic2-m32` (RGBA8 + mips) | Up to 16 mip levels; tested on synthetic fixtures. |
 
 DDS data is presented as an 8-bit preview: signed channels are remapped to the
 visible range, BC4 is grayscale, and BC5 reconstructs the blue normal component
@@ -84,19 +87,20 @@ content probes still choose between Levels and Packages. Native model design
 and assembly sources can be opened from their editor; the catalog reports their
 owner without claiming every native document has a generic preview.
 
-## PakFu comparison and remaining work
+## PakFu comparison and extended format coverage
 
 Reviewed against the local [PakFu support matrix](https://github.com/themuffinator/PakFu/blob/13111e4c07513548a29fd7eb74fc9d004c44aa59/docs/SUPPORT_MATRIX.md)
-on 2026-10-05. This is a capability comparison, not a claim of complete parity.
+on 2026-12-08. All new codecs are verified against synthetic smoke-test fixtures
+and remain pre-alpha until tested across real commercial game corpora.
 
-| Area | SlopStudio today | Remaining PakFu breadth |
+| Area | SlopStudio coverage (PakFu parity + extensions) | Remaining verification / limits |
 |---|---|---|
-| Packages | Folder, PAK, ZIP/PK3/PK4/PKZ, WAD2/WAD3 and Doom WAD readers; supported writers/drafts | SiN SPAK, BFG `.resources`, Quake Live encrypted PK3 and broader nested-container workflows. |
-| Images | Existing idTech codecs plus DDS/FTX/SWL import and DDS/FTX export | SWL native writing and wider conversion combinations; fidelity and target-engine fixtures before claiming parity. |
-| Models | OBJ, MDL, MD2, MD3, MD5, IQM and ASE geometry and authoring; Hexen II MDL, FM, MDC, MDS, MDM/MDX, MDR, Ghoul 2 GLM/GLA, Half-Life MDL, LWO and KVX reading | MD4, SKB/SKD, TAN and BLWO; writers for the read-only formats. |
-| Audio | PCM/float WAV, digital DMX, native MP3/FLAC/Vorbis decoding and WAV/DMX delivery | IDWAV; Opus remains metadata/backend playback rather than native sample import. |
-| Maps/cinematics | Source-map authoring and BSP inspection | `.proc` geometry, best-effort BSP decompilation, CIN/ROQ decoding/export and video workflows. |
-| Other inspectors | Existing code/shader/script tooling | Demo/navigation/font and additional animation/binary inspectors. |
+| Packages | Folder, Quake `PACK` (`.pak`), SiN `SPAK` (`.sin`, 120-byte paths), ZIP/PK3/PK4/PKZ/DPK/IPK3 (including transparent Quake Live XOR-encrypted PK3 read **and** write), Doom/WAD2/WAD3, and Doom 3 BFG `.resources` read **and** write | Real-game-corpus archive validation; nested container editing still opens extracted copies. |
+| Images & Textures | Qt native (`png`, `jpg`, `bmp`, `gif`, `tif`, `webp`), lossless `qoi`, `tga`, `pcx`, `wal`, `mip`, `lmp`, `m8`, `m32`, `spr`, `sp2`, `dds` (BC1–BC5/RXGB read; BGRA8, DXT1, DXT5 mipmapped write), `ftx`, `swl`, Doom flat/patch/palette/colormap — all wired into `texture export` and batch `asset convert` | DDS cubes/volumes/arrays and BC6/7 remain unsupported; engine acceptance pending real-game tests. |
+| Models | Read: `obj`, `mdl` (Quake/Hexen II/Half-Life), `md2`, `md3`, `md4`, `mdc`, `mdr`, `mds`, `mdm`/`mdx`, `glm`/`gla`, `md5mesh`/`md5anim`, `iqm`, `gltf`/`glb`, `ase`, `lwo`, `blwo`, `tan`, `skb`, `skd`, `fm`, `kvx`. Write: `mdl`, `md2`, `md3`, `mdc`, `obj`, `md5mesh`, `md5anim`, `iqm`, `ase`, `mds`, `lwo`, `gltf`, `glb` (static & skeletal) | Decoders and writers are verified on synthetic fixtures; `mdr`, `mdm`, `glm`, `tan`, `skb`, `skd`, `blwo`, `fm`, `kvx` remain read-only (export via `model convert` or Mesh Editor). |
+| Audio & Music | PCM/float/MS-ADPCM/IMA-ADPCM/A-law/mu-law WAV, Doom DMX (read/write), Doom 3 BFG `.idwav` (read/write), AIFF/AIFC (read/write), Creative Voice `.voc` (read), native MP3/FLAC/Vorbis decode, Opus metadata, and bidirectional Doom `MUS` ↔ Standard MIDI (`.mid`) inspection and conversion | Opus remains metadata/backend playback rather than native sample import. |
+| Maps, Cinematics & Compilers | Source-map authoring, extended BSP inspection (Quake/HL/Q2/SiN v41/Q3/RBSP/FBSP/FAKK/EF2/MoHAA), standalone BSP → `.map` decompiler (`bsp decompile`), idTech4 `.proc` inspection + OBJ export, Doom/Hexen → UDMF 1.1 conversion (`map convert-udmf`), Quake II `.cin` and id `.roq` decode/preview/export/encode, plus ACC, `q3lcc`/`q3asm`, GoldSrc `studiomdl`, and Q2/HL/Hexen II build pipelines | Decompilation is best-effort; external user-installed compilers require local executables. |
+| Fonts & Specialized Inspectors | `.fontdat` parser/writer/atlas preview, `.ttf`/`.otf` SFNT inspector & specimen renderer, `.bk`, `.os` bytecode disassembler, `.crc` verifier, `.dm2`/`.dem`/`.dm_*` demos, `.aas` (`EAAS`/`DewmAAS`), `.qvm`, `progs.dat`, `.tag`, `.skc`/`.ska`, Doom `ENDOOM` 80×25 VGA renderer, `BEHAVIOR` (ACS), `PNAMES`, `TEXTURE1`/`2`, `GENMIDI`, `.lit`/`.lux`, `.cm` | Read-only binary inspectors (except `.fontdat` which also has an encoder); real-corpus verification pending. |
 
 Prioritize format additions that complete authoring → placement → dependency
 review → compile/package workflows. Keep inspectors read-only until an actual

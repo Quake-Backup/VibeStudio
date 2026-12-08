@@ -218,5 +218,13 @@ void decodeKvx(const QByteArray& bytes, ModelMesh* mesh, const ModelWorkControl&
 // model_format_gltf.cpp: glTF 2.0 (.gltf with embedded or companion .bin
 // buffers, and .glb): meshes, skins, animations and morph targets.
 void decodeGltf(const QString& path, const QByteArray& bytes, ModelMesh* mesh, const ModelWorkControl& control, Companions& companions);
+// model_format_md4.cpp: Quake III skeletal MD4 (IDP4 v1).
+void decodeMd4(const QByteArray& bytes, ModelMesh* mesh, const ModelWorkControl& control);
+// model_format_ritual.cpp: Ritual / UberTools TAN v2, SKB (SKL v3/4), SKD (SKMD v5/6).
+void decodeTan(const QByteArray& bytes, ModelMesh* mesh, const ModelWorkControl& control);
+void decodeSkb(const QByteArray& bytes, ModelMesh* mesh, const ModelWorkControl& control);
+void decodeSkd(const QByteArray& bytes, ModelMesh* mesh, const ModelWorkControl& control);
+// model_format_blwo.cpp: Doom 3 BFG binary render model (BRM 108/110).
+void decodeBlwo(const QByteArray& bytes, ModelMesh* mesh, const ModelWorkControl& control);
 
 } // namespace slopstudio::model_formats

@@ -58,5 +58,20 @@ QByteArray encodeSwl(const QVector<QImage>& mips, const QVector<QRgb>& palette, 
 // Area-averaged (premultiplied) RGBA mip chain down to 1 × 1, level 0 first.
 QVector<QImage> textureRgbaMipChain(const QImage& image, const TextureProgress& progress = {});
 QByteArray encodeDdsMipmapped(const QVector<QImage>& mips, const TextureProgress& progress = {});
+// Block-compressed DDS (BC1/DXT1 with optional 1-bit punch-through alpha, and BC3/DXT5 with full alpha).
+QByteArray encodeDdsDxt1(const QVector<QImage>& mips, const TextureProgress& progress = {});
+QByteArray encodeDdsDxt5(const QVector<QImage>& mips, const TextureProgress& progress = {});
+
+// Quake .lmp 2D picture (qpic_t: uint32 width, uint32 height, indexed pixels).
+QByteArray encodeQuakeLmp(const QImage& indexed);
+
+// Quake II / Heretic II extended mip textures (.m8 indexed with embedded palette, .m32 RGBA8).
+struct TextureExtendedMipFields {
+	QString name, animationNext;
+	quint32 flags = 0, contents = 0;
+	qint32 value = 0;
+};
+QByteArray encodeM8(const QVector<QImage>& mips, const QVector<QRgb>& palette, const TextureExtendedMipFields& fields);
+QByteArray encodeM32(const QVector<QImage>& mips, const TextureExtendedMipFields& fields, const TextureProgress& progress = {});
 
 } // namespace slopstudio

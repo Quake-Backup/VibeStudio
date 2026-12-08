@@ -244,6 +244,8 @@ struct PackageWriteRequest {
 	// WAD output magic: empty inherits the source WAD magic (PWAD/IWAD/WAD2/WAD3),
 	// falling back to PWAD. Stable technical identifier, never translated.
 	QString wadMagic;
+	// Applies Quake Live Beta XOR obfuscation to ZIP/PK3 output streams.
+	bool quakeLiveEncrypted = false;
 	// Optional reviewed destination guard, forwarded to atomic publication.
 	// An empty hash means the reviewed path did not exist.
 	std::optional<QString> expectedDestinationSha256;
@@ -278,6 +280,7 @@ struct PackageWriteReport {
 	QString compressionId;
 	QString timestampModeId;
 	QString wadMagic;
+	bool quakeLiveEncrypted = false;
 	QString sha256;
 	// True only when the writer's reproducibility guarantee holds for this
 	// request, or when `verifyDeterminism` actually observed identical bytes.

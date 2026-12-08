@@ -808,6 +808,10 @@ QVector<CompilerProfileDescriptor> compilerProfileDescriptors()
 		// ConvertBSPMain names its output from the chosen -format (tools/quake3/q3map2/convert_bsp.cpp).
 		convert.defaultOutputMode = CompilerDefaultOutputMode::Unknown;
 		convert.argumentPresets = slopmap3Presets();
+		convert.argumentPresets.push_back(argumentPreset(QStringLiteral("format-map"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Decompile to .map"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Converts a BSP back to a standard .map source file."), {QStringLiteral("-format"), QStringLiteral("map")}));
+		convert.argumentPresets.push_back(argumentPreset(QStringLiteral("format-map-bp"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Decompile to Brush Primitives .map"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Converts a BSP back to a Brush Primitives .map source file."), {QStringLiteral("-format"), QStringLiteral("map_bp")}));
+		convert.argumentPresets.push_back(argumentPreset(QStringLiteral("format-ase"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Convert to ASE model"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Converts BSP world geometry into an ASCII Scene Export (.ase) mesh."), {QStringLiteral("-format"), QStringLiteral("ase")}));
+		convert.argumentPresets.push_back(argumentPreset(QStringLiteral("format-obj"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Convert to OBJ model"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Converts BSP world geometry into a Wavefront (.obj) mesh."), {QStringLiteral("-format"), QStringLiteral("obj")}));
 		profiles.push_back(convert);
 
 		CompilerProfileDescriptor pk3 = compilerProfile(
@@ -925,6 +929,74 @@ QVector<CompilerProfileDescriptor> compilerProfileDescriptors()
 		dmap.stagedCompanionInputExtensions = {QStringLiteral("script")};
 		dmap.argumentPresets = idTech4DmapPresets();
 		profiles.push_back(dmap);
+	}
+
+	{
+		CompilerProfileDescriptor acs = compilerProfile(
+			QStringLiteral("acs-compile"),
+			QStringLiteral("acs-acc"),
+			QCoreApplication::translate("SlopStudioCompilerProfiles", "ACS script compile (ACC)"),
+			QStringLiteral("idTech1"),
+			QStringLiteral("acs"),
+			QCoreApplication::translate("SlopStudioCompilerProfiles", "ACS script (.acs)"),
+			{QStringLiteral("acs")},
+			QStringLiteral("o"),
+			QCoreApplication::translate("SlopStudioCompilerProfiles", "Compiles a Hexen/ZDoom Action Code Script (.acs) into a BEHAVIOR bytecode object (.o)."),
+			{},
+			true);
+		acs.outputArgumentStyle = CompilerOutputArgumentStyle::Positional;
+		acs.defaultOutputMode = CompilerDefaultOutputMode::DerivedFromInput;
+		profiles.push_back(acs);
+
+		CompilerProfileDescriptor q3lcc = compilerProfile(
+			QStringLiteral("q3-lcc-compile"),
+			QStringLiteral("q3-lcc"),
+			QCoreApplication::translate("SlopStudioCompilerProfiles", "Quake III QVM C compile (q3lcc)"),
+			QStringLiteral("idTech3"),
+			QStringLiteral("lcc"),
+			QCoreApplication::translate("SlopStudioCompilerProfiles", "Quake III C source (.c)"),
+			{QStringLiteral("c")},
+			QStringLiteral("asm"),
+			QCoreApplication::translate("SlopStudioCompilerProfiles", "Compiles a Quake III game-logic C translation unit into QVM assembly (.asm)."),
+			{QStringLiteral("-DQ3_VM"), QStringLiteral("-S"), QStringLiteral("-Wf-target=bytecode"), QStringLiteral("-Wf-g")},
+			true);
+		q3lcc.outputArgumentStyle = CompilerOutputArgumentStyle::Flag;
+		q3lcc.outputArgumentFlag = QStringLiteral("-o");
+		q3lcc.defaultOutputMode = CompilerDefaultOutputMode::DerivedFromInput;
+		profiles.push_back(q3lcc);
+
+		CompilerProfileDescriptor q3asm = compilerProfile(
+			QStringLiteral("q3-asm-link"),
+			QStringLiteral("q3-asm"),
+			QCoreApplication::translate("SlopStudioCompilerProfiles", "Quake III QVM link (q3asm)"),
+			QStringLiteral("idTech3"),
+			QStringLiteral("q3asm"),
+			QCoreApplication::translate("SlopStudioCompilerProfiles", "QVM linker response file (.q3asm)"),
+			{QStringLiteral("q3asm")},
+			QStringLiteral("qvm"),
+			QCoreApplication::translate("SlopStudioCompilerProfiles", "Assembles and links QVM assembly files listed in a .q3asm file into a .qvm module."),
+			{},
+			true);
+		q3asm.leadingStageArgument = QStringLiteral("-f");
+		q3asm.outputArgumentStyle = CompilerOutputArgumentStyle::Flag;
+		q3asm.outputArgumentFlag = QStringLiteral("-o");
+		q3asm.defaultOutputMode = CompilerDefaultOutputMode::DerivedFromInput;
+		profiles.push_back(q3asm);
+
+		CompilerProfileDescriptor studio = compilerProfile(
+			QStringLiteral("goldsrc-studiomdl-compile"),
+			QStringLiteral("goldsrc-studiomdl"),
+			QCoreApplication::translate("SlopStudioCompilerProfiles", "GoldSrc StudioMDL compile"),
+			QStringLiteral("GoldSrc"),
+			QStringLiteral("studiomdl"),
+			QCoreApplication::translate("SlopStudioCompilerProfiles", "GoldSrc model QC script (.qc)"),
+			{QStringLiteral("qc")},
+			QStringLiteral("mdl"),
+			QCoreApplication::translate("SlopStudioCompilerProfiles", "Compiles SMD reference meshes, animations, and a .qc script into a GoldSrc .mdl model."),
+			{},
+			true);
+		studio.defaultOutputMode = CompilerDefaultOutputMode::DeclaredBySource;
+		profiles.push_back(studio);
 	}
 
 	for (CompilerProfileDescriptor& descriptor : profiles) {

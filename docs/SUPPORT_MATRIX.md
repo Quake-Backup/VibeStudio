@@ -66,15 +66,37 @@ revision of previously imported clips. See [saved recording reviews](AUDIO_DUPLE
 The [format catalog](ASSET_FORMATS.md) separates pixel/sample/geometry import
 from metadata inspection, native export and runtime Qt availability. `asset
 formats --json` and `asset route <path> --json` expose it. Texture import filters,
-image routing and project file classification share this catalog. PK4/PKZ
-suffixes now use the ZIP reader, with its existing compression/validation limits.
+image routing and project file classification share this catalog. Archive support
+covers Folder, Quake `PACK` (`.pak`), SiN `SPAK` (`.sin`, 120-byte paths),
+ZIP/PK3/PK4/PKZ/DPK/IPK3 (including transparent Quake Live XOR-encrypted PK3
+read and optional `--quakelive-encrypted` write), Doom/WAD2/WAD3, and Doom 3 BFG
+`.resources` read and write.
 
-DDS imports a 2D base surface (BC1–BC5, RXGB, supported RGB/luminance masks and
-DX10 variants); FTX imports RGBA; SWL imports its palette and four mips. DDS/FTX
-export is uncompressed 32-bit color/alpha through the Texture Editor, `texture
-export` and `asset convert`, with normal staging and validation. DDS cubes,
-volumes, arrays and BC6/7, compressed DDS writing and native SWL output are
-unsupported. `extra-image-smoke` checks pixel oracles, round trips and bounds.
+DDS imports 2D surfaces and mipmaps (BC1–BC5, RXGB, supported RGB/luminance masks
+and DX10 variants) and exports BGRA8 (`dds`, `dds-mipmaps`), BC1/DXT1 (`dds-dxt1`)
+and BC3/DXT5 (`dds-dxt5`) with mipmaps. QOI v1.0, FTX, SiN SWL, Quake `.lmp`,
+Heretic II `.m8`/`.m32`, Quake/Half-Life `.spr` and Quake II `.sp2` all support
+import and export through the Texture Editor, `texture export` and batch `asset
+convert`. DDS cubes, volumes, arrays and BC6/7 remain unsupported.
+
+Audio and sequence codecs cover PCM/float/MS-ADPCM/IMA-ADPCM/A-law/mu-law WAV,
+Doom DMX (read/write), Doom 3 BFG `.idwav` (read/write), AIFF/AIFC (read/write),
+Creative Voice `.voc` (read), native MP3/FLAC/Vorbis decode, Opus metadata, and
+bidirectional Doom `MUS` ↔ Standard MIDI (`.mid`) conversion via `asset audio-convert`.
+Cinematics cover Quake II `.cin` and idTech `.roq` decode, inline multi-frame
+package preview, PNG/JPG/TGA/QOI+WAV export, and authoring encoders.
+Maps and inspectors add extended BSP variants (SiN v41, FBSP, FAKK, EF2!, MoHAA),
+standalone BSP → `.map` decompilation (`bsp decompile`), idTech4 `.proc` parsing
+and OBJ export (`proc inspect`/`proc export`), Doom/Hexen → UDMF 1.1 conversion
+(`map convert-udmf`), `.fontdat` read/write/preview, SFNT `.ttf`/`.otf` inspection,
+and structured binary inspectors (`.bk`, `.os`, `.crc`, `.dm2`/`.dem`/`.dm_*`,
+`.aas`, `.qvm`, `progs.dat`, `.tag`, `.skc`/`.ska`, `ENDOOM` VGA rendering,
+`BEHAVIOR`, `PNAMES`, `TEXTURE1`/`2`, `GENMIDI`, `.lit`/`.lux`, `.cm`).
+Synthetic fixture smoke tests (`package-extra-formats-smoke`,
+`texture-extra-formats-smoke`, `audio-extra-formats-smoke`,
+`model-extra-formats-smoke`, `cinematic-smoke`, `bsp-proc-udmf-smoke`,
+`idtech-assets-fontdat-smoke`) verify round-trips and bounds; real-game-corpus
+acceptance remains open.
 
 [Portable workspaces](WORKSPACES.md) save/load project, package/draft, map, code
 tabs, selected assets and active module using version-1 `.slopworkspace` JSON.

@@ -1,5 +1,6 @@
 #include "core/audio_delivery.h"
 
+#include "core/audio_extra.h"
 #include "core/audio_resample.h"
 #include "core/package_staging.h"
 
@@ -37,6 +38,10 @@ QString audioDeliveryPresetId(AudioDeliveryPreset preset)
 		return QStringLiteral("quake2");
 	case AudioDeliveryPreset::Quake3:
 		return QStringLiteral("quake3");
+	case AudioDeliveryPreset::Doom3Bfg:
+		return QStringLiteral("doom3-bfg");
+	case AudioDeliveryPreset::Aiff:
+		return QStringLiteral("aiff");
 	}
 	return {};
 }
@@ -54,14 +59,27 @@ QString audioDeliveryPresetLabel(AudioDeliveryPreset preset)
 		return QCoreApplication::translate("SlopStudioAudio", "Quake II sound effect");
 	case AudioDeliveryPreset::Quake3:
 		return QCoreApplication::translate("SlopStudioAudio", "Quake III sound effect");
+	case AudioDeliveryPreset::Doom3Bfg:
+		return QCoreApplication::translate("SlopStudioAudio", "Doom 3 BFG (.idwav)");
+	case AudioDeliveryPreset::Aiff:
+		return QCoreApplication::translate("SlopStudioAudio", "AIFF (16-bit PCM)");
 	}
 	return {};
 }
 
 bool parseAudioDeliveryPreset(const QString& id, AudioDeliveryPreset* preset)
 {
+	if (id == QStringLiteral("idwav")) {
+		if (preset) { *preset = AudioDeliveryPreset::Doom3Bfg; }
+		return true;
+	}
+	if (id == QStringLiteral("aif")) {
+		if (preset) { *preset = AudioDeliveryPreset::Aiff; }
+		return true;
+	}
 	for (const auto value : {AudioDeliveryPreset::Wav, AudioDeliveryPreset::Doom, AudioDeliveryPreset::Quake,
-	                         AudioDeliveryPreset::Quake2, AudioDeliveryPreset::Quake3}) {
+	                         AudioDeliveryPreset::Quake2, AudioDeliveryPreset::Quake3, AudioDeliveryPreset::Doom3Bfg,
+	                         AudioDeliveryPreset::Aiff}) {
 		if (id == audioDeliveryPresetId(value)) {
 			if (preset) {
 				*preset = value;
@@ -88,7 +106,9 @@ AudioDeliveryPlan planAudioDelivery(const AudioClip& clip, const AudioDeliveryOp
 	}
 	plan.wav = options.wav;
 	plan.dmx = options.preset == AudioDeliveryPreset::Doom;
-	plan.channels = options.preset == AudioDeliveryPreset::Wav ? clip.channels : 1;
+	plan.idwav = options.preset == AudioDeliveryPreset::Doom3Bfg;
+	plan.aiff = options.preset == AudioDeliveryPreset::Aiff;
+	plan.channels = (options.preset == AudioDeliveryPreset::Wav || plan.idwav || plan.aiff) ? clip.channels : 1;
 	// Original engine SFX readers require mono PCM. The Quake III reader warns
 	// for rates other than 22050 and for 8-bit samples. Presets are conservative
 	// delivery choices, not claims about every port or music path. Behaviour
@@ -111,6 +131,12 @@ AudioDeliveryPlan planAudioDelivery(const AudioClip& clip, const AudioDeliveryOp
 		plan.wav.format = AudioWavFormat::Pcm16;
 		plan.wav.markers =
 		    options.preset == AudioDeliveryPreset::Quake2 ? AudioWavMarkers::Quake : AudioWavMarkers::Standard;
+		break;
+	case AudioDeliveryPreset::Doom3Bfg:
+	case AudioDeliveryPreset::Aiff:
+		plan.sampleRate = clip.sampleRate;
+		plan.wav.format = AudioWavFormat::Pcm16;
+		plan.wav.markers = AudioWavMarkers::Omit;
 		break;
 	}
 	plan.frames = std::max<qint64>(1, audioFrameAtSampleRate(clip.frameCount(), clip.sampleRate, plan.sampleRate));
@@ -159,7 +185,9 @@ QString audioDeliveryDescription(const AudioDeliveryPlan& plan)
 	return QCoreApplication::translate("SlopStudioAudio", "%1 Hz · %2 channels · %3 · %4 frames")
 	           .arg(plan.sampleRate)
 	           .arg(plan.channels)
-	           .arg(plan.dmx ? QStringLiteral("DMX PCM8") : audioWavFormatId(plan.wav.format))
+	           .arg(plan.dmx ? QStringLiteral("DMX PCM8")
+	                         : (plan.idwav ? QStringLiteral("IDWAV PCM16")
+	                                       : (plan.aiff ? QStringLiteral("AIFF PCM16") : audioWavFormatId(plan.wav.format))))
 	           .arg(plan.frames) +
 	       (plan.markerSummary.isEmpty() ? QString() : QLatin1Char('\n') + plan.markerSummary);
 }
@@ -215,9 +243,17 @@ AudioDeliveryResult renderAudioDelivery(const AudioClip& clip, const AudioDelive
 		result.peak = std::max(result.peak, magnitude);
 		result.samplesAboveFullScale += magnitude > 1.0;
 	}
-	result.bytes = encodeAudioWav(converted, result.plan.wav, &result.error, control);
-	if (cancelled() || !result.error.isEmpty()) {
-		return result;
+	if (result.plan.idwav) {
+		result.bytes = encodeAudioIdWav(converted, &result.error, control);
+		if (cancelled() || !result.error.isEmpty()) { return result; }
+	} else if (result.plan.aiff) {
+		result.bytes = encodeAudioAiff(converted, &result.error, control);
+		if (cancelled() || !result.error.isEmpty()) { return result; }
+	} else {
+		result.bytes = encodeAudioWav(converted, result.plan.wav, &result.error, control);
+		if (cancelled() || !result.error.isEmpty()) {
+			return result;
+		}
 	}
 	if (result.plan.dmx) {
 		// DMX format 3: LE u16 format/rate, u32 padded sample count, and PCM8.
@@ -249,7 +285,9 @@ bool writeAudioDelivery(const AudioDeliveryResult& result, const QString& path, 
 	}
 	return writeAudioExportBytes(result.bytes, path,
 	                             result.plan.dmx ? QStringList{QStringLiteral("dmx"), QStringLiteral("lmp")}
-	                                             : QStringList{QStringLiteral("wav")},
+	                                             : (result.plan.idwav ? QStringList{QStringLiteral("idwav")}
+	                                                                  : (result.plan.aiff ? QStringList{QStringLiteral("aiff"), QStringLiteral("aif")}
+	                                                                                      : QStringList{QStringLiteral("wav")})),
 	                             overwrite, protectedPaths, error, dryRun);
 }
 

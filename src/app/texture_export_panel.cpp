@@ -156,14 +156,15 @@ void TextureExportPanel::updateFields()
 	const auto& profile = profiles[index]; const bool quake = profile.format == TextureExportFormat::QuakeMiptex || profile.format == TextureExportFormat::QuakeWad2;
 	const bool wal = profile.format == TextureExportFormat::Quake2Wal, patch = profile.format == TextureExportFormat::DoomPatch;
 	const bool swl = profile.format == TextureExportFormat::SinSwl, quake2Sprite = profile.format == TextureExportFormat::Quake2Sprite;
+	const bool m8 = profile.format == TextureExportFormat::Heretic2M8, m32 = profile.format == TextureExportFormat::Heretic2M32;
 	const bool halfLifeSprite = profile.format == TextureExportFormat::HalfLifeSprite, idspSprite = profile.format == TextureExportFormat::QuakeSprite || halfLifeSprite;
-	const bool ownPalette = swl || halfLifeSprite || profile.format == TextureExportFormat::HalfLifeMiptex || profile.format == TextureExportFormat::HalfLifeWad3;
+	const bool ownPalette = swl || m8 || halfLifeSprite || profile.format == TextureExportFormat::HalfLifeMiptex || profile.format == TextureExportFormat::HalfLifeWad3;
 	m_description->setText(profile.description);
 	const auto visible = [this](QWidget* field, bool show) { m_form->setRowVisible(field, show); };
 	visible(m_matte, m_alpha->currentData() == QStringLiteral("matte")); visible(m_threshold, m_alpha->currentData() == QStringLiteral("threshold"));
 	const bool selectedPalette = profile.indexed && (!ownPalette || m_storedPalette->currentData() == QStringLiteral("selected"));
 	visible(m_dither, profile.indexed); visible(m_generated, selectedPalette); visible(m_filter, profile.mipmapped); visible(m_fullbright, quake);
-	visible(m_name, profile.mipmapped || quake2Sprite); visible(m_animation, wal || swl); visible(m_flags, wal || swl); visible(m_contents, wal || swl); visible(m_value, wal || swl);
+	visible(m_name, profile.mipmapped || m32 || quake2Sprite); visible(m_animation, wal || swl || m8 || m32); visible(m_flags, wal || swl || m8 || m32); visible(m_contents, wal || swl || m8 || m32); visible(m_value, wal || swl || m8 || m32);
 	visible(m_spriteType, idspSprite); visible(m_spriteTexture, halfLifeSprite); visible(m_randomSync, idspSprite); visible(m_storedPalette, ownPalette);
 	visible(m_centered, profile.frames); visible(m_left, patch || (profile.frames && !m_centered->isChecked())); visible(m_top, patch || (profile.frames && !m_centered->isChecked()));
 	visible(m_doomSprite, patch); visible(m_wall, patch && !m_doomSprite->isChecked());
@@ -196,7 +197,9 @@ void TextureExportPanel::showResult(const TextureExportResult& result, const IdT
 	const bool ownPalette = !result.embeddedPalette.isEmpty() && options.imagePalette;
 	if (ownPalette) { lines << QCoreApplication::translate("SlopStudioTextureExport", "Palette: built from the image and stored with it."); }
 	else if (options.format != TextureExportFormat::Png && options.format != TextureExportFormat::Targa && options.format != TextureExportFormat::Dds &&
-		options.format != TextureExportFormat::DdsMipmapped && options.format != TextureExportFormat::Ftx) {
+		options.format != TextureExportFormat::DdsMipmapped && options.format != TextureExportFormat::DdsDxt1 &&
+		options.format != TextureExportFormat::DdsDxt5 && options.format != TextureExportFormat::Ftx &&
+		options.format != TextureExportFormat::Heretic2M32 && options.format != TextureExportFormat::Qoi) {
 		lines << idTechPaletteSummaryLines(palette);
 		if (result.preservedIndices) { lines << QCoreApplication::translate("SlopStudioTextureExport", "Matching source indices preserved."); }
 	}

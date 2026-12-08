@@ -884,6 +884,84 @@ QVector<BuildPipelineDescriptor> buildPipelineDescriptors()
 					false,
 					true),
 			}),
+		pipelineDescriptor(
+			QStringLiteral("quake2-full"),
+			QCoreApplication::translate("SlopStudioBuildPipeline", "Quake II full compile"),
+			QStringLiteral("idTech2"),
+			QCoreApplication::translate("SlopStudioBuildPipeline", "Compiles a Quake II IBSP38 map through SlopMap2 (-q2bsp), visibility, and lighting."),
+			{QStringLiteral("map")},
+			QStringLiteral("bsp"),
+			{
+				pipelineStage(QStringLiteral("qbsp"), QStringLiteral("slopmap2-bsp"), QCoreApplication::translate("SlopStudioBuildPipeline", "QBSP (Quake II)"), QCoreApplication::translate("SlopStudioBuildPipeline", "Compiles the .map into a Quake II IBSP38."), QString(), false, true, {QStringLiteral("-q2bsp")}),
+				pipelineStage(QStringLiteral("vis"), QStringLiteral("slopmap2-vis"), QCoreApplication::translate("SlopStudioBuildPipeline", "VIS"), QCoreApplication::translate("SlopStudioBuildPipeline", "Computes Quake II visibility."), QStringLiteral("qbsp"), true, true),
+				pipelineStage(QStringLiteral("light"), QStringLiteral("slopmap2-light"), QCoreApplication::translate("SlopStudioBuildPipeline", "LIGHT"), QCoreApplication::translate("SlopStudioBuildPipeline", "Computes Quake II lightmaps."), QStringLiteral("vis"), true, true),
+			}),
+		pipelineDescriptor(
+			QStringLiteral("quake2-fast"),
+			QCoreApplication::translate("SlopStudioBuildPipeline", "Quake II fast iteration"),
+			QStringLiteral("idTech2"),
+			QCoreApplication::translate("SlopStudioBuildPipeline", "Fast Quake II IBSP38 compile skipping VIS by default."),
+			{QStringLiteral("map")},
+			QStringLiteral("bsp"),
+			{
+				pipelineStage(QStringLiteral("qbsp"), QStringLiteral("slopmap2-bsp"), QCoreApplication::translate("SlopStudioBuildPipeline", "QBSP (Quake II)"), QCoreApplication::translate("SlopStudioBuildPipeline", "Compiles the .map into a Quake II IBSP38."), QString(), false, true, {QStringLiteral("-q2bsp")}),
+				pipelineStage(QStringLiteral("vis"), QStringLiteral("slopmap2-vis"), QCoreApplication::translate("SlopStudioBuildPipeline", "VIS"), QCoreApplication::translate("SlopStudioBuildPipeline", "Visibility processing, disabled by default for fast iteration."), QStringLiteral("qbsp"), true, false),
+				pipelineStage(QStringLiteral("light"), QStringLiteral("slopmap2-light"), QCoreApplication::translate("SlopStudioBuildPipeline", "LIGHT"), QCoreApplication::translate("SlopStudioBuildPipeline", "Computes Quake II lightmaps."), QStringLiteral("vis"), true, true),
+			}),
+		pipelineDescriptor(
+			QStringLiteral("halflife-full"),
+			QCoreApplication::translate("SlopStudioBuildPipeline", "Half-Life BSP30 full compile"),
+			QStringLiteral("GoldSrc"),
+			QCoreApplication::translate("SlopStudioBuildPipeline", "Compiles a Half-Life / GoldSrc BSP30 map through SlopMap2 (-hlbsp), visibility, and lighting."),
+			{QStringLiteral("map")},
+			QStringLiteral("bsp"),
+			{
+				pipelineStage(QStringLiteral("qbsp"), QStringLiteral("slopmap2-bsp"), QCoreApplication::translate("SlopStudioBuildPipeline", "QBSP (Half-Life)"), QCoreApplication::translate("SlopStudioBuildPipeline", "Compiles the .map into a Half-Life BSP30."), QString(), false, true, {QStringLiteral("-hlbsp")}),
+				pipelineStage(QStringLiteral("vis"), QStringLiteral("slopmap2-vis"), QCoreApplication::translate("SlopStudioBuildPipeline", "VIS"), QCoreApplication::translate("SlopStudioBuildPipeline", "Computes visibility."), QStringLiteral("qbsp"), true, true),
+				pipelineStage(QStringLiteral("light"), QStringLiteral("slopmap2-light"), QCoreApplication::translate("SlopStudioBuildPipeline", "LIGHT"), QCoreApplication::translate("SlopStudioBuildPipeline", "Computes RGB lightmaps."), QStringLiteral("vis"), true, true),
+			}),
+		pipelineDescriptor(
+			QStringLiteral("hexen2-full"),
+			QCoreApplication::translate("SlopStudioBuildPipeline", "Hexen II full compile"),
+			QStringLiteral("idTech2"),
+			QCoreApplication::translate("SlopStudioBuildPipeline", "Compiles a Hexen II BSP map through SlopMap2 (-hexen2), visibility, and lighting."),
+			{QStringLiteral("map")},
+			QStringLiteral("bsp"),
+			{
+				pipelineStage(QStringLiteral("qbsp"), QStringLiteral("slopmap2-bsp"), QCoreApplication::translate("SlopStudioBuildPipeline", "QBSP (Hexen II)"), QCoreApplication::translate("SlopStudioBuildPipeline", "Compiles the .map into a Hexen II BSP."), QString(), false, true, {QStringLiteral("-hexen2")}),
+				pipelineStage(QStringLiteral("vis"), QStringLiteral("slopmap2-vis"), QCoreApplication::translate("SlopStudioBuildPipeline", "VIS"), QCoreApplication::translate("SlopStudioBuildPipeline", "Computes visibility."), QStringLiteral("qbsp"), true, true),
+				pipelineStage(QStringLiteral("light"), QStringLiteral("slopmap2-light"), QCoreApplication::translate("SlopStudioBuildPipeline", "LIGHT"), QCoreApplication::translate("SlopStudioBuildPipeline", "Computes lighting."), QStringLiteral("vis"), true, true),
+			}),
+		pipelineDescriptor(
+			QStringLiteral("doom-acs"),
+			QCoreApplication::translate("SlopStudioBuildPipeline", "Doom/Hexen ACS script (ACC)"),
+			QStringLiteral("idTech1"),
+			QCoreApplication::translate("SlopStudioBuildPipeline", "Compiles a Hexen or ZDoom .acs script into a BEHAVIOR bytecode object (.o)."),
+			{QStringLiteral("acs")},
+			QStringLiteral("o"),
+			{
+				pipelineStage(QStringLiteral("acs"), QStringLiteral("acs-compile"), QCoreApplication::translate("SlopStudioBuildPipeline", "ACS"), QCoreApplication::translate("SlopStudioBuildPipeline", "Compiles .acs source into ACS bytecode."), QString(), false, true),
+			}),
+		pipelineDescriptor(
+			QStringLiteral("quake3-qvm"),
+			QCoreApplication::translate("SlopStudioBuildPipeline", "Quake III QVM link (q3asm)"),
+			QStringLiteral("idTech3"),
+			QCoreApplication::translate("SlopStudioBuildPipeline", "Links Quake III QVM assembly units into a .qvm game module."),
+			{QStringLiteral("q3asm")},
+			QStringLiteral("qvm"),
+			{
+				pipelineStage(QStringLiteral("q3asm"), QStringLiteral("q3-asm-link"), QCoreApplication::translate("SlopStudioBuildPipeline", "Q3ASM"), QCoreApplication::translate("SlopStudioBuildPipeline", "Assembles and links .qvm bytecode."), QString(), false, true),
+			}),
+		pipelineDescriptor(
+			QStringLiteral("goldsrc-model"),
+			QCoreApplication::translate("SlopStudioBuildPipeline", "GoldSrc model compile (StudioMDL)"),
+			QStringLiteral("GoldSrc"),
+			QCoreApplication::translate("SlopStudioBuildPipeline", "Compiles a GoldSrc .qc script and SMD meshes into a .mdl studio model."),
+			{QStringLiteral("qc")},
+			QStringLiteral("mdl"),
+			{
+				pipelineStage(QStringLiteral("studiomdl"), QStringLiteral("goldsrc-studiomdl-compile"), QCoreApplication::translate("SlopStudioBuildPipeline", "StudioMDL"), QCoreApplication::translate("SlopStudioBuildPipeline", "Compiles the .qc model script."), QString(), false, true),
+			}),
 	};
 }
 

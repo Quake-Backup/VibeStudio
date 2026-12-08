@@ -4155,3 +4155,20 @@ shortcut are not yet wired; this route remains Partial. See the
 - `map merge-patches <map> --patch ID ...|--object patch:ID ... [--tolerance N] --output <path> [--dry-run] [--overwrite] [--json]`
   merges 2 to 16 adjacent patches sharing a boundary edge within tolerance
   while preserving the first patch's facing and Quake III's 31-point limit.
+
+### Extended filetype inspection, conversion, decompilation and encoding
+
+- `package save-as <source> <output> [--format pak|sin|zip|pk3|wad|resources] [--quakelive-encrypted] [--compression store|fast|default|best] [--manifest <file>] [--dry-run] [--overwrite] [--json]`
+  now supports SiN SPAK (`.sin`), Doom 3 BFG `.resources`, and optional Quake Live XOR-encrypted `.pk3` output in addition to PAK, ZIP, PK3, and PWAD.
+- `asset convert <package> --output <dir> [--format <profile>] [--entry <path> ...] [--crop x,y,w,h] [--resize WxH] [--palette <mode>] [--quality N] [--dither] [--alpha-threshold N] [--no-protect-fullbright] [--mip-level N] [--all-mips] [--texture-name NAME] [--no-embed-palette] [--dry-run] [--overwrite] [--json]`
+  accepts both Qt raster formats and every native idTech texture profile (`qoi`, `tga`, `pcx`, `dds`, `dds-dxt1`, `dds-dxt5`, `ftx`, `quake2-wal`, `quake-lmp`, `quake-miptex`, `heretic2-m8`, `heretic2-m32`, `sin-swl`, `quake-spr`, `halflife-spr`, `quake2-sp2`, Doom flats/patches).
+- `asset cinematic-inspect <file.cin|roq> [--json]` inspects Quake II `.cin` and idTech `.roq` dimensions, frame count, frame rate, duration, and audio format.
+- `asset cinematic-export <file.cin|roq> --output <dir> [--format png|jpg|tga|qoi] [--prefix NAME] [--max-frames N] [--no-audio] [--dry-run] [--overwrite] [--json]` exports decoded cinematic frames and optional WAV audio.
+- `asset cinematic-encode <frames-dir> --output <file.cin|roq> [--format cin|roq] [--fps N] [--audio <file.wav>] [--dither] [--dry-run] [--overwrite] [--json]` encodes sorted image frames (and optional WAV audio) to `.cin` or `.roq`.
+- `asset font-inspect <file.fontdat|ttf|otf> [--atlas <image>] [--preview <out.png>] [--dry-run] [--overwrite] [--json]` inspects OpenJK/Q3 `.fontdat` and SFNT `.ttf`/`.otf` fonts and optionally writes a specimen/glyph-grid PNG preview.
+- `asset audio-convert <input> --output <file> [--format wav|dmx|idwav|aiff|mid|mus] [--dry-run] [--overwrite] [--json]` converts standalone audio files (WAV/ADPCM/A-law/mu-law, DMX, Doom 3 BFG `.idwav`, AIFF/AIFC, Creative VOC, MP3, FLAC, Vorbis) to WAV, DMX, IDWAV, or AIFF, and converts bidirectionally between Doom DMX `MUS` and Standard MIDI (`.mid`).
+- `bsp decompile <file.bsp> --output <file.map> [--mode best|geomonly|entities|hull] [--dry-run] [--overwrite] [--json]` decompiles Quake, Half-Life, Quake II, SiN, Quake III, QFusion, and Ritual BSPs into best-effort `.map` files.
+- `proc inspect <file.proc> [--json]` inspects an idTech4 precompiled `.proc` (`mapProcFile003`/`004`) file's models, surfaces, areas, portals, nodes, shadow models, bounds, and materials.
+- `proc export <file.proc> --output <file.obj> [--dry-run] [--overwrite] [--json]` exports an idTech4 `.proc` file's render geometry to Wavefront OBJ.
+- `map convert-udmf <file.wad> [--map E1M1] --output <TEXTMAP.txt> [--namespace doom|hexen|heretic|strife|zdoom] [--dry-run] [--overwrite] [--json]` converts a Doom or Hexen binary WAD map into UDMF 1.1 `TEXTMAP` text.
+- `model convert <input> --output <file> [--format mdl|md2|md3|mdc|obj|md5mesh|md5anim|iqm|ase|mds|lwo|gltf|glb] [--frame N] [--dry-run] [--overwrite] [--json]` decodes any supported model (including `md4`, `tan`, `skb`, `skd`, and `blwo`) and writes any supported output format.

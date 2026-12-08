@@ -1,5 +1,8 @@
 #include "core/idtech_image.h"
+#include "core/cinematic.h"
 #include "core/extra_image.h"
+#include "core/fontdat.h"
+#include "core/idtech_assets.h"
 #include <QHash>
 
 #include "core/package_archive.h"
@@ -2509,6 +2512,18 @@ QString idTechImageFormatId(IdTechImageFormat format)
 		return QStringLiteral("doom-colormap");
 	case IdTechImageFormat::Raw:
 		return QStringLiteral("raw-indexed");
+	case IdTechImageFormat::Qoi:
+		return QStringLiteral("qoi");
+	case IdTechImageFormat::Cin:
+		return QStringLiteral("cin");
+	case IdTechImageFormat::Roq:
+		return QStringLiteral("roq");
+	case IdTechImageFormat::FontDat:
+		return QStringLiteral("fontdat");
+	case IdTechImageFormat::Font:
+		return QStringLiteral("font");
+	case IdTechImageFormat::Endoom:
+		return QStringLiteral("endoom");
 	case IdTechImageFormat::Unknown:
 		break;
 	}
@@ -2553,6 +2568,18 @@ QString idTechImageFormatDisplayName(IdTechImageFormat format)
 		return QCoreApplication::translate("SlopStudioIdTechImage", "Doom colormap lump");
 	case IdTechImageFormat::Raw:
 		return QCoreApplication::translate("SlopStudioIdTechImage", "Raw indexed data");
+	case IdTechImageFormat::Qoi:
+		return QCoreApplication::translate("SlopStudioIdTechImage", "QOI image");
+	case IdTechImageFormat::Cin:
+		return QCoreApplication::translate("SlopStudioIdTechImage", "Quake II CIN cinematic");
+	case IdTechImageFormat::Roq:
+		return QCoreApplication::translate("SlopStudioIdTechImage", "id ROQ cinematic");
+	case IdTechImageFormat::FontDat:
+		return QCoreApplication::translate("SlopStudioIdTechImage", "idTech FONTDAT bitmap font");
+	case IdTechImageFormat::Font:
+		return QCoreApplication::translate("SlopStudioIdTechImage", "TrueType / OpenType font");
+	case IdTechImageFormat::Endoom:
+		return QCoreApplication::translate("SlopStudioIdTechImage", "Doom ENDOOM VGA screen");
 	case IdTechImageFormat::Unknown:
 		break;
 	}
@@ -2966,6 +2993,12 @@ IdTechImageFormat detectIdTechImageFormat(const QString& virtualPath, const QByt
 	}
 
 	if (bytes.startsWith("DDS ")) { return IdTechImageFormat::Dds; }
+	if (bytes.startsWith("qoif") || pathSuffix(virtualPath) == QStringLiteral("qoi")) { return IdTechImageFormat::Qoi; }
+	if (looksLikeRoqCinematic(bytes) || pathSuffix(virtualPath) == QStringLiteral("roq")) { return IdTechImageFormat::Roq; }
+	if (pathSuffix(virtualPath) == QStringLiteral("cin") && looksLikeCinCinematic(virtualPath, bytes)) { return IdTechImageFormat::Cin; }
+	if (isFontDatPath(virtualPath)) { return IdTechImageFormat::FontDat; }
+	if (pathSuffix(virtualPath) == QStringLiteral("ttf") || pathSuffix(virtualPath) == QStringLiteral("otf") || looksLikeSfntFont(bytes)) { return IdTechImageFormat::Font; }
+	if (isEndoomPath(virtualPath) && bytes.size() == 4000) { return IdTechImageFormat::Endoom; }
 	// These formats have no magic. The suffix selects a strict bounded decoder.
 	if (pathSuffix(virtualPath) == QStringLiteral("dds")) { return IdTechImageFormat::Dds; }
 	if (pathSuffix(virtualPath) == QStringLiteral("ftx")) { return IdTechImageFormat::Ftx; }
@@ -3103,7 +3136,13 @@ IdTechImageDecodeResult decodeIdTechImage(const QString& virtualPath, const QByt
 	case IdTechImageFormat::Dds:
 	case IdTechImageFormat::Ftx:
 	case IdTechImageFormat::SinSwl:
-		result = decodeExtraImage(result.format, bytes, context);
+	case IdTechImageFormat::Qoi:
+	case IdTechImageFormat::Cin:
+	case IdTechImageFormat::Roq:
+	case IdTechImageFormat::FontDat:
+	case IdTechImageFormat::Font:
+	case IdTechImageFormat::Endoom:
+		result = decodeExtraImage(result.format, bytes, context, virtualPath);
 		break;
 	case IdTechImageFormat::Targa:
 		decodeTarga(bytes, &result, budget);

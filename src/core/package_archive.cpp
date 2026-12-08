@@ -1,6 +1,7 @@
 #include "core/package_archive.h"
 
 #include "core/deflate.h"
+#include "core/package_quakelive.h"
 #include "core/package_snapshot_p.h"
 #include "core/package_protection_p.h"
 #include "core/package_index_p.h"
@@ -26,6 +27,8 @@ namespace {
 
 constexpr int kMaximumPackageVirtualPathLength = 4096;
 constexpr quint32 kPakSignature = 0x4b434150; // PACK
+constexpr quint32 kSinSignature = 0x4b415053; // SPAK
+constexpr quint32 kResourcesMagicBe = 0xd000000du; // Doom 3 BFG .resources (big-endian)
 
 // PKWARE .ZIP File Format Specification (APPNOTE.TXT), sections 4.3.6 - 4.3.16.
 // https://pkware.cachefly.net/webdocs/casestudies/APPNOTE.TXT
@@ -84,13 +87,19 @@ PackageArchiveFormat formatFromExtension(const QString& fileName)
 	if (ext == QStringLiteral("pak")) {
 		return PackageArchiveFormat::Pak;
 	}
+	if (ext == QStringLiteral("sin")) {
+		return PackageArchiveFormat::Sin;
+	}
+	if (ext == QStringLiteral("resources")) {
+		return PackageArchiveFormat::Resources;
+	}
 	if (ext == QStringLiteral("wad") || ext == QStringLiteral("wad2") || ext == QStringLiteral("wad3")) {
 		return PackageArchiveFormat::Wad;
 	}
-	if (ext == QStringLiteral("pk3")) {
+	if (ext == QStringLiteral("pk3") || ext == QStringLiteral("ipk3")) {
 		return PackageArchiveFormat::Pk3;
 	}
-	if (ext == QStringLiteral("zip") || ext == QStringLiteral("pk4") || ext == QStringLiteral("pkz")) {
+	if (ext == QStringLiteral("zip") || ext == QStringLiteral("pk4") || ext == QStringLiteral("pkz") || ext == QStringLiteral("dpk")) {
 		return PackageArchiveFormat::Zip;
 	}
 	return PackageArchiveFormat::Unknown;
@@ -125,6 +134,18 @@ quint32 readLe32(const QByteArray& data, qsizetype offset)
 	return static_cast<quint32>(bytes[0] | (bytes[1] << 8) | (bytes[2] << 16) | (bytes[3] << 24));
 }
 
+quint32 readBe32(const QByteArray& data, qsizetype offset)
+{
+	if (offset < 0 || offset + 4 > data.size()) {
+		return 0;
+	}
+	const auto* bytes = reinterpret_cast<const uchar*>(data.constData() + offset);
+	return (static_cast<quint32>(bytes[0]) << 24)
+		| (static_cast<quint32>(bytes[1]) << 16)
+		| (static_cast<quint32>(bytes[2]) << 8)
+		| static_cast<quint32>(bytes[3]);
+}
+
 qint32 readSignedLe32(const QByteArray& data, qsizetype offset)
 {
 	return static_cast<qint32>(readLe32(data, offset));
@@ -156,24 +177,39 @@ QString entryTypeHint(const QString& virtualPath, PackageEntryKind kind)
 	}
 
 	static const QStringList kTextExtensions = {
-		QStringLiteral("txt"), QStringLiteral("cfg"), QStringLiteral("shader"), QStringLiteral("map"),
-		QStringLiteral("def"), QStringLiteral("json"), QStringLiteral("xml"), QStringLiteral("log"), QStringLiteral("vprefab"),
+		QStringLiteral("txt"), QStringLiteral("cfg"), QStringLiteral("shader"), QStringLiteral("mtr"), QStringLiteral("map"),
+		QStringLiteral("proc"), QStringLiteral("cm"), QStringLiteral("def"), QStringLiteral("fgd"), QStringLiteral("ent"),
+		QStringLiteral("qc"), QStringLiteral("skin"), QStringLiteral("arena"), QStringLiteral("bot"), QStringLiteral("menu"),
+		QStringLiteral("json"), QStringLiteral("xml"), QStringLiteral("log"), QStringLiteral("vprefab"),
 	};
 	static const QStringList kImageExtensions = {
-		QStringLiteral("png"), QStringLiteral("jpg"), QStringLiteral("jpeg"), QStringLiteral("tga"),
-		QStringLiteral("pcx"), QStringLiteral("wal"), QStringLiteral("mip"), QStringLiteral("lmp"),
+		QStringLiteral("png"), QStringLiteral("jpg"), QStringLiteral("jpeg"), QStringLiteral("tga"), QStringLiteral("bmp"),
+		QStringLiteral("gif"), QStringLiteral("tif"), QStringLiteral("tiff"), QStringLiteral("webp"), QStringLiteral("qoi"),
+		QStringLiteral("pcx"), QStringLiteral("wal"), QStringLiteral("swl"), QStringLiteral("m8"), QStringLiteral("m32"),
+		QStringLiteral("mip"), QStringLiteral("lmp"), QStringLiteral("dds"), QStringLiteral("ftx"), QStringLiteral("spr"),
+		QStringLiteral("sp2"), QStringLiteral("spr2"),
 	};
 	static const QStringList kAudioExtensions = {
-		QStringLiteral("wav"), QStringLiteral("ogg"), QStringLiteral("mp3"),
+		QStringLiteral("wav"), QStringLiteral("idwav"), QStringLiteral("ogg"), QStringLiteral("mp3"),
+		QStringLiteral("flac"), QStringLiteral("opus"), QStringLiteral("dmx"), QStringLiteral("aif"),
+		QStringLiteral("aiff"), QStringLiteral("voc"), QStringLiteral("mus"), QStringLiteral("mid"), QStringLiteral("midi"),
 	};
 	static const QStringList kModelExtensions = {
-		QStringLiteral("obj"),
+		QStringLiteral("obj"), QStringLiteral("gltf"), QStringLiteral("glb"),
 		QStringLiteral("mdl"), QStringLiteral("md2"), QStringLiteral("md3"), QStringLiteral("mdc"),
-		QStringLiteral("mdr"), QStringLiteral("iqm"), QStringLiteral("md5mesh"), QStringLiteral("md5anim"),
+		QStringLiteral("md4"), QStringLiteral("mdr"), QStringLiteral("iqm"), QStringLiteral("md5mesh"), QStringLiteral("md5anim"),
 		QStringLiteral("mds"), QStringLiteral("mdm"), QStringLiteral("mdx"), QStringLiteral("glm"),
-		QStringLiteral("gla"), QStringLiteral("lwo"), QStringLiteral("ase"), QStringLiteral("fm"),
+		QStringLiteral("gla"), QStringLiteral("skb"), QStringLiteral("skd"), QStringLiteral("tan"),
+		QStringLiteral("lwo"), QStringLiteral("blwo"), QStringLiteral("ase"), QStringLiteral("fm"),
 		QStringLiteral("kvx"),
 	};
+	static const QStringList kVideoExtensions = {
+		QStringLiteral("cin"), QStringLiteral("roq"), QStringLiteral("bik"), QStringLiteral("ogv"),
+		QStringLiteral("mp4"), QStringLiteral("mkv"), QStringLiteral("avi"), QStringLiteral("webm"),
+	};
+	if (kVideoExtensions.contains(ext)) {
+		return QStringLiteral("video/%1").arg(ext);
+	}
 
 	if (kTextExtensions.contains(ext)) {
 		return QStringLiteral("text/%1").arg(ext);
@@ -609,6 +645,8 @@ bool PackageArchive::load(const QString& path, QString* error, const PackageRead
 	addCandidate(sniffed);
 	addCandidate(byExtension);
 	addCandidate(PackageArchiveFormat::Pak);
+	addCandidate(PackageArchiveFormat::Sin);
+	addCandidate(PackageArchiveFormat::Resources);
 	addCandidate(PackageArchiveFormat::Wad);
 	addCandidate(PackageArchiveFormat::Zip);
 
@@ -628,6 +666,12 @@ bool PackageArchive::load(const QString& path, QString* error, const PackageRead
 		switch (candidate) {
 		case PackageArchiveFormat::Pak:
 			attempted = loadPak(absolutePath, &attemptError);
+			break;
+		case PackageArchiveFormat::Sin:
+			attempted = loadSin(absolutePath, &attemptError);
+			break;
+		case PackageArchiveFormat::Resources:
+			attempted = loadResources(absolutePath, &attemptError);
 			break;
 		case PackageArchiveFormat::Wad:
 			attempted = loadWad(absolutePath, &attemptError);
@@ -677,6 +721,7 @@ void PackageArchive::clear()
 	m_sourceSizeBytes = -1;
 	m_sourceModifiedUtc = {};
 	m_wadMagic.clear();
+	m_quakeLiveEncrypted = false;
 	m_fileIdentity.reset();
 	m_folderIdentities.clear();
 	m_resolvedRoot.clear();
@@ -754,6 +799,7 @@ bool PackageArchive::loadSnapshot(std::shared_ptr<const PackageArchiveReader> re
 }
 
 QString PackageArchive::wadMagic() const { return m_wadMagic; }
+bool PackageArchive::isQuakeLiveEncrypted() const { return m_quakeLiveEncrypted; }
 std::shared_ptr<const PackageArchiveReader> PackageArchive::snapshotReader() const { return m_snapshotReader; }
 PackageIndexUsage PackageArchive::indexUsage() const { return {m_indexEntries, m_indexMetadataBytes, m_indexFingerprintBytes}; }
 
@@ -1044,74 +1090,92 @@ bool PackageArchive::loadFolder(const QString& path, QString* error)
 
 // idTech2 PACK layout: "PACK", int32 directory offset, int32 directory length,
 // then 64-byte records of { char name[56]; int32 offset; int32 size; }.
+// SiN SPAK layout (PakFu `src/pak/pak_archive.cpp`, rev 13111e4): "SPAK",
+// int32 directory offset, int32 directory length, then 128-byte records of
+// { char name[120]; int32 offset; int32 size; }.
 // Documented by the Quake source release and the Quake Standards Group PAK
 // specification (https://quakewiki.org/wiki/.pak).
 bool PackageArchive::loadPak(const QString& path, QString* error)
+{
+	return loadPakLayout(path, false, error);
+}
+
+bool PackageArchive::loadSin(const QString& path, QString* error)
+{
+	return loadPakLayout(path, true, error);
+}
+
+bool PackageArchive::loadPakLayout(const QString& path, bool sinLayout, QString* error)
 {
 	if (error) {
 		error->clear();
 	}
 
+	const quint32 expectedSignature = sinLayout ? kSinSignature : kPakSignature;
+	const int recordSize = sinLayout ? 128 : 64;
+	const int nameBytes = sinLayout ? 120 : 56;
+	const QString label = sinLayout ? QStringLiteral("SiN SPAK") : QStringLiteral("PAK");
+
 	PackageContentDevice file(m_fileIdentity, m_loadControl);
 	if (!file.open(QIODevice::ReadOnly)) {
 		if (error) {
-			*error = QCoreApplication::translate("SlopStudioPackageArchive", "Unable to open PAK file %1: %2").arg(QDir::toNativeSeparators(path), file.errorString());
+			*error = QCoreApplication::translate("SlopStudioPackageArchive", "Unable to open %1 file %2: %3").arg(label, QDir::toNativeSeparators(path), file.errorString());
 		}
 		return false;
 	}
 
 	const QByteArray header = file.read(12);
-	if (header.size() != 12 || readLe32(header, 0) != kPakSignature) {
+	if (header.size() != 12 || readLe32(header, 0) != expectedSignature) {
 		if (error) {
-			*error = QCoreApplication::translate("SlopStudioPackageArchive", "Invalid PAK header.");
+			*error = QCoreApplication::translate("SlopStudioPackageArchive", "Invalid %1 header.").arg(label);
 		}
 		return false;
 	}
 
 	const qint32 directoryOffset = readSignedLe32(header, 4);
 	const qint32 directoryLength = readSignedLe32(header, 8);
-	if (directoryOffset < 12 || directoryLength < 0 || directoryLength % 64 != 0 || static_cast<qint64>(directoryOffset) + directoryLength > file.size()) {
+	if (directoryOffset < 12 || directoryLength < 0 || directoryLength % recordSize != 0 || static_cast<qint64>(directoryOffset) + directoryLength > file.size()) {
 		if (error) {
-			*error = QCoreApplication::translate("SlopStudioPackageArchive", "Invalid PAK directory.");
+			*error = QCoreApplication::translate("SlopStudioPackageArchive", "Invalid %1 directory.").arg(label);
 		}
 		return false;
 	}
 
 	if (!file.seek(directoryOffset)) {
 		if (error) {
-			*error = QCoreApplication::translate("SlopStudioPackageArchive", "Unable to seek to PAK directory.");
+			*error = QCoreApplication::translate("SlopStudioPackageArchive", "Unable to seek to %1 directory.").arg(label);
 		}
 		return false;
 	}
 
 	// Parse into a local list so a truncated directory cannot publish a partial
-	// entry set under a PAK format tag.
+	// entry set under a PAK/SPAK format tag.
 	QVector<PackageEntry> parsed;
-	const int count = directoryLength / 64;
+	const int count = directoryLength / recordSize;
 	if (!accountIndex(count, directoryLength, error)) { return false; }
 	for (int index = 0; index < count; ++index) {
-		if (m_loadControl.progress && index % 64 == 0) { m_loadControl.progress(QCoreApplication::translate("SlopStudioPackageArchive", "Indexing %1").arg(path), qint64(index) * 64, directoryLength); }
+		if (m_loadControl.progress && index % 64 == 0) { m_loadControl.progress(QCoreApplication::translate("SlopStudioPackageArchive", "Indexing %1").arg(path), qint64(index) * recordSize, directoryLength); }
 		if (!accountIndex(0, 0, error)) { return false; }
-		const QByteArray record = file.read(64);
-		if (record.size() != 64) {
+		const QByteArray record = file.read(recordSize);
+		if (record.size() != recordSize) {
 			if (error) {
-				*error = QCoreApplication::translate("SlopStudioPackageArchive", "Unable to read PAK directory record.");
+				*error = QCoreApplication::translate("SlopStudioPackageArchive", "Unable to read %1 directory record.").arg(label);
 			}
 			return false;
 		}
 
-		const QString rawName = fixedLatin1String(record.constData(), 56);
+		const QString rawName = fixedLatin1String(record.constData(), nameBytes);
 		if (!accountIndexPath(rawName, error)) { return false; }
 		const PackageVirtualPath normalized = normalizePackageVirtualPath(rawName, false);
 		if (!normalized.isSafe()) {
-			if (!addWarning(rawName.trimmed(), QCoreApplication::translate("SlopStudioPackageArchive", "Skipped unsafe PAK entry: %1").arg(packagePathIssueDisplayName(normalized.issue)), true, error)) { return false; }
+			if (!addWarning(rawName.trimmed(), QCoreApplication::translate("SlopStudioPackageArchive", "Skipped unsafe %1 entry: %2").arg(label, packagePathIssueDisplayName(normalized.issue)), true, error)) { return false; }
 			continue;
 		}
 
-		const qint32 dataOffset = readSignedLe32(record, 56);
-		const qint32 dataSize = readSignedLe32(record, 60);
+		const qint32 dataOffset = readSignedLe32(record, nameBytes);
+		const qint32 dataSize = readSignedLe32(record, nameBytes + 4);
 		if (dataOffset < 0 || dataSize < 0 || static_cast<qint64>(dataOffset) + dataSize > file.size()) {
-			if (!addWarning(normalized.normalizedPath, QCoreApplication::translate("SlopStudioPackageArchive", "Skipped PAK entry with invalid offset or size."), true, error)) { return false; }
+			if (!addWarning(normalized.normalizedPath, QCoreApplication::translate("SlopStudioPackageArchive", "Skipped %1 entry with invalid offset or size.").arg(label), true, error)) { return false; }
 			continue;
 		}
 
@@ -1129,7 +1193,144 @@ bool PackageArchive::loadPak(const QString& path, QString* error)
 		parsed.push_back(entry);
 	}
 
-	m_format = PackageArchiveFormat::Pak;
+	m_format = sinLayout ? PackageArchiveFormat::Sin : PackageArchiveFormat::Pak;
+	m_sourcePath = QFileInfo(path).absoluteFilePath();
+	const QString sourceId = QFileInfo(m_sourcePath).fileName();
+	for (PackageEntry& entry : parsed) {
+		entry.sourceArchiveId = sourceId;
+	}
+	m_entries = parsed;
+	return true;
+}
+
+// Doom 3 BFG Edition `.resources` archive format: big-endian 12-byte header
+// { uint32 magic = 0xD000000D; uint32 tocOffset; uint32 tocSize; }, then a
+// table of contents starting with big-endian uint32 numFiles followed by
+// { uint32_le nameLen; char name[nameLen]; uint32_be offset; uint32_be size; }.
+// Format reference: id Software DOOM-3-BFG (`neo/framework/File_Resource.cpp`,
+// GPL-3.0) and PakFu `src/resources/resources_archive.cpp` (rev 13111e4, GPL-3.0).
+bool PackageArchive::loadResources(const QString& path, QString* error)
+{
+	if (error) {
+		error->clear();
+	}
+
+	PackageContentDevice file(m_fileIdentity, m_loadControl);
+	if (!file.open(QIODevice::ReadOnly)) {
+		if (error) {
+			*error = QCoreApplication::translate("SlopStudioPackageArchive", "Unable to open resources archive %1: %2").arg(QDir::toNativeSeparators(path), file.errorString());
+		}
+		return false;
+	}
+
+	const QByteArray header = file.read(12);
+	if (header.size() != 12 || readBe32(header, 0) != kResourcesMagicBe) {
+		if (error) {
+			*error = QCoreApplication::translate("SlopStudioPackageArchive", "Invalid Doom 3 BFG resources header.");
+		}
+		return false;
+	}
+
+	const quint64 tocOffset = readBe32(header, 4);
+	const quint64 tocSize = readBe32(header, 8);
+	const quint64 fileSize = static_cast<quint64>(std::max<qint64>(0, file.size()));
+	if (tocOffset < 12 || tocSize < 4 || tocOffset > fileSize || tocSize > fileSize - tocOffset) {
+		if (error) {
+			*error = QCoreApplication::translate("SlopStudioPackageArchive", "Invalid Doom 3 BFG resources table of contents.");
+		}
+		return false;
+	}
+
+	if (!file.seek(static_cast<qint64>(tocOffset))) {
+		if (error) {
+			*error = QCoreApplication::translate("SlopStudioPackageArchive", "Unable to seek to resources table of contents.");
+		}
+		return false;
+	}
+
+	const QByteArray countBytes = file.read(4);
+	if (countBytes.size() != 4) {
+		if (error) {
+			*error = QCoreApplication::translate("SlopStudioPackageArchive", "Unable to read resources entry count.");
+		}
+		return false;
+	}
+
+	const quint32 count = readBe32(countBytes, 0);
+	if (count > static_cast<quint32>(m_indexLimits.maximumEntries) || tocSize > static_cast<quint64>(m_indexLimits.maximumMetadataBytes)) {
+		if (error) {
+			*error = QCoreApplication::translate("SlopStudioPackageArchive", "Resources archive directory exceeds indexing limits.");
+		}
+		return false;
+	}
+	if (!accountIndex(static_cast<qsizetype>(count), static_cast<qint64>(tocSize), error)) {
+		return false;
+	}
+
+	QVector<PackageEntry> parsed;
+	parsed.reserve(static_cast<qsizetype>(count));
+	quint64 consumed = 4;
+	for (quint32 index = 0; index < count; ++index) {
+		if (m_loadControl.progress && index % 64 == 0) {
+			m_loadControl.progress(QCoreApplication::translate("SlopStudioPackageArchive", "Indexing %1").arg(path), static_cast<qint64>(consumed), static_cast<qint64>(tocSize));
+		}
+		if (!accountIndex(0, 0, error)) { return false; }
+		if (tocSize - consumed < 4) {
+			if (error) { *error = QCoreApplication::translate("SlopStudioPackageArchive", "Resources table of contents is truncated."); }
+			return false;
+		}
+		const QByteArray lenBytes = file.read(4);
+		if (lenBytes.size() != 4) {
+			if (error) { *error = QCoreApplication::translate("SlopStudioPackageArchive", "Unable to read resources entry name length."); }
+			return false;
+		}
+		consumed += 4;
+		const quint32 nameLen = readLe32(lenBytes, 0);
+		if (nameLen == 0 || nameLen > kMaximumPackageVirtualPathLength || quint64(nameLen) + 8 > tocSize - consumed) {
+			if (error) { *error = QCoreApplication::translate("SlopStudioPackageArchive", "Resources entry name length is invalid or truncated."); }
+			return false;
+		}
+		const QByteArray rawNameBytes = file.read(static_cast<qint64>(nameLen));
+		const QByteArray locBytes = file.read(8);
+		if (rawNameBytes.size() != static_cast<qsizetype>(nameLen) || locBytes.size() != 8) {
+			if (error) { *error = QCoreApplication::translate("SlopStudioPackageArchive", "Unable to read resources entry record."); }
+			return false;
+		}
+		consumed += quint64(nameLen) + 8;
+
+		QString rawName = QString::fromUtf8(rawNameBytes);
+		if (rawName.contains(QChar::ReplacementCharacter)) {
+			rawName = QString::fromLatin1(rawNameBytes);
+		}
+		if (!accountIndexPath(rawName, error)) { return false; }
+		const PackageVirtualPath normalized = normalizePackageVirtualPath(rawName, false);
+		if (!normalized.isSafe()) {
+			if (!addWarning(rawName.trimmed(), QCoreApplication::translate("SlopStudioPackageArchive", "Skipped unsafe resources entry: %1").arg(packagePathIssueDisplayName(normalized.issue)), true, error)) { return false; }
+			continue;
+		}
+
+		const quint64 dataOffset = readBe32(locBytes, 0);
+		const quint64 dataSize = readBe32(locBytes, 4);
+		if (dataOffset < 12 || dataOffset > tocOffset || dataSize > tocOffset - dataOffset) {
+			if (!addWarning(normalized.normalizedPath, QCoreApplication::translate("SlopStudioPackageArchive", "Skipped resources entry with invalid offset or size."), true, error)) { return false; }
+			continue;
+		}
+
+		PackageEntry entry;
+		entry.virtualPath = normalized.normalizedPath;
+		entry.kind = PackageEntryKind::File;
+		entry.sizeBytes = dataSize;
+		entry.sourceOrdinal = static_cast<qint64>(index);
+		entry.compressedSizeBytes = dataSize;
+		entry.dataOffset = static_cast<qint64>(dataOffset);
+		entry.typeHint = entryTypeHint(entry.virtualPath, entry.kind);
+		entry.storageMethod = QStringLiteral("stored");
+		entry.nestedArchiveCandidate = packageEntryLooksNestedArchive(entry.virtualPath);
+		entry.readable = true;
+		parsed.push_back(entry);
+	}
+
+	m_format = PackageArchiveFormat::Resources;
 	m_sourcePath = QFileInfo(path).absoluteFilePath();
 	const QString sourceId = QFileInfo(m_sourcePath).fileName();
 	for (PackageEntry& entry : parsed) {
@@ -1280,11 +1481,27 @@ bool PackageArchive::loadWad(const QString& path, QString* error)
 bool PackageArchive::loadZipFamily(const QString& path, PackageArchiveFormat format, QString* error)
 {
 	if (error) { error->clear(); }
-	PackageContentDevice file(m_fileIdentity, m_loadControl);
-	if (!file.open(QIODevice::ReadOnly)) {
-		if (error) { *error = file.errorString(); }
+	PackageContentDevice rawFile(m_fileIdentity, m_loadControl);
+	if (!rawFile.open(QIODevice::ReadOnly)) {
+		if (error) { *error = rawFile.errorString(); }
 		return false;
 	}
+	const QByteArray probe = rawFile.read(4);
+	const bool quakeLiveXor = looksLikeQuakeLiveEncryptedZip(probe);
+	if (!rawFile.seek(0)) {
+		if (error) { *error = rawFile.errorString(); }
+		return false;
+	}
+	QuakeLiveXorDevice xorFile(&rawFile);
+	QIODevice* fileDevice = &rawFile;
+	if (quakeLiveXor) {
+		if (!xorFile.open(QIODevice::ReadOnly)) {
+			if (error) { *error = xorFile.errorString(); }
+			return false;
+		}
+		fileDevice = &xorFile;
+	}
+	QIODevice& file = *fileDevice;
 	ZipDirectoryMetadata directory;
 	if (!readZipDirectoryMetadata(file, m_indexLimits.maximumMetadataBytes, &directory, error)) { return false; }
 	if (directory.entries > quint64(m_indexLimits.maximumEntries)
@@ -1294,11 +1511,21 @@ bool PackageArchive::loadZipFamily(const QString& path, PackageArchiveFormat for
 		return false;
 	}
 	if (!accountIndex(qsizetype(directory.entries), qint64(directory.size) + directory.additionalMetadataBytes, error)) { return false; }
-	PackageContentDevice directoryFile(m_fileIdentity, m_loadControl);
-	if (!directoryFile.open(QIODevice::ReadOnly)) {
-		if (error) { *error = directoryFile.errorString(); }
+	PackageContentDevice rawDirectoryFile(m_fileIdentity, m_loadControl);
+	if (!rawDirectoryFile.open(QIODevice::ReadOnly)) {
+		if (error) { *error = rawDirectoryFile.errorString(); }
 		return false;
 	}
+	QuakeLiveXorDevice xorDirectoryFile(&rawDirectoryFile);
+	QIODevice* directoryDevice = &rawDirectoryFile;
+	if (quakeLiveXor) {
+		if (!xorDirectoryFile.open(QIODevice::ReadOnly)) {
+			if (error) { *error = xorDirectoryFile.errorString(); }
+			return false;
+		}
+		directoryDevice = &xorDirectoryFile;
+	}
+	QIODevice& directoryFile = *directoryDevice;
 	QVector<PackageEntry> parsed;
 	quint64 consumed = 0;
 	for (quint64 index = 0; index < directory.entries; ++index) {
@@ -1380,6 +1607,7 @@ bool PackageArchive::loadZipFamily(const QString& path, PackageArchiveFormat for
 	}
 	if (!finishZipDirectory(directoryFile, directory, consumed, error)) { return false; }
 	m_format = format;
+	m_quakeLiveEncrypted = quakeLiveXor;
 	m_sourcePath = QFileInfo(path).absoluteFilePath();
 	const QString sourceId = QFileInfo(m_sourcePath).fileName();
 	for (PackageEntry& entry : parsed) { entry.sourceArchiveId = sourceId; }
@@ -1464,8 +1692,15 @@ bool PackageArchive::streamEntryAt(qsizetype index, const std::function<bool(QBy
 		return fail(QCoreApplication::translate("SlopStudioPackageArchive", "The folder entry changed after it was listed. Refresh the package before reading it."));
 	}
 	PackageReadControl control; control.isCancelled = isCancelled;
-	PackageContentDevice file(fileIdentity(folder ? entry.virtualPath : QString()), control);
-	if (!file.open(QIODevice::ReadOnly)) { return fail(file.errorString()); }
+	PackageContentDevice rawFile(fileIdentity(folder ? entry.virtualPath : QString()), control);
+	if (!rawFile.open(QIODevice::ReadOnly)) { return fail(rawFile.errorString()); }
+	QuakeLiveXorDevice xorFile(&rawFile);
+	QIODevice* fileDevice = &rawFile;
+	if (!folder && m_quakeLiveEncrypted) {
+		if (!xorFile.open(QIODevice::ReadOnly)) { return fail(xorFile.errorString()); }
+		fileDevice = &xorFile;
+	}
+	QIODevice& file = *fileDevice;
 	const quint64 storedSize = folder ? entry.sizeBytes : entry.compressedSizeBytes;
 	const qint64 offset = folder ? 0 : entry.dataOffset;
 	if (offset < 0 || offset > file.size() || storedSize > static_cast<quint64>(file.size() - offset)
@@ -1510,7 +1745,7 @@ bool PackageArchive::streamEntryAt(qsizetype index, const std::function<bool(QBy
 		return fail(QCoreApplication::translate("SlopStudioPackageArchive", "Package entry failed its CRC check; the archive is damaged."));
 	}
 	const QFileInfo after(filePath);
-	if (file.failed()) { return fail(file.errorString()); }
+	if (rawFile.failed()) { return fail(rawFile.errorString()); }
 	if (!sourceMatchesSnapshot() || before.size() != after.size() || before.lastModified() != after.lastModified()) {
 		return fail(QCoreApplication::translate("SlopStudioPackageArchive", "The package source changed while reading an entry."));
 	}
@@ -1536,13 +1771,23 @@ bool PackageArchive::readOffsetEntryBytes(const PackageEntry& entry, QByteArray*
 		return false;
 	}
 
-	PackageContentDevice file(m_fileIdentity);
-	if (!file.open(QIODevice::ReadOnly)) {
+	PackageContentDevice rawFile(m_fileIdentity);
+	if (!rawFile.open(QIODevice::ReadOnly)) {
 		if (error) {
 			*error = QCoreApplication::translate("SlopStudioPackageArchive", "Unable to open package file.");
 		}
 		return false;
 	}
+	QuakeLiveXorDevice xorFile(&rawFile);
+	QIODevice* fileDevice = &rawFile;
+	if (m_quakeLiveEncrypted) {
+		if (!xorFile.open(QIODevice::ReadOnly)) {
+			if (error) { *error = xorFile.errorString(); }
+			return false;
+		}
+		fileDevice = &xorFile;
+	}
+	QIODevice& file = *fileDevice;
 	if (entry.dataOffset > file.size() || storedSize > static_cast<quint64>(file.size() - entry.dataOffset)) {
 		if (error) {
 			*error = QCoreApplication::translate("SlopStudioPackageArchive", "Package entry extends beyond the file.");
@@ -1560,7 +1805,7 @@ bool PackageArchive::readOffsetEntryBytes(const PackageEntry& entry, QByteArray*
 		const qint64 toRead = maxBytes >= 0 ? std::min(maxBytes, static_cast<qint64>(storedSize)) : static_cast<qint64>(storedSize);
 		if (out) {
 			*out = file.read(toRead);
-			if (out->size() != toRead || file.failed()) {
+			if (out->size() != toRead || rawFile.failed()) {
 				out->clear();
 				if (error) {
 					*error = QCoreApplication::translate("SlopStudioPackageArchive", "Unable to read package entry.");
@@ -1603,7 +1848,7 @@ bool PackageArchive::readOffsetEntryBytes(const PackageEntry& entry, QByteArray*
 				return false;
 			}
 		}
-		if (file.failed()) { if (error) { *error = file.errorString(); } return false; }
+		if (rawFile.failed()) { if (error) { *error = rawFile.errorString(); } return false; }
 		if (out) { *out = std::move(prefix); }
 		return true;
 	}
@@ -1611,7 +1856,7 @@ bool PackageArchive::readOffsetEntryBytes(const PackageEntry& entry, QByteArray*
 	// Whole streams verify the declared output size and CRC. expectedSize caps
 	// allocation even when the central directory lies about the decoded length.
 	const QByteArray compressed = file.read(static_cast<qint64>(storedSize));
-	if (compressed.size() != static_cast<qsizetype>(storedSize) || file.failed()) {
+	if (compressed.size() != static_cast<qsizetype>(storedSize) || rawFile.failed()) {
 		if (error) {
 			*error = QCoreApplication::translate("SlopStudioPackageArchive", "Unable to read compressed package entry.");
 		}
@@ -2206,6 +2451,10 @@ QString packageArchiveFormatId(PackageArchiveFormat format)
 		return QStringLiteral("folder");
 	case PackageArchiveFormat::Pak:
 		return QStringLiteral("pak");
+	case PackageArchiveFormat::Sin:
+		return QStringLiteral("sin");
+	case PackageArchiveFormat::Resources:
+		return QStringLiteral("resources");
 	case PackageArchiveFormat::Wad:
 		return QStringLiteral("wad");
 	case PackageArchiveFormat::Zip:
@@ -2225,6 +2474,10 @@ QString packageArchiveFormatDisplayName(PackageArchiveFormat format)
 		return QCoreApplication::translate("SlopStudioPackageArchive", "Folder");
 	case PackageArchiveFormat::Pak:
 		return QStringLiteral("PAK");
+	case PackageArchiveFormat::Sin:
+		return QCoreApplication::translate("SlopStudioPackageArchive", "SiN SPAK");
+	case PackageArchiveFormat::Resources:
+		return QCoreApplication::translate("SlopStudioPackageArchive", "Doom 3 BFG Resources");
 	case PackageArchiveFormat::Wad:
 		return QStringLiteral("WAD");
 	case PackageArchiveFormat::Zip:
@@ -2246,13 +2499,19 @@ PackageArchiveFormat packageArchiveFormatFromId(const QString& id)
 	if (normalized == QStringLiteral("pak")) {
 		return PackageArchiveFormat::Pak;
 	}
+	if (normalized == QStringLiteral("sin") || normalized == QStringLiteral("spak")) {
+		return PackageArchiveFormat::Sin;
+	}
+	if (normalized == QStringLiteral("resources") || normalized == QStringLiteral("bfg-resources")) {
+		return PackageArchiveFormat::Resources;
+	}
 	if (normalized == QStringLiteral("wad") || normalized == QStringLiteral("wad2") || normalized == QStringLiteral("wad3")) {
 		return PackageArchiveFormat::Wad;
 	}
-	if (normalized == QStringLiteral("zip")) {
+	if (normalized == QStringLiteral("zip") || normalized == QStringLiteral("pk4") || normalized == QStringLiteral("pkz") || normalized == QStringLiteral("dpk")) {
 		return PackageArchiveFormat::Zip;
 	}
-	if (normalized == QStringLiteral("pk3")) {
+	if (normalized == QStringLiteral("pk3") || normalized == QStringLiteral("ipk3")) {
 		return PackageArchiveFormat::Pk3;
 	}
 	return PackageArchiveFormat::Unknown;
@@ -2288,6 +2547,12 @@ PackageArchiveFormat packageArchiveFormatFromContent(const QString& filePath)
 	if (magic == QByteArrayLiteral("PACK")) {
 		return PackageArchiveFormat::Pak;
 	}
+	if (magic == QByteArrayLiteral("SPAK")) {
+		return PackageArchiveFormat::Sin;
+	}
+	if (readBe32(magic, 0) == kResourcesMagicBe) {
+		return PackageArchiveFormat::Resources;
+	}
 	if (magic == QByteArrayLiteral("IWAD") || magic == QByteArrayLiteral("PWAD")
 		|| magic == QByteArrayLiteral("WAD2") || magic == QByteArrayLiteral("WAD3")) {
 		return PackageArchiveFormat::Wad;
@@ -2298,6 +2563,9 @@ PackageArchiveFormat packageArchiveFormatFromContent(const QString& filePath)
 		|| signature == kZipEndOfCentralDirectorySignature || signature == kZip64EndOfCentralDirectorySignature
 		|| signature == kZipDataDescriptorSignature) {
 		return PackageArchiveFormat::Zip;
+	}
+	if (looksLikeQuakeLiveEncryptedZip(magic)) {
+		return PackageArchiveFormat::Pk3;
 	}
 	return PackageArchiveFormat::Unknown;
 }
@@ -2318,32 +2586,48 @@ QVector<PackageArchiveFormatDescriptor> packageArchiveFormatDescriptors()
 			QStringLiteral("pak"),
 			QCoreApplication::translate("SlopStudioPackageArchive", "Quake PAK"),
 			{QStringLiteral("pak")},
-			{QStringLiteral("list"), QStringLiteral("read"), QStringLiteral("extract"), QStringLiteral("nested-mount")},
-			QCoreApplication::translate("SlopStudioPackageArchive", "idTech2 PACK archive: lists, reads, and extracts entries. PAK stores every entry uncompressed, so all entries are readable."),
+			{QStringLiteral("list"), QStringLiteral("read"), QStringLiteral("extract"), QStringLiteral("write"), QStringLiteral("nested-mount")},
+			QCoreApplication::translate("SlopStudioPackageArchive", "idTech2 PACK archive: lists, reads, extracts, and writes uncompressed entries (56-byte Latin-1 paths)."),
+		},
+		{
+			PackageArchiveFormat::Sin,
+			QStringLiteral("sin"),
+			QCoreApplication::translate("SlopStudioPackageArchive", "SiN SPAK"),
+			{QStringLiteral("sin")},
+			{QStringLiteral("list"), QStringLiteral("read"), QStringLiteral("extract"), QStringLiteral("write"), QStringLiteral("nested-mount")},
+			QCoreApplication::translate("SlopStudioPackageArchive", "Ritual SiN SPAK archive: lists, reads, extracts, and writes uncompressed entries with 120-byte paths."),
+		},
+		{
+			PackageArchiveFormat::Resources,
+			QStringLiteral("resources"),
+			QCoreApplication::translate("SlopStudioPackageArchive", "Doom 3 BFG Resources"),
+			{QStringLiteral("resources")},
+			{QStringLiteral("list"), QStringLiteral("read"), QStringLiteral("extract"), QStringLiteral("write"), QStringLiteral("nested-mount")},
+			QCoreApplication::translate("SlopStudioPackageArchive", "Doom 3 BFG Edition .resources container: big-endian table of contents with variable-length paths, readable and writable."),
 		},
 		{
 			PackageArchiveFormat::Wad,
 			QStringLiteral("wad"),
 			QCoreApplication::translate("SlopStudioPackageArchive", "Doom/Quake WAD"),
 			{QStringLiteral("wad"), QStringLiteral("wad2"), QStringLiteral("wad3")},
-			{QStringLiteral("list"), QStringLiteral("read"), QStringLiteral("extract"), QStringLiteral("nested-mount")},
-			QCoreApplication::translate("SlopStudioPackageArchive", "Doom IWAD/PWAD lumps and Quake/Half-Life WAD2/WAD3 texture lumps: lists, reads, and extracts uncompressed lumps. WAD2/WAD3 compressed lumps are listed but not decoded."),
+			{QStringLiteral("list"), QStringLiteral("read"), QStringLiteral("extract"), QStringLiteral("write"), QStringLiteral("nested-mount")},
+			QCoreApplication::translate("SlopStudioPackageArchive", "Doom IWAD/PWAD lumps and Quake/Half-Life WAD2/WAD3 texture lumps: lists, reads, extracts, and writes uncompressed lumps. WAD2/WAD3 compressed lumps are listed but not decoded."),
 		},
 		{
 			PackageArchiveFormat::Zip,
 			QStringLiteral("zip"),
 			QStringLiteral("ZIP"),
-			{QStringLiteral("zip"), QStringLiteral("pk4"), QStringLiteral("pkz")},
-			{QStringLiteral("list"), QStringLiteral("read"), QStringLiteral("extract"), QStringLiteral("deflate"), QStringLiteral("zip64"), QStringLiteral("nested-mount")},
-			QCoreApplication::translate("SlopStudioPackageArchive", "ZIP archive with stored and DEFLATE entries, ZIP64 central directories, and CRC-32 verified reads. Encrypted entries and other compression methods are listed but not decoded."),
+			{QStringLiteral("zip"), QStringLiteral("pk4"), QStringLiteral("pkz"), QStringLiteral("dpk")},
+			{QStringLiteral("list"), QStringLiteral("read"), QStringLiteral("extract"), QStringLiteral("write"), QStringLiteral("deflate"), QStringLiteral("zip64"), QStringLiteral("nested-mount")},
+			QCoreApplication::translate("SlopStudioPackageArchive", "ZIP, PK4, PKZ, and DPK archives with stored and DEFLATE entries, ZIP64 central directories, and CRC-32 verified reads. Encrypted ZIP entries and other compression methods are listed but not decoded."),
 		},
 		{
 			PackageArchiveFormat::Pk3,
 			QStringLiteral("pk3"),
 			QCoreApplication::translate("SlopStudioPackageArchive", "Quake III PK3"),
-			{QStringLiteral("pk3")},
-			{QStringLiteral("list"), QStringLiteral("read"), QStringLiteral("extract"), QStringLiteral("deflate"), QStringLiteral("zip64"), QStringLiteral("nested-mount")},
-			QCoreApplication::translate("SlopStudioPackageArchive", "idTech3 PK3 archive over the ZIP container: stored and DEFLATE entries, ZIP64, CRC-32 verified reads, and pk3 shadowing when several layers are mounted in one session."),
+			{QStringLiteral("pk3"), QStringLiteral("ipk3")},
+			{QStringLiteral("list"), QStringLiteral("read"), QStringLiteral("extract"), QStringLiteral("write"), QStringLiteral("deflate"), QStringLiteral("zip64"), QStringLiteral("quakelive-xor"), QStringLiteral("nested-mount")},
+			QCoreApplication::translate("SlopStudioPackageArchive", "idTech3 PK3, GZDoom IPK3, and Quake Live Beta XOR-obfuscated PK3 archives over the ZIP container: stored and DEFLATE entries, ZIP64, CRC-32 verified reads, and pk3 shadowing across layers."),
 		},
 	};
 }

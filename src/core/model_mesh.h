@@ -64,6 +64,11 @@ enum class ModelMeshFormat {
 	HereticFm,      // Heretic II flexible model (chunked "header" + "frames")
 	Kvx,            // Build-engine voxel model, used by ZDoom-family Doom ports
 	Gltf,           // glTF 2.0 (.gltf JSON or binary .glb): interchange with skins, animation and morph targets
+	Md4,            // IDP4 version 1: Quake III skeletal model
+	Tan,            // TAN  version 2: Ritual / UberTools vertex-animated model (FAKK2, MoHAA)
+	Skb,            // SKL  versions 3-4: Ritual skeletal mesh (FAKK2, American McGee's Alice)
+	Skd,            // SKMD versions 5-6: Ritual skeletal mesh (MoHAA)
+	Blwo,           // BRM  108/110: Doom 3 BFG binary LightWave / static render model
 };
 
 struct ModelVec3 {

@@ -1,4 +1,5 @@
 #include "cli/cli.h"
+#include "cli/format_commands.h"
 #include "core/git_worktree.h"
 #include "core/legacy_names.h"
 #include "core/entity_builtin_idtech4.h"
@@ -361,16 +362,21 @@ QVector<CliCommandDescriptor> cliCommandDescriptors()
 		{QStringLiteral("package"), QStringLiteral("groups"), QStringLiteral("Inspect Doom WAD map, GL, namespace and texture-table groups with stable IDs and a review fingerprint for atomic staged group edits."), {QStringLiteral("slopstudio --cli package groups ./maps.wad --json")}},
 		{QStringLiteral("package"), QStringLiteral("stage"), QStringLiteral("Preview staged package add, replace, rename, and delete operations."), {QStringLiteral("slopstudio --cli package stage ./pak0.pak --add-file ./autoexec.cfg --as scripts/autoexec.cfg --json")}, true, true, true},
 		{QStringLiteral("package"), QStringLiteral("create"), QStringLiteral("Create an empty or staged PAK, ZIP, PK3, WAD, or .sloppackage document without a source. Use --format for draft format and --wad-magic for WAD variants. Dry runs verify content without writing."), {QStringLiteral("slopstudio --cli package create ./new.pk3 --mkdir maps --add-file ./start.bsp --as maps/start.bsp"), QStringLiteral("slopstudio --cli package create ./new.sloppackage --format wad --wad-magic WAD3 --dry-run")}, true, true, true},
-		{QStringLiteral("package"), QStringLiteral("save-as"), QStringLiteral("Write a staged package to a new PAK, ZIP, PK3, or tested PWAD path."), {QStringLiteral("slopstudio --cli package save-as ./pak0.pak ./rebuilt.pk3 --format pk3 --manifest ./rebuilt.manifest.json")}, true, true, true},
+		{QStringLiteral("package"), QStringLiteral("save-as"), QStringLiteral("Write a staged package to a new PAK, SiN SPAK (.sin), ZIP, PK3 (with optional --quakelive-encrypted), Doom 3 BFG .resources, or tested PWAD path."), {QStringLiteral("slopstudio --cli package save-as ./pak0.pak ./rebuilt.pk3 --format pk3 --manifest ./rebuilt.manifest.json")}, true, true, true},
 		{QStringLiteral("package"), QStringLiteral("manifest"), QStringLiteral("Export a package staging manifest with retained-content and metadata usage and limits, without writing a package."), {QStringLiteral("slopstudio --cli package manifest ./pak0.pak --output ./stage.manifest.json")}, true, true, true},
 		{QStringLiteral("package"), QStringLiteral("compare"), QStringLiteral("Compare two packages, or review one package with --staged and add/replace/rename/delete options. Unchecked content prevents a match unless --metadata-only is requested. Opening fingerprints complete source files in either mode."), {QStringLiteral("slopstudio --cli package compare ./release-1.pk3 ./release-2.pk3 --json"), QStringLiteral("slopstudio --cli package compare ./mod.pk3 --staged --delete scripts/old.cfg --json")}},
 		{QStringLiteral("package"), QStringLiteral("subset"), QStringLiteral("Export exact occurrences and required WAD groups or a map's resolved assets from archives or drafts. Stage edits first; output must be separate."), {QStringLiteral("slopstudio --cli package subset ./assets ./subset.pk3 --prefix textures/arena --dry-run --json"), QStringLiteral("slopstudio --cli package subset ./assets ./level-assets.pk3 --map-input ./maps/arena.map --engine idTech3"), QStringLiteral("slopstudio --cli package subset ./maps.wad ./selected.wad --entry-index 17 --dry-run --json")}, true, true, true},
 		{QStringLiteral("asset"), QStringLiteral("inspect"), QStringLiteral("Inspect package entry asset metadata, including image, model, audio, and script details."), {QStringLiteral("slopstudio --cli asset inspect ./pak0.pk3 textures/base/wall.png --json")}},
-		{QStringLiteral("asset"), QStringLiteral("convert"), QStringLiteral("Batch-convert package image entries with crop, resize, palette, and dry-run previews."), {QStringLiteral("slopstudio --cli asset convert ./pak0.pk3 --entry textures/base/wall.png --output ./converted --format png --resize 128x128 --dry-run")}, true, true, true},
+		{QStringLiteral("asset"), QStringLiteral("convert"), QStringLiteral("Batch-convert package image entries across Qt formats and all idTech texture profiles (PNG, TGA, PCX, QOI, DDS/DXT1/DXT5, WAL, M8, M32, SWL, FTX, LMP, MIP, SPR, SP2, Doom flat/patch) with crop, resize, palette, mip, quality, dither, and dry-run previews."), {QStringLiteral("slopstudio --cli asset convert ./pak0.pk3 --entry textures/base/wall.png --output ./converted --format png --resize 128x128 --dry-run")}, true, true, true},
+		{QStringLiteral("asset"), QStringLiteral("cinematic-inspect"), QStringLiteral("Inspect Quake II .cin and idTech .roq cinematic dimensions, frame counts, frame rate, duration, and embedded audio metadata."), {QStringLiteral("slopstudio --cli asset cinematic-inspect ./video/intro.roq --json")}},
+		{QStringLiteral("asset"), QStringLiteral("cinematic-export"), QStringLiteral("Export decoded .cin or .roq cinematic frames (PNG, JPG, TGA, or QOI) and optional WAV audio track to a directory."), {QStringLiteral("slopstudio --cli asset cinematic-export ./video/intro.roq --output ./frames --format png --dry-run --json")}, true, true, true},
+		{QStringLiteral("asset"), QStringLiteral("cinematic-encode"), QStringLiteral("Encode a sorted directory of image frames (and optional --audio WAV) into a Quake II .cin or idTech .roq cinematic."), {QStringLiteral("slopstudio --cli asset cinematic-encode ./frames --output ./intro.roq --format roq --fps 30 --dry-run --json")}, true, true, true},
+		{QStringLiteral("asset"), QStringLiteral("font-inspect"), QStringLiteral("Inspect idTech/OpenJK .fontdat bitmap fonts and TrueType/OpenType (.ttf/.otf) SFNT tables, with optional --preview PNG specimen output."), {QStringLiteral("slopstudio --cli asset font-inspect ./fonts/hud.fontdat --json")}},
+		{QStringLiteral("asset"), QStringLiteral("audio-convert"), QStringLiteral("Convert standalone audio files (WAV/ADPCM/A-law/mu-law, DMX, Doom 3 BFG .idwav, AIFF, VOC, MP3, FLAC, OGG) to WAV, DMX, IDWAV, or AIFF, or convert bidirectionally between Doom MUS and Standard MIDI (.mid)."), {QStringLiteral("slopstudio --cli asset audio-convert ./sound.idwav --output ./sound.wav --dry-run --json"), QStringLiteral("slopstudio --cli asset audio-convert ./d_e1m1.mus --output ./d_e1m1.mid --dry-run --json")}, true, true, true},
 		{QStringLiteral("asset"), QStringLiteral("audio-wav"), QStringLiteral("Export readable WAV, DMX, MP3, FLAC and Vorbis package sounds to a separate WAV file."), {QStringLiteral("slopstudio --cli asset audio-wav ./pak0.pk3 sound/items/pickup.wav --output ./pickup.wav --dry-run")}, true, true, true},
 		{QStringLiteral("asset"), QStringLiteral("audio-generate"), QStringLiteral("Make a game-ready sound effect from a description: the built-in synthesizer (no AI, the same sound for the same description and seed), or --source ai for your sound model (ElevenLabs or a custom endpoint); delivered as a Doom DMX lump, a Quake 11 kHz WAV, or a Quake II/III 22 kHz WAV, with --loop on for seamless loops."), {QStringLiteral("slopstudio --cli asset audio-generate --prompt \"heavy metal door slam\" --game quake --output ./mymod --preview ./door.wav"), QStringLiteral("slopstudio --cli asset audio-generate --prompt \"distant reactor hum\" --game quake2 --loop on --source ai --dry-run")}, true, true, true},
 		{QStringLiteral("asset"), QStringLiteral("audio-edit"), QStringLiteral("Edit samples: trim/delete, fades, gain/normalize, mono/stereo, invert/remove-dc, paste/mix with --paste-input, insert-silence with --frames, or resample with --sample-rate; output .vsaudio or WAV with --wav-format and --dither."), {QStringLiteral("slopstudio --cli asset audio-edit ./sound.wav --operation normalize --db -1 --output ./normalized.vsaudio --dry-run"), QStringLiteral("slopstudio --cli asset audio-edit ./pak0.pk3 --entry sound/items/pickup.wav --operation trim --start-frame 0 --end-frame 22050 --output ./trimmed.wav")}, true, true, true},
-		{QStringLiteral("asset"), QStringLiteral("audio-export"), QStringLiteral("Deliver a separate WAV or Doom DMX sound with --preset wav|doom|quake|quake2|quake3, optional final dither, source protection, and reproducible dry runs."), {QStringLiteral("slopstudio --cli asset audio-export ./sound.vsaudio --preset doom --output ./DSWIND.dmx --dry-run --json"), QStringLiteral("slopstudio --cli asset audio-export ./sound.wav --preset quake3 --output ./sound/game/wind.wav")}, true, true, true},
+		{QStringLiteral("asset"), QStringLiteral("audio-export"), QStringLiteral("Deliver a separate WAV, Doom DMX, Doom 3 BFG .idwav, or AIFF sound with --preset wav|doom|quake|quake2|quake3|doom3-bfg|aiff, optional final dither, source protection, and reproducible dry runs."), {QStringLiteral("slopstudio --cli asset audio-export ./sound.vsaudio --preset doom --output ./DSWIND.dmx --dry-run --json"), QStringLiteral("slopstudio --cli asset audio-export ./sound.wav --preset quake3 --output ./sound/game/wind.wav")}, true, true, true},
 		{QStringLiteral("asset"), QStringLiteral("audio-analyze"), QStringLiteral("Measure read-only sample/true peak, integrated loudness, RMS, DC, and full-scale events in supported audio; optional --entry, --start-frame/--end-frame, --channel-map for surround roles, or --no-loudness."), {QStringLiteral("slopstudio --cli asset audio-analyze ./sound.vsaudio --json"), QStringLiteral("slopstudio --cli asset audio-analyze ./sounds.wad --entry DSWIND --start-frame 0 --end-frame 11025 --json")}},
 		{QStringLiteral("asset"), QStringLiteral("audio-new"), QStringLiteral("Create an empty or silent audio document with --sample-rate, --channels, --frames, and --output. Empty documents require .vsaudio output."), {QStringLiteral("slopstudio --cli asset audio-new --sample-rate 44100 --channels 1 --frames 0 --output ./sound.vsaudio --dry-run")}, true, true, true},
 		{QStringLiteral("asset"), QStringLiteral("audio-take"), QStringLiteral("Inspect checksummed .vstake recordings or export a reviewed frame/channel range to .vsaudio or float32 WAV. Export requires --expected-prefix-sha256, --start-frame, --end-frame, --channels (one-based), --output; optional --format project|wav, --allow-incomplete, --dry-run and --overwrite. Never opens an input device."), {QStringLiteral("slopstudio --cli asset audio-take inspect ./voice.vstake --json")}, true, true, true},
@@ -407,6 +413,7 @@ QVector<CliCommandDescriptor> cliCommandDescriptors()
 		{QStringLiteral("map"), QStringLiteral("insert-prefab"), QStringLiteral("Place a prefab at --position x,y,z, or where --replace kind:id objects stand (repeatable; they are removed), with optional --rotation x,y,z and --texture-lock on|off; remap internal target links uniquely."), {QStringLiteral("slopstudio --cli map insert-prefab ./maps/arena.map --prefab ./prefabs/door.vprefab --position 128,0,0 --rotation 0,0,90 --output ./maps/arena-door.map --json")}, true, true, true},
 		{QStringLiteral("map"), QStringLiteral("inspect-udmf"), QStringLiteral("Inspect lossless UDMF globals, object selectors, property literals and source lines."), {QStringLiteral("slopstudio --cli map inspect-udmf ./maps/arena.wad --map-name MAP01 --json")}},
 		{QStringLiteral("map"), QStringLiteral("edit-udmf"), QStringLiteral("Edit UDMF properties as one transaction with --object global|type:index, repeatable --set key=literal and --remove key. Requires --output; supports --dry-run and --overwrite."), {QStringLiteral("slopstudio --cli map edit-udmf ./maps/arena.wad --map-name MAP01 --object vertex:0 --set x=16.5 --output ./maps/edited.wad --json")}, true, true, true},
+		{QStringLiteral("map"), QStringLiteral("convert-udmf"), QStringLiteral("Convert a Doom or Hexen binary WAD map to UDMF 1.1 TEXTMAP output with optional --namespace doom|hexen|heretic|strife|zdoom."), {QStringLiteral("slopstudio --cli map convert-udmf ./maps/e1m1.wad --map E1M1 --output ./TEXTMAP.txt --dry-run --json")}, true, true, true},
 		{QStringLiteral("map"), QStringLiteral("inspect"), QStringLiteral("Inspect Doom WAD maps and Quake-family .map files with entities, textures, statistics, validation, and preview lines."), {QStringLiteral("slopstudio --cli map inspect ./maps/start.map --select entity:0 --json")}},
 		{QStringLiteral("map"), QStringLiteral("properties"), QCoreApplication::translate("LevelMapPropertiesCli", "Map Properties, as on the Levels Map tab: report the soft bounds (the game's, the map's own or none, and how many objects lie outside), the enabled mods and the layer summary; --game-root DIR lists the mod folders of an installation (leaving out the base game folders, or --game KEY's). --soft-bounds game|none|\"minX minY minZ maxX maxY maxZ\" and --mods \"a;b\", --no-mods, repeatable --enable-mod NAME and --disable-mod NAME set TrenchBroom's worldspawn keys _tb_soft_map_bounds and _tb_mod, one undo step each, and write the map to --output. Quake-family maps only for changes. Supports --dry-run and --overwrite."), {QStringLiteral("slopstudio --cli map properties ./maps/start.map --game-root C:/Games/Quake --json"), QStringLiteral("slopstudio --cli map properties ./maps/start.map --soft-bounds \"-2048 -2048 -512 2048 2048 1024\" --enable-mod hipnotic --output ./maps/start-props.map --dry-run")}, true, true, true},
 		{QStringLiteral("map"), QStringLiteral("repair"), QCoreApplication::translate("LevelMapRepairCli", "Map Health checks and automatic repairs, shared with the Levels Health panel: detect duplicate brushes, micro/degenerate brushes, redundant planes, off-grid vertices (--grid N, default 1, 0 disables), broken texture axes, mixed brush content flags, empty brush entities, empty groups, and objects outside soft bounds. Filter by repeatable --kind KIND, include suppressed items with --include-ignored, or persist per-map ignores via repeatable --ignore ID / --unignore ID. Without --output, inspects only; with --output, applies matching automatic fixes as one undo step and saves. Supports --dry-run and --overwrite."), {QStringLiteral("slopstudio --cli map repair ./maps/start.map --json"), QStringLiteral("slopstudio --cli map repair ./maps/start.map --kind duplicate-brush --kind off-grid-vertices --output ./maps/start-clean.map --dry-run")}, true, true, true},
@@ -654,11 +661,15 @@ QVector<CliCommandDescriptor> cliCommandDescriptors()
 		{QStringLiteral("model"), QStringLiteral("outputs"), QStringLiteral("List the receipts a project keeps of the game files made from its model sources (exports, staged models, detail levels), each current, source-changed, output-changed, missing or unknown; exits 4 when any is stale or changed elsewhere. --project DIR, or the project holding the source; --refresh OUTPUT|stale re-exports with the recorded settings, never over a changed file; --forget OUTPUT drops a receipt; --receipt PACKAGE checks a player package's embedded receipt, with --assembly FILE against its parts. --dry-run applies to --refresh and --forget."), {QStringLiteral("slopstudio --cli model outputs ./models/crate.mesh.json --json"), QStringLiteral("slopstudio --cli model outputs --project ./mymod --refresh stale --dry-run --json")}, true, true, true},
 		{QStringLiteral("model"), QStringLiteral("stage"), QStringLiteral("Stage an editable source in a package as the set of files the game loads with it, as Stage in Package does: --as models/x.md3 with --lod N (0-3, default the source's stored levels) and --lod-ratio R, an md5mesh with --md5-clips all|none|N,N (default all) as md5anims beside it, or one MDL, MD2, IQM or ASE; --skins also stages an MD3's Quake III skins as name_default.skin and name_<variant>.skin. Reviews the materials it uses against the package (--require-materials refuses missing ones), stages every file as one step (--replace-existing replaces entries), and writes --output as a new package or .sloppackage draft (--overwrite for an existing file; never the input package). --map M --origin x,y,z [--angles p,y,r] [--modelscale S] [--class NAME] also places it, written to --map-output. Supports --dry-run, --target, --strict and --project."), {QStringLiteral("slopstudio --cli model stage ./models/crate.mesh.json --package ./mymod.pk3 --as models/props/crate.md3 --lod 2 --output ./out/mymod.pk3 --dry-run --json")}, true, true, true},
 		{QStringLiteral("model"), QStringLiteral("recover"), QStringLiteral("Verify a mesh recovery copy and write a new editable source; existing files are protected. --strokes-output writes the weight strokes staged in Paint Skin Weights when the studio stopped, as a recipe for model weight-paint --stroke-file, and --curves-output the staged joint curves for model curves --operation replace --curves; both refuse work staged on another version of the model."), {QStringLiteral("slopstudio --cli model recover ./copy.vsmeshrecovery --output ./out/recovered.mesh.json --dry-run --json"), QStringLiteral("slopstudio --cli model recover ./copy.vsmeshrecovery --output ./out/recovered.mesh.json --strokes-output ./out/strokes.json --json")}, true, true, true},
-		{QStringLiteral("model"), QStringLiteral("build"), QStringLiteral("Build MDL, MD2, MD3, MD5 mesh or animation, IQM, ASE or an OBJ frame from an editable mesh; primitive designs support MD2, MD3 and OBJ. For .md5anim choose --clip N|NAME (--frame N selects the clip that frame belongs to), or --all-clips --output-dir DIR for one file per clip; --md5-frame-rate N sets a whole frame rate. --target ID checks the model against a delivery target first (see model targets; the default is the one saved with the project that holds the source, or --project DIR, else the format's original engine) and exits 4 listing every limit it exceeds. Notes report what the format leaves out or approximates; --strict refuses an export that leaves data out, and --no-strict overrides a project that saves strict exports."), {QStringLiteral("slopstudio --cli model build ./samples/models/pillar.model.json --output ./out/pillar.md3 --dry-run --json"), QStringLiteral("slopstudio --cli model build ./models/monster.mesh.json --output ./out/monster.mdl --target quakespasm --json"), QStringLiteral("slopstudio --cli model build ./models/monster.mesh.json --output ./out/walk.md5anim --clip walk --json"), QStringLiteral("slopstudio --cli model build ./models/monster.mesh.json --all-clips --output-dir ./out/anims --strict --json")}, true, true, true},
+		{QStringLiteral("model"), QStringLiteral("build"), QStringLiteral("Build MDL, MD2, MD3, MDC, MD5 mesh or animation, IQM, ASE, MDS, LWO, glTF/GLB, or an OBJ frame from an editable mesh; primitive designs support MD2, MD3 and OBJ. For .md5anim choose --clip N|NAME (--frame N selects the clip that frame belongs to), or --all-clips --output-dir DIR for one file per clip; --md5-frame-rate N sets a whole frame rate. --target ID checks the model against a delivery target first (see model targets; the default is the one saved with the project that holds the source, or --project DIR, else the format's original engine) and exits 4 listing every limit it exceeds. Notes report what the format leaves out or approximates; --strict refuses an export that leaves data out, and --no-strict overrides a project that saves strict exports."), {QStringLiteral("slopstudio --cli model build ./samples/models/pillar.model.json --output ./out/pillar.md3 --dry-run --json"), QStringLiteral("slopstudio --cli model build ./models/monster.mesh.json --output ./out/monster.mdl --target quakespasm --json"), QStringLiteral("slopstudio --cli model build ./models/monster.mesh.json --output ./out/walk.md5anim --clip walk --json"), QStringLiteral("slopstudio --cli model build ./models/monster.mesh.json --all-clips --output-dir ./out/anims --strict --json")}, true, true, true},
+		{QStringLiteral("model"), QStringLiteral("convert"), QStringLiteral("Decode any supported 3D model (MDL, MD2, MD3, MD4, MDC, MDR, MDS, MDM, GLM, MD5, IQM, glTF/GLB, ASE, LWO, BLWO, TAN, SKB, SKD, FM, KVX, OBJ) and export it directly to any writable model format (mdl, md2, md3, mdc, obj, md5mesh, md5anim, iqm, ase, mds, lwo, gltf, glb)."), {QStringLiteral("slopstudio --cli model convert ./models/player.md3 --output ./out/player.glb --dry-run --json")}, true, true, true},
 		{QStringLiteral("model"), QStringLiteral("import"), QStringLiteral("Import any format model formats lists with geometry (OBJ, MDL, MD2, MD3, MDC, MD5 mesh, IQM, glTF, ASE, LWO, MDR, MDS, MDM, GLM, FM, KVX and the rest), or bake a primitive design, into an editable mesh source. The input is a loose file or a package entry: <package> <entry>, or --package and --entry, reads an archive, folder or portable draft with the companions inside it (md5anim, MDX, GLA) and records the entry as the source; the output may not be written inside that package. --palette quake|quake2|doom|heretic|hexen|generic chooses the palette family MDL skins decode with when the package has no palette of its own. OBJ retains UV/normal seams and material names; --obj-up z|y converts Blender's default Y-up, -Z-forward output to Z up, --obj-scale N scales positions, --obj-materials resolve|ignore|refuse reads mtllib diffuse maps beside the file (default resolve), and --obj-loose drop|refuse drops line, point and unused-vertex data with a note (default drop); JSON lists what was converted or dropped in notes. Decode advisories never block the import; omissions (an extra layer, an animation for another skeleton, unreadable textures) need --accept-omissions, and damage always refuses; the source records the advisories and accepted omissions. A skeletal model over the editable frame budget keeps every clip in its skeleton and bakes the clips that fit; --clips a,b (names or indexes, or - for the bind pose alone) chooses that working set; a clip that matches nothing exits 2. Relative paths find loose companions such as md5anims beside the model."), {QStringLiteral("slopstudio --cli model import ./samples/models/pillar.model.json --output ./out/pillar.mesh.json --dry-run --json"), QStringLiteral("slopstudio --cli model import ./id1/pak0.pak progs/player.mdl --output ./player.mesh.json --dry-run --json"), QStringLiteral("slopstudio --cli model import ./models/monster.md5mesh --clips idle,walk --output ./out/monster.mesh.json --dry-run --json"), QStringLiteral("slopstudio --cli model import ./models/crate.lwo --accept-omissions --output ./out/crate.mesh.json --json")}, true, true, true},
 		{QStringLiteral("model"), QStringLiteral("edit"), QCoreApplication::translate("ModelSurfaceSelection", "Apply a validated mesh, UV, material, animation-frame, or attachment-tag edit. Transforms support --transform-space world|selection|custom|normal (default world), custom --axis-rotation X,Y,Z and selection or normal --axes-frame N, and --pivot-mode individual turns each connected piece about its own centre. Axes also apply to face extrusion and duplication. One reference pose fixes selection axes across affected frames; default is the edited frame or pivot reference pose. Pivots remain in model coordinates. Transforms support snapping, explicit pivots, and --surfaces all or unique comma-separated indices for whole surfaces sharing one pivot. Do not mix --surfaces with component selectors. Boundary operations fill-boundary-loops and bridge-boundary-loops require --edges and cover all frames; --source-frame chooses a reference pose (default 0). Bridging joins exactly two loops, supports unequal counts and accepts --bridge-twist -1023 to 1023 (default 0), --bridge-segments 0..64 (rings between the sides), --tile-size (a new UV strip at that many units per repeat) and --bridge-open (bridge exactly the selected edges as two open chains); bridge-faces takes --faces naming two face regions, removes them and bridges the holes with the same options. UV atlas operations accept --uv-atlas-size N or WIDTHxHEIGHT and --uv-padding pixels. uv-pack-around packs complete islands around fixed unselected and shared-material regions in the 0–1 tile; --uv-pack-scale fit|preserve chooses uniform fit (default) or unchanged UV scale. Clip timing: set-clip-fps requires --clip and --clip-fps; add-clip optionally accepts --clip-fps. Zero leaves timing unspecified, otherwise use 0.001–1000 FPS. transform-model moves the whole model (every surface and pose, attachment tags, collision boxes, the skeleton and its clips, and the MDL eye position) by --offset, --rotate and --scale about --pivot x,y,z (default 0,0,0), or puts the origin at --origin bounds-centre|bounds-bottom|point (with --at x,y,z) measured in --source-frame N (default 0); it covers every frame and takes no component selectors. On skeletal models JSON adds skinProvenance (kept, interpolated, mirrored, rebound, merged and bound weights per skinned surface); while a surface is skinned, duplicate-frame, delete-frame, insert-inbetweens and copy-frame-pose refuse the bind frame and frames baked from a skeletal clip, and keep every other frame's clip mapping; once every surface is unbound they apply to any frame."), {QStringLiteral("slopstudio --cli model edit ./out/pillar.mesh.json --operation transform --faces all --offset 0,0,8 --snap-grid 1 --output ./out/raised.mesh.json --dry-run --json")}, true, true, true},
 		{QStringLiteral("map"), QStringLiteral("place-model"), QStringLiteral("Place a package model in a map with the shared placement service: a Quake III map bakes MD3, ASE, MDC, MD2, OBJ, LWO or FM as misc_model; a Quake or Quake II map places MDL or MD2 (other formats warn that only source ports read them) as --class, else misc_model or misc_gamemodel from --definitions. Optional --angles pitch,yaw,roll and --modelscale S. Requires --package, --entry, --origin x,y,z and --output; supports --dry-run and --overwrite."), {QStringLiteral("slopstudio --cli map place-model ./maps/arena.map --engine idTech3 --package ./assets --entry models/props/pillar.md3 --origin 64,0,0 --output ./out/arena.map"), QStringLiteral("slopstudio --cli map place-model ./maps/start.map --engine idTech2 --package ./id1/pak0.pak --entry progs/armor.mdl --origin 0,0,24 --angles 0,90,0 --definitions ./quake.fgd --output ./out/start.map --dry-run --json")}, true, true, true},
 		{QStringLiteral("bsp"), QStringLiteral("inspect"), QStringLiteral("Inspect a compiled BSP plus any leak and portal files beside it."), {QStringLiteral("slopstudio --cli bsp inspect ./out/start.bsp --json")}},
+		{QStringLiteral("bsp"), QStringLiteral("decompile"), QStringLiteral("Decompile a compiled Quake, Half-Life, Quake II, SiN, Quake III, QFusion, or Ritual BSP into a best-effort .map source file with --mode best|geomonly|entities|hull."), {QStringLiteral("slopstudio --cli bsp decompile ./out/start.bsp --output ./recovered/start.map --mode best --dry-run --json")}, true, true, true},
+		{QStringLiteral("proc"), QStringLiteral("inspect"), QStringLiteral("Inspect an idTech4 precompiled .proc (mapProcFile003/004) render-world file."), {QStringLiteral("slopstudio --cli proc inspect ./maps/lab.proc --json")}},
+		{QStringLiteral("proc"), QStringLiteral("export"), QStringLiteral("Export an idTech4 .proc render-world file's geometry to Wavefront OBJ."), {QStringLiteral("slopstudio --cli proc export ./maps/lab.proc --output ./out/lab.obj --dry-run --json")}, true, true, true},
 		{QStringLiteral("build"), QStringLiteral("list"), QStringLiteral("List chained build pipelines and their stages; with --workspace-root, the project's own pipelines too (source project), with their stage arguments, on/off switches and variables."), {QStringLiteral("slopstudio --cli build list --json"), QStringLiteral("slopstudio --cli build list --workspace-root ./mymod --json")}},
 		{QStringLiteral("build"), QStringLiteral("pipeline-set"), QCoreApplication::translate("BuildPipelinesCli", "Add or change one of the project's own build pipelines, kept in its manifest, as Build Pipelines… does: <id> --workspace-root DIR with --name, --description, --from PIPELINE (start from a built-in or project pipeline), --stage ID=PROFILE in order (replaces the stages; each later stage reads the previous output unless --map-input ID), --stage-args ID=ARGUMENTS (quotes keep spaces; ${MAP}, ${MAP_DIR}, ${MAP_NAME}, ${OUTPUT}, ${PROJECT_DIR}, ${GAME_DIR}, ${MOD}, ${CPU_COUNT} and the pipeline's variables), --disable-stage ID, --enable-stage ID and --variable NAME=VALUE, each repeatable. A stage of profile custom-program runs a program of your own (make, cmake --build, a game.bat, acc): --stage-program ID=PROGRAM, --stage-dir ID=FOLDER (from the project), and the repeatable --stage-output ID=PATH and --stage-pattern ID=REGEX (named groups file, line, column, level and message); the first of these for a stage replaces its list and an empty value clears it. Exits 4 naming the problems of a pipeline that cannot be saved. Supports --dry-run."), {QStringLiteral("slopstudio --cli build pipeline-set fast-light --workspace-root ./mymod --name \"Fast light\" --from quake-full --disable-stage vis --stage-args 'light=-extra -threads ${CPU_COUNT}' --json"), QStringLiteral("slopstudio --cli build pipeline-set game --workspace-root ./mymod --name \"Game code\" --stage make=custom-program --stage-program make=make --stage-dir make=src --stage-args 'make=-j${CPU_COUNT}' --stage-output make=../baseq2/gamex86_64.so")}, true, true, true},
 		{QStringLiteral("build"), QStringLiteral("pipeline-remove"), QCoreApplication::translate("BuildPipelinesCli", "Remove one of the project's own build pipelines from its manifest: <id> --workspace-root DIR. Built-in pipelines cannot be removed. Supports --dry-run."), {QStringLiteral("slopstudio --cli build pipeline-remove fast-light --workspace-root ./mymod --dry-run --json")}, true, true, true},
@@ -907,6 +918,9 @@ const QSet<QString>& cliBooleanFlags()
 			QStringLiteral("--insert-spaces"), QStringLiteral("--exclude-declaration"),
 			// map paste (ray placement), map scale (equal drag) and editor keys
 			QStringLiteral("--orthographic"), QStringLiteral("--equal"), QStringLiteral("--reset"),
+			// extended archive, texture conversion and cinematic flags
+			QStringLiteral("--quakelive-encrypted"), QStringLiteral("--no-audio"), QStringLiteral("--no-protect-fullbright"),
+			QStringLiteral("--all-mips"), QStringLiteral("--no-embed-palette"),
 	};
 	return booleanFlags;
 }
@@ -1304,6 +1318,10 @@ const QSet<QString>& cliValueFlags()
 			QStringLiteral("--size-grid"), QStringLiteral("--remove"),
 			// editor layout and view-links; package draft storage
 			QStringLiteral("--panes"), QStringLiteral("--centers"), QStringLiteral("--follow-camera"), QStringLiteral("--expected-storage-sha256"),
+			// extended format inspection & conversion options (cli/format_commands.cpp)
+			QStringLiteral("--atlas"), QStringLiteral("--max-frames"), QStringLiteral("--namespace"),
+			QStringLiteral("--alpha-threshold"), QStringLiteral("--mip-level"), QStringLiteral("--texture-name"),
+			QStringLiteral("--fps"), QStringLiteral("--audio"),
 	};
 	return valueFlags;
 }
@@ -1321,6 +1339,8 @@ bool isCommandSwitch(const QStringList& tokens, const QString& token)
 		{QStringLiteral("map drag-planes"), {QStringLiteral("--camera")}},
 		{QStringLiteral("material edit"), {QStringLiteral("--remove")}},
 		{QStringLiteral("materials edit"), {QStringLiteral("--remove")}},
+		{QStringLiteral("asset convert"), {QStringLiteral("--dither")}},
+		{QStringLiteral("asset cinematic-encode"), {QStringLiteral("--dither")}},
 	};
 	const QString family = tokens.value(0);
 	if (switches.value(family).contains(token)) {
@@ -7043,6 +7063,7 @@ int runPackageSaveAsCommand(const QString& commandName, const QString& packagePa
 	PackageWriteRequest request;
 	request.destinationPath = outputPath;
 	request.format = packageWriteFormatFromArgs(args, outputPath);
+	request.quakeLiveEncrypted = hasOption(args, QStringLiteral("--quakelive-encrypted"));
 	request.allowOverwrite = hasOption(args, QStringLiteral("--overwrite"));
 	// The encoder measures every RFC 1951 block type per block whatever the
 	// level, so the levels trade search effort for ratio, never correctness.
@@ -7255,6 +7276,38 @@ int runAssetConvertCommand(const QString& commandName, const QString& packagePat
 	request.cropRect = cropRect;
 	request.resizeSize = resizeSize;
 	request.paletteMode = paletteMode;
+	request.dither = hasOption(args, QStringLiteral("--dither"));
+	request.protectFullbright = !hasOption(args, QStringLiteral("--no-protect-fullbright"));
+	request.embedPalette = !hasOption(args, QStringLiteral("--no-embed-palette"));
+	request.exportAllMips = hasOption(args, QStringLiteral("--all-mips"));
+	request.textureName = optionValue(args, QStringLiteral("--texture-name")).trimmed();
+	const QString qualityStr = optionValue(args, QStringLiteral("--quality")).trimmed();
+	if (!qualityStr.isEmpty()) {
+		bool ok = false;
+		const int q = qualityStr.toInt(&ok);
+		if (!ok || q < -1 || q > 100) {
+			return printCliError(commandName, CliExitCode::Usage, QStringLiteral("--quality must be an integer between -1 and 100."), format);
+		}
+		request.quality = q;
+	}
+	const QString alphaStr = optionValue(args, QStringLiteral("--alpha-threshold")).trimmed();
+	if (!alphaStr.isEmpty()) {
+		bool ok = false;
+		const int a = alphaStr.toInt(&ok);
+		if (!ok || a < 0 || a > 255) {
+			return printCliError(commandName, CliExitCode::Usage, QStringLiteral("--alpha-threshold must be an integer between 0 and 255."), format);
+		}
+		request.alphaThreshold = a;
+	}
+	const QString mipStr = optionValue(args, QStringLiteral("--mip-level")).trimmed();
+	if (!mipStr.isEmpty()) {
+		bool ok = false;
+		const int m = mipStr.toInt(&ok);
+		if (!ok || m < 0) {
+			return printCliError(commandName, CliExitCode::Usage, QStringLiteral("--mip-level must be a non-negative integer."), format);
+		}
+		request.mipLevel = m;
+	}
 	request.dryRun = hasOption(args, QStringLiteral("--dry-run"));
 	request.overwriteExisting = hasOption(args, QStringLiteral("--overwrite"));
 	const AssetImageConversionReport report = convertPackageImages(archive, request);
@@ -15433,9 +15486,10 @@ int runPackageSubsetCommand(const QStringList& tokens, const QStringList& args, 
 	if (mapPath.isEmpty() && (seen.contains(QStringLiteral("--engine")) || seen.contains(QStringLiteral("--engine-hint"))
 		|| seen.contains(QStringLiteral("--map")) || seen.contains(QStringLiteral("--map-name")))) { return usage(QStringLiteral("Map options require --map-input.")); }
 	const auto outputFormat = packageWriteFormatFromArgs(args, outputPath);
-	if (seen.contains(QStringLiteral("--format")) && outputFormat != PackageArchiveFormat::Pak && outputFormat != PackageArchiveFormat::Zip
-		&& outputFormat != PackageArchiveFormat::Pk3 && outputFormat != PackageArchiveFormat::Wad) {
-		return usage(QStringLiteral("Unknown output format. Use pak, zip, pk3, or wad."));
+	if (seen.contains(QStringLiteral("--format")) && outputFormat != PackageArchiveFormat::Pak && outputFormat != PackageArchiveFormat::Sin
+		&& outputFormat != PackageArchiveFormat::Zip && outputFormat != PackageArchiveFormat::Pk3
+		&& outputFormat != PackageArchiveFormat::Wad && outputFormat != PackageArchiveFormat::Resources) {
+		return usage(QStringLiteral("Unknown output format. Use pak, sin, zip, pk3, wad, or resources."));
 	}
 	DeflateLevel level = DeflateLevel::Default;
 	if (seen.contains(QStringLiteral("--compression")) && !deflateLevelFromId(optionValue(args, QStringLiteral("--compression")), &level)) {
@@ -17616,6 +17670,25 @@ int runSubcommand(const QStringList& args)
 			const QString outputPath = hasOption(args, QStringLiteral("--output")) ? optionValue(args, QStringLiteral("--output")) : tokens.value(4);
 			return runAssetAudioWavCommand(QStringLiteral("asset audio-wav"), tokens.value(2), tokens.value(3), outputPath, args, format);
 		}
+		if (action == QStringLiteral("cinematic-inspect") || action == QStringLiteral("cinematic-export")
+			|| action == QStringLiteral("cinematic-encode") || action == QStringLiteral("font-inspect")
+			|| action == QStringLiteral("audio-convert")) {
+			const auto result = action == QStringLiteral("cinematic-inspect") ? cli::runCinematicInspectCli(args)
+				: action == QStringLiteral("cinematic-export") ? cli::runCinematicExportCli(args)
+				: action == QStringLiteral("cinematic-encode") ? cli::runCinematicEncodeCli(args)
+				: action == QStringLiteral("font-inspect") ? cli::runFontInspectCli(args)
+				: cli::runAudioConvertCli(args);
+			const QString command = QStringLiteral("asset ") + action;
+			if (result.exitCode != 0) {
+				return printCliError(command, static_cast<CliExitCode>(result.exitCode), result.error, format);
+			}
+			if (format == CliOutputFormat::Json) {
+				auto output = cliResultJson(command);
+				for (auto it = result.payload.begin(); it != result.payload.end(); ++it) { output.insert(it.key(), it.value()); }
+				printJson(output);
+			} else if (!quietOutput()) { std::cout << text(result.lines.join(QLatin1Char('\n'))) << '\n'; }
+			return 0;
+		}
 		if (action == QStringLiteral("find") || action == QStringLiteral("search")) {
 			return runAssetTextCommand(QStringLiteral("asset find"), tokens.value(2), tokens.value(3), QString(), false, args, format);
 		}
@@ -17842,6 +17915,17 @@ int runSubcommand(const QStringList& args)
 		}
 		if (action == QStringLiteral("repeat")) { return runMapRepeatCommand(mapPath, args, format); }
 		if (action == QStringLiteral("inspect-udmf") || action == QStringLiteral("edit-udmf")) { return runMapUdmfCommand(action, mapPath, args, format); }
+		if (action == QStringLiteral("convert-udmf")) {
+			const auto result = cli::runMapConvertUdmfCli(args);
+			const QString command = QStringLiteral("map convert-udmf");
+			if (result.exitCode != 0) { return printCliError(command, static_cast<CliExitCode>(result.exitCode), result.error, format); }
+			if (format == CliOutputFormat::Json) {
+				auto output = cliResultJson(command);
+				for (auto it = result.payload.begin(); it != result.payload.end(); ++it) { output.insert(it.key(), it.value()); }
+				printJson(output);
+			} else if (!quietOutput()) { std::cout << text(result.lines.join(QLatin1Char('\n'))) << '\n'; }
+			return 0;
+		}
 		if (action == QStringLiteral("export-prefab") || action == QStringLiteral("inspect-prefab") || action == QStringLiteral("insert-prefab")) { return runMapPrefabCommand(action,mapPath,args,format); }
 		if (action == QStringLiteral("place-sound")) { return runMapPlaceSoundCommand(mapPath, args, format); }
 		if (action == QStringLiteral("materials")) { return runMapMaterialsCommand(mapPath, args, format); }
@@ -18609,6 +18693,17 @@ int runSubcommand(const QStringList& args)
 		}
 		if (action == QStringLiteral("recover")) { return runModelRecoverCommand(hasOption(args, QStringLiteral("--input")) ? optionValue(args, QStringLiteral("--input")) : tokens.value(2), args, format); }
 		if (action == QStringLiteral("build")) { return runModelBuildCommand(hasOption(args, QStringLiteral("--input")) ? optionValue(args, QStringLiteral("--input")) : tokens.value(2), args, format); }
+		if (action == QStringLiteral("convert")) {
+			const auto result = cli::runModelConvertCli(args);
+			const QString command = QStringLiteral("model convert");
+			if (result.exitCode != 0) { return printCliError(command, static_cast<CliExitCode>(result.exitCode), result.error, format); }
+			if (format == CliOutputFormat::Json) {
+				auto output = cliResultJson(command);
+				for (auto it = result.payload.begin(); it != result.payload.end(); ++it) { output.insert(it.key(), it.value()); }
+				printJson(output);
+			} else if (!quietOutput()) { std::cout << text(result.lines.join(QLatin1Char('\n'))) << '\n'; }
+			return 0;
+		}
 		if (action == QStringLiteral("import") && (hasOption(args, QStringLiteral("--package")) || hasOption(args, QStringLiteral("--entry")) || !tokens.value(3).isEmpty())) {
 			// model import <package> <entry>, or --package P --entry E: a package,
 			// folder or draft entry, as model inspect and model export read one.
@@ -18639,6 +18734,31 @@ int runSubcommand(const QStringList& args)
 		const QString bspPath = hasOption(args, QStringLiteral("--input")) ? optionValue(args, QStringLiteral("--input")) : tokens.value(2);
 		if (action == QStringLiteral("inspect") || action == QStringLiteral("info")) {
 			return runBspInspectCommand(QStringLiteral("bsp inspect"), bspPath, args, format);
+		}
+		if (action == QStringLiteral("decompile")) {
+			const auto result = cli::runBspDecompileCli(args);
+			const QString command = QStringLiteral("bsp decompile");
+			if (result.exitCode != 0) { return printCliError(command, static_cast<CliExitCode>(result.exitCode), result.error, format); }
+			if (format == CliOutputFormat::Json) {
+				auto output = cliResultJson(command);
+				for (auto it = result.payload.begin(); it != result.payload.end(); ++it) { output.insert(it.key(), it.value()); }
+				printJson(output);
+			} else if (!quietOutput()) { std::cout << text(result.lines.join(QLatin1Char('\n'))) << '\n'; }
+			return 0;
+		}
+	}
+
+	if (family == QStringLiteral("proc")) {
+		if (action == QStringLiteral("inspect") || action == QStringLiteral("export")) {
+			const auto result = action == QStringLiteral("inspect") ? cli::runProcInspectCli(args) : cli::runProcExportCli(args);
+			const QString command = QStringLiteral("proc ") + action;
+			if (result.exitCode != 0) { return printCliError(command, static_cast<CliExitCode>(result.exitCode), result.error, format); }
+			if (format == CliOutputFormat::Json) {
+				auto output = cliResultJson(command);
+				for (auto it = result.payload.begin(); it != result.payload.end(); ++it) { output.insert(it.key(), it.value()); }
+				printJson(output);
+			} else if (!quietOutput()) { std::cout << text(result.lines.join(QLatin1Char('\n'))) << '\n'; }
+			return 0;
 		}
 	}
 

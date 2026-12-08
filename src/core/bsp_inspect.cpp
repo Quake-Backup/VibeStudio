@@ -246,12 +246,14 @@ FamilyLayout makeQuakeLayout(const QString& variantId, const QString& variantNam
 FamilyLayout makeQuake2Layout(const QString& variantId, const QString& variantName, const QString& magic, int version)
 {
 	const bool qbism = variantId == QStringLiteral("qbism");
+	const bool sin = version == 41;
 	const int nodeSize = qbism ? 44 : 28;
 	const int leafSize = qbism ? 52 : 28;
 	const int faceSize = qbism ? 28 : 20;
 	const int leafIndexSize = qbism ? 4 : 2;
 	const int edgeSize = qbism ? 8 : 4;
 	const int brushSideSize = qbism ? 8 : 4;
+	const int texinfoSize = sin ? 180 : 76;
 
 	FamilyLayout layout;
 	layout.family = BspFamily::Quake2;
@@ -267,7 +269,7 @@ FamilyLayout makeQuake2Layout(const QString& variantId, const QString& variantNa
 		plan("vertices", 12, true),
 		plan("visibility", 0),
 		plan("nodes", nodeSize, true),
-		plan("texinfo", 76, true),
+		plan("texinfo", texinfoSize, true),
 		plan("faces", faceSize, true),
 		plan("lighting", 0),
 		plan("leafs", leafSize, true),
@@ -296,7 +298,7 @@ FamilyLayout makeQuake2Layout(const QString& variantId, const QString& variantNa
 	layout.vertexStride = 12;
 	layout.faceStride = faceSize;
 	layout.faceLightofsOffset = qbism ? 24 : 16;
-	layout.texinfoStride = 76;
+	layout.texinfoStride = texinfoSize;
 	layout.texinfoNameOffset = 40;
 	layout.modelHasBounds = true;
 	return layout;
@@ -305,7 +307,7 @@ FamilyLayout makeQuake2Layout(const QString& variantId, const QString& variantNa
 // Quake III IBSP v46/v47 (17 lumps) and Raven RBSP v1 (18 lumps).
 FamilyLayout makeQuake3Layout(const QString& variantId, const QString& variantName, const QString& magic, int version)
 {
-	const bool raven = variantId == QStringLiteral("rbsp1");
+	const bool raven = variantId == QStringLiteral("rbsp1") || variantId == QStringLiteral("fbsp1");
 	const int drawVertSize = raven ? 80 : 44;
 	const int surfaceSize = raven ? 148 : 104;
 	const int brushSideSize = raven ? 12 : 8;
@@ -381,12 +383,33 @@ bool detectLayout(const QByteArray& bytes, FamilyLayout* layout)
 			*layout = makeQuake3Layout(QStringLiteral("ibsp47"), QCoreApplication::translate("SlopStudioBspInspect", "Quake Live IBSP v47"), QStringLiteral("IBSP"), version);
 			return true;
 		}
+		if (version == 41) {
+			*layout = makeQuake2Layout(QStringLiteral("ibsp41"), QCoreApplication::translate("SlopStudioBspInspect", "SiN IBSP v41"), QStringLiteral("IBSP"), version);
+			return true;
+		}
 		*layout = makeQuake2Layout(QStringLiteral("ibsp%1").arg(version), QCoreApplication::translate("SlopStudioBspInspect", "Quake II IBSP v%1").arg(version), QStringLiteral("IBSP"), version);
 		return true;
 	}
 	if (ident == "RBSP" && bytes.size() >= 8) {
 		const qint32 version = readI32(bytes, 4);
 		*layout = makeQuake3Layout(QStringLiteral("rbsp1"), QCoreApplication::translate("SlopStudioBspInspect", "Raven RBSP v%1").arg(version), QStringLiteral("RBSP"), version);
+		return true;
+	}
+	if (ident == "FBSP" && bytes.size() >= 8) {
+		const qint32 version = readI32(bytes, 4);
+		*layout = makeQuake3Layout(QStringLiteral("fbsp1"), QCoreApplication::translate("SlopStudioBspInspect", "QFusion FBSP v%1").arg(version), QStringLiteral("FBSP"), version);
+		return true;
+	}
+	if ((ident == "FAKK" || ident == "EF2!" || ident == "2015") && bytes.size() >= 12) {
+		const qint32 version = readI32(bytes, 4);
+		const bool hasChecksum = (ident == "FAKK" && version >= 42) || ident == "EF2!" || ident == "2015";
+		const QString label = ident == "FAKK" ? QCoreApplication::translate("SlopStudioBspInspect", "Ritual FAKK2 BSP v%1").arg(version)
+			: (ident == "EF2!" ? QCoreApplication::translate("SlopStudioBspInspect", "Ritual EF2 BSP v%1").arg(version)
+			                   : QCoreApplication::translate("SlopStudioBspInspect", "MoHAA 2015 BSP v%1").arg(version));
+		FamilyLayout ritual = makeQuake3Layout(QString::fromLatin1(ident).toLower() + QString::number(version), label, QString::fromLatin1(ident), version);
+		ritual.lumpTableOffset = hasChecksum ? 12 : 8;
+		ritual.headerBytes = ritual.lumpTableOffset + ritual.plans.size() * kLumpEntryBytes;
+		*layout = ritual;
 		return true;
 	}
 	if (ident == "QBSP" && bytes.size() >= 8) {

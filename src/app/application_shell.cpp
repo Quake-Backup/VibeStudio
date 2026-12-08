@@ -384,12 +384,16 @@ QString localizedPackageFormatName(PackageArchiveFormat format)
 		return ApplicationShell::tr("Folder");
 	case PackageArchiveFormat::Pak:
 		return ApplicationShell::tr("PAK");
+	case PackageArchiveFormat::Sin:
+		return ApplicationShell::tr("SIN (SPAK)");
 	case PackageArchiveFormat::Wad:
 		return ApplicationShell::tr("WAD");
 	case PackageArchiveFormat::Zip:
 		return ApplicationShell::tr("ZIP");
 	case PackageArchiveFormat::Pk3:
 		return ApplicationShell::tr("PK3");
+	case PackageArchiveFormat::Resources:
+		return ApplicationShell::tr("BFG Resources");
 	case PackageArchiveFormat::Unknown:
 		break;
 	}

@@ -80,8 +80,12 @@ int main(int argc, char** argv)
 		for (const auto& descriptor : textureExportProfiles()) {
 			profile->setCurrentIndex(profile->findData(descriptor.id)); editor->findChild<QLineEdit*>(QStringLiteral("textureExportName"))->setText(QStringLiteral("wall")); editor->previewExport();
 			ok &= expect(settled(editor) && !panel->previewImage().isNull() && editor->document().revision() == revision, "each profile previews through the worker without modifying pixels");
-			// A full DDS chain for 64 × 64 has seven levels; sprites show their one frame.
-			ok &= expect(mip->count() == (descriptor.mipmapped ? 4 : (descriptor.format == TextureExportFormat::DdsMipmapped ? 7 : 1)), "native preview exposes every encoded mip");
+			// Full RGBA mip chains (DDS mipmapped / DXT1 / DXT5 / M32) for 64 x 64 have seven levels; 4-mip indexed formats have four.
+			const bool fullChain = descriptor.format == TextureExportFormat::DdsMipmapped
+				|| descriptor.format == TextureExportFormat::DdsDxt1
+				|| descriptor.format == TextureExportFormat::DdsDxt5
+				|| descriptor.format == TextureExportFormat::Heretic2M32;
+			ok &= expect(mip->count() == (descriptor.mipmapped ? 4 : (fullChain ? 7 : 1)), "native preview exposes every encoded mip");
 		}
 		editor->setExportOptions(options); editor->previewExport(); ok &= expect(settled(editor), "WAL preview settles"); mip->setCurrentIndex(3);
 		ok &= expect(panel->previewImage().size() == QSize(8, 8) && report->text().contains(QStringLiteral("Test fixture")), "mip selection and palette provenance remain inspectable");

@@ -1086,3 +1086,18 @@ The optional `level_model_appearance_compiler_workflow.py` exercises ten synthet
 cases. Compiler executable/runtime identities and exact commands are retained
 under `.agents/tmp/modeller-rc/evidence/level-model-appearance/`. Other compiler
 variants, patched frame support and native macOS/Linux acceptance remain open.
+
+## Extended Compiler Tools, Profiles And Pipelines
+
+In addition to the pinned submodule compilers (SlopMap2, SlopMap3, ZDBSP,
+ZokumBSP, FTEQCC), the registry exposes optional user-installed tools and
+chained pipelines for wider idTech 1–3 compiling workflows:
+
+- **Tools (`core/compiler_registry`):** `acs-acc` (Hexen/ZDoom ACS compiler `acc`), `q3-lcc` (Quake III `q3lcc`), `q3-asm` (Quake III `q3asm`), and `goldsrc-studiomdl` (Half-Life GoldSrc `studiomdl`).
+- **Profiles (`core/compiler_profiles`):** `acs-compile`, `q3-lcc-compile`, `q3-asm-link`, `goldsrc-studiomdl-compile`, and explicit output-format presets on `slopmap3-convert` (`format-map`, `format-map-bp`, `format-ase`, `format-obj`).
+- **Pipelines (`core/build_pipeline`):** `quake2-full`, `quake2-fast`, `halflife-full`, `hexen2-full`, `doom-acs`, `quake3-qvm`, and `goldsrc-model`.
+
+These tools are discovered only when present on the user's PATH or configured
+search paths and never bundle proprietary binaries. Descriptor presence and
+argument planning are verified by `bsp-proc-udmf-smoke`; end-to-end execution
+against installed external binaries remains environment-dependent.

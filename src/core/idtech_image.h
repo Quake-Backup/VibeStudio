@@ -64,6 +64,12 @@ enum class IdTechImageFormat {
 	DoomPalette,
 	DoomColormap,
 	Raw,
+	Qoi,
+	Cin,
+	Roq,
+	FontDat,
+	Font,
+	Endoom,
 };
 
 // A 256-entry indexed palette. `colors` is empty when the palette is invalid.

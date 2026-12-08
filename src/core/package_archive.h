@@ -26,6 +26,8 @@ enum class PackageArchiveFormat {
 	Wad,
 	Zip,
 	Pk3,
+	Sin,
+	Resources,
 };
 
 enum class PackageEntryKind {
@@ -262,6 +264,7 @@ public:
 	[[nodiscard]] PackageArchiveFormat format() const override;
 	[[nodiscard]] QString sourcePath() const override;
 	[[nodiscard]] QString wadMagic() const override;
+	[[nodiscard]] bool isQuakeLiveEncrypted() const;
 	[[nodiscard]] bool isOpen() const override;
 	[[nodiscard]] QString errorString() const override { return m_error; }
 	[[nodiscard]] QVector<PackageEntry> entries() const override;
@@ -280,6 +283,9 @@ public:
 private:
 	bool loadFolder(const QString& path, QString* error);
 	bool loadPak(const QString& path, QString* error);
+	bool loadSin(const QString& path, QString* error);
+	bool loadPakLayout(const QString& path, bool sinLayout, QString* error);
+	bool loadResources(const QString& path, QString* error);
 	bool loadWad(const QString& path, QString* error);
 	bool loadZipFamily(const QString& path, PackageArchiveFormat format, QString* error);
 	bool readFileEntryBytes(const PackageEntry& entry, QByteArray* out, QString* error, qint64 maxBytes) const;
@@ -295,6 +301,7 @@ private:
 	PackageArchiveFormat m_format = PackageArchiveFormat::Unknown;
 	QString m_sourcePath;
 	QString m_wadMagic;
+	bool m_quakeLiveEncrypted = false;
 	QString m_error;
 	bool m_open = false;
 	QVector<PackageEntry> m_entries;

@@ -1,4 +1,5 @@
 #include "core/model_ase.h"
+#include "core/model_extra_writers.h"
 #include "core/model_iqm.h"
 #include "core/model_md5.h"
 #include "core/model_mds.h"
@@ -1190,6 +1191,26 @@ QByteArray exportNative(const ModelMesh &mesh, const QString &format, const Mode
 		}
 		return result;
 	}
+	if (id == QStringLiteral("gltf") || id == QStringLiteral("glb"))
+	{
+		if (frame < 0 || frame >= mesh.frames.size())
+		{
+			return failure(error, QCoreApplication::translate("SlopStudioModelDocument", "Select a valid frame for glTF 2.0 export."));
+		}
+		return exportModelGltf(mesh, id == QStringLiteral("glb"), frame, error, control, report);
+	}
+	if (id == QStringLiteral("lwo"))
+	{
+		if (frame < 0 || frame >= mesh.frames.size())
+		{
+			return failure(error, QCoreApplication::translate("SlopStudioModelDocument", "Select a valid frame for LightWave LWO2 export."));
+		}
+		return exportModelLwo(mesh, frame, error, control, report);
+	}
+	if (id == QStringLiteral("mdc"))
+	{
+		return exportModelMdc(mesh, error, control, report);
+	}
 	if (id == QStringLiteral("md3"))
 	{
 		const auto result = md3(mesh, limits, error, control);
@@ -1317,15 +1338,16 @@ QByteArray exportNative(const ModelMesh &mesh, const QString &format, const Mode
 		return result.toUtf8();
 	}
 	return failure(error, QCoreApplication::translate("SlopStudioModelDocument",
-													  "Editable model export supports MDL, MD2, MD3, MD5 mesh or animation, IQM, ASE, MDS, or a "
-													  "single OBJ frame."));
+													  "Editable model export supports MDL, MD2, MD3, MDC, MD5 mesh or animation, IQM, ASE, MDS, "
+													  "LWO, glTF/GLB, or a single OBJ frame."));
 }
 } // namespace
 
 QStringList modelExportFormatIds()
 {
-	return {QStringLiteral("mdl"), QStringLiteral("md2"), QStringLiteral("md3"), QStringLiteral("obj"), QStringLiteral("md5mesh"),
-			QStringLiteral("md5anim"), QStringLiteral("iqm"), QStringLiteral("ase"), QStringLiteral("mds")};
+	return {QStringLiteral("mdl"), QStringLiteral("md2"), QStringLiteral("md3"), QStringLiteral("mdc"), QStringLiteral("obj"),
+			QStringLiteral("md5mesh"), QStringLiteral("md5anim"), QStringLiteral("iqm"), QStringLiteral("ase"), QStringLiteral("mds"),
+			QStringLiteral("lwo"), QStringLiteral("gltf"), QStringLiteral("glb")};
 }
 
 QByteArray exportEditableModel(const ModelMesh &mesh, const QString &format, int frame, QString *error, const ModelWorkControl &control,

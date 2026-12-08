@@ -1810,6 +1810,11 @@ constexpr FormatRow kFormats[] = {
 	{ModelMeshFormat::HereticFm, "fm", "Heretic II FM", "fm", false, false},
 	{ModelMeshFormat::Kvx, "kvx", "KVX voxels", "kvx", false, false},
 	{ModelMeshFormat::Gltf, "gltf", "glTF 2.0", "gltf|glb", true, false},
+	{ModelMeshFormat::Md4, "md4", "Quake III MD4", "md4", true, false},
+	{ModelMeshFormat::Tan, "tan", "Ritual TAN", "tan", false, false},
+	{ModelMeshFormat::Skb, "skb", "Ritual SKB", "skb", true, false},
+	{ModelMeshFormat::Skd, "skd", "Ritual SKD", "skd", true, false},
+	{ModelMeshFormat::Blwo, "blwo", "Doom 3 BFG BLWO", "blwo", false, false},
 };
 
 const FormatRow* formatRow(ModelMeshFormat format)
@@ -1914,8 +1919,8 @@ constexpr CatalogEntry kCatalog[] = {
 	{ModelMeshFormat::Quake3Md3, "idtech3|idtech2|idtech1",
 		"Quake III Arena|Team Arena|Return to Castle Wolfenstein|Wolfenstein: Enemy Territory|Star Trek: Elite Force|Jedi Outcast|Jedi Academy|Darkplaces|GZDoom (MODELDEF)",
 		"", "md3", QT_TRANSLATE_NOOP("SlopStudioModelMesh", "Surfaces, shaders, every frame and tags; detail levels as name_1.md3 and name_2.md3.")},
-	{ModelMeshFormat::Mdc, "idtech3", "Return to Castle Wolfenstein|Wolfenstein: Enemy Territory", "", "",
-		QT_TRANSLATE_NOOP("SlopStudioModelMesh", "Compressed MD3: base and compressed frames, tags and shaders; read only (export MD3, which both games load).")},
+	{ModelMeshFormat::Mdc, "idtech3", "Return to Castle Wolfenstein|Wolfenstein: Enemy Territory", "", "mdc",
+		QT_TRANSLATE_NOOP("SlopStudioModelMesh", "Compressed MD3: base and compressed frames, tags and shaders; read and write.")},
 	{ModelMeshFormat::Mds, "idtech3", "Return to Castle Wolfenstein", "", "mds",
 		QT_TRANSLATE_NOOP("SlopStudioModelMesh", "Skeletal characters: bones, weights, frames and tags, baked to frames for viewing; written back from any skeleton whose bones keep their lengths.")},
 	{ModelMeshFormat::Mdm, "idtech3", "Wolfenstein: Enemy Territory", "mdx", "",
@@ -1934,8 +1939,8 @@ constexpr CatalogEntry kCatalog[] = {
 		"md5mesh", QT_TRANSLATE_NOOP("SlopStudioModelMesh", "Joints, weights and every md5anim beside the mesh or named by a Doom 3 .def model declaration.")},
 	{ModelMeshFormat::Md5Anim, "idtech4", "Doom 3|Resurrection of Evil|Quake 4|Prey|Enemy Territory: Quake Wars|The Dark Mod", "", "md5anim",
 		QT_TRANSLATE_NOOP("SlopStudioModelMesh", "One animation: the joint hierarchy, base frame, bounds and frames.")},
-	{ModelMeshFormat::LightWave, "idtech4|idtech3", "Doom 3|Quake 4|q3map2 misc_model", "", "",
-		QT_TRANSLATE_NOOP("SlopStudioModelMesh", "Static objects: points, polygons, UV maps and surface names as materials; read only.")},
+	{ModelMeshFormat::LightWave, "idtech4|idtech3", "Doom 3|Quake 4|q3map2 misc_model", "", "lwo",
+		QT_TRANSLATE_NOOP("SlopStudioModelMesh", "Static objects: points, polygons, UV maps and surface names as materials; read LWO2/LWOB and write LWO2.")},
 	{ModelMeshFormat::Ase, "idtech4|idtech3", "Doom 3|Quake 4|q3map2 misc_model", "", "ase",
 		QT_TRANSLATE_NOOP("SlopStudioModelMesh", "Static scenes: objects, materials and mapping; the first mesh of each object.")},
 	{ModelMeshFormat::HalfLifeMdl, "goldsrc", "Half-Life|Counter-Strike|Team Fortress Classic|Day of Defeat|Sven Co-op", "T.mdl|01.mdl", "",
@@ -1944,8 +1949,18 @@ constexpr CatalogEntry kCatalog[] = {
 		QT_TRANSLATE_NOOP("SlopStudioModelMesh", "Voxel sprites meshed into faces, coloured from the palette in the file; read only.")},
 	{ModelMeshFormat::WavefrontObj, "interchange", "Any modeller", "", "obj",
 		QT_TRANSLATE_NOOP("SlopStudioModelMesh", "One pose of polygon geometry with UVs, normals and material names; no MTL library.")},
-	{ModelMeshFormat::Gltf, "interchange", "Blender|Any modeller", "bin", "",
-		QT_TRANSLATE_NOOP("SlopStudioModelMesh", "Meshes, node transforms, skins, animations and morph targets from .gltf (embedded or .bin buffers) or .glb; triangles only; read only.")},
+	{ModelMeshFormat::Gltf, "interchange", "Blender|Any modeller", "bin", "gltf",
+		QT_TRANSLATE_NOOP("SlopStudioModelMesh", "Meshes, node transforms, skins, animations and morph targets; read and write self-contained .gltf and binary .glb.")},
+	{ModelMeshFormat::Md4, "idtech3", "Quake III Arena|idTech3 mods", "", "",
+		QT_TRANSLATE_NOOP("SlopStudioModelMesh", "Skeletal models with per-frame bone matrices (IDP4 v1); read only.")},
+	{ModelMeshFormat::Tan, "idtech3", "Heavy Metal: F.A.K.K. 2|Medal of Honor: Allied Assault", "", "",
+		QT_TRANSLATE_NOOP("SlopStudioModelMesh", "Ritual/UberTools vertex-animated models (TAN v2); read only.")},
+	{ModelMeshFormat::Skb, "idtech3", "Heavy Metal: F.A.K.K. 2|American McGee's Alice", "", "",
+		QT_TRANSLATE_NOOP("SlopStudioModelMesh", "Ritual skeletal meshes (SKL v3/4); read only.")},
+	{ModelMeshFormat::Skd, "idtech3", "Medal of Honor: Allied Assault", "", "",
+		QT_TRANSLATE_NOOP("SlopStudioModelMesh", "Ritual skeletal meshes with morph data (SKMD v5/6); read only.")},
+	{ModelMeshFormat::Blwo, "idtech4", "Doom 3: BFG Edition|RBDOOM-3-BFG", "", "",
+		QT_TRANSLATE_NOOP("SlopStudioModelMesh", "Binary compiled static render models (BRM 108/110); read only.")},
 };
 
 } // namespace
@@ -2016,8 +2031,12 @@ ModelMeshFormat detectModelMeshFormat(const QString& virtualPath, const QByteArr
 			{"RAPO", ModelMeshFormat::Hexen2Mdl},
 			{"IDP2", ModelMeshFormat::Quake2Md2},
 			{"IDP3", ModelMeshFormat::Quake3Md3},
+			{"IDP4", ModelMeshFormat::Md4},
 			{"IDPC", ModelMeshFormat::Mdc},
 			{"RDM5", ModelMeshFormat::Mdr},
+			{"TAN ", ModelMeshFormat::Tan},
+			{"SKL ", ModelMeshFormat::Skb},
+			{"SKMD", ModelMeshFormat::Skd},
 			{"MDSW", ModelMeshFormat::Mds},
 			{"MDMW", ModelMeshFormat::Mdm},
 			{"MDXW", ModelMeshFormat::Mdx},
@@ -2036,6 +2055,9 @@ ModelMeshFormat detectModelMeshFormat(const QString& virtualPath, const QByteArr
 			if (kind == QByteArrayLiteral("LWO2") || kind == QByteArrayLiteral("LWOB") || kind == QByteArrayLiteral("LWLO")) {
 				return ModelMeshFormat::LightWave;
 			}
+		}
+		if (magic.startsWith("BRM") && (quint8(magic.at(3)) == 108u || quint8(magic.at(3)) == 110u)) {
+			return ModelMeshFormat::Blwo;
 		}
 		// Heretic II's chunked flexible model opens with a "header" chunk.
 		if (bytes.size() >= 40 && bytes.startsWith(QByteArrayLiteral("header"))) {
@@ -2169,6 +2191,21 @@ ModelMesh decodeModelMesh(const QString& virtualPath, const QByteArray& bytes, c
 		break;
 	case ModelMeshFormat::Gltf:
 		model_formats::decodeGltf(virtualPath, bytes, &mesh, control, companions);
+		break;
+	case ModelMeshFormat::Md4:
+		model_formats::decodeMd4(bytes, &mesh, control);
+		break;
+	case ModelMeshFormat::Tan:
+		model_formats::decodeTan(bytes, &mesh, control);
+		break;
+	case ModelMeshFormat::Skb:
+		model_formats::decodeSkb(bytes, &mesh, control);
+		break;
+	case ModelMeshFormat::Skd:
+		model_formats::decodeSkd(bytes, &mesh, control);
+		break;
+	case ModelMeshFormat::Blwo:
+		model_formats::decodeBlwo(bytes, &mesh, control);
 		break;
 	case ModelMeshFormat::Unknown:
 		break;

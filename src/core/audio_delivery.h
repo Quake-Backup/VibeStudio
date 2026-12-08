@@ -7,7 +7,7 @@
 namespace slopstudio
 {
 
-enum class AudioDeliveryPreset { Wav, Doom, Quake, Quake2, Quake3 };
+enum class AudioDeliveryPreset { Wav, Doom, Quake, Quake2, Quake3, Doom3Bfg, Aiff };
 
 struct AudioDeliveryOptions {
 	AudioDeliveryPreset preset = AudioDeliveryPreset::Wav;
@@ -19,6 +19,8 @@ struct AudioDeliveryPlan {
 	int channels = 0;
 	qint64 frames = 0;
 	bool dmx = false;
+	bool idwav = false;
+	bool aiff = false;
 	AudioWavOptions wav;
 	QString error;
 	int outputCues = 0;
