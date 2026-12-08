@@ -62,6 +62,7 @@ struct ModelViewport::Palette {
 	QColor background;
 	QColor grid;
 	QColor gridMajor;
+	QColor gridAxis;
 	QColor axisX;
 	QColor axisY;
 	QColor axisZ;
@@ -199,6 +200,8 @@ struct ModelViewport::RasterWork {
 	bool showAxes = false;
 	double gridSpacing = 0.0;
 	int gridHalf = 0;
+	qint64 gridBaseX = 0;
+	qint64 gridBaseY = 0;
 	double axisLength = 0.0;
 	bool faceShading = true;
 	double fogStart = 0, fogEnd = 0, fogStrength = 0;

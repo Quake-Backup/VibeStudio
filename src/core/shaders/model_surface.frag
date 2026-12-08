@@ -115,18 +115,40 @@ void main()
 
 	float ratio = params.x;
 	if ((vFlags & 2048u) != 0u && view.z > 0.0) {
-		vec2 pixels = abs(fract(gridCell + 0.5) - 0.5) / max(cellsPerPixel, vec2(1.0e-6));
-		vec2 coverage = clamp(vec2(0.5 * gridParams.y * ratio + 0.5) - pixels, 0.0, 1.0);
-		// Lines fade as they come closer than eight pixels apart and are gone
-		// at four, so a distant or glancing face reads as a face, not as grid.
-		vec2 spacing = 1.0 / max(cellsPerPixel, vec2(1.0e-6));
-		vec2 fade = clamp((spacing - 4.0 * ratio) / (4.0 * ratio), 0.0, 1.0);
-		float line = max(coverage.x * fade.x, coverage.y * fade.y) * gridParams.x;
-		if (line > 0.0) {
-			// Dark lines on light faces, light lines on dark ones.
+		// Match the 2D orthographic grid: subtle minor lines at the active grid
+		// setting, clearer major lines every 8 cells, and cool slate-blue origin
+		// axes at 0. Minor lines fade gently as cells crowd below 6..12 logical px.
+		vec2 safeCpp = max(cellsPerPixel, vec2(1.0e-6));
+		vec2 minorSpacing = 1.0 / safeCpp;
+		vec2 minorPixels = abs(fract(gridCell + 0.5) - 0.5) / safeCpp;
+		float minorHalf = 0.5 * gridParams.y + 0.5;
+		vec2 minorCov = clamp(vec2(minorHalf) - minorPixels, 0.0, 1.0);
+		vec2 minorFade = clamp((minorSpacing - 6.0 * ratio) / (6.0 * ratio), 0.0, 1.0);
+		float minorLine = max(minorCov.x * minorFade.x, minorCov.y * minorFade.y);
+
+		vec2 majorCell = gridCell * 0.125;
+		vec2 majorCpp = safeCpp * 0.125;
+		vec2 majorSpacing = 1.0 / majorCpp;
+		vec2 majorPixels = abs(fract(majorCell + 0.5) - 0.5) / majorCpp;
+		vec2 majorCov = clamp(vec2(minorHalf + 0.15) - majorPixels, 0.0, 1.0);
+		vec2 majorFade = clamp((majorSpacing - 5.0 * ratio) / (6.0 * ratio), 0.0, 1.0);
+		float majorLine = max(majorCov.x * majorFade.x, majorCov.y * majorFade.y);
+
+		vec2 axisPixels = abs(gridCell) / safeCpp;
+		vec2 axisCov = clamp(vec2(minorHalf + 0.35) - axisPixels, 0.0, 1.0);
+		float axisLine = max(axisCov.x * majorFade.x, axisCov.y * majorFade.y);
+
+		float baseAlpha = max(minorLine * 0.45, majorLine * 0.95) * gridParams.x;
+		float axisAlpha = axisLine * 1.35 * gridParams.x;
+		float totalAlpha = max(baseAlpha, axisAlpha);
+		if (totalAlpha > 0.001) {
 			vec3 straight = color.rgb / max(color.a, 1.0 / 255.0);
 			float luma = dot(straight, vec3(0.299, 0.587, 0.114));
-			color = tint(color, vec4(vec3(luma > 0.55 ? 0.0 : 1.0), line));
+			bool brightFace = luma > 0.58;
+			vec3 gridTint = brightFace ? vec3(0.10, 0.12, 0.16) : vec3(0.72, 0.77, 0.86);
+			vec3 axisTint = brightFace ? vec3(0.16, 0.24, 0.38) : vec3(0.46, 0.58, 0.78);
+			vec3 lineColor = axisAlpha > baseAlpha ? axisTint : gridTint;
+			color = tint(color, vec4(lineColor, min(totalAlpha, 0.85)));
 		}
 	}
 	// Fog fades the face, grid included; the selection and edges stay crisp.

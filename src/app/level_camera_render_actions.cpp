@@ -255,11 +255,13 @@ void ApplicationShell::applyLevelCameraShading()
 	const LevelCameraShadingState fog = levelCameraFogWithinFarClip(m_levelCameraShading, m_levelCameraFarClip);
 	m_levelMap3D->setDistanceFog(fog.fog, fog.fogStart, fog.fogEnd, kLevelCameraFogStrength);
 	m_levelMap3D->setFarClip(levelCameraFarClipPlane(m_levelCameraFarClip));
-	// The ground grid and the face grid follow Show Grid; the face grid also
-	// follows the grid size.
+	// Both the ground grid and the face grid follow Show Grid and the active
+	// working grid size so the 3D camera matches the orthographic grid.
 	const bool showGrid = !m_levelMapShowGrid || m_levelMapShowGrid->isChecked();
+	const double gridUnits = levelMapGridUnits();
 	m_levelMap3D->setShowGrid(showGrid);
-	m_levelMap3D->setFaceGrid(levelCameraFaceGridSpacing(m_levelCameraShading, showGrid, levelMapGridUnits()));
+	m_levelMap3D->setGridSpacing(gridUnits);
+	m_levelMap3D->setFaceGrid(levelCameraFaceGridSpacing(m_levelCameraShading, showGrid, gridUnits));
 }
 
 void ApplicationShell::setLevelCameraRender(const LevelCameraRenderState& state, const QString& message)

@@ -169,6 +169,10 @@ public:
 
 	void setShowGrid(bool show);
 	[[nodiscard]] bool showGrid() const;
+	// Explicit world-unit spacing for the 3D ground grid; 0 (the default) picks
+	// a scale-dependent power-of-two spacing automatically.
+	void setGridSpacing(double spacing);
+	[[nodiscard]] double gridSpacing() const;
 	void setShowAxes(bool show);
 	[[nodiscard]] bool showAxes() const;
 	// Compact interactive Blender-style RGB orientation triad in the top-trailing
@@ -1253,6 +1257,7 @@ private:
 	ModelViewportRenderMode m_renderMode = ModelViewportRenderMode::FlatShaded;
 	bool m_backfaceCulling = true;
 	bool m_showGrid = true;
+	double m_gridSpacing = 0.0;
 	bool m_showAxes = true;
 	bool m_showEdges = false;
 	bool m_polygonEdges = false;

@@ -145,6 +145,22 @@ double gridSpacingForScale(double scale, double radius)
 	return spacing;
 }
 
+// Matches MapViewport's mapGridDrawnSpacing when an explicit level grid size
+// is active, doubling by powers of two only when lines would crowd below 6 px.
+double resolvedGroundGridSpacing(double configuredSpacing, double scale, double radius)
+{
+	if (std::isfinite(configuredSpacing) && configuredSpacing > 0.0) {
+		double spacing = configuredSpacing;
+		if (std::isfinite(scale) && scale > 0.0) {
+			for (int guard = 0; guard < 40 && spacing * scale < 6.0; ++guard) {
+				spacing *= 2.0;
+			}
+		}
+		return spacing;
+	}
+	return gridSpacingForScale(scale, radius);
+}
+
 // Whether two sets of surface images are the same images, by identity rather
 // than by comparing pixels.
 bool sameImageKeys(const QHash<int, QImage>& a, const QHash<int, QImage>& b)
@@ -950,6 +966,24 @@ void ModelViewport::setShowGrid(bool show)
 bool ModelViewport::showGrid() const
 {
 	return m_showGrid;
+}
+
+void ModelViewport::setGridSpacing(double spacing)
+{
+	const double next = std::isfinite(spacing) && spacing > 0.0 ? spacing : 0.0;
+	if (m_gridSpacing == next) {
+		return;
+	}
+	m_gridSpacing = next;
+	if (m_showGrid && m_hasMesh && !m_meshTriangles.isEmpty()) {
+		invalidateRaster();
+	}
+	update();
+}
+
+double ModelViewport::gridSpacing() const
+{
+	return m_gridSpacing;
 }
 
 void ModelViewport::setShowAxes(bool show)
@@ -2028,7 +2062,7 @@ void ModelViewport::paintGround(QPainter& painter, const Palette& palette) const
 	// The ground grid is drawn before the model. A painter's algorithm would
 	// otherwise have to sort grid segments against triangles for very little
 	// gain; instead the grid reads as a floor the model stands on.
-	const double spacing = gridSpacingForScale(m_perspective ? m_camera.scale : m_scale, m_radius);
+	const double spacing = resolvedGroundGridSpacing(m_gridSpacing, m_perspective ? m_camera.scale : m_scale, m_radius);
 	if (spacing <= 0.0) {
 		return;
 	}
@@ -2038,7 +2072,16 @@ void ModelViewport::paintGround(QPainter& painter, const Palette& palette) const
 		lines = kMaxGridLines;
 	}
 	const int half = std::max((lines - 1) / 2, 1);
-	extent = half * spacing;
+	const qint64 baseX = m_gridSpacing > 0.0 && m_perspective
+		? static_cast<qint64>(std::llround(m_camera.position.x / (8.0 * spacing))) * 8
+		: 0;
+	const qint64 baseY = m_gridSpacing > 0.0 && m_perspective
+		? static_cast<qint64>(std::llround(m_camera.position.y / (8.0 * spacing))) * 8
+		: 0;
+	const double minX = static_cast<double>(baseX - half) * spacing;
+	const double maxX = static_cast<double>(baseX + half) * spacing;
+	const double minY = static_cast<double>(baseY - half) * spacing;
+	const double maxY = static_cast<double>(baseY + half) * spacing;
 
 	// Clip projected 2D segments to the viewport before handing them to Qt's
 	// software rasterizer: perspective lines crossing near the near plane can
@@ -2046,11 +2089,14 @@ void ModelViewport::paintGround(QPainter& painter, const Palette& palette) const
 	const QRectF clipBounds = QRectF(rect()).adjusted(-4.0, -4.0, 4.0, 4.0);
 	QVarLengthArray<QLineF, 256> minorLines;
 	QVarLengthArray<QLineF, 64> majorLines;
-	const auto addLine = [&](ModelVec3 from, ModelVec3 to, bool major) {
+	QVarLengthArray<QLineF, 4> axisLines;
+	const auto addLine = [&](ModelVec3 from, ModelVec3 to, int tier) {
 		QPointF a;
 		QPointF b;
 		if (clipSegmentToFarClip(&from, &to) && projectSegment(from, to, &a, &b) && clipLineToRect(&a, &b, clipBounds)) {
-			if (major) {
+			if (tier == 2) {
+				axisLines.append(QLineF(a, b));
+			} else if (tier == 1) {
 				majorLines.append(QLineF(a, b));
 			} else {
 				minorLines.append(QLineF(a, b));
@@ -2058,18 +2104,24 @@ void ModelViewport::paintGround(QPainter& painter, const Palette& palette) const
 		}
 	};
 	for (int step = -half; step <= half; ++step) {
-		const double offset = step * spacing;
-		const bool major = step == 0 || (std::abs(step) % 8) == 0;
-		addLine(makeVec(offset, -extent, 0.0), makeVec(offset, extent, 0.0), major);
-		addLine(makeVec(-extent, offset, 0.0), makeVec(extent, offset, 0.0), major);
+		const qint64 laneX = baseX + step;
+		const double offX = static_cast<double>(laneX) * spacing;
+		addLine(makeVec(offX, minY, 0.0), makeVec(offX, maxY, 0.0), laneX == 0 ? 2 : (std::abs(laneX) % 8 == 0 ? 1 : 0));
+		const qint64 laneY = baseY + step;
+		const double offY = static_cast<double>(laneY) * spacing;
+		addLine(makeVec(minX, offY, 0.0), makeVec(maxX, offY, 0.0), laneY == 0 ? 2 : (std::abs(laneY) % 8 == 0 ? 1 : 0));
 	}
 	if (!minorLines.isEmpty()) {
 		painter.setPen(QPen(palette.grid, 1.0));
 		painter.drawLines(minorLines.constData(), int(minorLines.size()));
 	}
 	if (!majorLines.isEmpty()) {
-		painter.setPen(QPen(palette.gridMajor, 1.4));
+		painter.setPen(QPen(palette.gridMajor, 1.0));
 		painter.drawLines(majorLines.constData(), int(majorLines.size()));
+	}
+	if (!axisLines.isEmpty()) {
+		painter.setPen(QPen(palette.gridAxis, 1.5));
+		painter.drawLines(axisLines.constData(), int(axisLines.size()));
 	}
 }
 
@@ -2355,7 +2407,7 @@ void ModelViewport::startRasterWorkIfNeeded(const Palette* paletteOverride)
 	work->showAxes = m_showAxes;
 	if (work->showGrid)
 	{
-		const double spacing = gridSpacingForScale(m_perspective ? m_camera.scale : m_scale, m_radius);
+		const double spacing = resolvedGroundGridSpacing(m_gridSpacing, m_perspective ? m_camera.scale : m_scale, m_radius);
 		if (spacing > 0.0)
 		{
 			const double extent = std::max(m_radius * 2.0, spacing * 4.0);
@@ -2366,6 +2418,11 @@ void ModelViewport::startRasterWorkIfNeeded(const Palette* paletteOverride)
 			}
 			work->gridSpacing = spacing;
 			work->gridHalf = std::max((lines - 1) / 2, 1);
+			if (m_gridSpacing > 0.0 && m_perspective)
+			{
+				work->gridBaseX = static_cast<qint64>(std::llround(m_camera.position.x / (8.0 * spacing))) * 8;
+				work->gridBaseY = static_cast<qint64>(std::llround(m_camera.position.y / (8.0 * spacing))) * 8;
+			}
 		}
 	}
 	if (work->showAxes)
@@ -3043,7 +3100,8 @@ ModelViewport::Palette ModelViewport::currentPalette() const
 		};
 		palette.background = c.input;
 		palette.grid = blend(0.28);
-		palette.gridMajor = blend(0.52);
+		palette.gridMajor = blend(0.48);
+		palette.gridAxis = c.textMuted;
 		palette.axisX = c.danger;
 		palette.axisY = c.success;
 		palette.axisZ = c.info;
@@ -3062,6 +3120,7 @@ ModelViewport::Palette ModelViewport::currentPalette() const
 		palette.background = c.input;
 		palette.grid = QColor(72, 72, 72);
 		palette.gridMajor = QColor(140, 140, 140);
+		palette.gridAxis = c.textMuted;
 		palette.axisX = c.danger;
 		palette.axisY = c.success;
 		palette.axisZ = c.info;
@@ -3077,6 +3136,7 @@ ModelViewport::Palette ModelViewport::currentPalette() const
 		palette.background = c.input;
 		palette.grid = c.border;
 		palette.gridMajor = c.textFaint;
+		palette.gridAxis = c.textMuted;
 		palette.axisX = QColor(196, 48, 48);
 		palette.axisY = QColor(36, 138, 62);
 		palette.axisZ = QColor(42, 92, 198);
@@ -3090,7 +3150,8 @@ ModelViewport::Palette ModelViewport::currentPalette() const
 	} else {
 		palette.background = QColor(20, 22, 27);
 		palette.grid = QColor(40, 44, 52);
-		palette.gridMajor = QColor(62, 68, 80);
+		palette.gridMajor = QColor(58, 64, 76);
+		palette.gridAxis = QColor(96, 108, 128);
 		palette.axisX = QColor(226, 104, 104);
 		palette.axisY = QColor(126, 206, 132);
 		palette.axisZ = QColor(122, 158, 240);

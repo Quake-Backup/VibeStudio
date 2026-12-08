@@ -79,6 +79,7 @@ void ModelViewport::mirrorDisplayFrom(const ModelViewport& source)
 	take(m_renderMode, source.m_renderMode);
 	take(m_backfaceCulling, source.m_backfaceCulling);
 	take(m_showGrid, source.m_showGrid);
+	take(m_gridSpacing, source.m_gridSpacing);
 	take(m_showAxes, source.m_showAxes);
 	take(m_showEdges, source.m_showEdges);
 	take(m_polygonEdges, source.m_polygonEdges);

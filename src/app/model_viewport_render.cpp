@@ -286,7 +286,10 @@ SurfaceUniformBlock buildSurfaceUniformBlock(const ModelViewport::RasterWork& wo
 	writeVec4(block.view, work.fogStart, work.fogEnd, work.faceGrid, work.faceShading ? 1.0 : 0.0);
 	writeVec4(block.fogColor, background.redF(), background.greenF(), background.blueF(), work.fogStrength);
 	const bool skipEdgeDerivatives = !work.showEdges && work.hover < 0 && work.selectedEdges.isEmpty();
-	writeVec4(block.gridParams, work.highContrast ? 0.6 : 0.32, work.highContrast ? 1.5 : 1.0, fogOrigin, skipEdgeDerivatives ? 1.0 : 0.0);
+	// Subtle hairline face grid aligned with the 2D ortho grid's minor/major/axis
+	// rhythm (0.65 physical px in standard mode; wider and stronger in high contrast).
+	writeVec4(block.gridParams, work.highContrast ? 0.55 : 0.24, work.highContrast ? 1.4 * work.pixelRatio : 0.65, fogOrigin,
+		skipEdgeDerivatives ? 1.0 : 0.0);
 	return block;
 }
 
@@ -1044,33 +1047,58 @@ void ModelViewport::renderGpu(RasterWork& work)
 		if (work.showGrid && work.gridSpacing > 0.0 && work.gridHalf > 0) {
 			const double spacing = work.gridSpacing;
 			const int half = work.gridHalf;
-			const double extent = half * spacing;
+			const double minX = static_cast<double>(work.gridBaseX - half) * spacing;
+			const double maxX = static_cast<double>(work.gridBaseX + half) * spacing;
+			const double minY = static_cast<double>(work.gridBaseY - half) * spacing;
+			const double maxY = static_cast<double>(work.gridBaseY + half) * spacing;
 			segments.reserve(qsizetype(half * 4 + 8) * 28);
+			const double minorWidth = work.highContrast ? 1.2 * work.pixelRatio : 1.0;
+			const double majorWidth = work.highContrast ? 1.5 * work.pixelRatio : 1.0;
+			const double axisWidth = work.highContrast ? 2.0 * work.pixelRatio : 1.5;
 			const qint64 minorOffset = segments.size();
 			int minorCount = 0;
 			for (int step = -half; step <= half; ++step) {
-				if (step == 0 || (std::abs(step) % 8) == 0) {
-					continue;
+				const qint64 laneX = work.gridBaseX + step;
+				if (laneX != 0 && (std::abs(laneX) % 8) != 0) {
+					const double off = static_cast<double>(laneX) * spacing;
+					minorCount += appendClipped(vec(off, minY, 0.0), vec(off, maxY, 0.0)) ? 1 : 0;
 				}
-				const double off = step * spacing;
-				minorCount += appendClipped(vec(off, -extent, 0.0), vec(off, extent, 0.0)) ? 1 : 0;
-				minorCount += appendClipped(vec(-extent, off, 0.0), vec(extent, off, 0.0)) ? 1 : 0;
+				const qint64 laneY = work.gridBaseY + step;
+				if (laneY != 0 && (std::abs(laneY) % 8) != 0) {
+					const double off = static_cast<double>(laneY) * spacing;
+					minorCount += appendClipped(vec(minX, off, 0.0), vec(maxX, off, 0.0)) ? 1 : 0;
+				}
 			}
 			if (minorCount > 0) {
-				batches.append({minorOffset, minorCount, work.palette.grid, 1.0 * work.pixelRatio});
+				batches.append({minorOffset, minorCount, work.palette.grid, minorWidth});
 			}
 			const qint64 majorOffset = segments.size();
 			int majorCount = 0;
 			for (int step = -half; step <= half; ++step) {
-				if (step != 0 && (std::abs(step) % 8) != 0) {
-					continue;
+				const qint64 laneX = work.gridBaseX + step;
+				if (laneX != 0 && (std::abs(laneX) % 8) == 0) {
+					const double off = static_cast<double>(laneX) * spacing;
+					majorCount += appendClipped(vec(off, minY, 0.0), vec(off, maxY, 0.0)) ? 1 : 0;
 				}
-				const double off = step * spacing;
-				majorCount += appendClipped(vec(off, -extent, 0.0), vec(off, extent, 0.0)) ? 1 : 0;
-				majorCount += appendClipped(vec(-extent, off, 0.0), vec(extent, off, 0.0)) ? 1 : 0;
+				const qint64 laneY = work.gridBaseY + step;
+				if (laneY != 0 && (std::abs(laneY) % 8) == 0) {
+					const double off = static_cast<double>(laneY) * spacing;
+					majorCount += appendClipped(vec(minX, off, 0.0), vec(maxX, off, 0.0)) ? 1 : 0;
+				}
 			}
 			if (majorCount > 0) {
-				batches.append({majorOffset, majorCount, work.palette.gridMajor, 1.4 * work.pixelRatio});
+				batches.append({majorOffset, majorCount, work.palette.gridMajor, majorWidth});
+			}
+			const qint64 axisOffset = segments.size();
+			int axisCount = 0;
+			if (minX <= 0.0 && maxX >= 0.0) {
+				axisCount += appendClipped(vec(0.0, minY, 0.0), vec(0.0, maxY, 0.0)) ? 1 : 0;
+			}
+			if (minY <= 0.0 && maxY >= 0.0) {
+				axisCount += appendClipped(vec(minX, 0.0, 0.0), vec(maxX, 0.0, 0.0)) ? 1 : 0;
+			}
+			if (axisCount > 0) {
+				batches.append({axisOffset, axisCount, work.palette.gridAxis, axisWidth});
 			}
 		}
 		if (work.showAxes && work.axisLength > 0.0) {

@@ -355,17 +355,20 @@ int main(int argc, char** argv)
 				expect(shell.statusBar()->currentMessage() == levelCameraFaceGridSummary(current, true, camera->faceGrid()), "the face grid is announced",
 					shell.statusBar()->currentMessage());
 
-				// The face grid uses the grid size, and Show Grid hides it with the
-				// ground grid; Show Grid's check mark follows the Show menu.
+				// Both the ground grid and the face grid use the active grid size, and
+				// Show Grid hides them together; Show Grid's check mark follows the Show menu.
 				untouched([&] { action(qPrintable(levelEditorGridCommandId(32)))->trigger(); }, QStringLiteral("Grid 32"));
-				expect(camera->faceGrid() == 32.0, "the face grid follows the grid size", QString::number(camera->faceGrid()));
+				expect(camera->faceGrid() == 32.0 && camera->gridSpacing() == 32.0, "the face and ground grids follow the grid size",
+					QStringLiteral("%1 / %2").arg(camera->faceGrid()).arg(camera->gridSpacing()));
 				untouched([&] { action(qPrintable(levelEditorGridCommandId(8)))->trigger(); }, QStringLiteral("Grid 8"));
-				expect(camera->faceGrid() == 8.0, "and again", QString::number(camera->faceGrid()));
+				expect(camera->faceGrid() == 8.0 && camera->gridSpacing() == 8.0, "and again",
+					QStringLiteral("%1 / %2").arg(camera->faceGrid()).arg(camera->gridSpacing()));
 				untouched([&] { action("map.toggleGrid")->trigger(); }, QStringLiteral("Show Grid"));
 				expect(!gridShown() && !action("map.toggleGrid")->isChecked() && !camera->showGrid() && camera->faceGrid() == 0.0,
 					"Show Grid off hides the camera's ground and face grids", actual());
 				untouched([&] { showGridItem->trigger(); }, QStringLiteral("Show menu Grid"));
-				expect(gridShown() && action("map.toggleGrid")->isChecked() && camera->showGrid() && camera->faceGrid() == 8.0,
+				expect(gridShown() && action("map.toggleGrid")->isChecked() && camera->showGrid() && camera->faceGrid() == 8.0
+						&& camera->gridSpacing() == 8.0,
 					"the Show menu's Grid brings them back and checks Show Grid", actual());
 				untouched([&] { action(qPrintable(levelEditorGridCommandId(16)))->trigger(); }, QStringLiteral("Grid 16"));
 
