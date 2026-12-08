@@ -49,6 +49,9 @@
 #include "app/model_preview_worker.h"
 #include "app/model_document_work.h"
 #include "app/texture_editor_dialog.h"
+#include "app/font_editor_dialog.h"
+#include "core/font_atlas.h"
+#include "core/fontdat.h"
 #include "app/texture_preview_worker.h"
 #include "app/package_preview_worker.h"
 #include "app/texture_png_export_dialog.h"
@@ -394,6 +397,8 @@ QString localizedPackageFormatName(PackageArchiveFormat format)
 		return ApplicationShell::tr("PK3");
 	case PackageArchiveFormat::Resources:
 		return ApplicationShell::tr("BFG Resources");
+	case PackageArchiveFormat::Adat:
+		return ApplicationShell::tr("Anachronox ADAT");
 	case PackageArchiveFormat::Unknown:
 		break;
 	}
@@ -6008,6 +6013,12 @@ QWidget* ApplicationShell::buildTexturesPage()
 	author->setToolTip(tr("Create, paint, transform, save, and stage a texture."));
 	bindCommandButton(author, m_commands->action(QStringLiteral("texture.editor")));
 	header->addActionWidget(author);
+	auto* fontAuthor = createButton(tr("Font Editor"), QStringLiteral("font"));
+	fontAuthor->setObjectName(QStringLiteral("openFontEditor"));
+	fontAuthor->setAccessibleName(tr("Open the font atlas editor"));
+	fontAuthor->setToolTip(tr("Create, bake from TrueType/OpenType, inspect, edit, and export Quake III, Doom 3, OpenJK, conchars, and BMFont atlases."));
+	bindCommandButton(fontAuthor, m_commands->action(QStringLiteral("texture.fontEditor")));
+	header->addActionWidget(fontAuthor);
 	auto* edit = createButton(tr("Edit Selected"), QStringLiteral("edit"));
 	edit->setObjectName(QStringLiteral("editSelectedTexture"));
 	m_textureEditSelected = edit;
@@ -6338,6 +6349,9 @@ QWidget* ApplicationShell::buildTexturesPage()
 	auto* emptyAuthor = empty->addAction(tr("Texture Editor"), QStringLiteral("image"), true);
 	emptyAuthor->setObjectName(QStringLiteral("startTextures"));
 	bindCommandButton(emptyAuthor, m_commands->action(QStringLiteral("texture.editor")));
+	auto* emptyFont = empty->addAction(tr("Font Editor"), QStringLiteral("font"), false);
+	emptyFont->setObjectName(QStringLiteral("startFontEditor"));
+	bindCommandButton(emptyFont, m_commands->action(QStringLiteral("texture.fontEditor")));
 	auto* emptyOpen = empty->addAction(tr("Open Package"), QStringLiteral("package"), false);
 	bindCommandButton(emptyOpen, m_commands->action(QStringLiteral("package.open")));
 	auto* stack = new QStackedWidget;
@@ -13783,6 +13797,7 @@ void ApplicationShell::refreshPackageStagingSummary()
 		refreshLevelAssetBrowsers();
 	}
 	if (m_textureEditorDialog) { m_textureEditorDialog->refreshContext(); }
+	if (m_fontEditorDialog) { m_fontEditorDialog->refreshContext(); }
 	if (m_modelEditorDialog) { m_modelEditorDialog->refreshContext(); }
 	if (!m_packageStagingSummary) {
 		return;
@@ -22501,9 +22516,12 @@ void ApplicationShell::showAssetContextMenu(QListWidget* list, StudioMode mode, 
 	QAction* selectInMap = nullptr;
 	QAction* showInMaterials = nullptr;
 	QAction* editInEditor = nullptr;
+	QAction* editInFontEditor = nullptr;
 	if (mode == StudioMode::Textures) {
 		editInEditor = menu.addAction(studioIcon(QStringLiteral("image")), tr("Edit in Texture Editor"));
 		editInEditor->setToolTip(tr("Open this image in the Texture Editor once decoded; sprites open every frame as a layer."));
+		editInFontEditor = menu.addAction(studioIcon(QStringLiteral("font")), tr("Edit in Font Atlas Editor"));
+		editInFontEditor->setToolTip(tr("Open this font atlas, TrueType font, or 16×16 character sheet in the Font Atlas Editor."));
 		showInMaterials = menu.addAction(studioIcon(QStringLiteral("shaders")), tr("Show in Materials"));
 		showInMaterials->setToolTip(tr("Show the shaders and materials that read this image, drawn the way the game draws them."));
 		const bool quakeFamilyMap = m_levelMapDocument.format == LevelMapFormat::QuakeMap || m_levelMapDocument.format == LevelMapFormat::Quake3Map;
@@ -22542,6 +22560,8 @@ void ApplicationShell::showAssetContextMenu(QListWidget* list, StudioMode mode, 
 		statusBar()->showMessage(tr("Path copied: %1").arg(virtualPath));
 	} else if (chosen && chosen == editInEditor) {
 		editPackageImageInTextureEditor(virtualPath);
+	} else if (chosen && chosen == editInFontEditor) {
+		openPackageFontInFontEditor(virtualPath);
 	} else if (chosen && chosen == showInMaterials) {
 		showMaterialsForImage(virtualPath);
 	} else if (chosen && chosen == selectInMap) {
@@ -23058,6 +23078,7 @@ void ApplicationShell::closeEvent(QCloseEvent* event)
 		return;
 	}
 	if (m_textureEditorDialog && !m_textureEditorDialog->requestClose([this]() { QTimer::singleShot(0, this, [this]() { close(); }); })) { showStudioEditor(StudioMode::Textures, m_textureEditorDialog); event->ignore(); return; }
+	if (m_fontEditorDialog && !m_fontEditorDialog->requestClose([this]() { QTimer::singleShot(0, this, [this]() { close(); }); })) { showStudioEditor(StudioMode::Textures, m_fontEditorDialog); event->ignore(); return; }
 	if (m_modelDesignDialog && !m_modelDesignDialog->close()) { showStudioEditor(StudioMode::Models, m_modelDesignDialog); event->ignore(); return; }
 	if (m_modelEditorDialog && !m_modelEditorDialog->close()) { showStudioEditor(StudioMode::Models, m_modelEditorDialog); event->ignore(); return; }
 	if (m_modelAssemblyDialog && !m_modelAssemblyDialog->close()) { showStudioEditor(StudioMode::Models, m_modelAssemblyDialog); event->ignore(); return; }
@@ -23680,6 +23701,11 @@ void ApplicationShell::openDroppedPath(const QString& path)
 		showTextureEditor(false);
 		m_textureEditorDialog->openFromPath(info.absoluteFilePath());
 		setMode(StudioMode::Textures);
+		return;
+	}
+	if (info.isFile() && (isSlopFontPath(info.fileName()) || isFontDatPath(info.fileName()) || isBmFontPath(info.fileName())
+		|| pathHintsFontAtlasDat(info.absoluteFilePath()))) {
+		openFontPathInFontEditor(info.absoluteFilePath());
 		return;
 	}
 	if (pathLooksLikeMap(path)) {
@@ -31930,6 +31956,7 @@ void ApplicationShell::applyPreferencesToWidgets()
 	if (m_textureEditorDialog) {
 		if (auto* canvas = m_textureEditorDialog->findChild<TextureCanvas*>(QStringLiteral("textureCanvas"))) { canvas->setHighContrast(highContrast); }
 	}
+	if (m_fontEditorDialog) { m_fontEditorDialog->setHighContrast(highContrast); }
 	if (m_audioWaveform) {
 		m_audioWaveform->setHighContrast(highContrast);
 	}

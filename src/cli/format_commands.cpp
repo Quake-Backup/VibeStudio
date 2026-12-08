@@ -8,6 +8,7 @@
 #include "core/bsp_decompiler.h"
 #include "core/cinematic.h"
 #include "core/fontdat.h"
+#include "core/font_atlas.h"
 #include "core/idtech4_proc.h"
 #include "core/idtech_image.h"
 #include "core/level_map.h"
@@ -320,7 +321,7 @@ FormatCliResult runFontInspectCli(const QStringList& args)
 		? optionValue(args, QStringLiteral("--input")) : pos.value(2);
 	if (inputPath.isEmpty()) {
 		res.exitCode = 2;
-		res.error = QStringLiteral("asset font-inspect requires a .fontdat, .ttf, or .otf file path.");
+		res.error = QStringLiteral("asset font-inspect requires a .dat (Q3A/Doom 3), .fontdat, .fnt, .slopfont, .ttf, or .otf file path.");
 		return res;
 	}
 	QByteArray bytes;
@@ -331,6 +332,40 @@ FormatCliResult runFontInspectCli(const QStringList& args)
 	const QString previewPath = optionValue(args, QStringLiteral("--preview")).trimmed();
 	const bool overwrite = hasFlag(args, QStringLiteral("--overwrite"));
 	const bool dryRun = hasFlag(args, QStringLiteral("--dry-run"));
+
+	if (isSlopFontPath(inputPath) || looksLikeSlopFontProject(bytes)
+		|| looksLikeQ3FontDat(bytes)
+		|| isBmFontPath(inputPath) || looksLikeBmFontText(bytes)) {
+		const FontAtlasLoadResult loaded = loadFontAtlasFromDisk(inputPath);
+		if (!loaded.loaded) { res.exitCode = 4; res.error = loaded.error; return res; }
+		FontAtlasDocument doc = loaded.document;
+		const QString atlasOverride = optionValue(args, QStringLiteral("--atlas")).trimmed();
+		if (!atlasOverride.isEmpty()) {
+			QByteArray atlasBytes;
+			QString err;
+			if (readAllFileBytes(atlasOverride, &atlasBytes, &err)) {
+				const IdTechImageDecodeResult dec = decodeIdTechImage(atlasOverride, atlasBytes, {});
+				const QImage img = dec.decoded ? dec.image : QImage::fromData(atlasBytes);
+				if (!img.isNull()) {
+					if (doc.pages.isEmpty()) { doc.pages.push_back({atlasOverride, img}); }
+					else { doc.pages[0].image = img.convertToFormat(QImage::Format_RGBA8888); }
+				}
+			}
+		}
+		res.payload = fontAtlasSummaryJson(doc);
+		res.lines = fontAtlasSummaryLines(doc);
+		if (!previewPath.isEmpty()) {
+			const QImage preview = renderFontAtlasSpecimen(doc, 2);
+			QByteArray pngBytes;
+			QBuffer buf(&pngBytes);
+			buf.open(QIODevice::WriteOnly);
+			preview.save(&buf, "PNG");
+			if (!writeGuardedFile(inputPath, previewPath, pngBytes, overwrite, dryRun, &res.error)) { res.exitCode = 4; return res; }
+			res.payload.insert(QStringLiteral("preview"), QFileInfo(previewPath).absoluteFilePath());
+			res.lines << QStringLiteral("Preview image: %1").arg(previewPath);
+		}
+		return res;
+	}
 
 	if (isFontDatPath(inputPath)) {
 		const FontDatParseResult parsed = parseFontDatBytes(bytes);

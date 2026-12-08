@@ -70,6 +70,7 @@ enum class IdTechImageFormat {
 	FontDat,
 	Font,
 	Endoom,
+	FontAtlas,
 };
 
 // A 256-entry indexed palette. `colors` is empty when the palette is invalid.

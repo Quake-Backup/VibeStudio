@@ -203,6 +203,7 @@ class CodeQuickInfoPanel;
 class CodeSignaturePanel;
 struct StudioDiagnosticMarker;
 class TextureEditorDialog;
+class FontEditorDialog;
 class NavigationTile;
 class NoticeBar;
 class StudioSpeech;
@@ -469,6 +470,9 @@ private:
 	void showModelAssembly();
 	QWidget* buildTexturesPage();
 	void showTextureEditor(bool editSelected = false);
+	void showFontEditor(bool editSelected = false);
+	void openPackageFontInFontEditor(const QString& virtualPath);
+	void openFontPathInFontEditor(const QString& filePath);
 	QWidget* buildAudioPage();
 	QWidget* buildPackagesPage();
 	QWidget* buildCodePage();
@@ -2945,6 +2949,7 @@ private:
 	QPointer<ModelEditorDialog> m_modelEditorDialog;
 	QPointer<ModelAssemblyDialog> m_modelAssemblyDialog;
 	QPointer<TextureEditorDialog> m_textureEditorDialog;
+	QPointer<FontEditorDialog> m_fontEditorDialog;
 	QString m_levelPackagePreviewKey;
 	LoadingPane* m_modelState = nullptr;
 	DetailDrawer* m_modelDrawer = nullptr;

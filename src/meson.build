@@ -173,7 +173,7 @@ install_headers('core/level_face_attributes.h', subdir: 'slopstudio/core')
 install_headers('core/level_uv_tool.h', subdir: 'slopstudio/core')
 install_headers('core/doom_preview_geometry.h', 'core/doom_preview_materials.h', subdir: 'slopstudio/core')
 
-install_headers('core/extra_image.h', 'core/package_quakelive.h', 'core/audio_extra.h', 'core/audio_midi.h', 'core/model_extra_writers.h', 'core/cinematic.h', 'core/bsp_decompiler.h', 'core/idtech4_proc.h', 'core/level_udmf_convert.h', 'core/fontdat.h', 'core/idtech_assets.h', subdir: 'slopstudio/core')
+install_headers('core/extra_image.h', 'core/package_quakelive.h', 'core/audio_extra.h', 'core/audio_midi.h', 'core/model_extra_writers.h', 'core/cinematic.h', 'core/bsp_decompiler.h', 'core/idtech4_proc.h', 'core/level_udmf_convert.h', 'core/fontdat.h', 'core/font_atlas.h', 'core/idtech_assets.h', subdir: 'slopstudio/core')
 
 install_headers('core/asset_formats.h', 'core/workspace_document.h', subdir: 'slopstudio/core')
 install_headers('core/game_asset_register.h', 'core/project_content.h', 'core/release_plan.h', 'core/release_notes.h', 'core/release_publish.h', 'core/release_script_refs.h', 'core/script_tokenizer.h', subdir: 'slopstudio/core')
@@ -211,6 +211,7 @@ core_sources = files(
   'core/idtech4_proc.cpp',
   'core/level_udmf_convert.cpp',
   'core/fontdat.cpp',
+  'core/font_atlas.cpp',
   'core/idtech_assets.cpp',
   'core/level_build_workspace.cpp',
   'core/level_quake_assets.cpp',
@@ -912,6 +913,9 @@ app_sources = files(
   'app/material_actions.cpp',
   'app/level_material_animator.cpp',
   'app/texture_editor_dialog.cpp',
+  'app/font_atlas_canvas.cpp',
+  'app/font_editor_dialog.cpp',
+  'app/font_editor_actions.cpp',
   'app/texture_preview_worker.cpp',
   'app/texture_png_export_dialog.cpp',
   'app/texture_thumbnail_cache.cpp',
@@ -1313,6 +1317,8 @@ app_moc_headers = files(
   'app/material_library_model.h',
   'app/material_workbench.h',
   'app/texture_editor_dialog.h',
+  'app/font_atlas_canvas.h',
+  'app/font_editor_dialog.h',
   'app/application_shell.h',
   'app/project_search_panel.h',
   'app/asset_views.h',
@@ -1423,7 +1429,7 @@ slopstudio = executable(
   files('cli/model_import_repair.cpp'),
   files('cli/model_controls.cpp'),
   files('cli/ai_generation.cpp'),
-  ['main.cpp', 'cli/cli.cpp', 'cli/audio_session.cpp', 'cli/level_scene.cpp', 'cli/level_component_selection.cpp', 'cli/level_grid_round.cpp', 'cli/level_nudge.cpp', 'cli/level_move_repeat.cpp', 'cli/level_view_transform.cpp', 'cli/level_bookmarks.cpp', 'cli/workspace.cpp', 'cli/release.cpp', 'cli/level_build_workspace.cpp', 'cli/level_build_artifacts.cpp', 'cli/level_build_deployment.cpp', 'cli/level_material_paint.cpp', 'cli/level_surface_clipboard.cpp', 'cli/level_smart_tags.cpp', 'cli/level_face_flags.cpp', 'cli/level_uv_edit.cpp', 'cli/level_clipboard.cpp', 'cli/level_region_selection.cpp', 'cli/level_object_selection.cpp', 'cli/level_face_transform.cpp', 'cli/level_hollow_options.cpp', 'cli/level_visibility.cpp', 'cli/level_view_filters.cpp', 'cli/level_camera_focus.cpp', 'cli/level_entity_create.cpp', 'cli/model_mdl.cpp', 'cli/model_appearance.cpp', 'cli/model_assembly.cpp', 'cli/model_collision.cpp', 'cli/model_skin_bindings.cpp', 'cli/model_skin_variants.cpp', 'cli/model_audit.cpp', 'cli/model_game_skin.cpp', 'cli/model_bake.cpp', 'cli/model_skin_paint.cpp', 'cli/model_surfaces.cpp', 'cli/model_tools.cpp', 'cli/model_rig.cpp', 'cli/model_skeletal_edit.cpp', 'cli/model_skinning.cpp', 'cli/model_weight_paint.cpp', 'cli/model_weight_transfer.cpp', 'cli/model_ik.cpp', 'cli/model_animation_curves.cpp', 'cli/model_curve_keys.cpp', 'cli/model_curve_transfer.cpp', 'cli/model_events.cpp', 'cli/model_constraints.cpp', 'cli/model_uv_density.cpp', 'cli/model_frames.cpp', 'cli/model_uv_health.cpp', 'cli/model_uv_ops.cpp', 'cli/model_uv_layout.cpp', 'cli/materials.cpp', 'cli/render.cpp', 'cli/model_material_slots.cpp', 'cli/model_intersections.cpp', 'cli/model_outputs.cpp', 'cli/package_copy_limits.cpp', 'cli/package_copy_store_limits.cpp', 'cli/package_copy_sessions.cpp', 'cli/level_patch_convert_deform.cpp', 'cli/level_brush_bevel.cpp', 'cli/level_face_attributes.cpp', 'cli/level_map_transfer.cpp', 'cli/level_map_properties.cpp', 'cli/level_game_packs.cpp', 'cli/level_map_repair.cpp', 'cli/launch_profiles.cpp', 'cli/code_check.cpp', 'cli/code_editorconfig.cpp', 'cli/level_map_script.cpp', 'cli/build_pipelines.cpp', 'cli/level_camera_far_clip.cpp', 'cli/format_commands.cpp'],
+  ['main.cpp', 'cli/cli.cpp', 'cli/audio_session.cpp', 'cli/level_scene.cpp', 'cli/level_component_selection.cpp', 'cli/level_grid_round.cpp', 'cli/level_nudge.cpp', 'cli/level_move_repeat.cpp', 'cli/level_view_transform.cpp', 'cli/level_bookmarks.cpp', 'cli/workspace.cpp', 'cli/release.cpp', 'cli/level_build_workspace.cpp', 'cli/level_build_artifacts.cpp', 'cli/level_build_deployment.cpp', 'cli/level_material_paint.cpp', 'cli/level_surface_clipboard.cpp', 'cli/level_smart_tags.cpp', 'cli/level_face_flags.cpp', 'cli/level_uv_edit.cpp', 'cli/level_clipboard.cpp', 'cli/level_region_selection.cpp', 'cli/level_object_selection.cpp', 'cli/level_face_transform.cpp', 'cli/level_hollow_options.cpp', 'cli/level_visibility.cpp', 'cli/level_view_filters.cpp', 'cli/level_camera_focus.cpp', 'cli/level_entity_create.cpp', 'cli/model_mdl.cpp', 'cli/model_appearance.cpp', 'cli/model_assembly.cpp', 'cli/model_collision.cpp', 'cli/model_skin_bindings.cpp', 'cli/model_skin_variants.cpp', 'cli/model_audit.cpp', 'cli/model_game_skin.cpp', 'cli/model_bake.cpp', 'cli/model_skin_paint.cpp', 'cli/model_surfaces.cpp', 'cli/model_tools.cpp', 'cli/model_rig.cpp', 'cli/model_skeletal_edit.cpp', 'cli/model_skinning.cpp', 'cli/model_weight_paint.cpp', 'cli/model_weight_transfer.cpp', 'cli/model_ik.cpp', 'cli/model_animation_curves.cpp', 'cli/model_curve_keys.cpp', 'cli/model_curve_transfer.cpp', 'cli/model_events.cpp', 'cli/model_constraints.cpp', 'cli/model_uv_density.cpp', 'cli/model_frames.cpp', 'cli/model_uv_health.cpp', 'cli/model_uv_ops.cpp', 'cli/model_uv_layout.cpp', 'cli/materials.cpp', 'cli/render.cpp', 'cli/model_material_slots.cpp', 'cli/model_intersections.cpp', 'cli/model_outputs.cpp', 'cli/package_copy_limits.cpp', 'cli/package_copy_store_limits.cpp', 'cli/package_copy_sessions.cpp', 'cli/level_patch_convert_deform.cpp', 'cli/level_brush_bevel.cpp', 'cli/level_face_attributes.cpp', 'cli/level_map_transfer.cpp', 'cli/level_map_properties.cpp', 'cli/level_game_packs.cpp', 'cli/level_map_repair.cpp', 'cli/launch_profiles.cpp', 'cli/code_check.cpp', 'cli/code_editorconfig.cpp', 'cli/level_map_script.cpp', 'cli/build_pipelines.cpp', 'cli/level_camera_far_clip.cpp', 'cli/format_commands.cpp', 'cli/font_commands.cpp'],
   include_directories: slopstudio_includes,
   dependencies: [slopstudio_app_dep],
   install: true,
@@ -6552,3 +6558,15 @@ format_support_ui_smoke_test = executable(
   include_directories: slopstudio_includes, dependencies: [slopstudio_app_dep], install: false,
 )
 test('format-support-ui-smoke', format_support_ui_smoke_test, env: {'QT_QPA_PLATFORM': 'offscreen'}, timeout: 120)
+
+font_atlas_smoke_test = executable(
+  'font_atlas_smoke_test', ['tests/font_atlas_smoke_test.cpp'],
+  include_directories: slopstudio_includes, dependencies: [slopstudio_core_dep], install: false,
+)
+test('font-atlas-smoke', font_atlas_smoke_test, env: {'QT_QPA_PLATFORM': 'offscreen'}, timeout: 90)
+
+font_editor_ui_smoke_test = executable(
+  'font_editor_ui_smoke_test', ['tests/font_editor_ui_smoke_test.cpp'],
+  include_directories: slopstudio_includes, dependencies: [slopstudio_app_dep], install: false,
+)
+test('font-editor-ui-smoke', font_editor_ui_smoke_test, env: {'QT_QPA_PLATFORM': 'offscreen'}, timeout: 120)

@@ -993,6 +993,14 @@ const QHash<QString, GlyphFunction>& glyphs()
 			p.rect(14.5, 9.75, 20.5, 14.25, 1.0);
 			p.rect(14.5, 15.25, 20.5, 19.5, 1.0);
 		});
+		// Font atlas glyph: crisp letter A above a baseline tick rule.
+		g.insert(QStringLiteral("font"), [](GlyphPainter& p) {
+			p.polyline({{5.0, 17.0}, {10.5, 4.5}, {16.0, 17.0}});
+			p.line(7.1, 12.8, 13.9, 12.8);
+			p.line(18.5, 9.5, 18.5, 17.0);
+			p.arc(17.2, 14.0, 2.2, 0.0, 360.0);
+			p.line(3.5, 20.0, 20.5, 20.0);
+		});
 		return g;
 	}();
 	return table;
@@ -1010,6 +1018,7 @@ QString canonicalIconName(const QString& name)
 		{QStringLiteral("model"), QStringLiteral("cube")},
 		{QStringLiteral("textures"), QStringLiteral("image")},
 		{QStringLiteral("texture"), QStringLiteral("image")},
+		{QStringLiteral("fonts"), QStringLiteral("font")},
 		{QStringLiteral("audio"), QStringLiteral("waveform")},
 		{QStringLiteral("sound"), QStringLiteral("waveform")},
 		{QStringLiteral("packages"), QStringLiteral("package")},

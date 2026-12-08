@@ -149,10 +149,14 @@ const QVector<AssetFormatDescriptor>& assetFormats()
 			QT_TRANSLATE_NOOP("SlopStudioFormats", "Quake II .cin video and PCM audio decode, inline frame preview, frame/WAV export and encoding."));
 		add("roq", "roq", "cinematics", K::Image, "frames", "roq,png,wav",
 			QT_TRANSLATE_NOOP("SlopStudioFormats", "idTech .roq VQ video and DPCM audio decode, inline frame preview, frame/WAV export and encoding."));
-		add("fontdat", "fontdat", "fonts", K::Image, "glyphs", "fontdat,png",
-			QT_TRANSLATE_NOOP("SlopStudioFormats", "idTech/OpenJK .fontdat glyph metrics parser, writer and companion atlas preview."));
-		add("font", "ttf,otf", "fonts", K::Image, "glyphs", "png",
-			QT_TRANSLATE_NOOP("SlopStudioFormats", "TrueType/OpenType SFNT metadata inspector and specimen renderer."));
+		add("font-project", "slopfont", "fonts", K::Image, "document", "slopfont,q3-dat,doom3-dat,fontdat,bmfont,grid16,png,tga",
+			QT_TRANSLATE_NOOP("SlopStudioFormats", "SlopStudio lossless font atlas authoring project with multi-page atlases, glyph metrics, kerning and export profiles."));
+		add("fontdat", "fontdat", "fonts", K::Image, "glyphs", "fontdat,q3-dat,doom3-dat,bmfont,png,tga",
+			QT_TRANSLATE_NOOP("SlopStudioFormats", "OpenJK .fontdat and Quake III/Doom 3 fontInfo_t .dat glyph parser, writer and companion atlas preview."));
+		add("bmfont", "fnt", "fonts", K::Image, "glyphs", "bmfont,q3-dat,doom3-dat,fontdat,png,tga",
+			QT_TRANSLATE_NOOP("SlopStudioFormats", "AngelCode BMFont text descriptor for cross-engine and Doom 3 BFG font pipelines."));
+		add("font", "ttf,otf", "fonts", K::Image, "glyphs", "q3-dat,doom3-dat,fontdat,bmfont,grid16,png",
+			QT_TRANSLATE_NOOP("SlopStudioFormats", "TrueType/OpenType SFNT inspector, specimen renderer and font atlas generator source."));
 		add("bk", "bk", "packages", K::Binary, "metadata", "",
 			QT_TRANSLATE_NOOP("SlopStudioFormats", "Heretic II BOOK tiled sprite inspector."));
 		add("os", "os", "packages", K::Binary, "metadata", "",

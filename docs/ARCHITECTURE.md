@@ -1,5 +1,19 @@
 # SlopStudio Architecture
 
+The Font Atlas Editor (`core/font_atlas`, `app/font_atlas_canvas`,
+`app/font_editor_dialog`, `app/font_editor_actions`, `cli/font_commands`)
+authors, inspects, edits, repacks, validates and exports bitmap font atlases
+for Quake III Arena and Doom 3 (`fontInfo_t` 20,548-byte multi-page `.dat` and
+Doom 3 12/24/48 pt sets), OpenJK `.fontdat`, fixed 16×16 `conchars`/`bigchars`
+sheets, AngelCode BMFont `.fnt`, and lossless `.slopfont` projects. Content
+detection distinguishes `fontInfo_t` `.dat` from QuakeC `progs.dat`; package
+previews resolve companion multi-page textures through `core/extra_image`,
+atlas exports reuse `encodeTextureExport` (TGA, PNG, DDS, DXT5, PCX, LMP and
+QOI), and the embedded `StudioEditorPage` tab inside **Textures** shares
+validation, live `^0`–`^9` coloured rendering, Texture Editor page handoff and
+atomic multi-file package staging with `asset font-*` CLI commands. See
+[Font Atlas Editor](FONT_EDITOR.md).
+
 Visible work (docs/UX_DESIGN.md, "Visible Work") is a shell-wide concern with
 one home. `app/studio_progress` holds the start-up stage reporter
 (`reportStartupStage`, which the shell calls between the steps of its

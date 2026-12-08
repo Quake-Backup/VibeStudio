@@ -8,6 +8,7 @@
 #include "core/audio_midi.h"
 #include "core/cinematic.h"
 #include "core/fontdat.h"
+#include "core/font_atlas.h"
 #include "core/idtech_assets.h"
 
 #include "core/idtech_image.h"
@@ -2413,6 +2414,7 @@ QString assetPreviewKindId(AssetPreviewKind kind)
 
 AssetPreviewKind assetPreviewKindForPath(const QString& virtualPath)
 {
+	if (pathHintsFontAtlasDat(virtualPath)) { return AssetPreviewKind::Image; }
 	if (const auto* format = assetFormatForPath(virtualPath)) { return format->preview; }
 	if (defaultTextExtensions().contains(normalizedExtension(virtualPath))) { return AssetPreviewKind::Text; }
 	return AssetPreviewKind::Unknown;

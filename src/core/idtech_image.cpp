@@ -2,6 +2,7 @@
 #include "core/cinematic.h"
 #include "core/extra_image.h"
 #include "core/fontdat.h"
+#include "core/font_atlas.h"
 #include "core/idtech_assets.h"
 #include <QHash>
 
@@ -2524,6 +2525,8 @@ QString idTechImageFormatId(IdTechImageFormat format)
 		return QStringLiteral("font");
 	case IdTechImageFormat::Endoom:
 		return QStringLiteral("endoom");
+	case IdTechImageFormat::FontAtlas:
+		return QStringLiteral("font-atlas");
 	case IdTechImageFormat::Unknown:
 		break;
 	}
@@ -2580,6 +2583,8 @@ QString idTechImageFormatDisplayName(IdTechImageFormat format)
 		return QCoreApplication::translate("SlopStudioIdTechImage", "TrueType / OpenType font");
 	case IdTechImageFormat::Endoom:
 		return QCoreApplication::translate("SlopStudioIdTechImage", "Doom ENDOOM VGA screen");
+	case IdTechImageFormat::FontAtlas:
+		return QCoreApplication::translate("SlopStudioIdTechImage", "idTech / BMFont font atlas");
 	case IdTechImageFormat::Unknown:
 		break;
 	}
@@ -2996,6 +3001,10 @@ IdTechImageFormat detectIdTechImageFormat(const QString& virtualPath, const QByt
 	if (bytes.startsWith("qoif") || pathSuffix(virtualPath) == QStringLiteral("qoi")) { return IdTechImageFormat::Qoi; }
 	if (looksLikeRoqCinematic(bytes) || pathSuffix(virtualPath) == QStringLiteral("roq")) { return IdTechImageFormat::Roq; }
 	if (pathSuffix(virtualPath) == QStringLiteral("cin") && looksLikeCinCinematic(virtualPath, bytes)) { return IdTechImageFormat::Cin; }
+	if (isSlopFontPath(virtualPath) || looksLikeSlopFontProject(bytes)
+		|| looksLikeQ3FontDat(bytes)
+		|| (isBmFontPath(virtualPath) && looksLikeBmFontText(bytes))
+		|| looksLikeBmFontText(bytes)) { return IdTechImageFormat::FontAtlas; }
 	if (isFontDatPath(virtualPath)) { return IdTechImageFormat::FontDat; }
 	if (pathSuffix(virtualPath) == QStringLiteral("ttf") || pathSuffix(virtualPath) == QStringLiteral("otf") || looksLikeSfntFont(bytes)) { return IdTechImageFormat::Font; }
 	if (isEndoomPath(virtualPath) && bytes.size() == 4000) { return IdTechImageFormat::Endoom; }
@@ -3140,6 +3149,7 @@ IdTechImageDecodeResult decodeIdTechImage(const QString& virtualPath, const QByt
 	case IdTechImageFormat::Cin:
 	case IdTechImageFormat::Roq:
 	case IdTechImageFormat::FontDat:
+	case IdTechImageFormat::FontAtlas:
 	case IdTechImageFormat::Font:
 	case IdTechImageFormat::Endoom:
 		result = decodeExtraImage(result.format, bytes, context, virtualPath);

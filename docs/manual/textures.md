@@ -332,6 +332,7 @@ See [Command line](cli.md) for options and exit codes.
 
 ## Learn more
 
+- [Font atlases](fonts.md): create, edit, validate, repack and stage Quake III, Doom 3, OpenJK, `conchars`/`bigchars` and BMFont font atlases.
 - [Texture Editor reference](../TEXTURE_EDITOR.md): every tool, limit and export rule.
 - [Asset formats](../ASSET_FORMATS.md) and the [support matrix](../SUPPORT_MATRIX.md): exact format variants and limits.
 - [AI automation](../AI_AUTOMATION.md): how the Texture Generator works.

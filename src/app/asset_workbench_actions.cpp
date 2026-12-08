@@ -80,8 +80,12 @@ void ApplicationShell::registerAssetWorkbenchCommands()
 	};
 	add("texture.editor", tr("Textures"), tr("Texture Editor"), tr("Create or open a texture document, then export or stage it for the project."), "image",
 		[this] { setMode(StudioMode::Textures); showTextureEditor(); });
+	add("texture.fontEditor", tr("Textures"), tr("Font Atlas Editor"), tr("Create, bake from TrueType/OpenType, inspect, edit, and export Quake III, Doom 3, OpenJK, conchars, and BMFont atlases."), "font",
+		[this] { setMode(StudioMode::Textures); showFontEditor(); });
 	add("texture.edit", tr("Textures"), tr("Edit Selected Texture"), tr("Edit the displayed mip level or sprite frame with its native export metadata."), "edit",
 		[this] { setMode(StudioMode::Textures); showTextureEditor(true); });
+	add("texture.editFont", tr("Textures"), tr("Edit Selected in Font Editor"), tr("Open the selected font atlas, TrueType font, or 16×16 character sheet in the Font Atlas Editor."), "font",
+		[this] { setMode(StudioMode::Textures); showFontEditor(true); });
 	add("texture.export", tr("Textures"), tr("Export Texture as PNG…"), tr("Export the displayed texture as a separate PNG image."), "export",
 		[this] { setMode(StudioMode::Textures); exportSelectedTexture(); });
 	add("model.editor", tr("Models"), tr("Mesh Editor"), tr("Edit the selected model or resume the open mesh document. With no model selected, start a new mesh."), "cube",
@@ -123,6 +127,7 @@ void ApplicationShell::refreshAssetWorkbenchCommands()
 	const bool texture = packageReady && !selectedWorkbenchAssetPath(StudioMode::Textures).isEmpty() &&
 		!m_texturePreviewPending && m_texturePreview && m_texturePreview->hasImage();
 	m_commands->setEnabled("texture.edit", texture);
+	m_commands->setEnabled("texture.editFont", packageReady && !selectedWorkbenchAssetPath(StudioMode::Textures).isEmpty());
 	m_commands->setEnabled("texture.export", texture);
 	m_commands->setEnabled("model.editor", m_modelEditorDialog || !m_modelPreview || !m_modelPreview->busy());
 	m_commands->setEnabled("model.export", packageReady && !selectedWorkbenchAssetPath(StudioMode::Models).isEmpty() &&

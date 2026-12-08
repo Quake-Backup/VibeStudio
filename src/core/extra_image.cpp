@@ -7,6 +7,7 @@
 
 #include "core/cinematic.h"
 #include "core/fontdat.h"
+#include "core/font_atlas.h"
 #include "core/idtech_assets.h"
 #include "core/package_archive.h"
 
@@ -202,6 +203,16 @@ IdTechImageDecodeResult decodeExtraImage(IdTechImageFormat format, const QByteAr
 		if (atlas.isNull()) {
 			result.warnings << message(QT_TRANSLATE_NOOP("SlopStudioExtraImage", "No companion font atlas image was found; showing glyph metric boxes."));
 		}
+	} else if (format == IdTechImageFormat::FontAtlas) {
+		const FontAtlasLoadResult loaded = loadFontAtlasBytes(virtualPath, bytes, context.archive);
+		if (!loaded.loaded) {
+			result.decoded = false;
+			result.error = loaded.error;
+			return result;
+		}
+		result.image = renderFontAtlasSpecimen(loaded.document, 2);
+		result.detailLines = fontAtlasSummaryLines(loaded.document);
+		result.warnings << loaded.warnings;
 	} else if (format == IdTechImageFormat::Font) {
 		const SfntFontInfo sfnt = inspectSfntFontBytes(bytes);
 		if (!sfnt.parsed) {

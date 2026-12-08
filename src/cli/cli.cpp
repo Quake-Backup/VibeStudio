@@ -1,5 +1,6 @@
 #include "cli/cli.h"
 #include "cli/format_commands.h"
+#include "cli/font_commands.h"
 #include "core/git_worktree.h"
 #include "core/legacy_names.h"
 #include "core/entity_builtin_idtech4.h"
@@ -371,7 +372,11 @@ QVector<CliCommandDescriptor> cliCommandDescriptors()
 		{QStringLiteral("asset"), QStringLiteral("cinematic-inspect"), QStringLiteral("Inspect Quake II .cin and idTech .roq cinematic dimensions, frame counts, frame rate, duration, and embedded audio metadata."), {QStringLiteral("slopstudio --cli asset cinematic-inspect ./video/intro.roq --json")}},
 		{QStringLiteral("asset"), QStringLiteral("cinematic-export"), QStringLiteral("Export decoded .cin or .roq cinematic frames (PNG, JPG, TGA, or QOI) and optional WAV audio track to a directory."), {QStringLiteral("slopstudio --cli asset cinematic-export ./video/intro.roq --output ./frames --format png --dry-run --json")}, true, true, true},
 		{QStringLiteral("asset"), QStringLiteral("cinematic-encode"), QStringLiteral("Encode a sorted directory of image frames (and optional --audio WAV) into a Quake II .cin or idTech .roq cinematic."), {QStringLiteral("slopstudio --cli asset cinematic-encode ./frames --output ./intro.roq --format roq --fps 30 --dry-run --json")}, true, true, true},
-		{QStringLiteral("asset"), QStringLiteral("font-inspect"), QStringLiteral("Inspect idTech/OpenJK .fontdat bitmap fonts and TrueType/OpenType (.ttf/.otf) SFNT tables, with optional --preview PNG specimen output."), {QStringLiteral("slopstudio --cli asset font-inspect ./fonts/hud.fontdat --json")}},
+		{QStringLiteral("asset"), QStringLiteral("font-inspect"), QStringLiteral("Inspect OpenJK .fontdat, Quake III/Doom 3 fontInfo_t .dat, AngelCode BMFont .fnt, .slopfont projects, and TrueType/OpenType (.ttf/.otf) fonts, with optional --preview PNG specimen output."), {QStringLiteral("slopstudio --cli asset font-inspect ./fonts/fontImage_24.dat --json"), QStringLiteral("slopstudio --cli asset font-inspect ./fonts/hud.fontdat --json")}},
+		{QStringLiteral("asset"), QStringLiteral("font-generate"), QStringLiteral("Generate a packed single- or multi-page idTech font atlas (q3-dat, doom3-dat, fontdat, grid16, bmfont, or .slopfont) or a full Doom 3 12/24/48 pt set (--doom3-set) from a TrueType/OpenType font or system family, with optional outline, drop shadow, and specimen preview."), {QStringLiteral("slopstudio --cli asset font-generate --family \"Segoe UI\" --format q3-dat --size 24 --output ./fonts_out --dry-run --json"), QStringLiteral("slopstudio --cli asset font-generate --ttf ./myfont.ttf --doom3-set --output ./d3fonts --json")}, true, true, true},
+		{QStringLiteral("asset"), QStringLiteral("font-convert"), QStringLiteral("Convert, repack, auto-fit, or adjust tracking on an existing font atlas (.dat, .fontdat, .fnt, .slopfont, or 16x16 grid sheet) to q3-dat, doom3-dat, fontdat, grid16, bmfont, or .slopfont."), {QStringLiteral("slopstudio --cli asset font-convert ./fonts/fontImage_24.dat --format bmfont --repack --page-size 512 --output ./converted --dry-run --json")}, true, true, true},
+		{QStringLiteral("asset"), QStringLiteral("font-validate"), QStringLiteral("Validate a font atlas (.dat, .fontdat, .fnt, or .slopfont) against Quake III, Doom 3, OpenJK, and atlas-packing constraints (31-byte shaderName limit, UV bounds, glyph overlaps, POT dimensions, missing pages). Pass --strict to treat warnings as errors."), {QStringLiteral("slopstudio --cli asset font-validate ./fonts/fontImage_24.dat --json")}},
+		{QStringLiteral("asset"), QStringLiteral("font-render"), QStringLiteral("Render sample text (with optional Quake III/Doom 3 ^0-^9 colour codes and metric guides) using a font atlas into a PNG image."), {QStringLiteral("slopstudio --cli asset font-render ./fonts/fontImage_24.dat --text \"^1HEALTH 100 ^7READY\" --scale 2 --output ./preview.png --dry-run --json")}, true, true, true},
 		{QStringLiteral("asset"), QStringLiteral("audio-convert"), QStringLiteral("Convert standalone audio files (WAV/ADPCM/A-law/mu-law, DMX, Doom 3 BFG .idwav, AIFF, VOC, MP3, FLAC, OGG) to WAV, DMX, IDWAV, or AIFF, or convert bidirectionally between Doom MUS and Standard MIDI (.mid)."), {QStringLiteral("slopstudio --cli asset audio-convert ./sound.idwav --output ./sound.wav --dry-run --json"), QStringLiteral("slopstudio --cli asset audio-convert ./d_e1m1.mus --output ./d_e1m1.mid --dry-run --json")}, true, true, true},
 		{QStringLiteral("asset"), QStringLiteral("audio-wav"), QStringLiteral("Export readable WAV, DMX, MP3, FLAC and Vorbis package sounds to a separate WAV file."), {QStringLiteral("slopstudio --cli asset audio-wav ./pak0.pk3 sound/items/pickup.wav --output ./pickup.wav --dry-run")}, true, true, true},
 		{QStringLiteral("asset"), QStringLiteral("audio-generate"), QStringLiteral("Make a game-ready sound effect from a description: the built-in synthesizer (no AI, the same sound for the same description and seed), or --source ai for your sound model (ElevenLabs or a custom endpoint); delivered as a Doom DMX lump, a Quake 11 kHz WAV, or a Quake II/III 22 kHz WAV, with --loop on for seamless loops."), {QStringLiteral("slopstudio --cli asset audio-generate --prompt \"heavy metal door slam\" --game quake --output ./mymod --preview ./door.wav"), QStringLiteral("slopstudio --cli asset audio-generate --prompt \"distant reactor hum\" --game quake2 --loop on --source ai --dry-run")}, true, true, true},
@@ -17672,11 +17677,17 @@ int runSubcommand(const QStringList& args)
 		}
 		if (action == QStringLiteral("cinematic-inspect") || action == QStringLiteral("cinematic-export")
 			|| action == QStringLiteral("cinematic-encode") || action == QStringLiteral("font-inspect")
+			|| action == QStringLiteral("font-generate") || action == QStringLiteral("font-convert")
+			|| action == QStringLiteral("font-validate") || action == QStringLiteral("font-render")
 			|| action == QStringLiteral("audio-convert")) {
 			const auto result = action == QStringLiteral("cinematic-inspect") ? cli::runCinematicInspectCli(args)
 				: action == QStringLiteral("cinematic-export") ? cli::runCinematicExportCli(args)
 				: action == QStringLiteral("cinematic-encode") ? cli::runCinematicEncodeCli(args)
 				: action == QStringLiteral("font-inspect") ? cli::runFontInspectCli(args)
+				: action == QStringLiteral("font-generate") ? cli::runFontGenerateCli(args)
+				: action == QStringLiteral("font-convert") ? cli::runFontConvertCli(args)
+				: action == QStringLiteral("font-validate") ? cli::runFontValidateCli(args)
+				: action == QStringLiteral("font-render") ? cli::runFontRenderCli(args)
 				: cli::runAudioConvertCli(args);
 			const QString command = QStringLiteral("asset ") + action;
 			if (result.exitCode != 0) {
@@ -19983,6 +19994,10 @@ bool commandUsesRenderer(const QStringList& args)
 	const QString action = normalizedOptionId(tokens.value(1));
 	if (family == QStringLiteral("render") || family == QStringLiteral("renderer")) {
 		return action != QStringLiteral("set");
+	}
+	if (family == QStringLiteral("asset") && (action == QStringLiteral("font-generate")
+		|| (action == QStringLiteral("font-inspect") && hasOption(args, QStringLiteral("--preview"))))) {
+		return true;
 	}
 	return (family == QStringLiteral("material") || family == QStringLiteral("materials")) && action == QStringLiteral("render");
 }
