@@ -198,15 +198,17 @@ BspDecompileResult decompileBspBytes(const QByteArray& bytes, const BspDecompile
 
 	if (options.mode != BspDecompileMode::EntitiesOnly) {
 		if (isQ3Family && (magic == "IBSP" || magic == "RBSP" || magic == "FBSP")) {
+			const bool cod1 = (magic == "IBSP" && ver == 59);
 			const bool raven = (magic == "RBSP" || magic == "FBSP");
 			const qint64 tbl = 8;
-			const LumpSpan shaders = readLump(bytes, tbl, 1);
-			const LumpSpan planes = readLump(bytes, tbl, 2);
-			const LumpSpan models = readLump(bytes, tbl, 7);
-			const LumpSpan brushes = readLump(bytes, tbl, 8);
-			const LumpSpan brushSides = readLump(bytes, tbl, 9);
+			const LumpSpan shaders = readLump(bytes, tbl, cod1 ? 0 : 1);
+			const LumpSpan planes = readLump(bytes, tbl, cod1 ? 4 : 2);
+			const LumpSpan models = readLump(bytes, tbl, cod1 ? 27 : 7);
+			const LumpSpan brushes = readLump(bytes, tbl, cod1 ? 6 : 8);
+			const LumpSpan brushSides = readLump(bytes, tbl, cod1 ? 5 : 9);
 			const int sideStride = raven ? 12 : 8;
-			const int modelCount = models.valid ? int(models.len / 40) : 0;
+			const int modelStride = cod1 ? 48 : 40;
+			const int modelCount = models.valid ? int(models.len / modelStride) : 0;
 			const int brushCount = brushes.valid ? int(brushes.len / 12) : 0;
 			const int sideCount = brushSides.valid ? int(brushSides.len / sideStride) : 0;
 			const int planeCount = planes.valid ? int(planes.len / 16) : 0;
@@ -214,7 +216,7 @@ BspDecompileResult decompileBspBytes(const QByteArray& bytes, const BspDecompile
 			res.modelCount = modelCount;
 
 			for (int m = 0; m < modelCount && totalBrushes < options.maxBrushes; ++m) {
-				const qint64 mOff = models.off + qint64(m) * 40;
+				const qint64 mOff = models.off + qint64(m) * modelStride;
 				const Vec3 bmin{f32(bytes, mOff), f32(bytes, mOff + 4), f32(bytes, mOff + 8)};
 				const Vec3 bmax{f32(bytes, mOff + 12), f32(bytes, mOff + 16), f32(bytes, mOff + 20)};
 				if (options.mode == BspDecompileMode::Hull) {
@@ -222,8 +224,8 @@ BspDecompileResult decompileBspBytes(const QByteArray& bytes, const BspDecompile
 					++totalBrushes;
 					continue;
 				}
-				const int firstBrush = i32(bytes, mOff + 32);
-				const int numBrushes = i32(bytes, mOff + 36);
+				const int firstBrush = i32(bytes, mOff + (cod1 ? 40 : 32));
+				const int numBrushes = i32(bytes, mOff + (cod1 ? 44 : 36));
 				for (int bi = 0; bi < numBrushes && totalBrushes < options.maxBrushes; ++bi) {
 					const int bIdx = firstBrush + bi;
 					if (bIdx < 0 || bIdx >= brushCount) { continue; }
@@ -309,7 +311,8 @@ BspDecompileResult decompileBspBytes(const QByteArray& bytes, const BspDecompile
 				}
 			}
 		} else if (isQ1Family) {
-			const bool widened = (magic == "BSP2" || magic == "2PSB");
+			const bool bsp2Full = (magic == "BSP2");
+			const bool widenedEdges = (magic == "BSP2" || magic == "2PSB");
 			const qint64 tbl = 4;
 			const LumpSpan textures = readLump(bytes, tbl, 2);
 			const LumpSpan verts = readLump(bytes, tbl, 3);
@@ -318,8 +321,9 @@ BspDecompileResult decompileBspBytes(const QByteArray& bytes, const BspDecompile
 			const LumpSpan edges = readLump(bytes, tbl, 12);
 			const LumpSpan surfEdges = readLump(bytes, tbl, 13);
 			const LumpSpan models = readLump(bytes, tbl, 14);
-			const int faceStride = widened ? 28 : 20;
-			const int edgeStride = widened ? 8 : 4;
+			// BSP2 widens dface_t to 28 bytes; 2PSB (RMQ) keeps 20-byte dface_t with 32-bit dedge_t.
+			const int faceStride = bsp2Full ? 28 : 20;
+			const int edgeStride = widenedEdges ? 8 : 4;
 			const int modelCount = models.valid ? int(models.len / 64) : 0;
 			const int vertCount = verts.valid ? int(verts.len / 12) : 0;
 			const int edgeCount = edges.valid ? int(edges.len / edgeStride) : 0;
@@ -356,9 +360,9 @@ BspDecompileResult decompileBspBytes(const QByteArray& bytes, const BspDecompile
 					const int fIdx = firstFace + fi;
 					if (fIdx < 0 || fIdx >= faceCount) { continue; }
 					const qint64 fOff = faces.off + qint64(fIdx) * faceStride;
-					const int firstEdge = widened ? i32(bytes, fOff + 8) : i32(bytes, fOff + 4);
-					const int numEdges = widened ? i32(bytes, fOff + 12) : int(i16(bytes, fOff + 8));
-					const int tiIdx = widened ? i32(bytes, fOff + 16) : int(i16(bytes, fOff + 10));
+					const int firstEdge = bsp2Full ? i32(bytes, fOff + 8) : i32(bytes, fOff + 4);
+					const int numEdges = bsp2Full ? i32(bytes, fOff + 12) : int(i16(bytes, fOff + 8));
+					const int tiIdx = bsp2Full ? i32(bytes, fOff + 16) : int(i16(bytes, fOff + 10));
 					if (numEdges < 3 || numEdges > 64 || firstEdge < 0 || firstEdge + numEdges > surfEdgeCount) { continue; }
 					QString tex = QStringLiteral("stone");
 					if (tiIdx >= 0 && tiIdx < texInfoCount) {
@@ -372,7 +376,7 @@ BspDecompileResult decompileBspBytes(const QByteArray& bytes, const BspDecompile
 						const int eIdx = std::abs(se);
 						if (eIdx >= edgeCount) { continue; }
 						const qint64 eOff = edges.off + qint64(eIdx) * edgeStride;
-						const int vIdx = widened ? int(u32(bytes, eOff + (se >= 0 ? 0 : 4))) : int(u16(bytes, eOff + (se >= 0 ? 0 : 2)));
+						const int vIdx = widenedEdges ? int(u32(bytes, eOff + (se >= 0 ? 0 : 4))) : int(u16(bytes, eOff + (se >= 0 ? 0 : 2)));
 						if (vIdx >= 0 && vIdx < vertCount) {
 							const qint64 vOff = verts.off + qint64(vIdx) * 12;
 							poly.push_back({f32(bytes, vOff), f32(bytes, vOff + 4), f32(bytes, vOff + 8)});

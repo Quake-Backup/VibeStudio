@@ -254,6 +254,12 @@ bool resolveTextureExportProfileForConversion(const QString& requested, TextureE
 		{QStringLiteral("doom3-bfg-bimage"), TextureExportFormat::Doom3Bimage},
 		{QStringLiteral("spr32"), TextureExportFormat::QuakeSprite32},
 		{QStringLiteral("quake-spr32"), TextureExportFormat::QuakeSprite32},
+		{QStringLiteral("ktx"), TextureExportFormat::Ktx1},
+		{QStringLiteral("ktx1"), TextureExportFormat::Ktx1},
+		{QStringLiteral("daikatana-wal"), TextureExportFormat::DaikatanaWal},
+		{QStringLiteral("dk-wal"), TextureExportFormat::DaikatanaWal},
+		{QStringLiteral("cod-iwi"), TextureExportFormat::CodIwi},
+		{QStringLiteral("iwi"), TextureExportFormat::CodIwi},
 		{QStringLiteral("qoi"), TextureExportFormat::Qoi},
 	};
 	const auto it = aliases.constFind(id);
@@ -409,7 +415,8 @@ void appendImageDetailLines(AssetAnalysis* analysis, quint64 totalBytes)
 	analysis->rawLines = analysis->detailLines;
 }
 
-AssetAnalysis analyzeImage(const QString& virtualPath, const QByteArray& bytes, quint64 totalBytes, const IdTechPalette* palette)
+AssetAnalysis analyzeImage(const QString& virtualPath, const QByteArray& bytes, quint64 totalBytes, const IdTechPalette* palette,
+	const PackageArchiveReader* archive = nullptr)
 {
 	const IdTechImageFormat detected = detectIdTechImageFormat(virtualPath, bytes);
 	// `Raw` is a last-resort classification, so only trust it when the path
@@ -428,7 +435,9 @@ AssetAnalysis analyzeImage(const QString& virtualPath, const QByteArray& bytes, 
 		} else {
 			resolved = generatedIdTechPalette(defaultIdTechPaletteIdForImage(detected, bytes.size()));
 		}
-		const IdTechImageDecodeResult decoded = decodeIdTechImage(virtualPath, bytes, resolved);
+		IdTechImageDecodeContext context;
+		context.archive = archive;
+		const IdTechImageDecodeResult decoded = decodeIdTechImage(virtualPath, bytes, resolved, context);
 		if (decoded.decoded) {
 			AssetAnalysis analysis;
 			analysis.kind = AssetPreviewKind::Image;
@@ -1429,10 +1438,32 @@ AssetAnalysis analyzeModel(const QString& virtualPath, const QByteArray& bytes, 
 		analysis.modelFamily = isBase ? QStringLiteral("Doom 3 BFG BASE") : QStringLiteral("Doom 3 BFG BLWO");
 		analysis.modelFrameCount = 1;
 		analysis.modelSurfaceCount = int(qFromBigEndian<qint32>(bytes.constData() + 8));
+	} else if (bytes.size() >= 140 && bytes.startsWith("ZYMOTICMODEL")) {
+		analysis.modelFormat = QStringLiteral("ZYM");
+		analysis.modelFamily = QStringLiteral("DarkPlaces ZYM");
+		analysis.modelVertexCount = int(qFromBigEndian<qint32>(bytes.constData() + 48));
+		analysis.modelTriangleCount = int(qFromBigEndian<qint32>(bytes.constData() + 52));
+		analysis.modelSurfaceCount = int(qFromBigEndian<qint32>(bytes.constData() + 56));
+		const int boneCount = int(qFromBigEndian<qint32>(bytes.constData() + 60));
+		analysis.modelFrameCount = std::max(1, int(qFromBigEndian<qint32>(bytes.constData() + 64)));
+		analysis.modelMaterialLines << QCoreApplication::translate("SlopStudioAssetTools", "Bones: %1").arg(boneCount);
+	} else if (bytes.size() >= 20 && bytes.startsWith("VOX ")) {
+		analysis.modelFormat = QStringLiteral("VOX");
+		analysis.modelFamily = QStringLiteral("MagicaVoxel VOX");
+		analysis.modelFrameCount = 1;
+		analysis.modelSurfaceCount = 1;
+		analysis.modelMaterialLines << QCoreApplication::translate("SlopStudioAssetTools", "VOX version: %1").arg(readLe32Signed(bytes, 4));
+	} else if (bytes.size() >= 24 && bytes.startsWith("MDA!")) {
+		analysis.modelFormat = QStringLiteral("MDA");
+		analysis.modelFamily = QStringLiteral("Anachronox MDA");
+		analysis.modelFrameCount = 1;
+		analysis.modelSkinCount = readLe32Signed(bytes, 12);
+		analysis.modelMaterialLines << QCoreApplication::translate("SlopStudioAssetTools", "MDA profiles: %1").arg(readLe32Signed(bytes, 8));
 	} else if (!QStringList {QStringLiteral("mdl"), QStringLiteral("md2"), QStringLiteral("md3"), QStringLiteral("md4"), QStringLiteral("mdc"), QStringLiteral("mdr"), QStringLiteral("iqm"),
-			QStringLiteral("md5mesh"), QStringLiteral("md5anim"), QStringLiteral("bmd5mesh"), QStringLiteral("bmd5anim"), QStringLiteral("mds"), QStringLiteral("mdm"), QStringLiteral("mdx"), QStringLiteral("glm"),
-			QStringLiteral("gla"), QStringLiteral("lwo"), QStringLiteral("blwo"), QStringLiteral("base"), QStringLiteral("ase"), QStringLiteral("fm"), QStringLiteral("kvx"),
-			QStringLiteral("dkm"), QStringLiteral("dpm"), QStringLiteral("tan"), QStringLiteral("skb"), QStringLiteral("skd"), QStringLiteral("gltf"), QStringLiteral("glb")}.contains(ext)) {
+			QStringLiteral("iqe"), QStringLiteral("md5mesh"), QStringLiteral("md5anim"), QStringLiteral("bmd5mesh"), QStringLiteral("bmd5anim"), QStringLiteral("mds"), QStringLiteral("mdm"),
+			QStringLiteral("mdx"), QStringLiteral("smd"), QStringLiteral("glm"), QStringLiteral("gla"), QStringLiteral("lwo"), QStringLiteral("blwo"), QStringLiteral("base"), QStringLiteral("ase"),
+			QStringLiteral("fm"), QStringLiteral("kvx"), QStringLiteral("vox"), QStringLiteral("dkm"), QStringLiteral("dpm"), QStringLiteral("zym"), QStringLiteral("mda"),
+			QStringLiteral("tan"), QStringLiteral("skb"), QStringLiteral("skd"), QStringLiteral("gltf"), QStringLiteral("glb"), QStringLiteral("stl"), QStringLiteral("ply")}.contains(ext)) {
 		return {};
 	} else {
 		analysis.modelFormat = ext.toUpper();
@@ -2425,6 +2456,60 @@ AssetAnalysis analyzeExtraAudio(const QString& virtualPath, const QByteArray& by
 		analysis.rawLines = analysis.detailLines;
 		return analysis;
 	}
+	if (looksLikeSunAu(bytes)) {
+		SunAuInfo info;
+		if (!parseSunAuHeader(bytes, &info)) { return {}; }
+		AssetAnalysis analysis;
+		analysis.kind = AssetPreviewKind::Audio;
+		analysis.kindId = assetPreviewKindId(analysis.kind);
+		analysis.title = QCoreApplication::translate("SlopStudioAssetTools", "Sun/NeXT (.au/.snd) audio");
+		analysis.audioFormat = QStringLiteral("AU");
+		analysis.audioCodec = info.encodingName;
+		analysis.audioChannels = info.channels;
+		analysis.audioSampleRate = info.sampleRate;
+		analysis.audioBitsPerSample = info.bitsPerSample;
+		analysis.audioFrameCount = info.frameCount;
+		analysis.audioDurationMs = info.sampleRate > 0 ? info.frameCount * 1000 / info.sampleRate : 0;
+		const AudioClipResult decoded = decodeSunAuClip(bytes);
+		if (decoded.succeeded()) {
+			analysis.audioQtPlaybackCandidate = true;
+			analysis.audioWavExportSupported = true;
+			analysis.audioWavExportNeedsConversion = true;
+			analysis.audioPeaks = floatClipPeaks(decoded.clip, info.bitsPerSample, 512);
+			analysis.audioWaveformLines = assetWaveformLines(analysis.audioPeaks, 32, 12);
+		}
+		analysis.summary = QCoreApplication::translate("SlopStudioAssetTools", "Sun/NeXT AU (%1), %2 Hz, %3 ch")
+			.arg(info.encodingName).arg(info.sampleRate).arg(info.channels);
+		analysis.body = analysis.summary;
+		analysis.detailLines << analysis.summary;
+		analysis.detailLines << QCoreApplication::translate("SlopStudioAssetTools", "Duration: %1").arg(durationText(analysis.audioDurationMs));
+		if (!analysis.audioWaveformLines.isEmpty()) {
+			analysis.detailLines << QCoreApplication::translate("SlopStudioAssetTools", "Waveform preview:");
+			analysis.detailLines << analysis.audioWaveformLines;
+		}
+		analysis.detailLines << QCoreApplication::translate("SlopStudioAssetTools", "Bytes: %1").arg(sizeText(totalBytes));
+		analysis.rawLines = analysis.detailLines;
+		return analysis;
+	}
+	if (looksLikeXmi(bytes)) {
+		MidiSequenceInfo seq;
+		if (!inspectXmi(bytes, &seq)) { return {}; }
+		AssetAnalysis analysis;
+		analysis.kind = AssetPreviewKind::Audio;
+		analysis.kindId = assetPreviewKindId(analysis.kind);
+		analysis.title = QCoreApplication::translate("SlopStudioAssetTools", "Miles Sound System XMI sequence");
+		analysis.audioFormat = QStringLiteral("XMI");
+		analysis.audioCodec = QStringLiteral("XMI 120 Hz");
+		analysis.audioDurationMs = seq.durationMs;
+		analysis.summary = QCoreApplication::translate("SlopStudioAssetTools", "Miles XMI sequence, %1 note-on events (%2)")
+			.arg(seq.noteOnCount).arg(durationText(seq.durationMs));
+		analysis.body = analysis.summary;
+		analysis.detailLines = seq.detailLines;
+		analysis.detailLines << QCoreApplication::translate("SlopStudioAssetTools", "Conversion: Miles XMI -> Standard MIDI (.mid) and Doom MUS supported.");
+		analysis.detailLines << QCoreApplication::translate("SlopStudioAssetTools", "Bytes: %1").arg(sizeText(totalBytes));
+		analysis.rawLines = analysis.detailLines;
+		return analysis;
+	}
 	if (looksLikeDoomMus(bytes) || looksLikeStandardMidi(bytes)) {
 		MidiSequenceInfo seq;
 		const bool mus = looksLikeDoomMus(bytes);
@@ -2616,13 +2701,15 @@ AssetAudioPlaybackSource assetAudioPlaybackSource(const QString& virtualPath, co
 		}
 		return assetAudioPlaybackSource(baseName + QStringLiteral(".wav"), idwav.wavBytes, maxBytes);
 	}
-	if (looksLikeAiff(bytes) || looksLikeVoc(bytes)) {
-		const AudioClipResult decoded = looksLikeAiff(bytes) ? decodeAiffClip(bytes) : decodeVocClip(bytes);
+	if (looksLikeAiff(bytes) || looksLikeVoc(bytes) || looksLikeSunAu(bytes)) {
+		const AudioClipResult decoded = looksLikeAiff(bytes) ? decodeAiffClip(bytes)
+			: (looksLikeVoc(bytes) ? decodeVocClip(bytes) : decodeSunAuClip(bytes));
 		if (!decoded.succeeded()) { source.error = decoded.error; return source; }
 		QString encErr;
 		const QByteArray wavBytes = encodeAudioWav(decoded.clip, AudioWavOptions{}, &encErr);
 		if (wavBytes.isEmpty()) { source.error = encErr; return source; }
-		source.format = looksLikeAiff(bytes) ? QStringLiteral("AIFF") : QStringLiteral("VOC");
+		source.format = looksLikeAiff(bytes) ? QStringLiteral("AIFF")
+			: (looksLikeVoc(bytes) ? QStringLiteral("VOC") : QStringLiteral("AU"));
 		source.fileName = baseName + QStringLiteral(".wav");
 		source.bytes = wavBytes;
 		return source;
@@ -2675,7 +2762,8 @@ AssetAnalysis analyzeAssetBytes(const QString& virtualPath, const QByteArray& by
 	return analyzeAssetSample(virtualPath, bytes, totalBytes < 0 ? static_cast<quint64>(bytes.size()) : static_cast<quint64>(totalBytes), palette);
 }
 
-AssetAnalysis analyzeAssetSample(const QString& virtualPath, const QByteArray& bytes, quint64 totalBytes, const IdTechPalette* palette)
+AssetAnalysis analyzeAssetSample(const QString& virtualPath, const QByteArray& bytes, quint64 totalBytes,
+	const IdTechPalette* palette, const PackageArchiveReader* archive)
 {
 	// A Doom sound goes first: its header is specific, and a patch or lump
 	// reading of the same bytes is not.
@@ -2683,7 +2771,7 @@ AssetAnalysis analyzeAssetSample(const QString& virtualPath, const QByteArray& b
 	if (analysis.kind != AssetPreviewKind::Unknown) {
 		return analysis;
 	}
-	analysis = analyzeImage(virtualPath, bytes, totalBytes, palette);
+	analysis = analyzeImage(virtualPath, bytes, totalBytes, palette, archive);
 	if (analysis.kind != AssetPreviewKind::Unknown) {
 		return analysis;
 	}
@@ -2708,6 +2796,7 @@ AssetAnalysis analyzeAssetSample(const QString& virtualPath, const QByteArray& b
 		const bool textStructured = specialized.formatId == QStringLiteral("proc")
 			|| specialized.formatId == QStringLiteral("cm")
 			|| specialized.formatId == QStringLiteral("md5camera")
+			|| specialized.formatId == QStringLiteral("dehacked")
 			|| (specialized.formatId == QStringLiteral("aas") && bytes.startsWith("DewmAAS"));
 		analysis.kind = textStructured ? AssetPreviewKind::Text : AssetPreviewKind::Binary;
 		analysis.kindId = specialized.formatId;
@@ -2852,6 +2941,9 @@ AudioClipResult decodeAudioClip(const QString& sourceName, const QByteArray& byt
 	}
 	if (looksLikeVoc(bytes)) {
 		return decodeVocClip(bytes, control);
+	}
+	if (looksLikeSunAu(bytes)) {
+		return decodeSunAuClip(bytes, control);
 	}
 	if (bytes.startsWith("RIFF")) {
 		if (decodeExtendedWaveToClip(bytes, &result, control)) {
@@ -3408,6 +3500,7 @@ AssetAudioExportReport exportPackageAudioToWavAt(const PackageArchive& archive, 
 	else if (looksLikeIdWav(bytes)) { report.sourceFormat = QStringLiteral("IDWAV"); }
 	else if (looksLikeAiff(bytes)) { report.sourceFormat = QStringLiteral("AIFF"); }
 	else if (looksLikeVoc(bytes)) { report.sourceFormat = QStringLiteral("VOC"); }
+	else if (looksLikeSunAu(bytes)) { report.sourceFormat = QStringLiteral("AU"); }
 	else { report.sourceFormat = compressedAudioFormat(bytes).toUpper(); }
 	if (report.sourceFormat.isEmpty()) { report.sourceFormat = QStringLiteral("DMX"); }
 	report.detailLines << QCoreApplication::translate("SlopStudioAssetTools", "Source layout: %1 Hz, %2 channel(s)").arg(decoded.clip.sampleRate).arg(decoded.clip.channels);

@@ -246,6 +246,8 @@ struct PackageWriteRequest {
 	QString wadMagic;
 	// Applies Quake Live Beta XOR obfuscation to ZIP/PK3 output streams.
 	bool quakeLiveEncrypted = false;
+	// Writes Ion Storm Daikatana 72-byte LZSS-compressed PACK directory records (PAK output only).
+	bool daikatanaCompressed = false;
 	// Optional reviewed destination guard, forwarded to atomic publication.
 	// An empty hash means the reviewed path did not exist.
 	std::optional<QString> expectedDestinationSha256;
@@ -281,6 +283,7 @@ struct PackageWriteReport {
 	QString timestampModeId;
 	QString wadMagic;
 	bool quakeLiveEncrypted = false;
+	bool daikatanaCompressed = false;
 	QString sha256;
 	// True only when the writer's reproducibility guarantee holds for this
 	// request, or when `verifyDeterminism` actually observed identical bytes.

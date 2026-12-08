@@ -326,6 +326,20 @@ bool decodeIdWavToWav(const QByteArray& bytes, IdWavInfo* info, QString* error)
 	appendRiffChunk(wav, "fmt ", fmtPayload);
 	appendRiffChunk(wav, "data", audioData);
 	qToLittleEndian<quint32>(quint32(wav.size() - 8), wav.data() + 4);
+	// Doom 3 BFG MS-ADPCM .idwav: decode MS-ADPCM blocks directly to canonical PCM16 WAV
+	// so playback, waveform editing, and conversion work seamlessly on all platforms.
+	if (wavTag == kWaveTagMsAdpcm) {
+		AudioClipResult decoded;
+		if (decodeExtendedWaveToClip(wav, &decoded) && decoded.succeeded()) {
+			QString encErr;
+			const QByteArray pcmWav = encodeAudioWav(decoded.clip, &encErr);
+			if (!pcmWav.isEmpty()) {
+				out.wavBytes = pcmWav;
+				if (info) { *info = std::move(out); }
+				return true;
+			}
+		}
+	}
 	out.wavBytes = std::move(wav);
 	if (info) { *info = std::move(out); }
 	return true;
@@ -452,16 +466,19 @@ bool decodeExtendedWaveToClip(const QByteArray& bytes, AudioClipResult* result, 
 		}
 		quint16 samplesPerBlock = 0;
 		QVector<QPair<int, int>> coeffs;
-		if (fmtSize >= 22) {
-			quint16 cbSize = 0, numCoef = 0;
+		if (fmtSize >= 20) {
+			quint16 cbSize = 0;
 			readLe16(bytes, &pos, &cbSize);
 			readLe16(bytes, &pos, &samplesPerBlock);
-			readLe16(bytes, &pos, &numCoef);
-			for (int i = 0; i < numCoef && pos + 4 <= fmtOffset + fmtSize; ++i) {
-				quint16 c1 = 0, c2 = 0;
-				readLe16(bytes, &pos, &c1);
-				readLe16(bytes, &pos, &c2);
-				coeffs.push_back({qint16(c1), qint16(c2)});
+			if (fmtSize >= 22) {
+				quint16 numCoef = 0;
+				readLe16(bytes, &pos, &numCoef);
+				for (int i = 0; i < numCoef && pos + 4 <= fmtOffset + fmtSize; ++i) {
+					quint16 c1 = 0, c2 = 0;
+					readLe16(bytes, &pos, &c1);
+					readLe16(bytes, &pos, &c2);
+					coeffs.push_back({qint16(c1), qint16(c2)});
+				}
 			}
 		}
 		if (coeffs.isEmpty()) {
@@ -961,6 +978,193 @@ AudioClipResult synthesizeDoomPcSpeakerClip(const QByteArray& bytes, int sampleR
 	}
 	result.error = validateAudioClip(result.clip);
 	return result;
+}
+
+// ---------------------------------------------------------------------------
+// Sun / NeXT .au / .snd audio codec (RFC / Sun audio specification)
+// ---------------------------------------------------------------------------
+
+namespace {
+
+QString sunAuEncodingName(quint32 enc)
+{
+	switch (enc) {
+	case 1u: return QStringLiteral("8-bit G.711 mu-law");
+	case 2u: return QStringLiteral("8-bit linear PCM");
+	case 3u: return QStringLiteral("16-bit BE linear PCM");
+	case 4u: return QStringLiteral("24-bit BE linear PCM");
+	case 5u: return QStringLiteral("32-bit BE linear PCM");
+	case 6u: return QStringLiteral("32-bit BE IEEE float");
+	case 7u: return QStringLiteral("64-bit BE IEEE float");
+	case 27u: return QStringLiteral("8-bit G.711 A-law");
+	default: return QStringLiteral("encoding %1").arg(enc);
+	}
+}
+
+int sunAuBytesPerSample(quint32 enc)
+{
+	switch (enc) {
+	case 1u:
+	case 2u:
+	case 27u: return 1;
+	case 3u: return 2;
+	case 4u: return 3;
+	case 5u:
+	case 6u: return 4;
+	case 7u: return 8;
+	default: return 0;
+	}
+}
+
+} // namespace
+
+bool looksLikeSunAu(const QByteArray& bytes)
+{
+	return bytes.size() >= 24 && bytes.startsWith(".snd");
+}
+
+bool parseSunAuHeader(const QByteArray& bytes, SunAuInfo* info, QString* error)
+{
+	if (error) { error->clear(); }
+	const auto fail = [&](const QString& msg) { if (error) { *error = msg; } return false; };
+	if (!looksLikeSunAu(bytes)) {
+		return fail(QCoreApplication::translate("SlopStudioAudio", "Not a valid Sun/NeXT .au audio file."));
+	}
+	qint64 pos = 4;
+	quint32 dataOffset = 0, dataSize = 0, encoding = 0, sampleRate = 0, channels = 0;
+	if (!readBe32(bytes, &pos, &dataOffset) || !readBe32(bytes, &pos, &dataSize)
+		|| !readBe32(bytes, &pos, &encoding) || !readBe32(bytes, &pos, &sampleRate)
+		|| !readBe32(bytes, &pos, &channels)) {
+		return fail(QCoreApplication::translate("SlopStudioAudio", "Sun/NeXT .au header is truncated."));
+	}
+	if (dataOffset < 24u || qint64(dataOffset) >= bytes.size()) {
+		return fail(QCoreApplication::translate("SlopStudioAudio", "Sun/NeXT .au data offset is out of range."));
+	}
+	if (channels == 0 || channels > 8 || sampleRate == 0 || sampleRate > 384000) {
+		return fail(QCoreApplication::translate("SlopStudioAudio", "Sun/NeXT .au channel count or sample rate is invalid."));
+	}
+	const int bps = sunAuBytesPerSample(encoding);
+	if (bps <= 0) {
+		return fail(QCoreApplication::translate("SlopStudioAudio", "Unsupported Sun/NeXT .au encoding %1.").arg(encoding));
+	}
+	const qint64 available = qint64(bytes.size()) - qint64(dataOffset);
+	const qint64 effectiveBytes = (dataSize == 0xffffffffu) ? available : std::min<qint64>(available, qint64(dataSize));
+	const qint64 frameBytes = qint64(channels) * bps;
+	if (effectiveBytes < frameBytes) {
+		return fail(QCoreApplication::translate("SlopStudioAudio", "Sun/NeXT .au contains no complete audio frames."));
+	}
+	SunAuInfo out;
+	out.encoding = encoding;
+	out.encodingName = sunAuEncodingName(encoding);
+	out.channels = int(channels);
+	out.sampleRate = int(sampleRate);
+	out.bitsPerSample = bps * 8;
+	out.dataOffset = qint64(dataOffset);
+	out.dataBytes = effectiveBytes;
+	out.frameCount = effectiveBytes / frameBytes;
+	if (info) { *info = std::move(out); }
+	return true;
+}
+
+AudioClipResult decodeSunAuClip(const QByteArray& bytes, const AudioWorkControl& control)
+{
+	AudioClipResult result;
+	SunAuInfo info;
+	if (!parseSunAuHeader(bytes, &info, &result.error)) { return result; }
+	if (info.frameCount <= 0 || info.frameCount > AudioSampleLimit / info.channels) {
+		result.error = QCoreApplication::translate("SlopStudioAudio", "Sun/NeXT .au sample count exceeds safety limits.");
+		return result;
+	}
+	const int bps = sunAuBytesPerSample(info.encoding);
+	result.clip.channels = info.channels;
+	result.clip.sampleRate = info.sampleRate;
+	result.clip.samples.resize(qsizetype(info.frameCount * info.channels));
+
+	const auto* src = reinterpret_cast<const uchar*>(bytes.constData() + info.dataOffset);
+	const qint64 totalSamples = info.frameCount * info.channels;
+	for (qint64 i = 0; i < totalSamples; ++i) {
+		if ((i & 8191) == 0 && control.cancelled && control.cancelled()) {
+			result.cancelled = true;
+			result.clip = {};
+			return result;
+		}
+		const uchar* p = src + i * bps;
+		float sample = 0.0f;
+		switch (info.encoding) {
+		case 1u:
+			sample = decodeMulawSample(p[0]);
+			break;
+		case 2u:
+			sample = float(qint8(p[0])) / 128.0f;
+			break;
+		case 3u:
+			sample = float(qint16(qFromBigEndian<quint16>(p))) / 32768.0f;
+			break;
+		case 4u: {
+			const qint32 v = (qint32(qint8(p[0])) << 16) | (qint32(p[1]) << 8) | qint32(p[2]);
+			sample = float(v) / 8388608.0f;
+			break;
+		}
+		case 5u:
+			sample = float(double(qint32(qFromBigEndian<quint32>(p))) / 2147483648.0);
+			break;
+		case 6u: {
+			const quint32 bits = qFromBigEndian<quint32>(p);
+			std::memcpy(&sample, &bits, sizeof(float));
+			if (!std::isfinite(sample)) { sample = 0.0f; }
+			break;
+		}
+		case 7u: {
+			const quint64 bits = qFromBigEndian<quint64>(p);
+			double d = 0.0;
+			std::memcpy(&d, &bits, sizeof(double));
+			sample = std::isfinite(d) ? float(d) : 0.0f;
+			break;
+		}
+		case 27u:
+			sample = decodeAlawSample(p[0]);
+			break;
+		default:
+			break;
+		}
+		result.clip.samples[qsizetype(i)] = std::clamp(sample, -1.0f, 1.0f);
+	}
+	result.error = validateAudioClip(result.clip);
+	return result;
+}
+
+QByteArray encodeAudioSunAu(const AudioClip& clip, QString* error, const AudioWorkControl& control)
+{
+	if (error) { error->clear(); }
+	const QString clipError = validateAudioClip(clip);
+	if (!clipError.isEmpty()) {
+		if (error) { *error = clipError; }
+		return {};
+	}
+	const qint64 frames = clip.frameCount();
+	const qint64 pcmBytes = frames * clip.channels * 2;
+	if (pcmBytes <= 0 || pcmBytes > AudioInputByteLimit) {
+		if (error) { *error = QCoreApplication::translate("SlopStudioAudio", "The audio clip exceeds the Sun/NeXT .au size limit."); }
+		return {};
+	}
+	QByteArray out;
+	out.reserve(qsizetype(24 + pcmBytes));
+	out.append(".snd", 4);
+	appendBe32(out, 24u); // dataOffset
+	appendBe32(out, quint32(pcmBytes)); // dataSize
+	appendBe32(out, 3u); // encoding: 16-bit big-endian linear PCM
+	appendBe32(out, quint32(clip.sampleRate));
+	appendBe32(out, quint32(clip.channels));
+	for (qsizetype i = 0; i < clip.samples.size(); ++i) {
+		if ((i & 8191) == 0 && control.cancelled && control.cancelled()) {
+			if (error) { *error = QCoreApplication::translate("SlopStudioAudio", "Audio export cancelled."); }
+			return {};
+		}
+		const float clamped = std::clamp(clip.samples.at(i), -1.0f, 1.0f);
+		const int quantized = int(std::lround(clamped * 32767.0f));
+		appendBe16(out, quint16(qint16(std::clamp(quantized, -32768, 32767))));
+	}
+	return out;
 }
 
 // ---------------------------------------------------------------------------

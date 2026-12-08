@@ -7,6 +7,7 @@
 #include "core/extra_image.h"
 #include "core/fontdat.h"
 #include "core/idtech_extra_images.h"
+#include "core/idtech_round3_images.h"
 #include "core/package_import_store.h"
 #include "core/package_staging.h"
 #include "core/texture_export.h"
@@ -29,7 +30,10 @@
 #include <QTimer>
 #include <QtEndian>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <functional>
 #include <iostream>
 
@@ -387,7 +391,8 @@ int main(int argc, char** argv)
 			app.processEvents();
 			for (const QString& id : {QStringLiteral("quake-lmp"), QStringLiteral("heretic2-m8"),
 				QStringLiteral("heretic2-m32"), QStringLiteral("dds-dxt1"), QStringLiteral("dds-dxt5"),
-				QStringLiteral("doom3-bfg-bimage"), QStringLiteral("quake-spr32"), QStringLiteral("qoi")}) {
+				QStringLiteral("doom3-bfg-bimage"), QStringLiteral("quake-spr32"), QStringLiteral("qoi"),
+				QStringLiteral("ktx1"), QStringLiteral("daikatana-wal"), QStringLiteral("cod-iwi")}) {
 				ok &= expect(profile->findData(id) >= 0, "new profile present in TextureExportPanel combo");
 			}
 			profile->setCurrentIndex(profile->findData(QStringLiteral("dds-dxt5")));
@@ -401,6 +406,21 @@ int main(int argc, char** argv)
 			ok &= expect(settled(&editor) && !panel->previewImage().isNull(), "Doom 3 BFG BIMAGE live export preview succeeds");
 			app.processEvents();
 			saveWidget(&editor, QStringLiteral("ui_r2_texture_export_bimage.png"));
+
+			auto* alphaCombo = editor.findChild<QComboBox*>(QStringLiteral("textureExportAlpha"));
+			profile->setCurrentIndex(profile->findData(QStringLiteral("daikatana-wal")));
+			if (alphaCombo) { alphaCombo->setCurrentIndex(alphaCombo->findData(QStringLiteral("matte"))); }
+			editor.previewExport();
+			ok &= expect(settled(&editor) && !panel->previewImage().isNull(), "Daikatana WAL v3 live export preview succeeds");
+			app.processEvents();
+			saveWidget(&editor, QStringLiteral("ui_r3_texture_export_dkwal.png"));
+			if (alphaCombo) { alphaCombo->setCurrentIndex(alphaCombo->findData(QStringLiteral("strict"))); }
+
+			profile->setCurrentIndex(profile->findData(QStringLiteral("ktx1")));
+			editor.previewExport();
+			ok &= expect(settled(&editor) && !panel->previewImage().isNull(), "Khronos KTX1 DXT5 live export preview succeeds");
+			app.processEvents();
+			saveWidget(&editor, QStringLiteral("ui_r3_texture_export_ktx1.png"));
 		}
 	}
 
@@ -464,6 +484,128 @@ int main(int argc, char** argv)
 		selectAndWait(QStringLiteral("fonts/BIGFONT.fon"), QStringLiteral("ui_r2_adat_zdoom_fon2.png"));
 		selectAndWait(QStringLiteral("generated/images/panel.bimage"), QStringLiteral("ui_r2_adat_bfg_bimage.png"));
 		selectAndWait(QStringLiteral("progs/emblem.spr32"), QStringLiteral("ui_r2_adat_spr32.png"));
+	}
+
+	// 4. Round 3 showcase: Daikatana LZSS-compressed PAK previewing Heretic II BOOK v2
+	//    (composited live from archived tiles!), Radiance HDR, JASC-PAL swatch grid, and Khronos KTX1!
+	{
+		// Build two rich 128x128 tiles for Heretic II BOOK v2 (256x128 composite banner)
+		auto makeTilePng = [](const QColor& bg, const QColor& accent, const QString& label) -> QByteArray {
+			QImage t(128, 128, QImage::Format_RGBA8888);
+			t.fill(bg);
+			QPainter p(&t);
+			p.setPen(QPen(accent, 4));
+			p.drawRect(6, 6, 116, 116);
+			p.fillRect(16, 16, 96, 36, accent);
+			p.setPen(Qt::white);
+			p.setFont(QFont(QStringLiteral("Segoe UI"), 13, QFont::Bold));
+			p.drawText(QRect(16, 16, 96, 36), Qt::AlignCenter, label);
+			p.setPen(QColor(220, 224, 232));
+			p.setFont(QFont(QStringLiteral("Segoe UI"), 9));
+			p.drawText(QRect(14, 62, 100, 52), Qt::AlignCenter | Qt::TextWordWrap, QStringLiteral("BOOK v2\n128x128 tile"));
+			p.end();
+			QByteArray png;
+			QBuffer buf(&png);
+			buf.open(QIODevice::WriteOnly);
+			t.save(&buf, "PNG");
+			return png;
+		};
+		const QByteArray tileA = makeTilePng(QColor(26, 34, 48), QColor(232, 132, 26), QStringLiteral("TILE A"));
+		const QByteArray tileB = makeTilePng(QColor(34, 28, 46), QColor(64, 168, 210), QStringLiteral("TILE B"));
+
+		QByteArray bkBytes;
+		auto bkLe32 = [&](quint32 v) { char b[4]; qToLittleEndian(v, b); bkBytes.append(b, 4); };
+		bkBytes.append("BOOK", 4);
+		bkLe32(2);   // BOOK v2
+		bkLe32(2);   // numTiles
+		bkLe32(256); // canvas width
+		bkLe32(128); // canvas height
+		auto addBkTile = [&](const char* path, int x, int y) {
+			bkLe32(quint32(x)); bkLe32(quint32(y)); bkLe32(128); bkLe32(128);
+			QByteArray nm(64, '\0'); std::memcpy(nm.data(), path, std::strlen(path)); bkBytes.append(nm);
+		};
+		addBkTile("book/tile_a.png", 0, 0);
+		addBkTile("book/tile_b.png", 128, 0);
+
+		// Build a vibrant Radiance HDR sunset gradient (128x64)
+		QByteArray hdrBytes("#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 64 +X 128\n");
+		for (int y = 0; y < 64; ++y) {
+			for (int x = 0; x < 128; ++x) {
+				const double dx = double(x - 64) / 28.0;
+				const double dy = double(y - 26) / 20.0;
+				const double sun = std::exp(-(dx * dx + dy * dy));
+				const double rf = 0.25 + 3.8 * sun + 0.4 * (1.0 - double(y) / 64.0);
+				const double gf = 0.14 + 2.0 * sun + 0.18 * (double(x) / 128.0);
+				const double bf = 0.32 + 0.5 * sun + 0.6 * (double(y) / 64.0);
+				const double m = std::max({rf, gf, bf});
+				int e = 0;
+				const double scale = std::frexp(m, &e) * 256.0 / std::max(1e-6, m);
+				hdrBytes.append(char(std::clamp(int(rf * scale), 0, 255)));
+				hdrBytes.append(char(std::clamp(int(gf * scale), 0, 255)));
+				hdrBytes.append(char(std::clamp(int(bf * scale), 0, 255)));
+				hdrBytes.append(char(std::clamp(e + 128, 1, 255)));
+			}
+		}
+
+		// JASC-PAL 256-colour palette
+		const QByteArray jascPalBytes = encodeJascPalette(generatedIdTechPalette(QStringLiteral("quake")).colors);
+		// Khronos KTX1 DXT5 mipmapped texture
+		const QByteArray ktxBytes = encodeKtx1Image({texImg, texImg.scaled(32, 32), texImg.scaled(16, 16)}, true);
+
+		PackageStagingModel dkStage;
+		ok &= expect(dkStage.createEmpty(PackageArchiveFormat::Pak, {}, &err), "create Daikatana PAK staging");
+		ok &= expect(dkStage.addBytes(bkBytes, QStringLiteral("book/chronicle.bk"), &err), "stage Heretic II .bk");
+		ok &= expect(dkStage.addBytes(tileA, QStringLiteral("book/tile_a.png"), &err), "stage book tile_a.png");
+		ok &= expect(dkStage.addBytes(tileB, QStringLiteral("book/tile_b.png"), &err), "stage book tile_b.png");
+		ok &= expect(dkStage.addBytes(hdrBytes, QStringLiteral("env/sunset.hdr"), &err), "stage Radiance .hdr");
+		ok &= expect(dkStage.addBytes(jascPalBytes, QStringLiteral("palettes/quake.pal"), &err), "stage JASC .pal");
+		ok &= expect(dkStage.addBytes(ktxBytes, QStringLiteral("textures/armor.ktx"), &err), "stage Khronos .ktx");
+
+		PackageWriteRequest dkReq;
+		dkReq.destinationPath = tmp.filePath(QStringLiteral("showcase_daikatana_lzss_r3.pak"));
+		dkReq.format = PackageArchiveFormat::Pak;
+		dkReq.daikatanaCompressed = true;
+		ok &= expect(dkStage.writeArchive(dkReq).succeeded(), "write Round 3 Daikatana LZSS PAK");
+
+		ApplicationShell shell;
+		shell.resize(1440, 900);
+		shell.show();
+		shell.openPathFromCommandLine(dkReq.destinationPath);
+		app.processEvents();
+
+		auto entries = tests::PackageRows(shell.findChild<PackageEntryView*>(QStringLiteral("packageEntries")));
+		auto* filter = shell.findChild<QLineEdit*>(QStringLiteral("packageFilter"));
+		auto* previewStack = shell.findChild<QStackedWidget*>(QStringLiteral("packagePreviewStack"));
+		ok &= expect(entries && filter && previewStack, "Daikatana PAK widgets present");
+		ok &= expect(until([&] { return entries && entries->count() >= 4; }), "Daikatana PAK root items populated");
+
+		auto selectAndWait = [&](const QString& path, const QString& screenshotName) {
+			if (!entries || !filter || !previewStack) { return; }
+			filter->setText(path);
+			ok &= expect(until([&] {
+				for (int row = 0; row < entries->count(); ++row) {
+					if (entries->item(row)->data(Qt::UserRole).toString() == path) { return true; }
+				}
+				return false;
+			}), "Daikatana PAK filtered entry appears");
+			entries->setCurrentItem(nullptr);
+			for (int row = 0; row < entries->count(); ++row) {
+				if (entries->item(row)->data(Qt::UserRole).toString() == path) {
+					entries->setCurrentItem(entries->item(row));
+					break;
+				}
+			}
+			ok &= expect(until([&] { return previewStack->currentIndex() == 1; }, 10000),
+				"inline image preview active for Round 3 entry");
+			QElapsedTimer t; t.start();
+			while (t.elapsed() < 150) { QCoreApplication::processEvents(); QThread::msleep(5); }
+			saveWidget(&shell, screenshotName);
+		};
+
+		selectAndWait(QStringLiteral("book/chronicle.bk"), QStringLiteral("ui_r3_dkpak_heretic2_bk.png"));
+		selectAndWait(QStringLiteral("env/sunset.hdr"), QStringLiteral("ui_r3_dkpak_radiance_hdr.png"));
+		selectAndWait(QStringLiteral("palettes/quake.pal"), QStringLiteral("ui_r3_dkpak_jasc_pal.png"));
+		selectAndWait(QStringLiteral("textures/armor.ktx"), QStringLiteral("ui_r3_dkpak_ktx1.png"));
 	}
 
 	return ok ? EXIT_SUCCESS : EXIT_FAILURE;

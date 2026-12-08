@@ -8,6 +8,7 @@
 
 #include "core/deflate.h"
 #include "core/package_directory.h"
+#include "core/package_extra_codecs.h"
 #include "core/package_publication.h"
 #include "core/package_quakelive.h"
 
@@ -517,6 +518,99 @@ bool writePakStream(const QVector<PackageStagedEntry>& inputEntries, const Entry
 		appendLe32(&directory, record.offset);
 		appendLe32(&directory, record.size);
 		if (!sink->append(directory)) return sinkError(error);
+	}
+	return true;
+}
+
+// Writes Ion Storm Daikatana 72-byte compressed PACK archives:
+// header: "PACK" + dirOffset(u32) + dirLength(u32)
+// record (72B): name[56], offset(u32), uncompressedSize(u32), compressedSize(u32), compressedFlag(u32).
+bool writeDaikatanaPakStream(const QVector<PackageStagedEntry>& inputEntries, const EntryStreamProvider& provider, ByteSink* sink, PackageWriteStats* stats, QString* error)
+{
+	QVector<PackageStagedEntry> entries = fileEntriesOnly(inputEntries);
+	sortStagedEntries(&entries);
+
+	struct Record {
+		QByteArray name;
+		quint32 offset = 0;
+		quint32 uncompressedSize = 0;
+		quint32 compressedSize = 0;
+		quint32 compressedFlag = 0;
+	};
+
+	QVector<QByteArray> payloads;
+	payloads.reserve(entries.size());
+	QVector<Record> records;
+	records.reserve(entries.size());
+
+	qint64 payloadTotal = 0;
+	for (const PackageStagedEntry& entry : entries) {
+		const QByteArray name = entry.virtualPath.toLatin1();
+		if (name.isEmpty() || name.size() > kPakNameLimit || QString::fromLatin1(name) != entry.virtualPath) {
+			if (error) {
+				*error = QCoreApplication::translate("SlopStudioPackageStaging", "Daikatana PAK entry path must be Latin-1 and at most %1 bytes: %2")
+					.arg(kPakNameLimit).arg(entry.virtualPath);
+			}
+			return false;
+		}
+		if (!validateArchiveSize(static_cast<qint64>(entry.sizeBytes), error, QCoreApplication::translate("SlopStudioPackageStaging", "Daikatana PAK entry size"))) {
+			return false;
+		}
+		QByteArray raw;
+		raw.reserve(static_cast<qsizetype>(entry.sizeBytes));
+		if (!provider(entry, PackageWritePhase::Write, [&raw](QByteArrayView chunk) {
+				raw.append(chunk.data(), chunk.size());
+				return true;
+			}, error)) {
+			return false;
+		}
+		QByteArray stored = raw;
+		quint32 flag = 0u;
+		if (raw.size() >= 16) {
+			const QByteArray compressed = compressDaikatanaPak(raw);
+			if (!compressed.isEmpty() && compressed.size() < raw.size()) {
+				stored = compressed;
+				flag = 1u;
+			}
+		}
+		records.push_back({name, static_cast<quint32>(kPakHeaderSize + payloadTotal),
+			static_cast<quint32>(raw.size()), static_cast<quint32>(stored.size()), flag});
+		payloadTotal += stored.size();
+		payloads.push_back(std::move(stored));
+	}
+
+	constexpr qint64 kDaikatanaRecordSize = 72;
+	if (!validateArchiveSize(kPakHeaderSize + payloadTotal, error, QCoreApplication::translate("SlopStudioPackageStaging", "Daikatana PAK directory offset"))
+		|| !validateArchiveSize(static_cast<qint64>(entries.size()) * kDaikatanaRecordSize, error, QCoreApplication::translate("SlopStudioPackageStaging", "Daikatana PAK directory"))) {
+		return false;
+	}
+
+	QByteArray header;
+	header.append("PACK", 4);
+	appendLe32(&header, static_cast<quint32>(kPakHeaderSize + payloadTotal));
+	appendLe32(&header, static_cast<quint32>(entries.size() * kDaikatanaRecordSize));
+	if (!sink->append(header)) { return sinkError(error); }
+
+	for (qsizetype i = 0; i < payloads.size(); ++i) {
+		if (!sink->append(payloads[i])) { return sinkError(error); }
+		if (stats) {
+			++stats->fileCount;
+			if (records[i].compressedFlag != 0u) { ++stats->deflatedCount; } else { ++stats->storedCount; }
+			stats->uncompressedBytes += records[i].uncompressedSize;
+			stats->payloadBytes += records[i].compressedSize;
+		}
+	}
+
+	for (const Record& record : records) {
+		QByteArray dir;
+		dir.reserve(72);
+		dir.append(record.name);
+		while (dir.size() < kPakNameLimit) { dir.append('\0'); }
+		appendLe32(&dir, record.offset);
+		appendLe32(&dir, record.uncompressedSize);
+		appendLe32(&dir, record.compressedSize);
+		appendLe32(&dir, record.compressedFlag);
+		if (!sink->append(dir)) { return sinkError(error); }
 	}
 	return true;
 }
@@ -3495,7 +3589,12 @@ PackageWriteReport PackageStagingModel::writeArchive(const PackageWriteRequest& 
 		report.blockedMessages.push_back(QCoreApplication::translate("SlopStudioPackageStaging", "Quake Live XOR encryption applies only to ZIP/PK3 package outputs."));
 		return report;
 	}
+	if (request.daikatanaCompressed && report.format != PackageArchiveFormat::Pak) {
+		report.blockedMessages.push_back(QCoreApplication::translate("SlopStudioPackageStaging", "Daikatana LZSS compression applies only to PAK package outputs."));
+		return report;
+	}
 	report.quakeLiveEncrypted = request.quakeLiveEncrypted && zipFamily;
+	report.daikatanaCompressed = request.daikatanaCompressed && report.format == PackageArchiveFormat::Pak;
 
 	PackageWriteOptions options;
 	options.isCancelled = request.isCancelled;
@@ -3522,7 +3621,8 @@ PackageWriteReport PackageStagingModel::writeArchive(const PackageWriteRequest& 
 		options.preserveWadOrder = m_sourceFormat == PackageArchiveFormat::Wad;
 		report.wadMagic = magic;
 	}
-	report.compressionId = zipFamily ? deflateLevelId(options.level) : QStringLiteral("stored");
+	report.compressionId = zipFamily ? deflateLevelId(options.level)
+		: (report.daikatanaCompressed ? QStringLiteral("daikatana-lzss") : QStringLiteral("stored"));
 
 	const QVector<PackageStagedEntry> entries = plannedEntries();
 	if (!admitWrittenIndex(entries, report.format, request, &options, &indexError)) {
@@ -3573,7 +3673,9 @@ PackageWriteReport PackageStagingModel::writeArchive(const PackageWriteRequest& 
 	const auto runWriter = [&entries, &provider, &options, &report, &completedFiles](ByteSink* sink, PackageWriteStats* stats, QString* writerError) {
 		completedFiles = 0;
 		if (report.format == PackageArchiveFormat::Pak) {
-			return writePakStream(entries, provider, false, sink, stats, writerError);
+			return report.daikatanaCompressed
+				? writeDaikatanaPakStream(entries, provider, sink, stats, writerError)
+				: writePakStream(entries, provider, false, sink, stats, writerError);
 		}
 		if (report.format == PackageArchiveFormat::Sin) {
 			return writePakStream(entries, provider, true, sink, stats, writerError);

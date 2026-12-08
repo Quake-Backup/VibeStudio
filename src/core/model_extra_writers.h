@@ -23,4 +23,20 @@ QByteArray exportModelLwo(const ModelMesh& mesh, int frame, QString* error = nul
 QByteArray exportModelMdc(const ModelMesh& mesh, QString* error = nullptr,
 	const ModelWorkControl& control = {}, ModelExportReport* report = nullptr);
 
+// Half-Life / GoldSrc Valve Studiomdl Data writer (.smd v1: nodes, skeleton, triangles).
+QByteArray exportModelSmd(const ModelMesh& mesh, int frame, QString* error = nullptr,
+	const ModelWorkControl& control = {}, ModelExportReport* report = nullptr);
+
+// Inter-Quake Export text writer (.iqe: joints, poses, meshes, weights, animations).
+QByteArray exportModelIqe(const ModelMesh& mesh, int frame, QString* error = nullptr,
+	const ModelWorkControl& control = {}, ModelExportReport* report = nullptr);
+
+// Binary Stereolithography writer (.stl: 80-byte header + triangle count + 50B/triangle).
+QByteArray exportModelStl(const ModelMesh& mesh, int frame, QString* error = nullptr,
+	const ModelWorkControl& control = {}, ModelExportReport* report = nullptr);
+
+// Stanford Polygon File Format ASCII writer (.ply: vertices, normals, UVs, faces).
+QByteArray exportModelPly(const ModelMesh& mesh, int frame, QString* error = nullptr,
+	const ModelWorkControl& control = {}, ModelExportReport* report = nullptr);
+
 } // namespace slopstudio

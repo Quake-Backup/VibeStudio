@@ -37,4 +37,10 @@ QByteArray convertDoomMusToMidi(const QByteArray& musBytes, QString* error = nul
 // Converts a Standard MIDI File (format 0 or 1) into a Doom MUS lump.
 QByteArray convertMidiToDoomMus(const QByteArray& midiBytes, QString* error = nullptr);
 
+// Miles Sound System Extended MIDI (.xmi: FORM XDIR/XMID + EVNT) inspection and
+// conversion to Standard MIDI File (SMF format 0, 120 Hz fixed clock).
+bool looksLikeXmi(const QByteArray& bytes);
+bool inspectXmi(const QByteArray& bytes, MidiSequenceInfo* info, QString* error = nullptr);
+QByteArray convertXmiToMidi(const QByteArray& xmiBytes, QString* error = nullptr);
+
 } // namespace slopstudio

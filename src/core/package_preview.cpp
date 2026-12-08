@@ -330,7 +330,7 @@ PackagePreview buildPackageEntryPreviewAt(const PackageArchiveReader& archive, q
 
 	if (cancelled()) { return cancelledPreview(entry.virtualPath, entry.sizeBytes); }
 	const AssetAnalysis analysis = analyzeAssetSample(detectionPath, bytes, preview.totalBytes,
-		paletteResolution.has_value() ? &paletteResolution->palette : nullptr);
+		paletteResolution.has_value() ? &paletteResolution->palette : nullptr, &archive);
 	if (cancelled()) { return cancelledPreview(entry.virtualPath, entry.sizeBytes); }
 	if (analysis.kind != AssetPreviewKind::Unknown && analysis.kind != AssetPreviewKind::Binary) {
 		applyAssetAnalysis(&preview, analysis);

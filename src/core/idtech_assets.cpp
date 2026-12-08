@@ -16,6 +16,13 @@
 namespace slopstudio {
 namespace {
 
+bool readU16Le(const QByteArray& bytes, int offset, quint16* out)
+{
+	if (!out || offset < 0 || offset + 2 > bytes.size()) { return false; }
+	*out = qFromLittleEndian<quint16>(reinterpret_cast<const uchar*>(bytes.constData() + offset));
+	return true;
+}
+
 bool readI16Le(const QByteArray& bytes, int offset, qint16* out)
 {
 	if (!out || offset < 0 || offset + 2 > bytes.size()) { return false; }
@@ -1110,17 +1117,179 @@ IdTechAssetInspection inspectLitOrLux(const QByteArray& bytes)
 	if (!isLit && !isLux) { return out; }
 	qint32 version = 0;
 	readI32Le(bytes, 4, &version);
-	const qint64 samples = (bytes.size() - 8) / 3;
+	const bool hdrLit = isLit && (version == 2 || version == 0x00010002);
+	const int bytesPerSample = hdrLit ? 4 : 3;
+	const qint64 samples = (bytes.size() - 8) / bytesPerSample;
 	out.recognized = true;
 	out.formatId = isLit ? QStringLiteral("lit") : QStringLiteral("lux");
 	out.formatName = isLit
-		? QCoreApplication::translate("SlopStudioIdTechAssets", "Quake Coloured Lightmap (LIT)")
+		? (hdrLit ? QCoreApplication::translate("SlopStudioIdTechAssets", "Quake HDR Coloured Lightmap (LIT2)")
+		          : QCoreApplication::translate("SlopStudioIdTechAssets", "Quake Coloured Lightmap (LIT)"))
 		: QCoreApplication::translate("SlopStudioIdTechAssets", "Quake Deluxemap (LUX)");
 	out.title = out.formatName;
-	out.summary = QCoreApplication::translate("SlopStudioIdTechAssets", "%1 v%2, %3 RGB samples")
-		.arg(isLit ? QStringLiteral("QLIT") : QStringLiteral("QLUX")).arg(version).arg(samples);
+	out.summary = hdrLit
+		? QCoreApplication::translate("SlopStudioIdTechAssets", "QLIT v%1 (HDR RGB9E5), %2 luxel samples").arg(version).arg(samples)
+		: QCoreApplication::translate("SlopStudioIdTechAssets", "%1 v%2, %3 RGB samples")
+			.arg(isLit ? QStringLiteral("QLIT") : QStringLiteral("QLUX")).arg(version).arg(samples);
 	out.detailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "Format: %1 v%2").arg(out.formatName).arg(version);
-	out.detailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "Samples (3 bytes/luxel): %1").arg(samples);
+	out.detailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "Samples (%1 bytes/luxel): %2").arg(bytesPerSample).arg(samples);
+	return out;
+}
+
+IdTechAssetInspection inspectSevenZipArchive(const QByteArray& bytes)
+{
+	IdTechAssetInspection out;
+	static const QByteArray kSig = QByteArray::fromHex("377abcaf271c");
+	if (bytes.size() < 32 || !bytes.startsWith(kSig)) { return out; }
+	const int major = static_cast<quint8>(bytes[6]);
+	const int minor = static_cast<quint8>(bytes[7]);
+	quint32 startCrc = 0;
+	readU32Le(bytes, 8, &startCrc);
+	const quint64 nextOff = qFromLittleEndian<quint64>(reinterpret_cast<const uchar*>(bytes.constData() + 12));
+	const quint64 nextSize = qFromLittleEndian<quint64>(reinterpret_cast<const uchar*>(bytes.constData() + 20));
+	quint32 nextCrc = 0;
+	readU32Le(bytes, 28, &nextCrc);
+	out.recognized = true;
+	out.formatId = QStringLiteral("pk7");
+	out.formatName = QCoreApplication::translate("SlopStudioIdTechAssets", "7-Zip / ZDoom PK7 Archive");
+	out.title = out.formatName;
+	out.summary = QCoreApplication::translate("SlopStudioIdTechAssets", "7-Zip v%1.%2 archive (header at +%3, %4 B)")
+		.arg(major).arg(minor).arg(nextOff + 32u).arg(nextSize);
+	out.detailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "Format: 7z / PK7 container v%1.%2").arg(major).arg(minor);
+	out.detailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "Start header CRC32: 0x%1").arg(startCrc, 8, 16, QLatin1Char('0'));
+	out.detailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "Next header offset: %1 (%2 bytes, CRC 0x%3)")
+		.arg(nextOff + 32u).arg(nextSize).arg(nextCrc, 8, 16, QLatin1Char('0'));
+	out.detailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "Note: LZMA/7z extraction requires an external 7-Zip tool; SlopStudio inspects container headers without bundling LZMA.");
+	return out;
+}
+
+IdTechAssetInspection inspectAviOrOgv(const QString& ext, const QByteArray& bytes)
+{
+	IdTechAssetInspection out;
+	if (bytes.size() >= 64 && bytes.startsWith("RIFF") && bytes.mid(8, 4) == "AVI ") {
+		quint32 microSecPerFrame = 0, totalFrames = 0, streams = 0, width = 0, height = 0;
+		const qsizetype avih = bytes.indexOf("avih");
+		if (avih >= 12 && avih + 48 <= bytes.size()) {
+			readU32Le(bytes, int(avih + 8), &microSecPerFrame);
+			readU32Le(bytes, int(avih + 24), &totalFrames);
+			readU32Le(bytes, int(avih + 32), &streams);
+			readU32Le(bytes, int(avih + 40), &width);
+			readU32Le(bytes, int(avih + 44), &height);
+		}
+		const double fps = microSecPerFrame > 0 ? (1000000.0 / double(microSecPerFrame)) : 0.0;
+		out.recognized = true;
+		out.formatId = QStringLiteral("avi");
+		out.formatName = QCoreApplication::translate("SlopStudioIdTechAssets", "RIFF AVI Video Container");
+		out.title = out.formatName;
+		out.summary = QCoreApplication::translate("SlopStudioIdTechAssets", "AVI video, %1 x %2, %3 frame(s), %4 fps")
+			.arg(width).arg(height).arg(totalFrames).arg(fps, 0, 'f', 2);
+		out.detailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "Format: RIFF AVI");
+		out.detailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "Dimensions: %1 x %2 px").arg(width).arg(height);
+		out.detailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "Frames: %1 (%2 fps) · Streams: %3").arg(totalFrames).arg(fps, 0, 'f', 2).arg(streams);
+		return out;
+	}
+	if ((ext == QStringLiteral("ogv") || ext == QStringLiteral("ogg")) && bytes.size() >= 70 && bytes.startsWith("OggS")) {
+		const qsizetype th = bytes.indexOf(QByteArray("\x80theora", 7));
+		if (th >= 0 && th + 42 <= bytes.size()) {
+			const int vmaj = static_cast<quint8>(bytes[th + 7]);
+			const int vmin = static_cast<quint8>(bytes[th + 8]);
+			const int vrev = static_cast<quint8>(bytes[th + 9]);
+			const int mbW = int(qFromBigEndian<quint16>(reinterpret_cast<const uchar*>(bytes.constData() + th + 10))) * 16;
+			const int mbH = int(qFromBigEndian<quint16>(reinterpret_cast<const uchar*>(bytes.constData() + th + 12))) * 16;
+			const quint32 fpsNum = qFromBigEndian<quint32>(reinterpret_cast<const uchar*>(bytes.constData() + th + 22));
+			const quint32 fpsDen = qFromBigEndian<quint32>(reinterpret_cast<const uchar*>(bytes.constData() + th + 26));
+			const double fps = fpsDen > 0 ? double(fpsNum) / double(fpsDen) : 0.0;
+			out.recognized = true;
+			out.formatId = QStringLiteral("ogv");
+			out.formatName = QCoreApplication::translate("SlopStudioIdTechAssets", "Ogg Theora Video (OGV)");
+			out.title = out.formatName;
+			out.summary = QCoreApplication::translate("SlopStudioIdTechAssets", "Ogg Theora v%1.%2.%3, %4 x %5, %6 fps")
+				.arg(vmaj).arg(vmin).arg(vrev).arg(mbW).arg(mbH).arg(fps, 0, 'f', 2);
+			out.detailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "Format: Ogg Theora video v%1.%2.%3").arg(vmaj).arg(vmin).arg(vrev);
+			out.detailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "Coded frame: %1 x %2 px · %3 fps").arg(mbW).arg(mbH).arg(fps, 0, 'f', 2);
+			return out;
+		}
+	}
+	return out;
+}
+
+IdTechAssetInspection inspectOplMusic(const QString& ext, const QByteArray& bytes)
+{
+	IdTechAssetInspection out;
+	if (bytes.size() >= 16 && bytes.startsWith("DBRAWOPL")) {
+		quint16 verMaj = 0, verMin = 0;
+		readU16Le(bytes, 8, &verMaj);
+		readU16Le(bytes, 10, &verMin);
+		quint32 lenPairs = 0, lenMs = 0;
+		if (verMaj == 2 && bytes.size() >= 24) {
+			readU32Le(bytes, 12, &lenPairs);
+			readU32Le(bytes, 16, &lenMs);
+		} else if (bytes.size() >= 16) {
+			readU32Le(bytes, 12, &lenMs);
+		}
+		out.recognized = true;
+		out.formatId = QStringLiteral("dro");
+		out.formatName = QCoreApplication::translate("SlopStudioIdTechAssets", "DOSBox Raw OPL Music (DRO)");
+		out.title = out.formatName;
+		out.summary = QCoreApplication::translate("SlopStudioIdTechAssets", "DOSBox DRO v%1.%2, %3 ms").arg(verMaj).arg(verMin).arg(lenMs);
+		out.detailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "Format: DOSBox Raw OPL v%1.%2").arg(verMaj).arg(verMin);
+		out.detailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "Duration: %1 ms · Command pairs: %2").arg(lenMs).arg(lenPairs);
+		return out;
+	}
+	if ((ext == QStringLiteral("imf") || ext == QStringLiteral("wlf")) && bytes.size() >= 8) {
+		quint16 type1Len = 0;
+		readU16Le(bytes, 0, &type1Len);
+		const bool type1 = type1Len > 0 && (2 + int(type1Len) <= bytes.size()) && (type1Len % 4 == 0);
+		const int dataStart = type1 ? 2 : 0;
+		const int dataBytes = type1 ? int(type1Len) : static_cast<int>(bytes.size() - (bytes.size() % 4));
+		const int events = dataBytes / 4;
+		quint64 totalTicks = 0;
+		for (int off = dataStart; off + 4 <= dataStart + dataBytes; off += 4) {
+			quint16 delay = 0;
+			readU16Le(bytes, off + 2, &delay);
+			totalTicks += delay;
+		}
+		const int rateHz = (ext == QStringLiteral("wlf")) ? 700 : 560;
+		const double seconds = double(totalTicks) / double(rateHz);
+		out.recognized = true;
+		out.formatId = QStringLiteral("imf");
+		out.formatName = QCoreApplication::translate("SlopStudioIdTechAssets", "id Software OPL2 Music (IMF/WLF)");
+		out.title = out.formatName;
+		out.summary = QCoreApplication::translate("SlopStudioIdTechAssets", "IMF Type-%1, %2 OPL commands, %3 s @ %4 Hz")
+			.arg(type1 ? 1 : 0).arg(events).arg(seconds, 0, 'f', 2).arg(rateHz);
+		out.detailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "Format: id Software IMF/WLF (Type-%1, %2 Hz)").arg(type1 ? 1 : 0).arg(rateHz);
+		out.detailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "OPL2 register writes: %1 · Total ticks: %2 (%3 s)").arg(events).arg(totalTicks).arg(seconds, 0, 'f', 2);
+		return out;
+	}
+	return out;
+}
+
+IdTechAssetInspection inspectDeHackEd(const QString& upperName, const QString& ext, const QByteArray& bytes)
+{
+	IdTechAssetInspection out;
+	const bool matchPath = ext == QStringLiteral("deh") || ext == QStringLiteral("bex") || upperName == QStringLiteral("DEHACKED");
+	if (!matchPath && !bytes.startsWith("Patch File for DeHackEd")) { return out; }
+	const QString text = QString::fromLatin1(bytes.left(std::min<qsizetype>(bytes.size(), 262144)));
+	int things = 0, frames = 0, weapons = 0, texts = 0, bexSections = 0;
+	for (const QString& rawLine : text.split(QLatin1Char('\n'))) {
+		const QString line = rawLine.trimmed();
+		if (line.startsWith(QStringLiteral("Thing "), Qt::CaseInsensitive)) { ++things; }
+		else if (line.startsWith(QStringLiteral("Frame "), Qt::CaseInsensitive)) { ++frames; }
+		else if (line.startsWith(QStringLiteral("Weapon "), Qt::CaseInsensitive)) { ++weapons; }
+		else if (line.startsWith(QStringLiteral("Text "), Qt::CaseInsensitive)) { ++texts; }
+		else if (line.startsWith(QLatin1Char('[')) && line.endsWith(QLatin1Char(']'))) { ++bexSections; }
+	}
+	out.recognized = true;
+	out.formatId = (ext == QStringLiteral("bex") || bexSections > 0) ? QStringLiteral("bex") : QStringLiteral("deh");
+	out.formatName = (bexSections > 0 || ext == QStringLiteral("bex"))
+		? QCoreApplication::translate("SlopStudioIdTechAssets", "Boom Extended DeHackEd Patch (BEX)")
+		: QCoreApplication::translate("SlopStudioIdTechAssets", "Doom DeHackEd Patch (DEH)");
+	out.title = out.formatName;
+	out.summary = QCoreApplication::translate("SlopStudioIdTechAssets", "DeHackEd patch: %1 Thing(s), %2 Frame(s), %3 Weapon(s), %4 Text(s)")
+		.arg(things).arg(frames).arg(weapons).arg(texts);
+	out.detailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "Format: %1").arg(out.formatName);
+	out.detailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "Modified Things: %1 · Frames: %2 · Weapons: %3 · Text blocks: %4 · BEX sections: %5")
+		.arg(things).arg(frames).arg(weapons).arg(texts).arg(bexSections);
 	return out;
 }
 
@@ -1150,7 +1319,8 @@ bool isEndoomPath(const QString& virtualPath)
 {
 	const QString base = QFileInfo(virtualPath).fileName().toUpper();
 	return base == QStringLiteral("ENDOOM") || base == QStringLiteral("ENDTEXT")
-		|| base == QStringLiteral("ENDSTRF") || base == QStringLiteral("ENDOOM.LMP")
+		|| base == QStringLiteral("ENDSTRF") || base == QStringLiteral("LOADING")
+		|| base == QStringLiteral("ENDBETA") || base == QStringLiteral("ENDOOM.LMP")
 		|| base == QStringLiteral("ENDTEXT.LMP");
 }
 
@@ -1233,6 +1403,8 @@ bool isKnownIdTechBinaryAssetPath(const QString& virtualPath)
 		QStringLiteral("ibi"), QStringLiteral("bswf"), QStringLiteral("mega"), QStringLiteral("md5camera"),
 		QStringLiteral("demo"), QStringLiteral("netdemo"), QStringLiteral("bik"), QStringLiteral("smk"),
 		QStringLiteral("ghb"), QStringLiteral("sbm"), QStringLiteral("sam"),
+		QStringLiteral("pk7"), QStringLiteral("ipk7"), QStringLiteral("7z"),
+		QStringLiteral("avi"), QStringLiteral("ogv"), QStringLiteral("dro"), QStringLiteral("imf"), QStringLiteral("wlf"),
 	};
 	return kExts.contains(ext);
 }
@@ -1374,6 +1546,22 @@ IdTechAssetInspection inspectIdTechAssetBytes(const QString& virtualPath, const 
 	}
 	if (ext == QStringLiteral("lit") || ext == QStringLiteral("lux") || bytes.startsWith("QLIT") || bytes.startsWith("QLUX")) {
 		const auto res = inspectLitOrLux(bytes);
+		if (res.recognized) { return finish(res); }
+	}
+	if (ext == QStringLiteral("pk7") || ext == QStringLiteral("ipk7") || ext == QStringLiteral("7z") || bytes.startsWith(QByteArray::fromHex("377abcaf271c"))) {
+		const auto res = inspectSevenZipArchive(bytes);
+		if (res.recognized) { return finish(res); }
+	}
+	if (ext == QStringLiteral("avi") || ext == QStringLiteral("ogv") || (bytes.startsWith("RIFF") && bytes.mid(8, 4) == "AVI ")) {
+		const auto res = inspectAviOrOgv(ext, bytes);
+		if (res.recognized) { return finish(res); }
+	}
+	if (ext == QStringLiteral("dro") || ext == QStringLiteral("imf") || ext == QStringLiteral("wlf") || bytes.startsWith("DBRAWOPL")) {
+		const auto res = inspectOplMusic(ext, bytes);
+		if (res.recognized) { return finish(res); }
+	}
+	if (ext == QStringLiteral("deh") || ext == QStringLiteral("bex") || upperName == QStringLiteral("DEHACKED") || bytes.startsWith("Patch File for DeHackEd")) {
+		const auto res = inspectDeHackEd(upperName, ext, bytes);
 		if (res.recognized) { return finish(res); }
 	}
 	return {};

@@ -204,22 +204,28 @@ QString entryTypeHint(const QString& virtualPath, PackageEntryKind kind)
 		QStringLiteral("pcx"), QStringLiteral("wal"), QStringLiteral("swl"), QStringLiteral("m8"), QStringLiteral("m32"),
 		QStringLiteral("mip"), QStringLiteral("lmp"), QStringLiteral("dds"), QStringLiteral("ftx"), QStringLiteral("spr"),
 		QStringLiteral("spr32"), QStringLiteral("sp2"), QStringLiteral("spr2"), QStringLiteral("bimage"), QStringLiteral("iwi"),
-		QStringLiteral("fon"),
+		QStringLiteral("fon"), QStringLiteral("ktx"), QStringLiteral("hdr"), QStringLiteral("ppm"), QStringLiteral("pgm"),
+		QStringLiteral("pbm"), QStringLiteral("bk"), QStringLiteral("pal"), QStringLiteral("act"), QStringLiteral("gpl"),
+		QStringLiteral("d64spr"),
 	};
 	static const QStringList kAudioExtensions = {
 		QStringLiteral("wav"), QStringLiteral("idwav"), QStringLiteral("ogg"), QStringLiteral("mp3"),
 		QStringLiteral("flac"), QStringLiteral("opus"), QStringLiteral("dmx"), QStringLiteral("aif"),
-		QStringLiteral("aiff"), QStringLiteral("voc"), QStringLiteral("mus"), QStringLiteral("mid"), QStringLiteral("midi"),
-		QStringLiteral("rmi"), QStringLiteral("mod"), QStringLiteral("s3m"), QStringLiteral("xm"), QStringLiteral("it"),
+		QStringLiteral("aiff"), QStringLiteral("voc"), QStringLiteral("au"), QStringLiteral("snd"),
+		QStringLiteral("mus"), QStringLiteral("mid"), QStringLiteral("midi"), QStringLiteral("rmi"),
+		QStringLiteral("xmi"), QStringLiteral("imf"), QStringLiteral("wlf"), QStringLiteral("dro"),
+		QStringLiteral("mod"), QStringLiteral("s3m"), QStringLiteral("xm"), QStringLiteral("it"),
 	};
 	static const QStringList kModelExtensions = {
-		QStringLiteral("obj"), QStringLiteral("gltf"), QStringLiteral("glb"),
+		QStringLiteral("obj"), QStringLiteral("gltf"), QStringLiteral("glb"), QStringLiteral("stl"), QStringLiteral("ply"),
 		QStringLiteral("mdl"), QStringLiteral("md2"), QStringLiteral("md3"), QStringLiteral("mdc"),
-		QStringLiteral("md4"), QStringLiteral("mdr"), QStringLiteral("iqm"), QStringLiteral("md5mesh"), QStringLiteral("md5anim"),
-		QStringLiteral("bmd5mesh"), QStringLiteral("bmd5anim"), QStringLiteral("mds"), QStringLiteral("mdm"), QStringLiteral("mdx"),
+		QStringLiteral("md4"), QStringLiteral("mdr"), QStringLiteral("iqm"), QStringLiteral("iqe"),
+		QStringLiteral("md5mesh"), QStringLiteral("md5anim"), QStringLiteral("bmd5mesh"), QStringLiteral("bmd5anim"),
+		QStringLiteral("mds"), QStringLiteral("mdm"), QStringLiteral("mdx"), QStringLiteral("smd"),
 		QStringLiteral("glm"), QStringLiteral("gla"), QStringLiteral("skb"), QStringLiteral("skd"), QStringLiteral("tan"),
 		QStringLiteral("lwo"), QStringLiteral("blwo"), QStringLiteral("base"), QStringLiteral("ase"), QStringLiteral("fm"),
-		QStringLiteral("dkm"), QStringLiteral("dpm"), QStringLiteral("kvx"), QStringLiteral("ghb"), QStringLiteral("sbm"),
+		QStringLiteral("dkm"), QStringLiteral("dpm"), QStringLiteral("zym"), QStringLiteral("mda"),
+		QStringLiteral("kvx"), QStringLiteral("vox"), QStringLiteral("ghb"), QStringLiteral("sbm"),
 	};
 	static const QStringList kVideoExtensions = {
 		QStringLiteral("cin"), QStringLiteral("roq"), QStringLiteral("bik"), QStringLiteral("smk"), QStringLiteral("ogv"),

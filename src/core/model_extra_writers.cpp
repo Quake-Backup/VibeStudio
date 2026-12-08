@@ -696,4 +696,478 @@ QByteArray exportModelMdc(const ModelMesh& mesh, QString* error, const ModelWork
 	return mdc;
 }
 
+namespace {
+
+QString sanitizeQuoted(QString s, const QString& fallback)
+{
+	s.replace(QLatin1Char('"'), QLatin1Char('_'));
+	s.replace(QLatin1Char('\r'), QLatin1Char(' '));
+	s.replace(QLatin1Char('\n'), QLatin1Char(' '));
+	s = s.trimmed();
+	return s.isEmpty() ? fallback : s;
+}
+
+void matrixToSmdEuler(const ModelJointMatrix& m, float* rxOut, float* ryOut, float* rzOut)
+{
+	// Strip column scale to obtain pure rotation R = Rz(rz) * Ry(ry) * Rx(rx).
+	const auto colLen = [&](int c) -> double {
+		const double x = m.m[c], y = m.m[4 + c], z = m.m[8 + c];
+		const double l = std::sqrt(x * x + y * y + z * z);
+		return l > 1e-8 ? l : 1.0;
+	};
+	const double sx = colLen(0), sy = colLen(1), sz = colLen(2);
+	const double r00 = m.m[0] / sx;
+	const double r10 = m.m[4] / sx;
+	const double r20 = m.m[8] / sx;
+	const double r11 = m.m[5] / sy;
+	const double r21 = m.m[9] / sy;
+	const double r12 = m.m[6] / sz;
+	const double r22 = m.m[10] / sz;
+
+	const double sinY = std::clamp(-r20, -1.0, 1.0);
+	const double ry = std::asin(sinY);
+	double rx = 0.0;
+	double rz = 0.0;
+	if (std::abs(std::cos(ry)) > 1e-6) {
+		rx = std::atan2(r21, r22);
+		rz = std::atan2(r10, r00);
+	} else {
+		rx = std::atan2(-r12, r11);
+		rz = 0.0;
+	}
+	*rxOut = float(rx);
+	*ryOut = float(ry);
+	*rzOut = float(rz);
+}
+
+QString fmtFloat(float v)
+{
+	if (!std::isfinite(v)) {
+		return QStringLiteral("0");
+	}
+	if (std::abs(v) < 1e-7f) {
+		return QStringLiteral("0");
+	}
+	return QString::number(double(v), 'g', 7);
+}
+
+ModelVec3 computeFaceNormal(const ModelVec3& a, const ModelVec3& b, const ModelVec3& c)
+{
+	const float ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z;
+	const float vx = c.x - a.x, vy = c.y - a.y, vz = c.z - a.z;
+	const float nx = uy * vz - uz * vy;
+	const float ny = uz * vx - ux * vz;
+	const float nz = ux * vy - uy * vx;
+	const float len = std::sqrt(nx * nx + ny * ny + nz * nz);
+	if (!std::isfinite(len) || len <= 1e-7f) {
+		return {0.0f, 0.0f, 1.0f};
+	}
+	return {nx / len, ny / len, nz / len};
+}
+
+} // namespace
+
+// ---------------------------------------------------------------------------
+// 4. Half-Life / GoldSrc SMD writer (.smd v1)
+// ---------------------------------------------------------------------------
+
+QByteArray exportModelSmd(const ModelMesh& mesh, int frame, QString* error, const ModelWorkControl& control, ModelExportReport* report)
+{
+	Q_UNUSED(report);
+	ModelWorkProgress work(control, ModelWorkPhase::Serializing, error);
+	if (!work.check()) {
+		return {};
+	}
+	if (!mesh.geometryAvailable || mesh.surfaces.isEmpty()) {
+		return fail(error, QCoreApplication::translate("SlopStudioModelDocument", "The model has no geometry to export as SMD."));
+	}
+	const int effectiveFrame = (frame >= 0 && frame < mesh.frames.size()) ? frame : 0;
+
+	QStringList out;
+	out << QStringLiteral("version 1");
+	out << QStringLiteral("nodes");
+	const bool hasSkeleton = !mesh.skeleton.isEmpty();
+	if (hasSkeleton) {
+		for (int j = 0; j < mesh.skeleton.joints.size(); ++j) {
+			const ModelJoint& joint = mesh.skeleton.joints.at(j);
+			out << QStringLiteral("  %1 \"%2\" %3")
+				.arg(j)
+				.arg(sanitizeQuoted(joint.name, QStringLiteral("joint_%1").arg(j)))
+				.arg(joint.parent);
+		}
+	} else {
+		out << QStringLiteral("  0 \"root\" -1");
+	}
+	out << QStringLiteral("end");
+
+	out << QStringLiteral("skeleton");
+	if (hasSkeleton) {
+		const QVector<int> parents = modelJointParents(mesh.skeleton);
+		auto emitTimePose = [&](int timeIndex, const QVector<ModelJointMatrix>& modelSpace) {
+			out << QStringLiteral("  time %1").arg(timeIndex);
+			const QVector<ModelJointMatrix> locals = modelJointsToLocalSpace(parents, modelSpace);
+			for (int j = 0; j < locals.size(); ++j) {
+				const ModelJointMatrix& m = locals.at(j);
+				float rx = 0.0f, ry = 0.0f, rz = 0.0f;
+				matrixToSmdEuler(m, &rx, &ry, &rz);
+				out << QStringLiteral("    %1 %2 %3 %4 %5 %6 %7")
+					.arg(j)
+					.arg(fmtFloat(m.m[3]), fmtFloat(m.m[7]), fmtFloat(m.m[11]), fmtFloat(rx), fmtFloat(ry), fmtFloat(rz));
+			}
+		};
+		const QVector<ModelJointMatrix> bindModel = modelSkeletonBindPose(mesh.skeleton);
+		if (!mesh.skeleton.clips.isEmpty() && !mesh.skeleton.clips.first().frames.isEmpty()) {
+			const auto& clipFrames = mesh.skeleton.clips.first().frames;
+			for (int f = 0; f < clipFrames.size(); ++f) {
+				if (!work.step()) {
+					return {};
+				}
+				emitTimePose(f, clipFrames.at(f));
+			}
+		} else {
+			emitTimePose(0, bindModel);
+		}
+	} else {
+		out << QStringLiteral("  time 0");
+		out << QStringLiteral("    0 0 0 0 0 0 0");
+	}
+	out << QStringLiteral("end");
+
+	out << QStringLiteral("triangles");
+	const int bindFrame = hasSkeleton ? std::max(0, modelBindPoseFrame(mesh)) : effectiveFrame;
+	int emittedTris = 0;
+	for (const ModelSurface& surface : mesh.surfaces) {
+		if (!work.step()) {
+			return {};
+		}
+		if (surface.triangles.isEmpty() || surface.frames.isEmpty()) {
+			continue;
+		}
+		const int fIdx = std::clamp(bindFrame, 0, int(surface.frames.size()) - 1);
+		const ModelFrameGeometry& geom = surface.frames.at(fIdx);
+		const QString rawMat = !surface.skinPaths.isEmpty() ? surface.skinPaths.first() : surface.name;
+		const QString matName = sanitizeQuoted(rawMat, QStringLiteral("default"));
+
+		const bool skinned = hasSkeleton && !surface.skinning.isEmpty() && surface.skinning.first.size() == surface.vertexCount;
+		for (const ModelTriangle& tri : surface.triangles) {
+			if (!work.step()) {
+				return {};
+			}
+			const int corners[3] = {tri.a, tri.b, tri.c};
+			if (corners[0] < 0 || corners[0] >= geom.positions.size()
+				|| corners[1] < 0 || corners[1] >= geom.positions.size()
+				|| corners[2] < 0 || corners[2] >= geom.positions.size()) {
+				continue;
+			}
+			out << matName;
+			for (int v : corners) {
+				const ModelVec3& p = geom.positions.at(v);
+				const ModelVec3 n = v < geom.normals.size() ? geom.normals.at(v) : ModelVec3{0.0f, 0.0f, 1.0f};
+				const ModelTexCoord uv = v < surface.texCoords.size() ? surface.texCoords.at(v) : ModelTexCoord{0.0f, 0.0f};
+				int parentBone = 0;
+				QString linksPart;
+				if (skinned) {
+					const int first = surface.skinning.first.at(v);
+					const int cnt = surface.skinning.count.at(v);
+					if (cnt > 0 && first >= 0 && first + cnt <= surface.skinning.influences.size()) {
+						parentBone = surface.skinning.influences.at(first).joint;
+						QStringList linkToks;
+						linkToks << QString::number(cnt);
+						for (int k = 0; k < cnt; ++k) {
+							const ModelJointInfluence& inf = surface.skinning.influences.at(first + k);
+							linkToks << QString::number(inf.joint) << fmtFloat(inf.weight);
+						}
+						linksPart = QLatin1Char(' ') + linkToks.join(QLatin1Char(' '));
+					}
+				}
+				out << QStringLiteral("  %1 %2 %3 %4 %5 %6 %7 %8 %9%10")
+					.arg(parentBone)
+					.arg(fmtFloat(p.x), fmtFloat(p.y), fmtFloat(p.z),
+						 fmtFloat(n.x), fmtFloat(n.y), fmtFloat(n.z),
+						 fmtFloat(uv.u), fmtFloat(1.0f - uv.v), linksPart);
+			}
+			++emittedTris;
+		}
+	}
+	out << QStringLiteral("end");
+
+	if (emittedTris <= 0) {
+		return fail(error, QCoreApplication::translate("SlopStudioModelDocument", "The model contains no valid triangles for SMD export."));
+	}
+	return (out.join(QLatin1Char('\n')) + QLatin1Char('\n')).toUtf8();
+}
+
+// ---------------------------------------------------------------------------
+// 5. Inter-Quake Export writer (.iqe)
+// ---------------------------------------------------------------------------
+
+QByteArray exportModelIqe(const ModelMesh& mesh, int frame, QString* error, const ModelWorkControl& control, ModelExportReport* report)
+{
+	Q_UNUSED(report);
+	ModelWorkProgress work(control, ModelWorkPhase::Serializing, error);
+	if (!work.check()) {
+		return {};
+	}
+	if (!mesh.geometryAvailable || mesh.surfaces.isEmpty()) {
+		return fail(error, QCoreApplication::translate("SlopStudioModelDocument", "The model has no geometry to export as IQE."));
+	}
+	const bool hasSkeleton = !mesh.skeleton.isEmpty();
+	const int effectiveFrame = hasSkeleton ? std::max(0, modelBindPoseFrame(mesh))
+										   : ((frame >= 0 && frame < mesh.frames.size()) ? frame : 0);
+
+	QStringList out;
+	out << QStringLiteral("# Inter-Quake Export");
+	out << QStringLiteral("# Exported by SlopStudio");
+
+	auto emitPoseMatrix = [&](const ModelJointMatrix& local) {
+		const ModelVec3 t = modelJointTranslation(local);
+		const ModelQuat q = modelJointRotation(local);
+		const ModelVec3 s = modelJointScale(local);
+		out << QStringLiteral("pq %1 %2 %3 %4 %5 %6 %7 %8 %9 %10")
+			.arg(fmtFloat(t.x), fmtFloat(t.y), fmtFloat(t.z),
+				 fmtFloat(q.x), fmtFloat(q.y), fmtFloat(q.z), fmtFloat(q.w),
+				 fmtFloat(s.x), fmtFloat(s.y), fmtFloat(s.z));
+	};
+
+	QVector<int> parents;
+	if (hasSkeleton) {
+		parents = modelJointParents(mesh.skeleton);
+		const QVector<ModelJointMatrix> bindLocals = modelJointsToLocalSpace(parents, modelSkeletonBindPose(mesh.skeleton));
+		for (int j = 0; j < mesh.skeleton.joints.size(); ++j) {
+			const ModelJoint& joint = mesh.skeleton.joints.at(j);
+			out << QStringLiteral("joint \"%1\" %2")
+				.arg(sanitizeQuoted(joint.name, QStringLiteral("joint_%1").arg(j)))
+				.arg(joint.parent);
+			if (j < bindLocals.size()) {
+				emitPoseMatrix(bindLocals.at(j));
+			}
+		}
+	}
+
+	int emittedTris = 0;
+	for (int sIdx = 0; sIdx < mesh.surfaces.size(); ++sIdx) {
+		if (!work.step()) {
+			return {};
+		}
+		const ModelSurface& surface = mesh.surfaces.at(sIdx);
+		if (surface.triangles.isEmpty() || surface.frames.isEmpty()) {
+			continue;
+		}
+		const int fIdx = std::clamp(effectiveFrame, 0, int(surface.frames.size()) - 1);
+		const ModelFrameGeometry& geom = surface.frames.at(fIdx);
+		const int vCount = int(geom.positions.size());
+		if (vCount <= 0) {
+			continue;
+		}
+
+		out << QStringLiteral("mesh \"%1\"").arg(sanitizeQuoted(surface.name, QStringLiteral("mesh%1").arg(sIdx)));
+		if (!surface.skinPaths.isEmpty() && !surface.skinPaths.first().trimmed().isEmpty()) {
+			out << QStringLiteral("material \"%1\"").arg(sanitizeQuoted(surface.skinPaths.first(), QStringLiteral("default")));
+		}
+
+		const bool skinned = hasSkeleton && !surface.skinning.isEmpty() && surface.skinning.first.size() == vCount;
+		for (int v = 0; v < vCount; ++v) {
+			if (!work.step()) {
+				return {};
+			}
+			const ModelVec3& p = geom.positions.at(v);
+			out << QStringLiteral("vp %1 %2 %3").arg(fmtFloat(p.x), fmtFloat(p.y), fmtFloat(p.z));
+			const ModelTexCoord uv = v < surface.texCoords.size() ? surface.texCoords.at(v) : ModelTexCoord{0.0f, 0.0f};
+			out << QStringLiteral("vt %1 %2").arg(fmtFloat(uv.u), fmtFloat(uv.v));
+			const ModelVec3 n = v < geom.normals.size() ? geom.normals.at(v) : ModelVec3{0.0f, 0.0f, 1.0f};
+			out << QStringLiteral("vn %1 %2 %3").arg(fmtFloat(n.x), fmtFloat(n.y), fmtFloat(n.z));
+			if (skinned) {
+				const int first = surface.skinning.first.at(v);
+				const int cnt = surface.skinning.count.at(v);
+				if (cnt > 0 && first >= 0 && first + cnt <= surface.skinning.influences.size()) {
+					QStringList vbToks;
+					for (int k = 0; k < cnt; ++k) {
+						const ModelJointInfluence& inf = surface.skinning.influences.at(first + k);
+						vbToks << QString::number(inf.joint) << fmtFloat(inf.weight);
+					}
+					out << QStringLiteral("vb ") + vbToks.join(QLatin1Char(' '));
+				}
+			}
+		}
+
+		// IQE/IQM triangles wind clockwise -> flip (b, c) from SlopStudio CCW.
+		for (const ModelTriangle& tri : surface.triangles) {
+			if (tri.a >= 0 && tri.a < vCount && tri.b >= 0 && tri.b < vCount && tri.c >= 0 && tri.c < vCount) {
+				out << QStringLiteral("fm %1 %2 %3").arg(tri.a).arg(tri.c).arg(tri.b);
+				++emittedTris;
+			}
+		}
+	}
+
+	if (hasSkeleton) {
+		for (const ModelSkeletalClip& clip : mesh.skeleton.clips) {
+			if (clip.frames.isEmpty()) {
+				continue;
+			}
+			out << QStringLiteral("animation \"%1\"").arg(sanitizeQuoted(clip.name, QStringLiteral("anim")));
+			if (clip.framesPerSecond > 0.0) {
+				out << QStringLiteral("framerate %1").arg(QString::number(clip.framesPerSecond, 'g', 6));
+			}
+			if (clip.loops) {
+				out << QStringLiteral("loop");
+			}
+			for (const auto& frameMats : clip.frames) {
+				if (!work.step()) {
+					return {};
+				}
+				out << QStringLiteral("frame");
+				const QVector<ModelJointMatrix> locals = modelJointsToLocalSpace(parents, frameMats);
+				for (const ModelJointMatrix& local : locals) {
+					emitPoseMatrix(local);
+				}
+			}
+		}
+	}
+
+	if (emittedTris <= 0) {
+		return fail(error, QCoreApplication::translate("SlopStudioModelDocument", "The model contains no valid triangles for IQE export."));
+	}
+	return (out.join(QLatin1Char('\n')) + QLatin1Char('\n')).toUtf8();
+}
+
+// ---------------------------------------------------------------------------
+// 6. Binary STL writer (.stl)
+// ---------------------------------------------------------------------------
+
+QByteArray exportModelStl(const ModelMesh& mesh, int frame, QString* error, const ModelWorkControl& control, ModelExportReport* report)
+{
+	Q_UNUSED(report);
+	ModelWorkProgress work(control, ModelWorkPhase::Serializing, error);
+	if (!work.check()) {
+		return {};
+	}
+	if (!mesh.geometryAvailable || mesh.surfaces.isEmpty()) {
+		return fail(error, QCoreApplication::translate("SlopStudioModelDocument", "The model has no geometry to export as STL."));
+	}
+	const int effectiveFrame = (frame >= 0 && frame < mesh.frames.size()) ? frame : 0;
+
+	QByteArray body;
+	quint32 triCount = 0;
+	for (const ModelSurface& surface : mesh.surfaces) {
+		if (!work.step()) {
+			return {};
+		}
+		if (surface.triangles.isEmpty() || surface.frames.isEmpty()) {
+			continue;
+		}
+		const int fIdx = std::clamp(effectiveFrame, 0, int(surface.frames.size()) - 1);
+		const ModelFrameGeometry& geom = surface.frames.at(fIdx);
+		for (const ModelTriangle& tri : surface.triangles) {
+			if (!work.step()) {
+				return {};
+			}
+			if (tri.a < 0 || tri.a >= geom.positions.size()
+				|| tri.b < 0 || tri.b >= geom.positions.size()
+				|| tri.c < 0 || tri.c >= geom.positions.size()) {
+				continue;
+			}
+			const ModelVec3& a = geom.positions.at(tri.a);
+			const ModelVec3& b = geom.positions.at(tri.b);
+			const ModelVec3& c = geom.positions.at(tri.c);
+			const ModelVec3 n = computeFaceNormal(a, b, c);
+			appendLeF32(body, n.x); appendLeF32(body, n.y); appendLeF32(body, n.z);
+			appendLeF32(body, a.x); appendLeF32(body, a.y); appendLeF32(body, a.z);
+			appendLeF32(body, b.x); appendLeF32(body, b.y); appendLeF32(body, b.z);
+			appendLeF32(body, c.x); appendLeF32(body, c.y); appendLeF32(body, c.z);
+			appendLe16(body, 0);
+			++triCount;
+		}
+	}
+	if (triCount == 0) {
+		return fail(error, QCoreApplication::translate("SlopStudioModelDocument", "The model contains no valid triangles for STL export."));
+	}
+
+	QByteArray out(80, '\0');
+	const QByteArray hdr = QByteArrayLiteral("Binary STL exported by SlopStudio");
+	std::memcpy(out.data(), hdr.constData(), size_t(std::min<qsizetype>(hdr.size(), 80)));
+	appendLe32(out, triCount);
+	out.append(body);
+	return out;
+}
+
+// ---------------------------------------------------------------------------
+// 7. Stanford PLY ASCII writer (.ply)
+// ---------------------------------------------------------------------------
+
+QByteArray exportModelPly(const ModelMesh& mesh, int frame, QString* error, const ModelWorkControl& control, ModelExportReport* report)
+{
+	Q_UNUSED(report);
+	ModelWorkProgress work(control, ModelWorkPhase::Serializing, error);
+	if (!work.check()) {
+		return {};
+	}
+	if (!mesh.geometryAvailable || mesh.surfaces.isEmpty()) {
+		return fail(error, QCoreApplication::translate("SlopStudioModelDocument", "The model has no geometry to export as PLY."));
+	}
+	const int effectiveFrame = (frame >= 0 && frame < mesh.frames.size()) ? frame : 0;
+
+	QStringList vertLines;
+	QStringList faceLines;
+	int baseOffset = 0;
+	for (const ModelSurface& surface : mesh.surfaces) {
+		if (!work.step()) {
+			return {};
+		}
+		if (surface.triangles.isEmpty() || surface.frames.isEmpty()) {
+			continue;
+		}
+		const int fIdx = std::clamp(effectiveFrame, 0, int(surface.frames.size()) - 1);
+		const ModelFrameGeometry& geom = surface.frames.at(fIdx);
+		const int vCount = int(geom.positions.size());
+		if (vCount <= 0) {
+			continue;
+		}
+		for (int v = 0; v < vCount; ++v) {
+			if (!work.step()) {
+				return {};
+			}
+			const ModelVec3& p = geom.positions.at(v);
+			const ModelVec3 n = v < geom.normals.size() ? geom.normals.at(v) : ModelVec3{0.0f, 0.0f, 1.0f};
+			const ModelTexCoord uv = v < surface.texCoords.size() ? surface.texCoords.at(v) : ModelTexCoord{0.0f, 0.0f};
+			vertLines << QStringLiteral("%1 %2 %3 %4 %5 %6 %7 %8")
+				.arg(fmtFloat(p.x), fmtFloat(p.y), fmtFloat(p.z),
+					 fmtFloat(n.x), fmtFloat(n.y), fmtFloat(n.z),
+					 fmtFloat(uv.u), fmtFloat(uv.v));
+		}
+		for (const ModelTriangle& tri : surface.triangles) {
+			if (tri.a >= 0 && tri.a < vCount && tri.b >= 0 && tri.b < vCount && tri.c >= 0 && tri.c < vCount) {
+				faceLines << QStringLiteral("3 %1 %2 %3")
+					.arg(baseOffset + tri.a)
+					.arg(baseOffset + tri.b)
+					.arg(baseOffset + tri.c);
+			}
+		}
+		baseOffset += vCount;
+	}
+
+	if (vertLines.isEmpty() || faceLines.isEmpty()) {
+		return fail(error, QCoreApplication::translate("SlopStudioModelDocument", "The model contains no valid geometry for PLY export."));
+	}
+
+	QStringList out;
+	out << QStringLiteral("ply");
+	out << QStringLiteral("format ascii 1.0");
+	out << QStringLiteral("comment Exported by SlopStudio");
+	out << QStringLiteral("element vertex %1").arg(vertLines.size());
+	out << QStringLiteral("property float x");
+	out << QStringLiteral("property float y");
+	out << QStringLiteral("property float z");
+	out << QStringLiteral("property float nx");
+	out << QStringLiteral("property float ny");
+	out << QStringLiteral("property float nz");
+	out << QStringLiteral("property float s");
+	out << QStringLiteral("property float t");
+	out << QStringLiteral("element face %1").arg(faceLines.size());
+	out << QStringLiteral("property list uchar int vertex_indices");
+	out << QStringLiteral("end_header");
+	out << vertLines;
+	out << faceLines;
+	return (out.join(QLatin1Char('\n')) + QLatin1Char('\n')).toUtf8();
+}
+
 } // namespace slopstudio

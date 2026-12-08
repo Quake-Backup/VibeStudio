@@ -1211,6 +1211,38 @@ QByteArray exportNative(const ModelMesh &mesh, const QString &format, const Mode
 	{
 		return exportModelMdc(mesh, error, control, report);
 	}
+	if (id == QStringLiteral("smd"))
+	{
+		if (frame < 0 || frame >= mesh.frames.size())
+		{
+			return failure(error, QCoreApplication::translate("SlopStudioModelDocument", "Select a valid frame for GoldSrc SMD export."));
+		}
+		return exportModelSmd(mesh, frame, error, control, report);
+	}
+	if (id == QStringLiteral("iqe"))
+	{
+		if (frame < 0 || frame >= mesh.frames.size())
+		{
+			return failure(error, QCoreApplication::translate("SlopStudioModelDocument", "Select a valid frame for IQE export."));
+		}
+		return exportModelIqe(mesh, frame, error, control, report);
+	}
+	if (id == QStringLiteral("stl"))
+	{
+		if (frame < 0 || frame >= mesh.frames.size())
+		{
+			return failure(error, QCoreApplication::translate("SlopStudioModelDocument", "Select a valid frame for STL export."));
+		}
+		return exportModelStl(mesh, frame, error, control, report);
+	}
+	if (id == QStringLiteral("ply"))
+	{
+		if (frame < 0 || frame >= mesh.frames.size())
+		{
+			return failure(error, QCoreApplication::translate("SlopStudioModelDocument", "Select a valid frame for PLY export."));
+		}
+		return exportModelPly(mesh, frame, error, control, report);
+	}
 	if (id == QStringLiteral("md3"))
 	{
 		const auto result = md3(mesh, limits, error, control);
@@ -1338,16 +1370,17 @@ QByteArray exportNative(const ModelMesh &mesh, const QString &format, const Mode
 		return result.toUtf8();
 	}
 	return failure(error, QCoreApplication::translate("SlopStudioModelDocument",
-													  "Editable model export supports MDL, MD2, MD3, MDC, MD5 mesh or animation, IQM, ASE, MDS, "
-													  "LWO, glTF/GLB, or a single OBJ frame."));
+													  "Editable model export supports MDL, MD2, MD3, MDC, MD5 mesh or animation, IQM, IQE, ASE, MDS, "
+													  "LWO, SMD, glTF/GLB, STL, PLY, or a single OBJ frame."));
 }
 } // namespace
 
 QStringList modelExportFormatIds()
 {
 	return {QStringLiteral("mdl"), QStringLiteral("md2"), QStringLiteral("md3"), QStringLiteral("mdc"), QStringLiteral("obj"),
-			QStringLiteral("md5mesh"), QStringLiteral("md5anim"), QStringLiteral("iqm"), QStringLiteral("ase"), QStringLiteral("mds"),
-			QStringLiteral("lwo"), QStringLiteral("gltf"), QStringLiteral("glb")};
+			QStringLiteral("md5mesh"), QStringLiteral("md5anim"), QStringLiteral("iqm"), QStringLiteral("iqe"), QStringLiteral("ase"),
+			QStringLiteral("mds"), QStringLiteral("lwo"), QStringLiteral("smd"), QStringLiteral("gltf"), QStringLiteral("glb"),
+			QStringLiteral("stl"), QStringLiteral("ply")};
 }
 
 QByteArray exportEditableModel(const ModelMesh &mesh, const QString &format, int frame, QString *error, const ModelWorkControl &control,

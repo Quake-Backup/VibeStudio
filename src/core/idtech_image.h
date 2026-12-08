@@ -77,6 +77,12 @@ enum class IdTechImageFormat {
 	HexenStartup,
 	ZDoomFont,
 	FontAtlas,
+	Ktx1,
+	RadianceHdr,
+	Netpbm,
+	Heretic2Book,
+	Doom64Sprite,
+	ExternalPalette,
 };
 
 // A 256-entry indexed palette. `colors` is empty when the palette is invalid.

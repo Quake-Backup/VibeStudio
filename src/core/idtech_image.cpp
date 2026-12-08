@@ -5,6 +5,7 @@
 #include "core/font_atlas.h"
 #include "core/idtech_assets.h"
 #include "core/idtech_extra_images.h"
+#include "core/idtech_round3_images.h"
 #include <QHash>
 
 #include "core/package_archive.h"
@@ -2230,6 +2231,19 @@ bool parsePaletteCandidateBytes(const QByteArray& bytes, const QString& paletteI
 			return true;
 		}
 	}
+	if (looksLikeExternalPalette(candidatePath, bytes)) {
+		QVector<QRgb> colors;
+		QString fmtName;
+		if (parseExternalPaletteBytes(candidatePath, bytes, &colors, &fmtName, error) && !colors.isEmpty()) {
+			while (colors.size() < 256) { colors.push_back(qRgb(0, 0, 0)); }
+			IdTechPalette parsed = generatedIdTechPalette(paletteId.isEmpty() ? QStringLiteral("generic") : paletteId);
+			parsed.colors = std::move(colors);
+			parsed.generated = false;
+			parsed.sourceDescription = fmtName;
+			*palette = std::move(parsed);
+			return true;
+		}
+	}
 	return parseIdTechPaletteBytes(bytes, paletteId, palette, error);
 }
 
@@ -2540,6 +2554,18 @@ QString idTechImageFormatId(IdTechImageFormat format)
 		return QStringLiteral("zdoom-font");
 	case IdTechImageFormat::FontAtlas:
 		return QStringLiteral("font-atlas");
+	case IdTechImageFormat::Ktx1:
+		return QStringLiteral("ktx1");
+	case IdTechImageFormat::RadianceHdr:
+		return QStringLiteral("radiance-hdr");
+	case IdTechImageFormat::Netpbm:
+		return QStringLiteral("netpbm");
+	case IdTechImageFormat::Heretic2Book:
+		return QStringLiteral("heretic2-book");
+	case IdTechImageFormat::Doom64Sprite:
+		return QStringLiteral("doom64-sprite");
+	case IdTechImageFormat::ExternalPalette:
+		return QStringLiteral("external-palette");
 	case IdTechImageFormat::Unknown:
 		break;
 	}
@@ -2610,6 +2636,18 @@ QString idTechImageFormatDisplayName(IdTechImageFormat format)
 		return QCoreApplication::translate("SlopStudioIdTechImage", "ZDoom FON1/FON2 bitmap font");
 	case IdTechImageFormat::FontAtlas:
 		return QCoreApplication::translate("SlopStudioIdTechImage", "idTech / BMFont font atlas");
+	case IdTechImageFormat::Ktx1:
+		return QCoreApplication::translate("SlopStudioIdTechImage", "Khronos KTX1 texture");
+	case IdTechImageFormat::RadianceHdr:
+		return QCoreApplication::translate("SlopStudioIdTechImage", "Radiance HDR (RGBE) image");
+	case IdTechImageFormat::Netpbm:
+		return QCoreApplication::translate("SlopStudioIdTechImage", "Netpbm (PPM/PGM/PBM) image");
+	case IdTechImageFormat::Heretic2Book:
+		return QCoreApplication::translate("SlopStudioIdTechImage", "Heretic II BOOK tiled graphic");
+	case IdTechImageFormat::Doom64Sprite:
+		return QCoreApplication::translate("SlopStudioIdTechImage", "Doom 64 sprite");
+	case IdTechImageFormat::ExternalPalette:
+		return QCoreApplication::translate("SlopStudioIdTechImage", "External colour palette");
 	case IdTechImageFormat::Unknown:
 		break;
 	}
@@ -3024,6 +3062,14 @@ IdTechImageFormat detectIdTechImageFormat(const QString& virtualPath, const QByt
 	}
 
 	if (bytes.startsWith("DDS ")) { return IdTechImageFormat::Dds; }
+	if (looksLikeKtx1(bytes) || pathSuffix(virtualPath) == QStringLiteral("ktx")) { return IdTechImageFormat::Ktx1; }
+	if (looksLikeRadianceHdr(bytes) || pathSuffix(virtualPath) == QStringLiteral("hdr")) { return IdTechImageFormat::RadianceHdr; }
+	if (looksLikeHeretic2Book(bytes) || pathSuffix(virtualPath) == QStringLiteral("bk")) { return IdTechImageFormat::Heretic2Book; }
+	if (looksLikeDoom64Sprite(virtualPath, bytes)) { return IdTechImageFormat::Doom64Sprite; }
+	if (looksLikeExternalPalette(virtualPath, bytes)) { return IdTechImageFormat::ExternalPalette; }
+	if (looksLikeNetpbm(bytes) && (pathSuffix(virtualPath) == QStringLiteral("ppm") || pathSuffix(virtualPath) == QStringLiteral("pgm") || pathSuffix(virtualPath) == QStringLiteral("pbm") || pathSuffix(virtualPath).isEmpty())) {
+		return IdTechImageFormat::Netpbm;
+	}
 	if (looksLikeDoom3Bimage(bytes) || pathSuffix(virtualPath) == QStringLiteral("bimage")) { return IdTechImageFormat::Doom3Bimage; }
 	if (looksLikeCodIwi(bytes) || pathSuffix(virtualPath) == QStringLiteral("iwi")) { return IdTechImageFormat::CodIwi; }
 	if (looksLikeQuakeSprite32(bytes) || pathSuffix(virtualPath) == QStringLiteral("spr32")) { return IdTechImageFormat::QuakeSprite32; }
@@ -3246,6 +3292,24 @@ IdTechImageDecodeResult decodeIdTechImage(const QString& virtualPath, const QByt
 		break;
 	case IdTechImageFormat::ZDoomFont:
 		result = decodeZDoomFont(bytes, context);
+		break;
+	case IdTechImageFormat::Ktx1:
+		result = decodeKtx1(bytes, context);
+		break;
+	case IdTechImageFormat::RadianceHdr:
+		result = decodeRadianceHdr(bytes, context);
+		break;
+	case IdTechImageFormat::Netpbm:
+		result = decodeNetpbm(bytes, context);
+		break;
+	case IdTechImageFormat::Heretic2Book:
+		result = decodeHeretic2Book(virtualPath, bytes, context);
+		break;
+	case IdTechImageFormat::Doom64Sprite:
+		result = decodeDoom64Sprite(bytes, effective, context);
+		break;
+	case IdTechImageFormat::ExternalPalette:
+		result = decodeExternalPaletteImage(virtualPath, bytes, context);
 		break;
 	case IdTechImageFormat::Raw:
 		if (looksLikeSpecialIdTechLumpImage(virtualPath, bytes)) {

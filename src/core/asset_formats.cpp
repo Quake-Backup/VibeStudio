@@ -28,13 +28,13 @@ const QVector<AssetFormatDescriptor>& assetFormats()
 		add("audio-project", "vsaudio", "audio", K::Binary, "document", "vsaudio");
 		add("audio-session", "vssession", "audio", K::Binary, "document", "vssession,wav");
 		add("audio-take", "vstake", "audio", K::Binary, "document", "vsaudio,wav");
-		add("mesh-project", "mesh.json", "models", K::Text, "document", "mesh.json,mdl,md2,md3,mdc,obj,md5mesh,md5anim,iqm,ase,mds,lwo,gltf,glb");
+		add("mesh-project", "mesh.json", "models", K::Text, "document", "mesh.json,mdl,md2,md3,mdc,obj,md5mesh,md5anim,iqm,iqe,ase,mds,lwo,smd,gltf,glb,stl,ply");
 		add("model-design", "model.json", "models", K::Text, "document", "model.json,md3,mdc,obj,gltf,glb");
 		add("model-assembly", "assembly.json", "models", K::Text, "document", "assembly.json,md3,mdc,obj,gltf,glb");
 		add("prefab", "vprefab", "levels", K::Text, "document", "vprefab");
 		add("package-draft", "sloppackage", "packages", K::Text, "document", "sloppackage,pak,sin,adat,pk3,zip,wad,resources");
 		add("pak", "pak", "packages", K::Binary, "archive", "pak,sin,adat,pk3,zip,wad,resources",
-			QT_TRANSLATE_NOOP("SlopStudioFormats", "Quake/Quake II/Heretic II/Kingpin PACK and Daikatana 72-byte LZSS-compressed PACK archives."));
+			QT_TRANSLATE_NOOP("SlopStudioFormats", "Quake/Quake II/Heretic II/Kingpin PACK and Daikatana 72-byte LZSS-compressed PACK reading and writing."));
 		add("sin", "sin", "packages", K::Binary, "archive", "sin,pak,adat,pk3,zip,wad,resources",
 			QT_TRANSLATE_NOOP("SlopStudioFormats", "SiN SPAK archive (120-byte paths); full read and write support."));
 		add("adat", "adat", "packages", K::Binary, "archive", "adat,pak,sin,pk3,zip,wad,resources",
@@ -45,15 +45,17 @@ const QVector<AssetFormatDescriptor>& assetFormats()
 			QT_TRANSLATE_NOOP("SlopStudioFormats", "IWAD/PWAD (including Console Doom/Doom64 0x80 LZSS lumps), Quake WAD2, and Half-Life WAD3."));
 		add("resources", "resources", "packages", K::Binary, "archive", "resources,pak,sin,adat,pk3,zip,wad",
 			QT_TRANSLATE_NOOP("SlopStudioFormats", "Doom 3 BFG .resources container; full read and write support."));
+		add("pk7", "pk7,ipk7,7z", "packages", K::Binary, "metadata", "",
+			QT_TRANSLATE_NOOP("SlopStudioFormats", "GZDoom/UZDoom 7-Zip package (.pk7/.ipk7/.7z) signature and header inspector."));
 		add("map", "map", "levels", K::Text, "document", "map");
 		add("bsp", "bsp", "levels", K::Binary, "metadata", "map",
-			QT_TRANSLATE_NOOP("SlopStudioFormats", "Inspection across Quake, Half-Life, Quake II, SiN, Daikatana, SoF, Quake III, RtCW/ET, Quake Live, QFusion, FAKK2, EF2, MoHAA, and CoD, plus BSP-to-.map decompilation."));
+			QT_TRANSLATE_NOOP("SlopStudioFormats", "Inspection across Quake (BSP29/BSP2/2PSB), Half-Life, Quake II, SiN, Daikatana, SoF, Quake III, RtCW/ET, Quake Live, QFusion, FAKK2, EF2, MoHAA, and CoD, plus decompilation, entity extraction/patching, and embedded miptex extraction."));
 		add("proc", "proc", "levels", K::Text, "geometry", "obj",
 			QT_TRANSLATE_NOOP("SlopStudioFormats", "idTech4 precompiled map (mapProcFile003/004) inspection and Wavefront OBJ export."));
-		add("cm", "cm", "levels", K::Text, "metadata", "",
-			QT_TRANSLATE_NOOP("SlopStudioFormats", "idTech4 collision model header and block inspection."));
+		add("cm", "cm", "levels", K::Text, "geometry", "obj",
+			QT_TRANSLATE_NOOP("SlopStudioFormats", "idTech4 collision model header inspection and collision polygon Wavefront OBJ export."));
 		add("lit", "lit,lux", "levels", K::Binary, "metadata", "",
-			QT_TRANSLATE_NOOP("SlopStudioFormats", "Quake coloured lightmap (QLIT) and deluxemap (QLUX) header inspection."));
+			QT_TRANSLATE_NOOP("SlopStudioFormats", "Quake coloured lightmap (QLIT v1 & v2 HDR RGB9E5) and deluxemap (QLUX) header inspection."));
 		add("entity-definitions", "def,fgd,ent", "levels", K::Text, "text", "text");
 		add("shader", "shader", "shaders", K::Text, "text", "shader");
 		add("fx", "fx", "effects", K::Text, "document", "fx",
@@ -78,8 +80,8 @@ const QVector<AssetFormatDescriptor>& assetFormats()
 		add("tga", "tga", "textures", K::Image, "pixels", "tga");
 		add("pcx", "pcx", "textures", K::Image, "pixels", "pcx",
 			QT_TRANSLATE_NOOP("SlopStudioFormats", "8-bit indexed or 3/4-plane input; opaque indexed export."));
-		add("wal", "wal", "textures", K::Image, "pixels", "quake2-wal",
-			QT_TRANSLATE_NOOP("SlopStudioFormats", "Quake II WAL (4 mips) and Daikatana v3 WAL (9 mips + embedded palette); Quake II WAL export."));
+		add("wal", "wal", "textures", K::Image, "pixels", "quake2-wal,daikatana-wal",
+			QT_TRANSLATE_NOOP("SlopStudioFormats", "Quake II WAL (4 mips) and Daikatana v3 WAL (9 mips + embedded palette); both read and write supported."));
 		add("miptex", "mip", "textures", K::Image, "pixels", "quake-miptex,quake-wad2");
 		add("lmp", "lmp", "textures", K::Image, "pixels", "quake-lmp",
 			QT_TRANSLATE_NOOP("SlopStudioFormats", "Content and package namespace determine picture, palette, conchars, colormap, flat, demo or patch interpretation."));
@@ -95,8 +97,18 @@ const QVector<AssetFormatDescriptor>& assetFormats()
 			QT_TRANSLATE_NOOP("SlopStudioFormats", "2D textures with mipmaps: BC1-BC5, RXGB and RGB masks decode; BGRA8, DXT1 and DXT5 export."));
 		add("bimage", "bimage", "textures", K::Image, "pixels", "doom3-bfg-bimage",
 			QT_TRANSLATE_NOOP("SlopStudioFormats", "Doom 3 BFG binary image (.bimage v10: RGBA8, DXT1, DXT5, RxGB normal, YCoCg); import and export supported."));
-		add("iwi", "iwi", "textures", K::Image, "pixels", "dds,tga,png",
-			QT_TRANSLATE_NOOP("SlopStudioFormats", "Call of Duty Infinity Ward Image (.iwi v5-9: ARGB32, RGB24, DXT1/3/5); import and export via standard formats."));
+		add("iwi", "iwi", "textures", K::Image, "pixels", "cod-iwi,dds,tga,png",
+			QT_TRANSLATE_NOOP("SlopStudioFormats", "Call of Duty Infinity Ward Image (.iwi v5-9: ARGB32, RGB24, DXT1/3/5); read and v6 write supported."));
+		add("ktx1", "ktx", "textures", K::Image, "pixels", "ktx1",
+			QT_TRANSLATE_NOOP("SlopStudioFormats", "Khronos KTX1 GPU texture container (RGBA8/RGB8/BGRA8/R8 and BC1-BC5 with mipmaps); read and DXT5 write supported."));
+		add("radiance-hdr", "hdr", "textures", K::Image, "pixels", "png,tga",
+			QT_TRANSLATE_NOOP("SlopStudioFormats", "Radiance RGBE high dynamic range image (.hdr) with RLE decoding and Reinhard tone-mapping."));
+		add("netpbm", "ppm,pgm,pbm", "textures", K::Image, "pixels", "png,tga",
+			QT_TRANSLATE_NOOP("SlopStudioFormats", "Netpbm portable bitmap/greyscale/pixmap (P1-P6, ASCII and binary)."));
+		add("doom64-sprite", "d64spr", "textures", K::Image, "pixels", "png,tga",
+			QT_TRANSLATE_NOOP("SlopStudioFormats", "Doom 64 4-bit and 8-bit sprites with embedded N64 big-endian RGBA5551 palettes."));
+		add("external-palette", "pal,act,gpl", "textures", K::Image, "pixels", "png,pal,act,gpl",
+			QT_TRANSLATE_NOOP("SlopStudioFormats", "External 256-colour palettes (JASC-PAL, Microsoft RIFF PAL, GIMP GPL, Adobe ACT, raw 768B); swatch preview and palette conversion."));
 		add("ftx", "ftx", "textures", K::Image, "pixels", "ftx");
 		add("swl", "swl", "textures", K::Image, "pixels", "sin-swl",
 			QT_TRANSLATE_NOOP("SlopStudioFormats", "SiN embedded palette and four mip levels; import and export supported."));
@@ -138,6 +150,20 @@ const QVector<AssetFormatDescriptor>& assetFormats()
 			QT_TRANSLATE_NOOP("SlopStudioFormats", "Ion Storm Daikatana DKMD v1/v2 vertex-animated model; read only, export via mesh source."));
 		add("dpm", "dpm", "models", K::Model, "geometry", "md3,md5mesh,iqm,gltf,glb,obj",
 			QT_TRANSLATE_NOOP("SlopStudioFormats", "DarkPlaces DPM skeletal model; read only, export via mesh source."));
+		add("zym", "zym", "models", K::Model, "geometry", "md3,md5mesh,iqm,gltf,glb,obj",
+			QT_TRANSLATE_NOOP("SlopStudioFormats", "DarkPlaces Zymotic big-endian skeletal model (ZYMOTICMODEL type 1); read only, export via mesh source."));
+		add("mda", "mda", "models", K::Model, "geometry", "md2,md3,obj,gltf,glb",
+			QT_TRANSLATE_NOOP("SlopStudioFormats", "Anachronox MDA! model profile wrapper resolving embedded or companion MD2 meshes; read only."));
+		add("smd", "smd", "models", K::Model, "geometry", "smd,mdl,md3,md5mesh,iqm,gltf,glb,obj",
+			QT_TRANSLATE_NOOP("SlopStudioFormats", "Half-Life / GoldSrc Valve Studiomdl Data (.smd v1) skeletal mesh and sequence source; read and write."));
+		add("iqe", "iqe", "models", K::Model, "geometry", "iqe,iqm,md5mesh,md3,gltf,glb,obj",
+			QT_TRANSLATE_NOOP("SlopStudioFormats", "Inter-Quake Export (.iqe) text source for IQM skeletal and static meshes; read and write."));
+		add("vox", "vox", "models", K::Model, "geometry", "obj,md3,gltf,glb,stl,ply",
+			QT_TRANSLATE_NOOP("SlopStudioFormats", "MagicaVoxel chunked voxel model (.vox) meshed into coloured faces; read only."));
+		add("stl", "stl", "models", K::Model, "geometry", "stl,obj,gltf,glb,ply",
+			QT_TRANSLATE_NOOP("SlopStudioFormats", "Stereolithography triangle mesh (.stl); binary and ASCII read, binary write."));
+		add("ply", "ply", "models", K::Model, "geometry", "ply,obj,gltf,glb,stl",
+			QT_TRANSLATE_NOOP("SlopStudioFormats", "Stanford PLY polygon mesh (.ply); ASCII and binary read, ASCII write."));
 		for (const auto* id : {"mdr", "mdm", "glm"}) {
 			add(id, id, "models", K::Model, "geometry", "",
 				QT_TRANSLATE_NOOP("SlopStudioFormats", "Skeletal, read only; edit as a mesh source and export MD3, MD5, IQM, MDS or glTF/GLB."));
@@ -154,12 +180,14 @@ const QVector<AssetFormatDescriptor>& assetFormats()
 			QT_TRANSLATE_NOOP("SlopStudioFormats", "Supports PCM, IEEE float, MS-ADPCM, IMA-ADPCM, G.711 A-law and mu-law decoding."));
 		add("dmx", "dmx", "audio", K::Audio, "samples", "wav,dmx,idwav,aiff,vsaudio",
 			QT_TRANSLATE_NOOP("SlopStudioFormats", "Digital DMX read and write; PC-speaker lumps remain metadata-only."));
-		add("idwav", "idwav", "audio", K::Audio, "samples", "wav,dmx,idwav,aiff,vsaudio",
-			QT_TRANSLATE_NOOP("SlopStudioFormats", "Doom 3 BFG .idwav audio container; PCM16 encode and decode supported."));
-		add("aiff", "aif,aiff", "audio", K::Audio, "samples", "wav,dmx,idwav,aiff,vsaudio",
+		add("idwav", "idwav", "audio", K::Audio, "samples", "wav,dmx,idwav,aiff,au,vsaudio",
+			QT_TRANSLATE_NOOP("SlopStudioFormats", "Doom 3 BFG .idwav audio container; PCM16 and MS-ADPCM decode, PCM16 encode."));
+		add("aiff", "aif,aiff", "audio", K::Audio, "samples", "wav,dmx,idwav,aiff,au,vsaudio",
 			QT_TRANSLATE_NOOP("SlopStudioFormats", "AIFF/AIFC PCM and float decode; canonical 16-bit AIFF export supported."));
-		add("voc", "voc", "audio", K::Audio, "samples", "wav,dmx,idwav,aiff,vsaudio",
-			QT_TRANSLATE_NOOP("SlopStudioFormats", "Creative Voice (.voc) PCM decoding and conversion to WAV/DMX/IDWAV/AIFF."));
+		add("voc", "voc", "audio", K::Audio, "samples", "wav,dmx,idwav,aiff,au,vsaudio",
+			QT_TRANSLATE_NOOP("SlopStudioFormats", "Creative Voice (.voc) PCM decoding and conversion to WAV/DMX/IDWAV/AIFF/AU."));
+		add("sun-au", "au,snd", "audio", K::Audio, "samples", "au,wav,dmx,idwav,aiff,vsaudio",
+			QT_TRANSLATE_NOOP("SlopStudioFormats", "Sun/NeXT .au/.snd (mu-law, A-law, 8-32 bit BE PCM, 32/64-bit float) decode and 16-bit BE PCM write."));
 		add("vorbis", "ogg", "audio", K::Audio, "samples", "wav,dmx,idwav,aiff,vsaudio");
 		add("mp3", "mp3", "audio", K::Audio, "samples", "wav,dmx,idwav,aiff,vsaudio");
 		add("flac", "flac", "audio", K::Audio, "samples", "wav,dmx,idwav,aiff,vsaudio");
@@ -169,6 +197,10 @@ const QVector<AssetFormatDescriptor>& assetFormats()
 			QT_TRANSLATE_NOOP("SlopStudioFormats", "Doom DMX MUS sequence inspection and bidirectional conversion with Standard MIDI."));
 		add("midi", "mid,midi,rmi", "audio", K::Audio, "sequence", "mus,mid",
 			QT_TRANSLATE_NOOP("SlopStudioFormats", "Standard MIDI and RIFF MIDI (.rmi) inspection and bidirectional conversion with Doom DMX MUS."));
+		add("xmi", "xmi", "audio", K::Audio, "sequence", "mid,mus",
+			QT_TRANSLATE_NOOP("SlopStudioFormats", "Miles Sound System Extended MIDI (.xmi) inspection and conversion to Standard MIDI / Doom MUS."));
+		add("opl-music", "imf,wlf,dro", "audio", K::Binary, "metadata", "",
+			QT_TRANSLATE_NOOP("SlopStudioFormats", "id Software IMF/WLF and DOSBox Raw OPL (.dro) AdLib FM music register-stream inspector."));
 		add("tracker", "mod,s3m,xm,it", "audio", K::Audio, "metadata", "",
 			QT_TRANSLATE_NOOP("SlopStudioFormats", "Tracker music module header inspector (ProTracker MOD, ScreamTracker 3 S3M, FastTracker II XM, Impulse Tracker IT)."));
 		add("cin", "cin", "cinematics", K::Image, "frames", "cin,png,wav",
@@ -177,6 +209,8 @@ const QVector<AssetFormatDescriptor>& assetFormats()
 			QT_TRANSLATE_NOOP("SlopStudioFormats", "idTech .roq VQ video and DPCM audio decode, inline frame preview, frame/WAV export and encoding."));
 		add("bink-smacker", "bik,smk", "cinematics", K::Binary, "metadata", "",
 			QT_TRANSLATE_NOOP("SlopStudioFormats", "RAD Video Bink (.bik) and Smacker (.smk) cinematic container header inspector."));
+		add("avi-ogv", "avi,ogv", "cinematics", K::Binary, "metadata", "",
+			QT_TRANSLATE_NOOP("SlopStudioFormats", "RIFF AVI and Ogg Theora (.ogv) video stream header inspector."));
 		add("font-project", "slopfont", "fonts", K::Image, "document", "slopfont,q3-dat,doom3-dat,fontdat,bmfont,grid16,png,tga",
 			QT_TRANSLATE_NOOP("SlopStudioFormats", "SlopStudio lossless font atlas authoring project with multi-page atlases, glyph metrics, kerning and export profiles."));
 		add("fontdat", "fontdat", "fonts", K::Image, "glyphs", "fontdat,q3-dat,doom3-dat,bmfont,png,tga",
@@ -187,8 +221,8 @@ const QVector<AssetFormatDescriptor>& assetFormats()
 			QT_TRANSLATE_NOOP("SlopStudioFormats", "AngelCode BMFont text descriptor for cross-engine and Doom 3 BFG font pipelines."));
 		add("font", "ttf,otf", "fonts", K::Image, "glyphs", "q3-dat,doom3-dat,fontdat,bmfont,grid16,png",
 			QT_TRANSLATE_NOOP("SlopStudioFormats", "TrueType/OpenType SFNT inspector, specimen renderer and font atlas generator source."));
-		add("bk", "bk", "packages", K::Binary, "metadata", "",
-			QT_TRANSLATE_NOOP("SlopStudioFormats", "Heretic II BOOK tiled sprite inspector."));
+		add("bk", "bk", "textures", K::Image, "pixels", "png,tga",
+			QT_TRANSLATE_NOOP("SlopStudioFormats", "Heretic II BOOK v2 tiled image compositor (resolves companion .m8/.m32/.tga/.png tiles from package)."));
 		add("os", "os", "packages", K::Binary, "metadata", "",
 			QT_TRANSLATE_NOOP("SlopStudioFormats", "Heretic II Raven Object Script bytecode inspector and disassembler."));
 		add("crc", "crc", "packages", K::Binary, "metadata", "",

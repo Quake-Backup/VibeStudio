@@ -54,4 +54,45 @@ IdTech4ProcDocument parseIdTech4ProcFile(const QString& path);
 QJsonObject idTech4ProcJson(const IdTech4ProcDocument& doc);
 QString exportIdTech4ProcToObj(const IdTech4ProcDocument& doc, QString* error = nullptr);
 
+// idTech4 collision model (.cm: CM "1.00") parser and Wavefront OBJ exporter.
+struct IdTech4CmVertex {
+	float x = 0.0f, y = 0.0f, z = 0.0f;
+};
+
+struct IdTech4CmEdge {
+	int v0 = 0;
+	int v1 = 0;
+};
+
+struct IdTech4CmPolygon {
+	QVector<int> vertexIndices;
+	float nx = 0.0f, ny = 0.0f, nz = 1.0f;
+	QString material;
+};
+
+struct IdTech4CmModel {
+	QString name;
+	QVector<IdTech4CmVertex> vertices;
+	QVector<IdTech4CmEdge> edges;
+	QVector<IdTech4CmPolygon> polygons;
+};
+
+struct IdTech4CmDocument {
+	bool valid = false;
+	QString version;
+	QVector<IdTech4CmModel> models;
+	int totalVertexCount = 0;
+	int totalEdgeCount = 0;
+	int totalPolygonCount = 0;
+	int totalTriangleCount = 0;
+	QStringList materials;
+	QString error;
+};
+
+bool looksLikeIdTech4Cm(const QByteArray& bytes);
+IdTech4CmDocument parseIdTech4CmBytes(const QByteArray& bytes);
+IdTech4CmDocument parseIdTech4CmFile(const QString& path);
+QJsonObject idTech4CmJson(const IdTech4CmDocument& doc);
+QString exportIdTech4CmToObj(const IdTech4CmDocument& doc, QString* error = nullptr);
+
 } // namespace slopstudio

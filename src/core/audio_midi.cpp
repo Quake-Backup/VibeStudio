@@ -621,4 +621,201 @@ QByteArray convertMidiToDoomMus(const QByteArray& rawMidiBytes, QString* error)
 	return mus;
 }
 
+// ---------------------------------------------------------------------------
+// Miles Sound System Extended MIDI (.xmi: FORM XDIR/XMID -> EVNT)
+// ---------------------------------------------------------------------------
+
+namespace {
+
+bool extractXmiEventChunk(const QByteArray& bytes, QByteArray* evntOut, int* sequenceCountOut)
+{
+	if (evntOut) { evntOut->clear(); }
+	if (sequenceCountOut) { *sequenceCountOut = 0; }
+	if (bytes.size() < 12) { return false; }
+
+	// Walk top-level and nested IFF containers (FORM / CAT ) looking for INFO and EVNT.
+	int seqCount = 0;
+	QByteArray foundEvnt;
+	const auto scanContainer = [&](auto&& self, qsizetype start, qsizetype end, int depth) -> void {
+		if (depth > 8) { return; }
+		qsizetype pos = start;
+		while (pos + 8 <= end) {
+			const QByteArray id = bytes.mid(pos, 4);
+			const quint32 sz = qFromBigEndian<quint32>(bytes.constData() + pos + 4);
+			const qsizetype payload = pos + 8;
+			const qsizetype chunkEnd = std::min<qsizetype>(end, payload + qsizetype(sz));
+			if ((id == "FORM" || id == "CAT ") && payload + 4 <= chunkEnd) {
+				const QByteArray formType = bytes.mid(payload, 4);
+				if (formType == "XDIR" || formType == "XMID") {
+					self(self, payload + 4, chunkEnd, depth + 1);
+				}
+			} else if (id == "INFO" && payload + 2 <= chunkEnd) {
+				seqCount = int(qFromLittleEndian<quint16>(bytes.constData() + payload));
+			} else if (id == "EVNT" && foundEvnt.isEmpty() && chunkEnd > payload) {
+				foundEvnt = bytes.mid(payload, chunkEnd - payload);
+			}
+			const qsizetype step = 8 + qsizetype(sz) + (sz & 1u);
+			if (step <= 0 || pos + step <= pos) { break; }
+			pos += step;
+		}
+	};
+	scanContainer(scanContainer, 0, bytes.size(), 0);
+	if (sequenceCountOut) { *sequenceCountOut = std::max(1, seqCount); }
+	if (evntOut) { *evntOut = std::move(foundEvnt); }
+	return evntOut ? !evntOut->isEmpty() : false;
+}
+
+} // namespace
+
+bool looksLikeXmi(const QByteArray& bytes)
+{
+	if (bytes.size() < 12 || !bytes.startsWith("FORM")) {
+		return false;
+	}
+	const QByteArray formType = bytes.mid(8, 4);
+	return formType == "XDIR" || formType == "XMID";
+}
+
+QByteArray convertXmiToMidi(const QByteArray& xmiBytes, QString* error)
+{
+	if (error) { error->clear(); }
+	const auto fail = [&](const QString& msg) { if (error) { *error = msg; } return QByteArray(); };
+	if (!looksLikeXmi(xmiBytes) || xmiBytes.size() > kMaxMidiBytes) {
+		return fail(QCoreApplication::translate("SlopStudioAudio", "Input is not a valid Miles Sound System XMI file."));
+	}
+	QByteArray evnt;
+	int seqCount = 1;
+	if (!extractXmiEventChunk(xmiBytes, &evnt, &seqCount) || evnt.isEmpty()) {
+		return fail(QCoreApplication::translate("SlopStudioAudio", "The XMI container does not include an EVNT sequence chunk."));
+	}
+
+	struct XmiMidiEvent {
+		qint64 tick = 0;
+		int order = 0;
+		QByteArray payload;
+	};
+	QVector<XmiMidiEvent> events;
+	int order = 0;
+	qint64 tick = 0;
+	qsizetype pos = 0;
+	const qsizetype end = evnt.size();
+
+	while (pos < end && events.size() < kMaxMidiEvents) {
+		const uchar b = uchar(evnt.at(pos));
+		// XMI intervals: consecutive bytes < 0x80 are summed directly (120 ticks/second).
+		if (b < 0x80u) {
+			quint32 delay = 0;
+			while (pos < end && uchar(evnt.at(pos)) < 0x80u) {
+				delay += uchar(evnt.at(pos++));
+			}
+			tick += delay;
+			continue;
+		}
+		++pos;
+		if (b == 0xffu) {
+			if (pos >= end) { break; }
+			const uchar metaType = uchar(evnt.at(pos++));
+			quint32 metaLen = 0;
+			if (!readVlq(evnt, pos, end, &metaLen) || pos + qsizetype(metaLen) > end) { break; }
+			if (metaType == 0x2fu) {
+				break; // End of track
+			}
+			// Preserve non-tempo meta events (XMI uses fixed 120 Hz clock).
+			if (metaType != 0x51u) {
+				QByteArray p;
+				p.append(char(0xff));
+				p.append(char(metaType));
+				appendVlq(p, metaLen);
+				p.append(evnt.constData() + pos, qsizetype(metaLen));
+				events.push_back({tick, order++, std::move(p)});
+			}
+			pos += qsizetype(metaLen);
+		} else if (b == 0xf0u || b == 0xf7u) {
+			quint32 sxLen = 0;
+			if (!readVlq(evnt, pos, end, &sxLen) || pos + qsizetype(sxLen) > end) { break; }
+			pos += qsizetype(sxLen);
+		} else {
+			const uchar kind = b & 0xf0u;
+			const uchar ch = b & 0x0fu;
+			if (kind == 0x90u) {
+				if (pos + 2 > end) { break; }
+				const uchar note = uchar(evnt.at(pos++)) & 0x7fu;
+				const uchar vel = uchar(evnt.at(pos++)) & 0x7fu;
+				quint32 dur = 0;
+				if (!readVlq(evnt, pos, end, &dur)) { break; }
+				QByteArray on;
+				on.append(char(b)); on.append(char(note)); on.append(char(vel));
+				events.push_back({tick, order++, std::move(on)});
+				QByteArray off;
+				off.append(char(0x80u | ch)); off.append(char(note)); off.append(char(0));
+				events.push_back({tick + qint64(dur), order++, std::move(off)});
+			} else if (kind == 0xc0u || kind == 0xd0u) {
+				if (pos >= end) { break; }
+				const uchar d1 = uchar(evnt.at(pos++)) & 0x7fu;
+				QByteArray p;
+				p.append(char(b)); p.append(char(d1));
+				events.push_back({tick, order++, std::move(p)});
+			} else if (kind >= 0x80u && kind <= 0xe0u) {
+				if (pos + 2 > end) { break; }
+				const uchar d1 = uchar(evnt.at(pos++)) & 0x7fu;
+				const uchar d2 = uchar(evnt.at(pos++)) & 0x7fu;
+				QByteArray p;
+				p.append(char(b)); p.append(char(d1)); p.append(char(d2));
+				events.push_back({tick, order++, std::move(p)});
+			}
+		}
+	}
+
+	std::stable_sort(events.begin(), events.end(), [](const XmiMidiEvent& a, const XmiMidiEvent& b) {
+		return a.tick != b.tick ? a.tick < b.tick : a.order < b.order;
+	});
+
+	QByteArray track;
+	track.reserve(events.size() * 5 + 32);
+	// Fixed 120 Hz clock: 500,000 us/quarter with division=60 -> 120 ticks/sec exact.
+	track.append("\x00\xff\x51\x03\x07\xa1\x20", 7);
+	qint64 prevTick = 0;
+	for (const XmiMidiEvent& ev : events) {
+		const quint32 delta = ev.tick > prevTick ? quint32(std::min<qint64>(ev.tick - prevTick, 0x0fffffffll)) : 0u;
+		appendVlq(track, delta);
+		track.append(ev.payload);
+		prevTick = std::max(prevTick, ev.tick);
+	}
+	appendVlq(track, 0u);
+	track.append("\xff\x2f\x00", 3);
+
+	QByteArray midi;
+	midi.reserve(22 + track.size());
+	midi.append("MThd", 4);
+	appendBe32(midi, 6u);
+	appendBe16(midi, 0u);  // SMF format 0
+	appendBe16(midi, 1u);  // 1 track
+	appendBe16(midi, 60u); // 60 ticks/quarter @ 120 BPM = 120 Hz
+	midi.append("MTrk", 4);
+	appendBe32(midi, quint32(track.size()));
+	midi.append(track);
+	return midi;
+}
+
+bool inspectXmi(const QByteArray& bytes, MidiSequenceInfo* info, QString* error)
+{
+	if (error) { error->clear(); }
+	QString convErr;
+	const QByteArray midi = convertXmiToMidi(bytes, &convErr);
+	if (midi.isEmpty()) {
+		if (error) { *error = convErr; }
+		return false;
+	}
+	MidiSequenceInfo out;
+	if (!inspectStandardMidi(midi, &out, error)) {
+		return false;
+	}
+	QByteArray evnt;
+	int seqCount = 1;
+	extractXmiEventChunk(bytes, &evnt, &seqCount);
+	out.detailLines.prepend(QCoreApplication::translate("SlopStudioAudio", "Sequence format: Miles Sound System XMI (120 Hz, %1 sequence(s))").arg(seqCount));
+	if (info) { *info = std::move(out); }
+	return true;
+}
+
 } // namespace slopstudio

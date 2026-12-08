@@ -306,4 +306,235 @@ QString exportIdTech4ProcToObj(const IdTech4ProcDocument& doc, QString* error)
 	return out;
 }
 
+// ---------------------------------------------------------------------------
+// idTech4 collision model (.cm: CM "1.00") parser & Wavefront OBJ exporter
+// Format derived from Doom 3 GPLv3 neo/cm/CollisionModel_files.cpp.
+// ---------------------------------------------------------------------------
+
+bool looksLikeIdTech4Cm(const QByteArray& bytes)
+{
+	const QByteArray head = bytes.left(64).trimmed();
+	return head.startsWith("CM ") || head.startsWith("CM\t") || head.startsWith("CM\"");
+}
+
+IdTech4CmDocument parseIdTech4CmBytes(const QByteArray& bytes)
+{
+	IdTech4CmDocument doc;
+	if (bytes.isEmpty() || bytes.size() > 128 * 1024 * 1024) {
+		doc.error = QCoreApplication::translate("SlopStudioProc", "The .cm file is empty or exceeds the 128 MiB limit.");
+		return doc;
+	}
+	ProcLexer lex(QString::fromUtf8(bytes));
+	const ProcToken magic = lex.next();
+	if (magic.kind != ProcToken::Kind::Word || magic.text != QStringLiteral("CM")) {
+		doc.error = QCoreApplication::translate("SlopStudioProc", "Expected an idTech4 CM header.");
+		return doc;
+	}
+	const ProcToken ver = lex.next();
+	doc.version = ver.text;
+	QSet<QString> seenMaterials;
+
+	for (;;) {
+		const ProcToken tok = lex.next();
+		if (tok.kind == ProcToken::Kind::End) { break; }
+		if (tok.kind != ProcToken::Kind::Word) { continue; }
+		if (tok.text != QStringLiteral("collisionModel")) { continue; }
+
+		IdTech4CmModel model;
+		model.name = lex.next().text;
+		if (lex.next().kind != ProcToken::Kind::LBrace) { continue; }
+
+		while (true) {
+			const ProcToken sec = lex.next();
+			if (sec.kind == ProcToken::Kind::End || sec.kind == ProcToken::Kind::RBrace) { break; }
+			if (sec.kind != ProcToken::Kind::Word) { continue; }
+
+			if (sec.text == QStringLiteral("vertices")) {
+				if (lex.next().kind != ProcToken::Kind::LBrace) { continue; }
+				int numVerts = 0;
+				if (!lex.readInt(&numVerts) || numVerts < 0 || numVerts > 1048576) {
+					lex.skipBalancedBlock();
+					continue;
+				}
+				model.vertices.reserve(numVerts);
+				for (int i = 0; i < numVerts; ++i) {
+					if (lex.next().kind != ProcToken::Kind::LParen) { break; }
+					IdTech4CmVertex v;
+					lex.readFloat(&v.x);
+					lex.readFloat(&v.y);
+					lex.readFloat(&v.z);
+					if (lex.peek().kind == ProcToken::Kind::RParen) { lex.next(); }
+					model.vertices.append(v);
+				}
+				while (lex.peek().kind != ProcToken::Kind::End && lex.peek().kind != ProcToken::Kind::RBrace) {
+					lex.next();
+				}
+				if (lex.peek().kind == ProcToken::Kind::RBrace) { lex.next(); }
+			} else if (sec.text == QStringLiteral("edges")) {
+				if (lex.next().kind != ProcToken::Kind::LBrace) { continue; }
+				int numEdges = 0;
+				if (!lex.readInt(&numEdges) || numEdges < 0 || numEdges > 2097152) {
+					lex.skipBalancedBlock();
+					continue;
+				}
+				model.edges.reserve(numEdges);
+				for (int i = 0; i < numEdges; ++i) {
+					if (lex.next().kind != ProcToken::Kind::LParen) { break; }
+					IdTech4CmEdge e;
+					lex.readInt(&e.v0);
+					lex.readInt(&e.v1);
+					if (lex.peek().kind == ProcToken::Kind::RParen) { lex.next(); }
+					// Optional internal-edge flag + numUsers ints after ')'
+					while (lex.peek().kind == ProcToken::Kind::Word) {
+						lex.next();
+					}
+					model.edges.append(e);
+				}
+				while (lex.peek().kind != ProcToken::Kind::End && lex.peek().kind != ProcToken::Kind::RBrace) {
+					lex.next();
+				}
+				if (lex.peek().kind == ProcToken::Kind::RBrace) { lex.next(); }
+			} else if (sec.text == QStringLiteral("polygons")) {
+				if (lex.next().kind != ProcToken::Kind::LBrace) { continue; }
+				while (true) {
+					const ProcToken pt = lex.next();
+					if (pt.kind == ProcToken::Kind::End || pt.kind == ProcToken::Kind::RBrace) { break; }
+					if (pt.kind != ProcToken::Kind::Word) { continue; }
+					bool okCount = false;
+					const int edgeCount = pt.text.toInt(&okCount);
+					if (!okCount || edgeCount < 3 || edgeCount > 512) { continue; }
+					if (lex.next().kind != ProcToken::Kind::LParen) { continue; }
+					QVector<int> polyEdges;
+					polyEdges.reserve(edgeCount);
+					for (int k = 0; k < edgeCount; ++k) {
+						int eIdx = 0;
+						if (!lex.readInt(&eIdx)) { break; }
+						polyEdges.append(eIdx);
+					}
+					if (lex.peek().kind == ProcToken::Kind::RParen) { lex.next(); }
+
+					// Plane normal ( nx ny nz ) + dist
+					IdTech4CmPolygon poly;
+					if (lex.peek().kind == ProcToken::Kind::LParen) {
+						lex.next();
+						lex.readFloat(&poly.nx);
+						lex.readFloat(&poly.ny);
+						lex.readFloat(&poly.nz);
+						if (lex.peek().kind == ProcToken::Kind::RParen) { lex.next(); }
+						float dist = 0.0f;
+						lex.readFloat(&dist);
+					}
+					// Bounding box: ( minx miny minz ) ( maxx maxy maxz )
+					for (int b = 0; b < 2 && lex.peek().kind == ProcToken::Kind::LParen; ++b) {
+						lex.next();
+						while (lex.peek().kind != ProcToken::Kind::End && lex.peek().kind != ProcToken::Kind::RParen) {
+							lex.next();
+						}
+						if (lex.peek().kind == ProcToken::Kind::RParen) { lex.next(); }
+					}
+					// Material string
+					if (lex.peek().kind == ProcToken::Kind::String) {
+						poly.material = lex.next().text;
+					}
+
+					// Resolve signed edge indices into an ordered vertex index ring.
+					for (int signedEdge : polyEdges) {
+						const int absEdge = std::abs(signedEdge);
+						if (absEdge < 0 || absEdge >= model.edges.size()) { continue; }
+						const IdTech4CmEdge& ed = model.edges.at(absEdge);
+						const int vStart = (signedEdge >= 0) ? ed.v0 : ed.v1;
+						if (vStart >= 0 && vStart < model.vertices.size()) {
+							poly.vertexIndices.append(vStart);
+						}
+					}
+					if (poly.vertexIndices.size() >= 3) {
+						if (!poly.material.isEmpty() && !seenMaterials.contains(poly.material)) {
+							seenMaterials.insert(poly.material);
+							doc.materials << poly.material;
+						}
+						doc.totalPolygonCount += 1;
+						doc.totalTriangleCount += int(poly.vertexIndices.size()) - 2;
+						model.polygons.append(std::move(poly));
+					}
+				}
+			} else if (lex.peek().kind == ProcToken::Kind::LBrace) {
+				lex.next();
+				lex.skipBalancedBlock();
+			}
+		}
+
+		doc.totalVertexCount += int(model.vertices.size());
+		doc.totalEdgeCount += int(model.edges.size());
+		doc.models.append(std::move(model));
+	}
+
+	if (doc.models.isEmpty()) {
+		doc.error = QCoreApplication::translate("SlopStudioProc", "The .cm file contains no collisionModel sections.");
+		return doc;
+	}
+	doc.valid = true;
+	return doc;
+}
+
+IdTech4CmDocument parseIdTech4CmFile(const QString& path)
+{
+	IdTech4CmDocument doc;
+	QFile f(path);
+	if (!f.open(QIODevice::ReadOnly)) {
+		doc.error = QCoreApplication::translate("SlopStudioProc", "Unable to open .cm file: %1").arg(path);
+		return doc;
+	}
+	return parseIdTech4CmBytes(f.readAll());
+}
+
+QJsonObject idTech4CmJson(const IdTech4CmDocument& doc)
+{
+	return {
+		{QStringLiteral("valid"), doc.valid},
+		{QStringLiteral("version"), doc.version},
+		{QStringLiteral("models"), int(doc.models.size())},
+		{QStringLiteral("vertices"), doc.totalVertexCount},
+		{QStringLiteral("edges"), doc.totalEdgeCount},
+		{QStringLiteral("polygons"), doc.totalPolygonCount},
+		{QStringLiteral("triangles"), doc.totalTriangleCount},
+		{QStringLiteral("materials"), QJsonArray::fromStringList(doc.materials)},
+		{QStringLiteral("error"), doc.error},
+	};
+}
+
+QString exportIdTech4CmToObj(const IdTech4CmDocument& doc, QString* error)
+{
+	if (error) { error->clear(); }
+	if (!doc.valid || doc.totalTriangleCount <= 0) {
+		if (error) { *error = QCoreApplication::translate("SlopStudioProc", "The .cm collision file contains no polygon geometry to export."); }
+		return {};
+	}
+	QString out;
+	QTextStream ts(&out);
+	ts << "# Exported from idTech4 CM " << doc.version << " by SlopStudio\n";
+	int vBase = 1;
+	for (const IdTech4CmModel& model : doc.models) {
+		if (model.vertices.isEmpty() || model.polygons.isEmpty()) { continue; }
+		ts << "o " << (model.name.isEmpty() ? QStringLiteral("collisionModel") : model.name) << "\n";
+		for (const IdTech4CmVertex& v : model.vertices) {
+			ts << "v " << v.x << " " << v.y << " " << v.z << "\n";
+		}
+		QString currentMat;
+		for (const IdTech4CmPolygon& poly : model.polygons) {
+			if (!poly.material.isEmpty() && poly.material != currentMat) {
+				currentMat = poly.material;
+				ts << "usemtl " << currentMat << "\n";
+			}
+			for (int k = 1; k + 1 < poly.vertexIndices.size(); ++k) {
+				const int a = vBase + poly.vertexIndices.at(0);
+				const int b = vBase + poly.vertexIndices.at(k);
+				const int c = vBase + poly.vertexIndices.at(k + 1);
+				ts << "f " << a << " " << b << " " << c << "\n";
+			}
+		}
+		vBase += int(model.vertices.size());
+	}
+	return out;
+}
+
 } // namespace slopstudio

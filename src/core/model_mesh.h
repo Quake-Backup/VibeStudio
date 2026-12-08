@@ -74,6 +74,13 @@ enum class ModelMeshFormat {
 	DarkPlacesDpm,  // DARKPLACESMODEL type 2: DarkPlaces skeletal model (.dpm)
 	Bmd5Mesh,       // MD5 binary mesh: Doom 3 BFG Edition (.bmd5mesh)
 	Bmd5Anim,       // MD5 binary animation: Doom 3 BFG Edition (.bmd5anim)
+	GoldSrcSmd,     // Half-Life / GoldSrc Valve Studiomdl Data (.smd)
+	Iqe,            // Inter-Quake Export text format (.iqe)
+	MagicaVoxel,    // Ephtracy MagicaVoxel chunked voxel model (.vox)
+	DarkPlacesZym,  // ZYMOTICMODEL type 1 big-endian skeletal model (.zym)
+	AnachronoxMda,  // Ion Storm Anachronox MDA! model wrapper (.mda)
+	Stl,            // 3D Systems Stereolithography binary/ASCII (.stl)
+	Ply,            // Stanford Polygon File Format ASCII/binary (.ply)
 };
 
 struct ModelVec3 {

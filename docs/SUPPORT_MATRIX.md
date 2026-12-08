@@ -68,50 +68,76 @@ from metadata inspection, native export and runtime Qt availability. `asset
 formats --json` and `asset route <path> --json` expose it. Texture import filters,
 image routing and project file classification share this catalog. Archive support
 covers Folder, Quake/Q2/Heretic II/Kingpin `PACK` (`.pak`), Daikatana 72-byte
-LZSS-compressed `PACK`, SiN `SPAK` (`.sin`, 120-byte paths), Anachronox `ADAT`
-(`.dat`/`.adat`, stored & zlib-deflated read/write), ZIP/PK3/PK4/PKZ/DPK/IPK3/IWD/PKE
-(including transparent Quake Live XOR-encrypted PK3 read and optional
+LZSS-compressed `PACK` (read and `--daikatana-compressed` write), SiN `SPAK`
+(`.sin`, 120-byte paths), Anachronox `ADAT` (`.dat`/`.adat`, stored &
+zlib-deflated read/write), ZIP/PK3/PK4/PKZ/DPK/IPK3/IWD/PKE (including
+transparent Quake Live XOR-encrypted PK3 read and optional
 `--quakelive-encrypted` write), Doom/WAD2/WAD3 (including Console Doom/Doom 64
-`0x80` LZSS lumps), and Doom 3 BFG `.resources` read and write.
+`0x80` LZSS lumps), Doom 3 BFG `.resources` read and write, and 7-Zip
+`.pk7`/`.ipk7`/`.7z` container header inspection.
 
 DDS imports 2D surfaces and mipmaps (BC1–BC5, RXGB, supported RGB/luminance masks
 and DX10 variants) and exports BGRA8 (`dds`, `dds-mipmaps`), BC1/DXT1 (`dds-dxt1`)
-and BC3/DXT5 (`dds-dxt5`) with mipmaps. Doom 3 BFG `.bimage` v10 (including
-`CFM_NORMAL_DXT5` RxGB and `CFM_YCOCG_DXT5`), Call of Duty `.iwi` v5–9, Daikatana
-v3 `.wal` (9-mip embedded palette & 8-mip), DarkPlaces `.spr32` (`IDSP` v32 RGBA8),
-Hexen 640×480 planar `STARTUP`, Heretic/Hexen `AUTOPAGE`/`TINTTAB`/`FOGMAP`,
-Quake `conchars.lmp`/`colormap.lmp`, ZDoom `FON1`/`FON2`, QOI v1.0, FTX, SiN SWL,
+and BC3/DXT5 (`dds-dxt5`) with mipmaps. Khronos `.ktx` (KTX1 read and RGBA8/DXT5
+mipmapped write), Radiance `.hdr` (RGBE/XYZE RLE with Reinhard tone-mapping),
+Netpbm `.ppm`/`.pgm`/`.pbm` (`P1`–`P6`), Heretic II `.bk` (`BOOK` v2 live archive
+tile compositor), Doom 64 4/8-bit N64 RGBA5551 sprites, external 256-colour
+palettes (JASC-PAL, Microsoft RIFF PAL, GIMP `.gpl`, Adobe `.act`, raw 768-byte,
+with swatch previews and `asset palette-convert`), Doom 3 BFG `.bimage` v10
+(including `CFM_NORMAL_DXT5` RxGB and `CFM_YCOCG_DXT5`), Call of Duty `.iwi`
+v5–9 (read and v6 RGBA8 write), Daikatana v3 `.wal` (9-mip embedded palette &
+8-mip read, v3 write), DarkPlaces `.spr32` (`IDSP` v32 RGBA8), Hexen 640×480
+planar `STARTUP`, Heretic/Hexen `AUTOPAGE`/`TINTTAB`/`FOGMAP`, Quake
+`conchars.lmp`/`colormap.lmp`, ZDoom `FON1`/`FON2`, QOI v1.0, FTX, SiN SWL,
 Quake `.lmp`, Heretic II `.m8`/`.m32`, Quake/Half-Life `.spr` and Quake II `.sp2`
-all decode cleanly, with 26 native export profiles (including `doom3-bfg-bimage`
-and `quake-spr32`) available through the Texture Editor, `texture export` and batch
-`asset convert`. DDS cubes, volumes, arrays and BC6/7 remain unsupported.
+all decode cleanly, with 29 native export profiles (including `doom3-bfg-bimage`,
+`quake-spr32`, `ktx1`, `daikatana-wal` and `cod-iwi`) available through the
+Texture Editor, `texture export` and batch `asset convert`. DDS cubes, volumes,
+arrays and BC6/7 remain unsupported.
+
+Model decoders and writers extend across classic idTech and exchange formats,
+including Half-Life/GoldSrc `.smd` (skeletal/static read & write), Inter-Quake
+`.iqe` (skeletal/static read & write), MagicaVoxel `.vox` (meshed faces +
+embedded 16×16 palette skin), DarkPlaces `.zym` (big-endian skeletal read),
+Anachronox `.mda` (wrapper & embedded/companion MD2 read), binary/ASCII `.stl`
+(read both, binary write) and ASCII/binary `.ply` (read both, ASCII write).
 
 Audio and sequence codecs cover PCM/float/MS-ADPCM/IMA-ADPCM/A-law/mu-law WAV,
-Doom DMX (read/write), explicit Doom PC speaker (`DP*`) square-wave PCM synthesis
-via `asset audio-convert`, Doom 3 BFG `.idwav` (read/write), AIFF/AIFC (read/write),
-Creative Voice `.voc` (read), native MP3/FLAC/Vorbis decode, Opus metadata,
-bidirectional Doom `MUS` ↔ Standard MIDI (`.mid`) / RIFF MIDI (`.rmi`) conversion,
-and tracker module header inspection (`.mod`, `.s3m`, `.xm`, `.it`).
+Sun/NeXT `.au`/`.snd` (mu-law, A-law, 8/16/24/32-bit BE PCM and 32/64-bit float
+read; 16-bit BE PCM write via `asset audio-convert --format au`), Doom DMX
+(read/write), explicit Doom PC speaker (`DP*`) square-wave PCM synthesis via
+`asset audio-convert`, Doom 3 BFG `.idwav` (PCM16 and MS-ADPCM full decode, plus
+write), AIFF/AIFC (read/write), Creative Voice `.voc` (read), native
+MP3/FLAC/Vorbis decode, Opus metadata, bidirectional Doom `MUS` ↔ Standard MIDI
+(`.mid`) / RIFF MIDI (`.rmi`), Miles Sound System `.xmi` → `.mid`/`.mus`
+conversion, OPL `.dro`/`.imf`/`.wlf` header inspection, and tracker module header
+inspection (`.mod`, `.s3m`, `.xm`, `.it`).
 Cinematics cover Quake II `.cin` and idTech `.roq` decode, inline multi-frame
 package preview, PNG/JPG/TGA/QOI+WAV export, and authoring encoders, plus Bink
-`.bik` and Smacker `.smk` container header inspection.
+`.bik`, Smacker `.smk`, RIFF `.avi` and Ogg Theora `.ogv` container header
+inspection.
 Maps and inspectors add extended BSP variants (SiN/Daikatana v41, SoF v46,
 RtCW/ET/QL v47, FBSP, FAKK, EF2!, MoHAA, CoD v59), standalone BSP → `.map`
-decompilation (`bsp decompile`), idTech4 `.proc` parsing and OBJ export
-(`proc inspect`/`proc export`), Doom/Hexen → UDMF 1.1 conversion (`map convert-udmf`),
-OpenJK `.fontdat`, Q3/idTech4 `fontInfo_t` `.dat`, Doom 3 BFG `idFont`, ZDoom
-`FON1`/`FON2`, SFNT `.ttf`/`.otf` inspection, full idTech 1–4 text/decl/script
-recognition, and structured binary inspectors (`.bk`, `.os`, `.crc`, `.bswf`,
-`.mega`, `.dm2`/`.dem`/`.dm_*`/`.demo`/`.netdemo`, `.aas*`, `.qvm`, `.ibi`,
-`progs.dat`, `.tag`, `.skc`/`.ska`, `.ghb`, `.sbm`/`.sam`, `.md5camera`,
-`ENDOOM`, `DEMO*`, `BEHAVIOR`, `BLOCKMAP`/`REJECT`/GL-Nodes, `ANIMATED`/`SWITCHES`,
-Strife `TEXTURE1`/`SCRIPTxx`, `PNAMES`, `TEXTURE1`/`2`, `GENMIDI`, `.lit`/`.lux`,
-`.cm`). Synthetic fixture smoke tests (`idtech14-full-formats-smoke`,
-`format-support-ui-smoke`, `package-extra-formats-smoke`,
-`texture-extra-formats-smoke`, `audio-extra-formats-smoke`,
-`model-extra-formats-smoke`, `cinematic-smoke`, `bsp-proc-udmf-smoke`,
-`idtech-assets-fontdat-smoke`) verify round-trips and bounds; real-game-corpus
-acceptance remains open.
+decompilation (`bsp decompile`, including `2PSB` and CoD `IBSP` v59 brushes),
+BSP entity inspection/extraction/copy-patching (`bsp entities`), Quake/Half-Life
+embedded miptexture extraction to PNG/TGA or WAD2/WAD3 (`bsp extract-textures`),
+idTech4 `.proc` parsing and OBJ export (`proc inspect`/`proc export`), idTech4
+`.cm` collision model inspection and OBJ export (`cm export`), Doom/Hexen →
+UDMF 1.1 conversion (`map convert-udmf`), OpenJK `.fontdat`, Q3/idTech4
+`fontInfo_t` `.dat`, Doom 3 BFG `idFont`, ZDoom `FON1`/`FON2`, SFNT
+`.ttf`/`.otf` inspection, full idTech 1–4 text/decl/script recognition, and
+structured binary/text inspectors (`.bk`, `.os`, `.crc`, `.bswf`, `.mega`,
+`.dm2`/`.dem`/`.dm_*`/`.demo`/`.netdemo`, `.aas*`, `.qvm`, `.ibi`, `progs.dat`,
+`.tag`, `.skc`/`.ska`, `.ghb`, `.sbm`/`.sam`, `.md5camera`, `ENDOOM`,
+`LOADING`/`ENDBETA`, `DEMO*`, `BEHAVIOR`, `BLOCKMAP`/`REJECT`/GL-Nodes,
+`ANIMATED`/`SWITCHES`, DeHackEd `.deh`/`.bex`, Strife `TEXTURE1`/`SCRIPTxx`,
+`PNAMES`, `TEXTURE1`/`2`, `GENMIDI`, `.lit`/`.lux` including `QLIT` v2 HDR,
+`.cm`). Synthetic fixture smoke tests (`idtech14-round3-formats-smoke`,
+`idtech14-full-formats-smoke`, `format-support-ui-smoke`,
+`package-extra-formats-smoke`, `texture-extra-formats-smoke`,
+`audio-extra-formats-smoke`, `model-extra-formats-smoke`, `cinematic-smoke`,
+`bsp-proc-udmf-smoke`, `idtech-assets-fontdat-smoke`) verify round-trips and
+bounds; real-game-corpus acceptance remains open.
 
 [Portable workspaces](WORKSPACES.md) save/load project, package/draft, map, code
 tabs, selected assets and active module using version-1 `.slopworkspace` JSON.

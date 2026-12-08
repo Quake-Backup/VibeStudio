@@ -173,7 +173,7 @@ install_headers('core/level_face_attributes.h', subdir: 'slopstudio/core')
 install_headers('core/level_uv_tool.h', subdir: 'slopstudio/core')
 install_headers('core/doom_preview_geometry.h', 'core/doom_preview_materials.h', subdir: 'slopstudio/core')
 
-install_headers('core/extra_image.h', 'core/idtech_extra_images.h', 'core/package_quakelive.h', 'core/package_extra_codecs.h', 'core/audio_extra.h', 'core/audio_midi.h', 'core/model_extra_writers.h', 'core/cinematic.h', 'core/bsp_decompiler.h', 'core/idtech4_proc.h', 'core/level_udmf_convert.h', 'core/fontdat.h', 'core/font_atlas.h', 'core/idtech_assets.h', subdir: 'slopstudio/core')
+install_headers('core/extra_image.h', 'core/idtech_extra_images.h', 'core/idtech_round3_images.h', 'core/package_quakelive.h', 'core/package_extra_codecs.h', 'core/audio_extra.h', 'core/audio_midi.h', 'core/model_extra_writers.h', 'core/cinematic.h', 'core/bsp_decompiler.h', 'core/bsp_tools.h', 'core/idtech4_proc.h', 'core/level_udmf_convert.h', 'core/fontdat.h', 'core/font_atlas.h', 'core/idtech_assets.h', subdir: 'slopstudio/core')
 
 install_headers('core/asset_formats.h', 'core/workspace_document.h', subdir: 'slopstudio/core')
 install_headers('core/game_asset_register.h', 'core/project_content.h', 'core/release_plan.h', 'core/release_notes.h', 'core/release_publish.h', 'core/release_script_refs.h', 'core/script_tokenizer.h', subdir: 'slopstudio/core')
@@ -204,6 +204,7 @@ core_sources = files(
   'core/workspace_document.cpp',
   'core/extra_image.cpp',
   'core/idtech_extra_images.cpp',
+  'core/idtech_round3_images.cpp',
   'core/dds_image.cpp',
   'core/package_quakelive.cpp',
   'core/package_extra_codecs.cpp',
@@ -211,6 +212,7 @@ core_sources = files(
   'core/audio_midi.cpp',
   'core/cinematic.cpp',
   'core/bsp_decompiler.cpp',
+  'core/bsp_tools.cpp',
   'core/idtech4_proc.cpp',
   'core/level_udmf_convert.cpp',
   'core/fontdat.cpp',
@@ -642,6 +644,7 @@ core_sources = files(
   'core/model_format_blwo.cpp',
   'core/model_format_idtech2_extra.cpp',
   'core/model_format_bmd5.cpp',
+  'core/model_format_round3.cpp',
   'core/model_extra_writers.cpp',
   # Decode issue severities and the editable gate (FMT-02).
   'core/model_decode_issues.cpp',
@@ -6638,3 +6641,9 @@ font_editor_ui_smoke_test = executable(
   include_directories: slopstudio_includes, dependencies: [slopstudio_app_dep], install: false,
 )
 test('font-editor-ui-smoke', font_editor_ui_smoke_test, env: {'QT_QPA_PLATFORM': 'offscreen'}, timeout: 120)
+
+idtech14_round3_formats_smoke_test = executable(
+  'idtech14_round3_formats_smoke_test', ['tests/idtech14_round3_formats_smoke_test.cpp'],
+  include_directories: slopstudio_includes, dependencies: [slopstudio_core_dep], install: false,
+)
+test('idtech14-round3-formats-smoke', idtech14_round3_formats_smoke_test, timeout: 90)

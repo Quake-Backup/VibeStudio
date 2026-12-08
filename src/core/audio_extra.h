@@ -68,6 +68,23 @@ AudioClipResult decodeVocClip(const QByteArray& bytes, const AudioWorkControl& c
 bool looksLikeDoomPcSpeaker(const QByteArray& bytes);
 AudioClipResult synthesizeDoomPcSpeakerClip(const QByteArray& bytes, int sampleRate = 22050, const AudioWorkControl& control = {});
 
+// Sun / NeXT .au / .snd decode (mu-law, A-law, 8/16/24/32-bit BE PCM, 32/64-bit BE float)
+// and canonical 16-bit big-endian PCM encode.
+struct SunAuInfo {
+	quint32 encoding = 0;
+	QString encodingName;
+	int channels = 0;
+	int sampleRate = 0;
+	int bitsPerSample = 0;
+	qint64 dataOffset = 0;
+	qint64 dataBytes = 0;
+	qint64 frameCount = 0;
+};
+bool looksLikeSunAu(const QByteArray& bytes);
+bool parseSunAuHeader(const QByteArray& bytes, SunAuInfo* info, QString* error = nullptr);
+AudioClipResult decodeSunAuClip(const QByteArray& bytes, const AudioWorkControl& control = {});
+QByteArray encodeAudioSunAu(const AudioClip& clip, QString* error = nullptr, const AudioWorkControl& control = {});
+
 // Tracker module header inspection (ProTracker .mod, ScreamTracker 3 .s3m,
 // FastTracker II .xm, Impulse Tracker .it — widely used in idTech source ports).
 struct TrackerModuleInfo {

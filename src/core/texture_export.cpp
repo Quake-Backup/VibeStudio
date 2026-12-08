@@ -1,6 +1,7 @@
 #include "core/texture_export.h"
 #include "core/extra_image.h"
 #include "core/idtech_extra_images.h"
+#include "core/idtech_round3_images.h"
 #include "core/texture_formats.h"
 #include "core/texture_doom_walls.h"
 
@@ -32,17 +33,18 @@ bool checkpoint(const TextureProgress& progress, qint64 done, qint64 total, QStr
 bool isQuake(TextureExportFormat format) { return format == TextureExportFormat::QuakeMiptex || format == TextureExportFormat::QuakeWad2; }
 bool isHalfLifeMip(TextureExportFormat format) { return format == TextureExportFormat::HalfLifeMiptex || format == TextureExportFormat::HalfLifeWad3; }
 bool isSprite(TextureExportFormat format) { return format == TextureExportFormat::QuakeSprite || format == TextureExportFormat::HalfLifeSprite || format == TextureExportFormat::Quake2Sprite || format == TextureExportFormat::QuakeSprite32; }
-bool isMipmapped(TextureExportFormat format) { return isQuake(format) || format == TextureExportFormat::Quake2Wal || isHalfLifeMip(format) || format == TextureExportFormat::SinSwl || format == TextureExportFormat::Heretic2M8; }
+bool isMipmapped(TextureExportFormat format) { return isQuake(format) || format == TextureExportFormat::Quake2Wal || format == TextureExportFormat::DaikatanaWal || isHalfLifeMip(format) || format == TextureExportFormat::SinSwl || format == TextureExportFormat::Heretic2M8; }
 bool isIndexed(TextureExportFormat format)
 {
 	return format != TextureExportFormat::Png && format != TextureExportFormat::Targa && format != TextureExportFormat::Dds &&
 		format != TextureExportFormat::Ftx && format != TextureExportFormat::DdsMipmapped &&
 		format != TextureExportFormat::Heretic2M32 && format != TextureExportFormat::DdsDxt1 &&
 		format != TextureExportFormat::DdsDxt5 && format != TextureExportFormat::Qoi &&
-		format != TextureExportFormat::Doom3Bimage && format != TextureExportFormat::QuakeSprite32;
+		format != TextureExportFormat::Doom3Bimage && format != TextureExportFormat::QuakeSprite32 &&
+		format != TextureExportFormat::Ktx1 && format != TextureExportFormat::CodIwi;
 }
 // Formats that store their own palette with the pixels.
-bool embedsPalette(TextureExportFormat format) { return isHalfLifeMip(format) || format == TextureExportFormat::HalfLifeSprite || format == TextureExportFormat::SinSwl || format == TextureExportFormat::Heretic2M8; }
+bool embedsPalette(TextureExportFormat format) { return isHalfLifeMip(format) || format == TextureExportFormat::HalfLifeSprite || format == TextureExportFormat::SinSwl || format == TextureExportFormat::Heretic2M8 || format == TextureExportFormat::DaikatanaWal; }
 bool usesSelectedPalette(const TextureExportOptions& options) { return isIndexed(options.format) && !(embedsPalette(options.format) && options.imagePalette); }
 constexpr int kSpriteIndexAlpha = 2, kSpriteAlphaTest = 3;
 // Index 255 marks transparent texels: sprites, SWL, and Half-Life textures
@@ -51,7 +53,7 @@ bool transparentIndex(const TextureExportOptions& options)
 {
 	if (options.format == TextureExportFormat::HalfLifeSprite) { return options.spriteTexture == kSpriteAlphaTest; }
 	return options.format == TextureExportFormat::QuakeSprite || options.format == TextureExportFormat::Quake2Sprite ||
-		options.format == TextureExportFormat::SinSwl || options.format == TextureExportFormat::QuakeLmp ||
+		options.format == TextureExportFormat::SinSwl || options.format == TextureExportFormat::DaikatanaWal || options.format == TextureExportFormat::QuakeLmp ||
 		(isHalfLifeMip(options.format) && options.name.startsWith(QLatin1Char('{')));
 }
 bool reservesIndex255(const TextureExportOptions& options) { return options.format == TextureExportFormat::Quake2Wal || transparentIndex(options); }
@@ -62,7 +64,8 @@ AlphaKind alphaKind(const TextureExportOptions& options)
 	case TextureExportFormat::Png: case TextureExportFormat::IndexedPng: case TextureExportFormat::Targa:
 	case TextureExportFormat::Dds: case TextureExportFormat::Ftx: case TextureExportFormat::DdsMipmapped:
 	case TextureExportFormat::Heretic2M32: case TextureExportFormat::DdsDxt5: case TextureExportFormat::Qoi:
-	case TextureExportFormat::Doom3Bimage: case TextureExportFormat::QuakeSprite32: return AlphaKind::Full;
+	case TextureExportFormat::Doom3Bimage: case TextureExportFormat::QuakeSprite32:
+	case TextureExportFormat::Ktx1: case TextureExportFormat::CodIwi: return AlphaKind::Full;
 	case TextureExportFormat::DoomPatch: case TextureExportFormat::DdsDxt1: return AlphaKind::Binary;
 	case TextureExportFormat::HalfLifeSprite: return options.spriteTexture == kSpriteIndexAlpha ? AlphaKind::Full : (transparentIndex(options) ? AlphaKind::Binary : AlphaKind::Opaque);
 	default: return transparentIndex(options) ? AlphaKind::Binary : AlphaKind::Opaque;
@@ -419,7 +422,10 @@ QVector<TextureExportProfile> textureExportProfiles()
 		{TextureExportFormat::DdsDxt5, QStringLiteral("dds-dxt5"), QCoreApplication::translate("SlopStudioTextureExport", "DDS · DXT5 (BC3)"), QStringLiteral("dds"), QCoreApplication::translate("SlopStudioTextureExport", "Block-compressed BC3/DXT5 texture with mipmaps and interpolated 8-bit alpha."), false, false},
 		{TextureExportFormat::Qoi, QStringLiteral("qoi"), QCoreApplication::translate("SlopStudioTextureExport", "QOI · lossless RGBA"), QStringLiteral("qoi"), QCoreApplication::translate("SlopStudioTextureExport", "Fast lossless Quite OK Image format with RGB or RGBA channels."), false, false},
 		{TextureExportFormat::Doom3Bimage, QStringLiteral("doom3-bfg-bimage"), QCoreApplication::translate("SlopStudioTextureExport", "Doom 3 BFG · BIMAGE (DXT5)"), QStringLiteral("bimage"), QCoreApplication::translate("SlopStudioTextureExport", "Doom 3 BFG Edition big-endian v10 binary image with DXT5 mipmap chain."), false, false},
-		{TextureExportFormat::QuakeSprite32, QStringLiteral("quake-spr32"), QCoreApplication::translate("SlopStudioTextureExport", "DarkPlaces · SPR32 RGBA sprite"), QStringLiteral("spr32"), QCoreApplication::translate("SlopStudioTextureExport", "Each visible layer is one 32-bit RGBA sprite frame (IDSP v32) with full alpha."), false, false, true}
+		{TextureExportFormat::QuakeSprite32, QStringLiteral("quake-spr32"), QCoreApplication::translate("SlopStudioTextureExport", "DarkPlaces · SPR32 RGBA sprite"), QStringLiteral("spr32"), QCoreApplication::translate("SlopStudioTextureExport", "Each visible layer is one 32-bit RGBA sprite frame (IDSP v32) with full alpha."), false, false, true},
+		{TextureExportFormat::Ktx1, QStringLiteral("ktx1"), QCoreApplication::translate("SlopStudioTextureExport", "Khronos · KTX1 (DXT5)"), QStringLiteral("ktx"), QCoreApplication::translate("SlopStudioTextureExport", "Khronos KTX v1.1 GPU texture container with DXT5 compressed mipmap chain."), false, false},
+		{TextureExportFormat::DaikatanaWal, QStringLiteral("daikatana-wal"), QCoreApplication::translate("SlopStudioTextureExport", "Daikatana · WAL v3 (embedded palette)"), QStringLiteral("wal"), QCoreApplication::translate("SlopStudioTextureExport", "Ion Storm Daikatana v3 WAL with 892-byte embedded palette header and four mip levels."), true, true},
+		{TextureExportFormat::CodIwi, QStringLiteral("cod-iwi"), QCoreApplication::translate("SlopStudioTextureExport", "Call of Duty · IWI v6 (DXT5)"), QStringLiteral("iwi"), QCoreApplication::translate("SlopStudioTextureExport", "Infinity Ward Image v6 texture container encoded with DXT5 compression."), false, false}
 	};
 }
 QString textureExportFormatId(TextureExportFormat format) { for (const auto& profile : textureExportProfiles()) { if (profile.format == format) { return profile.id; } } return {}; }
@@ -752,10 +758,13 @@ TextureExportResult encodeTextureFrames(const QVector<QImage>& frames, const Tex
 			result.warnings << QCoreApplication::translate("SlopStudioTextureExport", "SiN's palette checksum and lighting, animation and physics properties are written as zero.");
 		} else if (options.format == TextureExportFormat::Heretic2M8) {
 			result.bytes = encodeM8(result.mipLevels, stored.colors, {options.name, options.animationNext, options.surfaceFlags, options.contentFlags, options.surfaceValue});
+		} else if (options.format == TextureExportFormat::DaikatanaWal) {
+			result.bytes = encodeDaikatanaWalV3(result.mipLevels, stored.colors, options.name, options.animationNext, options.surfaceFlags, options.contentFlags, options.surfaceValue);
 		} else { result.bytes = encodeMip(result.mipLevels, options); }
 	} else if (options.format == TextureExportFormat::DdsMipmapped || options.format == TextureExportFormat::DdsDxt1 ||
 		options.format == TextureExportFormat::DdsDxt5 || options.format == TextureExportFormat::Heretic2M32 ||
-		options.format == TextureExportFormat::Doom3Bimage) {
+		options.format == TextureExportFormat::Doom3Bimage || options.format == TextureExportFormat::Ktx1 ||
+		options.format == TextureExportFormat::CodIwi) {
 		result.mipLevels = textureRgbaMipChain(pixels, part(4, 2));
 		if (result.mipLevels.isEmpty()) { result.error = QCoreApplication::translate("SlopStudioTextureExport", "Texture export cancelled."); return result; }
 		if (options.format == TextureExportFormat::DdsMipmapped) {
@@ -766,6 +775,10 @@ TextureExportResult encodeTextureFrames(const QVector<QImage>& frames, const Tex
 			result.bytes = encodeDdsDxt5(result.mipLevels, part(6));
 		} else if (options.format == TextureExportFormat::Doom3Bimage) {
 			result.bytes = encodeDoom3Bimage(result.mipLevels, true, part(6));
+		} else if (options.format == TextureExportFormat::Ktx1) {
+			result.bytes = encodeKtx1Image(result.mipLevels, true, part(6));
+		} else if (options.format == TextureExportFormat::CodIwi) {
+			result.bytes = encodeCodIwiV6(result.mipLevels, true, part(6));
 		} else {
 			result.bytes = encodeM32(result.mipLevels, {options.name, options.animationNext, options.surfaceFlags, options.contentFlags, options.surfaceValue}, part(6));
 		}

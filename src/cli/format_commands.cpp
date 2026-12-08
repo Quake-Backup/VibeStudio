@@ -6,16 +6,20 @@
 #include "core/audio_extra.h"
 #include "core/audio_midi.h"
 #include "core/bsp_decompiler.h"
+#include "core/bsp_tools.h"
 #include "core/cinematic.h"
 #include "core/fontdat.h"
 #include "core/font_atlas.h"
 #include "core/idtech4_proc.h"
 #include "core/idtech_extra_images.h"
 #include "core/idtech_image.h"
+#include "core/idtech_round3_images.h"
 #include "core/level_map.h"
 #include "core/level_udmf_convert.h"
 #include "core/model_document.h"
 #include "core/model_mesh.h"
+#include "core/package_staging.h"
+#include "core/texture_export.h"
 
 #include <QBuffer>
 #include <QDir>
@@ -58,6 +62,8 @@ QStringList positionalArgs(const QStringList& args)
 		QStringLiteral("--namespace"), QStringLiteral("--max-frames"), QStringLiteral("--prefix"),
 		QStringLiteral("--frame"), QStringLiteral("--settings-file"), QStringLiteral("--locale"),
 		QStringLiteral("--catalog-root"), QStringLiteral("--input"),
+		QStringLiteral("--extract"), QStringLiteral("--replace"), QStringLiteral("--palette"),
+		QStringLiteral("--name"),
 	};
 	QStringList out;
 	for (int i = 1; i < args.size(); ++i) {
@@ -486,20 +492,27 @@ FormatCliResult runAudioConvertCli(const QStringList& args)
 	if (fmt == QStringLiteral("mid") || fmt == QStringLiteral("midi")) {
 		if (looksLikeDoomMus(bytes)) {
 			encoded = convertDoomMusToMidi(bytes, &res.error);
+		} else if (looksLikeXmi(bytes)) {
+			encoded = convertXmiToMidi(bytes, &res.error);
 		} else if (looksLikeRiffMidi(bytes)) {
 			encoded = unwrapRiffMidi(bytes);
 		} else {
 			res.exitCode = 4;
-			res.error = QStringLiteral("Converting to MIDI requires a Doom MUS or RIFF MIDI (.rmi) input file.");
+			res.error = QStringLiteral("Converting to MIDI requires a Doom MUS, Miles XMI (.xmi), or RIFF MIDI (.rmi) input file.");
 			return res;
 		}
 	} else if (fmt == QStringLiteral("mus")) {
-		if (!looksLikeStandardMidi(bytes)) {
+		if (looksLikeXmi(bytes)) {
+			const QByteArray midi = convertXmiToMidi(bytes, &res.error);
+			if (midi.isEmpty()) { res.exitCode = 4; return res; }
+			encoded = convertMidiToDoomMus(midi, &res.error);
+		} else if (looksLikeStandardMidi(bytes)) {
+			encoded = convertMidiToDoomMus(bytes, &res.error);
+		} else {
 			res.exitCode = 4;
-			res.error = QStringLiteral("Converting to Doom MUS requires a Standard MIDI (.mid) or RIFF MIDI (.rmi) input file.");
+			res.error = QStringLiteral("Converting to Doom MUS requires a Standard MIDI (.mid), RIFF MIDI (.rmi), or Miles XMI (.xmi) input file.");
 			return res;
 		}
-		encoded = convertMidiToDoomMus(bytes, &res.error);
 	} else {
 		AudioClipResult decoded = decodeAudioClip(inputPath, bytes);
 		if (!decoded.succeeded() && looksLikeDoomPcSpeaker(bytes)) {
@@ -529,9 +542,11 @@ FormatCliResult runAudioConvertCli(const QStringList& args)
 			encoded = encodeAudioIdWav(decoded.clip, &res.error);
 		} else if (fmt == QStringLiteral("aif") || fmt == QStringLiteral("aiff")) {
 			encoded = encodeAudioAiff(decoded.clip, &res.error);
+		} else if (fmt == QStringLiteral("au") || fmt == QStringLiteral("snd")) {
+			encoded = encodeAudioSunAu(decoded.clip, &res.error);
 		} else {
 			res.exitCode = 2;
-			res.error = QStringLiteral("Unsupported output audio format: %1. Use wav, dmx, idwav, aiff, mid, or mus.").arg(fmt);
+			res.error = QStringLiteral("Unsupported output audio format: %1. Use wav, dmx, idwav, aiff, au, mid, or mus.").arg(fmt);
 			return res;
 		}
 		res.payload.insert(QStringLiteral("sampleRate"), decoded.clip.sampleRate);
@@ -779,6 +794,354 @@ FormatCliResult runModelConvertCli(const QStringList& args)
 	res.lines << QStringLiteral("%1 %2 -> %3 (%4 bytes) -> %5")
 		.arg(dryRun ? QStringLiteral("Would convert") : QStringLiteral("Converted"), mesh.formatId.toUpper(), fmt.toUpper())
 		.arg(bytes.size()).arg(outputPath);
+	return res;
+}
+
+FormatCliResult runPaletteConvertCli(const QStringList& args)
+{
+	FormatCliResult res;
+	const QStringList pos = positionalArgs(args);
+	const QString inputPath = !optionValue(args, QStringLiteral("--input")).isEmpty()
+		? optionValue(args, QStringLiteral("--input")) : pos.value(2);
+	const QString outputPath = !optionValue(args, QStringLiteral("--output")).isEmpty()
+		? optionValue(args, QStringLiteral("--output")) : pos.value(3);
+	if (inputPath.isEmpty() || outputPath.isEmpty()) {
+		res.exitCode = 2;
+		res.error = QStringLiteral("asset palette-convert requires <input-palette> and --output <file>.");
+		return res;
+	}
+	QByteArray bytes;
+	if (!readAllFileBytes(inputPath, &bytes, &res.error)) {
+		res.exitCode = 1;
+		return res;
+	}
+
+	QVector<QRgb> colors;
+	QString srcFmt;
+	if (!parseExternalPaletteBytes(inputPath, bytes, &colors, &srcFmt)) {
+		IdTechPalette pal;
+		if (!parseIdTechPaletteBytes(bytes, QFileInfo(inputPath).baseName(), &pal)) {
+			res.exitCode = 4;
+			res.error = QStringLiteral("Input is not a recognised 256-colour palette (JASC-PAL, RIFF PAL, GIMP GPL, Adobe ACT, or raw 768-byte LMP/PLAYPAL).");
+			return res;
+		}
+		colors = pal.colors;
+		srcFmt = QStringLiteral("raw-768");
+	}
+
+	QString fmt = optionValue(args, QStringLiteral("--format")).trimmed().toLower();
+	if (fmt.isEmpty()) {
+		const QString ext = QFileInfo(outputPath).suffix().toLower();
+		if (ext == QStringLiteral("pal")) { fmt = QStringLiteral("jasc"); }
+		else if (ext == QStringLiteral("gpl")) { fmt = QStringLiteral("gpl"); }
+		else if (ext == QStringLiteral("act")) { fmt = QStringLiteral("act"); }
+		else if (ext == QStringLiteral("lmp") || ext == QStringLiteral("raw")) { fmt = QStringLiteral("raw"); }
+		else if (ext == QStringLiteral("png")) { fmt = QStringLiteral("png"); }
+		else { fmt = QStringLiteral("jasc"); }
+	}
+	const QString palName = optionValue(args, QStringLiteral("--name")).trimmed().isEmpty()
+		? QFileInfo(inputPath).completeBaseName() : optionValue(args, QStringLiteral("--name")).trimmed();
+
+	QByteArray outBytes;
+	if (fmt == QStringLiteral("jasc") || fmt == QStringLiteral("pal")) {
+		outBytes = encodeJascPalette(colors);
+	} else if (fmt == QStringLiteral("riff")) {
+		outBytes = encodeRiffPalette(colors);
+	} else if (fmt == QStringLiteral("gpl")) {
+		outBytes = encodeGimpPalette(colors, palName);
+	} else if (fmt == QStringLiteral("act")) {
+		outBytes = encodeActPalette(colors);
+	} else if (fmt == QStringLiteral("raw") || fmt == QStringLiteral("lmp") || fmt == QStringLiteral("playpal")) {
+		outBytes = encodeRaw768Palette(colors);
+	} else if (fmt == QStringLiteral("png")) {
+		const IdTechImageDecodeResult swatch = decodeExternalPaletteImage(inputPath, encodeRaw768Palette(colors), {});
+		QBuffer buf(&outBytes);
+		buf.open(QIODevice::WriteOnly);
+		swatch.image.save(&buf, "PNG");
+	} else {
+		res.exitCode = 2;
+		res.error = QStringLiteral("Unsupported palette format: %1. Use jasc, riff, gpl, act, raw, lmp, playpal, or png.").arg(fmt);
+		return res;
+	}
+
+	const bool overwrite = hasFlag(args, QStringLiteral("--overwrite"));
+	const bool dryRun = hasFlag(args, QStringLiteral("--dry-run"));
+	if (!writeGuardedFile(inputPath, outputPath, outBytes, overwrite, dryRun, &res.error)) {
+		res.exitCode = 4;
+		return res;
+	}
+	res.payload.insert(QStringLiteral("input"), QFileInfo(inputPath).absoluteFilePath());
+	res.payload.insert(QStringLiteral("output"), QFileInfo(outputPath).absoluteFilePath());
+	res.payload.insert(QStringLiteral("sourceFormat"), srcFmt);
+	res.payload.insert(QStringLiteral("targetFormat"), fmt);
+	res.payload.insert(QStringLiteral("bytes"), static_cast<qint64>(outBytes.size()));
+	res.payload.insert(QStringLiteral("dryRun"), dryRun);
+	res.payload.insert(QStringLiteral("written"), !dryRun);
+	res.lines << QStringLiteral("%1 palette (%2 -> %3, %4 bytes) -> %5")
+		.arg(dryRun ? QStringLiteral("Would convert") : QStringLiteral("Converted"), srcFmt, fmt)
+		.arg(outBytes.size()).arg(outputPath);
+	return res;
+}
+
+FormatCliResult runBspEntitiesCli(const QStringList& args)
+{
+	FormatCliResult res;
+	const QStringList pos = positionalArgs(args);
+	const QString inputPath = !optionValue(args, QStringLiteral("--input")).isEmpty()
+		? optionValue(args, QStringLiteral("--input")) : pos.value(2);
+	if (inputPath.isEmpty()) {
+		res.exitCode = 2;
+		res.error = QStringLiteral("bsp entities requires <file.bsp> [--extract <out.ent>] [--replace <in.ent> --output <out.bsp>].");
+		return res;
+	}
+	QByteArray bspBytes;
+	if (!readAllFileBytes(inputPath, &bspBytes, &res.error)) {
+		res.exitCode = 1;
+		return res;
+	}
+
+	const QString extractPath = optionValue(args, QStringLiteral("--extract")).trimmed();
+	const QString replacePath = optionValue(args, QStringLiteral("--replace")).trimmed();
+	const QString outputPath = optionValue(args, QStringLiteral("--output")).trimmed();
+	const bool overwrite = hasFlag(args, QStringLiteral("--overwrite"));
+	const bool dryRun = hasFlag(args, QStringLiteral("--dry-run"));
+
+	if (!replacePath.isEmpty()) {
+		if (outputPath.isEmpty()) {
+			res.exitCode = 2;
+			res.error = QStringLiteral("bsp entities --replace requires --output <patched.bsp>.");
+			return res;
+		}
+		QByteArray entBytes;
+		if (!readAllFileBytes(replacePath, &entBytes, &res.error)) {
+			res.exitCode = 1;
+			return res;
+		}
+		QByteArray patched;
+		if (!patchBspEntities(bspBytes, QString::fromUtf8(entBytes), &patched, &res.error)) {
+			res.exitCode = 4;
+			return res;
+		}
+		if (!writeGuardedFile(inputPath, outputPath, patched, overwrite, dryRun, &res.error)) {
+			res.exitCode = 4;
+			return res;
+		}
+		res.payload.insert(QStringLiteral("input"), QFileInfo(inputPath).absoluteFilePath());
+		res.payload.insert(QStringLiteral("entitiesSource"), QFileInfo(replacePath).absoluteFilePath());
+		res.payload.insert(QStringLiteral("output"), QFileInfo(outputPath).absoluteFilePath());
+		res.payload.insert(QStringLiteral("bytes"), static_cast<qint64>(patched.size()));
+		res.payload.insert(QStringLiteral("dryRun"), dryRun);
+		res.payload.insert(QStringLiteral("written"), !dryRun);
+		res.lines << QStringLiteral("%1 BSP entities lump (%2 bytes) -> %3")
+			.arg(dryRun ? QStringLiteral("Would patch") : QStringLiteral("Patched"))
+			.arg(patched.size()).arg(outputPath);
+		return res;
+	}
+
+	QString entitiesText;
+	if (!extractBspEntities(bspBytes, &entitiesText, &res.error)) {
+		res.exitCode = 4;
+		return res;
+	}
+	res.payload.insert(QStringLiteral("input"), QFileInfo(inputPath).absoluteFilePath());
+	res.payload.insert(QStringLiteral("entityBytes"), static_cast<qint64>(entitiesText.toUtf8().size()));
+	if (!extractPath.isEmpty()) {
+		const QByteArray raw = entitiesText.toUtf8();
+		if (!writeGuardedFile(inputPath, extractPath, raw, overwrite, dryRun, &res.error)) {
+			res.exitCode = 4;
+			return res;
+		}
+		res.payload.insert(QStringLiteral("output"), QFileInfo(extractPath).absoluteFilePath());
+		res.payload.insert(QStringLiteral("dryRun"), dryRun);
+		res.payload.insert(QStringLiteral("written"), !dryRun);
+		res.lines << QStringLiteral("%1 BSP entities (%2 bytes) -> %3")
+			.arg(dryRun ? QStringLiteral("Would extract") : QStringLiteral("Extracted"))
+			.arg(raw.size()).arg(extractPath);
+	} else {
+		res.payload.insert(QStringLiteral("entitiesText"), entitiesText);
+		res.lines << entitiesText;
+	}
+	return res;
+}
+
+FormatCliResult runBspExtractTexturesCli(const QStringList& args)
+{
+	FormatCliResult res;
+	const QStringList pos = positionalArgs(args);
+	const QString inputPath = !optionValue(args, QStringLiteral("--input")).isEmpty()
+		? optionValue(args, QStringLiteral("--input")) : pos.value(2);
+	const QString outputPath = !optionValue(args, QStringLiteral("--output")).isEmpty()
+		? optionValue(args, QStringLiteral("--output")) : pos.value(3);
+	if (inputPath.isEmpty() || outputPath.isEmpty()) {
+		res.exitCode = 2;
+		res.error = QStringLiteral("bsp extract-textures requires <file.bsp> and --output <dir-or-wad>.");
+		return res;
+	}
+	QByteArray bspBytes;
+	if (!readAllFileBytes(inputPath, &bspBytes, &res.error)) {
+		res.exitCode = 1;
+		return res;
+	}
+	const QString palId = optionValue(args, QStringLiteral("--palette")).trimmed().isEmpty()
+		? QStringLiteral("quake") : optionValue(args, QStringLiteral("--palette")).trimmed();
+	const IdTechPalette palette = generatedIdTechPalette(palId);
+
+	QVector<BspExtractedTexture> textures;
+	if (!extractBspEmbeddedTextures(bspBytes, palette, &textures, &res.error)) {
+		res.exitCode = 4;
+		return res;
+	}
+
+	QString fmt = optionValue(args, QStringLiteral("--format")).trimmed().toLower();
+	if (fmt.isEmpty()) {
+		const QString ext = QFileInfo(outputPath).suffix().toLower();
+		if (ext == QStringLiteral("wad2")) { fmt = QStringLiteral("wad2"); }
+		else if (ext == QStringLiteral("wad3") || ext == QStringLiteral("wad")) { fmt = QStringLiteral("wad2"); }
+		else { fmt = QStringLiteral("png"); }
+	}
+	const bool overwrite = hasFlag(args, QStringLiteral("--overwrite"));
+	const bool dryRun = hasFlag(args, QStringLiteral("--dry-run"));
+
+	if (fmt == QStringLiteral("wad2") || fmt == QStringLiteral("wad3")) {
+		PackageStagingModel staging;
+		const QString magic = (fmt == QStringLiteral("wad3")) ? QStringLiteral("WAD3") : QStringLiteral("WAD2");
+		if (!staging.createEmpty(PackageArchiveFormat::Wad, magic, &res.error)) {
+			res.exitCode = 4;
+			return res;
+		}
+		int packed = 0;
+		for (const BspExtractedTexture& tex : textures) {
+			if (tex.isExternalReference || tex.rawMiptexBytes.isEmpty()) { continue; }
+			if (!staging.addBytes(tex.rawMiptexBytes, tex.name, &res.error, PackageStageConflictResolution::ReplaceExisting)) {
+				res.exitCode = 4;
+				return res;
+			}
+			++packed;
+		}
+		if (packed == 0) {
+			res.exitCode = 4;
+			res.error = QStringLiteral("The BSP contains no embedded miptex pixel payloads to pack.");
+			return res;
+		}
+		PackageWriteRequest req;
+		req.destinationPath = outputPath;
+		req.format = PackageArchiveFormat::Wad;
+		req.allowOverwrite = overwrite;
+		req.dryRun = dryRun;
+		const PackageWriteReport report = staging.writeArchive(req);
+		if (!report.succeeded()) {
+			res.exitCode = 4;
+			res.error = !report.blockedMessages.isEmpty() ? report.blockedMessages.join(QStringLiteral("; "))
+				: report.warnings.join(QStringLiteral("; "));
+			return res;
+		}
+		res.payload.insert(QStringLiteral("input"), QFileInfo(inputPath).absoluteFilePath());
+		res.payload.insert(QStringLiteral("output"), QFileInfo(outputPath).absoluteFilePath());
+		res.payload.insert(QStringLiteral("format"), fmt);
+		res.payload.insert(QStringLiteral("extractedCount"), packed);
+		res.payload.insert(QStringLiteral("dryRun"), dryRun);
+		res.payload.insert(QStringLiteral("written"), !dryRun);
+		res.lines << QStringLiteral("%1 %2 embedded miptex lump(s) into %3 -> %4")
+			.arg(dryRun ? QStringLiteral("Would pack") : QStringLiteral("Packed"))
+			.arg(packed).arg(magic, outputPath);
+		return res;
+	}
+
+	if (fmt != QStringLiteral("png") && fmt != QStringLiteral("tga")) {
+		res.exitCode = 2;
+		res.error = QStringLiteral("Unsupported extract-textures format: %1. Use png, tga, wad2, or wad3.").arg(fmt);
+		return res;
+	}
+
+	QStringList writtenFiles;
+	int externalRefs = 0;
+	QDir outDir(outputPath);
+	for (int i = 0; i < textures.size(); ++i) {
+		const BspExtractedTexture& tex = textures.at(i);
+		if (tex.isExternalReference || tex.image.isNull()) {
+			++externalRefs;
+			continue;
+		}
+		QString safeName = tex.name;
+		safeName.replace(QLatin1Char('*'), QStringLiteral("_star_"));
+		safeName.replace(QLatin1Char('/'), QLatin1Char('_'));
+		safeName.replace(QLatin1Char('\\'), QLatin1Char('_'));
+		safeName.replace(QLatin1Char(':'), QLatin1Char('_'));
+		if (safeName.isEmpty()) { safeName = QStringLiteral("tex_%1").arg(i); }
+		const QString dest = outDir.filePath(safeName + QLatin1Char('.') + fmt);
+		QByteArray imgBytes;
+		if (fmt == QStringLiteral("tga")) {
+			TextureExportOptions topts;
+			topts.format = TextureExportFormat::Targa;
+			const TextureExportResult tres = encodeTextureExport(tex.image, topts);
+			if (!tres.succeeded) { res.exitCode = 4; res.error = tres.error; return res; }
+			imgBytes = tres.bytes;
+		} else {
+			QBuffer buf(&imgBytes);
+			buf.open(QIODevice::WriteOnly);
+			tex.image.save(&buf, "PNG");
+		}
+		if (!writeGuardedFile(inputPath, dest, imgBytes, overwrite, dryRun, &res.error)) {
+			res.exitCode = 4;
+			return res;
+		}
+		writtenFiles << dest;
+	}
+
+	res.payload.insert(QStringLiteral("input"), QFileInfo(inputPath).absoluteFilePath());
+	res.payload.insert(QStringLiteral("outputDirectory"), QFileInfo(outputPath).absoluteFilePath());
+	res.payload.insert(QStringLiteral("format"), fmt);
+	res.payload.insert(QStringLiteral("extractedCount"), int(writtenFiles.size()));
+	res.payload.insert(QStringLiteral("externalReferences"), externalRefs);
+	res.payload.insert(QStringLiteral("files"), QJsonArray::fromStringList(writtenFiles));
+	res.payload.insert(QStringLiteral("dryRun"), dryRun);
+	res.payload.insert(QStringLiteral("written"), !dryRun);
+	res.lines << QStringLiteral("%1 %2 embedded texture(s) (%3 external ref(s)) -> %4")
+		.arg(dryRun ? QStringLiteral("Would extract") : QStringLiteral("Extracted"))
+		.arg(writtenFiles.size()).arg(externalRefs).arg(outputPath);
+	return res;
+}
+
+FormatCliResult runCmExportCli(const QStringList& args)
+{
+	FormatCliResult res;
+	const QStringList pos = positionalArgs(args);
+	const QString inputPath = !optionValue(args, QStringLiteral("--input")).isEmpty()
+		? optionValue(args, QStringLiteral("--input")) : pos.value(2);
+	const QString outputPath = !optionValue(args, QStringLiteral("--output")).isEmpty()
+		? optionValue(args, QStringLiteral("--output")) : pos.value(3);
+	if (inputPath.isEmpty() || outputPath.isEmpty()) {
+		res.exitCode = 2;
+		res.error = QStringLiteral("cm export requires <file.cm> and --output <file.obj>.");
+		return res;
+	}
+	const IdTech4CmDocument doc = parseIdTech4CmFile(inputPath);
+	if (!doc.valid) {
+		res.exitCode = 4;
+		res.error = doc.error;
+		return res;
+	}
+	const QString obj = exportIdTech4CmToObj(doc, &res.error);
+	if (obj.isEmpty()) {
+		res.exitCode = 4;
+		return res;
+	}
+	const bool overwrite = hasFlag(args, QStringLiteral("--overwrite"));
+	const bool dryRun = hasFlag(args, QStringLiteral("--dry-run"));
+	const QByteArray bytes = obj.toUtf8();
+	if (!writeGuardedFile(inputPath, outputPath, bytes, overwrite, dryRun, &res.error)) {
+		res.exitCode = 4;
+		return res;
+	}
+	res.payload.insert(QStringLiteral("input"), QFileInfo(inputPath).absoluteFilePath());
+	res.payload.insert(QStringLiteral("output"), QFileInfo(outputPath).absoluteFilePath());
+	res.payload.insert(QStringLiteral("cm"), idTech4CmJson(doc));
+	res.payload.insert(QStringLiteral("bytes"), static_cast<qint64>(bytes.size()));
+	res.payload.insert(QStringLiteral("dryRun"), dryRun);
+	res.payload.insert(QStringLiteral("written"), !dryRun);
+	res.lines << QStringLiteral("%1 idTech4 CM %2 (%3 model(s), %4 triangle(s)) -> %5")
+		.arg(dryRun ? QStringLiteral("Would export") : QStringLiteral("Exported"), doc.version)
+		.arg(doc.models.size()).arg(doc.totalTriangleCount).arg(outputPath);
 	return res;
 }
 

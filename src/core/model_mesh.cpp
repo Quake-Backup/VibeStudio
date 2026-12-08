@@ -1820,6 +1820,13 @@ constexpr FormatRow kFormats[] = {
 	{ModelMeshFormat::DarkPlacesDpm, "dpm", "DarkPlaces DPM", "dpm", true, false},
 	{ModelMeshFormat::Bmd5Mesh, "bmd5mesh", "Doom 3 BFG BMD5 mesh", "bmd5mesh", true, false},
 	{ModelMeshFormat::Bmd5Anim, "bmd5anim", "Doom 3 BFG BMD5 animation", "bmd5anim", true, true},
+	{ModelMeshFormat::GoldSrcSmd, "smd", "GoldSrc / Valve SMD", "smd", true, false},
+	{ModelMeshFormat::Iqe, "iqe", "Inter-Quake Export", "iqe", true, false},
+	{ModelMeshFormat::MagicaVoxel, "vox", "MagicaVoxel VOX", "vox", false, false},
+	{ModelMeshFormat::DarkPlacesZym, "zym", "DarkPlaces ZYM", "zym", true, false},
+	{ModelMeshFormat::AnachronoxMda, "mda", "Anachronox MDA", "mda", false, false},
+	{ModelMeshFormat::Stl, "stl", "Stereolithography STL", "stl", false, false},
+	{ModelMeshFormat::Ply, "ply", "Stanford PLY", "ply", false, false},
 };
 
 const FormatRow* formatRow(ModelMeshFormat format)
@@ -1976,6 +1983,20 @@ constexpr CatalogEntry kCatalog[] = {
 		QT_TRANSLATE_NOOP("SlopStudioModelMesh", "Doom 3 BFG compiled binary MD5 skeletal meshes (.bmd5mesh); read only.")},
 	{ModelMeshFormat::Bmd5Anim, "idtech4", "Doom 3: BFG Edition|RBDOOM-3-BFG", "", "",
 		QT_TRANSLATE_NOOP("SlopStudioModelMesh", "Doom 3 BFG compiled binary MD5 skeletal animations (.bmd5anim); read only.")},
+	{ModelMeshFormat::GoldSrcSmd, "goldsrc|interchange", "Half-Life|Counter-Strike|Team Fortress Classic|Sven Co-op", "", "smd",
+		QT_TRANSLATE_NOOP("SlopStudioModelMesh", "GoldSrc / Valve Studiomdl source meshes and skeletal sequences (.smd); read and write.")},
+	{ModelMeshFormat::Iqe, "idtech3|idtech2|interchange", "ioquake3|DarkPlaces|FTEQW|Xonotic", "", "iqe",
+		QT_TRANSLATE_NOOP("SlopStudioModelMesh", "Inter-Quake Export text source for IQM skeletal and static meshes (.iqe); read and write.")},
+	{ModelMeshFormat::MagicaVoxel, "idtech1|interchange", "GZDoom|ZDoom|MagicaVoxel", "", "",
+		QT_TRANSLATE_NOOP("SlopStudioModelMesh", "MagicaVoxel chunked voxel models (.vox) meshed into coloured faces; read only.")},
+	{ModelMeshFormat::DarkPlacesZym, "idtech2", "DarkPlaces|Nexuiz|Xonotic", "", "",
+		QT_TRANSLATE_NOOP("SlopStudioModelMesh", "DarkPlaces Zymotic big-endian skeletal models (ZYMOTICMODEL type 1); read only.")},
+	{ModelMeshFormat::AnachronoxMda, "idtech2", "Anachronox", "md2", "",
+		QT_TRANSLATE_NOOP("SlopStudioModelMesh", "Ion Storm Anachronox MDA! model wrappers resolving embedded or companion MD2 meshes; read only.")},
+	{ModelMeshFormat::Stl, "interchange", "Any modeller", "", "stl",
+		QT_TRANSLATE_NOOP("SlopStudioModelMesh", "Binary and ASCII Stereolithography triangle meshes (.stl); read both, write binary.")},
+	{ModelMeshFormat::Ply, "interchange", "Any modeller", "", "ply",
+		QT_TRANSLATE_NOOP("SlopStudioModelMesh", "Stanford PLY polygon meshes (.ply); read ASCII and binary, write ASCII.")},
 };
 
 } // namespace
@@ -2033,6 +2054,33 @@ ModelMeshFormat detectModelMeshFormat(const QString& virtualPath, const QByteArr
 	}
 	if (bytes.size() >= 16 && bytes.startsWith(QByteArrayView("DARKPLACESMODEL", 15))) {
 		return ModelMeshFormat::DarkPlacesDpm;
+	}
+	if (bytes.size() >= 12 && bytes.startsWith(QByteArrayView("ZYMOTICMODEL", 12))) {
+		return ModelMeshFormat::DarkPlacesZym;
+	}
+	if (bytes.size() >= 20 && bytes.startsWith(QByteArrayLiteral("VOX "))) {
+		return ModelMeshFormat::MagicaVoxel;
+	}
+	if (bytes.size() >= 24 && bytes.startsWith(QByteArrayLiteral("MDA!"))) {
+		return ModelMeshFormat::AnachronoxMda;
+	}
+	if (bytes.startsWith(QByteArrayLiteral("# Inter-Quake Export"))) {
+		return ModelMeshFormat::Iqe;
+	}
+	if (bytes.startsWith(QByteArrayLiteral("ply\n")) || bytes.startsWith(QByteArrayLiteral("ply\r\n"))) {
+		return ModelMeshFormat::Ply;
+	}
+	if (suffix == QStringLiteral("smd")) {
+		return ModelMeshFormat::GoldSrcSmd;
+	}
+	if (suffix == QStringLiteral("iqe")) {
+		return ModelMeshFormat::Iqe;
+	}
+	if (suffix == QStringLiteral("stl")) {
+		return ModelMeshFormat::Stl;
+	}
+	if (suffix == QStringLiteral("ply")) {
+		return ModelMeshFormat::Ply;
 	}
 	// glTF 2.0: the GLB magic, or a .gltf JSON document.
 	if (bytes.startsWith(QByteArrayLiteral("glTF")) || suffix == QStringLiteral("gltf") || suffix == QStringLiteral("glb")) {
@@ -2248,6 +2296,27 @@ ModelMesh decodeModelMesh(const QString& virtualPath, const QByteArray& bytes, c
 		break;
 	case ModelMeshFormat::Bmd5Anim:
 		model_formats::decodeBmd5Anim(bytes, &mesh, control);
+		break;
+	case ModelMeshFormat::GoldSrcSmd:
+		model_formats::decodeGoldSrcSmd(virtualPath, bytes, &mesh, control);
+		break;
+	case ModelMeshFormat::Iqe:
+		model_formats::decodeIqe(virtualPath, bytes, &mesh, control);
+		break;
+	case ModelMeshFormat::MagicaVoxel:
+		model_formats::decodeMagicaVoxel(bytes, &mesh, control);
+		break;
+	case ModelMeshFormat::DarkPlacesZym:
+		model_formats::decodeDarkPlacesZym(bytes, &mesh, control);
+		break;
+	case ModelMeshFormat::AnachronoxMda:
+		model_formats::decodeAnachronoxMda(virtualPath, bytes, &mesh, control, companions);
+		break;
+	case ModelMeshFormat::Stl:
+		model_formats::decodeStl(bytes, &mesh, control);
+		break;
+	case ModelMeshFormat::Ply:
+		model_formats::decodePly(bytes, &mesh, control);
 		break;
 	case ModelMeshFormat::Unknown:
 		break;

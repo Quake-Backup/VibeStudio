@@ -233,5 +233,13 @@ void decodeDarkPlacesDpm(const QByteArray& bytes, ModelMesh* mesh, const ModelWo
 // model_format_bmd5.cpp: Doom 3 BFG binary MD5 mesh (.bmd5mesh) and animation (.bmd5anim).
 void decodeBmd5Mesh(const QByteArray& bytes, ModelMesh* mesh, const ModelWorkControl& control);
 void decodeBmd5Anim(const QByteArray& bytes, ModelMesh* mesh, const ModelWorkControl& control);
+// model_format_round3.cpp: GoldSrc SMD, IQE, MagicaVoxel VOX, DarkPlaces ZYM, Anachronox MDA, STL, PLY.
+void decodeGoldSrcSmd(const QString& path, const QByteArray& bytes, ModelMesh* mesh, const ModelWorkControl& control);
+void decodeIqe(const QString& path, const QByteArray& bytes, ModelMesh* mesh, const ModelWorkControl& control);
+void decodeMagicaVoxel(const QByteArray& bytes, ModelMesh* mesh, const ModelWorkControl& control);
+void decodeDarkPlacesZym(const QByteArray& bytes, ModelMesh* mesh, const ModelWorkControl& control);
+void decodeAnachronoxMda(const QString& path, const QByteArray& bytes, ModelMesh* mesh, const ModelWorkControl& control, Companions& companions);
+void decodeStl(const QByteArray& bytes, ModelMesh* mesh, const ModelWorkControl& control);
+void decodePly(const QByteArray& bytes, ModelMesh* mesh, const ModelWorkControl& control);
 
 } // namespace slopstudio::model_formats

@@ -18,11 +18,11 @@ edited and exported. The user-facing summary is in the
 
 | Family | Games | Read | Write |
 | --- | --- | --- | --- |
-| idTech 1 (Doom source ports) | GZDoom, Zandronum, Eternity, ZDoom | KVX voxels (VOXELDEF), MD2 and MD3 (MODELDEF) | MD2, MD3 |
-| idTech 2 | Quake, Hexen II, Quake II, Heretic II, Kingpin, Daikatana, Half-Life (GoldSrc), DarkPlaces, FTEQW | Quake MDL, Hexen II MDL, MD2, Heretic II FM, Kingpin MDX (`IDPX`), Daikatana DKM (`DKMD`), DarkPlaces DPM, Half-Life MDL, MD3, IQM | MDL, MD2, MD3, IQM |
-| idTech 3 | Quake III Arena, Team Arena, Return to Castle Wolfenstein, Wolfenstein: Enemy Territory, Elite Force, Jedi Outcast, Jedi Academy, Soldier of Fortune II, FAKK2, Medal of Honor: Allied Assault, ioquake3 games | MD3, MD4, MDC, MDS, MDM with MDX (`MDXW`), MDR, Ghoul 2 GLM with GLA, Ritual TAN/SKB/SKD, IQM; ASE and LWO for q3map2 `misc_model` | MD3, MDC, MDS, IQM, ASE, LWO |
+| idTech 1 (Doom source ports) | GZDoom, Zandronum, Eternity, ZDoom | KVX voxels (VOXELDEF), MagicaVoxel VOX, MD2 and MD3 (MODELDEF) | MD2, MD3 |
+| idTech 2 | Quake, Hexen II, Quake II, Heretic II, Kingpin, Daikatana, Anachronox, Half-Life (GoldSrc), DarkPlaces, FTEQW | Quake MDL, Hexen II MDL, MD2, Heretic II FM, Kingpin MDX (`IDPX`), Daikatana DKM (`DKMD`), Anachronox MDA (`MDA!`), DarkPlaces DPM & ZYM, Half-Life MDL & SMD, MD3, IQM, IQE | MDL, MD2, MD3, IQM, IQE, SMD |
+| idTech 3 | Quake III Arena, Team Arena, Return to Castle Wolfenstein, Wolfenstein: Enemy Territory, Elite Force, Jedi Outcast, Jedi Academy, Soldier of Fortune II, FAKK2, Medal of Honor: Allied Assault, ioquake3 games | MD3, MD4, MDC, MDS, MDM with MDX (`MDXW`), MDR, Ghoul 2 GLM with GLA, Ritual TAN/SKB/SKD, IQM, IQE; ASE and LWO for q3map2 `misc_model` | MD3, MDC, MDS, IQM, IQE, ASE, LWO |
 | idTech 4 | Doom 3, Doom 3 BFG Edition, Resurrection of Evil, Quake 4, Prey, Enemy Territory: Quake Wars, The Dark Mod | MD5 mesh and animation (with `.def` model declarations), Doom 3 BFG `.bmd5mesh`/`.bmd5anim`, LWO, BLWO/BASE (`BRM`), ASE | MD5 mesh, MD5 animation, ASE, LWO |
-| Interchange | Any modeller | Wavefront OBJ, glTF 2.0 / GLB | OBJ (one frame), glTF 2.0 / GLB (static and skeletal with animations) |
+| Interchange | Any modeller | Wavefront OBJ, glTF 2.0 / GLB, STL (binary/ASCII), Stanford PLY (ASCII/binary), GoldSrc SMD, IQE, MagicaVoxel VOX | OBJ (one frame), glTF 2.0 / GLB (static and skeletal with animations), SMD, IQE, binary STL, ASCII PLY |
 
 `slopstudio --cli model formats` prints the same catalogue, with each format's
 engines, games, companion files and notes; `--json` adds the export format
@@ -42,6 +42,13 @@ Doom's own sprites and Quake's sprite files are handled by the
 | Kingpin MDX | `.mdx` | `IDPX`, version 4 | No | GL-command UVs, sub-objects, skins and animated frames (magic-distinguished from Wolf:ET `MDXW`) | No |
 | Daikatana DKM | `.dkm` | `DKMD`, version 1 or 2 | No | Frames, skins, UVs and v2 11/10/11-bit packed vertex coordinates | No |
 | DarkPlaces DPM | `.dpm` | `DARKPLACESMODEL`, type 2 (big-endian) | Yes | Bones, weighted vertices, meshes and baked animation frames | No |
+| DarkPlaces ZYM | `.zym` | `ZYMOTICMODEL`, type 1 (big-endian) | Yes | Bones, poses, scenes, per-shader triangles and baked frames | No |
+| Anachronox MDA | `.mda` | `MDA!`, version 3 | No | Profile/skin metadata plus embedded or companion MD2 mesh resolution | No |
+| GoldSrc / Valve SMD | `.smd` | `version 1` + `nodes`/`skeleton`/`triangles` | Yes | Skeletal bind pose, time frames, multi-bone weights and surfaces (plus animation-only SMDs) | Yes (skeletal & static `.smd`) |
+| Inter-Quake Export | `.iqe` | `# Inter-Quake Export` | Yes | Joints, `pq`/`pm`/`pa` poses, meshes, blend weights and animations | Yes (skeletal & static `.iqe`) |
+| MagicaVoxel VOX | `.vox` | `VOX ` + `MAIN`/`SIZE`/`XYZI`/`RGBA` | No | Exposed voxel faces meshed into CCW triangles with embedded 16×16 palette skin | No |
+| Stereolithography STL | `.stl` | Binary 80B header + count, or ASCII `solid`/`facet` | No | Binary and ASCII triangle meshes | Yes (binary `.stl`) |
+| Stanford PLY | `.ply` | `ply` header (`ascii`, `binary_little_endian`, `binary_big_endian`) | No | Vertices, normals, UVs and triangulated polygon faces | Yes (ASCII `.ply`) |
 | Quake III MD3 | `.md3` | `IDP3`, version 15 | No | Surfaces, shaders, every frame and tag | Yes, with the [detail levels](MODEL_LOD.md) its delivery target loads (`name_1.md3`, `name_2.md3`) |
 | Quake III MD4 | `.md4` | `IDP4`, version 1 | Yes | Per-frame bone matrices, first LOD surfaces, weights baked to skeleton & frames | No |
 | MDC | `.mdc` | `IDPC`, version 2 | No | Base and compressed frames, tags, shaders | Yes (base and compressed delta frames with tags) |

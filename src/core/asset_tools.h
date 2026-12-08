@@ -262,7 +262,8 @@ AssetAudioPlaybackSource assetAudioPlaybackSource(const QString& virtualPath, co
 AssetAnalysis analyzeAssetBytes(const QString& virtualPath, const QByteArray& bytes, qint64 totalBytes = -1, const IdTechPalette* palette = nullptr);
 // Analyze a bounded sample with a known unsigned archive size. A prefix remains
 // partial even when the declared total exceeds the signed file-offset range.
-AssetAnalysis analyzeAssetSample(const QString& virtualPath, const QByteArray& bytes, quint64 totalBytes, const IdTechPalette* palette = nullptr);
+AssetAnalysis analyzeAssetSample(const QString& virtualPath, const QByteArray& bytes, quint64 totalBytes,
+	const IdTechPalette* palette = nullptr, const PackageArchiveReader* archive = nullptr);
 
 // The local text check on its own, for text already in hand; the language
 // comes from the path's extension, as in analyzeAssetBytes(). An empty list

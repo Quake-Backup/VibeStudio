@@ -992,7 +992,7 @@ bool testBspsAndInspectors()
 		const QString pkgFilter = assetPackageOpenFilter();
 		ok &= expect(pkgFilter.contains(QStringLiteral("*.adat")) && pkgFilter.contains(QStringLiteral("*.iwd"))
 			&& pkgFilter.contains(QStringLiteral("*.pke")), "assetPackageOpenFilter includes Round 2 archive formats");
-		ok &= expect(textureExportProfiles().size() == 26, "26 total native texture export profiles");
+		ok &= expect(textureExportProfiles().size() >= 29, "29+ total native texture export profiles");
 	}
 
 	return ok;

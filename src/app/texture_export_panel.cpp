@@ -154,11 +154,11 @@ void TextureExportPanel::updateFields()
 {
 	const auto profiles = textureExportProfiles(); const int index = m_profile->currentIndex(); if (index < 0 || index >= profiles.size()) { return; }
 	const auto& profile = profiles[index]; const bool quake = profile.format == TextureExportFormat::QuakeMiptex || profile.format == TextureExportFormat::QuakeWad2;
-	const bool wal = profile.format == TextureExportFormat::Quake2Wal, patch = profile.format == TextureExportFormat::DoomPatch;
+	const bool wal = profile.format == TextureExportFormat::Quake2Wal || profile.format == TextureExportFormat::DaikatanaWal, patch = profile.format == TextureExportFormat::DoomPatch;
 	const bool swl = profile.format == TextureExportFormat::SinSwl, quake2Sprite = profile.format == TextureExportFormat::Quake2Sprite;
 	const bool m8 = profile.format == TextureExportFormat::Heretic2M8, m32 = profile.format == TextureExportFormat::Heretic2M32;
 	const bool halfLifeSprite = profile.format == TextureExportFormat::HalfLifeSprite, idspSprite = profile.format == TextureExportFormat::QuakeSprite || profile.format == TextureExportFormat::QuakeSprite32 || halfLifeSprite;
-	const bool ownPalette = swl || m8 || halfLifeSprite || profile.format == TextureExportFormat::HalfLifeMiptex || profile.format == TextureExportFormat::HalfLifeWad3;
+	const bool ownPalette = swl || m8 || profile.format == TextureExportFormat::DaikatanaWal || halfLifeSprite || profile.format == TextureExportFormat::HalfLifeMiptex || profile.format == TextureExportFormat::HalfLifeWad3;
 	m_description->setText(profile.description);
 	const auto visible = [this](QWidget* field, bool show) { m_form->setRowVisible(field, show); };
 	visible(m_matte, m_alpha->currentData() == QStringLiteral("matte")); visible(m_threshold, m_alpha->currentData() == QStringLiteral("threshold"));
@@ -200,7 +200,8 @@ void TextureExportPanel::showResult(const TextureExportResult& result, const IdT
 		options.format != TextureExportFormat::DdsMipmapped && options.format != TextureExportFormat::DdsDxt1 &&
 		options.format != TextureExportFormat::DdsDxt5 && options.format != TextureExportFormat::Ftx &&
 		options.format != TextureExportFormat::Heretic2M32 && options.format != TextureExportFormat::Qoi &&
-		options.format != TextureExportFormat::Doom3Bimage && options.format != TextureExportFormat::QuakeSprite32) {
+		options.format != TextureExportFormat::Doom3Bimage && options.format != TextureExportFormat::QuakeSprite32 &&
+		options.format != TextureExportFormat::Ktx1 && options.format != TextureExportFormat::CodIwi) {
 		lines << idTechPaletteSummaryLines(palette);
 		if (result.preservedIndices) { lines << QCoreApplication::translate("SlopStudioTextureExport", "Matching source indices preserved."); }
 	}
