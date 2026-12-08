@@ -24,8 +24,10 @@
 #include <QPen>
 #include <QPolygonF>
 #include <QResizeEvent>
+#include <QScopedValueRollback>
 #include <QSet>
 #include <QShortcut>
+#include <QVarLengthArray>
 #include <QWheelEvent>
 
 #include <algorithm>
@@ -584,15 +586,33 @@ void MapViewport::prepareOverlays(QPainter& painter, const Palette& palette)
 	if (wasRendering != isRendering()) { setAccessibleDescription(accessibleSummary()); }
 }
 
+void MapViewport::paintCachedImage(QPainter& painter, const QImage& image, const QSize& viewViewport,
+	const QPointF& viewCenter, double viewZoom, double viewPixelRatio, const QPointF& viewPixelPhase) const
+{
+	if (image.isNull() || viewZoom <= 0.0) { return; }
+	const double scale = m_zoom / viewZoom;
+	const QSizeF target(viewViewport.width() * scale, viewViewport.height() * scale);
+	const QPointF offset(width() * 0.5 - target.width() * 0.5 + (viewCenter.x() - m_worldCenter.x()) * m_zoom,
+		height() * 0.5 - target.height() * 0.5 - (viewCenter.y() - m_worldCenter.y()) * m_zoom);
+	const double ratio = viewPixelRatio > 0.0 ? viewPixelRatio : 1.0;
+	const QPointF destOrigin = offset - viewPixelPhase * (scale / ratio);
+	// Cached plan/grid/overlay images are already rasterised at physical
+	// resolution: disable AA and smooth resampling at 1:1 scale so Qt takes its
+	// unscaled clipped blitter instead of the antialiased polygon resampler.
+	const bool prevAA = painter.testRenderHint(QPainter::Antialiasing);
+	painter.setRenderHint(QPainter::Antialiasing, false);
+	if (qFuzzyCompare(scale + 1.0, 2.0) && qFuzzyCompare(image.devicePixelRatio() + 1.0, ratio + 1.0)) {
+		painter.setRenderHint(QPainter::SmoothPixmapTransform, false);
+		painter.drawImage(destOrigin, image);
+	} else {
+		painter.drawImage(QRectF(destOrigin, image.deviceIndependentSize() * scale), image);
+	}
+	painter.setRenderHint(QPainter::Antialiasing, prevAA);
+}
+
 void MapViewport::paintOverlayImage(QPainter& painter, const QImage& image, const MapGridView& view) const
 {
-	if (image.isNull()) { return; }
-	const double scale = m_zoom / view.zoom;
-	const QSizeF target(view.viewport.width() * scale,view.viewport.height() * scale);
-	const QPointF offset(width() * 0.5 - target.width() * 0.5 + (view.center.x() - m_worldCenter.x()) * m_zoom,
-		height() * 0.5 - target.height() * 0.5 - (view.center.y() - m_worldCenter.y()) * m_zoom);
-	// Preserve the ceil physical extent at fractional DPR, as for base geometry.
-	painter.drawImage(QRectF(offset - view.pixelPhase * (scale / view.pixelRatio),image.deviceIndependentSize() * scale),image);
+	paintCachedImage(painter, image, view.viewport, view.center, view.zoom, view.pixelRatio, view.pixelPhase);
 }
 
 void MapViewport::setDocument(const LevelMapDocument& document, const MapBrushGeometryCache* prepared)
@@ -600,6 +620,8 @@ void MapViewport::setDocument(const LevelMapDocument& document, const MapBrushGe
 	m_texturedFaces.clear(); m_texturedFaceKeys.clear();
 	m_planWireFrame = {};
 	m_planWireFrameScene = 0;
+	m_cameraBackdrop = {};
+	m_cameraBackdropValid = false;
 	// A different map shows everything again.
 	if (prepared) { m_brushGeometryCache = *prepared; }
 	else { m_brushGeometryCache.clear(); }
@@ -785,6 +807,8 @@ void MapViewport::clearDocument()
 	m_hasDocument = false;
 	m_planWireFrame = {};
 	m_planWireFrameScene = 0;
+	m_cameraBackdrop = {};
+	m_cameraBackdropValid = false;
 	rebuildGeometry();
 	m_brushGeometry.clear();
 	m_sectorOutlines.clear();
@@ -921,6 +945,8 @@ void MapViewport::setProjection(MapViewportProjection projection)
 	m_planWires = {};
 	m_planWireFrame = {};
 	m_planWireFrameScene = 0;
+	m_cameraBackdrop = {};
+	m_cameraBackdropValid = false;
 	m_planWiresComputed = false;
 	invalidateSelectionGeometry();
 	updateWorldBounds();
@@ -3647,59 +3673,62 @@ void MapViewport::paintQuakeGeometry(QPainter& painter, const Palette& palette, 
 	const auto updateAccessibleState = [&] {
 		if (wasRendering != m_planRenderPending) { setAccessibleDescription(accessibleSummary()); }
 	};
-	MapPlanRenderRequest request;
-	request.sceneRevision = m_sceneRevision; request.selectionRevision = m_selectionRevision; request.projection = m_projection;
-	request.worldspawnId = worldspawnId; request.document = m_document; request.brushes = m_brushGeometry; request.index = m_sceneIndex;
-	request.selection = m_selection;
-	auto& view = request.view;
+	MapPlanWireFrame view;
 	view.viewport = size(); view.center = m_worldCenter; view.zoom = m_zoom; view.highContrast = m_highContrast;
 	const auto device = viewportImageDevice(painter.deviceTransform());
 	view.pixelRatio = device.pixelRatio; view.pixelPhase = device.pixelPhase;
 	view.world = palette.brush.rgba(); view.entity = palette.brushEntity.rgba(); view.invalid = palette.warning.rgba();
 	view.selection = palette.selection.rgba(); view.patch = palette.patch.rgba();
-	const bool sameRequest = m_planRequestedScene == m_sceneRevision && m_planRequestedSelection == m_selectionRevision
-		&& sameMapPlanView(m_planRequestedView, view);
 	const bool baseReady = !m_planWireFrame.image.isNull() && m_planWireFrameScene == m_sceneRevision && sameMapPlanView(m_planWireFrame, view);
 	const bool selectionReady = m_selection.isEmpty() || (!m_selectionWireFrame.image.isNull() && sameMapPlanView(m_selectionWireFrame, view));
 	if (baseReady && selectionReady) {
 		m_planRenderPending = false;
-	} else if (m_planRenderWeight > 4096 && supportedMapPlanFrame(view) && !(sameRequest && m_planRenderFailed)) {
-		request.wires = m_planWires; request.wiresComputed = m_planWiresComputed;
-		request.selectionWires = m_selectionWires; request.selectionWiresComputed = m_selectionWiresComputed;
-		request.baseFrame = m_planWireFrameScene == m_sceneRevision ? m_planWireFrame : MapPlanWireFrame{};
-		request.selectionFrame = m_selectionWireFrame;
-		m_planRequestedScene = m_sceneRevision; m_planRequestedSelection = m_selectionRevision; m_planRequestedView = view;
-		m_planRenderPending = true; m_planRenderFailed = false;
-		m_planRenderWorker->request(std::move(request));
 	} else {
-		// Small scenes draw immediately. Oversized/failed image allocations keep
-		// the full ordinary path rather than lowering resolution or losing objects.
-		if (supportedMapPlanFrame(view) && !m_planRenderFailed) {
-			if (!m_planWiresComputed) {
-				m_planWires = buildMapPlanWires(m_document,m_brushGeometry,m_sceneIndex,m_projection,worldspawnId); m_planWiresComputed = true;
-			}
-			if (!m_selectionWiresComputed && !m_selection.isEmpty()) {
-				m_selectionWires = buildMapPlanSelectionWires(m_document,m_brushGeometry,m_sceneIndex,m_projection,m_selection); m_selectionWiresComputed = true;
-			}
-			if (m_planWireFrameScene != m_sceneRevision) { m_planWireFrame = {}; }
-			const bool base = renderMapPlanFrame(request,false,m_planWires,&m_planWireFrame);
-			if (base) { m_planWireFrameScene = m_sceneRevision; }
-			const bool selected = m_selection.isEmpty() || renderMapPlanFrame(request,true,m_selectionWires,&m_selectionWireFrame);
-			if (base && selected) { m_planRenderPending = false; }
-			else {
-				retirePlanRender(); paintMapPlanFallback(painter,request,false);
+		MapPlanRenderRequest request;
+		request.sceneRevision = m_sceneRevision; request.selectionRevision = m_selectionRevision; request.projection = m_projection;
+		request.worldspawnId = worldspawnId; request.document = m_document; request.brushes = m_brushGeometry; request.index = m_sceneIndex;
+		request.selection = m_selection;
+		request.view = view;
+		const bool sameRequest = m_planRequestedScene == m_sceneRevision && m_planRequestedSelection == m_selectionRevision
+			&& sameMapPlanView(m_planRequestedView, view);
+		if (m_planRenderWeight > 4096 && supportedMapPlanFrame(view) && !(sameRequest && m_planRenderFailed)) {
+			request.wires = m_planWires; request.wiresComputed = m_planWiresComputed;
+			request.selectionWires = m_selectionWires; request.selectionWiresComputed = m_selectionWiresComputed;
+			request.baseFrame = m_planWireFrameScene == m_sceneRevision ? m_planWireFrame : MapPlanWireFrame{};
+			request.selectionFrame = m_selectionWireFrame;
+			m_planRequestedScene = m_sceneRevision; m_planRequestedSelection = m_selectionRevision; m_planRequestedView = view;
+			m_planRenderPending = true; m_planRenderFailed = false;
+			m_planRenderWorker->request(std::move(request));
+		} else {
+			// Small scenes draw immediately. Oversized/failed image allocations keep
+			// the full ordinary path rather than lowering resolution or losing objects.
+			if (supportedMapPlanFrame(view) && !m_planRenderFailed) {
+				if (!m_planWiresComputed) {
+					m_planWires = buildMapPlanWires(m_document,m_brushGeometry,m_sceneIndex,m_projection,worldspawnId); m_planWiresComputed = true;
+				}
+				if (!m_selectionWiresComputed && !m_selection.isEmpty()) {
+					m_selectionWires = buildMapPlanSelectionWires(m_document,m_brushGeometry,m_sceneIndex,m_projection,m_selection); m_selectionWiresComputed = true;
+				}
+				if (m_planWireFrameScene != m_sceneRevision) { m_planWireFrame = {}; }
+				const bool base = renderMapPlanFrame(request,false,m_planWires,&m_planWireFrame);
+				if (base) { m_planWireFrameScene = m_sceneRevision; }
+				const bool selected = m_selection.isEmpty() || renderMapPlanFrame(request,true,m_selectionWires,&m_selectionWireFrame);
+				if (base && selected) { m_planRenderPending = false; }
+				else {
+					retirePlanRender(); paintMapPlanFallback(painter,request,false);
+					if (!m_selection.isEmpty()) { paintMapPlanFallback(painter,request,true); }
+					updateAccessibleState();
+					return;
+				}
+			} else {
+				// Keep the failed request identity so incidental repaints do not
+				// repeatedly allocate; a new view/source retries the background path.
+				m_planRenderWorker->cancel(); m_planRenderPending = false;
+				paintMapPlanFallback(painter,request,false);
 				if (!m_selection.isEmpty()) { paintMapPlanFallback(painter,request,true); }
 				updateAccessibleState();
 				return;
 			}
-		} else {
-			// Keep the failed request identity so incidental repaints do not
-			// repeatedly allocate; a new view/source retries the background path.
-			m_planRenderWorker->cancel(); m_planRenderPending = false;
-			paintMapPlanFallback(painter,request,false);
-			if (!m_selection.isEmpty()) { paintMapPlanFallback(painter,request,true); }
-			updateAccessibleState();
-			return;
 		}
 	}
 	// Only frames from this scene/projection survive invalidation. A previous
@@ -3707,15 +3736,7 @@ void MapViewport::paintQuakeGeometry(QPainter& painter, const Palette& palette, 
 	// prepared. Source/visibility changes clear it; selection changes clear the
 	// highlight immediately, so retired objects cannot remain on screen.
 	const auto draw = [&](const MapPlanWireFrame& frame) {
-		if (frame.image.isNull()) { return; }
-		const double scale = m_zoom / frame.zoom;
-		const QSizeF target(frame.viewport.width() * scale, frame.viewport.height() * scale);
-		const QPointF offset(width() * 0.5 - target.width() * 0.5 + (frame.center.x() - m_worldCenter.x()) * m_zoom,
-			height() * 0.5 - target.height() * 0.5 - (frame.center.y() - m_worldCenter.y()) * m_zoom);
-		// Fractional device scales round physical image dimensions upward. Keep
-		// that extra coverage rather than squeezing it into the logical extent,
-		// which would move edges by a fraction of a pixel in odd-sized panes.
-		painter.drawImage(QRectF(offset - frame.pixelPhase * (scale / frame.pixelRatio),frame.image.deviceIndependentSize() * scale),frame.image);
+		paintCachedImage(painter, frame.image, frame.viewport, frame.center, frame.zoom, frame.pixelRatio, frame.pixelPhase);
 	};
 	draw(m_planWireFrame); if (!m_selection.isEmpty()) { draw(m_selectionWireFrame); }
 	updateAccessibleState();
@@ -3732,10 +3753,20 @@ void MapViewport::paintQuake(QPainter& painter, const Palette& palette)
 	paintQuakeGeometry(painter,palette,worldspawnId);
 
 	// Point entities: diamond markers so they cannot be mistaken for brushes.
+	const QRectF exposedBounds(m_paintExposed.isEmpty() ? rect() : m_paintExposed);
+	const QRectF diamondExposed = exposedBounds.adjusted(-8.0, -8.0, 8.0, 8.0);
+	const QRectF arrowExposed = exposedBounds.adjusted(-28.0, -28.0, 28.0, 28.0);
+	const QRectF labelExposed = exposedBounds.adjusted(-240.0, -48.0, 48.0, 48.0);
 	const QPen entityPen(palette.entity, 1.5);
-	painter.setPen(entityPen);
 	int labelsDrawn = 0;
-	QPolygonF diamond;
+	QVarLengthArray<QLineF, 512> diamondLines;
+	struct EntityOverlayItem {
+		const LevelMapEntity* entity = nullptr;
+		QPointF view;
+		bool drawArrow = false;
+		bool drawLabel = false;
+	};
+	QVarLengthArray<EntityOverlayItem, 128> entityOverlays;
 	for (const LevelMapEntity& entity : m_document.entities) {
 		if (!entity.origin.valid || entity.id == worldspawnId) {
 			continue;
@@ -3745,17 +3776,36 @@ void MapViewport::paintQuake(QPainter& painter, const Palette& palette)
 			continue;
 		}
 		const QPointF view = worldToView(point.x(), point.y());
-		diamond.clear();
-		diamond.append(QPointF(view.x(), view.y() - 5.0));
-		diamond.append(QPointF(view.x() + 5.0, view.y()));
-		diamond.append(QPointF(view.x(), view.y() + 5.0));
-		diamond.append(QPointF(view.x() - 5.0, view.y()));
-		painter.drawPolygon(diamond);
-		paintEntityHeadingArrow(painter, palette, entity, view);
-		if (m_showLabels && labelsDrawn < kMaxLabels && !entity.className.isEmpty()) {
-			paintEntityLabelPill(painter, palette, view, levelMapEntityViewportLabel(entity));
-			painter.setPen(entityPen);
+		const bool wantsLabel = m_showLabels && labelsDrawn < kMaxLabels && !entity.className.isEmpty();
+		if (wantsLabel) {
 			++labelsDrawn;
+		}
+		if (diamondExposed.contains(view)) {
+			const QPointF top(view.x(), view.y() - 5.0);
+			const QPointF right(view.x() + 5.0, view.y());
+			const QPointF bottom(view.x(), view.y() + 5.0);
+			const QPointF left(view.x() - 5.0, view.y());
+			diamondLines.append(QLineF(top, right));
+			diamondLines.append(QLineF(right, bottom));
+			diamondLines.append(QLineF(bottom, left));
+			diamondLines.append(QLineF(left, top));
+		}
+		const bool drawArrow = m_showEntityAngles && arrowExposed.contains(view);
+		const bool drawLabel = wantsLabel && labelExposed.contains(view);
+		if (drawArrow || drawLabel) {
+			entityOverlays.append({&entity, view, drawArrow, drawLabel});
+		}
+	}
+	if (!diamondLines.isEmpty()) {
+		painter.setPen(entityPen);
+		painter.drawLines(diamondLines.constData(), static_cast<int>(diamondLines.size()));
+	}
+	for (const EntityOverlayItem& item : entityOverlays) {
+		if (item.drawArrow) {
+			paintEntityHeadingArrow(painter, palette, *item.entity, item.view);
+		}
+		if (item.drawLabel) {
+			paintEntityLabelPill(painter, palette, item.view, levelMapEntityViewportLabel(*item.entity));
 		}
 	}
 	paintLightRadii(painter, palette);
@@ -3851,8 +3901,20 @@ void MapViewport::paintOverlay(QPainter& painter, const Palette& palette) const
 	if (m_hasDocument) {
 		PaintMeasurement hudMeasured(m_measurePainting,&m_paintStatistics.hudNs);
 		const auto tags = hudTags();
-		hud = layoutViewportHud(rect(),QFontMetricsF(viewportHudFont(font()),painter.device()),
-			tags.at(0).split(QStringLiteral("  %1  ").arg(QChar(0x00b7))),{tags.at(1)},layoutDirection());
+		const double devDpr = painter.device() ? painter.device()->devicePixelRatioF() : 1.0;
+		const QFont currentFont = font();
+		const Qt::LayoutDirection dir = layoutDirection();
+		if (m_cachedHudTags != tags || m_cachedHudRect != rect() || m_cachedHudFont != currentFont
+			|| m_cachedHudDirection != dir || !qFuzzyCompare(m_cachedHudDpr + 1.0, devDpr + 1.0)) {
+			m_cachedHudLayout = layoutViewportHud(rect(),QFontMetricsF(viewportHudFont(currentFont),painter.device()),
+				tags.at(0).split(QStringLiteral("  %1  ").arg(QChar(0x00b7))),{tags.at(1)},dir);
+			m_cachedHudTags = tags;
+			m_cachedHudRect = rect();
+			m_cachedHudFont = currentFont;
+			m_cachedHudDirection = dir;
+			m_cachedHudDpr = devDpr;
+		}
+		hud = m_cachedHudLayout;
 		// Under the markers, handles and tools, clear of the status tags.
 		paintGridCoordinates(painter,palette,hud);
 	}
@@ -3940,6 +4002,7 @@ void MapViewport::paintOverlay(QPainter& painter, const Palette& palette) const
 	}
 
 	if (hasFocus() || m_activePane) {
+		painter.setRenderHint(QPainter::Antialiasing, false);
 		painter.setBrush(Qt::NoBrush);
 		painter.setPen(QPen(palette.focus, 2.0, Qt::SolidLine));
 		painter.drawRect(QRectF(rect()).adjusted(1.5, 1.5, -1.5, -1.5));
@@ -4024,6 +4087,15 @@ QStringList MapViewport::hudTags() const
 
 void MapViewport::paintHud(QPainter& painter, const Palette& palette, const ViewportHudLayout& hud) const
 {
+	if (!m_paintExposed.isEmpty()) {
+		const bool hitsLeading = !hud.leading.bounds.isEmpty()
+			&& hud.leading.bounds.toAlignedRect().adjusted(-4, -4, 4, 4).intersects(m_paintExposed);
+		const bool hitsTrailing = !hud.trailing.bounds.isEmpty()
+			&& hud.trailing.bounds.toAlignedRect().adjusted(-4, -4, 4, 4).intersects(m_paintExposed);
+		if (!hitsLeading && !hitsTrailing) {
+			return;
+		}
+	}
 	PaintMeasurement measured(m_measurePainting,&m_paintStatistics.hudNs);
 	paintViewportHud(painter,rect(),font(),hud,layoutDirection(),
 		m_highContrast ? palette.text : palette.subtleText,palette.background,m_highContrast);
@@ -4136,10 +4208,12 @@ bool MapViewport::event(QEvent* event)
 	return QWidget::event(event);
 }
 
-void MapViewport::paintEvent(QPaintEvent*)
+void MapViewport::paintEvent(QPaintEvent* event)
 {
 	if (m_measurePainting) { m_paintStatistics = {}; }
 	PaintMeasurement measured(m_measurePainting,&m_paintStatistics.totalNs);
+	const QRect exposed = event && !event->rect().isEmpty() ? event->rect().intersected(rect()) : rect();
+	const QScopedValueRollback<QRect> exposedGuard(m_paintExposed, exposed);
 	Palette palette;
 	if (m_highContrast) {
 		const auto& current = currentStudioTheme();
@@ -4187,15 +4261,161 @@ void MapViewport::paintEvent(QPaintEvent*)
 	}
 
 	QPainter painter(this);
-	painter.setRenderHint(QPainter::Antialiasing, true);
-	painter.fillRect(rect(), palette.background);
-
 	if (!m_hasDocument) {
+		m_cameraBackdrop = {};
+		m_cameraBackdropValid = false;
+		painter.setRenderHint(QPainter::Antialiasing, true);
+		painter.fillRect(exposed, palette.background);
 		paintEmptyState(painter, palette);
 		paintOverlay(painter, palette);
 		return;
 	}
 
+	// Fast static-backdrop cache while the 3D camera marker is visible and the
+	// 2D pane itself is idle/settled: moving the 3D camera in a 4-view layout
+	// blits only the dirty marker patch instead of redrawing every entity and
+	// target link across three orthographic panes.
+	const auto device = viewportImageDevice(painter.deviceTransform());
+	const QSize backdropSize = device.pixelRatio > 0.0 ? viewportImageSize(size(), device.pixelRatio, device.pixelPhase) : QSize();
+	const bool canUseCameraBackdrop = m_cameraMarkerVisible && !backdropSize.isEmpty()
+		&& !m_planRenderPending && !m_overlayRenderPending
+		&& m_leakTrail.isEmpty() && m_portals.isEmpty() && m_healthHighlights.isEmpty() && m_texturedFaceKeys.isEmpty()
+		&& !m_dragging && !m_resizing && !m_shearing && !m_banding && !m_brushDrawing
+		&& !m_clipMode && !m_assembleTool && !m_drawMode && !m_shapeDrawMode && !m_makeSectorMode && !m_regionDrawMode
+		&& !m_dropActive && m_componentMode == ComponentMode::Off && !m_buildMode
+		&& (!m_objectGizmo || !m_objectGizmo->objectToolOn()) && m_hover.kind == LevelMapSelectionKind::None;
+	if (canUseCameraBackdrop) {
+		const QStringList tags = hudTags();
+		CameraBackdropKey key;
+		key.sceneRevision = m_sceneRevision;
+		key.selectionRevision = m_selectionRevision;
+		key.projection = m_projection;
+		key.worldCenter = m_worldCenter;
+		key.zoom = m_zoom;
+		key.gridSize = m_gridSize;
+		key.viewportSize = size();
+		key.pixelRatio = device.pixelRatio;
+		key.pixelPhase = device.pixelPhase;
+		key.highContrast = m_highContrast;
+		key.activePane = m_activePane;
+		key.focused = hasFocus();
+		key.showGrid = m_showGrid;
+		key.showThings = m_showThings;
+		key.showSectorFill = m_showSectorFill;
+		key.showVertices = m_showVertices;
+		key.showLabels = m_showLabels;
+		key.showGridCoordinates = m_showGridCoordinates;
+		key.showBlockGrid = m_showBlockGrid;
+		key.showSoftBounds = m_showSoftBounds;
+		key.showLightRadii = m_showLightRadii;
+		key.showEntityAngles = m_showEntityAngles;
+		key.showTargetLinks = m_showTargetLinks;
+		key.showLinkedGroups = m_showLinkedGroups;
+		key.hasRegion = m_hasRegion;
+		key.regionBox = m_regionBox;
+		key.hasCameraBrushDraft = m_hasCameraBrushDraft;
+		key.cameraBrushDraft = m_cameraBrushDraft;
+		key.planKey = m_planWireFrame.image.cacheKey();
+		key.selKey = m_selectionWireFrame.image.cacheKey();
+		key.gridKey = m_gridFrame.image.cacheKey();
+		key.overlayKey = m_overlayFrame.members.cacheKey();
+		key.bgColor = palette.background.rgba();
+		key.brushColor = palette.brush.rgba();
+		key.entityColor = palette.entity.rgba();
+		key.selColor = palette.selection.rgba();
+		key.direction = layoutDirection();
+		key.font = font();
+		key.hudTags = tags;
+
+		const auto ensureHud = [&](QPaintDevice* paintDev) {
+			const double devDpr = paintDev ? paintDev->devicePixelRatioF() : 1.0;
+			if (m_cachedHudTags != tags || m_cachedHudRect != rect() || m_cachedHudFont != key.font
+				|| m_cachedHudDirection != key.direction || !qFuzzyCompare(m_cachedHudDpr + 1.0, devDpr + 1.0)) {
+				m_cachedHudLayout = layoutViewportHud(rect(), QFontMetricsF(viewportHudFont(key.font), paintDev),
+					tags.at(0).split(QStringLiteral("  %1  ").arg(QChar(0x00b7))), {tags.at(1)}, key.direction);
+				m_cachedHudTags = tags;
+				m_cachedHudRect = rect();
+				m_cachedHudFont = key.font;
+				m_cachedHudDirection = key.direction;
+				m_cachedHudDpr = devDpr;
+			}
+		};
+
+		bool backdropReady = m_cameraBackdropValid && m_cameraBackdropKey == key && m_cameraBackdrop.size() == backdropSize;
+		if (!backdropReady) {
+			prepareOverlays(painter, palette);
+			if (!m_planRenderPending && !m_overlayRenderPending) {
+				QImage backdrop(backdropSize, QImage::Format_ARGB32_Premultiplied);
+				if (!backdrop.isNull()) {
+					backdrop.setDevicePixelRatio(device.pixelRatio);
+					const QScopedValueRollback<QRect> fullExposed(m_paintExposed, rect());
+					QPainter bp(&backdrop);
+					bp.setFont(key.font);
+					bp.translate(device.pixelPhase / device.pixelRatio);
+					bp.setRenderHint(QPainter::Antialiasing, true);
+					bp.fillRect(rect(), palette.background);
+					if (m_showGrid || drawsBlockGrid()) {
+						PaintMeasurement grid(m_measurePainting, &m_paintStatistics.gridNs);
+						paintGrid(bp, palette);
+					}
+					paintSoftBounds(bp, palette);
+					{
+						PaintMeasurement geometry(m_measurePainting, &m_paintStatistics.geometryNs);
+						if (documentIsDoom(m_document)) {
+							paintDoom(bp, palette);
+							paintTagLinks(bp, palette);
+						} else {
+							paintTargetLinks(bp, palette);
+							paintQuake(bp, palette);
+							paintLinkedGroups(bp, palette);
+						}
+					}
+					ensureHud(&backdrop);
+					paintGridCoordinates(bp, palette, m_cachedHudLayout);
+					paintSelectionMarkers(bp, palette, m_cachedHudLayout);
+					paintResizeHandles(bp, palette);
+					paintRegion(bp, palette);
+					bp.end();
+					if (!m_planRenderPending && !m_overlayRenderPending) {
+						key.planKey = m_planWireFrame.image.cacheKey();
+						key.selKey = m_selectionWireFrame.image.cacheKey();
+						key.gridKey = m_gridFrame.image.cacheKey();
+						key.overlayKey = m_overlayFrame.members.cacheKey();
+						m_cameraBackdrop = std::move(backdrop);
+						m_cameraBackdropKey = std::move(key);
+						m_cameraBackdropValid = true;
+						backdropReady = true;
+					}
+				}
+			}
+		}
+		if (backdropReady) {
+			ensureHud(painter.device());
+			painter.setRenderHint(QPainter::Antialiasing, false);
+			painter.setRenderHint(QPainter::SmoothPixmapTransform, false);
+			painter.setCompositionMode(QPainter::CompositionMode_Source);
+			painter.drawImage(-device.pixelPhase / device.pixelRatio, m_cameraBackdrop);
+			painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
+			painter.setRenderHint(QPainter::Antialiasing, true);
+			{
+				PaintMeasurement measured(m_measurePainting, &m_paintStatistics.overlayNs);
+				paintCameraMarker(painter, palette);
+				paintHud(painter, palette, m_cachedHudLayout);
+				if (hasFocus() || m_activePane) {
+					painter.setRenderHint(QPainter::Antialiasing, false);
+					painter.setBrush(Qt::NoBrush);
+					painter.setPen(QPen(palette.focus, 2.0, Qt::SolidLine));
+					painter.drawRect(QRectF(rect()).adjusted(1.5, 1.5, -1.5, -1.5));
+					painter.setPen(QPen(palette.background, 1.0, Qt::DashLine));
+					painter.drawRect(QRectF(rect()).adjusted(1.5, 1.5, -1.5, -1.5));
+				}
+			}
+			return;
+		}
+	}
+
+	painter.setRenderHint(QPainter::Antialiasing, true);
+	painter.fillRect(exposed, palette.background);
 	prepareOverlays(painter,palette);
 
 	if (m_showGrid || drawsBlockGrid()) {
@@ -4237,6 +4457,7 @@ void MapViewport::paintTargetLinks(QPainter& painter, const Palette& palette) co
 		}
 		return worldToView(world.x(), world.y());
 	};
+	const QRectF exposedBounds(m_paintExposed.isEmpty() ? rect() : m_paintExposed);
 	painter.save();
 	painter.setRenderHint(QPainter::Antialiasing, true);
 	for (const LevelMapTargetLink& link : m_targetLinks) {
@@ -4246,6 +4467,11 @@ void MapViewport::paintTargetLinks(QPainter& painter, const Palette& palette) co
 		}
 		const QPointF from = endPoint(link.sourceEntityId, link.from);
 		const QPointF to = endPoint(link.targetEntityId, link.to);
+		const QRectF linkBox = minMaxRect(std::min(from.x(), to.x()) - 12.0, std::min(from.y(), to.y()) - 12.0,
+			std::max(from.x(), to.x()) + 12.0, std::max(from.y(), to.y()) + 12.0);
+		if (!rectsOverlap(linkBox, exposedBounds)) {
+			continue;
+		}
 		const QPointF span = to - from;
 		const double length = std::hypot(span.x(), span.y());
 		if (length < 12.0) {
@@ -5631,6 +5857,23 @@ void MapViewport::setControlsHelp(const QString& text)
 	setAccessibleDescription(accessibleSummary());
 }
 
+QRect MapViewport::cameraMarkerBounds(const LevelMapVec3& position) const
+{
+	const QPointF at = mapViewportProjectPoint(m_projection, position);
+	const QPointF view = worldToView(at.x(), at.y());
+	if (!std::isfinite(view.x()) || !std::isfinite(view.y())) {
+		return {};
+	}
+	const QFontMetrics metrics(font());
+	const int labelW = std::max(80, metrics.horizontalAdvance(tr("Camera")) + 24);
+	const int labelH = std::max(28, metrics.height() + 16);
+	const int cx = static_cast<int>(std::floor(view.x()));
+	const int cy = static_cast<int>(std::floor(view.y()));
+	const QRect cone(cx - 44, cy - 44, 89, 89);
+	const QRect label(cx, cy - 8 - labelH, labelW, labelH + 16);
+	return (cone | label).intersected(rect());
+}
+
 void MapViewport::setCameraMarker(bool visible, const LevelMapVec3& position, double yawDegrees, double pitchDegrees, double fieldOfViewDegrees)
 {
 	const bool changed = visible != m_cameraMarkerVisible
@@ -5638,13 +5881,18 @@ void MapViewport::setCameraMarker(bool visible, const LevelMapVec3& position, do
 			&& (!qFuzzyCompare(position.x + 1.0, m_cameraPosition.x + 1.0) || !qFuzzyCompare(position.y + 1.0, m_cameraPosition.y + 1.0)
 				|| !qFuzzyCompare(position.z + 1.0, m_cameraPosition.z + 1.0) || !qFuzzyCompare(yawDegrees + 1.0, m_cameraYaw + 1.0)
 				|| !qFuzzyCompare(pitchDegrees + 1.0, m_cameraPitch + 1.0) || !qFuzzyCompare(fieldOfViewDegrees + 1.0, m_cameraFov + 1.0)));
+	const QRect oldDirty = (changed && m_hasDocument && m_cameraMarkerVisible) ? cameraMarkerBounds(m_cameraPosition) : QRect();
 	m_cameraMarkerVisible = visible;
 	m_cameraPosition = position;
 	m_cameraYaw = yawDegrees;
 	m_cameraPitch = pitchDegrees;
 	m_cameraFov = fieldOfViewDegrees;
-	if (changed) {
-		update();
+	if (changed && m_hasDocument) {
+		const QRect newDirty = visible ? cameraMarkerBounds(position) : QRect();
+		const QRect dirty = oldDirty | newDirty;
+		if (!dirty.isEmpty()) {
+			update(dirty);
+		}
 	}
 }
 

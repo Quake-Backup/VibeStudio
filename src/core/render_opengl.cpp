@@ -174,8 +174,17 @@ private:
 	GLuint uploadTexture(const GpuTextureData& data, qint64* bytes);
 	GLuint acquireTarget(GpuFormat format, QSize size);
 	void releaseTargets();
+	void forgetFramebuffers(GLuint texture);
+	GLuint cachedFramebuffer(const std::array<GLuint, kGpuMaxColorTargets>& colors, GLuint depth, bool forReadback, QString* detail);
 	void evictCaches();
 	bool readTarget(GLuint texture, GpuFormat format, QSize size, GpuReadback* output, QString* detail);
+
+	struct FramebufferEntry {
+		std::array<GLuint, kGpuMaxColorTargets> colors {};
+		GLuint depth = 0;
+		bool forReadback = false;
+		GLuint fbo = 0;
+	};
 
 	QOffscreenSurface* m_surface = nullptr;
 	std::unique_ptr<QOpenGLContext> m_context;
@@ -184,14 +193,17 @@ private:
 	bool m_rgba16 = false;
 	GLint m_uniformAlignment = 256;
 	GLuint m_vao = 0;
-	GLuint m_framebuffer = 0;
 	GLuint m_uniformBuffer = 0;
+	qsizetype m_uniformCapacity = 0;
+	QByteArray m_uniformStaging;
 	GLuint m_white = 0;
 	std::vector<Program> m_programs;
 	QHash<quint32, GLuint> m_samplers;
+	std::vector<FramebufferEntry> m_fbos;
 	std::vector<Target> m_targets;
 	std::map<std::pair<quint64, quint64>, CachedTexture> m_textures;
 	std::map<std::pair<quint64, quint64>, CachedBuffer> m_buffers;
+	qint64 m_cachedBytes = 0;
 	quint64 m_frame = 0;
 	int m_enabledAttributes = 0;
 };
@@ -261,7 +273,6 @@ bool OpenGLDevice::startDevice(RenderDeviceInfo* info)
 	m_gl->glGetIntegerv(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, &m_uniformAlignment);
 	m_uniformAlignment = std::max<GLint>(m_uniformAlignment, 16);
 	m_gl->glGenVertexArrays(1, &m_vao);
-	m_gl->glGenFramebuffers(1, &m_framebuffer);
 	m_gl->glGenBuffers(1, &m_uniformBuffer);
 	m_gl->glGenTextures(1, &m_white);
 	m_gl->glBindTexture(GL_TEXTURE_2D, m_white);
@@ -303,17 +314,23 @@ void OpenGLDevice::stopDevice()
 		for (auto& [key, buffer] : m_buffers) {
 			m_gl->glDeleteBuffers(1, &buffer.buffer);
 		}
+		for (FramebufferEntry& entry : m_fbos) {
+			m_gl->glDeleteFramebuffers(1, &entry.fbo);
+		}
 		m_gl->glDeleteTextures(1, &m_white);
 		m_gl->glDeleteBuffers(1, &m_uniformBuffer);
-		m_gl->glDeleteFramebuffers(1, &m_framebuffer);
 		m_gl->glDeleteVertexArrays(1, &m_vao);
 		m_context->doneCurrent();
 	}
 	m_programs.clear();
 	m_samplers.clear();
+	m_fbos.clear();
 	m_targets.clear();
 	m_textures.clear();
 	m_buffers.clear();
+	m_cachedBytes = 0;
+	m_uniformCapacity = 0;
+	m_uniformStaging.clear();
 	m_context.reset();
 	m_gl = nullptr;
 }
@@ -508,14 +525,76 @@ GLuint OpenGLDevice::acquireTarget(GpuFormat format, QSize size)
 	return target.texture;
 }
 
+void OpenGLDevice::forgetFramebuffers(GLuint texture)
+{
+	for (auto it = m_fbos.begin(); it != m_fbos.end();) {
+		bool used = it->depth == texture;
+		for (int slot = 0; !used && slot < kGpuMaxColorTargets; ++slot) {
+			used = it->colors[size_t(slot)] == texture;
+		}
+		if (used) {
+			m_gl->glDeleteFramebuffers(1, &it->fbo);
+			it = m_fbos.erase(it);
+		} else {
+			++it;
+		}
+	}
+}
+
+GLuint OpenGLDevice::cachedFramebuffer(const std::array<GLuint, kGpuMaxColorTargets>& colors, GLuint depth, bool forReadback, QString* detail)
+{
+	for (const FramebufferEntry& entry : m_fbos) {
+		if (entry.forReadback == forReadback && entry.depth == depth && entry.colors == colors) {
+			return entry.fbo;
+		}
+	}
+	GLuint fbo = 0;
+	m_gl->glGenFramebuffers(1, &fbo);
+	m_gl->glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+	GLenum drawBuffers[kGpuMaxColorTargets] = {GL_NONE, GL_NONE, GL_NONE, GL_NONE};
+	int bufferCount = 0;
+	for (int slot = 0; slot < kGpuMaxColorTargets; ++slot) {
+		m_gl->glFramebufferTexture2D(GL_FRAMEBUFFER, GLenum(GL_COLOR_ATTACHMENT0 + slot), GL_TEXTURE_2D, colors[size_t(slot)], 0);
+		if (colors[size_t(slot)] != 0) {
+			drawBuffers[slot] = GLenum(GL_COLOR_ATTACHMENT0 + slot);
+			bufferCount = slot + 1;
+		}
+	}
+	m_gl->glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, depth, 0);
+	if (forReadback) {
+		m_gl->glReadBuffer(colors[0] != 0 ? GL_COLOR_ATTACHMENT0 : GL_NONE);
+	} else {
+		m_gl->glDrawBuffers(std::max(1, bufferCount), drawBuffers);
+	}
+	const GLenum status = m_gl->glCheckFramebufferStatus(GL_FRAMEBUFFER);
+	if (status != GL_FRAMEBUFFER_COMPLETE) {
+		m_gl->glDeleteFramebuffers(1, &fbo);
+		if (detail) {
+			*detail = forReadback ? QStringLiteral("read-back framebuffer incomplete")
+								  : QStringLiteral("framebuffer status 0x%1").arg(status, 0, 16);
+		}
+		return 0;
+	}
+	m_fbos.push_back({colors, depth, forReadback, fbo});
+	return fbo;
+}
+
 void OpenGLDevice::releaseTargets()
 {
+	bool anyIdle = false;
 	for (Target& target : m_targets) {
 		target.inUse = false;
+		if (m_frame - target.lastUsed > kTargetIdleFrames) {
+			anyIdle = true;
+		}
+	}
+	if (!anyIdle && int(m_targets.size()) <= kTargetPoolLimit) {
+		return;
 	}
 	// Drop targets left over from old view sizes.
 	std::sort(m_targets.begin(), m_targets.end(), [](const Target& a, const Target& b) { return a.lastUsed > b.lastUsed; });
 	while (!m_targets.empty() && (int(m_targets.size()) > kTargetPoolLimit || m_frame - m_targets.back().lastUsed > kTargetIdleFrames)) {
+		forgetFramebuffers(m_targets.back().texture);
 		m_gl->glDeleteTextures(1, &m_targets.back().texture);
 		m_targets.pop_back();
 	}
@@ -523,14 +602,10 @@ void OpenGLDevice::releaseTargets()
 
 void OpenGLDevice::evictCaches()
 {
-	qint64 total = 0;
-	for (const auto& [key, texture] : m_textures) {
-		total += texture.bytes;
+	if (m_cachedBytes <= kCacheBudgetBytes) {
+		return;
 	}
-	for (const auto& [key, buffer] : m_buffers) {
-		total += buffer.bytes;
-	}
-	while (total > kCacheBudgetBytes) {
+	while (m_cachedBytes > kCacheBudgetBytes) {
 		// The least recently used upload, of either kind, not used this frame.
 		auto oldestTexture = m_textures.end();
 		auto oldestBuffer = m_buffers.end();
@@ -548,11 +623,11 @@ void OpenGLDevice::evictCaches()
 			break;
 		}
 		if (oldestBuffer == m_buffers.end() || (oldestTexture != m_textures.end() && oldestTexture->second.lastUsed <= oldestBuffer->second.lastUsed)) {
-			total -= oldestTexture->second.bytes;
+			m_cachedBytes -= oldestTexture->second.bytes;
 			m_gl->glDeleteTextures(1, &oldestTexture->second.texture);
 			m_textures.erase(oldestTexture);
 		} else {
-			total -= oldestBuffer->second.bytes;
+			m_cachedBytes -= oldestBuffer->second.bytes;
 			m_gl->glDeleteBuffers(1, &oldestBuffer->second.buffer);
 			m_buffers.erase(oldestBuffer);
 		}
@@ -566,6 +641,7 @@ void OpenGLDevice::releaseOwnerOnDevice(quint64 owner)
 	}
 	for (auto it = m_textures.begin(); it != m_textures.end();) {
 		if (it->first.first == owner) {
+			m_cachedBytes -= it->second.bytes;
 			m_gl->glDeleteTextures(1, &it->second.texture);
 			it = m_textures.erase(it);
 		} else {
@@ -574,6 +650,7 @@ void OpenGLDevice::releaseOwnerOnDevice(quint64 owner)
 	}
 	for (auto it = m_buffers.begin(); it != m_buffers.end();) {
 		if (it->first.first == owner) {
+			m_cachedBytes -= it->second.bytes;
 			m_gl->glDeleteBuffers(1, &it->second.buffer);
 			it = m_buffers.erase(it);
 		} else {
@@ -587,26 +664,22 @@ bool OpenGLDevice::readTarget(GLuint texture, GpuFormat format, QSize size, GpuR
 	const int width = size.width();
 	const int height = size.height();
 	const qsizetype pixels = qsizetype(width) * height;
-	m_gl->glBindFramebuffer(GL_FRAMEBUFFER, m_framebuffer);
-	for (int slot = 0; slot < kGpuMaxColorTargets; ++slot) {
-		m_gl->glFramebufferTexture2D(GL_FRAMEBUFFER, GLenum(GL_COLOR_ATTACHMENT0 + slot), GL_TEXTURE_2D, 0, 0);
-	}
-	m_gl->glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, 0, 0);
+	std::array<GLuint, kGpuMaxColorTargets> colors {};
+	GLuint depth = 0;
 	if (format == GpuFormat::Depth32) {
 		if (m_es) {
 			*detail = QStringLiteral("OpenGL ES cannot read depth back");
 			return false;
 		}
-		m_gl->glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, texture, 0);
-		m_gl->glReadBuffer(GL_NONE);
+		depth = texture;
 	} else {
-		m_gl->glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
-		m_gl->glReadBuffer(GL_COLOR_ATTACHMENT0);
+		colors[0] = texture;
 	}
-	if (m_gl->glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
-		*detail = QStringLiteral("read-back framebuffer incomplete");
+	const GLuint fbo = cachedFramebuffer(colors, depth, true, detail);
+	if (!fbo) {
 		return false;
 	}
+	m_gl->glBindFramebuffer(GL_FRAMEBUFFER, fbo);
 	output->format = format;
 	output->size = size;
 	switch (format) {
@@ -686,6 +759,7 @@ GpuFrameResult OpenGLDevice::renderFrame(const GpuFrame& frame, const std::atomi
 		textures[size_t(index)] = id;
 		if (data.cacheKey != 0) {
 			m_textures[{frame.owner, data.cacheKey}] = {id, bytes, m_frame};
+			m_cachedBytes += bytes;
 		} else {
 			transientTextures.push_back(id);
 		}
@@ -702,6 +776,7 @@ GpuFrameResult OpenGLDevice::renderFrame(const GpuFrame& frame, const std::atomi
 				continue;
 			}
 			if (found != m_buffers.end()) {
+				m_cachedBytes -= found->second.bytes;
 				gl.glDeleteBuffers(1, &found->second.buffer);
 				m_buffers.erase(found);
 			}
@@ -713,6 +788,7 @@ GpuFrameResult OpenGLDevice::renderFrame(const GpuFrame& frame, const std::atomi
 		buffers[size_t(index)] = id;
 		if (data.cacheKey != 0) {
 			m_buffers[{frame.owner, data.cacheKey}] = {id, data.bytes.size(), m_frame};
+			m_cachedBytes += data.bytes.size();
 		} else {
 			transientBuffers.push_back(id);
 		}
@@ -733,9 +809,9 @@ GpuFrameResult OpenGLDevice::renderFrame(const GpuFrame& frame, const std::atomi
 		targets[size_t(index)] = acquireTarget(frame.targets.at(index).format, targetSize(frame, index));
 	}
 
-	// Every draw's uniforms in one buffer, bound by range.
+	// Every draw's uniforms in one buffer, packed without per-draw allocations.
 	std::vector<std::vector<qint64>> uniformOffsets(size_t(frame.passes.size()));
-	QByteArray uniforms;
+	qsizetype uniformTotal = 0;
 	for (int passIndex = 0; passIndex < frame.passes.size(); ++passIndex) {
 		const GpuPass& pass = frame.passes.at(passIndex);
 		auto& offsets = uniformOffsets[size_t(passIndex)];
@@ -746,17 +822,44 @@ GpuFrameResult OpenGLDevice::renderFrame(const GpuFrame& frame, const std::atomi
 			if (program->uniformBytes <= 0) {
 				continue;
 			}
-			const qint64 aligned = (uniforms.size() + m_uniformAlignment - 1) / m_uniformAlignment * m_uniformAlignment;
-			uniforms.append(QByteArray(aligned - uniforms.size(), '\0'));
-			offsets[size_t(drawIndex)] = uniforms.size();
-			uniforms.append(paddedUniforms(draw, program->uniformBytes));
+			uniformTotal = (uniformTotal + m_uniformAlignment - 1) / m_uniformAlignment * m_uniformAlignment;
+			offsets[size_t(drawIndex)] = uniformTotal;
+			uniformTotal += program->uniformBytes;
+		}
+	}
+	if (m_uniformStaging.size() < uniformTotal) {
+		m_uniformStaging.resize(uniformTotal);
+	}
+	char* uniformDst = m_uniformStaging.data();
+	for (int passIndex = 0; passIndex < frame.passes.size(); ++passIndex) {
+		const GpuPass& pass = frame.passes.at(passIndex);
+		for (int drawIndex = 0; drawIndex < pass.draws.size(); ++drawIndex) {
+			const qint64 offset = uniformOffsets[size_t(passIndex)][size_t(drawIndex)];
+			if (offset < 0) {
+				continue;
+			}
+			const GpuDraw& draw = pass.draws.at(drawIndex);
+			const int programBytes = gpuProgramInfo(draw.program)->uniformBytes;
+			const qsizetype copyBytes = std::min<qsizetype>(draw.uniforms.size(), programBytes);
+			if (copyBytes > 0) {
+				std::memcpy(uniformDst + offset, draw.uniforms.constData(), size_t(copyBytes));
+			}
+			if (copyBytes < programBytes) {
+				std::memset(uniformDst + offset + copyBytes, 0, size_t(programBytes - copyBytes));
+			}
 		}
 	}
 	gl.glBindBuffer(GL_UNIFORM_BUFFER, m_uniformBuffer);
-	gl.glBufferData(GL_UNIFORM_BUFFER, std::max<qsizetype>(uniforms.size(), 16), uniforms.isEmpty() ? nullptr : uniforms.constData(), GL_STREAM_DRAW);
+	const qsizetype uploadBytes = std::max<qsizetype>(uniformTotal, 16);
+	if (uploadBytes > m_uniformCapacity) {
+		m_uniformCapacity = uploadBytes + uploadBytes / 2;
+		gl.glBufferData(GL_UNIFORM_BUFFER, m_uniformCapacity, nullptr, GL_STREAM_DRAW);
+	}
+	if (uniformTotal > 0) {
+		gl.glBufferSubData(GL_UNIFORM_BUFFER, 0, uniformTotal, m_uniformStaging.constData());
+	}
 
 	gl.glBindVertexArray(m_vao);
-	gl.glBindFramebuffer(GL_FRAMEBUFFER, m_framebuffer);
 	gl.glDisable(GL_DITHER);
 	for (int passIndex = 0; passIndex < frame.passes.size(); ++passIndex) {
 		if (cancelled && cancelled->load()) {
@@ -766,27 +869,26 @@ GpuFrameResult OpenGLDevice::renderFrame(const GpuFrame& frame, const std::atomi
 		}
 		const GpuPass& pass = frame.passes.at(passIndex);
 		QSize passSize;
-		GLenum drawBuffers[kGpuMaxColorTargets] = {GL_NONE, GL_NONE, GL_NONE, GL_NONE};
-		int bufferCount = 0;
+		std::array<GLuint, kGpuMaxColorTargets> colorTextures {};
 		for (int slot = 0; slot < kGpuMaxColorTargets; ++slot) {
 			const int target = pass.colors[size_t(slot)];
-			gl.glFramebufferTexture2D(GL_FRAMEBUFFER, GLenum(GL_COLOR_ATTACHMENT0 + slot), GL_TEXTURE_2D, target >= 0 ? targets[size_t(target)] : 0, 0);
 			if (target >= 0) {
-				drawBuffers[slot] = GLenum(GL_COLOR_ATTACHMENT0 + slot);
-				bufferCount = slot + 1;
+				colorTextures[size_t(slot)] = targets[size_t(target)];
 				passSize = targetSize(frame, target);
 			}
 		}
-		gl.glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, pass.depth >= 0 ? targets[size_t(pass.depth)] : 0, 0);
+		const GLuint depthTexture = pass.depth >= 0 ? targets[size_t(pass.depth)] : 0;
 		if (pass.depth >= 0) {
 			passSize = targetSize(frame, pass.depth);
 		}
-		gl.glDrawBuffers(std::max(1, bufferCount), drawBuffers);
-		const GLenum status = gl.glCheckFramebufferStatus(GL_FRAMEBUFFER);
-		if (status != GL_FRAMEBUFFER_COMPLETE) {
+		QString fboDetail;
+		const GLuint fbo = cachedFramebuffer(colorTextures, depthTexture, false, &fboDetail);
+		if (!fbo) {
 			cleanUp();
-			return failWith(QCoreApplication::translate("SlopStudioRendering", "The OpenGL driver cannot render this view's images."), QStringLiteral("pass %1: framebuffer status 0x%2").arg(passIndex).arg(status, 0, 16));
+			return failWith(QCoreApplication::translate("SlopStudioRendering", "The OpenGL driver cannot render this view's images."),
+				QStringLiteral("pass %1: %2").arg(passIndex).arg(fboDetail));
 		}
+		gl.glBindFramebuffer(GL_FRAMEBUFFER, fbo);
 		gl.glViewport(0, 0, passSize.width(), passSize.height());
 		gl.glDisable(GL_SCISSOR_TEST);
 		gl.glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
@@ -808,6 +910,17 @@ GpuFrameResult OpenGLDevice::renderFrame(const GpuFrame& frame, const std::atomi
 			const GLfloat depth = pass.clearDepth;
 			gl.glClearBufferfv(GL_DEPTH, 0, &depth);
 		}
+		int boundProgram = -1;
+		bool hasState = false;
+		GpuState boundState;
+		bool scissorEnabled = false;
+		QRect boundScissor;
+		std::array<GLuint, kGpuMaxTextures> boundTex {};
+		std::array<GLuint, kGpuMaxTextures> boundSampler {};
+		std::array<bool, kGpuMaxTextures> texValid {};
+		int boundVboProgram = -1;
+		std::array<GLuint, 2> boundVbo {};
+		std::array<qint64, 2> boundVboOffset {};
 		for (int drawIndex = 0; drawIndex < pass.draws.size(); ++drawIndex) {
 			const GpuDraw& draw = pass.draws.at(drawIndex);
 			if (draw.count <= 0) {
@@ -819,36 +932,65 @@ GpuFrameResult OpenGLDevice::renderFrame(const GpuFrame& frame, const std::atomi
 				return failWith(QCoreApplication::translate("SlopStudioRendering", "The OpenGL driver could not build one of SlopStudio's shaders."), error);
 			}
 			const GpuProgramInfo* program = gpuProgramInfo(draw.program);
-			gl.glUseProgram(m_programs[size_t(draw.program)].id);
+			if (draw.program != boundProgram) {
+				gl.glUseProgram(m_programs[size_t(draw.program)].id);
+				boundProgram = draw.program;
+			}
 			const GpuState& state = draw.state;
-			if (state.blend) {
-				gl.glEnable(GL_BLEND);
-				gl.glBlendFuncSeparate(blendFactor(state.sourceColor), blendFactor(state.destinationColor), blendFactor(state.sourceAlpha),
-					blendFactor(state.destinationAlpha));
-				gl.glBlendEquation(GL_FUNC_ADD);
-			} else {
-				gl.glDisable(GL_BLEND);
+			if (!hasState || !(state == boundState)) {
+				if (!hasState || state.blend != boundState.blend || (state.blend
+					&& (state.sourceColor != boundState.sourceColor || state.destinationColor != boundState.destinationColor
+						|| state.sourceAlpha != boundState.sourceAlpha || state.destinationAlpha != boundState.destinationAlpha))) {
+					if (state.blend) {
+						gl.glEnable(GL_BLEND);
+						gl.glBlendFuncSeparate(blendFactor(state.sourceColor), blendFactor(state.destinationColor), blendFactor(state.sourceAlpha),
+							blendFactor(state.destinationAlpha));
+						gl.glBlendEquation(GL_FUNC_ADD);
+					} else {
+						gl.glDisable(GL_BLEND);
+					}
+				}
+				const bool depthTest = state.depthTest && pass.depth >= 0;
+				const bool prevDepthTest = hasState && boundState.depthTest && pass.depth >= 0;
+				if (!hasState || depthTest != prevDepthTest || (depthTest && state.depthCompare != boundState.depthCompare)) {
+					if (depthTest) {
+						gl.glEnable(GL_DEPTH_TEST);
+						gl.glDepthFunc(compareFunction(state.depthCompare));
+					} else {
+						gl.glDisable(GL_DEPTH_TEST);
+					}
+				}
+				const bool depthWrite = state.depthWrite && pass.depth >= 0;
+				if (!hasState || depthWrite != (boundState.depthWrite && pass.depth >= 0)) {
+					gl.glDepthMask(depthWrite ? GL_TRUE : GL_FALSE);
+				}
+				if (!hasState || state.cull != boundState.cull) {
+					if (state.cull == GpuCull::None) {
+						gl.glDisable(GL_CULL_FACE);
+					} else {
+						gl.glEnable(GL_CULL_FACE);
+						gl.glCullFace(state.cull == GpuCull::Back ? GL_BACK : GL_FRONT);
+						gl.glFrontFace(GL_CW);
+					}
+				}
+				if (!hasState || state.colorMask != boundState.colorMask) {
+					gl.glColorMask((state.colorMask & 1) != 0, (state.colorMask & 2) != 0, (state.colorMask & 4) != 0, (state.colorMask & 8) != 0);
+				}
+				boundState = state;
+				hasState = true;
 			}
-			if (state.depthTest && pass.depth >= 0) {
-				gl.glEnable(GL_DEPTH_TEST);
-				gl.glDepthFunc(compareFunction(state.depthCompare));
-			} else {
-				gl.glDisable(GL_DEPTH_TEST);
-			}
-			gl.glDepthMask(state.depthWrite && pass.depth >= 0 ? GL_TRUE : GL_FALSE);
-			if (state.cull == GpuCull::None) {
-				gl.glDisable(GL_CULL_FACE);
-			} else {
-				gl.glEnable(GL_CULL_FACE);
-				gl.glCullFace(state.cull == GpuCull::Back ? GL_BACK : GL_FRONT);
-				gl.glFrontFace(GL_CW);
-			}
-			gl.glColorMask((state.colorMask & 1) != 0, (state.colorMask & 2) != 0, (state.colorMask & 4) != 0, (state.colorMask & 8) != 0);
 			if (!draw.scissor.isEmpty()) {
-				gl.glEnable(GL_SCISSOR_TEST);
-				gl.glScissor(draw.scissor.x(), draw.scissor.y(), draw.scissor.width(), draw.scissor.height());
-			} else {
+				if (!scissorEnabled) {
+					gl.glEnable(GL_SCISSOR_TEST);
+					scissorEnabled = true;
+				}
+				if (draw.scissor != boundScissor) {
+					gl.glScissor(draw.scissor.x(), draw.scissor.y(), draw.scissor.width(), draw.scissor.height());
+					boundScissor = draw.scissor;
+				}
+			} else if (scissorEnabled) {
 				gl.glDisable(GL_SCISSOR_TEST);
+				scissorEnabled = false;
 			}
 			const qint64 uniformOffset = uniformOffsets[size_t(passIndex)][size_t(drawIndex)];
 			if (uniformOffset >= 0) {
@@ -865,57 +1007,74 @@ GpuFrameResult OpenGLDevice::renderFrame(const GpuFrame& frame, const std::atomi
 					const GpuFormat format = frame.targets.at(ref.index).format;
 					filterable = format == GpuFormat::Rgba8 || format == GpuFormat::Rgba16;
 				}
-				gl.glActiveTexture(GLenum(GL_TEXTURE0 + slot));
-				gl.glBindTexture(GL_TEXTURE_2D, texture);
-				gl.glBindSampler(GLuint(slot), sampler(ref.sampler, filterable));
-			}
-			// Attribute arrays for this program's bindings.
-			int enabled = 0;
-			for (int slot = 0; slot < 2; ++slot) {
-				const GpuVertexBinding& binding = program->bindings[size_t(slot)];
-				if (binding.stride <= 0) {
-					continue;
+				const GLuint samp = sampler(ref.sampler, filterable);
+				if (!texValid[size_t(slot)] || boundTex[size_t(slot)] != texture || boundSampler[size_t(slot)] != samp) {
+					gl.glActiveTexture(GLenum(GL_TEXTURE0 + slot));
+					gl.glBindTexture(GL_TEXTURE_2D, texture);
+					gl.glBindSampler(GLuint(slot), samp);
+					boundTex[size_t(slot)] = texture;
+					boundSampler[size_t(slot)] = samp;
+					texValid[size_t(slot)] = true;
 				}
-				const GpuBufferRef& ref = draw.vertexBuffers[size_t(slot)];
-				gl.glBindBuffer(GL_ARRAY_BUFFER, buffers[size_t(ref.buffer)]);
-				for (int a = 0; a < binding.attributeCount; ++a) {
-					const GpuVertexAttribute& attribute = binding.attributes[size_t(a)];
-					const auto* offset = reinterpret_cast<const void*>(quintptr(ref.offset + attribute.offset));
-					const GLuint location = GLuint(attribute.location);
-					gl.glEnableVertexAttribArray(location);
-					enabled |= 1 << attribute.location;
-					switch (attribute.format) {
-					case GpuVertexFormat::Float1:
-					case GpuVertexFormat::Float2:
-					case GpuVertexFormat::Float3:
-					case GpuVertexFormat::Float4:
-						gl.glVertexAttribPointer(location, int(attribute.format) + 1, GL_FLOAT, GL_FALSE, binding.stride, offset);
-						break;
-					case GpuVertexFormat::UByte4Normalized:
-						gl.glVertexAttribPointer(location, 4, GL_UNSIGNED_BYTE, GL_TRUE, binding.stride, offset);
-						break;
-					case GpuVertexFormat::UInt1:
-						gl.glVertexAttribIPointer(location, 1, GL_UNSIGNED_INT, binding.stride, offset);
-						break;
-					case GpuVertexFormat::Int1:
-						gl.glVertexAttribIPointer(location, 1, GL_INT, binding.stride, offset);
-						break;
+			}
+			// Attribute arrays for this program's bindings; skip when program
+			// and buffer bindings match the previous draw.
+			const GLuint vbo0 = program->bindings[0].stride > 0 ? buffers[size_t(draw.vertexBuffers[0].buffer)] : 0;
+			const GLuint vbo1 = program->bindings[1].stride > 0 ? buffers[size_t(draw.vertexBuffers[1].buffer)] : 0;
+			const qint64 off0 = program->bindings[0].stride > 0 ? draw.vertexBuffers[0].offset : 0;
+			const qint64 off1 = program->bindings[1].stride > 0 ? draw.vertexBuffers[1].offset : 0;
+			if (boundVboProgram != draw.program || boundVbo[0] != vbo0 || boundVbo[1] != vbo1
+				|| boundVboOffset[0] != off0 || boundVboOffset[1] != off1) {
+				int enabled = 0;
+				for (int slot = 0; slot < 2; ++slot) {
+					const GpuVertexBinding& binding = program->bindings[size_t(slot)];
+					if (binding.stride <= 0) {
+						continue;
 					}
-					gl.glVertexAttribDivisor(location, binding.perInstance ? 1 : 0);
+					const GpuBufferRef& ref = draw.vertexBuffers[size_t(slot)];
+					gl.glBindBuffer(GL_ARRAY_BUFFER, buffers[size_t(ref.buffer)]);
+					for (int a = 0; a < binding.attributeCount; ++a) {
+						const GpuVertexAttribute& attribute = binding.attributes[size_t(a)];
+						const auto* offset = reinterpret_cast<const void*>(quintptr(ref.offset + attribute.offset));
+						const GLuint location = GLuint(attribute.location);
+						gl.glEnableVertexAttribArray(location);
+						enabled |= 1 << attribute.location;
+						switch (attribute.format) {
+						case GpuVertexFormat::Float1:
+						case GpuVertexFormat::Float2:
+						case GpuVertexFormat::Float3:
+						case GpuVertexFormat::Float4:
+							gl.glVertexAttribPointer(location, int(attribute.format) + 1, GL_FLOAT, GL_FALSE, binding.stride, offset);
+							break;
+						case GpuVertexFormat::UByte4Normalized:
+							gl.glVertexAttribPointer(location, 4, GL_UNSIGNED_BYTE, GL_TRUE, binding.stride, offset);
+							break;
+						case GpuVertexFormat::UInt1:
+							gl.glVertexAttribIPointer(location, 1, GL_UNSIGNED_INT, binding.stride, offset);
+							break;
+						case GpuVertexFormat::Int1:
+							gl.glVertexAttribIPointer(location, 1, GL_INT, binding.stride, offset);
+							break;
+						}
+						gl.glVertexAttribDivisor(location, binding.perInstance ? 1 : 0);
+					}
 				}
-			}
-			for (int location = 0; location < 16; ++location) {
-				if ((m_enabledAttributes & (1 << location)) != 0 && (enabled & (1 << location)) == 0) {
-					gl.glDisableVertexAttribArray(GLuint(location));
+				for (int location = 0; location < 16; ++location) {
+					if ((m_enabledAttributes & (1 << location)) != 0 && (enabled & (1 << location)) == 0) {
+						gl.glDisableVertexAttribArray(GLuint(location));
+					}
 				}
+				m_enabledAttributes = enabled;
+				boundVboProgram = draw.program;
+				boundVbo = {vbo0, vbo1};
+				boundVboOffset = {off0, off1};
 			}
-			m_enabledAttributes = enabled;
 			if (draw.indexBuffer.buffer >= 0) {
 				gl.glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, buffers[size_t(draw.indexBuffer.buffer)]);
 				gl.glDrawElementsInstanced(GL_TRIANGLES, draw.count, GL_UNSIGNED_INT, reinterpret_cast<const void*>(quintptr(draw.indexBuffer.offset)),
 					draw.instances);
 			} else {
-				gl.glDrawArraysInstanced(GL_TRIANGLES, 0, draw.count, draw.instances);
+				gl.glDrawArraysInstanced(GL_TRIANGLES, draw.firstVertex, draw.count, draw.instances);
 			}
 		}
 	}

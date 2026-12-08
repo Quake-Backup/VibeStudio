@@ -241,6 +241,7 @@ struct GpuDraw {
 	// 32-bit indices; unset draws vertices in order.
 	GpuBufferRef indexBuffer;
 	int count = 0;
+	int firstVertex = 0;
 	int instances = 1;
 	// The std140 block the program declares, at most kGpuMaxUniformBytes.
 	QByteArray uniforms;
@@ -302,6 +303,9 @@ struct GpuReadback {
 	// Rgba8 and Rgba16 as an 8-bit image, in `format` (ARGB32 or
 	// ARGB32_Premultiplied, as the client rendered).
 	[[nodiscard]] QImage image(QImage::Format format = QImage::Format_ARGB32_Premultiplied) const;
+	// Like image(), moving the pixel buffer into the returned QImage without
+	// copying on little-endian Rgba8 frames.
+	[[nodiscard]] QImage takeImage(QImage::Format format = QImage::Format_ARGB32_Premultiplied);
 	[[nodiscard]] QVector<int> integers() const;
 	[[nodiscard]] QVector<float> floats() const;
 };
@@ -315,6 +319,7 @@ struct GpuFrameResult {
 	QVector<GpuReadback> readbacks;
 	double milliseconds = 0.0;
 
+	[[nodiscard]] GpuReadback* readback(int target);
 	[[nodiscard]] const GpuReadback* readback(int target) const;
 };
 

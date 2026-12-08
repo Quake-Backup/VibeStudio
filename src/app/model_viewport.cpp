@@ -161,6 +161,70 @@ bool sameImageKeys(const QHash<int, QImage>& a, const QHash<int, QImage>& b)
 	return true;
 }
 
+bool clipLineToRect(QPointF* a, QPointF* b, const QRectF& bounds)
+{
+	if (!std::isfinite(a->x()) || !std::isfinite(a->y()) || !std::isfinite(b->x()) || !std::isfinite(b->y())) {
+		return false;
+	}
+	const double xmin = bounds.left();
+	const double xmax = bounds.right();
+	const double ymin = bounds.top();
+	const double ymax = bounds.bottom();
+	double x0 = a->x();
+	double y0 = a->y();
+	double x1 = b->x();
+	double y1 = b->y();
+	const auto outCode = [&](double x, double y) {
+		int code = 0;
+		if (x < xmin) { code |= 1; }
+		else if (x > xmax) { code |= 2; }
+		if (y < ymin) { code |= 4; }
+		else if (y > ymax) { code |= 8; }
+		return code;
+	};
+	int c0 = outCode(x0, y0);
+	int c1 = outCode(x1, y1);
+	for (int iter = 0; iter < 8; ++iter) {
+		if ((c0 | c1) == 0) {
+			*a = QPointF(x0, y0);
+			*b = QPointF(x1, y1);
+			return true;
+		}
+		if ((c0 & c1) != 0) {
+			return false;
+		}
+		const int out = c0 != 0 ? c0 : c1;
+		double x = 0.0;
+		double y = 0.0;
+		if (out & 8) {
+			x = x0 + (x1 - x0) * (ymax - y0) / (y1 - y0);
+			y = ymax;
+		} else if (out & 4) {
+			x = x0 + (x1 - x0) * (ymin - y0) / (y1 - y0);
+			y = ymin;
+		} else if (out & 2) {
+			y = y0 + (y1 - y0) * (xmax - x0) / (x1 - x0);
+			x = xmax;
+		} else {
+			y = y0 + (y1 - y0) * (xmin - x0) / (x1 - x0);
+			x = xmin;
+		}
+		if (!std::isfinite(x) || !std::isfinite(y)) {
+			return false;
+		}
+		if (out == c0) {
+			x0 = x;
+			y0 = y;
+			c0 = outCode(x0, y0);
+		} else {
+			x1 = x;
+			y1 = y;
+			c1 = outCode(x1, y1);
+		}
+	}
+	return (c0 | c1) == 0;
+}
+
 // The triangle a presented frame drew under a widget point, or -1.
 int triangleIdAt(const ModelRenderFrame& frame, const QPointF& point)
 {
@@ -171,10 +235,10 @@ int triangleIdAt(const ModelRenderFrame& frame, const QPointF& point)
 	const int height = frame.image.height();
 	const int x = int(std::floor(point.x() * frame.pixelRatio));
 	const int y = int(std::floor(point.y() * frame.pixelRatio));
-	if (x < 0 || y < 0 || x >= width || y >= height || frame.source.size() != qsizetype(width) * height) {
+	if (x < 0 || y < 0 || x >= width || y >= height || frame.sourceCount() != qsizetype(width) * height) {
 		return -1;
 	}
-	return frame.source.at(qsizetype(y) * width + x);
+	return frame.sourceAt(qsizetype(y) * width + x);
 }
 
 // The ID target holds the triangle drawn at each pixel's centre. A point
@@ -220,7 +284,7 @@ int refinedTriangleAt(const ModelRenderFrame& frame, qsizetype triangleCount, co
 	}
 	const int width = frame.image.width();
 	const int height = frame.image.height();
-	if (frame.source.size() != qsizetype(width) * height) {
+	if (frame.sourceCount() != qsizetype(width) * height) {
 		return centre;
 	}
 	const int x = int(std::floor(viewPoint.x() * frame.pixelRatio));
@@ -233,7 +297,7 @@ int refinedTriangleAt(const ModelRenderFrame& frame, qsizetype triangleCount, co
 			if (x + dx < 0 || y + dy < 0 || x + dx >= width || y + dy >= height) {
 				continue;
 			}
-			const int candidate = frame.source.at(qsizetype(y + dy) * width + x + dx);
+			const int candidate = frame.sourceAt(qsizetype(y + dy) * width + x + dx);
 			if (candidate < 0 || candidate >= triangleCount || tested.contains(candidate)) {
 				continue;
 			}
@@ -312,6 +376,27 @@ ModelViewport::ModelViewport(QWidget* parent)
 	m_flyTimer->setTimerType(Qt::PreciseTimer);
 	m_flyTimer->setInterval(kFlyIntervalMsecs);
 	connect(m_flyTimer, &QTimer::timeout, this, &ModelViewport::flyStep);
+
+	// Coalesced immediate GPU dispatch so camera motion starts rendering on
+	// the next event-loop turn without waiting for a wasted stale-frame paint.
+	m_rasterDispatchTimer = new QTimer(this);
+	m_rasterDispatchTimer->setSingleShot(true);
+	m_rasterDispatchTimer->setInterval(0);
+	connect(m_rasterDispatchTimer, &QTimer::timeout, this, [this]() {
+		if (isVisible() && m_hasMesh && !m_meshTriangles.isEmpty() && width() > 0 && height() > 0) {
+			startRasterWorkIfNeeded();
+		}
+	});
+
+	// After continuous camera navigation stops, silently populate the triangle
+	// ID buffer in the background so hovering and clicking stay instant.
+	m_idsSettleTimer = new QTimer(this);
+	m_idsSettleTimer->setSingleShot(true);
+	m_idsSettleTimer->setInterval(160);
+	connect(m_idsSettleTimer, &QTimer::timeout, this, [this]() {
+		m_rapidCameraMotion = false;
+		populatePresentedIdsAsync();
+	});
 
 	// Frames render on the GPU; OpenGL needs its surface made on this thread.
 	prepareRenderBackends();
@@ -415,10 +500,16 @@ void ModelViewport::invalidateRaster(bool retire)
 	++m_baseRasterRevision;
 	m_rasterDirty = true;
 	m_rasterFailed = false;
+	if (m_idsSettleTimer) {
+		m_idsSettleTimer->stop();
+	}
 	if (retire)
 	{
 		++m_rasterContentRevision;
 		m_raster.image = {};
+		m_raster.sourceBytes.clear();
+		m_raster.opaqueBackground = false;
+		m_raster.hasGpuBackdrop = false;
 		m_vertexOverlay = {};
 		m_rasterVertices.reset();
 		m_editPivotCache = {};
@@ -431,6 +522,7 @@ void ModelViewport::invalidateRaster(bool retire)
 			m_rasterWork->cancelled.store(true);
 		}
 	}
+	scheduleRasterDispatch();
 }
 
 void ModelViewport::invalidateVertexOverlay()
@@ -438,6 +530,75 @@ void ModelViewport::invalidateVertexOverlay()
 	++m_rasterRevision;
 	m_rasterDirty = true;
 	m_rasterFailed = false;
+	scheduleRasterDispatch();
+}
+
+void ModelViewport::scheduleRasterDispatch()
+{
+	if (!m_rasterDispatchTimer || m_rasterRunning || !m_rasterDirty || !isVisible() || !m_hasMesh || m_meshTriangles.isEmpty() || width() <= 0 || height() <= 0) {
+		return;
+	}
+	if (!m_rasterDispatchTimer->isActive()) {
+		m_rasterDispatchTimer->start();
+	}
+}
+
+bool ModelViewport::isNavigatingContinuously() const
+{
+	return m_looking || m_pointerDriving || (m_flyTimer && m_flyTimer->isActive()) || m_orbiting || m_panning || m_rapidCameraMotion;
+}
+
+void ModelViewport::scheduleIdsSettle()
+{
+	if (!m_idsSettleTimer) {
+		return;
+	}
+	m_idsSettleTimer->start();
+}
+
+void ModelViewport::populatePresentedIdsAsync()
+{
+	if (m_rasterRunning || m_rasterDirty || m_idsRefreshRunning || !m_presentedRaster || !m_presentedRaster->success
+		|| !m_presentedRaster->result.sourceBytes.isEmpty() || m_meshTriangles.isEmpty()) {
+		return;
+	}
+	auto work = m_presentedRaster;
+	m_idsRefreshRunning = true;
+	m_rasterPool.start([this, work]() {
+		QByteArray bytes;
+		const bool ok = renderIdsOnly(*work, &bytes, nullptr);
+		QMetaObject::invokeMethod(
+			this,
+			[this, work, ok, bytes = std::move(bytes)]() mutable {
+				m_idsRefreshRunning = false;
+				if (ok && !bytes.isEmpty() && m_presentedRaster == work) {
+					work->result.sourceBytes = std::move(bytes);
+					m_raster.sourceBytes = work->result.sourceBytes;
+				}
+				if (m_rasterDirty && !m_rasterRunning) {
+					scheduleRasterDispatch();
+				}
+			},
+			Qt::QueuedConnection);
+	});
+}
+
+void ModelViewport::ensurePresentedIds() const
+{
+	if (!m_presentedRaster || !m_presentedRaster->success || !m_presentedRaster->result.sourceBytes.isEmpty()) {
+		return;
+	}
+	if (m_idsRefreshRunning) {
+		const_cast<QThreadPool&>(m_rasterPool).waitForDone();
+		if (!m_presentedRaster->result.sourceBytes.isEmpty()) {
+			return;
+		}
+	}
+	QByteArray bytes;
+	if (renderIdsOnly(*m_presentedRaster, &bytes, nullptr)) {
+		m_presentedRaster->result.sourceBytes = std::move(bytes);
+		const_cast<ModelRenderFrame&>(m_raster).sourceBytes = m_presentedRaster->result.sourceBytes;
+	}
 }
 
 void ModelViewport::setMesh(const ModelMesh& mesh, bool keepView)
@@ -450,13 +611,17 @@ void ModelViewport::setMesh(const ModelMesh& mesh, bool keepView)
 	finishSurfaceStroke(false);
 	finishEditTransform(false); m_editVertices.clear(); m_editSurfaces.clear(); m_editTag.clear(); m_editCollision.clear(); m_editJoint.clear(); m_jointPreviewError.clear(); m_mirroredJointPreview = false; m_editSurface = -1;
 	m_selectedEdges.clear(); m_edgeSelectionSurface = -1;
+	++m_flagsRevision;
 	invalidateRaster(true);
 	const bool keepCamera = keepView && m_hasMesh;
 	// A click waiting for this mesh stays good while the camera stays put.
 	const bool carryPick = keepCamera && m_pendingPick.valid && m_pendingPick.projectionRevision == m_projectionRevision;
 	m_mesh = mesh;
+	m_meshSourceFileName = QFileInfo(m_mesh.sourcePath).fileName();
 	m_texCoordBackup.clear();
 	++m_meshRevision;
+	m_gpuWireGeometry.reset();
+	m_gpuWireFlags.reset();
 	if (!keepCamera) {
 		m_gameSkins.clear();
 		m_gameGlows.clear();
@@ -521,6 +686,8 @@ void ModelViewport::setMesh(const ModelMesh& mesh, bool keepView)
 		m_perspectivePlaced = false;
 		frameModel();
 	}
+	m_lastCameraChangeClock.invalidate();
+	m_rapidCameraMotion = false;
 	if (carryPick) {
 		m_pendingPick.projectionRevision = m_projectionRevision;
 	} else {
@@ -553,6 +720,8 @@ void ModelViewport::setHighlightedTriangles(const QVector<int>& triangles)
 	finishBrushDraw(false);
 	finishSelectionResize(false);
 	m_highlighted = std::move(highlighted); m_highlightCount = count;
+	++m_highlightedRevision;
+	++m_flagsRevision;
 	invalidateRaster();
 	update();
 }
@@ -594,6 +763,7 @@ void ModelViewport::setHighlightedEdges(int surface, const QSet<QPair<int, int>>
 	}
 	m_edgeSelectionSurface = surface;
 	m_selectedEdges = std::move(valid);
+	++m_flagsRevision;
 	setAccessibleDescription(accessibleSummary());
 	invalidateRaster();
 	update();
@@ -617,10 +787,14 @@ void ModelViewport::clearMesh()
 	finishEditTransform(false); m_editVertices.clear(); m_editSurfaces.clear(); m_editTag.clear(); m_editCollision.clear(); m_editJoint.clear(); m_jointPreviewError.clear(); m_mirroredJointPreview = false; m_editSurface = -1;
 	m_editPivotCache = {};
 	m_selectedEdges.clear(); m_edgeSelectionSurface = -1;
+	++m_flagsRevision;
 	invalidateRaster(true);
 	m_mesh = ModelMesh();
+	m_meshSourceFileName.clear();
 	m_texCoordBackup.clear();
 	++m_meshRevision;
+	m_gpuWireGeometry.reset();
+	m_gpuWireFlags.reset();
 	m_gameSkins.clear();
 	m_gameGlows.clear();
 	m_gameSkinAlpha.clear();
@@ -654,6 +828,8 @@ void ModelViewport::clearMesh()
 	restoreIdleCursor();
 	updatePlaybackTimer();
 	invalidateProjection();
+	m_lastCameraChangeClock.invalidate();
+	m_rapidCameraMotion = false;
 	setAccessibleDescription(accessibleSummary());
 	update();
 	Q_EMIT playbackChanged(m_playing);
@@ -683,6 +859,8 @@ void ModelViewport::setSkin(const QImage& skin)
 	m_surfaceSkins.clear();
 	m_surfaceSkinAlpha.clear();
 	invalidateProjection();
+	m_lastCameraChangeClock.invalidate();
+	m_rapidCameraMotion = false;
 	setAccessibleDescription(accessibleSummary());
 	update();
 }
@@ -705,6 +883,8 @@ void ModelViewport::clearSkin()
 	m_gameGlowSources.clear();
 	m_gameNearest = false;
 	invalidateProjection();
+	m_lastCameraChangeClock.invalidate();
+	m_rapidCameraMotion = false;
 	setAccessibleDescription(accessibleSummary());
 	update();
 }
@@ -726,6 +906,8 @@ void ModelViewport::setRenderMode(ModelViewportRenderMode mode)
 	}
 	m_renderMode = mode;
 	invalidateProjection();
+	m_lastCameraChangeClock.invalidate();
+	m_rapidCameraMotion = false;
 	setAccessibleDescription(accessibleSummary());
 	update();
 }
@@ -742,6 +924,8 @@ void ModelViewport::setBackfaceCulling(bool enabled)
 	}
 	m_backfaceCulling = enabled;
 	invalidateProjection();
+	m_lastCameraChangeClock.invalidate();
+	m_rapidCameraMotion = false;
 	setAccessibleDescription(accessibleSummary());
 	update();
 }
@@ -757,6 +941,9 @@ void ModelViewport::setShowGrid(bool show)
 		return;
 	}
 	m_showGrid = show;
+	if (m_hasMesh && !m_meshTriangles.isEmpty()) {
+		invalidateRaster();
+	}
 	update();
 }
 
@@ -771,6 +958,9 @@ void ModelViewport::setShowAxes(bool show)
 		return;
 	}
 	m_showAxes = show;
+	if (m_hasMesh && !m_meshTriangles.isEmpty()) {
+		invalidateRaster();
+	}
 	update();
 }
 
@@ -1142,11 +1332,16 @@ QStringList ModelViewport::statusLines() const
 		return lines;
 	}
 
+	int visibleTriangles = m_visibleTriangles;
+	int culledTriangles = m_culledTriangles;
+	if (m_presentedRaster && m_presentedRaster->geometry) {
+		computeTriangleCounts(*m_presentedRaster, &visibleTriangles, &culledTriangles);
+	}
 	lines << tr("Surfaces %1, triangles %2 (%3 drawn, %4 culled)")
 			 .arg(m_mesh.surfaces.size())
 			 .arg(m_meshTriangles.size())
-			 .arg(m_visibleTriangles)
-			 .arg(m_culledTriangles);
+			 .arg(visibleTriangles)
+			 .arg(culledTriangles);
 	const QString frameName = (m_frame >= 0 && m_frame < m_mesh.frames.size()) ? m_mesh.frames.at(m_frame).name
 										  : QString();
 	lines << (frameName.isEmpty()
@@ -1476,6 +1671,10 @@ void ModelViewport::invalidateProjection()
 	finishSurfaceStroke(false);
 	++m_projectionRevision;
 	m_projectionDirty = true;
+	if (m_presentedRaster && m_lastCameraChangeClock.isValid() && m_lastCameraChangeClock.elapsed() < 180) {
+		m_rapidCameraMotion = true;
+	}
+	m_lastCameraChangeClock.start();
 	invalidateRaster();
 }
 
@@ -1610,6 +1809,7 @@ ModelViewportEdgeHit ModelViewport::edgeAt(const QPointF& point, double toleranc
 		}
 	}
 	if (m_sceneStale || !presentedFrameCurrent() || !m_hasMesh || tolerance <= 0) { return result; }
+	ensurePresentedIds();
 	// Silhouette edges: check visible triangles in the ID buffer within tolerance.
 	const int radius = int(std::ceil(tolerance));
 	const int step = radius > 12 ? 2 : 1;
@@ -1642,6 +1842,7 @@ ModelViewportHit ModelViewport::hitTest(const QPointF& viewPoint) const
 	// Never select stale geometry during a camera, pose or material change,
 	// nor from a scene its owner is replacing.
 	if (m_sceneStale || !presentedFrameCurrent()) { return hit; }
+	ensurePresentedIds();
 	const int index = presentedTriangleAt(viewPoint);
 	if (index >= 0 && index < m_meshTriangles.size()) {
 		hit.valid = true;
@@ -1744,7 +1945,9 @@ void ModelViewport::applyPanDelta(const QPointF& delta)
 	}
 	m_pan = panned;
 	invalidateProjection();
-	update();
+	if (!(m_rasterRunning && isNavigatingContinuously() && !m_raster.image.isNull())) {
+		update();
+	}
 	Q_EMIT viewChanged();
 }
 
@@ -1772,7 +1975,11 @@ void ModelViewport::announceView()
 {
 	finishEditTransform(false);
 	setAccessibleDescription(accessibleSummary());
-	update();
+	const bool deferPaintForGpu = (m_rasterRunning || m_rasterDirty) && isNavigatingContinuously()
+		&& !m_raster.image.isNull() && isVisible();
+	if (!deferPaintForGpu) {
+		update();
+	}
 	Q_EMIT viewChanged();
 }
 
@@ -1833,22 +2040,36 @@ void ModelViewport::paintGround(QPainter& painter, const Palette& palette) const
 	const int half = std::max((lines - 1) / 2, 1);
 	extent = half * spacing;
 
-	QPen minorPen(palette.grid, 1.0);
-	QPen majorPen(palette.gridMajor, 1.4);
-	// The far clip cuts the ground grid where it cuts the faces.
-	const auto line = [&](ModelVec3 from, ModelVec3 to) {
+	// Clip projected 2D segments to the viewport before handing them to Qt's
+	// software rasterizer: perspective lines crossing near the near plane can
+	// otherwise project tens of thousands of pixels outside the widget.
+	const QRectF clipBounds = QRectF(rect()).adjusted(-4.0, -4.0, 4.0, 4.0);
+	QVarLengthArray<QLineF, 256> minorLines;
+	QVarLengthArray<QLineF, 64> majorLines;
+	const auto addLine = [&](ModelVec3 from, ModelVec3 to, bool major) {
 		QPointF a;
 		QPointF b;
-		if (clipSegmentToFarClip(&from, &to) && projectSegment(from, to, &a, &b)) {
-			painter.drawLine(a, b);
+		if (clipSegmentToFarClip(&from, &to) && projectSegment(from, to, &a, &b) && clipLineToRect(&a, &b, clipBounds)) {
+			if (major) {
+				majorLines.append(QLineF(a, b));
+			} else {
+				minorLines.append(QLineF(a, b));
+			}
 		}
 	};
 	for (int step = -half; step <= half; ++step) {
 		const double offset = step * spacing;
 		const bool major = step == 0 || (std::abs(step) % 8) == 0;
-		painter.setPen(major ? majorPen : minorPen);
-		line(makeVec(offset, -extent, 0.0), makeVec(offset, extent, 0.0));
-		line(makeVec(-extent, offset, 0.0), makeVec(extent, offset, 0.0));
+		addLine(makeVec(offset, -extent, 0.0), makeVec(offset, extent, 0.0), major);
+		addLine(makeVec(-extent, offset, 0.0), makeVec(extent, offset, 0.0), major);
+	}
+	if (!minorLines.isEmpty()) {
+		painter.setPen(QPen(palette.grid, 1.0));
+		painter.drawLines(minorLines.constData(), int(minorLines.size()));
+	}
+	if (!majorLines.isEmpty()) {
+		painter.setPen(QPen(palette.gridMajor, 1.4));
+		painter.drawLines(majorLines.constData(), int(majorLines.size()));
 	}
 }
 
@@ -1864,6 +2085,8 @@ void ModelViewport::paintAxes(QPainter& painter, const Palette& palette) const
 		{makeVec(0.0, length, 0.0), palette.axisY, "Y"},
 		{makeVec(0.0, 0.0, length), palette.axisZ, "Z"},
 	};
+	const QRectF clipBounds = QRectF(rect()).adjusted(-4.0, -4.0, 4.0, 4.0);
+	const QRectF labelBounds = QRectF(rect()).adjusted(-32.0, -32.0, 32.0, 32.0);
 	QFont labelFont = painter.font();
 	labelFont.setBold(true);
 	for (const auto& axis : axes) {
@@ -1872,12 +2095,69 @@ void ModelViewport::paintAxes(QPainter& painter, const Palette& palette) const
 		if (!projectSegment(makeVec(0.0, 0.0, 0.0), axis.direction, &origin, &tip)) {
 			continue;
 		}
-		painter.setPen(QPen(axis.color, 1.8));
-		painter.drawLine(origin, tip);
-		painter.setFont(labelFont);
-		// The axis letter is the non-colour cue: Z always points up the screen
-		// for a Z-up model, and the labels say which is which regardless.
-		painter.drawText(tip + QPointF(4.0, -4.0), QString::fromLatin1(axis.label));
+		const QPointF rawTip = tip;
+		if (clipLineToRect(&origin, &tip, clipBounds)) {
+			painter.setPen(QPen(axis.color, 1.8));
+			painter.drawLine(origin, tip);
+		}
+		if (labelBounds.contains(rawTip)) {
+			painter.setPen(QPen(axis.color, 1.8));
+			painter.setFont(labelFont);
+			// The axis letter is the non-colour cue: Z always points up the screen
+			// for a Z-up model, and the labels say which is which regardless.
+			painter.drawText(rawTip + QPointF(4.0, -4.0), QString::fromLatin1(axis.label));
+		}
+	}
+}
+
+void ModelViewport::paintAxisLabels(QPainter& painter, const Palette& palette) const
+{
+	const double length = std::max(m_radius, 8.0) * 1.15;
+	const struct {
+		ModelVec3 direction;
+		QColor color;
+		const char* label;
+	} axes[] = {
+		{makeVec(length, 0.0, 0.0), palette.axisX, "X"},
+		{makeVec(0.0, length, 0.0), palette.axisY, "Y"},
+		{makeVec(0.0, 0.0, length), palette.axisZ, "Z"},
+	};
+	const QRectF labelBounds = QRectF(rect()).adjusted(-32.0, -32.0, 32.0, 32.0);
+	const bool checkOcclusion = m_renderMode != ModelViewportRenderMode::Wireframe && !m_raster.image.isNull();
+	const int imgW = m_raster.image.width();
+	const int imgH = m_raster.image.height();
+	const bool hasIds = checkOcclusion && m_raster.sourceCount() == qsizetype(imgW) * imgH;
+	const double ratio = m_raster.pixelRatio > 0.0 ? m_raster.pixelRatio : 1.0;
+	const QRgb bgRgb = palette.background.rgba();
+	const auto isOccluded = [&](const QPointF& pt) -> bool {
+		if (!checkOcclusion || imgW <= 0 || imgH <= 0) {
+			return false;
+		}
+		const int px = static_cast<int>(std::floor(pt.x() * ratio));
+		const int py = static_cast<int>(std::floor(pt.y() * ratio));
+		if (px < 0 || py < 0 || px >= imgW || py >= imgH) {
+			return false;
+		}
+		if (hasIds) {
+			return m_raster.sourceAt(qsizetype(py) * imgW + px) >= 0;
+		}
+		const QRgb sample = m_raster.image.pixel(px, py);
+		return std::abs(qRed(sample) - qRed(bgRgb)) > 36 || std::abs(qGreen(sample) - qGreen(bgRgb)) > 36
+			|| std::abs(qBlue(sample) - qBlue(bgRgb)) > 36;
+	};
+	QFont labelFont = painter.font();
+	labelFont.setBold(true);
+	for (const auto& axis : axes) {
+		QPointF origin;
+		QPointF tip;
+		if (!projectSegment(makeVec(0.0, 0.0, 0.0), axis.direction, &origin, &tip)) {
+			continue;
+		}
+		if (labelBounds.contains(tip) && !isOccluded(tip + QPointF(4.0, -4.0))) {
+			painter.setPen(QPen(axis.color, 1.8));
+			painter.setFont(labelFont);
+			painter.drawText(tip + QPointF(4.0, -4.0), QString::fromLatin1(axis.label));
+		}
 	}
 }
 
@@ -1915,7 +2195,7 @@ void ModelViewport::renderVertexOverlay(RasterWork &work)
 			{
 				return true;
 			}
-			if (work.result.source.size() != qint64(work.size.width()) * work.size.height())
+			if (work.result.sourceCount() != qint64(work.size.width()) * work.size.height())
 			{
 				return false;
 			}
@@ -1926,7 +2206,7 @@ void ModelViewport::renderVertexOverlay(RasterWork &work)
 			{
 				for (int x = std::max(0, px - radius); x <= std::min(work.size.width() - 1, px + radius); ++x)
 				{
-					const int source = std::as_const(work.result.source)[y * work.size.width() + x];
+					const int source = work.result.sourceAt(qsizetype(y) * work.size.width() + x);
 					if (source < 0 || source >= work.meshTriangles.size())
 					{
 						continue;
@@ -1976,259 +2256,360 @@ void ModelViewport::renderVertexOverlay(RasterWork &work)
 	}
 }
 
-void ModelViewport::paintTriangles(QPainter &painter, const Palette &palette)
+void ModelViewport::startRasterWorkIfNeeded(const Palette* paletteOverride)
 {
+	if (!m_hasMesh || m_meshTriangles.isEmpty() || width() <= 0 || height() <= 0)
+	{
+		return;
+	}
 	if (m_renderGeneration != renderBackendGeneration())
 	{
 		// The 3D renderer changed or restarted; draw again on the new one.
 		m_renderGeneration = renderBackendGeneration();
 		invalidateRaster();
 	}
-	if (m_rasterDirty && !m_rasterRunning)
+	if (!m_rasterDirty || m_rasterRunning)
 	{
-		// High-DPI frames stay sharp up to the bounded read-back budget; extreme
-		// window sizes keep the same framing with a uniformly scaled image.
-		double ratio = devicePixelRatioF();
-		const double pixels = double(width()) * height() * ratio * ratio;
-		if (pixels > viewportImageMaxPixels)
+		return;
+	}
+	if (m_rasterDispatchTimer && m_rasterDispatchTimer->isActive())
+	{
+		m_rasterDispatchTimer->stop();
+	}
+	ensureProjection();
+	const Palette palette = paletteOverride ? *paletteOverride : currentPalette();
+	// High-DPI frames stay sharp up to the bounded read-back budget; rounding
+	// upward matches Qt's fractional-DPR backing store so presentation is 1:1.
+	double ratio = devicePixelRatioF();
+	const double pixels = double(width()) * height() * ratio * ratio;
+	if (pixels > viewportImageMaxPixels)
+	{
+		ratio *= std::sqrt(viewportImageMaxPixels / pixels);
+	}
+	const QSize target(std::max(1, int(std::ceil(width() * ratio))), std::max(1, int(std::ceil(height() * ratio))));
+	auto work = std::make_shared<RasterWork>();
+	work->revision = m_rasterRevision;
+	work->baseRevision = m_baseRasterRevision;
+	work->contentRevision = m_rasterContentRevision;
+	work->size = target;
+	work->pixelRatio = ratio;
+	work->logicalSize = size();
+	work->reuseBase = m_presentedRaster && m_presentedRaster->baseRevision == m_baseRasterRevision;
+	if (!work->reuseBase)
+	{
+		work->tags = projectTagOverlays();
+		work->collision = projectCollisionOverlays();
+	}
+	work->showJoints = m_showJoints;
+	work->xrayJoints = m_xrayJoints;
+	work->editJoint = m_editJoint;
+	work->jointDescendants = m_jointDescendants;
+	work->projectionRevision = m_projectionRevision;
+	work->renderOwner = m_renderOwner;
+	work->mesh = m_mesh;
+	work->meshTriangles = m_meshTriangles;
+	work->camera = m_camera;
+	work->center = m_center;
+	work->eye = m_eye;
+	work->moveOffset = m_moveOffset;
+	work->perspective = m_perspective;
+	work->backfaceCulling = m_backfaceCulling;
+	work->textured = m_renderMode == ModelViewportRenderMode::Textured && hasSkin();
+	work->wireframe = m_renderMode == ModelViewportRenderMode::Wireframe;
+	work->highContrast = m_highContrast;
+	work->lightTheme = currentStudioTheme().light;
+	work->showEdges = m_showEdges;
+	work->polygonEdges = m_polygonEdges;
+	work->faceShading = m_faceShading;
+	work->fogStart = m_fogStart;
+	work->fogEnd = m_fogEnd;
+	work->fogStrength = m_fog ? m_fogStrength : 0.0;
+	work->farClip = m_farClip;
+	work->faceGrid = m_faceGrid;
+	work->faceGridTriangles = m_faceGridTriangles;
+	// The object manipulator's translation previews through the same offset.
+	work->moving = (m_dragStarted && m_dragAction == DragAction::Move)
+		|| (m_objectGizmo->active() && (m_moveOffset.x != 0.0f || m_moveOffset.y != 0.0f || m_moveOffset.z != 0.0f));
+	work->resizingSelection = isResizingSelection();
+	work->resizeFrom = m_selectionResizeBox; work->resizeTo = m_selectionResizePreview;
+	work->resizeOrigins = m_selectionResizeOrigins;
+	work->editMoveActive = m_editMoveActive || m_mirroredJointPreview;
+	work->editTagEmpty = m_editTag.isEmpty();
+	work->frame = m_frame;
+	work->blendFrame = m_blendFrame;
+	work->frameBlend = m_frameBlend;
+	work->editSurface = m_editSurface;
+	work->editTransform = previewEditTransform();
+	work->editPieces = m_editPieces;
+	work->editVertices = m_editVertices; work->editSurfaces = m_editSurfaces;
+	work->vertexPicking = m_vertexPicking && !(m_playing && (m_interpolateAnimation || m_nativeMdl));
+	work->xrayVertices = m_xrayVertices;
+	work->vertexAccent = this->palette().color(QPalette::Highlight);
+	work->highlighted = m_highlighted;
+	work->highlightCount = m_highlightCount;
+	work->surfaceStrokeTriangles = m_surfaceStrokeTriangles;
+	work->edgeSelectionSurface = m_edgeSelectionSurface;
+	work->selectedEdges = m_selectedEdges;
+	work->includeIds = !isNavigatingContinuously() || work->vertexPicking || work->showJoints || m_pendingPick.valid || bool(m_materialStrokeRaster);
+	work->showGrid = m_showGrid && !m_brushDrawTool;
+	work->showAxes = m_showAxes;
+	if (work->showGrid)
+	{
+		const double spacing = gridSpacingForScale(m_perspective ? m_camera.scale : m_scale, m_radius);
+		if (spacing > 0.0)
 		{
-			ratio *= std::sqrt(viewportImageMaxPixels / pixels);
-		}
-		const QSize target(std::max(1, int(std::floor(width() * ratio))), std::max(1, int(std::floor(height() * ratio))));
-		auto work = std::make_shared<RasterWork>();
-		work->revision = m_rasterRevision;
-		work->baseRevision = m_baseRasterRevision;
-		work->contentRevision = m_rasterContentRevision;
-		work->size = target;
-		work->pixelRatio = ratio;
-		work->logicalSize = size();
-		work->reuseBase = m_presentedRaster && m_presentedRaster->baseRevision == m_baseRasterRevision;
-		if (!work->reuseBase)
-		{
-			work->tags = projectTagOverlays();
-			work->collision = projectCollisionOverlays();
-		}
-		work->showJoints = m_showJoints;
-		work->xrayJoints = m_xrayJoints;
-		work->editJoint = m_editJoint;
-		work->jointDescendants = m_jointDescendants;
-		work->projectionRevision = m_projectionRevision;
-		work->renderOwner = m_renderOwner;
-		work->mesh = m_mesh;
-		work->meshTriangles = m_meshTriangles;
-		work->camera = m_camera;
-		work->center = m_center;
-		work->eye = m_eye;
-		work->moveOffset = m_moveOffset;
-		work->perspective = m_perspective;
-		work->backfaceCulling = m_backfaceCulling;
-		work->textured = m_renderMode == ModelViewportRenderMode::Textured && hasSkin();
-		work->wireframe = m_renderMode == ModelViewportRenderMode::Wireframe;
-		work->highContrast = m_highContrast;
-		work->lightTheme = currentStudioTheme().light;
-		work->showEdges = m_showEdges;
-		work->polygonEdges = m_polygonEdges;
-		work->faceShading = m_faceShading;
-		work->fogStart = m_fogStart;
-		work->fogEnd = m_fogEnd;
-		work->fogStrength = m_fog ? m_fogStrength : 0.0;
-		work->farClip = m_farClip;
-		work->faceGrid = m_faceGrid;
-		work->faceGridTriangles = m_faceGridTriangles;
-		// The object manipulator's translation previews through the same offset.
-		work->moving = (m_dragStarted && m_dragAction == DragAction::Move)
-			|| (m_objectGizmo->active() && (m_moveOffset.x != 0.0f || m_moveOffset.y != 0.0f || m_moveOffset.z != 0.0f));
-		work->resizingSelection = isResizingSelection();
-		work->resizeFrom = m_selectionResizeBox; work->resizeTo = m_selectionResizePreview;
-		work->resizeOrigins = m_selectionResizeOrigins;
-		work->editMoveActive = m_editMoveActive || m_mirroredJointPreview;
-		work->editTagEmpty = m_editTag.isEmpty();
-		work->frame = m_frame;
-		work->blendFrame = m_blendFrame;
-		work->frameBlend = m_frameBlend;
-		work->editSurface = m_editSurface;
-		work->editTransform = previewEditTransform();
-		work->editPieces = m_editPieces;
-		work->editVertices = m_editVertices; work->editSurfaces = m_editSurfaces;
-		work->vertexPicking = m_vertexPicking && !(m_playing && (m_interpolateAnimation || m_nativeMdl));
-		work->xrayVertices = m_xrayVertices;
-		work->vertexAccent = this->palette().color(QPalette::Highlight);
-		work->highlighted = m_highlighted;
-		work->surfaceStrokeTriangles = m_surfaceStrokeTriangles;
-		work->edgeSelectionSurface = m_edgeSelectionSurface;
-		work->selectedEdges = m_selectedEdges;
-		// The hover is painted over the presented frame (paintHoverOverlay), so
-		// pointing at another triangle never renders the view again.
-		work->hover = -1;
-		work->palette = palette;
-		work->skin = m_nativeMdl && m_mdlSkinVisible && m_mdlSample.skinMember >= 0 && m_mdlSample.skinMember < m_mdlPlaybackSkins.size()
-			? m_mdlPlaybackSkins.at(m_mdlSample.skinMember)
-			: m_skin;
-		work->skinHasAlpha = !m_nativeMdl && m_skinHasAlpha;
-		if (!m_nativeMdl)
-		{
-			work->surfaceSkins = m_surfaceSkins;
-			work->surfaceSkinAlpha = m_surfaceSkinAlpha;
-		}
-		// The Game preview replaces every surface's image, MDL skins included.
-		if (!m_gameSkins.isEmpty())
-		{
-			work->surfaceSkins = m_gameSkins;
-			work->surfaceSkinAlpha = m_gameSkinAlpha;
-			work->surfaceGlows = m_gameGlows;
-			work->nearestSkins = m_gameNearest;
-		}
-		// Uploads made for an earlier frame of the same pose and selection are
-		// reused: a camera move only re-runs the GPU.
-		work->geometryKey = currentGeometryKey(work->textured, work->moving);
-		work->texCoordPreviewActive = !m_texCoordBackup.isEmpty();
-		if (m_gpuGeometry && m_gpuGeometry->key.matches(work->geometryKey))
-		{
-			work->geometry = m_gpuGeometry;
-		}
-		else if (m_gpuGeometry && !m_texCoordTouched.isEmpty() && m_texCoordTouchedMesh == m_meshRevision
-			&& m_gpuGeometry->key.matchesButTexCoords(work->geometryKey))
-		{
-			// Since that upload only setTexCoordPreview() changed anything, and
-			// only on these triangles.
-			work->texCoordBase = m_gpuGeometry;
-			work->texCoordTriangles = m_texCoordTouched;
-		}
-		work->flagsKey = currentFlagsKey();
-		if (m_gpuFlags && m_gpuFlags->key.matches(work->flagsKey))
-		{
-			work->flags = m_gpuFlags;
-		}
-		if (work->reuseBase)
-		{
-			work->result = m_raster;
-			work->visibleTriangles = m_visibleTriangles;
-			work->culledTriangles = m_culledTriangles;
-			work->tags = m_rasterTags;
-			work->collision = m_rasterCollision;
-			work->joints = m_rasterJoints;
-			work->jointError = m_jointPreviewError;
-			work->deviceSummary = m_renderDeviceSummary;
-			if (!work->geometry)
+			const double extent = std::max(m_radius * 2.0, spacing * 4.0);
+			int lines = static_cast<int>(std::floor(extent / spacing)) * 2 + 1;
+			if (lines > kMaxGridLines)
 			{
-				work->geometry = m_presentedRaster->geometry;
+				lines = kMaxGridLines;
 			}
-			if (!work->flags)
-			{
-				work->flags = m_presentedRaster->flags;
-			}
-			if (m_rasterVertices && m_rasterVertices->surface == m_editSurface)
-			{
-				work->vertices = m_rasterVertices;
-			}
+			work->gridSpacing = spacing;
+			work->gridHalf = std::max((lines - 1) / 2, 1);
 		}
-		else if (m_rasterVertices && m_rasterVertices->surface == m_editSurface && m_presentedRaster
-			&& m_presentedRaster->vertices == m_rasterVertices)
+	}
+	if (work->showAxes)
+	{
+		work->axisLength = std::max(m_radius, 8.0) * 1.15;
+	}
+	work->opaqueBackground = true;
+	// The hover is painted over the presented frame (paintHoverOverlay), so
+	// pointing at another triangle never renders the view again.
+	work->hover = -1;
+	work->palette = palette;
+	work->skin = m_nativeMdl && m_mdlSkinVisible && m_mdlSample.skinMember >= 0 && m_mdlSample.skinMember < m_mdlPlaybackSkins.size()
+		? m_mdlPlaybackSkins.at(m_mdlSample.skinMember)
+		: m_skin;
+	work->skinHasAlpha = !m_nativeMdl && m_skinHasAlpha;
+	if (!m_nativeMdl)
+	{
+		work->surfaceSkins = m_surfaceSkins;
+		work->surfaceSkinAlpha = m_surfaceSkinAlpha;
+	}
+	// The Game preview replaces every surface's image, MDL skins included.
+	if (!m_gameSkins.isEmpty())
+	{
+		work->surfaceSkins = m_gameSkins;
+		work->surfaceSkinAlpha = m_gameSkinAlpha;
+		work->surfaceGlows = m_gameGlows;
+		work->nearestSkins = m_gameNearest;
+	}
+	// Uploads made for an earlier frame of the same pose and selection are
+	// reused: a camera move only re-runs the GPU.
+	work->geometryKey = currentGeometryKey(work->textured, work->moving);
+	work->texCoordPreviewActive = !m_texCoordBackup.isEmpty();
+	if (m_gpuGeometry && m_gpuGeometry->key.matches(work->geometryKey))
+	{
+		work->geometry = m_gpuGeometry;
+	}
+	else if (m_gpuGeometry && !m_texCoordTouched.isEmpty() && m_texCoordTouchedMesh == m_meshRevision
+		&& m_gpuGeometry->key.matchesButTexCoords(work->geometryKey))
+	{
+		// Since that upload only setTexCoordPreview() changed anything, and
+		// only on these triangles.
+		work->texCoordBase = m_gpuGeometry;
+		work->texCoordTriangles = m_texCoordTouched;
+	}
+	work->flagsKey = currentFlagsKey();
+	if (m_gpuFlags && m_gpuFlags->key.matches(work->flagsKey))
+	{
+		work->flags = m_gpuFlags;
+	}
+	if (work->wireframe && !work->moving && work->geometry && m_gpuWireGeometry && m_gpuWireGeometry->source == work->geometry.get())
+	{
+		work->wireGeometry = m_gpuWireGeometry;
+		if (m_gpuWireFlags && m_gpuWireFlags->wire == work->wireGeometry.get() && m_gpuWireFlags->key.matches(work->flagsKey))
 		{
-			// A redraw of the same camera and pose, such as a playback tick that
-			// kept the frame or a new selection, draws the same triangle ids, so
-			// the edit surface's projected vertices and their occlusion still hold.
-			const RasterWork& shown = *m_presentedRaster;
-			const bool sameIds = shown.projectionRevision == work->projectionRevision && shown.size == work->size
-				&& shown.logicalSize == work->logicalSize && shown.perspective == work->perspective
-				&& shown.backfaceCulling == work->backfaceCulling && shown.wireframe == work->wireframe
-				&& shown.farClip == work->farClip && shown.geometryKey.matches(work->geometryKey)
-				&& (!work->textured || (shown.skin.cacheKey() == work->skin.cacheKey() && sameImageKeys(shown.surfaceSkins, work->surfaceSkins)));
-			if (sameIds)
-			{
-				work->vertices = m_rasterVertices;
-			}
+			work->wireFlags = m_gpuWireFlags;
 		}
-		m_rasterWork = work;
-		m_rasterRunning = true;
-		m_rasterPool.start(
-			[this, work]()
+	}
+	if (work->reuseBase)
+	{
+		work->result = m_raster;
+		work->visibleTriangles = m_visibleTriangles;
+		work->culledTriangles = m_culledTriangles;
+		work->tags = m_rasterTags;
+		work->collision = m_rasterCollision;
+		work->joints = m_rasterJoints;
+		work->jointError = m_jointPreviewError;
+		work->deviceSummary = m_renderDeviceSummary;
+		if (!work->geometry)
+		{
+			work->geometry = m_presentedRaster->geometry;
+		}
+		if (!work->flags)
+		{
+			work->flags = m_presentedRaster->flags;
+		}
+		if (m_rasterVertices && m_rasterVertices->surface == m_editSurface)
+		{
+			work->vertices = m_rasterVertices;
+		}
+	}
+	else if (m_rasterVertices && m_rasterVertices->surface == m_editSurface && m_presentedRaster
+		&& m_presentedRaster->vertices == m_rasterVertices)
+	{
+		// A redraw of the same camera and pose, such as a playback tick that
+		// kept the frame or a new selection, draws the same triangle ids, so
+		// the edit surface's projected vertices and their occlusion still hold.
+		const RasterWork& shown = *m_presentedRaster;
+		const bool sameIds = shown.projectionRevision == work->projectionRevision && shown.size == work->size
+			&& shown.logicalSize == work->logicalSize && shown.perspective == work->perspective
+			&& shown.backfaceCulling == work->backfaceCulling && shown.wireframe == work->wireframe
+			&& shown.farClip == work->farClip && shown.geometryKey.matches(work->geometryKey)
+			&& (!work->textured || (shown.skin.cacheKey() == work->skin.cacheKey() && sameImageKeys(shown.surfaceSkins, work->surfaceSkins)));
+		if (sameIds)
+		{
+			work->vertices = m_rasterVertices;
+		}
+	}
+	m_rasterWork = work;
+	m_rasterRunning = true;
+	m_rasterPool.start(
+		[this, work]()
+		{
+			try
 			{
-				try
+				if (!work->reuseBase)
 				{
-					if (!work->reuseBase)
-					{
-						prepareJointPreview(*work);
-						renderGpu(*work);
-						renderJointOverlays(*work);
-					}
-					else
-					{
-						work->success = true;
-					}
-					renderVertexOverlay(*work);
+					prepareJointPreview(*work);
+					renderGpu(*work);
+					renderJointOverlays(*work);
 				}
-				catch (const std::bad_alloc &)
+				else
 				{
-					work->success = false;
-					work->error = QCoreApplication::translate("SlopStudioRendering", "There was not enough memory to render this view.");
-					work->result.clear();
-					work->vertexOverlay = {};
-					work->vertices.reset();
+					work->success = true;
 				}
-				QMetaObject::invokeMethod(
-					this,
-					[this, work]()
+				renderVertexOverlay(*work);
+			}
+			catch (const std::bad_alloc &)
+			{
+				work->success = false;
+				work->error = QCoreApplication::translate("SlopStudioRendering", "There was not enough memory to render this view.");
+				work->result.clear();
+				work->vertexOverlay = {};
+				work->vertices.reset();
+			}
+			QMetaObject::invokeMethod(
+				this,
+				[this, work]()
+				{
+					m_rasterRunning = false;
+					m_rasterWork.reset();
+					if (work->contentRevision == m_rasterContentRevision && !work->cancelled.load())
 					{
-						m_rasterRunning = false;
-						m_rasterWork.reset();
-						if (work->contentRevision == m_rasterContentRevision && !work->cancelled.load())
+						// Shared, not moved: picking reads the presented work's ids.
+						m_raster = work->result;
+						m_vertexOverlay = std::move(work->vertexOverlay);
+						m_rasterVertices = work->success ? work->vertices : nullptr;
+						m_visibleTriangles = work->visibleTriangles;
+						m_culledTriangles = work->culledTriangles;
+						m_presentedRaster = work->success ? work : nullptr;
+						m_rasterTags = std::move(work->tags);
+						m_rasterCollision = std::move(work->collision);
+						m_rasterJoints = std::move(work->joints);
+						if (work->revision == m_rasterRevision)
 						{
-							// Shared, not moved: picking reads the presented work's ids.
-							m_raster = work->result;
-							m_vertexOverlay = std::move(work->vertexOverlay);
-							m_rasterVertices = work->success ? work->vertices : nullptr;
-							m_visibleTriangles = work->visibleTriangles;
-							m_culledTriangles = work->culledTriangles;
-							m_presentedRaster = work->success ? work : nullptr;
-							m_rasterTags = std::move(work->tags);
-							m_rasterCollision = std::move(work->collision);
-							m_rasterJoints = std::move(work->joints);
-							if (work->revision == m_rasterRevision)
+							m_jointPreviewError = work->jointError;
+							if (!m_jointPreviewError.isEmpty() && m_editMoveActive)
 							{
-								m_jointPreviewError = work->jointError;
-								if (!m_jointPreviewError.isEmpty() && m_editMoveActive)
-								{
-									m_editTransformValid = false;
-									Q_EMIT jointPreviewRejected(m_jointPreviewError);
-								}
+								m_editTransformValid = false;
+								Q_EMIT jointPreviewRejected(m_jointPreviewError);
 							}
-							m_rasterLogicalSize = work->logicalSize;
-							m_rasterFailed = !work->success;
-							m_rasterError = work->success ? QString() : work->error;
-							if (!work->deviceSummary.isEmpty())
-							{
-								m_renderDeviceSummary = work->deviceSummary;
-							}
-							if (work->geometry)
-							{
-								m_gpuGeometry = work->geometry;
-							}
-							if (work->flags)
-							{
-								m_gpuFlags = work->flags;
-							}
-							if (!work->success)
-							{
-								m_raster.clear();
-							}
-							// Camera/style updates coalesce behind this completed image. This
-							// keeps motion visible even when requests outpace the renderer.
-							m_rasterDirty = work->revision != m_rasterRevision;
 						}
+						m_rasterLogicalSize = work->logicalSize;
+						m_rasterFailed = !work->success;
+						m_rasterError = work->success ? QString() : work->error;
+						if (!work->deviceSummary.isEmpty())
+						{
+							m_renderDeviceSummary = work->deviceSummary;
+						}
+						if (work->geometry)
+						{
+							m_gpuGeometry = work->geometry;
+						}
+						if (work->flags)
+						{
+							m_gpuFlags = work->flags;
+						}
+						if (work->wireGeometry)
+						{
+							m_gpuWireGeometry = work->wireGeometry;
+						}
+						if (work->wireFlags)
+						{
+							m_gpuWireFlags = work->wireFlags;
+						}
+						if (!work->success)
+						{
+							m_raster.clear();
+						}
+						// Camera/style updates coalesce behind this completed image. This
+						// keeps motion visible even when requests outpace the renderer.
+						m_rasterDirty = work->revision != m_rasterRevision;
+					}
+					if (!m_rasterDirty || !isNavigatingContinuously())
+					{
 						setAccessibleDescription(accessibleSummary());
-						update();
-						runPendingPick();
-						Q_EMIT renderCompleted();
-					},
-					Qt::QueuedConnection);
-			});
+					}
+					// If newer camera input arrived while this frame rendered,
+					// kick off the next GPU frame right away without waiting
+					// for a paintEvent round-trip.
+					if (m_rasterDirty && isVisible())
+					{
+						startRasterWorkIfNeeded();
+					}
+					else if (work->success && !work->includeIds && !m_rasterDirty)
+					{
+						scheduleIdsSettle();
+					}
+					update();
+					runPendingPick();
+					Q_EMIT renderCompleted();
+				},
+				Qt::QueuedConnection);
+		});
+	if (!isNavigatingContinuously())
+	{
 		setAccessibleDescription(accessibleSummary());
 	}
-	painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+}
+
+void ModelViewport::paintTriangles(QPainter &painter, const Palette &palette)
+{
+	startRasterWorkIfNeeded(&palette);
 	if (!m_raster.image.isNull())
 	{
-		painter.drawImage(QRectF(rect()), m_raster.image);
+		const double devDpr = painter.device() ? painter.device()->devicePixelRatioF() : 1.0;
+		const bool exactDpr = qFuzzyCompare(m_raster.image.devicePixelRatio() + 1.0, devDpr + 1.0);
+		const bool sameLogical = m_rasterLogicalSize == size();
+		const bool fastBlit = exactDpr && sameLogical;
+		const bool opaqueDirect = fastBlit && m_raster.opaqueBackground;
+		const bool prevAA = painter.testRenderHint(QPainter::Antialiasing);
+		painter.setRenderHint(QPainter::Antialiasing, false);
+		if (fastBlit)
+		{
+			painter.setRenderHint(QPainter::SmoothPixmapTransform, false);
+			if (opaqueDirect)
+			{
+				painter.setCompositionMode(QPainter::CompositionMode_Source);
+			}
+			painter.drawImage(QPoint(0, 0), m_raster.image);
+			if (opaqueDirect)
+			{
+				painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
+			}
+		}
+		else
+		{
+			// Only enable smooth resampling when upscaling (e.g. during live resize);
+			// downscaling high-DPI frames to 1x captures uses fast nearest/box path.
+			const bool upscaling = m_raster.image.width() < int(std::round(width() * devDpr))
+				|| m_raster.image.height() < int(std::round(height() * devDpr));
+			painter.setRenderHint(QPainter::SmoothPixmapTransform, upscaling);
+			painter.drawImage(QRectF(rect()), m_raster.image);
+		}
+		painter.setRenderHint(QPainter::Antialiasing, prevAA);
 		paintHoverOverlay(painter, palette);
 	}
 	// A stale scene keeps its last frame and says nothing here: its owner
@@ -2260,7 +2641,7 @@ void ModelViewport::paintHoverOverlay(QPainter& painter, const Palette& palette)
 	const QSize pixels = shown.image.size();
 	const GpuGeometry& geometry = *frame->geometry;
 	if (triangle >= frame->meshTriangles.size() || triangle >= geometry.valid.size() || !geometry.valid.testBit(triangle)
-		|| geometry.vertices.size() < (qsizetype(triangle) + 1) * 3 * 44 || shown.source.size() != qsizetype(pixels.width()) * pixels.height()) {
+		|| geometry.vertices.size() < (qsizetype(triangle) + 1) * 3 * 44 || shown.sourceCount() != qsizetype(pixels.width()) * pixels.height()) {
 		return;
 	}
 	const QRgb colour = palette.hover.rgba();
@@ -2308,7 +2689,7 @@ void ModelViewport::paintHoverOverlay(QPainter& painter, const Palette& palette)
 			}
 			bool any = false;
 			for (int row = 0; row < area.height(); ++row) {
-				const int* ids = shown.source.constData() + qsizetype(area.top() + row) * pixels.width() + area.left();
+				const int* ids = shown.sourceData() + qsizetype(area.top() + row) * pixels.width() + area.left();
 				auto* out = reinterpret_cast<QRgb*>(overlay.scanLine(row));
 				for (int column = 0; column < area.width(); ++column) {
 					if (ids[column] != triangle) {
@@ -2327,11 +2708,20 @@ void ModelViewport::paintHoverOverlay(QPainter& painter, const Palette& palette)
 	if (m_hoverOverlay.isNull()) {
 		return;
 	}
-	// Placed as the frame itself is drawn: stretched over the whole widget.
-	const double sx = double(width()) / pixels.width();
-	const double sy = double(height()) / pixels.height();
+	// Placed to match paintTriangles(): 1:1 device-pixel ratio on the fast blit
+	// path, or stretched over the widget when the raster size differs.
+	const double devDpr = painter.device() ? painter.device()->devicePixelRatioF() : 1.0;
+	const bool fastBlit = qFuzzyCompare(shown.image.devicePixelRatio() + 1.0, devDpr + 1.0) && m_rasterLogicalSize == size();
+	const double sx = fastBlit && shown.pixelRatio > 0.0 ? (1.0 / shown.pixelRatio) : (double(width()) / pixels.width());
+	const double sy = fastBlit && shown.pixelRatio > 0.0 ? (1.0 / shown.pixelRatio) : (double(height()) / pixels.height());
 	const QRect& area = m_hoverOverlayPixels;
+	const bool prevAA = painter.testRenderHint(QPainter::Antialiasing);
+	if (fastBlit) {
+		painter.setRenderHint(QPainter::Antialiasing, false);
+		painter.setRenderHint(QPainter::SmoothPixmapTransform, false);
+	}
 	painter.drawImage(QRectF(area.x() * sx, area.y() * sy, area.width() * sx, area.height() * sy), m_hoverOverlay);
+	painter.setRenderHint(QPainter::Antialiasing, prevAA);
 }
 
 QString ModelViewport::renderFailureText() const
@@ -2379,7 +2769,7 @@ ModelViewport::GeometryKey ModelViewport::currentGeometryKey(bool textured, bool
 	}
 	if (moving || key.resizing)
 	{
-		key.highlighted = m_highlighted;
+		key.highlightedRevision = m_highlightedRevision;
 	}
 	return key;
 }
@@ -2388,10 +2778,7 @@ ModelViewport::FlagsKey ModelViewport::currentFlagsKey() const
 {
 	FlagsKey key;
 	key.mesh = m_meshRevision;
-	key.highlighted = m_highlighted;
-	key.strokeTriangles = m_surfaceStrokeTriangles;
-	key.edgeSelectionSurface = m_edgeSelectionSurface;
-	key.selectedEdges = m_selectedEdges;
+	key.revision = m_flagsRevision;
 	return key;
 }
 
@@ -2629,6 +3016,9 @@ void ModelViewport::paintOverlay(QPainter& painter, const Palette& palette) cons
 	paintOrientationGizmo(painter, palette);
 
 	if (hasFocus()) {
+		// Axis-aligned focus perimeter: disabling AA avoids rasterising hundreds
+		// of antialiased dash sub-paths across the full viewport border.
+		painter.setRenderHint(QPainter::Antialiasing, false);
 		painter.setBrush(Qt::NoBrush);
 		painter.setPen(QPen(palette.focus, 2.0, Qt::SolidLine));
 		painter.drawRect(QRectF(rect()).adjusted(1.5, 1.5, -1.5, -1.5));
@@ -2637,7 +3027,7 @@ void ModelViewport::paintOverlay(QPainter& painter, const Palette& palette) cons
 	}
 }
 
-void ModelViewport::paintEvent(QPaintEvent*)
+ModelViewport::Palette ModelViewport::currentPalette() const
 {
 	Palette palette;
 	const auto& current = currentStudioTheme();
@@ -2712,9 +3102,21 @@ void ModelViewport::paintEvent(QPaintEvent*)
 		palette.focus = QColor(120, 180, 250);
 		palette.highlight = QColor(255, 170, 60);
 	}
+	return palette;
+}
+
+void ModelViewport::paintEvent(QPaintEvent*)
+{
+	const Palette palette = currentPalette();
 
 	QPainter painter(this);
-	painter.fillRect(rect(), palette.background);
+	const double devDpr = painter.device() ? painter.device()->devicePixelRatioF() : 1.0;
+	const bool hasGpuBackdrop = m_hasMesh && !m_meshTriangles.isEmpty() && !m_raster.image.isNull() && m_raster.hasGpuBackdrop;
+	const bool willOpaqueBlit = hasGpuBackdrop && m_raster.opaqueBackground && m_rasterLogicalSize == size()
+		&& qFuzzyCompare(m_raster.image.devicePixelRatio() + 1.0, devDpr + 1.0);
+	if (!willOpaqueBlit) {
+		painter.fillRect(rect(), palette.background);
+	}
 	painter.setRenderHint(QPainter::Antialiasing, true);
 
 	if (!m_hasMesh) {
@@ -2732,16 +3134,21 @@ void ModelViewport::paintEvent(QPaintEvent*)
 	// update().
 	ensureProjection();
 
-	if (m_showGrid && !m_brushDrawTool) {
-		paintGround(painter, palette);
-	}
-	if (m_showAxes) {
-		paintAxes(painter, palette);
+	if (!hasGpuBackdrop) {
+		if (m_showGrid && !m_brushDrawTool) {
+			paintGround(painter, palette);
+		}
+		if (m_showAxes) {
+			paintAxes(painter, palette);
+		}
 	}
 	if (m_meshTriangles.isEmpty()) {
 		if (!m_brushDrawTool && !m_assembleTool) { paintNoGeometryState(painter, palette); }
 	} else {
 		paintTriangles(painter, palette);
+		if (hasGpuBackdrop && m_showAxes) {
+			paintAxisLabels(painter, palette);
+		}
 		if (m_animationOverlayPainter) {
 			painter.save();
 			m_animationOverlayPainter(painter);
@@ -2791,11 +3198,73 @@ ViewportHudLayout ModelViewport::hudLayout() const
 
 void ModelViewport::paintHud(QPainter& painter, const Palette& palette) const
 {
-	paintViewportHud(painter, rect(), font(), hudLayoutFor(painter.device()), layoutDirection(),
-		m_highContrast ? palette.text : palette.subtleText, palette.background, m_highContrast);
+	QStringList left;
+	QStringList right;
+	hudParts(&left, &right);
+	const QColor textColor = m_highContrast ? palette.text : palette.subtleText;
+	const QColor bgColor = palette.background;
+	const double devDpr = painter.device() ? painter.device()->devicePixelRatioF() : 1.0;
+	const QFont currentFont = font();
+	const Qt::LayoutDirection dir = layoutDirection();
+	const bool cacheHit = m_hudCacheRect == rect() && m_hudCacheLeft == left && m_hudCacheRight == right
+		&& m_hudCacheFont == currentFont && m_hudCacheDir == dir && m_hudCacheHighContrast == m_highContrast
+		&& m_hudCacheText == textColor.rgba() && m_hudCacheBg == bgColor.rgba()
+		&& qFuzzyCompare(m_hudCacheDpr + 1.0, devDpr + 1.0);
+	if (!cacheHit) {
+		m_hudCacheLayout = layoutViewportHud(rect(), QFontMetricsF(viewportHudFont(currentFont), painter.device()), left, right, dir);
+		m_hudCacheLeft = left;
+		m_hudCacheRight = right;
+		m_hudCacheRect = rect();
+		m_hudCacheFont = currentFont;
+		m_hudCacheDir = dir;
+		m_hudCacheDpr = devDpr;
+		m_hudCacheHighContrast = m_highContrast;
+		m_hudCacheText = textColor.rgba();
+		m_hudCacheBg = bgColor.rgba();
+		const auto renderPill = [&](const ViewportHudTag& tag, bool isTrailing, QPoint* posOut) -> QImage {
+			if (tag.lines.isEmpty() || tag.bounds.isEmpty()) {
+				*posOut = {};
+				return {};
+			}
+			const QRect box = tag.bounds.adjusted(-2.0, -2.0, 2.0, 2.0).toAlignedRect().intersected(rect());
+			if (box.isEmpty()) {
+				*posOut = {};
+				return {};
+			}
+			const QSize phys(std::max(1, int(std::ceil(box.width() * devDpr))), std::max(1, int(std::ceil(box.height() * devDpr))));
+			QImage pill(phys, QImage::Format_ARGB32_Premultiplied);
+			pill.setDevicePixelRatio(devDpr);
+			pill.fill(Qt::transparent);
+			QPainter p(&pill);
+			p.setRenderHint(QPainter::Antialiasing, true);
+			ViewportHudLayout local;
+			ViewportHudTag shifted = tag;
+			shifted.bounds.translate(-box.topLeft());
+			if (isTrailing) {
+				local.trailing = shifted;
+			} else {
+				local.leading = shifted;
+			}
+			paintViewportHud(p, QRectF(QPointF(0.0, 0.0), QSizeF(box.size())), currentFont, local, dir, textColor, bgColor, m_highContrast);
+			*posOut = box.topLeft();
+			return pill;
+		};
+		m_hudLeadingPill = renderPill(m_hudCacheLayout.leading, false, &m_hudLeadingPos);
+		m_hudTrailingPill = renderPill(m_hudCacheLayout.trailing, true, &m_hudTrailingPos);
+	}
+	const bool prevAA = painter.testRenderHint(QPainter::Antialiasing);
+	painter.setRenderHint(QPainter::Antialiasing, false);
+	painter.setRenderHint(QPainter::SmoothPixmapTransform, false);
+	if (!m_hudLeadingPill.isNull()) {
+		painter.drawImage(m_hudLeadingPos, m_hudLeadingPill);
+	}
+	if (!m_hudTrailingPill.isNull()) {
+		painter.drawImage(m_hudTrailingPos, m_hudTrailingPill);
+	}
+	painter.setRenderHint(QPainter::Antialiasing, prevAA);
 }
 
-ViewportHudLayout ModelViewport::hudLayoutFor(const QPaintDevice* device) const
+void ModelViewport::hudParts(QStringList* leftOut, QStringList* rightOut) const
 {
 	const QString separator = QStringLiteral("  %1  ").arg(QChar(0x00b7));
 	// Keep each translated count or mixed-script filename together when the
@@ -2827,9 +3296,8 @@ ViewportHudLayout ModelViewport::hudLayoutFor(const QPaintDevice* device) const
 		? tr("Mouse look (holding %1)").arg(m_controls.lookHoldKey) : tr("Mouse look (Esc to stop)")); }
 	if (m_pointerDriving) { left << tr("Position steering (release or Esc to stop)"); }
 	QStringList rightTop;
-	const QString sourceName = QFileInfo(m_mesh.sourcePath).fileName();
-	if (!sourceName.isEmpty()) {
-		rightTop << isolated(sourceName);
+	if (!m_meshSourceFileName.isEmpty()) {
+		rightTop << isolated(m_meshSourceFileName);
 	}
 	if (!m_levelCameraMode) {
 		rightTop << isolated(tr("frame %1 / %2").arg(m_frame + 1).arg(std::max(1, m_frameTotal)));
@@ -2840,7 +3308,15 @@ ViewportHudLayout ModelViewport::hudLayoutFor(const QPaintDevice* device) const
 	}
 	right << QStringList {isolated(tr("%n surface(s)", nullptr, m_mesh.surfaceCount)), isolated(tr("%n vert(ex)(ices)", nullptr, m_mesh.vertexCount)),
 		isolated(tr("%n triangle(s)", nullptr, m_mesh.triangleCount))}.join(separator);
+	*leftOut = std::move(left);
+	*rightOut = std::move(right);
+}
 
+ViewportHudLayout ModelViewport::hudLayoutFor(const QPaintDevice* device) const
+{
+	QStringList left;
+	QStringList right;
+	hudParts(&left, &right);
 	return layoutViewportHud(rect(), QFontMetricsF(viewportHudFont(font()), device), left, right, layoutDirection());
 }
 

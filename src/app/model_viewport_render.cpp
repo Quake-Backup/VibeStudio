@@ -39,21 +39,39 @@ using namespace model_viewport_detail;
 namespace {
 
 constexpr int kCornerBytes = 44;
+constexpr int kWireEdgeBytes = 56;
 constexpr int kTranslucentLayers = 4;
 // Images larger than this are reduced before upload; idTech skins and
 // textures are far smaller, and every device takes this size.
 constexpr int kMaximumSkinSide = 4096;
 
-enum SurfaceTarget {
-	Color,
-	Ids,
-	OpaqueDepth,
-	Depth,
-	LayerColor,
-	LayerDepthA,
-	LayerDepthB,
-	Accumulated,
+struct SurfaceUniformBlock {
+	float viewProjection[16];
+	float cameraEye[4];
+	float light[4];
+	float hatchColor[4];
+	float edgeColor[4];
+	float hoverColor[4];
+	float selectionColor[4];
+	float highlightColor[4];
+	float params[4];
+	qint32 iparams[4];
+	float view[4];
+	float fogColor[4];
+	float gridParams[4];
 };
+static_assert(sizeof(SurfaceUniformBlock) == 256, "ModelSurface std140 UBO size");
+
+struct WireCulledUniformBlock {
+	float viewProjection[16];
+	float viewport[4];
+	float wireColor[4];
+	float selectionColor[4];
+	float widths[4];
+	float cameraEye[4];
+	float cullParams[4];
+};
+static_assert(sizeof(WireCulledUniformBlock) == 160, "ModelWireCulled std140 UBO size");
 
 std::atomic<quint64> nextUploadKey {1};
 
@@ -115,21 +133,10 @@ void appendVec4(QByteArray* bytes, double x, double y, double z, double w)
 	bytes->append(reinterpret_cast<const char*>(values), sizeof(values));
 }
 
-void appendColor(QByteArray* bytes, const QColor& color)
-{
-	appendVec4(bytes, color.redF(), color.greenF(), color.blueF(), color.alphaF());
-}
-
 void appendPremultiplied(QByteArray* bytes, const QColor& color)
 {
 	const double alpha = color.alphaF();
 	appendVec4(bytes, color.redF() * alpha, color.greenF() * alpha, color.blueF() * alpha, alpha);
-}
-
-void appendIvec4(QByteArray* bytes, int x, int y, int z, int w)
-{
-	const qint32 values[4] = {x, y, z, w};
-	bytes->append(reinterpret_cast<const char*>(values), sizeof(values));
 }
 
 template <typename T>
@@ -222,32 +229,73 @@ Matrix viewProjection(const ModelViewport::RasterWork& work, const ModelViewport
 	return m;
 }
 
+void writeMatrix(float out[16], const Matrix& matrix)
+{
+	// std140 mat4: four column vectors.
+	int k = 0;
+	for (int column = 0; column < 4; ++column) {
+		for (int row = 0; row < 4; ++row) {
+			out[k++] = static_cast<float>(matrix[size_t(row)][size_t(column)]);
+		}
+	}
+}
+
+void writeVec4(float out[4], double x, double y, double z, double w)
+{
+	out[0] = float(x);
+	out[1] = float(y);
+	out[2] = float(z);
+	out[3] = float(w);
+}
+
+void writeColor(float out[4], const QColor& color)
+{
+	writeVec4(out, color.redF(), color.greenF(), color.blueF(), color.alphaF());
+}
+
+void writePremultiplied(float out[4], const QColor& color)
+{
+	const double alpha = color.alphaF();
+	writeVec4(out, color.redF() * alpha, color.greenF() * alpha, color.blueF() * alpha, alpha);
+}
+
 // `fogOrigin`: in orthographic views, the depth along the view of the
 // geometry's front, which fog distances count from.
-QByteArray surfaceUniforms(const ModelViewport::RasterWork& work, const Matrix& matrix, bool textured, int pass, int firstTriangle, double fogOrigin, bool glow = false)
+SurfaceUniformBlock buildSurfaceUniformBlock(const ModelViewport::RasterWork& work, const Matrix& matrix, double fogOrigin)
 {
-	QByteArray bytes;
-	bytes.reserve(256);
-	appendMatrix(&bytes, matrix);
+	SurfaceUniformBlock block {};
+	writeMatrix(block.viewProjection, matrix);
 	if (work.perspective) {
-		appendVec4(&bytes, work.camera.position.x, work.camera.position.y, work.camera.position.z, 1.0);
+		writeVec4(block.cameraEye, work.camera.position.x, work.camera.position.y, work.camera.position.z, 1.0);
 	} else {
-		appendVec4(&bytes, work.camera.eye.x, work.camera.eye.y, work.camera.eye.z, 0.0);
+		writeVec4(block.cameraEye, work.camera.eye.x, work.camera.eye.y, work.camera.eye.z, 0.0);
 	}
-	appendVec4(&bytes, work.camera.light.x, work.camera.light.y, work.camera.light.z, 0.0);
+	writeVec4(block.light, work.camera.light.x, work.camera.light.y, work.camera.light.z, 0.0);
 	const QColor& background = work.palette.background;
-	appendVec4(&bytes, background.redF(), background.greenF(), background.blueF(), (work.highContrast ? 200 : 110) / 255.0);
-	appendColor(&bytes, work.palette.edge);
-	appendColor(&bytes, work.palette.hover);
-	appendColor(&bytes, work.palette.highlight);
-	appendColor(&bytes, work.palette.highlight);
-	appendVec4(&bytes, work.pixelRatio, work.showEdges ? 1.0 : 0.0, textured ? 1.0 : 0.0, glow ? 1.0 : 0.0);
-	appendIvec4(&bytes, work.hover, firstTriangle, work.backfaceCulling ? 1 : 0, pass);
-	// Shading, distance fog towards the background, and the face grid.
-	appendVec4(&bytes, work.fogStart, work.fogEnd, work.faceGrid, work.faceShading ? 1.0 : 0.0);
-	appendVec4(&bytes, background.redF(), background.greenF(), background.blueF(), work.fogStrength);
-	appendVec4(&bytes, work.highContrast ? 0.6 : 0.32, work.highContrast ? 1.5 : 1.0, fogOrigin, 0.0);
-	return bytes;
+	writeVec4(block.hatchColor, background.redF(), background.greenF(), background.blueF(), (work.highContrast ? 200 : 110) / 255.0);
+	writeColor(block.edgeColor, work.palette.edge);
+	writeColor(block.hoverColor, work.palette.hover);
+	writeColor(block.selectionColor, work.palette.highlight);
+	writeColor(block.highlightColor, work.palette.highlight);
+	writeVec4(block.params, work.pixelRatio, work.showEdges ? 1.0 : 0.0, 0.0, 0.0);
+	block.iparams[0] = work.hover;
+	block.iparams[1] = 0;
+	block.iparams[2] = work.backfaceCulling ? 1 : 0;
+	block.iparams[3] = 0;
+	writeVec4(block.view, work.fogStart, work.fogEnd, work.faceGrid, work.faceShading ? 1.0 : 0.0);
+	writeVec4(block.fogColor, background.redF(), background.greenF(), background.blueF(), work.fogStrength);
+	const bool skipEdgeDerivatives = !work.showEdges && work.hover < 0 && work.selectedEdges.isEmpty();
+	writeVec4(block.gridParams, work.highContrast ? 0.6 : 0.32, work.highContrast ? 1.5 : 1.0, fogOrigin, skipEdgeDerivatives ? 1.0 : 0.0);
+	return block;
+}
+
+QByteArray surfaceUniformsFrom(const SurfaceUniformBlock& base, bool textured, int pass, bool glow)
+{
+	SurfaceUniformBlock block = base;
+	block.params[2] = textured ? 1.0f : 0.0f;
+	block.params[3] = glow ? 1.0f : 0.0f;
+	block.iparams[3] = pass;
+	return QByteArray(reinterpret_cast<const char*>(&block), sizeof(block));
 }
 
 QByteArray compositeUniforms()
@@ -390,13 +438,12 @@ bool ModelViewport::GeometryKey::matches(const GeometryKey& other) const
 	if (resizing && (!(resizeFrom == other.resizeFrom) || !(resizeTo == other.resizeTo) || resizeOrigins != other.resizeOrigins)) {
 		return false;
 	}
-	return !(moving || resizing) || highlighted == other.highlighted;
+	return !(moving || resizing) || highlightedRevision == other.highlightedRevision;
 }
 
 bool ModelViewport::FlagsKey::matches(const FlagsKey& other) const
 {
-	return mesh == other.mesh && edgeSelectionSurface == other.edgeSelectionSurface && highlighted == other.highlighted
-		&& strokeTriangles == other.strokeTriangles && selectedEdges == other.selectedEdges;
+	return mesh == other.mesh && revision == other.revision;
 }
 
 std::shared_ptr<const ModelViewport::GpuGeometry> ModelViewport::buildGpuGeometry(const RasterWork& work)
@@ -603,7 +650,218 @@ std::shared_ptr<const ModelViewport::GpuGeometry> ModelViewport::buildGpuGeometr
 		geometry->centre = vec((low[0] + high[0]) * 0.5, (low[1] + high[1]) * 0.5, (low[2] + high[2]) * 0.5);
 		geometry->radius = std::max(1.0, 0.5 * std::hypot(high[0] - low[0], high[1] - low[1], high[2] - low[2]));
 	}
+	for (int index = 0; index < count;) {
+		const int runSurface = work.meshTriangles.at(index).surface;
+		int end = index + 1;
+		while (end < count && work.meshTriangles.at(end).surface == runSurface) {
+			++end;
+		}
+		geometry->runs.append({runSurface, index, end - index});
+		index = end;
+	}
 	return geometry;
+}
+
+std::shared_ptr<const ModelViewport::GpuWireGeometry> ModelViewport::buildGpuWireGeometry(const RasterWork& work, const GpuGeometry& geometry)
+{
+	auto wire = std::make_shared<GpuWireGeometry>();
+	wire->source = &geometry;
+	wire->cacheKey = geometry.cacheKey != 0 ? nextUploadKey.fetch_add(1) : 0;
+	const int count = static_cast<int>(work.meshTriangles.size());
+	wire->refs.reserve(count * 2);
+	wire->edges.reserve(qsizetype(count) * 2 * kWireEdgeBytes);
+	struct PendingEdge {
+		GpuWireGeometry::EdgeRef ref;
+		std::array<float, 14> record;
+	};
+	QVector<PendingEdge> surfaceEdges;
+	QHash<quint64, int> edgeMap;
+	const auto flushSurface = [&]() {
+		if (surfaceEdges.isEmpty()) {
+			return;
+		}
+		// Canonicalise edge draw order by (a, b) so shared-corner alpha blending
+		// is bit-for-bit invariant to triangle ordering within a surface.
+		std::sort(surfaceEdges.begin(), surfaceEdges.end(), [](const PendingEdge& lhs, const PendingEdge& rhs) {
+			return lhs.ref.a != rhs.ref.a ? lhs.ref.a < rhs.ref.a : lhs.ref.b < rhs.ref.b;
+		});
+		const qsizetype baseBytes = wire->edges.size();
+		wire->edges.resize(baseBytes + surfaceEdges.size() * kWireEdgeBytes);
+		char* dst = wire->edges.data() + baseBytes;
+		for (const PendingEdge& item : std::as_const(surfaceEdges)) {
+			wire->refs.append(item.ref);
+			std::memcpy(dst, item.record.data(), sizeof(item.record));
+			dst += kWireEdgeBytes;
+		}
+		surfaceEdges.clear();
+		edgeMap.clear();
+	};
+	int currentSurface = std::numeric_limits<int>::min();
+	for (int index = 0; index < count; ++index) {
+		if ((index & 4095) == 0 && work.cancelled.load()) {
+			return nullptr;
+		}
+		if (!geometry.valid.testBit(index)) {
+			continue;
+		}
+		const MeshTriangle& source = work.meshTriangles.at(index);
+		if (source.surface != currentSurface) {
+			flushSurface();
+			currentSurface = source.surface;
+		}
+		const int vertices[3] = {source.a, source.b, source.c};
+		const quint8 inner = geometry.innerEdges.isEmpty() ? quint8(0) : geometry.innerEdges.at(index);
+		const auto& plane = geometry.planes.at(index);
+		for (int corner = 0; corner < 3; ++corner) {
+			const int next = (corner + 1) % 3;
+			if ((inner >> ((corner + 2) % 3)) & 1u) {
+				continue;
+			}
+			const int va = std::min(vertices[corner], vertices[next]);
+			const int vb = std::max(vertices[corner], vertices[next]);
+			const quint64 key = (quint64(quint32(va)) << 32) | quint32(vb);
+			const auto found = edgeMap.constFind(key);
+			if (found == edgeMap.cend()) {
+				const int edgeIndex = static_cast<int>(surfaceEdges.size());
+				edgeMap.insert(key, edgeIndex);
+				// Canonicalise endpoint order by vertex index so dash phase is invariant to triangle ordering.
+				const bool flipped = vertices[corner] > vertices[next];
+				const ModelVec3 pa = geometry.corner(index, flipped ? next : corner);
+				const ModelVec3 pb = geometry.corner(index, flipped ? corner : next);
+				PendingEdge entry {
+					{index, -1, source.surface, va, vb},
+					{pa.x, pa.y, pa.z, pb.x, pb.y, pb.z, plane[0], plane[1], plane[2], plane[3], 0.0f, 0.0f, 0.0f, 0.0f},
+				};
+				surfaceEdges.append(entry);
+			} else {
+				PendingEdge& entry = surfaceEdges[found.value()];
+				if (entry.ref.tri1 < 0) {
+					entry.ref.tri1 = index;
+					std::memcpy(&entry.record[10], plane.data(), sizeof(float) * 4);
+				} else {
+					// Non-manifold edge shared by 3+ triangles on one surface: open a
+					// chained slot for the additional incident faces so the entire mesh
+					// stays on the cached GPU wireframe path.
+					const int edgeIndex = static_cast<int>(surfaceEdges.size());
+					edgeMap.insert(key, edgeIndex);
+					const bool flipped = vertices[corner] > vertices[next];
+					const ModelVec3 pa = geometry.corner(index, flipped ? next : corner);
+					const ModelVec3 pb = geometry.corner(index, flipped ? corner : next);
+					PendingEdge extra {
+						{index, -1, source.surface, va, vb},
+						{pa.x, pa.y, pa.z, pb.x, pb.y, pb.z, plane[0], plane[1], plane[2], plane[3], 0.0f, 0.0f, 0.0f, 0.0f},
+					};
+					surfaceEdges.append(extra);
+				}
+			}
+		}
+	}
+	flushSurface();
+	return wire;
+}
+
+std::shared_ptr<const ModelViewport::GpuWireFlags> ModelViewport::buildGpuWireFlags(const RasterWork& work, const GpuWireGeometry& wire)
+{
+	auto flags = std::make_shared<GpuWireFlags>();
+	flags->wire = &wire;
+	flags->key = work.flagsKey;
+	flags->cacheKey = nextUploadKey.fetch_add(1);
+	const int edgeCount = static_cast<int>(wire.refs.size());
+	flags->bytes = QByteArray(qsizetype(edgeCount) * 4, Qt::Uninitialized);
+	auto* out = reinterpret_cast<quint32*>(flags->bytes.data());
+	const bool anyHighlight = work.highlightCount > 0 || !work.surfaceStrokeTriangles.isEmpty();
+	const bool anyExplicit = work.edgeSelectionSurface >= 0 && !work.selectedEdges.isEmpty();
+	if (!anyHighlight && !anyExplicit) {
+		for (int i = 0; i < edgeCount; ++i) {
+			out[i] = wire.refs.at(i).tri1 >= 0 ? (8u | 16u) : 8u;
+		}
+		return flags;
+	}
+	const auto isHighlighted = [&](int tri) {
+		return (tri < work.highlighted.size() && work.highlighted.at(tri)) || work.surfaceStrokeTriangles.contains(tri);
+	};
+	QSet<QPair<int, int>> coveredExplicit;
+	for (int i = 0; i < edgeCount; ++i) {
+		const auto& ref = wire.refs.at(i);
+		quint32 f = ref.tri1 >= 0 ? (8u | 16u) : 8u;
+		const bool explicitEdge = anyExplicit && ref.surface == work.edgeSelectionSurface && work.selectedEdges.contains({ref.a, ref.b});
+		if (explicitEdge) {
+			if (!coveredExplicit.contains({ref.a, ref.b})) {
+				f |= 4u;
+				flags->hasSelected = true;
+				coveredExplicit.insert({ref.a, ref.b});
+			}
+		} else if (anyHighlight) {
+			if (isHighlighted(ref.tri0)) {
+				f |= 1u;
+				flags->hasSelected = true;
+			}
+			if (ref.tri1 >= 0 && isHighlighted(ref.tri1)) {
+				f |= 2u;
+				flags->hasSelected = true;
+			}
+		}
+		out[i] = f;
+	}
+	if (anyExplicit && coveredExplicit.size() < work.selectedEdges.size()) {
+		for (const auto& edge : std::as_const(work.selectedEdges)) {
+			if (!coveredExplicit.contains(edge)) {
+				flags->extraExplicitEdges.append(edge);
+			}
+		}
+	}
+	return flags;
+}
+
+void ModelViewport::computeTriangleCounts(const RasterWork& work, int* visibleOut, int* culledOut)
+{
+	int visible = 0;
+	int culled = 0;
+	if (!work.geometry) {
+		if (visibleOut) *visibleOut = 0;
+		if (culledOut) *culledOut = 0;
+		return;
+	}
+	const GpuGeometry& geometry = *work.geometry;
+	const int count = static_cast<int>(work.meshTriangles.size());
+	const Matrix matrix = viewProjection(work, &geometry);
+	const bool farClipped = work.farClip > 0.0;
+	const auto clipDepth = [&matrix](const ModelVec3& point) {
+		return matrix[2][0] * point.x + matrix[2][1] * point.y + matrix[2][2] * point.z + matrix[2][3];
+	};
+	for (int index = 0; index < count; ++index) {
+		if (!geometry.valid.testBit(index)) {
+			continue;
+		}
+		const auto& plane = geometry.planes.at(index);
+		const ModelVec3 normal {plane[0], plane[1], plane[2]};
+		const double facing = work.perspective ? dot(normal, work.camera.position) - plane[3] : dot(normal, work.camera.eye);
+		if (work.backfaceCulling && !(facing > 0.0)) {
+			++culled;
+			continue;
+		}
+		if (work.perspective) {
+			bool ahead = false;
+			for (int corner = 0; corner < 3 && !ahead; ++corner) {
+				ahead = dot(subtract(geometry.corner(index, corner), work.camera.position), work.camera.forward) >= kNearPlane;
+			}
+			if (!ahead) {
+				continue;
+			}
+		}
+		if (farClipped) {
+			bool within = false;
+			for (int corner = 0; corner < 3 && !within; ++corner) {
+				within = clipDepth(geometry.corner(index, corner)) >= 0.0;
+			}
+			if (!within) {
+				continue;
+			}
+		}
+		++visible;
+	}
+	if (visibleOut) *visibleOut = visible;
+	if (culledOut) *culledOut = culled;
 }
 
 std::shared_ptr<const ModelViewport::GpuFlags> ModelViewport::buildGpuFlags(const RasterWork& work)
@@ -690,141 +948,7 @@ void ModelViewport::renderGpu(RasterWork& work)
 	const GpuGeometry& geometry = *work.geometry;
 	const int count = static_cast<int>(work.meshTriangles.size());
 	const Matrix matrix = viewProjection(work, &geometry);
-
-	// Facing for the readouts and the wireframe; the GPU repeats the same test
-	// for drawing from the same planes.
-	struct Segment {
-		ModelVec3 a, b;
-	};
-	// The far clip, as the GPU applies it: a negative clip z lies beyond.
 	const bool farClipped = work.farClip > 0.0;
-	const auto clipDepth = [&matrix](const ModelVec3& point) {
-		return matrix[2][0] * point.x + matrix[2][1] * point.y + matrix[2][2] * point.z + matrix[2][3];
-	};
-	// Wireframe strokes are drawn from these segments, so each is cut at the
-	// far clip here; false when all of it lies beyond.
-	const auto clipToFar = [&](Segment* segment) {
-		if (!farClipped) {
-			return true;
-		}
-		const double za = clipDepth(segment->a);
-		const double zb = clipDepth(segment->b);
-		if (za < 0.0 && zb < 0.0) {
-			return false;
-		}
-		if (za < 0.0 || zb < 0.0) {
-			ModelVec3& outside = za < 0.0 ? segment->a : segment->b;
-			const ModelVec3& inside = za < 0.0 ? segment->b : segment->a;
-			const double t = std::min(za, zb) / (std::min(za, zb) - std::max(za, zb));
-			outside = vec(outside.x + t * (double(inside.x) - outside.x), outside.y + t * (double(inside.y) - outside.y),
-				outside.z + t * (double(inside.z) - outside.z));
-		}
-		return true;
-	};
-	QVector<Segment> ordinary;
-	QVector<Segment> selected;
-	QSet<quint64> baseEdges;
-	QSet<quint64> highlightedEdges;
-	int surface = -1;
-	work.visibleTriangles = 0;
-	work.culledTriangles = 0;
-	for (int index = 0; index < count; ++index) {
-		if ((index & 4095) == 0 && work.cancelled.load()) {
-			return;
-		}
-		if (!geometry.valid.testBit(index)) {
-			continue;
-		}
-		const auto& plane = geometry.planes.at(index);
-		const ModelVec3 normal {plane[0], plane[1], plane[2]};
-		const double facing = work.perspective ? dot(normal, work.camera.position) - plane[3] : dot(normal, work.camera.eye);
-		if (work.backfaceCulling && !(facing > 0.0)) {
-			++work.culledTriangles;
-			continue;
-		}
-		if (work.perspective) {
-			bool ahead = false;
-			for (int corner = 0; corner < 3 && !ahead; ++corner) {
-				ahead = dot(subtract(geometry.corner(index, corner), work.camera.position), work.camera.forward) >= kNearPlane;
-			}
-			if (!ahead) {
-				continue;
-			}
-		}
-		if (farClipped) {
-			// Wholly beyond the far clip: not drawn, and not culled either.
-			bool within = false;
-			for (int corner = 0; corner < 3 && !within; ++corner) {
-				within = clipDepth(geometry.corner(index, corner)) >= 0.0;
-			}
-			if (!within) {
-				continue;
-			}
-		}
-		++work.visibleTriangles;
-		if (!work.wireframe) {
-			continue;
-		}
-		const MeshTriangle& source = work.meshTriangles.at(index);
-		if (source.surface != surface) {
-			surface = source.surface;
-			baseEdges.clear();
-			highlightedEdges.clear();
-		}
-		const bool highlighted = (index < work.highlighted.size() && work.highlighted.at(index)) || work.surfaceStrokeTriangles.contains(index);
-		const int vertices[3] = {source.a, source.b, source.c};
-		const quint8 inner = geometry.innerEdges.isEmpty() ? quint8(0) : geometry.innerEdges.at(index);
-		for (int corner = 0; corner < 3; ++corner) {
-			const int next = (corner + 1) % 3;
-			// The edge from this corner to the next is opposite the third; a
-			// polygon diagonal draws no stroke, selected or not.
-			if ((inner >> ((corner + 2) % 3)) & 1u) {
-				continue;
-			}
-			const auto edge = qMakePair(std::min(vertices[corner], vertices[next]), std::max(vertices[corner], vertices[next]));
-			const quint64 key = (quint64(quint32(edge.first)) << 32) | quint32(edge.second);
-			// A legacy face move can separate shared endpoints: keep every
-			// segment then. Otherwise a shared edge draws once per surface.
-			const bool shared = !work.moving;
-			Segment segment {geometry.corner(index, corner), geometry.corner(index, next)};
-			if (!clipToFar(&segment)) {
-				continue;
-			}
-			if (!shared || !baseEdges.contains(key)) {
-				ordinary.append(segment);
-				if (shared) {
-					baseEdges.insert(key);
-				}
-			}
-			const bool explicitEdge = source.surface == work.edgeSelectionSurface && work.selectedEdges.contains(edge);
-			if (highlighted && !explicitEdge && (!shared || !highlightedEdges.contains(key))) {
-				selected.append(segment);
-				if (shared) {
-					highlightedEdges.insert(key);
-				}
-			}
-		}
-	}
-	if (work.wireframe && work.edgeSelectionSurface >= 0 && work.edgeSelectionSurface < work.mesh.surfaces.size()) {
-		const auto& part = std::as_const(work.mesh).surfaces[work.edgeSelectionSurface];
-		const int frame = std::min(work.frame, int(part.frames.size()) - 1);
-		if (frame >= 0) {
-			for (const auto& edge : std::as_const(work.selectedEdges)) {
-				const int vertexCount = part.frames[frame].positions.size();
-				if (edge.first < 0 || edge.first >= vertexCount || edge.second < 0 || edge.second >= vertexCount) {
-					continue;
-				}
-				Segment segment {work.vertexPosition(work.edgeSelectionSurface, edge.first), work.vertexPosition(work.edgeSelectionSurface, edge.second)};
-				if (clipToFar(&segment)) {
-					selected.append(segment);
-				}
-			}
-		}
-	}
-	if (work.reuseBase) {
-		work.success = true;
-		return;
-	}
 
 	RenderDeviceInfo failure;
 	const std::shared_ptr<RenderDevice> device = activeRenderDevice(&failure);
@@ -844,179 +968,593 @@ void ModelViewport::renderGpu(RasterWork& work)
 	frame.size = work.size;
 	frame.owner = work.renderOwner;
 	frame.buffers = {{geometry.vertices, geometry.cacheKey}, {work.flags->bytes, work.flags->cacheKey}};
-	QHash<qint64, int> textureIndex;
-	const auto textureFor = [&](int surfaceIndex, bool* alpha) {
-		*alpha = false;
-		if (!work.textured) {
-			return -1;
-		}
-		const auto found = work.surfaceSkins.constFind(surfaceIndex);
-		const QImage& image = found == work.surfaceSkins.cend() ? work.skin : found.value();
-		if (image.isNull()) {
-			return -1;
-		}
-		*alpha = found == work.surfaceSkins.cend() ? work.skinHasAlpha : work.surfaceSkinAlpha.contains(surfaceIndex);
-		const auto known = textureIndex.constFind(image.cacheKey());
-		if (known != textureIndex.cend()) {
-			return known.value();
-		}
-		GpuTextureData texture;
-		const QImage upload = image.width() > skinLimit || image.height() > skinLimit ? reducedForUpload(image, skinLimit) : image;
-		texture.levels = {upload};
-		texture.cacheKey = quint64(upload.cacheKey());
-		const int index = static_cast<int>(frame.textures.size());
-		frame.textures.append(texture);
-		textureIndex.insert(image.cacheKey(), index);
-		return index;
+	const auto addTarget = [&](GpuFormat fmt) {
+		const int idx = static_cast<int>(frame.targets.size());
+		frame.targets.append({fmt, {}});
+		return idx;
 	};
-	// The Game preview's unlit layer for a surface, uploaded like a skin.
-	const auto glowFor = [&](int surfaceIndex) {
-		const auto found = work.surfaceGlows.constFind(surfaceIndex);
-		if (!work.textured || found == work.surfaceGlows.cend() || found->isNull()) {
-			return -1;
+	const SurfaceUniformBlock baseUniforms = buildSurfaceUniformBlock(work, matrix, fogOrigin);
+	const QByteArray flatUniforms = surfaceUniformsFrom(baseUniforms, false, 0, false);
+	const QByteArray texturedOpaqueUniforms = surfaceUniformsFrom(baseUniforms, true, 0, false);
+	const QByteArray texturedOpaqueGlowUniforms = surfaceUniformsFrom(baseUniforms, true, 0, true);
+
+	const auto bgClear = [&]() {
+		GpuClear clear;
+		if (work.opaqueBackground) {
+			const QColor& bg = work.palette.background;
+			clear.color = {float(bg.redF()), float(bg.greenF()), float(bg.blueF()), 1.0f};
 		}
-		const auto known = textureIndex.constFind(found->cacheKey());
-		if (known != textureIndex.cend()) {
-			return known.value();
-		}
-		GpuTextureData texture;
-		// Keyed like a skin, so an unchanged glow layer is uploaded once.
-		const QImage upload = found->width() > skinLimit || found->height() > skinLimit ? reducedForUpload(*found, skinLimit) : *found;
-		texture.levels = {upload};
-		texture.cacheKey = quint64(upload.cacheKey());
-		const int index = static_cast<int>(frame.textures.size());
-		frame.textures.append(texture);
-		textureIndex.insert(found->cacheKey(), index);
-		return index;
-	};
-	// One draw per surface run (the triangle list is surface-major).
-	struct Run {
-		int first = 0;
-		int count = 0;
-		int texture = -1;
-		int glow = -1;
-		bool alpha = false;
-	};
-	QVector<Run> runs;
-	for (int index = 0; index < count;) {
-		const int runSurface = work.meshTriangles.at(index).surface;
-		int end = index + 1;
-		while (end < count && work.meshTriangles.at(end).surface == runSurface) {
-			++end;
-		}
-		Run run;
-		run.first = index;
-		run.count = end - index;
-		run.texture = work.wireframe ? -1 : textureFor(runSurface, &run.alpha);
-		run.glow = run.texture >= 0 ? glowFor(runSurface) : -1;
-		runs.append(run);
-		index = end;
-	}
-	const auto surfaceDraw = [&](const Run& run, int pass, int nearTexture, int previousTexture) {
-		GpuDraw draw;
-		draw.program = int(GpuProgram::ModelSurface);
-		draw.state = opaqueState();
-		draw.vertexBuffers[0] = {0, qint64(run.first) * 3 * kCornerBytes};
-		draw.vertexBuffers[1] = {1, qint64(run.first) * 3 * 4};
-		draw.count = run.count * 3;
-		draw.uniforms = surfaceUniforms(work, matrix, run.texture >= 0, pass, run.first, fogOrigin, run.glow >= 0);
-		if (run.texture >= 0) {
-			draw.textures[0] = GpuTextureRef::texture(run.texture, skinSampler(work.nearestSkins));
-		}
-		if (run.glow >= 0) {
-			draw.textures[3] = GpuTextureRef::texture(run.glow, skinSampler(work.nearestSkins));
-		}
-		if (nearTexture >= 0) {
-			draw.textures[1] = GpuTextureRef::target(nearTexture);
-		}
-		if (previousTexture >= 0) {
-			draw.textures[2] = GpuTextureRef::target(previousTexture);
-		}
-		return draw;
+		return clear;
 	};
 
-	int colorResult = Color;
-	if (work.wireframe) {
-		frame.targets = {{GpuFormat::Rgba8, {}}, {GpuFormat::R32Int, {}}, {GpuFormat::R32Float, {}}, {GpuFormat::Depth32, {}}};
-		// Ids for picking, depth tested; no colour.
-		GpuPass ids;
-		ids.colors = {-1, Ids, -1, -1};
-		ids.clear[1].integer = -1;
-		ids.depth = Depth;
-		for (const Run& run : std::as_const(runs)) {
-			ids.draws.append(surfaceDraw(run, 0, -1, -1));
+	const auto wireBlendState = []() {
+		GpuState state;
+		state.blend = true;
+		state.sourceColor = GpuBlend::One;
+		state.destinationColor = GpuBlend::OneMinusSourceAlpha;
+		state.sourceAlpha = GpuBlend::One;
+		state.destinationAlpha = GpuBlend::OneMinusSourceAlpha;
+		return state;
+	};
+
+	// Ground grid and axis lines drawn on the GPU via ModelWire: replaces the
+	// ~45 ms software QPainter grid pass and keeps the GPU frame 100% opaque.
+	const auto appendBackdropDraws = [&](GpuPass* pass) -> bool {
+		if (!work.showGrid && !work.showAxes) {
+			return false;
 		}
-		// Every visible edge once, selected edges after ordinary ones.
-		QByteArray instances;
-		instances.reserve((ordinary.size() + selected.size()) * 28);
-		const auto appendSegment = [&](const Segment& segment, quint32 isSelected) {
-			const float values[6] = {segment.a.x, segment.a.y, segment.a.z, segment.b.x, segment.b.y, segment.b.z};
-			instances.append(reinterpret_cast<const char*>(values), sizeof(values));
-			instances.append(reinterpret_cast<const char*>(&isSelected), sizeof(isSelected));
+		const auto clipDepth = [&matrix](const ModelVec3& point) {
+			return matrix[2][0] * point.x + matrix[2][1] * point.y + matrix[2][2] * point.z + matrix[2][3];
 		};
-		for (const Segment& segment : std::as_const(ordinary)) {
-			appendSegment(segment, 0u);
+		QByteArray segments;
+		const auto appendClipped = [&](ModelVec3 a, ModelVec3 b) -> bool {
+			if (farClipped) {
+				const double za = clipDepth(a);
+				const double zb = clipDepth(b);
+				if (za < 0.0 && zb < 0.0) {
+					return false;
+				}
+				if (za < 0.0 || zb < 0.0) {
+					ModelVec3& outside = za < 0.0 ? a : b;
+					const ModelVec3& inside = za < 0.0 ? b : a;
+					const double t = std::min(za, zb) / (std::min(za, zb) - std::max(za, zb));
+					outside = vec(outside.x + t * (double(inside.x) - outside.x), outside.y + t * (double(inside.y) - outside.y),
+						outside.z + t * (double(inside.z) - outside.z));
+				}
+			}
+			const float values[6] = {a.x, a.y, a.z, b.x, b.y, b.z};
+			const quint32 unselected = 0u;
+			segments.append(reinterpret_cast<const char*>(values), sizeof(values));
+			segments.append(reinterpret_cast<const char*>(&unselected), sizeof(unselected));
+			return true;
+		};
+		struct Batch {
+			qint64 byteOffset = 0;
+			int instances = 0;
+			QColor color;
+			double width = 1.0;
+		};
+		QVector<Batch> batches;
+		batches.reserve(5);
+		if (work.showGrid && work.gridSpacing > 0.0 && work.gridHalf > 0) {
+			const double spacing = work.gridSpacing;
+			const int half = work.gridHalf;
+			const double extent = half * spacing;
+			segments.reserve(qsizetype(half * 4 + 8) * 28);
+			const qint64 minorOffset = segments.size();
+			int minorCount = 0;
+			for (int step = -half; step <= half; ++step) {
+				if (step == 0 || (std::abs(step) % 8) == 0) {
+					continue;
+				}
+				const double off = step * spacing;
+				minorCount += appendClipped(vec(off, -extent, 0.0), vec(off, extent, 0.0)) ? 1 : 0;
+				minorCount += appendClipped(vec(-extent, off, 0.0), vec(extent, off, 0.0)) ? 1 : 0;
+			}
+			if (minorCount > 0) {
+				batches.append({minorOffset, minorCount, work.palette.grid, 1.0 * work.pixelRatio});
+			}
+			const qint64 majorOffset = segments.size();
+			int majorCount = 0;
+			for (int step = -half; step <= half; ++step) {
+				if (step != 0 && (std::abs(step) % 8) != 0) {
+					continue;
+				}
+				const double off = step * spacing;
+				majorCount += appendClipped(vec(off, -extent, 0.0), vec(off, extent, 0.0)) ? 1 : 0;
+				majorCount += appendClipped(vec(-extent, off, 0.0), vec(extent, off, 0.0)) ? 1 : 0;
+			}
+			if (majorCount > 0) {
+				batches.append({majorOffset, majorCount, work.palette.gridMajor, 1.4 * work.pixelRatio});
+			}
 		}
-		for (const Segment& segment : std::as_const(selected)) {
-			appendSegment(segment, 1u);
+		if (work.showAxes && work.axisLength > 0.0) {
+			const double len = work.axisLength;
+			const std::pair<ModelVec3, QColor> axes[3] = {
+				{vec(len, 0.0, 0.0), work.palette.axisX},
+				{vec(0.0, len, 0.0), work.palette.axisY},
+				{vec(0.0, 0.0, len), work.palette.axisZ},
+			};
+			for (const auto& [tip, color] : axes) {
+				const qint64 off = segments.size();
+				if (appendClipped(vec(0.0, 0.0, 0.0), tip)) {
+					batches.append({off, 1, color, 1.8 * work.pixelRatio});
+				}
+			}
 		}
-		GpuPass lines;
-		lines.colors = {Color, -1, -1, -1};
-		if (!instances.isEmpty()) {
-			frame.buffers.append({instances, 0});
+		if (batches.isEmpty()) {
+			return false;
+		}
+		const int bufIndex = static_cast<int>(frame.buffers.size());
+		frame.buffers.append({segments, 0});
+		const GpuState blend = wireBlendState();
+		for (const Batch& b : batches) {
+			QByteArray ubo;
+			ubo.reserve(128);
+			appendMatrix(&ubo, matrix);
+			appendVec4(&ubo, work.size.width(), work.size.height(), work.perspective ? kNearPlane : -1.0e30, 0.0);
+			appendPremultiplied(&ubo, b.color);
+			appendPremultiplied(&ubo, b.color);
+			appendVec4(&ubo, b.width, b.width, 4.0, 2.0);
 			GpuDraw draw;
 			draw.program = int(GpuProgram::ModelWire);
 			draw.count = 6;
-			draw.instances = static_cast<int>(ordinary.size() + selected.size());
-			draw.vertexBuffers[1] = {static_cast<int>(frame.buffers.size()) - 1, 0};
-			draw.state.blend = true;
-			draw.state.sourceColor = GpuBlend::One;
-			draw.state.destinationColor = GpuBlend::OneMinusSourceAlpha;
-			draw.state.sourceAlpha = GpuBlend::One;
-			draw.state.destinationAlpha = GpuBlend::OneMinusSourceAlpha;
-			QByteArray uniforms;
-			appendMatrix(&uniforms, matrix);
-			appendVec4(&uniforms, work.size.width(), work.size.height(), work.perspective ? kNearPlane : -1.0e30, 0.0);
-			appendPremultiplied(&uniforms, work.palette.wire);
-			appendPremultiplied(&uniforms, work.palette.highlight);
-			appendVec4(&uniforms, (work.highContrast ? 1.6 : 1.0) * work.pixelRatio, (work.highContrast ? 3.2 : 2.4) * work.pixelRatio, 4.0, 2.0);
-			draw.uniforms = uniforms;
-			lines.draws.append(draw);
+			draw.instances = b.instances;
+			draw.vertexBuffers[1] = {bufIndex, b.byteOffset};
+			draw.state = blend;
+			draw.uniforms = ubo;
+			pass->draws.append(draw);
 		}
-		frame.passes = {ids, lines};
+		return true;
+	};
+
+	int colorTarget = addTarget(GpuFormat::Rgba8);
+	int idsTarget = work.includeIds ? addTarget(GpuFormat::R32Int) : -1;
+	int colorResult = colorTarget;
+
+	if (work.wireframe) {
+		if (work.includeIds && count > 0) {
+			const int depthTarget = addTarget(GpuFormat::Depth32);
+			GpuPass idsPass;
+			idsPass.colors = {-1, idsTarget, -1, -1};
+			idsPass.clear[1].integer = -1;
+			idsPass.depth = depthTarget;
+			GpuDraw draw;
+			draw.program = int(GpuProgram::ModelSurfaceOpaque);
+			draw.state = opaqueState();
+			draw.vertexBuffers[0] = {0, 0};
+			draw.vertexBuffers[1] = {1, 0};
+			draw.firstVertex = 0;
+			draw.count = count * 3;
+			draw.uniforms = flatUniforms;
+			idsPass.draws.append(draw);
+			frame.passes.append(idsPass);
+		}
+		GpuPass lines;
+		lines.colors = {colorTarget, -1, -1, -1};
+		lines.clear[0] = bgClear();
+		appendBackdropDraws(&lines);
+
+		const bool canUseCachedWire = !work.moving;
+		if (canUseCachedWire) {
+			if (!work.wireGeometry || work.wireGeometry->source != work.geometry.get()) {
+				work.wireGeometry = buildGpuWireGeometry(work, geometry);
+			}
+			if (work.cancelled.load() || !work.wireGeometry) {
+				return;
+			}
+		}
+		if (canUseCachedWire && work.wireGeometry) {
+			if (!work.wireFlags || work.wireFlags->wire != work.wireGeometry.get() || !work.wireFlags->key.matches(work.flagsKey)) {
+				work.wireFlags = buildGpuWireFlags(work, *work.wireGeometry);
+			}
+			const GpuWireGeometry& wire = *work.wireGeometry;
+			const GpuWireFlags& wireFlags = *work.wireFlags;
+			if (!wire.refs.isEmpty()) {
+				const int edgeBuf = static_cast<int>(frame.buffers.size());
+				frame.buffers.append({wire.edges, wire.cacheKey});
+				const int flagBuf = static_cast<int>(frame.buffers.size());
+				frame.buffers.append({wireFlags.bytes, wireFlags.cacheKey});
+
+				WireCulledUniformBlock ubo {};
+				writeMatrix(ubo.viewProjection, matrix);
+				writeVec4(ubo.viewport, work.size.width(), work.size.height(), work.perspective ? kNearPlane : -1.0e30, 0.0);
+				writePremultiplied(ubo.wireColor, work.palette.wire);
+				writePremultiplied(ubo.selectionColor, work.palette.highlight);
+				writeVec4(ubo.widths, (work.highContrast ? 1.6 : 1.0) * work.pixelRatio, (work.highContrast ? 3.2 : 2.4) * work.pixelRatio, 4.0, 2.0);
+				if (work.perspective) {
+					writeVec4(ubo.cameraEye, work.camera.position.x, work.camera.position.y, work.camera.position.z, 1.0);
+				} else {
+					writeVec4(ubo.cameraEye, work.camera.eye.x, work.camera.eye.y, work.camera.eye.z, 0.0);
+				}
+				writeVec4(ubo.cullParams, work.backfaceCulling ? 1.0 : 0.0, farClipped ? 1.0 : 0.0, 0.0, 0.0);
+
+				GpuDraw baseDraw;
+				baseDraw.program = int(GpuProgram::ModelWireCulled);
+				baseDraw.count = 6;
+				baseDraw.instances = static_cast<int>(wire.refs.size());
+				baseDraw.vertexBuffers[0] = {edgeBuf, 0};
+				baseDraw.vertexBuffers[1] = {flagBuf, 0};
+				baseDraw.state = wireBlendState();
+				baseDraw.uniforms = QByteArray(reinterpret_cast<const char*>(&ubo), sizeof(ubo));
+				lines.draws.append(baseDraw);
+
+				if (wireFlags.hasSelected) {
+					ubo.cullParams[2] = 1.0f;
+					GpuDraw selDraw = baseDraw;
+					selDraw.uniforms = QByteArray(reinterpret_cast<const char*>(&ubo), sizeof(ubo));
+					lines.draws.append(selDraw);
+				}
+			}
+			// Rare explicit selected edges not present on any non-diagonal face edge.
+			if (!wireFlags.extraExplicitEdges.isEmpty() && work.edgeSelectionSurface >= 0 && work.edgeSelectionSurface < work.mesh.surfaces.size()) {
+				const auto& part = std::as_const(work.mesh).surfaces[work.edgeSelectionSurface];
+				const int frameIdx = std::min(work.frame, int(part.frames.size()) - 1);
+				if (frameIdx >= 0) {
+					const int vertexCount = part.frames[frameIdx].positions.size();
+					const auto clipDepth = [&matrix](const ModelVec3& point) {
+						return matrix[2][0] * point.x + matrix[2][1] * point.y + matrix[2][2] * point.z + matrix[2][3];
+					};
+					QByteArray extra;
+					extra.reserve(wireFlags.extraExplicitEdges.size() * 28);
+					int extraCount = 0;
+					for (const auto& edge : wireFlags.extraExplicitEdges) {
+						if (edge.first < 0 || edge.first >= vertexCount || edge.second < 0 || edge.second >= vertexCount) {
+							continue;
+						}
+						ModelVec3 pa = work.vertexPosition(work.edgeSelectionSurface, edge.first);
+						ModelVec3 pb = work.vertexPosition(work.edgeSelectionSurface, edge.second);
+						if (farClipped) {
+							const double za = clipDepth(pa);
+							const double zb = clipDepth(pb);
+							if (za < 0.0 && zb < 0.0) {
+								continue;
+							}
+							if (za < 0.0 || zb < 0.0) {
+								ModelVec3& outside = za < 0.0 ? pa : pb;
+								const ModelVec3& inside = za < 0.0 ? pb : pa;
+								const double t = std::min(za, zb) / (std::min(za, zb) - std::max(za, zb));
+								outside = vec(outside.x + t * (double(inside.x) - outside.x), outside.y + t * (double(inside.y) - outside.y),
+									outside.z + t * (double(inside.z) - outside.z));
+							}
+						}
+						const float values[6] = {pa.x, pa.y, pa.z, pb.x, pb.y, pb.z};
+						const quint32 isSelected = 1u;
+						extra.append(reinterpret_cast<const char*>(values), sizeof(values));
+						extra.append(reinterpret_cast<const char*>(&isSelected), sizeof(isSelected));
+						++extraCount;
+					}
+					if (extraCount > 0) {
+						frame.buffers.append({extra, 0});
+						GpuDraw draw;
+						draw.program = int(GpuProgram::ModelWire);
+						draw.count = 6;
+						draw.instances = extraCount;
+						draw.vertexBuffers[1] = {static_cast<int>(frame.buffers.size()) - 1, 0};
+						draw.state = wireBlendState();
+						QByteArray uniforms;
+						appendMatrix(&uniforms, matrix);
+						appendVec4(&uniforms, work.size.width(), work.size.height(), work.perspective ? kNearPlane : -1.0e30, 0.0);
+						appendPremultiplied(&uniforms, work.palette.wire);
+						appendPremultiplied(&uniforms, work.palette.highlight);
+						appendVec4(&uniforms, (work.highContrast ? 1.6 : 1.0) * work.pixelRatio, (work.highContrast ? 3.2 : 2.4) * work.pixelRatio, 4.0, 2.0);
+						draw.uniforms = uniforms;
+						lines.draws.append(draw);
+					}
+				}
+			}
+		} else {
+			// Fallback for active legacy face drags (shared edges split) or non-manifold >2-face edges.
+			struct Segment {
+				ModelVec3 a, b;
+			};
+			const auto clipDepth = [&matrix](const ModelVec3& point) {
+				return matrix[2][0] * point.x + matrix[2][1] * point.y + matrix[2][2] * point.z + matrix[2][3];
+			};
+			const auto clipToFar = [&](Segment* segment) {
+				if (!farClipped) {
+					return true;
+				}
+				const double za = clipDepth(segment->a);
+				const double zb = clipDepth(segment->b);
+				if (za < 0.0 && zb < 0.0) {
+					return false;
+				}
+				if (za < 0.0 || zb < 0.0) {
+					ModelVec3& outside = za < 0.0 ? segment->a : segment->b;
+					const ModelVec3& inside = za < 0.0 ? segment->b : segment->a;
+					const double t = std::min(za, zb) / (std::min(za, zb) - std::max(za, zb));
+					outside = vec(outside.x + t * (double(inside.x) - outside.x), outside.y + t * (double(inside.y) - outside.y),
+						outside.z + t * (double(inside.z) - outside.z));
+				}
+				return true;
+			};
+			QVector<Segment> ordinary;
+			QVector<Segment> selected;
+			QSet<quint64> baseEdges;
+			QSet<quint64> highlightedEdges;
+			int surface = -1;
+			for (int index = 0; index < count; ++index) {
+				if ((index & 4095) == 0 && work.cancelled.load()) {
+					return;
+				}
+				if (!geometry.valid.testBit(index)) {
+					continue;
+				}
+				const auto& plane = geometry.planes.at(index);
+				const ModelVec3 normal {plane[0], plane[1], plane[2]};
+				const double facing = work.perspective ? dot(normal, work.camera.position) - plane[3] : dot(normal, work.camera.eye);
+				if (work.backfaceCulling && !(facing > 0.0)) {
+					continue;
+				}
+				if (work.perspective) {
+					bool ahead = false;
+					for (int corner = 0; corner < 3 && !ahead; ++corner) {
+						ahead = dot(subtract(geometry.corner(index, corner), work.camera.position), work.camera.forward) >= kNearPlane;
+					}
+					if (!ahead) {
+						continue;
+					}
+				}
+				if (farClipped) {
+					bool within = false;
+					for (int corner = 0; corner < 3 && !within; ++corner) {
+						within = clipDepth(geometry.corner(index, corner)) >= 0.0;
+					}
+					if (!within) {
+						continue;
+					}
+				}
+				const MeshTriangle& source = work.meshTriangles.at(index);
+				if (source.surface != surface) {
+					surface = source.surface;
+					baseEdges.clear();
+					highlightedEdges.clear();
+				}
+				const bool highlighted = (index < work.highlighted.size() && work.highlighted.at(index)) || work.surfaceStrokeTriangles.contains(index);
+				const int vertices[3] = {source.a, source.b, source.c};
+				const quint8 inner = geometry.innerEdges.isEmpty() ? quint8(0) : geometry.innerEdges.at(index);
+				for (int corner = 0; corner < 3; ++corner) {
+					const int next = (corner + 1) % 3;
+					if ((inner >> ((corner + 2) % 3)) & 1u) {
+						continue;
+					}
+					const auto edge = qMakePair(std::min(vertices[corner], vertices[next]), std::max(vertices[corner], vertices[next]));
+					const quint64 key = (quint64(quint32(edge.first)) << 32) | quint32(edge.second);
+					const bool shared = !work.moving;
+					Segment segment {geometry.corner(index, corner), geometry.corner(index, next)};
+					if (!clipToFar(&segment)) {
+						continue;
+					}
+					if (!shared || !baseEdges.contains(key)) {
+						ordinary.append(segment);
+						if (shared) {
+							baseEdges.insert(key);
+						}
+					}
+					const bool explicitEdge = source.surface == work.edgeSelectionSurface && work.selectedEdges.contains(edge);
+					if (highlighted && !explicitEdge && (!shared || !highlightedEdges.contains(key))) {
+						selected.append(segment);
+						if (shared) {
+							highlightedEdges.insert(key);
+						}
+					}
+				}
+			}
+			if (work.edgeSelectionSurface >= 0 && work.edgeSelectionSurface < work.mesh.surfaces.size()) {
+				const auto& part = std::as_const(work.mesh).surfaces[work.edgeSelectionSurface];
+				const int frameIdx = std::min(work.frame, int(part.frames.size()) - 1);
+				if (frameIdx >= 0) {
+					for (const auto& edge : std::as_const(work.selectedEdges)) {
+						const int vertexCount = part.frames[frameIdx].positions.size();
+						if (edge.first < 0 || edge.first >= vertexCount || edge.second < 0 || edge.second >= vertexCount) {
+							continue;
+						}
+						Segment segment {work.vertexPosition(work.edgeSelectionSurface, edge.first), work.vertexPosition(work.edgeSelectionSurface, edge.second)};
+						if (clipToFar(&segment)) {
+							selected.append(segment);
+						}
+					}
+				}
+			}
+			QByteArray instances;
+			instances.reserve((ordinary.size() + selected.size()) * 28);
+			const auto appendSegment = [&](const Segment& segment, quint32 isSelected) {
+				const float values[6] = {segment.a.x, segment.a.y, segment.a.z, segment.b.x, segment.b.y, segment.b.z};
+				instances.append(reinterpret_cast<const char*>(values), sizeof(values));
+				instances.append(reinterpret_cast<const char*>(&isSelected), sizeof(isSelected));
+			};
+			for (const Segment& segment : std::as_const(ordinary)) {
+				appendSegment(segment, 0u);
+			}
+			for (const Segment& segment : std::as_const(selected)) {
+				appendSegment(segment, 1u);
+			}
+			if (!instances.isEmpty()) {
+				frame.buffers.append({instances, 0});
+				GpuDraw draw;
+				draw.program = int(GpuProgram::ModelWire);
+				draw.count = 6;
+				draw.instances = static_cast<int>(ordinary.size() + selected.size());
+				draw.vertexBuffers[1] = {static_cast<int>(frame.buffers.size()) - 1, 0};
+				draw.state = wireBlendState();
+				QByteArray uniforms;
+				appendMatrix(&uniforms, matrix);
+				appendVec4(&uniforms, work.size.width(), work.size.height(), work.perspective ? kNearPlane : -1.0e30, 0.0);
+				appendPremultiplied(&uniforms, work.palette.wire);
+				appendPremultiplied(&uniforms, work.palette.highlight);
+				appendVec4(&uniforms, (work.highContrast ? 1.6 : 1.0) * work.pixelRatio, (work.highContrast ? 3.2 : 2.4) * work.pixelRatio, 4.0, 2.0);
+				draw.uniforms = uniforms;
+				lines.draws.append(draw);
+			}
+		}
+		frame.passes.append(lines);
 	} else {
-		const bool translucent = std::any_of(runs.cbegin(), runs.cend(), [](const Run& run) { return run.texture >= 0 && run.alpha; });
-		frame.targets = {{GpuFormat::Rgba8, {}}, {GpuFormat::R32Int, {}}, {GpuFormat::R32Float, {}}, {GpuFormat::Depth32, {}}};
+		QHash<qint64, int> textureIndex;
+		const auto textureFor = [&](int surfaceIndex, bool* alpha) {
+			*alpha = false;
+			if (!work.textured) {
+				return -1;
+			}
+			const auto found = work.surfaceSkins.constFind(surfaceIndex);
+			const QImage& image = found == work.surfaceSkins.cend() ? work.skin : found.value();
+			if (image.isNull()) {
+				return -1;
+			}
+			*alpha = found == work.surfaceSkins.cend() ? work.skinHasAlpha : work.surfaceSkinAlpha.contains(surfaceIndex);
+			const auto known = textureIndex.constFind(image.cacheKey());
+			if (known != textureIndex.cend()) {
+				return known.value();
+			}
+			GpuTextureData texture;
+			const QImage upload = image.width() > skinLimit || image.height() > skinLimit ? reducedForUpload(image, skinLimit) : image;
+			texture.levels = {upload};
+			texture.cacheKey = quint64(upload.cacheKey());
+			const int index = static_cast<int>(frame.textures.size());
+			frame.textures.append(texture);
+			textureIndex.insert(image.cacheKey(), index);
+			return index;
+		};
+		const auto glowFor = [&](int surfaceIndex) {
+			const auto found = work.surfaceGlows.constFind(surfaceIndex);
+			if (!work.textured || found == work.surfaceGlows.cend() || found->isNull()) {
+				return -1;
+			}
+			const auto known = textureIndex.constFind(found->cacheKey());
+			if (known != textureIndex.cend()) {
+				return known.value();
+			}
+			GpuTextureData texture;
+			const QImage upload = found->width() > skinLimit || found->height() > skinLimit ? reducedForUpload(*found, skinLimit) : *found;
+			texture.levels = {upload};
+			texture.cacheKey = quint64(upload.cacheKey());
+			const int index = static_cast<int>(frame.textures.size());
+			frame.textures.append(texture);
+			textureIndex.insert(found->cacheKey(), index);
+			return index;
+		};
+		struct Run {
+			int first = 0;
+			int count = 0;
+			int texture = -1;
+			int glow = -1;
+			bool alpha = false;
+		};
+		QVector<Run> runs;
+		runs.reserve(geometry.runs.size());
+		bool translucent = false;
+		for (const auto& span : geometry.runs) {
+			Run run;
+			run.first = span.first;
+			run.count = span.count;
+			run.texture = textureFor(span.surface, &run.alpha);
+			run.glow = run.texture >= 0 ? glowFor(span.surface) : -1;
+			if (run.texture >= 0 && run.alpha) {
+				translucent = true;
+			}
+			// Coalesce contiguous runs with identical shader/texture bindings.
+			if (!runs.isEmpty() && runs.last().first + runs.last().count == run.first && runs.last().texture == run.texture
+				&& runs.last().glow == run.glow && runs.last().alpha == run.alpha) {
+				runs.last().count += run.count;
+			} else {
+				runs.append(run);
+			}
+		}
+
+		const int opaqueDepthTarget = translucent ? addTarget(GpuFormat::R32Float) : -1;
+		const int depthTarget = addTarget(GpuFormat::Depth32);
+		const GpuSampler sampler = skinSampler(work.nearestSkins);
+		const QByteArray peel1Uniforms = translucent ? surfaceUniformsFrom(baseUniforms, true, 1, false) : QByteArray();
+		const QByteArray peel1GlowUniforms = translucent ? surfaceUniformsFrom(baseUniforms, true, 1, true) : QByteArray();
+		const QByteArray peel2Uniforms = translucent ? surfaceUniformsFrom(baseUniforms, true, 2, false) : QByteArray();
+		const QByteArray peel2GlowUniforms = translucent ? surfaceUniformsFrom(baseUniforms, true, 2, true) : QByteArray();
+
+		const auto surfaceDraw = [&](const Run& run, int pass, int nearTexture, int previousTexture) {
+			GpuDraw draw;
+			const bool useOpaqueFastPath = pass == 0 && !(run.texture >= 0 && run.alpha);
+			draw.program = int(useOpaqueFastPath ? GpuProgram::ModelSurfaceOpaque : GpuProgram::ModelSurface);
+			draw.state = opaqueState();
+			draw.vertexBuffers[0] = {0, 0};
+			draw.vertexBuffers[1] = {1, 0};
+			draw.firstVertex = run.first * 3;
+			draw.count = run.count * 3;
+			if (pass == 0) {
+				draw.uniforms = run.texture < 0 ? flatUniforms : (run.glow >= 0 ? texturedOpaqueGlowUniforms : texturedOpaqueUniforms);
+			} else if (pass == 1) {
+				draw.uniforms = run.glow >= 0 ? peel1GlowUniforms : peel1Uniforms;
+			} else {
+				draw.uniforms = run.glow >= 0 ? peel2GlowUniforms : peel2Uniforms;
+			}
+			if (run.texture >= 0) {
+				draw.textures[0] = GpuTextureRef::texture(run.texture, sampler);
+			}
+			if (useOpaqueFastPath) {
+				if (run.glow >= 0) {
+					draw.textures[1] = GpuTextureRef::texture(run.glow, sampler);
+				}
+			} else {
+				if (nearTexture >= 0) {
+					draw.textures[1] = GpuTextureRef::target(nearTexture);
+				}
+				if (previousTexture >= 0) {
+					draw.textures[2] = GpuTextureRef::target(previousTexture);
+				}
+				if (run.glow >= 0) {
+					draw.textures[3] = GpuTextureRef::texture(run.glow, sampler);
+				}
+			}
+			return draw;
+		};
+
+		GpuPass backdrop;
+		backdrop.colors = {colorTarget, -1, -1, -1};
+		backdrop.clear[0] = bgClear();
+		const bool hasBackdropPass = appendBackdropDraws(&backdrop);
+
 		GpuPass opaque;
-		opaque.colors = {Color, Ids, OpaqueDepth, -1};
+		opaque.colors = {colorTarget, idsTarget, opaqueDepthTarget, -1};
+		if (hasBackdropPass) {
+			opaque.colorLoad[0] = GpuLoad::Load;
+		} else {
+			opaque.clear[0] = bgClear();
+		}
 		opaque.clear[1].integer = -1;
-		opaque.depth = Depth;
+		opaque.depth = depthTarget;
+		opaque.draws.reserve(runs.size());
 		for (const Run& run : std::as_const(runs)) {
 			opaque.draws.append(surfaceDraw(run, 0, -1, -1));
 		}
-		frame.passes = {opaque};
+		frame.passes.clear();
+		if (hasBackdropPass) {
+			frame.passes.append(backdrop);
+		}
+		frame.passes.append(opaque);
 		if (translucent) {
-			frame.targets.append({{GpuFormat::Rgba8, {}}, {GpuFormat::R32Float, {}}, {GpuFormat::R32Float, {}}, {GpuFormat::Rgba8, {}}});
+			const int layerColor = addTarget(GpuFormat::Rgba8);
+			const int layerDepthA = addTarget(GpuFormat::R32Float);
+			const int layerDepthB = addTarget(GpuFormat::R32Float);
+			const int accumulated = addTarget(GpuFormat::Rgba8);
+			const QByteArray compUbo = compositeUniforms();
 			for (int layer = 0; layer < kTranslucentLayers; ++layer) {
-				const int layerDepth = layer % 2 == 0 ? LayerDepthA : LayerDepthB;
-				const int previousDepth = layer % 2 == 0 ? LayerDepthB : LayerDepthA;
+				const int layerDepth = layer % 2 == 0 ? layerDepthA : layerDepthB;
+				const int previousDepth = layer % 2 == 0 ? layerDepthB : layerDepthA;
 				GpuPass peel;
-				peel.colors = {LayerColor, layer == 0 ? Ids : -1, layerDepth, -1};
+				peel.colors = {layerColor, layer == 0 ? idsTarget : -1, layerDepth, -1};
 				peel.colorLoad = {GpuLoad::Clear, GpuLoad::Load, GpuLoad::Clear, GpuLoad::Clear};
-				peel.depth = Depth;
+				peel.depth = depthTarget;
 				for (const Run& run : std::as_const(runs)) {
 					if (run.texture >= 0 && run.alpha) {
-						peel.draws.append(surfaceDraw(run, layer == 0 ? 1 : 2, OpaqueDepth, layer == 0 ? -1 : previousDepth));
+						peel.draws.append(surfaceDraw(run, layer == 0 ? 1 : 2, opaqueDepthTarget, layer == 0 ? -1 : previousDepth));
 					}
 				}
 				GpuDraw under;
 				under.program = int(GpuProgram::Composite);
 				under.count = 3;
 				under.state = underState();
-				under.uniforms = compositeUniforms();
-				under.textures[0] = GpuTextureRef::target(LayerColor);
+				under.uniforms = compUbo;
+				under.textures[0] = GpuTextureRef::target(layerColor);
 				GpuPass accumulate;
-				accumulate.colors = {Accumulated, -1, -1, -1};
+				accumulate.colors = {accumulated, -1, -1, -1};
 				accumulate.colorLoad[0] = layer == 0 ? GpuLoad::Clear : GpuLoad::Load;
 				accumulate.draws = {under};
 				frame.passes.append(peel);
@@ -1026,18 +1564,21 @@ void ModelViewport::renderGpu(RasterWork& work)
 			opaqueUnder.program = int(GpuProgram::Composite);
 			opaqueUnder.count = 3;
 			opaqueUnder.state = underState();
-			opaqueUnder.uniforms = compositeUniforms();
-			opaqueUnder.textures[0] = GpuTextureRef::target(Color);
+			opaqueUnder.uniforms = compUbo;
+			opaqueUnder.textures[0] = GpuTextureRef::target(colorTarget);
 			GpuPass finish;
-			finish.colors = {Accumulated, -1, -1, -1};
+			finish.colors = {accumulated, -1, -1, -1};
 			finish.colorLoad[0] = GpuLoad::Load;
 			finish.draws = {opaqueUnder};
 			frame.passes.append(finish);
-			colorResult = Accumulated;
+			colorResult = accumulated;
 		}
 	}
-	frame.readbacks = {colorResult, Ids};
-	const GpuFrameResult result = device->render(frame, &work.cancelled);
+	frame.readbacks.append(colorResult);
+	if (idsTarget >= 0) {
+		frame.readbacks.append(idsTarget);
+	}
+	GpuFrameResult result = device->render(frame, &work.cancelled);
 	if (result.cancelled || work.cancelled.load()) {
 		return;
 	}
@@ -1046,16 +1587,172 @@ void ModelViewport::renderGpu(RasterWork& work)
 		work.errorDetail = result.errorDetail;
 		return;
 	}
-	const GpuReadback* color = result.readback(colorResult);
-	const GpuReadback* ids = result.readback(Ids);
-	if (!color || !ids) {
+	GpuReadback* color = result.readback(colorResult);
+	GpuReadback* ids = idsTarget >= 0 ? result.readback(idsTarget) : nullptr;
+	if (!color || (idsTarget >= 0 && !ids)) {
 		work.error = QCoreApplication::translate("SlopStudioRendering", "The graphics device did not return this view's image.");
 		return;
 	}
-	work.result.image = color->image(QImage::Format_ARGB32_Premultiplied);
-	work.result.source = ids->integers();
+	work.result.image = color->takeImage(QImage::Format_ARGB32_Premultiplied);
+	work.result.image.setDevicePixelRatio(work.pixelRatio);
+	work.result.opaqueBackground = work.opaqueBackground;
+	work.result.hasGpuBackdrop = true;
+	if (ids) {
+		work.result.sourceBytes = std::move(ids->bytes);
+	} else {
+		work.result.sourceBytes.clear();
+	}
 	work.result.pixelRatio = work.pixelRatio;
-	work.success = !work.result.image.isNull() && work.result.source.size() == qsizetype(work.size.width()) * work.size.height();
+	const qsizetype expectedPixels = qsizetype(work.size.width()) * work.size.height();
+	work.success = !work.result.image.isNull() && (!work.includeIds || work.result.sourceCount() == expectedPixels);
+}
+
+bool ModelViewport::renderIdsOnly(const RasterWork& work, QByteArray* sourceBytesOut, const std::atomic_bool* cancelled)
+{
+	if (!sourceBytesOut || !work.geometry || !work.flags || work.size.isEmpty()) {
+		return false;
+	}
+	RenderDeviceInfo failure;
+	const std::shared_ptr<RenderDevice> device = activeRenderDevice(&failure);
+	if (!device) {
+		return false;
+	}
+	const RenderDeviceInfo info = device->info();
+	const int skinLimit = std::max(64, std::min(kMaximumSkinSide, info.maxTextureSize > 0 ? info.maxTextureSize : kMaximumSkinSide));
+	const GpuGeometry& geometry = *work.geometry;
+	const int count = static_cast<int>(work.meshTriangles.size());
+	const Matrix matrix = viewProjection(work, &geometry);
+	const double fogOrigin = work.perspective ? 0.0 : orthographicFront(work, geometry);
+
+	GpuFrame frame;
+	frame.size = work.size;
+	frame.owner = work.renderOwner;
+	frame.buffers = {{geometry.vertices, geometry.cacheKey}, {work.flags->bytes, work.flags->cacheKey}};
+	const auto addTarget = [&](GpuFormat fmt) {
+		const int idx = static_cast<int>(frame.targets.size());
+		frame.targets.append({fmt, {}});
+		return idx;
+	};
+	const int idsTarget = addTarget(GpuFormat::R32Int);
+	const int depthTarget = addTarget(GpuFormat::Depth32);
+	const SurfaceUniformBlock baseUniforms = buildSurfaceUniformBlock(work, matrix, fogOrigin);
+	const QByteArray flatUniforms = surfaceUniformsFrom(baseUniforms, false, 0, false);
+
+	bool translucent = false;
+	struct Run {
+		int first = 0;
+		int count = 0;
+		int texture = -1;
+		bool alpha = false;
+	};
+	QVector<Run> runs;
+	if (!work.wireframe && work.textured) {
+		QHash<qint64, int> textureIndex;
+		for (const auto& span : geometry.runs) {
+			const auto found = work.surfaceSkins.constFind(span.surface);
+			const QImage& image = found == work.surfaceSkins.cend() ? work.skin : found.value();
+			const bool alpha = !image.isNull() && (found == work.surfaceSkins.cend() ? work.skinHasAlpha : work.surfaceSkinAlpha.contains(span.surface));
+			int texIdx = -1;
+			if (alpha) {
+				translucent = true;
+				const auto known = textureIndex.constFind(image.cacheKey());
+				if (known != textureIndex.cend()) {
+					texIdx = known.value();
+				} else {
+					GpuTextureData texture;
+					const QImage upload = image.width() > skinLimit || image.height() > skinLimit ? reducedForUpload(image, skinLimit) : image;
+					texture.levels = {upload};
+					texture.cacheKey = quint64(upload.cacheKey());
+					texIdx = static_cast<int>(frame.textures.size());
+					frame.textures.append(texture);
+					textureIndex.insert(image.cacheKey(), texIdx);
+				}
+			}
+			if (!runs.isEmpty() && runs.last().first + runs.last().count == span.first && runs.last().texture == texIdx && runs.last().alpha == alpha) {
+				runs.last().count += span.count;
+			} else {
+				runs.append({span.first, span.count, texIdx, alpha});
+			}
+		}
+	}
+
+	if (!translucent) {
+		GpuPass pass;
+		pass.colors = {-1, idsTarget, -1, -1};
+		pass.clear[1].integer = -1;
+		pass.depth = depthTarget;
+		if (count > 0) {
+			GpuDraw draw;
+			draw.program = int(GpuProgram::ModelSurfaceOpaque);
+			draw.state = opaqueState();
+			draw.vertexBuffers[0] = {0, 0};
+			draw.vertexBuffers[1] = {1, 0};
+			draw.firstVertex = 0;
+			draw.count = count * 3;
+			draw.uniforms = flatUniforms;
+			pass.draws.append(draw);
+		}
+		frame.passes.append(pass);
+	} else {
+		const int opaqueDepthTarget = addTarget(GpuFormat::R32Float);
+		const GpuSampler sampler = skinSampler(work.nearestSkins);
+		const QByteArray texOpaqueUbo = surfaceUniformsFrom(baseUniforms, true, 0, false);
+		const QByteArray peel1Ubo = surfaceUniformsFrom(baseUniforms, true, 1, false);
+		GpuPass opaque;
+		opaque.colors = {-1, idsTarget, opaqueDepthTarget, -1};
+		opaque.clear[1].integer = -1;
+		opaque.depth = depthTarget;
+		for (const Run& run : std::as_const(runs)) {
+			GpuDraw draw;
+			draw.program = int(run.alpha ? GpuProgram::ModelSurface : GpuProgram::ModelSurfaceOpaque);
+			draw.state = opaqueState();
+			draw.vertexBuffers[0] = {0, 0};
+			draw.vertexBuffers[1] = {1, 0};
+			draw.firstVertex = run.first * 3;
+			draw.count = run.count * 3;
+			draw.uniforms = run.alpha ? texOpaqueUbo : flatUniforms;
+			if (run.alpha && run.texture >= 0) {
+				draw.textures[0] = GpuTextureRef::texture(run.texture, sampler);
+			}
+			opaque.draws.append(draw);
+		}
+		GpuPass peel0;
+		peel0.colors = {-1, idsTarget, -1, -1};
+		peel0.colorLoad = {GpuLoad::Clear, GpuLoad::Load, GpuLoad::Clear, GpuLoad::Clear};
+		peel0.depth = depthTarget;
+		for (const Run& run : std::as_const(runs)) {
+			if (!run.alpha || run.texture < 0) {
+				continue;
+			}
+			GpuDraw draw;
+			draw.program = int(GpuProgram::ModelSurface);
+			draw.state = opaqueState();
+			draw.vertexBuffers[0] = {0, 0};
+			draw.vertexBuffers[1] = {1, 0};
+			draw.firstVertex = run.first * 3;
+			draw.count = run.count * 3;
+			draw.uniforms = peel1Ubo;
+			draw.textures[0] = GpuTextureRef::texture(run.texture, sampler);
+			draw.textures[1] = GpuTextureRef::target(opaqueDepthTarget);
+			peel0.draws.append(draw);
+		}
+		frame.passes = {opaque, peel0};
+	}
+	frame.readbacks = {idsTarget};
+	GpuFrameResult result = device->render(frame, cancelled);
+	if (!result.success || result.cancelled) {
+		return false;
+	}
+	GpuReadback* ids = result.readback(idsTarget);
+	if (!ids) {
+		return false;
+	}
+	const qsizetype expectedPixels = qsizetype(work.size.width()) * work.size.height();
+	if (ids->bytes.size() / qsizetype(sizeof(int)) != expectedPixels) {
+		return false;
+	}
+	*sourceBytesOut = std::move(ids->bytes);
+	return true;
 }
 
 QPolygonF ModelViewport::triangleOutline(int triangle) const

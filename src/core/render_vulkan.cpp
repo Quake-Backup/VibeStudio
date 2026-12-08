@@ -390,24 +390,57 @@ struct PassSignature {
 	std::array<GpuLoad, kGpuMaxColorTargets> loads {};
 	GpuLoad depthLoad = GpuLoad::Clear;
 
-	[[nodiscard]] QByteArray formatKey() const
+	friend bool operator<(const PassSignature& a, const PassSignature& b)
 	{
-		QByteArray key;
-		key.append(char(colorCount));
-		for (int i = 0; i < colorCount; ++i) {
-			key.append(reinterpret_cast<const char*>(&colors[size_t(i)]), sizeof(VkFormat));
+		if (a.colorCount != b.colorCount) return a.colorCount < b.colorCount;
+		if (a.depth != b.depth) return a.depth < b.depth;
+		if (a.depthLoad != b.depthLoad) return a.depthLoad < b.depthLoad;
+		for (int i = 0; i < a.colorCount; ++i) {
+			if (a.colors[size_t(i)] != b.colors[size_t(i)]) return a.colors[size_t(i)] < b.colors[size_t(i)];
+			if (a.loads[size_t(i)] != b.loads[size_t(i)]) return a.loads[size_t(i)] < b.loads[size_t(i)];
 		}
-		key.append(reinterpret_cast<const char*>(&depth), sizeof(VkFormat));
-		return key;
+		return false;
 	}
-	[[nodiscard]] QByteArray key() const
+};
+
+struct PipelineKey {
+	std::array<VkFormat, kGpuMaxColorTargets> colors {};
+	VkFormat depth = VK_FORMAT_UNDEFINED;
+	int colorCount = 0;
+	int program = 0;
+	GpuState state;
+
+	friend bool operator<(const PipelineKey& a, const PipelineKey& b)
 	{
-		QByteArray result = formatKey();
-		for (int i = 0; i < colorCount; ++i) {
-			result.append(char(loads[size_t(i)]));
+		if (a.program != b.program) return a.program < b.program;
+		if (a.colorCount != b.colorCount) return a.colorCount < b.colorCount;
+		if (a.depth != b.depth) return a.depth < b.depth;
+		for (int i = 0; i < a.colorCount; ++i) {
+			if (a.colors[size_t(i)] != b.colors[size_t(i)]) return a.colors[size_t(i)] < b.colors[size_t(i)];
 		}
-		result.append(char(depthLoad));
-		return result;
+		const auto tupleOf = [](const GpuState& s) {
+			return std::tie(s.blend, s.sourceColor, s.destinationColor, s.sourceAlpha, s.destinationAlpha,
+				s.depthTest, s.depthWrite, s.depthCompare, s.cull, s.colorMask);
+		};
+		return tupleOf(a.state) < tupleOf(b.state);
+	}
+};
+
+struct DescriptorKey {
+	int program = 0;
+	int count = 0;
+	std::array<VkImageView, kGpuMaxTextures> views {};
+	std::array<VkSampler, kGpuMaxTextures> samplers {};
+
+	friend bool operator<(const DescriptorKey& a, const DescriptorKey& b)
+	{
+		if (a.program != b.program) return a.program < b.program;
+		if (a.count != b.count) return a.count < b.count;
+		for (int i = 0; i < a.count; ++i) {
+			if (a.views[size_t(i)] != b.views[size_t(i)]) return a.views[size_t(i)] < b.views[size_t(i)];
+			if (a.samplers[size_t(i)] != b.samplers[size_t(i)]) return a.samplers[size_t(i)] < b.samplers[size_t(i)];
+		}
+		return false;
 	}
 };
 
@@ -457,7 +490,7 @@ private:
 	bool ensureArena(VkDeviceSize size, VkResult* result);
 	bool ensureReadback(VkDeviceSize size, VkResult* result);
 	bool ensureDescriptorPool(int draws, VkResult* result);
-	void transition(VkCommandBuffer commands, Image& image, VkImageLayout layout, VkImageAspectFlags aspect);
+	void transition(VkCommandBuffer commands, Image& image, VkImageLayout layout, VkImageAspectFlags aspect, bool discardPrevious = false);
 	bool submitAndWait(VkResult* result);
 
 	QLibrary m_library;
@@ -481,8 +514,8 @@ private:
 	Buffer m_readback;
 	Image m_white;
 	std::vector<ProgramObjects> m_programs;
-	std::map<QByteArray, VkRenderPass> m_renderPasses;
-	std::map<QByteArray, VkPipeline> m_pipelines;
+	std::map<PassSignature, VkRenderPass> m_renderPasses;
+	std::map<PipelineKey, VkPipeline> m_pipelines;
 	struct FramebufferEntry {
 		VkRenderPass pass = VK_NULL_HANDLE;
 		std::vector<VkImageView> views;
@@ -494,6 +527,7 @@ private:
 	std::vector<std::unique_ptr<Target>> m_targets;
 	std::map<std::pair<quint64, quint64>, CachedTexture> m_textures;
 	std::map<std::pair<quint64, quint64>, CachedBuffer> m_buffers;
+	qint64 m_cachedBytes = 0;
 	quint64 m_frame = 0;
 };
 
@@ -1007,6 +1041,7 @@ void VulkanDevice::stopDevice()
 			destroyBuffer(&buffer.buffer);
 		}
 		m_buffers.clear();
+		m_cachedBytes = 0;
 		destroyImage(&m_white);
 		destroyBuffer(&m_arena);
 		destroyBuffer(&m_readback);
@@ -1106,8 +1141,7 @@ bool VulkanDevice::ensureProgram(int index, QString* error)
 
 VkRenderPass VulkanDevice::renderPass(const PassSignature& signature, VkResult* result)
 {
-	const QByteArray key = signature.key();
-	const auto found = m_renderPasses.find(key);
+	const auto found = m_renderPasses.find(signature);
 	if (found != m_renderPasses.end()) {
 		return found->second;
 	}
@@ -1162,15 +1196,18 @@ VkRenderPass VulkanDevice::renderPass(const PassSignature& signature, VkResult* 
 	if (*result != VK_SUCCESS) {
 		return VK_NULL_HANDLE;
 	}
-	m_renderPasses.emplace(key, pass);
+	m_renderPasses.emplace(signature, pass);
 	return pass;
 }
 
 VkPipeline VulkanDevice::pipeline(int program, const GpuState& state, const PassSignature& signature, VkRenderPass pass, VkResult* result)
 {
-	QByteArray key = signature.formatKey();
-	key.append(reinterpret_cast<const char*>(&program), sizeof(program));
-	key.append(reinterpret_cast<const char*>(&state), sizeof(state));
+	PipelineKey key;
+	key.colors = signature.colors;
+	key.depth = signature.depth;
+	key.colorCount = signature.colorCount;
+	key.program = program;
+	key.state = state;
 	const auto found = m_pipelines.find(key);
 	if (found != m_pipelines.end()) {
 		return found->second;
@@ -1375,8 +1412,15 @@ Target* VulkanDevice::acquireTarget(GpuFormat format, QSize size, VkResult* resu
 
 void VulkanDevice::releaseTargets()
 {
+	bool anyIdle = false;
 	for (auto& target : m_targets) {
 		target->inUse = false;
+		if (m_frame - target->lastUsed > kTargetIdleFrames) {
+			anyIdle = true;
+		}
+	}
+	if (!anyIdle && int(m_targets.size()) <= kTargetPoolLimit) {
+		return;
 	}
 	std::sort(m_targets.begin(), m_targets.end(), [](const auto& a, const auto& b) { return a->lastUsed > b->lastUsed; });
 	while (!m_targets.empty() && (int(m_targets.size()) > kTargetPoolLimit || m_frame - m_targets.back()->lastUsed > kTargetIdleFrames)) {
@@ -1387,14 +1431,10 @@ void VulkanDevice::releaseTargets()
 
 void VulkanDevice::evictCaches()
 {
-	qint64 total = 0;
-	for (const auto& [key, texture] : m_textures) {
-		total += texture.bytes;
+	if (m_cachedBytes <= kCacheBudgetBytes) {
+		return;
 	}
-	for (const auto& [key, buffer] : m_buffers) {
-		total += buffer.bytes;
-	}
-	while (total > kCacheBudgetBytes) {
+	while (m_cachedBytes > kCacheBudgetBytes) {
 		auto oldestTexture = m_textures.end();
 		auto oldestBuffer = m_buffers.end();
 		for (auto it = m_textures.begin(); it != m_textures.end(); ++it) {
@@ -1411,11 +1451,11 @@ void VulkanDevice::evictCaches()
 			break;
 		}
 		if (oldestBuffer == m_buffers.end() || (oldestTexture != m_textures.end() && oldestTexture->second.lastUsed <= oldestBuffer->second.lastUsed)) {
-			total -= oldestTexture->second.bytes;
+			m_cachedBytes -= oldestTexture->second.bytes;
 			destroyImage(&oldestTexture->second.image);
 			m_textures.erase(oldestTexture);
 		} else {
-			total -= oldestBuffer->second.bytes;
+			m_cachedBytes -= oldestBuffer->second.bytes;
 			destroyBuffer(&oldestBuffer->second.buffer);
 			m_buffers.erase(oldestBuffer);
 		}
@@ -1426,6 +1466,7 @@ void VulkanDevice::releaseOwnerOnDevice(quint64 owner)
 {
 	for (auto it = m_textures.begin(); it != m_textures.end();) {
 		if (it->first.first == owner) {
+			m_cachedBytes -= it->second.bytes;
 			destroyImage(&it->second.image);
 			it = m_textures.erase(it);
 		} else {
@@ -1434,6 +1475,7 @@ void VulkanDevice::releaseOwnerOnDevice(quint64 owner)
 	}
 	for (auto it = m_buffers.begin(); it != m_buffers.end();) {
 		if (it->first.first == owner) {
+			m_cachedBytes -= it->second.bytes;
 			destroyBuffer(&it->second.buffer);
 			it = m_buffers.erase(it);
 		} else {
@@ -1490,26 +1532,85 @@ bool VulkanDevice::ensureDescriptorPool(int draws, VkResult* result)
 	return *result == VK_SUCCESS;
 }
 
-void VulkanDevice::transition(VkCommandBuffer commands, Image& image, VkImageLayout layout, VkImageAspectFlags aspect)
+void VulkanDevice::transition(VkCommandBuffer commands, Image& image, VkImageLayout layout, VkImageAspectFlags aspect, bool discardPrevious)
 {
-	if (image.layout == layout && layout != VK_IMAGE_LAYOUT_UNDEFINED) {
-		// Still order this use after earlier writes to the same image.
-		VkMemoryBarrier memory = vulkanStruct<VkMemoryBarrier>(VK_STRUCTURE_TYPE_MEMORY_BARRIER);
-		memory.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
-		memory.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
-		vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &memory, 0, nullptr, 0, nullptr);
+	const VkImageLayout previous = image.layout;
+	if (previous == layout && layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) {
+		// Already shader-readable with no intervening writes.
 		return;
 	}
+	const auto sourceFor = [](VkImageLayout state, VkPipelineStageFlags* stage, VkAccessFlags* access) {
+		switch (state) {
+		case VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL:
+			*stage = VK_PIPELINE_STAGE_TRANSFER_BIT;
+			*access = VK_ACCESS_TRANSFER_WRITE_BIT;
+			return;
+		case VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL:
+			*stage = VK_PIPELINE_STAGE_TRANSFER_BIT;
+			*access = 0;
+			return;
+		case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL:
+			*stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+			*access = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+			return;
+		case VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL:
+			*stage = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+			*access = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+			return;
+		case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:
+			*stage = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+			*access = 0;
+			return;
+		default:
+			*stage = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
+			*access = 0;
+			return;
+		}
+	};
+	const auto destinationFor = [](VkImageLayout state, VkPipelineStageFlags* stage, VkAccessFlags* access) {
+		switch (state) {
+		case VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL:
+			*stage = VK_PIPELINE_STAGE_TRANSFER_BIT;
+			*access = VK_ACCESS_TRANSFER_WRITE_BIT;
+			return;
+		case VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL:
+			*stage = VK_PIPELINE_STAGE_TRANSFER_BIT;
+			*access = VK_ACCESS_TRANSFER_READ_BIT;
+			return;
+		case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL:
+			*stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+			*access = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+			return;
+		case VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL:
+			*stage = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+			*access = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+			return;
+		case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:
+			*stage = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+			*access = VK_ACCESS_SHADER_READ_BIT;
+			return;
+		default:
+			*stage = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+			*access = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+			return;
+		}
+	};
+	VkPipelineStageFlags srcStage = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
+	VkAccessFlags srcAccess = 0;
+	VkPipelineStageFlags dstStage = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+	VkAccessFlags dstAccess = 0;
+	sourceFor(previous, &srcStage, &srcAccess);
+	destinationFor(layout, &dstStage, &dstAccess);
 	VkImageMemoryBarrier barrier = vulkanStruct<VkImageMemoryBarrier>(VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER);
-	barrier.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
-	barrier.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
-	barrier.oldLayout = image.layout;
+	barrier.srcAccessMask = srcAccess;
+	barrier.dstAccessMask = dstAccess;
+	barrier.oldLayout = discardPrevious ? VK_IMAGE_LAYOUT_UNDEFINED : previous;
 	barrier.newLayout = layout;
 	barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
 	barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
 	barrier.image = image.image;
 	barrier.subresourceRange = {aspect, 0, quint32(image.levels), 0, 1};
-	vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
+	vkCmdPipelineBarrier(commands, srcStage, dstStage, 0, 0, nullptr, 0, nullptr, 1, &barrier);
 	image.layout = layout;
 }
 
@@ -1551,12 +1652,14 @@ GpuFrameResult VulkanDevice::renderFrame(const GpuFrame& frame, const std::atomi
 		if (!committed) {
 			for (const auto& key : addedTextures) {
 				if (const auto found = m_textures.find(key); found != m_textures.end()) {
+					m_cachedBytes -= found->second.bytes;
 					destroyImage(&found->second.image);
 					m_textures.erase(found);
 				}
 			}
 			for (const auto& key : addedBuffers) {
 				if (const auto found = m_buffers.find(key); found != m_buffers.end()) {
+					m_cachedBytes -= found->second.bytes;
 					destroyBuffer(&found->second.buffer);
 					m_buffers.erase(found);
 				}
@@ -1605,6 +1708,7 @@ GpuFrameResult VulkanDevice::renderFrame(const GpuFrame& frame, const std::atomi
 				continue;
 			}
 			if (found != m_buffers.end()) {
+				m_cachedBytes -= found->second.bytes;
 				destroyBuffer(&found->second.buffer);
 				m_buffers.erase(found);
 			}
@@ -1635,19 +1739,17 @@ GpuFrameResult VulkanDevice::renderFrame(const GpuFrame& frame, const std::atomi
 	}
 	const VkDeviceSize uniformAlignment = std::max<VkDeviceSize>(m_properties.limits.minUniformBufferOffsetAlignment, 16);
 	std::vector<std::vector<VkDeviceSize>> uniformOffsets(size_t(frame.passes.size()));
-	std::vector<std::vector<QByteArray>> uniformData(size_t(frame.passes.size()));
 	int drawCount = 0;
 	for (int passIndex = 0; passIndex < frame.passes.size(); ++passIndex) {
 		const GpuPass& pass = frame.passes.at(passIndex);
-		for (const GpuDraw& draw : pass.draws) {
+		auto& offsets = uniformOffsets[size_t(passIndex)];
+		offsets.resize(size_t(pass.draws.size()), 0);
+		for (int drawIndex = 0; drawIndex < pass.draws.size(); ++drawIndex) {
+			const GpuDraw& draw = pass.draws.at(drawIndex);
 			const GpuProgramInfo* program = gpuProgramInfo(draw.program);
 			++drawCount;
 			if (program->uniformBytes > 0) {
-				uniformData[size_t(passIndex)].push_back(paddedUniforms(draw, program->uniformBytes));
-				uniformOffsets[size_t(passIndex)].push_back(place(VkDeviceSize(program->uniformBytes), uniformAlignment));
-			} else {
-				uniformData[size_t(passIndex)].push_back({});
-				uniformOffsets[size_t(passIndex)].push_back(0);
+				offsets[size_t(drawIndex)] = place(VkDeviceSize(program->uniformBytes), uniformAlignment);
 			}
 		}
 	}
@@ -1671,10 +1773,20 @@ GpuFrameResult VulkanDevice::renderFrame(const GpuFrame& frame, const std::atomi
 		}
 	}
 	for (int passIndex = 0; passIndex < frame.passes.size(); ++passIndex) {
-		for (size_t drawIndex = 0; drawIndex < uniformData[size_t(passIndex)].size(); ++drawIndex) {
-			const QByteArray& bytes = uniformData[size_t(passIndex)][drawIndex];
-			if (!bytes.isEmpty()) {
-				std::memcpy(arena + uniformOffsets[size_t(passIndex)][drawIndex], bytes.constData(), size_t(bytes.size()));
+		const GpuPass& pass = frame.passes.at(passIndex);
+		for (int drawIndex = 0; drawIndex < pass.draws.size(); ++drawIndex) {
+			const GpuDraw& draw = pass.draws.at(drawIndex);
+			const GpuProgramInfo* program = gpuProgramInfo(draw.program);
+			if (program->uniformBytes <= 0) {
+				continue;
+			}
+			char* dst = arena + uniformOffsets[size_t(passIndex)][size_t(drawIndex)];
+			const qsizetype copyBytes = std::min<qsizetype>(draw.uniforms.size(), program->uniformBytes);
+			if (copyBytes > 0) {
+				std::memcpy(dst, draw.uniforms.constData(), size_t(copyBytes));
+			}
+			if (copyBytes < program->uniformBytes) {
+				std::memset(dst + copyBytes, 0, size_t(program->uniformBytes - copyBytes));
 			}
 		}
 	}
@@ -1696,6 +1808,7 @@ GpuFrameResult VulkanDevice::renderFrame(const GpuFrame& frame, const std::atomi
 		cached.lastUsed = m_frame;
 		auto& stored = m_buffers[{frame.owner, data.cacheKey}];
 		stored = cached;
+		m_cachedBytes += cached.bytes;
 		addedBuffers.push_back({frame.owner, data.cacheKey});
 		cachedBuffers[size_t(index)] = &stored;
 	}
@@ -1720,6 +1833,7 @@ GpuFrameResult VulkanDevice::renderFrame(const GpuFrame& frame, const std::atomi
 			}
 			auto& stored = m_textures[{frame.owner, data.cacheKey}];
 			stored = cached;
+			m_cachedBytes += cached.bytes;
 			addedTextures.push_back({frame.owner, data.cacheKey});
 			cachedTextures[size_t(index)] = &stored;
 			textureImages[size_t(index)] = &stored.image;
@@ -1766,10 +1880,12 @@ GpuFrameResult VulkanDevice::renderFrame(const GpuFrame& frame, const std::atomi
 	recording = true;
 
 	// Uploads.
+	bool anyBufferUpload = false;
 	for (int index = 0; index < frame.buffers.size(); ++index) {
 		if (bufferPlacements[size_t(index)].staged && !frame.buffers.at(index).bytes.isEmpty()) {
 			VkBufferCopy copy {bufferPlacements[size_t(index)].offset, 0, VkDeviceSize(frame.buffers.at(index).bytes.size())};
 			vkCmdCopyBuffer(m_commands, m_arena.buffer, cachedBuffers[size_t(index)]->buffer.buffer, 1, &copy);
+			anyBufferUpload = true;
 		}
 	}
 	for (int index = 0; index < frame.textures.size(); ++index) {
@@ -1777,8 +1893,9 @@ GpuFrameResult VulkanDevice::renderFrame(const GpuFrame& frame, const std::atomi
 			continue;
 		}
 		Image& image = *textureImages[size_t(index)];
-		transition(m_commands, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT);
+		transition(m_commands, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, true);
 		std::vector<VkBufferImageCopy> copies;
+		copies.reserve(levelImages[size_t(index)].size());
 		for (size_t level = 0; level < levelImages[size_t(index)].size(); ++level) {
 			const QImage& source = levelImages[size_t(index)][level];
 			VkBufferImageCopy copy {};
@@ -1790,12 +1907,17 @@ GpuFrameResult VulkanDevice::renderFrame(const GpuFrame& frame, const std::atomi
 		vkCmdCopyBufferToImage(m_commands, m_arena.buffer, image.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, quint32(copies.size()), copies.data());
 		transition(m_commands, image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT);
 	}
-	{
+	if (anyBufferUpload) {
 		VkMemoryBarrier memory = vulkanStruct<VkMemoryBarrier>(VK_STRUCTURE_TYPE_MEMORY_BARRIER);
-		memory.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
-		memory.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT;
-		vkCmdPipelineBarrier(m_commands, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &memory, 0, nullptr, 0, nullptr);
+		memory.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+		memory.dstAccessMask = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_INDEX_READ_BIT;
+		vkCmdPipelineBarrier(m_commands, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT, 0, 1, &memory, 0, nullptr, 0, nullptr);
 	}
+
+	// Reuse descriptor sets across draws in this frame that bind the same
+	// program and textures; uniforms vary via dynamic offsets.
+	std::map<DescriptorKey, VkDescriptorSet> frameDescriptors;
+	std::vector<bool> sampledTargets(size_t(frame.targets.size()), false);
 
 	for (int passIndex = 0; passIndex < frame.passes.size(); ++passIndex) {
 		if (cancelled && cancelled->load()) {
@@ -1808,6 +1930,8 @@ GpuFrameResult VulkanDevice::renderFrame(const GpuFrame& frame, const std::atomi
 		QSize passSize;
 		std::vector<VkImageView> views;
 		std::vector<VkClearValue> clears;
+		views.reserve(kGpuMaxColorTargets + 1);
+		clears.reserve(kGpuMaxColorTargets + 1);
 		for (int slot = 0; slot < kGpuMaxColorTargets; ++slot) {
 			if (pass.colors[size_t(slot)] >= 0) {
 				signature.colorCount = slot + 1;
@@ -1822,10 +1946,8 @@ GpuFrameResult VulkanDevice::renderFrame(const GpuFrame& frame, const std::atomi
 			Image& image = targets[size_t(target)]->image;
 			signature.colors[size_t(slot)] = image.format;
 			signature.loads[size_t(slot)] = pass.colorLoad[size_t(slot)];
-			if (pass.colorLoad[size_t(slot)] != GpuLoad::Load) {
-				image.layout = VK_IMAGE_LAYOUT_UNDEFINED;
-			}
-			transition(m_commands, image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT);
+			transition(m_commands, image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT,
+				pass.colorLoad[size_t(slot)] != GpuLoad::Load);
 			views.push_back(image.view);
 			VkClearValue clear {};
 			const GpuClear& value = pass.clear[size_t(slot)];
@@ -1841,20 +1963,20 @@ GpuFrameResult VulkanDevice::renderFrame(const GpuFrame& frame, const std::atomi
 			Image& image = targets[size_t(pass.depth)]->image;
 			signature.depth = image.format;
 			signature.depthLoad = pass.depthLoad;
-			if (pass.depthLoad != GpuLoad::Load) {
-				image.layout = VK_IMAGE_LAYOUT_UNDEFINED;
-			}
-			transition(m_commands, image, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, aspectOf(image.format));
+			transition(m_commands, image, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, aspectOf(image.format),
+				pass.depthLoad != GpuLoad::Load);
 			views.push_back(image.view);
 			VkClearValue clear {};
 			clear.depthStencil = {pass.clearDepth, 0};
 			clears.push_back(clear);
 			passSize = image.size;
 		}
-		// Targets this pass samples become shader-readable first.
+		// Targets this pass samples become shader-readable once before the pass.
+		std::fill(sampledTargets.begin(), sampledTargets.end(), false);
 		for (const GpuDraw& draw : pass.draws) {
 			for (const GpuTextureRef& ref : draw.textures) {
-				if (ref.kind == GpuTextureRef::Kind::Target) {
+				if (ref.kind == GpuTextureRef::Kind::Target && !sampledTargets[size_t(ref.index)]) {
+					sampledTargets[size_t(ref.index)] = true;
 					transition(m_commands, targets[size_t(ref.index)]->image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT);
 				}
 			}
@@ -1874,6 +1996,16 @@ GpuFrameResult VulkanDevice::renderFrame(const GpuFrame& frame, const std::atomi
 		vkCmdBeginRenderPass(m_commands, &beginPass, VK_SUBPASS_CONTENTS_INLINE);
 		const VkViewport viewport {0.0f, 0.0f, float(passSize.width()), float(passSize.height()), 0.0f, 1.0f};
 		vkCmdSetViewport(m_commands, 0, 1, &viewport);
+
+		VkPipeline boundPipeline = VK_NULL_HANDLE;
+		QRect boundScissor;
+		std::array<VkBuffer, 2> boundVbo {VK_NULL_HANDLE, VK_NULL_HANDLE};
+		std::array<VkDeviceSize, 2> boundVboOffset {0, 0};
+		VkDescriptorSet boundSet = VK_NULL_HANDLE;
+		VkPipelineLayout boundLayout = VK_NULL_HANDLE;
+		quint32 boundDynamicOffset = 0;
+		bool boundHasDynamic = false;
+
 		for (int drawIndex = 0; drawIndex < pass.draws.size(); ++drawIndex) {
 			const GpuDraw& draw = pass.draws.at(drawIndex);
 			if (draw.count <= 0) {
@@ -1887,33 +2019,19 @@ GpuFrameResult VulkanDevice::renderFrame(const GpuFrame& frame, const std::atomi
 				return fail(QCoreApplication::translate("SlopStudioRendering", "The Vulkan driver could not build one of SlopStudio's shaders."),
 					QStringLiteral("pipeline %1: %2").arg(QLatin1String(program->name), vulkanResult(status)));
 			}
-			vkCmdBindPipeline(m_commands, VK_PIPELINE_BIND_POINT_GRAPHICS, vkPipeline);
+			if (vkPipeline != boundPipeline) {
+				vkCmdBindPipeline(m_commands, VK_PIPELINE_BIND_POINT_GRAPHICS, vkPipeline);
+				boundPipeline = vkPipeline;
+			}
 			const QRect scissor = draw.scissor.isEmpty() ? QRect(QPoint(), passSize) : draw.scissor;
-			const VkRect2D rect {{scissor.x(), scissor.y()}, {quint32(scissor.width()), quint32(scissor.height())}};
-			vkCmdSetScissor(m_commands, 0, 1, &rect);
-			VkDescriptorSet set = VK_NULL_HANDLE;
-			VkDescriptorSetAllocateInfo allocation = vulkanStruct<VkDescriptorSetAllocateInfo>(VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO);
-			allocation.descriptorPool = m_descriptorPool;
-			allocation.descriptorSetCount = 1;
-			allocation.pSetLayouts = &objects.setLayout;
-			status = vkAllocateDescriptorSets(m_device, &allocation, &set);
-			if (status != VK_SUCCESS) {
-				vkCmdEndRenderPass(m_commands);
-				return fail(QCoreApplication::translate("SlopStudioRendering", "The graphics device ran out of memory drawing this view."),
-					QStringLiteral("descriptor set: %1").arg(vulkanResult(status)));
+			if (scissor != boundScissor) {
+				const VkRect2D rect {{scissor.x(), scissor.y()}, {quint32(scissor.width()), quint32(scissor.height())}};
+				vkCmdSetScissor(m_commands, 0, 1, &rect);
+				boundScissor = scissor;
 			}
-			std::vector<VkWriteDescriptorSet> writes;
-			VkDescriptorBufferInfo uniformInfo {m_arena.buffer, 0, VkDeviceSize(std::max(program->uniformBytes, 16))};
-			std::array<VkDescriptorImageInfo, kGpuMaxTextures> imageInfo {};
-			if (program->uniformBytes > 0) {
-				VkWriteDescriptorSet write = vulkanStruct<VkWriteDescriptorSet>(VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET);
-				write.dstSet = set;
-				write.dstBinding = 0;
-				write.descriptorCount = 1;
-				write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
-				write.pBufferInfo = &uniformInfo;
-				writes.push_back(write);
-			}
+			DescriptorKey descKey;
+			descKey.program = draw.program;
+			descKey.count = program->samplerCount;
 			for (int slot = 0; slot < program->samplerCount; ++slot) {
 				const GpuTextureRef& ref = draw.textures[size_t(slot)];
 				VkImageView view = m_white.view;
@@ -1931,21 +2049,63 @@ GpuFrameResult VulkanDevice::renderFrame(const GpuFrame& frame, const std::atomi
 					return fail(QCoreApplication::translate("SlopStudioRendering", "The Vulkan driver could not record this view."),
 						QStringLiteral("sampler: %1").arg(vulkanResult(status)));
 				}
-				imageInfo[size_t(slot)] = {vkSampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-				VkWriteDescriptorSet write = vulkanStruct<VkWriteDescriptorSet>(VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET);
-				write.dstSet = set;
-				write.dstBinding = quint32(1 + slot);
-				write.descriptorCount = 1;
-				write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-				write.pImageInfo = &imageInfo[size_t(slot)];
-				writes.push_back(write);
+				descKey.views[size_t(slot)] = view;
+				descKey.samplers[size_t(slot)] = vkSampler;
 			}
-			if (!writes.empty()) {
-				vkUpdateDescriptorSets(m_device, quint32(writes.size()), writes.data(), 0, nullptr);
+			VkDescriptorSet set = VK_NULL_HANDLE;
+			const auto foundDesc = frameDescriptors.find(descKey);
+			if (foundDesc != frameDescriptors.end()) {
+				set = foundDesc->second;
+			} else {
+				VkDescriptorSetAllocateInfo allocation = vulkanStruct<VkDescriptorSetAllocateInfo>(VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO);
+				allocation.descriptorPool = m_descriptorPool;
+				allocation.descriptorSetCount = 1;
+				allocation.pSetLayouts = &objects.setLayout;
+				status = vkAllocateDescriptorSets(m_device, &allocation, &set);
+				if (status != VK_SUCCESS) {
+					vkCmdEndRenderPass(m_commands);
+					return fail(QCoreApplication::translate("SlopStudioRendering", "The graphics device ran out of memory drawing this view."),
+						QStringLiteral("descriptor set: %1").arg(vulkanResult(status)));
+				}
+				std::array<VkWriteDescriptorSet, 1 + kGpuMaxTextures> writes {};
+				int writeCount = 0;
+				VkDescriptorBufferInfo uniformInfo {m_arena.buffer, 0, VkDeviceSize(std::max(program->uniformBytes, 16))};
+				std::array<VkDescriptorImageInfo, kGpuMaxTextures> imageInfo {};
+				if (program->uniformBytes > 0) {
+					VkWriteDescriptorSet write = vulkanStruct<VkWriteDescriptorSet>(VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET);
+					write.dstSet = set;
+					write.dstBinding = 0;
+					write.descriptorCount = 1;
+					write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
+					write.pBufferInfo = &uniformInfo;
+					writes[size_t(writeCount++)] = write;
+				}
+				for (int slot = 0; slot < program->samplerCount; ++slot) {
+					imageInfo[size_t(slot)] = {descKey.samplers[size_t(slot)], descKey.views[size_t(slot)], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+					VkWriteDescriptorSet write = vulkanStruct<VkWriteDescriptorSet>(VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET);
+					write.dstSet = set;
+					write.dstBinding = quint32(1 + slot);
+					write.descriptorCount = 1;
+					write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+					write.pImageInfo = &imageInfo[size_t(slot)];
+					writes[size_t(writeCount++)] = write;
+				}
+				if (writeCount > 0) {
+					vkUpdateDescriptorSets(m_device, quint32(writeCount), writes.data(), 0, nullptr);
+				}
+				frameDescriptors.emplace(descKey, set);
 			}
+			const bool hasDynamic = program->uniformBytes > 0;
 			const quint32 dynamicOffset = quint32(uniformOffsets[size_t(passIndex)][size_t(drawIndex)]);
-			vkCmdBindDescriptorSets(m_commands, VK_PIPELINE_BIND_POINT_GRAPHICS, objects.pipelineLayout, 0, 1, &set, program->uniformBytes > 0 ? 1 : 0,
-				&dynamicOffset);
+			if (set != boundSet || objects.pipelineLayout != boundLayout || hasDynamic != boundHasDynamic
+				|| (hasDynamic && dynamicOffset != boundDynamicOffset)) {
+				vkCmdBindDescriptorSets(m_commands, VK_PIPELINE_BIND_POINT_GRAPHICS, objects.pipelineLayout, 0, 1, &set, hasDynamic ? 1 : 0,
+					&dynamicOffset);
+				boundSet = set;
+				boundLayout = objects.pipelineLayout;
+				boundHasDynamic = hasDynamic;
+				boundDynamicOffset = dynamicOffset;
+			}
 			for (int slot = 0; slot < 2; ++slot) {
 				const GpuVertexBinding& binding = program->bindings[size_t(slot)];
 				if (binding.stride <= 0) {
@@ -1959,7 +2119,11 @@ GpuFrameResult VulkanDevice::renderFrame(const GpuFrame& frame, const std::atomi
 				} else {
 					offset += bufferPlacements[size_t(ref.buffer)].offset;
 				}
-				vkCmdBindVertexBuffers(m_commands, quint32(slot), 1, &buffer, &offset);
+				if (buffer != boundVbo[size_t(slot)] || offset != boundVboOffset[size_t(slot)]) {
+					vkCmdBindVertexBuffers(m_commands, quint32(slot), 1, &buffer, &offset);
+					boundVbo[size_t(slot)] = buffer;
+					boundVboOffset[size_t(slot)] = offset;
+				}
 			}
 			if (draw.indexBuffer.buffer >= 0) {
 				const int index = draw.indexBuffer.buffer;
@@ -1973,7 +2137,7 @@ GpuFrameResult VulkanDevice::renderFrame(const GpuFrame& frame, const std::atomi
 				vkCmdBindIndexBuffer(m_commands, buffer, offset, VK_INDEX_TYPE_UINT32);
 				vkCmdDrawIndexed(m_commands, quint32(draw.count), quint32(draw.instances), 0, 0, 0);
 			} else {
-				vkCmdDraw(m_commands, quint32(draw.count), quint32(draw.instances), 0, 0);
+				vkCmdDraw(m_commands, quint32(draw.count), quint32(draw.instances), quint32(draw.firstVertex), 0);
 			}
 		}
 		vkCmdEndRenderPass(m_commands);

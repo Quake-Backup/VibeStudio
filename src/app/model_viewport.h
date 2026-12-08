@@ -69,12 +69,19 @@ enum class ModelViewportStrokePhase { Begin, Extend, Finish, Cancel };
 // triangle drawn at each of its pixels (-1 for none), in physical pixels.
 struct ModelRenderFrame {
 	QImage image;
-	QVector<int> source;
+	QByteArray sourceBytes;
 	double pixelRatio = 1.0;
+	bool opaqueBackground = false;
+	bool hasGpuBackdrop = false;
+	[[nodiscard]] qsizetype sourceCount() const { return sourceBytes.size() / qsizetype(sizeof(int)); }
+	[[nodiscard]] const int* sourceData() const { return reinterpret_cast<const int*>(sourceBytes.constData()); }
+	[[nodiscard]] int sourceAt(qsizetype index) const { return sourceData()[index]; }
 	void clear()
 	{
 		image = QImage();
-		source.clear();
+		sourceBytes.clear();
+		opaqueBackground = false;
+		hasGpuBackdrop = false;
 	}
 };
 
@@ -929,6 +936,8 @@ public:
 	struct GpuGeometry;
 	struct FlagsKey;
 	struct GpuFlags;
+	struct GpuWireGeometry;
+	struct GpuWireFlags;
 	struct TagOverlay {
 		QString name;
 		QPointF centre;
@@ -1068,6 +1077,13 @@ private:
 	void paintOrientationGizmo(QPainter& painter, const Palette& palette) const;
 	void snapCameraToAxis(int axis, bool positive);
 	void paintTriangles(QPainter& painter, const Palette& palette);
+	[[nodiscard]] Palette currentPalette() const;
+	void startRasterWorkIfNeeded(const Palette* paletteOverride = nullptr);
+	void scheduleRasterDispatch();
+	void ensurePresentedIds() const;
+	void scheduleIdsSettle();
+	void populatePresentedIdsAsync();
+	[[nodiscard]] bool isNavigatingContinuously() const;
 	[[nodiscard]] GeometryKey currentGeometryKey(bool textured, bool moving) const;
 	[[nodiscard]] FlagsKey currentFlagsKey() const;
 	// What the view says when its last frame failed: the renderer's reason
@@ -1075,6 +1091,10 @@ private:
 	[[nodiscard]] QString renderFailureText() const;
 	[[nodiscard]] static std::shared_ptr<const GpuGeometry> buildGpuGeometry(const RasterWork& work);
 	[[nodiscard]] static std::shared_ptr<const GpuFlags> buildGpuFlags(const RasterWork& work);
+	[[nodiscard]] static std::shared_ptr<const GpuWireGeometry> buildGpuWireGeometry(const RasterWork& work, const GpuGeometry& geometry);
+	[[nodiscard]] static std::shared_ptr<const GpuWireFlags> buildGpuWireFlags(const RasterWork& work, const GpuWireGeometry& wire);
+	static void computeTriangleCounts(const RasterWork& work, int* visibleOut, int* culledOut);
+	static bool renderIdsOnly(const RasterWork& work, QByteArray* sourceBytesOut, const std::atomic_bool* cancelled = nullptr);
 	static void renderGpu(RasterWork& work);
 	static void renderVertexOverlay(RasterWork& work);
 	static void prepareJointPreview(RasterWork& work);
@@ -1085,9 +1105,11 @@ private:
 	// perspective camera's near plane; empty when it cannot be seen.
 	[[nodiscard]] QPolygonF triangleOutline(int triangle) const;
 	void paintOverlay(QPainter& painter, const Palette& palette) const;
+	void paintAxisLabels(QPainter& painter, const Palette& palette) const;
 	// Corner readouts in the style of idStudio's model view: render mode in the
 	// top-left; file, frame, and geometry counts in the top-right.
 	void paintHud(QPainter& painter, const Palette& palette) const;
+	void hudParts(QStringList* leftOut, QStringList* rightOut) const;
 	[[nodiscard]] ViewportHudLayout hudLayoutFor(const QPaintDevice* device) const;
 	void paintEditOverlays(QPainter& painter);
 	void paintSelectionResize(QPainter& painter);
@@ -1146,9 +1168,28 @@ private:
 	QVector<MeshTriangle> m_meshTriangles;
 	// Bumped whenever m_mesh is replaced, so cached GPU uploads never outlive it.
 	quint64 m_meshRevision = 0;
+	quint64 m_highlightedRevision = 0;
+	quint64 m_flagsRevision = 0;
 	quint64 m_renderOwner = 0;
 	std::shared_ptr<const GpuGeometry> m_gpuGeometry;
 	std::shared_ptr<const GpuFlags> m_gpuFlags;
+	std::shared_ptr<const GpuWireGeometry> m_gpuWireGeometry;
+	std::shared_ptr<const GpuWireFlags> m_gpuWireFlags;
+	QString m_meshSourceFileName;
+	mutable QStringList m_hudCacheLeft;
+	mutable QStringList m_hudCacheRight;
+	mutable QRect m_hudCacheRect;
+	mutable QFont m_hudCacheFont;
+	mutable Qt::LayoutDirection m_hudCacheDir = Qt::LeftToRight;
+	mutable double m_hudCacheDpr = 0.0;
+	mutable bool m_hudCacheHighContrast = false;
+	mutable QRgb m_hudCacheText = 0;
+	mutable QRgb m_hudCacheBg = 0;
+	mutable ViewportHudLayout m_hudCacheLayout;
+	mutable QImage m_hudLeadingPill;
+	mutable QPoint m_hudLeadingPos;
+	mutable QImage m_hudTrailingPill;
+	mutable QPoint m_hudTrailingPos;
 	QString m_rasterError;
 	QString m_renderDeviceSummary;
 	quint64 m_renderGeneration = 0;
@@ -1181,6 +1222,11 @@ private:
 	quint64 m_baseRasterRevision = 0;
 	quint64 m_rasterContentRevision = 0;
 	QThreadPool m_rasterPool;
+	QTimer* m_rasterDispatchTimer = nullptr;
+	QTimer* m_idsSettleTimer = nullptr;
+	QElapsedTimer m_lastCameraChangeClock;
+	bool m_rapidCameraMotion = false;
+	bool m_idsRefreshRunning = false;
 	bool m_rasterRunning = false;
 	std::shared_ptr<RasterWork> m_rasterWork;
 	std::shared_ptr<RasterWork> m_presentedRaster;

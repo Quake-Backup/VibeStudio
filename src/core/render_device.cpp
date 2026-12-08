@@ -174,6 +174,26 @@ QImage GpuReadback::image(QImage::Format imageFormat) const
 	return {};
 }
 
+QImage GpuReadback::takeImage(QImage::Format imageFormat)
+{
+#if Q_BYTE_ORDER == Q_LITTLE_ENDIAN
+	if (format == GpuFormat::Rgba8 && !size.isEmpty()) {
+		const int width = size.width();
+		const int height = size.height();
+		const qsizetype pixels = qsizetype(width) * height;
+		if (bytes.size() >= pixels * 4) {
+			const QImage::Format output = imageFormat == QImage::Format_ARGB32 ? QImage::Format_ARGB32 : QImage::Format_ARGB32_Premultiplied;
+			auto* owned = new QByteArray(std::move(bytes));
+			auto* data = reinterpret_cast<uchar*>(owned->data());
+			return QImage(
+				data, width, height, width * 4, output,
+				[](void* info) { delete static_cast<QByteArray*>(info); }, owned);
+		}
+	}
+#endif
+	return image(imageFormat);
+}
+
 QVector<int> GpuReadback::integers() const
 {
 	const qsizetype pixels = qsizetype(size.width()) * size.height();
@@ -194,6 +214,16 @@ QVector<float> GpuReadback::floats() const
 	QVector<float> result(pixels);
 	std::memcpy(result.data(), bytes.constData(), size_t(pixels) * 4);
 	return result;
+}
+
+GpuReadback* GpuFrameResult::readback(int target)
+{
+	for (GpuReadback& item : readbacks) {
+		if (item.target == target) {
+			return &item;
+		}
+	}
+	return nullptr;
 }
 
 const GpuReadback* GpuFrameResult::readback(int target) const
@@ -504,17 +534,26 @@ QString validateFrame(const GpuFrame& frame, QString* detail)
 	for (int passIndex = 0; passIndex < frame.passes.size(); ++passIndex) {
 		const GpuPass& pass = frame.passes.at(passIndex);
 		QSize size;
-		QSet<int> attached;
+		std::array<int, kGpuMaxColorTargets + 1> attached {};
+		int attachedCount = 0;
+		const auto isAttached = [&](int target) {
+			for (int i = 0; i < attachedCount; ++i) {
+				if (attached[size_t(i)] == target) {
+					return true;
+				}
+			}
+			return false;
+		};
 		bool any = false;
 		for (int slot = 0; slot < kGpuMaxColorTargets; ++slot) {
 			const int target = pass.colors[size_t(slot)];
 			if (target < 0) {
 				continue;
 			}
-			if (target >= frame.targets.size() || !isColorFormat(frame.targets.at(target).format) || attached.contains(target)) {
+			if (target >= frame.targets.size() || !isColorFormat(frame.targets.at(target).format) || isAttached(target)) {
 				return fail(QStringLiteral("pass %1 colour slot %2 names target %3, which is missing, a depth target, or attached twice").arg(passIndex).arg(slot).arg(target));
 			}
-			attached.insert(target);
+			attached[size_t(attachedCount++)] = target;
 			const QSize targetSz = targetSize(frame, target);
 			if (any && targetSz != size) {
 				return fail(QStringLiteral("pass %1 attaches targets of different sizes").arg(passIndex));
@@ -526,7 +565,7 @@ QString validateFrame(const GpuFrame& frame, QString* detail)
 			if (pass.depth >= frame.targets.size() || frame.targets.at(pass.depth).format != GpuFormat::Depth32) {
 				return fail(QStringLiteral("pass %1 depth names target %2, which is missing or not a depth target").arg(passIndex).arg(pass.depth));
 			}
-			attached.insert(pass.depth);
+			attached[size_t(attachedCount++)] = pass.depth;
 			const QSize depthSize = targetSize(frame, pass.depth);
 			if (any && depthSize != size) {
 				return fail(QStringLiteral("pass %1 depth size differs from its colour targets").arg(passIndex));
@@ -540,25 +579,27 @@ QString validateFrame(const GpuFrame& frame, QString* detail)
 		for (int drawIndex = 0; drawIndex < pass.draws.size(); ++drawIndex) {
 			const GpuDraw& draw = pass.draws.at(drawIndex);
 			const GpuProgramInfo* program = gpuProgramInfo(draw.program);
-			const QString where = QStringLiteral("pass %1 draw %2").arg(passIndex).arg(drawIndex);
+			const auto where = [&]() { return QStringLiteral("pass %1 draw %2").arg(passIndex).arg(drawIndex); };
 			if (!program) {
-				return fail(QStringLiteral("%1 names unknown program %2").arg(where).arg(draw.program));
+				return fail(QStringLiteral("%1 names unknown program %2").arg(where()).arg(draw.program));
 			}
-			if (draw.count < 0 || draw.instances < 1 || draw.uniforms.size() > kGpuMaxUniformBytes) {
-				return fail(QStringLiteral("%1 has count %2, instances %3, %4 uniform bytes").arg(where).arg(draw.count).arg(draw.instances).arg(draw.uniforms.size()));
+			if (draw.count < 0 || draw.firstVertex < 0 || (draw.indexBuffer.buffer >= 0 && draw.firstVertex != 0)
+				|| draw.instances < 1 || draw.uniforms.size() > kGpuMaxUniformBytes) {
+				return fail(QStringLiteral("%1 has count %2, firstVertex %3, instances %4, %5 uniform bytes")
+					.arg(where()).arg(draw.count).arg(draw.firstVertex).arg(draw.instances).arg(draw.uniforms.size()));
 			}
 			qint64 vertices = -1;
 			if (draw.indexBuffer.buffer >= 0) {
 				if (draw.indexBuffer.buffer >= frame.buffers.size() || draw.indexBuffer.offset < 0 || draw.indexBuffer.offset % 4 != 0
 					|| draw.indexBuffer.offset + qint64(draw.count) * 4 > frame.buffers.at(draw.indexBuffer.buffer).bytes.size()) {
-					return fail(QStringLiteral("%1 reads indices outside its buffer").arg(where));
+					return fail(QStringLiteral("%1 reads indices outside its buffer").arg(where()));
 				}
 				const auto* indices = reinterpret_cast<const quint32*>(frame.buffers.at(draw.indexBuffer.buffer).bytes.constData() + draw.indexBuffer.offset);
 				for (int i = 0; i < draw.count; ++i) {
 					vertices = std::max<qint64>(vertices, qint64(indices[i]) + 1);
 				}
 			} else {
-				vertices = draw.count;
+				vertices = qint64(draw.firstVertex) + draw.count;
 			}
 			for (int slot = 0; slot < 2; ++slot) {
 				const GpuVertexBinding& binding = program->bindings[size_t(slot)];
@@ -569,14 +610,14 @@ QString validateFrame(const GpuFrame& frame, QString* detail)
 				const qint64 needed = binding.perInstance ? draw.instances : vertices;
 				if (ref.buffer < 0 || ref.buffer >= frame.buffers.size() || ref.offset < 0
 					|| ref.offset + std::max<qint64>(needed, 0) * binding.stride > frame.buffers.at(ref.buffer).bytes.size()) {
-					return fail(QStringLiteral("%1 reads vertex buffer %2 outside its data").arg(where).arg(slot));
+					return fail(QStringLiteral("%1 reads vertex buffer %2 outside its data").arg(where()).arg(slot));
 				}
 			}
 			for (int slot = 0; slot < kGpuMaxTextures; ++slot) {
 				const GpuTextureRef& texture = draw.textures[size_t(slot)];
 				if (slot >= program->samplerCount) {
 					if (texture.kind != GpuTextureRef::Kind::None) {
-						return fail(QStringLiteral("%1 binds texture slot %2, which its program does not read").arg(where).arg(slot));
+						return fail(QStringLiteral("%1 binds texture slot %2, which its program does not read").arg(where()).arg(slot));
 					}
 					continue;
 				}
@@ -585,19 +626,19 @@ QString validateFrame(const GpuFrame& frame, QString* detail)
 					break;
 				case GpuTextureRef::Kind::Texture:
 					if (texture.index < 0 || texture.index >= frame.textures.size()) {
-						return fail(QStringLiteral("%1 slot %2 names missing texture %3").arg(where).arg(slot).arg(texture.index));
+						return fail(QStringLiteral("%1 slot %2 names missing texture %3").arg(where()).arg(slot).arg(texture.index));
 					}
 					break;
 				case GpuTextureRef::Kind::Target:
 					if (texture.index < 0 || texture.index >= frame.targets.size() || !isColorFormat(frame.targets.at(texture.index).format)
-						|| attached.contains(texture.index)) {
-						return fail(QStringLiteral("%1 slot %2 samples target %3, which is missing, a depth target, or drawn by this pass").arg(where).arg(slot).arg(texture.index));
+						|| isAttached(texture.index)) {
+						return fail(QStringLiteral("%1 slot %2 samples target %3, which is missing, a depth target, or drawn by this pass").arg(where()).arg(slot).arg(texture.index));
 					}
 					break;
 				}
 			}
 			if (!draw.scissor.isEmpty() && !QRect(QPoint(), size).contains(draw.scissor)) {
-				return fail(QStringLiteral("%1 scissor lies outside its targets").arg(where));
+				return fail(QStringLiteral("%1 scissor lies outside its targets").arg(where()));
 			}
 		}
 	}

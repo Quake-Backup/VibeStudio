@@ -36,6 +36,7 @@
 #include "app/map_viewport_overlay_worker.h"
 #include "app/viewport_ring_cache.h"
 #include "app/map_grid.h"
+#include "app/viewport_hud.h"
 #include "core/level_block_grid.h"
 #include "core/box_resize.h"
 
@@ -663,6 +664,9 @@ private:
 	void prepareOverlays(QPainter& painter, const Palette& palette);
 	[[nodiscard]] MapViewportOverlayRequest overlayRequest(const MapViewportOverlayKey& key) const;
 	void paintOverlayImage(QPainter& painter, const QImage& image, const MapGridView& view) const;
+	void paintCachedImage(QPainter& painter, const QImage& image, const QSize& viewViewport,
+		const QPointF& viewCenter, double viewZoom, double viewPixelRatio, const QPointF& viewPixelPhase) const;
+	[[nodiscard]] QRect cameraMarkerBounds(const LevelMapVec3& position) const;
 	void paintEmptyState(QPainter& painter, const Palette& palette) const;
 	void paintOverlay(QPainter& painter, const Palette& palette) const;
 	// Corner readouts in the style of idStudio's viewports: view and grid in
@@ -796,6 +800,58 @@ private:
 	MapPlanRenderWorker* m_planRenderWorker = nullptr;
 	bool m_measurePainting = false;
 	mutable MapViewportPaintStatistics m_paintStatistics;
+	mutable QRect m_paintExposed;
+	mutable QStringList m_cachedHudTags;
+	mutable QRect m_cachedHudRect;
+	mutable QFont m_cachedHudFont;
+	mutable Qt::LayoutDirection m_cachedHudDirection = Qt::LeftToRight;
+	mutable double m_cachedHudDpr = 0.0;
+	mutable ViewportHudLayout m_cachedHudLayout;
+	struct CameraBackdropKey {
+		quint64 sceneRevision = 0;
+		quint64 selectionRevision = 0;
+		MapViewportProjection projection = MapViewportProjection::TopXY;
+		QPointF worldCenter;
+		double zoom = 1.0;
+		double gridSize = 64.0;
+		QSize viewportSize;
+		double pixelRatio = 0.0;
+		QPointF pixelPhase;
+		bool highContrast = false;
+		bool activePane = false;
+		bool focused = false;
+		bool showGrid = true;
+		bool showThings = true;
+		bool showSectorFill = true;
+		bool showVertices = false;
+		bool showLabels = false;
+		bool showGridCoordinates = false;
+		bool showBlockGrid = false;
+		bool showSoftBounds = false;
+		bool showLightRadii = false;
+		bool showEntityAngles = true;
+		bool showTargetLinks = true;
+		bool showLinkedGroups = false;
+		bool hasRegion = false;
+		std::array<double, 6> regionBox {};
+		bool hasCameraBrushDraft = false;
+		std::array<double, 6> cameraBrushDraft {};
+		qint64 planKey = 0;
+		qint64 selKey = 0;
+		qint64 gridKey = 0;
+		qint64 overlayKey = 0;
+		QRgb bgColor = 0;
+		QRgb brushColor = 0;
+		QRgb entityColor = 0;
+		QRgb selColor = 0;
+		Qt::LayoutDirection direction = Qt::LeftToRight;
+		QFont font;
+		QStringList hudTags;
+		bool operator==(const CameraBackdropKey& o) const = default;
+	};
+	mutable QImage m_cameraBackdrop;
+	mutable CameraBackdropKey m_cameraBackdropKey;
+	mutable bool m_cameraBackdropValid = false;
 	mutable ViewportRingCache m_selectionRingCache;
 	mutable MapGridFrame m_gridFrame;
 	MapViewportOverlayWorker* m_overlayRenderWorker = nullptr;

@@ -43,8 +43,11 @@ OUTPUT = ROOT / "src" / "core" / "render_shader_data.inc"
 STAGES = [
     ("model_surface_vert", "model_surface.vert", "vert"),
     ("model_surface_frag", "model_surface.frag", "frag"),
+    ("model_surface_opaque_frag", "model_surface_opaque.frag", "frag"),
     ("model_wire_vert", "model_wire.vert", "vert"),
     ("model_wire_frag", "model_wire.frag", "frag"),
+    ("model_wire_culled_vert", "model_wire_culled.vert", "vert"),
+    ("model_wire_culled_frag", "model_wire_culled.frag", "frag"),
     ("fullscreen_vert", "fullscreen.vert", "vert"),
     ("composite_frag", "composite.frag", "frag"),
     ("material_vert", "material.vert", "vert"),

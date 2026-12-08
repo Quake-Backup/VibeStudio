@@ -181,6 +181,7 @@ void ModelViewport::setSurfaceStrokePreview(const QVector<int>& triangles, int s
 	if (valid == m_surfaceStrokeTriangles && surfaceCount == m_surfaceStrokeCount) { return; }
 	m_surfaceStrokeTriangles = valid;
 	m_surfaceStrokeCount = surfaceCount;
+	++m_flagsRevision;
 	invalidateRaster();
 	setAccessibleDescription(accessibleSummary());
 	update();

@@ -34,11 +34,11 @@ bool visible(const ModelViewport::RasterWork &work, ModelVec3 point, QPointF scr
 		return false;
 	if (work.xrayJoints || work.wireframe)
 		return true;
-	if (!work.geometry || work.result.source.size() != qint64(work.size.width()) * work.size.height())
+	if (!work.geometry || work.result.sourceCount() != qint64(work.size.width()) * work.size.height())
 		return false;
 	const int x = std::clamp(int(std::floor(screen.x() * work.size.width() / work.logicalSize.width())), 0, work.size.width() - 1);
 	const int y = std::clamp(int(std::floor(screen.y() * work.size.height() / work.logicalSize.height())), 0, work.size.height() - 1);
-	const int face = work.result.source[y * work.size.width() + x];
+	const int face = work.result.sourceAt(qsizetype(y) * work.size.width() + x);
 	if (face < 0)
 		return true;
 	if (face >= work.geometry->planes.size())

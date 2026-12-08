@@ -40,6 +40,7 @@ void ModelViewport::setBrushDrawTool(bool enabled)
 		}
 	}
 	m_brushDrawTool = enabled;
+	if (m_showGrid && m_hasMesh && !m_meshTriangles.isEmpty()) { invalidateRaster(); }
 	setAccessibleDescription(accessibleSummary()); update();
 	Q_EMIT brushDrawToolChanged();
 }

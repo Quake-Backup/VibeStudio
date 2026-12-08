@@ -57,19 +57,27 @@ vec4 tint(vec4 base, vec4 overlay)
 void main()
 {
 	// Distances to the three edges, in pixels, from screen-linear
-	// barycentrics. Derivatives come first, before any fragment is dropped.
-	vec3 barycentric = vBarycentricW * gl_FragCoord.w;
-	vec3 gradient = vec3(length(vec2(dFdx(barycentric.x), dFdy(barycentric.x))),
-		length(vec2(dFdx(barycentric.y), dFdy(barycentric.y))),
-		length(vec2(dFdx(barycentric.z), dFdy(barycentric.z))));
-	vec3 edgeDistance = barycentric / max(gradient, vec3(1.0e-20));
+	// barycentrics. Derivatives come first, before any fragment is dropped,
+	// and only when edge outlines, hover or selected edges are active.
+	vec3 edgeDistance = vec3(1.0e20);
+	if (gridParams.w < 0.5) {
+		vec3 barycentric = vBarycentricW * gl_FragCoord.w;
+		vec3 gradient = vec3(length(vec2(dFdx(barycentric.x), dFdy(barycentric.x))),
+			length(vec2(dFdx(barycentric.y), dFdy(barycentric.y))),
+			length(vec2(dFdx(barycentric.z), dFdy(barycentric.z))));
+		edgeDistance = barycentric / max(gradient, vec3(1.0e-20));
+	}
 	// The face grid lies in the plane of the two world axes the face is most
 	// nearly square to, measured in grid cells; how many cells a pixel spans
 	// gives the distance to the nearest line in pixels.
-	uint axis = (vFlags >> 9u) & 3u;
-	vec2 gridPoint = axis == 0u ? vWorld.yz : (axis == 1u ? vWorld.xz : vWorld.xy);
-	vec2 gridCell = gridPoint / max(view.z, 1.0e-6);
-	vec2 cellsPerPixel = vec2(length(vec2(dFdx(gridCell.x), dFdy(gridCell.x))), length(vec2(dFdx(gridCell.y), dFdy(gridCell.y))));
+	vec2 gridCell = vec2(0.0);
+	vec2 cellsPerPixel = vec2(1.0);
+	if (view.z > 0.0) {
+		uint axis = (vFlags >> 9u) & 3u;
+		vec2 gridPoint = axis == 0u ? vWorld.yz : (axis == 1u ? vWorld.xz : vWorld.xy);
+		gridCell = gridPoint / max(view.z, 1.0e-6);
+		cellsPerPixel = vec2(length(vec2(dFdx(gridCell.x), dFdy(gridCell.x))), length(vec2(dFdx(gridCell.y), dFdy(gridCell.y))));
+	}
 
 	vec4 color;
 	if ((vFlags & 32u) != 0u) {
@@ -133,26 +141,28 @@ void main()
 	if ((vFlags & 1u) != 0u && mod(diagonal, 8.0) < 1.2) {
 		color = tint(color, hatchColor);
 	}
-	bool marked = false;
-	for (int edge = 0; edge < 3; ++edge) {
-		if ((vFlags & (4u << uint(edge))) != 0u && edgeDistance[edge] <= 2.8 * ratio && mod(diagonal, 9.0) < 6.0) {
-			color = tint(color, selectionColor);
-			marked = true;
-			break;
-		}
-	}
-	bool hovered = (vFlags & 2u) != 0u;
-	if (!marked && (params.y > 0.5 || hovered)) {
-		float width = (hovered ? 1.8 : 0.9) * ratio;
+	if (gridParams.w < 0.5) {
+		bool marked = false;
 		for (int edge = 0; edge < 3; ++edge) {
-			// Polygon diagonals keep the plain outline off; the hovered
-			// triangle is still outlined on all three sides.
-			if (!hovered && (vFlags & (64u << uint(edge))) != 0u) {
-				continue;
-			}
-			if (edgeDistance[edge] <= width) {
-				color = tint(color, hovered ? hoverColor : edgeColor);
+			if ((vFlags & (4u << uint(edge))) != 0u && edgeDistance[edge] <= 2.8 * ratio && mod(diagonal, 9.0) < 6.0) {
+				color = tint(color, selectionColor);
+				marked = true;
 				break;
+			}
+		}
+		bool hovered = (vFlags & 2u) != 0u;
+		if (!marked && (params.y > 0.5 || hovered)) {
+			float width = (hovered ? 1.8 : 0.9) * ratio;
+			for (int edge = 0; edge < 3; ++edge) {
+				// Polygon diagonals keep the plain outline off; the hovered
+				// triangle is still outlined on all three sides.
+				if (!hovered && (vFlags & (64u << uint(edge))) != 0u) {
+					continue;
+				}
+				if (edgeDistance[edge] <= width) {
+					color = tint(color, hovered ? hoverColor : edgeColor);
+					break;
+				}
 			}
 		}
 	}

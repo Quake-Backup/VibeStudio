@@ -244,6 +244,60 @@ FrameOutput surfaceScene(RenderDevice& device, bool gpuCullBack)
 	return run(device, frame, 0, 1);
 }
 
+// Early-Z ModelSurfaceOpaque program + GpuDraw::firstVertex split draws + zero-copy takeImage().
+FrameOutput opaqueSurfaceScene(RenderDevice& device)
+{
+	const QSize size(64, 48);
+	GpuFrame frame;
+	frame.size = size;
+	frame.owner = 1;
+	frame.targets = {{GpuFormat::Rgba8, {}}, {GpuFormat::R32Int, {}}, {GpuFormat::Depth32, {}}};
+	QByteArray vertices;
+	QByteArray flags;
+	appendTriangle(&vertices, &flags, {QVector3D(2, 2, 90), QVector3D(2, 46, 90), QVector3D(40, 2, 90)}, qRgb(255, 0, 0));
+	appendTriangle(&vertices, &flags, {QVector3D(20, 2, 50), QVector3D(20, 46, 50), QVector3D(62, 24, 50)}, qRgb(0, 255, 0), 1);
+	appendTriangle(&vertices, &flags, {QVector3D(44, 30, 40), QVector3D(60, 30, 40), QVector3D(44, 46, 40)}, qRgb(0, 0, 255));
+	frame.buffers = {{vertices, 0}, {flags, 0}};
+	GpuPass pass;
+	pass.colors = {0, 1, -1, -1};
+	pass.clear[0].color = {0.0f, 0.0f, 0.0f, 0.0f};
+	pass.clear[1].integer = -1;
+	pass.depth = 2;
+	pass.clearDepth = 0.0f;
+	GpuDraw draw0;
+	draw0.program = int(GpuProgram::ModelSurfaceOpaque);
+	draw0.state.depthTest = true;
+	draw0.state.depthWrite = true;
+	draw0.state.depthCompare = GpuCompare::Greater;
+	draw0.state.cull = GpuCull::Back;
+	draw0.vertexBuffers[0] = {0, 0};
+	draw0.vertexBuffers[1] = {1, 0};
+	draw0.firstVertex = 0;
+	draw0.count = 3;
+	draw0.uniforms = surfaceUniforms(pixelProjection(size), false, 0, -1, false, false, 0);
+	GpuDraw draw1 = draw0;
+	draw1.firstVertex = 3;
+	draw1.count = 6;
+	draw1.uniforms = surfaceUniforms(pixelProjection(size), false, 0, -1, false, false, 0);
+	pass.draws = {draw0, draw1};
+	frame.passes = {pass};
+	frame.readbacks = {0, 1};
+	FrameOutput output;
+	GpuFrameResult result = device.render(frame);
+	if (!result.success) {
+		output.error = result.error + QStringLiteral(" / ") + result.errorDetail;
+		return output;
+	}
+	if (GpuReadback* color = result.readback(0)) {
+		output.color = color->takeImage();
+	}
+	if (const GpuReadback* ids = result.readback(1)) {
+		output.ids = ids->integers();
+	}
+	output.ok = !output.color.isNull();
+	return output;
+}
+
 void checkSurfaceScene(const QString& name, const FrameOutput& output)
 {
 	if (!expect(output.ok, name + QStringLiteral(": surface frame failed: ") + output.error)) {
@@ -637,6 +691,85 @@ void checkWireScene(const QString& name, const FrameOutput& output)
 	expect(selected > 30, name + QStringLiteral(": selected dashes drew %1 pixels").arg(selected));
 }
 
+// Cached wireframe geometry with GPU back-face culling (ModelWireCulled):
+// ordinary pass + selected pass over the same cached buffers.
+FrameOutput wireCulledScene(RenderDevice& device)
+{
+	const QSize size(48, 32);
+	GpuFrame frame;
+	frame.size = size;
+	frame.owner = 3;
+	frame.targets = {{GpuFormat::Rgba8, {}}};
+	QByteArray edges;
+	QByteArray edgeFlags;
+	const auto addEdge = [&](QVector3D a, QVector3D b, QVector4D plane0, QVector4D plane1, quint32 flags) {
+		const float values[14] = {
+			a.x(), a.y(), a.z(),
+			b.x(), b.y(), b.z(),
+			plane0.x(), plane0.y(), plane0.z(), plane0.w(),
+			plane1.x(), plane1.y(), plane1.z(), plane1.w(),
+		};
+		edges.append(reinterpret_cast<const char*>(values), sizeof(values));
+		append(&edgeFlags, flags);
+	};
+	// Orthographic eye towards viewer is (0, 0, -1). Plane normal (0, 0, -1) faces viewer; (0, 0, +1) faces away.
+	// Edge 0 (row 6.5): front-facing ordinary edge -> drawn in ordinary wire colour.
+	addEdge(QVector3D(4, 6.5f, 0), QVector3D(44, 6.5f, 0), QVector4D(0, 0, -1, 0), QVector4D(0, 0, 0, 0), 8u);
+	// Edge 1 (row 14.5): back-facing only (cull=1) -> must be culled (transparent).
+	addEdge(QVector3D(4, 14.5f, 0), QVector3D(44, 14.5f, 0), QVector4D(0, 0, 1, 0), QVector4D(0, 0, 1, 0), 8u | 16u);
+	// Edge 2 (row 20.5): silhouette (one front, one back) -> drawn in ordinary wire colour.
+	addEdge(QVector3D(4, 20.5f, 0), QVector3D(44, 20.5f, 0), QVector4D(0, 0, 1, 0), QVector4D(0, 0, -1, 0), 8u | 16u);
+	// Edge 3 (row 26.5): front-facing selected edge -> drawn in selected pass over ordinary pass.
+	addEdge(QVector3D(4, 26.5f, 0), QVector3D(44, 26.5f, 0), QVector4D(0, 0, -1, 0), QVector4D(0, 0, 0, 0), 8u | 1u);
+	frame.buffers = {{edges, 0}, {edgeFlags, 0}};
+	const QMatrix4x4 projection = pixelProjection(size);
+	const auto wireDraw = [&](bool selectedPass) {
+		QByteArray uniforms;
+		appendMatrix(&uniforms, projection);
+		appendVec4(&uniforms, size.width(), size.height(), -1.0e30f, 0.0f);
+		appendVec4(&uniforms, 214.0f / 255.0f, 222.0f / 255.0f, 234.0f / 255.0f, 1.0f);
+		appendVec4(&uniforms, 1.0f, 170.0f / 255.0f, 60.0f / 255.0f, 1.0f);
+		appendVec4(&uniforms, 1.0f, 2.4f, 4.0f, 2.0f);
+		appendVec4(&uniforms, 0.0f, 0.0f, -1.0f, 0.0f); // orthographic eye
+		appendVec4(&uniforms, 1.0f, 0.0f, selectedPass ? 1.0f : 0.0f, 0.0f);
+		GpuDraw draw;
+		draw.program = int(GpuProgram::ModelWireCulled);
+		draw.count = 6;
+		draw.instances = 4;
+		draw.vertexBuffers[0] = {0, 0};
+		draw.vertexBuffers[1] = {1, 0};
+		draw.uniforms = uniforms;
+		draw.state.blend = true;
+		draw.state.sourceColor = GpuBlend::One;
+		draw.state.destinationColor = GpuBlend::OneMinusSourceAlpha;
+		draw.state.sourceAlpha = GpuBlend::One;
+		draw.state.destinationAlpha = GpuBlend::OneMinusSourceAlpha;
+		return draw;
+	};
+	GpuPass pass;
+	pass.colors = {0, -1, -1, -1};
+	pass.draws = {wireDraw(false), wireDraw(true)};
+	frame.passes = {pass};
+	frame.readbacks = {0};
+	return run(device, frame, 0);
+}
+
+void checkWireCulledScene(const QString& name, const FrameOutput& output)
+{
+	if (!expect(output.ok, name + QStringLiteral(": culled wire frame failed: ") + output.error)) {
+		return;
+	}
+	expect(near(output.color.pixel(20, 6), qRgb(214, 222, 234)), name + QStringLiteral(": front edge drew ") + hex(output.color.pixel(20, 6)));
+	expect(qAlpha(output.color.pixel(20, 14)) == 0, name + QStringLiteral(": back-facing edge culled, drew ") + hex(output.color.pixel(20, 14)));
+	expect(near(output.color.pixel(20, 20), qRgb(214, 222, 234)), name + QStringLiteral(": silhouette edge drew ") + hex(output.color.pixel(20, 20)));
+	int selectedPixels = 0;
+	for (int x = 4; x < 44; ++x) {
+		const QRgb pixel = output.color.pixel(x, 26);
+		selectedPixels += qAlpha(pixel) > 0 && qRed(pixel) > qBlue(pixel) + 40;
+	}
+	expect(selectedPixels > 10, name + QStringLiteral(": selected edge drew %1 highlighted pixels").arg(selectedPixels));
+}
+
 // Mip levels chosen by explicit sizes, a cached texture reused across frames.
 // A zero key caches nothing.
 GpuFrame mipFrame(quint64 cacheKey)
@@ -879,6 +1012,17 @@ void checkMalformed(const QString& name, RenderDevice& device)
 	std::atomic_bool cancelled {true};
 	const GpuFrameResult skipped = device.render(frame, &cancelled);
 	expect(skipped.cancelled && !skipped.success, name + QStringLiteral(": a cancelled frame is skipped"));
+	// firstVertex out of range or overflowing the vertex buffer must be rejected.
+	GpuFrame badFirst = frame;
+	badFirst.buffers = {{QByteArray(3 * 44, '\0'), 0}, {QByteArray(3 * 4, '\0'), 0}};
+	badFirst.passes[0].draws[0].vertexBuffers[0] = {0, 0};
+	badFirst.passes[0].draws[0].vertexBuffers[1] = {1, 0};
+	badFirst.passes[0].draws[0].firstVertex = 3;
+	const GpuFrameResult overflow = device.render(badFirst);
+	expect(!overflow.success && !overflow.error.isEmpty(), name + QStringLiteral(": firstVertex overflowing buffer is refused"));
+	badFirst.passes[0].draws[0].firstVertex = -1;
+	const GpuFrameResult negative = device.render(badFirst);
+	expect(!negative.success && !negative.error.isEmpty(), name + QStringLiteral(": negative firstVertex is refused"));
 }
 
 // The device thread on its own: a device that starts at once and draws
@@ -1058,8 +1202,10 @@ int main(int argc, char** argv)
 		RenderBackend backend;
 		FrameOutput surface;
 		FrameOutput surfaceCulled;
+		FrameOutput surfaceOpaque;
 		FrameOutput translucent;
 		FrameOutput wire;
+		FrameOutput wireCulled;
 		QVector<FrameOutput> camera;
 	};
 	const std::pair<CameraVariant, const char*> cameraVariants[] = {{CameraVariant::UnshadedGridClip, "unshaded with face grid and far clip"},
@@ -1090,10 +1236,14 @@ int main(int argc, char** argv)
 		checkSurfaceScene(name, run.surface);
 		run.surfaceCulled = surfaceScene(*device, true);
 		checkSurfaceScene(name + QStringLiteral(" (fixed-function culling)"), run.surfaceCulled);
+		run.surfaceOpaque = opaqueSurfaceScene(*device);
+		checkSurfaceScene(name + QStringLiteral(" (opaque + firstVertex)"), run.surfaceOpaque);
 		run.translucent = translucentScene(*device);
 		checkTranslucentScene(name, run.translucent);
 		run.wire = wireScene(*device);
 		checkWireScene(name, run.wire);
+		run.wireCulled = wireCulledScene(*device);
+		checkWireCulledScene(name, run.wireCulled);
 		for (const auto& [variant, label] : cameraVariants) {
 			run.camera.append(cameraScene(*device, variant));
 			checkCameraScene(name + QStringLiteral(" camera, ") + QLatin1String(label), variant, run.camera.constLast());
@@ -1123,9 +1273,14 @@ int main(int argc, char** argv)
 			expect(different == 0, what + QStringLiteral(": %1 pixels differ between OpenGL and Vulkan").arg(different));
 		};
 		compare(runs[0].surface.color, runs[1].surface.color, QStringLiteral("surfaces"));
+		compare(runs[0].surfaceOpaque.color, runs[1].surfaceOpaque.color, QStringLiteral("opaque surfaces"));
+		compare(runs[0].surfaceOpaque.color, runs[0].surface.color, QStringLiteral("opaque vs general surface"));
 		compare(runs[0].translucent.color, runs[1].translucent.color, QStringLiteral("translucency"));
 		compare(runs[0].wire.color, runs[1].wire.color, QStringLiteral("wireframe"));
+		compare(runs[0].wireCulled.color, runs[1].wireCulled.color, QStringLiteral("culled wireframe"));
 		expect(runs[0].surface.ids == runs[1].surface.ids, QStringLiteral("triangle ids match between OpenGL and Vulkan"));
+		expect(runs[0].surfaceOpaque.ids == runs[1].surfaceOpaque.ids, QStringLiteral("opaque triangle ids match between OpenGL and Vulkan"));
+		expect(runs[0].surfaceOpaque.ids == runs[0].surface.ids, QStringLiteral("opaque triangle ids match general surface"));
 		// The Levels camera's shading, face grid, fog and far clip.
 		for (qsizetype index = 0; index < runs[0].camera.size() && index < runs[1].camera.size(); ++index) {
 			const QString what = QStringLiteral("camera, ") + QLatin1String(cameraVariants[index].second);

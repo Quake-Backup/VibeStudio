@@ -19,8 +19,12 @@ enum class GpuProgram : int {
 	// World-space model and level triangles with flat shading, skins,
 	// selection hatching, edges, triangle ids and depth peeling.
 	ModelSurface,
+	// Opaque fast path of ModelSurface (no fragment discard, early-Z friendly).
+	ModelSurfaceOpaque,
 	// Antialiased wireframe edges, one instance per segment.
 	ModelWire,
+	// Cached antialiased wireframe edges with GPU back-face and far-clip culling.
+	ModelWireCulled,
 	// Copies a same-sized target pixel for pixel, scaled and clamped.
 	Composite,
 	// Material previews (core/material_render*.cpp), one per engine family,

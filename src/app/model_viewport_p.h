@@ -105,7 +105,7 @@ struct ModelViewport::GeometryKey {
 	ResizeBox resizeTo;
 	QHash<int, BoxResizePoint> resizeOrigins;
 	// Moves and resizes act on the highlighted triangles.
-	QVector<bool> highlighted;
+	quint64 highlightedRevision = 0;
 
 	[[nodiscard]] bool matches(const GeometryKey& other) const;
 	// Equal but for the texture coordinates' revision.
@@ -116,6 +116,11 @@ struct ModelViewport::GeometryKey {
 // a triangle, in the flattened triangle order, laid out for the model-surface
 // program (position, uv, face plane, surface colour, info; 44 bytes).
 struct ModelViewport::GpuGeometry {
+	struct SurfaceRun {
+		int surface = -1;
+		int first = 0;
+		int count = 0;
+	};
 	GeometryKey key;
 	quint64 cacheKey = 0;
 	QByteArray vertices;
@@ -126,6 +131,8 @@ struct ModelViewport::GpuGeometry {
 	// With polygon edges on, per triangle: bit e set when the edge opposite
 	// corner e is a polygon diagonal, which no outline draws. Empty otherwise.
 	QVector<quint8> innerEdges;
+	// Precomputed contiguous surface spans in the flattened triangle list.
+	QVector<SurfaceRun> runs;
 	// Bounding sphere of the drawable corners, for orthographic depth.
 	ModelVec3 centre;
 	double radius = 1.0;
@@ -140,10 +147,7 @@ struct ModelViewport::GpuGeometry {
 // Selection flags a corner (highlight bit 0, selected edges bits 2..4).
 struct ModelViewport::FlagsKey {
 	quint64 mesh = 0;
-	QVector<bool> highlighted;
-	QSet<int> strokeTriangles;
-	int edgeSelectionSurface = -1;
-	QSet<QPair<int, int>> selectedEdges;
+	quint64 revision = 0;
 
 	[[nodiscard]] bool matches(const FlagsKey& other) const;
 };
@@ -152,6 +156,33 @@ struct ModelViewport::GpuFlags {
 	FlagsKey key;
 	quint64 cacheKey = 0;
 	QByteArray bytes;
+};
+
+// Camera-independent deduplicated wireframe edge geometry for one pose:
+// 56 bytes per unique edge (start, end, plane0, plane1), cached on the GPU.
+struct ModelViewport::GpuWireGeometry {
+	struct EdgeRef {
+		int tri0 = -1;
+		int tri1 = -1;
+		int surface = -1;
+		int a = -1;
+		int b = -1;
+	};
+	const GpuGeometry* source = nullptr;
+	quint64 cacheKey = 0;
+	QByteArray edges;
+	QVector<EdgeRef> refs;
+};
+
+// Per-edge selection flags matching a GpuWireGeometry and FlagsKey.
+struct ModelViewport::GpuWireFlags {
+	const GpuWireGeometry* wire = nullptr;
+	FlagsKey key;
+	quint64 cacheKey = 0;
+	QByteArray bytes;
+	bool hasSelected = false;
+	// Explicit selected edges not present in GpuWireGeometry::refs (if any).
+	QVector<QPair<int, int>> extraExplicitEdges;
 };
 
 struct ModelViewport::RasterWork {
@@ -164,6 +195,11 @@ struct ModelViewport::RasterWork {
 	bool perspective = false, backfaceCulling = true, textured = false, wireframe = false, highContrast = false, lightTheme = false;
 	bool showEdges = false;
 	bool polygonEdges = false;
+	bool showGrid = false;
+	bool showAxes = false;
+	double gridSpacing = 0.0;
+	int gridHalf = 0;
+	double axisLength = 0.0;
 	bool faceShading = true;
 	double fogStart = 0, fogEnd = 0, fogStrength = 0;
 	// The far plane's distance, or 0 for none (ModelViewport::setFarClip).
@@ -181,6 +217,7 @@ struct ModelViewport::RasterWork {
 	ModelTransformPieceMap editPieces;
 	QSet<int> editVertices, editSurfaces, surfaceStrokeTriangles;
 	QVector<bool> highlighted;
+	int highlightCount = 0;
 	QSet<QPair<int, int>> selectedEdges;
 	QImage skin;
 	bool skinHasAlpha = false;
@@ -213,6 +250,10 @@ struct ModelViewport::RasterWork {
 	bool texCoordPreviewActive = false;
 	FlagsKey flagsKey;
 	std::shared_ptr<const GpuFlags> flags;
+	std::shared_ptr<const GpuWireGeometry> wireGeometry;
+	std::shared_ptr<const GpuWireFlags> wireFlags;
+	bool includeIds = true;
+	bool opaqueBackground = false;
 	QString error;
 	QString errorDetail;
 	QString deviceSummary;

@@ -127,10 +127,20 @@ void ModelViewport::mirrorDisplayFrom(const ModelViewport& source)
 		m_mdlPlaybackSkins = source.m_mdlPlaybackSkins;
 		changed = true;
 	}
-	take(m_highlighted, source.m_highlighted);
+	if (m_highlighted != source.m_highlighted) {
+		m_highlighted = source.m_highlighted;
+		++m_highlightedRevision;
+		++m_flagsRevision;
+		changed = true;
+	}
 	take(m_highlightCount, source.m_highlightCount);
-	take(m_edgeSelectionSurface, source.m_edgeSelectionSurface);
-	take(m_selectedEdges, source.m_selectedEdges);
+	const bool edgesChanged = m_edgeSelectionSurface != source.m_edgeSelectionSurface || m_selectedEdges != source.m_selectedEdges;
+	if (edgesChanged) {
+		m_edgeSelectionSurface = source.m_edgeSelectionSurface;
+		m_selectedEdges = source.m_selectedEdges;
+		++m_flagsRevision;
+		changed = true;
+	}
 	take(m_editSurface, source.m_editSurface);
 	take(m_editTag, source.m_editTag);
 	take(m_editJoint, source.m_editJoint);

@@ -50,6 +50,18 @@ const std::array<GpuProgramInfo, static_cast<std::size_t>(GpuProgram::Count)>& p
 		surface.fragmentSpirv = model_surface_frag_spirv;
 		surface.fragmentSpirvWords = words(model_surface_frag_spirv);
 
+		GpuProgramInfo& surfaceOpaque = result[static_cast<std::size_t>(GpuProgram::ModelSurfaceOpaque)];
+		surfaceOpaque.name = "model-surface-opaque";
+		surfaceOpaque.bindings = surface.bindings;
+		surfaceOpaque.samplerCount = 2;
+		surfaceOpaque.uniformBytes = 256;
+		surfaceOpaque.vertexGlsl = model_surface_vert_glsl;
+		surfaceOpaque.fragmentGlsl = model_surface_opaque_frag_glsl;
+		surfaceOpaque.vertexSpirv = model_surface_vert_spirv;
+		surfaceOpaque.vertexSpirvWords = words(model_surface_vert_spirv);
+		surfaceOpaque.fragmentSpirv = model_surface_opaque_frag_spirv;
+		surfaceOpaque.fragmentSpirvWords = words(model_surface_opaque_frag_spirv);
+
 		// Six vertices an instance; the segment comes from the instance.
 		GpuProgramInfo& wire = result[static_cast<std::size_t>(GpuProgram::ModelWire)];
 		wire.name = "model-wire";
@@ -62,6 +74,21 @@ const std::array<GpuProgramInfo, static_cast<std::size_t>(GpuProgram::Count)>& p
 		wire.vertexSpirvWords = words(model_wire_vert_spirv);
 		wire.fragmentSpirv = model_wire_frag_spirv;
 		wire.fragmentSpirvWords = words(model_wire_frag_spirv);
+
+		// Six vertices an instance; cached edge geometry (binding 0) + per-edge flags (binding 1).
+		GpuProgramInfo& wireCulled = result[static_cast<std::size_t>(GpuProgram::ModelWireCulled)];
+		wireCulled.name = "model-wire-culled";
+		wireCulled.bindings[0] = binding(56, true,
+			{{0, GpuVertexFormat::Float3, 0}, {1, GpuVertexFormat::Float3, 12},
+				{2, GpuVertexFormat::Float4, 24}, {3, GpuVertexFormat::Float4, 40}});
+		wireCulled.bindings[1] = binding(4, true, {{4, GpuVertexFormat::UInt1, 0}});
+		wireCulled.uniformBytes = 160;
+		wireCulled.vertexGlsl = model_wire_culled_vert_glsl;
+		wireCulled.fragmentGlsl = model_wire_culled_frag_glsl;
+		wireCulled.vertexSpirv = model_wire_culled_vert_spirv;
+		wireCulled.vertexSpirvWords = words(model_wire_culled_vert_spirv);
+		wireCulled.fragmentSpirv = model_wire_culled_frag_spirv;
+		wireCulled.fragmentSpirvWords = words(model_wire_culled_frag_spirv);
 
 		GpuProgramInfo& composite = result[static_cast<std::size_t>(GpuProgram::Composite)];
 		composite.name = "composite";

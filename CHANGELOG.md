@@ -290,6 +290,7 @@ release is cut; [docs/RELEASING.md](docs/RELEASING.md) explains how.
 
 ### Changed
 
+- **Rendering:** Optimised the 3D viewports and 4-view navigation loop across Vulkan and OpenGL: added an early-Z opaque surface shader (`ModelSurfaceOpaque`), GPU-culled cached wireframe edges (`ModelWireCulled`), GPU-rendered ground grid and axis lines, batched `firstVertex` draw submission, zero-copy readback presentation at 1:1 HiDPI backing-store resolution, deferred picking-ID readbacks during continuous camera motion with automatic settle/on-demand fallback, cached HUD pills, state/descriptor/FBO caching in the render backends, and bounded static-backdrop camera-marker repaints in the 2D plan viewports.
 - **Releases:** Versions follow Semantic Versioning with pre-release labels that say how mature a build is; the first public preview is `0.1.0-alpha.1`.
 - **Documentation:** The README is now a short landing page, and the design records sit behind a documentation index in [docs/README.md](docs/README.md).
 - **Levels:** The **Layout** section of the **View** tab offers the view layouts as tiles picturing their panes, and the **Shapes** and **Layout** tiles take as many columns as their labels allow, so they stay whole at 200% text and in longer languages.
