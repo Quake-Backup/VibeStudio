@@ -216,11 +216,13 @@ window:
   reports on plus its state mark. A folded label moves into the tooltip, and
   the item's spoken name and description stay the same.
 - The Settings category list is as wide as its longest name.
-- The Workspace dashboard's jump tiles (a `ReflowGrid`) sit four to a row
-  while they fit, and wrap onto more rows when they do not; a tile's context
-  line elides in the middle. Its cards stand in two columns, weighted 3:2,
-  while two fit, and stack in one when not; the short lists in them (recent
-  projects, installations) are only as tall as their rows.
+- The Workspace dashboard's nine jump tiles (a balanced `ReflowGrid`) distribute
+  evenly across rows (5 + 4 flush rows on desktop and laptop widths, wrapping to
+  3 × 3 or fewer columns when narrower) so no orphaned trailing tile is left
+  alone; a tile's context line elides in the middle, and shortcut hints hide
+  automatically above 125% text scale. Its cards sit in two independent columns,
+  weighted 3:2, while two fit, and stack in one when not; the short lists in
+  them (recent projects, installations, releases) are sized to their rows.
 
 **One page anatomy.** Every surface is assembled from the same parts: a
 `PageHeader` (one slim row: mode glyph, title, a divider, a context summary that
@@ -606,20 +608,36 @@ across and nearly invisible on the dark theme. Presses that miss the buttons
 fall through to the dock, so dragging the bar still moves the panel and
 double-clicking it still floats it.
 
-**The Workspace dashboard.** A start page rather than a scroll: the project's
-health strip, jump tiles for every work surface, then two balanced rows of cards
-sized to their content (project health beside recent projects and game
-installations, and the workspace details drawer beside the recent-activity
-chart), with assistant proposals at the foot. Each tile (`NavigationTile`)
-shows its surface's glyph in a tinted well, its name, and what it holds right
-now, in the words its page header uses ("foundry.map · 24 entities · 43
-brushes", "foundry.pk3 · 34 entries", "No shader script loaded"), so the tiles
-inform rather than repeat the rail; the whole line is the tile's tooltip and
-spoken description. Each recent-activity row leads with its state glyph and
-task, trails with when it ran and how long it took, and grows its duration bar
-from the leading end, so a right-to-left layout mirrors the whole row; times
-and durations keep their own direction, reading "0 ms", never "ms 0". The
-glyph column widens with the text size, so large text never clips a glyph.
+**The Workspace dashboard.** A streamlined start page rather than a long scroll:
+a slim `PageHeader` with a clickable **Workspace** `StudioPopover` (for
+`.slopworkspace` files, manifest actions and closing the project), **Browse
+Assets** and primary **Open Project**; a `WorkspaceHealthBanner` directly below
+showing either a circular readiness ring (`WorkspaceReadinessRing`), state badge
+and one contextual quick-fix action for the open project, or a compact
+quick-start strip (**Open Workspace…**, **Open Package…**, **Open Map…**) when
+no project is open; balanced two-row jump tiles for every work surface; and a
+true two-column layout weighted 3:2 without cross-row voids. The left column
+hosts **Project Health** (with scannable `WorkspaceProblemDelegate` fix cards,
+live tab badges and **Search**, **Changes** and **Graph** tabs), **Recent
+Activity** (switching inline between duration **Chart** and event **Log** in its
+header alongside an Activity Center shortcut), and collapsed card-style
+`CollapsibleDrawer`s for **Workspace Details** and **Assistant Proposals** (the
+latter auto-expanding when a staged proposal arrives). The right column hosts
+**Recent Projects**, **Game Installations** (with wrapping actions, conditional
+**Import Detected** and a clean test-maps toggle row) and **Releases**, all
+rendered by `WorkspaceRowDelegate` for consistent two-line elision and status
+pills without wrapped-line clipping. Each tile (`NavigationTile`) shows its
+surface's glyph in a well (warm accent tint plus a trailing dot when that
+surface holds active content, calm neutral when idle), its name, an optional
+subtle shortcut hint at normal scale, and what it holds right now, in the words
+its page header uses ("foundry.map · 24 entities · 43 brushes", "foundry.pk3 ·
+34 entries", "No shader script loaded"), so the tiles inform rather than repeat
+the rail; the whole line is the tile's tooltip and spoken description. Each
+recent-activity row leads with its state glyph and task, trails with when it
+ran and how long it took, and grows its duration bar from the leading end, so a
+right-to-left layout mirrors the whole row; times and durations keep their own
+direction, reading "0 ms", never "ms 0". The glyph column widens with the text
+size, so large text never clips a glyph.
 
 **Real pictures instead of text stand-ins.** `src/app/studio_charts.*` provides
 painted composition, pipeline, and activity-timeline widgets, and

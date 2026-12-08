@@ -51,6 +51,7 @@
 #include <algorithm>
 #include <climits>
 #include <functional>
+#include <numeric>
 
 namespace slopstudio {
 
@@ -1713,6 +1714,16 @@ void ReflowGrid::setColumnWidth(int width)
 	reflow(columnsFor(this->width() > 0 ? this->width() : INT_MAX));
 }
 
+void ReflowGrid::setBalanceLastRow(bool enabled)
+{
+	if (m_balanceLastRow == enabled) {
+		return;
+	}
+	m_balanceLastRow = enabled;
+	m_columns = 0;
+	reflow(columnsFor(width() > 0 ? width() : INT_MAX));
+}
+
 int ReflowGrid::columnsFor(int width) const
 {
 	// What a column wants decides how many fit: the width given, or else each
@@ -1737,11 +1748,36 @@ void ReflowGrid::reflow(int columns)
 	for (QWidget* item : std::as_const(m_items)) {
 		m_grid->removeWidget(item);
 	}
+	const int oldColumns = m_grid->columnCount();
+	for (int column = 0; column < oldColumns; ++column) {
+		m_grid->setColumnStretch(column, 0);
+	}
+	const int count = static_cast<int>(m_items.size());
+	if (m_balanceLastRow && columns > 1 && count > columns && m_stretches.isEmpty()) {
+		const int rows = (count + columns - 1) / columns;
+		const int basePerRow = count / rows;
+		const int extraRows = count % rows;
+		const int highPerRow = basePerRow + (extraRows > 0 ? 1 : 0);
+		const int gridSpan = (extraRows > 0 && basePerRow > 0) ? std::lcm(highPerRow, basePerRow) : std::max(1, highPerRow);
+		for (int column = 0; column < gridSpan; ++column) {
+			m_grid->setColumnStretch(column, 1);
+		}
+		int itemIndex = 0;
+		for (int row = 0; row < rows && itemIndex < count; ++row) {
+			const int rowItems = row < extraRows ? highPerRow : basePerRow;
+			const int span = std::max(1, gridSpan / std::max(1, rowItems));
+			for (int col = 0; col < rowItems && itemIndex < count; ++col) {
+				m_grid->addWidget(m_items.at(itemIndex++), row, col * span, 1, span);
+			}
+		}
+		updateGeometry();
+		return;
+	}
 	const bool weighted = columns == m_stretches.size();
 	for (int column = 0; column < m_maximumColumns; ++column) {
 		m_grid->setColumnStretch(column, column < columns ? (weighted ? m_stretches.at(column) : 1) : 0);
 	}
-	for (int index = 0; index < m_items.size(); ++index) {
+	for (int index = 0; index < count; ++index) {
 		m_grid->addWidget(m_items.at(index), index / columns, index % columns);
 	}
 	updateGeometry();
@@ -1930,8 +1966,9 @@ void DockTitleBar::refresh()
 
 namespace {
 
-constexpr int kTilePadding = 12;
-constexpr int kTileGap = 12;
+constexpr int kTilePaddingH = 10;
+constexpr int kTilePaddingV = 8;
+constexpr int kTileGap = 10;
 
 QColor blendColor(const QColor& from, const QColor& to, double amount)
 {
@@ -1974,6 +2011,34 @@ QString NavigationTile::detail() const
 	return m_detail;
 }
 
+void NavigationTile::setActiveContent(bool active)
+{
+	if (m_activeContent == active) {
+		return;
+	}
+	m_activeContent = active;
+	update();
+}
+
+bool NavigationTile::isActiveContent() const
+{
+	return m_activeContent;
+}
+
+void NavigationTile::setShortcutHint(const QString& shortcut)
+{
+	if (m_shortcutHint == shortcut) {
+		return;
+	}
+	m_shortcutHint = shortcut;
+	update();
+}
+
+QString NavigationTile::shortcutHint() const
+{
+	return m_shortcutHint;
+}
+
 QFont NavigationTile::titleFont() const
 {
 	QFont bold = font();
@@ -1983,7 +2048,7 @@ QFont NavigationTile::titleFont() const
 
 int NavigationTile::wellSide() const
 {
-	return scaledIconSize(QSize(34, 34)).width();
+	return scaledIconSize(QSize(28, 28)).width();
 }
 
 QSize NavigationTile::sizeHint() const
@@ -1991,8 +2056,8 @@ QSize NavigationTile::sizeHint() const
 	const QFontMetrics title(titleFont());
 	const QFontMetrics body(font());
 	const int textHeight = title.height() + 2 + body.height();
-	const int height = std::max(wellSide(), textHeight) + 2 * kTilePadding;
-	const int width = 2 * kTilePadding + wellSide() + kTileGap + std::max(title.horizontalAdvance(text()), body.averageCharWidth() * 18);
+	const int height = std::max(wellSide(), textHeight) + 2 * kTilePaddingV;
+	const int width = 2 * kTilePaddingH + wellSide() + kTileGap + std::max(title.horizontalAdvance(text()), body.averageCharWidth() * 17);
 	return {width, height};
 }
 
@@ -2000,7 +2065,7 @@ QSize NavigationTile::minimumSizeHint() const
 {
 	const QSize hint = sizeHint();
 	const QFontMetrics title(titleFont());
-	return {2 * kTilePadding + wellSide() + kTileGap + title.averageCharWidth() * 6, hint.height()};
+	return {2 * kTilePaddingH + wellSide() + kTileGap + title.averageCharWidth() * 6, hint.height()};
 }
 
 bool NavigationTile::event(QEvent* event)
@@ -2060,16 +2125,21 @@ void NavigationTile::paintEvent(QPaintEvent*)
 
 	const bool mirrored = layoutDirection() == Qt::RightToLeft;
 	const int side = wellSide();
-	const QRect content = rect().adjusted(kTilePadding, kTilePadding, -kTilePadding, -kTilePadding);
+	const QRect content = rect().adjusted(kTilePaddingH, kTilePaddingV, -kTilePaddingH, -kTilePaddingV);
 	QRect well(0, 0, side, side);
 	well.moveTop(rect().center().y() - side / 2 + 1);
 	well.moveLeft(mirrored ? content.right() + 1 - side : content.left());
-	// The glyph sits in a tinted well, the accent's quiet companion.
-	painter.setPen(theme.highContrast ? QPen(c.accent, 1.5) : Qt::NoPen);
-	painter.setBrush(theme.highContrast ? QColor(c.panel) : c.accentSubtle);
-	painter.drawRoundedRect(QRectF(well).adjusted(0.5, 0.5, -0.5, -0.5), radius - 2, radius - 2);
-	const int glyph = side * 3 / 5;
-	const QPixmap icon = studioIconPixmap(m_iconName, glyph, devicePixelRatioF(), isEnabled() ? c.accent : c.textFaint);
+	// Surfaces holding live content take the warm accent well; empty surfaces
+	// stay calm until hovered, so active work stands out at a glance.
+	const bool emphasizeWell = m_activeContent || hovered || focused;
+	const QColor wellBorder = theme.highContrast ? (emphasizeWell ? c.accent : c.border) : Qt::transparent;
+	const QColor wellFill = theme.highContrast ? c.panel : (emphasizeWell ? c.accentSubtle : c.panelRaised);
+	const QColor glyphColor = !isEnabled() ? c.textFaint : (emphasizeWell ? c.accent : c.textMuted);
+	painter.setPen(theme.highContrast ? QPen(wellBorder, 1.5) : Qt::NoPen);
+	painter.setBrush(wellFill);
+	painter.drawRoundedRect(QRectF(well).adjusted(0.5, 0.5, -0.5, -0.5), std::max<qreal>(3.0, radius - 3), std::max<qreal>(3.0, radius - 3));
+	const int glyph = std::max(14, side * 3 / 5);
+	const QPixmap icon = studioIconPixmap(m_iconName, glyph, devicePixelRatioF(), glyphColor);
 	painter.drawPixmap(well.center().x() - glyph / 2 + 1, well.center().y() - glyph / 2 + 1, icon);
 
 	const int textLeft = mirrored ? content.left() : well.right() + 1 + kTileGap;
@@ -2077,17 +2147,47 @@ void NavigationTile::paintEvent(QPaintEvent*)
 	const int textWidth = std::max(0, textRight - textLeft);
 	const QFont bold = titleFont();
 	const QFontMetrics title(bold);
-	const QFontMetrics body(font());
+	QFont detailFont = font();
+	detailFont.setPointSizeF(std::max(8.0, font().pointSizeF() * 0.92));
+	const QFontMetrics body(detailFont);
 	const bool hasDetail = !m_detail.isEmpty();
 	const int blockHeight = title.height() + (hasDetail ? 2 + body.height() : 0);
 	const int top = rect().center().y() - blockHeight / 2 + 1;
 	const Qt::Alignment align = Qt::AlignVCenter | (mirrored ? Qt::AlignRight : Qt::AlignLeft);
+
+	// Trailing active dot + subtle shortcut hint on the title row when space permits.
+	int trailingReserve = 0;
+	if (!m_shortcutHint.isEmpty() && theme.textScalePercent <= 125) {
+		QFont hintFont = font();
+		hintFont.setPointSizeF(std::max(7.5, font().pointSizeF() * 0.80));
+		const QFontMetrics hintFm(hintFont);
+		const int hintW = hintFm.horizontalAdvance(m_shortcutHint);
+		if (textWidth - hintW - 12 > title.horizontalAdvance(text()) + (m_activeContent ? 12 : 0)) {
+			const int hintX = mirrored ? textLeft : (textRight - hintW);
+			painter.setFont(hintFont);
+			painter.setPen(hovered ? c.textMuted : c.textFaint);
+			painter.drawText(QRect(hintX, top, hintW, title.height()), Qt::AlignVCenter | Qt::TextSingleLine, m_shortcutHint);
+			trailingReserve = hintW + 8;
+		}
+	}
+	if (m_activeContent) {
+		const int dotSize = 6;
+		const int dotX = mirrored ? (textLeft + trailingReserve) : (textRight - trailingReserve - dotSize);
+		const int dotY = top + (title.height() - dotSize) / 2;
+		painter.setPen(theme.highContrast ? QPen(c.text, 1.0) : Qt::NoPen);
+		painter.setBrush(c.accent);
+		painter.drawEllipse(QRectF(dotX, dotY, dotSize, dotSize));
+		trailingReserve += dotSize + 6;
+	}
+
+	const int titleLeft = mirrored ? (textLeft + trailingReserve) : textLeft;
+	const int titleWidth = std::max(0, textWidth - trailingReserve);
 	painter.setFont(bold);
 	painter.setPen(isEnabled() ? c.text : c.textFaint);
-	painter.drawText(QRect(textLeft, top, textWidth, title.height()), align, title.elidedText(text(), Qt::ElideRight, textWidth));
+	painter.drawText(QRect(titleLeft, top, titleWidth, title.height()), align, title.elidedText(text(), Qt::ElideRight, titleWidth));
 	if (hasDetail) {
-		painter.setFont(font());
-		painter.setPen(isEnabled() ? c.textMuted : c.textFaint);
+		painter.setFont(detailFont);
+		painter.setPen(isEnabled() ? (m_activeContent ? c.textMuted : c.textFaint) : c.textFaint);
 		painter.drawText(QRect(textLeft, top + title.height() + 2, textWidth, body.height()), align, body.elidedText(m_detail, Qt::ElideMiddle, textWidth));
 	}
 }
@@ -3258,6 +3358,28 @@ int WrapFlowLayout::doLayout(const QRect& rect, bool testOnly) const
 	int lineHeight = 0;
 	bool anyVisible = false;
 
+	struct PlacedItem {
+		QLayoutItem* item = nullptr;
+		int x = 0;
+		QSize size;
+	};
+	QVector<PlacedItem> lineItems;
+	const auto flushLine = [&]() {
+		if (testOnly || lineItems.isEmpty()) {
+			lineItems.clear();
+			return;
+		}
+		for (const PlacedItem& entry : std::as_const(lineItems)) {
+			const int itemY = y + std::max(0, (lineHeight - entry.size.height()) / 2);
+			QRect placed(QPoint(entry.x, itemY), entry.size);
+			if (dir == Qt::RightToLeft) {
+				placed = QStyle::visualRect(dir, effective, placed);
+			}
+			entry.item->setGeometry(placed);
+		}
+		lineItems.clear();
+	};
+
 	for (QLayoutItem* item : m_items) {
 		if (!item || item->isEmpty()) {
 			continue;
@@ -3265,20 +3387,16 @@ int WrapFlowLayout::doLayout(const QRect& rect, bool testOnly) const
 		anyVisible = true;
 		const QSize itemSize = item->sizeHint();
 		if (x > effective.x() && x + itemSize.width() > effective.right() + 1 && lineHeight > 0) {
+			flushLine();
 			x = effective.x();
 			y += lineHeight + m_vSpacing;
 			lineHeight = 0;
 		}
-		if (!testOnly) {
-			QRect placed(QPoint(x, y), itemSize);
-			if (dir == Qt::RightToLeft) {
-				placed = QStyle::visualRect(dir, effective, placed);
-			}
-			item->setGeometry(placed);
-		}
+		lineItems.push_back({item, x, itemSize});
 		x += itemSize.width() + m_hSpacing;
 		lineHeight = std::max(lineHeight, itemSize.height());
 	}
+	flushLine();
 	return anyVisible ? (y + lineHeight - rect.y() + margins.bottom()) : (margins.top() + margins.bottom());
 }
 

@@ -218,6 +218,7 @@ class PipelineChart;
 class QuickOpenDialog;
 class ReleaseDialog;
 class ProjectSearchPanel;
+class WorkspaceHealthBanner;
 class StudioCommandRegistry;
 class StudioCodeEditor;
 class StudioSyntaxHighlighter;
@@ -2704,7 +2705,7 @@ private:
 	// Installation id -> callers waiting for that indexing to end.
 	QHash<QString, QVector<std::function<void(bool)>>> m_assetIndexWaiters;
 	QListWidget* m_releaseHistory = nullptr;
-	QLabel* m_releaseSummary = nullptr;
+	ElidedLabel* m_releaseSummary = nullptr;
 	QPointer<ReleaseDialog> m_releaseDialog;
 	QTextEdit* m_inspector = nullptr;
 	ElidedLabel* m_recentSummary = nullptr;
@@ -2763,6 +2764,19 @@ private:
 	QLabel* m_buildStageSummaryDetail = nullptr;
 	CollapsibleDrawer* m_buildRawDetailsDrawer = nullptr;
 	CollapsibleDrawer* m_workspaceDetailsDrawer = nullptr;
+	CollapsibleDrawer* m_workspaceAiDrawer = nullptr;
+	WorkspaceHealthBanner* m_workspaceHealthBanner = nullptr;
+	QString m_workspaceQuickActionCommand;
+	QToolButton* m_workspaceContextPill = nullptr;
+	StudioPopover* m_workspaceContextPopover = nullptr;
+	QLabel* m_workspaceFileSummary = nullptr;
+	QLabel* m_workspaceManifestSummary = nullptr;
+	ElidedLabel* m_workspaceHealthMeta = nullptr;
+	ElidedLabel* m_workspaceActivityMeta = nullptr;
+	QPushButton* m_removeRecentProject = nullptr;
+	QPushButton* m_clearRecentProjects = nullptr;
+	QPushButton* m_useGameInstall = nullptr;
+	QPushButton* m_removeGameInstall = nullptr;
 	QLabel* m_activitySelectedSummary = nullptr;
 	CollapsibleDrawer* m_activityDetailsDrawer = nullptr;
 	CollapsibleDrawer* m_inspectorDetailsDrawer = nullptr;

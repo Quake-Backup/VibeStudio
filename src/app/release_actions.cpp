@@ -10,6 +10,7 @@
 #include "app/studio_actions.h"
 #include "app/studio_icons.h"
 #include "app/studio_layout.h"
+#include "app/workspace_widgets.h"
 
 #include "core/game_asset_register.h"
 #include "core/package_staging.h"
@@ -78,7 +79,7 @@ struct IndexProgress {
 void ApplicationShell::registerReleaseCommands()
 {
 	const auto add = [this](const QString& id, const QString& label, const QString& description, const QString& icon, std::function<void()> handler,
-						 bool separatorBefore = false) {
+						 bool separatorBefore = false, bool requiresProject = false) {
 		StudioCommandRegistration command;
 		command.commandId = id;
 		command.group = StudioCommandGroup::Project;
@@ -87,6 +88,7 @@ void ApplicationShell::registerReleaseCommands()
 		command.statusTip = description;
 		command.iconName = icon;
 		command.separatorBefore = separatorBefore;
+		command.requiresProject = requiresProject;
 		command.handler = std::move(handler);
 		m_commands->registerCommand(command);
 	};
@@ -101,7 +103,7 @@ void ApplicationShell::registerReleaseCommands()
 	add(QStringLiteral("release.packageTextures"), tr("Package These &Textures…"),
 		tr("Release the selected texture's folder with the shader scripts that use it."), QStringLiteral("texture"), [this] { packageCurrentTexturesFromUi(); });
 	add(QStringLiteral("release.recordChange"), tr("&Record a Change…"),
-		tr("Add a line to the project's changelog for the next release."), QStringLiteral("book"), [this] { recordReleaseChangeFromUi(); }, true);
+		tr("Add a line to the project's changelog for the next release."), QStringLiteral("book"), [this] { recordReleaseChangeFromUi(); }, true, true);
 	add(QStringLiteral("install.indexAssets"), tr("&Index Game Assets"),
 		tr("Read the selected installation's own packages once, so releases leave the game's files out. Nothing in the installation changes."),
 		QStringLiteral("index"), [this] { indexGameAssets(selectedGameInstallationId()); });
@@ -501,6 +503,14 @@ void ApplicationShell::refreshReleaseCard()
 	auto* changes = new QListWidgetItem(studioIcon(QStringLiteral("book"), unreleased > 0 ? StudioIconTone::Accent : StudioIconTone::Muted),
 		QStringLiteral("%1\n%2").arg(unreleased > 0 ? tr("%n unreleased change(s)", nullptr, unreleased) : tr("No unreleased changes recorded"),
 			QFileInfo::exists(changelogPath) ? nativeReleasePath(changelogPath) : tr("Record a change to start %1.").arg(QFileInfo(changelogPath).fileName())));
+	changes->setData(WorkspaceItemRole::Title, unreleased > 0 ? tr("%n unreleased change(s)", nullptr, unreleased) : tr("No unreleased changes recorded"));
+	changes->setData(WorkspaceItemRole::Detail,
+		QFileInfo::exists(changelogPath) ? nativeReleasePath(changelogPath) : tr("Record a change to start %1.").arg(QFileInfo(changelogPath).fileName()));
+	changes->setData(WorkspaceItemRole::MiddleElideDetail, QFileInfo::exists(changelogPath));
+	if (unreleased > 0) {
+		changes->setData(WorkspaceItemRole::BadgeText, tr("Unreleased"));
+		changes->setData(WorkspaceItemRole::BadgeState, QStringLiteral("accent"));
+	}
 	changes->setData(Qt::UserRole, QFileInfo::exists(changelogPath) ? changelogPath : QString());
 	// Rows can name a command to run when activated (see openWorkspaceRow).
 	changes->setData(Qt::UserRole + 40, QFileInfo::exists(changelogPath) ? QString() : QStringLiteral("release.recordChange"));
@@ -514,6 +524,13 @@ void ApplicationShell::refreshReleaseCard()
 		auto* item = new QListWidgetItem(studioIcon(QStringLiteral("rocket"), shown == 0 ? StudioIconTone::Success : StudioIconTone::Muted),
 			QStringLiteral("%1\n%2").arg(record.version + separator + record.packageFileName, when + separator + size + separator
 				+ tr("%n file(s)", nullptr, int(record.files.size()))));
+		item->setData(WorkspaceItemRole::Title, record.version + QStringLiteral(" · ") + record.packageFileName);
+		item->setData(WorkspaceItemRole::Detail, size + QStringLiteral(" · ") + tr("%n file(s)", nullptr, int(record.files.size())));
+		item->setData(WorkspaceItemRole::TrailingMeta, when);
+		if (shown == 0) {
+			item->setData(WorkspaceItemRole::BadgeText, tr("Latest"));
+			item->setData(WorkspaceItemRole::BadgeState, QStringLiteral("completed"));
+		}
 		const QString folder = record.outputDirectory.isEmpty() ? QString()
 			: QDir::isAbsolutePath(record.outputDirectory) ? record.outputDirectory : QDir(manifest.rootPath).absoluteFilePath(record.outputDirectory);
 		item->setData(Qt::UserRole, folder);

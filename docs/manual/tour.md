@@ -98,7 +98,7 @@ and choose **Navigation**: **Collapse to icons automatically** (the default),
 
 | Page | What it's for | Learn more |
 | --- | --- | --- |
-| **Workspace** (<kbd>Ctrl</kbd>+<kbd>1</kbd>) | Project health and problems, search, recent projects, game installations and AI proposals, plus tiles that say what each work page holds | [Projects](projects.md) |
+| **Workspace** (<kbd>Ctrl</kbd>+<kbd>1</kbd>) | Project readiness, health problems, search, recent projects, game installations, recent activity and local AI proposals, plus live tiles that say what each work page holds | [Projects](projects.md) |
 | **Levels** (<kbd>Ctrl</kbd>+<kbd>2</kbd>) | Open, edit and save Doom and Quake-family maps | [Level editing](levels.md) |
 | **Models** (<kbd>Ctrl</kbd>+<kbd>3</kbd>) | MDL, MD2 and MD3 models: previews, mesh editing, props and assemblies | [Models](models.md) |
 | **Textures** (<kbd>Ctrl</kbd>+<kbd>4</kbd>) | Textures, sprites and palettes, and the Texture Editor | [Textures](textures.md) |
@@ -229,8 +229,9 @@ page they work on. **Change Keys…** gives a command keys of your own, and
   **Recover Maps…**, **Recover Packages…**, **Recover Audio…** and
   **Recover Text Documents…** restore it.
 - To save your open project, package, map and code tabs to come back to later,
-  choose **File** > **Save Workspace As…**; **File** > **Open Workspace…**
-  restores them.
+  choose **Save Workspace As…** from the **Workspace** button in the Workspace
+  header or **File** > **Save Workspace As…**; **Open Workspace…** restores
+  them.
 
 ## Learn more
 

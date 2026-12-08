@@ -316,6 +316,7 @@ public:
 
 	void setTitle(const QString& title);
 	void setBadge(const QString& badge);
+	void setCardStyle(bool cardStyle);
 	void addHeaderWidget(QWidget* widget);
 
 	void setExpanded(bool expanded);
@@ -333,6 +334,7 @@ Q_SIGNALS:
 
 protected:
 	void resizeEvent(QResizeEvent* event) override;
+	void changeEvent(QEvent* event) override;
 
 private:
 	void syncSplitterSizes();
@@ -345,6 +347,7 @@ private:
 	QWidget* m_body = nullptr;
 	QPointer<QSplitter> m_splitter;
 	bool m_expanded = false;
+	bool m_cardStyle = false;
 	bool m_syncing = false;
 	int m_preferredHeight = 200;
 };

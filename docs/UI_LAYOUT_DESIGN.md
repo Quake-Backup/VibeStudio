@@ -344,7 +344,7 @@ with text, pattern, or shape cues so nothing depends on colour alone.
 | **Packages & Textures** | **Visual First-Class Asset Preview Card + Interactive Composition Bar** | Show decoded texture/waveform/3D thumbnail *first* in the inspector above a clean key/value PropertyGrid, with clickable `CompositionChart` slices that filter the entry list — relegating raw `DetailDrawer` text to an expandable **Raw Metadata** section. | `DetailDrawer` monospace text dumps occupying the entire right panel by default |
 | **Build Pipeline** | **Interactive Stage Cards Over `PipelineChart`** | Clicking any node in `PipelineChart` (Source -> BSP -> VIS -> LIGHT -> Artifact) highlights its structured summary card (exit code, duration, warnings/errors count, outputs, clickable problem rows), with raw stdout/stderr behind an expandable **Log** toggle. | Giant raw monospace `Build Details` text wall |
 | **Materials Node Graph** | **Colour-Coded Socket Shapes, Live Node Thumbnails & Mini-Map** | Distinct socket shapes + colours for Image, Wave, Blend, Expression, and Stage connections; optional live micro-preview on stage nodes; collapsible corner mini-map for complex Doom 3 `.mtr` graphs. | Plain homogeneous nodes without visual dataflow cues |
-| **Workspace Dashboard** | **Visual Health Donut / Readiness Strip + Live Thumbnail Jump Cards** | Single unified project health strip + compact surface cards showing live status/counts, removing duplicate Activity timelines. | Duplicate activity lists and text-only lists |
+| **Workspace Dashboard** | **Visual Readiness Ring Banner + Active-Content Jump Tiles + Inline Fix Cards** | `WorkspaceHealthBanner` pairs a circular readiness ring (`WorkspaceReadinessRing`), semantic state badge, and single quick-fix action (or quick-start strip when empty); balanced 2-row `NavigationTile`s indicate active surfaces; `WorkspaceProblemDelegate` and `WorkspaceRowDelegate` replace text-only rows. | Static warning strips, orphaned jump rows, duplicate timelines, and clipped wrapped list text |
 
 ## 6. Target Surface Blueprints
 
@@ -353,19 +353,35 @@ grammar while respecting its unique workflow:
 
 ### 6.1 Workspace (Project Hub)
 
-- **Header (`34 px`)**: Project name + active `.slopworkspace` + Git branch pill
-  | **Browse Assets**, **Package & Release…**, **Open Project** (primary).
-- **Body**: Compact two-zone dashboard without redundant cards:
-  1. **Surface Jump Strip**: Compact horizontal row of 8 live `NavigationTile`s
-     (single row on wide displays, 2 × 4 on `1280`–`1440 px`).
-  2. **Two-Column Actionable Grid**:
-     - Left (`60%`): **Project Health & Problems** (with one-click fix actions
-       and integrated **Search / Changes / Graph** tabs — removing the
-       duplicate **Timeline** tab).
-     - Right (`40%`): **Recent Projects**, **Game Installations** (wrapping
-       action flow layout), **Releases**, and one **Recent Activity** card
-       (with **Workspace Details** collapsed behind a disclosure toggle or
-       opened in the Inspector dock).
+- **Header (`34 px`)**: Project name + Git branch or linked worktree | clickable
+  **Workspace** `StudioPopover` (Open/Save/Save As `.slopworkspace`,
+  **Initialize Manifest**, **Copy Manifest**, **Close Project**), **Browse
+  Assets**, **Open Project** (primary).
+- **Readiness Banner (`WorkspaceHealthBanner`)**: Single-row banner directly
+  beneath the header with a circular readiness ring (`WorkspaceReadinessRing`),
+  state badge, and contextual quick-fix button when a project is open, or a
+  quick-start strip (**Open Workspace…**, **Open Package…**, **Open Map…**) when
+  no project is open.
+- **Body**: Compact two-zone dashboard without redundant cards or cross-row
+  voids:
+  1. **Balanced Surface Jump Strip**: Nine live `NavigationTile`s (`Levels`
+     through `Build`, including `Effects`) distributed evenly via
+     `ReflowGrid::setBalanceLastRow(true)` (`5 + 4` flush rows at `1280`–`1440
+     px`, wrapping to `3 × 3` when narrow/scaled) with active-content highlights
+     and scale-aware shortcut hints.
+  2. **True Two-Column Masonry Layout (`3:2`)**:
+     - Left (`60%`): **Project Health** (with inline **Validate**, dynamic
+       `Problems (N)` / `Changes (N)` tab badges, clickable
+       `WorkspaceProblemDelegate` fix cards, and **Search / Changes / Graph**
+       tabs), **Recent Activity** (with header `SegmentedControl` toggling
+       **Chart | Log** plus an **Activity** dock shortcut), and collapsed
+       card-style `CollapsibleDrawer`s for **Workspace Details** and **Assistant
+       Proposals** (auto-expanding on new proposals).
+     - Right (`40%`): **Recent Projects**, **Game Installations** (leading
+       `WrapFlowLayout` with **Add**, **Detect**, conditional **Import
+       Detected**, **Use**, **Index Assets**, **Remove**, plus its dedicated
+       test-maps checkbox row), and **Releases** — all using deterministic
+       two-line `WorkspaceRowDelegate` rows.
 
 ### 6.2 Levels (Primary 2D/3D Level Editor)
 

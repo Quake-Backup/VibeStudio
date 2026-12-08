@@ -4,6 +4,7 @@
 #include "app/level_entity_property_delegate.h"
 #include "app/studio_sidebar.h"
 #include "app/studio_widgets.h"
+#include "app/workspace_widgets.h"
 #include "app/editor_profile_dialog.h"
 #include "app/wrapping_action_button.h"
 #include "app/studio_accessibility.h"
@@ -1809,8 +1810,9 @@ void ApplicationShell::buildUi()
 	timing.mark("pageStyles");
 
 	// Lists of paths and names elide instead of scrolling sideways.
-	for (QAbstractItemView* list : QList<QAbstractItemView*>{m_recentProjects, m_gameInstallations, m_packageEntries, m_textureEntries, m_modelEntries,
-			 m_audioEntries, m_workspaceSearchResults, m_changedFiles, m_dependencyGraph, m_recentActivityTimeline,
+	// Workspace dashboard lists use dedicated WorkspaceRowDelegate / WorkspaceProblemDelegate.
+	for (QAbstractItemView* list : QList<QAbstractItemView*>{m_packageEntries, m_textureEntries, m_modelEntries,
+			 m_audioEntries, m_recentActivityTimeline,
 			 m_activityTasks, m_levelMapObjects, m_levelMapStatistics, m_levelMapView, m_advancedCodeTree, m_compilerPipeline, m_levelMapTextures}) {
 		useElidingRows(list);
 	}
@@ -2054,34 +2056,70 @@ QWidget* ApplicationShell::buildWorkspacePage()
 	header->setAccessibleName(tr("Workspace header"));
 	m_pageHeaders.insert(static_cast<int>(StudioMode::Workspace), header);
 
-	auto* detectInstalls = createButton(tr("Detect Installs"), QStringLiteral("search"));
-	detectInstalls->setObjectName(QStringLiteral("detectInstallations"));
-	m_detectInstallsButton = detectInstalls;
-	detectInstalls->setAccessibleName(tr("Detect game installations"));
-	detectInstalls->setToolTip(tr("Scan common Steam and GOG library roots for confirmable game installation candidates."));
-	connect(detectInstalls, &QPushButton::clicked, this, [this]() {
-		detectGameInstallationProfiles();
-	});
-	header->addActionWidget(detectInstalls);
+	// Workspace context popover: portable .slopworkspace file actions and
+	// manifest controls live in one anchored popover, matching Levels' Map pill.
+	m_workspaceContextPill = createToolButton(QStringLiteral("file"), tr("Workspace File"),
+		tr("Open or save a portable .slopworkspace file, manage the project manifest, or close the current project."), true);
+	m_workspaceContextPill->setObjectName(QStringLiteral("workspaceContextPill"));
+	m_workspaceContextPill->setAccessibleName(tr("Workspace file and project actions"));
+	m_workspaceContextPill->setCheckable(true);
+	m_workspaceContextPill->setAutoRaise(false);
+	header->addStatusWidget(m_workspaceContextPill);
 
-	auto* initManifest = createButton(tr("Initialize Manifest"), QStringLiteral("file"));
-	initManifest->setAccessibleName(tr("Initialize project manifest"));
-	initManifest->setToolTip(tr("Create or refresh the .slopstudio/project.json manifest for the current project folder."));
-	connect(initManifest, &QPushButton::clicked, this, [this]() {
-		initializeCurrentProjectManifest();
-	});
-	header->addActionWidget(initManifest);
+	m_workspaceContextPopover = new StudioPopover(this);
+	m_workspaceContextPopover->setObjectName(QStringLiteral("workspaceContextPopover"));
+	m_workspaceContextPopover->setAccessibleName(tr("Workspace file and manifest actions"));
+	m_workspaceContextPopover->setMinimumWidth(320);
+	m_workspaceContextPopover->attachToButton(m_workspaceContextPill);
+	QVBoxLayout* popoverLayout = m_workspaceContextPopover->contentLayout();
+
+	m_workspaceContextPopover->addSectionTitle(tr("Portable Workspace (.slopworkspace)"));
+	m_workspaceFileSummary = new QLabel(tr("No workspace file active."));
+	m_workspaceFileSummary->setProperty("secondary", true);
+	m_workspaceFileSummary->setWordWrap(true);
+	popoverLayout->addWidget(m_workspaceFileSummary);
+
+	auto* workspaceFileRow = new QWidget(m_workspaceContextPopover);
+	auto* workspaceFileFlow = new WrapFlowLayout(workspaceFileRow, 6, 6);
+	auto addPopoverCommandButton = [this](WrapFlowLayout* flow, const QString& label, const QString& icon, const QString& commandId,
+									   const QString& variant = QString()) {
+		QPushButton* button = createButton(label, icon, variant);
+		bindCommandButton(button, m_commands->action(commandId));
+		connect(button, &QPushButton::clicked, this, [this]() {
+			if (m_workspaceContextPopover) {
+				m_workspaceContextPopover->hide();
+			}
+		});
+		flow->addWidget(button);
+		return button;
+	};
+	addPopoverCommandButton(workspaceFileFlow, tr("Open Workspace…"), QStringLiteral("folder-open"), QStringLiteral("workspace.open"));
+	addPopoverCommandButton(workspaceFileFlow, tr("Save"), QStringLiteral("save"), QStringLiteral("workspace.saveCurrent"));
+	addPopoverCommandButton(workspaceFileFlow, tr("Save As…"), QStringLiteral("save"), QStringLiteral("workspace.save"), QStringLiteral("ghost"));
+	popoverLayout->addWidget(workspaceFileRow);
+
+	popoverLayout->addWidget(createDivider(Qt::Horizontal));
+	m_workspaceContextPopover->addSectionTitle(tr("Project Manifest & Session"));
+	m_workspaceManifestSummary = new QLabel(tr("Open a project folder to create or inspect .slopstudio/project.json."));
+	m_workspaceManifestSummary->setProperty("secondary", true);
+	m_workspaceManifestSummary->setWordWrap(true);
+	popoverLayout->addWidget(m_workspaceManifestSummary);
+
+	auto* manifestRow = new QWidget(m_workspaceContextPopover);
+	auto* manifestFlow = new WrapFlowLayout(manifestRow, 6, 6);
+	addPopoverCommandButton(manifestFlow, tr("Initialize Manifest"), QStringLiteral("file"), QStringLiteral("project.initializeManifest"));
+	addPopoverCommandButton(manifestFlow, tr("Copy Manifest"), QStringLiteral("copy"), QStringLiteral("project.copyManifest"), QStringLiteral("ghost"));
+	addPopoverCommandButton(manifestFlow, tr("Close Project"), QStringLiteral("close"), QStringLiteral("project.close"), QStringLiteral("ghost"));
+	popoverLayout->addWidget(manifestRow);
 
 	auto* browseAssets = createButton(tr("Browse Assets"), QStringLiteral("package"), QStringLiteral("ghost"));
 	browseAssets->setObjectName(QStringLiteral("workspaceBrowseAssets"));
 	browseAssets->setAccessibleName(tr("Browse project assets as a folder package"));
-	browseAssets->setToolTip(tr("Mount the open project's package or root folder in Packages, Textures, Models and Audio."));
-	connect(browseAssets, &QPushButton::clicked, this, [this]() {
-		openProjectAsPackage();
-	});
+	bindCommandButton(browseAssets, m_commands->action(QStringLiteral("project.openAsPackage")));
 	header->addActionWidget(browseAssets);
 
 	auto* openProject = createButton(tr("Open Project"), QStringLiteral("folder-open"), QStringLiteral("primary"));
+	openProject->setObjectName(QStringLiteral("workspaceOpenProject"));
 	openProject->setAccessibleName(tr("Open project folder"));
 	openProject->setToolTip(tr("Choose a project folder and add it to recent projects."));
 	connect(openProject, &QPushButton::clicked, this, [this]() {
@@ -2091,26 +2129,39 @@ QWidget* ApplicationShell::buildWorkspacePage()
 
 	auto* content = new QWidget;
 	auto* contentLayout = new QVBoxLayout(content);
-	contentLayout->setContentsMargins(18, 16, 18, 18);
-	contentLayout->setSpacing(14);
+	contentLayout->setContentsMargins(16, 10, 16, 12);
+	contentLayout->setSpacing(10);
+
+	m_workspaceHealthBanner = new WorkspaceHealthBanner;
+	connect(m_workspaceHealthBanner, &WorkspaceHealthBanner::quickActionTriggered, this, [this]() {
+		if (!m_workspaceQuickActionCommand.isEmpty()) {
+			if (QAction* action = m_commands->action(m_workspaceQuickActionCommand)) {
+				action->trigger();
+			}
+		}
+	});
+	connect(m_workspaceHealthBanner, &WorkspaceHealthBanner::openWorkspaceRequested, this, [this]() { openWorkspaceFile(); });
+	connect(m_workspaceHealthBanner, &WorkspaceHealthBanner::openPackageRequested, this, [this]() { openPackageFile(); });
+	connect(m_workspaceHealthBanner, &WorkspaceHealthBanner::openMapRequested, this, [this]() { openLevelMapFile(); });
+	contentLayout->addWidget(m_workspaceHealthBanner);
 
 	m_workspaceState = new LoadingPane;
+	m_workspaceState->setProperty("suppressRoutineWarning", true);
 	m_workspaceState->setAccessibleName(tr("Workspace dashboard state"));
 	m_workspaceState->setPlaceholderRows({
 		tr("Project manifest"),
 		tr("Project health"),
 		tr("Linked installation"),
 	});
+	m_workspaceState->hide();
 	contentLayout->addWidget(m_workspaceState);
 
-	// Jump tiles: one per work surface, so the dashboard doubles as a start
-	// page. Each says what its surface holds now (the line its page header
-	// shows; see refreshSurfaceStates()), so the tiles inform rather than
-	// repeat the rail. Four to a row while they fit; fewer, on more rows, when
-	// not.
-	auto* tiles = new ReflowGrid(4);
+	// Balanced surface jump strip: 5 + 4 flush rows on desktop/laptop widths
+	// and 3 x 3 when narrow or scaled, eliminating single-tile orphan rows.
+	auto* tiles = new ReflowGrid(5);
 	tiles->setObjectName(QStringLiteral("workspaceTiles"));
-	tiles->setSpacing(10);
+	tiles->setSpacing(8);
+	tiles->setBalanceLastRow(true);
 	for (const StudioModeDescriptor& descriptor : studioModeDescriptors()) {
 		if (descriptor.mode == StudioMode::Workspace || descriptor.mode == StudioMode::Settings) {
 			continue;
@@ -2127,32 +2178,50 @@ QWidget* ApplicationShell::buildWorkspacePage()
 	}
 	contentLayout->addWidget(tiles);
 
-	// Two balanced rows of cards, each sized to its content: health beside the
-	// project lists, then details beside recent activity. The trailing stretch
-	// takes any spare height instead of the cards ballooning to fill it. Where
-	// two columns do not fit, the cards stack in one, in the same order.
+	// True two-column masonry layout (3:2 weighted when wide, stacking cleanly
+	// in one column when narrow or scaled) so cards size naturally to their
+	// content without cross-row vertical voids.
 	auto* cards = new ReflowGrid(2);
 	cards->setObjectName(QStringLiteral("workspaceCards"));
-	cards->setSpacing(14);
+	cards->setSpacing(10);
 	cards->setColumnStretches({3, 2});
 	cards->setColumnWidth(scaledPane(420));
 	contentLayout->addWidget(cards);
-	auto* listsWidget = new QWidget;
-	auto* listsColumn = new QVBoxLayout(listsWidget);
-	listsColumn->setContentsMargins(0, 0, 0, 0);
-	listsColumn->setSpacing(14);
 
-	// Left column: project health and context, then the project detail drawer.
+	auto* leftColumnHost = new QWidget;
+	auto* leftColumn = new QVBoxLayout(leftColumnHost);
+	leftColumn->setContentsMargins(0, 0, 0, 0);
+	leftColumn->setSpacing(10);
+
+	auto* rightColumnHost = new QWidget;
+	auto* rightColumn = new QVBoxLayout(rightColumnHost);
+	rightColumn->setContentsMargins(0, 0, 0, 0);
+	rightColumn->setSpacing(10);
+
+	// Left Column Card 1: Project Health & Context (Problems / Search / Changes / Graph).
 	auto* contextCard = new CardFrame(tr("Project Health"));
+	m_workspaceHealthMeta = contextCard->metaLabel();
+	m_workspaceHealthMeta->setVisible(true);
+	auto* validateBtn = createToolButton(QStringLiteral("refresh"), tr("Validate"),
+		tr("Re-run project health checks for the active project."), false);
+	validateBtn->setObjectName(QStringLiteral("workspaceValidateProject"));
+	validateBtn->setAccessibleName(tr("Validate project health"));
+	bindCommandButton(validateBtn, m_commands->action(QStringLiteral("project.validate")));
+	contextCard->addHeaderWidget(validateBtn);
+
 	auto* workspaceTabs = createPanelTabs(tr("Workspace context panels"));
 	workspaceTabs->setObjectName("workspaceContextTabs");
 	m_workspaceContextTabs = workspaceTabs;
-	workspaceTabs->setAccessibleDescription(tr("Problems, search, changed files, dependency graph, and recent activity for the active workspace."));
+	workspaceTabs->setAccessibleDescription(tr("Problems, search, changed files, and dependency graph for the active workspace."));
 
 	m_projectProblems = new QListWidget;
 	m_projectProblems->setObjectName("projectProblems");
 	m_projectProblems->setAccessibleName(tr("Project problems"));
-	m_projectProblems->setAccessibleDescription(tr("Project health warnings, blocking issues, and next actions."));
+	m_projectProblems->setAccessibleDescription(tr("Project health warnings, blocking issues, and one-click next actions."));
+	m_projectProblems->setItemDelegate(new WorkspaceProblemDelegate(m_projectProblems));
+	m_projectProblems->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	m_projectProblems->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+	m_projectProblems->setUniformItemSizes(false);
 	m_projectProblems->setWordWrap(true);
 	markFlat(m_projectProblems);
 	workspaceTabs->addTab(m_projectProblems, studioIcon(QStringLiteral("warning")), tr("Problems"));
@@ -2177,24 +2246,42 @@ QWidget* ApplicationShell::buildWorkspacePage()
 	m_workspaceSearchResults->setObjectName("workspaceSearchResults");
 	m_workspaceSearchResults->setAccessibleName(tr("Workspace search results"));
 	m_workspaceSearchResults->setAccessibleDescription(tr("Matching project file paths and mounted package virtual paths."));
+	m_workspaceSearchResults->setItemDelegate(new WorkspaceRowDelegate(m_workspaceSearchResults));
+	m_workspaceSearchResults->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	m_workspaceSearchResults->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
 	markFlat(m_workspaceSearchResults);
 	searchLayout->addWidget(m_workspaceSearchResults, 1);
 	auto* searchActions = new QHBoxLayout;
+	searchActions->setContentsMargins(0, 0, 0, 0);
+	searchActions->setSpacing(6);
 	searchActions->addStretch(1);
-	m_revealWorkspacePath = createButton(tr("Reveal"), QStringLiteral("external"));
+	m_revealWorkspacePath = createButton(tr("Reveal"), QStringLiteral("external"), QStringLiteral("ghost"));
 	m_revealWorkspacePath->setAccessibleName(tr("Reveal selected workspace path"));
 	m_revealWorkspacePath->setToolTip(tr("Open the containing folder for the selected project file."));
+	m_revealWorkspacePath->setEnabled(false);
 	connect(m_revealWorkspacePath, &QPushButton::clicked, this, [this]() {
 		revealSelectedWorkspacePath();
 	});
 	searchActions->addWidget(m_revealWorkspacePath);
-	m_copyWorkspaceVirtualPath = createButton(tr("Copy Path"), QStringLiteral("copy"));
+	m_copyWorkspaceVirtualPath = createButton(tr("Copy Path"), QStringLiteral("copy"), QStringLiteral("ghost"));
 	m_copyWorkspaceVirtualPath->setAccessibleName(tr("Copy selected virtual path"));
 	m_copyWorkspaceVirtualPath->setToolTip(tr("Copy the selected project-relative or package virtual path."));
+	m_copyWorkspaceVirtualPath->setEnabled(false);
 	connect(m_copyWorkspaceVirtualPath, &QPushButton::clicked, this, [this]() {
 		copySelectedWorkspaceVirtualPath();
 	});
 	searchActions->addWidget(m_copyWorkspaceVirtualPath);
+	connect(m_workspaceSearchResults, &QListWidget::itemSelectionChanged, this, [this]() {
+		const QListWidgetItem* item = m_workspaceSearchResults ? m_workspaceSearchResults->currentItem() : nullptr;
+		const bool selectable = item && item->flags().testFlag(Qt::ItemIsSelectable);
+		const bool hasFile = selectable && !item->data(Qt::UserRole).toString().isEmpty();
+		if (m_revealWorkspacePath) {
+			m_revealWorkspacePath->setEnabled(hasFile && item->data(Qt::UserRole + 2).toString() != QStringLiteral("package"));
+		}
+		if (m_copyWorkspaceVirtualPath) {
+			m_copyWorkspaceVirtualPath->setEnabled(selectable && !item->data(Qt::UserRole + 1).toString().isEmpty());
+		}
+	});
 	searchLayout->addLayout(searchActions);
 	workspaceTabs->addTab(searchPanel, studioIcon(QStringLiteral("search")), tr("Search"));
 
@@ -2202,6 +2289,9 @@ QWidget* ApplicationShell::buildWorkspacePage()
 	m_changedFiles->setObjectName("changedFiles");
 	m_changedFiles->setAccessibleName(tr("Changed and staged files"));
 	m_changedFiles->setAccessibleDescription(tr("Git changed and staged files for the active project, when available."));
+	m_changedFiles->setItemDelegate(new WorkspaceRowDelegate(m_changedFiles));
+	m_changedFiles->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	m_changedFiles->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
 	markFlat(m_changedFiles);
 	workspaceTabs->addTab(m_changedFiles, studioIcon(QStringLiteral("edit")), tr("Changes"));
 
@@ -2209,16 +2299,64 @@ QWidget* ApplicationShell::buildWorkspacePage()
 	m_dependencyGraph->setObjectName("dependencyGraph");
 	m_dependencyGraph->setAccessibleName(tr("Project dependency graph"));
 	m_dependencyGraph->setAccessibleDescription(tr("How the project links to its manifest, folders, game, installation and asset index, releases, packages and compilers."));
+	m_dependencyGraph->setItemDelegate(new WorkspaceRowDelegate(m_dependencyGraph));
+	m_dependencyGraph->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	m_dependencyGraph->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
 	markFlat(m_dependencyGraph);
 	workspaceTabs->addTab(m_dependencyGraph, studioIcon(QStringLiteral("tree")), tr("Graph"));
 
+	workspaceTabs->setMinimumHeight(175);
+	workspaceTabs->setMaximumHeight(225);
+	contextCard->bodyLayout()->addWidget(workspaceTabs, 1);
+	leftColumn->addWidget(contextCard);
+
+	// Left Column Card 2: Recent Activity (inline header SegmentedControl avoids nested tabs).
+	auto* activityCard = new CardFrame(tr("Recent Activity"));
+	m_workspaceActivityMeta = activityCard->metaLabel();
+	m_workspaceActivityMeta->setVisible(true);
+
+	auto* activitySwitcher = new SegmentedControl(tr("Recent activity view"), activityCard);
+	activitySwitcher->setObjectName(QStringLiteral("workspaceActivityViewSwitcher"));
+	activitySwitcher->addOption(0, tr("Chart"), QStringLiteral("clock"), tr("Show recent tasks as a visual duration timeline."));
+	activitySwitcher->addOption(1, tr("Log"), QStringLiteral("list"), tr("Show recent tasks as a detailed event list."));
+	activitySwitcher->setCurrentId(0);
+	activityCard->addHeaderWidget(activitySwitcher);
+
+	auto* openActivityDock = createToolButton(QStringLiteral("activity"), tr("Activity"),
+		tr("Open the Activity panel for full task logs and cancellation."), false);
+	openActivityDock->setObjectName(QStringLiteral("workspaceOpenActivityDock"));
+	openActivityDock->setAccessibleName(tr("Open Activity panel"));
+	connect(openActivityDock, &QToolButton::clicked, this, [this]() {
+		if (m_activityDock) {
+			m_activityDock->show();
+			m_activityDock->raise();
+		}
+	});
+	activityCard->addHeaderWidget(openActivityDock);
+
+	auto* activityStack = new QStackedWidget;
+	activityStack->setObjectName(QStringLiteral("workspaceActivityStack"));
+	m_activityTimelineChart = new ActivityTimelineChart;
+	m_activityTimelineChart->setAccessibleName(tr("Recent activity chart"));
+	m_activityTimelineChart->setAccessibleDescription(tr("Recent package, compiler, and setup tasks with state glyphs and duration bars."));
+	m_activityTimelineChart->setEmptyText(tr("No recent activity yet. Open a package or run a build to populate the timeline."));
+	m_activityTimelineChart->setMinimumHeight(110);
+	connect(m_activityTimelineChart, &ActivityTimelineChart::eventActivated, this, [this](const QString& taskId) {
+		activateActivityTask(taskId);
+	});
 	m_recentActivityTimeline = new QListWidget;
 	m_recentActivityTimeline->setObjectName("recentActivityTimeline");
 	m_recentActivityTimeline->setAccessibleName(tr("Recent activity timeline"));
 	m_recentActivityTimeline->setAccessibleDescription(tr("Recent project, package, setup, and task events."));
+	m_recentActivityTimeline->setMinimumHeight(110);
+	m_recentActivityTimeline->setMaximumHeight(170);
 	markFlat(m_recentActivityTimeline);
-	workspaceTabs->setMinimumHeight(240);
-	contextCard->bodyLayout()->addWidget(workspaceTabs, 1);
+	activityStack->addWidget(m_activityTimelineChart);
+	activityStack->addWidget(m_recentActivityTimeline);
+	connect(activitySwitcher, &SegmentedControl::currentIdChanged, activityStack, &QStackedWidget::setCurrentIndex);
+	activityCard->bodyLayout()->addWidget(activityStack, 1);
+	leftColumn->addWidget(activityCard);
+
 	// Every row in these panels names a file, a package entry, or a task, and
 	// Enter or a double-click opens it where it belongs.
 	for (QListWidget* list : {m_projectProblems, m_workspaceSearchResults, m_changedFiles, m_dependencyGraph, m_recentActivityTimeline}) {
@@ -2226,202 +2364,32 @@ QWidget* ApplicationShell::buildWorkspacePage()
 			openWorkspaceRow(item);
 		});
 	}
+
+	// Left Column Drawer 1: Workspace Details (progressive disclosure, collapsed by default).
 	m_workspaceDrawer = new DetailDrawer;
 	m_workspaceDrawer->setAccessibleName(tr("Workspace dashboard details"));
 	m_workspaceDrawer->setTitle(tr("Workspace Details"));
 	m_workspaceDrawer->setSubtitle(tr("Open a project folder to inspect manifest and health details."));
-	m_workspaceDrawer->setMinimumHeight(200);
+	m_workspaceDrawer->setEmbedded(true);
+	m_workspaceDrawer->setMinimumHeight(210);
 	m_workspaceDetailsDrawer = new CollapsibleDrawer(tr("Workspace Details"), m_workspaceDrawer);
 	m_workspaceDetailsDrawer->setObjectName(QStringLiteral("workspaceDetailsDrawer"));
+	m_workspaceDetailsDrawer->setCardStyle(true);
 	m_workspaceDetailsDrawer->setPreferredHeight(260);
 	m_workspaceDetailsDrawer->setExpanded(false);
+	leftColumn->addWidget(m_workspaceDetailsDrawer);
 
-	// Right column: recent projects, installations, and recent activity.
-	auto* recentCard = new CardFrame(tr("Recent Projects"));
-	m_recentSummary = recentCard->metaLabel();
-	m_recentSummary->setVisible(true);
-	m_recentProjects = new QListWidget;
-	m_recentProjects->setObjectName("recentProjects");
-	m_recentProjects->setAccessibleName(tr("Recent projects"));
-	m_recentProjects->setAccessibleDescription(tr("Project folders remembered from previous sessions."));
-	m_recentProjects->setSelectionMode(QAbstractItemView::SingleSelection);
-	m_recentProjects->setUniformItemSizes(false);
-	m_recentProjects->setWordWrap(true);
-	m_recentProjects->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-	m_recentProjects->setMinimumHeight(48);
-	m_recentProjects->setMaximumHeight(170);
-	markFlat(m_recentProjects);
-	connect(m_recentProjects, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem* item) {
-		activateRecentProject(item);
-	});
-	connect(m_recentProjects, &QListWidget::itemActivated, this, [this](QListWidgetItem* item) {
-		activateRecentProject(item);
-	});
-	connect(m_recentProjects, &QListWidget::itemSelectionChanged, this, [this]() {
-		const QListWidgetItem* item = m_recentProjects->currentItem();
-		if (item) {
-			updateInspectorForProject(item->data(Qt::UserRole).toString());
-		} else {
-			updateInspector();
-		}
-	});
-	recentCard->bodyLayout()->addWidget(m_recentProjects, 1);
-	auto* recentActions = new QHBoxLayout;
-	recentActions->addStretch(1);
-	auto* removeRecent = createButton(tr("Remove"), QStringLiteral("minus"), QStringLiteral("ghost"));
-	removeRecent->setAccessibleName(tr("Remove selected recent project"));
-	removeRecent->setToolTip(tr("Remove the selected project from the recent list without touching its files."));
-	connect(removeRecent, &QPushButton::clicked, this, [this]() {
-		removeSelectedRecentProject();
-	});
-	recentActions->addWidget(removeRecent);
-	auto* clearRecent = createButton(tr("Clear"), QStringLiteral("trash"), QStringLiteral("ghost"));
-	clearRecent->setAccessibleName(tr("Clear recent projects"));
-	clearRecent->setToolTip(tr("Clear the recent-project list without touching project files."));
-	connect(clearRecent, &QPushButton::clicked, this, [this]() {
-		clearRecentProjects();
-	});
-	recentActions->addWidget(clearRecent);
-	recentCard->bodyLayout()->addLayout(recentActions);
-	listsColumn->addWidget(recentCard);
-
-	auto* installCard = new CardFrame(tr("Game Installations"));
-	m_installSummary = installCard->metaLabel();
-	m_installSummary->setAccessibleName(tr("Game installation summary"));
-	m_installSummary->setVisible(true);
-	m_gameInstallations = new QListWidget;
-	m_gameInstallations->setObjectName("gameInstallations");
-	m_gameInstallations->setAccessibleName(tr("Game installations"));
-	m_gameInstallations->setAccessibleDescription(tr("Game installation profiles used by projects, packages, compilers, and launch workflows. Each is read-only unless test maps are allowed for it."));
-	m_gameInstallations->setSelectionMode(QAbstractItemView::SingleSelection);
-	m_gameInstallations->setUniformItemSizes(false);
-	m_gameInstallations->setWordWrap(true);
-	m_gameInstallations->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-	m_gameInstallations->setMinimumHeight(48);
-	m_gameInstallations->setMaximumHeight(150);
-	markFlat(m_gameInstallations);
-	connect(m_gameInstallations, &QListWidget::itemSelectionChanged, this, [this]() {
-		if (m_importDetectedInstall) {
-			m_importDetectedInstall->setEnabled(selectedDetectedInstallationIndex() >= 0);
-		}
-		if (m_indexInstallAssets) {
-			m_indexInstallAssets->setEnabled(!selectedGameInstallationId().isEmpty());
-		}
-		refreshInstallTestMapsToggle();
-		refreshInspectorDrawerForSettings();
-	});
-	installCard->bodyLayout()->addWidget(m_gameInstallations, 1);
-	auto* installActionsHost = new QWidget;
-	auto* installActions = new WrapFlowLayout(installActionsHost, 6, 6);
-	installActions->setContentsMargins(0, 0, 0, 0);
-	auto* addInstall = createButton(tr("Add"), QStringLiteral("plus"));
-	addInstall->setAccessibleName(tr("Add game installation"));
-	addInstall->setToolTip(tr("Create a manual, read-only installation profile from a selected folder."));
-	connect(addInstall, &QPushButton::clicked, this, [this]() {
-		addGameInstallationProfile();
-	});
-	installActions->addWidget(addInstall);
-	m_importDetectedInstall = createButton(tr("Import Detected"), QStringLiteral("import"));
-	m_importDetectedInstall->setAccessibleName(tr("Import detected installation"));
-	m_importDetectedInstall->setToolTip(tr("Save the selected detected Steam or GOG candidate as a confirmable read-only profile."));
-	connect(m_importDetectedInstall, &QPushButton::clicked, this, [this]() {
-		importSelectedDetectedInstallation();
-	});
-	installActions->addWidget(m_importDetectedInstall);
-	m_indexInstallAssets = createButton(tr("Index Assets"), QStringLiteral("index"));
-	m_indexInstallAssets->setObjectName(QStringLiteral("indexInstallAssets"));
-	m_indexInstallAssets->setAccessibleName(tr("Index the selected installation's game assets"));
-	m_indexInstallAssets->setToolTip(tr("Read the selected installation's own packages once, so releases leave the game's files out. Nothing in the installation changes."));
-	connect(m_indexInstallAssets, &QPushButton::clicked, this, [this]() {
-		indexGameAssets(selectedGameInstallationId());
-	});
-	installActions->addWidget(m_indexInstallAssets);
-	m_installTestMaps = new QCheckBox(tr("Allow test maps"));
-	m_installTestMaps->setObjectName(QStringLiteral("installTestMaps"));
-	m_installTestMaps->setAccessibleName(tr("Allow test maps for the selected installation"));
-	m_installTestMaps->setToolTip(tr("Let the Build page copy built maps into this installation's maps folder before launching. Nothing else in it is written."));
-	m_installTestMaps->setEnabled(false);
-	connect(m_installTestMaps, &QCheckBox::clicked, this, [this](bool checked) {
-		setSelectedInstallationTestMaps(checked);
-	});
-	installActions->addWidget(m_installTestMaps);
-	auto* selectInstall = createButton(tr("Use"), QStringLiteral("check"));
-	selectInstall->setAccessibleName(tr("Select game installation"));
-	selectInstall->setToolTip(tr("Use the selected installation profile as the current default."));
-	connect(selectInstall, &QPushButton::clicked, this, [this]() {
-		selectCurrentGameInstallation();
-	});
-	installActions->addWidget(selectInstall);
-	auto* removeInstall = createButton(tr("Remove"), QStringLiteral("minus"), QStringLiteral("ghost"));
-	removeInstall->setAccessibleName(tr("Remove game installation"));
-	removeInstall->setToolTip(tr("Remove the selected installation profile without touching files."));
-	connect(removeInstall, &QPushButton::clicked, this, [this]() {
-		removeSelectedGameInstallation();
-	});
-	installActions->addWidget(removeInstall);
-	installCard->bodyLayout()->addWidget(installActionsHost);
-	listsColumn->addWidget(installCard);
-
-	// Releases: what is waiting to ship, and what already has.
-	auto* releaseCard = new CardFrame(tr("Releases"));
-	m_releaseSummary = releaseCard->metaLabel();
-	m_releaseSummary->setAccessibleName(tr("Release summary"));
-	m_releaseSummary->setVisible(true);
-	m_releaseHistory = new QListWidget;
-	m_releaseHistory->setObjectName(QStringLiteral("releaseHistory"));
-	m_releaseHistory->setAccessibleName(tr("Releases"));
-	m_releaseHistory->setAccessibleDescription(tr("Unreleased changes and the project's published releases. Activate a release to open its folder."));
-	m_releaseHistory->setSelectionMode(QAbstractItemView::SingleSelection);
-	m_releaseHistory->setUniformItemSizes(false);
-	m_releaseHistory->setWordWrap(true);
-	m_releaseHistory->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-	m_releaseHistory->setMinimumHeight(48);
-	m_releaseHistory->setMaximumHeight(170);
-	markFlat(m_releaseHistory);
-	connect(m_releaseHistory, &QListWidget::itemActivated, this, [this](QListWidgetItem* item) {
-		openWorkspaceRow(item);
-	});
-	releaseCard->bodyLayout()->addWidget(m_releaseHistory, 1);
-	auto* releaseActions = new QHBoxLayout;
-	releaseActions->setSpacing(6);
-	auto* recordChange = createButton(tr("Record Change…"), QStringLiteral("book"), QStringLiteral("ghost"));
-	recordChange->setObjectName(QStringLiteral("recordReleaseChange"));
-	recordChange->setAccessibleName(tr("Record a change for the next release"));
-	bindCommandButton(recordChange, m_commands->action(QStringLiteral("release.recordChange")));
-	releaseActions->addWidget(recordChange);
-	releaseActions->addStretch(1);
-	auto* packageRelease = createButton(tr("Package and Release…"), QStringLiteral("rocket"));
-	packageRelease->setObjectName(QStringLiteral("packageAndRelease"));
-	packageRelease->setAccessibleName(tr("Package and release the project"));
-	bindCommandButton(packageRelease, m_commands->action(QStringLiteral("release.package")));
-	releaseActions->addWidget(packageRelease);
-	releaseCard->bodyLayout()->addLayout(releaseActions);
-	listsColumn->addWidget(releaseCard);
-	// The cards keep the height their rows need; spare height stays below.
-	listsColumn->addStretch(1);
-
-	auto* activityCard = new CardFrame(tr("Recent Activity"));
-	m_activityTimelineChart = new ActivityTimelineChart;
-	m_activityTimelineChart->setAccessibleName(tr("Recent activity chart"));
-	m_activityTimelineChart->setAccessibleDescription(tr("Recent package, compiler, and setup tasks with state glyphs and duration bars."));
-	m_activityTimelineChart->setEmptyText(tr("No recent activity yet. Open a package or run a build to populate the timeline."));
-	m_activityTimelineChart->setMinimumHeight(200);
-	connect(m_activityTimelineChart, &ActivityTimelineChart::eventActivated, this, [this](const QString& taskId) {
-		activateActivityTask(taskId);
-	});
-	auto* activityTabs = createPanelTabs(tr("Recent activity views"));
-	activityTabs->addTab(m_activityTimelineChart, studioIcon(QStringLiteral("clock")), tr("Chart"));
-	activityTabs->addTab(m_recentActivityTimeline, studioIcon(QStringLiteral("list")), tr("Event Log"));
-	activityCard->bodyLayout()->addWidget(activityTabs, 1);
-	for (QWidget* card : {static_cast<QWidget*>(contextCard), listsWidget, static_cast<QWidget*>(m_workspaceDetailsDrawer), static_cast<QWidget*>(activityCard)}) {
-		cards->addItem(card);
-	}
-
-	// Assistant proposals are local and staged, so they sit at the foot of the
-	// dashboard rather than competing with project state.
-	auto* aiCard = new CardFrame(tr("Assistant Proposals"));
-	aiCard->setMeta(tr("Drafted locally. Nothing is written until you review it."));
+	// Left Column Drawer 2: Assistant Proposals (opt-in local drafts, collapsed by default).
+	auto* aiBody = new QWidget;
+	auto* aiBodyLayout = new QVBoxLayout(aiBody);
+	aiBodyLayout->setContentsMargins(12, 10, 12, 12);
+	aiBodyLayout->setSpacing(8);
+	auto* aiNote = new QLabel(tr("Drafted locally. Nothing is written until you review it."));
+	aiNote->setObjectName(QStringLiteral("cardMeta"));
+	aiNote->setWordWrap(true);
+	aiBodyLayout->addWidget(aiNote);
 	auto* aiControls = new QHBoxLayout;
+	aiControls->setContentsMargins(0, 0, 0, 0);
 	aiControls->setSpacing(8);
 	m_advancedAiKind = new QComboBox;
 	m_advancedAiKind->setAccessibleName(tr("AI creation kind"));
@@ -2446,16 +2414,244 @@ QWidget* ApplicationShell::buildWorkspacePage()
 		createAdvancedAiProposal();
 	});
 	aiControls->addWidget(m_advancedAiCreate);
-	aiCard->bodyLayout()->addLayout(aiControls);
+	aiBodyLayout->addLayout(aiControls);
 	m_advancedAiProposalList = new QListWidget;
 	m_advancedAiProposalList->setAccessibleName(tr("AI proposal review"));
 	m_advancedAiProposalList->setAccessibleDescription(tr("Reviewable AI proposal summary, context, generated actions, and prompt/response log."));
-	m_advancedAiProposalList->setMinimumHeight(110);
-	m_advancedAiProposalList->setMaximumHeight(220);
+	m_advancedAiProposalList->setMinimumHeight(100);
+	m_advancedAiProposalList->setMaximumHeight(200);
 	m_advancedAiProposalList->setWordWrap(true);
 	markFlat(m_advancedAiProposalList);
-	aiCard->bodyLayout()->addWidget(m_advancedAiProposalList, 1);
-	contentLayout->addWidget(aiCard);
+	aiBodyLayout->addWidget(m_advancedAiProposalList, 1);
+
+	m_workspaceAiDrawer = new CollapsibleDrawer(tr("Assistant Proposals"), aiBody);
+	m_workspaceAiDrawer->setObjectName(QStringLiteral("workspaceAiDrawer"));
+	m_workspaceAiDrawer->setCardStyle(true);
+	m_workspaceAiDrawer->setBadge(tr("Local draft"));
+	m_workspaceAiDrawer->setPreferredHeight(240);
+	m_workspaceAiDrawer->setExpanded(false);
+	auto* openAssistantDock = createToolButton(QStringLiteral("sparkle"), tr("Assistant"),
+		tr("Open the Assistant panel to ask questions about your open work."), true);
+	openAssistantDock->setObjectName(QStringLiteral("workspaceOpenAssistantDock"));
+	openAssistantDock->setAccessibleName(tr("Open Assistant panel"));
+	connect(openAssistantDock, &QToolButton::clicked, this, [this]() {
+		if (m_assistantDock) {
+			m_assistantDock->show();
+			m_assistantDock->raise();
+		}
+	});
+	m_workspaceAiDrawer->addHeaderWidget(openAssistantDock);
+	leftColumn->addWidget(m_workspaceAiDrawer);
+	leftColumn->addStretch(1);
+
+	// Right Column Card 1: Recent Projects.
+	auto* recentCard = new CardFrame(tr("Recent Projects"));
+	m_recentSummary = recentCard->metaLabel();
+	m_recentSummary->setVisible(true);
+	m_recentProjects = new QListWidget;
+	m_recentProjects->setObjectName("recentProjects");
+	m_recentProjects->setAccessibleName(tr("Recent projects"));
+	m_recentProjects->setAccessibleDescription(tr("Project folders remembered from previous sessions."));
+	m_recentProjects->setSelectionMode(QAbstractItemView::SingleSelection);
+	m_recentProjects->setItemDelegate(new WorkspaceRowDelegate(m_recentProjects));
+	m_recentProjects->setUniformItemSizes(false);
+	m_recentProjects->setWordWrap(false);
+	m_recentProjects->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	m_recentProjects->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+	m_recentProjects->setMinimumHeight(44);
+	m_recentProjects->setMaximumHeight(176);
+	markFlat(m_recentProjects);
+	connect(m_recentProjects, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem* item) {
+		activateRecentProject(item);
+	});
+	connect(m_recentProjects, &QListWidget::itemActivated, this, [this](QListWidgetItem* item) {
+		activateRecentProject(item);
+	});
+	connect(m_recentProjects, &QListWidget::itemSelectionChanged, this, [this]() {
+		const QListWidgetItem* item = m_recentProjects->currentItem();
+		const bool hasSelected = item && item->flags().testFlag(Qt::ItemIsSelectable);
+		if (m_removeRecentProject) {
+			m_removeRecentProject->setEnabled(hasSelected);
+		}
+		if (hasSelected) {
+			updateInspectorForProject(item->data(Qt::UserRole).toString());
+		} else {
+			updateInspector();
+		}
+	});
+	recentCard->bodyLayout()->addWidget(m_recentProjects, 1);
+	auto* recentActionsHost = new QWidget;
+	auto* recentActions = new WrapFlowLayout(recentActionsHost, 6, 6);
+	recentActions->setContentsMargins(0, 0, 0, 0);
+	m_removeRecentProject = createButton(tr("Remove"), QStringLiteral("minus"), QStringLiteral("ghost"));
+	m_removeRecentProject->setAccessibleName(tr("Remove selected recent project"));
+	m_removeRecentProject->setToolTip(tr("Remove the selected project from the recent list without touching its files."));
+	m_removeRecentProject->setEnabled(false);
+	connect(m_removeRecentProject, &QPushButton::clicked, this, [this]() {
+		removeSelectedRecentProject();
+	});
+	recentActions->addWidget(m_removeRecentProject);
+	m_clearRecentProjects = createButton(tr("Clear"), QStringLiteral("trash"), QStringLiteral("ghost"));
+	m_clearRecentProjects->setAccessibleName(tr("Clear recent projects"));
+	m_clearRecentProjects->setToolTip(tr("Clear the recent-project list without touching project files."));
+	m_clearRecentProjects->setEnabled(false);
+	connect(m_clearRecentProjects, &QPushButton::clicked, this, [this]() {
+		clearRecentProjects();
+	});
+	recentActions->addWidget(m_clearRecentProjects);
+	recentCard->bodyLayout()->addWidget(recentActionsHost);
+	rightColumn->addWidget(recentCard);
+
+	// Right Column Card 2: Game Installations.
+	auto* installCard = new CardFrame(tr("Game Installations"));
+	m_installSummary = installCard->metaLabel();
+	m_installSummary->setAccessibleName(tr("Game installation summary"));
+	m_installSummary->setVisible(true);
+	m_gameInstallations = new QListWidget;
+	m_gameInstallations->setObjectName("gameInstallations");
+	m_gameInstallations->setAccessibleName(tr("Game installations"));
+	m_gameInstallations->setAccessibleDescription(tr("Game installation profiles used by projects, packages, compilers, and launch workflows. Each is read-only unless test maps are allowed for it."));
+	m_gameInstallations->setSelectionMode(QAbstractItemView::SingleSelection);
+	m_gameInstallations->setItemDelegate(new WorkspaceRowDelegate(m_gameInstallations));
+	m_gameInstallations->setUniformItemSizes(false);
+	m_gameInstallations->setWordWrap(false);
+	m_gameInstallations->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	m_gameInstallations->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+	m_gameInstallations->setMinimumHeight(44);
+	m_gameInstallations->setMaximumHeight(164);
+	markFlat(m_gameInstallations);
+	connect(m_gameInstallations, &QListWidget::itemSelectionChanged, this, [this]() {
+		const bool hasProfile = !selectedGameInstallationId().isEmpty();
+		if (m_importDetectedInstall) {
+			m_importDetectedInstall->setEnabled(selectedDetectedInstallationIndex() >= 0);
+		}
+		if (m_useGameInstall) {
+			m_useGameInstall->setEnabled(hasProfile);
+		}
+		if (m_indexInstallAssets) {
+			m_indexInstallAssets->setEnabled(hasProfile);
+		}
+		if (m_removeGameInstall) {
+			m_removeGameInstall->setEnabled(hasProfile);
+		}
+		refreshInstallTestMapsToggle();
+		refreshInspectorDrawerForSettings();
+	});
+	installCard->bodyLayout()->addWidget(m_gameInstallations, 1);
+
+	auto* installActionsHost = new QWidget;
+	auto* installActions = new WrapFlowLayout(installActionsHost, 6, 6);
+	installActions->setContentsMargins(0, 0, 0, 0);
+	auto* addInstall = createButton(tr("Add"), QStringLiteral("plus"));
+	addInstall->setAccessibleName(tr("Add game installation"));
+	addInstall->setToolTip(tr("Create a manual, read-only installation profile from a selected folder."));
+	connect(addInstall, &QPushButton::clicked, this, [this]() {
+		addGameInstallationProfile();
+	});
+	installActions->addWidget(addInstall);
+
+	auto* detectInstalls = createButton(tr("Detect"), QStringLiteral("search"));
+	detectInstalls->setObjectName(QStringLiteral("detectInstallations"));
+	m_detectInstallsButton = detectInstalls;
+	detectInstalls->setAccessibleName(tr("Detect game installations"));
+	detectInstalls->setToolTip(tr("Scan common Steam and GOG library roots for confirmable game installation candidates."));
+	connect(detectInstalls, &QPushButton::clicked, this, [this]() {
+		detectGameInstallationProfiles();
+	});
+	installActions->addWidget(detectInstalls);
+
+	m_importDetectedInstall = createButton(tr("Import Detected"), QStringLiteral("import"));
+	m_importDetectedInstall->setAccessibleName(tr("Import detected installation"));
+	m_importDetectedInstall->setToolTip(tr("Save the selected detected Steam or GOG candidate as a confirmable read-only profile."));
+	m_importDetectedInstall->setEnabled(false);
+	m_importDetectedInstall->hide();
+	connect(m_importDetectedInstall, &QPushButton::clicked, this, [this]() {
+		importSelectedDetectedInstallation();
+	});
+	installActions->addWidget(m_importDetectedInstall);
+
+	m_useGameInstall = createButton(tr("Use"), QStringLiteral("check"));
+	m_useGameInstall->setAccessibleName(tr("Select game installation"));
+	m_useGameInstall->setToolTip(tr("Use the selected installation profile as the current default."));
+	m_useGameInstall->setEnabled(false);
+	connect(m_useGameInstall, &QPushButton::clicked, this, [this]() {
+		selectCurrentGameInstallation();
+	});
+	installActions->addWidget(m_useGameInstall);
+
+	m_indexInstallAssets = createButton(tr("Index Assets"), QStringLiteral("index"), QStringLiteral("ghost"));
+	m_indexInstallAssets->setObjectName(QStringLiteral("indexInstallAssets"));
+	m_indexInstallAssets->setAccessibleName(tr("Index the selected installation's game assets"));
+	m_indexInstallAssets->setToolTip(tr("Read the selected installation's own packages once, so releases leave the game's files out. Nothing in the installation changes."));
+	m_indexInstallAssets->setEnabled(false);
+	connect(m_indexInstallAssets, &QPushButton::clicked, this, [this]() {
+		indexGameAssets(selectedGameInstallationId());
+	});
+	installActions->addWidget(m_indexInstallAssets);
+
+	m_removeGameInstall = createButton(tr("Remove"), QStringLiteral("minus"), QStringLiteral("ghost"));
+	m_removeGameInstall->setAccessibleName(tr("Remove game installation"));
+	m_removeGameInstall->setToolTip(tr("Remove the selected installation profile without touching files."));
+	m_removeGameInstall->setEnabled(false);
+	connect(m_removeGameInstall, &QPushButton::clicked, this, [this]() {
+		removeSelectedGameInstallation();
+	});
+	installActions->addWidget(m_removeGameInstall);
+	installCard->bodyLayout()->addWidget(installActionsHost);
+
+	// Keep the read-only safety toggle on its own clean aligned row below the buttons.
+	m_installTestMaps = new QCheckBox(tr("Allow test maps in selected installation"));
+	m_installTestMaps->setObjectName(QStringLiteral("installTestMaps"));
+	m_installTestMaps->setAccessibleName(tr("Allow test maps for the selected installation"));
+	m_installTestMaps->setToolTip(tr("Let the Build page copy built maps into this installation's maps folder before launching. Nothing else in it is written."));
+	m_installTestMaps->setEnabled(false);
+	connect(m_installTestMaps, &QCheckBox::clicked, this, [this](bool checked) {
+		setSelectedInstallationTestMaps(checked);
+	});
+	installCard->bodyLayout()->addWidget(m_installTestMaps);
+	rightColumn->addWidget(installCard);
+
+	// Right Column Card 3: Releases.
+	auto* releaseCard = new CardFrame(tr("Releases"));
+	m_releaseSummary = releaseCard->metaLabel();
+	m_releaseSummary->setAccessibleName(tr("Release summary"));
+	m_releaseSummary->setVisible(true);
+	m_releaseHistory = new QListWidget;
+	m_releaseHistory->setObjectName(QStringLiteral("releaseHistory"));
+	m_releaseHistory->setAccessibleName(tr("Releases"));
+	m_releaseHistory->setAccessibleDescription(tr("Unreleased changes and the project's published releases. Activate a release to open its folder."));
+	m_releaseHistory->setSelectionMode(QAbstractItemView::SingleSelection);
+	m_releaseHistory->setItemDelegate(new WorkspaceRowDelegate(m_releaseHistory));
+	m_releaseHistory->setUniformItemSizes(false);
+	m_releaseHistory->setWordWrap(false);
+	m_releaseHistory->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	m_releaseHistory->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+	m_releaseHistory->setMinimumHeight(44);
+	m_releaseHistory->setMaximumHeight(176);
+	markFlat(m_releaseHistory);
+	connect(m_releaseHistory, &QListWidget::itemActivated, this, [this](QListWidgetItem* item) {
+		openWorkspaceRow(item);
+	});
+	releaseCard->bodyLayout()->addWidget(m_releaseHistory, 1);
+	auto* releaseActionsHost = new QWidget;
+	auto* releaseActions = new WrapFlowLayout(releaseActionsHost, 6, 6);
+	releaseActions->setContentsMargins(0, 0, 0, 0);
+	auto* recordChange = createButton(tr("Record Change…"), QStringLiteral("book"), QStringLiteral("ghost"));
+	recordChange->setObjectName(QStringLiteral("recordReleaseChange"));
+	recordChange->setAccessibleName(tr("Record a change for the next release"));
+	bindCommandButton(recordChange, m_commands->action(QStringLiteral("release.recordChange")));
+	releaseActions->addWidget(recordChange);
+	auto* packageRelease = createButton(tr("Package and Release…"), QStringLiteral("rocket"));
+	packageRelease->setObjectName(QStringLiteral("packageAndRelease"));
+	packageRelease->setAccessibleName(tr("Package and release the project"));
+	bindCommandButton(packageRelease, m_commands->action(QStringLiteral("release.package")));
+	releaseActions->addWidget(packageRelease);
+	releaseCard->bodyLayout()->addWidget(releaseActionsHost);
+	rightColumn->addWidget(releaseCard);
+	rightColumn->addStretch(1);
+
+	cards->addItem(leftColumnHost);
+	cards->addItem(rightColumnHost);
 	contentLayout->addStretch(1);
 
 	return assembleStudioPage(header, nullptr, createScrollSurface(content, tr("Workspace scroll area")));
@@ -7569,6 +7765,9 @@ void ApplicationShell::changeEvent(QEvent* event)
 			m_inspectorDock->toggleViewAction()->setIcon(panelIcon);
 		}
 	}
+	if (event->type() == QEvent::FontChange || event->type() == QEvent::StyleChange) {
+		fitWorkspaceLists();
+	}
 }
 
 void ApplicationShell::refreshWorkspaceDashboard()
@@ -7580,12 +7779,39 @@ void ApplicationShell::refreshWorkspaceDashboard()
 	const QString projectPath = m_settings.currentProjectPath();
 	const AccessibilityPreferences preferences = m_settings.accessibilityPreferences();
 	m_workspaceState->setReducedMotion(preferences.reducedMotion);
+	if (m_workspaceHealthBanner) {
+		m_workspaceHealthBanner->setReducedMotion(preferences.reducedMotion);
+	}
+	if (m_workspaceFileSummary) {
+		m_workspaceFileSummary->setText(m_workspaceDocumentPath.isEmpty()
+				? tr("No workspace file active. Save one to capture open project, package, map, and code tabs.")
+				: nativePath(m_workspaceDocumentPath));
+	}
+	if (m_workspaceContextPill) {
+		m_workspaceContextPill->setText(m_workspaceDocumentPath.isEmpty()
+				? tr("Workspace")
+				: QFileInfo(m_workspaceDocumentPath).fileName());
+		m_workspaceContextPill->setToolTip(m_workspaceDocumentPath.isEmpty()
+				? tr("Open or save a portable .slopworkspace file, manage the project manifest, or close the current project.")
+				: tr("Active workspace file: %1\nClick to open, save, or manage manifest actions.").arg(nativePath(m_workspaceDocumentPath)));
+	}
 	if (projectPath.isEmpty()) {
 		m_projectGitWorktree = {};
+		m_workspaceQuickActionCommand.clear();
+		if (m_workspaceHealthBanner) {
+			m_workspaceHealthBanner->setEmptyProjectState();
+		}
+		if (m_workspaceManifestSummary) {
+			m_workspaceManifestSummary->setText(tr("Open a project folder to create or inspect .slopstudio/project.json."));
+		}
+		if (m_workspaceDetailsDrawer) {
+			m_workspaceDetailsDrawer->setBadge(tr("No project"));
+		}
 		m_workspaceState->setTitle(tr("No Project Open"));
 		m_workspaceState->setDetail(tr("Open a project folder to create or inspect its SlopStudio manifest."));
 		m_workspaceState->setState(OperationState::Idle, tr("Idle"));
 		m_workspaceState->setProgress({});
+		syncStatusStrip(m_workspaceState);
 		m_workspaceDrawer->setTitle(tr("Workspace Details"));
 		m_workspaceDrawer->setSubtitle(tr("No project is open."));
 		m_workspaceDrawer->setSections({});
@@ -7612,6 +7838,7 @@ void ApplicationShell::refreshWorkspaceDashboard()
 	const QString effectiveInstallation = effectiveProjectInstallationId(manifest, m_settings.selectedGameInstallationId());
 	const QString effectiveEditorProfile = effectiveProjectEditorProfileId(manifest, m_settings.selectedEditorProfileId());
 	const CompilerRegistrySummary compilerRegistry = projectCompilerRegistry(manifestLoaded ? &manifest : nullptr);
+	const int totalChecks = std::max(1, health.readyCount + health.warningCount + health.failedCount);
 
 	// The strip says how the project stands; the header already names it and
 	// its folder.
@@ -7623,15 +7850,61 @@ void ApplicationShell::refreshWorkspaceDashboard()
 	} else if (health.warningCount > 0) {
 		healthTitle = tr("Needs attention: %n project check(s)", nullptr, health.warningCount);
 	}
+	const QString separator = QStringLiteral("  %1  ").arg(QChar(0x00b7));
+	const QString healthDetail = manifestLoaded
+		? QStringList{
+			tr("%1 of %2 checks ready").arg(health.readyCount).arg(totalChecks),
+			tr("Install: %1").arg(effectiveInstallation.isEmpty() ? tr("none") : effectiveInstallation),
+			tr("Compilers: %1/%2").arg(compilerRegistry.executableAvailableCount).arg(compilerRegistry.tools.size()),
+		}.join(separator)
+		: tr("Manifest not initialized: %1").arg(error);
+	const OperationState effectiveState = manifestLoaded ? state : OperationState::Warning;
+	const QString stateLabel = manifestLoaded ? localizedOperationStateName(state) : tr("Needs Manifest");
+
+	// Choose the single highest-priority contextual quick-fix action so the
+	// banner offers immediate action without cluttering healthy projects.
+	m_workspaceQuickActionCommand.clear();
+	QString quickLabel;
+	QString quickIcon;
+	QString quickTip;
+	const bool missingGitignore = m_projectGitWorktree.isGitRepository && !hasProjectMetadataGitignore(projectPath);
+	GameInstallationProfile releaseInstall;
+	const bool hasReleaseInstall = releaseGameInstallation(&releaseInstall);
+	const bool installNeedsIndex = hasReleaseInstall && !m_assetIndexJobs.contains(releaseInstall.id) && !gameAssetRegisterStatus(releaseInstall).usable();
+	if (!manifestLoaded || missingGitignore) {
+		m_workspaceQuickActionCommand = QStringLiteral("project.initializeManifest");
+		quickLabel = tr("Initialize Manifest");
+		quickIcon = QStringLiteral("file");
+		quickTip = tr("Create or refresh .slopstudio/project.json and .slopstudio/.gitignore.");
+	} else if (effectiveInstallation.isEmpty()) {
+		m_workspaceQuickActionCommand = QStringLiteral("game.detectInstallations");
+		quickLabel = tr("Detect Installs");
+		quickIcon = QStringLiteral("search");
+		quickTip = tr("Scan common Steam and GOG library roots for confirmable game installation profiles.");
+	} else if (installNeedsIndex) {
+		m_workspaceQuickActionCommand = QStringLiteral("install.indexAssets");
+		quickLabel = tr("Index Assets");
+		quickIcon = QStringLiteral("index");
+		quickTip = tr("Read %1's stock packages once so releases leave stock files out.").arg(releaseInstall.displayName);
+	}
+	if (m_workspaceHealthBanner) {
+		m_workspaceHealthBanner->setProjectHealthState(effectiveState, stateLabel, healthTitle, healthDetail,
+			health.readyCount, totalChecks, quickLabel, quickIcon, quickTip);
+	}
+	if (m_workspaceManifestSummary) {
+		m_workspaceManifestSummary->setText(manifestLoaded
+				? tr("%1 · %2").arg(manifest.displayName, nativePath(projectManifestPath(projectPath)))
+				: tr("Manifest missing: %1").arg(nativePath(projectManifestPath(projectPath))));
+	}
+	if (m_workspaceDetailsDrawer) {
+		m_workspaceDetailsDrawer->setBadge(manifest.displayName.isEmpty() ? QFileInfo(projectPath).fileName() : manifest.displayName);
+	}
+
 	m_workspaceState->setTitle(healthTitle);
-	m_workspaceState->setDetail(manifestLoaded
-			? tr("Checks ready: %1 of %2  ·  Game installation: %3")
-				  .arg(health.readyCount)
-				  .arg(std::max(1, health.readyCount + health.warningCount + health.failedCount))
-				  .arg(effectiveInstallation.isEmpty() ? tr("none") : effectiveInstallation)
-			: tr("Manifest not initialized: %1").arg(error));
-	m_workspaceState->setState(manifestLoaded ? state : OperationState::Warning, manifestLoaded ? localizedOperationStateName(state) : tr("Needs Manifest"));
-	m_workspaceState->setProgress({health.readyCount, std::max(1, health.readyCount + health.warningCount + health.failedCount)});
+	m_workspaceState->setDetail(healthDetail);
+	m_workspaceState->setState(effectiveState, stateLabel);
+	m_workspaceState->setProgress({health.readyCount, totalChecks});
+	syncStatusStrip(m_workspaceState);
 
 	QStringList manifestLines;
 	manifestLines << projectManifestToText(manifest);
@@ -7743,30 +8016,48 @@ void ApplicationShell::refreshRecentProjects()
 	for (const RecentProject& project : projects) {
 		const QString state = project.exists ? tr("Ready") : tr("Missing");
 		const QString timestamp = QLocale().toString(project.lastOpenedUtc.toLocalTime(), QLocale::ShortFormat);
+		const bool isOpen = project.exists && !currentPath.isEmpty() && project.path == currentPath;
 		QString title = project.displayName;
 		if (!project.exists) {
 			title += separator + tr("missing");
-		} else if (!currentPath.isEmpty() && project.path == currentPath) {
+		} else if (isOpen) {
 			title += separator + tr("open");
 		}
-		auto* item = new QListWidgetItem(studioIcon(project.exists ? QStringLiteral("folder") : QStringLiteral("warning"), project.exists ? StudioIconTone::Muted : StudioIconTone::Warning),
+		auto* item = new QListWidgetItem(
+			studioIcon(project.exists ? QStringLiteral("folder") : QStringLiteral("warning"),
+				!project.exists ? StudioIconTone::Warning : (isOpen ? StudioIconTone::Accent : StudioIconTone::Muted)),
 			QStringLiteral("%1\n%2").arg(title, nativePath(project.path) + separator + timestamp));
+		item->setData(WorkspaceItemRole::Title, project.displayName);
+		item->setData(WorkspaceItemRole::Detail, nativePath(project.path));
+		item->setData(WorkspaceItemRole::TrailingMeta, timestamp);
+		item->setData(WorkspaceItemRole::MiddleElideDetail, true);
+		if (!project.exists) {
+			item->setData(WorkspaceItemRole::BadgeText, tr("Missing"));
+			item->setData(WorkspaceItemRole::BadgeState, QStringLiteral("warning"));
+		} else if (isOpen) {
+			item->setData(WorkspaceItemRole::BadgeText, tr("Open"));
+			item->setData(WorkspaceItemRole::BadgeState, QStringLiteral("accent"));
+		}
 		item->setData(Qt::UserRole, project.path);
 		// applyStateColors() tints a missing project from this, after every
 		// recorded activity, without asking the disk about each folder again.
 		item->setData(kRecentProjectMissingRole, !project.exists);
 		item->setToolTip(tr("%1\n%2\nLast opened %3. Double-click to open.").arg(project.displayName, nativePath(project.path), timestamp));
 		item->setData(Qt::AccessibleTextRole, tr("%1, %2, %3").arg(project.displayName, state, nativePath(project.path)));
-		if (!project.exists) {
-			item->setForeground(currentStudioTheme().colors.warning);
-		}
 		m_recentProjects->addItem(item);
 	}
 
 	if (projects.isEmpty()) {
-		auto* item = new QListWidgetItem(tr("No recent projects"));
+		auto* item = new QListWidgetItem(tr("No recent projects yet. Use Open Project to add one."));
 		item->setFlags(Qt::NoItemFlags);
 		m_recentProjects->addItem(item);
+	}
+	if (m_clearRecentProjects) {
+		m_clearRecentProjects->setEnabled(!projects.isEmpty());
+	}
+	if (m_removeRecentProject) {
+		const QListWidgetItem* current = m_recentProjects->currentItem();
+		m_removeRecentProject->setEnabled(current && current->flags().testFlag(Qt::ItemIsSelectable));
 	}
 	fitWorkspaceLists();
 }
@@ -7779,9 +8070,9 @@ void ApplicationShell::fitWorkspaceLists()
 	const auto scaled = [scale](int size) {
 		return static_cast<int>(size * scale + 0.5);
 	};
-	fitListHeightToRows(m_recentProjects, scaled(48), scaled(170));
-	fitListHeightToRows(m_gameInstallations, scaled(48), scaled(150));
-	fitListHeightToRows(m_releaseHistory, scaled(48), scaled(170));
+	fitListHeightToRows(m_recentProjects, scaled(40), scaled(176));
+	fitListHeightToRows(m_gameInstallations, scaled(40), scaled(164));
+	fitListHeightToRows(m_releaseHistory, scaled(40), scaled(176));
 }
 
 void ApplicationShell::refreshGameInstallations()
@@ -7796,14 +8087,28 @@ void ApplicationShell::refreshGameInstallations()
 	m_gameInstallations->clear();
 	const QVector<GameInstallationProfile> profiles = m_settings.gameInstallations();
 	const QString selectedId = m_settings.selectedGameInstallationId();
-	if (profiles.isEmpty() && m_detectedInstallationCandidates.isEmpty()) {
+	const bool hasCandidates = !m_detectedInstallationCandidates.isEmpty();
+	if (m_importDetectedInstall) {
+		m_importDetectedInstall->setVisible(hasCandidates);
+	}
+	if (profiles.isEmpty() && !hasCandidates) {
 		m_installSummary->setText(tr("No install profiles"));
-		auto* item = new QListWidgetItem(tr("No game installations"));
+		auto* item = new QListWidgetItem(tr("No installations yet. Add a folder or detect Steam/GOG."));
 		item->setFlags(Qt::NoItemFlags);
 		m_gameInstallations->addItem(item);
 		if (m_importDetectedInstall) {
 			m_importDetectedInstall->setEnabled(false);
 		}
+		if (m_useGameInstall) {
+			m_useGameInstall->setEnabled(false);
+		}
+		if (m_indexInstallAssets) {
+			m_indexInstallAssets->setEnabled(false);
+		}
+		if (m_removeGameInstall) {
+			m_removeGameInstall->setEnabled(false);
+		}
+		refreshInstallTestMapsToggle();
 		fitWorkspaceLists();
 		return;
 	}
@@ -7815,9 +8120,9 @@ void ApplicationShell::refreshGameInstallations()
 			break;
 		}
 	}
-	m_installSummary->setText(m_detectedInstallationCandidates.isEmpty()
-			? tr("%n profiles / selected: %1", nullptr, profiles.size()).arg(selectedName)
-			: tr("%1 profiles / %2 detected / selected: %3").arg(profiles.size()).arg(m_detectedInstallationCandidates.size()).arg(selectedName));
+	m_installSummary->setText(!hasCandidates
+			? tr("%n profiles · %1", nullptr, profiles.size()).arg(selectedName)
+			: tr("%1 profiles · %2 detected").arg(profiles.size()).arg(m_detectedInstallationCandidates.size()));
 
 	for (const GameInstallationProfile& profile : profiles) {
 		const GameInstallationValidation validation = validateGameInstallationProfile(profile);
@@ -7835,19 +8140,34 @@ void ApplicationShell::refreshGameInstallations()
 		title += separator + assetIndex;
 		auto* item = new QListWidgetItem(studioIcon(QStringLiteral("gamepad"), selected ? StudioIconTone::Accent : StudioIconTone::Muted),
 			QStringLiteral("%1\n%2").arg(title, localizedGameEngineFamilyName(profile.engineFamily) + separator + nativePath(profile.rootPath)));
+		item->setData(WorkspaceItemRole::Title, profile.displayName);
+		item->setData(WorkspaceItemRole::Detail, nativePath(profile.rootPath));
+		item->setData(WorkspaceItemRole::TrailingMeta,
+			QStringLiteral("%1 · %2").arg(localizedGameEngineFamilyName(profile.engineFamily), assetIndex));
+		item->setData(WorkspaceItemRole::MiddleElideDetail, true);
+		item->setData(WorkspaceItemRole::BadgeText, selected ? tr("In Use") : state);
+		item->setData(WorkspaceItemRole::BadgeState,
+			selected ? QStringLiteral("accent") : (validation.isUsable() ? QStringLiteral("completed") : QStringLiteral("warning")));
+		if (!profile.readOnly) {
+			item->setData(WorkspaceItemRole::SecondaryBadgeText, tr("Test Maps"));
+			item->setData(WorkspaceItemRole::SecondaryBadgeState, QStringLiteral("info"));
+		} else if (selected && !validation.isUsable()) {
+			item->setData(WorkspaceItemRole::SecondaryBadgeText, tr("Review"));
+			item->setData(WorkspaceItemRole::SecondaryBadgeState, QStringLiteral("warning"));
+		}
 		item->setData(Qt::AccessibleTextRole, tr("%1, %2%3%4, %5, %6").arg(profile.displayName, state, selected ? tr(", in use") : QString(),
 			profile.readOnly ? QString() : tr(", test maps allowed"), localizedGameEngineFamilyName(profile.engineFamily), nativePath(profile.rootPath)) + QStringLiteral(", ") + assetIndex);
 		item->setData(Qt::UserRole, profile.id);
 		item->setData(Qt::UserRole + 1, operationStateId(validation.isUsable() ? OperationState::Completed : OperationState::Warning));
 		item->setData(Qt::UserRole + 2, QStringLiteral("profile"));
-		item->setToolTip(nativePath(profile.rootPath));
+		item->setToolTip(tr("%1 (%2)\n%3\n%4").arg(profile.displayName, state, nativePath(profile.rootPath), assetIndex));
 		m_gameInstallations->addItem(item);
 		if (selected) {
 			m_gameInstallations->setCurrentItem(item);
 		}
 	}
 
-	if (!m_detectedInstallationCandidates.isEmpty()) {
+	if (hasCandidates) {
 		m_gameInstallations->addItem(disabledListItem(tr("Detected candidates")));
 		for (int index = 0; index < m_detectedInstallationCandidates.size(); ++index) {
 			const GameInstallationDetectionCandidate& candidate = m_detectedInstallationCandidates[index];
@@ -7856,6 +8176,12 @@ void ApplicationShell::refreshGameInstallations()
 				QStringLiteral("%1\n%2")
 					.arg(candidate.profile.displayName + separator + tr("%1, %2% match").arg(candidate.sourceName).arg(candidate.confidencePercent),
 						localizedGameEngineFamilyName(candidate.profile.engineFamily) + separator + nativePath(candidate.profile.rootPath)));
+			item->setData(WorkspaceItemRole::Title, candidate.profile.displayName);
+			item->setData(WorkspaceItemRole::Detail, nativePath(candidate.profile.rootPath));
+			item->setData(WorkspaceItemRole::TrailingMeta, localizedGameEngineFamilyName(candidate.profile.engineFamily));
+			item->setData(WorkspaceItemRole::MiddleElideDetail, true);
+			item->setData(WorkspaceItemRole::BadgeText, tr("%1 · %2%").arg(candidate.sourceName).arg(candidate.confidencePercent));
+			item->setData(WorkspaceItemRole::BadgeState, candidate.confidencePercent >= 80 ? QStringLiteral("completed") : QStringLiteral("warning"));
 			item->setData(Qt::UserRole, candidate.profile.id);
 			item->setData(Qt::UserRole + 1, operationStateId(candidate.confidencePercent >= 80 ? OperationState::Completed : OperationState::Warning));
 			item->setData(Qt::UserRole + 2, QStringLiteral("candidate"));
@@ -7867,8 +8193,18 @@ void ApplicationShell::refreshGameInstallations()
 	if (!m_gameInstallations->currentItem()) {
 		m_gameInstallations->setCurrentRow(0);
 	}
+	const bool hasSelectedProfile = !selectedGameInstallationId().isEmpty();
 	if (m_importDetectedInstall) {
 		m_importDetectedInstall->setEnabled(selectedDetectedInstallationIndex() >= 0);
+	}
+	if (m_useGameInstall) {
+		m_useGameInstall->setEnabled(hasSelectedProfile);
+	}
+	if (m_indexInstallAssets) {
+		m_indexInstallAssets->setEnabled(hasSelectedProfile);
+	}
+	if (m_removeGameInstall) {
+		m_removeGameInstall->setEnabled(hasSelectedProfile);
 	}
 	fitWorkspaceLists();
 	refreshInstallTestMapsToggle();
@@ -8400,28 +8736,61 @@ void ApplicationShell::refreshProjectProblemsPanel()
 	m_projectProblems->clear();
 	const QString projectPath = m_settings.currentProjectPath();
 	const CompilerRegistrySummary compilerRegistry = projectCompilerRegistry();
-	const auto addProblem = [this](const QString& title, const QString& detail, OperationState state, const QString& filePath = QString(), const QString& virtualPath = QString()) {
+	int attentionCount = 0;
+	const auto addProblem = [this, &attentionCount](const QString& title, const QString& detail, OperationState state,
+								const QString& filePath = QString(), const QString& virtualPath = QString(),
+								const QString& actionLabel = QString(), const QString& commandId = QString()) {
+		if (state == OperationState::Warning || state == OperationState::Failed) {
+			++attentionCount;
+		}
 		auto* item = new QListWidgetItem(QStringLiteral("%1  %2\n%3").arg(studioStateGlyph(state), title, detail));
-		item->setToolTip(QStringLiteral("%1 (%2)\n%3").arg(title, localizedOperationStateName(state), detail));
+		item->setData(WorkspaceItemRole::Title, title);
+		item->setData(WorkspaceItemRole::Detail, detail);
+		if (!actionLabel.isEmpty()) {
+			item->setData(WorkspaceItemRole::ActionLabel, actionLabel);
+		}
+		item->setToolTip(actionLabel.isEmpty()
+				? QStringLiteral("%1 (%2)\n%3").arg(title, localizedOperationStateName(state), detail)
+				: tr("%1 (%2)\n%3\nActivate to %4.").arg(title, localizedOperationStateName(state), detail, actionLabel.toLower()));
 		item->setData(Qt::AccessibleTextRole, QStringLiteral("%1, %2. %3").arg(title, localizedOperationStateName(state), detail));
 		item->setData(Qt::UserRole, filePath);
 		item->setData(Qt::UserRole + 1, virtualPath);
 		item->setData(Qt::UserRole + 2, operationStateId(state));
+		if (!commandId.isEmpty()) {
+			item->setData(Qt::UserRole + 40, commandId);
+		}
 		m_projectProblems->addItem(item);
 	};
 
+	const auto syncProblemSummary = [this, &attentionCount](bool hasProject) {
+		if (m_workspaceContextTabs) {
+			setPanelTabText(m_workspaceContextTabs, 0, attentionCount > 0 ? tr("Problems (%1)").arg(attentionCount) : tr("Problems"));
+		}
+		if (m_workspaceHealthMeta) {
+			if (!hasProject) {
+				m_workspaceHealthMeta->setText(tr("No project open"));
+			} else if (attentionCount > 0) {
+				m_workspaceHealthMeta->setText(tr("%n need attention", nullptr, attentionCount));
+			} else {
+				m_workspaceHealthMeta->setText(tr("All checks ready"));
+			}
+		}
+	};
+
 	if (projectPath.isEmpty()) {
-		addProblem(tr("No project open"), tr("Open a project folder to activate project health, package roots, and next actions."), OperationState::Idle);
-		m_projectProblems->item(m_projectProblems->count() - 1)->setData(Qt::UserRole + 40, QStringLiteral("project.open"));
+		addProblem(tr("No project open"), tr("Open a project folder to activate project health, package roots, and next actions."),
+			OperationState::Idle, {}, {}, tr("Open Project"), QStringLiteral("project.open"));
 		if (m_settings.gameInstallations().isEmpty()) {
-			addProblem(tr("No install selected"), tr("Add or detect a game installation profile when you are ready."), OperationState::Warning);
-			m_projectProblems->item(m_projectProblems->count() - 1)->setData(Qt::UserRole + 40, QStringLiteral("game.detectInstallations"));
+			addProblem(tr("No install selected"), tr("Add or detect a game installation profile when you are ready."),
+				OperationState::Warning, {}, {}, tr("Detect"), QStringLiteral("game.detectInstallations"));
 		}
 		if (!m_packageArchive.isOpen()) {
-			addProblem(tr("No package mounted"), tr("Open a folder, PAK, WAD, ZIP, PK3, or PK4 to inspect package context."), OperationState::Idle);
-			m_projectProblems->item(m_projectProblems->count() - 1)->setData(Qt::UserRole + 40, QStringLiteral("package.open"));
+			addProblem(tr("No package mounted"), tr("Open a folder, PAK, WAD, ZIP, PK3, or PK4 to inspect package context."),
+				OperationState::Idle, {}, {}, tr("Open Package"), QStringLiteral("package.open"));
 		}
-		addProblem(tr("Compiler discovery"), tr("%1 of %2 executables found.").arg(compilerRegistry.executableAvailableCount).arg(compilerRegistry.tools.size()), compilerRegistry.overallState());
+		addProblem(tr("Compiler discovery"), tr("%1 of %2 executables found.").arg(compilerRegistry.executableAvailableCount).arg(compilerRegistry.tools.size()),
+			compilerRegistry.overallState(), {}, {}, tr("Toolchain"), QStringLiteral("build.toolchain"));
+		syncProblemSummary(false);
 		return;
 	}
 
@@ -8430,8 +8799,8 @@ void ApplicationShell::refreshProjectProblemsPanel()
 	const bool loaded = loadProjectManifest(projectPath, &manifest, &error);
 	if (!loaded) {
 		manifest = defaultProjectManifest(projectPath);
-		addProblem(tr("Project manifest"), tr("Initialize .slopstudio/project.json: %1").arg(error), OperationState::Warning, projectManifestPath(projectPath));
-		m_projectProblems->item(m_projectProblems->count() - 1)->setData(Qt::UserRole + 40, QStringLiteral("project.initializeManifest"));
+		addProblem(tr("Project manifest"), tr("Initialize .slopstudio/project.json: %1").arg(error),
+			OperationState::Warning, projectManifestPath(projectPath), {}, tr("Initialize"), QStringLiteral("project.initializeManifest"));
 	}
 
 	const ProjectHealthSummary health = buildProjectHealthSummary(manifest, m_settings.selectedGameInstallationId());
@@ -8444,20 +8813,30 @@ void ApplicationShell::refreshProjectProblemsPanel()
 			continue;
 		}
 		QString filePath;
+		QString detail = check.detail;
+		QString actionLabel;
+		QString commandId;
 		if (check.id == QStringLiteral("manifest")) {
 			filePath = projectManifestPath(projectPath);
+			actionLabel = tr("Initialize");
+			commandId = QStringLiteral("project.initializeManifest");
+		} else if (check.id == QStringLiteral("worktree-hygiene")) {
+			actionLabel = tr("Initialize");
+			commandId = QStringLiteral("project.initializeManifest");
+		} else if (check.id == QStringLiteral("installation")) {
+			actionLabel = tr("Detect");
+			commandId = QStringLiteral("game.detectInstallations");
 		} else if (check.id == QStringLiteral("root")) {
 			filePath = projectPath;
+			actionLabel = tr("Reveal");
 		} else if (check.id.contains(QStringLiteral("folder"))) {
 			const QString raw = QDir::fromNativeSeparators(check.detail);
 			filePath = QFileInfo(raw).isAbsolute() ? QDir::cleanPath(raw) : QDir::cleanPath(QDir(projectPath).absoluteFilePath(raw));
+			if (!detail.contains(QLatin1Char(' '))) {
+				detail = tr("Configured folder '%1' does not exist yet in the project.").arg(check.detail);
+			}
 		}
-		addProblem(check.title, check.detail, check.state, filePath, workspaceVirtualPath(projectPath, filePath));
-		if (check.id == QStringLiteral("manifest") || check.id == QStringLiteral("worktree-hygiene")) {
-			m_projectProblems->item(m_projectProblems->count() - 1)->setData(Qt::UserRole + 40, QStringLiteral("project.initializeManifest"));
-		} else if (check.id == QStringLiteral("installation")) {
-			m_projectProblems->item(m_projectProblems->count() - 1)->setData(Qt::UserRole + 40, QStringLiteral("game.detectInstallations"));
-		}
+		addProblem(check.title, detail, check.state, filePath, workspaceVirtualPath(projectPath, filePath), actionLabel, commandId);
 	}
 
 	GameInstallationProfile installation;
@@ -8467,19 +8846,17 @@ void ApplicationShell::refreshProjectProblemsPanel()
 			addProblem(index.exists ? tr("Game asset index out of date") : tr("Game assets not indexed"),
 				index.exists ? tr("%1 changed since it was indexed. Activate to index it again, so releases leave the game's own files out.").arg(installation.displayName)
 							 : tr("Activate to index %1's own packages once, so releases can tell the game's files from yours.").arg(installation.displayName),
-				OperationState::Warning);
-			m_projectProblems->item(m_projectProblems->count() - 1)->setData(Qt::UserRole + 40, QStringLiteral("install.indexAssets"));
+				OperationState::Warning, {}, {}, tr("Index"), QStringLiteral("install.indexAssets"));
 		}
 	}
 	if (compilerRegistry.executableAvailableCount == 0) {
-		addProblem(tr("No compiler executable found"), tr("Compiler sources may be present, but no runnable tool was discovered in known paths or PATH."), OperationState::Warning);
-	}
-	if (m_activity.tasks().isEmpty()) {
-		addProblem(tr("No recent tasks"), tr("Open a project, package, setup step, or compiler report to populate the activity timeline."), OperationState::Idle);
+		addProblem(tr("No compiler executable found"), tr("Compiler sources may be present, but no runnable tool was discovered in known paths or PATH."),
+			OperationState::Warning, {}, {}, tr("Toolchain"), QStringLiteral("build.toolchain"));
 	}
 	if (m_projectProblems->count() == 0) {
-		m_projectProblems->addItem(disabledListItem(tr("Project has no blocking problems. Warnings and raw detail remain available in Workspace Details.")));
+		m_projectProblems->addItem(disabledListItem(tr("All project checks pass. Manifest and diagnostic details remain available in Workspace Details.")));
 	}
+	syncProblemSummary(true);
 }
 
 void ApplicationShell::refreshWorkspaceSearch()
@@ -8489,6 +8866,12 @@ void ApplicationShell::refreshWorkspaceSearch()
 	}
 
 	m_workspaceSearchResults->clear();
+	if (m_revealWorkspacePath) {
+		m_revealWorkspacePath->setEnabled(false);
+	}
+	if (m_copyWorkspaceVirtualPath) {
+		m_copyWorkspaceVirtualPath->setEnabled(false);
+	}
 	const QString query = m_workspaceSearch->text().trimmed().toCaseFolded();
 	const QString projectPath = m_settings.currentProjectPath();
 	if (query.isEmpty()) {
@@ -8499,7 +8882,15 @@ void ApplicationShell::refreshWorkspaceSearch()
 	int resultCount = 0;
 	constexpr int kMaximumResults = 200;
 	auto addResult = [this, &resultCount](const QString& label, const QString& detail, const QString& filePath, const QString& virtualPath, const QString& source) {
-		auto* item = new QListWidgetItem(QStringLiteral("%1\n%2").arg(label, detail));
+		const bool isPackage = source == QLatin1String("package");
+		auto* item = new QListWidgetItem(
+			studioIcon(isPackage ? QStringLiteral("package") : QStringLiteral("file"), isPackage ? StudioIconTone::Accent : StudioIconTone::Muted),
+			QStringLiteral("%1\n%2").arg(label, detail));
+		item->setData(WorkspaceItemRole::Title, virtualPath.isEmpty() ? label : virtualPath);
+		item->setData(WorkspaceItemRole::Detail, detail);
+		item->setData(WorkspaceItemRole::MiddleElideDetail, !isPackage);
+		item->setData(WorkspaceItemRole::BadgeText, isPackage ? tr("Package") : tr("Project"));
+		item->setData(WorkspaceItemRole::BadgeState, isPackage ? QStringLiteral("info") : QStringLiteral("muted"));
 		item->setData(Qt::UserRole, filePath);
 		item->setData(Qt::UserRole + 1, virtualPath);
 		item->setData(Qt::UserRole + 2, source);
@@ -8573,6 +8964,9 @@ void ApplicationShell::refreshChangedFilesPanel()
 	if (projectPath.isEmpty()) {
 		m_projectGitWorktree = {};
 		m_changedFiles->addItem(disabledListItem(tr("No project open.")));
+		if (m_workspaceContextTabs) {
+			setPanelTabText(m_workspaceContextTabs, 2, tr("Changes"));
+		}
 		return;
 	}
 
@@ -8580,6 +8974,9 @@ void ApplicationShell::refreshChangedFilesPanel()
 	if (!local.isGitRepository) {
 		m_projectGitWorktree = local;
 		m_changedFiles->addItem(disabledListItem(tr("No Git repository detected for the active project.")));
+		if (m_workspaceContextTabs) {
+			setPanelTabText(m_workspaceContextTabs, 2, tr("Changes"));
+		}
 		return;
 	}
 
@@ -8619,13 +9016,27 @@ void ApplicationShell::applyGitWorktreeResult(const GitWorktreeInfo& info)
 	m_changedFiles->clear();
 	if (!info.isGitRepository) {
 		m_changedFiles->addItem(disabledListItem(tr("No Git repository detected for the active project.")));
+		if (m_workspaceContextTabs) {
+			setPanelTabText(m_workspaceContextTabs, 2, tr("Changes"));
+		}
 		return;
+	}
+	if (m_workspaceContextTabs) {
+		setPanelTabText(m_workspaceContextTabs, 2,
+			info.changes.isEmpty() ? tr("Changes") : tr("Changes (%1)").arg(info.changes.size()));
 	}
 	const QString summaryText = gitWorktreeSummaryText(info);
 	auto* headerItem = new QListWidgetItem(
 		studioIcon(info.conflictCount > 0 ? QStringLiteral("error") : (info.isDirty() ? QStringLiteral("edit") : QStringLiteral("check")),
 			info.conflictCount > 0 ? StudioIconTone::Danger : (info.isDirty() ? StudioIconTone::Warning : StudioIconTone::Success)),
 		tr("%1\n%2").arg(summaryText, nativePath(info.repoRoot)));
+	headerItem->setData(WorkspaceItemRole::Title, info.branchDisplayName());
+	headerItem->setData(WorkspaceItemRole::Detail, nativePath(info.repoRoot));
+	headerItem->setData(WorkspaceItemRole::MiddleElideDetail, true);
+	headerItem->setData(WorkspaceItemRole::BadgeText,
+		info.conflictCount > 0 ? tr("Conflicts") : (info.isDirty() ? tr("%n changed", nullptr, int(info.changes.size())) : tr("Clean")));
+	headerItem->setData(WorkspaceItemRole::BadgeState,
+		info.conflictCount > 0 ? QStringLiteral("failed") : (info.isDirty() ? QStringLiteral("warning") : QStringLiteral("completed")));
 	headerItem->setFlags(Qt::ItemIsEnabled);
 	headerItem->setToolTip(tr("Repository root: %1").arg(nativePath(info.repoRoot)));
 	headerItem->setData(Qt::AccessibleTextRole, summaryText);
@@ -8640,9 +9051,16 @@ void ApplicationShell::applyGitWorktreeResult(const GitWorktreeInfo& info)
 			const StudioIconTone tone = change.conflict ? StudioIconTone::Danger
 				: (change.staged ? StudioIconTone::Success : (change.untracked ? StudioIconTone::Accent : StudioIconTone::Warning));
 			const QString iconName = change.conflict ? QStringLiteral("error")
-				: (change.untracked ? QStringLiteral("add") : QStringLiteral("edit"));
+				: (change.untracked ? QStringLiteral("plus") : QStringLiteral("edit"));
+			const QString badgeState = change.conflict ? QStringLiteral("failed")
+				: (change.staged ? QStringLiteral("completed") : (change.untracked ? QStringLiteral("accent") : QStringLiteral("warning")));
 			auto* item = new QListWidgetItem(studioIcon(iconName, tone),
 				QStringLiteral("%1\n%2").arg(change.statusLabel, change.displayPath));
+			item->setData(WorkspaceItemRole::Title, change.displayPath);
+			item->setData(WorkspaceItemRole::Detail, nativePath(change.absolutePath));
+			item->setData(WorkspaceItemRole::MiddleElideDetail, true);
+			item->setData(WorkspaceItemRole::BadgeText, change.statusLabel);
+			item->setData(WorkspaceItemRole::BadgeState, badgeState);
 			item->setData(Qt::UserRole, change.absolutePath);
 			item->setData(Qt::UserRole + 1, change.displayPath);
 			item->setData(Qt::UserRole + 2, QStringLiteral("git"));
@@ -8661,6 +9079,11 @@ void ApplicationShell::applyGitWorktreeResult(const GitWorktreeInfo& info)
 			: entry.branch;
 		auto* item = new QListWidgetItem(studioIcon(QStringLiteral("folder"), StudioIconTone::Muted),
 			tr("Switch to worktree: %1\n%2").arg(branchLabel, nativePath(entry.projectPath)));
+		item->setData(WorkspaceItemRole::Title, branchLabel);
+		item->setData(WorkspaceItemRole::Detail, nativePath(entry.projectPath));
+		item->setData(WorkspaceItemRole::MiddleElideDetail, true);
+		item->setData(WorkspaceItemRole::BadgeText, tr("Worktree"));
+		item->setData(WorkspaceItemRole::BadgeState, QStringLiteral("info"));
 		item->setData(Qt::UserRole, entry.projectPath);
 		item->setData(Qt::UserRole + 1, entry.branch);
 		item->setData(Qt::UserRole + 2, QStringLiteral("worktree"));
@@ -8694,63 +9117,108 @@ void ApplicationShell::refreshProjectDependencyGraph()
 	}
 	const QString installId = effectiveProjectInstallationId(manifest, m_settings.selectedGameInstallationId());
 	const CompilerRegistrySummary compilerRegistry = projectCompilerRegistry(loaded ? &manifest : nullptr);
-	auto addNode = [this](const QString& label, const QString& detail, const QString& filePath = QString(), const QString& virtualPath = QString()) {
-		auto* item = new QListWidgetItem(QStringLiteral("%1\n%2").arg(label, detail));
+	auto addNode = [this](const QString& iconName, StudioIconTone tone, const QString& label, const QString& detail,
+					   const QString& badge = QString(), const QString& badgeState = QString(),
+					   const QString& filePath = QString(), const QString& virtualPath = QString()) {
+		auto* item = new QListWidgetItem(studioIcon(iconName, tone), QStringLiteral("%1\n%2").arg(label, detail));
+		item->setData(WorkspaceItemRole::Title, label);
+		item->setData(WorkspaceItemRole::Detail, detail);
+		item->setData(WorkspaceItemRole::MiddleElideDetail, !filePath.isEmpty());
+		if (!badge.isEmpty()) {
+			item->setData(WorkspaceItemRole::BadgeText, badge);
+			item->setData(WorkspaceItemRole::BadgeState, badgeState);
+		}
 		item->setData(Qt::UserRole, filePath);
 		item->setData(Qt::UserRole + 1, virtualPath);
+		item->setToolTip(QStringLiteral("%1\n%2").arg(label, detail));
+		item->setData(Qt::AccessibleTextRole, QStringLiteral("%1, %2").arg(label, detail));
 		m_dependencyGraph->addItem(item);
 	};
 
-	addNode(tr("Project > Manifest"), loaded ? manifest.projectId : tr("Manifest not initialized"), projectManifestPath(projectPath), workspaceVirtualPath(projectPath, projectManifestPath(projectPath)));
+	addNode(QStringLiteral("file"), loaded ? StudioIconTone::Accent : StudioIconTone::Warning,
+		tr("Manifest"), loaded ? manifest.projectId : tr("Manifest not initialized"),
+		loaded ? tr("Ready") : tr("Missing"), loaded ? QStringLiteral("completed") : QStringLiteral("warning"),
+		projectManifestPath(projectPath), workspaceVirtualPath(projectPath, projectManifestPath(projectPath)));
 	for (const QString& folder : manifest.sourceFolders) {
 		const QString path = QDir(projectPath).absoluteFilePath(folder);
-		addNode(tr("Project > Source Folder"), folder, path, workspaceVirtualPath(projectPath, path));
+		const bool exists = QFileInfo(path).isDir();
+		addNode(QStringLiteral("folder"), exists ? StudioIconTone::Muted : StudioIconTone::Warning,
+			tr("Source Folder"), folder, exists ? QString() : tr("Missing"), exists ? QString() : QStringLiteral("warning"),
+			path, workspaceVirtualPath(projectPath, path));
 	}
 	if (manifest.packageFolders.isEmpty()) {
-		addNode(tr("Project > Package Folders"), tr("No package folders configured."));
+		addNode(QStringLiteral("package"), StudioIconTone::Muted, tr("Package Folders"), tr("No package folders configured."));
 	} else {
 		for (const QString& folder : manifest.packageFolders) {
 			const QString path = QDir(projectPath).absoluteFilePath(folder);
-			addNode(tr("Project > Package Folder"), folder, path, workspaceVirtualPath(projectPath, path));
+			const bool exists = QFileInfo(path).isDir();
+			addNode(QStringLiteral("package"), exists ? StudioIconTone::Muted : StudioIconTone::Warning,
+				tr("Package Folder"), folder, exists ? QString() : tr("Missing"), exists ? QString() : QStringLiteral("warning"),
+				path, workspaceVirtualPath(projectPath, path));
 		}
 	}
-	addNode(tr("Project > Installation"), installId.isEmpty() ? tr("No installation linked.") : installId);
+	addNode(QStringLiteral("gamepad"), installId.isEmpty() ? StudioIconTone::Warning : StudioIconTone::Accent,
+		tr("Game Installation"), installId.isEmpty() ? tr("No installation linked.") : installId,
+		installId.isEmpty() ? tr("Unlinked") : tr("Linked"), installId.isEmpty() ? QStringLiteral("warning") : QStringLiteral("completed"));
 	GameInstallationProfile installation;
 	const bool hasInstallation = releaseGameInstallation(&installation);
-	addNode(tr("Project > Game"), gameDefinitionForKey(effectiveProjectGameKey(manifest, hasInstallation ? &installation : nullptr)).displayName);
+	addNode(QStringLiteral("info"), StudioIconTone::Muted, tr("Target Game"),
+		gameDefinitionForKey(effectiveProjectGameKey(manifest, hasInstallation ? &installation : nullptr)).displayName);
 	if (hasInstallation) {
-		addNode(tr("Installation > Asset Index"), gameAssetIndexStateText(installation));
+		const GameAssetRegisterStatus idxStatus = gameAssetRegisterStatus(installation);
+		addNode(QStringLiteral("index"), idxStatus.usable() ? StudioIconTone::Success : StudioIconTone::Warning,
+			tr("Asset Index"), gameAssetIndexStateText(installation),
+			idxStatus.usable() ? tr("Fresh") : tr("Index"), idxStatus.usable() ? QStringLiteral("completed") : QStringLiteral("warning"));
 	}
 	const QVector<ReleaseRecord> releases = listReleaseRecords(projectPath);
-	addNode(tr("Project > Releases"), releases.isEmpty() ? tr("No releases yet.") : tr("Latest %1 of %n release(s).", nullptr, int(releases.size())).arg(releases.last().version),
+	addNode(QStringLiteral("rocket"), releases.isEmpty() ? StudioIconTone::Muted : StudioIconTone::Success,
+		tr("Releases"), releases.isEmpty() ? tr("No releases yet.") : tr("Latest %1 of %n release(s).", nullptr, int(releases.size())).arg(releases.last().version),
+		releases.isEmpty() ? QString() : releases.last().version, QStringLiteral("completed"),
 		releaseRecordDirectory(projectPath), workspaceVirtualPath(projectPath, releaseRecordDirectory(projectPath)));
 	if (manifest.registeredOutputPaths.isEmpty()) {
-		addNode(tr("Project > Compiler Outputs"), tr("No compiler outputs registered."));
+		addNode(QStringLiteral("hammer"), StudioIconTone::Muted, tr("Compiler Outputs"), tr("No compiler outputs registered."));
 	} else {
 		for (const QString& outputPath : manifest.registeredOutputPaths) {
 			const QString absoluteOutputPath = QFileInfo(outputPath).isAbsolute() ? outputPath : QDir(projectPath).absoluteFilePath(outputPath);
-			addNode(tr("Project > Compiler Output"), outputPath, absoluteOutputPath, workspaceVirtualPath(projectPath, absoluteOutputPath));
+			addNode(QStringLiteral("hammer"), StudioIconTone::Muted, tr("Compiler Output"), outputPath, {}, {},
+				absoluteOutputPath, workspaceVirtualPath(projectPath, absoluteOutputPath));
 		}
 	}
-	addNode(tr("Workspace > Mounted Package"), m_packageArchive.isOpen() ? nativePath(m_packageArchive.summary().sourcePath) : tr("No package mounted."), m_packageArchive.isOpen() ? m_packageArchive.summary().sourcePath : QString());
+	addNode(QStringLiteral("package"), m_packageArchive.isOpen() ? StudioIconTone::Accent : StudioIconTone::Muted,
+		tr("Mounted Package"), m_packageArchive.isOpen() ? nativePath(m_packageArchive.summary().sourcePath) : tr("No package mounted."),
+		m_packageArchive.isOpen() ? tr("Mounted") : QString(), QStringLiteral("accent"),
+		m_packageArchive.isOpen() ? m_packageArchive.summary().sourcePath : QString());
 	if (!m_workspaceDocumentPath.isEmpty()) {
-		addNode(tr("Workspace > File"), nativePath(m_workspaceDocumentPath), m_workspaceDocumentPath);
+		addNode(QStringLiteral("link"), StudioIconTone::Accent, tr("Workspace File"), nativePath(m_workspaceDocumentPath),
+			tr("Active"), QStringLiteral("accent"), m_workspaceDocumentPath);
 	}
 	if (m_projectGitWorktree.isGitRepository) {
-		addNode(tr("Project > Git Worktree"), gitWorktreeSummaryText(m_projectGitWorktree), m_projectGitWorktree.repoRoot);
+		addNode(QStringLiteral("edit"), m_projectGitWorktree.isDirty() ? StudioIconTone::Warning : StudioIconTone::Success,
+			tr("Git Worktree"), gitWorktreeSummaryText(m_projectGitWorktree),
+			m_projectGitWorktree.branchDisplayName(), m_projectGitWorktree.isDirty() ? QStringLiteral("warning") : QStringLiteral("completed"),
+			m_projectGitWorktree.repoRoot);
 		for (const GitWorktreeEntry& entry : std::as_const(m_projectGitWorktree.worktrees)) {
 			if (entry.current || entry.bare || !entry.projectExists) {
 				continue;
 			}
 			const QString label = entry.branch.isEmpty() ? tr("detached @ %1").arg(entry.headCommit) : entry.branch;
-			auto* item = new QListWidgetItem(QStringLiteral("%1\n%2").arg(tr("Git > Sibling Worktree (%1)").arg(label), nativePath(entry.projectPath)));
+			auto* item = new QListWidgetItem(studioIcon(QStringLiteral("folder"), StudioIconTone::Muted),
+				QStringLiteral("%1\n%2").arg(tr("Git > Sibling Worktree (%1)").arg(label), nativePath(entry.projectPath)));
+			item->setData(WorkspaceItemRole::Title, tr("Sibling Worktree (%1)").arg(label));
+			item->setData(WorkspaceItemRole::Detail, nativePath(entry.projectPath));
+			item->setData(WorkspaceItemRole::MiddleElideDetail, true);
+			item->setData(WorkspaceItemRole::BadgeText, tr("Switch"));
+			item->setData(WorkspaceItemRole::BadgeState, QStringLiteral("info"));
 			item->setData(Qt::UserRole, entry.projectPath);
 			item->setData(Qt::UserRole + 1, entry.branch);
 			item->setData(Qt::UserRole + 2, QStringLiteral("worktree"));
 			m_dependencyGraph->addItem(item);
 		}
 	}
-	addNode(tr("Workspace > Compiler Registry"), tr("%1 of %2 executables discovered.").arg(compilerRegistry.executableAvailableCount).arg(compilerRegistry.tools.size()));
+	addNode(QStringLiteral("hammer"), compilerRegistry.executableAvailableCount > 0 ? StudioIconTone::Success : StudioIconTone::Warning,
+		tr("Compiler Registry"), tr("%1 of %2 executables discovered.").arg(compilerRegistry.executableAvailableCount).arg(compilerRegistry.tools.size()),
+		QStringLiteral("%1/%2").arg(compilerRegistry.executableAvailableCount).arg(compilerRegistry.tools.size()),
+		compilerRegistry.executableAvailableCount > 0 ? QStringLiteral("completed") : QStringLiteral("warning"));
 }
 
 void ApplicationShell::refreshRecentActivityTimeline()
@@ -8788,13 +9256,19 @@ void ApplicationShell::refreshRecentActivityTimeline()
 	std::sort(tasks.begin(), tasks.end(), [](const ActivityTimelineEntry& left, const ActivityTimelineEntry& right) {
 		return left.updatedUtc > right.updatedUtc;
 	});
+	if (m_workspaceActivityMeta) {
+		m_workspaceActivityMeta->setText(tasks.isEmpty() ? tr("No recent tasks") : tr("%n recent", nullptr, int(tasks.size())));
+	}
 	if (tasks.isEmpty()) {
 		m_recentActivityTimeline->addItem(disabledListItem(tr("No recent activity yet.")));
+		if (m_activityTimelineChart) {
+			m_activityTimelineChart->clear();
+		}
 		return;
 	}
 
-	const int count = std::min(10, static_cast<int>(tasks.size()));
-	for (int index = 0; index < count; ++index) {
+	const int logCount = std::min(15, static_cast<int>(tasks.size()));
+	for (int index = 0; index < logCount; ++index) {
 		const ActivityTimelineEntry& task = tasks[index];
 		const QString timestamp = QLocale().toString(task.updatedUtc.toLocalTime(), QLocale::ShortFormat);
 		const QString detail = task.resultSummary.isEmpty() ? task.detail : task.resultSummary;
@@ -8808,8 +9282,12 @@ void ApplicationShell::refreshRecentActivityTimeline()
 	}
 
 	if (m_activityTimelineChart) {
+		// Keep the dashboard chart compact (4 newest tasks) so the full page
+		// stays balanced above the fold; older events stay in Log & Activity.
+		const int chartCount = std::min(4, static_cast<int>(tasks.size()));
 		QVector<TimelineEvent> events;
-		for (int index = 0; index < count; ++index) {
+		events.reserve(chartCount);
+		for (int index = 0; index < chartCount; ++index) {
 			const ActivityTimelineEntry& task = tasks[index];
 			TimelineEvent event;
 			event.id = task.id;
@@ -13717,6 +14195,10 @@ void ApplicationShell::createAdvancedAiProposal()
 	}
 	recordActivity(tr("AI proposal generated"), kind, QStringLiteral("ai"), m_advancedAiProposal.manifest.state, m_advancedAiProposal.summary, m_advancedAiProposal.manifest.warnings);
 	refreshAdvancedStudioSurface();
+	if (m_workspaceAiDrawer) {
+		m_workspaceAiDrawer->setBadge(m_advancedAiProposal.title.isEmpty() ? tr("Draft ready") : m_advancedAiProposal.title);
+		m_workspaceAiDrawer->setExpanded(true);
+	}
 	m_advancedStudioDrawer->showSection(QStringLiteral("ai"));
 	statusBar()->showMessage(tr("AI proposal generated for review."));
 }
@@ -15480,7 +15962,11 @@ void ApplicationShell::openProjectPath(const QString& path)
 		}
 	}
 	m_projectGitWorktree = inspectGitWorktreeLocal(normalized);
-	m_settings.recordRecentProject(normalized);
+	ProjectManifest openedManifest;
+	const QString projectDisplayName = loadProjectManifest(normalized, &openedManifest) && !openedManifest.displayName.trimmed().isEmpty()
+		? openedManifest.displayName.trimmed()
+		: QString();
+	m_settings.recordRecentProject(normalized, projectDisplayName);
 	if (m_quickOpen && m_quickOpen->isVisible()) { m_quickOpen->reject(); }
 	m_settings.setCurrentProjectPath(normalized);
 	invalidateDefinitionIndex();
@@ -17092,11 +17578,6 @@ void ApplicationShell::applyStateColors()
 	if (m_packageEntries) { m_packageEntries->refreshPresentation(); }
 	if (m_packageTree) { m_packageTree->refreshPresentation(); }
 	applyStateColor(m_compilerPipeline, false);
-	applyStateColor(m_gameInstallations);
-	applyStateColor(m_projectProblems);
-	applyStateColor(m_workspaceSearchResults);
-	applyStateColor(m_changedFiles);
-	applyStateColor(m_dependencyGraph);
 	applyStateColor(m_recentActivityTimeline);
 	applyStateColor(m_activityTasks);
 }
@@ -21167,10 +21648,8 @@ void ApplicationShell::refreshSurfaceStates()
 
 	if (PageHeader* header = headerFor(StudioMode::Workspace)) {
 		if (projectPath.isEmpty()) {
-			header->setSubtitle(m_workspaceDocumentPath.isEmpty()
-				? tr("No project open. Open a project folder to track its health, packages, and builds.")
-				: tr("Workspace: %1").arg(QFileInfo(m_workspaceDocumentPath).fileName()));
-			header->setToolTip(m_workspaceDocumentPath.isEmpty() ? QString() : nativePath(m_workspaceDocumentPath));
+			header->setSubtitle(tr("No project open"));
+			header->setToolTip(m_workspaceDocumentPath.isEmpty() ? tr("Open a project folder to track its health, packages, and builds.") : nativePath(m_workspaceDocumentPath));
 		} else {
 			QStringList parts;
 			QStringList tipLines;
@@ -21180,12 +21659,8 @@ void ApplicationShell::refreshSurfaceStates()
 				? manifest.displayName.trimmed()
 				: folderName;
 			parts << name;
-			if (!folderName.isEmpty() && folderName != name) {
-				parts << folderName;
-			}
 			tipLines << nativePath(projectPath);
 			if (!m_workspaceDocumentPath.isEmpty()) {
-				parts << tr("Workspace: %1").arg(QFileInfo(m_workspaceDocumentPath).fileName());
 				tipLines << nativePath(m_workspaceDocumentPath);
 			}
 			if (m_projectGitWorktree.isGitRepository) {
@@ -21193,8 +21668,8 @@ void ApplicationShell::refreshSurfaceStates()
 					? tr("Git: %1 (worktree)").arg(m_projectGitWorktree.branchDisplayName())
 					: tr("Git: %1").arg(m_projectGitWorktree.branchDisplayName()));
 				tipLines << gitWorktreeSummaryText(m_projectGitWorktree);
-			} else if (m_workspaceDocumentPath.isEmpty()) {
-				parts << nativePath(projectPath);
+			} else if (!folderName.isEmpty() && folderName != name) {
+				parts << folderName;
 			}
 			header->setSubtitle(parts.join(separator));
 			header->setToolTip(tipLines.join(QLatin1Char('\n')));
@@ -21358,9 +21833,7 @@ void ApplicationShell::refreshSurfaceStates()
 	syncStatusStrip(m_buildPipelineState);
 	syncStatusStrip(m_activityState);
 	syncStatusStrip(m_inspectorState);
-	if (m_workspaceState) {
-		m_workspaceState->setVisible(!projectPath.isEmpty());
-	}
+	syncStatusStrip(m_workspaceState);
 
 	if (PageHeader* header = headerFor(StudioMode::Build)) {
 		QStringList parts;
@@ -21381,10 +21854,56 @@ void ApplicationShell::refreshSurfaceStates()
 
 void ApplicationShell::refreshWorkspaceTiles()
 {
-	// Each Workspace tile says what its surface holds, in its header's words.
+	// Each Workspace tile says what its surface holds, in its header's words,
+	// highlights surfaces holding live content, and mirrors current shortcuts.
+	const bool hasPackage = m_packageArchive.isOpen();
+	const bool hasPackageView = hasPackage && packageViewArchive().isOpen();
+	const auto selectableCount = [](const QListWidget* list) {
+		int count = 0;
+		for (int index = 0; list && index < list->count(); ++index) {
+			if (list->item(index)->flags().testFlag(Qt::ItemIsSelectable)) {
+				++count;
+			}
+		}
+		return count;
+	};
+	const auto isSurfaceActive = [&](StudioMode mode) {
+		switch (mode) {
+		case StudioMode::Levels:
+			return m_levelMapDocument.format != LevelMapFormat::Unknown;
+		case StudioMode::Models:
+			return hasPackageView && selectableCount(m_modelEntries) > 0;
+		case StudioMode::Textures:
+			return hasPackageView && selectableCount(m_textureEntries) > 0;
+		case StudioMode::Audio:
+			return hasPackageView && selectableCount(m_audioEntries) > 0;
+		case StudioMode::Packages:
+			return hasPackage;
+		case StudioMode::Code:
+			return hasCodeDocument();
+		case StudioMode::Shaders:
+			return !m_advancedShaderDocument.shaders.isEmpty() || (m_materialWorkbench && m_materialWorkbench->hasContent());
+		case StudioMode::Effects:
+			return m_fxWorkbench && m_fxWorkbench->hasContent();
+		case StudioMode::Build:
+			return (m_buildPipelineInput && !m_buildPipelineInput->text().trimmed().isEmpty()) || m_buildPipelineThread != nullptr;
+		case StudioMode::Workspace:
+		case StudioMode::Settings:
+			return false;
+		}
+		return false;
+	};
+
 	for (auto it = m_workspaceTiles.cbegin(); it != m_workspaceTiles.cend(); ++it) {
+		const auto mode = static_cast<StudioMode>(it.key());
 		if (PageHeader* header = m_pageHeaders.value(it.key(), nullptr)) {
 			it.value()->setDetail(header->subtitleLabel()->fullText());
+		}
+		it.value()->setActiveContent(isSurfaceActive(mode));
+		if (m_commands) {
+			if (QAction* action = m_commands->action(modeCommandId(mode))) {
+				it.value()->setShortcutHint(action->shortcut().toString(QKeySequence::NativeText));
+			}
 		}
 	}
 }
@@ -21831,6 +22350,13 @@ void ApplicationShell::openWorkspaceRow(const QListWidgetItem* item)
 	}
 	// A row that suggests a fix runs it (an unindexed game, a first change).
 	if (const QString command = item->data(Qt::UserRole + 40).toString(); !command.isEmpty()) {
+		if (command == QLatin1String("build.toolchain")) {
+			setMode(StudioMode::Build);
+			if (m_buildSections) {
+				m_buildSections->setCurrentIndex(1);
+			}
+			return;
+		}
 		if (QAction* action = m_commands->action(command)) {
 			action->trigger();
 			return;

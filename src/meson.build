@@ -879,6 +879,7 @@ app_sources = files(
   'app/sound_generation_dialog.cpp',
   'app/texture_generation_dialog.cpp',
   'app/workspace_actions.cpp',
+  'app/workspace_widgets.cpp',
   'app/level_scene_panel.cpp',
   'app/level_object_model.cpp',
   'app/level_object_list.cpp',
@@ -1393,6 +1394,7 @@ app_moc_headers = files(
   'app/studio_widgets.h',
   'app/syntax_highlight.h',
   'app/tile_grid.h',
+  'app/workspace_widgets.h',
 )
 
 app_moc_sources = qt6.preprocess(

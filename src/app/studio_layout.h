@@ -368,6 +368,9 @@ public:
 	// The width a column needs, for items whose own size hints say little
 	// (cards around lists); by default each item's preferred width decides.
 	void setColumnWidth(int width);
+	// Distributes items evenly across rows and spans them cleanly edge-to-edge
+	// so grids like 9 tiles never leave a single-item orphan row.
+	void setBalanceLastRow(bool enabled);
 	[[nodiscard]] int columns() const;
 	[[nodiscard]] QSize minimumSizeHint() const override;
 
@@ -384,6 +387,7 @@ private:
 	int m_columnWidth = 0;
 	int m_maximumColumns = 1;
 	int m_columns = 0;
+	bool m_balanceLastRow = false;
 };
 
 // Rounded panel with a title row (title, meta text, header widgets) and a body.
@@ -484,6 +488,10 @@ public:
 
 	void setDetail(const QString& detail);
 	[[nodiscard]] QString detail() const;
+	void setActiveContent(bool active);
+	[[nodiscard]] bool isActiveContent() const;
+	void setShortcutHint(const QString& shortcut);
+	[[nodiscard]] QString shortcutHint() const;
 
 	[[nodiscard]] QSize sizeHint() const override;
 	[[nodiscard]] QSize minimumSizeHint() const override;
@@ -499,6 +507,8 @@ private:
 	QString m_iconName;
 	QString m_detail;
 	QString m_baseToolTip;
+	QString m_shortcutHint;
+	bool m_activeContent = false;
 };
 
 // The menus as they sit in the studio bar. QMenuBar measures its preferred

@@ -1326,6 +1326,21 @@ void CollapsibleDrawer::setBadge(const QString& badge)
 	m_badge->setVisible(!badge.trimmed().isEmpty());
 }
 
+void CollapsibleDrawer::setCardStyle(bool cardStyle)
+{
+	m_cardStyle = cardStyle;
+	setAttribute(Qt::WA_StyledBackground, cardStyle);
+	setProperty("cardDrawer", cardStyle);
+	m_bar->setProperty("cardDrawer", cardStyle);
+	m_bar->setProperty("expanded", m_expanded);
+	if (m_barLayout) {
+		m_barLayout->setContentsMargins(cardStyle ? 10 : 8, cardStyle ? 6 : 2, cardStyle ? 10 : 8, cardStyle ? 6 : 2);
+	}
+	repolishWidget(this);
+	repolishWidget(m_bar);
+	updateGeometry();
+}
+
 void CollapsibleDrawer::addHeaderWidget(QWidget* widget)
 {
 	if (widget) {
@@ -1347,20 +1362,30 @@ void CollapsibleDrawer::setExpanded(bool expanded)
 		m_preferredHeight = height();
 	}
 	m_expanded = expanded;
+	m_bar->setProperty("expanded", expanded);
+	if (m_cardStyle) {
+		repolishWidget(m_bar);
+	}
 	if (m_body) {
 		m_body->setVisible(expanded);
 	}
 	setSizePolicy(QSizePolicy::Expanding, expanded ? QSizePolicy::Preferred : QSizePolicy::Fixed);
 	if (!expanded) {
-		const int barH = std::max(26, m_bar->sizeHint().height());
-		setMinimumHeight(barH);
-		setMaximumHeight(barH);
+		if (m_splitter) {
+			const int barH = std::max(26, m_bar->sizeHint().height());
+			setMinimumHeight(barH);
+			setMaximumHeight(barH);
+		} else {
+			setMinimumHeight(0);
+			setMaximumHeight(QWIDGETSIZE_MAX);
+		}
 	} else {
 		setMinimumHeight(m_splitter ? std::max(100, m_bar->sizeHint().height() + 72) : 0);
 		setMaximumHeight(QWIDGETSIZE_MAX);
 	}
 	refreshToggleIcon();
 	syncSplitterSizes();
+	updateGeometry();
 	emit expandedChanged(expanded);
 }
 
@@ -1380,6 +1405,19 @@ void CollapsibleDrawer::resizeEvent(QResizeEvent* event)
 	QWidget::resizeEvent(event);
 	if (m_expanded && !m_syncing && height() > m_bar->sizeHint().height() + 36) {
 		m_preferredHeight = height();
+	}
+}
+
+void CollapsibleDrawer::changeEvent(QEvent* event)
+{
+	QWidget::changeEvent(event);
+	if (event->type() == QEvent::LayoutDirectionChange || event->type() == QEvent::StyleChange || event->type() == QEvent::FontChange) {
+		refreshToggleIcon();
+		if (!m_expanded && m_splitter) {
+			const int barH = std::max(26, m_bar->sizeHint().height());
+			setMinimumHeight(barH);
+			setMaximumHeight(barH);
+		}
 	}
 }
 
@@ -1415,7 +1453,8 @@ void CollapsibleDrawer::syncSplitterSizes()
 
 void CollapsibleDrawer::refreshToggleIcon()
 {
-	m_toggle->setIcon(studioIcon(m_expanded ? QStringLiteral("chevron-down") : QStringLiteral("chevron-right")));
+	const QString collapsedGlyph = layoutDirection() == Qt::RightToLeft ? QStringLiteral("chevron-left") : QStringLiteral("chevron-right");
+	m_toggle->setIcon(studioIcon(m_expanded ? QStringLiteral("chevron-down") : collapsedGlyph));
 }
 
 // ---------------------------------------------------------------------------

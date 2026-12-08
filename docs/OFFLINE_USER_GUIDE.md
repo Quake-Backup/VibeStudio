@@ -887,7 +887,7 @@ and choose **Navigation**: **Collapse to icons automatically** (the default),
 
 | Page | What it's for | Learn more |
 | --- | --- | --- |
-| **Workspace** (<kbd>Ctrl</kbd>+<kbd>1</kbd>) | Project health and problems, search, recent projects, game installations and AI proposals, plus tiles that say what each work page holds | [Projects](manual/projects.md) |
+| **Workspace** (<kbd>Ctrl</kbd>+<kbd>1</kbd>) | Project readiness, health problems, search, recent projects, game installations, recent activity and local AI proposals, plus live tiles that say what each work page holds | [Projects](manual/projects.md) |
 | **Levels** (<kbd>Ctrl</kbd>+<kbd>2</kbd>) | Open, edit and save Doom and Quake-family maps | [Level editing](manual/levels.md) |
 | **Models** (<kbd>Ctrl</kbd>+<kbd>3</kbd>) | MDL, MD2 and MD3 models: previews, mesh editing, props and assemblies | [Models](manual/models.md) |
 | **Textures** (<kbd>Ctrl</kbd>+<kbd>4</kbd>) | Textures, sprites and palettes, and the Texture Editor | [Textures](manual/textures.md) |
@@ -1018,8 +1018,9 @@ page they work on. **Change Keys…** gives a command keys of your own, and
   **Recover Maps…**, **Recover Packages…**, **Recover Audio…** and
   **Recover Text Documents…** restore it.
 - To save your open project, package, map and code tabs to come back to later,
-  choose **File** > **Save Workspace As…**; **File** > **Open Workspace…**
-  restores them.
+  choose **Save Workspace As…** from the **Workspace** button in the Workspace
+  header or **File** > **Save Workspace As…**; **Open Workspace…** restores
+  them.
 
 ### Learn more
 
@@ -1045,28 +1046,37 @@ across the project, and save your place as a workspace file.
 The Workspace page is the studio's start page. Choose **Workspace** on the left rail or press
 <kbd>Ctrl</kbd>+<kbd>1</kbd>. On macOS, press <kbd>Cmd</kbd> wherever this page says <kbd>Ctrl</kbd>.
 
-- The page header holds **Open Project**, **Browse Assets** (opens the current project folder on
-  the Packages page), **Initialize Manifest** and **Detect Installs**, and shows the active
-  `.slopworkspace` file and Git branch or linked worktree when applicable.
-- A tile for each work page, from **Levels** to **Build**, says what that page holds now, such as the
-  open map with its entity and brush counts. Select a tile to go to its page.
-- **Project Health** collects the open project's state in five tabs (see the table below).
-- **Recent Projects** and **Game Installations** list the folders and games SlopStudio remembers.
-- **Releases** shows the project's unreleased changes and latest releases, with **Record Change…** and
-  **Package and Release…**. See [Package and release](manual/releases.md).
-- **Workspace Details** shows the manifest, active workspace file, Git worktree status and health
-  details of the open or selected project.
-- **Recent Activity** charts recent tasks with their state and duration, those of earlier sessions
-  included. Select one from this session to see its full log in the Activity Center; a task from an
-  earlier session keeps its result, not its log.
+- The page header shows the open project and Git branch or linked worktree, with a **Workspace**
+  popover (for `.slopworkspace` files, **Initialize Manifest**, **Copy Manifest**, and **Close
+  Project**), **Browse Assets** (opens the current project folder on the Packages page), and
+  **Open Project**.
+- Directly beneath the header sits the project readiness banner. When a project is open it pairs a
+  circular readiness ring and status badge with a single quick-fix action (such as **Initialize
+  Manifest**, **Detect Installs**, or **Index Assets**); when no project is open it offers
+  **Open Workspace…**, **Open Package…**, and **Open Map…**.
+- A balanced two-row strip of tiles, from **Levels** to **Build**, says what each work page holds
+  now (such as the open map with its entity and brush counts) and highlights surfaces that hold
+  active content. Select a tile to go to its page.
+- **Project Health** collects the open project's state in four tabs (see the table below), with
+  clickable action pills on every row in **Problems**.
+- **Recent Activity** sits below **Project Health** and switches between its duration **Chart** and
+  event **Log** right in its header, with a shortcut to open the full Activity Center. Selecting a
+  task from this session shows its log in the Activity Center; a task from an earlier session keeps
+  its result, not its log.
+- **Workspace Details** (manifest, active workspace file, Git worktree and health details) and
+  **Assistant Proposals** (staged local AI proposals, which auto-expand when a proposal arrives)
+  sit in collapsible drawers at the foot of the left column so health and activity stay above the
+  fold.
+- **Recent Projects**, **Game Installations** (with **Add**, **Detect**, **Use**, **Index Assets**,
+  **Remove**, and the **Allow test maps in selected installation** toggle), and **Releases** sit in
+  the right column. See [Package and release](manual/releases.md).
 
 | Tab | What it shows |
 | --- | --- |
-| **Problems** | Health warnings and the next step for each. Press <kbd>Enter</kbd> on a row to open the file it names or run its suggested fix, such as initialising the manifest, opening a package or indexing game assets. |
+| **Problems** | Health warnings and the next step for each, with an inline action pill. Press <kbd>Enter</kbd> or activate a row to open the file it names, jump to **Build** > **Toolchain**, or run its suggested fix (such as initialising the manifest, detecting installations or indexing game assets). |
 | **Search** | Project files and entries of the open package whose path contains what you type, skipping build, temporary, release output and `.slopstudio` folders. **Reveal** opens the containing folder; **Copy Path** copies the project or package path. |
 | **Changes** | Branch, linked-worktree status and project-scoped Git changes (staged, modified, untracked, renamed or conflicted), loaded in the background when Git is installed, plus clickable **Switch to worktree** rows for sibling Git worktrees. |
 | **Graph** | A list of how the project links to its manifest, active workspace, Git worktree, folders, game installation and compilers. |
-| **Timeline** | Recent project, package, setup and task events. |
 
 ### Open a project
 
@@ -1092,8 +1102,9 @@ The project manifest is the file `.slopstudio/project.json` inside the project f
 project's game and folders, its game installation, compiler paths, release settings and per-project
 settings. The Workspace, Build and release pages and the command line read it.
 
-To create or refresh it, open the project and choose **Initialize Manifest** on the Workspace header,
-or **File** > **Initialize Project Manifest** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>I</kbd>). A new
+To create or refresh it, open the project and choose **Initialize Manifest** from the **Workspace**
+popover in the header (or the readiness banner's quick action), or **File** > **Initialize Project
+Manifest** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>I</kbd>). A new
 manifest treats the whole project folder as source, uses `build` as the output folder and keeps
 temporary files in `.slopstudio/tmp`. Saving the manifest also writes `.slopstudio/.gitignore` if
 none exists yet, so temporary caches, compiler run logs, backups and staged AI copies stay out of
@@ -1218,15 +1229,15 @@ permission.
 
 #### Detect Steam and GOG games
 
-1. Choose **Detect Installs** on the Workspace header, or **Project** > **Detect Game Installations**
-   (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd>).
+1. Choose **Detect** in **Game Installations** (or the readiness banner's quick action), or
+   **Project** > **Detect Game Installations** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd>).
    Candidates appear under **Detected candidates** in **Game Installations**, with their store and a
    match percentage.
-2. Select a candidate and choose **Import Detected**.
+2. Select a candidate and choose **Import Detected** (shown whenever candidates are ready).
    The candidate is saved as a read-only profile.
 
 The scan runs in the background as a **Detect Game Installations** task in **Activity**, and the
-studio stays usable while it reads the library folders. **Detect Installs** is unavailable until the
+studio stays usable while it reads the library folders. **Detect** is unavailable until the
 scan ends. To stop it, select the task and choose **Cancel**, or use **Cancel Running Task**; a
 cancelled scan leaves the list of candidates as it was.
 

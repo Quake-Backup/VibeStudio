@@ -1010,8 +1010,8 @@ QLabel#pageTitle { font-size: @titlePt; font-weight: 600; color: @text; }
 QLabel#pageSubtitle { color: @textMuted; }
 QFrame#pageHeaderDivider { background: @border; min-width: 1px; max-width: 1px; border: none; margin: 0px; }
 
-QFrame#card, QFrame#modulePanel, QFrame#setupPanel, QFrame#preferencesPanel { background: @panel; border: @bw solid @borderSubtle; border-radius: @radius; }
-QLabel#cardTitle { font-size: @headingPt; font-weight: 600; color: @text; }
+QFrame#card, QFrame#modulePanel, QFrame#setupPanel, QFrame#preferencesPanel, QFrame#workspaceHealthBanner { background: @panel; border: @bw solid @borderSubtle; border-radius: @radius; }
+QLabel#cardTitle, QLabel#workspaceHealthTitle { font-size: @headingPt; font-weight: 600; color: @text; }
 QLabel#cardMeta, QLabel#panelMeta, QLabel#moduleMeta, QLabel#appSubtitle, QLabel#fieldHint, QLabel#settingsNoMatch { color: @textMuted; }
 QLabel#sectionLabel { color: @textMuted; font-size: @smallPt; font-weight: 700; }
 QLabel#appTitle { font-size: @displayPt; font-weight: 700; color: @text; }
@@ -1075,9 +1075,9 @@ QToolButton[segment="true"]:checked { background: @accentSubtle; color: @selecti
 QToolButton[segmentPosition="first"] { border-top-left-radius: @radiusSmall; border-bottom-left-radius: @radiusSmall; }
 QToolButton[segmentPosition="last"] { border-top-right-radius: @radiusSmall; border-bottom-right-radius: @radiusSmall; }
 QToolButton[segmentPosition="only"] { border-radius: @radiusSmall; }
-QToolButton#mapContextPill { background: @input; color: @text; border: @bw solid @border; border-radius: @radiusSmall; padding: 2px 8px; }
-QToolButton#mapContextPill:hover { background: @panelRaised; border-color: @borderStrong; }
-QToolButton#mapContextPill:checked { background: @accentSubtle; border-color: @accent; color: @selectionText; }
+QToolButton#mapContextPill, QToolButton#workspaceContextPill { background: @input; color: @text; border: @bw solid @border; border-radius: @radiusSmall; padding: 2px 8px; }
+QToolButton#mapContextPill:hover, QToolButton#workspaceContextPill:hover { background: @panelRaised; border-color: @borderStrong; }
+QToolButton#mapContextPill:checked, QToolButton#workspaceContextPill:checked { background: @accentSubtle; border-color: @accent; color: @selectionText; }
 
 QLineEdit, QAbstractSpinBox { background: @input; color: @text; border: @bw solid @border; border-radius: @radiusSmall; padding: @padV 8px; min-height: @controlContent; selection-background-color: @accent; selection-color: @accentText; }
 QAbstractSpinBox[axis="x"] { border-left: 3px solid @danger; padding-left: 5px; padding-right: 4px; }
@@ -1243,9 +1243,13 @@ QFrame#levelLastOperationCard { background: @panel; border: @bw solid @borderStr
 QToolButton#levelLastOperationToggle { background: transparent; color: @text; border: none; font-weight: 600; padding: 2px 4px; text-align: left; }
 QToolButton#levelLastOperationToggle:hover { background: @panelRaised; border-radius: @radiusSmall; }
 QLabel#levelLastOperationStatus[operationState="failed"] { color: @danger; }
+QWidget#collapsibleDrawer[cardDrawer="true"] { background: @panel; border: @bw solid @borderSubtle; border-radius: @radius; }
 QWidget#collapsibleDrawerBar { background: @appBackground; border-top: 1px solid @borderSubtle; border-bottom: 1px solid @borderSubtle; }
+QWidget#collapsibleDrawerBar[cardDrawer="true"] { background: transparent; border: none; border-radius: @radius; }
+QWidget#collapsibleDrawerBar[cardDrawer="true"][expanded="true"] { border-bottom: 1px solid @borderSubtle; border-bottom-left-radius: 0px; border-bottom-right-radius: 0px; }
 QToolButton#collapsibleDrawerToggle { background: transparent; color: @textMuted; border: @bw solid transparent; border-radius: @radiusSmall; padding: 2px 6px; font-weight: 600; }
 QToolButton#collapsibleDrawerToggle:hover { background: @panelRaised; color: @text; }
+QWidget#collapsibleDrawerBar[cardDrawer="true"] QToolButton#collapsibleDrawerToggle { color: @text; }
 QToolButton#commandSearchButton { background: @input; color: @textMuted; border: @bw solid @borderSubtle; border-radius: @radius; padding: 3px 8px 3px 10px; text-align: left; }
 QToolButton#commandSearchButton:hover { background: @rowHover; border-color: @border; color: @text; }
 QToolButton#commandSearchButton:focus { border: @fw solid @focus; }
