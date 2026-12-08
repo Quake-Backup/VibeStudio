@@ -118,6 +118,10 @@ QVector<GameDetectionHint> gameDetectionHints()
 				QStringLiteral("glquake.exe"),
 				QStringLiteral("ironwail.exe"),
 				QStringLiteral("quakespasm.exe"),
+				QStringLiteral("quake_x64_steam.exe"),
+				QStringLiteral("quake_x64_gog.exe"),
+				QStringLiteral("quake_x64_egs.exe"),
+				QStringLiteral("quake_x64.exe"),
 				QStringLiteral("quake"),
 				QStringLiteral("ironwail"),
 				QStringLiteral("quakespasm"),
@@ -128,6 +132,7 @@ QVector<GameDetectionHint> gameDetectionHints()
 			{
 				QStringLiteral("Quake 2"),
 				QStringLiteral("Quake II"),
+				QStringLiteral("Quake II Enhanced"),
 				QStringLiteral("Quake II RTX"),
 				QStringLiteral("quake2"),
 			},
@@ -135,9 +140,15 @@ QVector<GameDetectionHint> gameDetectionHints()
 				QStringLiteral("quake2.exe"),
 				QStringLiteral("q2pro.exe"),
 				QStringLiteral("yquake2.exe"),
+				QStringLiteral("quake2ex_steam.exe"),
+				QStringLiteral("quake2ex_gog.exe"),
+				QStringLiteral("quake2ex_egs.exe"),
+				QStringLiteral("quake2ex.exe"),
+				QStringLiteral("q2rtx.exe"),
 				QStringLiteral("quake2"),
 				QStringLiteral("q2pro"),
 				QStringLiteral("yquake2"),
+				QStringLiteral("q2rtx"),
 			},
 		},
 		{
@@ -838,6 +849,34 @@ QVector<GameInstallationDetectionCandidate> candidatesForDirectory(const QString
 		}
 		candidates.push_back(candidate);
 	}
+
+	// Steam ships the 2021 Quake and 2023 Quake II re-releases inside a
+	// `rerelease/` subfolder beside the classic installation, with their own
+	// base packages (such as `rerelease/baseq2/pak0.pak`) and executables.
+	if (rootInfo.fileName().compare(QStringLiteral("rerelease"), Qt::CaseInsensitive) != 0) {
+		const QString rereleaseDir = existingChildDirectory(rootInfo.absoluteFilePath(), QStringLiteral("rerelease"), listings);
+		if (!rereleaseDir.isEmpty()) {
+			const QVector<GameInstallationDetectionCandidate> subCandidates = candidatesForDirectory(rereleaseDir, sourceId, sourceName, listings);
+			for (GameInstallationDetectionCandidate sub : subCandidates) {
+				if (sub.matchedPaths.isEmpty()) {
+					continue;
+				}
+				const QString parentBaseName = defaultGameInstallationDisplayName(rootInfo.absoluteFilePath(), sub.profile.gameKey);
+				sub.profile.displayName = QStringLiteral("%1 (%2) (%3)").arg(
+					parentBaseName,
+					QCoreApplication::translate("SlopStudioGameInstallation", "Rerelease"),
+					sourceName);
+				const bool parentMatched = std::any_of(matches.cbegin(), matches.cend(), [&sub](const HintMatch& match) {
+					return match.definition.gameKey == sub.profile.gameKey && match.nameStrength > 0;
+				});
+				if (parentMatched) {
+					sub.confidencePercent = std::max(sub.confidencePercent, 96);
+				}
+				candidates.push_back(std::move(sub));
+			}
+		}
+	}
+
 	return candidates;
 }
 
@@ -1053,6 +1092,7 @@ QVector<GameDefinition> knownGameDefinitions()
 			GameEngineFamily::IdTech2,
 			{
 				QStringLiteral("id1/pak0.pak"),
+				QStringLiteral("id1/pak1.pak"),
 			},
 			QStringLiteral("quake"),
 			QStringLiteral("slopmap2"),
@@ -1064,6 +1104,8 @@ QVector<GameDefinition> knownGameDefinitions()
 			GameEngineFamily::IdTech2,
 			{
 				QStringLiteral("baseq2/pak0.pak"),
+				QStringLiteral("baseq2/pak1.pak"),
+				QStringLiteral("baseq2/pak2.pak"),
 			},
 			QStringLiteral("quake2"),
 			QStringLiteral("slopmap2"),

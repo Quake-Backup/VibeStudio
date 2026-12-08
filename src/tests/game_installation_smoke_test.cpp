@@ -359,5 +359,64 @@ int main()
 		return fail("Expected a manual Doom 3 profile to normalise to idTech4 and validate cleanly.");
 	}
 
+	// Quake II classic + Steam rerelease/ subfolder + GOG Enhanced + multi-PAK detection.
+	QTemporaryDir q2Dir;
+	if (!q2Dir.isValid()) {
+		return fail("Expected temporary Quake II directory.");
+	}
+	QDir q2Root(q2Dir.path());
+	const auto makeQ2Files = [&q2Root](const QStringList& files) {
+		for (const QString& file : files) {
+			if (!q2Root.mkpath(QFileInfo(file).path()) || !writeFile(q2Root.filePath(file))) {
+				return false;
+			}
+		}
+		return true;
+	};
+	if (!makeQ2Files({
+			QStringLiteral("steamapps/common/Quake 2/quake2.exe"),
+			QStringLiteral("steamapps/common/Quake 2/baseq2/pak0.pak"),
+			QStringLiteral("steamapps/common/Quake 2/baseq2/pak1.pak"),
+			QStringLiteral("steamapps/common/Quake 2/baseq2/pak2.pak"),
+			QStringLiteral("steamapps/common/Quake 2/rerelease/quake2ex_steam.exe"),
+			QStringLiteral("steamapps/common/Quake 2/rerelease/baseq2/pak0.pak"),
+			QStringLiteral("steamapps/common/Quake II RTX/q2rtx.exe"),
+			QStringLiteral("steamapps/common/Quake II RTX/baseq2/pak0.pak"),
+			QStringLiteral("gog/Quake II Enhanced/quake2ex_gog.exe"),
+			QStringLiteral("gog/Quake II Enhanced/baseq2/pak0.pak"),
+		})) {
+		return fail("Expected Quake II classic, rerelease, RTX and GOG Enhanced fixtures.");
+	}
+	const QVector<slopstudio::GameInstallationDetectionCandidate> q2Steam = slopstudio::detectSteamGameInstallations({q2Dir.path()});
+	const QString q2ClassicRoot = q2Root.filePath(QStringLiteral("steamapps/common/Quake 2"));
+	const QString q2RereleaseRoot = q2Root.filePath(QStringLiteral("steamapps/common/Quake 2/rerelease"));
+	const QString q2RtxRoot = q2Root.filePath(QStringLiteral("steamapps/common/Quake II RTX"));
+	const slopstudio::GameInstallationDetectionCandidate* q2Classic = candidateAt(q2Steam, q2ClassicRoot);
+	const slopstudio::GameInstallationDetectionCandidate* q2Rerelease = candidateAt(q2Steam, q2RereleaseRoot);
+	const slopstudio::GameInstallationDetectionCandidate* q2Rtx = candidateAt(q2Steam, q2RtxRoot);
+	if (!q2Classic || q2Classic->profile.gameKey != QStringLiteral("quake2")
+		|| q2Classic->profile.basePackagePaths.size() != 3
+		|| QFileInfo(q2Classic->profile.executablePath).fileName().compare(QStringLiteral("quake2.exe"), Qt::CaseInsensitive) != 0) {
+		return fail("Expected classic Steam Quake II with pak0/pak1/pak2 and quake2.exe.");
+	}
+	if (!q2Rerelease || q2Rerelease->profile.gameKey != QStringLiteral("quake2")
+		|| q2Rerelease->confidencePercent < 90
+		|| q2Rerelease->profile.basePackagePaths.size() != 1
+		|| QFileInfo(q2Rerelease->profile.executablePath).fileName().compare(QStringLiteral("quake2ex_steam.exe"), Qt::CaseInsensitive) != 0
+		|| !q2Rerelease->profile.displayName.contains(QStringLiteral("Rerelease"))) {
+		return fail("Expected Steam Quake II rerelease/ subfolder to be detected with quake2ex_steam.exe and its baseq2/pak0.pak.");
+	}
+	if (!q2Rtx || QFileInfo(q2Rtx->profile.executablePath).fileName().compare(QStringLiteral("q2rtx.exe"), Qt::CaseInsensitive) != 0
+		|| !q2Rtx->warnings.isEmpty()) {
+		return fail("Expected Quake II RTX to detect q2rtx.exe without warnings.");
+	}
+	const QVector<slopstudio::GameInstallationDetectionCandidate> q2Gog = slopstudio::detectGogGameInstallations({q2Root.filePath(QStringLiteral("gog"))});
+	const slopstudio::GameInstallationDetectionCandidate* q2GogEnhanced = candidateAt(q2Gog, q2Root.filePath(QStringLiteral("gog/Quake II Enhanced")));
+	if (!q2GogEnhanced || q2GogEnhanced->profile.gameKey != QStringLiteral("quake2")
+		|| QFileInfo(q2GogEnhanced->profile.executablePath).fileName().compare(QStringLiteral("quake2ex_gog.exe"), Qt::CaseInsensitive) != 0
+		|| !q2GogEnhanced->warnings.isEmpty()) {
+		return fail("Expected GOG Quake II Enhanced to detect quake2ex_gog.exe without warnings.");
+	}
+
 	return EXIT_SUCCESS;
 }

@@ -399,6 +399,7 @@ release is cut; [docs/RELEASING.md](docs/RELEASING.md) explains how.
 
 ### Fixed
 
+- **Game installations:** Detect Steam `rerelease/` installations for Quake Enhanced and Quake II Enhanced alongside classic installations, recognise Enhanced and RTX executables (`quake_x64_*.exe`, `quake2ex_*.exe`, `q2rtx.exe`), and include stock `id1/pak1.pak` and `baseq2/pak1.pak`–`pak2.pak` archives in detected base package stacks.
 - **Accessibility & UI:** Fixed High-Contrast WCAG AA text contrast on checked filter, angle, and shape chips (`selectionText`), mirrored split-button and RGB axis-stripe borders for right-to-left layouts, preserved wrapped `WrappingActionButton` heights inside `QFormLayout` at 200% text scale, wrapped Workspace **Recent Projects**, **Game Installations**, and **Releases** lists without horizontal clipping, escaped `&` titles in `CollapsibleDrawer`, and drew Audio Waveform selection borders as independent edges so partial playhead repaints match full repaints pixel-for-pixel at all scales.
 - **Accessibility and languages:** In right-to-left languages the Activity, Inspector and Assistant panels open on the left, across the page from the navigation rail, and keep the side of the page you gave them when you switch language.
 - **Accessibility and languages:** In right-to-left languages, the navigation rail's pin and page icons now mirror their left-to-right places, folded or open, instead of sitting up to 4 pixels nearer the window's edge.
