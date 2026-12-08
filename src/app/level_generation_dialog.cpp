@@ -1,5 +1,6 @@
 #include "app/level_generation_dialog.h"
 
+#include "app/ui_primitives.h"
 #include "core/level_mapgen.h"
 #include "core/studio_settings.h"
 
@@ -8,7 +9,6 @@
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFileDialog>
-#include <QFontDatabase>
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
@@ -293,11 +293,11 @@ LevelGenerationDialog::LevelGenerationDialog(QWidget* parent, LevelGenerationDia
 	m_planText = readOnlyText(QStringLiteral("levelGenerationPlan"), tr("Level plan"));
 	m_notesText = readOnlyText(QStringLiteral("levelGenerationNotes"), tr("Notes and warnings"));
 	m_mapText = readOnlyText(QStringLiteral("levelGenerationMapText"), tr("Generated map text"));
-	m_mapText->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+	m_mapText->setFont(studioMonospaceFont());
 	m_mapText->setLineWrapMode(QPlainTextEdit::NoWrap);
 	m_analysisText = readOnlyText(QStringLiteral("levelGenerationAnalysis"), tr("Navigation, visibility, lighting, and quality analysis"));
 	m_reportText = readOnlyText(QStringLiteral("levelGenerationReport"), tr("Quake-MapGen report"));
-	m_reportText->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+	m_reportText->setFont(studioMonospaceFont());
 	m_reportText->setLineWrapMode(QPlainTextEdit::NoWrap);
 	m_detailTabs->addTab(m_planText, tr("Plan"));
 	m_detailTabs->addTab(m_notesText, tr("Notes"));
@@ -810,7 +810,7 @@ void LevelGenerationDialog::showRequestPreview()
 	explanation->setWordWrap(true);
 	layout->addWidget(explanation);
 	auto* text = readOnlyText(QStringLiteral("levelGenerationRequestText"), tr("The plan request"));
-	text->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+	text->setFont(studioMonospaceFont());
 	text->setPlainText(built ? describeAiHttpRequest(http) : QString());
 	layout->addWidget(text, 1);
 	auto* raw = new QCheckBox(tr("Show the raw JSON"));

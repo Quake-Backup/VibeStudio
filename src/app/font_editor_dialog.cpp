@@ -695,7 +695,7 @@ SidebarPage* FontEditorDialog::buildGeneratePage()
 			if (chosen >= 0) { break; }
 		}
 		if (chosen < 0) {
-			chosen = m_genFamilyCombo->findText(QFontDatabase::systemFont(QFontDatabase::GeneralFont).family(), Qt::MatchFixedString);
+			chosen = m_genFamilyCombo->findText(font().family(), Qt::MatchFixedString);
 		}
 		if (chosen >= 0) {
 			m_genFamilyCombo->setCurrentIndex(chosen);

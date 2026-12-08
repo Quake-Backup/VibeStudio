@@ -408,6 +408,24 @@ RestartRequest& restartRequest()
 
 void configureHighDpiBehavior()
 {
+#if defined(Q_OS_WIN)
+	// Qt's offscreen and minimal platform plugins scan QT_QPA_FONTDIR during
+	// QApplication construction; point it at Windows' Fonts folder when a
+	// headless run did not set one explicitly.
+	if (qEnvironmentVariableIsEmpty("QT_QPA_FONTDIR")) {
+		const QString platform = qEnvironmentVariable("QT_QPA_PLATFORM");
+		if (platform.contains(QLatin1String("offscreen"), Qt::CaseInsensitive)
+			|| platform.contains(QLatin1String("minimal"), Qt::CaseInsensitive)) {
+			const QString systemRoot = qEnvironmentVariable("SystemRoot");
+			if (!systemRoot.isEmpty()) {
+				const QString fontsDir = QDir(systemRoot).filePath(QStringLiteral("Fonts"));
+				if (QDir(fontsDir).exists()) {
+					qputenv("QT_QPA_FONTDIR", fontsDir.toLocal8Bit());
+				}
+			}
+		}
+	}
+#endif
 	// Qt 6 always enables high-DPI scaling; what still matters for painted
 	// surfaces is the rounding policy. PassThrough keeps fractional scale
 	// factors (150%, 175%) exact so QPainter geometry, hit-testing, and

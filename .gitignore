@@ -67,3 +67,4 @@ src/mapgen/out/
 /external/ai/ggml/
 /external/ai/ggml-work/
 /samples
+.agents/temp/

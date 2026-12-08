@@ -1,5 +1,6 @@
 #include "app/texture_generation_dialog.h"
 
+#include "app/ui_primitives.h"
 #include "core/studio_settings.h"
 
 #include <QBuffer>
@@ -9,7 +10,6 @@
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
-#include <QFontDatabase>
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
@@ -799,7 +799,7 @@ void TextureGenerationDialog::showRequestPreview()
 	text->setObjectName(QStringLiteral("textureGenerationRequestText"));
 	text->setAccessibleName(tr("The image request"));
 	text->setReadOnly(true);
-	text->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+	text->setFont(studioMonospaceFont());
 	text->setPlainText(built ? describeAiHttpRequest(http) : QString());
 	layout->addWidget(text, 1);
 	auto* raw = new QCheckBox(tr("Show the raw request"));

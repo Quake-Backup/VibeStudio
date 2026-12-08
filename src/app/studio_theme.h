@@ -112,6 +112,16 @@ inline constexpr int kRailPinPadding = 6;
 [[nodiscard]] QPalette studioPalette(const StudioThemeTokens& tokens);
 [[nodiscard]] QString studioStyleSheet(const StudioThemeTokens& tokens);
 
+// The offscreen and minimal QPA plugins have no system UI typeface: Qt's
+// FreeType font database leaves the default font as an unresolved fallback
+// ("Sans Serif"), which resolves to the first alphabetical .ttf in
+// QT_QPA_FONTDIR (on Windows, the narrow display face "Agency FB"), and omits
+// TrueType collections (.ttc). Calling this replaces an unresolved headless
+// default font with an installed sans-serif UI face (and, when
+// loadTrueTypeCollections is true, registers any *.ttc collections in
+// QT_QPA_FONTDIR for CJK and Indic snapshots). No-op on native desktops.
+void ensureStudioPlatformFonts(bool loadTrueTypeCollections = false);
+
 // Installs the Fusion style (the only built-in style that honours a custom
 // palette identically on Windows, macOS, and Linux), the palette, the base
 // font size, and the stylesheet on the whole application, then records the

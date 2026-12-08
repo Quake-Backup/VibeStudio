@@ -910,13 +910,16 @@ QImage renderSfntSpecimen(const QByteArray& bytes, const SfntFontInfo& info)
 	painter.fillRect(QRect(0, 0, image.width(), 54), QColor(34, 38, 46));
 	painter.fillRect(QRect(0, 52, image.width(), 2), QColor(232, 132, 26));
 
-	QFont headerFont(loadedFamily.isEmpty() ? QStringLiteral("Sans Serif") : loadedFamily, 15, QFont::DemiBold);
+	const QString fallbackFamily = !QGuiApplication::font().family().isEmpty()
+		? QGuiApplication::font().family()
+		: QStringLiteral("Sans Serif");
+	QFont headerFont(loadedFamily.isEmpty() ? fallbackFamily : loadedFamily, 15, QFont::DemiBold);
 	painter.setFont(headerFont);
 	painter.setPen(QColor(242, 244, 248));
 	const QString title = !info.fullName.isEmpty() ? info.fullName : (!info.family.isEmpty() ? info.family : info.formatName);
 	painter.drawText(QRect(20, 8, image.width() - 40, 38), Qt::AlignVCenter | Qt::AlignLeft, title);
 
-	QFont sampleFont(loadedFamily.isEmpty() ? QStringLiteral("Sans Serif") : loadedFamily);
+	QFont sampleFont(loadedFamily.isEmpty() ? fallbackFamily : loadedFamily);
 	painter.setPen(QColor(228, 232, 240));
 	int y = 84;
 	for (const int pt : {22, 16, 12}) {

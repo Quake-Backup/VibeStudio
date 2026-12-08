@@ -16,8 +16,6 @@
 
 #include <QApplication>
 #include <QCoreApplication>
-#include <QFont>
-#include <QFontDatabase>
 #include <QGuiApplication>
 #include <QString>
 #include <QStringList>
@@ -347,28 +345,10 @@ int main(int argc, char** argv)
 	QApplication::setWindowIcon(slopstudio::studioApplicationIcon());
 	slopstudio::installSessionLogging();
 
-	// The offscreen platform (CI self-test, documentation snapshots) has no
-	// system UI font, so pick a real one when it is installed.
-	if (QGuiApplication::platformName() == QStringLiteral("offscreen")) {
-		// Its font database reads only .ttf, .otf, and Type 1 files from
-		// QT_QPA_FONTDIR, leaving out TrueType collections, which is where
-		// Windows keeps its Chinese, Japanese, and Indic interface fonts.
-		const QString fontDirectory = qEnvironmentVariable("QT_QPA_FONTDIR");
-		if (!fontDirectory.isEmpty()) {
-			const QFileInfoList collections = QDir(fontDirectory).entryInfoList({QStringLiteral("*.ttc")}, QDir::Files);
-			for (const QFileInfo& collection : collections) {
-				QFontDatabase::addApplicationFont(collection.absoluteFilePath());
-			}
-		}
-		for (const QString& family : {QStringLiteral("Segoe UI"), QStringLiteral("Helvetica Neue"), QStringLiteral("Noto Sans"), QStringLiteral("DejaVu Sans")}) {
-			if (QFontDatabase::hasFamily(family)) {
-				QFont font = QApplication::font();
-				font.setFamily(family);
-				QApplication::setFont(font);
-				break;
-			}
-		}
-	}
+	// The offscreen and minimal platforms (CI self-test, documentation
+	// snapshots) have no system UI font and skip .ttc collections in
+	// QT_QPA_FONTDIR; resolve a real UI typeface and load collections now.
+	slopstudio::ensureStudioPlatformFonts(true);
 
 	// The start-up screen is up before the window is built, and names each
 	// stage of start-up as it comes (docs/UX_DESIGN.md, "Visible Work"). A

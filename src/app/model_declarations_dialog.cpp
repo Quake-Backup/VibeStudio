@@ -1,6 +1,7 @@
 #include "app/model_declarations_dialog.h"
 #include "app/dialog_screen_fit.h"
 #include "app/model_document_work.h"
+#include "app/ui_primitives.h"
 #include "core/model_file_io.h"
 
 #include <QCheckBox>
@@ -12,7 +13,6 @@
 #include <QDoubleSpinBox>
 #include <QFileDialog>
 #include <QFileInfo>
-#include <QFontDatabase>
 #include <QFormLayout>
 #include <QGuiApplication>
 #include <QLineEdit>
@@ -136,7 +136,7 @@ ModelDeclarationsDialog::ModelDeclarationsDialog(const ModelMesh &mesh, const QS
 	m_preview->setObjectName("declarationsPreview");
 	m_preview->setReadOnly(true);
 	m_preview->setLayoutDirection(Qt::LeftToRight);
-	m_preview->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+	m_preview->setFont(studioMonospaceFont());
 	m_preview->setLineWrapMode(QPlainTextEdit::NoWrap);
 	accessible(m_preview, Text::tr("Generated declaration"), Text::tr("The text that Copy and Save As write. Read only."));
 	layout->addWidget(m_preview, 1);

@@ -16,6 +16,7 @@
 #include "app/studio_layout.h"
 #include "app/texture_editor_dialog.h"
 #include "app/texture_generation_dialog.h"
+#include "app/ui_primitives.h"
 
 #include "core/ai_audio_transport.h"
 #include "core/ai_harness.h"
@@ -29,7 +30,6 @@
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFileInfo>
-#include <QFontDatabase>
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QLabel>
@@ -194,7 +194,7 @@ bool ApplicationShell::confirmAiRequestConsent(const QString& objectPrefix, cons
 	text->setAccessibleName(tr("The request that will be sent"));
 	text->setReadOnly(true);
 	text->setLineWrapMode(QPlainTextEdit::WidgetWidth);
-	text->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+	text->setFont(studioMonospaceFont());
 	const QString readable = describeAiHttpRequest(request, AiRequestView::Readable);
 	const QString rawText = describeAiHttpRequest(request, AiRequestView::Raw);
 	text->setPlainText(readable);

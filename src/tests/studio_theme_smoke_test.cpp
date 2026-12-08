@@ -2,6 +2,8 @@
 #include "app/studio_theme.h"
 
 #include <QColor>
+#include <QFontDatabase>
+#include <QFontInfo>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QPixmap>
@@ -163,6 +165,24 @@ int main(int argc, char** argv)
 {
 	QGuiApplication app(argc, argv);
 	bool ok = true;
+
+	// Headless QPA plugins (offscreen/minimal) have no default system UI font;
+	// ensureStudioPlatformFonts() (run at QGuiApplication startup and on theme
+	// entry points) must resolve an installed sans-serif face rather than
+	// leaving Qt on "Sans Serif" (which resolves to "Agency FB" on Windows).
+	if (QGuiApplication::platformName() == QLatin1String("offscreen")
+		|| QGuiApplication::platformName() == QLatin1String("minimal")) {
+		if (!QFontDatabase::families().isEmpty()) {
+			const QString appFamily = QGuiApplication::font().family();
+			const QString resolvedFamily = QFontInfo(QGuiApplication::font()).family();
+			ok &= expect(appFamily.compare(QStringLiteral("Sans Serif"), Qt::CaseInsensitive) != 0,
+				"Offscreen UI font should not remain unresolved 'Sans Serif': got " + appFamily.toStdString());
+			ok &= expect(resolvedFamily.compare(QStringLiteral("Agency FB"), Qt::CaseInsensitive) != 0,
+				"Offscreen UI font must never fall back to Agency FB.");
+			ok &= expect(QFontDatabase::hasFamily(appFamily),
+				"Offscreen UI font should name an installed family: got " + appFamily.toStdString());
+		}
+	}
 
 	const QVector<StudioTheme> themes = {StudioTheme::Dark, StudioTheme::Light, StudioTheme::HighContrastDark, StudioTheme::HighContrastLight};
 	for (const StudioTheme theme : themes) {

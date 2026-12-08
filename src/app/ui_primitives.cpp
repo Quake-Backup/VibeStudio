@@ -202,6 +202,7 @@ void applyMonospaceContentFont(QTextEdit* content)
 
 QFont studioMonospaceFont()
 {
+	ensureStudioPlatformFonts(false);
 	static const QStringList preferred = {
 		QStringLiteral("Cascadia Mono"),
 		QStringLiteral("Consolas"),
@@ -211,6 +212,8 @@ QFont studioMonospaceFont()
 		QStringLiteral("DejaVu Sans Mono"),
 		QStringLiteral("Liberation Mono"),
 		QStringLiteral("Noto Sans Mono"),
+		QStringLiteral("Courier New"),
+		QStringLiteral("Courier"),
 	};
 	QFont font = QFontDatabase::systemFont(QFontDatabase::FixedFont);
 	for (const QString& family : preferred) {

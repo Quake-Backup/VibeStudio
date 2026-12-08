@@ -1,6 +1,7 @@
 #include "app/sound_generation_dialog.h"
 
 #include "app/audio_playback.h"
+#include "app/ui_primitives.h"
 #include "core/studio_settings.h"
 
 #include <QCheckBox>
@@ -8,7 +9,6 @@
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QDoubleSpinBox>
-#include <QFontDatabase>
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
@@ -266,7 +266,7 @@ SoundGenerationDialog::SoundGenerationDialog(QWidget* parent, SoundGenerationDia
 	m_details->setAccessibleName(tr("Sound details"));
 	m_details->setReadOnly(true);
 	m_details->setMaximumHeight(140);
-	m_details->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+	m_details->setFont(studioMonospaceFont());
 	reviewLayout->addWidget(m_details);
 	splitter->addWidget(review);
 	splitter->setStretchFactor(0, 0);
@@ -741,7 +741,7 @@ void SoundGenerationDialog::showRequestPreview()
 	text->setObjectName(QStringLiteral("soundGenerationRequestText"));
 	text->setAccessibleName(tr("The sound request"));
 	text->setReadOnly(true);
-	text->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+	text->setFont(studioMonospaceFont());
 	text->setPlainText(built ? describeAiHttpRequest(http) : QString());
 	layout->addWidget(text, 1);
 	auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close);

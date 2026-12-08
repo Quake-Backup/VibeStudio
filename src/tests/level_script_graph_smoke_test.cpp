@@ -7,6 +7,8 @@
 
 #include "app/level_script_graph_view.h"
 #include "app/level_script_workbench.h"
+#include "app/studio_theme.h"
+#include "app/ui_primitives.h"
 #include "core/idtech4_script.h"
 #include "core/level_idtech4.h"
 #include "core/level_map.h"
@@ -19,6 +21,8 @@
 #include <QApplication>
 #include <QDir>
 #include <QFile>
+#include <QFontDatabase>
+#include <QFontInfo>
 #include <QImage>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -61,6 +65,25 @@ int main(int argc, char** argv)
 	qputenv("QT_QPA_FONTDIR", QDir(qEnvironmentVariable("SystemRoot")).filePath("Fonts").toLocal8Bit());
 #endif
 	QApplication app(argc, argv);
+
+	// Verify offscreen platform font resolution both before and after applying
+	// the studio theme so screenshots and widgets never fall back to Agency FB.
+	if (!QFontDatabase::families().isEmpty()) {
+		const QString startupResolved = QFontInfo(QApplication::font()).family();
+		expect(startupResolved.compare(QStringLiteral("Agency FB"), Qt::CaseInsensitive) != 0,
+			"offscreen startup font avoids Agency FB", startupResolved);
+	}
+	applyStudioTheme(app, studioThemeTokens(StudioTheme::Dark, UiDensity::Standard, 100));
+	if (!QFontDatabase::families().isEmpty()) {
+		const QString themedFamily = QApplication::font().family();
+		const QString themedResolved = QFontInfo(QApplication::font()).family();
+		const QString monoResolved = QFontInfo(studioMonospaceFont()).family();
+		expect(themedFamily.compare(QStringLiteral("Sans Serif"), Qt::CaseInsensitive) != 0
+				&& themedResolved.compare(QStringLiteral("Agency FB"), Qt::CaseInsensitive) != 0,
+			"themed offscreen UI font resolves cleanly", themedFamily + QStringLiteral(" -> ") + themedResolved);
+		expect(monoResolved.compare(QStringLiteral("Agency FB"), Qt::CaseInsensitive) != 0,
+			"studioMonospaceFont avoids Agency FB in offscreen mode", monoResolved);
+	}
 
 	QTemporaryDir temp;
 	if (!expect(temp.isValid(), "temporary folder created")) {
@@ -291,6 +314,11 @@ int main(int argc, char** argv)
 	expect(workbench.issuesTree()->topLevelItemCount() >= 1, "outline issues tab populated");
 	expect(workbench.sourcePreview()->toPlainText().contains(QStringLiteral("namespace map_q4demo")),
 		"live syntax-highlighted source preview loaded");
+	if (!QFontDatabase::families().isEmpty()) {
+		const QFontInfo previewInfo(workbench.sourcePreview()->font());
+		expect(previewInfo.family().compare(QStringLiteral("Agency FB"), Qt::CaseInsensitive) != 0 && previewInfo.fixedPitch(),
+			"source preview uses a real fixed-pitch font instead of Agency FB", previewInfo.family());
+	}
 
 	// Paint offscreen image of workbench to verify zero crashes or layout glitches.
 	QImage img(1200, 620, QImage::Format_ARGB32);

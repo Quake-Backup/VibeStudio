@@ -1,5 +1,6 @@
 #include "app/level_ai_edit_dialog.h"
 
+#include "app/ui_primitives.h"
 #include "core/studio_settings.h"
 
 #include <QCheckBox>
@@ -9,7 +10,6 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
-#include <QFontDatabase>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QJsonDocument>
@@ -189,7 +189,7 @@ LevelAiEditDialog::LevelAiEditDialog(QWidget* parent, LevelAiEditDialogHooks hoo
 	m_answerText = readOnlyText(QStringLiteral("levelAiEditAnswer"), tr("The model's answer"));
 	m_resultText = readOnlyText(QStringLiteral("levelAiEditResults"), tr("What was applied"));
 	for (QPlainTextEdit* text : {m_contextText, m_answerText, m_resultText}) {
-		text->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+		text->setFont(studioMonospaceFont());
 	}
 	m_detailTabs->addTab(m_contextText, tr("Map Summary"));
 	m_detailTabs->addTab(m_answerText, tr("Answer"));
@@ -606,7 +606,7 @@ void LevelAiEditDialog::showRequestPreview()
 	explanation->setWordWrap(true);
 	layout->addWidget(explanation);
 	auto* text = readOnlyText(QStringLiteral("levelAiEditRequestText"), tr("The edit request"));
-	text->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+	text->setFont(studioMonospaceFont());
 	text->setPlainText(built ? describeAiHttpRequest(http) : QString());
 	layout->addWidget(text, 1);
 	auto* raw = new QCheckBox(tr("Show the raw JSON"));

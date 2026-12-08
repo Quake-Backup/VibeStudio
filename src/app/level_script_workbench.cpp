@@ -4,13 +4,14 @@
 #include "app/studio_icons.h"
 #include "app/studio_theme.h"
 #include "app/syntax_highlight.h"
+#include "app/ui_primitives.h"
 
 #include <QAction>
 #include <QApplication>
 #include <QClipboard>
 #include <QFile>
 #include <QFileInfo>
-#include <QFontDatabase>
+#include <QFontMetricsF>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -633,7 +634,11 @@ void LevelScriptWorkbench::buildUi()
 	m_sourcePreview = new QPlainTextEdit(sourceWidget);
 	m_sourcePreview->setReadOnly(true);
 	m_sourcePreview->setLineWrapMode(QPlainTextEdit::NoWrap);
-	m_sourcePreview->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+	{
+		const QFont mono = studioMonospaceFont();
+		m_sourcePreview->setFont(mono);
+		m_sourcePreview->setTabStopDistance(QFontMetricsF(mono).horizontalAdvance(QLatin1Char(' ')) * 4.0);
+	}
 	m_sourcePreview->setAccessibleName(tr("Map Script Source Preview"));
 	m_sourcePreview->setPlaceholderText(tr("Select a script function or hook to inspect its source."));
 	m_syntaxHighlighter = new StudioSyntaxHighlighter(m_sourcePreview->document());
@@ -874,6 +879,13 @@ QString LevelScriptWorkbench::selectedNodeId() const
 void LevelScriptWorkbench::changeEvent(QEvent* event)
 {
 	QWidget::changeEvent(event);
+	if (event->type() == QEvent::ApplicationFontChange || event->type() == QEvent::FontChange) {
+		if (m_sourcePreview) {
+			const QFont mono = studioMonospaceFont();
+			m_sourcePreview->setFont(mono);
+			m_sourcePreview->setTabStopDistance(QFontMetricsF(mono).horizontalAdvance(QLatin1Char(' ')) * 4.0);
+		}
+	}
 	if (event->type() == QEvent::PaletteChange || event->type() == QEvent::ApplicationPaletteChange
 		|| event->type() == QEvent::StyleChange) {
 		applySyntaxTheme();

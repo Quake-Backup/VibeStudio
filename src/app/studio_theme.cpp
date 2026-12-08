@@ -8,6 +8,8 @@
 #include <QEvent>
 #include <QFileInfo>
 #include <QFont>
+#include <QFontDatabase>
+#include <QFontInfo>
 #include <QFontMetrics>
 #include <QGuiApplication>
 #include <QHash>
@@ -612,10 +614,75 @@ int platformCursorFlashTime()
 	return flashTime;
 }
 
+bool isHeadlessFontPlatform()
+{
+	const QString platform = QGuiApplication::platformName();
+	return platform == QLatin1String("offscreen") || platform == QLatin1String("minimal");
+}
+
+#if defined(Q_OS_WIN)
+void registerCoreWindowsOffscreenFonts()
+{
+	static QCoreApplication* registeredForApp = nullptr;
+	QCoreApplication* app = QCoreApplication::instance();
+	if (!app || registeredForApp == app) {
+		return;
+	}
+	registeredForApp = app;
+	const QString systemRoot = qEnvironmentVariable("SystemRoot");
+	if (systemRoot.isEmpty()) {
+		return;
+	}
+	const QDir fontsDir(QDir(systemRoot).filePath(QStringLiteral("Fonts")));
+	if (!fontsDir.exists()) {
+		return;
+	}
+	static const QStringList coreFiles = {
+		QStringLiteral("segoeui.ttf"),
+		QStringLiteral("segoeuib.ttf"),
+		QStringLiteral("segoeuii.ttf"),
+		QStringLiteral("segoeuiz.ttf"),
+		QStringLiteral("seguisb.ttf"),
+		QStringLiteral("seguisbi.ttf"),
+		QStringLiteral("CascadiaMono.ttf"),
+		QStringLiteral("consola.ttf"),
+		QStringLiteral("consolab.ttf"),
+		QStringLiteral("consolai.ttf"),
+		QStringLiteral("consolaz.ttf"),
+	};
+	for (const QString& fileName : coreFiles) {
+		const QString path = fontsDir.filePath(fileName);
+		if (QFileInfo::exists(path)) {
+			QFontDatabase::addApplicationFont(path);
+		}
+	}
+}
+#endif
+
+QString pickInstalledUiFontFamily()
+{
+	static const QStringList preferred = {
+		QStringLiteral("Segoe UI"),
+		QStringLiteral("Helvetica Neue"),
+		QStringLiteral("Inter"),
+		QStringLiteral("Noto Sans"),
+		QStringLiteral("DejaVu Sans"),
+		QStringLiteral("Liberation Sans"),
+		QStringLiteral("Arial"),
+	};
+	for (const QString& family : preferred) {
+		if (QFontDatabase::hasFamily(family)) {
+			return family;
+		}
+	}
+	return {};
+}
+
 // The interface typeface the platform chose, read before the studio first
 // changes it.
 QString platformFontFamily()
 {
+	ensureStudioPlatformFonts(false);
 	static const QString family = QGuiApplication::font().family();
 	return family;
 }
@@ -805,6 +872,7 @@ QString studioStyleSheet(const StudioThemeTokens& tokens)
 
 	// Layouts may shrink controls to their stylesheet minimum inside a scroll
 	// area. Keep that minimum tall enough for the scaled application font.
+	ensureStudioPlatformFonts(false);
 	QFont controlFont = QGuiApplication::font();
 	controlFont.setPointSizeF(m.baseFontPoints);
 	const int controlContent = std::max(QFontMetrics(controlFont).height(),
@@ -1233,8 +1301,76 @@ QFrame#stageSummaryCard[activeStage="true"] { border-color: @accent; background:
 	return substituteTokens(sheet, values);
 }
 
+void ensureStudioPlatformFonts(bool loadTrueTypeCollections)
+{
+	QCoreApplication* coreApp = QCoreApplication::instance();
+	if (!qobject_cast<QGuiApplication*>(coreApp) || !isHeadlessFontPlatform()) {
+		return;
+	}
+	if (loadTrueTypeCollections) {
+		static QCoreApplication* collectionsLoadedForApp = nullptr;
+		if (collectionsLoadedForApp != coreApp) {
+			collectionsLoadedForApp = coreApp;
+			// Qt's offscreen/minimal FreeType font database reads only .ttf,
+			// .otf, and Type 1 files from QT_QPA_FONTDIR, leaving out TrueType
+			// collections (.ttc), where Windows keeps its Chinese, Japanese,
+			// and Indic interface fonts.
+			const QString fontDirectory = qEnvironmentVariable("QT_QPA_FONTDIR");
+			if (!fontDirectory.isEmpty()) {
+				const QFileInfoList collections = QDir(fontDirectory).entryInfoList({QStringLiteral("*.ttc")}, QDir::Files);
+				for (const QFileInfo& collection : collections) {
+					QFontDatabase::addApplicationFont(collection.absoluteFilePath());
+				}
+			}
+		}
+	}
+
+	QString preferred = pickInstalledUiFontFamily();
+#if defined(Q_OS_WIN)
+	if (preferred.isEmpty()) {
+		registerCoreWindowsOffscreenFonts();
+		preferred = pickInstalledUiFontFamily();
+	}
+#endif
+	if (preferred.isEmpty()) {
+		return;
+	}
+
+	const QFont current = QGuiApplication::font();
+	const QString currentFamily = current.family();
+	const QString resolvedFamily = QFontInfo(current).family();
+	const bool unresolvedDefault = currentFamily.isEmpty()
+		|| currentFamily.compare(QStringLiteral("Sans Serif"), Qt::CaseInsensitive) == 0
+		|| !QFontDatabase::hasFamily(currentFamily)
+		|| resolvedFamily.compare(currentFamily, Qt::CaseInsensitive) != 0
+		|| (!themeApplied() && currentFamily.compare(QStringLiteral("Agency FB"), Qt::CaseInsensitive) == 0);
+	if (!unresolvedDefault) {
+		return;
+	}
+
+	QFont font = current;
+	font.setFamily(preferred);
+	if (qobject_cast<QApplication*>(coreApp)) {
+		QApplication::setFont(font);
+	} else {
+		QGuiApplication::setFont(font);
+	}
+}
+
+namespace {
+
+void installOffscreenPlatformFontsOnStartup()
+{
+	ensureStudioPlatformFonts(false);
+}
+
+Q_COREAPP_STARTUP_FUNCTION(installOffscreenPlatformFontsOnStartup)
+
+} // namespace
+
 void applyStudioTheme(QApplication& app, const StudioThemeTokens& tokens)
 {
+	ensureStudioPlatformFonts(false);
 	// Keep the native UI typeface used before the design-system switch.
 	// Capture it before installing Fusion, which may replace the style font.
 	const QString platformFamily = platformFontFamily();
@@ -1253,7 +1389,7 @@ void applyStudioTheme(QApplication& app, const StudioThemeTokens& tokens)
 	// words 0.16em apart, on top of the font's own spacing.
 	if (!tokens.fontFamily.isEmpty()) {
 		font.setFamily(tokens.fontFamily);
-	} else if (!previousFamily.isEmpty()) {
+	} else if (!previousFamily.isEmpty() || (!platformFamily.isEmpty() && font.family() != platformFamily)) {
 		font.setFamily(platformFamily);
 	}
 	const qreal em = tokens.metrics.baseFontPoints * 96.0 / 72.0;
