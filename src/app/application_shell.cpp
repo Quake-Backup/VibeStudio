@@ -13,6 +13,7 @@
 #include "app/level_surface_worker.h"
 #include "app/level_surface_tools.h"
 #include "app/level_texture_audit_panel.h"
+#include "app/level_script_workbench.h"
 #include "core/level_placement.h"
 #include "core/level_nudge.h"
 #include "core/level_camera_texture.h"
@@ -3170,6 +3171,16 @@ QWidget* ApplicationShell::buildLevelsPage()
 	connect(bookmarks, &QMenu::aboutToShow, this, [this, bookmarks] { populateLevelBookmarkMenu(bookmarks); });
 	m_levelBookmarksButton->setMenu(bookmarks);
 	viewportBar->addWidget(m_levelBookmarksButton);
+	m_levelMapScriptButton = createToolButton(QStringLiteral("code"), tr("Script"),
+		tr("Show or hide the idTech4 Map Script workbench with its interactive execution flow chart, outline explorer, and source preview."));
+	m_levelMapScriptButton->setObjectName(QStringLiteral("levelMapScriptButton"));
+	m_levelMapScriptButton->setAccessibleName(tr("Map Script and Flow Chart"));
+	m_levelMapScriptButton->setCheckable(true);
+	connect(m_levelMapScriptButton, &QToolButton::toggled, this, [this](bool checked) {
+		toggleLevelScriptWorkbench(checked);
+	});
+	m_levelMapScriptButtonAction = viewportBar->addWidget(m_levelMapScriptButton);
+	m_levelMapScriptButtonAction->setVisible(false);
 
 	m_levelMapViewport = createLevelPlanViewport(0);
 	createLevelPlanViewport(1);
@@ -3342,13 +3353,49 @@ QWidget* ApplicationShell::buildLevelsPage()
 	footerLayout->addWidget(m_levelMapHover, 1);
 	footerLayout->addWidget(buildLevelPreviewStatus(), 0);
 
+	m_levelViewsHost = viewsHost;
+	m_levelScriptWorkbench = new LevelScriptWorkbench;
+	m_levelScriptWorkbench->hide();
+	connect(m_levelScriptWorkbench, &LevelScriptWorkbench::openInCodeRequested, this, &ApplicationShell::openLevelMapScriptLocation);
+	connect(m_levelScriptWorkbench, &LevelScriptWorkbench::selectEntitiesRequested, this, &ApplicationShell::selectLevelMapEntitiesFromScript);
+	connect(m_levelScriptWorkbench, &LevelScriptWorkbench::createScriptRequested, this, &ApplicationShell::openLevelMapScript);
+	connect(m_levelScriptWorkbench, &LevelScriptWorkbench::createFunctionRequested, this, &ApplicationShell::createLevelMapScriptFunctionNamed);
+	connect(m_levelScriptWorkbench, &LevelScriptWorkbench::createNewFunctionPromptRequested, this, &ApplicationShell::promptCreateLevelMapScriptFunction);
+	connect(m_levelScriptWorkbench, &LevelScriptWorkbench::assignFunctionToSelectionRequested, this, &ApplicationShell::assignLevelMapScriptCallToSelection);
+	connect(m_levelScriptWorkbench, &LevelScriptWorkbench::exportSvgRequested, this, &ApplicationShell::exportLevelScriptGraphSvgFromUi);
+	connect(m_levelScriptWorkbench, &LevelScriptWorkbench::expandToggled, this, [this](bool expanded) {
+		if (!m_levelViewsHost || !m_levelCentreSplitter) {
+			return;
+		}
+		if (expanded) {
+			m_levelScriptPreExpandSizes = m_levelCentreSplitter->sizes();
+			m_levelViewsHost->hide();
+		} else {
+			m_levelViewsHost->show();
+			if (m_levelScriptPreExpandSizes.size() == 2 && m_levelScriptPreExpandSizes.at(0) > 80 && m_levelScriptPreExpandSizes.at(1) > 80) {
+				m_levelCentreSplitter->setSizes(m_levelScriptPreExpandSizes);
+			}
+		}
+	});
+	connect(m_levelScriptWorkbench, &LevelScriptWorkbench::closeRequested, this, [this]() {
+		toggleLevelScriptWorkbench(false);
+	});
+
+	m_levelCentreSplitter = new QSplitter(Qt::Vertical);
+	m_levelCentreSplitter->setObjectName(QStringLiteral("levelCentreSplitter"));
+	m_levelCentreSplitter->setChildrenCollapsible(false);
+	m_levelCentreSplitter->addWidget(viewsHost);
+	m_levelCentreSplitter->addWidget(m_levelScriptWorkbench);
+	m_levelCentreSplitter->setStretchFactor(0, 3);
+	m_levelCentreSplitter->setStretchFactor(1, 2);
+
 	auto* centre = new QWidget;
 	auto* centreLayout = new QVBoxLayout(centre);
 	centreLayout->setContentsMargins(0, 0, 0, 0);
 	centreLayout->setSpacing(0);
 	centreLayout->addWidget(viewportBar);
 	centreLayout->addWidget(buildLevelAuthoringBar());
-	centreLayout->addWidget(viewsHost, 1);
+	centreLayout->addWidget(m_levelCentreSplitter, 1);
 	centreLayout->addWidget(viewportFooter);
 
 	// The inspector: entity summary header card, live property filter,
@@ -3438,6 +3485,15 @@ QWidget* ApplicationShell::buildLevelsPage()
 		}
 	});
 	headerActions->addWidget(m_entityInspectorQuickSpecial);
+	m_entityInspectorScriptFlow = makeHeaderQuickBtn(QStringLiteral("entityInspectorScriptFlow"), QStringLiteral("code"),
+		tr("Script Flow"), tr("Open this entity in the idTech4 Map Script flow chart."));
+	m_entityInspectorScriptFlow->hide();
+	connect(m_entityInspectorScriptFlow, &QToolButton::clicked, this, [this]() {
+		if (m_levelMapDocument.selectionKind == LevelMapSelectionKind::Entity && m_levelMapDocument.selectedObjectId >= 0) {
+			showLevelScriptWorkbenchForEntity(m_levelMapDocument.selectedObjectId);
+		}
+	});
+	headerActions->addWidget(m_entityInspectorScriptFlow);
 	headerOuter->addWidget(headerActionsWidget);
 	m_entityInspectorHeader->hide();
 	entityLayout->addWidget(m_entityInspectorHeader);
@@ -3500,9 +3556,25 @@ QWidget* ApplicationShell::buildLevelsPage()
 			findEntitySpawnFunction();
 			return;
 		}
-		// "Defined in" opens the definition file at the class's line.
-		if (item && !item->data(0, Qt::UserRole + 5).toString().isEmpty()) {
-			openCodeFileAt(item->data(0, Qt::UserRole + 5).toString(), item->data(0, Qt::UserRole + 6).toInt());
+		// "Open in Script Flow Chart" focuses this entity in the idTech4 flow chart.
+		if (item && item->data(0, Qt::UserRole + 14).isValid()) {
+			const int entId = item->data(0, Qt::UserRole + 14).toInt();
+			if (entId >= 0) {
+				showLevelScriptWorkbenchForEntity(entId);
+				return;
+			}
+		}
+		// "Defined in" or Map Script cross-reference rows open the file (loose or in .pk4) at its line.
+		if (item && (!item->data(0, Qt::UserRole + 5).toString().isEmpty() || !item->data(0, Qt::UserRole + 13).toString().isEmpty())) {
+			const QString targetPath = item->data(0, Qt::UserRole + 5).toString();
+			const QString archivePath = item->data(0, Qt::UserRole + 12).toString();
+			const QString virtualPath = item->data(0, Qt::UserRole + 13).toString();
+			const int targetLine = item->data(0, Qt::UserRole + 6).toInt();
+			if (!archivePath.isEmpty() || !virtualPath.isEmpty()) {
+				openLevelMapScriptLocation(targetPath, archivePath, virtualPath, std::max(1, targetLine), 1);
+			} else {
+				openCodeFileAt(targetPath, targetLine);
+			}
 		}
 	});
 	connect(m_entityInspector, &QTreeWidget::itemChanged, this, [this](QTreeWidgetItem* item, int column) {
@@ -3568,32 +3640,41 @@ QWidget* ApplicationShell::buildLevelsPage()
 		QAction* openGui = nullptr;
 		QAction* openFunction = nullptr;
 		QAction* createFunction = nullptr;
+		QAction* showScriptFlow = nullptr;
 		int scriptEntity = -1;
+		QString scriptFlowFunction;
 		QString guiPath;
 		if (levelMapIsIdTech4(m_levelMapDocument) && !rowKey.isEmpty() && !rowValue.isEmpty() && item->data(0, kFieldPathRole).toString().isEmpty()) {
+			const int entityId = m_levelMapDocument.selectionKind == LevelMapSelectionKind::Entity ? m_levelMapDocument.selectedObjectId : -1;
+			const bool isQuake4 = levelMapIdTech4Version(m_levelMapDocument) >= kLevelMapQuake4MapVersion;
+			bool isWorld = false;
+			if (entityId >= 0) {
+				for (const LevelMapEntity& entity : m_levelMapDocument.entities) {
+					if (entity.id == entityId) {
+						isWorld = entity.className.compare(QStringLiteral("worldspawn"), Qt::CaseInsensitive) == 0;
+						break;
+					}
+				}
+			}
+			const LevelMapProperty prop {rowKey, rowValue, 0};
 			if (!levelMapIdTech4LinkKind(rowKey).isEmpty()) {
 				menu.addSeparator();
 				findNamed = menu.addAction(studioIcon(QStringLiteral("filter")), tr("Find Entity Named %1").arg(rowValue));
 				findNamed->setEnabled(!rowValue.contains(QLatin1Char('"')));
-			} else if (const int entityId = m_levelMapDocument.selectionKind == LevelMapSelectionKind::Entity ? m_levelMapDocument.selectedObjectId : -1;
-					   entityId >= 0 && [&]() {
-						   for (const LevelMapEntity& entity : m_levelMapDocument.entities) {
-							   if (entity.id == entityId) {
-								   return levelMapIdTech4IsScriptCallKey(rowKey, entity.className.compare(QStringLiteral("worldspawn"), Qt::CaseInsensitive) == 0);
-							   }
-						   }
-						   return false;
-					   }()) {
+			} else if (entityId >= 0 && levelMapIdTech4IsEntityScriptCall(prop, isWorld, isQuake4)) {
 				// The function this key starts, in the map's script.
 				scriptEntity = entityId;
 				bool resolved = false;
 				bool creatable = false;
+				bool fromArchive = false;
 				if (const LevelMapScriptReport* report = levelMapScriptReportNow()) {
+					fromArchive = report->scriptFromArchive;
 					for (const int index : report->callsOfEntity(entityId)) {
 						const LevelMapScriptCall& call = report->calls.at(index);
 						if (call.key.compare(rowKey, Qt::CaseInsensitive) == 0) {
 							resolved = call.resolved;
 							creatable = call.canCreateFunction;
+							scriptFlowFunction = call.resolved ? call.functionQualifiedName : call.value;
 						}
 					}
 				}
@@ -3601,7 +3682,12 @@ QWidget* ApplicationShell::buildLevelsPage()
 				openFunction = menu.addAction(studioIcon(QStringLiteral("code")), tr("Open Function in Code"));
 				openFunction->setEnabled(resolved);
 				createFunction = menu.addAction(studioIcon(QStringLiteral("plus")), tr("Create Function in Map Script"));
-				createFunction->setEnabled(!resolved && creatable && !m_levelMapDocument.sourcePath.isEmpty());
+				createFunction->setEnabled(!resolved && creatable && !fromArchive && !m_levelMapDocument.sourcePath.isEmpty());
+				showScriptFlow = menu.addAction(studioIcon(QStringLiteral("filter")), tr("Show in Script Flow Chart"));
+			} else if (entityId >= 0 && rowKey.compare(QLatin1String(kLevelMapIdTech4NameKey), Qt::CaseInsensitive) == 0) {
+				scriptEntity = entityId;
+				menu.addSeparator();
+				showScriptFlow = menu.addAction(studioIcon(QStringLiteral("code")), tr("Show in Script Flow Chart"));
 			} else if (levelMapIdTech4IsGuiKey(rowKey)) {
 				for (const QString& root : levelMapIdTech4AssetRoots(m_levelMapDocument.sourcePath, m_settings.currentProjectPath())) {
 					const QString candidate = QDir(root).filePath(rowValue);
@@ -3652,6 +3738,12 @@ QWidget* ApplicationShell::buildLevelsPage()
 			openLevelMapScriptCall(scriptEntity, rowKey);
 		} else if (chosen && chosen == createFunction) {
 			createLevelMapScriptFunction(scriptEntity, rowKey);
+		} else if (chosen && chosen == showScriptFlow) {
+			if (!scriptFlowFunction.isEmpty()) {
+				showLevelScriptWorkbenchForFunction(scriptFlowFunction);
+			} else if (scriptEntity >= 0) {
+				showLevelScriptWorkbenchForEntity(scriptEntity);
+			}
 		}
 	});
 	entityLayout->addWidget(m_entityInspector, 1);
@@ -9538,6 +9630,7 @@ void ApplicationShell::refreshLevelMapWorkbench()
 		// entities it names (core/level_map_script.h).
 		appendLevelMapScriptHealth();
 	}
+	refreshLevelScriptWorkbench();
 	applyLevelHealthListFilter();
 	syncLevelHealthViewportHighlights();
 	refreshLevelSidebarBadges();
@@ -9664,6 +9757,10 @@ void ApplicationShell::refreshLevelMapSelection(const LevelMapInspectionSummary*
 	refreshLevelTransformPanel();
 	// The Shapes tab's Replace Selected Brushes follows the selection too.
 	refreshLevelShapesPanel();
+	if (m_levelScriptWorkbench && m_levelScriptWorkbench->isVisible()
+		&& m_levelMapDocument.selectionKind == LevelMapSelectionKind::Entity && m_levelMapDocument.selectedObjectId >= 0) {
+		m_levelScriptWorkbench->syncMapSelection(m_levelMapDocument.selectedObjectId);
+	}
 	refreshCommandEnablement();
 }
 
@@ -9718,6 +9815,31 @@ QStringList ApplicationShell::entityValueSuggestions(const QString& className, c
 	}
 	const bool isDeclaredTargetDest = hasDeclared && declared.type == EntityKeyType::TargetDestination;
 	const bool isDeclaredTargetSrc = hasDeclared && declared.type == EntityKeyType::TargetSource;
+
+	// idTech4 script-call keys suggest every function defined in the map's script.
+	if (levelMapIsIdTech4(m_levelMapDocument) && m_levelMapScriptReport) {
+		const bool isWorld = className.compare(QStringLiteral("worldspawn"), Qt::CaseInsensitive) == 0;
+		if (levelMapIdTech4IsScriptCallKey(lowered, isWorld)) {
+			QStringList companionFns;
+			QStringList externalFns;
+			for (const LevelMapScriptFunction& fn : m_levelMapScriptReport->functions) {
+				if (!fn.definition || fn.qualifiedName.isEmpty() || !fn.objectName.isEmpty()) {
+					continue;
+				}
+				if (fn.source == 0) {
+					companionFns << fn.qualifiedName;
+				} else if (fn.qualifiedName.contains(QStringLiteral("::"))) {
+					externalFns << fn.qualifiedName;
+				}
+			}
+			companionFns.sort(Qt::CaseInsensitive);
+			externalFns.sort(Qt::CaseInsensitive);
+			suggestions = companionFns + externalFns;
+			if (!suggestions.isEmpty()) {
+				return suggestions;
+			}
+		}
+	}
 
 	// idTech4 links point at entity names: target, target<N>, bind, and any
 	// TargetDestination key offer the names in the map; name offers names that
@@ -28406,6 +28528,11 @@ void ApplicationShell::refreshEntityInspector(const QStringList* textureNames)
 	};
 
 	// Editable Keys first, right under the visual Entity Summary Header Card.
+	const bool isId4Map = levelMapIsIdTech4(m_levelMapDocument);
+	const bool isQuake4Map = levelMapIdTech4Version(m_levelMapDocument) >= kLevelMapQuake4MapVersion;
+	const bool isWorldEntity = selected->className.compare(QStringLiteral("worldspawn"), Qt::CaseInsensitive) == 0;
+	const LevelMapScriptReport* scriptReport = isId4Map ? levelMapScriptReportNow() : nullptr;
+
 	QTreeWidgetItem* keyGroup = propertyGroup(m_entityInspector, tr("Keys (%1)").arg(selected->properties.size()));
 	QTreeWidgetItem* current = nullptr;
 	QSet<QString> setKeys;
@@ -28421,6 +28548,24 @@ void ApplicationShell::refreshEntityInspector(const QStringList* textureNames)
 		EntityKeyDefinition declared;
 		const bool hasDeclared = known && definition.keyForName(property.key, &declared);
 		attachKeyEditorMeta(row, property.key, property.value, hasDeclared ? &declared : nullptr, false);
+		if (scriptReport && levelMapIdTech4IsEntityScriptCall(property, isWorldEntity, isQuake4Map)) {
+			for (const int callIdx : scriptReport->callsOfEntity(selected->id)) {
+				const LevelMapScriptCall& call = scriptReport->calls.at(callIdx);
+				if (call.key.compare(property.key, Qt::CaseInsensitive) == 0) {
+					if (call.resolved) {
+						row->setIcon(0, studioIcon(QStringLiteral("code"), StudioIconTone::Success));
+						row->setToolTip(1, tr("%1\nResolves to %2 (%3:%4). Right-click to open in Code or Flow Chart.")
+											   .arg(row->toolTip(1), call.functionQualifiedName, QFileInfo(call.path).fileName())
+											   .arg(call.line));
+					} else if (!call.objectMethod) {
+						row->setIcon(0, studioIcon(call.worldspawn ? QStringLiteral("error") : QStringLiteral("warning"),
+											call.worldspawn ? StudioIconTone::Danger : StudioIconTone::Warning));
+						row->setToolTip(1, tr("%1\nMissing in map script. Right-click to create a function stub.").arg(row->toolTip(1)));
+					}
+					break;
+				}
+			}
+		}
 		// Set on the entity rather than a class default: Delete removes it.
 		row->setData(0, Qt::UserRole + 2, true);
 		if (property.key == previousKey) {
@@ -28497,6 +28642,73 @@ void ApplicationShell::refreshEntityInspector(const QStringList* textureNames)
 		}
 	}
 
+	// idTech4 Map Script cross-references: functions called by this entity and
+	// script functions that manipulate this entity ($name / sys.getEntity).
+	QTreeWidgetItem* scriptGroup = nullptr;
+	if (scriptReport) {
+		const QVector<int> callIndexes = scriptReport->callsOfEntity(selected->id);
+		const QVector<int> refIndexes = scriptReport->referencesOfEntity(selected->id);
+		if (!callIndexes.isEmpty() || !refIndexes.isEmpty()) {
+			scriptGroup = propertyGroup(m_entityInspector, tr("Map Script (%1)").arg(callIndexes.size() + refIndexes.size()));
+			for (const int idx : callIndexes) {
+				const LevelMapScriptCall& call = scriptReport->calls.at(idx);
+				const QString valText = call.resolved
+					? QStringLiteral("%1 (%2:%3)").arg(call.functionQualifiedName, QFileInfo(call.path).fileName()).arg(call.line)
+					: (call.objectMethod ? tr("%1 (object method)").arg(call.value) : tr("%1 (missing)").arg(call.value));
+				QTreeWidgetItem* row = propertyRow(scriptGroup, tr("Calls (%1)").arg(call.key), valText,
+					call.resolved ? tr("Double-click to open %1 in Code.").arg(call.functionQualifiedName)
+								  : tr("Function not defined in the map script."));
+				if (call.resolved) {
+					row->setIcon(0, studioIcon(QStringLiteral("code"), StudioIconTone::Success));
+					row->setData(0, Qt::UserRole + 5, call.path);
+					row->setData(0, Qt::UserRole + 6, call.line);
+					row->setData(0, Qt::UserRole + 12, call.archivePath);
+					row->setData(0, Qt::UserRole + 13, call.virtualPath);
+					QFont link = row->font(1);
+					link.setUnderline(true);
+					row->setFont(1, link);
+				} else {
+					row->setIcon(0, studioIcon(QStringLiteral("warning"), StudioIconTone::Warning));
+					row->setForeground(1, warning);
+				}
+			}
+			QSet<QString> seenRefs;
+			for (const int idx : refIndexes) {
+				const LevelMapScriptEntityReference& ref = scriptReport->entityReferences.at(idx);
+				const QString fnName = ref.functionQualifiedName.isEmpty() ? tr("(top-level)") : ref.functionQualifiedName;
+				const QString dedup = QStringLiteral("%1:%2:%3").arg(fnName).arg(ref.line).arg(ref.action);
+				if (seenRefs.contains(dedup)) {
+					continue;
+				}
+				seenRefs.insert(dedup);
+				const QString kindTag = ref.triggered ? tr("sys.trigger")
+					: ref.prefixMatch                 ? tr("getEntity*")
+					: !ref.action.isEmpty()           ? ref.action
+													  : tr("ref");
+				QTreeWidgetItem* row = propertyRow(scriptGroup, tr("Used in (%1)").arg(kindTag),
+					QStringLiteral("%1 · L%2").arg(fnName).arg(ref.line),
+					tr("Double-click to open %1 at line %2 in Code.").arg(fnName).arg(ref.line));
+				row->setIcon(0, studioIcon(ref.triggered ? QStringLiteral("link") : QStringLiteral("crosshair"), StudioIconTone::Accent));
+				row->setData(0, Qt::UserRole + 5, ref.path);
+				row->setData(0, Qt::UserRole + 6, ref.line);
+				if (scriptReport->scriptFromArchive) {
+					row->setData(0, Qt::UserRole + 12, scriptReport->scriptArchivePath);
+					row->setData(0, Qt::UserRole + 13, scriptReport->scriptVirtualPath);
+				}
+				QFont link = row->font(1);
+				link.setUnderline(true);
+				row->setFont(1, link);
+			}
+			QTreeWidgetItem* flowRow = propertyRow(scriptGroup, tr("Flow Chart"), tr("Open in Script Flow Chart"),
+				tr("Double-click to focus this entity's upstream and downstream script flow."));
+			flowRow->setIcon(0, studioIcon(QStringLiteral("filter"), StudioIconTone::Accent));
+			flowRow->setData(0, Qt::UserRole + 14, selected->id);
+			QFont link = flowRow->font(1);
+			link.setUnderline(true);
+			flowRow->setFont(1, link);
+		}
+	}
+
 	// Entity class metadata & source links (Defined in / Spawn function) stay
 	// accessible below the editable properties.
 	QTreeWidgetItem* classGroup = propertyGroup(m_entityInspector, tr("Entity"));
@@ -28568,6 +28780,9 @@ void ApplicationShell::refreshEntityInspector(const QStringList* textureNames)
 	}
 
 	m_entityInspector->expandItem(keyGroup);
+	if (scriptGroup) {
+		m_entityInspector->expandItem(scriptGroup);
+	}
 	m_entityInspector->expandItem(classGroup);
 	// Key names stay whole: size the key column to them within sane bounds.
 	m_entityInspector->resizeColumnToContents(0);
@@ -28919,6 +29134,7 @@ void ApplicationShell::refreshEntityInspectorHeader()
 		if (m_entityInspectorChangeClass) { m_entityInspectorChangeClass->hide(); }
 		if (m_entityInspectorLinks) { m_entityInspectorLinks->hide(); }
 		if (m_entityInspectorQuickSpecial) { m_entityInspectorQuickSpecial->hide(); }
+		if (m_entityInspectorScriptFlow) { m_entityInspectorScriptFlow->hide(); }
 		if (m_entityInspectorSelectSame) {
 			m_entityInspectorSelectSame->setText(tr("Select Same (%1)").arg(sameCount));
 			m_entityInspectorSelectSame->setVisible(sameCount > 1);
@@ -29045,6 +29261,20 @@ void ApplicationShell::refreshEntityInspectorHeader()
 			m_entityInspectorQuickSpecial->show();
 		} else {
 			m_entityInspectorQuickSpecial->hide();
+		}
+	}
+	if (m_entityInspectorScriptFlow) {
+		int scriptLinks = 0;
+		if (!multi && levelMapIsIdTech4(m_levelMapDocument)) {
+			if (const LevelMapScriptReport* report = levelMapScriptReportNow()) {
+				scriptLinks = static_cast<int>(report->callsOfEntity(primary->id).size() + report->referencesOfEntity(primary->id).size());
+			}
+		}
+		if (scriptLinks > 0) {
+			m_entityInspectorScriptFlow->setText(tr("Script Flow (%1)").arg(scriptLinks));
+			m_entityInspectorScriptFlow->show();
+		} else {
+			m_entityInspectorScriptFlow->hide();
 		}
 	}
 	m_entityInspectorHeader->show();

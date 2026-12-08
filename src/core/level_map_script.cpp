@@ -9,13 +9,17 @@
 // names a method of the targets' script objects).
 
 #include "core/level_idtech4.h"
+#include "core/package_archive.h"
+#include "core/text_document.h"
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QHash>
 #include <QJsonArray>
+#include <QQueue>
 #include <QRegularExpression>
 #include <QSet>
 
@@ -48,7 +52,51 @@ QString entityObjectId(int id)
 bool isRuntimeEntityName(const QString& name)
 {
 	static const QRegularExpression player(QStringLiteral("^player[0-9]+$"), QRegularExpression::CaseInsensitiveOption);
-	return player.match(name).hasMatch() || name.compare(QStringLiteral("world"), Qt::CaseInsensitive) == 0;
+	return player.match(name).hasMatch()
+		|| name.compare(QStringLiteral("world"), Qt::CaseInsensitive) == 0
+		|| name.compare(QStringLiteral("null_entity"), Qt::CaseInsensitive) == 0;
+}
+
+bool callLooksLikeWait(const IdTech4ScriptCall& call)
+{
+	if (call.member && call.receiver.compare(QStringLiteral("sys"), Qt::CaseInsensitive) == 0) {
+		return call.name.compare(QStringLiteral("wait"), Qt::CaseInsensitive) == 0
+			|| call.name.compare(QStringLiteral("waitFrame"), Qt::CaseInsensitive) == 0
+			|| call.name.compare(QStringLiteral("waitFor"), Qt::CaseInsensitive) == 0;
+	}
+	if (!call.member) {
+		const QString leaf = call.name.section(QStringLiteral("::"), -1);
+		return leaf.endsWith(QStringLiteral("Wait"), Qt::CaseSensitive)
+			|| leaf.compare(QStringLiteral("waitFor"), Qt::CaseInsensitive) == 0;
+	}
+	return false;
+}
+
+QString normalizeVirtualPath(QString path)
+{
+	path = path.trimmed();
+	path.replace(QLatin1Char('\\'), QLatin1Char('/'));
+	while (path.startsWith(QLatin1Char('/'))) {
+		path.remove(0, 1);
+	}
+	return path;
+}
+
+QString relativeMapPathFrom(const QString& mapPath)
+{
+	if (mapPath.isEmpty()) {
+		return QString();
+	}
+	QString clean = mapPath;
+	clean.replace(QLatin1Char('\\'), QLatin1Char('/'));
+	const qsizetype idx = clean.lastIndexOf(QStringLiteral("/maps/"), -1, Qt::CaseInsensitive);
+	if (idx >= 0) {
+		return clean.mid(idx + 1); // "maps/game/airdefense1.map"
+	}
+	if (clean.startsWith(QStringLiteral("maps/"), Qt::CaseInsensitive)) {
+		return clean;
+	}
+	return QString();
 }
 
 QString severityId(LevelMapIssueSeverity severity)
@@ -118,6 +166,44 @@ QString levelMapScriptGameFolder(const QString& mapPath)
 	return QString();
 }
 
+QStringList levelMapScriptCandidateVirtualPaths(const QString& mapPath, const QString& worldspawnScriptKey)
+{
+	QStringList candidates;
+	const auto addUnique = [&](const QString& raw) {
+		const QString clean = normalizeVirtualPath(raw);
+		if (!clean.isEmpty() && !candidates.contains(clean, Qt::CaseInsensitive)) {
+			candidates << clean;
+		}
+	};
+	const QString relMap = relativeMapPathFrom(mapPath);
+	const QString stem = QFileInfo(mapPath).completeBaseName();
+	if (!relMap.isEmpty()) {
+		addUnique(levelMapCompanionScriptPath(relMap));
+	}
+	if (!stem.isEmpty()) {
+		addUnique(QStringLiteral("scripts/maps/%1.script").arg(stem));
+		addUnique(QStringLiteral("script/maps/%1.script").arg(stem));
+	}
+	if (!relMap.isEmpty()) {
+		const QString relScript = levelMapCompanionScriptPath(relMap);
+		addUnique(QStringLiteral("scripts/%1").arg(relScript));
+		addUnique(QStringLiteral("script/%1").arg(relScript));
+	}
+	const QString ws = normalizeVirtualPath(worldspawnScriptKey);
+	if (!ws.isEmpty()) {
+		const QString withExt = ws.endsWith(QStringLiteral(".script"), Qt::CaseInsensitive) ? ws : ws + QStringLiteral(".script");
+		if (withExt.startsWith(QStringLiteral("scripts/"), Qt::CaseInsensitive)
+			|| withExt.startsWith(QStringLiteral("script/"), Qt::CaseInsensitive)) {
+			addUnique(withExt);
+		} else {
+			addUnique(QStringLiteral("scripts/%1").arg(withExt));
+			addUnique(QStringLiteral("script/%1").arg(withExt));
+			addUnique(withExt);
+		}
+	}
+	return candidates;
+}
+
 bool levelMapReadCompanionScript(const QString& mapPath, QString* text, QString* error)
 {
 	if (text) {
@@ -151,6 +237,497 @@ bool levelMapReadCompanionScript(const QString& mapPath, QString* text, QString*
 	return true;
 }
 
+LevelMapScriptDiscoveryResult levelMapDiscoverScripts(const LevelMapDocument& document, const LevelMapScriptDiscoveryOptions& options)
+{
+	LevelMapScriptDiscoveryResult result;
+	const QString mapPath = options.mapPath.isEmpty() ? document.sourcePath : options.mapPath;
+	result.request.mapPath = mapPath;
+	result.request.scriptPath = options.overrideScriptPath.isEmpty() ? levelMapCompanionScriptPath(mapPath) : options.overrideScriptPath;
+
+	const QString gameFolder = levelMapScriptGameFolder(mapPath);
+	QString wsScriptKey;
+	QStringList wsCalls;
+	for (const LevelMapEntity& entity : document.entities) {
+		if (isWorldspawn(entity)) {
+			wsScriptKey = levelMapIdTech4WorldspawnScriptKey(entity);
+			for (const LevelMapProperty& prop : entity.properties) {
+				if (levelMapIdTech4IsScriptCallKey(prop.key, true)) {
+					QString fn;
+					levelMapIdTech4ParseScriptCallValue(prop.value, &fn);
+					if (!fn.isEmpty()) {
+						wsCalls << fn;
+					}
+				}
+			}
+			break;
+		}
+	}
+
+	// Build a fast case-insensitive lookup of archive entries when a reader is given.
+	QHash<QString, qsizetype> archiveIndex;
+	QVector<PackageEntry> archiveEntries;
+	if (options.archive && options.archive->isOpen()) {
+		archiveEntries = options.archive->entries();
+		archiveIndex.reserve(archiveEntries.size());
+		for (qsizetype i = 0; i < archiveEntries.size(); ++i) {
+			const PackageEntry& e = archiveEntries.at(i);
+			if (e.kind != PackageEntryKind::File) {
+				continue;
+			}
+			const QString key = normalizeVirtualPath(e.virtualPath).toCaseFolded();
+			if (!archiveIndex.contains(key)) {
+				archiveIndex.insert(key, i);
+			}
+		}
+	}
+
+	constexpr qint64 kScriptFileLimit = 16ll * 1024 * 1024;
+	const auto readArchiveEntry = [&](const QString& virtualPath, QString* outText, QString* outArchive, QString* outVirtual) -> bool {
+		if (!options.archive || archiveIndex.isEmpty()) {
+			return false;
+		}
+		const auto it = archiveIndex.constFind(normalizeVirtualPath(virtualPath).toCaseFolded());
+		if (it == archiveIndex.constEnd()) {
+			return false;
+		}
+		QByteArray bytes;
+		QString readError;
+		if (!options.archive->readEntryAt(it.value(), &bytes, &readError, kScriptFileLimit)) {
+			return false;
+		}
+		const PackageEntry& entry = archiveEntries.at(it.value());
+		if (outText) {
+			*outText = QString::fromUtf8(bytes);
+		}
+		if (outArchive) {
+			*outArchive = !entry.sourceArchiveId.isEmpty() ? entry.sourceArchiveId : options.archive->sourcePath();
+		}
+		if (outVirtual) {
+			*outVirtual = normalizeVirtualPath(entry.virtualPath);
+		}
+		return true;
+	};
+
+	const auto readDiskFile = [&](const QString& path, QString* outText) -> bool {
+		const QFileInfo info(path);
+		if (path.isEmpty() || !info.isFile() || info.size() > kScriptFileLimit) {
+			return false;
+		}
+		const TextFileDocument doc = readTextFile(path);
+		if (!doc.readable) {
+			return false;
+		}
+		if (outText) {
+			*outText = doc.text;
+		}
+		return true;
+	};
+
+	struct CandidateScript {
+		QString path;
+		QString text;
+		QString archivePath;
+		QString virtualPath;
+		bool fromArchive = false;
+	};
+
+	QVector<CandidateScript> foundCandidates;
+	QSet<QString> candidateKeys;
+	const auto tryCandidateDisk = [&](const QString& filePath) {
+		if (filePath.isEmpty()) {
+			return;
+		}
+		const QString clean = QDir::cleanPath(QFileInfo(filePath).absoluteFilePath());
+		const QString key = QStringLiteral("disk:") + clean.toCaseFolded();
+		if (candidateKeys.contains(key)) {
+			return;
+		}
+		QString text;
+		if (readDiskFile(clean, &text)) {
+			candidateKeys.insert(key);
+			foundCandidates.push_back({clean, std::move(text), QString(), QString(), false});
+		}
+	};
+	const auto tryCandidateArchive = [&](const QString& virtualPath) {
+		const QString norm = normalizeVirtualPath(virtualPath);
+		const QString key = QStringLiteral("arc:") + norm.toCaseFolded();
+		if (norm.isEmpty() || candidateKeys.contains(key)) {
+			return;
+		}
+		QString text;
+		QString archivePath;
+		QString actualVirtual;
+		if (readArchiveEntry(norm, &text, &archivePath, &actualVirtual)) {
+			candidateKeys.insert(key);
+			const QString displayPath = actualVirtual;
+			foundCandidates.push_back({displayPath, std::move(text), archivePath, actualVirtual, true});
+		}
+	};
+
+	if (!options.overrideScriptPath.isEmpty()) {
+		tryCandidateDisk(options.overrideScriptPath);
+		if (foundCandidates.isEmpty()) {
+			result.error = QCoreApplication::translate("SlopStudioLevelMapScript", "The script does not exist: %1")
+							   .arg(QDir::toNativeSeparators(options.overrideScriptPath));
+			return result;
+		}
+	} else {
+		// 1. Companion beside the map on disk.
+		tryCandidateDisk(levelMapCompanionScriptPath(mapPath));
+		// 2. Game-folder disk candidates (Quake 4 scripts/maps/<stem>.script, worldspawn script key).
+		const QStringList virtualCandidates = levelMapScriptCandidateVirtualPaths(mapPath, wsScriptKey);
+		if (!gameFolder.isEmpty()) {
+			const QDir gameDir(gameFolder);
+			for (const QString& rel : virtualCandidates) {
+				tryCandidateDisk(gameDir.filePath(rel));
+			}
+		}
+		// 3. Archive candidates (mounted .pk4 / base packages).
+		for (const QString& rel : virtualCandidates) {
+			tryCandidateArchive(rel);
+		}
+	}
+
+	// Pick the best primary map script when multiple candidates exist (e.g.
+	// Quake 4's airdefense1.map has worldspawn "call" "map_airdefense1::main"
+	// and "script" "maps/airdefense.script", while scripts/maps/airdefense1.script
+	// defines map_airdefense1::main).
+	int chosenIndex = foundCandidates.isEmpty() ? -1 : 0;
+	if (foundCandidates.size() > 1) {
+		const QString expectedNs = levelMapScriptNamespaceName(mapPath);
+		int bestScore = -1;
+		for (int i = 0; i < foundCandidates.size(); ++i) {
+			const IdTech4ScriptOutline outline = parseIdTech4Script(foundCandidates.at(i).text);
+			const IdTech4ScriptSymbolIndex symbols = idTech4ScriptSymbolIndex({outline});
+			int score = 0;
+			for (const QString& callName : std::as_const(wsCalls)) {
+				const IdTech4ScriptFunctionLocation loc = idTech4ScriptFindFunction(symbols, callName);
+				if (loc.isValid() && outline.functions.at(loc.function).definition) {
+					score += 100;
+				}
+			}
+			if (symbols.namespaces.contains(expectedNs)) {
+				score += 20;
+			}
+			// Prefer loose disk files on tie.
+			if (!foundCandidates.at(i).fromArchive) {
+				score += 5;
+			}
+			if (score > bestScore) {
+				bestScore = score;
+				chosenIndex = i;
+			}
+		}
+	}
+
+	QSet<QString> addedExtraKeys;
+	if (chosenIndex >= 0) {
+		const CandidateScript& primary = foundCandidates.at(chosenIndex);
+		result.request.scriptExists = true;
+		result.request.scriptPath = primary.path;
+		result.request.scriptText = primary.text;
+		result.request.scriptArchivePath = primary.archivePath;
+		result.request.scriptVirtualPath = primary.virtualPath;
+		addedExtraKeys.insert((primary.fromArchive ? QStringLiteral("arc:") + primary.virtualPath : QStringLiteral("disk:") + QDir::cleanPath(primary.path)).toCaseFolded());
+		if (primary.fromArchive && !primary.virtualPath.isEmpty()) {
+			addedExtraKeys.insert(QStringLiteral("vpath:") + primary.virtualPath.toCaseFolded());
+		}
+	}
+
+	constexpr int kAutoFileLimit = 256;
+	constexpr qint64 kAutoByteLimit = 16ll * 1024 * 1024;
+	int autoFiles = 0;
+	qint64 autoBytes = 0;
+
+	const auto addExtra = [&](const QString& path, const QString& text, const QString& archivePath, const QString& virtualPath, bool autoDiscovered) {
+		const QString key = (!archivePath.isEmpty() ? QStringLiteral("arc:") + virtualPath : QStringLiteral("disk:") + QDir::cleanPath(path)).toCaseFolded();
+		if (addedExtraKeys.contains(key)) {
+			return false;
+		}
+		if (!virtualPath.isEmpty()) {
+			const QString vkey = QStringLiteral("vpath:") + normalizeVirtualPath(virtualPath).toCaseFolded();
+			if (addedExtraKeys.contains(vkey)) {
+				return false;
+			}
+			addedExtraKeys.insert(vkey);
+		}
+		if (autoDiscovered) {
+			if (autoFiles >= kAutoFileLimit || autoBytes + text.size() > kAutoByteLimit) {
+				return false;
+			}
+			++autoFiles;
+			autoBytes += text.size();
+		}
+		addedExtraKeys.insert(key);
+		result.request.extraSources.push_back({path, text, archivePath, virtualPath});
+		return true;
+	};
+
+	// Other found candidate scripts become extra sources (e.g. maps/airdefense.script).
+	for (int i = 0; i < foundCandidates.size(); ++i) {
+		if (i != chosenIndex) {
+			const CandidateScript& c = foundCandidates.at(i);
+			addExtra(c.path, c.text, c.archivePath, c.virtualPath, true);
+		}
+	}
+
+	// Explicit --include-script files.
+	for (const QString& filePath : options.extraScriptFiles) {
+		const QString abs = QDir::cleanPath(QFileInfo(filePath).absoluteFilePath());
+		QString text;
+		if (!readDiskFile(abs, &text)) {
+			result.error = QCoreApplication::translate("SlopStudioLevelMapScript", "The script could not be read: %1").arg(QDir::toNativeSeparators(abs));
+			return result;
+		}
+		addExtra(abs, text, QString(), QString(), false);
+	}
+
+	// Explicit --script-folder directories.
+	constexpr int kFolderFileLimit = 4000;
+	constexpr qint64 kFolderByteLimit = 64ll * 1024 * 1024;
+	int folderFiles = 0;
+	qint64 folderBytes = 0;
+	for (const QString& folder : options.extraScriptFolders) {
+		const QString root = QFileInfo(folder).absoluteFilePath();
+		if (!QFileInfo(root).isDir()) {
+			result.error = QCoreApplication::translate("SlopStudioLevelMapScript", "The script folder does not exist: %1").arg(QDir::toNativeSeparators(root));
+			return result;
+		}
+		QDirIterator iterator(root, {QStringLiteral("*.script")}, QDir::Files, QDirIterator::Subdirectories);
+		QStringList found;
+		while (iterator.hasNext()) {
+			found << iterator.next();
+		}
+		found.sort(Qt::CaseInsensitive);
+		for (const QString& path : std::as_const(found)) {
+			if (++folderFiles > kFolderFileLimit || folderBytes + QFileInfo(path).size() > kFolderByteLimit) {
+				result.error = QCoreApplication::translate("SlopStudioLevelMapScript", "--script-folder holds more scripts than this command reads (%1 files or 64 MiB).").arg(kFolderFileLimit);
+				return result;
+			}
+			folderBytes += QFileInfo(path).size();
+			QString text;
+			if (readDiskFile(path, &text)) {
+				addExtra(QDir::cleanPath(path), text, QString(), QString(), false);
+			}
+		}
+	}
+
+	// Lightweight `#include "..."` extractor (avoids full lex+parse during discovery).
+	const auto extractIncludePaths = [](const QString& text) -> QStringList {
+		QStringList out;
+		const QStringList lines = text.split(QLatin1Char('\n'));
+		bool inBlockComment = false;
+		for (const QString& rawLine : lines) {
+			QString line = rawLine.trimmed();
+			if (inBlockComment) {
+				const qsizetype end = line.indexOf(QStringLiteral("*/"));
+				if (end < 0) {
+					continue;
+				}
+				inBlockComment = false;
+				line = line.mid(end + 2).trimmed();
+			}
+			if (line.startsWith(QStringLiteral("/*"))) {
+				const qsizetype end = line.indexOf(QStringLiteral("*/"), 2);
+				if (end < 0) {
+					inBlockComment = true;
+					continue;
+				}
+				line = line.mid(end + 2).trimmed();
+			}
+			if (line.startsWith(QStringLiteral("//")) || !line.startsWith(QLatin1Char('#'))) {
+				continue;
+			}
+			QString rest = line.mid(1).trimmed();
+			if (!rest.startsWith(QStringLiteral("include"), Qt::CaseInsensitive)) {
+				continue;
+			}
+			rest = rest.mid(7).trimmed();
+			if (rest.startsWith(QLatin1Char('"'))) {
+				const qsizetype close = rest.indexOf(QLatin1Char('"'), 1);
+				if (close > 1) {
+					out << rest.mid(1, close - 1).trimmed();
+				}
+			}
+		}
+		return out;
+	};
+
+	// Collect map-relevant tokens so scripts/main.script skips unrelated campaign
+	// map scripts (e.g. hub1.script when inspecting airdefense1.map) while
+	// keeping shared utility scripts and any referenced sibling map scripts.
+	const QString primaryStem = QFileInfo(mapPath).completeBaseName().toLower();
+	QString referencedCorpus = result.request.scriptText;
+	for (const LevelMapEntity& ent : document.entities) {
+		for (const LevelMapProperty& prop : ent.properties) {
+			if (prop.value.contains(QStringLiteral("::")) || prop.key.compare(QStringLiteral("script"), Qt::CaseInsensitive) == 0) {
+				referencedCorpus += QLatin1Char('\n') + prop.value;
+			}
+		}
+	}
+	const auto isRelevantMainMapScript = [&](const QString& normPath) -> bool {
+		const QString lower = normPath.toLower();
+		if (!lower.startsWith(QStringLiteral("scripts/maps/")) && !lower.startsWith(QStringLiteral("script/maps/"))) {
+			return true;
+		}
+		const QString stem = QFileInfo(lower).completeBaseName();
+		if (stem.isEmpty() || stem == primaryStem || (!primaryStem.isEmpty() && primaryStem.startsWith(stem))) {
+			return true;
+		}
+		return referencedCorpus.contains(stem, Qt::CaseInsensitive);
+	};
+
+	// Follow #include lines from the primary script (and optionally scripts/main.script or script/doom_main.script).
+	QQueue<QPair<QString, int>> includeQueue;
+	const auto enqueueIncludes = [&](const QString& text, int depth, bool trackMissing, bool filterUnrelatedMaps) {
+		if (depth > 5) {
+			return;
+		}
+		for (const QString& incPath : extractIncludePaths(text)) {
+			const QString norm = normalizeVirtualPath(incPath);
+			if (norm.isEmpty()) {
+				continue;
+			}
+			if (filterUnrelatedMaps && !isRelevantMainMapScript(norm)) {
+				continue;
+			}
+			bool resolved = false;
+			if (!gameFolder.isEmpty()) {
+				const QString diskPath = QDir::cleanPath(QDir(gameFolder).filePath(norm));
+				QString incText;
+				if (readDiskFile(diskPath, &incText)) {
+					resolved = true;
+					if (addExtra(diskPath, incText, QString(), QString(), true)) {
+						includeQueue.enqueue({incText, depth + 1});
+					}
+				}
+			}
+			if (!resolved) {
+				QString incText;
+				QString arcPath;
+				QString virtPath;
+				if (readArchiveEntry(norm, &incText, &arcPath, &virtPath)) {
+					resolved = true;
+					if (addExtra(virtPath, incText, arcPath, virtPath, true)) {
+						includeQueue.enqueue({incText, depth + 1});
+					}
+				}
+			}
+			if (!resolved && trackMissing && !result.missingIncludes.contains(incPath)) {
+				result.missingIncludes << incPath;
+			}
+		}
+	};
+
+	if (result.request.scriptExists) {
+		enqueueIncludes(result.request.scriptText, 0, true, false);
+	}
+	if (options.scanGameScripts) {
+		// Base game main scripts (Quake 4 scripts/main.script, Doom 3 script/doom_main.script).
+		const QStringList entryScripts {QStringLiteral("scripts/main.script"), QStringLiteral("script/doom_main.script")};
+		for (const QString& entryPath : entryScripts) {
+			QString mainText;
+			QString arcPath;
+			QString virtPath;
+			bool loaded = false;
+			if (!gameFolder.isEmpty()) {
+				const QString diskPath = QDir::cleanPath(QDir(gameFolder).filePath(entryPath));
+				if (readDiskFile(diskPath, &mainText)) {
+					loaded = true;
+					addExtra(diskPath, mainText, QString(), QString(), true);
+				}
+			}
+			if (!loaded && readArchiveEntry(entryPath, &mainText, &arcPath, &virtPath)) {
+				loaded = true;
+				addExtra(virtPath, mainText, arcPath, virtPath, true);
+			}
+			if (loaded) {
+				enqueueIncludes(mainText, 1, false, true);
+			}
+		}
+	}
+	while (!includeQueue.isEmpty()) {
+		const auto [incText, depth] = includeQueue.dequeue();
+		enqueueIncludes(incText, depth, false, true);
+	}
+
+	// Scan `.def` files for model animation `frame <n> call <fn>` commands
+	// referencing functions in the map script's namespaces.
+	if (options.scanDefFrameCalls && result.request.scriptExists) {
+		const IdTech4ScriptOutline primaryOutline = parseIdTech4Script(result.request.scriptText);
+		QStringList searchTokens;
+		for (const IdTech4ScriptNamespace& ns : primaryOutline.namespaces) {
+			if (!ns.qualifiedName.isEmpty() && !searchTokens.contains(ns.qualifiedName, Qt::CaseInsensitive)) {
+				searchTokens << (ns.qualifiedName + QStringLiteral("::"));
+			}
+		}
+		if (searchTokens.isEmpty()) {
+			const QString ns = levelMapScriptNamespaceName(mapPath);
+			if (!ns.isEmpty()) {
+				searchTokens << (ns + QStringLiteral("::"));
+			}
+		}
+		if (!searchTokens.isEmpty()) {
+			const auto matchesAnyNamespace = [&](const QString& text) {
+				for (const QString& token : std::as_const(searchTokens)) {
+					if (text.contains(token, Qt::CaseInsensitive)) {
+						return true;
+					}
+				}
+				return false;
+			};
+			QSet<QString> seenDefs;
+			if (!gameFolder.isEmpty()) {
+				const QString defDir = QDir(gameFolder).filePath(QStringLiteral("def"));
+				if (QFileInfo(defDir).isDir()) {
+					QDirIterator it(defDir, {QStringLiteral("*.def")}, QDir::Files, QDirIterator::Subdirectories);
+					int defCount = 0;
+					while (it.hasNext() && defCount < 512) {
+						const QString path = QDir::cleanPath(it.next());
+						++defCount;
+						QString text;
+						if (readDiskFile(path, &text) && matchesAnyNamespace(text)) {
+							const QString rel = normalizeVirtualPath(QDir(gameFolder).relativeFilePath(path)).toCaseFolded();
+							seenDefs.insert(rel);
+							result.request.defSources.push_back({path, std::move(text), QString(), QString()});
+						}
+					}
+				}
+			}
+			if (options.archive && !archiveEntries.isEmpty()) {
+				int defCount = 0;
+				for (qsizetype i = 0; i < archiveEntries.size() && defCount < 1024; ++i) {
+					const PackageEntry& e = archiveEntries.at(i);
+					if (e.kind != PackageEntryKind::File) {
+						continue;
+					}
+					const QString vpath = normalizeVirtualPath(e.virtualPath);
+					if (!vpath.startsWith(QStringLiteral("def/"), Qt::CaseInsensitive)
+						|| !vpath.endsWith(QStringLiteral(".def"), Qt::CaseInsensitive)) {
+						continue;
+					}
+					if (seenDefs.contains(vpath.toCaseFolded())) {
+						continue;
+					}
+					++defCount;
+					QByteArray bytes;
+					if (!options.archive->readEntryAt(i, &bytes, nullptr, 4ll * 1024 * 1024)) {
+						continue;
+					}
+					const QString text = QString::fromUtf8(bytes);
+					if (matchesAnyNamespace(text)) {
+						seenDefs.insert(vpath.toCaseFolded());
+						const QString arcPath = !e.sourceArchiveId.isEmpty() ? e.sourceArchiveId : options.archive->sourcePath();
+						result.request.defSources.push_back({vpath, text, arcPath, vpath});
+					}
+				}
+			}
+		}
+	}
+
+	return result;
+}
+
 // --- Report ----------------------------------------------------------------------------
 
 int LevelMapScriptReport::functionIndex(const QString& qualifiedName) const
@@ -168,6 +745,30 @@ QVector<int> LevelMapScriptReport::callsOfEntity(int entityId) const
 	QVector<int> indexes;
 	for (int index = 0; index < calls.size(); ++index) {
 		if (calls.at(index).entityId == entityId) {
+			indexes.push_back(index);
+		}
+	}
+	return indexes;
+}
+
+QVector<int> LevelMapScriptReport::referencesOfEntity(int entityId) const
+{
+	QVector<int> indexes;
+	for (int index = 0; index < entityReferences.size(); ++index) {
+		const LevelMapScriptEntityReference& ref = entityReferences.at(index);
+		if (ref.entityId == entityId || ref.matchedEntityIds.contains(entityId)) {
+			indexes.push_back(index);
+		}
+	}
+	return indexes;
+}
+
+QVector<int> LevelMapScriptReport::functionsOfEntity(int entityId) const
+{
+	QVector<int> indexes;
+	for (int index = 0; index < functions.size(); ++index) {
+		const LevelMapScriptFunction& fn = functions.at(index);
+		if (fn.calledByEntities.contains(entityId) || fn.entityIds.contains(entityId) || fn.triggeredEntityIds.contains(entityId)) {
 			indexes.push_back(index);
 		}
 	}
@@ -204,15 +805,19 @@ LevelMapScriptReport levelMapScriptReport(const LevelMapDocument& document, cons
 	}
 	report.mapPath = request.mapPath.isEmpty() ? document.sourcePath : request.mapPath;
 	report.scriptPath = request.scriptPath.isEmpty() ? levelMapCompanionScriptPath(report.mapPath) : request.scriptPath;
+	report.scriptArchivePath = request.scriptArchivePath;
+	report.scriptVirtualPath = request.scriptVirtualPath;
+	report.scriptFromArchive = !request.scriptArchivePath.isEmpty();
 	report.scriptFound = request.scriptExists;
+	report.scriptText = request.scriptExists ? request.scriptText : QString();
 	report.gameFolder = levelMapScriptGameFolder(report.mapPath);
 
 	report.outlines.reserve(request.extraSources.size() + 1);
 	report.outlines.push_back(report.scriptFound ? parseIdTech4Script(request.scriptText) : IdTech4ScriptOutline());
-	report.sources.push_back({report.scriptPath, true, 0, 0, 0});
+	report.sources.push_back({report.scriptPath, report.scriptArchivePath, report.scriptVirtualPath, true, 0, 0, 0});
 	for (const LevelMapScriptSource& source : request.extraSources) {
 		report.outlines.push_back(parseIdTech4Script(source.text));
-		report.sources.push_back({source.path, false, 0, 0, 0});
+		report.sources.push_back({source.path, source.archivePath, source.virtualPath, false, 0, 0, 0});
 	}
 	for (int index = 0; index < report.sources.size(); ++index) {
 		const IdTech4ScriptOutline& outline = report.outlines.at(index);
@@ -225,6 +830,8 @@ LevelMapScriptReport levelMapScriptReport(const LevelMapDocument& document, cons
 	for (const IdTech4ScriptInclude& include : companion.includes) {
 		report.includes << include.path;
 	}
+	report.variables = companion.variables;
+	report.variableUses = companion.variableUses;
 	const IdTech4ScriptSymbolIndex symbols = idTech4ScriptSymbolIndex(report.outlines);
 
 	// Report rows for functions, made once each.
@@ -236,12 +843,15 @@ LevelMapScriptReport levelMapScriptReport(const LevelMapDocument& document, cons
 			return *found;
 		}
 		const IdTech4ScriptFunction& function = report.outlines.at(location.source).functions.at(location.function);
+		const LevelMapScriptSourceInfo& srcInfo = report.sources.at(location.source);
 		LevelMapScriptFunction row;
 		row.name = function.name;
 		row.qualifiedName = function.qualifiedName;
 		row.signature = function.signature;
 		row.objectName = function.objectName;
-		row.path = report.sources.at(location.source).path;
+		row.path = srcInfo.path;
+		row.archivePath = srcInfo.archivePath;
+		row.virtualPath = srcInfo.virtualPath;
 		row.source = location.source;
 		row.line = function.line;
 		row.column = function.column;
@@ -301,12 +911,13 @@ LevelMapScriptReport levelMapScriptReport(const LevelMapDocument& document, cons
 	};
 
 	// Every script-call key of every entity.
+	const bool quake4Map = levelMapIdTech4Version(document) >= kLevelMapQuake4MapVersion;
 	int functionKeyCount = 0;
 	for (const LevelMapEntity& entity : document.entities) {
 		const bool world = isWorldspawn(entity);
 		const bool objectMethodCall = !world && entity.className.compare(QStringLiteral("target_callobjectfunction"), Qt::CaseInsensitive) == 0;
 		for (const LevelMapProperty& property : entity.properties) {
-			if (!levelMapIdTech4IsScriptCallKey(property.key, world)) {
+			if (!levelMapIdTech4IsEntityScriptCall(property, world, quake4Map)) {
 				continue;
 			}
 			LevelMapScriptCall call;
@@ -315,7 +926,7 @@ LevelMapScriptReport levelMapScriptReport(const LevelMapDocument& document, cons
 			call.className = entity.className;
 			call.worldspawn = world;
 			call.key = property.key;
-			call.value = property.value.trimmed();
+			levelMapIdTech4ParseScriptCallValue(property.value, &call.value, &call.arguments);
 			call.mapLine = property.line;
 			call.objectMethod = objectMethodCall;
 			const auto locate = [&](LevelMapScriptIssue& issue) {
@@ -347,7 +958,20 @@ LevelMapScriptReport levelMapScriptReport(const LevelMapDocument& document, cons
 				}
 			} else {
 				++functionKeyCount;
-				const IdTech4ScriptFunctionLocation location = idTech4ScriptFindFunction(symbols, call.value);
+				IdTech4ScriptFunctionLocation location = idTech4ScriptFindFunction(symbols, call.value);
+				// Quake 4 entities may omit the map namespace on `call` keys (e.g.
+				// `call "openPanel"` resolving to `map_airdefense1::openPanel`).
+				if (!location.isValid() && quake4Map && !call.value.contains(QStringLiteral("::")) && report.scriptFound
+					&& !report.outlines.isEmpty()) {
+					for (const IdTech4ScriptNamespace& ns : report.outlines.first().namespaces) {
+						if (ns.parentPath.isEmpty() && !ns.qualifiedName.isEmpty()) {
+							location = idTech4ScriptFindFunction(symbols, ns.qualifiedName + QStringLiteral("::") + call.value);
+							if (location.isValid()) {
+								break;
+							}
+						}
+					}
+				}
 				if (location.isValid()) {
 					call.resolved = true;
 					call.function = rowFor(location);
@@ -380,11 +1004,39 @@ LevelMapScriptReport levelMapScriptReport(const LevelMapDocument& document, cons
 				const LevelMapScriptFunction& function = report.functions.at(call.function);
 				call.functionQualifiedName = function.qualifiedName;
 				call.path = function.path;
+				call.archivePath = function.archivePath;
+				call.virtualPath = function.virtualPath;
 				call.line = function.line;
 				call.column = function.column;
 				appendUnique(&report.functions[call.function].calledByEntities, entity.id);
 			}
 			report.calls.push_back(call);
+		}
+	}
+
+	// Model animation frame calls from `.def` sources (`frame <n> call <fn>`).
+	for (const LevelMapScriptSource& defSource : request.defSources) {
+		for (const IdTech4DefFrameCall& defCall : parseIdTech4DefFrameCalls(defSource.text)) {
+			const IdTech4ScriptFunctionLocation location = idTech4ScriptFindFunction(symbols, defCall.functionName);
+			if (!location.isValid() || location.source != 0) {
+				continue;
+			}
+			LevelMapScriptAnimHook hook;
+			hook.defPath = defSource.path;
+			hook.archivePath = defSource.archivePath;
+			hook.virtualPath = defSource.virtualPath;
+			hook.modelName = defCall.modelName;
+			hook.animName = defCall.animName;
+			hook.frames = defCall.frames;
+			hook.functionName = defCall.functionName;
+			hook.line = defCall.line;
+			hook.column = defCall.column;
+			hook.resolved = true;
+			hook.function = rowFor(location);
+			hook.functionQualifiedName = report.functions.at(hook.function).qualifiedName;
+			const int hookIdx = static_cast<int>(report.animHooks.size());
+			report.animHooks.push_back(hook);
+			appendUnique(&report.functions[hook.function].animHookIndexes, hookIdx);
 		}
 	}
 
@@ -394,9 +1046,41 @@ LevelMapScriptReport levelMapScriptReport(const LevelMapDocument& document, cons
 		issue.path = report.scriptPath;
 	}
 
-	// Calls inside the map's script, for callers and callees.
+	// Calls inside the map's script: callers, callees, threads, waits,
+	// sys.trigger($ent) and member actions on `$entity`.
+	QHash<QString, QString> entityActionsByLine; // "fn|line|name" -> action
+	QSet<QString> triggeredByLine;               // "fn|line|name"
 	for (const IdTech4ScriptCall& call : companion.calls) {
-		if (call.member || call.function < 0) {
+		if (call.function < 0) {
+			continue;
+		}
+		const int from = rowFor({0, call.function});
+		if (callLooksLikeWait(call)) {
+			report.functions[from].hasWait = true;
+		}
+		// Member call on a `$entity` receiver: `$door.open()`, `$npc.lookAt(...)`.
+		if (call.member && call.receiver.startsWith(QLatin1Char('$'))) {
+			const QString entName = call.receiver.mid(1);
+			entityActionsByLine.insert(QStringLiteral("%1|%2|%3").arg(call.function).arg(call.line).arg(entName), call.name);
+		}
+		// `sys.trigger($ent)` or helper calls taking `$ent` arguments.
+		const bool isTriggerCall = call.member && call.receiver.compare(QStringLiteral("sys"), Qt::CaseInsensitive) == 0
+			&& call.name.compare(QStringLiteral("trigger"), Qt::CaseInsensitive) == 0;
+		for (const QString& argEnt : call.entityArguments) {
+			const QString key = QStringLiteral("%1|%2|%3").arg(call.function).arg(call.line).arg(argEnt);
+			if (isTriggerCall) {
+				triggeredByLine.insert(key);
+				entityActionsByLine.insert(key, QStringLiteral("trigger"));
+				appendUnique(&report.functions[from].triggeredEntityNames, argEnt);
+				const int entId = entityIdNamed(argEnt);
+				if (entId >= 0) {
+					appendUnique(&report.functions[from].triggeredEntityIds, entId);
+				}
+			} else if (!entityActionsByLine.contains(key)) {
+				entityActionsByLine.insert(key, call.member ? call.name : call.name.section(QStringLiteral("::"), -1));
+			}
+		}
+		if (call.member) {
 			continue;
 		}
 		const IdTech4ScriptFunction& caller = companion.functions.at(call.function);
@@ -404,10 +1088,26 @@ LevelMapScriptReport levelMapScriptReport(const LevelMapDocument& document, cons
 		if (!location.isValid()) {
 			continue;
 		}
-		const int from = rowFor({0, call.function});
 		const int to = rowFor(location);
-		appendUnique(&report.functions[from].callees, report.functions.at(to).qualifiedName);
+		const QString targetName = report.functions.at(to).qualifiedName;
+		appendUnique(&report.functions[from].callees, targetName);
 		appendUnique(&report.functions[to].callers, report.functions.at(from).qualifiedName);
+		LevelMapScriptFunctionEdge edge;
+		edge.targetQualifiedName = targetName;
+		edge.targetFunction = to;
+		edge.line = call.line;
+		edge.column = call.column;
+		edge.threaded = call.thread;
+		edge.external = location.source != 0;
+		report.functions[from].outgoingCalls.push_back(edge);
+	}
+
+	// Global/namespace variable uses per function.
+	for (const IdTech4ScriptVariableUse& use : companion.variableUses) {
+		if (use.function >= 0) {
+			const int fnRow = rowFor({0, use.function});
+			appendUnique(&report.functions[fnRow].variableNames, use.name);
+		}
 	}
 
 	// Entities the map's script names.
@@ -418,15 +1118,37 @@ LevelMapScriptReport levelMapScriptReport(const LevelMapDocument& document, cons
 		row.path = report.scriptPath;
 		row.line = reference.line;
 		row.column = reference.column;
-		row.entityId = entityIdNamed(reference.name);
-		row.resolved = row.entityId >= 0;
-		row.runtimeEntity = !row.resolved && isRuntimeEntityName(reference.name);
+		const QString actionKey = QStringLiteral("%1|%2|%3").arg(reference.function).arg(reference.line).arg(reference.name);
+		row.triggered = triggeredByLine.contains(actionKey);
+		row.action = entityActionsByLine.value(actionKey);
+		if (reference.form == IdTech4ScriptEntityReferenceForm::GetEntityPrefix) {
+			row.prefixMatch = true;
+			const QString foldedPrefix = reference.name.toCaseFolded();
+			if (!foldedPrefix.isEmpty()) {
+				for (const LevelMapEntity& entity : document.entities) {
+					const QString name = levelMapIdTech4EntityName(entity);
+					if (!name.isEmpty() && name.toCaseFolded().startsWith(foldedPrefix)) {
+						row.matchedEntityIds.push_back(entity.id);
+					}
+				}
+			}
+			row.resolved = !row.matchedEntityIds.isEmpty();
+			row.entityId = row.matchedEntityIds.isEmpty() ? -1 : row.matchedEntityIds.first();
+		} else {
+			row.entityId = entityIdNamed(reference.name);
+			row.resolved = row.entityId >= 0;
+			row.runtimeEntity = !row.resolved && isRuntimeEntityName(reference.name);
+		}
 		if (reference.function >= 0) {
 			row.function = rowFor({0, reference.function});
 			LevelMapScriptFunction& function = report.functions[row.function];
 			row.functionQualifiedName = function.qualifiedName;
-			appendUnique(&function.entityNames, reference.name);
-			if (row.resolved) {
+			appendUnique(&function.entityNames, row.prefixMatch ? (reference.name + QStringLiteral("*")) : reference.name);
+			if (row.prefixMatch) {
+				for (int matchedId : std::as_const(row.matchedEntityIds)) {
+					appendUnique(&function.entityIds, matchedId);
+				}
+			} else if (row.resolved) {
 				appendUnique(&function.entityIds, row.entityId);
 			}
 		}
@@ -434,7 +1156,9 @@ LevelMapScriptReport levelMapScriptReport(const LevelMapDocument& document, cons
 			LevelMapScriptIssue& issue = addIssue(LevelMapIssueSeverity::Warning, QStringLiteral("script-entity-missing"),
 				reference.form == IdTech4ScriptEntityReferenceForm::Dollar
 					? QCoreApplication::translate("SlopStudioLevelMapScript", "$%1 names no entity in this map.").arg(reference.name)
-					: QCoreApplication::translate("SlopStudioLevelMapScript", "sys.getEntity(\"%1\") names no entity in this map.").arg(reference.name));
+					: reference.form == IdTech4ScriptEntityReferenceForm::GetEntityPrefix
+						? QCoreApplication::translate("SlopStudioLevelMapScript", "sys.getEntity(\"%1\" + …) matches no entity in this map.").arg(reference.name)
+						: QCoreApplication::translate("SlopStudioLevelMapScript", "sys.getEntity(\"%1\") names no entity in this map.").arg(reference.name));
 			issue.path = report.scriptPath;
 			issue.line = reference.line;
 			issue.column = reference.column;
@@ -451,6 +1175,26 @@ LevelMapScriptReport levelMapScriptReport(const LevelMapDocument& document, cons
 	for (const LevelMapScriptCall& call : std::as_const(report.calls)) {
 		if (call.worldspawn && call.resolved && call.function >= 0) {
 			appendUnique(&report.startFunctions, call.function);
+		}
+	}
+
+	// Mark entry points and propagate reachability across function calls.
+	QQueue<int> reachQueue;
+	for (int i = 0; i < report.functions.size(); ++i) {
+		LevelMapScriptFunction& fn = report.functions[i];
+		fn.isEntryPoint = report.startFunctions.contains(i) || !fn.calledByEntities.isEmpty() || !fn.animHookIndexes.isEmpty();
+		if (fn.isEntryPoint) {
+			fn.reachable = true;
+			reachQueue.enqueue(i);
+		}
+	}
+	while (!reachQueue.isEmpty()) {
+		const int current = reachQueue.dequeue();
+		for (const LevelMapScriptFunctionEdge& edge : report.functions.at(current).outgoingCalls) {
+			if (edge.targetFunction >= 0 && edge.targetFunction < report.functions.size() && !report.functions[edge.targetFunction].reachable) {
+				report.functions[edge.targetFunction].reachable = true;
+				reachQueue.enqueue(edge.targetFunction);
+			}
 		}
 	}
 	if (report.scriptFound) {
@@ -470,7 +1214,8 @@ LevelMapScriptReport levelMapScriptReport(const LevelMapDocument& document, cons
 				continue;
 			}
 			const int row = rowFor({0, index});
-			if (report.startFunctions.contains(row) || !report.functions.at(row).callers.isEmpty() || !report.functions.at(row).calledByEntities.isEmpty()) {
+			if (report.startFunctions.contains(row) || !report.functions.at(row).callers.isEmpty()
+				|| !report.functions.at(row).calledByEntities.isEmpty() || !report.functions.at(row).animHookIndexes.isEmpty()) {
 				continue;
 			}
 			LevelMapScriptIssue& issue = addIssue(LevelMapIssueSeverity::Warning, QStringLiteral("script-main-not-called"),
@@ -518,6 +1263,10 @@ QJsonObject levelMapScriptReportJson(const LevelMapScriptReport& report)
 	object.insert(QStringLiteral("idTech4"), report.idTech4);
 	object.insert(QStringLiteral("map"), report.mapPath);
 	object.insert(QStringLiteral("script"), report.scriptPath);
+	if (report.scriptFromArchive) {
+		object.insert(QStringLiteral("scriptArchive"), report.scriptArchivePath);
+		object.insert(QStringLiteral("scriptVirtualPath"), report.scriptVirtualPath);
+	}
 	object.insert(QStringLiteral("scriptFound"), report.scriptFound);
 	object.insert(QStringLiteral("gameFolder"), report.gameFolder);
 	object.insert(QStringLiteral("hasMain"), report.hasMain());
@@ -543,6 +1292,16 @@ QJsonObject levelMapScriptReportJson(const LevelMapScriptReport& report)
 		for (int id : function.calledByEntities) {
 			calledBy.append(id);
 		}
+		QJsonArray triggeredIds;
+		for (int id : function.triggeredEntityIds) {
+			triggeredIds.append(id);
+		}
+		QJsonArray threadedCallees;
+		for (const LevelMapScriptFunctionEdge& edge : function.outgoingCalls) {
+			if (edge.threaded && !threadedCallees.contains(edge.targetQualifiedName)) {
+				threadedCallees.append(edge.targetQualifiedName);
+			}
+		}
 		functions.append(QJsonObject {
 			{QStringLiteral("name"), function.name},
 			{QStringLiteral("qualifiedName"), function.qualifiedName},
@@ -557,9 +1316,16 @@ QJsonObject levelMapScriptReportJson(const LevelMapScriptReport& report)
 			{QStringLiteral("definition"), function.definition},
 			{QStringLiteral("callers"), QJsonArray::fromStringList(function.callers)},
 			{QStringLiteral("callees"), QJsonArray::fromStringList(function.callees)},
+			{QStringLiteral("threadedCallees"), threadedCallees},
 			{QStringLiteral("calledByEntities"), calledBy},
+			{QStringLiteral("animHooks"), static_cast<int>(function.animHookIndexes.size())},
 			{QStringLiteral("entityNames"), QJsonArray::fromStringList(function.entityNames)},
 			{QStringLiteral("entityIds"), entityIds},
+			{QStringLiteral("triggeredEntityNames"), QJsonArray::fromStringList(function.triggeredEntityNames)},
+			{QStringLiteral("triggeredEntityIds"), triggeredIds},
+			{QStringLiteral("variables"), QJsonArray::fromStringList(function.variableNames)},
+			{QStringLiteral("hasWait"), function.hasWait},
+			{QStringLiteral("reachable"), function.reachable},
 		});
 	}
 	object.insert(QStringLiteral("functions"), functions);
@@ -586,9 +1352,12 @@ QJsonObject levelMapScriptReportJson(const LevelMapScriptReport& report)
 	object.insert(QStringLiteral("calls"), calls);
 	QJsonArray references;
 	for (const LevelMapScriptEntityReference& reference : report.entityReferences) {
-		references.append(QJsonObject {
+		const QString form = reference.form == IdTech4ScriptEntityReferenceForm::Dollar ? QStringLiteral("dollar")
+			: reference.form == IdTech4ScriptEntityReferenceForm::GetEntityPrefix     ? QStringLiteral("getEntityPrefix")
+																					  : QStringLiteral("getEntity");
+		QJsonObject refObj {
 			{QStringLiteral("name"), reference.name},
-			{QStringLiteral("form"), reference.form == IdTech4ScriptEntityReferenceForm::Dollar ? QStringLiteral("dollar") : QStringLiteral("getEntity")},
+			{QStringLiteral("form"), form},
 			{QStringLiteral("path"), reference.path},
 			{QStringLiteral("line"), reference.line},
 			{QStringLiteral("column"), reference.column},
@@ -596,9 +1365,39 @@ QJsonObject levelMapScriptReportJson(const LevelMapScriptReport& report)
 			{QStringLiteral("resolved"), reference.resolved},
 			{QStringLiteral("entityId"), reference.entityId},
 			{QStringLiteral("runtimeEntity"), reference.runtimeEntity},
-		});
+		};
+		if (reference.triggered) {
+			refObj.insert(QStringLiteral("triggered"), true);
+		}
+		if (!reference.action.isEmpty()) {
+			refObj.insert(QStringLiteral("action"), reference.action);
+		}
+		if (reference.prefixMatch) {
+			QJsonArray matched;
+			for (int id : reference.matchedEntityIds) {
+				matched.append(id);
+			}
+			refObj.insert(QStringLiteral("prefixMatch"), true);
+			refObj.insert(QStringLiteral("matchedEntityIds"), matched);
+		}
+		references.append(refObj);
 	}
 	object.insert(QStringLiteral("entityReferences"), references);
+	if (!report.animHooks.isEmpty()) {
+		QJsonArray hooks;
+		for (const LevelMapScriptAnimHook& hook : report.animHooks) {
+			hooks.append(QJsonObject {
+				{QStringLiteral("def"), hook.defPath},
+				{QStringLiteral("model"), hook.modelName},
+				{QStringLiteral("anim"), hook.animName},
+				{QStringLiteral("frames"), hook.frames},
+				{QStringLiteral("function"), hook.functionQualifiedName.isEmpty() ? hook.functionName : hook.functionQualifiedName},
+				{QStringLiteral("line"), hook.line},
+				{QStringLiteral("resolved"), hook.resolved},
+			});
+		}
+		object.insert(QStringLiteral("animHooks"), hooks);
+	}
 	QJsonArray starts;
 	for (int index : report.startFunctions) {
 		starts.append(report.functions.at(index).qualifiedName);
@@ -686,6 +1485,15 @@ QStringList levelMapScriptReportLines(const LevelMapScriptReport& report)
 	}
 	if (report.calls.isEmpty()) {
 		lines << QCoreApplication::translate("SlopStudioLevelMapScript", "  none");
+	}
+	if (!report.animHooks.isEmpty()) {
+		lines << QCoreApplication::translate("SlopStudioLevelMapScript", "Animation frame hooks (%1):").arg(report.animHooks.size());
+		for (const LevelMapScriptAnimHook& hook : report.animHooks) {
+			lines << QStringLiteral("  %1 (%2 frame %3) -> %4")
+						 .arg(hook.modelName.isEmpty() ? QFileInfo(hook.defPath).fileName() : hook.modelName,
+							 hook.animName.isEmpty() ? QStringLiteral("anim") : hook.animName, hook.frames,
+							 hook.functionQualifiedName.isEmpty() ? hook.functionName : hook.functionQualifiedName);
+		}
 	}
 	int unresolved = 0;
 	for (const LevelMapScriptEntityReference& reference : report.entityReferences) {

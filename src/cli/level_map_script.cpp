@@ -3,6 +3,9 @@
 #include "core/level_idtech4.h"
 #include "core/level_map.h"
 #include "core/level_map_script.h"
+#include "core/level_script_graph.h"
+#include "core/material_library.h"
+#include "core/package_archive.h"
 #include "core/text_document.h"
 
 #include <QCoreApplication>
@@ -12,6 +15,8 @@
 #include <QHash>
 #include <QJsonArray>
 #include <QSet>
+
+#include <memory>
 
 namespace slopstudio::cli {
 namespace {
@@ -24,6 +29,61 @@ struct Text {
 constexpr int kFolderFileLimit = 4000;
 constexpr qint64 kFolderByteLimit = 64ll * 1024 * 1024;
 
+std::shared_ptr<const PackageArchiveReader> loadPackageReaders(const QStringList& packagePaths, QString* error)
+{
+	if (packagePaths.isEmpty()) {
+		return nullptr;
+	}
+	QVector<std::shared_ptr<const PackageArchiveReader>> layers;
+	const auto loadOne = [&](const QString& path, bool required) -> bool {
+		auto archive = std::make_shared<PackageArchive>();
+		QString loadError;
+		if (!archive->load(path, &loadError)) {
+			if (required && error) {
+				*error = Text::tr("Could not open package %1: %2").arg(QDir::toNativeSeparators(path), loadError);
+			}
+			return !required;
+		}
+		layers.push_back(std::move(archive));
+		return true;
+	};
+
+	for (const QString& raw : packagePaths) {
+		const QFileInfo info(raw);
+		if (!info.exists()) {
+			if (error) {
+				*error = Text::tr("The package or game folder does not exist: %1").arg(QDir::toNativeSeparators(raw));
+			}
+			return nullptr;
+		}
+		const QString absPath = info.absoluteFilePath();
+		if (info.isDir()) {
+			// Load any .pk4/.pk3/.pak archives inside the folder in ascending order,
+			// followed by loose files in the folder itself (highest precedence).
+			const QDir dir(absPath);
+			const QStringList archives = dir.entryList({QStringLiteral("*.pk4"), QStringLiteral("*.pk3"), QStringLiteral("*.pak")},
+				QDir::Files, QDir::Name | QDir::IgnoreCase);
+			for (const QString& name : archives) {
+				loadOne(dir.filePath(name), false);
+			}
+			loadOne(absPath, false);
+		} else {
+			if (!loadOne(absPath, true)) {
+				return nullptr;
+			}
+		}
+	}
+	if (layers.isEmpty()) {
+		return nullptr;
+	}
+	if (layers.size() == 1) {
+		return layers.first();
+	}
+	// MaterialLayeredReader treats the first argument as top priority and base
+	// layers as lowest-first, so the last element in `layers` overrides earlier ones.
+	return std::make_shared<MaterialLayeredReader>(layers.last(), layers.mid(0, layers.size() - 1));
+}
+
 } // namespace
 
 LevelMapScriptCliResult runLevelMapScript(const QStringList& arguments)
@@ -34,9 +94,17 @@ LevelMapScriptCliResult runLevelMapScript(const QStringList& arguments)
 		result.error = message;
 		return result;
 	};
-	const QSet<QString> flags {"--cli", "--json", "--quiet", "--verbose", "--dry-run", "--overwrite"};
-	const QSet<QString> options {"--script", "--include-script", "--script-folder", "--output", "--engine", "--settings-file", "--locale", "--catalog-root"};
-	const QSet<QString> repeatable {"--include-script", "--script-folder"};
+	const QSet<QString> flags {
+		"--cli", "--json", "--quiet", "--verbose", "--dry-run", "--overwrite",
+		"--include-vars", "--include-utilities", "--no-entities", "--no-group-entities",
+		"--no-anim-hooks", "--no-external", "--no-unreferenced", "--light",
+	};
+	const QSet<QString> options {
+		"--script", "--include-script", "--script-folder", "--package", "--output", "--svg",
+		"--scope", "--focus", "--depth", "--search",
+		"--engine", "--settings-file", "--locale", "--catalog-root",
+	};
+	const QSet<QString> repeatable {"--include-script", "--script-folder", "--package"};
 	QSet<QString> seen;
 	QHash<QString, QStringList> values;
 	QStringList positional;
@@ -69,13 +137,17 @@ LevelMapScriptCliResult runLevelMapScript(const QStringList& arguments)
 		}
 		values[name] << value;
 	}
-	// positional: map, script|script-add-function|script-new, <map>[, <name>]
+	// positional: map, script|script-graph|script-add-function|script-new, <map>[, <name>]
 	const QString action = positional.value(1).toLower();
 	const bool report = action == QStringLiteral("script");
+	const bool graphCmd = action == QStringLiteral("script-graph");
 	const bool addFunction = action == QStringLiteral("script-add-function");
 	const bool create = action == QStringLiteral("script-new");
 	if (report && positional.size() != 3) {
-		return fail(2, Text::tr("Expected map script <map>, with --script, --include-script and --script-folder to choose the scripts read."));
+		return fail(2, Text::tr("Expected map script <map>, with optional --script, --include-script, --script-folder and --package."));
+	}
+	if (graphCmd && positional.size() != 3) {
+		return fail(2, Text::tr("Expected map script-graph <map>, with optional --scope, --focus, --svg, --package and --json."));
 	}
 	if (addFunction && positional.size() != 4) {
 		return fail(2, Text::tr("Expected map script-add-function <map> <name> --output <script>; --dry-run checks without writing."));
@@ -83,18 +155,37 @@ LevelMapScriptCliResult runLevelMapScript(const QStringList& arguments)
 	if (create && positional.size() != 3) {
 		return fail(2, Text::tr("Expected map script-new <map> --output <script>; --dry-run checks without writing."));
 	}
-	if (!report && !addFunction && !create) {
-		return fail(2, Text::tr("Expected map script, map script-add-function or map script-new."));
+	if (!report && !graphCmd && !addFunction && !create) {
+		return fail(2, Text::tr("Expected map script, map script-graph, map script-add-function or map script-new."));
 	}
-	const bool writes = addFunction || create;
-	if (writes && values.value(QStringLiteral("--output")).isEmpty()) {
+
+	const QSet<QString> graphOnlyOptions {
+		"--svg", "--scope", "--focus", "--depth", "--search",
+		"--include-vars", "--include-utilities", "--no-entities", "--no-group-entities",
+		"--no-anim-hooks", "--no-external", "--no-unreferenced", "--light",
+	};
+	if (!graphCmd) {
+		for (const QString& opt : graphOnlyOptions) {
+			if (seen.contains(opt)) {
+				return fail(2, Text::tr("%1 only applies to map script-graph.").arg(opt));
+			}
+		}
+	}
+
+	const bool writesScript = addFunction || create;
+	if (writesScript && values.value(QStringLiteral("--output")).isEmpty()) {
 		return fail(2, Text::tr("This command writes a script and requires --output; --dry-run checks without writing."));
 	}
-	if (!writes && (seen.contains(QStringLiteral("--output")) || seen.contains(QStringLiteral("--dry-run")) || seen.contains(QStringLiteral("--overwrite")))) {
-		return fail(2, Text::tr("--output, --dry-run and --overwrite go with map script-add-function and map script-new."));
+	const bool writesAny = writesScript || (graphCmd && seen.contains(QStringLiteral("--svg")));
+	if (!writesScript && seen.contains(QStringLiteral("--output"))) {
+		return fail(2, Text::tr("--output goes with map script-add-function and map script-new (use --svg with map script-graph)."));
 	}
-	if (create && (seen.contains(QStringLiteral("--script")) || seen.contains(QStringLiteral("--include-script")) || seen.contains(QStringLiteral("--script-folder")))) {
-		return fail(2, Text::tr("map script-new writes a new script; --script, --include-script and --script-folder do not apply."));
+	if (!writesAny && (seen.contains(QStringLiteral("--dry-run")) || seen.contains(QStringLiteral("--overwrite")))) {
+		return fail(2, Text::tr("--dry-run and --overwrite require a write option (--output or --svg)."));
+	}
+	if (create && (seen.contains(QStringLiteral("--script")) || seen.contains(QStringLiteral("--include-script"))
+					  || seen.contains(QStringLiteral("--script-folder")) || seen.contains(QStringLiteral("--package")))) {
+		return fail(2, Text::tr("map script-new writes a new script; --script, --include-script, --script-folder and --package do not apply."));
 	}
 
 	const QString mapPath = QFileInfo(positional[2]).absoluteFilePath();
@@ -145,43 +236,19 @@ LevelMapScriptCliResult runLevelMapScript(const QStringList& arguments)
 		return result;
 	}
 
-	// The map's script, and the scripts it is compiled with.
-	LevelMapScriptRequest request;
-	request.mapPath = mapPath;
-	request.scriptPath = seen.contains(QStringLiteral("--script")) ? QFileInfo(values.value(QStringLiteral("--script")).first()).absoluteFilePath()
-																	: levelMapCompanionScriptPath(mapPath);
-	TextFileDocument scriptDocument = decodeTextFile(QByteArray());
-	if (QFileInfo(request.scriptPath).isFile()) {
-		scriptDocument = readTextFile(request.scriptPath);
-		if (!scriptDocument.editable()) {
-			return fail(3, Text::tr("The script could not be read: %1 (%2)").arg(QDir::toNativeSeparators(request.scriptPath), scriptDocument.error));
+	// Validate explicit script, include-script, and script-folder paths upfront so
+	// missing inputs exit cleanly with code 3.
+	if (seen.contains(QStringLiteral("--script"))) {
+		const QString explicitScript = QFileInfo(values.value(QStringLiteral("--script")).first()).absoluteFilePath();
+		if (!QFileInfo(explicitScript).isFile()) {
+			return fail(3, Text::tr("The script does not exist: %1").arg(QDir::toNativeSeparators(explicitScript)));
 		}
-		request.scriptExists = true;
-		request.scriptText = scriptDocument.text;
-	} else if (seen.contains(QStringLiteral("--script"))) {
-		return fail(3, Text::tr("The script does not exist: %1").arg(QDir::toNativeSeparators(request.scriptPath)));
 	}
-	QSet<QString> added {QDir::cleanPath(request.scriptPath).toCaseFolded()};
-	const auto addSource = [&](const QString& path, bool required) {
-		const QString absolute = QDir::cleanPath(QFileInfo(path).absoluteFilePath());
-		if (added.contains(absolute.toCaseFolded())) {
-			return true;
-		}
-		const TextFileDocument source = readTextFile(absolute);
-		if (!source.editable()) {
-			if (required) {
-				error = Text::tr("The script could not be read: %1 (%2)").arg(QDir::toNativeSeparators(absolute), source.error);
-				return false;
-			}
-			return true;
-		}
-		added.insert(absolute.toCaseFolded());
-		request.extraSources.push_back({absolute, source.text});
-		return true;
-	};
 	for (const QString& path : values.value(QStringLiteral("--include-script"))) {
-		if (!addSource(path, true)) {
-			return fail(3, error);
+		const QString abs = QFileInfo(path).absoluteFilePath();
+		const TextFileDocument source = readTextFile(abs);
+		if (!source.editable()) {
+			return fail(3, Text::tr("The script could not be read: %1 (%2)").arg(QDir::toNativeSeparators(abs), source.error));
 		}
 	}
 	qint64 folderBytes = 0;
@@ -192,41 +259,149 @@ LevelMapScriptCliResult runLevelMapScript(const QStringList& arguments)
 			return fail(3, Text::tr("The script folder does not exist: %1").arg(QDir::toNativeSeparators(root)));
 		}
 		QDirIterator iterator(root, {QStringLiteral("*.script")}, QDir::Files, QDirIterator::Subdirectories);
-		QStringList found;
 		while (iterator.hasNext()) {
-			found << iterator.next();
-		}
-		found.sort(Qt::CaseInsensitive);
-		for (const QString& path : std::as_const(found)) {
+			const QString path = iterator.next();
 			if (++folderFiles > kFolderFileLimit || folderBytes + QFileInfo(path).size() > kFolderByteLimit) {
 				return fail(4, Text::tr("--script-folder holds more scripts than this command reads (%1 files or 64 MiB).").arg(kFolderFileLimit));
 			}
 			folderBytes += QFileInfo(path).size();
-			addSource(path, false);
 		}
 	}
-	// #include lines resolve against the game folder, as the game's file
-	// system does; a missing one is listed, not an error.
-	QStringList missingIncludes;
-	if (request.scriptExists) {
-		const QString gameFolder = levelMapScriptGameFolder(mapPath);
-		for (const IdTech4ScriptInclude& include : parseIdTech4Script(request.scriptText).includes) {
-			const QString candidate = gameFolder.isEmpty() ? QString() : QDir(gameFolder).filePath(include.path);
-			if (!candidate.isEmpty() && QFileInfo(candidate).isFile()) {
-				addSource(candidate, false);
-			} else {
-				missingIncludes << include.path;
-			}
-		}
+
+	QString packageError;
+	const std::shared_ptr<const PackageArchiveReader> packageReader = loadPackageReaders(values.value(QStringLiteral("--package")), &packageError);
+	if (!packageError.isEmpty()) {
+		return fail(3, packageError);
 	}
+
+	// Discover the map's script, #include targets, game scripts, and `.def` frame hooks.
+	LevelMapScriptDiscoveryOptions discoverOptions;
+	discoverOptions.mapPath = mapPath;
+	if (seen.contains(QStringLiteral("--script"))) {
+		discoverOptions.overrideScriptPath = QFileInfo(values.value(QStringLiteral("--script")).first()).absoluteFilePath();
+	}
+	discoverOptions.extraScriptFiles = values.value(QStringLiteral("--include-script"));
+	discoverOptions.extraScriptFolders = values.value(QStringLiteral("--script-folder"));
+	discoverOptions.archive = packageReader.get();
+	discoverOptions.scanGameScripts = true;
+	discoverOptions.scanDefFrameCalls = true;
+
+	const LevelMapScriptDiscoveryResult discovered = levelMapDiscoverScripts(document, discoverOptions);
+	if (!discovered.error.isEmpty()) {
+		return fail(3, discovered.error);
+	}
+	const LevelMapScriptRequest& request = discovered.request;
 	const LevelMapScriptReport scriptReport = levelMapScriptReport(document, request);
 
 	if (report) {
 		result.payload = levelMapScriptReportJson(scriptReport);
-		result.payload.insert(QStringLiteral("missingIncludes"), QJsonArray::fromStringList(missingIncludes));
+		result.payload.insert(QStringLiteral("missingIncludes"), QJsonArray::fromStringList(discovered.missingIncludes));
 		result.lines = levelMapScriptReportLines(scriptReport);
-		if (!missingIncludes.isEmpty()) {
-			result.lines << Text::tr("Includes not found in the game folder: %1").arg(missingIncludes.join(QStringLiteral(", ")));
+		if (!discovered.missingIncludes.isEmpty()) {
+			result.lines << Text::tr("Includes not found in the game folder: %1").arg(discovered.missingIncludes.join(QStringLiteral(", ")));
+		}
+		return result;
+	}
+
+	if (graphCmd) {
+		LevelScriptGraphOptions graphOpts;
+		if (seen.contains(QStringLiteral("--scope"))) {
+			const QString rawScope = values.value(QStringLiteral("--scope")).first();
+			if (!levelScriptGraphScopeFromId(rawScope, &graphOpts.scope)) {
+				return fail(2, Text::tr("Unknown --scope value: %1 (expected all, start, focus, or problems).").arg(rawScope));
+			}
+		}
+		if (seen.contains(QStringLiteral("--focus"))) {
+			const QString focus = values.value(QStringLiteral("--focus")).first().trimmed();
+			if (!seen.contains(QStringLiteral("--scope"))) {
+				graphOpts.scope = LevelScriptGraphScope::Focus;
+			}
+			if (focus.startsWith(QStringLiteral("entity:"), Qt::CaseInsensitive)) {
+				bool ok = false;
+				const int id = focus.mid(7).toInt(&ok);
+				if (ok && id >= 0) {
+					graphOpts.focusEntityId = id;
+				}
+			} else if (focus.startsWith(QStringLiteral("fn:"), Qt::CaseInsensitive)
+				|| focus.startsWith(QStringLiteral("anim:"), Qt::CaseInsensitive)
+				|| focus.startsWith(QStringLiteral("start:"), Qt::CaseInsensitive)
+				|| focus.startsWith(QStringLiteral("missing:"), Qt::CaseInsensitive)) {
+				graphOpts.focusNodeId = focus;
+			} else {
+				// Match entity name or function qualified/short name.
+				bool matchedEntity = false;
+				for (const LevelMapEntity& ent : document.entities) {
+					if (levelMapIdTech4EntityName(ent).compare(focus, Qt::CaseInsensitive) == 0) {
+						graphOpts.focusEntityId = ent.id;
+						matchedEntity = true;
+						break;
+					}
+				}
+				if (!matchedEntity) {
+					graphOpts.focusFunction = focus;
+				}
+			}
+		}
+		if (seen.contains(QStringLiteral("--depth"))) {
+			bool ok = false;
+			const int d = values.value(QStringLiteral("--depth")).first().toInt(&ok);
+			if (!ok || d < 1 || d > 12) {
+				return fail(2, Text::tr("--depth must be an integer between 1 and 12."));
+			}
+			graphOpts.focusDepth = d;
+		}
+		if (seen.contains(QStringLiteral("--search"))) {
+			graphOpts.searchText = values.value(QStringLiteral("--search")).first().trimmed();
+		}
+		graphOpts.includeEntityTargets = !seen.contains(QStringLiteral("--no-entities"));
+		graphOpts.groupEntityTargets = !seen.contains(QStringLiteral("--no-group-entities"));
+		graphOpts.includeAnimHooks = !seen.contains(QStringLiteral("--no-anim-hooks"));
+		graphOpts.includeExternalFunctions = !seen.contains(QStringLiteral("--no-external"));
+		graphOpts.includeUtilityExternalCalls = seen.contains(QStringLiteral("--include-utilities"));
+		graphOpts.includeVariables = seen.contains(QStringLiteral("--include-vars"));
+		graphOpts.includeUnreferencedFunctions = !seen.contains(QStringLiteral("--no-unreferenced"));
+
+		const LevelScriptGraph graph = buildLevelScriptGraph(document, scriptReport, graphOpts);
+		result.payload = levelScriptGraphJson(graph);
+		result.payload.insert(QStringLiteral("map"), mapPath);
+		result.payload.insert(QStringLiteral("scriptFound"), scriptReport.scriptFound);
+		result.payload.insert(QStringLiteral("scriptFromArchive"), scriptReport.scriptFromArchive);
+
+		if (seen.contains(QStringLiteral("--svg"))) {
+			const QString svgPath = QFileInfo(values.value(QStringLiteral("--svg")).first()).absoluteFilePath();
+			const TextFileWriteTarget target = inspectTextWriteTarget(svgPath);
+			if (!target.isValid()) {
+				return fail(4, target.error);
+			}
+			if (target.existed && !seen.contains(QStringLiteral("--overwrite"))) {
+				return fail(4, Text::tr("%1 already exists; pass --overwrite to replace it.").arg(QDir::toNativeSeparators(svgPath)));
+			}
+			const QString svg = levelScriptGraphSvg(graph, !seen.contains(QStringLiteral("--light")));
+			const TextFileSaveResult saved = saveTextFileAs(decodeTextFile(QByteArray()), svg, target, seen.contains(QStringLiteral("--dry-run")));
+			if (!saved.succeeded) {
+				return fail(4, saved.error);
+			}
+			const bool written = !saved.dryRun && saved.changed;
+			result.payload.insert(QStringLiteral("svg"), svgPath);
+			result.payload.insert(QStringLiteral("dryRun"), saved.dryRun);
+			result.payload.insert(QStringLiteral("svgWritten"), written);
+			result.lines << (written
+					? Text::tr("Wrote script flow chart SVG to %1.").arg(QDir::toNativeSeparators(svgPath))
+					: Text::tr("Would write script flow chart SVG to %1 (dry run).").arg(QDir::toNativeSeparators(svgPath)));
+		}
+
+		result.lines << Text::tr("Script flow graph (%1): %2 nodes, %3 edges, %4 swimlanes.")
+							.arg(levelScriptGraphScopeId(graph.scope))
+							.arg(graph.nodes.size())
+							.arg(graph.edges.size())
+							.arg(graph.clusters.size());
+		if (!graph.scriptPath.isEmpty()) {
+			result.lines << Text::tr("Primary script: %1%2")
+								.arg(QDir::toNativeSeparators(graph.scriptPath),
+									scriptReport.scriptFromArchive ? Text::tr(" (PK4)") : QString());
+		}
+		for (const LevelScriptGraphCluster& cluster : graph.clusters) {
+			result.lines << Text::tr("  [%1] %2 (%3)").arg(cluster.id, cluster.title, cluster.subtitle);
 		}
 		return result;
 	}
@@ -234,6 +409,9 @@ LevelMapScriptCliResult runLevelMapScript(const QStringList& arguments)
 	// map script-add-function
 	const QString functionName = positional[3].trimmed();
 	const QString output = QFileInfo(values.value(QStringLiteral("--output")).first()).absoluteFilePath();
+	TextFileDocument scriptDocument = request.scriptExists && request.scriptArchivePath.isEmpty() && QFileInfo(request.scriptPath).isFile()
+		? readTextFile(request.scriptPath)
+		: decodeTextFile(request.scriptText.toUtf8());
 	result.payload.insert(QStringLiteral("map"), mapPath);
 	result.payload.insert(QStringLiteral("script"), request.scriptPath);
 	result.payload.insert(QStringLiteral("scriptFound"), request.scriptExists);

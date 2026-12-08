@@ -6,6 +6,7 @@
 #include "app/application_shell.h"
 #include "app/studio_actions.h"
 #include "app/studio_sidebar.h"
+#include "core/level_idtech4.h"
 
 #include <QAction>
 #include <QCoreApplication>
@@ -68,6 +69,8 @@ const QList<ToolGroup>& toolGroups()
 			{"map.addEntity", "map.createEntity", "map.tieToEntity", "map.moveToWorld", "map.movePrimitivesToEntity", "map.movePrimitivesToFirstEntity", "map.moveSelectedToWorld",
 				"map.explodeEntity", "map.explodeEntityUnique", "map.connectEntities", "map.killConnectEntities", "map.replaceKeyValues", "map.setEntityColour",
 					"map.normaliseEntityColour", "map.replaceWithPrefab"}},
+		{"idtech4", QT_TRANSLATE_NOOP("SlopStudioLevelTools", "idTech4 Scripts & Lights"),
+			{"map.toggleMapScript", "map.openMapScript", "map.createScriptFunction", "map.editLight"}},
 		{"groups", QT_TRANSLATE_NOOP("SlopStudioLevelTools", "Groups"),
 			{"map.openGroup", "map.closeGroup", "map.closeAllGroups", "map.moveToLayer", "map.createLinkedDuplicate", "map.selectLinkedGroups", "map.updateLinkedGroups", "map.separateLinkedGroups", "map.addProtectedProperty", "map.clearProtectedProperties", "map.extractLinkedGroups"}},
 		{"surfaces", QT_TRANSLATE_NOOP("SlopStudioLevelTools", "Surfaces"),
@@ -226,6 +229,7 @@ void ApplicationShell::refreshLevelToolsPage()
 		{QStringLiteral("component-selection"), quake || unknown},
 		{QStringLiteral("patchMatrix"), m_levelMapDocument.format == LevelMapFormat::Quake3Map},
 		{QStringLiteral("entities"), quake || unknown},
+		{QStringLiteral("idtech4"), levelMapIsIdTech4(m_levelMapDocument)},
 		{QStringLiteral("groups"), true},
 		{QStringLiteral("patches"), m_levelMapDocument.format == LevelMapFormat::Quake3Map},
 		{QStringLiteral("camera-textures"), quake || unknown},

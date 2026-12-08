@@ -799,6 +799,29 @@ void ApplicationShell::activateLevelHealthItem(QListWidgetItem* item)
 		revealLeakTrail(m_leakTrailPath);
 		return;
 	}
+	if (selector.startsWith(QStringLiteral("script:"))) {
+		const QString archivePath = item->data(Qt::UserRole + 21).toString();
+		const QString virtualPath = item->data(Qt::UserRole + 22).toString();
+		if (!archivePath.isEmpty()) {
+			QString rest = selector.mid(7);
+			int line = 1;
+			int column = 1;
+			const QStringList parts = rest.split(QLatin1Char(':'));
+			if (parts.size() >= 3) {
+				bool lineOk = false;
+				bool colOk = false;
+				const int pl = parts.at(parts.size() - 2).toInt(&lineOk);
+				const int pc = parts.last().toInt(&colOk);
+				if (lineOk && colOk) {
+					line = std::max(1, pl);
+					column = std::max(1, pc);
+					rest = parts.mid(0, parts.size() - 2).join(QLatin1Char(':'));
+				}
+			}
+			openLevelMapScriptLocation(rest, archivePath, virtualPath, line, column);
+			return;
+		}
+	}
 	if (openLevelMapScriptSelector(selector)) {
 		return;
 	}
@@ -856,10 +879,14 @@ void ApplicationShell::updateLevelHealthActionBar()
 	if (m_levelHealthFixSelected) {
 		m_levelHealthFixSelected->setEnabled(selectedFixable);
 		if (selectedFixable) {
-			for (const LevelHealthIssue& issue : std::as_const(m_levelHealthReport.issues)) {
-				if (issue.id == issueId && !issue.fixLabel.isEmpty()) {
-					m_levelHealthFixSelected->setToolTip(issue.fixLabel);
-					break;
+			if (issueId.startsWith(QStringLiteral("script-fix:"))) {
+				m_levelHealthFixSelected->setToolTip(tr("Create function stub %1 in the map script.").arg(issueId.mid(11)));
+			} else {
+				for (const LevelHealthIssue& issue : std::as_const(m_levelHealthReport.issues)) {
+					if (issue.id == issueId && !issue.fixLabel.isEmpty()) {
+						m_levelHealthFixSelected->setToolTip(issue.fixLabel);
+						break;
+					}
 				}
 			}
 		} else {
@@ -870,7 +897,8 @@ void ApplicationShell::updateLevelHealthActionBar()
 		m_levelHealthFixAll->setEnabled(hasMap && m_levelHealthReport.fixableCount > 0);
 	}
 	if (m_levelHealthIgnore) {
-		m_levelHealthIgnore->setEnabled(hasIssueRow && quakeFamily);
+		const bool ignorable = hasIssueRow && quakeFamily && !issueId.startsWith(QStringLiteral("script-fix:"));
+		m_levelHealthIgnore->setEnabled(ignorable);
 		m_levelHealthIgnore->setText(selectedIgnored ? tr("Unignore") : tr("Ignore"));
 		m_levelHealthIgnore->setToolTip(selectedIgnored
 				? tr("Restore this health issue so it appears in future checks.")
@@ -895,6 +923,10 @@ bool ApplicationShell::repairSelectedLevelHealthIssue()
 	const QString issueId = current ? current->data(kHealthIssueIdRole).toString() : QString();
 	if (issueId.isEmpty()) {
 		return false;
+	}
+	if (issueId.startsWith(QStringLiteral("script-fix:"))) {
+		createLevelMapScriptFunctionNamed(issueId.mid(11));
+		return true;
 	}
 	QVector<LevelHealthIssue> targets;
 	for (const LevelHealthIssue& issue : std::as_const(m_levelHealthReport.issues)) {
@@ -980,6 +1012,10 @@ bool ApplicationShell::toggleSelectedLevelHealthIssueIgnored()
 	const QString issueId = current ? current->data(kHealthIssueIdRole).toString() : QString();
 	if (issueId.isEmpty()) {
 		return false;
+	}
+	if (issueId.startsWith(QStringLiteral("script-fix:"))) {
+		createLevelMapScriptFunctionNamed(issueId.mid(11));
+		return true;
 	}
 	const bool currentlyIgnored = current->data(kHealthIssueIgnoredRole).toBool();
 	QString error;

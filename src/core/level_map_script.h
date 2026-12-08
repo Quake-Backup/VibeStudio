@@ -54,6 +54,8 @@
 
 namespace slopstudio {
 
+class PackageArchiveReader;
+
 // --- Files ----------------------------------------------------------------------------
 
 // The script idTech4 compiles for a map: the map path with its extension
@@ -65,6 +67,11 @@ QString levelMapCompanionScriptPath(const QString& mapPath);
 // `#include "script/..."` lines and the `script/` folder resolve against it.
 QString levelMapScriptGameFolder(const QString& mapPath);
 
+// Virtual game-relative candidate script paths for a map, in priority order:
+// Doom 3 companion (`maps/x/y.script`), Quake 4 map script (`scripts/maps/y.script`,
+// `script/maps/y.script`), and worldspawn's `script` key if present.
+QStringList levelMapScriptCandidateVirtualPaths(const QString& mapPath, const QString& worldspawnScriptKey = QString());
+
 // Reads the companion script beside `mapPath` as idTech4 reads it (bytes as
 // UTF-8 text, line endings kept). Returns false and leaves `text` empty when
 // there is none; sets `error` when one exists but cannot be read.
@@ -73,8 +80,10 @@ bool levelMapReadCompanionScript(const QString& mapPath, QString* text, QString*
 // --- Report -----------------------------------------------------------------------------
 
 struct LevelMapScriptSource {
-	QString path;   // shown in the report and returned in locations; any form
+	QString path;         // shown in the report and returned in locations; any form
 	QString text;
+	QString archivePath;  // non-empty when read from a .pk4 / package archive
+	QString virtualPath;  // game-relative virtual path when read from an archive
 };
 
 struct LevelMapScriptRequest {
@@ -82,10 +91,65 @@ struct LevelMapScriptRequest {
 	QString scriptPath;           // empty: levelMapCompanionScriptPath(mapPath)
 	bool scriptExists = false;    // whether the map has its companion script
 	QString scriptText;           // that script's text
+	QString scriptArchivePath;    // non-empty when the map script came from a package archive
+	QString scriptVirtualPath;    // virtual path inside the archive
 	// Further scripts the map's script is compiled alongside: the game's or
-	// project's script/ folder, files it #includes. Their functions resolve
-	// calls; their own problems and entity references are not reported.
+	// project's script/ or scripts/ folder, files it #includes. Their functions
+	// resolve calls; their own problems and entity references are not reported.
 	QVector<LevelMapScriptSource> extraSources;
+	// Optional `.def` sources scanned for model animation `frame <n> call <fn>`
+	// commands targeting functions in the map's script.
+	QVector<LevelMapScriptSource> defSources;
+};
+
+struct LevelMapScriptDiscoveryOptions {
+	QString mapPath;
+	QString overrideScriptPath;
+	QStringList extraScriptFiles;
+	QStringList extraScriptFolders;
+	// Optional package or layered base-packages reader (`.pk4`s / folders).
+	const PackageArchiveReader* archive = nullptr;
+	bool scanGameScripts = true;
+	bool scanDefFrameCalls = true;
+};
+
+struct LevelMapScriptDiscoveryResult {
+	LevelMapScriptRequest request;
+	QStringList missingIncludes;
+	QString error;
+};
+
+// Discovers the map's primary script (Doom 3 companion, Quake 4
+// `scripts/maps/<stem>.script`, worldspawn `script` key) plus included/game
+// scripts and relevant `.def` animation frame hooks, checking loose files
+// first and then `options.archive` when given.
+LevelMapScriptDiscoveryResult levelMapDiscoverScripts(const LevelMapDocument& document, const LevelMapScriptDiscoveryOptions& options = {});
+
+// One call from a script function to another function, with thread and location info.
+struct LevelMapScriptFunctionEdge {
+	QString targetQualifiedName;
+	int targetFunction = -1;      // index into LevelMapScriptReport::functions
+	int line = 0;
+	int column = 0;
+	bool threaded = false;        // `thread fn();`
+	bool external = false;        // target lives in a non-companion source
+};
+
+// A model animation frame command in a `.def` file that calls a script function
+// (`frame 3640 call map_airdefense1::callLevelStart`).
+struct LevelMapScriptAnimHook {
+	QString defPath;
+	QString archivePath;
+	QString virtualPath;
+	QString modelName;
+	QString animName;
+	QString frames;               // "3640" or "3496,3830,4130"
+	QString functionName;         // as written in the .def
+	int line = 0;
+	int column = 0;
+	bool resolved = false;
+	int function = -1;            // index into LevelMapScriptReport::functions
+	QString functionQualifiedName;
 };
 
 // A function the map's entities or its script use, or one the map's script
@@ -96,6 +160,8 @@ struct LevelMapScriptFunction {
 	QString signature;            // "void main()"
 	QString objectName;           // methods: the object
 	QString path;                 // the source it is in
+	QString archivePath;          // non-empty when the source came from an archive
+	QString virtualPath;          // virtual path inside the archive
 	int source = 0;               // index into LevelMapScriptReport::sources (0 = the map's script)
 	int line = 0;                 // line and column of the name
 	int column = 0;
@@ -104,20 +170,30 @@ struct LevelMapScriptFunction {
 	bool definition = false;
 	QStringList callers;          // qualified names of script functions that call it
 	QStringList callees;          // qualified names of script functions it calls
+	QVector<LevelMapScriptFunctionEdge> outgoingCalls;
 	QVector<int> calledByEntities;   // ids of entities whose call keys name it
+	QVector<int> animHookIndexes;    // indexes into LevelMapScriptReport::animHooks
 	QStringList entityNames;      // map entities its body names ($name, getEntity), in order
 	QVector<int> entityIds;       // those of them found in the map
+	QStringList triggeredEntityNames; // entities passed to sys.trigger($name)
+	QVector<int> triggeredEntityIds;
+	QStringList variableNames;    // global/namespace variables read or written
+	bool hasWait = false;         // calls sys.wait / sys.waitFrame / sys.waitFor / *Wait
+	bool isEntryPoint = false;    // runs at map start, entity call, or anim frame hook
+	bool reachable = false;       // reachable from an entry point
 };
 
-// One script-call key on one entity: worldspawn's `call*` keys, `call` on any
-// other entity.
+// One script-call key on one entity: worldspawn's `call*` keys, `call` and
+// Quake 4 `script_*` / `call_*` / `enter_script` / `exit_script` / `gui_parm_script*`
+// keys on other entities.
 struct LevelMapScriptCall {
 	int entityId = -1;
 	QString entityName;           // the entity's `name`, possibly empty
 	QString className;
 	bool worldspawn = false;
-	QString key;                  // "call", "call2", ...
-	QString value;                // the function name as the key holds it
+	QString key;                  // "call", "call2", "script_postHeal", ...
+	QString value;                // the function name as the key holds it (first token)
+	QStringList arguments;        // trailing whitespace-separated arguments, if any
 	int mapLine = 0;              // the key's line in the map, 0 when unknown
 	// target_callobjectfunction: the value names a method of its targets'
 	// script objects, not a function of the program.
@@ -126,6 +202,8 @@ struct LevelMapScriptCall {
 	int function = -1;            // index into LevelMapScriptReport::functions
 	QString functionQualifiedName;
 	QString path;                 // where the function is, when resolved
+	QString archivePath;
+	QString virtualPath;
 	int line = 0;
 	int column = 0;
 	// Whether levelMapScriptAddFunction() can add the missing function to the
@@ -144,7 +222,14 @@ struct LevelMapScriptEntityReference {
 	QString functionQualifiedName;
 	bool resolved = false;
 	int entityId = -1;
-	// A name the game spawns itself (player1, ...): not in the map, not a problem.
+	// Dynamic sys.getEntity("prefix_" + expr) reference matching entities starting with `name`.
+	bool prefixMatch = false;
+	QVector<int> matchedEntityIds;
+	// True when the entity is passed to sys.trigger($name).
+	bool triggered = false;
+	// Member call or helper action on this entity (e.g. "trigger", "open", "lock", "remove").
+	QString action;
+	// A name the game spawns itself (player1, world, null_entity): not in the map, not a problem.
 	bool runtimeEntity = false;
 };
 
@@ -170,6 +255,8 @@ struct LevelMapScriptIssue {
 
 struct LevelMapScriptSourceInfo {
 	QString path;
+	QString archivePath;
+	QString virtualPath;
 	bool companion = false;       // the map's own script
 	int lineCount = 0;
 	int functionCount = 0;
@@ -180,13 +267,20 @@ struct LevelMapScriptReport {
 	bool idTech4 = false;         // levelMapIsIdTech4(document)
 	QString mapPath;
 	QString scriptPath;
+	QString scriptArchivePath;    // non-empty when loaded from a package archive
+	QString scriptVirtualPath;    // virtual path inside the archive
+	bool scriptFromArchive = false;
 	bool scriptFound = false;
+	QString scriptText;           // the map script's text, for inline preview
 	QString gameFolder;           // levelMapScriptGameFolder(mapPath)
 	QVector<LevelMapScriptSourceInfo> sources;   // [0] is the map's script, even when missing
 	QVector<IdTech4ScriptOutline> outlines;      // parallel to sources
 	QVector<LevelMapScriptFunction> functions;   // the map script's functions, then others used
 	QVector<LevelMapScriptCall> calls;           // in entity, then key order
+	QVector<LevelMapScriptAnimHook> animHooks;   // `.def` animation frame calls
 	QVector<LevelMapScriptEntityReference> entityReferences;
+	QVector<IdTech4ScriptVariable> variables;
+	QVector<IdTech4ScriptVariableUse> variableUses;
 	QVector<LevelMapScriptIssue> issues;
 	// `main` at global scope, which worldspawn starts with no key; -1 when none.
 	int mainFunction = -1;
@@ -200,6 +294,10 @@ struct LevelMapScriptReport {
 	[[nodiscard]] int functionIndex(const QString& qualifiedName) const;
 	// Indexes into calls of the keys on entity `entityId`.
 	[[nodiscard]] QVector<int> callsOfEntity(int entityId) const;
+	// Indexes into entityReferences that resolve to (or prefix-match) `entityId`.
+	[[nodiscard]] QVector<int> referencesOfEntity(int entityId) const;
+	// Indexes into functions that call, are called by, or reference `entityId`.
+	[[nodiscard]] QVector<int> functionsOfEntity(int entityId) const;
 	// Indexes into issues about entity `entityId`.
 	[[nodiscard]] QVector<int> issuesOfEntity(int entityId) const;
 	[[nodiscard]] int errorCount() const;

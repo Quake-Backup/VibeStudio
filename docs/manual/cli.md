@@ -1213,23 +1213,37 @@ Supports `--dry-run` and `--overwrite`. See
 
 ```sh
 slopstudio --cli map script base/maps/test/lab.map --script-folder base/script --json
+slopstudio --cli map script q4base/maps/game/airdefense1.map --package q4base --json
+slopstudio --cli map script-graph q4base/maps/game/airdefense1.map --package q4base --scope start --svg airdefense1-flow.svg --overwrite
 slopstudio --cli map script-add-function base/maps/test/lab.map map_lab::open_door --output base/maps/test/lab.script --overwrite --dry-run
 slopstudio --cli map script-new base/maps/test/lab.map --output base/maps/test/lab.script
 ```
 
-`map script <map>` reads the script beside an idTech4 map (`lab.script`
-beside `lab.map`, or `--script FILE`) and reports what the **Levels** page
-shows: the script's functions, what runs when the map starts, each entity's
-call keys resolved to a function or reported missing, and the entities the
-script names. `--include-script FILE` (repeatable) and `--script-folder DIR`
-add scripts the map's script is compiled with, such as the game's `script`
-folder; `#include` lines are read from the folder above `maps` when the files
-are there, and JSON lists the others in `missingIncludes`. JSON holds
-`functions` (with `callers`, `callees`, `calledByEntities`, `entityNames` and
-`entityIds`), `calls` (`objectId`, `key`, `value`, `mapLine`, `resolved`,
-`function`, `path`, `line`, `canCreateFunction`), `entityReferences`,
-`startFunctions` and `issues` (`code`, `severity`, `objectId`, `path`, `line`,
-`functionName`).
+`map script <map>` discovers an idTech4 map's script (Doom 3 `maps/x/y.script`,
+Quake 4 `scripts/maps/y.script`, worldspawn's `script` key, or `--script FILE`)
+from loose files or repeatable `--package <pk4-or-dir>` inputs, together with
+`#include` targets, game scripts, and `.def` animation frame hooks. It reports
+what the **Levels** page shows: the script's functions (with call/thread edges,
+entity references, and triggers), what runs at map start, each entity's
+script-call keys (`call`, `call*`, `script_*`, `call_*`, `spawn_script_*`,
+`enter_script`, `exit_script`, `gui_parm_script*`) resolved to a function or
+reported missing, `.def` animation frame hooks, and every `$name` or
+`sys.getEntity` reference (including dynamic prefix matches). `--include-script
+FILE` (repeatable) and `--script-folder DIR` add extra scripts; JSON lists
+unresolved `#include` paths in `missingIncludes` alongside `functions`,
+`calls`, `animHooks`, `entityReferences`, `variables`, `startFunctions` and
+`issues`.
+
+`map script-graph <map>` builds the layered execution and entity flow graph
+shared with the **Levels** **Map Script** workbench, returning structured JSON
+(`nodes`, `edges`, `clusters`, `bounds`) and optionally writing a deterministic
+SVG diagram via `--svg FILE` (`--light` switches from the default dark studio
+palette; supports `--dry-run` and `--overwrite`). Filter the graph with
+`--scope all|start|focus|problems`, `--focus NAME|entity:ID|NODE_ID`,
+`--depth 1..12`, `--search TEXT`, `--include-vars`, `--include-utilities`,
+`--no-entities`, `--no-group-entities`, `--no-anim-hooks`, `--no-external`, and
+`--no-unreferenced`, plus `--package`, `--script`, `--include-script`, and
+`--script-folder`.
 
 `map script-add-function <map> <name>` adds an empty function so a call key
 resolves, leaving the rest of the script as it was, and writes the result to

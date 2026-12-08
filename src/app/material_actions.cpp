@@ -232,6 +232,10 @@ void ApplicationShell::refreshLevelBaseReaders()
 			self->refreshLevelMapTextures();
 			if (self->m_levelMapDocument.format != LevelMapFormat::Unknown) {
 				self->refreshLevelMap3D();
+				if (levelMapIsIdTech4(self->m_levelMapDocument)) {
+					self->m_levelMapScriptReport.reset();
+					self->refreshLevelMapWorkbench();
+				}
 			}
 		};
 	});

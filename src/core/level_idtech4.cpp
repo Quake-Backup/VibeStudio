@@ -234,16 +234,88 @@ QString levelMapIdTech4LinkKind(const QString& key)
 
 bool levelMapIdTech4IsScriptCallKey(const QString& key, bool worldspawn)
 {
-	if (key.compare(QStringLiteral("call"), Qt::CaseInsensitive) == 0) {
+	const QString lowered = key.trimmed().toLower();
+	if (lowered.isEmpty()) {
+		return false;
+	}
+	if (lowered == QLatin1String("call")) {
 		return true;
 	}
-	return worldspawn && key.startsWith(QStringLiteral("call"), Qt::CaseInsensitive);
+	if (worldspawn && lowered.startsWith(QLatin1String("call"))) {
+		return true;
+	}
+	// Quake 4 entity script callback keys (AI, spawners, vehicles, GUIs).
+	if (lowered.startsWith(QLatin1String("call_")) && lowered.size() > 5) {
+		return true;
+	}
+	if (lowered.startsWith(QLatin1String("script_")) && lowered.size() > 7
+		&& lowered != QLatin1String("script_object") && lowered != QLatin1String("script_name")) {
+		return true;
+	}
+	if (lowered.startsWith(QLatin1String("spawn_script_")) && lowered.size() > 13) {
+		return true;
+	}
+	if (lowered == QLatin1String("enter_script") || lowered == QLatin1String("exit_script")) {
+		return true;
+	}
+	if (lowered.startsWith(QLatin1String("gui_parm_script"))) {
+		return true;
+	}
+	return false;
+}
+
+bool levelMapIdTech4IsEntityScriptCall(const LevelMapProperty& property, bool worldspawn, bool quake4)
+{
+	if (levelMapIdTech4IsScriptCallKey(property.key, worldspawn)) {
+		return true;
+	}
+	if (!quake4) {
+		return false;
+	}
+	const QString lowered = property.key.trimmed().toLower();
+	const QString trimmedValue = property.value.trimmed();
+	if (!trimmedValue.contains(QStringLiteral("::"))) {
+		return false;
+	}
+	if (lowered.startsWith(QLatin1String("call")) && lowered.size() > 4) {
+		bool allDigits = true;
+		for (qsizetype i = 4; i < lowered.size(); ++i) {
+			if (!lowered.at(i).isDigit()) {
+				allDigits = false;
+				break;
+			}
+		}
+		if (allDigits) {
+			return true;
+		}
+	}
+	if (lowered.startsWith(QLatin1String("gui_parm"))) {
+		return true;
+	}
+	return false;
+}
+
+void levelMapIdTech4ParseScriptCallValue(const QString& rawValue, QString* functionName, QStringList* arguments)
+{
+	const QStringList parts = rawValue.trimmed().split(QRegularExpression(QStringLiteral(R"(\s+)")), Qt::SkipEmptyParts);
+	if (functionName) {
+		*functionName = parts.isEmpty() ? QString() : parts.first();
+	}
+	if (arguments) {
+		*arguments = parts.size() > 1 ? parts.mid(1) : QStringList();
+	}
 }
 
 QString levelMapIdTech4EntityName(const LevelMapEntity& entity)
 {
 	const LevelMapProperty* property = propertyNamed(entity, QLatin1String(kLevelMapIdTech4NameKey));
 	return property ? property->value : QString();
+}
+
+QString levelMapIdTech4WorldspawnScriptKey(const LevelMapEntity& entity)
+{
+	const LevelMapProperty* property = propertyNamed(entity, QStringLiteral("script"));
+	return property ? property->value.trimmed() : QString();
 }
 
 LevelMapIdTech4Axis levelMapIdTech4EntityAxis(const LevelMapEntity& entity, bool* explicitRotation)

@@ -19,6 +19,7 @@
 #include "app/studio_widgets.h"
 #include "core/level_entity_colour.h"
 #include "core/level_idtech4.h"
+#include "core/level_map_script.h"
 #include "core/entity_builtin_catalogue.h"
 #include "core/level_filter_tags.h"
 #include "core/level_map_inspector.h"
@@ -246,6 +247,11 @@ bool hasClassPrefix(const LevelMapDocument& document, std::initializer_list<cons
 // its compilers and engines.
 QStringList worldspawnKeySuggestions(const LevelMapDocument& document)
 {
+	if (levelMapIsIdTech4(document)) {
+		return {QStringLiteral("call"), QStringLiteral("call2"), QStringLiteral("script"), QStringLiteral("message"),
+			QStringLiteral("music"), QStringLiteral("gravity"), QStringLiteral("ambient_light"), QStringLiteral("editor_mins"),
+			QStringLiteral("editor_maxs")};
+	}
 	if (document.format == LevelMapFormat::Quake3Map) {
 		return {QStringLiteral("message"), QStringLiteral("music"), QStringLiteral("gravity"), QStringLiteral("_ambient"), QStringLiteral("_color"),
 			QStringLiteral("gridsize"), QStringLiteral("_blocksize"), QStringLiteral("_keepLights"), QStringLiteral("enableDust"), QStringLiteral("_lightmapscale")};
@@ -374,6 +380,8 @@ void ApplicationShell::buildLevelMapSettings(SidebarPage* page)
 			showLevelSidebarPage(QStringLiteral("map"), QStringLiteral("map.definitions"), true);
 		} else if (action == QStringLiteral("health")) {
 			showLevelSidebarPage(QStringLiteral("health"), QString(), true);
+		} else if (action == QStringLiteral("mapscript")) {
+			toggleLevelScriptWorkbench(true);
 		} else if (action.startsWith(QStringLiteral("key:"))) {
 			addLevelWorldspawnKey(action.mid(4));
 		}
@@ -501,7 +509,8 @@ void ApplicationShell::refreshLevelMapSettings()
 	}
 	// Edits, undo and opens all change the revision or the source.
 	const QString source = m_levelMapDocument.sourcePath + QLatin1Char('|') + m_levelMapDocument.mapName + QLatin1Char('|')
-		+ QString::number(m_levelMapLoadSerial) + QLatin1Char('|') + m_leakTrailPath + QLatin1Char('|') + QString::number(m_entityDefinitions.classes.size());
+		+ QString::number(m_levelMapLoadSerial) + QLatin1Char('|') + m_leakTrailPath + QLatin1Char('|')
+		+ QString::number(m_entityDefinitions.classes.size()) + QLatin1Char('|') + m_levelBaseReadersKey;
 	if (source == m_levelMapSettingsSource && m_levelMapDocument.revision == m_levelMapSettingsRevision) {
 		return;
 	}
@@ -619,6 +628,36 @@ void ApplicationShell::refreshLevelMapSettings()
 				m_entityDefinitions.isEmpty() ? tr("No entity definitions loaded: classes and keys are unchecked")
 											   : tr("%n entity class(es) defined", nullptr, static_cast<int>(m_entityDefinitions.classes.size())),
 				m_entityDefinitions.isEmpty() ? QStringLiteral("definitions") : QString());
+		}
+		if (levelMapIsIdTech4(document)) {
+			if (const LevelMapScriptReport* scriptReport = levelMapScriptReportNow()) {
+				const int scriptProblems = scriptReport->errorCount() + scriptReport->warningCount();
+				int fnCount = 0;
+				for (const LevelMapScriptFunction& fn : scriptReport->functions) {
+					if (fn.source == 0) {
+						++fnCount;
+					}
+				}
+				if (!scriptReport->scriptFound) {
+					checklistRow(m_levelChecklist, scriptProblems > 0 ? OperationState::Failed : OperationState::Idle,
+						scriptProblems > 0
+							? tr("No map script found, yet entities call script functions: open Map Script to create one")
+							: tr("No companion map script yet: open Map Script to inspect or create one"),
+						QStringLiteral("mapscript"));
+				} else {
+					const QString name = !scriptReport->scriptVirtualPath.isEmpty()
+						? scriptReport->scriptVirtualPath
+						: QFileInfo(scriptReport->scriptPath).fileName();
+					const OperationState st = scriptReport->errorCount() > 0 ? OperationState::Failed
+						: scriptProblems > 0                                 ? OperationState::Warning
+																			 : OperationState::Completed;
+					checklistRow(m_levelChecklist, st,
+						scriptProblems > 0
+							? tr("Map script %1: %2 functions, %3 problems — press Enter for flow chart").arg(name).arg(fnCount).arg(scriptProblems)
+							: tr("Map script %1: %2 functions, %3 calls, 0 problems").arg(name).arg(fnCount).arg(scriptReport->calls.size()),
+						QStringLiteral("mapscript"));
+				}
+			}
 		}
 	}
 	// Collision placed from models (core/model_collision_placement.h): a set

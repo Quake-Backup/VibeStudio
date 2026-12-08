@@ -354,6 +354,7 @@ public:
 			m_outline.diagnostics.push_back(makeDiagnostic("unclosed-brace", "error", message, open.line, open.column));
 		}
 		reportDuplicates();
+		resolveVariableUses();
 		std::stable_sort(m_outline.diagnostics.begin(), m_outline.diagnostics.end(), [](const IdTech4ScriptDiagnostic& left, const IdTech4ScriptDiagnostic& right) {
 			return left.line != right.line ? left.line < right.line : left.column < right.column;
 		});
@@ -608,6 +609,16 @@ private:
 		return written;
 	}
 
+	bool isKnownNamespace(const QString& qualified) const
+	{
+		for (const IdTech4ScriptNamespace& space : m_outline.namespaces) {
+			if (space.qualifiedName == qualified) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	void parseDeclaration()
 	{
 		const qsizetype typeToken = m_pos;
@@ -639,8 +650,14 @@ private:
 				object.members.push_back({type, function.name, true, function.line, function.column});
 			} else if (parts.size() > 1) {
 				const QStringList prefix = parts.mid(0, parts.size() - 1);
-				function.objectName = prefix.last();
-				function.qualifiedName = joinScope(methodObjectQualifiedName(prefix), function.name);
+				const QString prefixPath = joinScope(currentNamespace(), prefix.join(QStringLiteral("::")));
+				if (isKnownNamespace(prefixPath) || isKnownNamespace(prefix.join(QStringLiteral("::")))) {
+					function.namespacePath = isKnownNamespace(prefixPath) ? prefixPath : prefix.join(QStringLiteral("::"));
+					function.qualifiedName = joinScope(function.namespacePath, function.name);
+				} else {
+					function.objectName = prefix.last();
+					function.qualifiedName = joinScope(methodObjectQualifiedName(prefix), function.name);
+				}
 			} else {
 				function.qualifiedName = joinScope(function.namespacePath, function.name);
 			}
@@ -719,10 +736,9 @@ private:
 		}
 	}
 
-	// String and literal arguments of the call whose `(` is at `open`.
-	QStringList callStringArguments(qsizetype open) const
+	// String/literal arguments and direct `$entity` arguments of the call whose `(` is at `open`.
+	void collectCallArguments(qsizetype open, QStringList* stringValues, QStringList* entityValues) const
 	{
-		QStringList values;
 		int depth = 0;
 		const qsizetype limit = std::min<qsizetype>(m_tokens.size(), open + 512);
 		for (qsizetype index = open; index < limit; ++index) {
@@ -737,11 +753,14 @@ private:
 				} else if (token.text == QStringLiteral(";") || token.text == QStringLiteral("{") || token.text == QStringLiteral("}")) {
 					break;
 				}
-			} else if (depth == 1 && (token.kind == Kind::String || token.kind == Kind::Literal)) {
-				values << token.text;
+			} else if (depth == 1) {
+				if (stringValues && (token.kind == Kind::String || token.kind == Kind::Literal)) {
+					*stringValues << token.text;
+				} else if (entityValues && token.kind == Kind::EntityReference) {
+					*entityValues << token.text;
+				}
 			}
 		}
-		return values;
 	}
 
 	// At the body's `{`: reads to the matching `}` and leaves m_pos after it.
@@ -798,6 +817,7 @@ private:
 			IdTech4ScriptCall call;
 			call.name = token.text;
 			call.member = true;
+			call.thread = m_pos >= 3 && m_tokens[m_pos - 3].kind == Kind::Name && m_tokens[m_pos - 3].text == QStringLiteral("thread");
 			call.function = functionIndex;
 			call.line = token.line;
 			call.column = token.column;
@@ -809,13 +829,15 @@ private:
 					call.receiver = QStringLiteral("$") + receiver.text;
 				}
 			}
-			call.stringArguments = callStringArguments(m_pos + 1);
+			collectCallArguments(m_pos + 1, &call.stringArguments, &call.entityArguments);
 			if (call.receiver == QStringLiteral("sys") && call.name == QStringLiteral("getEntity") && m_pos + 3 < m_tokens.size()
-				&& m_tokens[m_pos + 2].kind == Kind::String && isPunct(m_pos + 3, QStringLiteral(")"))) {
+				&& m_tokens[m_pos + 2].kind == Kind::String
+				&& (isPunct(m_pos + 3, QStringLiteral(")")) || isPunct(m_pos + 3, QStringLiteral("+")))) {
 				const IdTech4ScriptToken& value = m_tokens[m_pos + 2];
 				IdTech4ScriptEntityReference reference;
 				reference.name = value.text;
-				reference.form = IdTech4ScriptEntityReferenceForm::GetEntity;
+				reference.form = isPunct(m_pos + 3, QStringLiteral(")")) ? IdTech4ScriptEntityReferenceForm::GetEntity
+																		 : IdTech4ScriptEntityReferenceForm::GetEntityPrefix;
 				reference.line = value.line;
 				reference.column = value.column;
 				reference.offset = value.offset;
@@ -842,8 +864,16 @@ private:
 			call.function = functionIndex;
 			call.line = token.line;
 			call.column = token.column;
-			call.stringArguments = callStringArguments(last + 1);
+			collectCallArguments(last + 1, &call.stringArguments, &call.entityArguments);
 			m_outline.calls.push_back(call);
+		} else {
+			// Record candidate identifier uses inside bodies for global variable cross-reference.
+			const bool isWrite = isPunct(last + 1, QStringLiteral("=")) || isPunct(last + 1, QStringLiteral("+="))
+				|| isPunct(last + 1, QStringLiteral("-=")) || isPunct(last + 1, QStringLiteral("*="))
+				|| isPunct(last + 1, QStringLiteral("/=")) || isPunct(last + 1, QStringLiteral("++"))
+				|| isPunct(last + 1, QStringLiteral("--"))
+				|| (m_pos > 0 && (isPunct(m_pos - 1, QStringLiteral("++")) || isPunct(m_pos - 1, QStringLiteral("--"))));
+			m_bodyIdentifiers.push_back({written, functionIndex, token.line, token.column, isWrite});
 		}
 		m_pos = last;
 	}
@@ -887,10 +917,70 @@ private:
 		}
 	}
 
+	struct BodyIdentifier {
+		QString written;
+		int function = -1;
+		int line = 0;
+		int column = 0;
+		bool write = false;
+	};
+
+	void resolveVariableUses()
+	{
+		if (m_outline.variables.isEmpty() || m_bodyIdentifiers.isEmpty()) {
+			return;
+		}
+		QSet<QString> qualifiedVars;
+		qualifiedVars.reserve(m_outline.variables.size());
+		for (const IdTech4ScriptVariable& var : std::as_const(m_outline.variables)) {
+			qualifiedVars.insert(var.qualifiedName);
+		}
+		for (const BodyIdentifier& id : std::as_const(m_bodyIdentifiers)) {
+			if (id.function < 0 || id.function >= m_outline.functions.size()) {
+				continue;
+			}
+			const IdTech4ScriptFunction& fn = m_outline.functions.at(id.function);
+			// Skip parameter names shadowing globals.
+			bool isParam = false;
+			if (!id.written.contains(QStringLiteral("::"))) {
+				for (const IdTech4ScriptParameter& p : fn.parameters) {
+					if (p.name == id.written) {
+						isParam = true;
+						break;
+					}
+				}
+			}
+			if (isParam) {
+				continue;
+			}
+			QString matched;
+			if (id.written.contains(QStringLiteral("::"))) {
+				if (qualifiedVars.contains(id.written)) {
+					matched = id.written;
+				}
+			} else {
+				for (QString scope = fn.namespacePath;; scope = parentScope(scope)) {
+					const QString candidate = joinScope(scope, id.written);
+					if (qualifiedVars.contains(candidate)) {
+						matched = candidate;
+						break;
+					}
+					if (scope.isEmpty()) {
+						break;
+					}
+				}
+			}
+			if (!matched.isEmpty()) {
+				m_outline.variableUses.push_back({matched, id.function, id.line, id.column, id.write});
+			}
+		}
+	}
+
 	const QString& m_text;
 	QVector<IdTech4ScriptToken> m_tokens;
 	IdTech4ScriptOutline m_outline;
 	QVector<Frame> m_frames;
+	QVector<BodyIdentifier> m_bodyIdentifiers;
 	qsizetype m_pos = 0;
 	qsizetype m_lastCloseParen = -1;
 };
@@ -1336,6 +1426,107 @@ IdTech4GuiOutline parseIdTech4Gui(const QString& text)
 		return left.line != right.line ? left.line < right.line : left.column < right.column;
 	});
 	return outline;
+}
+
+QVector<IdTech4DefFrameCall> parseIdTech4DefFrameCalls(const QString& defText)
+{
+	QVector<IdTech4DefFrameCall> calls;
+	if (!defText.contains(QStringLiteral("frame"), Qt::CaseInsensitive) || !defText.contains(QStringLiteral("call"), Qt::CaseInsensitive)) {
+		return calls;
+	}
+	const IdTech4ScriptLexResult lexed = lexIdTech4Script(defText);
+	const QVector<IdTech4ScriptToken>& tokens = lexed.tokens;
+	const qsizetype count = tokens.size();
+	const auto isPunct = [&](qsizetype i, const char* value) {
+		return i < count && tokens[i].kind == Kind::Punctuation && tokens[i].text == QLatin1String(value);
+	};
+	const auto isNameWord = [&](qsizetype i, const char* value) {
+		return i < count && tokens[i].kind == Kind::Name && tokens[i].text.compare(QLatin1String(value), Qt::CaseInsensitive) == 0;
+	};
+	struct Block {
+		enum KindValue { Other, Model, Anim } kind = Other;
+		QString name;
+	};
+	QVector<Block> stack;
+	QString pendingModel;
+	QString pendingAnim;
+	for (qsizetype i = 0; i < count; ++i) {
+		const IdTech4ScriptToken& tok = tokens[i];
+		if (tok.kind == Kind::Punctuation) {
+			if (tok.text == QStringLiteral("{")) {
+				if (!pendingAnim.isEmpty()) {
+					stack.push_back({Block::Anim, pendingAnim});
+					pendingAnim.clear();
+				} else if (!pendingModel.isEmpty()) {
+					stack.push_back({Block::Model, pendingModel});
+					pendingModel.clear();
+				} else {
+					stack.push_back({Block::Other, QString()});
+				}
+			} else if (tok.text == QStringLiteral("}")) {
+				if (!stack.isEmpty()) {
+					stack.removeLast();
+				}
+				pendingModel.clear();
+				pendingAnim.clear();
+			}
+			continue;
+		}
+		if (stack.isEmpty() && isNameWord(i, "model") && i + 1 < count
+			&& (tokens[i + 1].kind == Kind::Name || tokens[i + 1].kind == Kind::String)) {
+			pendingModel = tokens[i + 1].text;
+			pendingAnim.clear();
+			++i;
+			continue;
+		}
+		if (!stack.isEmpty() && stack.last().kind == Block::Model && isNameWord(i, "anim") && i + 1 < count
+			&& (tokens[i + 1].kind == Kind::Name || tokens[i + 1].kind == Kind::String)) {
+			pendingAnim = tokens[i + 1].text;
+			++i;
+			continue;
+		}
+		if (!stack.isEmpty() && isNameWord(i, "frame")) {
+			// `frame 85 call map_airdefense1::cinNailed` or `frame 3496,3830,4130 call map_airdefense1::doHeartbeatSound`
+			const int frameLine = tok.line;
+			qsizetype j = i + 1;
+			QStringList frameNumbers;
+			while (j < count && tokens[j].line == frameLine) {
+				if (tokens[j].kind == Kind::Number) {
+					frameNumbers << tokens[j].text;
+					++j;
+					if (isPunct(j, ",")) {
+						++j;
+					}
+				} else {
+					break;
+				}
+			}
+			if (!frameNumbers.isEmpty() && j < count && tokens[j].line == frameLine && isNameWord(j, "call")) {
+				qsizetype fnPos = j + 1;
+				if (fnPos < count && tokens[fnPos].line == frameLine && tokens[fnPos].kind == Kind::Name) {
+					QString fnName = tokens[fnPos].text;
+					const int fnCol = tokens[fnPos].column;
+					while (fnPos + 2 < count && isPunct(fnPos + 1, "::") && tokens[fnPos + 2].kind == Kind::Name
+						&& tokens[fnPos + 2].line == frameLine) {
+						fnName += QStringLiteral("::") + tokens[fnPos + 2].text;
+						fnPos += 2;
+					}
+					QString modelName;
+					QString animName;
+					for (const Block& b : std::as_const(stack)) {
+						if (b.kind == Block::Model) {
+							modelName = b.name;
+						} else if (b.kind == Block::Anim) {
+							animName = b.name;
+						}
+					}
+					calls.push_back({modelName, animName, frameNumbers.join(QLatin1Char(',')), fnName, frameLine, fnCol});
+					i = fnPos;
+				}
+			}
+		}
+	}
+	return calls;
 }
 
 } // namespace slopstudio

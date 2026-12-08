@@ -3,6 +3,8 @@
 
 #include "app/application_shell.h"
 #include "app/level_light_dialog.h"
+#include "app/level_script_graph_view.h"
+#include "app/level_script_workbench.h"
 #include "core/level_idtech4.h"
 #include "core/studio_settings.h"
 
@@ -122,6 +124,19 @@ int main(int argc, char** argv)
 	expect(health && until([&] { return healthHas(QStringLiteral("MAP SCRIPT")); }), "Health has a MAP SCRIPT section", rows(health).join(QStringLiteral(" | ")));
 	expect(healthHas(QStringLiteral("script-call-missing")), "the trigger's missing function is listed", rows(health).join(QStringLiteral(" | ")));
 	expect(healthHas(QStringLiteral("script-entity-missing")), "the script's missing entity is listed", rows(health).join(QStringLiteral(" | ")));
+
+	// Toggle the integrated Map Script workbench and verify the graphical node chart.
+	if (QAction* toggleScript = action("map.toggleMapScript")) {
+		expect(toggleScript->isEnabled(), "Map Script & Flow Chart command is enabled for an idTech4 map");
+		toggleScript->trigger();
+		auto* workbench = shell.findChild<LevelScriptWorkbench*>(QStringLiteral("levelScriptWorkbench"));
+		expect(workbench && until([&] { return workbench->isVisible() && workbench->graphView() && workbench->graphView()->nodeCount() > 0; }),
+			"Map Script workbench opens with a populated graphical node chart");
+		if (workbench) {
+			expect(workbench->sourcePreview() && workbench->sourcePreview()->toPlainText().contains(QStringLiteral("namespace map_test")),
+				"Map Script workbench shows live source preview");
+		}
+	}
 
 	QAction* open = action("map.openMapScript");
 	if (expect(open != nullptr, "Open Map Script is registered")) {

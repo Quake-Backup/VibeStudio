@@ -101,6 +101,7 @@ namespace slopstudio {
 
 struct LevelMapComponentSet;
 struct LevelMapScriptReport;
+class LevelScriptWorkbench;
 struct LevelSceneSelectionContext;
 struct LevelSurfaceFacePicks;
 struct LevelSurfaceFaceTransformReport;
@@ -1515,15 +1516,25 @@ private:
 	LevelEntityConnectionRequest levelEntityConnectionRequest(bool kill = false) const;
 	void connectLevelMapEntitiesFromUi(bool kill = false);
 	// idTech4 map scripts (level_idtech4_actions.cpp): the report for the open
-	// map, cached until the map or its script changes, and what the Levels
-	// page does with it.
+	// map, cached until the map, its script, or mounted packages change, and
+	// the Levels script workbench / graphical node chart.
 	const LevelMapScriptReport* levelMapScriptReportNow();
 	int levelMapScriptProblemCount();
 	void appendLevelMapScriptHealth();
 	bool openLevelMapScriptSelector(const QString& selector);
+	bool openLevelMapScriptLocation(const QString& path, const QString& archivePath, const QString& virtualPath, int line, int column = 1);
 	void openLevelMapScript();
 	void openLevelMapScriptCall(int entityId, const QString& key);
 	void createLevelMapScriptFunction(int entityId, const QString& key);
+	void createLevelMapScriptFunctionNamed(const QString& functionName);
+	void promptCreateLevelMapScriptFunction();
+	void assignLevelMapScriptCallToSelection(const QString& qualifiedName);
+	void selectLevelMapEntitiesFromScript(const QVector<int>& entityIds, bool frame);
+	void exportLevelScriptGraphSvgFromUi();
+	void refreshLevelScriptWorkbench();
+	void toggleLevelScriptWorkbench(bool visible);
+	void showLevelScriptWorkbenchForEntity(int entityId);
+	void showLevelScriptWorkbenchForFunction(const QString& qualifiedName);
 	// The selected idTech4 lights' volumes and splines through the camera.
 	void refreshLevelCameraGuides();
 	// The selected idTech4 light, or -1; and the Light editor for it.
@@ -2796,6 +2807,7 @@ private:
 	QToolButton* m_entityInspectorSelectSame = nullptr;
 	QToolButton* m_entityInspectorLinks = nullptr;
 	QToolButton* m_entityInspectorQuickSpecial = nullptr;
+	QToolButton* m_entityInspectorScriptFlow = nullptr;
 	QLineEdit* m_entityInspectorFilter = nullptr;
 	QTreeWidget* m_entityInspector = nullptr;
 	QWidget* m_entityInspectorAddBar = nullptr;
@@ -2836,6 +2848,12 @@ private:
 	LevelLastOperation m_levelLastOperation;
 	std::shared_ptr<LevelMapScriptReport> m_levelMapScriptReport;
 	QString m_levelMapScriptReportKey;
+	QSplitter* m_levelCentreSplitter = nullptr;
+	QWidget* m_levelViewsHost = nullptr;
+	LevelScriptWorkbench* m_levelScriptWorkbench = nullptr;
+	QToolButton* m_levelMapScriptButton = nullptr;
+	QAction* m_levelMapScriptButtonAction = nullptr;
+	QVector<int> m_levelScriptPreExpandSizes;
 	LevelTextureAuditPanel* m_levelTextureAudit = nullptr;
 	DetailDrawer* m_levelMapDrawer = nullptr;
 	QAbstractButton* m_levelMapSaveAs = nullptr;

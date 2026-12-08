@@ -5350,146 +5350,173 @@ input and macOS/Linux acceptance testing remain open.
 
 ## Map scripts for idTech4
 
-Doom 3, Quake 4, Prey and The Dark Mod run a script beside each map:
-`maps/test/lab.map` has `maps/test/lab.script`. SlopStudio reads that script
-with the map, shows which functions the map's entities call, checks the
-entities the script names, and adds a function when an entity calls one that
-does not exist yet.
+Doom 3, Quake 4, Prey and The Dark Mod pair each map with a `.script` file —
+beside the map in Doom 3 (`maps/test/lab.script`), or under
+`scripts/maps/<name>.script` in Quake 4 — and connect entities, animation
+frames and worldspawn keys to script functions. SlopStudio discovers those
+scripts (from loose folders or mounted `.pk4` packages), checks every entity
+call and `$name` reference, visualises execution and entity flow in an
+interactive graphical node chart, and generates missing function stubs.
 
 > [!NOTE]
-> **Status: Partial.** The map-script check and both edits work from the
-> command line and are the service the **Levels** page uses; automated tests
-> cover them with small scripts the tests write. SlopStudio is pre-alpha: none
-> of this has been tried on real Doom 3, Quake 4, Prey or The Dark Mod maps,
-> and Quake 4 and Prey are assumed to follow Doom 3's map-script rules without
-> having been checked against their games. Highlighting and the outline of
-> `.script` and `.gui` files come from the **Code** page itself; see
-> [Code, scripts and shaders](manual/code.md).
+> **Status: Partial.** The parser, discovery service, flow graph, Levels
+> workbench and CLI commands share the same core services and are backed by
+> automated tests, including real-map verification against Quake 4's
+> `game/airdefense1`. SlopStudio is pre-alpha: Doom 3, Prey and The Dark Mod
+> edge cases have not yet been broadly tested across full commercial campaigns.
+> Highlighting and code outlines for `.script`, `.def` and `.gui` files come
+> from the **Code** page; see [Code, scripts and shaders](manual/code.md).
 
-### Open a map's script
+### Open the Map Script workbench and flow chart
 
-The game looks for the script at one place only: the map's path with `.map`
-replaced by `.script`, in the same folder. On the **Levels** page:
+When an idTech4 map is open on the **Levels** page, a contextual **Script**
+button appears on the viewport toolbar (showing the problem count when issues
+exist). Clicking **Script** — or running **Map Script & Flow Chart** from the
+command palette or **Tools > idTech4 Scripts & Lights** — opens the **Map
+Script** workbench directly below the 2D/3D viewports.
 
-1. Open the map and choose **Open Map Script** (command palette, or the brush
-   entity commands of the **Edit** menu). The script opens on the **Code** page
-   at its `main` function.
-2. The **Health** tab has a **MAP SCRIPT** section with every problem the
-   report finds. Press <kbd>Enter</kbd> on a row to select the entity it is
-   about, or to open the script at the line it is about.
-3. In the **Inspector**, open the menu of a `call` row (right-click, or the
-   <kbd>Menu</kbd> key) and choose **Open Function in Code** to go to the
-   function that key starts.
+The workbench offers three views:
 
-The report is read again the next time the **Levels** page refreshes after
-the map or its script file changes, for example when you select something.
+- **Split** (default): the interactive graphical node chart on the left, with a
+  node inspector, clickable **Upstream** / **Downstream** connection lists, and
+  a live syntax-highlighted `.script` source preview on the right.
+- **Flow Chart**: full-width graphical node chart with minimap, pan/zoom, node
+  dragging, keyboard wire navigation, and **Fit** / **Whole** / **Reset**
+  controls.
+- **Outline**: searchable tables for **Functions**, **Entity Calls**, **Entity
+  Refs**, **Anim Hooks**, and **Issues**, paired with the detail and source
+  preview pane.
 
-From the command line, `map script` prints the same report:
+Use the **Expand** button in the workbench header to let the node chart fill
+the Levels centre canvas, or restore split view beside the 3D/2D viewports at
+any time.
 
-```sh
-slopstudio --cli map script base/maps/test/lab.map
-```
+#### Scope and display filters
 
-It names the script it read, what runs when the map starts, each function in
-the script with the entities that call it and the entities it names, and
-every problem found.
+Large idTech4 maps can contain dozens of routines and hundreds of entity
+references. Use the scope strip to narrow the flow chart without editing the
+script:
 
-### Find what an entity calls
+- **All**: every map script flow, trigger chain, animation frame hook, and
+  standalone helper, grouped into labelled swimlanes.
+- **Map Start**: only flows reachable from **worldspawn** and global `main()`.
+- **Focus**: the upstream and downstream neighbourhood of a chosen function,
+  entity, or animation hook. When **Follow Map Selection** is enabled under
+  **Display**, selecting an entity in the 2D/3D viewport or Outliner
+  automatically highlights or focuses it in the chart.
+- **Problems**: only nodes and wires connected to script errors or warnings.
 
-idTech4 entities name script functions in keys:
+Under **Display**, toggle **Entity Targets & Refs**, **Group Bulk Entity Refs
+(>3)** (which collapses long per-function entity lists and dynamic
+`sys.getEntity("prefix_" + ...)` matches into clean group cards), **Animation
+Frame Hooks (.def)**, **External Script Modules**, **Utility Helpers**,
+**Global & Namespace Variables**, and **Unreferenced Functions**.
+
+Click **SVG** in the workbench header (or run `map script-graph --svg`) to
+export the current view as a standalone dark- or light-theme SVG diagram.
+
+### Script discovery across Doom 3 and Quake 4
+
+SlopStudio checks loose files first and then mounted `.pk4` archives (the open
+package and the selected game installation's base packages):
+
+1. Doom 3 companion script beside the map (`maps/x/y.script`).
+2. Quake 4 map script (`scripts/maps/y.script` or `script/maps/y.script`).
+3. Worldspawn's `script` key when present. When more than one candidate exists
+   (for instance, a map whose worldspawn `script` key names a shared script
+   while `scripts/maps/<stem>.script` defines its `call` entry point),
+   SlopStudio prefers the file defining worldspawn's `call` target as primary
+   and includes the others as supporting sources.
+4. `#include` directives (followed recursively), `scripts/main.script` /
+   `script/doom_main.script`, and matching `.def` files that contain model
+   animation `frame <n> call <function>` hooks targeting the map's script.
+
+Scripts read from a `.pk4` archive are marked `[PK4]` in the workbench and
+**Health** panel; clicking **Open in Code** extracts a temporary read-only copy
+and jumps straight to the target line.
+
+### Inspect entity links and callbacks
+
+idTech4 entities invoke script functions through several keys:
 
 - On **worldspawn**, every key that starts with `call` (`call`, `call2`,
-  `call_lights` and so on). Each function starts when the map loads. A missing
+  `call_lights` and so on). Each function starts when the map loads; a missing
   one stops the map from loading, so SlopStudio reports it as an error.
-- On any other entity, the `call` key. Triggers start the function when they
-  fire; a missing one only draws a warning in the game, and the trigger then
-  does nothing.
-- On `target_callobjectfunction`, `call` names a method that each of the
-  entity's targets runs on its own script object. SlopStudio lists these but
-  can only find the method when a script it read declares it.
+- On other entities, `call`, Quake 4 lifecycle and AI callbacks (`script_*`
+  such as `script_postHeal`, `script_init`, `script_death`, `script_damage`,
+  `script_first_sight`, `script_used_up`, `spawn_script_*`, `call_*`,
+  `enter_script`, `exit_script`, `gui_parm_script*`), and numbered `call<n>` /
+  `gui_parm<n>` keys whose values hold a `namespace::function` name. Trailing
+  space-separated arguments (such as `tramCar_Scripts::SetIdealTrack ExitC`)
+  are preserved separately from the function name.
+- On `target_callobjectfunction`, `call` names a method on each target's script
+  object rather than a global or namespaced function.
 
-A function name may be qualified with namespaces, such as `map_lab::open_door`.
-Names are looked up as the game does: from the outermost scope, and a name a
-namespace lacks is looked for in the namespaces around it.
+In the **Entity Inspector**:
 
-For one entity, the report lists each call key with the function it reaches
-and its line, or says that it is missing. `--json` adds the entity id
-(`entity:<id>`), the key's line in the map and the function's file and line,
-for scripts and the Levels page alike.
+- Script-call keys show resolved/missing icons and tooltips, offer autocomplete
+  suggestions from the map script's defined functions, and provide **Open
+  Function in Code**, **Create Function in Map Script**, and **Show in Script
+  Flow Chart** in their context menu.
+- A **Map Script** section lists every function the selected entity calls and
+  every script function that references it via `$name`, `sys.trigger($name)`,
+  or dynamic `sys.getEntity("prefix_" + ...)`, alongside a **Script Flow**
+  quick button in the entity summary header.
 
-### Create a missing function
+The **Map** tab's **Checklist** also shows a **Map Script** status row, and
+**Health > MAP SCRIPT** groups all script findings with one-click **Fix**
+support for missing function stubs on loose scripts.
 
-When a call key names a function no script defines, choose **Create Function
-in Map Script** from that `call` row's menu in the **Inspector**. SlopStudio
-adds an empty function to the map's script, creating the script first if the
-map has none, saves the file and opens it on the **Code** page inside the new
-function:
+### Create a missing function or new script
 
-- `map_lab::open_door` goes into the last `namespace map_lab { }` block of the
-  script, before its closing brace. A namespace the script does not have yet is
-  created, inside the nearest one it does have.
-- A name without `::` goes at the end of the file.
-
-Everything else in the script stays exactly as it was, line endings included;
-the new lines use the script's own line endings, indentation and brace style.
-The caret lands inside the new function's body.
+When a call key names a function no script defines (on a loose map script),
+choose **Create Function in Map Script** from the **Inspector**, **Create
+Stub** from the **Map Script** workbench, or **Fix** in the **Health** tab.
+SlopStudio adds an empty function stub — placing `ns::fn` inside the last
+`namespace ns { }` block (creating missing namespaces cleanly) or at the end of
+the file — while leaving the rest of the file byte-identical, then opens the
+new body in **Code**:
 
 ```sh
 slopstudio --cli map script-add-function base/maps/test/lab.map map_lab::open_door --output base/maps/test/lab.script --overwrite --dry-run
 ```
 
-Remove `--dry-run` to write the file. Nothing changes when the program already
-has the function, whether in the map's script or in a script it is compiled
-with. SlopStudio refuses to add a method of an object the script declares, a
-name the script language does not accept, and a script whose braces or
-comments do not balance, since the right place for the function would be a
-guess: fix the script on the **Code** page first.
-
-### Start a script for a new map
-
-A map without a script can have one made for it. On the **Levels** page,
-**Open Map Script** offers to create it; the new script is saved beside the
-map, and worldspawn gets the `call` key that starts its `main`, as one step you
-can undo. From the command line:
+For a map with no script yet, **Open Map Script** (or **Create Script…** in the
+workbench) creates a companion script with a `map_<name>` namespace and `main`
+function, and adds the matching `call` key to worldspawn as one undoable edit:
 
 ```sh
 slopstudio --cli map script-new base/maps/test/lab.map --output base/maps/test/lab.script
 ```
 
-The new script holds an empty `main` inside namespace `map_lab`, the way id's
-own map scripts are laid out. A `main` inside a namespace only runs when
-worldspawn names it, so the command also says which key to add to worldspawn:
-`call` with the value `map_lab::main`, or the first free `call` key when
-worldspawn already has one. Until that key is there, the report warns that
-`map_lab::main` never runs.
+### Check script references and animation hooks
 
-### Check script references
+Scripts reference map entities by their `name` key via `$door_1`,
+`sys.getEntity("door_1")`, or dynamic prefix expressions such as
+`sys.getEntity("vista_debris_" + i)`:
 
-Scripts name map entities by their `name` key, as `$door_1` or
-`sys.getEntity("door_1")`. The report checks each one against the map:
+- A `$name` or static `sys.getEntity("name")` not carried by any entity in the
+  map is reported as a `script-entity-missing` warning at its script line.
+- Runtime entities spawned by the engine (`$player1`, `$world`, `$null_entity`)
+  are recognised and not flagged.
+- Dynamic prefix calls match every entity whose `name` begins with the prefix
+  and appear as grouped entity cards in the flow chart.
+- `sys.trigger($name)` calls and `thread fn()` launches are tracked distinctly
+  so trigger chains and concurrent routines stand out clearly in the graph.
+- `.def` model animation `frame <n> call <fn>` commands targeting the map's
+  script appear as **Anim Hook** entry nodes in both the workbench and CLI.
 
-- a name no entity in the map carries is a warning, at its line in the script;
-- names the game spawns itself, such as `$player1`, are not reported;
-- a name that differs from an entity's only in letter case is matched, as a
-  last resort.
+### Command-line parity
 
-The report also lists the script's own problems: unbalanced braces, a string
-or comment that is never closed, and a function, object or variable defined
-twice in one scope.
+From the command line, `map script` and `map script-graph` share the same
+discovery and graph engine as the **Levels** page, including repeatable
+`--package` support for `.pk4` archives or full game folders:
 
-### Read the game's scripts too
-
-A map's script is compiled after the game's own scripts, so it can call their
-functions. Give the report those scripts so their functions count:
-
-- `--script-folder DIR` reads every `.script` file under a folder, such as
-  the game's or your mod's `script` folder (up to 4,000 files or 64 MiB);
-- `--include-script FILE` adds one file, and may be repeated;
-- `#include` lines in the map's script are read from the map's game folder,
-  the folder above `maps`, when the files are there.
-
-Problems and entity references inside those scripts are not reported against
-the map.
+```sh
+slopstudio --cli map script q4base/maps/game/airdefense1.map --package q4base --json
+slopstudio --cli map script-graph q4base/maps/game/airdefense1.map --package q4base --scope start --svg airdefense1-start.svg --overwrite
+slopstudio --cli map script-graph q4base/maps/game/airdefense1.map --package q4base --focus npc_anderson_outdoor --svg anderson-flow.svg --overwrite
+```
 
 ### How the report names problems
 
@@ -13186,23 +13213,37 @@ Supports `--dry-run` and `--overwrite`. See
 
 ```sh
 slopstudio --cli map script base/maps/test/lab.map --script-folder base/script --json
+slopstudio --cli map script q4base/maps/game/airdefense1.map --package q4base --json
+slopstudio --cli map script-graph q4base/maps/game/airdefense1.map --package q4base --scope start --svg airdefense1-flow.svg --overwrite
 slopstudio --cli map script-add-function base/maps/test/lab.map map_lab::open_door --output base/maps/test/lab.script --overwrite --dry-run
 slopstudio --cli map script-new base/maps/test/lab.map --output base/maps/test/lab.script
 ```
 
-`map script <map>` reads the script beside an idTech4 map (`lab.script`
-beside `lab.map`, or `--script FILE`) and reports what the **Levels** page
-shows: the script's functions, what runs when the map starts, each entity's
-call keys resolved to a function or reported missing, and the entities the
-script names. `--include-script FILE` (repeatable) and `--script-folder DIR`
-add scripts the map's script is compiled with, such as the game's `script`
-folder; `#include` lines are read from the folder above `maps` when the files
-are there, and JSON lists the others in `missingIncludes`. JSON holds
-`functions` (with `callers`, `callees`, `calledByEntities`, `entityNames` and
-`entityIds`), `calls` (`objectId`, `key`, `value`, `mapLine`, `resolved`,
-`function`, `path`, `line`, `canCreateFunction`), `entityReferences`,
-`startFunctions` and `issues` (`code`, `severity`, `objectId`, `path`, `line`,
-`functionName`).
+`map script <map>` discovers an idTech4 map's script (Doom 3 `maps/x/y.script`,
+Quake 4 `scripts/maps/y.script`, worldspawn's `script` key, or `--script FILE`)
+from loose files or repeatable `--package <pk4-or-dir>` inputs, together with
+`#include` targets, game scripts, and `.def` animation frame hooks. It reports
+what the **Levels** page shows: the script's functions (with call/thread edges,
+entity references, and triggers), what runs at map start, each entity's
+script-call keys (`call`, `call*`, `script_*`, `call_*`, `spawn_script_*`,
+`enter_script`, `exit_script`, `gui_parm_script*`) resolved to a function or
+reported missing, `.def` animation frame hooks, and every `$name` or
+`sys.getEntity` reference (including dynamic prefix matches). `--include-script
+FILE` (repeatable) and `--script-folder DIR` add extra scripts; JSON lists
+unresolved `#include` paths in `missingIncludes` alongside `functions`,
+`calls`, `animHooks`, `entityReferences`, `variables`, `startFunctions` and
+`issues`.
+
+`map script-graph <map>` builds the layered execution and entity flow graph
+shared with the **Levels** **Map Script** workbench, returning structured JSON
+(`nodes`, `edges`, `clusters`, `bounds`) and optionally writing a deterministic
+SVG diagram via `--svg FILE` (`--light` switches from the default dark studio
+palette; supports `--dry-run` and `--overwrite`). Filter the graph with
+`--scope all|start|focus|problems`, `--focus NAME|entity:ID|NODE_ID`,
+`--depth 1..12`, `--search TEXT`, `--include-vars`, `--include-utilities`,
+`--no-entities`, `--no-group-entities`, `--no-anim-hooks`, `--no-external`, and
+`--no-unreferenced`, plus `--package`, `--script`, `--include-script`, and
+`--script-folder`.
 
 `map script-add-function <map> <name>` adds an empty function so a call key
 resolves, leaving the rest of the script as it was, and writes the result to

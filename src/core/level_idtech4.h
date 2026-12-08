@@ -68,11 +68,27 @@ inline constexpr char kLevelMapIdTech4NameKey[] = "name";
 QString levelMapIdTech4LinkKind(const QString& key);
 
 // Whether `key` names a script function to call on an entity of the given
-// kind.
+// kind. Recognises `call`, worldspawn `call*`, and Quake 4 callback keys
+// (`call_enter`, `call_spawned`, `script_init`, `script_death`,
+// `script_postHeal`, `spawn_script_*`, `enter_script`, `exit_script`,
+// `gui_parm_script*`).
 bool levelMapIdTech4IsScriptCallKey(const QString& key, bool worldspawn);
+
+// Whether a property on an entity invokes a script function, including Quake 4
+// numbered `call<n>` and `gui_parm<n>` keys whose value holds a qualified
+// `namespace::function` name.
+bool levelMapIdTech4IsEntityScriptCall(const LevelMapProperty& property, bool worldspawn, bool quake4 = false);
+
+// Splits a script-call key's value into its function name (first whitespace
+// token) and any trailing arguments (e.g. "ns::fn arg1 $ent" -> "ns::fn",
+// {"arg1", "$ent"}).
+void levelMapIdTech4ParseScriptCallValue(const QString& rawValue, QString* functionName, QStringList* arguments = nullptr);
 
 // The entity's `name` value; empty when it has none.
 QString levelMapIdTech4EntityName(const LevelMapEntity& entity);
+
+// Worldspawn's optional `script` key (Quake 4, e.g. "maps/airdefense.script").
+QString levelMapIdTech4WorldspawnScriptKey(const LevelMapEntity& entity);
 
 // --- Entity orientation ---------------------------------------------------------
 //

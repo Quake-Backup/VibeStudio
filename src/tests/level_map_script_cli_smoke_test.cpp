@@ -172,6 +172,29 @@ int main(int argc, char** argv)
 	created = run({QStringLiteral("script-new"), map, QStringLiteral("--output"), temp.filePath(QStringLiteral("dry.script")), QStringLiteral("--dry-run")}, false);
 	ok &= expect(created.exitCode == 0 && !QFile::exists(temp.filePath(QStringLiteral("dry.script"))) && created.output.contains(QStringLiteral("call3")), "script-new dry run", created.output);
 
+	// map script-graph: JSON, scopes, focus, and deterministic SVG export.
+	const QString svgPath = temp.filePath(QStringLiteral("lab-flow.svg"));
+	Run graphRun = run({QStringLiteral("script-graph"), map, QStringLiteral("--scope"), QStringLiteral("start"),
+		QStringLiteral("--svg"), svgPath, QStringLiteral("--dry-run")});
+	ok &= expect(graphRun.exitCode == 0 && graphRun.json.value(QStringLiteral("dryRun")).toBool()
+			&& !graphRun.json.value(QStringLiteral("svgWritten")).toBool()
+			&& !graphRun.json.value(QStringLiteral("nodes")).toArray().isEmpty()
+			&& !QFile::exists(svgPath),
+		"map script-graph dry-run builds graph JSON without writing SVG", graphRun.output);
+	graphRun = run({QStringLiteral("script-graph"), map, QStringLiteral("--scope"), QStringLiteral("all"),
+		QStringLiteral("--svg"), svgPath, QStringLiteral("--overwrite")});
+	ok &= expect(graphRun.exitCode == 0 && graphRun.json.value(QStringLiteral("svgWritten")).toBool()
+			&& read(svgPath).contains("<svg ") && read(svgPath).contains("main"),
+		"map script-graph writes deterministic SVG diagram", graphRun.output);
+	Run focusGraph = run({QStringLiteral("script-graph"), map, QStringLiteral("--focus"), QStringLiteral("trigger_1")});
+	ok &= expect(focusGraph.exitCode == 0 && focusGraph.json.value(QStringLiteral("scope")).toString() == QStringLiteral("focus")
+			&& focusGraph.json.value(QStringLiteral("focusNode")).toString() == QStringLiteral("entity:1"),
+		"map script-graph --focus narrows graph around entity", focusGraph.output);
+	bad = run({QStringLiteral("script-graph"), map, QStringLiteral("--scope"), QStringLiteral("invalid")});
+	ok &= expect(bad.exitCode == 2, "invalid --scope exits 2", bad.output);
+	bad = run({QStringLiteral("script-graph"), map, QStringLiteral("--svg"), svgPath});
+	ok &= expect(bad.exitCode == 4, "existing --svg requires --overwrite", bad.output);
+
 	if (!ok) {
 		return 1;
 	}

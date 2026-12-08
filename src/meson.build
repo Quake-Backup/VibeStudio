@@ -115,7 +115,7 @@ install_headers('core/level_component_selection.h', subdir: 'slopstudio/core')
 install_headers('core/level_clipper.h', subdir: 'slopstudio/core')
 install_headers('core/level_hollow.h', subdir: 'slopstudio/core')
 install_headers('core/level_idtech4.h', subdir: 'slopstudio/core')
-install_headers('core/idtech4_script.h', 'core/level_map_script.h', subdir: 'slopstudio/core')
+install_headers('core/idtech4_script.h', 'core/level_map_script.h', 'core/level_script_graph.h', subdir: 'slopstudio/core')
 install_headers('core/level_placement.h', subdir: 'slopstudio/core')
 install_headers('core/level_region_selection.h', 'core/level_region_selection_types.h', subdir: 'slopstudio/core')
 install_headers('core/level_object_selection.h', subdir: 'slopstudio/core')
@@ -421,6 +421,7 @@ core_sources = files(
   'core/level_idtech4.cpp',
   'core/idtech4_script.cpp',
   'core/level_map_script.cpp',
+  'core/level_script_graph.cpp',
   'core/level_patch.cpp',
   'core/level_patch_stitch.cpp',
   'core/level_patch_cap.cpp',
@@ -1269,6 +1270,8 @@ app_sources = files(
   'app/level_tools_page.cpp',
   'app/level_editing_actions.cpp',
   'app/level_idtech4_actions.cpp',
+  'app/level_script_graph_view.cpp',
+  'app/level_script_workbench.cpp',
   'app/level_light_dialog.cpp',
   'app/level_protected_property_actions.cpp',
   'app/level_geometry_actions.cpp',
@@ -1316,6 +1319,8 @@ app_moc_headers = files(
   'app/texture_canvas.h',
   'app/material_preview_view.h',
   'app/material_graph_view.h',
+  'app/level_script_graph_view.h',
+  'app/level_script_workbench.h',
   'app/material_property_panel.h',
   'app/material_script_highlighter.h',
   'app/material_library_model.h',
@@ -2817,6 +2822,9 @@ test('level-map-script-smoke', level_map_script_smoke_test, timeout: 90)
 level_map_script_cli_smoke_test = executable('level_map_script_cli_smoke_test', ['tests/level_map_script_cli_smoke_test.cpp'],
   include_directories: slopstudio_includes, dependencies: [slopstudio_core_dep], install: false)
 test('level-map-script-cli-smoke', level_map_script_cli_smoke_test, args: [slopstudio], timeout: 120)
+level_script_graph_smoke_test = executable('level_script_graph_smoke_test', ['tests/level_script_graph_smoke_test.cpp'],
+  include_directories: slopstudio_includes, dependencies: [slopstudio_app_dep], install: false)
+test('level-script-graph-smoke', level_script_graph_smoke_test, timeout: 120)
 level_brush_file_order_smoke_test = executable('level_brush_file_order_smoke_test', ['tests/level_brush_file_order_smoke_test.cpp'],
   include_directories: slopstudio_includes, dependencies: [slopstudio_core_dep], install: false)
 test('level-brush-file-order-smoke', level_brush_file_order_smoke_test, args: [slopstudio], timeout: 180)

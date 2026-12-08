@@ -163,8 +163,9 @@ struct IdTech4ScriptVariable {
 };
 
 enum class IdTech4ScriptEntityReferenceForm {
-	Dollar,     // $name
-	GetEntity,  // sys.getEntity("name")
+	Dollar,          // $name
+	GetEntity,       // sys.getEntity("name")
+	GetEntityPrefix, // sys.getEntity("prefix_" + expr)
 };
 
 struct IdTech4ScriptEntityReference {
@@ -191,6 +192,17 @@ struct IdTech4ScriptCall {
 	// String and literal arguments in order, for asset references
 	// (`$speaker.startSoundShader("snd_alarm", SND_CHANNEL_ANY)`).
 	QStringList stringArguments;
+	// Direct `$entity` arguments in order (`sys.trigger($tgr_intro)`).
+	QStringList entityArguments;
+};
+
+// A reference to a file/namespace-scope variable inside a function body.
+struct IdTech4ScriptVariableUse {
+	QString name;              // qualified name of the variable
+	int function = -1;         // index into functions of the enclosing body
+	int line = 0;
+	int column = 0;
+	bool write = false;        // assigned (`=`, `+=`, `++`, `--`)
 };
 
 struct IdTech4ScriptInclude {
@@ -212,6 +224,7 @@ struct IdTech4ScriptOutline {
 	QVector<IdTech4ScriptObject> objects;
 	QVector<IdTech4ScriptEvent> events;
 	QVector<IdTech4ScriptVariable> variables;
+	QVector<IdTech4ScriptVariableUse> variableUses;
 	QVector<IdTech4ScriptEntityReference> entityReferences;
 	QVector<IdTech4ScriptCall> calls;
 	QVector<IdTech4ScriptInclude> includes;
@@ -322,5 +335,22 @@ QStringList idTech4GuiWindowKeywords();
 QStringList idTech4GuiEventKeywords();
 QStringList idTech4GuiCommandKeywords();
 QStringList idTech4GuiPropertyKeywords();
+
+// --- Model animation frame script calls (.def) ------------------------------------
+//
+// Doom 3 and Quake 4 model decls trigger map script functions on animation
+// frames (`frame 3640 call map_airdefense1::callLevelStart`, or comma-separated
+// frame lists such as `frame 3496,3830,4130 call map_airdefense1::doHeartbeatSound`).
+
+struct IdTech4DefFrameCall {
+	QString modelName;
+	QString animName;
+	QString frames;        // "3640" or "3496,3830,4130"
+	QString functionName;  // "map_airdefense1::callLevelStart"
+	int line = 0;
+	int column = 0;
+};
+
+QVector<IdTech4DefFrameCall> parseIdTech4DefFrameCalls(const QString& defText);
 
 } // namespace slopstudio

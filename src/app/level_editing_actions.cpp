@@ -7,6 +7,7 @@
 // and each has a `map` CLI command doing the same.
 
 #include "app/application_shell.h"
+#include "app/level_script_workbench.h"
 #include "core/level_idtech4.h"
 #include "core/level_linked_extraction.h"
 #include "core/level_placement.h"
@@ -286,10 +287,23 @@ void ApplicationShell::registerLevelEditingCommands()
 	add(QStringLiteral("map.editLight"), tr("Edit Light…"),
 		tr("Edit the selected idTech4 light: point or projected, radius, shadow centre, projection, colour, material and switches, as one undo step."),
 		QStringLiteral("entity"), entities, [this]() { editLevelMapLightFromUi(); });
-	// idTech4: the script of the same name beside the map (core/level_map_script.h).
+	// idTech4: the script of the same name beside the map (core/level_map_script.h)
+	// and the embedded Map Script workbench & graphical node chart.
+	add(QStringLiteral("map.toggleMapScript"), tr("Map Script & Flow Chart"),
+		tr("Show or hide the idTech4 Map Script workbench with its interactive execution flow chart, outline explorer, and live source preview."),
+		QStringLiteral("code"), entities, [this]() {
+			const bool open = m_levelScriptWorkbench && m_levelScriptWorkbench->isVisible();
+			toggleLevelScriptWorkbench(!open);
+		});
+	if (QAction* toggleScriptAction = m_commands->action(QStringLiteral("map.toggleMapScript"))) {
+		toggleScriptAction->setCheckable(true);
+	}
 	add(QStringLiteral("map.openMapScript"), tr("Open Map Script"),
 		tr("Open the idTech4 map's script in Code, or create it beside the map with a main function the map starts."),
 		QStringLiteral("code"), entities, [this]() { openLevelMapScript(); });
+	add(QStringLiteral("map.createScriptFunction"), tr("Add Map Script Function…"),
+		tr("Insert a new function stub into the idTech4 map script and jump to its body in Code."),
+		QStringLiteral("plus"), entities, [this]() { promptCreateLevelMapScriptFunction(); });
 	add(QStringLiteral("map.moveToWorld"), tr("Move to World"),
 		tr("Give the selected brush entities' brushes back to worldspawn; the entities and their keys go."), QStringLiteral("map"), entities,
 		[this]() { moveLevelMapSelectionToWorldFromUi(); });
@@ -1360,7 +1374,9 @@ void ApplicationShell::refreshLevelEditingCommands()
 	}
 	const bool hasSelection = !document.selection.isEmpty();
 	m_commands->setEnabled(QStringLiteral("map.tieToEntity"), textMap && brushes);
+	m_commands->setEnabled(QStringLiteral("map.toggleMapScript"), levelMapIsIdTech4(document));
 	m_commands->setEnabled(QStringLiteral("map.openMapScript"), levelMapIsIdTech4(document));
+	m_commands->setEnabled(QStringLiteral("map.createScriptFunction"), levelMapIsIdTech4(document) && !document.sourcePath.isEmpty());
 	m_commands->setEnabled(QStringLiteral("map.editLight"), selectedLevelIdTech4Light() >= 0);
 	m_commands->setEnabled(QStringLiteral("map.moveToWorld"), textMap && ownedGeometry);
 	m_commands->setEnabled(QStringLiteral("map.moveSelectedToWorld"), textMap && ownedGeometry);

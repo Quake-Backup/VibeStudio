@@ -1551,16 +1551,28 @@ bounds, encoding behavior, batch cancellation, and concurrency limits.
   reports or sets TrenchBroom's `_tb_soft_map_bounds` and `_tb_mod` worldspawn
   keys through the Levels Map tab's service, one undo step each, with
   `--dry-run` and `--overwrite`. **Status: Partial.**
-- [x] `map script <map> [--script FILE] [--include-script FILE] [--script-folder DIR]`
-  reports an idTech4 map's script (`maps/x/y.script` beside `maps/x/y.map`)
-  through `core/level_map_script`, the service the Levels page uses: its
-  functions with their callers and the entities they name, what runs at map
-  start, every worldspawn `call*` key and every entity's `call` key resolved
-  as `idProgram::FindFunction` does or reported missing, and every `$name` and
-  `sys.getEntity("name")` checked against the map's `name` keys. Issues carry
-  stable `script-*` codes, severities and `entity:<id>` object ids. Extra
-  scripts resolve calls but are not themselves reported. idTech4 maps only
-  (exit code 4 otherwise). **Status: Partial.**
+- [x] `map script <map> [--script FILE] [--include-script FILE] [--script-folder DIR] [--package PK4_OR_DIR]`
+  discovers and reports an idTech4 map's script (`maps/x/y.script` for Doom 3,
+  `scripts/maps/y.script` for Quake 4, worldspawn `script`, `#include`s, game
+  scripts, and `.def` animation frame hooks) from loose files or mounted `.pk4`
+  packages through `core/level_map_script`, the service the Levels page uses:
+  its functions with call/thread edges and the entities they name or trigger,
+  what runs at map start, worldspawn `call*` and entity script callback keys
+  (`call`, `script_*`, `call_*`, `spawn_script_*`, `enter_script`,
+  `exit_script`, `gui_parm_script*`) resolved as `idProgram::FindFunction` does
+  or reported missing, and `$name` / `sys.getEntity` (including dynamic prefix)
+  references checked against the map's `name` keys. Issues carry stable
+  `script-*` codes, severities and `entity:<id>` object ids. Extra scripts
+  resolve calls but are not themselves reported. idTech4 maps only (exit code 4
+  otherwise). **Status: Partial.**
+- [x] `map script-graph <map> [--scope all|start|focus|problems] [--focus TARGET]
+  [--depth 1..12] [--search TEXT] [--svg FILE [--light]] [--package PK4_OR_DIR]
+  [--include-vars] [--include-utilities] [--no-entities] [--no-group-entities]
+  [--no-anim-hooks] [--no-external] [--no-unreferenced] [--dry-run] [--overwrite]`
+  builds the layered idTech4 map script execution and entity flow graph through
+  `core/level_script_graph`, shared with the Levels Map Script workbench,
+  returning deterministic JSON and optional standalone SVG export. idTech4 maps
+  only (exit code 4 otherwise). **Status: Partial.**
 - [x] `map script-add-function <map> <name> --output <script>` adds an empty
   function for a call key that resolves nothing: `ns::name` into the last block
   of namespace `ns` (created inside the deepest existing one when missing),
