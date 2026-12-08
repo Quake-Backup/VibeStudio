@@ -254,5 +254,65 @@ class SampleStaging(unittest.TestCase):
         self.assertEqual(manifest["samplesSelection"], "")
 
 
+class HtmlDocumentationBundling(unittest.TestCase):
+    """Rendered HTML documentation bundles into packages with validation and checksums."""
+
+    setUp = CompiledCatalogPackaging.setUp
+
+    def make_docs_site(self, name="docs-site"):
+        site = self.root / name
+        (site / "assets").mkdir(parents=True)
+        (site / "index.html").write_text("<!doctype html><title>Docs</title>\n", encoding="utf-8")
+        (site / "assets" / "style.css").write_text("body{}\n", encoding="utf-8")
+        (site / "assets" / "app.js").write_text("(()=>{})();\n", encoding="utf-8")
+        (site / "assets" / "search-index.js").write_text("window.SLOPSTUDIO_SEARCH=[];\n", encoding="utf-8")
+        return site
+
+    def test_docs_site_is_staged_recorded_checksummed_and_archived(self):
+        import zipfile
+        site = self.make_docs_site()
+        package, archive = packaging.create_package(
+            self.binary, self.root / "output", "fixture", False, True,
+            "linux", "x86_64", None, docs_site=site,
+        )
+        manifest = json.loads((package / "package-manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["htmlDocumentation"], "docs/html/index.html")
+        self.assertTrue((package / "docs/html/index.html").is_file())
+        self.assertTrue((package / "docs/html/assets/search-index.js").is_file())
+        checksums = (package / "CHECKSUMS.sha256").read_text(encoding="utf-8")
+        self.assertIn("docs/html/index.html", checksums)
+        with zipfile.ZipFile(archive) as bundle:
+            self.assertIn(f"{package.name}/docs/html/index.html", bundle.namelist())
+            self.assertIn(f"{package.name}/docs/html/assets/style.css", bundle.namelist())
+
+    def test_incomplete_docs_site_fails_before_replacing_existing_package(self):
+        package, _ = packaging.create_package(
+            self.binary, self.root / "output", "fixture", False, False,
+            "linux", "x86_64", None, include_html_docs=False,
+        )
+        sentinel = package / "sentinel"
+        sentinel.write_bytes(b"preserve existing package")
+        incomplete = self.make_docs_site("incomplete-docs")
+        (incomplete / "assets" / "search-index.js").unlink()
+        with self.assertRaisesRegex(FileNotFoundError, "search-index.js"):
+            packaging.create_package(
+                self.binary, self.root / "output", "fixture", False, False,
+                "linux", "x86_64", None, docs_site=incomplete,
+            )
+        self.assertEqual(sentinel.read_bytes(), b"preserve existing package")
+
+    def test_docs_site_inside_package_output_is_rejected(self):
+        site = self.make_docs_site()
+        package, _ = packaging.create_package(
+            self.binary, self.root / "output", "fixture", False, False,
+            "linux", "x86_64", None, docs_site=site,
+        )
+        with self.assertRaisesRegex(ValueError, "required input"):
+            packaging.create_package(
+                self.binary, self.root / "output", "fixture", False, False,
+                "linux", "x86_64", None, docs_site=package / "docs/html",
+            )
+
+
 if __name__ == "__main__":
     unittest.main()

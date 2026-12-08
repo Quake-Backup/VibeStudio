@@ -169,10 +169,10 @@ def main() -> int:
 
     pr_ci = (root / ".github" / "workflows" / "pr-ci.yml").read_text(encoding="utf-8") if (root / ".github" / "workflows" / "pr-ci.yml").is_file() else ""
     nightly = (root / ".github" / "workflows" / "release-nightly.yml").read_text(encoding="utf-8") if (root / ".github" / "workflows" / "release-nightly.yml").is_file() else ""
-    if "actions/upload-artifact" not in pr_ci or "retention-days: 14" not in pr_ci or "validate_cli_docs.py" not in pr_ci or "validate_credits.py" not in pr_ci or "extract_translations.py" not in pr_ci:
-        errors.append("PR CI must validate CLI docs and upload retained app artifacts.")
-    if "schedule:" not in nightly or "retention-days: 30" not in nightly or "validate_cli_docs.py" not in nightly or "validate_credits.py" not in nightly or "extract_translations.py" not in nightly:
-        errors.append("Nightly release workflow must schedule, validate, and retain portable artifacts.")
+    if "actions/upload-artifact" not in pr_ci or "retention-days: 14" not in pr_ci or "validate_cli_docs.py" not in pr_ci or "validate_credits.py" not in pr_ci or "extract_translations.py" not in pr_ci or "build_docs_site.py" not in pr_ci or "--docs-site" not in pr_ci:
+        errors.append("PR CI must validate CLI docs, build HTML documentation, bundle it with staged packages, and upload retained app artifacts.")
+    if "schedule:" not in nightly or "retention-days: 30" not in nightly or "validate_cli_docs.py" not in nightly or "validate_credits.py" not in nightly or "extract_translations.py" not in nightly or "build_docs_site.py" not in nightly or "--docs-site" not in nightly:
+        errors.append("Nightly release workflow must schedule, validate, build and bundle HTML documentation, and retain portable artifacts.")
     release_workflow = root / ".github" / "workflows" / "release.yml"
     release = release_workflow.read_text(encoding="utf-8") if release_workflow.is_file() else ""
     # Every platform's download, the docs and the source archive, gated on tests

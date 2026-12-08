@@ -130,6 +130,9 @@ jobs:
           SLOPSTUDIO_RENDER_REQUIRE: ${{ matrix.os != 'macos-latest' && '1' || '' }}
         run: meson test -C builddir --print-errorlogs
 
+      - name: Build HTML Documentation
+        run: python scripts/build_docs_site.py --output build/docs-site
+
       - name: Validate Windows Release
         if: matrix.os == 'windows-latest'
         shell: pwsh
@@ -144,9 +147,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/validate_samples.py --binary "builddir/src/slopstudio.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python scripts/validate_packaging.py --binary "builddir/src/slopstudio.exe" --compiled-translations "builddir/i18n"
+          python scripts/validate_packaging.py --binary "builddir/src/slopstudio.exe" --compiled-translations "builddir/i18n" --docs-site "build/docs-site"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python scripts/validate_release_assets.py --binary "builddir/src/slopstudio.exe"
+          python scripts/validate_release_assets.py --binary "builddir/src/slopstudio.exe" --docs-site "build/docs-site"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Stage Verified Windows Binary And Source
@@ -157,6 +160,7 @@ jobs:
           --build-dir builddir
           --build-evidence artifacts/build-evidence/build-evidence.json
           --qt-prefix "$env:QT_ROOT_DIR"
+          --docs-site build/docs-site
           --output nightly-artifacts/windows-release
 
       - name: Validate And Package (Unix)
@@ -168,9 +172,9 @@ jobs:
           python scripts/validate_credits.py
           python scripts/extract_translations.py --check --dry-run --require-tool
           python scripts/validate_samples.py --binary "builddir/src/slopstudio"
-          python scripts/validate_packaging.py --binary "builddir/src/slopstudio" --compiled-translations "builddir/i18n"
-          python scripts/validate_release_assets.py --binary "builddir/src/slopstudio"
-          python scripts/package_portable.py --binary "builddir/src/slopstudio" --compiled-translations "builddir/i18n" --output "nightly-artifacts" --archive --target-platform current
+          python scripts/validate_packaging.py --binary "builddir/src/slopstudio" --compiled-translations "builddir/i18n" --docs-site "build/docs-site"
+          python scripts/validate_release_assets.py --binary "builddir/src/slopstudio" --docs-site "build/docs-site"
+          python scripts/package_portable.py --binary "builddir/src/slopstudio" --compiled-translations "builddir/i18n" --docs-site "build/docs-site" --output "nightly-artifacts" --archive --target-platform current
 
       - name: Upload Nightly Portable Artifact
         if: matrix.os != 'windows-latest'

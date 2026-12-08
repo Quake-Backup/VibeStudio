@@ -22,6 +22,7 @@ import argparse
 import datetime as dt
 import html
 import json
+import math
 import re
 import shutil
 import sys
@@ -32,8 +33,11 @@ from string import Template
 
 try:
     import markdown
+    from pygments import highlight as pygments_highlight
     from pygments.formatters import HtmlFormatter
+    from pygments.lexers import TextLexer, get_lexer_by_name
     from pygments.styles import get_all_styles
+    from pygments.util import ClassNotFound
     MISSING_TOOLS: ImportError | None = None
 except ImportError as error:  # reported by main()
     MISSING_TOOLS = error
@@ -49,9 +53,49 @@ NAV_FILE = MANUAL / "manual.json"
 DEFAULT_OUTPUT = ROOT / "build" / "docs-site"
 
 ALERTS = {"NOTE": "Note", "TIP": "Tip", "IMPORTANT": "Important", "WARNING": "Warning", "CAUTION": "Caution"}
+ALERT_ICONS = {
+    "NOTE": '<svg class="callout-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 7v4M8 4.8h.01" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+    "TIP": '<svg class="callout-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M6 12.5h4M6.6 14.2h2.8M8 2a4.3 4.3 0 0 0-2.5 7.8c.5.4.8 1 .9 1.7h3.2c.1-.7.4-1.3.9-1.7A4.3 4.3 0 0 0 8 2Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    "IMPORTANT": '<svg class="callout-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M8 1.8 14.2 8 8 14.2 1.8 8 8 1.8Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M8 5.2v3.3M8 10.9h.01" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+    "WARNING": '<svg class="callout-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M8 2.2 14.3 13.4H1.7L8 2.2Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M8 6.2v3.2M8 11.4h.01" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+    "CAUTION": '<svg class="callout-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M5.4 1.8h5.2l3.6 3.6v5.2l-3.6 3.6H5.4l-3.6-3.6V5.4l3.6-3.6Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M8 5v3.5M8 11h.01" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+}
 ALERT_RE = re.compile(r"^>\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*$")
+FENCE_RE = re.compile(r"^\s*(```|~~~)")
 STATUSES = ("Available", "Partial", "Planned")
 NAV_LABELS = {"index": "Overview", "changelog": "What's new"}
+
+LANG_LABELS = {
+    "sh": "Shell",
+    "bash": "Shell",
+    "shell": "Shell",
+    "zsh": "Shell",
+    "powershell": "PowerShell",
+    "pwsh": "PowerShell",
+    "ps1": "PowerShell",
+    "console": "Console",
+    "json": "JSON",
+    "text": "Text",
+    "txt": "Text",
+    "cpp": "C++",
+    "c++": "C++",
+    "c": "C",
+    "glsl": "GLSL",
+    "ini": "INI",
+    "yaml": "YAML",
+    "yml": "YAML",
+    "xml": "XML",
+    "html": "HTML",
+    "css": "CSS",
+    "js": "JavaScript",
+    "javascript": "JavaScript",
+    "python": "Python",
+    "py": "Python",
+    "meson": "Meson",
+}
+
+PRE_CODE_RE = re.compile(r'<pre><code(?: class="language-([^"]+)")?>(.*?)</code></pre>', re.S)
+TABLE_RE = re.compile(r"<table>.*?</table>", re.S)
 
 
 def github_slug(value: str, separator: str = "-") -> str:
@@ -65,11 +109,13 @@ def github_slug(value: str, separator: str = "-") -> str:
 class Page:
     slug: str
     source: Path
+    section_title: str = ""
     title: str = ""
     description: str = ""
     body: str = ""
     toc: list = field(default_factory=list)
     anchors: set = field(default_factory=set)
+    word_count: int = 0
 
     @property
     def href(self) -> str:
@@ -84,7 +130,17 @@ def convert_alerts(text: str) -> str:
     lines = text.split("\n")
     out: list[str] = []
     index = 0
+    in_fence = False
     while index < len(lines):
+        if FENCE_RE.match(lines[index]):
+            in_fence = not in_fence
+            out.append(lines[index])
+            index += 1
+            continue
+        if in_fence:
+            out.append(lines[index])
+            index += 1
+            continue
         match = ALERT_RE.match(lines[index])
         if not match:
             out.append(lines[index])
@@ -97,13 +153,30 @@ def convert_alerts(text: str) -> str:
             body.append(re.sub(r"^> ?", "", lines[index]))
             index += 1
         out += ["", f'<div class="callout callout-{kind.lower()}" markdown="1">',
-                f'<p class="callout-title">{ALERTS[kind]}</p>', ""]
+                f'<p class="callout-title">{ALERT_ICONS[kind]}<span>{ALERTS[kind]}</span></p>', ""]
         out += body
         out += ["", "</div>", ""]
     return "\n".join(out)
 
 
+def escape_kbd_backticks(text: str) -> str:
+    """Prevent a literal backtick inside <kbd>`</kbd> from opening a Markdown code span."""
+    lines = text.split("\n")
+    out: list[str] = []
+    in_fence = False
+    for line in lines:
+        if FENCE_RE.match(line):
+            in_fence = not in_fence
+            out.append(line)
+            continue
+        if not in_fence and "<kbd>`</kbd>" in line:
+            line = line.replace("<kbd>`</kbd>", "<kbd>&#96;</kbd>")
+        out.append(line)
+    return "\n".join(out)
+
+
 def prepare_markdown(text: str) -> str:
+    text = escape_kbd_backticks(text)
     text = convert_alerts(text)
     # Let Markdown run inside collapsible blocks (md_in_html).
     text = re.sub(r"^<details>\s*$", '<details markdown="1">', text, flags=re.M)
@@ -112,19 +185,46 @@ def prepare_markdown(text: str) -> str:
 
 def render_markdown(text: str) -> tuple[str, list]:
     converter = markdown.Markdown(
-        extensions=["tables", "fenced_code", "codehilite", "md_in_html", "sane_lists", "attr_list", "toc"],
+        extensions=["tables", "fenced_code", "md_in_html", "sane_lists", "attr_list", "toc"],
         extension_configs={
             "toc": {"permalink": "#", "permalink_class": "anchor", "permalink_title": "Link to this section",
                     "toc_depth": "2-3", "slugify": github_slug},
-            "codehilite": {"css_class": "highlight", "guess_lang": False},
         },
     )
     body = converter.convert(prepare_markdown(text))
     return body, converter.toc_tokens
 
 
+def highlight_code_blocks(body: str) -> str:
+    """Syntax-highlight fenced code blocks with Pygments and add a clean header."""
+    formatter = HtmlFormatter(cssclass="highlight", wrapcode=True)
+
+    def replace(match: re.Match) -> str:
+        raw_lang = (match.group(1) or "").strip()
+        lang_key = raw_lang.lower()
+        code = html.unescape(match.group(2))
+        if lang_key and lang_key not in ("text", "txt", "plain"):
+            try:
+                lexer = get_lexer_by_name(lang_key)
+            except ClassNotFound:
+                lexer = TextLexer()
+        else:
+            lexer = TextLexer()
+        highlighted = pygments_highlight(code, lexer, formatter).strip()
+        label = LANG_LABELS.get(lang_key, raw_lang.upper() if raw_lang else "")
+        lang_attr = f' data-lang="{html.escape(lang_key, quote=True)}"' if lang_key else ""
+        label_html = f'<span class="code-lang">{html.escape(label)}</span>' if label else '<span class="code-lang"></span>'
+        return (f'<div class="code-block"{lang_attr}>'
+                f'<div class="code-header">{label_html}</div>'
+                f"{highlighted}</div>")
+
+    return PRE_CODE_RE.sub(replace, body)
+
+
 def decorate(body: str) -> str:
-    """Status words become chips; summaries keep plain text."""
+    """Highlight code blocks, wrap tables for scroll safety, and style status chips."""
+    body = highlight_code_blocks(body)
+    body = TABLE_RE.sub(lambda match: f'<div class="table-wrap">{match.group(0)}</div>', body)
     for status in STATUSES:
         chip = f'<span class="chip chip-{status.lower()}">{status}</span>'
         body = body.replace(f"<td>{status}</td>", f"<td>{chip}</td>")
@@ -145,6 +245,13 @@ def collect_anchors(tokens: list) -> set:
         anchors.add(token["id"])
         anchors |= collect_anchors(token.get("children", []))
     return anchors
+
+
+def count_toc_entries(tokens: list) -> int:
+    total = 0
+    for token in tokens:
+        total += 1 + count_toc_entries(token.get("children", []))
+    return total
 
 
 # ---------------------------------------------------------------------------
@@ -210,20 +317,68 @@ def nav_html(sections: list[dict], pages: dict[str, Page], current: Page) -> str
     return "\n".join(parts)
 
 
-def toc_html(tokens: list) -> str:
-    def items(entries: list) -> str:
-        rows = []
-        for entry in entries:
-            children = entry.get("children", [])
-            inner = f"<ul>{items(children)}</ul>" if children else ""
-            rows.append(f'<li><a href="#{entry["id"]}">{html.escape(strip_tags(entry["name"]))}</a>{inner}</li>')
-        return "".join(rows)
-
+def toc_entries_for(tokens: list) -> list:
     headings = [t for t in tokens if t["level"] == 1]
-    entries = headings[0].get("children", []) if headings else tokens
+    return headings[0].get("children", []) if headings else tokens
+
+
+def toc_list_html(entries: list) -> str:
+    rows = []
+    for entry in entries:
+        children = entry.get("children", [])
+        inner = f"<ul>{toc_list_html(children)}</ul>" if children else ""
+        rows.append(f'<li><a href="#{entry["id"]}">{html.escape(strip_tags(entry["name"]))}</a>{inner}</li>')
+    return "".join(rows)
+
+
+def toc_html(tokens: list) -> str:
+    entries = toc_entries_for(tokens)
     if not entries:
         return ""
-    return f"    <h2>On this page</h2>\n    <ul>{items(entries)}</ul>"
+    total = count_toc_entries(entries)
+    filter_box = ""
+    if total >= 12:
+        filter_box = (
+            '    <div class="toc-filter-wrap">\n'
+            '      <label class="visually-hidden" for="toc-filter">Filter sections on this page</label>\n'
+            '      <input id="toc-filter" class="toc-filter" type="search" placeholder="Filter sections…" '
+            'autocomplete="off" spellcheck="false">\n'
+            '    </div>\n'
+        )
+    return (f"    <h2>On this page</h2>\n"
+            f"{filter_box}"
+            f'    <ul class="toc-list">{toc_list_html(entries)}</ul>\n'
+            f'    <p class="toc-empty" hidden>No matching sections.</p>')
+
+
+def mobile_toc_html(tokens: list) -> str:
+    """Inline collapsible table of contents shown on viewports where the side TOC hides."""
+    entries = toc_entries_for(tokens)
+    total = count_toc_entries(entries)
+    if total < 3:
+        return ""
+    label = f"{total} sections" if total != 1 else "1 section"
+    return (f'    <details class="mobile-toc">\n'
+            f'      <summary>On this page <span class="mobile-toc-count">{label}</span></summary>\n'
+            f'      <nav aria-label="On this page"><ul>{toc_list_html(entries)}</ul></nav>\n'
+            f'    </details>')
+
+
+def page_meta_html(page: Page) -> str:
+    if page.slug == "index":
+        return ""
+    entries = toc_entries_for(page.toc)
+    section_count = len(entries)
+    minutes = max(1, math.ceil(page.word_count / 230))
+    bits = []
+    if section_count > 1:
+        bits.append(f"{section_count} sections")
+    bits.append(f"{minutes} min read")
+    meta_text = " · ".join(bits)
+    return (f'    <div class="page-meta">\n'
+            f'      <span class="page-eyebrow">{html.escape(page.section_title)}</span>\n'
+            f'      <span class="page-stats">{html.escape(meta_text)}</span>\n'
+            f'    </div>')
 
 
 def pager_html(order: list[Page], current: Page) -> str:
@@ -231,11 +386,13 @@ def pager_html(order: list[Page], current: Page) -> str:
     parts = []
     if index > 0:
         prev = order[index - 1]
-        parts.append(f'      <a class="prev" href="{prev.href}"><span class="pager-label">Previous</span>'
+        parts.append(f'      <a class="prev" href="{prev.href}">'
+                     f'<span class="pager-label"><span class="pager-arrow" aria-hidden="true">←</span> Previous</span>'
                      f'<span class="pager-title">{html.escape(NAV_LABELS.get(prev.slug, prev.title))}</span></a>')
     if index + 1 < len(order):
         nxt = order[index + 1]
-        parts.append(f'      <a class="next" href="{nxt.href}"><span class="pager-label">Next</span>'
+        parts.append(f'      <a class="next" href="{nxt.href}">'
+                     f'<span class="pager-label">Next <span class="pager-arrow" aria-hidden="true">→</span></span>'
                      f'<span class="pager-title">{html.escape(NAV_LABELS.get(nxt.slug, nxt.title))}</span></a>')
     return "\n".join(parts)
 
@@ -264,13 +421,15 @@ def hero_art() -> str:
             f'<path fill="#fff" fill-opacity="0.24" d="{"".join(drips)}"/></svg>')
 
 
-def hero_html() -> str:
+def hero_html(version: str = "") -> str:
+    badge = f'      <p class="hero-eyebrow">Pre-alpha · Version {html.escape(version)}</p>\n' if version else ""
     return f"""    <section class="hero" aria-labelledby="hero-title">
       {hero_art()}
-      <h1 id="hero-title">SlopStudio documentation</h1>
-      <p>The all-in-one development studio for classic idTech games: levels, models, textures, audio, packages, code and builds in one place.</p>
+{badge}      <h1 id="hero-title">SlopStudio documentation</h1>
+      <p>The all-in-one development studio for classic idTech games: levels, models, textures, audio, materials, packages, code and builds in one place.</p>
       <div class="hero-actions">
         <a class="button" href="install.html">Install SlopStudio</a>
+        <a class="button secondary" href="tour.html">Take the tour</a>
         <a class="button secondary" href="first-run.html">First-run setup</a>
         <a class="button secondary" href="status.html">Project status</a>
       </div>
@@ -305,7 +464,7 @@ def load_pages() -> tuple[list[dict], dict[str, Page], list[str]]:
             if not source.is_file():
                 errors.append(f"manual.json lists {slug}, but {source.relative_to(ROOT)} does not exist")
                 continue
-            pages[slug] = Page(slug, source)
+            pages[slug] = Page(slug, source, section_title=section["title"])
     listed = {page.source.name for page in pages.values()}
     for markdown_file in sorted(MANUAL.glob("*.md")):
         if markdown_file.name not in listed:
@@ -326,6 +485,7 @@ def build(output: Path, version: str, ref: str) -> list[str]:
         page.title = strip_tags(title.group(1)) if title else page.slug.replace("-", " ").title()
         paragraph = re.search(r"</h1>\s*<p>(.*?)</p>", body, flags=re.S)
         page.description = (strip_tags(paragraph.group(1)) if paragraph else page.title)[:180]
+        page.word_count = len(strip_tags(page.body).split())
     resolver = LinkResolver(pages, ref)
     for page in pages.values():
         page.body = resolver.rewrite(page, page.body)
@@ -347,14 +507,15 @@ def build(output: Path, version: str, ref: str) -> list[str]:
         body = page.body
         hero = ""
         if page.slug == "index":
-            hero = hero_html()
+            hero = hero_html(version)
             body = re.sub(r"<h1[^>]*>.*?</h1>", "", body, count=1, flags=re.S)
         source = page.source.relative_to(ROOT).as_posix()
         edit = f'<a href="{repository_url(f"/edit/main/{source}")}" rel="noopener">Edit this page on GitHub</a>'
         document = template.substitute(
             page_title=html.escape(page.title), description=html.escape(page.description, quote=True), root="",
             body_class=f"page-{page.slug}", logo_on_light=logo_light, logo_on_dark=logo_dark,
-            version=html.escape(version), nav=nav_html(sections, pages, page), hero=hero, body=body,
+            version=html.escape(version), nav=nav_html(sections, pages, page), hero=hero,
+            page_meta=page_meta_html(page), mobile_toc=mobile_toc_html(page.toc), body=body,
             pager=pager_html(order, page), toc=toc_html(page.toc), edit_link=edit, build_date=built,
         )
         (output / page.href).write_text(document, encoding="utf-8", newline="\n")
@@ -378,7 +539,7 @@ def build(output: Path, version: str, ref: str) -> list[str]:
 def search_entries(page: Page) -> list[dict]:
     """One entry per section, so results jump to the right heading."""
     entries = []
-    parts = re.split(r'(<h[23] id="[^"]+">.*?</h[23]>)', page.body, flags=re.S)
+    parts = re.split(r'(<h[234] id="[^"]+">.*?</h[234]>)', page.body, flags=re.S)
     heading, anchor = page.title, ""
     buffer = parts[0]
     buffer = re.sub(r"<h1[^>]*>.*?</h1>", "", buffer, flags=re.S)
@@ -386,11 +547,16 @@ def search_entries(page: Page) -> list[dict]:
     def flush(text_html: str, heading_text: str, anchor_id: str) -> None:
         text = strip_tags(text_html)
         if text or anchor_id:
-            entries.append({"t": page.title, "h": heading_text, "u": page.href + (f"#{anchor_id}" if anchor_id else ""),
-                            "x": text[:700]})
+            entries.append({
+                "s": page.section_title,
+                "t": page.title,
+                "h": heading_text,
+                "u": page.href + (f"#{anchor_id}" if anchor_id else ""),
+                "x": text[:1000],
+            })
 
     for part in parts[1:]:
-        match = re.match(r'<h[23] id="([^"]+)">(.*?)</h[23]>', part, flags=re.S)
+        match = re.match(r'<h[234] id="([^"]+)">(.*?)</h[234]>', part, flags=re.S)
         if match:
             flush(buffer, heading, anchor)
             anchor, heading, buffer = match.group(1), strip_tags(match.group(2)), ""

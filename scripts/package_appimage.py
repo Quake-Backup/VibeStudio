@@ -58,7 +58,8 @@ def build(build_dir: Path, appdir: Path, docs_site: Path | None, output: Path, v
     with tempfile.TemporaryDirectory(prefix="slopstudio-appimage-") as temp:
         package_dir, _ = create_package(binary, Path(temp), str(version), include_samples=True, archive=False,
                                         target_platform="linux", target_architecture=architecture,
-                                        compiled_translations=build_dir / "i18n", docs_site=docs_site)
+                                        compiled_translations=build_dir / "i18n", docs_site=docs_site,
+                                        include_html_docs=True)
         share = usr / "share" / "slopstudio"
         for item in ("samples", "licenses"):
             target = share / item
@@ -69,6 +70,8 @@ def build(build_dir: Path, appdir: Path, docs_site: Path | None, output: Path, v
         if doc.exists():
             shutil.rmtree(doc)
         shutil.copytree(package_dir / "docs", doc)
+        if not (doc / "html" / "index.html").is_file():
+            raise FileNotFoundError("The Linux AppDir is missing usr/share/doc/slopstudio/html/index.html.")
         for item in ("README.md", "CHANGELOG.md", "VERSION"):
             if (package_dir / item).is_file():
                 shutil.copy2(package_dir / item, doc / item)

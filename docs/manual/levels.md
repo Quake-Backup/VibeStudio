@@ -167,7 +167,7 @@ the tools the open map can use are shown, and the material strip below holds the
   where the profile leaves it free, <kbd>Ctrl</kbd>+<kbd>Tab</kbd> adds the next object to the selection. In the
   three-plan layouts these commands move to the matching pane instead.
 - **Frame the selection.** **Frame Selection** fits the selection in every 2D view and turns the 3D camera to it. In
-  the NetRadiant Custom and NetRadiant profiles it works as Radiant's **Focus on Selected** (<kbd>`</kbd>): only the
+  the NetRadiant Custom and NetRadiant profiles it works as Radiant's **Focus on Selected** (<kbd>&#96;</kbd>): only the
   2D views move, the selection fills two-thirds of each, never closer than 384 units across, and with nothing
   selected they frame a 256-unit box round the camera; the status bar says which. In the three-plan layouts, those
   profiles' **Top View**, **Front View**, **Side View** and **Next 2D View** also centre every 2D view on the

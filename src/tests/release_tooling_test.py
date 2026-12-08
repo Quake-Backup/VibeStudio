@@ -227,6 +227,7 @@ class DocumentationTests(unittest.TestCase):
         site = importlib.import_module("build_docs_site")
         if site.MISSING_TOOLS is not None:
             self.skipTest("Markdown and Pygments are not installed")
+        import re
         with tempfile.TemporaryDirectory() as temp:
             output = Path(temp) / "site"
             errors = site.build(output, "0.0.0-test", "main")
@@ -234,22 +235,52 @@ class DocumentationTests(unittest.TestCase):
             index = (output / "index.html").read_text(encoding="utf-8")
             self.assertIn('class="hero"', index)
             self.assertIn('aria-current="page"', index)
+            self.assertIn('id="reading-prefs"', index)
             search = (output / "assets" / "search-index.js").read_text(encoding="utf-8")
             self.assertTrue(search.startswith("window.SLOPSTUDIO_SEARCH="))
             levels = (output / "levels.html").read_text(encoding="utf-8")
             self.assertIn("chip-partial", levels)
             self.assertNotIn('href="levels.md', levels)
+            self.assertIn('id="toc-filter"', levels)
+            self.assertIn('class="mobile-toc"', levels)
+            cli = (output / "cli.html").read_text(encoding="utf-8")
+            self.assertIn('class="code-header"><span class="code-lang">Shell</span>', cli)
+            self.assertLess(cli.index('id="run-the-command-line"'), cli.index('id="connect-map-entities"'))
+            # Guard against unescaped backticks inside <kbd> breaking page layout.
+            for html_file in output.glob("*.html"):
+                text = html_file.read_text(encoding="utf-8")
+                for kbd in re.findall(r"<kbd[^>]*>(.*?)</kbd>", text, flags=re.S):
+                    self.assertLess(len(kbd), 40, f"Malformed <kbd> in {html_file.name}: {kbd[:60]!r}")
 
     def test_alerts_become_callouts(self):
         site = importlib.import_module("build_docs_site")
         if site.MISSING_TOOLS is not None:
             self.skipTest("Markdown and Pygments are not installed")
-        body, _ = site.render_markdown("# T\n\n> [!TIP]\n> Use **Search**.\n\n<details>\n<summary>More</summary>\n\n| A | B |\n| --- | --- |\n| 1 | Partial |\n\n</details>\n")
+        body, _ = site.render_markdown(
+            "# T\n\nPress <kbd>`</kbd>.\n\n> [!TIP]\n> Use **Search**.\n\n"
+            "```sh\nslopstudio --cli --version\n```\n\n"
+            "<details>\n<summary>More</summary>\n\n| A | B |\n| --- | --- |\n| 1 | Partial |\n\n</details>\n"
+        )
         body = site.decorate(body)
+        self.assertIn("<kbd>&#96;</kbd>", body)
+        self.assertNotIn("<code>&lt;/kbd&gt;", body)
         self.assertIn('class="callout callout-tip"', body)
         self.assertIn("<strong>Search</strong>", body)
         self.assertIn('<span class="chip chip-partial">Partial</span>', body)
-        self.assertIn("<table>", body)
+        self.assertIn('<div class="table-wrap"><table>', body)
+        self.assertIn('<div class="code-block" data-lang="sh">', body)
+        self.assertIn('<span class="code-lang">Shell</span>', body)
+
+    def test_windows_installer_requires_bundled_html_docs(self):
+        installer = importlib.import_module("package_windows_installer")
+        with tempfile.TemporaryDirectory() as temp:
+            package = Path(temp) / "pkg"
+            (package / "bin").mkdir(parents=True)
+            (package / "bin" / "slopstudio.exe").write_bytes(b"exe")
+            (package / "licenses" / "slopstudio").mkdir(parents=True)
+            (package / "licenses" / "slopstudio" / "LICENSE").write_text("GPL", encoding="utf-8")
+            with self.assertRaisesRegex(FileNotFoundError, "docs/html/index.html"):
+                installer.build(package, Path(temp) / "out", Version.parse("0.1.0-alpha.1"), Path(temp) / "ISCC.exe")
 
 
 if __name__ == "__main__":

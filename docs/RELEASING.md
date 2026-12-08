@@ -129,8 +129,12 @@ as before; it never publishes a release.
 | Any | `python scripts/build_docs_site.py --output build/docs-site` |
 | Windows | `python scripts/package_windows_release.py ... --docs-site build/docs-site`, then `python scripts/package_windows_installer.py --package-dir <staged package>` (needs Inno Setup 6) |
 | macOS | `python scripts/package_macos_app.py --binary builddir/src/slopstudio --compiled-translations builddir/i18n --docs-site build/docs-site` |
-| Linux | `meson setup builddir --prefix=/usr`, build, then `python scripts/package_appimage.py --build-dir builddir --linuxdeploy <path>` |
+| Linux | `meson setup builddir --prefix=/usr`, build, then `python scripts/package_appimage.py --build-dir builddir --docs-site build/docs-site --linuxdeploy <path>` |
 | Any | `python scripts/package_source_tarball.py` |
+
+When `--docs-site` is omitted, the packaging scripts build the HTML manual
+automatically (needs `pip install -r scripts/requirements-docs.txt`) so every
+release package bundles `docs/html/index.html`.
 
 Packages built from a checkout stage only the sample files git tracks, so local
 work under `samples/` (ignored projects, evidence, notes) neither ships nor

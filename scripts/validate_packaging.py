@@ -20,6 +20,10 @@ REQUIRED_PACKAGE_FILES = [
     "docs/CREDITS.md",
     "docs/OFFLINE_USER_GUIDE.md",
     "docs/PACKAGING.md",
+    "docs/html/index.html",
+    "docs/html/assets/style.css",
+    "docs/html/assets/app.js",
+    "docs/html/assets/search-index.js",
     "licenses/THIRD_PARTY_LICENSES.md",
     "licenses/docs/CREDITS.md",
     "licenses/external/audio/r8brain-free-src/LICENSE",
@@ -75,6 +79,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Smoke-test a current-platform portable package.")
     parser.add_argument("--binary", required=True, help="Built slopstudio executable to package.")
     parser.add_argument("--compiled-translations", type=Path, help="Require compiled application catalogs from this directory.")
+    parser.add_argument("--docs-site", type=Path, help="Pre-built HTML documentation site to pass to package_portable.py.")
     args = parser.parse_args()
 
     repo_root = Path(__file__).resolve().parents[1]
@@ -96,6 +101,8 @@ def main() -> int:
         ]
         if args.compiled_translations is not None:
             command += ["--compiled-translations", str(args.compiled_translations.resolve())]
+        if args.docs_site is not None:
+            command += ["--docs-site", str(args.docs_site.resolve())]
         process = subprocess.run(command, text=True, capture_output=True, check=False)
         if process.returncode != 0:
             print(process.stdout, file=sys.stderr)
@@ -122,6 +129,8 @@ def main() -> int:
             return fail("Expected compiler executable bundling to remain disabled in the portable package")
         if manifest.get("offlineUserGuide") != "docs/OFFLINE_USER_GUIDE.md":
             return fail("Expected offline user guide to be recorded in the manifest")
+        if manifest.get("htmlDocumentation") != "docs/html/index.html":
+            return fail("Expected HTML documentation to be recorded in the manifest")
         if manifest.get("licenseBundle") != "licenses/THIRD_PARTY_LICENSES.md":
             return fail("Expected third-party license bundle to be recorded in the manifest")
         if manifest.get("localizationCatalogRoot") != "i18n":
@@ -134,9 +143,16 @@ def main() -> int:
         for relative in REQUIRED_PACKAGE_FILES:
             if not (package_dir / relative).exists():
                 return fail(f"Missing packaged file: {relative}")
+        manual_nav = json.loads((repo_root / "docs" / "manual" / "manual.json").read_text(encoding="utf-8"))
+        html_pages = [f"docs/html/{slug}.html" for section in manual_nav["sections"] for slug in section["pages"]]
+        for relative in html_pages:
+            if not (package_dir / relative).is_file():
+                return fail(f"Missing packaged HTML manual page: {relative}")
         checksums = (package_dir / "CHECKSUMS.sha256").read_text(encoding="utf-8")
         if "package-manifest.json" not in checksums:
             return fail("Expected package manifest to be covered by CHECKSUMS.sha256")
+        if "docs/html/index.html" not in checksums:
+            return fail("Expected HTML documentation to be covered by CHECKSUMS.sha256")
         if "i18n/slopstudio_en.ts" not in checksums:
             return fail("Expected localization catalogs to be covered by CHECKSUMS.sha256")
         compiled = manifest.get("compiledLocalization", {})
@@ -149,6 +165,10 @@ def main() -> int:
         if args.compiled_translations is not None and compiled.get("status") != "complete":
             return fail("Required compiled translation set is incomplete")
         with zipfile.ZipFile(archives[0]) as archive:
+            archive_names = set(archive.namelist())
+            for relative in (*html_pages, "docs/html/assets/style.css", "docs/html/assets/app.js", "docs/html/assets/search-index.js"):
+                if f"{package_dir.name}/{relative}" not in archive_names:
+                    return fail(f"HTML documentation file is missing from package archive: {relative}")
             for relative, source in expected.items():
                 wanted = hashlib.sha256(source.read_bytes()).hexdigest()
                 if hashlib.sha256((package_dir / relative).read_bytes()).hexdigest() != wanted:

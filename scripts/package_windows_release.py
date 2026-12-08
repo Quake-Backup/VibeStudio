@@ -134,7 +134,8 @@ def package_release(source: Path, build_dir: Path, evidence: Path, sdk: Path, ou
     print('Staging the application and verified Qt runtime.', file=sys.stderr, flush=True)
     package, _ = create_package(build_dir / 'src/slopstudio.exe', output / 'binary', read_version(source),
                                 include_samples=True, archive=False, target_platform='windows', target_architecture='x86_64',
-                                compiled_translations=build_dir / 'i18n', source_root=source, docs_site=docs_site)
+                                compiled_translations=build_dir / 'i18n', source_root=source, docs_site=docs_site,
+                                include_html_docs=True)
     deploy(package, sdk, license_texts, archive=False, offscreen=True)
     checks = runtime_smoke(package, output / 'runtime-checks')
     companion = assemble(source, evidence, package, runtime_sources, output / 'source' / (package.name + '-source'),

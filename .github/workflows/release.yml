@@ -233,9 +233,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/validate_cli_docs.py --binary $binary
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python scripts/validate_packaging.py --binary $binary --compiled-translations "builddir/i18n"
+          python scripts/validate_packaging.py --binary $binary --compiled-translations "builddir/i18n" --docs-site build/docs-site
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python scripts/validate_release_assets.py --binary $binary
+          python scripts/validate_release_assets.py --binary $binary --docs-site build/docs-site
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Stage verified package and runtime sources
@@ -342,7 +342,7 @@ jobs:
         run: |
           python scripts/validate_build.py --binary builddir/src/slopstudio --expected-version "$(cat VERSION)"
           python scripts/validate_cli_docs.py --binary builddir/src/slopstudio
-          python scripts/validate_packaging.py --binary builddir/src/slopstudio --compiled-translations builddir/i18n
+          python scripts/validate_packaging.py --binary builddir/src/slopstudio --compiled-translations builddir/i18n --docs-site build/docs-site
 
       - name: Build app bundle and disk image
         run: >
@@ -356,6 +356,7 @@ jobs:
       - name: Smoke-test the app bundle
         run: |
           dist/SlopStudio.app/Contents/MacOS/slopstudio --settings-file "$RUNNER_TEMP/bundle.ini" --cli --version
+          test -f dist/SlopStudio.app/Contents/Resources/docs/html/index.html
           hdiutil verify dist/*.dmg
 
       - name: Upload macOS download
@@ -427,7 +428,7 @@ jobs:
         run: |
           python scripts/validate_build.py --binary builddir/src/slopstudio --expected-version "$(cat VERSION)"
           python scripts/validate_cli_docs.py --binary builddir/src/slopstudio
-          python scripts/validate_packaging.py --binary builddir/src/slopstudio --compiled-translations builddir/i18n
+          python scripts/validate_packaging.py --binary builddir/src/slopstudio --compiled-translations builddir/i18n --docs-site build/docs-site
           desktop-file-validate packaging/linux/io.github.themuffinator.SlopStudio.desktop
           appstreamcli validate --no-net --pedantic packaging/linux/io.github.themuffinator.SlopStudio.metainfo.xml || appstreamcli validate --no-net packaging/linux/io.github.themuffinator.SlopStudio.metainfo.xml
 
@@ -450,6 +451,7 @@ jobs:
 
       - name: Smoke-test the AppImage
         run: |
+          test -f build/AppDir/usr/share/doc/slopstudio/html/index.html
           appimage=$(ls dist/*.AppImage | head -n 1)
           "$appimage" --appimage-extract-and-run --settings-file "$RUNNER_TEMP/appimage.ini" --cli --version
 

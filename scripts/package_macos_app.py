@@ -54,7 +54,8 @@ def assemble(binary: Path, translations: Path | None, docs_site: Path | None, wo
              architecture: str) -> Path:
     package_dir, _ = create_package(binary, work / "staging", str(version), include_samples=True, archive=False,
                                     target_platform="macos", target_architecture=architecture,
-                                    compiled_translations=translations, docs_site=docs_site)
+                                    compiled_translations=translations, docs_site=docs_site,
+                                    include_html_docs=True)
     app = work / "SlopStudio.app"
     if app.exists():
         shutil.rmtree(app)
@@ -70,6 +71,8 @@ def assemble(binary: Path, translations: Path | None, docs_site: Path | None, wo
             shutil.copytree(source, resources / item)
         elif source.is_file():
             shutil.copy2(source, resources / item)
+    if not (resources / "docs" / "html" / "index.html").is_file():
+        raise FileNotFoundError("The macOS app bundle is missing Contents/Resources/docs/html/index.html.")
     shutil.copy2(BRANDING / "icons" / "slopstudio.icns", resources / "slopstudio.icns")
     (app / "Contents" / "Info.plist").write_text(info_plist(version), encoding="utf-8")
     (app / "Contents" / "PkgInfo").write_text("APPL????", encoding="ascii")

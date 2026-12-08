@@ -1,346 +1,5 @@
 # Command line
 
-Model authoring `--dry-run` performs the shared source-save checks and complete
-serialisation without creating output files, directories or save locks. Model
-sources, auxiliary files and package/draft inputs are protected through path
-aliases, including hard links to files inside source folders. Ordinary in-place `.mesh.json` editing remains supported
-by commands that allow it. See [save and review output](models.md#save-and-review-output)
-for overwrite rules and the limits of a dry run.
-
-`model uv-density` inspects existing UV islands using `--texture-size N` or
-`WIDTHxHEIGHT` and an optional `--reference-frame`; `--surfaces` with
-`--texture-size-for SURFACE=WxH` measures several surfaces and skins together. Add `--target`,
-`--mode individual|group` and a separate `.mesh.json` `--output` to match
-density. `--faces` expands to complete islands; dry-run and output protection
-share the editor's document service. See [texture density](../MODEL_UV_DENSITY.md).
-
-`model frames` lists which clips come back from MDL, MD2 and MD3 frame names.
-With `--operation move|duplicate|delete|reverse|ping-pong` and `--first`,
-`--last` (and `--to` for a move) it edits a frame range; `name-from-clips`
-names frames after their clips; `resample` and `close-loop` (and their
-`-skeletal` forms) resample clips and close loops; `follow-tag` fits a tag to
-components and `refit-tags` fits anchored tags again; `transform-range`, `blend-pose` and `relative-pose` sculpt over a
-range; `import --source ...` adds frames from an OBJ sequence or another model;
-`export-obj` writes one OBJ per frame. Edits need a separate `.mesh.json`
-`--output`. `model import` takes `--obj-up z|y`, `--obj-scale`,
-`--obj-materials` and `--obj-loose` for OBJ files.
-See [vertex animation frames](../MODEL_VERTEX_ANIMATION.md#command-line).
-
-`model uv --health` reports stretched, overlapping, flipped, collapsed and
-out-of-tile faces, stacked mirror halves, the texel-centre error, native vertex
-costs and the MDL flood-fill hazard without writing. `--fail-on` with a quoted
-list such as `"overlap,flipped,stretch>2"` exits 4 when any listed problem is
-present, for build scripts. See [UV health](../MODEL_MESH.md#uv-health).
-
-`model uv-layout` writes a skin template (PNG, TGA or PCX) to paint over, and
-`model skin-transfer` repaints an old skin for new UVs from the sources before
-and after a UV or face edit (`--mapping auto|faces|projection`; faces whose
-topology changed are found by projection onto the old surface).
-`model edit --operation uv-weld`, `uv-stitch`, `uv-align` and
-`uv-snap-texels` run the UV operators; `uv-pin` and `uv-unpin` store pins that
-`uv-unwrap --uv-method conformal` holds while it flattens seam-bounded islands; `model tool --tool uv-quake-frontback` lays out
-a Quake front/back skin; `model mdl --operation export-skin` writes an MDL skin
-member with its palette indices. See
-[UV operators](../MODEL_MESH.md#uv-operators) and
-[UV layouts and skin transfer](../MODEL_MESH.md#uv-layouts-and-skin-transfer).
-
-`model curve-transfer` also requires an output different from its input,
-including path aliases, even with `--overwrite` or `--dry-run`.
-
-`model tool --tool knife` cuts paths in a chosen orthographic or perspective
-projection. Supply `--path 'u,v;u,v'` or a JSON `--path-file`, optionally with
-`--through` and `--faces`. The reference pose determines cuts across all poses;
-dry-run, source protection and output validation match the editor. See
-[knife options](../MODEL_KNIFE.md#automate-a-knife-cut).
-
-`model tool --tool bevel-edges` creates chamfers or rounded bands from explicit
-edges. Use `--width`, `--segments 1..32`, `--roundness 0..1`, `--tile-size` and
-`--reference-frame`; topology changes across every pose. See
-[edge-bevel options](../MODEL_EDGE_BEVEL.md#automate-an-edge-bevel).
-
-`model tool --tool rip` opens selected vertices or connected edge chains using
-`--side-face N` and `--offset x,y,z`. `--opposite` swaps sides and `--fill`
-adds gap faces. `--offset 0,0,0` without `--fill` saves a persistent split
-without movement. Filled gaps require movement. The authoring source retains
-connectivity through subsequent mesh and UV edits. Topology covers every retained pose; see
-[rip options and limits](../MODEL_RIP.md#automate-a-rip).
-
-`model tool --tool spin` makes curved face or open-border extrusions, or radial
-face copies with `--duplicate`. Set `--centre`, `--axis` or `--axis-vector`,
-`--angle`, `--steps`, `--tile-size` and optional `--no-close`. All poses share
-the topology; see [spin options](../MODEL_SPIN.md#automate-a-spin).
-
-`model tool --tool edge-slide` moves selected edge chains by a signed rail
-fraction (`--slide`) or reference-pose distance (`--distance`). Current/all-frame
-scope, validation and guarded output match the Mesh Editor. See
-[edge-slide options](../MODEL_EDGE_SLIDE.md#automate-an-edge-slide).
-
-`model tool --tool align` gives the selected vertices one coordinate:
-`--axis x` (or several axes, such as `xz`) with `--value N` or
-`--to centroid|min|max`; `--to median --value N` instead moves the selection
-until its median takes the value. `model tool --tool snap-grid --grid STEP`
-rounds them to the grid. Both move seam copies together, take `--frame all|N`
-and `--mirror x|y|z` (mirror counterparts follow) and refuse an edit that would
-collapse a face. See
-[Align vertices](../MODEL_TOOLS.md#align-vertices).
-
-`model tool --tool connect --vertices a,b,c` joins a path of vertices with
-straight cuts, and `--tool connect-edges --edges a:b,c:d --cuts N --slide F`
-adds edges between selected opposite sides of quads. See
-[Connect vertices and edges](../MODEL_TOOLS.md#connect-vertices-and-edges).
-
-`model tool --tool recalculate-outside --faces all` turns each connected piece
-to face outward (`--inside` for inward); a one-sided piece, or nothing to
-change, exits 4. See [Recalculate outside](../MODEL_TOOLS.md#recalculate-outside).
-
-`model tool --tool merge --merge target --target-vertex N` welds the selection
-onto one vertex, `--tool transform ... --auto-merge D` welds what a move brings
-together, and `--tool place --vertices a,b --positions x,y,z;x,y,z` sets exact
-positions. See [Snapping and welding](../MODEL_TOOLS.md#snapping-and-welding).
-
-`model tool` reports faces a bevel, inset, spin or similar tool made cross as
-`introducedIntersections` in JSON (and crossings with other surfaces as
-`introducedCrossings`); `--refuse-intersections` refuses such an edit with
-exit code 4. See [New intersections](../MODEL_TOOLS.md#new-intersections).
-
-`model tool --tool mark-sharp --edges a:b,c:d` makes edges hard for vertex
-normals and `--tool clear-sharp` smooths them. See
-[Hard edges](../MODEL_TOOLS.md#hard-edges).
-
-`model tool --tool delete --mode vertices|edges|faces` deletes faces around
-the selection, `--tool dissolve-edges --edges a:b` merges the faces across
-edges (`--keep-vertices` keeps the chain's vertices), and
-`--tool limited-dissolve --angle 5` merges nearly flat faces. A delete that
-would empty the surface, or an edge on a seam or border, exits 4. See
-[Delete and dissolve](../MODEL_TOOLS.md#delete-and-dissolve).
-
-`model edit --operation transform-model` moves the whole model, with its tags,
-collision boxes, skeleton and MDL eye position: `--offset`, `--rotate` and
-`--scale` about `--pivot`, or `--origin bounds-centre|bounds-bottom|point`
-(`--at x,y,z`). See [Transform Model](../MODEL_MESH.md#transform-model).
-
-`model tool --tool symmetrize` on a skinned surface needs a mirror partner for
-each off-centre joint the mirrored half uses: `--joint-map detect` reads them
-from left and right joint names, keeping only pairs on opposite sides of the
-chosen axis, `--joint-map left=right,...` names them (each pair applies both
-ways), and `--keep-joint-names` keeps unmapped joints. Joints on the mirror
-plane keep their names. Without a partner, or with a pair on the same side of
-the plane, the edit is refused and names the joints. On skeletal models,
-`model tool`, `model surfaces` and `model edit` print how each skinned surface's
-weights were kept, interpolated, mirrored, rebound, merged or bound, and how
-many blended vertices now have more joints than the surface had; `--json` adds
-a `skinProvenance` object, and `model surfaces` marks each surface skinned or
-not skinned. See
-[skin weights through mesh edits](../MODEL_SKIN_PROVENANCE.md#what-the-editor-and-cli-report).
-
-`model tool --tool add` on a skinned surface needs a binding for the new
-vertices: `--bind-joint NAME` ties them rigidly to one joint and
-`--bind nearest-bones` binds each to its closest bones. `--new-surface NAME`
-adds the primitive as its own surface instead, unskinned unless a binding is
-also given (the editor's **Add as a new surface**). Without a binding on a skinned surface the edit is refused with
-exit code 4. See [binding new geometry](../MODEL_SKIN_PROVENANCE.md#bind-new-geometry).
-
-```sh
-slopstudio --cli model tool ./models/player.mesh.json --tool add --primitive cube --at 0,0,64 --size 12,12,12 --bind-joint head --output ./models/helmet.mesh.json
-```
-
-On skeletal models with a skinned surface, `model edit --operation
-duplicate-frame`, `delete-frame`, `insert-inbetweens` and `copy-frame-pose`
-refuse the bind frame and frames baked from a skeletal clip (exit code 4, with
-the same message as the editor, naming the `model pose` operation to use);
-on independent frames they keep every other frame's clip mapping. After
-`model skinning --operation unbind` of every surface they apply to any frame.
-See
-[frame edits on skeletal models](../MODEL_SKIN_PROVENANCE.md#frame-edits-on-skeletal-models).
-
-`model select --select loop` or `--select ring` with `--edges a:b,c:d` (no
-`--edge`) grows every listed edge to its loop or ring and joins the results,
-as **Select Edge Loops of Selection** and **Select Edge Rings of Selection**
-do in the Mesh Editor; without `--edges`, the edges between two `--vertices`
-grow, as in the editor's vertex mode. Add `--extend` to keep the given
-selection, as the editor does. JSON adds `seeds` and `refused` (each edge
-without a loop or ring, with its `reason`); the command exits 4 when no edge
-grows or no seed is given. `--edge a:b` still seeds a single loop. See
-[selection operators](../MODEL_TOOLS.md#selection).
-
-`model curve-transfer` copies or reverses a range between clips of the current
-rig. Select joints/channels, destination start and a time scale or rate match;
-review the JSON destination changes with `--dry-run` before writing. It shares
-the GUI's curve, pose and output protections. See
-[range-transfer options](../MODEL_ANIMATION_CURVES.md#automate-range-transfers).
-
-`model curve-keys` selects stored keys across joints/channels and shares batch
-retiming, duplication, removal and continuous-error reduction with **Edit
-Animation Keys**. Use range or exact-sample selectors, inspect the JSON channel
-reports and validate outputs with `--dry-run`. See
-[key-group automation](../MODEL_ANIMATION_CURVES.md#automate-key-groups).
-
-`model curves` inspects, captures, edits and bakes persistent skeletal animation
-curves, and converts a joint between Euler channels and quaternion rotation
-keys (`--operation convert-rotation --to quaternion|euler`,
-`set-rotation-key`, `remove-rotation-key`). `model ik --target-keys` and
-`--pole-keys` key the IK target and pole at clip samples. Key actions share the GUI's channel, interpolation, tangent and sampled
-pose validation, with guarded `.mesh.json` outputs and `--dry-run`. See
-[animation curves](../MODEL_ANIMATION_CURVES.md#automate-curve-edits) for options
-and examples. Native game exports receive sampled motion.
-
-`model constraints` lists and edits a skeletal clip's persistent constraints
-(IK, aim, child of, copy transform, foot lock) and layers, with weight keys
-(`--weight-keys "0:0,12:1"`) and joint limits inside IK (`--limits yes`), and
-`--operation bake` turns them into plain samples. See
-[constraints and layers](../MODEL_ANIMATION_CONSTRAINTS.md).
-
-`model events` lists and edits animation events, the game-side frame commands
-on clip frames (`--operation add --clip N --frame N --command "sound_body
-snd_footstep"`). `model declarations --target
-doom3|quakec|quake2|gzdoom|gzdoom-voxeldef` prints or writes the Doom 3 model
-declaration, QuakeC `$frame` macros, Quake II frame header, GZDoom MODELDEF or
-GZDoom VOXELDEF generated from a source; `--target doom3 --set
-DIR` writes the md5mesh, every clip's md5anim and the `.def`. See
-[game declarations](../MODEL_GAME_DECLARATIONS.md).
-
-```sh
-slopstudio --cli model declarations ./models/imp.mesh.json --target doom3 --name monster_imp --set ./out/base --json
-```
-
-`model ik` solves two-bone inverse kinematics over an inclusive clip sample
-range with an explicit end joint, target and pole. `--root-joint` with
-`--solver fabrik|ccd` solves a longer chain, `--limits` keeps it within the
-joint limits that `model rig --operation limits` sets, and `--target-joint` or
-`--targets file.json` replace the fixed target. `--nearest-reachable` clamps
-unreachable targets without stretching; JSON reports reach and residual distance
-per sample. It shares the GUI pose service, source writer and dry-run validation.
-See [inverse kinematics](../MODEL_IK.md) for required options and examples.
-
-```sh
-slopstudio --cli model ik ./models/monster.mesh.json --clip 0 --first 0 --last 20 --root-joint tail1 --end-joint tail6 --solver fabrik --target 0,-40,8 --pole 0,-20,30 --output ./out/tail.mesh.json --json
-```
-
-`model build` first checks the model against a delivery target, the game the
-file is for: `--target ID` names one (such as `quakespasm` for MDL, `q2pro` for
-MD2, `et` or `ioquake3` for MD3, and `gzdoom` for MD3 and IQM). Without it the
-target saved with the project that holds the source (or `--project DIR`) is
-used, else the one the game installation suggests (the installation the
-project links, else one of its game, else the selected one, as releases choose
-it), else the format's original engine; JSON says which in `targetOrigin`. A model over any limit
-exits 4 without writing, and JSON lists every blocker in `targetIssues` with
-its surface, the faces or vertices concerned, value, maximum and fix.
-`model targets` lists the targets with their limits and sources, or, given a
-source, checks it against them (`--format` and `--target` narrow the list; with
-`--target`, a model that is not ready exits 4). An id that names targets of
-several formats, such as `ioquake3` for MD3 and IQM, needs `--format` to check a
-model, and exits 2 without it. `model targets --project DIR` shows the target
-each format uses in that project; add `--save --format md3 --target et` (and
-`--strict` or `--no-strict`) to save a choice, or `--clear` to remove them. A
-manifest that exists but cannot be read is never replaced: `--save` and
-`--clear` exit 1 and name it.
-`model prepare SOURCE --format md3 --output NEW.mesh.json` applies the fixes the
-check suggests (split, join, decimate, fit to MD3's range, reduce joint
-influences; `--skip` leaves kinds out) and exits 4 when limits remain; use
-`--dry-run` to review. See [delivery targets](../MODEL_TARGETS.md).
-
-`model build` reports what each format leaves out or approximates in
-`exportNotes`; the data a format cannot hold is also listed in
-`exportOmissions`, and `--strict` refuses such an export (exit 4) without
-writing, and `--no-strict` overrides a project that saves strict exports. For `.md5anim`, choose the clip with `--clip N|NAME`; `--frame N`
-selects the clip that frame belongs to, and a model with several clips and
-neither option exits 2. `--all-clips --output-dir DIR` writes one
-`<clip>.md5anim` per clip after checking every destination, and
-`--md5-frame-rate N` writes a whole frame rate in place of the clip's own, which
-a fractional rate needs. With `--strict`, `--all-clips` prepares every clip
-before refusing, and JSON lists each clip's `exportOmissions`, every omission
-once at the top level and the `sharedNotes` every clip has. MDL, MD2 and MD3
-keep clips a game rebuilds from the frame names, so an imported model exports
-strictly again; renamed clips, clip rates and a skeleton are omissions. See
-[what each export keeps](../MODEL_FORMATS.md#what-each-export-keeps-changes-or-leaves-out).
-For an MD3, `model build` also names the detail files beside the output that
-the target still loads with the new model (JSON `leftInPlace`, whose
-`consistent` is false when the game would read one wrongly), and notes when the
-source stores detail levels it does not write.
-
-`model lod` writes Quake III detail levels, `name_1.md3` and `name_2.md3`, beside
-the base MD3. `--target` sets the MD3 delivery target and so how many levels the
-game loads (the project's saved target when omitted); more levels than it loads
-exit 2. `--levels` and `--ratio`, `--target-triangles 900,300`, or
-`--level-source 2=PATH` for a hand-made level describe the levels, and a source
-that stores its levels builds them when none of these is given;
-`--save-recipe` stores the described levels in the source. Every file is
-prepared and checked before any is written, including that each level has the
-base model's frames and surface names; existing files need `--overwrite`, and
-JSON gives each file's `committed` state (`written`, `failed` or `pending`), its
-`exportNotes` and `exportOmissions`, the `existing` files, any `findings`, and
-in `leftInPlace` the detail files past the set that stay and still load.
-`--strict` refuses a set whose files would leave data out (exit 4), writing
-nothing. `model lod --inspect BASE.md3` (or `--package P --entry E`) checks an
-existing set and exits 4 when the game would read it wrongly; in text mode it
-prints the findings before the refusal. See
-[detail levels](../MODEL_LOD.md).
-
-`model skin-variants SOURCE.mesh.json` lists the named skin variants a source
-owns; `--operation add`, `rename --to NEW`, `remove` and `set` need `--name` and
-`--output`, and `--surface-material SURFACE=MATERIAL` (repeatable; empty returns
-the surface to its primary material) gives surfaces their variant material.
-`model skin-export MODEL --output FILE` writes the Quake III `.skin` of the
-primary materials or of `--variant NAME`, from an editable source or any native
-model; `--format doom3 --variant NAME` writes a Doom 3 skin declaration, with
-`--model-path` and `--decl-name`, and exits 4 for a variant a material-to-material
-skin cannot express. See [skin variants](../MODEL_SKIN_VARIANTS.md).
-
-`model assembly --operation player-review` (and `player-export`) publishes more
-skins with `--skin-variants a,b`, `--team-variants` (red and blue),
-`--variant-skin NAME:ROLE=PATH` and `--variant-icon NAME=PATH`, detail levels with
-`--lod-levels 1-2 --lod-ratio R` or `--lod-recipes`, and custom sounds with
-repeated `--sound NAME=PATH`. A PATH starting with `package:` names a package
-entry. Review refuses an upper part without `tag_weapon`, a team skin identical to
-the model's own materials and any skin that misses a surface (exit 4). See
-[native player packages](../MODEL_ASSEMBLY.md#native-player-packages).
-
-`model assembly --operation players --package PATH` lists the Quake III players in
-a package or folder, with their skins, detail levels, sounds and what stops one
-from opening. `model assembly --new --from-player NAME --package PATH --output
-FILE.assembly.json` opens one as a new assembly: three package parts on
-`tag_torso` and `tag_head`, the `--skin-name` skin (by default `default`) linked
-to each part, and native animation from the player's `animation.cfg`. The package
-is never written. `--operation doom3-entities --package PATH` lists the Doom 3
-entityDefs with a head or attachments, and `--new --from-def NAME --package PATH
---output FILE.assembly.json` opens one with its head and attachments on their
-joints (see [opening a Doom 3 entity](../MODEL_ASSEMBLY.md#opening-a-doom-3-entity)).
-JSON `player.publication.arguments` holds the `player-review`
-options that publish the player again. `animation-set --config-entry PATH` reads
-an `animation.cfg` entry from `--package`; add `--config-entry-index N` when the
-path is repeated. A missing player, model, `animation.cfg` or complete skin exits
-4. See [opening a Quake III player](../MODEL_ASSEMBLY.md#opening-a-quake-iii-player).
-
-`model assembly --tag-interpolation quake3|shortest-arc` (on `add`, `update` or
-`animation-set`; `update` needs no `--part` for it) sets how attachment tags blend
-between frames in previews and bakes. See
-[attachment blend](../MODEL_ASSEMBLY.md#attachment-blend).
-
-`model collision --operation place --instance entity:N` places collision through
-a placed model entity's origin, angles and modelscale. Placement records the mesh
-source in one `func_group`; `--operation placed --map MAP` lists those records as
-`current`, `stale`, `other-source` or `invalid`, and `--operation refresh --map MAP
---output NEW.map` replaces every stale record from this mesh (or `--group entity:N`)
-as one undo step each. See
-[recorded placement and refresh](../MODEL_COLLISION.md#recorded-placement-and-refresh).
-
-`model collision --operation fit-hull --name N [--profile quake3|doom3-trace]
-[--max-faces K]` fits a convex hull within a face budget (`fit-animated-hull`
-fits one in every frame); `--operation export-ase
---target doom3` writes an ASE with collision surfaces (`--package PATH` checks the
-material's `collision` keyword), `--operation export-clipmodel --target doom3
---box N` a Doom 3 clip model and `--operation export-cm --target doom3
---model-path models/X.ase` a Doom 3 `.cm` collision model file. See
-[convex hulls](../MODEL_COLLISION.md#convex-hulls) and
-[Doom 3 collision](../MODEL_COLLISION.md#doom-3-collision).
-
-`model assembly --operation weapon-review|weapon-export --weapon-name W
---weapon-part P` publishes a Quake III weapon set, with optional `--lod-levels N`
-or `--lod-recipes` and repeatable `--sound NAME=PATH`, and `--operation
-q2-player-review|q2-player-export --player-name N --body B --weapon W --q2-skin
-NAME=IMAGE` a Quake II player, whose inputs may also be `package:PATH` entries. See [weapon packages](../MODEL_ASSEMBLY.md#weapon-packages)
-and [Quake II player packages](../MODEL_ASSEMBLY.md#quake-ii-player-packages).
-
 SlopStudio includes a full command line that runs the same services as the studio. Use it to script
 package checks, builds and conversions, to run SlopStudio in CI, or to inspect files without opening
 the studio. This page shows how to run it, the options every command shares, and how to use its
@@ -351,568 +10,7 @@ output in scripts.
 > maps, models, builds and diagnostics, and shares its services and tests with the studio. Like the
 > rest of SlopStudio, it has had little real-world use so far.
 
-## Connect map entities
-
-```sh
-slopstudio --cli map connect maps/start.map --profile netradiant-custom --object entity:2 --object brush:0 --output maps/linked.map --json
-slopstudio --cli map connect maps/start.map --object entity:2 --object entity:7 --kill-target --game quake --output maps/kill-linked.map --dry-run --json
-```
-
-`map connect` (alias `map connect-entities`) connects sources to the last selected
-entity owner. The default keeps multi-source, destination-first naming. The NRC
-profile requires exactly two selected objects and prefers the source's existing
-`target` value, then the destination's `targetname`, then a unique classname-based
-name. `--kill-target` uses those two-object rules with `killtarget` under every
-profile; `--game quake|nexuiz|xonotic` supplies a compatible context. Without
-`--game`, built-in map evidence determines the game. Quake II/III and Doom
-contexts reject KillConnect. World primitives resolve to worldspawn for NRC
-connections. JSON reports `connectionMode`, `profile`, `game`, `property`,
-`targetname`, resolved `sourceEntities`, `targetEntity`, and `changedEntities`
-(the directly edited entity count, before linked-copy propagation).
-
-Use repeated `--object` selectors, or the existing `--select` spelling, in pick
-order; do not mix spellings. `--input` may replace the positional map path.
-Unknown options, repeated singleton options, empty values and ambiguous paths
-are rejected. `--dry-run` prepares without writing; `--overwrite` authorises an
-existing output. Both operations share the GUI's validation, locks and undo
-transaction, and preserve the input file.
-
-## Move brushes between map entities
-
-```sh
-slopstudio --cli map move-to-entity maps/start.map --object brush:12 --object brush:7 --output maps/moved.map --json
-slopstudio --cli map move-to-world maps/start.map --object brush:12 --selected-only --output maps/world.map --json
-slopstudio --cli map explode-entity maps/start.map --object entity:4 --rename-targetnames --output maps/pieces.map --json
-slopstudio --cli map detail maps/start.map --object brush:12 --structural --policy trenchbroom --output maps/structural.map --json
-```
-
-`map move-to-entity` (alias `map move-primitives`) moves the `--object` brushes
-and patches, and those of any given brush entity, into an existing entity that
-keeps its keys, as **Move Primitives to Entity** does. `--target last` (the
-default) and `--target first` choose the entity of the last or first `--object`;
-`--target entity:N` names one, worldspawn included. A point entity cannot take
-brushes. `map move-to-world --selected-only` moves only the given primitives to
-the world, and `map explode-entity` gives every brush and patch of the given
-brush entities an entity of its own with identical keys; `--rename-targetnames`
-gives each new piece its own `targetname`. `map detail --structural --policy
-trenchbroom` also moves the brushes out of brush entities, as TrenchBroom's
-**Make Structural** does; `--policy detail` is the default.
-
-Entities left empty go, and primitives keep their ids, groups and visibility.
-Locked or linked objects, worldspawn for `explode-entity`, and a move with
-nothing to do are refused with exit code 1 and write nothing; a bad `--target`
-or `--policy` is a usage error (2). JSON reports `target`, `targetClass`,
-`moved`, `movedBrushes`, `movedPatches`, `removedEntities` and `keptHidden`, or
-`explodedEntities`, `createdEntities` and `movedPrimitives`, or `policy`,
-`movedToWorld` and `flagsCleared`. See
-[Edit Quake-family maps](levels.md#edit-quake-family-maps) for the editing workflow.
-
-## Colour map entities
-
-```sh
-slopstudio --cli map entity-colour maps/start.map --object entity:3 --object brush:12 --colour "1 0.5 0" --output maps/orange.map --json
-slopstudio --cli map entity-colour maps/start.map --object entity:5 --object entity:3 --normalise --output maps/normalised.map --json
-slopstudio --cli map entity-colour maps/start.map --where class=light --normalise --each --output maps/lights.map --json
-```
-
-`map entity-colour` (alias `map entity-color`) writes the `_color` key of the
-`--object` entities and of the entities holding the `--object` brushes and
-patches, as **Set Entity Colour** and **Normalise Entity Colour** do. `--colour`
-takes three numbers, as 0-1 fractions or 0-255 (spaces or commas), or `#rrggbb`;
-a key already written as 0-255 stays 0-255, and a new one is written as
-fractions. `--normalise` (or `--normalize`) scales the last object's colour so
-its brightest channel is 1, black becoming white, and sets it on every target;
-with `--each`, every entity normalises its own colour and ones without a
-colour are skipped. `--where` picks the objects by query instead of
-`--object`, and `--key` names another colour key, such as `color`.
-
-World brushes add nothing (worldspawn is changed only when named itself), and
-hidden entities are left out. A selection with nothing to colour, a last
-object without a colour to normalise, and locked content are refused with exit
-code 1 and write nothing; giving both or neither of `--colour` and
-`--normalise`, or an unreadable colour, is a usage error (2). JSON reports
-`mode`, `key`, `value` (what `source`, the target picked last, now holds),
-`entities`, `changed`, `skipped`, `worldPrimitives` and `hidden`. An unchanged value
-still writes the `--output` copy, with `changed` empty.
-
-## Create map entities by class
-
-```sh
-slopstudio --cli map create-entity maps/start.map --class light --origin 64,0,96 --output maps/lit.map --json
-slopstudio --cli map create-entity maps/start.map --class info_player_start --definitions defs/game.fgd --ray-origin 32,32,500 --ray-direction 0,0,-1 --view-direction 0,0,-1 --grid 16 --output maps/start-spawn.map --json
-slopstudio --cli map create-entity maps/start.map --class func_door --object brush:12 --key speed=100 --output maps/door.map --json
-```
-
-`map create-entity` does what a **Create** command on the Levels page does,
-such as **Create light**. `--class` must be a point or brush class of the
-entity definitions: those of `--definitions` (a file or folder), or else the
-built-in classes of the map's game. A point class goes at `--origin x,y,z`
-exactly, or is placed against the map as **Paste at Cursor** places objects:
-`--camera x,y,z` centres it on a camera, `--plane-point` with `--plane-normal`
-and `--ray-direction` stands its definition box on a plane, and `--ray-origin`
-with `--ray-direction` and `--view-direction` stands it on the first visible
-brush the ray meets (add `--orthographic` for an orthographic view); these
-take an optional `--grid`. A brush class makes the `--object` brushes and
-patches, with those of given brush entities, into one; an entity left without
-brushes goes. Repeat `--key key=value` for more keys, and `--context` names the
-layer or group the new entity goes to (`default`, a layer, or a group to open).
-
-The change is one undo step in the editor. A class the definitions lack,
-worldspawn, a locked or hidden brush, one outside the open group, or a locked
-layer is refused with exit code 4 and writes nothing; options that do not fit
-the class, such as `--object` for a point class, are a usage error (2). JSON
-reports `className`, `kind`, `entity`, `entityId`, `commandId` (the Levels
-command's id), `definitions`, and `origin` and `placement` for a point class
-or `brushes` and `patches` for a brush class.
-
-## Expand and move map layers
-
-```sh
-slopstudio --cli editor scene select maps/start.map --objects brush:12 --expand-layers --json
-slopstudio --cli editor scene move-to-layer maps/start.map --id LAYER-ID --objects brush:12,entity:3 --output maps/layered.map --json
-slopstudio --cli editor scene move-to-layer maps/start.map --id default --objects brush:12 --output maps/default.map --dry-run
-```
-
-`editor scene select --expand-layers` does what **Expand Selection to Layers**
-does on the Levels page: after the `--objects` pick (with `--selection`,
-`--mode` and `--context` as usual), it adds every visible, unlocked object in
-the layers of the picked objects, nested groups included, and writes nothing.
-JSON adds `layers` (layer UUIDs, `default` for the Default layer) and
-`skippedGroups`, the closed groups left out because a member is hidden or
-locked.
-
-`editor scene move-to-layer` does what **Move to Layer** does: `--id` names a
-layer UUID or `default`, and the `--objects` move into it as one undo step. A
-member of a closed group moves its whole group, and a brush or patch of a brush
-entity moves its entity. It needs `--output`, takes `--dry-run`, and replaces an
-existing file only with `--overwrite`. A group's UUID, a locked layer or locked
-objects are refused with exit code 4 and write nothing; worldspawn or an unknown
-selector is a usage error (2). JSON reports `moved` with `layer`, `objects`,
-`released` (brushes that now follow their entity), `groups`, `alreadyThere`,
-`worldspawn` and `changed`; objects already in the layer leave the map as it
-was. See [Work with layers](levels.md#work-with-layers) for the editing workflow.
-
-## Keep groups for TrenchBroom
-
-```sh
-slopstudio --cli editor scene list maps/tb.map --json
-slopstudio --cli editor scene save maps/start.map --scene-format trenchbroom --output maps/start-tb.map --json
-slopstudio --cli editor scene save maps/start-tb.map --scene-format slopstudio --output maps/start.map --overwrite
-```
-
-A map that TrenchBroom saved opens with its layers, groups and linked groups in
-the scene, read from its `_tb_` keys, and `editor scene list` reports the scene
-with `storage` `trenchbroom`. `editor scene save` writes the map again;
-`--scene-format trenchbroom` writes its layers and groups as TrenchBroom's
-`func_group` entities too, so TrenchBroom opens it with the same groups and
-linked groups, and `--scene-format slopstudio` keeps them in SlopStudio's scene
-note alone. Every other writing `editor scene` operation takes the same option;
-without it a map keeps the form it opened with. JSON reports the form written as
-`sceneStorage`. WADs refuse `trenchbroom` (exit code 2). See
-[Share layers and groups with TrenchBroom](levels.md#share-layers-and-groups-with-trenchbroom).
-
-## Import maps and export copies
-
-```sh
-slopstudio --cli map import maps/start.map --from maps/room.map --output maps/start-room.map --json
-slopstudio --cli map import maps/start.map --from maps/old.bsp --output maps/start-old.map --dry-run --json
-slopstudio --cli editor scene omit-from-export maps/start.map --id LAYER-ID --omit true --output maps/start-marked.map
-slopstudio --cli map export maps/start-marked.map --output build/start-export.map --json
-slopstudio --cli map copy maps/start.map --object brush:12 --object entity:3 --standalone --worldspawn-keys --output maps/piece.map
-```
-
-`map import` does what **Import Map…** does: it adds every brush, patch and
-entity of `--from` at their own coordinates as one undo step and saves the
-result to `--output`. The other map's worldspawn brushes join this map's
-worldspawn and its worldspawn keys are left out. Complete groups and linked
-groups keep their structure, but layers are not recreated: everything joins the
-creation layer, or the group `--context UUID` opens. Names this map already uses
-(`targetname`, `target`, `killtarget` and the other target keys) get the next
-free number, `door` becoming `door1`; `--keep-target-names` keeps them. A `.bsp`
-is converted to a `.map` with the SlopMap3 convert profile first, for the game
-its header names; add `--workspace-root` for a project's compiler paths, game
-and installation folder, or `--game KEY` (such as `et` or `jk2`) to choose
-between games that share a BSP format. JSON reports the `preview` counts and
-`renamedTargets`, the `imported` objects and, for a `.bsp`, the `conversion`
-command and exit code. Different brush formats, patches in a map that is not
-Quake III, Quake and Quake II `.bsp` files, and WADs are refused with exit
-code 4.
-
-`map export` writes a copy of the map to `--output` and leaves the source as it
-was; the source's own path is refused (exit code 4). Layers marked with
-`editor scene omit-from-export --omit true`, or the **Omit from export** box,
-are left out with everything in them. Repeat `--omit-layer NAME` to leave out
-more layers, or use `--include-omitted` to keep marked ones. JSON reports
-`omittedLayers` and `omittedObjects`. Both commands take `--dry-run` and need
-`--overwrite` to replace a file. See
-[Import and export maps](levels.md#import-and-export-maps).
-
-## Read and set map properties
-
-```sh
-slopstudio --cli map inspect maps/start.map --json
-slopstudio --cli map properties maps/start.map --game-root C:/Games/Quake --json
-slopstudio --cli map properties maps/start.map --soft-bounds "-2048 -2048 -512 2048 2048 1024" --enable-mod hipnotic --output maps/start-props.map
-```
-
-`map inspect --json` reports Map Info in `statistics`: `groupEntityCount`,
-`inGameEntityCount`, `inGameGroupEntityCount`, `patchCount` and
-`entityClasses`, one `{className, count, groupCount, inGameCount}` per class,
-sorted by name; the text report lists the classes under **Entity classes**.
-Its `mapProperties` object holds what the **Map** tab shows: `softBounds`
-(`mode` `game`, `custom` or `none`, the bounds in force, `gameDefault`,
-`outsideCount` and up to 256 `outsideObjects`), `mods` and `layers`.
-Its `healthReport` object holds the geometric and structural **Health** checks.
-
-`map properties <map>` prints the same soft bounds, mods and layer summary;
-`--game-root DIR` adds `availableMods`, the folders of an installation that
-are not a game's own (`--game KEY` leaves out only that game's folder). To
-change the map, `--soft-bounds game|none|"minX minY minZ maxX maxY maxZ"`
-sets TrenchBroom's `_tb_soft_map_bounds` worldspawn key (game takes it away),
-and `--mods "a;b"`, `--no-mods`, repeatable `--enable-mod NAME` and
-`--disable-mod NAME` set `_tb_mod`. Each change is one undo step, written to
-`--output` with `--dry-run` and `--overwrite` as other map commands; JSON
-lists the `changed` settings. Doom maps report but refuse changes with exit
-code 4, as does disabling a mod that is not enabled; option mistakes exit 2.
-See [Check maps and entities](levels.md#check-maps-and-entities).
-
-## List, inspect and export game and mod packs
-
-```sh
-slopstudio --cli map packs --json
-slopstudio --cli map packs --engine idtech2 --json
-slopstudio --cli map pack-inspect quake --mods mod-quake-ad,mod-quake-copper --export-fgd quake_ad.fgd --overwrite
-slopstudio --cli map pack-detect maps/start.map --json
-slopstudio --cli map new --game quake --mods mod-quake-ad --preset room --output maps/crypt.map --json
-slopstudio --cli entity validate maps/crypt.map --pack quake --mods mod-quake-ad --json
-```
-
-`map packs` lists all 31 built-in idTech 1–4 game packs and 42 compatible mod
-packs, optionally filtered by `--engine idtech1|idtech2|idtech3|idtech4` or
-`--game <gamePackId>`, and scans repeatable `--custom-dir` folders for custom
-`.sloppack.json` packs and TrenchBroom `GameConfig.cfg` files. `map
-pack-inspect <gamePackId>` layers compatible `--mods` (or repeatable `--mod`),
-inspects an entity class (`--class NAME`) or DoomEd thing (`--thing NUM`), or
-exports the resolved pack via `--export-json`, `--export-fgd` or `--export-def`.
-`map pack-detect <map>` detects the best matching game and mod packs from a
-map's headers, UDMF namespace, DoomEd things, entity classes and `_tb_mod`
-folders. `map new` accepts any built-in game pack ID (including `doom-udmf`)
-with optional `--mods`, and `entity validate` accepts `--pack` and `--mods` as
-an alternative to `--definitions`. See [Game and mod packs](levels.md#game-and-mod-packs).
-
-## Check and repair map health
-
-```sh
-slopstudio --cli map repair maps/start.map --json
-slopstudio --cli map repair maps/start.map --kind duplicate-brush --kind off-grid-vertices --output maps/start-clean.map --dry-run
-slopstudio --cli map repair maps/start.map --ignore duplicate-brush:brush:4 --output maps/start-ignored.map
-```
-
-`map repair <map>` runs the same geometric and structural checks shown on the
-Levels **Health** tab: `duplicate-brush`, `micro-brush`, `redundant-planes`,
-`off-grid-vertices` (`--grid N`, default `1`, `0` disables),
-`broken-texture-axes`, `mixed-contents-brush`, `empty-entity`, `empty-group`,
-and `outside-soft-bounds`. Filter by repeatable `--kind KIND` (or comma-separated
-kinds) and include per-map ignored entries with `--include-ignored`.
-
-Without `--output`, `map repair` inspects the map without changing it. With
-`--output`, it applies automatic fixes for every matching fixable issue in one
-undo step (and optionally updates `_slopstudio_ignored_issues` on worldspawn via
-repeatable `--ignore ID` and `--unignore ID`), then writes the repaired map.
-Supports `--dry-run` and `--overwrite`. See
-[Check maps and entities](levels.md#check-maps-and-entities).
-
-## Check idTech4 map scripts
-
-```sh
-slopstudio --cli map script base/maps/test/lab.map --script-folder base/script --json
-slopstudio --cli map script-add-function base/maps/test/lab.map map_lab::open_door --output base/maps/test/lab.script --overwrite --dry-run
-slopstudio --cli map script-new base/maps/test/lab.map --output base/maps/test/lab.script
-```
-
-`map script <map>` reads the script beside an idTech4 map (`lab.script`
-beside `lab.map`, or `--script FILE`) and reports what the **Levels** page
-shows: the script's functions, what runs when the map starts, each entity's
-call keys resolved to a function or reported missing, and the entities the
-script names. `--include-script FILE` (repeatable) and `--script-folder DIR`
-add scripts the map's script is compiled with, such as the game's `script`
-folder; `#include` lines are read from the folder above `maps` when the files
-are there, and JSON lists the others in `missingIncludes`. JSON holds
-`functions` (with `callers`, `callees`, `calledByEntities`, `entityNames` and
-`entityIds`), `calls` (`objectId`, `key`, `value`, `mapLine`, `resolved`,
-`function`, `path`, `line`, `canCreateFunction`), `entityReferences`,
-`startFunctions` and `issues` (`code`, `severity`, `objectId`, `path`, `line`,
-`functionName`).
-
-`map script-add-function <map> <name>` adds an empty function so a call key
-resolves, leaving the rest of the script as it was, and writes the result to
-`--output`; JSON gives the caret `line` and `column`, `insertedText` and
-`createdNamespaces`, or `alreadyDefined` with `definedIn` when the program has
-the function. `map script-new <map>` writes a new script and reports the
-`worldspawnKey` and `mainFunction` to add to worldspawn. Both take `--dry-run`
-and need `--overwrite` to replace a file. Maps that are not idTech4 exit with
-code 4; option mistakes exit 2. See
-[Map scripts for idTech4](idtech4-scripts.md).
-
-## Export geometry as OBJ
-
-```sh
-slopstudio --cli map export-obj maps/start.map --package baseq3 --output build/start.obj --json
-slopstudio --cli map export-obj maps/start.map --object brush:12 --group material --output build/piece.obj --dry-run
-slopstudio --cli map export-obj maps/start.map --package baseq3 --material-paths export --ignore sky1 --output build/start.obj --overwrite
-```
-
-`map export-obj` does what **Export Map as OBJ…** does, or, with repeatable
-`--object entity:id|brush:id|patch:id`, **Export Selection as OBJ…**: it writes
-the brushes and patches as a Wavefront `.obj`, with a `.mtl` library of the
-same name beside it. `--group object|material|single` gathers faces per brush
-and patch (the default), per material or into one mesh; `--groups` writes `g`
-records instead of `o`; `--no-weld` keeps corners apart; `--triangulate`
-writes triangles; `--no-mtl` leaves the library out; `--short-material-names`
-keeps the last 20 characters of each name; `--z-up` keeps the map's axes
-instead of Y up. Tool materials (caulk, clip, trigger, hint, skip, origin,
-nodraw and others) are left out: add more with repeatable `--ignore NAME`, or
-keep them with `--no-default-ignores`. `--package` names the package or folder
-that holds the images, for texture sizes, colours and `map_Kd` paths;
-`--material-paths export` writes those paths relative to the `.obj`, from the
-package folder or `--material-root`. Hidden objects and layers marked
-**Omit from export** are left out of whole-map exports (`--omit-layer`,
-`--include-omitted`); view filters do not apply. Positions are in map units,
-one map unit to one OBJ unit. A name with spaces gets a library named with
-underscores (`my room.obj` uses `my_room.mtl`). `--engine idTech3` reads a
-classic-format Quake III map with no Quake III evidence of its own as Quake
-III, so its `textures/` images resolve. JSON reports `brushes`, `patches`, `polygons`,
-`triangles`, `vertices`, `materials`, `ignoredFaces`, `omittedLayers`,
-`unsizedMaterials` and `unresolvedMaterials`. It takes `--dry-run` and needs
-`--overwrite` to replace either file; Doom maps are refused with exit code 4.
-See [Export geometry to a modeller](levels.md#export-geometry-to-a-modeller).
-
-## Repeat a compile and set launch arguments
-
-```sh
-slopstudio --cli compiler rerun --last maps/start.map --workspace-root . --json
-slopstudio --cli launch profiles --json
-slopstudio --cli launch profile-set user-dev --name "Developer" --arguments "+set fs_game {mod} +set developer 1 +devmap {map}" --engine idTech3
-slopstudio --cli launch extra-args --arguments "+set developer 1"
-slopstudio --cli launch plan --map start --launch-profile user-dev --json
-```
-
-`compiler rerun --last <map>` replays the map's newest saved compile, as
-**Re-run Last Compile** does: it looks in `.slopstudio/compiler-runs` under
-`--workspace-root` and the map's folder, and saves the new run beside the one it
-repeats (or at `--manifest`). JSON adds `replayedManifestPath`; no saved run of
-the map exits with code 3. A saved run can come from someone else, so its
-program must be one of your configured compilers for its game (`compiler
-set-path`, `--compiler-search-paths`, SlopStudio's compiler folders or PATH) or
-trusted before for that project; otherwise the command exits with code 4,
-prints the command line and JSON `programTrust`, and `--trust-programs` trusts
-it in your settings and replays it. `launch profiles` lists the built-in launch profiles
-and your own, with the tokens `{map}`, `{mod}`, `{basedir}`, `{bsp}`, `{iwad}`
-and `{warp}`. `launch profile-set <id> --name NAME --arguments "LINE"` adds or
-replaces one of your profiles (`--engine idTech1|idTech2|idTech3|idTech4|any`); a
-built-in id, a repeated name, an unknown token or an unclosed quote exits with
-code 4. `launch profile-remove <id>` removes one. `launch extra-args` shows the
-extra arguments of the selected installation (or `--installation ID`), and
-`--arguments "ARGS"` or `--clear` sets them, as the Build page's **Extra
-arguments** field does. Changes take `--dry-run`. `launch plan` and `launch
-run` add the saved extra arguments unless you pass `--extra-args`, which is now
-split as a shell would, so quotes keep spaces. See
-[Build again](build-and-launch.md#build-again).
-
-## Replay level edits
-
-For a one-off unique copy or array, use the same operation as **Duplicate, Make
-Unique** in the editor:
-
-```sh
-slopstudio --cli map duplicate maps/start.map --object brush:0 --object entity:2 --make-unique --delta 64,0,0 --copies 3 --output maps/copied.map --json
-```
-
-`--make-unique` clones partial brush/patch entity owners and remaps copied names
-and target references together, including outgoing references. It accepts
-Quake-family text maps. Each array copy gets fresh names. `map clone` is an alias;
-JSON reports `cloneMode` as `make-unique` or `ordinary`.
-`--dry-run` validates without writing; existing outputs require `--overwrite`.
-See [duplication](levels.md#edit-quake-family-maps) for the editing workflow.
-
-**Copy Repeat Recipe** in Levels exports a recorded sequence for automation:
-
-```sh
-slopstudio --cli map repeat maps/start.map --recipe repeat.json --object brush:0 --output maps/repeated.map --json
-```
-
-The shared core validates the entire sequence before saving. Repeated `--object`
-selectors, group `--context`, `--texture-lock on|off`, `--allow-valve220`,
-`--dry-run` and `--overwrite` are supported. JSON map results expose
-`map.repeatRecipe`; reopened maps have no session recipe. See
-[Repeat object commands](../LEVEL_REPEAT.md) for the schema and bounded coverage.
-
 ## Run the command line
-
-`model weight-transfer` mirrors or transfers weights between surfaces using
-nearest vertices or interpolated triangle samples, exact joint maps, locks and
-bounded correspondence. It shares the GUI document service, guarded source
-writes and dry-run validation. See [weight transfer](../MODEL_WEIGHT_TRANSFER.md)
-for all options and examples.
-
-`model weight-paint` stages replace/add/subtract/smooth vertex weights with
-joint locks and normalised remainders. Supply explicit surface, joint and
-vertices, or replay a versioned coverage recipe; `--output .mesh.json` is
-required. See [weight painting](../MODEL_WEIGHT_PAINT.md) for options, examples
-and atomic validation rules.
-
-`model skinning` inspects influences, selects vertices by weight or issue, and
-binds, rebinds, reduces or removes skinning. It shares the GUI review service,
-guarded source outputs, dry-run and JSON diagnostics. See [skin weights and
-binding](../MODEL_SKINNING.md#automate-the-workflow) for options and examples.
-
-`model rig` inspects and authors skeleton joints and selected vertex weights.
-It supports `list`, `add`, `rename`, `reparent`, `remove` and `weight`, with
-guarded `.mesh.json` outputs, `--dry-run`, `--overwrite` and JSON reports.
-See [skeleton authoring](../MODEL_RIG.md#automate-the-workflow) for options and
-examples shared with **Edit Skeleton** in the Mesh Editor.
-
-`model pose` manages skeletal clips, transforms bind joints and pose ranges,
-copies joint poses and interpolates hierarchical motion. `--operation copy-out`
-writes a pose or key copy to a file, `paste --clipboard` applies one (a copy
-from another rig needs `--joint-map`), and `mirror` mirrors a range onto the
-left/right partner joints, and `import --source FILE` adds a clip from another
-file, exactly or with `--retarget`. Both commands share
-the modeller's document service, guarded outputs and dry-run validation. See
-[skeletal animation authoring](../MODEL_RIG.md#author-skeletal-animation).
-`model pose --operation working-set --clips a,b` chooses the clips baked into
-editable frames (`-` keeps the bind pose alone; without `--clips` they are fitted
-automatically), and its listing reports the working set. `model import` re-bakes
-a skeletal model over the editable frame budget, reports `rebaked` and
-`workingSet` in JSON, and takes the same `--clips` to choose instead. In both
-commands a clip name or index that matches no clip, or names one twice, exits 2;
-a choice over the budget exits 4. A model named relative to the working folder
-still finds its companion files (md5anim, GLA, `.def`) beside it. See
-[the skeletal working set](../MODEL_SKELETAL_WORKING_SET.md#use-the-command-line).
-
-`model import` also reads a model straight out of a package, folder or
-portable draft: give the package and the entry (`model import ./id1/pak0.pak
-progs/player.mdl`, or `--package` and `--entry`). It reads the companions inside
-the package (md5anim, MDX, GLA) and the package's palette, as the Mesh Editor
-does, and the source remembers the entry it came from. The output cannot be
-written inside that package. `--palette quake|quake2|doom|heretic|hexen|generic`
-chooses the palette family for MDL skins when the package has none.
-
-```sh
-slopstudio --cli model import ./id1/pak0.pak progs/player.mdl --output ./out/player.mesh.json --dry-run --json
-slopstudio --cli model import ./models/monster.md5mesh --clips idle,walk --output ./out/monster.mesh.json --json
-slopstudio --cli model pose ./out/monster.mesh.json --operation working-set --clips idle,run --output ./out/run.mesh.json
-slopstudio --cli model pose ./out/walk.mesh.json --operation mirror --clip 0 --first 0 --last 11 --output ./out/walk-mirrored.mesh.json
-```
-
-`model inspect --json` gives every decode warning a severity in `issues`
-(`advisory`, `omission` or `damage`), counts them in `issueCounts`, and sums
-them up as `decodeVerdict`: `clean`, `advisories`, `accept-omissions` or
-`damaged`. `model import` accepts advisories, refuses omissions with exit 4
-until you add `--accept-omissions`, and always refuses damage; its JSON lists
-`issues` and, on refusal, `omissionsPending`. The written source records the
-advisories and accepted omissions. See
-[Decode issues](../MODEL_FORMATS.md#decode-issues).
-
-```sh
-slopstudio --cli model inspect ./models/crate.lwo --json
-slopstudio --cli model import ./models/crate.lwo --accept-omissions --output ./out/crate.mesh.json --json
-```
-
-`model audit PATH` checks every model in a package, a folder or a whole game
-installation (its loose files and every package inside it) and never writes to
-it. Each entry gets a verdict (`clean`, `advisories`, `accept-omissions`,
-`damaged` or `failed`), whether it imports for editing, and with `--round-trip`
-whether the model written back in its own format decodes to the same corners
-within the format's quantisation; `--targets` says whether each editable model
-is ready for every delivery target of its format. A summary per format comes
-first. `--formats
-mdl,md3` limits the formats, `--report FILE` saves the JSON somewhere outside
-the source, and `--strict` exits 4 when anything fails, is damaged or drifts
-past its tolerance, so a run can guard against decoder regressions.
-
-```sh
-slopstudio --cli model audit ./quake/id1 --formats mdl --round-trip --json
-slopstudio --cli model audit ./baseq3/pak0.pk3 --report ./out/pak0-audit.json --strict
-```
-
-`model game-skin MODEL --output FILE` writes what the engine puts on one
-surface, as the Mesh Editor's **Shading > Game** draws it: for Quake MDL skins
-the skin group member at `--time`, player colours `--top` and `--bottom`,
-`--quake-renderer glquake|modern|software` and GLQuake's flood fill
-(`--no-flood-fill` turns it off); for Quake III the surface's shader from
-`--package`, composed stage by stage at `--time`. `--glow-output` writes the
-unlit layer. See [Game preview](../MODEL_GAME_PREVIEW.md).
-
-`model bake MODEL --type ao|object-normal|normal|lighting --output FILE` bakes a
-map into the model's UV layout, optionally from a high-poly `--high` model within
-`--cage`; `--dry-run` bakes and reports without writing, and `--model-output
-FILE.mesh.json` shades the model's MDL skin with an `ao` or `lighting` map.
-`model paint-skin MODEL
---strokes FILE --output FILE` replays 3D paint strokes onto a surface's skin;
-`--model-output FILE.mesh.json` also writes the model with the painted MDL
-skin.
-Both report a SHA-256 of the image in JSON. See [Bake maps](../MODEL_BAKE.md)
-and [Paint skins in 3D](../MODEL_SKIN_PAINT.md).
-
-```sh
-slopstudio --cli model game-skin ./progs/player.mdl --top 4 --bottom 12 --output ./out/player.png --json
-slopstudio --cli model bake ./models/crate.mesh.json --type ao --size 512x512 --output ./out/crate_ao.png --json
-slopstudio --cli model paint-skin ./progs/ogre.mdl --strokes ./strokes.json --output ./out/ogre_skin.png --json
-```
-
-`model outputs` lists the receipts a project keeps of the game files made from
-its model sources (exports, staged models, detail levels), each with whether it
-is `current`, `source-changed`, `output-changed`, `missing` or `unknown`, and
-exits 4 when any is stale or was changed elsewhere. `--refresh stale` (or an
-output path) exports them again with their recorded settings, never over a file
-someone else changed; `--dry-run` writes nothing. `--forget OUTPUT` drops a
-receipt, and `--receipt PACKAGE` checks a player package's embedded receipt (with
-`--assembly` against its parts' sources). See
-[Model outputs and receipts](../MODEL_OUTPUTS.md).
-
-```sh
-slopstudio --cli model outputs ./models/crate.mesh.json --json
-slopstudio --cli model outputs --project ./mymod --refresh stale --dry-run --json
-```
-
-`model stage` stages an editable source in a package as the files the game
-loads with it (an MD3 with its detail levels, an md5mesh with its clips'
-md5anims), reviews the materials it uses against the package, and writes a new
-package or draft; `--dry-run` only reports the set. `map place-model` places an
-MDL or MD2 in a Quake map and an MD3 or ASE in a Quake III map, with optional
-`--angles`, `--modelscale`, `--class` and `--definitions`.
-
-```sh
-slopstudio --cli model stage ./models/crate.mesh.json --package ./mymod.pk3 --as models/props/crate.md3 --lod 2 --output ./out/mymod.pk3 --dry-run --json
-```
-
-`model stage --skins` stages an MD3's Quake III skins beside it, as
-`name_default.skin` and one `name_<variant>.skin` per skin variant.
-
-`model recoveries --json` says for each copy whether its source is `unchanged`,
-`changed`, `missing`, `unreadable` or `unsaved` (`sourceState`), and lists the
-weight strokes or curves staged but not applied when the studio stopped
-(`sessions`). `model recover <copy> --output new.mesh.json --strokes-output
-strokes.json` also writes those strokes for `model weight-paint --stroke-file`;
-`--curves-output` writes the staged curves for `model curves --operation replace`. `--prune`
-removes the oldest copies beyond 32 or 2 GiB, never one a running studio is
-writing; with `--dry-run` it only reports them (`pruned`).
-
-`model import` and `model edit` report the source they wrote (or would write
-with `--dry-run`) in JSON as `"source": {"bytes", "encoding", "limitBytes"}`.
-The encoding is `readable`, or `packed` when the readable source would pass the
-64 MiB limit and the bulk arrays were packed (source version 12); text output
-then adds a line saying so. The skeletal writers (`model pose`, `model rig`,
-`model skinning`, `model ik`, `model curves`, `model curve-keys`,
-`model curve-transfer`, `model weight-paint`, `model weight-transfer` and
-`model skin`) report the same object as `"outputSource"`, with the same text
-line for a packed source. An edit that would take a source over the limit
-exits 4 with its size and writes nothing. See
-[Editable Meshes](../MODEL_MESH.md#sources-import-and-export).
-Joint transforms also accept an exclusive `--matrix` with twelve row-major
-3×4 affine values, shared with the viewport handles. See
-[viewport posing](../MODEL_RIG.md#pose-joints-in-the-viewport) for its contract.
 
 The command line is the studio program itself, started with `--cli`:
 
@@ -1322,11 +420,921 @@ These options print a report and exit:
 
 </details>
 
-## Learn more
+## Model authoring commands
 
-- [CLI strategy](../CLI_STRATEGY.md): the full reference for every family, option and output field.
-- [Troubleshooting and FAQ](troubleshooting.md): logs, diagnostics bundles and crash reports.
+### Dry runs, imports and auditing
 
+Model authoring `--dry-run` performs the shared source-save checks and complete
+serialisation without creating output files, directories or save locks. Model
+sources, auxiliary files and package/draft inputs are protected through path
+aliases, including hard links to files inside source folders. Ordinary in-place `.mesh.json` editing remains supported
+by commands that allow it. See [save and review output](models.md#save-and-review-output)
+for overwrite rules and the limits of a dry run.
+
+`model import` also reads a model straight out of a package, folder or
+portable draft: give the package and the entry (`model import ./id1/pak0.pak
+progs/player.mdl`, or `--package` and `--entry`). It reads the companions inside
+the package (md5anim, MDX, GLA) and the package's palette, as the Mesh Editor
+does, and the source remembers the entry it came from. The output cannot be
+written inside that package. `--palette quake|quake2|doom|heretic|hexen|generic`
+chooses the palette family for MDL skins when the package has none.
+
+```sh
+slopstudio --cli model import ./id1/pak0.pak progs/player.mdl --output ./out/player.mesh.json --dry-run --json
+slopstudio --cli model import ./models/monster.md5mesh --clips idle,walk --output ./out/monster.mesh.json --json
+slopstudio --cli model pose ./out/monster.mesh.json --operation working-set --clips idle,run --output ./out/run.mesh.json
+slopstudio --cli model pose ./out/walk.mesh.json --operation mirror --clip 0 --first 0 --last 11 --output ./out/walk-mirrored.mesh.json
+```
+
+`model inspect --json` gives every decode warning a severity in `issues`
+(`advisory`, `omission` or `damage`), counts them in `issueCounts`, and sums
+them up as `decodeVerdict`: `clean`, `advisories`, `accept-omissions` or
+`damaged`. `model import` accepts advisories, refuses omissions with exit 4
+until you add `--accept-omissions`, and always refuses damage; its JSON lists
+`issues` and, on refusal, `omissionsPending`. The written source records the
+advisories and accepted omissions. See
+[Decode issues](../MODEL_FORMATS.md#decode-issues).
+
+```sh
+slopstudio --cli model inspect ./models/crate.lwo --json
+slopstudio --cli model import ./models/crate.lwo --accept-omissions --output ./out/crate.mesh.json --json
+```
+
+`model audit PATH` checks every model in a package, a folder or a whole game
+installation (its loose files and every package inside it) and never writes to
+it. Each entry gets a verdict (`clean`, `advisories`, `accept-omissions`,
+`damaged` or `failed`), whether it imports for editing, and with `--round-trip`
+whether the model written back in its own format decodes to the same corners
+within the format's quantisation; `--targets` says whether each editable model
+is ready for every delivery target of its format. A summary per format comes
+first. `--formats
+mdl,md3` limits the formats, `--report FILE` saves the JSON somewhere outside
+the source, and `--strict` exits 4 when anything fails, is damaged or drifts
+past its tolerance, so a run can guard against decoder regressions.
+
+```sh
+slopstudio --cli model audit ./quake/id1 --formats mdl --round-trip --json
+slopstudio --cli model audit ./baseq3/pak0.pk3 --report ./out/pak0-audit.json --strict
+```
+
+### Mesh, UV and vertex-frame tools
+
+`model uv-density` inspects existing UV islands using `--texture-size N` or
+`WIDTHxHEIGHT` and an optional `--reference-frame`; `--surfaces` with
+`--texture-size-for SURFACE=WxH` measures several surfaces and skins together. Add `--target`,
+`--mode individual|group` and a separate `.mesh.json` `--output` to match
+density. `--faces` expands to complete islands; dry-run and output protection
+share the editor's document service. See [texture density](../MODEL_UV_DENSITY.md).
+
+`model frames` lists which clips come back from MDL, MD2 and MD3 frame names.
+With `--operation move|duplicate|delete|reverse|ping-pong` and `--first`,
+`--last` (and `--to` for a move) it edits a frame range; `name-from-clips`
+names frames after their clips; `resample` and `close-loop` (and their
+`-skeletal` forms) resample clips and close loops; `follow-tag` fits a tag to
+components and `refit-tags` fits anchored tags again; `transform-range`, `blend-pose` and `relative-pose` sculpt over a
+range; `import --source ...` adds frames from an OBJ sequence or another model;
+`export-obj` writes one OBJ per frame. Edits need a separate `.mesh.json`
+`--output`. `model import` takes `--obj-up z|y`, `--obj-scale`,
+`--obj-materials` and `--obj-loose` for OBJ files.
+See [vertex animation frames](../MODEL_VERTEX_ANIMATION.md#command-line).
+
+`model uv --health` reports stretched, overlapping, flipped, collapsed and
+out-of-tile faces, stacked mirror halves, the texel-centre error, native vertex
+costs and the MDL flood-fill hazard without writing. `--fail-on` with a quoted
+list such as `"overlap,flipped,stretch>2"` exits 4 when any listed problem is
+present, for build scripts. See [UV health](../MODEL_MESH.md#uv-health).
+
+`model uv-layout` writes a skin template (PNG, TGA or PCX) to paint over, and
+`model skin-transfer` repaints an old skin for new UVs from the sources before
+and after a UV or face edit (`--mapping auto|faces|projection`; faces whose
+topology changed are found by projection onto the old surface).
+`model edit --operation uv-weld`, `uv-stitch`, `uv-align` and
+`uv-snap-texels` run the UV operators; `uv-pin` and `uv-unpin` store pins that
+`uv-unwrap --uv-method conformal` holds while it flattens seam-bounded islands; `model tool --tool uv-quake-frontback` lays out
+a Quake front/back skin; `model mdl --operation export-skin` writes an MDL skin
+member with its palette indices. See
+[UV operators](../MODEL_MESH.md#uv-operators) and
+[UV layouts and skin transfer](../MODEL_MESH.md#uv-layouts-and-skin-transfer).
+
+`model curve-transfer` also requires an output different from its input,
+including path aliases, even with `--overwrite` or `--dry-run`.
+
+`model tool --tool knife` cuts paths in a chosen orthographic or perspective
+projection. Supply `--path 'u,v;u,v'` or a JSON `--path-file`, optionally with
+`--through` and `--faces`. The reference pose determines cuts across all poses;
+dry-run, source protection and output validation match the editor. See
+[knife options](../MODEL_KNIFE.md#automate-a-knife-cut).
+
+`model tool --tool bevel-edges` creates chamfers or rounded bands from explicit
+edges. Use `--width`, `--segments 1..32`, `--roundness 0..1`, `--tile-size` and
+`--reference-frame`; topology changes across every pose. See
+[edge-bevel options](../MODEL_EDGE_BEVEL.md#automate-an-edge-bevel).
+
+`model tool --tool rip` opens selected vertices or connected edge chains using
+`--side-face N` and `--offset x,y,z`. `--opposite` swaps sides and `--fill`
+adds gap faces. `--offset 0,0,0` without `--fill` saves a persistent split
+without movement. Filled gaps require movement. The authoring source retains
+connectivity through subsequent mesh and UV edits. Topology covers every retained pose; see
+[rip options and limits](../MODEL_RIP.md#automate-a-rip).
+
+`model tool --tool spin` makes curved face or open-border extrusions, or radial
+face copies with `--duplicate`. Set `--centre`, `--axis` or `--axis-vector`,
+`--angle`, `--steps`, `--tile-size` and optional `--no-close`. All poses share
+the topology; see [spin options](../MODEL_SPIN.md#automate-a-spin).
+
+`model tool --tool edge-slide` moves selected edge chains by a signed rail
+fraction (`--slide`) or reference-pose distance (`--distance`). Current/all-frame
+scope, validation and guarded output match the Mesh Editor. See
+[edge-slide options](../MODEL_EDGE_SLIDE.md#automate-an-edge-slide).
+
+`model tool --tool align` gives the selected vertices one coordinate:
+`--axis x` (or several axes, such as `xz`) with `--value N` or
+`--to centroid|min|max`; `--to median --value N` instead moves the selection
+until its median takes the value. `model tool --tool snap-grid --grid STEP`
+rounds them to the grid. Both move seam copies together, take `--frame all|N`
+and `--mirror x|y|z` (mirror counterparts follow) and refuse an edit that would
+collapse a face. See
+[Align vertices](../MODEL_TOOLS.md#align-vertices).
+
+`model tool --tool connect --vertices a,b,c` joins a path of vertices with
+straight cuts, and `--tool connect-edges --edges a:b,c:d --cuts N --slide F`
+adds edges between selected opposite sides of quads. See
+[Connect vertices and edges](../MODEL_TOOLS.md#connect-vertices-and-edges).
+
+`model tool --tool recalculate-outside --faces all` turns each connected piece
+to face outward (`--inside` for inward); a one-sided piece, or nothing to
+change, exits 4. See [Recalculate outside](../MODEL_TOOLS.md#recalculate-outside).
+
+`model tool --tool merge --merge target --target-vertex N` welds the selection
+onto one vertex, `--tool transform ... --auto-merge D` welds what a move brings
+together, and `--tool place --vertices a,b --positions x,y,z;x,y,z` sets exact
+positions. See [Snapping and welding](../MODEL_TOOLS.md#snapping-and-welding).
+
+`model tool` reports faces a bevel, inset, spin or similar tool made cross as
+`introducedIntersections` in JSON (and crossings with other surfaces as
+`introducedCrossings`); `--refuse-intersections` refuses such an edit with
+exit code 4. See [New intersections](../MODEL_TOOLS.md#new-intersections).
+
+`model tool --tool mark-sharp --edges a:b,c:d` makes edges hard for vertex
+normals and `--tool clear-sharp` smooths them. See
+[Hard edges](../MODEL_TOOLS.md#hard-edges).
+
+`model tool --tool delete --mode vertices|edges|faces` deletes faces around
+the selection, `--tool dissolve-edges --edges a:b` merges the faces across
+edges (`--keep-vertices` keeps the chain's vertices), and
+`--tool limited-dissolve --angle 5` merges nearly flat faces. A delete that
+would empty the surface, or an edge on a seam or border, exits 4. See
+[Delete and dissolve](../MODEL_TOOLS.md#delete-and-dissolve).
+
+`model edit --operation transform-model` moves the whole model, with its tags,
+collision boxes, skeleton and MDL eye position: `--offset`, `--rotate` and
+`--scale` about `--pivot`, or `--origin bounds-centre|bounds-bottom|point`
+(`--at x,y,z`). See [Transform Model](../MODEL_MESH.md#transform-model).
+
+`model tool --tool symmetrize` on a skinned surface needs a mirror partner for
+each off-centre joint the mirrored half uses: `--joint-map detect` reads them
+from left and right joint names, keeping only pairs on opposite sides of the
+chosen axis, `--joint-map left=right,...` names them (each pair applies both
+ways), and `--keep-joint-names` keeps unmapped joints. Joints on the mirror
+plane keep their names. Without a partner, or with a pair on the same side of
+the plane, the edit is refused and names the joints. On skeletal models,
+`model tool`, `model surfaces` and `model edit` print how each skinned surface's
+weights were kept, interpolated, mirrored, rebound, merged or bound, and how
+many blended vertices now have more joints than the surface had; `--json` adds
+a `skinProvenance` object, and `model surfaces` marks each surface skinned or
+not skinned. See
+[skin weights through mesh edits](../MODEL_SKIN_PROVENANCE.md#what-the-editor-and-cli-report).
+
+`model tool --tool add` on a skinned surface needs a binding for the new
+vertices: `--bind-joint NAME` ties them rigidly to one joint and
+`--bind nearest-bones` binds each to its closest bones. `--new-surface NAME`
+adds the primitive as its own surface instead, unskinned unless a binding is
+also given (the editor's **Add as a new surface**). Without a binding on a skinned surface the edit is refused with
+exit code 4. See [binding new geometry](../MODEL_SKIN_PROVENANCE.md#bind-new-geometry).
+
+```sh
+slopstudio --cli model tool ./models/player.mesh.json --tool add --primitive cube --at 0,0,64 --size 12,12,12 --bind-joint head --output ./models/helmet.mesh.json
+```
+
+On skeletal models with a skinned surface, `model edit --operation
+duplicate-frame`, `delete-frame`, `insert-inbetweens` and `copy-frame-pose`
+refuse the bind frame and frames baked from a skeletal clip (exit code 4, with
+the same message as the editor, naming the `model pose` operation to use);
+on independent frames they keep every other frame's clip mapping. After
+`model skinning --operation unbind` of every surface they apply to any frame.
+See
+[frame edits on skeletal models](../MODEL_SKIN_PROVENANCE.md#frame-edits-on-skeletal-models).
+
+`model select --select loop` or `--select ring` with `--edges a:b,c:d` (no
+`--edge`) grows every listed edge to its loop or ring and joins the results,
+as **Select Edge Loops of Selection** and **Select Edge Rings of Selection**
+do in the Mesh Editor; without `--edges`, the edges between two `--vertices`
+grow, as in the editor's vertex mode. Add `--extend` to keep the given
+selection, as the editor does. JSON adds `seeds` and `refused` (each edge
+without a loop or ring, with its `reason`); the command exits 4 when no edge
+grows or no seed is given. `--edge a:b` still seeds a single loop. See
+[selection operators](../MODEL_TOOLS.md#selection).
+
+### Skeletons, skinning and animation
+
+`model weight-transfer` mirrors or transfers weights between surfaces using
+nearest vertices or interpolated triangle samples, exact joint maps, locks and
+bounded correspondence. It shares the GUI document service, guarded source
+writes and dry-run validation. See [weight transfer](../MODEL_WEIGHT_TRANSFER.md)
+for all options and examples.
+
+`model weight-paint` stages replace/add/subtract/smooth vertex weights with
+joint locks and normalised remainders. Supply explicit surface, joint and
+vertices, or replay a versioned coverage recipe; `--output .mesh.json` is
+required. See [weight painting](../MODEL_WEIGHT_PAINT.md) for options, examples
+and atomic validation rules.
+
+`model skinning` inspects influences, selects vertices by weight or issue, and
+binds, rebinds, reduces or removes skinning. It shares the GUI review service,
+guarded source outputs, dry-run and JSON diagnostics. See [skin weights and
+binding](../MODEL_SKINNING.md#automate-the-workflow) for options and examples.
+
+`model rig` inspects and authors skeleton joints and selected vertex weights.
+It supports `list`, `add`, `rename`, `reparent`, `remove` and `weight`, with
+guarded `.mesh.json` outputs, `--dry-run`, `--overwrite` and JSON reports.
+See [skeleton authoring](../MODEL_RIG.md#automate-the-workflow) for options and
+examples shared with **Edit Skeleton** in the Mesh Editor.
+
+`model pose` manages skeletal clips, transforms bind joints and pose ranges,
+copies joint poses and interpolates hierarchical motion. `--operation copy-out`
+writes a pose or key copy to a file, `paste --clipboard` applies one (a copy
+from another rig needs `--joint-map`), and `mirror` mirrors a range onto the
+left/right partner joints, and `import --source FILE` adds a clip from another
+file, exactly or with `--retarget`. Both commands share
+the modeller's document service, guarded outputs and dry-run validation. See
+[skeletal animation authoring](../MODEL_RIG.md#author-skeletal-animation).
+`model pose --operation working-set --clips a,b` chooses the clips baked into
+editable frames (`-` keeps the bind pose alone; without `--clips` they are fitted
+automatically), and its listing reports the working set. `model import` re-bakes
+a skeletal model over the editable frame budget, reports `rebaked` and
+`workingSet` in JSON, and takes the same `--clips` to choose instead. In both
+commands a clip name or index that matches no clip, or names one twice, exits 2;
+a choice over the budget exits 4. A model named relative to the working folder
+still finds its companion files (md5anim, GLA, `.def`) beside it. See
+[the skeletal working set](../MODEL_SKELETAL_WORKING_SET.md#use-the-command-line).
+
+`model curve-transfer` copies or reverses a range between clips of the current
+rig. Select joints/channels, destination start and a time scale or rate match;
+review the JSON destination changes with `--dry-run` before writing. It shares
+the GUI's curve, pose and output protections. See
+[range-transfer options](../MODEL_ANIMATION_CURVES.md#automate-range-transfers).
+
+`model curve-keys` selects stored keys across joints/channels and shares batch
+retiming, duplication, removal and continuous-error reduction with **Edit
+Animation Keys**. Use range or exact-sample selectors, inspect the JSON channel
+reports and validate outputs with `--dry-run`. See
+[key-group automation](../MODEL_ANIMATION_CURVES.md#automate-key-groups).
+
+`model curves` inspects, captures, edits and bakes persistent skeletal animation
+curves, and converts a joint between Euler channels and quaternion rotation
+keys (`--operation convert-rotation --to quaternion|euler`,
+`set-rotation-key`, `remove-rotation-key`). `model ik --target-keys` and
+`--pole-keys` key the IK target and pole at clip samples. Key actions share the GUI's channel, interpolation, tangent and sampled
+pose validation, with guarded `.mesh.json` outputs and `--dry-run`. See
+[animation curves](../MODEL_ANIMATION_CURVES.md#automate-curve-edits) for options
+and examples. Native game exports receive sampled motion.
+
+`model constraints` lists and edits a skeletal clip's persistent constraints
+(IK, aim, child of, copy transform, foot lock) and layers, with weight keys
+(`--weight-keys "0:0,12:1"`) and joint limits inside IK (`--limits yes`), and
+`--operation bake` turns them into plain samples. See
+[constraints and layers](../MODEL_ANIMATION_CONSTRAINTS.md).
+
+`model events` lists and edits animation events, the game-side frame commands
+on clip frames (`--operation add --clip N --frame N --command "sound_body
+snd_footstep"`). `model declarations --target
+doom3|quakec|quake2|gzdoom|gzdoom-voxeldef` prints or writes the Doom 3 model
+declaration, QuakeC `$frame` macros, Quake II frame header, GZDoom MODELDEF or
+GZDoom VOXELDEF generated from a source; `--target doom3 --set
+DIR` writes the md5mesh, every clip's md5anim and the `.def`. See
+[game declarations](../MODEL_GAME_DECLARATIONS.md).
+
+```sh
+slopstudio --cli model declarations ./models/imp.mesh.json --target doom3 --name monster_imp --set ./out/base --json
+```
+
+`model ik` solves two-bone inverse kinematics over an inclusive clip sample
+range with an explicit end joint, target and pole. `--root-joint` with
+`--solver fabrik|ccd` solves a longer chain, `--limits` keeps it within the
+joint limits that `model rig --operation limits` sets, and `--target-joint` or
+`--targets file.json` replace the fixed target. `--nearest-reachable` clamps
+unreachable targets without stretching; JSON reports reach and residual distance
+per sample. It shares the GUI pose service, source writer and dry-run validation.
+See [inverse kinematics](../MODEL_IK.md) for required options and examples.
+
+```sh
+slopstudio --cli model ik ./models/monster.mesh.json --clip 0 --first 0 --last 20 --root-joint tail1 --end-joint tail6 --solver fabrik --target 0,-40,8 --pole 0,-20,30 --output ./out/tail.mesh.json --json
+```
+
+### Skins, baking, outputs and recovery
+
+`model game-skin MODEL --output FILE` writes what the engine puts on one
+surface, as the Mesh Editor's **Shading > Game** draws it: for Quake MDL skins
+the skin group member at `--time`, player colours `--top` and `--bottom`,
+`--quake-renderer glquake|modern|software` and GLQuake's flood fill
+(`--no-flood-fill` turns it off); for Quake III the surface's shader from
+`--package`, composed stage by stage at `--time`. `--glow-output` writes the
+unlit layer. See [Game preview](../MODEL_GAME_PREVIEW.md).
+
+`model bake MODEL --type ao|object-normal|normal|lighting --output FILE` bakes a
+map into the model's UV layout, optionally from a high-poly `--high` model within
+`--cage`; `--dry-run` bakes and reports without writing, and `--model-output
+FILE.mesh.json` shades the model's MDL skin with an `ao` or `lighting` map.
+`model paint-skin MODEL
+--strokes FILE --output FILE` replays 3D paint strokes onto a surface's skin;
+`--model-output FILE.mesh.json` also writes the model with the painted MDL
+skin.
+Both report a SHA-256 of the image in JSON. See [Bake maps](../MODEL_BAKE.md)
+and [Paint skins in 3D](../MODEL_SKIN_PAINT.md).
+
+```sh
+slopstudio --cli model game-skin ./progs/player.mdl --top 4 --bottom 12 --output ./out/player.png --json
+slopstudio --cli model bake ./models/crate.mesh.json --type ao --size 512x512 --output ./out/crate_ao.png --json
+slopstudio --cli model paint-skin ./progs/ogre.mdl --strokes ./strokes.json --output ./out/ogre_skin.png --json
+```
+
+`model outputs` lists the receipts a project keeps of the game files made from
+its model sources (exports, staged models, detail levels), each with whether it
+is `current`, `source-changed`, `output-changed`, `missing` or `unknown`, and
+exits 4 when any is stale or was changed elsewhere. `--refresh stale` (or an
+output path) exports them again with their recorded settings, never over a file
+someone else changed; `--dry-run` writes nothing. `--forget OUTPUT` drops a
+receipt, and `--receipt PACKAGE` checks a player package's embedded receipt (with
+`--assembly` against its parts' sources). See
+[Model outputs and receipts](../MODEL_OUTPUTS.md).
+
+```sh
+slopstudio --cli model outputs ./models/crate.mesh.json --json
+slopstudio --cli model outputs --project ./mymod --refresh stale --dry-run --json
+```
+
+`model stage` stages an editable source in a package as the files the game
+loads with it (an MD3 with its detail levels, an md5mesh with its clips'
+md5anims), reviews the materials it uses against the package, and writes a new
+package or draft; `--dry-run` only reports the set. `map place-model` places an
+MDL or MD2 in a Quake map and an MD3 or ASE in a Quake III map, with optional
+`--angles`, `--modelscale`, `--class` and `--definitions`.
+
+```sh
+slopstudio --cli model stage ./models/crate.mesh.json --package ./mymod.pk3 --as models/props/crate.md3 --lod 2 --output ./out/mymod.pk3 --dry-run --json
+```
+
+`model stage --skins` stages an MD3's Quake III skins beside it, as
+`name_default.skin` and one `name_<variant>.skin` per skin variant.
+
+`model recoveries --json` says for each copy whether its source is `unchanged`,
+`changed`, `missing`, `unreadable` or `unsaved` (`sourceState`), and lists the
+weight strokes or curves staged but not applied when the studio stopped
+(`sessions`). `model recover <copy> --output new.mesh.json --strokes-output
+strokes.json` also writes those strokes for `model weight-paint --stroke-file`;
+`--curves-output` writes the staged curves for `model curves --operation replace`. `--prune`
+removes the oldest copies beyond 32 or 2 GiB, never one a running studio is
+writing; with `--dry-run` it only reports them (`pruned`).
+
+`model import` and `model edit` report the source they wrote (or would write
+with `--dry-run`) in JSON as `"source": {"bytes", "encoding", "limitBytes"}`.
+The encoding is `readable`, or `packed` when the readable source would pass the
+64 MiB limit and the bulk arrays were packed (source version 12); text output
+then adds a line saying so. The skeletal writers (`model pose`, `model rig`,
+`model skinning`, `model ik`, `model curves`, `model curve-keys`,
+`model curve-transfer`, `model weight-paint`, `model weight-transfer` and
+`model skin`) report the same object as `"outputSource"`, with the same text
+line for a packed source. An edit that would take a source over the limit
+exits 4 with its size and writes nothing. See
+[Editable Meshes](../MODEL_MESH.md#sources-import-and-export).
+Joint transforms also accept an exclusive `--matrix` with twelve row-major
+3×4 affine values, shared with the viewport handles. See
+[viewport posing](../MODEL_RIG.md#pose-joints-in-the-viewport) for its contract.
+
+### Delivery targets, detail levels, assemblies and collision
+
+`model build` first checks the model against a delivery target, the game the
+file is for: `--target ID` names one (such as `quakespasm` for MDL, `q2pro` for
+MD2, `et` or `ioquake3` for MD3, and `gzdoom` for MD3 and IQM). Without it the
+target saved with the project that holds the source (or `--project DIR`) is
+used, else the one the game installation suggests (the installation the
+project links, else one of its game, else the selected one, as releases choose
+it), else the format's original engine; JSON says which in `targetOrigin`. A model over any limit
+exits 4 without writing, and JSON lists every blocker in `targetIssues` with
+its surface, the faces or vertices concerned, value, maximum and fix.
+`model targets` lists the targets with their limits and sources, or, given a
+source, checks it against them (`--format` and `--target` narrow the list; with
+`--target`, a model that is not ready exits 4). An id that names targets of
+several formats, such as `ioquake3` for MD3 and IQM, needs `--format` to check a
+model, and exits 2 without it. `model targets --project DIR` shows the target
+each format uses in that project; add `--save --format md3 --target et` (and
+`--strict` or `--no-strict`) to save a choice, or `--clear` to remove them. A
+manifest that exists but cannot be read is never replaced: `--save` and
+`--clear` exit 1 and name it.
+`model prepare SOURCE --format md3 --output NEW.mesh.json` applies the fixes the
+check suggests (split, join, decimate, fit to MD3's range, reduce joint
+influences; `--skip` leaves kinds out) and exits 4 when limits remain; use
+`--dry-run` to review. See [delivery targets](../MODEL_TARGETS.md).
+
+`model build` reports what each format leaves out or approximates in
+`exportNotes`; the data a format cannot hold is also listed in
+`exportOmissions`, and `--strict` refuses such an export (exit 4) without
+writing, and `--no-strict` overrides a project that saves strict exports. For `.md5anim`, choose the clip with `--clip N|NAME`; `--frame N`
+selects the clip that frame belongs to, and a model with several clips and
+neither option exits 2. `--all-clips --output-dir DIR` writes one
+`<clip>.md5anim` per clip after checking every destination, and
+`--md5-frame-rate N` writes a whole frame rate in place of the clip's own, which
+a fractional rate needs. With `--strict`, `--all-clips` prepares every clip
+before refusing, and JSON lists each clip's `exportOmissions`, every omission
+once at the top level and the `sharedNotes` every clip has. MDL, MD2 and MD3
+keep clips a game rebuilds from the frame names, so an imported model exports
+strictly again; renamed clips, clip rates and a skeleton are omissions. See
+[what each export keeps](../MODEL_FORMATS.md#what-each-export-keeps-changes-or-leaves-out).
+For an MD3, `model build` also names the detail files beside the output that
+the target still loads with the new model (JSON `leftInPlace`, whose
+`consistent` is false when the game would read one wrongly), and notes when the
+source stores detail levels it does not write.
+
+`model lod` writes Quake III detail levels, `name_1.md3` and `name_2.md3`, beside
+the base MD3. `--target` sets the MD3 delivery target and so how many levels the
+game loads (the project's saved target when omitted); more levels than it loads
+exit 2. `--levels` and `--ratio`, `--target-triangles 900,300`, or
+`--level-source 2=PATH` for a hand-made level describe the levels, and a source
+that stores its levels builds them when none of these is given;
+`--save-recipe` stores the described levels in the source. Every file is
+prepared and checked before any is written, including that each level has the
+base model's frames and surface names; existing files need `--overwrite`, and
+JSON gives each file's `committed` state (`written`, `failed` or `pending`), its
+`exportNotes` and `exportOmissions`, the `existing` files, any `findings`, and
+in `leftInPlace` the detail files past the set that stay and still load.
+`--strict` refuses a set whose files would leave data out (exit 4), writing
+nothing. `model lod --inspect BASE.md3` (or `--package P --entry E`) checks an
+existing set and exits 4 when the game would read it wrongly; in text mode it
+prints the findings before the refusal. See
+[detail levels](../MODEL_LOD.md).
+
+`model skin-variants SOURCE.mesh.json` lists the named skin variants a source
+owns; `--operation add`, `rename --to NEW`, `remove` and `set` need `--name` and
+`--output`, and `--surface-material SURFACE=MATERIAL` (repeatable; empty returns
+the surface to its primary material) gives surfaces their variant material.
+`model skin-export MODEL --output FILE` writes the Quake III `.skin` of the
+primary materials or of `--variant NAME`, from an editable source or any native
+model; `--format doom3 --variant NAME` writes a Doom 3 skin declaration, with
+`--model-path` and `--decl-name`, and exits 4 for a variant a material-to-material
+skin cannot express. See [skin variants](../MODEL_SKIN_VARIANTS.md).
+
+`model assembly --operation player-review` (and `player-export`) publishes more
+skins with `--skin-variants a,b`, `--team-variants` (red and blue),
+`--variant-skin NAME:ROLE=PATH` and `--variant-icon NAME=PATH`, detail levels with
+`--lod-levels 1-2 --lod-ratio R` or `--lod-recipes`, and custom sounds with
+repeated `--sound NAME=PATH`. A PATH starting with `package:` names a package
+entry. Review refuses an upper part without `tag_weapon`, a team skin identical to
+the model's own materials and any skin that misses a surface (exit 4). See
+[native player packages](../MODEL_ASSEMBLY.md#native-player-packages).
+
+`model assembly --operation players --package PATH` lists the Quake III players in
+a package or folder, with their skins, detail levels, sounds and what stops one
+from opening. `model assembly --new --from-player NAME --package PATH --output
+FILE.assembly.json` opens one as a new assembly: three package parts on
+`tag_torso` and `tag_head`, the `--skin-name` skin (by default `default`) linked
+to each part, and native animation from the player's `animation.cfg`. The package
+is never written. `--operation doom3-entities --package PATH` lists the Doom 3
+entityDefs with a head or attachments, and `--new --from-def NAME --package PATH
+--output FILE.assembly.json` opens one with its head and attachments on their
+joints (see [opening a Doom 3 entity](../MODEL_ASSEMBLY.md#opening-a-doom-3-entity)).
+JSON `player.publication.arguments` holds the `player-review`
+options that publish the player again. `animation-set --config-entry PATH` reads
+an `animation.cfg` entry from `--package`; add `--config-entry-index N` when the
+path is repeated. A missing player, model, `animation.cfg` or complete skin exits
+4. See [opening a Quake III player](../MODEL_ASSEMBLY.md#opening-a-quake-iii-player).
+
+`model assembly --tag-interpolation quake3|shortest-arc` (on `add`, `update` or
+`animation-set`; `update` needs no `--part` for it) sets how attachment tags blend
+between frames in previews and bakes. See
+[attachment blend](../MODEL_ASSEMBLY.md#attachment-blend).
+
+`model collision --operation place --instance entity:N` places collision through
+a placed model entity's origin, angles and modelscale. Placement records the mesh
+source in one `func_group`; `--operation placed --map MAP` lists those records as
+`current`, `stale`, `other-source` or `invalid`, and `--operation refresh --map MAP
+--output NEW.map` replaces every stale record from this mesh (or `--group entity:N`)
+as one undo step each. See
+[recorded placement and refresh](../MODEL_COLLISION.md#recorded-placement-and-refresh).
+
+`model collision --operation fit-hull --name N [--profile quake3|doom3-trace]
+[--max-faces K]` fits a convex hull within a face budget (`fit-animated-hull`
+fits one in every frame); `--operation export-ase
+--target doom3` writes an ASE with collision surfaces (`--package PATH` checks the
+material's `collision` keyword), `--operation export-clipmodel --target doom3
+--box N` a Doom 3 clip model and `--operation export-cm --target doom3
+--model-path models/X.ase` a Doom 3 `.cm` collision model file. See
+[convex hulls](../MODEL_COLLISION.md#convex-hulls) and
+[Doom 3 collision](../MODEL_COLLISION.md#doom-3-collision).
+
+`model assembly --operation weapon-review|weapon-export --weapon-name W
+--weapon-part P` publishes a Quake III weapon set, with optional `--lod-levels N`
+or `--lod-recipes` and repeatable `--sound NAME=PATH`, and `--operation
+q2-player-review|q2-player-export --player-name N --body B --weapon W --q2-skin
+NAME=IMAGE` a Quake II player, whose inputs may also be `package:PATH` entries. See [weapon packages](../MODEL_ASSEMBLY.md#weapon-packages)
+and [Quake II player packages](../MODEL_ASSEMBLY.md#quake-ii-player-packages).
+
+## Connect map entities
+
+```sh
+slopstudio --cli map connect maps/start.map --profile netradiant-custom --object entity:2 --object brush:0 --output maps/linked.map --json
+slopstudio --cli map connect maps/start.map --object entity:2 --object entity:7 --kill-target --game quake --output maps/kill-linked.map --dry-run --json
+```
+
+`map connect` (alias `map connect-entities`) connects sources to the last selected
+entity owner. The default keeps multi-source, destination-first naming. The NRC
+profile requires exactly two selected objects and prefers the source's existing
+`target` value, then the destination's `targetname`, then a unique classname-based
+name. `--kill-target` uses those two-object rules with `killtarget` under every
+profile; `--game quake|nexuiz|xonotic` supplies a compatible context. Without
+`--game`, built-in map evidence determines the game. Quake II/III and Doom
+contexts reject KillConnect. World primitives resolve to worldspawn for NRC
+connections. JSON reports `connectionMode`, `profile`, `game`, `property`,
+`targetname`, resolved `sourceEntities`, `targetEntity`, and `changedEntities`
+(the directly edited entity count, before linked-copy propagation).
+
+Use repeated `--object` selectors, or the existing `--select` spelling, in pick
+order; do not mix spellings. `--input` may replace the positional map path.
+Unknown options, repeated singleton options, empty values and ambiguous paths
+are rejected. `--dry-run` prepares without writing; `--overwrite` authorises an
+existing output. Both operations share the GUI's validation, locks and undo
+transaction, and preserve the input file.
+
+## Move brushes between map entities
+
+```sh
+slopstudio --cli map move-to-entity maps/start.map --object brush:12 --object brush:7 --output maps/moved.map --json
+slopstudio --cli map move-to-world maps/start.map --object brush:12 --selected-only --output maps/world.map --json
+slopstudio --cli map explode-entity maps/start.map --object entity:4 --rename-targetnames --output maps/pieces.map --json
+slopstudio --cli map detail maps/start.map --object brush:12 --structural --policy trenchbroom --output maps/structural.map --json
+```
+
+`map move-to-entity` (alias `map move-primitives`) moves the `--object` brushes
+and patches, and those of any given brush entity, into an existing entity that
+keeps its keys, as **Move Primitives to Entity** does. `--target last` (the
+default) and `--target first` choose the entity of the last or first `--object`;
+`--target entity:N` names one, worldspawn included. A point entity cannot take
+brushes. `map move-to-world --selected-only` moves only the given primitives to
+the world, and `map explode-entity` gives every brush and patch of the given
+brush entities an entity of its own with identical keys; `--rename-targetnames`
+gives each new piece its own `targetname`. `map detail --structural --policy
+trenchbroom` also moves the brushes out of brush entities, as TrenchBroom's
+**Make Structural** does; `--policy detail` is the default.
+
+Entities left empty go, and primitives keep their ids, groups and visibility.
+Locked or linked objects, worldspawn for `explode-entity`, and a move with
+nothing to do are refused with exit code 1 and write nothing; a bad `--target`
+or `--policy` is a usage error (2). JSON reports `target`, `targetClass`,
+`moved`, `movedBrushes`, `movedPatches`, `removedEntities` and `keptHidden`, or
+`explodedEntities`, `createdEntities` and `movedPrimitives`, or `policy`,
+`movedToWorld` and `flagsCleared`. See
+[Edit Quake-family maps](levels.md#edit-quake-family-maps) for the editing workflow.
+
+## Colour map entities
+
+```sh
+slopstudio --cli map entity-colour maps/start.map --object entity:3 --object brush:12 --colour "1 0.5 0" --output maps/orange.map --json
+slopstudio --cli map entity-colour maps/start.map --object entity:5 --object entity:3 --normalise --output maps/normalised.map --json
+slopstudio --cli map entity-colour maps/start.map --where class=light --normalise --each --output maps/lights.map --json
+```
+
+`map entity-colour` (alias `map entity-color`) writes the `_color` key of the
+`--object` entities and of the entities holding the `--object` brushes and
+patches, as **Set Entity Colour** and **Normalise Entity Colour** do. `--colour`
+takes three numbers, as 0-1 fractions or 0-255 (spaces or commas), or `#rrggbb`;
+a key already written as 0-255 stays 0-255, and a new one is written as
+fractions. `--normalise` (or `--normalize`) scales the last object's colour so
+its brightest channel is 1, black becoming white, and sets it on every target;
+with `--each`, every entity normalises its own colour and ones without a
+colour are skipped. `--where` picks the objects by query instead of
+`--object`, and `--key` names another colour key, such as `color`.
+
+World brushes add nothing (worldspawn is changed only when named itself), and
+hidden entities are left out. A selection with nothing to colour, a last
+object without a colour to normalise, and locked content are refused with exit
+code 1 and write nothing; giving both or neither of `--colour` and
+`--normalise`, or an unreadable colour, is a usage error (2). JSON reports
+`mode`, `key`, `value` (what `source`, the target picked last, now holds),
+`entities`, `changed`, `skipped`, `worldPrimitives` and `hidden`. An unchanged value
+still writes the `--output` copy, with `changed` empty.
+
+## Create map entities by class
+
+```sh
+slopstudio --cli map create-entity maps/start.map --class light --origin 64,0,96 --output maps/lit.map --json
+slopstudio --cli map create-entity maps/start.map --class info_player_start --definitions defs/game.fgd --ray-origin 32,32,500 --ray-direction 0,0,-1 --view-direction 0,0,-1 --grid 16 --output maps/start-spawn.map --json
+slopstudio --cli map create-entity maps/start.map --class func_door --object brush:12 --key speed=100 --output maps/door.map --json
+```
+
+`map create-entity` does what a **Create** command on the Levels page does,
+such as **Create light**. `--class` must be a point or brush class of the
+entity definitions: those of `--definitions` (a file or folder), or else the
+built-in classes of the map's game. A point class goes at `--origin x,y,z`
+exactly, or is placed against the map as **Paste at Cursor** places objects:
+`--camera x,y,z` centres it on a camera, `--plane-point` with `--plane-normal`
+and `--ray-direction` stands its definition box on a plane, and `--ray-origin`
+with `--ray-direction` and `--view-direction` stands it on the first visible
+brush the ray meets (add `--orthographic` for an orthographic view); these
+take an optional `--grid`. A brush class makes the `--object` brushes and
+patches, with those of given brush entities, into one; an entity left without
+brushes goes. Repeat `--key key=value` for more keys, and `--context` names the
+layer or group the new entity goes to (`default`, a layer, or a group to open).
+
+The change is one undo step in the editor. A class the definitions lack,
+worldspawn, a locked or hidden brush, one outside the open group, or a locked
+layer is refused with exit code 4 and writes nothing; options that do not fit
+the class, such as `--object` for a point class, are a usage error (2). JSON
+reports `className`, `kind`, `entity`, `entityId`, `commandId` (the Levels
+command's id), `definitions`, and `origin` and `placement` for a point class
+or `brushes` and `patches` for a brush class.
+
+## Expand and move map layers
+
+```sh
+slopstudio --cli editor scene select maps/start.map --objects brush:12 --expand-layers --json
+slopstudio --cli editor scene move-to-layer maps/start.map --id LAYER-ID --objects brush:12,entity:3 --output maps/layered.map --json
+slopstudio --cli editor scene move-to-layer maps/start.map --id default --objects brush:12 --output maps/default.map --dry-run
+```
+
+`editor scene select --expand-layers` does what **Expand Selection to Layers**
+does on the Levels page: after the `--objects` pick (with `--selection`,
+`--mode` and `--context` as usual), it adds every visible, unlocked object in
+the layers of the picked objects, nested groups included, and writes nothing.
+JSON adds `layers` (layer UUIDs, `default` for the Default layer) and
+`skippedGroups`, the closed groups left out because a member is hidden or
+locked.
+
+`editor scene move-to-layer` does what **Move to Layer** does: `--id` names a
+layer UUID or `default`, and the `--objects` move into it as one undo step. A
+member of a closed group moves its whole group, and a brush or patch of a brush
+entity moves its entity. It needs `--output`, takes `--dry-run`, and replaces an
+existing file only with `--overwrite`. A group's UUID, a locked layer or locked
+objects are refused with exit code 4 and write nothing; worldspawn or an unknown
+selector is a usage error (2). JSON reports `moved` with `layer`, `objects`,
+`released` (brushes that now follow their entity), `groups`, `alreadyThere`,
+`worldspawn` and `changed`; objects already in the layer leave the map as it
+was. See [Work with layers](levels.md#work-with-layers) for the editing workflow.
+
+## Keep groups for TrenchBroom
+
+```sh
+slopstudio --cli editor scene list maps/tb.map --json
+slopstudio --cli editor scene save maps/start.map --scene-format trenchbroom --output maps/start-tb.map --json
+slopstudio --cli editor scene save maps/start-tb.map --scene-format slopstudio --output maps/start.map --overwrite
+```
+
+A map that TrenchBroom saved opens with its layers, groups and linked groups in
+the scene, read from its `_tb_` keys, and `editor scene list` reports the scene
+with `storage` `trenchbroom`. `editor scene save` writes the map again;
+`--scene-format trenchbroom` writes its layers and groups as TrenchBroom's
+`func_group` entities too, so TrenchBroom opens it with the same groups and
+linked groups, and `--scene-format slopstudio` keeps them in SlopStudio's scene
+note alone. Every other writing `editor scene` operation takes the same option;
+without it a map keeps the form it opened with. JSON reports the form written as
+`sceneStorage`. WADs refuse `trenchbroom` (exit code 2). See
+[Share layers and groups with TrenchBroom](levels.md#share-layers-and-groups-with-trenchbroom).
+
+## Import maps and export copies
+
+```sh
+slopstudio --cli map import maps/start.map --from maps/room.map --output maps/start-room.map --json
+slopstudio --cli map import maps/start.map --from maps/old.bsp --output maps/start-old.map --dry-run --json
+slopstudio --cli editor scene omit-from-export maps/start.map --id LAYER-ID --omit true --output maps/start-marked.map
+slopstudio --cli map export maps/start-marked.map --output build/start-export.map --json
+slopstudio --cli map copy maps/start.map --object brush:12 --object entity:3 --standalone --worldspawn-keys --output maps/piece.map
+```
+
+`map import` does what **Import Map…** does: it adds every brush, patch and
+entity of `--from` at their own coordinates as one undo step and saves the
+result to `--output`. The other map's worldspawn brushes join this map's
+worldspawn and its worldspawn keys are left out. Complete groups and linked
+groups keep their structure, but layers are not recreated: everything joins the
+creation layer, or the group `--context UUID` opens. Names this map already uses
+(`targetname`, `target`, `killtarget` and the other target keys) get the next
+free number, `door` becoming `door1`; `--keep-target-names` keeps them. A `.bsp`
+is converted to a `.map` with the SlopMap3 convert profile first, for the game
+its header names; add `--workspace-root` for a project's compiler paths, game
+and installation folder, or `--game KEY` (such as `et` or `jk2`) to choose
+between games that share a BSP format. JSON reports the `preview` counts and
+`renamedTargets`, the `imported` objects and, for a `.bsp`, the `conversion`
+command and exit code. Different brush formats, patches in a map that is not
+Quake III, Quake and Quake II `.bsp` files, and WADs are refused with exit
+code 4.
+
+`map export` writes a copy of the map to `--output` and leaves the source as it
+was; the source's own path is refused (exit code 4). Layers marked with
+`editor scene omit-from-export --omit true`, or the **Omit from export** box,
+are left out with everything in them. Repeat `--omit-layer NAME` to leave out
+more layers, or use `--include-omitted` to keep marked ones. JSON reports
+`omittedLayers` and `omittedObjects`. Both commands take `--dry-run` and need
+`--overwrite` to replace a file. See
+[Import and export maps](levels.md#import-and-export-maps).
+
+## Read and set map properties
+
+```sh
+slopstudio --cli map inspect maps/start.map --json
+slopstudio --cli map properties maps/start.map --game-root C:/Games/Quake --json
+slopstudio --cli map properties maps/start.map --soft-bounds "-2048 -2048 -512 2048 2048 1024" --enable-mod hipnotic --output maps/start-props.map
+```
+
+`map inspect --json` reports Map Info in `statistics`: `groupEntityCount`,
+`inGameEntityCount`, `inGameGroupEntityCount`, `patchCount` and
+`entityClasses`, one `{className, count, groupCount, inGameCount}` per class,
+sorted by name; the text report lists the classes under **Entity classes**.
+Its `mapProperties` object holds what the **Map** tab shows: `softBounds`
+(`mode` `game`, `custom` or `none`, the bounds in force, `gameDefault`,
+`outsideCount` and up to 256 `outsideObjects`), `mods` and `layers`.
+Its `healthReport` object holds the geometric and structural **Health** checks.
+
+`map properties <map>` prints the same soft bounds, mods and layer summary;
+`--game-root DIR` adds `availableMods`, the folders of an installation that
+are not a game's own (`--game KEY` leaves out only that game's folder). To
+change the map, `--soft-bounds game|none|"minX minY minZ maxX maxY maxZ"`
+sets TrenchBroom's `_tb_soft_map_bounds` worldspawn key (game takes it away),
+and `--mods "a;b"`, `--no-mods`, repeatable `--enable-mod NAME` and
+`--disable-mod NAME` set `_tb_mod`. Each change is one undo step, written to
+`--output` with `--dry-run` and `--overwrite` as other map commands; JSON
+lists the `changed` settings. Doom maps report but refuse changes with exit
+code 4, as does disabling a mod that is not enabled; option mistakes exit 2.
+See [Check maps and entities](levels.md#check-maps-and-entities).
+
+## List, inspect and export game and mod packs
+
+```sh
+slopstudio --cli map packs --json
+slopstudio --cli map packs --engine idtech2 --json
+slopstudio --cli map pack-inspect quake --mods mod-quake-ad,mod-quake-copper --export-fgd quake_ad.fgd --overwrite
+slopstudio --cli map pack-detect maps/start.map --json
+slopstudio --cli map new --game quake --mods mod-quake-ad --preset room --output maps/crypt.map --json
+slopstudio --cli entity validate maps/crypt.map --pack quake --mods mod-quake-ad --json
+```
+
+`map packs` lists all 31 built-in idTech 1–4 game packs and 42 compatible mod
+packs, optionally filtered by `--engine idtech1|idtech2|idtech3|idtech4` or
+`--game <gamePackId>`, and scans repeatable `--custom-dir` folders for custom
+`.sloppack.json` packs and TrenchBroom `GameConfig.cfg` files. `map
+pack-inspect <gamePackId>` layers compatible `--mods` (or repeatable `--mod`),
+inspects an entity class (`--class NAME`) or DoomEd thing (`--thing NUM`), or
+exports the resolved pack via `--export-json`, `--export-fgd` or `--export-def`.
+`map pack-detect <map>` detects the best matching game and mod packs from a
+map's headers, UDMF namespace, DoomEd things, entity classes and `_tb_mod`
+folders. `map new` accepts any built-in game pack ID (including `doom-udmf`)
+with optional `--mods`, and `entity validate` accepts `--pack` and `--mods` as
+an alternative to `--definitions`. See [Game and mod packs](levels.md#game-and-mod-packs).
+
+## Check and repair map health
+
+```sh
+slopstudio --cli map repair maps/start.map --json
+slopstudio --cli map repair maps/start.map --kind duplicate-brush --kind off-grid-vertices --output maps/start-clean.map --dry-run
+slopstudio --cli map repair maps/start.map --ignore duplicate-brush:brush:4 --output maps/start-ignored.map
+```
+
+`map repair <map>` runs the same geometric and structural checks shown on the
+Levels **Health** tab: `duplicate-brush`, `micro-brush`, `redundant-planes`,
+`off-grid-vertices` (`--grid N`, default `1`, `0` disables),
+`broken-texture-axes`, `mixed-contents-brush`, `empty-entity`, `empty-group`,
+and `outside-soft-bounds`. Filter by repeatable `--kind KIND` (or comma-separated
+kinds) and include per-map ignored entries with `--include-ignored`.
+
+Without `--output`, `map repair` inspects the map without changing it. With
+`--output`, it applies automatic fixes for every matching fixable issue in one
+undo step (and optionally updates `_slopstudio_ignored_issues` on worldspawn via
+repeatable `--ignore ID` and `--unignore ID`), then writes the repaired map.
+Supports `--dry-run` and `--overwrite`. See
+[Check maps and entities](levels.md#check-maps-and-entities).
+
+## Check idTech4 map scripts
+
+```sh
+slopstudio --cli map script base/maps/test/lab.map --script-folder base/script --json
+slopstudio --cli map script-add-function base/maps/test/lab.map map_lab::open_door --output base/maps/test/lab.script --overwrite --dry-run
+slopstudio --cli map script-new base/maps/test/lab.map --output base/maps/test/lab.script
+```
+
+`map script <map>` reads the script beside an idTech4 map (`lab.script`
+beside `lab.map`, or `--script FILE`) and reports what the **Levels** page
+shows: the script's functions, what runs when the map starts, each entity's
+call keys resolved to a function or reported missing, and the entities the
+script names. `--include-script FILE` (repeatable) and `--script-folder DIR`
+add scripts the map's script is compiled with, such as the game's `script`
+folder; `#include` lines are read from the folder above `maps` when the files
+are there, and JSON lists the others in `missingIncludes`. JSON holds
+`functions` (with `callers`, `callees`, `calledByEntities`, `entityNames` and
+`entityIds`), `calls` (`objectId`, `key`, `value`, `mapLine`, `resolved`,
+`function`, `path`, `line`, `canCreateFunction`), `entityReferences`,
+`startFunctions` and `issues` (`code`, `severity`, `objectId`, `path`, `line`,
+`functionName`).
+
+`map script-add-function <map> <name>` adds an empty function so a call key
+resolves, leaving the rest of the script as it was, and writes the result to
+`--output`; JSON gives the caret `line` and `column`, `insertedText` and
+`createdNamespaces`, or `alreadyDefined` with `definedIn` when the program has
+the function. `map script-new <map>` writes a new script and reports the
+`worldspawnKey` and `mainFunction` to add to worldspawn. Both take `--dry-run`
+and need `--overwrite` to replace a file. Maps that are not idTech4 exit with
+code 4; option mistakes exit 2. See
+[Map scripts for idTech4](idtech4-scripts.md).
+
+## Export geometry as OBJ
+
+```sh
+slopstudio --cli map export-obj maps/start.map --package baseq3 --output build/start.obj --json
+slopstudio --cli map export-obj maps/start.map --object brush:12 --group material --output build/piece.obj --dry-run
+slopstudio --cli map export-obj maps/start.map --package baseq3 --material-paths export --ignore sky1 --output build/start.obj --overwrite
+```
+
+`map export-obj` does what **Export Map as OBJ…** does, or, with repeatable
+`--object entity:id|brush:id|patch:id`, **Export Selection as OBJ…**: it writes
+the brushes and patches as a Wavefront `.obj`, with a `.mtl` library of the
+same name beside it. `--group object|material|single` gathers faces per brush
+and patch (the default), per material or into one mesh; `--groups` writes `g`
+records instead of `o`; `--no-weld` keeps corners apart; `--triangulate`
+writes triangles; `--no-mtl` leaves the library out; `--short-material-names`
+keeps the last 20 characters of each name; `--z-up` keeps the map's axes
+instead of Y up. Tool materials (caulk, clip, trigger, hint, skip, origin,
+nodraw and others) are left out: add more with repeatable `--ignore NAME`, or
+keep them with `--no-default-ignores`. `--package` names the package or folder
+that holds the images, for texture sizes, colours and `map_Kd` paths;
+`--material-paths export` writes those paths relative to the `.obj`, from the
+package folder or `--material-root`. Hidden objects and layers marked
+**Omit from export** are left out of whole-map exports (`--omit-layer`,
+`--include-omitted`); view filters do not apply. Positions are in map units,
+one map unit to one OBJ unit. A name with spaces gets a library named with
+underscores (`my room.obj` uses `my_room.mtl`). `--engine idTech3` reads a
+classic-format Quake III map with no Quake III evidence of its own as Quake
+III, so its `textures/` images resolve. JSON reports `brushes`, `patches`, `polygons`,
+`triangles`, `vertices`, `materials`, `ignoredFaces`, `omittedLayers`,
+`unsizedMaterials` and `unresolvedMaterials`. It takes `--dry-run` and needs
+`--overwrite` to replace either file; Doom maps are refused with exit code 4.
+See [Export geometry to a modeller](levels.md#export-geometry-to-a-modeller).
+
+## Repeat a compile and set launch arguments
+
+```sh
+slopstudio --cli compiler rerun --last maps/start.map --workspace-root . --json
+slopstudio --cli launch profiles --json
+slopstudio --cli launch profile-set user-dev --name "Developer" --arguments "+set fs_game {mod} +set developer 1 +devmap {map}" --engine idTech3
+slopstudio --cli launch extra-args --arguments "+set developer 1"
+slopstudio --cli launch plan --map start --launch-profile user-dev --json
+```
+
+`compiler rerun --last <map>` replays the map's newest saved compile, as
+**Re-run Last Compile** does: it looks in `.slopstudio/compiler-runs` under
+`--workspace-root` and the map's folder, and saves the new run beside the one it
+repeats (or at `--manifest`). JSON adds `replayedManifestPath`; no saved run of
+the map exits with code 3. A saved run can come from someone else, so its
+program must be one of your configured compilers for its game (`compiler
+set-path`, `--compiler-search-paths`, SlopStudio's compiler folders or PATH) or
+trusted before for that project; otherwise the command exits with code 4,
+prints the command line and JSON `programTrust`, and `--trust-programs` trusts
+it in your settings and replays it. `launch profiles` lists the built-in launch profiles
+and your own, with the tokens `{map}`, `{mod}`, `{basedir}`, `{bsp}`, `{iwad}`
+and `{warp}`. `launch profile-set <id> --name NAME --arguments "LINE"` adds or
+replaces one of your profiles (`--engine idTech1|idTech2|idTech3|idTech4|any`); a
+built-in id, a repeated name, an unknown token or an unclosed quote exits with
+code 4. `launch profile-remove <id>` removes one. `launch extra-args` shows the
+extra arguments of the selected installation (or `--installation ID`), and
+`--arguments "ARGS"` or `--clear` sets them, as the Build page's **Extra
+arguments** field does. Changes take `--dry-run`. `launch plan` and `launch
+run` add the saved extra arguments unless you pass `--extra-args`, which is now
+split as a shell would, so quotes keep spaces. See
+[Build again](build-and-launch.md#build-again).
+
+## Replay level edits
+
+For a one-off unique copy or array, use the same operation as **Duplicate, Make
+Unique** in the editor:
+
+```sh
+slopstudio --cli map duplicate maps/start.map --object brush:0 --object entity:2 --make-unique --delta 64,0,0 --copies 3 --output maps/copied.map --json
+```
+
+`--make-unique` clones partial brush/patch entity owners and remaps copied names
+and target references together, including outgoing references. It accepts
+Quake-family text maps. Each array copy gets fresh names. `map clone` is an alias;
+JSON reports `cloneMode` as `make-unique` or `ordinary`.
+`--dry-run` validates without writing; existing outputs require `--overwrite`.
+See [duplication](levels.md#edit-quake-family-maps) for the editing workflow.
+
+**Copy Repeat Recipe** in Levels exports a recorded sequence for automation:
+
+```sh
+slopstudio --cli map repeat maps/start.map --recipe repeat.json --object brush:0 --output maps/repeated.map --json
+```
+
+The shared core validates the entire sequence before saving. Repeated `--object`
+selectors, group `--context`, `--texture-lock on|off`, `--allow-valve220`,
+`--dry-run` and `--overwrite` are supported. JSON map results expose
+`map.repeatRecipe`; reopened maps have no session recipe. See
+[Repeat object commands](../LEVEL_REPEAT.md) for the schema and bounded coverage.
+
+## Copy and cut map geometry
 
 `map copy-surface --format map` exports ordered `.map` face records from repeated
 `--target face:brushId:faceNumber` options. `paste-surface --clipboard faces.map`
@@ -1345,7 +1353,6 @@ fails. See [object clipboard examples](../LEVEL_PASTE.md#cli). Add `--standalone
 to wrap the copied world brushes in a worldspawn block, as **Export Selection as
 Map…** does, and `--worldspawn-keys` to copy the source's worldspawn keys too;
 see [Import maps and export copies](#import-maps-and-export-copies).
-
 
 ## Select level objects by hierarchy or source line
 
@@ -2558,3 +2565,8 @@ clears flag bits or moves matching brush entities to worldspawn. Texture and
 surfaceparm tags cannot be disabled. **--context GROUP** opens an editing
 context. Every change requires **--output**; **--dry-run** validates without
 writing, and **--overwrite** permits the existing safe-save replacement path.
+
+## Learn more
+
+- [CLI strategy](../CLI_STRATEGY.md): the full reference for every family, option and output field.
+- [Troubleshooting and FAQ](troubleshooting.md): logs, diagnostics bundles and crash reports.

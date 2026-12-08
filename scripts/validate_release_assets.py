@@ -141,7 +141,20 @@ def validate_offline_guide(root: Path) -> None:
     run([sys.executable, str(root / "scripts" / "generate_offline_guide.py"), "--check"], cwd=root)
 
 
-def validate_portable_targets(root: Path, binary: Path, temp_root: Path) -> list[Path]:
+def validate_portable_targets(root: Path, binary: Path, temp_root: Path, docs_site: Path | None = None) -> list[Path]:
+    resolved_docs = docs_site
+    if resolved_docs is None:
+        resolved_docs = temp_root / "docs-site"
+        run(
+            [
+                sys.executable,
+                str(root / "scripts" / "build_docs_site.py"),
+                "--output",
+                str(resolved_docs),
+            ],
+            cwd=root,
+            timeout=120,
+        )
     output = temp_root / "packages"
     run(
         [
@@ -151,6 +164,8 @@ def validate_portable_targets(root: Path, binary: Path, temp_root: Path) -> list
             str(binary),
             "--output",
             str(output),
+            "--docs-site",
+            str(resolved_docs),
             "--archive",
             "--target-platform",
             "all",
@@ -160,6 +175,9 @@ def validate_portable_targets(root: Path, binary: Path, temp_root: Path) -> list
         # busy machine needs more than a minute for that alone.
         timeout=300,
     )
+
+    manual_nav = json.loads((root / "docs" / "manual" / "manual.json").read_text(encoding="utf-8"))
+    html_pages = [f"docs/html/{slug}.html" for section in manual_nav["sections"] for slug in section["pages"]]
 
     package_dirs = sorted(path for path in output.iterdir() if path.is_dir())
     archives = sorted(path for path in output.iterdir() if path.suffix == ".zip")
@@ -178,6 +196,8 @@ def validate_portable_targets(root: Path, binary: Path, temp_root: Path) -> list
             raise RuntimeError(f"Unexpected package manifest schema in {manifest_path}")
         if manifest.get("offlineUserGuide") != "docs/OFFLINE_USER_GUIDE.md":
             raise RuntimeError(f"Offline guide missing from manifest {manifest_path}")
+        if manifest.get("htmlDocumentation") != "docs/html/index.html":
+            raise RuntimeError(f"HTML documentation missing from manifest {manifest_path}")
         if manifest.get("licenseBundle") != "licenses/THIRD_PARTY_LICENSES.md":
             raise RuntimeError(f"License bundle missing from manifest {manifest_path}")
         if manifest.get("localizationCatalogRoot") != "i18n":
@@ -187,6 +207,11 @@ def validate_portable_targets(root: Path, binary: Path, temp_root: Path) -> list
         for relative in [
             "bin/" + binary.name,
             "docs/OFFLINE_USER_GUIDE.md",
+            "docs/html/index.html",
+            "docs/html/assets/style.css",
+            "docs/html/assets/app.js",
+            "docs/html/assets/search-index.js",
+            *html_pages,
             "i18n/README.md",
             "i18n/slopstudio_en.ts",
             "i18n/slopstudio_pseudo.ts",
@@ -199,7 +224,8 @@ def validate_portable_targets(root: Path, binary: Path, temp_root: Path) -> list
             if not (package_dir / relative).exists():
                 raise RuntimeError(f"Missing packaged file for {target}: {relative}")
         checksums = (package_dir / "CHECKSUMS.sha256").read_text(encoding="utf-8")
-        if "package-manifest.json" not in checksums or "docs/OFFLINE_USER_GUIDE.md" not in checksums or "i18n/slopstudio_en.ts" not in checksums:
+        if ("package-manifest.json" not in checksums or "docs/OFFLINE_USER_GUIDE.md" not in checksums
+                or "docs/html/index.html" not in checksums or "i18n/slopstudio_en.ts" not in checksums):
             raise RuntimeError(f"Checksums do not cover required files in {package_dir}")
     if seen_targets != TARGETS:
         raise RuntimeError(f"Expected targets {sorted(TARGETS)}, got {sorted(seen_targets)}")
@@ -374,6 +400,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Validate MVP release packaging, smoke fixtures, feedback surfaces, and release docs.")
     parser.add_argument("--binary", required=True, help="Built slopstudio executable to validate.")
     parser.add_argument("--report", help="Optional JSON path for release timing measurements.")
+    parser.add_argument("--docs-site", type=Path, help="Optional pre-built HTML documentation directory to bundle during validation.")
     args = parser.parse_args()
 
     root = repo_root()
@@ -381,12 +408,13 @@ def main() -> int:
     if not binary.exists():
         return fail(f"Binary not found: {binary}")
     report_path = Path(args.report).resolve() if args.report else None
+    docs_site = args.docs_site.resolve() if args.docs_site else None
 
     try:
         with tempfile.TemporaryDirectory(prefix="slopstudio-release-") as temp_dir:
             temp_root = Path(temp_dir)
             validate_offline_guide(root)
-            validate_portable_targets(root, binary, temp_root)
+            validate_portable_targets(root, binary, temp_root, docs_site=docs_site)
             fixtures = create_package_fixtures(temp_root)
             validate_package_cli(binary, fixtures, temp_root)
             validate_feedback_cli(binary, temp_root)

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="auto">
+<html lang="en-GB" data-theme="auto" data-contrast="standard" data-width="standard">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -11,7 +11,7 @@
 <link rel="icon" href="${root}assets/img/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="${root}assets/img/apple-touch-icon.png">
 <link rel="stylesheet" href="${root}assets/style.css">
-<script>try{var t=localStorage.getItem("slopstudio-docs-theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+<script>(function(){try{var r=document.documentElement,t=localStorage.getItem("slopstudio-docs-theme"),c=localStorage.getItem("slopstudio-docs-contrast"),w=localStorage.getItem("slopstudio-docs-width"),s=parseInt(localStorage.getItem("slopstudio-docs-scale")||"",10);if(t==="light"||t==="dark")r.setAttribute("data-theme",t);if(c==="high")r.setAttribute("data-contrast","high");if(w==="wide")r.setAttribute("data-width","wide");if(s>=90&&s<=150)r.style.setProperty("--reading-scale",(s/100).toFixed(2))}catch(e){}})()</script>
 </head>
 <body class="$body_class">
 <a class="skip-link" href="#content">Skip to content</a>
@@ -26,26 +26,72 @@
   </a>
   <span class="version-chip" title="Documentation for this release">$version</span>
   <div class="search" role="search">
+    <svg class="search-icon" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false">
+      <circle cx="6.8" cy="6.8" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/>
+      <path d="m10.4 10.4 3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+    </svg>
     <label class="visually-hidden" for="search-input">Search the documentation</label>
     <input id="search-input" class="search-input" type="search" autocomplete="off" spellcheck="false"
-      placeholder="Search the docs" aria-describedby="search-hint"
+      placeholder="Search the docs…" aria-describedby="search-hint"
       role="combobox" aria-expanded="false" aria-controls="search-results" aria-autocomplete="list">
+    <button id="search-clear" class="search-clear" type="button" aria-label="Clear search" hidden>
+      <svg viewBox="0 0 14 14" width="12" height="12" aria-hidden="true" focusable="false">
+        <path d="M3.2 3.2 10.8 10.8M10.8 3.2 3.2 10.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+      </svg>
+    </button>
     <kbd class="search-key" id="search-hint" aria-label="Press slash to search">/</kbd>
     <ul id="search-results" class="search-results" role="listbox" aria-label="Search results" hidden></ul>
   </div>
   <div class="topbar-actions">
+    <div class="prefs-wrap">
+      <button class="prefs-toggle" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="reading-prefs" aria-label="Reading preferences" title="Text size, contrast and width">
+        <span class="prefs-glyph" aria-hidden="true">Aa</span>
+      </button>
+      <div id="reading-prefs" class="prefs-panel" role="dialog" aria-label="Reading preferences" hidden>
+        <div class="prefs-row">
+          <span class="prefs-label" id="prefs-scale-label">Text size</span>
+          <div class="prefs-stepper" role="group" aria-labelledby="prefs-scale-label">
+            <button type="button" class="prefs-step" data-scale-step="-10" aria-label="Smaller text">A−</button>
+            <button type="button" class="prefs-value" data-scale-reset aria-label="Reset text size to 100%">100%</button>
+            <button type="button" class="prefs-step" data-scale-step="10" aria-label="Larger text">A+</button>
+          </div>
+        </div>
+        <div class="prefs-row">
+          <span class="prefs-label">High contrast</span>
+          <button type="button" class="prefs-switch" data-contrast-toggle aria-pressed="false">Off</button>
+        </div>
+        <div class="prefs-row">
+          <span class="prefs-label">Wide reading column</span>
+          <button type="button" class="prefs-switch" data-width-toggle aria-pressed="false">Off</button>
+        </div>
+      </div>
+    </div>
     <button class="theme-toggle" type="button" aria-label="Colour theme: automatic" title="Colour theme">
-      <span class="theme-icon" aria-hidden="true"></span>
+      <svg class="theme-svg theme-svg-auto" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+        <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+        <path d="M8 2a6 6 0 0 1 0 12V2Z" fill="currentColor"/>
+      </svg>
+      <svg class="theme-svg theme-svg-light" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+        <circle cx="8" cy="8" r="3.2" fill="none" stroke="currentColor" stroke-width="1.5"/>
+        <path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+      </svg>
+      <svg class="theme-svg theme-svg-dark" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+        <path d="M12.8 10.1A5.6 5.6 0 0 1 5.9 3.2a5.8 5.8 0 1 0 6.9 6.9Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+      </svg>
     </button>
-    <a class="topbar-link" href="https://github.com/themuffinator/SlopStudio" rel="noopener">GitHub</a>
+    <a class="topbar-link" href="https://github.com/themuffinator/SlopStudio" rel="noopener">GitHub <span class="ext-arrow" aria-hidden="true">↗</span></a>
   </div>
+  <div class="read-progress" id="read-progress" aria-hidden="true"></div>
 </header>
+<div class="sidebar-backdrop" id="sidebar-backdrop" hidden></div>
 <div class="layout">
   <nav id="sidebar" class="sidebar" aria-label="Documentation">
 $nav
   </nav>
   <main id="content" class="content" tabindex="-1">
 $hero
+$page_meta
+$mobile_toc
     <article class="article">
 $body
     </article>
@@ -61,6 +107,13 @@ $pager
 $toc
   </aside>
 </div>
+<button id="back-to-top" class="back-to-top" type="button" aria-label="Back to top" title="Back to top" hidden>
+  <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false">
+    <path d="M8 13V3.2M3.8 7.4 8 3.2l4.2 4.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+  </svg>
+  <span>Top</span>
+</button>
+<div id="live-status" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
 <script src="${root}assets/search-index.js"></script>
 <script src="${root}assets/app.js"></script>
 </body>

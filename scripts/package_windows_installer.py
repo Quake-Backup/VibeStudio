@@ -58,6 +58,8 @@ def build(package_dir: Path, output: Path, version: Version, iscc: Path) -> Path
         raise FileNotFoundError(f"No bin/slopstudio.exe in the staged package: {package_dir}")
     if not (package_dir / "licenses" / "slopstudio" / "LICENSE").is_file():
         raise FileNotFoundError("The staged package has no licenses/slopstudio/LICENSE.")
+    if not (package_dir / "docs" / "html" / "index.html").is_file():
+        raise FileNotFoundError("The staged package has no docs/html/index.html (the installer links to it from the Start menu).")
     output.mkdir(parents=True, exist_ok=True)
     name = asset_names(str(version))["windows-installer"]
     with tempfile.TemporaryDirectory(prefix="slopstudio-installer-") as temp:

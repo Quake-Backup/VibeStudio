@@ -223,6 +223,9 @@ jobs:
           python scripts/validate_samples.py
           --binary "builddir/src/slopstudio"
 
+      - name: Build HTML Documentation
+        run: python scripts/build_docs_site.py --output build/docs-site
+
       - name: Validate Portable Package Skeleton (Windows)
         if: matrix.os == 'windows-latest'
         shell: pwsh
@@ -230,6 +233,7 @@ jobs:
           python scripts/validate_packaging.py
           --binary "builddir/src/slopstudio.exe"
           --compiled-translations "builddir/i18n"
+          --docs-site "build/docs-site"
 
       - name: Validate Portable Package Skeleton (Unix)
         if: matrix.os != 'windows-latest'
@@ -238,6 +242,7 @@ jobs:
           python scripts/validate_packaging.py
           --binary "builddir/src/slopstudio"
           --compiled-translations "builddir/i18n"
+          --docs-site "build/docs-site"
 
       - name: Validate Release Assets (Windows)
         if: matrix.os == 'windows-latest'
@@ -245,6 +250,7 @@ jobs:
         run: >
           python scripts/validate_release_assets.py
           --binary "builddir/src/slopstudio.exe"
+          --docs-site "build/docs-site"
 
       - name: Validate Release Assets (Unix)
         if: matrix.os != 'windows-latest'
@@ -252,6 +258,7 @@ jobs:
         run: >
           python scripts/validate_release_assets.py
           --binary "builddir/src/slopstudio"
+          --docs-site "build/docs-site"
 
       - name: Stage Verified Windows Binary And Source
         if: matrix.os == 'windows-latest'
@@ -261,6 +268,7 @@ jobs:
           --build-dir builddir
           --build-evidence artifacts/build-evidence/build-evidence.json
           --qt-prefix "$env:QT_ROOT_DIR"
+          --docs-site build/docs-site
           --output artifacts/windows-release
 
       - name: Stage Portable Artifact (Unix)
@@ -270,6 +278,7 @@ jobs:
           python scripts/package_portable.py
           --binary "builddir/src/slopstudio"
           --compiled-translations "builddir/i18n"
+          --docs-site "build/docs-site"
           --output "artifacts"
           --archive
           --target-platform current

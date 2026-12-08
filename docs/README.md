@@ -24,10 +24,12 @@ not production readiness.
 | --- | --- | --- |
 | [Welcome](manual/index.md) | [Projects and game installations](manual/projects.md) | [Accessibility and languages](manual/accessibility.md) |
 | [Project status](manual/status.md) | [Level editing](manual/levels.md) | [Command line](manual/cli.md) |
-| [Install SlopStudio](manual/install.md) | [Editor profiles and controls](manual/editor-profiles.md) | [Troubleshooting and FAQ](manual/troubleshooting.md) |
-| [First-run setup](manual/first-run.md) | [Packages](manual/packages.md) | [Build from source](manual/building-from-source.md) |
-| [A tour of the studio](manual/tour.md) | [Package and release](manual/releases.md) | [Changelog](../CHANGELOG.md) |
+| [Install SlopStudio](manual/install.md) | [Map scripts for idTech4](manual/idtech4-scripts.md) | [Troubleshooting and FAQ](manual/troubleshooting.md) |
+| [First-run setup](manual/first-run.md) | [Editor profiles and controls](manual/editor-profiles.md) | [Build from source](manual/building-from-source.md) |
+| [A tour of the studio](manual/tour.md) | [Packages](manual/packages.md) | [Changelog](../CHANGELOG.md) |
+| | [Package and release](manual/releases.md) | |
 | | [Textures and sprites](manual/textures.md) | |
+| | [Materials and shaders](manual/materials.md) | |
 | | [Models](manual/models.md) | |
 | | [Audio](manual/audio.md) | |
 | | [Code, scripts and shaders](manual/code.md) | |

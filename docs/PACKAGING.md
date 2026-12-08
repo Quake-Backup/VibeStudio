@@ -15,8 +15,9 @@ inside a package.
 | `SlopStudio-<v>-docs.zip` | `scripts/build_docs_site.py` | The HTML user manual on its own |
 | `SlopStudio-<v>-source.tar.gz` | `scripts/package_source_tarball.py` | Every tracked file, compiler submodules included |
 
-Every package contains the HTML manual at `docs/html/index.html` (pass
-`--docs-site` to the packaging scripts). Builds are not code-signed or
+Every package contains the HTML manual at `docs/html/index.html`: pass
+`--docs-site` to reuse a pre-built site, or let the packaging scripts build it
+automatically with `scripts/build_docs_site.py`. Builds are not code-signed or
 notarised yet, and clean-machine acceptance of the installers remains open.
 
 ## Portable Package Script
@@ -24,8 +25,11 @@ notarised yet, and clean-machine acceptance of the installers remains open.
 `scripts/package_portable.py` stages a versioned package directory containing:
 
 - the built `slopstudio` executable under `bin/`;
-- `README.md`, `VERSION`, repository documentation, and the generated
-  `docs/OFFLINE_USER_GUIDE.md`;
+- `README.md`, `VERSION`, repository documentation, the generated
+  `docs/OFFLINE_USER_GUIDE.md`, and the offline HTML user manual under
+  `docs/html/` (`docs/html/index.html` plus its styles, offline search script
+  and web fonts; built automatically when `--docs-site` is omitted, unless
+  `--no-html-docs` is passed for development);
 - `i18n/` with seed Qt TS catalogs for the 20-language target set plus
   pseudo-localization, and the corresponding compiled QM catalogs available
   beside the selected Meson build's executable;
@@ -325,7 +329,8 @@ python scripts/validate_release_assets.py --binary builddir/src/slopstudio
 ```
 
 The release asset validator checks all three target package manifests, zip
-archives, offline guide freshness, localization catalog bundling, license
+archives, offline guide freshness, bundled HTML documentation (`docs/html/`),
+localization catalog bundling, license
 bundles, checksums, sample/package fixtures for folder/PAK/WAD/PK3,
 visible-feedback JSON for package extraction, compiler task-state JSON, AI
 workflow JSON, dry-run translation extraction, startup timing, package-open

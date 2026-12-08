@@ -10,8 +10,16 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
+
+HTML_DOCS_REQUIRED_FILES = (
+    "index.html",
+    "assets/style.css",
+    "assets/app.js",
+    "assets/search-index.js",
+)
 
 
 TARGETS: dict[str, dict[str, object]] = {
@@ -260,7 +268,7 @@ def write_platform_readme(package_dir: Path, target_platform: str, target_archit
             "- Run `slopstudio --cli compiler profiles --json`.",
             "- Run `slopstudio --cli localization report --locale ar --json`.",
             "- Open the GUI, complete or skip first-run setup, and verify the Activity Center is visible.",
-            "- Confirm docs/OFFLINE_USER_GUIDE.md, i18n/slopstudio_en.ts, and licenses/THIRD_PARTY_LICENSES.md are present.",
+            "- Confirm docs/html/index.html, docs/OFFLINE_USER_GUIDE.md, i18n/slopstudio_en.ts, and licenses/THIRD_PARTY_LICENSES.md are present.",
             "- Check compiledLocalization in package-manifest.json; runtime translations require the listed .qm catalogs, not just .ts sources.",
         ]
     )
@@ -480,6 +488,35 @@ def build_manifest(
     }
 
 
+def validate_docs_site(docs_site: Path) -> None:
+    if not docs_site.is_dir():
+        raise FileNotFoundError(f"HTML documentation directory does not exist: {docs_site}")
+    missing = [relative for relative in HTML_DOCS_REQUIRED_FILES if not (docs_site / relative).is_file()]
+    if missing:
+        raise FileNotFoundError(
+            f"HTML documentation in {docs_site} is incomplete; missing: {', '.join(missing)}"
+        )
+
+
+def build_html_docs(version: str, destination: Path) -> Path:
+    scripts_dir = str(Path(__file__).resolve().parent)
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    import build_docs_site  # local sibling script
+
+    if build_docs_site.MISSING_TOOLS is not None:
+        raise RuntimeError(
+            "HTML documentation is required for packages, but Markdown/Pygments are not installed. "
+            "Pass --docs-site <dir> or install scripts/requirements-docs.txt."
+        )
+    ref = "main" if "+" in version else f"v{version}"
+    errors = build_docs_site.build(destination, version, ref)
+    if errors:
+        raise ValueError("HTML documentation build failed: " + "; ".join(errors))
+    validate_docs_site(destination)
+    return destination
+
+
 def create_package(
     binary: Path,
     output_root: Path,
@@ -492,6 +529,7 @@ def create_package(
     source_root: Path | None = None,
     *,
     docs_site: Path | None = None,
+    include_html_docs: bool | None = None,
 ) -> tuple[Path, Path | None]:
     root = source_root if source_root is not None else repo_root()
     binary = binary.resolve()
@@ -507,23 +545,42 @@ def create_package(
     archive_path = package_dir.parent / f"{package_dir.name}.zip" if archive else None
     if archive_path is not None:
         reject_output_link(archive_path)
-    for source in [binary, *catalogs]:
+    protected_inputs = [binary, *catalogs]
+    if docs_site is not None:
+        protected_inputs.append(docs_site)
+    for source in protected_inputs:
         if source.resolve().is_relative_to(package_dir):
             raise ValueError(f"Package output would replace a required input: {source}")
-    if package_dir.exists():
-        shutil.rmtree(package_dir)
-    package_dir.mkdir(parents=True)
 
-    copy_path(binary, package_dir / "bin" / binary.name)
-    for relative in ("README.md", "VERSION", "CHANGELOG.md"):
-        if (root / relative).exists():
-            copy_path(root / relative, package_dir / relative)
-    copy_path(root / "docs", package_dir / "docs")
-    if docs_site is not None:
-        # The rendered manual (scripts/build_docs_site.py), opened from docs/html/index.html.
-        if not (docs_site / "index.html").is_file():
-            raise FileNotFoundError(f"HTML documentation has no index.html: {docs_site}")
-        copy_path(docs_site, package_dir / "docs" / "html")
+    generated_docs_dir: tempfile.TemporaryDirectory[str] | None = None
+    resolved_docs_site: Path | None = None
+    try:
+        if docs_site is not None:
+            resolved_docs_site = docs_site.resolve()
+            validate_docs_site(resolved_docs_site)
+        elif include_html_docs is True:
+            generated_docs_dir = tempfile.TemporaryDirectory(prefix="slopstudio-html-docs-")
+            resolved_docs_site = build_html_docs(version, Path(generated_docs_dir.name) / "docs-site")
+        elif include_html_docs is None and (root / "docs" / "manual" / "manual.json").is_file() and root.resolve() == repo_root().resolve():
+            generated_docs_dir = tempfile.TemporaryDirectory(prefix="slopstudio-html-docs-")
+            resolved_docs_site = build_html_docs(version, Path(generated_docs_dir.name) / "docs-site")
+
+        if package_dir.exists():
+            shutil.rmtree(package_dir)
+        package_dir.mkdir(parents=True)
+
+        copy_path(binary, package_dir / "bin" / binary.name)
+        for relative in ("README.md", "VERSION", "CHANGELOG.md"):
+            if (root / relative).exists():
+                copy_path(root / relative, package_dir / relative)
+        copy_path(root / "docs", package_dir / "docs")
+        if resolved_docs_site is not None:
+            # The rendered manual (scripts/build_docs_site.py), opened from docs/html/index.html.
+            copy_path(resolved_docs_site, package_dir / "docs" / "html")
+    finally:
+        if generated_docs_dir is not None:
+            generated_docs_dir.cleanup()
+
     if (root / "i18n").exists():
         shutil.copytree(root / "i18n", package_dir / "i18n",
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.qm"))
@@ -552,7 +609,7 @@ def create_package(
                 license_files,
                 "CHECKSUMS.sha256",
                 compiled_localization,
-                html_documentation=docs_site is not None,
+                html_documentation=resolved_docs_site is not None,
                 samples_selection=samples_selection,
             ),
             indent=2,
@@ -588,7 +645,8 @@ def main() -> int:
     parser.add_argument("--target-platform", choices=["current", "all", *TARGETS.keys()], default="current", help="Portable target platform to stage.")
     parser.add_argument("--target-architecture", default=host_architecture(), help="Target architecture label for the package name and manifest.")
     parser.add_argument("--compiled-translations", type=Path, help="Require and copy all application .qm catalogs from this directory. By default, discover available catalogs beside the Meson binary at ../i18n.")
-    parser.add_argument("--docs-site", type=Path, help="Rendered HTML documentation (scripts/build_docs_site.py) to include as docs/html.")
+    parser.add_argument("--docs-site", type=Path, help="Rendered HTML documentation (scripts/build_docs_site.py) to include as docs/html. Built automatically when omitted.")
+    parser.add_argument("--no-html-docs", action="store_true", help="Omit the HTML documentation (development-only; release packages always bundle docs/html).")
     args = parser.parse_args()
 
     try:
@@ -603,6 +661,7 @@ def main() -> int:
                 target_architecture=args.target_architecture,
                 compiled_translations=args.compiled_translations,
                 docs_site=args.docs_site,
+                include_html_docs=not args.no_html_docs,
             )
             for target in requested_targets(args.target_platform)
         ]
