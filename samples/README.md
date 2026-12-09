@@ -35,6 +35,15 @@ replaces thin sign text with solid lettering.
 Stock assets require a separately owned installation;
 see its validation record for runtime and multiplayer testing limits.
 
+[Switchyard](projects/quake2-switchyard/README.md) is a curated pre-mapping
+design plan for a large 8–16 player Quake II rerelease (Q2RE) deathmatch map
+in the Unit 1 Base (`e1u1` + `unit1_` sky) theme. It stores the reviewed
+architectural specification, gameplay and timing economy, Base material and
+lighting plan, machine-readable 3D coordinate/entity manifest, automated
+spatial/raycast validation suite, and six vector/raster blueprint plates ready
+for Alpha 1 map construction. Stock assets are referenced by path only and
+require a separately owned Quake II rerelease installation.
+
 Standalone model designs are in [`models/`](models/):
 [`pillar.model.json`](models/pillar.model.json) exercises the original schema,
 and [`angled-panel.model.json`](models/angled-panel.model.json) demonstrates
