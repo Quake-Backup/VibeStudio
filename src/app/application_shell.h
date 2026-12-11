@@ -296,6 +296,8 @@ public:
 	void closeActiveManagedWorkspace();
 	WorkspaceIncorporateResult incorporateIntoActiveWorkspace(const QStringList& sourcePaths,
 		const WorkspaceIncorporateOptions& options = {});
+	WorkspaceIncorporateResult incorporatePackageEntriesIntoActiveWorkspace(const QStringList& virtualPaths);
+	[[nodiscard]] QString openPackageDisplayName() const;
 	bool createActiveWorkspaceSavePoint(const QString& message, const QString& tag = {}, QString* error = nullptr);
 	bool restoreActiveWorkspaceSavePoint(const QString& snapshotId, QString* error = nullptr);
 	[[nodiscard]] WorkspaceAssetScope levelAssetScope() const { return m_levelAssetScope; }
@@ -581,8 +583,13 @@ private:
 	void deleteSelectedManagedWorkspaceFromUi();
 	void incorporateFilesFromUi(const QString& suggestedSubfolder = {}, const QString& fileFilter = {}, const QString& dialogTitle = {});
 	void incorporateFolderFromUi(const QString& suggestedSubfolder = {});
+	void incorporateDroppedPathsFromUi(const QStringList& paths);
 	void removeSelectedWorkspaceContentFromUi();
 	void openSelectedWorkspaceContentFromUi();
+	void reviewWorkspaceCreditForPath(const QString& virtualPath);
+	void notifyActiveWorkspaceContentChanged(const QString& touchedPath = {});
+	void showStatusWorkspacePopover();
+	void populateWorkspaceSwitcherContainer(QWidget* container, StudioPopover* popover);
 	void createSavePointFromUi(const QString& message = {}, const QString& tag = {});
 	void inspectSavePointDiffFromUi();
 	void restoreSelectedSavePointFromUi();
@@ -2837,19 +2844,25 @@ private:
 	QPushButton* m_workspaceSavePointHeaderBtn = nullptr;
 	QPushButton* m_workspacePackageHeaderBtn = nullptr;
 	QLabel* m_workspaceManagedSummary = nullptr;
+	QWidget* m_workspaceQuickSwitchHost = nullptr;
+	StudioPopover* m_statusWorkspacePopover = nullptr;
+	QWidget* m_statusWorkspaceBody = nullptr;
 	ElidedLabel* m_managedWorkspacesSummary = nullptr;
 	QListWidget* m_managedWorkspacesList = nullptr;
 	QPushButton* m_openManagedWorkspaceBtn = nullptr;
 	QPushButton* m_editManagedWorkspaceBtn = nullptr;
-	QPushButton* m_duplicateManagedWorkspaceBtn = nullptr;
-	QPushButton* m_deleteManagedWorkspaceBtn = nullptr;
+	QToolButton* m_moreManagedWorkspaceBtn = nullptr;
+	QAction* m_duplicateManagedWorkspaceAction = nullptr;
+	QAction* m_revealManagedWorkspaceAction = nullptr;
+	QAction* m_deleteManagedWorkspaceAction = nullptr;
+	CompositionChart* m_workspaceContentChart = nullptr;
 	QLineEdit* m_workspaceContentFilter = nullptr;
 	QComboBox* m_workspaceContentCategory = nullptr;
 	QListWidget* m_workspaceContentList = nullptr;
+	QToolButton* m_workspaceContentIncorporateBtn = nullptr;
 	QPushButton* m_workspaceContentOpenBtn = nullptr;
+	QPushButton* m_workspaceContentReviewCreditBtn = nullptr;
 	QPushButton* m_workspaceContentRemoveBtn = nullptr;
-	QPushButton* m_workspaceContentIncorporateBtn = nullptr;
-	QPushButton* m_workspaceContentIncorporateFolderBtn = nullptr;
 	QLabel* m_workspaceWorkingStatus = nullptr;
 	QLineEdit* m_workspaceSavePointMessage = nullptr;
 	QLineEdit* m_workspaceSavePointTag = nullptr;
@@ -2859,7 +2872,10 @@ private:
 	QPushButton* m_workspaceRestoreSavePointBtn = nullptr;
 	QPushButton* m_workspaceDeleteSavePointBtn = nullptr;
 	SegmentedControl* m_workspaceCreditsFilter = nullptr;
+	QLabel* m_workspaceCreditsSummary = nullptr;
 	QListWidget* m_workspaceCreditsList = nullptr;
+	QWidget* m_workspaceCreditsEditorPanel = nullptr;
+	QLabel* m_workspaceCreditsSelectionLabel = nullptr;
 	QLineEdit* m_workspaceCreditsAuthor = nullptr;
 	QComboBox* m_workspaceCreditsLicense = nullptr;
 	QLineEdit* m_workspaceCreditsUrl = nullptr;

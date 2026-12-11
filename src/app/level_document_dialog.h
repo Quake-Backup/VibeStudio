@@ -21,6 +21,7 @@ class NewLevelMapDialog final : public QDialog
 	Q_DECLARE_TR_FUNCTIONS(NewLevelMapDialog)
 public:
 	explicit NewLevelMapDialog(QWidget* parent = nullptr);
+	void setInitialPacks(const QString& gamePackId, const QStringList& modPackIds = {});
 	LevelMapCreateRequest request() const;
 
 private:

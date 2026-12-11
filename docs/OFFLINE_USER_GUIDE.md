@@ -1050,19 +1050,23 @@ where your games are installed, search and replace text across the project, and 
 The Workspace page is the studio's start page. Choose **Workspace** on the left rail or press
 <kbd>Ctrl</kbd>+<kbd>1</kbd>. On macOS, press <kbd>Cmd</kbd> wherever this page says <kbd>Ctrl</kbd>.
 
-- The page header shows the active managed workspace or open project folder, with a **Workspace**
-  popover (workspace settings, duplicate, reveal in file manager, portable `.slopworkspace` actions,
-  **Open External Folder…**, **Browse Assets**, **Initialize Manifest**, and **Close Project**), plus
-  direct **Save Point**, **Package…**, and **New Workspace** actions.
+- The page header shows the active workspace's target game, mod folder, and auto-save status on the
+  left, with a clickable **Workspace** switcher pill on the right (quick-switching between managed
+  workspaces, workspace settings, external project folders, and portable `.slopworkspace` actions),
+  plus direct **Save Point** (with live uncommitted change count), **Package…**, and **New
+  Workspace** actions.
 - Directly beneath the header sits the readiness banner. When a workspace or project is open it pairs
-  a circular readiness ring and status badge with a single quick-fix action (such as **Initialize
-  Manifest**, **Detect Installs**, or **Index Assets**); when nothing is open it offers **New
-  Workspace…**, **Open Workspace…**, **Open Package…**, and **Open Map…**.
+  a circular readiness ring and status badge with a matching contextual quick-fix action (such as
+  **Review Credits**, **Index Assets**, **Create Save Point**, **Initialize Manifest**, or **Detect
+  Installs**); when nothing is open it offers **New Workspace…**, **Open Workspace…**, **Open
+  Package…**, and **Open Map…**.
 - A balanced two-row strip of tiles, from **Levels** to **Build**, says what each work page holds
-  now (such as the open map with its entity and brush counts) and highlights surfaces that hold
-  active content. Select a tile to go to its page.
+  now (such as the open map, workspace-relative script path, and target compiler profile) and
+  highlights surfaces that hold active content. Select a tile to go to its page.
 - **Workspace Hub** collects the active workspace or project in six tabs (see the table below):
-  **Content**, **Save Points**, **Credits**, **Problems**, **Search**, and **Links**.
+  **Content** (with a clickable composition chart and drag-and-drop incorporation), **Save Points**
+  (with a live uncommitted working-changes row), **Credits** (with progressive-disclosure inline
+  editing), **Problems**, **Search**, and **Links**.
 - **Recent Activity** sits below **Workspace Hub** and switches between its duration **Chart** and
   event **Log** right in its header, with a shortcut to open the full Activity Center. Selecting a
   task from this session shows its log in the Activity Center; a task from an earlier session keeps
@@ -1071,16 +1075,20 @@ The Workspace page is the studio's start page. Choose **Workspace** on the left 
   Proposals** (staged local AI proposals, which auto-expand when a proposal arrives) sit in
   collapsible drawers at the foot of the left column so your content, save points, and activity stay
   above the fold.
-- **Workspaces** (with a **Workspaces** / **Folders** switcher for managed workspaces and recent
-  external project folders), **Game Installations** (with **Add**, **Detect**, **Use**, **Index
-  Assets**, **Remove**, and the **Allow test maps** toggle), and **Releases** sit in the right
-  column. See [Package and release](manual/releases.md).
+- **Workspaces** (with a **Workspaces** / **Folders** switcher, **Switch**, **Settings…**, and a
+  **More** menu for **Duplicate…**, **Reveal in File Manager**, and **Delete…**), **Game
+  Installations** (with **Add**, **Detect**, **Use**, **Index Assets**, **Remove**, and the **Allow
+  test maps** toggle), and **Releases** sit in the right column. See [Package and
+  release](manual/releases.md).
+- From any page in SlopStudio, click the workspace chip in the bottom status bar to open the
+  non-blocking **Workspace Quick Switcher** popover for one-click **Save Point**, **Incorporate…**,
+  **Review Credits**, and workspace switching.
 
 | Tab | What it shows |
 | --- | --- |
-| **Content** | Files inside the active workspace's `content/` folder, filterable by search text and asset type (**Maps**, **Textures**, **Models**, **Sounds**, **Scripts**, **Prefabs**), with **Incorporate Files…**, **Incorporate Folder…**, **Open**, and **Remove** actions. |
-| **Save Points** | Git-like local snapshot history for the active workspace, showing uncommitted working changes, **Create Save Point…**, **Inspect Changes…**, **Restore…** (with an automatic safety save point first), and **Delete**. |
-| **Credits** | Per-file licensing and attribution review ledger for incorporated assets, showing **Needs Review**, **Verified**, and **Original** counts, inline author/licence/source/notes editing, and **Preview CREDITS.txt…**. |
+| **Content** | Clickable composition chart (`Maps`, `Textures`, `Models`, `Sounds`, `Scripts`, `Prefabs`) and filterable file list for the workspace's `content/` folder, supporting drag-and-drop incorporation, **Incorporate…** (files or folder), **Open**, **Review Credit** (for flagged files), and **Remove**. |
+| **Save Points** | Git-like local snapshot history for the active workspace, showing a live **Uncommitted working changes** row when modified, inline **Save Point** creation (<kbd>Enter</kbd> to commit), **Inspect Changes**, **Restore…** (with an automatic safety save point first), and **Delete**. |
+| **Credits** | Per-file licensing and attribution review ledger for incorporated assets, showing summary counts, **Needs Credits** / **All** / **Verified** / **Original** filters, progressive-disclosure inline attribution editor (appears when rows are selected), and **CREDITS.txt…** preview. |
 | **Problems** | Health warnings and the next step for each, with an inline action pill. Press <kbd>Enter</kbd> or activate a row to open the file it names, jump to **Build** > **Toolchain**, or run its suggested fix (such as initialising the manifest, detecting installations or indexing game assets). |
 | **Search** | Project files and entries of the open package whose path contains what you type, skipping build, temporary, release output and `.slopstudio` folders. **Reveal** opens the containing folder; **Copy Path** copies the project or package path. |
 | **Links** | Switches between **Links** (how the workspace or project connects to its manifest, game installation, mod packs and compilers) and **Git** (branch, linked worktrees and project-scoped Git changes when Git is installed). |

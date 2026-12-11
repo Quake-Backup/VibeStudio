@@ -1034,19 +1034,32 @@ void StudioPopover::showAnchoredTo(QWidget* anchor)
 	resize(popupSize);
 	if (anchor) {
 		const bool rtl = anchor->layoutDirection() == Qt::RightToLeft;
+		const QPoint anchorTop = anchor->mapToGlobal(QPoint(0, 0));
 		const QPoint anchorBottomLeft = anchor->mapToGlobal(QPoint(0, anchor->height()));
 		const QPoint anchorBottomRight = anchor->mapToGlobal(QPoint(anchor->width(), anchor->height()));
+		const QPoint anchorCenter = anchor->mapToGlobal(anchor->rect().center());
 		int x = rtl ? (anchorBottomRight.x() - popupSize.width() + m_shadowMargin) : (anchorBottomLeft.x() - m_shadowMargin);
 		int y = anchorBottomLeft.y() - m_shadowMargin + 2;
-		if (QScreen* screen = QGuiApplication::screenAt(anchorBottomLeft)) {
-			const QRect avail = screen->availableGeometry();
-			const int maxX = avail.right() - popupSize.width() + m_shadowMargin;
-			const int minX = avail.left() - m_shadowMargin;
+		QScreen* screen = QGuiApplication::screenAt(anchorCenter);
+		if (!screen && anchor->window()) {
+			screen = anchor->window()->screen();
+		}
+		const QWidget* hostWindow = anchor->window();
+		const QRect hostRect = hostWindow ? QRect(hostWindow->mapToGlobal(QPoint(0, 0)), hostWindow->size()) : QRect();
+		const QRect screenAvail = screen ? screen->availableGeometry() : QRect();
+		// Clamp to the physical screen when the anchor lies on it; fall back to the
+		// host window when running on a smaller synthetic offscreen surface.
+		const QRect clampBounds = (screenAvail.isValid() && screenAvail.contains(anchorCenter)) ? screenAvail : hostRect;
+		const bool anchoredNearWindowBottom = hostRect.isValid() && (hostRect.bottom() - anchorBottomLeft.y()) <= 48;
+		const bool overflowsBottom = clampBounds.isValid() && (y + popupSize.height() - m_shadowMargin > clampBounds.bottom());
+		if (anchoredNearWindowBottom || overflowsBottom) {
+			const int flippedY = anchorTop.y() - popupSize.height() + m_shadowMargin - 2;
+			y = clampBounds.isValid() ? std::max(clampBounds.top() - m_shadowMargin, flippedY) : flippedY;
+		}
+		if (clampBounds.isValid()) {
+			const int minX = clampBounds.left() - m_shadowMargin;
+			const int maxX = clampBounds.right() - popupSize.width() + m_shadowMargin;
 			x = std::clamp(x, minX, std::max(minX, maxX));
-			if (y + popupSize.height() - m_shadowMargin > avail.bottom()) {
-				const QPoint anchorTop = anchor->mapToGlobal(QPoint(0, 0));
-				y = std::max(avail.top() - m_shadowMargin, anchorTop.y() - popupSize.height() + m_shadowMargin - 2);
-			}
 		}
 		move(x, y);
 	}

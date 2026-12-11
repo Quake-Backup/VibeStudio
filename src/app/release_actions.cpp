@@ -187,8 +187,8 @@ void ApplicationShell::showReleaseDialog(const QString& scopeId, const QStringLi
 		if (!m_packageArchive.isOpen()) {
 			return QString();
 		}
-		const QString source = m_packageStaging.sourcePath().isEmpty() ? m_packageArchive.sourcePath() : m_packageStaging.sourcePath();
-		return source.isEmpty() ? tr("untitled package") : QFileInfo(source).fileName();
+		const QString label = openPackageDisplayName();
+		return label.isEmpty() ? tr("untitled package") : label;
 	};
 	hooks.saveReleaseSettings = [this](const ProjectReleaseSettings& release, const QString& gameKey, QString* error) {
 		return saveProjectReleaseSettings(release, gameKey, error);
@@ -199,6 +199,11 @@ void ApplicationShell::showReleaseDialog(const QString& scopeId, const QStringLi
 			openDroppedPath(mapPath);
 		}
 		setMode(StudioMode::Build);
+		raise();
+		activateWindow();
+	};
+	hooks.reviewCredits = [this](const QString& virtualPath) {
+		reviewWorkspaceCreditForPath(virtualPath);
 		raise();
 		activateWindow();
 	};

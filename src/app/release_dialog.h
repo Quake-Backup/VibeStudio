@@ -59,6 +59,8 @@ struct ReleaseDialogHooks {
 	std::function<void(const QString& installationId, std::function<void(bool succeeded)> done)> indexInstallation;
 	// Opens the Build page on a map the plan says is not built.
 	std::function<void(const QString& mapPath)> buildMap;
+	// Opens the Workspace Credits tab for an asset awaiting credit/licence review.
+	std::function<void(const QString& virtualPath)> reviewCredits;
 	std::function<void(const QString& path)> reveal;
 	std::function<void(const QString& packagePath)> openInPackages;
 	// The Activity panel: a task starts, then ends.

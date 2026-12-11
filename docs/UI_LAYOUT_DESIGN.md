@@ -353,15 +353,20 @@ grammar while respecting its unique workflow:
 
 ### 6.1 Workspace (Project Hub)
 
-- **Header (`34 px`)**: Project name + Git branch or linked worktree | clickable
-  **Workspace** `StudioPopover` (Open/Save/Save As `.slopworkspace`,
-  **Initialize Manifest**, **Copy Manifest**, **Close Project**), **Browse
-  Assets**, **Open Project** (primary).
+- **Header (`34 px`)**: Target game, mod folder, and auto-save context on the
+  left (without repeating the workspace name) | clickable **Workspace** switcher
+  `StudioPopover` (active workspace summary, 1-click **Switch Workspace** rows,
+  settings, external folder opening, and portable `.slopworkspace` actions),
+  live **Save Point** button (showing uncommitted edit count), **Package…**, and
+  **New Workspace** (primary).
 - **Readiness Banner (`WorkspaceHealthBanner`)**: Single-row banner directly
-  beneath the header with a circular readiness ring (`WorkspaceReadinessRing`),
-  state badge, and contextual quick-fix button when a project is open, or a
-  quick-start strip (**Open Workspace…**, **Open Package…**, **Open Map…**) when
-  no project is open.
+  beneath the header pairing a circular readiness ring
+  (`WorkspaceReadinessRing`, weighted across manifest, installation, stock
+  index, credits review, and save-point cleanliness), state badge, and one
+  matching contextual quick action (**Review Credits**, **Index Assets**,
+  **Create Save Point**, **Initialize Manifest**, or **Detect Installs**), or a
+  quick-start strip (**New Workspace…**, **Open Workspace…**, **Open Package…**,
+  **Open Map…**) when empty.
 - **Body**: Compact two-zone dashboard without redundant cards or cross-row
   voids:
   1. **Balanced Surface Jump Strip**: Nine live `NavigationTile`s (`Levels`
@@ -370,18 +375,24 @@ grammar while respecting its unique workflow:
      px`, wrapping to `3 × 3` when narrow/scaled) with active-content highlights
      and scale-aware shortcut hints.
   2. **True Two-Column Masonry Layout (`3:2`)**:
-     - Left (`60%`): **Project Health** (with inline **Validate**, dynamic
-       `Problems (N)` / `Changes (N)` tab badges, clickable
-       `WorkspaceProblemDelegate` fix cards, and **Search / Changes / Graph**
-       tabs), **Recent Activity** (with header `SegmentedControl` toggling
-       **Chart | Log** plus an **Activity** dock shortcut), and collapsed
-       card-style `CollapsibleDrawer`s for **Workspace Details** and **Assistant
-       Proposals** (auto-expanding on new proposals).
-     - Right (`40%`): **Recent Projects**, **Game Installations** (leading
-       `WrapFlowLayout` with **Add**, **Detect**, conditional **Import
-       Detected**, **Use**, **Index Assets**, **Remove**, plus its dedicated
-       test-maps checkbox row), and **Releases** — all using deterministic
-       two-line `WorkspaceRowDelegate` rows.
+     - Left (`60%`): **Workspace Hub** with six tabs — **Content** (clickable
+       `CompositionChart` category bar + drag-and-drop file list + split
+       **Incorporate…** button + contextual **Review Credit**), **Save Points**
+       (live **Uncommitted working changes** row + Enter-to-commit inline bar +
+       diff/restore), **Credits** (filter strip + progressive-disclosure inline
+       attribution editor hidden until rows are selected), **Problems**
+       (clickable `WorkspaceProblemDelegate` fix cards), **Search**, and
+       **Links** (Links / Git switcher) — followed by **Recent Activity**
+       (**Chart | Log**) and collapsed card-style `CollapsibleDrawer`s for
+       **Workspace Details** and **Assistant Proposals**.
+     - Right (`40%`): **Workspaces** (segmented **Workspaces | Folders**
+       switcher with **Switch**, **Settings…**, and **More** overflow menu — no
+       duplicate **New** CTA), **Game Installations**, and **Releases**.
+- **Global Status Bar Integration**: Clicking the Workspace chip on the bottom
+  status bar opens a non-blocking `StudioPopover` from any surface for quick
+  save points, asset incorporation, credit review, and 1-click workspace
+  switching, while the adjacent Package chip reports workspace file count
+  instead of repeating the workspace name.
 
 ### 6.2 Levels (Primary 2D/3D Level Editor)
 

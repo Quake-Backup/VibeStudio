@@ -140,7 +140,7 @@ void ApplicationShell::refreshAssetWorkbenchCommands()
 		m_commands->setEnabled(id, packageReady && !selectedWorkbenchAssetPath(mode).isEmpty());
 		if (auto* header = m_pageHeaders.value(int(mode))) {
 			const auto path = header->property("assetViewReady").toBool() ? selectedWorkbenchAssetPath(mode) : QString();
-			const auto package = QFileInfo(packageOpenPath()).fileName();
+			const auto package = openPackageDisplayName();
 			const auto summary = path.isEmpty() ? header->property("assetSummary").toString()
 				: (package.isEmpty() ? tr("Untitled package") : package) + QStringLiteral("  ·  ") + path;
 			if (!summary.isEmpty() && header->subtitleLabel()->fullText() != summary) { header->setSubtitle(summary); }

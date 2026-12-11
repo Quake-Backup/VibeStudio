@@ -374,6 +374,7 @@ void ApplicationShell::codeFileSaved(const QString& path)
 	}
 	// Entity definitions, Levels materials, Materials and the Script Outline (code_build_actions.cpp).
 	noteCodeFileSavedForStudio(path);
+	notifyActiveWorkspaceContentChanged(path);
 	const QString project = m_settings.currentProjectPath();
 	if (!project.isEmpty() && sameCodePath(projectManifestPath(project), path)) {
 		// The dashboard ends by refreshing the context panels itself.

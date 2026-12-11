@@ -3,12 +3,14 @@
 #include "app/audio_editor_dialog.h"
 #include "app/audio_session_dialog.h"
 #include "app/studio_actions.h"
+#include "app/studio_charts.h"
 #include "app/studio_icons.h"
 #include "app/studio_layout.h"
 #include "app/studio_widgets.h"
 #include "app/texture_editor_dialog.h"
 #include "app/workspace_dialogs.h"
 #include "app/workspace_widgets.h"
+#include "core/compiler_profiles.h"
 #include "core/legacy_names.h"
 #include "core/managed_workspace.h"
 #include "core/project_manifest.h"
@@ -31,8 +33,11 @@
 #include <QSignalBlocker>
 #include <QStatusBar>
 #include <QTabWidget>
+#include <QTemporaryDir>
 #include <QTimer>
+#include <QToolButton>
 #include <QUrl>
+#include <QVBoxLayout>
 
 #include <algorithm>
 
@@ -391,8 +396,7 @@ void ApplicationShell::registerManagedWorkspaceCommands()
 	add(QStringLiteral("workspace.reviewCredits"), tr("Review &Credits & Licences"),
 		tr("Open the Credits & Licences tab for the active workspace to review incorporated third-party assets before packaging."),
 		QStringLiteral("book"), [this]() {
-			setMode(StudioMode::Workspace);
-			showWorkspaceHubTab(QStringLiteral("credits"));
+			reviewWorkspaceCreditForPath({});
 		});
 	add(QStringLiteral("workspace.previewCredits"), tr("Preview CREDITS.txt…"),
 		tr("Preview or export the generated CREDITS.txt summary for the active workspace."),
@@ -701,6 +705,68 @@ void ApplicationShell::applyManagedWorkspaceSettings(const ManagedWorkspace& wor
 	if (m_levelMapSnap && s.levelGridSnapSet) {
 		m_levelMapSnap->setChecked(s.levelGridSnap);
 	}
+	// Inherit the workspace's build pipeline & compiler profile (falling back to the target game's
+	// defaults) so the Build surface and Build jump tile immediately reflect the workspace's game.
+	const auto defaultBuildPipelineIdForGame = [](const QString& gameKey) -> QString {
+		const QString key = gameKey.trimmed().toLower();
+		if (key.isEmpty() || key == QLatin1String("custom")) {
+			return {};
+		}
+		if (key == QLatin1String("quake2")) {
+			return QStringLiteral("quake2-full");
+		}
+		if (key == QLatin1String("hexen2")) {
+			return QStringLiteral("hexen2-full");
+		}
+		if (key == QLatin1String("halflife")) {
+			return QStringLiteral("halflife-full");
+		}
+		if (key == QLatin1String("quake")) {
+			return QStringLiteral("quake-full");
+		}
+		switch (gameDefinitionForKey(key).engineFamily) {
+		case GameEngineFamily::IdTech1:
+			return QStringLiteral("doom-zdbsp");
+		case GameEngineFamily::IdTech2:
+			return QStringLiteral("quake-full");
+		case GameEngineFamily::IdTech3:
+			return QStringLiteral("quake3-full");
+		case GameEngineFamily::IdTech4:
+			return QStringLiteral("idtech4-dmap");
+		case GameEngineFamily::Unknown:
+			break;
+		}
+		return {};
+	};
+	if (m_buildPipelineChoice) {
+		int idx = s.compilerProfileId.trimmed().isEmpty() ? -1 : m_buildPipelineChoice->findData(s.compilerProfileId.trimmed());
+		if (idx < 0) {
+			const QString fallbackPipeline = defaultBuildPipelineIdForGame(workspace.gameKey);
+			if (!fallbackPipeline.isEmpty()) {
+				idx = m_buildPipelineChoice->findData(fallbackPipeline);
+			}
+		}
+		if (idx >= 0) {
+			m_buildPipelineChoice->setCurrentIndex(idx);
+		}
+	}
+	if (m_levelMapCompilerProfile) {
+		QString desiredProfile = s.compilerProfileId.trimmed();
+		int idx = desiredProfile.isEmpty() ? -1 : m_levelMapCompilerProfile->findData(desiredProfile);
+		if (idx < 0 && !workspace.gameKey.isEmpty() && workspace.gameKey != QStringLiteral("custom")) {
+			desiredProfile = gameDefinitionForKey(workspace.gameKey).defaultCompilerProfileId;
+			if (!desiredProfile.isEmpty()) {
+				idx = m_levelMapCompilerProfile->findData(desiredProfile);
+			}
+		}
+		if (idx >= 0) {
+			m_levelMapCompilerProfile->setCurrentIndex(idx);
+		}
+	}
+	if (!workspace.standalone && !workspace.installationId.isEmpty() && !workspace.modDirectory.isEmpty()
+		&& m_settings.launchGameDirectory(workspace.installationId).isEmpty()) {
+		m_settings.setLaunchGameDirectory(workspace.installationId, workspace.modDirectory);
+	}
 	// When browsing textures in Levels, turn on workspace/game texture listing if the scope calls for it.
 	if (m_levelAssetScope == WorkspaceAssetScope::WorkspaceOnly || m_levelAssetScope == WorkspaceAssetScope::WorkspaceAndGame
 		|| m_levelAssetScope == WorkspaceAssetScope::GameOnly) {
@@ -792,6 +858,338 @@ void ApplicationShell::reloadActiveWorkspacePackageIfOpen()
 	refreshLevelMapTextures();
 	refreshLevelAssetBrowsers();
 	refreshCodeWorkspaceTree(true);
+}
+
+QString ApplicationShell::openPackageDisplayName() const
+{
+	const QString openPath = packageOpenPath();
+	if (openPath.isEmpty()) {
+		return {};
+	}
+	if (m_activeManagedWorkspace && samePath(openPath, m_activeManagedWorkspace->contentPath)
+		&& !m_activeManagedWorkspace->name.trimmed().isEmpty()) {
+		return m_activeManagedWorkspace->name.trimmed();
+	}
+	return QFileInfo(openPath).fileName();
+}
+
+WorkspaceIncorporateResult ApplicationShell::incorporatePackageEntriesIntoActiveWorkspace(const QStringList& virtualPaths)
+{
+	WorkspaceIncorporateResult result;
+	if (!m_activeManagedWorkspace) {
+		result.error = tr("Create or open a workspace before incorporating package assets.");
+		statusBar()->showMessage(result.error, 5000);
+		return result;
+	}
+	if (!m_packageArchive.isOpen() || !packageViewArchive().isOpen()) {
+		result.error = tr("Open an archive or external folder before incorporating entries.");
+		return result;
+	}
+	if (samePath(packageOpenPath(), m_activeManagedWorkspace->contentPath)) {
+		result.error = tr("These files are already inside the active workspace.");
+		statusBar()->showMessage(result.error, 4000);
+		return result;
+	}
+	QTemporaryDir stageDir;
+	if (!stageDir.isValid()) {
+		result.error = tr("Unable to allocate a temporary staging folder for archive incorporation.");
+		return result;
+	}
+	const QString archiveLabel = QFileInfo(packageOpenPath()).fileName();
+	const PackageArchiveReader& reader = packageViewArchive();
+	QStringList extractedFiles;
+	for (const QString& vpath : virtualPaths) {
+		const PackageVirtualPath normalized = normalizePackageVirtualPath(vpath, false);
+		if (!normalized.isSafe()) {
+			continue;
+		}
+		QByteArray bytes;
+		QString readError;
+		if (!reader.readEntryBytes(normalized.normalizedPath, &bytes, &readError)) {
+			continue;
+		}
+		const QString stagedPath = QDir(stageDir.path()).filePath(normalized.normalizedPath);
+		QDir().mkpath(QFileInfo(stagedPath).absolutePath());
+		QFile out(stagedPath);
+		if (out.open(QIODevice::WriteOnly | QIODevice::Truncate) && out.write(bytes) == bytes.size()) {
+			out.close();
+			extractedFiles << stagedPath;
+		}
+	}
+	if (extractedFiles.isEmpty()) {
+		result.error = tr("No readable file entries were selected to incorporate.");
+		statusBar()->showMessage(result.error, 5000);
+		return result;
+	}
+	WorkspaceIncorporateOptions opts;
+	opts.status = WorkspaceAttributionStatus::NeedsReview;
+	opts.origin = QStringLiteral("incorporated");
+	opts.notes = archiveLabel.isEmpty()
+		? tr("Incorporated from external archive — verify credits and licence before packaging.")
+		: tr("Incorporated from %1 — verify credits and licence before packaging.").arg(archiveLabel);
+	// Pass stageDir as a folder so game-root subfolders (textures/, sound/, models/, ...) preserve their exact virtual paths.
+	return incorporateIntoActiveWorkspace({stageDir.path()}, opts);
+}
+
+void ApplicationShell::incorporateDroppedPathsFromUi(const QStringList& paths)
+{
+	if (!m_activeManagedWorkspace) {
+		statusBar()->showMessage(tr("Create or open a workspace before dropping files to incorporate."), 5000);
+		return;
+	}
+	if (paths.isEmpty()) {
+		return;
+	}
+	IncorporateAssetsDialog dialog(*m_activeManagedWorkspace, paths, {}, this);
+	if (dialog.exec() != QDialog::Accepted) {
+		return;
+	}
+	const WorkspaceIncorporateResult outcome = incorporateIntoActiveWorkspace(paths, dialog.options());
+	if (!outcome.succeeded && outcome.copiedCount == 0 && !outcome.error.isEmpty()) {
+		QMessageBox::warning(this, tr("Incorporate Failed"), outcome.error);
+	}
+}
+
+void ApplicationShell::reviewWorkspaceCreditForPath(const QString& virtualPath)
+{
+	setMode(StudioMode::Workspace);
+	showWorkspaceHubTab(QStringLiteral("credits"));
+	if (!m_activeManagedWorkspace || !m_workspaceCreditsList) {
+		return;
+	}
+	if (m_workspaceCreditsFilter) {
+		if (!virtualPath.isEmpty()) {
+			WorkspaceAttributionLedger ledger;
+			loadWorkspaceAttributions(*m_activeManagedWorkspace, &ledger);
+			const WorkspaceAttributionEntry* entry = ledger.find(virtualPath);
+			const bool isPending = entry && entry->status == WorkspaceAttributionStatus::NeedsReview;
+			m_workspaceCreditsFilter->setCurrentId(isPending ? 0 : 1);
+		} else {
+			m_workspaceCreditsFilter->setCurrentId(0);
+		}
+	}
+	refreshWorkspaceCreditsPanel();
+	bool selectedTarget = false;
+	if (!virtualPath.isEmpty()) {
+		for (int i = 0; i < m_workspaceCreditsList->count(); ++i) {
+			QListWidgetItem* item = m_workspaceCreditsList->item(i);
+			if (item && item->data(Qt::UserRole).toString().compare(virtualPath, Qt::CaseInsensitive) == 0) {
+				m_workspaceCreditsList->setCurrentItem(item);
+				m_workspaceCreditsList->scrollToItem(item);
+				selectedTarget = true;
+				break;
+			}
+		}
+	}
+	if (!selectedTarget && m_workspaceCreditsList->count() > 0) {
+		if (QListWidgetItem* first = m_workspaceCreditsList->item(0); first && first->flags().testFlag(Qt::ItemIsSelectable)) {
+			m_workspaceCreditsList->setCurrentItem(first);
+		}
+	}
+	if (m_workspaceCreditsAuthor && m_workspaceCreditsEditorPanel && m_workspaceCreditsEditorPanel->isVisible()) {
+		m_workspaceCreditsAuthor->setFocus();
+	}
+}
+
+void ApplicationShell::notifyActiveWorkspaceContentChanged(const QString& touchedPath)
+{
+	if (!m_activeManagedWorkspace) {
+		return;
+	}
+	if (!touchedPath.isEmpty()) {
+		const QString cleanRoot = QDir::cleanPath(QFileInfo(m_activeManagedWorkspace->contentPath).absoluteFilePath());
+		const QString cleanTouched = QDir::cleanPath(QFileInfo(touchedPath).absoluteFilePath());
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
+		const bool inside = cleanTouched.startsWith(cleanRoot + QLatin1Char('/'), Qt::CaseInsensitive)
+			|| cleanTouched.compare(cleanRoot, Qt::CaseInsensitive) == 0;
+#else
+		const bool inside = cleanTouched.startsWith(cleanRoot + QLatin1Char('/')) || cleanTouched == cleanRoot;
+#endif
+		if (!inside) {
+			return;
+		}
+	}
+	m_activeManagedWorkspace->updatedUtc = QDateTime::currentDateTimeUtc();
+	scheduleManagedWorkspaceAutoSave();
+	reloadActiveWorkspacePackageIfOpen();
+	refreshWorkspaceDashboard();
+	refreshManagedWorkspacePanels();
+	refreshSurfaceStates();
+	scheduleStatusChipRefresh();
+}
+
+void ApplicationShell::populateWorkspaceSwitcherContainer(QWidget* container, StudioPopover* popover)
+{
+	if (!container) {
+		return;
+	}
+	auto* layout = qobject_cast<QVBoxLayout*>(container->layout());
+	if (!layout) {
+		return;
+	}
+	while (QLayoutItem* child = layout->takeAt(0)) {
+		if (QWidget* w = child->widget()) {
+			w->deleteLater();
+		}
+		delete child;
+	}
+	const QVector<ManagedWorkspace> workspaces = listManagedWorkspaces();
+	const QString activeId = activeManagedWorkspaceId();
+	QVector<ManagedWorkspace> others;
+	for (const ManagedWorkspace& ws : workspaces) {
+		if (ws.id != activeId) {
+			others.push_back(ws);
+		}
+	}
+	if (others.isEmpty()) {
+		container->setVisible(false);
+		return;
+	}
+	container->setVisible(true);
+	auto* heading = new QLabel(tr("Switch Workspace"), container);
+	heading->setObjectName(QStringLiteral("popoverSectionTitle"));
+	heading->setProperty("secondary", true);
+	layout->addWidget(heading);
+
+	const int limit = std::min<int>(int(others.size()), 6);
+	for (int i = 0; i < limit; ++i) {
+		const ManagedWorkspace& ws = others.at(i);
+		const QString gameName = ws.gameKey.isEmpty() || ws.gameKey == QStringLiteral("custom")
+			? tr("Custom")
+			: gameDefinitionForKey(ws.gameKey).displayName;
+		auto* btn = createButton(tr("%1 · %2").arg(ws.name, gameName), QStringLiteral("home"), QStringLiteral("ghost"));
+		btn->setToolTip(tr("Switch to %1 (%2) and resume its tabs and settings.").arg(ws.name, gameName));
+		const QString targetId = ws.id;
+		connect(btn, &QPushButton::clicked, this, [this, targetId, popover]() {
+			if (popover) {
+				popover->hide();
+			}
+			QString error;
+			if (!openManagedWorkspace(targetId, &error)) {
+				QMessageBox::warning(this, tr("Workspace Open Failed"), error);
+			}
+		});
+		layout->addWidget(btn);
+	}
+}
+
+void ApplicationShell::showStatusWorkspacePopover()
+{
+	if (!m_projectChip) {
+		setMode(StudioMode::Workspace);
+		return;
+	}
+	if (!m_statusWorkspacePopover) {
+		m_statusWorkspacePopover = new StudioPopover(this);
+		m_statusWorkspacePopover->setObjectName(QStringLiteral("statusWorkspacePopover"));
+		m_statusWorkspacePopover->setAccessibleName(tr("Workspace quick switcher and actions"));
+		m_statusWorkspacePopover->setMinimumWidth(320);
+		m_statusWorkspaceBody = new QWidget(m_statusWorkspacePopover);
+		auto* bodyLayout = new QVBoxLayout(m_statusWorkspaceBody);
+		bodyLayout->setContentsMargins(0, 0, 0, 0);
+		bodyLayout->setSpacing(6);
+		m_statusWorkspacePopover->contentLayout()->addWidget(m_statusWorkspaceBody);
+	}
+	if (m_statusWorkspacePopover->isVisible()) {
+		m_statusWorkspacePopover->hide();
+		return;
+	}
+	auto* bodyLayout = qobject_cast<QVBoxLayout*>(m_statusWorkspaceBody->layout());
+	while (QLayoutItem* child = bodyLayout->takeAt(0)) {
+		if (QWidget* w = child->widget()) {
+			w->deleteLater();
+		}
+		delete child;
+	}
+
+	if (m_activeManagedWorkspace) {
+		const ManagedWorkspace& ws = *m_activeManagedWorkspace;
+		const QString gameName = ws.gameKey.isEmpty() || ws.gameKey == QStringLiteral("custom")
+			? tr("Custom")
+			: gameDefinitionForKey(ws.gameKey).displayName;
+		const WorkspaceWorkingDiff diff = computeWorkspaceWorkingDiff(ws);
+		WorkspaceAttributionLedger ledger;
+		loadWorkspaceAttributions(ws, &ledger);
+		const int pendingCredits = ledger.needsReviewCount();
+
+		auto* title = new QLabel(tr("%1 · %2%3").arg(ws.name, gameName, ws.standalone ? tr(" (Standalone)") : QString()), m_statusWorkspaceBody);
+		title->setObjectName(QStringLiteral("popoverSectionTitle"));
+		bodyLayout->addWidget(title);
+
+		QStringList statusBits;
+		statusBits << tr("%n file(s)", nullptr, diff.totalFileCount);
+		statusBits << (diff.isDirty()
+			? tr("%n unsaved change(s)", nullptr, int(diff.changes.size()))
+			: tr("Clean save point"));
+		if (pendingCredits > 0) {
+			statusBits << tr("%n need credits", nullptr, pendingCredits);
+		}
+		auto* detail = new QLabel(statusBits.join(QStringLiteral("  ·  ")), m_statusWorkspaceBody);
+		detail->setProperty("secondary", true);
+		detail->setWordWrap(true);
+		bodyLayout->addWidget(detail);
+
+		auto* actionsRow = new QWidget(m_statusWorkspaceBody);
+		auto* flow = new WrapFlowLayout(actionsRow, 6, 6);
+		flow->setContentsMargins(0, 2, 0, 2);
+
+		auto* savePtBtn = createButton(diff.isDirty() ? tr("Save Point (%1)").arg(diff.changes.size()) : tr("Save Point"),
+			QStringLiteral("history"), diff.isDirty() ? QStringLiteral("primary") : QString());
+		connect(savePtBtn, &QPushButton::clicked, this, [this]() {
+			m_statusWorkspacePopover->hide();
+			createSavePointFromUi();
+		});
+		flow->addWidget(savePtBtn);
+
+		auto* incBtn = createButton(tr("Incorporate…"), QStringLiteral("import"), QStringLiteral("ghost"));
+		connect(incBtn, &QPushButton::clicked, this, [this]() {
+			m_statusWorkspacePopover->hide();
+			incorporateFilesFromUi();
+		});
+		flow->addWidget(incBtn);
+
+		if (pendingCredits > 0) {
+			auto* creditsBtn = createButton(tr("Review Credits (%1)").arg(pendingCredits), QStringLiteral("book"), QStringLiteral("ghost"));
+			connect(creditsBtn, &QPushButton::clicked, this, [this]() {
+				m_statusWorkspacePopover->hide();
+				reviewWorkspaceCreditForPath({});
+			});
+			flow->addWidget(creditsBtn);
+		}
+
+		auto* hubBtn = createButton(tr("Workspace Hub"), QStringLiteral("home"), QStringLiteral("ghost"));
+		connect(hubBtn, &QPushButton::clicked, this, [this]() {
+			m_statusWorkspacePopover->hide();
+			setMode(StudioMode::Workspace);
+		});
+		flow->addWidget(hubBtn);
+		bodyLayout->addWidget(actionsRow);
+	} else {
+		auto* title = new QLabel(tr("Workspaces"), m_statusWorkspaceBody);
+		title->setObjectName(QStringLiteral("popoverSectionTitle"));
+		bodyLayout->addWidget(title);
+
+		auto* newBtn = createButton(tr("New Workspace…"), QStringLiteral("plus"), QStringLiteral("primary"));
+		connect(newBtn, &QPushButton::clicked, this, [this]() {
+			m_statusWorkspacePopover->hide();
+			createManagedWorkspaceFromUi();
+		});
+		bodyLayout->addWidget(newBtn);
+	}
+
+	auto* switchHost = new QWidget(m_statusWorkspaceBody);
+	auto* switchLayout = new QVBoxLayout(switchHost);
+	switchLayout->setContentsMargins(0, 4, 0, 0);
+	switchLayout->setSpacing(4);
+	populateWorkspaceSwitcherContainer(switchHost, m_statusWorkspacePopover);
+	if (!switchHost->isHidden()) {
+		bodyLayout->addWidget(createDivider(Qt::Horizontal));
+		bodyLayout->addWidget(switchHost);
+	} else {
+		delete switchHost;
+	}
+
+	m_statusWorkspacePopover->showAnchoredTo(m_projectChip);
 }
 
 WorkspaceIncorporateResult ApplicationShell::incorporateIntoActiveWorkspace(const QStringList& sourcePaths,
@@ -1165,7 +1563,7 @@ void ApplicationShell::inspectSavePointDiffFromUi()
 	}
 	const QListWidgetItem* item = m_workspaceSavePointsList ? m_workspaceSavePointsList->currentItem() : nullptr;
 	const QString snapId = item ? item->data(Qt::UserRole).toString() : QString();
-	if (snapId.isEmpty()) {
+	if (snapId.isEmpty() || snapId == QLatin1String("__working__")) {
 		const WorkspaceWorkingDiff diff = computeWorkspaceWorkingDiff(*m_activeManagedWorkspace);
 		SavePointDiffDialog dialog(tr("Working Changes — %1").arg(m_activeManagedWorkspace->name),
 			diff.isDirty()
@@ -1216,7 +1614,7 @@ void ApplicationShell::restoreSelectedSavePointFromUi()
 	}
 	const QString snapId = m_workspaceSavePointsList->currentItem()->data(Qt::UserRole).toString();
 	const QString label = m_workspaceSavePointsList->currentItem()->data(WorkspaceItemRole::Title).toString();
-	if (snapId.isEmpty()) {
+	if (snapId.isEmpty() || snapId == QLatin1String("__working__")) {
 		return;
 	}
 	const auto answer = QMessageBox::question(this, tr("Restore Save Point"),
@@ -1239,7 +1637,7 @@ void ApplicationShell::deleteSelectedSavePointFromUi()
 	}
 	const QString snapId = m_workspaceSavePointsList->currentItem()->data(Qt::UserRole).toString();
 	const QString label = m_workspaceSavePointsList->currentItem()->data(WorkspaceItemRole::Title).toString();
-	if (snapId.isEmpty()) {
+	if (snapId.isEmpty() || snapId == QLatin1String("__working__")) {
 		return;
 	}
 	if (!confirmDestructiveAction(tr("Delete Save Point"),
@@ -1397,12 +1795,16 @@ void ApplicationShell::refreshManagedWorkspaceList()
 		auto* empty = new QListWidgetItem(tr("No workspaces yet. Click New Workspace… to create one."), m_managedWorkspacesList);
 		empty->setFlags(Qt::NoItemFlags);
 	}
-	const bool hasSelected = m_managedWorkspacesList->currentItem()
-		&& m_managedWorkspacesList->currentItem()->flags().testFlag(Qt::ItemIsSelectable);
-	if (m_openManagedWorkspaceBtn) { m_openManagedWorkspaceBtn->setEnabled(hasSelected); }
+	const QListWidgetItem* cur = m_managedWorkspacesList->currentItem();
+	const QString selectedId = cur ? cur->data(Qt::UserRole).toString() : QString();
+	const bool hasSelected = cur && cur->flags().testFlag(Qt::ItemIsSelectable) && !selectedId.isEmpty();
+	const bool isAlreadyActive = hasSelected && m_activeManagedWorkspace && m_activeManagedWorkspace->id == selectedId;
+	if (m_openManagedWorkspaceBtn) { m_openManagedWorkspaceBtn->setEnabled(hasSelected && !isAlreadyActive); }
 	if (m_editManagedWorkspaceBtn) { m_editManagedWorkspaceBtn->setEnabled(m_activeManagedWorkspace.has_value()); }
-	if (m_duplicateManagedWorkspaceBtn) { m_duplicateManagedWorkspaceBtn->setEnabled(hasSelected); }
-	if (m_deleteManagedWorkspaceBtn) { m_deleteManagedWorkspaceBtn->setEnabled(hasSelected); }
+	if (m_moreManagedWorkspaceBtn) { m_moreManagedWorkspaceBtn->setEnabled(hasSelected); }
+	if (m_duplicateManagedWorkspaceAction) { m_duplicateManagedWorkspaceAction->setEnabled(hasSelected); }
+	if (m_revealManagedWorkspaceAction) { m_revealManagedWorkspaceAction->setEnabled(hasSelected); }
+	if (m_deleteManagedWorkspaceAction) { m_deleteManagedWorkspaceAction->setEnabled(hasSelected); }
 	fitWorkspaceLists();
 }
 
@@ -1415,12 +1817,19 @@ void ApplicationShell::refreshWorkspaceContentPanel()
 	m_workspaceContentList->clear();
 	const bool active = m_activeManagedWorkspace.has_value();
 	if (m_workspaceContentIncorporateBtn) { m_workspaceContentIncorporateBtn->setEnabled(active); }
-	if (m_workspaceContentIncorporateFolderBtn) { m_workspaceContentIncorporateFolderBtn->setEnabled(active); }
 	if (!active) {
+		if (m_workspaceContentChart) {
+			m_workspaceContentChart->clear();
+			m_workspaceContentChart->setVisible(false);
+		}
 		auto* empty = new QListWidgetItem(tr("Create or open a workspace to manage maps, textures, models, sounds, and scripts here."),
 			m_workspaceContentList);
 		empty->setFlags(Qt::NoItemFlags);
 		if (m_workspaceContentOpenBtn) { m_workspaceContentOpenBtn->setEnabled(false); }
+		if (m_workspaceContentReviewCreditBtn) {
+			m_workspaceContentReviewCreditBtn->setVisible(false);
+			m_workspaceContentReviewCreditBtn->setEnabled(false);
+		}
 		if (m_workspaceContentRemoveBtn) { m_workspaceContentRemoveBtn->setEnabled(false); }
 		return;
 	}
@@ -1429,6 +1838,62 @@ void ApplicationShell::refreshWorkspaceContentPanel()
 	const QString categoryFilter = m_workspaceContentCategory ? m_workspaceContentCategory->currentData().toString() : QString();
 	const QVector<WorkspaceContentEntry> entries = listManagedWorkspaceContent(*m_activeManagedWorkspace);
 	const QLocale locale;
+
+	// Build purposeful visual composition bar (click any slice to filter by asset category).
+	if (m_workspaceContentChart) {
+		struct CategoryTotals {
+			QString id;
+			QString label;
+			int count = 0;
+			qint64 bytes = 0;
+			int pattern = 0;
+		};
+		QVector<CategoryTotals> buckets {
+			{QStringLiteral("map"), tr("Maps"), 0, 0, 0},
+			{QStringLiteral("texture"), tr("Textures"), 0, 0, 1},
+			{QStringLiteral("model"), tr("Models"), 0, 0, 2},
+			{QStringLiteral("sound"), tr("Sounds"), 0, 0, 3},
+			{QStringLiteral("script"), tr("Scripts"), 0, 0, 4},
+			{QStringLiteral("prefab"), tr("Prefabs"), 0, 0, 5},
+			{QStringLiteral("other"), tr("Other"), 0, 0, 6},
+		};
+		qint64 totalBytes = 0;
+		for (const WorkspaceContentEntry& entry : entries) {
+			totalBytes += entry.sizeBytes;
+			bool matched = false;
+			for (CategoryTotals& bucket : buckets) {
+				if (bucket.id == entry.category) {
+					++bucket.count;
+					bucket.bytes += entry.sizeBytes;
+					matched = true;
+					break;
+				}
+			}
+			if (!matched) {
+				++buckets.last().count;
+				buckets.last().bytes += entry.sizeBytes;
+			}
+		}
+		QVector<StudioChartSlice> slices;
+		for (const CategoryTotals& bucket : buckets) {
+			if (bucket.count == 0) {
+				continue;
+			}
+			StudioChartSlice slice;
+			slice.id = bucket.id;
+			slice.label = bucket.label;
+			slice.value = static_cast<double>(std::max<qint64>(1, bucket.bytes));
+			slice.valueText = tr("%1 (%2)").arg(bucket.count).arg(locale.formattedDataSize(bucket.bytes));
+			slice.detail = tr("Click to filter workspace content to %1.").arg(bucket.label);
+			slice.state = categoryFilter == bucket.id ? OperationState::Running : OperationState::Completed;
+			slice.patternIndex = bucket.pattern;
+			slices.push_back(slice);
+		}
+		m_workspaceContentChart->setTitle(tr("%n workspace file(s) · %1", nullptr, int(entries.size())).arg(locale.formattedDataSize(totalBytes)));
+		m_workspaceContentChart->setSlices(slices);
+		m_workspaceContentChart->setVisible(!slices.isEmpty());
+	}
+
 	int shown = 0;
 	for (const WorkspaceContentEntry& entry : entries) {
 		if (!categoryFilter.isEmpty() && entry.category != categoryFilter) {
@@ -1439,16 +1904,18 @@ void ApplicationShell::refreshWorkspaceContentPanel()
 			&& !entry.attributionLicense.toCaseFolded().contains(needle)) {
 			continue;
 		}
+		const bool needsReview = entry.attributionStatus == WorkspaceAttributionStatus::NeedsReview;
 		auto* item = new QListWidgetItem(studioIcon(categoryIconName(entry.category),
-			entry.attributionStatus == WorkspaceAttributionStatus::NeedsReview ? StudioIconTone::Warning : StudioIconTone::Muted),
+			needsReview ? StudioIconTone::Warning : StudioIconTone::Muted),
 			entry.virtualPath, m_workspaceContentList);
 		item->setData(Qt::UserRole, entry.virtualPath);
 		item->setData(Qt::UserRole + 1, entry.absolutePath);
+		item->setData(Qt::UserRole + 2, needsReview);
 		item->setData(WorkspaceItemRole::Title, QFileInfo(entry.virtualPath).fileName());
 		item->setData(WorkspaceItemRole::Detail, entry.virtualPath);
 		item->setData(WorkspaceItemRole::MiddleElideDetail, true);
 		item->setData(WorkspaceItemRole::TrailingMeta, locale.formattedDataSize(entry.sizeBytes));
-		if (entry.hasExplicitAttribution || entry.attributionStatus == WorkspaceAttributionStatus::NeedsReview) {
+		if (entry.hasExplicitAttribution || needsReview) {
 			item->setData(WorkspaceItemRole::BadgeText, workspaceAttributionStatusDisplayName(entry.attributionStatus));
 			item->setData(WorkspaceItemRole::BadgeState, attributionBadgeState(entry.attributionStatus));
 		}
@@ -1462,12 +1929,16 @@ void ApplicationShell::refreshWorkspaceContentPanel()
 	}
 	if (shown == 0) {
 		auto* empty = new QListWidgetItem(entries.isEmpty()
-				? tr("Workspace content is empty. Use Incorporate Files… or create a new map to start adding content.")
+				? tr("Workspace content is empty. Drop files here, click Incorporate…, or create a new map.")
 				: tr("No workspace files match the current filter."),
 			m_workspaceContentList);
 		empty->setFlags(Qt::NoItemFlags);
 	}
 	if (m_workspaceContentOpenBtn) { m_workspaceContentOpenBtn->setEnabled(false); }
+	if (m_workspaceContentReviewCreditBtn) {
+		m_workspaceContentReviewCreditBtn->setVisible(false);
+		m_workspaceContentReviewCreditBtn->setEnabled(false);
+	}
 	if (m_workspaceContentRemoveBtn) { m_workspaceContentRemoveBtn->setEnabled(false); }
 }
 
@@ -1483,7 +1954,21 @@ void ApplicationShell::refreshWorkspaceSavePointsPanel()
 	if (m_workspaceSavePointMessage) { m_workspaceSavePointMessage->setEnabled(active); }
 	if (m_workspaceSavePointTag) { m_workspaceSavePointTag->setEnabled(active); }
 	if (m_workspaceDiffSavePointBtn) { m_workspaceDiffSavePointBtn->setEnabled(active); }
+	const auto updateSavePointsTabTitle = [this](int dirtyCount) {
+		if (!m_workspaceContextTabs) {
+			return;
+		}
+		for (int i = 0; i < m_workspaceContextTabs->count(); ++i) {
+			if (QWidget* w = m_workspaceContextTabs->widget(i); w && w->property("workspaceTabId").toString() == QLatin1String("snapshots")) {
+				m_workspaceContextTabs->setTabText(i, dirtyCount > 0
+					? tr("Save Points (%1)").arg(dirtyCount)
+					: tr("Save Points"));
+				break;
+			}
+		}
+	};
 	if (!active) {
+		updateSavePointsTabTitle(0);
 		if (m_workspaceWorkingStatus) {
 			m_workspaceWorkingStatus->setText(tr("Open a workspace to record Git-like save points and restore earlier versions."));
 		}
@@ -1495,6 +1980,7 @@ void ApplicationShell::refreshWorkspaceSavePointsPanel()
 	}
 
 	const WorkspaceWorkingDiff diff = computeWorkspaceWorkingDiff(*m_activeManagedWorkspace);
+	updateSavePointsTabTitle(int(diff.changes.size()));
 	if (m_workspaceWorkingStatus) {
 		if (diff.isDirty()) {
 			m_workspaceWorkingStatus->setText(tr("Working changes since %1: +%2 added, ~%3 modified, -%4 removed (%5 total files).")
@@ -1504,6 +1990,17 @@ void ApplicationShell::refreshWorkspaceSavePointsPanel()
 			m_workspaceWorkingStatus->setText(tr("Clean — all %n workspace file(s) match save point %1.", nullptr, diff.totalFileCount)
 				.arg(diff.baseSnapshotId.isEmpty() ? tr("(initial)") : diff.baseSnapshotId));
 		}
+	}
+	if (diff.isDirty()) {
+		auto* workingItem = new QListWidgetItem(studioIcon(QStringLiteral("edit"), StudioIconTone::Warning),
+			tr("Uncommitted working changes"), m_workspaceSavePointsList);
+		workingItem->setData(Qt::UserRole, QStringLiteral("__working__"));
+		workingItem->setData(WorkspaceItemRole::Title, tr("Uncommitted working changes"));
+		workingItem->setData(WorkspaceItemRole::Detail, tr("+%1 added · ~%2 modified · -%3 removed · activate to inspect diff")
+			.arg(diff.addedCount()).arg(diff.modifiedCount()).arg(diff.removedCount()));
+		workingItem->setData(WorkspaceItemRole::BadgeText, tr("Modified"));
+		workingItem->setData(WorkspaceItemRole::BadgeState, QStringLiteral("warning"));
+		workingItem->setToolTip(tr("Activate to inspect uncommitted file changes against %1.").arg(diff.baseSnapshotId));
 	}
 
 	QVector<WorkspaceSnapshot> snapshots;
@@ -1532,8 +2029,8 @@ void ApplicationShell::refreshWorkspaceSavePointsPanel()
 		}
 		item->setToolTip(tr("%1 (%2)\n%3").arg(snap.message, snap.id, locale.toString(snap.createdUtc.toLocalTime(), QLocale::LongFormat)));
 	}
-	if (snapshots.isEmpty()) {
-		auto* empty = new QListWidgetItem(tr("No save points yet. Enter a description above and click Create Save Point."), m_workspaceSavePointsList);
+	if (snapshots.isEmpty() && !diff.isDirty()) {
+		auto* empty = new QListWidgetItem(tr("No save points yet. Enter a description above and press Enter."), m_workspaceSavePointsList);
 		empty->setFlags(Qt::NoItemFlags);
 	}
 	if (m_workspaceRestoreSavePointBtn) { m_workspaceRestoreSavePointBtn->setEnabled(false); }
@@ -1550,6 +2047,7 @@ void ApplicationShell::refreshWorkspaceCreditsPanel()
 	const bool active = m_activeManagedWorkspace.has_value();
 	if (m_workspaceCreditsPreviewBtn) { m_workspaceCreditsPreviewBtn->setEnabled(active); }
 	if (!active) {
+		if (m_workspaceCreditsSummary) { m_workspaceCreditsSummary->setVisible(false); }
 		auto* empty = new QListWidgetItem(tr("Open a workspace to track credits and licences for incorporated third-party assets."),
 			m_workspaceCreditsList);
 		empty->setFlags(Qt::NoItemFlags);
@@ -1561,6 +2059,22 @@ void ApplicationShell::refreshWorkspaceCreditsPanel()
 	const QVector<WorkspaceContentEntry> entries = listManagedWorkspaceContent(*m_activeManagedWorkspace);
 	WorkspaceAttributionLedger ledger;
 	loadWorkspaceAttributions(*m_activeManagedWorkspace, &ledger);
+
+	int pendingCount = 0;
+	int verifiedCount = 0;
+	int originalCount = 0;
+	for (const WorkspaceContentEntry& entry : entries) {
+		const WorkspaceAttributionEntry* attr = ledger.find(entry.virtualPath);
+		const WorkspaceAttributionStatus status = attr ? attr->status : WorkspaceAttributionStatus::Original;
+		if (status == WorkspaceAttributionStatus::NeedsReview) { ++pendingCount; }
+		else if (status == WorkspaceAttributionStatus::Verified) { ++verifiedCount; }
+		else { ++originalCount; }
+	}
+	if (m_workspaceCreditsSummary) {
+		m_workspaceCreditsSummary->setText(tr("%1 awaiting review · %2 verified · %3 original · select rows to edit attribution")
+			.arg(pendingCount).arg(verifiedCount).arg(originalCount));
+		m_workspaceCreditsSummary->setVisible(true);
+	}
 
 	int shown = 0;
 	for (const WorkspaceContentEntry& entry : entries) {
@@ -1619,14 +2133,16 @@ void ApplicationShell::populateCreditsEditorFromSelection()
 	const QScopedValueRollback<bool> guard(m_updatingCreditsEditor, true);
 	const bool active = m_activeManagedWorkspace.has_value();
 	const QList<QListWidgetItem*> selected = m_workspaceCreditsList ? m_workspaceCreditsList->selectedItems() : QList<QListWidgetItem*> {};
-	bool hasSelectable = false;
-	QString firstPath;
+	QStringList selectedPaths;
 	for (const QListWidgetItem* item : selected) {
-		if (!item->data(Qt::UserRole).toString().isEmpty()) {
-			hasSelectable = true;
-			firstPath = item->data(Qt::UserRole).toString();
-			break;
+		const QString path = item->data(Qt::UserRole).toString();
+		if (!path.isEmpty()) {
+			selectedPaths << path;
 		}
+	}
+	const bool hasSelectable = !selectedPaths.isEmpty();
+	if (m_workspaceCreditsEditorPanel) {
+		m_workspaceCreditsEditorPanel->setVisible(active && hasSelectable);
 	}
 	for (QWidget* w : QVector<QWidget*> {m_workspaceCreditsAuthor, m_workspaceCreditsLicense, m_workspaceCreditsUrl, m_workspaceCreditsNotes,
 			 m_workspaceCreditsMarkVerifiedBtn, m_workspaceCreditsMarkOriginalBtn, m_workspaceCreditsMarkPendingBtn}) {
@@ -1635,11 +2151,18 @@ void ApplicationShell::populateCreditsEditorFromSelection()
 		}
 	}
 	if (!active || !hasSelectable) {
+		if (m_workspaceCreditsSelectionLabel) { m_workspaceCreditsSelectionLabel->clear(); }
 		if (m_workspaceCreditsAuthor) { m_workspaceCreditsAuthor->clear(); }
 		if (m_workspaceCreditsLicense) { m_workspaceCreditsLicense->setCurrentText(QString()); }
 		if (m_workspaceCreditsUrl) { m_workspaceCreditsUrl->clear(); }
 		if (m_workspaceCreditsNotes) { m_workspaceCreditsNotes->clear(); }
 		return;
+	}
+	const QString firstPath = selectedPaths.first();
+	if (m_workspaceCreditsSelectionLabel) {
+		m_workspaceCreditsSelectionLabel->setText(selectedPaths.size() == 1
+			? tr("Editing %1").arg(firstPath)
+			: tr("Batch editing %n selected file(s)", nullptr, int(selectedPaths.size())));
 	}
 	WorkspaceAttributionLedger ledger;
 	loadWorkspaceAttributions(*m_activeManagedWorkspace, &ledger);

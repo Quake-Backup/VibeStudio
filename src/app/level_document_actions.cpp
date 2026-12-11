@@ -129,6 +129,9 @@ bool ApplicationShell::createLevelDocument(const LevelMapCreateRequest& request,
 void ApplicationShell::newLevelMapFromUi()
 {
 	NewLevelMapDialog dialog(this);
+	if (m_activeManagedWorkspace && !m_activeManagedWorkspace->gamePackId.isEmpty()) {
+		dialog.setInitialPacks(m_activeManagedWorkspace->gamePackId, m_activeManagedWorkspace->modPackIds);
+	}
 	if (dialog.exec() != QDialog::Accepted) {
 		return;
 	}
@@ -276,6 +279,7 @@ bool ApplicationShell::saveLevelDocument(const QString& path, bool overwrite, QS
 				   report.warnings);
 	refreshLevelMapWorkbench();
 	refreshSurfaceStates();
+	notifyActiveWorkspaceContentChanged(report.outputPath);
 	statusBar()->showMessage(m_levelBookmarkError.isEmpty() ? tr("Saved %1").arg(QDir::toNativeSeparators(report.outputPath))
 		: tr("Map saved. Saved views need attention: %1").arg(m_levelBookmarkError));
 	return true;
@@ -301,6 +305,11 @@ bool ApplicationShell::saveLevelMapAsFromUi()
 	const QString suffix = m_levelMapDocument.format == LevelMapFormat::DoomWad ? QStringLiteral("wad") : QStringLiteral("map");
 	QString directory =
 		m_levelMapDocument.sourcePath.isEmpty() ? m_settings.currentProjectPath() : QFileInfo(m_levelMapDocument.sourcePath).absolutePath();
+	if (m_levelMapDocument.sourcePath.isEmpty() && m_activeManagedWorkspace && !m_activeManagedWorkspace->contentPath.isEmpty()) {
+		const QString mapsDir = QDir(m_activeManagedWorkspace->contentPath).filePath(QStringLiteral("maps"));
+		QDir().mkpath(mapsDir);
+		directory = mapsDir;
+	}
 	if (isTemporaryPackageCopyPath(directory, m_sessionCopies.get())) {
 		const QString packageDirectory = m_packageArchive.isOpen() && !m_packageArchive.sourcePath().isEmpty()
 			? QFileInfo(m_packageArchive.sourcePath()).absolutePath() : QString();

@@ -53,9 +53,13 @@ Level asset scope, and AI-free mode) are automatically saved into
 
 ### Incorporating content, credits, and licences
 
-Use **Incorporate Files…** or **Incorporate Folder…** on the Workspace page (or
-the inline **Incorporate** buttons inside the Level Editor's Textures, Models,
-Sounds, and Prefabs sidebars, or `slopstudio --cli workspace incorporate`):
+Use **Incorporate…** (**Incorporate Files…** or **Incorporate Folder…**) on the
+Workspace **Content** tab, drag and drop external files or folders directly onto
+the **Content** list, use **Incorporate into `<Workspace>`** from the context
+menu in **Packages**, **Textures**, **Models**, or **Audio** when browsing an
+external archive, or click the inline **Incorporate** triggers in the Level
+Editor's Textures, Models, Sounds, and Prefabs sidebars (or run
+`slopstudio --cli workspace incorporate`):
 
 - External files are copied into `content/` and routed automatically by asset
   category (`textures/`, `sound/`, `models/`, `maps/`, `scripts/`, `prefabs/`),
@@ -100,6 +104,18 @@ compact **Asset Source** filter persisted per workspace:
   and highlighting unverified third-party textures.
 - **Game Content Only**: lists retail game packages only (hidden when
   **Standalone** is enabled).
+- **Release & cross-surface sync**: saving maps (`content/maps/`) or scripts
+  inside a workspace automatically refreshes the Workspace **Content** composition
+  chart, **Save Points** working-change indicator, and status bar. Creating a
+  new map (**File → New Map…**) pre-selects the workspace's game and mod packs,
+  opening a workspace selects its target game's compiler profile on **Build**,
+  and clicking an `attribution-review` advisory inside **Package and Release**
+  jumps directly to Workspace **Credits** for that asset.
+- **Global status-bar quick switcher**: clicking the workspace chip in the
+  bottom status bar from any work surface opens a non-blocking popover showing
+  file counts, working-change count, pending credits, **Save Point**,
+  **Incorporate…**, **Review Credits**, and one-click switching between managed
+  workspaces.
 
 ### Managed workspace CLI
 

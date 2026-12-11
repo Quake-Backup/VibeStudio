@@ -1,5 +1,8 @@
 #include "app/application_shell.h"
+#include "app/level_document_dialog.h"
+#include "app/studio_charts.h"
 #include "app/studio_theme.h"
+#include "app/studio_widgets.h"
 #include "app/workspace_widgets.h"
 #include "core/level_map.h"
 #include "core/managed_workspace.h"
@@ -8,6 +11,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QBuffer>
+#include <QComboBox>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -15,6 +19,8 @@
 #include <QImage>
 #include <QListWidget>
 #include <QMenu>
+#include <QPainter>
+#include <QPushButton>
 #include <QStackedWidget>
 #include <QTabWidget>
 #include <QTemporaryDir>
@@ -288,13 +294,21 @@ int main(int argc, char** argv)
 		QByteArrayLiteral("CC-BY-4.0 Industrial Foundry Pack by Alex K.\n")), "write external LICENSE.txt");
 
 	const QString captureRoot = qEnvironmentVariable("SLOPSTUDIO_TEST_CAPTURE_ROOT");
-	const auto captureFrame = [&](ApplicationShell& shell, const QString& fileName) {
+	const auto captureFrame = [&](ApplicationShell& shell, const QString& fileName, QWidget* overlayPopup = nullptr) {
 		if (captureRoot.isEmpty()) {
 			return;
 		}
 		QDir().mkpath(captureRoot);
 		settle(10);
-		shell.grab().save(QDir(captureRoot).filePath(fileName));
+		QPixmap frame = shell.grab();
+		if (overlayPopup && overlayPopup->isVisible()) {
+			const QPixmap popupPix = overlayPopup->grab();
+			const QPoint offset = shell.mapFromGlobal(overlayPopup->pos());
+			QPainter painter(&frame);
+			painter.drawPixmap(offset, popupPix);
+			painter.end();
+		}
+		frame.save(QDir(captureRoot).filePath(fileName));
 	};
 
 	QString createdWorkspaceId;
@@ -306,7 +320,15 @@ int main(int argc, char** argv)
 		shell.show();
 		settle();
 
-		// 2. Create and activate an isolated managed workspace bound to the Quake II installation
+		// Also create a second workspace so quick-switchers display multiple workspaces.
+		WorkspaceCreateRequest secondReq;
+		secondReq.name = QStringLiteral("Cryo Depot");
+		secondReq.installationId = q2Install.id;
+		secondReq.createInitialSavePoint = true;
+		QString error;
+		expect(shell.createManagedWorkspaceFromRequest(secondReq, &error), "create secondary managed workspace", error);
+
+		// 2. Create and activate primary isolated managed workspace bound to the Quake II installation
 		WorkspaceCreateRequest req;
 		req.name = QStringLiteral("Iron Foundry");
 		req.description = QStringLiteral("Single-player Quake II industrial campaign episode.");
@@ -315,16 +337,30 @@ int main(int argc, char** argv)
 		req.standalone = false;
 		req.createInitialSavePoint = true;
 
-		QString error;
 		expect(shell.createManagedWorkspaceFromRequest(req, &error), "create & open managed workspace in shell", error);
 		expect(shell.hasActiveManagedWorkspace(), "active managed workspace set");
 		expect(shell.activeManagedWorkspace()->gameKey == QStringLiteral("quake2")
 				&& shell.activeManagedWorkspace()->gamePackId == QStringLiteral("quake2"),
 			"workspace inherits Quake II game pack");
+		expect(shell.openPackageDisplayName() == QStringLiteral("Iron Foundry"),
+			"mounted workspace package uses workspace display name instead of 'content'", shell.openPackageDisplayName());
+		if (auto* pipelineChoice = shell.findChild<QComboBox*>(QStringLiteral("buildPipelineChoice"))) {
+			expect(pipelineChoice->currentData().toString() == QStringLiteral("quake2-full"),
+				"Quake II managed workspace automatically selects Quake II full compile pipeline",
+				pipelineChoice->currentData().toString());
+		}
 		createdWorkspaceId = shell.activeManagedWorkspaceId();
 
-		// Create a starter map and shader script inside the workspace content/
+		// Verify NewLevelMapDialog inherits the active workspace's Quake II pack cleanly
+		{
+			NewLevelMapDialog newMapDlg(&shell);
+			newMapDlg.setInitialPacks(shell.activeManagedWorkspace()->gamePackId, shell.activeManagedWorkspace()->modPackIds);
+			expect(newMapDlg.request().game == QStringLiteral("quake2"), "NewLevelMapDialog pre-selects workspace game pack");
+		}
+
+		// Create a Quake II starter map and config script inside the workspace content/
 		LevelMapCreateRequest mapReq;
+		mapReq.game = QStringLiteral("quake2");
 		mapReq.starterRoom = true;
 		expect(shell.createLevelDocument(mapReq, &error), "create starter map", error);
 		const QString mapPath = QDir(shell.activeManagedWorkspace()->contentPath).filePath(QStringLiteral("maps/foundry01.map"));
@@ -437,7 +473,38 @@ int main(int argc, char** argv)
 		triggerScopeMenuAction(shell, QStringLiteral("levelTextureScope"), QStringLiteral("levelTextureScopeWorkspace"));
 		settle(6);
 
-		// 5. Modify a file, verify working diff, restore save point -> reverts cleanly & creates safety save point
+		// 4b. Test global Status Bar Workspace Quick-Switcher Popover directly from Levels
+		QToolButton* projectChip = nullptr;
+		for (QToolButton* btn : shell.findChildren<QToolButton*>(QStringLiteral("statusChip"))) {
+			if (btn->accessibleName() == QLatin1String("Project status")) {
+				projectChip = btn;
+				break;
+			}
+		}
+		expect(projectChip != nullptr, "status bar exposes Project/Workspace status chip");
+		if (projectChip) {
+			projectChip->click();
+			settle(6);
+			auto* statusPopover = shell.findChild<StudioPopover*>(QStringLiteral("statusWorkspacePopover"));
+			expect(statusPopover && statusPopover->isVisible(), "clicking Project/Workspace status chip opens quick-switcher popover from Levels");
+			bool foundSwitchBtn = false;
+			if (statusPopover) {
+				for (const QPushButton* btn : statusPopover->findChildren<QPushButton*>()) {
+					if (btn->text().contains(QStringLiteral("Cryo Depot"))) {
+						foundSwitchBtn = true;
+						break;
+					}
+				}
+			}
+			expect(foundSwitchBtn, "status workspace popover includes 1-click Switch Workspace entry for secondary workspace");
+			captureFrame(shell, QStringLiteral("level-editor-status-workspace-popover.png"), statusPopover);
+			if (statusPopover) {
+				statusPopover->hide();
+				settle(4);
+			}
+		}
+
+		// 5. Modify a file, verify live uncommitted working row, then restore save point
 		const QString brickInContent = QDir(shell.activeManagedWorkspace()->contentPath).filePath(QStringLiteral("textures/foundry/foundry_brick.png"));
 		expect(writeBytes(brickInContent, QByteArrayLiteral("CORRUPTED_EDIT")), "modify workspace texture after save point");
 		expect(shell.restoreActiveWorkspaceSavePoint(firstSavePointId, &error), "restore save point from shell", error);
@@ -448,11 +515,15 @@ int main(int argc, char** argv)
 		settle(10);
 
 		auto* managedList = shell.findChild<QListWidget*>(QStringLiteral("managedWorkspacesList"));
+		auto* contentChart = shell.findChild<CompositionChart*>(QStringLiteral("workspaceContentChart"));
 		auto* contentList = shell.findChild<QListWidget*>(QStringLiteral("workspaceContentList"));
 		auto* savePointsList = shell.findChild<QListWidget*>(QStringLiteral("workspaceSavePointsList"));
 		auto* creditsList = shell.findChild<QListWidget*>(QStringLiteral("workspaceCreditsList"));
+		auto* creditsEditor = shell.findChild<QWidget*>(QStringLiteral("workspaceCreditsEditorPanel"));
 		auto* hubTabs = shell.findChild<QTabWidget*>(QStringLiteral("workspaceContextTabs"));
-		expect(managedList && managedList->count() >= 1, "Managed Workspaces list displays active workspace");
+		expect(managedList && managedList->count() >= 2, "Managed Workspaces list displays active and secondary workspaces");
+		expect(contentChart && contentChart->isVisible() && !contentChart->slices().isEmpty(),
+			"Workspace Content displays graphical CompositionChart breakdown");
 		expect(contentList && contentList->count() >= 4, "Workspace Content panel lists maps, scripts, textures and sounds",
 			QStringLiteral("count=%1").arg(contentList ? contentList->count() : -1));
 		expect(savePointsList && savePointsList->count() >= 3, "Workspace Save Points lists initial, v0.1, and safety save points",
@@ -468,9 +539,14 @@ int main(int argc, char** argv)
 			captureFrame(shell, QStringLiteral("managed-workspace-savepoints-dark.png"));
 
 			hubTabs->setCurrentIndex(2); // Credits
+			creditsList->clearSelection();
+			settle(4);
+			expect(creditsEditor && !creditsEditor->isVisible(), "Credits inline editor hides progressively when nothing is selected");
 			if (creditsList && creditsList->count() > 0) {
 				creditsList->setCurrentRow(0);
+				settle(4);
 			}
+			expect(creditsEditor && creditsEditor->isVisible(), "Credits inline editor reveals when an asset row is selected");
 			captureFrame(shell, QStringLiteral("managed-workspace-credits-dark.png"));
 
 			hubTabs->setCurrentIndex(0);
@@ -481,6 +557,28 @@ int main(int argc, char** argv)
 		settings.sync();
 		applyStudioTheme(app, studioThemeTokens(StudioTheme::Light, UiDensity::Standard, 100));
 		captureFrame(shell, QStringLiteral("managed-workspace-content-light.png"));
+
+		// 6b. Test incorporating an entry directly from an external PAK archive into the active workspace
+		settings.setTheme(StudioTheme::Dark);
+		settings.sync();
+		applyStudioTheme(app, studioThemeTokens(StudioTheme::Dark, UiDensity::Standard, 100));
+		shell.openPathFromCommandLine(QDir(q2Base).filePath(QStringLiteral("pak0.pak")));
+		expect(until([&]() { return shell.openPackageDisplayName().compare(QStringLiteral("pak0.pak"), Qt::CaseInsensitive) == 0; }),
+			"external pak0.pak mounted for archive incorporation test");
+		const WorkspaceIncorporateResult archiveInc = shell.incorporatePackageEntriesIntoActiveWorkspace({QStringLiteral("textures/retail/q2_steel.png")});
+		expect(archiveInc.succeeded && archiveInc.copiedCount == 1, "incorporate entry from external PAK archive into workspace", archiveInc.error);
+		expect(QFileInfo::exists(QDir(shell.activeManagedWorkspace()->contentPath).filePath(QStringLiteral("textures/retail/q2_steel.png"))),
+			"archive-incorporated texture copied into workspace content/");
+		{
+			WorkspaceAttributionLedger ledger;
+			expect(loadWorkspaceAttributions(*shell.activeManagedWorkspace(), &ledger)
+					&& ledger.find(QStringLiteral("textures/retail/q2_steel.png")) != nullptr
+					&& ledger.find(QStringLiteral("textures/retail/q2_steel.png"))->notes.contains(QStringLiteral("pak0.pak")),
+				"archive-incorporated asset flagged for credits review naming source pak0.pak");
+		}
+		// Remount workspace content before saving session state
+		shell.openPathFromCommandLine(shell.activeManagedWorkspace()->contentPath);
+		until([&]() { return shell.openPackageDisplayName() == QStringLiteral("Iron Foundry"); });
 
 		// Persist workspace session before closing shell
 		shell.findChild<QAction*>(QStringLiteral("shell.mode.levels"))->trigger();

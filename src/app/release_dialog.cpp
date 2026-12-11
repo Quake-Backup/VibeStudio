@@ -1485,6 +1485,10 @@ void ReleaseDialog::activateProblem(QTreeWidgetItem* item)
 		return;
 	}
 	const QString kind = item->data(0, Qt::UserRole).toString();
+	if (kind == QStringLiteral("attribution-review") && m_hooks.reviewCredits) {
+		m_hooks.reviewCredits(item->data(0, Qt::UserRole + 1).toString());
+		return;
+	}
 	if ((kind == QStringLiteral("unbuilt-map") || kind == QStringLiteral("stale-map")) && m_hooks.buildMap) {
 		const QString name = item->data(0, Qt::UserRole + 1).toString();
 		for (const ReleaseMapInfo& map : std::as_const(m_plan.maps)) {

@@ -189,6 +189,31 @@ NewLevelMapDialog::NewLevelMapDialog(QWidget* parent) : QDialog(parent)
 	layout->addWidget(buttons);
 }
 
+void NewLevelMapDialog::setInitialPacks(const QString& gamePackId, const QStringList& modPackIds)
+{
+	if (m_game && !gamePackId.trimmed().isEmpty()) {
+		const int idx = m_game->findData(gamePackId.trimmed());
+		if (idx >= 0) {
+			m_game->setCurrentIndex(idx);
+		}
+	}
+	if (m_mods && !modPackIds.isEmpty()) {
+		for (int row = 0; row < m_mods->count(); ++row) {
+			if (QListWidgetItem* item = m_mods->item(row)) {
+				const QString modId = item->data(Qt::UserRole).toString();
+				bool match = false;
+				for (const QString& wanted : modPackIds) {
+					if (modId.compare(wanted.trimmed(), Qt::CaseInsensitive) == 0) {
+						match = true;
+						break;
+					}
+				}
+				item->setCheckState(match ? Qt::Checked : Qt::Unchecked);
+			}
+		}
+	}
+}
+
 LevelMapCreateRequest NewLevelMapDialog::request() const
 {
 	LevelMapCreateRequest result;
