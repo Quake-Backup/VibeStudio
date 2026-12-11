@@ -1077,6 +1077,9 @@ void PageHeader::setSubtitle(const QString& subtitle)
 	m_subtitle->setVisible(shown);
 	m_divider->setVisible(shown);
 	m_titleStretch->setVisible(!shown);
+	if (isVisible() && width() > 0) {
+		fitActions();
+	}
 }
 
 QLabel* PageHeader::titleLabel() const
@@ -1278,7 +1281,7 @@ void PageHeader::resizeEvent(QResizeEvent* event)
 
 void PageHeader::fitActions()
 {
-	if (m_fitting || !layout()) {
+	if (m_fitting || !layout() || width() <= 0) {
 		return;
 	}
 	m_fitting = true;

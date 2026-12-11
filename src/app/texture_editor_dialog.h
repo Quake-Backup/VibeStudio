@@ -99,6 +99,7 @@ public:
 	void setExportOptions(const TextureExportOptions& options);
 	bool exportOptions(TextureExportOptions* options, QString* error = nullptr) const;
 	void saveProjectToPath(const QString& path, bool overwrite, std::function<void()> completed = {});
+	[[nodiscard]] QString projectPath() const { return m_projectIdentity.path; }
 	void openFromPath(const QString& path);
 	void selectLayer(int index);
 	void stage(bool applyToMap = false);

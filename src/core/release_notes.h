@@ -171,6 +171,7 @@ struct ReleaseNotesInput {
 	quint64 totalBytes = 0;
 	ReleaseInventoryDiff diff;
 	QString stockDescription;
+	QStringList credits;
 	QString studioVersion;
 };
 

@@ -1055,6 +1055,7 @@ ReleaseNotesInput releaseNotesInput(const ReleasePlan& plan, const QVector<Chang
 	input.totalBytes = plan.totalBytes;
 	input.diff = diff;
 	input.stockDescription = plan.stockDescription;
+	input.credits = plan.creditLines;
 	input.studioVersion = versionString();
 	return input;
 }
@@ -1193,6 +1194,13 @@ QString releaseNotesMarkdown(const ReleaseNotesInput& input)
 	if (!input.release.license.isEmpty()) {
 		lines << QCoreApplication::translate("SlopStudioReleaseNotes", "## Licence and permissions") << QString() << input.release.license << QString();
 	}
+	if (!input.credits.isEmpty()) {
+		lines << QCoreApplication::translate("SlopStudioReleaseNotes", "## Third-party credits and licences") << QString();
+		for (const QString& credit : input.credits) {
+			lines << QStringLiteral("- ") + credit;
+		}
+		lines << QString();
+	}
 	lines << QCoreApplication::translate("SlopStudioReleaseNotes", "Packaged with SlopStudio %1.").arg(input.studioVersion);
 	return lines.join(QLatin1Char('\n')) + QLatin1Char('\n');
 }
@@ -1304,6 +1312,14 @@ QString releaseReadmeText(const ReleaseNotesInput& input)
 	for (const QString& line : wrapped(input.release.license.isEmpty()
 			? QCoreApplication::translate("SlopStudioReleaseNotes", "No permissions were stated. Ask the author before reusing this work.") : input.release.license, 75)) {
 		lines << line;
+	}
+	if (!input.credits.isEmpty()) {
+		section(QCoreApplication::translate("SlopStudioReleaseNotes", "Third-party Credits / Licences"));
+		for (const QString& credit : input.credits) {
+			for (const QString& line : wrapped(QStringLiteral("- ") + credit, 73)) {
+				lines << line;
+			}
+		}
 	}
 	if (!input.release.website.isEmpty()) {
 		section(QCoreApplication::translate("SlopStudioReleaseNotes", "Where to get the file that this text file describes"));

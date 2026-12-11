@@ -170,13 +170,19 @@ void ApplicationShell::refreshActiveLevelPack(bool forceReloadDefinitions)
 	QString projectGameKey;
 	QString projectPackId;
 	QStringList projectModIds;
-	const QString projectPath = m_settings.currentProjectPath();
-	if (!projectPath.isEmpty()) {
-		ProjectManifest manifest;
-		if (loadProjectManifest(projectPath, &manifest)) {
-			projectGameKey = manifest.gameKey;
-			projectPackId = projectLevelGamePackId(manifest);
-			projectModIds = projectLevelModPackIds(manifest);
+	if (m_activeManagedWorkspace) {
+		projectGameKey = m_activeManagedWorkspace->gameKey;
+		projectPackId = m_activeManagedWorkspace->gamePackId;
+		projectModIds = m_activeManagedWorkspace->modPackIds;
+	} else {
+		const QString projectPath = m_settings.currentProjectPath();
+		if (!projectPath.isEmpty()) {
+			ProjectManifest manifest;
+			if (loadProjectManifest(projectPath, &manifest)) {
+				projectGameKey = manifest.gameKey;
+				projectPackId = projectLevelGamePackId(manifest);
+				projectModIds = projectLevelModPackIds(manifest);
+			}
 		}
 	}
 	QString installGameKey;
@@ -195,18 +201,23 @@ void ApplicationShell::refreshActiveLevelPack(bool forceReloadDefinitions)
 			targetGameId = detected.gamePackId;
 			targetModIds = detected.modPackIds;
 			reason = detected.reason;
-			// If the project explicitly specifies compatible mods for the detected game, include them.
+			// If the active workspace or project specifies compatible mods for the detected game, include them.
 			if (!projectModIds.isEmpty() && (projectPackId.isEmpty() || projectPackId.compare(targetGameId, Qt::CaseInsensitive) == 0)) {
 				for (const QString& modId : std::as_const(projectModIds)) {
 					if (!targetModIds.contains(modId, Qt::CaseInsensitive)) {
 						targetModIds << modId;
 					}
 				}
+				if (m_activeManagedWorkspace) {
+					reason = tr("Inherited from workspace %1.").arg(m_activeManagedWorkspace->name);
+				}
 			}
 		} else if (!projectPackId.isEmpty()) {
 			targetGameId = projectPackId;
 			targetModIds = projectModIds;
-			reason = tr("From project manifest.");
+			reason = m_activeManagedWorkspace
+				? tr("Inherited from workspace %1.").arg(m_activeManagedWorkspace->name)
+				: tr("From project manifest.");
 		} else if (!projectGameKey.isEmpty() || !installGameKey.isEmpty()) {
 			const LevelPackDetectionResult detected = detectLevelGamePackForMap(m_levelMapDocument, projectGameKey, installGameKey);
 			targetGameId = detected.gamePackId;

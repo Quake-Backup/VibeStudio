@@ -290,10 +290,17 @@ WorkspaceHealthBanner::WorkspaceHealthBanner(QWidget* parent)
 	m_emptyActions = new QWidget(this);
 	auto* emptyFlow = new WrapFlowLayout(m_emptyActions, 6, 4);
 	emptyFlow->setContentsMargins(0, 0, 0, 0);
-	m_openWorkspaceBtn = createButton(tr("Open Workspace…"), QStringLiteral("folder-open"));
+	m_newWorkspaceBtn = createButton(tr("New Workspace…"), QStringLiteral("plus"), QStringLiteral("primary"));
+	m_newWorkspaceBtn->setObjectName(QStringLiteral("workspaceQuickNewWorkspace"));
+	m_newWorkspaceBtn->setAccessibleName(tr("Create new managed workspace"));
+	m_newWorkspaceBtn->setToolTip(tr("Create an isolated, auto-saved workspace linked to a game installation, with save points and credit tracking."));
+	connect(m_newWorkspaceBtn, &QPushButton::clicked, this, &WorkspaceHealthBanner::newWorkspaceRequested);
+	emptyFlow->addWidget(m_newWorkspaceBtn);
+
+	m_openWorkspaceBtn = createButton(tr("Open Workspace…"), QStringLiteral("folder-open"), QStringLiteral("ghost"));
 	m_openWorkspaceBtn->setObjectName(QStringLiteral("workspaceQuickOpenWorkspace"));
 	m_openWorkspaceBtn->setAccessibleName(tr("Open saved workspace file"));
-	m_openWorkspaceBtn->setToolTip(tr("Restore a saved .slopworkspace file with its project, package, map, and code tabs."));
+	m_openWorkspaceBtn->setToolTip(tr("Restore a portable .slopworkspace file with its project, package, map, and code tabs."));
 	connect(m_openWorkspaceBtn, &QPushButton::clicked, this, &WorkspaceHealthBanner::openWorkspaceRequested);
 	emptyFlow->addWidget(m_openWorkspaceBtn);
 
@@ -321,13 +328,13 @@ void WorkspaceHealthBanner::setEmptyProjectState()
 	m_empty = true;
 	m_state = OperationState::Idle;
 	m_ring->setEmptyMode(true);
-	m_title->setText(tr("Open a project folder to begin"));
-	m_detail->setText(tr("Track project health, mount packages, search project files, and run builds across every studio surface."));
+	m_title->setText(tr("Create or open a workspace to begin"));
+	m_detail->setText(tr("Isolated workspaces auto-save maps, assets, open tabs, settings, save points, and third-party credits for effortless packaging."));
 	m_stateBadge->hide();
 	m_quickAction->hide();
 	m_emptyActions->show();
 	updateActionPlacement();
-	setAccessibleDescription(tr("No project open. %1").arg(m_detail->fullText()));
+	setAccessibleDescription(tr("No workspace open. %1").arg(m_detail->fullText()));
 	update();
 }
 
@@ -411,7 +418,7 @@ void WorkspaceHealthBanner::updateActionPlacement()
 		return;
 	}
 	int buttonsWidth = 0;
-	for (QPushButton* button : {m_openWorkspaceBtn, m_openPackageBtn, m_openMapBtn}) {
+	for (QPushButton* button : {m_newWorkspaceBtn, m_openWorkspaceBtn, m_openPackageBtn, m_openMapBtn}) {
 		if (button) {
 			buttonsWidth += button->sizeHint().width() + 6;
 		}

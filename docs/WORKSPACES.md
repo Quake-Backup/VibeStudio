@@ -1,4 +1,132 @@
-# Portable Workspaces
+# Managed and Portable Workspaces
+
+SlopStudio provides two complementary workspace models:
+
+1. **Managed Workspaces** (primary workflow): isolated, auto-saved working areas
+   stored in user data that keep all maps, mods, assets, workspace settings,
+   open tabs, Git-like save points, third-party credits/licences, and release
+   packages neatly together.
+2. **Portable `.slopworkspace` Files**: lightweight JSON session snapshots that
+   point to an external project folder, open map, package, and tabs for sharing
+   or moving alongside an existing folder tree.
+
+---
+
+## Managed Workspaces
+
+A managed workspace gives a creator one self-contained home for a map, episode,
+or mod without having to wire up loose folders by hand.
+
+### Storage layout
+
+By default, managed workspaces live in `<user-app-data>/workspaces/<id>/` (or
+beside an overridden settings file, or in `SLOPSTUDIO_WORKSPACES_DIR` when set):
+
+```text
+<workspaces>/<id>/
+  workspace.json      metadata, linked installation, game/mod packs, standalone
+                      flag, workspace studio settings, and resumable tabs
+  content/            game-layout files (maps/, textures/, sound/, models/,
+                      scripts/, prefabs/, ...) + synced .slopstudio/project.json
+  attributions.json   per-file licensing & credits review ledger
+  CREDITS.txt         maintained human-readable third-party credits & licences
+  .snapshots/         content-addressed SHA-256 object store & save-point log
+  releases/           packaged releases (kept cleanly outside content/)
+```
+
+### Installation binding, game packs, and standalone mode
+
+- Each managed workspace binds to a saved game installation (or explicitly
+  selected game key), inheriting its game pack (such as Quake, Quake II,
+  Quake III Arena, or Doom) and optional mod pack(s) and mod subfolder.
+- **Standalone mode** marks the workspace as self-contained: retail game content
+  is hidden from the Level Editor's asset browsers and release planning keeps
+  every workspace file rather than omitting stock-matching paths.
+
+### Automatic saving and resuming
+
+Changes to open maps, Code tabs (including split-pane tabs), Model/Texture/Audio
+sources, selected assets, active work surface, and workspace studio settings
+(editor profile, palette, compiler profile, Level grid size/snap, texture locks,
+Level asset scope, and AI-free mode) are automatically saved into
+`workspace.json` and restored cleanly the next time you open that workspace.
+
+### Incorporating content, credits, and licences
+
+Use **Incorporate Files…** or **Incorporate Folder…** on the Workspace page (or
+the inline **Incorporate** buttons inside the Level Editor's Textures, Models,
+Sounds, and Prefabs sidebars, or `slopstudio --cli workspace incorporate`):
+
+- External files are copied into `content/` and routed automatically by asset
+  category (`textures/`, `sound/`, `models/`, `maps/`, `scripts/`, `prefabs/`),
+  optionally under a subfolder you choose.
+- Adjacent `LICENSE*`, `COPYING*`, `CREDITS*`, or `README*` files next to the
+  source are scanned for licence hints (such as CC-BY-4.0, CC0, MIT, GPL).
+- Incorporated assets are recorded in `attributions.json` with a default status
+  of **Needs Review** and an automatic note reminding you to verify credits and
+  licence terms before packaging.
+- Review and update entries in the Workspace **Credits** tab (marking items as
+  **Verified**, **Original**, or **Needs Review** with author, licence, source
+  URL, and notes). SlopStudio maintains `CREDITS.txt` automatically (redacting
+  local machine directory paths).
+- During release planning (`core/release_plan`), pending **Needs Review** files
+  surface as non-blocking `attribution-review` advisories, while **Verified**
+  third-party entries flow directly into generated Markdown release notes and
+  plain-text `README.txt` credit sections.
+
+### Git-like save points
+
+Every managed workspace includes local, content-addressed versioning under
+`.snapshots/` (zlib-compressed blobs keyed by SHA-256):
+
+- **Save Point…** captures all files in `content/`, `attributions.json`, and
+  the current session state with a message and optional tag (such as `v0.1`).
+- **Working Diff** compares live `content/` files against the active head save
+  point, reporting added, modified, and removed paths.
+- **Restore** always creates an automatic safety save point of the current
+  working state first (unless disabled in CLI with `--no-safety`), verifies blob
+  SHA-256 digests, and restores both `content/` and `attributions.json`.
+- **Delete** removes a save point and garbage-collects unreferenced object blobs.
+
+### Seamless Level Editor filtering
+
+When working in **Levels**, the Textures, Models, and Sounds browsers share a
+compact **Asset Source** filter persisted per workspace:
+
+- **In This Map** (Textures tab): shows textures already referenced by the map.
+- **Workspace Only**: shows only assets inside the active workspace's `content/`.
+- **Workspace + Game**: merges workspace assets with retail game packages from
+  the linked installation (and mod directory/packs), tagging each asset's origin
+  and highlighting unverified third-party textures.
+- **Game Content Only**: lists retail game packages only (hidden when
+  **Standalone** is enabled).
+
+### Managed workspace CLI
+
+```sh
+slopstudio --cli workspace list --json
+slopstudio --cli workspace new "Iron Foundry" --install q2-steam --mod-dir foundry --json
+slopstudio --cli workspace info <id> --json
+slopstudio --cli workspace incorporate <id> ./brick.png --subfolder foundry --json
+slopstudio --cli workspace remove-file <id> textures/foundry/brick.png --json
+slopstudio --cli workspace credits <id> --write-credits --json
+slopstudio --cli workspace save-point <id> --message "Starter blockout" --tag v0.1 --json
+slopstudio --cli workspace save-point <id> --list --json
+slopstudio --cli workspace save-point <id> --status --json
+slopstudio --cli workspace save-point <id> --restore <snapshot-id> --json
+slopstudio --cli workspace delete <id> --yes --json
+```
+
+`managed-workspace-smoke` covers creation, installation/game-pack inheritance,
+session/settings persistence, external file incorporation with adjacent licence
+detection, credits/release integration, Git-like save points/restore/GC, and CLI
+subcommands. `managed-workspace-ui-smoke` verifies the reworked Workspace page,
+Level Editor asset scope filtering across retail PAK and workspace content,
+save-point restoration, and session resumption offscreen.
+
+---
+
+## Portable Workspaces (`.slopworkspace`)
 
 **File → Save Workspace** saves back to the active `.slopworkspace` file (or
 prompts for a destination when none is active), and **File → Save Workspace

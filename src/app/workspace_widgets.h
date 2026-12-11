@@ -79,6 +79,7 @@ public:
 
 Q_SIGNALS:
 	void quickActionTriggered();
+	void newWorkspaceRequested();
 	void openWorkspaceRequested();
 	void openPackageRequested();
 	void openMapRequested();
@@ -100,6 +101,7 @@ private:
 	ElidedLabel* m_detail = nullptr;
 	QPushButton* m_quickAction = nullptr;
 	QWidget* m_emptyActions = nullptr;
+	QPushButton* m_newWorkspaceBtn = nullptr;
 	QPushButton* m_openWorkspaceBtn = nullptr;
 	QPushButton* m_openPackageBtn = nullptr;
 	QPushButton* m_openMapBtn = nullptr;

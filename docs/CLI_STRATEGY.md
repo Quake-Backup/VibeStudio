@@ -3883,6 +3883,26 @@ slopstudio --cli ai batch-recipe --prompt 'convert doom sprites to indexed png' 
 
 ## Workspace and format commands
 
+- `workspace list` lists all auto-saved managed workspaces stored in user data.
+- `workspace new <name>` creates an isolated managed workspace with optional
+  `--installation <id>`, `--game <key>`, `--game-pack <id>`, repeated
+  `--mod-pack <id>`, `--mod-dir <dir>`, `--standalone`, `--from-folder <dir>`,
+  and `--description <text>`.
+- `workspace info <id>` inspects a managed workspace's metadata, content count,
+  working-tree changes, save-point count, and pending credits/licence reviews.
+- `workspace incorporate <id> <source...>` copies external files or folders into
+  the workspace's game-layout content area and flags them for credits/licence
+  review (`--subfolder`, `--author`, `--license`, `--url`, `--notes`,
+  `--attribution-status`, `--overwrite`).
+- `workspace remove-file <id> <virtual-path...>` removes content files and their
+  attribution records from a managed workspace.
+- `workspace credits <id>` lists or updates per-file credits and licences
+  (`--pending`, repeated `--set <vpath>`, `--attribution-status`, `--author`,
+  `--license`, `--url`, `--notes`, `--write-credits`).
+- `workspace save-point <id>` manages Git-like content-addressed save points
+  (`--list`, `--status`, `--message <msg>`, `--tag <tag>`,
+  `--restore <snapshot-id>`, `--delete <snapshot-id>`, `--no-safety`).
+- `workspace delete <id> --yes` deletes a managed workspace from user data.
 - `workspace create <file.slopworkspace>` writes portable references. Options:
   `--project`, `--package`, `--map`, `--map-name`, repeated `--code`,
   `--current-code`, repeated `--model` (editable model sources, stored under the

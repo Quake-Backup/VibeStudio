@@ -226,10 +226,14 @@ void ApplicationShell::refreshLevelBaseReaders()
 			self->m_levelBaseLoadingKey.clear();
 			self->m_levelBaseReaders = readers;
 			self->m_levelBaseReadersKey = key;
-			// Faces, texture browser and filters read without them read again.
+			// Faces, texture/model/sound browsers and filters read without them read again.
 			++self->m_levelPreviewReload;
+			self->m_levelPackageTextureKey.clear();
+			self->m_levelModelListKey.clear();
+			self->m_levelSoundListKey.clear();
 			self->refreshLevelViewFilterMaterials();
 			self->refreshLevelMapTextures();
+			self->refreshLevelAssetBrowsers();
 			if (self->m_levelMapDocument.format != LevelMapFormat::Unknown) {
 				self->refreshLevelMap3D();
 				if (levelMapIsIdTech4(self->m_levelMapDocument)) {
@@ -306,12 +310,32 @@ QStringList ApplicationShell::materialBasePackagePaths() const
 	};
 
 	QStringList paths;
+	// A standalone managed workspace intentionally excludes retail game content.
+	if (m_activeManagedWorkspace && m_activeManagedWorkspace->standalone) {
+		return paths;
+	}
 	GameInstallationProfile installation;
-	const bool hasInstall = selectedGameInstallation(&installation);
+	bool hasInstall = false;
+	if (m_activeManagedWorkspace && !m_activeManagedWorkspace->installationId.isEmpty()) {
+		for (const GameInstallationProfile& candidate : m_settings.gameInstallations()) {
+			if (sameGameInstallationId(candidate.id, m_activeManagedWorkspace->installationId)) {
+				installation = candidate;
+				hasInstall = true;
+				break;
+			}
+		}
+	}
+	if (!hasInstall) {
+		hasInstall = selectedGameInstallation(&installation);
+	}
 	bool installMatches = false;
 	if (hasInstall) {
 		const GameEngineFamily family = installation.engineFamily;
-		if (m_packageArchive.isOpen()) {
+		if (m_activeManagedWorkspace && !m_activeManagedWorkspace->installationId.isEmpty()
+			&& sameGameInstallationId(installation.id, m_activeManagedWorkspace->installationId)) {
+			// A workspace bound to an installation inherits its retail game & mod content.
+			installMatches = true;
+		} else if (m_packageArchive.isOpen()) {
 			// Only an installation of the package's own engine: a Quake III
 			// install says nothing about a Doom PWAD's textures.
 			const PackageArchive& view = packageViewArchive();
@@ -351,6 +375,25 @@ QStringList ApplicationShell::materialBasePackagePaths() const
 		if (installMatches) {
 			for (const QString& path : installation.basePackagePaths) {
 				appendUnique(&paths, QDir(installation.rootPath).absoluteFilePath(path));
+			}
+			// Include the workspace's linked mod directory (or mod pack folders) from the installation if present.
+			if (m_activeManagedWorkspace && !installation.rootPath.isEmpty()) {
+				QStringList wsModDirs;
+				if (!m_activeManagedWorkspace->modDirectory.trimmed().isEmpty()) {
+					wsModDirs << m_activeManagedWorkspace->modDirectory.trimmed();
+				}
+				for (const QString& modId : m_activeManagedWorkspace->modPackIds) {
+					LevelModPack mod;
+					if (levelModPackForId(modId, &mod) && !mod.modDirectory.isEmpty() && !wsModDirs.contains(mod.modDirectory, Qt::CaseInsensitive)) {
+						wsModDirs << mod.modDirectory;
+					}
+				}
+				for (const QString& modDirName : wsModDirs) {
+					const QString modDirPath = QDir(installation.rootPath).filePath(modDirName);
+					if (QFileInfo(modDirPath).isDir()) {
+						appendUnique(&paths, modDirPath);
+					}
+				}
 			}
 		}
 	}

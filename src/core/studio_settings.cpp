@@ -120,6 +120,7 @@ constexpr auto kSetupCompletedKey = "setup/completed";
 constexpr auto kSetupCurrentStepKey = "setup/currentStep";
 constexpr auto kSetupLastUpdatedUtcKey = "setup/lastUpdatedUtc";
 constexpr auto kCurrentProjectPathKey = "projects/currentPath";
+constexpr auto kActiveManagedWorkspaceIdKey = "workspaces/activeId";
 constexpr auto kRecentProjectsArray = "recentProjects";
 constexpr auto kRecentProjectPathKey = "path";
 constexpr auto kRecentProjectDisplayNameKey = "displayName";
@@ -457,6 +458,21 @@ void StudioSettings::setCurrentProjectPath(const QString& path)
 		return;
 	}
 	writeValue(kCurrentProjectPathKey, normalizedPath);
+}
+
+QString StudioSettings::activeManagedWorkspaceId() const
+{
+	return m_settings->value(kActiveManagedWorkspaceIdKey).toString().trimmed();
+}
+
+void StudioSettings::setActiveManagedWorkspaceId(const QString& workspaceId)
+{
+	const QString trimmed = workspaceId.trimmed();
+	if (trimmed.isEmpty()) {
+		removeKey(kActiveManagedWorkspaceIdKey);
+		return;
+	}
+	writeValue(kActiveManagedWorkspaceIdKey, trimmed);
 }
 
 void StudioSettings::recordRecentProject(const QString& path, const QString& displayName, const QDateTime& openedUtc)

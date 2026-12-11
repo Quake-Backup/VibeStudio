@@ -315,6 +315,9 @@ public:
 	QVector<RecentProject> recentProjectsUnchecked() const;
 	QString currentProjectPath() const;
 	void setCurrentProjectPath(const QString& path);
+	// Active auto-saved managed workspace id (empty when none or using a loose project folder).
+	QString activeManagedWorkspaceId() const;
+	void setActiveManagedWorkspaceId(const QString& workspaceId);
 	void recordRecentProject(const QString& path, const QString& displayName = QString(), const QDateTime& openedUtc = QDateTime::currentDateTimeUtc());
 	void removeRecentProject(const QString& path);
 	void clearRecentProjects();

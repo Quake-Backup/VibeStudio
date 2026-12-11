@@ -206,24 +206,58 @@ void ApplicationShell::buildLevelSidebars(const LevelSidebarContent& content)
 	// Shapes: the brush shapes to draw or add, and Doom's sector shapes.
 	buildLevelShapesPage(createLevelSidebarPage(QStringLiteral("shapes"), false));
 
-	// Textures: the map's and the package's, to apply or paint.
+	// Textures: the map's, the workspace's, and (when not standalone) the game's.
 	SidebarPage* textures = createLevelSidebarPage(QStringLiteral("textures"), false);
 	m_levelTexturesSection = addLevelSidebarSection(textures, QStringLiteral("textures.browser"), tr("In This Map"), content.textures, 1);
 	m_levelTexturesAll = m_settings.shellLayoutState(QStringLiteral("levelTextures/all")) == QByteArrayLiteral("on");
-	auto* all = m_levelTexturesSection->addHeaderButton(QStringLiteral("package"), tr("Package Textures"),
-		tr("List every texture in the open package as well as the ones the map uses."));
-	all->setObjectName(QStringLiteral("levelTexturesAll"));
-	all->setCheckable(true);
-	all->setChecked(m_levelTexturesAll);
-	m_levelTexturesSection->setTitle(m_levelTexturesAll ? tr("Map and Package") : tr("In This Map"));
-	connect(all, &QToolButton::toggled, this, [this](bool on) {
-		m_levelTexturesAll = on;
-		m_settings.setShellLayoutState(QStringLiteral("levelTextures/all"), onOff(on));
-		if (m_levelTexturesSection) {
-			m_levelTexturesSection->setTitle(on ? tr("Map and Package") : tr("In This Map"));
+	if (const QByteArray savedScope = m_settings.shellLayoutState(QStringLiteral("levelAssets/scope")); !savedScope.isEmpty()) {
+		bool scopeOk = false;
+		const WorkspaceAssetScope parsed = workspaceAssetScopeFromId(QString::fromUtf8(savedScope), &scopeOk);
+		if (scopeOk) {
+			m_levelAssetScope = parsed;
 		}
-		refreshLevelMapTextures();
+	}
+	m_levelTextureScopeBtn = m_levelTexturesSection->addHeaderButton(QStringLiteral("filter"), tr("Asset Source"),
+		tr("Filter textures: In This Map, Workspace Only, Workspace + Game, or Game Content Only."));
+	m_levelTextureScopeBtn->setObjectName(QStringLiteral("levelTextureScope"));
+	m_levelTextureScopeBtn->setPopupMode(QToolButton::InstantPopup);
+	auto* scopeMenu = new QMenu(m_levelTextureScopeBtn);
+	scopeMenu->setObjectName(QStringLiteral("levelTextureScopeMenu"));
+	auto* scopeGroup = new QActionGroup(scopeMenu);
+	const auto addScopeChoice = [&](const QString& objectName, const QString& label, const QString& data) {
+		QAction* action = scopeMenu->addAction(label);
+		action->setObjectName(objectName);
+		action->setCheckable(true);
+		action->setData(data);
+		scopeGroup->addAction(action);
+		connect(action, &QAction::triggered, this, [this, data]() {
+			if (data == QLatin1String("map")) {
+				m_levelTexturesAll = false;
+				m_settings.setShellLayoutState(QStringLiteral("levelTextures/all"), QByteArrayLiteral("off"));
+				refreshLevelAssetScopeControls();
+				refreshLevelMapTextures();
+				return;
+			}
+			m_levelTexturesAll = true;
+			m_settings.setShellLayoutState(QStringLiteral("levelTextures/all"), QByteArrayLiteral("on"));
+			setLevelAssetScope(workspaceAssetScopeFromId(data));
+		});
+	};
+	addScopeChoice(QStringLiteral("levelTextureScopeMap"), tr("In This Map"), QStringLiteral("map"));
+	addScopeChoice(QStringLiteral("levelTextureScopeWorkspace"), tr("Workspace Only"), workspaceAssetScopeId(WorkspaceAssetScope::WorkspaceOnly));
+	addScopeChoice(QStringLiteral("levelTextureScopeWorkspaceGame"), tr("Workspace + Game"), workspaceAssetScopeId(WorkspaceAssetScope::WorkspaceAndGame));
+	addScopeChoice(QStringLiteral("levelTextureScopeGame"), tr("Game Content Only"), workspaceAssetScopeId(WorkspaceAssetScope::GameOnly));
+	m_levelTextureScopeBtn->setMenu(scopeMenu);
+
+	m_levelTextureIncorporateBtn = m_levelTexturesSection->addHeaderButton(QStringLiteral("import"), tr("Incorporate Textures…"),
+		tr("Copy external textures or shaders into the active workspace and flag them for credits and licence review before packaging."));
+	m_levelTextureIncorporateBtn->setObjectName(QStringLiteral("levelTextureIncorporate"));
+	connect(m_levelTextureIncorporateBtn, &QToolButton::clicked, this, [this]() {
+		incorporateFilesFromUi(QStringLiteral("textures"),
+			tr("Textures & Materials (*.tga *.png *.dds *.jpg *.jpeg *.wal *.pcx *.bmp *.webp *.lmp *.ftx *.qoi *.shader *.mtr *.wad);;All Files (*)"),
+			tr("Incorporate Textures into Workspace"));
 	});
+
 	auto* tiles = m_levelTexturesSection->addHeaderButton(QStringLiteral("grid"), tr("Tile Size"), tr("Make the texture tiles smaller or larger."));
 	tiles->setObjectName(QStringLiteral("levelTextureTileSize"));
 	tiles->setPopupMode(QToolButton::InstantPopup);
@@ -244,10 +278,11 @@ void ApplicationShell::buildLevelSidebars(const LevelSidebarContent& content)
 		setBaseIconSize(m_levelMapTextures, QSize(saved, saved));
 	}
 
-	// Models, sounds and prefabs browse the package and the project.
+	// Models, sounds and prefabs browse the workspace and (when not standalone) retail game packages.
 	buildLevelModelBrowser(createLevelSidebarPage(QStringLiteral("models"), false));
 	buildLevelSoundBrowser(createLevelSidebarPage(QStringLiteral("sounds"), false));
 	buildLevelPrefabBrowser(createLevelSidebarPage(QStringLiteral("prefabs"), false));
+	refreshLevelAssetScopeControls();
 
 	// Inspector: the selection's keys and fields.
 	SidebarPage* inspector = createLevelSidebarPage(QStringLiteral("inspector"), false);
@@ -1227,45 +1262,92 @@ void ApplicationShell::refreshLevelEntityClassInfo()
 	m_levelEntityClassInfo->setHtml(html);
 }
 
+void ApplicationShell::refreshLevelAssetScopeControls()
+{
+	const bool standalone = m_activeManagedWorkspace && m_activeManagedWorkspace->standalone;
+	const WorkspaceAssetScope effectiveScope = standalone ? WorkspaceAssetScope::WorkspaceOnly : m_levelAssetScope;
+	if (m_levelTexturesSection) {
+		if (!m_levelTexturesAll) {
+			m_levelTexturesSection->setTitle(tr("In This Map"));
+		} else if (effectiveScope == WorkspaceAssetScope::WorkspaceOnly) {
+			m_levelTexturesSection->setTitle(standalone ? tr("Workspace (Standalone)") : tr("Workspace Only"));
+		} else if (effectiveScope == WorkspaceAssetScope::GameOnly) {
+			m_levelTexturesSection->setTitle(tr("Game Content"));
+		} else {
+			m_levelTexturesSection->setTitle(tr("Workspace & Game"));
+		}
+	}
+	const auto syncMenu = [&](QToolButton* btn, bool hasMapOption) {
+		if (!btn || !btn->menu()) {
+			return;
+		}
+		for (QAction* action : btn->menu()->actions()) {
+			const QString id = action->data().toString();
+			const bool isGameChoice = (id == workspaceAssetScopeId(WorkspaceAssetScope::WorkspaceAndGame)
+				|| id == workspaceAssetScopeId(WorkspaceAssetScope::GameOnly));
+			action->setEnabled(!standalone || !isGameChoice);
+			if (hasMapOption && id == QLatin1String("map")) {
+				action->setChecked(!m_levelTexturesAll);
+			} else if (hasMapOption) {
+				action->setChecked(m_levelTexturesAll && id == workspaceAssetScopeId(effectiveScope));
+			} else {
+				action->setChecked(id == workspaceAssetScopeId(effectiveScope));
+			}
+		}
+		btn->setToolTip(standalone
+				? tr("Asset source: Workspace Only (Standalone workspace — retail game content is hidden).")
+				: tr("Asset source: %1").arg(hasMapOption && !m_levelTexturesAll ? tr("In This Map") : workspaceAssetScopeDisplayName(effectiveScope)));
+	};
+	syncMenu(m_levelTextureScopeBtn, true);
+	syncMenu(m_levelModelScopeBtn, false);
+	syncMenu(m_levelSoundScopeBtn, false);
+}
+
 QStringList ApplicationShell::levelPackageTextureNames()
 {
 	const PackageArchive& archive = packageViewArchive();
+	const bool standalone = m_activeManagedWorkspace && m_activeManagedWorkspace->standalone;
+	const WorkspaceAssetScope scope = standalone ? WorkspaceAssetScope::WorkspaceOnly : m_levelAssetScope;
+	const bool includeWorkspace = (scope != WorkspaceAssetScope::GameOnly);
+	const bool includeGame = (!standalone && scope != WorkspaceAssetScope::WorkspaceOnly);
 	const bool idTech4 = levelMapIsIdTech4(m_levelMapDocument);
 	const QStringList enabledMods = levelMapEnabledMods(m_levelMapDocument);
 	const bool useMods = !enabledMods.isEmpty();
 	const QStringList looseAssets = !archive.isOpen() ? resolveLevelMapLooseAssetPaths(m_levelMapDocument) : QStringList();
 	const bool useLooseAssets = !looseAssets.isEmpty();
-	if (idTech4 || useMods || useLooseAssets) {
+	if (idTech4 || useMods || useLooseAssets || includeGame) {
 		refreshLevelBaseReaders();
 	}
 	const QVector<std::shared_ptr<const PackageArchiveReader>> bases = levelBaseReaders();
 	const QString key = packageViewKey() + (archive.isOpen() ? QStringLiteral("|open") : QStringLiteral("|closed"))
-		+ (idTech4 ? QStringLiteral("|idtech4|") + (bases.isEmpty() ? QString() : m_levelBaseReadersKey)
-				   : ((useMods || useLooseAssets)
-							 ? QStringLiteral("|mods|") + enabledMods.join(QLatin1Char(';')) + QLatin1Char('|') + (bases.isEmpty() ? QString() : m_levelBaseReadersKey)
-							 : QString()));
+		+ QLatin1Char('|') + workspaceAssetScopeId(scope)
+		+ (standalone ? QStringLiteral("|standalone") : QString())
+		+ QLatin1Char('|') + (bases.isEmpty() ? QString() : m_levelBaseReadersKey)
+		+ (idTech4 ? QStringLiteral("|idtech4") : QString())
+		+ ((useMods || useLooseAssets) ? QStringLiteral("|mods|") + enabledMods.join(QLatin1Char(';')) : QString());
 	if (key == m_levelPackageTextureKey) {
 		return m_levelPackageTextureNames;
 	}
-	if (idTech4 && (archive.isOpen() || !bases.isEmpty())) {
-		// Doom 3 material names as maps write them, from the package's and the
-		// game's base packages' material decls, then images no decl defines
-		// (companion maps left out). The decls are read on a worker, with the
-		// Activity ring turning, and the list fills in when they are; a newer
-		// package or base set supersedes the read. Bounded: the read stops at
-		// its budget, and the result is kept until the package changes.
+	if (idTech4 && ((includeWorkspace && archive.isOpen()) || (includeGame && !bases.isEmpty()))) {
 		if (key == m_levelPackageTextureLoadingKey) {
 			return {};
 		}
 		m_levelPackageTextureLoadingKey = key;
-		const std::shared_ptr<const PackageArchiveReader> reader = levelMaterialReader(archive.isOpen() ? std::make_shared<PackageArchive>(archive) : nullptr);
+		std::shared_ptr<const PackageArchiveReader> reader;
+		if (includeWorkspace && includeGame) {
+			reader = levelMaterialReader(archive.isOpen() ? std::make_shared<PackageArchive>(archive) : nullptr);
+		} else if (includeWorkspace) {
+			reader = archive.isOpen() ? std::make_shared<PackageArchive>(archive) : nullptr;
+		} else if (includeGame) {
+			reader = levelMaterialReader(nullptr);
+		}
 		const int token = studioWorkTracker().begin(tr("Reading Doom 3 materials"));
 		QPointer<ApplicationShell> self(this);
-		QThreadPool::globalInstance()->start([self, reader, key, token]() {
+		QThreadPool::globalInstance()->start([self, reader, key, token, includeWorkspace]() {
 			IdTech4DeclScanOptions options;
 			options.maximumTotalBytes = 32LL * 1024 * 1024;
 			const QVector<IdTech4PackageMaterial> materials = reader ? idTech4PackageMaterials(*reader, options) : QVector<IdTech4PackageMaterial>();
-			QMetaObject::invokeMethod(QCoreApplication::instance(), [self, key, token, materials]() {
+			QMetaObject::invokeMethod(QCoreApplication::instance(), [self, key, token, materials, includeWorkspace]() {
 				studioWorkTracker().end(token);
 				if (!self || self->m_levelPackageTextureLoadingKey != key) {
 					return;
@@ -1274,8 +1356,11 @@ QStringList ApplicationShell::levelPackageTextureNames()
 				self->m_levelPackageTextureKey = key;
 				self->m_levelPackageTextureNames.clear();
 				self->m_levelPackageTextureImages.clear();
+				self->m_levelPackageTextureSources.clear();
 				for (const IdTech4PackageMaterial& material : materials) {
 					self->m_levelPackageTextureNames << material.name;
+					self->m_levelPackageTextureSources.insert(material.name.toCaseFolded(),
+						(!material.base && includeWorkspace) ? QStringLiteral("workspace") : QStringLiteral("game:base"));
 					if (!material.base && !material.image.isEmpty()) {
 						self->m_levelPackageTextureImages.insert(material.name.toCaseFolded(), material.image);
 					}
@@ -1289,20 +1374,29 @@ QStringList ApplicationShell::levelPackageTextureNames()
 	m_levelPackageTextureKey = key;
 	m_levelPackageTextureNames.clear();
 	m_levelPackageTextureImages.clear();
+	m_levelPackageTextureSources.clear();
 	QSet<QString> seen;
-	const auto appendFrom = [&](const PackageArchiveReader& reader) {
+	const auto appendFrom = [&](const PackageArchiveReader& reader, const QString& sourceTag) {
 		for (const QString& name : levelSmartTagPackageMaterials(reader)) {
 			const QString folded = name.toCaseFolded();
 			if (!seen.contains(folded)) {
 				seen.insert(folded);
 				m_levelPackageTextureNames << name;
+				m_levelPackageTextureSources.insert(folded, sourceTag);
 			}
 		}
 	};
-	if (archive.isOpen()) {
-		appendFrom(archive);
+	if (includeWorkspace && archive.isOpen()) {
+		appendFrom(archive, QStringLiteral("workspace"));
 	}
-	if ((useMods || useLooseAssets) && !bases.isEmpty()) {
+	if (includeGame && !bases.isEmpty()) {
+		for (auto it = bases.crbegin(); it != bases.crend(); ++it) {
+			if (*it) {
+				const QString label = QFileInfo((*it)->sourcePath()).fileName();
+				appendFrom(**it, QStringLiteral("game:") + (label.isEmpty() ? QStringLiteral("base") : label));
+			}
+		}
+	} else if ((useMods || useLooseAssets) && !bases.isEmpty() && !standalone) {
 		GameInstallationProfile installation;
 		const QString gameRoot = selectedGameInstallation(&installation) ? installation.rootPath : QString();
 		const QString fallbackRoot = levelMapModFallbackRoot(m_levelMapDocument, archive.isOpen() ? packageOpenPath() : QString());
@@ -1319,7 +1413,7 @@ QStringList ApplicationShell::levelPackageTextureNames()
 		}
 		for (const std::shared_ptr<const PackageArchiveReader>& base : bases) {
 			if (base && extraPaths.contains(QFileInfo(base->sourcePath()).absoluteFilePath().toCaseFolded())) {
-				appendFrom(*base);
+				appendFrom(*base, QStringLiteral("game:") + QFileInfo(base->sourcePath()).fileName());
 			}
 		}
 	}

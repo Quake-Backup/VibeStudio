@@ -175,7 +175,7 @@ install_headers('core/doom_preview_geometry.h', 'core/doom_preview_materials.h',
 
 install_headers('core/extra_image.h', 'core/idtech_extra_images.h', 'core/idtech_round3_images.h', 'core/package_quakelive.h', 'core/package_extra_codecs.h', 'core/audio_extra.h', 'core/audio_midi.h', 'core/model_extra_writers.h', 'core/cinematic.h', 'core/bsp_decompiler.h', 'core/bsp_tools.h', 'core/idtech4_proc.h', 'core/level_udmf_convert.h', 'core/fontdat.h', 'core/font_atlas.h', 'core/idtech_assets.h', subdir: 'slopstudio/core')
 
-install_headers('core/asset_formats.h', 'core/workspace_document.h', subdir: 'slopstudio/core')
+install_headers('core/asset_formats.h', 'core/workspace_document.h', 'core/managed_workspace.h', subdir: 'slopstudio/core')
 install_headers('core/game_asset_register.h', 'core/project_content.h', 'core/release_plan.h', 'core/release_notes.h', 'core/release_publish.h', 'core/release_script_refs.h', 'core/script_tokenizer.h', subdir: 'slopstudio/core')
 install_headers('core/material_model.h', 'core/material_script.h', subdir: 'slopstudio/core')
 install_headers('core/material_classic.h', subdir: 'slopstudio/core')
@@ -202,6 +202,7 @@ core_sources = files(
   'core/studio_settings_build.cpp',
   'core/asset_formats.cpp',
   'core/workspace_document.cpp',
+  'core/managed_workspace.cpp',
   'core/extra_image.cpp',
   'core/idtech_extra_images.cpp',
   'core/idtech_round3_images.cpp',
@@ -879,6 +880,7 @@ app_sources = files(
   'app/sound_generation_dialog.cpp',
   'app/texture_generation_dialog.cpp',
   'app/workspace_actions.cpp',
+  'app/workspace_dialogs.cpp',
   'app/workspace_widgets.cpp',
   'app/level_scene_panel.cpp',
   'app/level_object_model.cpp',
@@ -1395,6 +1397,7 @@ app_moc_headers = files(
   'app/studio_widgets.h',
   'app/syntax_highlight.h',
   'app/tile_grid.h',
+  'app/workspace_dialogs.h',
   'app/workspace_widgets.h',
 )
 
@@ -6361,6 +6364,16 @@ workspace_ui_smoke_test = executable(
   include_directories: slopstudio_includes, dependencies: [slopstudio_app_dep], install: false,
 )
 test('workspace-ui-smoke', workspace_ui_smoke_test, env: ['QT_QPA_PLATFORM=offscreen'], timeout: 120)
+managed_workspace_smoke_test = executable(
+  'managed_workspace_smoke_test', ['tests/managed_workspace_smoke_test.cpp', 'cli/workspace.cpp'],
+  include_directories: slopstudio_includes, dependencies: [slopstudio_core_dep], install: false,
+)
+test('managed-workspace-smoke', managed_workspace_smoke_test)
+managed_workspace_ui_smoke_test = executable(
+  'managed_workspace_ui_smoke_test', ['tests/managed_workspace_ui_smoke_test.cpp'],
+  include_directories: slopstudio_includes, dependencies: [slopstudio_app_dep], install: false,
+)
+test('managed-workspace-ui-smoke', managed_workspace_ui_smoke_test, env: ['QT_QPA_PLATFORM=offscreen'], timeout: 180)
 shell_activity_ui_smoke_test = executable(
   'shell_activity_ui_smoke_test', ['tests/shell_activity_ui_smoke_test.cpp'],
   include_directories: slopstudio_includes, dependencies: [slopstudio_app_dep], install: false,

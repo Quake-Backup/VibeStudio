@@ -173,6 +173,9 @@ struct ReleasePlan {
 	int scriptsRead = 0;
 	QStringList warnings;
 	QStringList limitations;
+	// Verified third-party credit lines collected from a managed workspace's
+	// attribution ledger for files included in this release.
+	QStringList creditLines;
 	quint64 totalBytes = 0;
 	int overrideCount = 0;
 	// Whether a game asset register took part.

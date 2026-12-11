@@ -20,7 +20,9 @@
 #include "core/asset_tools.h"
 #include "core/level_idtech4.h"
 #include "core/level_materials.h"
+#include "core/managed_workspace.h"
 
+#include <QActionGroup>
 #include <QDir>
 #include <QEvent>
 #include <QDirIterator>
@@ -28,7 +30,9 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QPushButton>
+#include <QSet>
 #include <QShortcut>
 #include <QSignalBlocker>
 #include <QStatusBar>
@@ -45,6 +49,17 @@ namespace {
 
 constexpr int kEntryIndexRole = Qt::UserRole + 1;
 constexpr int kPathRole = Qt::UserRole + 2;
+constexpr int kReaderIndexRole = Qt::UserRole + 3;
+constexpr int kSourceLabelRole = Qt::UserRole + 4;
+
+struct BrowserAssetEntry {
+	QString path;
+	qsizetype entryIndex = -1;
+	// -1 = active workspace / open package; >= 0 = index in levelBaseReaders().
+	int readerIndex = -1;
+	QString sourceLabel;
+	bool needsCreditsReview = false;
+};
 
 QLineEdit* browserFilter(const QString& placeholder, const QString& accessibleName)
 {
@@ -202,14 +217,16 @@ void addNote(QTreeWidget* tree, const QString& text)
 }
 
 // Files grouped under their folders, the folders in path order. Each file
-// row carries "<prefix>:<path>" for dragging and the entry's row in the
-// archive for readers that address entries by position.
-int fillGroupedTree(QTreeWidget* tree, const QVector<QPair<QString, qsizetype>>& files, const QString& prefix, const QString& iconName)
+// row carries "<prefix>:<path>" for dragging, the entry's row in its reader,
+// and the reader index (-1 for workspace/open package, >= 0 for base readers).
+int fillGroupedTree(QTreeWidget* tree, const QVector<BrowserAssetEntry>& files, const QString& prefix, const QString& iconName)
 {
 	QHash<QString, QTreeWidgetItem*> folders;
 	const QIcon folderIcon = studioIcon(QStringLiteral("folder"), StudioIconTone::Muted);
 	const QIcon fileIcon = studioIcon(iconName, StudioIconTone::Muted);
-	for (const auto& [path, index] : files) {
+	const QIcon reviewIcon = studioIcon(iconName, StudioIconTone::Warning);
+	for (const BrowserAssetEntry& entry : files) {
+		const QString& path = entry.path;
 		const qsizetype slash = path.lastIndexOf(QLatin1Char('/'));
 		const QString folder = slash >= 0 ? path.left(slash) : QString();
 		const QString name = slash >= 0 ? path.mid(slash + 1) : path;
@@ -225,12 +242,21 @@ int fillGroupedTree(QTreeWidget* tree, const QVector<QPair<QString, qsizetype>>&
 			parent = group;
 		}
 		auto* item = parent ? new QTreeWidgetItem(parent, {name}) : new QTreeWidgetItem(tree, {name});
-		item->setIcon(0, fileIcon);
+		item->setIcon(0, entry.needsCreditsReview ? reviewIcon : fileIcon);
 		item->setData(0, Qt::UserRole, prefix + QLatin1Char(':') + path);
 		item->setData(0, kPathRole, path);
-		item->setData(0, kEntryIndexRole, static_cast<qlonglong>(index));
-		item->setToolTip(0, path);
-		item->setData(0, Qt::AccessibleTextRole, path);
+		item->setData(0, kEntryIndexRole, static_cast<qlonglong>(entry.entryIndex));
+		item->setData(0, kReaderIndexRole, entry.readerIndex);
+		item->setData(0, kSourceLabelRole, entry.sourceLabel);
+		QString tip = path;
+		if (!entry.sourceLabel.isEmpty()) {
+			tip += QLatin1Char('\n') + entry.sourceLabel;
+		}
+		if (entry.needsCreditsReview) {
+			tip += QLatin1Char('\n') + QCoreApplication::translate("ApplicationShell", "Needs credits/licence review before packaging.");
+		}
+		item->setToolTip(0, tip);
+		item->setData(0, Qt::AccessibleTextRole, entry.sourceLabel.isEmpty() ? path : QStringLiteral("%1, %2").arg(path, entry.sourceLabel));
 		item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsDragEnabled);
 	}
 	// Few folders open; many stay closed so the list starts short.
@@ -241,18 +267,89 @@ int fillGroupedTree(QTreeWidget* tree, const QVector<QPair<QString, qsizetype>>&
 	return static_cast<int>(files.size());
 }
 
-QVector<QPair<QString, qsizetype>> archiveFilesOfKind(const PackageArchiveReader& archive, AssetPreviewKind kind)
+QVector<BrowserAssetEntry> collectBrowserFiles(const PackageArchive& archive,
+	const QVector<std::shared_ptr<const PackageArchiveReader>>& bases, AssetPreviewKind kind,
+	WorkspaceAssetScope scope, bool standalone, const WorkspaceAttributionLedger* ledger)
 {
-	QVector<QPair<QString, qsizetype>> files;
-	const auto entries = archive.entries();
-	for (qsizetype index = 0; index < entries.size(); ++index) {
-		const PackageEntry& entry = entries.at(index);
-		if (entry.kind == PackageEntryKind::File && assetPreviewKindForEntry(entry.virtualPath, entry.typeHint) == kind) {
-			files.push_back({entry.virtualPath, index});
+	QVector<BrowserAssetEntry> files;
+	QSet<QString> seen;
+	const bool includeWorkspace = (scope != WorkspaceAssetScope::GameOnly);
+	const bool includeGame = (!standalone && scope != WorkspaceAssetScope::WorkspaceOnly);
+
+	if (includeWorkspace && archive.isOpen()) {
+		const auto entries = archive.entries();
+		for (qsizetype index = 0; index < entries.size(); ++index) {
+			const PackageEntry& entry = entries.at(index);
+			if (entry.kind == PackageEntryKind::File && assetPreviewKindForEntry(entry.virtualPath, entry.typeHint) == kind) {
+				const QString key = entry.virtualPath.toCaseFolded();
+				if (seen.contains(key)) {
+					continue;
+				}
+				seen.insert(key);
+				BrowserAssetEntry out;
+				out.path = entry.virtualPath;
+				out.entryIndex = index;
+				out.readerIndex = -1;
+				out.sourceLabel = QCoreApplication::translate("ApplicationShell", "Workspace");
+				if (ledger) {
+					if (const WorkspaceAttributionEntry* attr = ledger->find(entry.virtualPath)) {
+						out.needsCreditsReview = (attr->status == WorkspaceAttributionStatus::NeedsReview);
+					}
+				}
+				files.push_back(std::move(out));
+			}
 		}
 	}
-	std::sort(files.begin(), files.end(), [](const auto& left, const auto& right) { return left.first.compare(right.first, Qt::CaseInsensitive) < 0; });
+	if (includeGame && !bases.isEmpty()) {
+		// Higher-precedence base layers last, so walk in reverse to match engine shadowing.
+		for (int readerIdx = int(bases.size()) - 1; readerIdx >= 0; --readerIdx) {
+			const std::shared_ptr<const PackageArchiveReader>& base = bases.at(readerIdx);
+			if (!base || !base->isOpen()) {
+				continue;
+			}
+			const QString baseLabel = QFileInfo(base->sourcePath()).fileName();
+			const QString sourceText = baseLabel.isEmpty()
+				? QCoreApplication::translate("ApplicationShell", "Retail game content")
+				: QCoreApplication::translate("ApplicationShell", "Game: %1").arg(baseLabel);
+			const auto entries = base->entries();
+			for (qsizetype index = 0; index < entries.size(); ++index) {
+				const PackageEntry& entry = entries.at(index);
+				if (entry.kind == PackageEntryKind::File && assetPreviewKindForEntry(entry.virtualPath, entry.typeHint) == kind) {
+					const QString key = entry.virtualPath.toCaseFolded();
+					if (seen.contains(key)) {
+						continue;
+					}
+					seen.insert(key);
+					BrowserAssetEntry out;
+					out.path = entry.virtualPath;
+					out.entryIndex = index;
+					out.readerIndex = readerIdx;
+					out.sourceLabel = sourceText;
+					files.push_back(std::move(out));
+				}
+			}
+		}
+	}
+	std::sort(files.begin(), files.end(), [](const BrowserAssetEntry& left, const BrowserAssetEntry& right) {
+		return left.path.compare(right.path, Qt::CaseInsensitive) < 0;
+	});
 	return files;
+}
+
+QMenu* createAssetScopeMenu(QToolButton* owner, const std::function<void(WorkspaceAssetScope)>& onSelected)
+{
+	auto* menu = new QMenu(owner);
+	auto* group = new QActionGroup(menu);
+	for (const WorkspaceAssetScope scope : {WorkspaceAssetScope::WorkspaceOnly, WorkspaceAssetScope::WorkspaceAndGame, WorkspaceAssetScope::GameOnly}) {
+		QAction* action = menu->addAction(workspaceAssetScopeDisplayName(scope));
+		action->setCheckable(true);
+		action->setData(workspaceAssetScopeId(scope));
+		group->addAction(action);
+		QObject::connect(action, &QAction::triggered, owner, [onSelected, scope]() {
+			onSelected(scope);
+		});
+	}
+	return menu;
 }
 
 QString durationText(qint64 milliseconds)
@@ -317,7 +414,24 @@ void ApplicationShell::buildLevelModelBrowser(SidebarPage* page)
 	placeLayout->addWidget(m_levelModelPlaceHint);
 	addLevelSidebarSection(page, QStringLiteral("models.place"), tr("Place"), place);
 
-	auto* reload = page->addHeaderButton(QStringLiteral("refresh"), tr("Reload Models"), tr("List the package's models again."));
+	m_levelModelScopeBtn = page->addHeaderButton(QStringLiteral("filter"), tr("Asset Source"),
+		tr("Filter models to Workspace Only, Workspace + Game, or Game Content Only."));
+	m_levelModelScopeBtn->setObjectName(QStringLiteral("levelModelScope"));
+	m_levelModelScopeBtn->setPopupMode(QToolButton::InstantPopup);
+	m_levelModelScopeBtn->setMenu(createAssetScopeMenu(m_levelModelScopeBtn, [this](WorkspaceAssetScope scope) {
+		setLevelAssetScope(scope);
+	}));
+
+	m_levelModelIncorporateBtn = page->addHeaderButton(QStringLiteral("import"), tr("Incorporate Models…"),
+		tr("Copy external models into the active workspace and flag them for credits/licence review before packaging."));
+	m_levelModelIncorporateBtn->setObjectName(QStringLiteral("levelModelIncorporate"));
+	connect(m_levelModelIncorporateBtn, &QToolButton::clicked, this, [this]() {
+		incorporateFilesFromUi(QStringLiteral("models"),
+			tr("3D Models (*.mdl *.md2 *.md3 *.md5mesh *.iqm *.obj *.ase *.lwo *.mesh.json *.model.json *.assembly.json);;All Files (*)"),
+			tr("Incorporate Models into Workspace"));
+	});
+
+	auto* reload = page->addHeaderButton(QStringLiteral("refresh"), tr("Reload Models"), tr("List the workspace and game models again."));
 	reload->setObjectName(QStringLiteral("levelModelReload"));
 	connect(reload, &QToolButton::clicked, this, [this]() {
 		m_levelModelListKey.clear();
@@ -388,7 +502,24 @@ void ApplicationShell::buildLevelSoundBrowser(SidebarPage* page)
 	placeLayout->addWidget(m_levelSoundPlaceHint);
 	addLevelSidebarSection(page, QStringLiteral("sounds.place"), tr("Place"), place);
 
-	auto* reload = page->addHeaderButton(QStringLiteral("refresh"), tr("Reload Sounds"), tr("List the package's sounds again."));
+	m_levelSoundScopeBtn = page->addHeaderButton(QStringLiteral("filter"), tr("Asset Source"),
+		tr("Filter sounds to Workspace Only, Workspace + Game, or Game Content Only."));
+	m_levelSoundScopeBtn->setObjectName(QStringLiteral("levelSoundScope"));
+	m_levelSoundScopeBtn->setPopupMode(QToolButton::InstantPopup);
+	m_levelSoundScopeBtn->setMenu(createAssetScopeMenu(m_levelSoundScopeBtn, [this](WorkspaceAssetScope scope) {
+		setLevelAssetScope(scope);
+	}));
+
+	m_levelSoundIncorporateBtn = page->addHeaderButton(QStringLiteral("import"), tr("Incorporate Sounds…"),
+		tr("Copy external audio files into the active workspace and flag them for credits/licence review before packaging."));
+	m_levelSoundIncorporateBtn->setObjectName(QStringLiteral("levelSoundIncorporate"));
+	connect(m_levelSoundIncorporateBtn, &QToolButton::clicked, this, [this]() {
+		incorporateFilesFromUi(QStringLiteral("sound"),
+			tr("Audio Files (*.wav *.ogg *.flac *.mp3 *.vsaudio);;All Files (*)"),
+			tr("Incorporate Sounds into Workspace"));
+	});
+
+	auto* reload = page->addHeaderButton(QStringLiteral("refresh"), tr("Reload Sounds"), tr("List the workspace and game sounds again."));
 	reload->setObjectName(QStringLiteral("levelSoundReload"));
 	connect(reload, &QToolButton::clicked, this, [this]() {
 		m_levelSoundListKey.clear();
@@ -508,6 +639,15 @@ void ApplicationShell::buildLevelPrefabBrowser(SidebarPage* page)
 	actionsLayout->addWidget(m_levelPrefabInfo);
 	addLevelSidebarSection(page, QStringLiteral("prefabs.actions"), tr("Use"), actions);
 
+	m_levelPrefabIncorporateBtn = page->addHeaderButton(QStringLiteral("import"), tr("Incorporate Prefabs…"),
+		tr("Copy external prefabs into the active workspace and flag them for credits/licence review before packaging."));
+	m_levelPrefabIncorporateBtn->setObjectName(QStringLiteral("levelPrefabIncorporate"));
+	connect(m_levelPrefabIncorporateBtn, &QToolButton::clicked, this, [this]() {
+		incorporateFilesFromUi(QStringLiteral("prefabs"),
+			tr("Prefabs (*.vprefab *.map);;All Files (*)"),
+			tr("Incorporate Prefabs into Workspace"));
+	});
+
 	auto* reload = page->addHeaderButton(QStringLiteral("refresh"), tr("Reload Prefabs"), tr("Look for prefabs in the project and package again."));
 	reload->setObjectName(QStringLiteral("levelPrefabReload"));
 	connect(reload, &QToolButton::clicked, this, [this]() {
@@ -551,20 +691,40 @@ void ApplicationShell::refreshLevelModelBrowser()
 	if (m_levelModelPlaceHint) {
 		m_levelModelPlaceHint->setText(levelModelPlaceHint());
 	}
+	const bool standalone = m_activeManagedWorkspace && m_activeManagedWorkspace->standalone;
+	const WorkspaceAssetScope scope = standalone ? WorkspaceAssetScope::WorkspaceOnly : m_levelAssetScope;
+	if (!standalone && scope != WorkspaceAssetScope::WorkspaceOnly) {
+		refreshLevelBaseReaders();
+	}
 	const PackageArchive& archive = packageViewArchive();
-	const QString key = packageViewKey() + (archive.isOpen() ? QStringLiteral("|open") : QStringLiteral("|closed"));
+	const QVector<std::shared_ptr<const PackageArchiveReader>> bases = levelBaseReaders();
+	const QString key = packageViewKey() + (archive.isOpen() ? QStringLiteral("|open") : QStringLiteral("|closed"))
+		+ QLatin1Char('|') + workspaceAssetScopeId(scope) + (standalone ? QStringLiteral("|standalone") : QString())
+		+ QLatin1Char('|') + (bases.isEmpty() ? QString() : m_levelBaseReadersKey);
 	if (key != m_levelModelListKey) {
 		m_levelModelListKey = key;
 		const QString current = currentPayload(m_levelModelList);
 		const QSignalBlocker blocker(m_levelModelList);
 		m_levelModelList->clear();
 		int count = 0;
-		if (!archive.isOpen()) {
-			addNote(m_levelModelList, tr("Open a package to browse its models."));
+		const bool hasAnySource = (scope != WorkspaceAssetScope::GameOnly && archive.isOpen())
+			|| (!standalone && scope != WorkspaceAssetScope::WorkspaceOnly && !bases.isEmpty());
+		if (!hasAnySource) {
+			addNote(m_levelModelList, standalone
+					? tr("This standalone workspace has no models yet. Use Incorporate Models… to add some.")
+					: tr("Open a workspace or package, or link a game installation to browse models."));
 		} else {
-			count = fillGroupedTree(m_levelModelList, archiveFilesOfKind(archive, AssetPreviewKind::Model), QStringLiteral("model"), QStringLiteral("cube"));
+			WorkspaceAttributionLedger ledger;
+			const WorkspaceAttributionLedger* ledgerPtr = nullptr;
+			if (m_activeManagedWorkspace && loadWorkspaceAttributions(*m_activeManagedWorkspace, &ledger)) {
+				ledgerPtr = &ledger;
+			}
+			const QVector<BrowserAssetEntry> files = collectBrowserFiles(archive, bases, AssetPreviewKind::Model, scope, standalone, ledgerPtr);
+			count = fillGroupedTree(m_levelModelList, files, QStringLiteral("model"), QStringLiteral("cube"));
 			if (count == 0) {
-				addNote(m_levelModelList, tr("This package has no MDL, MD2, MD3 or OBJ models."));
+				addNote(m_levelModelList, scope == WorkspaceAssetScope::WorkspaceOnly
+						? tr("No models in this workspace yet. Switch source to Workspace + Game or use Incorporate Models…")
+						: tr("No MDL, MD2, MD3 or OBJ models found in the selected asset source."));
 			}
 		}
 		if (SidebarPage* page = levelSidebarPage(QStringLiteral("models"))) {
@@ -613,12 +773,21 @@ void ApplicationShell::showLevelModelPreview()
 	if (!page || !page->isVisible()) {
 		return;
 	}
-	const QString key = packageViewKey() + QLatin1Char('|') + path + QLatin1Char('|') + activePaletteId();
+	const QTreeWidgetItem* currentItem = m_levelModelList->currentItem();
+	const int readerIndex = currentItem ? currentItem->data(0, kReaderIndexRole).toInt() : -1;
+	const QVector<std::shared_ptr<const PackageArchiveReader>> bases = levelBaseReaders();
+	std::shared_ptr<const PackageArchiveReader> modelReader;
+	if (readerIndex >= 0 && readerIndex < bases.size()) {
+		modelReader = bases.at(readerIndex);
+	} else if (packageViewArchive().isOpen()) {
+		modelReader = std::make_shared<PackageArchive>(packageViewArchive());
+	}
+	const QString key = packageViewKey() + QLatin1Char('|') + QString::number(readerIndex) + QLatin1Char('|') + path + QLatin1Char('|') + activePaletteId();
 	if (key == m_levelModelShownKey) {
 		return;
 	}
 	m_levelModelShownKey = key;
-	if (path.isEmpty() || !packageViewArchive().isOpen()) {
+	if (path.isEmpty() || !modelReader || !modelReader->isOpen()) {
 		if (m_levelModelWorker) {
 			m_levelModelWorker->reset();
 		}
@@ -667,8 +836,8 @@ void ApplicationShell::showLevelModelPreview()
 	m_levelModelPreview->clearMesh();
 	showHint(m_levelModelInfo, tr("Loading %1…").arg(QFileInfo(path).fileName()));
 	ModelMaterialSource source;
-	source.archive = std::make_shared<PackageArchive>(packageViewArchive());
-	source.revision = packageViewKey();
+	source.archive = levelMaterialReader(std::move(modelReader));
+	source.revision = key;
 	source.paletteId = activePaletteId();
 	m_levelModelWorker->request(std::move(source), path, key);
 }
@@ -678,8 +847,16 @@ void ApplicationShell::refreshLevelSoundBrowser()
 	if (!m_levelSoundList) {
 		return;
 	}
+	const bool standalone = m_activeManagedWorkspace && m_activeManagedWorkspace->standalone;
+	const WorkspaceAssetScope scope = standalone ? WorkspaceAssetScope::WorkspaceOnly : m_levelAssetScope;
+	if (!standalone && scope != WorkspaceAssetScope::WorkspaceOnly) {
+		refreshLevelBaseReaders();
+	}
 	const PackageArchive& archive = packageViewArchive();
-	const QString key = packageViewKey() + (archive.isOpen() ? QStringLiteral("|open") : QStringLiteral("|closed"));
+	const QVector<std::shared_ptr<const PackageArchiveReader>> bases = levelBaseReaders();
+	const QString key = packageViewKey() + (archive.isOpen() ? QStringLiteral("|open") : QStringLiteral("|closed"))
+		+ QLatin1Char('|') + workspaceAssetScopeId(scope) + (standalone ? QStringLiteral("|standalone") : QString())
+		+ QLatin1Char('|') + (bases.isEmpty() ? QString() : m_levelBaseReadersKey);
 	if (m_levelSoundPlaceHint) {
 		m_levelSoundPlaceHint->setText(levelSoundPlaceHint());
 	}
@@ -691,12 +868,24 @@ void ApplicationShell::refreshLevelSoundBrowser()
 		const QSignalBlocker blocker(m_levelSoundList);
 		m_levelSoundList->clear();
 		int count = 0;
-		if (!archive.isOpen()) {
-			addNote(m_levelSoundList, tr("Open a package to browse its sounds."));
+		const bool hasAnySource = (scope != WorkspaceAssetScope::GameOnly && archive.isOpen())
+			|| (!standalone && scope != WorkspaceAssetScope::WorkspaceOnly && !bases.isEmpty());
+		if (!hasAnySource) {
+			addNote(m_levelSoundList, standalone
+					? tr("This standalone workspace has no sounds yet. Use Incorporate Sounds… to add some.")
+					: tr("Open a workspace or package, or link a game installation to browse sounds."));
 		} else {
-			count = fillGroupedTree(m_levelSoundList, archiveFilesOfKind(archive, AssetPreviewKind::Audio), QStringLiteral("sound"), QStringLiteral("speaker"));
+			WorkspaceAttributionLedger ledger;
+			const WorkspaceAttributionLedger* ledgerPtr = nullptr;
+			if (m_activeManagedWorkspace && loadWorkspaceAttributions(*m_activeManagedWorkspace, &ledger)) {
+				ledgerPtr = &ledger;
+			}
+			const QVector<BrowserAssetEntry> files = collectBrowserFiles(archive, bases, AssetPreviewKind::Audio, scope, standalone, ledgerPtr);
+			count = fillGroupedTree(m_levelSoundList, files, QStringLiteral("sound"), QStringLiteral("speaker"));
 			if (count == 0) {
-				addNote(m_levelSoundList, tr("This package has no WAV, Ogg or Doom sounds."));
+				addNote(m_levelSoundList, scope == WorkspaceAssetScope::WorkspaceOnly
+						? tr("No sounds in this workspace yet. Switch source to Workspace + Game or use Incorporate Sounds…")
+						: tr("No WAV, Ogg or Doom sounds found in the selected asset source."));
 			}
 		}
 		if (SidebarPage* page = levelSidebarPage(QStringLiteral("sounds"))) {
@@ -724,16 +913,23 @@ void ApplicationShell::showLevelSoundPreview()
 	}
 	m_levelSoundShownPath = path;
 	m_levelSoundWave->clearPeaks();
-	// The waveform says what is going on until there is a waveform to show.
 	showHint(m_levelSoundInfo, QString());
-	if (path.isEmpty() || !packageViewArchive().isOpen()) {
+	const int readerIndex = item ? item->data(0, kReaderIndexRole).toInt() : -1;
+	const QVector<std::shared_ptr<const PackageArchiveReader>> bases = levelBaseReaders();
+	std::shared_ptr<const PackageArchiveReader> soundReader;
+	if (readerIndex >= 0 && readerIndex < bases.size()) {
+		soundReader = bases.at(readerIndex);
+	} else if (packageViewArchive().isOpen()) {
+		soundReader = std::make_shared<PackageArchive>(packageViewArchive());
+	}
+	if (path.isEmpty() || !soundReader || !soundReader->isOpen()) {
 		m_levelSoundWave->setEmptyText(path.isEmpty() ? tr("Choose a sound to see and hear it.") : QString());
 		return;
 	}
 	m_levelSoundWave->setEmptyText(tr("Reading %1…").arg(QFileInfo(path).fileName()));
 	AudioBrowserRequest request;
 	request.kind = AudioBrowserRequest::Kind::Preview;
-	request.archive = std::make_shared<PackageArchive>(packageViewArchive());
+	request.archive = std::move(soundReader);
 	request.revision = m_levelSoundRevision;
 	request.entryIndex = item->data(0, kEntryIndexRole).toLongLong();
 	request.virtualPath = path;
@@ -748,14 +944,22 @@ void ApplicationShell::toggleLevelSoundPlayback()
 	}
 	const QTreeWidgetItem* item = m_levelSoundList ? m_levelSoundList->currentItem() : nullptr;
 	const QString payload = item ? item->data(0, Qt::UserRole).toString() : QString();
-	if (!payload.startsWith(QStringLiteral("sound:")) || !packageViewArchive().isOpen()) {
+	const int readerIndex = item ? item->data(0, kReaderIndexRole).toInt() : -1;
+	const QVector<std::shared_ptr<const PackageArchiveReader>> bases = levelBaseReaders();
+	std::shared_ptr<const PackageArchiveReader> soundReader;
+	if (readerIndex >= 0 && readerIndex < bases.size()) {
+		soundReader = bases.at(readerIndex);
+	} else if (packageViewArchive().isOpen()) {
+		soundReader = std::make_shared<PackageArchive>(packageViewArchive());
+	}
+	if (!payload.startsWith(QStringLiteral("sound:")) || !soundReader || !soundReader->isOpen()) {
 		statusBar()->showMessage(tr("Choose a sound to play."));
 		return;
 	}
 	m_levelSoundShownPath = payload.mid(6);
 	AudioBrowserRequest request;
 	request.kind = AudioBrowserRequest::Kind::Audition;
-	request.archive = std::make_shared<PackageArchive>(packageViewArchive());
+	request.archive = std::move(soundReader);
 	request.revision = m_levelSoundRevision;
 	request.entryIndex = item->data(0, kEntryIndexRole).toLongLong();
 	request.virtualPath = m_levelSoundShownPath;

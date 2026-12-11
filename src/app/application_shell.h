@@ -20,6 +20,7 @@
 #include "core/level_sidebar.h"
 #include "core/level_map.h"
 #include "core/level_map_health.h"
+#include "core/managed_workspace.h"
 #include "core/level_visibility.h"
 #include "core/level_document.h"
 #include "core/level_materials.h"
@@ -102,6 +103,7 @@ namespace slopstudio {
 struct LevelMapComponentSet;
 struct LevelMapScriptReport;
 class LevelScriptWorkbench;
+class SegmentedControl;
 struct LevelSceneSelectionContext;
 struct LevelSurfaceFacePicks;
 struct LevelSurfaceFaceTransformReport;
@@ -283,6 +285,21 @@ public:
 	void saveCurrentWorkspaceFile();
 	void saveWorkspaceFile();
 	[[nodiscard]] QString activeWorkspacePath() const { return m_workspaceDocumentPath; }
+
+	// Isolated, auto-saved managed workspaces stored in user data.
+	[[nodiscard]] bool hasActiveManagedWorkspace() const { return m_activeManagedWorkspace.has_value(); }
+	[[nodiscard]] const std::optional<ManagedWorkspace>& activeManagedWorkspace() const { return m_activeManagedWorkspace; }
+	[[nodiscard]] QString activeManagedWorkspaceId() const { return m_activeManagedWorkspace ? m_activeManagedWorkspace->id : QString(); }
+	bool createManagedWorkspaceFromRequest(const WorkspaceCreateRequest& request, QString* error = nullptr);
+	bool openManagedWorkspace(const QString& workspaceIdOrPath, QString* error = nullptr);
+	bool saveActiveManagedWorkspaceState();
+	void closeActiveManagedWorkspace();
+	WorkspaceIncorporateResult incorporateIntoActiveWorkspace(const QStringList& sourcePaths,
+		const WorkspaceIncorporateOptions& options = {});
+	bool createActiveWorkspaceSavePoint(const QString& message, const QString& tag = {}, QString* error = nullptr);
+	bool restoreActiveWorkspaceSavePoint(const QString& snapshotId, QString* error = nullptr);
+	[[nodiscard]] WorkspaceAssetScope levelAssetScope() const { return m_levelAssetScope; }
+	void setLevelAssetScope(WorkspaceAssetScope scope);
 	void openProjectAsPackage();
 	[[nodiscard]] QString projectDialogDirectory() const;
 	// Export the currently displayed frame through the shared cancellable model
@@ -557,6 +574,34 @@ private:
 	void loadShellState();
 	void saveShellState();
 	void refreshWorkspaceDashboard();
+	void registerManagedWorkspaceCommands();
+	void createManagedWorkspaceFromUi();
+	void editActiveManagedWorkspaceFromUi();
+	void duplicateSelectedManagedWorkspaceFromUi();
+	void deleteSelectedManagedWorkspaceFromUi();
+	void incorporateFilesFromUi(const QString& suggestedSubfolder = {}, const QString& fileFilter = {}, const QString& dialogTitle = {});
+	void incorporateFolderFromUi(const QString& suggestedSubfolder = {});
+	void removeSelectedWorkspaceContentFromUi();
+	void openSelectedWorkspaceContentFromUi();
+	void createSavePointFromUi(const QString& message = {}, const QString& tag = {});
+	void inspectSavePointDiffFromUi();
+	void restoreSelectedSavePointFromUi();
+	void deleteSelectedSavePointFromUi();
+	void applySelectedCreditsFromUi(WorkspaceAttributionStatus status);
+	void previewWorkspaceCreditsFromUi();
+	void scheduleManagedWorkspaceAutoSave();
+	void captureActiveManagedWorkspaceState();
+	void applyManagedWorkspaceSettings(const ManagedWorkspace& workspace);
+	void refreshManagedWorkspacePanels();
+	void refreshManagedWorkspaceList();
+	void refreshWorkspaceContentPanel();
+	void refreshWorkspaceSavePointsPanel();
+	void refreshWorkspaceCreditsPanel();
+	void populateCreditsEditorFromSelection();
+	void showWorkspaceHubTab(const QString& tabId);
+	void reloadActiveWorkspacePackageIfOpen();
+	void refreshLevelAssetScopeControls();
+	void syncLevelAssetScopeToWorkspace();
 	void initializeCurrentProjectManifest();
 	void refreshRecentProjects();
 	void openProjectFolder();
@@ -2587,9 +2632,19 @@ private:
 	// Textures tab: the package's textures as well as the map's, and the
 	// names of every texture image the package holds, by package view.
 	bool m_levelTexturesAll = false;
+	WorkspaceAssetScope m_levelAssetScope = WorkspaceAssetScope::WorkspaceAndGame;
 	SidebarSection* m_levelTexturesSection = nullptr;
+	QToolButton* m_levelTextureScopeBtn = nullptr;
+	QToolButton* m_levelTextureIncorporateBtn = nullptr;
+	QToolButton* m_levelModelScopeBtn = nullptr;
+	QToolButton* m_levelModelIncorporateBtn = nullptr;
+	QToolButton* m_levelSoundScopeBtn = nullptr;
+	QToolButton* m_levelSoundIncorporateBtn = nullptr;
+	QToolButton* m_levelPrefabIncorporateBtn = nullptr;
 	QString m_levelPackageTextureKey;
 	QStringList m_levelPackageTextureNames;
+	// Provenance label per case-folded texture name ("workspace" or "game:<label>").
+	QHash<QString, QString> m_levelPackageTextureSources;
 	// idTech4: each listed material's editor image in the open package, by
 	// case-folded name, for its thumbnail.
 	QHash<QString, QString> m_levelPackageTextureImages;
@@ -2773,6 +2828,46 @@ private:
 	QLabel* m_workspaceManifestSummary = nullptr;
 	ElidedLabel* m_workspaceHealthMeta = nullptr;
 	ElidedLabel* m_workspaceActivityMeta = nullptr;
+	// Managed workspaces state and Workspace module controls.
+	std::optional<ManagedWorkspace> m_activeManagedWorkspace;
+	QTimer* m_workspaceAutoSaveTimer = nullptr;
+	bool m_restoringManagedWorkspace = false;
+	bool m_updatingCreditsEditor = false;
+	QPushButton* m_workspaceNewHeaderBtn = nullptr;
+	QPushButton* m_workspaceSavePointHeaderBtn = nullptr;
+	QPushButton* m_workspacePackageHeaderBtn = nullptr;
+	QLabel* m_workspaceManagedSummary = nullptr;
+	ElidedLabel* m_managedWorkspacesSummary = nullptr;
+	QListWidget* m_managedWorkspacesList = nullptr;
+	QPushButton* m_openManagedWorkspaceBtn = nullptr;
+	QPushButton* m_editManagedWorkspaceBtn = nullptr;
+	QPushButton* m_duplicateManagedWorkspaceBtn = nullptr;
+	QPushButton* m_deleteManagedWorkspaceBtn = nullptr;
+	QLineEdit* m_workspaceContentFilter = nullptr;
+	QComboBox* m_workspaceContentCategory = nullptr;
+	QListWidget* m_workspaceContentList = nullptr;
+	QPushButton* m_workspaceContentOpenBtn = nullptr;
+	QPushButton* m_workspaceContentRemoveBtn = nullptr;
+	QPushButton* m_workspaceContentIncorporateBtn = nullptr;
+	QPushButton* m_workspaceContentIncorporateFolderBtn = nullptr;
+	QLabel* m_workspaceWorkingStatus = nullptr;
+	QLineEdit* m_workspaceSavePointMessage = nullptr;
+	QLineEdit* m_workspaceSavePointTag = nullptr;
+	QPushButton* m_workspaceCreateSavePointBtn = nullptr;
+	QListWidget* m_workspaceSavePointsList = nullptr;
+	QPushButton* m_workspaceDiffSavePointBtn = nullptr;
+	QPushButton* m_workspaceRestoreSavePointBtn = nullptr;
+	QPushButton* m_workspaceDeleteSavePointBtn = nullptr;
+	SegmentedControl* m_workspaceCreditsFilter = nullptr;
+	QListWidget* m_workspaceCreditsList = nullptr;
+	QLineEdit* m_workspaceCreditsAuthor = nullptr;
+	QComboBox* m_workspaceCreditsLicense = nullptr;
+	QLineEdit* m_workspaceCreditsUrl = nullptr;
+	QLineEdit* m_workspaceCreditsNotes = nullptr;
+	QPushButton* m_workspaceCreditsMarkVerifiedBtn = nullptr;
+	QPushButton* m_workspaceCreditsMarkOriginalBtn = nullptr;
+	QPushButton* m_workspaceCreditsMarkPendingBtn = nullptr;
+	QPushButton* m_workspaceCreditsPreviewBtn = nullptr;
 	QPushButton* m_removeRecentProject = nullptr;
 	QPushButton* m_clearRecentProjects = nullptr;
 	QPushButton* m_useGameInstall = nullptr;

@@ -1,51 +1,121 @@
-# Projects and game installations
+# Workspaces, projects and game installations
 
-A project is a folder that holds your mod or map sources. This page shows how to open one, describe it
-with a project manifest, tell SlopStudio where your games are installed, search and replace text
-across the project, and save your place as a workspace file.
+A managed workspace is an isolated, auto-saved working area stored in user data where you can author
+maps, textures, models, sounds, scripts and mods for a chosen game installation, create Git-like save
+points, track third-party credits and licences, and package everything when ready to ship. You can
+also open loose project folders directly, describe them with a project manifest, tell SlopStudio
+where your games are installed, search and replace text across the project, and export portable
+`.slopworkspace` files.
 
 > [!NOTE]
-> **Status: Available.** Project folders, manifests, game installation profiles, Steam and GOG
-> detection, project search and replace, and workspace files work and have automated tests, but have
-> not been proven in real projects. Detection only looks in common Steam and GOG folders, so games
-> from other stores need a profile added by hand.
+> **Status: Available.** Managed workspaces (auto-saved progress, save points, asset incorporation,
+> credits and licence tracking, and Level Editor asset filtering), project folders, manifests, game
+> installation profiles, Steam and GOG detection, project search and replace, and `.slopworkspace`
+> files work and have automated tests, but have not been proven in real projects. Detection only
+> looks in common Steam and GOG folders, so games from other stores need a profile added by hand.
 
 ## The Workspace page
 
 The Workspace page is the studio's start page. Choose **Workspace** on the left rail or press
 <kbd>Ctrl</kbd>+<kbd>1</kbd>. On macOS, press <kbd>Cmd</kbd> wherever this page says <kbd>Ctrl</kbd>.
 
-- The page header shows the open project and Git branch or linked worktree, with a **Workspace**
-  popover (for `.slopworkspace` files, **Initialize Manifest**, **Copy Manifest**, and **Close
-  Project**), **Browse Assets** (opens the current project folder on the Packages page), and
-  **Open Project**.
-- Directly beneath the header sits the project readiness banner. When a project is open it pairs a
-  circular readiness ring and status badge with a single quick-fix action (such as **Initialize
-  Manifest**, **Detect Installs**, or **Index Assets**); when no project is open it offers
-  **Open Workspace…**, **Open Package…**, and **Open Map…**.
+- The page header shows the active managed workspace or open project folder, with a **Workspace**
+  popover (workspace settings, duplicate, reveal in file manager, portable `.slopworkspace` actions,
+  **Open External Folder…**, **Browse Assets**, **Initialize Manifest**, and **Close Project**), plus
+  direct **Save Point**, **Package…**, and **New Workspace** actions.
+- Directly beneath the header sits the readiness banner. When a workspace or project is open it pairs
+  a circular readiness ring and status badge with a single quick-fix action (such as **Initialize
+  Manifest**, **Detect Installs**, or **Index Assets**); when nothing is open it offers **New
+  Workspace…**, **Open Workspace…**, **Open Package…**, and **Open Map…**.
 - A balanced two-row strip of tiles, from **Levels** to **Build**, says what each work page holds
   now (such as the open map with its entity and brush counts) and highlights surfaces that hold
   active content. Select a tile to go to its page.
-- **Project Health** collects the open project's state in four tabs (see the table below), with
-  clickable action pills on every row in **Problems**.
-- **Recent Activity** sits below **Project Health** and switches between its duration **Chart** and
+- **Workspace Hub** collects the active workspace or project in six tabs (see the table below):
+  **Content**, **Save Points**, **Credits**, **Problems**, **Search**, and **Links**.
+- **Recent Activity** sits below **Workspace Hub** and switches between its duration **Chart** and
   event **Log** right in its header, with a shortcut to open the full Activity Center. Selecting a
   task from this session shows its log in the Activity Center; a task from an earlier session keeps
   its result, not its log.
-- **Workspace Details** (manifest, active workspace file, Git worktree and health details) and
-  **Assistant Proposals** (staged local AI proposals, which auto-expand when a proposal arrives)
-  sit in collapsible drawers at the foot of the left column so health and activity stay above the
-  fold.
-- **Recent Projects**, **Game Installations** (with **Add**, **Detect**, **Use**, **Index Assets**,
-  **Remove**, and the **Allow test maps in selected installation** toggle), and **Releases** sit in
-  the right column. See [Package and release](releases.md).
+- **Workspace Details** (manifest, active workspace, Git worktree and health details) and **Assistant
+  Proposals** (staged local AI proposals, which auto-expand when a proposal arrives) sit in
+  collapsible drawers at the foot of the left column so your content, save points, and activity stay
+  above the fold.
+- **Workspaces** (with a **Workspaces** / **Folders** switcher for managed workspaces and recent
+  external project folders), **Game Installations** (with **Add**, **Detect**, **Use**, **Index
+  Assets**, **Remove**, and the **Allow test maps** toggle), and **Releases** sit in the right
+  column. See [Package and release](releases.md).
 
 | Tab | What it shows |
 | --- | --- |
+| **Content** | Files inside the active workspace's `content/` folder, filterable by search text and asset type (**Maps**, **Textures**, **Models**, **Sounds**, **Scripts**, **Prefabs**), with **Incorporate Files…**, **Incorporate Folder…**, **Open**, and **Remove** actions. |
+| **Save Points** | Git-like local snapshot history for the active workspace, showing uncommitted working changes, **Create Save Point…**, **Inspect Changes…**, **Restore…** (with an automatic safety save point first), and **Delete**. |
+| **Credits** | Per-file licensing and attribution review ledger for incorporated assets, showing **Needs Review**, **Verified**, and **Original** counts, inline author/licence/source/notes editing, and **Preview CREDITS.txt…**. |
 | **Problems** | Health warnings and the next step for each, with an inline action pill. Press <kbd>Enter</kbd> or activate a row to open the file it names, jump to **Build** > **Toolchain**, or run its suggested fix (such as initialising the manifest, detecting installations or indexing game assets). |
 | **Search** | Project files and entries of the open package whose path contains what you type, skipping build, temporary, release output and `.slopstudio` folders. **Reveal** opens the containing folder; **Copy Path** copies the project or package path. |
-| **Changes** | Branch, linked-worktree status and project-scoped Git changes (staged, modified, untracked, renamed or conflicted), loaded in the background when Git is installed, plus clickable **Switch to worktree** rows for sibling Git worktrees. |
-| **Graph** | A list of how the project links to its manifest, active workspace, Git worktree, folders, game installation and compilers. |
+| **Links** | Switches between **Links** (how the workspace or project connects to its manifest, game installation, mod packs and compilers) and **Git** (branch, linked worktrees and project-scoped Git changes when Git is installed). |
+
+## Work in an isolated workspace
+
+Managed workspaces store your work in an isolated folder inside SlopStudio's user data directory so
+every map, texture, model, sound, shader, script and mod file stays ready for packaging without
+cluttering your game installation.
+
+### Create and resume a workspace
+
+1. Choose **New Workspace** on the Workspace header (or **File** > **New Workspace…**).
+2. Enter a name and choose a target **Game Installation** (or a standalone game key). SlopStudio
+   automatically inherits that installation's game pack and lets you choose optional mod packs or a
+   mod subfolder.
+3. Tick **Standalone workspace** if your project supplies all of its own assets and should not draw
+   textures, models or sounds from the retail game installation.
+4. Optionally pick an existing folder to import into `content/`, then choose **Create Workspace**.
+
+SlopStudio automatically saves your active map, open Code tabs (including split panes), open
+Model/Texture/Audio sources, active page, and workspace studio settings (editor profile, grid size,
+texture locks, compiler profile, and Level asset filter). Select any workspace under **Workspaces**
+to switch and resume straight where you left off.
+
+### Incorporate files and track credits and licences
+
+1. On the Workspace page under **Content** (or directly from the **Incorporate** button in the
+   Levels sidebar's **Textures**, **Models**, **Sounds** or **Prefabs** panels), choose **Incorporate
+   Files…** or **Incorporate Folder…**.
+2. Review where each file will be placed under `content/` (for example `textures/`, `sound/` or
+   `models/`). SlopStudio scans nearby `LICENSE`, `COPYING`, `CREDITS` and `README` files for
+   licence hints.
+3. Unless you mark the files as **Original** or **Verified** straight away, incorporated assets are
+   flagged **Needs Review** with a note reminding you to verify credits and licence terms before
+   packaging.
+4. Open the **Credits** tab to fill in **Author**, **Licence**, **Source URL** and **Notes** and
+   mark entries **Verified** (or **Original**). SlopStudio keeps `CREDITS.txt` updated automatically.
+
+When you plan or publish a release, any remaining **Needs Review** files are flagged as advisories,
+and **Verified** third-party attributions are added to the generated Markdown release notes and
+plain-text `README.txt`.
+
+### Create and restore save points
+
+Every managed workspace includes local Git-like versioning stored under `.snapshots/`:
+
+- Choose **Save Point** in the header (or **Save Points** > **Create Save Point…**) to record the
+  current workspace files, attributions and open tabs with a message and optional tag (such as
+  `v0.1`).
+- Select a save point and choose **Inspect Changes…** to view added, modified and removed files.
+- Choose **Restore…** to roll the workspace back to an earlier save point. SlopStudio automatically
+  creates a safety save point of your current state first so nothing is lost.
+
+### Filter workspace and retail assets in Levels
+
+In the **Levels** page, the **Textures**, **Models** and **Sounds** sidebar panels include a compact
+**Asset Source** menu saved per workspace:
+
+- **In This Map** (Textures): shows only textures already used in the open map.
+- **Workspace Only**: shows only assets inside the active workspace's `content/`.
+- **Workspace + Game**: shows both your workspace assets and retail assets from the linked game
+  installation and mod packs, labelling each item's origin and noting assets that still need credit
+  review.
+- **Game Content Only**: lists retail installation assets only (unavailable when **Standalone
+  workspace** is ticked).
 
 ## Open a project
 
@@ -350,7 +420,11 @@ Two things are not carried over:
 | Package and release the project | `slopstudio --cli release plan <folder>`, `release publish <folder>` |
 | Search project text | `slopstudio --cli asset find <folder> --find <text>` |
 | Replace project text | `slopstudio --cli asset replace <folder> --find <old> --replace <new>` |
-| Save or check a workspace | `slopstudio --cli workspace create <file>`, `workspace inspect <file>` |
+| Create, list or inspect managed workspaces | `slopstudio --cli workspace new <name>`, `workspace list`, `workspace info <id>` |
+| Incorporate or remove workspace files | `slopstudio --cli workspace incorporate <id> <paths...>`, `workspace remove-file <id> <paths...>` |
+| Inspect or write workspace credits | `slopstudio --cli workspace credits <id> --write-credits` |
+| Create, list, check or restore save points | `slopstudio --cli workspace save-point <id> --message <msg>`, `--list`, `--status`, `--restore <snap>` |
+| Save or check a portable workspace file | `slopstudio --cli workspace create <file>`, `workspace inspect <file>` |
 
 For example:
 
@@ -371,5 +445,6 @@ slopstudio --cli workspace create ./work.slopworkspace --project ./mymod --activ
 - [Game installations](../GAME_INSTALLATIONS.md): profile data, detection sources, the asset index and
   safety rules.
 - [Project search](../PROJECT_SEARCH.md): matching rules, limits and partial-write reporting.
-- [Portable workspaces](../WORKSPACES.md): the `.slopworkspace` format.
+- [Managed and portable workspaces](../WORKSPACES.md): managed workspace layout, save points,
+  credits/licences, and the portable `.slopworkspace` format.
 - [CLI strategy](../CLI_STRATEGY.md): every `project`, `install` and `workspace` option.

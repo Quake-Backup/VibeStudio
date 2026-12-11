@@ -9,6 +9,7 @@
 #include "core/level_build_workspace.h"
 #include "core/level_idtech4.h"
 #include "core/level_map.h"
+#include "core/managed_workspace.h"
 #include "core/map_assets.h"
 #include "core/material_classic.h"
 #include "core/model_mesh.h"
@@ -2581,8 +2582,69 @@ QHash<QString, QVector<int>> ReleasePlan::scriptSourceIndex() const
 
 ReleasePlan planRelease(const ReleaseRequest& request)
 {
-	Planner planner(request);
-	return planner.run();
+	QString workspaceRoot;
+	ManagedWorkspace managed;
+	const bool isManaged = isManagedWorkspaceContentPath(request.manifest.rootPath, nullptr, &workspaceRoot)
+		&& loadManagedWorkspace(workspaceRoot, &managed);
+
+	ReleaseRequest effectiveRequest = request;
+	if (isManaged && managed.standalone) {
+		effectiveRequest.stock.reset();
+	}
+
+	Planner planner(effectiveRequest);
+	ReleasePlan plan = planner.run();
+
+	if (isManaged) {
+		if (managed.standalone) {
+			plan.stockChecked = true;
+			plan.stockDescription = QCoreApplication::translate("SlopStudioReleasePlan",
+				"Standalone workspace (ships all workspace content without retail game files).");
+		}
+		WorkspaceAttributionLedger ledger;
+		if (loadWorkspaceAttributions(managed, &ledger)) {
+			for (const ReleaseEntry& entry : std::as_const(plan.entries)) {
+				const WorkspaceAttributionEntry* attr = ledger.find(entry.virtualPath);
+				if (!attr) {
+					continue;
+				}
+				if (attr->status == WorkspaceAttributionStatus::NeedsReview) {
+					ReleaseProblem problem;
+					problem.kind = QStringLiteral("attribution-review");
+					problem.reference = entry.virtualPath;
+					problem.message = attr->notes.trimmed().isEmpty()
+						? QCoreApplication::translate("SlopStudioReleasePlan",
+							"Incorporated asset needs credits and licence review before shipping.")
+						: QCoreApplication::translate("SlopStudioReleasePlan",
+							"Credits/licence review needed before shipping: %1").arg(attr->notes.trimmed());
+					problem.requiredBy = entry.requiredBy;
+					problem.blocking = false;
+					plan.problems << problem;
+				} else if (attr->status == WorkspaceAttributionStatus::Verified) {
+					const QString author = attr->author.trimmed().isEmpty()
+						? QCoreApplication::translate("SlopStudioReleasePlan", "Unknown author")
+						: attr->author.trimmed();
+					const QString license = attr->license.trimmed().isEmpty()
+						? QCoreApplication::translate("SlopStudioReleasePlan", "See notes")
+						: attr->license.trimmed();
+					QString line = QStringLiteral("%1 — %2 (%3)").arg(entry.virtualPath, author, license);
+					if (!attr->sourceUrl.trimmed().isEmpty()) {
+						line += QStringLiteral(" [%1]").arg(attr->sourceUrl.trimmed());
+					}
+					if (!plan.creditLines.contains(line)) {
+						plan.creditLines << line;
+					}
+				}
+			}
+			const int pendingCount = ledger.needsReviewCount();
+			if (pendingCount > 0) {
+				plan.warnings << QCoreApplication::translate("SlopStudioReleasePlan",
+					"%n incorporated asset(s) in this workspace still need credits and licence review before shipping.", nullptr, pendingCount);
+			}
+		}
+	}
+
+	return plan;
 }
 
 QString defaultReleaseFormatId(const QString& gameKey, ReleaseScope scope)

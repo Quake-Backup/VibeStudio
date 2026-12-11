@@ -1,5 +1,24 @@
 # SlopStudio Architecture
 
+Managed Workspaces (`core/managed_workspace`, `app/workspace_dialogs`,
+`app/workspace_actions`, `cli/workspace`) provide isolated, auto-saved work
+areas in user data (`<user-data>/workspaces/<id>/`, overridable via
+`SLOPSTUDIO_WORKSPACES_DIR`). Each workspace binds to a saved game installation
+(inheriting its game pack and optional mod packs via `gamePackIdForGameKey`),
+optionally runs in **Standalone** mode, syncs `content/.slopstudio/project.json`
+so Build, Packages, Code, and Release services operate seamlessly on `content/`,
+persists workspace-scoped studio settings and resumable tabs/selections in
+`workspace.json`, tracks incorporated external assets and adjacent licence hints
+in `attributions.json` + `CREDITS.txt` (feeding `attribution-review` advisories
+and `creditLines` into `core/release_plan` and `core/release_notes`), and stores
+Git-like content-addressed snapshots (zlib-compressed SHA-256 objects with
+automatic pre-restore safety snapshots and garbage collection) under
+`.snapshots/`. In **Levels**, the Textures, Models, and Sounds browsers share a
+per-workspace `WorkspaceAssetScope` filter (**Workspace Only**, **Workspace +
+Game**, **Game Content Only**) plus inline **Incorporate** triggers while
+preserving full backwards compatibility for portable `.slopworkspace` files
+(`core/workspace_document`). See [Workspaces](WORKSPACES.md).
+
 The Effects Studio (`core/fx_model`, `core/fx_script`, `core/fx_library`,
 `core/fx_graph`, `core/fx_sim`, `core/fx_render`, `core/shaders/fx_stage.*`,
 `app/fx_*`, `cli/fx.*`) previews in real-time 3D and edits visual effects
