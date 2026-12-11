@@ -1934,6 +1934,9 @@ QString defaultGameLaunchProfileId(GameEngineFamily family)
 
 QString defaultGameLaunchProfileId(const GameInstallationProfile& installation)
 {
+	if (!installation.launchProfileId.trimmed().isEmpty()) {
+		return installation.launchProfileId.trimmed();
+	}
 	// Quake and Quake II are both idTech2, but their engines take the game
 	// folder differently: -basedir and -game against +set basedir and +set game.
 	if (installation.engineFamily == GameEngineFamily::IdTech2
@@ -2215,7 +2218,11 @@ GameLaunchPlan buildGameLaunchPlan(const GameLaunchRequest& request, const GameI
 		plan.warnings << QCoreApplication::translate("SlopStudioBuildPipeline", "Argument \"%1\" was dropped because %2 is not set.")
 			.arg(group.join(QLatin1Char(' ')), missingTokens.join(QStringLiteral(", ")));
 	}
-	plan.arguments += request.extraArguments;
+	if (!request.extraArguments.isEmpty()) {
+		plan.arguments += request.extraArguments;
+	} else if (!installation.launchExtraArguments.trimmed().isEmpty()) {
+		plan.arguments += splitGameLaunchArguments(installation.launchExtraArguments);
+	}
 
 	if (!baseDirectory.isEmpty() && !QFileInfo(baseDirectory).isDir()) {
 		plan.warnings << QCoreApplication::translate("SlopStudioBuildPipeline", "Base directory does not exist: %1").arg(nativePath(baseDirectory));

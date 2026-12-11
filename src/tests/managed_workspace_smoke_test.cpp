@@ -1,9 +1,12 @@
 #include "cli/workspace.h"
+#include "core/build_pipeline.h"
 #include "core/game_asset_register.h"
+#include "core/game_installation.h"
 #include "core/managed_workspace.h"
 #include "core/project_manifest.h"
 #include "core/release_notes.h"
 #include "core/release_plan.h"
+#include "core/studio_settings.h"
 
 #include <QCoreApplication>
 #include <QDate>
@@ -61,6 +64,7 @@ int main(int argc, char** argv)
 
 	const QString workspacesRoot = temp.filePath(QStringLiteral("workspaces"));
 	qputenv("SLOPSTUDIO_WORKSPACES_DIR", workspacesRoot.toUtf8());
+	StudioSettings::setOverrideFilePath(temp.filePath(QStringLiteral("settings.ini")));
 	expect(QDir::cleanPath(managedWorkspacesDirectory()) == QDir::cleanPath(workspacesRoot),
 		"SLOPSTUDIO_WORKSPACES_DIR overrides storage root", managedWorkspacesDirectory());
 
@@ -357,6 +361,77 @@ int main(int argc, char** argv)
 		cliWsId, QStringLiteral("--yes"), QStringLiteral("--json")});
 	expect(cli.exitCode == 0 && !loadManagedWorkspace(cliWsId, &reloaded, nullptr),
 		"CLI workspace delete removes workspace", cli.error);
+
+	// 10. Clean installation management: auto-assigned game pack, per-install settings, read-only mod discovery
+	{
+		const QString cleanQ2Root = temp.filePath(QStringLiteral("clean_games/quake2"));
+		expect(writeBytes(QDir(cleanQ2Root).filePath(QStringLiteral("baseq2/pak0.pak")), QByteArrayLiteral("PACK")), "write clean baseq2 pak");
+		expect(writeBytes(QDir(cleanQ2Root).filePath(QStringLiteral("xatrix/pak0.pak")), QByteArrayLiteral("PACK")), "write xatrix mod pak");
+		expect(writeBytes(QDir(cleanQ2Root).filePath(QStringLiteral("custom_mod/maps/dm1.bsp")), QByteArrayLiteral("IBSP")), "write custom mod loose map");
+		expect(writeBytes(QDir(cleanQ2Root).filePath(QStringLiteral("docs/readme.txt")), QByteArrayLiteral("not a mod")), "write non-mod docs folder");
+		const QString portExe = QDir(cleanQ2Root).filePath(QStringLiteral("yquake2.exe"));
+		expect(writeBytes(portExe, QByteArrayLiteral("MZ")), "write mock source port executable");
+
+		GameInstallationProfile profile;
+		profile.id = QStringLiteral("clean-q2");
+		profile.gameKey = QStringLiteral("quake2");
+		profile.rootPath = cleanQ2Root;
+		profile.executablePath = portExe;
+		profile.launchProfileId = QStringLiteral("quake2-source-port");
+		profile.launchExtraArguments = QStringLiteral("+set developer 1");
+		profile.defaultModId = QStringLiteral("xatrix");
+		profile = normalizedGameInstallationProfile(profile);
+
+		expect(profile.gamePackId == QStringLiteral("quake2"), "installation automatically assigns Quake II game pack", profile.gamePackId);
+		expect(profile.sourcePortName == QStringLiteral("Yamagi Quake II"), "installation infers source port display name", profile.sourcePortName);
+		expect(profile.readOnly, "installation stays read-only by default");
+
+		StudioSettings installSettings;
+		installSettings.upsertGameInstallation(profile);
+		installSettings.sync();
+		StudioSettings reloadedSettings;
+		const QVector<GameInstallationProfile> savedInstalls = reloadedSettings.gameInstallations();
+		GameInstallationProfile restoredInstall;
+		bool foundInstall = false;
+		for (const GameInstallationProfile& p : savedInstalls) {
+			if (p.id == profile.id) { restoredInstall = p; foundInstall = true; break; }
+		}
+		expect(foundInstall && restoredInstall.gamePackId == QStringLiteral("quake2")
+				&& restoredInstall.sourcePortName == QStringLiteral("Yamagi Quake II")
+				&& restoredInstall.launchProfileId == QStringLiteral("quake2-source-port")
+				&& restoredInstall.launchExtraArguments == QStringLiteral("+set developer 1")
+				&& restoredInstall.defaultModId == QStringLiteral("xatrix"),
+			"per-installation settings persist across StudioSettings reload");
+
+		const QVector<DiscoveredGameMod> mods = discoverGameInstallationMods(restoredInstall);
+		QStringList modNames;
+		for (const DiscoveredGameMod& m : mods) { modNames << m.directoryName; }
+		expect(modNames.contains(QStringLiteral("xatrix")) && modNames.contains(QStringLiteral("custom_mod"))
+				&& !modNames.contains(QStringLiteral("baseq2")) && !modNames.contains(QStringLiteral("docs")),
+			"mod discovery pulls all installed mods while excluding base game and non-mod folders", modNames.join(QStringLiteral(", ")));
+
+		// Creating a workspace linked to this installation inherits auto-assigned game pack & default mod without placing files in install root.
+		WorkspaceCreateRequest modWsReq;
+		modWsReq.name = QStringLiteral("Reckoning Episode");
+		modWsReq.installationId = restoredInstall.id;
+		ManagedWorkspace modWs;
+		expect(createManagedWorkspace(modWsReq, &restoredInstall, &modWs, &error), "create workspace inheriting install settings", error);
+		expect(modWs.gamePackId == QStringLiteral("quake2") && modWs.selectedMods.contains(QStringLiteral("xatrix"))
+				&& modWs.modDirectory == QStringLiteral("xatrix"),
+			"workspace inherits auto-assigned game pack and installation default mod");
+		expect(!QFileInfo::exists(QDir(cleanQ2Root).filePath(QStringLiteral(".slopstudio")))
+				&& !QFileInfo::exists(QDir(cleanQ2Root).filePath(QStringLiteral("workspace.json"))),
+			"no workspace or game pack files are placed inside the game installation directory");
+
+		GameLaunchRequest launchReq;
+		launchReq.mapName = QStringLiteral("base1");
+		launchReq.modDirectory = modWs.modDirectory;
+		const GameLaunchPlan launchPlan = buildGameLaunchPlan(launchReq, restoredInstall);
+		expect(launchPlan.profile.id == QStringLiteral("quake2-source-port")
+				&& launchPlan.arguments.contains(QStringLiteral("+set"))
+				&& launchPlan.arguments.contains(QStringLiteral("developer")),
+			"launch plan inherits per-installation launch profile and extra arguments", launchPlan.commandLine);
+	}
 
 	if (g_ok) {
 		std::cout << "Managed workspace core and CLI smoke test passed.\n";

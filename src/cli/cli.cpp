@@ -2521,6 +2521,23 @@ QJsonObject gameInstallationProfileJson(const GameInstallationProfile& profile, 
 	object.insert(QStringLiteral("modPackagePaths"), stringArrayJson(profile.modPackagePaths));
 	object.insert(QStringLiteral("paletteId"), profile.paletteId);
 	object.insert(QStringLiteral("compilerProfileId"), profile.compilerProfileId);
+	object.insert(QStringLiteral("gamePackId"), profile.gamePackId);
+	object.insert(QStringLiteral("sourcePortName"), profile.sourcePortName);
+	object.insert(QStringLiteral("launchProfileId"), profile.launchProfileId);
+	object.insert(QStringLiteral("launchExtraArguments"), profile.launchExtraArguments);
+	object.insert(QStringLiteral("defaultModId"), profile.defaultModId);
+	QJsonArray discoveredModsJson;
+	for (const DiscoveredGameMod& mod : discoverGameInstallationMods(profile)) {
+		discoveredModsJson.append(QJsonObject {
+			{QStringLiteral("id"), mod.id},
+			{QStringLiteral("displayName"), mod.displayName},
+			{QStringLiteral("directoryName"), mod.directoryName},
+			{QStringLiteral("absolutePath"), mod.absolutePath},
+			{QStringLiteral("packagePaths"), stringArrayJson(mod.packagePaths)},
+			{QStringLiteral("isArchiveFile"), mod.isArchiveFile},
+		});
+	}
+	object.insert(QStringLiteral("discoveredMods"), discoveredModsJson);
 	object.insert(QStringLiteral("readOnly"), profile.readOnly);
 	object.insert(QStringLiteral("active"), profile.active);
 	object.insert(QStringLiteral("hidden"), profile.hidden);
@@ -4400,6 +4417,24 @@ void printGameInstallationProfile(const GameInstallationProfile& profile, const 
 	std::cout << "  Mod package paths: " << text(profile.modPackagePaths.isEmpty() ? QStringLiteral("(none)") : profile.modPackagePaths.join(QStringLiteral("; "))) << "\n";
 	std::cout << "  Palette: " << text(profile.paletteId.isEmpty() ? QStringLiteral("(generic)") : profile.paletteId) << "\n";
 	std::cout << "  Compiler profile: " << text(profile.compilerProfileId.isEmpty() ? QStringLiteral("(generic)") : profile.compilerProfileId) << "\n";
+	std::cout << "  Game pack: " << text(profile.gamePackId.isEmpty() ? QStringLiteral("(none)") : profile.gamePackId) << "\n";
+	if (!profile.sourcePortName.isEmpty()) {
+		std::cout << "  Source port: " << text(profile.sourcePortName) << "\n";
+	}
+	if (!profile.launchProfileId.isEmpty()) {
+		std::cout << "  Launch profile: " << text(profile.launchProfileId) << "\n";
+	}
+	if (!profile.defaultModId.isEmpty()) {
+		std::cout << "  Default mod: " << text(profile.defaultModId) << "\n";
+	}
+	const QVector<DiscoveredGameMod> mods = discoverGameInstallationMods(profile);
+	if (!mods.isEmpty()) {
+		QStringList names;
+		for (const DiscoveredGameMod& mod : mods) {
+			names << mod.directoryName;
+		}
+		std::cout << "  Available mods: " << text(names.join(QStringLiteral(", "))) << "\n";
+	}
 	std::cout << "  Read-only: " << (profile.readOnly ? "yes" : "no") << "\n";
 	std::cout << "  Hidden: " << (profile.hidden ? "yes" : "no") << "\n";
 	std::cout << "  Manual: " << (profile.manual ? "yes" : "no") << "\n";

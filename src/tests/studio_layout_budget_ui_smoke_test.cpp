@@ -295,6 +295,8 @@ int main(int argc, char** argv)
 	const QString qcPath = QDir(projectDir).filePath(QStringLiteral("progs/main.qc"));
 	const QString shaderPath = QDir(projectDir).filePath(QStringLiteral("scripts/test.shader"));
 	const QString texPath = QDir(projectDir).filePath(QStringLiteral("textures/test/brick.png"));
+	writeTextFile(QDir(projectDir).filePath(QStringLiteral(".slopstudio/project.json")),
+		QByteArrayLiteral("{\"version\":1,\"displayName\":\"Budget Fixture\"}\n"));
 	writeTextFile(qcPath, QByteArrayLiteral("void() main = {\n\treturn;\n};\n"));
 	writeTextFile(shaderPath, QByteArrayLiteral("textures/test/brick\n{\n\t{\n\t\tmap textures/test/brick.png\n\t}\n}\n"));
 	QDir().mkpath(QFileInfo(texPath).absolutePath());
@@ -315,6 +317,7 @@ int main(int argc, char** argv)
 	expect(shell.saveLevelDocument(mapPath, false, &error), "write starter map", error);
 
 	shell.openPathFromCommandLine(projectDir);
+	shell.openProjectAsPackage();
 	shell.openPathFromCommandLine(mapPath);
 	shell.openPathFromCommandLine(qcPath);
 	shell.openPathFromCommandLine(shaderPath);
@@ -478,7 +481,7 @@ int main(int argc, char** argv)
 		settle();
 	}
 
-	// 9b. Streamlined Workspace module checks (balanced jump tiles, readiness banner, context popover, activity switcher)
+	// 9b. Streamlined Workspace module checks (clean single-hub layout, readiness banner, context switcher popover, Settings > Game Installations)
 	const QString captureRoot = qEnvironmentVariable("SLOPSTUDIO_TEST_CAPTURE_ROOT");
 	const auto captureFrame = [&](const QString& fileName) {
 		if (captureRoot.isEmpty()) {
@@ -490,71 +493,42 @@ int main(int argc, char** argv)
 	};
 	shell.findChild<QAction*>(QStringLiteral("shell.mode.workspace"))->trigger();
 	settle(10);
+	auto* workspacePageStack = shell.findChild<QStackedWidget*>(QStringLiteral("workspacePageStack"));
 	auto* workspaceBanner = shell.findChild<WorkspaceHealthBanner*>(QStringLiteral("workspaceHealthBanner"));
 	auto* workspacePill = shell.findChild<QToolButton*>(QStringLiteral("workspaceContextPill"));
 	auto* workspacePopover = shell.findChild<StudioPopover*>(QStringLiteral("workspaceContextPopover"));
-	auto* workspaceTiles = shell.findChild<QWidget*>(QStringLiteral("workspaceTiles"));
-	auto* workspaceActivitySwitcher = shell.findChild<SegmentedControl*>(QStringLiteral("workspaceActivityViewSwitcher"));
-	auto* workspaceActivityStack = shell.findChild<QStackedWidget*>(QStringLiteral("workspaceActivityStack"));
+	auto* workspaceTabs = shell.findChild<QTabWidget*>(QStringLiteral("workspaceContextTabs"));
+	auto* workspaceMoreSwitcher = shell.findChild<SegmentedControl*>(QStringLiteral("workspaceMoreSwitcher"));
+	auto* settingsCategories = shell.findChild<QListWidget*>(QStringLiteral("settingsCategories"));
+	expect(workspacePageStack && workspacePageStack->currentIndex() == 1, "Active project/workspace shows streamlined active Workspace view");
 	expect(workspaceBanner && workspaceBanner->isVisible(), "Workspace readiness banner is visible");
-	expect(workspacePill && workspacePill->isVisible() && workspacePopover, "Workspace context pill and popover exist");
+	expect(workspaceTabs && workspaceTabs->count() == 4, "Streamlined Workspace Hub keeps 4 calm top-level tabs",
+		QStringLiteral("count=%1").arg(workspaceTabs ? workspaceTabs->count() : -1));
+	expect(workspaceMoreSwitcher != nullptr, "Workspace More tab provides progressive-disclosure switcher");
+	expect(workspacePill && workspacePill->isVisible() && workspacePopover, "Workspace switcher pill and popover exist");
 	if (workspacePill && workspacePopover) {
 		workspacePill->click();
 		settle();
-		expect(workspacePopover->isVisible(), "Workspace context pill opens non-blocking popover");
+		expect(workspacePopover->isVisible(), "Workspace switcher pill opens non-blocking popover");
 		workspacePopover->hide();
 		settle();
 	}
-	if (workspaceTiles) {
-		const auto tileButtons = workspaceTiles->findChildren<QAbstractButton*>(QStringLiteral("navigationTile"));
-		QSet<int> tileRows;
-		int activeTiles = 0;
-		for (const QAbstractButton* button : tileButtons) {
-			tileRows.insert(button->y());
-			if (const auto* tile = dynamic_cast<const NavigationTile*>(button); tile && tile->isActiveContent()) {
-				++activeTiles;
+	bool hasInstallationsCategory = false;
+	if (settingsCategories) {
+		for (int i = 0; i < settingsCategories->count(); ++i) {
+			if (settingsCategories->item(i)->data(Qt::UserRole).toString() == QLatin1String("installations")) {
+				hasInstallationsCategory = true;
+				break;
 			}
 		}
-		expect(tileButtons.size() == 9, "Workspace shows all 9 work-surface jump tiles", QStringLiteral("count=%1").arg(tileButtons.size()));
-		expect(tileRows.size() == 2, "Workspace jump tiles balance cleanly into 2 rows at 1440x900 (no orphan row)",
-			QStringLiteral("rows=%1").arg(tileRows.size()));
-		expect(activeTiles >= 3, "Workspace jump tiles highlight surfaces holding active content",
-			QStringLiteral("active=%1").arg(activeTiles));
 	}
-	if (workspaceActivitySwitcher && workspaceActivityStack) {
-		expect(workspaceActivityStack->currentIndex() == 0, "Workspace Recent Activity defaults to Chart view");
-		if (QToolButton* logBtn = workspaceActivitySwitcher->buttonForId(1)) {
-			logBtn->click();
-			settle();
-		}
-		expect(workspaceActivityStack->currentIndex() == 1, "Workspace Recent Activity header switcher toggles to Event Log");
-		if (QToolButton* chartBtn = workspaceActivitySwitcher->buttonForId(0)) {
-			chartBtn->click();
-			settle();
-		}
-		expect(workspaceActivityStack->currentIndex() == 0, "Workspace Recent Activity header switcher toggles back to Chart");
-	}
+	expect(hasInstallationsCategory, "Settings provides dedicated Game Installations management category");
 	expect(!hasVisibleOverflowChevron(shell.centralWidget(), &offender), "no Workspace toolbar overflow at 1440x900", offender);
 	captureFrame(QStringLiteral("workspace-dark-1440.png"));
 
 	shell.resize(1280, 720);
 	settle(10);
-	if (workspaceTiles) {
-		QSet<int> tileRows1280;
-		for (const QAbstractButton* button : workspaceTiles->findChildren<QAbstractButton*>(QStringLiteral("navigationTile"))) {
-			tileRows1280.insert(button->y());
-		}
-		expect(tileRows1280.size() == 2, "Workspace jump tiles stay balanced in 2 rows at 1280x720",
-			QStringLiteral("rows=%1").arg(tileRows1280.size()));
-	}
-	bool releaseMetaPreserved = false;
-	for (const QLabel* label : shell.findChildren<QLabel*>(QStringLiteral("cardMeta"))) {
-		if (label->accessibleName() == QLatin1String("Release summary")) {
-			releaseMetaPreserved = !label->text().trimmed().isEmpty();
-			break;
-		}
-	}
-	expect(releaseMetaPreserved, "Releases card meta summary survives resize to 1280x720");
+	expect(!hasVisibleOverflowChevron(shell.centralWidget(), &offender), "no Workspace toolbar overflow at 1280x720", offender);
 	captureFrame(QStringLiteral("workspace-dark-1280.png"));
 
 	shell.resize(1440, 900);
@@ -570,6 +544,14 @@ int main(int argc, char** argv)
 	applyStudioTheme(app, studioThemeTokens(StudioTheme::HighContrastDark, UiDensity::Standard, 150));
 	settle(10);
 	captureFrame(QStringLiteral("workspace-hc150-1440.png"));
+
+	// Closing the open project returns to the super-simple empty Workspace landing state.
+	if (auto* closeAct = shell.findChild<QAction*>(QStringLiteral("workspace.close"))) {
+		closeAct->trigger();
+		settle(8);
+		expect(workspacePageStack && workspacePageStack->currentIndex() == 0,
+			"Closing active workspace returns to super-simple empty Workspace chooser");
+	}
 
 	// 10. 200% High Contrast RTL resilience check
 	settings.setTheme(StudioTheme::HighContrastDark);

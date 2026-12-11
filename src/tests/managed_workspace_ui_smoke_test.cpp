@@ -3,6 +3,7 @@
 #include "app/studio_charts.h"
 #include "app/studio_theme.h"
 #include "app/studio_widgets.h"
+#include "app/workspace_dialogs.h"
 #include "app/workspace_widgets.h"
 #include "core/level_map.h"
 #include "core/managed_workspace.h"
@@ -17,6 +18,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
 #include <QPainter>
@@ -253,22 +255,39 @@ int main(int argc, char** argv)
 	qputenv("SLOPSTUDIO_WORKSPACES_DIR", workspacesRoot.toUtf8());
 	StudioSettings::setOverrideFilePath(temp.filePath(QStringLiteral("settings.ini")));
 
-	// 1. Create a mock Quake II installation with retail texture & retail sound in baseq2/pak0.pak
+	// 1. Create a mock Quake II installation with retail pak0.pak, Yamagi source port, and 2 installed mods (xatrix & foundry_extra)
 	const QString q2Root = temp.filePath(QStringLiteral("games/quake2"));
 	const QString q2Base = QDir(q2Root).filePath(QStringLiteral("baseq2"));
+	const QString q2Xatrix = QDir(q2Root).filePath(QStringLiteral("xatrix"));
+	const QString q2Extra = QDir(q2Root).filePath(QStringLiteral("foundry_extra"));
 	const QByteArray retailTexBytes = makePngBytes(QColor(68, 86, 108), QColor(110, 140, 172));
+	const QByteArray xatrixTexBytes = makePngBytes(QColor(126, 86, 152), QColor(200, 140, 224));
 	const QByteArray retailWavBytes = makeMinimalWavBytes();
 	expect(writeMinimalPak(QDir(q2Base).filePath(QStringLiteral("pak0.pak")), {
 		{QStringLiteral("textures/retail/q2_steel.png"), retailTexBytes},
 		{QStringLiteral("sound/retail/q2_alarm.wav"), retailWavBytes},
 	}), "write mock Quake II retail pak0.pak");
+	expect(writeMinimalPak(QDir(q2Xatrix).filePath(QStringLiteral("pak0.pak")), {
+		{QStringLiteral("textures/xatrix/xatrix_panel.png"), xatrixTexBytes},
+	}), "write mock xatrix mod pak0.pak");
+	expect(writeMinimalPak(QDir(q2Extra).filePath(QStringLiteral("pak0.pak")), {
+		{QStringLiteral("textures/extra/extra_grate.png"), retailTexBytes},
+	}), "write mock foundry_extra mod pak0.pak");
+	const QString q2PortExe = QDir(q2Root).filePath(QStringLiteral("yquake2.exe"));
+	expect(writeBytes(q2PortExe, QByteArrayLiteral("MZ")), "write mock yquake2 source port executable");
 
 	GameInstallationProfile q2Install;
 	q2Install.id = QStringLiteral("q2-mock-install");
 	q2Install.gameKey = QStringLiteral("quake2");
 	q2Install.displayName = QStringLiteral("Quake II (Mock Retail)");
 	q2Install.rootPath = q2Root;
+	q2Install.executablePath = q2PortExe;
+	q2Install.launchProfileId = QStringLiteral("quake2-source-port");
+	q2Install.launchExtraArguments = QStringLiteral("+set developer 1");
 	q2Install.basePackagePaths = {QDir(q2Base).filePath(QStringLiteral("pak0.pak"))};
+	q2Install = normalizedGameInstallationProfile(q2Install);
+	expect(q2Install.gamePackId == QStringLiteral("quake2") && q2Install.sourcePortName == QStringLiteral("Yamagi Quake II"),
+		"Quake II installation auto-assigns game pack and infers Yamagi Quake II source port");
 
 	StudioSettings settings;
 	settings.setRestoreSession(false);
@@ -320,7 +339,53 @@ int main(int argc, char** argv)
 		shell.show();
 		settle();
 
-		// Also create a second workspace so quick-switchers display multiple workspaces.
+		// 1b. Verify super-simple Empty Workspace state on fresh launch & Settings > Game Installations
+		auto* wsStack = shell.findChild<QStackedWidget*>(QStringLiteral("workspacePageStack"));
+		expect(wsStack && wsStack->currentIndex() == 0, "fresh shell starts on super-simple empty Workspace chooser");
+
+		// Inspect Settings > Game Installations (auto-assigned pack, source port, discovered selectable mods)
+		if (auto* manageInstAct = shell.findChild<QAction*>(QStringLiteral("install.manage"))) {
+			manageInstAct->trigger();
+			settle(8);
+		}
+		auto* discoveredModsList = shell.findChild<QListWidget*>(QStringLiteral("installDiscoveredMods"));
+		auto* installExeEdit = shell.findChild<QLineEdit*>(QStringLiteral("installEditExecutable"));
+		expect(discoveredModsList && discoveredModsList->count() >= 2,
+			"Settings > Game Installations discovers installed mods (xatrix, foundry_extra)",
+			QStringLiteral("count=%1").arg(discoveredModsList ? discoveredModsList->count() : -1));
+		expect(installExeEdit && installExeEdit->text().contains(QStringLiteral("yquake2")),
+			"Settings > Game Installations displays per-install source port executable");
+		captureFrame(shell, QStringLiteral("settings-game-installations-dark.png"));
+
+		// Verify New Workspace dialog hides manual Game Pack dropdown (auto-assigned!) and lists discovered mods as selectable
+		{
+			ManagedWorkspaceDialog newWsDlg(settings.gameInstallations(), q2Install.id, nullptr, &shell);
+			newWsDlg.show();
+			settle(6);
+			auto* gamePackCombo = newWsDlg.findChild<QComboBox*>(QStringLiteral("workspaceGamePackCombo"));
+			auto* modsList = newWsDlg.findChild<QListWidget*>(QStringLiteral("workspaceModPacksList"));
+			expect(gamePackCombo && !gamePackCombo->isVisible(),
+				"New Workspace hides manual Game Pack dropdown when linked installation auto-assigns a pack");
+			bool foundXatrix = false;
+			bool foundExtra = false;
+			for (int i = 0; modsList && i < modsList->count(); ++i) {
+				const QString t = modsList->item(i)->text();
+				if (t.contains(QStringLiteral("xatrix"), Qt::CaseInsensitive)) { foundXatrix = true; }
+				if (t.contains(QStringLiteral("foundry_extra"), Qt::CaseInsensitive)) { foundExtra = true; }
+			}
+			expect(foundXatrix && foundExtra, "New Workspace pulls all installed mods from the game installation as selectable mods");
+			if (!captureRoot.isEmpty()) {
+				QDir().mkpath(captureRoot);
+				newWsDlg.grab().save(QDir(captureRoot).filePath(QStringLiteral("new-workspace-dialog-dark.png")));
+			}
+			newWsDlg.close();
+		}
+
+		// Return to Workspace before creating workspaces
+		shell.findChild<QAction*>(QStringLiteral("shell.mode.workspace"))->trigger();
+		settle(6);
+
+		// Also create a second workspace so quick-switchers & empty chooser display multiple workspaces.
 		WorkspaceCreateRequest secondReq;
 		secondReq.name = QStringLiteral("Cryo Depot");
 		secondReq.installationId = q2Install.id;
@@ -328,20 +393,22 @@ int main(int argc, char** argv)
 		QString error;
 		expect(shell.createManagedWorkspaceFromRequest(secondReq, &error), "create secondary managed workspace", error);
 
-		// 2. Create and activate primary isolated managed workspace bound to the Quake II installation
+		// 2. Create and activate primary isolated managed workspace bound to Quake II + selected xatrix mod
 		WorkspaceCreateRequest req;
 		req.name = QStringLiteral("Iron Foundry");
 		req.description = QStringLiteral("Single-player Quake II industrial campaign episode.");
 		req.installationId = q2Install.id;
-		req.modDirectory = QStringLiteral("foundry");
+		req.selectedMods = {QStringLiteral("xatrix")};
 		req.standalone = false;
 		req.createInitialSavePoint = true;
 
 		expect(shell.createManagedWorkspaceFromRequest(req, &error), "create & open managed workspace in shell", error);
 		expect(shell.hasActiveManagedWorkspace(), "active managed workspace set");
+		expect(wsStack && wsStack->currentIndex() == 1, "active workspace switches Workspace page to streamlined active hub");
 		expect(shell.activeManagedWorkspace()->gameKey == QStringLiteral("quake2")
-				&& shell.activeManagedWorkspace()->gamePackId == QStringLiteral("quake2"),
-			"workspace inherits Quake II game pack");
+				&& shell.activeManagedWorkspace()->gamePackId == QStringLiteral("quake2")
+				&& shell.activeManagedWorkspace()->selectedMods.contains(QStringLiteral("xatrix")),
+			"workspace inherits Quake II game pack and selected installed mod");
 		expect(shell.openPackageDisplayName() == QStringLiteral("Iron Foundry"),
 			"mounted workspace package uses workspace display name instead of 'content'", shell.openPackageDisplayName());
 		if (auto* pipelineChoice = shell.findChild<QComboBox*>(QStringLiteral("buildPipelineChoice"))) {
@@ -402,14 +469,15 @@ int main(int argc, char** argv)
 		auto* soundTree = shell.findChild<QTreeWidget*>(QStringLiteral("levelSoundList"));
 		expect(texList != nullptr && soundTree != nullptr, "Levels texture list and sound tree exist");
 
-		// Trigger Workspace + Game scope and wait for async folder package + retail PAK readers
+		// Trigger Workspace + Game scope and wait for async folder package + retail baseq2 & selected xatrix mod readers
 		triggerScopeMenuAction(shell, QStringLiteral("levelTextureScope"), QStringLiteral("levelTextureScopeWorkspaceGame"));
 		const bool loadedBothTex = until([&]() {
 			const QStringList ids = textureListIds(texList);
 			return ids.contains(QStringLiteral("foundry/foundry_brick"), Qt::CaseInsensitive)
-				&& ids.contains(QStringLiteral("retail/q2_steel"), Qt::CaseInsensitive);
+				&& ids.contains(QStringLiteral("retail/q2_steel"), Qt::CaseInsensitive)
+				&& ids.contains(QStringLiteral("xatrix/xatrix_panel"), Qt::CaseInsensitive);
 		});
-		expect(loadedBothTex, "Workspace + Game texture browser shows both incorporated workspace and retail game textures",
+		expect(loadedBothTex, "Workspace + Game texture browser shows workspace, base retail, and selected installation mod textures",
 			textureListIds(texList).join(QStringLiteral(", ")));
 		until([]() { return false; }, 350);
 		captureFrame(shell, QStringLiteral("level-editor-workspace-and-game-textures.png"));
@@ -488,15 +556,15 @@ int main(int argc, char** argv)
 			auto* statusPopover = shell.findChild<StudioPopover*>(QStringLiteral("statusWorkspacePopover"));
 			expect(statusPopover && statusPopover->isVisible(), "clicking Project/Workspace status chip opens quick-switcher popover from Levels");
 			bool foundSwitchBtn = false;
+			bool foundCloseBtn = false;
 			if (statusPopover) {
 				for (const QPushButton* btn : statusPopover->findChildren<QPushButton*>()) {
-					if (btn->text().contains(QStringLiteral("Cryo Depot"))) {
-						foundSwitchBtn = true;
-						break;
-					}
+					if (btn->text().contains(QStringLiteral("Cryo Depot"))) { foundSwitchBtn = true; }
+					if (btn->text().contains(QStringLiteral("Close Workspace"))) { foundCloseBtn = true; }
 				}
 			}
-			expect(foundSwitchBtn, "status workspace popover includes 1-click Switch Workspace entry for secondary workspace");
+			expect(foundSwitchBtn && foundCloseBtn,
+				"status workspace popover includes 1-click Switch Workspace entry and Close Workspace button");
 			captureFrame(shell, QStringLiteral("level-editor-status-workspace-popover.png"), statusPopover);
 			if (statusPopover) {
 				statusPopover->hide();
@@ -576,14 +644,33 @@ int main(int argc, char** argv)
 					&& ledger.find(QStringLiteral("textures/retail/q2_steel.png"))->notes.contains(QStringLiteral("pak0.pak")),
 				"archive-incorporated asset flagged for credits review naming source pak0.pak");
 		}
-		// Remount workspace content before saving session state
-		shell.openPathFromCommandLine(shell.activeManagedWorkspace()->contentPath);
-		until([&]() { return shell.openPackageDisplayName() == QStringLiteral("Iron Foundry"); });
+		// Remount workspace content before testing Close / Switch / Reopen cycle
+		shell.openProjectAsPackage();
+		expect(until([&]() { return shell.openPackageDisplayName() == QStringLiteral("Iron Foundry"); }),
+			"remounted workspace content before closing");
 
-		// Persist workspace session before closing shell
+		// Persist Levels mode on Iron Foundry, then test Close Workspace -> super-simple Empty Landing State -> Switch -> Reopen!
 		shell.findChild<QAction*>(QStringLiteral("shell.mode.levels"))->trigger();
 		settle(6);
-		expect(shell.saveActiveManagedWorkspaceState(), "save active managed workspace state before close");
+		if (auto* closeWsAct = shell.findChild<QAction*>(QStringLiteral("workspace.close"))) {
+			closeWsAct->trigger();
+			settle(10);
+		}
+		expect(!shell.hasActiveManagedWorkspace(), "Close Workspace clears active managed workspace after auto-saving");
+		expect(wsStack && wsStack->currentIndex() == 0, "Close Workspace returns to super-simple empty Workspace chooser");
+		expect(managedList && managedList->count() >= 2, "Empty Workspace chooser displays all saved workspaces cleanly");
+		captureFrame(shell, QStringLiteral("workspace-empty-dark.png"));
+
+		settings.setTheme(StudioTheme::Light);
+		settings.sync();
+		applyStudioTheme(app, studioThemeTokens(StudioTheme::Light, UiDensity::Standard, 100));
+		captureFrame(shell, QStringLiteral("workspace-empty-light.png"));
+
+		// Verify zero files were placed inside the read-only game installation directory
+		expect(!QFileInfo::exists(QDir(q2Root).filePath(QStringLiteral(".slopstudio")))
+				&& !QFileInfo::exists(QDir(q2Root).filePath(QStringLiteral("workspace.json")))
+				&& !QFileInfo::exists(QDir(q2Root).filePath(QStringLiteral("foundry"))),
+			"game installation directory remains clean and untouched by workspaces and game packs");
 	}
 
 	// 7. Reopen the managed workspace in a fresh ApplicationShell and verify settings & session resumed

@@ -31,16 +31,17 @@ WorkspaceCliResult runManagedWorkspaceSubcommand(const QString& action, const QS
 	};
 	const QSet<QString> options {
 		QStringLiteral("--installation"), QStringLiteral("--game"), QStringLiteral("--game-pack"),
-		QStringLiteral("--mod-pack"), QStringLiteral("--mod-dir"), QStringLiteral("--from-folder"),
+		QStringLiteral("--mod-pack"), QStringLiteral("--mod"), QStringLiteral("--mod-dir"), QStringLiteral("--from-folder"),
 		QStringLiteral("--description"), QStringLiteral("--subfolder"), QStringLiteral("--author"),
 		QStringLiteral("--license"), QStringLiteral("--url"), QStringLiteral("--notes"),
 		QStringLiteral("--set"), QStringLiteral("--attribution-status"), QStringLiteral("--message"),
 		QStringLiteral("--tag"), QStringLiteral("--restore"), QStringLiteral("--delete"),
 	};
-	const QSet<QString> repeatable {QStringLiteral("--mod-pack"), QStringLiteral("--set")};
+	const QSet<QString> repeatable {QStringLiteral("--mod-pack"), QStringLiteral("--mod"), QStringLiteral("--set")};
 
 	QStringList positional;
 	QStringList modPacks;
+	QStringList selectedMods;
 	QStringList setPaths;
 	QHash<QString, QString> values;
 	QSet<QString> seen;
@@ -74,6 +75,8 @@ WorkspaceCliResult runManagedWorkspaceSubcommand(const QString& action, const QS
 		}
 		if (key == QStringLiteral("--mod-pack")) {
 			modPacks << value;
+		} else if (key == QStringLiteral("--mod")) {
+			selectedMods << value;
 		} else if (key == QStringLiteral("--set")) {
 			setPaths << value;
 		} else {
@@ -122,6 +125,7 @@ WorkspaceCliResult runManagedWorkspaceSubcommand(const QString& action, const QS
 		req.gameKey = values.value(QStringLiteral("--game"));
 		req.gamePackId = values.value(QStringLiteral("--game-pack"));
 		req.modPackIds = modPacks;
+		req.selectedMods = selectedMods;
 		req.modDirectory = values.value(QStringLiteral("--mod-dir"));
 		req.standalone = seen.contains(QStringLiteral("--standalone"));
 		req.importFromFolder = values.value(QStringLiteral("--from-folder"));
@@ -191,9 +195,12 @@ WorkspaceCliResult runManagedWorkspaceSubcommand(const QString& action, const QS
 		result.lines << QStringLiteral("%1 (%2)").arg(ws.name, ws.id)
 			<< QCoreApplication::translate("SlopStudioWorkspaceCli", "Path: %1").arg(ws.rootPath)
 			<< QCoreApplication::translate("SlopStudioWorkspaceCli", "Game: %1 | Pack: %2 | Standalone: %3")
-				.arg(ws.gameKey, ws.gamePackId.isEmpty() ? QStringLiteral("-") : ws.gamePackId, ws.standalone ? QStringLiteral("yes") : QStringLiteral("no"))
-			<< QCoreApplication::translate("SlopStudioWorkspaceCli", "Files: %1 | Save points: %2 | Pending credits: %3 | Unsaved changes: %4")
-				.arg(content.size()).arg(snapshots.size()).arg(ledger.needsReviewCount()).arg(diff.changes.size());
+				.arg(ws.gameKey, ws.gamePackId.isEmpty() ? QStringLiteral("-") : ws.gamePackId, ws.standalone ? QStringLiteral("yes") : QStringLiteral("no"));
+		if (!ws.selectedMods.isEmpty()) {
+			result.lines << QCoreApplication::translate("SlopStudioWorkspaceCli", "Mods: %1").arg(ws.selectedMods.join(QStringLiteral(", ")));
+		}
+		result.lines << QCoreApplication::translate("SlopStudioWorkspaceCli", "Files: %1 | Save points: %2 | Pending credits: %3 | Unsaved changes: %4")
+			.arg(content.size()).arg(snapshots.size()).arg(ledger.needsReviewCount()).arg(diff.changes.size());
 		return result;
 	}
 

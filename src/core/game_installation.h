@@ -44,6 +44,15 @@ struct GameInstallationProfile {
 	QStringList modPackagePaths;
 	QString paletteId;
 	QString compilerProfileId;
+	// Automatically assigned built-in (or custom) level game pack ID. Stored
+	// purely in SlopStudio settings — pack files are never placed inside the
+	// game installation directory.
+	QString gamePackId;
+	// Per-installation source port & launch preferences.
+	QString sourcePortName;
+	QString launchProfileId;
+	QString launchExtraArguments;
+	QString defaultModId;
 	bool readOnly = true;
 	bool active = true;
 	bool hidden = false;
@@ -72,6 +81,18 @@ struct GameInstallationDetectionCandidate {
 	QStringList warnings;
 };
 
+// A read-only mod discovered inside a game installation (sibling mod folder,
+// idTech4 fms/ mission, or Doom-family PWAD/PK3 archive).
+struct DiscoveredGameMod {
+	QString id;
+	QString displayName;
+	QString directoryName;
+	QString absolutePath;
+	QStringList packagePaths;
+	bool isArchiveFile = false;
+	int assetHintCount = 0;
+};
+
 QString gameEngineFamilyId(GameEngineFamily family);
 QString gameEngineFamilyDisplayName(GameEngineFamily family);
 GameEngineFamily gameEngineFamilyFromId(const QString& id);
@@ -83,6 +104,15 @@ GameDefinition gameDefinitionForKey(const QString& gameKey);
 // The base game folder of the installation's game; empty when the game key does
 // not name one (Doom-family games, custom installations).
 QString defaultGameDirectory(const GameInstallationProfile& profile);
+// Returns the built-in level game pack ID automatically assigned to `gameKey`
+// (or empty for unknown/custom games). Never touches the installation folder.
+QString defaultGamePackIdForGameKey(const QString& gameKey);
+// Infers a friendly source port name (e.g. "Yamagi Quake II", "Ironwail",
+// "GZDoom") from an executable path.
+QString inferSourcePortDisplayName(const QString& executablePath);
+// Non-destructively scans `profile.rootPath` (and `modPackagePaths`) for
+// installed mods available to select in workspaces and level editing.
+QVector<DiscoveredGameMod> discoverGameInstallationMods(const GameInstallationProfile& profile);
 
 QString normalizedGameKey(const QString& gameKey);
 QString normalizedInstallationPath(const QString& path, const QString& rootPath = QString());

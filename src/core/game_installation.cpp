@@ -1532,6 +1532,34 @@ GameInstallationProfile normalizedGameInstallationProfile(const GameInstallation
 	normalized.executablePath = normalizedInstallationPath(profile.executablePath, normalized.rootPath);
 	normalized.basePackagePaths = normalizedPathList(profile.basePackagePaths, normalized.rootPath);
 	normalized.modPackagePaths = normalizedPathList(profile.modPackagePaths, normalized.rootPath);
+	normalized.gamePackId = profile.gamePackId.trimmed();
+	if (normalized.gamePackId.isEmpty()) {
+		normalized.gamePackId = defaultGamePackIdForGameKey(normalized.gameKey);
+		// Distinguish Doom 1 vs Doom 2 and Heretic vs Hexen from base WADs when available.
+		if (normalized.gameKey == QStringLiteral("doom") && !normalized.rootPath.isEmpty()) {
+			const bool hasDoom2 = pathExistsUnderRoot(normalized.rootPath, QStringLiteral("doom2.wad"))
+				|| pathExistsUnderRoot(normalized.rootPath, QStringLiteral("plutonia.wad"))
+				|| pathExistsUnderRoot(normalized.rootPath, QStringLiteral("tnt.wad"));
+			const bool hasDoom1 = pathExistsUnderRoot(normalized.rootPath, QStringLiteral("doom.wad"))
+				|| pathExistsUnderRoot(normalized.rootPath, QStringLiteral("doomu.wad"));
+			if (hasDoom1 && !hasDoom2) {
+				normalized.gamePackId = QStringLiteral("doom");
+			}
+		} else if (normalized.gameKey == QStringLiteral("heretic-hexen") && !normalized.rootPath.isEmpty()) {
+			const bool hasHexen = pathExistsUnderRoot(normalized.rootPath, QStringLiteral("hexen.wad"));
+			const bool hasHeretic = pathExistsUnderRoot(normalized.rootPath, QStringLiteral("heretic.wad"));
+			if (hasHexen && !hasHeretic) {
+				normalized.gamePackId = QStringLiteral("hexen");
+			}
+		}
+	}
+	normalized.sourcePortName = profile.sourcePortName.trimmed();
+	if (normalized.sourcePortName.isEmpty() && !normalized.executablePath.isEmpty()) {
+		normalized.sourcePortName = inferSourcePortDisplayName(normalized.executablePath);
+	}
+	normalized.launchProfileId = profile.launchProfileId.trimmed();
+	normalized.launchExtraArguments = profile.launchExtraArguments.trimmed();
+	normalized.defaultModId = profile.defaultModId.trimmed();
 	normalized.id = stableGameInstallationId(normalized);
 	normalized.createdUtc = profile.createdUtc.isValid() ? profile.createdUtc.toUTC() : QDateTime();
 	normalized.updatedUtc = profile.updatedUtc.isValid() ? profile.updatedUtc.toUTC() : QDateTime();
@@ -1716,6 +1744,313 @@ QVector<GameInstallationDetectionCandidate> detectGameInstallations(const QStrin
 	QVector<GameInstallationDetectionCandidate> candidates = detectSteam(additionalSteamRoots, &listings, isCancelled);
 	candidates += detectGog(additionalGogRoots, &listings, isCancelled);
 	return deduplicateCandidates(candidates);
+}
+
+QString defaultGamePackIdForGameKey(const QString& gameKey)
+{
+	const QString normalized = normalizedGameKey(gameKey);
+	if (normalized.isEmpty() || normalized == QStringLiteral("custom")) {
+		return {};
+	}
+	if (normalized == QStringLiteral("doom")) {
+		return QStringLiteral("doom2");
+	}
+	if (normalized == QStringLiteral("heretic-hexen")) {
+		return QStringLiteral("heretic");
+	}
+	return normalized;
+}
+
+QString inferSourcePortDisplayName(const QString& executablePath)
+{
+	const QString trimmed = executablePath.trimmed();
+	if (trimmed.isEmpty()) {
+		return {};
+	}
+	const QString stem = QFileInfo(trimmed).completeBaseName().toLower();
+	if (stem.contains(QStringLiteral("ironwail"))) { return QStringLiteral("Ironwail"); }
+	if (stem.contains(QStringLiteral("vkquake"))) { return QStringLiteral("vkQuake"); }
+	if (stem.contains(QStringLiteral("quakespasm-spiked")) || stem.contains(QStringLiteral("qss"))) { return QStringLiteral("QuakeSpasm-Spiked"); }
+	if (stem.contains(QStringLiteral("quakespasm"))) { return QStringLiteral("QuakeSpasm"); }
+	if (stem.contains(QStringLiteral("fteqw")) || stem == QStringLiteral("fte")) { return QStringLiteral("FTEQW"); }
+	if (stem.contains(QStringLiteral("darkplaces"))) { return QStringLiteral("DarkPlaces"); }
+	if (stem.contains(QStringLiteral("yquake2"))) { return QStringLiteral("Yamagi Quake II"); }
+	if (stem.contains(QStringLiteral("q2pro"))) { return QStringLiteral("Q2PRO"); }
+	if (stem.contains(QStringLiteral("q2rtx"))) { return QStringLiteral("Quake II RTX"); }
+	if (stem.contains(QStringLiteral("quake2ex"))) { return QStringLiteral("Quake II Enhanced"); }
+	if (stem.contains(QStringLiteral("quake_x64"))) { return QStringLiteral("Quake Enhanced"); }
+	if (stem.contains(QStringLiteral("ioquake3"))) { return QStringLiteral("ioquake3"); }
+	if (stem.contains(QStringLiteral("quake3e"))) { return QStringLiteral("Quake3e"); }
+	if (stem.contains(QStringLiteral("uzdoom"))) { return QStringLiteral("UZDoom"); }
+	if (stem.contains(QStringLiteral("gzdoom"))) { return QStringLiteral("GZDoom"); }
+	if (stem.contains(QStringLiteral("dsda-doom")) || stem.contains(QStringLiteral("dsda"))) { return QStringLiteral("DSDA-Doom"); }
+	if (stem.contains(QStringLiteral("chocolate-doom"))) { return QStringLiteral("Chocolate Doom"); }
+	if (stem.contains(QStringLiteral("chocolate-heretic"))) { return QStringLiteral("Chocolate Heretic"); }
+	if (stem.contains(QStringLiteral("chocolate-hexen"))) { return QStringLiteral("Chocolate Hexen"); }
+	if (stem.contains(QStringLiteral("crispy-doom"))) { return QStringLiteral("Crispy Doom"); }
+	if (stem.contains(QStringLiteral("prboom"))) { return QStringLiteral("PrBoom+"); }
+	if (stem.contains(QStringLiteral("woof"))) { return QStringLiteral("Woof!"); }
+	if (stem.contains(QStringLiteral("dhewm3"))) { return QStringLiteral("dhewm3"); }
+	if (stem.contains(QStringLiteral("rbdoom"))) { return QStringLiteral("RBDOOM-3-BFG"); }
+	if (stem.contains(QStringLiteral("thedarkmod"))) { return QStringLiteral("The Dark Mod"); }
+	return QFileInfo(trimmed).completeBaseName();
+}
+
+namespace {
+
+QString knownModFriendlyName(const QString& gameKey, const QString& folderLower)
+{
+	const QString key = normalizedGameKey(gameKey);
+	if (key == QStringLiteral("quake")) {
+		if (folderLower == QStringLiteral("hipnotic")) { return QStringLiteral("Scourge of Armagon"); }
+		if (folderLower == QStringLiteral("rogue")) { return QStringLiteral("Dissolution of Eternity"); }
+		if (folderLower == QStringLiteral("dopa")) { return QStringLiteral("Dimension of the Past"); }
+		if (folderLower == QStringLiteral("mg1")) { return QStringLiteral("Dimension of the Machine"); }
+		if (folderLower == QStringLiteral("ad")) { return QStringLiteral("Arcane Dimensions"); }
+		if (folderLower == QStringLiteral("copper")) { return QStringLiteral("Copper"); }
+		if (folderLower == QStringLiteral("alkaline")) { return QStringLiteral("Alkaline"); }
+		if (folderLower == QStringLiteral("progs_dump")) { return QStringLiteral("progs_dump"); }
+	} else if (key == QStringLiteral("quake2")) {
+		if (folderLower == QStringLiteral("xatrix")) { return QStringLiteral("The Reckoning"); }
+		if (folderLower == QStringLiteral("rogue")) { return QStringLiteral("Ground Zero"); }
+		if (folderLower == QStringLiteral("ctf")) { return QStringLiteral("Capture the Flag"); }
+		if (folderLower == QStringLiteral("zaero")) { return QStringLiteral("Zaero"); }
+		if (folderLower == QStringLiteral("call_of_the_machine")) { return QStringLiteral("Call of the Machine"); }
+	} else if (key == QStringLiteral("quake3")) {
+		if (folderLower == QStringLiteral("missionpack")) { return QStringLiteral("Team Arena"); }
+		if (folderLower == QStringLiteral("cpma")) { return QStringLiteral("Challenge ProMode Arena"); }
+		if (folderLower == QStringLiteral("osp")) { return QStringLiteral("Orange Smoothie Productions"); }
+		if (folderLower == QStringLiteral("defrag")) { return QStringLiteral("DeFRaG"); }
+	} else if (key == QStringLiteral("doom3")) {
+		if (folderLower == QStringLiteral("d3xp")) { return QStringLiteral("Resurrection of Evil"); }
+	} else if (key == QStringLiteral("hexen2")) {
+		if (folderLower == QStringLiteral("portals")) { return QStringLiteral("Portal of Praevus"); }
+	} else if (key == QStringLiteral("halflife")) {
+		if (folderLower == QStringLiteral("gearbox")) { return QStringLiteral("Opposing Force"); }
+		if (folderLower == QStringLiteral("bshift")) { return QStringLiteral("Blue Shift"); }
+		if (folderLower == QStringLiteral("cstrike")) { return QStringLiteral("Counter-Strike"); }
+		if (folderLower == QStringLiteral("tfc")) { return QStringLiteral("Team Fortress Classic"); }
+		if (folderLower == QStringLiteral("dod")) { return QStringLiteral("Day of Defeat"); }
+	}
+	return {};
+}
+
+bool isIgnoredNonModFolder(const QString& folderLower)
+{
+	static const QStringList kIgnored {
+		QStringLiteral("docs"), QStringLiteral("doc"), QStringLiteral("manual"), QStringLiteral("manuals"),
+		QStringLiteral("redist"), QStringLiteral("_commonredist"), QStringLiteral("directx"), QStringLiteral("vcredist"),
+		QStringLiteral("logs"), QStringLiteral("log"), QStringLiteral("screenshots"), QStringLiteral("screenshot"),
+		QStringLiteral("demos"), QStringLiteral("save"), QStringLiteral("saves"), QStringLiteral("savedgames"),
+		QStringLiteral("bin"), QStringLiteral("bin32"), QStringLiteral("bin64"), QStringLiteral("x64"), QStringLiteral("x86"),
+		QStringLiteral("lib"), QStringLiteral("libs"), QStringLiteral("soundtrack"), QStringLiteral("extras"),
+		QStringLiteral("config"), QStringLiteral("configs"), QStringLiteral("support"), QStringLiteral("rerelease"),
+		QStringLiteral("shaders"), QStringLiteral("cache"), QStringLiteral("temp"), QStringLiteral("tmp"),
+	};
+	return folderLower.startsWith(QLatin1Char('.')) || kIgnored.contains(folderLower);
+}
+
+bool isArchiveFileName(const QString& lowerName)
+{
+	return lowerName.endsWith(QStringLiteral(".pak"))
+		|| lowerName.endsWith(QStringLiteral(".pk3"))
+		|| lowerName.endsWith(QStringLiteral(".pk4"))
+		|| lowerName.endsWith(QStringLiteral(".pk7"))
+		|| lowerName.endsWith(QStringLiteral(".ipk3"))
+		|| lowerName.endsWith(QStringLiteral(".wad"));
+}
+
+bool isStandardDoomIwad(const QString& lowerName)
+{
+	static const QStringList kIwads {
+		QStringLiteral("doom.wad"), QStringLiteral("doom1.wad"), QStringLiteral("doomu.wad"),
+		QStringLiteral("doom2.wad"), QStringLiteral("tnt.wad"), QStringLiteral("plutonia.wad"),
+		QStringLiteral("heretic.wad"), QStringLiteral("hexen.wad"), QStringLiteral("hexdd.wad"),
+		QStringLiteral("strife1.wad"), QStringLiteral("voices.wad"),
+		QStringLiteral("freedoom1.wad"), QStringLiteral("freedoom2.wad"), QStringLiteral("chex.wad"),
+	};
+	return kIwads.contains(lowerName);
+}
+
+bool inspectModDirectory(const QString& dirPath, QStringList* packagesOut, int* assetHintsOut)
+{
+	QDir dir(dirPath);
+	if (!dir.exists()) {
+		return false;
+	}
+	static const QStringList kAssetDirs {
+		QStringLiteral("maps"), QStringLiteral("textures"), QStringLiteral("sound"), QStringLiteral("sounds"),
+		QStringLiteral("models"), QStringLiteral("scripts"), QStringLiteral("def"), QStringLiteral("materials"),
+		QStringLiteral("progs"), QStringLiteral("gfx"), QStringLiteral("sprites"), QStringLiteral("vm"),
+		QStringLiteral("music"), QStringLiteral("env"), QStringLiteral("particles"),
+	};
+	static const QStringList kModMarkers {
+		QStringLiteral("progs.dat"), QStringLiteral("qwprogs.dat"), QStringLiteral("csprogs.dat"),
+		QStringLiteral("gamex86.dll"), QStringLiteral("gamex86_64.dll"), QStringLiteral("game.dll"),
+		QStringLiteral("game.so"), QStringLiteral("game.dylib"), QStringLiteral("liblist.gam"),
+		QStringLiteral("description.txt"), QStringLiteral("darkmod.txt"), QStringLiteral("autoexec.cfg"),
+	};
+	QStringList packages;
+	int hints = 0;
+	const QFileInfoList entries = dir.entryInfoList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name | QDir::IgnoreCase);
+	for (const QFileInfo& entry : entries) {
+		const QString lower = entry.fileName().toLower();
+		if (entry.isFile()) {
+			if (isArchiveFileName(lower)) {
+				packages << QDir::cleanPath(entry.absoluteFilePath());
+				++hints;
+			} else if (kModMarkers.contains(lower) || lower.startsWith(QStringLiteral("qagame"))) {
+				++hints;
+			}
+		} else if (entry.isDir()) {
+			if (kAssetDirs.contains(lower)) {
+				++hints;
+			}
+		}
+	}
+	if (packagesOut) {
+		*packagesOut = packages;
+	}
+	if (assetHintsOut) {
+		*assetHintsOut = hints;
+	}
+	return hints > 0;
+}
+
+} // namespace
+
+QVector<DiscoveredGameMod> discoverGameInstallationMods(const GameInstallationProfile& profile)
+{
+	const GameInstallationProfile normalized = normalizedGameInstallationProfile(profile);
+	QVector<DiscoveredGameMod> mods;
+	if (normalized.rootPath.isEmpty() || !QFileInfo(normalized.rootPath).isDir()) {
+		return mods;
+	}
+
+	QSet<QString> seenIds;
+	const QString baseDirLower = defaultGameDirectory(normalized).toLower();
+	const auto appendMod = [&](DiscoveredGameMod mod) {
+		const QString key = mod.id.trimmed().toLower();
+		if (key.isEmpty() || seenIds.contains(key)) {
+			return;
+		}
+		seenIds.insert(key);
+		mods.push_back(std::move(mod));
+	};
+
+	const QDir rootDir(normalized.rootPath);
+	const bool doomFamily = normalized.engineFamily == GameEngineFamily::IdTech1;
+
+	if (doomFamily) {
+		// Scan mods/, pwads/, wads/ subfolders and loose non-IWAD archives.
+		const auto scanArchiveDir = [&](const QString& dirPath, const QString& prefix) {
+			QDir d(dirPath);
+			if (!d.exists()) {
+				return;
+			}
+			for (const QFileInfo& info : d.entryInfoList(QDir::Files, QDir::Name | QDir::IgnoreCase)) {
+				const QString lower = info.fileName().toLower();
+				if (!isArchiveFileName(lower) || isStandardDoomIwad(lower)) {
+					continue;
+				}
+				DiscoveredGameMod mod;
+				mod.id = (prefix.isEmpty() ? info.fileName() : prefix + QLatin1Char('/') + info.fileName()).toLower();
+				mod.displayName = info.completeBaseName();
+				mod.directoryName = prefix.isEmpty() ? info.fileName() : prefix + QLatin1Char('/') + info.fileName();
+				mod.absolutePath = QDir::cleanPath(info.absoluteFilePath());
+				mod.packagePaths << mod.absolutePath;
+				mod.isArchiveFile = true;
+				mod.assetHintCount = 1;
+				appendMod(std::move(mod));
+			}
+		};
+		scanArchiveDir(normalized.rootPath, QString());
+		for (const QString& sub : {QStringLiteral("mods"), QStringLiteral("pwads"), QStringLiteral("wads")}) {
+			const QString subPath = existingChildDirectory(normalized.rootPath, sub);
+			if (!subPath.isEmpty()) {
+				const QString actualSub = QFileInfo(subPath).fileName();
+				scanArchiveDir(subPath, actualSub);
+			}
+		}
+	}
+
+	// Scan sibling mod directories (and fms/* for The Dark Mod).
+	const QFileInfoList childDirs = rootDir.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name | QDir::IgnoreCase);
+	for (const QFileInfo& entry : childDirs) {
+		const QString dirName = entry.fileName();
+		const QString lower = dirName.toLower();
+		if (lower == baseDirLower || isIgnoredNonModFolder(lower)) {
+			continue;
+		}
+		if (doomFamily && (lower == QStringLiteral("mods") || lower == QStringLiteral("pwads") || lower == QStringLiteral("wads"))) {
+			continue;
+		}
+		if (normalized.gameKey == QStringLiteral("darkmod") && lower == QStringLiteral("fms")) {
+			QDir fmsDir(entry.absoluteFilePath());
+			for (const QFileInfo& fm : fmsDir.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name | QDir::IgnoreCase)) {
+				QStringList packages;
+				int hints = 0;
+				if (!inspectModDirectory(fm.absoluteFilePath(), &packages, &hints)) {
+					continue;
+				}
+				DiscoveredGameMod mod;
+				mod.id = QStringLiteral("fms/%1").arg(fm.fileName()).toLower();
+				mod.directoryName = QStringLiteral("fms/%1").arg(fm.fileName());
+				mod.displayName = fm.fileName();
+				mod.absolutePath = QDir::cleanPath(fm.absoluteFilePath());
+				mod.packagePaths = packages;
+				mod.assetHintCount = hints;
+				appendMod(std::move(mod));
+			}
+			continue;
+		}
+		QStringList packages;
+		int hints = 0;
+		if (!inspectModDirectory(entry.absoluteFilePath(), &packages, &hints)) {
+			continue;
+		}
+		DiscoveredGameMod mod;
+		mod.id = lower;
+		mod.directoryName = dirName;
+		const QString friendly = knownModFriendlyName(normalized.gameKey, lower);
+		mod.displayName = friendly.isEmpty() ? dirName : QStringLiteral("%1 (%2)").arg(friendly, dirName);
+		mod.absolutePath = QDir::cleanPath(entry.absoluteFilePath());
+		mod.packagePaths = packages;
+		mod.assetHintCount = hints;
+		appendMod(std::move(mod));
+	}
+
+	// Include manually registered modPackagePaths on the installation profile if not already discovered.
+	for (const QString& rawPath : normalized.modPackagePaths) {
+		const QFileInfo info(rawPath);
+		if (!info.exists()) {
+			continue;
+		}
+		DiscoveredGameMod mod;
+		if (info.isDir()) {
+			QStringList packages;
+			int hints = 0;
+			inspectModDirectory(info.absoluteFilePath(), &packages, &hints);
+			mod.id = info.fileName().toLower();
+			mod.directoryName = info.fileName();
+			const QString friendly = knownModFriendlyName(normalized.gameKey, mod.id);
+			mod.displayName = friendly.isEmpty() ? info.fileName() : QStringLiteral("%1 (%2)").arg(friendly, info.fileName());
+			mod.absolutePath = QDir::cleanPath(info.absoluteFilePath());
+			mod.packagePaths = packages;
+			mod.assetHintCount = std::max(1, hints);
+		} else {
+			mod.id = info.fileName().toLower();
+			mod.directoryName = info.fileName();
+			mod.displayName = info.completeBaseName();
+			mod.absolutePath = QDir::cleanPath(info.absoluteFilePath());
+			mod.packagePaths << mod.absolutePath;
+			mod.isArchiveFile = true;
+			mod.assetHintCount = 1;
+		}
+		appendMod(std::move(mod));
+	}
+
+	return mods;
 }
 
 } // namespace slopstudio

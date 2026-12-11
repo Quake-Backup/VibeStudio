@@ -34,14 +34,24 @@ beside an overridden settings file, or in `SLOPSTUDIO_WORKSPACES_DIR` when set):
   releases/           packaged releases (kept cleanly outside content/)
 ```
 
-### Installation binding, game packs, and standalone mode
+### Installation binding, automatic game packs, source ports, and selectable mods
 
-- Each managed workspace binds to a saved game installation (or explicitly
-  selected game key), inheriting its game pack (such as Quake, Quake II,
-  Quake III Arena, or Doom) and optional mod pack(s) and mod subfolder.
-- **Standalone mode** marks the workspace as self-contained: retail game content
-  is hidden from the Level Editor's asset browsers and release planning keeps
-  every workspace file rather than omitting stock-matching paths.
+- Game installations live cleanly in **Settings → Game Installations** and stay
+  **read-only** — SlopStudio never places game pack definitions, workspace
+  folders, or authored files inside your game installation directory.
+- Every game installation automatically receives its matching built-in **Game
+  Pack** inside SlopStudio (for example Quake, Quake II, Quake III Arena, Doom,
+  or Doom 3), along with per-installation settings for your **Source Port** of
+  choice, launch profile, extra launch arguments, compiler profile, palette, and
+  optional default mod.
+- SlopStudio non-destructively discovers all mods installed inside each game
+  installation (sibling mod folders such as `xatrix`, `hipnotic`, `ad`,
+  `missionpack`, `fms/*`, or Doom PWADs/PK3s) and presents them as **selectable
+  mods** when creating or editing a workspace. Selected mod packages mount
+  cleanly read-only alongside base game content.
+- **Standalone mode** marks the workspace as self-contained: retail and mod game
+  content is hidden from the Level Editor's asset browsers and release planning
+  keeps every workspace file rather than omitting stock-matching paths.
 
 ### Automatic saving and resuming
 
@@ -111,11 +121,13 @@ compact **Asset Source** filter persisted per workspace:
   opening a workspace selects its target game's compiler profile on **Build**,
   and clicking an `attribution-review` advisory inside **Package and Release**
   jumps directly to Workspace **Credits** for that asset.
-- **Global status-bar quick switcher**: clicking the workspace chip in the
-  bottom status bar from any work surface opens a non-blocking popover showing
-  file counts, working-change count, pending credits, **Save Point**,
-  **Incorporate…**, **Review Credits**, and one-click switching between managed
-  workspaces.
+- **Global status-bar quick switcher & closing workspaces**: clicking the
+  workspace chip in the bottom status bar (or the workspace pill in the
+  Workspace header) opens a non-blocking popover showing file counts,
+  working-change count, pending credits, **Save Point**, **Incorporate…**,
+  **Review Credits**, **Close Workspace**, and one-click switching between
+  managed workspaces. Closing a workspace auto-saves its state and returns to
+  the simplified empty Workspace chooser.
 
 ### Managed workspace CLI
 

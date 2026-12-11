@@ -376,22 +376,48 @@ QStringList ApplicationShell::materialBasePackagePaths() const
 			for (const QString& path : installation.basePackagePaths) {
 				appendUnique(&paths, QDir(installation.rootPath).absoluteFilePath(path));
 			}
-			// Include the workspace's linked mod directory (or mod pack folders) from the installation if present.
+			// Include the workspace's selected installation mods (and mod pack folders)
+			// cleanly read-only from the linked installation.
 			if (m_activeManagedWorkspace && !installation.rootPath.isEmpty()) {
-				QStringList wsModDirs;
-				if (!m_activeManagedWorkspace->modDirectory.trimmed().isEmpty()) {
-					wsModDirs << m_activeManagedWorkspace->modDirectory.trimmed();
+				QStringList wsModRefs;
+				for (const QString& selected : m_activeManagedWorkspace->selectedMods) {
+					if (!selected.trimmed().isEmpty() && !wsModRefs.contains(selected.trimmed(), Qt::CaseInsensitive)) {
+						wsModRefs << selected.trimmed();
+					}
+				}
+				if (!m_activeManagedWorkspace->modDirectory.trimmed().isEmpty()
+					&& !wsModRefs.contains(m_activeManagedWorkspace->modDirectory.trimmed(), Qt::CaseInsensitive)) {
+					wsModRefs << m_activeManagedWorkspace->modDirectory.trimmed();
 				}
 				for (const QString& modId : m_activeManagedWorkspace->modPackIds) {
 					LevelModPack mod;
-					if (levelModPackForId(modId, &mod) && !mod.modDirectory.isEmpty() && !wsModDirs.contains(mod.modDirectory, Qt::CaseInsensitive)) {
-						wsModDirs << mod.modDirectory;
+					if (levelModPackForId(modId, &mod) && !mod.modDirectory.isEmpty() && !wsModRefs.contains(mod.modDirectory, Qt::CaseInsensitive)) {
+						wsModRefs << mod.modDirectory;
 					}
 				}
-				for (const QString& modDirName : wsModDirs) {
-					const QString modDirPath = QDir(installation.rootPath).filePath(modDirName);
-					if (QFileInfo(modDirPath).isDir()) {
-						appendUnique(&paths, modDirPath);
+				const QVector<DiscoveredGameMod> discovered = wsModRefs.isEmpty()
+					? QVector<DiscoveredGameMod>()
+					: discoverGameInstallationMods(installation);
+				for (const QString& ref : wsModRefs) {
+					bool mountedFromDiscovery = false;
+					for (const DiscoveredGameMod& mod : discovered) {
+						if (mod.id.compare(ref, Qt::CaseInsensitive) == 0
+							|| mod.directoryName.compare(ref, Qt::CaseInsensitive) == 0) {
+							mountedFromDiscovery = true;
+							for (const QString& pkgPath : mod.packagePaths) {
+								appendUnique(&paths, pkgPath);
+							}
+							if (!mod.isArchiveFile && QFileInfo(mod.absolutePath).isDir()) {
+								appendUnique(&paths, mod.absolutePath);
+							}
+							break;
+						}
+					}
+					if (!mountedFromDiscovery) {
+						const QString modPath = QDir(installation.rootPath).filePath(ref);
+						if (QFileInfo(modPath).exists()) {
+							appendUnique(&paths, modPath);
+						}
 					}
 				}
 			}

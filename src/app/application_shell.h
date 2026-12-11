@@ -604,8 +604,15 @@ private:
 	void refreshWorkspaceContentPanel();
 	void refreshWorkspaceSavePointsPanel();
 	void refreshWorkspaceCreditsPanel();
+	void refreshWorkspaceOverviewPanel();
+	void updateWorkspacePageVisibility();
 	void populateCreditsEditorFromSelection();
 	void showWorkspaceHubTab(const QString& tabId);
+	void openGameInstallationsSettings();
+	void populateSelectedInstallationEditor();
+	void saveSelectedInstallationSettings();
+	void refreshSelectedInstallationMods();
+	void browseSelectedInstallationSourcePort();
 	void reloadActiveWorkspacePackageIfOpen();
 	void refreshLevelAssetScopeControls();
 	void syncLevelAssetScopeToWorkspace();
@@ -2277,6 +2284,7 @@ private:
 	// runs: spoken and announced results, sound cues, visual alerts, message
 	// timing.
 	QWidget* buildAccessibilitySettings();
+	QWidget* buildGameInstallationsSettings();
 	void refreshSpeechControls();
 	[[nodiscard]] StudioSpeech& speech();
 	void applySpeechPreferences();
@@ -2847,6 +2855,18 @@ private:
 	QWidget* m_workspaceQuickSwitchHost = nullptr;
 	StudioPopover* m_statusWorkspacePopover = nullptr;
 	QWidget* m_statusWorkspaceBody = nullptr;
+	QStackedWidget* m_workspacePageStack = nullptr;
+	QWidget* m_workspaceEmptyState = nullptr;
+	QWidget* m_workspaceActiveState = nullptr;
+	QPushButton* m_workspaceEmptyInstallBtn = nullptr;
+	QToolButton* m_workspaceHeaderMoreBtn = nullptr;
+	QWidget* m_workspaceEmptyListCard = nullptr;
+	QLabel* m_workspaceEmptyHint = nullptr;
+	CollapsibleDrawer* m_workspaceEmptyFoldersDrawer = nullptr;
+	SegmentedControl* m_workspaceMoreSwitcher = nullptr;
+	QStackedWidget* m_workspaceMoreStack = nullptr;
+	QLabel* m_workspaceOverviewInstallSummary = nullptr;
+	QLabel* m_workspaceOverviewModsSummary = nullptr;
 	ElidedLabel* m_managedWorkspacesSummary = nullptr;
 	QListWidget* m_managedWorkspacesList = nullptr;
 	QPushButton* m_openManagedWorkspaceBtn = nullptr;
@@ -2888,6 +2908,22 @@ private:
 	QPushButton* m_clearRecentProjects = nullptr;
 	QPushButton* m_useGameInstall = nullptr;
 	QPushButton* m_removeGameInstall = nullptr;
+	QWidget* m_installSettingsCard = nullptr;
+	bool m_updatingInstallSettings = false;
+	QLineEdit* m_installEditName = nullptr;
+	QComboBox* m_installEditGame = nullptr;
+	ElidedLabel* m_installEditRoot = nullptr;
+	QComboBox* m_installEditGamePack = nullptr;
+	QLabel* m_installPackNote = nullptr;
+	QLineEdit* m_installEditExecutable = nullptr;
+	QLabel* m_installSourcePortBadge = nullptr;
+	QComboBox* m_installEditLaunchProfile = nullptr;
+	QLineEdit* m_installEditLaunchArgs = nullptr;
+	QComboBox* m_installEditCompilerProfile = nullptr;
+	QComboBox* m_installEditPalette = nullptr;
+	QLabel* m_installModsSummary = nullptr;
+	QComboBox* m_installEditDefaultMod = nullptr;
+	QListWidget* m_installDiscoveredMods = nullptr;
 	QLabel* m_activitySelectedSummary = nullptr;
 	CollapsibleDrawer* m_activityDetailsDrawer = nullptr;
 	CollapsibleDrawer* m_inspectorDetailsDrawer = nullptr;

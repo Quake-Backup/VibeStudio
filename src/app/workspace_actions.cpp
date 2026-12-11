@@ -10,8 +10,11 @@
 #include "app/texture_editor_dialog.h"
 #include "app/workspace_dialogs.h"
 #include "app/workspace_widgets.h"
+#include "core/build_pipeline.h"
 #include "core/compiler_profiles.h"
+#include "core/idtech_image.h"
 #include "core/legacy_names.h"
+#include "core/level_game_packs.h"
 #include "core/managed_workspace.h"
 #include "core/project_manifest.h"
 #include "core/workspace_document.h"
@@ -22,6 +25,8 @@
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFormLayout>
+#include <QGroupBox>
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
@@ -31,6 +36,7 @@
 #include <QPushButton>
 #include <QScopedValueRollback>
 #include <QSignalBlocker>
+#include <QStackedWidget>
 #include <QStatusBar>
 #include <QTabWidget>
 #include <QTemporaryDir>
@@ -401,6 +407,12 @@ void ApplicationShell::registerManagedWorkspaceCommands()
 	add(QStringLiteral("workspace.previewCredits"), tr("Preview CREDITS.txt…"),
 		tr("Preview or export the generated CREDITS.txt summary for the active workspace."),
 		QStringLiteral("file"), [this]() { previewWorkspaceCreditsFromUi(); });
+	add(QStringLiteral("workspace.close"), tr("Close Wo&rkspace"),
+		tr("Save workspace progress and close the active workspace to return to the workspace chooser."),
+		QStringLiteral("close"), [this]() { closeActiveManagedWorkspace(); });
+	add(QStringLiteral("install.manage"), tr("Manage Game &Installations…"),
+		tr("Configure read-only game installations, auto-assigned game packs, source ports, and available mods."),
+		QStringLiteral("gamepad"), [this]() { openGameInstallationsSettings(); });
 }
 
 bool ApplicationShell::createManagedWorkspaceFromRequest(const WorkspaceCreateRequest& request, QString* error)
@@ -763,9 +775,25 @@ void ApplicationShell::applyManagedWorkspaceSettings(const ManagedWorkspace& wor
 			m_levelMapCompilerProfile->setCurrentIndex(idx);
 		}
 	}
-	if (!workspace.standalone && !workspace.installationId.isEmpty() && !workspace.modDirectory.isEmpty()
-		&& m_settings.launchGameDirectory(workspace.installationId).isEmpty()) {
-		m_settings.setLaunchGameDirectory(workspace.installationId, workspace.modDirectory);
+	if (!workspace.standalone && !workspace.installationId.isEmpty()) {
+		if (!workspace.modDirectory.isEmpty() && m_settings.launchGameDirectory(workspace.installationId).isEmpty()) {
+			m_settings.setLaunchGameDirectory(workspace.installationId, workspace.modDirectory);
+		}
+		for (const GameInstallationProfile& profile : m_settings.gameInstallations()) {
+			if (sameGameInstallationId(profile.id, workspace.installationId)) {
+				if (m_launchProfileChoice && !profile.launchProfileId.trimmed().isEmpty()) {
+					const int idx = m_launchProfileChoice->findData(profile.launchProfileId.trimmed());
+					if (idx >= 0) {
+						m_launchProfileChoice->setCurrentIndex(idx);
+					}
+				}
+				if (m_launchExtraArguments && !profile.launchExtraArguments.trimmed().isEmpty()
+					&& m_settings.launchExtraArguments(profile.id).isEmpty()) {
+					m_settings.setLaunchExtraArguments(profile.id, profile.launchExtraArguments.trimmed());
+				}
+				break;
+			}
+		}
 	}
 	// When browsing textures in Levels, turn on workspace/game texture listing if the scope calls for it.
 	if (m_levelAssetScope == WorkspaceAssetScope::WorkspaceOnly || m_levelAssetScope == WorkspaceAssetScope::WorkspaceAndGame
@@ -802,14 +830,75 @@ void ApplicationShell::scheduleManagedWorkspaceAutoSave()
 void ApplicationShell::closeActiveManagedWorkspace()
 {
 	if (!m_activeManagedWorkspace) {
+		if (!m_settings.currentProjectPath().isEmpty()) {
+			closeProject();
+		}
+		updateWorkspacePageVisibility();
 		return;
 	}
+	if (m_packageReadRunning || m_packageSaveRunning || m_packageExtractionRunning || m_levelMapLoadRunning) {
+		statusBar()->showMessage(tr("Wait for the current package or map operation before closing the workspace."));
+		return;
+	}
+	if (!confirmLevelMapEditsHandled(tr("Save map changes before closing this workspace?"))) {
+		return;
+	}
+	if (!confirmStagedPackageChangesHandled()) {
+		return;
+	}
+	// Save tabs, map, and studio settings before closing so reopening resumes cleanly.
 	saveActiveManagedWorkspaceState();
+	const QString closedName = m_activeManagedWorkspace->name;
+	const QString closedContentPath = QDir::cleanPath(m_activeManagedWorkspace->contentPath);
+	const auto insideWorkspace = [&closedContentPath](const QString& path) {
+		if (path.isEmpty() || closedContentPath.isEmpty()) {
+			return false;
+		}
+		const QString clean = QDir::cleanPath(QFileInfo(path).absoluteFilePath());
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
+		return clean.compare(closedContentPath, Qt::CaseInsensitive) == 0
+			|| clean.startsWith(closedContentPath + QLatin1Char('/'), Qt::CaseInsensitive);
+#else
+		return clean == closedContentPath || clean.startsWith(closedContentPath + QLatin1Char('/'));
+#endif
+	};
+
 	m_activeManagedWorkspace.reset();
 	m_settings.setActiveManagedWorkspaceId(QString());
+	m_workspaceDocumentPath.clear();
+	m_workspaceRevision.clear();
+	m_workspaceExtensions = {};
+	m_projectGitWorktree = {};
+	if (m_levelBuildWorkspace && !m_buildPipelineThread) {
+		m_levelBuildWorkspace.reset();
+	}
+	m_settings.setCurrentProjectPath(QString());
+	invalidateDefinitionIndex();
 	m_settings.sync();
+
+	// Close workspace-mounted package and open workspace map cleanly.
+	if (m_packageArchive.isOpen() && insideWorkspace(m_packageArchive.sourcePath())) {
+		closePackage();
+	}
+	if (m_levelMapDocument.format != LevelMapFormat::Unknown && insideWorkspace(m_levelMapDocument.sourcePath)) {
+		closeLevelMap();
+	}
+
+	m_levelPackageTextureKey.clear();
+	m_levelModelListKey.clear();
+	m_levelSoundListKey.clear();
+	refreshLevelBaseReaders();
 	refreshLevelAssetScopeControls();
+	refreshLevelMapTextures();
+	refreshLevelAssetBrowsers();
+	refreshWorkspaceDashboard();
 	refreshManagedWorkspacePanels();
+	refreshCodeWorkspaceTree();
+	refreshSurfaceStates();
+	scheduleStatusChipRefresh();
+	refreshCommandEnablement();
+	setMode(StudioMode::Workspace);
+	statusBar()->showMessage(tr("Workspace closed: %1. Your tabs and settings were auto-saved.").arg(closedName), 5000);
 }
 
 void ApplicationShell::setLevelAssetScope(WorkspaceAssetScope scope)
@@ -1163,6 +1252,13 @@ void ApplicationShell::showStatusWorkspacePopover()
 			setMode(StudioMode::Workspace);
 		});
 		flow->addWidget(hubBtn);
+
+		auto* closeBtn = createButton(tr("Close Workspace"), QStringLiteral("close"), QStringLiteral("ghost"));
+		connect(closeBtn, &QPushButton::clicked, this, [this]() {
+			m_statusWorkspacePopover->hide();
+			closeActiveManagedWorkspace();
+		});
+		flow->addWidget(closeBtn);
 		bodyLayout->addWidget(actionsRow);
 	} else {
 		auto* title = new QLabel(tr("Workspaces"), m_statusWorkspaceBody);
@@ -1298,6 +1394,9 @@ bool ApplicationShell::restoreActiveWorkspaceSavePoint(const QString& snapshotId
 void ApplicationShell::createManagedWorkspaceFromUi()
 {
 	ManagedWorkspaceDialog dialog(m_settings.gameInstallations(), m_settings.selectedGameInstallationId(), nullptr, this);
+	connect(&dialog, &ManagedWorkspaceDialog::manageInstallationsRequested, this, [this]() {
+		openGameInstallationsSettings();
+	});
 	if (dialog.exec() != QDialog::Accepted) {
 		return;
 	}
@@ -1309,33 +1408,55 @@ void ApplicationShell::createManagedWorkspaceFromUi()
 
 void ApplicationShell::editActiveManagedWorkspaceFromUi()
 {
-	if (!m_activeManagedWorkspace) {
+	ManagedWorkspace target;
+	bool editingActive = false;
+	if (m_activeManagedWorkspace) {
+		target = *m_activeManagedWorkspace;
+		editingActive = true;
+	} else if (m_managedWorkspacesList && m_managedWorkspacesList->currentItem()) {
+		const QString id = m_managedWorkspacesList->currentItem()->data(Qt::UserRole).toString();
+		if (id.isEmpty() || !loadManagedWorkspace(id, &target)) {
+			statusBar()->showMessage(tr("Select or open a workspace first."));
+			return;
+		}
+	} else {
 		statusBar()->showMessage(tr("Open or create a workspace first."));
 		return;
 	}
-	ManagedWorkspaceDialog dialog(m_settings.gameInstallations(), m_activeManagedWorkspace->installationId, &(*m_activeManagedWorkspace), this);
+	ManagedWorkspaceDialog dialog(m_settings.gameInstallations(), target.installationId, &target, this);
+	connect(&dialog, &ManagedWorkspaceDialog::manageInstallationsRequested, this, [this]() {
+		openGameInstallationsSettings();
+	});
 	if (dialog.exec() != QDialog::Accepted) {
 		return;
 	}
-	dialog.applyEditsTo(&(*m_activeManagedWorkspace));
+	dialog.applyEditsTo(&target);
 	GameInstallationProfile linked;
 	const GameInstallationProfile* linkedPtr = nullptr;
-	if (!m_activeManagedWorkspace->installationId.isEmpty()) {
+	if (!target.installationId.isEmpty()) {
 		for (const GameInstallationProfile& profile : m_settings.gameInstallations()) {
-			if (sameGameInstallationId(profile.id, m_activeManagedWorkspace->installationId)) {
+			if (sameGameInstallationId(profile.id, target.installationId)) {
 				linked = profile;
 				linkedPtr = &linked;
-				m_settings.setSelectedGameInstallation(profile.id);
+				if (editingActive) {
+					m_settings.setSelectedGameInstallation(profile.id);
+				}
 				break;
 			}
 		}
 	}
 	QString error;
-	if (!saveManagedWorkspace(*m_activeManagedWorkspace, &error)) {
+	if (!saveManagedWorkspace(target, &error)) {
 		QMessageBox::warning(this, tr("Could Not Save Workspace Settings"), error);
 		return;
 	}
-	syncManagedWorkspaceProjectManifest(*m_activeManagedWorkspace, linkedPtr);
+	syncManagedWorkspaceProjectManifest(target, linkedPtr);
+	if (!editingActive) {
+		refreshManagedWorkspaceList();
+		statusBar()->showMessage(tr("Workspace settings saved for %1.").arg(target.name), 5000);
+		return;
+	}
+	m_activeManagedWorkspace = target;
 	applyManagedWorkspaceSettings(*m_activeManagedWorkspace);
 	m_levelPackAutoDetect = true;
 	m_levelGamePackId = m_activeManagedWorkspace->gamePackId;
@@ -1721,6 +1842,123 @@ void ApplicationShell::showWorkspaceHubTab(const QString& tabId)
 			return;
 		}
 	}
+	// Secondary views live inside the streamlined "More" tab via its segmented switcher.
+	static const QHash<QString, int> morePages {
+		{QStringLiteral("overview"), 0},
+		{QStringLiteral("problems"), 1},
+		{QStringLiteral("search"), 2},
+		{QStringLiteral("releases"), 3},
+		{QStringLiteral("links"), 4},
+	};
+	if (morePages.contains(tabId)) {
+		for (int i = 0; i < m_workspaceContextTabs->count(); ++i) {
+			if (QWidget* w = m_workspaceContextTabs->widget(i); w && w->property("workspaceTabId").toString() == QLatin1String("more")) {
+				m_workspaceContextTabs->setCurrentIndex(i);
+				break;
+			}
+		}
+		if (m_workspaceMoreSwitcher) {
+			m_workspaceMoreSwitcher->setCurrentId(morePages.value(tabId));
+		}
+		if (m_workspaceMoreStack) {
+			m_workspaceMoreStack->setCurrentIndex(morePages.value(tabId));
+		}
+	}
+}
+
+void ApplicationShell::updateWorkspacePageVisibility()
+{
+	const bool hasActive = m_activeManagedWorkspace.has_value() || !m_settings.currentProjectPath().trimmed().isEmpty();
+	if (m_workspacePageStack) {
+		m_workspacePageStack->setCurrentIndex(hasActive ? 1 : 0);
+	}
+	if (m_workspaceContextPill) {
+		m_workspaceContextPill->setVisible(hasActive);
+	}
+	if (m_workspaceSavePointHeaderBtn) {
+		m_workspaceSavePointHeaderBtn->setVisible(m_activeManagedWorkspace.has_value());
+	}
+	if (m_workspacePackageHeaderBtn) {
+		m_workspacePackageHeaderBtn->setVisible(hasActive);
+	}
+	if (m_workspaceHeaderMoreBtn) {
+		m_workspaceHeaderMoreBtn->setVisible(hasActive);
+	}
+	if (m_workspaceNewHeaderBtn) {
+		// In the super-simple empty state, "+ New Workspace" is already the hero button in the page body.
+		m_workspaceNewHeaderBtn->setVisible(false);
+	}
+	if (m_workspaceEmptyInstallBtn) {
+		const int count = int(m_settings.gameInstallations().size());
+		m_workspaceEmptyInstallBtn->setText(count > 0
+			? tr("Game Installations (%1)").arg(count)
+			: tr("Game Installations…"));
+	}
+	if (m_workspaceEmptyFoldersDrawer) {
+		const bool hasFolders = !m_settings.recentProjectsUnchecked().isEmpty();
+		m_workspaceEmptyFoldersDrawer->setVisible(hasFolders);
+	}
+}
+
+void ApplicationShell::refreshWorkspaceOverviewPanel()
+{
+	if (!m_workspaceOverviewInstallSummary || !m_workspaceOverviewModsSummary) {
+		return;
+	}
+	if (m_activeManagedWorkspace) {
+		const ManagedWorkspace& ws = *m_activeManagedWorkspace;
+		GameInstallationProfile install;
+		bool hasInstall = false;
+		if (!ws.installationId.isEmpty()) {
+			for (const GameInstallationProfile& profile : m_settings.gameInstallations()) {
+				if (sameGameInstallationId(profile.id, ws.installationId)) {
+					install = profile;
+					hasInstall = true;
+					break;
+				}
+			}
+		}
+		LevelGamePack pack;
+		const QString packName = !ws.gamePackId.isEmpty() && levelGamePackForId(ws.gamePackId, &pack)
+			? pack.displayName
+			: (ws.gameKey.isEmpty() || ws.gameKey == QStringLiteral("custom") ? tr("Custom") : gameDefinitionForKey(ws.gameKey).displayName);
+		QStringList installLines;
+		if (ws.standalone) {
+			installLines << tr("Standalone workspace · Game pack: %1 (stored in SlopStudio)").arg(packName);
+		} else if (hasInstall) {
+			QString line = tr("%1 · Auto-assigned pack: %2").arg(install.displayName, packName);
+			if (!install.sourcePortName.trimmed().isEmpty()) {
+				line += tr(" · Source port: %1").arg(install.sourcePortName.trimmed());
+			}
+			installLines << line;
+			installLines << tr("Read-only folder: %1").arg(QDir::toNativeSeparators(install.rootPath));
+		} else {
+			installLines << tr("No installation linked · Game pack: %1").arg(packName);
+		}
+		m_workspaceOverviewInstallSummary->setText(installLines.join(QLatin1Char('\n')));
+
+		QStringList activeMods = ws.selectedMods;
+		for (const QString& modId : ws.modPackIds) {
+			LevelModPack mod;
+			const QString label = levelModPackForId(modId, &mod) ? mod.displayName : modId;
+			if (!activeMods.contains(label, Qt::CaseInsensitive) && (mod.modDirectory.isEmpty() || !activeMods.contains(mod.modDirectory, Qt::CaseInsensitive))) {
+				activeMods << label;
+			}
+		}
+		if (ws.standalone) {
+			m_workspaceOverviewModsSummary->setText(tr("Standalone mode — only content inside this workspace is loaded."));
+		} else if (activeMods.isEmpty()) {
+			m_workspaceOverviewModsSummary->setText(tr("Base game only (no mods selected). Use Workspace Settings to select available mods from this installation."));
+		} else {
+			m_workspaceOverviewModsSummary->setText(tr("Active mods (mounted read-only): %1").arg(activeMods.join(QStringLiteral(", "))));
+		}
+	} else {
+		const QString projectPath = m_settings.currentProjectPath();
+		m_workspaceOverviewInstallSummary->setText(projectPath.isEmpty()
+			? tr("No workspace open.")
+			: tr("External folder: %1").arg(QDir::toNativeSeparators(projectPath)));
+		m_workspaceOverviewModsSummary->setText(tr("Open or create a managed workspace to link an installation, select mods, and track save points and credits."));
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -1729,10 +1967,12 @@ void ApplicationShell::showWorkspaceHubTab(const QString& tabId)
 
 void ApplicationShell::refreshManagedWorkspacePanels()
 {
+	updateWorkspacePageVisibility();
 	refreshManagedWorkspaceList();
 	refreshWorkspaceContentPanel();
 	refreshWorkspaceSavePointsPanel();
 	refreshWorkspaceCreditsPanel();
+	refreshWorkspaceOverviewPanel();
 }
 
 void ApplicationShell::refreshManagedWorkspaceList()
@@ -1762,7 +2002,17 @@ void ApplicationShell::refreshManagedWorkspaceList()
 			? tr("Custom")
 			: gameDefinitionForKey(ws.gameKey).displayName;
 		QStringList detailParts {gameName};
-		if (!ws.modPackIds.isEmpty()) {
+		if (!ws.installationId.isEmpty()) {
+			for (const GameInstallationProfile& profile : m_settings.gameInstallations()) {
+				if (sameGameInstallationId(profile.id, ws.installationId) && !profile.sourcePortName.trimmed().isEmpty()) {
+					detailParts << profile.sourcePortName.trimmed();
+					break;
+				}
+			}
+		}
+		if (!ws.selectedMods.isEmpty()) {
+			detailParts << ws.selectedMods.join(QStringLiteral(", "));
+		} else if (!ws.modPackIds.isEmpty()) {
 			detailParts << ws.modPackIds.join(QStringLiteral(", "));
 		}
 		if (ws.standalone) {
@@ -1791,16 +2041,25 @@ void ApplicationShell::refreshManagedWorkspaceList()
 			m_managedWorkspacesList->setCurrentItem(item);
 		}
 	}
+	if (m_workspaceEmptyListCard) {
+		m_workspaceEmptyListCard->setVisible(!workspaces.isEmpty());
+	}
+	if (m_workspaceEmptyHint) {
+		m_workspaceEmptyHint->setVisible(workspaces.isEmpty());
+	}
 	if (workspaces.isEmpty()) {
 		auto* empty = new QListWidgetItem(tr("No workspaces yet. Click New Workspace… to create one."), m_managedWorkspacesList);
 		empty->setFlags(Qt::NoItemFlags);
+	}
+	if (!m_managedWorkspacesList->currentItem() && !workspaces.isEmpty()) {
+		m_managedWorkspacesList->setCurrentRow(0);
 	}
 	const QListWidgetItem* cur = m_managedWorkspacesList->currentItem();
 	const QString selectedId = cur ? cur->data(Qt::UserRole).toString() : QString();
 	const bool hasSelected = cur && cur->flags().testFlag(Qt::ItemIsSelectable) && !selectedId.isEmpty();
 	const bool isAlreadyActive = hasSelected && m_activeManagedWorkspace && m_activeManagedWorkspace->id == selectedId;
 	if (m_openManagedWorkspaceBtn) { m_openManagedWorkspaceBtn->setEnabled(hasSelected && !isAlreadyActive); }
-	if (m_editManagedWorkspaceBtn) { m_editManagedWorkspaceBtn->setEnabled(m_activeManagedWorkspace.has_value()); }
+	if (m_editManagedWorkspaceBtn) { m_editManagedWorkspaceBtn->setEnabled(hasSelected || m_activeManagedWorkspace.has_value()); }
 	if (m_moreManagedWorkspaceBtn) { m_moreManagedWorkspaceBtn->setEnabled(hasSelected); }
 	if (m_duplicateManagedWorkspaceAction) { m_duplicateManagedWorkspaceAction->setEnabled(hasSelected); }
 	if (m_revealManagedWorkspaceAction) { m_revealManagedWorkspaceAction->setEnabled(hasSelected); }
@@ -2180,6 +2439,520 @@ void ApplicationShell::populateCreditsEditorFromSelection()
 		if (m_workspaceCreditsUrl) { m_workspaceCreditsUrl->clear(); }
 		if (m_workspaceCreditsNotes) { m_workspaceCreditsNotes->clear(); }
 	}
+}
+
+// ---------------------------------------------------------------------------
+// Settings > Game Installations (clean per-install settings & mod discovery)
+// ---------------------------------------------------------------------------
+
+void ApplicationShell::openGameInstallationsSettings()
+{
+	showSettingsCategory(QStringLiteral("installations"));
+	refreshGameInstallations();
+	if (m_gameInstallations) {
+		m_gameInstallations->setFocus(Qt::OtherFocusReason);
+	}
+}
+
+QWidget* ApplicationShell::buildGameInstallationsSettings()
+{
+	auto* root = new QWidget;
+	root->setObjectName(QStringLiteral("gameInstallationsSettings"));
+	auto* layout = new QVBoxLayout(root);
+	layout->setContentsMargins(0, 0, 0, 0);
+	layout->setSpacing(12);
+
+	// Card 1: Registered game installations (read-only roots).
+	auto* listCard = new CardFrame(tr("Game Installations"));
+	m_installSummary = listCard->metaLabel();
+	m_installSummary->setAccessibleName(tr("Game installation summary"));
+	m_installSummary->setVisible(true);
+
+	auto* readOnlyLead = new QLabel(tr("Game installations are kept clean and read-only. Built-in game packs are assigned automatically inside SlopStudio, and workspaces keep authored files isolated in user data."));
+	readOnlyLead->setProperty("secondary", true);
+	readOnlyLead->setWordWrap(true);
+	listCard->bodyLayout()->addWidget(readOnlyLead);
+
+	m_gameInstallations = new QListWidget;
+	m_gameInstallations->setObjectName(QStringLiteral("gameInstallations"));
+	m_gameInstallations->setAccessibleName(tr("Game installations"));
+	m_gameInstallations->setAccessibleDescription(tr("Read-only game installations used by workspaces, compilers, and source port launches."));
+	m_gameInstallations->setSelectionMode(QAbstractItemView::SingleSelection);
+	m_gameInstallations->setItemDelegate(new WorkspaceRowDelegate(m_gameInstallations));
+	m_gameInstallations->setUniformItemSizes(false);
+	m_gameInstallations->setWordWrap(false);
+	m_gameInstallations->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	m_gameInstallations->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+	m_gameInstallations->setMinimumHeight(48);
+	m_gameInstallations->setMaximumHeight(220);
+	m_gameInstallations->setProperty("flat", true);
+	connect(m_gameInstallations, &QListWidget::itemSelectionChanged, this, [this]() {
+		const bool hasProfile = !selectedGameInstallationId().isEmpty();
+		if (m_importDetectedInstall) { m_importDetectedInstall->setEnabled(selectedDetectedInstallationIndex() >= 0); }
+		if (m_useGameInstall) { m_useGameInstall->setEnabled(hasProfile); }
+		if (m_indexInstallAssets) { m_indexInstallAssets->setEnabled(hasProfile); }
+		if (m_removeGameInstall) { m_removeGameInstall->setEnabled(hasProfile); }
+		refreshInstallTestMapsToggle();
+		populateSelectedInstallationEditor();
+		refreshInspectorDrawerForSettings();
+	});
+	listCard->bodyLayout()->addWidget(m_gameInstallations, 1);
+
+	auto* actionsHost = new QWidget;
+	auto* actions = new WrapFlowLayout(actionsHost, 6, 6);
+	actions->setContentsMargins(0, 0, 0, 0);
+
+	auto* addInstall = createButton(tr("Add Folder…"), QStringLiteral("plus"), QStringLiteral("primary"));
+	addInstall->setAccessibleName(tr("Add game installation"));
+	addInstall->setToolTip(tr("Add an existing game installation folder as a read-only profile."));
+	connect(addInstall, &QPushButton::clicked, this, [this]() { addGameInstallationProfile(); });
+	actions->addWidget(addInstall);
+
+	auto* detectInstalls = createButton(tr("Detect"), QStringLiteral("search"));
+	detectInstalls->setObjectName(QStringLiteral("detectInstallations"));
+	m_detectInstallsButton = detectInstalls;
+	detectInstalls->setAccessibleName(tr("Detect game installations"));
+	detectInstalls->setToolTip(tr("Scan Steam and GOG libraries for game installations."));
+	connect(detectInstalls, &QPushButton::clicked, this, [this]() { detectGameInstallationProfiles(); });
+	actions->addWidget(detectInstalls);
+
+	m_importDetectedInstall = createButton(tr("Import Detected"), QStringLiteral("import"));
+	m_importDetectedInstall->setAccessibleName(tr("Import detected installation"));
+	m_importDetectedInstall->setEnabled(false);
+	m_importDetectedInstall->hide();
+	connect(m_importDetectedInstall, &QPushButton::clicked, this, [this]() { importSelectedDetectedInstallation(); });
+	actions->addWidget(m_importDetectedInstall);
+
+	m_useGameInstall = createButton(tr("Use as Default"), QStringLiteral("check"));
+	m_useGameInstall->setAccessibleName(tr("Select game installation"));
+	m_useGameInstall->setToolTip(tr("Use the selected installation as the default for new workspaces and tools."));
+	m_useGameInstall->setEnabled(false);
+	connect(m_useGameInstall, &QPushButton::clicked, this, [this]() { selectCurrentGameInstallation(); });
+	actions->addWidget(m_useGameInstall);
+
+	m_indexInstallAssets = createButton(tr("Index Assets"), QStringLiteral("index"), QStringLiteral("ghost"));
+	m_indexInstallAssets->setObjectName(QStringLiteral("indexInstallAssets"));
+	m_indexInstallAssets->setAccessibleName(tr("Index the selected installation's game assets"));
+	m_indexInstallAssets->setToolTip(tr("Read stock packages once so packaged releases leave stock files out. Nothing in the installation is written."));
+	m_indexInstallAssets->setEnabled(false);
+	connect(m_indexInstallAssets, &QPushButton::clicked, this, [this]() { indexGameAssets(selectedGameInstallationId()); });
+	actions->addWidget(m_indexInstallAssets);
+
+	m_removeGameInstall = createButton(tr("Remove"), QStringLiteral("minus"), QStringLiteral("ghost"));
+	m_removeGameInstall->setAccessibleName(tr("Remove game installation"));
+	m_removeGameInstall->setToolTip(tr("Remove this profile from SlopStudio without touching any game files."));
+	m_removeGameInstall->setEnabled(false);
+	connect(m_removeGameInstall, &QPushButton::clicked, this, [this]() { removeSelectedGameInstallation(); });
+	actions->addWidget(m_removeGameInstall);
+	listCard->bodyLayout()->addWidget(actionsHost);
+	layout->addWidget(listCard);
+
+	// Card 2: Per-installation settings (auto-assigned game pack, source port, available mods).
+	auto* settingsCard = new CardFrame(tr("Installation Settings"));
+	settingsCard->setObjectName(QStringLiteral("gameInstallationSettingsCard"));
+	m_installSettingsCard = settingsCard;
+
+	auto* form = new QFormLayout;
+	form->setContentsMargins(0, 0, 0, 0);
+	form->setHorizontalSpacing(14);
+	form->setVerticalSpacing(8);
+	form->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
+
+	m_installEditName = new QLineEdit;
+	m_installEditName->setObjectName(QStringLiteral("installEditName"));
+	m_installEditName->setAccessibleName(tr("Installation display name"));
+	connect(m_installEditName, &QLineEdit::editingFinished, this, [this]() { saveSelectedInstallationSettings(); });
+	form->addRow(tr("Name"), m_installEditName);
+
+	m_installEditGame = new QComboBox;
+	m_installEditGame->setObjectName(QStringLiteral("installEditGame"));
+	m_installEditGame->setAccessibleName(tr("Installation game"));
+	for (const GameDefinition& def : knownGameDefinitions()) {
+		m_installEditGame->addItem(def.displayName, def.gameKey);
+	}
+	connect(m_installEditGame, &QComboBox::currentIndexChanged, this, [this]() {
+		if (!m_updatingInstallSettings) {
+			// Automatically reassign the matching game pack when the game changes.
+			if (m_installEditGamePack) {
+				const QSignalBlocker blocker(m_installEditGamePack);
+				m_installEditGamePack->setCurrentIndex(0);
+			}
+			saveSelectedInstallationSettings();
+		}
+	});
+	form->addRow(tr("Game"), m_installEditGame);
+
+	auto* rootRow = new QHBoxLayout;
+	rootRow->setContentsMargins(0, 0, 0, 0);
+	rootRow->setSpacing(6);
+	m_installEditRoot = new ElidedLabel;
+	m_installEditRoot->setProperty("secondary", true);
+	rootRow->addWidget(m_installEditRoot, 1);
+	auto* revealBtn = createButton(tr("Reveal"), QStringLiteral("external"), QStringLiteral("ghost"));
+	connect(revealBtn, &QPushButton::clicked, this, [this]() {
+		const QString id = selectedGameInstallationId();
+		for (const GameInstallationProfile& profile : m_settings.gameInstallations()) {
+			if (sameGameInstallationId(profile.id, id) && !profile.rootPath.isEmpty()) {
+				QDesktopServices::openUrl(QUrl::fromLocalFile(profile.rootPath));
+				break;
+			}
+		}
+	});
+	rootRow->addWidget(revealBtn);
+	form->addRow(tr("Folder"), rootRow);
+
+	m_installEditGamePack = new QComboBox;
+	m_installEditGamePack->setObjectName(QStringLiteral("installEditGamePack"));
+	m_installEditGamePack->setAccessibleName(tr("Assigned game pack"));
+	m_installEditGamePack->addItem(tr("Automatic (matched to game)"), QString());
+	for (const LevelGamePack& pack : builtinLevelGamePacks()) {
+		m_installEditGamePack->addItem(pack.displayName, pack.id);
+	}
+	connect(m_installEditGamePack, &QComboBox::currentIndexChanged, this, [this]() { saveSelectedInstallationSettings(); });
+	form->addRow(tr("Game pack"), m_installEditGamePack);
+
+	m_installPackNote = new QLabel;
+	m_installPackNote->setObjectName(QStringLiteral("installPackNote"));
+	m_installPackNote->setProperty("secondary", true);
+	m_installPackNote->setWordWrap(true);
+	form->addRow(QString(), m_installPackNote);
+
+	auto* portRow = new QHBoxLayout;
+	portRow->setContentsMargins(0, 0, 0, 0);
+	portRow->setSpacing(6);
+	m_installEditExecutable = new QLineEdit;
+	m_installEditExecutable->setObjectName(QStringLiteral("installEditExecutable"));
+	m_installEditExecutable->setAccessibleName(tr("Source port executable"));
+	m_installEditExecutable->setPlaceholderText(tr("Path to preferred source port (e.g. yquake2, ironwail, gzdoom, ioquake3)"));
+	connect(m_installEditExecutable, &QLineEdit::editingFinished, this, [this]() { saveSelectedInstallationSettings(); });
+	portRow->addWidget(m_installEditExecutable, 1);
+	auto* browsePortBtn = createButton(tr("Browse…"), QStringLiteral("folder-open"), QStringLiteral("ghost"));
+	connect(browsePortBtn, &QPushButton::clicked, this, [this]() { browseSelectedInstallationSourcePort(); });
+	portRow->addWidget(browsePortBtn);
+	form->addRow(tr("Source port"), portRow);
+
+	m_installSourcePortBadge = new QLabel;
+	m_installSourcePortBadge->setObjectName(QStringLiteral("installSourcePortBadge"));
+	m_installSourcePortBadge->setProperty("secondary", true);
+	form->addRow(QString(), m_installSourcePortBadge);
+
+	m_installEditLaunchProfile = new QComboBox;
+	m_installEditLaunchProfile->setObjectName(QStringLiteral("installEditLaunchProfile"));
+	m_installEditLaunchProfile->setAccessibleName(tr("Installation launch profile"));
+	m_installEditLaunchProfile->addItem(tr("Automatic (matches game engine)"), QString());
+	for (const GameLaunchProfile& lp : gameLaunchProfiles()) {
+		m_installEditLaunchProfile->addItem(lp.displayName, lp.id);
+	}
+	connect(m_installEditLaunchProfile, &QComboBox::currentIndexChanged, this, [this]() { saveSelectedInstallationSettings(); });
+	form->addRow(tr("Launch profile"), m_installEditLaunchProfile);
+
+	m_installEditLaunchArgs = new QLineEdit;
+	m_installEditLaunchArgs->setObjectName(QStringLiteral("installEditLaunchArgs"));
+	m_installEditLaunchArgs->setAccessibleName(tr("Installation extra launch arguments"));
+	m_installEditLaunchArgs->setPlaceholderText(tr("Optional default arguments (e.g. +set developer 1)"));
+	connect(m_installEditLaunchArgs, &QLineEdit::editingFinished, this, [this]() { saveSelectedInstallationSettings(); });
+	form->addRow(tr("Launch args"), m_installEditLaunchArgs);
+
+	auto* compPalRow = new QHBoxLayout;
+	compPalRow->setContentsMargins(0, 0, 0, 0);
+	compPalRow->setSpacing(8);
+	m_installEditCompilerProfile = new QComboBox;
+	m_installEditCompilerProfile->setObjectName(QStringLiteral("installEditCompilerProfile"));
+	m_installEditCompilerProfile->setAccessibleName(tr("Installation compiler profile"));
+	m_installEditCompilerProfile->addItem(tr("Default for game"), QString());
+	for (const CompilerProfileDescriptor& cp : compilerProfileDescriptors()) {
+		m_installEditCompilerProfile->addItem(cp.displayName, cp.id);
+	}
+	connect(m_installEditCompilerProfile, &QComboBox::currentIndexChanged, this, [this]() { saveSelectedInstallationSettings(); });
+	compPalRow->addWidget(m_installEditCompilerProfile, 1);
+
+	m_installEditPalette = new QComboBox;
+	m_installEditPalette->setObjectName(QStringLiteral("installEditPalette"));
+	m_installEditPalette->setAccessibleName(tr("Installation palette"));
+	m_installEditPalette->addItem(tr("Default palette"), QString());
+	for (const IdTechPaletteDescriptor& pal : idTechPaletteDescriptors()) {
+		m_installEditPalette->addItem(pal.displayName, pal.id);
+	}
+	connect(m_installEditPalette, &QComboBox::currentIndexChanged, this, [this]() { saveSelectedInstallationSettings(); });
+	compPalRow->addWidget(m_installEditPalette, 1);
+	form->addRow(tr("Compiler / Palette"), compPalRow);
+
+	m_installEditDefaultMod = new QComboBox;
+	m_installEditDefaultMod->setObjectName(QStringLiteral("installEditDefaultMod"));
+	m_installEditDefaultMod->setAccessibleName(tr("Default mod for new workspaces"));
+	connect(m_installEditDefaultMod, &QComboBox::currentIndexChanged, this, [this]() { saveSelectedInstallationSettings(); });
+	form->addRow(tr("Default mod"), m_installEditDefaultMod);
+
+	settingsCard->bodyLayout()->addLayout(form);
+
+	settingsCard->bodyLayout()->addWidget(createDivider(Qt::Horizontal));
+
+	auto* modsHeader = new QHBoxLayout;
+	modsHeader->setContentsMargins(0, 0, 0, 0);
+	modsHeader->setSpacing(6);
+	auto* modsTitle = new QLabel(tr("Available Mods in Installation"));
+	modsTitle->setObjectName(QStringLiteral("popoverSectionTitle"));
+	modsHeader->addWidget(modsTitle);
+	m_installModsSummary = new QLabel;
+	m_installModsSummary->setProperty("secondary", true);
+	modsHeader->addWidget(m_installModsSummary, 1);
+	auto* refreshModsBtn = createButton(tr("Refresh Mods"), QStringLiteral("refresh"), QStringLiteral("ghost"));
+	connect(refreshModsBtn, &QPushButton::clicked, this, [this]() { refreshSelectedInstallationMods(); });
+	modsHeader->addWidget(refreshModsBtn);
+	settingsCard->bodyLayout()->addLayout(modsHeader);
+
+	m_installDiscoveredMods = new QListWidget;
+	m_installDiscoveredMods->setObjectName(QStringLiteral("installDiscoveredMods"));
+	m_installDiscoveredMods->setAccessibleName(tr("Discovered installation mods"));
+	m_installDiscoveredMods->setAccessibleDescription(tr("Mods discovered inside this installation. They are read-only and offered as selectable mods when creating or editing workspaces."));
+	m_installDiscoveredMods->setItemDelegate(new WorkspaceRowDelegate(m_installDiscoveredMods));
+	m_installDiscoveredMods->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	m_installDiscoveredMods->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+	m_installDiscoveredMods->setMinimumHeight(44);
+	m_installDiscoveredMods->setMaximumHeight(180);
+	m_installDiscoveredMods->setProperty("flat", true);
+	settingsCard->bodyLayout()->addWidget(m_installDiscoveredMods);
+
+	settingsCard->bodyLayout()->addWidget(createDivider(Qt::Horizontal));
+
+	m_installTestMaps = new QCheckBox(tr("Allow test maps in selected installation"));
+	m_installTestMaps->setObjectName(QStringLiteral("installTestMaps"));
+	m_installTestMaps->setAccessibleName(tr("Allow test maps for the selected installation"));
+	m_installTestMaps->setToolTip(tr("Keep unchecked for strict read-only installations. Only enable if you explicitly want Build > Launch to copy a test map into this installation's maps folder."));
+	m_installTestMaps->setEnabled(false);
+	connect(m_installTestMaps, &QCheckBox::clicked, this, [this](bool checked) { setSelectedInstallationTestMaps(checked); });
+	settingsCard->bodyLayout()->addWidget(m_installTestMaps);
+
+	settingsCard->setVisible(false);
+	layout->addWidget(settingsCard);
+	layout->addStretch(1);
+	return root;
+}
+
+void ApplicationShell::populateSelectedInstallationEditor()
+{
+	if (!m_installSettingsCard) {
+		return;
+	}
+	const QScopedValueRollback<bool> guard(m_updatingInstallSettings, true);
+	const QString id = selectedGameInstallationId();
+	GameInstallationProfile profile;
+	bool found = false;
+	for (const GameInstallationProfile& p : m_settings.gameInstallations()) {
+		if (sameGameInstallationId(p.id, id)) {
+			profile = p;
+			found = true;
+			break;
+		}
+	}
+	m_installSettingsCard->setVisible(found);
+	if (!found) {
+		return;
+	}
+	if (m_installEditName) { m_installEditName->setText(profile.displayName); }
+	if (m_installEditGame) {
+		const int idx = m_installEditGame->findData(profile.gameKey);
+		m_installEditGame->setCurrentIndex(idx >= 0 ? idx : 0);
+	}
+	if (m_installEditRoot) { m_installEditRoot->setText(QDir::toNativeSeparators(profile.rootPath)); }
+	if (m_installEditGamePack) {
+		const QString defaultPack = defaultGamePackIdForGameKey(profile.gameKey);
+		LevelGamePack defaultDesc;
+		const QString autoLabel = !defaultPack.isEmpty() && levelGamePackForId(defaultPack, &defaultDesc)
+			? tr("Automatic (%1)").arg(defaultDesc.displayName)
+			: tr("Automatic (matched to game)");
+		m_installEditGamePack->setItemText(0, autoLabel);
+		const bool isDefault = profile.gamePackId.isEmpty() || profile.gamePackId == defaultPack;
+		const int idx = isDefault ? 0 : m_installEditGamePack->findData(profile.gamePackId);
+		m_installEditGamePack->setCurrentIndex(idx >= 0 ? idx : 0);
+		if (m_installPackNote) {
+			const QString activePackId = !profile.gamePackId.isEmpty() ? profile.gamePackId : defaultPack;
+			LevelGamePack activeDesc;
+			const QString packName = !activePackId.isEmpty() && levelGamePackForId(activePackId, &activeDesc)
+				? activeDesc.displayName
+				: tr("None");
+			m_installPackNote->setText(tr("Assigned pack: %1 — stored in SlopStudio; no pack or workspace files are placed inside your game folder.").arg(packName));
+		}
+	}
+	if (m_installEditExecutable) { m_installEditExecutable->setText(QDir::toNativeSeparators(profile.executablePath)); }
+	if (m_installSourcePortBadge) {
+		const QString port = !profile.sourcePortName.trimmed().isEmpty()
+			? profile.sourcePortName.trimmed()
+			: inferSourcePortDisplayName(profile.executablePath);
+		m_installSourcePortBadge->setText(port.isEmpty()
+			? tr("No source port executable selected yet.")
+			: tr("Selected source port: %1").arg(port));
+	}
+	if (m_installEditLaunchProfile) {
+		const int idx = profile.launchProfileId.isEmpty() ? 0 : m_installEditLaunchProfile->findData(profile.launchProfileId);
+		m_installEditLaunchProfile->setCurrentIndex(idx >= 0 ? idx : 0);
+	}
+	if (m_installEditLaunchArgs) {
+		const QString stored = !profile.launchExtraArguments.isEmpty()
+			? profile.launchExtraArguments
+			: m_settings.launchExtraArguments(profile.id);
+		m_installEditLaunchArgs->setText(stored);
+	}
+	if (m_installEditCompilerProfile) {
+		const int idx = profile.compilerProfileId.isEmpty() ? 0 : m_installEditCompilerProfile->findData(profile.compilerProfileId);
+		m_installEditCompilerProfile->setCurrentIndex(idx >= 0 ? idx : 0);
+	}
+	if (m_installEditPalette) {
+		const int idx = profile.paletteId.isEmpty() ? 0 : m_installEditPalette->findData(profile.paletteId);
+		m_installEditPalette->setCurrentIndex(idx >= 0 ? idx : 0);
+	}
+	refreshSelectedInstallationMods();
+}
+
+void ApplicationShell::refreshSelectedInstallationMods()
+{
+	if (!m_installDiscoveredMods || !m_installEditDefaultMod) {
+		return;
+	}
+	const QScopedValueRollback<bool> guard(m_updatingInstallSettings, true);
+	const QString id = selectedGameInstallationId();
+	GameInstallationProfile profile;
+	bool found = false;
+	for (const GameInstallationProfile& p : m_settings.gameInstallations()) {
+		if (sameGameInstallationId(p.id, id)) {
+			profile = p;
+			found = true;
+			break;
+		}
+	}
+	m_installDiscoveredMods->clear();
+	m_installEditDefaultMod->clear();
+	m_installEditDefaultMod->addItem(tr("Base game (no default mod)"), QString());
+	if (!found) {
+		if (m_installModsSummary) { m_installModsSummary->clear(); }
+		return;
+	}
+	const QVector<DiscoveredGameMod> mods = discoverGameInstallationMods(profile);
+	if (m_installModsSummary) {
+		m_installModsSummary->setText(mods.isEmpty()
+			? tr("No mods detected in this installation")
+			: tr("%n selectable mod(s) discovered (read-only)", nullptr, int(mods.size())));
+	}
+	for (const DiscoveredGameMod& mod : mods) {
+		m_installEditDefaultMod->addItem(mod.displayName, mod.directoryName);
+		auto* item = new QListWidgetItem(studioIcon(mod.isArchiveFile ? QStringLiteral("archive") : QStringLiteral("folder"),
+			StudioIconTone::Muted), mod.displayName, m_installDiscoveredMods);
+		item->setData(WorkspaceItemRole::Title, mod.displayName);
+		item->setData(WorkspaceItemRole::Detail, QDir::toNativeSeparators(mod.absolutePath));
+		item->setData(WorkspaceItemRole::MiddleElideDetail, true);
+		item->setData(WorkspaceItemRole::TrailingMeta, mod.packagePaths.isEmpty()
+			? tr("Loose assets")
+			: tr("%n package(s)", nullptr, int(mod.packagePaths.size())));
+		item->setData(WorkspaceItemRole::BadgeText, mod.directoryName);
+		item->setData(WorkspaceItemRole::BadgeState, QStringLiteral("muted"));
+		item->setToolTip(tr("%1\n%2").arg(mod.displayName, QDir::toNativeSeparators(mod.absolutePath)));
+	}
+	if (mods.isEmpty()) {
+		auto* empty = new QListWidgetItem(tr("No mod subfolders or PWADs/PK3s detected alongside the base game."), m_installDiscoveredMods);
+		empty->setFlags(Qt::NoItemFlags);
+	}
+	const int defIdx = profile.defaultModId.isEmpty() ? 0 : m_installEditDefaultMod->findData(profile.defaultModId);
+	m_installEditDefaultMod->setCurrentIndex(defIdx >= 0 ? defIdx : 0);
+}
+
+void ApplicationShell::saveSelectedInstallationSettings()
+{
+	if (m_updatingInstallSettings) {
+		return;
+	}
+	const QString id = selectedGameInstallationId();
+	if (id.isEmpty()) {
+		return;
+	}
+	for (GameInstallationProfile profile : m_settings.gameInstallations()) {
+		if (!sameGameInstallationId(profile.id, id)) {
+			continue;
+		}
+		if (m_installEditName && !m_installEditName->text().trimmed().isEmpty()) {
+			profile.displayName = m_installEditName->text().trimmed();
+		}
+		if (m_installEditGame) {
+			const QString newGameKey = m_installEditGame->currentData().toString();
+			if (!newGameKey.isEmpty() && newGameKey != profile.gameKey) {
+				profile.gameKey = newGameKey;
+				profile.engineFamily = gameDefinitionForKey(newGameKey).engineFamily;
+			}
+		}
+		if (m_installEditGamePack) {
+			const QString chosenPack = m_installEditGamePack->currentData().toString().trimmed();
+			profile.gamePackId = chosenPack.isEmpty() ? defaultGamePackIdForGameKey(profile.gameKey) : chosenPack;
+		}
+		if (m_installEditExecutable) {
+			const QString newExe = m_installEditExecutable->text().trimmed();
+			if (newExe != profile.executablePath) {
+				profile.executablePath = newExe;
+				profile.sourcePortName = inferSourcePortDisplayName(newExe);
+			}
+		}
+		if (m_installEditLaunchProfile) {
+			profile.launchProfileId = m_installEditLaunchProfile->currentData().toString().trimmed();
+		}
+		if (m_installEditLaunchArgs) {
+			profile.launchExtraArguments = m_installEditLaunchArgs->text().trimmed();
+			m_settings.setLaunchExtraArguments(profile.id, profile.launchExtraArguments);
+		}
+		if (m_installEditCompilerProfile) {
+			profile.compilerProfileId = m_installEditCompilerProfile->currentData().toString().trimmed();
+		}
+		if (m_installEditPalette) {
+			profile.paletteId = m_installEditPalette->currentData().toString().trimmed();
+		}
+		if (m_installEditDefaultMod) {
+			profile.defaultModId = m_installEditDefaultMod->currentData().toString().trimmed();
+		}
+		profile = normalizedGameInstallationProfile(profile);
+		m_settings.upsertGameInstallation(profile);
+		m_settings.sync();
+
+		// Keep Build > Launch in sync with per-installation preferences immediately.
+		if (m_launchExtraArguments && m_launchGameDirectoryInstallation == profile.id) {
+			const QSignalBlocker blocker(m_launchExtraArguments);
+			m_launchExtraArguments->setText(profile.launchExtraArguments);
+		}
+		if (m_launchProfileChoice && !profile.launchProfileId.isEmpty()) {
+			const int idx = m_launchProfileChoice->findData(profile.launchProfileId);
+			if (idx >= 0) {
+				m_launchProfileChoice->setCurrentIndex(idx);
+			}
+		}
+		refreshGameInstallations();
+		refreshWorkspaceOverviewPanel();
+		refreshManagedWorkspaceList();
+		refreshBuildSurface();
+		scheduleStatusChipRefresh();
+		break;
+	}
+}
+
+void ApplicationShell::browseSelectedInstallationSourcePort()
+{
+	const QString current = m_installEditExecutable ? m_installEditExecutable->text().trimmed() : QString();
+	QString startDir = !current.isEmpty() ? QFileInfo(current).absolutePath() : QString();
+	if (startDir.isEmpty()) {
+		const QString id = selectedGameInstallationId();
+		for (const GameInstallationProfile& p : m_settings.gameInstallations()) {
+			if (sameGameInstallationId(p.id, id)) {
+				startDir = p.rootPath;
+				break;
+			}
+		}
+	}
+#ifdef Q_OS_WIN
+	const QString filter = tr("Executables (*.exe *.bat *.cmd);;All Files (*)");
+#else
+	const QString filter = tr("All Files (*)");
+#endif
+	const QString chosen = QFileDialog::getOpenFileName(this, tr("Choose Source Port Executable"), startDir, filter);
+	if (chosen.isEmpty() || !m_installEditExecutable) {
+		return;
+	}
+	m_installEditExecutable->setText(QDir::toNativeSeparators(chosen));
+	saveSelectedInstallationSettings();
 }
 
 } // namespace slopstudio

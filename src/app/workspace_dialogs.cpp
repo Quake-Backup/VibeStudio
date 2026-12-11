@@ -14,6 +14,8 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
+#include <QFrame>
+#include <QGridLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -62,7 +64,7 @@ ManagedWorkspaceDialog::ManagedWorkspaceDialog(const QVector<GameInstallationPro
 	setObjectName(QStringLiteral("managedWorkspaceDialog"));
 	setWindowTitle(m_editMode ? tr("Workspace Settings") : tr("New Workspace"));
 	setAccessibleName(windowTitle());
-	setMinimumWidth(520);
+	setMinimumWidth(660);
 
 	auto* root = new QVBoxLayout(this);
 	root->setSpacing(10);
@@ -74,9 +76,15 @@ ManagedWorkspaceDialog::ManagedWorkspaceDialog(const QVector<GameInstallationPro
 	intro->setProperty("secondary", true);
 	root->addWidget(intro);
 
-	auto* basicForm = new QFormLayout;
-	basicForm->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
+	constexpr int kLabelColWidth = 112;
 
+	auto* basicGrid = new QGridLayout;
+	basicGrid->setHorizontalSpacing(12);
+	basicGrid->setVerticalSpacing(8);
+	basicGrid->setColumnMinimumWidth(0, kLabelColWidth);
+	basicGrid->setColumnStretch(1, 1);
+
+	auto* nameLabel = new QLabel(tr("&Name:"));
 	m_name = new QLineEdit;
 	m_name->setObjectName(QStringLiteral("workspaceNameInput"));
 	m_name->setAccessibleName(tr("Workspace name"));
@@ -84,8 +92,11 @@ ManagedWorkspaceDialog::ManagedWorkspaceDialog(const QVector<GameInstallationPro
 	if (editingWorkspace) {
 		m_name->setText(editingWorkspace->name);
 	}
-	basicForm->addRow(tr("&Name:"), m_name);
+	nameLabel->setBuddy(m_name);
+	basicGrid->addWidget(nameLabel, 0, 0);
+	basicGrid->addWidget(m_name, 0, 1);
 
+	auto* descLabel = new QLabel(tr("&Description:"));
 	m_description = new QLineEdit;
 	m_description->setObjectName(QStringLiteral("workspaceDescriptionInput"));
 	m_description->setAccessibleName(tr("Workspace description"));
@@ -93,28 +104,69 @@ ManagedWorkspaceDialog::ManagedWorkspaceDialog(const QVector<GameInstallationPro
 	if (editingWorkspace) {
 		m_description->setText(editingWorkspace->description);
 	}
-	basicForm->addRow(tr("&Description:"), m_description);
-	root->addLayout(basicForm);
+	descLabel->setBuddy(m_description);
+	basicGrid->addWidget(descLabel, 1, 0);
+	basicGrid->addWidget(m_description, 1, 1);
+	root->addLayout(basicGrid);
 
-	auto* targetBox = new QGroupBox(tr("Target Installation & Game Pack"));
-	auto* targetForm = new QFormLayout(targetBox);
-	targetForm->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
+	auto* targetCard = new QFrame;
+	targetCard->setObjectName(QStringLiteral("card"));
+	auto* targetCardLayout = new QVBoxLayout(targetCard);
+	targetCardLayout->setContentsMargins(14, 12, 14, 12);
+	targetCardLayout->setSpacing(10);
 
+	auto* targetHeading = new QLabel(tr("Target Game & Mods"));
+	targetHeading->setObjectName(QStringLiteral("cardTitle"));
+	targetCardLayout->addWidget(targetHeading);
+
+	auto* targetGrid = new QGridLayout;
+	targetGrid->setHorizontalSpacing(12);
+	targetGrid->setVerticalSpacing(8);
+	targetGrid->setColumnMinimumWidth(0, kLabelColWidth);
+	targetGrid->setColumnStretch(1, 1);
+
+	auto* installLabel = new QLabel(tr("&Installation:"));
+	auto* installRow = new QHBoxLayout;
+	installRow->setContentsMargins(0, 0, 0, 0);
+	installRow->setSpacing(6);
 	m_installation = new QComboBox;
 	m_installation->setObjectName(QStringLiteral("workspaceInstallationCombo"));
 	m_installation->setAccessibleName(tr("Game installation"));
 	m_installation->addItem(tr("No linked installation (pick game pack manually)"), QString());
 	for (const GameInstallationProfile& profile : m_installations) {
 		const QString gameName = gameDefinitionForKey(profile.gameKey).displayName;
-		m_installation->addItem(QStringLiteral("%1 — %2").arg(profile.displayName, gameName), profile.id);
+		const QString portLabel = profile.sourcePortName.trimmed();
+		const QString label = portLabel.isEmpty()
+			? QStringLiteral("%1 — %2").arg(profile.displayName, gameName)
+			: QStringLiteral("%1 — %2 (%3)").arg(profile.displayName, gameName, portLabel);
+		m_installation->addItem(label, profile.id);
 	}
-	targetForm->addRow(tr("&Installation:"), m_installation);
+	installLabel->setBuddy(m_installation);
+	installRow->addWidget(m_installation, 1);
+	auto* manageInstallsBtn = createButton(tr("Manage…"), QStringLiteral("settings"), QStringLiteral("ghost"));
+	manageInstallsBtn->setObjectName(QStringLiteral("workspaceManageInstallsBtn"));
+	manageInstallsBtn->setToolTip(tr("Open Settings > Game Installations to add installations, choose source ports, or inspect mods."));
+	connect(manageInstallsBtn, &QPushButton::clicked, this, [this]() {
+		emit manageInstallationsRequested();
+		reject();
+	});
+	installRow->addWidget(manageInstallsBtn);
+	targetGrid->addWidget(installLabel, 0, 0);
+	targetGrid->addLayout(installRow, 0, 1);
 
 	m_installationHint = new QLabel;
 	m_installationHint->setProperty("secondary", true);
 	m_installationHint->setWordWrap(true);
-	targetForm->addRow(QString(), m_installationHint);
+	m_installationHint->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
+	targetGrid->addWidget(m_installationHint, 1, 1);
 
+	m_packInheritanceHint = new QLabel;
+	m_packInheritanceHint->setProperty("secondary", true);
+	m_packInheritanceHint->setWordWrap(true);
+	m_packInheritanceHint->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
+	targetGrid->addWidget(m_packInheritanceHint, 2, 1);
+
+	m_gamePackLabel = new QLabel(tr("&Game pack:"));
 	m_gamePack = new QComboBox;
 	m_gamePack->setObjectName(QStringLiteral("workspaceGamePackCombo"));
 	m_gamePack->setAccessibleName(tr("Game pack"));
@@ -122,40 +174,59 @@ ManagedWorkspaceDialog::ManagedWorkspaceDialog(const QVector<GameInstallationPro
 	for (const LevelGamePack& pack : builtinLevelGamePacks()) {
 		m_gamePack->addItem(QStringLiteral("[%1] %2").arg(shortEngineLabel(pack.engineFamily), pack.displayName), pack.id);
 	}
-	targetForm->addRow(tr("&Game pack:"), m_gamePack);
+	m_gamePackLabel->setBuddy(m_gamePack);
+	targetGrid->addWidget(m_gamePackLabel, 3, 0);
+	targetGrid->addWidget(m_gamePack, 3, 1);
 
-	m_packInheritanceHint = new QLabel;
-	m_packInheritanceHint->setProperty("secondary", true);
-	m_packInheritanceHint->setWordWrap(true);
-	targetForm->addRow(QString(), m_packInheritanceHint);
-
+	m_modsLabel = new QLabel(tr("&Available mods:"));
 	m_modPacks = new QListWidget;
 	m_modPacks->setObjectName(QStringLiteral("workspaceModPacksList"));
-	m_modPacks->setAccessibleName(tr("Compatible mod packs"));
-	m_modPacks->setMaximumHeight(110);
+	m_modPacks->setAccessibleName(tr("Available mods"));
+	m_modPacks->setFixedHeight(112);
+	m_modPacks->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 	m_modPacks->setAlternatingRowColors(true);
-	targetForm->addRow(tr("&Mod packs:"), m_modPacks);
+	m_modsLabel->setBuddy(m_modPacks);
+	targetGrid->addWidget(m_modsLabel, 4, 0, Qt::AlignTop);
+	targetGrid->addWidget(m_modPacks, 4, 1);
 
+	auto* modDirLabel = new QLabel(tr("Mod &folder:"));
 	m_modDirectory = new QLineEdit;
 	m_modDirectory->setObjectName(QStringLiteral("workspaceModDirectoryInput"));
-	m_modDirectory->setAccessibleName(tr("Mod subfolder"));
-	m_modDirectory->setPlaceholderText(tr("Optional mod folder (e.g. ad, copper, xatrix, mymod)"));
+	m_modDirectory->setAccessibleName(tr("Output mod folder"));
+	m_modDirectory->setPlaceholderText(tr("Optional: mod folder name for packaging (auto-filled when selecting a mod)"));
 	if (editingWorkspace) {
 		m_modDirectory->setText(editingWorkspace->modDirectory);
 	}
-	targetForm->addRow(tr("Mod &folder:"), m_modDirectory);
+	modDirLabel->setBuddy(m_modDirectory);
+	targetGrid->addWidget(modDirLabel, 5, 0);
+	targetGrid->addWidget(m_modDirectory, 5, 1);
 
-	m_standalone = new QCheckBox(tr("Standalone content only (hide retail game assets and package everything from this workspace)"));
+	m_standalone = new QCheckBox(tr("Standalone workspace (hide retail and mod game assets)"));
 	m_standalone->setObjectName(QStringLiteral("workspaceStandaloneCheck"));
 	m_standalone->setAccessibleName(tr("Standalone workspace"));
 	m_standalone->setChecked(editingWorkspace ? editingWorkspace->standalone : false);
-	targetForm->addRow(QString(), m_standalone);
-	root->addWidget(targetBox);
+	targetGrid->addWidget(m_standalone, 6, 1);
 
-	auto* prefsBox = new QGroupBox(tr("Workspace Studio Settings"));
-	auto* prefsForm = new QFormLayout(prefsBox);
-	prefsForm->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
+	targetCardLayout->addLayout(targetGrid);
+	root->addWidget(targetCard);
 
+	auto* prefsCard = new QFrame;
+	prefsCard->setObjectName(QStringLiteral("card"));
+	auto* prefsCardLayout = new QVBoxLayout(prefsCard);
+	prefsCardLayout->setContentsMargins(14, 12, 14, 12);
+	prefsCardLayout->setSpacing(10);
+
+	auto* prefsHeading = new QLabel(tr("Workspace Studio Settings"));
+	prefsHeading->setObjectName(QStringLiteral("cardTitle"));
+	prefsCardLayout->addWidget(prefsHeading);
+
+	auto* prefsGrid = new QGridLayout;
+	prefsGrid->setHorizontalSpacing(12);
+	prefsGrid->setVerticalSpacing(8);
+	prefsGrid->setColumnMinimumWidth(0, kLabelColWidth);
+	prefsGrid->setColumnStretch(1, 1);
+
+	auto* profileLabel = new QLabel(tr("Editor &profile:"));
 	m_editorProfile = new QComboBox;
 	m_editorProfile->setObjectName(QStringLiteral("workspaceEditorProfileCombo"));
 	m_editorProfile->setAccessibleName(tr("Editor interaction profile"));
@@ -169,8 +240,11 @@ ManagedWorkspaceDialog::ManagedWorkspaceDialog(const QVector<GameInstallationPro
 			m_editorProfile->setCurrentIndex(idx);
 		}
 	}
-	prefsForm->addRow(tr("Editor &profile:"), m_editorProfile);
+	profileLabel->setBuddy(m_editorProfile);
+	prefsGrid->addWidget(profileLabel, 0, 0);
+	prefsGrid->addWidget(m_editorProfile, 0, 1);
 
+	auto* scopeLabel = new QLabel(tr("Level &assets:"));
 	m_assetScope = new QComboBox;
 	m_assetScope->setObjectName(QStringLiteral("workspaceAssetScopeCombo"));
 	m_assetScope->setAccessibleName(tr("Default level asset filter"));
@@ -186,9 +260,12 @@ ManagedWorkspaceDialog::ManagedWorkspaceDialog(const QVector<GameInstallationPro
 			m_assetScope->setCurrentIndex(idx);
 		}
 	}
-	prefsForm->addRow(tr("Level &assets:"), m_assetScope);
+	scopeLabel->setBuddy(m_assetScope);
+	prefsGrid->addWidget(scopeLabel, 1, 0);
+	prefsGrid->addWidget(m_assetScope, 1, 1);
 
 	if (!m_editMode) {
+		auto* importLabel = new QLabel(tr("Import &from:"));
 		auto* importRow = new QHBoxLayout;
 		importRow->setContentsMargins(0, 0, 0, 0);
 		importRow->setSpacing(6);
@@ -196,6 +273,7 @@ ManagedWorkspaceDialog::ManagedWorkspaceDialog(const QVector<GameInstallationPro
 		m_importFolder->setObjectName(QStringLiteral("workspaceImportFolderInput"));
 		m_importFolder->setAccessibleName(tr("Import existing folder into workspace"));
 		m_importFolder->setPlaceholderText(tr("Optional: copy files from an existing project or mod folder"));
+		importLabel->setBuddy(m_importFolder);
 		auto* browse = createButton(tr("Browse…"), QStringLiteral("folder-open"), QStringLiteral("ghost"));
 		connect(browse, &QPushButton::clicked, this, [this]() {
 			const QString chosen = QFileDialog::getExistingDirectory(this, tr("Choose Folder to Import into Workspace"), m_importFolder->text());
@@ -208,9 +286,11 @@ ManagedWorkspaceDialog::ManagedWorkspaceDialog(const QVector<GameInstallationPro
 		});
 		importRow->addWidget(m_importFolder, 1);
 		importRow->addWidget(browse);
-		prefsForm->addRow(tr("Import &from:"), importRow);
+		prefsGrid->addWidget(importLabel, 2, 0);
+		prefsGrid->addLayout(importRow, 2, 1);
 	}
-	root->addWidget(prefsBox);
+	prefsCardLayout->addLayout(prefsGrid);
+	root->addWidget(prefsCard);
 
 	auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
 	m_okButton = buttons->button(QDialogButtonBox::Ok);
@@ -236,13 +316,15 @@ ManagedWorkspaceDialog::ManagedWorkspaceDialog(const QVector<GameInstallationPro
 	connect(m_standalone, &QCheckBox::toggled, this, &ManagedWorkspaceDialog::onStandaloneToggled);
 
 	onInstallationChanged();
-	if (editingWorkspace && !editingWorkspace->gamePackId.isEmpty()) {
+	if (editingWorkspace) {
 		const QScopedValueRollback<bool> guard(m_updating, true);
-		const int idx = m_gamePack->findData(editingWorkspace->gamePackId);
-		if (idx >= 0) {
-			m_gamePack->setCurrentIndex(idx);
+		if (!editingWorkspace->gamePackId.isEmpty()) {
+			const int idx = m_gamePack->findData(editingWorkspace->gamePackId);
+			if (idx >= 0) {
+				m_gamePack->setCurrentIndex(idx);
+			}
 		}
-		refreshModPacks(editingWorkspace->modPackIds);
+		refreshAvailableMods(editingWorkspace->selectedMods, editingWorkspace->modPackIds);
 	}
 	onStandaloneToggled(m_standalone->isChecked());
 	updateValidation();
@@ -259,23 +341,47 @@ void ManagedWorkspaceDialog::onInstallationChanged()
 			break;
 		}
 	}
+	QStringList defaultCheckedMods;
 	if (matched) {
-		m_installationHint->setText(tr("Installation folder: %1").arg(QDir::toNativeSeparators(matched->rootPath)));
-		const QString inheritedPack = gamePackIdForGameKey(matched->gameKey);
+		const QString inheritedPack = !matched->gamePackId.trimmed().isEmpty()
+			? matched->gamePackId.trimmed()
+			: gamePackIdForGameKey(matched->gameKey);
 		const int idx = m_gamePack->findData(inheritedPack);
-		if (idx >= 0) {
+		const bool autoAssigned = idx > 0;
+		if (autoAssigned) {
 			m_gamePack->setCurrentIndex(idx);
-			m_packInheritanceHint->setText(tr("Inherited automatically from %1. You can layer compatible mod packs below.").arg(matched->displayName));
-		} else {
-			m_packInheritanceHint->setText(tr("Choose a matching game pack for this installation."));
+		}
+		// Hide redundant manual Game Pack picker when the installation already auto-assigns one.
+		if (m_gamePackLabel) { m_gamePackLabel->setVisible(!autoAssigned); }
+		m_gamePack->setVisible(!autoAssigned);
+
+		QStringList bits;
+		if (autoAssigned) {
+			LevelGamePack pack;
+			const QString packName = levelGamePackForId(inheritedPack, &pack) ? pack.displayName : inheritedPack;
+			bits << tr("Game pack: %1 (auto-assigned)").arg(packName);
+		}
+		if (!matched->sourcePortName.trimmed().isEmpty()) {
+			bits << tr("Source port: %1").arg(matched->sourcePortName.trimmed());
+		}
+		m_installationHint->setText(bits.isEmpty()
+				? tr("Read-only installation: %1").arg(QDir::toNativeSeparators(matched->rootPath))
+				: bits.join(QStringLiteral("  ·  ")));
+		m_packInheritanceHint->setText(autoAssigned
+				? tr("Installation stays read-only — workspace content and game packs stay isolated in user data.")
+				: tr("Choose a matching game pack for this custom installation."));
+		if (!m_editMode && !matched->defaultModId.trimmed().isEmpty()) {
+			defaultCheckedMods << matched->defaultModId.trimmed();
 		}
 	} else {
+		if (m_gamePackLabel) { m_gamePackLabel->setVisible(true); }
+		m_gamePack->setVisible(true);
 		m_installationHint->setText(m_installations.isEmpty()
-				? tr("No game installations configured yet. You can detect or add one on the Workspace page at any time.")
-				: tr("Select an installation to inherit its retail game content, game pack, and launch setup."));
+				? tr("No game installations configured yet. Click Manage… to add or detect installations.")
+				: tr("Select an installation to auto-assign its game pack, source port, and available mods."));
 		m_packInheritanceHint->setText(tr("Pick the game pack that matches your maps and entities."));
 	}
-	refreshModPacks({});
+	refreshAvailableMods(defaultCheckedMods, {});
 }
 
 void ManagedWorkspaceDialog::onGamePackChanged()
@@ -283,8 +389,8 @@ void ManagedWorkspaceDialog::onGamePackChanged()
 	if (m_updating) {
 		return;
 	}
-	m_packInheritanceHint->setText(tr("Using selected game pack and any checked mod packs below."));
-	refreshModPacks({});
+	m_packInheritanceHint->setText(tr("Using selected game pack and any checked mods below."));
+	refreshAvailableMods({}, {});
 }
 
 void ManagedWorkspaceDialog::onStandaloneToggled(bool standalone)
@@ -300,38 +406,95 @@ void ManagedWorkspaceDialog::onStandaloneToggled(bool standalone)
 	}
 }
 
-void ManagedWorkspaceDialog::refreshModPacks(const QStringList& checkedIds)
+void ManagedWorkspaceDialog::refreshAvailableMods(const QStringList& checkedInstalledMods, const QStringList& checkedPackIds)
 {
 	const QSignalBlocker blocker(m_modPacks);
 	m_modPacks->clear();
-	const QString packId = m_gamePack->currentData().toString();
-	if (packId.isEmpty()) {
-		auto* empty = new QListWidgetItem(tr("Choose a game pack to see compatible mod packs."), m_modPacks);
-		empty->setFlags(Qt::NoItemFlags);
-		m_modPacks->setEnabled(false);
-		return;
+	const QString installId = m_installation->currentData().toString();
+	const GameInstallationProfile* matched = nullptr;
+	for (const GameInstallationProfile& profile : m_installations) {
+		if (sameGameInstallationId(profile.id, installId)) {
+			matched = &profile;
+			break;
+		}
 	}
-	const QVector<LevelModPack> mods = levelModPacksForGame(packId);
-	if (mods.isEmpty()) {
-		auto* empty = new QListWidgetItem(tr("No built-in mod packs for this game."), m_modPacks);
+	const QString packId = m_gamePack->currentData().toString();
+	const QVector<LevelModPack> builtinMods = packId.isEmpty() ? QVector<LevelModPack>() : levelModPacksForGame(packId);
+	QStringList matchedBuiltinIds;
+	int addedCount = 0;
+
+	// 1. Pull ALL mods discovered inside the selected game installation (read-only) first.
+	if (matched) {
+		const QVector<DiscoveredGameMod> installedMods = discoverGameInstallationMods(*matched);
+		for (const DiscoveredGameMod& mod : installedMods) {
+			QString matchedPackId;
+			for (const LevelModPack& builtin : builtinMods) {
+				if (!builtin.modDirectory.isEmpty()
+					&& builtin.modDirectory.compare(mod.directoryName, Qt::CaseInsensitive) == 0) {
+					matchedPackId = builtin.id;
+					if (!matchedBuiltinIds.contains(builtin.id)) {
+						matchedBuiltinIds << builtin.id;
+					}
+					break;
+				}
+			}
+			QString label = mod.displayName;
+			if (!mod.packagePaths.isEmpty()) {
+				label += tr(" · %n package(s)", nullptr, int(mod.packagePaths.size()));
+			}
+			auto* item = new QListWidgetItem(label, m_modPacks);
+			item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable);
+			item->setData(Qt::UserRole, mod.directoryName);
+			item->setData(Qt::UserRole + 1, QStringLiteral("installed"));
+			item->setData(Qt::UserRole + 2, matchedPackId);
+			const bool isChecked = checkedInstalledMods.contains(mod.directoryName, Qt::CaseInsensitive)
+				|| checkedInstalledMods.contains(mod.id, Qt::CaseInsensitive)
+				|| (!matchedPackId.isEmpty() && checkedPackIds.contains(matchedPackId, Qt::CaseInsensitive));
+			item->setCheckState(isChecked ? Qt::Checked : Qt::Unchecked);
+			item->setToolTip(tr("Installed mod in %1 (mounted read-only).").arg(QDir::toNativeSeparators(mod.absolutePath)));
+			++addedCount;
+		}
+	}
+
+	// 2. Offer remaining built-in mod definitions (useful when authoring for a mod pack not yet installed).
+	QVector<LevelModPack> extraBuiltins;
+	for (const LevelModPack& builtin : builtinMods) {
+		if (!matchedBuiltinIds.contains(builtin.id)) {
+			extraBuiltins.push_back(builtin);
+		}
+	}
+	if (!extraBuiltins.isEmpty()) {
+		if (addedCount > 0) {
+			auto* sep = new QListWidgetItem(tr("Additional built-in mod definitions"), m_modPacks);
+			sep->setFlags(Qt::NoItemFlags);
+		}
+		for (const LevelModPack& mod : extraBuiltins) {
+			QString label = mod.displayName;
+			if (!mod.modDirectory.isEmpty()) {
+				label += QStringLiteral(" [%1]").arg(mod.modDirectory);
+			}
+			auto* item = new QListWidgetItem(label, m_modPacks);
+			item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable);
+			item->setData(Qt::UserRole, mod.id);
+			item->setData(Qt::UserRole + 1, QStringLiteral("pack"));
+			item->setCheckState(checkedPackIds.contains(mod.id, Qt::CaseInsensitive) ? Qt::Checked : Qt::Unchecked);
+			if (!mod.description.isEmpty()) {
+				item->setToolTip(mod.description);
+			}
+			++addedCount;
+		}
+	}
+
+	if (addedCount == 0) {
+		auto* empty = new QListWidgetItem(matched
+				? tr("No mods found in this installation — using base game content.")
+				: tr("Choose a game installation or game pack to select mods."),
+			m_modPacks);
 		empty->setFlags(Qt::NoItemFlags);
 		m_modPacks->setEnabled(false);
 		return;
 	}
 	m_modPacks->setEnabled(true);
-	for (const LevelModPack& mod : mods) {
-		QString label = mod.displayName;
-		if (!mod.modDirectory.isEmpty()) {
-			label += QStringLiteral(" [%1]").arg(mod.modDirectory);
-		}
-		auto* item = new QListWidgetItem(label, m_modPacks);
-		item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable);
-		item->setData(Qt::UserRole, mod.id);
-		item->setCheckState(checkedIds.contains(mod.id, Qt::CaseInsensitive) ? Qt::Checked : Qt::Unchecked);
-		if (!mod.description.isEmpty()) {
-			item->setToolTip(mod.description);
-		}
-	}
 }
 
 void ManagedWorkspaceDialog::updateValidation()
@@ -360,14 +523,30 @@ WorkspaceCreateRequest ManagedWorkspaceDialog::createRequest() const
 	}
 	for (int i = 0; i < m_modPacks->count(); ++i) {
 		const QListWidgetItem* item = m_modPacks->item(i);
-		if (item && item->checkState() == Qt::Checked) {
-			const QString id = item->data(Qt::UserRole).toString();
-			if (!id.isEmpty()) {
-				req.modPackIds << id;
+		if (!item || item->checkState() != Qt::Checked) {
+			continue;
+		}
+		const QString kind = item->data(Qt::UserRole + 1).toString();
+		const QString id = item->data(Qt::UserRole).toString();
+		if (kind == QLatin1String("installed")) {
+			if (!id.isEmpty() && !req.selectedMods.contains(id, Qt::CaseInsensitive)) {
+				req.selectedMods << id;
 			}
+			const QString matchedPack = item->data(Qt::UserRole + 2).toString();
+			if (!matchedPack.isEmpty() && !req.modPackIds.contains(matchedPack, Qt::CaseInsensitive)) {
+				req.modPackIds << matchedPack;
+			}
+		} else if (!id.isEmpty() && !req.modPackIds.contains(id, Qt::CaseInsensitive)) {
+			req.modPackIds << id;
 		}
 	}
 	req.modDirectory = m_modDirectory->text().trimmed();
+	if (req.modDirectory.isEmpty() && !req.selectedMods.isEmpty()) {
+		const QString first = req.selectedMods.first();
+		if (!first.contains(QLatin1Char('.')) && !first.contains(QLatin1Char('/'))) {
+			req.modDirectory = first;
+		}
+	}
 	req.standalone = m_standalone->isChecked();
 	if (m_importFolder) {
 		req.importFromFolder = m_importFolder->text().trimmed();
@@ -387,6 +566,7 @@ void ManagedWorkspaceDialog::applyEditsTo(ManagedWorkspace* workspace) const
 	workspace->gameKey = req.gameKey;
 	workspace->gamePackId = req.gamePackId;
 	workspace->modPackIds = req.modPackIds;
+	workspace->selectedMods = req.selectedMods;
 	workspace->modDirectory = req.modDirectory;
 	workspace->standalone = req.standalone;
 	workspace->settings.editorProfileId = m_editorProfile->currentData().toString();

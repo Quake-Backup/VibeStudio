@@ -127,6 +127,8 @@ struct ManagedWorkspace {
 	QString gameKey;
 	QString gamePackId;
 	QStringList modPackIds;
+	// Mod folders or archives selected from the linked game installation (read-only).
+	QStringList selectedMods;
 	QString modDirectory;
 	bool standalone = false;
 	QString headSnapshotId;
@@ -226,6 +228,7 @@ struct WorkspaceCreateRequest {
 	QString gameKey;
 	QString gamePackId;
 	QStringList modPackIds;
+	QStringList selectedMods;
 	QString modDirectory;
 	bool standalone = false;
 	QString importFromFolder;

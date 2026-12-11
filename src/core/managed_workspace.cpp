@@ -945,12 +945,26 @@ bool createManagedWorkspace(const WorkspaceCreateRequest& request, const GameIns
 		ws.gameKey = QStringLiteral("custom");
 	}
 	ws.gamePackId = request.gamePackId.trimmed();
+	if (ws.gamePackId.isEmpty() && installation && !installation->gamePackId.trimmed().isEmpty()) {
+		ws.gamePackId = installation->gamePackId.trimmed();
+	}
 	if (ws.gamePackId.isEmpty()) {
 		ws.gamePackId = gamePackIdForGameKey(ws.gameKey);
 	}
+	QStringList requestedSelectedMods = request.selectedMods;
+	if (requestedSelectedMods.isEmpty() && !request.standalone && installation && !installation->defaultModId.trimmed().isEmpty()) {
+		requestedSelectedMods << installation->defaultModId.trimmed();
+	}
+	for (const QString& rawMod : std::as_const(requestedSelectedMods)) {
+		const QString clean = rawMod.trimmed();
+		if (!clean.isEmpty() && !ws.selectedMods.contains(clean, Qt::CaseInsensitive)) {
+			ws.selectedMods << clean;
+		}
+	}
 	if (!ws.gamePackId.isEmpty()) {
 		const QVector<LevelModPack> availableMods = levelModPacksForGame(ws.gamePackId);
-		for (const QString& requestedMod : request.modPackIds) {
+		const QStringList combinedRequests = request.modPackIds + ws.selectedMods;
+		for (const QString& requestedMod : combinedRequests) {
 			const QString cleanMod = requestedMod.trimmed();
 			for (const LevelModPack& mod : availableMods) {
 				if ((mod.id.compare(cleanMod, Qt::CaseInsensitive) == 0
@@ -967,6 +981,12 @@ bool createManagedWorkspace(const WorkspaceCreateRequest& request, const GameIns
 	}
 	if (!request.modDirectory.trimmed().isEmpty()) {
 		ws.modDirectory = request.modDirectory.trimmed();
+	} else if (ws.modDirectory.isEmpty() && !ws.selectedMods.isEmpty()) {
+		// Use the first folder-based selected mod as the default mod folder when not an archive file.
+		const QString firstMod = ws.selectedMods.first();
+		if (!firstMod.contains(QLatin1Char('.')) && !firstMod.contains(QLatin1Char('/'))) {
+			ws.modDirectory = firstMod;
+		}
 	}
 	ws.standalone = request.standalone;
 	ws.settings.levelAssetScope = ws.standalone ? WorkspaceAssetScope::WorkspaceOnly : WorkspaceAssetScope::WorkspaceAndGame;
@@ -1111,6 +1131,7 @@ bool loadManagedWorkspace(const QString& workspaceIdOrPath, ManagedWorkspace* ou
 		ws.gamePackId = gamePackIdForGameKey(ws.gameKey);
 	}
 	ws.modPackIds = parseStringArray(obj.value(QStringLiteral("modPackIds")), 32);
+	ws.selectedMods = parseStringArray(obj.value(QStringLiteral("selectedMods")), 64);
 	ws.modDirectory = obj.value(QStringLiteral("modDirectory")).toString().trimmed();
 	ws.standalone = obj.value(QStringLiteral("standalone")).toBool(false);
 	ws.headSnapshotId = obj.value(QStringLiteral("headSnapshotId")).toString().trimmed();
@@ -1188,6 +1209,7 @@ bool duplicateManagedWorkspace(const QString& sourceIdOrPath, const QString& new
 	req.gameKey = source.gameKey;
 	req.gamePackId = source.gamePackId;
 	req.modPackIds = source.modPackIds;
+	req.selectedMods = source.selectedMods;
 	req.modDirectory = source.modDirectory;
 	req.standalone = source.standalone;
 	req.importFromFolder = source.contentPath;
@@ -2349,6 +2371,7 @@ QJsonObject managedWorkspaceJson(const ManagedWorkspace& workspace)
 	obj.insert(QStringLiteral("gameKey"), workspace.gameKey);
 	obj.insert(QStringLiteral("gamePackId"), workspace.gamePackId);
 	obj.insert(QStringLiteral("modPackIds"), stringArray(workspace.modPackIds));
+	obj.insert(QStringLiteral("selectedMods"), stringArray(workspace.selectedMods));
 	obj.insert(QStringLiteral("modDirectory"), workspace.modDirectory);
 	obj.insert(QStringLiteral("standalone"), workspace.standalone);
 	obj.insert(QStringLiteral("headSnapshotId"), workspace.headSnapshotId);

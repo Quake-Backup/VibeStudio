@@ -1050,48 +1050,46 @@ where your games are installed, search and replace text across the project, and 
 The Workspace page is the studio's start page. Choose **Workspace** on the left rail or press
 <kbd>Ctrl</kbd>+<kbd>1</kbd>. On macOS, press <kbd>Cmd</kbd> wherever this page says <kbd>Ctrl</kbd>.
 
-- The page header shows the active workspace's target game, mod folder, and auto-save status on the
-  left, with a clickable **Workspace** switcher pill on the right (quick-switching between managed
-  workspaces, workspace settings, external project folders, and portable `.slopworkspace` actions),
-  plus direct **Save Point** (with live uncommitted change count), **Package…**, and **New
-  Workspace** actions.
-- Directly beneath the header sits the readiness banner. When a workspace or project is open it pairs
-  a circular readiness ring and status badge with a matching contextual quick-fix action (such as
-  **Review Credits**, **Index Assets**, **Create Save Point**, **Initialize Manifest**, or **Detect
-  Installs**); when nothing is open it offers **New Workspace…**, **Open Workspace…**, **Open
-  Package…**, and **Open Map…**.
-- A balanced two-row strip of tiles, from **Levels** to **Build**, says what each work page holds
-  now (such as the open map, workspace-relative script path, and target compiler profile) and
-  highlights surfaces that hold active content. Select a tile to go to its page.
-- **Workspace Hub** collects the active workspace or project in six tabs (see the table below):
-  **Content** (with a clickable composition chart and drag-and-drop incorporation), **Save Points**
-  (with a live uncommitted working-changes row), **Credits** (with progressive-disclosure inline
-  editing), **Problems**, **Search**, and **Links**.
-- **Recent Activity** sits below **Workspace Hub** and switches between its duration **Chart** and
-  event **Log** right in its header, with a shortcut to open the full Activity Center. Selecting a
-  task from this session shows its log in the Activity Center; a task from an earlier session keeps
-  its result, not its log.
-- **Workspace Details** (manifest, active workspace, Git worktree and health details) and **Assistant
-  Proposals** (staged local AI proposals, which auto-expand when a proposal arrives) sit in
-  collapsible drawers at the foot of the left column so your content, save points, and activity stay
-  above the fold.
-- **Workspaces** (with a **Workspaces** / **Folders** switcher, **Switch**, **Settings…**, and a
-  **More** menu for **Duplicate…**, **Reveal in File Manager**, and **Delete…**), **Game
-  Installations** (with **Add**, **Detect**, **Use**, **Index Assets**, **Remove**, and the **Allow
-  test maps** toggle), and **Releases** sit in the right column. See [Package and
-  release](manual/releases.md).
+#### When no workspace is open
+
+When no workspace is active (on first launch or after choosing **Close Workspace**), the Workspace
+page shows a clean, simple chooser:
+
+- **New Workspace** creates an isolated, auto-saved workspace in user data.
+- **Open…** opens an existing `.slopworkspace` file or loose external project folder.
+- **Game Installations** jumps straight to **Settings** > **Game Installations** to add or detect
+  games, pick your source port of choice, and inspect discovered mods.
+- **Your Workspaces** lists saved workspaces with their target game, source port, selected mods, and
+  pending credit count; activate any row to open and resume it immediately.
+- **Recent External Folders** stays tucked in a collapsed drawer (hidden when empty).
+
+#### When a workspace is active
+
+- The page header shows the active workspace's target game, source port, selected mods, and
+  auto-save status on the left, with four focused controls on the right: a clickable **Workspace**
+  switcher pill (1-click switching, **Settings…**, **Incorporate…**, **Game Installations…**, and
+  **Close Workspace**), **Save Point** (with live uncommitted count), **Package…**, and **⋯**
+  (overflow menu including **New Workspace…**, **Duplicate Workspace…**, **Reveal in File Manager**,
+  **Close Workspace**, and portable `.slopworkspace` actions).
+- Directly beneath the header sits a slim readiness banner pairing a circular readiness ring and
+  status badge with a matching contextual quick action (such as **Review Credits**, **Index Assets**,
+  **Create Save Point**, **Initialize Manifest**, or **Detect Installs**).
+- One spacious **Workspace Hub** card keeps the landing surface calm with four tabs (see the table
+  below): **Content**, **Save Points**, **Credits**, and **More** (progressive disclosure for
+  **Overview**, **Problems**, **Search**, **Releases**, and **Links & Git**). Use the left
+  navigation rail (<kbd>Ctrl</kbd>+<kbd>2</kbd> through <kbd>Ctrl</kbd>+<kbd>9</kbd>) to jump to
+  **Levels**, **Models**, **Textures**, **Audio**, **Packages**, **Code**, **Materials**,
+  **Effects**, or **Build**, and the bottom status bar's **Activity** button for task logs.
 - From any page in SlopStudio, click the workspace chip in the bottom status bar to open the
   non-blocking **Workspace Quick Switcher** popover for one-click **Save Point**, **Incorporate…**,
-  **Review Credits**, and workspace switching.
+  **Review Credits**, **Close Workspace**, and switching between workspaces.
 
 | Tab | What it shows |
 | --- | --- |
 | **Content** | Clickable composition chart (`Maps`, `Textures`, `Models`, `Sounds`, `Scripts`, `Prefabs`) and filterable file list for the workspace's `content/` folder, supporting drag-and-drop incorporation, **Incorporate…** (files or folder), **Open**, **Review Credit** (for flagged files), and **Remove**. |
 | **Save Points** | Git-like local snapshot history for the active workspace, showing a live **Uncommitted working changes** row when modified, inline **Save Point** creation (<kbd>Enter</kbd> to commit), **Inspect Changes**, **Restore…** (with an automatic safety save point first), and **Delete**. |
 | **Credits** | Per-file licensing and attribution review ledger for incorporated assets, showing summary counts, **Needs Credits** / **All** / **Verified** / **Original** filters, progressive-disclosure inline attribution editor (appears when rows are selected), and **CREDITS.txt…** preview. |
-| **Problems** | Health warnings and the next step for each, with an inline action pill. Press <kbd>Enter</kbd> or activate a row to open the file it names, jump to **Build** > **Toolchain**, or run its suggested fix (such as initialising the manifest, detecting installations or indexing game assets). |
-| **Search** | Project files and entries of the open package whose path contains what you type, skipping build, temporary, release output and `.slopstudio` folders. **Reveal** opens the containing folder; **Copy Path** copies the project or package path. |
-| **Links** | Switches between **Links** (how the workspace or project connects to its manifest, game installation, mod packs and compilers) and **Git** (branch, linked worktrees and project-scoped Git changes when Git is installed). |
+| **More** | Progressive-disclosure hub switching between **Overview** (linked installation, auto-assigned game pack, source port, active mods, and collapsed **Workspace Details** / **Assistant Proposals** drawers), **Problems** (health checks with inline fixes), **Search** (project and package path search), **Releases** (see [Package and release](manual/releases.md)), and **Links & Git**. |
 
 ### Work in an isolated workspace
 
@@ -1099,20 +1097,21 @@ Managed workspaces store your work in an isolated folder inside SlopStudio's use
 every map, texture, model, sound, shader, script and mod file stays ready for packaging without
 cluttering your game installation.
 
-#### Create and resume a workspace
+#### Create, switch, close and resume a workspace
 
-1. Choose **New Workspace** on the Workspace header (or **File** > **New Workspace…**).
-2. Enter a name and choose a target **Game Installation** (or a standalone game key). SlopStudio
-   automatically inherits that installation's game pack and lets you choose optional mod packs or a
-   mod subfolder.
+1. Choose **New Workspace** on the Workspace page (or **File** > **New Workspace…**).
+2. Enter a name and choose a target **Game Installation** (or choose **Manage…** to open
+   **Settings** > **Game Installations**). SlopStudio automatically assigns that installation's game
+   pack and pulls every mod found inside the installation as a selectable mod.
 3. Tick **Standalone workspace** if your project supplies all of its own assets and should not draw
    textures, models or sounds from the retail game installation.
 4. Optionally pick an existing folder to import into `content/`, then choose **Create Workspace**.
 
 SlopStudio automatically saves your active map, open Code tabs (including split panes), open
 Model/Texture/Audio sources, active page, and workspace studio settings (editor profile, grid size,
-texture locks, compiler profile, and Level asset filter). Select any workspace under **Workspaces**
-to switch and resume straight where you left off.
+texture locks, compiler profile, and Level asset filter). Use the Workspace switcher pill, the
+bottom status-bar workspace chip, or **File** > **Close Workspace** to close, open, or switch
+between workspaces at any time without losing your place.
 
 #### Incorporate files and track credits and licences
 
@@ -1300,10 +1299,21 @@ when the folder has no manifest yet.
 
 ### Add your game installations
 
-A game installation profile tells SlopStudio where a game is installed, which game it is, and which
-packages it loads. Profiles tell the Build page which game to launch, and a Doom installation's base
-packages give your PWADs their palette. SlopStudio never writes into a game folder without your
-permission.
+Game installations are managed cleanly under **Settings** > **Game Installations** (also reachable
+via **Game Installations** on the Workspace page, **Manage…** in **New Workspace**, or clicking the
+installation chip in the status bar):
+
+- **Read-only by design:** SlopStudio reads base packages and installed mods from your game folder
+  without placing game pack files, workspace folders, or authored content inside the installation.
+- **Automatic game packs:** Every installation automatically receives its matching built-in game
+  pack inside SlopStudio (for example Quake, Quake II, Quake III Arena, Doom, or Doom 3), with an
+  optional override for custom installations.
+- **Per-installation settings:** Choose each installation's preferred **Source port** executable
+  (such as Yamagi Quake II, Ironwail, vkQuake, GZDoom, ioquake3, or dhewm3), launch profile, default
+  extra launch arguments, compiler profile, palette, and default mod.
+- **Discovered selectable mods:** SlopStudio automatically scans each installation for available
+  mods (sibling mod folders such as `xatrix`, `rogue`, `hipnotic`, `missionpack`, `ad`, `fms/*`, or
+  Doom PWADs/PK3s) and offers them as selectable mods whenever you create or edit a workspace.
 
 #### Detect Steam and GOG games
 

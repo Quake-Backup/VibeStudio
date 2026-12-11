@@ -351,48 +351,46 @@ with text, pattern, or shape cues so nothing depends on colour alone.
 Each of SlopStudio's ten modes and six embedded editors applies the same
 grammar while respecting its unique workflow:
 
-### 6.1 Workspace (Project Hub)
+### 6.1 Workspace (Landing Module & Active Hub)
 
-- **Header (`34 px`)**: Target game, mod folder, and auto-save context on the
-  left (without repeating the workspace name) | clickable **Workspace** switcher
-  `StudioPopover` (active workspace summary, 1-click **Switch Workspace** rows,
-  settings, external folder opening, and portable `.slopworkspace` actions),
-  live **Save Point** button (showing uncommitted edit count), **Package…**, and
-  **New Workspace** (primary).
-- **Readiness Banner (`WorkspaceHealthBanner`)**: Single-row banner directly
-  beneath the header pairing a circular readiness ring
-  (`WorkspaceReadinessRing`, weighted across manifest, installation, stock
-  index, credits review, and save-point cleanliness), state badge, and one
-  matching contextual quick action (**Review Credits**, **Index Assets**,
-  **Create Save Point**, **Initialize Manifest**, or **Detect Installs**), or a
-  quick-start strip (**New Workspace…**, **Open Workspace…**, **Open Package…**,
-  **Open Map…**) when empty.
-- **Body**: Compact two-zone dashboard without redundant cards or cross-row
-  voids:
-  1. **Balanced Surface Jump Strip**: Nine live `NavigationTile`s (`Levels`
-     through `Build`, including `Effects`) distributed evenly via
-     `ReflowGrid::setBalanceLastRow(true)` (`5 + 4` flush rows at `1280`–`1440
-     px`, wrapping to `3 × 3` when narrow/scaled) with active-content highlights
-     and scale-aware shortcut hints.
-  2. **True Two-Column Masonry Layout (`3:2`)**:
-     - Left (`60%`): **Workspace Hub** with six tabs — **Content** (clickable
-       `CompositionChart` category bar + drag-and-drop file list + split
-       **Incorporate…** button + contextual **Review Credit**), **Save Points**
-       (live **Uncommitted working changes** row + Enter-to-commit inline bar +
-       diff/restore), **Credits** (filter strip + progressive-disclosure inline
-       attribution editor hidden until rows are selected), **Problems**
-       (clickable `WorkspaceProblemDelegate` fix cards), **Search**, and
-       **Links** (Links / Git switcher) — followed by **Recent Activity**
-       (**Chart | Log**) and collapsed card-style `CollapsibleDrawer`s for
-       **Workspace Details** and **Assistant Proposals**.
-     - Right (`40%`): **Workspaces** (segmented **Workspaces | Folders**
-       switcher with **Switch**, **Settings…**, and **More** overflow menu — no
-       duplicate **New** CTA), **Game Installations**, and **Releases**.
+- **Empty / Closed State (`workspaceEmptyState`)**: When no workspace is open,
+  the landing page renders a calm, centred welcome chooser with zero dashboard
+  clutter: **Workspaces** title, **+ New Workspace** (primary), **Open…**
+  (portable `.slopworkspace` file or external folder), **Game Installations**
+  (shortcut to **Settings → Game Installations**), a clean **Your Workspaces**
+  list for one-click opening, and a collapsed **Recent External Folders** drawer
+  (hidden when empty).
+- **Active Workspace Header (`34 px`)**: Concise target game, source port,
+  selected mods, and auto-save metadata on the left | four crisp controls on the
+  right: clickable **Workspace Switcher** pill (`StudioPopover` with 1-click
+  **Switch Workspace**, **Settings…**, **Incorporate…**, **Game Installations…**,
+  and **Close Workspace**), live **Save Point** button (showing uncommitted
+  count), **Package…**, and **⋯** overflow menu.
+- **Readiness Banner (`WorkspaceHealthBanner`)**: Single slim banner beneath the
+  header pairing a circular readiness ring (`WorkspaceReadinessRing`), state
+  badge, and one matching contextual quick action (**Review Credits**, **Index
+  Assets**, **Create Save Point**, **Initialize Manifest**, or **Detect
+  Installs**).
+- **Single Focused Body**: One calm, generous **Workspace Hub** card (no
+  redundant 9-tile grid competing with the left rail, no stacked right-column
+  cards, and no duplicate Activity card) with four top-level tabs:
+  1. **Content**: clickable `CompositionChart` category bar + drag-and-drop file
+     list + split **Incorporate…** button + contextual **Review Credit**.
+  2. **Save Points**: live **Uncommitted working changes** row + Enter-to-commit
+     inline bar + diff/restore.
+  3. **Credits**: summary strip + filter pills + progressive-disclosure inline
+     attribution editor (hidden until rows are selected) + `CREDITS.txt`
+     preview.
+  4. **More**: progressive-disclosure switcher hosting **Overview** (linked
+     installation, auto-assigned game pack, source port, active mods, and
+     collapsed **Workspace Details** / **Assistant Proposals** drawers),
+     **Problems**, **Search**, **Releases**, and **Links & Git**.
 - **Global Status Bar Integration**: Clicking the Workspace chip on the bottom
-  status bar opens a non-blocking `StudioPopover` from any surface for quick
-  save points, asset incorporation, credit review, and 1-click workspace
-  switching, while the adjacent Package chip reports workspace file count
-  instead of repeating the workspace name.
+  status bar opens a non-blocking `StudioPopover` anchored cleanly upward inside
+  the studio window from any surface for quick save points, asset incorporation,
+  credit review, **Close Workspace**, and 1-click workspace switching, while the
+  adjacent Package chip reports workspace file count instead of repeating the
+  workspace name.
 
 ### 6.2 Levels (Primary 2D/3D Level Editor)
 
@@ -582,10 +580,12 @@ grammar while respecting its unique workflow:
 
 ### 6.10 Settings
 
-- Replace the non-resizable `QHBoxLayout` with a clean responsive split, unify
-  all recovery settings (Session, Maps, Packages, Audio, Models, Textures)
-  under **Startup and Recovery**, and replace ad-hoc disclosure toggles with
-  shared `SidebarSection` primitives.
+- Replace the non-resizable `QHBoxLayout` with a clean responsive split, provide
+  a dedicated **Game Installations** category (read-only installation profiles,
+  auto-assigned built-in game packs stored in SlopStudio, per-installation
+  source port / launch profile / launch arguments / compiler / palette settings,
+  and non-destructive discovery of installed mods), unify recovery settings
+  under **Startup and Recovery**, and use shared `SidebarSection` primitives.
 
 ## 7. Accessibility, Localisation, And Profile Preservation
 

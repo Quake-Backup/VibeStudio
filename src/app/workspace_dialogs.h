@@ -31,11 +31,14 @@ public:
 	[[nodiscard]] WorkspaceCreateRequest createRequest() const;
 	void applyEditsTo(ManagedWorkspace* workspace) const;
 
+signals:
+	void manageInstallationsRequested();
+
 private:
 	void onInstallationChanged();
 	void onGamePackChanged();
 	void onStandaloneToggled(bool standalone);
-	void refreshModPacks(const QStringList& checkedIds);
+	void refreshAvailableMods(const QStringList& checkedInstalledMods, const QStringList& checkedPackIds);
 	void updateValidation();
 
 	QVector<GameInstallationProfile> m_installations;
@@ -46,8 +49,10 @@ private:
 	QLineEdit* m_description = nullptr;
 	QComboBox* m_installation = nullptr;
 	QLabel* m_installationHint = nullptr;
+	QLabel* m_gamePackLabel = nullptr;
 	QComboBox* m_gamePack = nullptr;
 	QLabel* m_packInheritanceHint = nullptr;
+	QLabel* m_modsLabel = nullptr;
 	QListWidget* m_modPacks = nullptr;
 	QLineEdit* m_modDirectory = nullptr;
 	QCheckBox* m_standalone = nullptr;
