@@ -236,6 +236,11 @@ LevelBuildArtifactKind levelBuildArtifactKind(const QString& path, const QString
 		QRegularExpression(QStringLiteral("^lm_[0-9]{4,8}\\.tga$")).match(normalized.mid(stem.size() + 1)).hasMatch()) {
 		return LevelBuildArtifactKind::ExternalLightmap;
 	}
+	// SlopMap2 and SlopMap3 write standalone RLIT v1 .relight sidecars beside the
+	// compiled BSP for all Quake, Quake II and Quake III targets.
+	if (normalized == stem + QStringLiteral(".relight")) {
+		return LevelBuildArtifactKind::ExternalLighting;
+	}
 	// ericw-tools light/write.cc, qbsp/writebsp.cc and vis/vis.cc define
 	// these runtime and diagnostic companions; see the pinned compiler credits.
 	if (target == QStringLiteral("quake") && (normalized == stem + QStringLiteral(".lit") || normalized == stem + QStringLiteral(".lux"))) {

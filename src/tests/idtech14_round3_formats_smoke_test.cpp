@@ -345,6 +345,36 @@ int main(int argc, char** argv)
 		const IdTechAssetInspection rLit2 = inspectIdTechAssetBytes(QStringLiteral("maps/e1m1.lit"), lit2);
 		check(rLit2.recognized && rLit2.summary.contains(QStringLiteral("HDR")), "QLIT v2 HDR recognized");
 
+		// Unified RLIT v1 external relight override
+		QByteArray relight(128 + 32 + 12, '\0');
+		std::memcpy(relight.data(), "RLIT", 4);
+		qToLittleEndian<quint32>(1, relight.data() + 4);
+		qToLittleEndian<quint32>(128, relight.data() + 8);
+		qToLittleEndian<quint32>(0x07u, relight.data() + 12); // lightmaps + hdr + deluxemaps
+		qToLittleEndian<qint32>(38, relight.data() + 20);
+		qToLittleEndian<quint32>(8, relight.data() + 24); // q2_ibsp38
+		qToLittleEndian<quint32>(0x12345678u, relight.data() + 28);
+		qToLittleEndian<quint64>(4096, relight.data() + 32);
+		qToLittleEndian<quint32>(42, relight.data() + 40);
+		qToLittleEndian<quint32>(128, relight.data() + 44);
+		qToLittleEndian<quint32>(1, relight.data() + 48);
+		qToLittleEndian<quint32>(1, relight.data() + 52);
+		qToLittleEndian<quint32>(128, relight.data() + 56);
+		std::memcpy(relight.data() + 128, "RGBLIGHTING", 11);
+		qToLittleEndian<quint32>(160, relight.data() + 128 + 24);
+		qToLittleEndian<quint32>(12, relight.data() + 128 + 28);
+		const IdTechAssetInspection rRelight = inspectIdTechAssetBytes(QStringLiteral("maps/base1.relight"), relight);
+		check(rRelight.recognized && rRelight.formatId == QStringLiteral("relight")
+			&& rRelight.summary.contains(QStringLiteral("q2_ibsp38"))
+			&& rRelight.summary.contains(QStringLiteral("42 faces")), "RLIT v1 external relight recognized");
+		// Sampled package preview (header + lump directory in sample, payload beyond sample within totalBytes)
+		QByteArray relightSample = relight.left(160);
+		qToLittleEndian<quint32>(65536u, relightSample.data() + 128 + 24);
+		qToLittleEndian<quint32>(32768u, relightSample.data() + 128 + 28);
+		const IdTechAssetInspection rRelightSample = inspectIdTechAssetBytes(QStringLiteral("maps/large.relight"), relightSample, 131072u);
+		check(rRelightSample.recognized && rRelightSample.formatId == QStringLiteral("relight"), "RLIT v1 sampled large preview recognized");
+		check(!inspectIdTechAssetBytes(QStringLiteral("maps/bad.relight"), relight.left(100)).recognized, "truncated RLIT rejected");
+
 		// DeHackEd / BEX
 		const QByteArray deh = QByteArrayLiteral(
 			"Patch File for DeHackEd v3.0\nDoom version = 19\nPatch format = 6\n"

@@ -56,6 +56,8 @@ const QVector<AssetFormatDescriptor>& assetFormats()
 			QT_TRANSLATE_NOOP("SlopStudioFormats", "idTech4 collision model header inspection and collision polygon Wavefront OBJ export."));
 		add("lit", "lit,lux", "levels", K::Binary, "metadata", "",
 			QT_TRANSLATE_NOOP("SlopStudioFormats", "Quake coloured lightmap (QLIT v1 & v2 HDR RGB9E5) and deluxemap (QLUX) header inspection."));
+		add("relight", "relight", "levels", K::Binary, "metadata", "",
+			QT_TRANSLATE_NOOP("SlopStudioFormats", "External RLIT v1 lighting override (.relight) inspection across Quake, Hexen II, Half-Life, Quake II, Quake III, Wolfenstein, Quake Live, Raven RBSP and Qfusion FBSP."));
 		add("entity-definitions", "def,fgd,ent", "levels", K::Text, "text", "text");
 		add("shader", "shader", "shaders", K::Text, "text", "shader");
 		add("fx", "fx", "effects", K::Text, "document", "fx",

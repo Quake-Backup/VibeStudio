@@ -1136,6 +1136,109 @@ IdTechAssetInspection inspectLitOrLux(const QByteArray& bytes)
 	return out;
 }
 
+QString relightFamilyDisplayName(quint32 family)
+{
+	switch (family) {
+	case 1: return QStringLiteral("q1_bsp29 (Quake BSP29)");
+	case 2: return QStringLiteral("q1_bsp2 (Quake BSP2)");
+	case 3: return QStringLiteral("q1_bsp2rmq (Quake BSP2-RMQ)");
+	case 4: return QStringLiteral("h2_bsp29 (Hexen II BSP29)");
+	case 5: return QStringLiteral("h2_bsp2 (Hexen II BSP2)");
+	case 6: return QStringLiteral("h2_bsp2rmq (Hexen II BSP2-RMQ)");
+	case 7: return QStringLiteral("hl_bsp30 (Half-Life BSP30)");
+	case 8: return QStringLiteral("q2_ibsp38 (Quake II IBSP38)");
+	case 9: return QStringLiteral("q2_qbism38 (Quake II QBSP38)");
+	case 10: return QStringLiteral("q3_ibsp46 (Quake III IBSP46)");
+	case 11: return QStringLiteral("q3_ibsp47 (Wolfenstein / ET IBSP47)");
+	case 12: return QStringLiteral("ql_ibsp47 (Quake Live IBSP47)");
+	case 13: return QStringLiteral("raven_rbsp1 (Raven RBSP v1)");
+	case 14: return QStringLiteral("qfusion_fbsp1 (Qfusion FBSP v1)");
+	default: return QStringLiteral("unknown (%1)").arg(family);
+	}
+}
+
+IdTechAssetInspection inspectRelight(const QByteArray& bytes, quint64 totalBytes)
+{
+	IdTechAssetInspection out;
+	if (bytes.size() < 128 || !bytes.startsWith("RLIT")) { return out; }
+	const quint64 effectiveTotal = std::max<quint64>(totalBytes, static_cast<quint64>(bytes.size()));
+	quint32 version = 0, headerSize = 0, flags = 0, bspFamily = 0, md4 = 0;
+	quint32 faceCount = 0, vertexCount = 0, modelCount = 0, numLumps = 0, tableOffset = 0;
+	qint32 bspVersion = 0;
+	readU32Le(bytes, 4, &version);
+	readU32Le(bytes, 8, &headerSize);
+	readU32Le(bytes, 12, &flags);
+	readI32Le(bytes, 20, &bspVersion);
+	readU32Le(bytes, 24, &bspFamily);
+	readU32Le(bytes, 28, &md4);
+	const quint64 bspFileSize = qFromLittleEndian<quint64>(reinterpret_cast<const uchar*>(bytes.constData() + 32));
+	readU32Le(bytes, 40, &faceCount);
+	readU32Le(bytes, 44, &vertexCount);
+	readU32Le(bytes, 48, &modelCount);
+	readU32Le(bytes, 52, &numLumps);
+	readU32Le(bytes, 56, &tableOffset);
+	if (version != 1 || headerSize != 128 || numLumps > 4096) { return out; }
+	const quint64 tableBytes = static_cast<quint64>(numLumps) * 32u;
+	if (tableOffset < headerSize || tableOffset > static_cast<quint64>(bytes.size()) ||
+		tableBytes > static_cast<quint64>(bytes.size()) - tableOffset) {
+		return out;
+	}
+
+	QStringList lumpLines;
+	for (quint32 i = 0; i < numLumps; ++i) {
+		const qsizetype entryOffset = static_cast<qsizetype>(tableOffset + static_cast<quint64>(i) * 32u);
+		const QByteArray rawName = bytes.mid(entryOffset, 24);
+		const qsizetype nul = rawName.indexOf('\0');
+		const QString name = QString::fromLatin1(nul >= 0 ? rawName.left(nul) : rawName).trimmed();
+		quint32 lumpOffset = 0, lumpLength = 0;
+		readU32Le(bytes, entryOffset + 24, &lumpOffset);
+		readU32Le(bytes, entryOffset + 28, &lumpLength);
+		if (lumpOffset > effectiveTotal || lumpLength > effectiveTotal - lumpOffset) {
+			return out;
+		}
+		lumpLines << QStringLiteral("%1 (%2 bytes)").arg(name.isEmpty() ? QString::number(i) : name).arg(lumpLength);
+	}
+
+	QStringList flagLabels;
+	if (flags & (1u << 0)) { flagLabels << QStringLiteral("lightmaps"); }
+	if (flags & (1u << 1)) { flagLabels << QStringLiteral("hdr-e5bgr9"); }
+	if (flags & (1u << 2)) { flagLabels << QStringLiteral("deluxemaps"); }
+	if (flags & (1u << 3)) { flagLabels << QStringLiteral("lightgrid"); }
+	if (flags & (1u << 4)) { flagLabels << QStringLiteral("decoupled-lm"); }
+	if (flags & (1u << 5)) { flagLabels << QStringLiteral("vertex-light"); }
+	if (flags & (1u << 6)) { flagLabels << QStringLiteral("normals"); }
+	if (flags & (1u << 7)) { flagLabels << QStringLiteral("preserved-styles"); }
+
+	const QString bspSha = QString::fromLatin1(bytes.mid(64, 32).toHex());
+	const QString geomSha = QString::fromLatin1(bytes.mid(96, 32).toHex());
+	const QString familyLabel = relightFamilyDisplayName(bspFamily);
+
+	out.recognized = true;
+	out.formatId = QStringLiteral("relight");
+	out.formatName = QCoreApplication::translate("SlopStudioIdTechAssets", "External Relight Override (RLIT)");
+	out.title = out.formatName;
+	out.summary = QCoreApplication::translate("SlopStudioIdTechAssets", "RLIT v%1 for %2, %3 lumps, %4 faces")
+		.arg(version)
+		.arg(familyLabel)
+		.arg(numLumps)
+		.arg(faceCount);
+	out.detailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "Target BSP family: %1 (version %2, %3 bytes)")
+		.arg(familyLabel).arg(bspVersion).arg(bspFileSize);
+	out.detailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "Geometry counts: %1 faces, %2 vertices, %3 models")
+		.arg(faceCount).arg(vertexCount).arg(modelCount);
+	out.detailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "Target BSP MD4: 0x%1")
+		.arg(QString::number(md4, 16).rightJustified(8, QLatin1Char('0')));
+	out.detailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "Target BSP SHA-256: %1").arg(bspSha);
+	out.detailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "Geometry SHA-256: %1").arg(geomSha);
+	if (!flagLabels.isEmpty()) {
+		out.detailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "Features: %1").arg(flagLabels.join(QStringLiteral(", ")));
+	}
+	if (!lumpLines.isEmpty()) {
+		out.detailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "Lumps (%1): %2").arg(numLumps).arg(lumpLines.join(QStringLiteral(", ")));
+	}
+	return out;
+}
+
 IdTechAssetInspection inspectSevenZipArchive(const QByteArray& bytes)
 {
 	IdTechAssetInspection out;
@@ -1399,7 +1502,7 @@ bool isKnownIdTechBinaryAssetPath(const QString& virtualPath)
 		QStringLiteral("dm_73"), QStringLiteral("dm_84"), QStringLiteral("dm_91"),
 		QStringLiteral("aas"), QStringLiteral("qvm"), QStringLiteral("tag"),
 		QStringLiteral("skc"), QStringLiteral("ska"), QStringLiteral("o"),
-		QStringLiteral("lit"), QStringLiteral("lux"), QStringLiteral("cm"), QStringLiteral("proc"),
+		QStringLiteral("lit"), QStringLiteral("lux"), QStringLiteral("relight"), QStringLiteral("cm"), QStringLiteral("proc"),
 		QStringLiteral("ibi"), QStringLiteral("bswf"), QStringLiteral("mega"), QStringLiteral("md5camera"),
 		QStringLiteral("demo"), QStringLiteral("netdemo"), QStringLiteral("bik"), QStringLiteral("smk"),
 		QStringLiteral("ghb"), QStringLiteral("sbm"), QStringLiteral("sam"),
@@ -1542,6 +1645,10 @@ IdTechAssetInspection inspectIdTechAssetBytes(const QString& virtualPath, const 
 	}
 	{
 		const auto res = inspectIdTech4Extras(ext, bytes);
+		if (res.recognized) { return finish(res); }
+	}
+	if (ext == QStringLiteral("relight") || bytes.startsWith("RLIT")) {
+		const auto res = inspectRelight(bytes, effectiveTotal);
 		if (res.recognized) { return finish(res); }
 	}
 	if (ext == QStringLiteral("lit") || ext == QStringLiteral("lux") || bytes.startsWith("QLIT") || bytes.startsWith("QLUX")) {

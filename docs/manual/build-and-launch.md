@@ -117,6 +117,8 @@ the run and closes the window once it has stopped; **Cancel** leaves both as the
 | **Quake BSP only** | QBSP | `.map` |
 | **Quake III full compile** | BSP, then VIS and LIGHT (SlopMap3) | `.map` |
 | **Quake III BSP only** | BSP | `.map` |
+| **External relight (SlopMap2)** | Relight (`-relight`, leaves BSP untouched) | `.bsp` |
+| **External relight (SlopMap3)** | Relight (`-relight`, leaves BSP untouched) | `.bsp` |
 | **Doom nodes (ZDBSP)** | Nodes | `.wad` |
 | **Doom nodes (ZokumBSP)** | Nodes | `.wad` |
 | **QuakeC progs (FTEQCC)** | QuakeC | `progs.src` |
@@ -125,6 +127,26 @@ the run and closes the window once it has stopped; **Cancel** leaves both as the
 
 While the chosen pipeline compiles maps, **Input** follows the map open in Levels; a QuakeC pipeline
 keeps its `progs.src` whatever you open.
+
+### Relight an existing BSP externally
+
+To relight a compiled map without modifying the `.bsp` file (preserving server checksums and demo
+compatibility), use the **External relight (SlopMap2)** or **External relight (SlopMap3)** pipeline,
+or add `-relight` to **SlopMap2 light** or **SlopMap3 light**.
+
+- **SlopMap2** supports Quake (`bsp29`, `bsp2`, `2psb`), Hexen II (`hexen2`, `bsp2`, `2psb`),
+  Half-Life (`hl`), and Quake II (`q2bsp`, `qbism`). Optional switches include `-relight_out <file>`,
+  `-entfile <file>` for alternate light entities, `-bspxhdr` for HDR lightmaps, `-bspxlux` for
+  deluxemaps, `-world_units_per_luxel <N>` for decoupled lightmaps, `-lightgrid` / `-lightgrids`,
+  and `-relight_allow_new_styles`.
+- **SlopMap3** supports every writable profile: Quake III (`IBSP` 46), Return to Castle Wolfenstein
+  and Enemy Territory (`IBSP` 47), Quake Live (`IBSP` 47), Jedi Outcast / Jedi Academy / Soldier of
+  Fortune II (`RBSP` 1), and Qfusion (`FBSP` 1). Optional switches include `-relightout <file>`,
+  `-entfile <file>`, `-lightmapsize <N>`, `-deluxemap`, and `-hdr`.
+- Both compilers write a shared `RLIT` v1 `<map>.relight` file beside the BSP, leave the original
+  `.bsp` untouched, and check the target BSP hash during post-run validation. Launch staging and
+  prepared-build packaging copy sibling `.relight` files alongside the map, and the Asset Inspector
+  reads `.relight` headers and lump tables directly.
 
 ### Build QuakeC game code
 

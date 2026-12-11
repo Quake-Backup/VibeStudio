@@ -1432,7 +1432,7 @@ CompiledMapArtifacts inspectCompiledMapArtifacts(const QString& bspPath)
 	const QString base = bspInfo.completeBaseName();
 
 	QStringList candidates;
-	for (const QString& suffix : {QStringLiteral("pts"), QStringLiteral("lin"), QStringLiteral("prt"), QStringLiteral("lit"), QStringLiteral("log"), QStringLiteral("srf")}) {
+	for (const QString& suffix : {QStringLiteral("pts"), QStringLiteral("lin"), QStringLiteral("prt"), QStringLiteral("lit"), QStringLiteral("lux"), QStringLiteral("relight"), QStringLiteral("log"), QStringLiteral("srf")}) {
 		candidates.push_back(folder.filePath(QStringLiteral("%1.%2").arg(base, suffix)));
 	}
 	// qbsp variants and some wrappers write a plain `<base>.leak` or a

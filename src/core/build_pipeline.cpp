@@ -962,6 +962,26 @@ QVector<BuildPipelineDescriptor> buildPipelineDescriptors()
 			{
 				pipelineStage(QStringLiteral("studiomdl"), QStringLiteral("goldsrc-studiomdl-compile"), QCoreApplication::translate("SlopStudioBuildPipeline", "StudioMDL"), QCoreApplication::translate("SlopStudioBuildPipeline", "Compiles the .qc model script."), QString(), false, true),
 			}),
+		pipelineDescriptor(
+			QStringLiteral("slopmap2-relight"),
+			QCoreApplication::translate("SlopStudioBuildPipeline", "External relight (SlopMap2)"),
+			QStringLiteral("idTech2"),
+			QCoreApplication::translate("SlopStudioBuildPipeline", "Bakes a standalone RLIT v1 .relight lighting override for an existing Quake, Hexen II, Half-Life or Quake II BSP without modifying the BSP."),
+			{QStringLiteral("bsp")},
+			QStringLiteral("relight"),
+			{
+				pipelineStage(QStringLiteral("relight"), QStringLiteral("slopmap2-light"), QCoreApplication::translate("SlopStudioBuildPipeline", "Relight"), QCoreApplication::translate("SlopStudioBuildPipeline", "Computes external lightmaps and lightgrids into a sibling .relight file."), QString(), false, true, {QStringLiteral("-relight")}),
+			}),
+		pipelineDescriptor(
+			QStringLiteral("quake3-relight"),
+			QCoreApplication::translate("SlopStudioBuildPipeline", "External relight (SlopMap3)"),
+			QStringLiteral("idTech3"),
+			QCoreApplication::translate("SlopStudioBuildPipeline", "Bakes a standalone RLIT v1 .relight lighting override for an existing Quake III, Wolfenstein, Quake Live, Raven RBSP or Qfusion FBSP map without modifying the BSP."),
+			{QStringLiteral("bsp")},
+			QStringLiteral("relight"),
+			{
+				pipelineStage(QStringLiteral("relight"), QStringLiteral("slopmap3-light"), QCoreApplication::translate("SlopStudioBuildPipeline", "Relight"), QCoreApplication::translate("SlopStudioBuildPipeline", "Computes external lightmaps, vertex lighting and lightgrid into a sibling .relight file."), QString(), false, true, {QStringLiteral("-relight")}),
+			}),
 	};
 }
 
@@ -2495,7 +2515,8 @@ GameMapDeployPlan planGameMapDeploy(const GameInstallationProfile& installation,
 	if (!QFileInfo(QDir(root).filePath(plan.gameDirectory)).isDir()) {
 		plan.warnings << QCoreApplication::translate("SlopStudioBuildPipeline", "The game folder %1 does not exist yet and will be created.").arg(plan.gameDirectory);
 	}
-	// SlopMap2 writes coloured light to .lit and deluxemaps to .lux beside
+	// SlopMap2 writes coloured light to .lit and deluxemaps to .lux, and both
+	// SlopMap2 and SlopMap3 write external lighting overrides to .relight beside
 	// the BSP; engines look for them beside the copied map.
 	QStringList sources {builtMap};
 	if (installation.engineFamily == GameEngineFamily::IdTech4) {
@@ -2511,7 +2532,7 @@ GameMapDeployPlan planGameMapDeploy(const GameInstallationProfile& installation,
 			}
 		}
 	} else {
-		for (const QString& companion : progs ? QStringList() : QStringList {QStringLiteral("lit"), QStringLiteral("lux")}) {
+		for (const QString& companion : progs ? QStringList() : QStringList {QStringLiteral("lit"), QStringLiteral("lux"), QStringLiteral("relight")}) {
 			const QString path = QDir(mapInfo.absolutePath()).filePath(QStringLiteral("%1.%2").arg(mapInfo.completeBaseName(), companion));
 			if (QFileInfo(path).isFile()) {
 				sources << QDir::cleanPath(path);

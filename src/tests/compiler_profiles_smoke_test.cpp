@@ -359,6 +359,24 @@ int main(int argc, char** argv)
 		|| litPreset.arguments != QStringList{QStringLiteral("-lit")}) {
 		return fail("Expected a value-free light -lit preset.");
 	}
+	slopstudio::CompilerArgumentPreset sm2RelightPreset;
+	if (!slopstudio::compilerArgumentPresetForId(QStringLiteral("slopmap2-light"), QStringLiteral("relight"), &sm2RelightPreset)
+		|| sm2RelightPreset.requiresValue
+		|| sm2RelightPreset.arguments != QStringList{QStringLiteral("-relight")}) {
+		return fail("Expected a value-free slopmap2-light -relight preset.");
+	}
+	slopstudio::CompilerArgumentPreset sm3RelightPreset;
+	if (!slopstudio::compilerArgumentPresetForId(QStringLiteral("slopmap3-light"), QStringLiteral("relight"), &sm3RelightPreset)
+		|| sm3RelightPreset.requiresValue
+		|| sm3RelightPreset.arguments != QStringList{QStringLiteral("-relight")}) {
+		return fail("Expected a value-free slopmap3-light -relight preset.");
+	}
+	slopstudio::CompilerArgumentPreset sm3HdrPreset;
+	if (!slopstudio::compilerArgumentPresetForId(QStringLiteral("slopmap3-light"), QStringLiteral("hdr"), &sm3HdrPreset)
+		|| sm3HdrPreset.requiresValue
+		|| sm3HdrPreset.arguments != QStringList{QStringLiteral("-hdr")}) {
+		return fail("Expected a value-free slopmap3-light -hdr preset.");
+	}
 	QStringList qbspPresetArguments;
 	for (const slopstudio::CompilerArgumentPreset& preset : slopstudio::compilerArgumentPresetsForProfile(QStringLiteral("slopmap2-bsp"))) {
 		qbspPresetArguments += preset.arguments;
@@ -959,6 +977,17 @@ int main(int argc, char** argv)
 	q3LightRequest.profileId = QStringLiteral("slopmap3-light");
 	if (slopstudio::buildCompilerCommandPlan(q3LightRequest).arguments.value(0) != QStringLiteral("-light")) {
 		return fail("Expected the SlopMap3 light stage token first.");
+	}
+	slopstudio::CompilerCommandRequest q3RelightRequest = q3LightRequest;
+	q3RelightRequest.extraArguments = {QStringLiteral("-relight"), QStringLiteral("-hdr")};
+	const slopstudio::CompilerCommandPlan q3RelightPlan = slopstudio::buildCompilerCommandPlan(q3RelightRequest);
+	if (!q3RelightPlan.additionalExpectedOutputPaths.contains(QDir::cleanPath(root.filePath(QStringLiteral("maps/arena.relight"))))) {
+		return fail("Expected slopmap3-light -relight to declare a sibling .relight output.");
+	}
+	q3RelightRequest.extraArguments = {QStringLiteral("-relightout"), QStringLiteral("custom_override.relight")};
+	const slopstudio::CompilerCommandPlan q3ExplicitRelightPlan = slopstudio::buildCompilerCommandPlan(q3RelightRequest);
+	if (!q3ExplicitRelightPlan.additionalExpectedOutputPaths.contains(QDir::cleanPath(root.filePath(QStringLiteral("maps/custom_override.relight"))))) {
+		return fail("Expected slopmap3-light -relightout to declare the explicit .relight output.");
 	}
 	slopstudio::CompilerCommandRequest q3ConvertRequest = q3VisRequest;
 	q3ConvertRequest.profileId = QStringLiteral("slopmap3-convert");

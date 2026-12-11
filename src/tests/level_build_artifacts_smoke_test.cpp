@@ -249,6 +249,13 @@ int main(int argc, char** argv) {
 		cli({"publish-prepared", workspace.directory, "--output", output, "--compression", "typo"}, 2);
 		cli({"publish-prepared", workspace.directory, "--output", output, "--expected-output-sha256", "bad"}, 2);
 	}
+	expect(levelBuildArtifactKind(QStringLiteral("game/id1/maps/studio_build.relight"), QStringLiteral("studio_build"), QStringLiteral("quake")) ==
+			   LevelBuildArtifactKind::ExternalLighting &&
+		   levelBuildArtifactKind(QStringLiteral("game/baseq2/maps/studio_build.relight"), QStringLiteral("studio_build"), QStringLiteral("quake2")) ==
+			   LevelBuildArtifactKind::ExternalLighting &&
+		   levelBuildArtifactKind(QStringLiteral("game/baseq3/maps/studio_build.relight"), QStringLiteral("studio_build"), QStringLiteral("quake3")) ==
+			   LevelBuildArtifactKind::ExternalLighting,
+		   "external .relight classified as runtime ExternalLighting across Quake, Quake II and Quake III");
 	expect(verifyLevelBuildWorkspace(workspace, &error), "captured inputs survive builds and publication", error);
 	return ok ? 0 : 1;
 }

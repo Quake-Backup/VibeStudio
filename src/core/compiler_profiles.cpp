@@ -108,6 +108,9 @@ QVector<CompilerArgumentPreset> slopmap2LightPresets()
 		argumentPreset(QStringLiteral("bounce"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Bounce lighting"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Enables bounced (radiosity-style) lighting."), {QStringLiteral("-bounce")}),
 		argumentPreset(QStringLiteral("lit"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Write .lit colour file"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Writes a sibling .lit coloured lighting file next to the BSP."), {QStringLiteral("-lit")}),
 		argumentPreset(QStringLiteral("soft"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Soften lighting"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Applies the post-process softening filter."), {QStringLiteral("-soft")}),
+		argumentPreset(QStringLiteral("relight"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Write external .relight override"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Writes a standalone RLIT v1 .relight lighting override and leaves the target BSP unmodified."), {QStringLiteral("-relight")}),
+		argumentPreset(QStringLiteral("relight-out"), QCoreApplication::translate("SlopStudioCompilerProfiles", "External .relight output path"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Writes the external .relight override to an explicit file path (implies -relight)."), {QStringLiteral("-relight_out")}, true, QCoreApplication::translate("SlopStudioCompilerProfiles", "output.relight")),
+		argumentPreset(QStringLiteral("entfile"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Override light entities"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Reads override worldspawn keys and light entities from an external .ent or .map file."), {QStringLiteral("-entfile")}, true, QCoreApplication::translate("SlopStudioCompilerProfiles", "entities.ent")),
 	};
 }
 
@@ -598,8 +601,10 @@ QVector<CompilerProfileDescriptor> compilerProfileDescriptors()
 			{},
 			true);
 		light.defaultOutputMode = CompilerDefaultOutputMode::InPlace;
-		// "-lit" writes a sibling coloured lighting file (external/compilers/slopmap2/src/light/light.cc).
+		// "-lit" writes a sibling coloured lighting file, and "-relight" writes a
+		// sibling RLIT v1 override without modifying the BSP (external/compilers/slopmap2/src/light/light.cc).
 		light.argumentTriggeredOutputExtensions.insert(QStringLiteral("-lit"), QStringLiteral("lit"));
+		light.argumentTriggeredOutputExtensions.insert(QStringLiteral("-relight"), QStringLiteral("relight"));
 		light.argumentPresets = slopmap2LightPresets();
 		profiles.push_back(light);
 	}
@@ -789,7 +794,14 @@ QVector<CompilerProfileDescriptor> compilerProfileDescriptors()
 			true);
 		light.leadingStageArgument = QStringLiteral("-light");
 		light.defaultOutputMode = CompilerDefaultOutputMode::InPlace;
+		light.argumentTriggeredOutputExtensions.insert(QStringLiteral("-relight"), QStringLiteral("relight"));
 		light.argumentPresets = slopmap3Presets();
+		light.argumentPresets.push_back(argumentPreset(QStringLiteral("relight"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Write external .relight override"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Writes a standalone RLIT v1 .relight lighting override and leaves the target BSP unmodified."), {QStringLiteral("-relight")}));
+		light.argumentPresets.push_back(argumentPreset(QStringLiteral("relight-out"), QCoreApplication::translate("SlopStudioCompilerProfiles", "External .relight output path"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Writes the external .relight override to an explicit file path (implies -relight)."), {QStringLiteral("-relightout")}, true, QCoreApplication::translate("SlopStudioCompilerProfiles", "output.relight")));
+		light.argumentPresets.push_back(argumentPreset(QStringLiteral("entfile"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Override light entities"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Reads override worldspawn keys and light entities from an external .ent or .map file during -relight."), {QStringLiteral("-entfile")}, true, QCoreApplication::translate("SlopStudioCompilerProfiles", "entities.ent")));
+		light.argumentPresets.push_back(argumentPreset(QStringLiteral("deluxemap"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Generate deluxemaps"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Generates average light-direction maps alongside lightmaps."), {QStringLiteral("-deluxemap")}));
+		light.argumentPresets.push_back(argumentPreset(QStringLiteral("hdr"), QCoreApplication::translate("SlopStudioCompilerProfiles", "HDR RGB9E5 lightmaps"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Stores linear HDR RGB9E5 lightmap pages inside the .relight container (requires -relight)."), {QStringLiteral("-hdr")}));
+		light.argumentPresets.push_back(argumentPreset(QStringLiteral("lightmapsize"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Lightmap page size"), QCoreApplication::translate("SlopStudioCompilerProfiles", "Sets the power-of-two lightmap page dimension in pixels."), {QStringLiteral("-lightmapsize")}, true, QCoreApplication::translate("SlopStudioCompilerProfiles", "256")));
 		profiles.push_back(light);
 
 		CompilerProfileDescriptor convert = compilerProfile(
@@ -1533,8 +1545,29 @@ CompilerCommandPlan buildCompilerCommandPlan(const CompilerCommandRequest& reque
 	plan.arguments += plan.profile.trailingArguments;
 
 	const QString artifactBasePath = plan.expectedOutputPath.isEmpty() ? plan.inputPath : plan.expectedOutputPath;
+	QString explicitRelightOutputPath;
+	for (int i = 0; i + 1 < plan.arguments.size(); ++i) {
+		const QString& arg = plan.arguments.at(i);
+		if (arg.compare(QStringLiteral("-relight_out"), Qt::CaseInsensitive) == 0 ||
+			arg.compare(QStringLiteral("-relightout"), Qt::CaseInsensitive) == 0) {
+			const QString rawPath = plan.arguments.at(i + 1).trimmed();
+			if (!rawPath.isEmpty()) {
+				const QFileInfo outInfo(rawPath);
+				explicitRelightOutputPath = outInfo.isAbsolute()
+					? QDir::cleanPath(outInfo.absoluteFilePath())
+					: QDir::cleanPath(QDir(plan.workingDirectory).absoluteFilePath(rawPath));
+			}
+		}
+	}
+	if (!explicitRelightOutputPath.isEmpty() && explicitRelightOutputPath != plan.expectedOutputPath &&
+		!plan.additionalExpectedOutputPaths.contains(explicitRelightOutputPath)) {
+		plan.additionalExpectedOutputPaths << explicitRelightOutputPath;
+	}
 	for (auto it = plan.profile.argumentTriggeredOutputExtensions.cbegin(); it != plan.profile.argumentTriggeredOutputExtensions.cend(); ++it) {
 		if (!argumentsContain(plan.arguments, it.key())) {
+			continue;
+		}
+		if (it.value().compare(QStringLiteral("relight"), Qt::CaseInsensitive) == 0 && !explicitRelightOutputPath.isEmpty()) {
 			continue;
 		}
 		const QString path = siblingPath(artifactBasePath, it.value());

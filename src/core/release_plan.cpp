@@ -192,7 +192,7 @@ QString roleForPath(const QString& virtualPath)
 		return QStringLiteral("map");
 	}
 	if (lower.startsWith(QStringLiteral("maps/"))
-		&& (ext == QStringLiteral("lit") || ext == QStringLiteral("lux") || ext == QStringLiteral("aas") || ext == QStringLiteral("vis")
+		&& (ext == QStringLiteral("lit") || ext == QStringLiteral("lux") || ext == QStringLiteral("relight") || ext == QStringLiteral("aas") || ext == QStringLiteral("vis")
 			|| name.startsWith(QStringLiteral("lm_")))) {
 		return QStringLiteral("map-companion");
 	}

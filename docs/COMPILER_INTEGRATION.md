@@ -97,6 +97,26 @@ stock ericw-tools and NetRadiant Custom q3map2. The first two commands above
 have since passed with SlopMap2 and SlopMap3 (see [Status](#status)); the
 others have not been rerun yet.
 
+## External Relight Overrides (`.relight`)
+
+Both SlopMap2 (`slopmap2-light` / `vmt-light`) and SlopMap3 (`slopmap3` / `q3mapx -light`) support baking full lighting overrides into a standalone `RLIT` v1 `.relight` sidecar file while leaving the target `.bsp` byte-for-byte unmodified (preserving multiplayer checksums and demo playback compatibility).
+
+- **Unified container (`RLIT` v1)**: 128-byte little-endian header binding `bsp_family` (1–14), `bsp_version`, `bsp_file_size`, `bsp_md4_checksum`, `bsp_sha256`, lighting-independent `geom_sha256`, and `face_count` / `vertex_count` / `model_count`, followed by a 4-byte aligned named lump directory (`name[24]`, `offset`, `length`).
+- **SlopMap2 supported BSP formats**: `bsp29`, `bsp2`, `bsp2rmq`, `hexen2`, `hexen2bsp2`, `hexen2bsp2rmq`, `hl` (Half-Life BSP30), `q2bsp` (Quake II IBSP38), and `qbism` (Quake II QBSP38).
+  - Switches: `-relight`, `-relight_out <path>`, `-entfile <path>` / `-lightents <path>`, and `-relight_allow_new_styles` (by default, existing switchable `targetname -> style` assignments are locked to the unmodified BSP).
+  - Emits `LMOFFSET`, `LMSTYLE`/`LMSTYLE16`, `RGBLIGHTING` (plus `LIGHTING` for non-RGB formats unless `-novanilla`), optional `LMSHIFT`, `DECOUPLED_LM`, `LIGHTING_E5BGR9`, `LIGHTINGDIR`, `FACENORMALS`, `LIGHTGRID_OCTREE`/`LIGHTGRIDS`, and `LIGHTING_SETTINGS`.
+  - Inspection and verification: `vmt-bspinfo <file.relight>`, `vmt-bsputil --check-relight <file.relight> <map.bsp>`, and `vmt-bsputil --check-relight-geom <file.relight> <map.bsp>`.
+- **SlopMap3 supported BSP formats**: all writable profiles (`native_write: true`, advertised via `external_relight: true` and the `relight` workflow in `-games`): `IBSP` v46 (`quake3`, `ef`, `nexuiz`, `xonotic`, etc.), `IBSP` v47 17-lump (`wolf`, `et`, `etut`), `IBSP` v47 18-lump (`quakelive`), `RBSP` v1 (`ja`, `jk2`, `sof2`), and `FBSP` v1 (`qfusion`). Read-only recovery profiles (`fakk2`, `alice`, `mohaa`, `q3-ihv`, `q3test44`, `q3test45`) reject `-light -relight`.
+  - Switches: `-relight`, `-relightout <path>` / `-relight_out <path>`, `-entfile <path>` / `-lightents <path>`, and `-hdr` (stores linear HDR RGB9E5 pages in `Q3_LIGHTMAPS_HDR`). Standalone `.bsp` files can be relit without source `.map` or `.srf` files; custom `-lightmapsize` pages are stored directly inside `.relight` without generating shader scripts or loose `.tga` folders.
+  - Emits `Q3_LIGHTMAP_INFO`, `Q3_LIGHTMAPS`, optional `Q3_DELUXEMAPS`, optional `Q3_LIGHTMAPS_HDR`, `Q3_SURFACE_LIGHT`, `Q3_VERTEX_LIGHT`, optional `Q3_VERTEX_NORMALS`, `Q3_LIGHTGRID_INFO`, `Q3_LIGHTGRID`, optional `RBSP_LIGHTARRAY`, and `LIGHTING_SETTINGS`.
+  - Inspection and verification: `q3mapx -inspect [-json] [-game NAME] [-check|-check-geom <map.bsp>] <file.relight>`.
+- **Studio integration**:
+  - `slopmap2-light` and `slopmap3-light` expose `-relight`, `-relight_out`/`-relightout`, `-entfile`, and (`slopmap3-light`) `-hdr`/`-deluxemap`/`-lightmapsize` presets and register `.relight` as an expected output.
+  - Built-in `slopmap2-relight` and `quake3-relight` pipelines accept `.bsp` inputs and run external relighting directly.
+  - Post-run artifact validation checks the `RLIT` v1 container structure, required family lumps, and target BSP SHA-256 match.
+  - Prepared workspaces classify `maps/<name>.relight` as `ExternalLighting` (`external-lighting`) for Quake, Quake II, and Quake III so it publishes into `.pak`/`.pk3` packages; launch staging copies sibling `.relight` files beside the deployed `.bsp`; and the asset/BSP inspectors recognize `.relight` files.
+  - Note: game engine consumption of `.relight` files depends on a client engine that implements the `RLIT` v1 override loader; stock unmodified engines ignore `.relight` files.
+
 The artifacts proof reuses the generated model/draft fixture, adds lightmapped
 materials, and checks external lightmaps plus generated shaders against BSP
 references and PK3 payloads. It verifies overwrite backups, altered-output and
@@ -240,8 +260,8 @@ SlopStudio changes a compiler.
 
 | Compiler | Fork | Branch | Pinned revision | Derived from | Licence |
 |---|---|---|---|---|---|
-| SlopMap2 | [themuffinator/VibeyMapTools](https://github.com/themuffinator/VibeyMapTools) | `main` | `4495049a9e4c1f6deadae3a76b8256614840af35` | [ericw-tools](https://github.com/ericwa/ericw-tools) | GPL-3.0 (`COPYING`) |
-| SlopMap3 | [themuffinator/q3mapx](https://github.com/themuffinator/q3mapx) | `main` | `897524439cb58d2b736bc96b16c231d22dc5ddce` | q3map2 from [NetRadiant Custom](https://github.com/Garux/netradiant-custom), revision `8216133` | GPL-3.0-or-later; imported q3map2 files keep their GPL-2.0-or-later notices |
+| SlopMap2 | [themuffinator/VibeyMapTools](https://github.com/themuffinator/VibeyMapTools) | `main` | `50f6f8f27a1faadfc9e80b07ea2872a0041732da` | [ericw-tools](https://github.com/ericwa/ericw-tools) | GPL-3.0 (`COPYING`) |
+| SlopMap3 | [themuffinator/q3mapx](https://github.com/themuffinator/q3mapx) | `main` | `5bed37fc8dea7ac6391c10b26f687f7dba7194cc` | q3map2 from [NetRadiant Custom](https://github.com/Garux/netradiant-custom), revision `8216133` | GPL-3.0-or-later; imported q3map2 files keep their GPL-2.0-or-later notices |
 
 The two repositories still carry their earlier names, VibeyMapTools and q3mapx.
 `.gitmodules` uses relative URLs (`../VibeyMapTools.git`, `../q3mapx.git`) that

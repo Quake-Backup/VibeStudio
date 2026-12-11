@@ -1,6 +1,7 @@
 #include "core/compiler_artifact_validation.h"
 
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QTemporaryDir>
@@ -235,6 +236,103 @@ int main(int argc, char** argv)
 	const slopstudio::CompilerArtifactValidationReport truncatedReport = slopstudio::validateCompilerArtifacts(manifestForOutput(truncatedPath));
 	if (!truncatedReport.hasErrors() || !containsText(truncatedReport.errors, QStringLiteral("too small"))) {
 		return fail("Expected truncated BSP header error.");
+	}
+
+	// Build a valid RLIT v1 container bound to a target BSP.
+	const auto buildRelightContainer = [](quint32 family, const QByteArray& targetBspBytes, const QVector<QPair<QByteArray, QByteArray>>& lumps) {
+		QByteArray out(128, '\0');
+		out.replace(0, 4, "RLIT");
+		qToLittleEndian<quint32>(1u, reinterpret_cast<uchar*>(out.data() + 4));
+		qToLittleEndian<quint32>(128u, reinterpret_cast<uchar*>(out.data() + 8));
+		qToLittleEndian<quint32>(1u, reinterpret_cast<uchar*>(out.data() + 12));
+		qToLittleEndian<quint32>(family, reinterpret_cast<uchar*>(out.data() + 24));
+		qToLittleEndian<quint64>(static_cast<quint64>(targetBspBytes.size()), reinterpret_cast<uchar*>(out.data() + 32));
+		qToLittleEndian<quint32>(static_cast<quint32>(lumps.size()), reinterpret_cast<uchar*>(out.data() + 52));
+		qToLittleEndian<quint32>(128u, reinterpret_cast<uchar*>(out.data() + 56));
+		const QByteArray sha = QCryptographicHash::hash(targetBspBytes, QCryptographicHash::Sha256);
+		out.replace(64, 32, sha);
+
+		const quint32 tableBytes = static_cast<quint32>(lumps.size()) * 32u;
+		quint32 dataOffset = 128u + tableBytes;
+		QByteArray table(static_cast<qsizetype>(tableBytes), '\0');
+		QByteArray payloads;
+		for (qsizetype i = 0; i < lumps.size(); ++i) {
+			const qsizetype entryOffset = i * 32;
+			const QByteArray name = lumps.at(i).first.left(23);
+			table.replace(entryOffset, name.size(), name);
+			qToLittleEndian<quint32>(dataOffset, reinterpret_cast<uchar*>(table.data() + entryOffset + 24));
+			qToLittleEndian<quint32>(static_cast<quint32>(lumps.at(i).second.size()), reinterpret_cast<uchar*>(table.data() + entryOffset + 28));
+			payloads.append(lumps.at(i).second);
+			dataOffset += static_cast<quint32>(lumps.at(i).second.size());
+			while (dataOffset % 4u != 0u) {
+				payloads.append('\0');
+				++dataOffset;
+			}
+		}
+		out.append(table);
+		out.append(payloads);
+		return out;
+	};
+
+	// Valid SlopMap2 .relight bound to bspxPath; -relight must also suppress BSPX-on-BSP warnings.
+	const QByteArray q1BspBytes = minimalQuakeBsp();
+	const QString relightQ1Path = root.filePath(QStringLiteral("maps/light.relight"));
+	if (!writeFile(relightQ1Path, buildRelightContainer(1u, q1BspBytes, {
+		{"LIGHTING_SETTINGS", "{}"},
+		{"LMOFFSET", QByteArray(4, '\0')},
+		{"RGBLIGHTING", QByteArray(12, '\x20')},
+	}))) {
+		return fail("Expected SlopMap2 .relight fixture.");
+	}
+	slopstudio::CompilerCommandManifest relightQ1Manifest = manifestForOutput(bspxPath, QStringLiteral("slopmap2-light"));
+	relightQ1Manifest.inputPaths = {bspxPath};
+	relightQ1Manifest.expectedOutputPaths << relightQ1Path;
+	relightQ1Manifest.arguments = {QStringLiteral("-relight"), QStringLiteral("-world_units_per_luxel"), QStringLiteral("8")};
+	const slopstudio::CompilerArtifactValidationReport relightQ1Report = slopstudio::validateCompilerArtifacts(relightQ1Manifest);
+	if (relightQ1Report.hasErrors() || relightQ1Report.hasWarnings()) {
+		return fail("Expected valid SlopMap2 .relight with matching target BSP to validate cleanly without BSPX warnings.");
+	}
+
+	// Valid SlopMap3 .relight bound to q3Path (which currently holds q3Entities).
+	const QString relightQ3Path = root.filePath(QStringLiteral("maps/q3.relight"));
+	if (!writeFile(relightQ3Path, buildRelightContainer(10u, q3Entities, {
+		{"LIGHTING_SETTINGS", "{}"},
+		{"Q3_LIGHTMAPS", QByteArray(12, '\x30')},
+		{"Q3_LIGHTMAPS_HDR", QByteArray(16, '\x01')},
+		{"Q3_LIGHTMAP_INFO", QByteArray(24, '\0')},
+		{"Q3_SURFACE_LIGHT", QByteArray(16, '\0')},
+		{"Q3_VERTEX_LIGHT", QByteArray(16, '\0')},
+	}))) {
+		return fail("Expected SlopMap3 .relight fixture.");
+	}
+	slopstudio::CompilerCommandManifest relightQ3Manifest = manifestForOutput(relightQ3Path, QStringLiteral("slopmap3-light"));
+	relightQ3Manifest.engineFamily = QStringLiteral("idTech3");
+	relightQ3Manifest.inputPaths = {q3Path};
+	relightQ3Manifest.arguments = {QStringLiteral("-light"), QStringLiteral("-relight"), QStringLiteral("-hdr")};
+	const slopstudio::CompilerArtifactValidationReport relightQ3Report = slopstudio::validateCompilerArtifacts(relightQ3Manifest);
+	if (relightQ3Report.hasErrors() || relightQ3Report.hasWarnings()) {
+		return fail("Expected valid SlopMap3 .relight with matching target BSP to validate cleanly.");
+	}
+
+	// Mismatched target BSP SHA-256 must fail validation.
+	relightQ3Manifest.inputPaths = {bspxPath};
+	const slopstudio::CompilerArtifactValidationReport mismatchRelightReport = slopstudio::validateCompilerArtifacts(relightQ3Manifest);
+	if (!mismatchRelightReport.hasErrors()) {
+		return fail("Expected .relight bound to a different BSP to fail artifact validation.");
+	}
+
+	// RBSP v1 output under slopmap3-bsp should validate cleanly.
+	const QString rbspPath = root.filePath(QStringLiteral("maps/raven.bsp"));
+	QByteArray rbspBytes(8 + 18 * 8, '\0');
+	rbspBytes.replace(0, 4, "RBSP");
+	qToLittleEndian<qint32>(1, reinterpret_cast<uchar*>(rbspBytes.data() + 4));
+	if (!writeFile(rbspPath, rbspBytes)) {
+		return fail("Expected RBSP fixture.");
+	}
+	slopstudio::CompilerCommandManifest rbspManifest = manifestForOutput(rbspPath, QStringLiteral("slopmap3-bsp"));
+	rbspManifest.engineFamily = QStringLiteral("idTech3");
+	if (slopstudio::validateCompilerArtifacts(rbspManifest).hasErrors() || slopstudio::validateCompilerArtifacts(rbspManifest).hasWarnings()) {
+		return fail("Expected Raven RBSP v1 output to validate cleanly under slopmap3-bsp.");
 	}
 
 	return EXIT_SUCCESS;

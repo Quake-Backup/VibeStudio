@@ -2,6 +2,7 @@
 #include "core/level_doom_nodes.h"
 
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -49,6 +50,8 @@ enum class BspFamily {
 	QbismIbsp,
 	Quake3Ibsp,
 	QuakeLiveIbsp,
+	RavenRbsp,
+	QfusionFbsp,
 };
 
 struct BspHeaderInfo {
@@ -176,6 +179,17 @@ BspHeaderInfo inspectBspHeader(const QByteArray& bytes)
 		info.lumps = readLumps(bytes, 8, version == 46 ? kQ3HeaderLumps : version == 47 ? kQuakeLiveHeaderLumps : kQ2HeaderLumps);
 		info.usesQ2Layout = version != 46 && version != 47;
 		info.usesQ3Layout = version == 46 || version == 47;
+		return info;
+	}
+	if ((ident == "RBSP" || ident == "FBSP") && bytes.size() >= kQuakeLiveHeaderBytes && readI32(bytes, 4) == 1) {
+		const bool isRaven = ident == "RBSP";
+		info.family = isRaven ? BspFamily::RavenRbsp : BspFamily::QfusionFbsp;
+		info.displayName = isRaven
+			? QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Raven RBSP v1")
+			: QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Qfusion FBSP v1");
+		info.headerBytes = kQuakeLiveHeaderBytes;
+		info.lumps = readLumps(bytes, 8, kQuakeLiveHeaderLumps);
+		info.usesQ3Layout = true;
 		return info;
 	}
 	if (ident == "QBSP" && bytes.size() >= kQ2HeaderBytes && readI32(bytes, 4) == 38) {
@@ -320,6 +334,9 @@ QStringList expectedBspxLumps(const CompilerCommandManifest& manifest)
 		return expected;
 	}
 	const QStringList arguments = manifest.arguments;
+	if (containsArgument(arguments, {QStringLiteral("-relight"), QStringLiteral("-relight_out"), QStringLiteral("-relightout")})) {
+		return expected;
+	}
 	if (containsArgument(arguments, {QStringLiteral("-bspxlit"), QStringLiteral("-bspxonly"), QStringLiteral("-bspx"), QStringLiteral("-novanilla")})) {
 		expected << QStringLiteral("RGBLIGHTING");
 	}
@@ -350,7 +367,8 @@ bool outputLooksLikeRequestedFamily(const CompilerCommandManifest& manifest, Bsp
 	const bool idTech3Profile = manifest.engineFamily.compare(QStringLiteral("idTech3"), Qt::CaseInsensitive) == 0
 		|| manifest.profileId.startsWith(QStringLiteral("slopmap3-"), Qt::CaseInsensitive);
 	if (idTech3Profile) {
-		return family == BspFamily::Quake3Ibsp || family == BspFamily::QuakeLiveIbsp;
+		return family == BspFamily::Quake3Ibsp || family == BspFamily::QuakeLiveIbsp ||
+			family == BspFamily::RavenRbsp || family == BspFamily::QfusionFbsp;
 	}
 	const bool slopmap2Profile = manifest.toolId.startsWith(QStringLiteral("slopmap2-"), Qt::CaseInsensitive);
 	if (!slopmap2Profile) {
@@ -458,6 +476,118 @@ void validateBspArtifact(const QString& path, const CompilerCommandManifest& man
 	}
 }
 
+void validateRelightArtifact(const QString& path, const CompilerCommandManifest& manifest, const QByteArray& bytes, CompilerArtifactValidationReport* report)
+{
+	constexpr qsizetype kRelightHeaderBytes = 128;
+	if (bytes.size() < kRelightHeaderBytes || !bytes.startsWith("RLIT")) {
+		addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: %1 does not begin with a valid RLIT v1 external relight header.").arg(nativePath(path)));
+		return;
+	}
+	const quint32 version = readU32(bytes, 4);
+	const quint32 headerSize = readU32(bytes, 8);
+	const quint32 bspFamily = readU32(bytes, 24);
+	const quint64 bspFileSize = qFromLittleEndian<quint64>(reinterpret_cast<const uchar*>(bytes.constData() + 32));
+	const quint32 numLumps = readU32(bytes, 52);
+	const quint32 tableOffset = readU32(bytes, 56);
+	const QByteArray expectedSha256 = bytes.mid(64, 32);
+
+	if (version != 1 || headerSize != static_cast<quint32>(kRelightHeaderBytes)) {
+		addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: %1 uses an unsupported RLIT version (%2) or header size (%3).").arg(nativePath(path)).arg(version).arg(headerSize));
+		return;
+	}
+	if (bspFamily < 1 || bspFamily > 14) {
+		addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: %1 declares an unknown target BSP family (%2).").arg(nativePath(path)).arg(bspFamily));
+		return;
+	}
+	const quint64 tableBytes = static_cast<quint64>(numLumps) * 32u;
+	if (numLumps > 4096 || tableOffset < headerSize || tableOffset > static_cast<quint64>(bytes.size()) ||
+		tableBytes > static_cast<quint64>(bytes.size()) - tableOffset) {
+		addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: %1 has a truncated or out-of-bounds RLIT lump directory.").arg(nativePath(path)));
+		return;
+	}
+
+	QVector<QPair<quint64, quint64>> spans;
+	spans.reserve(static_cast<qsizetype>(numLumps));
+	QStringList lumpNames;
+	const quint64 tableEnd = static_cast<quint64>(tableOffset) + tableBytes;
+	for (quint32 i = 0; i < numLumps; ++i) {
+		const qsizetype entryOffset = static_cast<qsizetype>(tableOffset + static_cast<quint64>(i) * 32u);
+		const QString name = readAsciiName(bytes, entryOffset, 24);
+		const quint32 lumpOffset = readU32(bytes, entryOffset + 24);
+		const quint32 lumpLength = readU32(bytes, entryOffset + 28);
+		if (name.isEmpty()) {
+			addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: RLIT lump %1 in %2 has an empty name.").arg(i).arg(nativePath(path)));
+			return;
+		}
+		if (lumpOffset < tableEnd || lumpOffset > static_cast<quint64>(bytes.size()) ||
+			lumpLength > static_cast<quint64>(bytes.size()) - lumpOffset) {
+			addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: RLIT lump %1 in %2 points outside the file.").arg(name, nativePath(path)));
+			return;
+		}
+		if (lumpNames.contains(name, Qt::CaseSensitive)) {
+			addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: duplicate RLIT lump %1 in %2.").arg(name, nativePath(path)));
+			return;
+		}
+		lumpNames.push_back(name);
+		if (lumpLength > 0) {
+			spans.push_back({static_cast<quint64>(lumpOffset), static_cast<quint64>(lumpOffset) + static_cast<quint64>(lumpLength)});
+		}
+	}
+	std::sort(spans.begin(), spans.end());
+	for (qsizetype i = 1; i < spans.size(); ++i) {
+		if (spans.at(i).first < spans.at(i - 1).second) {
+			addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: %1 contains overlapping RLIT lump payloads.").arg(nativePath(path)));
+			return;
+		}
+	}
+
+	const bool isQ3Family = bspFamily >= 10 && bspFamily <= 14;
+	if (!isQ3Family) {
+		for (const QString& req : {QStringLiteral("LMOFFSET"), QStringLiteral("RGBLIGHTING")}) {
+			if (!lumpNames.contains(req)) {
+				addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: SlopMap2 .relight output %1 is missing required lump %2.").arg(nativePath(path), req));
+			}
+		}
+	} else {
+		for (const QString& req : {QStringLiteral("Q3_LIGHTMAP_INFO"), QStringLiteral("Q3_LIGHTMAPS"), QStringLiteral("Q3_SURFACE_LIGHT"), QStringLiteral("Q3_VERTEX_LIGHT")}) {
+			if (!lumpNames.contains(req)) {
+				addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: SlopMap3 .relight output %1 is missing required lump %2.").arg(nativePath(path), req));
+			}
+		}
+		if (containsArgument(manifest.arguments, {QStringLiteral("-hdr")}) && !lumpNames.contains(QStringLiteral("Q3_LIGHTMAPS_HDR"))) {
+			addWarning(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: -hdr was requested for %1, but Q3_LIGHTMAPS_HDR is absent.").arg(nativePath(path)));
+		}
+		if (containsArgument(manifest.arguments, {QStringLiteral("-deluxe"), QStringLiteral("-deluxemap")}) && !lumpNames.contains(QStringLiteral("Q3_DELUXEMAPS"))) {
+			addWarning(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: deluxemaps were requested for %1, but Q3_DELUXEMAPS is absent.").arg(nativePath(path)));
+		}
+	}
+	if (!lumpNames.contains(QStringLiteral("LIGHTING_SETTINGS"))) {
+		addWarning(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: %1 does not contain a LIGHTING_SETTINGS metadata lump.").arg(nativePath(path)));
+	}
+
+	// Cross-check the bound target BSP fingerprint when an input BSP is available.
+	QString targetBspPath;
+	for (const QString& candidate : manifest.inputPaths) {
+		const QFileInfo candidateInfo(candidate);
+		if (candidateInfo.isFile() && candidateInfo.suffix().compare(QStringLiteral("bsp"), Qt::CaseInsensitive) == 0) {
+			targetBspPath = candidateInfo.absoluteFilePath();
+			break;
+		}
+	}
+	if (!targetBspPath.isEmpty()) {
+		QFile bspFile(targetBspPath);
+		if (bspFile.open(QIODevice::ReadOnly)) {
+			const QByteArray bspBytes = bspFile.readAll();
+			if (static_cast<quint64>(bspBytes.size()) != bspFileSize) {
+				addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: %1 binds a %2-byte BSP, but target %3 is %4 bytes.")
+					.arg(nativePath(path)).arg(bspFileSize).arg(nativePath(targetBspPath)).arg(bspBytes.size()));
+			} else if (QCryptographicHash::hash(bspBytes, QCryptographicHash::Sha256) != expectedSha256) {
+				addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: %1 target BSP SHA-256 does not match %2.").arg(nativePath(path), nativePath(targetBspPath)));
+			}
+		}
+	}
+}
+
 } // namespace
 
 bool CompilerArtifactValidationReport::hasWarnings() const
@@ -518,6 +648,15 @@ CompilerArtifactValidationReport validateCompilerArtifacts(const CompilerCommand
 			for (const auto& error : nodes.errors) { addError(&report, path, error); }
 			for (const auto& warning : nodes.warnings) { addWarning(&report, path, warning); }
 			if (report.cancelled) { break; }
+			continue;
+		}
+		if (info.suffix().compare(QStringLiteral("relight"), Qt::CaseInsensitive) == 0) {
+			QFile relightFile(path);
+			if (!relightFile.open(QIODevice::ReadOnly)) {
+				addWarning(&report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: unable to read .relight output for header checks: %1").arg(nativePath(path)));
+				continue;
+			}
+			validateRelightArtifact(path, manifest, relightFile.readAll(), &report);
 			continue;
 		}
 		if (info.suffix().compare(QStringLiteral("bsp"), Qt::CaseInsensitive) != 0) {

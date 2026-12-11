@@ -166,7 +166,7 @@ bool runDescriptorSmoke()
 {
 	bool ok = true;
 	const QStringList ids = buildPipelineIds();
-	for (const char* expected : {"quake-full", "quake-fast", "quake-bsp-only", "quake3-full", "quake3-bsp-only", "doom-zdbsp", "doom-zokumbsp", "quakec-progs", "quakec-gmqcc"}) {
+	for (const char* expected : {"quake-full", "quake-fast", "quake-bsp-only", "quake3-full", "quake3-bsp-only", "slopmap2-relight", "quake3-relight", "doom-zdbsp", "doom-zokumbsp", "quakec-progs", "quakec-gmqcc"}) {
 		ok &= expect(ids.contains(QString::fromLatin1(expected)), "Expected build pipeline id to be registered.");
 	}
 
@@ -216,6 +216,21 @@ bool runDescriptorSmoke()
 	ok &= expect(buildPipelineIdsForInput(QStringLiteral("/tmp/example.map")).contains(QStringLiteral("quake-full")), "A .map source should offer the Quake pipelines.");
 	ok &= expect(!buildPipelineIdsForInput(QStringLiteral("/tmp/example.map")).contains(QStringLiteral("doom-zdbsp")), "A .map source should not offer the Doom pipelines.");
 	ok &= expect(buildPipelineIdsForInput(QStringLiteral("/tmp/example.wad")).contains(QStringLiteral("doom-zdbsp")), "A .wad source should offer the Doom pipelines.");
+	ok &= expect(buildPipelineIdsForInput(QStringLiteral("/tmp/example.bsp")).contains(QStringLiteral("slopmap2-relight"))
+		&& buildPipelineIdsForInput(QStringLiteral("/tmp/example.bsp")).contains(QStringLiteral("quake3-relight")),
+		"A .bsp source should offer both external relight pipelines.");
+	BuildPipelineDescriptor sm2Relight;
+	ok &= expect(buildPipelineForId(QStringLiteral("slopmap2-relight"), &sm2Relight)
+		&& sm2Relight.stages.size() == 1
+		&& sm2Relight.stages.at(0).profileId == QStringLiteral("slopmap2-light")
+		&& sm2Relight.stages.at(0).extraArguments.contains(QStringLiteral("-relight")),
+		"slopmap2-relight pipeline should run slopmap2-light -relight.");
+	BuildPipelineDescriptor q3Relight;
+	ok &= expect(buildPipelineForId(QStringLiteral("quake3-relight"), &q3Relight)
+		&& q3Relight.stages.size() == 1
+		&& q3Relight.stages.at(0).profileId == QStringLiteral("slopmap3-light")
+		&& q3Relight.stages.at(0).extraArguments.contains(QStringLiteral("-relight")),
+		"quake3-relight pipeline should run slopmap3-light -relight.");
 	ok &= expect(!buildPipelineForId(QStringLiteral("nope-not-a-pipeline")), "Unknown pipeline ids should not resolve.");
 	return ok;
 }
@@ -716,11 +731,12 @@ bool runDeploySmoke(const QDir& root)
 	QDir().mkpath(buildDir);
 	const QString bsp = QDir(buildDir).filePath(QStringLiteral("arena.bsp"));
 	const QString lit = QDir(buildDir).filePath(QStringLiteral("arena.lit"));
-	if (!writeFile(bsp, QByteArrayLiteral("BSP29 fixture")) || !writeFile(lit, QByteArrayLiteral("QLIT fixture"))) {
+	const QString relight = QDir(buildDir).filePath(QStringLiteral("arena.relight"));
+	if (!writeFile(bsp, QByteArrayLiteral("BSP29 fixture")) || !writeFile(lit, QByteArrayLiteral("QLIT fixture")) || !writeFile(relight, QByteArrayLiteral("RLIT fixture"))) {
 		return expect(false, "Failed to write the deploy fixtures.");
 	}
 	// Built a minute ago, so a copy made now is plainly newer (the plan judges by size and time).
-	for (const QString& path : {bsp, lit}) {
+	for (const QString& path : {bsp, lit, relight}) {
 		QFile file(path);
 		if (!file.open(QIODevice::ReadWrite) || !file.setFileTime(QDateTime::currentDateTimeUtc().addSecs(-60), QFileDevice::FileModificationTime)) {
 			return expect(false, "Failed to date the deploy fixtures.");
@@ -746,14 +762,15 @@ bool runDeploySmoke(const QDir& root)
 	quake.readOnly = false;
 	const GameMapDeployPlan plan = planGameMapDeploy(quake, QString(), bsp);
 	ok &= expect(plan.runnable() && !plan.upToDate(), "A writable installation should accept a new map.");
-	ok &= expect(plan.files.size() == 2, "The .lit beside the BSP should travel with it.");
+	ok &= expect(plan.files.size() == 3, "The .lit and .relight beside the BSP should travel with it.");
 	QStringList written;
 	QString error;
 	ok &= expect(deployGameMap(plan, &written, &error), "The copy should succeed.");
-	ok &= expect(written.size() == 2, "Both files should be written.");
+	ok &= expect(written.size() == 3, "All three files should be written.");
 	const QString deployedBsp = QDir(gameRoot).filePath(QStringLiteral("id1/maps/arena.bsp"));
 	ok &= expect(readAll(deployedBsp) == QByteArrayLiteral("BSP29 fixture"), "The copied BSP should match the build.");
 	ok &= expect(readAll(QDir(gameRoot).filePath(QStringLiteral("id1/maps/arena.lit"))) == QByteArrayLiteral("QLIT fixture"), "The copied .lit should match the build.");
+	ok &= expect(readAll(QDir(gameRoot).filePath(QStringLiteral("id1/maps/arena.relight"))) == QByteArrayLiteral("RLIT fixture"), "The copied .relight should match the build.");
 
 	const GameMapDeployPlan again = planGameMapDeploy(quake, QString(), bsp);
 	ok &= expect(again.upToDate(), "A second plan should see the copied files as up to date.");
@@ -786,7 +803,7 @@ bool runDeploySmoke(const QDir& root)
 	ok &= expect(!missing.runnable() && !missing.errors.isEmpty(), "A map that was not built yet cannot be copied.");
 
 	const QJsonObject json = gameMapDeployPlanJson(plan);
-	ok &= expect(json.value(QStringLiteral("files")).toArray().size() == 2 && json.value(QStringLiteral("gameDirectory")).toString() == QStringLiteral("id1"),
+	ok &= expect(json.value(QStringLiteral("files")).toArray().size() == 3 && json.value(QStringLiteral("gameDirectory")).toString() == QStringLiteral("id1"),
 		"The copy plan JSON should carry the files and the game folder.");
 	ok &= expect(gameMapDeployPlanText(plan).contains(QStringLiteral("arena.bsp")), "The copy plan text should name the map.");
 

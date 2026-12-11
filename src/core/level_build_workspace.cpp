@@ -796,10 +796,17 @@ bool configureLevelBuildPipeline(const LevelBuildWorkspace& workspace, BuildPipe
 									"2psb",
 									"bspxlit",
 									"bspxlux",
+									"bspxhdr",
+									"wrnormals",
+									"lightgrid",
+									"world_units_per_luxel",
+									"relight",
+									"relight_allow_new_styles",
 									"noambient",
 									"lowpriority"};
 	const QSet<QString> requiredValues{"threads",	 "subdivide", "maxedges",  "scale",		"bouncescale", "light", "gate", "gamma",
-									   "anglescale", "dirtdepth", "dirtangle", "dirtscale", "minlight",	   "range", "dist"};
+									   "anglescale", "dirtdepth", "dirtangle", "dirtscale", "minlight",	   "range", "dist",
+									   "world_units_per_luxel"};
 	const QSet<QString> optionalValues{"soft", "bounce"};
 	const QSet<QString> optionalBooleans{"phong", "litwater", "transwater", "notranswater", "dirt", "lowpriority"};
 	const QRegularExpression numericValue(QStringLiteral("^-?[0-9]+(?:\\.[0-9]+)?$"));
@@ -840,7 +847,7 @@ bool configureLevelBuildPipeline(const LevelBuildWorkspace& workspace, BuildPipe
 			bool conflict = false;
 			if (workspace.target == QStringLiteral("quake3")) {
 				conflict = arg.startsWith(QStringLiteral("-fs_"), Qt::CaseInsensitive) ||
-						   QStringList{"-game", "-lightmapdir", "-tempname", "-rename"}.contains(arg.toLower());
+						   QStringList{"-game", "-lightmapdir", "-tempname", "-rename", "-relightout", "-relight_out", "-entfile", "-lightents"}.contains(arg.toLower());
 			} else {
 				const auto flag = arg.mid(1).toLower();
 				conflict = !arg.startsWith('-') || !scalarFlags.contains(flag);
