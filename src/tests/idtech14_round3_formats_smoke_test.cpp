@@ -18,6 +18,7 @@
 #include "core/bsp_decompiler.h"
 #include "core/bsp_inspect.h"
 #include "core/bsp_tools.h"
+#include "core/deflate.h"
 #include "core/idtech4_proc.h"
 #include "core/idtech_assets.h"
 #include "core/idtech_image.h"
@@ -345,7 +346,7 @@ int main(int argc, char** argv)
 		const IdTechAssetInspection rLit2 = inspectIdTechAssetBytes(QStringLiteral("maps/e1m1.lit"), lit2);
 		check(rLit2.recognized && rLit2.summary.contains(QStringLiteral("HDR")), "QLIT v2 HDR recognized");
 
-		// Unified RLIT v1 external relight override (40-byte lump directory + all optional lumps)
+		// Unified future-proof RLIT v1.0 external relight override (192-byte header, 72-byte lump directory, CRC-32)
 		const QByteArray entLightsJson = QByteArrayLiteral(
 			R"({"schema":"slopstudio.relight.entity-lights","schema_version":1,"worldspawn":{},"lights":[{"kind":"point"}],"models":[{"model_index":1}],"entities":[]})");
 		const QByteArray lightstylesJson = QByteArrayLiteral(
@@ -370,43 +371,61 @@ int main(int argc, char** argv)
 			{"REFLECTION_PROBES", probesJson},
 			{"METADATA", metaJson},
 		};
-		const quint32 tableBytes = static_cast<quint32>(rlLumps.size()) * 40u;
-		QByteArray relight(128 + static_cast<qsizetype>(tableBytes), '\0');
+		const quint64 tableBytes = static_cast<quint64>(rlLumps.size()) * 72u;
+		QByteArray relight(192 + static_cast<qsizetype>(tableBytes), '\0');
 		std::memcpy(relight.data(), "RLIT", 4);
-		qToLittleEndian<quint32>(1, relight.data() + 4);
-		qToLittleEndian<quint32>(128, relight.data() + 8);
-		qToLittleEndian<quint32>(0x07u | (1u << 8) | (1u << 9) | (1u << 10) | (1u << 11) | (1u << 12) | (1u << 13) | (1u << 14) | (1u << 15) | (1u << 16) | (1u << 17), relight.data() + 12);
-		qToLittleEndian<qint32>(38, relight.data() + 20);
-		qToLittleEndian<quint32>(8, relight.data() + 24); // q2_ibsp38
-		qToLittleEndian<quint32>(0x12345678u, relight.data() + 28);
-		qToLittleEndian<quint64>(4096, relight.data() + 32);
-		qToLittleEndian<quint32>(42, relight.data() + 40);
-		qToLittleEndian<quint32>(128, relight.data() + 44);
-		qToLittleEndian<quint32>(2, relight.data() + 48);
-		qToLittleEndian<quint32>(static_cast<quint32>(rlLumps.size()), relight.data() + 52);
-		qToLittleEndian<quint32>(128, relight.data() + 56);
-		quint32 cursor = 128u + tableBytes;
+		qToLittleEndian<quint16>(1u, relight.data() + 4);
+		qToLittleEndian<quint16>(0u, relight.data() + 6);
+		qToLittleEndian<quint16>(1u, relight.data() + 8);
+		qToLittleEndian<quint16>(0u, relight.data() + 10);
+		qToLittleEndian<quint32>(192u, relight.data() + 12);
+		qToLittleEndian<quint32>(72u, relight.data() + 16);
+		qToLittleEndian<quint32>(static_cast<quint32>(rlLumps.size()), relight.data() + 20);
+		qToLittleEndian<quint64>(192u, relight.data() + 24);
+		const quint64 allFeatureFlags = 0x07ULL | (1ULL << 8) | (1ULL << 9) | (1ULL << 10) | (1ULL << 11) |
+			(1ULL << 12) | (1ULL << 13) | (1ULL << 14) | (1ULL << 15) | (1ULL << 16) | (1ULL << 17);
+		qToLittleEndian<quint64>(allFeatureFlags, relight.data() + 40);
+		qToLittleEndian<quint64>(0ULL, relight.data() + 48);
+		std::memcpy(relight.data() + 56, "IBSP", 4);
+		qToLittleEndian<qint32>(38, relight.data() + 60);
+		qToLittleEndian<quint32>(8u, relight.data() + 64); // q2_ibsp38
+		qToLittleEndian<quint32>(0x12345678u, relight.data() + 68);
+		qToLittleEndian<quint64>(4096u, relight.data() + 72);
+		qToLittleEndian<quint32>(42u, relight.data() + 80);
+		qToLittleEndian<quint32>(128u, relight.data() + 84);
+		qToLittleEndian<quint32>(2u, relight.data() + 88);
+		std::memcpy(relight.data() + 160, "slopmap2", 8);
+		quint64 cursor = 192u + tableBytes;
 		for (qsizetype idx = 0; idx < rlLumps.size(); ++idx) {
-			const qsizetype eofs = 128 + idx * 40;
+			const qsizetype eofs = 192 + idx * 72;
 			const QByteArray& lname = rlLumps.at(idx).first;
 			const QByteArray& ldata = rlLumps.at(idx).second;
 			std::memcpy(relight.data() + eofs, lname.constData(), static_cast<size_t>(lname.size()));
-			qToLittleEndian<quint32>(cursor, relight.data() + eofs + 24);
-			qToLittleEndian<quint32>(static_cast<quint32>(ldata.size()), relight.data() + eofs + 28);
-			qToLittleEndian<quint32>(static_cast<quint32>(ldata.size()), relight.data() + eofs + 32);
-			qToLittleEndian<quint32>(0u, relight.data() + eofs + 36);
+			qToLittleEndian<quint64>(cursor, relight.data() + eofs + 32);
+			qToLittleEndian<quint64>(static_cast<quint64>(ldata.size()), relight.data() + eofs + 40);
+			qToLittleEndian<quint64>(static_cast<quint64>(ldata.size()), relight.data() + eofs + 48);
+			qToLittleEndian<quint32>(0u, relight.data() + eofs + 56);
+			qToLittleEndian<quint32>(crc32Bytes(ldata), relight.data() + eofs + 60);
+			qToLittleEndian<quint16>(1u, relight.data() + eofs + 64);
+			qToLittleEndian<quint16>(1u, relight.data() + eofs + 66);
 			relight.append(ldata);
-			cursor += static_cast<quint32>(ldata.size());
-			while (cursor % 4u != 0u) {
+			cursor += static_cast<quint64>(ldata.size());
+			while (cursor % 8u != 0u) {
 				relight.append('\0');
 				++cursor;
 			}
 		}
+		qToLittleEndian<quint64>(cursor, relight.data() + 32);
+		qToLittleEndian<quint32>(0u, relight.data() + 92);
+		qToLittleEndian<quint32>(crc32View(QByteArrayView(relight.constData(), 192), 0u), relight.data() + 92);
+
 		const IdTechAssetInspection rRelight = inspectIdTechAssetBytes(QStringLiteral("maps/base1.relight"), relight);
 		const QString relightDetails = rRelight.detailLines.join(QLatin1Char('\n'));
 		check(rRelight.recognized && rRelight.formatId == QStringLiteral("relight")
+			&& rRelight.summary.contains(QStringLiteral("RLIT v1.0"))
 			&& rRelight.summary.contains(QStringLiteral("q2_ibsp38"))
 			&& rRelight.summary.contains(QStringLiteral("42 faces"))
+			&& relightDetails.contains(QStringLiteral("Creator: slopmap2"))
 			&& relightDetails.contains(QStringLiteral("entity-lighting"))
 			&& relightDetails.contains(QStringLiteral("lightstyles"))
 			&& relightDetails.contains(QStringLiteral("hdr-lightgrid"))
@@ -424,16 +443,23 @@ int main(int argc, char** argv)
 			&& relightDetails.contains(QStringLiteral("1 material(s), 1 mover rule(s)"))
 			&& relightDetails.contains(QStringLiteral("1 probe(s)"))
 			&& relightDetails.contains(QStringLiteral("variant=dusk")),
-			"RLIT v1 external relight with all optional lumps recognized");
+			"RLIT v1.0 external relight with all optional lumps recognized");
 		// Sampled package preview (header + lump directory in sample, payload beyond sample within totalBytes)
-		QByteArray relightSample = relight.left(128 + 40);
-		qToLittleEndian<quint32>(1u, relightSample.data() + 52);
-		qToLittleEndian<quint32>(65536u, relightSample.data() + 128 + 24);
-		qToLittleEndian<quint32>(32768u, relightSample.data() + 128 + 28);
-		qToLittleEndian<quint32>(32768u, relightSample.data() + 128 + 32);
-		qToLittleEndian<quint32>(0u, relightSample.data() + 128 + 36);
+		QByteArray relightSample = relight.left(192 + 72);
+		qToLittleEndian<quint32>(1u, relightSample.data() + 20);
+		qToLittleEndian<quint64>(131072u, relightSample.data() + 32);
+		qToLittleEndian<quint32>(0u, relightSample.data() + 92);
+		qToLittleEndian<quint32>(crc32View(QByteArrayView(relightSample.constData(), 192), 0u), relightSample.data() + 92);
+		qToLittleEndian<quint64>(65536u, relightSample.data() + 192 + 32);
+		qToLittleEndian<quint64>(32768u, relightSample.data() + 192 + 40);
+		qToLittleEndian<quint64>(32768u, relightSample.data() + 192 + 48);
+		qToLittleEndian<quint32>(0u, relightSample.data() + 192 + 56);
 		const IdTechAssetInspection rRelightSample = inspectIdTechAssetBytes(QStringLiteral("maps/large.relight"), relightSample, 131072u);
-		check(rRelightSample.recognized && rRelightSample.formatId == QStringLiteral("relight"), "RLIT v1 sampled large preview recognized");
+		check(rRelightSample.recognized && rRelightSample.formatId == QStringLiteral("relight"), "RLIT v1.0 sampled large preview recognized");
+		// Corrupted header CRC-32 must be rejected.
+		QByteArray badHeaderRelight = relight;
+		badHeaderRelight[176] = static_cast<char>(badHeaderRelight[176] ^ 0x01);
+		check(!inspectIdTechAssetBytes(QStringLiteral("maps/badcrc.relight"), badHeaderRelight).recognized, "corrupted RLIT header CRC-32 rejected");
 		check(!inspectIdTechAssetBytes(QStringLiteral("maps/bad.relight"), relight.left(100)).recognized, "truncated RLIT rejected");
 
 		// DeHackEd / BEX

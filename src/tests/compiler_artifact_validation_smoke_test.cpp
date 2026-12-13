@@ -239,28 +239,33 @@ int main(int argc, char** argv)
 		return fail("Expected truncated BSP header error.");
 	}
 
-	// Build a valid RLIT v1 container bound to a target BSP (40-byte lump directory, optional zlib compression).
-	const auto buildRelightContainer = [](quint32 family, const QByteArray& targetBspBytes, const QVector<QPair<QByteArray, QByteArray>>& lumps, quint32 flags = 1u, quint32 modelCount = 2u, bool compressLumps = false) {
-		QByteArray out(128, '\0');
+	// Build a valid future-proof RLIT v1.0 container bound to a target BSP (192-byte header, 72-byte lump directory, CRC-32, optional zlib).
+	const auto buildRelightContainer = [](quint32 family, const QByteArray& targetBspBytes, const QVector<QPair<QByteArray, QByteArray>>& lumps, quint64 flags = 1ULL, quint32 modelCount = 2u, bool compressLumps = false, quint16 versionMinor = 0u, quint16 minReaderMinor = 0u, quint32 headerBytes = 192u, quint32 entryBytes = 72u, quint64 requiredFeatures = 0ULL) {
+		QByteArray out(static_cast<qsizetype>(headerBytes), '\0');
 		out.replace(0, 4, "RLIT");
-		qToLittleEndian<quint32>(1u, reinterpret_cast<uchar*>(out.data() + 4));
-		qToLittleEndian<quint32>(128u, reinterpret_cast<uchar*>(out.data() + 8));
-		qToLittleEndian<quint32>(family, reinterpret_cast<uchar*>(out.data() + 24));
-		qToLittleEndian<quint64>(static_cast<quint64>(targetBspBytes.size()), reinterpret_cast<uchar*>(out.data() + 32));
-		qToLittleEndian<quint32>(modelCount, reinterpret_cast<uchar*>(out.data() + 48));
-		qToLittleEndian<quint32>(static_cast<quint32>(lumps.size()), reinterpret_cast<uchar*>(out.data() + 52));
-		qToLittleEndian<quint32>(128u, reinterpret_cast<uchar*>(out.data() + 56));
+		qToLittleEndian<quint16>(1u, reinterpret_cast<uchar*>(out.data() + 4));
+		qToLittleEndian<quint16>(versionMinor, reinterpret_cast<uchar*>(out.data() + 6));
+		qToLittleEndian<quint16>(1u, reinterpret_cast<uchar*>(out.data() + 8));
+		qToLittleEndian<quint16>(minReaderMinor, reinterpret_cast<uchar*>(out.data() + 10));
+		qToLittleEndian<quint32>(headerBytes, reinterpret_cast<uchar*>(out.data() + 12));
+		qToLittleEndian<quint32>(entryBytes, reinterpret_cast<uchar*>(out.data() + 16));
+		qToLittleEndian<quint32>(static_cast<quint32>(lumps.size()), reinterpret_cast<uchar*>(out.data() + 20));
+		qToLittleEndian<quint64>(static_cast<quint64>(headerBytes), reinterpret_cast<uchar*>(out.data() + 24));
+		qToLittleEndian<quint32>(family, reinterpret_cast<uchar*>(out.data() + 64));
+		qToLittleEndian<quint64>(static_cast<quint64>(targetBspBytes.size()), reinterpret_cast<uchar*>(out.data() + 72));
+		qToLittleEndian<quint32>(modelCount, reinterpret_cast<uchar*>(out.data() + 88));
 		const QByteArray sha = QCryptographicHash::hash(targetBspBytes, QCryptographicHash::Sha256);
-		out.replace(64, 32, sha);
+		out.replace(96, 32, sha);
+		out.replace(160, 8, "sloptest");
 
-		const quint32 tableBytes = static_cast<quint32>(lumps.size()) * 40u;
-		quint32 dataOffset = 128u + tableBytes;
+		const quint64 tableBytes = static_cast<quint64>(lumps.size()) * static_cast<quint64>(entryBytes);
+		quint64 dataOffset = static_cast<quint64>(headerBytes) + tableBytes;
 		QByteArray table(static_cast<qsizetype>(tableBytes), '\0');
 		QByteArray payloads;
 		bool anyCompressed = false;
 		for (qsizetype i = 0; i < lumps.size(); ++i) {
-			const qsizetype entryOffset = i * 40;
-			const QByteArray name = lumps.at(i).first.left(23);
+			const qsizetype entryOffset = i * static_cast<qsizetype>(entryBytes);
+			const QByteArray name = lumps.at(i).first.left(31);
 			const QByteArray& raw = lumps.at(i).second;
 			QByteArray stored = raw;
 			quint32 lumpFlags = 0u;
@@ -279,21 +284,30 @@ int main(int argc, char** argv)
 				anyCompressed = true;
 			}
 			table.replace(entryOffset, name.size(), name);
-			qToLittleEndian<quint32>(dataOffset, reinterpret_cast<uchar*>(table.data() + entryOffset + 24));
-			qToLittleEndian<quint32>(static_cast<quint32>(stored.size()), reinterpret_cast<uchar*>(table.data() + entryOffset + 28));
-			qToLittleEndian<quint32>(static_cast<quint32>(raw.size()), reinterpret_cast<uchar*>(table.data() + entryOffset + 32));
-			qToLittleEndian<quint32>(lumpFlags, reinterpret_cast<uchar*>(table.data() + entryOffset + 36));
+			qToLittleEndian<quint64>(dataOffset, reinterpret_cast<uchar*>(table.data() + entryOffset + 32));
+			qToLittleEndian<quint64>(static_cast<quint64>(stored.size()), reinterpret_cast<uchar*>(table.data() + entryOffset + 40));
+			qToLittleEndian<quint64>(static_cast<quint64>(raw.size()), reinterpret_cast<uchar*>(table.data() + entryOffset + 48));
+			qToLittleEndian<quint32>(lumpFlags, reinterpret_cast<uchar*>(table.data() + entryOffset + 56));
+			qToLittleEndian<quint32>(slopstudio::crc32Bytes(raw), reinterpret_cast<uchar*>(table.data() + entryOffset + 60));
+			qToLittleEndian<quint16>(1u, reinterpret_cast<uchar*>(table.data() + entryOffset + 64));
+			qToLittleEndian<quint16>(1u, reinterpret_cast<uchar*>(table.data() + entryOffset + 66));
 			payloads.append(stored);
-			dataOffset += static_cast<quint32>(stored.size());
-			while (dataOffset % 4u != 0u) {
+			dataOffset += static_cast<quint64>(stored.size());
+			while (dataOffset % 8u != 0u) {
 				payloads.append('\0');
 				++dataOffset;
 			}
 		}
 		if (anyCompressed) {
-			flags |= (1u << 18);
+			flags |= (1ULL << 18);
+			requiredFeatures |= (1ULL << 0);
 		}
-		qToLittleEndian<quint32>(flags, reinterpret_cast<uchar*>(out.data() + 12));
+		qToLittleEndian<quint64>(dataOffset, reinterpret_cast<uchar*>(out.data() + 32));
+		qToLittleEndian<quint64>(flags, reinterpret_cast<uchar*>(out.data() + 40));
+		qToLittleEndian<quint64>(requiredFeatures, reinterpret_cast<uchar*>(out.data() + 48));
+		qToLittleEndian<quint32>(0u, reinterpret_cast<uchar*>(out.data() + 92));
+		const quint32 hdrCrc = slopstudio::crc32View(QByteArrayView(out.constData(), static_cast<qsizetype>(headerBytes)), 0u);
+		qToLittleEndian<quint32>(hdrCrc, reinterpret_cast<uchar*>(out.data() + 92));
 		out.append(table);
 		out.append(payloads);
 		return out;
@@ -426,6 +440,69 @@ int main(int argc, char** argv)
 	badMoverManifest.arguments = {QStringLiteral("-relight")};
 	if (!slopstudio::validateCompilerArtifacts(badMoverManifest).hasErrors()) {
 		return fail("Expected SURFACE_MATERIALS with out-of-range mover model_index to fail validation.");
+	}
+
+	// Forward-compatible RLIT v1.2 container (extended 224-byte header, 88-byte lump entries, unknown advisory flag bit 40)
+	// MUST validate cleanly on a v1.0 validator.
+	const QString relightV12Path = root.filePath(QStringLiteral("maps/future_v12.relight"));
+	const QByteArray v12Bytes = buildRelightContainer(1u, q1BspBytes, {
+		{"FUTURE_GI_DATA", QByteArray(16, '\x5a')},
+		{"LIGHTING_SETTINGS", "{}"},
+		{"LMOFFSET", QByteArray(4, '\0')},
+		{"RGBLIGHTING", QByteArray(12, '\x20')},
+	}, (1ULL << 0) | (1ULL << 40), 2u, false, 2u, 0u, 224u, 88u, 0ULL);
+	if (!writeFile(relightV12Path, v12Bytes)) {
+		return fail("Expected forward-compatible RLIT v1.2 fixture.");
+	}
+	slopstudio::CompilerCommandManifest v12Manifest = manifestForOutput(relightV12Path, QStringLiteral("slopmap2-light"));
+	v12Manifest.inputPaths = {bspxPath};
+	v12Manifest.arguments = {QStringLiteral("-relight")};
+	const slopstudio::CompilerArtifactValidationReport v12Report = slopstudio::validateCompilerArtifacts(v12Manifest);
+	if (v12Report.hasErrors() || v12Report.hasWarnings()) {
+		return fail("Expected forward-compatible RLIT v1.2 container to validate cleanly.");
+	}
+
+	// Corrupted payload byte (CRC-32 mismatch) MUST fail validation (RGBLIGHTING is 12 bytes + 4 bytes 8-byte alignment pad).
+	const QString badCrcPath = root.filePath(QStringLiteral("maps/badcrc.relight"));
+	QByteArray badCrcBytes = v12Bytes;
+	badCrcBytes[badCrcBytes.size() - 8] = static_cast<char>(badCrcBytes[badCrcBytes.size() - 8] ^ 0x01);
+	if (!writeFile(badCrcPath, badCrcBytes)) {
+		return fail("Expected bad CRC RLIT fixture.");
+	}
+	slopstudio::CompilerCommandManifest badCrcManifest = manifestForOutput(badCrcPath, QStringLiteral("slopmap2-light"));
+	badCrcManifest.inputPaths = {bspxPath};
+	badCrcManifest.arguments = {QStringLiteral("-relight")};
+	if (!slopstudio::validateCompilerArtifacts(badCrcManifest).hasErrors()) {
+		return fail("Expected corrupted payload CRC-32 RLIT file to fail validation.");
+	}
+
+	// Incompatible min_reader_minor (v1.1) and unknown required_features bit MUST fail validation.
+	const QString badMinReaderPath = root.filePath(QStringLiteral("maps/minreader11.relight"));
+	if (!writeFile(badMinReaderPath, buildRelightContainer(1u, q1BspBytes, {
+		{"LMOFFSET", QByteArray(4, '\0')},
+		{"RGBLIGHTING", QByteArray(12, '\x20')},
+	}, 1ULL, 2u, false, 1u, 1u))) {
+		return fail("Expected min_reader 1.1 fixture.");
+	}
+	slopstudio::CompilerCommandManifest badMinReaderManifest = manifestForOutput(badMinReaderPath, QStringLiteral("slopmap2-light"));
+	badMinReaderManifest.inputPaths = {bspxPath};
+	badMinReaderManifest.arguments = {QStringLiteral("-relight")};
+	if (!slopstudio::validateCompilerArtifacts(badMinReaderManifest).hasErrors()) {
+		return fail("Expected RLIT file requiring reader v1.1 to fail validation.");
+	}
+
+	const QString badReqFeatPath = root.filePath(QStringLiteral("maps/badreqfeat.relight"));
+	if (!writeFile(badReqFeatPath, buildRelightContainer(1u, q1BspBytes, {
+		{"LMOFFSET", QByteArray(4, '\0')},
+		{"RGBLIGHTING", QByteArray(12, '\x20')},
+	}, 1ULL, 2u, false, 0u, 0u, 192u, 72u, (1ULL << 5)))) {
+		return fail("Expected unknown required_features fixture.");
+	}
+	slopstudio::CompilerCommandManifest badReqFeatManifest = manifestForOutput(badReqFeatPath, QStringLiteral("slopmap2-light"));
+	badReqFeatManifest.inputPaths = {bspxPath};
+	badReqFeatManifest.arguments = {QStringLiteral("-relight")};
+	if (!slopstudio::validateCompilerArtifacts(badReqFeatManifest).hasErrors()) {
+		return fail("Expected RLIT file with unknown required_features bit to fail validation.");
 	}
 
 	// RBSP v1 output under slopmap3-bsp should validate cleanly.

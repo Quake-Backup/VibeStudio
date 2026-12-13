@@ -1165,66 +1165,110 @@ QString relightFamilyDisplayName(quint32 family)
 IdTechAssetInspection inspectRelight(const QByteArray& bytes, quint64 totalBytes)
 {
 	IdTechAssetInspection out;
-	if (bytes.size() < 128 || !bytes.startsWith("RLIT")) { return out; }
-	const quint64 effectiveTotal = std::max<quint64>(totalBytes, static_cast<quint64>(bytes.size()));
-	quint32 version = 0, headerSize = 0, flags = 0, bspFamily = 0, md4 = 0;
-	quint32 faceCount = 0, vertexCount = 0, modelCount = 0, numLumps = 0, tableOffset = 0;
-	qint32 bspVersion = 0;
-	readU32Le(bytes, 4, &version);
-	readU32Le(bytes, 8, &headerSize);
-	readU32Le(bytes, 12, &flags);
-	readI32Le(bytes, 20, &bspVersion);
-	readU32Le(bytes, 24, &bspFamily);
-	readU32Le(bytes, 28, &md4);
-	const quint64 bspFileSize = qFromLittleEndian<quint64>(reinterpret_cast<const uchar*>(bytes.constData() + 32));
-	readU32Le(bytes, 40, &faceCount);
-	readU32Le(bytes, 44, &vertexCount);
-	readU32Le(bytes, 48, &modelCount);
-	readU32Le(bytes, 52, &numLumps);
-	readU32Le(bytes, 56, &tableOffset);
-	if (version != 1 || headerSize != 128 || numLumps > 4096) { return out; }
-	constexpr quint64 kRelightLumpEntryBytes = 40u;
-	constexpr quint32 kRelightCompressionMask = 0x0fu;
+	constexpr quint32 kRelightMinHeaderBytes = 192u;
+	constexpr quint32 kRelightMinEntryBytes = 72u;
+	constexpr quint16 kRelightSupportedMajor = 1u;
+	constexpr quint16 kRelightSupportedMinor = 0u;
+	constexpr quint64 kRelightReqZlib = 1ULL << 0;
+	constexpr quint64 kRelightSupportedReqFeatures = kRelightReqZlib;
+	constexpr quint32 kRelightCompressionMask = 0x000000ffu;
 	constexpr quint32 kRelightCompressionZlib = 1u;
-	constexpr quint32 kRelightMaxUncompressed = 512u * 1024u * 1024u;
-	const quint64 tableBytes = static_cast<quint64>(numLumps) * kRelightLumpEntryBytes;
-	if (tableOffset < headerSize || tableOffset > static_cast<quint64>(bytes.size()) ||
+	constexpr quint32 kRelightLumpCriticalMask = 0x0000ff00u;
+	constexpr quint32 kRelightLumpRequiredBit = 1u << 8;
+	constexpr quint64 kRelightMaxUncompressed = 512ULL * 1024ULL * 1024ULL;
+
+	if (bytes.size() < static_cast<qsizetype>(kRelightMinHeaderBytes) || !bytes.startsWith("RLIT")) { return out; }
+	const quint64 effectiveTotal = std::max<quint64>(totalBytes, static_cast<quint64>(bytes.size()));
+	const quint16 versionMajor = qFromLittleEndian<quint16>(reinterpret_cast<const uchar*>(bytes.constData() + 4));
+	const quint16 versionMinor = qFromLittleEndian<quint16>(reinterpret_cast<const uchar*>(bytes.constData() + 6));
+	const quint16 minReaderMajor = qFromLittleEndian<quint16>(reinterpret_cast<const uchar*>(bytes.constData() + 8));
+	const quint16 minReaderMinor = qFromLittleEndian<quint16>(reinterpret_cast<const uchar*>(bytes.constData() + 10));
+	quint32 headerSize = 0, lumpEntrySize = 0, numLumps = 0, bspFamily = 0, md4 = 0;
+	quint32 faceCount = 0, vertexCount = 0, modelCount = 0, headerCrc32 = 0;
+	qint32 bspVersion = 0;
+	readU32Le(bytes, 12, &headerSize);
+	readU32Le(bytes, 16, &lumpEntrySize);
+	readU32Le(bytes, 20, &numLumps);
+	const quint64 tableOffset = qFromLittleEndian<quint64>(reinterpret_cast<const uchar*>(bytes.constData() + 24));
+	const quint64 totalFileSize = qFromLittleEndian<quint64>(reinterpret_cast<const uchar*>(bytes.constData() + 32));
+	const quint64 flags = qFromLittleEndian<quint64>(reinterpret_cast<const uchar*>(bytes.constData() + 40));
+	const quint64 requiredFeatures = qFromLittleEndian<quint64>(reinterpret_cast<const uchar*>(bytes.constData() + 48));
+	readI32Le(bytes, 60, &bspVersion);
+	readU32Le(bytes, 64, &bspFamily);
+	readU32Le(bytes, 68, &md4);
+	const quint64 bspFileSize = qFromLittleEndian<quint64>(reinterpret_cast<const uchar*>(bytes.constData() + 72));
+	readU32Le(bytes, 80, &faceCount);
+	readU32Le(bytes, 84, &vertexCount);
+	readU32Le(bytes, 88, &modelCount);
+	readU32Le(bytes, 92, &headerCrc32);
+
+	if (versionMajor != kRelightSupportedMajor ||
+		minReaderMajor > kRelightSupportedMajor ||
+		(minReaderMajor == kRelightSupportedMajor && minReaderMinor > kRelightSupportedMinor) ||
+		headerSize < kRelightMinHeaderBytes || (headerSize & 7u) != 0u ||
+		static_cast<quint64>(headerSize) > static_cast<quint64>(bytes.size()) ||
+		lumpEntrySize < kRelightMinEntryBytes || (lumpEntrySize & 7u) != 0u ||
+		numLumps > 4096u || bspFamily == 0u ||
+		(requiredFeatures & ~kRelightSupportedReqFeatures) != 0ULL) {
+		return out;
+	}
+	// Verify header CRC-32 over [0..headerSize) with bytes [92..95] zeroed.
+	quint32 computedHeaderCrc = crc32View(QByteArrayView(bytes.constData(), 92), 0u);
+	static constexpr char kZero4[4] = {0, 0, 0, 0};
+	computedHeaderCrc = crc32View(QByteArrayView(kZero4, 4), computedHeaderCrc);
+	computedHeaderCrc = crc32View(QByteArrayView(bytes.constData() + 96, static_cast<qsizetype>(headerSize) - 96), computedHeaderCrc);
+	if (computedHeaderCrc != headerCrc32 || totalFileSize != effectiveTotal) {
+		return out;
+	}
+
+	const quint64 tableBytes = static_cast<quint64>(numLumps) * static_cast<quint64>(lumpEntrySize);
+	if (tableOffset < headerSize || (tableOffset & 7u) != 0u ||
+		tableOffset > static_cast<quint64>(bytes.size()) ||
 		tableBytes > static_cast<quint64>(bytes.size()) - tableOffset) {
 		return out;
 	}
 
 	struct RelightLumpInfo {
-		quint32 offset = 0;
-		quint32 storedLength = 0;
-		quint32 uncompressedLength = 0;
+		quint64 offset = 0;
+		quint64 storedLength = 0;
+		quint64 uncompressedLength = 0;
 		quint32 flags = 0;
+		quint32 payloadCrc32 = 0;
+		quint16 lumpVersion = 1;
+		quint16 minLumpVersion = 1;
 	};
 	QStringList lumpLines;
 	QHash<QString, RelightLumpInfo> lumpTable;
 	for (quint32 i = 0; i < numLumps; ++i) {
-		const qsizetype entryOffset = static_cast<qsizetype>(tableOffset + static_cast<quint64>(i) * kRelightLumpEntryBytes);
-		const QByteArray rawName = bytes.mid(entryOffset, 24);
+		const qsizetype entryOffset = static_cast<qsizetype>(tableOffset + static_cast<quint64>(i) * static_cast<quint64>(lumpEntrySize));
+		const QByteArray rawName = bytes.mid(entryOffset, 32);
 		const qsizetype nul = rawName.indexOf('\0');
 		const QString name = QString::fromLatin1(nul >= 0 ? rawName.left(nul) : rawName).trimmed();
-		quint32 lumpOffset = 0, storedLength = 0, uncompressedLength = 0, lumpFlags = 0;
-		readU32Le(bytes, entryOffset + 24, &lumpOffset);
-		readU32Le(bytes, entryOffset + 28, &storedLength);
-		readU32Le(bytes, entryOffset + 32, &uncompressedLength);
-		readU32Le(bytes, entryOffset + 36, &lumpFlags);
+		const quint64 lumpOffset = qFromLittleEndian<quint64>(reinterpret_cast<const uchar*>(bytes.constData() + entryOffset + 32));
+		const quint64 storedLength = qFromLittleEndian<quint64>(reinterpret_cast<const uchar*>(bytes.constData() + entryOffset + 40));
+		const quint64 uncompressedLength = qFromLittleEndian<quint64>(reinterpret_cast<const uchar*>(bytes.constData() + entryOffset + 48));
+		quint32 lumpFlags = 0, payloadCrc32 = 0;
+		readU32Le(bytes, entryOffset + 56, &lumpFlags);
+		readU32Le(bytes, entryOffset + 60, &payloadCrc32);
+		const quint16 lumpVersion = qFromLittleEndian<quint16>(reinterpret_cast<const uchar*>(bytes.constData() + entryOffset + 64));
+		const quint16 minLumpVersion = qFromLittleEndian<quint16>(reinterpret_cast<const uchar*>(bytes.constData() + entryOffset + 66));
 		const quint32 compression = lumpFlags & kRelightCompressionMask;
-		if (lumpOffset > effectiveTotal || storedLength > effectiveTotal - lumpOffset ||
-			(lumpFlags & ~kRelightCompressionMask) != 0u ||
-			(compression != 0u && compression != kRelightCompressionZlib) ||
+		const quint32 criticalFlags = lumpFlags & kRelightLumpCriticalMask;
+		if ((lumpOffset & 7u) != 0u || lumpOffset > effectiveTotal || storedLength > effectiveTotal - lumpOffset ||
+			(criticalFlags & ~kRelightLumpRequiredBit) != 0u ||
+			minLumpVersion == 0u || minLumpVersion > lumpVersion ||
 			uncompressedLength > kRelightMaxUncompressed ||
 			(compression == 0u && storedLength != uncompressedLength)) {
 			return out;
 		}
 		if (!name.isEmpty()) {
-			lumpTable.insert(name, {lumpOffset, storedLength, uncompressedLength, lumpFlags});
+			lumpTable.insert(name, {lumpOffset, storedLength, uncompressedLength, lumpFlags, payloadCrc32, lumpVersion, minLumpVersion});
 		}
 		const QString label = name.isEmpty() ? QString::number(i) : name;
 		if (compression == kRelightCompressionZlib) {
 			lumpLines << QStringLiteral("%1 (%2 bytes, zlib: %3 stored)").arg(label).arg(uncompressedLength).arg(storedLength);
+		} else if (compression != 0u) {
+			lumpLines << QStringLiteral("%1 (%2 bytes, codec #%3: %4 stored)").arg(label).arg(uncompressedLength).arg(compression).arg(storedLength);
 		} else {
 			lumpLines << QStringLiteral("%1 (%2 bytes)").arg(label).arg(uncompressedLength);
 		}
@@ -1234,42 +1278,49 @@ IdTechAssetInspection inspectRelight(const QByteArray& bytes, quint64 totalBytes
 		const auto it = lumpTable.constFind(lumpName);
 		if (it == lumpTable.constEnd()) { return false; }
 		const RelightLumpInfo& info = it.value();
-		if (static_cast<quint64>(info.offset) + static_cast<quint64>(info.storedLength) > static_cast<quint64>(bytes.size())) {
+		const quint32 compression = info.flags & kRelightCompressionMask;
+		if (compression != 0u && compression != kRelightCompressionZlib) { return false; }
+		if (info.offset + info.storedLength > static_cast<quint64>(bytes.size())) {
 			return false;
 		}
 		const QByteArray raw = bytes.mid(static_cast<qsizetype>(info.offset), static_cast<qsizetype>(info.storedLength));
-		if ((info.flags & kRelightCompressionMask) == kRelightCompressionZlib) {
+		QByteArray decoded;
+		if (compression == kRelightCompressionZlib) {
 			const InflateResult inflated = inflateZlib(raw, static_cast<qint64>(info.uncompressedLength));
-			if (!inflated.ok || static_cast<quint32>(inflated.data.size()) != info.uncompressedLength) {
+			if (!inflated.ok || static_cast<quint64>(inflated.data.size()) != info.uncompressedLength) {
 				return false;
 			}
-			*payload = inflated.data;
-			return true;
+			decoded = inflated.data;
+		} else {
+			decoded = raw;
 		}
-		*payload = raw;
+		if (crc32Bytes(decoded) != info.payloadCrc32) {
+			return false;
+		}
+		*payload = std::move(decoded);
 		return true;
 	};
 
 	QStringList flagLabels;
-	if (flags & (1u << 0)) { flagLabels << QStringLiteral("lightmaps"); }
-	if (flags & (1u << 1)) { flagLabels << QStringLiteral("hdr-e5bgr9"); }
-	if (flags & (1u << 2)) { flagLabels << QStringLiteral("deluxemaps"); }
-	if (flags & (1u << 3)) { flagLabels << QStringLiteral("lightgrid"); }
-	if (flags & (1u << 4)) { flagLabels << QStringLiteral("decoupled-lm"); }
-	if (flags & (1u << 5)) { flagLabels << QStringLiteral("vertex-light"); }
-	if (flags & (1u << 6)) { flagLabels << QStringLiteral("normals"); }
-	if (flags & (1u << 7)) { flagLabels << QStringLiteral("preserved-styles"); }
-	if (flags & (1u << 8)) { flagLabels << QStringLiteral("entity-lighting"); }
-	if (flags & (1u << 9)) { flagLabels << QStringLiteral("lightstyles"); }
-	if (flags & (1u << 10)) { flagLabels << QStringLiteral("hdr-lightgrid"); }
-	if (flags & (1u << 11)) { flagLabels << QStringLiteral("entity-only-lights"); }
-	if (flags & (1u << 12)) { flagLabels << QStringLiteral("color-pipeline"); }
-	if (flags & (1u << 13)) { flagLabels << QStringLiteral("atmosphere"); }
-	if (flags & (1u << 14)) { flagLabels << QStringLiteral("surface-materials"); }
-	if (flags & (1u << 15)) { flagLabels << QStringLiteral("indirect-lightmaps"); }
-	if (flags & (1u << 16)) { flagLabels << QStringLiteral("reflection-probes"); }
-	if (flags & (1u << 17)) { flagLabels << QStringLiteral("metadata"); }
-	if (flags & (1u << 18)) { flagLabels << QStringLiteral("compressed-lumps"); }
+	if (flags & (1ULL << 0)) { flagLabels << QStringLiteral("lightmaps"); }
+	if (flags & (1ULL << 1)) { flagLabels << QStringLiteral("hdr-e5bgr9"); }
+	if (flags & (1ULL << 2)) { flagLabels << QStringLiteral("deluxemaps"); }
+	if (flags & (1ULL << 3)) { flagLabels << QStringLiteral("lightgrid"); }
+	if (flags & (1ULL << 4)) { flagLabels << QStringLiteral("decoupled-lm"); }
+	if (flags & (1ULL << 5)) { flagLabels << QStringLiteral("vertex-light"); }
+	if (flags & (1ULL << 6)) { flagLabels << QStringLiteral("normals"); }
+	if (flags & (1ULL << 7)) { flagLabels << QStringLiteral("preserved-styles"); }
+	if (flags & (1ULL << 8)) { flagLabels << QStringLiteral("entity-lighting"); }
+	if (flags & (1ULL << 9)) { flagLabels << QStringLiteral("lightstyles"); }
+	if (flags & (1ULL << 10)) { flagLabels << QStringLiteral("hdr-lightgrid"); }
+	if (flags & (1ULL << 11)) { flagLabels << QStringLiteral("entity-only-lights"); }
+	if (flags & (1ULL << 12)) { flagLabels << QStringLiteral("color-pipeline"); }
+	if (flags & (1ULL << 13)) { flagLabels << QStringLiteral("atmosphere"); }
+	if (flags & (1ULL << 14)) { flagLabels << QStringLiteral("surface-materials"); }
+	if (flags & (1ULL << 15)) { flagLabels << QStringLiteral("indirect-lightmaps"); }
+	if (flags & (1ULL << 16)) { flagLabels << QStringLiteral("reflection-probes"); }
+	if (flags & (1ULL << 17)) { flagLabels << QStringLiteral("metadata"); }
+	if (flags & (1ULL << 18)) { flagLabels << QStringLiteral("compressed-lumps"); }
 
 	QStringList extraDetailLines;
 	QByteArray lumpData;
@@ -1358,19 +1409,29 @@ IdTechAssetInspection inspectRelight(const QByteArray& bytes, quint64 totalBytes
 		}
 	}
 
-	const QString bspSha = QString::fromLatin1(bytes.mid(64, 32).toHex());
-	const QString geomSha = QString::fromLatin1(bytes.mid(96, 32).toHex());
+	const QByteArray rawCreator = bytes.mid(160, 16);
+	const qsizetype creatorNul = rawCreator.indexOf('\0');
+	const QString creator = QString::fromLatin1(creatorNul >= 0 ? rawCreator.left(creatorNul) : rawCreator).trimmed();
+	const QString bspSha = QString::fromLatin1(bytes.mid(96, 32).toHex());
+	const QString geomSha = QString::fromLatin1(bytes.mid(128, 32).toHex());
 	const QString familyLabel = relightFamilyDisplayName(bspFamily);
 
 	out.recognized = true;
 	out.formatId = QStringLiteral("relight");
 	out.formatName = QCoreApplication::translate("SlopStudioIdTechAssets", "External Relight Override (RLIT)");
 	out.title = out.formatName;
-	out.summary = QCoreApplication::translate("SlopStudioIdTechAssets", "RLIT v%1 for %2, %3 lumps, %4 faces")
-		.arg(version)
+	out.summary = QCoreApplication::translate("SlopStudioIdTechAssets", "RLIT v%1.%2 for %3, %4 lumps, %5 faces")
+		.arg(versionMajor)
+		.arg(versionMinor)
 		.arg(familyLabel)
 		.arg(numLumps)
 		.arg(faceCount);
+	out.detailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "Container: RLIT v%1.%2 (min reader v%3.%4, header %5 B, entry %6 B, CRC32 0x%7)")
+		.arg(versionMajor).arg(versionMinor).arg(minReaderMajor).arg(minReaderMinor)
+		.arg(headerSize).arg(lumpEntrySize).arg(QString::number(headerCrc32, 16).rightJustified(8, QLatin1Char('0')));
+	if (!creator.isEmpty()) {
+		out.detailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "Creator: %1").arg(creator);
+	}
 	out.detailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "Target BSP family: %1 (version %2, %3 bytes)")
 		.arg(familyLabel).arg(bspVersion).arg(bspFileSize);
 	out.detailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "Geometry counts: %1 faces, %2 vertices, %3 models")
@@ -1379,6 +1440,11 @@ IdTechAssetInspection inspectRelight(const QByteArray& bytes, quint64 totalBytes
 		.arg(QString::number(md4, 16).rightJustified(8, QLatin1Char('0')));
 	out.detailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "Target BSP SHA-256: %1").arg(bspSha);
 	out.detailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "Geometry SHA-256: %1").arg(geomSha);
+	if (requiredFeatures != 0ULL) {
+		QStringList reqLabels;
+		if (requiredFeatures & kRelightReqZlib) { reqLabels << QStringLiteral("zlib"); }
+		out.detailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "Required features: %1").arg(reqLabels.join(QStringLiteral(", ")));
+	}
 	if (!flagLabels.isEmpty()) {
 		out.detailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "Features: %1").arg(flagLabels.join(QStringLiteral(", ")));
 	}

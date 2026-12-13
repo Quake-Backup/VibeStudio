@@ -12,6 +12,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <QSet>
 #include <QtEndian>
 
 #include <algorithm>
@@ -481,74 +482,200 @@ void validateBspArtifact(const QString& path, const CompilerCommandManifest& man
 	}
 }
 
+bool isKnownRelightV1LumpName(const QString& name)
+{
+	static const QSet<QString> kKnown = {
+		QStringLiteral("LIGHTING"), QStringLiteral("RGBLIGHTING"), QStringLiteral("LIGHTING_E5BGR9"),
+		QStringLiteral("LIGHTINGDIR"), QStringLiteral("LMOFFSET"), QStringLiteral("LMSHIFT"),
+		QStringLiteral("LMSTYLE"), QStringLiteral("LMSTYLE16"), QStringLiteral("DECOUPLED_LM"),
+		QStringLiteral("FACENORMALS"), QStringLiteral("LIGHTGRID_OCTREE"), QStringLiteral("LIGHTGRIDS"),
+		QStringLiteral("LIGHTGRID_OCTREE_HDR"), QStringLiteral("LIGHTGRIDS_HDR"),
+		QStringLiteral("INDIRECT_RGBLIGHTING"), QStringLiteral("INDIRECT_HDRLIGHTING"),
+		QStringLiteral("Q3_LIGHTMAP_INFO"), QStringLiteral("Q3_LIGHTMAPS"), QStringLiteral("Q3_DELUXEMAPS"),
+		QStringLiteral("Q3_LIGHTMAPS_HDR"), QStringLiteral("Q3_INDIRECT_LIGHTMAPS"), QStringLiteral("Q3_INDIRECT_HDR"),
+		QStringLiteral("Q3_SURFACE_LIGHT"), QStringLiteral("Q3_VERTEX_LIGHT"), QStringLiteral("Q3_VERTEX_NORMALS"),
+		QStringLiteral("Q3_LIGHTGRID_INFO"), QStringLiteral("Q3_LIGHTGRID"), QStringLiteral("RBSP_LIGHTARRAY"),
+		QStringLiteral("Q3_LIGHTGRID_HDR"), QStringLiteral("ENTITY_LIGHTS"), QStringLiteral("LIGHTING_ENTITIES"),
+		QStringLiteral("LIGHTSTYLES"), QStringLiteral("COLOR_PIPELINE"), QStringLiteral("ATMOSPHERE"),
+		QStringLiteral("SURFACE_MATERIALS"), QStringLiteral("REFLECTION_PROBES"), QStringLiteral("METADATA"),
+		QStringLiteral("LIGHTING_SETTINGS"),
+	};
+	return kKnown.contains(name);
+}
+
+quint32 computeRelightHeaderCrc32(const QByteArray& bytes, quint32 headerSize)
+{
+	constexpr qsizetype kHeaderCrcOffset = 92;
+	quint32 crc = crc32View(QByteArrayView(bytes.constData(), kHeaderCrcOffset), 0u);
+	static constexpr char kZero4[4] = {0, 0, 0, 0};
+	crc = crc32View(QByteArrayView(kZero4, 4), crc);
+	crc = crc32View(QByteArrayView(bytes.constData() + kHeaderCrcOffset + 4, static_cast<qsizetype>(headerSize) - (kHeaderCrcOffset + 4)), crc);
+	return crc;
+}
+
 void validateRelightArtifact(const QString& path, const CompilerCommandManifest& manifest, const QByteArray& bytes, CompilerArtifactValidationReport* report)
 {
-	constexpr qsizetype kRelightHeaderBytes = 128;
-	if (bytes.size() < kRelightHeaderBytes || !bytes.startsWith("RLIT")) {
+	constexpr quint32 kRelightMinHeaderBytes = 192u;
+	constexpr quint32 kRelightMinEntryBytes = 72u;
+	constexpr quint16 kRelightSupportedMajor = 1u;
+	constexpr quint16 kRelightSupportedMinor = 0u;
+	constexpr quint16 kRelightSupportedLumpVersion = 1u;
+	constexpr quint64 kRelightReqZlib = 1ULL << 0;
+	constexpr quint64 kRelightSupportedReqFeatures = kRelightReqZlib;
+	constexpr quint32 kRelightCompressionMask = 0x000000ffu;
+	constexpr quint32 kRelightCompressionZlib = 1u;
+	constexpr quint32 kRelightLumpCriticalMask = 0x0000ff00u;
+	constexpr quint32 kRelightLumpRequiredBit = 1u << 8;
+	constexpr quint64 kRelightMaxUncompressed = 512ULL * 1024ULL * 1024ULL;
+
+	if (bytes.size() < static_cast<qsizetype>(kRelightMinHeaderBytes) || !bytes.startsWith("RLIT")) {
 		addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: %1 does not begin with a valid RLIT v1 external relight header.").arg(nativePath(path)));
 		return;
 	}
-	const quint32 version = readU32(bytes, 4);
-	const quint32 headerSize = readU32(bytes, 8);
-	const quint32 flags = readU32(bytes, 12);
-	const quint32 bspFamily = readU32(bytes, 24);
-	const quint64 bspFileSize = qFromLittleEndian<quint64>(reinterpret_cast<const uchar*>(bytes.constData() + 32));
-	const quint32 modelCount = readU32(bytes, 48);
-	const quint32 numLumps = readU32(bytes, 52);
-	const quint32 tableOffset = readU32(bytes, 56);
-	const QByteArray expectedSha256 = bytes.mid(64, 32);
+	const quint16 versionMajor = qFromLittleEndian<quint16>(reinterpret_cast<const uchar*>(bytes.constData() + 4));
+	const quint16 versionMinor = qFromLittleEndian<quint16>(reinterpret_cast<const uchar*>(bytes.constData() + 6));
+	const quint16 minReaderMajor = qFromLittleEndian<quint16>(reinterpret_cast<const uchar*>(bytes.constData() + 8));
+	const quint16 minReaderMinor = qFromLittleEndian<quint16>(reinterpret_cast<const uchar*>(bytes.constData() + 10));
+	const quint32 headerSize = readU32(bytes, 12);
+	const quint32 lumpEntrySize = readU32(bytes, 16);
+	const quint32 numLumps = readU32(bytes, 20);
+	const quint64 tableOffset = qFromLittleEndian<quint64>(reinterpret_cast<const uchar*>(bytes.constData() + 24));
+	const quint64 totalFileSize = qFromLittleEndian<quint64>(reinterpret_cast<const uchar*>(bytes.constData() + 32));
+	const quint64 flags = qFromLittleEndian<quint64>(reinterpret_cast<const uchar*>(bytes.constData() + 40));
+	const quint64 requiredFeatures = qFromLittleEndian<quint64>(reinterpret_cast<const uchar*>(bytes.constData() + 48));
+	const quint32 bspFamily = readU32(bytes, 64);
+	const quint64 bspFileSize = qFromLittleEndian<quint64>(reinterpret_cast<const uchar*>(bytes.constData() + 72));
+	const quint32 modelCount = readU32(bytes, 88);
+	const quint32 headerCrc32 = readU32(bytes, 92);
+	const QByteArray expectedSha256 = bytes.mid(96, 32);
 
-	if (version != 1 || headerSize != static_cast<quint32>(kRelightHeaderBytes)) {
-		addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: %1 uses an unsupported RLIT version (%2) or header size (%3).").arg(nativePath(path)).arg(version).arg(headerSize));
+	if (versionMajor != kRelightSupportedMajor) {
+		addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: %1 uses an unsupported RLIT major version (%2.%3).").arg(nativePath(path)).arg(versionMajor).arg(versionMinor));
 		return;
 	}
-	if (bspFamily < 1 || bspFamily > 14) {
+	if (minReaderMajor > kRelightSupportedMajor ||
+		(minReaderMajor == kRelightSupportedMajor && minReaderMinor > kRelightSupportedMinor)) {
+		addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: %1 requires RLIT reader v%2.%3 (validator supports v%4.%5).").arg(nativePath(path)).arg(minReaderMajor).arg(minReaderMinor).arg(kRelightSupportedMajor).arg(kRelightSupportedMinor));
+		return;
+	}
+	if (headerSize < kRelightMinHeaderBytes || (headerSize & 7u) != 0u ||
+		static_cast<quint64>(headerSize) > static_cast<quint64>(bytes.size())) {
+		addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: %1 uses an invalid RLIT header size (%2).").arg(nativePath(path)).arg(headerSize));
+		return;
+	}
+	if (computeRelightHeaderCrc32(bytes, headerSize) != headerCrc32) {
+		addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: %1 failed RLIT header CRC-32 verification.").arg(nativePath(path)));
+		return;
+	}
+	if (totalFileSize != static_cast<quint64>(bytes.size())) {
+		addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: %1 size (%2 bytes) does not match RLIT header total_file_size (%3 bytes).").arg(nativePath(path)).arg(bytes.size()).arg(totalFileSize));
+		return;
+	}
+	if ((requiredFeatures & ~kRelightSupportedReqFeatures) != 0ULL) {
+		addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: %1 requires unsupported RLIT feature bits (0x%2).").arg(nativePath(path), QString::number(requiredFeatures & ~kRelightSupportedReqFeatures, 16)));
+		return;
+	}
+	if (lumpEntrySize < kRelightMinEntryBytes || (lumpEntrySize & 7u) != 0u) {
+		addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: %1 uses an invalid RLIT lump entry size (%2).").arg(nativePath(path)).arg(lumpEntrySize));
+		return;
+	}
+	if (bspFamily == 0u) {
 		addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: %1 declares an unknown target BSP family (%2).").arg(nativePath(path)).arg(bspFamily));
 		return;
 	}
-	constexpr quint64 kRelightLumpEntryBytes = 40u;
-	constexpr quint32 kRelightCompressionMask = 0x0fu;
-	constexpr quint32 kRelightCompressionZlib = 1u;
-	constexpr quint32 kRelightMaxUncompressed = 512u * 1024u * 1024u;
-	const quint64 tableBytes = static_cast<quint64>(numLumps) * kRelightLumpEntryBytes;
-	if (numLumps > 4096 || tableOffset < headerSize || tableOffset > static_cast<quint64>(bytes.size()) ||
+	const bool isKnownBspFamily = bspFamily >= 1u && bspFamily <= 14u;
+	if (!isKnownBspFamily) {
+		addWarning(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: %1 targets newer RLIT BSP family %2; validating container integrity only.").arg(nativePath(path)).arg(bspFamily));
+	}
+
+	const quint64 tableBytes = static_cast<quint64>(numLumps) * static_cast<quint64>(lumpEntrySize);
+	if (numLumps > 4096u || tableOffset < headerSize || (tableOffset & 7u) != 0u ||
+		tableOffset > static_cast<quint64>(bytes.size()) ||
 		tableBytes > static_cast<quint64>(bytes.size()) - tableOffset) {
 		addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: %1 has a truncated or out-of-bounds RLIT lump directory.").arg(nativePath(path)));
 		return;
 	}
 
 	struct RelightLumpEntryInfo {
-		quint32 offset = 0;
-		quint32 storedLength = 0;
-		quint32 uncompressedLength = 0;
+		quint64 offset = 0;
+		quint64 storedLength = 0;
+		quint64 uncompressedLength = 0;
 		quint32 flags = 0;
+		quint32 payloadCrc32 = 0;
+		quint16 lumpVersion = 1;
+		quint16 minLumpVersion = 1;
+		bool decoded = true;
 	};
 	QVector<QPair<quint64, quint64>> spans;
 	spans.reserve(static_cast<qsizetype>(numLumps));
 	QStringList lumpNames;
 	QHash<QString, RelightLumpEntryInfo> lumpEntries;
-	const quint64 tableEnd = static_cast<quint64>(tableOffset) + tableBytes;
+	QHash<QString, QByteArray> decodedLumps;
+	const quint64 tableEnd = tableOffset + tableBytes;
 	bool anyCompressed = false;
 	for (quint32 i = 0; i < numLumps; ++i) {
-		const qsizetype entryOffset = static_cast<qsizetype>(tableOffset + static_cast<quint64>(i) * kRelightLumpEntryBytes);
-		const QString name = readAsciiName(bytes, entryOffset, 24);
-		const quint32 lumpOffset = readU32(bytes, entryOffset + 24);
-		const quint32 storedLength = readU32(bytes, entryOffset + 28);
-		const quint32 uncompressedLength = readU32(bytes, entryOffset + 32);
-		const quint32 lumpFlags = readU32(bytes, entryOffset + 36);
+		const qsizetype entryOffset = static_cast<qsizetype>(tableOffset + static_cast<quint64>(i) * static_cast<quint64>(lumpEntrySize));
+		const QString name = readAsciiName(bytes, entryOffset, 32);
+		const quint64 lumpOffset = qFromLittleEndian<quint64>(reinterpret_cast<const uchar*>(bytes.constData() + entryOffset + 32));
+		const quint64 storedLength = qFromLittleEndian<quint64>(reinterpret_cast<const uchar*>(bytes.constData() + entryOffset + 40));
+		const quint64 uncompressedLength = qFromLittleEndian<quint64>(reinterpret_cast<const uchar*>(bytes.constData() + entryOffset + 48));
+		const quint32 lumpFlags = readU32(bytes, entryOffset + 56);
+		const quint32 payloadCrc32 = readU32(bytes, entryOffset + 60);
+		const quint16 lumpVersion = qFromLittleEndian<quint16>(reinterpret_cast<const uchar*>(bytes.constData() + entryOffset + 64));
+		const quint16 minLumpVersion = qFromLittleEndian<quint16>(reinterpret_cast<const uchar*>(bytes.constData() + entryOffset + 66));
+
 		if (name.isEmpty()) {
 			addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: RLIT lump %1 in %2 has an empty name.").arg(i).arg(nativePath(path)));
 			return;
 		}
-		if (lumpOffset < tableEnd || lumpOffset > static_cast<quint64>(bytes.size()) ||
+		if ((lumpOffset & 7u) != 0u || lumpOffset < tableEnd || lumpOffset > static_cast<quint64>(bytes.size()) ||
 			storedLength > static_cast<quint64>(bytes.size()) - lumpOffset) {
 			addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: RLIT lump %1 in %2 points outside the file.").arg(name, nativePath(path)));
 			return;
 		}
-		const quint32 compression = lumpFlags & kRelightCompressionMask;
-		if ((lumpFlags & ~kRelightCompressionMask) != 0u || (compression != 0u && compression != kRelightCompressionZlib)) {
-			addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: RLIT lump %1 in %2 uses an unsupported compression or flag setting.").arg(name, nativePath(path)));
+		if (minLumpVersion == 0u || minLumpVersion > lumpVersion) {
+			addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: RLIT lump %1 in %2 has an invalid version range.").arg(name, nativePath(path)));
 			return;
+		}
+		const quint32 criticalFlags = lumpFlags & kRelightLumpCriticalMask;
+		if ((criticalFlags & ~kRelightLumpRequiredBit) != 0u) {
+			addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: RLIT lump %1 in %2 sets unsupported critical flag bits.").arg(name, nativePath(path)));
+			return;
+		}
+		const bool isRequired = (lumpFlags & kRelightLumpRequiredBit) != 0u;
+		const bool isKnown = isKnownRelightV1LumpName(name);
+		if (isRequired && !isKnown) {
+			addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: RLIT lump %1 in %2 is marked required but is not supported by this validator.").arg(name, nativePath(path)));
+			return;
+		}
+		if ((isRequired || isKnown) && minLumpVersion > kRelightSupportedLumpVersion) {
+			addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: RLIT lump %1 in %2 requires lump format v%3.").arg(name, nativePath(path)).arg(minLumpVersion));
+			return;
+		}
+		if (lumpNames.contains(name, Qt::CaseSensitive)) {
+			addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: duplicate RLIT lump %1 in %2.").arg(name, nativePath(path)));
+			return;
+		}
+		lumpNames.push_back(name);
+		if (storedLength > 0) {
+			spans.push_back({lumpOffset, lumpOffset + storedLength});
+		}
+
+		const quint32 compression = lumpFlags & kRelightCompressionMask;
+		if (compression != 0u) {
+			anyCompressed = true;
+		}
+		if (compression != 0u && compression != kRelightCompressionZlib) {
+			if (isRequired || isKnown) {
+				addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: RLIT lump %1 in %2 uses an unsupported compression codec (%3).").arg(name, nativePath(path)).arg(compression));
+				return;
+			}
+			lumpEntries.insert(name, {lumpOffset, storedLength, uncompressedLength, lumpFlags, payloadCrc32, lumpVersion, minLumpVersion, false});
+			continue;
+		}
+		if (!isKnown && minLumpVersion > kRelightSupportedLumpVersion) {
+			lumpEntries.insert(name, {lumpOffset, storedLength, uncompressedLength, lumpFlags, payloadCrc32, lumpVersion, minLumpVersion, false});
+			continue;
 		}
 		if (uncompressedLength > kRelightMaxUncompressed ||
 			(compression == 0u && storedLength != uncompressedLength) ||
@@ -556,18 +683,26 @@ void validateRelightArtifact(const QString& path, const CompilerCommandManifest&
 			addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: RLIT lump %1 in %2 has invalid stored/uncompressed sizes.").arg(name, nativePath(path)));
 			return;
 		}
+
+		const QByteArray raw = bytes.mid(static_cast<qsizetype>(lumpOffset), static_cast<qsizetype>(storedLength));
+		QByteArray payloadBytes;
 		if (compression == kRelightCompressionZlib) {
-			anyCompressed = true;
+			const InflateResult inflated = inflateZlib(raw, static_cast<qint64>(uncompressedLength));
+			if (!inflated.ok || static_cast<quint64>(inflated.data.size()) != uncompressedLength) {
+				addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: RLIT lump %1 in %2 failed zlib decompression.").arg(name, nativePath(path)));
+				return;
+			}
+			payloadBytes = inflated.data;
+		} else {
+			payloadBytes = raw;
 		}
-		if (lumpNames.contains(name, Qt::CaseSensitive)) {
-			addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: duplicate RLIT lump %1 in %2.").arg(name, nativePath(path)));
+		if (crc32Bytes(payloadBytes) != payloadCrc32) {
+			addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: RLIT lump %1 in %2 failed payload CRC-32 verification.").arg(name, nativePath(path)));
 			return;
 		}
-		lumpNames.push_back(name);
-		lumpEntries.insert(name, {lumpOffset, storedLength, uncompressedLength, lumpFlags});
-		if (storedLength > 0) {
-			spans.push_back({static_cast<quint64>(lumpOffset), static_cast<quint64>(lumpOffset) + static_cast<quint64>(storedLength)});
-		}
+
+		lumpEntries.insert(name, {lumpOffset, storedLength, uncompressedLength, lumpFlags, payloadCrc32, lumpVersion, minLumpVersion, true});
+		decodedLumps.insert(name, std::move(payloadBytes));
 	}
 	std::sort(spans.begin(), spans.end());
 	for (qsizetype i = 1; i < spans.size(); ++i) {
@@ -578,37 +713,26 @@ void validateRelightArtifact(const QString& path, const CompilerCommandManifest&
 	}
 
 	auto readValidatedLump = [&](const QString& lumpName, QByteArray* outPayload) -> bool {
-		const auto it = lumpEntries.constFind(lumpName);
-		if (it == lumpEntries.constEnd()) { return false; }
-		const RelightLumpEntryInfo& info = it.value();
-		const QByteArray raw = bytes.mid(static_cast<qsizetype>(info.offset), static_cast<qsizetype>(info.storedLength));
-		if ((info.flags & kRelightCompressionMask) == kRelightCompressionZlib) {
-			const InflateResult inflated = inflateZlib(raw, static_cast<qint64>(info.uncompressedLength));
-			if (!inflated.ok || static_cast<quint32>(inflated.data.size()) != info.uncompressedLength) {
-				addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: RLIT lump %1 in %2 failed zlib decompression.").arg(lumpName, nativePath(path)));
-				return false;
-			}
-			*outPayload = inflated.data;
-			return true;
-		}
-		*outPayload = raw;
+		const auto it = decodedLumps.constFind(lumpName);
+		if (it == decodedLumps.constEnd()) { return false; }
+		*outPayload = it.value();
 		return true;
 	};
 
-	const bool isQ3Family = bspFamily >= 10 && bspFamily <= 14;
-	const bool hasLightmapsFlag = (flags & (1u << 0)) != 0;
-	const bool hasEntityLightingFlag = (flags & (1u << 8)) != 0;
-	const bool hasLightstylesFlag = (flags & (1u << 9)) != 0;
-	const bool hasHdrLightgridFlag = (flags & (1u << 10)) != 0;
-	const bool hasColorPipelineFlag = (flags & (1u << 12)) != 0;
-	const bool hasAtmosphereFlag = (flags & (1u << 13)) != 0;
-	const bool hasSurfaceMaterialsFlag = (flags & (1u << 14)) != 0;
-	const bool hasIndirectLightmapsFlag = (flags & (1u << 15)) != 0;
-	const bool hasReflectionProbesFlag = (flags & (1u << 16)) != 0;
-	const bool hasMetadataFlag = (flags & (1u << 17)) != 0;
-	const bool hasCompressedLumpsFlag = (flags & (1u << 18)) != 0;
+	const bool isQ3Family = bspFamily >= 10u && bspFamily <= 14u;
+	const bool hasLightmapsFlag = (flags & (1ULL << 0)) != 0ULL;
+	const bool hasEntityLightingFlag = (flags & (1ULL << 8)) != 0ULL;
+	const bool hasLightstylesFlag = (flags & (1ULL << 9)) != 0ULL;
+	const bool hasHdrLightgridFlag = (flags & (1ULL << 10)) != 0ULL;
+	const bool hasColorPipelineFlag = (flags & (1ULL << 12)) != 0ULL;
+	const bool hasAtmosphereFlag = (flags & (1ULL << 13)) != 0ULL;
+	const bool hasSurfaceMaterialsFlag = (flags & (1ULL << 14)) != 0ULL;
+	const bool hasIndirectLightmapsFlag = (flags & (1ULL << 15)) != 0ULL;
+	const bool hasReflectionProbesFlag = (flags & (1ULL << 16)) != 0ULL;
+	const bool hasMetadataFlag = (flags & (1ULL << 17)) != 0ULL;
+	const bool hasCompressedLumpsFlag = (flags & (1ULL << 18)) != 0ULL;
 	const bool entityOnlyRun = containsArgument(manifest.arguments, {QStringLiteral("-onlyents")});
-	const bool requireSurfaceLighting = hasLightmapsFlag || (!hasEntityLightingFlag && !entityOnlyRun);
+	const bool requireSurfaceLighting = isKnownBspFamily && (hasLightmapsFlag || (!hasEntityLightingFlag && !entityOnlyRun));
 
 	if (hasCompressedLumpsFlag != anyCompressed) {
 		addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: %1 header compressed-lumps flag does not match lump directory compression state.").arg(nativePath(path)));
@@ -617,73 +741,73 @@ void validateRelightArtifact(const QString& path, const CompilerCommandManifest&
 	if (requireSurfaceLighting) {
 		if (!isQ3Family) {
 			for (const QString& req : {QStringLiteral("LMOFFSET"), QStringLiteral("RGBLIGHTING")}) {
-				if (!lumpNames.contains(req)) {
+				if (!decodedLumps.contains(req)) {
 					addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: SlopMap2 .relight output %1 is missing required lump %2.").arg(nativePath(path), req));
 				}
 			}
 		} else {
 			for (const QString& req : {QStringLiteral("Q3_LIGHTMAP_INFO"), QStringLiteral("Q3_LIGHTMAPS"), QStringLiteral("Q3_SURFACE_LIGHT"), QStringLiteral("Q3_VERTEX_LIGHT")}) {
-				if (!lumpNames.contains(req)) {
+				if (!decodedLumps.contains(req)) {
 					addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: SlopMap3 .relight output %1 is missing required lump %2.").arg(nativePath(path), req));
 				}
 			}
-			if (containsArgument(manifest.arguments, {QStringLiteral("-hdr")}) && !lumpNames.contains(QStringLiteral("Q3_LIGHTMAPS_HDR"))) {
+			if (containsArgument(manifest.arguments, {QStringLiteral("-hdr")}) && !decodedLumps.contains(QStringLiteral("Q3_LIGHTMAPS_HDR"))) {
 				addWarning(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: -hdr was requested for %1, but Q3_LIGHTMAPS_HDR is absent.").arg(nativePath(path)));
 			}
 			if (containsArgument(manifest.arguments, {QStringLiteral("-hdr")}) &&
-				lumpNames.contains(QStringLiteral("Q3_LIGHTGRID_INFO")) &&
-				!lumpNames.contains(QStringLiteral("Q3_LIGHTGRID_HDR"))) {
+				decodedLumps.contains(QStringLiteral("Q3_LIGHTGRID_INFO")) &&
+				!decodedLumps.contains(QStringLiteral("Q3_LIGHTGRID_HDR"))) {
 				addWarning(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: -hdr was requested with lightgrid for %1, but Q3_LIGHTGRID_HDR is absent.").arg(nativePath(path)));
 			}
-			if (containsArgument(manifest.arguments, {QStringLiteral("-deluxe"), QStringLiteral("-deluxemap")}) && !lumpNames.contains(QStringLiteral("Q3_DELUXEMAPS"))) {
+			if (containsArgument(manifest.arguments, {QStringLiteral("-deluxe"), QStringLiteral("-deluxemap")}) && !decodedLumps.contains(QStringLiteral("Q3_DELUXEMAPS"))) {
 				addWarning(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: deluxemaps were requested for %1, but Q3_DELUXEMAPS is absent.").arg(nativePath(path)));
 			}
 		}
 	}
 
-	if (hasHdrLightgridFlag) {
+	if (isKnownBspFamily && hasHdrLightgridFlag) {
 		const bool hasHdrGridLump = isQ3Family
-			? lumpNames.contains(QStringLiteral("Q3_LIGHTGRID_HDR"))
-			: (lumpNames.contains(QStringLiteral("LIGHTGRID_OCTREE_HDR")) || lumpNames.contains(QStringLiteral("LIGHTGRIDS_HDR")));
+			? decodedLumps.contains(QStringLiteral("Q3_LIGHTGRID_HDR"))
+			: (decodedLumps.contains(QStringLiteral("LIGHTGRID_OCTREE_HDR")) || decodedLumps.contains(QStringLiteral("LIGHTGRIDS_HDR")));
 		if (!hasHdrGridLump) {
 			addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: %1 declares hdr-lightgrid in its RLIT header, but the corresponding HDR lightgrid lump is missing.").arg(nativePath(path)));
 		}
 	}
 	if (hasEntityLightingFlag) {
 		for (const QString& req : {QStringLiteral("ENTITY_LIGHTS"), QStringLiteral("LIGHTING_ENTITIES")}) {
-			if (!lumpNames.contains(req)) {
+			if (!decodedLumps.contains(req)) {
 				addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: %1 declares entity-lighting overrides in its RLIT header, but %2 is missing.").arg(nativePath(path), req));
 			}
 		}
 	}
-	if (hasLightstylesFlag && !lumpNames.contains(QStringLiteral("LIGHTSTYLES"))) {
+	if (hasLightstylesFlag && !decodedLumps.contains(QStringLiteral("LIGHTSTYLES"))) {
 		addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: %1 declares lightstyles in its RLIT header, but LIGHTSTYLES is missing.").arg(nativePath(path)));
 	}
-	if (hasColorPipelineFlag && !lumpNames.contains(QStringLiteral("COLOR_PIPELINE"))) {
+	if (hasColorPipelineFlag && !decodedLumps.contains(QStringLiteral("COLOR_PIPELINE"))) {
 		addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: %1 declares color-pipeline in its RLIT header, but COLOR_PIPELINE is missing.").arg(nativePath(path)));
 	}
-	if (hasAtmosphereFlag && !lumpNames.contains(QStringLiteral("ATMOSPHERE"))) {
+	if (hasAtmosphereFlag && !decodedLumps.contains(QStringLiteral("ATMOSPHERE"))) {
 		addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: %1 declares atmosphere in its RLIT header, but ATMOSPHERE is missing.").arg(nativePath(path)));
 	}
-	if (hasSurfaceMaterialsFlag && !lumpNames.contains(QStringLiteral("SURFACE_MATERIALS"))) {
+	if (hasSurfaceMaterialsFlag && !decodedLumps.contains(QStringLiteral("SURFACE_MATERIALS"))) {
 		addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: %1 declares surface-materials in its RLIT header, but SURFACE_MATERIALS is missing.").arg(nativePath(path)));
 	}
-	if (hasIndirectLightmapsFlag) {
+	if (isKnownBspFamily && hasIndirectLightmapsFlag) {
 		const bool hasIndirect = isQ3Family
-			? (lumpNames.contains(QStringLiteral("Q3_INDIRECT_LIGHTMAPS")) || lumpNames.contains(QStringLiteral("Q3_INDIRECT_HDR")))
-			: (lumpNames.contains(QStringLiteral("INDIRECT_RGBLIGHTING")) || lumpNames.contains(QStringLiteral("INDIRECT_HDRLIGHTING")));
+			? (decodedLumps.contains(QStringLiteral("Q3_INDIRECT_LIGHTMAPS")) || decodedLumps.contains(QStringLiteral("Q3_INDIRECT_HDR")))
+			: (decodedLumps.contains(QStringLiteral("INDIRECT_RGBLIGHTING")) || decodedLumps.contains(QStringLiteral("INDIRECT_HDRLIGHTING")));
 		if (!hasIndirect) {
 			addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: %1 declares indirect-lightmaps in its RLIT header, but no indirect lightmap lump is present.").arg(nativePath(path)));
 		}
 	}
-	if (hasReflectionProbesFlag && !lumpNames.contains(QStringLiteral("REFLECTION_PROBES"))) {
+	if (hasReflectionProbesFlag && !decodedLumps.contains(QStringLiteral("REFLECTION_PROBES"))) {
 		addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: %1 declares reflection-probes in its RLIT header, but REFLECTION_PROBES is missing.").arg(nativePath(path)));
 	}
-	if (hasMetadataFlag && !lumpNames.contains(QStringLiteral("METADATA"))) {
+	if (hasMetadataFlag && !decodedLumps.contains(QStringLiteral("METADATA"))) {
 		addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: %1 declares metadata in its RLIT header, but METADATA is missing.").arg(nativePath(path)));
 	}
 	if ((containsArgument(manifest.arguments, {QStringLiteral("-relight_entities"), QStringLiteral("-relightentities"), QStringLiteral("-override_entlights")}) || entityOnlyRun) &&
-		(!lumpNames.contains(QStringLiteral("ENTITY_LIGHTS")) || !lumpNames.contains(QStringLiteral("LIGHTING_ENTITIES")))) {
+		(!decodedLumps.contains(QStringLiteral("ENTITY_LIGHTS")) || !decodedLumps.contains(QStringLiteral("LIGHTING_ENTITIES")))) {
 		addWarning(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: runtime entity lighting overrides were requested for %1, but ENTITY_LIGHTS or LIGHTING_ENTITIES is absent.").arg(nativePath(path)));
 	}
 	if (containsArgument(manifest.arguments, {QStringLiteral("-relight_indirect"), QStringLiteral("-relightindirect")}) && !hasIndirectLightmapsFlag) {
@@ -695,9 +819,17 @@ void validateRelightArtifact(const QString& path, const CompilerCommandManifest&
 		lumpEntries.value(QStringLiteral("INDIRECT_RGBLIGHTING")).uncompressedLength != lumpEntries.value(QStringLiteral("RGBLIGHTING")).uncompressedLength) {
 		addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: INDIRECT_RGBLIGHTING size does not match RGBLIGHTING in %1.").arg(nativePath(path)));
 	}
+	if (lumpEntries.contains(QStringLiteral("INDIRECT_HDRLIGHTING")) && lumpEntries.contains(QStringLiteral("LIGHTING_E5BGR9")) &&
+		lumpEntries.value(QStringLiteral("INDIRECT_HDRLIGHTING")).uncompressedLength != lumpEntries.value(QStringLiteral("LIGHTING_E5BGR9")).uncompressedLength) {
+		addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: INDIRECT_HDRLIGHTING size does not match LIGHTING_E5BGR9 in %1.").arg(nativePath(path)));
+	}
 	if (lumpEntries.contains(QStringLiteral("Q3_INDIRECT_LIGHTMAPS")) && lumpEntries.contains(QStringLiteral("Q3_LIGHTMAPS")) &&
 		lumpEntries.value(QStringLiteral("Q3_INDIRECT_LIGHTMAPS")).uncompressedLength != lumpEntries.value(QStringLiteral("Q3_LIGHTMAPS")).uncompressedLength) {
 		addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: Q3_INDIRECT_LIGHTMAPS size does not match Q3_LIGHTMAPS in %1.").arg(nativePath(path)));
+	}
+	if (lumpEntries.contains(QStringLiteral("Q3_INDIRECT_HDR")) && lumpEntries.contains(QStringLiteral("Q3_LIGHTMAPS_HDR")) &&
+		lumpEntries.value(QStringLiteral("Q3_INDIRECT_HDR")).uncompressedLength != lumpEntries.value(QStringLiteral("Q3_LIGHTMAPS_HDR")).uncompressedLength) {
+		addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: Q3_INDIRECT_HDR size does not match Q3_LIGHTMAPS_HDR in %1.").arg(nativePath(path)));
 	}
 
 	QByteArray payload;

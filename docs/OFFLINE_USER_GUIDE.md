@@ -11171,11 +11171,13 @@ or add `-relight` to **SlopMap2 light** or **SlopMap3 light**.
   `-relight_probes` for compiler-sampled reflection probe irradiance (`REFLECTION_PROBES`),
   `-relight_variant <name>` / `-relight_author <name>` for preset metadata (`METADATA`), or
   `-relight_config <file.json>` to configure any combination in one JSON file.
-- Both compilers write a shared `RLIT` v1 `<map>.relight` file beside the BSP, leave the original
-  `.bsp` untouched, and check the target BSP hash during post-run validation. Launch staging and
-  prepared-build packaging copy sibling `.relight` files alongside the map, and the Asset Inspector
-  reads `.relight` headers, feature flags, compressed/uncompressed lump tables, and JSON override
-  summaries directly.
+- Both compilers write a shared, versioned `RLIT` v1.0 `<map>.relight` file (with major/minor and
+  minimum-reader version fields, extensible header/directory strides, 64-bit offsets/sizes,
+  mandatory vs advisory capability flags, per-lump versioning, and header/payload CRC-32 checks)
+  beside the BSP, leave the original `.bsp` untouched, and check the target BSP hash during
+  post-run validation. Launch staging and prepared-build packaging copy sibling `.relight` files
+  alongside the map, and the Asset Inspector reads `.relight` headers, feature flags,
+  compressed/uncompressed lump tables, and JSON override summaries directly.
 
 #### Build QuakeC game code
 
