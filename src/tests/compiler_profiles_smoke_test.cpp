@@ -377,6 +377,27 @@ int main(int argc, char** argv)
 		|| sm2OnlyEntsPreset.arguments != QStringList{QStringLiteral("-relight"), QStringLiteral("-onlyents")}) {
 		return fail("Expected a value-free slopmap2-light -relight -onlyents preset.");
 	}
+	for (const QString& id : {QStringLiteral("relight-compress"), QStringLiteral("relight-indirect"), QStringLiteral("relight-color-pipeline"),
+		QStringLiteral("relight-atmosphere"), QStringLiteral("relight-materials"), QStringLiteral("relight-probes")}) {
+		slopstudio::CompilerArgumentPreset p;
+		if (!slopstudio::compilerArgumentPresetForId(QStringLiteral("slopmap2-light"), id, &p) || p.requiresValue) {
+			return fail("Expected value-free slopmap2-light optional relight preset.");
+		}
+		if (!slopstudio::compilerArgumentPresetForId(QStringLiteral("slopmap3-light"), id, &p) || p.requiresValue) {
+			return fail("Expected value-free slopmap3-light optional relight preset.");
+		}
+	}
+	slopstudio::CompilerArgumentPreset relightConfigPreset;
+	if (!slopstudio::compilerArgumentPresetForId(QStringLiteral("slopmap2-light"), QStringLiteral("relight-config"), &relightConfigPreset)
+		|| !relightConfigPreset.requiresValue
+		|| relightConfigPreset.arguments != QStringList{QStringLiteral("-relight_config")}) {
+		return fail("Expected value-taking slopmap2-light -relight_config preset.");
+	}
+	if (!slopstudio::compilerArgumentPresetForId(QStringLiteral("slopmap3-light"), QStringLiteral("relight-config"), &relightConfigPreset)
+		|| !relightConfigPreset.requiresValue
+		|| relightConfigPreset.arguments != QStringList{QStringLiteral("-relight_config")}) {
+		return fail("Expected value-taking slopmap3-light -relight_config preset.");
+	}
 	slopstudio::CompilerArgumentPreset sm3RelightPreset;
 	if (!slopstudio::compilerArgumentPresetForId(QStringLiteral("slopmap3-light"), QStringLiteral("relight"), &sm3RelightPreset)
 		|| sm3RelightPreset.requiresValue

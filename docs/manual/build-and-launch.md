@@ -139,9 +139,9 @@ or add `-relight` to **SlopMap2 light** or **SlopMap3 light**.
   `-entfile <file>` for alternate light, `lightJunior` / `_lightgrid_only`, brush-model (`*1..*N`)
   and custom lightstyle overrides, `-relight_entities` / `-norelight_entities` to include or omit
   runtime entity lighting override lumps, `-onlyents` for an entity-lighting-only override,
-  `-bspxhdr` for HDR lightmaps, `-bspxlux` for deluxemaps, `-world_units_per_luxel <N>` for
-  decoupled lightmaps, `-lightgrid` / `-lightgrid_format lightgrids`, and
-  `-relight_allow_new_styles`.
+  `-bspxhdr` for HDR lightmaps (and HDR lightgrids when `-lightgrid` is enabled), `-bspxlux` for
+  deluxemaps, `-world_units_per_luxel <N>` for decoupled lightmaps, `-lightgrid` /
+  `-lightgrid_format lightgrids`, and `-relight_allow_new_styles`.
 - **SlopMap3** supports every writable profile: Quake III (`IBSP` 46), Return to Castle Wolfenstein
   and Enemy Territory (`IBSP` 47), Quake Live (`IBSP` 47), Jedi Outcast / Jedi Academy / Soldier of
   Fortune II (`RBSP` 1), and Qfusion (`FBSP` 1). Optional switches include `-relightout <file>`,
@@ -149,13 +149,22 @@ or add `-relight` to **SlopMap2 light** or **SlopMap3 light**.
   `_styleNrgbgen` / `_styleNalphagen` waveforms), `-relight_entities`, `-norelight_entities`,
   `-onlyents`, `-lightmapsize <N>`, `-deluxemap`, and `-hdr` (storing both HDR lightmaps and HDR
   lightgrid samples).
+- **Optional all-encompassing relight switches (both compilers)**: every extended feature is opt-in
+  and omitted unless requested. Use `-relight_compress` for per-lump zlib compression,
+  `-relight_indirect` for 1:1 indirect-only (bounce/ambient) lightmaps alongside per-light
+  `_relight_bake_mode` (`baked`, `stationary`, `realtime`) and volumetric/cookie hints,
+  `-relight_color_pipeline` for colour-space and tone-mapping metadata (`COLOR_PIPELINE`),
+  `-relight_atmosphere` for sky, fog and post-processing overrides (`ATMOSPHERE`),
+  `-relight_materials` for material emissive/bounce/PBR and mover lightgrid overrides
+  (`SURFACE_MATERIALS`, which also adjust emissive and bounce strength during baking),
+  `-relight_probes` for compiler-sampled reflection probe irradiance (`REFLECTION_PROBES`),
+  `-relight_variant <name>` / `-relight_author <name>` for preset metadata (`METADATA`), or
+  `-relight_config <file.json>` to configure any combination in one JSON file.
 - Both compilers write a shared `RLIT` v1 `<map>.relight` file beside the BSP, leave the original
-  `.bsp` untouched, and check the target BSP hash during post-run validation. When entity lighting
-  overrides are enabled (via `-relight_entities`, `-onlyents`, or `-entfile` without
-  `-norelight_entities`), the `.relight` file also embeds `ENTITY_LIGHTS`, `LIGHTING_ENTITIES`,
-  and `LIGHTSTYLES`. Launch staging and prepared-build packaging copy sibling `.relight` files
-  alongside the map, and the Asset Inspector reads `.relight` headers, feature flags, lump tables,
-  and entity-lighting summaries directly.
+  `.bsp` untouched, and check the target BSP hash during post-run validation. Launch staging and
+  prepared-build packaging copy sibling `.relight` files alongside the map, and the Asset Inspector
+  reads `.relight` headers, feature flags, compressed/uncompressed lump tables, and JSON override
+  summaries directly.
 
 ### Build QuakeC game code
 

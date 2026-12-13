@@ -1,4 +1,5 @@
 #include "core/compiler_artifact_validation.h"
+#include "core/deflate.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -238,13 +239,12 @@ int main(int argc, char** argv)
 		return fail("Expected truncated BSP header error.");
 	}
 
-	// Build a valid RLIT v1 container bound to a target BSP.
-	const auto buildRelightContainer = [](quint32 family, const QByteArray& targetBspBytes, const QVector<QPair<QByteArray, QByteArray>>& lumps, quint32 flags = 1u, quint32 modelCount = 2u) {
+	// Build a valid RLIT v1 container bound to a target BSP (40-byte lump directory, optional zlib compression).
+	const auto buildRelightContainer = [](quint32 family, const QByteArray& targetBspBytes, const QVector<QPair<QByteArray, QByteArray>>& lumps, quint32 flags = 1u, quint32 modelCount = 2u, bool compressLumps = false) {
 		QByteArray out(128, '\0');
 		out.replace(0, 4, "RLIT");
 		qToLittleEndian<quint32>(1u, reinterpret_cast<uchar*>(out.data() + 4));
 		qToLittleEndian<quint32>(128u, reinterpret_cast<uchar*>(out.data() + 8));
-		qToLittleEndian<quint32>(flags, reinterpret_cast<uchar*>(out.data() + 12));
 		qToLittleEndian<quint32>(family, reinterpret_cast<uchar*>(out.data() + 24));
 		qToLittleEndian<quint64>(static_cast<quint64>(targetBspBytes.size()), reinterpret_cast<uchar*>(out.data() + 32));
 		qToLittleEndian<quint32>(modelCount, reinterpret_cast<uchar*>(out.data() + 48));
@@ -253,23 +253,47 @@ int main(int argc, char** argv)
 		const QByteArray sha = QCryptographicHash::hash(targetBspBytes, QCryptographicHash::Sha256);
 		out.replace(64, 32, sha);
 
-		const quint32 tableBytes = static_cast<quint32>(lumps.size()) * 32u;
+		const quint32 tableBytes = static_cast<quint32>(lumps.size()) * 40u;
 		quint32 dataOffset = 128u + tableBytes;
 		QByteArray table(static_cast<qsizetype>(tableBytes), '\0');
 		QByteArray payloads;
+		bool anyCompressed = false;
 		for (qsizetype i = 0; i < lumps.size(); ++i) {
-			const qsizetype entryOffset = i * 32;
+			const qsizetype entryOffset = i * 40;
 			const QByteArray name = lumps.at(i).first.left(23);
+			const QByteArray& raw = lumps.at(i).second;
+			QByteArray stored = raw;
+			quint32 lumpFlags = 0u;
+			if (compressLumps && !raw.isEmpty()) {
+				// RFC 1950 zlib stream: 0x78 0x9C + raw deflate + big-endian Adler-32.
+				QByteArray z;
+				z.append('\x78');
+				z.append('\x9c');
+				z.append(slopstudio::deflateRaw(raw));
+				const quint32 adler = slopstudio::adler32Bytes(raw);
+				uchar adlerBe[4];
+				qToBigEndian<quint32>(adler, adlerBe);
+				z.append(reinterpret_cast<const char*>(adlerBe), 4);
+				stored = z;
+				lumpFlags = 1u;
+				anyCompressed = true;
+			}
 			table.replace(entryOffset, name.size(), name);
 			qToLittleEndian<quint32>(dataOffset, reinterpret_cast<uchar*>(table.data() + entryOffset + 24));
-			qToLittleEndian<quint32>(static_cast<quint32>(lumps.at(i).second.size()), reinterpret_cast<uchar*>(table.data() + entryOffset + 28));
-			payloads.append(lumps.at(i).second);
-			dataOffset += static_cast<quint32>(lumps.at(i).second.size());
+			qToLittleEndian<quint32>(static_cast<quint32>(stored.size()), reinterpret_cast<uchar*>(table.data() + entryOffset + 28));
+			qToLittleEndian<quint32>(static_cast<quint32>(raw.size()), reinterpret_cast<uchar*>(table.data() + entryOffset + 32));
+			qToLittleEndian<quint32>(lumpFlags, reinterpret_cast<uchar*>(table.data() + entryOffset + 36));
+			payloads.append(stored);
+			dataOffset += static_cast<quint32>(stored.size());
 			while (dataOffset % 4u != 0u) {
 				payloads.append('\0');
 				++dataOffset;
 			}
 		}
+		if (anyCompressed) {
+			flags |= (1u << 18);
+		}
+		qToLittleEndian<quint32>(flags, reinterpret_cast<uchar*>(out.data() + 12));
 		out.append(table);
 		out.append(payloads);
 		return out;
@@ -359,6 +383,49 @@ int main(int argc, char** argv)
 	badEntsManifest.arguments = {QStringLiteral("-relight"), QStringLiteral("-onlyents")};
 	if (!slopstudio::validateCompilerArtifacts(badEntsManifest).hasErrors()) {
 		return fail("Expected ENTITY_LIGHTS with out-of-range model_index to fail validation.");
+	}
+
+	// Compressed RLIT v1 with COLOR_PIPELINE, ATMOSPHERE, SURFACE_MATERIALS, INDIRECT_RGBLIGHTING,
+	// REFLECTION_PROBES, METADATA, and LIGHTGRID_OCTREE_HDR must validate cleanly.
+	const QString relightAllOptPath = root.filePath(QStringLiteral("maps/allopt.relight"));
+	const quint32 allOptFlags = (1u << 0) | (1u << 10) | (1u << 12) | (1u << 13) | (1u << 14) | (1u << 15) | (1u << 16) | (1u << 17);
+	if (!writeFile(relightAllOptPath, buildRelightContainer(8u, q1BspBytes, {
+		{"ATMOSPHERE", QByteArrayLiteral(R"({"schema":"slopstudio.relight.atmosphere","schema_version":1,"fog":{"enabled":true,"density":0.002}})")},
+		{"COLOR_PIPELINE", QByteArrayLiteral(R"({"schema":"slopstudio.relight.color-pipeline","schema_version":1,"colorspace":"linear","overbright_scale":2.0,"sdr_tonemap":"aces"})")},
+		{"INDIRECT_RGBLIGHTING", QByteArray(12, '\x10')},
+		{"LIGHTGRID_OCTREE_HDR", QByteArray(64, '\0')},
+		{"LIGHTING_SETTINGS", "{}"},
+		{"LMOFFSET", QByteArray(4, '\0')},
+		{"METADATA", QByteArrayLiteral(R"({"schema":"slopstudio.relight.metadata","schema_version":1,"variant":"dusk","author":"tester"})")},
+		{"REFLECTION_PROBES", QByteArrayLiteral(R"({"schema":"slopstudio.relight.reflection-probes","schema_version":1,"probes":[{"name":"p0","origin":[0,0,64]}]})")},
+		{"RGBLIGHTING", QByteArray(12, '\x20')},
+		{"SURFACE_MATERIALS", QByteArrayLiteral(R"({"schema":"slopstudio.relight.surface-materials","schema_version":1,"materials":[],"movers":[{"model_index":1,"dynamic_lightgrid":true}]})")},
+	}, allOptFlags, 2u, true))) {
+		return fail("Expected compressed all-optional .relight fixture.");
+	}
+	slopstudio::CompilerCommandManifest allOptManifest = manifestForOutput(relightAllOptPath, QStringLiteral("slopmap2-light"));
+	allOptManifest.inputPaths = {bspxPath};
+	allOptManifest.arguments = {QStringLiteral("-relight"), QStringLiteral("-relight_compress"), QStringLiteral("-relight_indirect")};
+	const slopstudio::CompilerArtifactValidationReport allOptReport = slopstudio::validateCompilerArtifacts(allOptManifest);
+	if (allOptReport.hasErrors() || allOptReport.hasWarnings()) {
+		return fail("Expected compressed RLIT v1 with all optional lumps to validate cleanly.");
+	}
+
+	// Out-of-range mover model_index in SURFACE_MATERIALS must fail validation.
+	const QString badMoverPath = root.filePath(QStringLiteral("maps/badmover.relight"));
+	if (!writeFile(badMoverPath, buildRelightContainer(8u, q1BspBytes, {
+		{"LIGHTING_SETTINGS", "{}"},
+		{"LMOFFSET", QByteArray(4, '\0')},
+		{"RGBLIGHTING", QByteArray(12, '\x20')},
+		{"SURFACE_MATERIALS", QByteArrayLiteral(R"({"schema":"slopstudio.relight.surface-materials","schema_version":1,"materials":[],"movers":[{"model_index":9}]})")},
+	}, (1u << 0) | (1u << 14), 2u, false))) {
+		return fail("Expected bad mover .relight fixture.");
+	}
+	slopstudio::CompilerCommandManifest badMoverManifest = manifestForOutput(badMoverPath, QStringLiteral("slopmap2-light"));
+	badMoverManifest.inputPaths = {bspxPath};
+	badMoverManifest.arguments = {QStringLiteral("-relight")};
+	if (!slopstudio::validateCompilerArtifacts(badMoverManifest).hasErrors()) {
+		return fail("Expected SURFACE_MATERIALS with out-of-range mover model_index to fail validation.");
 	}
 
 	// RBSP v1 output under slopmap3-bsp should validate cleanly.

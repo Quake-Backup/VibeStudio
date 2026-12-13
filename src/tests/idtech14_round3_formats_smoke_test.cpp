@@ -345,21 +345,37 @@ int main(int argc, char** argv)
 		const IdTechAssetInspection rLit2 = inspectIdTechAssetBytes(QStringLiteral("maps/e1m1.lit"), lit2);
 		check(rLit2.recognized && rLit2.summary.contains(QStringLiteral("HDR")), "QLIT v2 HDR recognized");
 
-		// Unified RLIT v1 external relight override (with entity lighting + lightstyle overrides)
+		// Unified RLIT v1 external relight override (40-byte lump directory + all optional lumps)
 		const QByteArray entLightsJson = QByteArrayLiteral(
 			R"({"schema":"slopstudio.relight.entity-lights","schema_version":1,"worldspawn":{},"lights":[{"kind":"point"}],"models":[{"model_index":1}],"entities":[]})");
 		const QByteArray lightstylesJson = QByteArrayLiteral(
 			R"({"schema":"slopstudio.relight.lightstyles","schema_version":1,"styles":[{"style":0},{"style":32}]})");
-		const quint32 tableBytes = 3u * 32u;
-		const quint32 ofs0 = 128u + tableBytes;
-		const quint32 ofs1 = (ofs0 + 12u + 3u) & ~3u;
-		const quint32 ofs2 = (ofs1 + static_cast<quint32>(entLightsJson.size()) + 3u) & ~3u;
-		const quint32 totalRelightLen = ofs2 + static_cast<quint32>(lightstylesJson.size());
-		QByteArray relight(static_cast<qsizetype>(totalRelightLen), '\0');
+		const QByteArray colorPipelineJson = QByteArrayLiteral(
+			R"({"schema":"slopstudio.relight.color-pipeline","schema_version":1,"colorspace":"linear","overbright_scale":2.0,"sdr_tonemap":"aces"})");
+		const QByteArray atmosphereJson = QByteArrayLiteral(
+			R"({"schema":"slopstudio.relight.atmosphere","schema_version":1,"sky":{"skybox":"unit1_"},"fog":{"enabled":true}})");
+		const QByteArray surfMatsJson = QByteArrayLiteral(
+			R"({"schema":"slopstudio.relight.surface-materials","schema_version":1,"materials":[{"name":"e1u1/light1"}],"movers":[{"model_index":1,"dynamic_lightgrid":true}]})");
+		const QByteArray probesJson = QByteArrayLiteral(
+			R"({"schema":"slopstudio.relight.reflection-probes","schema_version":1,"probes":[{"name":"p0","origin":[0,0,64]}]})");
+		const QByteArray metaJson = QByteArrayLiteral(
+			R"({"schema":"slopstudio.relight.metadata","schema_version":1,"title":"Dusk","variant":"dusk","author":"Tester"})");
+		const QVector<QPair<QByteArray, QByteArray>> rlLumps = {
+			{"RGBLIGHTING", QByteArray(12, '\x20')},
+			{"ENTITY_LIGHTS", entLightsJson},
+			{"LIGHTSTYLES", lightstylesJson},
+			{"COLOR_PIPELINE", colorPipelineJson},
+			{"ATMOSPHERE", atmosphereJson},
+			{"SURFACE_MATERIALS", surfMatsJson},
+			{"REFLECTION_PROBES", probesJson},
+			{"METADATA", metaJson},
+		};
+		const quint32 tableBytes = static_cast<quint32>(rlLumps.size()) * 40u;
+		QByteArray relight(128 + static_cast<qsizetype>(tableBytes), '\0');
 		std::memcpy(relight.data(), "RLIT", 4);
 		qToLittleEndian<quint32>(1, relight.data() + 4);
 		qToLittleEndian<quint32>(128, relight.data() + 8);
-		qToLittleEndian<quint32>(0x07u | (1u << 8) | (1u << 9) | (1u << 10) | (1u << 11), relight.data() + 12);
+		qToLittleEndian<quint32>(0x07u | (1u << 8) | (1u << 9) | (1u << 10) | (1u << 11) | (1u << 12) | (1u << 13) | (1u << 14) | (1u << 15) | (1u << 16) | (1u << 17), relight.data() + 12);
 		qToLittleEndian<qint32>(38, relight.data() + 20);
 		qToLittleEndian<quint32>(8, relight.data() + 24); // q2_ibsp38
 		qToLittleEndian<quint32>(0x12345678u, relight.data() + 28);
@@ -367,19 +383,25 @@ int main(int argc, char** argv)
 		qToLittleEndian<quint32>(42, relight.data() + 40);
 		qToLittleEndian<quint32>(128, relight.data() + 44);
 		qToLittleEndian<quint32>(2, relight.data() + 48);
-		qToLittleEndian<quint32>(3, relight.data() + 52);
+		qToLittleEndian<quint32>(static_cast<quint32>(rlLumps.size()), relight.data() + 52);
 		qToLittleEndian<quint32>(128, relight.data() + 56);
-		std::memcpy(relight.data() + 128, "RGBLIGHTING", 11);
-		qToLittleEndian<quint32>(ofs0, relight.data() + 128 + 24);
-		qToLittleEndian<quint32>(12u, relight.data() + 128 + 28);
-		std::memcpy(relight.data() + 160, "ENTITY_LIGHTS", 13);
-		qToLittleEndian<quint32>(ofs1, relight.data() + 160 + 24);
-		qToLittleEndian<quint32>(static_cast<quint32>(entLightsJson.size()), relight.data() + 160 + 28);
-		std::memcpy(relight.data() + 192, "LIGHTSTYLES", 11);
-		qToLittleEndian<quint32>(ofs2, relight.data() + 192 + 24);
-		qToLittleEndian<quint32>(static_cast<quint32>(lightstylesJson.size()), relight.data() + 192 + 28);
-		relight.replace(static_cast<qsizetype>(ofs1), entLightsJson.size(), entLightsJson);
-		relight.replace(static_cast<qsizetype>(ofs2), lightstylesJson.size(), lightstylesJson);
+		quint32 cursor = 128u + tableBytes;
+		for (qsizetype idx = 0; idx < rlLumps.size(); ++idx) {
+			const qsizetype eofs = 128 + idx * 40;
+			const QByteArray& lname = rlLumps.at(idx).first;
+			const QByteArray& ldata = rlLumps.at(idx).second;
+			std::memcpy(relight.data() + eofs, lname.constData(), static_cast<size_t>(lname.size()));
+			qToLittleEndian<quint32>(cursor, relight.data() + eofs + 24);
+			qToLittleEndian<quint32>(static_cast<quint32>(ldata.size()), relight.data() + eofs + 28);
+			qToLittleEndian<quint32>(static_cast<quint32>(ldata.size()), relight.data() + eofs + 32);
+			qToLittleEndian<quint32>(0u, relight.data() + eofs + 36);
+			relight.append(ldata);
+			cursor += static_cast<quint32>(ldata.size());
+			while (cursor % 4u != 0u) {
+				relight.append('\0');
+				++cursor;
+			}
+		}
 		const IdTechAssetInspection rRelight = inspectIdTechAssetBytes(QStringLiteral("maps/base1.relight"), relight);
 		const QString relightDetails = rRelight.detailLines.join(QLatin1Char('\n'));
 		check(rRelight.recognized && rRelight.formatId == QStringLiteral("relight")
@@ -389,14 +411,27 @@ int main(int argc, char** argv)
 			&& relightDetails.contains(QStringLiteral("lightstyles"))
 			&& relightDetails.contains(QStringLiteral("hdr-lightgrid"))
 			&& relightDetails.contains(QStringLiteral("entity-only-lights"))
+			&& relightDetails.contains(QStringLiteral("color-pipeline"))
+			&& relightDetails.contains(QStringLiteral("atmosphere"))
+			&& relightDetails.contains(QStringLiteral("surface-materials"))
+			&& relightDetails.contains(QStringLiteral("indirect-lightmaps"))
+			&& relightDetails.contains(QStringLiteral("reflection-probes"))
+			&& relightDetails.contains(QStringLiteral("metadata"))
 			&& relightDetails.contains(QStringLiteral("1 light(s), 1 inline model(s)"))
-			&& relightDetails.contains(QStringLiteral("2 style entry/entries")),
-			"RLIT v1 external relight with entity lighting and lightstyles recognized");
+			&& relightDetails.contains(QStringLiteral("2 style entry/entries"))
+			&& relightDetails.contains(QStringLiteral("overbright 2x"))
+			&& relightDetails.contains(QStringLiteral("sky, fog"))
+			&& relightDetails.contains(QStringLiteral("1 material(s), 1 mover rule(s)"))
+			&& relightDetails.contains(QStringLiteral("1 probe(s)"))
+			&& relightDetails.contains(QStringLiteral("variant=dusk")),
+			"RLIT v1 external relight with all optional lumps recognized");
 		// Sampled package preview (header + lump directory in sample, payload beyond sample within totalBytes)
-		QByteArray relightSample = relight.left(128 + 3 * 32);
+		QByteArray relightSample = relight.left(128 + 40);
 		qToLittleEndian<quint32>(1u, relightSample.data() + 52);
 		qToLittleEndian<quint32>(65536u, relightSample.data() + 128 + 24);
 		qToLittleEndian<quint32>(32768u, relightSample.data() + 128 + 28);
+		qToLittleEndian<quint32>(32768u, relightSample.data() + 128 + 32);
+		qToLittleEndian<quint32>(0u, relightSample.data() + 128 + 36);
 		const IdTechAssetInspection rRelightSample = inspectIdTechAssetBytes(QStringLiteral("maps/large.relight"), relightSample, 131072u);
 		check(rRelightSample.recognized && rRelightSample.formatId == QStringLiteral("relight"), "RLIT v1 sampled large preview recognized");
 		check(!inspectIdTechAssetBytes(QStringLiteral("maps/bad.relight"), relight.left(100)).recognized, "truncated RLIT rejected");

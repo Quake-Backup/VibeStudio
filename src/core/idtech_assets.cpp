@@ -1,4 +1,5 @@
 #include "core/idtech_assets.h"
+#include "core/deflate.h"
 
 #include "core/idtech4_proc.h"
 
@@ -1182,30 +1183,72 @@ IdTechAssetInspection inspectRelight(const QByteArray& bytes, quint64 totalBytes
 	readU32Le(bytes, 52, &numLumps);
 	readU32Le(bytes, 56, &tableOffset);
 	if (version != 1 || headerSize != 128 || numLumps > 4096) { return out; }
-	const quint64 tableBytes = static_cast<quint64>(numLumps) * 32u;
+	constexpr quint64 kRelightLumpEntryBytes = 40u;
+	constexpr quint32 kRelightCompressionMask = 0x0fu;
+	constexpr quint32 kRelightCompressionZlib = 1u;
+	constexpr quint32 kRelightMaxUncompressed = 512u * 1024u * 1024u;
+	const quint64 tableBytes = static_cast<quint64>(numLumps) * kRelightLumpEntryBytes;
 	if (tableOffset < headerSize || tableOffset > static_cast<quint64>(bytes.size()) ||
 		tableBytes > static_cast<quint64>(bytes.size()) - tableOffset) {
 		return out;
 	}
 
+	struct RelightLumpInfo {
+		quint32 offset = 0;
+		quint32 storedLength = 0;
+		quint32 uncompressedLength = 0;
+		quint32 flags = 0;
+	};
 	QStringList lumpLines;
-	QHash<QString, QPair<quint32, quint32>> lumpRanges;
+	QHash<QString, RelightLumpInfo> lumpTable;
 	for (quint32 i = 0; i < numLumps; ++i) {
-		const qsizetype entryOffset = static_cast<qsizetype>(tableOffset + static_cast<quint64>(i) * 32u);
+		const qsizetype entryOffset = static_cast<qsizetype>(tableOffset + static_cast<quint64>(i) * kRelightLumpEntryBytes);
 		const QByteArray rawName = bytes.mid(entryOffset, 24);
 		const qsizetype nul = rawName.indexOf('\0');
 		const QString name = QString::fromLatin1(nul >= 0 ? rawName.left(nul) : rawName).trimmed();
-		quint32 lumpOffset = 0, lumpLength = 0;
+		quint32 lumpOffset = 0, storedLength = 0, uncompressedLength = 0, lumpFlags = 0;
 		readU32Le(bytes, entryOffset + 24, &lumpOffset);
-		readU32Le(bytes, entryOffset + 28, &lumpLength);
-		if (lumpOffset > effectiveTotal || lumpLength > effectiveTotal - lumpOffset) {
+		readU32Le(bytes, entryOffset + 28, &storedLength);
+		readU32Le(bytes, entryOffset + 32, &uncompressedLength);
+		readU32Le(bytes, entryOffset + 36, &lumpFlags);
+		const quint32 compression = lumpFlags & kRelightCompressionMask;
+		if (lumpOffset > effectiveTotal || storedLength > effectiveTotal - lumpOffset ||
+			(lumpFlags & ~kRelightCompressionMask) != 0u ||
+			(compression != 0u && compression != kRelightCompressionZlib) ||
+			uncompressedLength > kRelightMaxUncompressed ||
+			(compression == 0u && storedLength != uncompressedLength)) {
 			return out;
 		}
 		if (!name.isEmpty()) {
-			lumpRanges.insert(name, {lumpOffset, lumpLength});
+			lumpTable.insert(name, {lumpOffset, storedLength, uncompressedLength, lumpFlags});
 		}
-		lumpLines << QStringLiteral("%1 (%2 bytes)").arg(name.isEmpty() ? QString::number(i) : name).arg(lumpLength);
+		const QString label = name.isEmpty() ? QString::number(i) : name;
+		if (compression == kRelightCompressionZlib) {
+			lumpLines << QStringLiteral("%1 (%2 bytes, zlib: %3 stored)").arg(label).arg(uncompressedLength).arg(storedLength);
+		} else {
+			lumpLines << QStringLiteral("%1 (%2 bytes)").arg(label).arg(uncompressedLength);
+		}
 	}
+
+	auto readLumpBytes = [&](const QString& lumpName, QByteArray* payload) -> bool {
+		const auto it = lumpTable.constFind(lumpName);
+		if (it == lumpTable.constEnd()) { return false; }
+		const RelightLumpInfo& info = it.value();
+		if (static_cast<quint64>(info.offset) + static_cast<quint64>(info.storedLength) > static_cast<quint64>(bytes.size())) {
+			return false;
+		}
+		const QByteArray raw = bytes.mid(static_cast<qsizetype>(info.offset), static_cast<qsizetype>(info.storedLength));
+		if ((info.flags & kRelightCompressionMask) == kRelightCompressionZlib) {
+			const InflateResult inflated = inflateZlib(raw, static_cast<qint64>(info.uncompressedLength));
+			if (!inflated.ok || static_cast<quint32>(inflated.data.size()) != info.uncompressedLength) {
+				return false;
+			}
+			*payload = inflated.data;
+			return true;
+		}
+		*payload = raw;
+		return true;
+	};
 
 	QStringList flagLabels;
 	if (flags & (1u << 0)) { flagLabels << QStringLiteral("lightmaps"); }
@@ -1220,32 +1263,97 @@ IdTechAssetInspection inspectRelight(const QByteArray& bytes, quint64 totalBytes
 	if (flags & (1u << 9)) { flagLabels << QStringLiteral("lightstyles"); }
 	if (flags & (1u << 10)) { flagLabels << QStringLiteral("hdr-lightgrid"); }
 	if (flags & (1u << 11)) { flagLabels << QStringLiteral("entity-only-lights"); }
+	if (flags & (1u << 12)) { flagLabels << QStringLiteral("color-pipeline"); }
+	if (flags & (1u << 13)) { flagLabels << QStringLiteral("atmosphere"); }
+	if (flags & (1u << 14)) { flagLabels << QStringLiteral("surface-materials"); }
+	if (flags & (1u << 15)) { flagLabels << QStringLiteral("indirect-lightmaps"); }
+	if (flags & (1u << 16)) { flagLabels << QStringLiteral("reflection-probes"); }
+	if (flags & (1u << 17)) { flagLabels << QStringLiteral("metadata"); }
+	if (flags & (1u << 18)) { flagLabels << QStringLiteral("compressed-lumps"); }
 
-	QString entitySummaryLine;
-	if (lumpRanges.contains(QStringLiteral("ENTITY_LIGHTS"))) {
-		const auto [ofs, len] = lumpRanges.value(QStringLiteral("ENTITY_LIGHTS"));
-		if (static_cast<quint64>(ofs) + static_cast<quint64>(len) <= static_cast<quint64>(bytes.size())) {
-			QJsonParseError err{};
-			const QJsonDocument doc = QJsonDocument::fromJson(bytes.mid(static_cast<qsizetype>(ofs), static_cast<qsizetype>(len)), &err);
-			if (err.error == QJsonParseError::NoError && doc.isObject()) {
-				const QJsonObject root = doc.object();
-				const qsizetype lightsCount = root.value(QStringLiteral("lights")).toArray().size();
-				const qsizetype modelsCount = root.value(QStringLiteral("models")).toArray().size();
-				const qsizetype helpersCount = root.value(QStringLiteral("entities")).toArray().size();
-				entitySummaryLine = QCoreApplication::translate("SlopStudioIdTechAssets", "Entity lighting overrides: %1 light(s), %2 inline model(s), %3 helper entity/entities")
-					.arg(lightsCount).arg(modelsCount).arg(helpersCount);
-			}
+	QStringList extraDetailLines;
+	QByteArray lumpData;
+	if (readLumpBytes(QStringLiteral("ENTITY_LIGHTS"), &lumpData)) {
+		QJsonParseError err{};
+		const QJsonDocument doc = QJsonDocument::fromJson(lumpData, &err);
+		if (err.error == QJsonParseError::NoError && doc.isObject()) {
+			const QJsonObject root = doc.object();
+			const qsizetype lightsCount = root.value(QStringLiteral("lights")).toArray().size();
+			const qsizetype modelsCount = root.value(QStringLiteral("models")).toArray().size();
+			const qsizetype helpersCount = root.value(QStringLiteral("entities")).toArray().size();
+			extraDetailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "Entity lighting overrides: %1 light(s), %2 inline model(s), %3 helper entity/entities")
+				.arg(lightsCount).arg(modelsCount).arg(helpersCount);
 		}
 	}
-	QString lightstylesSummaryLine;
-	if (lumpRanges.contains(QStringLiteral("LIGHTSTYLES"))) {
-		const auto [ofs, len] = lumpRanges.value(QStringLiteral("LIGHTSTYLES"));
-		if (static_cast<quint64>(ofs) + static_cast<quint64>(len) <= static_cast<quint64>(bytes.size())) {
-			QJsonParseError err{};
-			const QJsonDocument doc = QJsonDocument::fromJson(bytes.mid(static_cast<qsizetype>(ofs), static_cast<qsizetype>(len)), &err);
-			if (err.error == QJsonParseError::NoError && doc.isObject()) {
-				const qsizetype styleCount = doc.object().value(QStringLiteral("styles")).toArray().size();
-				lightstylesSummaryLine = QCoreApplication::translate("SlopStudioIdTechAssets", "Lightstyle overrides: %1 style entry/entries").arg(styleCount);
+	if (readLumpBytes(QStringLiteral("LIGHTSTYLES"), &lumpData)) {
+		QJsonParseError err{};
+		const QJsonDocument doc = QJsonDocument::fromJson(lumpData, &err);
+		if (err.error == QJsonParseError::NoError && doc.isObject()) {
+			const qsizetype styleCount = doc.object().value(QStringLiteral("styles")).toArray().size();
+			extraDetailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "Lightstyle overrides: %1 style entry/entries").arg(styleCount);
+		}
+	}
+	if (readLumpBytes(QStringLiteral("COLOR_PIPELINE"), &lumpData)) {
+		QJsonParseError err{};
+		const QJsonDocument doc = QJsonDocument::fromJson(lumpData, &err);
+		if (err.error == QJsonParseError::NoError && doc.isObject()) {
+			const QJsonObject root = doc.object();
+			extraDetailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "Colour pipeline: %1, overbright %2x, tonemap %3")
+				.arg(root.value(QStringLiteral("colorspace")).toString(QStringLiteral("linear")))
+				.arg(root.value(QStringLiteral("overbright_scale")).toDouble(1.0), 0, 'g', 3)
+				.arg(root.value(QStringLiteral("sdr_tonemap")).toString(QStringLiteral("clamp")));
+		}
+	}
+	if (readLumpBytes(QStringLiteral("ATMOSPHERE"), &lumpData)) {
+		QJsonParseError err{};
+		const QJsonDocument doc = QJsonDocument::fromJson(lumpData, &err);
+		if (err.error == QJsonParseError::NoError && doc.isObject()) {
+			const QJsonObject root = doc.object();
+			QStringList parts;
+			if (root.value(QStringLiteral("sky")).isObject()) { parts << QStringLiteral("sky"); }
+			if (root.value(QStringLiteral("fog")).isObject()) { parts << QStringLiteral("fog"); }
+			if (root.value(QStringLiteral("liquid_fog")).isObject()) { parts << QStringLiteral("liquid-fog"); }
+			if (root.value(QStringLiteral("fog_volumes")).isArray() && !root.value(QStringLiteral("fog_volumes")).toArray().isEmpty()) { parts << QStringLiteral("fog-volumes"); }
+			if (root.value(QStringLiteral("post_process")).isObject()) { parts << QStringLiteral("post-process"); }
+			extraDetailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "Atmosphere overrides: %1")
+				.arg(parts.isEmpty() ? QStringLiteral("present") : parts.join(QStringLiteral(", ")));
+		}
+	}
+	if (readLumpBytes(QStringLiteral("SURFACE_MATERIALS"), &lumpData)) {
+		QJsonParseError err{};
+		const QJsonDocument doc = QJsonDocument::fromJson(lumpData, &err);
+		if (err.error == QJsonParseError::NoError && doc.isObject()) {
+			const QJsonObject root = doc.object();
+			extraDetailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "Surface materials: %1 material(s), %2 mover rule(s)")
+				.arg(root.value(QStringLiteral("materials")).toArray().size())
+				.arg(root.value(QStringLiteral("movers")).toArray().size());
+		}
+	}
+	if (readLumpBytes(QStringLiteral("REFLECTION_PROBES"), &lumpData)) {
+		QJsonParseError err{};
+		const QJsonDocument doc = QJsonDocument::fromJson(lumpData, &err);
+		if (err.error == QJsonParseError::NoError && doc.isObject()) {
+			extraDetailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "Reflection probes: %1 probe(s)")
+				.arg(doc.object().value(QStringLiteral("probes")).toArray().size());
+		}
+	}
+	if (readLumpBytes(QStringLiteral("METADATA"), &lumpData)) {
+		QJsonParseError err{};
+		const QJsonDocument doc = QJsonDocument::fromJson(lumpData, &err);
+		if (err.error == QJsonParseError::NoError && doc.isObject()) {
+			const QJsonObject root = doc.object();
+			QStringList metaParts;
+			if (!root.value(QStringLiteral("title")).toString().isEmpty()) {
+				metaParts << root.value(QStringLiteral("title")).toString();
+			}
+			if (!root.value(QStringLiteral("variant")).toString().isEmpty()) {
+				metaParts << QStringLiteral("variant=%1").arg(root.value(QStringLiteral("variant")).toString());
+			}
+			if (!root.value(QStringLiteral("author")).toString().isEmpty()) {
+				metaParts << QStringLiteral("author=%1").arg(root.value(QStringLiteral("author")).toString());
+			}
+			if (!metaParts.isEmpty()) {
+				extraDetailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "Relight metadata: %1").arg(metaParts.join(QStringLiteral(", ")));
 			}
 		}
 	}
@@ -1274,11 +1382,8 @@ IdTechAssetInspection inspectRelight(const QByteArray& bytes, quint64 totalBytes
 	if (!flagLabels.isEmpty()) {
 		out.detailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "Features: %1").arg(flagLabels.join(QStringLiteral(", ")));
 	}
-	if (!entitySummaryLine.isEmpty()) {
-		out.detailLines << entitySummaryLine;
-	}
-	if (!lightstylesSummaryLine.isEmpty()) {
-		out.detailLines << lightstylesSummaryLine;
+	for (const QString& line : extraDetailLines) {
+		out.detailLines << line;
 	}
 	if (!lumpLines.isEmpty()) {
 		out.detailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "Lumps (%1): %2").arg(numLumps).arg(lumpLines.join(QStringLiteral(", ")));

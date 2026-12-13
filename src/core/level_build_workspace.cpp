@@ -807,6 +807,19 @@ bool configureLevelBuildPipeline(const LevelBuildWorkspace& workspace, BuildPipe
 									"override_entlights",
 									"norelight_entities",
 									"norelightentities",
+									"relight_compress",
+									"relightcompress",
+									"compress_relight",
+									"relight_indirect",
+									"relightindirect",
+									"relight_color_pipeline",
+									"relightcolorpipeline",
+									"relight_atmosphere",
+									"relightatmosphere",
+									"relight_materials",
+									"relightmaterials",
+									"relight_probes",
+									"relightprobes",
 									"onlyents",
 									"noambient",
 									"lowpriority"};
@@ -853,7 +866,7 @@ bool configureLevelBuildPipeline(const LevelBuildWorkspace& workspace, BuildPipe
 			bool conflict = false;
 			if (workspace.target == QStringLiteral("quake3")) {
 				conflict = arg.startsWith(QStringLiteral("-fs_"), Qt::CaseInsensitive) ||
-						   QStringList{"-game", "-lightmapdir", "-tempname", "-rename", "-relightout", "-relight_out", "-entfile", "-lightents"}.contains(arg.toLower());
+						   QStringList{"-game", "-lightmapdir", "-tempname", "-rename", "-relightout", "-relight_out", "-entfile", "-lightents", "-relight_config", "-relightconfig"}.contains(arg.toLower());
 			} else {
 				const auto flag = arg.mid(1).toLower();
 				conflict = !arg.startsWith('-') || !scalarFlags.contains(flag);
