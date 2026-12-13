@@ -365,11 +365,35 @@ int main(int argc, char** argv)
 		|| sm2RelightPreset.arguments != QStringList{QStringLiteral("-relight")}) {
 		return fail("Expected a value-free slopmap2-light -relight preset.");
 	}
+	slopstudio::CompilerArgumentPreset sm2RelightEntsPreset;
+	if (!slopstudio::compilerArgumentPresetForId(QStringLiteral("slopmap2-light"), QStringLiteral("relight-entities"), &sm2RelightEntsPreset)
+		|| sm2RelightEntsPreset.requiresValue
+		|| sm2RelightEntsPreset.arguments != QStringList{QStringLiteral("-relight_entities")}) {
+		return fail("Expected a value-free slopmap2-light -relight_entities preset.");
+	}
+	slopstudio::CompilerArgumentPreset sm2OnlyEntsPreset;
+	if (!slopstudio::compilerArgumentPresetForId(QStringLiteral("slopmap2-light"), QStringLiteral("relight-onlyents"), &sm2OnlyEntsPreset)
+		|| sm2OnlyEntsPreset.requiresValue
+		|| sm2OnlyEntsPreset.arguments != QStringList{QStringLiteral("-relight"), QStringLiteral("-onlyents")}) {
+		return fail("Expected a value-free slopmap2-light -relight -onlyents preset.");
+	}
 	slopstudio::CompilerArgumentPreset sm3RelightPreset;
 	if (!slopstudio::compilerArgumentPresetForId(QStringLiteral("slopmap3-light"), QStringLiteral("relight"), &sm3RelightPreset)
 		|| sm3RelightPreset.requiresValue
 		|| sm3RelightPreset.arguments != QStringList{QStringLiteral("-relight")}) {
 		return fail("Expected a value-free slopmap3-light -relight preset.");
+	}
+	slopstudio::CompilerArgumentPreset sm3RelightEntsPreset;
+	if (!slopstudio::compilerArgumentPresetForId(QStringLiteral("slopmap3-light"), QStringLiteral("relight-entities"), &sm3RelightEntsPreset)
+		|| sm3RelightEntsPreset.requiresValue
+		|| sm3RelightEntsPreset.arguments != QStringList{QStringLiteral("-relight_entities")}) {
+		return fail("Expected a value-free slopmap3-light -relight_entities preset.");
+	}
+	slopstudio::CompilerArgumentPreset sm3OnlyEntsPreset;
+	if (!slopstudio::compilerArgumentPresetForId(QStringLiteral("slopmap3-light"), QStringLiteral("relight-onlyents"), &sm3OnlyEntsPreset)
+		|| sm3OnlyEntsPreset.requiresValue
+		|| sm3OnlyEntsPreset.arguments != QStringList{QStringLiteral("-relight"), QStringLiteral("-onlyents")}) {
+		return fail("Expected a value-free slopmap3-light -relight -onlyents preset.");
 	}
 	slopstudio::CompilerArgumentPreset sm3HdrPreset;
 	if (!slopstudio::compilerArgumentPresetForId(QStringLiteral("slopmap3-light"), QStringLiteral("hdr"), &sm3HdrPreset)

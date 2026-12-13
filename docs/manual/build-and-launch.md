@@ -136,17 +136,26 @@ or add `-relight` to **SlopMap2 light** or **SlopMap3 light**.
 
 - **SlopMap2** supports Quake (`bsp29`, `bsp2`, `2psb`), Hexen II (`hexen2`, `bsp2`, `2psb`),
   Half-Life (`hl`), and Quake II (`q2bsp`, `qbism`). Optional switches include `-relight_out <file>`,
-  `-entfile <file>` for alternate light entities, `-bspxhdr` for HDR lightmaps, `-bspxlux` for
-  deluxemaps, `-world_units_per_luxel <N>` for decoupled lightmaps, `-lightgrid` / `-lightgrids`,
-  and `-relight_allow_new_styles`.
+  `-entfile <file>` for alternate light, `lightJunior` / `_lightgrid_only`, brush-model (`*1..*N`)
+  and custom lightstyle overrides, `-relight_entities` / `-norelight_entities` to include or omit
+  runtime entity lighting override lumps, `-onlyents` for an entity-lighting-only override,
+  `-bspxhdr` for HDR lightmaps, `-bspxlux` for deluxemaps, `-world_units_per_luxel <N>` for
+  decoupled lightmaps, `-lightgrid` / `-lightgrid_format lightgrids`, and
+  `-relight_allow_new_styles`.
 - **SlopMap3** supports every writable profile: Quake III (`IBSP` 46), Return to Castle Wolfenstein
   and Enemy Territory (`IBSP` 47), Quake Live (`IBSP` 47), Jedi Outcast / Jedi Academy / Soldier of
   Fortune II (`RBSP` 1), and Qfusion (`FBSP` 1). Optional switches include `-relightout <file>`,
-  `-entfile <file>`, `-lightmapsize <N>`, `-deluxemap`, and `-hdr`.
+  `-entfile <file>` (including `lightJunior`, inline brush-model `*1..*N` lighting keys, and
+  `_styleNrgbgen` / `_styleNalphagen` waveforms), `-relight_entities`, `-norelight_entities`,
+  `-onlyents`, `-lightmapsize <N>`, `-deluxemap`, and `-hdr` (storing both HDR lightmaps and HDR
+  lightgrid samples).
 - Both compilers write a shared `RLIT` v1 `<map>.relight` file beside the BSP, leave the original
-  `.bsp` untouched, and check the target BSP hash during post-run validation. Launch staging and
-  prepared-build packaging copy sibling `.relight` files alongside the map, and the Asset Inspector
-  reads `.relight` headers and lump tables directly.
+  `.bsp` untouched, and check the target BSP hash during post-run validation. When entity lighting
+  overrides are enabled (via `-relight_entities`, `-onlyents`, or `-entfile` without
+  `-norelight_entities`), the `.relight` file also embeds `ENTITY_LIGHTS`, `LIGHTING_ENTITIES`,
+  and `LIGHTSTYLES`. Launch staging and prepared-build packaging copy sibling `.relight` files
+  alongside the map, and the Asset Inspector reads `.relight` headers, feature flags, lump tables,
+  and entity-lighting summaries directly.
 
 ### Build QuakeC game code
 

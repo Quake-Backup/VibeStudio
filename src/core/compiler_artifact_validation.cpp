@@ -6,6 +6,10 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QRegularExpression>
 #include <QtEndian>
 
@@ -485,8 +489,10 @@ void validateRelightArtifact(const QString& path, const CompilerCommandManifest&
 	}
 	const quint32 version = readU32(bytes, 4);
 	const quint32 headerSize = readU32(bytes, 8);
+	const quint32 flags = readU32(bytes, 12);
 	const quint32 bspFamily = readU32(bytes, 24);
 	const quint64 bspFileSize = qFromLittleEndian<quint64>(reinterpret_cast<const uchar*>(bytes.constData() + 32));
+	const quint32 modelCount = readU32(bytes, 48);
 	const quint32 numLumps = readU32(bytes, 52);
 	const quint32 tableOffset = readU32(bytes, 56);
 	const QByteArray expectedSha256 = bytes.mid(64, 32);
@@ -509,6 +515,7 @@ void validateRelightArtifact(const QString& path, const CompilerCommandManifest&
 	QVector<QPair<quint64, quint64>> spans;
 	spans.reserve(static_cast<qsizetype>(numLumps));
 	QStringList lumpNames;
+	QHash<QString, QPair<quint32, quint32>> lumpRanges;
 	const quint64 tableEnd = static_cast<quint64>(tableOffset) + tableBytes;
 	for (quint32 i = 0; i < numLumps; ++i) {
 		const qsizetype entryOffset = static_cast<qsizetype>(tableOffset + static_cast<quint64>(i) * 32u);
@@ -529,6 +536,7 @@ void validateRelightArtifact(const QString& path, const CompilerCommandManifest&
 			return;
 		}
 		lumpNames.push_back(name);
+		lumpRanges.insert(name, {lumpOffset, lumpLength});
 		if (lumpLength > 0) {
 			spans.push_back({static_cast<quint64>(lumpOffset), static_cast<quint64>(lumpOffset) + static_cast<quint64>(lumpLength)});
 		}
@@ -542,25 +550,126 @@ void validateRelightArtifact(const QString& path, const CompilerCommandManifest&
 	}
 
 	const bool isQ3Family = bspFamily >= 10 && bspFamily <= 14;
-	if (!isQ3Family) {
-		for (const QString& req : {QStringLiteral("LMOFFSET"), QStringLiteral("RGBLIGHTING")}) {
-			if (!lumpNames.contains(req)) {
-				addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: SlopMap2 .relight output %1 is missing required lump %2.").arg(nativePath(path), req));
+	const bool hasLightmapsFlag = (flags & (1u << 0)) != 0;
+	const bool hasEntityLightingFlag = (flags & (1u << 8)) != 0;
+	const bool hasLightstylesFlag = (flags & (1u << 9)) != 0;
+	const bool hasHdrLightgridFlag = (flags & (1u << 10)) != 0;
+	const bool entityOnlyRun = containsArgument(manifest.arguments, {QStringLiteral("-onlyents")});
+	const bool requireSurfaceLighting = hasLightmapsFlag || (!hasEntityLightingFlag && !entityOnlyRun);
+
+	if (requireSurfaceLighting) {
+		if (!isQ3Family) {
+			for (const QString& req : {QStringLiteral("LMOFFSET"), QStringLiteral("RGBLIGHTING")}) {
+				if (!lumpNames.contains(req)) {
+					addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: SlopMap2 .relight output %1 is missing required lump %2.").arg(nativePath(path), req));
+				}
 			}
-		}
-	} else {
-		for (const QString& req : {QStringLiteral("Q3_LIGHTMAP_INFO"), QStringLiteral("Q3_LIGHTMAPS"), QStringLiteral("Q3_SURFACE_LIGHT"), QStringLiteral("Q3_VERTEX_LIGHT")}) {
-			if (!lumpNames.contains(req)) {
-				addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: SlopMap3 .relight output %1 is missing required lump %2.").arg(nativePath(path), req));
+		} else {
+			for (const QString& req : {QStringLiteral("Q3_LIGHTMAP_INFO"), QStringLiteral("Q3_LIGHTMAPS"), QStringLiteral("Q3_SURFACE_LIGHT"), QStringLiteral("Q3_VERTEX_LIGHT")}) {
+				if (!lumpNames.contains(req)) {
+					addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: SlopMap3 .relight output %1 is missing required lump %2.").arg(nativePath(path), req));
+				}
 			}
-		}
-		if (containsArgument(manifest.arguments, {QStringLiteral("-hdr")}) && !lumpNames.contains(QStringLiteral("Q3_LIGHTMAPS_HDR"))) {
-			addWarning(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: -hdr was requested for %1, but Q3_LIGHTMAPS_HDR is absent.").arg(nativePath(path)));
-		}
-		if (containsArgument(manifest.arguments, {QStringLiteral("-deluxe"), QStringLiteral("-deluxemap")}) && !lumpNames.contains(QStringLiteral("Q3_DELUXEMAPS"))) {
-			addWarning(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: deluxemaps were requested for %1, but Q3_DELUXEMAPS is absent.").arg(nativePath(path)));
+			if (containsArgument(manifest.arguments, {QStringLiteral("-hdr")}) && !lumpNames.contains(QStringLiteral("Q3_LIGHTMAPS_HDR"))) {
+				addWarning(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: -hdr was requested for %1, but Q3_LIGHTMAPS_HDR is absent.").arg(nativePath(path)));
+			}
+			if (containsArgument(manifest.arguments, {QStringLiteral("-hdr")}) &&
+				lumpNames.contains(QStringLiteral("Q3_LIGHTGRID_INFO")) &&
+				!lumpNames.contains(QStringLiteral("Q3_LIGHTGRID_HDR"))) {
+				addWarning(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: -hdr was requested with lightgrid for %1, but Q3_LIGHTGRID_HDR is absent.").arg(nativePath(path)));
+			}
+			if (containsArgument(manifest.arguments, {QStringLiteral("-deluxe"), QStringLiteral("-deluxemap")}) && !lumpNames.contains(QStringLiteral("Q3_DELUXEMAPS"))) {
+				addWarning(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: deluxemaps were requested for %1, but Q3_DELUXEMAPS is absent.").arg(nativePath(path)));
+			}
 		}
 	}
+
+	if (hasHdrLightgridFlag && !lumpNames.contains(QStringLiteral("Q3_LIGHTGRID_HDR"))) {
+		addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: %1 declares hdr-lightgrid in its RLIT header, but Q3_LIGHTGRID_HDR is missing.").arg(nativePath(path)));
+	}
+	if (hasEntityLightingFlag) {
+		for (const QString& req : {QStringLiteral("ENTITY_LIGHTS"), QStringLiteral("LIGHTING_ENTITIES")}) {
+			if (!lumpNames.contains(req)) {
+				addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: %1 declares entity-lighting overrides in its RLIT header, but %2 is missing.").arg(nativePath(path), req));
+			}
+		}
+	}
+	if (hasLightstylesFlag && !lumpNames.contains(QStringLiteral("LIGHTSTYLES"))) {
+		addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: %1 declares lightstyles in its RLIT header, but LIGHTSTYLES is missing.").arg(nativePath(path)));
+	}
+	if ((containsArgument(manifest.arguments, {QStringLiteral("-relight_entities"), QStringLiteral("-relightentities"), QStringLiteral("-override_entlights")}) || entityOnlyRun) &&
+		(!lumpNames.contains(QStringLiteral("ENTITY_LIGHTS")) || !lumpNames.contains(QStringLiteral("LIGHTING_ENTITIES")))) {
+		addWarning(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: runtime entity lighting overrides were requested for %1, but ENTITY_LIGHTS or LIGHTING_ENTITIES is absent.").arg(nativePath(path)));
+	}
+
+	if (lumpRanges.contains(QStringLiteral("ENTITY_LIGHTS"))) {
+		const auto [ofs, len] = lumpRanges.value(QStringLiteral("ENTITY_LIGHTS"));
+		QJsonParseError jsonError{};
+		const QJsonDocument doc = QJsonDocument::fromJson(bytes.mid(static_cast<qsizetype>(ofs), static_cast<qsizetype>(len)), &jsonError);
+		if (jsonError.error != QJsonParseError::NoError || !doc.isObject()) {
+			addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: ENTITY_LIGHTS lump in %1 is not valid JSON.").arg(nativePath(path)));
+		} else {
+			const QJsonObject root = doc.object();
+			if (root.value(QStringLiteral("schema")).toString() != QStringLiteral("slopstudio.relight.entity-lights") ||
+				root.value(QStringLiteral("schema_version")).toInt() != 1 ||
+				!root.value(QStringLiteral("worldspawn")).isObject() ||
+				!root.value(QStringLiteral("lights")).isArray() ||
+				!root.value(QStringLiteral("models")).isArray()) {
+				addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: ENTITY_LIGHTS lump in %1 has an invalid schema or missing required sections.").arg(nativePath(path)));
+			} else {
+				for (const QJsonValue& mv : root.value(QStringLiteral("models")).toArray()) {
+					const int idx = mv.toObject().value(QStringLiteral("model_index")).toInt(-1);
+					if (idx < 0 || (modelCount > 0 && static_cast<quint32>(idx) >= modelCount)) {
+						addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: ENTITY_LIGHTS lump in %1 references an out-of-range inline model index (%2).").arg(nativePath(path)).arg(idx));
+						break;
+					}
+				}
+			}
+		}
+	}
+	if (lumpRanges.contains(QStringLiteral("LIGHTING_ENTITIES"))) {
+		const auto [ofs, len] = lumpRanges.value(QStringLiteral("LIGHTING_ENTITIES"));
+		const QByteArray text = bytes.mid(static_cast<qsizetype>(ofs), static_cast<qsizetype>(len));
+		int depth = 0;
+		bool inQuotes = false;
+		bool sawEntity = false;
+		bool malformed = false;
+		for (const char ch : text) {
+			if (ch == '"') {
+				inQuotes = !inQuotes;
+			} else if (!inQuotes) {
+				if (ch == '{') {
+					++depth;
+					sawEntity = true;
+				} else if (ch == '}') {
+					if (depth == 0) {
+						malformed = true;
+						break;
+					}
+					--depth;
+				}
+			}
+		}
+		if (malformed || inQuotes || depth != 0 || !sawEntity || !text.contains("worldspawn")) {
+			addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: LIGHTING_ENTITIES lump in %1 is malformed or missing worldspawn.").arg(nativePath(path)));
+		}
+	}
+	if (lumpRanges.contains(QStringLiteral("LIGHTSTYLES"))) {
+		const auto [ofs, len] = lumpRanges.value(QStringLiteral("LIGHTSTYLES"));
+		QJsonParseError jsonError{};
+		const QJsonDocument doc = QJsonDocument::fromJson(bytes.mid(static_cast<qsizetype>(ofs), static_cast<qsizetype>(len)), &jsonError);
+		if (jsonError.error != QJsonParseError::NoError || !doc.isObject()) {
+			addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: LIGHTSTYLES lump in %1 is not valid JSON.").arg(nativePath(path)));
+		} else {
+			const QJsonObject root = doc.object();
+			if (root.value(QStringLiteral("schema")).toString() != QStringLiteral("slopstudio.relight.lightstyles") ||
+				root.value(QStringLiteral("schema_version")).toInt() != 1 ||
+				!root.value(QStringLiteral("styles")).isArray()) {
+				addError(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: LIGHTSTYLES lump in %1 has an invalid schema or styles array.").arg(nativePath(path)));
+			}
+		}
+	}
+
 	if (!lumpNames.contains(QStringLiteral("LIGHTING_SETTINGS"))) {
 		addWarning(report, path, QCoreApplication::translate("SlopStudioCompilerArtifactValidation", "Post-run artifact validation: %1 does not contain a LIGHTING_SETTINGS metadata lump.").arg(nativePath(path)));
 	}

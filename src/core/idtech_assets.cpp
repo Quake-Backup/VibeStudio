@@ -5,6 +5,10 @@
 #include <QColor>
 #include <QCoreApplication>
 #include <QFileInfo>
+#include <QHash>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QRegularExpression>
 #include <QtEndian>
 
@@ -1185,6 +1189,7 @@ IdTechAssetInspection inspectRelight(const QByteArray& bytes, quint64 totalBytes
 	}
 
 	QStringList lumpLines;
+	QHash<QString, QPair<quint32, quint32>> lumpRanges;
 	for (quint32 i = 0; i < numLumps; ++i) {
 		const qsizetype entryOffset = static_cast<qsizetype>(tableOffset + static_cast<quint64>(i) * 32u);
 		const QByteArray rawName = bytes.mid(entryOffset, 24);
@@ -1195,6 +1200,9 @@ IdTechAssetInspection inspectRelight(const QByteArray& bytes, quint64 totalBytes
 		readU32Le(bytes, entryOffset + 28, &lumpLength);
 		if (lumpOffset > effectiveTotal || lumpLength > effectiveTotal - lumpOffset) {
 			return out;
+		}
+		if (!name.isEmpty()) {
+			lumpRanges.insert(name, {lumpOffset, lumpLength});
 		}
 		lumpLines << QStringLiteral("%1 (%2 bytes)").arg(name.isEmpty() ? QString::number(i) : name).arg(lumpLength);
 	}
@@ -1208,6 +1216,39 @@ IdTechAssetInspection inspectRelight(const QByteArray& bytes, quint64 totalBytes
 	if (flags & (1u << 5)) { flagLabels << QStringLiteral("vertex-light"); }
 	if (flags & (1u << 6)) { flagLabels << QStringLiteral("normals"); }
 	if (flags & (1u << 7)) { flagLabels << QStringLiteral("preserved-styles"); }
+	if (flags & (1u << 8)) { flagLabels << QStringLiteral("entity-lighting"); }
+	if (flags & (1u << 9)) { flagLabels << QStringLiteral("lightstyles"); }
+	if (flags & (1u << 10)) { flagLabels << QStringLiteral("hdr-lightgrid"); }
+	if (flags & (1u << 11)) { flagLabels << QStringLiteral("entity-only-lights"); }
+
+	QString entitySummaryLine;
+	if (lumpRanges.contains(QStringLiteral("ENTITY_LIGHTS"))) {
+		const auto [ofs, len] = lumpRanges.value(QStringLiteral("ENTITY_LIGHTS"));
+		if (static_cast<quint64>(ofs) + static_cast<quint64>(len) <= static_cast<quint64>(bytes.size())) {
+			QJsonParseError err{};
+			const QJsonDocument doc = QJsonDocument::fromJson(bytes.mid(static_cast<qsizetype>(ofs), static_cast<qsizetype>(len)), &err);
+			if (err.error == QJsonParseError::NoError && doc.isObject()) {
+				const QJsonObject root = doc.object();
+				const qsizetype lightsCount = root.value(QStringLiteral("lights")).toArray().size();
+				const qsizetype modelsCount = root.value(QStringLiteral("models")).toArray().size();
+				const qsizetype helpersCount = root.value(QStringLiteral("entities")).toArray().size();
+				entitySummaryLine = QCoreApplication::translate("SlopStudioIdTechAssets", "Entity lighting overrides: %1 light(s), %2 inline model(s), %3 helper entity/entities")
+					.arg(lightsCount).arg(modelsCount).arg(helpersCount);
+			}
+		}
+	}
+	QString lightstylesSummaryLine;
+	if (lumpRanges.contains(QStringLiteral("LIGHTSTYLES"))) {
+		const auto [ofs, len] = lumpRanges.value(QStringLiteral("LIGHTSTYLES"));
+		if (static_cast<quint64>(ofs) + static_cast<quint64>(len) <= static_cast<quint64>(bytes.size())) {
+			QJsonParseError err{};
+			const QJsonDocument doc = QJsonDocument::fromJson(bytes.mid(static_cast<qsizetype>(ofs), static_cast<qsizetype>(len)), &err);
+			if (err.error == QJsonParseError::NoError && doc.isObject()) {
+				const qsizetype styleCount = doc.object().value(QStringLiteral("styles")).toArray().size();
+				lightstylesSummaryLine = QCoreApplication::translate("SlopStudioIdTechAssets", "Lightstyle overrides: %1 style entry/entries").arg(styleCount);
+			}
+		}
+	}
 
 	const QString bspSha = QString::fromLatin1(bytes.mid(64, 32).toHex());
 	const QString geomSha = QString::fromLatin1(bytes.mid(96, 32).toHex());
@@ -1232,6 +1273,12 @@ IdTechAssetInspection inspectRelight(const QByteArray& bytes, quint64 totalBytes
 	out.detailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "Geometry SHA-256: %1").arg(geomSha);
 	if (!flagLabels.isEmpty()) {
 		out.detailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "Features: %1").arg(flagLabels.join(QStringLiteral(", ")));
+	}
+	if (!entitySummaryLine.isEmpty()) {
+		out.detailLines << entitySummaryLine;
+	}
+	if (!lightstylesSummaryLine.isEmpty()) {
+		out.detailLines << lightstylesSummaryLine;
 	}
 	if (!lumpLines.isEmpty()) {
 		out.detailLines << QCoreApplication::translate("SlopStudioIdTechAssets", "Lumps (%1): %2").arg(numLumps).arg(lumpLines.join(QStringLiteral(", ")));

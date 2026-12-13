@@ -802,6 +802,12 @@ bool configureLevelBuildPipeline(const LevelBuildWorkspace& workspace, BuildPipe
 									"world_units_per_luxel",
 									"relight",
 									"relight_allow_new_styles",
+									"relight_entities",
+									"relightentities",
+									"override_entlights",
+									"norelight_entities",
+									"norelightentities",
+									"onlyents",
 									"noambient",
 									"lowpriority"};
 	const QSet<QString> requiredValues{"threads",	 "subdivide", "maxedges",  "scale",		"bouncescale", "light", "gate", "gamma",

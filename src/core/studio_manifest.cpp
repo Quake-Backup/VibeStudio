@@ -70,7 +70,7 @@ QVector<CompilerIntegration> compilerIntegrations()
 			"SlopStudio's Quake and Quake II compiler suite (bsp, vis, light, bspinfo, bsputil, hub), derived from ericw-tools.",
 			"external/compilers/slopmap2",
 			"https://github.com/themuffinator/VibeyMapTools",
-			"50f6f8f27a1faadfc9e80b07ea2872a0041732da",
+			"13c35ab35a27e23e7873f627060bc5a66611ccc5",
 			"GPL-3.0",
 		},
 		{
@@ -80,7 +80,7 @@ QVector<CompilerIntegration> compilerIntegrations()
 			"SlopStudio's Quake III compiler, a continuation of q3map2 from NetRadiant Custom under tools/quake3/q3map2.",
 			"external/compilers/slopmap3",
 			"https://github.com/themuffinator/q3mapx",
-			"5bed37fc8dea7ac6391c10b26f687f7dba7194cc",
+			"e573849bd03a006948268acfcfd737b98134272d",
 			"GPL-3.0-or-later; imported q3map2 files keep their GPL-2.0-or-later notices",
 		},
 		{

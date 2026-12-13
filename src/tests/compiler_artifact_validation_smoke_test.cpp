@@ -239,14 +239,15 @@ int main(int argc, char** argv)
 	}
 
 	// Build a valid RLIT v1 container bound to a target BSP.
-	const auto buildRelightContainer = [](quint32 family, const QByteArray& targetBspBytes, const QVector<QPair<QByteArray, QByteArray>>& lumps) {
+	const auto buildRelightContainer = [](quint32 family, const QByteArray& targetBspBytes, const QVector<QPair<QByteArray, QByteArray>>& lumps, quint32 flags = 1u, quint32 modelCount = 2u) {
 		QByteArray out(128, '\0');
 		out.replace(0, 4, "RLIT");
 		qToLittleEndian<quint32>(1u, reinterpret_cast<uchar*>(out.data() + 4));
 		qToLittleEndian<quint32>(128u, reinterpret_cast<uchar*>(out.data() + 8));
-		qToLittleEndian<quint32>(1u, reinterpret_cast<uchar*>(out.data() + 12));
+		qToLittleEndian<quint32>(flags, reinterpret_cast<uchar*>(out.data() + 12));
 		qToLittleEndian<quint32>(family, reinterpret_cast<uchar*>(out.data() + 24));
 		qToLittleEndian<quint64>(static_cast<quint64>(targetBspBytes.size()), reinterpret_cast<uchar*>(out.data() + 32));
+		qToLittleEndian<quint32>(modelCount, reinterpret_cast<uchar*>(out.data() + 48));
 		qToLittleEndian<quint32>(static_cast<quint32>(lumps.size()), reinterpret_cast<uchar*>(out.data() + 52));
 		qToLittleEndian<quint32>(128u, reinterpret_cast<uchar*>(out.data() + 56));
 		const QByteArray sha = QCryptographicHash::hash(targetBspBytes, QCryptographicHash::Sha256);
@@ -319,6 +320,45 @@ int main(int argc, char** argv)
 	const slopstudio::CompilerArtifactValidationReport mismatchRelightReport = slopstudio::validateCompilerArtifacts(relightQ3Manifest);
 	if (!mismatchRelightReport.hasErrors()) {
 		return fail("Expected .relight bound to a different BSP to fail artifact validation.");
+	}
+
+	// Valid entity-lighting-only .relight (-relight -onlyents) without surface lightmaps must validate cleanly.
+	const QString relightOnlyEntsPath = root.filePath(QStringLiteral("maps/onlyents.relight"));
+	const QByteArray validEntityLights = QByteArrayLiteral(
+		R"({"schema":"slopstudio.relight.entity-lights","schema_version":1,"worldspawn":{},"lights":[],"models":[{"model_index":1}]})");
+	const QByteArray validLightingEnts = QByteArrayLiteral("{\n\"classname\" \"worldspawn\"\n}\n");
+	const QByteArray validLightstyles = QByteArrayLiteral(
+		R"({"schema":"slopstudio.relight.lightstyles","schema_version":1,"styles":[{"style":0,"kind":"normal"}]})");
+	if (!writeFile(relightOnlyEntsPath, buildRelightContainer(8u, q1BspBytes, {
+		{"ENTITY_LIGHTS", validEntityLights},
+		{"LIGHTING_ENTITIES", validLightingEnts},
+		{"LIGHTING_SETTINGS", "{}"},
+		{"LIGHTSTYLES", validLightstyles},
+	}, (1u << 8) | (1u << 9), 2u))) {
+		return fail("Expected entity-lighting-only .relight fixture.");
+	}
+	slopstudio::CompilerCommandManifest onlyEntsManifest = manifestForOutput(relightOnlyEntsPath, QStringLiteral("slopmap2-light"));
+	onlyEntsManifest.inputPaths = {bspxPath};
+	onlyEntsManifest.arguments = {QStringLiteral("-relight"), QStringLiteral("-onlyents")};
+	const slopstudio::CompilerArtifactValidationReport onlyEntsReport = slopstudio::validateCompilerArtifacts(onlyEntsManifest);
+	if (onlyEntsReport.hasErrors() || onlyEntsReport.hasWarnings()) {
+		return fail("Expected valid entity-lighting-only .relight to validate cleanly.");
+	}
+
+	// Out-of-range model_index in ENTITY_LIGHTS must fail validation.
+	const QString badEntsRelightPath = root.filePath(QStringLiteral("maps/badents.relight"));
+	if (!writeFile(badEntsRelightPath, buildRelightContainer(8u, q1BspBytes, {
+		{"ENTITY_LIGHTS", QByteArrayLiteral(R"({"schema":"slopstudio.relight.entity-lights","schema_version":1,"worldspawn":{},"lights":[],"models":[{"model_index":9}]})")},
+		{"LIGHTING_ENTITIES", validLightingEnts},
+		{"LIGHTING_SETTINGS", "{}"},
+	}, (1u << 8), 2u))) {
+		return fail("Expected invalid ENTITY_LIGHTS fixture.");
+	}
+	slopstudio::CompilerCommandManifest badEntsManifest = manifestForOutput(badEntsRelightPath, QStringLiteral("slopmap2-light"));
+	badEntsManifest.inputPaths = {bspxPath};
+	badEntsManifest.arguments = {QStringLiteral("-relight"), QStringLiteral("-onlyents")};
+	if (!slopstudio::validateCompilerArtifacts(badEntsManifest).hasErrors()) {
+		return fail("Expected ENTITY_LIGHTS with out-of-range model_index to fail validation.");
 	}
 
 	// RBSP v1 output under slopmap3-bsp should validate cleanly.
