@@ -40,6 +40,7 @@ env:
 jobs:
   prepare:
     name: Prepare release
+    timeout-minutes: 30
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.meta.outputs.version }}
@@ -106,6 +107,7 @@ jobs:
   docs:
     name: HTML documentation
     needs: prepare
+    timeout-minutes: 180
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -475,6 +477,7 @@ jobs:
   source:
     name: Source archive
     needs: prepare
+    timeout-minutes: 180
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -503,6 +506,7 @@ jobs:
     name: Publish release
     needs: [prepare, docs, windows, macos, linux, source]
     if: needs.prepare.outputs.publish == 'true'
+    timeout-minutes: 180
     runs-on: ubuntu-latest
     permissions:
       contents: write

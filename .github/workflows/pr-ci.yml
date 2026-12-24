@@ -14,7 +14,7 @@ env:
   PYTHONDONTWRITEBYTECODE: "1"
 
 concurrency:
-  group: pr-ci-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.event_name == 'workflow_dispatch' && github.run_id || github.event_name }}-pr-ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -51,12 +51,15 @@ jobs:
           cache-dependency-path: scripts/requirements-docs.txt
 
       - name: Validate Documentation Version
+        if: matrix.os == 'ubuntu-latest' || github.event_name == 'workflow_dispatch'
         run: python scripts/sync_doc_versions.py --check
 
       - name: Validate Credits And Compiler Pins
+        if: matrix.os == 'ubuntu-latest' || github.event_name == 'workflow_dispatch'
         run: python scripts/validate_credits.py
 
       - name: Validate Changelog
+        if: matrix.os == 'ubuntu-latest' || github.event_name == 'workflow_dispatch'
         run: python scripts/changelog.py check
 
       - name: Install Meson + Ninja
@@ -87,8 +90,13 @@ jobs:
           modules: ${{ matrix.os != 'ubuntu-latest' && 'qtmultimedia' || '' }}
 
       - name: Validate Translation Extraction
+        if: matrix.os == 'ubuntu-latest' || github.event_name == 'workflow_dispatch'
         run: python scripts/extract_translations.py --check --dry-run --require-tool
 
+      - name: Restore native compiler cache
+        uses: ./.github/actions/native-cache
+        with:
+          target: meson-qt-debugoptimized
       - name: Build Windows With Source Evidence
         if: matrix.os == 'windows-latest'
         shell: pwsh
@@ -294,7 +302,7 @@ jobs:
           name: slopstudio-${{ matrix.os }}-${{ github.sha }}
           path: artifacts/**
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 5
 
       - name: Upload Verified Windows Binary And Source
         if: matrix.os == 'windows-latest'
@@ -303,10 +311,10 @@ jobs:
           name: slopstudio-windows-latest-${{ github.sha }}
           path: artifacts/windows-release/publish/*
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 5
 
       - name: Upload Windows Release Diagnostics
-        if: always() && matrix.os == 'windows-latest'
+        if: failure() && matrix.os == 'windows-latest'
         uses: actions/upload-artifact@v4
         with:
           name: slopstudio-windows-diagnostics-${{ github.sha }}
@@ -317,4 +325,4 @@ jobs:
             artifacts/windows-release/runtime-checks/*.wav
             artifacts/windows-release/INCOMPLETE.txt
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 5
