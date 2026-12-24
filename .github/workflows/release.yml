@@ -138,6 +138,7 @@ jobs:
       - name: Upload documentation archive
         uses: actions/upload-artifact@v4
         with:
+          compression-level: 0
           name: release-docs
           path: dist/*-docs.zip
           if-no-files-found: error
@@ -176,6 +177,8 @@ jobs:
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
         with:
+          cache: true
+          cache-key-prefix: qt-v1-${{ runner.os }}-${{ runner.arch }}
           version: ${{ env.QT_VERSION }}
           arch: win64_msvc2022_64
           modules: qtmultimedia
@@ -312,6 +315,8 @@ jobs:
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
         with:
+          cache: true
+          cache-key-prefix: qt-v1-${{ runner.os }}-${{ runner.arch }}
           version: ${{ env.QT_VERSION }}
           arch: clang_64
           modules: qtmultimedia
@@ -362,6 +367,7 @@ jobs:
       - name: Upload macOS download
         uses: actions/upload-artifact@v4
         with:
+          compression-level: 0
           name: release-macos
           path: dist/*.dmg
           if-no-files-found: error
@@ -398,6 +404,8 @@ jobs:
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
         with:
+          cache: true
+          cache-key-prefix: qt-v1-${{ runner.os }}-${{ runner.arch }}
           version: ${{ env.QT_VERSION }}
           arch: linux_gcc_64
 
@@ -458,6 +466,7 @@ jobs:
       - name: Upload Linux download
         uses: actions/upload-artifact@v4
         with:
+          compression-level: 0
           name: release-linux
           path: dist/*.AppImage
           if-no-files-found: error
@@ -484,6 +493,7 @@ jobs:
       - name: Upload source archive
         uses: actions/upload-artifact@v4
         with:
+          compression-level: 0
           name: release-source
           path: dist/*-source.tar.gz
           if-no-files-found: error

@@ -47,6 +47,8 @@ jobs:
         uses: actions/setup-python@v6
         with:
           python-version: "3.x"
+          cache: pip
+          cache-dependency-path: scripts/requirements-docs.txt
 
       - name: Validate Documentation Version
         run: python scripts/sync_doc_versions.py --check
@@ -78,6 +80,8 @@ jobs:
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
         with:
+          cache: true
+          cache-key-prefix: qt-v1-${{ runner.os }}-${{ runner.arch }}
           version: "6.10.1"
           arch: ${{ matrix.os == 'windows-latest' && 'win64_msvc2022_64' || matrix.os == 'macos-latest' && 'clang_64' || 'linux_gcc_64' }}
           modules: ${{ matrix.os != 'ubuntu-latest' && 'qtmultimedia' || '' }}
